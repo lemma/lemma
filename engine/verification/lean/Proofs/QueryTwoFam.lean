@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryTwoBase
+public import Proofs.CommonRust
 
 /-! The rules that read a value through a value
 they read: `project` (`Step.project`, `projectNone`, `AStep.member`), `first` and `last` (`Step.first`,
@@ -21,10 +22,6 @@ namespace QueryTwo
 
 variable {w : Late.World}
 
-theorem not_element {Φ : Frame} {x : Expr} (hx : ∀ k, x ≠ .binder k) : ¬ Place.IsElement ⟨Φ, x⟩ := by
-  rintro ⟨k, hk, -⟩
-  exact hx k hk
-
 theorem no_body {Φ : Frame} {x : Expr} (hx : x.bodyOp? = none) :
     ∀ l b, x.bodyOp? = some (l, b) → ¬ w.Changes ⟨Φ, l⟩ := by
   intro l b h
@@ -38,7 +35,7 @@ theorem present_by_step {π ρ : Place} {p : Outcome} (hp : Late.MayOut w ρ p) 
     (hl : ∀ x, π.expr.through? = some x → rs = [⟨π.frame, x⟩] := by simp [Expr.through?]) :
     Late.MayBePresent w π :=
   ⟨p, Late.MayOut.step (Late.AStep.step hS he hc fun x hx _ =>
-    Late.Short.none (Or.inl (hl x hx)) (hasPresent_noValue hpp)) (single_reads hp _), hpp⟩
+    Late.Short.none (Or.inl (hl x hx)) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp)) (single_reads hp _), hpp⟩
 
 /-! ## `project` -/
 
@@ -64,7 +61,7 @@ theorem proj_view {M : Memo} {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat}
 theorem proj_none {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
     (hp : Late.MayBePresent w ⟨Φ, e⟩) : Late.MayBePresent w ⟨Φ, .project e l ds ty⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
-  exact present_by_step hp hpp (Step.projectNone (single_eq _ _) (hasPresent_noValue hpp))
+  exact present_by_step hp hpp (Step.projectNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
 theorem proj_two (T : w.Tops) {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {o₁ o₂ : Outcome}
@@ -118,7 +115,7 @@ theorem first_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Out
 theorem first_none {Φ : Frame} {l : Expr} (hp : Late.MayBePresent w ⟨Φ, l⟩) :
     Late.MayBePresent w ⟨Φ, .first l⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
-  exact present_by_step hp hpp (Step.firstNone (single_eq _ _) (hasPresent_noValue hpp))
+  exact present_by_step hp hpp (Step.firstNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
 theorem first_two (T : w.Tops) {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
@@ -174,7 +171,7 @@ theorem last_view {M : Memo} {Φ : Frame} {l : Expr} {rs : List Place} {o : Outc
 theorem last_none {Φ : Frame} {l : Expr} (hp : Late.MayBePresent w ⟨Φ, l⟩) :
     Late.MayBePresent w ⟨Φ, .last l⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
-  exact present_by_step hp hpp (Step.lastNone (single_eq _ _) (hasPresent_noValue hpp))
+  exact present_by_step hp hpp (Step.lastNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
     (not_element fun _ h => by cases h) (no_body rfl)
 
 theorem last_two (T : w.Tops) {Φ : Frame} {l : Expr} {o₁ o₂ : Outcome}
@@ -321,15 +318,15 @@ theorem keysW_two :
           exact Or.inr (Or.inl (List.mem_iff_getElem?.mpr ⟨n, List.getElem?_set_self hlt⟩))
     · obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (fun h => hj (by cases h; rfl))
         (fun r hm => hT r (by simp [hm]))
-      exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+      exact ⟨_, _, Late.KeysW.none hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .cons hf₁ hp₁ hl₁ hk₁ hr₁, .none hf₂ hn₂ hr₂, hT, hne => by
     obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (fun h => hn₂ _ h.symm)
       (fun r hm => hT r (by simp [hm]))
-    exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+    exact ⟨_, _, Late.KeysW.none hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .none hf₁ hn₁ hr₁, .cons hf₂ hp₂ hl₂ hk₂ hr₂, hT, hne => by
     obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ (hn₁ _)
       (fun r hm => hT r (by simp [hm]))
-    exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+    exact ⟨_, _, Late.KeysW.none hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
   | _, _, _, _, _, .none hf₁ hn₁ hr₁, .none hf₂ hn₂ hr₂, hT, hne => by
     rename_i t rest o₁ rr₁ os₁ o₂ rr₂ os₂
     by_cases ho : o₁ = o₂
@@ -339,7 +336,7 @@ theorem keysW_two :
         keysW_two hr₁ hr₂ (fun r hm => hT r (by simp [hm])) hne'
       exact ⟨_, _, Late.KeysW.none hf₁ hn₁ hK, x, by simp [hx], hxp⟩
     · obtain ⟨p, hp, hpp⟩ := forceOut_two hf₁ hf₂ ho (fun r hm => hT r (by simp [hm]))
-      exact ⟨_, _, Late.KeysW.none hp (hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
+      exact ⟨_, _, Late.KeysW.none hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr₁, p, by simp, hpp⟩
 
 /-- The ways of `unique` and `index`: the list has no value, which is the outcome; or the outcome is
 what `KeysW` reads of a list it may be. -/
@@ -380,9 +377,9 @@ theorem keys_none {Φ : Frame} {x l : Expr} {b : Bool}
     (hp : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hp
   rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩
-  · exact present_by_step hp hpp (Step.uniqueNone (single_eq _ _) (hasPresent_noValue hpp))
+  · exact present_by_step hp hpp (Step.uniqueNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
       (not_element fun _ h => by cases h) (no_body rfl)
-  · exact present_by_step hp hpp (Step.indexNone (single_eq _ _) (hasPresent_noValue hpp))
+  · exact present_by_step hp hpp (Step.indexNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
       (not_element fun _ h => by cases h) (no_body rfl)
 
 theorem keys_two (T : w.Tops) {Φ : Frame} {x l : Expr} {b : Bool} {o₁ o₂ : Outcome}
@@ -416,7 +413,7 @@ theorem keys_two (T : w.Tops) {Φ : Frame} {x l : Expr} {b : Bool} {o₁ o₂ : 
       have hnv : ¬ os₃.all Outcome.IsVal = true := by
         intro hall
         obtain ⟨u, hu⟩ := Outcome.eq_val_of_isVal (List.all_eq_true.mp hall y hy)
-        exact hasPresent_noValue hyp u hu
+        exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hyp u hu
       obtain ⟨o₃, ho₃⟩ := combined_isSome hnv
       have hs : strict os₃ (keyedOut w.ctx Φ b) = some o₃ := by
         simp only [strict, hnv]

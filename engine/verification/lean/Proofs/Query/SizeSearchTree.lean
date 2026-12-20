@@ -16,14 +16,6 @@ open Lemma.Link Lemma.Link.QuerySearch Lemma.Ir Classical
 
 /-! ## The nodes of the tree -/
 
-/-- The lists of at most `n` members of a finite set. -/
-theorem lists_finite {α : Type} {s : Set α} (hs : s.Finite) (n : Nat) :
-    {l : List α | l.length ≤ n ∧ ∀ x ∈ l, x ∈ s}.Finite := by
-  have : Finite s := hs
-  refine ((List.finite_length_le s n).image (List.map Subtype.val)).subset ?_
-  rintro l ⟨hl, hm⟩
-  exact ⟨l.attach.map fun x => ⟨x.1, hm x.1 x.2⟩, by simpa using hl, by simp [Function.comp_def]⟩
-
 /-- The nodes of the tree of a search. -/
 def nodes (L : LoopEnv) : Set (List LFrame) := {gs | Reach L.K gs ∧ gs.length ≤ L.D}
 
@@ -34,7 +26,7 @@ theorem nodes_finite (L : LoopEnv) : (nodes L).Finite := by
   have hf : (⋃ p ∈ {p | p ∈ L.ps}, (fun t => (⟨p, AbsStep.witnesses L.c p (L.R p).rep L.m, t⟩ : LFrame)) ''
       {t | t < (AbsStep.witnesses L.c p (L.R p).rep L.m).length}).Finite :=
     (List.finite_toSet L.ps).biUnion fun p _ => (Set.finite_lt_nat _).image _
-  refine (lists_finite hf L.D).subset ?_
+  refine (Lemma.Ir.QueryDepthW.Rank.finA_lists hf L.D).subset ?_
   rintro gs ⟨hr, hl⟩
   refine ⟨hl, fun f hf => ?_⟩
   obtain ⟨h1, h2, h3⟩ := reachFrom_frames hr f hf
@@ -203,7 +195,7 @@ theorem search_loop {L : LoopEnv} {p : ir.program.Program}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
     (H : LoopHyp L p a t r place mode reps) {κ : List LFrame → Nat}
     (hG : NodeGrow L ⟨⟨p, a, t, r⟩, reps⟩ place κ)
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ Usize.max / 8)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)

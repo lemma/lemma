@@ -51,9 +51,6 @@ theorem seg_length {α : Type} (l : List α) {i j : Nat} (hj : j ≤ l.length) :
     (seg l i j).length = j - i := by
   simp [seg]; omega
 
-theorem seg_sublist {α : Type} (l : List α) (i j : Nat) : (seg l i j).Sublist l :=
-  (List.take_sublist _ _).trans (List.drop_sublist _ _)
-
 /-- A later segment to the same end is a part of a segment. -/
 theorem seg_drop {α : Type} (l : List α) {i a j : Nat} (hia : i ≤ a) :
     seg l a j = (seg l i j).drop (a - i) := by

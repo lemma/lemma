@@ -53,7 +53,7 @@ theorem rk_check_given_none {P : Program} {A : Annotations} {rp : ir.program.Pro
       simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, spec_ok]
       have hl0 : L.a.parts.length = 0 := by rw [← hiv]; rfl
       refine ⟨fun h => absurd h (by simp), fun _ => ⟨[], [], by simp, .nil, ?_, by simp, ?_, ?_⟩⟩
-      · simpa using rk_ann_size_pos L.t
+      · simpa using Lemma.Ir.Typing.Ann.size_pos L.t
       · simpa using wt_pos item.expr.val
       · rw [hRk]
         simp [hsome.mpr hs, hl0]
@@ -129,14 +129,14 @@ theorem rk_check_given_some {P : Program} {A : Annotations} {rp : ir.program.Pro
         have hfit := hit.2.2.2.2.2
         have hsz := hfit.2
         obtain ⟨hf, -⟩ := hfit
-        have hpl := rkB_fits_parts hf
+        have hpl := Lemma.Ir.fits_parts hf
         have hep : L.e.parts = [e'] := by rw [hE]; rfl
         have htl : L.t.parts.length = 1 := by rw [hpl.1, hep]; rfl
         obtain ⟨t0, ht0⟩ := List.length_eq_one_iff.mp htl
         have hcap : stack.val.length < Usize.max := by
-          have h1 := rkB_size_eq L.t
+          have h1 := Lemma.Ir.Typing.Ann.size_eq L.t
           have h2 : L.t.size = 1 + (t0.size + 0) := by rw [h1, ht0]; simp
-          have := rk_ann_size_pos t0
+          have := Lemma.Ir.Typing.Ann.size_pos t0
           omega
         step with rk_push_part TypesCloneTy_proof stack item j part hcap as ⟨st1, hst1⟩
         refine ⟨fun h => absurd h (by simp), fun _ => ⟨[rkMk item (j, part)], [⟨e', L.Γ, L.ops, a0, t0⟩], hst1, ?_, ?_, ?_, ?_, ?_⟩⟩

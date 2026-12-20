@@ -1,6 +1,9 @@
 module
 public import Proofs.Plan.TypesDim9
-public import Proofs.Plan.TypesBuiltin
+import all Aeneas.Std.Core.Core
+public import Aeneas.Std.Primitives
+public import Proofs.Plan.MeasuresBuiltin
+public import Proofs.CommonRust
 
 /-! The kinds of the operands (`kind_of`, `of_dim`) and the shape of what `op_type`
 says. -/
@@ -24,11 +27,6 @@ def Tt_OpRes (l : Option Elem) (r : Option ir.syntax.Elem) : Prop :=
   match r with
   | some e => ∃ E, ElemRep e E ∧ l = some E
   | none => l = none ∨ ∀ E, l = some E → ∃ d, E = .measure (.dimension d) ∧ ¬ d.Fits64
-
-theorem Tt_usize_max (h : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  simp [Usize.max, Usize.numBits, Platform64] at *
-  rw [h]
-  norm_num
 
 theorem Tt_dim_length {l : List (Usize × I64)} {d : Dimension} (h : DimListRep l d) :
     l.length ≤ 2 ^ 32 := by
@@ -81,7 +79,7 @@ theorem Tt_kind_of (e : ir.syntax.Elem) (E : Elem) (he : ElemRep e E) :
     · simp [plan.types.kind_of, Elem.kind?, Tt_KindRep]
     · rename_i v d
       simp only [plan.types.kind_of]
-      rw [Tt_to_vec (BuiltinClone (Usize × I64)) (Tt_builtin_clone _) v]
+      rw [Tt_to_vec (BuiltinClone (Usize × I64)) (meas_builtin_clone _) v]
       simp only [Std.bind_ok, spec_ok, Elem.kind?]
       exact ⟨.dim d, rfl, he⟩
 

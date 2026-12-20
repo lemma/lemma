@@ -32,7 +32,7 @@ theorem gv_instance_argument {nodes : List ir.program.Node} {heap : eval.heap.He
   cases h with
   | @mk i d p sp dl k al hc hd hp hs ha0 =>
     unfold eval.cells.instance_argument
-    rw [gv_index_ok hc]
+    rw [Lemma.Link.HeapSpec.vec_index_ok hc]
     simp only [bind_ok]
     have hao : eval.heap.Heap.args_of heap sp ⦃ r => r.val = spanOf heap.args.val sp ⦄ := by
       unfold eval.heap.Heap.args_of
@@ -96,13 +96,13 @@ theorem gv_reqValRep_fun {vals : List eval.request.ReqVal} {heap : eval.heap.Hea
     cases hy with
     | amount h' hv' hq' hf' =>
       rw [h] at h'; simp at h'; obtain ⟨rfl, rfl⟩ := h'
-      have : fs = _ := Lists.forall₂_fun (R := ReqFactorRep heap) (fun a x y hx hy => by
+      have : fs = _ := Lemma.Machine.forall₂_fun (R := ReqFactorRep heap) (fun a x y hx hy => by
         obtain ⟨hp1, hm1, hu1, he1⟩ := hx
         obtain ⟨hp2, hm2, hu2, he2⟩ := hy
         have e1 := Lists.pathFun hp1 _ hp2
-        have e2 := Lists.natRep_fun hm1 hm2
-        have e3 := Lists.natRep_fun hu1 hu2
-        have e4 := Lists.intRep_fun he1 he2
+        have e2 := Lemma.Link.TMFun.natRep_fun hm1 hm2
+        have e3 := Lemma.Link.TMFun.natRep_fun hu1 hu2
+        have e4 := Lemma.Link.TMFun.intRep_fun he1 he2
         exact Prod.ext e1 (Prod.ext e2 (Prod.ext e3 e4))) hf hf'
       rw [← hq, ← hq', this]
     | _ => simp_all

@@ -19,7 +19,7 @@ def SeqKnown (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : Li
   ∀ (k : Nat) (x : ReqVal), xs[k]? = some x → ReqStepRoom x ∧ x.Named ∧
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.elem E) x) known x ∧
-    ∃ n, List.Forall₂ (KnownReads heap known) x.pathsRead n ∧ n.sum ≤ Usize.max / 16 ∧
+    ∃ n, List.Forall₂ (KnownReads heap known) x.pathsRead n ∧ n.sum ≤ pathsRoom ∧
       bs[k]? = some (n.sum + n.length)
 
 /-- The readings of the ends of a range, from `reads_leaf` at every heap. -/
@@ -39,9 +39,9 @@ theorem gvr_range_call (hLeaf : Helper.readsLeaf)
       (fun u hk => eval.given.reads_leaf ctx hk memo known s en u) ids xs := by
   intro k u x hk hu hx hreq hext hwf hcs hroom
   obtain ⟨hstep, hnm, hkn, n, hn, hnsum, hb⟩ := hK k x hx
-  have hE' := gvr_stepEnv_ext hE hext hwf
+  have hE' := ga_stepEnv_ext hE hext hwf
   exact ⟨_, hb, hLeaf ctx hk c memo es known s en u Φ I l Tm E x n hE' hPd hSz hMem
-    (gvr_supRep_ext hext hS) hel hnr (gv_reqValRep_ext hext hreq) hstep hnm
+    (ga_supRep_ext hext hS) hel hnr (gv_reqValRep_ext hext hreq) hstep hnm
     (gv_knownRep_ext hext hkn) (gv_knownReads_ext hext hn) hnsum hroom hcs⟩
 
 /-- The end of a range that has its shape names the paths of an amount. -/
@@ -73,7 +73,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
     (hkn : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.elem (.range rr)) rv) known rv)
     (hns : List.Forall₂ (KnownReads heap known) rv.pathsRead ns)
-    (hnsum : ns.sum ≤ Usize.max / 16)
+    (hnsum : ns.sum ≤ pathsRoom)
     (hhelper : ReadRoom heap (elemCells rv)) (hcs : CellsSmall heap) :
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.range rr)) rv (elemCells rv)
       (ns.sum + ns.length) (eval.given.reads_elem ctx heap memo known s (.Range r) id) := by
@@ -81,10 +81,10 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
   unfold ReadRoom at hroom
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hrr : RangeOfRep r rr := hEl
-  obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
+  obtain ⟨rvR, hget⟩ := Lemma.Machine.reqValRep_node hrv
   unfold eval.given.reads_elem
   dsimp only
-  rw [gv_index_ok hget]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hget]
   simp only [bind_ok]
   obtain ⟨bsh, hb, hiff⟩ := hShapeElem ctx heap c memo es known _ s (.Range r) id rvR Φ I l Tm
     (.range rr) rv hE hMem hS hEl hget hrv hnm hkn
@@ -109,9 +109,9 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
         have hns' : List.Forall₂ (KnownReads heap known) (amountPaths x ++ amountPaths y) ns := by
           simpa [ReqVal.pathsRead, itemPaths] using hns
         obtain ⟨nsA, nsB, rfl, hnA, hnB⟩ := gvr_forall₂_split hns'
-        have hlA : nsA.length ≤ Usize.max / 64 := by
+        have hlA : nsA.length ≤ stepRoom := by
           rw [← hnA.length_eq, amountPaths_length]; exact (hstep.sub hsx).amountUnits_le
-        have hlB : nsB.length ≤ Usize.max / 64 := by
+        have hlB : nsB.length ≤ stepRoom := by
           rw [← hnB.length_eq, amountPaths_length]; exact (hstep.sub hsy).amountUnits_le
         simp only [List.sum_append, List.length_append] at hnsum ⊢
         have hK : SeqKnown ctx heap c es I l rr.elem known
@@ -152,7 +152,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
         have hdimE := gvr_dim_range hdim
         refine ⟨?_, ?_⟩
         · intro st heap' hrun
-          obtain ⟨⟨s1, heap1⟩, hF1, hrest⟩ := gvr_bind_ok_inv hrun
+          obtain ⟨⟨s1, heap1⟩, hF1, hrest⟩ := s1_bind_ok_inv hrun
           have hst0 : SoundSt ctx heap c es Φ I l Tm rr.elem leafCells
               [nsA.sum + nsA.length, nsB.sum + nsB.length] [x, y] 0 heap [] [] :=
             ⟨HeapSpec.heapExtends_refl _, hwf, hcs, by simp [seqCells], by simp, [], [], .nil,
@@ -171,7 +171,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
             omega
           | Done ra oa =>
             simp only [eval.given.split, bind_ok] at hrest
-            obtain ⟨⟨s2, heap2⟩, hF2, hrest2⟩ := gvr_bind_ok_inv hrest
+            obtain ⟨⟨s2, heap2⟩, hF2, hrest2⟩ := s1_bind_ok_inv hrest
             have h2 := seq_step_sound hcall hreq htot (k := 1) (u := b1) (x := y) (by simp)
               (by simp) h1 hF2
             simp only [uncurry] at hrest2
@@ -206,7 +206,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
                 (by simp only [elemCells] at hroom; omega) hl hoa hob
               change gvrRangeFin heap2 ra rb oa ob = ok (st, heap') at hrest2
               obtain ⟨r3, heap3, hr3, reads, o, o', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
-                hstr⟩ := gvr_spec_exists_pair hfin
+                hstr⟩ := s1_spec_exists_pair hfin
               rw [hr3] at hrest2
               obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Result.ok_injective hrest2)
               have hpl : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap3)
@@ -280,7 +280,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
               have hfin := gvr_range_fin hRO ⟨hP, hWP, hwf2, hδ, hcs2, hT⟩
                 (by simp only [elemCells] at hroom; omega) hl hoa hob
               obtain ⟨r3, heap3, hr3, reads, o, o'', rfl, hreads, hext3, hwf3, hcs3, hlen3, hrep3,
-                hstr⟩ := gvr_spec_exists_pair hfin
+                hstr⟩ := s1_spec_exists_pair hfin
               have e3 : o'' = o' := Option.some.inj (hstr.symm.trans ho)
               subst e3
               refine ⟨reads, o, heap3, ?_, ?_, ?_⟩

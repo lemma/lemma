@@ -32,7 +32,7 @@ theorem rr_copy_walked (w : plan.ranking_reasons.Walked) :
   obtain ⟨v, hv0, hv⟩ := spec_imp_exists (rr_copy_path (alloc.vec.Vec.deref w.path))
   rw [hv0]
   simp only [bind_ok]
-  have hv' : v = w.path := alloc.vec.Vec.ext _ _ (by simpa [scopeA_deref_val] using hv)
+  have hv' : v = w.path := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv)
   subst hv'
   rfl
 
@@ -66,7 +66,7 @@ theorem rr_all_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.prog
         simp only [bind_ok]
         rw [rk_copy_item]
         simp only [bind_ok]
-        obtain ⟨q, hq, hwq⟩ := forall₂_getElem? hK hwk
+        obtain ⟨q, hq, hwq⟩ := Lemma.Ir.forall₂_getElem? hK hwk
         have hqS : q ∈ Ks := List.mem_of_getElem? hq
         have hr := rr_ranked_walked hL hTy hin hAll hwq S (hS q hqS) hSN
         step with hr as ⟨b, hb⟩
@@ -194,7 +194,7 @@ theorem rr_found_step (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.pr
       unfold FoundRep at hf ⊢
       rw [hf1, List.map_append, hf]
       have hpv : v.val.map (·.val) = x.path := by
-        rw [hv, scopeA_deref_val]; exact hw.2.1
+        rw [hv, Lemma.Proofs.deref_val]; exact hw.2.1
       have hb1' : b1 = decide (rkSec P A x) := by
         cases b1 <;> simp_all
       simp [hpv, hb1']
@@ -234,7 +234,7 @@ theorem rr_rank_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.pro
       simp only [bind_ok]
       rw [rr_copy_walked]
       simp only [bind_ok]
-      obtain ⟨x, hx, hwx⟩ := forall₂_getElem? hst hwk
+      obtain ⟨x, hx, hwx⟩ := Lemma.Ir.forall₂_getElem? hst hwk
       have hxL : x ∈ L := List.mem_of_getElem? hx
       have hxS : x.Within S := RReach.within hr hSr (rbinv_sound hinv x hxL)
       have hxok := hinv.ok x hxL
@@ -308,8 +308,8 @@ theorem RReach.path_lt {P : Program} {root q : RPos} (hr : RItemOk P root) (h : 
       rcases hpe : p.e.parts[i]? with _ | e'
       · rw [hpe] at hi; simp at hi
       · exact (List.getElem?_eq_some_iff.mp hpe).1
-    have hl := (rkB_fits_parts hok.2).1
-    have h3 := rk_length_le_sum p.t.parts (fun u _ => rk_ann_size_pos u)
+    have hl := (Lemma.Ir.fits_parts hok.2).1
+    have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     have h4 := rk_parts_size_le p.t
     refine ⟨fun j hj => ?_, by omega⟩
     rw [hinv.1] at hj

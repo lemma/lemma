@@ -3,7 +3,9 @@ public import Proofs.Machine.ScanAbsorb
 public import Proofs.Machine.Parts
 public import Proofs.Machine.Found
 public import Proofs.Steps.ListsHeapFun
-public import Proofs.Steps.ListsExprFun
+public import Specification.Link.Steps
+public import Proofs.CommonRust
+public import Proofs.Plan.TypingMachineFun
 
 /-! The ids that a value of the heap reaches through the ready
 elements of its lists (`ReadyReach`), and how they stand for `Inside` of the Lean. -/
@@ -78,7 +80,7 @@ theorem kids_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {y : Usi
       | some c =>
         cases c <;> simp [hx] at hr
         rw [hr]
-    obtain ⟨th, hth, hrep⟩ := scan_forall₂_mem_left ht
+    obtain ⟨th, hth, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left ht
       (show t.val ∈ spanIds heap _ from List.mem_map.mpr ⟨t, htv, rfl⟩)
     cases hrep with
     | ready hc' hv =>
@@ -94,7 +96,7 @@ theorem kids_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {y : Usiz
     {w : Value} (h : ValueRep nodes heap y.val w) {k : Usize} (hk : k ∈ readyKidsOf heap y) :
     k.val < heap.cells.val.length := by
   obtain ⟨_, _, _, _, hv⟩ := kids_rep h hk
-  exact value_lt hv
+  exact Lemma.Link.ValueRep.lt hv
 
 /-- The instances that a value holds are instances of the heap. -/
 theorem insts_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} {y : Usize}
@@ -136,7 +138,7 @@ theorem inside_reach {nodes : List ir.program.Node} {heap : eval.heap.Heap} {x :
     rcases ih with ⟨y, hy, hv⟩ | ⟨J, hJ, -⟩
     · cases hv with
       | list hc _ hth =>
-        obtain ⟨id, hid, hrep⟩ := scan_forall₂_mem_right hth (hr ▸ ht)
+        obtain ⟨id, hid, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem hth (hr ▸ ht)
         obtain ⟨t, htv, rfl⟩ := List.mem_map.mp (show id ∈ (spanOf heap.ids.val _).map (·.val) from hid)
         cases hrep with
         | ready hc' hv' =>

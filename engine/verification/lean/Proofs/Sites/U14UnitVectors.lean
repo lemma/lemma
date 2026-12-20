@@ -102,7 +102,7 @@ theorem wval_tgt {m : Nat} : ∀ {T : List (Usize × plan.measures.Wide)} {V : L
   | _, _, .nil, _ => rfl
   | _, _, .cons (a := w) (b := p) h t, hnd => by
     simp only [List.map_cons, List.nodup_cons] at hnd
-    rw [wval_cons, List.find?_cons]
+    rw [Lemma.Link.Meas.wval_cons, List.find?_cons]
     by_cases hpm : p.1.val = m
     · have hw : w.1.val = m := by rw [h.1]; exact hpm
       simp only [hw, ↓reduceIte, hpm, beq_self_eq_true, Option.map_some, Option.getD_some]
@@ -285,7 +285,7 @@ theorem unit_vectors_for {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     have hn : w.1.val < nameLimit := by
       rw [hwp.1]; exact lt_of_lt_of_le (hdim.2.1 p hp).1 measureLimit_le
     apply lt_min hn
-    have := room_usize_max V.rep.1
+    have := Lemma.Link.Meas.dim_usize_max V.rep.1
     unfold nameLimit at hn
     omega
   obtain ⟨columns, hcs, hc⟩ := spec_imp_exists (cols_outer_spec (Nat.min_le_right nameLimit Usize.max) dims target hdk htk

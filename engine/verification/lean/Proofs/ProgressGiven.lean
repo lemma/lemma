@@ -1,6 +1,7 @@
 module
 public import Proofs.ProgressBase
 public import Proofs.TypeSound.Main5
+public import Proofs.Common
 
 /-! Progress for `given`: the argument, the supplied value, the fallback, `present`.
 
@@ -227,8 +228,7 @@ theorem pathsReadW_exists'' (hS : StructuralSetup c A)
       exact ⟨o :: os, r ++ rr, PathsReadW.read hok ho hos⟩
     · exact ⟨w :: os, rr, PathsReadW.wrong hok hos⟩
 
-/-- The sizes of the units that a supplied amount names, in the instances at the paths it names, as
-`SizesDefined`, restricted to the units the amount names (`SzD`). -/
+/-- The sizes of the units that a supplied amount names, in the instances at the paths it names (`SzD`). -/
 def SizesDefinedOn (c : Ctx) (M : Memo) (d l : Nat) (SzD : Key → Nat → Nat → Prop) : Prop :=
   ∀ (q : Key) (j : Instance) (rs : List Place) (m u dd : Nat) (e : Expr),
     SzD q m u → InstanceAt c M q j rs → c.evidence.site q = some dd →
@@ -391,22 +391,6 @@ end Restricted
 section Defined
 
 variable {c : Ctx} {M : Memo}
-
-theorem forces_defd {t : Thunk} {rs : List Place} {o : Outcome} (h : Forces M t rs o) :
-    ∀ r ∈ rs, ∃ o', M r = some o' := by
-  cases h with
-  | ready => intro r hr; simp at hr
-  | pending hm => intro r hr; simp at hr; subst hr; exact ⟨_, hm⟩
-
-theorem gets_defd {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ r ∈ ps, ∃ o', M r = some o' := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | cons hm _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · exact ⟨_, hm⟩
-    · exact ih r hr
 
 theorem instanceAt_defd {p : Key} {i : Instance} {rs : List Place} (h : InstanceAt c M p i rs) :
     ∀ r ∈ rs, ∃ o', M r = some o' := by

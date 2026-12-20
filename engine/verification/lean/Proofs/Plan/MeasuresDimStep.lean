@@ -42,7 +42,7 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     simp only at hj1 hd1 hv1
     dsimp only
     unfold plan.measures.dim_of_step_loop.body
-    rw [mslice_at i hix]
+    rw [Lemma.Link.slice_at i hix]
     simp only [bind_ok]
     step with factor_count_spec h x as ⟨c, hc⟩
     by_cases hjc : j1 < c
@@ -82,7 +82,7 @@ theorem step_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
           rw [← hcur.1] at this
           have := hcur.1; omega
         obtain ⟨v, hvp⟩ : ∃ v, cur.val[p.val]? = some v := ⟨cur.val[p.val], List.getElem?_eq_getElem hpl⟩
-        rw [mslice_at p hvp]
+        rw [Lemma.Link.slice_at p hvp]
         simp only [bind_ok]
         have hcv := hcur.2 p.val f v ho hvp
         have hexp := hz.2
@@ -167,7 +167,7 @@ theorem dim_of_step_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep
       WDimOk P.measures.length (2 ^ (63 * (k + 1))) v.val ∧
         ∀ m, wval v.val m = P.dimFuel (k + 1) x.val m ⦄ := by
   unfold plan.measures.dim_of_step
-  rw [mslice_at i hix]
+  rw [Lemma.Link.slice_at i hix]
   simp only [bind_ok]
   have hxn : x.val < P.measures.length := hlt x (List.mem_of_getElem? hix)
   step with is_own_spec h x as ⟨b, hb⟩

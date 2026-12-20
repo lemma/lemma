@@ -21,10 +21,10 @@ theorem PremOccAny_iff {rp : ir.program.Program} {ra : ir.annotations.Annotation
     obtain ⟨x, hx, hxg⟩ := List.any_eq_true.mp hany
     simp only [decide_eq_true_eq] at hxg
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-    obtain ⟨o, ho, hor⟩ := PremForall₂_getElem? hv k x hk
+    obtain ⟨o, ho, hor⟩ := Lemma.Machine.scan_forall₂_get? hv k x hk
     exact h k o ho ((PremGiven_of_rep hor.1).mpr hxg)
   · intro h k o ho hg
-    obtain ⟨x, hx, hor⟩ := PremForall₂_getElem?' hv k o ho
+    obtain ⟨x, hx, hor⟩ := Tt_F2_get' hv k o ho
     apply h
     exact List.any_eq_true.mpr ⟨x, List.mem_of_getElem? hx, by
       simp only [decide_eq_true_eq]; exact (PremGiven_of_rep hor.1).mp hg⟩
@@ -51,12 +51,12 @@ theorem PremSizeTyped_spec (hDim : Decide.dim) (hTyped : Decide.typedAs) {rp : i
   have e1 : d1 = rd := by rw [hd1]; exact (PremIndex_of_getElem? hrd).2
   subst e1
   have hidx : alloc.vec.Vec.index_usize d1.tables table = ok rt := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec d1.tables table htb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec d1.tables table htb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrt).2
   simp only [hidx, Std.bind_ok]
   have hidx2 : alloc.vec.Vec.index_usize rt.rows row = ok rr := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrr).2
   simp only [hidx2, Std.bind_ok]
@@ -91,11 +91,11 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
   have e1 : d1 = rd := by rw [hd1]; exact (PremIndex_of_getElem? hrd).2
   subst e1
   have hidx : alloc.vec.Vec.index_usize d1.tables table = ok rt := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec d1.tables table htb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec d1.tables table htb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrt).2
   have hidx2 : alloc.vec.Vec.index_usize rt.rows row = ok rr := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrr).2
   simp only [hidx, hidx2, Std.bind_ok]
@@ -111,8 +111,8 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
       ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n := by
     intro k o ho
-    obtain ⟨x, _, hx⟩ := PremForall₂_getElem?' hoc k o ho
-    exact PremNode_of_rep hx.1
+    obtain ⟨x, _, hx⟩ := Tt_F2_get' hoc k o ho
+    exact Lemma.Link.ExprRep.node hx.1
   step with PremReadsLoop_spec rp occ hocc' as ⟨b, hb⟩
   exact hb.trans (PremOccAny_iff hoc)
 
@@ -136,11 +136,11 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
   have e1 : d1 = rd := by rw [hd1]; exact (PremIndex_of_getElem? hrd).2
   subst e1
   have hidx : alloc.vec.Vec.index_usize d1.tables table = ok rt := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec d1.tables table htb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec d1.tables table htb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrt).2
   have hidx2 : alloc.vec.Vec.index_usize rt.rows row = ok rr := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec rt.rows row hrb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrr).2
   simp only [hidx, hidx2, Std.bind_ok]
@@ -159,16 +159,16 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
       ∀ fs, P.measures[t.measure]? = some (.derived fs) → Program.FactorSize fs r.size := by
     unfold Program.SizeOk
     simp only [and_assoc]
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep hrr'.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hrr'.2
   by_cases hlt : rt.measure < alloc.vec.Vec.len rp.measures
   · have hs : rt.measure.val < rp.measures.val.length := hlt
     simp only [hlt, ↓reduceIte]
     obtain ⟨md, hmd⟩ : ∃ md, rp.measures.val[rt.measure.val]? = some md :=
       ⟨_, List.getElem?_eq_getElem hs⟩
-    obtain ⟨dd, hdd, hdr'⟩ := PremForall₂_getElem?' hP.2.1 t.measure md
+    obtain ⟨dd, hdd, hdr'⟩ := Tt_F2_get' hP.2.1 t.measure md
       (by rw [← hmeas]; exact hmd)
     have hidxm : alloc.vec.Vec.index_usize rp.measures rt.measure = ok md := by
-      obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec rp.measures rt.measure hs)
+      obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec rp.measures rt.measure hs)
       rw [hx, hx2]
       exact congrArg ok (by rw [List.getElem?_eq_getElem hs] at hmd; exact Option.some.inj hmd)
     simp only [hidxm, Std.bind_ok]
@@ -193,7 +193,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
         have hFS : Decides (plan.premises.factor_size rp (alloc.vec.Vec.deref fs) rr.size)
             (Program.FactorSize fl r.size) := by
           refine PremDecides_of_spec (spec_mono (PremFactorSize_spec rp hW.1.1 (alloc.vec.Vec.deref fs)
-            rr.size (PremNode_of_rep hrr'.2)) ?_)
+            rr.size (Lemma.Link.ExprRep.node hrr'.2)) ?_)
           intro b hb
           rw [hb]
           exact PremFactorSize_lean (alloc.vec.Vec.deref fs) fl (by simpa [alloc.vec.Vec.deref] using hfsl)

@@ -3,6 +3,7 @@ public import Proofs.Steps.ListsDispatch
 public import Proofs.Explains
 public import Proofs.Defined
 public import Proofs.Determinism
+public import Proofs.Machine.Prefix
 
 /-! What `StepAt` follows from: the rule of a place gives, for the memo of the entries,
 a rule that the Lean has (`Step`) with the places and the outcome that it reads, or the first place
@@ -40,11 +41,6 @@ def StepBody (nodes : List ir.program.Node) (c : Ctx) (es : List Entry) (π : Pl
       ∃ q k heap' πq, R = .ok (.Need q k, heap') ∧ PlaceRep nodes heap' q πq ∧
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
-
-theorem Memo.agree_self (M : Memo) : M.Agree M := by
-  intro π o o' h1 h2
-  rw [h1] at h2
-  exact Option.some.inj h2
 
 theorem Memo.agree_of_ext {M M' : Memo} (h : ∀ x v, M x = some v → M' x = some v) : M.Agree M' := by
   intro π o o' h1 h2
@@ -97,7 +93,7 @@ theorem stepBody_of_char {nodes : List ir.program.Node} (c : Ctx) (es : List Ent
         rw [hv, hext r v hv]
       obtain ⟨rs, o, heap', hR⟩ := hdone ⟨_, _, hM⟩
       obtain ⟨hx, hw, hcs, rs0, o0, hd, hs, -⟩ := hsound _ _ hR
-      have hdet := Step.det (Memo.agree_self _) hs hM
+      have hdet := Step.det (Lemma.Ir.Memo.Agree.refl' _) hs hM
       obtain ⟨e1, e2⟩ := hdet
       subst e1; subst e2
       exact ⟨rs, o, heap', hR, hd⟩

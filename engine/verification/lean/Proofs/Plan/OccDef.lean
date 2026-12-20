@@ -162,7 +162,7 @@ theorem Produce.definitionOccurrences_budget : Produce.definitionOccurrences Bud
     unfold Definition.occs Definition.roots
     rw [List.flatMap_map]
     exact this
-  exact spec_ex key
+  exact Lemma.Proofs.spec_imp_exists key
 
 theorem Produce.definitionOccurrences_proof : Produce.definitionOccurrences :=
   fun rp ra P A d dl D hin =>

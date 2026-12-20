@@ -169,7 +169,7 @@ theorem step_twoW (hP : InstPin w) {π : Place} (hth : ∀ x, π.expr.through? =
     rw [hPr]
     exact Classical.choose_spec hmp
   have hPn : ∀ r ∈ rs₁, r ∈ rs₂ → M₁ r ≠ M₂ r → (P r).NoValue :=
-    fun r h1 h2 hd => hasPresent_noValue (hPs r h1 h2 hd).2
+    fun r h1 h2 hd => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (hPs r h1 h2 hd).2
   obtain ⟨rs₃, o₃, h₃⟩ := Step.merge hPn
     (fun q o o' r r' hq hq' hs hs' => pathRead_pinW hP hq hq'
       (fun x hx y hy => hr₁ x (hs x hx) y hy) (fun x hx y hy => hr₂ x (hs' x hx) y hy)) h₁ h₂
@@ -195,7 +195,7 @@ theorem step_twoW (hP : InstPin w) {π : Place} (hth : ∀ x, π.expr.through? =
     split_ifs at ha with hd
     · cases ha
       have hp := (hPs r hd.1 hd.2.1 hd.2.2).2
-      exact Ob.triv (hasPresent_noValue hp) (hasPresent_not_allFinal hp)
+      exact Ob.triv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp) (hasPresent_not_allFinal hp)
     · rw [ha] at hb
       cases hb
       exact Ob.refl _
@@ -209,7 +209,7 @@ theorem step_twoW (hP : InstPin w) {π : Place} (hth : ∀ x, π.expr.through? =
     split_ifs at ha with hd h1
     · cases ha
       have hp := (hPs r hd.1 hd.2.1 hd.2.2).2
-      exact Ob.triv (hasPresent_noValue hp) (hasPresent_not_allFinal hp)
+      exact Ob.triv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp) (hasPresent_not_allFinal hp)
     · have heq : M₁ r = M₂ r := by
         by_contra h
         exact hd ⟨h1, hr2, h⟩
@@ -227,7 +227,7 @@ theorem step_twoW (hP : InstPin w) {π : Place} (hth : ∀ x, π.expr.through? =
   · exact absurd ((ob₁.2 hA).trans (ob₂.2 hA).symm) hne
   · have hp := hasPresent_of_not_allFinal hA
     exact ⟨o₃, Late.MayOut.step (Late.AStep.step h₃ he hc fun x hx _ =>
-      Late.Short.none (Or.inr (hth x hx)) (hasPresent_noValue hp)) hv₃, hp⟩
+      Late.Short.none (Or.inr (hth x hx)) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) hv₃, hp⟩
 
 /-- Two rules of a place with different outcomes, whose reads have F1 (`pair`, for a world with
 `InstPin`). -/

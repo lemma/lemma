@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimBasic
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The basic rules of a place, followed from a source world into a target world: literals, `self`, members, binders, projections, applications,
 sizes, `choose`, `and` and `or`.
@@ -95,7 +97,7 @@ theorem p3_noChange {w : World} {π : Place} (h : π.expr.bodyOp? = none) :
   rw [h] at hb
   cases hb
 
-theorem Covered.exists_mayOut {w : World} {π : Place} {o : Outcome} (h : Covered w π o) :
+theorem _root_.Lemma.Ir.Covered.exists_mayOut {w : World} {π : Place} {o : Outcome} (h : Covered w π o) :
     ∃ o', MayOut w π o' := by
   rcases h with ⟨o', ho', -⟩ | ⟨⟨o', ho', -⟩, -⟩ | ⟨⟨o', ho', -⟩, -⟩
   · exact ⟨o', ho'⟩
@@ -135,12 +137,6 @@ theorem tgt_spec {w : World} {π : Place} {o : Outcome} (h : Covered w π o) :
       have hn : ¬ (v.Rigid ∨ ∃ j, v = .inst j) := fun hn => h1 ⟨_, hm, .val (hh.vrel hn)⟩
       exact ⟨h2.choose_spec.1, Or.inr (Or.inr ⟨h2.choose_spec.2, v, v', rfl, hm, hh,
         fun hr => hn (Or.inl hr), fun j hj => hn (Or.inr ⟨j, hj⟩)⟩)⟩
-
-theorem hasPresent_noValue {o : Outcome} (h : o.HasPresent) : o.NoValue := by
-  intro v hv
-  subst hv
-  obtain ⟨s, hs, -⟩ := h
-  simp [Outcome.sources] at hs
 
 theorem TgtRel.orel {w : World} {π : Place} {o o' : Outcome} (h : TgtRel w π o o')
     (hn : ∀ v, o = .val v → v.Rigid ∨ ∃ j, v = .inst j) : ORel w o o' := by
@@ -384,17 +380,6 @@ theorem JRel.isBool {w : World} {o o' : Outcome} (h : JRel w o o') (b : Bool) :
       | bool b' => exact absurd (.scalar (by simp [view])) hv
       | _ => simp [Outcome.IsBool]
 
-theorem getJunction_sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ r ∈ rs, r ∈ ps := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | hit => intro r hr; simp at hr; subst hr; simp
-  | next _ _ _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · simp
-    · exact List.mem_cons_of_mem _ (ih r hr)
-
 theorem getJunction_sim {w : World} {M : Memo} {Φ Ψ : Frame} {b : Bool} {ps rs : List Place}
     {os : List Outcome} (h : GetJunction M b ps rs os) (hps : ∀ p ∈ ps, p.frame = Φ)
     (hcov : ∀ x o, M ⟨Φ, x⟩ = some o → (⟨Φ, x⟩ : Place) ∈ rs → Covered w ⟨Ψ, x⟩ o) :
@@ -422,55 +407,6 @@ theorem getJunction_sim {w : World} {M : Memo} {Φ Ψ : Frame} {b : Bool} {ps rs
     refine ⟨tgt w ⟨Ψ, x⟩ o :: os', ?_, .cons hj hf⟩
     simp only [List.map_cons]
     exact .next (by simp only [rl]; rw [fmemo_at, hM]; rfl) (by rw [← hj.isBool]; exact hd) hg
-
-theorem forall₂_any {α β : Type} {R : α → β → Prop} {f : α → Bool} {g : β → Bool}
-    (hfg : ∀ a b, R a b → f a = g b) {l : List α} {l' : List β} (h : List.Forall₂ R l l') :
-    l.any f = l'.any g := by
-  induction h with
-  | nil => rfl
-  | cons hab _ ih => simp [List.any_cons, hfg _ _ hab, ih]
-
-theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {b : β} (hb : b ∈ l') : ∃ a ∈ l, R a b := by
-  induction h with
-  | nil => simp at hb
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨a, ha, hr⟩ := ih hb
-      exact ⟨a, List.mem_cons_of_mem _ ha, hr⟩
-
-theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {a : α} (ha : a ∈ l) : ∃ b ∈ l', R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨b, hb, hr⟩ := ih ha
-      exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
-
-theorem combined_isSome' {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
-    ∃ o, Outcome.combined os = some o := by
-  have hne : os.flatMap Outcome.sources ≠ [] := by
-    simp only [List.all_eq_true, not_forall] at h
-    obtain ⟨o, ho, hv⟩ := h
-    cases o with
-    | val v => simp [Outcome.IsVal] at hv
-    | violation S hS =>
-      intro hnil
-      have := List.flatMap_eq_nil_iff.mp hnil _ ho
-      simp [Outcome.sources] at this
-      exact hS this
-  unfold Outcome.combined violationOf
-  have h1 : Sources.dedup (os.flatMap Outcome.sources) ≠ [] := by
-    intro hd
-    obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
-    have := (Sources.mem_dedup (ss := os.flatMap Outcome.sources) (x := x)).mpr hx
-    rw [hd] at this
-    simp at this
-  rw [dite_eq_right_of_eq_false (eq_false h1)]
-  exact ⟨_, rfl⟩
 
 theorem combined_hasPresent {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
     o.HasPresent ↔ ∃ x ∈ os, x.HasPresent := by
@@ -509,11 +445,11 @@ theorem junction_sim {w : World} {b : Bool} {os os' : List Outcome}
       · simp only [hv', ↓reduceIte]
         exact ⟨_, rfl, Or.inl (ORel.refl _ _)⟩
       · simp only [hv', ↓reduceIte, Bool.false_eq_true]
-        obtain ⟨o', ho'⟩ := combined_isSome' hv'
+        obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hv'
         refine ⟨o', ho', Or.inr ⟨?_, fun v hv => by cases hv; exact .scalar (by simp [view])⟩⟩
         simp only [List.all_eq_true, not_forall] at hv'
         obtain ⟨x', hx', hxv⟩ := hv'
-        obtain ⟨x, hx, hj⟩ := forall₂_mem_right hr hx'
+        obtain ⟨x, hx, hj⟩ := Lemma.Ir.FFold.forall₂_right_mem hr hx'
         rcases hj with hj | ⟨hp, -⟩
         · have hxval : x.IsVal = true := List.all_eq_true.mp hv x hx
           cases hj with
@@ -525,18 +461,18 @@ theorem junction_sim {w : World} {b : Bool} {os os' : List Outcome}
         intro hall
         simp only [List.all_eq_true, not_forall] at hv
         obtain ⟨x, hx, hxv⟩ := hv
-        obtain ⟨x', hx', hj⟩ := forall₂_mem_left hr hx
+        obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hr hx
         have := (jrel_isVal hj (by simpa using hxv)).1
         rw [List.all_eq_true.mp hall x' hx'] at this
         cases this
       simp only [hv', ↓reduceIte, Bool.false_eq_true]
-      obtain ⟨o', ho'⟩ := combined_isSome' hv'
+      obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hv'
       refine ⟨o', ho', Or.inl ?_⟩
-      obtain ⟨S, hS, rfl⟩ := combined_violation ho
-      obtain ⟨S', hS', rfl⟩ := combined_violation ho'
+      obtain ⟨S, hS, rfl⟩ := Lemma.Ir.FLogic.needed_cases ho
+      obtain ⟨S', hS', rfl⟩ := Lemma.Ir.FLogic.needed_cases ho'
       refine .violation fun hp => ?_
       obtain ⟨x, hx, hxp⟩ := (combined_hasPresent ho).mp hp
-      obtain ⟨x', hx', hj⟩ := forall₂_mem_left hr hx
+      obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hr hx
       have hxv : x.IsVal = false := by
         cases x with
         | val v => obtain ⟨s, hs, -⟩ := hxp; simp [Outcome.sources] at hs
@@ -592,7 +528,7 @@ theorem junction_case {w₂ : World} {M : Memo} {Φ Ψ : Frame} {b : Bool} {x : 
     intro p hp
     obtain ⟨y, -, rfl⟩ := List.mem_map.mp hp
     rfl
-  have hsub := getJunction_sub hgj
+  have hsub := Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hgj
   have hfr : ∀ r ∈ rs, r.frame = Φ := fun r hr => hps r (hsub r hr)
   obtain ⟨os', hgj', hf⟩ := getJunction_sim (Ψ := Ψ) (w := w₂) hgj hps
     (fun x o' hM hm => hcovΦ x o' hm hM)
@@ -764,7 +700,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨hcov, hrd⟩ := cov_lift (fun o' ho' => MayOut.step (hA o') (memo1_hr ho' _))
       (fun o' ho' => MayRead'.step (hA o') (memo1_hr ho' _) (by simp))
       (fun hrd t ht => ElemFrom.member hj' hD₂ hm hrd ht) hc
-    obtain ⟨o₀, ho₀⟩ := Covered.exists_mayOut hc
+    obtain ⟨o₀, ho₀⟩ := Lemma.Ir.Covered.exists_mayOut hc
     have hrd₀ : MayRead' w₂ ⟨Ψ, .project e l ds ty⟩ ⟨Ψ, e⟩ :=
       MayRead'.step (hA o₀) (memo1_hr ho₀ _) (by simp)
     refine ⟨hcov, fun r hr => ?_⟩

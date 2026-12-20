@@ -103,15 +103,6 @@ theorem choice_spec_monitored (watch : Monitor) (c : Bool) {a b : math.naturals.
   · step with Watch.clone_spec watch ha cap as ⟨r, hr⟩
     rw [hr]
 
-theorem choice_spec (c : Bool) (a b : math.naturals.Natural) :
-    math.approximate.choice c a b ⦃ r => r = if c then b else a ⦄ := by
-  unfold math.approximate.choice
-  split_ifs
-  · step as ⟨r, hr⟩
-    rw [hr]
-  · step as ⟨r, hr⟩
-    rw [hr]
-
 /-- The sine of the magnitude, from the angle that the reduction gives. -/
 theorem Turns.sin {k q : ℕ} {x : ℝ} {a : math.enclosures.Angle} (h : Turns k x a q) :
     Real.sin x = if a.turned then
@@ -172,11 +163,6 @@ theorem sin_of_spec_monitored (watch : Monitor) {s : Bool} {a : math.enclosures.
     cases s <;> cases a.turned <;> simp
   rwa [he] at hd
 
-theorem sin_of_spec {s : Bool} {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
-    (hi : Irrational (Real.sin x)) :
-    math.approximate.sin_of s a ⦃ r => Approximates (if s then -Real.sin x else Real.sin x) r ⦄ :=
-  @sin_of_spec_monitored plain s a q x h hi
-
 theorem cos_of_spec_monitored (watch : Monitor) {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
     (hi : Irrational (Real.cos x)) :
     Watch.approximate.cos_of watch a ⦃ r => Approximates (Real.cos x) r ⦄ := by
@@ -204,11 +190,6 @@ theorem cos_of_spec_monitored (watch : Monitor) {a : math.enclosures.Angle} {q :
     · exact h.sine_near
   have hd := decided_spec_monitored watch (a.crossed != a.turned) hml (by omega) hgi hmn
   rwa [← hcos] at hd
-
-theorem cos_of_spec {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 15 x a q)
-    (hi : Irrational (Real.cos x)) :
-    math.approximate.cos_of a ⦃ r => Approximates (Real.cos x) r ⦄ :=
-  @cos_of_spec_monitored plain a q x h hi
 
 /-- `sin` (`approximate`). -/
 theorem sin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
@@ -367,15 +348,6 @@ theorem tangent_spec_monitored (watch : Monitor) {s : Bool} {n m : math.naturals
       (small_error (by norm_num : 26 ≤ 32) hres)) fun r hr => .inl ?_
     rwa [hf] at hr
 
-theorem tangent_spec {s : Bool} {n m : math.naturals.Natural} {u v : ℝ} (hn : LimbsWithin 32 n)
-    (hm : LimbsWithin 32 m) (hu : |u| ≤ 1) (hv : |v| ≤ 1)
-    (hnu : |(Natural.value n : ℝ) - (base : ℝ) ^ 31 * u| ≤ 2 ^ 23)
-    (hmv : |(Natural.value m : ℝ) - (base : ℝ) ^ 31 * v| ≤ 2 ^ 23) (hi : Irrational (u / v))
-    {f : ℝ} (hf : (if s then -(u / v) else u / v) = f) :
-    math.approximate.tangent s n m ⦃ r => Approximates f r ∨
-      r = .NotDecided ∧ |v| < poleWidth ⦄ :=
-  @tangent_spec_monitored plain s n m u v hn hm hu hv hnu hmv hi f hf
-
 theorem tan_of_spec_monitored (watch : Monitor) {s : Bool} {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 31 x a q)
     (hi : Irrational (Real.tan x)) :
     Watch.approximate.tan_of watch s a ⦃ r =>
@@ -438,13 +410,6 @@ theorem tan_of_spec_monitored (watch : Monitor) {s : Bool} {a : math.enclosures.
     split_ifs
     · rw [abs_neg]; exact h1.2
     · exact h1.2
-
-theorem tan_of_spec {s : Bool} {a : math.enclosures.Angle} {q : ℕ} {x : ℝ} (h : Turns 31 x a q)
-    (hi : Irrational (Real.tan x)) :
-    math.approximate.tan_of s a ⦃ r =>
-      Approximates (if s then -Real.tan x else Real.tan x) r ∨
-        r = .NotDecided ∧ NearPole x ⦄ :=
-  @tan_of_spec_monitored plain s a q x h hi
 
 /-- `tan` (`approximate`). Next to a pole the result may be not decided. -/
 theorem tan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
@@ -620,12 +585,6 @@ theorem reflected_spec_monitored (watch : Monitor) {s : Bool} {n : math.naturals
       have := mul_nonneg hpos.le (Real.arccos_nonneg (-x))
       linarith) le_rfl
     rwa [← hmv, add_zero] at hres
-
-theorem reflected_spec {s : Bool} {n : math.naturals.Natural} {x : ℝ} (hn : LimbsWithin 16 n)
-    (hnn : |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos x| ≤ 2 ^ 21) :
-    math.approximate.reflected s n ⦃ r => LimbsWithin 17 r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.arccos (if s then -x else x)| ≤ 2 ^ 23 ⦄ :=
-  @reflected_spec_monitored plain s n x hn hnn
 
 /-- `acos` (`approximate`). -/
 theorem acos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :

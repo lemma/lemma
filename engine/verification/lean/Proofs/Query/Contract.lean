@@ -6,7 +6,7 @@ public import Specification.Link.Query
 
 - `QueryCorrect`, `MustCorrect`: the call returns; what it returns stands for exactly the keys of
   `Needed` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
-  `PLAN.md`.
+  `archive/NO_LIMITS_PLAN.md`.
 - `QueryWork`, `MustWork`: for a work, the call does not stop when the machine has the indices
   that the work asks. `rustWorks` (`Theorems.lean`) has the works.
 

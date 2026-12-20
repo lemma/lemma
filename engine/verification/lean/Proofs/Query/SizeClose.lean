@@ -17,7 +17,6 @@ namespace Lemma.Size
 open Lemma.Link Lemma.Ir Lemma.Ir.AbsStep Classical
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Link.QueryTable Lemma.Link.HeapSpec Lemma.Link.WorldEnsure Lemma.Ir.Record
-open Lemma.Link.CloseLoop (nodup_len_le)
 
 variable {C : Caps} {ctx : eval.context.Ctx} {S : Start} {P b k v g : Nat} {rt : Rate} {nodes : List ir.program.Node}
   {c : Ctx} {gl : Nat} {π : Place} {pi : eval.outcome.Place} {wd wd' wd'' : eval.query.world.World}
@@ -145,7 +144,7 @@ theorem meet_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S
   | true =>
   simp only [↓reduceIte]
   obtain ⟨xs, hx, hxm⟩ := hM1.places
-  have hxl := nodup_len_le hx.2.1 fun i hi => by
+  have hxl := Lemma.Link.HeapSpec.nodup_length_le_of_lt hx.2.1 fun i hi => by
     obtain ⟨ρ, h, -⟩ := hxm i hi; exact (List.getElem?_eq_some_iff.mp h).1
   have hbig := usize_big
   have hroom := g.rest.rep.placesRoom
@@ -275,7 +274,7 @@ theorem way_step_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes
   unfold eval.query.ways.Ways.way
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun wy hwy => ?_
   obtain ⟨⟨os, hos, hosl⟩, -⟩ := R.rep.ways a.val wy hwy
-  have hosr := nodup_len_le hos.2.1 hosl
+  have hosr := Lemma.Link.HeapSpec.nodup_length_le_of_lt hos.2.1 hosl
   have hbig := usize_big
   have hroom := R.rep.placesRoom
   refine post_bind (post_spec (idSet_copy_spec hos (by omega))) fun own hown => ?_
@@ -336,7 +335,7 @@ theorem visit_ways_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nod
 theorem visit_given_goes (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     (hkind : wd.kind = .Widening) (hM : Met c S ps v M)
     (hv : M.out.givens.val.length + 1 ≤ v) (id : Usize) (hp : PlaceRep nodes heap pi π)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hroom : heap.cells.val.length ≤ heapRoom) :
     Post (eval.query.machine.Machine.visit_given M wd heap id pi) fun r =>
       Goes C ctx nodes c S P rt b gl 2 wd heap ps r.2.1 r.2.2 ps ∧ Met c S ps v r.1 := by
   have hbig := usize_big
@@ -425,7 +424,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
     unfold held at this
     simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
     omega
-  have hcl : heap1.cells.val.length ≤ Usize.max / 8 := by simpa using hr1
+  have hcl : heap1.cells.val.length ≤ heapRoom := by simpa using hr1
   have hkind1 := hst1.kind.trans hkind
   refine post_bind (visit_given_goes (gl := readsAdds C U) V' R1 hkind1 (hM.mono hst1.places) hv id (heapExtends_place hst1.heap hp)
     hcl) ?_

@@ -90,19 +90,6 @@ theorem patKeyU_keyGet (t : eval.table.KeyTable) (p : eval.query.graph.SegPat) :
 
 /-! ## Tables -/
 
-/-- A key has no value exactly when no entry has it. -/
-theorem keyGet_none_iff (t : eval.table.KeyTable) (key : Usize × Usize × Usize) :
-    keyGet t key.1.val key.2.1.val key.2.2.val = none ↔ ∀ e ∈ t.entries.val, e.key ≠ key := by
-  constructor
-  · intro h e he hek
-    have := keyGet_entry he
-    rw [hek] at this
-    exact this h
-  · intro h
-    by_contra hne
-    obtain ⟨e, he, h1, h2, h3⟩ := entry_of_keyGet hne
-    exact h e he (Prod.ext (usize_ext h1) (Prod.ext (usize_ext h2) (usize_ext h3)))
-
 /-- A well formed table whose keys with a value are all in a list has no more entries than it. -/
 theorem entries_le {t : eval.table.KeyTable} (hw : WfKeyTable t) (L : List (Nat × Nat × Nat))
     (h : ∀ a b c, keyGet t a b c ≠ none → (a, b, c) ∈ L) : t.entries.val.length ≤ L.length := by
@@ -186,7 +173,6 @@ theorem graph_edges_lt (ht : GraphTables b) : ∀ e ∈ (builderGraph b).edges,
   rintro ⟨x, q, y⟩ he
   obtain ⟨e, he', -, -, rfl, -, rfl⟩ := mem_builderGraph_edges.mp he
   exact ⟨(ht.edges_lt e he').1, (ht.edges_lt e he').2.2⟩
-
 
 /-! ## The raw operations -/
 
@@ -447,12 +433,6 @@ theorem graphBuilder_new_spec : eval.query.graph.GraphBuilder.new ⦃ b =>
   refine ⟨⟨hktw, fun i p h => (by simp at h), fun a c d i h => (by rw [hnone] at h; cases h), hktw,
     fun a i c => (by simp [hnone]), fun e he => (by simp at he)⟩, by simp, rfl, hpir, rfl, rfl, hisr⟩
 
-/-- `GraphBuilder::node_count`: the number of nodes. -/
-theorem node_count_spec (b : eval.query.graph.GraphBuilder) :
-    eval.query.graph.GraphBuilder.node_count b ⦃ n => n = b.nodes ⦄ := by
-  unfold eval.query.graph.GraphBuilder.node_count
-  rw [spec_ok]
-
 /-- `GraphBuilder::end`: a node becomes an end; whether it was none. -/
 theorem end_raw_spec {E : List Nat} (h : IdSetRep b.ends E) {n : Usize} (hn : n.val < b.nodes.val)
     (hroom : E.length + 2 ≤ Usize.max) :
@@ -471,40 +451,3 @@ end Builder
 
 end Lemma.Link.QueryGraph
 
-namespace Lemma.Link.QueryGraphKnown
-
-open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Link.TableSpec Lemma.Link.QueryTable Lemma.Link.QueryGraph
-
-theorem pat_hit {b : eval.query.graph.GraphBuilder} (tables : GraphTables b)
-    {i : Nat} {p : eval.query.graph.SegPat} (atI : b.pats.val[i]? = some p) :
-    ∃ j : Usize, eval.query.graph.GraphBuilder.pat b p = ok (j, b) ∧ j.val = i := by
-  obtain ⟨o, lookup, val⟩ := spec_imp_exists (get_spec b.pat_index (patKeyU p) tables.pat_index)
-  rw [patKeyU_keyGet, tables.pats_find _ _ atI] at val
-  cases o with
-  | none => cases val
-  | some j =>
-    exact ⟨j, by simp [eval.query.graph.GraphBuilder.pat, pat_key_eq, lookup], Option.some.inj val⟩
-
-theorem edge_hit {b : eval.query.graph.GraphBuilder} (tables : GraphTables b)
-    (x y : Usize) (p : eval.query.graph.SegPat)
-    (edge : (x.val, decodeSegPat p, y.val) ∈ (builderGraph b).edges) :
-    eval.query.graph.GraphBuilder.edge b x p y = ok (false, b) := by
-  obtain ⟨e, he, q, hq, ex, ep, ey⟩ := mem_builderGraph_edges.mp edge
-  obtain rfl := decodeSegPat_inj ep
-  obtain ⟨i, pat, pos⟩ := pat_hit tables hq
-  have found : keyGet b.edge_index x.val i.val y.val ≠ none :=
-    (tables.edges_find ..).mpr ⟨e, he, ex.symm, pos.symm, ey.symm⟩
-  have present : ¬ ∀ e ∈ b.edge_index.entries.val, e.key ≠ (x, i, y) :=
-    fun absent => found ((keyGet_none_iff ..).mpr absent)
-  obtain ⟨⟨added, kt⟩, insert, casesI, -⟩ := spec_imp_exists
-    (insert_spec b.edge_index (x,i,y) (alloc.vec.Vec.len b.edges) tables.edge_index
-      (fun absent => (present absent).elim))
-  rcases casesI with ⟨-, absent, -⟩ | ⟨rfl, -, rfl⟩
-  · exact (present absent).elim
-  · obtain ⟨ltx, -, lty⟩ := tables.edges_lt e he
-    rw [← ex] at ltx
-    rw [← ey] at lty
-    simp [eval.query.graph.GraphBuilder.edge, show ¬ x >= b.nodes by scalar_tac,
-      show ¬ y >= b.nodes by scalar_tac, pat, insert]
-
-end Lemma.Link.QueryGraphKnown

@@ -41,7 +41,7 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     ∃ rp : ir.program.Program, ProgramRep rp P ∧ WfProgram rp ∧
       rp.exprs.nodes.val.length < nameLimit ∧
       rp.exprs.slots.val.length ≤ max 16 (4 * rp.exprs.nodes.val.length) := by
-  obtain ⟨nodes, f, hlen, small, hwf, hrep⟩ := exists_exprTable P hN hC hw
+  obtain ⟨nodes, f, hlen, hwf, hrep⟩ := exists_exprTable P hN hC hw
   obtain ⟨hroot, hmeas, hdefs, -⟩ := hN
   obtain ⟨cdefs, cmeas, cmeasC, cdefsC, -, -, -, -⟩ := hC
   have hle : ∀ {α : Type} (l : List α), l.length < nameLimit → l.length ≤ Usize.max :=
@@ -51,10 +51,10 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     rw [mkVec_val]
     exact hrep e he
   have hsz : nodes.length + 1 < 2 ^ UScalarTy.Usize.numBits := by
-    have bits : UScalarTy.Usize.numBits = 32 ∨ UScalarTy.Usize.numBits = 64 :=
-      System.Platform.numBits_eq
-    rw [show partRoom = 2 ^ UScalarTy.Usize.numBits / 16 from rfl] at small
-    rcases bits with h | h <;> rw [h] at small ⊢ <;> omega
+    have room : nameLimit ≤ measuresRoom + 1 := hw ▸ Nat.min_le_right _ _
+    have least : 4294967295 ≤ Usize.max := by scalar_tac
+    have word : Usize.max + 1 = 2 ^ UScalarTy.Usize.numBits := by scalar_tac
+    omega
   obtain ⟨s, hsl, hsf⟩ := exists_exprSlots (mkVec nodes (length_le_max hlen))
     (UScalar.ofNatCore (nodes.length + 1) hsz) (by simp)
   refine ⟨⟨⟨mkVec nodes (length_le_max hlen), s⟩, vecOf (P.definitions.map (encDef f)),

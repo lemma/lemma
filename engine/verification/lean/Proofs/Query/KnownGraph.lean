@@ -155,7 +155,7 @@ on a trie of the heap and of the `given`s met, by a value of the request, and by
 amount of the shape of a member may name. -/
 def GraphStop (c : Ctx) (ctx : eval.context.Ctx) (cells givens : Nat) (s : eval.storage.Stop) : Prop :=
   s = .Index ∧ ∀ t, (∀ k rv, c.req k = some rv → rv.cost ≤ t) →
-    Usize.max / 64 < walkSize ctx cells (2 * givens + 2 * cells) + t +
+    stepRoom < walkSize ctx cells (2 * givens + 2 * cells) + t +
       c.prog.unitWork c.ann
 
 theorem walkSize_le {ctx : eval.context.Ctx} {cells a b : Nat} (h : a ≤ b) :
@@ -214,7 +214,7 @@ theorem known_entries_spec {nodes : List ir.program.Node} {ctx : eval.context.Ct
     {heap : eval.heap.Heap} {c : Ctx} (hw : WfHeap nodes heap) (hctx : CtxRep ctx heap c)
     (hI : c.Intake) {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)}
     {cnt : Nat} (hb : TrieRep heap b m cnt)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8 ∧
+    (hroom : heap.cells.val.length ≤ heapRoom ∧
       cnt + heap.cells.val.length ≤ Usize.max / 2)
     {kg : eval.query.graph.KeyGraph} (hkg : GraphWf kg) (hkn : kg.nodes.val + 2 ≤ Usize.max) :
     eval.query.graph.known_entries ctx heap b kg ⦃ b' =>
@@ -237,8 +237,8 @@ theorem reach_graph_lang {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       GivenRep c W.ctx.request.values.val heap ps (c.widening c.ann) g) :
     eval.query.graph.reach_graph W heap cl ⦃ r =>
       (match r.1 with
-        | .Ok kg => GraphWf kg ∧ heap.cells.val.length ≤ Usize.max / 8 ∧
-            cl.givens.val.length ≤ Usize.max / 8 ∧ kg.nodes.val + 2 ≤ Usize.max ∧
+        | .Ok kg => GraphWf kg ∧ heap.cells.val.length ≤ heapRoom ∧
+            cl.givens.val.length ≤ heapRoom ∧ kg.nodes.val + 2 ≤ Usize.max ∧
             ∀ k, (decodeGraph kg).Spells k ↔ ReachOf c c.ann ps cl.givens.val k
         | .Err s => GraphStop c W.ctx heap.cells.val.length cl.givens.val.length s) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by

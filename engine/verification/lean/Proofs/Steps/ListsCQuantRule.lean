@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.ListsCFindRule
+public import Proofs.CommonRust
 
 /-! The rule of `any` and `all` (`step_quantifier`) refines `StepAt`. -/
 
@@ -134,12 +135,6 @@ theorem quantStepScan_complete {c : Ctx} {M M' : Memo} {b : Bool} {op : Expr} {�
       | val v => exact absurd rfl (hn v)
       | violation ss hs => left; simp [quantStepScan, hm]
 
-theorem lc_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    PureEnv ctx heap c :=
-  ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
-    hE.2.1.2.2.2.2⟩
-
 /-- What `step_quantifier` does is `quantStepScan`. -/
 theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
@@ -153,7 +148,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
     eval.steps_lists.step_quantifier heap memo place { l, expr := cond } b 0#usize ⦃ r =>
       ScanPost ctx.program.exprs.nodes.val heap []
         (quantStepScan (Memo.ofEntries es) b op Φ le ce) r ⦄ := by
-  obtain ⟨hmemo, hwf, hprog⟩ := lc_parts hE
+  obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   have hlo := list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hl hroom
   unfold eval.steps_lists.step_quantifier
@@ -184,7 +179,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         | val x => rw [hm] at hmatch; exact hmatch.elim
         | violation ss hs =>
           rw [hm] at hmatch
-          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lc_one_read_spec p)
+          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
           simp only [hrv, Std.bind_ok]
           refine (spec_ok _).mpr ?_
           show ScanPost _ heap [] _ (eval.outcome.Stepped.Done rv o, heap)
@@ -242,7 +237,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                   rw [List.length_take, lb_elementPlaces_length]; omega
                 have := List.getElem_mem hjl
                 rw [List.getElem_take] at this
-                have hg := lb_elementPlaces_get op Φ ts ce j hj
+                have hg := lb_elementPlaces_get' op Φ ts ce j hj
                 rw [List.getElem?_eq_getElem (by rw [lb_elementPlaces_length]; exact hj)] at hg
                 rw [Option.some.inj hg] at this
                 exact this
@@ -257,7 +252,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               have hos : os' = os := s1_gets_fun hgets' hgets
               subst os'
               simp only [hre, Std.bind_ok, uncurry]
-              obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lc_one_read_spec p)
+              obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
               simp only [hrv, Std.bind_ok]
               have hreadsP : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
                   rv.val [(⟨Φ, le⟩ : Place)] := by
@@ -275,7 +270,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 exact lcPushBody_loop_spec rds rv.val rv 0#usize (by simp) hcap (by simp)
               obtain ⟨reads1, hl1, hr1'⟩ := spec_imp_exists hloop2
               obtain ⟨o, heap3, hj, hext, hwf3, hlen3, hsm3, hrep⟩ := pure_junction_room ctx heap c b
-                (alloc.vec.Vec.deref ods) ([] ++ os) (lc_pureEnv hE) hE.2.2.2.2.2.2.2.1
+                (alloc.vec.Vec.deref ods) ([] ++ os) (pureEnv_self' hE) hE.2.2.2.2.2.2.2.1
                 (by rw [deref_val]; exact hods)
               simp only [hl1, hj, Std.bind_ok]
               refine (spec_ok _).mpr ?_

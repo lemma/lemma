@@ -5,6 +5,7 @@ public import Proofs.SizeOut
 public import Proofs.ListKeys
 public import Proofs.ProvenanceTheorem
 public import Proofs.Determinism
+public import Proofs.Common
 
 /-! Theorem 6, units: what the primitives and the products of unit sizes do with the
 dimensions of amounts. -/
@@ -14,11 +15,6 @@ dimensions of amounts. -/
 namespace Lemma.Ir
 
 open Classical
-
-theorem view_make_num (a : ℚ) (d : Dimension) : view (make (.num a) d) = some (.num a, d) := by
-  by_cases h : d = 0 <;> simp [make, h, view]
-
-theorem view_num (q : ℚ) : view (.num q) = some (.num q, 0) := rfl
 
 theorem exact_ok {k : ℚ → Sc} {d : Dimension} {q : ℚ} {r : Res} (h : exact k d q = r) :
     r = .error .beyondExact ∨ r = .ok (make (k q) d) := by
@@ -102,7 +98,7 @@ theorem amountOverUnit : AmountOverUnit := by
   obtain ⟨p, dim, hpos, rfl⟩ : ∃ p dim, 0 < p ∧ u = .amt p (.dimension dim) := by
     cases hu with
     | unit h hs ho =>
-      rcases strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
+      rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', hS⟩ | ⟨vs, hm, hf⟩
       · cases hS
       · obtain ⟨qs, -, -, hq, p, hp, hv⟩ := unitOut_val hf
         exact ⟨p, _, unitProduct_pos _ 1 p one_pos (fun x hx => hq x.1 (List.of_mem_zip hx).1) hp, hv⟩
@@ -135,11 +131,6 @@ theorem tablesLinked (P : Program) (A : Annotations) : TablesLinked P A :=
 
 theorem derivedTablesLinked (P : Program) (A : Annotations) : DerivedTablesLinked P A :=
   fun hw d D hD t ht fs hfs r hr => ((hw.2.2 d D hD).2.2 t ht r hr).2.2.2 fs hfs
-
-theorem sizePlaces_length_le (names : List (Nat × Nat)) (os : List Outcome) :
-    (sizePlaces names os).length ≤ names.length := by
-  unfold sizePlaces
-  exact (List.length_filterMap_le _ _).trans (by simp)
 
 theorem mapM_value_append {os os' : List Outcome} {vs : List Value}
     (h : (os ++ os').mapM Outcome.value? = some vs) :
@@ -198,9 +189,9 @@ theorem unit_sizes_aux (M : Memo) (Φ : Frame) :
           sizePlaces (fs'.map fun f => (f.2.1, f.2.2.1)) (vo'.map Outcome.val) := by
         cases x <;> first | rfl | exact absurd ⟨_, rfl⟩ hx
       rw [hsp] at hs
-      have h1 := ListKeysProof.gets_length hs
+      have h1 := Lemma.Ir.Gets.length_eq hs
       have h2 := sizePlaces_length_le (fs'.map fun f => (f.2.1, f.2.2.1)) (vo'.map Outcome.val)
-      have h3 := ListKeysProof.mapM_length_some hq
+      have h3 := Lemma.Ir.FKeyed.mapM_length hq
       have h4 := congrArg List.length hos
       simp only [List.length_map, List.length_cons] at h1 h2 h3 h4 hl
       omega
@@ -220,7 +211,7 @@ theorem sizeOf_val {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {j : Instanc
   cases hst with
   | @sizeOf _ _ _ D' e' oe _ hΦ hD he hm ho =>
     obtain ⟨_, _, _, rfl⟩ := sizeOut_val ho
-    exact ⟨D', e', hD, he, Memo.ofEntries_prefix hm⟩
+    exact ⟨D', e', hD, he, ofEntries_take_some hm⟩
 
 /-- `UnitSizes` holds of every answer. -/
 theorem unitSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : UnitSizes c es := by
@@ -232,23 +223,23 @@ theorem unitSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : UnitSizes c
   cases hst with
   | unit hg hs ho =>
     rename_i os osS
-    rcases FPrim.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
     · cases h
     · obtain ⟨vo, vS, hvo, hvS, rfl⟩ := mapM_value_append hvs
       have hlen : vo.length = fs.length := by
-        have h1 := ListKeysProof.mapM_length_some hvo
-        have h2 := ListKeysProof.gets_length hg
+        have h1 := Lemma.Ir.FKeyed.mapM_length hvo
+        have h2 := Lemma.Ir.Gets.length_eq hg
         simp only [List.length_map] at h2
         omega
       rw [List.drop_left' hlen] at hf
       obtain ⟨qs, hq, hql, hpos, hv⟩ := unitOut_product (by simp) hf
-      have hos := ListKeysProof.mapM_value_eq hvo
-      have hosS := ListKeysProof.mapM_value_eq hvS
+      have hos := mapM_value_eq hvo
+      have hosS := mapM_value_eq hvS
       have hl : qs.length = fs.length := by simpa using hql
       refine ⟨qs, hl, hpos, ?_, hv⟩
       intro pr hpr
       obtain ⟨j, w, h1, h2, h3⟩ := unit_sizes_aux _ Φ fs os osS vo vS _ hg hs hos hosS hq hl pr hpr
-      obtain ⟨D, sz, hD, hsz, hm⟩ := sizeOf_val hA (Memo.ofEntries_prefix h2)
-      exact ⟨j, D, sz, w, Memo.ofEntries_prefix h1, hD, hsz, hm, h3⟩
+      obtain ⟨D, sz, hD, hsz, hm⟩ := sizeOf_val hA (ofEntries_take_some h2)
+      exact ⟨j, D, sz, w, ofEntries_take_some h1, hD, hsz, hm, h3⟩
 
 end Lemma.Ir

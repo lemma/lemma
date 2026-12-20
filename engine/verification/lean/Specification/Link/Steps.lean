@@ -63,11 +63,11 @@ def NeedOk (c : Ctx) (M : Memo) (π q : Place) : Prop :=
 the machine checks before every rule (`place_room`). A rule adds fewer cells than the rest: a few
 for each place it reads, each element of what it gives and each item of a supplied value, and
 these are within a 64th of the indices each (`StepSide.cost`, `Request::step_room`). -/
-def HeapStepRoom (heap : eval.heap.Heap) : Prop := heap.cells.val.length ≤ Usize.max / 8
+def HeapStepRoom (heap : eval.heap.Heap) : Prop := heap.cells.val.length ≤ heapRoom
 
 /-- A heap with room has six 64ths of the indices and 64 more left. -/
 theorem HeapStepRoom.slack {heap : eval.heap.Heap} (h : HeapStepRoom heap) :
-    heap.cells.val.length + 6 * (Usize.max / 64) + 64 ≤ Usize.max := by
+    heap.cells.val.length + 6 * stepRoom + 64 ≤ Usize.max := by
   unfold HeapStepRoom at h
   have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
@@ -171,7 +171,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   /-- The distinct places that the rule reads, and the elements of what it gives when it is a rule
   that goes through them (`Expr.GivesRows`). -/
   cost : ∀ rs o, Step c M π rs o →
-    rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64)
+    rs.dedup.length ≤ stepRoom ∧ (π.expr.GivesRows → o.listLen ≤ stepRoom)
   /-- The binders of the frame of an application. -/
   positions : ∀ f n args, π.expr = .apply f n args → π.frame.positions.length ≤ partRoom
   /-- The dimension of a unit. -/
@@ -210,7 +210,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   often as it is read, have room. -/
   keyedRaw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
     M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts → Keys c M ts rs os →
-    os.length ≤ Usize.max / 8
+    os.length ≤ heapRoom
   /-- The keys of the rows that `unique` and `index` make have a range at most at their last part. -/
   keyedRangeLast : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
@@ -229,7 +229,7 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
 /-- A run has indices for the exponents of the dimensions of a program (`storage::measures_room`,
 which a run checks before it starts): the Rust computes them with exponents of any size, of up to 63
 bits for each measure, so the measures are at most a 128th of the indices there are. -/
-def MeasureRoom (P : Program) : Prop := P.measures.length ≤ Usize.max / 128
+def MeasureRoom (P : Program) : Prop := P.measures.length ≤ measuresRoom
 
 /-- On a machine of 64 bits every program whose measures are counted has the room. -/
 theorem MeasureRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted) :
@@ -240,23 +240,37 @@ theorem MeasureRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted
   simp only [MeasureRoom, Usize.max, Usize.numBits, UScalarTy.numBits, bits]
   omega
 
+/-- A run has indices for the parts of an expression and for the binders around it
+(`machine::rule_room`, which a run checks before a rule). -/
+def ExprRoom (P : Program) : Prop :=
+  (∀ e, P.HasExpr e → e.parts.length ≤ partRoom) ∧
+    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom
+
+/-- On a machine of 64 bits every program whose expressions are counted has the room. -/
+theorem ExprRoom.of_platform64 {P : Program} (hp : Platform64) (h : P.Counted) : ExprRoom P := by
+  have bits : System.Platform.numBits = 64 := hp
+  have small : nameLimit ≤ partRoom := by simp [nameLimit, partRoom, wordLimit, bits]
+  obtain ⟨es, all, count⟩ := h.2.2.2.2.2.2.2
+  exact ⟨fun e he => (h.2.2.2.2.2.2.1 e he).1.le.trans small, es, all, count.le.trans small⟩
+
 /-- The room of an expression is a sixteenth of the indices. -/
 theorem partRoom_eq : 16 * partRoom = Usize.max + 1 := by
   rcases System.Platform.numBits_eq with h | h <;>
     simp [partRoom, wordLimit, Usize.max, Usize.numBits, UScalarTy.numBits, h]
 
 /-- The input tables and limits used by a step, independently of the machine word width, and the
-room for the dimensions of the program. -/
+room for the dimensions and the expressions of the program. -/
 def StepInput (c : Ctx) : Prop :=
   c.prog.Encodable ∧ Annotations.Representable c.prog c.ann ∧ c.RequestRepresentable ∧
-    MeasureRoom c.prog
+    MeasureRoom c.prog ∧ ExprRoom c.prog
 
 theorem StepInput.of_representable {c : Ctx} (h : c.Representable) : StepInput c :=
-  ⟨h.1.2, h.2.1, h.2.2, MeasureRoom.of_platform64 h.1.1 h.1.2.2.1⟩
+  ⟨h.1.2, h.2.1, h.2.2, MeasureRoom.of_platform64 h.1.1 h.1.2.2.1,
+    ExprRoom.of_platform64 h.1.1 h.1.2.2.1⟩
 
-theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) (hm : MeasureRoom c.prog) :
-    StepInput c :=
-  ⟨h.1, h.2.1, h.2.2, hm⟩
+theorem StepInput.of_encodable {c : Ctx} (h : c.Encodable) (hm : MeasureRoom c.prog)
+    (he : ExprRoom c.prog) : StepInput c :=
+  ⟨h.1, h.2.1, h.2.2, hm, he⟩
 
 /-- What a rule starts from: a context of the Lean and of the Rust, a plan and an accepted request,
 the working precision of the Rust, and a memo of the Rust for the entries `es` (`MemoOk`). -/
@@ -440,7 +454,7 @@ the places on a path once for each unit that names it, and one more for a list o
 be given. All of them are within a 16th of the indices. -/
 def KnownReadsRoom (heap : eval.heap.Heap) (known : eval.given.KnownPaths) (rv : ReqVal) : Prop :=
   ∃ ns : List Nat, List.Forall₂ (KnownReads heap known) rv.pathsRead ns ∧
-    ns.sum ≤ Usize.max / 16
+    ns.sum ≤ pathsRoom
 
 /-! ## The families of the rule -/
 
@@ -564,9 +578,9 @@ are within a 64th of the indices. -/
 def ReqStepRoom (rv : ReqVal) : Prop :=
   ∀ y, ReqVal.Sub y rv →
     match y with
-    | .rows n => n ≤ Usize.max / 64
-    | .amount _ fs => fs.length ≤ Usize.max / 64
-    | .list items => items.length ≤ Usize.max / 64 ∧ (items.map itemUnits).sum ≤ Usize.max / 64
+    | .rows n => n ≤ stepRoom
+    | .amount _ fs => fs.length ≤ stepRoom
+    | .list items => items.length ≤ stepRoom ∧ (items.map itemUnits).sum ≤ stepRoom
     | _ => True
 
 /-- The cells that reading a value that is no range and no list adds at most: three for each unit of
@@ -617,7 +631,7 @@ theorem elemCells_sum_le (items : List ReqVal) :
 
 /-- A value that one step can read adds at most 40 64ths of the indices and 34 cells. -/
 theorem ReqStepRoom.topCells_le {rv : ReqVal} (h : ReqStepRoom rv) :
-    topCells rv ≤ 40 * (Usize.max / 64) + 34 := by
+    topCells rv ≤ 40 * stepRoom + 34 := by
   have self := h rv .refl
   cases rv with
   | list items =>
@@ -634,10 +648,10 @@ theorem ReqStepRoom.topCells_le {rv : ReqVal} (h : ReqStepRoom rv) :
     simp only at self
     omega
   | range a b =>
-    have ha : amountUnits a ≤ Usize.max / 64 := by
+    have ha : amountUnits a ≤ stepRoom := by
       have := h a (.single (by simp [ReqVal.parts]))
       cases a <;> simp_all [amountUnits]
-    have hb : amountUnits b ≤ Usize.max / 64 := by
+    have hb : amountUnits b ≤ stepRoom := by
       have := h b (.single (by simp [ReqVal.parts]))
       cases b <;> simp_all [amountUnits]
     have := leafCells_le a
@@ -858,7 +872,7 @@ def Helper.readsAmount : Prop :=
     Shape c I.definition l (.elem (.measure M')) (.amount nq fl) →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True known (.amount nq fl) →
     KnownReadsRoom heap known (.amount nq fl) →
-    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ Usize.max / 64 → CellsSmall heap →
+    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ stepRoom → CellsSmall heap →
     ReadsSupAt ctx heap c es Φ I l Tm (.elem (.measure M')) (.amount nq fl)
       (eval.given.reads_amount ctx heap memo known s n fs)
 
@@ -1062,14 +1076,14 @@ def Pure.sortThunks : Prop :=
 def Pure.sumOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (ty : ir.syntax.Elem) (T : Elem) (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c →
-    vs.val.length ≤ Usize.max / 64 →
+    vs.val.length ≤ stepRoom →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ → ElemRep ty T →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs → Lists.FoldSide .add T xs →
     GivesOutcome ctx heap (eval.lists.sum_out ctx heap frame ty vs) (Ir.sumOut c Φ T xs)
 
 def Pure.productOut : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
-    (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c → vs.val.length ≤ Usize.max / 64 →
+    (vs : Slice Usize) (xs : List Value), PureEnv ctx heap c → vs.val.length ≤ stepRoom →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs → (∃ T, Lists.FoldSide .mul T xs) →
     GivesOutcome ctx heap (eval.lists.product_out ctx heap frame vs) (Ir.productOut c Φ xs)

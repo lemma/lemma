@@ -33,10 +33,6 @@ noncomputable def realPower (x y : ℚ) : ℝ :=
 /-- Near a pole of the tangent: the cosine is below `10^-76`. -/
 def NearPole (x : ℝ) : Prop := |Real.cos x| < poleWidth
 
-theorem rounded_eq (f : ℝ) : Rounded f = Ir.rounded f := rfl
-
-theorem realPower_eq (x y : ℚ) : realPower x y = Ir.realPower x y := rfl
-
 theorem halfWidth_eq : halfWidth = 1 / 10 ^ 100 := by unfold halfWidth; rfl
 
 theorem poleWidth_eq : poleWidth = 1 / 10 ^ 76 := by unfold poleWidth; rfl

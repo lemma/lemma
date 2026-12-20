@@ -40,12 +40,7 @@ theorem primOut_flat {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {v : Val
     simp only [Outcome.val.injEq] at he
     subst he
     exact primitiveFlat_flat c.δ op vs x hr
-  | error cause => exact absurd he (raise_not_val _ _ _ v)
-
-theorem not_list_of_ne {v : Value} {ts : List Thunk} (hv : v.asList? = some ts)
-    (h : v.asList? = none) : False := by
-  rw [h] at hv
-  cases hv
+  | error cause => exact absurd he (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
 
 /-- The expressions whose types are all those of an element (`TypedP`): their places have no list. -/
 def ElemExpr : Expr → Prop
@@ -73,108 +68,11 @@ theorem elemExpr_noList (S : w.Sound) (H : TS.Hyp w A) {π : Place} (hg : Late.G
 
 /-! ## Lists of ready values -/
 
-theorem keyedOut_ready {c : Ctx} {Φ : Frame} {b : Bool} {vs : List Value} {v : Value}
-    {ts : List Thunk} (h : keyedOut c Φ b vs = some (.val v)) (hv : v.asList? = some ts) :
-    ∀ t ∈ ts, ∃ x, t = .ready x := by
-  unfold keyedOut at h
-  obtain ⟨rows, -, h⟩ := Option.bind_eq_some_iff.mp h
-  by_cases h1 : emptyParts rows ≠ [] ∨ (b = true ∧ ¬ Distinct rows)
-  · simp only [h1, ↓reduceIte] at h
-    unfold Ctx.raiseAll at h
-    exact absurd rfl (violationOf_noVal h v)
-  · simp only [h1, ↓reduceIte] at h
-    by_cases hd : Distinct rows
-    · simp only [hd, ↓reduceIte, Option.some.injEq] at h
-      cases b
-      · simp only [Bool.false_eq_true, ↓reduceIte, Outcome.val.injEq] at h
-        subst h
-        simp [Value.asList?] at hv
-      · simp only [↓reduceIte, Outcome.val.injEq] at h
-        subst h
-        simp only [Value.asList?, Option.some.injEq] at hv
-        subst hv
-        intro t ht
-        obtain ⟨r, -, rfl⟩ := List.mem_map.mp ht
-        exact ⟨_, rfl⟩
-    · simp only [hd, ↓reduceIte, Option.some.injEq, Outcome.val.injEq] at h
-      subst h
-      simp [Value.asList?] at hv
-
 theorem strict_val_of {os : List Outcome} {f : List Value → Option Outcome} {v : Value}
     (h : strict os f = some (.val v)) : ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some (.val v) := by
   rcases strict_cases h with h | hn
   · exact h
   · exact absurd rfl (hn v)
-
-theorem readsSup_ready {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty}
-    {rv : ReqVal} {rr : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rr o) {v : Value}
-    (ho : o = .val v) {ts : List Thunk} (hv : v.asList? = some ts) : ∀ t ∈ ts, ∃ x, t = .ready x := by
-  cases h with
-  | wrong => exact absurd ho (raise_not_val _ _ _ v)
-  | bool =>
-    cases ho
-    simp [Value.asList?] at hv
-  | num =>
-    cases ho
-    simp [Value.asList?] at hv
-  | text =>
-    cases ho
-    simp [Value.asList?] at hv
-  | amount _ _ _ hs =>
-    subst ho
-    obtain ⟨vs, -, hf⟩ := strict_val_of hs
-    unfold suppliedOut at hf
-    obtain ⟨qs, -, hf⟩ := Option.bind_eq_some_iff.mp hf
-    split at hf
-    · split at hf
-      · simp only [Option.some.injEq, Outcome.val.injEq] at hf
-        subst hf
-        simp [Value.asList?] at hv
-      · exact absurd (Option.some.inj hf) (raise_not_val _ _ _ v)
-    · cases hf
-  | ratio _ hs =>
-    subst ho
-    obtain ⟨r, hr, he⟩ := Option.map_eq_some_iff.mp hs
-    split at he
-    · simp only [Outcome.val.injEq] at he
-      subst he
-      simp [Value.asList?] at hv
-    · subst he
-      exact absurd hv (by rw [flat_asList (primOut_flat hr)]; simp)
-  | range _ _ _ hs =>
-    subst ho
-    obtain ⟨vs, -, hf⟩ := strict_val_of hs
-    unfold rangeOut at hf
-    split at hf
-    · simp only [Option.some.injEq, Outcome.val.injEq] at hf
-      subst hf
-      unfold orderedRange at hv
-      split at hv <;> simp [Value.asList?] at hv
-    · cases hf
-  | list _ _ hs =>
-    subst ho
-    obtain ⟨vs, -, hf⟩ := strict_val_of hs
-    simp only [Option.some.injEq, Outcome.val.injEq] at hf
-    subst hf
-    simp only [Value.asList?, Option.some.injEq] at hv
-    subst hv
-    intro t ht
-    obtain ⟨x, -, rfl⟩ := List.mem_map.mp ht
-    exact ⟨x, rfl⟩
-  | rowsInst =>
-    cases ho
-    simp only [Value.asList?, Option.some.injEq] at hv
-    subst hv
-    intro t ht
-    obtain ⟨x, -, rfl⟩ := List.mem_map.mp ht
-    exact ⟨_, rfl⟩
-  | rowsRow =>
-    cases ho
-    simp only [Value.asList?, Option.some.injEq] at hv
-    subst hv
-    intro t ht
-    obtain ⟨x, -, rfl⟩ := List.mem_map.mp ht
-    exact ⟨_, rfl⟩
 
 /-! ## `given`s whose lists are concrete -/
 
@@ -220,7 +118,7 @@ theorem rowsGiven_step {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
     cases hm'
     generalize hTy : m.ty = T at hR hT
     cases hR with
-    | wrong => exact absurd ho (raise_not_val _ _ _ v)
+    | wrong => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
     | bool => simp at hT
     | num => simp at hT
     | text => simp at hT
@@ -244,7 +142,7 @@ theorem rowsGiven_step {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
       rw [hr] at hn
       cases hn
     · cases hn
-  | givenPresent => exact absurd ho (raise_not_val _ _ _ v)
+  | givenPresent => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
 
 /-- **L.3, concrete lists.** A `given` whose lists are concrete has only the lists of rows it makes
 itself. -/
@@ -267,11 +165,11 @@ theorem rowsGiven_lists {ρ : Place} (hrg : RowsGiven w ρ) {v : Value} {ts : Li
       rw [hm] at hm'
       cases hm'
       cases hS with
-      | shape => exact absurd ho.symm (raise_not_val _ _ _ v)
+      | shape => exact absurd ho.symm (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
       | rows hT' =>
         cases ho
         exact GivenRows.supplied hb hD hm hs hT'
-    | openReads => exact absurd ho.symm (raise_not_val _ _ _ v)
+    | openReads => exact absurd ho.symm (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   | free _ _ hv'' => exact absurd (hv'' v ho.symm) hrig
   | split _ _ _ hv'' => exact absurd (hv'' v ho.symm) hrig
@@ -296,12 +194,6 @@ inductive ElemStep (w : Late.World) : Place → Thunk → Prop where
       (hb : Φ.instance.argument l = none) (hr : w.ctx.req (Φ.keyOf l) = none)
       (ho : Late.MayOut w ⟨Φ, e⟩ o) (ht : Late.ElemFrom w ⟨Φ, e⟩ t) :
       ElemStep w ⟨Φ, .given l (some e)⟩ t
-
-theorem elemStep_elemFrom {π : Place} {t : Thunk} (h : ElemStep w π t) : Late.ElemFrom w π t := by
-  cases h with
-  | pass hr hf ht => exact Late.ElemFrom.pass hr hf ht
-  | member hj hD hm hr ht => exact Late.ElemFrom.member hj hD hm hr ht
-  | fallback hb hr ho ht => exact Late.ElemFrom.fallback hb hr ho ht
 
 /-- The arguments of a good instance are pending. -/
 theorem good_argument {π : Place} (hg : Late.GoodP w A π) {l : Nat} {t : Thunk}
@@ -343,18 +235,6 @@ theorem gets_pair {M : Memo} {p q : Place} {os : List Outcome} (h : Gets M [p, q
     | cons hq h'' =>
       cases h''
       exact ⟨_, _, rfl, hp, hq⟩
-
-theorem mapM_pair {x y : Outcome} {vs : List Value} (h : [x, y].mapM Outcome.value? = some vs) :
-    ∃ a b, x = .val a ∧ y = .val b ∧ vs = [a, b] := by
-  cases x with
-  | violation => simp [List.mapM_cons, Outcome.value?] at h
-  | val a =>
-    cases y with
-    | violation => simp [List.mapM_cons, Outcome.value?] at h
-    | val b =>
-      simp only [List.mapM_cons, List.mapM_nil, Outcome.value?, Option.pure_def,
-        Option.bind_eq_bind, Option.bind_some, Option.some.injEq] at h
-      exact ⟨a, b, rfl, rfl, h.symm⟩
 
 /-- A list literal has one outcome, with no `present` source. -/
 theorem list_not_top {Φ : Frame} {es : List Expr} {ty : Elem} :
@@ -428,7 +308,7 @@ theorem sizeOut_noList {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Va
     | some q =>
       simp only [hq] at h
       split_ifs at h
-      · exact absurd (Option.some.inj h) (raise_not_val _ _ _ v)
+      · exact absurd (Option.some.inj h) (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
       · simp only [Option.some.injEq, Outcome.val.injEq] at h
         subst h
         cases x <;> simp_all [numOf, Value.asList?]
@@ -447,7 +327,7 @@ theorem topOut_mem {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value} {ts : Li
       simp only [Value.asList?, Option.some.injEq] at hv
       subst hv
       exact fun t ht => List.mem_of_mem_take ht
-    · exact absurd h (raise_not_val _ _ _ v)
+    · exact absurd h (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
   · cases h
 
 theorem appendOut_mem {vs : List Value} {v : Value} {ts : List Thunk}
@@ -475,7 +355,7 @@ theorem keyedOut_rows {c : Ctx} {Φ : Frame} {b : Bool} {vs : List Value} {v : V
   by_cases h1 : emptyParts rows ≠ [] ∨ (b = true ∧ ¬ Distinct rows)
   · simp only [h1, ↓reduceIte] at h
     unfold Ctx.raiseAll at h
-    exact absurd rfl (violationOf_noVal h v)
+    exact absurd rfl (Lemma.Ir.RankFamE.violationOf_noValue h v)
   · simp only [h1, ↓reduceIte] at h
     by_cases hd : Distinct rows
     · simp only [hd, ↓reduceIte, Option.some.injEq] at h
@@ -510,10 +390,10 @@ theorem keysW_rows :
       simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq, Outcome.value?] at hvs
       obtain ⟨-, rfl, us, hus, rfl⟩ := hvs
-      obtain ⟨vks, vrs, h1, h2, rfl⟩ := QuerySimStepList.mapM_opt_append hus
+      obtain ⟨vks, vrs, h1, h2, rfl⟩ := Lemma.Ir.ListKeysProof.mapM_append_some hus
       exact ⟨vks, vrs, h1, h2, rfl⟩
     have hlen : vks.length = D.key.length := by
-      rw [QuerySimStepList.mapM_opt_length hvks, hl, hpl]
+      rw [Lemma.Ir.FKeyed.mapM_length hvks, hl, hpl]
     subst hvsplit
     cases fuel with
     | zero => simp [Program.parseRows] at hrows
@@ -544,7 +424,7 @@ theorem readsSup_elem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {u : Value} (ho : o = .val u) : u.asList? = none ∧ ∀ r, u ≠ .inst r := by
   generalize hT : Ty.elem E = T at h
   cases h with
-  | wrong => exact absurd ho (raise_not_val _ _ _ u)
+  | wrong => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ u)
   | bool => cases ho; simp [Value.asList?]
   | num => cases ho; simp [Value.asList?]
   | text => cases ho; simp [Value.asList?]
@@ -558,7 +438,7 @@ theorem readsSup_elem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
       · simp only [Option.some.injEq, Outcome.val.injEq] at hf
         subst hf
         simp [Value.asList?]
-      · exact absurd (Option.some.inj hf) (raise_not_val _ _ _ u)
+      · exact absurd (Option.some.inj hf) (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ u)
     · cases hf
   | ratio _ hs =>
     subst ho
@@ -615,7 +495,7 @@ theorem givenSupplied_lists {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     rw [hTy] at hR
     generalize ho : (Outcome.val v) = o at hR
     cases hR with
-    | wrong => exact absurd ho.symm (raise_not_val _ _ _ v)
+    | wrong => exact absurd ho.symm (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
     | list _ hI hs =>
       subst ho
       right
@@ -642,7 +522,7 @@ theorem givenSupplied_lists {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     rw [hTy] at hR
     generalize ho : (Outcome.val v) = o at hR
     cases hR with
-    | wrong => exact absurd ho.symm (raise_not_val _ _ _ v)
+    | wrong => exact absurd ho.symm (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
 
 /-- The instances of the rows of `index` of a list: the forced values of elements of the list
 (`Keys`, `KeysW`), which `index` reads. -/
@@ -678,11 +558,11 @@ theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late
     cases hA with
     | supplied hb hD hm' hs hS =>
       cases hS with
-      | shape => exact absurd ho (raise_not_val _ _ _ v)
+      | shape => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
       | rows hT =>
         cases ho
         exact Or.inr (Or.inl (GivenRows.supplied hb hD hm' hs hT))
-    | openReads => exact absurd ho (raise_not_val _ _ _ v)
+    | openReads => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
     | member hj hD hm' hM _ =>
       subst ho
       exact Or.inl (ElemStep.member hj hD hm' (Late.MayRead'.step (Late.AStep.member hj hD hm' hM fun h => absurd h.1 hc) hr
@@ -738,7 +618,7 @@ theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late
         subst ho
         exact Or.inl (ElemStep.fallback hb hreq (hr _ (List.mem_singleton_self _) _ hM)
           (Late.ElemFrom.list (hr _ (List.mem_singleton_self _) _ hM) hv ht fun h => absurd h hc))
-      | givenPresent => exact absurd ho (raise_not_val _ _ _ v)
+      | givenPresent => exact absurd ho (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
       | unit => exact absurd trivial hE
       | sizeOf _ _ _ _ hso =>
         subst ho
@@ -761,13 +641,13 @@ theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late
       | violate _ hvo =>
         subst ho
         obtain ⟨vs, -, hf⟩ := strict_val_of hvo
-        exact absurd (Option.some.inj hf) (raise_not_val _ _ _ v)
+        exact absurd (Option.some.inj hf) (Lemma.Ir.QueryDepthW.TS.raise_not_val _ _ _ v)
       | list => exact absurd hm list_not_top
       | append hgt hao =>
         subst ho
         obtain ⟨x, y, rfl, hMx, hMy⟩ := gets_pair hgt
         obtain ⟨vs, hvs, hf⟩ := strict_val_of hao
-        obtain ⟨a, b, rfl, rfl, rfl⟩ := mapM_pair hvs
+        obtain ⟨a, b, rfl, rfl, rfl⟩ := Lemma.Ir.mapM_value_two hvs
         obtain ⟨a', b', hab, xa, yb, hxa, hyb, hmem⟩ := appendOut_mem hf hv
         cases hab
         rcases hmem _ ht with hin | hin
@@ -811,7 +691,7 @@ theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late
         subst ho
         obtain ⟨x, y, rfl, hMx, -⟩ := gets_pair hgt
         obtain ⟨vs, hvs, hf⟩ := strict_val_of hto
-        obtain ⟨a, b, rfl, rfl, rfl⟩ := mapM_pair hvs
+        obtain ⟨a, b, rfl, rfl, rfl⟩ := Lemma.Ir.mapM_value_two hvs
         obtain ⟨a', n, hab, ts₀, ha, hmem⟩ := topOut_mem hf hv
         cases hab
         exact Or.inl (ElemStep.pass (hrd (by simp)) rfl

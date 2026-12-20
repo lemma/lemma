@@ -1,7 +1,14 @@
 module
 public import Proofs.Apply.Cells
 public import Proofs.Apply.Depth
-public import Proofs.F1.Kit
+public import Proofs.Steps.PureGets
+public import Proofs.Steps.PureHas
+public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.PureReads
+public import Proofs.ReadsSupExists
+public import Proofs.CommonRust
+public import Proofs.Steps.ListsMemo
+public import Proofs.Steps.StepStrict
 
 /-! The rule of `apply` (`StepRefines.apply`). -/
 
@@ -13,14 +20,9 @@ namespace Lemma.Link.Apply
 
 open Lemma.Ir Lemma.Link Lemma.Link.Lists Lemma.Machine
 
-/-- The counts of a program that a place of it has: what `Program.Counted` says of an expression. -/
-theorem counted_expr {c : Ctx} (hR : StepInput c) {e : Expr} (h : c.prog.HasExpr e) :
-    e.Counted := hR.1.2.1.2.2.2.2.2.2.1 e h
-
 theorem counted_es {c : Ctx} (hR : StepInput c) :
-    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom := by
-  obtain ⟨es, h1, -, h2⟩ := hR.1.2.1.2.2.2.2.2.2.2.2
-  exact ⟨es, h1, h2⟩
+    ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom :=
+  hR.2.2.2.2.2
 
 theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
@@ -33,13 +35,13 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hwe : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hI := gvInternAt_of hwe
-  have hroomE : heap.cells.val.length ≤ Usize.max / 8 := henv.2.2.2.2.2.2.2.1
+  have hroomE : heap.cells.val.length ≤ heapRoom := henv.2.2.2.2.2.2.2.1
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
   have hR := henv.2.2.1
   -- the sizes: arguments and positions
   have hpr := partRoom_eq
   have harsl : ars.length ≤ partRoom := by
-    simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas
+    simpa [Expr.parts] using hR.2.2.2.2.1 _ hhas
   have hpos : Φ.positions.length ≤ partRoom := hE.positions _ _ _ rfl
   cases hex with
   | @apply i d n args _ _ _ hn hd hnn ha =>
@@ -48,25 +50,25 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       exact this.length_eq
     have hlen : heap.cells.val.length + (alloc.vec.Vec.deref args).val.length +
         Φ.positions.length + 4 < Usize.max := by
-      rw [s1_deref_val]
+      rw [Lemma.Proofs.deref_val]
       omega
     obtain ⟨⟨s, heap1⟩, hrun, hgrew, rs, o, hs, hdone⟩ := s1_spec_exists
       (step_apply_char hI heap place d n (alloc.vec.Vec.deref args) fl nl ars Φ hwf hwe
-        (by simpa using hlen) hfr hd hnn (by simpa [s1_deref_val] using ha)
+        (by simpa using hlen) hfr hd hnn (by simpa [Lemma.Proofs.deref_val] using ha)
         (by
-          rw [s1_deref_val, hal]
-          simpa [Expr.parts] using hR.1.2.1.2.2.2.2.2.2.2.1 _ hhas))
+          rw [Lemma.Proofs.deref_val, hal]
+          simpa [Expr.parts] using hR.2.2.2.2.1 _ hhas))
     simp only at hgrew hs hdone
     subst hs
     have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done rs o, heap1) := by
       unfold eval.steps.step eval.steps.step_with_reads
-      rw [f1_node_index ctx place _ hn]
+      rw [Lemma.Link.s1_node_index ctx place _ hn]
       simp only [bind_ok]
       exact hrun
     have hgl : heap1.cells.val.length ≤ heap.cells.val.length + (3 + ars.length +
         Φ.positions.length) := by
       have := hgrew.2.2.1
-      rw [s1_deref_val, hal] at this
+      rw [Lemma.Proofs.deref_val, hal] at this
       exact this
     refine ⟨?_, ?_⟩
     · intro s' heap' h
@@ -74,7 +76,7 @@ theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       have h' := s1_ok_inj h
       injection h' with h1 h2
       subst h1 h2
-      refine ⟨hgrew.1, hgrew.2.1, hgrew.2.2.2 (s1_env_small henv), ⟨_, _, hdone⟩, ?_⟩
+      refine ⟨hgrew.1, hgrew.2.1, hgrew.2.2.2 (Lemma.Link.StepEnv.cellsSmall henv), ⟨_, _, hdone⟩, ?_⟩
       intro rs'' o'' hd
       have e1 := Lists.placesFun hd.1 hdone.1
       have e2 := Lists.outcomeFun hd.2 hdone.2

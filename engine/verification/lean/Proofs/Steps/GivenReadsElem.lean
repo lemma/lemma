@@ -3,6 +3,7 @@ public import Proofs.Steps.GivenReadsLeaf
 public import Proofs.Steps.GivenReadsSeq
 public import Proofs.Steps.GivenReadsDim
 public import Proofs.Steps.GivenAmountBase
+public import Proofs.CommonRust
 
 /-! `reads_elem`, the reading of a supplied value of an element type, a range
 included (a range reads both ends in turn). -/
@@ -50,14 +51,6 @@ theorem KnownRep.of_holds {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨q, i, kp, hq, hget, hkp, h1, h2, h3, h4⟩ := h k hk
   exact ⟨q, i, kp, hq, hget, hkp, h1, h2, h3, fun _ => h4 hF⟩
 
-/-- The readings of the paths of two lists, one after the other. -/
-theorem gvr_forall₂_split {α β : Type} {R : α → β → Prop} {a b : List α} {ns : List β}
-    (h : List.Forall₂ R (a ++ b) ns) :
-    ∃ na nb, ns = na ++ nb ∧ List.Forall₂ R a na ∧ List.Forall₂ R b nb := by
-  refine ⟨ns.take a.length, ns.drop a.length, (List.take_append_drop _ _).symm, ?_, ?_⟩
-  · simpa using List.forall₂_take a.length h
-  · simpa using List.forall₂_drop a.length h
-
 theorem ReqStepRoom.sub {rv y : ReqVal} (h : ReqStepRoom rv) (hy : ReqVal.Sub y rv) :
     ReqStepRoom y := fun z hz => h z (Relation.ReflTransGen.trans hz hy)
 
@@ -65,7 +58,7 @@ theorem amountPaths_length (v : ReqVal) : (amountPaths v).length = amountUnits v
   cases v <;> simp [amountPaths, amountUnits]
 
 theorem ReqStepRoom.amountUnits_le {rv : ReqVal} (h : ReqStepRoom rv) :
-    amountUnits rv ≤ Usize.max / 64 := by
+    amountUnits rv ≤ stepRoom := by
   have := h rv .refl
   cases rv <;> simp_all [amountUnits]
 

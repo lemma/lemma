@@ -80,7 +80,7 @@ an eighth of them (`storage::room`), which a stack below `B` does only when `B` 
 def boundedWork : WorkModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack where
   view := id
   live := fun _ => True
-  stopped := fun B reason => reason = .Index ∧ Usize.max / 8 < B
+  stopped := fun B reason => reason = .Index ∧ heapRoom < B
   weaken := by intro a b reason le stop; exact ⟨stop.1, lt_of_lt_of_le stop.2 le⟩
   idle := by intro s; rfl
   remove := by
@@ -90,11 +90,11 @@ def boundedWork : WorkModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack 
     intro s p B active valid lt
     simp only [stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack.schedule, storage.room]
     step as ⟨i, hi⟩
-    have hmax : i.val = Usize.max / 8 := by scalar_tac
+    have hmax : i.val = heapRoom := by scalar_tac
     by_cases hroom : s.top > i
     · have : i.val < s.top.val := by scalar_tac
       have lt' : s.top.val < B := lt
-      have hB : Usize.max / 8 < B := by omega
+      have hB : heapRoom < B := by omega
       simp [hroom, core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from, hB]

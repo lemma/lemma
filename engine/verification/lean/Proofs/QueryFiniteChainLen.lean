@@ -3,6 +3,7 @@ public import Proofs.ApplicationFirst
 public import Proofs.QueryFiniteParts
 public import Proofs.QueryTwoPin
 public import Proofs.Order
+public import Proofs.Common
 
 /-! The length of a chain (`finChainLen`): the key of an instance that `AInstanceAt`
 reaches passes through at most one row more than a good place's path may (`World.rowDepth`), and
@@ -26,21 +27,6 @@ theorem _root_.Lemma.Ir.AInstanceAt.path_eq {w : World} {p : Key} {i : Instance}
   | root => rfl
   | app _ _ _ hp => exact hp
   | row _ _ _ _ _ _ hp => exact hp
-
-/-- A row adds a row to a key. -/
-theorem finC_rows_row (k : Key) (l j : Nat) :
-    Key.rows (k ++ [.label l, .position j]) = Key.rows k + 1 := by
-  simp [Key.rows, Key.rowsRev, Segment.kind]
-
-/-- An application adds no row to a key. -/
-theorem finC_rows_app (k : Key) (n : Nat) : Key.rows (k ++ [.application n]) = Key.rows k := by
-  simpa using RKB.rows_app k n []
-
-/-- The number of a definition is at most the number of definitions. -/
-theorem finC_dnum_le (P : Program) (A : Annotations) (d : Nat) :
-    P.dnum A d ≤ P.definitions.length := by
-  unfold Program.dnum reachCount
-  exact (Finset.card_filter_le _ _).trans (Finset.card_range _).le
 
 /-- The application with a name in a definition, in the evidence of a plan, is an application of a
 definition that the definition applies. -/
@@ -67,7 +53,7 @@ theorem finC_inv {w : World} {A : Annotations} (hsh : Shaped w.ctx.prog A) (hsc 
       κ.length + w.ctx.prog.dnum A i.definition ≤
         Key.rows κ * (w.ctx.prog.definitions.length + 2) + w.ctx.prog.definitions.length
   | _, _, _, .root => by
-    have := finC_dnum_le w.ctx.prog A w.ctx.prog.root
+    have := Lemma.Ir.QueryFinitePattern.finP_dnum_le w.ctx.prog A w.ctx.prog.root
     change 0 + w.ctx.prog.dnum A w.ctx.prog.root ≤ Key.rows [] * _ + _
     simp only [Key.rows, Key.rowsRev, List.reverse_nil, List.map_nil, Nat.zero_mul]
     omega
@@ -81,12 +67,12 @@ theorem finC_inv {w : World} {A : Annotations} (hsh : Shaped w.ctx.prog A) (hsc 
       rw [hj]
       exact (fun d q a => (rfl : (Instance.mk d q a).definition = d)) _ _ _
     have hlt := Program.dnum_lt hsc happ
-    rw [hjd, finC_rows_app, List.length_append, List.length_singleton]
+    rw [hjd, Lemma.Ir.QueryFinitePattern.finP_rows_app, List.length_append, List.length_singleton]
     omega
   | _, _, _, .row (p := p) (r := r) (l := l) (k := k) hi _ _ _ _ _ _ => by
     have ih := finC_inv hsh hsc hann hi
-    have hr := finC_dnum_le w.ctx.prog A r.definition
-    rw [finC_rows_row, List.length_append]
+    have hr := Lemma.Ir.QueryFinitePattern.finP_dnum_le w.ctx.prog A r.definition
+    rw [Lemma.Ir.QueryFinitePattern.finP_rows_row, List.length_append]
     simp only [List.length_cons, List.length_nil]
     rw [Nat.add_mul]
     omega
@@ -115,14 +101,14 @@ theorem finC_rows_le {w : World} {A : Annotations} {κ : Key} {i : Instance} {rs
     have := finC_good_rows (hg _ (List.mem_append_right _ (List.mem_singleton_self _)))
     dsimp only [Instance.frameOf] at this
     rw [finC_frame_inst, AInstanceAt.path_eq hi] at this
-    rw [finC_rows_app]
+    rw [Lemma.Ir.QueryFinitePattern.finP_rows_app]
     omega
   | row hi _ _ _ _ _ _ =>
     have := finC_good_rows
       (hg _ (List.mem_append_left _ (List.mem_append_right _ (List.mem_singleton_self _))))
     dsimp only [Instance.frame] at this
     rw [finC_frame_inst, AInstanceAt.path_eq hi] at this
-    rw [finC_rows_row]
+    rw [Lemma.Ir.QueryFinitePattern.finP_rows_row]
     omega
 
 /-- The bound on the length of a chain. -/

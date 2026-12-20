@@ -4,7 +4,9 @@ public import Proofs.Machine.Abs
 public import Proofs.Steps.ListsMono
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsHeapFun
-public import Proofs.Steps.ListsExprFun
+public import Specification.Link.Steps
+public import Proofs.CommonRust
+public import Proofs.Plan.TypingMachineFun
 
 /-! `same_place` and `Memo::index_of` against the places of the Lean, on a
 heap that is well formed (an id stands for one place and a place has one id). -/
@@ -49,7 +51,7 @@ theorem same_place_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have h3 : ExprRep nodes b.expr.val x.expr := he ▸ ha.2
       cases x; cases y
       simp only [Place.mk.injEq]
-      exact ⟨frameFun h2 _ h1, exprFun h3 _ hb.2⟩
+      exact ⟨frameFun h2 _ h1, Lemma.Link.TMFun.exprFun h3 _ hb.2⟩
     · simp only [he, decide_false, Bool.false_eq_true, false_iff]
       intro hxy
       subst hxy
@@ -66,7 +68,7 @@ theorem entriesRep_get {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} {es : List Entry} (h : MemoEntriesRep nodes heap m es) :
     m.entries.val.length = es.length ∧ ∀ (i : Nat) (e : Entry), es[i]? = some e →
       ∃ x, m.entries.val[i]? = some x ∧ EntryRep nodes heap x e :=
-  ⟨List.Forall₂.length_eq h.1, fun _ _ he => forall₂_getElem?_right h.1 he⟩
+  ⟨List.Forall₂.length_eq h.1, fun _ _ he => Lemma.Link.forall₂_getElem?' h.1 he⟩
 
 theorem memoRep_get {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} {es : List Entry} (h : MemoRep c nodes heap m es) :
@@ -94,11 +96,11 @@ theorem index_of_entries_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     simp only [true_iff]
     intro x hx hxπ
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
-    obtain ⟨e, he, hex⟩ := forall₂_getElem?_right hm.1 hi
+    obtain ⟨e, he, hex⟩ := Lemma.Link.forall₂_getElem?' hm.1 hi
     exact hr i e he ((placeRep_eq_iff hw hn hex.1 hp).mpr hxπ)
   | some i =>
     obtain ⟨e, he, hep⟩ := hr
-    obtain ⟨x, hx, hex⟩ := forall₂_getElem?_left hm.1 he
+    obtain ⟨x, hx, hex⟩ := Lemma.Ir.forall₂_getElem? hm.1 he
     have hxπ : x.place = π := (placeRep_eq_iff hw hn hex.1 hp).mp hep
     refine ⟨?_, fun k hk => ?_⟩
     · simp only [reduceCtorEq, false_iff, not_forall, not_not]

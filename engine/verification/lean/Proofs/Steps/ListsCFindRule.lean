@@ -100,7 +100,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     eval.steps_lists.step_find ctx heap memo place l cond 0#usize ⦃ r =>
       ScanPost ctx.program.exprs.nodes.val heap [] (findStepScan (Memo.ofEntries es) c Φ le ce)
         r ⦄ := by
-  obtain ⟨hmemo, hwf, hprog⟩ := lc_parts hE
+  obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   have hlo := list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hl hroom
   unfold eval.steps_lists.step_find
@@ -131,7 +131,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         | val x => rw [hm] at hmatch; exact hmatch.elim
         | violation ss hs =>
           rw [hm] at hmatch
-          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lc_one_read_spec p)
+          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
           simp only [hrv, Std.bind_ok]
           refine (spec_ok _).mpr ?_
           show ScanPost _ heap [] _ (eval.outcome.Stepped.Done rv o, heap)

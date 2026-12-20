@@ -1,6 +1,7 @@
 module
 public import Specification.Ir.Plan
 public import Specification.Ir.Static
+public import Proofs.Common
 
 /-! The application with a name in a definition (`Program.application`) is the first of the
 applications with that name in the order of the search (`Program.applicationsAt`), and for evidence
@@ -12,11 +13,7 @@ the occurrences outside bodies of an expression are then its expressions outside
 
 namespace Lemma.Ir
 
-private theorem bodyOp_parts' {e l b : Expr} (h : e.bodyOp? = some (l, b)) :
-    e.parts = [l, b] := by
-  cases e <;> simp [Expr.bodyOp?] at h <;> (obtain ⟨rfl, rfl⟩ := h; simp [Expr.parts])
-
-private theorem children_flag' {b : Bool} {a : Ann} {e : Expr}
+theorem children_flag {b : Bool} {a : Ann} {e : Expr}
     {c : Expr × Ann × Bool} (h : c ∈ Expr.children b a e) :
     c.2.2 = b ∨ c.2.2 = true := by
   unfold Expr.children at h
@@ -31,16 +28,16 @@ private theorem children_flag' {b : Bool} {a : Ann} {e : Expr}
     obtain ⟨p, _, rfl⟩ := h
     simp
 
-private theorem occFuel_true' : ∀ (fuel : Nat) (a : Ann) (e : Expr)
+theorem occFuel_true : ∀ (fuel : Nat) (a : Ann) (e : Expr)
     (o : Expr × Bool × Ann), o ∈ Expr.occFuel fuel true a e → o.2.1 = true
   | 0, a, e, o, h => by simp [Expr.occFuel] at h
   | fuel + 1, a, e, o, h => by
     simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at h
     rcases h with rfl | ⟨c, hc, ho⟩
     · rfl
-    · have hf := children_flag' hc
+    · have hf := children_flag hc
       have : c.2.2 = true := by simpa using hf
-      exact occFuel_true' fuel c.2.1 c.1 o (by rw [← this]; exact ho)
+      exact occFuel_true fuel c.2.1 c.1 o (by rw [← this]; exact ho)
 
 /-- For evidence of the shape of an expression, its occurrences outside bodies are its expressions
 outside bodies, in their order. -/
@@ -82,7 +79,7 @@ theorem Expr.occFuel_outside (fuel : Nat) : ∀ (a : Ann) (e : Expr), Ann.Fits a
       exact hl e.parts a.parts hlen hfp
     | some lb =>
       obtain ⟨l, b'⟩ := lb
-      have hparts := bodyOp_parts' hbo
+      have hparts := Expr.parts_of_bodyOp hbo
       have hal : a.parts.length = 2 := by rw [hlen, hparts]; rfl
       obtain ⟨al, ab, hab⟩ : ∃ al ab, a.parts = [al, ab] := by
         match h : a.parts, hal with
@@ -95,7 +92,7 @@ theorem Expr.occFuel_outside (fuel : Nat) : ∀ (a : Ann) (e : Expr), Ann.Fits a
         simpa using this
       have htrue : (Expr.occFuel fuel true ab b').filter (fun o => !o.2.1) = [] :=
         List.filter_eq_nil_iff.mpr fun o ho => by
-          simp [occFuel_true' fuel ab b' o ho]
+          simp [occFuel_true fuel ab b' o ho]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil, htrue, List.map_nil]
       exact ih al l hfl
 

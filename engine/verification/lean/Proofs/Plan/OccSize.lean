@@ -1,5 +1,7 @@
 module
-public import Proofs.Plan.ScopeHyp
+public import Proofs.Plan.OccRep
+public import Proofs.Plan.TypingMachineCount
+public import Proofs.Common
 
 /-! The trees of the evidence are trees: a tree of the table of annotations has no more nodes than
 the table (`WfAnnotations`: a node is a part of at most one node). -/
@@ -11,12 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Proofs
-
-theorem Ann.size_node (r l : Nat) (ps : List Ann) :
-    (Ann.node r l ps).size = 1 + (ps.map Ann.size).sum := by
-  rw [Ann.size]
-  congr 2
-  exact List.attach_map_val (l := ps) (f := Ann.size)
 
 /-- The node `k` is in the tree of the node `i` of the table: `i` or a part of a node in it. -/
 inductive AnnBelow (nodes : List ir.annotations.AnnNode) (i : Nat) : Nat → Prop where
@@ -138,7 +134,7 @@ theorem annSet_card {nodes : List ir.annotations.AnnNode}
         rw [ih j (hlt' j (by simp)) q hh, ihq (fun x hx => hlt' x (by simp [hx]))]
     have hlt_parts : ∀ j ∈ ids n.parts, j < i := hlt i n hn
     have hnodup := annParts_nodup hnd hn
-    rw [Ann.size_node, hsum _ _ hps hlt_parts, annSet_head hn]
+    rw [Lemma.Ir.Typing.Ann.size_node, hsum _ _ hps hlt_parts, annSet_head hn]
     have hnot : i ∉ (ids n.parts).toFinset.biUnion (annSet nodes) := by
       intro hmem
       simp only [Finset.mem_biUnion, List.mem_toFinset, annSet, Finset.mem_filter] at hmem
@@ -193,7 +189,7 @@ theorem AnnRefRep.size_lt {ra : ir.annotations.Annotations} (hw : WfAnnotations 
   | Default =>
     have : x = default := h
     subst this
-    simp [default, Ann.size_node]
+    simp [default, Lemma.Ir.Typing.Ann.size_node]
   | Node i =>
     have := AnnTreeRep.size_le hw h
     have := hw.2.2.2.2

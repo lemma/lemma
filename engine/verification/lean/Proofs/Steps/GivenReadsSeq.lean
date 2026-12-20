@@ -102,7 +102,7 @@ theorem seq_step_sound {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     refine ⟨(HeapSpec.heapExtends_trans hext h1), h2, h3, by omega,
       by rw [List.length_append]; omega, rs' ++ r', os' ++ [o'], ?_, ?_, ?_⟩
     · exact List.rel_append (Lists.placesMono h1 hrs) hd.1
-    · exact List.rel_append (hos.imp fun _ _ h => Lists.outcomeMono h1 h)
+    · exact List.rel_append (hos.imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_outcome h1 h)
         (.cons hd.2 .nil)
     · have : xs.take (k + 1) = xs.take k ++ [x] := by rw [List.take_add_one, hx]; rfl
       rw [this]
@@ -170,7 +170,7 @@ theorem seq_step_complete {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     · rw [hT, List.flatten_append]
       exact List.rel_append (Lists.placesMono h1 hrs) (by simpa using hdone.1)
     · rw [hT']
-      exact List.rel_append (hos.imp fun _ _ h => Lists.outcomeMono h1 h) (.cons hdone.2 .nil)
+      exact List.rel_append (hos.imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_outcome h1 h) (.cons hdone.2 .nil)
   · intro hnot
     obtain ⟨q, kq, heap1, πq, hrun, hq, pre, post, hrkp, hnone, hpre⟩ := hd2 hnot
     obtain ⟨h1, h2, h3, h4, -⟩ := hRS.1 _ heap1 hrun

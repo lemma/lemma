@@ -1,6 +1,7 @@
 module
 public import Proofs.Explains
 public import Proofs.ReadsSupExists
+public import Proofs.Common
 
 /-! The merge of two runs of a rule, the
 parts that read one run: a memo that keeps the outcomes of a run on its reads, or has an outcome
@@ -65,16 +66,6 @@ theorem forall₂_eq_of_all {xs ys : List Outcome} (h : List.Forall₂ Near xs y
     simp only [List.all_cons, Bool.and_eq_true] at hv
     rw [near_eq_of_isVal hxy hv.1, ih hv.2]
 
-theorem combined_noValue {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    o.NoValue := by
-  unfold Outcome.combined violationOf at h
-  split at h
-  · cases h
-  · intro v hv
-    simp only [Option.some.injEq] at h
-    rw [← h] at hv
-    cases hv
-
 /-- A strict operator over outcomes that are those of a run when they are all values: some outcome,
 that of the run or one with no value. -/
 theorem strict_near {os os' : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
@@ -87,10 +78,6 @@ theorem strict_near {os os' : List Outcome} {f : List Value → Option Outcome} 
     have hf : os'.all Outcome.IsVal = false := by simpa using hv
     simp only [strict, hf, Bool.false_eq_true, ite_false]
     exact ho'
-
-theorem near_all {xs ys : List Outcome} (h : List.Forall₂ Near xs ys) :
-    xs.all Outcome.IsVal = true → xs = ys :=
-  forall₂_eq_of_all h
 
 /-- `junction` always gives an outcome. -/
 theorem junction_some (b : Bool) (os : List Outcome) : ∃ o, junction b os = some o := by
@@ -139,7 +126,7 @@ theorem strict_keep {N M : Memo} {ps : List Place} {os : List Outcome}
     {f : List Value → Option Outcome} {o : Outcome} (h : Gets N ps os) (ho : strict os f = some o)
     (hk : Keeps N M ps) : ∃ os' o', Gets M ps os' ∧ strict os' f = some o' := by
   obtain ⟨os', hg, hf⟩ := gets_keep h hk
-  obtain ⟨o', ho', -⟩ := strict_near ho (near_all hf)
+  obtain ⟨o', ho', -⟩ := strict_near ho (forall₂_eq_of_all hf)
   exact ⟨os', o', hg, ho'⟩
 
 theorem chooses_keep {N M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
@@ -204,7 +191,7 @@ theorem keys_keep {c : Ctx} {N M : Memo} {ts : List Thunk} {rs : List Place} {os
     · obtain ⟨oks', hg', hn'⟩ := gets_keep hg (hk.sub fun r hr => by simp [hr])
       refine ⟨_, _, Keys.cons hf' hp hg' hK, fun hv => ?_⟩
       simp only [List.all_cons, List.all_append, Bool.and_eq_true] at hv
-      rw [near_all hn' hv.2.1, he hv.2.2]
+      rw [forall₂_eq_of_all hn' hv.2.1, he hv.2.2]
     · refine ⟨_, _, Keys.none hf' hn hK, fun hv => ?_⟩
       simp only [List.all_cons, Bool.and_eq_true] at hv
       rw [noValue_isVal hn] at hv

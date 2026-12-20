@@ -54,18 +54,18 @@ theorem junction_cursor {ctx : eval.context.Ctx}
     eval.steps.junction_at heap memo place b v.deref k =
       eval.steps.junction_at heap memo place b v.deref 0#usize := by
   unfold eval.steps.junction_at at hst ⊢
-  obtain ⟨opt, hopt, hres⟩ := cursor_bind_ok hst
+  obtain ⟨opt, hopt, hres⟩ := Lemma.Link.s1_bind_ok_inv hst
   cases opt with
   | none =>
     change eval.steps.step_junction heap0 memo0 place b v.deref = _ at hres
     unfold eval.steps.step_junction at hres
-    obtain ⟨ps, _, hres⟩ := cursor_bind_ok hres
-    obtain ⟨r, _, hres⟩ := cursor_bind_ok hres
+    obtain ⟨ps, _, hres⟩ := Lemma.Link.s1_bind_ok_inv hres
+    obtain ⟨r, _, hres⟩ := Lemma.Link.s1_bind_ok_inv hres
     cases r with
     | Err p => simp at hres; rw [← hres.2.1]
     | Ok p =>
       rcases p with ⟨rs, os⟩
-      obtain ⟨⟨o,h⟩, _, hres⟩ := cursor_bind_ok hres
+      obtain ⟨⟨o,h⟩, _, hres⟩ := Lemma.Link.s1_bind_ok_inv hres
       simp at hres
   | some p =>
     rcases p with ⟨p,j⟩
@@ -76,7 +76,7 @@ theorem junction_cursor {ctx : eval.context.Ctx}
     obtain ⟨xs, hexp⟩ := hkids
     have scan := junction_scan hwf hwe hm place.frame b v.deref
       (ps := xs.map fun e => (⟨Φ,e⟩ : Place))
-      (by rw [s1_deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
+      (by rw [Lemma.Proofs.deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
     unfold JunctionScan at scan
     split at scan
     · simp [hopt] at scan
@@ -98,7 +98,7 @@ theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
     eval.steps.step ctx heap memo place k = eval.steps.step ctx heap memo place 0#usize := by
   obtain ⟨N, hN, hkids⟩ := exprRep_node hrep0.2
   have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node)
-      ctx.program.exprs.nodes place.expr = ok N := vec_index_ok _ _ _ hN
+      ctx.program.exprs.nodes place.expr = ok N := Lemma.Machine.scan_vec_index_ok _ _ _ hN
   unfold eval.steps.step eval.steps.step_with_reads at hst ⊢
   rw [hidx] at hst ⊢
   simp only [bind_ok] at hst ⊢
@@ -106,7 +106,7 @@ theorem need_cursor (hG : GivenCursorAt) {ctx : eval.context.Ctx}
   case And v => exact junction_cursor false v hE0 hE hrep0.1 hkids hst hext hpre
   case Or v => exact junction_cursor true v hE0 hE hrep0.1 hkids hst hext hpre
   case Given l fb =>
-    obtain ⟨kp, hkp, hst⟩ := cursor_bind_ok hst
+    obtain ⟨kp, hkp, hst⟩ := Lemma.Link.s1_bind_ok_inv hst
     rw [hkp]
     simp only [bind_ok]
     exact hG place l fb kp π q k hE0 hrep0 hN hst hext hpre hE

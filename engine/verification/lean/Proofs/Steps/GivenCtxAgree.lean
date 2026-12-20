@@ -26,26 +26,6 @@ theorem gvCtxAgree {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hplan : Planned c.prog c.ann := hS.planned
   exact ⟨hprog, hT, hplan.hshaped, hplan.hscope.1, Encode.partsBelow_of_wf hwp.1⟩
 
-theorem gvSite_proof : GvSite := by
-  intro ctx heap c memo es q k h hp
-  have hca := gvCtxAgree h
-  refine spec_mono (Encode.site_agree ctx heap h.2.1.2.2.1 q k hca hp) ?_
-  intro r ⟨hn, hs⟩
-  have hsites := Evidence.ofPlan_sitesRight c.prog c.ann
-  cases r with
-  | none =>
-    simp only []
-    cases hv : c.evidence.site k with
-    | none => rfl
-    | some d => exact (hn rfl d ((hsites k d).mp hv)).elim
-  | some d =>
-    simp only []
-    exact (hsites k d.val).mpr (hs d rfl)
-
-theorem gvSealed_proof : GvSealed := by
-  intro ctx heap c memo es q label k h hp
-  exact Encode.sealed_agree ctx heap h.2.1.2.2.1 q label k (gvCtxAgree h) hp
-
 /-- The label of a member of the program is a name. -/
 theorem gvOwner_name {c : Ctx} (hP : c.prog.Encodable) {d : Nat} {l : Nat} {D : Definition}
     (hD : c.prog.definitions[d]? = some D) {r : Option Nat × Expr × Ann}

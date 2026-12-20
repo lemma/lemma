@@ -1,12 +1,12 @@
 module
 
 public import Proofs.Query.RustLists1Find
+public import Proofs.CommonRust
 
 /-! Item 1: the places that `find` reads, by the
 conditions that `find` of `astep/lists.rs` looks at (`fScan`).
 
-`find_exact` gives the reads of `AStep` at `find` from exact records of all the
-conditions; the Rust has records only of the conditions it looks at. Over them:
+The Rust has records only of the conditions it looks at. Over them:
 
 - `findCompletes_forced`, `findReads_forced`, `foundAt_forced`, `findForced_congr`: the decisions
   of `find` depend on whether an element may be forced only where its condition may be `true`.
@@ -157,12 +157,6 @@ theorem fScan_pos {R : Place → ARec} {ps : List Place} (h : ps ≠ []) : 0 < (
   cases ps with
   | nil => exact absurd rfl h
   | cons _ _ => simp [fScan]
-
-theorem take_get_some {α : Type} {l : List α} {n i : Nat} {x : α} (h : (l.take n)[i]? = some x) :
-    l[i]? = some x := by
-  have hi : i < (l.take n).length := (List.getElem?_eq_some_iff.mp h).1
-  have hin : i < n := by simp at hi; omega
-  rwa [List.getElem?_take_of_lt hin] at h
 
 section Find
 
@@ -338,7 +332,7 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, 
         · exact Or.inr (Or.inr ⟨i, t, by rw [← hFAeq]; exact hfa', take_get_some ht, hρ⟩)
     · have hjs' := hjs j t ht hfs
       have hfo : Late.ForceOut w t o' := by
-        refine forceOut_of_forces hft (Decide.valid_sub hV fun x hx => ?_)
+        refine forceOut_of_forces hft (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun x hx => ?_)
         rw [hrs]
         exact List.mem_cons_of_mem _ (List.mem_append_right _ hx)
       have hfaj : foundAt (findPrefix A) fsT j = true := by
@@ -358,7 +352,7 @@ theorem find_read_scan {R : Place → ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, 
           have := (List.getElem?_eq_some_iff.mp hi).1
           simp at this; omega
         refine Or.inr (Or.inl ⟨i, by rw [← hReq]; omega, take_get_some hi⟩)
-      · rw [forces_reads hft] at h
+      · rw [Lemma.Ir.QuerySimStepList.forces_reads hft] at h
         exact Or.inr (Or.inr ⟨j, t, by rw [← hFAeq]; exact hfaj, ht, h⟩)
   · rintro ⟨hC, h⟩
     have hC' := hCeq.mpr hC

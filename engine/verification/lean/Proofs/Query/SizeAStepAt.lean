@@ -48,7 +48,7 @@ theorem StepAt.search (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C) 
     (hc : modeOf' mode = .cond → ∃ d bs ty, π.expr = .choose d bs ty)
     (hF : ∀ e ∈ F, Late.MadeP w A S e.place) (fixed : Slice eval.outcome.Entry)
     (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     Post (eval.query.astep.search heap' ⟨ctx, rr⟩ place mode fixed more)
       (SearchSize heap' fixed.val.length more.val.length N) :=
   eval_query_astep_search P ⟨H.seen, hc, H.sets, hF⟩ H.made H.bounds fixed hfx more hmore
@@ -57,7 +57,7 @@ theorem StepAt.search (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C) 
 theorem StepAt.plain (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C)
     {mode : eval.query.astep.Mode} (P : SearchAt w A ⟨ctx, rr⟩ heap gv R place π mode [] [])
     (hc : modeOf' mode = .cond → ∃ d bs ty, π.expr = .choose d bs ty)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     PlainSearch ⟨ctx, rr⟩ place mode heap more N := by
   intro s hs
   have h := H.search P hc (by simp) s hs more hmore
@@ -92,7 +92,7 @@ theorem foldOf_rep (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
         eval.reads.places_of place.frame (alloc.vec.Vec.deref v) = .ok ps) →
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ps.val [⟨Φ, e⟩, ⟨Φ, f⟩] := by
     rintro a b e f ha hb ⟨v, h1, h2⟩
-    have hv := spec_out (Lists.two_ids_spec a b) h1
+    have hv := spec_out (Lemma.Link.s1_two_ids a b) h1
     exact spec_out (Lists.places_of_rep place.frame Φ (alloc.vec.Vec.deref v) [e, f] hΦ (by
       simp only [alloc.vec.Vec.deref, hv]; exact .cons ha (.cons hb .nil))) h2
   cases n <;> try exact hf.elim
@@ -154,7 +154,7 @@ theorem list_at (P : RepsAt w A ⟨ctx, rr⟩ heap gv R) {ρ : Place} (hρ : ρ 
 /-- The search of an operator over the elements of its list. -/
 theorem element_search {Φ : Ir.Frame} {x l e : Expr}
     (H : StepAt w w₀ A S ctx rr heap gv R place ⟨Φ, x⟩ N W L C) (hX : EwX x l e)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
     {lI eI : Usize} (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
     (he : ExprRep ctx.program.exprs.nodes.val eI.val e) {r : eval.query.table.Rep}
     (h1 : eval.query.astep.lists.rep_of ⟨ctx, rr⟩ { place with expr := lI } = .ok (.Ok r))
@@ -181,9 +181,9 @@ theorem element_search {Φ : Ir.Frame} {x l e : Expr}
   have hk1 : Kept ctx.program.exprs.nodes.val heap heap1 := ⟨hx1, hw1, hcs1f hroom.2⟩
   have hrr1 := readRepsRep_mono hx1 P.reps
   have hel := elementPlaces_length (op := x) (Φ := Φ) (ts := ts) (cond := e)
-  have hn30 : ts.length ≤ Usize.max / 64 := hroom.asList_len hv hts
+  have hn30 : ts.length ≤ stepRoom := hroom.asList_len hv hts
   obtain ⟨-, -, -, -, -, hall, -, -⟩ := spec_out (need_in_order_spec hwn hw1 hrr1
-    (ps := alloc.vec.Vec.deref ps) (by rw [s1_deref_val]; exact hpv) more (by omega)) a2
+    (ps := alloc.vec.Vec.deref ps) (by rw [Lemma.Proofs.deref_val]; exact hpv) more (by omega)) a2
   have hin := fun ρ hρ => (hall rfl ρ hρ).1
   have hfl := spec_out (ew_loop0_spec hwn hw1 _ _ _ _ hrr1 hpv hin) a3
   simp only [foldFlags, Prod.mk.injEq] at hfl
@@ -213,7 +213,7 @@ theorem element_search {Φ : Ir.Frame} {x l e : Expr}
 theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
     (H : StepAt w w₀ A S ctx rr heap gv R place ⟨Φ, x⟩ N W L C)
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
     {lI : Usize} (hl : ExprRep ctx.program.exprs.nodes.val lI.val l) :
     KeyedSearch ⟨ctx, rr⟩ place lI heap more N := by
   intro r t vs heap1 run ds heap2 es s a1 a2 a3 a4 a5 a6 a7 a8 a9 a10
@@ -229,21 +229,21 @@ theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
   have ht := spec_out (rep_is_top_spec hr) a2
   have hlv := spec_out (lists_of_spec hr) a3
   obtain ⟨hK, -, hev, -⟩ := spec_out (keyed_collect_spec (more := more) F P Q
-    (hx.imp And.left And.left) hρ hcap (by rw [s1_deref_val]; exact hlv)
+    (hx.imp And.left And.left) hρ hcap (by rw [Lemma.Proofs.deref_val]; exact hlv)
     (repLists_nodup hw hr) ht) a4
   dsimp only at hK hev
   obtain ⟨πs, hreads, hk⟩ := hev () rfl a6
   rw [a6, a7] at hk
-  have hlπ : πs.length ≤ Usize.max / 64 := by rw [← hreads.length_eq]; exact a5
+  have hlπ : πs.length ≤ stepRoom := by rw [← hreads.length_eq]; exact a5
   cases hk with
   | fixed nt places looked =>
     have P1 := P.mono hK
     have hds := spec_out (distinct_spec hwn hK.2.1 (ps := alloc.vec.Vec.deref run.reads)
-      (by rw [s1_deref_val]; exact hreads) (by omega)) a8
+      (by rw [Lemma.Proofs.deref_val]; exact hreads) (by omega)) a8
     have hdl : πs.eraseDups.length ≤ πs.length :=
       ((nodup_eraseDups πs).subperm fun _ hr => List.mem_eraseDups.mp hr).length_le
     obtain ⟨hK2, -, hok2⟩ := spec_out (first_outcomes_spec P1 (v := alloc.vec.Vec.deref ds)
-      (by rw [s1_deref_val]; exact hds) (fun r hr => by
+      (by rw [Lemma.Proofs.deref_val]; exact hds) (fun r hr => by
         obtain ⟨h1, -, h2⟩ := places r (List.mem_eraseDups.mp hr)
         exact ⟨h1, h2⟩) (by omega)) a9
     dsimp only at hK2 hok2
@@ -267,7 +267,7 @@ theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
           rw [(looked v ts h1 h2).2.1]
           have := (looked v ts h1 h2).1
           omega }
-    have hFl : F'.length ≤ Usize.max / 8 := by
+    have hFl : F'.length ≤ heapRoom := by
       have := congrArg List.length hFp
       rw [List.length_map] at this
       omega
@@ -278,7 +278,7 @@ theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
 
 /-- **The searches of the abstract step of a made place.** -/
 theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
     {n : ir.program.Node} (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some n) :
     StepSearch ctx heap rr place more n N := by
   have P := H.reps
@@ -323,8 +323,8 @@ theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C
         fixLen := h5.trans (Nat.div_le_div_left (by decide) (by decide))
         known := h6
         values := fun h => by cases h }
-    have h := H.search Sr (fun h => nomatch h) (fun e he => ⟨(h4 e he).1, (h4 e he).2 _ (Late.madeCheck_world H.seen.table)⟩) _ (s1_deref_val rr.followed.met) more hmore
-    rw [s1_deref_val] at h
+    have h := H.search Sr (fun h => nomatch h) (fun e he => ⟨(h4 e he).1, (h4 e he).2 _ (Late.madeCheck_world H.seen.table)⟩) _ (Lemma.Proofs.deref_val rr.followed.met) more hmore
+    rw [Lemma.Proofs.deref_val] at h
     exact h
   · intro f m h0 hm
     obtain ⟨πs, hfo, hps⟩ := foldOf_rep P Q hn hf

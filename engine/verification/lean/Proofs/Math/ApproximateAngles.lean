@@ -53,12 +53,6 @@ theorem scaled_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {k
   step with Watch.divide_spec watch hn hb h0 (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd.mono (by omega), by rw [hdv, hnv, huv]⟩
 
-theorem scaled_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize} (ha : LimbsWithin k a)
-    (hb : Natural.Wf b) (h0 : 0 < Natural.value b) (h : k + precision.val ≤ 60000) :
-    math.enclosures.scaled a b precision ⦃ r => LimbsWithin (k + precision.val + 1) r ∧
-      Natural.value r = Natural.value a * base ^ precision.val / Natural.value b ⦄ :=
-  @scaled_spec_monitored plain a b k precision ha hb h0 h
-
 theorem scaled_under (a b k : ℕ) (hb : 0 < b) :
     Under 1 (a * base ^ k / b) ((base : ℝ) ^ k * ((a : ℝ) / b)) := by
   have h := under_div (a * base ^ k) b hb
@@ -95,15 +89,6 @@ theorem shortened_spec_monitored (watch : Monitor) {a b : math.naturals.Natural}
     · rw [hv, mul_div_cancel₀ _ hp.ne']
       exact hs.near
 
-theorem shortened_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (h : k + precision.val ≤ 50000) :
-    math.enclosures.shortened a b precision ⦃ r => Fraction.Ok (k + precision.val + 1) r ∧
-      Fraction.value r ≤ (Natural.value a : ℝ) / Natural.value b ∧
-      (base : ℝ) ^ precision.val * ((Natural.value a : ℝ) / Natural.value b) ≤
-        (base : ℝ) ^ precision.val * Fraction.value r + 1 ⦄ :=
-  @shortened_spec_monitored plain a b k precision ha hb h0 h
-
 theorem inverse_spec_monitored (watch : Monitor) (n : U32) (hn : 0 < n.val) :
     Watch.enclosures.inverse watch n ⦃ r => Fraction.Ok 1 r ∧ Fraction.value r = 1 / n.val ⦄ := by
   unfold Watch.enclosures.inverse
@@ -113,10 +98,6 @@ theorem inverse_spec_monitored (watch : Monitor) (n : U32) (hn : 0 < n.val) :
   · rw [hsv]; exact limb_lt n
   · simp only [hsv]; exact hn
   · simp [Fraction.value, hov, hsv]
-
-theorem inverse_spec (n : U32) (hn : 0 < n.val) :
-    math.enclosures.inverse n ⦃ r => Fraction.Ok 1 r ∧ Fraction.value r = 1 / n.val ⦄ :=
-  @inverse_spec_monitored plain n hn
 
 /-! ### Pi -/
 
@@ -156,11 +137,6 @@ theorem half_pi_spec_monitored (watch : Monitor) {precision : Usize} (hk : preci
   exact ⟨sized_of_near hr hres (c := 2) (by linarith [Real.pi_le_four]) (by norm_num)
     (by rw [base_eq]; norm_num), hres⟩
 
-theorem half_pi_spec {precision : Usize} (hk : precision.val ≤ 4096) (h0 : 0 < precision.val) :
-    math.enclosures.half_pi precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * (Real.pi / 2)| ≤ 2 ^ 21 ⦄ :=
-  @half_pi_spec_monitored plain precision hk h0
-
 /-! ### Arctangents -/
 
 theorem arctan_le_two (x : ℝ) : Real.arctan x ≤ 2 := by
@@ -187,17 +163,6 @@ theorem arctangent_shortened_spec_monitored (watch : Monitor) {a b : math.natura
   rw [← abs_of_pos hpos, ← abs_mul, abs_of_pos hpos, abs_le] at hl2
   rw [abs_le] at hre ⊢
   constructor <;> linarith [hre.1, hre.2, hl2.1, hl2.2]
-
-theorem arctangent_shortened_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (hk : k ≤ 4000) (hp : precision.val ≤ 4096)
-    (h1 : (Natural.value a : ℝ) / Natural.value b ≤ 1 / 2) :
-    (do
-      let f ← math.enclosures.shortened a b precision
-      math.enclosures.arctangent_series f precision) ⦃ r => Natural.Wf r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 18 ⦄ :=
-  @arctangent_shortened_spec_monitored plain a b k precision ha hb h0 hk hp h1
 
 theorem arctangent_upper_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
@@ -255,15 +220,6 @@ theorem arctangent_upper_spec_monitored (watch : Monitor) {a b : math.naturals.N
   exact ⟨sized_of_near hr.wf hres (arctan_le_two _) (by norm_num) (by rw [base_eq]; norm_num),
     hres⟩
 
-theorem arctangent_upper_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hab : Natural.value a ≤ Natural.value b)
-    (h2 : Natural.value b ≤ 2 * Natural.value a) :
-    math.enclosures.arctangent_upper a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 19 ⦄ :=
-  @arctangent_upper_spec_monitored plain a b k precision ha hb h0 hk hp hab h2
-
 theorem arctangent_unit_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
     (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hab : Natural.value a ≤ Natural.value b) :
@@ -289,14 +245,6 @@ theorem arctangent_unit_spec_monitored (watch : Monitor) {a b : math.naturals.Na
   · refine arctangent_upper_spec_monitored watch ha hb h0 hk hp hab ?_
     have : ¬ Natural.value n ≤ Natural.value b := fun hle => h (hc.mpr hle)
     omega
-
-theorem arctangent_unit_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hab : Natural.value a ≤ Natural.value b) :
-    math.enclosures.arctangent_unit a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 19 ⦄ :=
-  @arctangent_unit_spec_monitored plain a b k precision ha hb h0 hk hp hab
 
 theorem arctangent_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
     (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
@@ -338,14 +286,6 @@ theorem arctangent_spec_monitored (watch : Monitor) {a b : math.naturals.Natural
     have hres := hres.trans (by norm_num : (2 : ℝ) ^ 21 + 2 ^ 19 + 0 ≤ 2 ^ 22)
     exact ⟨sized_of_near hr hres (arctan_le_two _) (by norm_num) (by rw [base_eq]; norm_num),
       hres⟩
-
-theorem arctangent_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (hk : k ≤ 3000) (hp : precision.val ≤ 4096) (hp0 : 0 < precision.val) :
-    math.enclosures.arctangent a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.arctan ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 22 ⦄ :=
-  @arctangent_spec_monitored plain a b k precision ha hb h0 hk hp hp0
 
 /-! ### Arccosines -/
 
@@ -440,13 +380,5 @@ theorem arccosine_spec_monitored (watch : Monitor) {a b : math.naturals.Natural}
     constructor <;> linarith [hve.1, hve.2, hl3.1, hl3.2]
   refine ⟨sized_of_near hr.wf hres (c := 4) ?_ (by norm_num) (by rw [base_eq]; norm_num), hres⟩
   linarith [Real.arccos_le_pi q, Real.pi_le_four]
-
-theorem arccosine_spec {a b : math.naturals.Natural} {k : ℕ} {precision : Usize}
-    (ha : LimbsWithin k a) (hb : LimbsWithin k b) (h0 : 0 < Natural.value b)
-    (hk : k ≤ 1024) (hp : precision.val ≤ 1000) (hab : Natural.value a ≤ Natural.value b) :
-    math.enclosures.arccosine a b precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.arccos ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 21 ⦄ :=
-  @arccosine_spec_monitored plain a b k precision ha hb h0 hk hp hab
 
 end Lemma.Proofs.Approximate

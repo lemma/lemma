@@ -25,10 +25,6 @@ theorem fin_supReads_widening {c : Ctx} {A : Annotations}
     (hC : finChains (c.widening A) A) : finSupReads (c.widening A) A :=
   finB_supReads hC
 
-theorem fin_supReads_accepting {c : Ctx} {A : Annotations}
-    (hC : finChains (c.accepting A) A) : finSupReads (c.accepting A) A :=
-  finB_supReads hC
-
 end Rank
 
 end QueryDepthW

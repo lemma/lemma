@@ -146,7 +146,7 @@ theorem filter_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     cases hpl.2 with
     | filter hn hx hy =>
       exact ew_stepBody hE place Φ (.filter le ce) le ce _ _ eval.steps_lists.Kind.Filter _ _
-        hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_filter (lb_pureEnv_self hE) place)
+        hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_filter (pureEnv_self' hE) place)
         (fun _ _ _ _ _ _ _ _ => trivial)
         (step_eq_filter hn) (fun M rs o => ew_filter_iff c M Φ le ce rs o)
 
@@ -178,13 +178,13 @@ theorem sort_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       | Asc =>
         exact ew_stepBody hE place Φ (.sort le ke (directionIr .Asc)) le ke _ _
           (eval.steps_lists.Kind.Sort false) _ _
-          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place false)
+          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (pureEnv_self' hE) place false)
           (sort _ _ _ rfl)
           (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Asc) rs o)
       | Desc =>
         exact ew_stepBody hE place Φ (.sort le ke (directionIr .Desc)) le ke _ _
           (eval.steps_lists.Kind.Sort true) _ _
-          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (lb_pureEnv_self hE) place true)
+          hΦ hop hx hy (fun n => by omega) _ (ewTailSpec_sort (pureEnv_self' hE) place true)
           (sort _ _ _ rfl)
           (step_eq_sort hn) (fun M rs o => ew_sort_iff c M Φ le ke (directionIr .Desc) rs o)
 
@@ -218,7 +218,7 @@ theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       exact ew_stepBody hE place Φ (.sum le be ty) le be _ _ (eval.steps_lists.Kind.Sum _)
         (fun _ vs => sumOut c Φ ty vs) (fun n => 4 * n + 1)
         hΦ hop hx hy (fun n => by omega) _
-        (ewTailSpec_sum (lb_pureEnv_self hE) place Φ _ ty hΦ ht)
+        (ewTailSpec_sum (pureEnv_self' hE) place Φ _ ty hΦ ht)
         (sum _ _ _ rfl)
         (step_eq_sum hn) (fun M rs o => ew_sum_iff c M Φ le be ty rs o)
   case product le be =>
@@ -229,7 +229,7 @@ theorem sumProduct_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       exact ew_stepBody hE place Φ (.product le be) le be _ _ eval.steps_lists.Kind.Product
         (fun _ vs => productOut c Φ vs) (fun n => 4 * n + 3)
         hΦ hop hx hy (fun n => by omega) _
-        (ewTailSpec_product (lb_pureEnv_self hE) place Φ hΦ)
+        (ewTailSpec_product (pureEnv_self' hE) place Φ hΦ)
         (product _ _ rfl)
         (step_eq_product hn) (fun M rs o => ew_product_iff c M Φ le be rs o)
 

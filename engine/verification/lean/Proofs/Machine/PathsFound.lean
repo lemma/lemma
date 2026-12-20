@@ -2,6 +2,7 @@ module
 public import Proofs.Machine.Follow
 public import Proofs.Machine.Env
 public import Proofs.Paths.At
+public import Proofs.Steps.GivenAmountBase
 
 /-! What `NamedPaths` has found of the paths that supplied values name (`FoundRep`), and
 `NamedPaths::find`, which follows a path from the nearest path above it that is found. -/
@@ -108,14 +109,6 @@ theorem reqPaths_prefix {c : Ctx} {K P : Key} (hK : K ∈ c.reqPaths) (hP : P <+
   · exact .inl (List.prefix_nil.mp hP)
   · exact .inr (.inl ⟨k0, x, hx, hP.trans hk⟩)
   · exact .inr (.inr ⟨y, hy, n, fs, f, he, hf, hP.trans hk⟩)
-
-/-- The context of a rule is kept when the heap grows. -/
-theorem stepEnvCore_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnvCore ctx heap c memo es)
-    (hext : HeapExtends heap heap') (hw : WfHeap ctx.program.exprs.nodes.val heap') :
-    StepEnvCore ctx heap' c memo es :=
-  ⟨ctxRep_mono hext h.2.1 h.1, wfCtx_mono hext hw h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
-    gv_memoRep_ext hext h.2.2.2.2.2.1, h.2.2.2.2.2.2⟩
 
 /-- The steps of the way up from a path are cells at or before the path. -/
 theorem WayRep.le_path {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -227,14 +220,14 @@ theorem find_loop_ok {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
         ⟨_, List.getElem?_eq_getElem (by rw [hF'.lenq]; exact hk1l)⟩
       obtain ⟨-, -, e3, e4, -, -⟩ := hF'.ent _ _ _ _ hqk hfk hk1
       rw [hA1] at e3
-      have hE2 : StepEnvCore ctx heap2 c memo es := stepEnvCore_ext hE hext hwf
+      have hE2 : StepEnvCore ctx heap2 c memo es := Lemma.Link.ga_stepEnv_ext hE hext hwf
       have hlenq : qs'.length ≤ B := held_length_le hF'.ix.nodup hB'
       have hvl : v1.val.length ≤ B := by rw [← hF'.lenq]; exact hlenq
       have hroom2 : heap2.cells.val.length + 2 ≤ Usize.max := by omega
       obtain ⟨r, heap3, hrun, hext3, hlen3, hwf3, hsm3, hres⟩ :=
         follow_ok hE2 hroom2 (self := { paths := paths, index := pi1, found := v1 }) hfk e3 e4
           (gv_pathRep_ext hext hw1) (gv_pathRep_ext hext hw2) hsg hle href hpre
-      simp only [hi1e, bind_ok, gv_index_ok hidx, hrun, uncurry_apply_pair]
+      simp only [hi1e, bind_ok, Lemma.Link.HeapSpec.vec_index_ok hidx, hrun, uncurry_apply_pair]
       cases r with
       | Err p =>
         obtain ⟨πp, hpl, hnone, hall⟩ := hres
@@ -405,7 +398,7 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       exact ⟨PathRep.nil hwf2.1, .inl rfl, by simpa using InstanceAt.root rfl, hinst,
         fun _ => ⟨rfl, rfl⟩, fun h => absurd h (by omega)⟩
     simp only [hz, decide_true, ite_true, hmk, bind_ok, uncurry_apply_pair, hins, hv1e]
-    refine spec_mono (rest heap2 pi1 v1 _ _ (stepEnvCore_ext hE hext2 hwf2) hF1
+    refine spec_mono (rest heap2 pi1 v1 _ _ (Lemma.Link.ga_stepEnv_ext hE hext2 hwf2) hF1
       (by rw [hv1]; simp) (by
         intro q hq
         rw [List.mem_singleton.mp hq]

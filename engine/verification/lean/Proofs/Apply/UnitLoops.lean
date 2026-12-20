@@ -1,7 +1,14 @@
 module
 public import Proofs.Apply.Rule
 public import Proofs.Steps.ListsMemo
-public import Proofs.F1.Kit
+public import Proofs.Steps.PureGets
+public import Proofs.Steps.PureHas
+public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.PureReads
+public import Proofs.ReadsSupExists
+public import Proofs.Steps.StepStrict
+public import Proofs.CommonRust
+public import Proofs.Steps.GivenAmountLoops
 
 /-! The loops of `step_unit`. -/
 
@@ -23,11 +30,6 @@ theorem factors_forall₂ {nodes : List ir.program.Node} {fs : List ir.program.F
   | cons f fs ih =>
     cases h with
     | cons he hm hu hz hr => exact .cons ⟨he, hm, hu, hz⟩ (ih hr)
-
-theorem take_succ_map {α β : Type} (f : α → β) (l : List α) (k : Nat) (hk : k < l.length) :
-    (l.take (k + 1)).map f = (l.take k).map f ++ [f l[k]] := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hk, List.map_append]
-  simp
 
 theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.Vec Usize)
     (names : alloc.vec.Vec (Usize × Usize)) (exps : alloc.vec.Vec I64)
@@ -59,7 +61,7 @@ theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.V
         have := Slice.len_val factors
         scalar_tac
       simp only [hlt, ↓reduceIte]
-      rw [slice_index_ok factors k _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Link.typ_slice_index factors k _ (List.getElem?_eq_getElem hlt')]
       simp only [bind_ok]
       have hlen : k.val < Usize.max := by scalar_tac
       have l1 : e.val.length < Usize.max := by rw [g1]; simp; omega
@@ -72,7 +74,7 @@ theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.V
       step as ⟨m', hm'⟩
       step as ⟨k', hk'⟩
       have hk1 : k'.val = k.val + 1 := by scalar_tac
-      refine ⟨by omega, ?_, ?_, ?_, ?_, by omega⟩ <;> rw [hk1, take_succ_map _ _ _ hlt']
+      refine ⟨by omega, ?_, ?_, ?_, ?_, by omega⟩ <;> rw [hk1, Lemma.Link.typ_take_map_succ _ _ _ hlt']
       · rw [he', g1]
       · rw [hn', g2]
       · rw [hx', g3]
@@ -158,39 +160,5 @@ theorem unit_loop2_spec (os all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize
         scalar_tac
       rw [← hq, this]; simp
   · exact ⟨hk, rfl, by show all.val.length ≤ all.val.length + k.val; omega⟩
-
-theorem copy_tail_spec (a : Slice Usize) (from' : Usize) (hf : from'.val ≤ a.val.length) :
-    eval.copies.copy_tail a from' ⦃ r => r.val = a.val.drop from'.val ⦄ := by
-  unfold eval.copies.copy_tail eval.copies.copy_tail_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => a.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ a.val.length ∧ from'.val ≤ q.2.val ∧
-      q.1.val ++ a.val.drop q.2.val = a.val.drop from'.val)
-  · rintro ⟨r, j⟩ ⟨hj, hfj, hq⟩
-    simp only at hj hfj hq ⊢
-    unfold eval.copies.copy_tail_loop.body
-    by_cases hlt : j < Slice.len a
-    · have hlt' : j.val < a.val.length := by
-        have := Slice.len_val a
-        scalar_tac
-      simp only [hlt, ↓reduceIte]
-      rw [slice_index_ok a j _ (List.getElem?_eq_getElem hlt')]
-      simp only [bind_ok]
-      have hl2 : r.val.length < Usize.max := by
-        have := congrArg List.length hq
-        simp only [List.length_append, List.length_drop] at this
-        have := a.property
-        omega
-      step as ⟨r', hr'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by scalar_tac, by scalar_tac, ?_, by scalar_tac⟩
-      rw [hj', hr', ← hq, List.drop_eq_getElem_cons hlt']
-      simp
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = a.val.length := by
-        have := Slice.len_val a
-        scalar_tac
-      rw [← hq, this]; simp
-  · exact ⟨hf, le_refl _, by simp⟩
 
 end Lemma.Link.Apply

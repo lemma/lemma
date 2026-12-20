@@ -36,12 +36,6 @@ def dirEnc : Direction → ir.syntax.Direction
 
 theorem directionIr_enc (d : Direction) : directionIr (dirEnc d) = d := by cases d <;> rfl
 
-theorem opEnc_inj {o p : Op} (h : opEnc o = opEnc p) : o = p := by
-  rw [← opIr_enc o, ← opIr_enc p, h]
-
-theorem dirEnc_inj {o p : Direction} (h : dirEnc o = dirEnc p) : o = p := by
-  rw [← directionIr_enc o, ← directionIr_enc p, h]
-
 noncomputable def mkArg (f : Expr → Usize) (a : ℕ × Expr) : ir.program.Argument :=
   ⟨uz a.1, f a.2⟩
 

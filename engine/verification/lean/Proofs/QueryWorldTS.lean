@@ -2,13 +2,15 @@ module
 public import Proofs.QueryWorldTSWorld
 public import Proofs.QueryWorldTSStepGiven
 public import Proofs.QueryWorldTSStepKeyed
-public import Proofs.QueryWorldTSPos
+public import Proofs.QueryWorldTSDefs
+public import Proofs.Cover.Main
+public import Proofs.Cover.Instances
+public import Proofs.PlacedLaw
 
 /-! World type soundness. In the world of every
 `Ch`, for `Ctx.wideningCh` and for `Ctx.acceptingCh`, a value that is not rigid of a well-typed place
-has every type of its expression (`tsOut`), an element of the lists of a well-typed place has the
-type of their elements, and a place of a type of an element has none (`tsElem`, `tsElem_none`), and a
-place that a well-typed place may read is well typed (`tsRead`).
+has every type of its expression, an element of the lists of a well-typed place has the
+type of their elements, and a place that a well-typed place may read is well typed.
 
 The proof is one induction over the derivations of the world (`MayOut`, `ElemFrom`, `MayRead'`,
 `AStep`, `KeysW`, `AInstanceAt`, `UnitReads`, `ForceOut`), for any world whose request is one
@@ -96,10 +98,10 @@ theorem keysW_cons_ok (H : Hyp w A) {t : Thunk} {rest : List Thunk} {j : Instanc
     (hp : keyPlaces w.ctx.prog j = some ps) (hl : oks.length = ps.length)
     (hr : KeysWOK w A rest rr os) :
     KeysWOK w A (t :: rest) (t.reads ++ ps ++ rr) (.val (.inst j) :: (oks ++ os)) := by
-  have hrig : ¬ (Value.inst j).Rigid := fun h0 => rigid_not_inst h0 j rfl
+  have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   intro Φ
   refine ⟨rowsOK_cons (fun E hth => inst_fact (h _ rfl hrig Φ _ hth))
-    (by rw [keyPlaces_len hp, hl]) (hr Φ).1, fun E hts r hr' => ?_⟩
+    (by rw [Lemma.Ir.ListKeysProof.keyPlaces_length hp, hl]) (hr Φ).1, fun E hts r hr' => ?_⟩
   have hth := hts t (List.mem_cons_self)
   rcases List.mem_append.mp hr' with hr' | hr'
   · rcases List.mem_append.mp hr' with hr' | hr'
@@ -236,64 +238,7 @@ end
 theorem hyp_widening {c : Ctx} {A : Annotations} (hS : Setup c A)
     (Ch : Place → Prop) : Hyp (Ctx.wideningCh c Ch) A := ⟨hS⟩
 
-theorem hyp_accepting {c : Ctx} {A : Annotations} (hS : Setup c A)
-    (Ch : Place → Prop) : Hyp (Ctx.acceptingCh c Ch) A := ⟨setup_none hS⟩
-
-/-- The elements of a type of a list, or of a table with keys, are of the type of its elements. -/
-theorem elemTy_elem {P : Program} {Φ : Frame} {t : Thunk} {T : Ty} {E : Elem}
-    (hT : T = .list E ∨ ∃ S ps, T = .keyed S ps ∧ E = .inst S) (h : ElemTy P A Φ t T) :
-    ThunkTyW P A Φ t (.elem E) := by
-  rcases hT with rfl | ⟨S, ps, rfl, rfl⟩
-  · exact h
-  · exact h
-
 end TS
-
-/-! ## The statements of TS -/
-
-theorem tsOut (c : Ctx) (A : Annotations) : TsOut c A := by
-  intro hS Ch π v d Γ a h hr hP T hT
-  exact TS.mayOut_ok (TS.hyp_widening hS Ch) h v rfl hr d Γ a hP T hT
-
-theorem tsElem (c : Ctx) (A : Annotations) : TsElem c A := by
-  intro hS Ch π t d Γ a h hP E hT
-  have hE := TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ a hP
-  rcases hT with hT | ⟨S, ps, hT, rfl⟩
-  · exact TS.elemTy_elem (Or.inl rfl) (hE _ hT)
-  · exact TS.elemTy_elem (Or.inr ⟨S, ps, rfl, rfl⟩) (hE _ hT)
-
-/-- TS, elements, the stronger form: a well-typed place of a type of an element has no element. -/
-theorem tsElem_none {c : Ctx} {A : Annotations} (hS : Setup c A)
-    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {a : Ann}
-    (h : ElemFrom (Ctx.wideningCh c Ch) π t) (hP : PlaceTyW c.prog A π d Γ a) {E : Elem}
-    (hT : Typed c.prog Γ π.expr (.elem E)) : False :=
-  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_widening hS Ch) h d Γ a hP _ hT)
-
-theorem tsRead (c : Ctx) (A : Annotations) : TsRead c A := by
-  intro hS Ch π ρ d Γ a h hP hn
-  exact (TS.mayRead_ok (TS.hyp_widening hS Ch) h d Γ a hP).1 hn
-
-theorem tsOutA (c : Ctx) (A : Annotations) : TsOutA c A := by
-  intro hS Ch π v d Γ a h hr hP T hT
-  exact TS.mayOut_ok (TS.hyp_accepting hS Ch) h v rfl hr d Γ a hP T hT
-
-theorem tsElemA (c : Ctx) (A : Annotations) : TsElemA c A := by
-  intro hS Ch π t d Γ a h hP E hT
-  have hE := TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ a hP
-  rcases hT with hT | ⟨S, ps, hT, rfl⟩
-  · exact TS.elemTy_elem (Or.inl rfl) (hE _ hT)
-  · exact TS.elemTy_elem (Or.inr ⟨S, ps, rfl, rfl⟩) (hE _ hT)
-
-/-- `tsElem_none` for the world of the requests that a plan may accept. -/
-theorem tsElemA_none {c : Ctx} {A : Annotations} (hS : Setup c A)
-    {Ch : Place → Prop} {π : Place} {t : Thunk} {d : Nat} {Γ : Scope} {a : Ann}
-    (h : ElemFrom (Ctx.acceptingCh c Ch) π t) (hP : PlaceTyW c.prog A π d Γ a) {E : Elem}
-    (hT : Typed c.prog Γ π.expr (.elem E)) : False :=
-  TS.elemTy_of_elem (TS.elemFrom_ok (TS.hyp_accepting hS Ch) h d Γ a hP _ hT)
-
-theorem tsReadA (c : Ctx) (A : Annotations) : TsReadA c A := by
-  intro hS Ch π ρ d Γ a h hP hn
-  exact (TS.mayRead_ok (TS.hyp_accepting hS Ch) h d Γ a hP).1 hn
 
 end QueryDepthW
 

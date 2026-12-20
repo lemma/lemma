@@ -33,7 +33,7 @@ theorem kd_rows_instance_lt {nodes : List ir.program.Node} {heap : eval.heap.Hea
     | cons hi _ _ hrest =>
       intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
-      · exact instance_lt hi
+      · exact Lemma.Link.InstanceRep.lt hi
       · exact kd_rows_instance_lt xs _ hrest r hr
 
 /-- The values of a table laid out by its rows from the position `o` are cells of the heap: the
@@ -68,7 +68,7 @@ theorem kd_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ful
         · rw [← List.take_append_drop r.key_len.val vs] at hx
           rcases List.mem_append.mp hx with hx | hx
           · rw [hvs, ← hst] at hx
-            exact forall₂_lt (fun _ _ h => value_lt h) hk x hx
+            exact forall₂_lt (fun _ _ h => Lemma.Link.ValueRep.lt h) hk x hx
           · rw [hrest'] at hx
             exact ih x hx
 
@@ -77,7 +77,7 @@ theorem kd_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ful
 theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (rows : alloc.vec.Vec eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
-    (hl30 : rows.val.length ≤ Usize.max / 64) (hvl : vs.val.length ≤ Usize.max / 8)
+    (hl30 : rows.val.length ≤ stepRoom) (hvl : vs.val.length ≤ heapRoom)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hr : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -90,7 +90,7 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
         ValueRep nodes r.2 table.val (.keyed rl) ∧
         (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧
           table.val = heap.cells.val.length) ⦄ := by
-  have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := s1_deref_val _
+  have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := deref_val _
   have hlt : ∀ j ∈ draftParts (.Keyed (alloc.vec.Vec.deref rows) vs), j < heap.cells.val.length := by
     intro j hj
     simp only [draftParts, List.mem_append, List.mem_map] at hj

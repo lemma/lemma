@@ -4,6 +4,7 @@ public import Proofs.Query.RustLists2LookCopy
 public import Proofs.Query.RustLists1Over
 public import Proofs.Steps.KeyedPlaces
 public import Proofs.Steps.KeyedRaiseAllR
+public import Proofs.CommonRust
 
 /-! **The places that `unique` and `index` read for the elements of their list**, as
 `astep/lists.rs` collects them (`key_places`, `instance_keys`, `element_keys`, `keys_of_list`).
@@ -104,38 +105,12 @@ theorem RunRep.mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
 
 /-- The heap with `a` more cells, or up to the room checked. -/
 def CellsTo (heap heap' : eval.heap.Heap) (a : Nat) : Prop :=
-  heap'.cells.val.length ≤ heap.cells.val.length + a ∨ heap'.cells.val.length ≤ Usize.max / 8 + 1
+  heap'.cells.val.length ≤ heap.cells.val.length + a ∨ heap'.cells.val.length ≤ heapRoom + 1
 
 theorem kept_pureEnv {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
     (h : PureEnvR ctx heap c) (hg : Kept ctx.program.exprs.nodes.val heap heap') :
     PureEnvR ctx heap' c :=
   ⟨h.1, h.2.1, hg.2.1, h.2.2.2.1, hg.2.2, h.2.2.2.2.2⟩
-
-theorem mapM_some_length {α β : Type} (f : α → Option β) :
-    ∀ (l : List α) (r : List β), l.mapM f = some r → r.length = l.length
-  | [], r, h => by simp at h; subst h; rfl
-  | x :: l, r, h => by
-    simp only [List.mapM_cons] at h
-    cases hx : f x with
-    | none => simp [hx] at h
-    | some y =>
-      cases hr : l.mapM f with
-      | none => simp [hx, hr] at h
-      | some r' =>
-        have h' : y :: r' = r := by simpa [hx, hr] using h
-        subst h'
-        simp [mapM_some_length f l r' hr]
-
-/-- The key places of an instance are as many as its key. -/
-theorem keyLen_of_keyPlaces {P : Program} {j : Instance} {ps : List Place}
-    (h : keyPlaces P j = some ps) : P.keyLen j.definition = some ps.length := by
-  unfold keyPlaces at h
-  unfold Program.keyLen
-  cases hD : P.definitions[j.definition]? with
-  | none => simp [hD] at h
-  | some D =>
-    simp only [hD, Option.bind_some] at h
-    simp [mapM_some_length _ _ _ h]
 
 /-! ## `key_places` -/
 
@@ -149,7 +124,7 @@ theorem key_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       (∀ e, r.1 = .Err e → e = .Stop .Index) ∧
       ∀ keys, r.1 = .Ok keys → List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) keys.val ps ⦄ := by
   set nodes := ctx.program.exprs.nodes.val with hnodes
-  have hkl := keyLen_of_keyPlaces hps
+  have hkl := Lemma.Ir.ListKeysProof.keyPlaces_length hps
   unfold eval.query.astep.lists.key_places
   obtain ⟨len, hlen, hlenv⟩ := spec_imp_exists
     (kd_key_len_spec ctx heap c.prog hpe.1 inst I hI (by rw [hkl]; rfl))
@@ -174,7 +149,7 @@ theorem key_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
         exact ⟨hg, hc, fun e' he' => by cases he'; exact hr1, fun _ h' => by cases h'⟩
       | Ok u =>
-      have hcap : h.cells.val.length ≤ Usize.max / 8 := by simpa using hr1
+      have hcap : h.cells.val.length ≤ heapRoom := by simpa using hr1
       simp only [QueryWorld.branch_ok', bind_ok]
       have hbig : 4294967295 ≤ Usize.max := by scalar_tac
       obtain ⟨p, h', hkp, hx, hw', hcs', hl', hp⟩ :=
@@ -188,14 +163,14 @@ theorem key_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
         have := hk.length_eq
         simp only [List.length_take] at this
         omega
-      obtain ⟨keys1, hke, hkeys1⟩ := QueryDecide.push_ok' keys p (by scalar_tac)
+      obtain ⟨keys1, hke, hkeys1⟩ := Lemma.Link.gv_push_ok keys p (by scalar_tac)
       rw [hke, bind_ok]
       obtain ⟨m1, hme, hm1⟩ := Cursor.usize_succ (k := m) (by scalar_tac)
       rw [hme, bind_ok, spec_ok]
       refine ⟨⟨by dsimp only; omega, hg.trans ⟨hx, hw', hcs'⟩, ?_, ?_⟩, by dsimp only; omega⟩
       · unfold CellsTo; dsimp only; omega
       · dsimp only
-        rw [hkeys1, hm1, take_succ_of (List.getElem?_eq_getElem hlt')]
+        rw [hkeys1, hm1, Lemma.Link.QueryGraph.take_succ_of (List.getElem?_eq_getElem hlt')]
         exact List.rel_append (hk.imp fun _ _ hq => placeRep_mono (nodesMono_refl _) hx hq)
           (.cons (hp _ (List.getElem?_eq_getElem hlt')) .nil)
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -225,10 +200,6 @@ theorem looked_all {R : Place → ARec} {ps : List Place} {m : Nat}
       rw [List.getElem?_take]; simp only [show m - 1 < m by omega, ↓reduceIte]; exact hσ⟩
     have := List.all_eq_true.mp hall _ (List.mem_map_of_mem (f := fun σ => (R σ).rep) hmem)
     simp [he] at this
-
-theorem ite_ok_or (b x : Bool) :
-    (if b = true then (ok true : Result Bool) else ok x) = ok (b || x) := by
-  cases b <;> rfl
 
 /-- **`instance_keys`** of the value id `x` of a value `u`: an instance whose key places all have an
 outcome adds them to the run. -/
@@ -281,7 +252,7 @@ theorem instance_keys_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap
       simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
       exact ⟨hg, hc, fun e' he' => by cases he'; exact stop hr1, fun _ h => by cases h⟩
     | Ok _ =>
-    have hkl : keys.val.length ≤ Usize.max / 8 := by simpa using hr1
+    have hkl : keys.val.length ≤ heapRoom := by simpa using hr1
     simp only [QueryWorld.branch_ok', bind_ok]
     refine spec_bind (table_room_spec _) ?_
     intro r2 hr2
@@ -290,7 +261,7 @@ theorem instance_keys_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap
       simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
       exact ⟨hg, hc, fun e' he' => by cases he'; exact stop hr2, fun _ h => by cases h⟩
     | Ok _ =>
-    have hrl : run.reads.val.length ≤ Usize.max / 8 := by simpa using hr2
+    have hrl : run.reads.val.length ≤ heapRoom := by simpa using hr2
     simp only [QueryWorld.branch_ok', bind_ok]
     refine spec_bind (reps_in_order_spec hn hg.2.1 (readRepsRep_mono hg.1 hrr) hsz
       (v := alloc.vec.Vec.deref keys) (πs := ps)
@@ -439,7 +410,7 @@ theorem instances_loop_spec (look : eval.query.astep.Look) {heap : eval.heap.Hea
     by_cases hlt : j < alloc.vec.Vec.len xs
     · have hlt' : j.val < us.length := by rw [← hlen]; scalar_tac
       obtain ⟨u, hu⟩ : ∃ u, us[j.val]? = some u := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨x, hxv, hxu⟩ := Lists.forall₂_getElem?_right hxs hu
+      obtain ⟨x, hxv, hxu⟩ := Lemma.Link.forall₂_getElem?' hxs hu
       simp only [hlt, ↓reduceIte]
       rw [HeapSpec.vec_index_ok hxv, bind_ok]
       have hat : eval.query.astep.Look.mk (eval.context.Ctx.mk look.ctx.program
@@ -473,7 +444,7 @@ theorem instances_loop_spec (look : eval.query.astep.Look) {heap : eval.heap.Hea
         refine ⟨⟨by dsimp only; omega, hg', hc', fun e' he' => (by cases he'), fun _ => ?_⟩,
           by dsimp only; omega⟩
         dsimp only
-        rw [hj1, take_succ_of hu]
+        rw [hj1, Lemma.Link.QueryGraph.take_succ_of hu]
         refine ⟨?_, hev1.trans hev, ?_, ?_⟩
         · rw [hkd, hal, List.any_append]
           simp only [List.any_cons, List.any_nil, Bool.or_false, Bool.or_assoc]
@@ -577,7 +548,7 @@ theorem element_keys_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
     exact ⟨hg1, hc1, fun e' he' => by cases he'; cases hr0; rfl, fun h => by cases h⟩
   | Ok _ =>
-  have hrl : run.reads.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hrl : run.reads.val.length ≤ heapRoom := by simpa using hr0
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   simp only [QueryWorld.branch_ok', bind_ok]
   have hrun1 := hrun.mono hg1.1
@@ -637,7 +608,7 @@ theorem element_keys_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
       subst hρ
       exact hin
     simp only [QueryWorld.branch_ok', bind_ok]
-    obtain ⟨v1, read, hv1⟩ := QueryDecide.push_ok' run.reads p (by omega)
+    obtain ⟨v1, read, hv1⟩ := Lemma.Link.gv_push_ok run.reads p (by omega)
     rw [read, bind_ok]
     obtain ⟨bt, hbt, hbtv⟩ := spec_imp_exists (rep_is_top_spec hval)
     simp only [hbt, ite_ok_or, bind_ok]
@@ -714,7 +685,7 @@ theorem keys_of_list_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
     {v : Usize} {xv : Value} {ts : List Thunk}
     (hv : ValueRep look.ctx.program.exprs.nodes.val heap v.val xv) (hts : xv.asList? = some ts)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8)
+    (hcap : heap.cells.val.length ≤ heapRoom)
     {run : eval.query.astep.lists.KeyRun} {top0 : Bool}
     (hrun : RunRep look.ctx.program.exprs.nodes.val heap (repOf R) top0 run [])
     (hev : run.every = true)
@@ -728,7 +699,7 @@ theorem keys_of_list_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
         ListRun look.ctx.program.exprs.nodes.val r.2.1 gv R c.prog top0 ts r.2.2) ⦄ := by
   set nodes := look.ctx.program.exprs.nodes.val with hnodes
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
-  have hlen : ts.length ≤ Usize.max / 64 := asList_len_of_small hpe.2.2.2.2.1 hv hts
+  have hlen : ts.length ≤ stepRoom := asList_len_of_small hpe.2.2.2.2.1 hv hts
   unfold eval.query.astep.lists.keys_of_list
   obtain ⟨n, hne, hnl⟩ := spec_imp_exists (length_spec (nodes := nodes) (heap := heap) v hv hts)
   rw [hne, bind_ok]
@@ -737,7 +708,7 @@ theorem keys_of_list_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
     (measure := fun x : eval.heap.Heap × eval.query.astep.lists.KeyRun × Usize =>
       ts.length - x.2.2.val)
     (inv := fun x => x.2.2.val ≤ ts.length ∧ Kept nodes heap x.1 ∧
-      x.1.cells.val.length ≤ Usize.max / 8 + 1 + 2 * x.2.2.val ∧
+      x.1.cells.val.length ≤ heapRoom + 1 + 2 * x.2.2.val ∧
       ListRun nodes x.1 gv R c.prog top0 (ts.take x.2.2.val) x.2.1)
   · rintro ⟨h, rn, k⟩ ⟨hk, hg, hc, hrn⟩
     dsimp only at hk hg hc hrn ⊢
@@ -773,7 +744,7 @@ theorem keys_of_list_spec (look : eval.query.astep.Look) {heap : eval.heap.Heap}
           refine ⟨⟨by dsimp only; omega, hg', by dsimp only; unfold CellsTo at hc1; omega, ?_⟩,
             by dsimp only; omega⟩
           dsimp only
-          rw [hk1, take_succ_of ht]
+          rw [hk1, Lemma.Link.QueryGraph.take_succ_of ht]
           rw [hev1, Bool.true_and] at hev2
           cases hok2 : elemOk c.prog (repOf R) t with
           | true =>

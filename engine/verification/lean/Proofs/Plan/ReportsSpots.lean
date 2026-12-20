@@ -6,6 +6,7 @@ public import Proofs.Plan.MeasuresLookupBase
 public import Proofs.Table.Access
 public import Proofs.Encode.New
 public import Proofs.Plan.ReportsSpotsLean
+public import Proofs.CommonRust
 
 /-! `plan::spots`: the members by first label and the sizes by measure and name. -/
 
@@ -118,12 +119,6 @@ theorem member_spots_spec (rp : ir.program.Program) (members : eval.table.KeyTab
       exact hcur
   · exact ⟨by simp, by simpa [memberSpotsL] using hout⟩
 
-theorem rep_natrep_eq {a b : Usize} {x y : Nat} (ha : NatRep a x) (hb : NatRep b y) :
-    a = b ↔ x = y := by
-  constructor
-  · rintro rfl; rw [← ha.1, ← hb.1]
-  · intro h; exact UScalar.eq_of_val_eq (by rw [ha.1, hb.1]; exact h)
-
 /-- A pair of measure and name of the Rust stands for one of the Lean. -/
 def PairRep (a : Usize × Usize) (b : Nat × Nat) : Prop := NatRep a.1 b.1 ∧ NatRep a.2 b.2
 
@@ -147,8 +142,8 @@ theorem seen_size_spec (seen : Slice (Usize × Usize)) (S : List (Nat × Nat))
       obtain ⟨⟨q1, q2⟩, hq, hqr⟩ := forall₂_getElem?' hS hp
       rw [slice_at k hq]
       simp only [bind_ok]
-      have e1 := rep_natrep_eq hqr.1 hm
-      have e2 := rep_natrep_eq hqr.2 hu
+      have e1 := typ_natrep_eq hqr.1 hm
+      have e2 := typ_natrep_eq hqr.2 hu
       have hmem : S.take (k.val + 1) = S.take k.val ++ [p] := by
         rw [List.take_add_one, hp]; simp
       change (if q1 = m then _ else _ : Result _) ⦃ _ ⦄

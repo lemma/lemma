@@ -103,9 +103,6 @@ theorem markC_set {s : List Bool} {d : Nat} (hd : d < s.length) (hn : ¬ Marked 
   · have : Marked (s.set d true) d := (marked_set hd).mpr (Or.inl rfl)
     simp [this, hn]
 
-theorem marked_lt {s : List Bool} {d : Nat} (h : Marked s d) : d < s.length :=
-  (List.getElem?_eq_some_iff.mp h).1
-
 /-- The loop that pushes the ends of the edges of `d`. -/
 theorem sd_inner_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (d : Usize)
     {v : alloc.vec.Vec (eval.heap.Seg × Usize)} (hv : edges.val[d.val]? = some v)

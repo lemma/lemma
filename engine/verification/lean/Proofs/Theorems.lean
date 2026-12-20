@@ -12,8 +12,9 @@ public import Proofs.Plan.Decisions
 public import Proofs.Steps.CursorFinal
 public import Proofs.Steps.GivenFinal
 public import Proofs.Steps.ListsAProofs
-public import Proofs.Steps.ListsBProofs
-public import Proofs.Steps.ListsCProofs
+public import Proofs.Steps.ListsBStep
+public import Proofs.Steps.ListsAPure
+public import Proofs.Steps.ListsCQuantRule
 public import Proofs.Steps.PureProofs
 public import Proofs.Steps.StepChoose
 public import Proofs.Steps.StepJunction
@@ -43,7 +44,7 @@ public import Proofs.Units
 public import Proofs.Math.UnitAmounts
 public import Proofs.Units2
 public import Proofs.TotalExists
-public import Proofs.SweepInTotal
+public import Proofs.PlacedLaw
 public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
 public import Proofs.QueryEmptyCex

@@ -28,13 +28,6 @@ theorem ValRk.up {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : Plac
   · intro _ _ ih; exact .ready ih
   · intro _ _ hp hl; exact .pending hp (h _ hl)
 
-theorem ThunkRk.up {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : Place}
-    (h : ∀ x, c.Lower A x κ → c.Lower A x κ') {t : Thunk} (ht : ThunkRk c A S κ t) :
-    ThunkRk c A S κ' t := by
-  cases ht with
-  | ready hv => exact .ready (ValRk.up h hv)
-  | pending hp hl => exact .pending hp (h _ hl)
-
 /-- The value of a place that is read by a higher place is ranked for that place. -/
 theorem RankV.lower {c : Ctx} {A : Annotations} {π π' : Place} {o : Outcome}
     (hl : c.Lower A π π') (h : RankV c A π o) : RankV c A π' o := by

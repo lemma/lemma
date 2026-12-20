@@ -3,7 +3,8 @@ public import Proofs.Machine.NamedWalk
 public import Proofs.Steps.GivenCtxAgree
 public import Proofs.Steps.GivenAt
 public import Proofs.Paths.Above
-public import Proofs.Heap.OnePlace
+public import Generated.Funs
+public import Proofs.CommonRust
 
 /-! One part of a path that a supplied value names, followed in a memo: the instance that an
 application makes (`application_at`) and the row of a list (`row_of`). A memo that has more finds the
@@ -39,8 +40,8 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
   have hE' := hE
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
-  obtain ⟨d, hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hinst)
-  obtain ⟨o, ho1, ho⟩ := gv_spec_ok (gvApplication_proof ctx heap c memo es d n hE')
+  obtain ⟨d, hd1, hd2⟩ := Lemma.Link.s1_spec_exists (gv_instance_definition hinst)
+  obtain ⟨o, ho1, ho⟩ := Lemma.Link.s1_spec_exists (gvApplication_proof ctx heap c memo es d n hE')
   have hdI : d.val = I.definition := hd2.1
   cases o with
   | none =>
@@ -58,7 +59,7 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         ({ frame := frame, expr := e1 } : eval.outcome.Place) ⟨I.frameOf ol, x⟩ :=
       ⟨by simpa [Instance.frameOf] using hfr, hex⟩
     have hMemo2 := gv_memoRep_ext hext2 hMemo
-    obtain ⟨o1, ho1e, ho1'⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
+    obtain ⟨o1, ho1e, ho1'⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
     unfold eval.given.application_at
     simp only [hd1, bind_ok, ho1, hmk, uncurry_apply_pair, ho1e]
     cases o1 with
@@ -69,7 +70,7 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       obtain ⟨J, rfl⟩ := href _ hmo
       cases hor with
       | val hv =>
-        obtain ⟨j, hje, jj, hjj, hj⟩ := gv_spec_ok (gv_instance_of_value hv)
+        obtain ⟨j, hje, jj, hjj, hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value hv)
         subst hjj
         simp only [hje, bind_ok]
         exact ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, J, hj, hpl, hmo⟩
@@ -106,9 +107,9 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hlv : l.val = ln := hl.1
   have hms : massert (¬ k = 0#usize) = ok () := (massert_ok _).mpr (by
     intro h; rw [h] at hk; simp at hk)
-  obtain ⟨d, hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hinst)
+  obtain ⟨d, hd1, hd2⟩ := Lemma.Link.s1_spec_exists (gv_instance_definition hinst)
   have hdI : d.val = I.definition := hd2.1
-  obtain ⟨o, hmemE, ho⟩ := gv_spec_ok (given_member hP hT d l)
+  obtain ⟨o, hmemE, ho⟩ := Lemma.Link.s1_spec_exists (given_member hP hT d l)
   simp only [hdI, hD, hlv, hmm] at ho
   obtain ⟨mm, rfl, hmr⟩ := ho
   have hol : OptNatRep (some l) (some ln) := hl
@@ -121,7 +122,7 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame ln, m.expr⟩ :=
     ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
   have hMemo2 := gv_memoRep_ext hext2 hMemo
-  obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
+  obtain ⟨o1, ho1e, ho1⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
   unfold eval.given.row_of
   simp only [hms, bind_ok, hd1, hmemE, hmp, uncurry_apply_pair, ho1e]
   cases o1 with
@@ -138,12 +139,12 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     | val hv =>
       cases hv with
       | @list _ tsv _ hcell hsp hts0 =>
-        simp only [gv_index_ok hcell, bind_ok]
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hcell, bind_ok]
         have hio : eval.heap.Heap.ids_of heap2 tsv
             ⦃ r => r.val = spanOf heap2.ids.val tsv ⦄ := by
           unfold eval.heap.Heap.ids_of
           exact range_of_deref_spec _ _ hsp
-        obtain ⟨s3, hs3e, hs3⟩ := gv_spec_ok hio
+        obtain ⟨s3, hs3e, hs3⟩ := Lemma.Link.s1_spec_exists hio
         have hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap2)
             (s3.val.map (·.val)) ts := by
           simpa [spanIds, hs3] using hts0
@@ -168,7 +169,7 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           simp [List.getElem?_map, List.getElem?_eq_getElem hk0]
         rw [hids] at hxk
         simp only at hxk
-        obtain ⟨f, hfe, hf⟩ := gv_spec_ok (gv_force hwf2 hWP.1 hMemo2 hAns.1 hxk)
+        obtain ⟨f, hfe, hf⟩ := Lemma.Link.s1_spec_exists (gv_force hwf2 hWP.1 hMemo2 hAns.1 hxk)
         simp only [hms2, bind_ok, hs3e, hi6e, hidx7, hfe]
         cases f with
         | Need p =>
@@ -177,17 +178,17 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             .inr ⟨hmo, e', Φ', hteq, hπ⟩⟩
         | Got rt' o3 =>
           obtain ⟨rs', o'', ⟨hrt, hoc⟩, hF'⟩ := hf
-          obtain ⟨rfl, rfl⟩ := Forces.fun (Forces.mono hle hF') hF
+          obtain ⟨rfl, rfl⟩ := Forces.fun (Lemma.Ir.Forces.lift hle hF') hF
           cases hoc with
           | val hv3 =>
-            obtain ⟨jo, hje, jj, hjj, hj⟩ := gv_spec_ok (gv_instance_of_value hv3)
+            obtain ⟨jo, hje, jj, hjj, hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value hv3)
             subst hjj
             have hrl : rt'.val.length ≤ 1 := by
               have := hrt.length_eq; have := hF.length_le; omega
             obtain ⟨reads1, hreads1e, hreads1⟩ := gv_push_ok
               (alloc.vec.Vec.new eval.outcome.Place)
               ({ frame := frame, expr := mm.expr } : eval.outcome.Place) (by simp; scalar_tac)
-            obtain ⟨reads2, hreads2e, hreads2⟩ := gv_spec_ok
+            obtain ⟨reads2, hreads2e, hreads2⟩ := Lemma.Link.s1_spec_exists
               (extend_places_spec reads1 (alloc.vec.Vec.deref rt') (by
                 rw [hreads1]; simp; scalar_tac))
             simp only [hje, bind_ok, hreads1e, hreads2e]
@@ -241,7 +242,7 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hWH : WfHeap ctx.program.exprs.nodes.val heap := hE.2.1.2.2.1
   obtain ⟨i', rs', hab, -⟩ := href.above _ hpre
   unfold eval.paths.NamedPaths.follow
-  simp only [gv_index_ok hf, bind_ok]
+  simp only [Lemma.Link.HeapSpec.vec_index_ok hf, bind_ok]
   cases g with
   | label l =>
     cases s with
@@ -295,13 +296,13 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           rw [hm0] at this
           simpa using (Option.some.inj this).symm
         subst hJ
-        obtain ⟨ip, hipe, hip⟩ := gv_spec_ok (gv_instance_path hj)
+        obtain ⟨ip, hipe, hip⟩ := Lemma.Link.s1_spec_exists (gv_instance_path hj)
         rw [hjp] at hip
         have hipp : ip = path := UScalar.eq_of_val_eq
           (given_pathRep_inj hwf hip (gv_pathRep_ext hext hpath))
         subst hipp
         have hms : massert (¬ (ip != ip) = true) = ok () := (massert_ok _).mpr (by simp)
-        obtain ⟨v, hve, hv⟩ := gv_spec_ok (one_place_spec p)
+        obtain ⟨v, hve, hv⟩ := Lemma.Link.s1_spec_exists (Lemma.Link.s1_one_place p)
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair, hipe, hms,
           hve]
         refine ⟨_, _, rfl, hext, hlen, hwf, hsm, rfl, J, [⟨I.frameOf ol, e⟩], ?_, hj, ?_⟩
@@ -331,7 +332,7 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         obtain ⟨rfl, rfl⟩ := InstanceAt.fun (hat.mono hle) hi0
         obtain ⟨r, heap', hrun, hext, hlen, hwf, hsm, hres⟩ :=
           row_of_ok hE hinst hroom hbs hD hmm hle hjk hm0 ht hF
-        simp only [gv_index_ok hbc, bind_ok, hrun, uncurry_apply_pair]
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hbc, bind_ok, hrun, uncurry_apply_pair]
         cases r with
         | Err p =>
           obtain ⟨πp, hpl, hnone, hwhich⟩ := hres
@@ -368,7 +369,7 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         | Ok jr =>
           obtain ⟨j, reads⟩ := jr
           obtain ⟨hj, hreads, hml, hFm⟩ := hres
-          obtain ⟨ip, hipe, hip⟩ := gv_spec_ok (gv_instance_path hj)
+          obtain ⟨ip, hipe, hip⟩ := Lemma.Link.s1_spec_exists (gv_instance_path hj)
           rw [hrp] at hip
           have hipp : ip = path := UScalar.eq_of_val_eq
             (given_pathRep_inj hwf hip (by simpa using gv_pathRep_ext hext hpath))

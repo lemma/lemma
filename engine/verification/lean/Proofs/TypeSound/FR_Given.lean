@@ -74,17 +74,6 @@ theorem instanceAt_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
           (((hSet).typed.2.2 _ D hD').2.1 m hmem).2.2.2.1⟩
     · exact forces_framed hf (hth t htm) x hx
 
-theorem instancesAt_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {ps : List Key} {js : List Instance}
-    {rs : List Place} (h : InstancesAt c Mi ps js rs) : ∀ r ∈ rs, Framed c A r := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | cons hi _ ih =>
-    intro r hr
-    rcases List.mem_append.mp hr with hr | hr
-    · exact instanceAt_framed I hSet hSnd hi r hr
-    · exact ih r hr
-
 theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
     (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead c Mi q o rs) : ∀ r ∈ rs, Framed c A r := by
@@ -103,17 +92,6 @@ theorem pathRead_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
       exact ⟨_, _, _, (I.frameOfInstance c.prog A _ hiT).1 _, hocc, _,
         (((hSet).typed.2.2 _ _ hD).2.1 _ hmem).2.2.2.1⟩
 
-theorem pathsRead_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c Mi ks os rs) : ∀ r ∈ rs, Framed c A r := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | cons hp _ ih =>
-    intro r hr
-    rcases List.mem_append.mp hr with hr | hr
-    · exact pathRead_framed I hSet hSnd hp r hr
-    · exact ih r hr
-
 theorem pathsReadW_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
     (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key} {os : List Outcome}
     {rs : List Place} (h : PathsReadW c Mi w ks os rs) : ∀ r ∈ rs, Framed c A r := by
@@ -125,34 +103,6 @@ theorem pathsReadW_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
     · exact pathRead_framed I hSet hSnd hp r hr
     · exact ih r hr
   | wrong hw _ ih => exact ih
-
-theorem pathRead_typed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c Mi q o rs) : ∀ j, o = .val (.inst j) → InstTy c.prog A j := by
-  cases h with
-  | inst hi _ =>
-    intro j hj
-    cases hj
-    exact I.instanceAtTyped c A Mi _ _ _ hSet hSnd hi
-  | missing => intro j hj; simp [Ctx.raise] at hj
-
-theorem pathsRead_typed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {w : Outcome} {ks : List Key}
-    {os : List Outcome} {rs : List Place} (h : PathsReadW c Mi w ks os rs)
-    (hw : ∀ j, w ≠ .val (.inst j)) :
-    ∀ j, (Outcome.val (.inst j)) ∈ os → InstTy c.prog A j := by
-  induction h with
-  | nil => intro j hj; simp at hj
-  | read hok hp _ ih =>
-    intro j hj
-    rcases List.mem_cons.mp hj with hj | hj
-    · exact pathRead_typed I hSet hSnd hp j hj.symm
-    · exact ih j hj
-  | wrong hw' _ ih =>
-    intro j hj
-    rcases List.mem_cons.mp hj with hj | hj
-    · exact (hw j hj.symm).elim
-    · exact ih j hj
 
 theorem sizePlaces_framed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
     (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {fs : List (Key × Nat × Nat × Int)}

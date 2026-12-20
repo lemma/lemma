@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.RankingPush
+public import Proofs.CommonRust
 
 /-! `apply_ranks_ok` of `engine/src/core/plan/ranking.rs`: the arguments of an application are below it
 and have a rank below the member they bind, and are pushed. -/
@@ -34,25 +35,6 @@ theorem rk_zip_take_mono {α β : Type} (Q : α × β → Prop) :
     rcases hp with rfl | hp
     · exact h _ (by simp)
     · exact rk_zip_take_mono Q j u v (fun q hq => h q (by simp [hq])) p hp
-
-theorem rk_args_get {nodes : List ir.program.Node} {args : List ir.program.Argument}
-    {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) {j : Nat} {a : ir.program.Argument}
-    (hj : args[j]? = some a) :
-    ∃ q, ars[j]? = some q ∧ NatRep a.label q.1 ∧ ExprRep nodes a.expr.val q.2 := by
-  induction args generalizing ars j with
-  | nil => simp at hj
-  | cons y ys ih =>
-    cases h with
-    | cons hl he hr =>
-      cases j with
-      | zero => simp at hj; subst hj; exact ⟨_, rfl, hl, he⟩
-      | succ j => exact ih hr hj
-
-theorem rk_args_length {nodes : List ir.program.Node} {args : List ir.program.Argument}
-    {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) : args.length = ars.length := by
-  induction args generalizing ars with
-  | nil => cases h; rfl
-  | cons y ys ih => cases h with | cons hl he hr => simp [ih hr]
 
 /-- The condition of an argument of an application of the definition `f`. -/
 def rkApplyCond (A : Annotations) (f : Nat) (x : Ann) (p : (Nat × Expr) × Ann) : Prop :=
@@ -96,7 +78,7 @@ theorem rk_apply_loop (hCT : TypesCloneTy) {rp : ir.program.Program}
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
         r.2.val = stack0.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) ⦄ := by
   intro stack1 ok1 i1 hi refs0 hrefs hstack hok
-  have hal : args.val.length = ars.length := rk_args_length hargs
+  have hal : args.val.length = ars.length := scopeA_args_length hargs
   unfold plan.ranking.apply_ranks_ok_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec plan.ranking.Item × Bool × Usize) =>
@@ -127,7 +109,7 @@ theorem rk_apply_loop (hCT : TypesCloneTy) {rp : ir.program.Program}
         obtain ⟨a2, ha2⟩ : ∃ a2, args.val[j.val]? = some a2 := ⟨_, List.getElem?_eq_getElem hlt⟩
         rw [slice_at j ha2]
         simp only [bind_ok]
-        obtain ⟨q, hq, hql, hqe⟩ := rk_args_get hargs ha2
+        obtain ⟨q, hq, hql, hqe⟩ := scopeA_args_get hargs ha2
         have hjars : j.val < ars.length := by omega
         have hmem := rk_member_ann hAll f a2.label
         step with hmem as ⟨ar, har⟩
@@ -223,7 +205,7 @@ theorem rk_apply_ranks_ok (hCT : TypesCloneTy) {rp : ir.program.Program}
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
         r.2.val = stack.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) ⦄ := by
   unfold plan.ranking.apply_ranks_ok
-  have hal : args.val.length = ars.length := rk_args_length hargs
+  have hal : args.val.length = ars.length := scopeA_args_length hargs
   obtain ⟨n1, hn1, hn1v⟩ := hx.parts_len
   rw [hn1]
   simp only [bind_ok]

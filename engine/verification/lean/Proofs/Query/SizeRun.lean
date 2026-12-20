@@ -204,7 +204,7 @@ theorem run_body (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust)
   have hwf := A1.known.wf
   have hl : RepsIn C heap1.cells.val rr1 := fun r hr => by
     obtain ⟨j, hj⟩ := List.getElem?_of_mem hr
-    obtain ⟨ρ, hρ, hrr⟩ := Lists.forall₂_getElem?_left hR.2 hj
+    obtain ⟨ρ, hρ, hrr⟩ := Lemma.Ir.forall₂_getElem? hR.2 hj
     have hρ' := List.mem_of_getElem? hρ
     have := rep_caps hS.fam hs B hwf (hgm ρ hρ') (hgv ρ hρ').1 hrr
     unfold RepCap
@@ -378,7 +378,7 @@ theorem astep_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRus
     exact hM.of (hvf p hp) hr
   dsimp only
   refine post_bind (alloc_slice_Slice_to_vec _ _ fun _ => rfl) fun asked has => ?_
-  have has : (alloc.vec.Vec.deref asked).val = v.val := by rw [vec_deref, has, vec_deref]
+  have has : (alloc.vec.Vec.deref asked).val = v.val := by rw [Lemma.Proofs.deref_val, has, Lemma.Proofs.deref_val]
   refine post_bind (post_and (post_spec (give_first_spec A hfit hv has hrr))
     (eval_query_world_World_give_reps hw _ _)) ?_
   rintro ⟨r, W1, rr1⟩ ⟨h1, h2, h3⟩
@@ -446,7 +446,7 @@ theorem step_of_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
       (fun e l ds ty he hc => ?_) hk hmet h3.caps) ?_
     · obtain ⟨h1, h2⟩ := ho hc.1 e l ds ty he
       refine not_cutAt_of_not_top hS.fam (fun hp => ?_) hc
-      rw [(isTop_iff h2).mpr hp] at h1
+      rw [(Lemma.Ir.AbsStep.rep_isTop h2).mpr hp] at h1
       cases h1
     · rintro r ⟨⟨d0, d1, ⟨a, b⟩, d2⟩, d⟩
       refine ⟨⟨d0, by omega, ⟨a.mono fun h => h.mono (by have := h3.size; omega),

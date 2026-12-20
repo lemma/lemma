@@ -33,7 +33,7 @@ theorem product_case {w₁ w : World} {M : Memo} {Φ Ψ : Frame} {l b : Expr} {v
   | val x =>
     rcases productOut_single hfv with hsc | rfl
     · exact Covered.free hpx (fun v' h' => by cases h'; exact hsc)
-    · have hos := mapM_value_val hvs
+    · have hos := Lemma.Ir.mapM_value_eq hvs
       simp only [List.map_cons, List.map_nil] at hos
       subst hos
       obtain ⟨t, rfl, hMt⟩ := gets_single hg
@@ -101,7 +101,7 @@ theorem step_sim_list {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have := Option.some.inj hfv
       subst this
       exact Covered.of_present_list hpx rfl fun t ht =>
-        ElemCov.pass hrd rfl (hel t (BoundProof.keep_sub t ht))
+        ElemCov.pass hrd rfl (hel t (Lemma.Ir.ListKeysProof.keep_sub t ht))
   | filterNone hl hn =>
     exact none_caseC hΦ (hcL _ _ (by simp) hl) hn rfl
       (fun hch o' hn' => p5_step (Step.filterNone (memo1_self _ _) hn') (by intro k h; cases h) rfl

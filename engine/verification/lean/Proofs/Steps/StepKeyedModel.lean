@@ -217,14 +217,6 @@ theorem keyPlaces_iff (P : Program) (j : Instance) (ps : List Place) :
   rw [keyPlaces_eq]
   simp [Option.bind_eq_some_iff]
 
-theorem keyPlaces_none (P : Program) (j : Instance) :
-    keyPlaces P j = none ↔ ∀ D, P.definitions[j.definition]? = some D →
-      D.key.mapM (Lemma.Proofs.KdKeyPlace D j) = none := by
-  rw [keyPlaces_eq]
-  cases hD : P.definitions[j.definition]? with
-  | none => simp
-  | some D => simp
-
 theorem afterForce_nonInst (c : Ctx) (M : Memo) (rt : List Place) (v : Value)
     (hv : ∀ j, v ≠ .inst j) : afterForce c M rt (.val v) = .stuck := by
   cases v <;> first | rfl | exact absurd rfl (hv _)

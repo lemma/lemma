@@ -215,11 +215,6 @@ theorem WState.good {w : Late.World} {C : Place → Prop} (hC : Calm (bare c) dp
   obtain ⟨O, E, rfl, -⟩ := hC hc
   exact Iff.rfl
 
-theorem WState.rank {w : Late.World} {C : Place → Prop} (hC : Calm (bare c) dp w C) (hc : w.cut)
-    (π : Place) : μ w c.ann π = μ (base c dp) c.ann π := by
-  obtain ⟨O, E, rfl, -⟩ := hC hc
-  rfl
-
 variable {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
 
 theorem hstep_refl (hwf : WfHeap nodes heap) : HStep nodes W heap ps W heap ps :=
@@ -280,7 +275,7 @@ theorem WState.table (hW : WState Z nodes c dp W heap ps) : PlaceTableRep nodes 
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.table
 
-theorem WState.room (hW : WState Z nodes c dp W heap ps) : ps.length ≤ Usize.max / 8 + 1 := by
+theorem WState.room (hW : WState Z nodes c dp W heap ps) : ps.length ≤ heapRoom + 1 := by
   obtain ⟨⟨w, -, -, hW, -⟩, -⟩ := hW
   exact hW.placesRoom
 
@@ -458,7 +453,7 @@ theorem MState.world {ms : eval.query.machine.Musts} (M : MState ms heap ps S)
 /-! ## `hold` and `get` -/
 
 /-- `Musts::hold`: an entry for the id of a place. -/
-theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ Usize.max / 8 + 1) (id : Usize)
+theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (id : Usize)
     (hid : id.val < ps.length) :
     eval.query.machine.Musts.hold ms id ⦃ ms' => MState ms' heap ps S ∧ Pads ms ms' ∧
       id.val < ms'.sets.val.length ⦄ := by

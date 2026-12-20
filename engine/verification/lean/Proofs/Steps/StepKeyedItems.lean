@@ -59,7 +59,7 @@ theorem item_copy_loop_spec (outcomes os : alloc.vec.Vec eval.outcome.Outcome) (
     simp only [alloc.vec.Vec.len]
     split_ifs with hlt
     · have hlt' : j.val < outcomes.val.length := by simpa using hlt
-      rw [vec_index_ok outcomes j _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Machine.scan_vec_index_ok outcomes j _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
       have hl : c.val.length < Usize.max := by omega
       step as ⟨c', hc'⟩
@@ -134,7 +134,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
     by_cases hlt : j < Slice.len items
     · have hlt' : j.val < items.val.length := by scalar_tac
       simp only [hlt, ↓reduceIte]
-      rw [slice_index_ok items j _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Link.typ_slice_index items j _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
       obtain ⟨osj, hosj, hrep⟩ := s1_forall₂_getElem hit hlt'
       have htake : iss.take (j.val + 1) = iss.take j.val ++ [osj] := by
@@ -172,13 +172,13 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
             List.append_nil]
           have : List.Forall₂ (OutcomeRep nodes h1) ([eval.outcome.Outcome.Val x] ++ outs.val)
               (Outcome.val (Value.inst jj) :: oks) :=
-            .cons (.val (repMono hext hx)) (hou.imp fun _ _ ho => outcomeMono hext ho)
+            .cons (.val (Lemma.Link.HeapSpec.heapExtends_value hext hx)) (hou.imp fun _ _ ho => Lemma.Link.HeapSpec.heapExtends_outcome hext ho)
           have hh := List.rel_append hos1 this
           simpa [List.append_assoc] using hh
       | Row ii outs =>
         obtain ⟨jj, oks, hI, hou, rfl⟩ := hrep
         simp only
-        have hI1 : InstanceRep nodes h1 ii.val jj := instanceMono hext hI
+        have hI1 : InstanceRep nodes h1 ii.val jj := Lemma.Link.HeapSpec.heapExtends_instance hext hI
         have hcap1 : os1.val.length < Usize.max := by
           simp only [List.length_append, List.length_cons] at hbound; omega
         have hrid : rowIds [eval.steps_lists.Item.Row ii outs] = [ii] := rfl
@@ -186,7 +186,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
         by_cases hfound : ∃ jc : Nat, h1.cells.val[jc]? = some (eval.heap.Cell.Inst ii)
         · unfold eval.cells.value_inst
           obtain ⟨vi, hp, hv, hint⟩ := s1_intern hwf1 (eval.heap.Draft.Inst ii)
-            (fun h => False.elim h) (by simpa [HeapSpec.draftParts] using instance_lt hI1) trivial trivial
+            (fun h => False.elim h) (by simpa [HeapSpec.draftParts] using Lemma.Link.InstanceRep.lt hI1) trivial trivial
             trivial hlen1'
           rw [hv]
           simp only [Std.bind_ok, uncurry]
@@ -222,7 +222,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
               List.append_nil]
             have : List.Forall₂ (OutcomeRep nodes hp) ([eval.outcome.Outcome.Val vi] ++ outs.val)
                 (Outcome.val (Value.inst jj) :: oks) :=
-              .cons (.val hvr) (hou.imp fun _ _ ho => outcomeMono hext ho)
+              .cons (.val hvr) (hou.imp fun _ _ ho => Lemma.Link.HeapSpec.heapExtends_outcome hext ho)
             have hh := List.rel_append hos1 this
             simpa [List.append_assoc] using hh
         · obtain ⟨⟨vi, hp⟩, hv, hgv, hvr⟩ := spec_imp_exists
@@ -260,7 +260,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
               rw [hi]
               cases hvr with
               | @inst _ jv _ hcv hjv =>
-                have hI2 : InstanceRep nodes hp ii.val jj := instanceMono hhp hI1
+                have hI2 : InstanceRep nodes hp ii.val jj := Lemma.Link.HeapSpec.heapExtends_instance hhp hI1
                 have := hg'.2.1.2.2.2.2.2.1 _ _ _ hjv hI2
                 have e1 : jv = ii := UScalar.eq_of_val_eq this
                 subst e1
@@ -271,8 +271,8 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
             have hmono : HeapExtends h1 hp := hhp
             have : List.Forall₂ (OutcomeRep nodes hp) ([eval.outcome.Outcome.Val vi] ++ outs.val)
                 (Outcome.val (Value.inst jj) :: oks) :=
-              .cons (.val hvr) (hou.imp fun _ _ ho => outcomeMono (HeapSpec.heapExtends_trans hext hhp) ho)
-            have hh := List.rel_append (hos1.imp fun _ _ ho => outcomeMono hhp ho) this
+              .cons (.val hvr) (hou.imp fun _ _ ho => Lemma.Link.HeapSpec.heapExtends_outcome (HeapSpec.heapExtends_trans hext hhp) ho)
+            have hh := List.rel_append (hos1.imp fun _ _ ho => Lemma.Link.HeapSpec.heapExtends_outcome hhp ho) this
             simpa [List.append_assoc] using hh
       | NoValue o =>
         obtain ⟨o', hor, rfl⟩ := hrep
@@ -290,7 +290,7 @@ theorem item_outcomes_loop_spec {nodes : List ir.program.Node} (heap : eval.heap
           exact hex
         · rw [hos2, hj', htake]
           simp only [List.flatten_append, List.flatten_cons, List.flatten_nil, List.append_nil]
-          have hh := List.rel_append hos1 (List.Forall₂.cons (outcomeMono hext hor) List.Forall₂.nil)
+          have hh := List.rel_append hos1 (List.Forall₂.cons (Lemma.Link.HeapSpec.heapExtends_outcome hext hor) List.Forall₂.nil)
           simpa using hh
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hj2 : j.val = items.val.length := by scalar_tac

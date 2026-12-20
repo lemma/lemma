@@ -9,27 +9,13 @@ open Classical
 
 namespace BoundProof
 
-theorem mapM_option_mem {α β : Type} {f : α → Option β} : ∀ {l : List α} {ps : List β},
-    l.mapM f = some ps → ∀ p ∈ ps, ∃ x ∈ l, f x = some p
-  | [], ps, h, p, hp => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h; simp at hp
-  | x :: xs, ps, h, p, hp => by
-    simp only [List.mapM_cons, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.some.injEq] at h
-    obtain ⟨y, hy, ys, hys, rfl⟩ := h
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨x, List.mem_cons_self, hy⟩
-    · obtain ⟨z, hz, hf⟩ := mapM_option_mem hys p hp
-      exact ⟨z, List.mem_cons_of_mem _ hz, hf⟩
-
 theorem keyPlaces_mem {P : Program} {j : Instance} {ps : List Place} (h : keyPlaces P j = some ps) :
     ∃ D, P.definitions[j.definition]? = some D ∧ ∀ p ∈ ps, ∃ l m, D.member l = some m ∧
       p = ⟨j.frame l, m.expr⟩ := by
   unfold keyPlaces at h
   obtain ⟨D, hD, h⟩ := Option.bind_eq_some_iff.mp h
   refine ⟨D, hD, fun p hp => ?_⟩
-  obtain ⟨l, -, hl⟩ := mapM_option_mem h p hp
+  obtain ⟨l, -, hl⟩ := Lemma.Ir.FRFoldKeyed.mapM_mem h p hp
   obtain ⟨m, hm, rfl⟩ := Option.map_eq_some_iff.mp hl
   exact ⟨l, m, hm, rfl⟩
 
@@ -53,7 +39,7 @@ theorem keys_cv {ts : List Thunk} {rs : List Place} {os : List Outcome}
     have hps : ∀ p ∈ ps, CV c A es p := by
       intro p hp'
       obtain ⟨l, m, hm, rfl⟩ := hpl p hp'
-      obtain ⟨o, ho⟩ := gets_entry hk _ hp'
+      obtain ⟨o, ho⟩ := Lemma.Ir.gets_defd hk _ hp'
       exact cv_member E hj hD hm ho
     refine ⟨fun r hr' => ?_, fun o ho => ?_⟩
     · rcases List.mem_append.mp hr' with hr' | hr'

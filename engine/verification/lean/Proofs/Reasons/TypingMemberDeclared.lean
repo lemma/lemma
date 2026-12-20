@@ -101,7 +101,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
   · rintro c ⟨-, rfl⟩; simp
   · have := hacc.length; omega
   intro out2 hacc2
-  obtain ⟨b1, hb1, hbi⟩ := PremSpec_ok (PremRowFallback_spec (rp := rp) ty m.ty rm.expr m.expr hty
+  obtain ⟨b1, hb1, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremRowFallback_spec (rp := rp) ty m.ty rm.expr m.expr hty
     E.hmr.2.2.2)
   rw [hb1]
   simp only [Std.bind_ok]
@@ -177,7 +177,7 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   have hty := E.hmr.2.1
   rcases hrt : rm.ty with e | e | ⟨a, c⟩
   · rw [hrt] at hty hbadT
-    obtain ⟨f, hf, hef⟩ := PremTyRep_elem hty
+    obtain ⟨f, hf, hef⟩ := typ_tyRep_elem hty
     rcases e with _ | _ | _ | _ | _ | _ | r0
     all_goals first
       | (obtain ⟨r1, rfl, -⟩ := PremElemRep_row hef
@@ -187,11 +187,11 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
          simp only [Std.bind_ok]
          exact hbadT false (badRows_elem hf hn))
   · rw [hrt] at hty hbadT
-    obtain ⟨f, hf, hef⟩ := PremTyRep_list hty
+    obtain ⟨f, hf, hef⟩ := typ_tyRep_list hty
     rcases e with _ | _ | _ | _ | _ | _ | r0
     rotate_left 6
     · obtain ⟨r1, rfl, hr1⟩ := PremElemRep_row hef
-      obtain ⟨n0, hn0⟩ := PremNode_of_rep E.hmr.2.2.2
+      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
       have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
         rw [← PremGiven_of_rep E.hmr.2.2.2]
         constructor
@@ -199,7 +199,7 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
         · rintro ⟨u, f, h1⟩; rw [hn0] at h1; exact ⟨u, f, Option.some.inj h1⟩
       by_cases hrd : r0 = d
       · subst hrd
-        obtain ⟨bg, hbg, hbgi⟩ := PremSpec_ok (PremIsGiven_spec rp rm.expr n0 hn0)
+        obtain ⟨bg, hbg, hbgi⟩ := Lemma.Proofs.spec_imp_exists (PremIsGiven_spec rp rm.expr n0 hn0)
         simp only [↓reduceIte, hbg, Std.bind_ok]
         have hr1' : r1 = dl := by rw [← hr1, E.hd.1]
         exact hbadT _ (badRows_list_row hf hr1' (hbgi.trans hgv))

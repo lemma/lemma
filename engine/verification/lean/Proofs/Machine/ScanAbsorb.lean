@@ -1,7 +1,10 @@
 module
-public import Proofs.Machine.ScanIds
+public import Proofs.Machine.Has
+public import Proofs.Machine.IdStacks
 public import Proofs.Machine.Parts
 public import Proofs.Heap.Slots
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! `absorb`, what a value is made of, read in place and added to the
 walk: `add_instance`, `add_element`, and the loops over the elements of a list and the rows of a
@@ -56,26 +59,6 @@ theorem scan_snoc_length {l : List Usize} {y : Usize} {N : Nat} (hnd : l.Nodup)
     · exact hlt z hz
     · simp only [List.mem_singleton] at hz; subst hz; exact hy)
   simpa using h1
-
-theorem scan_forall₂_mem_left {α β : Type} {R : α → β → Prop} {l1 : List α} {l2 : List β}
-    (h : List.Forall₂ R l1 l2) {a : α} (ha : a ∈ l1) : ∃ b ∈ l2, R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨b, hb, hab⟩ := ih ha
-      exact ⟨b, List.mem_cons_of_mem _ hb, hab⟩
-
-theorem scan_forall₂_mem_right {α β : Type} {R : α → β → Prop} {l1 : List α} {l2 : List β}
-    (h : List.Forall₂ R l1 l2) {b : β} (hb : b ∈ l2) : ∃ a ∈ l1, R a b := by
-  induction h with
-  | nil => simp at hb
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨a, ha, hab⟩ := ih hb
-      exact ⟨a, List.mem_cons_of_mem _ ha, hab⟩
 
 /-- The instances of the walk: each once, below `N`, and their table holds them, in at most 16
 slots or four times its entries. -/
@@ -219,7 +202,7 @@ theorem absorb_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have hplmem : ∀ (j : Nat) (q : eval.outcome.Place), q ∈ pendIn heap of_place ts.val j →
       ∃ π ∈ pl, PlaceRep nodes heap q π := by
     intro j q hq
-    apply scan_forall₂_mem_left hpl
+    apply Lemma.Link.QuerySearch.forall₂_mem_left hpl
     unfold pendIn at hq ⊢
     by_cases hop : of_place = true
     · simp only [hop, ↓reduceIte] at hq ⊢
@@ -379,7 +362,7 @@ theorem absorb_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           exact Or.inr (placeFun hpπ' hpx ▸ hπ')
       · rintro (h | h)
         · exact Or.inl h
-        · exact Or.inr (scan_forall₂_mem_right hpl h)
+        · exact Or.inr (Lemma.Ir.FFold.forall₂_right_mem hpl h)
   · refine ⟨by simp, rfl, rfl, fun _ => rfl, ⟨ps, hP, hpnd, fun x => ?_⟩, [], by simpa using hS,
       by simp, by simp, by simp⟩
     simp [pendIn]

@@ -3,6 +3,7 @@ public import Proofs.Steps.ListsStepGen
 public import Proofs.Steps.ListsStepMap
 public import Proofs.Steps.ListsStepList
 public import Proofs.Steps.ListsAAppend
+public import Proofs.CommonRust
 
 /-! What the rules of the list operators take from the helpers of the simple rules
 (`gather`, `force`, `strict`), and the rule of `append`. -/
@@ -15,7 +16,6 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-
 /-- The heap extends and is well formed. -/
 def ExtWf (nodes : List ir.program.Node) (h h' : eval.heap.Heap) : Prop :=
   HeapExtends h h' ∧ WfHeap nodes h'
@@ -23,46 +23,17 @@ def ExtWf (nodes : List ir.program.Node) (h h' : eval.heap.Heap) : Prop :=
 theorem Grew.toExt {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {k : Nat}
     (g : Grew nodes h h' k) : ExtWf nodes h h' := ⟨g.1, g.2.1⟩
 
-theorem two_ids_spec (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
-  step*
-
-theorem mapM_value_all {os : List Outcome} {xs : List Value} (h : os.mapM Outcome.value? = some xs) :
-    os.all Outcome.IsVal = true := by
-  induction os generalizing xs with
-  | nil => rfl
-  | cons o os ih =>
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.bind_eq_bind, Option.bind_some] at h
-      cases h' : os.mapM Outcome.value? with
-      | none => simp [h'] at h
-      | some ys => simp [List.all_cons, Outcome.IsVal, ih h']
-    | violation ss hs => simp [List.mapM_cons, Outcome.value?] at h
-
 /-- The Lean `strict` of outcomes whose values are known. -/
 theorem strict_values {os : List Outcome} {xs : List Value} (h : os.mapM Outcome.value? = some xs)
     (f : List Value → Option Outcome) : strict os f = f xs := by
   unfold strict
-  simp only [mapM_value_all h, ↓reduceIte, h]
+  simp only [Lemma.Link.s1_mapM_all h, ↓reduceIte, h]
   rfl
 
 theorem strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
     (f : List Value → Option Outcome) : strict os f = Outcome.combined os := by
   unfold strict
   simp only [h, Bool.false_eq_true, ↓reduceIte]
-
-/-- `PureEnv` of the environment of a rule, for a heap that extends and is well formed. -/
-theorem pureEnv_of {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
-    {heap' : eval.heap.Heap} (hw : WfHeap ctx.program.exprs.nodes.val heap')
-    (hr : HeapStepRoom heap') (hs : CellsSmall heap') : PureEnv ctx heap' c :=
-  ⟨hE.1.1, hE.2.1.1, hw, hE.2.2.2.1, hr, hs, hE.2.1.2.2.2.2⟩
-
-theorem pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    PureEnv ctx heap c :=
-  pureEnv_of hE hE.2.1.2.2.1 hE.2.2.2.2.2.2.2.1 hE.2.2.2.2.2.2.2.2
 
 theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
@@ -72,7 +43,7 @@ theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
     (hb : ExprRep ctx.program.exprs.nodes.val b.val xb)
     (hdef : ∀ os', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' → strict os' appendOut ≠ none)
     (hfit : ∀ os' o', Gets (Memo.ofEntries es) [⟨Φ, xa⟩, ⟨Φ, xb⟩] os' →
-      strict os' appendOut = some o' → o'.listLen ≤ (Usize.max / 64)) :
+      strict os' appendOut = some o' → o'.listLen ≤ stepRoom) :
     eval.steps_lists.step_append heap memo place a b ⦃ r =>
       ExtWf ctx.program.exprs.nodes.val heap r.2 ∧ CellsSmall r.2 ∧
       match r.1 with
@@ -88,7 +59,7 @@ theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   unfold eval.steps_lists.step_append
-  step with two_ids_spec a b as ⟨v, hv⟩
+  step with Lemma.Link.s1_two_ids a b as ⟨v, hv⟩
   have hx : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val)
       ((alloc.vec.Vec.deref v).val.map (·.val)) [xa, xb] := by
     rw [deref_val, hv]; exact .cons ha (.cons hb .nil)
@@ -111,7 +82,7 @@ theorem step_append_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
   | Got os =>
     simp only [Std.bind_ok]
     obtain ⟨os', hos, hgets⟩ := hgot os hgr
-    have hP := pureEnv_self hE
+    have hP := pureEnv_self' hE
     obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
       (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
     rw [hsr]
@@ -171,7 +142,7 @@ theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
     ∃ e, eval.steps_lists.step_append heap memo place a b = .fail e := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   unfold eval.steps_lists.step_append
-  obtain ⟨v, hvr, hv⟩ := spec_imp_exists (two_ids_spec a b)
+  obtain ⟨v, hvr, hv⟩ := spec_imp_exists (Lemma.Link.s1_two_ids a b)
   rw [hvr]
   simp only [Std.bind_ok]
   have hx : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val)
@@ -190,7 +161,7 @@ theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
   obtain ⟨os, hgr, hos⟩ := hcomp os' hgets
   rw [hgr]
   simp only [Std.bind_ok]
-  have hP := pureEnv_self hE
+  have hP := pureEnv_self' hE
   obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
     (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
   rw [hsr]
@@ -220,6 +191,5 @@ theorem step_append_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : e
     rw [hval] at hnone
     rw [hnone] at hor
     exact hor.elim
-
 
 end Lemma.Link.Lists

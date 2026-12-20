@@ -49,9 +49,4 @@ theorem exprRep_trunc {nodes nodes' : List ir.program.Node} (hext : nodes <+: no
        | assumption
        | (apply_assumption; first | exact hb _ (by simp) | exact (hb _ (by simp)).1 | exact (hb _ (by simp)).2 | exact fun x hx => hb x (List.mem_cons_of_mem _ hx)))
 
-theorem exprRep_nodes_iff {nodes nodes' : List ir.program.Node} (hext : nodes <+: nodes')
-    (hw : ∀ i n, nodes'[i]? = some n → ∀ j ∈ nodeParts n, j < i) {i : Nat} {e : Expr}
-    (hi : i < nodes.length) : ExprRep nodes' i e ↔ ExprRep nodes i e :=
-  ⟨fun h => exprRep_trunc hext hw i e h hi, (exprRep_mono (NodesMono.of_prefix hext)).1 i e⟩
-
 end Lemma.Link.HeapSpec

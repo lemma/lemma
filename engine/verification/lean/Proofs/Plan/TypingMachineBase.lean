@@ -22,7 +22,7 @@ theorem Spec'.of_ok' {α : Type} {x : Result α} {a : α} {Q : α → Prop} (hx 
     Spec' x Q := ⟨a, hx, h⟩
 
 theorem Spec'.of_spec {α : Type} {x : Result α} {Q : α → Prop} (h : x ⦃ Q ⦄) : Spec' x Q :=
-  spec_ex h
+  Lemma.Proofs.spec_imp_exists h
 
 theorem Spec'.mono {α : Type} {x : Result α} {Q R : α → Prop} (h : Spec' x Q)
     (hr : ∀ a, Q a → R a) : Spec' x R := by

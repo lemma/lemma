@@ -105,13 +105,13 @@ theorem strict_fold_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
       | Need q =>
         obtain ⟨k, hq, hm, hne⟩ := hneed q rfl
         obtain ⟨σ, hσ, hr⟩ := fold_errRead hk hR hS P.recs hm hne
-        obtain ⟨σ', hσ', hqr⟩ := Lists.forall₂_getElem?_left ho hq
+        obtain ⟨σ', hσ', hqr⟩ := Lemma.Ir.forall₂_getElem? ho hq
         rw [hσ] at hσ'
         cases hσ'
         obtain ⟨σ', hσ', hno⟩ := hm.1
         rw [hσ] at hσ'
         cases hσ'
-        exact askErr_one (Lists.placeMono hK.1 hqr) ⟨hno, wanted_of_errRead P.env.fam Q.good P.goods hr⟩
+        exact askErr_one (Lemma.Link.HeapSpec.heapExtends_place hK.1 hqr) ⟨hno, wanted_of_errRead P.env.fam Q.good P.goods hr⟩
     · obtain ⟨a, rds, h1, h2, h3, h4, h5⟩ := hok res hres
       exact ⟨a, rds, h1, h3, h4, h2, h5⟩
 

@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.PlaceRoom
 public import Proofs.Machine.IdStacks
+public import Proofs.CommonRust
 
 /-! `Request::tree_room`: one step can read a value that the request supplies and the values inside
 it (`ReqStepRoom`), or the walk stops, and then the value costs more than a 64th of the indices
@@ -18,9 +19,9 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 name. -/
 def OwnRoom (y : ReqVal) : Prop :=
   match y with
-  | .rows n => n ≤ Usize.max / 64
-  | .amount _ fs => fs.length ≤ Usize.max / 64
-  | .list items => items.length ≤ Usize.max / 64 ∧ (items.map itemUnits).sum ≤ Usize.max / 64
+  | .rows n => n ≤ stepRoom
+  | .amount _ fs => fs.length ≤ stepRoom
+  | .list items => items.length ≤ stepRoom ∧ (items.map itemUnits).sum ≤ stepRoom
   | _ => True
 
 theorem reqStepRoom_iff (rv : ReqVal) : ReqStepRoom rv ↔ ∀ y, ReqVal.Sub y rv → OwnRoom y :=
@@ -70,13 +71,13 @@ theorem sum_take_le {α : Type} (f : α → Nat) (l : List α) (i : Nat) :
 theorem amount_units_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
     {y : ReqVal} (hrep : ReqValRep rq.values.val heap v.val y) :
     eval.request.Request.amount_units rq v ⦃ r => match r with
-      | .Ok n => n.val = amountUnits y ∧ n.val ≤ Usize.max / 64
-      | .Err s => s = .Index ∧ Usize.max / 64 < amountUnits y ⦄ := by
+      | .Ok n => n.val = amountUnits y ∧ n.val ≤ stepRoom
+      | .Err s => s = .Index ∧ stepRoom < amountUnits y ⦄ := by
   unfold eval.request.Request.amount_units
   cases hrep with
   | amount h hv hq hf =>
     rename_i r fv n fs
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     have hlen : (alloc.vec.Vec.len fv).val = fs.length := by
       rw [alloc.vec.Vec.len_val]; exact List.Forall₂.length_eq hf
@@ -91,23 +92,23 @@ theorem amount_units_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v
     | Ok u =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
       exact ⟨by simp only [amountUnits]; exact hlen, by have : _ ≤ _ := hr1; omega⟩
-  | bool h => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | num h hv hq => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | text h hp => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | ratio h hv hq => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | range h hx hy => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | list h hi => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
-  | rows h hn => rw [vec_index_ok _ _ _ h]; simp [amountUnits]
+  | bool h => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | num h hv hq => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | text h hp => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | ratio h hv hq => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | range h hx hy => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | list h hi => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
+  | rows h hn => rw [scan_vec_index_ok _ _ _ h]; simp [amountUnits]
 
 theorem item_units_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
     {y : ReqVal} (hrep : ReqValRep rq.values.val heap v.val y) :
     eval.request.Request.item_units rq v ⦃ r => match r with
-      | .Ok n => n.val = itemUnits y ∧ n.val ≤ 2 * (Usize.max / 64)
-      | .Err s => s = .Index ∧ Usize.max / 64 < itemUnits y ⦄ := by
+      | .Ok n => n.val = itemUnits y ∧ n.val ≤ 2 * stepRoom
+      | .Err s => s = .Index ∧ stepRoom < itemUnits y ⦄ := by
   have plain : itemUnits y = amountUnits y →
       eval.request.Request.amount_units rq v ⦃ r => match r with
-        | .Ok n => n.val = itemUnits y ∧ n.val ≤ 2 * (Usize.max / 64)
-        | .Err s => s = .Index ∧ Usize.max / 64 < itemUnits y ⦄ := by
+        | .Ok n => n.val = itemUnits y ∧ n.val ≤ 2 * stepRoom
+        | .Err s => s = .Index ∧ stepRoom < itemUnits y ⦄ := by
     intro he
     refine spec_mono (amount_units_spec hrep) ?_
     intro r hr
@@ -117,7 +118,7 @@ theorem item_units_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v :
   unfold eval.request.Request.item_units
   cases hrep with
   | range h hx hy =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     refine spec_bind (amount_units_spec hx) ?_
     intro r1 hr1
@@ -143,21 +144,21 @@ theorem item_units_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v :
         simp only [bind_ok]
         step as ⟨i, hi⟩
         exact ⟨by simp only [itemUnits]; have := hr1.1; have := hr2.1; omega, by omega⟩
-  | amount h hv hq hf => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | bool h => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | num h hv hq => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | text h hp => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | ratio h hv hq => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | list h hi => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
-  | rows h hn => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | amount h hv hq hf => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | bool h => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | num h hv hq => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | text h hp => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | ratio h hv hq => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | list h hi => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
+  | rows h hn => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact plain rfl
 
 theorem items_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
     {items : Slice Usize} {ys : List ReqVal}
     (hrep : List.Forall₂ (ReqValRep rq.values.val heap) (items.val.map (·.val)) ys) :
     eval.request.Request.items_room rq items ⦃ r => match r with
-      | .Ok _ => ys.length ≤ Usize.max / 64 ∧ (ys.map itemUnits).sum ≤ Usize.max / 64
+      | .Ok _ => ys.length ≤ stepRoom ∧ (ys.map itemUnits).sum ≤ stepRoom
       | .Err s => s = .Index ∧
-        (Usize.max / 64 < ys.length ∨ Usize.max / 64 < (ys.map itemUnits).sum) ⦄ := by
+        (stepRoom < ys.length ∨ stepRoom < (ys.map itemUnits).sum) ⦄ := by
   have hlen : items.val.length = ys.length := by
     have := List.Forall₂.length_eq hrep
     simpa using this
@@ -175,7 +176,7 @@ theorem items_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
     have := hr0.2
     omega
   | Ok u =>
-  have hl64 : ys.length ≤ Usize.max / 64 := by
+  have hl64 : ys.length ≤ stepRoom := by
     have : (Slice.len items).val ≤ _ := hr0
     omega
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -183,7 +184,7 @@ theorem items_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
   apply loop.spec_decr_nat
     (measure := fun (q : Usize × Usize) => items.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ items.val.length ∧
-      q.1.val = ((ys.take q.2.val).map itemUnits).sum ∧ q.1.val ≤ Usize.max / 64)
+      q.1.val = ((ys.take q.2.val).map itemUnits).sum ∧ q.1.val ≤ stepRoom)
   · rintro ⟨units, i⟩ ⟨hi, hu, hu64⟩
     simp only at hi hu hu64 ⊢
     unfold eval.request.Request.items_room_loop.body
@@ -225,7 +226,7 @@ theorem items_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
           have := hr2.2
           omega
         | Ok u2 =>
-          have h64 : units1.val ≤ Usize.max / 64 := hr2
+          have h64 : units1.val ≤ stepRoom := hr2
           simp only [bind_ok]
           step as ⟨i3, hi3⟩
           refine ⟨by omega, ?_, h64, by omega⟩
@@ -239,26 +240,18 @@ theorem items_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
 
 /-! ## The cost of the values on the stack -/
 
-theorem four_le_cost (y : ReqVal) : 4 ≤ y.cost := by
-  cases y <;> simp only [ReqVal.cost] <;> omega
-
-theorem costs_eq_sum (ys : List ReqVal) : ReqVal.costs ys = (ys.map ReqVal.cost).sum := by
-  induction ys with
-  | nil => simp [ReqVal.costs]
-  | cons y ys ih => simp [ReqVal.costs, ih]
-
 theorem costs_append (a b : List ReqVal) :
     ReqVal.costs (a ++ b) = ReqVal.costs a + ReqVal.costs b := by
-  simp [costs_eq_sum]
+  simp [Lemma.Link.QueryWorld.costs_eq]
 
 theorem costs_reverse (a : List ReqVal) : ReqVal.costs a.reverse = ReqVal.costs a := by
-  simp [costs_eq_sum, List.sum_reverse]
+  simp [Lemma.Link.QueryWorld.costs_eq, List.sum_reverse]
 
 theorem length_le_costs (ys : List ReqVal) : 4 * ys.length ≤ ReqVal.costs ys := by
   induction ys with
   | nil => simp [ReqVal.costs]
   | cons y ys ih =>
-    have := four_le_cost y
+    have := Lemma.Link.QueryWorld.cost_pos y
     simp only [List.length_cons, ReqVal.costs]
     omega
 
@@ -279,7 +272,7 @@ theorem repsFun {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {is : 
   | nil => cases h'; rfl
   | cons hx _ ih =>
     cases h' with
-    | cons hy ht => rw [reqValFun hx _ hy, ih ht]
+    | cons hy ht => rw [Lemma.Link.gv_reqValRep_fun hx _ hy, ih ht]
 
 /-- The cost of the values on a stack: the measure of the walk. -/
 noncomputable def stackCost (vals : List eval.request.ReqVal) (heap : eval.heap.Heap)
@@ -315,10 +308,6 @@ theorem cover_step {rv z : ReqVal} {ys' new : List ReqVal}
       · exact Or.inr ⟨w, hp w hwz, hw⟩
     · exact Or.inr ⟨z', hr z' hz', hsub⟩
 
-theorem reqValRep_node {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
-    {y : ReqVal} (h : ReqValRep vals heap i y) : ∃ val, vals[i]? = some val := by
-  cases h <;> exact ⟨_, ‹_›⟩
-
 /-! ## The checks -/
 
 theorem value_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {i : Nat}
@@ -326,7 +315,7 @@ theorem value_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {i :
     (hval : rq.values.val[i]? = some val) :
     eval.request.Request.value_room rq val ⦃ r => match r with
       | .Ok _ => OwnRoom y
-      | .Err s => s = .Index ∧ Usize.max / 64 < y.cost ⦄ := by
+      | .Err s => s = .Index ∧ stepRoom < y.cost ⦄ := by
   unfold eval.request.Request.value_room
   cases hrep with
   | amount h hv hq hf =>
@@ -376,15 +365,15 @@ theorem idsOf_length {w : eval.stacks.IdStack} {B : Nat} (h : IdStackOk w B) :
   omega
 
 theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
-    (hok : IdStackOk w (Usize.max / 8 + 2)) :
+    (hok : IdStackOk w (heapRoom + 2)) :
     eval.request.push_items w items ⦃ r => match r.1 with
-      | .Ok _ => IdStackOk r.2 (Usize.max / 8 + 2) ∧ idsOf r.2 = idsOf w ++ items.val
-      | .Err s => s = .Index ∧ Usize.max / 8 < w.top.val + items.val.length ⦄ := by
+      | .Ok _ => IdStackOk r.2 (heapRoom + 2) ∧ idsOf r.2 = idsOf w ++ items.val
+      | .Err s => s = .Index ∧ heapRoom < w.top.val + items.val.length ⦄ := by
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.request.push_items eval.request.push_items_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.stacks.IdStack × Usize) => items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ items.val.length ∧ IdStackOk q.1 (Usize.max / 8 + 2) ∧
+    (inv := fun q => q.2.val ≤ items.val.length ∧ IdStackOk q.1 (heapRoom + 2) ∧
       idsOf q.1 = idsOf w ++ items.val.take q.2.val ∧ q.1.top.val = w.top.val + q.2.val)
   · rintro ⟨w1, i⟩ ⟨hi, hok1, hids, htop⟩
     simp only at hi hok1 hids htop ⊢
@@ -402,10 +391,10 @@ theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
           core.convert.FromSame.from]
         exact ⟨hr1.1, by have := hr1.2; omega⟩
       | Ok u =>
-        have h8 : w1.top.val ≤ Usize.max / 8 := hr1
+        have h8 : w1.top.val ≤ heapRoom := hr1
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         step as ⟨x, hx⟩
-        step with idstack_push_fits w1 (Usize.max / 8 + 2) x hok1 (by omega) (by omega)
+        step with idstack_push_fits w1 (heapRoom + 2) x hok1 (by omega) (by omega)
           as ⟨w2, hok2, htop2, hids2⟩
         step as ⟨i2, hi2⟩
         refine ⟨by omega, hok2, ?_, by omega, by omega⟩
@@ -423,18 +412,18 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
     {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
     eval.request.Request.nested_room rq v ⦃ r => match r with
       | .Ok _ => ReqStepRoom rv
-      | .Err s => s = .Index ∧ Usize.max / 64 < rv.cost ⦄ := by
+      | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.request.Request.nested_room
   step with idstack_new as ⟨w0, h01, h02, h03⟩
-  have hok0 : IdStackOk w0 (Usize.max / 8 + 2) := ⟨by rw [h02, h03]; simp, by rw [h03]; simp⟩
-  step with idstack_push_fits w0 (Usize.max / 8 + 2) v hok0 (by omega) (by omega)
+  have hok0 : IdStackOk w0 (heapRoom + 2) := ⟨by rw [h02, h03]; simp, by rw [h03]; simp⟩
+  step with idstack_push_fits w0 (heapRoom + 2) v hok0 (by omega) (by omega)
     as ⟨w1, hok1, htop1, hids1⟩
   unfold eval.request.Request.nested_room_loop
   apply loop.spec_decr_nat
     (measure := fun w => stackCost rq.values.val heap w)
     (inv := fun w => ∃ ys, StackVals rq.values.val heap w ys ∧
-      IdStackOk w (Usize.max / 8 + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
+      IdStackOk w (heapRoom + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
       ∀ y, ReqVal.Sub y rv → OwnRoom y ∨ ∃ z ∈ ys, ReqVal.Sub y z)
   · rintro w ⟨ys, hys, hok, hcost, hcov⟩
     unfold eval.request.Request.nested_room_loop.body
@@ -492,14 +481,14 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
       have hown : OwnRoom z := hr1
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       have leaf : z.parts = [] → (∃ ys, StackVals rq.values.val heap w1' ys ∧
-          IdStackOk w1' (Usize.max / 8 + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
+          IdStackOk w1' (heapRoom + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
           ∀ y, ReqVal.Sub y rv → OwnRoom y ∨ ∃ z ∈ ys, ReqVal.Sub y z) ∧
           stackCost rq.values.val heap w1' < stackCost rq.values.val heap w := by
         intro hp
         refine ⟨⟨ys', hys'', hok1', by omega,
           cover_step hcov hown (by rw [hp]; simp) (fun q hq => hq)⟩, ?_⟩
         rw [hmeas0, stackCost_eq hys'']
-        have := four_le_cost z
+        have := Lemma.Link.QueryWorld.cost_pos z
         omega
       cases hz with
       | range h hx hy =>
@@ -514,11 +503,11 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
             core.convert.FromSame.from]
           exact ⟨hr2.1, by have := hr2.2; omega⟩
         | Ok u2 =>
-          have h8 : w1'.top.val ≤ Usize.max / 8 := hr2
+          have h8 : w1'.top.val ≤ heapRoom := hr2
           simp only [bind_ok]
-          step with idstack_push_fits w1' (Usize.max / 8 + 2) a hok1' (by omega) (by omega)
+          step with idstack_push_fits w1' (heapRoom + 2) a hok1' (by omega) (by omega)
             as ⟨w2, hok2, htop2, hids2⟩
-          step with idstack_push_fits w2 (Usize.max / 8 + 2) b hok2 (by omega) (by omega)
+          step with idstack_push_fits w2 (heapRoom + 2) b hok2 (by omega) (by omega)
             as ⟨w3, hok3, htop3, hids3⟩
           have hnew : StackVals rq.values.val heap w3 (yb :: ya :: ys') := by
             unfold StackVals
@@ -545,13 +534,13 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
           have hl : vi.val.length = items.length := by
             have := List.Forall₂.length_eq hi
             simpa [ids] using this
-          have h2 : Usize.max / 8 < w1'.top.val + vi.val.length := by
+          have h2 : heapRoom < w1'.top.val + vi.val.length := by
             rw [← hder]; exact hr2.2
           refine ⟨hr2.1, ?_⟩
           simp only [ReqVal.cost] at hcz
           omega
         | Ok u2 =>
-          obtain ⟨hok2, hids2⟩ : IdStackOk w2 (Usize.max / 8 + 2) ∧
+          obtain ⟨hok2, hids2⟩ : IdStackOk w2 (heapRoom + 2) ∧
             idsOf w2 = idsOf w1' ++ vi.val := by
             rw [← hder]; exact hr2
           simp
@@ -595,7 +584,7 @@ theorem tree_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : 
     {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
     eval.request.Request.tree_room rq v ⦃ r => match r with
       | .Ok _ => ReqStepRoom rv
-      | .Err s => s = .Index ∧ Usize.max / 64 < rv.cost ⦄ := by
+      | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
   obtain ⟨val, hval⟩ := reqValRep_node hrep
   unfold eval.request.Request.tree_room
   rw [show alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.request.ReqVal)
@@ -605,7 +594,7 @@ theorem tree_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : 
   have leaf : rv.parts = [] →
       eval.request.Request.value_room rq val ⦃ r => match r with
         | .Ok _ => ReqStepRoom rv
-        | .Err s => s = .Index ∧ Usize.max / 64 < rv.cost ⦄ := by
+        | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
     intro hp
     refine spec_mono (value_room_spec hrep hval) ?_
     intro r hr

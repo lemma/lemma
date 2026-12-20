@@ -238,7 +238,7 @@ theorem Produce.applications_budget : Produce.applications BudgetInputs := by
     unfold plan.occurrences.applications
     exact apps_outer_spec hin hfit (alloc.vec.Vec.new plan.occurrences.Application) 0#usize
       (Nat.zero_le _) (by simp)
-  exact spec_ex key
+  exact Lemma.Proofs.spec_imp_exists key
 
 theorem Produce.applications_proof : Produce.applications :=
   fun rp ra P A hin =>

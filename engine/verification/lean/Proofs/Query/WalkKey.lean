@@ -1,6 +1,6 @@
 module
 
-public import Proofs.Query.RustWorldGlobalKey
+public import Specification.Ir.QueryWorld
 public import Proofs.QuerySimP8Rows
 public import Proofs.QueryRank
 public import Proofs.Steps.GivenPathReadSite
@@ -10,7 +10,7 @@ public import Proofs.Query.GraphGivensLoop
 
 /-! **The instances that `AInstanceAt` reaches at a key**: at most one, by one way (`ainst_unique`),
 at a key with no position `0` (`ainst_no_zero`) that is a site of its definition, and one at every
-path whose rows the request makes (`ainst_made`). So the walk of `world.rs` follows a key from the
+path whose rows the request makes. So the walk of `world.rs` follows a key from the
 front with at most one instance, and what reading a unit at a key reads (`UnitReads`) is what its
 walk reads (`unitReads_iff`). -/
 
@@ -80,7 +80,7 @@ theorem ainst_site (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : K
 
 theorem ainst_matches (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance}
     {rs : List Place} (h : AInstanceAt w q i rs) : Key.Matches q q :=
-  Key.matches_self (ainst_no_zero hP hI h)
+  Lemma.Ir.QueryFinitePattern.finP_matches_self (ainst_no_zero hP hI h)
 
 /-! ## One instance, by one way -/
 
@@ -109,7 +109,7 @@ theorem ainst_unique (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q :
       rw [he] at he'
       cases he'
       obtain ⟨f, args, rfl⟩ := application_apply he
-      exact ⟨(MayOut.apply_inv hm').trans (MayOut.apply_inv hm).symm, rfl⟩
+      exact ⟨(Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hm').trans (Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hm).symm, rfl⟩
     | row =>
       have := congrArg List.getLast? hq
       simp at this
@@ -284,85 +284,5 @@ theorem unitReads_iff (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake)
   · rintro (⟨i, rs, hi, hρ⟩ | ⟨q, l, j, rest, i, rs, D, m, hq, hi, hD, hm, hr, hρ⟩)
     · exact ⟨_, .size (ainst_matches hP hI hi) hi, by simpa using hρ⟩
     · exact ⟨_, .list hq (ainst_matches hP hI hi) hi hD hm hr, hρ⟩
-
-/-! ## An instance at a made path -/
-
-theorem ainst_args (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance}
-    {rs : List Place} (h : AInstanceAt w q i rs) {l : Nat} (hl : ¬ w.ctx.evidence.Sealed q l) :
-    i.argument l = none := by
-  cases h with
-  | root => simp [Instance.argument, Instance.arguments]
-  | @app p i j n l' e rs hi he hm hp =>
-    obtain ⟨f, args, rfl⟩ := application_apply he
-    rw [MayOut.apply_inv hm]
-    by_contra hne
-    obtain ⟨t, ht⟩ := Option.ne_none_iff_exists'.mp hne
-    obtain ⟨a, ha1, -⟩ := Option.map_eq_some_iff.mp ht
-    have hmem := List.mem_of_find?_eq_some ha1
-    have hl' : a.1 = l := by simpa using List.find?_some ha1
-    obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-    exact hl ⟨p, i.definition, n, f, args, rfl, ainst_site hP hI hi, ⟨l', he⟩,
-      List.mem_map.mpr ⟨a', ha', hl'⟩⟩
-  | row hi hD hmm hr ht hf hp =>
-    obtain ⟨-, d, -, rfl, -⟩ := row_ready hP hI hi (ainst_site hP hI hi) hD hmm hr ht hf hp
-    simp [Instance.argument, Instance.arguments]
-
-/-- **An instance is at every site whose rows the request makes.** -/
-theorem ainst_made (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {d : Nat}
-    (h : Site w.ctx.prog w.ctx.evidence q d) (hmade : w.ctx.PathMade q) :
-    ∃ i rs, AInstanceAt w q i rs := by
-  induction h with
-  | root => exact ⟨_, _, .root⟩
-  | @app p d n f args hs ha ih =>
-    obtain ⟨i, rs, hi⟩ := ih (pathMade_prefix hmade rfl)
-    obtain ⟨l, ha⟩ := ha
-    have hd : d = i.definition := by
-      have h1 := ainst_site hP hI hi
-      rw [(Ctx.sitesRight _ _ _).mpr hs] at h1
-      exact Option.some.inj h1
-    subst hd
-    refine ⟨.mk f (p ++ [.application n]) (args.map fun a => (a.1, Thunk.pending a.2 (i.frameOf l))),
-      _, .app hi ha ?_ rfl⟩
-    have := MayOut.step (w := w) (M := fun _ => none)
-      (AStep.step (Step.apply (c := w.ctx) (Φ := i.frameOf l) (f := f) (n := n) (args := args))
-        (by simp [Place.IsElement]) (by simp [Expr.bodyOp?])) (by simp)
-    have hp := hi.path_eq
-    simpa [Instance.frameOf, Frame.instance, Frame.positions, Frame.bound, hp] using this
-  | @row p d l f j D m hs hD hm hg ht hj ih =>
-    obtain ⟨i, rs, hi⟩ := ih (pathMade_prefix hmade rfl)
-    have hd : d = i.definition := by
-      have h1 := ainst_site hP hI hi
-      rw [(Ctx.sitesRight _ _ _).mpr hs] at h1
-      exact Option.some.inj h1
-    subst hd
-    obtain ⟨n, hn, -, hjn⟩ := hmade p l j [] (by simp)
-    obtain ⟨p', l', -, -, -, hk, -, -, -, -, -, hseal⟩ := hI.legal _ (by rw [hn]; simp)
-    obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
-    simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
-    subst hpp hl
-    have hb := ainst_args hP hI hi hseal
-    have hp := hi.path_eq
-    obtain ⟨A, hPl⟩ := hP
-    obtain ⟨fb, hfb⟩ := given_label hPl hD hm hg
-    have hr : w.ctx.req ((i.frame l).keyOf l) = some (.rows n) := by
-      show w.ctx.req (i.path ++ [.label l]) = _
-      rw [hp]; exact hn
-    have hRS : ReadsSup w.ctx (fun _ => none) (i.frame l) i l m.ty m.ty (.rows n) []
-        (.val (.list ((List.range n).map fun j =>
-          Thunk.ready (.inst (.mk f (i.path ++ [.label l, .position (j + 1)]) []))))) := by
-      rcases ht with h | h <;> rw [h]
-      · exact ReadsSup.rowsInst rfl
-      · exact ReadsSup.rowsRow
-    have hO : MayOut w ⟨i.frame l, m.expr⟩ (.val (.list ((List.range n).map fun j =>
-        Thunk.ready (.inst (.mk f (i.path ++ [.label l, .position (j + 1)]) []))))) := by
-      rw [hfb]
-      exact MayOut.step (M := fun _ => none)
-        (AStep.step (Step.givenSupplied (fb := fb) hb hD hm hr hRS)
-          (by simp [Place.IsElement]) (by simp [Expr.bodyOp?])) (by simp)
-    refine ⟨.mk f (p ++ [.label l, .position j]) [], _, .row hi hD hm
-      ⟨hb, Or.inl ⟨n, by rw [hp]; exact hn⟩⟩ (ElemFrom.list hO rfl (List.mem_map.mpr
-        ⟨j - 1, List.mem_range.mpr (by omega), rfl⟩)) ?_ rfl⟩
-    rw [show j - 1 + 1 = j by omega, hp]
-    exact ForceOut.ready
 
 end Lemma.Link.Walk

@@ -1834,3 +1834,27 @@ fn calendar_rule_and_independent_number_input_share_a_plan() {
         serde_json::json!({"lemma std.calendar":1})
     );
 }
+
+#[test]
+fn numbers_on_the_command_line_have_the_range_of_calculations() {
+    let temp_dir = TempDir::new().unwrap();
+    let source = temp_dir.path().join("stock.lemma");
+    fs::write(
+        &source,
+        "spec stock\ndata stored: number\nrule total: stored\n",
+    )
+    .unwrap();
+    let evaluate = |number: &str| {
+        cargo_bin_cmd!("lemma")
+            .args(["evaluate", "--json", "--path"])
+            .arg(&source)
+            .arg("stock")
+            .arg(format!("stored={number}"))
+            .assert()
+    };
+    let largest = format!("1{}", "0".repeat(9_864));
+    let answer = evaluate(&largest).success();
+    let answer: serde_json::Value = serde_json::from_slice(&answer.get_output().stdout).unwrap();
+    assert_eq!(answer["results"]["total"]["number"], largest.as_str());
+    evaluate(&format!("{largest}0")).failure();
+}

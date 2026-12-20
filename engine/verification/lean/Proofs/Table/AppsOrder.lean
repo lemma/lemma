@@ -73,22 +73,6 @@ theorem mem_order_of_reach {nodes : List ir.program.Node} (hb : PartsBelow nodes
     refine List.mem_cons_of_mem _ (List.mem_flatMap.mpr ⟨j, ?_, ih f' (by omega)⟩)
     simp [partsAt, hn, hj]
 
-theorem order_fuel {nodes : List ir.program.Node} (hb : PartsBelow nodes) :
-    ∀ (f g x : Nat), x < f → x < g → outsideOrderF nodes f x = outsideOrderF nodes g x
-  | 0, _, _, h, _ => by omega
-  | _, 0, _, _, h => by omega
-  | f + 1, g + 1, x, hf, hg => by
-    rw [outsideOrderF_succ, outsideOrderF_succ]
-    congr 1
-    apply List.flatMap_congr
-    intro p hp
-    unfold partsAt at hp
-    split at hp
-    · next n hn =>
-      have := hb _ _ hn _ hp
-      exact order_fuel hb f g p (by omega) (by omega)
-    · simp at hp
-
 /-! ## The nodes of a list that a list of marked nodes does not hold -/
 
 /-- The nodes of `l` that `V` does not hold, each once, in the order of their first place. -/

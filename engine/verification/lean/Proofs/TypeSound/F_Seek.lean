@@ -1,6 +1,7 @@
 module
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! The local soundness lemma of the forms that seek in a list: `find`, `any`, `all`, `first`, `last`
 and `top`. -/
@@ -12,13 +13,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace FSeek
-
-/-- An outcome that is no value has every type. -/
-theorem noValue_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty}
-    {o : Outcome} (hn : o.NoValue) : OutcomeTy P A Φ T o := by
-  cases o with
-  | val v => exact (hn v rfl).elim
-  | violation => trivial
 
 /-- A violation raised by a rule has every type. -/
 theorem raise_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty} (c : Ctx)
@@ -41,22 +35,6 @@ theorem junction_ty {P : Program} {A : Annotations} {Φ : Frame} {b : Bool}
   · cases h; exact ValTy.scalar trivial
   · unfold Outcome.combined at h
     exact violationOf_ty h
-
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S hS, o = .violation S hS) ∨ ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  split_ifs at h
-  · cases hm : os.mapM Outcome.value? with
-    | none => simp [hm] at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · unfold Outcome.combined violationOf at h
-    split at h
-    · cases h
-    · cases h
-      exact Or.inl ⟨_, _, rfl⟩
 
 /-- The operand of an operator with a body, typed. -/
 theorem seek_operand {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}

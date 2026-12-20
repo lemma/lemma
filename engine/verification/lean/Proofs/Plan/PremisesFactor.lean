@@ -62,7 +62,7 @@ theorem PremFactorPairs_spec (rp : ir.program.Program) (e : Usize)
   subst hn'
   cases n with
   | Unit fs =>
-    obtain ⟨ps, hps, hps2⟩ := PremSpec_ok (PremFactorPairsLoop_spec fs)
+    obtain ⟨ps, hps, hps2⟩ := Lemma.Proofs.spec_imp_exists (PremFactorPairsLoop_spec fs)
     simp only
     rw [hps]
     simp [PremUnitPairs, hn0, hps2]
@@ -215,7 +215,7 @@ theorem PremFactorSize_lean {nodes : List ir.program.Node}
     intro fs0 fl h
     rw [PremFactors_pairs h, hfsL]
     exact (List.map_perm_map_iff PremVal_inj).symm
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep he
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node he
   unfold Program.FactorSize
   cases n0 with
   | Unit fs0 =>
@@ -245,7 +245,7 @@ theorem PremFactorSize_lean {nodes : List ir.program.Node}
           match es', hlen' with
           | [a, b], _ => exact ⟨a, b, rfl⟩
         have hs1 : es.val[1]? = some es.val[1] := List.getElem?_eq_getElem (by omega)
-        obtain ⟨a1, ha1, hx1⟩ := PremForall₂_getElem? hes' 1 x1 (by simp)
+        obtain ⟨a1, ha1, hx1⟩ := Lemma.Machine.scan_forall₂_get? hes' 1 x1 (by simp)
         have ha1' : a1 = (es.val[1]).val := by
           simp [ids, hs1] at ha1; exact ha1.symm
         subst ha1'
@@ -254,7 +254,7 @@ theorem PremFactorSize_lean {nodes : List ir.program.Node}
         have hsz : PremSizePairs nodes e.val = PremUnitPairs nodes (es.val[1]).val := by
           simp [PremSizePairs, hsec]
         rw [hsz]
-        obtain ⟨n1, hn1⟩ := PremNode_of_rep hx1
+        obtain ⟨n1, hn1⟩ := Lemma.Link.ExprRep.node hx1
         cases n1 with
         | Unit fs1 =>
           obtain ⟨fl1, hfl1, rfl⟩ := PremInv_Unit hx1 hn1

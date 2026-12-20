@@ -14,7 +14,7 @@ open Lemma.Ir Lemma.Proofs
 theorem rk_nameLimit_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) : nameLimit < Usize.max := by
   have hp : Lemma.Ir.Platform64 := hin.2.2.2.2.1.1
-  rw [pl2_usize_max_64 hp]
+  rw [Lemma.Link.Meas.dim_usize_max hp]
   unfold nameLimit
   omega
 
@@ -67,7 +67,7 @@ theorem rk_check_body (hL : Decide.leastType) {P : Program} {A : Annotations}
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
-  have hep : L.e.parts = [el, eb] := rkB_parts_of_bodyOp hbo
+  have hep : L.e.parts = [el, eb] := Lemma.Ir.Expr.parts_of_bodyOp hbo
   have hRk := rkP_body_iff (P := P) (A := A) (Γ := L.Γ) (ops := L.ops) (a := L.a) hbo
   by_cases hc : i = 2#usize
   · simp only [hc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
@@ -186,19 +186,19 @@ theorem rk_check_body (hL : Decide.leastType) {P : Program} {A : Annotations}
               have hsz := rk_parts_size_le L.t
               rw [htp] at hsz
               simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at hsz
-              have hp0 := rk_ann_size_pos t0
-              have hp1 := rk_ann_size_pos t1
+              have hp0 := Lemma.Ir.Typing.Ann.size_pos t0
+              have hp1 := Lemma.Ir.Typing.Ann.size_pos t1
               have hcapS : stack.val.length < Usize.max := by omega
               step with rk_push_part TypesCloneTy_proof stack item l p0 hcapS as ⟨st1, hst1⟩
               have hopslen : item.ops.val.length = L.ops.length := by
                 have := hit.2.2.1; rw [← this]; simp
               have hcapO : (alloc.vec.Vec.deref item.ops).val.length + 1 ≤ Usize.max := by
-                rw [scopeA_deref_val]; omega
+                rw [Lemma.Proofs.deref_val]; omega
               step with rk_cons_op hprep0 (alloc.vec.Vec.deref item.ops) hcapO as ⟨v, hv⟩
               have hcapS2 : st1.val.length < Usize.max := by rw [hst1]; simp; omega
               step as ⟨st2, hst2⟩
               have hvops : v.val.map (fun p => (p.1.val, p.2.val)) = (a0.rank, a0.layer) :: L.ops := by
-                rw [hv, scopeA_deref_val, hit.2.2.1]
+                rw [hv, Lemma.Proofs.deref_val, hit.2.2.1]
               have hlt2 := wt_sum_lt item.expr.val [l.val, b.val] (by
                 intro k hk
                 simp only [List.mem_cons, List.not_mem_nil, or_false] at hk

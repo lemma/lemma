@@ -1,6 +1,7 @@
 module
 public import Proofs.QueryWorldTSStepList
 public import Proofs.QueryWorldTSStepRead
+public import Proofs.QueryWorldTSStepGiven
 
 /-! The rules of the world that are not those of
 `Step` keep the types, each given what the induction proves of its premises: the supplied rows at the
@@ -21,14 +22,6 @@ namespace TS
 variable {w : World} {A : Annotations}
 
 /-! ## Helpers -/
-
-/-- An element of a type is of the type of an element. -/
-theorem elemTy_thunk {P : Program} {Φ : Frame} {t : Thunk} {T : Ty} (h : ElemTy P A Φ t T) :
-    ∃ E, ThunkTyW P A Φ t (.elem E) := by
-  cases T with
-  | elem => exact h.elim
-  | list E => exact ⟨E, h⟩
-  | keyed S ps => exact ⟨_, h⟩
 
 /-- A read of a `given` that no argument binds: it passes no elements on by the read itself. -/
 theorem readConcl_given_none {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
@@ -166,7 +159,7 @@ theorem aStep_member_ok (H : Hyp w A) {R : Value → Prop} {M : Memo} {Φ : Fram
     (hM : M ⟨j.frame l, m.expr⟩ = some o) :
     StepOKP R w A M ⟨Φ, .project e1 l ds ty⟩ [⟨Φ, e1⟩, ⟨j.frame l, m.expr⟩] o := by
   intro hr
-  have hrig : ¬ (Value.inst j).Rigid := fun h0 => rigid_not_inst h0 j rfl
+  have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   have hMr := hr _ (by simp) _ hM
   have key : ∀ d Γ a, PlaceTyW w.ctx.prog A ⟨Φ, .project e1 l ds ty⟩ d Γ a →
       (∃ pa, PlaceTyW w.ctx.prog A ⟨Φ, e1⟩ d Γ pa) ∧
@@ -346,7 +339,7 @@ theorem elemFrom_member_ok (H : Hyp w A) {Φ : Frame} {e1 : Expr} {l : Nat} {ds 
     (hD : w.ctx.prog.definitions[j.definition]? = some D) (hm : D.member l = some m)
     (ht : ElOK w A ⟨j.frame l, m.expr⟩ t) : ElOK w A ⟨Φ, .project e1 l ds ty⟩ t := by
   intro d Γ a hP T hT
-  have hrig : ¬ (Value.inst j).Rigid := fun h0 => rigid_not_inst h0 j rfl
+  have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   obtain ⟨T1, hs, hP1⟩ := Typed.principal hT
   obtain ⟨pa, hpa⟩ := occ_part H hP.1 rfl (by simp [Expr.IsGiven])
     (show e1 ∈ (Expr.project e1 l ds ty).parts by simp [Expr.parts])
@@ -514,7 +507,7 @@ theorem mayRead_keyPlace_ok (H : Hyp w A) {Φ : Frame} {x l : Expr} {t : Thunk} 
   obtain ⟨pa, E, hPl, hl, -⟩ := keyed_operand H hx hP
   have hth : ThunkTyW w.ctx.prog A Φ t (.elem E) := ht d Γ pa hPl _ hl
   have hi : InstTyW w.ctx.prog A j :=
-    valTyW_inst (hj _ rfl (fun h0 => rigid_not_inst h0 j rfl) Φ _ hth)
+    valTyW_inst (hj _ rfl (fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl) Φ _ hth)
   obtain ⟨D, hD, hps⟩ := BoundProof.keyPlaces_mem hk
   obtain ⟨l', m, hm, rfl⟩ := hps ρ hρ
   obtain ⟨hP', -⟩ := placed_member H hi hD hm
@@ -545,7 +538,7 @@ theorem aInst_app_ok (H : Hyp w A) {i j : Instance} {n : Nat} {l : Option Nat} {
     (by rw [hfa]; simp [Expr.IsSizeOf])
   have hP : PlaceTyW w.ctx.prog A ⟨i.frameOf r.1, o.1⟩ i.definition ⟨i.definition, []⟩
       o.2.2 := ⟨hocc, frameW_of hi.1 r.1⟩
-  refine ⟨valTyW_inst (h _ rfl (fun h0 => rigid_not_inst h0 j rfl) _ _ _ hP T hTy), ?_⟩
+  refine ⟨valTyW_inst (h _ rfl (fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl) _ _ _ hP T hTy), ?_⟩
   intro p hp
   rcases List.mem_append.mp hp with hp | hp
   · exact hi.2 p hp
@@ -559,8 +552,8 @@ theorem aInst_row_ok (H : Hyp w A) {i r : Instance} {l : Nat} {D : Definition}
     (ht : ElOK w A ⟨i.frame l, m.expr⟩ t) (h : ForceOK w A t (.val (.inst r))) :
     InstOK w A r (rs ++ [⟨i.frame l, m.expr⟩] ++ t.reads) := by
   obtain ⟨hP, hT⟩ := placed_member H hi.1 hD hmm
-  obtain ⟨E, hth⟩ := elemTy_thunk (ht _ _ _ hP _ hT)
-  refine ⟨valTyW_inst (h _ rfl (fun h0 => rigid_not_inst h0 r rfl) _ _ hth), ?_⟩
+  obtain ⟨E, hth⟩ := Lemma.Ir.QueryDepthW.TS.GivenP.elemTy_thunk (ht _ _ _ hP _ hT)
+  refine ⟨valTyW_inst (h _ rfl (fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 r rfl) _ _ hth), ?_⟩
   intro p hp
   rcases List.mem_append.mp hp with hp | hp
   · rcases List.mem_append.mp hp with hp | hp

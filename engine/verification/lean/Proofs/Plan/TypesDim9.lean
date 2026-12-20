@@ -65,7 +65,7 @@ theorem Tt_dsinv_fail {d out : List (Usize × I64)} {k : Int} {i : Nat} (hd : Di
   refine ⟨hi, Or.inr ⟨rfl, ?_⟩⟩
   apply Tt_notFits (m := d[i].1.val)
   simp only [Finsupp.smul_apply, smul_eq_mul]
-  rw [Tt_dimOf_mem hd (List.getElem_mem hi)]
+  rw [Lemma.Proofs.dimOf_mem hd (List.getElem_mem hi)]
   exact hn
 
 theorem Tt_scale_bounds (k c : I128) (f : I64) (hk : k.val.natAbs < 2 ^ 64) (hcv : c.val = f.val) :

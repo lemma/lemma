@@ -1,5 +1,6 @@
 module
 public import Aeneas
+public import Proofs.CommonRust
 
 @[expose] public section
 
@@ -17,10 +18,3 @@ theorem bind_eq_ok {α β : Type} (x : Result α) (f : α → Result β) (z : β
 
 end Lemma.Link.HeapSpec
 
-namespace Lemma.Proofs
-
-theorem spec_imp_exists {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
-    ∃ v, x = ok v ∧ P v := by
-  cases hx : x <;> simp_all
-
-end Lemma.Proofs

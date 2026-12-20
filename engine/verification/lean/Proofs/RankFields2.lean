@@ -2,6 +2,7 @@ module
 public import Proofs.RankFields
 public import Proofs.RankFamF2
 public import Proofs.RankFamC2
+public import Proofs.Common
 
 /-! The places that the walk to an instance at a path reads are ranked (`Ranked`, `InstanceAt`). -/
 
@@ -86,13 +87,6 @@ theorem appPlace_tied {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {i 
   rw [hoe, hrl] at hocc
   exact ⟨_, _, Ctx.tied_of_occ (c := c) (A := A) (π := ⟨i.frameOf l, .apply f n args⟩)
     (fun m u h => by cases h) rfl hocc⟩
-
-theorem InstanceAt.path_eq {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : List Place}
-    (h : InstanceAt c M q i rs) : i.path = q := by
-  induction h with
-  | root hq => simp [Instance.path, hq]
-  | app _ _ _ hp _ _ => exact hp
-  | row _ _ _ _ _ _ hp _ _ => exact hp
 
 /-- The instance that the walk finds is good, and as a request makes it. -/
 theorem instanceAt_good {c : Ctx} {A : Annotations} {M : Memo} (hS : StructuralSetup c A)

@@ -132,7 +132,7 @@ theorem readsSupW (H : Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     rename_i e items os
     obtain ⟨hty, -⟩ := readsItems_ty H.setup.planned.htyped hi rfl hrd
     have hrig := readsItems_rigid H hi hrd
-    rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
     · cases hv
     · obtain ⟨hl, hmem⟩ := mapM_value hm
       cases hf
@@ -145,8 +145,8 @@ theorem readsSupW (H : Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
       have hxr := hrig _ (hmem x hx) x rfl
       cases hxT with
       | scalar ho => exact ThunkTyW.ready (ValTyW.scalar ho)
-      | inst => exact (rigid_not_inst hxr _ rfl).elim
-      | row => exact (rigid_not_inst hxr _ rfl).elim
+      | inst => exact (Lemma.Ir.Value.Rigid.ne_inst hxr _ rfl).elim
+      | row => exact (Lemma.Ir.Value.Rigid.ne_inst hxr _ rfl).elim
   | rowsInst hS =>
     rename_i S dd r
     subst hS
@@ -191,7 +191,7 @@ theorem instanceAt_ok (H : Hyp w A) {M : Memo} {p : Key} {i : Instance} {rs : Li
     have hP : PlaceTyW w.ctx.prog A ⟨i.frameOf rr.1, o.1⟩ i.definition ⟨i.definition, []⟩
         o.2.2 := ⟨hocc, frameW_of hiT rr.1⟩
     have hout := hr _ (List.mem_append_right _ (List.mem_singleton_self _)) _ hm
-    refine ⟨valTyW_inst (hout _ rfl (fun hrig => rigid_not_inst hrig j rfl) _ _ _ hP T hTy),
+    refine ⟨valTyW_inst (hout _ rfl (fun hrig => Lemma.Ir.Value.Rigid.ne_inst hrig j rfl) _ _ _ hP T hTy),
       fun r hr' => ?_⟩
     rcases List.mem_append.mp hr' with hr' | hr'
     · exact hrs r hr'
@@ -211,7 +211,7 @@ theorem instanceAt_ok (H : Hyp w A) {M : Memo} {p : Key} {i : Instance} {rs : Li
     obtain ⟨E, hth⟩ := elemTy_thunk (hel t (List.mem_of_getElem? ht))
     obtain ⟨hfr, hfo⟩ := forces_ok hf (fun r hr' o' hM =>
       hr r (List.mem_append_right _ hr') o' hM) hth
-    refine ⟨valTyW_inst (hfo _ rfl (fun hrig => rigid_not_inst hrig r rfl)), fun x hx => ?_⟩
+    refine ⟨valTyW_inst (hfo _ rfl (fun hrig => Lemma.Ir.Value.Rigid.ne_inst hrig r rfl)), fun x hx => ?_⟩
     rcases List.mem_append.mp hx with hx | hx
     · rcases List.mem_append.mp hx with hx | hx
       · exact hrs x hx
@@ -412,7 +412,7 @@ theorem stepOKP_given (H : Hyp w A) {R : Value → Prop} (hR : ∀ v, ¬ v.Rigid
     · simp only [List.mem_singleton] at hrm
       subst hrm
       exact readConcl_fallback H hP
-    · obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (hP.1.arity H.setup.planned.hshaped)
+    · obtain ⟨pa, hpa⟩ := Lemma.Ir.exists_mem_zip (hP.1.arity H.setup.planned.hshaped)
         (show e' ∈ (Expr.given l (some e')).parts by simp [Expr.parts])
       have hocc := Occ.fallback hP.1 hpa
       cases hT0 with
@@ -443,7 +443,7 @@ theorem stepOK_unit (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
           (by simp only [Expr.parts]; exact List.mem_map_of_mem hf)
           (fun hfl => by simp [Place.Flows] at hfl)
       · exact ⟨GivenP.sizePlace_placed hrm, fun hfl => by simp [Place.Flows] at hfl⟩
-    · rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
       · exact outOK_violation
       · exact outOK_rigid fun v hv => by
           subst hv
@@ -462,7 +462,7 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
     refine ⟨fun d Γ a hP r hrm => ?_, ?_⟩
     · obtain ⟨p, hp, rfl⟩ := List.mem_map.mp hrm
       exact readConcl_part H hP (hb hf) (hg hf) hp (fun hfl => by simp [Place.Flows] at hfl)
-    · rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
       · exact outOK_violation
       · exact outOK_rigid fun v hv => by
           subst hv
@@ -488,7 +488,7 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
         cases hg2 with
         | cons h2 hg3 =>
           cases hg3
-          rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
+          rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
           · exact outOK_violation
           · intro v hv hrig d Γ a hP T hT
             exfalso
@@ -521,7 +521,7 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
     · cases hgs with
       | cons h1 hg2 =>
         cases hg2
-        rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
+        rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
         · exact outOK_violation
         · intro v hv hrig d Γ a hP T hT
           exfalso
@@ -552,7 +552,7 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
     · cases hgs with
       | cons h1 hg2 =>
         cases hg2
-        rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
+        rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hu⟩
         · exact outOK_violation
         · intro v hv hrig d Γ a hP T hT
           exfalso
@@ -583,7 +583,7 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
       simp only at hfr hp
       subst hfr
       exact readConcl_part H hP (hb hf) (hg hf) hp (fun hfl => by simp [Place.Flows] at hfl)
-    · rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
       · exact outOK_violation
       · exact outOK_rigid fun v hv => by
           subst hv

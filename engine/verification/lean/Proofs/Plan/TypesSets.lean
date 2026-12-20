@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesClone
+public import Proofs.CommonRust
 
 /-! Sets of definitions: `contains`, `is_subset` (`TypesContains`, `TypesIsSubset`). -/
 
@@ -10,45 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem Tt_contains_slice (s : Slice Usize) (x : Usize) :
-    plan.types.contains s x ⦃ r => r = true ↔ x ∈ s.val ⦄ := by
-  unfold plan.types.contains plan.types.contains_loop plan.types.contains_loop.body
-  apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => s.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ s.val.length ∧
-      (q.1 = true ↔ ∃ i, i < q.2.val ∧ s.val[i]? = some x))
-  · rintro ⟨found, i⟩ ⟨hi, h⟩
-    simp only at hi h ⊢
-    split_ifs with hf hl
-    · simp only [spec_ok]
-      obtain ⟨j, hj, hjx⟩ := h.mp hf
-      exact ⟨fun _ => List.mem_of_getElem? hjx, fun _ => hf⟩
-    · have hs : i.val < s.val.length := hl
-      step as ⟨y, hy⟩
-      step as ⟨i', hi'⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hi']
-      have hnf : ¬ ∃ j, j < i.val ∧ s.val[j]? = some x := fun hh => hf (h.mpr hh)
-      constructor
-      · intro hd
-        have hyx : y = x := by simpa using hd
-        exact ⟨i.val, by omega, by rw [List.getElem?_eq_getElem hs, ← hy, hyx]⟩
-      · rintro ⟨j, hj, hjx⟩
-        rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | heq
-        · exact absurd ⟨j, hlt, hjx⟩ hnf
-        · subst heq
-          rw [List.getElem?_eq_getElem hs] at hjx
-          have : y = x := by rw [hy]; exact Option.some.inj hjx
-          simpa using this
-    · simp only [spec_ok]
-      have : i.val = s.val.length := by scalar_tac
-      rw [this] at h
-      constructor
-      · intro hx; exact absurd hx hf
-      · intro hx
-        obtain ⟨j, hj⟩ := List.getElem_of_mem hx
-        exact absurd (h.mpr ⟨j, hj.1, by rw [List.getElem?_eq_getElem hj.1, hj.2]⟩) hf
-  · simp
 
 theorem Tt_is_subset_slice (a b : Slice Usize) :
     plan.types.is_subset a b ⦃ r => r = true ↔ ∀ y ∈ a.val, y ∈ b.val ⦄ := by
@@ -112,13 +74,13 @@ theorem Tt_mem_set {v : alloc.vec.Vec Usize} {S : Finset Nat} (hv : SetRep v S) 
 
 theorem TypesContains_proof : TypesContains := by
   intro v S x n hv hx
-  refine Tt_decides (spec_mono (Tt_contains_slice _ x) fun r hr => hr.trans ?_)
+  refine PremDecides_of_spec (spec_mono (Tt_contains_slice _ x) fun r hr => hr.trans ?_)
   rw [← hx.1]
   exact (Tt_mem_set hv x).symm
 
 theorem TypesIsSubset_proof : TypesIsSubset := by
   intro a b A B ha hb
-  refine Tt_decides (spec_mono (Tt_is_subset_slice _ _) fun r hr => hr.trans ?_)
+  refine PremDecides_of_spec (spec_mono (Tt_is_subset_slice _ _) fun r hr => hr.trans ?_)
   constructor
   · intro h x hx
     have : x ∈ ids a → x ∈ ids b := by

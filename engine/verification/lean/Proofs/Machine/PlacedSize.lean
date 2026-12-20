@@ -96,7 +96,7 @@ theorem asp_rows_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.expr
         ⟨T.rows[k.val], List.getElem?_eq_getElem hlt⟩
       obtain ⟨ur, hur, hurd⟩ := scan_forall₂_get? hT.2 k.val d hd
       simp only [scan_vec_index_ok _ _ _ hur, bind_ok]
-      step with Lemma.Link.F1.size_of_expr_spec (ctx := ctx) hTs hT.1 hurd.1
+      step with Lemma.Link.TableSpec.size_of_expr_rep (ctx := ctx) hTs hT.1 hurd.1
         (hsz d (List.mem_of_getElem? hd)) as ⟨x, hx⟩
       have hcs2 : CellsSmall h2 := hsm hcs1
       have hpsk2 := placeSetRep_mono hext12 hpsk
@@ -123,10 +123,10 @@ theorem asp_rows_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.expr
         simp [rowPlacesS]
       have hext2 : HeapExtends heap h2 := HeapSpec.heapExtends_trans hext1 hext12
       have hi2 : InstanceRep ctx.program.exprs.nodes.val h2 inst.val J :=
-        Lists.instanceMono hext12 hi1
+        Lemma.Link.HeapSpec.heapExtends_instance hext12 hi1
       rcases hpl2 with ⟨hv, hin⟩ | ⟨-, hout, hps2⟩
       · -- the place is there: its frame is there, so the heap is unchanged
-        obtain ⟨q, hq, hqrep⟩ := scan_forall₂_mem_right hpsk.1 hin
+        obtain ⟨q, hq, hqrep⟩ := Lemma.Ir.FFold.forall₂_right_mem hpsk.1 hin
         have hframe : FrameRep ctx.program.exprs.nodes.val h1 q.frame.val J.sizeFrame := hqrep.1
         have hheap : h2 = h1 := hfound (size_frame_cell_found hw1 hi1 hframe)
         subst hheap
@@ -231,7 +231,7 @@ theorem asp_tables_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
         rw [hk1, List.take_add_one, hT]
         simp [sizePlacesS]
       refine ⟨by omega, HeapSpec.heapExtends_trans hext1 hext12, hw2, hcs2,
-        Lists.instanceMono hext12 hi1, ⟨ps', hps', hnd', fun π => ?_, by omega⟩, by omega⟩
+        Lemma.Link.HeapSpec.heapExtends_instance hext12 hi1, ⟨ps', hps', hnd', fun π => ?_, by omega⟩, by omega⟩
       rw [hmem' π, hmem π, htake, List.mem_append]
       tauto
     · have hkl : ¬ k < alloc.vec.Vec.len rd.tables := by simpa [hdl] using hlt
@@ -302,11 +302,11 @@ def SizesPost (nodes : List ir.program.Node) (heap0 : eval.heap.Heap) (P : Progr
       (∀ π ∈ psk, π ∈ ps0 ∨ ∃ y ∈ insts, InstSizes nodes heap0 P y π) ∧
       (∀ π ∈ ps0, π ∈ psk) ∧
       r.2.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
-      psk.length ≤ max ps0.length (Usize.max / 8 + Usize.max / 2) ∧
+      psk.length ≤ max ps0.length (heapRoom + Usize.max / 2) ∧
       match r.1 with
       | .Ok _ => ∀ π, (∃ y ∈ insts, InstSizes nodes heap0 P y π) → π ∈ psk
       | .Err s => s = .Index ∧
-          (Usize.max / 8 < r.2.1.cells.val.length ∨ Usize.max / 8 < psk.length)
+          (heapRoom < r.2.1.cells.val.length ∨ heapRoom < psk.length)
 
 /-- The loop of `add_value_places` over the instances inside a value: the places of the size of
 their units. -/
@@ -336,7 +336,7 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
         (∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ∃ y ∈ scan.instances.val.take q.2.2.val,
           InstSizes ctx.program.exprs.nodes.val heap0 P y π) ∧
         q.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
-        psk.length ≤ max ps0.length (Usize.max / 8 + Usize.max / 2))
+        psk.length ≤ max ps0.length (heapRoom + Usize.max / 2))
   · rintro ⟨h1, pl1, k⟩ ⟨hk, hext1, hw1, hcs1, psk, hpsk, hndk, hmem, hlenk, hbigk⟩
     simp only at hk hext1 hw1 hcs1 hpsk hndk hmem hlenk hbigk ⊢
     unfold eval.machine.add_value_places_loop1.body
@@ -363,8 +363,8 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from] using hpost
       | Ok u1 =>
-        have hroom1 : h1.cells.val.length ≤ Usize.max / 8 := by
-          have h : (alloc.vec.Vec.len h1.cells).val ≤ Usize.max / 8 := hpost1
+        have hroom1 : h1.cells.val.length ≤ heapRoom := by
+          have h : (alloc.vec.Vec.len h1.cells).val ≤ heapRoom := hpost1
           rw [alloc.vec.Vec.len_val] at h
           exact h
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -381,8 +381,8 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from] using hpost
         | Ok u2 =>
-          have hroom2 : psk.length ≤ Usize.max / 8 := by
-            have : (alloc.vec.Vec.len pl1.places).val ≤ Usize.max / 8 := hpost2
+          have hroom2 : psk.length ≤ heapRoom := by
+            have : (alloc.vec.Vec.len pl1.places).val ≤ heapRoom := hpost2
             simp only [alloc.vec.Vec.len_val] at this
             omega
           simp only [bind_ok]
@@ -393,7 +393,7 @@ theorem sizes_loop_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep 
           obtain ⟨J, D, hyJ, hD⟩ := hv y hymem
           have hDs := hsz J D (List.mem_of_getElem? hD)
           have hyJ1 : InstanceRep ctx.program.exprs.nodes.val h1 y.val J :=
-            Lists.instanceMono hext1 hyJ
+            Lemma.Link.HeapSpec.heapExtends_instance hext1 hyJ
           have hcard' : ∀ l : List Place, l.Nodup →
               (∀ π ∈ l, π ∈ psk ∨ π ∈ sizePlacesS J D) →
               l.length ≤ psk.length + (sizePlacesS J D).length :=

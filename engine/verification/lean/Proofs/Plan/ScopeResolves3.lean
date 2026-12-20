@@ -58,7 +58,7 @@ theorem scopeA_res_list (P : Program) (Γ : Scope) (e l b : Expr) (E0 : Elem)
     | body hb hl' =>
       rw [h] at hb
       obtain ⟨rfl, rfl⟩ := Prod.mk.inj (Option.some.inj hb)
-      rw [Elem.Sub.antisymm (hl'.2 _ hl.1) (hl.2 _ hl'.1)]
+      rw [Lemma.Ir.Typing.elemSub_antisymm (hl'.2 _ hl.1) (hl.2 _ hl'.1)]
       exact h2
 
 end Lemma.Ir

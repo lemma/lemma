@@ -49,7 +49,7 @@ theorem RKB.stepR_self {M : Memo} {Φ : Frame}
   cases h with
   | self =>
     exact ⟨fun r hr => by simp at hr,
-      fun v hv => by cases hv; exact .inst (RKB.frame_inst hG.inv.2)⟩
+      fun v hv => by cases hv; exact .inst (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hG.inv.2)⟩
 
 theorem RKB.stepR_list (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr} {ty : Elem}
     {rs : List Place} {o : Outcome}
@@ -206,7 +206,7 @@ theorem RKB.stepR_and (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr}
     refine ⟨RKB.reads_parts H hG rfl (by simp [Expr.IsGiven])
       (fun _ _ h => Expr.noConfusion h) (fun _ _ _ h => Expr.noConfusion h)
       (fun r hr => by
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (TS.getJunction_sub hgj r hr)
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hgj r hr)
         exact ⟨x, hx, rfl⟩), outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
 
 theorem RKB.stepR_or (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr}
@@ -218,7 +218,7 @@ theorem RKB.stepR_or (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr}
     refine ⟨RKB.reads_parts H hG rfl (by simp [Expr.IsGiven])
       (fun _ _ h => Expr.noConfusion h) (fun _ _ _ h => Expr.noConfusion h)
       (fun r hr => by
-        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (TS.getJunction_sub hgj r hr)
+        obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hgj r hr)
         exact ⟨x, hx, rfl⟩), outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
 
 theorem RKB.stepR_choose (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {d : Expr}

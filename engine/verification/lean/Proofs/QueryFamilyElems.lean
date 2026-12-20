@@ -311,18 +311,6 @@ theorem fam_elems (F : FamWorld w A) {ρ : Place} (hg : Late.GoodP w A ρ) (t : 
   · exact elemFromE_sound F h
   · exact famOf_sound F hc hσ t hr
 
-/-- The places whose families a place takes are `Top`. -/
-theorem famOf_top {π σ : Place} (h : FamOf w π σ) : Late.MayBePresent w σ := by
-  induction h with
-  | self hm => exact hm
-  | pass _ _ _ ih => exact ih
-  | member _ _ _ _ _ ih => exact ih
-  | picked _ _ _ _ _ ih => exact ih
-  | head _ _ _ _ _ ih => exact ih
-  | tail _ _ _ _ _ _ ih => exact ih
-  | found _ _ _ _ _ _ _ _ ih => exact ih
-  | fallback _ _ _ _ ih => exact ih
-
 /-! ## Instances (L.2, last row) -/
 
 /-- **L.2, last row; L.3, instances.** A ready instance among the elements of a good place is the

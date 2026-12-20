@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.MeasuresWide1
+public import Proofs.CommonRust
+public import Proofs.Math.ApproximateNaturals
 
 /-! `wide_same`, `wide_to_i64`, `wide_dim_same` and `narrow_dim`
 (`engine/src/core/plan/measures.rs`). -/
@@ -10,21 +12,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.Meas
 
-theorem wide_nat_same_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
-    math.naturals.same a b ⦃ r => r = true ↔ Natural.value a = Natural.value b ⦄ := by
-  unfold math.naturals.same
-  step with compare_natural_spec ha hb as ⟨o, ho⟩
-  cases o with
-  | Less =>
-    have ho : Natural.value a < Natural.value b := ho
-    simp only [spec_ok, Bool.false_eq_true, false_iff]; omega
-  | Equal =>
-    have ho : Natural.value a = Natural.value b := ho
-    simp only [spec_ok, true_iff]; omega
-  | Greater =>
-    have ho : Natural.value b < Natural.value a := ho
-    simp only [spec_ok, Bool.false_eq_true, false_iff]; omega
-
 theorem wide_same_spec (a b : plan.measures.Wide) (ha : Natural.Wf a.magnitude)
     (hb : Natural.Wf b.magnitude) :
     plan.measures.wide_same a b ⦃ r => r = true → wint a = wint b ⦄ := by
@@ -33,7 +20,7 @@ theorem wide_same_spec (a b : plan.measures.Wide) (ha : Natural.Wf a.magnitude)
   obtain ⟨nb, mb⟩ := b
   simp only at ha hb ⊢
   split_ifs with hs
-  · step with wide_nat_same_spec ha hb as ⟨r, hr⟩
+  · step with Approximate.same_spec ha hb as ⟨r, hr⟩
     rename_i h
     have := hr.mp h
     subst hs
@@ -69,23 +56,6 @@ theorem wide_low_u64_spec (a : math.naturals.Natural) :
   rw [hs', hp, e0, e1, base_eq]
   ring
 
-theorem fits_i64_spec (x : I128) :
-    plan.types.fits_i64 x ⦃ b => b = true ↔ (-(2 ^ 63 : Int) ≤ x.val ∧ x.val < 2 ^ 63) ⦄ := by
-  unfold plan.types.fits_i64
-  split_ifs with h
-  · have : x.val < -(2 ^ 63 : Int) := by scalar_tac
-    simp only [spec_ok, Bool.false_eq_true, false_iff]
-    omega
-  · have : ¬ x.val < -(2 ^ 63 : Int) := by scalar_tac
-    simp only [spec_ok, decide_eq_true_eq]
-    constructor
-    · intro h2
-      have : x.val ≤ 9223372036854775807 := by scalar_tac
-      omega
-    · intro h2
-      have : x.val ≤ 9223372036854775807 := by omega
-      scalar_tac
-
 theorem wide_finish_spec (x : I128) (w : Int) (hx : x.val = w) :
     (do
       let b ← plan.types.fits_i64 x
@@ -95,7 +65,7 @@ theorem wide_finish_spec (x : I128) (w : Int) (hx : x.val = w) :
         else ok none : Result (Option I64)) ⦃ o => match o with
       | some y => y.val = w
       | none => ¬ (-(2 ^ 63 : Int) ≤ w ∧ w < 2 ^ 63) ⦄ := by
-  step with fits_i64_spec as ⟨b, hb⟩
+  step with Lemma.Link.Tt_fits_i64 as ⟨b, hb⟩
   split_ifs with h
   · have hr := hb.mp h
     step with IScalar.cast_inBounds_spec IScalarTy.I64 x (by

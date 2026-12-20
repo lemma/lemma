@@ -149,16 +149,6 @@ theorem member_find {ctx : eval.context.Ctx}
   | none => rw [hD] at hr; exact hr
   | some D => rw [hD] at hr; simpa using hr
 
-/-- `Ctx::member_expr`: the expression of the first member of the definition with the label. -/
-theorem member_expr_find {ctx : eval.context.Ctx}
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d l : Usize) :
-    eval.context.Ctx.member_expr ctx d l ⦃ r =>
-      match ctx.program.definitions.val[d.val]? with
-      | none => r = none
-      | some D => r = (D.members.val.find? (fun m => decide (m.label = l))).map (·.expr) ⦄ := by
-  unfold eval.context.Ctx.member_expr
-  exact member_field_find (·.expr) hT d l
-
 /-- `Ctx::about`: the member that the first member of the definition with the label is about. -/
 theorem about_find {ctx : eval.context.Ctx}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d l : Usize) :
@@ -388,34 +378,5 @@ theorem application_spec {ctx : eval.context.Ctx}
     dsimp only
     rw [vec_index_ok ha, bind_ok, spec_ok]
     exact ⟨D, i, r, hD, hr, hao, hfrom, hfirst⟩
-
-/-- `Ctx::applied_definition`: the definition that the application with the name in the definition
-applies. -/
-theorem applied_definition_spec {ctx : eval.context.Ctx}
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d n : Usize) :
-    eval.context.Ctx.applied_definition ctx d n ⦃ r =>
-      match r with
-      | none => AppNone ctx.program d.val n.val
-      | some f => ∃ (o : Option Usize) (e : Nat) (n' : Usize)
-          (args : alloc.vec.Vec ir.program.Argument), AppFirst ctx.program d.val n.val o e ∧
-          ctx.program.exprs.nodes.val[e]? = some (.Apply f n' args) ∧ n'.val = n.val ⦄ := by
-  unfold eval.context.Ctx.applied_definition
-  obtain ⟨o, ho, hov⟩ := spec_imp_exists (application_spec hT d n)
-  rw [ho, bind_ok]
-  cases o with
-  | none => simpa only [spec_ok] using hov
-  | some p =>
-    obtain ⟨ow, e⟩ := p
-    have hf := hov
-    obtain ⟨D, i, r, hD, hr, hao, hfrom, hfirst⟩ := hov
-    obtain ⟨-, f, n', args, hnode, hn'⟩ := hfrom
-    have hlt : e.val < ctx.program.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hnode).1
-    step as ⟨nd, hnd'⟩
-    have : nd = ir.program.Node.Apply f n' args := by
-      rw [List.getElem?_eq_getElem hlt] at hnode
-      rw [hnd']; exact Option.some.inj hnode
-    subst this
-    simp only [spec_ok]
-    exact ⟨ow, e.val, n', args, hf, hnode, hn'⟩
 
 end Lemma.Link.TableSpec

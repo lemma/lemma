@@ -33,7 +33,7 @@ fn limit_error(
 fn test_source_size_limit() {
     let limits = ResourceLimits {
         max_source_size_bytes: 100,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
 
     // Create a file larger than 100 bytes
@@ -46,7 +46,7 @@ fn test_source_size_limit() {
 fn expression_exceeding_max_depth_is_rejected() {
     let limits = ResourceLimits {
         max_expression_depth: 5,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     // 5 nested parens = depth 6 (1 for rule expr + 5 for parens)
     let code = "spec test\ndata x: 1\nrule r: (((((1 + 1) + 1) + 1) + 1) + 1) + 1";
@@ -57,7 +57,7 @@ fn expression_exceeding_max_depth_is_rejected() {
 fn expression_depth_error_has_source_location() {
     let limits = ResourceLimits {
         max_expression_depth: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let code = "spec test\ndata x: 1\nrule r: (((1 + 1) + 1) + 1) + 1";
     let source = limit_error(code, limits, "max_expression_depth").expect("source location");
@@ -71,7 +71,7 @@ fn expression_depth_error_has_source_location() {
 fn expression_count_exceeding_limit_is_rejected() {
     let limits = ResourceLimits {
         max_expression_count: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     // a + b + c + d → 7 nodes (4 refs + 3 arithmetic), exceeds 3
     let code = "spec test\ndata a: 1\ndata b: 2\ndata c: 3\ndata d: 4\nrule r: a + b + c + d";
@@ -83,7 +83,7 @@ fn expression_count_catches_deep_sqrt_without_depth_guard() {
     let limits = ResourceLimits {
         max_expression_count: 20,
         max_expression_depth: 1000, // intentionally high — rely on count
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let mut expr = String::from("1");
     for _ in 0..50 {
@@ -97,7 +97,7 @@ fn expression_count_catches_deep_sqrt_without_depth_guard() {
 fn expression_count_error_has_source_location() {
     let limits = ResourceLimits {
         max_expression_count: 2,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let code = "spec test\ndata x: 1\nrule r: x + 1 + 2";
     let source = limit_error(code, limits, "max_expression_count").expect("source location");
@@ -170,7 +170,7 @@ fn non_sharing_wide_unless_hits_normalized_node_budget() {
         max_normalized_expression_nodes: 50,
         max_expression_count: 100_000,
         max_expression_depth: 1_000,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     planning_limit(
         &code,
@@ -199,7 +199,7 @@ fn spec_chain(levels: usize) -> String {
 fn spec_chain_exceeding_dependency_depth_is_rejected() {
     let limits = ResourceLimits {
         max_spec_dependency_depth: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     planning_limit(
         &spec_chain(6),
@@ -213,7 +213,7 @@ fn spec_chain_exceeding_dependency_depth_is_rejected() {
 fn spec_chain_within_dependency_depth_loads() {
     let limits = ResourceLimits {
         max_spec_dependency_depth: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     compile_with_resources(&spec_chain(4), "s0", &limits)
         .expect("chain of 4 has depth 3, within the limit");
@@ -230,7 +230,7 @@ fn spec_chain_within_default_depth_loads() {
 fn dag_exceeding_max_specs_is_rejected() {
     let limits = ResourceLimits {
         max_dag_specs: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     // Root imports 4 leaves: DAG holds 5 specs, over the limit of 3.
     let code = r#"
@@ -261,39 +261,91 @@ rule total: a.r + b.r + c.r + d.r
     );
 }
 
+/// A name has at most 256 characters, whatever it names.
+#[test]
+fn every_name_accepts_256_characters_and_rejects_257() {
+    for (kind, limit_name) in [
+        ("repo", "max_repository_name_length"),
+        ("spec", "max_spec_name_length"),
+        ("data", "max_data_name_length"),
+        ("rule", "max_rule_name_length"),
+        ("unit", "max_unit_name_length"),
+        ("uses", "max_data_name_length"),
+    ] {
+        let code = |length: usize| {
+            let name = "a".repeat(length);
+            match kind {
+                "repo" => format!("repo {name}\nspec test\ndata x: 1"),
+                "spec" => format!("spec {name}\ndata x: 1"),
+                "data" => format!("spec test\ndata {name}: 1"),
+                "rule" => format!("spec test\nrule {name}: 1"),
+                "unit" => format!("spec test\ndata x: measure\n  -> unit {name}: 1"),
+                "uses" => format!("spec other\ndata v: 1\n\nspec test\nuses {name}: other"),
+                _ => unreachable!("BUG: a kind of the table"),
+            }
+        };
+        let limits = ResourceLimits::representation();
+        let path = || SourceType::Path(std::sync::Arc::new("test.lemma".into()));
+        if let Err(error) = parse(&code(256), path(), &limits) {
+            panic!("{kind}: {error}");
+        }
+        limit_error(&code(257), limits, limit_name);
+    }
+}
+
 #[test]
 fn spec_name_exceeding_max_length_is_rejected() {
-    let name = "a".repeat(128 + 1);
+    let name = "a".repeat(256 + 1);
     let code = format!("spec {name}\ndata x: 1");
-    limit_error(&code, ResourceLimits::default(), "max_spec_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_spec_name_length",
+    );
 }
 
 #[test]
 fn data_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(256 + 1);
     let code = format!("spec test\ndata {name}: 1");
-    limit_error(&code, ResourceLimits::default(), "max_data_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_data_name_length",
+    );
 }
 
 #[test]
 fn data_binding_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(256 + 1);
     let code = format!("spec test\ndata other.{name}: 1");
-    limit_error(&code, ResourceLimits::default(), "max_data_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_data_name_length",
+    );
 }
 
 #[test]
 fn rule_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(256 + 1);
     let code = format!("spec test\nrule {name}: 1");
-    limit_error(&code, ResourceLimits::default(), "max_rule_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_rule_name_length",
+    );
 }
 
 #[test]
 fn data_type_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(256 + 1);
     let code = format!("spec test\ndata {name}: number\ndata x: 1");
-    limit_error(&code, ResourceLimits::default(), "max_data_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_data_name_length",
+    );
 }
 
 #[test]
@@ -301,7 +353,11 @@ fn data_import_name_exceeding_max_length_is_rejected() {
     let name = "a".repeat(256 + 1);
     let code =
         format!("spec other\ndata v: number\n\nspec test\nuses {name}: other\ndata x: number");
-    limit_error(&code, ResourceLimits::default(), "max_data_name_length");
+    limit_error(
+        &code,
+        ResourceLimits::representation(),
+        "max_data_name_length",
+    );
 }
 
 // 10k rules in one spec load and evaluate under the scaled expression budget.
@@ -438,7 +494,7 @@ fn linear_chain_loads_under_tight_normalized_node_budget() {
     }
     let limits = ResourceLimits {
         max_normalized_expression_nodes: 3,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     compile_with_resources(&code, "chain", &limits)
         .expect("100-rule chain must load when embeds count as one cell");
@@ -449,7 +505,7 @@ fn linear_chain_loads_under_tight_normalized_node_budget() {
 fn nested_math_loads_without_normal_form_depth_limit() {
     let limits = ResourceLimits {
         max_expression_depth: 20,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let code = "spec deep\ndata x: number\nrule r: sqrt (sqrt (sqrt (sqrt x)))";
     compile_with_resources(code, "deep", &limits).expect("four nested sqrt must load");

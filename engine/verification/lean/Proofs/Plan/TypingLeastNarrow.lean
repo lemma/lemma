@@ -31,19 +31,6 @@ theorem Typed.exists_leastElem {P : Program} {Γ : Scope} {l : Expr} {E : Elem}
   obtain ⟨E0, hE0, _, _⟩ := listBase_of_typed hΓ hk h
   exact ⟨kl, E0, hk, hE0, Typed.leastElem_of_listBase hΓ hk hE0⟩
 
-theorem rkP_elemSub_instDefs {e E : Elem} {s : Finset Nat} (h : Elem.Sub e E)
-    (hs : E.instDefs = some s) : ∃ s0, e.instDefs = some s0 ∧ s0 ⊆ s := by
-  cases h with
-  | refl => exact ⟨s, hs, subset_rfl⟩
-  | inst h =>
-    simp only [Elem.instDefs, Option.some.injEq] at hs
-    subst hs
-    exact ⟨_, rfl, h⟩
-  | row h =>
-    simp only [Elem.instDefs, Option.some.injEq] at hs
-    subst hs
-    exact ⟨{_}, rfl, Finset.singleton_subset_iff.mpr h⟩
-
 /-- The least element type is unique. -/
 theorem Typed.leastElem_unique {P : Program} {Γ : Scope} {l : Expr} {E0 E1 : Elem}
     (h0 : Typed.LeastElem P Γ l E0) (h1 : Typed.LeastElem P Γ l E1) : E0 = E1 :=
@@ -71,7 +58,7 @@ theorem Typed.least_instDefs {P : Program} {Γ : Scope} {x : Expr} {E : Elem} {s
     (hΓ : Scope.WF P Γ) (h : Typed P Γ x (.elem E)) (hs : E.instDefs = some s) :
     ∃ E' s', Typed.Least P Γ x (.elem E') ∧ E'.instDefs = some s' ∧ s' ⊆ s := by
   obtain ⟨E', hL, hsub⟩ := Typed.least_of_elem hΓ h
-  obtain ⟨s', hs', hss⟩ := Lemma.Ir.rkP_elemSub_instDefs hsub hs
+  obtain ⟨s', hs', hss⟩ := instDefs_sub hsub hs
   exact ⟨E', s', hL, hs', hss⟩
 
 /-- An operand typed at a list of an element type with definitions has a least element type, whose
@@ -80,7 +67,7 @@ theorem Typed.leastElem_instDefs {P : Program} {Γ : Scope} {x : Expr} {E : Elem
     (hΓ : Scope.WF P Γ) (h : Typed P Γ x (.list E)) (hs : E.instDefs = some s) :
     ∃ E' s', Typed.LeastElem P Γ x E' ∧ E'.instDefs = some s' ∧ s' ⊆ s := by
   obtain ⟨_, E0, _, _, h0⟩ := Lemma.Ir.Typed.exists_leastElem hΓ h
-  obtain ⟨s', hs', hss⟩ := Lemma.Ir.rkP_elemSub_instDefs (h0.2 E h) hs
+  obtain ⟨s', hs', hss⟩ := instDefs_sub (h0.2 E h) hs
   exact ⟨E0, s', h0, hs', hss⟩
 
 /-- A property of each element of a list with some witness is one of a list of witnesses, element by

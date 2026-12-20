@@ -108,7 +108,7 @@ def reqValueLens : Requirement → List Nat
 
 /-- A requirement holds lists of values within an eighth of the indices (the operands of a primitive or of a
 `violate`, or the key of a row of a table). -/
-def ReqSmall (q : Requirement) : Prop := ∀ k ∈ reqValueLens q, k ≤ Usize.max / 8
+def ReqSmall (q : Requirement) : Prop := ∀ k ∈ reqValueLens q, k ≤ heapRoom
 
 section Reps
 

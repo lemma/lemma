@@ -1,5 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountTail
+public import Proofs.Steps.CursorBase
+public import Proofs.Steps.GivenPathReadAtBase
 /-! `loop`, one step at a time, and the body of the loop over the factors of an
 amount. -/
 
@@ -17,39 +19,11 @@ theorem ga_loop_eq {α β : Type} (body : α → Result (ControlFlow α β)) (x 
   rw [loop]
   rfl
 
-theorem ga_loop_cont {α β : Type} (body : α → Result (ControlFlow α β)) (x x' : α)
-    (hb : body x = ok (ControlFlow.cont x')) : loop body x = loop body x' := by
-  rw [ga_loop_eq, hb]
-  simp only [bind_ok]
-
 theorem ga_loop_done {α β : Type} (body : α → Result (ControlFlow α β)) (x : α) (y : β)
     (hb : body x = ok (ControlFlow.done y)) : loop body x = ok y := by
   rw [ga_loop_eq, hb]
   simp only [bind_ok]
 
-theorem ga_loop_ok {α β : Type} (body : α → Result (ControlFlow α β)) (x : α) (y : β)
-    (h : loop body x = ok y) :
-    ∃ r, body x = ok r ∧ ((∃ x', r = ControlFlow.cont x' ∧ loop body x' = ok y) ∨
-      r = ControlFlow.done y) := by
-  rw [ga_loop_eq] at h
-  obtain ⟨r, hr⟩ : ∃ r, body x = ok r := by
-    cases hb : body x with
-    | ret r => exact ⟨r, rfl⟩
-    | vis i k =>
-      rw [hb] at h
-      simp at h
-    | div =>
-      rw [hb] at h
-      simp at h
-  rw [hr] at h
-  simp only [bind_ok] at h
-  refine ⟨r, hr, ?_⟩
-  cases r with
-  | cont x' => exact Or.inl ⟨x', rfl, h⟩
-  | done y' =>
-    right
-    have : y' = y := Result.ok_injective h
-    rw [this]
 theorem ga_bind_ok {α β : Type} {m : Result α} {f : α → Result β} {y : β}
     (h : (do let a ← m; f a : Result β) = ok y) : ∃ a, m = ok a ∧ f a = ok y := by
   cases hm : m with
@@ -161,13 +135,9 @@ theorem amCont_err (reads : alloc.vec.Vec eval.outcome.Place)
   unfold amCont
   rfl
 
-theorem ga_push {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ v', alloc.vec.Vec.push v x = ok v' ∧ v'.val = v.val ++ [x] :=
-  gv_spec_ok (alloc.vec.Vec.push_spec v x h)
-
 theorem ga_add_one (i : Usize) (h : i.val + 1 ≤ Usize.max) :
     ∃ i2, i + 1#usize = ok i2 ∧ i2.val = i.val + 1 := by
-  obtain ⟨i2, h1, h2⟩ := gv_spec_ok (Usize.add_spec (x := i) (y := 1#usize) (by simpa using h))
+  obtain ⟨i2, h1, h2⟩ := s1_spec_exists (Usize.add_spec (x := i) (y := 1#usize) (by simpa using h))
   exact ⟨i2, h1, by simpa using h2⟩
 
 end Lemma.Link

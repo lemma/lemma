@@ -14,7 +14,7 @@ open Classical
 theorem usize_succ (k : Usize) (n : Nat) (hk : k.val < n) (hn : n ≤ Usize.max) :
     ∃ k1 : Usize, k + 1#usize = ok k1 ∧ k1.val = k.val + 1 := by
   have h := Usize.add_spec (x := k) (y := 1#usize) (by scalar_tac)
-  obtain ⟨z, hz, hz2⟩ := PremSpec_ok h
+  obtain ⟨z, hz, hz2⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨z, hz, by rw [hz2]; simp⟩
 
 /-- The end of the body of a loop that or's a property of the row into the flag. -/
@@ -64,7 +64,7 @@ theorem size_not_positive_spec {rp : ir.program.Program} (d : Usize) {rd : ir.pr
       have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
       simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
         bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
-      obtain ⟨b, hb, hbi⟩ := PremSpec_ok (PremLiteralPositive_spec (rp := rp) rr.size r.size hrrp.2)
+      obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremLiteralPositive_spec (rp := rp) rr.size r.size hrrp.2)
       rw [hb]
       simp only [bind_ok]
       exact or_tail rows.val.length b acc k hk rows.property (∃ q, r.size = .number q ∧ ¬ 0 < q)
@@ -105,7 +105,7 @@ theorem size_reads_given_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
       unfold plan.typing_reasons.size_reads_given_loop.body
       have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
       simp only [hlt, ↓reduceIte, slice_at k hkr, bind_ok, uncurry_apply_pair]
-      obtain ⟨b, hb, hbi⟩ := PremSpec_ok (PremReadsNoGiven_spec Produce.occurrences_proof hI d
+      obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremReadsNoGiven_spec Produce.occurrences_proof hI d
         i1 i2 dl D t r hd hD ht hr)
       rw [hb]
       simp only [bind_ok]

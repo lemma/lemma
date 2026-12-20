@@ -828,7 +828,7 @@ theorem matches_segment_iff {κ k : Key} {x : Segment} :
       ∃ w s, k = w ++ [s] ∧ Key.Matches κ w ∧ (SegPat.ofSegment x).Spells s := by
   constructor
   · intro hm
-    obtain ⟨w, s, rfl, hw, hs⟩ := matches_snoc_inv hm
+    obtain ⟨w, s, rfl, hw, hs⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
     exact ⟨w, s, rfl, hw, (SegPat.ofSegment_spells _ _).mpr hs⟩
   · rintro ⟨w, s, rfl, hw, hs⟩
     exact matches_snoc hw ((SegPat.ofSegment_spells x s).mp hs)
@@ -1067,7 +1067,7 @@ theorem known_entry_spec {nodes : List ir.program.Node} (hw : WfHeap nodes heap)
       refine ⟨mb', cb + 1, hb1, by rw [hids, Finset.card_insert_of_notMem hnew]; omega, ⟨ms', hpre, hs'⟩, fun k => ?_⟩
       rw [hl1 k, hinv k, hsucc k]
       have hm : Key.Matches κ k ↔ k = κ :=
-        ⟨Key.eq_of_matches hz0, by rintro rfl; exact Key.matches_self hz0⟩
+        ⟨Key.eq_of_matches hz0, by rintro rfl; exact Lemma.Ir.QueryFinitePattern.finP_matches_self hz0⟩
       rw [hm]
       constructor
       · rintro ((h | h) | rfl)

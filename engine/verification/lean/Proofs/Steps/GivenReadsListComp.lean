@@ -32,7 +32,7 @@ theorem compHist_mono {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : e
     CompHist ctx heap memo known s e items xs bs rl ol t hh' := by
   obtain ⟨u, ht, ht', r, o, hu, hst, hrun, hx', hb, rk, ko, hrk, hko, hd⟩ := h
   exact ⟨u, ht, ht', r, o, hu, hst, hrun, HeapSpec.heapExtends_trans hx' hx, hb, rk, ko, hrk, hko,
-    Lists.placesMono hx hd.1, Lists.outcomeMono hx hd.2⟩
+    Lists.placesMono hx hd.1, Lemma.Link.HeapSpec.heapExtends_outcome hx hd.2⟩
 
 theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -51,7 +51,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     {bs : List Nat} (hK : SeqKnown ctx heap c es I l E known bs xs)
     (hbs : bs.sum ≤ Usize.max)
     (htot2 : ReadRoom heap (topCells (.list xs)))
-    (hn : xs.length ≤ Usize.max / 64)
+    (hn : xs.length ≤ stepRoom)
     (hcs : CellsSmall heap) :
     RsfCompleteC ctx c es Φ I l (.list E) (.list E) (.list xs)
       (eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
@@ -99,7 +99,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
         · have hcmp : j < alloc.vec.Vec.len items := by simp [alloc.vec.Vec.len]; scalar_tac
           simp only [hcmp, ↓reduceIte]
           have hx : items.val[j.val]? = some items.val[j.val] := List.getElem?_eq_getElem hlt
-          rw [gv_index_ok hx]
+          rw [Lemma.Link.HeapSpec.vec_index_ok hx]
           simp only [bind_ok]
           have hjx : j.val < xs.length := by omega
           obtain ⟨xj, hxj⟩ : ∃ xj, xs[j.val]? = some xj := ⟨_, List.getElem?_eq_getElem hjx⟩
@@ -177,7 +177,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
           have hxt : xs.take j.val = xs := by rw [List.take_of_length_le]; omega
           rw [hxt] at hlen1
           rw [hrl] at hmem1
-          have hE1 := gvr_stepEnv_ext hE hext1 hwf1
+          have hE1 := ga_stepEnv_ext hE hext1 hwf1
           have hstab1 : ∀ (t : Nat) (u : Usize), items.val[t]? = some u →
               ∃ (r : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
                 eval.given.reads_elem ctx h1 memo known (gvrSup f i d lb e) e u = ok (.Done r o, h1) ∧

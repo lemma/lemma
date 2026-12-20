@@ -27,12 +27,6 @@ theorem mantissa_of_spec_monitored (watch : Monitor) {b : math.naturals.Natural}
   step with Watch.multiply_spec watch hb htl (by omega) as ⟨m, hm, hmv⟩
   exact ⟨hm.wf, by simp only [hmv, htv]⟩
 
-theorem mantissa_of_spec {b : math.naturals.Natural} {e : Usize} (hb : LimbsWithin 1024 b)
-    (he : e.val ≤ 32768) :
-    math.enclosures.mantissa_of b e ⦃ m => Natural.Wf m.divisor ∧ m.exponent = e ∧
-      Natural.value m.divisor = Natural.value b * 2 ^ e.val ⦄ :=
-  @mantissa_of_spec_monitored plain b e hb he
-
 theorem mantissa_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} (ha : LimbsWithin 1024 a)
     (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
     (h : Natural.value b ≤ Natural.value a) :
@@ -91,17 +85,6 @@ theorem mantissa_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} 
     rw [e2, ← hmv]
     omega
 
-theorem mantissa_spec {a b : math.naturals.Natural} (ha : LimbsWithin 1024 a)
-    (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) :
-    math.enclosures.mantissa a b ⦃ m => MantissaOk (Natural.value a) (Natural.value b) m ⦄ :=
-  @mantissa_spec_monitored plain a b ha hb h0 h
-
-theorem areaTan_le_one {z : ℝ} (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2) : areaTan z ≤ 1 := by
-  have h := (areaTan_sub_le (x := z) (y := 0) le_rfl h0 h1).2
-  simp only [areaTan, add_zero, sub_zero, Real.log_one, sub_self, zero_div] at h ⊢
-  linarith
-
 theorem half_log_of_power_spec_monitored (watch : Monitor) {e precision : Usize} (he : e.val ≤ 32768)
     (hp : precision.val ≤ 4096) :
     Watch.enclosures.half_log_of_power watch e precision ⦃ r => LimbsWithin (precision.val + 2) r ∧
@@ -136,13 +119,6 @@ theorem half_log_of_power_spec_monitored (watch : Monitor) {e precision : Usize}
     rw [e1, abs_mul, abs_of_nonneg he0]
     calc (e.val : ℝ) * _ ≤ 32768 * 2 ^ 18 := by gcongr
       _ = 2 ^ 33 := by norm_num
-
-theorem half_log_of_power_spec {e precision : Usize} (he : e.val ≤ 32768)
-    (hp : precision.val ≤ 4096) :
-    math.enclosures.half_log_of_power e precision ⦃ r => LimbsWithin (precision.val + 2) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * (e.val * areaTan (1 / 3))| ≤
-        2 ^ 33 ⦄ :=
-  @half_log_of_power_spec_monitored plain e precision he hp
 
 theorem logarithm_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {precision : Usize}
     (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
@@ -195,13 +171,5 @@ theorem logarithm_spec_monitored (watch : Monitor) {a b : math.naturals.Natural}
   push_cast
   rw [abs_le] at hxe hye ⊢
   constructor <;> linarith [hxe.1, hxe.2, hye.1, hye.2]
-
-theorem logarithm_spec {a b : math.naturals.Natural} {precision : Usize}
-    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (hp : precision.val ≤ 4096) (h : Natural.value b ≤ Natural.value a) :
-    math.enclosures.logarithm a b precision ⦃ r => LimbsWithin (precision.val + 4) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val *
-        Real.log ((Natural.value a : ℝ) / Natural.value b)| ≤ 2 ^ 35 ⦄ :=
-  @logarithm_spec_monitored plain a b precision ha hb h0 hp h
 
 end Lemma.Proofs.Approximate

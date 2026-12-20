@@ -77,22 +77,6 @@ def Exactly (q : ℚ) : math.rationals.Exact → Prop
   | .Value r => Rational.Wf r ∧ Rational.value r = q ∧ InLimit q
   | .TooLarge => ¬ InLimit q
 
-/-- A result within the limit is the exact number, and an operand again. -/
-theorem Exactly.value {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) (hq : InLimit q) :
-    ∃ r, e = .Value r ∧ Operand r ∧ Rational.value r = q := by
-  cases e with
-  | Value r =>
-    obtain ⟨h1, h2, h3⟩ := h
-    exact ⟨r, rfl, ⟨h1, by rw [h2]; exact h3⟩, h2⟩
-  | TooLarge => exact absurd hq h
-
-/-- A result beyond the limit is refused. -/
-theorem Exactly.tooLarge {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) (hq : ¬ InLimit q) :
-    e = .TooLarge := by
-  cases e with
-  | Value r => exact absurd h.2.2 hq
-  | TooLarge => rfl
-
 /-- A result that is given is an operand again. -/
 theorem Exactly.operand {q : ℚ} {r : math.rationals.Rational} (h : Exactly q (.Value r)) :
     Operand r ∧ Rational.value r = q := by

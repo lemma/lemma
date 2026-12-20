@@ -67,7 +67,7 @@ theorem supplied_read {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hK2 : Ψ.keyOf l = Φ.keyOf l :=
       Key.Gen.eq_of_req (rest := []) hW.intake₂ (FRel.keyOf hΦ l) (by simp [hr₂])
     exact ⟨ρ₂, hpr, .supplied hb₂ hD₂ hm (by rw [hK2]; exact hr₂) hsh₂ hf hu₂ hρ₂⟩
-  · have hs₂ : w₂.Supplies Ψ l := hW.supplies hag hb hΦ (Key.matches_self h0) ho
+  · have hs₂ : w₂.Supplies Ψ l := hW.supplies hag hb hΦ (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) ho
     have hA := AStep.openReads (M := fun _ => none) (fb := fb) hb₂ hD₂ hm hs₂ hsh₂ hf hu₂
     exact ⟨ρ₂, hpr, .step hA (fun r _ x hx => by cases hx) hρ₂⟩
 
@@ -301,7 +301,7 @@ theorem sim_mayRead {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel Ψ hΦ) hj hF
     obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
     rw [hW.prog] at hk'
-    obtain ⟨r', hr'', hpr⟩ := forall₂_mem_left hf hρ
+    obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hρ
     exact ⟨r', hpr, .keyPlace hx h₁' hp' hEF hFo hk' hr''⟩
   | .supplied hb hD hm hr hsh hf hu hρ => by
     have hu₂ := sim_unitReads hW hnf hu
@@ -547,14 +547,14 @@ theorem sim_aInstanceAt {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       exact he
     have hp' : j'.path = i'.path ++ [.application n] := by
       obtain ⟨f, args, rfl⟩ := QuerySimGiven.application_apply he
-      rw [MayOut.apply_inv hj']
+      rw [Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hj']
       simp [Instance.frameOf, Frame.positions, Frame.bound, Frame.instance, Instance.path]
     refine ⟨j', rs' ++ [⟨i'.frameOf l, e⟩], ?_, hJ, fun K hK => ?_, fun r hr' => ?_⟩
     · rw [hp']
       exact .app hi' he₂ hj' hp'
-    · obtain ⟨K₀, x, rfl, hK₀, hx⟩ := QuerySimBasic.matches_snoc_inv hK
+    · obtain ⟨K₀, x, rfl, hK₀, hx⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hK
       rw [hp']
-      exact QuerySimBasic.matches_snoc (hmt _ hK₀) hx
+      exact Lemma.Link.QueryGraph.matches_snoc (hmt _ hK₀) hx
     rcases List.mem_append.mp hr' with hr' | hr'
     · obtain ⟨r', hr'', hpr⟩ := hrr r hr'
       exact ⟨r', by simp [hr''], hpr⟩
@@ -615,11 +615,11 @@ theorem sim_aInstanceAt {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       exact .row hi' hD₂ hmm hr₂ hEF hFo hp'
     · rw [show p ++ [Segment.label l, .position (k' + 1)] =
         p ++ [.label l] ++ [.position (k' + 1)] by simp] at hK
-      obtain ⟨K₁, y, rfl, hK₁, hy⟩ := QuerySimBasic.matches_snoc_inv hK
-      obtain ⟨K₀, x, rfl, hK₀, hx⟩ := QuerySimBasic.matches_snoc_inv hK₁
+      obtain ⟨K₁, y, rfl, hK₁, hy⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hK
+      obtain ⟨K₀, x, rfl, hK₀, hx⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hK₁
       rw [hp', show i'.path ++ [Segment.label l, .position (k' + 1)] =
         i'.path ++ [.label l] ++ [.position (k' + 1)] by simp]
-      exact QuerySimBasic.matches_snoc (QuerySimBasic.matches_snoc (hmt _ hK₀) hx) hy
+      exact Lemma.Link.QueryGraph.matches_snoc (Lemma.Link.QueryGraph.matches_snoc (hmt _ hK₀) hx) hy
     rcases List.mem_append.mp hr' with hr' | hr'
     · rcases List.mem_append.mp hr' with hr' | hr'
       · obtain ⟨r'', hr'', hpr⟩ := hrr r hr'
@@ -684,16 +684,6 @@ theorem sim_keysW {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
 termination_by structural h
 
 end
-
-/-- The rule of a world (`AStep`), followed in the target. -/
-theorem sim_aStep {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
-    (hW : SimWorlds w₁ w₂ O₁ O₂) (hnf : SimNoFallback w₂ O₂) {M : Memo}
-    {π₁ : Place} {rs : List Place} {o : Outcome} (h : AStep w₁ M π₁ rs o)
-    (hr : ∀ r ∈ rs, ∀ o', M r = some o' → MayOut w₁ r o') (hag : SimAgree w₁ w₂ O₁ O₂ π₁)
-    (hok : SimOkS w₁ w₂ π₁) {π₂ : Place} (hπ : PRel w₂ π₁ π₂) : StepCov w₂ π₂ rs o :=
-  sim_aStepC hW hnf h hr (fun r hr' o' hm _ hp =>
-    sim_mayOut hW hnf (hr r hr' o' hm) (hag.read (.step h hr hr')) (hok.read (.step h hr hr')) hp)
-    hag hok hπ
 
 /-! ## Corollaries -/
 

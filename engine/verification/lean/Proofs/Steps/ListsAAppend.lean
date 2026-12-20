@@ -24,26 +24,19 @@ theorem value_list_ext {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     eval.cells.value_list heap thunks ⦃ r =>
       HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
         r.2.cells.val.length ≤ heap.cells.val.length + 1 ∧
-        (thunks.val.length ≤ (Usize.max / 64) → CellsSmall heap → CellsSmall r.2) ∧
+        (thunks.val.length ≤ stepRoom → CellsSmall heap → CellsSmall r.2) ∧
         ValueRep nodes r.2 r.1.val (.list ts) ⦄ := by
   unfold eval.cells.value_list
   obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf (.List (alloc.vec.Vec.deref thunks))
     (fun h => False.elim h)
-    (fun j hj => forall₂_lt (fun _ _ h => thunk_lt h) hts j
+    (fun j hj => forall₂_lt (fun _ _ h => Lemma.Link.ThunkRep.lt h) hts j
       (by simpa [HeapSpec.draftParts, ids, alloc.vec.Vec.deref] using hj)) trivial trivial trivial hlen
   simp only [hi, spec_ok]
   obtain ⟨c, hc, hv⟩ := hint.2.2.1
   refine ⟨hint.1, hint.2.1, hint.2.2.2.1,
     fun h30 hs => s1_small_of_interned hs hint (by simpa [HeapSpec.DraftSmall, alloc.vec.Vec.deref] using h30),
     (HeapSpec.valueRep_iff_view hc hv).mpr ?_⟩
-  simpa [HeapSpec.ValueDraftRep, ids, alloc.vec.Vec.deref] using thunksMono hint.1 hts
-
-theorem forall₂_append' {α β : Type} {R : α → β → Prop} {l1 l2 : List α} {t1 t2 : List β}
-    (h1 : List.Forall₂ R l1 t1) (h2 : List.Forall₂ R l2 t2) :
-    List.Forall₂ R (l1 ++ l2) (t1 ++ t2) := by
-  induction h1 with
-  | nil => simpa using h2
-  | cons hr _ ih => exact .cons hr ih
+  simpa [HeapSpec.ValueDraftRep, ids, alloc.vec.Vec.deref] using Lemma.Link.HeapSpec.heapExtends_thunks hint.1 hts
 
 /-- The step of the loops of `append_out`: the thunk of the element `j` of the operand `a`, after
 the thunks `pre` and the first `j` of its own. -/
@@ -65,7 +58,7 @@ theorem append_step {nodes : List ir.program.Node} (heap0 : eval.heap.Heap) (a :
       ∃ heap1 thunks1 j1, r = .cont (heap1, thunks1, j1) ∧ j1.val = j.val + 1 ∧
           Grew nodes heap0 heap1 (2 * j1.val) ∧
           List.Forall₂ (ThunkRep nodes heap1) (ids thunks1) (pre ++ ts.take j1.val) ⦄ := by
-  have hxp : ValueRep nodes heap a.val x := repMono hg.1 hx
+  have hxp : ValueRep nodes heap a.val x := Lemma.Link.HeapSpec.heapExtends_value hg.1 hx
   have hl1 : heap.cells.val.length + 2 < Usize.max := by have := hg.2.2.1; omega
   step with element_spec heap a j x ts hg.2.1 hl1 hxp hts hj as ⟨i1, h1, hg1, ht1⟩
   have hl3 : thunks.val.length < Usize.max := by
@@ -77,7 +70,7 @@ theorem append_step {nodes : List ir.program.Node} (heap0 : eval.heap.Heap) (a :
   refine ⟨_, _, _, rfl, hj', ?_, ?_⟩
   · have := (hg.trans hg1).mono (k := 2 * j.val + 2) (l := 2 * j'.val) (by omega)
     exact this
-  · have hs := forall₂_snoc (thunksMono (h' := h1) hg1.1 hth) ht1
+  · have hs := Lemma.Ir.AbsStep.f2_append_one (Lemma.Link.HeapSpec.heapExtends_thunks (h' := h1) hg1.1 hth) ht1
     have hids : ids c' = ids thunks ++ [i1.val] := by simp [ids, hc']
     rw [hids, hj', List.take_add_one, List.getElem?_eq_getElem hj]
     simpa using hs
@@ -102,7 +95,7 @@ theorem append_out_loop0_spec {nodes : List ir.program.Node} (heap0 : eval.heap.
     by_cases hlt : j < m
     · rw [ite_eq_left hlt]
       have hjm : j.val < ts.length := by scalar_tac
-      rw [slice_index_ok vs 0#usize a hva, bind_ok]
+      rw [Lemma.Link.typ_slice_index vs 0#usize a hva, bind_ok]
       apply spec_mono (append_step heap0 a x ts [] hlen (by simpa using hcap) hx hts hp c j hjm
         hgp hc)
       rintro r ⟨hp1, c1, j1, rfl, hj1, hg1, hc1⟩
@@ -139,7 +132,7 @@ theorem append_out_loop1_spec {nodes : List ir.program.Node} (heap0 : eval.heap.
     by_cases hlt : j < n
     · rw [ite_eq_left hlt]
       have hjm : j.val < ts.length := by scalar_tac
-      rw [slice_index_ok vs 1#usize b hvb, bind_ok]
+      rw [Lemma.Link.typ_slice_index vs 1#usize b hvb, bind_ok]
       apply spec_mono (append_step heap0 b y ts pre hlen hcap hy hts hp c j hjm hgp hc)
       rintro r ⟨hp1, c1, j1, rfl, hj1, hg1, hc1⟩
       refine ⟨⟨?_, hg1, hc1⟩, ?_⟩ <;> simp only <;> omega
@@ -163,7 +156,7 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
       OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (Ir.appendOut xs) ∧
       ∀ o', Ir.appendOut xs = some o' →
         r.2.cells.val.length ≤ heap.cells.val.length + 1 + 2 * o'.listLen ∧
-        (o'.listLen ≤ (Usize.max / 64) → CellsSmall r.2) ⦄ := by
+        (o'.listLen ≤ stepRoom → CellsSmall r.2) ⦄ := by
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, -⟩ := henv
   have hRoom := ListRoom.of_stepRoom hroom hsm
   unfold eval.lists.append_out
@@ -174,10 +167,10 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
     have ha0 : vs.val[0]? = some a := by simp [hvab]
     have hb1 : vs.val[1]? = some b := by simp [hvab]
     simp only [hb, Bool.false_eq_true, ↓reduceIte]
-    rw [slice_index_ok vs 0#usize a ha0]
+    rw [Lemma.Link.typ_slice_index vs 0#usize a ha0]
     simp only [Std.bind_ok]
     step with list_len_spec heap a x hx as ⟨o1, hm1⟩
-    rw [slice_index_ok vs 1#usize b hb1]
+    rw [Lemma.Link.typ_slice_index vs 1#usize b hb1]
     simp only [Std.bind_ok]
     step with list_len_spec heap b y hy as ⟨o2, hm2⟩
     cases o1 with
@@ -209,14 +202,14 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
           | some ty =>
             rw [hya] at hm2
             simp only
-            have hlx : tx.length ≤ (Usize.max / 64) := hRoom.asList_len hx hxa
-            have hly : ty.length ≤ (Usize.max / 64) := hRoom.asList_len hy hya
+            have hlx : tx.length ≤ stepRoom := hRoom.asList_len hx hxa
+            have hly : ty.length ≤ stepRoom := hRoom.asList_len hy hya
             have xroom := hRoom.traversal hx hxa
             have yroom := hRoom.traversal hy hya
             step with append_out_loop0_spec heap vs m a ha0 x tx (by omega) (by omega) hx hxa hm1
               hwf as ⟨heap1, t1, hg1, ht1⟩
             step with append_out_loop1_spec heap1 vs n b hb1 y ty tx
-              (by have := hg1.2.2.1; omega) (by omega) (repMono hg1.1 hy) hya hm2 hg1.2.1 t1 ht1
+              (by have := hg1.2.2.1; omega) (by omega) (Lemma.Link.HeapSpec.heapExtends_value hg1.1 hy) hya hm2 hg1.2.1 t1 ht1
               as ⟨heap2, t2, hg2, ht2⟩
             have hlen3 : heap2.cells.val.length + 2 ≤ Usize.max := by
               have := hg1.2.2.1; have := hg2.2.2.1; omega
@@ -258,10 +251,5 @@ theorem append_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
       | [_], _ => simp [Ir.appendOut] at h
       | [_, _], h => exact absurd rfl h
       | _ :: _ :: _ :: _, _ => simp [Ir.appendOut] at h
-
-theorem pure_appendOut : Pure.appendOut := by
-  intro ctx heap c vs xs henv hvs
-  obtain ⟨⟨r, heap'⟩, hr, hext, hw, hrep, -⟩ := spec_imp_exists (append_out_char ctx heap c vs xs henv hvs)
-  exact ⟨r, heap', hr, hext, hw, hrep⟩
 
 end Lemma.Link.Lists

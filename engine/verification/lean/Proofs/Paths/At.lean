@@ -82,9 +82,9 @@ theorem at_loop_spec (E : PEnv nodes ctx heap c) (root : Usize) (key : Key)
         have := held_length_le (L := heap.cells.val.length) hnd (by
           intro x hx
           rcases List.mem_cons.mp hx with rfl | hx
-          · exact pathRep_lt a1
+          · exact Lemma.Link.PathRep.lt a1
           · obtain ⟨kx, hkx⟩ := I'.rep x hx
-            exact pathRep_lt hkx)
+            exact Lemma.Link.PathRep.lt hkx)
         have hc := heap.cells.property
         simp only [List.length_cons] at this
         scalar_tac

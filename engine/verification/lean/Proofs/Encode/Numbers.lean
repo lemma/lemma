@@ -1,6 +1,7 @@
 module
 public import Proofs.Math.LinkExact
 public import Specification.Link.Functions
+public import Proofs.CommonRust
 
 /-! The numbers of the Rust data that stand for the numbers of the Lean data: every number that
 fits has a valid representation, every `Vec` of a list that is short enough exists, and the
@@ -63,10 +64,6 @@ theorem length_le_max {α : Type} {l : List α} (h : l.length < nameLimit) : l.l
   simp only [nameLimit] at h
   scalar_tac
 
-theorem exists_vec {α : Type} (l : List α) (h : l.length < nameLimit) :
-    ∃ v : alloc.vec.Vec α, v.val = l :=
-  ⟨mkVec l (length_le_max h), mkVec_val _ _⟩
-
 theorem lt_base_pow {n k : ℕ} (hn : Nat.size n ≤ 32 * k) : n < base ^ k := by
   have h1 : n < 2 ^ Nat.size n := Nat.lt_size_self n
   have h2 : 2 ^ Nat.size n ≤ 2 ^ (32 * k) := Nat.pow_le_pow_right (by norm_num) hn
@@ -85,11 +82,6 @@ theorem exists_natural_limbs (n k : ℕ) (hk : k ≤ Usize.max) (hn : Nat.size n
     have := hl.length_le (k := k) (hnl ▸ hlt)
     omega
   exact ⟨⟨mkVec l hlen⟩, by simpa [Natural.Wf] using hl, by simpa [Natural.value] using hnl⟩
-
-/-- A natural number of at most 32768 bits has limbs without a zero at their end. -/
-theorem exists_natural (n : ℕ) (hn : Nat.size n ≤ 32768) :
-    ∃ a : math.naturals.Natural, Natural.Wf a ∧ Natural.value a = n :=
-  exists_natural_limbs n 1024 (by scalar_tac) hn
 
 /-- A number whose numerator and denominator have at most `32 * k` bits, for a `k` below
 `nameLimit`, has a well formed representation. -/
@@ -160,13 +152,6 @@ theorem usize_max_word : Usize.max = wordLimit - 1 := by
   rw [Usize.max_def]
   simp [Usize.numBits, UScalarTy.numBits, wordLimit]
 
-theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  rw [usize_max_word, wordLimit, (hp : System.Platform.numBits = 64)]
-
-theorem numBitLimit_native (hp : Platform64) : numBitLimit = 32 * nameLimit := by
-  rw [numBitLimit, wordLimit, (hp : System.Platform.numBits = 64)]
-  norm_num [nameLimit]
-
 /-- The largest possible numerator and denominator each fit their target vector. -/
 theorem exists_rational_sized {q : ℚ} (h : NumSized q) :
     ∃ r : math.rationals.Rational, Rational.Wf r ∧ Rational.toQ r = q := by
@@ -187,20 +172,5 @@ theorem ratOf_spec {q : ℚ} (h : NumSized q) :
   unfold ratOf
   simp only [exists_rational_sized h, _root_.dite_true]
   exact (exists_rational_sized h).choose_spec
-
-/-- Every number that fits has a valid representation. -/
-theorem exists_rational {q : ℚ} (hq : Fits q) :
-    ∃ r : math.rationals.Rational, Rational.Valid r ∧ Rational.toQ r = q := by
-  obtain ⟨hn, hd⟩ := (inLimit_iff_fits q).mpr hq
-  obtain ⟨r, hr, hv⟩ := exists_rational_wf (q := q) (k := 1024) (by scalar_tac) hn hd
-  exact ⟨r, Rational.valid_iff.mpr ⟨hr, by rw [hv]; exact hq⟩, hv⟩
-
-theorem exists_natRep {n : ℕ} (h : n < nameLimit) : ∃ u : Usize, NatRep u n :=
-  ⟨UScalar.ofNatCore n (by simp only [nameLimit] at h; scalar_tac), by simp [NatRep]; exact h⟩
-
-theorem exists_intRep {z : ℤ} (h : Exponent z) : ∃ i : I64, IntRep i z := by
-  have h1 : -2147483648 < z := by simpa [Exponent, exponentLimit] using h.1
-  have h2 : z < 2147483648 := by simpa [Exponent, exponentLimit] using h.2
-  exact ⟨IScalar.ofInt z (by scalar_tac), by simp [IntRep]; exact h⟩
 
 end Lemma.Link.Encode

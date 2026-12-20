@@ -1,7 +1,7 @@
 //! Request binding and response presentation shared by command-line clients.
 use anyhow::{anyhow, bail, ensure, Result};
+use lemma_engine::DecimalNumber;
 use lemma_engine::{parsing::PrimitiveKind, Data, InputKind, InputValue, Plan};
-use rust_decimal::Decimal;
 use serde_json::Value;
 
 pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> {
@@ -133,7 +133,7 @@ fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
     let raw = text.trim();
     Ok(match kind {
         PrimitiveKind::Text => text.into(),
-        PrimitiveKind::Number => Decimal::from_str_exact(raw)?.into(),
+        PrimitiveKind::Number => raw.parse::<DecimalNumber>()?.into(),
         PrimitiveKind::Boolean => raw.parse::<bool>()?.into(),
         PrimitiveKind::Time => InputValue::Time(raw.into()),
         PrimitiveKind::Date => InputValue::Date(raw.into()),
@@ -141,13 +141,13 @@ fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
             let (magnitude, unit) = raw
                 .split_once(char::is_whitespace)
                 .ok_or_else(|| anyhow!("expected a measure unit"))?;
-            InputValue::Amount(Decimal::from_str_exact(magnitude)?, unit.trim().into())
+            InputValue::Amount(magnitude.parse::<DecimalNumber>()?, unit.trim().into())
         }
         PrimitiveKind::Ratio => {
             if let Some(value) = raw.strip_suffix("%%") {
-                InputValue::Permille(Decimal::from_str_exact(value)?)
+                InputValue::Permille(value.parse::<DecimalNumber>()?)
             } else if let Some(value) = raw.strip_suffix('%') {
-                InputValue::Percent(Decimal::from_str_exact(value)?)
+                InputValue::Percent(value.parse::<DecimalNumber>()?)
             } else {
                 bail!("expected a ratio");
             }

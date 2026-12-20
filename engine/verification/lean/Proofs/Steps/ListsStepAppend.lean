@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.ListsStepGather
+public import Proofs.CommonRust
 
 /-! `StepRefines.listAppend`. -/
 
@@ -33,33 +34,6 @@ theorem stepAt_of_body {fam : Expr → Prop}
   stepAt_of_body_prem fun ctx heap c memo es place π hE hpl hfam _ =>
     h ctx heap c memo es place π hE hpl hfam
 
-theorem gets_det_ext {M M' : Memo} (hA : M.Agree M') {ps : List Place} {os os' : List Outcome}
-    (h : Gets M ps os) (h' : Gets M' ps os') : os = os' := Gets.det hA h h'
-
-theorem gets_defd {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ r ∈ ps, M r ≠ none := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | cons hm hr ih =>
-    rename_i π ps o os
-    intro r hr'
-    rcases List.mem_cons.mp hr' with rfl | hr'
-    · rw [hm]; simp
-    · exact ih r hr'
-
-theorem gets_of_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some v) {ps : List Place}
-    {os : List Outcome} (h : Gets M' ps os) (hall : ∀ r ∈ ps, M r ≠ none) : Gets M ps os := by
-  induction h with
-  | nil => exact .nil
-  | cons hm hr ih =>
-    rename_i π ps o os
-    obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp (hall π (by simp))
-    have h1 := hext π v hv
-    rw [hm] at h1
-    have := Option.some.inj h1
-    subst this
-    exact .cons hv (ih (fun r hr' => hall r (by simp [hr'])))
-
 theorem stepAt_listAppend (hG : Helper.gather) :
     StepRefines.listAppend := by
   apply stepAt_of_body_prem
@@ -69,7 +43,7 @@ theorem stepAt_listAppend (hG : Helper.gather) :
     obtain ⟨Φ, e⟩ := π
     cases e <;> simp only [Fam.listAppend] at hfam <;> exact trivial
   have hlenok : ∀ (rs' : List Place) (o' : Outcome), Step c (Memo.ofEntries es) π rs' o' →
-      o'.listLen ≤ (Usize.max / 64) := by
+      o'.listLen ≤ stepRoom := by
     intro rs' o' hst
     exact (hP.cost rs' o' hst).2 hrows
   obtain ⟨Φ, e⟩ := π
@@ -82,7 +56,7 @@ theorem stepAt_listAppend (hG : Helper.gather) :
     rename_i es' t hn hes ht
     rw [step_eq_list hn]
     have hroomE := listRoom_of_env hE
-    have hlen_es : es'.val.length ≤ (Usize.max / 64) := by
+    have hlen_es : es'.val.length ≤ stepRoom := by
       have h1 := hlenok _ _
         (Step.list (c := c) (M := Memo.ofEntries es) (Φ := Φ) (es := xs) (ty := ty))
       have h2 := hes.length_eq
@@ -153,7 +127,7 @@ theorem stepAt_listAppend (hG : Helper.gather) :
             obtain ⟨pre, post, h1, h2, h3⟩ := hn' πq hπq
             exfalso
             have : πq ∈ [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by rw [h1]; simp
-            exact gets_defd hgets πq this h2
+            exact Lemma.Ir.Gets.in_memo hgets πq this h2
       · rintro ⟨M', rs', o', hext, hstep⟩
         obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
         exact ⟨s0, h0, hr0⟩
@@ -169,15 +143,15 @@ theorem stepAt_listAppend (hG : Helper.gather) :
       · rintro ⟨rs, o, hstep⟩
         cases hstep with
         | append hgets' hstr =>
-          have := gets_det_ext (Memo.agree_self _) hgets hgets'
+          have := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets hgets'
           subst this
           rw [hnone] at hstr; cases hstr
       · rintro ⟨M', rs', o', hext, hstep⟩
         exfalso
         cases hstep with
         | append hgets' hstr =>
-          have h1 := gets_of_ext hext hgets' (gets_defd hgets)
-          have h2 := gets_det_ext (Memo.agree_self _) hgets h1
+          have h1 := lb_gets_of_ext hext hgets' (Lemma.Ir.Gets.in_memo hgets)
+          have h2 := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets h1
           subst h2
           rw [hnone] at hstr; cases hstr
 

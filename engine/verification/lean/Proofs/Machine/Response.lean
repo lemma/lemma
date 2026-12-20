@@ -39,7 +39,7 @@ theorem root_lookup {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   rw [hD] at other
   cases other
   obtain ⟨defs,-,root,-⟩ := rep.1
-  obtain ⟨d,hd,dr⟩ := forall₂_get? defs _ _ hD
+  obtain ⟨d,hd,dr⟩ := scan_forall₂_get? defs _ _ hD
   obtain ⟨pos,call,found⟩ := spec_imp_exists
     (TableSpec.member_index_find wf.2.2.2.2 ctx.program.root label)
   rw [root.1,hd] at found
@@ -59,7 +59,7 @@ theorem root_lookup {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     obtain ⟨m,atMember,first⟩ := TableSpec.find?_of_findIdx? (k := i.val) found.symm
     let π : Place := ⟨c.rootInstance.frame m.label,m.expr⟩
     have rootPlace : c.RootPlace π := ⟨D,m,hD,List.mem_of_getElem? atMember,rfl⟩
-    obtain ⟨place,atPlace,pr⟩ := forall₂_get? places i.val π
+    obtain ⟨place,atPlace,pr⟩ := scan_forall₂_get? places i.val π
       (by simp [memberPlaces,List.getElem?_map,atMember,π,Ctx.rootInstance])
     obtain ⟨o,lookup,absent,hit⟩ := spec_imp_exists (index_of_spec wf.1.1 wf.2.2.1 mem pr)
     cases o with

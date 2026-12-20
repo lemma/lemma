@@ -3,7 +3,7 @@ module
 public import Proofs.Query.SizeSearchTree
 public import Proofs.QueryLateMade
 
-/-! **The nodes of a search are runs of the rule** (`nodes_le_runs`): what the search tries at a place is
+/-! **The nodes of a search are runs of the rule**: what the search tries at a place is
 what `World.Tries` says, so each node of its tree is another run (`RuleRun`) of the rule of the place. The
 search is of a round of `must` or of `query`, and the runs are of the world that they follow (`Seen`). -/
 
@@ -360,21 +360,12 @@ theorem node_inj (P : SearchAt w A look heap ps R place π mode fixedR F) :
       obtain ⟨⟨-, ho, -⟩, h⟩ := h
       obtain ⟨-, hps, hws, -⟩ := kindOf_branch k1
       have hn : w1.Nodup := by
-        obtain ⟨r, -, hrep⟩ := forall₂_mem_right' P.reps.2 hps
+        obtain ⟨r, -, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem P.reps.2 hps
         simp only at hws
         rw [hws]
         exact witnesses_nodup P.env.wf.2.2.1 hrep (P.recs _ hps) _ _
       have hi : i1 = i2 := (List.Nodup.getElem_inj_iff hn).mp ho
       subst hi
       rw [ih hs _ r1 r2 h]
-
-/-- **The nodes of a search are at most the runs of its rule.** -/
-theorem nodes_le_runs (P : SearchAt w A look heap ps R place π mode fixedR F)
-    (hS : Searched w w₀ A S π (modeOf' mode) ps F)
-    (hf : {es | RuleRun w₀ A S π (F.map unread) es}.Finite) :
-    nodeCount P.loop ≤ {es | RuleRun w₀ A S π (F.map unread) es}.ncard := by
-  refine Set.ncard_le_ncard_of_injOn (nodeRun' F) (fun gs hg => node_run P hS gs hg.1) ?_ hf
-  intro gs hg hs hh h
-  exact node_inj P gs hs [] hg.1 hh.1 (List.append_cancel_left h)
 
 end Lemma.Size

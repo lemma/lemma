@@ -39,15 +39,6 @@ theorem placeTable_len_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
   rw [spec_ok, alloc.vec.Vec.len_val]
   exact h.1.length_eq
 
-/-- `PlaceTable::is_empty`: whether the table has no place. -/
-theorem placeTable_is_empty_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {t : eval.query.table.PlaceTable} {ps : List Place} (h : PlaceTableRep nodes heap t ps) :
-    eval.query.table.PlaceTable.is_empty t ⦃ b => b = ps.isEmpty ⦄ := by
-  unfold eval.query.table.PlaceTable.is_empty alloc.vec.Vec.is_empty
-  rw [spec_ok]
-  have := h.1.length_eq
-  cases ps <;> simp_all [alloc.vec.Vec.length]
-
 /-- `PlaceTable::place`: the place of an id. -/
 theorem placeTable_place_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {t : eval.query.table.PlaceTable} {ps : List Place} (h : PlaceTableRep nodes heap t ps)
@@ -55,7 +46,7 @@ theorem placeTable_place_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     eval.query.table.PlaceTable.place t id ⦃ p => PlaceRep nodes heap p π ∧
       t.places.val[id.val]? = some p ⦄ := by
   unfold eval.query.table.PlaceTable.place
-  obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right h.1 hπ
+  obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' h.1 hπ
   rw [vec_index_ok hp, spec_ok]
   exact ⟨hpr, hp⟩
 
@@ -88,16 +79,6 @@ theorem placeTable_set_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
   · simp only [alloc.vec.Vec.set_val_eq]
 
 /-! ## Finding and adding a place -/
-
-/-- Two Rust places that stand for places of the Lean are the same exactly when those are. -/
-theorem placeRep_eq {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {p : eval.outcome.Place} {π π' : Place} (h : PlaceRep nodes heap p π)
-    (h' : PlaceRep nodes heap p π') : π = π' := by
-  obtain ⟨Φ, e⟩ := π
-  obtain ⟨Φ', e'⟩ := π'
-  have := Lists.frameFun h.1 _ h'.1
-  have := Lists.exprFun h.2 _ h'.2
-  simp_all
 
 theorem place_ext {p q : eval.outcome.Place} (hf : p.frame.val = q.frame.val)
     (he : p.expr.val = q.expr.val) : p = q := by
@@ -143,8 +124,8 @@ theorem placeTable_id_of_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     obtain ⟨-, p', hp', hpf, hpe⟩ := h6 _ _ _ _ hk
     have hpp : p' = p := place_ext hpf hpe
     subst hpp
-    obtain ⟨π', hπ', hrep⟩ := Lists.forall₂_getElem?_left h1 hp'
-    have hππ : π' = π := placeRep_eq hrep hp
+    obtain ⟨π', hπ', hrep⟩ := Lemma.Ir.forall₂_getElem? h1 hp'
+    have hππ : π' = π := Lemma.Link.Lists.placeFun hrep hp
     subst hππ
     refine ⟨⟨fun h => absurd h (by simp), fun h => absurd (List.mem_of_getElem? hπ') h⟩, ?_⟩
     intro j hj
@@ -153,7 +134,7 @@ theorem placeTable_id_of_spec {nodes : List ir.program.Node} {heap : eval.heap.H
   | none =>
     refine ⟨⟨fun _ hm => ?_, fun _ => rfl⟩, fun i hi => by cases hi⟩
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hm
-    obtain ⟨p', hp', hrep⟩ := Lists.forall₂_getElem?_right h1 hk
+    obtain ⟨p', hp', hrep⟩ := Lemma.Link.forall₂_getElem?' h1 hk
     obtain ⟨hf, he⟩ := Machine.placeRep_inj hn hw hrep hp
     have := h5 k p' hp'
     rw [hf, he, ← hr'] at this
@@ -220,8 +201,8 @@ theorem placeTable_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         obtain ⟨-, p', hp', hpf, hpe⟩ := h6 _ _ _ _ hk
         have hpp : p' = p := place_ext hpf hpe
         subst hpp
-        obtain ⟨π', hπ', hrep⟩ := Lists.forall₂_getElem?_left h1 hp'
-        exact absurd (placeRep_eq hrep hp ▸ List.mem_of_getElem? hπ') hnot
+        obtain ⟨π', hπ', hrep⟩ := Lemma.Ir.forall₂_getElem? h1 hp'
+        exact absurd (Lemma.Link.Lists.placeFun hrep hp ▸ List.mem_of_getElem? hπ') hnot
     have hlv : (alloc.vec.Vec.len t.places).val = t.places.val.length := alloc.vec.Vec.len_val _
     have hz : (0#usize : Usize).val = 0 := by simp
     have hg : ∀ a b c, keyGet kt a b c = (keyGet t.index a b c).or

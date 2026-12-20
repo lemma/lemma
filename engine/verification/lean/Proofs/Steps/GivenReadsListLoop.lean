@@ -64,7 +64,7 @@ theorem gvr_loop_partial {α β : Type} (measure : α → Nat) (inv : α → Pro
   | _ n ih =>
     intro x hx hinv y hy
     unfold loop at hy
-    obtain ⟨cf, hcf, hrest⟩ := gvr_bind_ok_inv hy
+    obtain ⟨cf, hcf, hrest⟩ := s1_bind_ok_inv hy
     have hb := hBody x hinv cf hcf
     cases cf with
     | done z =>
@@ -92,9 +92,9 @@ theorem gvr_list_call (hElem : Helper.readsElem)
       (fun u hk => eval.given.reads_elem ctx hk memo known s e u) ids xs := by
   intro k u x hk hu hx hreq hext hwf hcs hroom
   obtain ⟨hstep, hnm, hkn, n, hn, hnsum, hb⟩ := hK k x hx
-  have hE' := gvr_stepEnv_ext hE hext hwf
+  have hE' := ga_stepEnv_ext hE hext hwf
   exact ⟨_, hb, hElem ctx hk c memo es known s e u Φ I l Tm E x n hE' hPd hSz hMem
-    (gvr_supRep_ext hext hS) hel (gv_reqValRep_ext hext hreq) hdim hstep hnm
+    (ga_supRep_ext hext hS) hel (gv_reqValRep_ext hext hreq) hdim hstep hnm
     (gv_knownRep_ext hext hkn) (gv_knownReads_ext hext hn) hnsum hroom hcs⟩
 
 /-- The supplied member of a list type that `reads_top` reads the items of. -/
@@ -155,7 +155,7 @@ theorem gvr_hist_stable
     | some x => exact ⟨x, rfl⟩
   rw [hxs] at hg
   exact gv_reads_elem_stable ctx ht ht' hh c memo memo' es es' known s e u Φ I l (.list E) E x r o
-    (gvr_stepEnv_ext hE hx hwf) hSz hMem (gvr_supRep_ext hx hS) hel (gv_reqValRep_ext hx hg) hdimE
+    (ga_stepEnv_ext hE hx hwf) hSz hMem (ga_supRep_ext hx hS) hel (gv_reqValRep_ext hx hg) hdimE
     hrun hx' hE' hpre
 
 /-- The second pass over the items of a list, in a heap where each of them gives `Done` and leaves
@@ -194,7 +194,7 @@ theorem gvr_second_pass {ctx : eval.context.Ctx} {memo : eval.outcome.Memo}
     · have hcmp : j1 < alloc.vec.Vec.len items := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte]
       have hx : items.val[j1.val]? = some items.val[j1.val] := List.getElem?_eq_getElem hlt
-      rw [gv_index_ok hx]
+      rw [Lemma.Link.HeapSpec.vec_index_ok hx]
       simp only [bind_ok]
       obtain ⟨r, o, hF⟩ := hitem j1.val _ hx
       obtain ⟨hr1, hr2, hr3⟩ := hstep j1.val _ rd1 os1 r o hx hI1 hF
@@ -272,7 +272,7 @@ theorem gvr_second_pass_all (hElem : Helper.readsElem)
     exact this
   have hitl : items.val.length = xs.length := by
     have := hit.length_eq; simpa [ids] using this
-  have hE1 := gvr_stepEnv_ext hE hext1 hwf1
+  have hE1 := ga_stepEnv_ext hE hext1 hwf1
   have hitem : ∀ (t : Nat) (u : Usize), items.val[t]? = some u →
       ∃ (r : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
         eval.given.reads_elem ctx hk memo known
@@ -316,7 +316,7 @@ theorem gvr_second_pass_all (hElem : Helper.readsElem)
     have hb1 := sum_take_succ hb
     have hb2 := sum_take_le bs (t + 1)
     have hd : DoneRep ctx.program.exprs.nodes.val hk r o r' o' :=
-      ⟨Lists.placesMono hx0 hd0.1, Lists.outcomeMono hx0 hd0.2⟩
+      ⟨Lists.placesMono hx0 hd0.1, Lemma.Link.HeapSpec.heapExtends_outcome hx0 hd0.2⟩
     have hitems2 := gvr_items_snoc hitems (hsup r' o' hd0)
     have hT2 : xs.take (t + 1) = xs.take t ++ [xt] := by rw [List.take_add_one, hxt]; rfl
     have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
@@ -357,7 +357,7 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     {bs : List Nat} (hK : SeqKnown ctx heap c es I l E known bs xs)
     (hbs : bs.sum ≤ Usize.max)
     (htot2 : ReadRoom heap (topCells (.list xs)))
-    (hn : xs.length ≤ Usize.max / 64)
+    (hn : xs.length ≤ stepRoom)
     (hcs : CellsSmall heap) (st : eval.outcome.Stepped) (heap' : eval.heap.Heap)
     (hrun : eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
       ctx.request.entries ctx.request.first heap memo known f i d lb e items e 0#usize = .ok (st, heap')) :
@@ -396,9 +396,9 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     · have hcmp : j < alloc.vec.Vec.len items := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte] at hr
       have hx : items.val[j.val]? = some items.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [gv_index_ok hx] at hr
+      rw [Lemma.Link.HeapSpec.vec_index_ok hx] at hr
       simp only [bind_ok] at hr
-      obtain ⟨⟨s1, h1⟩, hF, hrest⟩ := gvr_bind_ok_inv hr
+      obtain ⟨⟨s1, h1⟩, hF, hrest⟩ := s1_bind_ok_inv hr
       simp only [uncurry] at hrest
       have hjx : j.val < xs.length := by omega
       obtain ⟨xj, hxj⟩ : ∃ xj, xs[j.val]? = some xj := ⟨_, List.getElem?_eq_getElem hjx⟩

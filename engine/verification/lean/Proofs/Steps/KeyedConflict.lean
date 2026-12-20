@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedGroups
+public import Proofs.CommonRust
 
 /-! The first two loops of `conflict_rows` of `engine/src/core/eval/keyed.rs`: the rows whose parts all
 match some scalar are kept, and the places that are a range in some kept key of a length are marked
@@ -604,10 +605,6 @@ theorem kd_gk_mem {α : Type} {ks : List α} {κ : α} {g : Nat} :
 theorem kd_gk_nodup {α : Type} (ks : List α) (κ : α) : (kdGk ks κ).Nodup :=
   (List.nodup_range).filter _
 
-theorem kd_gk_lt {α : Type} {ks : List α} {κ : α} :
-    (kdGk ks κ).Pairwise (· < ·) :=
-  (List.pairwise_lt_range).filter _
-
 theorem kd_chain_mem {α : Type} {ks : List α} {κ : α} {g : Nat} :
     g ∈ kdChain ks κ ↔ g ∈ kdGk ks κ := by
   unfold kdChain
@@ -989,11 +986,6 @@ theorem kd_groupsInv_after {nodes : List ir.program.Node} {heap : eval.heap.Heap
         have hne1 : (hd == ks.length) = false := by simp [hdn]
         simp [kdSucc, List.idxOf_cons, hne1]
 
-theorem kd_one_id_spec (a : Usize) : eval.copies.one_id a ⦃ v => v.val = [a] ⦄ := by
-  unfold eval.copies.one_id alloc.vec.Vec.with_capacity
-  step as ⟨v, hv⟩
-  simpa [alloc.vec.Vec.new] using hv
-
 /-- The second loop of `conflict_rows`: the kept rows in groups, each of the rows with the same
 values as its first member at the places that are not marked, the first members of two groups
 never so. -/
@@ -1039,7 +1031,7 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
         rw [← hKl]; simpa [alloc.vec.Vec.len_val] using hlt
       simp only [hlt, ↓reduceIte]
       have hiK : i.val < kept.val.length := by omega
-      rw [kd_vec_index kept i hiK, bind_ok]
+      rw [Lemma.Link.Meas.vindex_eq kept i hiK, bind_ok]
       have hxK : kept.val[i.val].val = K[i.val] := by simp [K]
       have hxk : KdKept rl kept.val[i.val].val := hKk _ (by rw [hxK]; exact List.getElem_mem _)
       have hxn : kept.val[i.val].val < rows.val.length := by rw [hn]; exact hxk.1
@@ -1157,7 +1149,7 @@ theorem kd_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
           rw [← kd_hash_congr heap _ key s' nodes kv xs hkey hs' hsame]
           exact hh
         simp only
-        step with kd_one_id_spec kept.val[i.val] as ⟨v, hv⟩
+        step with Lemma.Link.s1_one_id kept.val[i.val] as ⟨v, hv⟩
         have hGm : groups.val.length < Usize.max := by
           have := H.le; omega
         step as ⟨groups2, hgroups2⟩

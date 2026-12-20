@@ -12,21 +12,6 @@ namespace Lemma.Link
 
 open Classical
 
-/-- The statement of `Typer.Combine` from the relation of the result. -/
-theorem typ_combine_of_optRep {o : Option ir.syntax.Ty} {x : Option Ty}
-    (h : OptRep TyRep o x) :
-    match o with
-    | some t => ∃ T, TyRep t T ∧ x = some T
-    | none => x = none := by
-  cases o with
-  | none => cases x with
-    | none => rfl
-    | some T => exact absurd h (by simp [OptRep])
-  | some t =>
-    cases x with
-    | none => simp [OptRep] at h
-    | some T => exact ⟨T, h, rfl⟩
-
 theorem typ_len_lt_bits {n : Nat} (h : n ≤ Usize.max) : n < 2 ^ Lemma.Ir.bits := by
   rw [Usize.max] at h
   have h1 : n < 2 ^ Usize.numBits := by
@@ -75,11 +60,11 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
   unfold plan.typing.forms.Typer.combine
   cases he with
   | boolean hn =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact ⟨_, rfl, by simp [Typing.comb, OptRep, TyRep, ElemRep]⟩
   | @number _ _ q hn hv hq hs =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨b, hf, hb⟩ := hR _ hv
     simp only [plan.typing.forms.number_fits, hf, bind_ok]
@@ -97,9 +82,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       refine ⟨none, by simp, ?_⟩
       simp [Typing.comb, hF, OptRep]
   | @text i v ps hn hp =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := typ_spec_ok (typ_valid_points (alloc.vec.Vec.deref v))
+    obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (typ_valid_points (alloc.vec.Vec.deref v))
     rw [hb]
     simp only [bind_ok]
     have hlt : ps.length < 2 ^ Lemma.Ir.bits := by
@@ -120,19 +105,19 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
         intro h; apply hbt; apply hbi.mpr; rw [hvp]; exact h
       simp [Typing.comb, this, OptRep]
   | @givenNone i u l hn hl =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     have := typ_given_type N self (bs := bs) (fb := none) hI hD hl hk
       (by simpa [Expr.parts] using hlen)
     simpa [core.option.Option.is_some] using this
   | @givenSome i u j l e hn hl he' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     have := typ_given_type N self (bs := bs) (fb := some e) hI hD hl hk
       (by simpa [Expr.parts] using hlen)
     simpa [core.option.Option.is_some] using this
   | self hn =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨v, hv, hvr⟩ := N.single _ _ hD
     rw [hv]
@@ -154,19 +139,19 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       · exact absurd (hbi.mpr hh) hbt
       · trivial
   | @«name» i u l hn hl =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     simp only [Typing.comb]
     exact typ_declared_type N self hI hD hl
   | @binder i u k hn hk' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     have := typ_binder N self scope u bs hs
     have hku : u.val = k := hk'.1
     rw [hku] at this
     simpa [Typing.comb] using this
   | @project i j u ds t x l s ty hn hx hl hs' ht =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -174,19 +159,19 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_project_type N self hI hD hl r1 ht hs'
   | @apply i d n args dl nl ars hn hd hn' ha =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact typ_apply_type N self hI hD hd ha hk (by simpa [Expr.parts] using hlen)
   | @unit i fs fl hn hf =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact typ_unit_type N self hI hD hf hk (by simpa [Expr.parts] using hlen)
   | @prim i o v es hn he' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact typ_prim_type N self hI hD o he' hk (by simpa [Expr.parts] using hlen)
   | @range i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -195,7 +180,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_range]
     exact typ_range_type N r0 r1
   | @lower i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -204,7 +189,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_lower]
     exact typ_lower_type N r1
   | @upper i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -213,7 +198,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_upper]
     exact typ_lower_type N r1
   | @member i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -222,9 +207,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_member]
     exact typ_member_type N r0 r1
   | @and i v es hn he' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := typ_spec_ok (typ_all_boolean hk)
+    obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (typ_all_boolean hk)
     rw [hb]
     simp only [bind_ok]
     by_cases hbt : b = true
@@ -241,9 +226,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       · exact absurd (hbi.mpr hh) hbt
       · trivial
   | @or i v es hn he' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := typ_spec_ok (typ_all_boolean hk)
+    obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (typ_all_boolean hk)
     rw [hb]
     simp only [bind_ok]
     by_cases hbt : b = true
@@ -260,7 +245,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       · exact absurd (hbi.mpr hh) hbt
       · trivial
   | @choose i d bs' t x bl ty hn hd hb ht =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     have hfl : ∀ l : List (Expr × Expr), (l.flatMap fun b => [b.1, b.2]).length = 2 * l.length := by
       intro l; induction l with
@@ -268,15 +253,15 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       | cons a t ih => simp [List.flatMap_cons, ih]; omega
     exact typ_choose_type N self hI hD ht hb hk (by simpa [Expr.parts, hfl, add_comm] using hlen)
   | @violate i g v t gl es ty hn hg he' ht =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact typ_violate_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
   | @list i v t es ty hn he' ht =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact typ_list_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
   | @append i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -285,7 +270,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [Typing.comb]
     exact typ_append_type N self hI hD r0 r1
   | @map i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -293,7 +278,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_map_type N self hI hD r0 r1
   | @filter i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -305,7 +290,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     convert hor using 4
     rfl
   | @find i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -317,7 +302,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     convert hor using 4
     rfl
   | @any i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -329,7 +314,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     convert hor using 4
     rfl
   | @all i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -341,7 +326,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     convert hor using 4
     rfl
   | @sort i a b x y d hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -349,7 +334,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_sort_type N self hI hD r0 r1
   | @sum i a b x y t ty hn hx hy ht =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -357,7 +342,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_sum_type N self hI hD ht r0 r1
   | @product i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -365,7 +350,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_product_type N self hI hD r0 r1
   | @top i a b x y hn hx hy =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
@@ -373,7 +358,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     exact typ_top_type N self hI hD r0 r1
   | @first i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -382,7 +367,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [Typing.comb]
     exact typ_first_type N self hI hD r1
   | @last i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -391,7 +376,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [Typing.comb]
     exact typ_first_type N self hI hD r1
   | @unique i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -400,7 +385,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_unique]
     exact typ_unique_type N self hI hD r1 false
   | @index i a x hn hx =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
@@ -409,7 +394,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [comb_index]
     exact typ_unique_type N self hI hD r1 true
   | @lookup i t v x es hn hx he' =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, tl, rfl⟩ : ∃ K tl, ks = K :: tl := by
       cases ks with
@@ -417,7 +402,7 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       | cons a b => exact ⟨a, b, rfl⟩
     exact typ_lookup_type N self hI hD hk
   | @sizeOf i m u ml ul hn hm hu =>
-    rw [typ_vec_index _ _ _ hn]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact ⟨none, rfl, by simp [Typing.comb, OptRep]⟩
 

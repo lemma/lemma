@@ -951,9 +951,6 @@ def KdLoopInv (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     spans.val.map (·.map (·.val)) = ks.map kdSpanOf ∧
     KdPlacesOk rl (kdKeptUpto rl i) (v2.val.map kdPv) kt1 i
 
-theorem kd_kept_of_shapes {rl : List (Instance × List Value)} {i : Nat} (hi : i < rl.length)
-    (h : ∀ v ∈ kdKeyOf rl i, kdShapeOf v ≠ .never) : KdKept rl i := ⟨hi, h⟩
-
 theorem kd_members_lt {gs : List (List Nat)} {K : List Nat} {n : Nat} (hp : gs.flatten.Perm K)
     (hK : ∀ m ∈ K, m < n) : ∀ l ∈ gs, ∀ m ∈ l, m < n :=
   fun l hl m hm => hK m (hp.subset (List.mem_flatten.mpr ⟨l, hl, hm⟩))

@@ -172,7 +172,7 @@ fn custom_measure_range_overlay_vetoes_endpoint() {
 fn custom_measure_range_overlay_vetoes_width() {
     use lemma_engine::InputValue::Amount;
     let code = cargo_mass_shipment_ok();
-    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(1.into(),"tonne".into())..Amount(rust_decimal::Decimal::new(11,1),"tonne".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(1.into(),"tonne".into())..Amount(rust_decimal::Decimal::new(11,1).into(),"tonne".into())}).expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].path, "shipment");

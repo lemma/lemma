@@ -210,7 +210,7 @@ theorem p8e_mayRead {w₁ w₂ : World} {O₂ : Key → Prop} {A : Annotations} 
     obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel Ψ hΦ) hj hF
     obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
     rw [hH.sim.prog] at hk'
-    obtain ⟨r', hr'', hpr⟩ := forall₂_mem_left hf hρ
+    obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hρ
     exact ⟨r', hpr, .keyPlace hx h₁' hp' hEF hFo hk' hr''⟩
   | .supplied hb hD hm hr hsh hf hu hρ =>
     absurd hfl (p8e_supplied_not_flows hb)

@@ -78,7 +78,7 @@ end
 /-- `World::add_way` keeps the world, with one more way. -/
 theorem At.ways (A : At nodes c (wide c) R E id.val π pi W heap ps) {ws : eval.query.ways.Ways}
     (hwf : WaysWf ws ps.length) (hp : W.ways.ways.val <+: ws.ways.val)
-    (hroom : ws.ways.val.length ≤ Usize.max / 8 + 1) :
+    (hroom : ws.ways.val.length ≤ heapRoom + 1) :
     Move nodes c (wide c) id.val W heap ps { W with ways := ws } heap ps 0 ∧
       At nodes c (wide c) R E id.val π pi { W with ways := ws } heap ps := by
   have K := A.known.core
@@ -118,7 +118,7 @@ theorem WaysOf.congr {ws : eval.query.ways.Ways} {s : eval.query.table.IdSet}
   exact ⟨ys, h1, h2, fun σ => (he σ).symm.trans (h3 σ)⟩
 
 /-- A way added to a set of ways. -/
-theorem WaysOf.insert {ws : eval.query.ways.Ways} (hroom : ws.ways.val.length ≤ Usize.max / 8 + 1)
+theorem WaysOf.insert {ws : eval.query.ways.Ways} (hroom : ws.ways.val.length ≤ heapRoom + 1)
     {s : eval.query.table.IdSet} {T T' : Place → Prop} (h : WaysOf ps ws s T) {k : Usize}
     (hk : WayOf ps ws k.val T') :
     eval.query.table.IdSet.insert s k ⦃ r => WaysOf ps ws r.2 fun σ => T σ ∨ T' σ ⦄ := by
@@ -168,7 +168,7 @@ theorem add_way_spec (A : At nodes c (wide c) R E id.val π pi W heap ps)
     rfl
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  have hlen : W.ways.ways.val.length ≤ Usize.max / 8 := by simpa using hr
+  have hlen : W.ways.ways.val.length ≤ heapRoom := by simpa using hr
   obtain ⟨xs, hxs, hxl, hT⟩ := ho
   obtain ⟨ys, hys, hyl, hT'⟩ := hb
   refine spec_bind (QueryWays.ways_add_spec A.known.core.ways hxs hys hxl hyl (by omega)) ?_

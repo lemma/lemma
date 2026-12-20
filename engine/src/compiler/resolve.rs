@@ -1011,7 +1011,7 @@ pub(super) fn standard() -> &'static std::sync::Arc<crate::compiler::Spec> {
         let (program, parsed) = crate::compiler::parse_document(
             "lemma/std.lemma",
             source,
-            &crate::compiler::ResourceLimits::default(),
+            &crate::compiler::ResourceLimits::representation(),
             crate::compiler::SourceType::Dependency(STANDARD_REPO.into()),
         )
         .expect("BUG: embedded standard library must parse");

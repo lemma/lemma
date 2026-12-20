@@ -13,7 +13,7 @@ open Classical
 theorem Ranked.failsAt_exists {P : Program} {A : Annotations} {Γ : Scope} {e : Expr} {a : Ann}
     (h : ¬ Ranked P A Γ [] e a) : ∃ ns, Ranked.FailsAt P A Γ e a ns :=
   Walk.failsAt_exists P.RankStep (fun c n => Ranked P A c.1 c.2 n.1 n.2)
-    (fun n => SizeOf.sizeOf n.1) (fun _ _ _ _ _ hs => Expr.sizeOf_lt_of_getElem? hs.1)
+    (fun n => SizeOf.sizeOf n.1) (fun _ _ _ _ _ hs => Lemma.Ir.Primary.sizeOf_getElem? hs.1)
     (Γ, []) (e, a) h
 
 theorem Program.not_ranked_iff (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : Ann) :

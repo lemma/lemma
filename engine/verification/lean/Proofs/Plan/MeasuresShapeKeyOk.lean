@@ -113,7 +113,7 @@ theorem key_ok_spec {nodes : List ir.program.Node} {d : ir.program.Definition} {
     have hlt : i.val < d.key.val.length := hi
     have hiD : i.val < D.key.length := by omega
     step as ⟨i2, hi2⟩
-    obtain ⟨b, hb, hbR⟩ := meas_forall₂_getElem?' hkey i.val i2
+    obtain ⟨b, hb, hbR⟩ := Lemma.Link.Tt_F2_get' hkey i.val i2
       (by rw [List.getElem?_eq_getElem hlt, hi2])
     have hi2v : i2.val = b := hbR.1
     step with (find_member_rep hD i2) as ⟨o, ho⟩
@@ -156,9 +156,9 @@ theorem key_ok_spec {nodes : List ir.program.Node} {d : ir.program.Definition} {
           simp [hlt', hlt'']
     · intro k hk
       have hkD : k.val < D.key.length := by omega
-      obtain ⟨b', hb', hbR'⟩ := meas_forall₂_getElem?' hkey k.val d.key.val[k.val]
+      obtain ⟨b', hb', hbR'⟩ := Lemma.Link.Tt_F2_get' hkey k.val d.key.val[k.val]
         (List.getElem?_eq_getElem hk)
-      obtain ⟨b0, hb0, hbR0⟩ := meas_forall₂_getElem?' hkey i.val d.key.val[i.val]
+      obtain ⟨b0, hb0, hbR0⟩ := Lemma.Link.Tt_F2_get' hkey i.val d.key.val[i.val]
         (List.getElem?_eq_getElem hlt)
       rw [vindex_eq _ _ hlt, vindex_eq _ _ hk]
       simp only [Aeneas.Std.bind_ok, spec_ok]

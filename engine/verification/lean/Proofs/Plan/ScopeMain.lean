@@ -25,7 +25,7 @@ open Lemma.Ir Lemma.Proofs
 theorem scopeA_cnt_of_fits {x : Ann} {e : Expr} (h : Ann.Fits x e) : scopeA_Cnt e x.size := by
   induction h with
   | @node a e hl h ih =>
-    rw [Ann.size_eq]
+    rw [Lemma.Ir.Typing.Ann.size_eq]
     have := scopeA_Cnt.mk (e := e) (ns := a.parts.map Ann.size) (by simp [hl])
       (fun i h1 h2 => by
         have hi : i < a.parts.length := by simp at h2; exact h2
@@ -47,7 +47,7 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
     (hX : AnnRefRep ra a x)
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e)) :
     Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x) := by
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX
   unfold plan.scope.scope_ok
   obtain ⟨bf, hbf, hfiff⟩ := Decide.fits_proof rp ra P A expr a e x hin hHE hE hX
@@ -78,7 +78,7 @@ theorem scopeA_scope_ok_decides (hL : Decide.leastType) {rp : ir.program.Program
       simp only [ite_true]
       have hres : P.Resolves ⟨dl, []⟩ e := hriff.mp rfl
       have hl := scopeA_scope_ok_loop hin.1 sealed hS occs _ hF
-      obtain ⟨b, hb', hbiff⟩ := scopeA_spec_ex hl
+      obtain ⟨b, hb', hbiff⟩ := Lemma.Proofs.spec_imp_exists hl
       refine ⟨b, hb', ?_⟩
       rw [hbiff]
       constructor
@@ -93,7 +93,7 @@ theorem Decide.namesDistinct_proof : Decide.namesDistinct := by
 /-- `Decide.resolves`, from the least type. -/
 theorem Decide.resolves_proof_of (hL : Decide.leastType) : Decide.resolves := by
   intro rp ra P A d expr a dl e x hin hd _ hE hX hfit
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   have hsz := AnnRefRep.size_lt hin.2.2.2.1 hX
   exact scopeA_resolves hL scopeA_typedWF TypesCloneTy_proof hin d expr dl e hd hE x.size
     (scopeA_cnt_of_fits hfit) (by omega) (by unfold nameLimit; omega)

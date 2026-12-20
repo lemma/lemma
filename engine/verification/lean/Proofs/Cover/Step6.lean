@@ -172,7 +172,7 @@ theorem step_cv (E : Env c A es Mi)
       · exact hps r hr
     · simp only [Option.some.injEq] at ho'
       subst ho'
-      exact VC.list fun t ht => hts t (keep_sub t ht)
+      exact VC.list fun t ht => hts t (Lemma.Ir.ListKeysProof.keep_sub t ht)
   | @filterNone Φ l cond o hl hn =>
     have hop := cv_operand E hπ (e := .filter l cond) (by rfl)
     exact ⟨by simpa using hop, hG _ _ hl hop⟩

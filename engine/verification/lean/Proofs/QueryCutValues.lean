@@ -93,7 +93,7 @@ theorem loose_keeps : Keeps S π (LooseV w A) (LooseT w A) (GoodI w A) where
       obtain ⟨r, hr, hx⟩ := List.mem_flatMap.mp hx
       exact hk r hr x hx
     exact ⟨κ, .keyed hi fun r hr x hx => h x (List.mem_flatMap.mpr ⟨r, hr, hx⟩)⟩
-  self := RKP.goodF_inst hg.1.inv.2
+  self := Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.1.inv.2
   part {es ty} he e hm := by
     obtain ⟨Φ, x⟩ := π
     simp only at he
@@ -126,7 +126,7 @@ theorem below_keeps : Keeps S π (GoodV w A π) (GoodT w A π) (GoodI w A) where
   list h := .list h
   ready h := by cases h with | ready h => exact h
   keyed hi hk := .keyed hi hk
-  self := RKP.goodF_inst hg.1.inv.2
+  self := Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.1.inv.2
   part {es ty} he e hm := by
     obtain ⟨Φ, x⟩ := π
     simp only at he

@@ -4,6 +4,7 @@ public import Proofs.Query.ComputeDefs
 public import Proofs.Query.RustOutcome
 public import Proofs.Apply.Cells
 public import Proofs.Steps.StepBinder
+public import Proofs.CommonRust
 
 /-! **The elements of a list that may be present** (`world.rs`): what forcing each of them may give
 (`force_rep`, `by_elements`), after every pending one has its record (`elements_known`). -/
@@ -29,19 +30,10 @@ theorem exprRep_binder_inv {i : Nat} {x : Expr} {u : Usize} (hx : ExprRep nodes 
     (hn : nodes[i]? = some (.Binder u)) : ∃ k, x = .binder k ∧ NatRep u k := by
   cases hx <;> simp_all
 
-theorem exprRep_some_node {i : Nat} {x : Expr} (hx : ExprRep nodes i x) :
-    ∃ n, nodes[i]? = some n := by
-  cases hx <;> exact ⟨_, by assumption⟩
-
 theorem exprRep_binder_node {i k : Nat} (hx : ExprRep nodes i (.binder k)) :
     ∃ u, nodes[i]? = some (.Binder u) ∧ NatRep u k := by
   cases hx
   exact ⟨_, ‹_›, ‹_›⟩
-
-theorem node_index_usize (ctx : eval.context.Ctx) (place : eval.outcome.Place)
-    {n : ir.program.Node} (h : ctx.program.exprs.nodes.val[place.expr.val]? = some n) :
-    ctx.program.exprs.nodes.index_usize place.expr = ok n := by
-  simp [alloc.vec.Vec.index_usize, h]
 
 /-- **`is_element`**: whether the place is an element binder (`Place.IsElement`). -/
 theorem is_element_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {p : eval.outcome.Place}
@@ -49,7 +41,7 @@ theorem is_element_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {p : ev
     (hroom : heap.cells.val.length < Usize.max) (hp : PlaceRep nodes heap p π) :
     eval.query.astep.is_element ctx heap p ⦃ b => (b = true ↔ π.IsElement) ⦄ := by
   obtain ⟨hf, hx⟩ := hp
-  obtain ⟨n, hn⟩ := exprRep_some_node hx
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hx
   unfold eval.query.astep.is_element
   rw [s1_node_index ctx p n (hN ▸ hn), bind_ok]
   have hnot : (∀ u, n ≠ .Binder u) → ¬ π.IsElement := by
@@ -71,7 +63,7 @@ theorem is_element_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {p : ev
         ⟨_, List.getElem?_eq_getElem hlt'⟩
       rw [(vec_index_usize_eq_ok_iff _ _ _).mpr hv, bind_ok, spec_ok]
       obtain ⟨n0, hn0, hvn⟩ : ∃ n0, π.frame.positions[u.val]? = some n0 ∧ WordRep v n0 := by
-        exact Lists.forall₂_getElem?_left hpos hv
+        exact Lemma.Ir.forall₂_getElem? hpos hv
       have hku' : u.val = k := hku.1
       simp only [Place.IsElement, hk, Expr.binder.injEq, exists_eq_left', ← hku', hn0,
         Option.some.injEq, decide_eq_true_eq]
@@ -387,23 +379,18 @@ theorem thunksOf_list {s : eval.query.table.IdSet} {xs : List Nat} {ts : List Th
     ThunksOf nodes heap s (· ∈ ts) := by
   refine ⟨xs, hs, fun x hx => ?_, fun t => ?_⟩
   · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-    obtain ⟨t, -, h⟩ := Lists.forall₂_getElem?_left hts hk
+    obtain ⟨t, -, h⟩ := Lemma.Ir.forall₂_getElem? hts hk
     exact ⟨t, h⟩
   · constructor
     · intro ht
       obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp ht
-      obtain ⟨x, hx, h⟩ := Lists.forall₂_getElem?_right hts hk
+      obtain ⟨x, hx, h⟩ := Lemma.Link.forall₂_getElem?' hts hk
       exact ⟨x, List.mem_of_getElem? hx, h⟩
     · rintro ⟨x, hx, h⟩
       obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-      obtain ⟨t', ht', h'⟩ := Lists.forall₂_getElem?_left hts hk
+      obtain ⟨t', ht', h'⟩ := Lemma.Ir.forall₂_getElem? hts hk
       rw [Lists.thunkFun h _ h']
       exact List.mem_of_getElem? ht'
-
-theorem kind_eq' (a b : eval.query.world.Kind) :
-    eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq a b = ok (decide (a = b)) := by
-  cases a <;> cases b <;>
-    simp [eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq, eval.query.world.Kind.read_discriminant]
 
 /-- **`World::late_rep`**: what forcing a thunk may give, for a pending one as the round before
 found. -/
@@ -478,7 +465,7 @@ theorem late_outcomes_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w
       have hi3' : i3.val = i.val + 1 := by simpa using hi3v
       have hti : xs[i.val]? = some s.items.val[i.val].val := by
         rw [← hts.1, List.getElem?_map, List.getElem?_eq_getElem hlt']; rfl
-      obtain ⟨τ, hτe, hτ⟩ := Lists.forall₂_getElem?_left htf hti
+      obtain ⟨τ, hτe, hτ⟩ := Lemma.Ir.forall₂_getElem? htf hti
       have hτe' : els[i.val] = τ := by
         rw [List.getElem?_eq_getElem hiel] at hτe; exact Option.some.inj hτe
       have htake : els.take i3.val = els.take i.val ++ [τ] := by
@@ -532,7 +519,7 @@ theorem by_elements_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : F
   have hel : (R ρ).elems.length = lr.elems.items.val.length := by
     rw [← htf.length_eq, ← hts.1]; simp
   unfold eval.query.world.World.by_elements
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   by_cases hc : w.cut
   · simp only [A.known.core.kind.mpr hc, decide_true, ↓reduceIte]
     refine spec_bind (late_outcomes_spec A hc (by unfold Fit; omega) hts htf hgd hB) ?_
@@ -587,7 +574,7 @@ theorem by_elements_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : F
       have hi3' : i3.val = i.val + 1 := by simpa using hi3v
       have hti : ts[i.val]? = some lr.elems.items.val[i.val].val := by
         rw [← hts.1, List.getElem?_map, List.getElem?_eq_getElem hlt']; rfl
-      obtain ⟨τ, hτe, hτ⟩ := Lists.forall₂_getElem?_left htf hti
+      obtain ⟨τ, hτe, hτ⟩ := Lemma.Ir.forall₂_getElem? htf hti
       have hτe' : (R ρ).elems[i.val] = τ := by
         rw [List.getElem?_eq_getElem hiel] at hτe; exact Option.some.inj hτe
       have hmem : τ ∈ (R ρ).elems := List.mem_of_getElem? hτe

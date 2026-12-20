@@ -4,9 +4,10 @@ public import Proofs.Steps.PureOrders
 public import Proofs.Steps.PureIntern
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Math.LinkExact
+public import Proofs.CommonRust
 
 /-! `range_out` with the growth of the heap (`GvRangeOut`), `fits` for a number of
-a request (`GvFits`, `gvFitsWf_proof`) and `strict` for the readings of a supplied value, whose
+a request and `strict` for the readings of a supplied value, whose
 environment (`GvPure`) has no room for the heap. -/
 
 @[expose] public section
@@ -16,28 +17,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem gvr_spec_exists_pair {α β : Type} {x : Result (α × β)} {p : α → β → Prop}
-    (h : x ⦃ a b => p a b ⦄) : ∃ a b, x = ok (a, b) ∧ p a b := by
-  obtain ⟨⟨a, b⟩, hr, hp⟩ := s1_spec_exists (p := uncurry' p) h
-  exact ⟨a, b, hr, by simpa [uncurry'] using hp⟩
-
-theorem gvr_vs_two {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {x y : Value} (h : List.Forall₂ (ValueRep nodes heap) (vs.val.map (·.val)) [x, y]) :
-    ∃ a b, vs.val = [a, b] ∧ ValueRep nodes heap a.val x ∧ ValueRep nodes heap b.val y := by
-  rcases hv : vs.val with _ | ⟨a, _ | ⟨b, _ | ⟨d, rest⟩⟩⟩ <;> simp [hv] at h
-  · exact ⟨a, b, rfl, h.1, h.2⟩
-
-theorem gvFitsWf_proof : ∀ r : math.rationals.Rational, Rational.Wf r →
-    ∃ b, math.rationals.fits r = .ok b ∧ (b = true ↔ Ir.Fits (Rational.toQ r)) :=
-  fun _ h => rationals_fits_ok h
-
-theorem gvFits_proof : GvFits := by
-  intro r hr
-  obtain ⟨b, hb, hiff⟩ := rationals_fits_ok hr.wf
-  rw [hb]
-  have : b = true := hiff.mpr hr.fits
-  rw [this]
 
 theorem gv_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : GvPure ctx heap c) (a b : Usize) (x y : Value)
@@ -93,7 +72,7 @@ theorem gvRangeOut_proof : GvRangeOut := by
       have := congrArg UScalar.val h2
       simpa [Slice.len_val] using this
     obtain ⟨x, y, rfl⟩ := List.length_eq_two.mp (hlen ▸ hl : xs.length = 2)
-    obtain ⟨a, b, hab, ha, hb⟩ := gvr_vs_two hvs
+    obtain ⟨a, b, hab, ha, hb⟩ := s1_vs_two hvs
     simp only [h2, ↓reduceIte]
     have e0 : vs.val[0]? = some a := by simp [hab]
     have e1 : vs.val[1]? = some b := by simp [hab]
@@ -101,7 +80,7 @@ theorem gvRangeOut_proof : GvRangeOut := by
     have i1 : Slice.index_usize vs 1#usize = ok b := by simp [Slice.index_usize, e1]
     rw [i0, i1]
     simp only [bind_ok]
-    obtain ⟨i3, heap1, hr, hp⟩ := gvr_spec_exists_pair (gv_ordered_range henv a b x y hroom ha hb)
+    obtain ⟨i3, heap1, hr, hp⟩ := s1_spec_exists_pair (gv_ordered_range henv a b x y hroom ha hb)
     rw [hr]
     simp only [bind_ok]
     refine ⟨_, _, rfl, hp.1, hp.2.2.1, hp.2.2.2.1, hp.2.1, ?_⟩

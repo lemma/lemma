@@ -101,9 +101,6 @@ theorem pathsReadW_inMemo {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key}
   | read _ hp _ ih => exact (pathRead_inMemo hp).append ih
   | wrong _ _ ih => exact ih
 
-theorem sizePlaces_inMemo {M : Memo} {names : List (Nat × Nat)} {os osS : List Outcome}
-    (h : Gets M (sizePlaces names os) osS) : InMemo M (sizePlaces names os) := gets_inMemo h
-
 mutual
 
 theorem readsSup_inMemo {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty}

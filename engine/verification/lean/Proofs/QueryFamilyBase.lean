@@ -150,7 +150,7 @@ theorem mbp_of_step {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hl : ∀ x, π.expr.through? = some x → w.CutAt π.frame x →
       rs = [⟨π.frame, x⟩] ∨ ∃ t ks, π.expr = .lookup t ks := by simp [Expr.through?]) : Late.MayBePresent w π :=
   ⟨o, Late.MayOut.step (Late.AStep.step hs he hc fun x hx hx' =>
-    Late.Short.none (hl x hx hx') (hasPresent_noValue hp)) (fun r _ x h => hv r x h), hp⟩
+    Late.Short.none (hl x hx hx') (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (fun r _ x h => hv r x h), hp⟩
 
 /-! ## Places whose outcomes only their rule gives -/
 

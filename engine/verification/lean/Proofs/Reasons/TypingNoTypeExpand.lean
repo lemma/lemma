@@ -158,13 +158,13 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
       have hc' : i1.val < parts.val.length := (vec_len_lt parts i1).mp hc
       have hi1e : i1.val < it.e.parts.length := by omega
       obtain ⟨p, hp⟩ : ∃ p, it.e.parts[i1.val]? = some p := ⟨_, List.getElem?_eq_getElem hi1e⟩
-      obtain ⟨a', ha', hfa'⟩ := fits_part F.fit hp
-      obtain ⟨p', hp', hpe⟩ := forall₂_getElem? (l := (ids parts)) (m := it.e.parts) hparts
+      obtain ⟨a', ha', hfa'⟩ := Lemma.Ir.Typing.fits_part F.fit hp
+      obtain ⟨p', hp', hpe⟩ := Lemma.Ir.forall₂_getElem? (lefts := (ids parts)) (bs := it.e.parts) hparts
         (a := (parts.val[i1.val]).val) (by unfold ids; rw [List.getElem?_map, List.getElem?_eq_getElem hc']; rfl)
       rw [hp] at hp'
       cases hp'
       have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) parts i1 =
-          ok parts.val[i1.val] := vec_index_ok parts i1 hc'
+          ok parts.val[i1.val] := Lemma.Link.Meas.vindex_eq parts i1 hc'
       rw [hidx]
       simp only [bind_ok]
       have hszp : a'.size < nameLimit := by
@@ -190,7 +190,7 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
           · exact hpd
           · exact (List.getElem?_eq_some_iff.mp hpd).1
         have hatl : «at».val < stack.val.length := (List.getElem?_eq_some_iff.mp hat).1
-        rw [vec_index_ok stack «at» hatl]
+        rw [Lemma.Link.Meas.vindex_eq stack «at» hatl]
         simp only [bind_ok]
         have hpd' : stack.val[«at».val] = pd := (List.getElem?_eq_some_iff.mp hat).2
         rw [hpd']
@@ -204,10 +204,10 @@ theorem expand_plain_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
           have h2 := F.nl
           unfold nameLimit at h2
           have h3 := hI.2.2.2.2.1.1
-          have h4 : Usize.max = 2 ^ 64 - 1 := usize_max_64 h3
+          have h4 : Usize.max = 2 ^ 64 - 1 := Lemma.Link.Meas.dim_usize_max h3
           omega
         refine Spec'.bind (Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders)
-          it.Γ.binders (by rw [deref_val]; exact hrep.2.1)) (fun bs' hbs' =>
+          it.Γ.binders (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) (fun bs' hbs' =>
             Spec'.mono (push_child_spec stack «at» i1 parts.val[i1.val] bs' pd.alive pd hat hsl hpl)
               (fun s' hs' => (⟨bs', hbs', hs'⟩ :
                 ∃ bs'' : alloc.vec.Vec ir.syntax.Ty, List.Forall₂ TyRep bs''.val it.Γ.binders ∧
@@ -275,12 +275,12 @@ theorem expand_loop1_spec (N : NeedCloneTy) (stack : alloc.vec.Vec plan.typing_r
   · rintro ⟨out, k⟩ ⟨hk, ho⟩
     simp only at hk ho ⊢
     unfold plan.typing_reasons.expand_loop1.body
-    rw [vec_index_ok stack «at» hatl, hpd']
+    rw [Lemma.Link.Meas.vindex_eq stack «at» hatl, hpd']
     simp only [bind_ok]
     by_cases hc : k < alloc.vec.Vec.len pd.binders
     · simp only [hc, ↓reduceIte]
       have hc' : k.val < pd.binders.val.length := (vec_len_lt pd.binders k).mp hc
-      rw [vec_index_ok pd.binders k hc']
+      rw [Lemma.Link.Meas.vindex_eq pd.binders k hc']
       simp only [bind_ok]
       have hrel := forall₂_getElem hb hc' (by omega)
       obtain ⟨t1, ht1, hr1⟩ := N _ _ hrel

@@ -202,7 +202,7 @@ theorem NCursor.mono {ctx : eval.context.Ctx} {c : Ctx} {place : eval.outcome.Pl
     (hx : NExt n n') : NCursor ctx c place heap' memo' n' k := by
   rcases h with h | ⟨π, hp, h⟩
   · exact .inl h
-  · refine .inr ⟨π, placeMono he hp, ?_⟩
+  · refine .inr ⟨π, Lemma.Link.HeapSpec.heapExtends_place he hp, ?_⟩
     rcases h with ⟨hns, hc⟩ | ⟨heapA, heap1, memo0, es0, π0, lu, fbu, l, fb, D, m, rv, key, rvu, n0,
       qs0, known, q, h0, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16⟩
     · exact .inl ⟨hns, hc.mono he hm⟩

@@ -4,7 +4,7 @@ public import Proofs.TypeSound.Main5
 
 /-! Theorem 2, the answer exists: the assembly from progress.
 
-`ProgressExists` is what is left of theorem 2: a well-founded order on places for which the rule of
+What is left of theorem 2 is a well-founded order on places for which the rule of
 every framed place has a step, from a memo of typed outcomes below it, that reads only lower framed
 places. Everything else is proven: the typed outcomes and the framing of what a step reads
 (`stepSound`, `stepFramed`), the closure of the swept places (`swept_framed`), the assignment of
@@ -34,12 +34,6 @@ theorem OkO.sound {c : Ctx} {A : Annotations} {M : Memo}
 theorem OkO.lit {c : Ctx} {A : Annotations} {M : Memo}
     (h : ∀ π o, M π = some o → OkO c A π o) : LitMemo M :=
   fun Φ q o ho => (h _ o ho).2.1 Φ q rfl
-
-/-- The places swept in a memo of framed places with typed outcomes are framed. -/
-theorem sweptFramed_okO {c : Ctx} {A : Annotations} (hS : Setup c A) :
-    SweptFramed c (FramedG c A) (OkO c A) := by
-  intro M hM π hsw
-  exact FramedG.of_typed (swept_framed (infra) hS.structural.typed (OkO.sound fun π o ho => (hM π o ho).2) hsw)
 
 /-- The outcome of a step is typed. -/
 theorem okO_of_step {c : Ctx} {A : Annotations} {M : Memo} {π : Place}
@@ -72,66 +66,5 @@ theorem okO_of_step {c : Ctx} {A : Annotations} {M : Memo} {π : Place}
         subst hov
         obtain ⟨q, hq, hpos, -⟩ := sizeOut_val ho
         exact ⟨q, hq, hpos⟩
-
-/-- The reads of the rule of a framed place are framed and its outcome is typed, so that progress is
-the existence of the step, with its reads below the place. -/
-theorem progress_of_core {c : Ctx} {A : Annotations} (hS : StructuralSetup c A)
-    {Lower : Place → Place → Prop}
-    (hcore : ∀ π, FramedG c A π → ∀ M : Memo, (∀ π', ¬ Lower π' π → M π' = none) →
-      (∀ π' o, M π' = some o → FramedG c A π' ∧ OkO c A π' o) →
-      (∀ π', FramedG c A π' → Lower π' π → ∃ o, M π' = some o) →
-      (∀ π' o, M π' = some o → ∃ rs, Step c M π' rs o) →
-      ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π) :
-    Progress c (FramedG c A) (OkO c A) Lower := by
-  intro π hfr M h1 h3 h2 h4
-  obtain ⟨rs, o, hs, hl⟩ := hcore π hfr M h1 h3 h2 h4
-  have hmo : ∀ π' o', M π' = some o' → OkO c A π' o' := fun π' o' ho => (h3 π' o' ho).2
-  refine ⟨rs, o, hs, okO_of_step hS hfr hmo hs, fun r hr => ⟨hl r hr, ?_⟩⟩
-  rcases π with ⟨Φ, e⟩
-  rcases hfr with ⟨d, Γ, a, hF, hocc, T, ht⟩ | ⟨m, u, j, hp, hj, -⟩
-  · exact stepFramed (framedFamilies) ⟨hS, hF, OkO.sound hmo, OkO.lit hmo⟩ hocc ht hs r hr
-  · simp only [Place.mk.injEq] at hp
-    obtain ⟨rfl, rfl⟩ := hp
-    cases hs with
-    | sizeOf hΦ hD he h ho =>
-      simp only [List.mem_singleton] at hr
-      subst hr
-      exact Or.inl (sizeRow_framed (infra) hS hj hD he)
-
-/-- What is left of theorem 2: for an accepted request there is a well-founded order on places for
-which the rule of every framed place, from a memo of typed outcomes of framed places that is none
-outside the places below it and has an outcome for every framed place below it, has a step that reads
-only framed places below it, and whose outcome is typed (`Progress`). -/
-def ProgressExists (c : Ctx) (A : Annotations) : Prop :=
-  Setup c A → ∃ Lower : Place → Place → Prop, WellFounded Lower ∧ (∀ a b d, Lower a b → Lower b d → Lower a d) ∧
-    Progress c (FramedG c A) (OkO c A) Lower
-
-/-- Theorem 2 from progress. -/
-theorem answerExists_of_progress {c : Ctx} {A : Annotations}
-    (h : ProgressExists c A) : AnswerExists c A := by
-  intro hS
-  obtain ⟨Lower, hwf, htr, hp⟩ := h hS
-  obtain ⟨G, hG, -, -⟩ := weak_of_progress hwf htr hp (sweptFramed_okO hS)
-  exact answer_of_weak hS hG
-
-/-- What is left of theorem 2, in its smallest form: a well-founded order on places for which the rule
-of every framed place, from a memo of typed outcomes of framed places that is none outside the places
-below it and has an outcome for every framed place below it, has a step that reads only places below
-it. That the outcome of the step is typed and that the places it reads are framed are proven
-(`progress_of_core`). -/
-def CoreProgress (c : Ctx) (A : Annotations) : Prop :=
-  Setup c A → ∃ Lower : Place → Place → Prop, WellFounded Lower ∧ (∀ a b d, Lower a b → Lower b d → Lower a d) ∧
-    ∀ π, FramedG c A π → ∀ M : Memo, (∀ π', ¬ Lower π' π → M π' = none) →
-      (∀ π' o, M π' = some o → FramedG c A π' ∧ OkO c A π' o) →
-      (∀ π', FramedG c A π' → Lower π' π → ∃ o, M π' = some o) →
-      (∀ π' o, M π' = some o → ∃ rs, Step c M π' rs o) →
-      ∃ rs o, Step c M π rs o ∧ ∀ r ∈ rs, Lower r π
-
-/-- Theorem 2 from the smallest form of progress. -/
-theorem answerExists_of_core {c : Ctx} {A : Annotations}
-    (h : CoreProgress c A) : AnswerExists c A :=
-  answerExists_of_progress fun hS => by
-    obtain ⟨Lower, hwf, htr, hc⟩ := h hS
-    exact ⟨Lower, hwf, htr, progress_of_core hS.structural hc⟩
 
 end Lemma.Ir

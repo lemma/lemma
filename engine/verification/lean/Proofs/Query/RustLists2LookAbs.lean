@@ -4,7 +4,7 @@ public import Proofs.Query.RustLists2KeyedAbs
 
 /-! The abstract side of `lookup` of `astep/lists.rs`.
 
-A run of `lookup` reads the table and every key (`opRule_lookup`), and applies `lookupOut`
+A run of `lookup` reads the table and every key, and applies `lookupOut`
 strictly. Over places none of which may have a `present` source, a witness is its outcome up to the
 class of a final violation, so the search in the mode `Pass` (`search` of `astep.rs`) has, for each
 outcome it gathers, an outcome of the abstract step of its class and back (`lookup_wit_exact`), and
@@ -13,9 +13,7 @@ reads what the abstract step reads (`lookup_wit_reads`).
 - `lookup_run_outs`, `lookup_reads_all`: a run reads the table and the keys, each with an outcome;
   with every place read with an outcome and one that may have a `present` source, the reads of the
   runs are the table and the keys.
-- `lookup_none`: when a place read has no outcome, the abstract step has no run.
-- `lookup_present_exact`: with a place read that may have a `present` source and every place with
-  an outcome, `topR` is exact for the outcomes with a `present` source. -/
+- `lookup_none`: when a place read has no outcome, the abstract step has no run. -/
 
 @[expose] public section
 
@@ -37,7 +35,7 @@ abbrev lookupPs (Φ : Ir.Frame) (tb : Expr) (ks : List Expr) : List Place :=
   (⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩
 
 theorem lookup_notElement : ¬ (⟨Φ, .lookup tb ks⟩ : Place).IsElement :=
-  not_element_of (fun k h => by cases h)
+  Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h)
 
 /-- A run of `lookup`: the table and the keys read, `lookupOut` applied strictly. -/
 theorem lookup_astep_iff (M : Memo) (rs : List Place) (o : Outcome) :
@@ -202,7 +200,7 @@ theorem lookup_present_run (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, Late.May
     have := List.all_eq_true.mp hv (ch ρ₀) (List.mem_map_of_mem hρ₀)
     simp only [ch, ↓reduceIte] at this
     cases p with
-    | val v => exact present_noValue hpp v rfl
+    | val v => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp v rfl
     | violation => simp [Outcome.IsVal] at this
   obtain ⟨o, ho, -, hop⟩ := combined_some hnv
   have hs : strict ((lookupPs Φ tb ks).map ch) (lookupOut w.ctx Φ) = some o := by
@@ -210,8 +208,8 @@ theorem lookup_present_run (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, Late.May
     rw [ite_eq_right_of_eq_false _ _ (eq_false hnv)]
     exact ho
   have hopp : o.HasPresent := hop.mpr ⟨p, List.mem_map.mpr ⟨ρ₀, hρ₀, by simp [ch]⟩, hpp⟩
-  exact ⟨fun r => some (ch r), o, lookup_astep_of_step (gets_fun ch _) hs fun _ v hv =>
-    absurd hv (present_noValue hopp v), valid_fun hch, hopp⟩
+  exact ⟨fun r => some (ch r), o, lookup_astep_of_step (Lemma.Ir.QuerySimStepStrict.gets_total ch _) hs fun _ v hv =>
+    absurd hv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hopp v), valid_fun hch, hopp⟩
 
 /-- **The reads of `lookup`** when every place read may have an outcome and one may have a
 `present` source: the table and the keys. -/
@@ -241,19 +239,9 @@ theorem clo_present_rv {S : Outcome → Prop} (hS : ∀ o, S o → o.HasPresent)
   have hsp : Spread S := Or.inl ⟨o₀, h₀, hS o₀ h₀⟩
   constructor
   · rintro (h | ⟨-, h⟩)
-    · exact Or.inl (fun v hv => absurd (hv ▸ hS o h) (RecordJoin.val_not_present v))
+    · exact Or.inl (fun v hv => absurd (hv ▸ hS o h) (Lemma.Ir.val_not_present v))
     · exact Or.inl h
   · rintro (h | ⟨-, h⟩) <;> exact Or.inr ⟨hsp, h⟩
-
-/-- **`lookup` with a place read that may have a `present` source**, every place read with an
-outcome: `topR` is exact for the closure of the outcomes of the abstract step with a `present`
-source. -/
-theorem lookup_present_exact (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, Late.MayOut w ρ x)
-    (hm : ∃ ρ ∈ lookupPs Φ tb ks, Late.MayBePresent w ρ) :
-    Exact (Clo (fun o => StepOut w ⟨Φ, .lookup tb ks⟩ o ∧ o.HasPresent)) topR := by
-  obtain ⟨M, o, h, hV, hp⟩ := lookup_present_run hall hm
-  exact exact_congr (fun o' => (clo_present_rv (fun _ h => h.2) ⟨o, ⟨M, _, h, hV⟩, hp⟩ o').symm)
-    topR_exact
 
 /-- **`lookup` with a place read with no outcome**: the empty rep is exact for the closure of every
 set of its outcomes. -/
@@ -382,24 +370,6 @@ theorem lookupKeys_append (pre rest : List Expr) :
   unfold lookupKeys
   rw [List.foldl_append]
   exact lookupStep_fold_prefix rest _
-
-/-- A key not among the keys before it is the next distinct key. -/
-theorem lookupKeys_split (Φ : Ir.Frame) (pre rest : List Expr) {e : Expr} (he : e ∉ pre) :
-    ∃ X, (lookupKeys (pre ++ e :: rest)).1 = (lookupKeys pre).1 ++ e :: X := by
-  have hn : firstIdx e (lookupKeys pre).1 = none := by
-    cases h : firstIdx e (lookupKeys pre).1 with
-    | none => rfl
-    | some d =>
-      exact absurd ((lookupKeys_mem Φ pre e).mp (List.mem_of_getElem? (firstIdx_some h))) he
-  unfold lookupKeys at hn ⊢
-  rw [List.foldl_append, List.foldl_cons]
-  generalize pre.foldl lookupStep ([], []) = acc at hn ⊢
-  obtain ⟨X, hX⟩ := lookupStep_fold_prefix rest (lookupStep acc e)
-  refine ⟨X, ?_⟩
-  rw [hX]
-  unfold lookupStep
-  rw [hn]
-  simp
 
 /-- **The keys read before the first occurrence of the distinct key `d`** are earlier distinct
 keys. -/

@@ -37,8 +37,6 @@ def SlotsOrd (es : List eval.outcome.Entry) (slots : List Usize) (i : Nat) : Pro
 def MemoOrd (m : eval.outcome.Memo) : Prop :=
   MemoIndexAgrees m ∧ SlotsOrd m.entries.val m.slots.val m.entries.val.length
 
-theorem usize_eq_of_val {x y : Usize} (h : x.val = y.val) : x = y := by scalar_tac
-
 theorem mod_add_inj {H a b n : Nat} (ha : a < n) (hb : b < n)
     (h : (H + a) % n = (H + b) % n) : a = b := by
   rcases Nat.le_total a b with hab | hab
@@ -59,7 +57,7 @@ theorem slotsOf_path {es : List eval.outcome.Entry} {slots : List Usize} {i : Na
   obtain ⟨H', hH', D', x', hD', hx', hxv', hb⟩ := hs.2.2 j hj e he
   rw [hH] at hH'
   obtain rfl := Result.ok_injective hH'
-  have hxx : x' = x := usize_eq_of_val (by omega)
+  have hxx : x' = x := Lemma.Link.HeapSpec.usize_ext (by omega)
   subst hxx
   have hp := hs.2.1 _ _ x' hx hx' (by omega)
   have hDD : D = D' := mod_add_inj hD hD' hp
@@ -111,7 +109,7 @@ theorem slotsOrd_insert (es : List eval.outcome.Entry) (slots : List Usize) (i :
     cases he'
     rw [hH] at hH'
     obtain rfl := Result.ok_injective hH'
-    have hxu : x = u := usize_eq_of_val (by omega)
+    have hxu : x = u := Lemma.Link.HeapSpec.usize_ext (by omega)
     subst hxu
     have hP := hs'.2.1 _ _ x hx
       (by rw [hset, ite_eq_left rfl]) (by omega)
@@ -350,7 +348,7 @@ theorem pop_loop_spec (v : alloc.vec.Vec Usize) (n size : Usize) (hs : size.val 
           simp [this]
         · refine ⟨i1, by simp [he], ?_⟩
           have : k.val + 1 ≠ v.val.length := by
-            intro h; apply he; apply usize_eq_of_val; rw [hi1', hs, h]
+            intro h; apply he; apply Lemma.Link.HeapSpec.usize_ext; rw [hi1', hs, h]
           simp [this, hi1']
       rw [hk1, bind_ok]
       obtain ⟨s1, hs1, hs1v⟩ := usize_add_ok (x := st) (y := 1#usize) (by simp; scalar_tac)
@@ -394,7 +392,7 @@ theorem pop_spec (m : eval.outcome.Memo) (hx : MemoOrd m) (hne : m.entries.val �
   obtain ⟨H', hH', D, x, hD, hx, hxv, hb⟩ := he i.val entry hentry
   rw [hH] at hH'
   obtain rfl := Result.ok_injective hH'
-  have hxn : x = alloc.vec.Vec.len m.entries := usize_eq_of_val (by rw [hxv, hiv', hlen]; omega)
+  have hxn : x = alloc.vec.Vec.len m.entries := Lemma.Link.HeapSpec.usize_ext (by rw [hxv, hiv', hlen]; omega)
   have hb' : ∀ t < D, ∀ y : Usize, m.slots.val[(H.val + t) % m.slots.val.length]? = some y →
       y ≠ alloc.vec.Vec.len m.entries := by
     intro t ht y hy hyx
@@ -448,7 +446,7 @@ theorem pop_spec (m : eval.outcome.Memo) (hx : MemoOrd m) (hne : m.entries.val �
       have h1 := hle p y hy
       have h2 : y.val ≠ x.val := by
         intro hyx
-        exact hp (hd _ _ x hx (by rw [← usize_eq_of_val hyx]; exact hy) (by rw [hxv]; omega))
+        exact hp (hd _ _ x hx (by rw [← Lemma.Link.HeapSpec.usize_ext hyx]; exact hy) (by rw [hxv]; omega))
       rw [hesl]
       have : x.val = m.entries.val.length := by rw [hxv, hiv']; omega
       omega

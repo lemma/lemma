@@ -87,7 +87,7 @@ def Helper.readsTop : Prop :=
     ReqStepRoom rv → rv.Named →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) (Shape c I.definition l T rv)
       known rv →
-    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ pathsRoom →
     ReadRoom heap (topCells rv) → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l T T rv (topCells rv) (ns.sum + ns.length) (eval.given.reads_top ctx heap memo known s id 0#usize)
 
@@ -108,7 +108,7 @@ def Helper.readsElem : Prop :=
     ReqStepRoom rv → rv.Named →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.elem E) rv) known rv →
-    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ pathsRoom →
     ReadRoom heap (elemCells rv) → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (elemCells rv) (ns.sum + ns.length) (eval.given.reads_elem ctx heap memo known s e id)
 
@@ -127,7 +127,7 @@ def Helper.readsLeaf : Prop :=
     ReqValRep ctx.request.values.val heap id.val rv → ReqStepRoom rv → rv.Named →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.elem E) rv) known rv →
-    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ Usize.max / 16 →
+    List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ pathsRoom →
     ReadRoom heap (leafCells rv) → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (leafCells rv) (ns.sum + ns.length) (eval.given.reads_leaf ctx heap memo known s e id)
 

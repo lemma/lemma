@@ -145,7 +145,7 @@ impl Plan {
         let ParsedValue::NumberWithUnit(number, unit) = value else {
             return None;
         };
-        let literal = crate::compiler::lower::decimal(number.mantissa(), number.scale());
+        let literal = number.rational();
         let unit = unit.rsplit('.').next()?;
         let amount = match self.primitive(member)? {
             PrimitiveKind::Ratio | PrimitiveKind::RatioRange => {

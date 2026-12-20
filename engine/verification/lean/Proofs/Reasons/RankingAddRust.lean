@@ -80,7 +80,7 @@ theorem rr_copy_path_eq (s : Slice Usize) (v : alloc.vec.Vec Usize) (hs : s = al
   rw [hv0]
   congr 1
   apply alloc.vec.Vec.ext
-  rw [hv, hs, scopeA_deref_val]
+  rw [hv, hs, Lemma.Proofs.deref_val]
 
 /-- `has_path` asks whether a failure has the path. -/
 theorem rr_has_path_loop (found : Slice plan.ranking_reasons.Found) (path : Slice Usize)
@@ -116,7 +116,7 @@ theorem rr_has_path_loop (found : Slice plan.ranking_reasons.Found) (path : Slic
           rw [hg] at this
           exact congrArg (· :: _) (Option.some.inj this).symm
         refine ⟨by omega, ?_, by omega⟩
-        simp only [scopeA_deref_val] at hb
+        simp only [Lemma.Proofs.deref_val] at hb
         rw [hj1, hb]
         rw [hdrop] at hiff
         simp only [List.mem_cons, exists_eq_or_imp, Bool.false_eq_true, false_or] at hiff
@@ -167,7 +167,7 @@ theorem rr_add_one_loop (found : alloc.vec.Vec plan.ranking_reasons.Found)
         rw [hg] at this
         exact congrArg (· :: _) (Option.some.inj this).symm
       have hsame' : same = decide (g.path.val = v.val) := by
-        simp only [scopeA_deref_val] at hsame
+        simp only [Lemma.Proofs.deref_val] at hsame
         cases same <;> simp_all
       have hfin : ∀ (o1 : alloc.vec.Vec plan.ranking_reasons.Found) (j1 : Usize),
           o1.val = o.val ++ [{ path := g.path, secondary :=

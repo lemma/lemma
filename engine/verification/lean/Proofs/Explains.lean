@@ -14,9 +14,6 @@ def Memo.EqOn (M M' : Memo) (rs : List Place) : Prop := ∀ r ∈ rs, M r = M' r
 theorem Memo.EqOn.nil {M M' : Memo} : M.EqOn M' [] := by
   intro r hr; simp at hr
 
-theorem Memo.EqOn.head {M M' : Memo} {π : Place} {rs : List Place} (h : M.EqOn M' (π :: rs)) :
-    M π = M' π := h π (by simp)
-
 theorem Memo.EqOn.tail {M M' : Memo} {π : Place} {rs : List Place} (h : M.EqOn M' (π :: rs)) :
     M.EqOn M' rs := fun r hr => h r (by simp [hr])
 
@@ -88,26 +85,12 @@ theorem InstanceAt.congr {c : Ctx} {M M' : Memo} {q : Key} {i : Instance} {rs : 
     exact InstanceAt.row (ih hc.left.left) hD hmm ((hc.left.right.single) ▸ hm) ht
       (hf.congr hc.right) hp hq
 
-theorem InstancesAt.congr {c : Ctx} {M M' : Memo} {ks : List Key} {js : List Instance}
-    {rs : List Place} (h : InstancesAt c M ks js rs) (hc : M.EqOn M' rs) :
-    InstancesAt c M' ks js rs := by
-  induction h with
-  | nil => exact InstancesAt.nil
-  | cons hi hr ih => exact InstancesAt.cons (hi.congr hc.left) (ih hc.right)
-
 theorem PathRead.congr {c : Ctx} {M M' : Memo} {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead c M q o rs) (hc : M.EqOn M' rs) : PathRead c M' q o rs := by
   cases h with
   | inst hi hm => exact PathRead.inst (hi.congr hc) hm
   | missing hi hmp hD hmm hg hb hr hq hM =>
     exact PathRead.missing (hi.congr hc.left) hmp hD hmm hg hb hr hq (hc.right.single ▸ hM)
-
-theorem PathsRead.congr {c : Ctx} {M M' : Memo} {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c M ks os rs) (hc : M.EqOn M' rs) :
-    PathsRead c M' ks os rs := by
-  induction h with
-  | nil => exact PathsRead.nil
-  | cons hi hr ih => exact PathsRead.cons (hi.congr hc.left) (ih hc.right)
 
 theorem PathsReadW.congr {c : Ctx} {M M' : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
     {rs : List Place} (h : PathsReadW c M w ks os rs) (hc : M.EqOn M' rs) :

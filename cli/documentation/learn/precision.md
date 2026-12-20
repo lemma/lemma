@@ -12,33 +12,31 @@ Lemma stores and computes numbers as exact rationals. This chapter explains how 
 Lemma uses three layers:
 
 1. **Compute (ℚ):** magnitudes stored as exact rationals (`BigInt` numerator/denominator of at most 32,768 bits each). Arithmetic, comparisons, and unit conversions run in ℚ. No per-step decimal rounding.
-2. **Boundary (decimal):** a single conversion to `rust_decimal` at boundaries: API/JSON output, show/API serialization, transcendental function operands.
+2. **Boundary (decimal):** a single conversion to decimal text where a number leaves Lemma: API/JSON output and show.
 3. **Output (decimal string):** API responses send magnitudes as JSON strings (`"37"`, `"99.50"`), never JSON number literals.
 
 ```
-spec → parse (Decimal → ℚ) → plan → evaluate (ℚ) → try_to_decimal → decimal string
+spec → parse (decimal text → ℚ) → plan → evaluate (ℚ) → decimal string
 ```
 
-Input parsing and response decimal strings both enforce [`Decimal::MAX_SCALE`](https://docs.rs/rust_decimal/latest/rust_decimal/struct.Decimal.html#associatedconstant.MAX_SCALE) (28 decimal digits).
+An input number is exact, however many digits it has within the [limits](#limits). An output number is written in full when its decimals end, and otherwise rounded to 28 decimal digits. The exact fraction is in the response too, as a numerator and a denominator.
 
 ## Limits
 
 | Layer | Constraint |
 |-------|------------|
-| Literals, JSON input, API input | Magnitude ±79,228,162,514,264,337,593,543,950,335 (~7.92×10²⁸); at most 28 decimal digits (`Decimal::MAX_SCALE`) |
-| Internal compute (ℚ) | Numerator and denominator of every operator result at most 32,768 bits each (up to 9,865 decimal digits); all BigInt allocation is fallible |
+| Numbers in specs and in input | The same as calculated numbers: every integer of up to 9,864 digits, and up to 9,864 digits after the decimal point |
+| Calculated numbers (ℚ) | Numerator and denominator of every operator result at most 32,768 bits each (up to 9,865 decimal digits) |
 
-Intermediate values during evaluation may exceed the decimal range or use more precision than 28 digits. Internal computation never precision-fails. Only top-level rule results written into the response envelope are rounded to `Decimal::MAX_SCALE`. Magnitude overflow (`|value| > Decimal::MAX`) vetoes with `Calculated result exceeds decimal value limit`. That rounding applies when building the response envelope, not when storing in `rule_values` (which keeps exact ℚ values). `round`, `floor`, and `ceil` do not pass through this boundary.
+A result may be used as input again. It is rounded only when it is written as a decimal, never while calculating.
 
-Every operator result (`+`, `-`, `*`, `/`, `mod`, `^` on numbers, ratios and quantities) is checked against the 32,768-bit limit on its numerator and on its denominator. A result beyond it vetoes with `numeric result exceeds the maximum of 32768 bits`. With `data base: number` bound to `2`, `base ^ 32767` (32,768 bits) evaluates exactly and `base ^ 32768` vetoes. A power whose result provably exceeds the limit vetoes before it is computed, so `2 ^ years` with a huge `years` fails immediately. Constant number expressions (every operand a number literal) are folded during planning; one that exceeds the limit is a planning Error instead of a Veto, like `1 / 0`.
-
-When an exact rational grows past what memory allows, evaluation vetoes with `out of memory` instead of crashing the process. This is resource exhaustion, not a decimal-scale failure.
+The result of every operator (`+`, `-`, `*`, `/`, `mod`, `^` on numbers, ratios and quantities) is checked against the 32,768-bit limit. A result beyond it is a violation: "The result exceeds the exact arithmetic limit." With `data base: number` bound to `2`, `base ^ 32767` (32,768 bits) evaluates exactly and `base ^ 32768` is a violation. A power whose result provably exceeds the limit is refused before it is computed, so `2 ^ years` with a huge `years` fails immediately. A constant expression that exceeds the limit is an error when planning, like `1 / 0`.
 
 JSON/API output never emits fraction strings (`"37/47"`) or scientific notation.
 
 ## Display vs API output
 
-CLI and human-readable formatting show a decimal when [`RationalInteger::try_to_decimal`] succeeds. On magnitude overflow only, display falls back to `numer/denom` (debugging). JSON and API surfaces use decimal strings only; oversized top-level rule results veto instead of emitting a fraction.
+The CLI and the API write the same decimal strings. A large result is written in full.
 
 ## Exact paths
 
@@ -57,11 +55,9 @@ Long conversion chains telescope in ℚ. Example: `37 base` through fourteen pri
 
 | Case | Behavior |
 |------|----------|
-| `^` on irrationals (e.g. `2 ^ 0.5`, `1.04 ^ (28 / 365)`) | `Decimal::MAX_SCALE` digit fallback when no exact root. Non-half exponents use `exp(b · ln(a))` for non-negative bases. Negative base with a non-integer exponent vetoes (not real-valued). Equivalent rewrite: `exp(log(1 + r) * t / 365)` (`log` is natural log) |
-| `sqrt`, `sin`, `cos`, `log`, `exp`, … | Exact when the result is rational (`sqrt 16` is 4). Otherwise the nearest multiple of 10⁻²⁸. Later steps compute exactly with that rounded number, so `sqrt 2 * sqrt 2` is not exactly 2 |
-| `tan` | Computed as `sin / cos` at `Decimal::MAX_SCALE` digit semantics. Near π/2 the relative error is at most about `1e-28 / (π/2 − \|x\|)`, because `cos` is evaluated from the 28-digit π/2 constant. Veto where `cos` is exactly zero or the quotient overflows |
-| ℚ result beyond 32,768 bits | Veto (`numeric result exceeds the maximum of 32768 bits`); planning Error for constant number expressions; no decimal fallback |
-| ℚ allocation failure | Veto (`out of memory`); no decimal fallback |
+| `^` on irrationals (e.g. `2 ^ 0.5`, `1.04 ^ (28 / 365)`) | The nearest multiple of 10⁻²⁸ when no exact root. Non-half exponents use `exp(b · ln(a))` for non-negative bases. Negative base with a non-integer exponent vetoes (not real-valued). Equivalent rewrite: `exp(log(1 + r) * t / 365)` (`log` is natural log) |
+| `sqrt`, `sin`, `cos`, `tan`, `log`, `exp`, … | Exact when the result is rational (`sqrt 16` is 4). Otherwise the nearest multiple of 10⁻²⁸. Later steps compute exactly with that rounded number, so `sqrt 2 * sqrt 2` is not exactly 2. A `tan` so close to a pole that the cosine is below 10⁻⁷⁶ may have no value |
+| ℚ result beyond 32,768 bits | Violation ("The result exceeds the exact arithmetic limit."); planning Error for constant number expressions; no decimal fallback |
 | Division by zero | Literal zero divisor in a Rule (e.g. `1 / 0`) → planning Error. Zero from runtime Data → Veto (never approximated) |
 
 ## Boundary number contract
@@ -108,7 +104,6 @@ Never `Number()` / `parseFloat()` / `float()`. Precision breaks above ~9×10¹�
 
 - Money, units, ratios: exact by default; define unit factors as clean literals.
 - `decimals n` (number only): constrains decimal scale when validating Data inputs, suggestions, and value copies, not internal ℚ compute or intermediate Rule steps. A measure or ratio has no `decimals`, because its precision depends on the unit; round in a rule to a step instead (`price -> round 0.01 eur`).
-- Keep deliverable top-level Rule results within the 28-digit decimal limit; magnitude overflow at output vetoes.
 
 ## Related
 

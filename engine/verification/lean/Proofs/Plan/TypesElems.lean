@@ -17,7 +17,7 @@ theorem TypesInstDefs_proof : TypesInstDefs := by
   cases e <;> cases E <;> simp only [ElemRep] at he
   case Inst.inst s S =>
     simp only [plan.types.inst_defs]
-    rw [Tt_to_vec core.clone.CloneUsize Tt_clone_usize s]
+    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s]
     exact ⟨some s, by simp, S, rfl, he⟩
   case Row.row d n =>
     obtain ⟨v, hv, hsr⟩ := TypesSingle_proof d n he

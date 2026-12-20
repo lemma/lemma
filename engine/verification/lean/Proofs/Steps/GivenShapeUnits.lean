@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeDim
 public import Proofs.Steps.GivenContext
+public import Proofs.CommonRust
 
 /-! `measure_exponents` and `units_ok`, the loops over the factors of an amount. -/
 
@@ -11,35 +12,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem gs_measure_exponents_loop (fs : Slice eval.request.ReqFactor)
-    (v : alloc.vec.Vec (Usize × I64)) (i : Usize) (hi : i.val ≤ fs.val.length)
-    (hv : v.val = (fs.val.take i.val).map fun f => (f.measure, f.exponent)) :
-    eval.given.measure_exponents_loop fs v i
-      ⦃ r => r.val = fs.val.map fun f => (f.measure, f.exponent) ⦄ := by
-  unfold eval.given.measure_exponents_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧
-      q.1.val = (fs.val.take q.2.val).map fun f => (f.measure, f.exponent))
-  · rintro ⟨w, j⟩ ⟨hj, hw⟩
-    simp only at hj hw ⊢
-    unfold eval.given.measure_exponents_loop.body
-    by_cases h2 : j.val < fs.val.length
-    · have h3 : j < Slice.len fs := by simp [Slice.len]; scalar_tac
-      simp only [h3, ↓reduceIte]
-      step as ⟨rf, hrf⟩
-      have hlen : w.val.length < Usize.max := by
-        rw [hw]; simp; scalar_tac
-      step as ⟨w1, hw1⟩
-      step as ⟨j1, hj1⟩
-      refine ⟨by omega, ?_, by omega⟩
-      rw [hw1, hw, hrf, hj1, List.take_add_one, List.getElem?_eq_getElem h2, List.map_append]
-      rfl
-    · have h3 : ¬ j < Slice.len fs := by simp [Slice.len]; omega
-      simp only [h3, ↓reduceIte, spec_ok]
-      rw [hw, List.take_of_length_le (by omega)]
-  · exact ⟨hi, hv⟩
 
 theorem gs_measure_exponents (fs : Slice eval.request.ReqFactor) :
     eval.given.measure_exponents fs

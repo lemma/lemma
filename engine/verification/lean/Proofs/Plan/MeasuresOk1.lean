@@ -1,6 +1,7 @@
 module
-public import Proofs.Plan.MeasuresDimSpec
+public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.MeasuresLookupSpec
+public import Proofs.CommonRust
 
 /-! The tables of the definitions that hold a measure (`holders`), and the constant
 units (`has_constant_unit`, `defines_constant_unit`) of `engine/src/core/plan/measures.rs`. -/
@@ -12,9 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Meas
 
 open Lemma.Ir
-
-theorem mo_defs_len {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) :
-    rp.definitions.val.length = P.definitions.length := h.1.length_eq
 
 theorem mo_def {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) {d : Nat}
     (hd : d < P.definitions.length) :
@@ -70,7 +68,7 @@ theorem mo_held_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [mvec_at d hrd]
+      rw [Lemma.Link.vec_at d hrd]
       simp only [bind_ok]
       by_cases hlt : i.val < rd.tables.val.length
       · have : i < alloc.vec.Vec.len rd.tables := by scalar_tac
@@ -80,7 +78,7 @@ theorem mo_held_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
         simp only [this, hlt, ↓reduceIte]
   · intro i hi
     obtain ⟨rt, T, hrt, hT, hrep⟩ := mo_table hdef (t := i.val) (by have := mo_tables_len hdef; omega)
-    rw [mvec_at i hrt]
+    rw [Lemma.Link.vec_at i hrt]
     simp only [bind_ok, spec_ok]
     constructor
     · intro hb
@@ -115,7 +113,7 @@ theorem holders_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
     unfold plan.measures.holders_loop0.body
     by_cases hlt : d.val < P.definitions.length
     · have hl2 : d < alloc.vec.Vec.len rp.definitions := by
-        have := mo_defs_len h; scalar_tac
+        have := Lemma.Link.Tt_defs_len h; scalar_tac
       simp only [hl2, ↓reduceIte]
       step with mo_held_spec h m d hlt as ⟨held, hh⟩
       have hlen : out.val.length ≤ d.val := by
@@ -161,7 +159,7 @@ theorem holders_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
           have : x ≠ d.val := fun hxd => hnh (hxd ▸ hx2)
           exact (hmem x).mpr ⟨by omega, hx2⟩
     · have hl2 : ¬ d < alloc.vec.Vec.len rp.definitions := by
-        have := mo_defs_len h; scalar_tac
+        have := Lemma.Link.Tt_defs_len h; scalar_tac
       simp only [hl2, ↓reduceIte, spec_ok]
       refine ⟨hs, ?_⟩
       intro x

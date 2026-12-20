@@ -97,7 +97,7 @@ theorem Tt_inv_fail_AB {A B out : List (Usize × I64)} {s : Bool} {i j : Nat} (h
   obtain ⟨h1, h2, hsep, hm⟩ := hI
   refine ⟨hi, hj, Tt_Sep.stepAB hA hB hsep hi hj hk, Or.inr ⟨rfl, ?_⟩⟩
   apply Tt_notFits (m := A[i].1.val)
-  rw [Tt_Dval, Tt_dimOf_mem hA (List.getElem_mem hi), hk, Tt_dimOf_mem hB (List.getElem_mem hj)]
+  rw [Tt_Dval, Lemma.Proofs.dimOf_mem hA (List.getElem_mem hi), hk, Lemma.Proofs.dimOf_mem hB (List.getElem_mem hj)]
   exact hn
 
 end Lemma.Link

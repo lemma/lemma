@@ -5,6 +5,7 @@ public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Fold
 public import Proofs.TypeSound.F_Keyed
 public import Proofs.TypeSound.FR_Read
+public import Proofs.TypeSound.FR_Given
 
 /-! The framing lemma of the folds (`sum`, `product`) and of the keyed operations (`unique`,
 `index`, `lookup`): the places that they read are places of the program in well-typed frames. -/
@@ -29,19 +30,6 @@ theorem member_place (I : Infra) {c : Ctx} {A : Annotations}
   subst hlab
   obtain ⟨d', Γ', a', h1, h2, h3⟩ := framed_member_place I (hs).typed hi hD hmem
   exact ⟨d', Γ', a', h1, h2, h3⟩
-
-/-- The places read when forcing a thunk of a type. -/
-theorem forces_placed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : Thunk} {T : Ty}
-    {rt : List Place} {o : Outcome} (h : Forces Mi t rt o)
-    (ht : ThunkTy c.prog A Φ t T) : ∀ r ∈ rt, Framed c A r := by
-  cases h with
-  | ready => simp
-  | pending hm =>
-    intro r hr
-    simp only [List.mem_singleton] at hr
-    subst hr
-    cases ht with
-    | pending hf' ho' ht' _ => exact ⟨_, _, _, hf', ho', _, ht'⟩
 
 theorem mapM_mem {α β : Type} {f : α → Option β} {l : List α} {r : List β}
     (h : l.mapM f = some r) : ∀ y ∈ r, ∃ x ∈ l, f x = some y := by
@@ -102,7 +90,7 @@ theorem keys_placed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Fr
     intro r hr'
     rcases List.mem_append.mp hr' with h1 | h1
     · rcases List.mem_append.mp h1 with h2 | h2
-      · exact forces_placed hf ht r h2
+      · exact Lemma.Ir.FRGiven.forces_framed hf ht r h2
       · exact keyPlaces_placed I hS hj hp r h2
     · exact ih hts' r h1
   | @none t rest o rt rr os hf hn hr ih =>
@@ -110,7 +98,7 @@ theorem keys_placed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Fr
       fun t' ht' => hts t' (List.mem_cons_of_mem _ ht')
     intro r hr'
     rcases List.mem_append.mp hr' with h1 | h1
-    · exact forces_placed hf (hts t (by simp)) r h1
+    · exact Lemma.Ir.FRGiven.forces_framed hf (hts t (by simp)) r h1
     · exact ih hts' r h1
 
 /-- A part of an expression, in the same frame. -/
@@ -233,7 +221,7 @@ theorem framedFam_keyed (I : Infra) : FramedFam Fam.keyed := by
         · exact FRFoldKeyed.part_placed hL hocc (ps := t :: ks) rfl hlen' (by simp [Expr.bodyOp?])
             (by simp [Expr.IsGiven]) (by simp) ht
         · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr'
-          obtain ⟨q, hq⟩ := FKeyed.exists_mem_zip hl.symm hx
+          obtain ⟨q, hq⟩ := exists_mem_zip hl.symm hx
           exact FRFoldKeyed.part_placed hL hocc (ps := t :: ks) rfl hlen' (by simp [Expr.bodyOp?])
             (by simp [Expr.IsGiven]) (List.mem_cons_of_mem _ hx) (hk _ hq)
   | _ => exact hfam.elim

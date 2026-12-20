@@ -36,10 +36,6 @@ def IsAppNamed (nodes : List ir.program.Node) (n e : Nat) : Prop :=
   ∃ (f n' : Usize) (args : alloc.vec.Vec ir.program.Argument),
     nodes[e]? = some (.Apply f n' args) ∧ n'.val = n
 
-theorem applicationFrom_iff {nodes : List ir.program.Node} {n root e : Nat} :
-    ApplicationFrom nodes n root e ↔ ReachesOutside nodes root e ∧ IsAppNamed nodes n e :=
-  Iff.rfl
-
 /-- The name of a node that is an application. -/
 def appName : ir.program.Node → Option Usize
   | .Apply _ n _ => some n
@@ -108,14 +104,6 @@ theorem stampW_set (seen : List Usize) (st : Nat) (w : Nat → Nat) {e : Nat}
   · have h1 : Stamped (seen.set e x) st e := by
       simp [Stamped, List.getElem?_set_self he, hx]
     simp [h1, hn]
-
-theorem stampW_mono (seen : List Usize) (st : Nat) (w : Nat → Nat) (e : Nat) (he : e < seen.length)
-    (hs : Stamped seen st e) : w e ≤ stampW seen st w := by
-  unfold stampW
-  have hm : e ∈ List.range seen.length := List.mem_range.mpr he
-  have := List.le_sum_of_mem (List.mem_map_of_mem (f := fun e =>
-    if Stamped seen st e then w e else 0) hm)
-  simpa [hs] using this
 
 /-- No node has a mark above every mark. -/
 theorem stampW_zero (seen : List Usize) (st : Nat) (w : Nat → Nat)

@@ -99,7 +99,7 @@ theorem gvr_rows_loop {nodes : List ir.program.Node} (hI : GvInternAt nodes)
       have : ids th1 = ids th ++ [i1.val] := by simp [ids, hth1]
       rw [this]
       refine List.rel_append ?_ (.cons ?_ .nil)
-      · exact ht.imp fun _ _ h' => Lists.thunkMono (HeapSpec.heapExtends_trans hext2 (HeapSpec.heapExtends_trans hext3 (HeapSpec.heapExtends_trans hg4.1 hg5.1))) h'
+      · exact ht.imp fun _ _ h' => Lemma.Link.HeapSpec.heapExtends_thunk (HeapSpec.heapExtends_trans hext2 (HeapSpec.heapExtends_trans hext3 (HeapSpec.heapExtends_trans hg4.1 hg5.1))) h'
       · exact hth5
     · have hcmp : ¬ (j < n) := by scalar_tac
       simp only [hcmp, ↓reduceIte, spec_ok]
@@ -114,7 +114,7 @@ theorem gvr_rows_list {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {s : eval
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l Tm)
     {definition : Usize} {dd : Nat} (hd : NatRep definition dd) {n : Usize} {nl : Nat}
-    (hn : WordRep n nl) (hn30 : nl ≤ Usize.max / 64)
+    (hn : WordRep n nl) (hn30 : nl ≤ stepRoom)
     (hroom : heap.cells.val.length + 4 * nl + 16 < Usize.max) :
     ∃ (i : Usize) (heap' : eval.heap.Heap),
       eval.given.rows_list heap s definition n =

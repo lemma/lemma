@@ -190,7 +190,7 @@ theorem ensure_finished {w : Late.World} (rep : WorldRep nodes c w wd heap ps) (
     exfalso
     have hl : wd.table.places.val.length = ps.length := rep.table.1.length_eq
     have e1 : W1.table.places.val[ps.length]? = some pi := by rw [h, ← hl]; simp
-    obtain ⟨σ, h3, h4⟩ := Lists.forall₂_getElem?_left hW1.table.1 e1
+    obtain ⟨σ, h3, h4⟩ := Lemma.Ir.forall₂_getElem? hW1.table.1 e1
     obtain rfl := Lists.placeFun h4 hp
     have h5 := QueryWays.pre_get hpre hi
     have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp h5).1 hW1.table.2.1).mp (h5.trans h3.symm)

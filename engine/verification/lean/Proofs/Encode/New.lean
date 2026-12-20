@@ -7,6 +7,7 @@ public import Proofs.Table.AppsTable
 public import Proofs.Table.BuildAnn
 public import Proofs.Table.BuildRows
 public import Proofs.Heap.Parts
+public import Proofs.CommonRust
 
 /-! `Prepared::new` adds the `sizeOf` expressions of the units of the tables to the table of the
 program (`intern_sizes`) and changes nothing else of it. The table stays well formed, and every
@@ -499,8 +500,6 @@ theorem new_loop0_spec (E0 : ir.program.Exprs) (defs : alloc.vec.Vec ir.program.
     rw [this] at hp
     simp [defsPairs] at hp
 
-/-! ## The table stays well formed -/
-
 /-! ## `intern_sizes` -/
 
 theorem intern_sizes_spec (program : ir.program.Program)
@@ -618,7 +617,7 @@ theorem members_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
     (by simpa using hc.1) (fun x hx => by
       obtain ⟨D, hD, rfl⟩ := List.mem_map.mp hx
       exact (hc.2.2.2.1 D hD).1)
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   have hN : (nameLimit - 1) * (nameLimit - 1) + 1 ≤ 2 ^ 64 - 1 := by norm_num [nameLimit]
   omega
 
@@ -709,12 +708,8 @@ theorem partsOutside_le_parts {nodes : List ir.program.Node} {i : Nat} {e : Expr
   | some lb =>
     obtain ⟨l, b⟩ := lb
     obtain ⟨j, hj, _⟩ := hsome l b hb
-    rw [hj, Expr.bodyOp_parts hb]
+    rw [hj, Lemma.Ir.Expr.parts_of_bodyOp hb]
     simp
-
-theorem exprRep_index_lt {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : i < nodes.length := by
-  cases h <;> rename_i hn <;> exact (List.getElem?_eq_some_iff.mp hn).1
 
 /-- The search for the applications of a representable program, whose table of expressions is well
 formed, is within its bounds. -/
@@ -722,7 +717,7 @@ theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
     (hw : WfExprs rp.exprs.nodes.val) (hc : P.Counted) (A : Annotations)
     (room : TableSpec.SearchRoom rp) :
     TableSpec.SearchOk rp := by
-  obtain ⟨es, hes, hlt, -⟩ := hc.2.2.2.2.2.2.2.2
+  obtain ⟨es, hes, hlt⟩ := hc.2.2.2.2.2.2.2
   have hreach : ∀ D ∈ rp.definitions.val, ∀ e, TableSpec.Reached rp.exprs.nodes.val (defRoots D) e →
       ∃ x, ExprRep rp.exprs.nodes.val e x ∧ P.HasExpr x := by
     rintro D hD e ⟨r, hr, hre⟩
@@ -739,14 +734,14 @@ theorem searchOk_of_room {rp : ir.program.Program} {P : Program} (h : ProgramRep
     obtain ⟨x, hx, hxe⟩ := hreach D hD e he
     exact (partsOutside_le_parts hx hn).trans (Nat.le_pred_of_lt (hc.2.2.2.2.2.2.1 x hxe).1)
   · intro D hD r hr
-    obtain ⟨Dl, hDl, h1⟩ := List.Forall₂.exists_of_mem_left' h.1 hD
+    obtain ⟨Dl, hDl, h1⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hD
     obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
-    exact exprRep_index_lt hex
+    exact Lemma.Link.ExprRep.lt hex
 
 theorem searchOk_of {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     (hw : WfExprs rp.exprs.nodes.val) (hP : P.Representable) (A : Annotations) :
     TableSpec.SearchOk rp :=
-  searchOk_of_room h hw hP.2.2.1 A (Or.inl (usize_max_64 hP.1))
+  searchOk_of_room h hw hP.2.2.1 A (Or.inl (Lemma.Link.Meas.dim_usize_max hP.1))
 
 /-- The spots of the units of the tables of a program: the definition, the measure and the unit. -/
 def spotKeys (P : Program) : List (Nat × Nat × Nat) :=
@@ -776,19 +771,6 @@ theorem unitRanks_in_spots {ra : ir.annotations.Annotations} {P : Program} (h : 
   rw [hD]
   exact List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨r, hr, by rw [htm, hrn]⟩⟩
 
-/-- `Prepared::new` then `Ctx::new` give a context that stands for the context of the data and is
-well formed: its program is that of the data with the `sizeOf` nodes added, and its tables agree
-with the program and the annotations. -/
-theorem new_forall₂_left {α β : Type} {R : α → β → Prop} {l₁ : List α} {l₂ : List β}
-    (h : List.Forall₂ R l₁ l₂) {a : α} (ha : a ∈ l₁) : ∃ b ∈ l₂, R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha'
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨b, hb, hr⟩ := ih ha'
-      exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
-
 /-- The measure and the unit of each row of each table of a program that stands for a Lean program
 are below the limit of names (`TableRep`). -/
 theorem defsPairs_names {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) :
@@ -797,9 +779,9 @@ theorem defsPairs_names {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   obtain ⟨d, hd, hp⟩ := List.mem_flatMap.mp hp
   obtain ⟨t, ht, hp⟩ := List.mem_flatMap.mp hp
   obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hp
-  obtain ⟨D, -, hD⟩ := new_forall₂_left h.1 hd
-  obtain ⟨T, -, hT⟩ := new_forall₂_left hD.2.2 ht
-  obtain ⟨R, -, hR⟩ := new_forall₂_left hT.2 hr
+  obtain ⟨D, -, hD⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hd
+  obtain ⟨T, -, hT⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hD.2.2 ht
+  obtain ⟨R, -, hR⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hT.2 hr
   exact ⟨hT.1.1 ▸ hT.1.2, hR.1.1 ▸ hR.1.2⟩
 
 /-- The extra workspace used when preparing the encoded program and its application table. -/
@@ -843,7 +825,7 @@ theorem newRefines_of (hb : NewBound) : NewRefines := by
   intro d c hrep hc
   exact new_of_room hrep hc.1.2.2.1
     ⟨hb d c hrep hc, members_room hrep.1 hc.1, tables_room hrep.1 hc.1,
-      ann_members_room hrep.2.2.2.1 hc.1.1, fun _ _ => Or.inl (usize_max_64 hc.1.1)⟩
+      ann_members_room hrep.2.2.2.1 hc.1.1, fun _ _ => Or.inl (Lemma.Link.Meas.dim_usize_max hc.1.1)⟩
 
 theorem newRefines : NewRefines := newRefines_of newBound
 

@@ -114,7 +114,7 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
   simp only at hpE hpA hpb hpp hmem
   have hsubx : x.Sub e0 := follow_sub _ _ _ hmem
   have hHEx : P.HasExpr x := hasExpr_of_sub hHE hsubx
-  obtain ⟨n, hn⟩ := occ_exprrep_node hpE
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hpE
   simp only [alloc.vec.Vec.index_slice_index]
   rw [vec_idx pos.expr hn]
   simp only [bind_ok]
@@ -148,7 +148,7 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     have hfit0 : Ann.Fits a0 e0 := hfit rfl
     have hpp' : List.Forall₂ NatRep (alloc.vec.Vec.deref pos.path).val ns := by
       simpa [IndexPathRep, alloc.vec.Vec.deref] using hpp
-    have hdec : ((alloc.vec.Vec.deref pos.path).val = pos.path.val) := scopeA_deref_val _
+    have hdec : ((alloc.vec.Vec.deref pos.path).val = pos.path.val) := Lemma.Proofs.deref_val _
     step with scope_at_spec hL hCT hin e0 hHE a0 d dl hd expr hE ns (alloc.vec.Vec.deref pos.path)
       hpp' hfit0 hsz hnl _ hmem as ⟨o, ho⟩
     cases o with

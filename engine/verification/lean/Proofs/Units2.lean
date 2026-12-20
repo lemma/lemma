@@ -3,6 +3,8 @@ public import Proofs.OccurrenceShape
 
 public import Proofs.Units
 public import Proofs.Math.NumericView
+public import Proofs.Common
+public import Proofs.ReadsSupExists
 
 /-! Theorem 6, units: the amounts that evaluation combines are of one measure, and the
 sizes of supplied amounts are read. -/
@@ -23,12 +25,6 @@ theorem amountsOfTheirMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
   cases h with
   | scalar h => exact ofElem_measure.mp h
 
-theorem Forces.lift {M M' : Memo} (hs : ∀ π o, M π = some o → M' π = some o) {t : Thunk}
-    {rs : List Place} {o : Outcome} (h : Forces M t rs o) : Forces M' t rs o := by
-  cases h with
-  | ready => exact Forces.ready
-  | pending h => exact Forces.pending (hs _ _ h)
-
 theorem InstanceAt.lift {c : Ctx} {M M' : Memo} (hs : ∀ π o, M π = some o → M' π = some o)
     {q : Key} {i : Instance} {rs : List Place} (h : InstanceAt c M q i rs) :
     InstanceAt c M' q i rs := by
@@ -37,13 +33,6 @@ theorem InstanceAt.lift {c : Ctx} {M M' : Memo} (hs : ∀ π o, M π = some o �
   | app hi he hm hp hq ih => exact InstanceAt.app ih he (hs _ _ hm) hp hq
   | row hi hD hmm hm ht hf hp hq ih =>
     exact InstanceAt.row ih hD hmm (hs _ _ hm) ht (hf.lift hs) hp hq
-
-theorem pathsReadW_length {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsReadW c M w ks os rs) : os.length = ks.length := by
-  induction h with
-  | nil => rfl
-  | read _ _ _ ih => simp [ih]
-  | wrong _ _ ih => simp [ih]
 
 /-- The sizes that a supplied amount reads: the units are in the instances that its paths name. -/
 theorem supplied_sizes_aux (c : Ctx) (M : Memo) (w : Outcome) (hw : ∀ v, w ≠ .val v) :
@@ -98,23 +87,23 @@ theorem amount_sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Memo}
     (ho : strict (os ++ osS) (fun vs => suppliedOut c Φ (fs.map fun f => (f.2.1, f.2.2.1)) n
         (fs.map fun f => f.2.2.2) (c.prog.factorsDim fs) (vs.drop fs.length)) = some (.val v)) :
     SuppliedAmountAt c es Φ n fs v := by
-  rcases FPrim.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
   · cases h
   · obtain ⟨vo, vS, hvo, hvS, rfl⟩ := mapM_value_append hvs
     have hlen : vo.length = fs.length := by
-      have h1 := ListKeysProof.mapM_length_some hvo
+      have h1 := Lemma.Ir.FKeyed.mapM_length hvo
       have h2 := pathsReadW_length hj
       simp only [List.length_map] at h2
       omega
     rw [List.drop_left' hlen] at hf
     obtain ⟨qs, hq, hql, hpos, hv⟩ := suppliedOut_product (by simp) hf
-    have hos := ListKeysProof.mapM_value_eq hvo
-    have hosS := ListKeysProof.mapM_value_eq hvS
+    have hos := mapM_value_eq hvo
+    have hosS := mapM_value_eq hvS
     simp only [List.length_map] at hql
     have hw : ∀ x, c.raise Φ (.shape Tm) ≠ .val x := by
       intro x h
       simp [Ctx.raise] at h
-    have len : vS.length = fs.length := (ListKeysProof.mapM_length_some hq).symm.trans hql
+    have len : vS.length = fs.length := (Lemma.Ir.FKeyed.mapM_length hq).symm.trans hql
     refine ⟨vS,qs,⟨len,?_⟩,hq,hql,hpos,hf,hv,?_⟩
     · intro pr hpr
       obtain ⟨j, rs, h1, h2⟩ :=
@@ -132,7 +121,7 @@ theorem suppliedAmounts (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : Suppl
   generalize e.reads = rd at hst
   rw [hpl, hout] at hst
   have hsub : ∀ π o, Memo.ofEntries (es.take i) π = some o → Memo.ofEntries es π = some o :=
-    fun _ _ h => Memo.ofEntries_prefix h
+    fun _ _ h => ofEntries_take_some h
   cases hst with
   | givenBound hb' _ => rw [hb] at hb'; cases hb'
   | @givenSupplied _ _ _ D mem rv' rr o' hb' hD hm hr' h =>
@@ -167,7 +156,7 @@ theorem ReadsSup.sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Mem
   | ratio hs' ho => cases hh
   | range hs' ha hb ho =>
     subst hv
-    rcases FPrim.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
     · cases h
     · obtain ⟨va, vb, rfl, rfl, -⟩ := mapM_value_two hvs
       cases hh with
@@ -175,9 +164,9 @@ theorem ReadsSup.sizes {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {M : Mem
       | high h1 => exact hb.sizes hA hs rfl n fs h1
   | list hs' hi ho =>
     subst hv
-    rcases FPrim.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, h⟩ | ⟨vs, hvs, hf⟩
     · cases h
-    · have hos := ListKeysProof.mapM_value_eq hvs
+    · have hos := mapM_value_eq hvs
       cases hh with
       | item hx h1 => exact hi.sizes hA hs (fun o' ho' => by
           rw [hos] at ho'
@@ -210,7 +199,7 @@ theorem suppliedSizes (c : Ctx) (es : List Entry) (hA : IsAnswer c es) : Supplie
   generalize e.reads = rd at hst
   rw [hpl, hout] at hst
   have hsub : ∀ π o, Memo.ofEntries (es.take i) π = some o → Memo.ofEntries es π = some o :=
-    fun _ _ h => Memo.ofEntries_prefix h
+    fun _ _ h => ofEntries_take_some h
   cases hst with
   | givenBound hb' _ => rw [hb] at hb'; cases hb'
   | @givenSupplied _ _ _ D mem rv' rr o' hb' hD hm hr' h =>
@@ -258,7 +247,7 @@ theorem entry_step {c : Ctx} {es : List Entry} (hA : IsAnswer c es) {e : Entry} 
     ∃ i, Step c (Memo.ofEntries (es.take i)) ⟨e.place.frame, x⟩ e.reads e.outcome ∧
       ∀ π o, Memo.ofEntries (es.take i) π = some o → Memo.ofEntries es π = some o := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  refine ⟨i, ?_, fun _ _ h => Memo.ofEntries_prefix h⟩
+  refine ⟨i, ?_, fun _ _ h => ofEntries_take_some h⟩
   have hst := hA.2 i e hi
   have hpl : e.place = ⟨e.place.frame, x⟩ := by rw [← hx]
   rw [hpl] at hst
@@ -328,9 +317,6 @@ theorem membersOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
     exact this.measures m hm
 
 
-theorem bodyOp_parts {x l b : Expr} (h : x.bodyOp? = some (l, b)) : x.parts = [l, b] := by
-  cases x <;> simp_all [Expr.bodyOp?, Expr.parts]
-
 /-- The amounts that the body of an operator holds, for each element of its operand, are of the
 measure of the type of the body. -/
 theorem iter_meas {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
@@ -351,7 +337,7 @@ theorem iter_meas {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
   obtain ⟨E, K, hQ, hl, hb⟩ := hty Γ T hT
   refine ⟨K, hQ, ?_⟩
   have hp2 : a.parts.length = 2 := by
-    rw [hocc.arity hS.planned.hshaped, bodyOp_parts hbo]; rfl
+    rw [hocc.arity hS.planned.hshaped, Lemma.Ir.Expr.parts_of_bodyOp hbo]; rfl
   obtain ⟨al, ab, hp⟩ := List.length_eq_two.mp hp2
   have occL := Occ.operand hocc hbo hp
   have occB := Occ.body hocc hbo hp hl hb
@@ -443,19 +429,6 @@ theorem sortsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
   obtain ⟨K, -, hm⟩ := iter_meas hS hL he hbo (fun _ => True) hty hshape
   exact ReadsOfOneMeasure.of_meas K.meas? hm
 
-
-theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {lefts : List α} {bs : List β}
-    (h : List.Forall₂ R lefts bs) {i : Nat} {a : α} (ha : lefts[i]? = some a) :
-    ∃ b, bs[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    cases i with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at ha
-      subst ha
-      exact ⟨_, rfl, hr⟩
-    | succ i => exact ih ha
 
 theorem lookupsOfOneMeasure (c : Ctx) (A : Annotations) (es : List Entry) :
     LookupsOfOneMeasure c A es := by

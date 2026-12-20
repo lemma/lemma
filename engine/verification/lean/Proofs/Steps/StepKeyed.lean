@@ -21,10 +21,10 @@ theorem kk_step_eq_unique {l : Usize}
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_keyed ctx heap memo place l false cursor := by
   unfold eval.steps.step eval.steps.step_with_reads
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
 
 theorem kk_step_eq_index {l : Usize}
@@ -32,10 +32,10 @@ theorem kk_step_eq_index {l : Usize}
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_keyed ctx heap memo place l true cursor := by
   unfold eval.steps.step eval.steps.step_with_reads
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
 
 end dispatch
@@ -48,7 +48,7 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap place.frame.val Φ)
     (hle : ExprRep ctx.program.exprs.nodes.val l.val le)
     (hOk : ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
-      ts.length ≤ Usize.max / 64 → listScan c (Memo.ofEntries es) ts = .done rs os →
+      ts.length ≤ stepRoom → listScan c (Memo.ofEntries es) ts = .done rs os →
       ScanRoom c Φ index rs os)
     (hTab : ∀ x, Memo.ofEntries es ⟨Φ, le⟩ = some (.val x) → ∀ rl, x = .keyed rl →
       Distinct rl ∧ ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length) :
@@ -89,7 +89,7 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     | Pass p o =>
       right
       dsimp only
-      obtain ⟨reads, hrd, hreads⟩ := spec_imp_exists (one_read_spec p)
+      obtain ⟨reads, hrd, hreads⟩ := spec_imp_exists (lb_one_read p)
       rw [hrd]
       simp only [Std.bind_ok]
       refine (spec_ok _).mpr ?_
@@ -128,7 +128,7 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
             unfold ruleScan; rw [hm]; simp [hts]
           have hOk' : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os →
               ScanRoom c Φ index rs os := fun rs os h => hOk x ts rs os hm hts hn30 h
-          have hn' : n.val ≤ Usize.max / 64 := by omega
+          have hn' : n.val ≤ stepRoom := by omega
           rcases keyed_loop_char hraise hE place.frame v n Φ index x ts p ⟨Φ, le⟩ hΦ hvx hts hn hn'
             hpp hOk' (hTab x hm) n.val 0#usize (by simp) (by simp)
             ⟨[], [], by simp [listScan]⟩ with ⟨hs, e, he⟩ | hpost
@@ -184,7 +184,7 @@ theorem kk_body_of_char {nodes : List ir.program.Node} (c : Ctx) (es : List Entr
         rw [hv, hext r v hv]
       obtain ⟨rs, o, heap', hR⟩ := hdone ⟨_, _, hM⟩
       obtain ⟨hx, hw, hcs, rs0, o0, hd, hs, -⟩ := hsound _ _ hR
-      have hdet := Step.det (Memo.agree_self _) hs hM
+      have hdet := Step.det (Lemma.Ir.Memo.Agree.refl' _) hs hM
       obtain ⟨e1, e2⟩ := hdet
       subst e1; subst e2
       exact ⟨rs, o, heap', hR, hd⟩
@@ -232,9 +232,9 @@ theorem _root_.Lemma.Machine.rows_flat_eq (P : Program) (xs : List Value) (rl : 
 
 theorem tailOk_of {c : Ctx}
     {M : Memo} {Φ : Frame} {index : Bool} {ts : List Thunk} {rs : List Place} {os : List Outcome}
-    (hn30 : ts.length ≤ Usize.max / 64) (raw : os.length ≤ Usize.max / 8)
+    (hn30 : ts.length ≤ stepRoom) (raw : os.length ≤ heapRoom)
     (hk : Keys c M ts rs os)
-    (hgr : ∀ xs, os.mapM Outcome.value? = some xs → Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64))
+    (hgr : ∀ xs, os.mapM Outcome.value? = some xs → Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom)
     (hlast : ∀ xs, os.mapM Outcome.value? = some xs →
       ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
     ScanRoom c Φ index rs os := by
@@ -242,13 +242,13 @@ theorem tailOk_of {c : Ctx}
   refine ⟨limits, ?_⟩
   intro xs hxs
   have hxl : xs.length = os.length := by
-    have := ListKeysProof.mapM_length_some hxs
+    have := Lemma.Ir.FKeyed.mapM_length hxs
     omega
-  have hrows : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ Usize.max / 64 := by
+  have hrows : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ stepRoom := by
     intro rl hp
     obtain ⟨h1, -⟩ := ListKeysProof.keys_rows hk xs xs.length rl hxs le_rfl hp
     omega
-  have hx51 : xs.length ≤ Usize.max / 8 := by omega
+  have hx51 : xs.length ≤ heapRoom := by omega
   refine ⟨hx51, hrows, ?_, hgr xs hxs, hlast xs hxs⟩
   intro rl hp
   have hrl := hrows rl hp
@@ -270,7 +270,7 @@ def KeyedGrowthRoom : Prop :=
     StepSide c (Memo.ofEntries es) ⟨Φ, keyedExpr index le⟩ →
     Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
     listScan c (Memo.ofEntries es) ts = .done rs os → os.mapM Outcome.value? = some xs →
-    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64)
+    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom
 
 /-- The rows of the table that the values of the elements of `unique` and `index` make have keys
 with a range at most at their last place. -/
@@ -350,7 +350,7 @@ theorem stepAt_keyed (hraise : KdRaiseAllR) (hRoom : KeyedGrowthRoom) (hCount : 
     intro x hx rl hxr
     exact hEx.keyedTable le (by cases index <;> simp [keyedExpr]) rl (by rw [hx, hxr])
   have hOk : ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
-      ts.length ≤ Usize.max / 64 → listScan c (Memo.ofEntries es) ts = .done rs os →
+      ts.length ≤ stepRoom → listScan c (Memo.ofEntries es) ts = .done rs os →
       ScanRoom c Φ index rs os := by
     intro v ts rs os hm hts hn30 hscan
     exact tailOk_of hn30

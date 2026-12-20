@@ -60,15 +60,6 @@ theorem eval_query_table_IdSet_copy (s : eval.query.table.IdSet) :
   rename_i s0 h0 _ s1 h1
   simpa [h0] using h1
 
-theorem eval_query_table_IdSet_union (a b : eval.query.table.IdSet) :
-    Post (eval.query.table.IdSet.union a b) fun r =>
-      r.items.val.length ≤ a.items.val.length + b.items.val.length ∧
-        ∀ v ∈ r.items.val, v ∈ a.items.val ∨ v ∈ b.items.val := by
-  unfold eval.query.table.IdSet.union
-  post_walk
-  rename_i s0 h0 _ s1 h1
-  exact ⟨by omega, fun v hv => (h1.2 v hv).imp_left (h0.2 v)⟩
-
 /-! ## Parts -/
 
 theorem eval_query_table_Parts_empty :
@@ -87,24 +78,6 @@ theorem eval_query_table_Parts_copy (p : eval.query.table.Parts) :
   post_walk
   rename_i l hl i hi o ho
   exact ⟨hi.1, hl⟩
-
-theorem eval_query_table_Parts_join (a b : eval.query.table.Parts) :
-    Post (eval.query.table.Parts.join a b) fun q =>
-      q.insts.items.val.length ≤ a.insts.items.val.length + b.insts.items.val.length ∧
-        q.lists.items.val.length ≤ a.lists.items.val.length + b.lists.items.val.length ∧
-          ∀ v ∈ q.lists.items.val, v ∈ a.lists.items.val ∨ v ∈ b.lists.items.val := by
-  unfold eval.query.table.Parts.join
-  post_walk
-  rename_i l hl i hi o ho
-  exact ⟨hi.1, hl⟩
-
-theorem eval_query_table_Parts_at_top (p : eval.query.table.Parts) :
-    Post (eval.query.table.Parts.at_top p) fun q =>
-      q.insts.items.val.length ≤ p.insts.items.val.length := by
-  unfold eval.query.table.Parts.at_top
-  post_walk
-  rename_i l hl i hi o ho
-  exact hi.1
 
 /-! ## Sets of outcomes -/
 
@@ -126,47 +99,5 @@ theorem eval_query_table_Rep_copy {n i l : Nat} {cells : List eval.heap.Cell}
   · exact h
   · rename_i q hq
     exact ⟨hq.1.trans h.1, hq.2.1.trans h.2.1, fun v hv => h.2.2 v (hq.2.2 v hv)⟩
-
-theorem eval_query_table_Rep_join {n i j l m : Nat} {cells : List eval.heap.Cell}
-    (a b : eval.query.table.Rep) (ha : RepIn n cells i l a) (hb : RepIn n cells j m b) :
-    Post (eval.query.table.Rep.join a b) fun q => RepIn n cells (i + j) (l + m) q := by
-  unfold eval.query.table.Rep.join
-  post_walk
-  all_goals simp only [RepIn] at *
-  all_goals try first | omega | (simp_all; done)
-  all_goals
-    rename_i q hq
-    refine ⟨by omega, by omega, fun v hv => ?_⟩
-    exact (hq.2.2 v hv).elim (ha.2.2 v) (hb.2.2 v)
-
-/-- An outcome is no list of more than `n` elements. -/
-def OutCap (n : Nat) (cells : List eval.heap.Cell) : eval.outcome.Outcome → Prop
-  | .Val v => listLen cells v.val ≤ n
-  | .Violation _ => True
-
-theorem eval_query_table_Rep_of_outcome {n : Nat} (h : eval.heap.Heap) (o : eval.outcome.Outcome)
-    (ho : OutCap n h.cells.val o) :
-    Post (eval.query.table.Rep.of_outcome h o) fun r => RepIn n h.cells.val 1 1 r := by
-  unfold eval.query.table.Rep.of_outcome
-  post_walk
-  all_goals simp only [RepIn, OutCap] at *
-  all_goals try (simp_all; done)
-  · rename_i p hp _ _ hc _ q hq
-    simp only [hp, List.length_nil, List.not_mem_nil, false_or] at hq ⊢
-    refine ⟨by omega, by omega, fun v hv => ?_⟩
-    obtain rfl := hq.2 v hv
-    exact ⟨(List.getElem?_eq_some_iff.mp hc).1, ho⟩
-  · rename_i p hp _ _ _ hc _ q hq
-    simp only [hp, List.length_nil, List.not_mem_nil, false_or] at hq ⊢
-    refine ⟨by omega, by omega, fun v hv => ?_⟩
-    obtain rfl := hq.2 v hv
-    exact ⟨(List.getElem?_eq_some_iff.mp hc).1, ho⟩
-
-theorem eval_query_table_Rep_add {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
-    (o : eval.outcome.Outcome) (ho : OutCap n h.cells.val o) (hr : RepIn n h.cells.val i l r) :
-    Post (eval.query.table.Rep.add h r o) fun q => RepIn n h.cells.val (i + 1) (l + 1) q := by
-  unfold eval.query.table.Rep.add
-  post_walk
-  assumption
 
 end Lemma.Size

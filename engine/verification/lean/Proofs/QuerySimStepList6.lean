@@ -75,7 +75,7 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
         M ⟨Φ.extend (.find l cond) t (i + 1), cond⟩ = some o →
         Covered w ⟨Ψ.extend (.find l cond) t' (i + 1), cond⟩ o :=
       fun i t t' o ht ht' hm hM => hcov _ (List.mem_cons_of_mem _ hm) _ hM _
-        ⟨rfl, .keep hΦ (forall₂_idx hts i t t' ht ht')⟩
+        ⟨rfl, .keep hΦ (Lemma.Ir.AbsStep.idx_of_f2 hts i t t' ht ht')⟩
     have hM' : ∀ i t t' o, ts[i]? = some t → ts'[i]? = some t' →
         (⟨Φ.extend (.find l cond) t (i + 1), cond⟩ : Place) ∈ rs →
         M ⟨Φ.extend (.find l cond) t (i + 1), cond⟩ = some o →
@@ -98,7 +98,7 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
         (M := emem w Φ (.find l cond) ts (⟨Φ, l⟩ :: elementPlaces (.find l cond) Φ ts cond) M
           ⟨Ψ, l⟩ (.val v')) (op := .find l cond) (Ψ := Ψ) (cond := cond) ts' 0
         (fun i t' ht' => by
-          obtain ⟨t, ht, -⟩ := forall₂_get' hts ht'
+          obtain ⟨t, ht, -⟩ := Lemma.Link.forall₂_getElem?' hts ht'
           have hm := elementPlaces_mem (op := .find l cond) (Φ := Φ) (e := cond) ht
           simp only [Nat.zero_add]
           exact hfalse i t t' ht ht' hm (hall i t ht))
@@ -113,7 +113,7 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
         · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, MayRead'.step hA hr (by simp)⟩
         · obtain ⟨r', hr'', hpr⟩ := eps_rel hΦ hts r hr'
           exact ⟨r', hpr, MayRead'.step hA hr (List.mem_cons_of_mem _ hr'')⟩
-    · obtain ⟨t', ht', -⟩ := forall₂_get hts ht
+    · obtain ⟨t', ht', -⟩ := Lemma.Ir.forall₂_getElem? hts ht
       have hmk := elementPlaces_mem (op := .find l cond) (Φ := Φ) (e := cond)
         (take_get ht (Nat.lt_succ_self k))
       have hck := hcc k t t' o ht ht' hmk hk
@@ -124,7 +124,7 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
           (⟨Φ, l⟩ :: elementPlaces (.find l cond) Φ (ts.take (k + 1)) cond) M ⟨Ψ, l⟩ (.val v'))
         (op := .find l cond) (Ψ := Ψ) (cond := cond) hn' ts' 0 k t' ht'
         (fun i t'' hi ht'' => by
-          obtain ⟨t₀, ht₀, -⟩ := forall₂_get' hts ht''
+          obtain ⟨t₀, ht₀, -⟩ := Lemma.Link.forall₂_getElem?' hts ht''
           have hm := elementPlaces_mem (op := .find l cond) (Φ := Φ) (e := cond)
             (take_get ht₀ (Nat.lt_succ_of_lt hi))
           simp only [Nat.zero_add]
@@ -140,14 +140,14 @@ theorem find_case {w : World} {c : Ctx} {M : Memo} {Φ Ψ : Frame} {l cond : Exp
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, MayRead'.step hA hr (by simp)⟩
       · obtain ⟨r', hr'', hpr⟩ := eps_rel hΦ (List.forall₂_take (k + 1) hts) r hr'
         exact ⟨r', hpr, MayRead'.step hA hr (List.mem_cons_of_mem _ hr'')⟩
-    · obtain ⟨t', ht', htr⟩ := forall₂_get hts ht
+    · obtain ⟨t', ht', htr⟩ := Lemma.Ir.forall₂_getElem? hts ht
       have hmk := List.mem_append_left rt (elementPlaces_mem (op := .find l cond) (Φ := Φ)
         (e := cond) (take_get ht (Nat.lt_succ_self k)))
       have hc' := exact_bool (hcc k t t' _ ht ht' hmk hk)
       have hf' : ∀ k' t'', k' < k → ts'[k']? = some t'' →
           MayOut w ⟨Ψ.extend (.find l cond) t'' (k' + 1), cond⟩ (.val (.bool false)) := by
         intro i t'' hi ht''
-        obtain ⟨t₀, ht₀, -⟩ := forall₂_get' hts ht''
+        obtain ⟨t₀, ht₀, -⟩ := Lemma.Link.forall₂_getElem?' hts ht''
         have hm := List.mem_append_left rt (elementPlaces_mem (op := .find l cond) (Φ := Φ)
           (e := cond) (take_get ht₀ (Nat.lt_succ_of_lt hi)))
         exact exact_bool (hcc i t₀ t'' _ ht₀ ht'' hm (hpre i t₀ hi ht₀))
@@ -289,7 +289,7 @@ theorem keys_case {w₁ w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {bb :
         · obtain ⟨t'', j', hEF, hFo, hIj⟩ := forced_inst (hel t htm) hF (hcrs.sub hsub)
           obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
           rw [hprog] at hk'
-          obtain ⟨r', hr'', hpr⟩ := forall₂_mem_left hf hps
+          obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hps
           exact ⟨r', hpr, MayRead'.keyPlace hx' h₁ hp₁ hEF hFo hk' hr''⟩
 
 end QuerySimStepList

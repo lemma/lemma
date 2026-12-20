@@ -22,7 +22,7 @@ theorem Tt_dim_support {a : List (Usize × I64)} {d : Dimension} (h : DimListRep
     | some q =>
       exact ⟨q, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf⟩
   · rintro ⟨p, hp, rfl⟩ h0
-    rw [Tt_dim_val h p hp] at h0
+    rw [Lemma.Link.HeapSpec.dim_val h p hp] at h0
     exact (h.2.1 p hp).2 h0
 
 theorem Tt_dim_ne_zero {a : List (Usize × I64)} {d : Dimension} (h : DimListRep a d) :
@@ -36,7 +36,7 @@ theorem Tt_dim_ne_zero {a : List (Usize × I64)} {d : Dimension} (h : DimListRep
     simp
   · intro ha hd
     obtain ⟨p, hp⟩ := List.exists_mem_of_ne_nil a ha
-    have h1 := Tt_dim_val h p hp
+    have h1 := Lemma.Link.HeapSpec.dim_val h p hp
     rw [hd] at h1
     exact (h.2.1 p hp).2 (by simpa using h1.symm)
 
@@ -48,12 +48,12 @@ theorem Tt_dim_good {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp 
   · intro hg m hm
     obtain ⟨p, hp, rfl⟩ := (Tt_dim_support h m).mp hm
     obtain ⟨h1, h2, h3, h4⟩ := hg p hp
-    rw [Tt_dim_val h p hp]
+    rw [Lemma.Link.HeapSpec.dim_val h p hp]
     exact ⟨(Tt_meas_own hP _).mp h2, h3, h4⟩
   · intro hg p hp
     have hm : p.1.val ∈ d.support := (Tt_dim_support h _).mpr ⟨p, hp, rfl⟩
     obtain ⟨h1, h2, h3⟩ := hg _ hm
-    rw [Tt_dim_val h p hp] at h2 h3
+    rw [Lemma.Link.HeapSpec.dim_val h p hp] at h2 h3
     have h4 := (Tt_meas_own hP _).mpr h1
     exact ⟨(List.getElem?_eq_some_iff.mp h4).1, h4, h2, h3⟩
 

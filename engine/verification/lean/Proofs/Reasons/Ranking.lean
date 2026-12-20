@@ -3,6 +3,7 @@ public import Proofs.Reasons.RankingChar
 public import Proofs.Reasons.Scope
 public import Specification.Link.ReasonsRanking
 public import Proofs.Plan.ReportsAnnAll
+public import Proofs.Plan.DecisionsOnly
 
 /-! `Decide.reasonsRanking`: `ranking_reasons` of `engine/src/core/plan/reasons.rs` gives exactly the reports of
 the kind ranking that `Reports` holds at the spot. -/
@@ -15,23 +16,17 @@ namespace Lemma.Link
 
 open Classical
 
-/-- `Decide.typedAs`, as `Decisions.lean` has it. -/
-theorem rkR_typedAs : Decide.typedAs :=
-  fun rp ra P A s expr ty Γ e T hI =>
-    typedAs_proof (tmNeeds_of (SC.scopeR_platform64 hI) SC.scopeR_opType
-      (combine_final (SC.scopeR_platform64 hI) SC.scopeR_opType)) rp ra P A s expr ty Γ e T hI
-
 /-- `Decide.reasonsRanking`. -/
 theorem reasonsRanking_proof : Decide.reasonsRanking := by
   intro d P A hPlan hP hAr spot s out hspot hInP hout
   have hout : out.val.length ≤ 2 ^ 62 := by
-    have := pl2_usize_max_64 hP.1
+    have := Lemma.Link.Meas.dim_usize_max hP.1
     omega
   have hin : PlanInputs d.program d.annotations P A :=
     ⟨hPlan.1, hPlan.2.1, hPlan.2.2.1, hPlan.2.2.2.1, hP, hAr⟩
   have hAll : AnnRepAll d.annotations A := annRepAll_of hPlan.2.2.1 hPlan.2.2.2.2 hAr.2.2
-  have hLt : Decide.leastType := SC.scopeR_leastType
-  have hTy : Decide.typedAs := rkR_typedAs
+  have hLt : Decide.leastType := tyDec_leastType
+  have hTy : Decide.typedAs := typedAs_final
   unfold plan.reasons.ranking_reasons
   cases spot with
     | Program =>

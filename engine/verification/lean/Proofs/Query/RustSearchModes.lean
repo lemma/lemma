@@ -26,16 +26,6 @@ theorem searchStep_values {π : Place} : TS.SearchStep .values π := fun h =>
 
 theorem searchStep_pass {π : Place} : TS.SearchStep .pass π := fun h => nomatch h
 
-theorem searchStep_choose (Φ : Frame) (d : Expr) (bs : List (Expr × Expr)) (ty : Ty) :
-    TS.SearchStep .cond ⟨Φ, .choose d bs ty⟩ :=
-  fun _ => Or.inr ⟨d, bs, ty, rfl⟩
-
-/-- In the mode `cond` the place stepped is no `given`. -/
-theorem searchStep_cond_notGiven {π : Place} (h : TS.SearchStep .cond π) :
-    ∀ l fb, π.expr ≠ .given l fb := by
-  intro l fb hg
-  rcases h rfl with ⟨os, ho | ho⟩ | ⟨d, bs, ty, ho⟩ <;> rw [ho] at hg <;> cases hg
-
 end AbsStep
 
 end Lemma.Ir

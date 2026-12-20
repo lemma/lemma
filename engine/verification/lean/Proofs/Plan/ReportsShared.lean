@@ -2,7 +2,6 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.OccDef
-public import Proofs.Plan.ReportsFacts
 
 /-! `Shared::new`: the occurrences of every definition, the facts, and the frames. -/
 
@@ -89,14 +88,6 @@ theorem shared_loop_for {I : PlanRelation} (rp : ir.program.Program) (ra : ir.an
       rw [this] at hoc
       simpa using hoc
   · exact ⟨by simp, by simp [OccsRep]⟩
-
-theorem shared_loop_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (P : Program) (A : Annotations) (hin : PlanInputs rp ra P A)
-    (hocc : Produce.definitionOccurrences) :
-    plan.Shared.new_loop rp ra (alloc.vec.Vec.new _) 0#usize
-      ⦃ r => r.1 = rp.exprs ∧ r.2.1 = rp.definitions ∧ r.2.2.1 = rp.measures ∧ r.2.2.2.1 = rp.root ∧
-        OccsRep rp ra P A r.2.2.2.2.val P.definitions.length ⦄ :=
-  shared_loop_for rp ra P A hin hin.budget hocc
 
 /-- What the checks of the spots share, as the Lean data. -/
 structure SharedRep (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)

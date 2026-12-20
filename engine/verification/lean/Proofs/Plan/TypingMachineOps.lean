@@ -2,6 +2,7 @@ module
 public import Proofs.Plan.TypingMachineKids
 public import Proofs.Plan.TypingMachineParts
 public import Proofs.Plan.TypingMachineRoom
+public import Proofs.CommonRust
 
 /-! The functions of the tables of the typer: `push` (a scope), `recall` and `remember` (the memo). -/
 
@@ -154,7 +155,7 @@ theorem tm_push (N : NeedSameTy) {rp : ir.program.Program} {P : Program} {D : Na
       TyperOk rp P D r.2 ∧ TMScCnt P D e0 bs0 r.2.scopes.val ∧
       r.2.scopes.val.length ≤ self.scopes.val.length + 1) := by
   unfold plan.typing.Typer.push
-  obtain ⟨⟨self1, found⟩, hr, hq⟩ := spec_ex (push_loop_spec N self parent ty hT.2.1 hty hp)
+  obtain ⟨⟨self1, found⟩, hr, hq⟩ := Lemma.Proofs.spec_imp_exists (push_loop_spec N self parent ty hT.2.1 hty hp)
   rw [hr]
   simp only [Std.bind_ok]
   obtain ⟨rfl, hf, hmiss⟩ := hq
@@ -288,7 +289,7 @@ theorem tm_memo_ty (N : NeedCloneTy) (self : plan.typing.Typer) (expr i : Usize)
     (hrow : self.memo.val[expr.val]? = some row) (hi : row.val[i.val]? = some (s, r0))
     (hT : ∀ t, r0 = some t → ∃ T, TyRep t T) :
     ∃ o, plan.typing.Typer.memo_ty self expr i = ok o ∧ TMClone r0 o := by
-  apply spec_ex
+  apply Lemma.Proofs.spec_imp_exists
   unfold plan.typing.Typer.memo_ty
   have hx : expr.val < self.memo.val.length := (List.getElem?_eq_some_iff.mp hrow).1
   have hi' : i.val < row.val.length := (List.getElem?_eq_some_iff.mp hi).1
@@ -332,7 +333,7 @@ theorem tm_recall (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D :
     have := List.getElem?_eq_getElem hxr
     rw [hrow] at this
     exact (Option.some.inj this).symm
-  apply spec_ex
+  apply Lemma.Proofs.spec_imp_exists
   unfold plan.typing.Typer.recall plan.typing.Typer.recall_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Option (Option ir.syntax.Ty) × Usize) =>
@@ -424,15 +425,6 @@ theorem TMScopeIdRep_fun {nodes : List plan.typing.ScopeNode} {id : Nat} {bs bs'
       cases Option.some.inj hn'
       rw [TMFun.tyRep_fun ht ht', ih hr']
 
-theorem ExprRep.node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> exact ⟨_, by assumption⟩
-
-theorem ExprRep.lt {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : i < nodes.length := by
-  obtain ⟨n, hn⟩ := h.node
-  exact (List.getElem?_eq_some_iff.mp hn).1
-
 /-- The entries of a row of the memo are of distinct scopes. -/
 def TMMemoDist (self : plan.typing.Typer) : Prop :=
   ∀ (x : Nat) (row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)), self.memo.val[x]? = some row →
@@ -489,7 +481,7 @@ theorem tm_remember (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D
         exact ⟨T, hrep⟩
   intro kept hcl hkT
   simp only [alloc.vec.Vec.index_mut_slice_index]
-  obtain ⟨⟨v, back⟩, hvb, hv, hback⟩ := spec_ex
+  obtain ⟨⟨v, back⟩, hvb, hv, hback⟩ := Lemma.Proofs.spec_imp_exists
     (alloc.vec.Vec.index_mut_usize_spec self.memo expr hxl)
   rw [hvb]
   simp only [Std.bind_ok]

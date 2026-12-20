@@ -54,9 +54,9 @@ theorem kr_subject_found {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
   rw [hs]
   obtain ⟨s0, hs0⟩ := hs0
   have hss : s.val = s0 :=
-    hint.2.1.2.2.2.2.2.2.2.1 _ _ _ hsr (subjectMono hint.1 hs0)
+    hint.2.1.2.2.2.2.2.2.2.1 _ _ _ hsr (Lemma.Link.HeapSpec.heapExtends_subject hint.1 hs0)
   have hh : heap1 = heap :=
-    kr_interned_old hwf hint (by rw [hss]; exact Lists.subject_lt hs0)
+    kr_interned_old hwf hint (by rw [hss]; exact Lemma.Link.SubjectRep.lt hs0)
   subst hh
   simp only [spec_ok, uncurry']
   exact ⟨trivial, hsr⟩
@@ -81,7 +81,7 @@ theorem kr_intern_source {nodes : List ir.program.Node}
       intro x hx
       simp only [draftParts, List.mem_cons] at hx
       rcases hx with rfl | hx
-      · exact Lists.subject_lt hsr
+      · exact Lemma.Link.SubjectRep.lt hsr
       · exact hrdp x hx)
     (hrdv s) trivial (hrdk s) hroom
   obtain ⟨cl, hc, hcv⟩ := hint2.2.2.1
@@ -89,7 +89,7 @@ theorem kr_intern_source {nodes : List ir.program.Node}
   simp only [hrd, ok.injEq] at hrd2
   subst hrd2
   have hsrc : SourceRep nodes heap2 id.val ⟨c.subject Φ, rr⟩ :=
-    (sourceRep_iff_view hc hcv).mpr ⟨Lists.subjectMono hint2.1 hsr, hrdr2⟩
+    (sourceRep_iff_view hc hcv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_subject hint2.1 hsr, hrdr2⟩
   refine ⟨rd, id, heap2, hrd, hi, hint2.1, hint2.2.1, hint2.2.2.2.1,
     s1_small_of_interned hsm1 hint2 (s1_req_draft_small hrdr2 hrs), hsrc, ?_⟩
   rintro ⟨i, hiS⟩
@@ -97,7 +97,7 @@ theorem kr_intern_source {nodes : List ir.program.Node}
     cases hiS with
     | mk h _ _ => exact (List.getElem?_eq_some_iff.mp h).1
   have hid : id.val = i :=
-    hint2.2.1.2.2.2.2.2.2.2.2.1 _ _ _ hsrc (Lists.sourceMono hint2.1 hiS)
+    hint2.2.1.2.2.2.2.2.2.2.2.1 _ _ _ hsrc (Lemma.Link.HeapSpec.heapExtends_source hint2.1 hiS)
   exact kr_interned_old hwf1 hint2 (by rw [hid]; exact hilt)
 
 /-- `source`: the source of a requirement raised in a frame: at most two new cells (the subject

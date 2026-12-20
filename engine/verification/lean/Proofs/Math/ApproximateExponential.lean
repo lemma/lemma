@@ -49,14 +49,6 @@ theorem exponential_series_spec_monitored (watch : Monitor) {x : math.enclosures
   · linarith [hu4.le]
   · linarith [hu4.near, htail.2]
 
-theorem exponential_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
-    (hx : Fraction.Ok l x) (hp : precision.val ≤ 4000) (hl : l ≤ 8192)
-    (h2 : Fraction.value x ≤ 2) :
-    math.enclosures.exponential_series x precision ⦃ r => Natural.Wf r ∧
-      Under (2 ^ 19) (Natural.value r)
-        ((base : ℝ) ^ precision.val * Real.exp (Fraction.value x)) ⦄ :=
-  @exponential_series_spec_monitored plain x l precision hx hp hl h2
-
 /-- The relative error after squaring. -/
 theorem squared_near {S V D : ℝ} {a b : ℕ} (hS : 1 ≤ S) (hV : S ≤ V) (hD : D ≤ S)
     (h1 : (a : ℝ) ≤ V) (h2 : V * (1 - D / S) ≤ a) (hb : Under 1 b ((a : ℝ) * a / S)) :
@@ -183,16 +175,6 @@ theorem squared_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {co
       norm_num at hn ⊢
       nlinarith
 
-theorem squared_spec {a : math.naturals.Natural} {count precision : Usize} {size : ℕ} {x : ℝ}
-    (ha : Natural.Wf a) (hc : count.val ≤ 100) (hp : precision.val ≤ 2000)
-    (hp8 : 8 ≤ precision.val) (hs : size ≤ 2000) (hx : 0 ≤ x)
-    (hexp : Real.exp (x * 2 ^ count.val) ≤ (base : ℝ) ^ size)
-    (h : Under (2 ^ 19) (Natural.value a) ((base : ℝ) ^ precision.val * Real.exp x)) :
-    math.enclosures.squared a count precision ⦃ r => Natural.Wf r ∧
-      Under ((base : ℝ) ^ size * 2 ^ 120) (Natural.value r)
-        ((base : ℝ) ^ precision.val * Real.exp (x * 2 ^ count.val)) ⦄ :=
-  @squared_spec_monitored plain a count precision size x ha hc hp hp8 hs hx hexp h
-
 /-- The exponential of a fraction up to 2^16, in units of 15 limbs. -/
 theorem exponential_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
     (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
@@ -277,13 +259,5 @@ theorem exponential_spec_monitored (watch : Monitor) {x : math.enclosures.Fracti
     exact mul_le_mul_of_nonneg_right hexp (base_pow_pos 15).le
   have h2 : Natural.value r ≤ base ^ (size.val + 15) := by exact_mod_cast h1
   exact lt_of_le_of_lt h2 (Nat.pow_lt_pow_right (by decide) (by omega))
-
-theorem exponential_spec {x : math.enclosures.Fraction} {l : ℕ} {size : Usize}
-    (hx : Fraction.Ok l x) (hl : l ≤ 8000) (hs : size.val ≤ 1537)
-    (h15 : Fraction.value x ≤ 2 ^ 16)
-    (hexp : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val) :
-    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
-      Under (2 ^ 25) (Natural.value r) ((base : ℝ) ^ 15 * Real.exp (Fraction.value x)) ⦄ :=
-  @exponential_spec_monitored plain x l size hx hl hs h15 hexp
 
 end Lemma.Proofs.Approximate

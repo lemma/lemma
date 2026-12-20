@@ -12,7 +12,7 @@ use serde_json::to_value;
 fn resource_limit_carries_structured_limit_fields() {
     let limits = ResourceLimits {
         max_source_size_bytes: 100,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let large = "spec test\ndata x: 1\n".repeat(10);
     let Err(error) = parse(&large, SourceType::Volatile, &limits) else {
@@ -170,7 +170,7 @@ fn all_six_error_kind_snake_case_spellings_appear() {
         .expect("unknown selection");
     let limits = ResourceLimits {
         max_source_size_bytes: 50,
-        ..ResourceLimits::default()
+        ..ResourceLimits::representation()
     };
     let Err(limit) = parse(
         &"spec t\ndata x: 1\n".repeat(20),

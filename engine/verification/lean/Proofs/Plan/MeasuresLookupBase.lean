@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.MeasuresBase
+public import Proofs.CommonRust
 
 /-! Lists and lookups of `engine/src/core/plan/measures.rs`: the first index of a list that has a
 property, the loops that find it, and `find_member`, `find_size`. -/
@@ -13,10 +14,6 @@ namespace Lemma.Link.Meas
 open Lemma.Ir
 
 /-! ## Lists -/
-
-theorem vindex_eq {T : Type} (v : alloc.vec.Vec T) (i : Usize) (h : i.val < v.val.length) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok v.val[i.val] := by
-  simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, List.getElem?_eq_getElem h]
 
 theorem firstSome_findIdx {β : Type} (l : List β) (p : β → Bool) (G : Nat → Option Nat)
     (hG : ∀ j, G j = (l[j]?).bind fun x => if p x = true then some j else none) (r : Option Nat)

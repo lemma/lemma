@@ -39,7 +39,7 @@ theorem Expr.children_step {b : Bool} {a : Ann} {e : Expr}
         obtain ⟨l, body, hl'⟩ : ∃ l body, e.parts = [l, body] := by
           obtain ⟨⟨l, body⟩, hh⟩ : ∃ lb, e.bodyOp? = some lb := by
             revert hb; cases e.bodyOp? <;> simp
-          exact ⟨_, _, Expr.bodyOp_parts hh⟩
+          exact ⟨_, _, Lemma.Ir.Expr.parts_of_bodyOp hh⟩
         obtain ⟨al, ab, hq'⟩ : ∃ al ab, a.parts = [al, ab] := by
           match hh : a.parts, hl with
           | [x, y], _ => exact ⟨x, y, rfl⟩
@@ -72,7 +72,7 @@ theorem Expr.children_of_step {b b' : Bool} {a : Ann} {e p : Expr} {pa : Ann} {i
     exact List.mem_map.mpr ⟨(p, pa), hzip, rfl⟩
   | some lb =>
     obtain ⟨l, bd⟩ := lb
-    have hp := Expr.bodyOp_parts hb
+    have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
     by_cases ha : ∃ al ab, a.parts = [al, ab]
     · obtain ⟨al, ab, hq⟩ := ha
       rw [hp] at h1
@@ -147,7 +147,7 @@ theorem Expr.walk_length_le : ∀ (ns : List Nat) (b0 : Bool) (e : Expr) (a : An
   | i :: ns, b0, e, a, b, x, xa, hw => by
     obtain ⟨b1, ⟨p, pa⟩, hs, hw'⟩ := hw
     have := Expr.walk_length_le ns b1 p pa b x xa hw'
-    have := Expr.sizeOf_lt_of_getElem? hs.1
+    have := Lemma.Ir.Primary.sizeOf_getElem? hs.1
     simp only [List.length_cons] at *
     omega
 

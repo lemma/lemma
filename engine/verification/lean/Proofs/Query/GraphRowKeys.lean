@@ -2,7 +2,9 @@ module
 public import Proofs.Query.ReqValSize
 public import Proofs.Paths.At
 public import Proofs.Machine.PlaceRoom
-public import Proofs.Plan.TypesBuiltin
+import all Aeneas.Std.Core.Core
+public import Aeneas.Std.Primitives
+public import Proofs.Plan.MeasuresBuiltin
 public import Proofs.Machine.ExplainWalk
 import all Aeneas.Data.List.List
 
@@ -65,27 +67,9 @@ theorem pathRep_push_inv {heap : eval.heap.Heap} {i : Nat} {k : Key} {p : Usize}
   | nil h0 => rw [h0] at hc; cases hc
   | push h1 hp hs => rw [h1] at hc; cases hc; exact ⟨_, _, rfl, hp, hs⟩
 
-/-- A path of a key that ends with a part is a cell that pushes it. -/
-theorem pathRep_snoc_cell {heap : eval.heap.Heap} {i : Nat} {k : Key} {g : Segment}
-    (h : PathRep heap i (k ++ [g])) :
-    ∃ p s, heap.cells.val[i]? = some (.PathPush p s) ∧ PathRep heap p.val k ∧ SegRep s g := by
-  generalize hK : k ++ [g] = K at h
-  cases h with
-  | nil h0 => simp at hK
-  | push h1 hp hs =>
-    obtain ⟨rfl, h2⟩ := List.append_inj' hK rfl
-    simp only [List.cons.injEq, and_true] at h2
-    subst h2
-    exact ⟨_, _, h1, hp, hs⟩
-
 /-- Some path of `S` passes through a row of the list at `k`. -/
 def SeenRow (heap : eval.heap.Heap) (S : List Usize) (k : Key) : Prop :=
   ∃ p ∈ S, ∃ κ, PathRep heap p.val κ ∧ RowPre κ k
-
-theorem SeenRow.mono {heap : eval.heap.Heap} {S S' : List Usize} {k : Key}
-    (h : SeenRow heap S k) (hs : S ⊆ S') : SeenRow heap S' k := by
-  obtain ⟨p, hp, κ, hr, hk⟩ := h
-  exact ⟨p, hs hp, κ, hr, hk⟩
 
 /-- The paths held have room: distinct paths of the heap. -/
 theorem held_room {heap : eval.heap.Heap} {m : List (Usize × Usize)} (hn : (m.map (·.1)).Nodup)
@@ -105,7 +89,7 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- `seen.insert(0, 0, 0)`: the empty path is held, at most once more. -/
 theorem insert_zero_spec {seen : eval.paths.PathIndex}
     {m : List (Usize × Usize)} (hs : IxMap seen m) (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.paths.PathIndex.insert seen 0#usize 0#usize 0#usize ⦃ r =>
       ∃ e : List (Usize × Usize), IxMap r.2 (m ++ e) ∧ (∀ q ∈ e, q.1 = 0#usize) ∧
         0#usize ∈ (m ++ e).map (·.1) ⦄ := by
@@ -172,7 +156,7 @@ theorem push_loop_spec {κ : Key}
     (steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)) (hway : WayRep heap κ steps.val)
     {m1 : List (Usize × Usize)} (hm1 : ∀ q ∈ m1, ∃ κ, PathRep heap q.1.val κ)
     (hnot : ∀ st ∈ steps.val, st.1 ∉ m1.map (·.1)) (out0 : List Usize)
-    (hout : out0.length ≤ m1.length) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (hout : out0.length ≤ m1.length) (hroom : heap.cells.val.length ≤ heapRoom)
     (seen : eval.paths.PathIndex) (out : alloc.vec.Vec Usize) (i : Usize)
     (hI : PushInv heap κ steps.val m1 out0 (seen, out, i)) :
     eval.query.graph.push_row_keys_loop heap seen out steps i ⦃ r =>
@@ -301,7 +285,7 @@ theorem push_loop_spec {κ : Key}
             rest.length = j1.val → ∃ p' u', cb = .PathPush p' (.Label u') := by
           intro qq l jj rest hk hr
           obtain ⟨-, hb⟩ := hrow qq l jj rest hk hr
-          obtain ⟨p', s', hc', -, hs'⟩ := pathRep_snoc_cell hb
+          obtain ⟨p', s', hc', -, hs'⟩ := Lemma.Link.Encode.pathRep_snoc_inv hb
           rw [hcb] at hc'
           cases hc'
           obtain ⟨u', rfl⟩ := segRep_label_inv hs'
@@ -365,7 +349,7 @@ theorem push_row_keys_spec (hw : WfHeap nodes heap) {seen : eval.paths.PathIndex
     {m : List (Usize × Usize)} (hs : IxMap seen m)
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) (out : alloc.vec.Vec Usize)
     (hout : out.val.length ≤ m.length) (path : Usize) {κ : Key}
-    (hp : PathRep heap path.val κ) (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hp : PathRep heap path.val κ) (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.query.graph.push_row_keys heap path seen out ⦃ r =>
       ∃ m', IxMap r.1 (m ++ m') ∧ (∀ q ∈ m', ∃ κq, PathRep heap q.1.val κq ∧ κq <+: κ) ∧
       ∃ add, r.2.val = out.val ++ add ∧ add.length ≤ m'.length ∧
@@ -458,7 +442,7 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
     {Fs : List (Key × Nat × Nat × Int)} (hF : List.Forall₂ (ReqFactorRep heap) fs.val Fs)
     {seen : eval.paths.PathIndex} {m : List (Usize × Usize)} (hs : IxMap seen m)
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) (out : alloc.vec.Vec Usize)
-    (hout : out.val.length ≤ m.length) (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hout : out.val.length ≤ m.length) (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.query.graph.factor_row_keys heap fs seen out ⦃ r =>
       ∃ i : Usize, i.val = Fs.length ∧ FacInv heap Fs m out.val (r.1, r.2, i) ⦄ := by
   have hlen := hF.length_eq
@@ -541,7 +525,7 @@ theorem factor_row_keys_spec (hw : WfHeap nodes heap) (fs : Slice eval.request.R
 theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize) :
     eval.query.graph.push_items_back stack items ⦃ r => match r.1 with
       | .Ok _ => r.2.val = stack.val ++ items.val.reverse
-      | .Err s => s = .Index ∧ Usize.max / 8 < stack.val.length + items.val.length ⦄ := by
+      | .Err s => s = .Index ∧ heapRoom < stack.val.length + items.val.length ⦄ := by
   unfold eval.query.graph.push_items_back eval.query.graph.push_items_back_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => q.2.val)
@@ -561,7 +545,7 @@ theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize)
       · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         have hlt : j1.val < items.val.length := by omega
         rw [HeapSpec.slice_index_ok (List.getElem?_eq_getElem hlt), bind_ok]
-        have hr' : s.val.length ≤ Usize.max / 8 := by simpa [alloc.vec.Vec.len] using hr
+        have hr' : s.val.length ≤ heapRoom := by simpa [alloc.vec.Vec.len] using hr
         have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
         refine spec_bind (alloc.vec.Vec.push_spec s _ (by omega)) ?_
         intro s1 hs1
@@ -578,7 +562,7 @@ theorem push_items_back_spec (stack : alloc.vec.Vec Usize) (items : Slice Usize)
             have h1 := hr.2
             have h2 := congrArg List.length he
             simp [alloc.vec.Vec.len, Nat.min_eq_left hj] at h1 h2
-            omega⟩ : st = .Index ∧ Usize.max / 8 < stack.val.length + items.val.length)
+            omega⟩ : st = .Index ∧ heapRoom < stack.val.length + items.val.length)
     · simp only [hpos, ↓reduceIte, spec_ok]
       have hj0 : j.val = 0 := by
         have : ¬ 0 < j.val := by simpa using hpos
@@ -653,7 +637,7 @@ def RowKeysOut (heap : eval.heap.Heap) (RV : ReqVal) (m : List (Usize × Usize))
         ∃ id ∈ out.val, PathRep heap id.val k) ∧
       (∀ x ∈ m', ∀ κq, PathRep heap x.1.val κq → ∀ k, RowPre κq k →
         SeenRow heap (m.map (·.1)) k ∨ ∃ id ∈ out.val, PathRep heap id.val k)
-  | .Err s => s = .Index ∧ Usize.max / 8 < RV.cost
+  | .Err s => s = .Index ∧ heapRoom < RV.cost
 
 /-- **`row_keys`**: the row keys of the value of `rv`, but those of a path held before, or a stop
 for the indices. -/
@@ -662,7 +646,7 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
     {seen : eval.paths.PathIndex} {m : List (Usize × Usize)} (hs : IxMap seen m)
     (hm : ∀ q ∈ m, ∃ κ, PathRep heap q.1.val κ) {rv : Usize} {RV : ReqVal}
     (hrv : ReqValRep ctx.request.values.val heap rv.val RV)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.query.graph.row_keys ctx heap rv seen ⦃ r => RowKeysOut heap RV m r ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   set vals := ctx.request.values.val with hvals
@@ -837,7 +821,7 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
         refine spec_bind (Machine.room_spec _) ?_
         rintro (u | s) hr
         · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-          have hr' : st1.val.length ≤ Usize.max / 8 := by simpa [alloc.vec.Vec.len] using hr
+          have hr' : st1.val.length ≤ heapRoom := by simpa [alloc.vec.Vec.len] using hr
           refine spec_bind (alloc.vec.Vec.push_spec st1 b (by omega)) ?_
           intro st2 hst2
           refine spec_bind (alloc.vec.Vec.push_spec st2 a (by rw [hst2]; simp; omega)) ?_
@@ -870,8 +854,8 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
         · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
           simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from, RowKeysOut] using (⟨hr.1, by
-              have h1 : Usize.max / 8 < st1.val.length := by simpa [alloc.vec.Vec.len] using hr.2
-              rw [hst1'] at h1; omega⟩ : s = .Index ∧ Usize.max / 8 < RV.cost)
+              have h1 : heapRoom < st1.val.length := by simpa [alloc.vec.Vec.len] using hr.2
+              rw [hst1'] at h1; omega⟩ : s = .Index ∧ heapRoom < RV.cost)
       | @list _ v items h hi =>
         rw [vec_index_ok h, bind_ok]
         refine spec_bind (push_items_back_spec st1 (alloc.vec.Vec.deref v)) ?_
@@ -922,7 +906,7 @@ theorem row_keys_spec (hw : WfHeap nodes heap) (ctx : eval.context.Ctx)
               simp only [ids, List.length_map] at h2
               rw [hst1', Proofs.deref_val] at h1
               simp only [ReqVal.cost, costs_eq] at hcst
-              omega⟩ : s = .Index ∧ Usize.max / 8 < RV.cost)
+              omega⟩ : s = .Index ∧ heapRoom < RV.cost)
   · refine ⟨[RV], by rw [hstk]; simpa using hrv, fun y hy k hk => by simp at hy; subst hy; exact hk,
       by simp, [], by simpa using hs, by simp, by simp, by simp, fun k hk => Or.inr (Or.inr ⟨RV, by simp, hk⟩),
       by simp⟩

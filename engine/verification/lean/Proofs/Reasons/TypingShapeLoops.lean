@@ -194,7 +194,7 @@ theorem key_members_exist_spec {nodes : List ir.program.Node} {dr : ir.program.D
   · intro i hi
     have hlt : i.val < dr.key.val.length := hi
     step as ⟨i2, hi2⟩
-    obtain ⟨b, hb, hbR⟩ := meas_forall₂_getElem?' hkey i.val i2
+    obtain ⟨b, hb, hbR⟩ := Lemma.Link.Tt_F2_get' hkey i.val i2
       (by rw [List.getElem?_eq_getElem hlt, hi2])
     have hi2v : i2.val = b := hbR.1
     step with (find_member_rep hD i2) as ⟨o, ho⟩

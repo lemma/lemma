@@ -1,5 +1,8 @@
 module
 public import Proofs.TypeSound.Spec
+public import Proofs.Common
+public import Proofs.PrimitiveDefined
+public import Proofs.Math.NumericView
 
 /-! A supplied value is read to an outcome of the type of its member. -/
 
@@ -10,25 +13,6 @@ namespace Lemma.Ir
 open Classical
 
 /-! ## Strict operators -/
-
-theorem violationOf_violation {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' h', o = .violation S' h' := by
-  unfold violationOf at h
-  split_ifs at h
-  cases h
-  exact ⟨_, _, rfl⟩
-
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S h', o = .violation S h') ∨ ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  split_ifs at h
-  · cases hm : os.mapM Outcome.value? with
-    | none => simp [hm] at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · exact Or.inl (violationOf_violation h)
 
 theorem mapM_value {os : List Outcome} {vs : List Value} (h : os.mapM Outcome.value? = some vs) :
     vs.length = os.length ∧ ∀ v ∈ vs, Outcome.val v ∈ os := by
@@ -58,16 +42,6 @@ theorem mapM_value_two {oa ob : Outcome} {vs : List Value}
   rename_i va vb
   exact ⟨va, vb, rfl, rfl, h.symm⟩
 
-theorem unitProduct_fits {acc p : ℚ} {l : List (ℚ × Int)} (hacc : Fits acc)
-    (h : unitProduct acc l = .ok p) : Fits p := by
-  induction l generalizing acc with
-  | nil => simp [unitProduct] at h; subst h; exact hacc
-  | cons x l ih =>
-    obtain ⟨s, e⟩ := x
-    unfold unitProduct at h
-    split_ifs at h with h1 h2
-    exact ih h2 h
-
 theorem suppliedProduct_fits {n p : ℚ} {l : List (ℚ × Int)}
     (h : suppliedProduct n l = .ok p) : Fits p := by
   unfold suppliedProduct at h
@@ -81,26 +55,6 @@ theorem suppliedProduct_fits {n p : ℚ} {l : List (ℚ × Int)}
     · simp [hf] at h
 
 /-! ## Ranges -/
-
-theorem scOf_cmp {E : Elem} {va vb : Value} (hE : E = .number ∨ ∃ m, E = .measure m)
-    (ha : va.OfElem E) (hb : vb.OfElem E) :
-    ∃ a b, scOf va = some a ∧ scOf vb = some b ∧ ∃ ord, a.cmp b = some ord := by
-  rcases hE with rfl | ⟨m, rfl⟩
-  · obtain ⟨x, rfl, _⟩ := ofElem_number.mp ha
-    obtain ⟨y, rfl, _⟩ := ofElem_number.mp hb
-    exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
-  · obtain ⟨x, rfl, _⟩ := ofElem_measure.mp ha
-    obtain ⟨y, rfl, _⟩ := ofElem_measure.mp hb
-    cases m with
-    | ratio => exact ⟨.ratio x, .ratio y, rfl, rfl, _, rfl⟩
-    | dimension d => exact ⟨.num x, .num y, rfl, rfl, _, rfl⟩
-
-theorem Sc.cmp_swap {a b : Sc} {ord : Ordering} (h : a.cmp b = some ord) :
-    b.cmp a = some ord.swap := by
-  cases a <;> cases b <;> simp [Sc.cmp] at h ⊢
-  all_goals
-    subst h
-    exact Std.OrientedOrd.eq_swap
 
 theorem orderedRange_ofElem {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem)
     (hb : vb.OfElem r.elem) : (orderedRange va vb).OfElem (.range r) := by
@@ -118,18 +72,6 @@ theorem orderedRange_ofElem {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem
   | gt =>
     refine ⟨hb, ha, b, a, hsb, hsa, Or.inl ?_⟩
     simpa using Sc.cmp_swap hord
-
-theorem InstancesAt.typed {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hI : InstanceAtTyped) (hSet : StructuralSetup c A) (hSnd : SoundIn c A Mi) {ps : List Key}
-    {js : List Instance} {rs : List Place} (h : InstancesAt c Mi ps js rs) :
-    ∀ j ∈ js, InstTy c.prog A j := by
-  induction h with
-  | nil => simp
-  | cons hi _ ih =>
-    intro j hj
-    rcases List.mem_cons.mp hj with rfl | hj
-    · exact hI c A _ _ _ _ hSet hSnd hi
-    · exact ih j hj
 
 theorem ratio_ty {c : Ctx} {Φ : Frame} {n : ℚ} {u : RatioUnit} {o : Outcome}
     (ho : (primOut c Φ .mul [.num n, .num u.size]).map (fun r => match r with
@@ -191,7 +133,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     cases hs with
     | amount h1 hf hu hd =>
       subst hd
-      rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf'⟩
+      rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf'⟩
       · exact trivial
       · unfold suppliedOut at hf'
         obtain ⟨qs, hq, hro⟩ := Option.bind_eq_some_iff.mp hf'
@@ -216,7 +158,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     rename_i r a b ra rb oa ob
     have iha := readsSup_ty hSet hi ha (fun _ h => by cases h)
     have ihb := readsSup_ty hSet hi hb (fun _ h => by cases h)
-    rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
     · exact trivial
     · obtain ⟨va, vb, rfl, rfl, rfl⟩ := mapM_value_two hm
       simp [rangeOut] at hf
@@ -225,7 +167,7 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
   | list hs hr ho =>
     rename_i e items os
     obtain ⟨hty, hlen⟩ := readsItems_ty hSet hi rfl hr
-    rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hf⟩
     · exact trivial
     · obtain ⟨hl, hmem⟩ := mapM_value hm
       cases hf

@@ -53,7 +53,7 @@ theorem walksRep_mono (hext : HeapExtends heap heap') {ps : List Place}
     (h : WalksRep nodes heap ps ws w ix walks wps) : WalksRep nodes heap' ps ws w ix walks wps := by
   obtain ⟨h1, h2, h3, h4⟩ := h
   refine ⟨h1, h2, fun k p wk hp hk => (h3 k p wk hp hk).imp fun _ h =>
-    ⟨heapExtends_path hext h.1, walkRep_mono hext h.2⟩, fun p hp o s hc => ?_⟩
+    ⟨Lemma.Link.HeapSpec.pathRep_mono hext h.1, walkRep_mono hext h.2⟩, fun p hp o s hc => ?_⟩
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hp
   have hkl : k < walks.length := by rw [h2]; exact (List.getElem?_eq_some_iff.mp hk).1
   obtain ⟨R, hR, -⟩ := h3 k p _ hk (List.getElem?_eq_getElem hkl)

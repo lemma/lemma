@@ -124,8 +124,8 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
   have hpin := P.pin
   have hv := P.elems
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
-  have hn30 : ts.length ≤ Usize.max / 64 := P.room.asList_len P.val hv
-  have hr40 : heap.cells.val.length ≤ Usize.max / 8 := P.room.1
+  have hn30 : ts.length ≤ stepRoom := P.room.asList_len P.val hv
+  have hr40 : heap.cells.val.length ≤ heapRoom := P.room.1
   have hπl : (elementPlaces x Φ ts e).length = ts.length := elementPlaces_length _ _
   have hρn : (⟨Φ, l⟩ : Place) ∉ elementPlaces x Φ ts e := Decide.not_mem_elementPlaces _ _ _ _ _
   have hel : ¬ (⟨Φ, x⟩ : Place).IsElement := ewX_notElement hX
@@ -154,7 +154,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
   have hg1 := gatheredRep_mono hx1 hg
   have hpv' : List.Forall₂ (PlaceRep nodes heap1) (alloc.vec.Vec.deref pv).val
       (elementPlaces x Φ ts e) := by
-    rw [s1_deref_val]
+    rw [Lemma.Proofs.deref_val]
     exact hpv
   obtain ⟨⟨r1, more1⟩, hne, miss, hmiss, herr, hstop, herrk, hok1, hok0, hmore1⟩ := spec_imp_exists
     (need_in_order_spec hn hw1 hrr1 hpv' more (by omega))
@@ -178,7 +178,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
       obtain ⟨σ, σs, hq, hσs, hfl⟩ := List.forall₂_cons_left_iff.mp hmiss
       refine ⟨σ, σs, tl, hq, by simpa using hmore1, hσs, ?_, fun ρ hρ => ?_⟩
       · rw [← hfl]
-        exact ((readPrefix_sublist _ _ _).nodup (Decide.elementPlaces_nodup x Φ ts e)).filter _
+        exact ((readPrefix_sublist _ _ _).nodup (Lemma.Link.Lists.lb_elementPlaces_nodup x Φ ts e)).filter _
       · rw [← hfl, List.mem_filter] at hρ
         exact ⟨of_decide_eq_true hρ.2, wanted_element F hgπ (ewX_bodyOp hX) (fun h => P.fix h)
           ((hpin _).mpr rfl) hv ((readPrefix_sublist _ _ _).subset hρ.1)⟩
@@ -356,7 +356,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
                 placeRep_mono (nodesMono_refl _) hk3.1 hrho1
               have hpv3 : List.Forall₂ (PlaceRep nodes heap3) pv.val (elementPlaces x Φ ts e) :=
                 hpv.imp fun _ _ hp => placeRep_mono (nodesMono_refl _) hk3.1 hp
-              have hcells : heap3.cells.val.length ≤ Usize.max / 8 + 5 := hfit
+              have hcells : heap3.cells.val.length ≤ heapRoom + 5 := hfit
               cases hva : values.any with
               | false =>
                 simp only [hva, Bool.false_eq_true, ↓reduceIte, bind_ok, Std.uncurry_apply_pair]

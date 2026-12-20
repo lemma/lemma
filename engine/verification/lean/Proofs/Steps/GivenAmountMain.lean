@@ -21,7 +21,7 @@ theorem helper_readsAmountNamed_proof (hPathRead : Helper.pathRead)
     hNamedV hK hns hsum room hlen hcs
   let H : AmHyps := ⟨hPathRead, hPathReadGrow, hSizePlaces, hSupplied, hFD, hRaise, hSizeSmall⟩
   let A : AmIn := ⟨ctx, heap, c, memo, es, known, s, Φ, I, l, Tm, n, fs, nq, fl, M', ns⟩
-  have hRaw' : List.Forall₂ (AmKnown A) A.ks A.ns ∧ A.ns.sum ≤ Usize.max / 16 := ⟨hns, hsum⟩
+  have hRaw' : List.Forall₂ (AmKnown A) A.ks A.ns ∧ A.ns.sum ≤ pathsRoom := ⟨hns, hsum⟩
   have hOk : AmOk A := ⟨hE, hPd, hsz, hS, hn, hq, hF, hShape, hNamed, hNamedV, hK, hRaw', room, hlen,
     hcs⟩
   have hst : AmState A heap (alloc.vec.Vec.new eval.outcome.Place)

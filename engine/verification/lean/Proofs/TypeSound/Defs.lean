@@ -1,6 +1,8 @@
 module
 public import Proofs.PrimitiveSound
 public import Proofs.EvidenceOfPlan
+public import Proofs.Common
+public import Proofs.SizeOut
 
 /-! The definitions of the proof of type soundness (theorem 1).
 
@@ -135,18 +137,6 @@ inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition (.elem (.inst s))) :
       TypedP P Γ (.lookup t ks) (.elem (.inst s))
 
-theorem Elem.Sub.trans {a b c : Elem} (h : Elem.Sub a b) (h' : Elem.Sub b c) : Elem.Sub a c := by
-  cases h with
-  | refl => exact h'
-  | inst h1 =>
-    cases h' with
-    | refl => exact Elem.Sub.inst h1
-    | inst h2 => exact Elem.Sub.inst (h1.trans h2)
-  | row h1 =>
-    cases h' with
-    | refl => exact Elem.Sub.row h1
-    | inst h2 => exact Elem.Sub.row (h2 h1)
-
 theorem Ty.Sub.trans {a b c : Ty} (h : Ty.Sub a b) (h' : Ty.Sub b c) : Ty.Sub a c := by
   cases h with
   | refl => exact h'
@@ -198,23 +188,6 @@ theorem Typed.principal {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Type
     obtain ⟨T', h1, h2⟩ := ih
     exact ⟨T', h1.trans hs, h2⟩
   | _ => first | exact ⟨_, Ty.Sub.refl _, by constructor <;> assumption⟩
-
-/-- A size that is a value is a positive number, and the outcome of its row. -/
-theorem sizeOut_val {c : Ctx} {Φ : Frame} {m u : Nat} {oe : Outcome} {v : Value}
-    (h : sizeOut c Φ m u oe = some (.val v)) : ∃ q, numOf v = some q ∧ 0 < q ∧ oe = .val v := by
-  cases oe with
-  | violation S hS => simp [sizeOut] at h
-  | val v0 =>
-    simp only [sizeOut] at h
-    split at h
-    · rename_i q hq
-      split at h
-      · simp [Ctx.raise] at h
-      · rename_i hle
-        simp only [Option.some.injEq, Outcome.val.injEq] at h
-        subst h
-        exact ⟨q, hq, by simpa using hle, rfl⟩
-    · simp at h
 
 /-- The places of sizes are in the size frames of the instances among the outcomes. -/
 theorem sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {p : Place}

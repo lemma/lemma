@@ -180,9 +180,9 @@ export async function test() {
       assert(other.version === engine.version, 'version stable across Engine instances');
     });
 
-    await run('spec names admit 128 characters and reject 129 with a located limit', () => {
+    await run('spec names admit 256 characters and reject 257 with a located limit', () => {
       const fresh = new Engine();
-      const name = 'a'.repeat(128);
+      const name = 'a'.repeat(256);
       const source = (spec) => `spec ${spec}\nrule rate: 3`;
       fresh.load(source(name));
       throws(() => fresh.load({ 'rate.lemma': source(name + 'b') }), (errors) => {
@@ -191,29 +191,19 @@ export async function test() {
         assertEngineError(error);
         assert(error.kind === 'resource_limit');
         assert(error.limit_name === 'max_spec_name_length');
-        assert(error.limit_value === '128 characters');
-        assert(error.actual_value === '129 characters');
-        deepStrictEqual(error.source, { attribute: 'rate.lemma', line: 1, column: 6, start: 5, length: 129 });
+        assert(error.limit_value === '256 characters');
+        assert(error.actual_value === '257 characters');
+        deepStrictEqual(error.source, { attribute: 'rate.lemma', line: 1, column: 6, start: 5, length: 257 });
         return true;
       });
       assert(fresh.evaluate({ spec: name }).results.rate.number === '3');
     });
 
-    await run('text literals admit 1024 characters and reject 1025 at the literal', () => {
+    await run('text literals have no length limit', () => {
       const fresh = new Engine();
-      const text = 'a'.repeat(1024);
-      const source = (value) => `spec label\nrule title: "${value}"`;
-      fresh.load(source(text));
+      const text = 'a'.repeat(1025);
+      fresh.load(`spec label\nrule title: "${text}"`);
       assert(fresh.evaluate({ spec: 'label' }).results.title.text === text);
-      throws(() => fresh.load({ 'label.lemma': source(text + 'b') }), (errors) => {
-        assert(Array.isArray(errors) && errors.length === 1);
-        const [error] = errors;
-        assertEngineError(error);
-        assert(error.kind === 'parsing');
-        assert(error.message === 'label.lemma:2:13: Text literal exceeds maximum length of 1024 characters (found 1025)');
-        deepStrictEqual(error.source, { attribute: 'label.lemma', line: 2, column: 13, start: 23, length: 1027 });
-        return true;
-      });
     });
 
     await run('embedded lemma std in list and source', () => {

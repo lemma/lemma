@@ -26,7 +26,7 @@ theorem lightInv_of_wf {nodes : List ir.program.Node} {h : eval.heap.Heap} (hw :
 
 theorem bind_ok_tail {α β : Type} {x : Result α} {f : α → Result β} {y : β}
     (h : Std.bind x f = ok y) : ∃ a, f a = ok y := by
-  obtain ⟨a, -, h'⟩ := gvr_bind_ok_inv h
+  obtain ⟨a, -, h'⟩ := Lemma.Link.s1_bind_ok_inv h
   exact ⟨a, h'⟩
 
 /-! ## What a successful `Heap::intern` did -/
@@ -42,7 +42,7 @@ theorem put_ok_fits {T : Type} (inst : core.marker.Copy T) (chunks : alloc.vec.V
   obtain ⟨_, H⟩ := bind_ok_tail H
   obtain ⟨_, H⟩ := bind_ok_tail H
   obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨z, hz, -⟩ := gvr_bind_ok_inv H
+  obtain ⟨z, hz, -⟩ := Lemma.Link.s1_bind_ok_inv H
   have := (usize_add_eq_ok.mp hz).1
   rw [Slice.len_val, Slice.len_val] at this
   exact this
@@ -54,7 +54,7 @@ theorem put_number_ok_fits {heap : eval.heap.Heap} {x : eval.heap.NumberDraft}
   cases x with
   | Small _ => trivial
   | Large neg n d =>
-    obtain ⟨p, hp, -⟩ := gvr_bind_ok_inv H
+    obtain ⟨p, hp, -⟩ := Lemma.Link.s1_bind_ok_inv H
     exact put_ok_fits _ _ _ _ hp
 
 /-- A successful `place` places a draft that fits. -/
@@ -64,17 +64,17 @@ theorem place_ok_fits {heap : eval.heap.Heap} {d : eval.heap.Draft}
   unfold eval.heap.Heap.place at H
   cases d with
   | Num x =>
-    obtain ⟨p, hp, -⟩ := gvr_bind_ok_inv H
+    obtain ⟨p, hp, -⟩ := Lemma.Link.s1_bind_ok_inv H
     exact put_number_ok_fits hp
   | Amount x m =>
-    obtain ⟨p, hp, -⟩ := gvr_bind_ok_inv H
+    obtain ⟨p, hp, -⟩ := Lemma.Link.s1_bind_ok_inv H
     exact put_number_ok_fits hp
   | Source s q =>
-    obtain ⟨p, hp, -⟩ := gvr_bind_ok_inv H
+    obtain ⟨p, hp, -⟩ := Lemma.Link.s1_bind_ok_inv H
     unfold eval.heap.Heap.put_req at hp
     cases q with
     | ScalePositive m u y =>
-      obtain ⟨p', hp', -⟩ := gvr_bind_ok_inv hp
+      obtain ⟨p', hp', -⟩ := Lemma.Link.s1_bind_ok_inv hp
       exact put_number_ok_fits hp'
     | _ => trivial
   | _ => trivial
@@ -132,7 +132,7 @@ theorem put_req_ok_cells {heap : eval.heap.Heap} {q : eval.heap.ReqDraft}
     obtain ⟨⟨_, _⟩, H⟩ := bind_ok_tail H
     cases (Result.ok_injective H); rfl
   | ScalePositive m u y =>
-    obtain ⟨⟨n, h1⟩, hp, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨n, h1⟩, hp, H⟩ := Lemma.Link.s1_bind_ok_inv H
     cases (Result.ok_injective H)
     exact put_number_ok_cells hp
   | _ => cases (Result.ok_injective H); rfl
@@ -144,13 +144,13 @@ theorem place_ok_cells {heap : eval.heap.Heap} {d : eval.heap.Draft}
   unfold eval.heap.Heap.place at H
   cases d with
   | Num x =>
-    obtain ⟨⟨n, h1⟩, hp, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨n, h1⟩, hp, H⟩ := Lemma.Link.s1_bind_ok_inv H
     cases (Result.ok_injective H)
     exact put_number_ok_cells hp
   | Amount x m =>
-    obtain ⟨⟨n, h1⟩, hp, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨n, h1⟩, hp, H⟩ := Lemma.Link.s1_bind_ok_inv H
     have e1 := put_number_ok_cells hp
-    obtain ⟨⟨m1, h2⟩, hp', H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨m1, h2⟩, hp', H⟩ := Lemma.Link.s1_bind_ok_inv H
     cases (Result.ok_injective H)
     unfold eval.heap.Heap.put_measure at hp'
     cases m with
@@ -161,7 +161,7 @@ theorem place_ok_cells {heap : eval.heap.Heap} {d : eval.heap.Draft}
       cases (Result.ok_injective hp')
       exact e1
   | Source s q =>
-    obtain ⟨⟨n, h1⟩, hp, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨n, h1⟩, hp, H⟩ := Lemma.Link.s1_bind_ok_inv H
     cases (Result.ok_injective H)
     exact put_req_ok_cells hp
   | Text w =>
@@ -208,7 +208,7 @@ theorem intern_ok_shape {h0 h1 : eval.heap.Heap} {d : eval.heap.Draft} {i : Usiz
       (eval.heap.Heap.find h0 d = ok none ∧ h1.cells.val.length = h0.cells.val.length + 1 ∧
         DraftFits d) := by
   unfold eval.heap.Heap.intern at H
-  obtain ⟨o, ho, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨o, ho, H⟩ := Lemma.Link.s1_bind_ok_inv H
   cases o with
   | some id =>
     cases (Result.ok_injective H)
@@ -217,10 +217,10 @@ theorem intern_ok_shape {h0 h1 : eval.heap.Heap} {d : eval.heap.Draft} {i : Usiz
     refine Or.inr ⟨ho, ?_⟩
     obtain ⟨_, H⟩ := bind_ok_tail H
     obtain ⟨_, H⟩ := bind_ok_tail H
-    obtain ⟨s1, hs1, H⟩ := gvr_bind_ok_inv H
-    obtain ⟨⟨c, s2⟩, hpl, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨s1, hs1, H⟩ := Lemma.Link.s1_bind_ok_inv H
+    obtain ⟨⟨c, s2⟩, hpl, H⟩ := Lemma.Link.s1_bind_ok_inv H
     obtain ⟨_, H⟩ := bind_ok_tail H
-    obtain ⟨v, hv, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨v, hv, H⟩ := Lemma.Link.s1_bind_ok_inv H
     obtain ⟨_, H⟩ := bind_ok_tail H
     obtain ⟨_, H⟩ := bind_ok_tail H
     obtain ⟨_, H⟩ := bind_ok_tail H
@@ -267,13 +267,6 @@ theorem intern_ok_light {h0 h1 : eval.heap.Heap} {d : eval.heap.Draft} {i : Usiz
 theorem lightInv_of_internLight {h0 : eval.heap.Heap} {d : eval.heap.Draft}
     {r : Usize × eval.heap.Heap} (h : InternLight h0 d r) : LightInv r.2 := ⟨h.2.1, h.2.2.1⟩
 
-/-- The cells of a heap that an extension has. -/
-theorem cell_ext {h h' : eval.heap.Heap} (hx : HeapExtends h h') {i : Nat} {c : eval.heap.Cell}
-    (hc : h.cells.val[i]? = some c) : h'.cells.val[i]? = some c := by
-  obtain ⟨t, ht⟩ := hx.1
-  rw [← ht, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hc).1]
-  exact hc
-
 /-- A well formed heap has room for one more cell. -/
 theorem wf_room {nodes : List ir.program.Node} {h : eval.heap.Heap} (hw : WfHeap nodes h) :
     h.cells.val.length < Usize.max := by
@@ -292,7 +285,7 @@ theorem intern_replay {nodes : List ir.program.Node} {h0 h1 h : eval.heap.Heap}
     have := wf_room hw
     omega
   obtain ⟨-, -, -, -, ⟨c, hc, hv⟩, -⟩ := intern_ok_light hl H hb
-  have hc' := cell_ext hx hc
+  have hc' := Lemma.Link.HeapExtends.cell hx hc
   have hv' := view_extend hx hv
   obtain ⟨o, ho, hok⟩ := s1_spec_exists (find_spec h d hw.inv.index)
   unfold eval.heap.Heap.intern

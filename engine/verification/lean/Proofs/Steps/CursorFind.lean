@@ -36,7 +36,7 @@ theorem find_found_need {nodes : List ir.program.Node} (ctx : eval.context.Ctx)
   simp only [bind_ok, uncurry] at hb
   rcases hcase with ⟨x', rfl, -⟩ | rfl
   · cursor_not_need hb
-  · obtain ⟨f, hf, hb⟩ := cursor_bind_ok hb
+  · obtain ⟨f, hf, hb⟩ := Lemma.Link.s1_bind_ok_inv hb
     cases f with
     | Got rt ot => cursor_not_need hb
     | Need q' =>
@@ -77,7 +77,7 @@ theorem find_trace {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {heap
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ O, Memo.ofEntries es0 ⟨Φ.extend op ts[i] (i + 1), e⟩ = some O ∧
               O.IsBool true = false ∧ O.IsBool false = true := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -168,7 +168,7 @@ theorem find_trace {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {heap
               · exact h3k i' hi' (by omega) hik
             | false =>
               simp only [hT, hF, Bool.false_eq_true, ↓reduceIte] at hb
-              obtain ⟨s, hs, hb⟩ := cursor_bind_ok hb
+              obtain ⟨s, hs, hb⟩ := Lemma.Link.s1_bind_ok_inv hb
               simp only [ok.injEq, cont.injEq] at hb
               obtain ⟨rfl, -, -⟩ := hb
               split at hs
@@ -194,7 +194,7 @@ theorem find_replay {nodes : List ir.program.Node} (ctx : eval.context.Ctx) {hea
     eval.steps_lists.step_find_loop0 .Nothing ctx.program ctx.annotations ctx.tables ctx.request heap memo place.frame place.expr cond p v n
         0#usize =
       eval.steps_lists.step_find_loop0 .Nothing ctx.program ctx.annotations ctx.tables ctx.request heap memo place.frame place.expr cond p v n k := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   unfold eval.steps_lists.step_find_loop0
   apply cursor_loop_skip_usize _ (fun j => (eval.steps_lists.FindStop.Nothing, heap, j)) k
   intro j hjk
@@ -248,10 +248,10 @@ theorem find_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap}
     (hext : HeapExtends heap1 heap) (hpre : memo0.entries.val <+: memo.entries.val) :
     eval.steps_lists.step_find ctx heap memo place l cond k =
       eval.steps_lists.step_find ctx heap memo place l cond 0#usize := by
-  obtain ⟨hm0, hwf0, hprog⟩ := env_parts hE0
-  obtain ⟨hm, hwf, -⟩ := env_parts hE
+  obtain ⟨hm0, hwf0, hprog⟩ := Lemma.Link.Lists.stepEnv_parts hE0
+  obtain ⟨hm, hwf, -⟩ := Lemma.Link.Lists.stepEnv_parts hE
   unfold eval.steps_lists.step_find at hrun
-  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := cursor_bind_ok hrun
+  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrun
   obtain ⟨hh0, hel⟩ := cursor_operand0 hE0 place.frame l Φ le hΦ hl _ hlo
   simp only at hh0
   subst hh0

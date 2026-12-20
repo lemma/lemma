@@ -114,10 +114,6 @@ end Lemma.Link.RoomUnit
 
 namespace Lemma.Link.RoomSpan
 
-/-- The label of the member at the index `i` of `d`. -/
-def labelAt (P : Program) (d i : Nat) : Nat :=
-  (((P.definitions[d]?).bind fun D => D.members[i]?).map (·.label)).getD 0
-
 /-- The members of `d`. -/
 def memLen (P : Program) (d : Nat) : Nat := (((P.definitions[d]?).map (·.members.length))).getD 0
 

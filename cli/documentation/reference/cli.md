@@ -127,7 +127,7 @@ Formats `.lemma` sources and rewrites `` ```lemma `` fence bodies inside `.md` /
 ### `lemma server`: start HTTP server
 
 ```bash
-lemma server [--path PATH] [--host <host>] [-p <port>] [--watch] [--explain] [--eval-timeout SECONDS] [--cors]
+lemma server [--path PATH] [--host <host>] [-p <port>] [--watch] [--explain] [--eval-timeout SECONDS] [--max-request-bytes BYTES] [--cors]
 ```
 
 **Options:**
@@ -137,6 +137,7 @@ lemma server [--path PATH] [--host <host>] [-p <port>] [--watch] [--explain] [--
 - `--watch`: live-reload on `.lemma` file changes
 - `--explain`: enable explanation generation (clients send `x-explain` header; JSON shape [`api.v1.json`](../../../engine/schemas/api.v1.json))
 - `--eval-timeout <second>`: wall-clock timeout for a single evaluation request (default: `10`)
+- `--max-request-bytes <bytes>`: largest request body (default: `10485760`, 10 MB)
 - `--cors`: allow cross-origin browser requests from any origin (off by default)
 
 SIGINT/SIGTERM stop accepting new connections, drain in-flight requests up to `--eval-timeout`, then exit 0.
@@ -183,14 +184,15 @@ lemma lsp
 Start the MCP server so AI assistants can work with workspace specs. Default transport is stdio. Pass `--http` for Streamable HTTP (`POST /mcp`). Full setup guide: [MCP](../tools/mcp.md).
 
 ```bash
-lemma mcp [--path PATH] [--write] [--request-timeout SECONDS]
-lemma mcp --http [--path PATH] [--write] [--request-timeout SECONDS] [--host HOST] [--port PORT] [--cors]
+lemma mcp [--path PATH] [--write] [--request-timeout SECONDS] [--max-request-bytes BYTES]
+lemma mcp --http [--path PATH] [--write] [--request-timeout SECONDS] [--max-request-bytes BYTES] [--host HOST] [--port PORT] [--cors]
 ```
 
 **Options:**
 - `--path <path>`: workspace directory or `.lemma` file (default: current directory)
 - `--write`: enable write tools (read-only by default)
 - `--request-timeout <seconds>`: wall-clock timeout for a single request (default: `10`)
+- `--max-request-bytes <bytes>`: largest request, a line on stdin or a body with `--http` (default: `10485760`, 10 MB)
 - `--http`: Streamable HTTP instead of stdio
 - `--host <host>`: bind address when using `--http` (default: `127.0.0.1`)
 - `--port <port>`: listen port when using `--http` (default: `8013`; `lemma server` uses `8012`)
@@ -208,28 +210,39 @@ policies/
   tax.lemma
 ```
 
-## Resource Limits
+## Limits
 
-Resource limits control parse-time and planning-time budgets. These are security boundaries that prevent unbounded resource consumption from untrusted input.
+These are all the limits that Lemma has. There is no limit on the number of rows in a list, on nesting in a spec, or on the length of text.
 
-| Limit | Default | Purpose |
-|-------|---------|---------|
-| `max_sources` | 4096 | Maximum source files in one engine |
-| `max_loaded_bytes` | 50 MB | Total source text across all files |
-| `max_source_size_bytes` | 5 MB | Single source file size |
-| `max_expression_depth` | 7 | AST nesting depth |
-| `max_expression_count` | 65,536 | Expression nodes per source (parser) |
-| `max_normalized_expression_nodes` | 30,000 | Unique normal-form cells reachable from one rule root after normalize (rule references count as one cell) |
-| `max_data_value_bytes` | 1 KB | Single data value size (each item of a value list; whole lists are bounded by the `max_list_*` limits) |
-| `max_list_rows` | 1024 | Rows in one evaluation-data list |
-| `max_list_depth` | 32 | Nested self-list depth, the spec holding the list being level 1 |
-| `max_list_nodes` | 4096 | Total rows across one evaluation-data list, all depths |
-| `max_spec_dependency_depth` | 32 | `uses` chain depth |
-| `max_dag_specs` | 4096 | Total specs in dependency DAG |
+**In a spec**
 
-The `max_list_*` limits are checked when evaluation data is bound, before any rule evaluates; exceeding one is a request error.
+| What | Limit |
+|------|-------|
+| Name of a repository, spec, data, rule, unit or import | 256 characters |
+| Number literal | 32,768 bits for the numerator and for the denominator, the same as a calculated number: up to 9,864 digits ([numeric precision](../learn/precision.md#limits)) |
+| Unit exponent | 1,024, in a unit expression and in a measure derived from others |
+| Date | years 1 to 9999, timezone offset up to 23:59 |
+| One source file | 4 GB |
+| Source files, specs, and expressions in the calculation | each below 2³² (4,294,967,296), on every machine |
 
-`max_expression_depth` bounds nesting (parentheses, nested `^`, nested function arguments) in the parser, which walks source with an explicit stack. Operator chains (`+`, `-`, `*`, `/`, `mod`, `and`) are flat in the source and are bounded by `max_expression_count`, not by depth. `max_spec_dependency_depth` bounds `uses` chain depth. Raising `max_expression_depth` or `max_spec_dependency_depth` beyond the defaults requires stack analysis for your deployment.
+**During evaluation**
+
+| What | Limit |
+|------|-------|
+| Number in evaluation data | the same as a number literal |
+| Nesting of evaluation data | 127 lists and objects inside each other, because it is read as JSON |
+| Calculated number | 32,768 bits for the numerator and for the denominator. A larger result is a violation |
+| Memory | a request that needs more than the machine has stops without an answer |
+
+**Servers**
+
+| What | Limit |
+|------|-------|
+| `lemma server`: one evaluation | 10 seconds (`--eval-timeout`) |
+| `lemma server`: request body | 10 MB (`--max-request-bytes`) |
+| `lemma mcp`: one request | 10 seconds (`--request-timeout`) |
+| `lemma mcp`: request line on stdin, or body with `--http` | 10 MB (`--max-request-bytes`) |
+| `lemma install`: one download from LemmaBase | 30 seconds |
 
 ## API Defaults
 

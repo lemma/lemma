@@ -5,6 +5,7 @@ public import Proofs.Query.WorldRecall
 public import Proofs.Machine.Roots
 public import Proofs.Steps.GivenContext
 public import Proofs.Steps.GivenAccess
+public import Proofs.Common
 
 /-! `abstract_member` of `astep.rs`, the rule
 `AStep.member` at a projection.
@@ -36,26 +37,6 @@ theorem forall₂_ids_le {α : Type} {P : Nat → α → Prop} {xs : List Nat} {
     obtain ⟨b, -, hb⟩ := forall₂_mem_left h hi
     exact hlt _ _ hb
 
-/-- **A rep has at most three ids per cell of the heap**: its lists, instances and
-other values are distinct cells each. So the room of a join of two reps of the heap comes from the
-cells, not from the sizes of the reps it joins. -/
-theorem repRep_size_le_cells {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {rp : eval.query.table.Rep} {q : ARep} (h : RepRep nodes heap rp q) :
-    q.size ≤ 3 * heap.cells.val.length := by
-  have parts : ∀ {p : eval.query.table.Parts} {P : AParts}, PartsRep nodes heap p P →
-      P.size ≤ 3 * heap.cells.val.length := by
-    intro p P hp
-    obtain ⟨⟨ls, a1, a2⟩, ⟨is, a3, a4⟩, ⟨os, a5, a6⟩⟩ := hp
-    have := forall₂_ids_le a1.2.1 a2 (fun _ _ h => h.lt)
-    have := forall₂_ids_le a3.2.1 a4 (fun _ _ h => h.lt)
-    have := forall₂_ids_le a5.2.1 a6 (fun _ _ h => h.lt)
-    unfold AParts.size
-    omega
-  cases rp <;> cases q <;> simp only [RepRep] at h
-  · exact parts h
-  · simp [ARep.size, ARep.parts, AParts.empty, AParts.size]
-  · exact parts h.2
-
 /-- The instances of a rep are distinct cells. -/
 theorem repRep_insts_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {rp : eval.query.table.Rep} {q : ARep} (h : RepRep nodes heap rp q) :
@@ -79,15 +60,6 @@ theorem join_parts_sub (eqv : Value → Value → Bool) (A B : ARep) :
   cases A <;> cases B <;> simp only [ARep.join] <;> (try split) <;>
     simp (config := { contextual := true }) [ARep.parts, AParts.join, AParts.atTop, AParts.empty]
 
-theorem forall₂_mem_right' {α β : Type} {R : α → β → Prop} :
-    ∀ {l1 : List α} {l2 : List β}, List.Forall₂ R l1 l2 → ∀ {b : β}, b ∈ l2 → ∃ a ∈ l1, R a b
-  | _, _, .nil, _, h => by cases h
-  | _, _, .cons h t, _, hb => by
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, List.mem_cons_self, h⟩
-    · obtain ⟨a, ha, hr⟩ := forall₂_mem_right' t hb
-      exact ⟨a, List.mem_cons_of_mem _ ha, hr⟩
-
 /-- Distinct cells stand for distinct values in a well-formed heap. -/
 theorem forall₂_valueRep_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {α : Type} {f : α → Value} :
@@ -97,7 +69,7 @@ theorem forall₂_valueRep_nodup {nodes : List ir.program.Node} {heap : eval.hea
   | _, _, .cons h t, hn => by
     rw [List.nodup_cons] at hn ⊢
     refine ⟨fun hv => ?_, forall₂_valueRep_nodup hw t hn.2⟩
-    obtain ⟨i', hi', hr⟩ := forall₂_mem_right' t hv
+    obtain ⟨i', hi', hr⟩ := Lemma.Ir.FFold.forall₂_right_mem t hv
     exact hn.1 (valueRep_inj hw _ _ _ hr h ▸ hi')
 
 /-- The parts of a rep of the Rust have each value once. -/
@@ -115,18 +87,13 @@ theorem repRep_parts_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap
   · simp [ARep.parts, AParts.empty]
   · exact hp h.2
 
-theorem same_parts : ∀ {C D : ARep}, ARep.Same C D → AParts.Same C.parts D.parts
-  | .top _, .top _, h => h
-  | .single _, .single _, _ => AParts.Same.refl _
-  | .plain _ _, .plain _ _, h => h.2
-
 /-- **The size of a join** of the Rust: at most the ids of both reps. -/
 theorem same_join_size {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {r : eval.query.table.Rep} {C : ARep} (hC : RepRep nodes heap r C)
     (eqv : Value → Value → Bool) {A B : ARep} (hs : ARep.Same C (ARep.join eqv A B)) :
     C.size ≤ A.size + B.size := by
   obtain ⟨n1, n2, n3⟩ := repRep_parts_nodup hw hC
-  obtain ⟨s1, s2, s3⟩ := same_parts hs
+  obtain ⟨s1, s2, s3⟩ := Lemma.Ir.ARep.Same.parts hs
   obtain ⟨j1, j2, j3⟩ := join_parts_sub eqv A B
   have l1 := (n1.subperm (fun v hv => j1 v ((s1 v).mp hv))).length_le
   have l2 := (n2.subperm (fun v hv => j2 v ((s2 v).mp hv))).length_le
@@ -212,7 +179,7 @@ theorem member_join_spec {w : Late.World} {nodes : List ir.program.Node} {heap :
         have := alloc.vec.Vec.len_val mps
         rw [← hlen]; scalar_tac
       obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right hm hρ
+      obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' hm hρ
       have hρm : ρ ∈ πs := List.mem_of_getElem? hρ
       have hρA := hA ρ (hin ρ hρm)
       have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
@@ -275,7 +242,7 @@ theorem member_join_spec {w : Late.World} {nodes : List ir.program.Node} {heap :
           cases hnone
         simp only [Bool.false_eq_true, ↓reduceIte]
         obtain ⟨rj, hrj, C', hC', hCs⟩ := spec_imp_exists (rep_join_spec_wf hw hC hxr
-          (by have := repRep_size_le_cells hC; have := repRep_size_le_cells hxr; omega))
+          (by have := Lemma.Link.WorldEnsure.repRep_size hC; have := Lemma.Link.WorldEnsure.repRep_size hxr; omega))
         have hsz' := same_join_size hw hC' _ hCs
         have hjx : Exact (Clo (Union (MemT w (πs.take k.val)) (Late.MayOut w ρ)))
             (ARep.join (fun x y => @decide (x = y) (Classical.propDecidable _)) C (R ρ).rep) :=
@@ -294,7 +261,7 @@ theorem member_join_spec {w : Late.World} {nodes : List ir.program.Node} {heap :
         have l2 := length_addRead (if σ ∈ rs then rs else rs ++ [σ]) ρ
         refine ⟨⟨by omega, C', _, hg3.1, ?_, ?_, hg3.2.1, by omega, fun ρ' => ?_⟩, by omega⟩
         · rw [hk1', htake]
-          refine exact_same (aRep_same_symm hCs) (exact_congr (clo_congr (fun o => ?_)) hjx)
+          refine exact_same (Lemma.Ir.ARep.Same.symm' hCs) (exact_congr (clo_congr (fun o => ?_)) hjx)
           simp only [RecordJoin.Union, MemT, List.mem_append, List.mem_singleton]
           constructor
           · rintro (⟨ρ', h1, h2⟩ | h2)
@@ -444,7 +411,7 @@ theorem member_places_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramR
         have := alloc.vec.Vec.len_val insts
         rw [← hlen]; scalar_tac
       obtain ⟨j, hj⟩ : ∃ j, js[k.val]? = some j := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨x, hxe, hxr⟩ := Lists.forall₂_getElem?_right hi hj
+      obtain ⟨x, hxe, hxr⟩ := Lemma.Link.forall₂_getElem?' hi hj
       have hxr1 := gv_valueRep_ext hx hxr
       simp only [hlt, ↓reduceIte, vec_index_ok hxe, bind_ok]
       obtain ⟨o, ho, J, rfl, hJ⟩ := spec_imp_exists (gv_instance_of_value hxr1)
@@ -480,7 +447,7 @@ theorem member_places_spec {ctx : eval.context.Ctx} {P : Program} (hp : ProgramR
       refine ⟨⟨by omega, heapExtends_trans hx hx2, hw2, hcs2, by omega,
         πs ++ [⟨j.frame lab, m.expr⟩], ?_, ?_⟩, by omega⟩
       · rw [hv1v]
-        exact List.rel_append (hv.imp fun _ _ hq => ⟨Lists.frameMono hx2 hq.1, hq.2⟩)
+        exact List.rel_append (hv.imp fun _ _ hq => ⟨Lemma.Link.HeapSpec.heapExtends_frame hx2 hq.1, hq.2⟩)
           (.cons hpr .nil)
       · rw [hk1', htake]
         refine List.rel_append hπs (.cons ?_ .nil)
@@ -518,7 +485,7 @@ theorem need_all_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         have := Slice.len_val ps
         rw [← hlen]; scalar_tac
       obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hp hρ
+      obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hρ
       have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
         rw [List.take_add_one, hρ]; rfl
       have hvl : v.val.length ≤ k.val := by
@@ -526,7 +493,7 @@ theorem need_all_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         have := List.length_filter_le (fun π => decide (π ∉ qs)) (πs.take k.val)
         simp only [List.length_take] at this
         omega
-      simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hpe, bind_ok]
+      simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpe, bind_ok]
       obtain ⟨b, hb, hbr⟩ := spec_imp_exists (readReps_has_spec hn hw h hpr)
       rw [hb, bind_ok]
       cases b with
@@ -725,10 +692,10 @@ theorem need_in_order_loop_spec {nodes : List ir.program.Node} {heap : eval.heap
           have := Slice.len_val ps
           rw [← hlen]; scalar_tac
         obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-        obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hp hρ
+        obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hρ
         have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
           rw [List.take_add_one, hρ]; rfl
-        simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hpe, bind_ok]
+        simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpe, bind_ok]
         obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (given_empty_spec hn hw h hpr)
         rw [ho, bind_ok]
         obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
@@ -884,8 +851,8 @@ theorem need_in_order_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
       omega
     obtain ⟨hlt1, σ, hσ, hσq, hhd, hpre⟩ := hNF hfv
     rw [← hrp] at hhd
-    obtain ⟨q, hqe, hqr⟩ := Lists.forall₂_getElem?_right hp hσ
-    simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hqe, bind_ok, spec_ok]
+    obtain ⟨q, hqe, hqr⟩ := Lemma.Link.forall₂_getElem?' hp hσ
+    simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hqe, bind_ok, spec_ok]
     obtain ⟨y, ys, hy⟩ : ∃ y ys, ((readPrefix qs R πs).filter fun π => π ∉ qs) = y :: ys := by
       cases hc : ((readPrefix qs R πs).filter fun π => π ∉ qs) with
       | nil => rw [hc] at hhd; cases hhd
@@ -1017,7 +984,7 @@ theorem abstract_member_spec {w : Late.World} {ctx : eval.context.Ctx}
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, .project e lab ds ty⟩)
     (more : alloc.vec.Vec eval.outcome.Place)
     (hmem : ∀ j, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) → ∃ ρ, memberPlace w.ctx.prog lab j = some ρ)
-    (hfit : Fit heap 5) (hroomm : more.val.length ≤ Usize.max / 8) :
+    (hfit : Fit heap 5) (hroomm : more.val.length ≤ heapRoom) :
     eval.query.astep.abstract_member ctx heap rr place more ⦃ r =>
       Kept ctx.program.exprs.nodes.val heap r.2.1 ∧
       (∀ q, r.1 = .Err (.Need q) → MemberNeeds ctx.program.exprs.nodes.val w qs R Φ e lab r.2.1 more
@@ -1106,11 +1073,11 @@ theorem abstract_member_spec {w : Late.World} {ctx : eval.context.Ctx}
         fun res hres => (nomatch hres)⟩
     | Ok u0 =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have hfit1 : heap1.cells.val.length ≤ Usize.max / 8 := by simpa using hrm
+    have hfit1 : heap1.cells.val.length ≤ heapRoom := by simpa using hrm
     have h1 := readRepsRep_mono hx1 h
     have hπ1' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1)
         (alloc.vec.Vec.deref mps).val (memberPlaces w.ctx.prog lab (R ⟨Φ, e⟩).rep) := by
-      rw [s1_deref_val]
+      rw [Lemma.Proofs.deref_val]
       exact hπ1
     obtain ⟨⟨r1, more1⟩, hne, miss, hmiss, hok, herr, hns, hmore⟩ := spec_imp_exists
       (need_all_spec hn hw1 h1 hπ1' more (by omega))
@@ -1141,7 +1108,7 @@ theorem abstract_member_spec {w : Late.World} {ctx : eval.context.Ctx}
         (gathered_new_spec ctx.program.exprs.nodes.val heap1)
       rw [hg0, bind_ok]
       refine spec_bind (member_join_spec hn hw1 h1 hA (fr := place.frame) (ex := j) (σ := ⟨Φ, e⟩)
-        ⟨Lists.frameMono hx1 hfr, he⟩ hπ1 hall (by omega) (by omega) hg0r) ?_
+        ⟨Lemma.Link.HeapSpec.heapExtends_frame hx1 hfr, he⟩ hπ1 hall (by omega) (by omega) hg0r) ?_
       rintro g1 ⟨C, rs, hC, hCx, hrs, hnd, hrr, -, hrl⟩
       simp only [eval.query.astep.Gathered.into_result, bind_ok, spec_ok]
       refine ⟨hk1, fun q hq => (nomatch hq), fun s hs => (nomatch hs), fun res hres => ?_⟩

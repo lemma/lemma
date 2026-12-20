@@ -12,16 +12,6 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- Two lists of key parts are equal when the parts they stand for are. -/
-theorem Tt_key_parts_inj {a b : List ir.syntax.KeyPart} {A B : List KeyPart}
-    (ha : List.Forall₂ KeyPartRep a A) (hb : List.Forall₂ KeyPartRep b B) : a = b ↔ A = B := by
-  induction ha generalizing b B with
-  | nil => cases hb <;> simp
-  | cons hx _ ih =>
-    cases hb with
-    | nil => simp
-    | cons hy hr => simp [Tt_key_part_inj hx hy, ih hr]
-
 /-- `declares_key`: the definition declares a key whose parts are `P'`. -/
 theorem Tt_declares_key {nodes : List ir.program.Node} {d : ir.program.Definition} {D : Definition}
     (hD : DefRep nodes d D) {ps : Slice ir.syntax.KeyPart} {P' : List KeyPart}
@@ -55,7 +45,7 @@ theorem Tt_declares_key {nodes : List ir.program.Node} {d : ir.program.Definitio
       intro r hr
       rw [hr, hqs]
       simp only [ne_eq, hne, not_false_eq_true, true_and, Option.some.injEq]
-      exact Tt_key_parts_inj (by simpa using hR) hps
+      exact Lemma.Link.HeapSpec.key_parts_inj (by simpa using hR) hps
 
 /-- What `all_keyed_by` asks of one definition of the set. -/
 def Tt_keyedBy (P : Program) (P' : List KeyPart) (x : Nat) : Prop :=
@@ -202,6 +192,6 @@ theorem Tt_ty_wf {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
 
 theorem tyWf_proof : Decide.tyWf := by
   intro rp ra P A d t dl T hin hd ht
-  exact Tt_decides (Tt_ty_wf hin.1 hd ht)
+  exact PremDecides_of_spec (Tt_ty_wf hin.1 hd ht)
 
 end Lemma.Link

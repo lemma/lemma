@@ -1,6 +1,7 @@
 module
 public import Proofs.Cover.Places
 public import Proofs.TypeSound.Main5
+public import Proofs.Common
 
 /-! The cover of the answer : what the rule of a covered place reads is covered, the
 generic parts: the forcing of a thunk, the places read in order, the junctions, the keys. -/
@@ -143,16 +144,6 @@ theorem gets_cv {ps : List Place} {os : List Outcome} (h : Gets Mi ps os)
     · exact hG _ _ hm (hp _ List.mem_cons_self)
     · exact ih (fun p hp' => hp p (List.mem_cons_of_mem _ hp')) o ho
 
-theorem gets_entry {ps : List Place} {os : List Outcome} (h : Gets Mi ps os) :
-    ∀ p ∈ ps, ∃ o, Mi p = some o := by
-  induction h with
-  | nil => simp
-  | cons hm _ ih =>
-    intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨_, hm⟩
-    · exact ih p hp
-
 include hG in
 theorem junction_cv {b : Bool} {ps rs : List Place} {os : List Outcome}
     (h : GetJunction Mi b ps rs os) (hp : ∀ p ∈ ps, CV c A es p) :
@@ -170,17 +161,6 @@ theorem junction_cv {b : Bool} {ps rs : List Place} {os : List Outcome}
     · rcases List.mem_cons.mp ho with rfl | ho
       · exact hG _ _ hm (hp _ List.mem_cons_self)
       · exact ih2 o ho
-
-theorem junction_sub {Mi : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction Mi b ps rs os) : ∀ r ∈ rs, r ∈ ps := by
-  induction h with
-  | nil => simp
-  | hit => simp
-  | next hm hd hr ih =>
-    intro r hr'
-    rcases List.mem_cons.mp hr' with rfl | hr'
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih r hr')
 
 include hG in
 theorem chooses_cv {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place} {o : Outcome}

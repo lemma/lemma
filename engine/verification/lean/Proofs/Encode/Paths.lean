@@ -300,12 +300,6 @@ def SlotsAgree (hs : List Nat) (slots : List Nat) : Prop :=
     slots[(hs[i] + d) % slots.length]? = some (i + 1) ∧
     ∀ d' < d, ∀ y, slots[(hs[i] + d') % slots.length]? = some y → y ≠ 0
 
-/-- A position reached from a hash: `(h + d) % N` is `k` for `d = (k + N - h % N) % N`. -/
-theorem mod_reach {h k N : Nat} (hk : k < N) : (h + (k + N - h % N) % N) % N = k := by
-  have hr : h % N < N := Nat.mod_lt _ (by omega)
-  rw [Nat.add_mod, Nat.mod_mod, Nat.add_mod_mod, show h % N + (k + N - h % N) = k + N by omega,
-    Nat.add_mod_right, Nat.mod_eq_of_lt hk]
-
 /-- More slots than hashes: slots that agree with them exist, the items placed one by one at the
 first empty slot from their hash. -/
 theorem exists_slotsAgree (N : Nat) : ∀ (hs : List Nat), hs.length < N →
@@ -337,7 +331,7 @@ theorem exists_slotsAgree (N : Nat) : ∀ (hs : List Nat), hs.length < N →
     classical
     have hex : ∃ d, d < N ∧ slots[(h + d) % N]? = some 0 := by
       refine ⟨(k + N - h % N) % N, Nat.mod_lt _ (by omega), ?_⟩
-      rw [mod_reach (by omega), List.getElem?_eq_getElem hk, hk0]
+      rw [Lemma.Link.HeapSpec.probe_reach (by omega), List.getElem?_eq_getElem hk, hk0]
     let d0 := Nat.find hex
     have hd0 : d0 < N ∧ slots[(h + d0) % N]? = some 0 := Nat.find_spec hex
     have hmin : ∀ d' < d0, ¬ (d' < N ∧ slots[(h + d') % N]? = some 0) :=

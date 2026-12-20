@@ -144,7 +144,7 @@ defmodule LemmaTest do
   end
 
   describe "representation limits" do
-    for {kind, limit} <- [{"spec", 128}, {"data", 256}, {"rule", 256}] do
+    for {kind, limit} <- [{"spec", 256}, {"data", 256}, {"rule", 256}] do
       test "#{kind} names accept #{limit} characters and reject #{limit + 1}" do
         kind = unquote(kind)
         limit = unquote(limit)
@@ -172,28 +172,12 @@ defmodule LemmaTest do
       end
     end
 
-    test "text literals respect the 1024 character limit" do
+    test "text literals have no length limit" do
       {:ok, engine} = Lemma.new()
-      title = String.duplicate("a", 1024)
+      title = String.duplicate("a", 1025)
       assert :ok = Lemma.load(engine, "spec label\nrule title: \"#{title}\"")
       assert {:ok, response} = Lemma.evaluate(engine, %{spec: "label"})
       assert response["results"]["title"]["text"] == title
-
-      assert {:error, [error]} =
-               Lemma.load(engine, %{"label.lemma" => "spec label\nrule title: \"#{title}a\""})
-
-      assert error["kind"] == "parsing"
-
-      assert error["message"] ==
-               "label.lemma:2:13: Text literal exceeds maximum length of 1024 characters (found 1025)"
-
-      assert error["source"] == %{
-               "attribute" => "label.lemma",
-               "line" => 2,
-               "column" => 13,
-               "start" => 23,
-               "length" => 1027
-             }
     end
 
     test "evaluates a wide unless across independent inputs" do

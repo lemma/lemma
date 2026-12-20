@@ -1,5 +1,7 @@
 module
 public import Proofs.Steps.GivenAmountBase
+public import Proofs.CommonRust
+public import Proofs.Steps.GivenShapeUnits
 
 /-! The small loops of `reads_amount` and of what it calls: they copy lists. -/
 
@@ -103,7 +105,7 @@ theorem ga_all_loop (osz all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize)
     · have hcmp : j < alloc.vec.Vec.len osz := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte]
       have hx : osz.val[j.val]? = some osz.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [gv_index_ok hx]
+      rw [Lemma.Link.HeapSpec.vec_index_ok hx]
       simp only [bind_ok]
       have hpush : al.val.length < Usize.max := by omega
       step as ⟨al1, hal1⟩
@@ -125,52 +127,6 @@ theorem ga_all (osz all : alloc.vec.Vec eval.outcome.Outcome)
     eval.given.amount_sizes_loop2 osz all 0#usize ⦃ out => out.val = all.val ++ osz.val ⦄ := by
   have := ga_all_loop osz all 0#usize (by simp) (by simpa using hroom)
   simpa using this
-
-/-- `measure_exponents`. -/
-theorem ga_measure_exponents_loop (fs : Slice eval.request.ReqFactor)
-    (v : alloc.vec.Vec (Usize × I64)) (i : Usize) (hi : i.val ≤ fs.val.length)
-    (hv : v.val = (fs.val.take i.val).map fun f => (f.measure, f.exponent)) :
-    eval.given.measure_exponents_loop fs v i ⦃ r =>
-      r.val = fs.val.map (fun f => (f.measure, f.exponent)) ⦄ := by
-  unfold eval.given.measure_exponents_loop eval.given.measure_exponents_loop.body
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧
-      q.1.val = (fs.val.take q.2.val).map (fun f => (f.measure, f.exponent)))
-  · rintro ⟨vv, j⟩ ⟨hj, hvv⟩
-    simp only at hj hvv ⊢
-    have hlen : fs.val.length ≤ Usize.max := by
-      have := Slice.len_val fs
-      scalar_tac
-    by_cases hlt : j.val < fs.val.length
-    · have hcmp : j < Slice.len fs := by
-        have := Slice.len_val fs
-        scalar_tac
-      simp only [hcmp, ↓reduceIte]
-      have hx : fs.val[j.val]? = some fs.val[j.val] := List.getElem?_eq_getElem hlt
-      have hidx : Slice.index_usize fs j = ok fs.val[j.val] := by
-        simp [Slice.index_usize, hx]
-      rw [hidx]
-      simp only [bind_ok]
-      have hnl : vv.val.length < Usize.max := by
-        rw [hvv]; simp; omega
-      step as ⟨v', hv'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by omega, ?_, by omega⟩
-      rw [hv', hvv, hj', ← List.take_append_getElem hlt, List.map_append]; rfl
-    · have hcmp : ¬ (j < Slice.len fs) := by
-        have := Slice.len_val fs
-        scalar_tac
-      simp only [hcmp, ↓reduceIte, spec_ok]
-      have : j.val = fs.val.length := by omega
-      rw [hvv, this]
-      simp
-  · exact ⟨hi, hv⟩
-
-theorem ga_measure_exponents (fs : Slice eval.request.ReqFactor) :
-    eval.given.measure_exponents fs ⦃ r =>
-      r.val = fs.val.map (fun f => (f.measure, f.exponent)) ⦄ :=
-  ga_measure_exponents_loop fs _ 0#usize (by simp) (by simp [alloc.vec.Vec.new])
 
 /-- `copy_tail`. -/
 theorem ga_copy_tail_loop (a : Slice Usize) (copy : alloc.vec.Vec Usize) (i : Usize) (n : Nat)

@@ -6,6 +6,7 @@ public import Proofs.ProvenanceTheorem
 public import Proofs.FramesSited
 public import Proofs.PlacedLaw
 public import Proofs.QueryOwner
+public import Proofs.Common
 
 /-! Facts of the rules of places that do not involve the world of a query: what the pure parts of
 the rules give and where the places they read are. Moved out of the simulation files
@@ -18,7 +19,6 @@ namespace Lemma.Ir
 
 open Classical
 
--- from QueryBasic
 section
 theorem Segment.eq_of_matches {s s' : Segment} (h : s ≠ .position 0) (hm : Segment.Matches s s') :
     s' = s := by
@@ -31,7 +31,6 @@ theorem Segment.eq_of_matches {s s' : Segment} (h : s ≠ .position 0) (hm : Seg
   | application n => simp only [Segment.Matches] at hm; exact hm.symm
 end
 
--- from QueryBasic
 section
 /-- A key without the position `0` matches only itself. -/
 theorem Key.eq_of_matches {κ k : Key} (h : Segment.position 0 ∉ κ) (hm : Key.Matches κ k) :
@@ -43,14 +42,12 @@ theorem Key.eq_of_matches {κ k : Key} (h : Segment.position 0 ∉ κ) (hm : Key
       ih fun h' => h (List.mem_cons_of_mem _ h')]
 end
 
--- from QueryBasic
 section
 theorem Outcome.raise_present_hasPresent (c : Ctx) (Φ : Frame) :
     (c.raise Φ .present).HasPresent :=
   ⟨_, List.mem_singleton_self _, rfl⟩
 end
 
--- from QuerySimBasic
 section
 /-- A part after a key adds a row exactly when it is a position after a label. -/
 theorem Key.rows_snoc (k : Key) (s : Segment) :
@@ -74,45 +71,6 @@ theorem Key.rows_snoc (k : Key) (s : Segment) :
       | position i => left; simp [Segment.kind, Key.rowsRev]
 end
 
--- from QuerySimBasic
-section
-/-- A key whose rows are all made by a request has as many rows as distinct keys of rows of at least
-one row that the request gives, each shorter than the key. -/
-theorem Key.rows_le_card {c : Ctx} : ∀ k : Key,
-    (∀ q l j rest, k = q ++ [.label l, .position j] ++ rest →
-      ∃ n, c.req (q ++ [.label l]) = some (.rows n) ∧ 1 ≤ j ∧ j ≤ n) →
-    ∃ S : Finset Key, k.rows ≤ S.card ∧ (∀ p ∈ S, ∃ n, c.req p = some (.rows n) ∧ 1 ≤ n) ∧
-      ∀ p ∈ S, p.length < k.length := by
-  intro k
-  induction k using List.reverseRecOn with
-  | nil => intro _; exact ⟨∅, by simp [Key.rows, Key.rowsRev], by simp, by simp⟩
-  | append_singleton k0 s ih =>
-    intro H
-    obtain ⟨S, hc, hS, hl⟩ := ih fun q l j rest he => H q l j (rest ++ [s]) (by rw [he]; simp)
-    have hl' : ∀ p ∈ S, p.length < (k0 ++ [s]).length := fun p hp => by
-      have := hl p hp
-      simp only [List.length_append, List.length_singleton]
-      omega
-    rcases Key.rows_snoc k0 s with he | ⟨q, l, j, rfl, rfl, he⟩
-    · exact ⟨S, he ▸ hc, hS, hl'⟩
-    · obtain ⟨n, hr, hj, hjn⟩ := H q l j [] (by simp)
-      have hnot : q ++ [.label l] ∉ S := fun hm => by
-        have := hl _ hm
-        omega
-      refine ⟨insert (q ++ [.label l]) S, ?_, ?_, ?_⟩
-      · rw [Finset.card_insert_of_notMem hnot, he]
-        omega
-      · intro p hp
-        rcases Finset.mem_insert.mp hp with rfl | hp
-        · exact ⟨n, hr, by omega⟩
-        · exact hS p hp
-      · intro p hp
-        rcases Finset.mem_insert.mp hp with rfl | hp
-        · simp
-        · exact hl' p hp
-end
-
--- from QuerySimBasic
 section
 /-- A key that a request of a plan supplies passes through at most `Ctx.rowDepth` rows. -/
 theorem Ctx.Intake.rows_le_depth {c : Ctx} (hI : c.Intake) {k : Key} (h : c.req k ≠ none) :
@@ -132,7 +90,6 @@ theorem Ctx.Intake.rows_le {c : Ctx} (hI : c.Intake) {q : Key} {l n j : Nat}
   omega
 end
 
--- from QuerySimBasic
 section
 namespace QuerySimBasic
 /-- Every position of a key follows a label, by index. -/
@@ -141,7 +98,6 @@ def LabelIdx (k : Key) : Prop :=
 end QuerySimBasic
 end
 
--- from QuerySimBasic
 section
 namespace QuerySimBasic
 theorem labelIdx_app {p : Key} (h : LabelIdx p) (s : Segment) (hs : ∀ j, s ≠ .position j) :
@@ -160,7 +116,6 @@ theorem labelIdx_app {p : Key} (h : LabelIdx p) (s : Segment) (hs : ∀ j, s ≠
 end QuerySimBasic
 end
 
--- from QuerySimBasic
 section
 namespace QuerySimBasic
 theorem site_label {P : Program} {ev : Evidence} {p : Key} {d : Nat} (h : Site P ev p d) :
@@ -193,7 +148,6 @@ theorem site_label {P : Program} {ev : Evidence} {p : Key} {d : Nat} (h : Site P
 end QuerySimBasic
 end
 
--- from QuerySimBasic
 section
 namespace QuerySimBasic
 theorem keyOf_site {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.prog k) :
@@ -203,7 +157,6 @@ theorem keyOf_site {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.prog k) :
 end QuerySimBasic
 end
 
--- from QuerySimBasic
 section
 open QuerySimBasic
 /-- A key of a member that a request can supply has no position `0`, and every position in it
@@ -214,7 +167,6 @@ theorem Evidence.KeyOf.no_zero {c : Ctx} {k : Key} (h : c.evidence.KeyOf c.prog 
   simpa using (site_label hs).1
 end
 
--- from QuerySimBasic
 section
 theorem Value.Rigid.asList_none {v : Value} (h : v.Rigid) : v.asList? = none := by
   cases h with
@@ -222,7 +174,6 @@ theorem Value.Rigid.asList_none {v : Value} (h : v.Rigid) : v.asList? = none := 
   | range => rfl
 end
 
--- from QuerySimBasic
 section
 open QuerySimBasic
 theorem Value.Rigid.ne_inst {v : Value} (h : v.Rigid) (j : Instance) : v ≠ .inst j := by
@@ -231,23 +182,8 @@ theorem Value.Rigid.ne_inst {v : Value} (h : v.Rigid) (j : Instance) : v ≠ .in
   | scalar h => simp [view] at h
 end
 
--- from QuerySimStepBasic
-section
-namespace QuerySimStepBasic
-theorem combined_violation {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    ∃ S hS, o = .violation S hS := by
-  unfold Outcome.combined violationOf at h
-  split at h
-  · cases h
-  · cases h
-    exact ⟨_, _, rfl⟩
-end QuerySimStepBasic
-end
-
--- from QuerySimStepStrict1
 section
 namespace QuerySimStepStrict
-open QuerySimStepBasic
 theorem memberOut_scalar {vs : List Value} {v : Value} (h : memberOut vs = some (.val v)) :
     v.Rigid := by
   unfold memberOut at h
@@ -261,10 +197,8 @@ theorem memberOut_scalar {vs : List Value} {v : Value} (h : memberOut vs = some 
 end QuerySimStepStrict
 end
 
--- from QuerySimStepStrict2
 section
 namespace QuerySimStepStrict
-open QuerySimStepBasic
 theorem topOut_inv {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     (h : topOut c Φ vs = some (.val v)) :
     ∃ l q ts n, vs = [l, .num q] ∧ l.asList? = some ts ∧ v = .list (ts.take n) := by
@@ -284,10 +218,8 @@ theorem topOut_inv {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
 end QuerySimStepStrict
 end
 
--- from QuerySimStepStrict3
 section
 namespace QuerySimStepStrict
-open QuerySimStepBasic
 theorem numOf_view {v : Value} (h : (numOf v).isSome = true) : view v ≠ none := by
   cases v with
   | num q => simp [view]
@@ -296,19 +228,15 @@ theorem numOf_view {v : Value} (h : (numOf v).isSome = true) : view v ≠ none :
 end QuerySimStepStrict
 end
 
--- from QuerySimStepStrict3
 section
 namespace QuerySimStepStrict
-open QuerySimStepBasic
 theorem numOf_rigid {v : Value} (h : (numOf v).isSome = true) : v.Rigid :=
   .scalar (numOf_view h)
 end QuerySimStepStrict
 end
 
--- from QuerySimStepStrict3
 section
 namespace QuerySimStepStrict
-open QuerySimStepBasic
 theorem unitOut_scalar {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps : List Int}
     {dim : Dimension} {vs : List Value} {v : Value}
     (h : unitOut c Φ names exps dim vs = some (.val v)) :
@@ -333,10 +261,8 @@ theorem unitOut_scalar {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps 
 end QuerySimStepStrict
 end
 
--- from QuerySimStepList1
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 theorem elementPlaces_mem {op e : Expr} {Φ : Frame} {ts : List Thunk} {j : Nat} {t : Thunk}
     (ht : ts[j]? = some t) : (⟨Φ.extend op t (j + 1), e⟩ : Place) ∈ elementPlaces op Φ ts e := by
   apply List.mem_iff_getElem?.mpr
@@ -344,10 +270,8 @@ theorem elementPlaces_mem {op e : Expr} {Φ : Frame} {ts : List Thunk} {j : Nat}
 end QuerySimStepList
 end
 
--- from QuerySimStepList1
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 /-- A flat value is rigid. -/
 theorem flat_rigid : ∀ {v : Value}, v.Flat → v.Rigid
   | .bool _, _ => .scalar (by simp [view])
@@ -361,10 +285,8 @@ theorem flat_rigid : ∀ {v : Value}, v.Flat → v.Rigid
 end QuerySimStepList
 end
 
--- from QuerySimStepList1
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 theorem foldOut_flat {c : Ctx} {Φ : Frame} {op : Op} :
     ∀ (vs : List Value) (acc : Value) {v : Value}, acc.Flat →
       foldOut c Φ op acc vs = some (.val v) → v.Flat
@@ -381,10 +303,8 @@ theorem foldOut_flat {c : Ctx} {Φ : Frame} {op : Op} :
 end QuerySimStepList
 end
 
--- from QuerySimStepList1
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 theorem sumOut_scalar {c : Ctx} {Φ : Frame} {ty : Elem} {vs : List Value} {v : Value}
     (h : sumOut c Φ ty vs = some (.val v)) : v.Rigid := by
   unfold sumOut at h
@@ -396,10 +316,8 @@ theorem sumOut_scalar {c : Ctx} {Φ : Frame} {ty : Elem} {vs : List Value} {v : 
 end QuerySimStepList
 end
 
--- from QuerySimStepList1
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 /-- A product is a scalar, or the one element of its list. -/
 theorem productOut_single {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     (h : productOut c Φ vs = some (.val v)) :
@@ -422,10 +340,8 @@ theorem productOut_single {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
 end QuerySimStepList
 end
 
--- from QuerySimStepList3
 section
 namespace QuerySimStepList
-open QuerySimStepBasic
 theorem junction_scalar {b : Bool} {os : List Outcome} {o : Outcome}
     (h : junction b os = some o) : ∀ v, o = .val v → v.Rigid := by
   intro v hv
@@ -434,12 +350,11 @@ theorem junction_scalar {b : Bool} {os : List Outcome} {o : Outcome}
   split_ifs at h
   · cases h; exact .scalar (by simp [view])
   · cases h; exact .scalar (by simp [view])
-  · obtain ⟨S, hS, h'⟩ := combined_violation h
+  · obtain ⟨S, hS, h'⟩ := Lemma.Ir.FLogic.needed_cases h
     cases h'
 end QuerySimStepList
 end
 
--- from QuerySimGiven1
 section
 namespace QuerySimGiven
 /-- A key that a request that a plan accepts supplies has no position `0`. -/
@@ -449,7 +364,6 @@ theorem no_zero_of_req {c : Ctx} (hI : c.Intake) {k : Key} (h : c.req k ≠ none
 end QuerySimGiven
 end
 
--- from QuerySimGiven1
 section
 namespace QuerySimGiven
 theorem pathMade_prefix {c : Ctx} {q p x : Key} (h : c.PathMade q) (hq : q = p ++ x) :
@@ -459,7 +373,6 @@ theorem pathMade_prefix {c : Ctx} {q p x : Key} (h : c.PathMade q) (hq : q = p +
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 theorem raise_ne_val {c : Ctx} {Φ : Frame} {r : Requirement} {v : Value} :
@@ -468,19 +381,6 @@ theorem raise_ne_val {c : Ctx} {Φ : Frame} {r : Requirement} {v : Value} :
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
-section
-namespace QuerySimGiven
-theorem InstanceAt.path_eq {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : List Place}
-    (h : InstanceAt c M q i rs) : i.path = q := by
-  cases h with
-  | root hq => subst hq; rfl
-  | app _ _ _ hp _ => exact hp
-  | row _ _ _ _ _ _ hp _ => exact hp
-end QuerySimGiven
-end
-
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -504,7 +404,6 @@ theorem sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {r : Plac
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -513,7 +412,6 @@ def Scalar (v : Value) : Prop := v.Rigid
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -532,7 +430,6 @@ theorem suppliedOut_val {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {n : 
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -587,7 +484,6 @@ termination_by structural h
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -599,7 +495,6 @@ theorem ReadsSup.elem_scalar {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -618,7 +513,6 @@ theorem ReadsItems.mem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -628,7 +522,6 @@ def rowsOf (dd : Nat) (p : Key) (l n : Nat) : List Thunk :=
 end QuerySimGiven
 end
 
--- from QuerySimGiven2
 section
 namespace QuerySimGiven
 open QuerySimGiven
@@ -669,7 +562,6 @@ theorem ReadsSup.out_cases {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l :
 end QuerySimGiven
 end
 
--- from QuerySimGiven3
 section
 namespace QuerySimGiven
 theorem application_apply {c : Ctx} {d n : Nat} {l : Option Nat} {e : Expr}
@@ -678,7 +570,6 @@ theorem application_apply {c : Ctx} {d n : Nat} {l : Option Nat} {e : Expr}
 end QuerySimGiven
 end
 
--- from QuerySimGiven3
 section
 namespace QuerySimGiven
 /-- A member with a `given` expression, in a definition of a planned program, is the `given` of its
@@ -697,7 +588,6 @@ theorem given_label {P : Program} {A : Annotations} (hP : Planned P A) {d l : Na
 end QuerySimGiven
 end
 
--- from QuerySimGiven3
 section
 namespace QuerySimGiven
 theorem ReadsSup.rows_cases {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
@@ -715,7 +605,6 @@ theorem ReadsSup.rows_cases {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l 
 end QuerySimGiven
 end
 
--- from QueryPinned
 section
 theorem strict_hasPresent {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (ho : strict os f = some o) {x : Outcome} (hx : x ∈ os) (hp : x.HasPresent) :

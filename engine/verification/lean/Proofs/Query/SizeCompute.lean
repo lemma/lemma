@@ -145,7 +145,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
     (eval_query_world_World_insert_ids z2.caps (alloc.vec.Vec.deref a.reads) reads)) ?_
   rintro ⟨r5, W3, reads1⟩ ⟨hr5, ⟨e3, z3⟩, l3⟩
   dsimp only [uncurry] at hr5 e3 z3 l3 ⊢
-  rw [vec_deref] at e3 z3 l3
+  rw [Lemma.Proofs.deref_val] at e3 z3 l3
   rw [l0, List.length_nil] at l3
   have m3 := m2.trans z3.met
   have a3 := fun h => a2.trans (post_askedAt hr5 h)

@@ -3,6 +3,7 @@ public import Proofs.TypeSound.P_TypedWF
 public import Proofs.RankSpec
 public import Proofs.RankInvSpec
 public import Proofs.ProgressKeyed
+public import Proofs.RankFamF1
 
 /-! The facts about the order `Ctx.Lower` that progress needs (`ReadsLowerSpec`), from the rank
 invariant (`FramedR`, `MemoR`): the places of the fields that read a place of the same frame, and
@@ -14,56 +15,6 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem PlaceRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {π : Place} (h : PlaceRk c A S π) : PlaceRk c A S' π := ⟨h.1, h.2.1, hS _ h.2.2⟩
-
-theorem ValRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {v : Value} (h : ValRk c A S κ v) : ValRk c A S' κ v := by
-  refine ValRk.rec (motive_1 := fun v _ => ValRk c A S' κ v)
-    (motive_2 := fun t _ => ThunkRk c A S' κ t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
-  · exact .bool
-  · exact .num
-  · exact .amt
-  · exact .text
-  · exact fun _ _ ih1 ih2 => .range ih1 ih2
-  · exact fun _ ih => .list ih
-  · exact fun h hr => .inst (hS _ h) hr
-  · exact fun h1 h2 _ ih => .keyed (fun r hr => hS _ (h1 r hr)) h2 ih
-  · exact fun _ ih => .ready ih
-  · exact fun h hl => .pending (h.mono' hS) hl
-
-theorem ThunkRk.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {t : Thunk} (h : ThunkRk c A S κ t) : ThunkRk c A S' κ t := by
-  cases h with
-  | ready h => exact .ready (h.mono' hS)
-  | pending h hl => exact .pending (h.mono' hS) hl
-
-/-- A value below a place is below every place above it. -/
-theorem ValRk.up' {c : Ctx} {A : Annotations} {S : Frame → Prop} {κ κ' : Place}
-    (hk : c.Lower A κ κ') {v : Value} (h : ValRk c A S κ v) : ValRk c A S κ' v := by
-  refine ValRk.rec (motive_1 := fun v _ => ValRk c A S κ' v)
-    (motive_2 := fun t _ => ThunkRk c A S κ' t) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h
-  · exact .bool
-  · exact .num
-  · exact .amt
-  · exact .text
-  · exact fun _ _ ih1 ih2 => .range ih1 ih2
-  · exact fun _ ih => .list ih
-  · exact fun h hr => .inst h hr
-  · exact fun h1 h2 _ ih => .keyed h1 h2 ih
-  · exact fun _ ih => .ready ih
-  · exact fun h hl => .pending h (c.lower_trans A hl hk)
-
-theorem FrameClosed.mono' {c : Ctx} {A : Annotations} {S S' : Frame → Prop}
-    (hS : ∀ Ψ, S Ψ → S' Ψ) {Ψ : Frame} (h : FrameClosed c A S Ψ) : FrameClosed c A S' Ψ := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
-  refine ⟨fun k e' Φ' hk => ?_, fun l e' Φ' hk => ?_, fun k v hk op l b ho hb => ?_,
-    fun l fb v hk => ?_, h5, h6, h7, h8⟩
-  · obtain ⟨a, b⟩ := h1 k e' Φ' hk; exact ⟨a.mono' hS, b⟩
-  · obtain ⟨a, b⟩ := h2 l e' Φ' hk; exact ⟨a.mono' hS, b⟩
-  · exact (h3 k v hk op l b ho hb).mono' hS
-  · exact (h4 l fb v hk).mono' hS
-
 /-- The rank part of `FramedR`: a place with a tied occurrence, in a good frame. -/
 def RkP (c : Ctx) (A : Annotations) (π : Place) : Prop :=
   TiedP c A π ∧ TiedTy c A π ∧ FrameRk c A π.frame
@@ -74,18 +25,6 @@ def RInv (c : Ctx) (A : Annotations) (M : Memo) (π : Place) : Prop :=
 
 theorem FramedR.rk {c : Ctx} {A : Annotations} {π : Place} (h : FramedR c A π) : RkP c A π :=
   h.2
-
-theorem RkP.framed {c : Ctx} {A : Annotations} {π : Place} (hg : FramedG c A π) (h : RkP c A π) :
-    FramedR c A π := ⟨hg, h⟩
-
-/-- A place in the frame of a ranked place has the typing and the good frame of it. -/
-theorem RkP.of_frame {c : Ctx} {A : Annotations} {π π' : Place} (h : RkP c A π)
-    (hf : π'.frame = π.frame) (ht : TiedP c A π') : RkP c A π' := by
-  rcases π with ⟨Φ, e⟩
-  rcases π' with ⟨Φ', e'⟩
-  simp only at hf
-  subst hf
-  exact ⟨ht, h.2.1, h.2.2⟩
 
 /-- A place that has a part, and reads it, is not a place that reads nothing. -/
 theorem Place.not_term_of_part {c : Ctx} {Φ : Frame} {e p : Expr} (hp : p ∈ e.parts)
@@ -131,7 +70,7 @@ theorem FrameRk.move {c : Ctx} {A : Annotations} {Φ Ψ : Frame} (h : FrameRk c 
   have hsub : ∀ Ξ, S Ξ → S' Ξ := fun Ξ h => Or.inl h
   refine ⟨S', Or.inr ⟨Φ, hS, hi, hb⟩, fun Ξ hΞ => ?_⟩
   rcases hΞ with hΞ | ⟨Ξ0, h0, hi0, hb0⟩
-  · exact (hcl Ξ hΞ).mono' hsub
+  · exact (hcl Ξ hΞ).mono hsub
   · obtain ⟨-, h2, -, h4, h5, h6, h7, -⟩ := hcl Ξ0 h0
     have hbin : ∀ k : Nat, Ξ.binders[k]? = none := by
       intro k; simp [Frame.binders, hb0]
@@ -143,12 +82,12 @@ theorem FrameRk.move {c : Ctx} {A : Annotations} {Φ Ψ : Frame} (h : FrameRk c 
       rw [hi0] at hk
       obtain ⟨a, b⟩ := h2 l e' Φ' hk
       rw [hi0]
-      exact ⟨a.mono' hsub, b⟩
+      exact ⟨a.mono hsub, b⟩
     · intro k v hk
       rw [hbin] at hk; cases hk
     · intro l fb v hk
       rw [hi0] at hk ⊢
-      exact (h4 l fb v hk).mono' hsub
+      exact (h4 l fb v hk).mono hsub
     · rw [hi0]; exact h5
     · rw [hi0]; exact h6
     · rw [hi0]; exact h7
@@ -271,8 +210,8 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
   have hsub1 : ∀ Ξ, S1 Ξ → S' Ξ := fun Ξ h => Or.inr (Or.inl h)
   refine ⟨S', Or.inr (Or.inr rfl), fun Ξ hΞ => ?_⟩
   rcases hΞ with hΞ | hΞ | rfl
-  · exact (hcl0 Ξ hΞ).mono' hsub0
-  · exact (hS1 Ξ hΞ).mono' hsub1
+  · exact (hcl0 Ξ hΞ).mono hsub0
+  · exact (hS1 Ξ hΞ).mono hsub1
   · obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8⟩ := hcl0 Φ h0
     rcases Φ with ⟨i, bs, ow⟩
     refine ⟨?_, ?_, ?_, ?_, c5, c6, c7, ?_⟩
@@ -284,7 +223,7 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
         subst hk
         cases ht with
         | pending hpl hlo =>
-          refine ⟨hpl.mono' hsub1, ?_⟩
+          refine ⟨hpl.mono hsub1, ?_⟩
           intro op l' b' hop hbo
           simp only [Frame.extend, Frame.operators, Frame.bound, List.map_cons,
             List.getElem?_cons_zero, Option.some.injEq] at hop
@@ -297,7 +236,7 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
         simp only [Frame.extend, Frame.binders, Frame.bound, List.map_cons,
           List.getElem?_cons_succ] at hk
         obtain ⟨a, b'⟩ := c1 k e' Φ' hk
-        refine ⟨a.mono' hsub0, ?_⟩
+        refine ⟨a.mono hsub0, ?_⟩
         intro op l' b'' hop hbo
         simp only [Frame.extend, Frame.operators, Frame.bound, List.map_cons,
           List.getElem?_cons_succ] at hop
@@ -305,7 +244,7 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
         simpa [Frame.outside, Frame.extend, Frame.instance, Frame.bound, Frame.owner, List.drop_succ_cons] using this
     · intro l' e' Φ' hk
       obtain ⟨a, b'⟩ := c2 l' e' Φ' hk
-      exact ⟨a.mono' hsub0, b'⟩
+      exact ⟨a.mono hsub0, b'⟩
     · intro k v hk op l' b' hop hbo
       cases k with
       | zero =>
@@ -320,16 +259,16 @@ theorem FrameRk.extend {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {�
           rw [hb] at hbo
           simp only [Option.some.injEq, Prod.mk.injEq] at hbo
           obtain ⟨rfl, -⟩ := hbo
-          simpa [Frame.outside, Frame.extend, Frame.instance, Frame.bound, Frame.owner, List.drop_succ_cons] using hv.mono' hsub1
+          simpa [Frame.outside, Frame.extend, Frame.instance, Frame.bound, Frame.owner, List.drop_succ_cons] using hv.mono hsub1
       | succ k =>
         simp only [Frame.extend, Frame.binders, Frame.bound, List.map_cons,
           List.getElem?_cons_succ] at hk
         simp only [Frame.extend, Frame.operators, Frame.bound, List.map_cons,
           List.getElem?_cons_succ] at hop
         have := c3 k v hk op l' b' hop hbo
-        simpa [Frame.outside, Frame.extend, Frame.instance, Frame.bound, Frame.owner, List.drop_succ_cons] using this.mono' hsub0
+        simpa [Frame.outside, Frame.extend, Frame.instance, Frame.bound, Frame.owner, List.drop_succ_cons] using this.mono hsub0
     · intro l' fb v hk
-      exact (c4 l' fb v hk).mono' hsub0
+      exact (c4 l' fb v hk).mono hsub0
     · intro x d Γ ops a hd hocc
       obtain ⟨Γ', ops', a_op, al, ab, l₀, b₀, E, hpar, hbo, hp, -, hΓ, hlT⟩ :=
         hocc.nearest' (op := e) (oe' := (Frame.mk i bs ow).operators) rfl

@@ -70,17 +70,6 @@ theorem rowsRep_get {heap : eval.heap.Heap} {vs : List Nat} :
         obtain ⟨I, ks, h1, h2⟩ := ih hrest hr
         exact ⟨I, ks, by simpa using h1, h2⟩
 
-theorem rowsRep_length {heap : eval.heap.Heap} {vs : List Nat} :
-    ∀ {rows : List eval.heap.Row} {rl : List (Instance × List Value)},
-    RowsRep nodes heap vs rows rl → rows.length = rl.length := by
-  intro rows
-  induction rows with
-  | nil => intro rl h; cases h; rfl
-  | cons x xs ih =>
-    intro rl h
-    cases h with
-    | cons _ _ _ hrest => simp [ih hrest]
-
 /-- **The instance of every row of a table has its value cell**: the values of a
 table laid out by its rows (`KeyedLayout`) hold, for each row, a cell `Inst` of its instance. -/
 theorem keyedLayout_inst {heap : eval.heap.Heap} :
@@ -143,7 +132,7 @@ theorem lookup_rows_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Usiz
   obtain ⟨sR, hsR, hsRv⟩ := spec_imp_exists (rows_of_spec heap rows hsr)
   obtain ⟨sV, hsV, hsVv⟩ := spec_imp_exists (ids_of_spec heap values hsv)
   have hlen : rows.len.val = rl.length := by
-    rw [← spanOf_length hsr, rowsRep_length hR]
+    rw [← spanOf_length hsr, Lemma.Proofs.kd_rowsRep_length hR]
   have hVl : (spanIds heap values).length = sV.val.length := by
     simp [spanIds, hsVv]
   unfold eval.query.astep.lists.lookup_loop3_loop0
@@ -159,13 +148,13 @@ theorem lookup_rows_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Usiz
     by_cases hlt : r < rows.len
     · have hlt' : r.val < rl.length := by rw [← hlen]; scalar_tac
       rw [hsR, hsV]
-      have hrl : (spanOf heap1.rows.val rows).length = rl.length := rowsRep_length hR
+      have hrl : (spanOf heap1.rows.val rows).length = rl.length := Lemma.Proofs.kd_rowsRep_length hR
       obtain ⟨row, hrow⟩ : ∃ row, sR.val[r.val]? = some row :=
         ⟨sR.val[r.val]'(by rw [hsRv, hrl]; exact hlt'), List.getElem?_eq_getElem _⟩
       obtain ⟨I, ks, hrlI, hI, hks, hkv⟩ := rowsRep_get hR (by rw [← hsRv]; exact hrow)
       have hksV : row.key_start.val + row.key_len.val ≤ sV.val.length := by omega
       have hmaxV : sV.val.length ≤ Usize.max := by scalar_tac
-      simp only [hlt, ↓reduceIte, bind_ok, slice_index_ok sR r row hrow]
+      simp only [hlt, ↓reduceIte, bind_ok, Lemma.Link.typ_slice_index sR r row hrow]
       step as ⟨i1, hi1⟩
       simp only [core.slice.index.SliceIndexRangeUsizeSlice.index]
       have hcond : row.key_start ≤ i1 ∧ i1 ≤ Slice.length sV := by
@@ -233,7 +222,7 @@ theorem lookup_rows_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Usiz
         step as ⟨r1, hr1⟩
         have hjoin := join_rule hCx (exact_clo (aRep_ofOutcome_exact (.val (.inst I))))
         rw [← eqv_classical] at hjoin
-        have hex := exact_same (aRep_same_symm hC2s) hjoin
+        have hex := exact_same (Lemma.Ir.ARep.Same.symm' hC2s) hjoin
         have hsz := same_join_size hw hC2r _ hC2s
         have h1 := ofOutcome_size (.val (.inst I))
         refine ⟨by omega, ⟨C2, hC2r, ?_, by rw [hr1]; omega⟩, by omega⟩
@@ -319,13 +308,13 @@ theorem lookup_tables_loop_spec (heap : eval.heap.Heap) (keys : alloc.vec.Vec Us
           ⟨_, List.getElem?_eq_getElem (by omega)⟩
         obtain ⟨rl, hrl⟩ : ∃ rl, tabs[k.val]? = some rl := ⟨_, List.getElem?_eq_getElem hlt'⟩
         have hv : ValueRep nodes heap1 t.val (.keyed rl) := by
-          obtain ⟨rl', hrl', h⟩ := Lists.forall₂_getElem?_left htabs hto
+          obtain ⟨rl', hrl', h⟩ := Lemma.Ir.forall₂_getElem? htabs hto
           rw [hrl] at hrl'
           cases hrl'
           exact h
         cases hv with
         | keyed hc hs hsv hR =>
-          simp only [bind_ok, Lists.vec_index_ok tables k t hto, Lists.vec_index_ok heap1.cells t _ hc]
+          simp only [bind_ok, Lemma.Machine.scan_vec_index_ok tables k t hto, Lemma.Machine.scan_vec_index_ok heap1.cells t _ hc]
           have htk : tabs.take (k.val + 1) = tabs.take k.val ++ [rl] := by
             rw [List.take_add_one, hrl]; rfl
           have hrk : tabRows (tabs.take (k.val + 1)) = tabRows (tabs.take k.val) + rl.length := by

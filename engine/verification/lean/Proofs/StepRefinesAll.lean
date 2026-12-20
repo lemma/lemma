@@ -4,8 +4,9 @@ public import Proofs.Apply.UnitRule
 public import Proofs.F1.StepPrim
 public import Proofs.Steps.GivenFinal
 public import Proofs.Steps.ListsAProofs
-public import Proofs.Steps.ListsBProofs
-public import Proofs.Steps.ListsCProofs
+public import Proofs.Steps.ListsBStep
+public import Proofs.Steps.ListsAPure
+public import Proofs.Steps.ListsCQuantRule
 public import Proofs.Steps.PureProofs
 public import Proofs.Steps.StepChoose
 public import Proofs.Steps.StepJunction
@@ -30,9 +31,9 @@ theorem stepRefines : StepRefines :=
     stepRefines_apply_proof, StepRefines.given_proof, stepRefines_unitSize_proof,
     StepRefines.prim_proof, StepRefines.strictOps_proof, StepRefines.junction_proof,
     StepRefines.choose_proof, StepRefines.violate_proof, StepRefines.listAppend_proof,
-    StepRefines.map_proof, StepRefines.filter_proof, StepRefines.sort_proof,
-    StepRefines.find_proof, StepRefines.anyAll_proof,
-    StepRefines.sumProduct_proof, StepRefines.top_proof,
+    Lemma.Link.Lists.stepAt_map, Lemma.Link.Lists.stepAt_filter, Lemma.Link.Lists.stepAt_sort,
+    Lemma.Link.Lists.stepAt_find, Lemma.Link.Lists.stepAt_anyAll,
+    Lemma.Link.Lists.stepAt_sumProduct, StepRefines.top_proof,
     StepRefines.firstLast_proof, Lists.stepRefines_keyed_proof, Lists.stepAt_lookup⟩
 
 end Lemma.Proofs

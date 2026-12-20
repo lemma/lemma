@@ -24,14 +24,14 @@ theorem path_push_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes)
     eval.cells.path_push heap p s ⦃ r => Grew nodes heap r.2 1 ∧
       PathRep r.2 r.1.val (k ++ [g]) ⦄ := by
   unfold eval.cells.path_push
-  have hlt := Lists.path_lt hp
+  have hlt := Lemma.Link.PathRep.lt hp
   obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, -⟩ :=
     hI heap (.PathPush p s) hw hr (by simpa [HeapSpec.draftParts] using hlt) trivial trivial trivial
   rw [hint]
   simp only [spec_ok]
   exact ⟨⟨hext, hwf, hlen, fun hcs => HeapSpec.cellsSmall_intern hcs
     (show HeapSpec.DraftSmall heap.cells.val.length (.PathPush p s) from trivial) ⟨c, hc, hv⟩ hcase⟩,
-    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lists.pathMono hext hp, hs⟩⟩
+    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lemma.Link.HeapSpec.pathRep_mono hext hp, hs⟩⟩
 
 theorem instArgs_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {a : List eval.heap.Arg} {b : List (Nat × Thunk)} (h : InstArgsRep nodes heap a b) :
@@ -44,7 +44,7 @@ theorem instArgs_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       intro x hx
       simp only [List.map_cons, List.mem_cons] at hx
       rcases hx with rfl | hx
-      · exact Lists.thunk_lt ht
+      · exact Lemma.Link.ThunkRep.lt ht
       · exact ih hr x hx
 
 /-- An instance with arguments. -/
@@ -57,12 +57,12 @@ theorem make_instance_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes
     eval.cells.make_instance heap d p args ⦃ r => Grew nodes heap r.2 1 ∧
       InstanceRep nodes r.2 r.1.val (.mk dl k al) ⦄ := by
   unfold eval.cells.make_instance
-  have hlt := Lists.path_lt hp
+  have hlt := Lemma.Link.PathRep.lt hp
   obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, -⟩ :=
     hI heap (.Instance d p (alloc.vec.Vec.deref args)) hw hr
       (by
         intro j hj
-        simp only [HeapSpec.draftParts, List.mem_cons, s1_deref_val] at hj
+        simp only [HeapSpec.draftParts, List.mem_cons, Lemma.Proofs.deref_val] at hj
         rcases hj with rfl | hj
         · exact hlt
         · exact instArgs_lt ha j hj)
@@ -71,10 +71,10 @@ theorem make_instance_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes
   simp only [spec_ok]
   exact ⟨⟨hext, hwf, hlen, fun hcs => HeapSpec.cellsSmall_intern hcs
     (show HeapSpec.DraftSmall heap.cells.val.length (.Instance d p (alloc.vec.Vec.deref args)) by
-      simpa [HeapSpec.DraftSmall, s1_deref_val] using hal) ⟨c, hc, hv⟩
+      simpa [HeapSpec.DraftSmall, Lemma.Proofs.deref_val] using hal) ⟨c, hc, hv⟩
       hcase⟩,
-    (HeapSpec.instanceRep_iff_view hc hv).mpr ⟨hd, Lists.pathMono hext hp, by
-      simpa [s1_deref_val] using
+    (HeapSpec.instanceRep_iff_view hc hv).mpr ⟨hd, Lemma.Link.HeapSpec.pathRep_mono hext hp, by
+      simpa [Lemma.Proofs.deref_val] using
         HeapSpec.instArgsRep_mono (HeapSpec.nodesMono_refl nodes) hext ha⟩⟩
 
 
@@ -257,12 +257,12 @@ theorem apply_loop1_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
         have := Slice.len_val args
         scalar_tac
       simp only [hlt, ↓reduceIte]
-      rw [slice_index_ok args k _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Link.typ_slice_index args k _ (List.getElem?_eq_getElem hlt')]
       simp only [bind_ok]
       have hkx : k.val < ars.length := by omega
       have hrel := hfa.2 k.val hlt' hkx
       have hl1 : hp.cells.val.length + 2 ≤ Usize.max := by have := hgp.2.2.1; omega
-      have hΦ' := Lists.frameMono hgp.1 hΦ
+      have hΦ' := Lemma.Link.HeapSpec.heapExtends_frame hgp.1 hΦ
       have hpd := Lists.thunk_pending_spec hp args.val[k.val].expr frame ars[k.val].2 Φ hgp.2.1
         hprog hl1 hrel.2 hΦ'
       step with hpd as ⟨i3, h2, hg2, hpt⟩
@@ -316,23 +316,23 @@ theorem step_apply_char {nodes : List ir.program.Node} (hI : GvInternAt nodes)
   step with gv_instance_path hinst as ⟨p0, hp0⟩
   step with path_push_grew hI hwf (by omega) hp0 (s := .Application n) (g := .application nl)
     (by simpa [SegRep] using hn) as ⟨p1, h1, hg1, hp1⟩
-  have hΦ1 := Lists.frameMono hg1.1 hΦ
+  have hΦ1 := Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ
   step with frame_positions_spec hg1.2.1 (by have := hg1.2.2.1; omega) hΦ1 as ⟨ps, hps⟩
   have hpl := hps.length_eq
   have hl1 : h1.cells.val.length ≤ heap.cells.val.length + 1 := hg1.2.2.1
   have hloop0 := apply_loop0_spec hI h1 ps Φ.positions hps (Φ.instance.path ++ [.application nl])
     (by omega) h1 p1 0#usize (by simp) ((Grew.refl hg1.2.1).mono (by simp)) (by simpa using hp1)
   step with hloop0 as ⟨h2, p2, hg2, hp2⟩
-  have hΦ2 := Lists.frameMono (HeapSpec.heapExtends_trans hg1.1 hg2.1) hΦ
+  have hΦ2 := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hg1.1 hg2.1) hΦ
   have hl2 : h2.cells.val.length ≤ h1.cells.val.length + Φ.positions.length := hg2.2.2.1
   have hloop1 := apply_loop1_spec h2 place.frame args ars Φ hprog (by omega) hΦ2 hars h2
     (alloc.vec.Vec.new eval.heap.Arg) 0#usize (by simp) ((Grew.refl hg2.2.1).mono (by simp))
     (by simpa [alloc.vec.Vec.new] using InstArgsRep.nil)
   step with hloop1 as ⟨h3, arguments, hg3, hargs⟩
   have hl3 : h3.cells.val.length ≤ h2.cells.val.length + args.val.length := hg3.2.2.1
-  have hinst3 := Lists.instanceMono
+  have hinst3 := Lemma.Link.HeapSpec.heapExtends_instance
     (HeapSpec.heapExtends_trans hg1.1 (HeapSpec.heapExtends_trans hg2.1 hg3.1)) hinst
-  have hp3 := Lists.pathMono hg3.1 hp2
+  have hp3 := Lemma.Link.HeapSpec.pathRep_mono hg3.1 hp2
   have hal3 : arguments.val.length ≤ partRoom := by
     rw [instArgs_length hargs, List.length_map, ← (argsRep_forall₂ hars).length_eq]
     exact hal

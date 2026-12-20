@@ -12,18 +12,6 @@ namespace Lemma.Link.Encode
 
 open Lemma.Ir
 
-theorem pathRep_prefixes {heap : eval.heap.Heap} {key : Nat} {k : Key}
-    (h : PathRep heap key k) : ∀ i ≤ k.length, ∃ q, PathRep heap q (k.take i) := by
-  induction h with
-  | @nil i hn => intro j hj; exact ⟨i, by simpa using PathRep.nil hn⟩
-  | @push i p s kp g hn hp hs ih =>
-    intro j hj
-    by_cases hjk : j ≤ kp.length
-    · rw [List.take_append_of_le_length hjk]; exact ih j hjk
-    · have : j = kp.length + 1 := by simp at hj; omega
-      subst this
-      exact ⟨i, by rw [List.take_of_length_le (by simp)]; exact PathRep.push hn hp hs⟩
-
 theorem keyOf_snoc (ev : Evidence) (P : Program) (p : Key) (l : Nat) :
     ev.KeyOf P (p ++ [.label l]) ↔ ∃ d D m, ev.site p = some d ∧ P.definitions[d]? = some D ∧
       D.member l = some m ∧ m.expr.IsGiven ∧ m.ty.Suppliable ∧ ¬ ev.Sealed p l := by

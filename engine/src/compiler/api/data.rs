@@ -1,5 +1,6 @@
 mod literal;
 use crate::compiler::lower::display::Format;
+use crate::compiler::DecimalNumber;
 use crate::compiler::{
     parsing::{parser::selection_date, TimeValue},
     Error,
@@ -10,7 +11,6 @@ use crate::runtime::{
     Span,
 };
 use crate::runtime::{eval::request::ReqVal, math::rationals::from_i64, Input, Segment};
-use rust_decimal::Decimal;
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 pub(super) struct SuppliedStyle {
@@ -30,15 +30,15 @@ pub enum InputValue {
     List(Vec<InputValue>),
     Range(Box<(InputValue, InputValue)>),
     Fraction(i64, u64),
-    Amount(Decimal, String),
-    Percent(Decimal),
-    Permille(Decimal),
+    Amount(DecimalNumber, String),
+    Percent(DecimalNumber),
+    Permille(DecimalNumber),
     Date(String),
     Time(String),
     Integer(i64),
     Boolean(bool),
     Text(String),
-    Decimal(rust_decimal::Decimal),
+    Decimal(DecimalNumber),
 }
 
 impl<T: Into<InputValue>, const N: usize> From<[T; N]> for InputValue {
@@ -268,7 +268,7 @@ impl InputValue {
                 use crate::runtime::eval::request::ReqFactor;
                 let (prefix, measure, label) = plan.input_unit(path, unit).map_err(invalid)?;
                 spelling = Some(unit.clone());
-                let value = crate::compiler::lower::decimal(q.mantissa(), q.scale());
+                let value = q.rational();
                 let id = input.paths.len();
                 input.paths.push(prefix);
                 ReqVal::Amount(
@@ -287,14 +287,8 @@ impl InputValue {
             Self::Fraction(n, d) => {
                 ReqVal::Num(ratio(*n < 0, from_u64(n.unsigned_abs()), from_u64(*d)))
             }
-            Self::Percent(q) => ReqVal::Ratio(
-                crate::compiler::lower::decimal(q.mantissa(), q.scale()),
-                RatioUnit::Percent,
-            ),
-            Self::Permille(q) => ReqVal::Ratio(
-                crate::compiler::lower::decimal(q.mantissa(), q.scale()),
-                RatioUnit::Permille,
-            ),
+            Self::Percent(q) => ReqVal::Ratio(q.rational(), RatioUnit::Percent),
+            Self::Permille(q) => ReqVal::Ratio(q.rational(), RatioUnit::Permille),
             Self::Date(text) => {
                 let date = selection_date(text).map_err(|_| invalid("invalid date"))?;
                 let at = Span {
@@ -316,9 +310,7 @@ impl InputValue {
             Self::Integer(i) => ReqVal::Num(from_i64(*i)),
             Self::Boolean(b) => ReqVal::Bool(*b),
             Self::Text(s) => ReqVal::Text(s.chars().map(u32::from).collect()),
-            Self::Decimal(d) => {
-                ReqVal::Num(crate::compiler::lower::decimal(d.mantissa(), d.scale()))
-            }
+            Self::Decimal(d) => ReqVal::Num(d.rational()),
             Self::Rows(_) | Self::List(_) | Self::Range(_) => {
                 return Err(invalid("expected a scalar value"))
             }
@@ -383,6 +375,11 @@ impl From<&str> for InputValue {
 }
 impl From<rust_decimal::Decimal> for InputValue {
     fn from(value: rust_decimal::Decimal) -> Self {
+        Self::Decimal(value.into())
+    }
+}
+impl From<DecimalNumber> for InputValue {
+    fn from(value: DecimalNumber) -> Self {
         Self::Decimal(value)
     }
 }

@@ -1,5 +1,7 @@
 module
 public import Specification.Link.Typing
+public import Proofs.Common
+public import Proofs.TypeSound.Defs
 
 /-! Subsumption is transitive, and every type of a typed expression is well formed (the first steps of
 `PrincipalTypes`, `Specification/Link/Typing.lean`). -/
@@ -9,39 +11,6 @@ public import Specification.Link.Typing
 namespace Lemma.Ir.Typing
 
 open Lemma.Ir
-
-theorem elemSub_trans {a b c : Elem} (h : Elem.Sub a b) (h' : Elem.Sub b c) : Elem.Sub a c := by
-  cases h with
-  | refl => exact h'
-  | inst h1 =>
-    cases h' with
-    | refl => exact Elem.Sub.inst h1
-    | inst h2 => exact Elem.Sub.inst (h1.trans h2)
-  | row h1 =>
-    cases h' with
-    | refl => exact Elem.Sub.row h1
-    | inst h2 => exact Elem.Sub.row (h2 h1)
-
-theorem tySub_trans {a b c : Ty} (h : Ty.Sub a b) (h' : Ty.Sub b c) : Ty.Sub a c := by
-  cases h with
-  | refl => exact h'
-  | elem h1 =>
-    cases h' with
-    | refl => exact Ty.Sub.elem h1
-    | elem h2 => exact Ty.Sub.elem (elemSub_trans h1 h2)
-  | list h1 =>
-    cases h' with
-    | refl => exact Ty.Sub.list h1
-    | list h2 => exact Ty.Sub.list (elemSub_trans h1 h2)
-  | keyed h1 =>
-    cases h' with
-    | refl => exact Ty.Sub.keyed h1
-    | keyed h2 => exact Ty.Sub.keyed (h1.trans h2)
-    | keyedList h2 => exact Ty.Sub.keyedList (elemSub_trans (Elem.Sub.inst h1) h2)
-  | keyedList h1 =>
-    cases h' with
-    | refl => exact Ty.Sub.keyedList h1
-    | list h2 => exact Ty.Sub.keyedList (elemSub_trans h1 h2)
 
 /-- Only an element type that is no instance type is below itself alone. -/
 theorem elemSub_noInstance {a b : Elem} (h : Elem.Sub a b) (hb : b.NoInstance) : a = b := by
@@ -78,13 +47,6 @@ theorem check_sub {P : Program} {D : Nat} {L T : Ty} (h : check P D L T) : Ty.Su
   rcases h with rfl | ⟨h, _⟩
   · exact Ty.Sub.refl _
   · exact h
-
-theorem check_of_sub_wf {P : Program} {D : Nat} {L T : Ty} (h : Ty.Sub L T) (hw : Ty.WF P D T) :
-    check P D L T := Or.inr ⟨h, hw⟩
-
-theorem check_trans {P : Program} {D : Nat} {L M T : Ty} (h : check P D L M) (h' : Ty.Sub M T)
-    (hw : Ty.WF P D T) : check P D L T :=
-  Or.inr ⟨tySub_trans (check_sub h) h', hw⟩
 
 theorem elemWf_range {P : Program} {D : Nat} (r : RangeOf) :
     Elem.WF P D r.elem ↔ Elem.WF P D (.range r) := by

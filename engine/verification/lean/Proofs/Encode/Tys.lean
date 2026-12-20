@@ -1,5 +1,7 @@
 module
 public import Proofs.Encode.Numbers
+public import Proofs.CommonRust
+public import Proofs.Plan.TypesSame2
 
 /-! `same_*` of `engine/src/core/ir` decide equality: each returns `true` exactly when its arguments are
 equal (the comparison loops of slices, types and nodes). -/
@@ -15,11 +17,6 @@ theorem scalar_eq_iff {ty : UScalarTy} (a b : UScalar ty) : a = b ↔ a.val = b.
   constructor
   · rintro rfl; rfl
   · intro h; exact UScalar.val_eq_imp _ _ h
-
-theorem iscalar_eq_iff {ty : IScalarTy} (a b : IScalar ty) : a = b ↔ a.val = b.val := by
-  constructor
-  · rintro rfl; rfl
-  · intro h; exact IScalar.val_eq_imp _ _ h
 
 /-- A loop over the indices of two slices of one length: `P j` says that the items at `j` are equal. -/
 theorem same_loop_spec {body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool)}
@@ -79,7 +76,6 @@ theorem same_loop_spec {body : Bool → Usize → Result (ControlFlow (Bool × U
           · rintro ⟨_, h2⟩
             exact ⟨he.mpr (h2 _ le_rfl (by omega)), fun j hj hjn => h2 j (by omega) hjn⟩
   · exact ⟨hi0, hsame, Iff.rfl⟩
-
 
 /-- The items of two slices of one length are equal. -/
 theorem slice_eq_iff {α : Type} (a b : Slice α) :
@@ -142,29 +138,6 @@ theorem same_slice_spec {α : Type}
   rw [hr, ← slice_eq_iff]
   simp [scalar_eq_iff]
 
-theorem same_ids_body (a b : Slice Usize) (s : Bool) (i : Usize) (hi : i.val ≤ a.len.val)
-    (hs : s = true → a.len.val = b.len.val) :
-    ir.syntax.same_ids_loop.body a b s i ⦃ BodyPost a b s i ⦄ := by
-  unfold ir.syntax.same_ids_loop.body
-  cases s
-  · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]; exact BodyPost.stop a b i
-  · simp only [ite_true]
-    split_ifs with h
-    · step as ⟨x, hx⟩
-      step as ⟨y, hy⟩
-      step as ⟨i', hi'⟩
-      have ha := get?_of_index a i x h (fun _ => hx)
-      have hb := get?_of_index b i y (by scalar_tac) (fun _ => hy)
-      refine BodyPost.next a b i i' _ h hi' ?_
-      rw [ha, hb]; simp
-    · simp only [spec_ok]; exact BodyPost.last a b i h
-
-theorem same_ids_spec (a b : Slice Usize) :
-    ir.syntax.same_ids a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold ir.syntax.same_ids
-  exact same_slice_spec (loopf := ir.syntax.same_ids_loop) (body := ir.syntax.same_ids_loop.body)
-    (fun _ _ _ _ => rfl) same_ids_body a b
-
 theorem same_words_body (a b : Slice U32) (s : Bool) (i : Usize) (hi : i.val ≤ a.len.val)
     (hs : s = true → a.len.val = b.len.val) :
     ir.program.same_words_loop.body a b s i ⦃ BodyPost a b s i ⦄ := by
@@ -188,187 +161,12 @@ theorem same_words_spec (a b : Slice U32) :
   exact same_slice_spec (loopf := ir.program.same_words_loop) (body := ir.program.same_words_loop.body)
     (fun _ _ _ _ => rfl) same_words_body a b
 
-theorem same_dimension_body (a b : Slice (Usize × I64)) (s : Bool) (i : Usize)
-    (hi : i.val ≤ a.len.val) (hs : s = true → a.len.val = b.len.val) :
-    ir.syntax.same_dimension_loop.body a b s i ⦃ BodyPost a b s i ⦄ := by
-  unfold ir.syntax.same_dimension_loop.body
-  cases s
-  · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]; exact BodyPost.stop a b i
-  · simp only [ite_true]
-    split_ifs with h
-    · step as ⟨x1, x2, hx⟩
-      step as ⟨y1, y2, hy⟩
-      have ha := get?_of_index a i (x1, x2) h (fun _ => hx)
-      have hb := get?_of_index b i (y1, y2) (by scalar_tac) (fun _ => hy)
-      split_ifs with h1
-      · step as ⟨i', hi'⟩
-        refine BodyPost.next a b i i' _ h hi' ?_
-        rw [ha, hb]; simp [h1]
-      · step as ⟨i', hi'⟩
-        refine BodyPost.next a b i i' _ h hi' ?_
-        rw [ha, hb]; simp [h1]
-    · simp only [spec_ok]; exact BodyPost.last a b i h
-
-theorem same_dimension_spec (a b : Slice (Usize × I64)) :
-    ir.syntax.same_dimension a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold ir.syntax.same_dimension
-  exact same_slice_spec (loopf := ir.syntax.same_dimension_loop)
-    (body := ir.syntax.same_dimension_loop.body) (fun _ _ _ _ => rfl) same_dimension_body a b
-
 theorem vec_eq_iff {α : Type} (x y : alloc.vec.Vec α) : x = y ↔ x.val = y.val := by
   constructor
   · rintro rfl; rfl
   · intro h
     rw [← alloc.vec.Vec.val_from x x.property, ← alloc.vec.Vec.val_from y y.property]
     simp only [h]
-
-theorem same_meas_spec (a b : ir.syntax.Meas) :
-    ir.syntax.same_meas a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_meas
-  cases a with
-  | Ratio => cases b <;> simp
-  | Dimension x =>
-    cases b with
-    | Ratio => simp
-    | Dimension y =>
-      simp only
-      step with same_dimension_spec as ⟨r, hr⟩
-      rw [hr]
-      simp [ir.syntax.Meas.Dimension.injEq, vec_eq_iff]
-
-theorem same_range_of_spec (a b : ir.syntax.RangeOf) :
-    ir.syntax.same_range_of a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_range_of
-  cases a with
-  | Number => cases b <;> simp
-  | Measure x =>
-    cases b with
-    | Number => simp
-    | Measure y =>
-      step with same_meas_spec as ⟨r, hr⟩
-      rw [hr]; simp
-
-theorem same_part_spec (a b : ir.syntax.Part) :
-    ir.syntax.same_part a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_part
-  cases a with
-  | Measure x =>
-    cases b with
-    | Measure y =>
-      step with same_meas_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | _ => simp
-  | _ => cases b <;> simp
-
-theorem same_key_part_spec (a b : ir.syntax.KeyPart) :
-    ir.syntax.same_key_part a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_key_part
-  cases a with
-  | Plain x =>
-    cases b with
-    | Plain y =>
-      step with same_part_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | Range _ => simp
-  | Range x =>
-    cases b with
-    | Plain _ => simp
-    | Range y =>
-      step with same_part_spec as ⟨r, hr⟩
-      rw [hr]; simp
-
-theorem same_elem_spec (a b : ir.syntax.Elem) :
-    ir.syntax.same_elem a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_elem
-  cases a with
-  | Measure x =>
-    cases b with
-    | Measure y =>
-      step with same_meas_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | _ => simp
-  | Range x =>
-    cases b with
-    | Range y =>
-      step with same_range_of_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | _ => simp
-  | Inst x =>
-    cases b with
-    | Inst y =>
-      simp only
-      step with same_ids_spec as ⟨r, hr⟩
-      rw [hr]; simp [vec_eq_iff]
-    | _ => simp
-  | Row x =>
-    cases b with
-    | Row y => simp [lift, scalar_eq_iff]
-    | _ => simp
-  | _ => cases b <;> simp
-
-theorem same_key_parts_body (a b : Slice ir.syntax.KeyPart) (s : Bool) (i : Usize)
-    (hi : i.val ≤ a.len.val) (hs : s = true → a.len.val = b.len.val) :
-    ir.syntax.same_key_parts_loop.body a b s i ⦃ BodyPost a b s i ⦄ := by
-  unfold ir.syntax.same_key_parts_loop.body
-  cases s
-  · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]; exact BodyPost.stop a b i
-  · simp only [ite_true]
-    split_ifs with h
-    · step as ⟨x, hx⟩
-      step as ⟨y, hy⟩
-      step with same_key_part_spec as ⟨e, he⟩
-      step as ⟨i', hi'⟩
-      have ha := get?_of_index a i x h (fun _ => hx)
-      have hb := get?_of_index b i y (by scalar_tac) (fun _ => hy)
-      refine BodyPost.next a b i i' _ h hi' ?_
-      rw [ha, hb, he]; simp
-    · simp only [spec_ok]; exact BodyPost.last a b i h
-
-theorem same_key_parts_spec (a b : Slice ir.syntax.KeyPart) :
-    ir.syntax.same_key_parts a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold ir.syntax.same_key_parts
-  exact same_slice_spec (loopf := ir.syntax.same_key_parts_loop)
-    (body := ir.syntax.same_key_parts_loop.body) (fun _ _ _ _ => rfl) same_key_parts_body a b
-
-theorem same_ty_spec (a b : ir.syntax.Ty) :
-    ir.syntax.same_ty a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_ty
-  cases a with
-  | Elem x =>
-    cases b with
-    | Elem y =>
-      step with same_elem_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | _ => simp
-  | List x =>
-    cases b with
-    | List y =>
-      step with same_elem_spec as ⟨r, hr⟩
-      rw [hr]; simp
-    | _ => simp
-  | Keyed s p =>
-    cases b with
-    | Keyed t q =>
-      simp only
-      step with same_ids_spec as ⟨b1, hb1⟩
-      split_ifs with h
-      · simp only [h, true_iff] at hb1
-        step with same_key_parts_spec as ⟨r, hr⟩
-        simp [deref_val, vec_eq_iff] at hb1 hr ⊢
-        rw [hr]
-        simp [hb1]
-      · simp only [spec_ok]
-        simp only [Bool.not_eq_true] at h
-        simp only [h, Bool.false_eq_true, false_iff] at hb1 ⊢
-        intro he
-        injection he with h1 h2
-        exact hb1 (by simp [deref_val, h1])
-    | _ => simp
-
-theorem same_op_spec (a b : ir.syntax.Op) :
-    ir.syntax.same_op a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_op ir.syntax.op_number
-  cases a <;> cases b <;> simp [scalar_eq_iff]
 
 theorem same_direction_spec (a b : ir.syntax.Direction) :
     ir.syntax.same_direction a b ⦃ r => r = true ↔ a = b ⦄ := by

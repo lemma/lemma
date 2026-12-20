@@ -72,12 +72,12 @@ theorem search_spec {L : LoopEnv} {look : eval.query.astep.Look}
     (fixed : Slice eval.outcome.Entry) (more : alloc.vec.Vec eval.outcome.Place)
     (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
     (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
-    (hnd : (L.fixedL.map (·.place)).Nodup) (hmore : more.val.length ≤ Usize.max / 8) :
+    (hnd : (L.fixedL.map (·.place)).Nodup) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.search L.heap0 look place mode fixed more ⦃ SearchPost L more ⦄ := by
   obtain ⟨m0, hm0, hm0e, hm0o⟩ := spec_imp_exists new_ord_spec
   have hndR : (fixed.val.map (·.place)).Nodup := by
     rw [hfR]
-    exact nodup_of_forall₂ (fun e e' x x' he he' hee => placeRep_eq (hee ▸ he.1) he'.1) hfx hnd
+    exact nodup_of_forall₂ (fun e e' x x' he he' hee => Lemma.Link.Lists.placeFun (hee ▸ he.1) he'.1) hfx hnd
   obtain ⟨m1, hm1, hm1v⟩ := spec_imp_exists (search_loop0_spec fixed hndR
     (by have := H.fixed; rw [hfR]; omega) ⟨hm0e, hm0o⟩)
   obtain ⟨g0, hg0, hg0v⟩ := spec_imp_exists (gathered_new_spec L.nodes L.heap0)

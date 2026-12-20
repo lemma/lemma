@@ -1,6 +1,9 @@
 module
 public import Proofs.Steps.PureReads
-public import Proofs.Steps.SimpleSyntax
+public import Proofs.Steps.SimpleSame
+public import Proofs.Plan.TypesSame2
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! Reading the places of a rule in order: `gather`, `force`. -/
 
@@ -13,12 +16,6 @@ namespace Lemma.Link
 open Lemma.Ir
 
 /-! ### `Gets` -/
-
-theorem s1_gets_length {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    os.length = ps.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
 
 theorem s1_gets_fun {M : Memo} {ps : List Place} {os os' : List Outcome} (h : Gets M ps os)
     (h' : Gets M ps os') : os = os' := by
@@ -173,10 +170,6 @@ theorem helper_gather : Helper.gather := by
     have : r = .Need q := Result.ok_injective hq
     subst this
     exact hpost.1
-
-theorem s1_one_place (p : eval.outcome.Place) : eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
-  step*
 
 /-- The rule of a thunk (`force`) against `Forces`. -/
 theorem helper_force : Helper.force := by

@@ -285,7 +285,7 @@ rule charge: rates -> sum amount"
                 shared: &[],
                 consumer: None,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("pinned rates");
         let p = load_saved(&history.into_bytes().expect("save history"));
@@ -623,7 +623,7 @@ spec annual_return
 uses tariff
 rule rate: tariff.rate";
     let (program, parsed) =
-        parse("tariffs.lemma", source, &ResourceLimits::default()).expect("parse tariffs");
+        parse("tariffs.lemma", source, &ResourceLimits::representation()).expect("parse tariffs");
     for (name, start, expected) in [
         ("Tariff", 1, 3),
         ("tariff", 3, 3),

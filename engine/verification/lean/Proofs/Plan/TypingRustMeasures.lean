@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.TypingRustBasic
 public import Proofs.Plan.PremisesBasic
+public import Proofs.CommonRust
 
 /-! The lookups of `engine/src/core/plan/measures.rs` that the typer uses: `find_member`,
 `member_ty_copy`, `find_size`, `key_parts`, against `Definition.member`, `Program.memberTy`,
@@ -11,28 +12,6 @@ public import Proofs.Plan.PremisesBasic
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Ir
 
 namespace Lemma.Link
-
-theorem typ_find_none {α : Type} (p : α → Bool) (l : List α) (n : Nat) (hn : n = l.length)
-    (h : ∀ j, j < n → ∀ x, l[j]? = some x → p x = false) : l.find? p = none := by
-  rw [List.find?_eq_none]
-  intro x hx
-  obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx
-  have := h j (by omega) l[j] (by simp)
-  simp [this]
-
-theorem typ_find_some {α : Type} (p : α → Bool) (l : List α) (i : Nat) (x : α)
-    (hx : l[i]? = some x) (hp : p x = true) (h : ∀ j, j < i → ∀ y, l[j]? = some y → p y = false) :
-    l.find? p = some x := by
-  rw [List.find?_eq_some_iff_getElem]
-  have hi : i < l.length := by
-    by_contra hc
-    rw [List.getElem?_eq_none (by omega)] at hx
-    simp at hx
-  rw [List.getElem?_eq_getElem hi] at hx
-  have hx' : l[i] = x := Option.some.inj hx
-  refine ⟨hp, i, hi, hx', fun j hj => ?_⟩
-  have := h j hj l[j] (by rw [List.getElem?_eq_getElem (by omega)])
-  simp [this]
 
 /-- `find?` of two lists related item by item. -/
 theorem typ_find_rel {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
@@ -74,7 +53,7 @@ theorem typ_find_member (d : ir.program.Definition) (label : Usize) :
           step as ⟨i', hi'⟩
           refine ⟨by scalar_tac, Or.inr ⟨i, m, rfl, by rw [hm, List.getElem?_eq_getElem hs], ?_⟩,
             by scalar_tac⟩
-          exact typ_find_some _ _ i.val m (by rw [hm, List.getElem?_eq_getElem hs]) (by simp [hlab]) h
+          exact PremFind_some _ _ i.val m (by rw [hm, List.getElem?_eq_getElem hs]) (by simp [hlab]) h
         · simp only [hlab, ↓reduceIte, bind_ok]
           step as ⟨i', hi'⟩
           refine ⟨by scalar_tac, Or.inl ?_, by scalar_tac⟩
@@ -89,7 +68,7 @@ theorem typ_find_member (d : ir.program.Definition) (label : Usize) :
             simpa using hlab
       · simp only [spec_ok]
         have : i.val = d.members.val.length := by scalar_tac
-        exact typ_find_none _ _ i.val this h
+        exact PremFind_none _ _ i.val this h
     · simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
       exact ⟨m, hm, hf⟩
@@ -122,7 +101,7 @@ theorem typ_find_size_tables (d : ir.program.Definition) (m : Usize) :
           step as ⟨i', hi'⟩
           refine ⟨by scalar_tac, Or.inr ⟨i, t, rfl, by rw [ht, List.getElem?_eq_getElem hs], ?_⟩,
             by scalar_tac⟩
-          exact typ_find_some _ _ i.val t (by rw [ht, List.getElem?_eq_getElem hs]) (by simp [hm]) h
+          exact PremFind_some _ _ i.val t (by rw [ht, List.getElem?_eq_getElem hs]) (by simp [hm]) h
         · simp only [hm, ↓reduceIte, bind_ok]
           step as ⟨i', hi'⟩
           refine ⟨by scalar_tac, Or.inl ?_, by scalar_tac⟩
@@ -137,7 +116,7 @@ theorem typ_find_size_tables (d : ir.program.Definition) (m : Usize) :
             simpa using hm
       · simp only [spec_ok]
         have : i.val = d.tables.val.length := by scalar_tac
-        exact ⟨trivial, typ_find_none _ _ i.val this h⟩
+        exact ⟨trivial, PremFind_none _ _ i.val this h⟩
     · simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
       exact ⟨trivial, t, ht, hf⟩
@@ -176,7 +155,7 @@ theorem typ_find_size_rows (d : ir.program.Definition) (u : Usize) (t : Usize) (
           have : ur1 = ur := by rw [hur1, hur]
           subst this
           refine ⟨by scalar_tac, Or.inr ⟨ur1.size, ur1, rfl, ?_, rfl⟩, by scalar_tac⟩
-          exact typ_find_some _ _ i.val ur1 (by rw [hur, List.getElem?_eq_getElem hs]) (by simp [hm]) h
+          exact PremFind_some _ _ i.val ur1 (by rw [hur, List.getElem?_eq_getElem hs]) (by simp [hm]) h
         · simp only [hm, ↓reduceIte, bind_ok]
           step as ⟨i', hi'⟩
           refine ⟨by scalar_tac, Or.inl ?_, by scalar_tac⟩
@@ -191,7 +170,7 @@ theorem typ_find_size_rows (d : ir.program.Definition) (u : Usize) (t : Usize) (
             simpa using hm
       · simp only [spec_ok]
         have : i.val = tb.rows.val.length := by scalar_tac
-        exact typ_find_none _ _ i.val this h
+        exact PremFind_none _ _ i.val this h
     · simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
         spec_ok]
       exact ⟨x, hf, hx⟩
@@ -224,24 +203,11 @@ theorem typ_find_size (d : ir.program.Definition) (m u : Usize) :
       obtain ⟨x, hx, hxe⟩ := hr
       exact ⟨tb, x, hf, hx, hxe⟩
 
-theorem typ_vec_index {α : Type} (v : alloc.vec.Vec α) (i : Usize) (x : α)
-    (h : v.val[i.val]? = some x) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok x := by
-  simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
-
-theorem typ_vec_index_usize {α : Type} (v : alloc.vec.Vec α) (i : Usize) (x : α)
-    (h : v.val[i.val]? = some x) : alloc.vec.Vec.index_usize v i = ok x := by
-  simp [alloc.vec.Vec.index_usize, h]
-
-theorem typ_slice_index {α : Type} (v : Slice α) (i : Usize) (x : α)
-    (h : v.val[i.val]? = some x) : Slice.index_usize v i = ok x := by
-  simp [Slice.index_usize, h]
-
 theorem typ_forall₂_nth {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
     (h : List.Forall₂ R l m) (i : Nat) (hi : i < l.length) :
     ∃ a b, l[i]? = some a ∧ m[i]? = some b ∧ R a b := by
   have hm : i < m.length := h.length_eq ▸ hi
-  obtain ⟨b, hb, hr⟩ := PremForall₂_getElem?' h i l[i] (by simp)
+  obtain ⟨b, hb, hr⟩ := Tt_F2_get' h i l[i] (by simp)
   exact ⟨l[i], b, by simp, hb, hr⟩
 
 /-- A definition of the Rust program, if it is in the program. -/
@@ -255,12 +221,6 @@ theorem typ_def_of {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P
   have h1 := hP.1.length_eq
   rw [List.getElem?_eq_none_iff] at hn ⊢
   omega
-
-theorem typ_natrep_eq {a b : Usize} {x y : Nat} (ha : NatRep a x) (hb : NatRep b y) :
-    a = b ↔ x = y := by
-  constructor
-  · rintro rfl; rw [← ha.1, ← hb.1]
-  · intro h; exact UScalar.eq_of_val_eq (by rw [ha.1, hb.1]; exact h)
 
 theorem typ_optRep_some {α β : Type} {R : α → β → Prop} {a : α} {o : Option β}
     (h : OptRep R (some a) o) : ∃ b, o = some b ∧ R a b := by
@@ -299,8 +259,8 @@ theorem typ_member_ty_copy (N : TypesNeeds) {rp : ir.program.Program} {P : Progr
       have : d.val < rp.definitions.val.length := by
         by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
       exact this
-    simp only [hlt, ↓reduceIte, typ_vec_index _ _ _ hrd, bind_ok]
-    obtain ⟨o, ho, hq⟩ := typ_spec_ok (typ_find_member rd label)
+    simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
+    obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
     rw [ho]
     simp only [bind_ok]
     have hrel := typ_find_rel hdef.1 (fun m => decide (m.label = label))
@@ -316,7 +276,7 @@ theorem typ_member_ty_copy (N : TypesNeeds) {rp : ir.program.Program} {P : Progr
       obtain ⟨m, hm, hf⟩ := hq
       rw [hf] at hrel
       obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
-      simp only [typ_vec_index _ _ _ hm, bind_ok]
+      simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
       obtain ⟨t, ht, htr⟩ := N.cloneTy _ _ hmr.2.1
       refine ⟨some t, by simp [ht], ?_⟩
       simp [Program.memberTy, hD, Definition.member, hM, OptRep, htr]
@@ -330,7 +290,7 @@ theorem typ_key_part_of_label (N : TypesNeeds) {rd : ir.program.Definition} {D :
         | .elem e => e.keyPart?
         | _ => none) := by
   unfold plan.measures.key_part_of_label
-  obtain ⟨o, ho, hq⟩ := typ_spec_ok (typ_find_member rd label)
+  obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
   rw [ho]
   simp only [bind_ok]
   have hrel := typ_find_rel hdef.1 (fun m => decide (m.label = label))
@@ -345,7 +305,7 @@ theorem typ_key_part_of_label (N : TypesNeeds) {rd : ir.program.Definition} {D :
     obtain ⟨m, hm, hf⟩ := hq
     rw [hf] at hrel
     obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
-    simp only [typ_vec_index _ _ _ hm, bind_ok]
+    simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
     have hty := hmr.2.1
     simp only [Definition.member, hM, Option.bind_some]
     cases hm1 : m.ty with
@@ -457,7 +417,7 @@ theorem typ_key_parts (N : TypesNeeds) {rd : ir.program.Definition} {D : Definit
         fun h => by simp at h⟩
       have : (alloc.vec.Vec.new ir.syntax.KeyPart).val = [] := rfl
       simp [this]
-  obtain ⟨⟨parts, ok1⟩, hx, h1, h2⟩ := typ_spec_ok hloop
+  obtain ⟨⟨parts, ok1⟩, hx, h1, h2⟩ := Lemma.Proofs.spec_imp_exists hloop
   rw [hx]
   simp only [bind_ok]
   cases ok1 with

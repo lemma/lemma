@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.StepKit
 public import Proofs.Steps.ListsFrame
+public import Proofs.CommonRust
 
 /-! The rule of `boolean`, `number`, `text` and `self` (`StepRefines.leaf`). -/
 
@@ -11,12 +12,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_node_index (ctx : eval.context.Ctx) (place : eval.outcome.Place) (n : ir.program.Node)
-    (h : ctx.program.exprs.nodes.val[place.expr.val]? = some n) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Node)
-      ctx.program.exprs.nodes place.expr = ok n := by
-  simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
 
 theorem s1_room_succ {heap : eval.heap.Heap} (h : S1Room heap) :
     heap.cells.val.length + 2 ≤ Usize.max := by
@@ -42,7 +37,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rw [hv]
         simp only [bind_ok]
         rfl
-      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint trivial) hrep (fun M => Step.boolean) ?_
+      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint trivial) hrep (fun M => Step.boolean) ?_
       intro M rs' o' hs
       cases hs
       exact ⟨rfl, rfl⟩
@@ -61,7 +56,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rw [hv']
         simp only [bind_ok]
         rfl
-      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint trivial) hrep (fun M => Step.number) ?_
+      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint trivial) hrep (fun M => Step.number) ?_
       intro M rs' o' hs
       cases hs
       exact ⟨rfl, rfl⟩
@@ -70,7 +65,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
     | text hn hp =>
       rename_i s
       obtain ⟨v, heap1, hv', hint, hrep⟩ := s1_value_text hwf hroom' (alloc.vec.Vec.deref s) ps
-        (by rw [s1_deref_val]; exact hp)
+        (by rw [Lemma.Proofs.deref_val]; exact hp)
       have hexec : eval.steps.step ctx heap memo place 0#usize =
           ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v), heap1) := by
         unfold eval.steps.step eval.steps.step_with_reads
@@ -81,7 +76,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rfl
       have hsm : HeapSpec.DraftSmall heap.cells.val.length (.Text (alloc.vec.Vec.deref s)) :=
         trivial
-      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint hsm) hrep (fun M => Step.text) ?_
+      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint hsm) hrep (fun M => Step.text) ?_
       intro M rs' o' hs
       cases hs
       exact ⟨rfl, rfl⟩
@@ -102,7 +97,7 @@ theorem stepAt_leaf_room : S1StepAt Fam.leaf := by
         rw [hv']
         simp only [bind_ok]
         rfl
-      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (s1_env_small henv) hint trivial) hrep (fun M => Step.self) ?_
+      refine s1_stepAt_const hexec hint.1 hint.2.1 (by have := hint.2.2.2.1; omega) (s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint trivial) hrep (fun M => Step.self) ?_
       intro M rs' o' hs
       cases hs
       exact ⟨rfl, rfl⟩

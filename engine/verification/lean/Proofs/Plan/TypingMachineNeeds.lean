@@ -58,7 +58,7 @@ theorem typesNeeds_of (hp : Platform64) (hOp : Decide.opType) : TypesNeeds where
         exact hb.2.1 x (List.mem_toFinset.mp h)
     have := Finset.card_le_card hsub
     rw [Finset.card_range] at this
-    rw [tm_usize_max_64 hp]
+    rw [Lemma.Link.Meas.dim_usize_max hp]
     unfold nameLimit at this
     omega
   single := TypesSingle_proof

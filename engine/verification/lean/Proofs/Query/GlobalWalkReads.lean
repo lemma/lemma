@@ -186,27 +186,6 @@ theorem siteEdge_label_ty {d l f : Nat} {D : Definition} {m : MemberDecl}
     cases hm'
     exact ⟨hg, ht⟩
 
-theorem siteEdge_label_inj {d l f f' : Nat} (h : SiteEdge w.ctx d (.label l) f)
-    (h' : SiteEdge w.ctx d (.label l) f') : f' = f := by
-  have h0 := h
-  rcases h0 with ⟨n, la, args, h0, -⟩ | ⟨l0, D, m, h0, hD, hm, -, ht⟩
-  · cases h0
-  · cases h0
-    obtain ⟨-, ht'⟩ := siteEdge_label_ty hD hm h'
-    rcases ht with h1 | h1 <;> rcases ht' with h2 | h2 <;> rw [h1] at h2 <;> simp at h2 <;> omega
-
-theorem siteEdge_app_inj {d n f f' : Nat} (h : SiteEdge w.ctx d (.application n) f)
-    (h' : SiteEdge w.ctx d (.application n) f') : f' = f := by
-  rcases h with ⟨n1, la, args, h1, h2⟩ | ⟨l0, D, m, h1, -⟩
-  · cases h1
-    rcases h' with ⟨n2, la', args', h3, h4⟩ | ⟨l0, D, m, h3, -⟩
-    · cases h3
-      rw [h2] at h4
-      cases h4
-      rfl
-    · cases h3
-  · cases h1
-
 /-- A child of a reached instance is reached by one more step. -/
 theorem GChild.reach (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {κ : Key}
     {I J : Instance} {rs : List Place} {ρ : Place} (hi : AInstanceAt w κ I rs)

@@ -10,9 +10,7 @@ conditions.
 - `getJunction_eraseDups`, `getJunction_of_eraseDups`: a junction over places with repeats is the
   junction over their first occurrences: the same reads and the same outcome (`SrcEq`: the same
   outcomes, and their sources first read in the same order).
-- `andOr_step_iff`: the runs of `and` and `or` are those of `JOut` over the distinct places.
-- `andOr_reads`: a place is read exactly at the positions below `junctionReads`.
-- `andOr_outcomes`: the five clauses of `junction_outcomes` for `and` and `or`. -/
+- `andOr_step_iff`: the runs of `and` and `or` are those of `JOut` over the distinct places. -/
 
 @[expose] public section
 
@@ -343,94 +341,8 @@ theorem andOr_step_iff {Φ : Frame} {x : Expr} {es : List Expr}
     have ho' : junction b os = some o := by rw [junction_srcEq hS]; exact ho
     refine ⟨M, rs, ?_, valid_of_mem (fun r => (hm r).symm) hV⟩
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Late.AStep.step (Step.and hj ho') (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-    · exact Late.AStep.step (Step.or hj ho') (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-
-/-- The reads of `and` and `or`: a place is read exactly at the positions below `junctionReads`
-of the distinct places. -/
-theorem andOr_reads {Φ : Frame} {x : Expr} {es : List Expr}
-    (hx : (x = .and es ∧ b = false) ∨ (x = .or es ∧ b = true)) {ars : List ARec}
-    (hr : List.Forall₂ (Late.ARec.Rep w) (andOrPlaces Φ es) ars) (ρ : Place) :
-    (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      ∃ k, k < junctionReads b (ars.map (·.rep)) ∧ (andOrPlaces Φ es)[k]? = some ρ := by
-  unfold andOrPlaces at hr ⊢
-  have hR := junctionReads_iff (w := w) b (nodup_eraseDups _) hr
-  constructor
-  · rintro ⟨M, rs, o, hA, hV, hρ⟩
-    have run : ∃ os, GetJunction M b (es.map fun e => (⟨Φ, e⟩ : Place)) rs os := by
-      rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · cases hA with
-        | step hs _ _ =>
-          cases hs with
-          | and hj _ => exact ⟨_, hj⟩
-        | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
-      · cases hA with
-        | step hs _ _ =>
-          cases hs with
-          | or hj _ => exact ⟨_, hj⟩
-        | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
-    obtain ⟨os, hj⟩ := run
-    obtain ⟨rs2, os2, hj2, hm2, -⟩ := getJunction_eraseDups hj
-    have hρ2 : ρ ∈ rs2 := (hm2 ρ).mp hρ
-    have hin : ρ ∈ andOrPlaces Φ es := gj_sub hj2 ρ hρ2
-    obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hin
-    exact ⟨k, (hR k).mpr ⟨M, rs2, os2, ρ, hj2, valid_of_mem hm2 hV, hk, hρ2⟩, hk⟩
-  · rintro ⟨k, hk, hkρ⟩
-    obtain ⟨M, rs', os', ρ', hj', hV', hk', hm'⟩ := (hR k).mp hk
-    rw [hkρ] at hk'
-    obtain rfl := Option.some.inj hk'
-    obtain ⟨o, ho⟩ := junction_some b os'
-    obtain ⟨rs1, os1, hj1, hm1, hS⟩ := getJunction_of_eraseDups hj'
-    have ho1 : junction b os1 = some o := by rw [junction_srcEq hS]; exact ho
-    refine ⟨M, rs1, o, ?_, valid_of_mem (fun r => (hm1 r).symm) hV', (hm1 ρ).mpr hm'⟩
-    clear hk' ho
-    rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Late.AStep.step (Step.and hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-    · exact Late.AStep.step (Step.or hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-
-/-- **`and` and `or` over their distinct operand places** (`lists::junction` with no list), with
-exact records of the places: the five clauses of `junction_outcomes`. -/
-theorem andOr_outcomes {Φ : Frame} {x : Expr} {es : List Expr}
-    (hx : (x = .and es ∧ b = false) ∨ (x = .or es ∧ b = true)) {ars : List ARec}
-    (hr : List.Forall₂ (Late.ARec.Rep w) (andOrPlaces Φ es) ars) :
-    ((∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs (.val (.bool b)) ∧ Valid w M rs) ↔
-      ∃ k a, k < junctionReads b (ars.map (·.rep)) ∧ ars[k]? = some a ∧ a.rep.mayBool b = true) ∧
-    ((∃ o, (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ∧ o.HasPresent) ↔
-      (∀ a ∈ ars, a.rep.mayNot b = true) ∧ ∃ a ∈ ars, ∃ p, a.rep = .top p) ∧
-    ((∃ o, (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ∧ o.NoValue) ↔
-      (∀ a ∈ ars, a.rep.mayNot b = true) ∧ ∃ a ∈ ars, a.rep.mayViolation = true) ∧
-    ((∀ a ∈ ars, ∀ p, a.rep ≠ .top p) →
-      ((∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs (.val (.bool (!b))) ∧ Valid w M rs) ↔
-        ∀ a ∈ ars, otherValue b a.rep = true)) ∧
-    ∀ v', (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs (.val v') ∧ Valid w M rs) → ∃ b', v' = .bool b' := by
-  have hS := andOr_step_iff (w := w) (Φ := Φ) hx
-  have hnd := nodup_eraseDups (es.map fun e => (⟨Φ, e⟩ : Place))
-  have hnot : ∀ ps : List Place, List.Forall₂ (Late.ARec.Rep w) ps ars →
-      ((∀ ρ ∈ ps, ∃ x, Late.MayOut w ρ x ∧ x.IsBool b = false) ↔ ∀ a ∈ ars, a.rep.mayNot b = true) :=
-    fun _ h => f2_forall (P := fun ρ => ∃ x, Late.MayOut w ρ x ∧ x.IsBool b = false)
-      (Q := fun a => a.rep.mayNot b = true) (fun _ _ hρ => (rep_mayNot hρ b).symm) h
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
-  · rw [hS]
-    exact hit_iff b hnd hr
-  · simp only [hS]
-    rw [violation_iff (b := b) Outcome.HasPresent (fun os o ho => ⟨fun ⟨s, hs, hp⟩ => by
-        obtain ⟨y, hy, hsy⟩ := (combined_src ho).mp hs
-        exact ⟨y, hy, s, hsy, hp⟩, fun ⟨y, hy, s, hsy, hp⟩ => ⟨s, (combined_src ho).mpr ⟨y, hy, hsy⟩, hp⟩⟩)
-      (fun _ h => present_noValue h), hnot _ hr]
-    rw [f2_exists (P := fun ρ => ∃ x, Late.MayOut w ρ x ∧ x.HasPresent)
-      (Q := fun a => ∃ p, a.rep = .top p) (fun ρ a hρ => (hρ.top).symm) hr]
-  · simp only [hS]
-    rw [violation_iff (b := b) Outcome.NoValue (fun os o ho =>
-        ⟨fun _ => (combined_noValue ho).2, fun _ => (combined_noValue ho).1⟩) (fun _ h => h),
-      hnot _ hr, f2_exists (P := fun ρ => ∃ x, Late.MayOut w ρ x ∧ x.NoValue)
-        (Q := fun a => a.rep.mayViolation = true) (fun ρ a hρ => (rep_mayViolation hρ).symm) hr]
-  · intro hnt
-    rw [hS, other_iff]
-    exact f2_forall (fun ρ a hρ => (rep_otherValue hρ.1 hρ.2 b).symm)
-      (f2_with hr (fun a ha p => hnt a ha p))
-  · intro v' h
-    obtain ⟨M, rs, os, -, -, ho⟩ := (hS _).mp h
-    exact junction_val ho
+    · exact Late.AStep.step (Step.and hj ho') (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (no_bodyOp rfl)
+    · exact Late.AStep.step (Step.or hj ho') (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (no_bodyOp rfl)
 
 end AndOr
 

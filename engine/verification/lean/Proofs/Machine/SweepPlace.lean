@@ -50,7 +50,7 @@ theorem sweep_place_spec (named : NamedModel) {ctx : eval.context.Ctx}
         named.Inv ctx c r.2.1 (Memo.ofEntries es) r.2.2.2.named ∧
         ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) out.val ps ∧
           ps.Nodup ∧ (∀ π ∈ ps, ∃ e ∈ E, e.place = π) ∧
-          ps.length ≤ Usize.max / 8 + Usize.max / 2 ∧
+          ps.length ≤ heapRoom + Usize.max / 2 ∧
           ∀ π, π ∈ ps ↔ ∃ w, Memo.ofEntries es π0 = some (.val w) ∧ FoundBy c w π ⦄ := by
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
   have hle0 := ofEntries_le_ref hdet hA0 hE hsub
@@ -82,7 +82,7 @@ theorem sweep_place_spec (named : NamedModel) {ctx : eval.context.Ctx}
   have hw : WfHeap ctx.program.exprs.nodes.val heap1 := henv1.2.1.2.2.1
   have hm : MemoRep c ctx.program.exprs.nodes.val heap1 memo1 es := henv1.2.2.2.2.2.1
   have hA : IsAnswer c es := henv1.2.2.2.2.2.2.1
-  have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 p π0 := placeMono hext hp
+  have hp1 : PlaceRep ctx.program.exprs.nodes.val heap1 p π0 := Lemma.Link.HeapSpec.heapExtends_place hext hp
   have hSes := supSum_le_of_ref hA hdone.2.2.1 valid.values
   have hnewle : es.length - es0.length ≤ E.length - es0.length := by
     have := entries_le hE hA hdone.2.2.1

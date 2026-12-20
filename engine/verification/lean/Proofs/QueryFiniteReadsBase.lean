@@ -1,5 +1,7 @@
 module
 public import Proofs.QueryFiniteParts
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The base: the places that the rule of a good place reads
 (`finBReads`), the places good and below it (`finBLow`), the instances and lists of such a place,
@@ -85,26 +87,11 @@ theorem finB_low (hR : RankedWorld w A) {M : Memo} {π : Place} {rs : List Place
     finBLow w A π ρ :=
   hR.step hg h hr ρ hρ
 
-theorem finB_forces_reads {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome}
-    (h : Forces M t rt o) : rt = t.reads := by
-  cases h <;> rfl
-
 theorem finB_forceOut {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} (h : Forces M t rt o)
     (hr : ∀ r ∈ rt, ∀ o', M r = some o' → MayOut w r o') : ForceOut w t o := by
   cases h with
   | ready => exact .ready
   | pending hM => exact .pending (hr _ List.mem_cons_self _ hM)
-
-theorem finB_junction_sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ ρ ∈ rs, ρ ∈ ps := by
-  induction h with
-  | nil => intro ρ hρ; exact hρ
-  | hit => intro ρ hρ; simp only [List.mem_singleton] at hρ; subst hρ; exact List.mem_cons_self
-  | next _ _ _ ih =>
-    intro ρ hρ
-    rcases List.mem_cons.mp hρ with rfl | hρ
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih ρ hρ)
 
 theorem finB_chooses_sub {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr}
     {rs : List Place} {o : Outcome} (h : Chooses M Φ bs d rs o) :
@@ -141,7 +128,7 @@ theorem finB_finds_mem {c : Ctx} {M : Memo} {op : Expr} {Φ : Frame} {cond : Exp
     intro ρ hρ
     rcases List.mem_cons.mp hρ with rfl | hρ
     · exact Or.inl ⟨0, _, rfl, rfl⟩
-    · rw [finB_forces_reads hF] at hρ
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
       exact Or.inr ⟨_, List.mem_cons_self, hρ⟩
   | isFalse _ _ ih =>
     intro ρ hρ
@@ -167,7 +154,7 @@ theorem finB_keys_mem {M : Memo} {ts : List Thunk} {rs : List Place} {os : List 
       fun r h' => hr r (List.mem_append_left _ (List.mem_append_left _ h'))
     rcases List.mem_append.mp hρ with hρ | hρ
     · rcases List.mem_append.mp hρ with hρ | hρ
-      · rw [finB_forces_reads hF] at hρ
+      · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
         exact ⟨t, List.mem_cons_self, Or.inl hρ⟩
       · exact ⟨t, List.mem_cons_self, Or.inr ⟨j, ps, finB_forceOut hF hrt, hp, hρ⟩⟩
     · obtain ⟨t', ht', h'⟩ := ih (fun r h' => hr r (List.mem_append_right _ h')) ρ hρ
@@ -175,7 +162,7 @@ theorem finB_keys_mem {M : Memo} {ts : List Thunk} {rs : List Place} {os : List 
   | none hF _ _ ih =>
     intro ρ hρ
     rcases List.mem_append.mp hρ with hρ | hρ
-    · rw [finB_forces_reads hF] at hρ
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
       exact ⟨_, List.mem_cons_self, Or.inl hρ⟩
     · obtain ⟨t', ht', h'⟩ := ih (fun r h' => hr r (List.mem_append_right _ h')) ρ hρ
       exact ⟨t', List.mem_cons_of_mem _ ht', h'⟩

@@ -2,6 +2,8 @@ module
 
 public import Proofs.QueryDecide
 public import Proofs.Stability
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The witnesses of the abstract step and the
 strict fold, against the world.
@@ -227,7 +229,7 @@ theorem witness_real {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c : Ctx
       ∀ v, presentWitness c ρ = .val v → x = presentWitness c ρ := by
     intro p hp
     obtain ⟨x, hx, hxp⟩ := h.top.mp ⟨p, hp⟩
-    exact ⟨x, hx, WCov.present (Or.inl (present_noValue hxp)) (presentWitness_hasPresent c ρ),
+    exact ⟨x, hx, WCov.present (Or.inl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hxp)) (presentWitness_hasPresent c ρ),
       fun v hv => by simp [presentWitness, Ctx.raise] at hv⟩
   rcases hrep : a.rep with p | r | ⟨f, p⟩
   · have hpp : ∀ o, o ∈ partOuts p → ∃ x, Late.MayOut w ρ x ∧ WCov x o ∧ ∀ v, o = .val v → x = o :=
@@ -335,15 +337,6 @@ theorem gets_mem_right {M : Memo} {ps : List Place} {os : List Outcome} (h : Get
       · obtain ⟨ρ, hρ, hM⟩ := ih hx
         exact ⟨ρ, List.mem_cons_of_mem _ hρ, hM⟩
   exact key (gets_iff.mp h) hx
-
-theorem gets_len {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    os.length = ps.length :=
-  (gets_iff.mp h).length_eq.symm
-
-theorem gets_fun (ch : Place → Outcome) : ∀ ps : List Place,
-    Gets (fun r => some (ch r)) ps (ps.map ch)
-  | [] => Gets.nil
-  | _ :: ps => Gets.cons rfl (gets_fun ch ps)
 
 theorem valid_fun {ch : Place → Outcome} {ps : List Place} (h : ∀ ρ ∈ ps, Late.MayOut w ρ (ch ρ)) :
     Valid w (fun r => some (ch r)) ps := by
@@ -467,7 +460,7 @@ theorem opRule_prim (Φ : Frame) (op : Op) (es : List Expr) :
       | prim hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.prim hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.prim hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_range (Φ : Frame) (lo hi : Expr) :
@@ -481,7 +474,7 @@ theorem opRule_range (Φ : Frame) (lo hi : Expr) :
       | range hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.range hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.range hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_lower (Φ : Frame) (e : Expr) :
@@ -495,7 +488,7 @@ theorem opRule_lower (Φ : Frame) (e : Expr) :
       | lower hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.lower hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.lower hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_upper (Φ : Frame) (e : Expr) :
@@ -509,7 +502,7 @@ theorem opRule_upper (Φ : Frame) (e : Expr) :
       | upper hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.upper hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.upper hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_member (Φ : Frame) (x r : Expr) :
@@ -523,7 +516,7 @@ theorem opRule_member (Φ : Frame) (x r : Expr) :
       | member hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.member hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.member hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_violate (Φ : Frame) (g : Nat) (es : List Expr) (ty : Ty) :
@@ -538,7 +531,7 @@ theorem opRule_violate (Φ : Frame) (g : Nat) (es : List Expr) (ty : Ty) :
       | violate hg ho => exact ⟨rfl, _, hg, ho⟩
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.violate hg ho) (not_element_of (fun k h => by cases h))
+    exact Late.AStep.step (Step.violate hg ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (no_bodyOp rfl)
 
 theorem opRule_sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr}
@@ -562,7 +555,7 @@ theorem opRule_sizeOf {Φ : Frame} {m u : Nat} {D : Definition} {e : Expr}
     cases hg with
     | cons hM hr =>
       cases hr
-      exact Late.AStep.step (Step.sizeOf hΦ hD he hM ho) (not_element_of (fun k h => by cases h))
+      exact Late.AStep.step (Step.sizeOf hΦ hD he hM ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
         (no_bodyOp rfl)
 
 /-! ### The fold over operands -/
@@ -619,10 +612,10 @@ theorem fold_top {ps : List Place} {op : List Outcome → Option Outcome}
     intro h
     have := List.all_eq_true.mp h _ hmem
     cases p with
-    | val v => exact present_noValue hpp v rfl
+    | val v => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp v rfl
     | violation => simp [Outcome.IsVal] at this
   obtain ⟨o, ho, hon, hop⟩ := hS.viol _ (by simp) hnv
-  exact ⟨o, ⟨_, ⟨_, gets_fun ch ps, ho⟩, valid_fun hch⟩, hop.mpr ⟨p, hmem, hpp⟩⟩
+  exact ⟨o, ⟨_, ⟨_, Lemma.Ir.QuerySimStepStrict.gets_total ch ps, ho⟩, valid_fun hch⟩, hop.mpr ⟨p, hmem, hpp⟩⟩
 
 /-- **No `present` source but from an operand**: an outcome with a `present` source comes from an
 operand that may have one, when the operation on values gives none. -/
@@ -639,7 +632,7 @@ theorem fold_present {ps : List Place} {op : List Outcome → Option Outcome}
       | violation => simp [Outcome.IsVal] at this)
     rw [hS.vals] at hop
     exact absurd hp (hf vs o hop)
-  · obtain ⟨o', ho', -, hpres⟩ := hS.viol os (gets_len hg) hall
+  · obtain ⟨o', ho', -, hpres⟩ := hS.viol os (Lemma.Ir.Gets.length_eq hg) hall
     rw [hop] at ho'
     cases ho'
     obtain ⟨x, hx, hxp⟩ := hpres.mp hp
@@ -661,7 +654,7 @@ theorem fold_cases {ps : List Place} {op : List Outcome → Option Outcome}
       | violation => simp [Outcome.IsVal] at this)
     rw [hS.vals] at hop
     exact Or.inl ⟨M, vs, hg, hV, hop⟩
-  · obtain ⟨o', ho', hon, -⟩ := hS.viol os (gets_len hg) hall
+  · obtain ⟨o', ho', hon, -⟩ := hS.viol os (Lemma.Ir.Gets.length_eq hg) hall
     rw [hop] at ho'
     cases ho'
     obtain ⟨x, hx, hxn⟩ := not_all_val hall
@@ -699,7 +692,7 @@ theorem fold_violation {ps : List Place} {op : List Outcome → Option Outcome}
         | val v => exact hxn v rfl
         | violation => simp [Outcome.IsVal] at this
       obtain ⟨o, ho, hon, -⟩ := hS.viol _ (by simp) hnv
-      exact ⟨o, ⟨_, ⟨_, gets_fun ch ps, ho⟩, valid_fun hch⟩, hon⟩
+      exact ⟨o, ⟨_, ⟨_, Lemma.Ir.QuerySimStepStrict.gets_total ch ps, ho⟩, valid_fun hch⟩, hon⟩
     · exact ⟨o, ⟨M, ⟨_, hg, by rw [hS.vals]; exact hf⟩, hV⟩, hon⟩
 
 theorem values_wit {c : Ctx} {ρ : Place} {a : ARep} {o : Outcome}
@@ -734,7 +727,7 @@ theorem fold_values {ps : List Place} {op : List Outcome → Option Outcome}
     refine ⟨_, hv, ?_⟩
     cases hc with
     | same => exact ho'
-    | present _ hp => exact absurd rfl (present_noValue hp v')
+    | present _ hp => exact absurd rfl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v')
     | final hx => exact absurd rfl (hx v)
   · rintro ⟨M, hW, os, hg, hop⟩
     have hvals : ∀ x ∈ os, ∃ v, x = .val v := by
@@ -757,25 +750,14 @@ theorem fold_values {ps : List Place} {op : List Outcome → Option Outcome}
 
 /-! ### The operations on values give no `present` source -/
 
-theorem raise_notPresent {c : Ctx} {Φ : Frame} {r : Requirement} (hr : r ≠ .present) :
-    ¬ (c.raise Φ r).HasPresent := by
-  rintro ⟨s, hs, hp⟩
-  simp only [Ctx.raise, Outcome.sources, List.mem_singleton] at hs
-  subst hs
-  exact hr hp
-
-theorem val_notPresent (v : Value) : ¬ (Outcome.val v).HasPresent := by
-  rintro ⟨s, hs, -⟩
-  simp [Outcome.sources] at hs
-
 theorem primOut_notPresent (c : Ctx) (Φ : Frame) (op : Op) (vs : List Value) (o : Outcome)
     (h : primOut c Φ op vs = some o) : ¬ o.HasPresent := by
   unfold primOut at h
   obtain ⟨r, -, rfl⟩ := Option.map_eq_some_iff.mp h
   cases r with
-  | ok v => exact val_notPresent v
+  | ok v => exact Lemma.Ir.val_not_present v
   | error cause =>
-    refine raise_notPresent ?_
+    refine Lemma.Ir.QuerySimStepBasic.raise_not_present ?_
     cases cause <;> simp [Cause.requirement]
 
 theorem rangeOut_notPresent (vs : List Value) (o : Outcome) (h : rangeOut vs = some o) :
@@ -783,14 +765,14 @@ theorem rangeOut_notPresent (vs : List Value) (o : Outcome) (h : rangeOut vs = s
   match vs, h with
   | [_, _], h =>
     cases h
-    exact val_notPresent _
+    exact Lemma.Ir.val_not_present _
 
 theorem endOut_notPresent (upper : Bool) (vs : List Value) (o : Outcome)
     (h : endOut upper vs = some o) : ¬ o.HasPresent := by
   match vs, h with
   | [.range _ _], h =>
     cases h
-    exact val_notPresent _
+    exact Lemma.Ir.val_not_present _
 
 theorem memberOut_notPresent (vs : List Value) (o : Outcome) (h : memberOut vs = some o) :
     ¬ o.HasPresent := by
@@ -799,13 +781,8 @@ theorem memberOut_notPresent (vs : List Value) (o : Outcome) (h : memberOut vs =
     simp only [memberOut] at h
     split at h
     · cases h
-      exact val_notPresent _
+      exact Lemma.Ir.val_not_present _
     · cases h
-
-theorem stated_notPresent (c : Ctx) (Φ : Frame) (g : Nat) (vs : List Value) (o : Outcome)
-    (h : some (c.raise Φ (.stated g vs)) = some o) : ¬ o.HasPresent := by
-  cases h
-  exact raise_notPresent (by simp)
 
 theorem sizeVal_notPresent (c : Ctx) (Φ : Frame) (m u : Nat) (vs : List Value) (o : Outcome)
     (h : sizeVal c Φ m u vs = some o) : ¬ o.HasPresent := by
@@ -815,9 +792,9 @@ theorem sizeVal_notPresent (c : Ctx) (Φ : Frame) (m u : Nat) (vs : List Value) 
     split at h
     · split at h
       · cases h
-        exact raise_notPresent (by simp)
+        exact Lemma.Ir.QuerySimStepBasic.raise_not_present (by simp)
       · cases h
-        exact val_notPresent _
+        exact Lemma.Ir.val_not_present _
     · cases h
 
 /-! ### The values of the strict makers are rigid

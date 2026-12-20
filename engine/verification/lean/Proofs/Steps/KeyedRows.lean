@@ -2,7 +2,9 @@ module
 public import Proofs.Steps.KeyedBasics
 public import Proofs.Steps.GivenCells
 public import Proofs.Steps.GivenContext
-public import Proofs.Steps.ListsFunBase
+public import Specification.Link.Steps
+public import Proofs.CommonRust
+public import Proofs.Plan.TypingMachineFun
 public import Proofs.Steps.KeyedParts
 
 /-! `Program.parseRows` does not depend on its fuel once the fuel is the length of the list, and
@@ -475,14 +477,3 @@ theorem kd_parse_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P :
 
 end Lemma.Proofs
 
-namespace Lemma.Link
-
-open Lemma.Proofs
-
-theorem parseRows_proof : Pure.parseRows := by
-  intro ctx heap c vs xs hP hvs
-  refine spec_imp_exists (spec_mono (kd_parse_rows_spec ctx heap c.prog hP.1 vs xs hvs) ?_)
-  intro r hr
-  split at hr <;> simp_all
-
-end Lemma.Link

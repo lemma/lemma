@@ -101,7 +101,7 @@ theorem finB_reads_listOp (hR : RankedWorld w A) {Φ : Frame} {e l b : Expr}
         · obtain ⟨t', ht', n, hn, rfl⟩ := finB_elementPlaces_mem hρ
           exact finB_cover_elem hts ⟨t', List.mem_of_mem_take ht', n,
             le_trans hn (by rw [List.length_take]; omega), rfl⟩
-      · rw [finB_forces_reads hF] at hρ
+      · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
         exact finB_cover_reads hts (List.mem_of_getElem? ht) hρ
     | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
   · -- any
@@ -112,7 +112,7 @@ theorem finB_reads_listOp (hR : RankedWorld w A) {Φ : Frame} {e l b : Expr}
         ⟨hlow _ List.mem_cons_self, _, hr _ List.mem_cons_self _ hl, hv⟩
       rcases List.mem_cons.mp hρ with rfl | hρ
       · exact Or.inl rfl
-      · exact finB_cover_places hts (finB_junction_sub hJ ρ hρ)
+      · exact finB_cover_places hts (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ ρ hρ)
     | anyNone => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
   · -- all
     have hs := finB_step_or h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
@@ -122,7 +122,7 @@ theorem finB_reads_listOp (hR : RankedWorld w A) {Φ : Frame} {e l b : Expr}
         ⟨hlow _ List.mem_cons_self, _, hr _ List.mem_cons_self _ hl, hv⟩
       rcases List.mem_cons.mp hρ with rfl | hρ
       · exact Or.inl rfl
-      · exact finB_cover_places hts (finB_junction_sub hJ ρ hρ)
+      · exact finB_cover_places hts (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ ρ hρ)
     | allNone => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
   · -- sum
     have hs := finB_step_or h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
@@ -153,7 +153,7 @@ theorem finB_reads_first (hR : RankedWorld w A) {Φ : Frame} {l : Expr}
         ⟨hlow _ List.mem_cons_self, _, hr _ List.mem_cons_self _ hl, hv⟩
       rcases List.mem_cons.mp hρ with rfl | hρ
       · exact Or.inl rfl
-      · rw [finB_forces_reads hF] at hρ
+      · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
         exact finB_cover_reads hts List.mem_cons_self hρ
     | firstEmpty => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
     | firstNone => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
@@ -161,7 +161,7 @@ theorem finB_reads_first (hR : RankedWorld w A) {Φ : Frame} {l : Expr}
     have hts : _ ∈ finBLists w A _ _ := ⟨hlow _ List.mem_cons_self, _, hl, hv⟩
     rcases List.mem_cons.mp hρ with rfl | hρ
     · exact Or.inl rfl
-    · rw [finB_forces_reads hF] at hρ
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
       exact finB_cover_reads hts List.mem_cons_self hρ
   | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
 
@@ -179,7 +179,7 @@ theorem finB_reads_last (hR : RankedWorld w A) {Φ : Frame} {l : Expr}
         ⟨hlow _ List.mem_cons_self, _, hr _ List.mem_cons_self _ hl, hv⟩
       rcases List.mem_cons.mp hρ with rfl | hρ
       · exact Or.inl rfl
-      · rw [finB_forces_reads hF] at hρ
+      · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
         exact finB_cover_reads hts (List.mem_of_getLast? ht) hρ
     | lastEmpty => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
     | lastNone => simp only [List.mem_singleton] at hρ; exact Or.inl hρ
@@ -187,7 +187,7 @@ theorem finB_reads_last (hR : RankedWorld w A) {Φ : Frame} {l : Expr}
     have hts : _ ∈ finBLists w A _ _ := ⟨hlow _ List.mem_cons_self, _, hl, hv⟩
     rcases List.mem_cons.mp hρ with rfl | hρ
     · exact Or.inl rfl
-    · rw [finB_forces_reads hF] at hρ
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
       exact finB_cover_reads hts (List.mem_of_getLast? ht) hρ
   | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
 

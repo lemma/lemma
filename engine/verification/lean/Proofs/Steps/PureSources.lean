@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.PureLoops
+public import Proofs.CommonRust
 
 /-! `dedup` against the Lean (`Sources.dedup`). -/
 
@@ -10,14 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_forall₂_any {α β : Type} {R : α → β → Prop} {p : α → Bool} {q : β → Bool}
-    (hpq : ∀ a b, R a b → p a = q b) {l : List α} {m : List β} (h : List.Forall₂ R l m) :
-    l.any p = m.any q := by
-  induction h with
-  | nil => rfl
-  | @cons a b _ _ hx _ ih =>
-    simp only [List.any_cons, hpq a b hx, ih]
 
 theorem s1_forall₂_map_left {α β γ : Type} {R : γ → β → Prop} (f : α → γ) {l : List α}
     {m : List β} : List.Forall₂ R (l.map f) m ↔ List.Forall₂ (fun a b => R (f a) b) l m :=
@@ -104,20 +97,5 @@ theorem s1_dedup_spec (vs : Slice Usize) (N : Nat) (hN : N + 2 ≤ Usize.max)
     (by simpa [alloc.vec.Vec.new] using hseen) (by simp [alloc.vec.Vec.new])
     (by simp [alloc.vec.Vec.new])
   exact spec_mono this (fun r hr => by simpa [alloc.vec.Vec.new] using hr)
-
-theorem pure_dedup : Pure.dedup := by
-  intro ctx heap c vs ss henv h
-  obtain ⟨_, _, hwf, _, hroom, _⟩ := henv
-  have hsrc : ∀ x ∈ vs.val, x.val < heap.cells.val.length := fun x hx => by
-    obtain ⟨s, hs⟩ := s1_forall₂_mem (s1_srcs_of h) hx
-    exact Lists.source_lt hs
-  obtain ⟨out, hout, hp⟩ := s1_spec_exists
-    (s1_dedup_spec vs heap.cells.val.length (by have := hroom.slack; omega) hsrc)
-  refine ⟨out, hout, ?_⟩
-  have hr := s1_dedup_rep (s1_wf_source_inj hwf) (s1_srcs_of h) (accU := []) (accS := []) .nil
-  rw [s1_dedup_fold_eq]
-  have := s1_srcs_ids hr
-  rw [← hp] at this
-  simpa [ids] using this
 
 end Lemma.Link

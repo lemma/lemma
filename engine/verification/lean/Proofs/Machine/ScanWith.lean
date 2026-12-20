@@ -80,10 +80,10 @@ theorem wmp_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes) {rd
         rw [hk1, List.take_add_one, hd]
         simp [memberPlacesS]
       have hext2 : HeapExtends heap h2 := HeapSpec.heapExtends_trans hext1 hext12
-      have hi2 : InstanceRep nodes h2 inst.val J := Lists.instanceMono hext12 hi1
+      have hi2 : InstanceRep nodes h2 inst.val J := Lemma.Link.HeapSpec.heapExtends_instance hext12 hi1
       rcases hpl2 with ⟨hv, hin⟩ | ⟨-, hout, hps2⟩
       · -- the place is there: the frame is there, so the heap is unchanged
-        obtain ⟨q, hq, hqrep⟩ := scan_forall₂_mem_right hpsk.1 hin
+        obtain ⟨q, hq, hqrep⟩ := Lemma.Ir.FFold.forall₂_right_mem hpsk.1 hin
         have hframe : FrameRep nodes h1 q.frame.val (J.frame d.label) := hqrep.1
         obtain ⟨jf, hjf⟩ := scan_frame_cell_found hw1 hi1 hmd.1 hframe
         have hheap : h2 = h1 := hfound jf hjf

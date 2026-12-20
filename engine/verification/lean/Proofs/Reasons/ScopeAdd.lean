@@ -1,6 +1,7 @@
 module
 public import Proofs.Reasons.ScopeLeaf
 public import Proofs.Plan.OccParts
+public import Proofs.CommonRust
 
 /-! `same_path`, `same_reason`, `present` and `add` of `engine/src/core/plan/scope_reasons.rs`: a reason is
 reported once, unless the reports of the spot that were made before have it. -/
@@ -38,17 +39,6 @@ theorem forall₂_natRep_map {p : List Usize} {ns : List Nat} (h : List.Forall�
   induction h with
   | nil => rfl
   | cons hr _ ih => simp [hr.1, ih]
-
-theorem usize_val_inj_list {p q : List Usize} (h : p.map (fun u => u.val) = q.map (fun u => u.val)) :
-    p = q := by
-  induction p generalizing q with
-  | nil => cases q <;> simp_all
-  | cons a p ih =>
-    cases q with
-    | nil => simp at h
-    | cons b q =>
-      simp only [List.map_cons, List.cons.injEq] at h
-      rw [UScalar.eq_of_val_eq h.1, ih h.2]
 
 theorem same_path_loop_spec (p q : Slice Usize) (hl : p.val.length = q.val.length) (i0 : Usize)
     (hi : i0.val ≤ p.val.length) :
@@ -90,7 +80,7 @@ theorem same_path_spec (p q : Slice Usize) (ns ms : List Nat)
   have hiff : ns = ms ↔ p.val = q.val := by
     rw [hns, hms]
     constructor
-    · exact usize_val_inj_list
+    · exact Lemma.Link.rr_ids_inj
     · intro h; rw [h]
   unfold plan.scope_reasons.same_path
   by_cases hlen : p.val.length = q.val.length
@@ -236,11 +226,11 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
   by_cases hh : holds = true
   · simp only [hh, ↓reduceIte]
     have hle : start.val ≤ (alloc.vec.Vec.deref out).val.length := by
-      rw [scopeA_deref_val, hout, hs]; simp
+      rw [Lemma.Proofs.deref_val, hout, hs]; simp
     have hall : ∀ j, start.val ≤ j → ∀ r, (alloc.vec.Vec.deref out).val[j]? = some r →
         ∃ x, IsPathReason x ∧ ReasonRep r.reason x := by
       intro j hj r hr
-      rw [scopeA_deref_val, hout] at hr
+      rw [Lemma.Proofs.deref_val, hout] at hr
       rw [List.getElem?_append_right (by omega)] at hr
       obtain ⟨-, -, -, c, hc, hrep⟩ := hnew0.2.1 r (List.mem_of_getElem? hr)
       exact ⟨c, hnew0.1 c hc, hrep⟩
@@ -249,13 +239,13 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
       rw [hb]
       constructor
       · rintro ⟨j, hj, r', hr', hrep⟩
-        rw [scopeA_deref_val, hout] at hr'
+        rw [Lemma.Proofs.deref_val, hout] at hr'
         rw [List.getElem?_append_right (by omega)] at hr'
         exact ⟨r', List.mem_of_getElem? hr', hrep⟩
       · rintro ⟨r', hr', hrep⟩
         obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hr'
         refine ⟨out0.length + i, by omega, r', ?_, hrep⟩
-        rw [scopeA_deref_val, hout]
+        rw [Lemma.Proofs.deref_val, hout]
         rw [List.getElem?_append_right (by omega)]
         simpa using hi
     cases hbb : b

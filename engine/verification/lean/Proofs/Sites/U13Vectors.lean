@@ -1,5 +1,6 @@
 module
 public import Proofs.Sites.U12Dense
+public import Proofs.CommonRust
 
 /-! The last loops of `graph::unit_vectors`: the dimension of the measure of each unit (`dims`,
 `dims_loop_spec`), the dimension of the member (`target`, `target_loop_spec`), the measures that
@@ -13,14 +14,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link Lemma.Pro
 namespace Lemma.Link.RoomUnit
 
 open Lemma.Link.Meas Lemma.Link.QueryHnf Lemma.Link.HeapSpec Lemma.Ir.Hnf
-
-theorem room_usize_max (h : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  simp [Usize.max, Usize.numBits, Platform64] at *
-  rw [h]
-  norm_num
-
-theorem program_eta (p : ir.program.Program) :
-    ir.program.Program.mk p.exprs p.definitions p.measures p.root = p := rfl
 
 /-! ## `dims` -/
 
@@ -133,16 +126,9 @@ def CInvWithin (bound : Nat) (L : List Nat) (cols : List Usize) : Prop :=
 
 abbrev CInv := CInvWithin nameLimit
 
-theorem nodup_bound_length {l : List Nat} (hn : l.Nodup) {n : Nat} (hb : ∀ x ∈ l, x < n) :
-    l.length ≤ n := by
-  rw [← List.toFinset_card_of_nodup hn]
-  calc l.toFinset.card ≤ (Finset.range n).card :=
-        Finset.card_le_card (fun x hx => by simpa using hb x (List.mem_toFinset.mp hx))
-    _ = n := Finset.card_range n
-
 theorem cinv_length {bound : Nat} {L : List Nat} {cols : List Usize} (h : CInvWithin bound L cols) :
     cols.length ≤ bound := by
-  have := nodup_bound_length h.2.1 (n := bound) (by
+  have := Lemma.Link.WorldEnsure.nodup_lt_length h.2.1 (n := bound) (by
     intro x hx
     obtain ⟨c, hc, rfl⟩ := List.mem_map.mp hx
     exact h.2.2 c hc)

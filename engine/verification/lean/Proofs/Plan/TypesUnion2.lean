@@ -188,7 +188,7 @@ theorem TypesUnionSets_proof : TypesUnionSets := by
       have := Finset.card_le_card hsub
       rw [List.toFinset_card_of_nodup hnd] at this
       omega)
-  obtain ⟨v, hv, hinv⟩ := Tt_ok_of_spec hloop
+  obtain ⟨v, hv, hinv⟩ := Lemma.Proofs.spec_imp_exists hloop
   refine ⟨v, hv, ?_⟩
   rw [hda, hdb] at hinv
   have hlen : (alloc.vec.Vec.deref a).val.length = (ids a).length := by simp [ids, alloc.vec.Vec.deref]

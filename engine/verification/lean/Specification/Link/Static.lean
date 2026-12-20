@@ -48,14 +48,18 @@ def ids (v : alloc.vec.Vec Usize) : List Nat := v.val.map (·.val)
 def SetRep (v : alloc.vec.Vec Usize) (s : Finset Nat) : Prop :=
   (ids v).Pairwise (· < ·) ∧ (∀ x ∈ ids v, x < nameLimit) ∧ s = (ids v).toFinset
 
+/-- The indices for the parts of an expression and for the binders around it: a sixteenth of those of
+the machine, since a place makes a cell for each of them. -/
+def partRoom : Nat := wordLimit / 16
+
 /-- The measures of a dimension are below this: below the limit of names and within a 128th of the
 indices. On a 64-bit machine it is the limit of names. A run stops before its first step when the
 program has more measures (`storage::measures_room`), so two dimensions merge in one vector. -/
-def measureLimit : Nat := min nameLimit (Usize.max / 128 + 1)
+def measureLimit : Nat := min nameLimit (measuresRoom + 1)
 
 theorem measureLimit_le : measureLimit ≤ nameLimit := Nat.min_le_left _ _
 
-theorem lt_measureLimit {n : Nat} (h : n < nameLimit) (hr : n ≤ Usize.max / 128) :
+theorem lt_measureLimit {n : Nat} (h : n < nameLimit) (hr : n ≤ measuresRoom) :
     n < measureLimit := by
   unfold measureLimit
   omega

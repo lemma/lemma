@@ -118,7 +118,7 @@ theorem Abs.done {c : Ctx} {E es0 es : List Entry} {π0 p : Place} {ps : List Pl
   · obtain ⟨new, hnew⟩ := h.ext
     exact ⟨new ++ [⟨p, o, rs⟩], by rw [hnew, List.append_assoc]⟩
   · intro a ha
-    apply ofEntries_none_of
+    apply Lemma.Link.Lists.ofEntries_none
     intro x hx
     rcases List.mem_append.mp hx with hx | hx
     · exact ofEntries_none h.ans.1 (h.nostack a (List.mem_cons_of_mem _ ha)) x hx
@@ -181,7 +181,7 @@ theorem Abs.need {c : Ctx} {E es0 es : List Entry} {π0 p q : Place} {ps : List 
     ∃ j, j < i0 ∧ Abs c E es0 es π0 (q :: p :: ps) (j :: i0 :: is) := by
   obtain ⟨ep, hep, hpp⟩ := h.onref.head
   have hle := ofEntries_le_ref hdet h.ans hE h.sub
-  have hstep := step_of_answer hE hep
+  have hstep := step_full hE hep
   rw [hpp] at hstep
   have hin := hf _ hle _ _ hstep
   obtain ⟨j, eq, hj, hjq, hqq⟩ := read_earlier hE hep hin

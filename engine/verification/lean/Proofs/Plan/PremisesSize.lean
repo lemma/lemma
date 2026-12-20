@@ -18,7 +18,7 @@ theorem PremNumber_inv {nodes : List ir.program.Node} {i : Nat} {q : ℚ}
 theorem PremLiteralPositive_spec {rp : ir.program.Program} (e : Usize) (x : Expr)
     (he : ExprRep rp.exprs.nodes.val e.val x) :
     plan.premises.literal_positive rp e ⦃ r => r = true ↔ ∀ q, x = .number q → 0 < q ⦄ := by
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep he
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node he
   have hnb := (PremIndex_of_getElem? hn0).1
   unfold plan.premises.literal_positive
   step as ⟨n, hn⟩

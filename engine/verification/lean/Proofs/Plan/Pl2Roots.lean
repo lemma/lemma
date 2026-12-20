@@ -312,10 +312,4 @@ theorem roots_budget_spec (rp : ir.program.Program) (ra : ir.annotations.Annotat
   rw [rootsOf_eq]
   simpa using hres
 
-theorem roots_of_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
-    (A : Annotations) (hin : PlanInputs rp ra P A) (d : Usize) (dl : Nat) (D : Definition)
-    (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) :
-    plan.occurrences.roots_of rp ra d ⦃ r => List.Forall₂ (RootEntryRep rp ra) r.val (D.rootsOf A dl) ⦄ :=
-  roots_budget_spec rp ra P A hin.budget d dl D hd hD
-
 end Lemma.Link

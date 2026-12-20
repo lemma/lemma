@@ -64,23 +64,6 @@ theorem approximate_out {S : Nat → Prop} {δ : Precision} {k : ℚ → Sc} {op
   unfold approximate at hv
   split_ifs at hv <;> exact exact_out (by simp) hv
 
-theorem powered_out {S : Nat → Prop} {δ : Precision} {a : ℚ} {d : Dimension} {n : ℚ}
-    (hd : ∀ m, d m ≠ 0 → S m) {v : Value} (hr : powered δ a d n = some (.ok v)) : Out S v := by
-  unfold powered at hr
-  by_cases h0 : d = 0
-  · simp only [h0, ↓reduceIte, Option.some.injEq] at hr
-    exact approximate_out hr
-  · simp only [h0, ↓reduceIte] at hr
-    by_cases h1 : ∃ m : Int, (m : ℚ) = n
-    · simp only [h1, ↓reduceDIte] at hr
-      by_cases h2 : a = 0 ∧ h1.choose < 0
-      · simp [h2] at hr
-      · simp only [h2, ↓reduceIte, Option.some.injEq] at hr
-        refine exact_out ?_ hr
-        intro m hm
-        exact hd m (fun h => hm (by simp [h]))
-    · simp [h1] at hr
-
 /-- A result that holds no measure that the views do not hold: a value, or the step of a violation. -/
 def ResOut (S : Nat → Prop) (r : Res) : Prop :=
   (∀ v, r = .ok v → Out S v) ∧ (∀ w, r = .error (.stepNotPositive w) → Out S w)

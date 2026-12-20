@@ -239,7 +239,11 @@ fn assert_depth_policy(code: &str) {
         parsing::{parse, source::SourceType},
         ParseError, ResourceLimits,
     };
+    let limits = ResourceLimits {
+        max_expression_depth: 7,
+        ..ResourceLimits::representation()
+    };
     assert!(
-        matches!(parse(code, SourceType::Volatile, &ResourceLimits::default()), Err(ParseError::ResourceLimitExceeded {limit_name, ..}) if limit_name == "max_expression_depth")
+        matches!(parse(code, SourceType::Volatile, &limits), Err(ParseError::ResourceLimitExceeded {limit_name, ..}) if limit_name == "max_expression_depth")
     );
 }

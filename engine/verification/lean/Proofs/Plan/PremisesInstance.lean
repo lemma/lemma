@@ -70,7 +70,7 @@ theorem PremInstanceGiven_spec {rp : ir.program.Program} {ra : ir.annotations.An
   step as ⟨m1, hm1⟩
   have e3 : m1 = m0 := by rw [hm1, hm0]
   subst e3
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
   have hnb := (PremIndex_of_getElem? hn0).1
   step as ⟨n, hn⟩
   have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2

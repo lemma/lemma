@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.RankingPath
+public import Proofs.CommonRust
 
 /-! What a child of a position keeps of it: the shape of the evidence, the well formedness of the
 scope, and the bound. -/
@@ -12,7 +13,7 @@ open Lemma.Ir Lemma.Ir.Typing Lemma.Proofs
 
 theorem rk_fits_part {t : Ann} {e : Expr} (h : Ann.Fits t e) {i : Nat} {e' : Expr} {a' : Ann}
     (he : e.parts[i]? = some e') (ha : t.parts[i]? = some a') : Ann.Fits a' e' := by
-  obtain ⟨hl, hz⟩ := rkB_fits_parts h
+  obtain ⟨hl, hz⟩ := Lemma.Ir.fits_parts h
   have hmem : (a', e') ∈ t.parts.zip e.parts :=
     List.mem_of_getElem? (List.getElem?_zip_eq_some.mpr ⟨ha, he⟩)
   exact hz _ hmem
@@ -20,14 +21,6 @@ theorem rk_fits_part {t : Ann} {e : Expr} (h : Ann.Fits t e) {i : Nat} {e' : Exp
 theorem leastElemOf_wf {P : Program} {Γ : Scope} {l : Expr} {E : Elem} (hΓ : Scope.WF P Γ)
     (h : leastElemOf P Γ l = some E) : Scope.WF P (Γ.push (.elem E)) :=
   scopeWF_push hΓ (Typed.wf (leastElemOf_spec h).1 hΓ)
-
-/-- The part of a tree of the shape of an expression at the index of a part of the expression. -/
-theorem rk_fits_part_exists {t : Ann} {e : Expr} (h : Ann.Fits t e) {i : Nat} {e' : Expr}
-    (he : e.parts[i]? = some e') : ∃ t', t.parts[i]? = some t' ∧ Ann.Fits t' e' := by
-  have hl := (rkB_fits_parts h).1
-  have hi : i < e.parts.length := (List.getElem?_eq_some_iff.mp he).1
-  obtain ⟨t', ht'⟩ : ∃ t', t.parts[i]? = some t' := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-  exact ⟨t', ht', rk_fits_part h he ht'⟩
 
 /-- A child of a position has a smaller tree of the shape, and keeps the shape and the scope. -/
 theorem rkKid_inv {P : Program} {p q : RPos} {i : Nat} (hΓ : Scope.WF P p.Γ)
@@ -44,7 +37,7 @@ theorem rkKid_inv {P : Program} {p q : RPos} {i : Nat} (hΓ : Scope.WF P p.Γ)
   · rw [hpe, hpa] at h; simp at h
   rw [hpe, hpa] at h
   simp only at h
-  obtain ⟨t', hpt, hfit'⟩ := rk_fits_part_exists hf hpe
+  obtain ⟨t', hpt, hfit'⟩ := fits_idx hf hpe
   have hgd : t.parts.getD i default = t' := by simp [List.getD_eq_getElem?_getD, hpt]
   have hsz := rk_child_size_le (List.mem_of_getElem? hpt)
   rcases hb : e.bodyOp? with _ | ⟨l, b⟩

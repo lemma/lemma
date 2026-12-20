@@ -187,7 +187,7 @@ theorem eval_query_world_World_push_needs {h : eval.heap.Heap} (hw : Held C ctx 
   refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v0 h0 => ?_
   refine post_bind (Aeneas_Std_alloc_vec_Vec_extend_from_slice _ _) fun all hall => ?_
   have hlen : all.val.length = wd.wanted.val.length + 1 := by
-    rw [hall, h0, vec_deref]; simp; omega
+    rw [hall, h0, Lemma.Proofs.deref_val]; simp; omega
   rw [← hlen]
   unfold eval.query.world.World.push_needs_loop
   refine post_loop (fun x => x.2.val ≤ all.val.length ∧
@@ -231,7 +231,7 @@ theorem ElemsOk.all {A : Annotations} {ws : eval.query.ways.Ways} {r : eval.quer
   obtain ⟨-, ⟨ts, h1, h2⟩, -⟩ := hr
   intro t ht
   obtain ⟨k, hk⟩ := List.getElem?_of_mem ht
-  obtain ⟨i, hi, hr⟩ := Lists.forall₂_getElem?_right h2 hk
+  obtain ⟨i, hi, hr⟩ := Lemma.Link.forall₂_getElem?' h2 hk
   have hi := List.mem_of_getElem? hi
   rw [← h1.1] at hi
   obtain ⟨j, hj, rfl⟩ := List.mem_map.mp hi

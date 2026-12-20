@@ -59,10 +59,6 @@ theorem witness_memo (c : Ctx) (A : Place → ARec) (m : Mode) (hm : m ≠ .valu
   choose M' hM' using key
   exact ⟨M', fun ρ hρ x hx => (hM' ρ).1 hρ x hx, fun ρ hρ x' hx' => (hM' ρ).2 hρ x' hx'⟩
 
-theorem mcov_sub {m : Mode} {M M' : Memo} {rs rs' : List Place} (h : MCov m M M' rs)
-    (hs : ∀ ρ ∈ rs', ρ ∈ rs) : MCov m M M' rs' :=
-  fun ρ hρ => h ρ (hs ρ hρ)
-
 /-! ## The classes -/
 
 theorem wcov_inst {j : Instance} {x' : Outcome} (h : WCov (.val (.inst j)) x') :
@@ -82,13 +78,13 @@ theorem wcov_inst {j : Instance} {x' : Outcome} (h : WCov (.val (.inst j)) x') :
 theorem wcov_val_right {x : Outcome} {v : Value} (h : WCov x (.val v)) : x = .val v := by
   cases h with
   | same => rfl
-  | present _ hp => exact absurd rfl (present_noValue hp v)
+  | present _ hp => exact absurd rfl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v)
   | final _ _ ho => exact absurd rfl (ho v)
 
 theorem wcov_noValue {x x' : Outcome} (h : WCov x x') (hx : x.NoValue) : x'.NoValue := by
   cases h with
   | same => exact hx
-  | present _ hp => exact present_noValue hp
+  | present _ hp => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp
   | final _ _ ho => exact ho
 
 theorem wcov_present {x x' : Outcome} (h : WCov x x') (hx : x.HasPresent) : x'.HasPresent := by
@@ -112,7 +108,7 @@ theorem wcov_isBool {x x' : Outcome} (h : WCov x x')
     rw [h1]
     cases h with
     | same => exact h1.symm
-    | present _ hp => exact (noValue_isBool (present_noValue hp) b).symm
+    | present _ hp => exact (noValue_isBool (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp) b).symm
     | final _ _ ho => exact (noValue_isBool ho b).symm
 
 theorem noValue_notVal {o : Outcome} (h : o.NoValue) : ¬ o.IsVal = true := by
@@ -186,12 +182,6 @@ theorem f2_isVal {os os' : List Outcome} (hc : List.Forall₂ WCov os os')
     cases x' with
     | val v => rw [wcov_val_right hh, ih h2]
     | violation => simp [Outcome.IsVal] at h1
-
-theorem f2_notVal {os os' : List Outcome} (hc : List.Forall₂ WCov os os')
-    (h : ¬ os.all Outcome.IsVal = true) : ¬ os'.all Outcome.IsVal = true := by
-  intro h'
-  rw [f2_isVal hc h'] at h
-  exact h h'
 
 /-- **Strict operators** keep the class, when the operation gives rigid values or lists. -/
 theorem strict_cov {os os' : List Outcome} (hc : List.Forall₂ WCov os os')

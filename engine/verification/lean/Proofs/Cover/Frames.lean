@@ -29,12 +29,6 @@ theorem apply_lt {P : Program} {A : Annotations} (hsc : Scoped P A) {d : Nat} {D
     rw [hf]
   exact P.dnum_lt_of_mem hsc happ
 
-/-- An occurrence is an application of the definition `d`. -/
-def isApplyOf (d : Nat) (o : Expr × Bool × Ann) : Bool :=
-  match o.1 with
-  | .apply f _ _ => f = d
-  | _ => false
-
 end BoundProof
 
 end Lemma.Ir

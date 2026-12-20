@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryFiniteReadsBase
+public import Proofs.Common
 
 /-! The rule of a good place other than a `given`: the places it
 reads are its parts, the member of an instance that a part below it may be, the unit sizes of such
@@ -40,11 +41,6 @@ theorem finB_partsOnly {Φ : Frame} {e : Expr}
   rintro ρ ⟨M, rs, o, h, -, hρ⟩
   exact hsub M rs o h ρ hρ
 
-theorem finB_gets_parts {Φ : Frame} {es : List Expr} {ρ : Place}
-    (h : ρ ∈ es.map fun e => (⟨Φ, e⟩ : Place)) : ∃ p ∈ es, ρ = ⟨Φ, p⟩ := by
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
-  exact ⟨p, hp, rfl⟩
-
 /-- The rule of a place that is no `given`, projection, pick, `unique` or `index` is its `Step`. -/
 theorem finB_step_or {M : Memo} {Φ : Frame} {e : Expr} {rs : List Place} {o : Outcome}
     (h : AStep w M ⟨Φ, e⟩ rs o) (hg : ∀ l fb, e ≠ .given l fb)
@@ -79,9 +75,9 @@ theorem finB_reads_simple {Φ : Frame} {e : Expr}
   all_goals cases hs
   all_goals first
     | (simp at hρ; done)
-    | exact finB_gets_parts hρ
+    | exact Lemma.Ir.mem_places hρ
     | (rename_i hJ _
-       exact finB_gets_parts (finB_junction_sub hJ ρ hρ))
+       exact Lemma.Ir.mem_places (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ ρ hρ))
     | (rename_i hC
        obtain ⟨p, hp, rfl⟩ := finB_chooses_sub hC ρ hρ
        refine ⟨p, ?_, rfl⟩
@@ -115,7 +111,7 @@ theorem finB_reads_binder {Φ : Frame} {k : Nat} : (finBReads w ⟨Φ, .binder k
   have hs := finB_step_or h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
   cases hs with
   | binder ht hF =>
-    rw [finB_forces_reads hF] at hρ
+    rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
     exact Set.mem_biUnion ⟨_, ht, rfl⟩ hρ
 
 theorem finB_reads_sizeOf {Φ : Frame} {m u : Nat} : (finBReads w ⟨Φ, .sizeOf m u⟩).Finite := by

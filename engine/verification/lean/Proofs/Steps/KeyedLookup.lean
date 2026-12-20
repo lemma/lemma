@@ -293,7 +293,7 @@ theorem kd_spans_conflict {a b : List Value} {sl : List Sc} {p : Nat} {la ha lb 
   · by_cases hkp : k = p
     · subst hkp
       rw [List.getElem_set_self, kd_partMatches_shape, hsb]
-      exact ⟨Or.inr (kd_sc_cmp_self lb), (kd_shape_span hsb).1⟩
+      exact ⟨Or.inr (Lemma.Ir.Sc.cmp_self lb), (kd_shape_span hsb).1⟩
     · rw [List.getElem_set_ne (Ne.symm hkp)]
       have hka : kdSpanAt a k = false := by
         cases h : kdSpanAt a k
@@ -757,7 +757,7 @@ theorem kd_match_in_chain_spec (heap : eval.heap.Heap) {nodes : List ir.program.
             step as ⟨v2, hv2⟩
             have hmv : (alloc.vec.Vec.deref v2).val.map (·.val) =
                 (kdGs index.groups.val).getD g.val [] := by
-              rw [s1_deref_val]
+              rw [deref_val]
               simp [kdGs, hv2, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgl]
             obtain ⟨hA, -⟩ := hgroup g.val hgL (alloc.vec.Vec.deref v2) hmv
             apply spec_mono (hA h0)
@@ -770,7 +770,7 @@ theorem kd_match_in_chain_spec (heap : eval.heap.Heap) {nodes : List ir.program.
             step as ⟨v2, hv2⟩
             have hmv : (alloc.vec.Vec.deref v2).val.map (·.val) =
                 (kdGs index.groups.val).getD g.val [] := by
-              rw [s1_deref_val]
+              rw [deref_val]
               simp [kdGs, hv2, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgl]
             obtain ⟨-, hB⟩ := hgroup g.val hgL (alloc.vec.Vec.deref v2) hmv
             step as ⟨i1, hi1⟩
@@ -1111,7 +1111,7 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (frame : Usize) (Φ : Frame) (vs : Slice Usize) (xs : List Value)
     (hpe : PureEnv ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hxl : xs.length ≤ Usize.max / 8)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hxl : xs.length ≤ heapRoom)
     (hD : ∀ rows vs', xs = .keyed rows :: vs' → Distinct rows)
     (hlast : ∀ rows vs', xs = .keyed rows :: vs' → ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2) :
     eval.keyed.lookup_out ctx heap frame vs ⦃ r =>
@@ -1239,7 +1239,7 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
           obtain rfl := Result.ok_injective hws'
           have hr1 : RowsRep ctx.program.exprs.nodes.val heap (ws.val.map (·.val)) rs.val rl := by
             rw [hrsv, hwsv]; exact hr
-          have hsmall : rs.val.length ≤ Usize.max / 64 := by
+          have hsmall : rs.val.length ≤ stepRoom := by
             have := hsm _ (List.mem_of_getElem? h)
             simp only [CellSmall] at this
             rw [hrsv, HeapSpec.spanOf_length hs]
@@ -1253,7 +1253,7 @@ theorem kd_lookup_out_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
           obtain rfl := Result.ok_injective hL'
           have hsc := kd_mapM_scOf ht
           step with kd_find_row_spec heap rs ws rl hr1 ki hidx keys xs' hkv
-            (alloc.vec.Vec.deref ks) t (by simpa [s1_deref_val] using hks) hsc hDl
+            (alloc.vec.Vec.deref ks) t (by simpa [deref_val] using hks) hsc hDl
             as ⟨found, hf1, hf2⟩
           simp only [lookupOut, ht, Option.map_some]
           cases found with

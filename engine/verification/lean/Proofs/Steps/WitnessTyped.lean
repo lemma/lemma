@@ -1,7 +1,9 @@
 module
 public import Proofs.Steps.RigidStep
 public import Proofs.QueryAbsStepSim
-public import Proofs.QueryOutcomeProgressScope
+public import Proofs.TypeSound.Defs
+public import Specification.Ir.QueryWorld
+public import Proofs.Query.RustSearch
 
 /-! In a world of a plan (`Hyp`: the widening world
 and the accepting world), a memo of witnesses of
@@ -22,31 +24,6 @@ namespace Lemma.Ir.QueryDepthW.TS
 open Classical QueryTwo AbsStep
 
 variable {A : Annotations}
-
-/-- A witness with a `present` source is a witness of `top`. -/
-theorem witness_top_of_present {c : Ctx} {ρ : Place} {a : ARep} {m : Mode} {o : Outcome}
-    (ho : o ∈ witnesses c ρ a m) (hp : o.HasPresent) : ∃ p, a = .top p := by
-  have hval : ∀ p, o ∈ partOuts p → False := fun p h => by
-    obtain ⟨v, rfl, -⟩ := partOuts_cases h
-    exact Decide.present_noValue hp v rfl
-  rcases a with p | r | ⟨f, p⟩
-  · exact ⟨p, rfl⟩
-  · exfalso
-    have : o = .val r := by cases m <;> simpa [witnesses] using ho
-    exact Decide.present_noValue hp r this
-  · exfalso
-    cases m with
-    | values => exact hval p ho
-    | pass | cond =>
-      simp only [witnesses, List.mem_append] at ho
-      rcases ho with ho | ho
-      · cases f with
-        | false => simp at ho
-        | true =>
-          simp only [↓reduceIte, List.mem_singleton] at ho
-          subst ho
-          exact finalWitness_notPresent c ρ hp
-      · exact hval p ho
 
 /-- A boolean is typed at a place that every scope of the place types boolean. -/
 theorem outAll_bool_scoped {w : Late.World} {π : Place} {x : Bool}
@@ -79,7 +56,7 @@ theorem witness_typed {w : Late.World} (F : Family.FamWorld w A) {ρ : Place} {a
     obtain ⟨v', hv', hk⟩ := partOuts_cases hv
     cases hv'
     rcases hk with ⟨j, rfl, -⟩ | hl | ho'
-    · exact rigid_not_inst hr j rfl
+    · exact Lemma.Ir.Value.Rigid.ne_inst hr j rfl
     · exact Decide.listLike_not_rigid (h.listsLike v (by rw [hrep]; exact hl)) hr
     · exact (h.otherKind v (by rw [hrep]; exact ho')).1 hr
   rw [hrep] at ho
@@ -115,23 +92,6 @@ theorem memoTyW_witnesses {w : Late.World} (F : Family.FamWorld w A) (c' : Ctx)
   have hρ := hdom ρ _ hv
   exact witness_typed F (hA ρ hρ) (hg ρ hρ) c' m (fun hm => hcond hm ρ hρ) (hW ρ hρ _ hv)
 
-/-- **The memo of witnesses is typed when the places read in the mode `cond` are conditions**: a
-place read that may have a `present` source is typed boolean in one of its scopes; then every scope
-of it types it boolean (`ScopeSkel.place_boolean`), which discharges `hcond` of
-`memoTyW_witnesses`. -/
-theorem memoTyW_witnesses_of_place {w : Late.World} (F : Family.FamWorld w A) (c' : Ctx)
-    {R : Place → ARec} {m : Mode} {rs : List Place} {M : Memo}
-    (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ)
-    (hcond : m = .cond → ∀ ρ ∈ rs, Late.MayBePresent w ρ →
-      ∃ d0 Γ0 a0, PlaceTyW w.ctx.prog A ρ d0 Γ0 a0 ∧
-        Typed w.ctx.prog Γ0 ρ.expr (.elem .boolean)) :
-    MemoTyW w.ctx.prog A M :=
-  memoTyW_witnesses F c' hW hdom hA hg fun hm ρ hρ hp => by
-    obtain ⟨d0, Γ0, a0, h0, t0⟩ := hcond hm ρ hρ hp
-    obtain ⟨-, hF⟩ := (hg ρ hρ).1
-    exact ScopeSkel.place_boolean hF h0 t0
-
 /-- **The memo of witnesses of a search not in the mode `cond` is typed**: `search` of `astep.rs`
 reads in the mode `cond` only for `choose`, `and` and `or`, at whose places no field of `StepSide`
 reads a type; every other search (`Mode::Pass`, `Mode::Values`) has a typed memo. -/
@@ -160,9 +120,9 @@ theorem litMemo_witnesses {w : Late.World} (c' : Ctx) {R : Place → ARec} {m : 
     exfalso
     cases hcov with
     | present _ hp =>
-      obtain ⟨p, hrep⟩ := witness_top_of_present ho hp
+      obtain ⟨p, hrep⟩ := Lemma.Ir.AbsStep.witness_present_top ho hp
       obtain ⟨y, hy, hyp⟩ := hR.top.mp ⟨p, hrep⟩
-      exact Decide.present_noValue hyp _ (mayOut_number hy rfl)
+      exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hyp _ (mayOut_number hy rfl)
     | final hx' => exact hx' _ rfl
 
 end Lemma.Ir.QueryDepthW.TS

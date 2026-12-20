@@ -29,7 +29,7 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨o, ho, hoi⟩ := PremSpec_ok (PremFindMember_spec rd rm.about)
+  obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (PremFindMember_spec rd rm.about)
   rw [ho]
   simp only [Std.bind_ok]
   have hFM := PremFindMember_lean E.hdr rm.about m.about E.hmr.2.2.1.1
@@ -46,13 +46,13 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     plan.reports.Reason.AboutMissing .aboutMissing trivial false (hF _ (by simp) (by simp))
     (by simp) (by omega)) ?_
   intro out1 hacc1
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep E.hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
   have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
     rw [← PremGiven_of_rep E.hmr.2.2.2]
     constructor
     · rintro ⟨u, f, rfl⟩; exact ⟨u, f, hn0⟩
     · rintro ⟨u, f, h1⟩; rw [hn0] at h1; exact ⟨u, f, Option.some.inj h1⟩
-  obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok (PremIsGiven_spec rp rm.expr n0 hn0)
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (PremIsGiven_spec rp rm.expr n0 hn0)
   rw [hb1]
   simp only [Std.bind_ok]
   have hl1 := hacc1.length

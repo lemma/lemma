@@ -182,7 +182,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd
           have e1 := Lists.placesFun hd.1 hdone.1
           have e2 := Lists.outcomeFun hd.2 hdone.2
@@ -218,7 +218,7 @@ theorem s1_stepAt_binder {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hq⟩, by omega⟩
+          exact ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, hq⟩, by omega⟩
         · intro M' rs'' o'' hext hs _
           cases hs with
           | binder ht hfM =>

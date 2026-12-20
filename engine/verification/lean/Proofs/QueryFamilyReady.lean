@@ -3,11 +3,8 @@ public import Proofs.QueryFamilyElems
 public import Proofs.QuerySimGiven3
 
 /-! A ready element of a good
-place is rigid or an instance, so it is consumed only through its forced value.
-
-- `fam_ready_kind`: `ElemFrom ρ (.ready x)` at a good `ρ` gives `x.Rigid ∨ ∃ r, x = .inst r`.
-- `element_ready_rigid`: `MayOut.element` of a ready rigid element is `MayOut.unknown`.
-- `pick_ready_rigid`: `MayOut.pick` of a ready rigid element is `MayOut.pickFree`. -/
+place is rigid or an instance (`fam_ready_kind`: `ElemFrom ρ (.ready x)` at a good `ρ` gives
+`x.Rigid ∨ ∃ r, x = .inst r`), so it is consumed only through its forced value. -/
 
 @[expose] public section
 
@@ -57,26 +54,6 @@ theorem fam_ready_kind (F : FamWorld w A) {ρ : Place} (hg : Late.GoodP w A ρ) 
         cases hv with
         | scalar ho => exact Or.inl (TS.ofElem_rigid _ _ ho)
         | inst => exact Or.inr ⟨_, rfl⟩
-
-/-- `MayOut.element` of a ready rigid element gives what `MayOut.unknown` gives. -/
-theorem element_ready_rigid {Φ : Frame} {k : Nat} {l : Expr} {Ψ : Frame} {op : Expr} {x : Value}
-    {o : Outcome} (hk : Φ.bound[k]? = some ((.pending l Ψ, 0), op)) (hx : x.Rigid)
-    (ho : Late.ForceOut w (.ready x) o) :
-    Place.IsElement ⟨Φ, .binder k⟩ ∧ ∀ v, o = .val v → v.Rigid := by
-  refine ⟨⟨k, rfl, ?_⟩, ?_⟩
-  · simp [Frame.positions, List.getElem?_map, hk]
-  · cases ho
-    intro v hv
-    cases hv
-    exact hx
-
-/-- `MayOut.pick` of a ready rigid element gives what `MayOut.pickFree` gives. -/
-theorem pick_ready_rigid {x : Value} {o : Outcome} (hx : x.Rigid) (ho : Late.ForceOut w (.ready x) o) :
-    ∀ v, o = .val v → v.Rigid := by
-  cases ho
-  intro v hv
-  cases hv
-  exact hx
 
 end Family
 

@@ -95,25 +95,8 @@ theorem ids_of_eq_ok_iff (sl : Slice Usize) :
     heap.ids_of s = ok sl ↔ SpanIn heap.ids.val s ∧ sl.val = spanOf heap.ids.val s :=
   range_of_eq_ok_iff _ _ _
 
-theorem words_of_eq_ok_iff (sl : Slice U32) :
-    heap.words_of s = ok sl ↔ SpanIn heap.words.val s ∧ sl.val = spanOf heap.words.val s :=
-  range_of_eq_ok_iff _ _ _
-
-theorem dims_of_eq_ok_iff (sl : Slice (Usize × I64)) :
-    heap.dims_of s = ok sl ↔ SpanIn heap.dims.val s ∧ sl.val = spanOf heap.dims.val s :=
-  range_of_eq_ok_iff _ _ _
-
 theorem rows_of_eq_ok_iff (sl : Slice eval.heap.Row) :
     heap.rows_of s = ok sl ↔ SpanIn heap.rows.val s ∧ sl.val = spanOf heap.rows.val s :=
-  range_of_eq_ok_iff _ _ _
-
-theorem args_of_eq_ok_iff (sl : Slice eval.heap.Arg) :
-    heap.args_of s = ok sl ↔ SpanIn heap.args.val s ∧ sl.val = spanOf heap.args.val s :=
-  range_of_eq_ok_iff _ _ _
-
-theorem enclosings_of_eq_ok_iff (sl : Slice eval.heap.Enclosing) :
-    heap.enclosings_of s = ok sl ↔
-      SpanIn heap.enclosings.val s ∧ sl.val = spanOf heap.enclosings.val s :=
   range_of_eq_ok_iff _ _ _
 
 end Accessors
@@ -304,14 +287,14 @@ macro_rules
     | with_reducible exact s1_same_option _ _
     | with_reducible exact s1_same_bind _ _
     | with_reducible exact s1_same_number _ _
-    | with_reducible exact s1_same_ty _ _
+    | with_reducible exact Lemma.Link.Tt_same_ty _ _
     | with_reducible exact s1_same_op _ _
-    | with_reducible exact slice_step (s1_same_ids _ _)
+    | with_reducible exact slice_step (Lemma.Link.Tt_same_ids _ _)
     | with_reducible exact slice_step (s1_same_words _ _)
     | with_reducible exact slice_step (s1_same_rows _ _)
     | with_reducible exact slice_step (s1_same_args _ _)
     | with_reducible exact slice_step (s1_same_enclosing _ _)
-    | with_reducible exact slice_step (s1_same_dimension _ _))
+    | with_reducible exact slice_step (Lemma.Link.Tt_same_dimension_eq _ _))
 
 theorem same_measure_spec (a b : eval.heap.MeasDraft) :
     eval.heap.same_measure a b ⦃ r => r = true ↔ a = b ⦄ := by
@@ -569,9 +552,6 @@ def spanSlice {α : Type} (xs : List (alloc.vec.Vec α)) (s : eval.heap.Span) : 
 
 @[simp] theorem spanSlice_val {α : Type} (xs : List (alloc.vec.Vec α)) (s : eval.heap.Span) :
     (spanSlice xs s).val = spanOf xs s := Slice.from_val _ _
-
-theorem list_slice {α : Type} (l : List α) (h : l.length ≤ Usize.max) : (Slice.from l h).val = l :=
-  Slice.from_val _ _
 
 theorem numberSpans_iff (heap : eval.heap.Heap) (x : eval.heap.Number) :
     NumberSpans heap x ↔ ∃ y, NumberDraftOf heap x y := by

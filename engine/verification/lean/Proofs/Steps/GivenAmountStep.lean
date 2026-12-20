@@ -26,7 +26,7 @@ theorem am_prep (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       h1.cells.val.length + 3 < Usize.max ∧
       A.ks.take (i.val + 1) = A.ks.take i.val ++ [fli.1] ∧
       reads.val.length + (kp.reads.val.length + 1) + (A.ns.drop (i.val + 1)).sum ≤ A.ns.sum ∧
-      A.ns.sum ≤ Usize.max / 16 := by
+      A.ns.sum ≤ pathsRoom := by
   have hlt' : i.val < A.fs.val.length := by rw [hOk.len_eq]; exact hlt
   obtain ⟨f, fli, hf, hfl, hrep⟩ := ga_f2_get hOk.hF hlt'
   have hwf0 : WfHeap A.nodes A.heap0 := hOk.hE.2.1.2.2.1
@@ -103,13 +103,13 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     have hreadsLen : reads.val.length = rjP.length := hst.reads.length_eq
     have hroomR : reads.val.length + r1.val.length ≤ Usize.max := by omega
     have hosLen : os.val.length = i.val := by
-      rw [hst.os.length_eq, hst.paths.length_eq]
+      rw [hst.os.length_eq, pathsReadW_length hst.paths]
       simp only [List.length_take, AmIn.ks, List.length_map]
       omega
     have hroomO : os.val.length < Usize.max := by omega
     have hroomI : i.val + 1 ≤ Usize.max := by omega
-    obtain ⟨reads1', hr1', hv1⟩ := gv_spec_ok (ga_places_loop0 reads r1 hroomR)
-    obtain ⟨os1', hos1', hv2⟩ := ga_push os o hroomO
+    obtain ⟨reads1', hr1', hv1⟩ := s1_spec_exists (ga_places_loop0 reads r1 hroomR)
+    obtain ⟨os1', hos1', hv2⟩ := gv_push_ok os o hroomO
     obtain ⟨i2', hi2', hv3⟩ := ga_add_one i hroomI
     have e1 : reads1 = reads1' := Result.ok_injective (hr1.symm.trans hr1')
     have e2 : os1 = os1' := Result.ok_injective (hos1.symm.trans hos1')
@@ -202,13 +202,13 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     have hreadsLen : reads.val.length = rjP.length := hst.reads.length_eq
     have hroomR : reads.val.length + rs.val.length ≤ Usize.max := by omega
     have hosLen : os.val.length = i.val := by
-      rw [hst.os.length_eq, hst.paths.length_eq]
+      rw [hst.os.length_eq, pathsReadW_length hst.paths]
       simp only [List.length_take, AmIn.ks, List.length_map]
       omega
     have hroomO : os.val.length < Usize.max := by omega
     have hroomI : i.val + 1 ≤ Usize.max := by omega
-    obtain ⟨reads1, hr1, hv1⟩ := gv_spec_ok (ga_places_loop0 reads rs hroomR)
-    obtain ⟨os1, hos1, hv2⟩ := ga_push os o_r hroomO
+    obtain ⟨reads1, hr1, hv1⟩ := s1_spec_exists (ga_places_loop0 reads rs hroomR)
+    obtain ⟨os1, hos1, hv2⟩ := gv_push_ok os o_r hroomO
     obtain ⟨i2, hi2, hv3⟩ := ga_add_one i hroomI
     have hstate : AmState A heap1 reads1 os1 (i.val + 1) (rjP ++ r) (osP ++ [o]) := by
       refine ⟨by omega, (HeapSpec.heapExtends_trans hst.ext hext), hwf, hcs, ?_, ?_, ?_, hpaths',

@@ -84,63 +84,11 @@ theorem scopeA_fits_push {ra : ir.annotations.Annotations} (hw : WfAnnotations r
     · simp [hi]
     · simp [hi]
 
-/-- The item of the queue stands for an expression, its evidence and the number of nodes of its
-tree. -/
-def scopeA_ItemRep (nodes : List ir.program.Node) (ra : ir.annotations.Annotations)
-    (r : Usize × plan.AnnRef) (p : Expr × Ann × Nat) : Prop :=
-  ExprRep nodes r.1.val p.1 ∧ AnnRefRep ra r.2 p.2.1 ∧ scopeA_Cnt p.1 p.2.2
-
-theorem scopeA_items {nodes : List ir.program.Node} {ra : ir.annotations.Annotations} :
-    ∀ (vs : List Usize) (ps : List plan.AnnRef) (es : List Expr) (xs : List Ann) (ns : List Nat),
-      List.Forall₂ (fun (v : Usize) (e : Expr) => ExprRep nodes v.val e) vs es →
-      List.Forall₂ (AnnRefRep ra) ps xs → List.Forall₂ scopeA_Cnt es ns →
-      List.Forall₂ (scopeA_ItemRep nodes ra) (List.zip vs ps) (List.zip es (List.zip xs ns))
-  | _, _, _, _, _, .nil, _, _ => by simp
-  | _, _, _, _, _, .cons hv hvs, hp, hc => by
-    cases hp with
-    | nil => simp
-    | cons hp hps =>
-      cases hc with
-      | cons hc hcs =>
-        exact .cons ⟨hv, hp, hc⟩ (scopeA_items _ _ _ _ _ hvs hps hcs)
-
 theorem scopeA_fits_iff {x : Ann} {e : Expr} :
     Ann.Fits x e ↔ x.parts.length = e.parts.length ∧
       ∀ q ∈ x.parts.zip e.parts, Ann.Fits q.1 q.2 := by
   constructor
   · intro h; cases h with | node hl h => exact ⟨hl, h⟩
   · rintro ⟨hl, h⟩; exact .node hl h
-
-theorem scopeA_zip_map {es : List Expr} : ∀ {xs : List Ann} {ns : List Nat},
-    xs.length = es.length → ns.length = es.length →
-    xs.zip es = (es.zip (xs.zip ns)).map (fun p => (p.2.1, p.1)) := by
-  induction es with
-  | nil => intro xs ns ha hn; simp at ha hn; subst ha; simp
-  | cons e es ih =>
-    intro xs ns ha hn
-    cases xs with
-    | nil => simp at ha
-    | cons a xs =>
-      cases ns with
-      | nil => simp at hn
-      | cons n ns =>
-        simp only [List.length_cons, Nat.add_right_cancel_iff] at ha hn
-        simp [ih ha hn]
-
-theorem scopeA_zip_sum {es : List Expr} : ∀ {xs : List Ann} {ns : List Nat},
-    xs.length = es.length → ns.length = es.length →
-    ((es.zip (xs.zip ns)).map (fun p => p.2.2)).sum = ns.sum := by
-  induction es with
-  | nil => intro xs ns ha hn; simp at ha hn; subst ha hn; simp
-  | cons e es ih =>
-    intro xs ns ha hn
-    cases xs with
-    | nil => simp at ha
-    | cons a xs =>
-      cases ns with
-      | nil => simp at hn
-      | cons n ns =>
-        simp only [List.length_cons, Nat.add_right_cancel_iff] at ha hn
-        simp [ih ha hn]
 
 end Lemma.Link

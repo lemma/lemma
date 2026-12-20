@@ -21,7 +21,7 @@ def EWTailSpec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (place : eval.ou
     (ts' : List Thunk) (xs : List Value),
     List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts' →
     List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs →
-    ts'.length ≤ (Usize.max / 64) → xs.length = ts'.length → S xs →
+    ts'.length ≤ stepRoom → xs.length = ts'.length → S xs →
     (F ts' xs = none ∧ ∃ e', ewTail ctx heap place kind ts vs reads1 = .fail e') ∨
     (∃ o', F ts' xs = some o' ∧
       ewTail ctx heap place kind ts vs reads1 ⦃ r =>
@@ -50,9 +50,6 @@ theorem out_bind_fail {α β : Type} {X : Result α} {K : α → Result β} {N :
 
 theorem out_ok {α : Type} {a : α} {N : Prop} {post : α → Prop} (h : post a) :
     Out (ok a) N post := .inr ((spec_ok _).mpr h)
-
-theorem out_fail {α : Type} {e : Error} {N : Prop} {post : α → Prop} (hN : N) :
-    Out (.fail e : Result α) N post := .inl ⟨hN, e, rfl⟩
 
 theorem lb_spec_of_ok {α : Type} {x : Result α} {a : α} {Q : α → Prop} (h : x = ok a) (hq : Q a) :
     x ⦃ Q ⦄ := by
@@ -97,9 +94,9 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     Out (eval.steps_lists.step_elementwise ctx heap memo place { l := xl, expr := xb } kind 0#usize)
       (EWNoStep (Memo.ofEntries es) Φ e l body F)
       (EWPost ctx.program.exprs.nodes.val heap (Memo.ofEntries es) Φ e l body F) := by
-  obtain ⟨hmemo, hwf, hprog⟩ := lb_stepEnv_parts hE
+  obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
-  have hP := lb_pureEnv_self hE
+  have hP := pureEnv_self' hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   have hg0 : Grew ctx.program.exprs.nodes.val heap heap 0 := Grew.refl hwf
   unfold eval.steps_lists.step_elementwise
@@ -184,7 +181,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
                 have hil : i < ts'.length := by omega
                 have : r = ⟨Φ.extend e ts'[i] (i + 1), body⟩ := by
                   rw [← hri, List.getElem_take]
-                  have := lb_elementPlaces_get e Φ ts' body i hil
+                  have := lb_elementPlaces_get' e Φ ts' body i hil
                   rw [List.getElem?_eq_getElem (by rw [lb_elementPlaces_length]; exact hil)] at this
                   exact Option.some.inj this
                 rw [this]
@@ -221,7 +218,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               rw [hreads1']
               exact .cons hpp hel2
             have hosl : os'.length = ts'.length := by
-              have := s1_gets_length hgets
+              have := Lemma.Ir.Gets.length_eq hgets
               simpa [lb_elementPlaces_length] using this
             obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
               (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os)
@@ -240,7 +237,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
                   ⟨⟨Φ, l⟩ :: elementPlaces e Φ ts' body, o'',
                     ⟨placesMono hgS.1 hplaces, hor⟩, ?_, ?_⟩)
                 · refine .inl ⟨ts', os', x, hm, hts, hgets, ?_, rfl⟩
-                  rw [lb_strict_needed hnall, hnd]
+                  rw [strict_needed hnall, hnd]
                 · have := hgS.2.2.1
                   omega
             | Values vs =>
@@ -248,7 +245,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               subst hS
               obtain ⟨xs, hxs, hvs⟩ := hspec
               have hxl : xs.length = ts'.length := by
-                rw [lb_mapM_value_length hxs, hosl]
+                rw [Lemma.Link.s1_mapM_value_length hxs, hosl]
               show Out (ewTail ctx heap place kind ts vs reads1) _ _
               rcases hTail ts vs reads1 ts' xs hts2 hvs hn30 hxl (hS x ts' os' xs hm hts hgets hxs) with ⟨hF, e', he'⟩ |
                 ⟨o', hF, hspec2⟩
@@ -259,7 +256,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
                   lb_gets_of_ext hext hg2 (fun r hr => s1_gets_mem hgets hr)
                 have := s1_gets_fun hg3 hgets
                 subst this
-                rw [lb_strict_values hxs, hF] at ho2
+                rw [strict_values hxs, hF] at ho2
                 cases ho2
               · refine .inr (spec_mono hspec2 ?_)
                 rintro r ⟨o, heap3, hr, hor, hgr⟩
@@ -267,7 +264,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
                 refine ewPost_done hgr.1 hgr.2.1 (hgr.2.2.2 hsm)
                   ⟨⟨Φ, l⟩ :: elementPlaces e Φ ts' body, o', ⟨placesMono hgr.1 hplaces, hor⟩, ?_, ?_⟩
                 · refine .inl ⟨ts', os', x, hm, hts, hgets, ?_, rfl⟩
-                  rw [lb_strict_values hxs, hF]
+                  rw [strict_values hxs, hF]
                 · have h1 := hgr.2.2.1
                   have h2 := hg xs.length
                   have h3 := lb_reads_dedup_length e Φ ts' l body

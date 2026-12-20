@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.PremisesOpen
+public import Proofs.CommonRust
 
 /-! One pass of the rule `row` over the matrix of open members (`open_pass`). -/
 
@@ -8,10 +9,6 @@ public import Proofs.Plan.PremisesOpen
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 
 namespace Lemma.Link
-
-theorem PremIte (b k : Bool) :
-    (if b = true then (ok true : Result Bool) else ok k) = ok (b || k) := by
-  cases b <;> simp
 
 theorem PremPassInner_spec (rp : ir.program.Program) (hw : PremWf rp) (Inv : Nat → Nat → Prop)
     (hcl : ∀ d i target, Inv d i → PremRowsAt rp d i = some target → ∀ t, PremGv rp target t →
@@ -79,7 +76,7 @@ theorem PremPassInner_spec (rp : ir.program.Program) (hw : PremWf rp) (Inv : Nat
           have hshape := hPc.1
           step with PremOpenTarget_spec rp hw c target hPc.1 as ⟨r, hpost⟩
           obtain ⟨b1, op2⟩ := r
-          simp only [PremIte]
+          simp only [Lemma.Link.QueryLists.ite_ok_or]
           step as ⟨m', hm'⟩
           have hrows : PremRowsAt rp d.val m.val = some target.val := by
             simp [PremRowsAt, hrd, hrm, ho.symm]

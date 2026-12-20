@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingMachineFrame
+public import Proofs.CommonRust
 
 /-! One step of the machine (`Typer::step`): the next part to type for a frame, or the type of
 its expression. -/
@@ -17,15 +18,6 @@ structure TMNeeds : Prop where
   combine : Typer.Combine
   listBase : Typer.ListBase
   check : Typer.Check
-
-theorem vec_index_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v.val.length) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok v.val[i.val] := by
-  rw [alloc.vec.Vec.index_slice_index]
-  obtain ⟨x, hx, hxv⟩ := spec_ex (alloc.vec.Vec.index_usize_spec v i h)
-  rw [hx, hxv]
-
-theorem deref_val {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by
-  simp [alloc.vec.Vec.deref]
 
 theorem listBase_wf {P : Program} {D : Nat} {kl : Ty} {E : Elem} (h : Ty.WF P D kl)
     (hE : Typing.listBase P D kl = some E) : Elem.WF P D E := by
@@ -59,7 +51,7 @@ theorem tm_combine (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations
     ∃ o, plan.typing.forms.Typer.combine self rp f.expr f.scope (alloc.vec.Vec.deref f.kids) =
         ok o ∧ TMRes P ⟨D, bs⟩ e o := by
   obtain ⟨o, ho, hm⟩ := Nd.combine rp ra P A self f.expr f.scope e (alloc.vec.Vec.deref f.kids) ks D
-    bs hI hf.rep hT.1 hf.scope (by rw [deref_val]; exact hk) hlen
+    bs hI hf.rep hT.1 hf.scope (by rw [Lemma.Proofs.deref_val]; exact hk) hlen
   refine ⟨o, ho, ?_⟩
   have hwf := tm_scopeWF hT hf.scope
   have hc := Typing.combCorrect_proof P ⟨D, bs⟩ e ks hwf hkt
@@ -106,7 +98,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
     simp only [hfail, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨n, hn, hids⟩ := hf.node
     have hl := hf.rep.lt
-    rw [vec_index_ok _ _ hl]
+    rw [Lemma.Link.Meas.vindex_eq _ _ hl]
     simp only [Std.bind_ok]
     have hn' : rp.exprs.nodes.val[f.expr.val] = n := by
       have := List.getElem?_eq_getElem hl
@@ -143,7 +135,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           exact h1
         simp only [hc, ↓reduceIte]
         have hidx : f.kids.len.val < f.parts.val.length := by omega
-        rw [vec_index_ok _ _ hidx]
+        rw [Lemma.Link.Meas.vindex_eq _ _ hidx]
         simp only [Std.bind_ok]
         refine Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
         have hil : ks.length < (ids f.parts).length := by simp [ids]; omega
@@ -234,7 +226,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           rw [h1]; decide
         simp only [h1, ↓reduceIte]
         have hk0 : (0#usize).val < f.kids.val.length := by simp [hkl]
-        rw [vec_index_ok _ _ hk0]
+        rw [Lemma.Link.Meas.vindex_eq _ _ hk0]
         simp only [Std.bind_ok]
         obtain ⟨t0, u', ht0, hu', hkv⟩ := List.forall₂_cons_right_iff.mp hk
         have ht : f.kids.val[(0#usize).val] = t0 := by simp [hkv]
@@ -283,7 +275,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           simp [hstage] at this
         simp only [h0, h1, ↓reduceIte]
         have hlen : [kl, kb].length = e.parts.length := by
-          rw [bodyOp_parts hb]; rfl
+          rw [Lemma.Ir.Expr.parts_of_bodyOp hb]; rfl
         have hkt : Typing.KidTys P ⟨D, bs⟩ e [kl, kb] :=
           Typing.KidTys.body hb hLx hE hLy
         obtain ⟨o1, ho1, hres⟩ := tm_combine Nd hI self f hT hf hk hkt hlen

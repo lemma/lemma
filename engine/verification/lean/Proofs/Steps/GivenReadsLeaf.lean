@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsRatio
 public import Proofs.Steps.KeyedBasics
+public import Proofs.CommonRust
 
 /-! `reads_leaf`, the reading of a supplied value that is no range and no list. -/
 
@@ -44,10 +45,6 @@ theorem gvr_measRep_named {m : ir.syntax.Meas} {M : Meas} (h : MeasRep m M) : M.
 theorem gvr_cost_ge (rv : ReqVal) : 4 ≤ leafCells rv := by
   cases rv <;> simp [leafCells]; omega
 
-theorem gvr_reqval_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
-    {x : Ir.ReqVal} (h : ReqValRep vals heap i x) : ∃ r, vals[i]? = some r := by
-  cases h <;> rename_i h' <;> exact ⟨_, h'⟩
-
 
 theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
@@ -59,9 +56,9 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
   have hroom := hhelper
   unfold ReadRoom at hroom
   have hlen : heap.cells.val.length + 2 ≤ Usize.max := by omega
-  obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
+  obtain ⟨rvR, hget⟩ := Lemma.Machine.reqValRep_node hrv
   unfold eval.given.reads_leaf
-  rw [gv_index_ok hget]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hget]
   simp only [bind_ok]
   obtain ⟨bsh, hb, hiff⟩ := hShapeLeaf ctx heap c memo es known _ s e id rvR Φ I l Tm E rv hE hMem hS hEl
     hnr hget hrv hnm hkn
@@ -136,7 +133,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             (.amount n fs) := fun k hk => by
           obtain ⟨q, i, kp, h1, h2, h3, h4⟩ := hkn k hk
           exact ⟨q, i, kp, h1, h2, h3, h4.1, h4.2.1, h4.2.2.1, fun _ => h4.2.2.2 hshape0⟩
-        have hfsl : fs.length ≤ Usize.max / 64 := hstep _ .refl
+        have hfsl : fs.length ≤ stepRoom := hstep _ .refl
         exact hAmount ctx heap c memo es known s r (alloc.vec.Vec.deref v) Φ I l Tm _ n fs ns hE hPd hSz hMem
           hS (Rational.valid_iff.mpr ⟨hv, by rw [hq]; exact hfit⟩) hq (by simpa using hf) hshape0
           (by

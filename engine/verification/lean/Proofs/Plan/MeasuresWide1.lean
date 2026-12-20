@@ -11,11 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.Meas
 
-theorem usize_max_64 (hp : Lemma.Ir.Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have h : System.Platform.numBits = 64 := hp
-  have h2 : UScalarTy.Usize.numBits = 64 := h
-  simp [Usize.max, Usize.numBits, h2]
-
 theorem wide_len_le {a : math.naturals.Natural} (ha : Natural.Wf a)
     (h : Small (Natural.value a)) : a.limbs.val.length ≤ wideLimbs := by
   rw [Natural.length_iff ha, base_pow]

@@ -3,11 +3,13 @@
 mod analysis;
 pub use analysis::Analysis;
 mod api;
+mod decimal_number;
 pub use api::{
     Answer, Bound, Choice, Data, Document, Effective, Engine, Explanation, ExplanationGraph,
     InputKind, InputValue, ListPipeline, ListStage, Needed, Outcome, Plan, Requirement, Spec,
     SpecName, Value, Violation,
 };
+pub use decimal_number::{DecimalNumber, DecimalNumberError};
 mod lower;
 mod resolve;
 

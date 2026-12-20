@@ -47,7 +47,7 @@ theorem scopeA_names_collect {rp : ir.program.Program} {ra : ir.annotations.Anno
       step as ⟨o, ho⟩
       obtain ⟨hE, -⟩ := forall₂_getElem hF hlt (by omega)
       have hE' : ExprRep rp.exprs.nodes.val o.expr.val L[i.val].1 := by rw [ho]; exact hE
-      obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE'
+      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hE'
       have hlt0 : o.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
       step as ⟨nd, hnd⟩
       have hnd' : rp.exprs.nodes.val[o.expr.val]? = some nd := by
@@ -156,19 +156,19 @@ theorem scopeA_names_nodup (names : alloc.vec.Vec Usize) :
     unfold plan.scope.names_distinct_loop1.body
     have hlt : i < alloc.vec.Vec.len names := by simpa [UScalar.lt_equiv] using hi
     simp only [hlt, ite_true]
-    have hf := scopeA_name_before (alloc.vec.Vec.deref names) i (by simpa [scopeA_deref_val] using hi)
+    have hf := scopeA_name_before (alloc.vec.Vec.deref names) i (by simpa [Lemma.Proofs.deref_val] using hi)
     step with hf as ⟨b, hb⟩
     split_ifs with he
     · simp only [spec_ok]
       refine ⟨trivial, ?_⟩
       simp only [not_not]
       have := hb.mp he
-      simpa [scopeA_deref_val] using this
+      simpa [Lemma.Proofs.deref_val] using this
     · have : i.val + 1 ≤ Usize.max := by have := names.property; omega
       step as ⟨i2, hi2⟩
       refine ⟨hi2, ?_⟩
       intro hex
-      exact he (hb.mpr (by simpa [scopeA_deref_val] using hex))
+      exact he (hb.mpr (by simpa [Lemma.Proofs.deref_val] using hex))
   · intro i hi
     unfold plan.scope.names_distinct_loop1.body
     have : ¬ i < alloc.vec.Vec.len names := by simp [UScalar.lt_equiv, hi]
@@ -193,7 +193,7 @@ theorem scopeA_names_distinct {rp : ir.program.Program} {ra : ir.annotations.Ann
     refine spec_mono hn ?_
     intro r hr
     rw [hr, hnames, scopeA_names_eq]
-  obtain ⟨b, hb, hiff⟩ := scopeA_spec_ex h
+  obtain ⟨b, hb, hiff⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨b, hb, hiff⟩
 
 /-- The label of a member is the label of an argument. -/

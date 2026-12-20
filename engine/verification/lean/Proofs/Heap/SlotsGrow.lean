@@ -1,5 +1,5 @@
 module
-public import Proofs.Heap.AddressFits
+public import Specification.Ir.Address
 public import Specification.Link.Functions
 
 /-! The slots of an open-addressing index of the Rust (`Heap::intern`, `Memo::push`,

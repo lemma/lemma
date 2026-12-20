@@ -358,17 +358,6 @@ def kdIsEq : Option math.orders.Order → Bool
   | some .Equal => true
   | _ => false
 
-theorem kd_eq_match (o : Option math.orders.Order) :
-    (match o with
-      | none => ok false
-      | some o1 =>
-        match o1 with
-        | math.orders.Order.Less => ok false
-        | math.orders.Order.Equal => ok true
-        | math.orders.Order.Greater => ok false : Result Bool) =
-      ok (kdIsEq o) := by
-  rcases o with _ | ⟨_ | _ | _⟩ <;> rfl
-
 theorem kd_eqb_iff {o : Option math.orders.Order} {o' : Option Ordering} (h : KdOptOrd o o') :
     kdIsEq o = true ↔ o' = some .eq := by
   rcases o with _ | ⟨_ | _ | _⟩ <;> rcases o' with _ | ⟨_ | _ | _⟩ <;>

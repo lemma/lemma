@@ -20,6 +20,9 @@ pub mod mcp;
 pub mod openapi;
 pub mod workspace;
 
+/// The default of `--max-request-bytes` for `lemma server` and `lemma mcp`: 10 MB.
+pub(crate) const DEFAULT_MAX_REQUEST_BYTES: usize = 10 * 1024 * 1024;
+
 pub(crate) use commands::ServerArgs;
 pub use commands::{command, dispatch, select_plan, select_request};
 /// Engine types used in CLI workspace, plan and evaluation APIs.

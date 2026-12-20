@@ -4,6 +4,7 @@ public import Specification.Ir.Query
 public import Proofs.QueryStepFacts
 public import Proofs.EvidenceOfPlan
 public import Proofs.Order
+public import Proofs.Common
 
 /-! The patterns of the query: facts about keys with their positions forgotten
 (`finPZero`). A site does not depend on the positions of the rows on its path, so neither does the
@@ -85,21 +86,6 @@ theorem finP_matches {p k : Key} (h : Key.Matches p k) :
       rw [h1, ih.1]
     · simp only [List.mem_cons, not_or]
       exact ⟨fun h => h2 h.symm, ih.2⟩
-
-/-- A key without the position `0` matches itself. -/
-theorem finP_matches_self {k : Key} (h : Segment.position 0 ∉ k) : Key.Matches k k := by
-  induction k with
-  | nil => exact List.Forall₂.nil
-  | cons s k ih =>
-    refine List.Forall₂.cons ?_ (ih fun h' => h (List.mem_cons_of_mem _ h'))
-    have hs : s ≠ .position 0 := fun he => h (he ▸ List.mem_cons_self)
-    cases s with
-    | position j =>
-      cases j with
-      | zero => exact absurd rfl hs
-      | succ j => simp [Segment.Matches]
-    | label l => simp [Segment.Matches]
-    | application n => simp [Segment.Matches]
 
 /-- A key without the position `0` matches its forgotten form. -/
 theorem finP_matches_zero {k : Key} (h : Segment.position 0 ∉ k) :
@@ -330,20 +316,8 @@ theorem finP_rowKey_mem {rv : ReqVal} {κ : Key} (h : ReqVal.RowKey rv κ) :
 
 /-! ## Paths of sites through a bounded number of rows -/
 
-theorem finP_rows_row (k : Key) (l j : Nat) :
-    Key.rows (k ++ [.label l, .position j]) = Key.rows k + 1 := by
-  simp [Key.rows, Key.rowsRev, Segment.kind]
-
-theorem finP_rows_app (k : Key) (n : Nat) : Key.rows (k ++ [.application n]) = Key.rows k := by
-  simp [Key.rows, Key.rowsRev, Segment.kind]
-
 theorem finP_rows_label (k : Key) (l : Nat) : Key.rows (k ++ [.label l]) = Key.rows k := by
   simp [Key.rows, Key.rowsRev, Segment.kind]
-
-theorem finP_dnum_le (P : Program) (A : Annotations) (d : Nat) :
-    P.dnum A d ≤ P.definitions.length := by
-  unfold Program.dnum reachCount
-  exact (Finset.card_filter_le _ _).trans (Finset.card_range _).le
 
 /-- The names of the applications of a program. -/
 noncomputable def finPNames (P : Program) (A : Annotations) : List Nat :=

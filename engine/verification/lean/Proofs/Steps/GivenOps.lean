@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenMemo
 public import Proofs.Machine.Intern
+public import Proofs.CommonRust
 
 /-! The functions of `cells.rs` that add a cell to the heap, from the specification of
 `Heap::intern` (`GvInternAt`): each ends, adds at most one cell, keeps the heap well formed, and gives
@@ -14,23 +15,6 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Machine
 
-theorem gv_vec_new_val {α : Type} : (alloc.vec.Vec.new α).val = [] := rfl
-
-/-- A heap with at most one cell more has small cells when the new cell is small. -/
-theorem gv_cellsSmall_snoc {heap heap' : eval.heap.Heap} {cell : eval.heap.Cell}
-    (hcs : CellsSmall heap)
-    (hshape : heap'.cells.val = heap.cells.val ∨ heap'.cells.val = heap.cells.val ++ [cell])
-    (hnew : CellSmall heap.cells.val.length cell) : CellsSmall heap' := by
-  have hn : heap.cells.val.length ≤ heap'.cells.val.length := by
-    rcases hshape with h | h <;> rw [h]; simp
-  intro c hc
-  rcases hshape with h | h
-  · rw [h] at hc; exact HeapSpec.CellSmall.mono (hcs c hc) hn
-  · rw [h] at hc
-    rcases List.mem_append.mp hc with h1 | h1
-    · exact HeapSpec.CellSmall.mono (hcs c h1) hn
-    · simp at h1; subst h1; exact HeapSpec.CellSmall.mono hnew hn
-
 /-- The path `p` and the part `s`: the cell of the heap stands for the key with the part. -/
 theorem gv_path_push_small {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}
     {p : Usize} {s : eval.heap.Seg} {k : Key} {g : Segment}
@@ -43,31 +27,12 @@ theorem gv_path_push_small {nodes : List ir.program.Node} (hI : GvInternAt nodes
       ((∃ j : Nat, heap.cells.val[j]? = some (.PathPush p s)) → heap' = heap) := by
   unfold eval.cells.path_push
   obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, hfound⟩ :=
-    hI heap (.PathPush p s) hw hr (by simp [HeapSpec.draftParts]; exact Lists.path_lt hp)
+    hI heap (.PathPush p s) hw hr (by simp [HeapSpec.draftParts]; exact Lemma.Link.PathRep.lt hp)
       (by simp [HeapSpec.DraftValid]) (by simp [HeapSpec.DraftInRange])
       (by simp [HeapSpec.KeysFit])
   refine ⟨id, heap', hint, hext, hlen,
     HeapSpec.cellsSmall_intern hcs (by simp [HeapSpec.DraftSmall]) ⟨c, hc, hv⟩ hcase, hwf,
-    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lists.pathMono hext hp, hs⟩, ?_⟩
-  rintro ⟨j, hj⟩
-  exact hfound ⟨j, _, hj, (HeapSpec.view_eq_ok_iff _ _ _).mpr (by simp [HeapSpec.CellDraft])⟩
-
-/-- The path `p` and the part `s`, without the cells being small. -/
-theorem gv_path_push {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}
-    {p : Usize} {s : eval.heap.Seg} {k : Key} {g : Segment}
-    (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
-    (hp : PathRep heap p.val k) (hs : SegRep s g) :
-    ∃ (id : Usize) (heap' : eval.heap.Heap), eval.cells.path_push heap p s = .ok (id, heap') ∧
-      HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      WfHeap nodes heap' ∧ PathRep heap' id.val (k ++ [g]) ∧
-      ((∃ j : Nat, heap.cells.val[j]? = some (.PathPush p s)) → heap' = heap) := by
-  unfold eval.cells.path_push
-  obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, -, hfound⟩ :=
-    hI heap (.PathPush p s) hw hr (by simp [HeapSpec.draftParts]; exact Lists.path_lt hp)
-      (by simp [HeapSpec.DraftValid]) (by simp [HeapSpec.DraftInRange])
-      (by simp [HeapSpec.KeysFit])
-  refine ⟨id, heap', hint, hext, hlen, hwf,
-    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lists.pathMono hext hp, hs⟩, ?_⟩
+    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lemma.Link.HeapSpec.pathRep_mono hext hp, hs⟩, ?_⟩
   rintro ⟨j, hj⟩
   exact hfound ⟨j, _, hj, (HeapSpec.view_eq_ok_iff _ _ _).mpr (by simp [HeapSpec.CellDraft])⟩
 
@@ -87,11 +52,11 @@ theorem gv_make_instance {nodes : List ir.program.Node} (hI : GvInternAt nodes) 
   unfold eval.cells.make_instance
   obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, hfound⟩ :=
     hI heap (.Instance d p (alloc.vec.Vec.new eval.heap.Arg).deref) hw hr
-      (by simp [HeapSpec.draftParts, alloc.vec.Vec.deref]; exact Lists.path_lt hp)
+      (by simp [HeapSpec.draftParts, alloc.vec.Vec.deref]; exact Lemma.Link.PathRep.lt hp)
       (by simp [HeapSpec.DraftValid]) (by simp [HeapSpec.DraftInRange])
       (by simp [HeapSpec.KeysFit])
   refine ⟨id, heap', hint, hext, hlen, hwf,
-    (HeapSpec.instanceRep_iff_view hc hv).mpr ⟨hd, Lists.pathMono hext hp, ?_⟩,
+    (HeapSpec.instanceRep_iff_view hc hv).mpr ⟨hd, Lemma.Link.HeapSpec.pathRep_mono hext hp, ?_⟩,
     fun hcs => HeapSpec.cellsSmall_intern hcs (by simp [HeapSpec.DraftSmall]) ⟨c, hc, hv⟩ hcase,
     hfound⟩
   exact .nil
@@ -109,11 +74,11 @@ theorem gv_make_frame {nodes : List ir.program.Node} (hI : GvInternAt nodes) {he
   unfold eval.cells.make_frame
   obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, hfound⟩ :=
     hI heap (.FrameRoot i o) hw hr
-      (by simp [HeapSpec.draftParts]; exact Lists.instance_lt hi)
+      (by simp [HeapSpec.draftParts]; exact Lemma.Link.InstanceRep.lt hi)
       (by simp [HeapSpec.DraftValid]) (by simp [HeapSpec.DraftInRange])
       (by simp [HeapSpec.KeysFit])
   refine ⟨id, heap', hint, hext, hlen, hwf,
-    (HeapSpec.frameRep_iff_view hc hv).mpr ⟨Lists.instanceMono hext hi, ho⟩,
+    (HeapSpec.frameRep_iff_view hc hv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_instance hext hi, ho⟩,
     fun hcs => HeapSpec.cellsSmall_intern hcs (by simp [HeapSpec.DraftSmall]) ⟨c, hc, hv⟩ hcase, ?_⟩
   rintro ⟨j, hj⟩
   exact hfound ⟨j, _, hj, (HeapSpec.view_eq_ok_iff _ _ _).mpr (by simp [HeapSpec.CellDraft])⟩
@@ -142,23 +107,5 @@ theorem gv_make_frame_small {nodes : List ir.program.Node} (hI : GvInternAt node
       (CellsSmall heap → CellsSmall heap') := by
   obtain ⟨id, heap', hint, hext, hlen, hwf, hrep, hsm, -⟩ := gv_make_frame hI hw hr hi ho
   exact ⟨id, heap', hint, hext, hlen, hwf, hrep, hsm⟩
-
-/-- `gv_path_push` with the cells small. -/
-theorem gv_path_push_imp {nodes : List ir.program.Node} (hI : GvInternAt nodes)
-    {heap : eval.heap.Heap} {p : Usize} {s : eval.heap.Seg} {k : Key} {g : Segment}
-    (hw : WfHeap nodes heap) (hr : heap.cells.val.length + 2 ≤ Usize.max)
-    (hp : PathRep heap p.val k) (hs : SegRep s g) :
-    ∃ (id : Usize) (heap' : eval.heap.Heap), eval.cells.path_push heap p s = .ok (id, heap') ∧
-      HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
-      WfHeap nodes heap' ∧ PathRep heap' id.val (k ++ [g]) ∧
-      (CellsSmall heap → CellsSmall heap') := by
-  unfold eval.cells.path_push
-  obtain ⟨id, heap', hint, hext, hlen, hwf, ⟨c, hc, hv⟩, hcase, -⟩ :=
-    hI heap (.PathPush p s) hw hr (by simp [HeapSpec.draftParts]; exact Lists.path_lt hp)
-      (by simp [HeapSpec.DraftValid]) (by simp [HeapSpec.DraftInRange])
-      (by simp [HeapSpec.KeysFit])
-  exact ⟨id, heap', hint, hext, hlen, hwf,
-    (HeapSpec.pathRep_iff_view hc hv).mpr ⟨k, g, rfl, Lists.pathMono hext hp, hs⟩,
-    fun hcs => HeapSpec.cellsSmall_intern hcs (by simp [HeapSpec.DraftSmall]) ⟨c, hc, hv⟩ hcase⟩
 
 end Lemma.Link

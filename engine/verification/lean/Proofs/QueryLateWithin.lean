@@ -20,8 +20,6 @@ variable {w : World} {A : Annotations}
 def Within (w : World) (A : Annotations) (π ρ : Place) : Prop :=
   ∀ C, Hold.WorldCheck w A C → HoldF C π.frame → HoldF C ρ.frame
 
-theorem Within.refl (π : Place) : Within w A π π := fun _ _ h => h
-
 theorem Within.trans {π ρ σ : Place} (h : Within w A π ρ) (h' : Within w A ρ σ) : Within w A π σ :=
   fun C H hF => h' C H (h C H hF)
 

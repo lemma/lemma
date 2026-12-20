@@ -179,12 +179,6 @@ theorem exponential_near_monitored (watch : Monitor) {x : math.enclosures.Fracti
       (exponent_error base_real rfl h.near)
   exact abs_add_three hr.2.abs hmove2 (by norm_num)
 
-theorem exponential_near {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
-    (h : Exponent x size w t) :
-    math.enclosures.exponential x size ⦃ r => LimbsWithin (size.val + 16) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ :=
-  @exponential_near_monitored plain x size w t h
-
 theorem growing_spec_monitored (watch : Monitor) {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) (hi : Irrational (Real.exp t)) :
     Watch.approximate.growing watch s x size ⦃ r =>
@@ -193,12 +187,6 @@ theorem growing_spec_monitored (watch : Monitor) {s : Bool} {x : math.enclosures
   step with exponential_near_monitored watch h as ⟨m, hm, hmn⟩
   have := h.size_le
   exact decided_spec_monitored watch s hm (by omega) hi (small_error (by norm_num : 26 ≤ 32) hmn)
-
-theorem growing_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
-    (h : Exponent x size w t) (hi : Irrational (Real.exp t)) :
-    math.approximate.growing s x size ⦃ r =>
-      Approximates (if s then -Real.exp t else Real.exp t) r ⦄ :=
-  @growing_spec_monitored plain s x size w t h hi
 
 theorem inverse_error {S r E : ℝ} (hS : 2 ^ 27 ≤ S) (hE : 1 ≤ E) (h : |r - S * E| ≤ 2 ^ 26) :
     0 < r ∧ |S * S / r - S * (1 / E)| ≤ 2 ^ 27 := by
@@ -250,12 +238,6 @@ theorem shrinking_spec_monitored (watch : Monitor) {s : Bool} {x : math.enclosur
   rw [one_div, ← Real.exp_neg] at herr
   have hres := abs_add_three hund.abs herr (by norm_num : (1 : ℝ) + 2 ^ 27 ≤ 2 ^ 28)
   exact decided_spec_monitored watch s hd (by omega) hi (small_error (by norm_num : 28 ≤ 32) hres)
-
-theorem shrinking_spec {s : Bool} {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
-    (h : Exponent x size w t) (hi : Irrational (Real.exp (-t))) :
-    math.approximate.shrinking s x size ⦃ r =>
-      Approximates (if s then -Real.exp (-t) else Real.exp (-t)) r ⦄ :=
-  @shrinking_spec_monitored plain s x size w t h hi
 
 /-! ### The exponential function -/
 
@@ -369,10 +351,6 @@ theorem exp_of_spec_monitored (watch : Monitor) {a : math.rationals.Parts} (ha :
       rw [h4]
       push_cast at h2
       linarith [hund.le]
-
-theorem exp_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a) (hne : Parts.value a ≠ 0) :
-    math.approximate.exp_of a ⦃ r => Approximates (Real.exp (Parts.value a)) r ⦄ :=
-  @exp_of_spec_monitored plain a ha hne
 
 /-- `exp` (`approximate`). -/
 theorem exp_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :

@@ -59,7 +59,7 @@ mod tests {
         let result = parse(
             "",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -74,7 +74,7 @@ rule adult: true"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -98,7 +98,7 @@ rule is_eligible: is_adult and status is "active""#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -115,7 +115,7 @@ data age: 25"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -131,7 +131,7 @@ data name: "Jack""#;
         let error = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect_err("a spec name has no '.'");
         assert!(
@@ -158,7 +158,7 @@ data name: "Jack""#;
             let error = parse(
                 input,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             )
             .expect_err("a repository name has no '.'");
             assert!(
@@ -177,7 +177,7 @@ uses brackets: nl.tax.brackets";
         let error = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect_err("a spec name has no '.'");
         assert!(
@@ -194,7 +194,7 @@ uses brackets: nl.tax.brackets";
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -208,7 +208,7 @@ uses brackets: nl.tax.brackets";
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -228,7 +228,7 @@ data name: "John""#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -244,7 +244,7 @@ rule is_adult: age >= 18"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -263,7 +263,7 @@ data name: "Acme Corp""#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -280,7 +280,7 @@ data name: "Jane""#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_ok(),
@@ -296,7 +296,7 @@ rule is_adult: age >= 21"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_ok(),
@@ -310,7 +310,7 @@ rule is_adult: age >= 21"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(result.is_err());
     }
@@ -338,7 +338,7 @@ rule is_adult: age >= 21"#;
             let result = parse(
                 input,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_ok(),
@@ -370,7 +370,7 @@ rule is_adult: age >= 21"#;
             let result = parse(
                 input,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_err(),
@@ -400,7 +400,7 @@ rule is_adult: age >= 21"#;
             let result = parse(
                 &input,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_ok(),
@@ -460,7 +460,7 @@ rule is_adult: age >= 21"#;
             let result = parse(
                 &input,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_ok(),
@@ -477,7 +477,7 @@ rule is_adult: age >= 21"#;
         let result = parse(
             "spec test\nuses lemma std\nrule ok: (2024-06-01...2024-06-15) as day foo",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         let err = result.expect_err("expected parse error");
         let msg = err.to_string();
@@ -504,7 +504,7 @@ rule hourly_rate: 150 eur
 spec other
 rule x: 1"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_ok(),
@@ -520,7 +520,7 @@ rule x: 1"#,
 rule a: 100 usd as eur
 rule b: 1"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_ok(),
@@ -537,7 +537,7 @@ rule rate: 10 usd as eur
 uses lemma std
 rule hour: 1 hour"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_ok(),
@@ -608,7 +608,7 @@ rule other: 1"#,
             let result = parse(
                 source,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_ok(),
@@ -627,7 +627,7 @@ data c: measure
   -> unit usd: 0.84
 rule z: 5 + c as usd"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         let err = result.expect_err("expected parse error for 5 + c as usd");
         let msg = err.to_string();
@@ -676,7 +676,7 @@ rule z: age as day + c"#,
             let result = parse(
                 source,
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             assert!(
                 result.is_ok(),
@@ -686,7 +686,7 @@ rule z: age as day + c"#,
         }
     }
 
-    fn decimal(value: &str) -> rust_decimal::Decimal {
+    fn decimal(value: &str) -> crate::compiler::DecimalNumber {
         value.parse().expect("decimal literal in test")
     }
 
@@ -694,7 +694,7 @@ rule z: age as day + c"#,
         let specs = parse(
             source,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("spec must parse")
         .into_flattened_specs();
@@ -770,7 +770,7 @@ data rate: measure
         assert_eq!(
             unit_arg,
             UnitArg::Expr(
-                rust_decimal::Decimal::ONE,
+                crate::compiler::DecimalNumber::from(1),
                 vec![
                     UnitFactor {
                         measure_ref: "eur".to_string(),
@@ -852,7 +852,7 @@ data money: measure
   -> unit gbp: rs.rate
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("spec must parse")
         .into_flattened_specs();
@@ -904,7 +904,7 @@ data money: measure
         assert_eq!(
             unit_arg,
             UnitArg::Expr(
-                rust_decimal::Decimal::ONE,
+                crate::compiler::DecimalNumber::from(1),
                 vec![
                     UnitFactor {
                         measure_ref: "eur".to_string(),
@@ -957,7 +957,7 @@ data rate: measure
         assert_eq!(
             unit_arg,
             UnitArg::Expr(
-                rust_decimal::Decimal::ONE,
+                crate::compiler::DecimalNumber::from(1),
                 vec![
                     UnitFactor {
                         measure_ref: "eur".to_string(),
@@ -1049,7 +1049,7 @@ data money: measure
   -> unit eur:
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -1061,7 +1061,7 @@ data money: measure
         let parsed = parse(
             source,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("expected parse");
         let spec = parsed
@@ -1203,7 +1203,7 @@ data name: "Unclosed string
 data age: 25
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
 
         match result {
@@ -1229,7 +1229,7 @@ data name: "Alice""#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let specs = parsed.flatten_specs();
@@ -1244,7 +1244,7 @@ uses external: @user/workspace somespec"#;
         let specs = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1274,7 +1274,7 @@ uses a: spec_a"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let specs = parsed.flatten_specs();
@@ -1289,7 +1289,7 @@ uses a: spec_a"#;
         let specs = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1312,7 +1312,7 @@ uses a: spec_a"#;
         let specs = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1334,7 +1334,7 @@ uses a: spec_a"#;
         let error = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect_err("a spec name has no '.'");
         assert!(
@@ -1351,7 +1351,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1366,7 +1366,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(result.is_ok(), "uses name should parse");
         let specs = result.unwrap().into_flattened_specs();
@@ -1383,7 +1383,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let specs = result.into_flattened_specs();
@@ -1404,7 +1404,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let spec = &result.flatten_specs()[0];
@@ -1430,7 +1430,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let data = &result.flatten_specs()[0].data;
@@ -1454,7 +1454,7 @@ uses a: spec_a"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1515,7 +1515,7 @@ data incoterm: logistics/terms.incoterm_type
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1553,7 +1553,7 @@ data incoterm: logistics/terms.incoterm_type
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1572,7 +1572,7 @@ data incoterm: logistics/terms.incoterm_type
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1593,7 +1593,7 @@ spec test
 this is not valid lemma syntax @#$%
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
 
         assert!(result.is_err(), "Should fail on malformed input");
@@ -1614,7 +1614,7 @@ this is not valid lemma syntax @#$%
             r#"spec s
 with x: 42"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -1631,7 +1631,7 @@ with x: 42"#,
 uses i: inner
 with copy: i.v"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -1647,7 +1647,7 @@ with copy: i.v"#,
             r#"spec s
 with x: a.something"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -1663,7 +1663,7 @@ with x: a.something"#,
             r#"spec s
 with x: alpha.beta.gamma.delta"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -1682,7 +1682,7 @@ data x: myothertype"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1709,7 +1709,7 @@ uses child: other
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1737,7 +1737,7 @@ uses tree: node
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1766,7 +1766,7 @@ uses tree: node
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1784,7 +1784,7 @@ uses tree: node
         let err = parse(
             "spec s\nuses tree: node\n  -> with children: left, 2",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect_err("alias sequence containing a literal must fail");
         assert!(
@@ -1802,7 +1802,7 @@ spec s
 data x: spec other
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(_) => panic!("`data x: spec other` must fail to parse"),
@@ -1825,7 +1825,7 @@ uses outer: other
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap()
         .into_flattened_specs();
@@ -1860,7 +1860,7 @@ rule r: i.x"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(_) => panic!("standalone with after uses must not parse"),
@@ -1886,7 +1886,7 @@ rule r: i.slot"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(_) => panic!("standalone with before uses must not parse"),
@@ -1906,7 +1906,7 @@ rule r: i.slot"#;
             r#"spec s
 with outer.inner: 1"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(_) => panic!("standalone with without uses must not parse"),
@@ -1926,7 +1926,7 @@ with outer.inner: 1"#,
             r#"spec s
 data outer.inner: 1"#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(_) => panic!("data with binding path must not parse"),
@@ -1946,7 +1946,7 @@ data outer.inner: 1"#,
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 1);
@@ -1971,7 +1971,7 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 2);
@@ -1994,7 +1994,7 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 1);
@@ -2007,7 +2007,7 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 1);
@@ -2021,7 +2021,7 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 2);
@@ -2041,7 +2041,7 @@ data y: 2"#;
             parse(
                 "spec repo\ndata x: 1",
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             )
             .is_err(),
             "spec must not be allowed to use reserved keyword `repo` as its name"
@@ -2054,7 +2054,7 @@ data y: 2"#;
             parse(
                 "repo spec\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             )
             .is_err(),
             "repository name cannot be the token `spec`"
@@ -2067,7 +2067,7 @@ data y: 2"#;
             parse(
                 "repo data\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             )
             .is_err(),
             "repository name cannot be the token `data`"
@@ -2080,7 +2080,7 @@ data y: 2"#;
             parse(
                 "repo rule\n\nspec z\ndata q: 1\nrule r: q",
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             )
             .is_err(),
             "repository name cannot be the token `rule`"
@@ -2092,7 +2092,7 @@ data y: 2"#;
         let err = parse(
             "spec s\ndata repo: 1",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         assert!(
@@ -2107,7 +2107,7 @@ data y: 2"#;
         let err = parse(
             "spec s\ndata x: 1\nrule repo: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         let msg = err.to_string();
@@ -2122,7 +2122,7 @@ data y: 2"#;
         let parsed = parse(
             "repo warehouse\n\nspec z\ndata q: 1\nrule r: q",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 1);
@@ -2138,7 +2138,7 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(
@@ -2157,7 +2157,7 @@ data y: 2"#;
         let err = parse(
             "repo \nspec a\ndata x: 1",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap_err();
         assert!(
@@ -2172,7 +2172,7 @@ data y: 2"#;
         let result = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         match result {
             Ok(parsed) => {
@@ -2210,7 +2210,7 @@ data z: 3"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(parsed.repositories.len(), 1);
@@ -2227,14 +2227,14 @@ data z: 3"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let formatted = format_parse_result(&parsed);
         let again = parse(
             &formatted,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(again.repositories.len(), parsed.repositories.len());
@@ -2251,14 +2251,14 @@ data z: 3"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let formatted = format_parse_result(&parsed);
         let again = parse(
             &formatted,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(again.repositories.len(), 2);
@@ -2279,14 +2279,14 @@ data y: 2"#;
         let parsed = parse(
             input,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         let formatted = format_parse_result(&parsed);
         let again = parse(
             &formatted,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .unwrap();
         assert_eq!(
@@ -2303,7 +2303,7 @@ data y: 2"#;
             let result = parse(
                 &format!("spec s\ndata {name}: 1"),
                 crate::compiler::parsing::source::SourceType::Volatile,
-                &ResourceLimits::default(),
+                &ResourceLimits::representation(),
             );
             let err = result.expect_err("that is reserved");
             assert!(
@@ -2318,7 +2318,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata measure: 1",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2331,7 +2331,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata number: 42",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2344,7 +2344,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata text: \"hello\"",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2357,7 +2357,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata date: 2024-01-01",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2370,7 +2370,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata boolean: true",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2383,7 +2383,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata ratio: 5%",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2396,7 +2396,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule measure: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2409,7 +2409,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule number: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2422,7 +2422,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule text: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2435,7 +2435,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule date: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2448,7 +2448,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule boolean: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2461,7 +2461,7 @@ data y: 2"#;
         let result = parse(
             "spec s\ndata x: 1\nrule ratio: x",
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         assert!(
             result.is_err(),
@@ -2473,7 +2473,7 @@ data y: 2"#;
         let result = parse(
             source,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         );
         let message = result
             .expect_err("reserved name must not parse")
@@ -2501,7 +2501,7 @@ data period: date range
   -> upper 2030-12-31
 "#,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("-> lower / -> upper are constraint commands");
         let spec = parsed.flatten_specs().into_iter().next().expect("one spec");
@@ -2532,7 +2532,7 @@ data period: date range
         match parse(
             source,
             crate::compiler::parsing::source::SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         ) {
             Err(Error::Parsing(details)) => details.message,
             other => panic!("expected parse Error, got {other:?}"),

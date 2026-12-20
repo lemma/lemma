@@ -40,6 +40,16 @@ pub fn measures_room(measures: usize) -> Result<(), Stop> {
     }
 }
 
+/// Whether a step can go through every part of the key of every row of a list: at most an eighth of
+/// the indices there are, like `room`, since it keeps each of those parts once.
+pub fn keys_room(rows: usize, key: usize) -> Result<(), Stop> {
+    if rows > usize::MAX / 8 / (key + 1) {
+        Err(Stop::Index)
+    } else {
+        Ok(())
+    }
+}
+
 /// Both calls preserve the length and elements. A successful growth provides
 /// at least the requested capacity. A refusal concerns the minimum required size.
 pub trait Storage {
@@ -99,6 +109,11 @@ mod tests {
         assert!(matches!(room(usize::MAX / 8 + 1), Err(Stop::Index)));
         assert!(step_room(usize::MAX / 64).is_ok());
         assert!(matches!(step_room(usize::MAX / 64 + 1), Err(Stop::Index)));
+        assert!(keys_room(usize::MAX / 8 / 3, 2).is_ok());
+        assert!(matches!(
+            keys_room(usize::MAX / 8 / 3 + 1, 2),
+            Err(Stop::Index)
+        ));
         assert!(measures_room(usize::MAX / 128).is_ok());
         assert!(matches!(
             measures_room(usize::MAX / 128 + 1),

@@ -144,9 +144,6 @@ structure ARec.Rep (w : World) (π : Place) (a : ARec) : Prop where
   readyCovered : ¬ w.cut → ∀ x, ElemFrom w π (.ready x) → x.Rigid ∨ ∃ t ∈ a.elems, ForceOut w t (.val x)
   familiesRead : ¬ w.cut → ∀ σ ∈ a.families, Relation.ReflTransGen (MayReadOwn w) π σ
 
-/-- Every record of a table is exact for its place. -/
-def ATable.Rep (w : World) (t : ATable) : Prop := ∀ e ∈ t, ARec.Rep w e.1 e.2
-
 /-! ## A world with no late read -/
 
 section

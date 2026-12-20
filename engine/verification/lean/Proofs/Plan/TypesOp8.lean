@@ -31,7 +31,7 @@ def TypesOpType : Prop :=
 
 theorem TypesOpType_proof : TypesOpType := by
   intro hP op elems lits Es ls hF hL hlen hk
-  obtain ⟨o, ho, hr⟩ := Tt_ok_of_spec (Tt_op_type_shape hP op elems lits Es ls hF hL hlen hk)
+  obtain ⟨o, ho, hr⟩ := Lemma.Proofs.spec_imp_exists (Tt_op_type_shape hP op elems lits Es ls hF hL hlen hk)
   exact ⟨o, ho, hr⟩
 
 /-- `Decide.opType` follows when every literal of `LitRep` is bounded, as the ones of

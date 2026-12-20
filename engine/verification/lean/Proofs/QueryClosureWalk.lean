@@ -416,58 +416,6 @@ theorem openWalk_iff {D : Definition} {m : MemberDecl}
     exact ⟨_, dd, q, l', j, rest, d0, hp, ⟨_, mm, u, ⟨dd, e, hs, hsz, hrk⟩, hs⟩, rfl, rfl, hq,
       trivial⟩
 
-/-- A key of the walk of the units of a member is a row key of a site of a unit it may name. -/
-theorem walk_nameable {sel : Nat → Nat → Prop} {k : Key}
-    (hw : WalkSpells c (OpenUnits c d l) sel k) :
-    ∃ p mm u q l' j rest, Hnf.Nameable c d l p mm u ∧ p = q ++ [.label l', .position j] ++ rest ∧
-      k = q ++ [.label l'] := by
-  obtain ⟨p, dd, q, l', j, rest, -, hp, ⟨p0, mm, u, ⟨dd0, e, hs0, hsz, hrk⟩, hs0'⟩, rfl, rfl,
-    -, -⟩ := (walkSpells_iff _ k).mp hw
-  rw [hs0] at hs0'
-  cases hs0'
-  exact ⟨_, mm, u, q, l', j, rest, ⟨_, e, (Ctx.sitesRight c _ _).mpr hp, hsz, hrk⟩, rfl, rfl⟩
-
-/-- **The gate of the open walk is the check of `nameable_units`**: on the keys of the walk, the
-amounts of the shape of the member exist exactly when its dimension is in the integer span of the
-dimensions of the measures of the units it may name (`member`, `nameable_iff`), for measures `ms`
-and columns `axes` as `nameable_units` builds them. -/
-theorem openWalk_member {D : Definition} {m : MemberDecl}
-    (hD : c.prog.definitions[d]? = some D) (hm : D.member l = some m) {dim : Dimension}
-    (hdim : amountDim m.ty = some dim) (ms axes : List Nat)
-    (hms : ∀ x, x ∈ ms ↔ ∃ p u, Hnf.Nameable c d l p x u)
-    (hax : ∀ i, (dim i ≠ 0 ∨ ∃ x ∈ ms, c.prog.dim x i ≠ 0) → i ∈ axes)
-    (sel : Nat → Nat → Prop) (k : Key) :
-    OpenWalk c d l sel k ↔
-      Hnf.member (ms.map fun x => axes.map fun i => c.prog.dim x i) (axes.map fun i => dim i) =
-        true ∧ WalkSpells c (OpenUnits c d l) sel k := by
-  constructor
-  · rintro ⟨⟨D', m', dim', hD', hm', hdim', hsp⟩, hw⟩
-    rw [hD] at hD'
-    cases hD'
-    rw [hm] at hm'
-    cases hm'
-    rw [hdim] at hdim'
-    cases hdim'
-    obtain ⟨p, mm, u, q, l', j, rest, hn, rfl, rfl⟩ := walk_nameable hw
-    obtain ⟨n, fs, hsh, hk⟩ := amount_split.mpr ⟨hsp, _, mm, u, q, l', j, rest, hn, rfl, rfl⟩
-    exact ⟨((Hnf.nameable_iff c d l dim _ ms axes hms hax).mp ⟨n, fs, hsh, hk⟩).1, hw⟩
-  · rintro ⟨hmem, hw⟩
-    obtain ⟨p, mm, u, q, l', j, rest, hn, rfl, rfl⟩ := walk_nameable hw
-    obtain ⟨n, fs, hsh, -⟩ := (Hnf.nameable_iff c d l dim _ ms axes hms hax).mpr
-      ⟨hmem, _, mm, u, hn, q, l', j, rest, rfl, rfl⟩
-    exact ⟨⟨D, m, dim, hD, hm, hdim, n, fs, hsh⟩, hw⟩
-
-/-- `openWalk_member` with the measures and the columns of `nameable_units`
-(`Hnf.unitVectors`, `Hnf.unitTarget`). -/
-theorem openWalk_member_units {D : Definition} {m : MemberDecl}
-    (hD : c.prog.definitions[d]? = some D) (hm : D.member l = some m) {dim : Dimension}
-    (hdim : amountDim m.ty = some dim) (sel : Nat → Nat → Prop) (k : Key) :
-    OpenWalk c d l sel k ↔
-      Hnf.member (Hnf.unitVectors c.prog c.ann d l dim) (Hnf.unitTarget c.prog c.ann d l dim) =
-        true ∧ WalkSpells c (OpenUnits c d l) sel k :=
-  openWalk_member hD hm hdim _ _ (Hnf.mem_unitMeasures c d l)
-    (Hnf.unitAxes_cover c.prog c.ann d l dim) sel k
-
 end Shapes
 
 end Closure

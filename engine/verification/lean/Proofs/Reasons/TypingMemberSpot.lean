@@ -53,7 +53,7 @@ theorem memberPiece_proof : MemberPiece := by
   intro hNT dd P A rep hP hA sh hshared d l dl ll hd hl out hroom
   have hin : PlanInputs dd.program dd.annotations P A :=
     ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   have hnl : nameLimit = 2 ^ 32 := rfl
   have hroom' : out.val.length ≤ 2 ^ 63 + 2 ^ 40 := hroom
   suffices hS : Spec' (plan.typing_reasons.member_reasons dd.program dd.annotations sh
@@ -76,7 +76,7 @@ theorem memberPiece_proof : MemberPiece := by
     have hdl' : d.val < dd.program.definitions.val.length := (vec_len_lt _ d).mp hdlt
     have hget : dd.program.definitions.val[d.val]? = some dd.program.definitions.val[d.val] :=
       List.getElem?_eq_getElem hdl'
-    obtain ⟨D, hD', hdr⟩ := forall₂_getElem? hin.1.1 hget
+    obtain ⟨D, hD', hdr⟩ := Lemma.Ir.forall₂_getElem? hin.1.1 hget
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
     have hrd' : dd.program.definitions.val[d.val]? = some dd.program.definitions.val[d.val] := hget
     rw [vecIndexOk _ _ hrd']
@@ -98,7 +98,7 @@ theorem memberPiece_proof : MemberPiece := by
       rw [hl.1] at hmm'
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have E : MemEnv dd.program dd.annotations P A d mi dl ll D m' dd.program.definitions.val[d.val] rm :=
-        ⟨hin, hd, hD, hrd', hdr, hm', hrm, hmrep, hmm', (member_of_find hmm').2⟩
+        ⟨hin, hd, hD, hrd', hdr, hm', hrm, hmrep, hmm', (Lemma.Ir.member_mem_label hmm').2⟩
       have hb : out.val.length ≤ 2 ^ 63 + 2 ^ 40 := hroom
       refine Spec'.bind (declared_acc E _ out (by omega)) ?_
       intro out1 h1

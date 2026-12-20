@@ -1,6 +1,7 @@
 module
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! The local soundness lemma of the logic forms: `and`, `or`, `choose` and `append`. -/
 
@@ -14,11 +15,6 @@ namespace FLogic
 
 /-! ## Reading helpers -/
 
-theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.length = xs.length)
-    {x : α} (hx : x ∈ xs) : ∃ y, (x, y) ∈ xs.zip ys := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
-  exact ⟨ys[i], List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩⟩
-
 /-- The outcome of a part of an expression that holds no binder, at the place of the part. -/
 theorem part_sound {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {d : Nat} {e : Expr} {a : Ann}
@@ -30,33 +26,14 @@ theorem part_sound {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
 
 /-! ## The junctions -/
 
-theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' h', o = .violation S' h' := by
-  unfold violationOf at h
-  split at h
-  · simp at h
-  · cases h
-    exact ⟨_, _, rfl⟩
-
 theorem needed_cases {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
     ∃ S h', o = .violation S h' :=
-  violationOf_cases h
+  Lemma.Ir.violationOf_violation h
 
 /-- An outcome of a boolean: a boolean value or a violation. -/
 def BoolOut : Outcome → Prop
   | .val v => ∃ x, v = .bool x
   | .violation .. => True
-
-theorem boolOut_of_ty {c : Ctx} {A : Annotations} {Φ : Frame} {o : Outcome}
-    (h : OutcomeTy c.prog A Φ (.elem .boolean) o) : BoolOut o := by
-  cases o with
-  | val v =>
-    cases h with
-    | scalar h =>
-      cases v with
-      | bool x => exact ⟨x, rfl⟩
-      | _ => simp [Value.OfElem] at h
-  | violation => trivial
 
 theorem ty_of_boolOut {c : Ctx} {A : Annotations} {Φ : Frame} {o : Outcome}
     (h : BoolOut o) : OutcomeTy c.prog A Φ (.elem .boolean) o := by
@@ -79,7 +56,7 @@ theorem junction_bool (b : Bool) {os : List Outcome} {o : Outcome}
       cases h
       exact ⟨!b, rfl⟩
     · simp only [h2] at h
-      obtain ⟨S, h', rfl⟩ := violationOf_cases h
+      obtain ⟨S, h', rfl⟩ := Lemma.Ir.violationOf_violation h
       trivial
 
 /-! ## `choose` -/
@@ -122,42 +99,6 @@ theorem chooses_sound {Mi : Memo} {Φ : Frame} {dd : Expr} {bs : List (Expr × E
   | isTrue hc' hb' => intro hsub; exact hb _ _ (hsub _ (List.mem_cons_self ..)) _ hb'
   | isFalse hc' hr ih => intro hsub; exact ih hd (fun x hx => hsub x (List.mem_cons_of_mem _ hx))
   | other hc' hn' => intro hsub; exact hc _ _ (hsub _ (List.mem_cons_self ..)) _ hc' hn'
-
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S h', o = .violation S h') ∨
-      ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  by_cases hv : os.all Outcome.IsVal = true
-  · simp only [hv, ite_true] at h
-    cases hm : os.mapM Outcome.value? with
-    | none => simp [hm] at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · simp only [hv] at h
-    exact Or.inl (needed_cases h)
-
-/-- When the outcomes read are all values, every place read has its value. -/
-theorem Gets.values {M : Memo} {ps : List Place} {os : List Outcome}
-    (h : Gets M ps os) {vs : List Value} (hm : os.mapM Outcome.value? = some vs) :
-    List.Forall₂ (fun π v => M π = some (.val v)) ps vs := by
-  induction h generalizing vs with
-  | nil =>
-    simp at hm
-    subst hm
-    exact List.Forall₂.nil
-  | @cons π ps o os hmem _ ih =>
-    cases o with
-    | violation _ _ => simp [Outcome.value?] at hm
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?] at hm
-      cases hm' : os.mapM Outcome.value? with
-      | none => simp [hm'] at hm
-      | some vs' =>
-        simp [hm'] at hm
-        subst hm
-        exact List.Forall₂.cons hmem (ih hm')
 
 theorem appendOut_cases {vs : List Value} {o : Outcome} (h : appendOut vs = some o) :
     ∃ va vb t1 t2, vs = [va, vb] ∧ va.asList? = some t1 ∧ vb.asList? = some t2 ∧
@@ -249,10 +190,10 @@ theorem soundFam_logic : SoundFam Fam.logic := by
       fun o' hm => FLogic.part_sound hL hOcc hn hg hmx hx hm
     have hoy : ∀ o', Mi ⟨Φ, y⟩ = some o' → OutcomeTy c.prog A Φ (.list _) o' :=
       fun o' hm => FLogic.part_sound hL hOcc hn hg hmy hy hm
-    rcases FLogic.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
     · trivial
     · obtain ⟨va, vb, t1, t2, rfl, hva, hvb, rfl⟩ := FLogic.appendOut_cases hap
-      have hF := FLogic.Gets.values hG hvs
+      have hF := Lemma.Ir.FPrim.Gets.values hG hvs
       cases hF with
       | cons h1 t =>
         cases t with

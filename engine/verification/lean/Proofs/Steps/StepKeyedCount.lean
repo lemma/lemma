@@ -2,6 +2,7 @@ module
 public import Proofs.Steps.StepKeyed
 public import Proofs.FinalIsFinal
 public import Proofs.PassedList
+public import Proofs.Common
 
 /-! The cells that the end of the rule of `unique` and `index` makes are within the bound
 of `StepAt` (`KeyedCount`): the subject, one source for each distinct key part that is a range
@@ -15,28 +16,6 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir Lemma.Proofs Classical
 
-theorem gets_mem_out {M : Memo} {ps : List Place} {oks : List Outcome} (h : Gets M ps oks) :
-    ∀ o ∈ oks, ∃ p ∈ ps, M p = some o := by
-  induction h with
-  | nil => intro o ho; simp at ho
-  | @cons p ps o0 os hm hr ih =>
-    intro o ho
-    rcases List.mem_cons.mp ho with rfl | ho
-    · exact ⟨p, by simp, hm⟩
-    · obtain ⟨q, hq, hmq⟩ := ih o ho
-      exact ⟨q, by simp [hq], hmq⟩
-
-theorem gets_mem_place {M : Memo} {ps : List Place} {oks : List Outcome} (h : Gets M ps oks) :
-    ∀ p ∈ ps, ∃ o ∈ oks, M p = some o := by
-  induction h with
-  | nil => intro p hp; simp at hp
-  | @cons p0 ps o0 os hm hr ih =>
-    intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨o0, by simp, hm⟩
-    · obtain ⟨o, ho, hmo⟩ := ih p hp
-      exact ⟨o, by simp [ho], hmo⟩
-
 theorem keys_vals_mem {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
     {os : List Outcome} (h : Keys c M ts rs os) :
     ∀ o ∈ os, (∃ r ∈ rs, M r = some o) ∨ ∃ j, o = .val (.inst j) := by
@@ -47,7 +26,7 @@ theorem keys_vals_mem {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
     simp only [List.mem_cons, List.mem_append] at ho
     rcases ho with rfl | ho | ho
     · exact Or.inr ⟨j, rfl⟩
-    · obtain ⟨p, hp', hmp⟩ := gets_mem_out hk o ho
+    · obtain ⟨p, hp', hmp⟩ := Lemma.Ir.Gets.mem_out hk o ho
       exact Or.inl ⟨p, by simp [hp'], hmp⟩
     · rcases ih o ho with ⟨r, hr', hmr⟩ | hj
       · exact Or.inl ⟨r, by simp [hr'], hmr⟩
@@ -62,37 +41,6 @@ theorem keys_vals_mem {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
     · rcases ih o ho with ⟨r, hr', hmr⟩ | hj
       · exact Or.inl ⟨r, by simp [hr'], hmr⟩
       · exact Or.inr hj
-
-theorem keys_reads_val {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
-    {os : List Outcome} (h : Keys c M ts rs os) (hv : ∀ o ∈ os, o.IsVal = true) :
-    ∀ r ∈ rs, ∃ v, M r = some (.val v) := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
-    intro r hr'
-    simp only [List.mem_append] at hr'
-    rcases hr' with (hr' | hr') | hr'
-    · cases hf with
-      | ready => simp at hr'
-      | pending hm =>
-        simp only [List.mem_singleton] at hr'
-        subst hr'
-        exact ⟨_, hm⟩
-    · obtain ⟨o, ho, hmo⟩ := gets_mem_place hk r hr'
-      have := hv o (by simp [ho])
-      cases o with
-      | val v => exact ⟨v, hmo⟩
-      | violation ss hs => simp [Outcome.IsVal] at this
-    · exact ih (fun o ho => hv o (by simp [ho])) r hr'
-  | @none t rest o0 rt rr os hf hn hr ih =>
-    intro r hr'
-    simp only [List.mem_append] at hr'
-    rcases hr' with hr' | hr'
-    · have := hv o0 (by simp)
-      cases o0 with
-      | val v => exact absurd rfl (hn v)
-      | violation ss hs => simp [Outcome.IsVal] at this
-    · exact ih (fun o ho => hv o (by simp [ho])) r hr'
 
 theorem kdpr_parts (P : Program) :
     ∀ (n : Nat) (xs : List Value) (rl : List (Instance × List Value)), xs.length ≤ n →
@@ -143,16 +91,6 @@ theorem kdpr_parts (P : Program) :
 theorem distinct_conflictKeys_nil (rl : List (Instance × List Value)) (h : Distinct rl) :
     conflictKeys rl = [] := (kd_distinct_iff rl).mp h
 
-theorem gets_unique {M : Memo} {ps : List Place} {os os' : List Outcome} (h : Gets M ps os)
-    (h' : Gets M ps os') : os = os' := by
-  induction h generalizing os' with
-  | nil => cases h'; rfl
-  | cons hm hr ih =>
-    cases h' with
-    | cons hm' hr' =>
-      obtain rfl := Option.some.inj (hm.symm.trans hm')
-      rw [ih hr']
-
 /-- The places of the key of an instance are in frames of that instance. -/
 theorem keyPlaces_inst {P : Program} {j : Instance} {ps : List Place}
     (h : keyPlaces P j = some ps) : ∀ p ∈ ps, p.frame.instance = j := by
@@ -190,9 +128,9 @@ theorem keys_rows_reads {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
     simp only [Outcome.value?, Option.some.injEq] at hy
     subst hy
     obtain ⟨ra, rb, h1, h2, rfl⟩ := ListKeysProof.mapM_append_some hr'
-    have hra : oks = ra.map Outcome.val := ListKeysProof.mapM_value_eq h1
+    have hra : oks = ra.map Outcome.val := Lemma.Ir.mapM_value_eq h1
     have hlen : c.prog.keyLen j.definition = some ra.length := by
-      rw [ListKeysProof.keyPlaces_length hp, ← ListKeysProof.gets_length hk, hra]
+      rw [ListKeysProof.keyPlaces_length hp, ← Lemma.Ir.Gets.length_eq hk, hra]
       simp
     cases fuel with
     | zero => simp at hl
@@ -221,8 +159,6 @@ theorem length_filter_split {α : Type} (l : List α) (p : α → Prop) [Decidab
   | nil => simp
   | cons a l ih =>
     by_cases h : p a <;> simp [h, decide_not] at ih ⊢ <;> omega
-
-theorem sources_dedup_nil : Sources.dedup [] = [] := rfl
 
 /-- The cells that the end of the rule makes, when the values are rows. -/
 theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : Bool}
@@ -277,7 +213,7 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
         obtain ⟨row, hrow, hvr⟩ := List.mem_flatMap.mp hvf
         have hmemxs : v ∈ xs := kdpr_parts c.prog xs.length xs rl le_rfl hp row hrow v hvr
         have hmeo : Outcome.val v ∈ os0 := by
-          rw [ListKeysProof.mapM_value_eq hxs]; exact List.mem_map.mpr ⟨v, hmemxs, rfl⟩
+          rw [Lemma.Ir.mapM_value_eq hxs]; exact List.mem_map.mpr ⟨v, hmemxs, rfl⟩
         rcases keys_vals_mem hk _ hmeo with ⟨r, hr, hmr⟩ | ⟨j, hj⟩
         · exact ⟨r, List.mem_cons_of_mem _ hr, hmr⟩
         · have hj' : v = .inst j := Outcome.val.inj hj
@@ -352,7 +288,7 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
       intro k j ps hps hpr hg hne
       cases ps with
       | nil =>
-        have hl := ListKeysProof.gets_length hg
+        have hl := Lemma.Ir.Gets.length_eq hg
         simp only [List.length_map, List.length_nil] at hl
         exact absurd (List.eq_nil_of_length_eq_zero hl) hne
       | cons p ps => exact ⟨p, hpr p (by simp), k, j, p :: ps, rfl, hps, rfl, hg⟩
@@ -367,7 +303,7 @@ theorem keyed_count_rows {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : 
       subst hj
       rw [hps1] at hps2
       obtain rfl := Option.some.inj hps2
-      exact (List.map_injective_iff.mpr (fun a b h => Outcome.val.inj h)) (gets_unique hg1 hg2)
+      exact (List.map_injective_iff.mpr (fun a b h => Outcome.val.inj h)) (Lemma.Link.s1_gets_fun hg1 hg2)
     have hkd : (o.sources.filter fun s =>
         (match s.requirement with | .keysDistinct _ => true | _ => false) = true).length ≤
         rs.dedup.length + 1 := by
@@ -474,7 +410,7 @@ theorem keyedCount_proof : KeyedCount := by
             | some xs =>
               simp only
               have hval : strict os0 (keyedOut c Φ index) = keyedOut c Φ index xs :=
-                kk_strict_values hmv _
+                strict_values hmv _
               rw [hval] at hs
               unfold Kd2OutGrowth
               cases hp : c.prog.parseRows xs.length xs with

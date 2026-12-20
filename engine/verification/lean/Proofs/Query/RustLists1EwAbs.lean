@@ -136,7 +136,7 @@ theorem foldOut_notPresent (c : Ctx) (Φ : Frame) (op : Op) :
     intro o h
     simp only [foldOut, Option.some.injEq] at h
     subst h
-    exact val_notPresent _
+    exact Lemma.Ir.val_not_present _
   | cons v vs ih =>
     intro o h
     simp only [foldOut] at h
@@ -145,7 +145,7 @@ theorem foldOut_notPresent (c : Ctx) (Φ : Frame) (op : Op) :
     · rename_i cause _
       simp only [Option.some.injEq] at h
       subst h
-      refine raise_notPresent ?_
+      refine Lemma.Ir.QuerySimStepBasic.raise_not_present ?_
       cases cause <;> simp [Cause.requirement]
     · cases h
 
@@ -155,10 +155,10 @@ theorem ewVal_notPresent (c : Ctx) (Φ : Frame) (ts : List Thunk) {x l e : Expr}
   rcases hx with rfl | ⟨dir, rfl⟩ | ⟨ty, rfl⟩ | rfl
   · simp only [ewVal, Option.some.injEq] at h
     subst h
-    exact val_notPresent _
+    exact Lemma.Ir.val_not_present _
   · simp only [ewVal, Option.some.injEq] at h
     subst h
-    exact val_notPresent _
+    exact Lemma.Ir.val_not_present _
   · simp only [ewVal, sumOut] at h
     obtain ⟨z, -, hz⟩ := Option.bind_eq_some_iff.mp h
     exact foldOut_notPresent c Φ .add z vs o hz
@@ -166,7 +166,7 @@ theorem ewVal_notPresent (c : Ctx) (Φ : Frame) (ts : List Thunk) {x l e : Expr}
     | nil =>
       simp only [ewVal, productOut, Option.some.injEq] at h
       subst h
-      exact raise_notPresent (by simp)
+      exact Lemma.Ir.QuerySimStepBasic.raise_not_present (by simp)
     | cons v vs =>
       simp only [ewVal, productOut] at h
       exact foldOut_notPresent c Φ .mul v vs o h
@@ -203,7 +203,7 @@ theorem ew_top_exact (hO : ∀ o, StepOut w π o ↔ Out w ps op o)
     simp only [AParts.empty, List.not_mem_nil, iff_false]
     intro h
     rcases hrig _ h with h1 | ⟨ts, h2⟩
-    · exact not_rigid_inst' j h1
+    · exact Lemma.Ir.Decide.inst_not_rigid j h1
     · simp [Value.asList?] at h2
   · intro v hv hl _
     simp only [AParts.empty, List.not_mem_nil, iff_false]

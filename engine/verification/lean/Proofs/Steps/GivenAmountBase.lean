@@ -6,6 +6,7 @@ public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenWalk
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.ListsSrcFun
+public import Proofs.CommonRust
 
 /-! What the proof of `reads_amount` takes from the functions it calls and from the
 heap, and the small facts about `PathRead`, `PathsReadW` and `Gets` that it uses.
@@ -94,7 +95,7 @@ theorem ga_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c
 
 theorem ga_frameRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {i : Nat} {Φ : Frame} (hext : HeapExtends heap heap') (h : FrameRep nodes heap i Φ) :
-    FrameRep nodes heap' i Φ := Lists.frameMono hext h
+    FrameRep nodes heap' i Φ := Lemma.Link.HeapSpec.heapExtends_frame hext h
 
 theorem ga_supRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {s : eval.given.Sup} {Φ : Frame} {I : Instance} {l : Nat} {T : Ty} (hext : HeapExtends heap heap')
@@ -120,25 +121,6 @@ open Lemma.Link
 
 /-! ## `PathRead`, `PathsReadW`, `Gets` -/
 
-theorem InstanceAt.length_le {c : Ctx} {M : Memo} {q : Key} {I : Instance} {rs : List Place}
-    (h : InstanceAt c M q I rs) : rs.length ≤ q.length := by
-  induction h with
-  | root hq => simp
-  | app hi he h hp hq ih => subst hq; simp; omega
-  | row hi hD hmm hm ht h hp hq ih =>
-    subst hq
-    have := Forces.length_le h
-    simp; omega
-
-theorem PathRead.length_le {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c M q o rs) : rs.length ≤ q.length := by
-  cases h with
-  | inst h hm => exact h.length_le
-  | missing hi hm hD hmm hg hb hr hq h =>
-    subst hq
-    have := hi.length_le
-    simp; omega
-
 theorem PathRead.in_memo {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
     (h : PathRead c M q o rs) : ∀ r ∈ rs, M r ≠ none := by
   cases h with
@@ -160,13 +142,6 @@ theorem PathsReadW.in_memo {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {o
     · exact ih x hx
   | wrong hw hr ih => exact ih
 
-theorem PathsReadW.length_eq {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
-    {rr : List Place} (h : PathsReadW c M w ks os rr) : os.length = ks.length := by
-  induction h with
-  | nil => simp
-  | read hok h hr ih => simp [ih]
-  | wrong hw hr ih => simp [ih]
-
 theorem PathsReadW.snoc_read {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
     {rr : List Place} (h : PathsReadW c M w ks os rr) {q : Key} {o : Outcome} {r : List Place}
     (hok : c.PathMade q ∨ c.PathPending q) (hp : PathRead c M q o r) :
@@ -186,41 +161,5 @@ theorem PathsReadW.snoc_wrong {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key}
   | nil => simpa using PathsReadW.wrong hw PathsReadW.nil
   | read hok' h' hr ih => exact PathsReadW.read hok' h' ih
   | wrong hw' hr ih => exact PathsReadW.wrong hw' ih
-
-theorem Gets.in_memo {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ r ∈ ps, M r ≠ none := by
-  induction h with
-  | nil => simp
-  | cons h hr ih =>
-    intro x hx
-    rcases List.mem_cons.mp hx with rfl | hx
-    · simp [h]
-    · exact ih x hx
-
-theorem Gets.length_eq {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    os.length = ps.length := by
-  induction h with
-  | nil => simp
-  | cons h hr ih => simp [ih]
-
-/-- The outcomes that an extension has of places that the memo has are those of the memo. -/
-theorem Gets.of_present {M M' : Memo} (hM : ∀ x v, M x = some v → M' x = some v)
-    {ps : List Place} {os : List Outcome} (h : Gets M' ps os) (hp : ∀ r ∈ ps, M r ≠ none) :
-    Gets M ps os := by
-  induction h with
-  | nil => exact .nil
-  | @cons π ps o os h hr ih =>
-    have hπ : M π ≠ none := hp π (by simp)
-    obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp hπ
-    have := hM _ _ hv
-    rw [h] at this
-    obtain rfl := Option.some.inj this
-    exact .cons hv (ih fun r hr' => hp r (by simp [hr']))
-
-theorem Gets.mono {M M' : Memo} (hM : ∀ x v, M x = some v → M' x = some v)
-    {ps : List Place} {os : List Outcome} (h : Gets M ps os) : Gets M' ps os := by
-  induction h with
-  | nil => exact .nil
-  | cons h hr ih => exact .cons (hM _ _ h) ih
 
 end Lemma.Ir

@@ -1,6 +1,7 @@
 module
 public import Proofs.RankFamA2
 public import Proofs.TypeSound.Main5
+public import Proofs.RankFamDLogic
 
 /-! Rank preservation for the primitives, and for the leaves other than a list literal. -/
 
@@ -11,17 +12,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace RankA
-
-/-- The places that a step reads are framed, for a framed place that is no size. -/
-theorem framedG_reads {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : Expr}
-    {rs : List Place} {o : Outcome} (hS : StructuralSetup c A) (hF : FramedG c A ⟨Φ, e⟩)
-    (hns : ∀ m u, e ≠ .sizeOf m u) (hM : MemoR c A M) (hstep : Step c M ⟨Φ, e⟩ rs o) :
-    ∀ r ∈ rs, FramedG c A r := by
-  rcases hF with ⟨d, Γ, a, hF', hocc, T, ht⟩ | ⟨m, u, j, hp, -⟩
-  · have hmo : ∀ π o, M π = some o → OkO c A π o := fun π o h => (hM π o h).2.1
-    exact stepFramed (framedFamilies) ⟨hS, hF', OkO.sound hmo, OkO.lit hmo⟩ hocc ht hstep
-  · simp only [Place.mk.injEq] at hp
-    exact absurd hp.2 (hns m u)
 
 /-- A part of a place that has no body and is no `given`, in the same frame, is tied. -/
 theorem tiedP_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
@@ -40,10 +30,10 @@ theorem parts_framedR {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {e : E
     (hM : MemoR c A M) (hstep : Step c M ⟨Φ, e⟩ rs o)
     (hreads : ∀ r ∈ rs, ∃ x ∈ e.parts, r = ⟨Φ, x⟩) : ∀ r ∈ rs, FramedR c A r := by
   obtain ⟨hG, hT, -, hFr⟩ := hπ
-  have hG' := framedG_reads hS hG hns hM hstep
+  have hG' := Lemma.Ir.RankFamD.framedG_reads hS hG hns hM hstep
   intro r hr
   obtain ⟨x, hx, rfl⟩ := hreads r hr
-  exact ⟨hG' _ hr, tiedP_part hS hT hx hn hg, frameRk_tiedTy hFr x, hFr⟩
+  exact ⟨hG' _ hr, tiedP_part hS hT hx hn hg, Lemma.Ir.FrameRk.tiedTy hFr x, hFr⟩
 
 /-- A value of a primitive form is of an element type. -/
 theorem prim_val_ofElem {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}

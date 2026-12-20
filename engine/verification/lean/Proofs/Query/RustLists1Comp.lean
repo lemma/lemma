@@ -97,7 +97,7 @@ theorem jscan_run_iff {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
 
 /-- The reads of `and` and `or` are the reads of the runs of the junction over the distinct places
 of their operands. -/
-theorem andOr_read_iff {Φ : Frame} {x : Expr} {es : List Expr}
+theorem andOr_read_iff {Φ : Ir.Frame} {x : Expr} {es : List Expr}
     (hx : (x = .and es ∧ b = false) ∨ (x = .or es ∧ b = true)) (ρ : Place) :
     (∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
       ∃ M rs os, GetJunction M b (andOrPlaces Φ es) rs os ∧ Valid w M rs ∧ ρ ∈ rs := by
@@ -120,17 +120,17 @@ theorem andOr_read_iff {Φ : Frame} {x : Expr} {es : List Expr}
     obtain ⟨rs2, os2, hj2, hm2, -⟩ := getJunction_eraseDups hj
     exact ⟨M, rs2, os2, hj2, valid_of_mem hm2 hV, (hm2 ρ).mp hρ⟩
   · rintro ⟨M, rs', os', hj', hV', hm'⟩
-    obtain ⟨o, ho⟩ := junction_some b os'
+    obtain ⟨o, ho⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some b os'
     obtain ⟨rs1, os1, hj1, hm1, hS⟩ := getJunction_of_eraseDups hj'
     have ho1 : junction b os1 = some o := by rw [junction_srcEq hS]; exact ho
     refine ⟨M, rs1, o, ?_, valid_of_mem (fun r => (hm1 r).symm) hV', (hm1 ρ).mpr hm'⟩
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact Late.AStep.step (Step.and hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
-    · exact Late.AStep.step (Step.or hj1 ho1) (not_element_of (by intro k h; cases h)) (no_bodyOp rfl)
+    · exact Late.AStep.step (Step.and hj1 ho1) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (no_bodyOp rfl)
+    · exact Late.AStep.step (Step.or hj1 ho1) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (no_bodyOp rfl)
 
 /-- The reads of `any` and `all` over the one list `v` of their list place: when a run of the
 junction over the conditions exists, the list and the reads of the runs. -/
-theorem anyAll_read_iff {Φ : Frame} {l cond x : Expr} {v : Value} {ts : List Thunk}
+theorem anyAll_read_iff {Φ : Ir.Frame} {l cond x : Expr} {v : Value} {ts : List Thunk}
     (hx : (x = .any l cond ∧ b = true) ∨ (x = .all l cond ∧ b = false))
     (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩) (ρ : Place) :
@@ -184,7 +184,7 @@ theorem andOr_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap n
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
     (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
-    {Φ : Frame} {op : Expr} {es : List Expr} {b : Bool}
+    {Φ : Ir.Frame} {op : Expr} {es : List Expr} {b : Bool}
     (hx : (op = .and es ∧ b = false) ∨ (op = .or es ∧ b = true))
     {ps : Slice eval.outcome.Place}
     (hp : List.Forall₂ (PlaceRep nodes heap) ps.val (andOrPlaces Φ es))
@@ -243,7 +243,7 @@ theorem anyAll_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap 
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
     (hrr : ReadRepsRep nodes heap look.reps gv R) (hE : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
-    {Φ : Frame} {l cond op : Expr} {v : Value} {ts : List Thunk} {b : Bool}
+    {Φ : Ir.Frame} {l cond op : Expr} {v : Value} {ts : List Thunk} {b : Bool}
     (hx : (op = .any l cond ∧ b = true) ∨ (op = .all l cond ∧ b = false))
     (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
     (hch : ¬ w.Changes ⟨Φ, l⟩)
@@ -265,7 +265,7 @@ theorem anyAll_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap 
           (rs.Nodup → rs'.Nodup) ∧
           (∀ ρ, ρ ∈ rs' ↔ ρ ∈ rs ∨ ∃ M rs o, Late.AStep w M ⟨Φ, op⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ∧
           (x.2.2.any = true ↔ any = true ∨ ∃ o, StepOut w ⟨Φ, op⟩ o)) ⦄ := by
-  have hnd := elementPlaces_nodup op Φ ts cond
+  have hnd := Lemma.Link.Lists.lb_elementPlaces_nodup op Φ ts cond
   have hlen : (elementPlaces op Φ ts cond).length = ts.length := by simp [elementPlaces]
   apply spec_mono (junction_exact_spec (w := w) hn hw hrr hE hsz (list := some rho) (lam := some ⟨Φ, l⟩) hl hp hnd b
     hg hA (by rw [hlen]; exact hroomH) (by rw [hlen]; exact hroomR) hroomA)

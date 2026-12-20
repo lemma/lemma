@@ -83,7 +83,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
     have hroom : f.kids.val.length < Usize.max := by
       have := f.parts.property
       omega
-    obtain ⟨v, hv, hvv⟩ := spec_ex (alloc.vec.Vec.push_spec f.kids t hroom)
+    obtain ⟨v, hv, hvv⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec f.kids t hroom)
     refine ⟨{ f with kids := v }, by simp [plan.typing.deliver, hv], ?_, rfl, rfl, rfl, ?_⟩
     · refine ⟨hf.rep, hf.scope, hf.parts, hf.node, by simp [hnf], fun _ => ?_⟩
       refine ⟨ks ++ [T], ?_, TMKidsPre.snoc hpre hreq hLeast⟩

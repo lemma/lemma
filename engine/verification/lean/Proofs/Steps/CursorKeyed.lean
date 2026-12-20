@@ -100,7 +100,7 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ rs os, elemScan c (Memo.ofEntries es0) ts[i] = .done rs os := by
   have hroom := listRoom_of_env hE0
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -171,7 +171,7 @@ theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n 0#usize =
       eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n k := by
   have hroom := listRoom_of_env hE
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   unfold eval.steps_lists.step_keyed_loop0
   apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
   intro j hjk
@@ -208,10 +208,10 @@ theorem keyed_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap
     (hext : HeapExtends heap1 heap) (hpre : memo0.entries.val <+: memo.entries.val) :
     eval.steps_lists.step_keyed ctx heap memo place l index k =
       eval.steps_lists.step_keyed ctx heap memo place l index 0#usize := by
-  obtain ⟨hm0, -, -⟩ := env_parts hE0
-  obtain ⟨hm, -, -⟩ := env_parts hE
+  obtain ⟨hm0, -, -⟩ := Lemma.Link.Lists.stepEnv_parts hE0
+  obtain ⟨hm, -, -⟩ := Lemma.Link.Lists.stepEnv_parts hE
   unfold eval.steps_lists.step_keyed at hrun
-  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := cursor_bind_ok hrun
+  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrun
   obtain ⟨hh0, hel⟩ := cursor_operand0 hE0 place.frame l Φ le hΦ hl _ hlo
   simp only at hh0
   subst hh0

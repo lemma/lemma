@@ -329,7 +329,6 @@ A Rule that returns a list has a `list` field with one entry per row. A Rule tha
 "menu": {
   "type": "array",
   "items": { "$ref": "#/$defs/LemmaRow_menu__item" },
-  "maxItems": 1024,
   "default": [{ "drink": "espresso" }, { "drink": "latte" }],
   "x-lemma-value": {
     "list": [

@@ -38,8 +38,8 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
       model.Ext named named' ∧ model.Inv ctx c heap1 (Memo.ofEntries es) named' ∧
       match r with
-      | .Err s => s = .Index ∧ (Usize.max / 64 < ep.reads.length + suppliedCost c p' ∨
-          (Usize.max / 8 < heap1.cells.val.length ∧
+      | .Err s => s = .Index ∧ (stepRoom < ep.reads.length + suppliedCost c p' ∨
+          (heapRoom < heap1.cells.val.length ∧
             heap1.cells.val.length + model.size named ≤
               heap.cells.val.length + model.size named'))
       | .Ok (.Done rs o) =>
@@ -56,7 +56,7 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
             18 + suppliedCost c p' + shapeCost p' := by
   obtain ⟨ep, hep, hpp⟩ := hA.onref.head
   have hmem : ep ∈ E := List.mem_of_getElem? hep
-  have hstep := step_of_answer hE hep
+  have hstep := Lemma.Ir.step_full hE hep
   rw [hpp] at hstep
   have hle := ofEntries_le_ref hdet hA.ans hE hA.sub
   have hDBe : ep.outcome.DimBounded := hDB ep hmem

@@ -146,10 +146,4 @@ theorem rows_of_spec (heap : eval.heap.Heap) (s : eval.heap.Span) (h : SpanIn he
   unfold eval.heap.Heap.rows_of
   exact range_of_deref_spec heap.rows s h
 
-/-- `Heap::args_of`: the arguments of a range that lies within a chunk. -/
-theorem args_of_spec (heap : eval.heap.Heap) (s : eval.heap.Span) (h : SpanIn heap.args.val s) :
-    eval.heap.Heap.args_of heap s ⦃ r => r.val = spanOf heap.args.val s ⦄ := by
-  unfold eval.heap.Heap.args_of
-  exact range_of_deref_spec heap.args s h
-
 end Lemma.Link

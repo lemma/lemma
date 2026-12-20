@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Static
+public import Proofs.CommonRust
 
 /-! The Rust data of a type, a measure, a dimension or a set are determined by what they stand for. -/
 
@@ -11,24 +12,10 @@ namespace Lemma.Link.HeapSpec
 
 open Lemma.Ir Lemma.Link
 
-theorem find_self {α : Type} (f : α → Nat) : ∀ (l : List α) (p : α), (l.map f).Pairwise (· < ·) → p ∈ l →
-    l.find? (fun q => f q == f p) = some p := by
-  intro l
-  induction l with
-  | nil => intro p _ h; simp at h
-  | cons x t ih =>
-    intro p hp hm
-    rw [List.map_cons, List.pairwise_cons] at hp
-    rcases List.mem_cons.mp hm with rfl | hm
-    · simp
-    · have hlt := hp.1 (f p) (List.mem_map.mpr ⟨p, hm, rfl⟩)
-      have : (f x == f p) = false := by simp; omega
-      simp [this, ih p hp.2 hm]
-
 theorem dim_val {a : List (Usize × I64)} {d : Dimension} (h : DimListRep a d) :
     ∀ p ∈ a, d p.1.val = p.2.val := by
   intro p hp
-  rw [h.2.2, find_self (fun q => q.1.val) a p h.1 hp]
+  rw [h.2.2, Lemma.Link.Tt_find_self (fun q => q.1.val) a p h.1 hp]
   simp
 
 theorem dim_sub {a b : List (Usize × I64)} {d : Dimension} (ha : DimListRep a d)

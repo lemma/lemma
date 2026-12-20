@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryTwoFam
+public import Proofs.CommonRust
 
 /-! `find` (`Step.find`, `findNone`,
 `AStep.found`). Both ways read the conditions in order from the first element, each on its own in
@@ -39,11 +40,6 @@ inductive FindsW (w : Late.World) (op : Expr) (Φ : Frame) (cond : Expr) :
       (hn : o.NoValue) : FindsW w op Φ cond k (t :: rest) o
 
 /-! ## Frames of elements -/
-
-theorem extend_ne (Φ : Frame) (op : Expr) (t : Thunk) (k : Nat) : Φ.extend op t k ≠ Φ := by
-  intro h
-  have := congrArg (fun F => F.bound.length) h
-  simp [Frame.extend, Frame.bound] at this
 
 theorem extend_pos {Φ : Frame} {op : Expr} {t t' : Thunk} {k k' : Nat}
     (h : Φ.extend op t k = Φ.extend op t' k') : k = k' := by
@@ -158,32 +154,32 @@ theorem findsW_two {op : Expr} {Φ : Frame} {cond : Expr} {n : Nat} {ts : List T
       exact ⟨p, FindsW.isTrue hc hT hp, hpp⟩
     | isFalse hc₂ _ _ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (by simp)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
     | other hc₂ _ hn₂ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (bool_ne_noValue hn₂)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
   | isFalse hc hT hr ih =>
     cases h₂ with
     | isTrue hc₂ _ _ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (by simp)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
     | isFalse _ _ hr₂ =>
       obtain ⟨o₃, h₃, hp₃⟩ := ih hr₂ hne
       exact ⟨o₃, FindsW.isFalse hc hT h₃, hp₃⟩
     | other hc₂ _ hn₂ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (bool_ne_noValue hn₂)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
   | other hc hT hn =>
     cases h₂ with
     | isTrue hc₂ _ _ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (fun h => bool_ne_noValue hn h.symm)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
     | isFalse hc₂ _ _ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ (fun h => bool_ne_noValue hn h.symm)
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
     | other hc₂ _ _ =>
       obtain ⟨p, hp, hpp⟩ := hT _ _ hc hc₂ hne
-      exact ⟨p, FindsW.other hp hT (hasPresent_noValue hpp), hpp⟩
+      exact ⟨p, FindsW.other hp hT (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp), hpp⟩
 
 /-! ## An outcome of `FindsW` with a `present` source is one of `find` -/
 
@@ -234,7 +230,7 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : Late.MayOut w 
         rw [List.getElem?_append_left hk] at ht'
         exact hpre k' t' ht'
       rcases he with ⟨u, rfl, rfl⟩ | ⟨e, Ψ, rfl, ho, -⟩
-      · exact absurd hp (fun h => hasPresent_noValue h u rfl)
+      · exact absurd hp (fun h => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue h u rfl)
       · exact Late.MayOut.step (Late.AStep.found hl hv ht hf hc forces_single hch) (single_reads ho _)
     | isFalse hc _ hr =>
       refine findsW_out hl hch rest (pre ++ [t]) o (by rw [List.append_assoc]; exact hv) ?_
@@ -266,7 +262,7 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : Late.MayOut w 
         else none
       have hctl : ct ≠ ⟨Φ, l⟩ := by
         intro h
-        exact extend_ne _ _ _ _ (congrArg Place.frame h)
+        exact Lemma.Ir.QuerySimStepList.extend_ne _ _ _ _ (congrArg Place.frame h)
       have hMl : M ⟨Φ, l⟩ = some (.val v) := by simp [M]
       have hMc : M ct = some o := by simp [M, hctl]
       have hMp : ∀ k' t', pre[k']? = some t' →
@@ -275,7 +271,7 @@ theorem findsW_out {Φ : Frame} {l cond : Expr} {v : Value} (hl : Late.MayOut w 
         have hk : k' < pre.length := (List.getElem?_eq_some_iff.mp ht').1
         have h1 : (⟨Φ.extend op t' (k' + 1), cond⟩ : Place) ≠ ⟨Φ, l⟩ := by
           intro h
-          exact extend_ne _ _ _ _ (congrArg Place.frame h)
+          exact Lemma.Ir.QuerySimStepList.extend_ne _ _ _ _ (congrArg Place.frame h)
         have h2 : (⟨Φ.extend op t' (k' + 1), cond⟩ : Place) ≠ ct := by
           intro h
           have := extend_pos (congrArg Place.frame h)
@@ -314,7 +310,7 @@ theorem find_none {Φ : Frame} {l cond : Expr} (hp : Late.MayBePresent w ⟨Φ, 
   by_cases hch : w.Changes ⟨Φ, l⟩
   · exact present_of fun _ hv => Late.MayOut.changing (rfl : (Expr.find l cond).bodyOp? = _) hch hv
   · obtain ⟨p, hp, hpp⟩ := hp
-    refine present_by_step hp hpp (Step.findNone (single_eq _ _) (hasPresent_noValue hpp))
+    refine present_by_step hp hpp (Step.findNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
       (not_element fun _ h => by cases h) ?_
     intro l' b' hb
     simp only [Expr.bodyOp?, Option.some.injEq, Prod.mk.injEq] at hb

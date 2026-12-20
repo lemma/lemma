@@ -73,7 +73,7 @@ theorem RKI.stepR_filter (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr
     have hx := hM _ List.mem_cons_self _ hl
     have hts := RKI.elems H hg hbo hx.1 hx.2 hv
     refine ⟨RKI.reads_elements H hg hbo hop hts, ?_⟩
-    rcases FIter.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
     · exact fun v hv => by cases hv
     · cases hvs
       exact RKI.sublist_out hop.2 hts fun t ht => FIter.keep_mem ht
@@ -90,7 +90,7 @@ theorem RKI.stepR_sort (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l key : Expr} {
     have hx := hM _ List.mem_cons_self _ hl
     have hts := RKI.elems H hg hbo hx.1 hx.2 hv
     refine ⟨RKI.reads_elements H hg hbo hop hts, ?_⟩
-    rcases FIter.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
     · exact fun v hv => by cases hv
     · cases hvs
       exact RKI.sublist_out hop.2 hts fun t ht => FIter.sortThunks_mem ht
@@ -127,7 +127,7 @@ theorem RKI.stepR_any (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     refine ⟨fun r hr => ?_, outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hop
-    · exact RKI.elementPlaces_good H hg hbo hts r (TS.getJunction_sub hG r hr)
+    · exact RKI.elementPlaces_good H hg hbo hts r (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
   | anyNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
 theorem RKI.stepR_all (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
@@ -143,7 +143,7 @@ theorem RKI.stepR_all (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     refine ⟨fun r hr => ?_, outRk_rigid (QuerySimStepList.junction_scalar ho)⟩
     rcases List.mem_cons.mp hr with rfl | hr
     · exact hop
-    · exact RKI.elementPlaces_good H hg hbo hts r (TS.getJunction_sub hG r hr)
+    · exact RKI.elementPlaces_good H hg hbo hts r (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
   | allNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
 
 theorem RKI.stepR_sum (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr} {ty : Elem}
@@ -157,7 +157,7 @@ theorem RKI.stepR_sum (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr} {ty 
     have hx := hM _ List.mem_cons_self _ hl
     have hts := RKI.elems H hg hbo hx.1 hx.2 hv
     refine ⟨RKI.reads_elements H hg hbo hop hts, ?_⟩
-    rcases FIter.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
     · exact fun v hv => by cases hv
     · exact outRk_rigid fun v hv => QuerySimStepList.sumOut_scalar (hv ▸ hvs)
   | sumNone hl hn => exact ⟨fun r hr => RKI.reads_operand hop hr, outRk_noValue hn⟩
@@ -174,13 +174,13 @@ theorem RKI.stepR_product (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr}
     have hts := RKI.elems H hg hbo hx.1 hx.2 hv
     have hreads := RKI.reads_elements H hg hbo hop hts
     refine ⟨hreads, ?_⟩
-    rcases FIter.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hvs⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hvs⟩
     · exact fun v hv => by cases hv
     · intro v hv
       subst hv
       rcases QuerySimStepList.productOut_single hvs with hR | rfl
       · exact goodV_rigid hR
-      · obtain ⟨r, hr', hMr⟩ := TS.forall₂_mem_right (FLogic.Gets.values hG hm) v
+      · obtain ⟨r, hr', hMr⟩ := TS.forall₂_mem_right (Lemma.Ir.FPrim.Gets.values hG hm) v
           (List.mem_singleton_self _)
         have hrr := hreads r (List.mem_cons_of_mem _ hr')
         exact ((hM r (List.mem_cons_of_mem _ hr') _ hMr).2 hrr.1 v rfl).mono (le_of_lt hrr.2)
@@ -199,7 +199,7 @@ theorem RKI.aStep_found (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
   have hop := ranked_operand H hg (l := l) (Or.inl rfl)
   have hts := RKI.elems H hg hbo hl hlR hv
   have htk : t ∈ ts := List.mem_of_getElem? ht
-  have hF := RKI.forces h (hts t htk).1 hop.2
+  have hF := Lemma.Ir.QueryDepthW.Rank.RKR.forces h (hts t htk).1 hop.2
     (fun r hr o' hm => (hM r (List.mem_append_right _ hr) o' hm).2)
   refine ⟨fun r hr => ?_, hF.2⟩
   rcases List.mem_append.mp hr with hr | hr

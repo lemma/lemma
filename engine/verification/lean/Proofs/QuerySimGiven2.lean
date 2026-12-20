@@ -130,7 +130,7 @@ theorem no_open_list {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWor
   have hF : Ren.MS w₂.ctx.evidence (i.frame l).instance.definition (i.frame l).instance.path := by
     rw [hev]
     exact ms_of_site hs (fun h => h0 (List.mem_append_left _ h))
-  exact Ren.ms_no_list hS hF (Key.matches_self h0) (hnf _ ho) (hW.open₂ _ ho).2 D m
+  exact Ren.ms_no_list hS hF (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) (hnf _ ho) (hW.open₂ _ ho).2 D m
     (by rw [← hW.prog]; exact hD) hm E hT
 
 end QuerySimGiven
@@ -158,7 +158,7 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨hsite, -⟩ := ihi (fun r hr => hM r (List.mem_append_left _ hr))
       (pathMade_prefix hmade rfl)
     obtain ⟨f, args, rfl⟩ := application_apply he
-    have hjeq := MayOut.apply_inv (hM _ (by simp) _ hj)
+    have hjeq := Lemma.Ir.QueryDepthW.QueryTwo.apply_invC (hM _ (by simp) _ hj)
     refine ⟨?_, ?_⟩
     · rw [hjeq]
       exact (Ctx.sitesRight _ _ _).mpr (Site.app ((Ctx.sitesRight _ _ _).mp hsite) ⟨l, he⟩)
@@ -240,13 +240,13 @@ theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo}
       rw [IRel.definition hii, hev]; exact he
     have hp' : j'.path = i'.path ++ [.application n] := by
       obtain ⟨f, args, rfl⟩ := application_apply he
-      rw [MayOut.apply_inv hj']
+      rw [Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hj']
       simp [Instance.frameOf, Frame.positions, Frame.bound, Frame.instance, Instance.path]
     refine ⟨j', rs' ++ [⟨i'.frameOf l, e⟩], ?_, hjj, ?_, ?_⟩
     · rw [hp']
       exact AInstanceAt.app hi' he' hj' hp'
     · rw [hp']
-      exact QuerySimBasic.matches_snoc hmt rfl
+      exact Lemma.Link.QueryGraph.matches_snoc hmt rfl
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · obtain ⟨r', hr', hpr⟩ := hrs r hr
@@ -338,7 +338,7 @@ theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo}
             i'.path ++ [.label l] ++ [.position (k + 1)] by simp,
           show p ++ [Segment.label l, .position (k + 1)] =
             p ++ [.label l] ++ [.position (k + 1)] by simp]
-        exact QuerySimBasic.matches_snoc (QuerySimBasic.matches_snoc hmt rfl) rfl
+        exact Lemma.Link.QueryGraph.matches_snoc (Lemma.Link.QueryGraph.matches_snoc hmt rfl) rfl
     · -- The target may not yet give the rows: a list that a request can supply has a fallback.
       have h0 : Segment.position 0 ∉ i.path ++ [.label l] :=
         no_zero_of_req hW.intake₁ (by rw [hpath, hn]; simp)
@@ -533,8 +533,6 @@ theorem ReadsItems.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       exact ⟨x, List.mem_cons_of_mem _ hxm, f, hf, hu⟩
 
 end
-
-/-! ## What a supplied value may be -/
 
 end QuerySimGiven
 

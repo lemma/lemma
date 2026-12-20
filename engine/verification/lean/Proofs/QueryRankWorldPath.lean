@@ -73,7 +73,7 @@ theorem RKP.aInst_app (H : TS.Hyp w A) {p : Key} {i j : Instance} {n : Nat} {l :
     cases hv with
     | inst h0 => exact h0
   refine ⟨hgj, ?_, ?_⟩
-  · rw [RKP.app_val h]
+  · rw [Lemma.Ir.QueryDepthW.QueryTwo.apply_invC h]
     rfl
   · intro r hr
     rcases List.mem_append.mp hr with hr | hr

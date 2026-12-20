@@ -49,7 +49,7 @@ theorem El.map {π ρ : Place} (h : ∀ u, ElemFrom w ρ u → ElemFrom w π u) 
   | .inr ⟨j, e, Ψ, ht, he, hj⟩ => .inr ⟨j, e, Ψ, ht, h _ he, hj⟩
 
 theorem Val.rigid {π : Place} {o : Outcome} (hv : ∀ v, o = .val v → v.Rigid) : Val w C π o where
-  inst j h := absurd rfl (TS.rigid_not_inst (hv _ h) j)
+  inst j h := absurd rfl (Lemma.Ir.Value.Rigid.ne_inst (hv _ h) j)
   list v ts h hl := by rw [(hv v h).asList_none] at hl; cases hl
 
 theorem Val.still {π : Place} {o : Outcome} (h : MayOut w π o) (hc : ¬ w.Changes π) : Val w C π o where
@@ -452,8 +452,6 @@ theorem finds_split {c : Ctx} {M : Memo} {op : Expr} {Φ : Frame} {cond : Expr} 
     · exact ih h r hr x hx
   | other _ hn => rintro rfl; exact absurd rfl (hn v)
 
-theorem noVal_rigid {o : Outcome} (hn : o.NoValue) : ∀ v, o = .val v → v.Rigid := fun v h => absurd h (hn v)
-
 theorem bool_rigid {b : Bool} : ∀ v, Outcome.val (.bool b) = .val v → v.Rigid := fun v h => by
   cases h; exact Decide.rigid_bool b
 
@@ -629,8 +627,8 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     obtain ⟨vs, -, h⟩ := strict_val_of ho
     exact absurd (TS.GivenP.primOut_rigid h) hrig
   | range => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | lower => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rangeOf_instDefs _⟩
-  | upper => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rangeOf_instDefs _⟩
+  | lower => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
+  | upper => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
   | member => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | and => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | or => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
@@ -664,7 +662,7 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
   | append hgt ho =>
     obtain ⟨vs, hvs, h⟩ := strict_val_of ho
     obtain ⟨x, y', rfl, hMx, hMy⟩ := QueryDepthW.Family.gets_pair hgt
-    obtain ⟨a, b, rfl, rfl, rfl⟩ := QueryDepthW.Family.mapM_pair hvs
+    obtain ⟨a, b, rfl, rfl, rfl⟩ := Lemma.Ir.mapM_value_two hvs
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold appendOut at h
       obtain ⟨_, _, h⟩ := Option.bind_eq_some_iff.mp h
@@ -735,7 +733,7 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
         · simp [Ctx.raise] at h
       · cases h
     obtain ⟨x, y', rfl, hMx, -⟩ := QueryDepthW.Family.gets_pair hgt
-    obtain ⟨a, b, rfl, rfl, rfl⟩ := QueryDepthW.Family.mapM_pair hvs
+    obtain ⟨a, b, rfl, rfl, rfl⟩ := Lemma.Ir.mapM_value_two hvs
     refine ⟨fun j h' => (by cases h'), fun u ts h' hl t ht => ?_⟩
     cases h'
     obtain ⟨a', n, hab, ts₀, ha, hmem⟩ := topOut_mem h hl
@@ -947,10 +945,10 @@ theorem KeysW.full (L : Last w A Ch C) : ∀ {ts : List Thunk} {rs : List Place}
       simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq, Outcome.value?] at hvs
       obtain ⟨-, rfl, us, hus, rfl⟩ := hvs
-      obtain ⟨vks, vrs, h1, h2, rfl⟩ := QuerySimStepList.mapM_opt_append hus
+      obtain ⟨vks, vrs, h1, h2, rfl⟩ := Lemma.Ir.ListKeysProof.mapM_append_some hus
       exact ⟨vks, vrs, h1, h2, rfl⟩
     have hlen : vks.length = D.key.length := by
-      rw [QuerySimStepList.mapM_opt_length hvks, hl, hpl]
+      rw [Lemma.Ir.FKeyed.mapM_length hvks, hl, hpl]
     subst hvsplit
     cases fuel with
     | zero => simp [Program.parseRows] at hrows
@@ -1041,7 +1039,7 @@ theorem ElemFrom.full (L : Last w A Ch C) {π : Place} {t : Thunk} (hC : C π) :
     have R := L.round
     obtain ⟨z, hz⟩ := R.some (good_fallback R (L.closed.good hC)).1 ho
     have hCr := L.closed.read hC (.step (.step (.givenFallback hb hq (single_eq _ z))
-      (not_elem fun _ h => by cases h) (no_body rfl))
+      (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl))
       (fun r _ x hx => single_valid hz r x hx) List.mem_cons_self)
     exact (ElemFrom.full L hCr ht).map fun u hu => .fallback hb hq hz hu
 

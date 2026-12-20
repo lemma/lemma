@@ -53,7 +53,7 @@ theorem needs_within (nodes : List ir.program.Node) (P : Program) :
     | Choose d bs t =>
       cases hx <;> rename_i hnode <;> rw [hn] at hnode <;> cases hnode
       rename_i hb _
-      have := branches_length hb
+      have := Lemma.Link.s1_branches_length hb
       simp only [formLen, Expr.parts, List.length_cons, List.length_flatMap, List.length_nil, List.map_const',
         List.sum_replicate, smul_eq_mul]
       omega
@@ -116,7 +116,7 @@ theorem mustWork_holds : MustWork fun c _ π => mustCost c π := by
     unfold eval.must
     refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
     rw [request_new_eq, bind_ok]
-    refine post_bind (post_and (post_spec (world_new_spec (ctx := mustCtx ctx) (heap := heap1) (c := c) .Accepting
+    refine post_bind (post_and (post_spec (Lemma.Link.QueryContract.world_new_proof (ctx := mustCtx ctx) (heap := heap1) (c := c) .Accepting
       hctx hwfm hin.small (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new])))
       (world_new_held .Accepting)) ?_
     rintro W ⟨⟨hWc, hWk, hW⟩, hways, hglob, hprev, -⟩

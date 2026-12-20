@@ -22,11 +22,4 @@ theorem leastElemOf_of_least {P : Program} {Γ : Scope} {l : Expr} {T0 : Ty}
   · exact leastElemOf_none fun ⟨E, hE⟩ => hno hr E hE
   · exact leastElemOf_some (key E0 hr)
 
-/-- An operand with no type has no least element type. -/
-theorem leastElemOf_of_none {P : Program} {Γ : Scope} {l : Expr}
-    (h : ∀ T, ¬ Typed P Γ l T) : leastElemOf P Γ l = none := by
-  apply leastElemOf_none
-  rintro ⟨E, hE⟩
-  exact h _ hE.1
-
 end Lemma.Link

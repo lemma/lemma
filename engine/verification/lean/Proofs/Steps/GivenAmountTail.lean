@@ -24,7 +24,7 @@ theorem ga_ks_drop (A : AmIn) : A.ks.drop A.fl.length = [] := by
 
 theorem ga_sizePlaces_fl (A : AmIn) (os : List Outcome) :
     (sizePlaces A.names os).length ≤ A.fl.length := by
-  have := ga_sizePlaces_length A.names os
+  have := Lemma.Ir.sizePlaces_length_le A.names os
   have h2 : A.names.length = A.fl.length := by simp [AmIn.names]
   omega
 
@@ -41,9 +41,9 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     have := hst.paths
     rwa [ga_ks_take] at this
   have hosLen : osP.length = A.fl.length := by
-    rw [hpre.length_eq, ga_ks_length]
+    rw [(pathsReadW_length hpre), ga_ks_length]
   have hrjIn : ∀ r ∈ rjP, A.M r ≠ none := hpre.in_memo
-  have hrjLen : reads.val.length ≤ Usize.max / 16 := by
+  have hrjLen : reads.val.length ≤ pathsRoom := by
     have hraw := hst.raw
     have := hOk.hRaw.2
     have := hst.reads.length_eq
@@ -52,18 +52,18 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
   have hlenFl := hOk.hlen
   have hh1len : h1.cells.val.length ≤ A.heap0.cells.val.length + 3 * A.fl.length := hst.len
   unfold eval.given.amount_sizes
-  obtain ⟨⟨names, exps⟩, hnex, hn1, hn2⟩ := gv_spec_ok (ga_names A.fs)
+  obtain ⟨⟨names, exps⟩, hnex, hn1, hn2⟩ := s1_spec_exists (ga_names A.fs)
   rw [hnex]
   simp only [bind_ok]
   simp
   have hnamesLen : (alloc.vec.Vec.deref names).val.length = A.fl.length := by
-    rw [s1_deref_val, hn1]
+    rw [Lemma.Proofs.deref_val, hn1]
     simp [hOk.len_eq]
   have hosr : List.Forall₂ (OutcomeRep A.nodes h1) (alloc.vec.Vec.deref os).val osP := by
-    rw [s1_deref_val]; exact hst.os
+    rw [Lemma.Proofs.deref_val]; exact hst.os
   have hnl : List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) =>
       NatRep p.1 q.1 ∧ NatRep p.2 q.2) (alloc.vec.Vec.deref names).val A.names := by
-    rw [s1_deref_val, hn1]
+    rw [Lemma.Proofs.deref_val, hn1]
     exact ga_names_rep hOk.hF
   have hnodes : ∀ q ∈ A.names, ∃ (i : Nat) (mU uU : Usize),
       A.nodes[i]? = some (ir.program.Node.SizeOf mU uU) ∧ NatRep mU q.1 ∧ NatRep uU q.2 := by
@@ -90,7 +90,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
   simp
   have hplaces' : List.Forall₂ (PlaceRep A.nodes heap2) (alloc.vec.Vec.deref sizes).val
       (sizePlaces A.names osP) := by
-    rw [s1_deref_val]; exact hplaces
+    rw [Lemma.Proofs.deref_val]; exact hplaces
   obtain ⟨hg1, hg2, hg3, ⟨g, hg⟩, hg5⟩ := helper_gather A.ctx heap2 A.c A.memo A.es
     (alloc.vec.Vec.deref sizes) (sizePlaces A.names osP) hE2 hplaces'
   rw [hg]
@@ -118,7 +118,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
         exfalso
         have hp : ∀ r ∈ sizePlaces A.names osP, A.M r ≠ none := fun r hr =>
           hall r (List.mem_append.mpr (Or.inr hr))
-        obtain ⟨os', hos', -⟩ := hg2 osS (Gets.of_present hM hGets hp)
+        obtain ⟨os', hos', -⟩ := hg2 osS (Lemma.Link.Lists.lb_gets_of_ext hM hGets hp)
         rw [hg] at hos'
         have := Result.ok_injective hos'
         cases this
@@ -140,7 +140,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       omega
     have hreadsLen : reads.val.length = rjP.length := hst.reads.length_eq
     have hroomR : reads.val.length + sizes.val.length ≤ Usize.max := by omega
-    obtain ⟨reads1, hr1, hr1val⟩ := gv_spec_ok (ga_places_loop3 reads sizes hroomR)
+    obtain ⟨reads1, hr1, hr1val⟩ := s1_spec_exists (ga_places_loop3 reads sizes hroomR)
     rw [hr1]
     simp only [bind_ok]
     have hxlen : x.val.length ≤ A.fl.length := by
@@ -151,7 +151,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     have hosLen' : os.val.length = A.fl.length := by
       rw [hst.os.length_eq, hosLen]
     have hroomA : os.val.length + x.val.length ≤ Usize.max := by omega
-    obtain ⟨all, hall, hallval⟩ := gv_spec_ok (ga_all x os hroomA)
+    obtain ⟨all, hall, hallval⟩ := s1_spec_exists (ga_all x os hroomA)
     rw [hall]
     simp only [bind_ok]
     show AmRun A A.fl.length rjP osP (amEnd A.ctx heap2 A.s A.n A.fs exps reads1 all)
@@ -209,11 +209,11 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       · intro hallp
         have hp : ∀ r ∈ sizePlaces A.names osP, A.M r ≠ none := fun r hr =>
           hallp r (List.mem_append.mpr (Or.inr hr))
-        obtain ⟨os'', hgat, hosrep⟩ := hg2 osS (Gets.of_present hM hGets hp)
+        obtain ⟨os'', hgat, hosrep⟩ := hg2 osS (Lemma.Link.Lists.lb_gets_of_ext hM hGets hp)
         rw [hg] at hgat
         have hxx := Result.ok_injective hgat
         cases hxx
-        have hsS : osS = osS' := Lists.forall₂_fun
+        have hsS : osS = osS' := Lemma.Machine.forall₂_fun
           (R := OutcomeRep A.nodes heap2)
           (fun _ _ _ hx hy => Lists.outcomeFun hx hy) hosrep hxrep
         subst hsS

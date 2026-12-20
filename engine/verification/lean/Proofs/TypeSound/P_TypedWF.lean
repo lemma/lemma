@@ -21,10 +21,6 @@ theorem WellTyped.member_wf {P : Program} {A : Annotations} (typed : WellTyped P
   rw [← hty]
   exact (hok.2.1 m hmem).1
 
-theorem memberTy_wf {c : Ctx} {A : Annotations} (hS : Setup c A) {d l : Nat}
-    {T : Ty} (h : c.prog.memberTy d l = some T) : T.WF c.prog d :=
-  hS.planned.htyped.member_wf h
-
 theorem RangeOf.elem_wf (P : Program) (D : Nat) (r : RangeOf) :
     Elem.WF P D r.elem ↔ r.WF P := by
   cases r <;> simp [RangeOf.elem, Elem.WF, RangeOf.WF]

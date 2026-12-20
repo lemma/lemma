@@ -51,7 +51,7 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
       have hlt2 : t.val < dr.tables.val.length := by omega
       rw [Meas.vindex_eq _ _ hlt2]
       simp only [Aeneas.Std.bind_ok]
-      obtain ⟨tb, htb, hrep⟩ := Meas.meas_forall₂_getElem?' hDR.2.2 t.val _
+      obtain ⟨tb, htb, hrep⟩ := Tt_F2_get' hDR.2.2 t.val _
         (List.getElem?_eq_getElem hlt2)
       have hmeas : dr.tables.val[t.val].measure.val = tb.measure := hrep.1.1
       have hnames : (dr.tables.val[t.val].rows.val.map (·.name.val)) = tb.rows.map (·.name) :=

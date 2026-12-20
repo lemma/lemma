@@ -65,7 +65,7 @@ theorem Added.trans {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F s1 s2
 theorem added_one {W1 : eval.query.world.World} {el : eval.query.world.Elems} {T0 : Thunk → Prop}
     {F : Place → Prop} (hel : ElemsOf nodes heap ps el T0 F) {t : eval.query.table.Record} {ρ : Place}
     (hr : RecAt nodes heap ps W1.ways w ρ t (R ρ)) (hfit : Fit heap 1024)
-    (hps : ps.length ≤ Usize.max / 8 + 1) :
+    (hps : ps.length ≤ heapRoom + 1) :
     eval.query.world.Elems.add el t ⦃ e => Added nodes R heap ps e T0 F (· = ρ) ⦄ :=
   spec_mono (elems_add_spec hel hr.1 hfit hps) fun e h =>
     ⟨h.1.congr fun t => by simp, h.2.congr fun t => by simp⟩
@@ -567,7 +567,7 @@ theorem member_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
         exact h3 k (by rw [hlen]; exact (List.getElem?_eq_some_iff.mp hk).1) j hk _
           (by simp [memberPlace?, hm]) hρ
     · intro k j hj W2 heap2 ps2 n2 M2 K2 hfit2 el1 E1 F1 hel1
-      obtain ⟨J, hJ, hJr⟩ := Lists.forall₂_getElem?_left hjs hj
+      obtain ⟨J, hJ, hJr⟩ := Lemma.Ir.forall₂_getElem? hjs hj
       refine spec_mono (member_element_spec hS (A1.next M2 K2)
         ((hr.mono M.step.places).mono M2.step.places) hrd
         (heapExtends_instance M2.step.heap hJr) hl hel1) fun r h => h.mono ?_

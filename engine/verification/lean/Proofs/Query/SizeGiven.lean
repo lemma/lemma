@@ -33,7 +33,7 @@ theorem eval_heap_same_draft (a : eval.heap.Draft) (ts : Slice Usize) :
   cases a
   case List us =>
     unfold eval.heap.same_draft
-    refine post_mono (post_spec (Link.Encode.same_ids_spec us ts)) fun b hb h => ⟨us, rfl, ?_⟩
+    refine post_mono (post_spec (Lemma.Link.Tt_same_ids us ts)) fun b hb h => ⟨us, rfl, ?_⟩
     rw [hb.mp h]
   all_goals
     unfold eval.heap.same_draft
@@ -64,7 +64,7 @@ theorem eval_cells_value_list (h : eval.heap.Heap) (ts : alloc.vec.Vec Usize) :
     size_auto
   unfold eval.cells.value_list eval.heap.Heap.intern
   refine post_bind (eval_heap_Heap_find h (alloc.vec.Vec.deref ts)) fun o ho => ?_
-  rw [vec_deref] at ho
+  rw [Lemma.Proofs.deref_val] at ho
   cases o with
   | some i => exact post_ok.mpr (ho i rfl)
   | none =>
@@ -198,14 +198,6 @@ theorem eval_query_world_add_list_elements {m n i : Nat} (h : eval.heap.Heap)
   unfold eval.query.world.add_list_elements
   world_auto
 
-theorem eval_query_world_given_rows {m n i : Nat} (c : eval.context.Ctx) (h : eval.heap.Heap)
-    (s : Option Usize) (ty : ir.syntax.Ty) (r : eval.query.table.Rep) (e : eval.query.world.Elems)
-    (hr : RepIn n h.cells.val i m r) :
-    Post (eval.query.world.given_rows c h s ty r e) fun r =>
-      OnStop r.1 (Full (h.cells.val.length + m * (2 * n))) ∧ Grew h (m * (2 * n)) r.2.1 := by
-  unfold eval.query.world.given_rows
-  world_auto
-
 /-! ## The rules of a `given` -/
 
 theorem eval_query_world_World_fallback_elements {w : eval.query.world.World} {h : eval.heap.Heap}
@@ -237,13 +229,5 @@ theorem eval_query_world_World_supplied_rules {w : eval.query.world.World} {h : 
 
 /-- What the rules of a `given` add, for a set of outcomes with `m` lists of `n` elements. -/
 def givenRules (C : Caps) : Nat := C.lists * (2 * C.len) + C.tree + 17
-
-theorem eval_query_world_World_given_rules {w : eval.query.world.World} {h : eval.heap.Heap}
-    (hw : Held C ctx w h) (p : eval.outcome.Place) (s r : eval.query.table.Rep)
-    (e : eval.query.world.Elems) (hs : RepCap C h.cells.val s) :
-    Post (eval.query.world.World.given_rules w h p s r e) fun r =>
-      Adds C ctx w h (givenRules C) r.1 r.2.1 r.2.2.1 := by
-  unfold eval.query.world.World.given_rules givenRules
-  world_auto
 
 end Lemma.Size

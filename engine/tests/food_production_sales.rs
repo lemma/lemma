@@ -467,7 +467,7 @@ data rate: cost_rate -> suggest 1.85 eur_per_kg
 rule total_cost: (rate * shipment_weight) as eur
 "#;
     engine.load(("cost_per_weight.lemma", code)).unwrap();
-    let resp = engine.evaluate("cost_per_weight","2026",data!{"rate":lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1.85").unwrap(),"eur_per_kg".into())}).unwrap();
+    let resp = engine.evaluate("cost_per_weight","2026",data!{"rate":lemma_engine::InputValue::Amount("1.85".parse().unwrap(),"eur_per_kg".into())}).unwrap();
 
     // 1.85 eur/kg * 340 kg = 629 eur
     let cost = resp["total_cost"].format().unwrap();

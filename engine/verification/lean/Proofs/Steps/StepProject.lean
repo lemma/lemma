@@ -62,7 +62,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         have h' := s1_ok_inj h
         injection h' with h1 h2
         subst h1 h2
-        exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hopl⟩, by omega⟩
+        exact ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, hopl⟩, by omega⟩
       · intro M' rs'' o'' hext hs' _
         cases hs' with
         | project he' hD hmm h' =>
@@ -91,7 +91,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd
           have e1 := Lists.placesFun hd.1 hdone.1
           have e2 := Lists.outcomeFun hd.2 hdone.2
@@ -130,13 +130,13 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               have hwf1 := hint.2.1
               have hgrow : heap1.cells.val.length ≤ heap.cells.val.length + 16 := by
                 have := hint.2.2.2.1; omega
-              have hsmall := s1_small_of_interned (s1_env_small henv) hint trivial
+              have hsmall := s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint trivial
               have hext := hint.1
               have hm1 := s1_prefix_ext hext hm
               have hprep : PlaceRep ctx.program.exprs.nodes.val heap1
                   ({ frame := f, expr := m.expr } : eval.outcome.Place)
                   ⟨I.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2⟩
-              have hopl1 := Lists.placeMono hext hopl
+              have hopl1 := Lemma.Link.HeapSpec.heapExtends_place hext hopl
               obtain ⟨r4, hr4, hrr4⟩ := s1_spec_exists (s1_get_spec hwf1 hwe hm1 hprep)
               cases r4 with
               | none =>
@@ -268,7 +268,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
             | _ => rename_i hcc; rw [hcc] at hcj; cases hcj
           have hio : eval.cells.instance_of_value heap v = ok none := by
             obtain ⟨c0, hc0⟩ : ∃ c0, heap.cells.val[v.val]? = some c0 := by
-              have := Lists.value_lt hvr
+              have := Lemma.Link.ValueRep.lt hvr
               exact ⟨_, List.getElem?_eq_getElem this⟩
             exact given_instance_of_value_other heap v c0 hc0 (fun i hh => hnot i (by rw [hc0, hh]))
           refine ⟨?_, ?_⟩

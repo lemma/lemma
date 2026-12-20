@@ -1,5 +1,7 @@
 module
 public import Proofs.QueryWorldTSParts
+public import Proofs.Common
+public import Proofs.QueryWorldTSStepList
 
 /-! The rules of the forms that seek in a list
 (`find`, `any`, `all`, `first`, `last`, `top`) read well-typed places, and a value that is not rigid
@@ -19,27 +21,13 @@ variable {w : World} {A : Annotations}
 
 /-! ## Helpers -/
 
-theorem asList_not_rigid {v : Value} {ts : List Thunk} (h : v.asList? = some ts) : ¬ v.Rigid :=
-  fun hr => by rw [Value.Rigid.asList_none hr] at h; cases h
-
 /-- The elements of a list that a well-typed operand gives. -/
 theorem seekOperand_elems {Φ : Frame} {l : Expr} {v : Value} {ts : List Thunk} {d : Nat} {Γ : Scope}
     {al : Ann} {E : Elem} (ho : OutOK w A ⟨Φ, l⟩ (.val v))
     (hva : v.asList? = some ts) (hP : PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ al)
     (hl : Typed w.ctx.prog Γ l (.list E)) :
     ∀ t ∈ ts, ThunkTyW w.ctx.prog A Φ t (.elem E) :=
-  valTyW_elems (ho v rfl (asList_not_rigid hva) d Γ al hP _ hl) hva
-
-theorem seekGetJunction_sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ r ∈ rs, r ∈ ps := by
-  induction h with
-  | nil => simp
-  | hit => intro r hr; simp at hr; subst hr; simp
-  | next _ _ _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · simp
-    · exact List.mem_cons_of_mem _ (ih r hr)
+  valTyW_elems (ho v rfl (not_rigid_of_asList hva) d Γ al hP _ hl) hva
 
 theorem raise_not_val (c : Ctx) (Φ : Frame) (q : Requirement) (v : Value) :
     c.raise Φ q ≠ .val v := by

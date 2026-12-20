@@ -136,7 +136,7 @@ theorem andOr_errRead {w : Late.World} {gv : List Place} {R : Place → ARec} {b
     ⟨.val (.bool b), by simp [M, aoM], by simp [Outcome.IsBool]⟩
   obtain ⟨rs, os2, hj, hm, -⟩ := getJunction_of_eraseDups (b := b) (ps := es.map fun e => ⟨Φ, e⟩)
     hos
-  obtain ⟨o, ho⟩ := Decide.junction_some b os2
+  obtain ⟨o, ho⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some b os2
   have hs : Step w.ctx M ⟨Φ, x⟩ rs o := by
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact Step.and hj ho
@@ -150,7 +150,7 @@ theorem andOr_errRead {w : Late.World} {gv : List Place} {R : Place → ARec} {b
     · exact h1
     · simp only [List.mem_singleton] at h1
       exact absurd h1 (hjpre i hi r hr)
-  obtain ⟨i', hi', hri'⟩ := mem_take_getElem? hrm
+  obtain ⟨i', hi', hri'⟩ := Lemma.Ir.RankPrefix.mem_take_index hrm
   obtain ⟨o', hM', hmo, -⟩ := hMpre i' hi' r hri'
   refine ⟨hgv i' hi' r hri', fun o'' hM'' => ?_⟩
   rw [hM', Option.some.injEq] at hM''
@@ -166,7 +166,7 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
     (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place ⟨Φ, op⟩)
     (hx : (op = .and es ∧ b = false) ∨ (op = .or es ∧ b = true))
     (he : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val) (esV.val.map (·.val)) es)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) :
+    (hcap : heap.cells.val.length ≤ heapRoom) :
     (do
       let i := alloc.vec.Vec.len esV
       let r ← eval.query.table.step_room i
@@ -216,8 +216,8 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
     exact ⟨Kept.refl hw hcs, fun e'' he => by cases he; rfl, fun res hres => by cases hres⟩
   | Ok u0 =>
   simp only [QueryWorld.branch_ok', bind_ok]
-  have hesl : es.length ≤ Usize.max / 64 := by
-    have h1 : (alloc.vec.Vec.len esV).val ≤ Usize.max / 64 := hr0
+  have hesl : es.length ≤ stepRoom := by
+    have h1 : (alloc.vec.Vec.len esV).val ≤ stepRoom := hr0
     rw [alloc.vec.Vec.len_val] at h1
     have h2 : esV.val.length = es.length := by simpa using he.length_eq
     exact h2 ▸ h1
@@ -226,15 +226,15 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
       List.mem_eraseDups.mp hr).length_le
     simpa [andOrPlaces] using this
   obtain ⟨v, hv, hvr⟩ := spec_imp_exists (Lists.places_of_rep place.frame Φ
-    (alloc.vec.Vec.deref esV) es Q.rep.1 (by rw [s1_deref_val]; exact he))
+    (alloc.vec.Vec.deref esV) es Q.rep.1 (by rw [Lemma.Proofs.deref_val]; exact he))
   rw [hv, bind_ok]
   obtain ⟨qs, hqs, hqr⟩ := spec_imp_exists (distinct_spec hn hw (ps := alloc.vec.Vec.deref v)
-    (by rw [s1_deref_val]; exact hvr) (by rw [List.length_map]; omega))
+    (by rw [Lemma.Proofs.deref_val]; exact hvr) (by rw [List.length_map]; omega))
   rw [hqs, bind_ok]
   obtain ⟨g, hge, hg⟩ := spec_imp_exists (gathered_new_spec ctx.program.exprs.nodes.val heap)
   rw [hge, bind_ok]
   have hq : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) (alloc.vec.Vec.deref qs).val
-      (andOrPlaces Φ es) := by rw [s1_deref_val]; exact hqr
+      (andOrPlaces Φ es) := by rw [Lemma.Proofs.deref_val]; exact hqr
   refine spec_bind (andOr_junction_spec (look := { ctx, reps }) hn hw P.reps P.recs hsz hx
     hq hg (by omega) (by omega)) ?_
   rintro ⟨res, heap1, g1⟩ ⟨herr, hok⟩
@@ -244,7 +244,7 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
   | Err e' =>
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
     obtain ⟨rfl, -, q, k, σ, rfl, hk, hσ, hpre, hqk⟩ := herr e' rfl
-    obtain ⟨σ', hσ', hqr⟩ := Lists.forall₂_getElem?_left hq hqk
+    obtain ⟨σ', hσ', hqr⟩ := Lemma.Ir.forall₂_getElem? hq hqk
     have : (andOrPlaces Φ es)[k]? = some σ := prefix_getElem? (jScan_prefix b R _) hk
     rw [this] at hσ'
     cases hσ'

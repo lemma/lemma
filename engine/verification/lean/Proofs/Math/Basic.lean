@@ -16,6 +16,7 @@ public import Mathlib.Tactic.Linarith
 public import Mathlib.Tactic.NormNum
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
+public import Proofs.CommonRust
 
 /-! Facts about the Aeneas library used by the proofs of `engine/src/core/math`. -/
 
@@ -24,23 +25,6 @@ public import Mathlib.Tactic.Ring
 open Aeneas Aeneas.Std Result WP
 
 namespace Lemma.Proofs
-
-/-- How `a || b` is translated. -/
-theorem or_eq (a b : Bool) :
-    (if a = true then (ok true : Result Bool) else ok b) = ok (a || b) := by cases a <;> rfl
-
-/-- How `a && b` is translated. -/
-theorem and_eq (a b : Bool) :
-    (if a = true then (ok b : Result Bool) else ok false) = ok (a && b) := by cases a <;> rfl
-
-@[simp] theorem deref_val {T : Type} (v : alloc.vec.Vec T) :
-    (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
-
-/-- An index of a vector is a `Usize`. -/
-theorem exists_index {T : Type} (v : alloc.vec.Vec T) {n : Nat} (h : n < v.val.length) :
-    ∃ u : Usize, u.val = n := by
-  have hm : v.val.length ≤ Usize.max := v.property
-  exact ⟨UScalar.ofNatCore n (by scalar_tac), by simp⟩
 
 theorem slice_clone {T : Type} {c : T → Result T} (h : ∀ x, c x = ok x) (s : Slice T) :
     Slice.clone c s = ok s := by

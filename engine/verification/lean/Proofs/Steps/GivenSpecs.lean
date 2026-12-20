@@ -2,7 +2,8 @@ module
 public import Specification.Link.Steps
 public import Proofs.Steps.ListsWf
 public import Proofs.Steps.ListsHeapFun
-public import Proofs.Steps.ListsExprFun
+public import Proofs.CommonRust
+public import Proofs.Plan.TypingMachineFun
 public import Proofs.Steps.ListsSrcFun
 public import Proofs.Heap.Draft
 
@@ -102,26 +103,12 @@ def GvSizePlaces : Prop :=
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap') r.val
           (Ir.sizePlaces nl os')
 
-/-- A number of a request that is valid fits (`rationals::fits`). -/
-def GvFits : Prop :=
-  ∀ r : math.rationals.Rational, Rational.Valid r → math.rationals.fits r = .ok true
-
 /-- The size of a ratio unit (`ratio_unit_size`). -/
 def GvRatioUnitSize : Prop :=
   ∀ u : eval.request.RatioUnit, ∃ r, eval.request.ratio_unit_size u = .ok r ∧ Rational.Valid r ∧
     Rational.toQ r = (ratioUnitIr u).size
 
 /-! ## Facts of the context (`context.rs`): the places of the evidence -/
-
-/-- `Ctx::site`: the definition of the instance site at the path of a key. -/
-def GvSite : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (memo : eval.outcome.Memo) (es : List Entry) (q : Usize) (k : Key),
-    StepEnvCore ctx heap c memo es → PathRep heap q.val k →
-    eval.context.Ctx.site ctx heap q ⦃ r =>
-      match r with
-      | none => c.evidence.site k = none
-      | some d => c.evidence.site k = some d.val ⦄
 
 /-- `Ctx::application`: the application with a name in a definition, the member whose expression it
 is in and its expression. -/
@@ -135,15 +122,6 @@ def GvApplication : Prop :=
       | some (owner, e) => ∃ (ol : Option Nat) (x : Expr), OptNatRep owner ol ∧
           ExprRep ctx.program.exprs.nodes.val e.val x ∧
           c.evidence.application d.val n.val = some (ol, x) ⦄
-
-/-- `Ctx::sealed`: the member `label` of the instance at a path is bound by the application that
-makes it (`Evidence.Sealed`). -/
-def GvSealed : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (memo : eval.outcome.Memo) (es : List Entry) (q label : Usize) (k : Key),
-    StepEnvCore ctx heap c memo es → PathRep heap q.val k →
-    eval.context.Ctx.sealed ctx heap q label ⦃ r =>
-      (r = true ↔ c.evidence.Sealed k label.val) ⦄
 
 /-- `Ctx::size_row`: whether the table of a definition has the size of a unit
 (`Definition.size`). -/
@@ -190,23 +168,8 @@ def GvFactorsDim : Prop :=
     eval.context.Ctx.factors_dimension ctx fs ⦃ r =>
       WideDimRep (r.val.map fun p => (p.1, (p.2 : Int))) (c.prog.factorsDim fl) ⦄
 
-/-- `path_segments`: the parts of the key of a path. -/
-def GvPathSegments : Prop :=
-  ∀ (nodes : List ir.program.Node) (heap : eval.heap.Heap) (q : Usize) (k : Key),
-    WfHeap nodes heap → PathRep heap q.val k →
-    eval.cells.path_segments heap q ⦃ r => List.Forall₂ SegRep r.val k ⦄
-
 /-- `copy_ty` copies a type. See `copies.rs`. -/
 def GvCopyTy : Prop := ∀ t : ir.syntax.Ty, eval.copies.copy_ty t = .ok t
-
-theorem gs_mem_cost {y : ReqVal} : ∀ {xs : List ReqVal}, y ∈ xs → y.cost ≤ ReqVal.costs xs
-  | [], h => by simp at h
-  | x :: xs, h => by
-    simp only [ReqVal.costs]
-    rcases List.mem_cons.mp h with rfl | h
-    · omega
-    · have := gs_mem_cost (xs := xs) h
-      omega
 
 /-- What is known of the paths of a value is known of those of a value that names no other. -/
 theorem KnownRep.sub {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx} {M : Memo}

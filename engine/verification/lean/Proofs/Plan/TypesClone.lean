@@ -1,6 +1,10 @@
 module
 public import Proofs.Plan.TypesSame3
-public import Proofs.Plan.TypesBuiltin
+import all Aeneas.Std.Core.Core
+public import Aeneas.Std.Primitives
+public import Proofs.Plan.MeasuresBuiltin
+public import Proofs.CommonRust
+public import Proofs.Plan.OccParts
 
 /-! The clones of `engine/src/core/plan/types.rs` return their argument
 (`TypesCloneElem`, `TypesCloneTy`, `TypesCloneKeyParts`), and `single`. -/
@@ -17,7 +21,7 @@ theorem Tt_to_vec {α : Type} (inst : core.clone.Clone α) (h : ∀ x, inst.clon
     (v : alloc.vec.Vec α) :
     alloc.slice.Slice.to_vec inst (alloc.vec.Vec.deref v) = ok v := by
   have := alloc.slice.Slice.to_vec_spec inst (alloc.vec.Vec.deref v) (fun x _ => h x)
-  obtain ⟨r, hr, hs⟩ := Tt_ok_of_spec this
+  obtain ⟨r, hr, hs⟩ := Lemma.Proofs.spec_imp_exists this
   rw [hr]
   congr 1
   apply alloc.vec.Vec.ext
@@ -29,7 +33,7 @@ theorem Tt_clone_meas (m : ir.syntax.Meas) : plan.types.clone_meas m = ok m := b
   | Ratio => simp [plan.types.clone_meas]
   | Dimension d =>
     simp only [plan.types.clone_meas]
-    rw [Tt_to_vec (BuiltinClone (Usize × I64)) (Tt_builtin_clone _) d]
+    rw [Tt_to_vec (BuiltinClone (Usize × I64)) (meas_builtin_clone _) d]
     simp
 
 theorem Tt_clone_range_of (r : ir.syntax.RangeOf) : plan.types.clone_range_of r = ok r := by
@@ -44,7 +48,7 @@ theorem Tt_clone_key_part (p : ir.syntax.KeyPart) : plan.types.clone_key_part p 
   cases p <;> simp [plan.types.clone_key_part, Tt_clone_part]
 
 theorem Tt_eq_of_spec {α : Type} {r : Result α} {a : α} (h : r ⦃ y => y = a ⦄) : r = ok a := by
-  obtain ⟨x, hx, rfl⟩ := Tt_ok_of_spec h
+  obtain ⟨x, hx, rfl⟩ := Lemma.Proofs.spec_imp_exists h
   exact hx
 
 theorem TypesCloneKeyParts_proof : TypesCloneKeyParts := by
@@ -79,9 +83,6 @@ theorem TypesCloneKeyParts_proof : TypesCloneKeyParts := by
       simp
   · simp [alloc.vec.Vec.new]
 
-theorem Tt_clone_usize (x : Usize) : core.clone.CloneUsize.clone x = ok x := by
-  simp
-
 theorem TypesCloneElem_proof : TypesCloneElem := by
   intro e
   cases e with
@@ -92,7 +93,7 @@ theorem TypesCloneElem_proof : TypesCloneElem := by
   | Range r => simp [plan.types.clone_elem, Tt_clone_range_of]
   | Inst s =>
     simp only [plan.types.clone_elem]
-    rw [Tt_to_vec core.clone.CloneUsize Tt_clone_usize s]
+    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s]
     simp
   | Row d => simp [plan.types.clone_elem]
 
@@ -103,26 +104,14 @@ theorem TypesCloneTy_proof : TypesCloneTy := by
   | List e => simp [plan.types.clone_ty, TypesCloneElem_proof e]
   | Keyed s ps =>
     simp only [plan.types.clone_ty]
-    rw [Tt_to_vec core.clone.CloneUsize Tt_clone_usize s, TypesCloneKeyParts_proof ps]
+    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s, TypesCloneKeyParts_proof ps]
     simp
-
-theorem Tt_extend_usize (v : alloc.vec.Vec Usize) (s : Slice Usize)
-    (h : v.val.length + s.val.length ≤ Usize.max) :
-    alloc.vec.Vec.extend_from_slice core.clone.CloneUsize v s ⦃ r => r.val = v.val ++ s.val ⦄ := by
-  unfold alloc.vec.Vec.extend_from_slice
-  have hl : v.length + s.length ≤ Usize.max := by simpa using h
-  simp only [hl, ↓reduceDIte]
-  have hc := List.clone_spec (clone := core.clone.CloneUsize.clone) (l := s.val)
-    (fun x _ => Tt_clone_usize x)
-  refine spec_bind hc ?_
-  intro s' hs'
-  simp [hs'.1]
 
 theorem TypesSingle_proof : TypesSingle := by
   intro d n hd
-  have h := Tt_extend_usize (alloc.vec.Vec.new Usize) (Array.make 1#usize [d] (by simp)).to_slice
+  have h := extend_usize_spec (alloc.vec.Vec.new Usize) (Array.make 1#usize [d] (by simp)).to_slice
     (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := Tt_ok_of_spec h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   have h1 : plan.types.single d = .ok v := by
     unfold plan.types.single
     simpa [lift] using hv

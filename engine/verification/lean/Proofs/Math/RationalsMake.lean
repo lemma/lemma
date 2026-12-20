@@ -398,18 +398,6 @@ theorem fits_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
     · simp only [spec_ok, Bool.false_eq_true, false_iff]
       exact fun hf => h (hb.mpr hf.1)
 
-/-- `within` gives a number exactly when its numerator and its denominator, in lowest terms,
-have at most 32768 bits. -/
-theorem within_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
-    math.rationals.within a ⦃ e => (e = .Value a ↔ InLimit (Rational.value a)) ∧
-      (e = .TooLarge ↔ ¬ InLimit (Rational.value a)) ⦄ := by
-  unfold math.rationals.within
-  step with fits_spec ha as ⟨b, hb⟩
-  split_ifs with h
-  · simp [hb.mp h]
-  · have : ¬ InLimit (Rational.value a) := fun hf => h (hb.mpr hf)
-    simp [this]
-
 theorem within_exactly {a : math.rationals.Rational} (ha : Rational.Wf a) {q : ℚ}
     (hq : Rational.value a = q) : math.rationals.within a ⦃ e => Exactly q e ⦄ := by
   unfold math.rationals.within
@@ -462,37 +450,6 @@ theorem is_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
   | Large x => exact is_one_spec ha.1.denominator
 
 @[step]
-theorem negate_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
-    math.rationals.negate a ⦃ r => Rational.Wf r ∧ Rational.value r = -Rational.value a ⦄ := by
-  unfold math.rationals.negate
-  cases a with
-  | Small x =>
-    have hw : Small.Wf x := ha
-    have h1 := hw.numerator
-    rw [smallBound_eq] at h1
-    simp only
-    step as ⟨i, hi⟩
-    · intro he
-      scalar_tac
-    refine ⟨⟨hw.pos, by simp only [hi, smallBound_eq]; omega, hw.denominator, ?_⟩, ?_⟩
-    · simp only [hi, Int.natAbs_neg]; exact hw.coprime
-    · simp only [Rational.value, Small.value, hi]
-      push_cast
-      ring
-  | Large x =>
-    simp only
-    step as ⟨n, hn⟩
-    step as ⟨d, hd⟩
-    subst hn hd
-    refine ⟨⟨⟨ha.1.numerator, ha.1.denominator, ha.1.pos, ha.1.coprime, ?_⟩, ha.2⟩, ?_⟩
-    · intro h hz
-      have : x.negative = false := by simpa using h
-      exact ha.2 ⟨by rw [hz, smallBound_eq]; norm_num,
-        by have := ha.1.coprime; rw [hz, Nat.coprime_zero_left] at this; rw [this, smallBound_eq]; norm_num⟩
-    · simp only [Rational.value, Parts.value]
-      cases x.negative <;> simp
-
-@[step]
 theorem absolute_spec {a : math.rationals.Rational} (ha : Rational.Wf a) :
     math.rationals.absolute a ⦃ r => Rational.Wf r ∧ Rational.value r = |Rational.value a| ⦄ := by
   unfold math.rationals.absolute
@@ -530,16 +487,6 @@ theorem fits_neg {q : ℚ} : InLimit (-q) ↔ InLimit q := by simp [InLimit]
 theorem fits_abs {q : ℚ} : InLimit |q| ↔ InLimit q := by
   rcases abs_choice q with h | h <;> rw [h]
   exact fits_neg
-
-theorem negate_operand {a : math.rationals.Rational} (ha : Operand a) :
-    math.rationals.negate a ⦃ r => Operand r ∧ Rational.value r = -Rational.value a ⦄ := by
-  step with negate_spec ha.wf as ⟨r, hr, hrv⟩
-  exact ⟨⟨hr, by rw [hrv, fits_neg]; exact ha.fits⟩, hrv⟩
-
-theorem absolute_operand {a : math.rationals.Rational} (ha : Operand a) :
-    math.rationals.absolute a ⦃ r => Operand r ∧ Rational.value r = |Rational.value a| ⦄ := by
-  step with absolute_spec ha.wf as ⟨r, hr, hrv⟩
-  exact ⟨⟨hr, by rw [hrv, fits_abs]; exact ha.fits⟩, hrv⟩
 
 /-- An integer below `2^127` in magnitude as a signed machine number, and none outside that
 range. -/

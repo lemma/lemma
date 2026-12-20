@@ -85,7 +85,7 @@ theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         have := alloc.vec.Vec.len_val ops
         rw [← hlen]; scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[k.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨q, hq, hqr⟩ := Lists.forall₂_getElem?_right ho hπ
+      obtain ⟨q, hq, hqr⟩ := Lemma.Link.forall₂_getElem?' ho hπ
       simp only [hlt, ↓reduceIte, vec_index_ok hq, bind_ok]
       obtain ⟨r1, hr1, hr1v⟩ := spec_imp_exists
         (given_spec (look := lk) hn hw h hqr (hin π (List.mem_of_getElem? hπ)))

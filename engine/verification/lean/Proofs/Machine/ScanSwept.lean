@@ -82,12 +82,12 @@ def SweptPost (nodes : List ir.program.Node) (heap0 : eval.heap.Heap) (P : Progr
     ∃ psk : List Place, psk.Nodup ∧
       (∀ π ∈ psk, π ∈ ps0 ∨ ∃ y ∈ v.val, InstPlaces nodes heap0 P y π) ∧
       r.2.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
-      psk.length ≤ Usize.max / 8 + Usize.max / 2 ∧
+      psk.length ≤ heapRoom + Usize.max / 2 ∧
       match r.1 with
       | .Ok out => List.Forall₂ (PlaceRep nodes r.2) out.val psk ∧
           ∀ π, (π ∈ ps0 ∨ ∃ y ∈ v.val, InstPlaces nodes heap0 P y π) → π ∈ psk
       | .Err s => s = .Index ∧
-          (Usize.max / 8 < r.2.cells.val.length ∨ Usize.max / 8 < psk.length)
+          (heapRoom < r.2.cells.val.length ∨ heapRoom < psk.length)
 
 theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.exprs.nodes.val) {P : Program}
     (hp : ProgramRep ctx.program P) (hn : WfExprs ctx.program.exprs.nodes.val)
@@ -99,7 +99,7 @@ theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
       InstanceRep ctx.program.exprs.nodes.val heap0 y.val J ∧
       P.definitions[J.definition]? = some D)
     (hps : PlaceSetRep ctx.program.exprs.nodes.val heap0 places ps0)
-    (hnd : ps0.Nodup) (hps0 : ps0.length ≤ Usize.max / 8) :
+    (hnd : ps0.Nodup) (hps0 : ps0.length ≤ heapRoom) :
     eval.machine.swept_by_value_loop ctx.program ctx.annotations ctx.tables ctx.request heap0 v places 0#usize ⦃ r =>
       SweptPost ctx.program.exprs.nodes.val heap0 P v ps0 r ⦄ := by
   unfold eval.machine.swept_by_value_loop
@@ -113,7 +113,7 @@ theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
         (∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ∃ y ∈ v.val.take q.2.2.val,
           InstPlaces ctx.program.exprs.nodes.val heap0 P y π) ∧
         q.1.cells.val.length + ps0.length ≤ heap0.cells.val.length + psk.length ∧
-        psk.length ≤ Usize.max / 8 + Usize.max / 2)
+        psk.length ≤ heapRoom + Usize.max / 2)
   · rintro ⟨h1, pl1, k⟩ ⟨hk, hext1, hw1, hcs1, psk, hpsk, hndk, hmemk, hlenk, hbig⟩
     simp only at hk hext1 hw1 hcs1 hpsk hndk hmemk hlenk hbig ⊢
     unfold eval.machine.swept_by_value_loop.body
@@ -137,7 +137,7 @@ theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from] using hpost
       | Ok u1 =>
-        have hroom1 : h1.cells.val.length ≤ Usize.max / 8 := by simpa using hpost1
+        have hroom1 : h1.cells.val.length ≤ heapRoom := by simpa using hpost1
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         obtain ⟨r2, hr2, hpost2⟩ := spec_imp_exists
           (room_spec (alloc.vec.Vec.len pl1.places))
@@ -151,8 +151,8 @@ theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from] using hpost
         | Ok u2 =>
-          have hroom2 : psk.length ≤ Usize.max / 8 := by
-            have : (alloc.vec.Vec.len pl1.places).val ≤ Usize.max / 8 := hpost2
+          have hroom2 : psk.length ≤ heapRoom := by
+            have : (alloc.vec.Vec.len pl1.places).val ≤ heapRoom := hpost2
             simp only [alloc.vec.Vec.len_val] at this
             omega
           simp only [bind_ok]
@@ -163,7 +163,7 @@ theorem swept_loop_spec {ctx : eval.context.Ctx} (hI : GvInternAt ctx.program.ex
           obtain ⟨J, D, hyJ, hD⟩ := hv y hymem
           have hDm := hmem D (List.mem_of_getElem? hD)
           have hyJ1 : InstanceRep ctx.program.exprs.nodes.val h1 y.val J :=
-            Lists.instanceMono hext1 hyJ
+            Lemma.Link.HeapSpec.heapExtends_instance hext1 hyJ
           have hcard' : ∀ l : List Place, l.Nodup →
               (∀ π ∈ l, π ∈ psk ∨ π ∈ memberPlacesS J D.members) →
               l.length ≤ psk.length + D.members.length := by

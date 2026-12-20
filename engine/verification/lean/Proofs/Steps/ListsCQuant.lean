@@ -61,12 +61,12 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hop : ExprRep ctx.program.exprs.nodes.val place.expr.val op)
     (hce : ExprRep ctx.program.exprs.nodes.val body.expr.val ce)
     (hx : ValueRep ctx.program.exprs.nodes.val heap list.v.val x) (hts : x.asList? = some ts)
-    (hn : list.n.val = ts.length) (h30 : ts.length ≤ (Usize.max / 64)) :
+    (hn : list.n.val = ts.length) (h30 : ts.length ≤ stepRoom) :
     ∀ (m : Nat) (k : Usize), ts.length - k.val = m → k.val ≤ ts.length →
       eval.steps_lists.junction_stop_loop heap memo place list body absorbing k ⦃ r =>
         JStopPost ctx.program.exprs.nodes.val heap op Φ ce ts k.val
           (quantScan (Memo.ofEntries es) absorbing op Φ ce (k.val + 1) (ts.drop k.val)) r ⦄ := by
-  obtain ⟨hmemo, hwf, hprog⟩ := lc_parts hE
+  obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   intro m
   induction m with

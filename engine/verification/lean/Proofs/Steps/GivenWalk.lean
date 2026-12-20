@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Steps
+public import Proofs.Common
 
 /-! `InstanceAt` read from the left. The Lean `InstanceAt` adds the last step of a
 key; the Rust reads the steps of a key from the first (`instance_at`). `ReadFrom` is `InstanceAt`
@@ -27,14 +28,6 @@ inductive ReadFrom (c : Ctx) (M : Memo) : Instance → Key → Instance → List
       (hr : ReadFrom c M R rest K rs) :
       ReadFrom c M I (.label l :: .position (k + 1) :: rest) K
         (⟨I.frame l, m.expr⟩ :: (rt ++ rs))
-
-/-- The instance at a path has that path. -/
-theorem InstanceAt.path {c : Ctx} {M : Memo} {q : Key} {I : Instance} {rs : List Place}
-    (h : InstanceAt c M q I rs) : I.path = q := by
-  cases h with
-  | root hq => subst hq; rfl
-  | app _ _ _ hp _ => exact hp
-  | row _ _ _ _ _ _ hp _ => exact hp
 
 /-- A path of an instance does not end with a label. -/
 theorem InstanceAt.not_label {c : Ctx} {M : Memo} {p : Key} {l : Nat} {I : Instance}
@@ -79,12 +72,12 @@ theorem InstanceAt.append {c : Ctx} {M : Memo} {p r : Key} {I K : Instance} {rs1
   induction hr generalizing p rs1 with
   | nil => simpa using hi
   | @app I J K' n l e rest rs he h hp hr ih =>
-    have hpath := hi.path
+    have hpath := hi.path_eq
     have h1 := InstanceAt.app (q := p ++ [.application n]) hi he h (by rw [hp, hpath]) rfl
     have := ih h1
     simpa using this
   | @row I R K' l k D m ts t rt rest rs hD hmm hm ht h hp hr ih =>
-    have hpath := hi.path
+    have hpath := hi.path_eq
     have h1 := InstanceAt.row (q := p ++ [.label l, .position (k + 1)]) hi hD hmm hm ht h
       (by rw [hp, hpath]) rfl
     have := ih h1
@@ -97,11 +90,11 @@ theorem InstanceAt.readFrom {c : Ctx} {M : Memo} {q : Key} {I : Instance} {rs : 
   | root hq => subst hq; exact .nil
   | @app q p i j n l e rs hi he h hp hq ih =>
     subst hq
-    have := ih.snoc_app (J := j) he h (by rw [hp, hi.path])
+    have := ih.snoc_app (J := j) he h (by rw [hp, hi.path_eq])
     simpa using this
   | @row q p i r l k D m ts t rs rt hi hD hmm hm ht h hp hq ih =>
     subst hq
-    have := ih.snoc_row (R := r) hD hmm hm ht h (by rw [hp, hi.path])
+    have := ih.snoc_row (R := r) hD hmm hm ht h (by rw [hp, hi.path_eq])
     simpa using this
 
 /-- Reading the steps of a key from the root instance is the instance at the key. -/
@@ -122,12 +115,6 @@ theorem Forces.fun {M : Memo} {t : Thunk} {rs rs' : List Place} {o o' : Outcome}
   cases h with
   | ready => cases h' with | ready => exact ⟨rfl, rfl⟩
   | pending h => cases h' with | pending h' => exact ⟨rfl, Option.some.inj (h.symm.trans h')⟩
-
-theorem Forces.mono {M M' : Memo} (hM : ∀ x v, M x = some v → M' x = some v) {t : Thunk}
-    {rs : List Place} {o : Outcome} (h : Forces M t rs o) : Forces M' t rs o := by
-  cases h with
-  | ready => exact .ready
-  | pending h => exact .pending (hM _ _ h)
 
 theorem Forces.length_le {M : Memo} {t : Thunk} {rs : List Place} {o : Outcome}
     (h : Forces M t rs o) : rs.length ≤ 1 := by
@@ -200,7 +187,7 @@ theorem ReadFrom.mono {c : Ctx} {M M' : Memo} (hM : ∀ x v, M x = some v → M'
   | nil => exact .nil
   | app he h hp hr ih => exact .app he (hM _ _ h) hp ih
   | row hD hmm hm ht h hp hr ih =>
-    exact .row hD hmm (hM _ _ hm) ht (h.mono hM) hp ih
+    exact .row hD hmm (hM _ _ hm) ht (h.lift hM) hp ih
 
 /-- An item of a supplied list is read, and its reads are among those of the list. -/
 theorem ReadsItems.reads_mem {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty}

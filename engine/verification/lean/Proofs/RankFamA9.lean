@@ -26,7 +26,7 @@ theorem rankFam_leaf : RankFam Fam.leaf := by
     have hxp : x ∈ (Expr.list es ty).parts := hx
     have hn : (Expr.list es ty).bodyOp? = none := by simp [Expr.bodyOp?]
     have hg : ¬ (Expr.list es ty).IsGiven := by simp [Expr.IsGiven]
-    exact .pending ⟨tiedP_part hS hπ.2.1 hxp hn hg, frameRk_tiedTy hπ.2.2.2 x, hSΦ⟩
+    exact .pending ⟨tiedP_part hS hπ.2.1 hxp hn hg, Lemma.Ir.FrameRk.tiedTy hπ.2.2.2 x, hSΦ⟩
       (Ctx.lower_part' hS hxp hn hg hπ.2.1 (by simp [Place.Term]))
   · refine rankFam_leafNoList c A M Φ e rs o hS ?_ hπ hM hlow hstep
     cases e <;> simp_all [Fam.leaf, Fam.leafNoList]

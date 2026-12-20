@@ -21,7 +21,7 @@ rule first_name:
 #[test]
 fn whole_list_replace() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Grace", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("9500").unwrap(),"eur".into()),}]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Grace", "salary": lemma_engine::InputValue::Amount("9500".parse().unwrap(),"eur".into()),}]}).expect("evaluate");
     assert_eq!(response["n"], 1);
     assert!(
         matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
@@ -372,10 +372,7 @@ rule total: batches -> sum subtotal
                 "lines",
                 InputValue::Rows(vec![data([
                     ("amount", InputValue::Amount(10.into(), "gbp".into())),
-                    (
-                        "fx.rate",
-                        InputValue::Decimal(rust_decimal::Decimal::from_str_exact("0.86").unwrap()),
-                    ),
+                    ("fx.rate", InputValue::Decimal("0.86".parse().unwrap())),
                 ])]),
             )])]),
         )]),
@@ -554,7 +551,7 @@ rule n:
 #[test]
 fn rows_numbered_in_supplied_order() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [ {"name": "Grace", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1").unwrap(),"eur".into())}, {"name": "Ada", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("2").unwrap(),"eur".into())}, ]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [ {"name": "Grace", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}, {"name": "Ada", "salary": lemma_engine::InputValue::Amount("2".parse().unwrap(),"eur".into())}, ]}).expect("evaluate");
     assert!(
         matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
     );
@@ -620,7 +617,7 @@ rule cost:
 #[test]
 fn uses_list_alias_binds_as_input_key() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Ada", "salary": lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1").unwrap(),"eur".into())}]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Ada", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}]}).expect("evaluate");
     assert_eq!(response["n"], 1);
 }
 #[test]

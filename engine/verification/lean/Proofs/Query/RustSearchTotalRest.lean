@@ -35,27 +35,6 @@ theorem total_choose {M : Memo} (htot : Total M) {Φ : Frame} {dd : Expr} {bs : 
     (fun p _ => ⟨trivial, htot ⟨Φ, p⟩⟩) hB
   exact ⟨rs, o, h⟩
 
-/-- `hB` of `total_choose` from a memo typed at its conditions. -/
-theorem choose_conds (H : Hyp w A) {M : Memo} {Φ : Frame} {dd : Expr} {bs : List (Expr × Expr)}
-    {ty : Ty} {d : Nat} {Γ : Scope} {a : Ann}
-    (hP : PlaceTyW w.ctx.prog A ⟨Φ, .choose dd bs ty⟩ d Γ a)
-    (hM : ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∀ d' Γ' a',
-      PlaceTyW w.ctx.prog A ⟨Φ, b.1⟩ d' Γ' a' →
-      ∀ T, Typed w.ctx.prog Γ' b.1 T → ValTyW w.ctx.prog A Φ v T) :
-    ∀ b ∈ bs, ∀ v, M ⟨Φ, b.1⟩ = some (.val v) → ∃ x : Bool, v = .bool x := by
-  intro b hb v hv
-  obtain ⟨T0, hT0⟩ := typedP_of H hP (by simp [Expr.IsSizeOf])
-  cases hT0 with
-  | choose hd hc hbb hw =>
-    have hp : b.1 ∈ (Expr.choose dd bs ty).parts := by
-      simp only [Expr.parts, List.mem_cons, List.mem_flatMap]
-      exact Or.inr ⟨b, hb, Or.inl rfl⟩
-    obtain ⟨pa, hpa⟩ := occ_part H hP.1 rfl (by simp [Expr.IsGiven]) hp
-    have h := valTyW_ofElem (hM b hb v hv d Γ pa ⟨hpa, hP.2⟩ _ (hc b hb))
-      (by simp [Elem.NoInstance])
-    cases v <;> simp [Value.OfElem] at h
-    exact ⟨_, rfl⟩
-
 theorem total_append (H : Hyp w A) {M : Memo} (htot : Total M) (hM : MemoTyW w.ctx.prog A M)
     {Φ : Frame} {x y : Expr} {d : Nat} {Γ : Scope} {a : Ann}
     (hP : PlaceTyW w.ctx.prog A ⟨Φ, .append x y⟩ d Γ a) :

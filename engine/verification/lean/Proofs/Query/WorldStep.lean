@@ -11,6 +11,7 @@ public import Proofs.Steps.GivenAt
 public import Proofs.Machine.PlaceRoom
 public import Proofs.QueryFiniteWorlds
 public import Proofs.QueryLateWithin
+public import Proofs.CommonRust
 
 /-! **What the rules of `World::compute` (`world.rs`) share.** `compute` finishes no place, so the
 records it reads are fixed: `R` gives the record of each finished place (`Known`), from the world
@@ -209,7 +210,7 @@ def ElemsOf (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Pl
 
 /-- The cells of the heap are few enough for a rule: at most `k` more than `storage::room`
 allows. -/
-def Fit (heap : eval.heap.Heap) (k : Nat) : Prop := heap.cells.val.length ≤ Usize.max / 8 + k
+def Fit (heap : eval.heap.Heap) (k : Nat) : Prop := heap.cells.val.length ≤ heapRoom + k
 
 /-! ## Steps made one after the other -/
 
@@ -471,21 +472,11 @@ theorem PlacesOf.empty {ps : List Place} {s : eval.query.table.IdSet} (h : IdSet
     PlacesOf ps s fun _ => False :=
   ⟨[], h, by simp, by simp⟩
 
-theorem nodup_lt_length {xs : List Nat} (hn : xs.Nodup) {n : Nat} (h : ∀ x ∈ xs, x < n) :
-    xs.length ≤ n := by
-  have := List.Nodup.length_le_card (α := Fin n) (l := xs.pmap (fun x h => ⟨x, h⟩) h)
-    (hn.pmap (fun _ _ _ _ h => by simpa using h))
-  simpa using this
-
 theorem PlacesOf.length {ps : List Place} {s : eval.query.table.IdSet} {S : Place → Prop}
     (h : PlacesOf ps s S) : s.items.val.length ≤ ps.length := by
   obtain ⟨xs, hs, hl, -⟩ := h
   rw [idSetRep_length hs]
   exact nodup_lt_length hs.2.1 hl
-
-theorem thunkRep_lt {heap : eval.heap.Heap} {i : Nat} {t : Thunk}
-    (h : ThunkRep nodes heap i t) : i < heap.cells.val.length := by
-  cases h <;> exact (List.getElem?_eq_some_iff.mp (by assumption)).1
 
 theorem ThunksOf.mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap')
     {s : eval.query.table.IdSet} {E : Thunk → Prop} (h : ThunksOf nodes heap s E) :
@@ -515,7 +506,7 @@ theorem ThunksOf.length {heap : eval.heap.Heap} {s : eval.query.table.IdSet} {E 
     (h : ThunksOf nodes heap s E) : s.items.val.length ≤ heap.cells.val.length := by
   obtain ⟨xs, hs, hex, -⟩ := h
   rw [idSetRep_length hs]
-  exact nodup_lt_length hs.2.1 fun x hx => thunkRep_lt (hex x hx).choose_spec
+  exact nodup_lt_length hs.2.1 fun x hx => Lemma.Link.ThunkRep.lt (hex x hx).choose_spec
 
 theorem WaysOf.mono {ps ps' : List Place} {ws ws' : eval.query.ways.Ways} (hp : ps <+: ps')
     (hw : WaysWf ws ps.length) (hw' : WaysWf ws' ps'.length) (hws : ws.ways.val <+: ws'.ways.val)
@@ -539,10 +530,6 @@ theorem ElemsOf.mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap')
     {F : Place → Prop} (h : ElemsOf nodes heap ps el E F) : ElemsOf nodes heap' ps' el E F :=
   ⟨h.1.mono he, h.2.mono hp⟩
 
-theorem valueRep_lt {heap : eval.heap.Heap} {i : Nat} {v : Value}
-    (h : ValueRep nodes heap i v) : i < heap.cells.val.length := by
-  cases h <;> exact (List.getElem?_eq_some_iff.mp (by assumption)).1
-
 /-- The parts of a rep are cells of the heap, each once in its part. -/
 theorem repRep_size {heap : eval.heap.Heap} {r : eval.query.table.Rep} {A : ARep}
     (h : RepRep nodes heap r A) : A.size ≤ 3 * heap.cells.val.length := by
@@ -562,9 +549,9 @@ theorem repRep_size {heap : eval.heap.Heap} {r : eval.query.table.Rep} {A : ARep
   have hparts : ∀ {p : eval.query.table.Parts} {P : AParts}, PartsRep nodes heap p P →
       P.size ≤ 3 * heap.cells.val.length := by
     rintro p P ⟨⟨ls, h1, h2⟩, ⟨is, h3, h4⟩, ⟨os, h5, h6⟩⟩
-    have a1 := hset h1 h2 fun _ _ h => valueRep_lt h
-    have a2 := hset h3 h4 fun _ _ h => valueRep_lt h
-    have a3 := hset h5 h6 fun _ _ h => valueRep_lt h
+    have a1 := hset h1 h2 fun _ _ h => Lemma.Link.ValueRep.lt h
+    have a2 := hset h3 h4 fun _ _ h => Lemma.Link.ValueRep.lt h
+    have a3 := hset h5 h6 fun _ _ h => Lemma.Link.ValueRep.lt h
     unfold AParts.size
     omega
   unfold ARep.size

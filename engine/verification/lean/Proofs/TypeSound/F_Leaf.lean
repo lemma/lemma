@@ -1,6 +1,7 @@
 module
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! Local soundness of the leaves: literals, `self`, `violate` and list literals. -/
 
@@ -10,14 +11,6 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- A violation that a strict operator gives for the operands has no value. -/
-theorem violationOf_isViolation {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' h', o = .violation S' h' := by
-  unfold violationOf at h
-  split at h
-  · cases h
-  · cases h; exact ⟨_, _, rfl⟩
-
 theorem strict_raise_violation {os : List Outcome} {c : Ctx} {Φ : Frame} {r : List Value → Requirement}
     {o : Outcome} (h : strict os (fun vs => some (c.raise Φ (r vs))) = some o) :
     ∃ S h', o = .violation S h' := by
@@ -26,7 +19,7 @@ theorem strict_raise_violation {os : List Outcome} {c : Ctx} {Φ : Frame} {r : L
   · cases hm : os.mapM Outcome.value? <;> simp [hm] at h
     subst h
     exact ⟨_, _, rfl⟩
-  · exact violationOf_isViolation h
+  · exact violationOf_violation h
 
 theorem soundFam_leaf : SoundFam Fam.leaf := by
   intro c A Mi Φ Γ d e a T rs o hfam hh hocc hty hstep

@@ -19,20 +19,6 @@ theorem Reached.trans {es : List Entry} {x a b : Place} (h : Reached es x a)
   | here => exact h
   | read _ he hb ih => exact Reached.read ih he hb
 
-theorem find_take_some {α : Type} (p : α → Bool) (l : List α) (i : Nat) {a : α}
-    (h : (l.take i).find? p = some a) : l.find? p = some a := by
-  conv => lhs; rw [← List.take_append_drop i l]
-  rw [List.find?_append, h]
-  rfl
-
-theorem Memo.ofEntries_prefix {es : List Entry} {i : Nat} {π : Place} {x : Outcome}
-    (h : Memo.ofEntries (es.take i) π = some x) : Memo.ofEntries es π = some x := by
-  unfold Memo.ofEntries at h ⊢
-  rw [Option.map_eq_some_iff] at h
-  obtain ⟨a, ha, hax⟩ := h
-  rw [find_take_some _ es i ha]
-  simp [hax]
-
 /-- The rule of a supplied `given` gives the sources that its supplied value contributes. -/
 theorem Step.supplied {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {rs : List Place} {o : Outcome} {rv : ReqVal} {D : Definition} {m : MemberDecl}
@@ -90,7 +76,7 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
       · have hE : (Memo.ofEntries (es.take i)).EqOn (Memo.ofEntries es) e.reads := by
           intro r hrm
           obtain ⟨x, hx⟩ := st.defd r hrm
-          rw [hx, Memo.ofEntries_prefix hx]
+          rw [hx, ofEntries_take_some hx]
         rcases (st.congr hE).sources hs with hr2 | ⟨h1', h2', h4', _⟩
         · exfalso
           obtain ⟨r, hrm, o, hro, hso⟩ := hr2
@@ -98,7 +84,7 @@ theorem provenance_found {c : Ctx} {es : List Entry} (h : IsAnswer c es) :
         refine ⟨e, hmem, Reached.here, hs, ⟨h1', h2', h4'⟩, ?_, ?_⟩
         · intro r hrm o hro hso
           obtain ⟨x, hx⟩ := st.defd r hrm
-          have hx' := Memo.ofEntries_prefix hx
+          have hx' := ofEntries_take_some hx
           have hox : x = o := Option.some.inj (hx'.symm.trans hro)
           rw [← hox] at hso
           exact hr ⟨r, hrm, x, hx, hso⟩

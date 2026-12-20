@@ -127,7 +127,7 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
     let countries = engine.specs_in("@iso/countries").next().unwrap();
     let limits = lemma_engine::ResourceLimits {
         max_source_size_bytes: 50,
-        ..Default::default()
+        ..lemma_engine::ResourceLimits::representation()
     };
     let limit = lemma_engine::parsing::parse(
         &"spec t\ndata x: 1\n".repeat(20),

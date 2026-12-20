@@ -2,13 +2,13 @@ use crate::evaluation::{bind, Evaluation};
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
+use lemma_engine::DecimalNumber;
 use lemma_engine::{
     parsing::{
         DataValue, ParentType, ParsedValue, PrimitiveKind, TimezoneValue, TypeConstraintCommand,
     },
     Choice, Engine, InputKind, Plan, Spec, SpecName,
 };
-use rust_decimal::Decimal;
 use serde_json::{json, Value};
 use std::str::FromStr;
 
@@ -372,10 +372,10 @@ fn constraints(plan: &Plan, key: &str, unit: Option<&str>) -> Result<NumericCons
     };
     for bound in plan.bounds(key).into_iter().flatten() {
         let value = match &bound.value {
-            ParsedValue::Number(n) => Some(*n),
+            ParsedValue::Number(n) => Some(n.clone()),
             ParsedValue::NumberWithUnit(..) => plan
                 .constraint_magnitude(key, &bound.value, unit)
-                .map(|s| Decimal::from_str_exact(&s))
+                .map(|s| s.parse::<DecimalNumber>())
                 .transpose()?,
             _ => None,
         };
@@ -383,7 +383,8 @@ fn constraints(plan: &Plan, key: &str, unit: Option<&str>) -> Result<NumericCons
             TypeConstraintCommand::Minimum => limits.minimum = value,
             TypeConstraintCommand::Maximum => limits.maximum = value,
             TypeConstraintCommand::Decimals => {
-                limits.decimals = value.map(u8::try_from).transpose()?
+                limits.decimals =
+                    value.map(|n| n.to_u32().expect("BUG: a checked decimals bound is a u32"))
             }
             _ => {}
         }
@@ -603,9 +604,9 @@ struct TextConstraints {
 
 #[derive(Clone, Debug)]
 struct NumericConstraints {
-    minimum: Option<Decimal>,
-    maximum: Option<Decimal>,
-    decimals: Option<u8>,
+    minimum: Option<DecimalNumber>,
+    maximum: Option<DecimalNumber>,
+    decimals: Option<u32>,
     help: String,
 }
 
@@ -797,19 +798,19 @@ fn validate_decimal_input(input: &str, constraints: &NumericConstraints) -> Vali
             return Validation::Invalid(format!("Too many decimals (max {})", d).into());
         }
     }
-    let value = match Decimal::from_str_exact(&clean) {
+    let value = match clean.parse::<DecimalNumber>() {
         Ok(v) => v,
         Err(_) => {
             return Validation::Invalid(format!("Invalid number: '{}'", raw).into());
         }
     };
-    if let Some(min) = constraints.minimum {
-        if value < min {
+    if let Some(min) = &constraints.minimum {
+        if value < *min {
             return Validation::Invalid(format!("Must be >= {}", min).into());
         }
     }
-    if let Some(max) = constraints.maximum {
-        if value > max {
+    if let Some(max) = &constraints.maximum {
+        if value > *max {
             return Validation::Invalid(format!("Must be <= {}", max).into());
         }
     }
@@ -890,8 +891,8 @@ rule out: local
             .unwrap();
         engine
     }
-    fn decimal_lit(s: &str) -> Decimal {
-        Decimal::from_str(s).expect("test decimal")
+    fn decimal_lit(s: &str) -> DecimalNumber {
+        DecimalNumber::from_str(s).expect("test decimal")
     }
 
     fn validation_message(result: Validation) -> String {

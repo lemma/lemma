@@ -21,16 +21,6 @@ def IsDone (s : eval.outcome.Stepped) : Prop := ∃ rs o, s = .Done rs o
 /-- A result that is `Ok`. -/
 def IsOk {α β : Type} (x : core.result.Result α β) : Prop := ∃ v, x = .Ok v
 
-/-- The distance of an index below the length of a vector decreases when it steps. -/
-theorem vec_step_lt {α : Type} {v : alloc.vec.Vec α} {i j c : Usize}
-    (hi : i < alloc.vec.Vec.len v) (hj : i + c = ok j) (hc : 0 < c.val) :
-    v.val.length + 0 - j.val < v.val.length + 0 - i.val := by
-  have h1 := (usize_add_eq_ok.mp hj).2
-  have : i.val < v.val.length := by
-    have := alloc.vec.Vec.len_val v
-    scalar_tac
-  omega
-
 section Memo
 
 variable {memo0 memo : eval.outcome.Memo} (hp : MemoExt memo0 memo)

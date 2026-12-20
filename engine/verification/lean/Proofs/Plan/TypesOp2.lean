@@ -17,7 +17,7 @@ theorem Tt_rep_comb {A B out : List (Usize × I64)} {dA dB : Dimension} {s : Boo
   rw [Tt_dimRep_iff]
   refine ⟨hs, fun p hp => ?_, hd.symm⟩
   have h1 : (dA + sgn s • dB) p.1.val = p.2.val := by
-    rw [← hd]; exact Tt_dimOf_mem hs hp
+    rw [← hd]; exact Lemma.Proofs.dimOf_mem hs hp
   have h2 : p.2.val ≠ 0 := hs.2 p hp
   by_cases hA' : dA p.1.val = 0
   · have : dB p.1.val ≠ 0 := by
@@ -35,7 +35,7 @@ theorem Tt_rep_scale {A out : List (Usize × I64)} {dA : Dimension} {k : Int}
   rw [Tt_dimRep_iff]
   refine ⟨hs, fun p hp => ?_, hd.symm⟩
   have h1 : (k • dA) p.1.val = p.2.val := by
-    rw [← hd]; exact Tt_dimOf_mem hs hp
+    rw [← hd]; exact Lemma.Proofs.dimOf_mem hs hp
   have h2 : p.2.val ≠ 0 := hs.2 p hp
   have : dA p.1.val ≠ 0 := by
     intro h0; apply h2; rw [← h1]; simp [h0]
@@ -62,7 +62,7 @@ theorem Tt_comb_res (hP : Platform64) (a b : alloc.vec.Vec (Usize × I64)) (dA d
     (do
       let o2 ← plan.types.dim_combine (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) sign
       plan.types.of_dim_opt o2) ⦃ r => Tt_OpRes (some (Elem.ofDim (dA + sgn s • dB))) r ⦄ := by
-  have hm := Tt_usize_max hP
+  have hm := Lemma.Link.Meas.dim_usize_max hP
   have h1 := Tt_dim_length ha
   have h2 := Tt_dim_length hb
   obtain ⟨hsa, hka, hda⟩ := Tt_dimRep_iff.mp ha

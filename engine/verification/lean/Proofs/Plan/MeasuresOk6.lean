@@ -58,7 +58,7 @@ theorem mo_made_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
         have := (List.getElem?_eq_some_iff.mp hx).1
         rw [← ht, List.getElem?_append_left this]; exact hx
       have hiu : q1.index_usize q = ok x := by simp [alloc.vec.Vec.index_usize, hxq]
-      rw [mvec_at q hxq]
+      rw [Lemma.Link.vec_at q hxq]
       simp only [bind_ok]
       step with factor_count_spec h x as ⟨c, hc⟩
       by_cases hjc : j1 < c
@@ -76,7 +76,7 @@ theorem mo_made_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
             exact Relation.TransGen.tail' hrx (by rw [← hfi]; exact hmade)
           · intro _; trivial
         · simp only [hfi, ↓reduceIte]
-          step with contains_spec (alloc.vec.Vec.deref s1) f as ⟨b, hb⟩
+          step with Lemma.Link.Tt_contains_slice (alloc.vec.Vec.deref s1) f as ⟨b, hb⟩
           have hb' : b = true ↔ f ∈ s1.val := by simpa [alloc.vec.Vec.deref] using hb
           by_cases hbt : b = true
           · simp only [hbt, ↓reduceIte, bind_ok]

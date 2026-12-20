@@ -1,6 +1,7 @@
 module
 public import Proofs.Reasons.TypingDecisions
 public import Proofs.Reasons.ScopeSpot
+public import Proofs.CommonRust
 
 /-! The base of the proof of `Decide.reasonsTyping` (`engine/src/core/plan/typing_reasons.rs`): the shape of
 the specification of each function (`TyAre`: reports that stand for the reasons that a predicate holds
@@ -47,15 +48,6 @@ theorem TyAre.congr {sp : plan.reports.Spot} {F : Reason → Prop} {new : List p
   obtain ⟨a, b, c, hc, hrep, hf⟩ := h1 r hr
   exact ⟨a, b, c, (hQ c).mp hc, hrep, hf⟩
 
-/-- The flags of the reasons that `Q` holds of are the same by `F` and `F'`. -/
-theorem TyAre.flag {sp : plan.reports.Spot} {F F' : Reason → Prop} {new : List plan.reports.Report}
-    {Q : Reason → Prop} (h : TyAre sp F new Q) (hF : ∀ c, Q c → (F c ↔ F' c)) :
-    TyAre sp F' new Q := by
-  obtain ⟨h1, h2, h3⟩ := h
-  refine ⟨fun r hr => ?_, h2, h3⟩
-  obtain ⟨a, b, c, hc, hrep, hf⟩ := h1 r hr
-  exact ⟨a, b, c, hc, hrep, hf.trans (hF c hc)⟩
-
 theorem TyAre.append {sp : plan.reports.Spot} {F : Reason → Prop} {n₁ n₂ : List plan.reports.Report}
     {Q₁ Q₂ : Reason → Prop} (h₁ : TyAre sp F n₁ Q₁) (h₂ : TyAre sp F n₂ Q₂)
     (hd : ∀ c, Q₁ c → Q₂ c → False) : TyAre sp F (n₁ ++ n₂) (fun c => Q₁ c ∨ Q₂ c) := by
@@ -79,74 +71,6 @@ theorem TyAre.append {sp : plan.reports.Spot} {F : Reason → Prop} {n₁ n₂ :
     have e1 := ReasonRep.unique hrep hrc
     have e2 := ReasonRep.unique hrep' hrc'
     exact hd d hd1 (by rw [e1, ← e2]; exact hd2) |>.elim
-
-/-- The reasons that a list of reports stands for, one report for each. -/
-theorem TyAre.toList {sp : plan.reports.Spot} {F : Reason → Prop} {new : List plan.reports.Report}
-    {Q : Reason → Prop} (h : TyAre sp F new Q) :
-    ∃ cs : List Reason, cs.Nodup ∧ (∀ c ∈ cs, Q c) ∧ cs.length = new.length := by
-  obtain ⟨h1, -, h3⟩ := h
-  let g : plan.reports.Report → Reason := fun r =>
-    if hr : ∃ c, Q c ∧ ReasonRep r.reason c then hr.choose else .cycle
-  have hg : ∀ r ∈ new, Q (g r) ∧ ReasonRep r.reason (g r) := by
-    intro r hr
-    have hex : ∃ c, Q c ∧ ReasonRep r.reason c := by
-      obtain ⟨-, -, c, hc, hrep, -⟩ := h1 r hr
-      exact ⟨c, hc, hrep⟩
-    simp only [g, hex, ↓reduceDIte]
-    exact hex.choose_spec
-  refine ⟨new.map g, ?_, ?_, by simp⟩
-  · have hpw : new.Pairwise (fun r r' => g r ≠ g r') :=
-      List.Pairwise.imp_of_mem (fun {r r'} hr hr' hrr' heq =>
-        hrr' (g r) (hg r hr).2 (heq ▸ (hg r' hr').2)) h3
-    exact List.Pairwise.map g (fun a b h => h) hpw
-  · intro c hc
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp hc
-    exact (hg r hr).1
-
-/-! ## Room in the vector -/
-
-/-- Of a vector of `base` reports, no list of distinct reasons of `Q` is longer than what it has room
-for. -/
-def TyCap (base : Nat) (Q : Reason → Prop) : Prop :=
-  ∀ cs : List Reason, cs.Nodup → (∀ c ∈ cs, Q c) → base + cs.length ≤ Usize.max
-
-theorem TyCap.mono {base : Nat} {Q Q' : Reason → Prop} (h : TyCap base Q) (hs : ∀ c, Q' c → Q c) :
-    TyCap base Q' := fun cs hn hq => h cs hn (fun c hc => hs c (hq c hc))
-
-theorem TyCap.lt {base : Nat} {Q : Reason → Prop} (h : TyCap base Q) {c : Reason} (hc : Q c) :
-    base < Usize.max := by
-  have := h [c] (List.nodup_singleton c) (by simpa using hc)
-  simp at this
-  omega
-
-/-- After some reports are pushed, the vector has room for the other reasons of `Q`. -/
-theorem TyCap.after {base : Nat} {Q Q₁ : Reason → Prop} {sp : plan.reports.Spot}
-    {F : Reason → Prop} {new : List plan.reports.Report} (h : TyCap base Q)
-    (hn : TyAre sp F new Q₁) (hs : ∀ c, Q₁ c → Q c) :
-    TyCap (base + new.length) (fun c => Q c ∧ ¬ Q₁ c) := by
-  obtain ⟨cs₁, hnd, hq, hlen⟩ := hn.toList
-  intro cs hcs hqs
-  have hdisj : ∀ c ∈ cs₁, c ∉ cs := fun c hc hc' => (hqs c hc').2 (hq c hc)
-  have := h (cs₁ ++ cs) (List.nodup_append.mpr ⟨hnd, hcs, fun a ha b hb hab => hdisj a ha (hab ▸ hb)⟩)
-    (fun c hc => by
-      rcases List.mem_append.mp hc with h | h
-      · exact hs c (hq c h)
-      · exact (hqs c h).1)
-  simp only [List.length_append] at this
-  omega
-
-/-- A report is pushed where the vector has room for it. -/
-theorem TyCap.push_lt {base : Nat} {Q Q₁ : Reason → Prop} {sp : plan.reports.Spot}
-    {F : Reason → Prop} {new : List plan.reports.Report} (h : TyCap base Q)
-    (hn : TyAre sp F new Q₁) (hs : ∀ c, Q₁ c → Q c) {c : Reason} (hc : Q c) (hnot : ¬ Q₁ c) :
-    base + new.length < Usize.max :=
-  (h.after hn hs).lt ⟨hc, hnot⟩
-
-/-- `Usize.max` is `2^64 - 1` on a 64 bit platform. -/
-theorem usize_max_64 (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have h : System.Platform.numBits = 64 := hp
-  have h2 : UScalarTy.Usize.numBits = 64 := h
-  simp [Usize.max, Usize.numBits, h2]
 
 /-! ## The interface of a function that pushes reports
 

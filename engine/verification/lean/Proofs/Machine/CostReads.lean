@@ -18,18 +18,7 @@ theorem reads_have_entries {c : Ctx} {E : List Entry} (hE : IsAnswer c E) {i : N
     (hi : E[i]? = some e) : ∀ r ∈ e.reads, ∃ e' ∈ E.take i, e'.place = r := by
   intro r hr
   obtain ⟨x, hx⟩ := (hE.2 i e hi).defd r hr
-  obtain ⟨e', he', hp, -⟩ := ofEntries_exists hx
+  obtain ⟨e', he', hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists hx
   exact ⟨e', he', hp⟩
-
-/-- The distinct places that an entry reads are at most as many as the entries of the answer. -/
-theorem reads_dedup_le {c : Ctx} {E : List Entry} (hE : IsAnswer c E) {e : Entry} (he : e ∈ E) :
-    e.reads.dedup.length ≤ E.length := by
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-  have hsub : e.reads.dedup ⊆ E.map (·.place) := by
-    intro r hr
-    obtain ⟨e', he', hp⟩ := reads_have_entries hE hi r (List.mem_dedup.mp hr)
-    exact List.mem_map.mpr ⟨e', List.mem_of_mem_take he', hp⟩
-  have := ((List.nodup_dedup e.reads).subperm hsub).length_le
-  simpa using this
 
 end Lemma.Machine

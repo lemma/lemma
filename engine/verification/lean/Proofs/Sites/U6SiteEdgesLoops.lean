@@ -1,7 +1,7 @@
 module
 public import Proofs.Sites.U5SiteEdges
 
-/-! The loops of `graph::site_edges` and `site_edges_spec`: the edges are `EdgesRep`, and their
+/-! The loops of `graph::site_edges` and `site_edges_spec`: the edges are those of the Lean, and their
 number is at most the entries of the table of applications and the members of the program. -/
 
 @[expose] public section

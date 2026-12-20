@@ -176,10 +176,6 @@ theorem mapEls_none {R : Place → ARec} {Φ : Frame} {x : Expr} (hbo : x.bodyOp
     mapEls R ⟨Φ, x⟩ = [] := by
   cases x <;> simp_all [Expr.bodyOp?, mapEls]
 
-theorem bodyOp_not_leaf {w : Late.World} {Φ : Frame} {x l b : Expr} (h : x.bodyOp? = some (l, b)) :
-    ¬ LeafW w ⟨Φ, x⟩ := by
-  refine not_leaf_of ?_ ?_ <;> intros <;> rintro (rfl : x = _) <;> simp [Expr.bodyOp?] at h
-
 /-- **`body_rules` once the node is known.** -/
 theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
     (A : At nodes c w R E id.val ⟨Φ, x⟩ pi W heap ps) (hfit : Fit heap 0)
@@ -231,13 +227,13 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
     · simp only [bodyRep, hbo, hnt, Bool.false_eq_true, ↓reduceIte]; exact hB
     · simp [bodyReads, hbo, hnt]
     · simp [mapEls_notTop hbo hnt]
-    · rw [(Record.isTop_iff hrec).mpr hm] at hnt; cases hnt
+    · rw [(Lemma.Ir.AbsStep.rep_isTop hrec).mpr hm] at hnt; cases hnt
   | true =>
   have htop : (R ⟨Φ, l⟩).rep.isTop = true := by
     obtain ⟨P, hP⟩ := hbt.mp rfl
     rw [hP]; rfl
   have hbb : Below w c.ann ⟨Φ, x⟩ (bodyPlace ⟨Φ, x⟩ l b) :=
-    below_body H A.good hbo ((Record.isTop_iff hrec).mp htop)
+    below_body H A.good hbo ((Lemma.Ir.AbsStep.rep_isTop hrec).mp htop)
   simp only [↓reduceIte]
   refine spec_bind (rule_id_spec A1 hlp) ?_
   rintro ⟨r, W2⟩ hr2

@@ -29,13 +29,13 @@ theorem definition_tyF (P : Program) (A : Annotations) (dl : Nat) (c : Reason) :
 
 theorem definitionPiece_proof : DefinitionPiece := by
   intro dd P A rep hP hA d dl hd out hout
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   have hprog : ProgramRep dd.program P := rep.1
   by_cases hlt : d < alloc.vec.Vec.len dd.program.definitions
   · have hdl' : d.val < dd.program.definitions.val.length := (vec_len_lt _ d).mp hlt
     have hget : dd.program.definitions.val[d.val]? = some dd.program.definitions.val[d.val] :=
       List.getElem?_eq_getElem hdl'
-    obtain ⟨D, hD', hdr⟩ := forall₂_getElem? hprog.1 hget
+    obtain ⟨D, hD', hdr⟩ := Lemma.Ir.forall₂_getElem? hprog.1 hget
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
     have hnl : D.tables.length < nameLimit :=
       (hP.2.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).2.2.1

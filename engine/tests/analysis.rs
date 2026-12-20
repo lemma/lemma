@@ -353,8 +353,8 @@ rule result: choice"#,
     assert_eq!(
         plan.static_options("offer").unwrap(),
         &[
-            ParsedValue::Number(Decimal::new(125, 2)),
-            ParsedValue::Number(Decimal::new(25, 1)),
+            ParsedValue::Number(Decimal::new(125, 2).into()),
+            ParsedValue::Number(Decimal::new(25, 1).into()),
         ]
     );
     assert_eq!(plan.static_options("choice"), None);
@@ -471,7 +471,7 @@ rule payable: charge"#,
             .unwrap();
         assert_eq!(
             bound.value,
-            ParsedValue::NumberWithUnit(magnitude, "eur".to_owned())
+            ParsedValue::NumberWithUnit(magnitude.into(), "eur".to_owned())
         );
         assert_eq!(
             plan.constraint_magnitude("price", &bound.value, Some("cent"))
@@ -487,7 +487,7 @@ rule payable: charge"#,
         .evaluate(lemma_engine::data! {
             "account":42,
             "portion":InputValue::Fraction(1,3),
-            "share":InputValue::Percent(Decimal::new(125,1)),
+            "share":InputValue::Percent(Decimal::new(125,1).into()),
             "price":InputValue::Amount(125.into(),"cent".into()),
             "charge":Decimal::new(123,2)
         })

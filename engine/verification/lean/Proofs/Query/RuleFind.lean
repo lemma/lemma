@@ -4,6 +4,7 @@ public import Proofs.Query.RuleEnds
 public import Proofs.Query.RuleSupplied
 public import Proofs.Query.RustDecide
 public import Proofs.QueryRecordElems
+public import Proofs.CommonRust
 
 /-! **The elements that `find` may find** (`find_elements`, `world.rs`): over each list that its
 operand may be, the conditions at its elements up to the first that may not be `false`
@@ -83,7 +84,7 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     subst hr0
     rfl
   | Ok _ =>
-  have hfit : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hfit : heap.cells.val.length ≤ heapRoom := by simpa using hr0
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   refine spec_bind (element_spec heap i k v ts A.known.wf (by omega) hv hts hk) ?_
   rintro ⟨t, heap1⟩ ⟨hg1, ht1⟩
@@ -154,7 +155,7 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
         simp only [bind_ok]
         obtain ⟨ps4, n4, M4, K4, hval1, hex1⟩ := hr2
         dsimp only at M4 K4 hval1 hex1
-        refine spec_bind (rep_empty_spec hval1) ?_
+        refine spec_bind (Lemma.Link.QuerySearch.rep_isEmptyB_spec hval1) ?_
         rintro b1 rfl
         simp only [spec_ok]
         refine ⟨ps4, _, (M12.trans M3).trans M4, K4, hfit2, ht2, hval, ?_, hex, ?_⟩
@@ -280,9 +281,9 @@ theorem conditions_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
       rintro go1 hgo
       have hl1 : us.val.length = rs.val.length := by
         rw [hc.thunks.length_eq, List.length_take]; omega
-      obtain ⟨us1, e1, hus1⟩ := vpush_ok us t (by omega)
-      obtain ⟨rs1, e2, hrs1⟩ := vpush_ok rs r (by omega)
-      obtain ⟨fs1, e3, hfs1⟩ := vpush_ok fs f (by rw [hc.len]; omega)
+      obtain ⟨us1, e1, hus1⟩ := Lemma.Link.gv_push_ok us t (by omega)
+      obtain ⟨rs1, e2, hrs1⟩ := Lemma.Link.gv_push_ok rs r (by omega)
+      obtain ⟨fs1, e3, hfs1⟩ := Lemma.Link.gv_push_ok fs f (by rw [hc.len]; omega)
       rw [e1, bind_ok, e2, bind_ok, e3, bind_ok, spec_ok]
       have hl : rs1.val.length = rs.val.length + 1 := by simp [hrs1]
       dsimp only
@@ -348,10 +349,6 @@ def FindExact (w : Late.World) (R : Place → ARec) (Φ : Frame) (l e : Expr) (t
       ∀ x Ψ, t = .pending x Ψ →
         Late.MayOut w (condPlace ⟨Φ, .find l e⟩ e t k) (.val (.bool true)) →
         Late.ARec.Rep w ⟨Ψ, x⟩ (R ⟨Ψ, x⟩)
-
-/-- The slice of a vector. -/
-theorem deref_val {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by
-  simp [alloc.vec.Vec.deref]
 
 /-- **`World::found_elements`**: the pending elements of one list that may be found. -/
 theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
@@ -429,7 +426,7 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
       have hkt : k.val < ts.length := by omega
       have htk : (ts.take m)[k.val]? = some ts[k.val] := by
         rw [List.getElem?_take_of_lt hlt', List.getElem?_eq_getElem hkt]
-      obtain ⟨t, ht, hth⟩ := Lists.forall₂_getElem?_right hc.thunks htk
+      obtain ⟨t, ht, hth⟩ := Lemma.Link.forall₂_getElem?' hc.thunks htk
       rw [vec_index_ok ht, bind_ok]
       obtain ⟨k', hk', hk'v⟩ := usize_add_ok (x := k) (y := 1#usize)
         (by have := alloc.vec.Vec.len_ineq cs.reps; simp; omega)
@@ -461,12 +458,12 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
         simp only
         refine spec_bind (QueryDecide.found_at_spec (alloc.vec.Vec.deref cs.reps)
           (alloc.vec.Vec.deref cs.forced)
-          (ar := (findReps R ⟨Φ, .find l e⟩ e ts).take m) (by rw [deref_val]; exact hc.reps) (by
-            rw [List.length_take, deref_val, hc.len]
+          (ar := (findReps R ⟨Φ, .find l e⟩ e ts).take m) (by rw [Lemma.Proofs.deref_val]; exact hc.reps) (by
+            rw [List.length_take, Lemma.Proofs.deref_val, hc.len]
             simp [findReps]; omega) k) ?_
         intro b hb
         have hb' : b = foundAt (findReps R ⟨Φ, .find l e⟩ e ts) (ts.map (forcedB R)) k.val := by
-          rw [hb, deref_val]; exact foundAt_conds hc hlt'
+          rw [hb, Lemma.Proofs.deref_val]; exact foundAt_conds hc hlt'
         cases b with
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte, hk', bind_ok, spec_ok]
@@ -600,7 +597,7 @@ theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
         FindExact w R Φ l e ts) ?_
       (hel.mono (heapExtends_refl _) M.step.places)) ?_
     · intro k i hi W2 heap2 ps2 n2 M2 K2 hfit2 el1 E1 F1 hel1
-      obtain ⟨v, hv, hvr⟩ := Lists.forall₂_getElem?_left hls hi
+      obtain ⟨v, hv, hvr⟩ := Lemma.Ir.forall₂_getElem? hls hi
       obtain ⟨hmv, ⟨ts, hts⟩, hn⟩ := (listsOf_rep hrec).mp (List.mem_of_getElem? hv)
       refine spec_mono (found_elements_spec hS (A1.next M2 K2) hfit2 hn hmv
         (heapExtends_value M2.step.heap hvr) hts hue hel1) fun r h => h.mono ?_

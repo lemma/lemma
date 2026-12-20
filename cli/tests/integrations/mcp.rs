@@ -3777,3 +3777,34 @@ fn test_mcp_resources_list_and_read() {
         "unknown resource URI must error"
     );
 }
+
+#[test]
+fn request_line_above_the_limit_is_rejected_and_the_next_is_answered() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lemma"))
+        .args(["mcp", "--max-request-bytes", "1000", "--path"])
+        .arg(temp_dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("Failed to start MCP server");
+    let mut stdin = child.stdin.take().unwrap();
+    let input = format!("{}\n{}\n", " ".repeat(1001), "x".repeat(1000));
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let answers: Vec<serde_json::Value> = BufReader::new(child.stdout.take().unwrap())
+        .lines()
+        .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
+        .collect();
+    child.wait().unwrap();
+    assert_eq!(answers.len(), 2, "{answers:?}");
+    assert_eq!(
+        answers[0]["error"]["message"],
+        "Request line exceeds 1000 bytes"
+    );
+    assert!(answers[1]["error"]["message"]
+        .as_str()
+        .unwrap()
+        .starts_with("Parse error"));
+}

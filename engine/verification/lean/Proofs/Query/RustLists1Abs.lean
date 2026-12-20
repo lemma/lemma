@@ -54,11 +54,6 @@ theorem jScan_nodup {b : Bool} {R : Place → ARec} {ps : List Place} (h : ps.No
     (jScan b R ps).Nodup :=
   (jScan_prefix b R ps).sublist.nodup h
 
-/-- A scan as long as the list is the list. -/
-theorem jScan_full {b : Bool} {R : Place → ARec} {ps : List Place}
-    (h : (jScan b R ps).length = ps.length) : jScan b R ps = ps :=
-  (jScan_prefix b R ps).eq_of_length h
-
 /-- When every place looked at may be another outcome, the scan is the list. -/
 theorem jScan_all {b : Bool} {R : Place → ARec} : ∀ {ps : List Place},
     (∀ ρ ∈ jScan b R ps, (R ρ).rep.mayNot b = true) → jScan b R ps = ps
@@ -147,27 +142,6 @@ theorem junctionReads_all : ∀ rs : List ARep, (∀ r ∈ rs, r.mayNot b = true
     simp only [junctionReads, hc, ↓reduceIte, h r List.mem_cons_self, List.length_cons,
       junctionReads_all rs (fun x hx => h x (List.mem_cons_of_mem _ hx))]
     omega
-
-/-- Reads as many as the places are: every place but the last may be another outcome, and the
-junction completes. -/
-theorem junctionReads_full : ∀ rs : List ARep, junctionReads b rs = rs.length →
-    ∀ (i : Nat) r, i + 1 < rs.length → rs[i]? = some r → r.mayNot b = true
-  | [], _ => fun i r hi => by simp at hi
-  | r :: rs, h => by
-    intro i r' hi hr'
-    have hle := junctionReads_le (b := b) rs
-    unfold junctionReads at h
-    split_ifs at h with h1 h2
-    · cases i with
-      | zero =>
-        simp only [List.getElem?_cons_zero, Option.some.injEq] at hr'
-        subst hr'
-        exact h2
-      | succ i =>
-        exact junctionReads_full rs (by simp at h; omega) i r' (by simp at hi; omega)
-          (by simpa using hr')
-    · simp only [List.length_cons] at h hi
-      omega
 
 /-! ## What the Rust joins -/
 
@@ -264,7 +238,7 @@ theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
             obtain ⟨y, hy, hsy⟩ := (combined_src ho).mp hs
             exact ⟨y, hy, s, hsy, hp⟩, fun ⟨y, hy, s, hsy, hp⟩ =>
               ⟨s, (combined_src ho).mpr ⟨y, hy, hsy⟩, hp⟩⟩)
-          (fun _ h => present_noValue h)).mpr ⟨hne, ρ₀, hρ₀, o, hx, hp⟩
+          (fun _ h => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue h)).mpr ⟨hne, ρ₀, hρ₀, o, hx, hp⟩
         exact ⟨o', (hJ _).mpr ho', .present (Or.inl hxn) hp'⟩
       · -- a run with no `present` source: `o` at `ρ₀`, at every other place another outcome
         -- with none
@@ -323,7 +297,7 @@ theorem jrust_cover {R : Place → ARec} {ps : List Place} (hnd : ps.Nodup)
           obtain ⟨y, hy, hsy⟩ := (combined_src hj).mp hs
           obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp hy
           have hyp : (ch ρ).HasPresent := ⟨s, hsy, hsp⟩
-          exact ⟨ch ρ, Or.inr ⟨hlen, hall, Or.inr ⟨ρ, hρ, (hch ρ hρ).1, present_noValue hyp⟩⟩,
+          exact ⟨ch ρ, Or.inr ⟨hlen, hall, Or.inr ⟨ρ, hρ, (hch ρ hρ).1, Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hyp⟩⟩,
             .present (Or.inl hon) hyp⟩
         · obtain ⟨y, hy, hyn⟩ := (combined_noValue hj).2
           obtain ⟨ρ, hρ, rfl⟩ := List.mem_map.mp hy
@@ -367,7 +341,7 @@ theorem violationRep_exact {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a)
       rcases hr : a.rep with p | r | ⟨f, p⟩ <;> rw [hr] at ht <;> simp [ARep.isTop] at ht
       exact ⟨p, rfl⟩
     obtain ⟨o, ho, hpo⟩ := h.top.mp ⟨p, hp⟩
-    have hs : Spread (ViolOut w ρ) := Or.inl ⟨o, ⟨ho, present_noValue hpo⟩, hpo⟩
+    have hs : Spread (ViolOut w ρ) := Or.inl ⟨o, ⟨ho, Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpo⟩, hpo⟩
     refine exact_congr (fun x => ?_) topR_exact
     constructor
     · rintro (hx | ⟨-, hx⟩)

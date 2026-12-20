@@ -1,7 +1,9 @@
 module
 public import Proofs.Reasons.TypingNoTypeBase
 public import Proofs.Reports.ScopeWalk
-public import Proofs.Plan.ScopeHyp
+public import Proofs.Plan.OccRep
+public import Proofs.Plan.TypingMachineCount
+public import Proofs.Common
 
 /-! The children of an item (`TItem.kids`) of an expression that is not a list operator with a body,
 and of one that is, by the cases that `expand` tells apart. -/
@@ -34,9 +36,6 @@ theorem childScope_body_none (P : Program) (Γ : Scope) (e l b : Expr) (h : e.bo
     (hE : ¬ ∃ E, Typed.LeastElem P Γ l E) : childScope P Γ e 1 = none := by
   simp [childScope, h, hE]
 
-theorem bodyOp_two {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] :=
-  bodyOp_parts h
-
 /-- The evidence of a node with two parts has two parts. -/
 theorem fits_two {a : Ann} {e : Expr} {l b : Expr} (hf : Ann.Fits a e) (h : e.parts = [l, b]) :
     ∃ a0 a1, a.parts = [a0, a1] ∧ Ann.Fits a0 l ∧ Ann.Fits a1 b := by
@@ -48,23 +47,12 @@ theorem fits_two {a : Ann} {e : Expr} {l b : Expr} (hf : Ann.Fits a e) (h : e.pa
       rw [hp] at hh
       exact ⟨a0, a1, rfl, hh (a0, l) (by simp), hh (a1, b) (by simp)⟩
 
-/-- The evidence of a part fits the part. -/
-theorem fits_part {a : Ann} {e p : Expr} {i : Nat} (hf : Ann.Fits a e) (hp : e.parts[i]? = some p) :
-    ∃ a', a.parts[i]? = some a' ∧ Ann.Fits a' p := by
-  cases hf with
-  | node hl hh =>
-    have hi : i < e.parts.length := (List.getElem?_eq_some_iff.mp hp).1
-    have hi' : i < a.parts.length := by omega
-    refine ⟨a.parts[i], List.getElem?_eq_getElem hi', hh (a.parts[i], p) ?_⟩
-    have hp' : e.parts[i] = p := (List.getElem?_eq_some_iff.mp hp).2
-    exact List.mem_iff_getElem?.mpr ⟨i, by simp [List.getElem?_zip_eq_some, hi', hp', List.getElem?_eq_getElem hi]⟩
-
 /-- A part of the evidence has fewer nodes than the evidence. -/
 theorem part_size_lt {a a' : Ann} {i : Nat} (h : a.parts[i]? = some a') : a'.size < a.size := by
   have h1 : a' ∈ a.parts := List.mem_of_getElem? h
   have h2 : a'.size ≤ (a.parts.map Ann.size).sum :=
     List.le_sum_of_mem (List.mem_map_of_mem h1)
-  have := Ann.size_eq a
+  have := Lemma.Ir.Typing.Ann.size_eq a
   omega
 
 /-- The children of an item that is no list operator with a body: the parts that have no type. -/
@@ -83,7 +71,7 @@ theorem kids_plain (P : Program) (it : TItem) (h : it.e.bodyOp? = none) :
 theorem kids_body_operand (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann}
     (hb : it.e.bodyOp? = some (l, b)) (ha : it.a.parts = [a0, a1]) (hl : ¬ Typed.Has P it.Γ l) :
     it.kids P = [(0, ⟨l, a0, it.Γ, it.alive⟩)] := by
-  have hp := bodyOp_two hb
+  have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
   have hno : ¬ ∃ E, Typed.LeastElem P it.Γ l E := fun ⟨E, hE⟩ => hl ⟨_, hE.1⟩
   unfold TItem.kids
   rw [hp]
@@ -94,7 +82,7 @@ theorem kids_body_operand (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann}
 theorem kids_body_nobase (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann}
     (hb : it.e.bodyOp? = some (l, b)) (ha : it.a.parts = [a0, a1]) (hl : Typed.Has P it.Γ l)
     (hno : ¬ ∃ E, Typed.LeastElem P it.Γ l E) : it.kids P = [] := by
-  have hp := bodyOp_two hb
+  have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
   unfold TItem.kids
   rw [hp]
   simp [List.range_succ, childScope_first P it.Γ it.e l b hb, childScope_body_none P it.Γ it.e l b hb hno,
@@ -105,7 +93,7 @@ theorem kids_body_typed (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann} {E
     (hb : it.e.bodyOp? = some (l, b)) (ha : it.a.parts = [a0, a1]) (hl : Typed.Has P it.Γ l)
     (hE : Typed.LeastElem P it.Γ l E0) (hty : Typed.Has P (it.Γ.push (.elem E0)) b) :
     it.kids P = [] := by
-  have hp := bodyOp_two hb
+  have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
   unfold TItem.kids
   rw [hp]
   simp [List.range_succ, childScope_first P it.Γ it.e l b hb, childScope_body_some P it.Γ it.e l b hb E0 hE,
@@ -116,7 +104,7 @@ theorem kids_body_untyped (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann} 
     (hb : it.e.bodyOp? = some (l, b)) (ha : it.a.parts = [a0, a1]) (hl : Typed.Has P it.Γ l)
     (hE : Typed.LeastElem P it.Γ l E0) (hty : ¬ Typed.Has P (it.Γ.push (.elem E0)) b) :
     it.kids P = [(1, ⟨b, a1, it.Γ.push (.elem E0), it.alive⟩)] := by
-  have hp := bodyOp_two hb
+  have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
   unfold TItem.kids
   rw [hp]
   simp [List.range_succ, childScope_first P it.Γ it.e l b hb, childScope_body_some P it.Γ it.e l b hb E0 hE,
@@ -128,7 +116,7 @@ theorem no_leastElem_of_listBase_none {P : Program} {Γ : Scope} {l : Expr} {T :
     ¬ ∃ E, Typed.LeastElem P Γ l E := by
   rintro ⟨E, hE⟩
   obtain ⟨kl, E0, hkl, hb, -⟩ := Typed.exists_leastElem hΓ hE.1
-  rw [← Typed.Least.unique hk hkl, hn] at hb
+  rw [← Lemma.Ir.Typing.least_unique hk hkl, hn] at hb
   cases hb
 
 end Lemma.Link

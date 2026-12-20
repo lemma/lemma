@@ -149,7 +149,7 @@ theorem keys_memo_top {Φ : Frame} {x l : Expr} {b : Bool} {v : Value} {ts : Lis
     (hlκ : (⟨Φ, l⟩ : Place) ≠ κ) {p : Outcome} (hp : Late.MayOut w κ p) (hpp : p.HasPresent) :
     Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨rk', os', hK', hmem⟩ :=
-    keys_upd (R := ⟨Φ, l⟩ :: rk) (κ := κ) (hasPresent_noValue hpp) hK
+    keys_upd (R := ⟨Φ, l⟩ :: rk) (κ := κ) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hK
       (fun r h => List.mem_cons_of_mem _ h)
   obtain ⟨o', ho', hpo⟩ := strict_present (hmem hκ) hpp (keyedOut w.ctx Φ b)
   have hl' : upd M (⟨Φ, l⟩ :: rk) κ p ⟨Φ, l⟩ = some (.val v) :=
@@ -165,7 +165,7 @@ theorem keysW_top {Φ : Frame} {x l : Expr} {b : Bool}
     {os : List Outcome} (hK : Late.KeysW w ts rk os) {κ : Place} (hκ : κ ∈ rk) {p : Outcome}
     (hp : Late.MayOut w κ p) (hpp : p.HasPresent) (hcut : ¬ w.CutAt Φ l) :
     Late.MayBePresent w ⟨Φ, x⟩ := by
-  obtain ⟨rk', os', hK', hmem⟩ := keysW_upd hp (hasPresent_noValue hpp) ts hK hκ
+  obtain ⟨rk', os', hK', hmem⟩ := keysW_upd hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) ts hK hκ
   obtain ⟨o', ho', hpo⟩ := strict_present hmem hpp (keyedOut w.ctx Φ b)
   exact ⟨o', Late.MayOut.step (M := fun _ => none) (Late.AStep.keys hx hl hv hK' ho') (none_reads _), hpo⟩
 

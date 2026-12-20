@@ -109,7 +109,7 @@ structure Making (c : Ctx) (w : Late.World) (C : Place → Prop) (W : eval.query
 
 theorem Making.length {c : Ctx} {w : Late.World} {C : Place → Prop} {W : eval.query.world.World}
     {ps : List Place} (K : Making c w C W ps) : W.made.val.length ≤ ps.length := by
-  have := NeedStackSpec.nodup_length_le K.nodup (n := ps.length) fun i hi => by
+  have := nodup_lt_length K.nodup (n := ps.length) fun i hi => by
     obtain ⟨ρ, h, -⟩ := K.made i hi
     exact (List.getElem?_eq_some_iff.mp h).1
   simpa using this
@@ -269,9 +269,6 @@ structure Pad (W : eval.query.world.World) (ps : List Place) (W' : eval.query.wo
   later : W'.later = W.later
   finished : W'.finished.val = W.finished.val ++ List.replicate n false
   waiting : W'.waiting.val = W.waiting.val ++ List.replicate n false
-
-theorem Pad.refl (W : eval.query.world.World) (ps : List Place) : Pad W ps W ps 0 :=
-  ⟨List.prefix_refl _, rfl, rfl, rfl, rfl, rfl, by simp, by simp⟩
 
 theorem Pad.trans {W W' W'' : eval.query.world.World} {ps ps' ps'' : List Place} {n m : Nat}
     (a : Pad W ps W' ps' n) (b : Pad W' ps' W'' ps'' m) : Pad W ps W'' ps'' (n + m) :=
@@ -1114,7 +1111,7 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = 
           RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ r.2.1.finished.val[id0]? = some true
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.round_loop
-  set B := Usize.max / 8 + 1 with hB
+  set B := heapRoom + 1 with hB
   have hrank : ∀ (ps1 : List Place) (st1 : List Nat), ∃ D : Rk, ∀ i ρ, st1.head? = some i →
       ps1[i]? = some ρ → D = ν w c.ann ρ := by
     intro ps1 st1
@@ -1272,7 +1269,7 @@ theorem round_places_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ 
   dsimp only at R1 hask1 hst1 hdone ⊢
   unfold eval.query.world.World.round_places_loop.body
   obtain ⟨xs, hxs, hxg⟩ := R1.core.later
-  have hxn := NeedStackSpec.nodup_length_le hxs.2.1 fun i hi => by
+  have hxn := nodup_lt_length hxs.2.1 fun i hi => by
     obtain ⟨_, h, -⟩ := hxg i hi
     exact (List.getElem?_eq_some_iff.mp h).1
   have hroom := R1.core.placesRoom

@@ -544,3 +544,47 @@ fn test_mcp_http_unknown_method_404() {
     assert_eq!(status, reqwest::StatusCode::NOT_FOUND);
     assert_eq!(json["error"]["code"], -32601);
 }
+
+#[test]
+fn request_body_above_the_limit_is_a_json_rpc_error() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    let port = MCP_HTTP_BASE_PORT + 60;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lemma"))
+        .args(["mcp", "--http", "--max-request-bytes", "1000", "--port"])
+        .arg(port.to_string())
+        .arg("--path")
+        .arg(temp_dir.path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("Failed to start MCP HTTP server");
+    let started = wait_for_port(port, STARTUP_TIMEOUT);
+    let post = |bytes: usize| {
+        client()
+            .post(mcp_url(port))
+            .header("Content-Type", "application/json")
+            .header("Accept", "application/json, text/event-stream")
+            .body(" ".repeat(bytes))
+            .send()
+            .map(response_json)
+    };
+    let answers = started.then(|| (post(1000), post(1001)));
+    stop_child(&mut child);
+    let (at, above) = answers.expect("server did not start within timeout");
+    let (status, body) = at.expect("response at the limit");
+    assert_eq!(status.as_u16(), 400);
+    assert!(
+        body["error"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Parse error"),
+        "{body}"
+    );
+    let (status, body) = above.expect("response above the limit");
+    assert_eq!(status.as_u16(), 413);
+    assert_eq!(
+        body["error"]["message"], "Request body exceeds 1000 bytes",
+        "{body}"
+    );
+}

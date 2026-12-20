@@ -93,9 +93,9 @@ theorem lookup_wit_errRead {ps : List Place} {m : Mode} (hA : ∀ ρ ∈ ps, Lat
   have hex : ∃ i, (lookupPs Φ t ks)[i]? = some q := ⟨k, hk⟩
   have hle : Nat.find hex ≤ k := Nat.find_min' hex hk
   refine lookup_errRead (Nat.find_spec hex) (fun h => ?_) fun r hr => ?_
-  · obtain ⟨j, hj, he⟩ := mem_take_getElem? h
+  · obtain ⟨j, hj, he⟩ := Lemma.Ir.RankPrefix.mem_take_index h
     exact Nat.find_min hex hj he
-  · obtain ⟨j, hj, he⟩ := mem_take_getElem? hr
+  · obtain ⟨j, hj, he⟩ := Lemma.Ir.RankPrefix.mem_take_index hr
     obtain ⟨h1, h2⟩ := hpre j (by omega) r he
     obtain ⟨x, hx⟩ := gets_mem_left hg (List.mem_of_getElem? he)
     obtain ⟨x', hx', -⟩ := witness_real (hA r h1) w.ctx m (h2 x hx)
@@ -148,7 +148,7 @@ theorem lookupOk_empty {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- **`lookup`** of `astep/lists.rs` at `place`. -/
 theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, .lookup t ks⟩)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8) :
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.lists.lookup look.ctx heap look place more ⦃ r =>
       LookupPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, .lookup t ks⟩ ⟨Φ, t⟩ more r ⦄ := by
   classical
@@ -327,7 +327,7 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
                 tables.val tabs ∧
               (¬ Late.MayBePresent w ⟨Φ, t⟩ → ∀ i, StepOut w ⟨Φ, .lookup t ks⟩ (.val (.inst i)) ↔
                 LTabs aps (lookupKeys ks).2 tabs (.val (.inst i))) ∧
-              (Late.MayBePresent w ⟨Φ, t⟩ → tabs = []) ∧ tabRows tabs ≤ Usize.max / 64 := by
+              (Late.MayBePresent w ⟨Φ, t⟩ → tabs = []) ∧ tabRows tabs ≤ stepRoom := by
             by_cases hmt : Late.MayBePresent w ⟨Φ, t⟩
             · rw [repLists_top hAt hmt] at htab
               exact ⟨[], by rw [List.forall₂_nil_right_iff.mp htab]; exact .nil,
@@ -351,7 +351,7 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
               obtain ⟨x, u, hx, hnil, htv⟩ := List.forall₂_cons_right_iff.mp htab
               rw [List.forall₂_nil_right_iff.mp hnil] at htv
               have hpin' : ∀ o, Late.MayOut w ⟨Φ, t⟩ o ↔ o = .val (.keyed rows) := hpin
-              have hlt : ts.length ≤ Usize.max / 64 := asList_len_of_small hcs hx hts
+              have hlt : ts.length ≤ stepRoom := asList_len_of_small hcs hx hts
               have hrl : rows.length = ts.length := by
                 simp only [Value.asList?, Option.some.injEq] at hts
                 rw [← hts, List.length_map]

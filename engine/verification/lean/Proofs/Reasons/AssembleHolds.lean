@@ -2,7 +2,7 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.ReportsShared
 public import Proofs.Plan.ReportsSpotsTop
-public import Proofs.Plan.ReportsTyped
+public import Proofs.Plan.Pl2Occ
 
 /-! `plan::holds`: the premises of one kind at one spot, from the decisions of the Rust. -/
 

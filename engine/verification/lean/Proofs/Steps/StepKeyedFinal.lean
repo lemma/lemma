@@ -6,6 +6,7 @@ public import Proofs.Steps.KeyedRaiseAllR
 
 public import Proofs.TypeSound.F_Keyed
 public import Proofs.ProgressKeyed
+public import Proofs.FiniteAnswers
 
 /-! `StepRefines.keyed` without hypotheses. The table that `unique` and `index` read is
 the table of the reachable answer `E` (`determinism`), so it has distinct rows with keys of the length
@@ -27,17 +28,9 @@ theorem ofEntries_take_le {c : Ctx} {E : List Entry} (hE : IsAnswer c E) {i : Na
   rw [hp, ho] at this
   exact this
 
-theorem agree_answers {c : Ctx} {es E : List Entry} (hA : IsAnswer c es) (hE : IsAnswer c E) :
-    Memo.Agree (Memo.ofEntries es) (Memo.ofEntries E) := by
-  intro π o o' h h'
-  obtain ⟨e1, he1, hp1, ho1⟩ := kd_ofEntries_exists h
-  obtain ⟨e2, he2, hp2, ho2⟩ := kd_ofEntries_exists h'
-  obtain ⟨hoo, -⟩ := determinism c es E hA hE e1 he1 e2 he2 (by rw [hp1, hp2])
-  rw [← ho1, ← ho2, hoo]
-
 theorem agree_answers_take {c : Ctx} {es E : List Entry} (hA : IsAnswer c es) (hE : IsAnswer c E)
     (i : Nat) : Memo.Agree (Memo.ofEntries es) (Memo.ofEntries (E.take i)) :=
-  fun π o o' h h' => agree_answers hA hE π o o' h (ofEntries_take_le hE h')
+  fun π o o' h h' => Lemma.Ir.agree_answers hA hE π o o' h (ofEntries_take_le hE h')
 
 /-- What a step of `unique` and `index` is. -/
 theorem keyed_step_shape {c : Ctx} {M : Memo} {Φ : Frame} {le : Expr} {index : Bool}
@@ -76,7 +69,7 @@ theorem keyedTable_proof : KeyedTable := by
 theorem keyedRoom_proof : KeyedGrowthRoom := by
   intro ctx heap c memo es place Φ le index v ts rs os xs hE hpl hEx hm hts hscan hxs
   have hk : Keys c (Memo.ofEntries es) ts rs os := (listScan_done_iff c _ ts rs os).mp hscan
-  have hval : strict os (keyedOut c Φ index) = keyedOut c Φ index xs := kk_strict_values hxs _
+  have hval : strict os (keyedOut c Φ index) = keyedOut c Φ index xs := strict_values hxs _
   cases hpr : c.prog.parseRows xs.length xs with
   | none =>
     have h0 : Kd2OutGrowth c Φ index xs = 0 := by unfold Kd2OutGrowth; rw [hpr]
@@ -97,7 +90,7 @@ theorem keyedRoom_proof : KeyedGrowthRoom := by
   have hcost := hEx.cost _ _ hstep
   have hgrow : Kd2OutGrowth c Φ index xs = Kd2Growth c Φ index rl := by
     unfold Kd2OutGrowth; rw [hp]
-  have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ Aeneas.Std.Usize.max / 64 := max_le hcost.1 (hcost.2 (by cases index <;> exact trivial))
+  have hmax : max (⟨Φ, le⟩ :: rs).dedup.length O.listLen ≤ stepRoom := max_le hcost.1 (hcost.2 (by cases index <;> exact trivial))
   omega
 
 /-- The operand of a typed `unique` or `index` is a list of instances of definitions with key parts

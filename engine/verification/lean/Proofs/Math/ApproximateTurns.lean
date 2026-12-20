@@ -84,18 +84,6 @@ theorem angle_spec_monitored (watch : Monitor) {rest : math.naturals.Natural} {c
     simp only [hmv]
     exact this.trans (by norm_num)
 
-theorem angle_spec {rest : math.naturals.Natural} {crossed turned : Bool} {precision : Usize}
-    (hr : Natural.Wf rest) (hp : precision.val ≤ 4000)
-    (h2 : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * 2)
-    (hc : (Natural.value rest : ℝ) ≤ (base : ℝ) ^ precision.val * (Real.pi / 2) + 2 ^ 21) :
-    math.enclosures.angle rest crossed turned precision ⦃ a => Natural.Wf a.sine ∧
-      Natural.Wf a.cosine ∧ a.crossed = crossed ∧ a.turned = turned ∧
-      |(Natural.value a.sine : ℝ) - (base : ℝ) ^ precision.val *
-        Real.sin ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ∧
-      |(Natural.value a.cosine : ℝ) - (base : ℝ) ^ precision.val *
-        Real.cos ((Natural.value rest : ℝ) / (base : ℝ) ^ precision.val)| ≤ 2 ^ 22 ⦄ :=
-  @angle_spec_monitored plain rest crossed turned precision hr hp h2 hc
-
 /-- What the reduction of an angle gives: the sine and the cosine of the angle without a number
 of quarter turns, and the parities of that number. -/
 structure Turns (k : ℕ) (x : ℝ) (a : math.enclosures.Angle) (q : ℕ) : Prop where
@@ -228,12 +216,5 @@ theorem turns_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {pr
     simp
   · rw [htu, hb1]
     simp
-
-theorem turns_spec {a b : math.naturals.Natural} {precision : Usize}
-    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (hp : precision.val ≤ 100) (hp0 : 0 < precision.val) :
-    math.enclosures.turns a b precision ⦃ r =>
-      ∃ q, Turns precision.val ((Natural.value a : ℝ) / Natural.value b) r q ⦄ :=
-  @turns_spec_monitored plain a b precision ha hb h0 hp hp0
 
 end Lemma.Proofs.Approximate

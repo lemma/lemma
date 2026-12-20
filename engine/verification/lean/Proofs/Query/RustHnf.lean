@@ -1,10 +1,12 @@
 module
 public import Proofs.Hnf
-public import Proofs.Heap.AddressFits
+public import Specification.Ir.Address
 public import Proofs.Math.NaturalsMachine
 public import Proofs.Math.ApproximateNaturals
 public import Proofs.Heap.Slots
 public import Proofs.Machine.PlaceRoom
+public import Proofs.CommonRust
+public import Proofs.Steps.GivenPathReadAtBase
 
 /-! The integers and the loops of rows of `engine/src/core/eval/query/hnf.rs` (proof
 plan 2.2). An `Integer` (a sign and a `Natural`, zero not negative) stands for an `Int` (`IntRep`),
@@ -53,23 +55,8 @@ theorem IntRep.negative_iff {a : eval.query.hnf.Integer} {z : Int} (h : IntRep a
     simp only [↓reduceIte, true_iff]
     omega
 
-/-- Two integers are equal iff their signs and their magnitudes are. -/
-theorem IntRep.eq_iff {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
-    (hb : IntRep b w) :
-    z = w ↔ a.negative = b.negative ∧ Natural.value a.magnitude = Natural.value b.magnitude := by
-  obtain ⟨-, hna, rfl⟩ := ha
-  obtain ⟨-, hnb, rfl⟩ := hb
-  unfold ival signedVal
-  cases hx : a.negative <;> cases hy : b.negative <;> simp_all
-
 theorem IntRep.unique {a : eval.query.hnf.Integer} {z w : Int} (hz : IntRep a z)
     (hw : IntRep a w) : z = w := hz.2.2.symm.trans hw.2.2
-
-/-- The magnitude of an integer below `base ^ k` has at most `k` limbs. -/
-theorem IntRep.length_le {a : eval.query.hnf.Integer} {z : Int} (h : IntRep a z) {k : Nat} :
-    a.magnitude.limbs.val.length ≤ k ↔ z.natAbs < base ^ k := by
-  rw [h.natAbs]
-  exact Natural.length_iff h.1
 
 /-! ## Signs -/
 
@@ -101,31 +88,6 @@ theorem zero_spec : eval.query.hnf.zero ⦃ r => IntRep r 0 ⦄ := by
   simpa [signedVal, hv] using hr
 
 @[step]
-theorem from_i128_spec (x : I128) : eval.query.hnf.from_i128 x ⦃ r => IntRep r x.val ⦄ := by
-  unfold eval.query.hnf.from_i128
-  split_ifs with h
-  · have hx : x.val < 0 := by scalar_tac
-    step as ⟨i, hi⟩
-    step as ⟨i1, hi1⟩
-    simp only [lift, bind_ok]
-    have h1 := hcast_u128 i1 (by omega)
-    have hm := i1.hmax
-    step as ⟨i3, hi3⟩
-    step with from_u128_spec as ⟨n, hn, hnv⟩
-    step with signed_spec true hn as ⟨r, hr, _⟩
-    convert hr using 1
-    simp only [signedVal, ↓reduceIte, hnv]
-    omega
-  · have hx : 0 ≤ x.val := by scalar_tac
-    simp only [lift, bind_ok]
-    have h1 := hcast_u128 x hx
-    step with from_u128_spec as ⟨n, hn, hnv⟩
-    step with signed_spec false hn as ⟨r, hr, _⟩
-    convert hr using 1
-    simp only [signedVal, Bool.false_eq_true, ↓reduceIte, hnv]
-    omega
-
-@[step]
 theorem is_zero_spec {a : eval.query.hnf.Integer} {z : Int} (ha : IntRep a z) :
     eval.query.hnf.is_zero a ⦃ r => r = true ↔ z = 0 ⦄ := by
   unfold eval.query.hnf.is_zero
@@ -139,18 +101,6 @@ theorem is_negative_spec {a : eval.query.hnf.Integer} {z : Int} (ha : IntRep a z
   unfold eval.query.hnf.is_negative
   simp only [spec_ok]
   exact ha.negative_iff
-
-@[step]
-theorem same_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
-    (hb : IntRep b w) : eval.query.hnf.same a b ⦃ r => r = true ↔ z = w ⦄ := by
-  unfold eval.query.hnf.same
-  rw [IntRep.eq_iff ha hb]
-  split_ifs with h
-  · step with Approximate.same_spec ha.1 hb.1 as ⟨r, hr⟩
-    rw [hr]
-    simp [h]
-  · simp only [spec_ok, Bool.false_eq_true, false_iff]
-    exact fun hv => h hv.1
 
 theorem integer_clone_eq (a : eval.query.hnf.Integer) :
     eval.query.hnf.Integer.Insts.CoreCloneClone.clone a = ok a := by
@@ -179,21 +129,15 @@ def IndexOr {α : Type} (P : α → Prop) : core.result.Result α eval.storage.S
   | .Ok x => P x
   | .Err s => s = .Index
 
-theorem res_err {T : Type} (e : eval.storage.Stop) :
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
-      (core.convert.FromSame eval.storage.Stop) (.Err e) = ok (.Err e) := by
-  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    core.convert.FromSame.from]
-
-theorem eighth_lt : Usize.max / 8 < Usize.max := by
+theorem eighth_lt : heapRoom < Usize.max := by
   have : 8 ≤ Usize.max := by scalar_tac
   omega
 
 /-- `operands_room`: the magnitudes of both integers have room, or it stops for the indices. -/
 theorem operands_room_spec (a b : eval.query.hnf.Integer) :
     eval.query.hnf.operands_room a b ⦃ r => IndexOr (fun _ =>
-      a.magnitude.limbs.val.length ≤ Usize.max / 8 ∧
-        b.magnitude.limbs.val.length ≤ Usize.max / 8) r ⦄ := by
+      a.magnitude.limbs.val.length ≤ heapRoom ∧
+        b.magnitude.limbs.val.length ≤ heapRoom) r ⦄ := by
   unfold eval.query.hnf.operands_room
   simp only [math.naturals.limb_count, bind_ok]
   refine spec_bind (Machine.room_spec _) ?_
@@ -204,7 +148,7 @@ theorem operands_room_spec (a b : eval.query.hnf.Integer) :
     · rw [alloc.vec.Vec.len_val] at hro hro2
       exact ⟨hro, hro2⟩
     · exact hro2.1
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact hro.1
 
 /-! ## Sums, products and quotients -/
@@ -263,7 +207,7 @@ theorem add_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z) (h
         show IntRep r _
         rw [he]
         exact hr
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact hro
 
 theorem subtract_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
@@ -295,7 +239,7 @@ theorem multiply_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a 
     show IntRep r _
     rw [he]
     exact hr
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact hro
 
 
@@ -357,7 +301,7 @@ theorem divide_spec {a b : eval.query.hnf.Integer} {z w : Int} (ha : IntRep a z)
   refine spec_bind (operands_room_spec a b) ?_
   rintro (u | s) hro
   swap
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact hro
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   have hla : a.magnitude.limbs.val.length + 1 < Usize.max := by
@@ -454,11 +398,6 @@ theorem range_map_succ (f : Nat → Int) (i : Nat) :
 
 /-! ## The loops of rows -/
 
-theorem push_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
-  obtain ⟨w, hw, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x h)
-  exact ⟨w, hw, hv⟩
-
 theorem zeros_loop_spec (width : Usize) (out : alloc.vec.Vec eval.query.hnf.Integer) (i : Usize)
     (hi : i.val ≤ width.val) (h : RowRep out.val ((List.range i.val).map fun _ => (0 : Int))) :
     eval.query.hnf.zeros_loop width out i ⦃ r => RowRep r.val (zeros width.val) ⦄ := by
@@ -476,7 +415,7 @@ theorem zeros_loop_spec (width : Usize) (out : alloc.vec.Vec eval.query.hnf.Inte
       rw [hz, bind_ok]
       have hol : o.val.length < Usize.max := by
         rw [rowRep_length ho]; simp; scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o z hol
+      obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o z hol
       rw [ho1, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       rw [hj1, bind_ok, spec_ok]
@@ -516,7 +455,7 @@ theorem copied_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra 
       rw [slice_index_ok hx, bind_ok, integer_clone_eq, bind_ok]
       have hol : o.val.length < Usize.max := by
         rw [rowRep_length ho]; simp; scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o x hol
+      obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o x hol
       rw [ho1, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       rw [hj1, bind_ok, spec_ok]
@@ -559,7 +498,7 @@ theorem negated_loop_spec (a : Slice eval.query.hnf.Integer) (width : Usize) {ra
       rw [hy, bind_ok]
       have hol : o.val.length < Usize.max := by
         rw [rowRep_length ho]; simp; scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o y hol
+      obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o y hol
       rw [ho1, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       rw [hj1, bind_ok, spec_ok]
@@ -611,7 +550,7 @@ theorem minus_multiple_loop_spec (a : Slice eval.query.hnf.Integer) (q : eval.qu
         · simp only [bind_ok]
           have hol : o.val.length < Usize.max := by
             rw [rowRep_length ho]; simp; scalar_tac
-          obtain ⟨o1, ho1, ho1v⟩ := push_ok o r hol
+          obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o r hol
           rw [ho1, bind_ok]
           obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
           rw [hj1, bind_ok, spec_ok]
@@ -620,9 +559,9 @@ theorem minus_multiple_loop_spec (a : Slice eval.query.hnf.Integer) (q : eval.qu
           simp only
           rw [ho1v, hj1', range_map_succ]
           exact rowRep_append ho hr
-        · simp only [bind_ok, res_err, spec_ok]
+        · simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact hr
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hp
     · rw [spec_ok]
       have hj' : j.val = width.val := by scalar_tac
@@ -734,9 +673,9 @@ theorem euclid_rust_spec (a b : alloc.vec.Vec eval.query.hnf.Integer) (column wi
               simp [euclidMeasure, hy', hyv'.2.2]
             rw [hm, hm']
             exact natAbs_remainder_lt _ _ _ _ h0
-        · simp only [bind_ok, res_err, spec_ok]
+        · simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact hr
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hd
   · exact ⟨ra, rb, ha, hb, hla, hlb, rfl⟩
 
@@ -803,7 +742,7 @@ theorem reduced_above_loop_spec (done : Slice eval.query.hnf.Pivot)
             have := ho.length_eq
             simp only [List.length_take, reducedAbove, List.length_map] at this
             scalar_tac
-          obtain ⟨o1, ho1, ho1v⟩ := push_ok o { p with row := v } hol
+          obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o { p with row := v } hol
           rw [ho1, bind_ok]
           obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
           rw [hj1, bind_ok, spec_ok]
@@ -814,9 +753,9 @@ theorem reduced_above_loop_spec (done : Slice eval.query.hnf.Pivot)
           refine List.rel_append ho (List.Forall₂.cons ⟨?_, ?_⟩ List.Forall₂.nil)
           · simp [reducedAbove, P, hpc]
           · simpa [reducedAbove, P] using hvv
-        · simp only [bind_ok, res_err, spec_ok]
+        · simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact hvv
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hd
     · rw [spec_ok]
       have hj' : j.val = D.length := by
@@ -910,7 +849,7 @@ theorem gather_loop_spec (width : Usize) (rest : Slice (alloc.vec.Vec eval.query
         obtain ⟨he1, he2⟩ := he
         have hel := euclid_length (col := column.val) hya hRk
         have hol : O.val.length < Usize.max := by omega
-        obtain ⟨o1, ho1, ho1v⟩ := push_ok O e2 hol
+        obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok O e2 hol
         rw [ho1, bind_ok]
         obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
         rw [hk1, bind_ok, spec_ok]
@@ -933,7 +872,7 @@ theorem gather_loop_spec (width : Usize) (rest : Slice (alloc.vec.Vec eval.query
         · rw [hk1', ← hG, gather_drop hlt']
         · show R.length - k1.val < R.length - k.val
           omega
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact he
     · rw [spec_ok]
       have hk' : k.val = R.length := by
@@ -1031,7 +970,7 @@ theorem columns_loop_spec (width : Usize)
         (by simpa using hR') hRl' hlt') ?_
       rintro (⟨acc1, others⟩ | s) hga
       swap
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hga
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       simp only [uncurry]
@@ -1095,7 +1034,7 @@ theorem columns_loop_spec (width : Usize)
           hprl hDl' hlt' hpr0) ?_
         rintro (d3 | s) hd3v
         swap
-        · simp only [bind_ok, res_err, spec_ok]
+        · simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact hd3v
         simp only [bind_ok]
         have hd3l : d3.val.length < Usize.max := by
@@ -1104,7 +1043,7 @@ theorem columns_loop_spec (width : Usize)
           have : (2 : Nat) ^ 32 - 1 ≤ Usize.max := by scalar_tac
           have : width.val ≤ Usize.max := by scalar_tac
           omega
-        obtain ⟨d4, hd4, hd4v⟩ := push_ok d3 ({ column := c, row := row } : eval.query.hnf.Pivot) hd3l
+        obtain ⟨d4, hd4, hd4v⟩ := Lemma.Link.gv_push_ok d3 ({ column := c, row := row } : eval.query.hnf.Pivot) hd3l
         rw [hd4, bind_ok]
         obtain ⟨c1, hc1, hc1v⟩ := usize_add_ok (x := c) (y := 1#usize) (by simp; scalar_tac)
         rw [hc1, bind_ok, spec_ok]
@@ -1135,11 +1074,5 @@ theorem columns_loop_spec (width : Usize)
       rw [← hH]
       exact ⟨hD', hDl'⟩
   · exact ⟨hc, R, D, hR, hD, hRl, hDl, hDc, rfl⟩
-
-/-- A pivot is cloned as itself. -/
-theorem pivot_clone_eq (p : eval.query.hnf.Pivot) :
-    eval.query.hnf.Pivot.Insts.CoreCloneClone.clone p = ok p := by
-  simp [eval.query.hnf.Pivot.Insts.CoreCloneClone.clone, row_clone_eq, lift,
-    core.clone.impls.CloneUsize.clone]
 
 end Lemma.Link.QueryHnf

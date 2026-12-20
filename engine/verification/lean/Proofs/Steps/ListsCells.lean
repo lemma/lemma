@@ -1,7 +1,10 @@
 module
 public import Proofs.Steps.ListsFrame
-public import Proofs.Steps.SimpleBase
+public import Specification.Link.Steps
+public import Proofs.Math.Link
 public import Proofs.Steps.HeapReads
+public import Proofs.CommonRust
+public import Proofs.Steps.KeyedBasics
 
 /-! The small functions of `engine/src/core/eval/cells.rs` and `copies.rs` that the list rules
 use: `copy_ids`, `copy_dimension`, `zero_of`. -/
@@ -15,48 +18,10 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 
 
-theorem copy_ids_spec (a : Slice Usize) :
-    eval.copies.copy_ids a ⦃ r => r.val = a.val ⦄ := by
-  unfold eval.copies.copy_ids
-  exact s1_copy_ids_loop a (alloc.vec.Vec.new Usize) 0#usize (by simp) (by simp)
-
-theorem forall₂_snoc {α β : Type} {R : α → β → Prop} {l : List α} {t : List β} {a : α} {b : β}
-    (h : List.Forall₂ R l t) (hab : R a b) : List.Forall₂ R (l ++ [a]) (t ++ [b]) := by
-  induction h with
-  | nil => exact .cons hab .nil
-  | cons hr _ ih => exact .cons hr ih
-
-theorem copy_dimension_loop_spec (d : Slice (Usize × I64))
-    (copy : alloc.vec.Vec (Usize × I64)) (i : Usize)
-    (hi : i.val ≤ d.val.length) (h : copy.val = d.val.take i.val) :
-    eval.copies.copy_dimension_loop d copy i ⦃ r => r.val = d.val ⦄ := by
-  unfold eval.copies.copy_dimension_loop eval.copies.copy_dimension_loop.body
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => d.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ d.val.length ∧ q.1.val = d.val.take q.2.val)
-  · rintro ⟨c, j⟩ ⟨hj, hc⟩
-    simp only at hj hc ⊢
-    split_ifs with hlt
-    · have hlt' : j.val < d.val.length := by
-        have := Slice.len_val d
-        scalar_tac
-      step as ⟨x, hx⟩
-      step as ⟨c', hc'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hc', hc, hj']
-      rw [List.take_add_one, List.getElem?_eq_getElem hlt', hx]
-      simp
-    · simp only [spec_ok]
-      have : j.val = d.val.length := by
-        have := Slice.len_val d
-        scalar_tac
-      rw [hc, this]; simp
-  · exact ⟨hi, h⟩
-
 theorem copy_dimension_spec (d : Slice (Usize × I64)) :
     eval.copies.copy_dimension d ⦃ r => r.val = d.val ⦄ := by
   unfold eval.copies.copy_dimension
-  exact copy_dimension_loop_spec d _ 0#usize (by simp) (by simp)
+  exact Lemma.Link.HeapSpec.copy_dimension_loop_spec d _ 0#usize (by simp) (by simp)
 
 theorem zero_of_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (ty : ir.syntax.Elem)
     (T : Elem) (hwf : WfHeap nodes heap) (hlen : heap.cells.val.length + 2 ≤ Usize.max)

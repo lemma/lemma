@@ -101,7 +101,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
         · simp only [Value.asList?, Option.some.injEq] at hv
           subst hv
           obtain ⟨x, rfl, hx⟩ := hts t ht
-          exact ⟨x, rfl, fun j hj => (TS.rigid_not_inst hx j hj).elim⟩
+          exact ⟨x, rfl, fun j hj => (Lemma.Ir.Value.Rigid.ne_inst hx j hj).elim⟩
         · simp only [Value.asList?, Option.some.injEq] at hv
           subst hv hrv
           simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht
@@ -210,7 +210,7 @@ theorem p8_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intak
   | .app (l := l) hi he hj _ => by
     have hs := p8_site hP hI hi (fun h => h0 (List.mem_append_left _ h))
     obtain ⟨f, args, rfl⟩ := application_apply he
-    rw [MayOut.apply_inv hj]
+    rw [Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hj]
     exact (Ctx.sitesRight _ _ _).mpr (Site.app ((Ctx.sitesRight _ _ _).mp hs) ⟨l, he⟩)
   | .row (i := i) (l := l) (k := k) hi hD hmm hr ht hF _ => by
     have hpath := hi.path_eq
@@ -254,7 +254,7 @@ theorem p8_rowsRead_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have h0 : Segment.position 0 ∉ i.path ++ [.label l] :=
       no_zero_of_req hW.intake₁ (by rw [hn']; simp)
     have hcons : w₁.Consults ⟨i.frame l, m.expr⟩ (i.path ++ [.label l]) :=
-      ⟨i.frame l, l, fb, by rw [hfb], hr.1, Or.inl (Key.matches_self h0)⟩
+      ⟨i.frame l, l, fb, by rw [hfb], hr.1, Or.inl (Lemma.Ir.QueryFinitePattern.finP_matches_self h0)⟩
     rcases (hag.keys _ hcons).2 with heq | ⟨-, ho⟩
     · have hn2 : w₂.ctx.req (i.path ++ [.label l]) = some (.rows n) := by rw [← heq]; exact hn'
       have hip : i'.path = i.path :=
@@ -292,7 +292,7 @@ theorem p8_rows_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
   have h0 : Segment.position 0 ∉ i.path ++ [.label l] :=
     no_zero_of_req hW.intake₁ (by rw [hn]; simp)
   have hcons : w₁.Consults ⟨i.frame l, m.expr⟩ (i.path ++ [.label l]) :=
-    ⟨i.frame l, l, fb, by rw [hfb], hb, Or.inl (Key.matches_self h0)⟩
+    ⟨i.frame l, l, fb, by rw [hfb], hb, Or.inl (Lemma.Ir.QueryFinitePattern.finP_matches_self h0)⟩
   rcases (hag.keys _ hcons).2 with heq | ⟨-, ho⟩
   · have hn2 : w₂.ctx.req (i.path ++ [.label l]) = some (.rows n) := by rw [← heq]; exact hn
     have hip : i'.path = i.path :=

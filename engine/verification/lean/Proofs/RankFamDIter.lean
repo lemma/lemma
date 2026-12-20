@@ -1,6 +1,7 @@
 module
 public import Proofs.RankFamDLogic
 public import Proofs.TypeSound.FR_IterSeek
+public import Proofs.Common
 
 /-! Rank preservation for the list operators with a body: `map`, `filter` and `sort`. -/
 
@@ -42,9 +43,6 @@ theorem extend_binders (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
 theorem extend_instance (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
     (Φ.extend op t j).instance = Φ.instance := by cases Φ; rfl
 
-theorem extend_owner (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
-    (Φ.extend op t j).owner = Φ.owner := by cases Φ; rfl
-
 theorem extend_outside_zero (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
     (Φ.extend op t j).outside 0 = Φ := by cases Φ; rfl
 
@@ -75,8 +73,8 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
   have hcl : ∀ Ψ, S' Ψ → FrameClosed c A S' Ψ := by
     intro Ψ hΨ
     rcases hΨ with h | h | ⟨t, ht, j, rfl⟩
-    · exact FrameClosed.mono s0 (cl0 Ψ h)
-    · exact FrameClosed.mono s1 (cl1 Ψ h)
+    · exact Lemma.Ir.FrameClosed.mono s0 (cl0 Ψ h)
+    · exact Lemma.Ir.FrameClosed.mono s1 (cl1 Ψ h)
     · obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8⟩ := cl0 Φ hΦ0
       refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
       · intro k e' Φ' hk
@@ -88,7 +86,7 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
           rw [hk] at this
           cases this with
           | pending hp hl' =>
-            refine ⟨PlaceRk.mono s1 hp, ?_⟩
+            refine ⟨Lemma.Ir.PlaceRk.mono s1 hp, ?_⟩
             intro op l' b' hop hb'
             rw [extend_operators] at hop
             simp only [List.getElem?_cons_zero, Option.some.injEq] at hop
@@ -101,7 +99,7 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
         | succ k =>
           simp only [List.getElem?_cons_succ] at hk
           obtain ⟨hp, hl'⟩ := c1 k e' Φ' hk
-          refine ⟨PlaceRk.mono s0 hp, ?_⟩
+          refine ⟨Lemma.Ir.PlaceRk.mono s0 hp, ?_⟩
           intro op l' b' hop hb'
           rw [extend_operators] at hop
           simp only [List.getElem?_cons_succ] at hop
@@ -110,7 +108,7 @@ theorem iter_common {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
       · intro l' e' Φ' hk
         rw [extend_instance] at hk ⊢
         obtain ⟨hp, hr⟩ := c2 l' e' Φ' hk
-        exact ⟨PlaceRk.mono s0 hp, hr⟩
+        exact ⟨Lemma.Ir.PlaceRk.mono s0 hp, hr⟩
       · intro k v' hk op l' b' hop hb'
         rw [extend_binders] at hk
         rw [extend_operators] at hop
@@ -250,7 +248,7 @@ theorem rankFam_iter : RankFam Fam.iter := by
         · obtain ⟨t, ht, j, rfl⟩ := FRIterSeek.elementPlaces_mem hr
           exact Or.inr ⟨t, ht, j, rfl⟩
       · intro v' hv'
-        rcases FIter.strict_cases hs with ⟨S, hS', rfl⟩ | ⟨vs, -, hvs⟩
+        rcases Lemma.Ir.FSeek.strict_cases hs with ⟨S, hS', rfl⟩ | ⟨vs, -, hvs⟩
         · simp at hv'
         · simp only [Option.some.injEq] at hvs
           subst hvs
@@ -272,7 +270,7 @@ theorem rankFam_iter : RankFam Fam.iter := by
         · obtain ⟨t, ht, j, rfl⟩ := FRIterSeek.elementPlaces_mem hr
           exact Or.inr ⟨t, ht, j, rfl⟩
       · intro v' hv'
-        rcases FIter.strict_cases hs with ⟨S, hS', rfl⟩ | ⟨vs, -, hvs⟩
+        rcases Lemma.Ir.FSeek.strict_cases hs with ⟨S, hS', rfl⟩ | ⟨vs, -, hvs⟩
         · simp at hv'
         · simp only [Option.some.injEq] at hvs
           subst hvs

@@ -29,7 +29,7 @@ theorem has_part {Γ Γ' : Scope} {e p : Expr} {i : Nat} (hΓ : Scope.WF P Γ) (
     subst hm
     exact hd_parts h0 hb p (List.mem_of_getElem? hp)
   · simp only [hb] at hm
-    have hparts := Scoped.bodyOp_parts hb
+    have hparts := Lemma.Ir.Expr.parts_of_bodyOp hb
     obtain ⟨E, T', h1, h2⟩ := hd_body h0 hb
     by_cases hi : i = 1
     · simp only [hi, ite_true] at hm

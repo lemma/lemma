@@ -36,11 +36,6 @@ theorem isEmptyB_of {A : ARep} {b : Bool} (h : b = true ↔ ∃ P, A = .plain fa
 theorem isTop_of {A : ARep} {b : Bool} (h : b = true ↔ ∃ P, A = .top P) : b = A.isTop := by
   cases A <;> cases b <;> simp_all [ARep.isTop]
 
-theorem take_succ_of {α : Type} {l : List α} {k : Nat} {a : α} (h : l[k]? = some a) :
-    l.take (k + 1) = l.take k ++ [a] := by
-  rw [List.take_add_one, h]
-  rfl
-
 /-! ## The loops of `instance_keys` -/
 
 /-- **The flag loop of `instance_keys`**: every rep has an outcome; one is `Top`. -/
@@ -61,8 +56,8 @@ theorem instance_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : Li
     by_cases hlt : m < alloc.vec.Vec.len reps
     · have hlt' : m.val < As.length := by scalar_tac
       obtain ⟨a, ha⟩ : ∃ a, As[m.val]? = some a := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨r, hrr, hra⟩ := Lists.forall₂_getElem?_right hr ha
-      have hidx := vec_index_ok reps m r hrr
+      obtain ⟨r, hrr, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
+      have hidx := Lemma.Machine.scan_vec_index_ok reps m r hrr
       obtain ⟨be, hbe, hbev⟩ := spec_imp_exists (rep_is_empty_spec hra)
       obtain ⟨bt, hbt, hbtv⟩ := spec_imp_exists (rep_is_top_spec hra)
       have hite : ∀ (p : Prop) [Decidable p] (x y : Bool),
@@ -80,7 +75,7 @@ theorem instance_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : Li
       have hif' : ∀ b x : Bool, (if b = true then x else false) = (b && x) := by decide
       have hnot : ∀ b : Bool, decide (¬ b = true) = !b := by decide
       refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩ <;>
-        rw [hm1, take_succ_of ha] <;>
+        rw [hm1, Lemma.Link.QueryGraph.take_succ_of ha] <;>
         simp only [List.any_append, List.any_cons, List.any_nil, Bool.or_false, hif, hif',
           List.all_append, List.all_cons, List.all_nil, Bool.and_true, hnot]
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -103,7 +98,7 @@ theorem instance_push_spec (v keys : alloc.vec.Vec eval.outcome.Place)
     by_cases hlt : m < alloc.vec.Vec.len keys
     · have hlt' : m.val < keys.val.length := by scalar_tac
       simp only [hlt, ↓reduceIte]
-      rw [vec_index_ok keys m _ (List.getElem?_eq_getElem hlt'), bind_ok]
+      rw [Lemma.Machine.scan_vec_index_ok keys m _ (List.getElem?_eq_getElem hlt'), bind_ok]
       have hul : u.val.length < Usize.max := by
         rw [hu]; simp; omega
       step as ⟨u1, hu1⟩
@@ -138,15 +133,15 @@ theorem lookup_reads_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     by_cases hlt : i < alloc.vec.Vec.len v
     · have hlt' : i.val < πs.length := by scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpp, hpr⟩ := Lists.forall₂_getElem?_right hp hπ
-      simp only [hlt, ↓reduceIte, vec_index_ok v i p hpp, bind_ok]
+      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
+      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok v i p hpp, bind_ok]
       have hl1 := length_readsAdd rs (πs.take i.val)
       simp only [List.length_take] at hl1
       obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr (by omega))
       rw [hg2, bind_ok]
       step as ⟨i2, hi2⟩
       refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
-      · rw [hi2, take_succ_of hπ, readsAdd_append]
+      · rw [hi2, Lemma.Link.QueryGraph.take_succ_of hπ, readsAdd_append]
         exact hg2r
       · rw [hg2e, hrep]
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -176,7 +171,7 @@ theorem top_reading_loop_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     by_cases hlt : i < Slice.len v
     · have hlt' : i.val < πs.length := by scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpp, hpr⟩ := Lists.forall₂_getElem?_right hp hπ
+      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
       simp only [hlt, ↓reduceIte, show Slice.index_usize v i = ok p by simp [Slice.index_usize, hpp],
         bind_ok]
       have hl1 := length_readsAdd rs (πs.take i.val)
@@ -185,7 +180,7 @@ theorem top_reading_loop_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       rw [hg2, bind_ok]
       step as ⟨i2, hi2⟩
       refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
-      · rw [hi2, take_succ_of hπ, readsAdd_append]
+      · rw [hi2, Lemma.Link.QueryGraph.take_succ_of hπ, readsAdd_append]
         exact hg2r
       · rw [hg2e, hrep]
     · simp only [hlt, ↓reduceIte, spec_ok]
@@ -245,13 +240,13 @@ theorem lookup_find_spec (hn : WfExprs nodes) {ks : alloc.vec.Vec Usize} {i : Us
     by_cases hlt : d < alloc.vec.Vec.len distinct
     · have hlt' : d.val < ds.length := by scalar_tac
       obtain ⟨y, hy⟩ : ∃ y, ds[d.val]? = some y := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpp, hpr⟩ := Lists.forall₂_getElem?_right hd hy
-      simp only [hlt, ↓reduceIte, vec_index_ok distinct d p hpp, bind_ok, vec_index_ok ks i x hx]
+      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hd hy
+      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok distinct d p hpp, bind_ok, Lemma.Machine.scan_vec_index_ok ks i x hx]
       have hiff : p.expr = x ↔ y = e := by
         constructor
         · intro h
           rw [h] at hpr
-          exact Lists.exprFun hpr _ hxe
+          exact Lemma.Link.TMFun.exprFun hpr _ hxe
         · intro h
           subst h
           exact UScalar.eq_of_val_eq (hn.2.1 _ _ _ hpr hxe)
@@ -298,7 +293,7 @@ theorem foldl_lookupStep_len : ∀ (l : List Expr) (acc : List Expr × List Nat)
 
 /-- **The distinct key places of `lookup` and the index of each key's place** (lines 917 to 930):
 `lookupKeys` of the key expressions, at the frame of the place. -/
-theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Frame}
+theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
     (hΦ : FrameRep nodes heap frame.val Φ) {ks : alloc.vec.Vec Usize} {es : List Expr}
     (hks : List.Forall₂ (fun (x : Usize) e => ExprRep nodes x.val e) ks.val es) :
     eval.query.astep.lists.lookup_loop0 frame ks (alloc.vec.Vec.new eval.outcome.Place)
@@ -320,7 +315,7 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Frame}
     by_cases hlt : i < alloc.vec.Vec.len ks
     · have hlt' : i.val < es.length := by scalar_tac
       obtain ⟨e, he⟩ : ∃ e, es[i.val]? = some e := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨x, hx, hxe⟩ := Lists.forall₂_getElem?_right hks he
+      obtain ⟨x, hx, hxe⟩ := Lemma.Link.forall₂_getElem?' hks he
       have hla := foldl_lookupStep_len (es.take i.val) ([], [])
       simp only [List.length_take, List.length_nil, Nat.zero_add, Nat.min_eq_left hi] at hla
       set acc := (es.take i.val).foldl lookupStep ([], []) with hacc
@@ -334,7 +329,7 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Frame}
           acc.1 := hd.imp fun _ _ h => h.2
       step with lookup_find_spec hn ⟨x, hx, hxe⟩ hd' as ⟨d, hdv⟩
       have hstep : (es.take (i.val + 1)).foldl lookupStep ([], []) = lookupStep acc e := by
-        rw [take_succ_of he, List.foldl_append]
+        rw [Lemma.Link.QueryGraph.take_succ_of he, List.foldl_append]
         rfl
       cases hf : firstIdx e acc.1 with
       | some d0 =>
@@ -413,8 +408,8 @@ theorem lookup_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : List
     by_cases hlt : m < alloc.vec.Vec.len reps
     · have hlt' : m.val < As.length := by scalar_tac
       obtain ⟨a, ha⟩ : ∃ a, As[m.val]? = some a := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨r, hrr, hra⟩ := Lists.forall₂_getElem?_right hr ha
-      have hidx := vec_index_ok reps m r hrr
+      obtain ⟨r, hrr, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
+      have hidx := Lemma.Machine.scan_vec_index_ok reps m r hrr
       obtain ⟨be, hbe, hbev⟩ := spec_imp_exists (rep_is_empty_spec hra)
       obtain ⟨bt, hbt, hbtv⟩ := spec_imp_exists (rep_is_top_spec hra)
       have hite : ∀ (p : Prop) [Decidable p] (x y : Bool),
@@ -430,7 +425,7 @@ theorem lookup_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : List
       obtain ⟨rfl, rfl⟩ := hfl
       have hif : ∀ b x : Bool, (if b = true then true else x) = (b || x) := by decide
       refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩ <;>
-        rw [hm1, take_succ_of ha] <;>
+        rw [hm1, Lemma.Link.QueryGraph.take_succ_of ha] <;>
         simp only [List.any_append, List.any_cons, List.any_nil, Bool.or_false, hif, Bool.or_assoc]
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hin : m.val = As.length := by scalar_tac

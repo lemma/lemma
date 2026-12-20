@@ -39,22 +39,4 @@ theorem tyDec_leastType : Decide.leastType :=
   fun rp ra P A s expr Γ e hI => leastType_proof (tyDec_tmNeeds hI.2.2.2.2.1.1)
     rp ra P A s expr Γ e hI
 
-theorem tyDec_typedAs : Decide.typedAs :=
-  fun rp ra P A s expr ty Γ e T hI => typedAs_proof (tyDec_tmNeeds hI.2.2.2.2.1.1)
-    rp ra P A s expr ty Γ e T hI
-
-/-- `Decide.facts` (`facts_proof` of `Proofs/Plan/ReportsOfDecisions.lean`). -/
-theorem tyDec_facts : Decide.facts := by
-  intro rp ra P A hI
-  obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean Produce.applications_proof hI
-  have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
-  refine ⟨F, hF, hF1, PremFacts_sealed Produce.applications_proof hI F hF, fun d dl hd hdl => ?_,
-    fun d mi dl D m hd hD hm hfit => ?_⟩
-  · have hs := PremRequestRows_spec rp F hF4 d
-    refine PremDecides_of_spec (spec_mono hs ?_)
-    intro b hb
-    rw [hb, hd.1, PremRequestRows_lean hI.1 hFO dl]
-  · exact PremDecides_of_spec
-      (PremMemberOkWith_spec tyWf_proof tyDec_typedAs Produce.occurrences_proof hI hFO d mi dl D m hfit hd hD hm)
-
 end Lemma.Link

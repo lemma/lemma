@@ -45,11 +45,6 @@ def GoodAnsR (c : Ctx) (R : List Entry → Place → Prop) (G : Memo) (es : List
   (∀ i e, es[i]? = some e → R es e.place ∨ ReadLater es i) ∧
   ∀ e ∈ es, G e.place = some e.outcome
 
-/-- An answer that is an assignment `G` read in order: every entry is swept or read by a later one, and
-the outcome of every entry is that of `G`. -/
-def GoodAns (c : Ctx) (G : Memo) (es : List Entry) : Prop :=
-  GoodAnsR c (fun es π => Swept c (Memo.ofEntries es) π) G es
-
 theorem mem_of_ofEntries {es : List Entry} {π : Place} {o : Outcome}
     (h : Memo.ofEntries es π = some o) : π ∈ es.map (·.place) := by
   unfold Memo.ofEntries at h

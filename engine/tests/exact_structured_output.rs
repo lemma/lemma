@@ -351,7 +351,7 @@ fn portable() -> ExecutionPlan {
             name: "exact_values",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("compile")
     .into_bytes()

@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.TypingFormsE
+public import Proofs.Common
+public import Proofs.TypeSound.F_Prim
 
 /-! `comb` is the least head: `prim` and `unit`. -/
 
@@ -11,77 +13,6 @@ open Lemma.Ir
 open Classical
 
 variable {P : Program} {Γ : Scope}
-
-theorem addType_ni {a b E : Elem} (h : addType a b = some E) : a.NoInstance ∧ b.NoInstance := by
-  rcases a with _|_|_|(_|_)|_|_|_ <;> rcases b with _|_|_|(_|_)|_|_|_ <;>
-    simp_all [addType, Elem.kind?, Elem.NoInstance]
-
-theorem mulType_ni {a b E : Elem} (h : mulType a b = some E) : a.NoInstance ∧ b.NoInstance := by
-  rcases a with _|_|_|(_|_)|_|_|_ <;> rcases b with _|_|_|(_|_)|_|_|_ <;>
-    simp_all [mulType, Elem.kind?, Elem.NoInstance]
-
-theorem divType_ni {a b E : Elem} (h : divType a b = some E) : a.NoInstance ∧ b.NoInstance := by
-  rcases a with _|_|_|(_|_)|_|_|_ <;> rcases b with _|_|_|(_|_)|_|_|_ <;>
-    simp_all [divType, Elem.kind?, Elem.NoInstance]
-
-theorem powType_ni {a b : Elem} {l : Option ℚ} {E : Elem} (h : powType a b l = some E) :
-    a.NoInstance ∧ b.NoInstance := by
-  rcases a with _|_|_|(_|_)|_|_|_ <;> rcases b with _|_|_|(_|_)|_|_|_ <;>
-    simp_all [powType, Elem.kind?, Elem.NoInstance]
-
-theorem roundType_ni {ts : List Elem} {E : Elem} (h : roundType ts = some E) :
-    ∀ t ∈ ts, t.NoInstance := by
-  intro t ht
-  rcases ts with _ | ⟨a, _ | ⟨s, _ | ⟨x, xs⟩⟩⟩
-  · simp at ht
-  · simp at ht; subst ht
-    rcases t with _|_|_|(_|_)|_|_|_ <;> simp_all [roundType, Elem.kind?, Elem.NoInstance]
-  · simp at ht
-    rcases ht with rfl | rfl
-    · rcases t with _|_|_|(_|_)|_|_|_ <;> rcases s with _|_|_|(_|_)|_|_|_ <;>
-        simp_all [roundType, Elem.kind?, Elem.NoInstance]
-    · rcases a with _|_|_|(_|_)|_|_|_ <;> rcases t with _|_|_|(_|_)|_|_|_ <;>
-        simp_all [roundType, Elem.kind?, Elem.NoInstance]
-  · simp [roundType] at h
-
-theorem cmp_ni {a b E : Elem} (h : (if a = b ∧ a.Ordered then some Elem.boolean else none) = some E) :
-    a.NoInstance ∧ b.NoInstance := by
-  split at h
-  · rename_i hc
-    obtain ⟨rfl, ho⟩ := hc
-    exact ⟨elem_noInstance_of_ordered ho, elem_noInstance_of_ordered ho⟩
-  · simp at h
-
-theorem is_ni {a b E : Elem}
-    (h : (if a = b ∧ (a = Elem.boolean ∨ a = Elem.text ∨ a.Ordered) then some Elem.boolean
-      else none) = some E) : a.NoInstance ∧ b.NoInstance := by
-  split at h
-  · rename_i hc
-    obtain ⟨rfl, ho⟩ := hc
-    rcases ho with rfl | rfl | ho
-    · exact ⟨trivial, trivial⟩
-    · exact ⟨trivial, trivial⟩
-    · exact ⟨elem_noInstance_of_ordered ho, elem_noInstance_of_ordered ho⟩
-  · simp at h
-
-theorem opType_ni {op : Op} {args : List (Elem × Option ℚ)} {E : Elem}
-    (h : opType op args = some E) : ∀ p ∈ args, p.1.NoInstance := by
-  intro p hp
-  unfold opType at h
-  split at h
-  all_goals first
-    | exact roundType_ni h p.1 (List.mem_map_of_mem hp)
-    | (simp only [List.mem_cons, List.not_mem_nil, or_false] at hp
-       rcases hp with rfl | rfl
-       all_goals first
-         | exact (addType_ni h).1 | exact (addType_ni h).2
-         | exact (mulType_ni h).1 | exact (mulType_ni h).2
-         | exact (divType_ni h).1 | exact (divType_ni h).2
-         | exact (powType_ni h).1 | exact (powType_ni h).2
-         | exact (cmp_ni h).1 | exact (cmp_ni h).2
-         | exact (is_ni h).1 | exact (is_ni h).2
-         | trivial)
-    | (simp at h)
 
 theorem opType_zip_ni {op : Op} {ts : List Elem} {ls : List (Option ℚ)} {E : Elem}
     (h : opType op (ts.zip ls) = some E) (hl : ts.length = ls.length) :
@@ -102,7 +33,7 @@ theorem opType_zip_ni {op : Op} {ts : List Elem} {ls : List (Option ℚ)} {E : E
         · obtain ⟨l', hl'⟩ := ih ls (by simpa using hl) ht
           exact ⟨l', by simp [hl']⟩
   obtain ⟨l, hl'⟩ := key ts ls hl ht
-  exact opType_ni h _ hl'
+  exact Lemma.Ir.FPrim.opType_noinst h _ hl'
 
 theorem formOk_prim (op : Op) (es : List Expr) (kids : List Ty)
     (hk : List.Forall₂ (fun p k => Typed.Least P Γ p k) es kids) :

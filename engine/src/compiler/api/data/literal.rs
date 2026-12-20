@@ -3,7 +3,6 @@
 use super::{Error, Format, Input, InputValue, RatioUnit, ReqVal, SuppliedStyle};
 use crate::compiler::{
     api::Plan,
-    lower::decimal,
     parsing::{parser::input_literal, ParsedValue, PrimitiveKind},
 };
 use crate::runtime::{
@@ -85,7 +84,7 @@ impl Plan {
         }
         // Core accepts percent and permille. Convert named units exactly
         // and retain their factor for answer-local presentation.
-        let magnitude = decimal(value.mantissa(), value.scale());
+        let magnitude = value.rational();
         let Exact::Value(canonical) = divide(&magnitude, factor) else {
             return Err(invalid("ratio exceeds the exact limit".into()));
         };

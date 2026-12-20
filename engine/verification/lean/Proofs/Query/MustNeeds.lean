@@ -57,7 +57,7 @@ theorem needs_good (F : FamWorld w c.ann) (hP : w.ctx.prog = c.prog) {π σ : Pl
       exact ⟨⟨h1, hg.2⟩, Or.inr h2⟩
   cases hn with
   | @bound Φ Φ' l fb e hb =>
-    obtain ⟨e', Ψ, he, hgA, hrk⟩ := RKP.goodI_arg (RKP.goodF_inst hg.1.inv.2) hb
+    obtain ⟨e', Ψ, he, hgA, hrk⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.1.inv.2) hb
     cases he
     have hnl : ¬ LeafW w ⟨Φ, .given l fb⟩ := fun hL => by
       rw [(RKP.leaf_given hL).1] at hb

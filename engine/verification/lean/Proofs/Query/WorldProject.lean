@@ -134,7 +134,7 @@ theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi 
   have hfit1 : Fit heap1 64 := by unfold Fit at hfit ⊢; omega
   refine spec_bind (gv_instance_path (heapExtends_instance hext hJ)) ?_
   intro p hp
-  have hrow1 := heapExtends_path hext hrow
+  have hrow1 := Lemma.Link.HeapSpec.pathRep_mono hext hrow
   have hiff : p = row ↔ J.path = rowPath := by
     constructor
     · rintro rfl; exact Lists.pathFun hp _ hrow1
@@ -177,7 +177,7 @@ theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi 
     simp only [bind_ok]
     obtain ⟨ps1, n1, M2, K2, ht, hrec⟩ := hr1
     dsimp only at M2 K2 ht
-    refine spec_bind (rep_empty_spec ht) ?_
+    refine spec_bind (Lemma.Link.QuerySearch.rep_isEmptyB_spec ht) ?_
     intro b hb
     have hcl : ∀ o, RecordJoin.Union T (Late.MayOut w ⟨J.frame ln, m.expr⟩) o ↔
         RecordJoin.Union T (MemberOut w ln J) o := fun o => by
@@ -199,7 +199,7 @@ theorem project_member_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi 
       rw [← hb] at this; cases this
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      obtain ⟨v, hv, hvv⟩ := vec_push_ok a.reads q (by rw [h3.length_eq]; omega)
+      obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok a.reads q (by rw [h3.length_eq]; omega)
       simp only [hv, bind_ok]
       refine spec_bind (RepOf.join hwf1 hfit1 h1 ht) ?_
       intro r2 hr2
@@ -328,7 +328,7 @@ theorem late_project_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
   have hfit1 : Fit heap1 64 := (hfit.grew hg).mono (by omega)
   refine spec_bind (parts_empty_spec nodes heap1) ?_
   intro p hp
-  obtain ⟨v, hv, hvv⟩ := vec_push_ok (alloc.vec.Vec.new eval.outcome.Place) op
+  obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok (alloc.vec.Vec.new eval.outcome.Place) op
     (by simp only [alloc.vec.Vec.new]; exact Nat.lt_of_lt_of_le (by norm_num) hbig)
   rw [hv, bind_ok]
   refine spec_bind (insts_of_spec (WorldMono.repRep_mono hg.1 hrep)) ?_
@@ -361,11 +361,11 @@ theorem late_project_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
   by_cases hkl : k.val < js.val.length
   · have hlt : k < alloc.vec.Vec.len js := by scalar_tac
     obtain ⟨j, hj⟩ : ∃ j, js.val[k.val]? = some j := ⟨_, List.getElem?_eq_getElem hkl⟩
-    obtain ⟨J, hJ, hJr⟩ := Lists.forall₂_getElem?_left hjs hj
+    obtain ⟨J, hJ, hJr⟩ := Lemma.Ir.forall₂_getElem? hjs hj
     simp only [hlt, ↓reduceIte, vec_index_ok hj, bind_ok]
     have hmJ : Late.MayOut w ⟨Φ, e⟩ (.val (.inst J)) := (hrec.insts J).mpr (List.mem_of_getElem? hJ)
     refine spec_bind (project_member_spec hS (A.next M K) hcut (heapExtends_instance hext hJr) hl
-      (heapExtends_path hext hrow)
+      (Lemma.Link.HeapSpec.pathRep_mono hext hrow)
       (fun ρ hρ => by
         obtain ⟨D, m, hD, hm, rfl⟩ := memberPlace?_iff.mp hρ
         exact member_near hS.fam A.good hmJ hD hm)
@@ -404,10 +404,10 @@ theorem late_project_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
       · rintro ⟨J, hJ, h⟩
         obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp ((hrec.insts J).mp hJ)
         exact ⟨i, by have := (List.getElem?_eq_some_iff.mp hi).1; omega, J, hi, h⟩
-    have hpr := (isTop_iff hrec).mp htop
+    have hpr := (Lemma.Ir.AbsStep.rep_isTop hrec).mp htop
     refine ⟨ps1, n1, M, K, C, sr, hC, hs1, stepHyp_late ⟨hcut, top_changes hS.fam
         ⟨(RKR.project_operand hS.fam.hyp A.good.1).1, A.good.2⟩ hpr⟩ hpr
-      (exact_congr (clo_congr fun o => ?_) (AbsStep.exact_same (QuerySearch.aRep_same_symm hCB) hB)) fun ρ => ?_⟩
+      (exact_congr (clo_congr fun o => ?_) (AbsStep.exact_same (Lemma.Ir.ARep.Same.symm' hCB) hB)) fun ρ => ?_⟩
     · exact or_congr Iff.rfl (hidx fun J => MemberOut w ln J o)
     · rw [hs2 ρ]; exact or_congr Iff.rfl (hidx fun J => MemberRead w ln J ρ)
 
@@ -438,7 +438,7 @@ theorem step_of_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δR
       fun r h => h.after M
     obtain ⟨h1, h2⟩ := ho hc.1 e l ds ty he
     refine not_cutAt_of_not_top hS.fam (fun hp => ?_) hc
-    rw [(isTop_iff h2).mpr hp] at h1
+    rw [(Lemma.Ir.AbsStep.rep_isTop h2).mpr hp] at h1
     cases h1
   | some t =>
     obtain ⟨op, l, orep⟩ := t

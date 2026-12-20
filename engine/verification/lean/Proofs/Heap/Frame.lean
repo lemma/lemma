@@ -23,19 +23,12 @@ structure OkTo {α : Type} (a b : Result α) : Prop where
 
 theorem OkTo.refl {α : Type} (a : Result α) : OkTo a a := ⟨fun _ h => h⟩
 
-theorem OkTo.trans {α : Type} {a b c : Result α} (h1 : OkTo a b) (h2 : OkTo b c) : OkTo a c :=
-  ⟨fun z h => h2.run z (h1.run z h)⟩
-
 theorem OkTo.bind {α β : Type} {m m' : Result α} {k k' : α → Result β} (h1 : OkTo m m')
     (h2 : ∀ x, OkTo (k x) (k' x)) : OkTo (Std.bind m k) (Std.bind m' k') := by
   refine ⟨fun z hz => ?_⟩
   obtain ⟨x, hx, hk⟩ := (bind_eq_ok _ _ _).mp hz
   rw [h1.run x hx, bind_ok]
   exact (h2 x).run z hk
-
-theorem OkTo.bind_tc {α β : Type} {m m' : Result α} {k k' : α → Result β} (h1 : OkTo m m')
-    (h2 : ∀ x, OkTo (k x) (k' x)) : OkTo (m >>= k) (m' >>= k') :=
-  OkTo.bind h1 h2
 
 /-! ## Loops -/
 
@@ -100,7 +93,7 @@ theorem okTo_cell (i : Usize) :
       (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Cell) h'.cells i) := by
   refine ⟨fun c hc => ?_⟩
   rw [alloc.vec.Vec.index_slice_index, vec_index_usize_eq_ok_iff] at hc ⊢
-  exact prefix_getElem? he.cells hc
+  exact Lemma.Link.QueryWays.pre_get he.cells hc
 
 omit he in
 theorem okTo_range {α : Type} {xs ys : alloc.vec.Vec (alloc.vec.Vec α)}

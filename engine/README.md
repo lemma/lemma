@@ -128,7 +128,7 @@ Serialize the graph with Serde to keep the same indices and step order. Rational
 ## Deploy a compiled calculation
 
 Compile the source during development or CI. Deploy the artifact with a runtime-only application.
-The receiving application sets its own admission limits. It can supply named inputs, inspect
+The receiving application sets the largest artifact that it accepts. It can supply named inputs, inspect
 exact values and violations, and request explanations or dependencies without a parser.
 
 ```toml
@@ -153,9 +153,9 @@ lemma-engine = { version = "0.12", default-features = false, features = ["core"]
 
 Use `compile_plan` to prepare a plan in the same process. For deployment, use `compile` and `Artifact::into_bytes`. The receiving host must admit the artifact again.
 
-Use `ExecutionPlan::from_bytes(bytes, max_bytes, host)` to load a saved artifact. Set the byte ceiling and the host’s step and row ceilings at the receiving boundary. The artifact records its required limits. A host that cannot admit them rejects the program. For an in-memory artifact use `Artifact::load(host)`.
+Use `ExecutionPlan::from_bytes(bytes, max_bytes)` to load a saved artifact. `max_bytes` is the largest artifact that the host accepts. For an in-memory artifact use `Artifact::load()`.
 
-Loading supports 32-bit and 64-bit targets. The [end-to-end verification guarantee](verification/VERIFIED.md) currently applies to 64-bit targets. On 32-bit targets, the runtime checks vector sizes at admission and again before evaluation using the supplied input. A plan admitted on a 64-bit host can exceed the limits of a WebAssembly runtime. The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
+Loading supports 32-bit and 64-bit targets. The [end-to-end verification guarantee](verification/VERIFIED.md) currently applies to 64-bit targets. A plan that is admitted on one target is admitted on every target. On a 32-bit target, WebAssembly included, a request can run out of room earlier; it then stops without an answer. The reader checks the format and Core versions, numeric representations, table references, expression and evidence order, occurrence counts and caller mappings. Core checks the resulting program and annotations. A rejection includes the Core report and the relevant source location. The reader builds derived indexes only for the local plan. A saved program includes no request, memo, heap or admission decision.
 
 Admission establishes properties of the IR. It cannot certify who supplied the artifact, whether a source map is authentic or whether the compiler preserved the author's intent. Use a trusted distribution channel for programs.
 

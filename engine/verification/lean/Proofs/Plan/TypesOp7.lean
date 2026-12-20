@@ -41,11 +41,11 @@ theorem Tt_when (c : Bool) (t : ir.syntax.Elem) :
 
 theorem Tt_is_ordered (e : ir.syntax.Elem) (E : Elem) (he : ElemRep e E) :
     plan.types.is_ordered e ⦃ b => b = true ↔ E.Ordered ⦄ := by
-  exact Tt_spec_dec (TypesIsOrdered_proof e E he)
+  exact PremSpec_of_decides (TypesIsOrdered_proof e E he)
 
 theorem Tt_same (e e' : ir.syntax.Elem) (E E' : Elem) (he : ElemRep e E) (he' : ElemRep e' E') :
     ir.syntax.same_elem e e' ⦃ b => b = true ↔ E = E' ⦄ := by
-  exact Tt_spec_dec (TypesSameElem_proof e e' E E' he he')
+  exact PremSpec_of_decides (TypesSameElem_proof e e' E E' he he')
 
 theorem Tt_cmp_arm {a b : ir.syntax.Elem} {A B : Elem} (hA : ElemRep a A) (hB : ElemRep b B) :
     (do

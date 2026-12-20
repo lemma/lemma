@@ -104,7 +104,7 @@ theorem rows_pinned (hS : Setup c A) {Φ : Frame} {l n : Nat} {D : Definition} {
   | .free h₁ hp _ =>
     intro fb hπ
     rw [rows_pinned hS hb hr hD hm hT h₁ fb hπ] at hp
-    exact absurd hp (val_notPresent _)
+    exact absurd hp (Lemma.Ir.val_not_present _)
   | .split h₁ h₂ hne _ =>
     intro fb hπ
     rw [rows_pinned hS hb hr hD hm hT h₁ fb hπ, rows_pinned hS hb hr hD hm hT h₂ fb hπ] at hne
@@ -294,7 +294,7 @@ theorem instanceAt_cov (hS : Setup c A)
       rcases hr : (R ⟨i.frame l, m.expr⟩).rep with q' | r' | ⟨f, q'⟩
       · obtain ⟨o, ho, hop⟩ := hrep.top.mp ⟨q', hr⟩
         rw [hpin o ((Late.mayOut_whole _).mp ho)] at hop
-        exact absurd hop (val_notPresent _)
+        exact absurd hop (Lemma.Ir.val_not_present _)
       · rw [hr] at hL
         exact hL.elim
       · rw [hr] at hL
@@ -445,9 +445,6 @@ theorem witness_sufficient_accepting {w : Late.World} (hnone : ∀ k, w.ctx.req 
     rw [hnone] at hr
     cases hr) hC
   exact ⟨M', o', hW, hs, hc⟩
-
-theorem acceptingCh_req (c : Ctx) (Ch : Place → Prop) (k : Key) :
-    (c.acceptingCh Ch).ctx.req k = none := rfl
 
 end AbsStep
 

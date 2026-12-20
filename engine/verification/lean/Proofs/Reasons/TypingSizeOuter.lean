@@ -2,6 +2,7 @@ module
 public import Proofs.Reasons.TypingSizeAdd
 public import Proofs.Reasons.TypingSizeBools
 public import Proofs.Plan.ReportsSizes
+public import Proofs.Common
 
 /-! `size_no_type`: the reasons `SizeNoType` of every row of the spot, each once, with the or of the
 flags of the rows. -/
@@ -14,12 +15,6 @@ namespace Lemma.Link
 
 open Classical
 
-theorem ty_ann_size_node (r l : Nat) (ps : List Ann) :
-    (Ann.node r l ps).size = 1 + (ps.map Ann.size).sum := by
-  rw [Ann.size]
-  congr 2
-  exact List.attach_map_val (l := ps) (f := Ann.size)
-
 theorem ty_annSize_eq (n : Nat) : ∀ a : Ann, sizeOf a ≤ n → annSize a = a.size := by
   induction n with
   | zero => intro a h; cases a; simp at h
@@ -27,7 +22,7 @@ theorem ty_annSize_eq (n : Nat) : ∀ a : Ann, sizeOf a ≤ n → annSize a = a.
     intro a h
     cases a with
     | node r l ps =>
-      rw [annSize_eq, ty_ann_size_node]
+      rw [annSize_eq, Lemma.Ir.Typing.Ann.size_node]
       congr 2
       apply List.map_congr_left
       intro q hq
@@ -119,7 +114,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
           (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.SecondaryAt P ⟨dl, []⟩ r.size x) Ls) := by
   have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := usize_max_64 hp64
+  have hmax := Lemma.Link.Meas.dim_usize_max hp64
   have hdl : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
   unfold plan.typing_reasons.size_no_type plan.typing_reasons.size_no_type_loop0
   apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>

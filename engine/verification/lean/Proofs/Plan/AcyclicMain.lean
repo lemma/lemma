@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.AcyclicBfs
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! `Decide.acyclic`: `acyclic` of `engine/src/core/plan/scope.rs` decides `Program.Acyclic`. -/
 
@@ -33,10 +35,10 @@ theorem ac_start_loop {n : Nat} {S : Nat → List Nat}
       scalar_tac
     simp only [hlt, ↓reduceIte]
     have hsl : (alloc.vec.Vec.deref successors).val.length = n := by
-      rw [scopeA_deref_val]; exact hs
+      rw [Lemma.Proofs.deref_val]; exact hs
     have hsucc' : ∀ d, d < n → ∃ w, (alloc.vec.Vec.deref successors).val[d]? = some w ∧
         w.val.map (·.val) = S d := by
-      intro d hd; rw [scopeA_deref_val]; exact hSucc d hd
+      intro d hd; rw [Lemma.Proofs.deref_val]; exact hSucc d hd
     have hr := ac_reached (S := S) (alloc.vec.Vec.deref successors) hsl hsucc' hSn i hi
     step with hr as ⟨seen2, hl2, hseen2⟩
     have hstart2 : i.val < seen2.val.length := by omega
@@ -75,26 +77,6 @@ theorem ac_app_def_lt {P : Program} {A : Annotations}
   have := List.mem_zipIdx_iff_getElem?.mp hq
   exact (List.getElem?_eq_some_iff.mp this).1
 
-theorem ac_forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {y : β} (hy : y ∈ m) : ∃ x ∈ l, R x y := by
-  induction h with
-  | nil => simp at hy
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨x, hx, hxr⟩ := ih hy
-      exact ⟨x, List.mem_cons_of_mem _ hx, hxr⟩
-
-theorem ac_forall₂_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {x : α} (hx : x ∈ l) : ∃ y ∈ m, R x y := by
-  induction h with
-  | nil => simp at hx
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hx with rfl | hx
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨y, hy, hyr⟩ := ih hx
-      exact ⟨y, List.mem_cons_of_mem _ hy, hyr⟩
-
 /-- The cycles among the first `n` definitions that the search finds are the cycles of the Lean. -/
 theorem ac_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (apps : Slice plan.occurrences.Application) (n : Nat)
@@ -105,12 +87,12 @@ theorem ac_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : 
     intro a b hb
     simp only [acSucc, List.mem_map, List.mem_filter, decide_eq_true_eq] at hb
     obtain ⟨app, ⟨happ, hd, hlt⟩, rfl⟩ := hb
-    obtain ⟨x, hx, hrep⟩ := ac_forall₂_mem_left happs happ
+    obtain ⟨x, hx, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left happs happ
     exact ⟨x, hx, by rw [← hrep.1.1]; exact hd, hrep.2.1.1.symm⟩
   have hR : ∀ a b, P.Applies A a b → a < n ∧ (b < n → b ∈ acSucc apps.val n a) := by
     rintro a b ⟨x, hx, rfl, rfl⟩
     refine ⟨by rw [hn]; exact ac_app_def_lt hx, fun hb => ?_⟩
-    obtain ⟨app, happ, hrep⟩ := ac_forall₂_mem_right happs hx
+    obtain ⟨app, happ, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem happs hx
     simp only [acSucc, List.mem_map, List.mem_filter, decide_eq_true_eq]
     refine ⟨app, ⟨happ, hrep.1.1, ?_⟩, hrep.2.1.1⟩
     rw [hrep.2.1.1]; exact hb
@@ -138,7 +120,7 @@ theorem Decide.acyclic_proof : Decide.acyclic := by
     rw [alloc.vec.Vec.len_val]; exact hdefs.length_eq
   have hdef : ∀ a ∈ apps.val, a.definition.val < (alloc.vec.Vec.len rp.definitions).val := by
     intro a ha
-    obtain ⟨x, hx, hrep⟩ := ac_forall₂_mem_left happs ha
+    obtain ⟨x, hx, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left happs ha
     rw [hnlen, hrep.1.1]
     exact ac_app_def_lt hx
   have hSn : ∀ d, d < P.definitions.length → ∀ y ∈ acSucc apps.val P.definitions.length d,
@@ -160,7 +142,7 @@ theorem Decide.acyclic_proof : Decide.acyclic := by
     intro r hr
     rw [hr]
     exact ac_iff apps P.definitions.length rfl happs
-  obtain ⟨b, hb, hiff⟩ := scopeA_spec_ex h
+  obtain ⟨b, hb, hiff⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨b, hb, hiff⟩
 
 end Lemma.Link

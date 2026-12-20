@@ -94,12 +94,6 @@ theorem rounded_square_root_spec_monitored (watch : Monitor) {a : math.rationals
   rintro rfl
   exact hx
 
-theorem rounded_square_root_spec {a : math.rationals.Parts} (ha : Parts.Operand a)
-    (hi : Irrational √(magnitude a)) :
-    math.approximate.rounded_square_root a ⦃ r => Approximates √(magnitude a) r ∧
-      r ≠ .NotDecided ⦄ :=
-  @rounded_square_root_spec_monitored plain a ha hi
-
 /-- The square root of an operand with an exact root. -/
 theorem sqrt_of_roots {n d x y : ℕ} (hn : x ^ 2 = n) (hd : y ^ 2 = d) :
     (((x : ℚ) / y : ℚ) : ℝ) = √((n : ℝ) / d) := by
@@ -164,13 +158,6 @@ theorem square_root_of_spec_monitored (watch : Monitor) {a : math.rationals.Part
         exact sqrt_of_roots hnv hdv
       · rintro rfl
         exact hz
-
-theorem square_root_of_spec {a : math.rationals.Parts} (ha : Parts.Operand a)
-    {x y : Option math.naturals.Natural} (hx : IsRoot (Natural.value a.numerator) 2 x)
-    (hy : IsRoot (Natural.value a.denominator) 2 y) :
-    math.approximate.square_root_of a x y ⦃ r => Approximates √(magnitude a) r ∧
-      r ≠ .NotDecided ⦄ :=
-  @square_root_of_spec_monitored plain a ha x y hx hy
 
 /-- `sqrt` (`approximate`). It always decides. -/
 theorem sqrt_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
@@ -239,15 +226,6 @@ theorem log_of_spec_monitored (watch : Monitor) {s : Bool} {a b : math.naturals.
     exact hfn.trans hB2
   exact decided_spec_monitored watch s (hf.le hm (by rw [hmv]; exact Nat.div_le_self _ _)) (by simp) hi
     (small_error (by norm_num : 1 ≤ 32) (by norm_num at hres ⊢; exact hres))
-
-theorem log_of_spec {s : Bool} {a b : math.naturals.Natural} (ha : LimbsWithin 1024 a)
-    (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a)
-    (hi : Irrational (Real.log ((Natural.value a : ℝ) / Natural.value b))) :
-    math.approximate.log_of s a b ⦃ r => Approximates
-      (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
-        else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ :=
-  @log_of_spec_monitored plain s a b ha hb h0 h hi
 
 /-- `log` (`approximate`). -/
 theorem log_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :

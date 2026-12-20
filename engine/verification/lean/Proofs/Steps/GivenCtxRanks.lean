@@ -31,12 +31,6 @@ theorem gvCtx_forall₂_find {α β : Type} {R : α → β → Prop} {p : α →
     · exact ih
     · exact hr
 
-theorem gvCtx_usize_beq (a b : Usize) : (a.val == b.val) = decide (a = b) := by
-  by_cases h : a = b
-  · simp [h]
-  · have : a.val ≠ b.val := fun e => h (UScalar.eq_of_val_eq e)
-    simp [h, this]
-
 theorem gvCtx_size_row {ctx : eval.context.Ctx}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables) (d measure unit : Usize) :
     eval.context.Ctx.size_row ctx d measure unit ⦃ r =>

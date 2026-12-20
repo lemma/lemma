@@ -1,5 +1,6 @@
 module
 public import Specification.Ir.Static
+public import Proofs.Common
 
 /-! What the ranking says of the parts of an expression, and the roots of a definition. -/
 
@@ -8,23 +9,6 @@ public import Specification.Ir.Static
 namespace Lemma.Ir
 
 open Classical
-
-theorem Expr.parts_of_bodyOp {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
-  cases e <;> simp_all [Expr.bodyOp?, Expr.parts]
-
-theorem Ann.Below.trans {a b c : Ann} (h : a.Below b) (h' : b.Below c) : a.Below c := by
-  unfold Ann.Below at *
-  omega
-
-/-- An annotation is below another, or is it. -/
-def Ann.BelowEq (a b : Ann) : Prop := a = b ∨ a.Below b
-
-theorem Ann.BelowEq.trans {a b c : Ann} (h : a.BelowEq b) (h' : b.BelowEq c) : a.BelowEq c := by
-  rcases h with rfl | h
-  · exact h'
-  · rcases h' with rfl | h'
-    · exact Or.inr h
-    · exact Or.inr (h.trans h')
 
 /-- A part of a ranked expression is ranked, below it, in a scope of the same definition. -/
 theorem Ranked.part {P : Program} {A : Annotations} {Γ : Scope} {ops : List (Nat × Nat)}
@@ -104,18 +88,5 @@ theorem Definition.mem_roots {A : Annotations} {d : Nat} {D : Definition} {r : E
   · rintro (⟨m, hm, rfl⟩ | ⟨t, ht, r', hr', rfl⟩)
     · exact Or.inl ⟨m, hm, rfl⟩
     · exact Or.inr ⟨t, ht, r', hr', rfl⟩
-
-theorem Definition.mem_rootsOf {A : Annotations} {d : Nat} {D : Definition} {ro : Option Nat × Expr × Ann} :
-    ro ∈ D.rootsOf A d ↔ (∃ m ∈ D.members, ro = (some m.label, m.expr, A.member d m.label)) ∨
-      ∃ t ∈ D.tables, ∃ r ∈ t.rows, ro = (none, r.size, A.size d t.measure r.name) := by
-  unfold Definition.rootsOf
-  simp only [List.mem_append, List.mem_map, List.mem_flatMap]
-  constructor
-  · rintro (⟨m, hm, rfl⟩ | ⟨t, ht, r, hr, rfl⟩)
-    · exact Or.inl ⟨m, hm, rfl⟩
-    · exact Or.inr ⟨t, ht, r, hr, rfl⟩
-  · rintro (⟨m, hm, rfl⟩ | ⟨t, ht, r, hr, rfl⟩)
-    · exact Or.inl ⟨m, hm, rfl⟩
-    · exact Or.inr ⟨t, ht, r, hr, rfl⟩
 
 end Lemma.Ir

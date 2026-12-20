@@ -21,18 +21,6 @@ open Lemma.Ir.RecordJoin Lemma.Ir.Record
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize} {π : Place}
   {pi : eval.outcome.Place} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
 
-/-- The list place of an element binder is that of an element. -/
-theorem elemList_isElement {π lp : Place} (h : elemList? π = some lp) : π.IsElement := by
-  obtain ⟨Φ, x⟩ := π
-  cases x <;> simp only [elemList?, reduceCtorEq] at h
-  rename_i k
-  refine ⟨k, rfl, ?_⟩
-  simp only [Frame.positions, List.getElem?_map]
-  revert h
-  split
-  · rename_i hk; intro; simp [hk]
-  · intro h; cases h
-
 /-- The list place of an element binder bound to a pending thunk. -/
 theorem elemList_of {Φ : Frame} {k : Nat} {l : Expr} {Ψ : Frame} (hpos : Φ.positions[k]? = some 0)
     (hb : Φ.binders[k]? = some (.pending l Ψ)) : elemList? ⟨Φ, .binder k⟩ = some ⟨Ψ, l⟩ := by
@@ -92,7 +80,7 @@ theorem element_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
     have hnone : elemList? ⟨Φ, x⟩ = none := by
       cases e : elemList? ⟨Φ, x⟩ with
       | none => rfl
-      | some lp => exact absurd (elemList_isElement e) hne
+      | some lp => exact absurd (Lemma.Ir.RecordJoin.elemList?_isElement e) hne
     refine ⟨trivial, A.ok ⟨?_, hr.congr fun σ => ?_, ?_, ?_⟩⟩
     · simp only [elementRep, hnone, hne, ↓reduceIte]; exact hB
     · simp [elemReads, hnone]
@@ -255,7 +243,7 @@ theorem pick_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
           exact hrec
         · intro _ l' hl' hm
           rw [hsome] at hl'; cases hl'
-          rw [(Record.isTop_iff hrec).mpr hm] at hnt
+          rw [(Lemma.Ir.AbsStep.rep_isTop hrec).mpr hm] at hnt
           cases hnt
       | true =>
         obtain ⟨P, hP⟩ := hbt.mp rfl

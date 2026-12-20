@@ -30,7 +30,7 @@ theorem total_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
       | .Ok memo => ∃ es, HeapExtends heap heap' ∧ AnswerEnv ctx heap' c memo es ∧
           TotalLaw c es := by
   have hall := hE.placedIn
-  have hDB := dimBounded_answer hset hE.1 hall
+  have hDB := Lemma.F1.f1_dimBounded_answer hset hE.1 hall
   have hNum := numsFit_answer hset hE.1 hall
   have hHas := placesInProgram_answer hset hE.1 hall
   have valid := ratesOf_valid (hdet c) hE.1
@@ -99,7 +99,7 @@ theorem explain_eval (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
   have hbud := machineWork_explain c es (cells := 0) (Nat.zero_le _)
   have F : WalkFix (rustNamed hS hC) ctx c memo es heap
       (heap.cells.val.length + machineWork c es) :=
-    { allE := hall, db := dimBounded_answer hset hA hall, num := numsFit_answer hset hA hall,
+    { allE := hall, db := Lemma.F1.f1_dimBounded_answer hset hA hall, num := numsFit_answer hset hA hall,
       has := placesInProgram_answer hset hA hall, env := env,
       work := (machineWork_for c es).mono (Nat.le_add_left _ _),
       room := by omega }

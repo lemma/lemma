@@ -39,6 +39,9 @@ pub(crate) struct ServerArgs {
     /// Wall-clock timeout for a single evaluation request, in second
     #[arg(long, default_value = "10", value_name = "SECONDS")]
     pub(crate) eval_timeout: u64,
+    /// Largest request body, in bytes
+    #[arg(long, default_value_t = crate::DEFAULT_MAX_REQUEST_BYTES, value_name = "BYTES")]
+    pub(crate) max_request_bytes: usize,
     /// Allow cross-origin browser requests from any origin (permissive CORS).
     /// Off by default: cross-origin requests are denied.
     #[arg(long)]
@@ -174,6 +177,9 @@ enum Commands {
         /// Wall-clock timeout for a single request, in second
         #[arg(long, default_value = "10", value_name = "SECONDS")]
         request_timeout: u64,
+        /// Largest request, in bytes: a line on stdin, or a body with `--http`
+        #[arg(long, default_value_t = crate::DEFAULT_MAX_REQUEST_BYTES, value_name = "BYTES")]
+        max_request_bytes: usize,
         /// Serve Streamable HTTP (POST /mcp) instead of stdio
         #[arg(long)]
         http: bool,
@@ -306,18 +312,23 @@ fn execute(command: &mut Command, selected: &Commands) -> Result<ExitCode> {
             path,
             write,
             request_timeout,
+            max_request_bytes,
             http,
             host,
             port,
             cors,
         } => mcp_command(
             workspace_dir(path.as_ref()),
-            *write,
-            *request_timeout,
-            *http,
-            host,
-            *port,
-            *cors,
+            mcp::McpConfig {
+                write: *write,
+                request_timeout: std::time::Duration::from_secs(*request_timeout),
+                max_request_bytes: *max_request_bytes,
+            },
+            http.then(|| mcp::http::McpHttpBind {
+                host: host.clone(),
+                port: *port,
+                cors: *cors,
+            }),
         ),
         Commands::Install {
             repository,
@@ -545,37 +556,20 @@ fn lsp_command() -> Result<()> {
 
 fn mcp_command(
     workdir: &Path,
-    write: bool,
-    request_timeout_secs: u64,
-    http: bool,
-    host: &str,
-    port: u16,
-    cors: bool,
+    config: mcp::McpConfig,
+    http: Option<mcp::http::McpHttpBind>,
 ) -> Result<()> {
     let engine = crate::workspace::compile_workspace(workdir)?;
-    let config = mcp::McpConfig {
-        write,
-        request_timeout: std::time::Duration::from_secs(request_timeout_secs),
-    };
 
     let unique_specs = crate::catalog::workspace_names(&engine);
-    if http {
+    if let Some(bind) = http {
         eprintln!(
             "Starting MCP HTTP server with {} spec(s) loaded",
             unique_specs.len()
         );
         use tokio::runtime::Runtime;
         let rt = Runtime::new()?;
-        rt.block_on(mcp::http::start_http_server(
-            engine,
-            config,
-            workdir,
-            mcp::http::McpHttpBind {
-                host: host.to_string(),
-                port,
-                cors,
-            },
-        ))?;
+        rt.block_on(mcp::http::start_http_server(engine, config, workdir, bind))?;
     } else {
         eprintln!(
             "Starting MCP server with {} spec(s) loaded",

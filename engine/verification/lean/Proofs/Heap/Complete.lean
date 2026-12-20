@@ -1,6 +1,7 @@
 module
 public import Proofs.Heap.Draft
 public import Proofs.Heap.Slots
+public import Proofs.CommonRust
 
 /-! Two drafts whose parts are cells below `n` and which stand for one value, thunk, instance,
 frame, key, subject or source are equal, when the cells below `n` stand for different things
@@ -129,11 +130,8 @@ theorem HeapInv.uniqBelow {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
 
 /-! ## Equal data -/
 
-theorem usizes_ext {l l' : List Usize} (h : l.map (·.val) = l'.map (·.val)) : l = l' :=
-  (List.map_injective_iff.mpr (fun (x y : Usize) (hxy : x.val = y.val) => usize_ext hxy)) h
-
 theorem slice_usizes_ext {a b : Slice Usize} (h : a.val.map (·.val) = b.val.map (·.val)) : a = b :=
-  Slice.ext _ _ (usizes_ext h)
+  Slice.ext _ _ (Lemma.Link.rr_ids_inj h)
 
 theorem opt_ext {o o' : Option Usize} {ol : Option Nat} (h : OptNatRep o ol) (h' : OptNatRep o' ol) :
     o = o' := by

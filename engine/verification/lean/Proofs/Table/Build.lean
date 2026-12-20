@@ -38,9 +38,6 @@ theorem idxIn_full {α : Type} {l : List α} {κ : α → Option (Nat × Nat × 
 def upTo (F : Nat → Nat → Nat → Option Nat) (d : Nat) (a b c : Nat) : Option Nat :=
   if a < d then F a b c else none
 
-theorem upTo_zero (F : Nat → Nat → Nat → Option Nat) : upTo F 0 = fun _ _ _ => none := by
-  funext a b c; simp [upTo]
-
 /-- A table that holds a function holds every function equal to it. -/
 theorem keyTableRep_congr {t : eval.table.KeyTable} {f g : Nat → Nat → Nat → Option Nat}
     (h : KeyTableRep t f) (e : ∀ a b c, f a b c = g a b c) : KeyTableRep t g :=

@@ -5,6 +5,8 @@ public import Proofs.Plan.TypingRustFinal
 public import Proofs.Plan.TypesOp8
 public import Proofs.Plan.TypingNarrowPrincipal
 public import Specification.Link.ReasonsScope
+public import Proofs.CommonRust
+public import Proofs.Reasons.TypingDecisions
 
 /-! `Decide.reasonsScope`: `scope_reasons` of `engine/src/core/plan/reasons.rs` gives exactly the reports of the
 kind scope that `Reports` holds at the spot. -/
@@ -17,22 +19,6 @@ namespace Lemma.Link.SC
 
 open Classical
 
-/-- `Decide.opType`, as `Decisions.lean` has it. -/
-theorem scopeR_opType : Decide.opType :=
-  opType_of_bounded (fun lit l hrep k hk => by
-    subst hk
-    obtain ⟨q, _, _, _, hb⟩ := hrep
-    exact hb)
-
-theorem scopeR_platform64 {rp ra P A} (hI : PlanInputs rp ra P A) : Platform64 :=
-  hI.2.2.2.2.1.1
-
-/-- `Decide.leastType`, as `Decisions.lean` has it. -/
-theorem scopeR_leastType : Decide.leastType :=
-  fun rp ra P A s expr Γ e hI => leastType_proof
-    (tmNeeds_of (scopeR_platform64 hI) scopeR_opType
-      (combine_final (scopeR_platform64 hI) scopeR_opType)) rp ra P A s expr Γ e hI
-
 
 theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (sh : plan.Shared)
@@ -42,7 +28,7 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     (hnH : ¬ Spot.Holds P A .scope s) :
     plan.scope_reasons.scope_failures rp ra sh spot out ⦃ out' =>
       ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A s) ⦄ := by
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   cases spot with
   | Program =>
     cases s <;> simp only [SpotRep] at hspot
@@ -60,11 +46,11 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     exact scope_failures_definition P A d dl out hout0 hmax hnH
   | Member d l =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_member scopeR_leastType TypesCloneTy_proof hin sh hSe d l _ _ hspot.1
+    exact scope_failures_member Lemma.Link.tyDec_leastType TypesCloneTy_proof hin sh hSe d l _ _ hspot.1
       hspot.2 out hout0 hnH
   | Size d m u =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_size scopeR_leastType TypesCloneTy_proof hin sh hSe d m u _ _ _
+    exact scope_failures_size Lemma.Link.tyDec_leastType TypesCloneTy_proof hin sh hSe d m u _ _ _
       hspot.1 hspot.2.1 hspot.2.2 out hout0 hnH
 
 
@@ -116,7 +102,7 @@ open Lemma.Ir Classical
 theorem reasonsScope_proof : Decide.reasonsScope := by
   intro rp ra sh P A spot s out hin hocc hSe hspot hout0 hhold
   have hout0 : out.val.length ≤ 2 ^ 62 := by
-    have := pl2_usize_max_64 hin.2.2.2.2.1.1
+    have := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
     omega
   obtain ⟨b, hb, hiff⟩ := hhold
   unfold plan.reasons.scope_reasons
@@ -135,7 +121,7 @@ theorem reasonsScope_proof : Decide.reasonsScope := by
   · have hbF : b = false := by simpa using hbt
     have hnH : ¬ Spot.Holds P A .scope s := fun h => hbt (hiff.mpr h)
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
-    obtain ⟨out', hout', new, hq, hS⟩ := scopeA_spec_ex (SC.scope_failures_spec hin sh hSe spot s hspot out hout0 hnH)
+    obtain ⟨out', hout', new, hq, hS⟩ := Lemma.Proofs.spec_imp_exists (SC.scope_failures_spec hin sh hSe spot s hspot out hout0 hnH)
     refine ⟨out', hout', new, hq, SC.scope_final P A spot s hspot new _ hS (fun c => Iff.rfl)⟩
 
 end Lemma.Link

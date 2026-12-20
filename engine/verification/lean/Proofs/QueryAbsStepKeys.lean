@@ -3,6 +3,7 @@ module
 public import Proofs.QueryAbsStepLists
 public import Proofs.ProgressKeyed
 public import Proofs.Fails
+public import Proofs.CommonRust
 
 /-! `unique` and `index`, the rep
 forms of `find`, and `lookup` over a concrete table with a `Top` key place, against the world.
@@ -12,19 +13,16 @@ forms of `find`, and `lookup` over a concrete table with a `Top` key place, agai
   may be keyed (`KeyOK`: a violation, or an instance whose key places all have an outcome); it then
   reads the list and every place `KeyReadAt` an element; it may give a `present` source exactly when
   such a place may (`keys_present`); a violation exactly when such a place may be one or the rows may
-  give one (`keys_noValue`); and the values of `keyedOut` over one row per element (`KeyRow`,
-  `keys_values`). `keyedOut` always has an outcome on a run (`keysW_strict_some`: the Rust's panic
+  give one; and the values of `keyedOut` over one row per element (`KeyRow`). `keyedOut` always has an outcome on a run (`keysW_strict_some`: the Rust's panic
   `no rule applies: a table of rows` is unreachable).
-- The rep forms (`keys_rep`): `keysEvery`, `keysAnyTop`, `keysAnyViolation`, `elemInsts` and
-  `ARep.values` decide these over exact reps of the places the Rust looks up (`KeyLook`).
 - `unique`, `index` of a `Top` list: a run reads the list alone and passes its `present` source on
   (`keys_top`); every run is `Top` and reads `KeyRead` (`FamilyUnobserved.keys`).
-- `find` (`find_outcomes_rep`): `Earlier` is `(reps.take j).all (mayBool false)`; the Rust's
+- `find`: `Earlier` is `(reps.take j).all (mayBool false)`; the Rust's
   prefix of conditions and its `forced` list give `findReads` and `foundAt` of the full reps
   (`findReads_prefix`, `foundAt_prefix`), and its test `none_matches`
   (`m = n ∧ (n = 0 ∨ mayBool false reps[n-1])`) holds exactly when every condition may be `false`
   (`noneMatches_iff`).
-- `lookup` over a table pinned to distinct rows with a `Top` key place (`lookup_key_top`): a run
+- `lookup` over a table pinned to distinct rows with a `Top` key place: a run
   exactly when every key place has an outcome, reading the table and every key; a `present` source
   then; its values are instances, those of `lookupRow` (`lookup_exact`). The
   Rust's distinct key places (`lookupKeys`) meet the premises of `lookup_exact`. -/
@@ -46,48 +44,10 @@ def ARep.hasValues : ARep → Bool
   | .plain _ p => !p.isEmpty
   | .top _ => false
 
-/-- `values_of`: the values of a set that is not `Top` (none for `Top`, where the Rust does not ask). -/
-def ARep.values : ARep → List Value
-  | .single r => [r]
-  | .plain _ p => p.lists ++ p.insts.map .inst ++ p.other
-  | .top _ => []
-
-/-- The instances an element of `unique` or `index` may be (`element_keys`): a ready thunk its
-value when it is one, a pending one the instances of the set of its place. -/
-def elemInsts (R : Place → ARep) : Thunk → List Instance
-  | .ready (.inst j) => [j]
-  | .ready _ => []
-  | .pending e Ψ => (R ⟨Ψ, e⟩).parts.insts
-
 /-- An element may be a violation (`element_keys`: `violation`). -/
 def elemViolation (R : Place → ARep) : Thunk → Bool
   | .ready _ => false
   | .pending e Ψ => (R ⟨Ψ, e⟩).mayViolation
-
-/-- The place of an element is `Top` (`element_keys`: `any_top`). -/
-def elemTop (R : Place → ARep) : Thunk → Bool
-  | .ready _ => false
-  | .pending e Ψ => (R ⟨Ψ, e⟩).isTop
-
-/-- `choice_of` for the instance `j`: its key places, all with an outcome (`complete`), and `k` of
-their sets. -/
-def keyChoice (P : Program) (R : Place → ARep) (j : Instance) (k : List ARep → Bool) : Bool :=
-  match keyPlaces P j with
-  | some ps => (ps.all fun p => !(R p).isEmptyB) && k (ps.map R)
-  | none => false
-
-/-- `run.every`: every element may be a violation or has a complete choice. -/
-def keysEvery (P : Program) (R : Place → ARep) (ts : List Thunk) : Bool :=
-  ts.all fun t => elemViolation R t || (elemInsts R t).any fun j => keyChoice P R j fun _ => true
-
-/-- `run.any_top`: the place of an element, or a key place of a complete choice, is `Top`. -/
-def keysAnyTop (P : Program) (R : Place → ARep) (ts : List Thunk) : Bool :=
-  ts.any fun t => elemTop R t || (elemInsts R t).any fun j => keyChoice P R j (·.any ARep.isTop)
-
-/-- `run.any_violation`: an element, or a key place of a complete choice, may be a violation. -/
-def keysAnyViolation (P : Program) (R : Place → ARep) (ts : List Thunk) : Bool :=
-  ts.any fun t => elemViolation R t ||
-    (elemInsts R t).any fun j => keyChoice P R j (·.any ARep.mayViolation)
 
 /-- The conditions that `find` of `astep/lists.rs` looks at (its `reps`): each while every earlier
 one may be `false`. -/
@@ -115,26 +75,6 @@ open Classical
 open QueryDepthW Family Decide
 
 variable {w : Late.World}
-
-/-! ## Index-wise lists -/
-
-theorem f2_of_idx {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {u : List β},
-    l.length = u.length → (∀ (n : Nat) a b, l[n]? = some a → u[n]? = some b → R a b) → List.Forall₂ R l u
-  | [], [], _, _ => .nil
-  | [], _ :: _, h, _ => by simp at h
-  | _ :: _, [], h, _ => by simp at h
-  | a :: l, b :: u, h, hR =>
-    .cons (hR 0 a b rfl rfl) (f2_of_idx (by simpa using h)
-      (fun n a' b' h1 h2 => hR (n + 1) a' b' (by simpa using h1) (by simpa using h2)))
-
-theorem idx_of_f2 {α β : Type} {R : α → β → Prop} : ∀ {l : List α} {u : List β},
-    List.Forall₂ R l u → ∀ (n : Nat) a b, l[n]? = some a → u[n]? = some b → R a b
-  | _, _, .nil, n, _, _, h, _ => by simp at h
-  | _, _, .cons h0 hr, 0, _, _, h1, h2 => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h1 h2
-    subst h1 h2
-    exact h0
-  | _, _, .cons _ hr, n + 1, _, _, h1, h2 => idx_of_f2 hr n _ _ (by simpa using h1) (by simpa using h2)
 
 /-! ## `unique` and `index`: `KeysW` -/
 
@@ -313,7 +253,7 @@ theorem keysW_vals : ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome}
       obtain ⟨rows, hrows, rfl⟩ := keysW_vals hr b' hb.symm
       refine ⟨(j, a) :: rows, .cons ⟨hf, ps, hp, ?_⟩ hrows, by simp [FKeyed.flat]⟩
       subst ha
-      refine f2_of_idx (by simpa using hl.symm) (fun n p v h1 h2 => hk n p _ h1 ?_)
+      refine Lemma.Ir.QuerySimStepList.forall₂_of_idx (by simpa using hl.symm) (fun n p v h1 h2 => hk n p _ h1 ?_)
       simp [h2]
   | _, _, _, .none hf hn hr, vs, h => by
     cases vs with
@@ -321,29 +261,6 @@ theorem keysW_vals : ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome}
     | cons v0 vs =>
       simp only [List.map_cons, List.cons.injEq] at h
       exact (hn v0 h.1).elim
-
-/-- A row per element gives a run of `KeysW` whose outcomes are the flat rows. -/
-theorem keysW_of_rows : ∀ {ts : List Thunk} {rows : List (Instance × List Value)},
-    List.Forall₂ (KeyRow w) ts rows → ∃ rs, Late.KeysW w ts rs ((FKeyed.flat rows).map .val)
-  | _, _, .nil => ⟨[], by simpa [FKeyed.flat] using Late.KeysW.nil⟩
-  | _, (j, a) :: rows, .cons ⟨hf, ps, hp, hF⟩ hr => by
-    obtain ⟨rr, hK⟩ := keysW_of_rows hr
-    have hK' := Late.KeysW.cons (oks := a.map Outcome.val) hf hp (by simpa using hF.length_eq.symm)
-      (fun n p x h1 h2 => by
-        simp only [List.getElem?_map, Option.map_eq_some_iff] at h2
-        obtain ⟨v, hv, rfl⟩ := h2
-        exact idx_of_f2 hF n p v h1 hv) hK
-    have he : (FKeyed.flat ((j, a) :: rows)).map Outcome.val =
-        .val (.inst j) :: (a.map .val ++ (FKeyed.flat rows).map .val) := by
-      simp [FKeyed.flat]
-    rw [he]
-    exact ⟨_, hK'⟩
-
-theorem keyLen_of {P : Program} {j : Instance} {ps : List Place}
-    (hp : keyPlaces P j = some ps) : P.keyLen j.definition = some ps.length := by
-  unfold keyPlaces at hp
-  obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp hp
-  simp [Program.keyLen, hD, FKeyed.mapM_length hm]
 
 /-- **`keyedOut` has an outcome on every run** of `KeysW`: the rows parse. -/
 theorem keysW_strict_some {Φ : Frame} {b : Bool} {ts : List Thunk} {rs : List Place}
@@ -361,7 +278,7 @@ theorem keysW_strict_some {Φ : Frame} {b : Bool} {ts : List Thunk} {rs : List P
     obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
     have hlt : n < ts.length := by rw [hrows.length_eq]; exact (List.getElem?_eq_some_iff.mp hn).1
     obtain ⟨-, ps, hp, hF⟩ := idx_of_f2 hrows n _ _ (List.getElem?_eq_getElem hlt) hn
-    rw [keyLen_of hp, hF.length_eq]
+    rw [Lemma.Ir.ListKeysProof.keyPlaces_length hp, hF.length_eq]
   · obtain ⟨o, ho, -⟩ := combined_some hall
     refine ⟨o, ?_⟩
     unfold strict
@@ -383,18 +300,18 @@ theorem keysW_of_keys {M : Memo} : ∀ {ts : List Thunk} {rs : List Place} {os :
     Keys w.ctx M ts rs os → Valid w M rs → Late.KeysW w ts rs os
   | _, _, _, .nil, _ => .nil
   | _, _, _, .cons hf hp hk hr, hV => by
-    have hrt := forces_reads hf
+    have hrt := Lemma.Ir.QuerySimStepList.forces_reads hf
     subst hrt
-    refine .cons (forceOut_of_forces hf (Decide.valid_sub hV fun x hx => by simp [hx]))
-      hp (gets_len hk) (fun n p x h1 h2 => ?_)
-      (keysW_of_keys hr (Decide.valid_sub hV fun x hx => by simp [hx]))
+    refine .cons (forceOut_of_forces hf (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun x hx => by simp [hx]))
+      hp (Lemma.Ir.Gets.length_eq hk) (fun n p x h1 h2 => ?_)
+      (keysW_of_keys hr (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun x hx => by simp [hx]))
     have hM := idx_of_f2 (gets_iff.mp hk) n p x h1 h2
     exact hV p (by simp [List.mem_of_getElem? h1]) x hM
   | _, _, _, .none hf hn hr, hV => by
-    have hrt := forces_reads hf
+    have hrt := Lemma.Ir.QuerySimStepList.forces_reads hf
     subst hrt
-    exact .none (forceOut_of_forces hf (Decide.valid_sub hV fun x hx => by simp [hx])) hn
-      (keysW_of_keys hr (Decide.valid_sub hV fun x hx => by simp [hx]))
+    exact .none (forceOut_of_forces hf (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun x hx => by simp [hx])) hn
+      (keysW_of_keys hr (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun x hx => by simp [hx]))
 
 /-! ## Strict outcomes -/
 
@@ -536,7 +453,7 @@ theorem keys_present (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b
     (hcut : ¬ w.CutAt Φ l) (hv : v.asList? = some ts) :
     (∃ o, (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ∧ o.HasPresent) ↔
       (∀ t ∈ ts, KeyOK w t) ∧ ∃ t ∈ ts, ∃ r, KeyReadAt w t r ∧ Late.MayBePresent w r := by
-  have hP := keysW_noValue_iff (w := w) Outcome.HasPresent (fun y hy => present_noValue hy) ts
+  have hP := keysW_noValue_iff (w := w) Outcome.HasPresent (fun y hy => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hy) ts
   constructor
   · rintro ⟨o, hrun, hp⟩
     obtain ⟨rk, os, hK, ho⟩ := (keys_outcomes hx hpin hcut hv o).mp hrun
@@ -548,59 +465,6 @@ theorem keys_present (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b
     obtain ⟨rk, os, hK, y, hy, hyp⟩ := hP.mpr h
     obtain ⟨o, ho, hop⟩ := strict_present hy hyp (keyedOut w.ctx Φ b)
     exact ⟨o, (keys_outcomes hx hpin hcut hv o).mpr ⟨rk, os, hK, ho⟩, hop⟩
-
-/-- **Violations** (`run.any_violation`, and the violations `keyedOut` gives): exactly when every
-element may be keyed and a place `KeyReadAt` an element may be a violation, or the rows of a row per
-element give one. -/
-theorem keys_noValue (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hcut : ¬ w.CutAt Φ l) (hv : v.asList? = some ts) :
-    (∃ o, (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ∧ o.NoValue) ↔
-      ((∀ t ∈ ts, KeyOK w t) ∧ ∃ t ∈ ts, ∃ r, KeyReadAt w t r ∧ ∃ y, Late.MayOut w r y ∧ y.NoValue) ∨
-      ∃ rows o, List.Forall₂ (KeyRow w) ts rows ∧
-        keyedOut w.ctx Φ b (FKeyed.flat rows) = some o ∧ o.NoValue := by
-  have hP := keysW_noValue_iff (w := w) Outcome.NoValue (fun y hy => hy) ts
-  constructor
-  · rintro ⟨o, hrun, hn⟩
-    obtain ⟨rk, os, hK, ho⟩ := (keys_outcomes hx hpin hcut hv o).mp hrun
-    rcases strict_split ho with ⟨vs, rfl, hf⟩ | ⟨-, ⟨y, hy, hyn⟩, -⟩
-    · obtain ⟨rows, hrows, rfl⟩ := keysW_vals hK vs rfl
-      exact Or.inr ⟨rows, o, hrows, hf, hn⟩
-    · exact Or.inl (hP.mp ⟨rk, os, hK, y, hy, hyn⟩)
-  · rintro (h | ⟨rows, o, hrows, hf, hn⟩)
-    · obtain ⟨rk, os, hK, y, hy, hyn⟩ := hP.mpr h
-      have hall : ¬ os.all Outcome.IsVal = true := by
-        intro hall
-        have := List.all_eq_true.mp hall y hy
-        cases y with
-        | val u => exact hyn u rfl
-        | violation => simp [Outcome.IsVal] at this
-      obtain ⟨o, ho, hn, -⟩ := strict_noVal (f := keyedOut w.ctx Φ b) hall
-      exact ⟨o, (keys_outcomes hx hpin hcut hv o).mpr ⟨rk, os, hK, ho⟩, hn⟩
-    · obtain ⟨rk, hK⟩ := keysW_of_rows hrows
-      refine ⟨o, (keys_outcomes hx hpin hcut hv o).mpr ⟨rk, _, hK, ?_⟩, hn⟩
-      rw [(strictLike_strict [] _).vals]
-      exact hf
-
-/-- **The values** (`keyed_values`): those of `keyedOut` over the flat rows of a row per element. -/
-theorem keys_values (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hcut : ¬ w.CutAt Φ l) (hv : v.asList? = some ts) (u : Value) :
-    (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs (.val u) ∧ Valid w M rs) ↔
-      ∃ rows, List.Forall₂ (KeyRow w) ts rows ∧
-        keyedOut w.ctx Φ b (FKeyed.flat rows) = some (.val u) := by
-  rw [keys_outcomes hx hpin hcut hv]
-  constructor
-  · rintro ⟨rk, os, hK, ho⟩
-    rcases strict_split ho with ⟨vs, rfl, hf⟩ | ⟨hn, -, -⟩
-    · obtain ⟨rows, hrows, rfl⟩ := keysW_vals hK vs rfl
-      exact ⟨rows, hrows, hf⟩
-    · exact absurd rfl (hn u)
-  · rintro ⟨rows, hrows, hf⟩
-    obtain ⟨rk, hK⟩ := keysW_of_rows hrows
-    refine ⟨rk, _, hK, ?_⟩
-    rw [(strictLike_strict [] _).vals]
-    exact hf
 
 end Keys
 
@@ -621,8 +485,8 @@ theorem keys_top {A : Annotations} (F : FamilyUnobserved w A) {Φ : Frame} {x l 
   obtain ⟨p, hp, hpp⟩ := hm
   have hlx : listOf? x = some l := by rcases hx with rfl | rfl <;> rfl
   refine ⟨setM (fun _ => none) ⟨Φ, l⟩ p, p, ?_, valid_set (valid_nil _) hp, hpp, hp⟩
-  refine Late.AStep.step (step_none hlx (setM_at _ _ _) (present_noValue hpp)) (listOp_notElement hlx)
-    ?_ (short_none hlx (present_noValue hpp))
+  refine Late.AStep.step (step_none hlx (setM_at _ _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp)) (listOp_notElement hlx)
+    ?_ (short_none hlx (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
   intro l' b' hb
   rcases hx with rfl | rfl <;> simp [Expr.bodyOp?] at hb
 
@@ -647,58 +511,10 @@ theorem forceOut_pending_iff {e : Expr} {Ψ : Frame} {o : Outcome} :
     Late.ForceOut w (.pending e Ψ) o ↔ Late.MayOut w ⟨Ψ, e⟩ o :=
   ⟨fun h => by cases h with | pending h => exact h, .pending⟩
 
-theorem forceOut_noValue_iff (t : Thunk) :
-    (∃ o, Late.ForceOut w t o ∧ o.NoValue) ↔ ∃ r ∈ t.reads, ∃ y, Late.MayOut w r y ∧ y.NoValue := by
-  cases t with
-  | ready u =>
-    simp only [forceOut_ready_iff, Thunk.reads, List.not_mem_nil, false_and, exists_false,
-      iff_false, not_exists, not_and]
-    rintro o rfl hn
-    exact hn u rfl
-  | pending e Ψ => simp [forceOut_pending_iff, Thunk.reads]
-
 theorem rep_isTop {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
     a.rep.isTop = true ↔ Late.MayBePresent w ρ := by
   rw [← h.top]
   rcases hr : a.rep with p | r | ⟨f, p⟩ <;> simp [ARep.isTop]
-
-/-- **`values_of`** gives the values of a place whose set is not `Top`. -/
-theorem rep_values {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (hnt : a.rep.isTop = false)
-    (u : Value) : u ∈ a.rep.values ↔ Late.MayOut w ρ (.val u) := by
-  rcases hr : a.rep with p | r | ⟨f, p⟩
-  · rw [hr] at hnt
-    cases hnt
-  · simp only [ARep.values, List.mem_singleton]
-    rw [(h.single r hr).2]
-    constructor
-    · rintro rfl
-      rfl
-    · intro h'
-      cases h'
-      rfl
-  · have hpar : a.rep.parts = p := by rw [hr]; rfl
-    simp only [ARep.values, List.mem_append, List.mem_map]
-    constructor
-    · rintro ((hl | ⟨j, hj, rfl⟩) | ho)
-      · have hll := h.listsLike u (by rw [hpar]; exact hl)
-        exact (h.lists u hll).mpr (by rw [hr]; exact hl)
-      · exact (h.insts j).mpr (by rw [hpar]; exact hj)
-      · have hk := h.otherKind u (by rw [hpar]; exact ho)
-        exact (h.other u hk.1 hk.2.1 hk.2.2).mpr (by rw [hpar]; exact ho)
-    · intro ho
-      have hv : ¬ u.Rigid := fun hv => (h.plain f p hr).1 u hv ho
-      rcases rep_value_part h hv ho with ⟨-, hl⟩ | ⟨j, rfl, hj⟩ | ho'
-      · rw [hr] at hl
-        exact Or.inl (Or.inl hl)
-      · rw [hpar] at hj
-        exact Or.inl (Or.inr ⟨j, hj, rfl⟩)
-      · rw [hpar] at ho'
-        exact Or.inr ho'
-
-theorem values_notTop {r : ARep} {u : Value} (h : u ∈ r.values) : r.isTop = false := by
-  cases r with
-  | top => simp [ARep.values] at h
-  | _ => rfl
 
 /-- **`has_values`**: the place is not `Top` and may be a value. -/
 theorem rep_hasValues {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
@@ -720,210 +536,12 @@ section Elem
 variable {t : Thunk} (hRt : ∀ r, KeyLook w t r → Late.ARec.Rep w r (A r))
 include hRt
 
-theorem elemInsts_iff (j : Instance) :
-    j ∈ elemInsts (repOf A) t ↔ Late.ForceOut w t (.val (.inst j)) := by
-  cases t with
-  | ready u =>
-    rw [forceOut_ready_iff]
-    cases u <;> simp [elemInsts]
-  | pending e Ψ =>
-    rw [forceOut_pending_iff]
-    exact ((hRt _ (Or.inl (List.mem_singleton_self _))).insts j).symm
-
-theorem elemViolation_iff :
-    elemViolation (repOf A) t = true ↔ ∃ o, Late.ForceOut w t o ∧ o.NoValue := by
-  cases t with
-  | ready u =>
-    simp only [elemViolation, Bool.false_eq_true, false_iff, not_exists, not_and]
-    intro o ho hn
-    rw [forceOut_ready_iff] at ho
-    exact hn u ho
-  | pending e Ψ =>
-    simp only [elemViolation, forceOut_pending_iff]
-    exact rep_mayViolation (hRt _ (Or.inl (List.mem_singleton_self _)))
-
-theorem elemTop_iff : elemTop (repOf A) t = true ↔ ∃ r ∈ t.reads, Late.MayBePresent w r := by
-  cases t with
-  | ready u => simp [elemTop, Thunk.reads]
-  | pending e Ψ =>
-    simp only [elemTop, Thunk.reads, List.mem_singleton, exists_eq_left]
-    exact rep_isTop (hRt _ (Or.inl (List.mem_singleton_self _)))
-
-theorem keyChoice_iff {j : Instance} (hj : Late.ForceOut w t (.val (.inst j))) (k : List ARep → Bool) :
-    keyChoice w.ctx.prog (repOf A) j k = true ↔ ∃ ps, keyPlaces w.ctx.prog j = some ps ∧
-      (∀ p ∈ ps, ∃ x, Late.MayOut w p x) ∧ k (ps.map (repOf A)) = true := by
-  unfold keyChoice
-  split
-  · next ps hk =>
-    have hall : (∀ p ∈ ps, (!(repOf A p).isEmptyB) = true) ↔ ∀ p ∈ ps, ∃ x, Late.MayOut w p x := by
-      refine forall₂_congr fun p hp => ?_
-      have := rep_isEmpty (hRt p (Or.inr ⟨j, ps, hj, hk, hp⟩))
-      cases hb : (repOf A p).isEmptyB <;> simp_all
-    rw [Bool.and_eq_true, List.all_eq_true, hall]
-    constructor
-    · rintro ⟨h1, h2⟩
-      exact ⟨ps, hk, h1, h2⟩
-    · rintro ⟨ps', hps', h1, h2⟩
-      rw [hk] at hps'
-      cases hps'
-      exact ⟨h1, h2⟩
-  · next hk =>
-    simp only [Bool.false_eq_true, false_iff, not_exists, not_and]
-    intro ps hps
-    rw [hk] at hps
-    cases hps
-
 end Elem
-
-theorem any_isTop {ps : List Place} (hR : ∀ p ∈ ps, Late.ARec.Rep w p (A p)) :
-    (ps.map (repOf A)).any ARep.isTop = true ↔ ∃ p ∈ ps, Late.MayBePresent w p := by
-  simp only [List.any_map, List.any_eq_true, Function.comp_apply]
-  exact exists_congr fun p => and_congr_right fun hp => rep_isTop (hR p hp)
-
-theorem any_mayViolation {ps : List Place} (hR : ∀ p ∈ ps, Late.ARec.Rep w p (A p)) :
-    (ps.map (repOf A)).any ARep.mayViolation = true ↔
-      ∃ p ∈ ps, ∃ y, Late.MayOut w p y ∧ y.NoValue := by
-  simp only [List.any_map, List.any_eq_true, Function.comp_apply]
-  exact exists_congr fun p => and_congr_right fun hp => rep_mayViolation (hR p hp)
-
-theorem f2_imp_mem {α β : Type} {R S : α → β → Prop} : ∀ {l : List α} {u : List β},
-    List.Forall₂ R l u → (∀ a ∈ l, ∀ b, R a b → S a b) → List.Forall₂ S l u
-  | _, _, .nil, _ => .nil
-  | _, _, .cons h hr, hS =>
-    .cons (hS _ List.mem_cons_self _ h) (f2_imp_mem hr fun a ha => hS a (List.mem_cons_of_mem _ ha))
 
 variable {ts : List Thunk} (hR : ∀ t ∈ ts, ∀ r, KeyLook w t r → Late.ARec.Rep w r (A r))
 include hR
 
-/-- **`run.every`**: every element may be keyed. -/
-theorem keysEvery_iff : keysEvery w.ctx.prog (repOf A) ts = true ↔ ∀ t ∈ ts, KeyOK w t := by
-  unfold keysEvery
-  rw [List.all_eq_true]
-  refine forall₂_congr fun t ht => ?_
-  have hRt := hR t ht
-  rw [Bool.or_eq_true, elemViolation_iff hRt, List.any_eq_true]
-  unfold KeyOK
-  apply or_congr_right
-  constructor
-  · rintro ⟨j, hj, hc⟩
-    have hf := (elemInsts_iff hRt j).mp hj
-    obtain ⟨ps, hp, hall, -⟩ := (keyChoice_iff hRt hf _).mp hc
-    exact ⟨j, ps, hf, hp, hall⟩
-  · rintro ⟨j, ps, hf, hp, hall⟩
-    exact ⟨j, (elemInsts_iff hRt j).mpr hf, (keyChoice_iff hRt hf _).mpr ⟨ps, hp, hall, rfl⟩⟩
-
-/-- **`run.any_top`**: a place `KeyReadAt` an element may have a `present` source. -/
-theorem keysAnyTop_iff : keysAnyTop w.ctx.prog (repOf A) ts = true ↔
-    ∃ t ∈ ts, ∃ r, KeyReadAt w t r ∧ Late.MayBePresent w r := by
-  unfold keysAnyTop
-  rw [List.any_eq_true]
-  refine exists_congr fun t => and_congr_right fun ht => ?_
-  have hRt := hR t ht
-  rw [Bool.or_eq_true, elemTop_iff hRt, List.any_eq_true]
-  constructor
-  · rintro (⟨r, hr, hm⟩ | ⟨j, hj, hc⟩)
-    · exact ⟨r, Or.inl hr, hm⟩
-    · have hf := (elemInsts_iff hRt j).mp hj
-      obtain ⟨ps, hp, hall, hk⟩ := (keyChoice_iff hRt hf _).mp hc
-      obtain ⟨p, hp', hm⟩ := (any_isTop (fun p hp' => hRt p (Or.inr ⟨j, ps, hf, hp, hp'⟩))).mp hk
-      exact ⟨p, Or.inr ⟨j, ps, hf, hp, hall, hp'⟩, hm⟩
-  · rintro ⟨r, hr | ⟨j, ps, hf, hp, hall, hr⟩, hm⟩
-    · exact Or.inl ⟨r, hr, hm⟩
-    · refine Or.inr ⟨j, (elemInsts_iff hRt j).mpr hf, (keyChoice_iff hRt hf _).mpr ⟨ps, hp, hall, ?_⟩⟩
-      exact (any_isTop (fun p hp' => hRt p (Or.inr ⟨j, ps, hf, hp, hp'⟩))).mpr ⟨r, hr, hm⟩
-
-/-- **`run.any_violation`**: a place `KeyReadAt` an element may be a violation. -/
-theorem keysAnyViolation_iff : keysAnyViolation w.ctx.prog (repOf A) ts = true ↔
-    ∃ t ∈ ts, ∃ r, KeyReadAt w t r ∧ ∃ y, Late.MayOut w r y ∧ y.NoValue := by
-  unfold keysAnyViolation
-  rw [List.any_eq_true]
-  refine exists_congr fun t => and_congr_right fun ht => ?_
-  have hRt := hR t ht
-  rw [Bool.or_eq_true, elemViolation_iff hRt, forceOut_noValue_iff, List.any_eq_true]
-  constructor
-  · rintro (⟨r, hr, hm⟩ | ⟨j, hj, hc⟩)
-    · exact ⟨r, Or.inl hr, hm⟩
-    · have hf := (elemInsts_iff hRt j).mp hj
-      obtain ⟨ps, hp, hall, hk⟩ := (keyChoice_iff hRt hf _).mp hc
-      obtain ⟨p, hp', hm⟩ :=
-        (any_mayViolation (fun p hp' => hRt p (Or.inr ⟨j, ps, hf, hp, hp'⟩))).mp hk
-      exact ⟨p, Or.inr ⟨j, ps, hf, hp, hall, hp'⟩, hm⟩
-  · rintro ⟨r, hr | ⟨j, ps, hf, hp, hall, hr⟩, hm⟩
-    · exact Or.inl ⟨r, hr, hm⟩
-    · refine Or.inr ⟨j, (elemInsts_iff hRt j).mpr hf, (keyChoice_iff hRt hf _).mpr ⟨ps, hp, hall, ?_⟩⟩
-      exact (any_mayViolation (fun p hp' => hRt p (Or.inr ⟨j, ps, hf, hp, hp'⟩))).mpr ⟨r, hr, hm⟩
-
-/-- **A row by the sets** (`spans`, `values_of`): with no `Top` place read, a row of an element is an
-instance of its set and a value of the set of each key place. -/
-theorem keyRow_rep (htop : keysAnyTop w.ctx.prog (repOf A) ts = false) {t : Thunk} (ht : t ∈ ts)
-    (r : Instance × List Value) :
-    KeyRow w t r ↔ r.1 ∈ elemInsts (repOf A) t ∧ ∃ ps, keyPlaces w.ctx.prog r.1 = some ps ∧
-      List.Forall₂ (fun p u => u ∈ (repOf A p).values) ps r.2 := by
-  have hRt := hR t ht
-  constructor
-  · rintro ⟨hf, ps, hp, hF⟩
-    refine ⟨(elemInsts_iff hRt _).mpr hf, ps, hp, f2_imp_mem hF fun p hp' u hu => ?_⟩
-    have hRp := hRt p (Or.inr ⟨_, ps, hf, hp, hp'⟩)
-    have hnt : (A p).rep.isTop = false := by
-      cases hb : (A p).rep.isTop
-      · rfl
-      · have hall : ∀ q ∈ ps, ∃ x, Late.MayOut w q x := fun q hq => by
-          obtain ⟨u', hu'⟩ := f2_left hF q hq
-          exact ⟨_, hu'⟩
-        have := (keysAnyTop_iff hR).mpr
-          ⟨t, ht, p, Or.inr ⟨_, ps, hf, hp, hall, hp'⟩, (rep_isTop hRp).mp hb⟩
-        rw [htop] at this
-        cases this
-    exact (rep_values hRp hnt u).mpr hu
-  · rintro ⟨hj, ps, hp, hF⟩
-    have hf := (elemInsts_iff hRt _).mp hj
-    refine ⟨hf, ps, hp, f2_imp_mem hF fun p hp' u hu => ?_⟩
-    exact (rep_values (hRt p (Or.inr ⟨_, ps, hf, hp, hp'⟩)) (values_notTop hu) u).mp hu
-
 end KeysRep
-
-/-- **`unique` and `index` by the sets** (`keyed`, `keys_of_list` of `astep/lists.rs`), over the one
-list `v` of the list place, with exact records for the places the Rust looks up: a run exactly when
-`run.every`; a `present` source exactly when also `run.any_top`; and when not `run.any_top`, a
-violation read exactly when `run.any_violation`, and the outcomes of `keyedOut` over the rows that
-`keyed_values` enumerates (an instance of each element's set, a value of each key place's
-`values_of`). -/
-theorem keys_rep {Φ : Frame} {x l : Expr} {b : Bool} {v : Value} {ts : List Thunk}
-    {A : Place → ARec} (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hcut : ¬ w.CutAt Φ l) (hv : v.asList? = some ts)
-    (hR : ∀ t ∈ ts, ∀ r, KeyLook w t r → Late.ARec.Rep w r (A r)) :
-    ((∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ↔
-      keysEvery w.ctx.prog (repOf A) ts = true) ∧
-    ((∃ o, (∃ M rs, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs) ∧ o.HasPresent) ↔
-      keysEvery w.ctx.prog (repOf A) ts = true ∧ keysAnyTop w.ctx.prog (repOf A) ts = true) ∧
-    (keysAnyTop w.ctx.prog (repOf A) ts = false →
-      ((∃ rk os, Late.KeysW w ts rk os ∧ ∃ y ∈ os, y.NoValue) ↔
-        keysEvery w.ctx.prog (repOf A) ts = true ∧
-          keysAnyViolation w.ctx.prog (repOf A) ts = true) ∧
-      ∀ o, (∃ rows, List.Forall₂ (KeyRow w) ts rows ∧ keyedOut w.ctx Φ b (FKeyed.flat rows) = some o) ↔
-        ∃ rows, List.Forall₂ (fun t (r : Instance × List Value) =>
-            r.1 ∈ elemInsts (repOf A) t ∧ ∃ ps, keyPlaces w.ctx.prog r.1 = some ps ∧
-              List.Forall₂ (fun p u => u ∈ (repOf A p).values) ps r.2) ts rows ∧
-          keyedOut w.ctx Φ b (FKeyed.flat rows) = some o) := by
-  refine ⟨?_, ?_, fun htop => ⟨?_, fun o => ?_⟩⟩
-  · rw [keysEvery_iff hR, ← keysW_exists]
-    constructor
-    · rintro ⟨M, rs, o, hA, hV⟩
-      obtain ⟨rk, os, hK, -⟩ := keys_inv hx hpin hv hA hV
-      exact ⟨rk, os, hK⟩
-    · rintro ⟨rk, os, hK⟩
-      obtain ⟨o, ho⟩ := keysW_strict_some (Φ := Φ) (b := b) hK
-      obtain ⟨M, hA, hV⟩ := keys_run hx hpin hcut hv hK ho
-      exact ⟨M, _, o, hA, hV⟩
-  · rw [keys_present hx hpin hcut hv, keysEvery_iff hR, keysAnyTop_iff hR]
-  · rw [keysW_noValue_iff Outcome.NoValue (fun y hy => hy), keysEvery_iff hR,
-      keysAnyViolation_iff hR]
-  · constructor
-    · rintro ⟨rows, hrows, ho⟩
-      exact ⟨rows, f2_imp_mem hrows fun t ht r h => (keyRow_rep hR htop ht r).mp h, ho⟩
-    · rintro ⟨rows, hrows, ho⟩
-      exact ⟨rows, f2_imp_mem hrows fun t ht r h => (keyRow_rep hR htop ht r).mpr h, ho⟩
 
 /-! ## `find` by the sets -/
 
@@ -1131,113 +749,6 @@ theorem lt_findReads_viol : ∀ (rs : List ARep) (fs : List Bool) (j : Nat) (r :
         simp only [hc, ↓reduceIte, hb]
         omega
 
-section Find
-
-variable {Φ : Frame} {l cond : Expr} {v : Value} {ts : List Thunk}
-
-/-- **`Earlier` by the sets**: every condition before `j` may be `false`, as `foundAt` has it. -/
-theorem earlier_rep {op : Expr} :
-    ∀ (k : Nat) (ts : List Thunk) {ars : List ARec},
-    List.Forall₂ (Late.ARec.Rep w) (condPlaces op Φ cond k ts) ars → ∀ j,
-    (Earlier w op Φ cond k ts j ↔ ((ars.map (·.rep)).take j).all (ARep.mayBool false) = true)
-  | k, [], ars, hr, j => by
-    rw [List.forall₂_nil_left_iff.mp hr]
-    simp only [List.map_nil, List.take_nil, List.all_nil, iff_true]
-    intro j' t' _ ht'
-    simp at ht'
-  | k, t :: ts, ars, hr, j => by
-    obtain ⟨a, ars', ha, hr', rfl⟩ := List.forall₂_cons_left_iff.mp hr
-    cases j with
-    | zero =>
-      simp only [List.take_zero, List.all_nil, iff_true]
-      intro j' t' hj'
-      omega
-    | succ j =>
-      rw [List.map_cons, List.take_succ_cons, List.all_cons, Bool.and_eq_true, rep_mayBool ha false,
-        ← earlier_rep (k + 1) ts hr' j]
-      constructor
-      · intro h
-        refine ⟨by simpa using h 0 t (by omega) rfl, fun j' t' hj' ht' => ?_⟩
-        have := h (j' + 1) t' (by omega) (by simpa using ht')
-        rwa [← shift] at this
-      · rintro ⟨h0, h⟩
-        exact earlier_succ (by simpa using h0) h
-
-/-- **`find` over the one list `v` of its list place, by the sets** (`find` of `astep/lists.rs`):
-its outcomes are what forcing an element that `found_at` gives (over the Rust's prefix of
-conditions and its `forced` list) gives; a violation of a condition below `find_reads`; and that
-nothing matches when `none_matches`. -/
-theorem find_outcomes_rep {ars : List ARec} {fs : List Bool}
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
-    (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hr : List.Forall₂ (Late.ARec.Rep w) (elementPlaces (.find l cond) Φ ts cond) ars)
-    (hf : List.Forall₂ (fun t f => f = true ↔ ∃ o, Late.ForceOut w t o) ts fs) (o : Outcome) :
-    (∃ M rs, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs) ↔
-      (∃ j t, foundAt (findPrefix (ars.map (·.rep)))
-          (findForced (findPrefix (ars.map (·.rep))) fs) j = true ∧
-        ts[j]? = some t ∧ Late.ForceOut w t o) ∨
-      (∃ j t, j < findReads (findPrefix (ars.map (·.rep)))
-          (findForced (findPrefix (ars.map (·.rep))) fs) ∧ ts[j]? = some t ∧
-        Late.MayOut w ⟨Φ.extend (.find l cond) t (j + 1), cond⟩ o ∧ o.NoValue) ∨
-      (o = w.ctx.raise Φ (.match_ []) ∧ noneMatches (ars.map (·.rep)) fs = true) := by
-  have hlen : (ars.map (·.rep)).length = fs.length := by
-    rw [List.length_map, ← hr.length_eq, elementPlaces_eq, condPlaces_length, hf.length_eq]
-  have hfa := foundAt_exact hr hf
-  have hr1 := hr
-  rw [elementPlaces_eq] at hr1
-  have hE := earlier_rep (w := w) (op := .find l cond) (Φ := Φ) (cond := cond) 1 ts hr1
-  rw [find_outcomes hpin hv hch o, findReads_prefix _ _ hlen, noneMatches_iff _ _ hlen]
-  have hfp := foundAt_prefix _ _ hlen
-  -- the place of the condition `j` and its rep
-  have hrep : ∀ j t, ts[j]? = some t → ∃ a, ars[j]? = some a ∧
-      Late.ARec.Rep w ⟨Φ.extend (.find l cond) t (j + 1), cond⟩ a := by
-    intro j t ht
-    have hjl : j < ars.length := by
-      rw [← hr1.length_eq, condPlaces_length]
-      exact (List.getElem?_eq_some_iff.mp ht).1
-    refine ⟨ars[j], List.getElem?_eq_getElem hjl, ?_⟩
-    have hq : (condPlaces (.find l cond) Φ cond 1 ts)[j]? =
-        some ⟨Φ.extend (.find l cond) t (j + 1), cond⟩ := by
-      rw [condPlaces_get, ht, Nat.add_comm]
-      rfl
-    exact idx_of_f2 hr1 j _ _ hq (List.getElem?_eq_getElem hjl)
-  refine or_congr ?_ (or_congr ?_ ?_)
-  · constructor
-    · rintro ⟨j, t, ht, he, htr, hfo⟩
-      refine ⟨j, t, ?_, ht, hfo⟩
-      rw [hfp, hfa]
-      exact ⟨t, ht, earlier_one.mp he, htr, o, hfo⟩
-    · rintro ⟨j, t, hfd, ht, hfo⟩
-      rw [hfp, hfa] at hfd
-      obtain ⟨t', ht', he, htr, -⟩ := hfd
-      rw [ht] at ht'
-      cases ht'
-      exact ⟨j, t, ht, earlier_one.mpr he, htr, hfo⟩
-  · constructor
-    · rintro ⟨j, t, ht, he, ho, hn⟩
-      obtain ⟨a, ha, hRa⟩ := hrep j t ht
-      have hmv := (rep_mayViolation hRa).mpr ⟨o, ho, hn⟩
-      refine ⟨j, t, ?_, ht, ho, hn⟩
-      exact (lt_findReads_viol _ _ j a.rep hlen (by simp [ha]) hmv).mpr ((hE j).mp he)
-    · rintro ⟨j, t, hj, ht, ho, hn⟩
-      obtain ⟨a, ha, hRa⟩ := hrep j t ht
-      have hmv := (rep_mayViolation hRa).mpr ⟨o, ho, hn⟩
-      exact ⟨j, t, ht, (hE j).mpr
-        ((lt_findReads_viol _ _ j a.rep hlen (by simp [ha]) hmv).mp hj), ho, hn⟩
-  · refine and_congr_right fun _ => ?_
-    have hts : (ars.map (·.rep)).length = ts.length := by
-      rw [List.length_map, ← hr1.length_eq, condPlaces_length]
-    rw [← List.take_length (l := ars.map (·.rep)), hts, ← hE ts.length]
-    constructor
-    · intro h j' t' _ ht'
-      have := h j' t' ht'
-      rwa [Nat.add_comm 1 j']
-    · intro h j' t' ht'
-      have := h j' t' (List.getElem?_eq_some_iff.mp ht').1 ht'
-      rwa [Nat.add_comm 1 j'] at this
-
-end Find
-
 end FindRep
 
 /-! ## `lookup` over a concrete table with a `Top` key place -/
@@ -1245,87 +756,6 @@ end FindRep
 section Lookup
 
 variable {Φ : Frame} {tb : Expr} {ks : List Expr}
-
-theorem opRule_lookup (Φ : Frame) (tb : Expr) (ks : List Expr) (hcut : ¬ w.CutAt Φ tb) :
-    OpRule w ⟨Φ, .lookup tb ks⟩ ((⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩)
-      (fun os => strict os (lookupOut w.ctx Φ)) := by
-  intro M rs o
-  constructor
-  · intro hA
-    cases hA with
-    | step h _ _ =>
-      cases h with
-      | lookup hg ho => exact ⟨rfl, _, hg, ho⟩
-    | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
-  · rintro ⟨rfl, os, hg, ho⟩
-    exact Late.AStep.step (Step.lookup hg ho) (not_element_of (fun k h => by cases h))
-      (no_bodyOp rfl) (fun x hx h => by cases hx; exact absurd h hcut)
-
-/-- `lookupOut` gives an instance or the violation that no row matches. -/
-theorem lookupOut_cases {c : Ctx} {vs : List Value} {o : Outcome} (h : lookupOut c Φ vs = some o) :
-    (∃ i, o = .val (.inst i)) ∨ ∃ ks', o = c.raise Φ (.match_ ks') := by
-  match vs, h with
-  | .keyed rows :: vs', h =>
-    simp only [lookupOut, Option.map_eq_some_iff] at h
-    obtain ⟨xs, -, h⟩ := h
-    split at h
-    · exact Or.inl ⟨_, h.symm⟩
-    · exact Or.inr ⟨_, h.symm⟩
-
-theorem lookupOut_notPresent (c : Ctx) (vs : List Value) (o : Outcome)
-    (h : lookupOut c Φ vs = some o) : ¬ o.HasPresent := by
-  rcases lookupOut_cases h with ⟨i, rfl⟩ | ⟨ks', rfl⟩
-  · exact val_notPresent _
-  · exact raise_notPresent (by intro h; cases h)
-
-/-- **`lookup` of a table that is not `Top` with a `Top` key place** (`lookup` of
-`astep/lists.rs`, the case `!table.is_top() && any_top` is false): a run exactly when every key
-place has an outcome (`any_empty`); every run reads the table and every key; then a run passes on
-the `present` source of the key, so the place is `Top`; and its values are instances, those of the
-rows that `lookupRow` keeps (`lookup_exact`, `lookup_rows`). -/
-theorem lookup_key_top {rows : List (Instance × List Value)}
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, tb⟩ o ↔ o = .val (.keyed rows))
-    (hcut : ¬ w.CutAt Φ tb) {κ : Expr} (hκ : κ ∈ ks)
-    (htop : Late.MayBePresent w ⟨Φ, κ⟩) :
-    ((∃ M rs o, Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs o ∧ Valid w M rs) ↔
-      ∀ e ∈ ks, ∃ x, Late.MayOut w ⟨Φ, e⟩ x) ∧
-    (∀ M rs o, Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs o →
-      rs = (⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) ∧
-    ((∀ e ∈ ks, ∃ x, Late.MayOut w ⟨Φ, e⟩ x) →
-      ∃ o, (∃ M rs, Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs o ∧ Valid w M rs) ∧ o.HasPresent) ∧
-    (∀ u, (∃ M rs, Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs (.val u) ∧ Valid w M rs) → ∃ i, u = .inst i) := by
-  have hR := opRule_lookup (w := w) Φ tb ks hcut
-  have hS := strictLike_strict ((⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) (lookupOut w.ctx Φ)
-  have hne : (∀ e ∈ ks, ∃ x, Late.MayOut w ⟨Φ, e⟩ x) →
-      ∀ ρ ∈ ((⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩), ∃ x, Late.MayOut w ρ x := by
-    intro hk ρ hρ
-    rcases List.mem_cons.mp hρ with rfl | hρ
-    · exact ⟨_, (hpin _).mpr rfl⟩
-    · obtain ⟨e, he, rfl⟩ := List.mem_map.mp hρ
-      exact hk e he
-  have hpres : (∀ e ∈ ks, ∃ x, Late.MayOut w ⟨Φ, e⟩ x) →
-      ∃ o, (∃ M rs, Late.AStep w M ⟨Φ, .lookup tb ks⟩ rs o ∧ Valid w M rs) ∧ o.HasPresent := by
-    intro hk
-    obtain ⟨o, ho, hp⟩ := fold_top hS (hne hk)
-      (List.mem_cons_of_mem _ (List.mem_map_of_mem hκ)) htop
-    exact ⟨o, (out_iff hR o).mpr ho, hp⟩
-  refine ⟨⟨?_, fun hk => ?_⟩, fun M rs o hA => ((hR M rs o).mp hA).1, hpres, ?_⟩
-  · rintro ⟨M, rs, o, hA, hV⟩
-    obtain ⟨rfl, os, hg, -⟩ := (hR M rs o).mp hA
-    intro e he
-    have hm : (⟨Φ, e⟩ : Place) ∈ ((⟨Φ, tb⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) :=
-      List.mem_cons_of_mem _ (List.mem_map_of_mem he)
-    obtain ⟨x, hx⟩ := gets_mem_left hg hm
-    exact ⟨x, hV _ hm x hx⟩
-  · obtain ⟨o, ⟨M, rs, hA, hV⟩, -⟩ := hpres hk
-    exact ⟨M, rs, o, hA, hV⟩
-  · rintro u ⟨M, rs, hA, -⟩
-    obtain ⟨-, os, -, ho⟩ := (hR M rs _).mp hA
-    obtain ⟨vs, -, hf⟩ := strict_val_of ho
-    rcases lookupOut_cases hf with ⟨i, hi⟩ | ⟨ks', hk⟩
-    · cases hi
-      exact ⟨i, rfl⟩
-    · simp [Ctx.raise] at hk
 
 /-! ### The distinct key places of the Rust -/
 
@@ -1372,10 +802,6 @@ noncomputable def lookupKeys (ks : List Expr) : List Expr × List Nat := ks.fold
 def KeysInv (pre : List Expr) (acc : List Expr × List Nat) : Prop :=
   acc.1.Nodup ∧ List.Forall₂ (fun e g => acc.1[g]? = some e) pre acc.2 ∧
     ∀ g < acc.1.length, g ∈ acc.2
-
-theorem f2_append_one {α β : Type} {R : α → β → Prop} {l : List α} {u : List β} {a : α} {b : β}
-    (h : List.Forall₂ R l u) (hab : R a b) : List.Forall₂ R (l ++ [a]) (u ++ [b]) :=
-  List.rel_append h (.cons hab .nil)
 
 theorem keysInv_step {pre : List Expr} {acc : List Expr × List Nat} (h : KeysInv pre acc)
     (e : Expr) : KeysInv (pre ++ [e]) (lookupStep acc e) := by

@@ -54,7 +54,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hW : WfProgram ctx.program := henv.2.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := henv.2.1.2.2.2.2
   have hroomE := henv.2.2.2.2.2.2.2.1.slack
-  have hsm := s1_env_small henv
+  have hsm := Lemma.Link.StepEnv.cellsSmall henv
   cases hex with
   | @sizeOf i m u ml' ul' hn hm' hu' =>
     obtain ⟨b, hb, hbs⟩ := s1_spec_exists (is_size_frame_spec hfr)
@@ -176,7 +176,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               rfl
             have hplace1 : PlaceRep ctx.program.exprs.nodes.val heap1
                 ({ frame := place.frame, expr := e' } : eval.outcome.Place) ⟨Φ, e⟩ :=
-              Lists.placeMono hg.1 hplace
+              Lemma.Link.HeapSpec.heapExtends_place hg.1 hplace
             have hdone : DoneRep ctx.program.exprs.nodes.val heap1 v o2 [⟨Φ, e⟩] o' :=
               ⟨by rw [hvl]; exact .cons hplace1 .nil, hor2⟩
             refine ⟨?_, ?_⟩

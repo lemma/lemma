@@ -132,7 +132,7 @@ theorem PremPermFind_spec (a b : Slice (Usize × I64)) (i : Usize) (x : Usize ×
           by_cases e1 : i2 = i4
           · by_cases e2 : i3 = i5
             · simp [e1, e2]
-              obtain ⟨xy, hxy1, hxy2⟩ := PremSpec_ok (alloc.vec.Vec.index_mut_usize_spec u k hks')
+              obtain ⟨xy, hxy1, hxy2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_mut_usize_spec u k hks')
               obtain ⟨x0, back⟩ := xy
               rw [hxy1]
               simp only [Std.bind_ok]

@@ -57,7 +57,7 @@ theorem gathered_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
         have := alloc.vec.Vec.len_val o.reads
         rw [← hlen]; scalar_tac
       obtain ⟨ρ, hρ⟩ : ∃ ρ, qs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hq hρ
+      obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hq hρ
       have htake : qs.take (k.val + 1) = qs.take k.val ++ [ρ] := by
         rw [List.take_add_one, hρ]; rfl
       have hrl : (readsAdd rs (qs.take k.val)).length + 2 ≤ Usize.max := by
@@ -111,7 +111,7 @@ theorem project_member (F : FamWorld w A) (hg : Late.GoodP w A ⟨Φ, .project e
     (hj : Late.MayOut w ⟨Φ, e⟩ (.val (.inst j))) : ∃ ρ, memberPlace w.ctx.prog lab j = some ρ := by
   have H := F.hyp
   obtain ⟨d, Γ, a, hP⟩ := good_placeTyW hg
-  have hrig : ¬ (Value.inst j).Rigid := fun h0 => TS.rigid_not_inst h0 j rfl
+  have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   obtain ⟨pa, hpa⟩ := TS.occ_part H hP.1 rfl (by simp [Expr.IsGiven])
     (show e ∈ (Expr.project e lab ds ty).parts by simp [Expr.parts])
   obtain ⟨T, hT⟩ := infra.occTyped w.ctx A d Γ _ a H.setup hP.1 (by simp [Expr.IsSizeOf])
@@ -193,7 +193,7 @@ variable {ctx : eval.context.Ctx} {rr : eval.query.astep.ReadReps} {place : eval
 theorem project_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap ps R)
     (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place ⟨Φ, .project e lab ds ty⟩)
     (hps : SufficientAt w R ⟨Φ, .project e lab ds ty⟩) (hcut : ¬ w.CutAt Φ e)
-    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ Usize.max / 8) :
+    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
     (do
       let s ← lift (Array.to_slice (Std.Array.empty eval.outcome.Entry))
       let (r, heap1, more1) ←
@@ -259,15 +259,15 @@ theorem project_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap ps R)
     | Stop s => exact hstop s rfl
     | Need q =>
       refine askErr_member P.env.fam hcut P.recs (fun hin => ?_) Q.good (hneed q rfl)
-      obtain ⟨r, -, hr⟩ := forall₂_mem_right' P.reps.2 hin
+      obtain ⟨r, -, hr⟩ := Lemma.Ir.FFold.forall₂_right_mem P.reps.2 hin
       exact memberPlaces_nodup P.env.wf.2.2.1 ⟨r, hr⟩
   | Ok mres =>
   simp only [QueryWorld.branch_ok', bind_ok]
   obtain ⟨hm2, hfit2, Cm, rsm, hCm, hexm, hrsm, -, hrdm, hlm⟩ := hok2 mres rfl
   have hg2 := gatheredRep_mono hK2.1 hg1
-  have hs1 := repRep_size_le_cells hg2.1
-  have hs2 := repRep_size_le_cells hCm
-  have hfit2' : heap2.cells.val.length ≤ Usize.max / 8 := by simpa [Fit] using hfit2
+  have hs1 := Lemma.Link.WorldEnsure.repRep_size hg2.1
+  have hs2 := Lemma.Link.WorldEnsure.repRep_size hCm
+  have hfit2' : heap2.cells.val.length ≤ heapRoom := by simpa [Fit] using hfit2
   have hrds1 : rds.length ≤ ps.length := by
     refine (hg1.2.1.2.1.subperm fun ρ hρ => ?_).length_le
     obtain ⟨M, rs, o, hs, -, hV, hmr⟩ :=
@@ -285,7 +285,7 @@ theorem project_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap ps R)
   simp only [core.result.Result.Ok.injEq] at hr
   subst hr
   refine ⟨hm2, C, readsAdd rds rsm, by rw [ha1]; exact hg3.1, by rw [ha2]; exact hg3.2.1.1,
-    hg3.2.1.2.1, Or.inl ⟨_, exact_same (aRep_same_symm hCs) hst, hmay, hout, fun ρ => ?_⟩⟩
+    hg3.2.1.2.1, Or.inl ⟨_, exact_same (Lemma.Ir.ARep.Same.symm' hCs) hst, hmay, hout, fun ρ => ?_⟩⟩
   rw [mem_readsAdd, hrd1, hrdm]
   exact hrds ρ
 

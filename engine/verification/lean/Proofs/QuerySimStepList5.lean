@@ -37,7 +37,7 @@ theorem junction_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v
       (fun p p' o hR hp ho => emem_rel hcov hΦ p p' o hR (List.mem_cons_of_mem _ hp) ho)
     obtain ⟨o', ho', hor⟩ := junction_sim hR ho
     have hA' := p5_step (hA _ _ _ _ _ _ (emem_L _ _ _ _ _ _ _ _) hv' hg' ho') hne hop hch
-    have hsub := getJunction_sub hg'
+    have hsub := Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hg'
     have hr := emem_ok (op := x) (b := b) (l := l) hΦ hts hcov hm' (⟨Ψ, l⟩ :: rs')
       (fun r hr => by
         rcases List.mem_cons.mp hr with h | h
@@ -50,14 +50,14 @@ theorem junction_family {w : World} {M : Memo} {Φ Ψ : Frame} {x l b : Expr} {v
       · exact Covered.free ⟨o', hmo, hp'⟩ hvs
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, MayRead'.step hA' hr (by simp)⟩
-      · obtain ⟨r', hr'', hR'⟩ := forall₂_mem_left hrr hr'
+      · obtain ⟨r', hr'', hR'⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hrr hr'
         exact ⟨r', hR'.prel hΦ, MayRead'.step hA' hr (List.mem_cons_of_mem _ hr'')⟩
   · obtain ⟨hpx, hrd⟩ := pres_setupC hp (x := x) hop
       (fun hch o' hn' => p5_step (hN _ _ (memo1_self _ _) hn') hne hop hch)
     refine ⟨Covered.free hpx (junction_scalar ho), fun r hr' => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
-    · exact body_reads hΦ hop hp hel r (getJunction_sub hg r hr')
+    · exact body_reads hΦ hop hp hel r (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hg r hr')
 
 /-! ## A pick of one element -/
 

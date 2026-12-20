@@ -54,7 +54,7 @@ def PinnedF (w : Late.World) (R : Place → ARec) (m : Mode) (F : List Entry) : 
   ∀ ρ v, Memo.ofEntries F ρ = some v → ∀ x ∈ witnesses w.ctx ρ (R ρ).rep m, x = v
 
 theorem pinnedF_nil (w : Late.World) (R : Place → ARec) (m : Mode) : PinnedF w R m [] :=
-  fun ρ v h => by rw [ofEntries_nil] at h; cases h
+  fun ρ v h => by rw [Lemma.Link.s1_ofEntries_nil] at h; cases h
 
 /-- A memo with the entries fixed put over it. -/
 noncomputable def overF (F : List Entry) (M : Memo) : Memo := fun ρ =>
@@ -93,7 +93,7 @@ variable {w : Late.World} {A : Annotations} {look : eval.query.astep.Look} {heap
 /-- The place of an entry fixed. -/
 theorem fixed_mem {ρ : Place} (h : Memo.ofEntries F ρ ≠ none) : ρ ∈ F.map (·.place) := by
   obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp h
-  obtain ⟨e, he, rfl, -⟩ := ofEntries_exists hv
+  obtain ⟨e, he, rfl, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists hv
   exact List.mem_map.mpr ⟨e, he, rfl⟩
 
 /-- **A valid step reads only places fixed or given** when no leaf of the search misses a place. -/
@@ -140,7 +140,7 @@ theorem wit_of_fixed (P : SearchAt w A look heap ps R place π mode fixedR F) {M
     | some v =>
       rw [hF ρ v hn] at hx
       cases hx
-      obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists hn
+      obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists hn
       exact P.fix.wit e he
   · intro ρ hρ
     cases hn : Memo.ofEntries F ρ with
@@ -200,7 +200,7 @@ theorem search_part (P : SearchAt w A look heap ps R place π mode fixedR F)
     (hk : Searched π.expr) (ht : ∀ q, ThroughOk w π q) (hm : modeOf' mode = modeOf π.expr)
     (hps : SufficientAt w R π) (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
     (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.search heap look place mode fixed more ⦃ r =>
       Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
       (∀ e, r.1 = .Err e →
@@ -229,7 +229,7 @@ theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F
     (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
     (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
     (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     (do
       let (r, heap1, more1) ← eval.query.astep.search heap look place mode fixed more
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r

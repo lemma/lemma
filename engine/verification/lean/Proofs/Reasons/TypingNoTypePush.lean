@@ -41,10 +41,10 @@ theorem push_no_type_loop_spec (sp : plan.reports.Spot) (found : alloc.vec.Vec (
     · simp only [hc, ↓reduceIte]
       have hc' : k.val < found.val.length := (vec_len_lt found k).mp hc
       have hget : found.val[k.val]? = some found.val[k.val] := List.getElem?_eq_getElem hc'
-      obtain ⟨q, hq, hqr⟩ := forall₂_getElem? hfound hget
-      rw [vec_index_ok found k hc']
+      obtain ⟨q, hq, hqr⟩ := Lemma.Ir.forall₂_getElem? hfound hget
+      rw [Lemma.Link.Meas.vindex_eq found k hc']
       simp only [bind_ok]
-      obtain ⟨v1, hv1, hvv⟩ := spec_ex (to_vec_usize_spec (alloc.vec.Vec.deref found.val[k.val].1))
+      obtain ⟨v1, hv1, hvv⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref found.val[k.val].1))
       show Spec' (do
         let v1 ← alloc.slice.Slice.to_vec core.clone.CloneUsize
           (alloc.vec.Vec.deref found.val[k.val].1)
@@ -79,7 +79,7 @@ theorem push_no_type_loop_spec (sp : plan.reports.Spot) (found : alloc.vec.Vec (
         refine List.rel_append hrep (List.Forall₂.cons ⟨rfl, rfl, ⟨v1, rfl, ?_⟩, ?_⟩ List.Forall₂.nil)
         · rw [hqk]
           unfold IndexPathRep
-          rw [hvv, deref_val]
+          rw [hvv, Lemma.Proofs.deref_val]
           exact hqr.1
         · rw [hqk]
           show found.val[k.val].2 = true ↔ q.2 = true

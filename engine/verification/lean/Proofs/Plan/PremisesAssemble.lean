@@ -38,7 +38,7 @@ theorem PremTypedAsNil (rp : ir.program.Program) (d expr : Usize) (ty : ir.synta
   have hs : ∀ typer : plan.typing.Typer, plan.typing.Typer.scope_of typer
       (alloc.vec.Vec.deref (alloc.vec.Vec.new ir.syntax.Ty)) = ok (0#usize, typer) := by
     intro typer
-    obtain ⟨r, hr, hr2⟩ := PremSpec_ok (PremScopeOfNil typer)
+    obtain ⟨r, hr, hr2⟩ := Lemma.Proofs.spec_imp_exists (PremScopeOfNil typer)
     rw [hr, hr2]
   unfold plan.typing.typed_as
   simp only [hs, Std.bind_ok]
@@ -76,10 +76,10 @@ theorem PremFindMember_lean {nodes : List ir.program.Node} {rd : ir.program.Defi
   rw [List.find?_isSome]
   constructor
   · rintro ⟨m', hm', hlab⟩
-    obtain ⟨b, hb, hbr⟩ := PremForall₂_mem h.1 hm'
+    obtain ⟨b, hb, hbr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hm'
     exact ⟨b, hb, by simp [← hbr.1.1, hlab, hl]⟩
   · rintro ⟨b, hb, hp⟩
-    obtain ⟨m', hm', hbr⟩ := PremForall₂_mem' h.1 hb
+    obtain ⟨m', hm', hbr⟩ := Lemma.Ir.FFold.forall₂_right_mem h.1 hb
     refine ⟨m', hm', UScalar.eq_of_val_eq ?_⟩
     have : b.label = l := by simpa using hp
     rw [hbr.1.1, this, hl]
@@ -101,7 +101,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
   have e1 : d1 = rd := by rw [hd1]; exact (PremIndex_of_getElem? hrd).2
   subst e1
   have hidx : alloc.vec.Vec.index_usize d1.members mi = ok rm := by
-    obtain ⟨x, hx, hx2⟩ := PremSpec_ok (alloc.vec.Vec.index_usize_spec d1.members mi hmb)
+    obtain ⟨x, hx, hx2⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.index_usize_spec d1.members mi hmb)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrm).2
   simp only [hidx, Std.bind_ok]
@@ -117,7 +117,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
   have habt : rm.about.val = m.about := hmr.2.2.1.1
   have hFind : Decides (do let o ← plan.measures.find_member d1 rm.about; ok (core.option.Option.is_some o))
       ((D.member m.about).isSome = true) := by
-    obtain ⟨o, ho, ho2⟩ := PremSpec_ok (PremFindMember_spec d1 rm.about)
+    obtain ⟨o, ho, ho2⟩ := Lemma.Proofs.spec_imp_exists (PremFindMember_spec d1 rm.about)
     refine ⟨o.isSome, ?_, ?_⟩
     · rw [ho]; simp [core.option.Option.is_some]
     · rw [ho2, ← hFM]
@@ -128,7 +128,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
   refine PremDecBind (PremDecIf h2 (PremDecides_of_spec hGP)) (fun ok3 h3 => ?_)
   refine PremDecBind (PremDecIf h3 (PremDecides_of_spec hIG)) (fun ok4 h4 => ?_)
   refine PremDecBind (PremDecIf h4 hFind) (fun ok5 h5 => ?_)
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
   have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
     rw [← PremGiven_of_rep hmr.2.2.2]
     constructor

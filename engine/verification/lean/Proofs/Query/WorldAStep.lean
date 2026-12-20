@@ -158,11 +158,6 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
 
 /-! ## The sets given -/
 
-theorem vec_push_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
-  obtain ⟨w, hw, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x h)
-  exact ⟨w, hw, hv⟩
-
 /-- `ReadReps::give` of a place not given yet: its set, after the others. -/
 theorem readReps_give_spec (hwe : WfExprs nodes) (hw : WfHeap nodes heap)
     {rr : eval.query.astep.ReadReps} {gs : List Place}
@@ -179,8 +174,8 @@ theorem readReps_give_spec (hwe : WfExprs nodes) (hw : WfHeap nodes heap)
   obtain ⟨hb, hS⟩ := hnin hn
   dsimp only at hb hS
   subst hb
-  obtain ⟨v, hv, hvv⟩ := vec_push_ok rr.places p (by omega)
-  obtain ⟨v1, hv1, hv1v⟩ := vec_push_ok rr.reps r (by omega)
+  obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok rr.places p (by omega)
+  obtain ⟨v1, hv1, hv1v⟩ := Lemma.Link.gv_push_ok rr.reps r (by omega)
   simp only [hkt, bind_ok, uncurry, massert, ↓reduceIte, hv, hv1, spec_ok]
   refine ⟨⟨?_, ?_⟩, trivial⟩
   · show QuerySearch.SeenRep nodes heap v.val kt (gs ++ [π])
@@ -278,7 +273,7 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
       have hget : places.val[i.val]? = some places.val[i.val] := List.getElem?_eq_getElem hlt
       have hltρ : i.val < ρs.length := by omega
       have hpρ : PlaceRep nodes heap places.val[i.val] ρs[i.val] := by
-        obtain ⟨σ, hσ, hr⟩ := Lists.forall₂_getElem?_left hp hget
+        obtain ⟨σ, hσ, hr⟩ := Lemma.Ir.forall₂_getElem? hp hget
         rw [List.getElem?_eq_getElem hltρ] at hσ
         cases hσ
         exact hr
@@ -337,7 +332,7 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
           · rw [hi'v, List.take_succ_eq_append_getElem hltρ, hnil hnl, List.append_assoc]
         | false =>
           obtain ⟨rfl, h4⟩ := hr
-          obtain ⟨miss', hm', hm'v⟩ := vec_push_ok miss places.val[i.val] (by omega)
+          obtain ⟨miss', hm', hm'v⟩ := Lemma.Link.gv_push_ok miss places.val[i.val] (by omega)
           simp only [Bool.false_eq_true, ↓reduceIte, hm', bind_ok, hi', spec_ok]
           refine ⟨⟨by omega, ps2, m + m2, gs1, G.trans G2, O2, hR, hfo, by omega,
             by rw [hm'v]; simp; omega, fun ρ hρ => ?_, fun p hpm => ?_, fun p hpm => ?_,

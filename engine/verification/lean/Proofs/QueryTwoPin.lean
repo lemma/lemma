@@ -194,7 +194,7 @@ theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} (hS : Setup c A)
       rw [hmm] at hmm₂
       cases hmm₂
       obtain ⟨n, hn, -, hkn⟩ := hmade p l (k + 1) [] (by simp)
-      have hpath : i.path = p := InstanceAt.path_eq hi
+      have hpath : i.path = p := Lemma.Ir.InstanceAt.path_eq hi
       obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ :=
         hS.intake.1 _ (by rw [hn]; simp)
       obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)

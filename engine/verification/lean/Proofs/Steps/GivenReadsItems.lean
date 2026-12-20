@@ -23,18 +23,6 @@ theorem gvr_items_snoc {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat
     cases h with
     | cons h1 h2 => simpa [List.append_assoc] using ReadsItems.cons h1 (ih h2)
 
-theorem gvr_items_append {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty}
-    {e : Elem} {xs ys : List ReqVal} {rs rt : List Place} {os ot : List Outcome}
-    (h : ReadsItems c M Φ I l Tm e xs rs os) (h' : ReadsItems c M Φ I l Tm e ys rt ot) :
-    ReadsItems c M Φ I l Tm e (xs ++ ys) (rs ++ rt) (os ++ ot) := by
-  induction xs generalizing rs os with
-  | nil =>
-    cases h
-    simpa using h'
-  | cons y ys ih =>
-    cases h with
-    | cons h1 h2 => simpa [List.append_assoc] using ReadsItems.cons h1 (ih h2)
-
 theorem gvr_items_length_eq {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
     (h : ReadsItems c M Φ I l Tm e xs rs os) : os.length = xs.length := by
@@ -43,29 +31,6 @@ theorem gvr_items_length_eq {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l 
   | cons y ys ih =>
     cases h with
     | cons h1 h2 => simp [ih h2]
-
-/-- A derivation of the items of `xs ++ ys` is one of `xs` and one of `ys`. -/
-theorem gvr_items_split {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty}
-    {e : Elem} {xs ys : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ I l Tm e (xs ++ ys) rs os) :
-    ∃ rs1 os1 rs2 os2, rs = rs1 ++ rs2 ∧ os = os1 ++ os2 ∧
-      ReadsItems c M Φ I l Tm e xs rs1 os1 ∧ ReadsItems c M Φ I l Tm e ys rs2 os2 := by
-  induction xs generalizing rs os with
-  | nil => exact ⟨[], [], rs, os, rfl, rfl, ReadsItems.nil, by simpa using h⟩
-  | cons x xs ih =>
-    cases h with
-    | cons h1 h2 =>
-      obtain ⟨a, b, c', d, rfl, rfl, h3, h4⟩ := ih h2
-      exact ⟨_ ++ a, _ :: b, c', d, by simp, rfl, ReadsItems.cons h1 h3, h4⟩
-
-theorem gvr_items_one {c : Ctx} {M : Memo} {Φ : Frame} {I : Instance} {l : Nat} {Tm : Ty}
-    {e : Elem} {x : ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ I l Tm e [x] rs os) :
-    ∃ r o, rs = r ∧ os = [o] ∧ ReadsSup c M Φ I l Tm (.elem e) x r o := by
-  cases h with
-  | cons h1 h2 =>
-    cases h2
-    exact ⟨_, _, by simp, rfl, h1⟩
 
 
 /-- A derivation of the items is a derivation of each item, the places of each item in turn. -/

@@ -1,13 +1,14 @@
 module
 public import Proofs.Plan.WidthInputs
 public import Specification.Link.Plan
+public import Proofs.Plan.TypingMachineIdx
 
 /-! The tables of a program and its annotations (`tables_of`) for any input of the plan
 (`PlanInputs`): the table of applications has no more entries than the roots of the definitions,
 each, reach nodes (`application_table_count_spec`), the table of the ranks of the units holds as
 many units as the `Vec` of the ranks has, up to every key a `usize` counts
 (`unit_rank_table_full_spec`, with `insert_spec'`), and so `tables_of` gives the tables that
-`TablesRep` says (`tables_of_ok`). -/
+`TablesRep` says. -/
 
 @[expose] public section
 
@@ -205,14 +206,6 @@ theorem defRoots_length (D : ir.program.Definition) :
   unfold defRoots rowsOf
   simp [List.length_flatMap]
 
-theorem ann_size_pos (a : Ann) : 1 ≤ a.size := by
-  cases a
-  rw [Ann.size]
-  omega
-
-theorem sum_le_sum_of_le {α : Type} (l : List α) (f g : α → Nat) (h : ∀ x ∈ l, f x ≤ g x) :
-    (l.map f).sum ≤ (l.map g).sum := List.sum_le_sum h
-
 /-- The roots of the definitions of a program, together, are fewer than the nodes of the trees of
 its annotations at its spots: every root has a tree of at least one node. -/
 theorem roots_le_spotNodes {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
@@ -242,11 +235,11 @@ theorem roots_le_spotNodes {rp : ir.program.Program} {P : Program} (h : ProgramR
   intro p _
   refine Nat.add_le_add ?_ ?_
   · calc p.1.members.length = (p.1.members.map fun _ => 1).sum := by simp
-      _ ≤ _ := List.sum_le_sum fun m _ => ann_size_pos _
+      _ ≤ _ := List.sum_le_sum fun m _ => Lemma.Ir.Typing.Ann.size_pos _
   · apply List.sum_le_sum
     intro t _
     calc t.rows.length = (t.rows.map fun _ => 1).sum := by simp
-      _ ≤ _ := List.sum_le_sum fun r _ => ann_size_pos _
+      _ ≤ _ := List.sum_le_sum fun r _ => Lemma.Ir.Typing.Ann.size_pos _
 
 theorem tables_of_budget {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : BudgetInputs rp ra P A) :
@@ -261,24 +254,5 @@ theorem tables_of_budget {rp : ir.program.Program} {ra : ir.annotations.Annotati
   obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (tables_of_count_spec ra rp hok
     space.members space.tables space.rows hnodes space.annotations)
   exact ⟨t, ht, hT, hc⟩
-
-/-- `tables_of` of the input of a plan gives the tables that `TablesRep` says, with fewer than
-`2^64` entries in the table of applications. -/
-theorem tables_of_ok {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) :
-    ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
-      t.application_of.entries.val.length ≤ (2 ^ 32 - 1) * (2 ^ 32 - 1) := by
-  obtain ⟨t, ht, hT, hc⟩ := tables_of_budget hin.budget
-  obtain ⟨hprog, hwp, -, -, hP, hA⟩ := hin
-  have hok := searchOk_of hprog hwp.1 hP A
-  refine ⟨t, ht, hT, ?_⟩
-  have h1 := prefixCount_le_roots hok rp.definitions.val.length
-  rw [List.take_length] at h1
-  have h2 := roots_le_spotNodes hprog A
-  have h3 := hA.2.1
-  unfold nameLimit at h3
-  have : (2 ^ 32 - 1) * (rp.definitions.val.map fun D => (defRoots D).length).sum ≤ (2 ^ 32 - 1) * 4294967295 :=
-    Nat.mul_le_mul_left _ (by omega)
-  omega
 
 end Lemma.Link.RoomUnit

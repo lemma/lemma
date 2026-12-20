@@ -50,7 +50,7 @@ theorem scopeA_Cnt.exists_ann {e : Expr} {n : Nat} (h : scopeA_Cnt e n) :
       have hi' : i < bs.length := by simp at hi; omega
       have hi'' : i < e.parts.length := by simp at hi; omega
       exact (hget i hi'' hi').1
-    · rw [Ann.size_node]
+    · rw [Lemma.Ir.Typing.Ann.size_node]
       have : bs.map Ann.size = ns := by
         apply List.ext_getElem
         · simp; omega

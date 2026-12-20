@@ -23,7 +23,7 @@ theorem site_graph_room {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   unfold memBefore
   rw [List.take_length, ← hm]
   rcases space.sites with h | h
-  · have := room_usize_max h
+  · have := Lemma.Link.Meas.dim_usize_max h
     have := prefixCount_le_roots
       (Encode.searchOk_of_room hin.1 hin.2.1.1 hin.2.2.2.2.1.2.2.1 A space.search)
       rp.definitions.val.length

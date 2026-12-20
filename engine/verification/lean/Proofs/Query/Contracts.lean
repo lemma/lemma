@@ -20,7 +20,7 @@ public import Proofs.FiniteAnswers
 /-! The contracts of the functions that `eval::query` and `eval::must` call, each on the state of
 the Rust as the Lean (`WorldRep`, `ClosedRep`), and `QueryCorrect` and `MustCorrect` from them.
 
-- `world_new_spec`: `World::new` is the empty world of its kind.
+- `world_new_proof`: `World::new` is the empty world of its kind.
 - `close_spec`: `close` gives the places of `Pending` or `Reaches` from the place, and the `given`s
   among them, or stops for the indices.
 - `needed_graph_spec`, `known_graph_spec`: the graphs of the two closures spell `Needed` and `Known`.
@@ -55,15 +55,6 @@ theorem inputs_of_total {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap} 
   refine ⟨henv.1, henv.2.1, henv.2.2.2.2.2.2.2.1, hrepr, hδ, hS, hmemo, ?_, hplace, hent⟩
   rw [Machine.memoRep_fun hmemo henv.2.2.2.2.2.1]
   exact hT
-
-/-- **`World::new`**: the world of a context, of no place, and for the accepting world a context
-whose request supplies nothing. -/
-theorem world_new_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (kind : eval.query.world.Kind) (hc : CtxRep ctx heap (worldOf c kind).ctx)
-    (hw : WfCtx ctx heap) (hsm : CellsSmall heap) (hk : kind = .Accepting → ctx.request.entries.val = []) :
-    eval.query.world.World.new ctx kind ⦃ W => W.ctx = ctx ∧ W.kind = kind ∧
-      WorldRep ctx.program.exprs.nodes.val c (worldOf c kind) W heap [] ⦄ :=
-  world_new_proof kind hc hw hsm hk
 
 /-- **`close`** from the place of an entry of `total`, in the world of the requests that widen the
 request: the places of `Pending` or `Reaches` from it, and the `given`s among them, or a stop for
@@ -103,7 +94,7 @@ theorem needed_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c :
     {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Pending π cl) :
     eval.query.graph.needed_graph heap cl ⦃ r => match r with
       | .Ok g => ∀ k, Needed c c.ann π k ↔ (decodeGraph g).Spells k
-      | .Err s => s = .Index ∧ Usize.max / 8 < max heap.cells.val.length cl.givens.val.length ⦄ := by
+      | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
   obtain ⟨hk, xs, -, -, hcl, hgs, hall⟩ := hcl
   have hT := hin.total
   have hS : Setup c c.ann := hin.setup
@@ -149,11 +140,11 @@ theorem needed_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c :
       rw [hlab] at hm
       rw [hsup] at hsup'
       refine ⟨Φ, l, hp, harg, hm, ?_, NeededSited.reached_rowsSited hS hT he
-        (QueryFinitePattern.finP_pending_reaches hp) l hm⟩
+        (Lemma.Ir.Pending.reaches hp) l hm⟩
       by_cases hz : Segment.position 0 ∈ Φ.instance.path
       · exact QueryFinitePattern.finP_unsupplied hS.intake
           (QueryFiniteNeeded.finN_reaches hT he
-            (QueryFinitePattern.finP_pending_reaches hp)).instance'.holds hz hm
+            (Lemma.Ir.Pending.reaches hp)).instance'.holds hz hm
       · rw [Key.eq_of_matches (Frame.keyOf_no_zero hz) hm]
         exact hsup'
 
@@ -239,7 +230,7 @@ theorem queryCorrect_holds : QueryCorrect := by
   have hroom := Machine.run_room_ok hin.rep hin.representable
   have hcw : CtxRep ctx heap1 (worldOf c .Widening).ctx := hrep1
   obtain ⟨W, hWn, hWctx, hWk, hW⟩ := spec_imp_exists
-    (world_new_spec (heap := heap1) (c := c) .Widening hcw hwf1c hsm1 (fun h => by cases h))
+    (world_new_proof (heap := heap1) (c := c) .Widening hcw hwf1c hsm1 (fun h => by cases h))
   unfold eval.query
   simp only [ho, core.option.Option.is_none, hnone, hroom, hWn, bind_ok, massert,
     Bool.false_eq_true, not_false_eq_true, ite_true, core.result.Result.Insts.CoreOpsTry.branch]
@@ -302,7 +293,7 @@ theorem mustCorrect_holds : MustCorrect := by
   have hwfm : WfCtx (mustCtx ctx) heap1 :=
     ⟨hwf1c.1, hwf1c.2.1, hwf1c.2.2.1, emptyRequest_wf heap1, hwf1c.2.2.2.2⟩
   obtain ⟨W, hWn, hWctx, hWk, hW⟩ := spec_imp_exists
-    (world_new_spec (heap := heap1) (c := c) .Accepting hcw hwfm hsm1
+    (world_new_proof (heap := heap1) (c := c) .Accepting hcw hwfm hsm1
       (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new]))
   obtain ⟨⟨r, W1, heap2⟩, hm, hgood⟩ := spec_imp_exists
     (must_spec (W := W) hin hW hWk)

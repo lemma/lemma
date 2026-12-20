@@ -2,6 +2,7 @@ module
 
 public import Specification.Ir.Reports
 public import Proofs.TypeSound.P_OccB
+public import Proofs.Common
 
 /-! `ReportsPrimary`: the walks. A premise that fails at the root of a finite expression fails
 innermost at the end of a walk; the evidence has the shape of the expression along a walk of the
@@ -14,24 +15,6 @@ namespace Lemma.Ir
 namespace Primary
 
 open Classical
-
-/-- A relation that fails at a node fails innermost at the end of a walk, when every step shrinks a
-measure of the node. -/
-theorem exists_failsAt {C N : Type} (step : C → N → Nat → C → N → Prop) (R : C → N → Prop)
-    (μ : N → Nat) (hμ : ∀ c n i c' n', step c n i c' n' → μ n' < μ n) (c : C) (n : N)
-    (h : ¬ R c n) : ∃ path, Walk.FailsAt step R c n path := by
-  suffices key : ∀ k (c : C) (n : N), μ n = k → ¬ R c n → ∃ path, Walk.FailsAt step R c n path from
-    key _ c n rfl h
-  intro k
-  induction k using Nat.strong_induction_on with
-  | _ k ih =>
-  intro c n hk h
-  by_cases hall : ∀ i c' n', step c n i c' n' → R c' n'
-  · exact ⟨[], h, c, n, ⟨rfl, rfl⟩, h, hall⟩
-  · push Not at hall
-    obtain ⟨i, c', n', hs, hn⟩ := hall
-    obtain ⟨p, _, c'', n'', hw, hi⟩ := ih (μ n') (hk ▸ hμ _ _ _ _ _ hs) c' n' rfl hn
-    exact ⟨i :: p, h, c'', n'', ⟨c', n', hs, hw⟩, hi⟩
 
 theorem sizeOf_getElem? {e p : Expr} {i : Nat} (h : e.parts[i]? = some p) :
     SizeOf.sizeOf p < SizeOf.sizeOf e :=
@@ -73,7 +56,7 @@ theorem not_fits_root {C : Type} {step : C → Expr × Ann → Nat → C → Exp
 /-- The evidence does not fit the root: the shape cause holds at some path. -/
 theorem annotationShape_of {d : Nat} {P : Program} {e : Expr} {a : Ann} (h : ¬ Ann.Fits a e) :
     ∃ ns, P.ScopeFails A d e a (.annotationShape ns) := by
-  have := exists_failsAt (C := Bool) Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1)
+  have := Lemma.Ir.Walk.failsAt_exists (C := Bool) Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1)
     (fun n => SizeOf.sizeOf n.1)
     (fun b n i b' n' hs => sizeOf_getElem? hs.1) false (e, a) h
   obtain ⟨ns, hns⟩ := this

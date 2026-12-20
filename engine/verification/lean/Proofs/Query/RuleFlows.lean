@@ -25,7 +25,7 @@ theorem exprId_eq_iff (hwe : WfExprs nodes) {a b : Usize} {x y : Expr}
     (ha : ExprRep nodes a.val x) (hb : ExprRep nodes b.val y) : a = b ↔ x = y := by
   constructor
   · rintro rfl
-    exact Lists.exprFun ha y hb
+    exact Lemma.Link.TMFun.exprFun ha y hb
   · rintro rfl
     exact UScalar.eq_of_val_eq (hwe.2.1 _ _ _ ha hb)
 

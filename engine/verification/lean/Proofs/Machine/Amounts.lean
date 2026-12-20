@@ -78,7 +78,7 @@ theorem amount_end {rq : eval.request.Request} {heap : eval.heap.Heap} {a : Usiz
       let found1 ← if b1 then alloc.vec.Vec.push found a else ok found
       rest found1) ⦃ Q ⦄ := by
   obtain ⟨r, hr, hc⟩ := rep_isAmount hx
-  rw [vec_index_ok _ _ _ hr]
+  rw [scan_vec_index_ok _ _ _ hr]
   simp only [bind_ok, hf]
   rcases hc with ⟨hb, n, fs, rfl⟩ | ⟨hb, hp⟩
   · simp only [hb, ite_true]
@@ -103,7 +103,7 @@ theorem amount_end_last {rq : eval.request.Request} {heap : eval.heap.Heap} {a :
       let b1 ← f rv1
       if b1 then alloc.vec.Vec.push found a else ok found) ⦃ Q ⦄ := by
   obtain ⟨r, hr, hc⟩ := rep_isAmount hx
-  rw [vec_index_ok _ _ _ hr]
+  rw [scan_vec_index_ok _ _ _ hr]
   simp only [bind_ok, hf]
   rcases hc with ⟨hb, n, fs, rfl⟩ | ⟨hb, hp⟩
   · simp only [hb, ite_true]
@@ -126,7 +126,7 @@ theorem amounts_of_item_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
   cases hrep with
   | amount h hv0 hq hf =>
     rename_i r fv n fs
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     obtain ⟨f', he, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec found v (by scalar_tac))
     rw [he]
@@ -134,7 +134,7 @@ theorem amounts_of_item_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
     exact ⟨[v], [.amount n fs], by simp [hv], .cons ⟨hrep0, n, fs, rfl⟩ .nil,
       by simp [itemFactors], by simp⟩
   | range h hx hy =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     refine amount_end _ ?hf found _ _ hx (by omega) ?k
     case hf => intro r; cases r <;> rfl
@@ -149,27 +149,27 @@ theorem amounts_of_item_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
           List.rel_append hr1 hr2, ?_, by simp; omega⟩
         simp [itemFactors, hp1, hp2]
   | bool h =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
   | num h _ _ =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
   | text h _ =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
   | ratio h _ _ =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
   | list h _ =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
   | rows h _ =>
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok, spec_ok]
     exact ⟨[], [], by simp, .nil, by simp [itemFactors, amountFactors], by simp⟩
 
@@ -202,12 +202,12 @@ theorem amounts_factors_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
   cases hrep with
   | list h hi =>
     rename_i items ys
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     have hlen : items.val.length = ys.length := by
       have := List.Forall₂.length_eq hi
       simpa [ids] using this
-    have hl64 : ys.length ≤ Usize.max / 64 := (hroom _ .refl).1
+    have hl64 : ys.length ≤ stepRoom := (hroom _ .refl).1
     have hrq : eval.request.Request.mk rq.values rq.entries rq.first = rq := rfl
     unfold eval.request.Request.amounts_loop
     apply loop.spec_decr_nat
@@ -223,7 +223,7 @@ theorem amounts_factors_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
         simp only [hlt, ite_true, hrq]
         have hyi : i.val < ys.length := by omega
         have hidx : items.val[i.val]? = some items.val[i.val] := List.getElem?_eq_getElem hil
-        rw [vec_index_ok _ _ _ hidx]
+        rw [scan_vec_index_ok _ _ _ hidx]
         simp only [bind_ok]
         have hR : ReqValRep rq.values.val heap (items.val[i.val]).val ys[i.val] := by
           have := given_forall₂_getElem? hi i.val
@@ -246,13 +246,13 @@ theorem amounts_factors_spec {rq : eval.request.Request} {heap : eval.heap.Heap}
         rw [hzp, hie, List.take_length]
         rfl
     · exact ⟨by simp, by simp [hnew], [], by rw [hnew]; exact .nil, by simp⟩
-  | bool h => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | num h _ _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | text h _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | amount h _ _ _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | ratio h _ _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | range h _ _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
-  | rows h _ => rw [vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | bool h => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | num h _ _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | text h _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | amount h _ _ _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | ratio h _ _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | range h _ _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
+  | rows h _ => rw [scan_vec_index_ok _ _ _ h]; simp only [bind_ok]; exact item _ hrep0 rfl
 
 /-- `Request::amounts` gives the amounts of a value that one step can read, in the order of the
 paths that reading the value reads. -/

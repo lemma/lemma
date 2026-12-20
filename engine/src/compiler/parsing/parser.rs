@@ -9,8 +9,8 @@ use crate::compiler::parsing::lexer::{
     TokenKind,
 };
 use crate::compiler::parsing::source::Source;
+use crate::compiler::DecimalNumber;
 use indexmap::IndexMap;
-use rust_decimal::Decimal;
 use std::sync::Arc;
 
 #[derive(Debug)]
@@ -149,9 +149,6 @@ struct Parser {
     depth_tracker: DepthTracker,
     expression_count: usize,
     max_expression_count: usize,
-    max_spec_name_length: usize,
-    max_data_name_length: usize,
-    max_rule_name_length: usize,
     last_span: Span,
     /// Nesting depth of comma-separated call arguments (`find(a, b)`).
     call_argument_depth: usize,
@@ -180,9 +177,6 @@ impl Parser {
             depth_tracker: DepthTracker::with_max_depth(limits.max_expression_depth),
             expression_count: 0,
             max_expression_count: limits.max_expression_count,
-            max_spec_name_length: crate::compiler::limits::MAX_SPEC_NAME_LENGTH,
-            max_data_name_length: crate::compiler::limits::MAX_DATA_NAME_LENGTH,
-            max_rule_name_length: crate::compiler::limits::MAX_RULE_NAME_LENGTH,
             last_span: Span {
                 start: 0,
                 end: 0,
@@ -336,10 +330,9 @@ impl Parser {
                 let repo_token = self.expect(&TokenKind::Repo)?;
                 let start_line = repo_token.span.line;
                 let (qualifier, _) = self.parse_repository_qualifier()?;
-                crate::compiler::limits::check_max_length(
+                crate::compiler::limits::check_name_length(
                     &qualifier.name,
-                    self.max_spec_name_length,
-                    "repository name",
+                    "repository",
                     Some(Source::new(self.source_type(), repo_token.span)),
                 )?;
                 current_repo = Arc::new(
@@ -379,9 +372,8 @@ impl Parser {
 
         let (name, name_span) = self.parse_spec_name()?;
         self.reject_dotted_name("spec", &name, name_span)?;
-        crate::compiler::limits::check_max_length(
+        crate::compiler::limits::check_name_length(
             &name,
-            self.max_spec_name_length,
             "spec",
             Some(Source::new(self.source_type(), name_span)),
         )?;
@@ -669,9 +661,8 @@ impl Parser {
             .iter()
             .chain(std::iter::once(&reference.name))
         {
-            crate::compiler::limits::check_max_length(
+            crate::compiler::limits::check_name_length(
                 segment,
-                self.max_data_name_length,
                 "data",
                 Some(Source::new(self.source_type(), start_span)),
             )?;
@@ -938,29 +929,22 @@ impl Parser {
             .as_ref()
             .map(|sp| Source::new(self.source_type(), *sp));
 
-        crate::compiler::limits::check_max_length(
+        crate::compiler::limits::check_name_length(
             &spec_ref.name,
-            self.max_spec_name_length,
             "spec",
             spec_name_source.clone(),
         )?;
 
         let alias = if let Some(ref alias_tok) = explicit_alias {
-            crate::compiler::limits::check_max_length(
+            crate::compiler::limits::check_name_length(
                 alias_tok.text.of(&self.source),
-                self.max_data_name_length,
                 "data",
                 Some(Source::new(self.source_type(), alias_tok.span)),
             )?;
             alias_tok.text.of(&self.source).to_string()
         } else {
             let implicit = spec_ref.name.clone();
-            crate::compiler::limits::check_max_length(
-                &implicit,
-                self.max_data_name_length,
-                "data",
-                spec_name_source,
-            )?;
+            crate::compiler::limits::check_name_length(&implicit, "data", spec_name_source)?;
             implicit
         };
 
@@ -1173,9 +1157,8 @@ impl Parser {
         loop {
             let path = self.parse_reference()?;
             for segment in path.segments.iter().chain(std::iter::once(&path.name)) {
-                crate::compiler::limits::check_max_length(
+                crate::compiler::limits::check_name_length(
                     segment,
-                    self.max_data_name_length,
                     "row binding",
                     Some(Source::new(self.source_type(), binding_start_span)),
                 )?;
@@ -1246,9 +1229,8 @@ impl Parser {
         loop {
             let path = self.parse_reference()?;
             for segment in path.segments.iter().chain(std::iter::once(&path.name)) {
-                crate::compiler::limits::check_max_length(
+                crate::compiler::limits::check_name_length(
                     segment,
-                    self.max_data_name_length,
                     "uses binding",
                     Some(Source::new(self.source_type(), binding_start_span)),
                 )?;
@@ -1430,9 +1412,8 @@ impl Parser {
             ));
         }
         let rule_name = name_tok.text.of(&self.source).to_string();
-        crate::compiler::limits::check_max_length(
+        crate::compiler::limits::check_name_length(
             &rule_name,
-            self.max_rule_name_length,
             "rule",
             Some(Source::new(self.source_type(), name_tok.span)),
         )?;
@@ -1757,6 +1738,11 @@ impl Parser {
         }
 
         let unit_name_tok = self.next()?;
+        crate::compiler::limits::check_name_length(
+            unit_name_tok.text.of(&self.source),
+            "unit",
+            Some(Source::new(self.source_type(), unit_name_tok.span)),
+        )?;
         let unit_name_arg = CommandArg::Label(unit_name_tok.text.of(&self.source).to_string());
 
         let (unit_arg, deprecated_without_colon) =
@@ -1779,7 +1765,7 @@ impl Parser {
             ));
         }
 
-        let numeric_prefix: Option<Decimal> = if self.at(&TokenKind::NumberLit)? {
+        let numeric_prefix: Option<DecimalNumber> = if self.at(&TokenKind::NumberLit)? {
             let num_tok = self.next()?;
             Some(parse_decimal_string(
                 num_tok.text.of(&self.source),
@@ -1810,7 +1796,7 @@ impl Parser {
                     ) {
                         self.restore(checkpoint);
                         let factors = self.parse_unit_factors()?;
-                        let prefix = Decimal::ONE;
+                        let prefix = DecimalNumber::from(1);
                         Ok(UnitArg::Expr(prefix, factors))
                     } else {
                         Ok(UnitArg::Reference(reference))
@@ -3859,7 +3845,7 @@ impl Parser {
                     }
                 }
                 let zero = self.new_expression(
-                    ExpressionKind::Literal(Value::Number(Decimal::ZERO)),
+                    ExpressionKind::Literal(Value::Number(DecimalNumber::from(0))),
                     self.make_source(start_span),
                 )?;
                 let step = ChainStep {
@@ -5359,9 +5345,13 @@ fn parent_type_from_reference(reference: &Reference) -> ParentType {
 // Helper functions
 // ============================================================================
 
-fn parse_decimal_string(text: &str, span: &Span, parser: &Parser) -> Result<Decimal, Error> {
-    text.parse::<crate::compiler::literals::NumberLiteral>()
-        .map(|parsed| parsed.0)
+fn parse_decimal_string(text: &str, span: &Span, parser: &Parser) -> Result<DecimalNumber, Error> {
+    use crate::compiler::DecimalNumberError;
+    text.parse::<DecimalNumber>()
+        .map_err(|reason| match reason {
+            DecimalNumberError::Malformed => format!("Invalid number: '{text}'"),
+            DecimalNumberError::OutOfRange => format!("Invalid number: {reason}"),
+        })
         .map_err(|message| Error::parsing(message, parser.make_source(*span), None::<String>))
 }
 

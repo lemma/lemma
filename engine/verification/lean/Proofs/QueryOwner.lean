@@ -2,6 +2,7 @@ module
 public import Proofs.Cover.Main
 public import Proofs.Cover.Instances
 public import Specification.Ir.QueryWorld
+public import Proofs.Common
 
 /-! The frame of a `given` of an answer is the frame of its member: its owner is the member the
 `given` is the expression of. Every entry of an answer in which every entry is of `PlacedIn` or read
@@ -18,10 +19,6 @@ namespace QueryOwner
 
 open BoundProof
 
-theorem extend_owner (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
-    (Φ.extend op t j).owner = Φ.owner := by
-  cases Φ; rfl
-
 theorem bodyFrames_owner (M : Memo) (op l : Expr) (S : Finset Frame) (ow : Option Nat)
     (h : ∀ Φ ∈ S, Φ.owner = ow) : ∀ Φ ∈ bodyFrames M op l S, Φ.owner = ow := by
   intro Φ hΦ
@@ -31,7 +28,7 @@ theorem bodyFrames_owner (M : Memo) (op l : Expr) (S : Finset Frame) (ow : Optio
   split at hΦ
   · split at hΦ
     · obtain ⟨i, _, rfl⟩ := List.mem_mapIdx.mp (List.mem_toFinset.mp hΦ)
-      rw [extend_owner]
+      rw [Lemma.Ir.RankFamD.extend_owner]
       exact hi
     · simp at hΦ
   · simp at hΦ

@@ -94,11 +94,6 @@ def wordLimit : Nat := 2 ^ System.Platform.numBits
 /-- A rational must fit both the data format and the target's limb-vector indices. -/
 def numBitLimit : Nat := min (32 * nameLimit) (32 * (wordLimit - 1) + 1)
 
-/-- The most expressions of a program, and the most parts of one, that the machine has the indices
-for: a sixteenth of them (a place makes a cell for each part of its expression and for each binder
-around it). On 64 bits every program below `nameLimit` has the room. -/
-def partRoom : Nat := wordLimit / 16
-
 def NumSized (q : ℚ) : Prop :=
   Nat.size q.num.natAbs < numBitLimit ∧ Nat.size q.den < numBitLimit
 
@@ -160,7 +155,8 @@ def Program.Named (P : Program) : Prop :=
     ∀ e, P.HasExpr e → e.Named
 
 /-- Every list of a program has fewer than 4,294,967,296 items, and so has the set of its
-expressions, for which the machine has the indices (`partRoom`). -/
+expressions, on every machine. A machine without the indices for a program stops a run
+(`machine::rule_room`). -/
 def Program.Counted (P : Program) : Prop :=
   P.definitions.length < nameLimit ∧ P.measures.length < nameLimit ∧ (∀ m ∈ P.measures, m.Counted) ∧
     (∀ D ∈ P.definitions, D.members.length < nameLimit ∧ D.key.length < nameLimit ∧
@@ -171,10 +167,7 @@ def Program.Counted (P : Program) : Prop :=
     -- at most a bounded number for each table, so that their number is below the word of the Rust
     (P.definitions.map fun D => D.tables.length).sum < nameLimit ∧
     (∀ e, P.HasExpr e → e.Counted) ∧
-    -- an expression and a program have the indices of the machine for the cells that a place makes
-    -- by the shape of its expression (arguments, factors, positions)
-    (∀ e, P.HasExpr e → e.parts.length ≤ partRoom) ∧
-    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length < nameLimit ∧ es.length ≤ partRoom
+    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length < nameLimit
 
 /-- The dimension of every measure of a program has exponents of an `i64`. -/
 def Program.DimsFit (P : Program) : Prop := ∀ m, (P.dim m).Fits64

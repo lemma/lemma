@@ -18,7 +18,7 @@ theorem strictParts_le_parts (x : Expr) : x.strictParts.length ≤ x.parts.lengt
 /-- The parts of an expression of a representable program are at most `partRoom`. -/
 theorem parts_le_room {P : Program} (hrep : P.Representable) {x : Expr} (h : P.HasExpr x) :
     x.parts.length ≤ partRoom :=
-  hrep.2.2.1.2.2.2.2.2.2.2.1 x h
+  (ExprRoom.of_platform64 hrep.1 hrep.2.2.1).1 x h
 
 theorem goodParts {w : Late.World} {A : Annotations} {π : Place}
     (repr : w.ctx.prog.Representable) (good : Late.GoodP w A π) : π.expr.parts.length ≤ partRoom := by

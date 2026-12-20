@@ -77,7 +77,7 @@ theorem opCmp_some {r : RangeOf} {va vb : Value} (ha : va.OfElem r.elem) (hb : v
     cases r with
     | number => exact Or.inl rfl
     | measure m => exact Or.inr ⟨m, rfl⟩
-  obtain ⟨a, b, hsa, hsb, ord, hord⟩ := FPrim.scOf_cmp hE ha hb
+  obtain ⟨a, b, hsa, hsb, ord, hord⟩ := Lemma.Ir.scOf_cmp hE ha hb
   exact ⟨ord, by simp [opCmp, hsa, hsb, hord]⟩
 
 /-- The outcome of a literal number part is that number. -/
@@ -248,7 +248,7 @@ theorem stepG_unit {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
           ∃ (D : Definition) (e : Expr), c.prog.definitions[j.definition]? = some D ∧
             D.size f.2.1 f.2.2.1 = some e := by
         intro f hf v hv
-        obtain ⟨s, hs⟩ := zip_mem' hf hss.symm
+        obtain ⟨s, hs⟩ := Lemma.Ir.FRUnitPrim.zip_mem hf hss.symm
         obtain ⟨j, rfl, hjs⟩ := ((hout' f hf).2.2 v hv _ (hi _ hs)).2 s rfl
         obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp (ht _ hs _ hjs)
         obtain ⟨D, hD, hsz⟩ := Option.bind_eq_some_iff.mp he

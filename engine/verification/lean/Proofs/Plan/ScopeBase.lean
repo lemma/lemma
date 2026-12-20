@@ -1,6 +1,9 @@
 module
-public import Proofs.Plan.ScopeHyp
+public import Proofs.Plan.OccRep
+public import Proofs.Common
+public import Proofs.Plan.TypingMachineCount
 public import Proofs.Plan.TypesStatements
+public import Proofs.CommonRust
 
 /-! Loops that check or look for an index, and the lookups of members and sizes
 (`engine/src/core/plan/measures.rs`), for the scope premises (`engine/src/core/plan/scope.rs`). -/
@@ -12,13 +15,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Proofs
-
-theorem scopeA_deref_val {T : Type} (v : alloc.vec.Vec T) :
-    (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
-
-theorem scopeA_spec_ex {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
-    ∃ v, x = ok v ∧ P v := by
-  cases hx : x <;> simp_all
 
 /-- A loop over the indexes below `n` that stops at the first at which `P` fails. -/
 theorem scopeA_all_loop {n : Nat}

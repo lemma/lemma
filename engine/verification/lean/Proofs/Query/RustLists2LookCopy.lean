@@ -58,30 +58,6 @@ theorem rep_copy_lists_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
 def NonEmptyBefore (R : Place → ARec) (πs : List Place) (m : Nat) : Prop :=
   ∀ j σ, πs[j]? = some σ → j + 1 < m → (R σ).rep.isEmptyB = false
 
-/-- Determinism: **what `reps_in_order` looked up when it ends `Ok`**: the places up to
-`m`, the end or the first whose set is empty, are given, every one before the last holding an
-outcome. -/
-def RIODone (ps : List Place) (R : Place → ARec) (πs : List Place) : Prop :=
-  ∃ m ≤ πs.length, (∀ σ ∈ πs.take m, σ ∈ ps) ∧ NonEmptyBefore R πs m ∧
-    (m = πs.length ∨ ∃ σ, πs[m - 1]? = some σ ∧ 0 < m ∧ (R σ).rep.isEmptyB = true)
-
-/-- `RIODone` rules out the error of `reps_in_order`. -/
-theorem rioDone_not_err {ps : List Place} {R : Place → ARec} {πs : List Place}
-    (hD : RIODone ps R πs) {d : Nat} {σ : Place} (hd : πs[d]? = some σ) (hσ : σ ∉ ps)
-    (hpre : ∀ σ' ∈ πs.take d, σ' ∈ ps ∧ (R σ').rep.isEmptyB = false) : False := by
-  obtain ⟨m, hm, hin, -, hlast⟩ := hD
-  have hdl : d < πs.length := (List.getElem?_eq_some_iff.mp hd).1
-  by_cases hdm : d < m
-  · exact hσ (hin σ (List.mem_iff_getElem?.mpr ⟨d, by
-      rw [List.getElem?_take]; simp only [hdm, ↓reduceIte]; exact hd⟩))
-  · rcases hlast with h | ⟨σ', hσ', hm0, he⟩
-    · omega
-    · have hmem : σ' ∈ πs.take d := List.mem_iff_getElem?.mpr ⟨m - 1, by
-        rw [List.getElem?_take]; simp only [show m - 1 < d by omega, ↓reduceIte]; exact hσ'⟩
-      have := (hpre σ' hmem).2
-      rw [he] at this
-      cases this
-
 /-- **`reps_in_order`**: the copies of the reps of the places `πs` in order, up to and with the
 first empty one; `Err` with the first that is not given, every place before it given with a set
 that holds an outcome. -/
@@ -121,7 +97,7 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     by_cases hlt : k < Slice.len v
     · have hlt' : k.val < πs.length := by rw [← hlen]; scalar_tac
       obtain ⟨σ, hσ⟩ : ∃ σ, πs[k.val]? = some σ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpv, hpσ⟩ := Lists.forall₂_getElem?_right hv hσ
+      obtain ⟨p, hpv, hpσ⟩ := Lemma.Link.forall₂_getElem?' hv hσ
       simp only [hlt, ↓reduceIte]
       rw [show Slice.index_usize v k = ok p by simp [Slice.index_usize, hpv], bind_ok]
       obtain ⟨r1, hr1, herr, hok⟩ := spec_imp_exists
@@ -165,7 +141,7 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         obtain ⟨out1, hpe, hout1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out x hol)
         rw [hpe, bind_ok]
         step as ⟨k1, hk1⟩
-        have htk : πs.take (k.val + 1) = πs.take k.val ++ [σ] := take_succ_of hσ
+        have htk : πs.take (k.val + 1) = πs.take k.val ++ [σ] := Lemma.Link.QueryGraph.take_succ_of hσ
         refine ⟨by omega, ?_, ?_, ?_, ?_, ?_⟩
         · rw [hk1, htk]
           intro σ' h'

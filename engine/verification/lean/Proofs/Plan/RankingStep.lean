@@ -49,18 +49,6 @@ def RkStep (P : Program) (A : Annotations) (rp : ir.program.Program)
     (pushed.map (fun q => wt q.expr.val)).sum < wt it.expr.val ∧
     (Ranked P A L.Γ L.ops L.e L.a ↔ ∀ p ∈ newL, Ranked P A p.Γ p.ops p.e p.a))
 
-theorem rkNew_length (L : RkI) :
-    ∀ (es : List Expr) (ts : List Ann) (aps : List Ann), es.length = ts.length →
-      es.length = aps.length → (rkNew L es ts aps).length = es.length
-  | [], [], [], _, _ => by simp [rkNew]
-  | e :: es, n :: ns, a :: aps, h1, h2 => by
-    have := rkNew_length L es ns aps (by simpa using h1) (by simpa using h2)
-    simpa [rkNew] using this
-  | [], _ :: _, _, h, _ => by simp at h
-  | _ :: _, [], _, h, _ => by simp at h
-  | [], [], _ :: _, _, h => by simp at h
-  | _ :: _, _ :: _, [], _, h => by simp at h
-
 theorem rkNew_map_size (L : RkI) :
     ∀ (es : List Expr) (ts : List Ann) (aps : List Ann), es.length = ts.length →
       es.length = aps.length → (rkNew L es ts aps).map (·.t.size) = ts.map Ann.size
@@ -121,7 +109,7 @@ theorem rkNew_rep {P : Program} {rp : ir.program.Program} {ra : ir.annotations.A
 /-- The shape tree of an expression gives one for each part, smaller than it. -/
 theorem rk_fits_forall₂ {t : Ann} {e : Expr} (h : Ann.Fits t e) :
     List.Forall₂ (fun (p : Expr) (u : Ann) => Ann.Fits u p) e.parts t.parts := by
-  obtain ⟨hl, hf⟩ := rkB_fits_parts h
+  obtain ⟨hl, hf⟩ := Lemma.Ir.fits_parts h
   refine List.forall₂_iff_get.mpr ⟨hl.symm, fun i h1 h2 => ?_⟩
   have hm : (t.parts[i], e.parts[i]) ∈ t.parts.zip e.parts :=
     List.mem_iff_getElem.mpr ⟨i, by simp; omega, by simp⟩
@@ -132,7 +120,7 @@ theorem rk_fits_forall₂' {t : Ann} {e : Expr} (h : Ann.Fits t e) (hs : t.size 
   have h1 := rk_fits_forall₂ h
   have h2 : ∀ u ∈ t.parts, u.size < nameLimit := by
     intro u hu
-    have h3 := rkB_size_eq t
+    have h3 := Lemma.Ir.Typing.Ann.size_eq t
     have h4 := List.le_sum_of_mem (List.mem_map_of_mem (f := Ann.size) hu)
     omega
   generalize e.parts = es at h1

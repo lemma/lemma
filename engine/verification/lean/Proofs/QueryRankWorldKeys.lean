@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryRankWorldBase
+public import Proofs.Common
 
 /-! The read group: forcing a thunk below a place,
 the member that a projection reads, the members of the key of an instance that `unique` and `index`
@@ -40,24 +41,6 @@ theorem RKR.goodI_of {κ : Place} {j : Instance} (h : GoodV w A κ (.inst j)) : 
   cases h with
   | inst h => exact h
 
-theorem RKR.goodI_rows {i : Instance} (h : GoodI w A i) : Key.rows i.path ≤ w.rowDepth := by
-  cases h with
-  | mk hr _ _ _ => exact hr
-
-theorem RKR.goodI_zero {i : Instance} (h : GoodI w A i) :
-    i.path.head? = some (.position 0) → w.Rows := by
-  cases h with
-  | mk _ hz _ _ => exact hz
-
-theorem RKR.goodF_inst {Φ : Frame} (h : GoodF w A Φ) : GoodI w A Φ.instance := by
-  cases h with
-  | mk hi _ => exact hi
-
-/-- A row one deeper passes through one more row. -/
-theorem RKR.rows_row (p : Key) (a b : Nat) :
-    Key.rows (p ++ [.label a, .position b]) = Key.rows p + 1 := by
-  simp [Key.rows, Key.rowsRev, Segment.kind]
-
 /-- What a thunk below `κ` reads is below every place above `κ`. -/
 theorem RKR.reads_lt {κ π : Place} {t : Thunk} (ht : GoodT w A κ t) (hlt : μ w A κ < μ w A π) :
     ∀ r ∈ t.reads, GoodP w A r ∧ μ w A r < μ w A π := by
@@ -88,18 +71,6 @@ theorem RKR.forces {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} {κ π
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨hg, hl⟩
-
-/-- The outcomes that `Gets` reads are those of its places. -/
-theorem RKR.gets_mem {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ o ∈ os, ∃ p ∈ ps, M p = some o := by
-  induction h with
-  | nil => simp
-  | cons hM _ ih =>
-    intro o ho
-    rcases List.mem_cons.mp ho with rfl | ho
-    · exact ⟨_, List.mem_cons_self, hM⟩
-    · obtain ⟨p, hp, h⟩ := ih o ho
-      exact ⟨p, List.mem_cons_of_mem _ hp, h⟩
 
 /-! ## A projection -/
 
@@ -132,7 +103,7 @@ theorem RKR.project_lt (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : 
   have hR := H.setup.planned.hranked
   obtain ⟨ht, -⟩ := hg.inv
   have hO := TS.mayOut_ok H hj
-  have hrig : ¬ (Value.inst j).Rigid := fun h0 => TS.rigid_not_inst h0 j rfl
+  have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   have hfacts : ∀ r l', TiedW w A ⟨Φ, .project e l ds ty⟩ r l' →
       InstTyW w.ctx.prog A j ∧ ((A.member j.definition l).rank < r ∨
         (RowOfW w.ctx.prog Φ j ∧ j.path ≠ rowPath ∧ (A.member j.definition l).rank ≤ r)) := by
@@ -174,9 +145,9 @@ theorem RKR.project_lt (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : 
       have hpath : j.path = Φ.instance.path ++ [.label m'.label, .position jj] := by
         rw [hjeq]; rfl
       have hrj := RKR.goodI_rows hjI
-      rw [hpath, RKR.rows_row] at hrj
+      rw [hpath, Lemma.Ir.QueryFinitePattern.finP_rows_row] at hrj
       show w.rowDepth - Key.rows j.path < w.rowDepth - Key.rows Φ.instance.path
-      rw [hpath, RKR.rows_row]
+      rw [hpath, Lemma.Ir.QueryFinitePattern.finP_rows_row]
       omega
 
 /-! ## The keys of `unique` and `index` -/
@@ -283,54 +254,11 @@ theorem RKR.keys_none {t : Thunk} {rest : List Thunk} {o : Outcome} {rr : List P
     · exact outRk_noValue hn
     · exact ih2 x hx
 
-/-- The instances and the key values of the rows that `parseRows` reads are among the values it
-reads. -/
-theorem RKR.parseRows_mem (P : Program) :
-    ∀ (fuel : Nat) (vs : List Value) (rows : List (Instance × List Value)),
-      P.parseRows fuel vs = some rows →
-      ∀ r ∈ rows, Value.inst r.1 ∈ vs ∧ ∀ x ∈ r.2, x ∈ vs
-  | 0, vs, rows, h => by
-    cases vs with
-    | nil =>
-      simp only [Program.parseRows, Option.some.injEq] at h
-      subst h
-      simp
-    | cons x xs => simp [Program.parseRows] at h
-  | fuel + 1, vs, rows, h => by
-    cases vs with
-    | nil =>
-      simp only [Program.parseRows, Option.some.injEq] at h
-      subst h
-      simp
-    | cons x xs =>
-      cases x with
-      | inst j =>
-        simp only [Program.parseRows] at h
-        obtain ⟨n, -, h⟩ := Option.bind_eq_some_iff.mp h
-        by_cases hlt : xs.length < n
-        · simp [hlt] at h
-        · simp only [hlt, ↓reduceIte, Option.map_eq_some_iff] at h
-          obtain ⟨rest, hrest, rfl⟩ := h
-          intro r hr
-          rcases List.mem_cons.mp hr with rfl | hr
-          · exact ⟨List.mem_cons_self, fun x hx => List.mem_cons_of_mem _
-              (List.mem_of_mem_take hx)⟩
-          · obtain ⟨h1, h2⟩ := RKR.parseRows_mem P fuel _ rest hrest r hr
-            exact ⟨List.mem_cons_of_mem _ (List.mem_of_mem_drop h1),
-              fun x hx => List.mem_cons_of_mem _ (List.mem_of_mem_drop (h2 x hx))⟩
-      | bool _ => simp [Program.parseRows] at h
-      | num _ => simp [Program.parseRows] at h
-      | amt _ _ => simp [Program.parseRows] at h
-      | text _ => simp [Program.parseRows] at h
-      | range _ _ => simp [Program.parseRows] at h
-      | list _ => simp [Program.parseRows] at h
-      | keyed _ => simp [Program.parseRows] at h
-
 /-- The table that `unique` and `index` give from outcomes below a place is below it. -/
 theorem RKR.keyedOut_rk {π : Place} {Φ : Frame} {os : List Outcome} {b : Bool} {o : Outcome}
     (hos : ∀ x ∈ os, OutRk w A π x) (ho : strict os (keyedOut w.ctx Φ b) = some o) :
     OutRk w A π o := by
-  rcases FKeyed.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hf⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hf⟩
   · intro v hv
     cases hv
   obtain ⟨rows, hrows, hc⟩ := FKeyed.keyedOut_cases hf
@@ -344,14 +272,14 @@ theorem RKR.keyedOut_rk {π : Place} {Φ : Frame} {os : List Outcome} {b : Bool}
     cases hv
     have hval : ∀ y ∈ vs, GoodV w A π y := by
       intro y hy
-      obtain ⟨x, hx, hxy⟩ := TS.mapM_mem hm y hy
+      obtain ⟨x, hx, hxy⟩ := Lemma.Ir.FRFoldKeyed.mapM_mem hm y hy
       cases x with
       | val v' =>
         simp only [Outcome.value?, Option.some.injEq] at hxy
         subst hxy
         exact hos _ hx _ rfl
       | violation S hS => simp [Outcome.value?] at hxy
-    have hmem := RKR.parseRows_mem _ _ _ _ hrows
+    have hmem := Lemma.Ir.RankFamE.parseRows_mem _ _ _ _ hrows
     exact .keyed (fun r hr => RKR.goodI_of (hval _ (hmem r hr).1))
       (fun r hr x hx => hval x ((hmem r hr).2 x hx))
 
@@ -396,7 +324,7 @@ theorem RKR.keysC (H : TS.Hyp w A) {M : Memo} {ts : List Thunk} {rs : List Place
     · rcases List.mem_cons.mp hO with rfl | hO
       · exact hjo
       · rcases List.mem_append.mp hO with hO | hO
-        · obtain ⟨p, hp', hMp⟩ := RKR.gets_mem hk o hO
+        · obtain ⟨p, hp', hMp⟩ := Lemma.Ir.Gets.mem_out hk o hO
           obtain ⟨hgp, hlp⟩ := hps p hp'
           exact OutRk.mono ((hM p (by simp [hp']) o hMp).2 hgp) (le_of_lt hlp)
         · exact ih2 o hO

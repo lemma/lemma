@@ -72,7 +72,7 @@ theorem rkKids_sorted (P : Program) (p : RPos) (n : Nat) :
 /-- A tree of the shape of an expression is as large as the trees of its parts and one. -/
 theorem rkKidList_size {P : Program} {p : RPos} (hf : Ann.Fits p.t p.e) :
     ((rkKidList P p).map (·.t.size)).sum + 1 ≤ p.t.size := by
-  have hl := (rkB_fits_parts hf).1
+  have hl := (Lemma.Ir.fits_parts hf).1
   have key : ∀ n : Nat, ((rkKids P p n).map (fun x => x.2.t.size)).sum ≤
       ((List.range n).map fun i => (p.t.parts.getD i default).size).sum := by
     intro n
@@ -143,7 +143,7 @@ theorem rkKidList_length_le {P : Program} {p : RPos} (hf : Ann.Fits p.t p.e) :
       have := ih (fun x hx => h x (List.mem_cons_of_mem _ hx))
       simp only [List.length_cons, List.map_cons, List.sum_cons]
       omega
-  have h2 := h1 (rkKidList P p) (fun x _ => rk_ann_size_pos x.t)
+  have h2 := h1 (rkKidList P p) (fun x _ => Lemma.Ir.Typing.Ann.size_pos x.t)
   have := rkKidList_size (P := P) hf
   omega
 
@@ -256,7 +256,7 @@ theorem rbinv_room {P : Program} {root : RPos} {L : List RPos} {next : Nat}
       induction l with
       | nil => simp
       | cons a l ih =>
-        have := rk_ann_size_pos a.t
+        have := Lemma.Ir.Typing.Ann.size_pos a.t
         simp only [List.length_cons, List.map_cons, List.sum_cons]
         omega
     exact key _

@@ -257,7 +257,7 @@ theorem open_round_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
   simp only [uncurry]
   rw [vec_index_mut_ok (List.getElem?_eq_getElem (by rw [hl3]; exact hidl)), bind_ok]
   simp only [uncurry]
-  have hxn := NeedStackSpec.nodup_length_le hxs.2.1 fun i hi => by
+  have hxn := nodup_lt_length hxs.2.1 fun i hi => by
     obtain ⟨_, h, -⟩ := hxg i hi
     exact (List.getElem?_eq_some_iff.mp h).1
   refine spec_bind (idSet_insert_spec hxs id (by omega)) ?_
@@ -601,7 +601,7 @@ theorem ensure_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRu
     { hW1 with
       later := ⟨_, his1, fun i hi => ⟨ρ, by rw [List.mem_singleton.mp hi]; exact hr, hg⟩⟩ }
   unfold eval.query.world.World.ensure_loop
-  set B := (Usize.max / 8 + 1) * (4 * Usize.max + 5 + Usize.max) with hB
+  set B := (heapRoom + 1) * (4 * Usize.max + 5 + Usize.max) with hB
   refine loop_ghost (r := fun a b : Nat => a < b) wellFounded_lt
     (fun x d => ∃ w1 ps2, Stage c w1 ∧ Next w w1 ∧ WorldRep nodes c w1 x.1 x.2.1 ps2 ∧
       HStep nodes W heap ps x.1 x.2.1 ps2 ∧ ps2[id.val]? = some ρ ∧

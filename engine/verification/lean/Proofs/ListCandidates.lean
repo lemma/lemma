@@ -22,7 +22,7 @@ theorem listsNeverMissing_iff_candidates {P : Program} {A : Annotations} (typed 
     rw [hg] at hx
     cases hx
   · intro checked d D hd l m hm accessible given sup e ht
-    obtain ⟨mem,lab⟩ := Definition.member_mem hm
+    obtain ⟨mem,lab⟩ := member_mem_label hm
     cases hg : m.expr with
     | given key fb =>
       have label := (typed.2.2 d D hd).2.1 m mem |>.2.2.2.2.2.1 key fb hg

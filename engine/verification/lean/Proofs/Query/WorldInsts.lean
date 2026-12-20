@@ -36,8 +36,8 @@ theorem insts_loop_spec {p : eval.query.table.Parts} {js : List Instance}
   have hitems := hs.1
   have hisl : is.length ≤ heap.cells.val.length := nodup_lt_length hs.2.1 fun i hi => by
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hi
-    obtain ⟨J, -, hr⟩ := Lists.forall₂_getElem?_left hf hk
-    exact valueRep_lt hr
+    obtain ⟨J, -, hr⟩ := Lemma.Ir.forall₂_getElem? hf hk
+    exact Lemma.Link.ValueRep.lt hr
   have hlen : p.insts.items.val.length = js.length := by
     rw [← hf.length_eq, ← hitems, List.length_map]
   apply loop.spec_decr_nat
@@ -53,7 +53,7 @@ theorem insts_loop_spec {p : eval.query.table.Parts} {js : List Instance}
       have hlt' : i.val < p.insts.items.val.length := by simpa using hlt
       obtain ⟨x, hx⟩ : ∃ x, p.insts.items.val[i.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt'⟩
       have hxi : is[i.val]? = some x.val := by rw [← hitems, List.getElem?_map, hx]; rfl
-      obtain ⟨J, hJ, hv⟩ := Lists.forall₂_getElem?_left hf hxi
+      obtain ⟨J, hJ, hv⟩ := Lemma.Ir.forall₂_getElem? hf hxi
       rw [vec_index_ok hx, bind_ok]
       obtain ⟨j, hj, j', rfl, hjr⟩ := spec_imp_exists (gv_instance_of_value hv)
       rw [hj, bind_ok]
@@ -148,13 +148,6 @@ structure ForcedOk (nodes : List ir.program.Node) (R : Place → ARec) (heap : e
   ready : ∀ v, τ = .ready v → ∀ x ∈ fs, x.2 = none
   pending : ∀ e Ψ, τ = .pending e Ψ → ∀ x ∈ fs, ∃ p, x.2 = some p ∧ PlaceRep nodes heap p ⟨Ψ, e⟩
   len : fs.length ≤ heap.cells.val.length
-
-theorem ForcedOk.mono {heap' : eval.heap.Heap} (he : HeapExtends heap heap') {τ : Thunk}
-    {fs : List (Usize × Option eval.outcome.Place)} (h : ForcedOk nodes R heap τ fs) :
-    ForcedOk nodes R heap' τ fs :=
-  ⟨h.insts.imp fun _ _ h => gv_instanceRep_ext he h, h.ready,
-    fun e Ψ hτ x hx => (h.pending e Ψ hτ x hx).imp fun _ h => ⟨h.1, heapExtends_place he h.2⟩,
-    h.len.trans he.1.length_le⟩
 
 /-- **`World::forced_insts`** of an element whose place, when it is pending, is below `π`. -/
 theorem forced_insts_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize} {τ : Thunk}

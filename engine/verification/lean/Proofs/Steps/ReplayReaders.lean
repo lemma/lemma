@@ -27,18 +27,6 @@ theorem reads_rational (x : eval.heap.Number) (P : math.rationals.Rational → P
     Reads nodes (fun h => h.rational x) (fun h => h.rational x) P (fun _ => True) :=
   reads_of (fun _ _ _ hx H => rx_rational hx H) P
 
-theorem reads_ids_of (s : eval.heap.Span) (P : Slice Usize → Prop) :
-    Reads nodes (fun h => h.ids_of s) (fun h => h.ids_of s) P (fun _ => True) :=
-  reads_of (fun _ _ _ hx H => rx_ids_of hx H) P
-
-theorem reads_words_of (s : eval.heap.Span) (P : Slice U32 → Prop) :
-    Reads nodes (fun h => h.words_of s) (fun h => h.words_of s) P (fun _ => True) :=
-  reads_of (fun _ _ _ hx H => rx_words_of hx H) P
-
-theorem reads_dims_of (s : eval.heap.Span) (P : Slice (Usize × I64) → Prop) :
-    Reads nodes (fun h => h.dims_of s) (fun h => h.dims_of s) P (fun _ => True) :=
-  reads_of (fun _ _ _ hx H => rx_dims_of hx H) P
-
 theorem reads_frame_instance (f : Usize) (P : Usize → Prop) :
     Reads nodes (fun h => eval.cells.frame_instance h f) (fun h => eval.cells.frame_instance h f)
       P (fun _ => True) :=
@@ -79,38 +67,16 @@ theorem reads_operand_of (v : Usize) (P : Option primitives.Operand → Prop) :
       (fun _ => True) :=
   reads_of (fun _ _ _ hx H => rx_operand_of hx H) P
 
-theorem rx_sc_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize}
-    {r : Option primitives.Sc} (H : eval.orders.sc_of h0 v = ok r) :
-    eval.orders.sc_of h v = ok r := by
-  unfold eval.orders.sc_of at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok]
-  cases c <;> dsimp only at H ⊢
-  case Num x =>
-    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
-    rw [rx_rational hx ha, bind_ok]
-    exact H
-  case Amount x m =>
-    cases m <;> dsimp only at H ⊢ <;>
-    · obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
-      rw [rx_rational hx ha, bind_ok]
-      exact H
-  case Text s =>
-    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
-    rw [rx_words_of hx ha, bind_ok]
-    exact H
-  all_goals exact H
-
 theorem rx_number_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize} {ratio : Bool}
     {r : Option math.rationals.Rational} (H : eval.orders.number_of h0 v ratio = ok r) :
     eval.orders.number_of h v ratio = ok r := by
   unfold eval.orders.number_of at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   cases c <;> dsimp only at H ⊢
   case Num x =>
     cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢
-    · obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    · obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
       rw [rx_rational hx ha, bind_ok]
       exact H
     · exact H
@@ -118,7 +84,7 @@ theorem rx_number_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize}
     cases m <;> cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢ <;>
     first
     | exact H
-    | (obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    | (obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
        rw [rx_rational hx ha, bind_ok]
        exact H)
   all_goals exact H
@@ -129,8 +95,8 @@ theorem rx_op_cmp {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {a b : Usize}
     {r : Option math.orders.Order} (H : eval.orders.op_cmp h0 a b = ok r) :
     eval.orders.op_cmp h a b = ok r := by
   unfold eval.orders.op_cmp at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
-  obtain ⟨c1, hc1, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
+  obtain ⟨c1, hc1, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok, rx_cell hx hc1, bind_ok]
   cases c
   all_goals (try cases ‹eval.heap.Measure›)
@@ -138,7 +104,7 @@ theorem rx_op_cmp {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {a b : Usize}
   all_goals simp only [bind_ok] at H ⊢
   all_goals repeat (first
     | exact H
-    | (obtain ⟨_, ho, H⟩ := gvr_bind_ok_inv H
+    | (obtain ⟨_, ho, H⟩ := Lemma.Link.s1_bind_ok_inv H
        first
        | rw [rx_number_of hx ho, bind_ok]
        | rw [rx_words_of hx ho, bind_ok]))
@@ -155,40 +121,6 @@ theorem cell_part_lt {h : eval.heap.Heap} (hw : WfHeap nodes h) {i : Usize} {c :
       ok c) {j : Nat} (hj : j ∈ cellParts h c) : j < i.val :=
   hw.2.1 i.val c (index_ok_get hc) j hj
 
-theorem rx_path_segments {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) (hw : WfHeap nodes h)
-    {p : Usize} {r : alloc.vec.Vec eval.heap.Seg} (H : eval.cells.path_segments h0 p = ok r) :
-    eval.cells.path_segments h p = ok r := by
-  unfold eval.cells.path_segments eval.cells.path_segments_loop0 at H ⊢
-  obtain ⟨b, hb, H⟩ := gvr_bind_ok_inv H
-  rw [loop_ext (fun x : alloc.vec.Vec eval.heap.Seg × Usize => x.2.val) ?_ _ _ hb, bind_ok]
-  · exact H
-  rintro ⟨back, cur⟩ r H
-  dsimp only at H ⊢
-  unfold eval.cells.path_segments_loop0.body at H ⊢
-  by_cases hc : cur != 0#usize
-  · simp only [hc, ↓reduceIte] at H ⊢
-    obtain ⟨c, hcell, H⟩ := gvr_bind_ok_inv H
-    have hcell' := rx_cell hx hcell
-    rw [hcell', bind_ok]
-    cases c <;> dsimp only at H ⊢
-    case PathPush before seg =>
-      refine ⟨H, ?_⟩
-      obtain ⟨b1, -, H⟩ := gvr_bind_ok_inv H
-      rintro x' rfl
-      simp only [ok.injEq, cont.injEq] at H
-      subst H
-      exact cell_part_lt hw hcell' (by simp [cellParts])
-    all_goals simp at H
-  · simp only [hc, Bool.false_eq_true, ↓reduceIte] at H ⊢
-    refine ⟨H, ?_⟩
-    rintro x' rfl
-    simp at H
-
-theorem reads_path_segments (p : Usize) (P : alloc.vec.Vec eval.heap.Seg → Prop) :
-    Reads nodes (fun h => eval.cells.path_segments h p) (fun h => eval.cells.path_segments h p)
-      P (fun _ => True) :=
-  fun _ _ H => ⟨trivial, fun _ _ hx hw => rx_path_segments hx hw H⟩
-
 theorem rx_frame_binds {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) (hw : WfHeap nodes h)
     {f : Usize} {r : alloc.vec.Vec eval.heap.Bind} (H : eval.cells.frame_binds h0 f = ok r) :
     eval.cells.frame_binds h f = ok r := by
@@ -200,7 +132,7 @@ theorem rx_frame_binds {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) (hw : WfH
   unfold eval.cells.frame_binds_loop.body at H ⊢
   cases dn
   · simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢
-    obtain ⟨c, hcell, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨c, hcell, H⟩ := Lemma.Link.s1_bind_ok_inv H
     have hcell' := rx_cell hx hcell
     rw [hcell', bind_ok]
     cases c <;> dsimp only at H ⊢
@@ -212,7 +144,7 @@ theorem rx_frame_binds {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) (hw : WfH
       simp
     case Frame j o b parent =>
       refine ⟨H, ?_⟩
-      obtain ⟨b1, -, H⟩ := gvr_bind_ok_inv H
+      obtain ⟨b1, -, H⟩ := Lemma.Link.s1_bind_ok_inv H
       rintro x' rfl
       simp only [ok.injEq, cont.injEq] at H
       subst H
@@ -232,30 +164,9 @@ theorem reads_frame_enclosing (f : Usize) (P : alloc.vec.Vec eval.heap.Enclosing
   refine ⟨trivial, fun _ h hx hw => ?_⟩
   unfold eval.cells.frame_enclosing at H ⊢
   dsimp only at H ⊢
-  obtain ⟨b, hb, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨b, hb, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_frame_binds hx hw hb, bind_ok]
   exact H
-
-/-! ## The context -/
-
-theorem reads_site (ctx : eval.context.Ctx) (p : Usize) (P : Option Usize → Prop) :
-    Reads nodes (fun h => ctx.site h p) (fun h => ctx.site h p) P (fun _ => True) := by
-  unfold eval.context.Ctx.site
-  exact reads_bind (reads_path_segments p _) (fun _ _ => reads_end _ (fun _ _ => trivial))
-    (fun _ _ _ _ _ _ => trivial)
-
-theorem reads_sealed (ctx : eval.context.Ctx) (p l : Usize) (P : Bool → Prop) :
-    Reads nodes (fun h => ctx.sealed h p l) (fun h => ctx.sealed h p l) P (fun _ => True) := by
-  unfold eval.context.Ctx.sealed
-  refine reads_bind (reads_cell p (fun _ => True)) (fun c _ => ?_) (fun _ _ _ _ _ _ => trivial)
-  cases c <;> dsimp only
-  case PathPush before s =>
-    cases s <;> dsimp only
-    case Application n =>
-      exact reads_bind (reads_site ctx before _) (fun _ _ => reads_end _ (fun _ _ => trivial))
-        (fun _ _ _ _ _ _ => trivial)
-    all_goals exact reads_ok _ P _ trivial
-  all_goals exact reads_ok _ P _ trivial
 
 /-! ## Outcomes -/
 
@@ -280,7 +191,7 @@ theorem slice_step_lt {α : Type} {s : Slice α} {i j : Usize} {k : Nat}
 theorem rx_heap_sources_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize}
     {r : Slice Usize} (H : h0.sources_of v = ok r) : h.sources_of v = ok r := by
   unfold eval.heap.Heap.sources_of at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   cases c <;> dsimp only at H ⊢
   case Violation s => exact rx_range hx.2.1 H
@@ -412,7 +323,7 @@ theorem reads_applied_to (op : ir.syntax.Op) (vs : Slice Usize) (P : primitives.
     exact ⟨a,b,rx_cell ext ha,rx_cell ext hb⟩
   rw [applied_to_eq h0 op vs slots] at call
   rw [applied_to_eq h op vs later]
-  obtain ⟨o,read,run⟩ := gvr_bind_ok_inv call
+  obtain ⟨o,read,run⟩ := Lemma.Link.s1_bind_ok_inv call
   have replay := (reads_operands_of (nodes := nodes) vs (fun _ => True) h0 o read).2 trivial h ext wf
   dsimp only at replay
   rw [replay,bind_ok]
@@ -433,14 +344,6 @@ theorem reads_get (p : eval.outcome.Place) :
   cases r with
   | none => simp at hs
   | some o => exact rx_get hp H
-
-theorem reads_force (t : Usize) :
-    Reads nodes (fun h => eval.reads.force h memo0 t) (fun h => eval.reads.force h memo t)
-      (fun f => ∃ rs o, f = .Got rs o) (fun _ => True) := by
-  intro h0 r H
-  refine ⟨trivial, fun ⟨rs, o, e⟩ _ hx _ => ?_⟩
-  subst e
-  exact rx_force hx hp H
 
 theorem reads_gather (places : Slice eval.outcome.Place) :
     Reads nodes (fun _ => eval.reads.gather memo0 places) (fun _ => eval.reads.gather memo places)

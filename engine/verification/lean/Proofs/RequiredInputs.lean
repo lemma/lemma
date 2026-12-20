@@ -194,7 +194,7 @@ theorem Needed.no_fallback {es : List Entry} {e : Entry} {k : Key}
     (hs : Setup c A) (ht : TotalLaw c es)
     (he : e ∈ es) (hn : Needed c A e.place k) : ¬ c.evidence.KeyOfFallback c.prog k := by
   obtain ⟨Φ,l,pend,_,matchesKey,_⟩ := hn
-  obtain ⟨good,atSite,_⟩ := reaches_concrete hs ht he (finP_pending_reaches pend)
+  obtain ⟨good,atSite,_⟩ := reaches_concrete hs ht he (Lemma.Ir.Pending.reaches pend)
   obtain ⟨⟨_,_,d,Γ,_,a,_,occ,frame,_⟩,_⟩ := good
   have typed : QueryDepthW.PlaceTyW c.prog A ⟨Φ,.given l none⟩ d Γ a := ⟨occ.toOcc,frame⟩
   obtain ⟨_,_,hd,D,m,hD,hm,hgiven,_⟩ :=

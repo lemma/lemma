@@ -109,9 +109,6 @@ theorem AtT.pending {e : Expr} {Φ : Frame} (h : AtF G Φ) : AtT G (.pending e �
 theorem AtI.mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} (h : G d p)
     (ha : ∀ a ∈ args, AtT G a.2) : AtI G (.mk d p args) := HoldI.mk h ha
 
-theorem AtF.mk {i : Instance} {bs : List ((Thunk × Nat) × Expr)} {o : Option Nat} (hi : AtI G i)
-    (hb : ∀ b ∈ bs, AtT G b.1.1) : AtF G (.mk i bs o) := HoldF.mk hi hb (fun _ _ => trivial)
-
 end Site
 
 /-- The site of a path: the evidence gives the path no other definition than `d`. -/
@@ -220,8 +217,6 @@ theorem HoldO.noValue {o : Outcome} (h : o.NoValue) : HoldO C o := by
   cases o with
   | val v => exact absurd rfl (h v)
   | violation _ _ => trivial
-
-theorem HoldO.violation (S : List Source) (h : S ≠ []) : HoldO C (.violation S h) := trivial
 
 theorem HoldO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : HoldO C (c.raise Φ r) := trivial
 
@@ -358,12 +353,6 @@ theorem finds_hold {c : Ctx} {M : Memo} (hM : SoundHold C M) {Φ : Frame} {cond 
     subst hr
     exact hF.extend (hts t (by simp)) (hcs t (by simp)) k
 
-theorem finds_sit {G : Nat → Key → Prop} {c : Ctx} {M : Memo} (hM : SoundAt G M) {Φ : Frame}
-    {cond : Expr} {k : Nat} {ts : List Thunk} {rs : List Place} {o : Outcome}
-    (h : Finds c M op Φ cond k ts rs o) (hF : AtF G Φ) :
-    (∀ t ∈ ts, AtT G t) → AtO G o ∧ ∀ r ∈ rs, AtF G r.frame :=
-  fun hts => finds_hold hM h hF hts (fun _ _ => trivial)
-
 theorem elementPlaces_hold {op : Expr} {Φ : Frame} (hF : HoldF C Φ) {ts : List Thunk}
     (hts : ∀ t ∈ ts, HoldT C t) (hcs : ∀ t ∈ ts, C.bind Φ.instance t) (e : Expr) :
     ∀ r ∈ elementPlaces op Φ ts e, HoldF C r.frame := by
@@ -405,24 +394,6 @@ theorem instanceAt_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
         exact ihi.frame _
     · exact h2 r hr
 
-theorem instancesAt_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
-    (hroot : C.inst (.mk c.prog.root [] [])) {ks : List Key}
-    {js : List Instance} {rs : List Place} (h : InstancesAt c M ks js rs) :
-    (∀ j ∈ js, HoldI C j) ∧ ∀ r ∈ rs, HoldF C r.frame := by
-  induction h with
-  | nil => simp
-  | cons h hr ih =>
-    obtain ⟨h1, h2⟩ := instanceAt_sit hM hroot h
-    refine ⟨?_, ?_⟩
-    · intro j hj
-      rcases List.mem_cons.mp hj with rfl | hj
-      · exact h1
-      · exact ih.1 j hj
-    · intro r hr'
-      rcases List.mem_append.mp hr' with hr' | hr'
-      · exact h2 r hr'
-      · exact ih.2 r hr'
-
 theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     (hroot : C.inst (.mk c.prog.root [] [])) {q : Key} {o : Outcome}
     {rs : List Place} (h : PathRead c M q o rs) : ∀ r ∈ rs, HoldF C r.frame := by
@@ -436,17 +407,6 @@ theorem pathRead_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     · rw [List.mem_singleton] at hr
       subst hr
       exact ihi.frame _
-
-theorem pathsRead_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
-    (hroot : C.inst (.mk c.prog.root [] [])) {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c M ks os rs) : ∀ r ∈ rs, HoldF C r.frame := by
-  induction h with
-  | nil => simp
-  | cons hp _ ih =>
-    intro r hr
-    rcases List.mem_append.mp hr with hr | hr
-    · exact pathRead_sit hM hroot hp r hr
-    · exact ih r hr
 
 theorem pathsReadW_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     (hroot : C.inst (.mk c.prog.root [] [])) {w : Outcome} {ks : List Key}
@@ -498,12 +458,9 @@ theorem sizeOut_sit {c : Ctx} {Φ : Frame} {m u : Nat} {oe o : Outcome}
 theorem strict_sit {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (h : strict os f = some o) (hos : ∀ x ∈ os, HoldO C x)
     (hf : ∀ vs, (∀ v ∈ vs, HoldV C v) → f vs = some o → HoldO C o) : HoldO C o := by
-  rcases strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
+  rcases Lemma.Ir.FSeek.strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
   · trivial
   · exact hf vs (fun v hv => hos _ ((mapM_value hm).2 v hv)) hfv
-
-theorem needed_sit {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    HoldO C o := HoldO.of_violationOf h
 
 theorem junction_sit {b : Bool} {os : List Outcome} {o : Outcome}
     (h : junction b os = some o) : HoldO C o := by
@@ -860,17 +817,6 @@ theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
       · exact ih2 r hr'
 
 end
-theorem mapM_inst_sit {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, HoldO C x)
-    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, HoldI C j := by
-  intro j hj'
-  obtain ⟨x, hx, hxj⟩ := FRFoldKeyed.mapM_mem hj j hj'
-  cases x with
-  | val v =>
-    cases v <;> simp [Outcome.inst?] at hxj
-    subst hxj
-    exact (hos _ hx).inst_inv
-  | violation _ _ => simp [Outcome.inst?] at hxj
-
 theorem HoldI.holds {i : Instance} (h : HoldI C i) : C.inst i := by
   cases h with
   | mk hs _ => exact hs
@@ -1149,7 +1095,7 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} (hroot : C.inst (.mk c.prog.
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
-      exact HoldV.list (fun t ht => hts t (sortThunks_sub t ht))
+      exact HoldV.list (fun t ht => hts t (Lemma.Ir.BoundProof.sortThunks_sub t ht))
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
@@ -1328,23 +1274,6 @@ theorem soundHold_take' {es : List Entry}
       rw [List.take_of_length_le (by omega)]
       exact ih
 
-theorem soundSit_take' {c : Ctx} {A : Annotations} {es : List Entry}
-    (hS : Setup c A) (hA : IsAnswer c es)
-    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) :
-    ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
-  soundHold_take' fun i e he hM hF =>
-    (step_sit hS hM (framed_all' hS hA hall e (List.mem_of_getElem? he)) hF (hA.2 i e he)).1
-
-theorem soundSit_take {c : Ctx} {A : Annotations} {es : List Entry}
-    (hS : Setup c A) (hL : SweepLaw c es) :
-    ∀ i, SoundSit c.evidence (Memo.ofEntries (es.take i)) :=
-  soundSit_take' hS hL.1 hL.placedIn
-
-theorem root_sit {ev : Evidence} {c : Ctx} (hroot : ∀ d, ev.site [] = some d → d = c.prog.root)
-    {π : Place} (h : c.RootPlace π) : SitF ev π.frame := by
-  obtain ⟨D, m, hD, hm, rfl⟩ := h
-  exact (AtI.mk hroot (by simp) : SitI ev c.rootInstance).frame _
-
 theorem HoldT.frame_of_eq {t : Thunk} {e : Expr} {Φ : Frame} (h : HoldT C t)
     (he : t = .pending e Φ) : HoldF C Φ := by
   subst he
@@ -1356,11 +1285,6 @@ theorem HoldT.value_of_eq {t : Thunk} {v : Value} (h : HoldT C t) (he : t = .rea
   subst he
   cases h with
   | ready hv => exact hv
-
-theorem HoldV.inst_of_eq {v : Value} {j : Instance} (h : HoldV C v) (hj : v = .inst j) :
-    HoldI C j := by
-  subst hj
-  exact h.inst_inv
 
 /-- Frames that satisfy `C` are kept by every way that `PlacedIn` reaches a place, when the root
 instance satisfies `C`, the rule of each entry keeps `C` (`step_hold`), and `C.bind` holds of the

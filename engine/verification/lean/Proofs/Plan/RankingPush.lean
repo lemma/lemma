@@ -61,7 +61,7 @@ theorem rk_push_part (hCT : TypesCloneTy) (stack : alloc.vec.Vec plan.ranking.It
   simp only [bind_ok]
   have hc := rk_copy_ops (alloc.vec.Vec.deref item.ops)
   step with hc as ⟨v, hv⟩
-  have hv' : v = item.ops := alloc.vec.Vec.ext _ _ (by simpa [scopeA_deref_val] using hv)
+  have hv' : v = item.ops := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv)
   subst hv'
   step as ⟨r, hr⟩
   simp [hr, rkMk]

@@ -1,7 +1,7 @@
 #![cfg(feature = "compiler")]
 
 //! The written exponent limit applies to one unit expression.
-//! Composing valid units can produce dimensions with larger exponents.
+//! It is also the limit of the exponents of a dimension, however units are composed.
 
 #[path = "support/document.rs"]
 pub mod document;
@@ -14,10 +14,10 @@ spec physics
 data length: measure
   -> unit meter: 1
 data hyper: measure
-  -> unit hyper_meter: meter^65
+  -> unit hyper_meter: meter^1025
 "#,
     );
-    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
+    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 1024 in this unit expression");
 }
 
 #[test]
@@ -35,7 +35,7 @@ data a: 2 hyper_meter_cubed
 rule r: a * a
 "#,
     );
-    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
+    assert_eq!(joined, "source-1.lemma:6:24: Unit 'meter' exceeds the maximum unit exponent of 1024 in this unit expression");
 }
 
 #[test]
@@ -46,10 +46,10 @@ spec physics
 data length: measure
   -> unit meter: 1
 data hyper: measure
-  -> unit hyper_meter: meter^40 * meter^40
+  -> unit hyper_meter: meter^600 * meter^600
 "#,
     );
-    assert_eq!(joined, "source-1.lemma:6:35: Unit 'meter' exceeds the maximum unit exponent of 64 in this unit expression");
+    assert_eq!(joined, "source-1.lemma:6:36: Unit 'meter' exceeds the maximum unit exponent of 1024 in this unit expression");
 }
 
 #[test]
@@ -99,14 +99,42 @@ spec physics
 data length: measure
   -> unit meter: 1
 data hyper: measure
-  -> unit hyper_meter: meter^32
+  -> unit hyper_meter: meter^512
 data hyper_squared: measure
-  -> unit hyper_meter_squared: meter^64
+  -> unit hyper_meter_squared: meter^1024
 data a: 2 hyper_meter
 rule squared: a * a
 "#;
     assert_eq!(
         document::formatted(code, "physics", "squared"),
         "4 hyper_meter_squared"
+    );
+}
+
+#[test]
+fn composed_exponent_above_limit_is_rejected() {
+    let source = |power: i32| {
+        format!(
+            r#"
+spec physics
+data length: measure
+  -> unit meter: 1
+data hyper: measure
+  -> unit hyper_meter: meter^512
+data hyper_power: measure
+  -> unit hyper_meter_power: hyper_meter^{power}
+data a: 1 hyper_meter_power
+rule r: a
+"#
+        )
+    };
+    assert_eq!(
+        document::formatted(source(2), "physics", "r"),
+        "1 hyper_meter_power"
+    );
+    let joined = document::load_err(source(3));
+    assert_eq!(
+        joined,
+        "source-1.lemma:107..175: invalid or circular measure dimension"
     );
 }

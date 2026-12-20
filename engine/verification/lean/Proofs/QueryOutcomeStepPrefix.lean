@@ -3,6 +3,9 @@ module
 public import Proofs.Steps.SizeNumber
 public import Proofs.Steps.WitnessTyped
 public import Proofs.QueryAbsStepSup
+public import Proofs.Common
+public import Proofs.CommonRust
+public import Proofs.QueryFiniteReadsBase
 
 /-! **What a step reads after a prefix** (the prefix form of `step_hold`
 and of the ranks of `RankedWorld.step`).
@@ -142,22 +145,6 @@ theorem SupVia.names {pre : List Place} {rv rv' : ReqVal} {σ : Place} (h : SupV
   | next hf hq hi hrs hn' => exact .next (hn _ hf) hq hi hrs hn'
   | size hf hi hrs => exact .size (hn _ hf) hi hrs
 
-theorem ReadVia.mono {pre pre' : List Place} {π σ : Place} (h : ReadVia c M pre π σ)
-    (hs : ∀ r ∈ pre, r ∈ pre') : ReadVia c M pre' π σ := by
-  cases h with
-  | part hx hb => exact .part hx hb
-  | size he hΦ hD hs' => exact .size he hΦ hD hs'
-  | «name» he hD hm => exact ReadVia.name he hD hm
-  | binder he ht hσ => exact .binder he ht hσ
-  | arg he hb hσ => exact .arg he hb hσ
-  | member he hp hj hD hm => exact .member he (hs _ hp) hj hD hm
-  | elem hb hp hl hv ht => exact .elem hb (hs _ hp) hl hv ht
-  | pick hx hp hl hv ht hσ => exact .pick hx (hs _ hp) hl hv ht hσ
-  | keyPlace hx hp hl hv ht hj hrt hk hσ =>
-    exact .keyPlace hx (hs _ hp) hl hv ht hj (fun r hr => hs r (hrt r hr)) hk hσ
-  | unitSize he hf hp hj => exact .unitSize he hf (hs _ hp) hj
-  | supplied he hb hD hm hr hv => exact .supplied he hb hD hm hr (hv.mono hs)
-
 /-! ## Positions -/
 
 theorem take_append_mem {α : Type} {a b : List α} {k : Nat} {x : α} (h : x ∈ a.take k) :
@@ -196,15 +183,6 @@ theorem mem_of_getElem? {α : Type} {l : List α} {k : Nat} {x : α} (h : l[k]? 
 
 /-! ## The relations a rule reads with -/
 
-theorem forces_reads' {t : Thunk} {rt : List Place} {o : Outcome} (h : Forces M t rt o) :
-    rt = t.reads := by
-  cases h with
-  | ready => rfl
-  | pending _ => rfl
-
-theorem gets_mem {ps : List Place} {os : List Outcome} (_h : Gets M ps os) {σ : Place}
-    (hσ : σ ∈ ps) : σ ∈ ps := hσ
-
 theorem gets_index {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
     ∀ {k : Nat} {o : Outcome}, os[k]? = some o → ∃ p, ps[k]? = some p ∧ M p = some o := by
   induction h with
@@ -219,17 +197,6 @@ theorem gets_index {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
     | succ k =>
       simp only [List.getElem?_cons_succ] at h ⊢
       exact ih h
-
-theorem getJunction_sub {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ σ ∈ rs, σ ∈ ps := by
-  induction h with
-  | nil => simp
-  | hit _ _ => intro σ hσ; simp at hσ; simp [hσ]
-  | next _ _ _ ih =>
-    intro σ hσ
-    rcases List.mem_cons.mp hσ with rfl | hσ
-    · simp
-    · exact List.mem_cons_of_mem _ (ih σ hσ)
 
 theorem chooses_mem {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : List Place}
     {o : Outcome} (h : Chooses M Φ bs d rs o) :
@@ -256,30 +223,6 @@ theorem chooses_mem {Φ : Frame} {bs : List (Expr × Expr)} {d : Expr} {rs : Lis
     simp at hσ
     exact ⟨_, hσ, Or.inr ⟨_, List.mem_cons_self, Or.inl rfl⟩⟩
 
-theorem finds_mem {op : Expr} {Φ : Frame} {cond : Expr} {k0 : Nat} {ts : List Thunk}
-    {rs : List Place} {o : Outcome} (h : Finds c M op Φ cond k0 ts rs o) :
-    ∀ σ ∈ rs, (∃ i t, ts[i]? = some t ∧ σ = ⟨Φ.extend op t (k0 + i), cond⟩) ∨
-      ∃ t ∈ ts, σ ∈ t.reads := by
-  induction h with
-  | nil => simp
-  | isTrue _ hf =>
-    intro σ hσ
-    rcases List.mem_cons.mp hσ with rfl | hσ
-    · exact Or.inl ⟨0, _, rfl, by simp⟩
-    · rw [forces_reads' hf] at hσ
-      exact Or.inr ⟨_, List.mem_cons_self, hσ⟩
-  | isFalse _ _ ih =>
-    intro σ hσ
-    rcases List.mem_cons.mp hσ with rfl | hσ
-    · exact Or.inl ⟨0, _, rfl, by simp⟩
-    · rcases ih σ hσ with ⟨i, t, ht, rfl⟩ | ⟨t, ht, hr⟩
-      · exact Or.inl ⟨i + 1, t, by simpa using ht, by simp [Nat.add_assoc, Nat.add_comm 1 i]⟩
-      · exact Or.inr ⟨t, List.mem_cons_of_mem _ ht, hr⟩
-  | other _ _ =>
-    intro σ hσ
-    simp at hσ
-    exact Or.inl ⟨0, _, rfl, by simp [hσ]⟩
-
 theorem keys_via {ts : List Thunk} {rs : List Place} {os : List Outcome}
     (h : Keys c M ts rs os) :
     ∀ {k : Nat} {σ : Place}, rs[k]? = some σ → (∃ t ∈ ts, σ ∈ t.reads) ∨
@@ -291,7 +234,7 @@ theorem keys_via {ts : List Thunk} {rs : List Place} {os : List Outcome}
     intro k σ h
     rw [List.append_assoc] at h ⊢
     rcases split_append h with ⟨h1, -⟩ | ⟨k', h1, h2, h3⟩
-    · rw [forces_reads' hf] at h1
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hf] at h1
       exact Or.inl ⟨t, List.mem_cons_self, mem_of_getElem? h1⟩
     · rcases split_append h1 with ⟨h4, -⟩ | ⟨k'', h4, -, h6⟩
       · exact Or.inr ⟨t, List.mem_cons_self, rt, j, ps, hf, h2, hp, mem_of_getElem? h4⟩
@@ -303,7 +246,7 @@ theorem keys_via {ts : List Thunk} {rs : List Place} {os : List Outcome}
   | @none t rest o rt rr os hf hn hr ih =>
     intro k σ h
     rcases split_append h with ⟨h1, -⟩ | ⟨k', h1, -, h3⟩
-    · rw [forces_reads' hf] at h1
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hf] at h1
       exact Or.inl ⟨t, List.mem_cons_self, mem_of_getElem? h1⟩
     · rcases ih h1 with ⟨t', ht', hr'⟩ | ⟨t', ht', rt', j', ps', hf', hrt', hp', hσ'⟩
       · exact Or.inl ⟨t', List.mem_cons_of_mem _ ht', hr'⟩
@@ -345,7 +288,7 @@ theorem instanceAt_via {q : Key} {i : Instance} {rs : List Place} (h : InstanceA
           exact ⟨p, [.label l, .position (k0 + 1)], [], i, rs, by rw [hq]; simp, hi,
             fun r hr => h2 r (h4 r hr), .list hD hmm⟩
         | succ k'' => simp at h3
-    · rw [forces_reads' hf] at h1
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hf] at h1
       have hlp : (⟨i.frame l, m.expr⟩ : Place) ∈
           (rs ++ [(⟨i.frame l, m.expr⟩ : Place)] ++ rt).take k := h2 _ (by simp)
       exact ⟨p, [.label l, .position (k0 + 1)], [], i, rs, by rw [hq]; simp, hi,
@@ -490,15 +433,6 @@ theorem single_get {α : Type} {x σ : α} {k : Nat} (h : [x][k]? = some σ) : �
   | zero => simpa using h.symm
   | succ k => simp at h
 
-theorem elementPlaces_index {op e : Expr} {Φ : Frame} {ts : List Thunk} {σ : Place}
-    (h : σ ∈ elementPlaces op Φ ts e) :
-    ∃ i t, ts[i]? = some t ∧ σ = ⟨Φ.extend op t (i + 1), e⟩ := by
-  obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp h
-  unfold elementPlaces at hi
-  rw [List.getElem?_mapIdx] at hi
-  obtain ⟨t, ht, rfl⟩ := Option.map_eq_some_iff.mp hi
-  exact ⟨i, t, ht, rfl⟩
-
 theorem part_map {pre : List Place} {Φ : Frame} {e : Expr} {xs : List Expr} {σ : Place}
     (hσ : σ ∈ xs.map (fun x => (⟨Φ, x⟩ : Place))) (hx : ∀ x ∈ xs, x ∈ e.parts)
     (hb : e.bodyOp? = none) : ReadVia c M pre ⟨Φ, e⟩ σ := by
@@ -509,12 +443,6 @@ theorem part_list {pre : List Place} {Φ : Frame} {e : Expr} {xs : List Expr} {�
     {k : Nat} (hk : (xs.map (fun x => (⟨Φ, x⟩ : Place)))[k]? = some σ)
     (hx : ∀ x ∈ xs, x ∈ e.parts) (hb : e.bodyOp? = none) : ReadVia c M pre ⟨Φ, e⟩ σ :=
   part_map (List.mem_of_getElem? hk) hx hb
-
-/-- The list operand of a list operator, read first. -/
-theorem part_op {pre : List Place} {Φ : Frame} {e l : Expr}
-    (hx : l ∈ e.parts) (hb : ∀ l' b, e.bodyOp? = some (l', b) → l = l') :
-    ReadVia c M pre ⟨Φ, e⟩ ⟨Φ, l⟩ :=
-  .part hx hb
 
 /-- **The read of a step at the position `k` is read after the reads before it** (`ReadVia`, with
 `pre = rs.take k`). -/
@@ -533,7 +461,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     rw [single_get hk]
     exact ReadVia.name rfl hD hm
   | binder ht hF =>
-    rw [forces_reads' hF] at hk
+    rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hk
     exact .binder rfl ht (List.mem_of_getElem? hk)
   | project he hD hm _ =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
@@ -544,7 +472,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     rw [single_get hk]
     exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
   | givenBound hb hF =>
-    rw [forces_reads' hF] at hk
+    rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hk
     exact .arg rfl hb (List.mem_of_getElem? hk)
   | givenSupplied hb hD hm hr hR => exact .supplied rfl hb hD hm hr (readsSup_via hR hk)
   | givenFallback _ _ _ =>
@@ -598,10 +526,10 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
     · exact part_map hσ (fun x hx => by simp [Expr.parts, hx]) rfl
   | and hJ _ =>
-    exact part_map (getJunction_sub hJ _ (List.mem_of_getElem? hk))
+    exact part_map (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ _ (List.mem_of_getElem? hk))
       (fun x hx => by simpa [Expr.parts] using hx) rfl
   | or hJ _ =>
-    exact part_map (getJunction_sub hJ _ (List.mem_of_getElem? hk))
+    exact part_map (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ _ (List.mem_of_getElem? hk))
       (fun x hx => by simpa [Expr.parts] using hx) rfl
   | choose hC =>
     obtain ⟨x, rfl, hx⟩ := chooses_mem hC _ (List.mem_of_getElem? hk)
@@ -621,7 +549,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | filter hl hv _ _ =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · obtain ⟨i, t, ht, rfl⟩ := elementPlaces_index (List.mem_of_getElem? h1)
+    · obtain ⟨i, t, ht, rfl⟩ := Lemma.Ir.QuerySimStepList.mem_elementPlaces (List.mem_of_getElem? h1)
       exact .elem rfl hp hl hv ht
   | filterNone _ _ =>
     rw [single_get hk]
@@ -629,7 +557,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | sort hl hv _ _ =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · obtain ⟨i, t, ht, rfl⟩ := elementPlaces_index (List.mem_of_getElem? h1)
+    · obtain ⟨i, t, ht, rfl⟩ := Lemma.Ir.QuerySimStepList.mem_elementPlaces (List.mem_of_getElem? h1)
       exact .elem rfl hp hl hv ht
   | sortNone _ _ =>
     rw [single_get hk]
@@ -637,7 +565,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | find hl hv hF =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · rcases finds_mem hF _ (List.mem_of_getElem? h1) with ⟨i, t, ht, rfl⟩ | ⟨t, ht, hσ⟩
+    · rcases Lemma.Ir.QueryDepthW.Rank.finB_finds_mem hF _ (List.mem_of_getElem? h1) with ⟨i, t, ht, rfl⟩ | ⟨t, ht, hσ⟩
       · rw [Nat.add_comm 1 i]
         exact .elem rfl hp hl hv ht
       · exact .pick (Or.inr (Or.inr (Or.inl ⟨_, rfl⟩))) hp hl hv ht hσ
@@ -648,7 +576,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
     · obtain ⟨i, t, ht, rfl⟩ :=
-        elementPlaces_index (getJunction_sub hJ _ (List.mem_of_getElem? h1))
+        Lemma.Ir.QuerySimStepList.mem_elementPlaces (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ _ (List.mem_of_getElem? h1))
       exact .elem rfl hp hl hv ht
   | anyNone _ _ =>
     rw [single_get hk]
@@ -657,7 +585,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
     · obtain ⟨i, t, ht, rfl⟩ :=
-        elementPlaces_index (getJunction_sub hJ _ (List.mem_of_getElem? h1))
+        Lemma.Ir.QuerySimStepList.mem_elementPlaces (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hJ _ (List.mem_of_getElem? h1))
       exact .elem rfl hp hl hv ht
   | allNone _ _ =>
     rw [single_get hk]
@@ -665,7 +593,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | sum hl hv _ _ =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · obtain ⟨i, t, ht, rfl⟩ := elementPlaces_index (List.mem_of_getElem? h1)
+    · obtain ⟨i, t, ht, rfl⟩ := Lemma.Ir.QuerySimStepList.mem_elementPlaces (List.mem_of_getElem? h1)
       exact .elem rfl hp hl hv ht
   | sumNone _ _ =>
     rw [single_get hk]
@@ -673,7 +601,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | product hl hv _ _ =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · obtain ⟨i, t, ht, rfl⟩ := elementPlaces_index (List.mem_of_getElem? h1)
+    · obtain ⟨i, t, ht, rfl⟩ := Lemma.Ir.QuerySimStepList.mem_elementPlaces (List.mem_of_getElem? h1)
       exact .elem rfl hp hl hv ht
   | productNone _ _ =>
     rw [single_get hk]
@@ -681,7 +609,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | first hl hv hF =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · rw [forces_reads' hF] at h1
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at h1
       exact .pick (Or.inl rfl) hp hl hv List.mem_cons_self (List.mem_of_getElem? h1)
   | firstEmpty _ _ =>
     rw [single_get hk]
@@ -692,7 +620,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | last hl hv ht hF =>
     rcases split_cons hk with ⟨rfl, rfl⟩ | ⟨k', h1, hp, -⟩
     · exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-    · rw [forces_reads' hF] at h1
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at h1
       exact .pick (Or.inr (Or.inl rfl)) hp hl hv (List.mem_of_getLast? ht)
         (List.mem_of_getElem? h1)
   | lastEmpty _ _ =>
@@ -719,83 +647,6 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
   | indexNone _ _ =>
     rw [single_get hk]
     exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-
-/-! ## The prefix form of `step_hold` -/
-
-section Hold
-
-open FramesSitedProof Ren
-
-variable {C : Check}
-
-theorem reads_hold {t : Thunk} {σ : Place} (ht : HoldT C t) (hσ : σ ∈ t.reads) :
-    HoldF C σ.frame := by
-  cases t with
-  | ready v => simp [Thunk.reads] at hσ
-  | pending e Ψ =>
-    simp only [Thunk.reads, List.mem_singleton] at hσ
-    subst hσ
-    cases ht with
-    | pending hf => exact hf
-
-theorem instNext_hold {pre : List Place} {i : Instance} {s : Key} {σ : Place}
-    (hM : ∀ r ∈ pre, HoldF C r.frame → ∀ o, M r = some o → HoldO C o) (hi : HoldI C i)
-    (h : InstNext c M pre i s σ) : HoldF C σ.frame := by
-  cases h with
-  | app _ => exact hi.frameOf _
-  | list _ _ => exact hi.frame _
-  | row _ _ hp hm ht hσ =>
-    exact reads_hold (HoldV.list_inv (hM _ hp (hi.frame _) _ hm) _ (List.mem_of_getElem? ht)) hσ
-
-theorem instanceAt_hold_pre {pre : List Place} {q : Key} {i : Instance} {rsI : List Place}
-    (hroot : C.inst (.mk c.prog.root [] []))
-    (hM : ∀ r ∈ pre, HoldF C r.frame → ∀ o, M r = some o → HoldO C o)
-    (h : InstanceAt c M q i rsI) (hrs : ∀ r ∈ rsI, r ∈ pre) : HoldI C i :=
-  (instanceAt_sit (sound_restrict hM) hroot (h.congr (eqOn_restrict_sub hrs))).1
-
-/-- **The prefix form of `step_hold`**: a read after `pre` is in a frame that satisfies `C` when
-the frame of `π` does, the root satisfies `C.inst`, the outcomes of `pre` in frames that satisfy
-`C` satisfy it, and `C.bind` holds of the elements of the lists that `π` reads in its frame in
-`pre`. -/
-theorem readVia_hold {pre : List Place} {π σ : Place} (hroot : C.inst (.mk c.prog.root [] []))
-    (hbind : ∀ l v ts, (⟨π.frame, l⟩ : Place) ∈ pre → M ⟨π.frame, l⟩ = some (.val v) →
-      v.asList? = some ts → ∀ t ∈ ts, C.bind π.frame.instance t)
-    (hM : ∀ r ∈ pre, HoldF C r.frame → ∀ o, M r = some o → HoldO C o)
-    (hF : HoldF C π.frame) (h : ReadVia c M pre π σ) : HoldF C σ.frame := by
-  cases h with
-  | part _ _ => exact hF
-  | size _ _ _ _ => exact hF
-  | «name» _ _ _ => exact hF.instance'.frame _
-  | binder _ ht hσ => exact reads_hold (hF.binder ht) hσ
-  | arg _ hb hσ => exact reads_hold (hF.instance'.argument hb) hσ
-  | member _ hp hj _ _ => exact (HoldV.inst_inv (hM _ hp hF _ hj)).frame _
-  | elem _ hp hl hv ht =>
-    have hmem := List.mem_of_getElem? ht
-    exact HoldF.extend hF (HoldV.asList_inv (hM _ hp hF _ hl) hv _ hmem)
-      (hbind _ _ _ hp hl hv _ hmem) _
-  | pick _ hp hl hv ht hσ => exact reads_hold (HoldV.asList_inv (hM _ hp hF _ hl) hv _ ht) hσ
-  | keyPlace _ hp hl hv ht hj hrt hk hσ =>
-    have hT := HoldV.asList_inv (hM _ hp hF _ hl) hv _ ht
-    have hJ := HoldV.inst_inv
-      (forces_sit (sound_restrict hM) (hj.congr (eqOn_restrict_sub hrt)) hT).1
-    exact keyPlaces_sit hJ hk _ hσ
-  | unitSize _ _ hp hj => exact (HoldV.inst_inv (hM _ hp hF _ hj)).sizeFrame
-  | supplied _ _ _ _ _ hv =>
-    cases hv with
-    | next _ _ hi hrs hn => exact instNext_hold hM (instanceAt_hold_pre hroot hM hi hrs) hn
-    | size _ hi hrs => exact (instanceAt_hold_pre hroot hM hi hrs).sizeFrame
-
-/-- **The prefix form of `step_hold`, at a position of a step**: the read `rs[k]` is in a frame
-that satisfies `C` when the outcomes of the reads before it do. -/
-theorem step_hold_prefix {π : Place} {rs : List Place} {o : Outcome} {k : Nat} {σ : Place}
-    (hroot : C.inst (.mk c.prog.root [] []))
-    (hbind : ∀ l v ts, (⟨π.frame, l⟩ : Place) ∈ rs.take k → M ⟨π.frame, l⟩ = some (.val v) →
-      v.asList? = some ts → ∀ t ∈ ts, C.bind π.frame.instance t)
-    (hM : ∀ r ∈ rs.take k, HoldF C r.frame → ∀ o', M r = some o' → HoldO C o')
-    (hF : HoldF C π.frame) (h : Step c M π rs o) (hk : rs[k]? = some σ) : HoldF C σ.frame :=
-  readVia_hold hroot hbind hM hF (step_readVia h hk)
-
-end Hold
 
 end StepPrefix
 

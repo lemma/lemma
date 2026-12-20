@@ -44,12 +44,12 @@ theorem frame_cell_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     ∃ c d, heap.cells.val[f]? = some c ∧ eval.heap.view heap c = ok d ∧
       FrameDraftRep nodes heap d Φ ∧ ∀ x ∈ draftParts d, x < heap.cells.val.length := by
   obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[f]? = some c :=
-    ⟨_, List.getElem?_eq_getElem (frame_lt h)⟩
+    ⟨_, List.getElem?_eq_getElem (Lemma.Link.FrameRep.lt h)⟩
   obtain ⟨d, hv⟩ := hwf.inv.index.view hc
   refine ⟨c, d, hc, hv, (frameRep_iff_view hc hv).mp h, fun x hx => ?_⟩
   rw [← cellParts_view hv] at hx
   have := hwf.inv.below f c hc x hx
-  have := frame_lt h
+  have := Lemma.Link.FrameRep.lt h
   omega
 
 /-- `frame_extend` when the heap has the frame that it makes: the heap is unchanged. -/
@@ -93,9 +93,9 @@ theorem frame_extend_found {nodes : List ir.program.Node} (heap : eval.heap.Heap
     intro x hx
     simp only [d, draftParts, List.mem_cons, List.not_mem_nil, or_false] at hx
     rcases hx with rfl | rfl | rfl
-    · exact instance_lt hI
-    · exact thunk_lt ht
-    · exact frame_lt hΦ
+    · exact Lemma.Link.InstanceRep.lt hI
+    · exact Lemma.Link.ThunkRep.lt ht
+    · exact Lemma.Link.FrameRep.lt hΦ
   have hmem : ∃ (j : Nat) (c : eval.heap.Cell), heap.cells.val[j]? = some c ∧
       eval.heap.view heap c = ok d := by
     obtain ⟨f0, hf0⟩ := hex

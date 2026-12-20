@@ -9,6 +9,7 @@ public import Proofs.Steps.KeyedBasics
 public import Proofs.PrimitiveSound
 public import Proofs.TypeSound.F_Fold
 public import Proofs.F1.PrimOut
+public import Proofs.CommonRust
 
 /-! `fold_out`, `sum_out` and `product_out` of `engine/src/core/eval/lists.rs` against
 `Ir.foldOut`, `Ir.sumOut` and `Ir.productOut`. The fold keeps what each step makes as an operand
@@ -54,10 +55,6 @@ theorem lb_primOut_ofElem {c : Ctx} {Φ : Frame} {op : Op} {T : Elem} {a x v : V
     exact hok _ rfl
   | error cause =>
     simp [Ctx.raise] at h
-
-theorem lb_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
-  step*
 
 theorem lb_foldOut_ok {c : Ctx} {Φ : Frame} {op : Op} {a x v : Value} {rest : List Value}
     (h : op.apply c.δ [a, x] = some (.ok v)) :
@@ -235,7 +232,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         subst hbk
         simp only
         step as ⟨xj, hxj'⟩
-        step with lb_two_ids acc xj as ⟨v2, hv2⟩
+        step with Lemma.Link.s1_two_ids acc xj as ⟨v2, hv2⟩
         have hvs2 : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref v2)
             [bk, xs[j.val]] := by
           rw [ValuesRep, deref_val, hv2]
@@ -273,7 +270,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 rw [hδ, hopE]; exact hR
               simp only
               step as ⟨xj2, hxj2⟩
-              step with lb_two_ids acc xj2 as ⟨v3, hv3⟩
+              step with Lemma.Link.s1_two_ids acc xj2 as ⟨v3, hv3⟩
               have hvs3 : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref v3)
                   [bk, xs[j.val]] := by
                 rw [ValuesRep, deref_val, hv3]
@@ -284,7 +281,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               have hroom2 : heap1.cells.val.length + 4 ≤ Usize.max := by
                 have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
-                (hg.2.2.2 hsm) (frameMono hg.1 hΦ) hrq (F1.cause_req_small _ (by
+                (hg.2.2.2 hsm) (Lemma.Link.HeapSpec.heapExtends_frame hg.1 hΦ) hrq (F1.cause_req_small _ (by
                   have : 4294967295 ≤ Usize.max := by scalar_tac
                   simp; omega))
                 as ⟨o, heap2, h2e, h2w, h2l, h2s, h2o⟩
@@ -343,12 +340,12 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               simp only at hg1 hrv
               simp only [hvo, bind_ok]
               step as ⟨xj2, hxj2⟩
-              step with lb_two_ids a2 xj2 as ⟨v3, hv3⟩
+              step with Lemma.Link.s1_two_ids a2 xj2 as ⟨v3, hv3⟩
               have hvs3 : ValuesRep ctx.program.exprs.nodes.val heap1 (alloc.vec.Vec.deref v3)
                   [m.toValue, xs[j.val]] := by
                 rw [ValuesRep, deref_val, hv3]
                 exact .cons (by simpa using hrv)
-                  (.cons (by rw [hxj2]; simpa using repMono hg1.1 hxj) .nil)
+                  (.cons (by rw [hxj2]; simpa using Lemma.Link.HeapSpec.heapExtends_value hg1.1 hxj) .nil)
               have hroom1' : heap1.cells.val.length + 2 ≤ Usize.max := by
                 have := hg1.2.2.1; omega
               step with F1.cause_requirement_spec hg1.2.1 hroom1' op (alloc.vec.Vec.deref v3)
@@ -357,7 +354,7 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               have hroom2 : heap2.cells.val.length + 4 ≤ Usize.max := by
                 have := hg1.2.2.1; have := hg.2.2.1; omega
               step with s1_raise hpre.1 hpre.2.2.2.2.2 rfl hg.2.1 hpre.2.1.1 hroom2
-                (hg.2.2.2 (hg1.2.2.2 hsm)) (frameMono hg.1 (frameMono hg1.1 hΦ)) hrq
+                (hg.2.2.2 (hg1.2.2.2 hsm)) (Lemma.Link.HeapSpec.heapExtends_frame hg.1 (Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ)) hrq
                 (F1.cause_req_small _ (by
                   have : 4294967295 ≤ Usize.max := by scalar_tac
                   simp; omega)) as ⟨o, heap3, h3e, h3w, h3l, h3s, h3o⟩
@@ -401,23 +398,6 @@ theorem lb_fold_loop_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         exact .val hrv
   · exact ⟨hk, hmk, ak, hm, hakT, rfl⟩
 
-theorem lb_fold_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 16 < Usize.max)
-    (frame : Usize) (Φ : Frame) (op : ir.syntax.Op) (vs : Slice Usize)
-    (xs : List Value) (T : Elem) (hside : FoldSide (opIr op) T xs)
-    (dims : ∀ x : Value, x.OfElem T → F1.DimensionRoom x)
-    (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
-    (acc : Usize) (a : Value) (hacc : ValueRep ctx.program.exprs.nodes.val heap acc.val a)
-    (made : Option primitives.Operand) (k : Usize) (ak : Value) (hk : k.val ≤ vs.val.length)
-    (hmk : made.isSome → 1 ≤ k.val) (hm : MadeRep a made ak) (hakT : ak.OfElem T) :
-    eval.lists.fold_out_loop ctx.program ctx.annotations ctx.tables ctx.request heap frame op acc
-      vs made k ⦃ r =>
-      Grew ctx.program.exprs.nodes.val heap r.2 (4 * vs.val.length) ∧
-      OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1
-        (foldOut c Φ (opIr op) ak (xs.drop k.val)) ⦄ :=
-  spec_mono (lb_fold_loop_history hpre hroom frame Φ op vs xs T hside dims hΦ hvs acc a hacc made k ak hk hmk hm hakT) (fun _ facts => facts.2)
-
 theorem lb_sum_out_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hpre : PurePre ctx heap c) (hroom : heap.cells.val.length + 18 ≤ Usize.max)
     (frame : Usize) (Φ : Frame) (ty : ir.syntax.Elem) (T : Elem) (vs : Slice Usize)
@@ -460,9 +440,9 @@ theorem lb_sum_out_history {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     have hroom1 : heap1.cells.val.length + 16 < Usize.max := by
       have h1 : heap1.cells.val.length ≤ heap.cells.val.length + 1 := hg.2.2.1
       omega
-    have hΦ1 := frameMono hg.1 hΦ
+    have hΦ1 := Lemma.Link.HeapSpec.heapExtends_frame hg.1 hΦ
     have hvs1 : ValuesRep ctx.program.exprs.nodes.val heap1 vs xs :=
-      List.Forall₂.imp (fun _ _ h => repMono hg.1 h) hvs
+      List.Forall₂.imp (fun _ _ h => Lemma.Link.HeapSpec.heapExtends_value hg.1 h) hvs
     unfold eval.lists.fold_out
     apply spec_mono (lb_fold_loop_history hpre1 hroom1 frame Φ .Add vs xs T
       (by simpa [opIr] using hside) dims hΦ1 hvs1 z x0 hzr none 0#usize x0 (by simp) (by simp) rfl

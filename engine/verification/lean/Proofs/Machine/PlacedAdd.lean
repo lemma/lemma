@@ -249,12 +249,12 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
         have : k.val < n.val := by omega
         exact this
       simp only [hkl, ite_true]
-      have hv1 := repMono hext1 hv
+      have hv1 := Lemma.Link.HeapSpec.heapExtends_value hext1 hv
       step with element_spec h1 v k w ts hw1 (by omega) hv1 hts hlt as ⟨t, h2, hg2, ht2⟩
       step as ⟨k1, hk1⟩
       have hext2 := hg2.1
       have hl2 : h2.cells.val.length ≤ h1.cells.val.length + 2 := hg2.2.2.1
-      have hΦ2 := frameMono (HeapSpec.heapExtends_trans hext1 hext2) hΦ
+      have hΦ2 := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hext1 hext2) hΦ
       have hk1n : WordRep k1 (k.val + 1) := hk1 ▸ WordRep.of_val k1
       step with frame_extend_spec h2 frame op t k1 Φ e ts[k.val] (k.val + 1) hg2.2.1 hn (by omega)
         hΦ2 hop ht2 hk1n as ⟨f, h3, hg3, hf3⟩

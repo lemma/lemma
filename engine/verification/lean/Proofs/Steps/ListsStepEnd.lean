@@ -57,10 +57,6 @@ def endForce (heap2 : eval.heap.Heap) (memo : eval.outcome.Memo) (t : Usize)
     ok (eval.outcome.Stepped.Done reads1 o, heap2)
   | eval.reads.Forced.Need q => ok (eval.outcome.Stepped.Need q 0#usize, heap2)
 
-theorem forces_len_le {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
-    (h : Forces M T rt o) : rt.length ≤ 1 := by
-  cases h <;> simp
-
 theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eval.heap.Heap}
     {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
     (hE2 : StepEnvCore ctx heap2 c memo es)
@@ -90,7 +86,7 @@ theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eva
     obtain ⟨rs', o', hdr, hfor⟩ := hgot rt o hgr
     have hrt : rt.val.length ≤ 1 := by
       have := hdr.1.length_eq
-      have := forces_len_le hfor
+      have := Lemma.Ir.Forces.length_le hfor
       omega
     step with hloop reads rt hreads hrt as ⟨reads1, hreads1⟩
     refine ⟨rs', o', hfor, ?_⟩
@@ -175,7 +171,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
       | none => rw [hm] at hmatch; exact hmatch
       | some om => rw [hm] at hmatch; cases om <;> exact hmatch.elim
     | Pass p o =>
-      step with one_read_spec p as ⟨v, hv⟩
+      step with lb_one_read p as ⟨v, hv⟩
       refine ⟨hg0, ?_⟩
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none => rw [hm] at hmatch; exact hmatch.elim
@@ -195,7 +191,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
         | val x =>
           rw [hm] at hmatch
           obtain ⟨hpp, hvx, ts', hx', hn, hlts⟩ := hmatch
-          step with one_read_spec p as ⟨reads, hreads⟩
+          step with lb_one_read p as ⟨reads, hreads⟩
           have hreads' : reads.val = [p] := hreads
           have hlen2 : heap1.cells.val.length + 3 < Usize.max := by have := hroom.slack; omega
           have hcap : ∀ rt : alloc.vec.Vec eval.outcome.Place, rt.val.length ≤ 1 →
@@ -214,7 +210,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
             simp only [Std.bind_ok]
             refine (spec_ok _).mpr ⟨⟨hext2, hw2, by omega, fun _ => hcs2⟩, ts', hx',
               fun _ => ⟨reads, o2, rfl, ?_⟩, fun t ht => ?_⟩
-            · exact ⟨by rw [hreads']; exact .cons (placeMono hext2 hpp) .nil, hor⟩
+            · exact ⟨by rw [hreads']; exact .cons (Lemma.Link.HeapSpec.heapExtends_place hext2 hpp) .nil, hor⟩
             · subst hts'; simp [pickEnd] at ht
           · have hne : ts' ≠ [] := by
               intro h
@@ -230,8 +226,8 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               have hidx : i.val = ts'.length - 1 := by omega
               step with element_spec heap1 v i x ts' hwf (by omega) hvx hx' (by omega) as
                 ⟨t, heap2, hg2, hT⟩
-              have hE2 := gv_stepEnv_ext hE.core hg2.1 hg2.2.1
-              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (placeMono hg2.1 hpp)
+              have hE2 := Lemma.Link.ga_stepEnv_ext hE.core hg2.1 hg2.2.1
+              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (Lemma.Link.HeapSpec.heapExtends_place hg2.1 hpp)
                 eval.steps_lists.step_end_loop1
                 (fun rd rt hrd hrt => step_end_loop1_spec rd rt [p] (hcap rt hrt) hrd)
               refine spec_mono hEF ?_
@@ -244,8 +240,8 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               simp only [↓reduceIte]
               step with element_spec heap1 v 0#usize x ts' hwf (by omega) hvx hx' (by simpa using hlpos) as
                 ⟨t, heap2, hg2, hT⟩
-              have hE2 := gv_stepEnv_ext hE.core hg2.1 hg2.2.1
-              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (placeMono hg2.1 hpp)
+              have hE2 := Lemma.Link.ga_stepEnv_ext hE.core hg2.1 hg2.2.1
+              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (Lemma.Link.HeapSpec.heapExtends_place hg2.1 hpp)
                 eval.steps_lists.step_end_loop0
                 (fun rd rt hrd hrt => step_end_loop0_spec rd rt [p] (hcap rt hrt) hrd)
               refine spec_mono hEF ?_
@@ -346,35 +342,6 @@ theorem pickEnd_some (first : Bool) (ts : List Ir.Thunk) (h : ts ≠ []) :
     · exact ⟨_, by simp only [pickEnd, Bool.false_eq_true, ↓reduceIte]; exact List.getLast?_eq_some_getLast (by simp)⟩
     · exact ⟨a, by simp [pickEnd]⟩
 
-
-/-- The generated first/last step adds at most three cells for any successful result,
-including a forwarded list of arbitrary admissible length. -/
-theorem end_cells (hF : Helper.force) (hR : GvRaise) {ctx : eval.context.Ctx}
-    {heap heap' : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo}
-    {es : List Entry} {place : eval.outcome.Place} {Φ : Frame} {x : Expr} (first : Bool)
-    (hE : StepEnv ctx heap c memo es)
-    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ, endExpr first x⟩)
-    {s : eval.outcome.Stepped} (hs : eval.steps.step ctx heap memo place 0#usize = .ok (s, heap')) :
-    heap'.cells.val.length ≤ heap.cells.val.length + 3 := by
-  have hop := hpl.2
-  simp only at hop
-  obtain ⟨a, hle, hRe⟩ : ∃ a, ExprRep ctx.program.exprs.nodes.val a.val x ∧
-      eval.steps.step ctx heap memo place 0#usize = eval.steps_lists.step_end ctx heap memo place a first := by
-    cases first
-    · simp only [endExpr, Bool.false_eq_true, ↓reduceIte] at hop
-      cases hop
-      rename_i a hn hx
-      exact ⟨a, hx, step_eq_last hn⟩
-    · simp only [endExpr, ↓reduceIte] at hop
-      cases hop
-      rename_i a hn hx
-      exact ⟨a, hx, step_eq_first hn⟩
-  rw [hRe] at hs
-  rcases step_end_char hF hR hE place a first Φ x hpl.1 hle (listRoom_of_env hE) with
-    ⟨_, -, -, err, he⟩ | hspec
-  · rw [he] at hs; simp at hs
-  · rw [hs] at hspec
-    exact ((spec_ok _).mp hspec).1.2.2.1
 
 theorem stepAt_firstLast (hF : Helper.force) (hR : GvRaise) : StepRefines.firstLast := by
   apply stepAt_of_body

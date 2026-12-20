@@ -22,7 +22,7 @@ variable {C : Check}
 theorem strict_sit {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (h : strict os f = some o) (hos : ∀ x ∈ os, HoldO C x)
     (hf : ∀ vs, (∀ v ∈ vs, HoldV C v) → f vs = some o → HoldO C o) : HoldO C o := by
-  rcases strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
+  rcases Lemma.Ir.FSeek.strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
   · trivial
   · exact hf vs (fun v hv => hos _ ((mapM_value hm).2 v hv)) hfv
 
@@ -30,12 +30,9 @@ theorem strict_sit {os : List Outcome} {f : List Value → Option Outcome} {o : 
 outcomes it reads. -/
 theorem strict_triv {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
     (h : strict os f = some o) (hf : ∀ vs, f vs = some o → HoldO C o) : HoldO C o := by
-  rcases strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, _, hfv⟩
+  rcases Lemma.Ir.FSeek.strict_cases h with ⟨S, h', rfl⟩ | ⟨vs, _, hfv⟩
   · trivial
   · exact hf vs hfv
-
-theorem needed_sit {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    HoldO C o := HoldO.of_violationOf h
 
 theorem junction_sit {b : Bool} {os : List Outcome} {o : Outcome}
     (h : junction b os = some o) : HoldO C o := by

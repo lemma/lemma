@@ -127,18 +127,18 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
     sizePlaces_rel (hU1.imp hIR)
   have hU2 := (gets_pairs (g := g) (rs := rs) hs hBB
     (fun p hp => List.mem_append_right _ hp)).imp hpair
-  have hU := forall₂_append hU1 hU2
+  have hU := Lemma.Ir.QuerySimStepList.forall₂_append hU1 hU2
   have hgA : Gets (fun r => some (g r)) (es.map fun e => ⟨Ψ, e⟩) os' := by
     rw [← hos']; exact gets_total g _
   have hgB := gets_total g (sizePlaces names os')
   have hne' : ∀ r ∈ (es.map fun e => (⟨Ψ, e⟩ : Place)) ++ sizePlaces names os', ∃ o, S r o := by
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
-    · obtain ⟨p, hp, hP⟩ := forall₂_mem_right hAA hr
-      obtain ⟨o, hM⟩ := gets_some hg p hp
+    · obtain ⟨p, hp, hP⟩ := Lemma.Ir.FFold.forall₂_right_mem hAA hr
+      obtain ⟨o, hM⟩ := Lemma.Ir.gets_defd hg p hp
       exact ⟨o, p, List.mem_append_left _ hp, hP, hM⟩
-    · obtain ⟨p, hp, hP⟩ := forall₂_mem_right hBB hr
-      obtain ⟨o, hM⟩ := gets_some hs p hp
+    · obtain ⟨p, hp, hP⟩ := Lemma.Ir.FFold.forall₂_right_mem hBB hr
+      obtain ⟨o, hM⟩ := Lemma.Ir.gets_defd hs p hp
       exact ⟨o, p, List.mem_append_right _ hp, hP, hM⟩
   have hr' : ∀ r ∈ (es.map fun e => (⟨Ψ, e⟩ : Place)) ++ sizePlaces names os', ∀ y,
       (fun r => some (g r)) r = some y → MayOut w₂ r y := by
@@ -156,13 +156,13 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
   have hmain : ∃ o'', strict (os' ++ (sizePlaces names os').map g) F' = some o'' ∧
       (ORel w₂ o o'' ∨ (o''.HasPresent ∧ ∀ v, o = .val v → v.Rigid)) := by
     by_cases hG : (os ++ osS).all Outcome.IsVal = true
-    · obtain ⟨vs, hvs⟩ := all_val_mapM hG
+    · obtain ⟨vs, hvs⟩ := Lemma.Ir.all_isVal hG
       have hFo : F vs = some o := by
         unfold strict at ho
         simpa [hG, hvs] using ho
-      have heq := mapM_value hvs
+      have heq := Lemma.Ir.mapM_value_eq hvs
       obtain ⟨qs, hqs, hql⟩ := hF vs hFo
-      have hos_len : os.length = es.length := by rw [ListKeysProof.gets_length hg]; simp
+      have hos_len : os.length = es.length := by rw [Lemma.Ir.Gets.length_eq hg]; simp
       have hosS : osS = (vs.drop es.length).map Outcome.val := by
         have h := congrArg (List.drop os.length) heq
         simp at h
@@ -174,7 +174,7 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
         cases he
         exact numOf_rigid (mapM_isSome (f := numOf) (by rw [hqs]; rfl) _ hu)
       have hBlen : (sizePlaces names os).length = names.length := by
-        rw [← ListKeysProof.gets_length hs, hosS, List.length_map, ← mapM_length hqs, hql]
+        rw [← Lemma.Ir.Gets.length_eq hs, hosS, List.length_map, ← Lemma.Ir.FKeyed.mapM_length hqs, hql]
       have hinsts := sizePlaces_all (by rw [hlen, hos_len]) hBlen
       have hp2 : List.Forall₂ (fun a b => ORel w₂ a b ∨ b.HasPresent) (os ++ osS)
           (os' ++ (sizePlaces names os').map g) := by
@@ -208,9 +208,9 @@ theorem unit_case {w₁ w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {es 
     · exact Covered.free ⟨o'', hm, hp⟩ hv
   · intro r hr
     rcases List.mem_append.mp hr with hr | hr
-    · obtain ⟨r', hrm, hP⟩ := forall₂_mem_left hAA hr
+    · obtain ⟨r', hrm, hP⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hAA hr
       exact ⟨r', hP, MayRead'.step hAst hr' (List.mem_append_left _ hrm)⟩
-    · obtain ⟨r', hrm, hP⟩ := forall₂_mem_left hBB hr
+    · obtain ⟨r', hrm, hP⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hBB hr
       exact ⟨r', hP, MayRead'.step hAst hr' (List.mem_append_right _ hrm)⟩
 
 end QuerySimStepStrict
@@ -238,7 +238,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.prim hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl - - ⟨y, hy, u, o₁, hM, hu, -⟩
-    obtain ⟨vs, rfl, hf⟩ := strict_val ho
+    obtain ⟨vs, rfl, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     have hne : Op.apply w₁.ctx.δ op vs ≠ none := by
       intro hn
       simp [primOut, hn] at hf
@@ -253,7 +253,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.range hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     rcases vs with _ | ⟨a, _ | ⟨b, _ | _⟩⟩ <;> simp [rangeOut] at hf
     subst hf
     have hv2 := gets_vals (Φ := Φ) (xs := [lo, hi]) (by rw [← hvs]; exact hgets)
@@ -273,7 +273,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.lower hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     rcases vs with _ | ⟨u, _ | _⟩
     · simp [endOut] at hf
     · cases u with
@@ -296,7 +296,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.upper hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     rcases vs with _ | ⟨u, _ | _⟩
     · simp [endOut] at hf
     · cases u with
@@ -319,7 +319,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.member hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp - -
-    obtain ⟨vs, -, hf⟩ := strict_val ho
+    obtain ⟨vs, -, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     exact Covered.free hp (fun v' hv' => by cases hv'; exact memberOut_scalar hf)
   | @violate _ g es ty os o hgets ho =>
     refine strict_case (x := .violate g es ty) (xs := es)
@@ -332,7 +332,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.violate hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl
-    obtain ⟨vs, -, hf⟩ := strict_val ho
+    obtain ⟨vs, -, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     simp [Ctx.raise] at hf
   | @append _ a b os o hgets ho =>
     refine strict_case (x := .append a b) (xs := [a, b])
@@ -341,8 +341,8 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.append hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp hrd -
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
-    obtain ⟨va, vb, xa, xb, rfl, ha, hb, rfl⟩ := appendOut_inv hf
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
+    obtain ⟨va, vb, xa, xb, rfl, ha, hb, rfl⟩ := Lemma.Ir.QueryDepthW.Rank.finA_appendOut hf
     have hv2 := gets_vals (Φ := Φ) (xs := [a, b]) (by rw [← hvs]; exact hgets)
     cases hv2 with
     | cons hMa hr =>
@@ -361,7 +361,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.top hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl hp hrd -
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     obtain ⟨vl, q, ts, k, rfl, hl, rfl⟩ := topOut_inv hf
     have hv2 := gets_vals (Φ := Φ) (xs := [l, n]) (by rw [← hvs]; exact hgets)
     cases hv2 with
@@ -376,7 +376,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun hg' hs hor => AStep.step (Step.lookup hg' hs) (by rintro ⟨k, hk, -⟩; cases hk)
         (p3_noChange rfl)) ?_ hΦ
     rintro v rfl - - ⟨y, hy, u, o₁, hM, hu, hmo, hp₁⟩
-    obtain ⟨vs, hvs, hf⟩ := strict_val ho
+    obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.BoundProof.strict_val ho
     obtain ⟨rows, kvs, r, key, rfl, rfl, hmem, hks⟩ := lookupOut_inv hf
     have hv2 := gets_vals (Φ := Φ) (xs := t :: ks) (by rw [← hvs]; exact hgets)
     cases hv2 with
@@ -385,7 +385,7 @@ theorem step_sim_strict {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         rcases List.mem_cons.mp hy with h | h
         · exact h
         · exfalso
-          obtain ⟨u', hu', hMu⟩ := forall₂_mem_left hks2 h
+          obtain ⟨u', hu', hMu⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hks2 h
           rw [hMu] at hM
           cases hM
           exact hu.1 (hks _ hu')

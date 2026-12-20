@@ -9,7 +9,7 @@ stand for the Lean data and are well formed, the Rust function returns `ok` (it 
 panic), and what it returns stands for what the law says, or it is a stop (`Stop`) for the indices
 of the machine: a stop is only for work that asks more indices than the machine has, and work that
 asks no more returns (`StopFor`). The work is a number of the call alone (`Works`); the work that
-the Rust does is `rustWorks` (`Answering.lean`).
+the Rust does is `rustWorks` (`Proofs/Theorems.lean`).
 
 An allocation of the Rust that the host refuses aborts the process. The extraction has no such
 event: a `Vec` of the model grows to `usize::MAX` items. The statements are of runs whose
@@ -77,18 +77,18 @@ def EncodePlan : Prop :=
 /-- A cell of a heap of `n` cells is small: a list has no more items than a step can index (a 64th
 of the indices, `outcome_room`), and a table no more rows, and its values are within an eighth of the
 indices (`place_room`); a dimension has at most 4,294,967,296 measures (distinct, each a
-name); an instance has at most `partRoom` arguments (those of an application of the program); a list of
+name); an instance has at most `partRoom` arguments (those of an application of the program, `machine::rule_room`); a list of
 ids of a requirement is within an eighth of the indices (the operands of a primitive or of a
 `violate`, or the key of a row of a table); a subject has at most `n` enclosing elements (one for
 each binder of a frame, a chain of earlier cells) and a violation at most `n` sources (distinct
 cells). The numbers of a cell are within the limit of exact arithmetic (`CellValid` of `WfHeap`). -/
 def CellSmall (n : Nat) : eval.heap.Cell → Prop
-  | .List s => s.len.val ≤ Usize.max / 64
-  | .Keyed s v => s.len.val ≤ Usize.max / 64 ∧ v.len.val ≤ Usize.max / 8
+  | .List s => s.len.val ≤ stepRoom
+  | .Keyed s v => s.len.val ≤ stepRoom ∧ v.len.val ≤ heapRoom
   | .Amount _ (.Dimension s) => s.len.val ≤ nameLimit
   | .Instance _ _ s => s.len.val ≤ partRoom
   | .Subject _ _ s => s.len.val ≤ n
-  | .Source _ r => ∀ k ∈ reqIdLens r, k ≤ Usize.max / 8
+  | .Source _ r => ∀ k ∈ reqIdLens r, k ≤ heapRoom
   | .Violation s => s.len.val ≤ n
   | _ => True
 

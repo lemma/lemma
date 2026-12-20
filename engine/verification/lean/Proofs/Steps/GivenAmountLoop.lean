@@ -35,7 +35,7 @@ theorem am_loop_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
   rw [am_loop_def]
   refine ⟨?_, ?_⟩
   · intro y hy
-    obtain ⟨r, hr, hcase⟩ := ga_loop_ok _ _ _ hy
+    obtain ⟨r, hr, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok _ _ _ hy
     obtain ⟨y', hAS, hry⟩ := he2 r hr
     rcases hcase with ⟨x', hx', -⟩ | hdone
     · rw [hry] at hx'
@@ -74,7 +74,7 @@ theorem am_loop (H : AmHyps) (A : AmIn) (hOk : AmOk A) :
     refine ⟨?_, ?_⟩
     · intro y hy
       rw [am_loop_def] at hy
-      obtain ⟨r, hr, hcase⟩ := ga_loop_ok _ _ _ hy
+      obtain ⟨r, hr, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok _ _ _ hy
       change eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s A.n A.fs h1 reads os i = ok r at hr
       obtain ⟨hsc, hsd⟩ := am_step_sound H A hOk hst hlt hr
       rcases hcase with ⟨x', hx', hloop'⟩ | hdone
@@ -109,7 +109,7 @@ theorem am_loop (H : AmHyps) (A : AmIn) (hOk : AmOk A) :
         have hloop : eval.given.reads_amount_loop0 A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request h1 A.memo A.known A.s A.n A.fs reads os i =
             eval.given.reads_amount_loop0 A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request h2 A.memo A.known A.s A.n A.fs reads2 os2 i2 := by
           rw [am_loop_def, am_loop_def]
-          exact ga_loop_cont _ _ _ hb
+          exact Lemma.Link.Cursor.cursor_loop_cont _ _ _ hb
         have hD'' : PathsReadW A.c M' A.w (A.ks.drop i2.val) osT' rjT' := by
           rw [hi2]; exact hD'
         have hGets' : Gets M' (sizePlaces A.names ((osP ++ [o]) ++ osT')) osS := by

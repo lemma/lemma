@@ -58,7 +58,7 @@ theorem scope_size {d m u : Nat} {D : Definition} {t : Table} {r : UnitRow} {c :
 /-- An expression that has no type has a `noType` cause at some path. -/
 theorem noType_exists {d : Nat} {e : Expr} (h : ¬ Typed.Has P ⟨d, []⟩ e) :
     ∃ ns, Typed.NoTypeAt P ⟨d, []⟩ e ns :=
-  exists_failsAt P.TypeStep (fun Γ x => Typed.Has P Γ x) (fun n => SizeOf.sizeOf n)
+  Lemma.Ir.Walk.failsAt_exists P.TypeStep (fun Γ x => Typed.Has P Γ x) (fun n => SizeOf.sizeOf n)
     (fun _ _ _ _ _ hs => sizeOf_getElem? hs.1) _ _ h
 
 /-- A member whose expression has no type has a primary report: its `noType` cause, or when that is

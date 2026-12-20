@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.PremisesRequest
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The facts of the Rust as the facts of the Lean (`Program.OpenTo`, `Program.RequestRows`). -/
 
@@ -79,34 +81,11 @@ theorem PremRowsOf_rep {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) (dd : Nat) :
         | _ => simp [TyRep, ElemRep] at h
     | _ => simp [TyRep] at h
 
-theorem PremForall₂_mem {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {a : α} (ha : a ∈ l) : ∃ b ∈ m, R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨b, hb, hrb⟩ := ih ha
-      exact ⟨b, List.mem_cons_of_mem _ hb, hrb⟩
-
-theorem PremForall₂_mem' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {b : β} (hb : b ∈ m) : ∃ a ∈ l, R a b := by
-  induction h with
-  | nil => simp at hb
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, List.mem_cons_self, hr⟩
-    · obtain ⟨a, ha, hra⟩ := ih hb
-      exact ⟨a, List.mem_cons_of_mem _ ha, hra⟩
-
 theorem PremWf_of_rep {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) : PremWf rp := by
   intro rd hrd rm hrm
-  obtain ⟨D, _, hD⟩ := PremForall₂_mem h.1 hrd
-  obtain ⟨m, _, hm⟩ := PremForall₂_mem hD.1 hrm
-  exact PremNode_of_rep hm.2.2.2
-
-theorem PremLength_of_rep {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) :
-    rp.definitions.val.length = P.definitions.length := h.1.length_eq
+  obtain ⟨D, _, hD⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hrd
+  obtain ⟨m, _, hm⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hD.1 hrm
+  exact Lemma.Link.ExprRep.node hm.2.2.2
 
 /-- The member `i` of the definition `d`, in the Rust and in the Lean. -/
 theorem PremMemberAt_of_rep {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
@@ -114,8 +93,8 @@ theorem PremMemberAt_of_rep {rp : ir.program.Program} {P : Program} (h : Program
     (hm : D.members[i]? = some m) :
     ∃ rd rm, rp.definitions.val[d]? = some rd ∧ rd.members.val[i]? = some rm ∧
       MemberRep rp.exprs.nodes.val rm m := by
-  obtain ⟨rd, h1, h2⟩ := PremForall₂_getElem? h.1 d D hD
-  obtain ⟨rm, h3, h4⟩ := PremForall₂_getElem? h2.1 i m hm
+  obtain ⟨rd, h1, h2⟩ := Lemma.Machine.scan_forall₂_get? h.1 d D hD
+  obtain ⟨rm, h3, h4⟩ := Lemma.Machine.scan_forall₂_get? h2.1 i m hm
   exact ⟨rd, rm, h1, h3, h4⟩
 
 theorem PremGv_iff {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) {d i : Nat}
@@ -155,7 +134,7 @@ theorem PremAppsOk_of_rep {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (h : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A)) :
     PremAppsOk rp apps.val := by
   intro k a ha
-  obtain ⟨x, hx, hr⟩ := PremForall₂_getElem?' h k a ha
+  obtain ⟨x, hx, hr⟩ := Tt_F2_get' h k a ha
   obtain ⟨f, n, args, hn, _⟩ := PremApp_node hr
   exact ⟨f, n, args, hn⟩
 

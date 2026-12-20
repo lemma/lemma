@@ -1,11 +1,18 @@
 module
 public import Proofs.F1.Phase
-public import Proofs.F1.Kit
+public import Proofs.Steps.PureGets
+public import Proofs.Steps.PureHas
+public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.PureReads
+public import Proofs.ReadsSupExists
+public import Proofs.Steps.ListsMemo
+public import Proofs.Steps.StepStrict
 public import Proofs.F1.PrimOut
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.PureLoops
 public import Proofs.F1.Answer
 public import Proofs.Steps.StepProject
+public import Proofs.CommonRust
 
 /-! The rule of `prim` (`StepRefines.prim`). -/
 
@@ -16,28 +23,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Link.F1
-
-theorem f1_mapM_value_mem : ∀ {os : List Outcome} {xs : List Value},
-    os.mapM Outcome.value? = some xs → ∀ x ∈ xs, Outcome.val x ∈ os
-  | [], _, h => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h; simp
-  | o :: os, xs, h => by
-    cases o with
-    | val v =>
-      cases hh : os.mapM Outcome.value? with
-      | none => simp [List.mapM_cons, Outcome.value?, hh] at h
-      | some ys =>
-        have h' : v :: ys = xs := by simpa [List.mapM_cons, Outcome.value?, hh] using h
-        subst h'
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · simp
-        · exact List.mem_cons_of_mem _ (f1_mapM_value_mem hh x hx)
-    | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
-
-theorem f1_mapM_value_all {os : List Outcome} {xs : List Value}
-    (h : os.mapM Outcome.value? = some xs) : os.all Outcome.IsVal = true := f1_mapM_all h
 
 /-- What the answer that has a place says of the operands of a `prim` in the memo of another
 answer: they are bounded, and so is what the primitive gives of them. -/
@@ -64,10 +49,10 @@ theorem f1_prim_side {c : Ctx} {es E : List Entry} {Φ : Frame} {op : Op}
     have hb := F1.f1_dimBounded_answer hS hE hall
     have hbo := F1.gets_bounded (i := i) hb hgets
     refine ⟨fun x hx => ?_, fun o' ho' => ?_⟩
-    · exact hbo _ (f1_mapM_value_mem hvals x hx)
+    · exact hbo _ (Lemma.Ir.BoundProof.mapM_value_mem hvals x hx)
     · have hs : strict os' (primOut c Φ op) = primOut c Φ op vals := by
         unfold strict
-        simp [f1_mapM_value_all hvals, hvals]
+        simp [s1_mapM_all hvals, hvals]
       rw [hs] at hstrict
       rw [hstrict] at ho'
       cases ho'
@@ -154,7 +139,7 @@ theorem prim_inputs_eq (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     let p : eval.outcome.Place := ⟨place.frame, x⟩
     let q : eval.outcome.Place := ⟨place.frame, y⟩
     have hr : reads.val = [p,q] := by
-      obtain ⟨rs, hrs, hv⟩ := spec_imp_exists (f1_places_of place.frame es)
+      obtain ⟨rs, hrs, hv⟩ := spec_imp_exists (Lemma.Link.Lists.places_of_spec place.frame es)
       rw [hreads] at hrs
       rw [Result.ok_injective hrs]
       rw [hv, hxy]
@@ -164,7 +149,7 @@ theorem prim_inputs_eq (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       rw [hrs, alloc.vec.Vec.ext rs reads (hv.trans hr.symm)]
     have hx := slice_index_ok (v := es) (u := 0#usize) (x := x) (by simp [hxy])
     have hy := slice_index_ok (v := es) (u := 1#usize) (x := y) (by simp [hxy])
-    rw [gather_two memo _ p q (by simpa [s1_deref_val] using hr)]
+    rw [gather_two memo _ p q (by simpa [Lemma.Proofs.deref_val] using hr)]
     simp only [h, ↓reduceIte, hx, hy, bind_ok, Std.bind_assoc]
     congr 1; funext a
     cases a with
@@ -216,7 +201,7 @@ theorem f1_prim_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : ev
     eval.steps.step ctx heap memo place 0#usize = F1Phase memo reads heap
       (fun h vs => eval.outcomes.prim_out ctx h place.frame o (alloc.vec.Vec.deref vs)) := by
   unfold eval.steps.step eval.steps.step_with_reads
-  rw [f1_node_index ctx place _ hn]
+  rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
   exact prim_inputs_eq ctx heap memo place o _ reads hreads
 
@@ -234,10 +219,10 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   have hroom : heap.cells.val.length + 16 < Usize.max := by have := hroomE.slack; omega
   cases hex with
   | @prim _ o v es' hn he =>
-    obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (f1_places_of place.frame (alloc.vec.Vec.deref v))
-    have hps := f1_places_rep hfr (l := v.val) (es := xs) (by
+    obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (Lemma.Link.Lists.places_of_spec place.frame (alloc.vec.Vec.deref v))
+    have hps := s1_places_rep hfr (l := v.val) (es := xs) (by
       simpa [ids, s1_forall₂_map_left] using he)
-    rw [s1_deref_val] at hrl
+    rw [Lemma.Proofs.deref_val] at hrl
     refine f1_stepAt_phase henv reads (ps' := xs.map fun e => (⟨Φ, e⟩ : Place))
       (by rw [hrl]; exact hps)
       (fun vals => (∀ x ∈ vals, x.DimBounded) ∧
@@ -248,14 +233,14 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       exact hE.prim _ _ rfl os' vals hg hvals
     · exact f1_prim_exec ctx heap memo place o v hn reads hreads
     · intro vs xs' hvs hside
-      have hvs' := f1_vals_of hvs
+      have hvs' := s1_vals_of hvs
       obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-        (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (f1_env_small henv) (by omega) hfr o
+        (prim_out_spec hp henv.2.1.2.2.2.2 henv.2.1.1 hwf henv.2.2.2.1 (Lemma.Link.StepEnv.cellsSmall henv) (by omega) hfr o
           (alloc.vec.Vec.deref vs) xs' (fun x _ => dimensionRoom x) hvs' hside.1 (fun v hv => hside.2 _ hv))
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2e
         rw [hr] at h2e
-        have h2' := f1_ok_inj h2e
+        have h2' := s1_ok_inj h2e
         injection h2' with h3 h4
         subst h3 h4
         simp only at hrep hg
@@ -263,7 +248,7 @@ theorem f1_stepAt_prim {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         | none => rw [hf] at hrep; exact absurd hrep (by simp [OptOutcomeRep])
         | some o' =>
           rw [hf] at hrep
-          exact ⟨hg.1, hg.2.1, by have := hg.2.2.1; omega, hg.2.2.2 (f1_env_small henv), o', rfl, hrep⟩
+          exact ⟨hg.1, hg.2.1, by have := hg.2.2.1; omega, hg.2.2.2 (Lemma.Link.StepEnv.cellsSmall henv), o', rfl, hrep⟩
       · intro o' ho'
         simp only at hrep
         rw [ho'] at hrep

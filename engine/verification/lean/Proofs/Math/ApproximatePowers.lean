@@ -80,15 +80,6 @@ theorem next_power_spec_monitored (watch : Monitor) {a : math.naturals.Natural} 
   · have := (Natural.value a).cast_nonneg (α := ℝ)
     nlinarith
 
-theorem next_power_spec {a : math.naturals.Natural} {y : math.enclosures.Fraction} {k l n : ℕ} {z : ℝ}
-    (ha : Natural.Wf a) (hy : Fraction.Ok l y) (h : k + l ≤ 50000) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
-    (hz : Fraction.value y = z ^ 2)
-    (hu : Under 2 (Natural.value a) ((base : ℝ) ^ k * z ^ n)) :
-    math.enclosures.times a y ⦃ r => Natural.Wf r ∧
-      Under 2 (Natural.value r) ((base : ℝ) ^ k * z ^ (n + 2)) ∧
-      (Natural.value r : ℝ) ≤ Natural.value a / 4 ⦄ :=
-  @next_power_spec_monitored plain a y k l n z ha hy h h0 h1 hz hu
-
 theorem powers_round_spec_monitored (watch : Monitor) {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
     (hy : Fraction.Ok l y) (hk : k ≤ 4096) (hl : l ≤ 16384) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
     (hz : Fraction.value y = z ^ 2) (h : PowersInv k z j s) (hpos : 0 < Natural.value s.power) :
@@ -158,13 +149,6 @@ theorem powers_round_spec_monitored (watch : Monitor) {s : math.enclosures.Power
   · have : (Natural.value p2 : ℝ) < Natural.value s.power := by linarith
     exact_mod_cast this
 
-theorem powers_round_spec {s : math.enclosures.Powers} {y : math.enclosures.Fraction} {k l j : ℕ} {z : ℝ}
-    (hy : Fraction.Ok l y) (hk : k ≤ 4096) (hl : l ≤ 16384) (h0 : 0 ≤ z) (h1 : z ≤ 1 / 2)
-    (hz : Fraction.value y = z ^ 2) (h : PowersInv k z j s) (hpos : 0 < Natural.value s.power) :
-    math.enclosures.powers_round s y ⦃ r => PowersInv k z (j + 1) r ∧
-      Natural.value r.power < Natural.value s.power ⦄ :=
-  @powers_round_spec_monitored plain s y k l j z hy hk hl h0 h1 hz h hpos
-
 /-- The sums of odd powers, when the next power is below a unit. -/
 structure PowersDone (k : ℕ) (z : ℝ) (s : math.enclosures.Powers) : Prop where
   even : Natural.Wf s.even
@@ -229,12 +213,6 @@ theorem powers_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
   simp only [ht, Nat.cast_zero, zero_add] at this
   exact this
 
-theorem powers_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
-    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
-    (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.powers x precision ⦃ r => PowersDone precision.val (Fraction.value x) r ⦄ :=
-  @powers_spec_monitored plain x l precision hx hk hl h1
-
 /-! ### Arctangents and inverse hyperbolic tangents -/
 
 theorem abs_add_three {a b c d e f : ℝ} (h1 : |a - b| ≤ d) (h2 : |b - c| ≤ e) (h : d + e ≤ f) :
@@ -269,14 +247,6 @@ theorem arctangent_series_spec_monitored (watch : Monitor) {x : math.enclosures.
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
 
-theorem arctangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
-    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
-    (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.arctangent_series x precision ⦃ r => Natural.Wf r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * Real.arctan (Fraction.value x)| ≤
-        2 ^ 17 ⦄ :=
-  @arctangent_series_spec_monitored plain x l precision hx hk hl h1
-
 theorem area_tangent_series_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
     (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
     (h1 : Fraction.value x ≤ 1 / 2) :
@@ -307,13 +277,5 @@ theorem area_tangent_series_spec_monitored (watch : Monitor) {x : math.enclosure
   rw [← abs_of_pos hb, ← abs_mul, abs_of_pos hb, abs_le] at htail
   rw [abs_le, hcast]
   constructor <;> linarith [hu1.le, hu1.near, hu3.le, hu3.near, htail.1, htail.2]
-
-theorem area_tangent_series_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
-    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
-    (h1 : Fraction.value x ≤ 1 / 2) :
-    math.enclosures.area_tangent_series x precision ⦃ r => LimbsWithin (precision.val + 1) r ∧
-      |(Natural.value r : ℝ) - (base : ℝ) ^ precision.val * areaTan (Fraction.value x)| ≤
-        2 ^ 18 ⦄ :=
-  @area_tangent_series_spec_monitored plain x l precision hx hk hl h1
 
 end Lemma.Proofs.Approximate

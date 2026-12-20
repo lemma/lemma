@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.ListsBEw
+public import Proofs.CommonRust
 
 /-! What `step_elementwise` does, for the four kinds at once. -/
 
@@ -11,18 +12,6 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 open Classical
-
-theorem lb_stepEnv_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    MemoReads ctx.program.exprs.nodes.val heap memo es ∧
-    WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
-  ⟨hE.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
-
-theorem lb_pureEnv_self {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    PureEnv ctx heap c :=
-  ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
-    hE.2.1.2.2.2.2⟩
 
 theorem lb_ew_loop_spec (elements reads : alloc.vec.Vec eval.outcome.Place)
     (hcap : reads.val.length + elements.val.length ≤ Usize.max) :

@@ -77,10 +77,10 @@ theorem same_core (rs : plan.reports.Reason) (path : alloc.vec.Vec Usize) :
         rs = plan.reports.Reason.SizeNoType p ∧ p.val = path.val) := by
   cases rs with
   | SizeNoType p =>
-    obtain ⟨b, hb, hbi⟩ := spec_imp_exists (s1_same_ids (alloc.vec.Vec.deref p) (alloc.vec.Vec.deref path))
+    obtain ⟨b, hb, hbi⟩ := spec_imp_exists (Tt_same_ids (alloc.vec.Vec.deref p) (alloc.vec.Vec.deref path))
     refine ⟨b, hb, ?_⟩
     show b = true ↔ _
-    rw [hbi, deref_val, deref_val]
+    rw [hbi, Lemma.Proofs.deref_val, Lemma.Proofs.deref_val]
     constructor
     · intro h; exact ⟨p, rfl, h⟩
     · rintro ⟨p', h, hv⟩
@@ -245,7 +245,7 @@ theorem hasPath_iff {sp : plan.reports.Spot} {rest : List plan.reports.Report}
     {Ls : List (List Nat × Bool)} (h : SNRep sp rest Ls) {path : alloc.vec.Vec Usize} {ns : List Nat}
     (hpath : IndexPathRep path ns) {j : Nat} {r : plan.reports.Report} {q : List Nat × Bool}
     (hr : rest[j]? = some r) (hq : Ls[j]? = some q) : HasPath path.val r ↔ q.1 = ns := by
-  obtain ⟨q', hq', -, -, ⟨v, hv, hvr⟩, -⟩ := forall₂_getElem? h hr
+  obtain ⟨q', hq', -, -, ⟨v, hv, hvr⟩, -⟩ := Lemma.Ir.forall₂_getElem? h hr
   rw [hq] at hq'
   cases hq'
   constructor
@@ -349,7 +349,7 @@ theorem add_path_spec (sp : plan.reports.Spot) (pre skip rest : List plan.report
     have hjr : rest[j - skip.length]? = some x := by
       rw [List.getElem?_append_right hjs] at hjx
       exact hjx
-    obtain ⟨q0, hq0, hrel⟩ := forall₂_getElem? hrest hjr
+    obtain ⟨q0, hq0, hrel⟩ := Lemma.Ir.forall₂_getElem? hrest hjr
     have hq0ns : q0.1 = ns := (hasPath_iff hrest hpath hjr hq0).mp hx
     obtain ⟨hxs, hxk, ⟨v, hv, hvr⟩, hxsec⟩ := hrel
     obtain ⟨p, hp, hpv⟩ := hx
@@ -467,10 +467,10 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
     · simp only [hc, ↓reduceIte]
       have hc' : j.val < found.val.length := (vec_len_lt found j).mp hc
       have hget : found.val[j.val]? = some found.val[j.val] := List.getElem?_eq_getElem hc'
-      obtain ⟨q, hq, hqr⟩ := forall₂_getElem? hfound hget
-      rw [vec_index_ok found j hc']
+      obtain ⟨q, hq, hqr⟩ := Lemma.Ir.forall₂_getElem? hfound hget
+      rw [Lemma.Link.Meas.vindex_eq found j hc']
       simp only [bind_ok]
-      obtain ⟨v1, hv1, hvv⟩ := spec_ex (to_vec_usize_spec (alloc.vec.Vec.deref found.val[j.val].1))
+      obtain ⟨v1, hv1, hvv⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref found.val[j.val].1))
       show Spec' (do
         let v1 ← alloc.slice.Slice.to_vec core.clone.CloneUsize
           (alloc.vec.Vec.deref found.val[j.val].1)
@@ -481,7 +481,7 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
       simp only [bind_ok]
       have hpv1 : IndexPathRep v1 q.1 := by
         unfold IndexPathRep
-        rw [hvv, deref_val]
+        rw [hvv, Lemma.Proofs.deref_val]
         exact hqr.1
       have hol1 : o.val.length < Usize.max := by omega
       refine Spec'.bind (add_path_spec sp pre skip rest' Ls' hrep' hnd' hskip o hoe start hstart v1 q.1

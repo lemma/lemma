@@ -38,14 +38,6 @@ pub(super) use evidence::build as emit;
 pub(crate) use units::builtin_ratio_factor;
 type MemberId = (usize, usize);
 
-pub(super) fn decimal(mantissa: i128, scale: u32) -> Rational {
-    ratio(
-        mantissa < 0,
-        from_u128(mantissa.unsigned_abs()),
-        from_u128(10u128.pow(scale)),
-    )
-}
-
 enum Form {
     Boolean(bool),
     Text(Vec<u32>),
@@ -402,11 +394,11 @@ impl Graph {
             ParsedValue::NumberWithUnit(n, name) => {
                 let owner = imported.map_or(d, |(owner, _)| owner);
                 if let Some(factor) = self.ratio_factor(scopes, owner, name, at)? {
-                    let magnitude = decimal(n.mantissa(), n.scale());
+                    let magnitude = n.rational();
                     let crate::runtime::math::rationals::Exact::Value(q) =
                         crate::runtime::math::rationals::divide(&magnitude, &factor)
                     else {
-                        unreachable!("BUG: a quotient of two decimal literals fits the exact limit")
+                        return Err(error(at, "the ratio exceeds the exact limit of 32768 bits"));
                     };
                     let value = self.push(at, Form::Number(q), vec![]);
                     let id = self.push(at, Form::Primitive(Op::ToRatio), vec![value]);
@@ -414,7 +406,7 @@ impl Graph {
                         .insert(id, Format::Ratio(name.clone(), factor).into());
                     return Ok(id);
                 }
-                let amount = self.push(at, Form::Number(decimal(n.mantissa(), n.scale())), vec![]);
+                let amount = self.push(at, Form::Number(n.rational()), vec![]);
                 let unit = self.literal_unit(
                     scopes,
                     owner,
@@ -427,7 +419,7 @@ impl Graph {
                 return Ok(id);
             }
         };
-        let q = decimal(n.mantissa(), n.scale());
+        let q = n.rational();
         Ok(self.push(at, Form::Number(q), vec![]))
     }
 

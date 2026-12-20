@@ -4,6 +4,7 @@ public import Proofs.Query.KeyGraphWalk
 public import Proofs.Paths.Above
 public import Proofs.KeyGraphChain
 public import Proofs.Steps.GivenRequest
+public import Proofs.CommonRust
 
 /-! What a builder of a key graph stands for when it is given the keys of paths
 (`GraphBuilder::after`, `GraphBuilder::end_node`, `end_given` of
@@ -63,24 +64,6 @@ def EndLang (heap : eval.heap.Heap) (b : eval.query.graph.GraphBuilder)
     pat.Spells x
 
 /-! ## Keys -/
-
-theorem matches_snoc {κ w : Key} {s x : Segment} (h : Key.Matches κ w) (hx : Segment.Matches s x) :
-    Key.Matches (κ ++ [s]) (w ++ [x]) :=
-  List.rel_append h (List.Forall₂.cons hx List.Forall₂.nil)
-
-theorem matches_snoc_inv {κ w : Key} {s : Segment} (h : Key.Matches (κ ++ [s]) w) :
-    ∃ w' x, w = w' ++ [x] ∧ Key.Matches κ w' ∧ Segment.Matches s x := by
-  induction κ generalizing w with
-  | nil =>
-    cases h with
-    | cons hx hn =>
-      cases hn
-      exact ⟨[], _, rfl, List.Forall₂.nil, hx⟩
-  | cons a κ ih =>
-    cases h with
-    | cons ha hr =>
-      obtain ⟨w', x, rfl, hm, hx⟩ := ih hr
-      exact ⟨_ :: w', x, rfl, List.Forall₂.cons ha hm, hx⟩
 
 theorem key_snoc_inj {κ κ' : Key} {s s' : Segment} (h : κ ++ [s] = κ' ++ [s']) :
     κ = κ' ∧ s = s' := by
@@ -179,7 +162,7 @@ theorem TrieRep.walk_of_matches {nodes : List ir.program.Node} (hw : WfHeap node
     obtain ⟨κ', s, rfl⟩ : ∃ κ' s, κ = κ' ++ [s] := by
       have : κ ≠ [] := by rintro rfl; simp at hn
       exact ⟨κ.dropLast, κ.getLast this, (List.dropLast_append_getLast this).symm⟩
-    obtain ⟨w', x, rfl, hm', hx⟩ := matches_snoc_inv hm
+    obtain ⟨w', x, rfl, hm', hx⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
     obtain ⟨q', hq', hk', he⟩ := h.parent q hq κ' s hk
     exact Walk.snoc (ih κ' (by simpa using hn) q' hq' hk' w' hm') he
       ((SegPat.ofSegment_spells s x).mpr hx)
@@ -825,7 +808,7 @@ theorem matches_label_iff {κ k : Key} {l : Nat} :
       ∃ w s, k = w ++ [s] ∧ Key.Matches κ w ∧ (SegPat.label l).Spells s := by
   constructor
   · intro hm
-    obtain ⟨w, s, rfl, hw, hs⟩ := matches_snoc_inv hm
+    obtain ⟨w, s, rfl, hw, hs⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
     exact ⟨w, s, rfl, hw, (SegPat.ofSegment_spells _ _).mpr hs⟩
   · rintro ⟨w, s, rfl, hw, hs⟩
     exact matches_snoc hw ((SegPat.ofSegment_spells (.label l) s).mp hs)

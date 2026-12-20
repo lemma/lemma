@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustNeeds
+public import Proofs.CommonRust
 
 /-! `Typer::wf`, `wf_elem`, `check` and `list_base` against `Ty.WF`, `Elem.WF`, `Typing.check` and
 `Typing.listBase`. -/
@@ -50,26 +51,6 @@ theorem check_proof (N : TypesNeeds) : Typer.Check := by
   intro rp ra P A self h w H W D hI hD hH hW
   exact check_type_proof N self.definition h w hI hD hH hW
 
-theorem typ_spec_ok {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ p ⦄) :
-    ∃ x, r = .ok x ∧ p x := by
-  cases r with
-  | ret x => exact ⟨x, rfl, (spec_ok x).mp h⟩
-  | vis i k =>
-    obtain ⟨e⟩ := i
-    have hk : k = PEmpty.elim := funext fun x => nomatch x
-    subst hk
-    rw [← Result.fail_eq_vis] at h
-    simp at h
-  | div => simp at h
-
-theorem typ_tyRep_elem {e : ir.syntax.Elem} {T : Ty} (h : TyRep (.Elem e) T) :
-    ∃ E, T = .elem E ∧ ElemRep e E := by
-  cases T <;> simp_all [TyRep]
-
-theorem typ_tyRep_list {e : ir.syntax.Elem} {T : Ty} (h : TyRep (.List e) T) :
-    ∃ E, T = .list E ∧ ElemRep e E := by
-  cases T <;> simp_all [TyRep]
-
 theorem typ_tyRep_keyed {s : alloc.vec.Vec Usize} {ps : alloc.vec.Vec ir.syntax.KeyPart} {T : Ty}
     (h : TyRep (.Keyed s ps) T) :
     ∃ s' qs, T = .keyed s' qs ∧ SetRep s s' ∧ List.Forall₂ KeyPartRep ps.val qs := by
@@ -80,7 +61,7 @@ theorem typ_to_vec (v : alloc.vec.Vec Usize) :
     alloc.slice.Slice.to_vec core.clone.CloneUsize (alloc.vec.Vec.deref v) = .ok v := by
   have h := alloc.slice.Slice.to_vec_spec core.clone.CloneUsize (alloc.vec.Vec.deref v)
     (fun x _ => rfl)
-  obtain ⟨v', hv', hs⟩ := typ_spec_ok h
+  obtain ⟨v', hv', hs⟩ := Lemma.Proofs.spec_imp_exists h
   rw [hv']
   congr 1
   apply alloc.vec.Vec.ext

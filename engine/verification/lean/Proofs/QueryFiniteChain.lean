@@ -1,6 +1,7 @@
 module
 public import Proofs.ApplicationFirst
 public import Proofs.QueryFiniteChainLen
+public import Proofs.Common
 
 /-! The chains (`finChains`): the chains of `AInstanceAt` whose places a good place
 reads are finitely many. A chain is the root, or a shorter chain with one step more; a step is fixed
@@ -37,12 +38,6 @@ theorem finC_app_mem {P : Program} {A : Annotations} {d n : Nat} {l : Option Nat
   rw [hD]
   exact List.mem_flatMap.mpr ⟨r, hr, List.mem_map.mpr ⟨(l, e).2, hx, by rw [hrl]⟩⟩
 
-/-- A member of a definition is in its list of members, with its label. -/
-theorem finC_member_mem {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
-    m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
-
 section Chains
 
 variable {w : World} {A : Annotations}
@@ -75,7 +70,7 @@ theorem finC_qRow_finite (i : Instance) : (finCQRow w i).Finite := by
     rintro q ⟨l, D, m, hD', hm, rfl⟩
     rw [hD] at hD'
     cases hD'
-    obtain ⟨hmem, hl⟩ := finC_member_mem hm
+    obtain ⟨hmem, hl⟩ := Lemma.Ir.member_mem_label hm
     exact ⟨m, hmem, by subst hl; rfl⟩
 
 /-- The chains from `π` of keys at most `n` long. -/

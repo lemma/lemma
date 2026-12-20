@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenReadsBase
 public import Proofs.F1.PrimPure
+public import Proofs.CommonRust
 
 /-! `reads_ratio` (a ratio is supplied as an amount of one of its units). -/
 
@@ -11,10 +12,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Machine
-
-theorem gvr_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
-  step*
 
 open Classical in
 /-- The product of two numbers is a number or the violation of the exact limit. -/
@@ -73,7 +70,7 @@ theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
   simp only at hg2 hsz
   rw [h2]
   simp only [bind_ok, uncurry]
-  obtain ⟨v, hvr, hvv⟩ := s1_spec_exists (gvr_two_ids number size)
+  obtain ⟨v, hvr, hvv⟩ := s1_spec_exists (s1_two_ids number size)
   rw [hvr]
   simp only [bind_ok]
   have hext2 : HeapExtends heap heap2 := HeapSpec.heapExtends_trans hg1.1 hg2.1
@@ -84,10 +81,10 @@ theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
       [.num q, .num (ratioUnitIr u).size] := by
     unfold ValuesRep
     rw [deref_val, hvv]
-    exact .cons (Lists.repMono hg2.1 hnum) (.cons hsz .nil)
+    exact .cons (Lemma.Link.HeapSpec.heapExtends_value hg2.1 hnum) (.cons hsz .nil)
   obtain ⟨o, heap3, hpr, hext3, hlen3, hcs3, hwf3, hrep3⟩ :=
     hPrim ctx heap2 c s.frame Φ ir.syntax.Op.Mul (alloc.vec.Vec.deref v) _
-      ⟨hP, hWP, hg2.2.1, hδ, hcs2, hT⟩ (Lists.frameMono hext2 hS.1) hvals (by omega)
+      ⟨hP, hWP, hg2.2.1, hδ, hcs2, hT⟩ (Lemma.Link.HeapSpec.heapExtends_frame hext2 hS.1) hvals (by omega)
       ratio_dimension_room (by simp [Value.DimBounded]) (by
         intro v hv
         have hv' : Ir.primOut c Φ .mul [.num q, .num (ratioUnitIr u).size] = some (.val v) := hv
@@ -116,7 +113,7 @@ theorem gvr_ratio (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize)
         cases hvv1 with
         | @num i x r2 _ hc hxr hv2 hq2 =>
           dsimp only
-          rw [gv_index_ok (by simpa using hc)]
+          rw [Lemma.Link.HeapSpec.vec_index_ok (by simpa using hc)]
           simp only [bind_ok]
           obtain ⟨r3, hr3e, hr3⟩ := s1_spec_exists (rational_spec heap3 hxr)
           subst hr3

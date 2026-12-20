@@ -114,7 +114,7 @@ theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       have hwf1 := hint.2.1
       have hgrow : heap1.cells.val.length ≤ heap.cells.val.length + 16 := by
         have := hint.2.2.2.1; omega
-      have hsmall := s1_small_of_interned (s1_env_small henv) hint trivial
+      have hsmall := s1_small_of_interned (Lemma.Link.StepEnv.cellsSmall henv) hint trivial
       have hext := hint.1
       have hm1 : Lists.MemoReads ctx.program.exprs.nodes.val heap1 memo es :=
         Lists.memoReadsMono hext hm

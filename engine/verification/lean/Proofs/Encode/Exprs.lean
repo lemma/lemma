@@ -1,5 +1,5 @@
 module
-public import Proofs.Encode.Named
+public import Proofs.Encode.Tys
 public import Proofs.Heap.Nodes
 public import Proofs.Plan.SameRational
 public import Proofs.Heap.Same
@@ -19,24 +19,6 @@ open Lemma.Ir
 theorem lift_eq_usize (a b : Usize) :
     lift (core.cmp.impls.PartialEqUsize.eq a b) ⦃ r => r = true ↔ a = b ⦄ := by
   simp [lift, core.cmp.impls.PartialEqUsize.eq]
-
-/-- A comparison that is a conjunction of two. -/
-theorem and_step {P Q : Prop} {m n : Result Bool} (hm : m ⦃ r => r = true ↔ P ⦄)
-    (hn : P → n ⦃ r => r = true ↔ Q ⦄) :
-    (do let b ← m; if b = true then n else ok false) ⦃ r => r = true ↔ P ∧ Q ⦄ := by
-  refine spec_bind hm ?_
-  intro b hb
-  by_cases hbt : b = true
-  · have hp := hb.mp hbt
-    simp only [hbt, ↓reduceIte]
-    apply spec_mono (hn hp)
-    intro r hr; rw [hr]; exact ⟨fun h => ⟨hp, h⟩, fun h => h.2⟩
-  · have hbf : b = false := by simpa using hbt
-    subst hbf
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    constructor
-    · intro h; cases h
-    · intro h; have := hb.mpr h.1; cases this
 
 theorem same_node_Number (x : math.rationals.Rational) (hx : Rational.Wf x)
     (c : ir.program.Node) (hc : NodeValid c) :
@@ -72,7 +54,7 @@ theorem same_node_Given (l : Usize) (f : Option Usize) (c : ir.program.Node) (hc
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => same_option_spec _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => same_option_spec _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_SelfInstance  (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.SelfInstance) c ⦃ r => r = true ↔ (ir.program.Node.SelfInstance) = c ⦄ := by
@@ -102,8 +84,8 @@ theorem same_node_Project (e : Usize) (l : Usize) (s : alloc.vec.Vec Usize) (t :
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (lift_eq_usize _ _)
-          fun _ => and_step (same_ids_spec _ _) fun _ => same_ty_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _)
+          fun _ => Lemma.Link.HeapSpec.and_step (Lemma.Link.Tt_same_ids _ _) fun _ => Lemma.Link.Tt_same_ty _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Apply (d : Usize) (n : Usize) (x : alloc.vec.Vec ir.program.Argument) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Apply d n x) c ⦃ r => r = true ↔ (ir.program.Node.Apply d n x) = c ⦄ := by
@@ -111,7 +93,7 @@ theorem same_node_Apply (d : Usize) (n : Usize) (x : alloc.vec.Vec ir.program.Ar
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (lift_eq_usize _ _)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _)
           fun _ => same_arguments_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Unit (x : alloc.vec.Vec ir.program.Factor) (c : ir.program.Node) (hc : NodeValid c) :
@@ -128,7 +110,7 @@ theorem same_node_Prim (o : ir.syntax.Op) (x : alloc.vec.Vec Usize) (c : ir.prog
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (same_op_spec _ _) fun _ => same_ids_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (Lemma.Link.s1_same_op _ _) fun _ => Lemma.Link.Tt_same_ids _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Range (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Range a b) c ⦃ r => r = true ↔ (ir.program.Node.Range a b) = c ⦄ := by
@@ -136,7 +118,7 @@ theorem same_node_Range (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Node
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Lower (x : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Lower x) c ⦃ r => r = true ↔ (ir.program.Node.Lower x) = c ⦄ := by
@@ -160,7 +142,7 @@ theorem same_node_Member (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Nod
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_And (x : alloc.vec.Vec Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.And x) c ⦃ r => r = true ↔ (ir.program.Node.And x) = c ⦄ := by
@@ -168,7 +150,7 @@ theorem same_node_And (x : alloc.vec.Vec Usize) (c : ir.program.Node) (hc : Node
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (same_ids_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.Tt_same_ids _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Or (x : alloc.vec.Vec Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Or x) c ⦃ r => r = true ↔ (ir.program.Node.Or x) = c ⦄ := by
@@ -176,7 +158,7 @@ theorem same_node_Or (x : alloc.vec.Vec Usize) (c : ir.program.Node) (hc : NodeV
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (same_ids_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.Tt_same_ids _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Choose (d : Usize) (x : alloc.vec.Vec ir.program.Branch) (t : ir.syntax.Ty) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Choose d x t) c ⦃ r => r = true ↔ (ir.program.Node.Choose d x t) = c ⦄ := by
@@ -184,8 +166,8 @@ theorem same_node_Choose (d : Usize) (x : alloc.vec.Vec ir.program.Branch) (t : 
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (same_branches_spec _ _)
-          fun _ => same_ty_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (same_branches_spec _ _)
+          fun _ => Lemma.Link.Tt_same_ty _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Violate (g : Usize) (x : alloc.vec.Vec Usize) (t : ir.syntax.Ty) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Violate g x t) c ⦃ r => r = true ↔ (ir.program.Node.Violate g x t) = c ⦄ := by
@@ -193,8 +175,8 @@ theorem same_node_Violate (g : Usize) (x : alloc.vec.Vec Usize) (t : ir.syntax.T
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (same_ids_spec _ _)
-          fun _ => same_ty_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (Lemma.Link.Tt_same_ids _ _)
+          fun _ => Lemma.Link.Tt_same_ty _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_List (x : alloc.vec.Vec Usize) (t : ir.syntax.Elem) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.List x t) c ⦃ r => r = true ↔ (ir.program.Node.List x t) = c ⦄ := by
@@ -202,7 +184,7 @@ theorem same_node_List (x : alloc.vec.Vec Usize) (t : ir.syntax.Elem) (c : ir.pr
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (same_ids_spec _ _) fun _ => same_elem_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (Lemma.Link.Tt_same_ids _ _) fun _ => Lemma.Link.Tt_same_elem _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_Append (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Append a b) c ⦃ r => r = true ↔ (ir.program.Node.Append a b) = c ⦄ := by
@@ -210,7 +192,7 @@ theorem same_node_Append (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Nod
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Map (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Map a b) c ⦃ r => r = true ↔ (ir.program.Node.Map a b) = c ⦄ := by
@@ -218,7 +200,7 @@ theorem same_node_Map (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeVa
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Filter (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Filter a b) c ⦃ r => r = true ↔ (ir.program.Node.Filter a b) = c ⦄ := by
@@ -226,7 +208,7 @@ theorem same_node_Filter (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Nod
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Sort (a : Usize) (b : Usize) (d : ir.syntax.Direction) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Sort a b d) c ⦃ r => r = true ↔ (ir.program.Node.Sort a b d) = c ⦄ := by
@@ -234,7 +216,7 @@ theorem same_node_Sort (a : Usize) (b : Usize) (d : ir.syntax.Direction) (c : ir
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (lift_eq_usize _ _)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _)
           fun _ => same_direction_spec _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Find (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
@@ -243,7 +225,7 @@ theorem same_node_Find (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeV
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Any (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Any a b) c ⦃ r => r = true ↔ (ir.program.Node.Any a b) = c ⦄ := by
@@ -251,7 +233,7 @@ theorem same_node_Any (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeVa
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_All (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.All a b) c ⦃ r => r = true ↔ (ir.program.Node.All a b) = c ⦄ := by
@@ -259,7 +241,7 @@ theorem same_node_All (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeVa
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Sum (a : Usize) (b : Usize) (t : ir.syntax.Elem) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Sum a b t) c ⦃ r => r = true ↔ (ir.program.Node.Sum a b t) = c ⦄ := by
@@ -267,8 +249,8 @@ theorem same_node_Sum (a : Usize) (b : Usize) (t : ir.syntax.Elem) (c : ir.progr
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => and_step (lift_eq_usize _ _)
-          fun _ => same_elem_spec _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _)
+          fun _ => Lemma.Link.Tt_same_elem _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Product (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Product a b) c ⦃ r => r = true ↔ (ir.program.Node.Product a b) = c ⦄ := by
@@ -276,7 +258,7 @@ theorem same_node_Product (a : Usize) (b : Usize) (c : ir.program.Node) (hc : No
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_Top (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Top a b) c ⦃ r => r = true ↔ (ir.program.Node.Top a b) = c ⦄ := by
@@ -284,7 +266,7 @@ theorem same_node_Top (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeVa
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_First (x : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.First x) c ⦃ r => r = true ↔ (ir.program.Node.First x) = c ⦄ := by
@@ -324,7 +306,7 @@ theorem same_node_Lookup (t : Usize) (x : alloc.vec.Vec Usize) (c : ir.program.N
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => same_ids_spec _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => Lemma.Link.Tt_same_ids _ _) ?_; intro r hr; rw [hr]; simp [vec_eq_iff])
 
 theorem same_node_SizeOf (a : Usize) (b : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.SizeOf a b) c ⦃ r => r = true ↔ (ir.program.Node.SizeOf a b) = c ⦄ := by
@@ -332,7 +314,7 @@ theorem same_node_SizeOf (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Nod
   cases c <;> dsimp only
   all_goals first
     | (simp [spec_ok]; done)
-    | (refine spec_mono (and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+    | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
 theorem same_node_spec (a b : ir.program.Node) (ha : NodeValid a) (hb : NodeValid b) :
     ir.program.same_node a b ⦃ r => r = true ↔ a = b ⦄ := by
@@ -919,67 +901,5 @@ theorem exprs_intern_spec (E : ir.program.Exprs) (node : ir.program.Node)
       rw [alloc.vec.Vec.set_val_eq, hnodes]
       rw [hnodes] at hs
       simpa using hs
-
-/-- No two nodes of the table are equal: the table is hash-consed at the level of the Rust data. -/
-def DistinctNodes (L : List ir.program.Node) : Prop :=
-  ∀ (i j : Nat) (n : ir.program.Node), L[i]? = some n → L[j]? = some n → i = j
-
-theorem DistinctNodes.nil : DistinctNodes [] := fun i _ n h => by simp at h
-
-/-- `intern` keeps the nodes of the table distinct. -/
-theorem InternSays.distinct {E : ir.program.Exprs} {node : ir.program.Node} {r : Usize × ir.program.Exprs}
-    (h : InternSays E node r) (hd : DistinctNodes E.nodes.val) : DistinctNodes r.2.nodes.val := by
-  rcases h.1 with ⟨h1, -⟩ | ⟨h1, _, h3⟩
-  · rw [h1]; exact hd
-  · rw [h1]
-    intro i j n hi hj
-    by_cases hli : i < E.nodes.val.length <;> by_cases hlj : j < E.nodes.val.length
-    · rw [List.getElem?_append_left hli] at hi
-      rw [List.getElem?_append_left hlj] at hj
-      exact hd i j n hi hj
-    · have hj' : j = E.nodes.val.length := by
-        have := (List.getElem?_eq_some_iff.mp hj).1
-        simp at this; omega
-      subst hj'
-      simp at hj
-      subst hj
-      rw [List.getElem?_append_left hli] at hi
-      exact absurd rfl (h3 i _ hi)
-    · have hi' : i = E.nodes.val.length := by
-        have := (List.getElem?_eq_some_iff.mp hi).1
-        simp at this; omega
-      subst hi'
-      simp at hi
-      subst hi
-      rw [List.getElem?_append_left hlj] at hj
-      exact absurd rfl (h3 j _ hj)
-    · have hi' : i = E.nodes.val.length := by
-        have := (List.getElem?_eq_some_iff.mp hi).1
-        simp at this; omega
-      have hj' : j = E.nodes.val.length := by
-        have := (List.getElem?_eq_some_iff.mp hj).1
-        simp at this; omega
-      rw [hi', hj']
-
-theorem exprs_new_spec : ir.program.Exprs.new ⦃ E => E.nodes.val = [] ∧ ExprsIndexAgrees E ⦄ := by
-  unfold ir.program.Exprs.new
-  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize 16#usize (by rfl))
-  rw [hsl, bind_ok, spec_ok]
-  refine ⟨rfl, ?_, ?_, ?_, fun i n hn => by simp [alloc.vec.Vec.new] at hn⟩
-  · show ([] : List ir.program.Node).length < sl.val.length
-    rw [hslv]; simp
-  · intro k x hk
-    have hk' : sl.val[k]? = some x := hk
-    rw [hslv, List.getElem?_replicate] at hk'
-    split at hk' <;> simp at hk'
-    subst hk'
-    simp
-  · intro k k' x hk _ hx0
-    have hk' : sl.val[k]? = some x := hk
-    rw [hslv, List.getElem?_replicate] at hk'
-    split at hk' <;> simp at hk'
-    subst hk'
-    simp at hx0
 
 end Lemma.Link.Encode

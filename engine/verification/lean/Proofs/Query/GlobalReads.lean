@@ -247,7 +247,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
     exact hr0.1
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  have hcl : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hcl : heap.cells.val.length ≤ heapRoom := by simpa using hr0
   have hrootn : NatRep W.ctx.program.root c.prog.root := hV.prog.2.2.1
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) hwf (by omega) hW.small hrootn (.nil hwf.1 : PathRep heap (0#usize).val [])
@@ -255,7 +255,7 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
   have hW1 := WorldMono.worldRep_mono hW hext hwf1 hsm
   refine spec_bind new_spec ?_
   rintro kt ⟨hkte, hktw⟩
-  obtain ⟨v, hv, hvv⟩ := vpush_ok (alloc.vec.Vec.new Usize) root (by simp [alloc.vec.Vec.new]; omega)
+  obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok (alloc.vec.Vec.new Usize) root (by simp [alloc.vec.Vec.new]; omega)
   have hvv' : v.val = [root] := by rw [hvv]; simp [alloc.vec.Vec.new]
   rw [hv, bind_ok]
   have hix0 : Indexed kt [] := ⟨hktw, by simp [hkte], by simp [hkte]⟩
@@ -383,7 +383,7 @@ theorem keep_globals_spec (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.
     exact hr0.1
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  have hgl : W.global_sets.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hgl : W.global_sets.val.length ≤ heapRoom := by simpa using hr0
   obtain ⟨⟨hgw, hge⟩, hgs⟩ := hW.globals hkind
   refine spec_bind (insert_spec' W.globals (d, l, 0#usize) _ hgw (fun _ => by omega)) ?_
   rintro ⟨b, t⟩ ⟨hins, htw⟩
@@ -391,7 +391,7 @@ theorem keep_globals_spec (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.
   simp only [uncurry]
   refine spec_bind (ho.copy hW.placesRoom) ?_
   intro o1 ho1
-  obtain ⟨v, hv, hvv⟩ := vpush_ok W.global_sets o1 (by omega)
+  obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok W.global_sets o1 (by omega)
   rw [hv, bind_ok, spec_ok]
   refine ⟨t, v, rfl, { hW with globals := fun _ => ⟨⟨htw, ?_⟩, fun d' l' k hk => ?_⟩ }⟩
   · rw [hvv, List.length_append, List.length_singleton]
@@ -522,7 +522,7 @@ theorem global_reads_at_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ 
     simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨hgate, hu, hcg⟩ := units_gate hr hne
     have hnl := gate_no_leaf hgate hd (Φ := Φ) (fb := fb)
-    obtain ⟨pi, hpiv, hpi⟩ := Lists.forall₂_getElem?_right hW.table.1 hπ
+    obtain ⟨pi, hpiv, hpi⟩ := Lemma.Link.forall₂_getElem?' hW.table.1 hπ
     have hil := (List.getElem?_eq_some_iff.mp hπ).1
     have hpr := hW.placesRoom
     have himax : i ≤ Usize.max := by have := usize_big; omega

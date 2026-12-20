@@ -72,13 +72,13 @@ theorem logic_reads {c : Ctx} {M : Memo} {Φ : Frame} {e : Expr} {rs : List Plac
     cases hstep with
     | and hG ho =>
       intro r hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (FRLogic.GetJunction.sub hG r hr)
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
       exact ⟨x, rfl, by simpa [Expr.parts] using hx⟩
   | or es =>
     cases hstep with
     | or hG ho =>
       intro r hr
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (FRLogic.GetJunction.sub hG r hr)
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
       exact ⟨x, rfl, by simpa [Expr.parts] using hx⟩
   | choose dd bs ty =>
     cases hstep with
@@ -144,10 +144,10 @@ theorem rankFam_logic : RankFam Fam.logic := by
   | append a b =>
     cases hstep with
     | append hG ho =>
-      rcases FLogic.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
+      rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
       · simp at hv
       · obtain ⟨va, vb, t1, t2, rfl, hva, hvb, rfl⟩ := FLogic.appendOut_cases hap
-        have hF2 := FLogic.Gets.values hG hvs
+        have hF2 := Lemma.Ir.FPrim.Gets.values hG hvs
         cases hF2 with
         | cons h1 t =>
           cases t with
@@ -163,8 +163,8 @@ theorem rankFam_logic : RankFam Fam.logic := by
             refine ⟨fun Ψ => S1 Ψ ∨ S2 Ψ, ?_, ?_⟩
             · intro Ψ hΨ
               rcases hΨ with h | h
-              · exact FrameClosed.mono s1 (c1 Ψ h)
-              · exact FrameClosed.mono s2 (c2 Ψ h)
+              · exact Lemma.Ir.FrameClosed.mono s1 (c1 Ψ h)
+              · exact Lemma.Ir.FrameClosed.mono s2 (c2 Ψ h)
             · refine .list fun t ht => ?_
               rcases List.mem_append.mp ht with ht | ht
               · exact thunkRk_mono s1 l1 (valRk_asList v1 hva t ht)

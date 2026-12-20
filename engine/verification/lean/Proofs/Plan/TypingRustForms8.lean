@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.TypingRustForms7
 public import Proofs.Plan.PremisesBasic
+public import Proofs.CommonRust
 
 /-! `prim` of `Typer::combine`. -/
 
@@ -18,7 +19,7 @@ theorem typ_lit_rep {nodes : List ir.program.Node} {j : Nat} {e : Expr}
     ∃ n, nodes[j]? = some n ∧
       (∀ r, n = .Number r → Rational.Wf r ∧ e.lit? = some (Rational.toQ r)) ∧
       ((∀ r, n ≠ .Number r) → e.lit? = none) := by
-  obtain ⟨n, hn⟩ := PremNode_of_rep h
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node h
   refine ⟨n, hn, fun r hr => ?_, fun hne => ?_⟩
   · subst hr
     cases h <;> simp_all [Expr.lit?]
@@ -29,7 +30,7 @@ theorem typ_literal_at (N : TypesNeeds) (rp : ir.program.Program) {j : Usize} {e
     ∃ l, plan.typing.forms.literal_at rp j = .ok l ∧ LitRep l e.lit? := by
   unfold plan.typing.forms.literal_at
   obtain ⟨n, hn, hnum, hnot⟩ := typ_lit_rep h
-  rw [typ_vec_index _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [bind_ok]
   cases n with
   | Number q =>
@@ -40,11 +41,6 @@ theorem typ_literal_at (N : TypesNeeds) (rp : ir.program.Program) {j : Usize} {e
   | _ =>
     have := hnot (fun r h => by cases h)
     exact ⟨_, rfl, by rw [this]; trivial⟩
-
-theorem typ_take_map_succ {α β : Type} (f : α → β) (l : List α) (i : Nat) (hi : i < l.length) :
-    (l.take (i + 1)).map f = (l.take i).map f ++ [f l[i]] := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hi, List.map_append]
-  rfl
 
 /-- The invariant of the loop of `prim_type`. -/
 def PrimInv (ks : List Ty) (ees : List Expr) (n : Nat)
@@ -182,22 +178,6 @@ theorem typ_wf_fits64 {P : Program} {d : Dimension} (h : Meas.WF P (.dimension d
   · have : d m = 0 := by simpa using hm
     rw [this]; constructor <;> norm_num
 
-theorem typ_mapM_length {α β : Type} (f : α → Option β) (l : List α) (r : List β)
-    (h : l.mapM f = some r) : r.length = l.length := by
-  induction l generalizing r with
-  | nil => simp at h; subst h; rfl
-  | cons a t ih =>
-    rw [List.mapM_cons] at h
-    cases hfa : f a with
-    | none => simp [hfa] at h
-    | some b =>
-      cases hr : t.mapM f with
-      | none => simp [hfa, hr] at h
-      | some rs =>
-        simp [hfa, hr] at h
-        subst h
-        simp [ih rs hr]
-
 theorem typ_prim_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
     {bs : List Ty} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
     (op : ir.syntax.Op) {es : alloc.vec.Vec Usize} {ees : List Expr}
@@ -207,7 +187,7 @@ theorem typ_prim_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
     ∃ o, plan.typing.forms.Typer.prim_type self rp op (alloc.vec.Vec.deref es) kids = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.prim (opIr op) ees) ks) := by
   unfold plan.typing.forms.Typer.prim_type
-  obtain ⟨⟨elems, lits, ok1⟩, hx, hpost⟩ := typ_spec_ok (typ_prim_loop N hes hk hlen)
+  obtain ⟨⟨elems, lits, ok1⟩, hx, hpost⟩ := Lemma.Proofs.spec_imp_exists (typ_prim_loop N hes hk hlen)
   rw [hx]
   simp only [bind_ok]
   by_cases hok : ok1 = true
@@ -229,7 +209,7 @@ theorem typ_prim_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
       have h1 := hrel1.length_eq
       have h2 := hrel2.length_eq
       have h3 : ts.length = ks.length := by
-        have := typ_mapM_length Typing.elemOf ks ts hts
+        have := Lemma.Link.QueryLists.mapM_some_length Typing.elemOf ks ts hts
         exact this
       simp at h2 ⊢; omega
     obtain ⟨o, ho, hom⟩ := N.opType hI.2.2.2.2.1.1 op (alloc.vec.Vec.deref elems) (alloc.vec.Vec.deref lits) ts

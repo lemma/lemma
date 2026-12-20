@@ -7,14 +7,6 @@ public import Specification.Ir.Theorems
 
 namespace Lemma.Ir
 
-/-- A path made by the request, passing through the row `j` of the list `l` at `p`, has `n` rows for
-`l` at `p`. -/
-theorem Ctx.PathMade.rows {c : Ctx} {q p rest : Key} {l j : Nat} (hm : c.PathMade q)
-    (h : q = p ++ [.label l, .position j] ++ rest) :
-    ∃ n, c.req (p ++ [.label l]) = some (.rows n) ∧ j ≤ n :=
-  let ⟨n, hn, _, hj⟩ := hm p l j rest h
-  ⟨n, hn, hj⟩
-
 /-- The first row on a path that the request has no key for is unique. -/
 theorem missing_unique {c : Ctx} {p p' rest rest' : Key} {l l' j j' : Nat} (hm : c.PathMade p)
     (hm' : c.PathMade p') (hr : c.req (p ++ [.label l]) = none)
@@ -58,26 +50,5 @@ theorem missing_unique {c : Ctx} {p p' rest rest' : Key} {l l' j j' : Nat} (hm :
         obtain ⟨n, hn, -⟩ := hm p' l' j' a''' (by rw [hp]; simp)
         rw [hr'] at hn
         cases hn
-
-/-- A path that the request makes is read as an instance. -/
-theorem PathRead.made {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place}
-    (h : PathRead c M q o rs) (hm : c.PathMade q) : ∃ i, o = .val (.inst i) := by
-  cases h with
-  | inst h _ => exact ⟨_, rfl⟩
-  | missing hi hmp hD hmm hg hb hr hq h' =>
-    obtain ⟨n, hn', -⟩ := hm _ _ _ _ hq
-    rw [hr] at hn'
-    cases hn'
-
-/-- Paths that the request makes are all read as instances. -/
-theorem PathsRead.made {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome} {rs : List Place}
-    (h : PathsRead c M ks os rs) (hm : ∀ k ∈ ks, c.PathMade k) :
-    ∃ js, os.mapM Outcome.inst? = some js := by
-  induction h with
-  | nil => exact ⟨[], rfl⟩
-  | cons h hr ih =>
-    obtain ⟨i, rfl⟩ := h.made (hm _ (by simp))
-    obtain ⟨js, hjs⟩ := ih (fun k hk => hm k (by simp [hk]))
-    exact ⟨i :: js, by simp [Outcome.inst?, hjs]⟩
 
 end Lemma.Ir

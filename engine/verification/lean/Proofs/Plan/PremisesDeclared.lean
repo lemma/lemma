@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.PremisesInstance
+public import Proofs.CommonRust
 
 /-! `declared_type_ok` and `row_fallback_ok`: clause 1 of `Program.MemberOk`. -/
 
@@ -54,7 +55,7 @@ theorem PremRowFallback_spec {rp : ir.program.Program} (ty : ir.syntax.Ty) (T : 
           cases f <;> simp_all [TyRep, ElemRep, NatRep]
         | _ => simp_all [TyRep]
       subst hT
-      obtain ⟨n0, hn0⟩ := PremNode_of_rep he
+      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node he
       have hnb := (PremIndex_of_getElem? hn0).1
       step as ⟨n, hn⟩
       have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
@@ -72,7 +73,7 @@ theorem PremRowFallback_spec {rp : ir.program.Program} (ty : ir.syntax.Ty) (T : 
           simp at hfb
         | some fb =>
           obtain ⟨x, hx, rfl⟩ := PremGiven_some_inv2 he hn0
-          obtain ⟨n1, hn1⟩ := PremNode_of_rep hx
+          obtain ⟨n1, hn1⟩ := Lemma.Link.ExprRep.node hx
           have hn1b := (PremIndex_of_getElem? hn1).1
           step as ⟨n1', hn1'⟩
           have hn1'' : n1' = n1 := by rw [hn1']; exact (PremIndex_of_getElem? hn1).2
@@ -134,14 +135,6 @@ theorem PremElemRep_row {r0 : Usize} {f : Elem} (h : ElemRep (.Row r0) f) :
     ∃ r1, f = .row r1 ∧ r0.val = r1 := by
   cases f <;> simp_all [ElemRep, NatRep]
 
-theorem PremTyRep_elem {a : ir.syntax.Elem} {T : Ty} (h : TyRep (.Elem a) T) :
-    ∃ f, T = .elem f ∧ ElemRep a f := by
-  cases T <;> simp_all [TyRep]
-
-theorem PremTyRep_list {a : ir.syntax.Elem} {T : Ty} (h : TyRep (.List a) T) :
-    ∃ f, T = .list f ∧ ElemRep a f := by
-  cases T <;> simp_all [TyRep]
-
 theorem PremTyRep_keyed {a : alloc.vec.Vec Usize} {c : alloc.vec.Vec ir.syntax.KeyPart} {T : Ty}
     (h : TyRep (.Keyed a c) T) : ∃ S qs, T = .keyed S qs := by
   cases T <;> simp_all [TyRep]
@@ -168,10 +161,10 @@ theorem PremDeclared_spec (hTyWf : Decide.tyWf) {rp : ir.program.Program}
       obtain ⟨S, qs, rfl⟩ := PremTyRep_keyed hty
       simp [hwf]
     | Elem a =>
-      obtain ⟨f, rfl, hf⟩ := PremTyRep_elem hty
+      obtain ⟨f, rfl, hf⟩ := typ_tyRep_elem hty
       cases a <;> cases f <;> simp_all [ElemRep, PremRowFallback_elem]
     | List a =>
-      obtain ⟨f, rfl, hf⟩ := PremTyRep_list hty
+      obtain ⟨f, rfl, hf⟩ := typ_tyRep_list hty
       cases a with
       | Row r0 =>
         obtain ⟨r1, rfl, hr0⟩ := PremElemRep_row hf
@@ -179,7 +172,7 @@ theorem PremDeclared_spec (hTyWf : Decide.tyWf) {rp : ir.program.Program}
         by_cases hrd : r0 = d
         · subst hrd
           have hr1 : r1 = dl := by rw [← hr0, hd.1]
-          obtain ⟨n0, hn0⟩ := PremNode_of_rep he
+          obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node he
           simp only [↓reduceIte]
           step with PremIsGiven_spec rp expr n0 hn0 as ⟨bg, hbg⟩
           have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ e.IsGiven := by

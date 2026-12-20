@@ -1,8 +1,9 @@
 #![cfg(feature = "compiler")]
 
-//! Declared measure bounds: input parse enforces `Decimal::MAX_SCALE`; planning accepts valid ℚ bounds.
+//! Declared measure bounds have the range of calculations: a numerator and a denominator of at most
+//! 32,768 bits.
 //!
-//! IN: literals in `.lemma` must parse as `Decimal`. Oversize literals are rejected at parse.
+//! IN: a literal in `.lemma` outside the range is rejected at parse.
 //! OUT: show converts per-unit magnitudes to rounded decimal strings.
 
 #[path = "support/document.rs"]
@@ -10,7 +11,36 @@ pub mod document;
 use lemma_engine::parsing::TypeConstraintCommand as Command;
 const COMMITTABLE_BOUND: &str = "10000000000000000000000000000";
 const COMMITTABLE_EUR_MINIMUM_FOR_MILLI: &str = "1000000000000000000000000";
-const OVERSIZE_LITERAL: &str = "100000000000000000000000000000";
+/// 10^9864 has 32,768 bits.
+const LARGEST_POWER: usize = 9864;
+const OVERSIZE: &str = "Invalid number: the number is outside the range of calculations (a numerator and a denominator of at most 32768 bits)";
+
+fn power_of_ten(zeros: usize) -> String {
+    format!("1{}", "0".repeat(zeros))
+}
+
+#[test]
+fn bounds_and_suggestions_at_the_range_load() {
+    let largest = power_of_ten(LARGEST_POWER);
+    for command in ["minimum", "maximum"] {
+        let plan = document::load_ok(measure_spec(&format!("{command} {largest} eur")))
+            .plan("t", "2026")
+            .unwrap();
+        let bound = &plan.bounds("money").unwrap()[0];
+        assert_eq!(
+            plan.constraint_magnitude("money", &bound.value, Some("eur")),
+            Some(largest.clone())
+        );
+    }
+    let plan = document::load_ok(measure_spec(&format!("suggest {largest} eur")))
+        .plan("t", "2026")
+        .unwrap();
+    assert_eq!(
+        plan.constraint_magnitude("money", plan.suggestion("money").unwrap(), Some("eur")),
+        Some(largest)
+    );
+}
+
 fn measure_spec(constraint: &str) -> String {
     format!(
         r#"
@@ -55,12 +85,9 @@ fn committable_minimum_at_10_pow_28_loads() {
 
 #[test]
 fn oversize_minimum_literal_rejected_at_parse() {
-    let joined =
-        document::load_parse_err(&measure_spec(&format!("minimum {OVERSIZE_LITERAL} eur")));
-    assert_eq!(
-        joined,
-        format!("source-1.lemma:5:14: Invalid number: '{OVERSIZE_LITERAL}'")
-    );
+    let literal = power_of_ten(LARGEST_POWER + 1);
+    let joined = document::load_parse_err(&measure_spec(&format!("minimum {literal} eur")));
+    assert_eq!(joined, format!("source-1.lemma:5:14: {OVERSIZE}"));
 }
 
 #[test]
@@ -154,12 +181,9 @@ fn committable_maximum_at_10_pow_28_loads() {
 
 #[test]
 fn oversize_maximum_literal_rejected_at_parse() {
-    let joined =
-        document::load_parse_err(&measure_spec(&format!("maximum {OVERSIZE_LITERAL} eur")));
-    assert_eq!(
-        joined,
-        format!("source-1.lemma:5:14: Invalid number: '{OVERSIZE_LITERAL}'")
-    );
+    let literal = power_of_ten(LARGEST_POWER + 1);
+    let joined = document::load_parse_err(&measure_spec(&format!("maximum {literal} eur")));
+    assert_eq!(joined, format!("source-1.lemma:5:14: {OVERSIZE}"));
 }
 
 #[test]
@@ -181,10 +205,7 @@ fn committable_suggest_at_10_pow_28_loads() {
 
 #[test]
 fn oversize_suggest_literal_rejected_at_parse() {
-    let joined =
-        document::load_parse_err(&measure_spec(&format!("suggest {OVERSIZE_LITERAL} eur")));
-    assert_eq!(
-        joined,
-        format!("source-1.lemma:5:14: Invalid number: '{OVERSIZE_LITERAL}'")
-    );
+    let literal = power_of_ten(LARGEST_POWER + 1);
+    let joined = document::load_parse_err(&measure_spec(&format!("suggest {literal} eur")));
+    assert_eq!(joined, format!("source-1.lemma:5:14: {OVERSIZE}"));
 }

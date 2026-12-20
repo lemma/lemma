@@ -16,10 +16,10 @@ theorem rk_copy_item (item : plan.ranking.Item) : plan.ranking.copy_item item = 
   rw [rkB_copy_scope TypesCloneTy_proof item.scope]
   simp only [bind_ok]
   have hc := rk_copy_ops (alloc.vec.Vec.deref item.ops)
-  obtain ⟨v, hv0, hv⟩ := scopeA_spec_ex hc
+  obtain ⟨v, hv0, hv⟩ := Lemma.Proofs.spec_imp_exists hc
   rw [hv0]
   simp only [bind_ok]
-  have hv' : v = item.ops := alloc.vec.Vec.ext _ _ (by simpa [scopeA_deref_val] using hv)
+  have hv' : v = item.ops := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv)
   subst hv'
   rfl
 
@@ -32,12 +32,12 @@ theorem rk_items_size_len {P : Program} {rp : ir.program.Program} {ra : ir.annot
     L.length ≤ (L.map (·.t.size)).sum := by
   induction h with
   | nil => simp
-  | @cons a b l' L' hc _ ih => have := rk_ann_size_pos b.t; simp; omega
+  | @cons a b l' L' hc _ ih => have := Lemma.Ir.Typing.Ann.size_pos b.t; simp; omega
 
 theorem rk_two_nameLimit_lt {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) : 2 * nameLimit < Usize.max := by
   have hp : Lemma.Ir.Platform64 := hin.2.2.2.2.1.1
-  rw [pl2_usize_max_64 hp]
+  rw [Lemma.Link.Meas.dim_usize_max hp]
   unfold nameLimit
   omega
 
@@ -145,7 +145,7 @@ theorem Decide.ranked_proof_of (hL : Decide.leastType) (hTy : Decide.typedAs) : 
     · simp
     · simp
     · simp
-  obtain ⟨b, hb, hiff⟩ := scopeA_spec_ex h
+  obtain ⟨b, hb, hiff⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨b, hb, hiff⟩
 
 end Lemma.Link

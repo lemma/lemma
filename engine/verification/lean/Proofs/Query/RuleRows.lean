@@ -4,7 +4,9 @@ public import Proofs.Query.WorldHeap
 public import Proofs.Query.WorldStage
 public import Proofs.Query.GraphGivens
 public import Proofs.Encode.IntakeCtx
-public import Proofs.Encode.IntakePaths2
+public import Proofs.Encode.IntakePaths
+public import Proofs.Heap.Intern
+public import Proofs.Heap.Parts
 public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenContext
 public import Proofs.Steps.GivenRequest
@@ -53,7 +55,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
   subst hcx
   have hg0 : Grew nodes heap heap 1 := (Grew.refl hw).mono (by omega)
   unfold eval.query.world.World.rows_given
-  rw [gv_index_ok hnode, bind_ok]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok]
   dsimp only
   subst hX
   obtain ⟨hul, hl⟩ := hu
@@ -165,7 +167,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
               · exact e
           · dsimp only
             obtain ⟨cv, hcv, hrows⟩ := reqVal_cell hy
-            rw [gv_index_ok hcv, bind_ok]
+            rw [Lemma.Link.HeapSpec.vec_index_ok hcv, bind_ok]
             cases cv with
             | Rows n =>
               simp only [spec_ok]
@@ -214,7 +216,7 @@ theorem rows_given_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
   · have hnr : ¬ RowsGiven w ⟨Φ, x⟩ := by
       rintro ⟨l, fb, -, -, -, he, -⟩
       exact hx ⟨l, fb, he⟩
-    obtain ⟨n, hn⟩ := exprRep_some_node hp.2
+    obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hp.2
     have hng : ∀ u fb, n ≠ .Given u fb := by
       rintro u fb rfl
       apply hx

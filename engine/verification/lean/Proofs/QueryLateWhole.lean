@@ -274,9 +274,6 @@ theorem elemFrom_whole {π : Place} {t : Thunk} : ElemFrom w.whole π t ↔ Ir.E
 theorem forceOut_whole {t : Thunk} {o : Outcome} : ForceOut w.whole t o ↔ Ir.ForceOut w t o :=
   ⟨ForceOut.sound (whole_sound w), ForceOut.whole (w := w.whole) id⟩
 
-theorem pickOut_whole {t : Thunk} {o : Outcome} : PickOut w.whole t o ↔ Ir.ForceOut w t o :=
-  ⟨PickOut.sound (whole_sound w), PickOut.whole (w := w.whole) id⟩
-
 theorem mayRead_whole {π ρ : Place} : MayRead' w.whole π ρ ↔ Ir.MayRead' w π ρ :=
   ⟨MayRead'.sound (whole_sound w), MayRead'.whole (w := w.whole) id⟩
 

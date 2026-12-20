@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustForms5
+public import Proofs.Common
 
 /-! `keys_of_definitions`, `unique` and `index` of `Typer::combine`. -/
 
@@ -173,7 +174,7 @@ theorem typ_keys_loop (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp ra P A)
             have : i2.val < rp.definitions.val.length := by
               by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
             exact this
-          simp only [hlt, ↓reduceIte, typ_vec_index_usize _ _ _ hrd, bind_ok,
+          simp only [hlt, ↓reduceIte, Lemma.Machine.vec_index_usize_ok _ _ _ hrd, bind_ok,
             alloc.vec.Vec.is_empty]
           have hkl : rd.key.val.length = D.key.length := hdef.2.1.length_eq
           by_cases hk : D.key = []
@@ -268,15 +269,6 @@ theorem typ_keys_loop (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp ra P A)
       exact ⟨fun h => (hpost _ hinv' (Or.inl rfl)).1 h, fun h => (hpost _ hinv' (Or.inl rfl)).2 h⟩
   · exact ⟨by simp, fun _ => Or.inl ⟨by simp, rfl⟩, fun h => by simp at h⟩
 
-theorem typ_keyParts_unique {P : Program} {s : Finset Nat} {ps qs : List KeyPart}
-    (h1 : KeyParts P s ps) (h2 : KeyParts P s qs) : ps = qs := by
-  rw [typ_keyParts_iff] at h1 h2
-  obtain ⟨d, hd⟩ := h1.1
-  have a := h1.2 d hd
-  have b := h2.2 d hd
-  rw [a] at b
-  exact Option.some.inj b
-
 theorem typ_keys_loop_empty (rp : ir.program.Program) (sv : alloc.vec.Vec Usize) :
     plan.typing.forms.keys_of_definitions_loop rp (alloc.vec.Vec.deref sv) none false 0#usize ⦃ r =>
       r.2 = false ∧ r.1 = none ⦄ := by
@@ -308,7 +300,7 @@ theorem typ_keys_of_definitions (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp
       exact hne
     rw [hemp]
     simp only [bind_ok]
-    obtain ⟨⟨c, ok1⟩, hx, hok, hc⟩ := typ_spec_ok (typ_keys_loop_empty rp sv)
+    obtain ⟨⟨c, ok1⟩, hx, hok, hc⟩ := Lemma.Proofs.spec_imp_exists (typ_keys_loop_empty rp sv)
     simp only [not_true_eq_false, decide_false]
     rw [hx]
     simp only at hok hc
@@ -323,7 +315,7 @@ theorem typ_keys_of_definitions (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp
       exact fun h => hne h
     rw [hemp]
     simp only [bind_ok]
-    obtain ⟨⟨c, ok1⟩, hx, hpost⟩ := typ_spec_ok (typ_keys_loop N hI hs hne)
+    obtain ⟨⟨c, ok1⟩, hx, hpost⟩ := Lemma.Proofs.spec_imp_exists (typ_keys_loop N hI hs hne)
     simp only [Bool.false_eq_true, not_false_eq_true, decide_true]
     rw [hx]
     have hnon : sl.Nonempty := by
@@ -342,7 +334,7 @@ theorem typ_keys_of_definitions (N : TypesNeeds) {rp ra P A} (hI : PlanInputs rp
       have hex : ∃ ps, KeyParts P sl ps := ⟨ps, hKP⟩
       refine ⟨some v, by simp [hv], ?_⟩
       simp only [Typing.keyParts, hex, ↓reduceDIte]
-      rw [typ_keyParts_unique hex.choose_spec hKP]
+      rw [Lemma.Ir.Typing.keyParts_unique hex.choose_spec hKP]
       exact hvr
     | false =>
       simp only at hpost

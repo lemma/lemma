@@ -107,34 +107,6 @@ theorem scan_all_spec {n : Nat} (hn : n ≤ Usize.max)
   · exact ⟨le_rfl, hi, fun h => ⟨h, fun j a b => absurd (lt_of_le_of_lt a b) (lt_irrefl _)⟩,
       fun h => h.1⟩
 
-/-- A loop over every pair of indexes: the inner loop starts after the outer index. -/
-theorem scan_pairs_spec {n : Nat} (hn : n ≤ Usize.max)
-    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
-    (inner : Usize → Usize → Result Bool) {Q : Nat → Nat → Prop}
-    (hbody : ∀ fl i, i.val ≤ n → body fl i =
-      if fl = true then
-        (if i.val < n then
-          (do let b ← (do let j ← i + 1#usize; inner i j); let i' ← i + 1#usize; ok (cont (b, i')))
-        else ok (done fl))
-      else ok (done fl))
-    (hinner : ∀ i j : Usize, i.val < n → j.val = i.val + 1 →
-      inner i j ⦃ r => r = true ↔ ∀ k, j.val ≤ k → k < n → Q i.val k ⦄) :
-    loop (fun (q : Bool × Usize) => body q.1 q.2) (true, 0#usize) ⦃ r =>
-      r = true ↔ ∀ i k, i < k → k < n → Q i k ⦄ := by
-  have h := scan_all_spec hn body (fun i => do let j ← i + 1#usize; inner i j)
-    (P := fun i => ∀ k, i + 1 ≤ k → k < n → Q i k) hbody ?_ true 0#usize (by simp)
-  · refine spec_mono h ?_
-    intro r hr
-    rw [hr]
-    simp only [true_and]
-    constructor
-    · intro h i k hik hkn; exact h i (by simp) (by omega) k (by omega) hkn
-    · intro h i _ hi k hk hkn; exact h i k (by omega) hkn
-  · intro i hi
-    have hi1 : i.val + 1 ≤ Usize.max := by omega
-    step as ⟨j, hj⟩
-    exact spec_mono (hinner i j hi (by simpa using hj)) (fun r hr => by rw [hr, hj])
-
 /-- The first value that a function gives from an index on. -/
 def FirstSome {α : Type} (G : Nat → Option α) (i n : Nat) (r : Option α) : Prop :=
   (r = none ∧ ∀ j, i ≤ j → j < n → G j = none) ∨

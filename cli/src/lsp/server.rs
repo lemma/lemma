@@ -1049,7 +1049,7 @@ mod tests {
             lemma_engine::parsing::source::SourceType::Path(Arc::new(
                 workspace_root.join("consumer.lemma"),
             )),
-            &lemma_engine::ResourceLimits::default(),
+            &lemma_engine::ResourceLimits::representation(),
         )
         .expect("parse consumer");
 
@@ -1154,7 +1154,7 @@ mod tests {
             lemma_engine::parsing::source::SourceType::Path(Arc::new(
                 workspace_root.join("consumer.lemma"),
             )),
-            &lemma_engine::ResourceLimits::default(),
+            &lemma_engine::ResourceLimits::representation(),
         )
         .expect("parse consumer");
 

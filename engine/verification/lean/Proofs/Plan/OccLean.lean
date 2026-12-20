@@ -134,7 +134,7 @@ theorem occFuel_length_le : ∀ (n : Nat) (e : Expr) (b : Bool) (a : Ann),
     have h2 := sizeSum_prefix (children_anns_prefix b a e)
     simp only [List.map_map] at h2
     obtain ⟨r, l, ps⟩ := a
-    rw [Ann.size_node]
+    rw [Lemma.Ir.Typing.Ann.size_node]
     have h3 : (Ann.node r l ps).parts = ps := rfl
     rw [h3] at h2
     simp only [List.length_cons]

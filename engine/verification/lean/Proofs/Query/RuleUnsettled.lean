@@ -71,7 +71,7 @@ theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap p
       ∃ p1, r.2.1 = { W with paths := p1 } ∧ ∃ pps, PathsInv W.ctx heap c p1 pps ⦄ := by
   have E := A.penv hS
   obtain ⟨pps, I⟩ := A.facts hS
-  have hfin := WorldSupplies.req_finite E.req
+  have hfin := Lemma.Link.Encode.req_finite E.req
   unfold eval.query.world.World.supplies
   refine spec_bind (gv_frame_instance hf) ?_
   intro inst hinst
@@ -114,13 +114,6 @@ theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap p
     exact (WorldSupplies.supplies_iff hfin Φ l.val).symm
 
 /-! ## The paths that a value names -/
-
-theorem names_amount {d l : Nat} {M : Meas} {rv : ReqVal}
-    (hs : Shape c d l (.elem (.measure M)) rv) {f : Key × Nat × Nat × Int} (hf : rv.Names f) :
-    f.1 ∈ amountPaths rv := by
-  cases hs with
-  | amount => cases hf with | amount h => exact List.mem_map_of_mem h
-  | ratio => cases hf
 
 theorem names_scalar {d l : Nat} {E : Elem} {rv : ReqVal} (hs : Shape c d l (.elem E) rv)
     (hr : ∀ r, E ≠ .range r) {f : Key × Nat × Nat × Int} (hf : rv.Names f) :
@@ -176,7 +169,7 @@ theorem known_paths_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
   rintro (u | s) hr
   swap
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      QueryHnf.res_err, spec_ok]
+      Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨hr.1, W.paths, rfl, pps, I⟩
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
@@ -192,7 +185,7 @@ theorem known_paths_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
   have hids := Machine.amountIds_flat ham
   rw [hys] at hids
   refine ⟨⟨B1.named fun k hk => ?_, fun kp hmem => ?_, hr⟩, p, rfl, ps', hI'⟩
-  · obtain ⟨q, hq, hp⟩ := Lists.lc_forall₂_mem_right hids hk
+  · obtain ⟨q, hq, hp⟩ := Lemma.Ir.FFold.forall₂_right_mem hids hk
     exact ⟨q, hin q hq, hp⟩
   · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
     have hlt : i < qk.length := by
@@ -203,7 +196,7 @@ theorem known_paths_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
       rcases hof _ (List.getElem_mem hlt) with h | h
       · cases h
       · exact h
-    obtain ⟨k, hk, hp⟩ := kd_forall₂_mem_left hids hq
+    obtain ⟨k, hk, hp⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hids hq
     obtain rfl := Lists.pathFun hkey _ hp
     exact ⟨key, hk, by rw [hpath]; exact hkey, by rw [hc]; exact hf.cls⟩
 
@@ -355,7 +348,7 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = �
       simp only [uncurry]
       cases r with
       | Err s =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, QueryHnf.res_err, spec_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact ⟨hr, hg, M', A3⟩
       | Ok kn =>
         obtain ⟨hkn, hof, -⟩ := hr

@@ -35,11 +35,11 @@ theorem returns_of_stopped {α : Type} {W : Nat} {r : core.result.Result α eval
 
 theorem measures_room_spec (i : Usize) :
     eval.storage.measures_room i ⦃ r => match r with
-      | .Ok _ => i.val ≤ Usize.max / 128
-      | .Err s => s = .Index ∧ Usize.max / 128 < i.val ⦄ := by
+      | .Ok _ => i.val ≤ measuresRoom
+      | .Err s => s = .Index ∧ measuresRoom < i.val ⦄ := by
   unfold eval.storage.measures_room
   step as ⟨m, hm⟩
-  have hmax : m.val = Usize.max / 128 := by scalar_tac
+  have hmax : m.val = measuresRoom := by scalar_tac
   by_cases h : i > m
   · have : m.val < i.val := by scalar_tac
     simp only [h, ite_true, spec_ok]
@@ -74,8 +74,8 @@ theorem start_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (hrep : CtxRep ctx heap c) (hrepr : c.Representable) :
     ∃ r, eval.start_room ctx heap = ok r ∧
       match r with
-      | .Ok _ => heap.cells.val.length ≤ Usize.max / 8
-      | .Err s => s = .Index ∧ Usize.max / 8 < heap.cells.val.length := by
+      | .Ok _ => heap.cells.val.length ≤ heapRoom
+      | .Err s => s = .Index ∧ heapRoom < heap.cells.val.length := by
   unfold eval.start_room
   rw [run_room_ok hrep hrepr]
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -105,7 +105,7 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
         AnswerEnv ctx r.2.1 c m es ∧ EvalLaw c es ⦄ := by
   have hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i :=
     fun i e h => (hE.2.2 i e h).imp_left .root
-  have hDB := dimBounded_answer hset hE.1 hall
+  have hDB := Lemma.F1.f1_dimBounded_answer hset hE.1 hall
   have hNum := numsFit_answer hset hE.1 hall
   have hHas := placesInProgram_answer hset hE.1 hall
   have valid := ratesOf_valid (hdet c) hE.1
@@ -192,7 +192,7 @@ theorem sweep_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determin
     {W : Works} (hW : ∀ c es, W.answer c es = machineWork c es) : SweepRefines W := by
   intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
   have hall := hE.placedIn
-  have hDB := dimBounded_answer hset hE.1 hall
+  have hDB := Lemma.F1.f1_dimBounded_answer hset hE.1 hall
   have hNum := numsFit_answer hset hE.1 hall
   have hHas := placesInProgram_answer hset hE.1 hall
   have valid := ratesOf_valid (hdet c) hE.1
@@ -256,7 +256,7 @@ theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinis
             entryRate c E * es.length + supSum c es + 3 * E.length +
               2 * (E.length * E.length) := by
   have hall := hE.placedIn
-  have hDB := dimBounded_answer hset hE.1 hall
+  have hDB := Lemma.F1.f1_dimBounded_answer hset hE.1 hall
   have hNum := numsFit_answer hset hE.1 hall
   have hHas := placesInProgram_answer hset hE.1 hall
   have valid := ratesOf_valid (hdet c) hE.1

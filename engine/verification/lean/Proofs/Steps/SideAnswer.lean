@@ -46,10 +46,10 @@ theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
     (hall : ∀ i e, E[i]? = some e → PlacedIn c E e.place ∨ ReadLater E i)
     (hent : HasEntry E π)
     (cost : ∀ rs o, Step c (Memo.ofEntries es) π rs o →
-      rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64))
+      rs.dedup.length ≤ stepRoom ∧ (π.expr.GivesRows → o.listLen ≤ stepRoom))
     (raw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
       Memo.ofEntries es ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
-      Keys c (Memo.ofEntries es) ts rs os → os.length ≤ Usize.max / 8) :
+      Keys c (Memo.ofEntries es) ts rs os → os.length ≤ heapRoom) :
     StepSide c (Memo.ofEntries es) π := by
   obtain ⟨Φ, x⟩ := π
   refine

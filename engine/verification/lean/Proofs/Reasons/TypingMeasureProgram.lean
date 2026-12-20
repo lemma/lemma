@@ -13,7 +13,7 @@ theorem programPiece_proof : ProgramPiece := by
   intro dd P A rep hP hA out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
     ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   have hroom : out.val.length < Usize.max := by
     unfold tyRoomIn at hout; rw [hmax]; omega
   obtain ⟨b, hb, hbi⟩ := Decide.programRootOk_proof dd.program dd.annotations P A hin

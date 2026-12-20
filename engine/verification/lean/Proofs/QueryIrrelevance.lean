@@ -220,7 +220,7 @@ theorem reach_key {c : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place}
   obtain ⟨Ψ, hΦ, hreach₂⟩ := reach_sim hS hr hρ
   exact ⟨_, Ψ.keyOf l, hreach₂,
     ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg, Or.inl rfl⟩,
-    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Key.matches_self h0) hks⟩
+    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) hks⟩
 
 /-- A row key with no position `0` of a value of its shape that a
 widening supplies to a reached `given` whose key has no position `0` is a key of the reach. -/
@@ -238,8 +238,8 @@ theorem reach_row {c c' : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place
     (hW.2 _ (by rw [hrv]; simp)).rowsSited.congr (Ctx.evidence_eq hW.1.1 hW.1.2.2.1)
   refine ⟨_, k, hreach₂, ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
     Or.inr ⟨c', Φ.keyOf l, rv, D, m, hW,
-      Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Key.matches_self h0) hks,
-      hrv, ?_, hm, ?_, hrk⟩⟩, Key.matches_self hk0⟩
+      Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) hks,
+      hrv, ?_, hm, ?_, hrk⟩⟩, Lemma.Ir.QueryFinitePattern.finP_matches_self hk0⟩
   · rw [hdef]; exact hD
   · rw [hdef]; exact hsh
 
@@ -401,15 +401,15 @@ theorem row_none {es : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
         rw [hg2] at hpend'
         have hneed : Needed c A π (p ++ [.label l2]) :=
           needed_of_pending hS hpend' hb2 (by
-            have hpath := InstanceAt.path hi
+            have hpath := Lemma.Ir.InstanceAt.path_eq hi
             have hz : Segment.position 0 ∉ p ++ [.label l2] := by
               simpa using QuerySimGiven.InstanceAt.no_zero hi
             show Key.Matches (i'.path ++ [.label l2]) _
             rw [hpath]
-            exact Key.matches_self hz) (by
+            exact Lemma.Ir.QueryFinitePattern.finP_matches_self hz) (by
             have hks := entry_rowsSited hS hT (List.mem_of_getElem? hb) l2
             rw [hbp] at hks
-            have hpath := InstanceAt.path hi
+            have hpath := Lemma.Ir.InstanceAt.path_eq hi
             show c.RowsSited (p ++ [.label l2])
             rw [← hpath]
             exact hks) hr2
@@ -491,7 +491,7 @@ theorem core {es esτ : List Entry} (hS : Setup c A) (hSτ : Setup τ A)
             | some x => exact absurd hN (not_nk_of_fallback hS hT (List.mem_of_getElem? he₀) hρ)
             | none =>
               have := H (Φ.instance.path ++ [.label l])
-                (Or.inl (needed_of_pending hS (hρ ▸ hpend) harg (Key.matches_self hK0)
+                (Or.inl (needed_of_pending hS (hρ ▸ hpend) harg (Lemma.Ir.QueryFinitePattern.finP_matches_self hK0)
                   (entry_key_rowsSited hS hT (List.mem_of_getElem? he₀) hρ) hc))
               rwa [hc] at this
           · exact tau_none hS hSτ hp ha H (fun _ => hrkg) hc hN

@@ -81,10 +81,6 @@ theorem parts_spec_monitored (watch : Monitor) : Watch.approximate.parts watch �
   step with Watch.multiply_spec watch hl hl (by omega) as ⟨r, hr, hrv⟩
   exact ⟨hr, by rw [hrv, hnv]; rfl⟩
 
-theorem parts_spec : math.approximate.parts ⦃ r => LimbsWithin 4 r ∧
-    Natural.value r = 10 ^ 28 ⦄ :=
-  @parts_spec_monitored plain
-
 theorem multiple_spec_monitored (watch : Monitor) (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
     (hk4 : 4 ≤ k) (hk : k ≤ 60000) :
     Watch.approximate.multiple watch s n ⦃ r =>
@@ -96,12 +92,6 @@ theorem multiple_spec_monitored (watch : Monitor) (s : Bool) {n : math.naturals.
   push_cast at hrv
   step with within_exactly hr hrv as ⟨e, he⟩
   exact exactly_spec he
-
-theorem multiple_spec (s : Bool) {n : math.naturals.Natural} {k : ℕ} (hn : LimbsWithin k n)
-    (hk4 : 4 ≤ k) (hk : k ≤ 60000) :
-    math.approximate.multiple s n ⦃ r =>
-      IsExactly (signed s ((Natural.value n : ℚ) / 10 ^ 28)) r ⦄ :=
-  @multiple_spec_monitored plain s n k hn hk4 hk
 
 /-! ### Rounding -/
 
@@ -182,12 +172,6 @@ theorem nearest_spec_monitored (watch : Monitor) {m : math.naturals.Natural} {k 
       exact_mod_cast h
     push_cast at h' ⊢
     linarith
-
-theorem nearest_spec {m : math.naturals.Natural} {k : ℕ} (hm : LimbsWithin k m) (hk : k ≤ 50000) :
-    math.approximate.nearest m ⦃ r => LimbsWithin (k + 20) r ∧
-      (Natural.value r : ℝ) ≤ (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 ∧
-      (Natural.value m : ℝ) / (base : ℝ) ^ 15 * 10 ^ 28 + 1 / 2 < Natural.value r + 1 ⦄ :=
-  @nearest_spec_monitored plain m k hm hk
 
 /-! ### The decision -/
 
@@ -333,11 +317,5 @@ theorem decided_spec_monitored (watch : Monitor) {m : math.naturals.Natural} {k 
       congr 1
       simp only [ite_true]
       ring
-
-theorem decided_spec {m : math.naturals.Natural} {k : ℕ} {g : ℝ} (s : Bool) (hm : LimbsWithin k m)
-    (hk : k ≤ 10000) (hg : Irrational g)
-    (hn : |(Natural.value m : ℝ) - (base : ℝ) ^ 15 * g| ≤ base) :
-    math.approximate.decided s m ⦃ r => Approximates (if s then -g else g) r ⦄ :=
-  @decided_spec_monitored plain m k g s hm hk hg hn
 
 end Lemma.Proofs.Approximate

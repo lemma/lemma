@@ -1,6 +1,7 @@
 module
 public import Proofs.QueryTwoDefs
 public import Proofs.QueryTwoMergeSup
+public import Proofs.Common
 
 /-! The merge of two runs of a rule
 (`Step.merge`): the rule of a place runs on `mergeMemo` of two runs of it, which has at a place both
@@ -54,16 +55,6 @@ theorem sizeOut_noValue {c : Ctx} {Φ : Frame} {m u : Nat} {x : Outcome} (h : x.
   cases x with
   | val v => exact absurd rfl (h v)
   | violation S hS => rfl
-
-theorem gets_defd_of {N : Memo} {ps : List Place} {os : List Outcome} (h : Gets N ps os) :
-    ∀ r ∈ ps, ∃ o, N r = some o := by
-  induction h with
-  | nil => intro r hr; simp at hr
-  | cons hm _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · exact ⟨_, hm⟩
-    · exact ih r hr
 
 /-- A junction over places read after the places `pre`, which both runs read alike. -/
 theorem gj_after {M₁ M₂ M : Memo} {b : Bool} {pre ps r₁ r₂ : List Place} {os₁ os₂ : List Outcome}
@@ -150,16 +141,16 @@ theorem Step.keepGen {c : Ctx} {M₁ M : Memo} {π : Place} {rs₁ : List Place}
       obtain ⟨osS₃, hgS, hfS⟩ := gets_keep hs (hk₁.sub fun r hr => List.mem_append_right _ hr)
       obtain ⟨o₃, ho₃, -⟩ := strict_near (os' := os₃ ++ osS₃) ho (fun hv => by
         simp only [List.all_append, Bool.and_eq_true] at hv
-        rw [near_all hfS hv.2])
+        rw [forall₂_eq_of_all hfS hv.2])
       exact ⟨_, _, Step.unit hg₃ hgS ho₃⟩
     · obtain ⟨osS₃, hgS⟩ := gets_defd (M := M) (sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os₃)
         (fun r hr => by
           have hr' := sizePlaces_sub hf _ r hr
-          obtain ⟨y, hy⟩ := gets_defd_of hs r hr'
+          obtain ⟨y, hy⟩ := Lemma.Ir.gets_defd hs r hr'
           exact keep_some hk₁ (List.mem_append_right _ hr') hy)
       obtain ⟨o₃, ho₃, -⟩ := strict_near (os' := os₃ ++ osS₃) ho (fun hv => by
         simp only [List.all_append, Bool.and_eq_true] at hv
-        exact absurd (near_all hf hv.1) heq)
+        exact absurd (forall₂_eq_of_all hf hv.1) heq)
       exact ⟨_, _, Step.unit hg₃ hgS ho₃⟩
   | sizeOf hΦ hD he h ho =>
     rcases keep_at hk₁ (by simp) h with h' | ⟨x, hx, hn⟩

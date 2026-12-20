@@ -14,7 +14,7 @@ theorem vals_inj {vs vs' : List Value} (h : vs.map Outcome.val = vs'.map Outcome
 
 theorem Gets.vals {M : Memo} {ps : List Place} {vs vs' : List Value}
     (h : Gets M ps (vs.map Outcome.val)) (h' : Gets M ps (vs'.map Outcome.val)) : vs = vs' :=
-  vals_inj ((Gets.det (Memo.Agree.refl M) h h'))
+  vals_inj ((Gets.det (Lemma.Ir.Memo.Agree.refl' M) h h'))
 
 theorem FoldFails.det {δ : Precision} {op : Op} {a : Value} {vs : List Value} {r r' : Requirement}
     (h : FoldFails δ op a vs r) (h' : FoldFails δ op a vs r') : r = r' := by
@@ -76,9 +76,9 @@ theorem Requirement.FailsOn.unique {c : Ctx} {M : Memo} {Φ : Frame} {ex : Expr}
   | unit fs =>
     obtain ⟨os, osS, vs, qs, e, hg1, hg2, -, hv, hq, hl, hp, he, rfl⟩ := h
     obtain ⟨os', osS', vs', qs', e', hg1', hg2', -, hv', hq', hl', hp', he', rfl⟩ := h'
-    have h1 := Gets.det (Memo.Agree.refl M) hg1 hg1'
+    have h1 := Gets.det (Lemma.Ir.Memo.Agree.refl' M) hg1 hg1'
     subst h1
-    have h2 := Gets.det (Memo.Agree.refl M) hg2 hg2'
+    have h2 := Gets.det (Lemma.Ir.Memo.Agree.refl' M) hg2 hg2'
     subst h2
     have h3 := vals_inj (hv.symm.trans hv')
     subst h3
@@ -119,7 +119,7 @@ theorem Requirement.FailsOn.unique {c : Ctx} {M : Memo} {Φ : Frame} {ex : Expr}
   | lookup t ks =>
     obtain ⟨rows, vs, sc, -, hg1, -, -, rfl⟩ := h
     obtain ⟨rows', vs', sc', -, hg2, -, -, rfl⟩ := h'
-    have h1 := Gets.det (Memo.Agree.refl M) hg1 hg2
+    have h1 := Gets.det (Lemma.Ir.Memo.Agree.refl' M) hg1 hg2
     simp only [List.cons.injEq] at h1
     rw [vals_inj h1.2]
   | violate g es ty =>

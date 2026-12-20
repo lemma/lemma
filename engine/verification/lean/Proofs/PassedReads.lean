@@ -36,14 +36,6 @@ theorem Memo.mem_sourcesOf {M : Memo} {rs : List Place} {s : Source} :
     s ∈ M.sourcesOf rs ↔ M.Reads rs s := by
   simp only [Memo.sourcesOf, List.mem_flatMap, Memo.Reads, Option.mem_toList]
 
-theorem Memo.sourcesOf_eq_nil {M : Memo} {rs : List Place} (h : M.sourcesOf rs = [])
-    {r : Place} (hr : r ∈ rs) {o : Outcome} (ho : M r = some o) : o.sources = [] := by
-  rw [List.eq_nil_iff_forall_not_mem]
-  intro s hs
-  have : s ∈ M.sourcesOf rs := Memo.mem_sourcesOf.mpr ⟨r, hr, o, ho, hs⟩
-  rw [h] at this
-  simp at this
-
 theorem Gets.sourcesOf {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
     M.sourcesOf ps = os.flatMap Outcome.sources := by
   induction h with

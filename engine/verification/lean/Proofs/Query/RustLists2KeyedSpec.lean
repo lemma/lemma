@@ -81,7 +81,7 @@ theorem first_outcomes_spec (P : RepsAt w A look heap gv R) {v : Slice eval.outc
     by_cases hlt : k < Slice.len v
     · have hlt' : k.val < πs.length := by scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[k.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hp hπ
+      obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
       have hat : eval.query.astep.Look.mk (eval.context.Ctx.mk look.ctx.program
           look.ctx.annotations look.ctx.tables look.ctx.request) look.reps = look := rfl
       have hat' : eval.context.Ctx.mk look.ctx.program
@@ -95,11 +95,11 @@ theorem first_outcomes_spec (P : RepsAt w A look heap gv R) {v : Slice eval.outc
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
         exact ⟨hK, fun e he => by cases he; rfl, fun es he => by cases he⟩
       | Ok u =>
-        have hroom : h.cells.val.length ≤ Usize.max / 8 := by
-          have h1 : (alloc.vec.Vec.len h.cells).val ≤ Usize.max / 8 := hr1
+        have hroom : h.cells.val.length ≤ heapRoom := by
+          have h1 : (alloc.vec.Vec.len h.cells).val ≤ heapRoom := hr1
           rw [alloc.vec.Vec.len_val] at h1
           exact h1
-        simp only [QueryWorld.branch_ok', bind_ok, Lists.slice_index_ok _ _ _ hpe]
+        simp only [QueryWorld.branch_ok', bind_ok, Lemma.Link.typ_slice_index _ _ _ hpe]
         rw [hat, hat']
         have P' := P.mono hK
         have hpr' := placeRep_mono (nodesMono_refl _) hK.1 hpr
@@ -115,7 +115,7 @@ theorem first_outcomes_spec (P : RepsAt w A look heap gv R) {v : Slice eval.outc
         obtain ⟨y, hy, -⟩ := witness_cover (P.recs π hπg) ho0 .pass (fun h => by cases h) w.ctx
         obtain ⟨y0, hy0⟩ : ∃ y0, (witnesses w.ctx π (R π).rep .pass)[0]? = some y0 :=
           ⟨_, List.getElem?_eq_getElem (List.length_pos_of_mem hy)⟩
-        obtain ⟨oR, hoe, hor⟩ := Lists.forall₂_getElem?_right hwf hy0
+        obtain ⟨oR, hoe, hor⟩ := Lemma.Link.forall₂_getElem?' hwf hy0
         have hesl : es.val.length = k.val := by
           have h1 := hF.length_eq
           have h2 := congrArg List.length hFp
@@ -133,7 +133,7 @@ theorem first_outcomes_spec (P : RepsAt w A look heap gv R) {v : Slice eval.outc
           exact List.rel_append (hF.imp fun _ _ he => entryRep_mono (nodesMono_refl _) hx1 he)
             (.cons ⟨placeRep_mono (nodesMono_refl _) hx1 hpr', hor⟩ .nil)
         · dsimp only
-          rw [hk1, take_succ_of hπ]
+          rw [hk1, Lemma.Link.QueryGraph.take_succ_of hπ]
           simp [hFp]
         · intro e he
           rcases List.mem_append.mp he with he | he
@@ -266,14 +266,14 @@ inductive KRun (w : Late.World) (gv : List Place) (R : Place → ARec) (ρl : Pl
   | fixed (nt : ¬ Late.MayBePresent w ρl)
       (places : ∀ r ∈ πs, r ∈ gv ∧ ¬ Late.MayBePresent w r ∧ ∃ o, Late.MayOut w r o)
       (looked : ∀ v ts, Late.MayOut w ρl (.val v) → v.asList? = some ts →
-        ts.length ≤ Usize.max / 64 ∧ listReads w.ctx.prog (repOf R) ts = πs ∧
+        ts.length ≤ stepRoom ∧ listReads w.ctx.prog (repOf R) ts = πs ∧
         ∀ t ∈ ts, ElemLooked gv R w.ctx.prog t ∧ KeyOK w t) : KRun w gv R ρl πs true false
 
 /-- **`keys_of_lists`** over the lists of the rep of the list place. -/
 theorem keyed_collect_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hx : x = .unique l ∨ x = .index l) (hρl : (⟨Φ, l⟩ : Place) ∈ gv)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) {s : Slice Usize}
+    (hcap : heap.cells.val.length ≤ heapRoom) {s : Slice Usize}
     (hs : List.Forall₂ (fun (i : Usize) y =>
       ValueRep look.ctx.program.exprs.nodes.val heap i.val y) s.val (repLists (R ⟨Φ, l⟩).rep))
     (hnd : (repLists (R ⟨Φ, l⟩).rep).Nodup) {b : Bool} (hb : b = true ↔ ∃ p, (R ⟨Φ, l⟩).rep = .top p) :
@@ -334,7 +334,7 @@ theorem keyed_collect_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
         keyed_inst_keys F hx Q.good hl hts ht ((mem_elemVals P.recs hrd).mp hj)) ?_⟩)
     rintro ⟨r1, heap1, run⟩ ⟨hK, herr, hok⟩
     dsimp only at hK herr hok ⊢
-    have hlt : ts.length ≤ Usize.max / 64 := asList_len_of_small P.env.small hvI hts
+    have hlt : ts.length ≤ stepRoom := asList_len_of_small P.env.small hvI hts
     refine ⟨hK, fun e he => ?_, fun u hu hev => ?_, fun u hu hev => ?_⟩
     · have := herr e he
       cases e with
@@ -413,7 +413,7 @@ theorem keyed_searchAt (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true)) {F : List Entry}
     (K : KeyedFix w A gv R ⟨Φ, l⟩ F) {fixedR : List eval.outcome.Entry}
     (hF : List.Forall₂ (EntryRep look.ctx.program.exprs.nodes.val heap) fixedR F)
-    (hlen : F.length ≤ Usize.max / 8) :
+    (hlen : F.length ≤ heapRoom) :
     SearchAt w A look heap gv R place ⟨Φ, x⟩ .Pass fixedR F where
   toRepsAt := P
   toPlaceAt := Q
@@ -436,7 +436,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l)
     (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b = true))
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8) :
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.lists.keyed heap look place lI more ⦃ r =>
       KeyedPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ ⟨Φ, l⟩ more r ⦄ := by
   classical
@@ -464,7 +464,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     obtain ⟨lists, hls, hlv⟩ := spec_imp_exists (lists_of_spec (nodes := nodes) (heap := heap) hval)
     rw [hte, bind_ok, hls, bind_ok]
     refine spec_bind (keyed_collect_spec (more := more) F0 P Q hx' hρl hcap
-      (by rw [s1_deref_val]; exact hlv) (repLists_nodup hw hval) ht) ?_
+      (by rw [Lemma.Proofs.deref_val]; exact hlv) (repLists_nodup hw hval) ht) ?_
     rintro ⟨r1, heap1, run⟩ ⟨hK, herr, hev, hno⟩
     dsimp only at hK herr hev hno
     simp only [Std.uncurry_apply_pair]
@@ -512,14 +512,14 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
               fun hp => ?_⟩
             obtain ⟨o, ho, hpo⟩ := hp
             cases (pin o).mp ho
-            exact absurd rfl (Decide.present_noValue hpo _)
+            exact absurd rfl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpo _)
         | true =>
           simp only [↓reduceIte]
           obtain ⟨πs, hreads, hk⟩ := hev u rfl hevr
           rw [hevr] at hk
-          have hlπ : πs.length ≤ Usize.max / 64 := by
+          have hlπ : πs.length ≤ stepRoom := by
             have h1 := hreads.length_eq
-            have h2 : run.reads.val.length ≤ Usize.max / 64 := le_of_eq_of_le hlr.symm hr2
+            have h2 : run.reads.val.length ≤ stepRoom := le_of_eq_of_le hlr.symm hr2
             omega
           have hw1 := hK.2.1
           have hrho1 := placeRep_mono (nodesMono_refl nodes) hK.1 hrho
@@ -528,7 +528,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
             simp only [↓reduceIte]
             rw [hat] at hk
             refine spec_bind (top_reading_spec hn hw1 hrho1 (v := alloc.vec.Vec.deref run.reads)
-              (by rw [s1_deref_val]; exact hreads) (by omega)) ?_
+              (by rw [Lemma.Proofs.deref_val]; exact hreads) (by omega)) ?_
             rintro res ⟨C, rds, hC1, hrd, hnd, hC, hrds⟩
             rw [spec_ok]
             refine ⟨hK, fun q hq => (by cases hq), fun res' hres' => ?_⟩
@@ -540,7 +540,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
               refine ⟨rfl, C, rds, hC1, hrd, hnd, keyed_top_exact hx ?_ hC, fun h => absurd top h,
                 fun _ ρ => by rw [hrds]; simp⟩
               obtain ⟨p, hp, hpp⟩ := top
-              obtain ⟨h1, h2⟩ := keyed_none_run hx hp (Decide.present_noValue hpp)
+              obtain ⟨h1, h2⟩ := keyed_none_run hx hp (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp)
               exact ⟨p, ⟨_, _, h1, h2⟩, hpp⟩
             | topKey nt pin list all reads top =>
               obtain ⟨r, hr, hrp⟩ := top
@@ -557,13 +557,13 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
             | fixed nt places looked =>
               have P1 := P.mono hK
               obtain ⟨ds, hdse, hds⟩ := spec_imp_exists (distinct_spec hn hw1
-                (ps := alloc.vec.Vec.deref run.reads) (by rw [s1_deref_val]; exact hreads)
+                (ps := alloc.vec.Vec.deref run.reads) (by rw [Lemma.Proofs.deref_val]; exact hreads)
                 (by omega))
               rw [hdse, bind_ok]
               have hdl : πs.eraseDups.length ≤ πs.length :=
                 ((nodup_eraseDups πs).subperm fun _ hr => List.mem_eraseDups.mp hr).length_le
               refine spec_bind (first_outcomes_spec P1 (v := alloc.vec.Vec.deref ds)
-                (by rw [s1_deref_val]; exact hds) (fun r hr => by
+                (by rw [Lemma.Proofs.deref_val]; exact hds) (fun r hr => by
                   obtain ⟨h1, -, h2⟩ := places r (List.mem_eraseDups.mp hr)
                   exact ⟨h1, h2⟩) (by omega)) ?_
               rintro ⟨r3, heap2⟩ ⟨hK2, herr2, hok2⟩
@@ -602,7 +602,7 @@ theorem keyed_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
                   simp only [List.length_map] at this
                   omega)
                 simp only [QueryWorld.branch_ok', bind_ok]
-                refine spec_bind (Sr.search (alloc.vec.Vec.deref es) (s1_deref_val es) more hmore) ?_
+                refine spec_bind (Sr.search (alloc.vec.Vec.deref es) (Lemma.Proofs.deref_val es) more hmore) ?_
                 rintro ⟨res, heap3, more3⟩ hpost
                 cases res with
                 | Err e' =>

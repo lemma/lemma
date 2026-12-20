@@ -19,75 +19,10 @@ theorem getElem?_ext {cs cs' : List eval.heap.Cell} (hp : cs <+: cs') {i : Nat}
   have := (List.getElem?_eq_some_iff.mp h)
   rw [List.getElem?_append_left this.1]; exact h
 
-theorem pathMono {h h' : eval.heap.Heap} (hp : HeapExtends h h') {i : Nat} {k : Key}
-    (hk : PathRep h i k) : PathRep h' i k :=
-  pathRep_mono hp hk
-
-/-- Representations are kept when the heap is extended. -/
-theorem repMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {v : Value} (hv : ValueRep nodes h i v) :
-    ValueRep nodes h' i v :=
-  heapExtends_value hp hv
-
-theorem thunkMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {v : Ir.Thunk} (hv : ThunkRep nodes h i v) :
-    ThunkRep nodes h' i v :=
-  heapExtends_thunk hp hv
-
-theorem instanceMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {v : Instance} (hv : InstanceRep nodes h i v) :
-    InstanceRep nodes h' i v :=
-  heapExtends_instance hp hv
-
-theorem frameMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {v : Frame} (hv : FrameRep nodes h i v) :
-    FrameRep nodes h' i v :=
-  heapExtends_frame hp hv
-
-theorem valuesMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {l : List Nat} {a : List Value}
-    (hv : List.Forall₂ (ValueRep nodes h) l a) : List.Forall₂ (ValueRep nodes h') l a :=
-  heapExtends_values hp hv
-
-theorem thunksMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {l : List Nat} {a : List Ir.Thunk}
-    (hv : List.Forall₂ (ThunkRep nodes h) l a) : List.Forall₂ (ThunkRep nodes h') l a :=
-  heapExtends_thunks hp hv
-
-theorem subjectMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {s : Subject} (hs : SubjectRep nodes h i s) :
-    SubjectRep nodes h' i s :=
-  heapExtends_subject hp hs
-
-theorem reqMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {r : eval.heap.Req} {q : Requirement} (hr : ReqRep nodes h r q) :
-    ReqRep nodes h' r q :=
-  heapExtends_req hp hr
-
-theorem sourceMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {i : Nat} {s : Source} (hs : SourceRep nodes h i s) :
-    SourceRep nodes h' i s :=
-  heapExtends_source hp hs
-
-theorem sourcesMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {l : List Nat} {a : List Source}
-    (hs : List.Forall₂ (SourceRep nodes h) l a) : List.Forall₂ (SourceRep nodes h') l a :=
-  hs.imp fun _ _ hx => sourceMono hp hx
-
-theorem outcomeMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {o : eval.outcome.Outcome} {x : Outcome}
-    (ho : OutcomeRep nodes h o x) : OutcomeRep nodes h' o x :=
-  heapExtends_outcome hp ho
-
-theorem placeMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
-    (hp : HeapExtends h h') {p : eval.outcome.Place} {x : Place} (hx : PlaceRep nodes h p x) :
-    PlaceRep nodes h' p x :=
-  heapExtends_place hp hx
-
 theorem placesMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
     (hp : HeapExtends h h') {l : List eval.outcome.Place} {a : List Place}
     (hl : List.Forall₂ (PlaceRep nodes h) l a) : List.Forall₂ (PlaceRep nodes h') l a :=
-  hl.imp fun _ _ hx => placeMono hp hx
+  hl.imp fun _ _ hx => Lemma.Link.HeapSpec.heapExtends_place hp hx
 
 /-- What reading the memo needs (`get_spec`): it stands for the entries `es` of an answer of `c`,
 which have no two of a place. -/

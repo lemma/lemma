@@ -410,7 +410,7 @@ theorem step_rank_prefix (H : RHyp w A) {M : Memo} {π σ : Place} {rs : List Pl
       cases e <;> simp_all [Expr.IsGiven]
     cases hs with
     | givenBound hb hf =>
-      obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (RKP.goodF_inst hg.inv.2) hb
+      obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) hb
       have hnl : ¬ LeafW w ⟨Φ, .given l fb⟩ := fun hL => by
         rw [(RKP.leaf_given hL).1] at hb
         cases hb

@@ -101,9 +101,6 @@ def unitOf : RatioUnit → eval.request.RatioUnit
 
 theorem ratioUnitIr_unitOf (u : RatioUnit) : ratioUnitIr (unitOf u) = u := by cases u <;> rfl
 
-theorem unitOf_ratioUnitIr (u : eval.request.RatioUnit) : unitOf (ratioUnitIr u) = u := by
-  cases u <;> rfl
-
 /-- The factor of an amount. -/
 noncomputable def factorOf (T : List Key) (f : Key × Nat × Nat × Int) : eval.request.ReqFactor :=
   ⟨usz (posOf T f.1), usz f.2.1, usz f.2.2.1, i64of f.2.2.2⟩

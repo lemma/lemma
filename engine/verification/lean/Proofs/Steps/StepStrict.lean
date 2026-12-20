@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.StepViolate
+public import Proofs.CommonRust
 
 /-! `range_out`, `end_out`, `member_out` with the growth of the heap, and the rule of
 `range`, `lower`, `upper` and `member` (`StepRefines.strictOps`). -/
@@ -12,22 +13,11 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- What a pure function of the rules gives: an optional outcome, the heap, and what the Lean gives. -/
-def S1OptRel (nodes : List ir.program.Node) (heap : eval.heap.Heap)
-    (r : Option eval.outcome.Outcome) (l : Option Outcome) : Prop :=
-  OptOutcomeRep nodes heap r l
-
 theorem s1_vs_one {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
     {x : Value} (h : List.Forall₂ (ValueRep nodes heap) (vs.val.map (·.val)) [x]) :
     ∃ a, vs.val = [a] ∧ ValueRep nodes heap a.val x := by
   rcases hv : vs.val with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [hv] at h
   · exact ⟨a, rfl, h⟩
-
-theorem s1_vs_two {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {x y : Value} (h : List.Forall₂ (ValueRep nodes heap) (vs.val.map (·.val)) [x, y]) :
-    ∃ a b, vs.val = [a, b] ∧ ValueRep nodes heap a.val x ∧ ValueRep nodes heap b.val y := by
-  rcases hv : vs.val with _ | ⟨a, _ | ⟨b, _ | ⟨d, rest⟩⟩⟩ <;> simp [hv] at h
-  · exact ⟨a, b, rfl, h.1, h.2⟩
 
 theorem s1_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : PureEnv ctx heap c) (a b : Usize) (x y : Value)
@@ -354,16 +344,6 @@ theorem s1_hfin_of_gives {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     | none => simp [OptOutcomeRep] at hp5
     | some o => exact ⟨o, heap1, hr, hp5⟩
 
-theorem s1_two_ids (a b : Usize) : eval.copies.two_ids a b ⦃ r => r.val = [a, b] ⦄ := by
-  unfold eval.copies.two_ids alloc.vec.Vec.with_capacity
-  step*
-
-theorem s1_penv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (henv : StepEnv ctx heap c memo es) :
-    PureEnv ctx heap c :=
-  ⟨henv.1.1, henv.2.1.1, henv.2.1.2.2.1, henv.2.2.2.1, henv.2.2.2.2.2.2.2.1,
-    s1_env_small henv, henv.2.1.2.2.2.2⟩
-
 /-- The rules of the strict operators of ranges. -/
 theorem s1_strict_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
@@ -385,8 +365,8 @@ theorem s1_strict_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       ∃ os, rs' = (xs.map fun e => (⟨Φ, e⟩ : Place)) ∧ Gets M (xs.map fun e => (⟨Φ, e⟩ : Place)) os ∧
         strict os f = some o') :
     S1Body ctx heap c memo es place π := by
-  obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (s1_places_of place.frame (alloc.vec.Vec.deref v))
-  rw [s1_deref_val] at hrl
+  obtain ⟨reads, hreads, hrl⟩ := s1_spec_exists (Lemma.Link.Lists.places_of_spec place.frame (alloc.vec.Vec.deref v))
+  rw [Lemma.Proofs.deref_val] at hrl
   have hps := s1_places_rep hfr hexp
   exact s1_stepAt_phase henv reads (by rw [hrl]; exact hps) f (fun h => S1FinishK h kind)
     (by rw [hnode]; exact s1_strict_exec heap memo place kind _ reads hreads)
@@ -396,14 +376,14 @@ theorem s1_vals_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {vs : alloc.vec.Vec Usize} {ys : List Value}
     (h : List.Forall₂ (ValueRep nodes heap) (ids vs) ys) :
     ValuesRep nodes heap (alloc.vec.Vec.deref vs) ys := by
-  simpa [ValuesRep, s1_deref_val, ids] using h
+  simpa [ValuesRep, Lemma.Proofs.deref_val, ids] using h
 
 /-- The rule of `range`, `lower`, `upper` and `member`. -/
 theorem StepRefines.strictOps_proof : StepRefines.strictOps := by
   rintro ctx heap c memo es place π henv hπ hfam - - -
   obtain ⟨Φ, e⟩ := π
   obtain ⟨hfr, hex⟩ := hπ
-  have penv := s1_penv henv
+  have penv := Lemma.Link.Lists.pureEnv_self' henv
   cases e with
   | range x y =>
     cases hex with

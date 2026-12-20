@@ -65,7 +65,7 @@ theorem consults_split (hS : Setup c A) {Φ : Frame} {l : Nat} {fb : Option Expr
   · rintro ⟨hb, hκ | ⟨K, rv, D, m, hKm, hK, hD, hmm, hsh, hrk⟩ |
       ⟨⟨K, hKm, hO⟩, D, m, rv, hD, hmm, hsh, hrk⟩⟩
     · exact ⟨Φ, l, fb, rfl, hb, Or.inl hκ⟩
-    · exact ⟨Φ, l, fb, rfl, hb, Or.inr ⟨c, K, rv, D, m, finP_widens_refl hS, hKm, hK, hD, hmm, hsh,
+    · exact ⟨Φ, l, fb, rfl, hb, Or.inr ⟨c, K, rv, D, m, Lemma.Ir.Widens.refl hS, hKm, hK, hD, hmm, hsh,
         hrk⟩⟩
     · obtain ⟨hK, hNF, hKO⟩ : c.req K = none ∧ c.evidence.KeyOfNoFallback c.prog K ∧
           c.evidence.KeyOf c.prog K := hO
@@ -147,11 +147,11 @@ theorem reach_iff (hS : Setup c A) (hT : TotalLaw c es) (he : e ∈ es) (k : Key
     · have hz : Segment.position 0 ∉ Φ.keyOf l :=
         QuerySimGiven.no_zero_of_req hS.intake (by rw [hK]; simp)
       exact ⟨_, k, hr, (consults_split hS).mpr ⟨hb, Or.inr (Or.inl ⟨_, rv, D, m,
-        Key.matches_self hz, hK, hD, hmm, hsh, hrk⟩)⟩, Key.matches_self (no_zero_rowKey hsh hrk)⟩
+        Lemma.Ir.QueryFinitePattern.finP_matches_self hz, hK, hD, hmm, hsh, hrk⟩)⟩, Lemma.Ir.QueryFinitePattern.finP_matches_self (no_zero_rowKey hsh hrk)⟩
     · obtain ⟨D, m, dim, hD, hmm, -, -⟩ := hw.1
       obtain ⟨rv, hsh, hrk⟩ := (openWalk_iff hD hmm k).mp hw
       exact ⟨_, k, hr, (consults_split hS).mpr ⟨hb, Or.inr (Or.inr ⟨hs, D, m, rv, hD, hmm, hsh,
-        hrk⟩)⟩, Key.matches_self (no_zero_rowKey hsh hrk)⟩
+        hrk⟩)⟩, Lemma.Ir.QueryFinitePattern.finP_matches_self (no_zero_rowKey hsh hrk)⟩
 
 end Reach
 

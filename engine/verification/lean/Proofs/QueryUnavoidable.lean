@@ -1,5 +1,6 @@
 module
 public import Proofs.QuerySimAccepting
+public import Proofs.Common
 
 /-! Unavoidable: a request of the program that leaves a `must` key of a place
 unsupplied gives the place no value.
@@ -19,42 +20,15 @@ open Classical
 
 /-! ## Outcomes without a value -/
 
-theorem raise_noValue (c : Ctx) (Φ : Frame) (r : Requirement) : (c.raise Φ r).NoValue := by
-  intro v h
-  cases h
-
-theorem violationOf_noValue {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    o.NoValue := by
-  unfold violationOf at h
-  split at h
-  · cases h
-  · cases h
-    intro v hv
-    cases hv
-
-theorem combined_noValue {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    o.NoValue :=
-  violationOf_noValue h
-
-theorem not_isVal_of_noValue {o : Outcome} (hn : o.NoValue) : o.IsVal = false := by
-  cases o with
-  | val v => exact absurd rfl (hn v)
-  | violation => rfl
-
-theorem not_isBool_of_noValue {o : Outcome} (hn : o.NoValue) (b : Bool) : o.IsBool b = false := by
-  cases o with
-  | val v => exact absurd rfl (hn v)
-  | violation => rfl
-
 /-- A strict operator with an operand that has no value has no value. -/
 theorem strict_noValue {os : List Outcome} {f : List Value → Option Outcome} {o o' : Outcome}
     (h : strict os f = some o) (hm : o' ∈ os) (hn : o'.NoValue) : o.NoValue := by
   unfold strict at h
   have hall : os.all Outcome.IsVal = false := by
     rw [List.all_eq_false]
-    exact ⟨o', hm, by rw [not_isVal_of_noValue hn]; simp⟩
+    exact ⟨o', hm, by rw [Lemma.Ir.QueryDepthW.QueryTwo.noValue_isVal hn]; simp⟩
   rw [hall] at h
-  exact combined_noValue h
+  exact Lemma.Ir.QueryDepthW.QueryTwo.combined_noValue h
 
 /-- A strict operator whose operation raises a violation has no value. -/
 theorem strict_raise_noValue {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
@@ -63,7 +37,7 @@ theorem strict_raise_noValue {os : List Outcome} {f : List Value → Option Outc
   split at h
   · obtain ⟨vs, _, hv⟩ := Option.bind_eq_some_iff.mp h
     exact hf vs o hv
-  · exact combined_noValue h
+  · exact Lemma.Ir.QueryDepthW.QueryTwo.combined_noValue h
 
 /-- `and` and `or` of operands none of which has a value have no value. -/
 theorem junction_noValue {b : Bool} {os : List Outcome} {o : Outcome} (hne : os ≠ [])
@@ -72,14 +46,14 @@ theorem junction_noValue {b : Bool} {os : List Outcome} {o : Outcome} (hne : os 
   have hany : os.any (Outcome.IsBool b) = false := by
     rw [List.any_eq_false]
     intro o' ho'
-    rw [not_isBool_of_noValue (hn o' ho')]
+    rw [Lemma.Ir.Decide.noValue_isBool (hn o' ho')]
     simp
   obtain ⟨o', ho'⟩ := List.exists_mem_of_ne_nil os hne
   have hall : os.all Outcome.IsVal = false := by
     rw [List.all_eq_false]
-    exact ⟨o', ho', by rw [not_isVal_of_noValue (hn o' ho')]; simp⟩
+    exact ⟨o', ho', by rw [Lemma.Ir.QueryDepthW.QueryTwo.noValue_isVal (hn o' ho')]; simp⟩
   rw [hany, hall] at h
-  exact combined_noValue h
+  exact Lemma.Ir.QueryDepthW.QueryTwo.combined_noValue h
 
 /-! ## Reading places -/
 
@@ -106,7 +80,7 @@ theorem GetJunction.noValue {M : Memo} {b : Bool} {ps rs : List Place} {os : Lis
   induction h with
   | nil => intro o ho; cases ho
   | hit hπ hd =>
-    rw [not_isBool_of_noValue (hn _ List.mem_cons_self _ hπ)] at hd
+    rw [Lemma.Ir.Decide.noValue_isBool (hn _ List.mem_cons_self _ hπ)] at hd
     cases hd
   | next hπ _ _ ih =>
     intro o ho
@@ -406,7 +380,7 @@ theorem Step.canValue {w : World} {R : Place → Instance → Prop} {π π' : Pl
       refine strict_raise_noValue ?_ ho
       intro vs o' hf
       cases hf
-      exact raise_noValue _ _ _
+      exact Lemma.Ir.QueryDepthW.Rank.RKR.raise_noValue _ _ _
   | _ => exact strictCase trivial
 
 /-- The rule of a place that relates to a place that must have a key that the request does not
@@ -440,7 +414,7 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
       unfold Frame.keyOf at hk
       rw [FRel.path_eq hΦ hp0, hk] at hr
       cases hr
-    | givenPresent => exact raise_noValue _ _ _
+    | givenPresent => exact Lemma.Ir.QueryDepthW.Rank.RKR.raise_noValue _ _ _
   | bound hb h =>
     cases hs with
     | givenBound hb' hf =>
@@ -524,7 +498,7 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
       refine strict_raise_noValue ?_ ho
       intro vs o' hf
       cases hf
-      exact raise_noValue _ _ _
+      exact Lemma.Ir.QueryDepthW.Rank.RKR.raise_noValue _ _ _
 
 end
 

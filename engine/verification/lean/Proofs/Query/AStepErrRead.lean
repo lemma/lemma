@@ -53,13 +53,6 @@ def AStepErrRead (w : Late.World) (ps : List Place) (π σ : Place) : Prop :=
     rs[k]? = some σ ∧ ThroughOk w π σ ∧
     ∀ j < k, ∀ r, rs[j]? = some r → r ∈ ps ∧ ∀ o', M r = some o' → Late.MayOut w r o'
 
-/-- More places given keep an error read. -/
-theorem AStepErrRead.mono {w : Late.World} {ps ps' : List Place} {π σ : Place}
-    (h : AStepErrRead w ps π σ) (hps : ∀ ρ ∈ ps, ρ ∈ ps') : AStepErrRead w ps' π σ := by
-  obtain ⟨M, rs, o, k, hs, hk, ht, hpre⟩ := h
-  exact ⟨M, rs, o, k, hs, hk, ht, fun j hj r hr =>
-    ⟨hps r (hpre j hj r hr).1, (hpre j hj r hr).2⟩⟩
-
 end Lemma.Ir
 
 namespace Lemma.Link.WorldEnsure

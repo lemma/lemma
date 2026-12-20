@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.ScopeFits2
 public import Proofs.Plan.OccWalk
+public import Proofs.Plan.TypingMachineIdx
 
 /-! `fits` of `engine/src/core/plan/scope.rs` is `Ann.Fits`, for an expression of the program. The queue
 holds a pair for every node of the evidence that was reached, and the evidence has fewer than `2^32`
@@ -30,25 +31,17 @@ theorem scopeA_itemsB {nodes : List ir.program.Node} {ra : ir.annotations.Annota
     | nil => simp
     | cons hp hps => exact .cons ⟨hv, hp⟩ (scopeA_itemsB _ _ _ _ hvs hps)
 
-theorem Ann.size_pos (X : Ann) : 1 ≤ X.size := by
-  obtain ⟨r, l, ps⟩ := X
-  rw [Ann.size_node]; omega
-
-theorem Ann.size_eq (X : Ann) : X.size = 1 + (X.parts.map Ann.size).sum := by
-  obtain ⟨r, l, ps⟩ := X
-  exact Ann.size_node r l ps
-
 theorem length_le_sizeSum (l : List Ann) : l.length ≤ (l.map Ann.size).sum := by
   induction l with
   | nil => simp
-  | cons a rest ih => have := Ann.size_pos a; simp; omega
+  | cons a rest ih => have := Lemma.Ir.Typing.Ann.size_pos a; simp; omega
 
 theorem scopeA_itemsB_len {nodes : List ir.program.Node} {ra : ir.annotations.Annotations}
     {l : List (Usize × plan.AnnRef)} {L : List (Expr × Ann)}
     (h : List.Forall₂ (scopeA_ItemB nodes ra) l L) : L.length ≤ (L.map (·.2.size)).sum := by
   induction h with
   | nil => simp
-  | @cons _ b _ _ _ _ ih => have := Ann.size_pos b.2; simp; omega
+  | @cons _ b _ _ _ _ ih => have := Lemma.Ir.Typing.Ann.size_pos b.2; simp; omega
 
 theorem zip_snd_sizeSum : ∀ {es : List Expr} {xs : List Ann}, es.length = xs.length →
     ((es.zip xs).map (·.2.size)).sum = (xs.map Ann.size).sum
@@ -100,7 +93,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
         obtain ⟨hit1, hit2⟩ := Prod.mk.inj hit_eq
         have hE' : ExprRep rp.exprs.nodes.val it.val E := by rw [hit1]; exact hE
         have hX' : AnnRefRep ra hit X := by rw [hit2]; exact hX
-        obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE'
+        obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hE'
         have hlt0 : it.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
         step as ⟨next1, hnext1⟩
         step as ⟨n, hn⟩
@@ -108,7 +101,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
           rw [hn]; exact List.getElem?_eq_getElem hlt0
         have hPR := ExprRep.parts_rep hE' hn'
         have hnp : (nodeParts n).length = E.parts.length := hPR.length_eq
-        have hsX := Ann.size_eq X
+        have hsX := Lemma.Ir.Typing.Ann.size_eq X
         have hLl : L'.length ≤ (L'.map (·.2.size)).sum := scopeA_itemsB_len htail
         simp only [List.length_cons, List.length_drop] at hLlen
         simp only [List.map_cons, List.sum_cons] at hcnt
@@ -208,7 +201,7 @@ theorem scopeA_fitsB_loop {rp : ir.program.Program} {ra : ir.annotations.Annotat
 theorem Decide.fits_proof : Decide.fits := by
   intro rp ra P A expr a e x hin hHE hE hX
   have hwa := hin.2.2.2.1
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   have hsz := AnnRefRep.size_lt hwa hX
   have h : plan.scope.fits rp ra expr a ⦃ r => r = true ↔ Ann.Fits x e ⦄ := by
     unfold plan.scope.fits
@@ -223,7 +216,7 @@ theorem Decide.fits_proof : Decide.fits := by
     · simp
     · simp
     · simpa using hHE
-  obtain ⟨b, hb, hiff⟩ := scopeA_spec_ex h
+  obtain ⟨b, hb, hiff⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨b, hb, hiff⟩
 
 end Lemma.Link

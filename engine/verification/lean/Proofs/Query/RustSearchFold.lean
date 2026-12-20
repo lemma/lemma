@@ -128,7 +128,7 @@ theorem fold_top_exact (hS : StrictLike ps op f)
   refine ⟨mkTop (Or.inl ⟨o, hso, hp⟩) rfl ?_ ?_ (fun v hv => by simp [AParts.empty] at hv), o, hso⟩
   · intro j
     simp only [AParts.empty, List.not_mem_nil, iff_false]
-    exact fun h => not_rigid_inst' j (nr _ h)
+    exact fun h => Lemma.Ir.Decide.inst_not_rigid j (nr _ h)
   · intro v hv _ _
     simp only [AParts.empty, List.not_mem_nil, iff_false]
     exact fun h => hv (nr _ h)
@@ -246,7 +246,7 @@ theorem fold_violate_exact (hS : StrictLike ps op f)
   obtain ⟨o, hfo, hon, -⟩ := hf (ps.map ch)
   have hg : Gets (fun r => some (Outcome.val (ch r))) ps ((ps.map ch).map Outcome.val) := by
     rw [List.map_map]
-    exact gets_fun (fun r => Outcome.val (ch r)) ps
+    exact Lemma.Ir.QuerySimStepStrict.gets_total (fun r => Outcome.val (ch r)) ps
   have hso : StepOut w π o := (stepOut_out hR).mpr
     ⟨_, ⟨_, hg, by rw [hS.vals]; exact hfo⟩, valid_fun hch⟩
   have nv : ∀ v, ¬ StepOut w π (.val v) := by
@@ -571,40 +571,6 @@ theorem readPrefix_self_or_stop : ∀ πs : List Place,
       · exact Or.inl (by rw [h])
       · exact Or.inr ⟨ρ, List.mem_cons_of_mem _ hρ, hs⟩
 
-open Classical in
-/-- **The first place read in order without a set**: every place before it is given, with a set
-that is not empty. -/
-theorem readPrefix_first : ∀ {πs : List Place} {σ : Place} {tl : List Place},
-    (readPrefix gs R πs).filter (fun π => π ∉ gs) = σ :: tl →
-    ∃ k : Nat, πs[k]? = some σ ∧ σ ∉ gs ∧
-      ∀ j < k, ∀ π, πs[j]? = some π → π ∈ gs ∧ (R π).rep.isEmptyB = false
-  | [], _, _, h => by simp [readPrefix] at h
-  | π :: πs, σ, tl, h => by
-    simp only [readPrefix] at h
-    by_cases hg : π ∈ gs
-    · have hne : (R π).rep.isEmptyB = false := by
-        by_contra hc
-        simp only [Bool.not_eq_false] at hc
-        simp only [show Stops gs R π from ⟨hg, hc⟩, ↓reduceIte] at h
-        simp [hg] at h
-      have hns : ¬ Stops gs R π := fun hs => by rw [hs.2] at hne; cases hne
-      simp only [hns, ↓reduceIte] at h
-      rw [List.filter_cons_of_neg
-        (by simpa using hg)] at h
-      obtain ⟨k, hk, hσ, hpre⟩ := readPrefix_first h
-      refine ⟨k + 1, by simpa using hk, hσ, fun j hj ρ hρ => ?_⟩
-      rcases j with _ | j
-      · simp only [List.getElem?_cons_zero, Option.some.injEq] at hρ
-        subst hρ
-        exact ⟨hg, hne⟩
-      · exact hpre j (by omega) ρ (by simpa using hρ)
-    · have hns : ¬ Stops gs R π := fun hs => hg hs.1
-      simp only [hns, ↓reduceIte] at h
-      rw [List.filter_cons_of_pos (by simpa using hg)] at h
-      simp only [List.cons.injEq] at h
-      obtain ⟨rfl, -⟩ := h
-      exact ⟨0, rfl, hg, fun j hj => absurd hj (Nat.not_lt_zero _)⟩
-
 end ReadPrefix
 
 open Classical in
@@ -670,7 +636,7 @@ theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.
             have := alloc.vec.Vec.len_val ops
             rw [← hlen]; scalar_tac
           obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-          obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right ho hπ
+          obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' ho hπ
           simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
           obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
           have htake : πs.take (i.val + 1) = πs.take i.val ++ [π] := by
@@ -841,7 +807,7 @@ theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.
         have := alloc.vec.Vec.len_val ops
         rw [← hlen]; scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right ho hπ
+      obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' ho hπ
       simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
       have hl1 := length_readsAdd_take hg.2.1.2.1 πs i.val
       obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr
@@ -897,12 +863,6 @@ theorem fit_size {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hf : Fi
   unfold Fit at hf
   omega
 
-theorem aRep_same_symm : ∀ {a b : ARep}, ARep.Same a b → ARep.Same b a
-  | .top _, .top _, ⟨h1, h2, h3⟩ => ⟨fun v => (h1 v).symm, fun j => (h2 j).symm, fun v => (h3 v).symm⟩
-  | .single _, .single _, h => h.symm
-  | .plain _ _, .plain _ _, ⟨hf, h1, h2, h3⟩ =>
-    ⟨hf.symm, fun v => (h1 v).symm, fun j => (h2 j).symm, fun v => (h3 v).symm⟩
-
 theorem finRep_size (b : Bool) :
     (if b then ARep.plain true AParts.empty else ARep.empty).size = 0 := by
   cases b <;> rfl
@@ -918,32 +878,6 @@ theorem fold_reads_iff {w : Late.World} {π : Place} {πs : List Place}
     exists_congr fun o => (stepOut_out hR).symm
   rw [hs, ← hany]
   cases any <;> simp [mem_readsAdd]
-
-theorem nodup_fold_reads (any : Bool) (πs : List Place) :
-    (if any then readsAdd [] πs else []).Nodup := by
-  cases any
-  · exact List.nodup_nil
-  · exact nodup_readsAdd List.nodup_nil πs
-
-open Classical in
-/-- The first operand not given, every one before it given with a set that is not empty, is read
-in order. -/
-theorem mem_readPrefix_of_first {ps : List Place} {R : Place → ARec} :
-    ∀ {πs : List Place} {k : Nat} {σ : Place}, πs[k]? = some σ →
-      (∀ j < k, ∀ π, πs[j]? = some π → π ∈ ps ∧ (R π).rep.isEmptyB = false) →
-      σ ∈ readPrefix ps R πs
-  | [], _, _, hk, _ => by simp at hk
-  | π :: πs, 0, σ, hk, _ => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
-    subst hk
-    simp only [readPrefix]
-    split <;> simp
-  | π :: πs, k + 1, σ, hk, hpre => by
-    obtain ⟨hπ, hne⟩ := hpre 0 (by omega) π rfl
-    have hns : ¬ Stops ps R π := fun hs => by rw [hs.2] at hne; cases hne
-    simp only [readPrefix, hns, ↓reduceIte, List.mem_cons]
-    exact Or.inr (mem_readPrefix_of_first (by simpa using hk)
-      fun j hj ρ hρ => hpre (j + 1) (by omega) ρ (by simpa using hρ))
 
 theorem strict_fold_loop2_eq : @eval.query.astep.strict_fold_loop2 = eval.query.astep.strict_fold_loop1 := rfl
 theorem strict_fold_loop3_eq : @eval.query.astep.strict_fold_loop3 = eval.query.astep.strict_fold_loop1 := rfl
@@ -1107,7 +1041,7 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         intro heap' hk' g a any hg hex hany ha
         subst ha
         obtain ⟨g', he', h'⟩ := fold_end_some hn hk'.2.1 hR hg hex (hany.mp rfl)
-          (ho.imp fun _ _ hp => ⟨Lists.frameMono hk'.1 hp.1, hp.2⟩) (hroom hall)
+          (ho.imp fun _ _ hp => ⟨Lemma.Link.HeapSpec.heapExtends_frame hk'.1 hp.1, hp.2⟩) (hroom hall)
         rw [he', bind_ok]
         exact foldPost_ok hk' h'
       have fin0 : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
@@ -1211,7 +1145,7 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
                   simp [foldAny, ← he, ← ht, ← hv, hvio, ← hfin]
                 rw [hfr] at hx
                 rw [hfa, ← hg2.2.2] at hany
-                have hx' := exact_same (aRep_same_symm hCs) hx
+                have hx' := exact_same (Lemma.Ir.ARep.Same.symm' hCs) hx
                 have hseen := seenRep_mono hk2.1 hg2.2.1
                 cases hga : (g2.any || g.any) with
                 | true =>

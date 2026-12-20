@@ -44,7 +44,7 @@ theorem pure_junction_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c :
   obtain ⟨absorbed, hab, habs⟩ := s1_spec_exists
     (s1_junction_loop heap os b P hPall false 0#usize (by simp))
   have hany : (os.val.any P) = os'.any (Outcome.IsBool b) :=
-    s1_forall₂_any hP h
+    Lemma.Ir.QuerySimStepBasic.forall₂_any hP h
   unfold eval.outcomes.junction
   rw [hab]
   simp only [bind_ok]
@@ -94,43 +94,5 @@ theorem pure_junction_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c :
         refine ⟨o1, heap1, rfl, hg.1, hg.2.1, hg.2.2.1, hg.2.2.2 hsm, ?_⟩
         simp only [Ir.junction, hnot, Bool.false_eq_true, ↓reduceIte, hnotall]
         exact hrr
-
-/-- `orderedRange`, for a heap with room. -/
-theorem pure_orderedRange_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (a b : Usize) (x y : Value) (henv : PureEnv ctx heap c) (hroom : S1Room heap)
-    (hx : ValueRep ctx.program.exprs.nodes.val heap a.val x)
-    (hy : ValueRep ctx.program.exprs.nodes.val heap b.val y) :
-    ∃ r heap', eval.orders.ordered_range heap a b = .ok (r, heap') ∧ HeapExtends heap heap' ∧
-      WfHeap ctx.program.exprs.nodes.val heap' ∧
-      ValueRep ctx.program.exprs.nodes.val heap' r.val (Ir.orderedRange x y) := by
-  obtain ⟨_, hwe, hwf, _⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
-  obtain ⟨o, ho, hoo⟩ := s1_spec_exists (s1_op_cmp_spec heap a b x y _ hx hy)
-  unfold eval.orders.ordered_range
-  rw [ho]
-  simp only [bind_ok]
-  have hlt := hx
-  cases o with
-  | none =>
-    obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_range hwf hroom' a b x y hx hy
-    refine ⟨i, heap', hi, hint.1, hint.2.1, ?_⟩
-    have : opCmp x y = none := by cases hh : opCmp x y <;> simp_all [KdOptOrd]
-    simpa [Ir.orderedRange, this] using hrep
-  | some ord =>
-    cases ord with
-    | Less | Equal =>
-      obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_range hwf hroom' a b x y hx hy
-      refine ⟨i, heap', hi, hint.1, hint.2.1, ?_⟩
-      have : opCmp x y ≠ some .gt := by
-        cases hh : opCmp x y <;> simp_all [KdOptOrd]
-        rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using hrep
-    | Greater =>
-      obtain ⟨i, heap', hi, hint, hrep⟩ := s1_value_range hwf hroom' b a y x hy hx
-      refine ⟨i, heap', hi, hint.1, hint.2.1, ?_⟩
-      have : opCmp x y = some .gt := by
-        cases hh : opCmp x y <;> simp_all [KdOptOrd]
-        rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using hrep
 
 end Lemma.Link

@@ -5,6 +5,7 @@ public import Proofs.QueryStepFacts
 public import Proofs.Defined
 public import Proofs.ReadsSupExists
 public import Proofs.QueryTwoDefs
+public import Proofs.CommonRust
 
 /-! The common facts: what F1 says of a place
 (`Two`), outcomes with a `present` source, the ways a place may be that give it a `present` source at
@@ -34,10 +35,6 @@ theorem hasPresent_violation {o : Outcome} (h : o.HasPresent) :
     simp [Outcome.sources] at hs
   | violation S hS => exact ⟨S, hS, rfl⟩
 
-theorem hasPresent_noValue {o : Outcome} (h : o.HasPresent) : o.NoValue := by
-  obtain ⟨S, hS, rfl⟩ := hasPresent_violation h
-  exact Outcome.NoValue.violation
-
 theorem hasPresent_not_allFinal {o : Outcome} (h : o.HasPresent) : ¬ o.AllFinal := by
   obtain ⟨s, hs, hr⟩ := h
   intro hA
@@ -54,15 +51,9 @@ theorem hasPresent_of_not_allFinal {o : Outcome} (h : ¬ o.AllFinal) : o.HasPres
   unfold Source.IsFinal at hf
   cases hr : s.requirement <;> simp_all
 
-theorem raise_not_val (c : Ctx) (Φ : Frame) (r : Requirement) (v : Value) :
-    c.raise Φ r ≠ .val v := by
-  unfold Ctx.raise
-  intro h
-  cases h
-
 theorem raise_rigid (c : Ctx) (Φ : Frame) (r : Requirement) :
     ∀ v, c.raise Φ r = .val v → v.Rigid :=
-  fun v h => absurd h (raise_not_val c Φ r v)
+  fun v h => absurd h (Lemma.Ir.QueryDepthW.TS.raise_not_val c Φ r v)
 
 /-- A place that may be `present` by a rule that gives any violation. -/
 theorem present_of {w : Late.World} {π : Place}
@@ -120,9 +111,9 @@ theorem classify {w : Late.World} (T : w.Tops) {π : Place} {o : Outcome} (h : L
   | @lateMember Φ e _ _ _ _ _ _ _ hl =>
     obtain ⟨p, hp, hpp⟩ := T hl.1 _ hl.2
     exact Or.inl ⟨p, Late.MayOut.step (M := single ⟨Φ, e⟩ p)
-      (Late.AStep.step (Step.projectNone (single_eq _ _) (hasPresent_noValue hpp))
+      (Late.AStep.step (Step.projectNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
         (by rintro ⟨k, hk, -⟩; cases hk) (by simp [Expr.bodyOp?])
-        fun x hx _ => Late.Short.none (by simp_all [Expr.through?]) (hasPresent_noValue hpp))
+        fun x hx _ => Late.Short.none (by simp_all [Expr.through?]) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp))
       (single_reads hp _), hpp⟩
   | changing hb hc _ => exact Or.inl (present_of fun _ hv => Late.MayOut.changing hb hc hv)
   | @product Φ l b o₁ _ h₁ hp _ =>
@@ -130,7 +121,7 @@ theorem classify {w : Late.World} (T : w.Tops) {π : Place} {o : Outcome} (h : L
     by_cases hc : w.Changes ⟨Φ, l⟩
     · exact present_of fun _ hv => Late.MayOut.changing (rfl : (Expr.product l b).bodyOp? = _) hc hv
     · refine ⟨o₁, Late.MayOut.step (M := single ⟨Φ, l⟩ o₁)
-        (Late.AStep.step (Step.productNone (single_eq _ _) (hasPresent_noValue hp)) ?_ ?_)
+        (Late.AStep.step (Step.productNone (single_eq _ _) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) ?_ ?_)
         (single_reads h₁ _), hp⟩
       · rintro ⟨k, hk, -⟩
         cases hk

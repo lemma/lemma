@@ -1,7 +1,6 @@
 # Verified Lemma Core: state of the proofs
 
-This file lists every top-level theorem as proven or open, and the Lean files that the proof does
-not use. The state is from a build of `Proofs.Theorems`, `Proofs.Runtime` and `Proofs.Axioms` on
+This file lists every top-level theorem as proven or open. The state is from a build of `Proofs.Theorems`, `Proofs.Runtime` and `Proofs.Axioms` on
 2026-12-20. A status report is which lines of this file changed.
 
 The goal: the Rust core does what the [specification](lean/Specification/Ir/Answering.lean) says,
@@ -15,9 +14,12 @@ for a specification without limits. That is the theorem `answering` in
 | Theorems in the axiom report ([`Proofs/Axioms.lean`](lean/Proofs/Axioms.lean)) | 311 |
 | of these: proven (Lean's axioms `propext`, `Classical.choice`, `Quot.sound` only) | 311 |
 | of these: open (depend on `sorry`) | 0 |
-| Lean files under `Proofs` | 1740 |
-| of these: used by the theorems above, and built | 1312 |
-| of these: not used by them | 428 |
+| Lean files under `Proofs` | 1284 |
+| of these: used by the theorems above, and built | 1284 |
+
+The 428 files that the theorems did not use were removed on 2026-12-20. They were written for the Rust
+with limits and are in commit `52d452ff`. On the same day the proofs that no theorem of the report uses
+and the second copies of a statement were removed from the other files: 348,586 lines became 329,025.
 
 The report had 591 theorems on 2026-12-19. The 318 that went are the theorems of exact square roots
 and of the graph of symbolic numbers (317), which went with the code they were about, and
@@ -75,13 +77,39 @@ from the formulas outside Lean.
 | 5,000,000 | 2.5 * 10^17 | 2.5 * 10^17 | 6.6 * 10^15 |
 
 With one price missing the numbers are the same. `must` follows the empty request, so `mustCost` is
-about 2.8 * 10^8 for any number of lines; the work of `total` is added to it. A list with a declared
-key, a lookup or `unique` adds terms that this invoice does not have.
+about 2.8 * 10^8 for any number of lines; the work of `total` is added to it.
+
+With a declared key, `unique` or `lookup` the rules read more places. The number of lines up to which
+the proof guarantees an answer of `query`, estimated from the same formula with the places, reads and runs of
+each program counted by hand:
+
+| Invoice, everything supplied | Lines |
+|---|---|
+| as above, no key | 5,300,000 |
+| lines with a declared key | 3,000,000 |
+| and `unique` over them | 2,900,000 |
+| each line looks up its price in a table of as many rows | 2,200,000 |
+| each line looks up its price in a table of 1,000 rows | 2,900,000 |
+
+| One key of a lookup missing | Lines |
+|---|---|
+| table of 1,000 rows | 770,000 |
+| table of 10,000 rows | 240,000 |
+| table of as many rows as lines | 70,000 |
+
+When a key is missing, the lookup may be any row of the table. The formula then counts every row as an
+outcome of every place, not of the lookup alone, so the last table is far below what the Rust needs.
 
 **Sizes in the specification:** a request has no count that is a limit (`Ctx.requestWork`). A
-program is below the `2^32` of its data format and within the indices of the machine (`partRoom`).
+program is valid when its counts are below the `2^32` of its data format (`Program.Counted`), on every
+machine. The expressions are counted as the source shows them: one that is used at two places counts
+twice, because the data format and the explanations hold one entry for each place. That the machine has
+room for the program is a premise of the laws about steps (`ExprRoom`, `MeasureRoom` in
+[`Steps.lean`](lean/Specification/Link/Steps.lean)). On a 64-bit machine it follows from the counts
+(`ExprRoom.of_platform64`); on a 32-bit machine a program without room is still valid, and the request
+stops for lack of room.
 `Reason.dimensionTooLarge` is a typing rule that `plan` reports, and `Value.DimBounded` a premise of
-the rules that follows from it. The reasons are in section 8 of the plan.
+the rules that follows from it. The reasons are in section 8 of [the archived plan](../../archive/NO_LIMITS_PLAN.md).
 
 ## What functions that meet `Answering` give
 
@@ -155,11 +183,3 @@ Narrowed on 2026-12-18 and kept (2026-12-19): the reach part of `EmptyQuery.boun
 sites (`Ctx.RowsSited`). No other key is a key of a request (`Ctx.Intake`), and `Needed` and `Known`
 hold no other key, so the parts of these theorems about `Needed` and `Known` have no such
 premise.
-
-## Files that the proof does not use
-
-428 of the 1740 files under `Proofs` are not imported, directly or through others, by `Theorems`,
-`Runtime` or `Axioms`. 368 of them import, directly or through others, a file that no longer exists,
-so they can not compile. They were written for the Rust with limits. They are to be removed (step 7
-of the plan). Until then `lake build Proofs`, which builds every file, fails, and so does
-`cargo run -p xtask -- verified`.

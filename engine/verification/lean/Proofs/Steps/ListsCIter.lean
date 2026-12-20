@@ -8,6 +8,8 @@ public import Proofs.Steps.PureGets
 public import Proofs.Steps.PureJunctionMain
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.GivenAccess
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! One element of the loops of `find`, `any` and `all`: the thunk and the
 frame of the element are made when the loop reaches it, and when the memo has the place of the
@@ -37,16 +39,6 @@ theorem lc_loop_fail {α β : Type} {body : α → Result (ControlFlow α β)} {
   unfold loop
   simp [h]
 
-theorem lc_forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {y : β} (hy : y ∈ m) : ∃ x ∈ l, R x y := by
-  induction h with
-  | nil => simp at hy
-  | @cons a b _ _ hr _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨a, by simp, hr⟩
-    · obtain ⟨x, hx, hrx⟩ := ih hy
-      exact ⟨x, by simp [hx], hrx⟩
-
 /-- A place that the memo has an outcome of has a frame in the heap. -/
 theorem lc_memo_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry} (hmemo : MemoReads nodes heap memo es) {π : Place}
@@ -56,7 +48,7 @@ theorem lc_memo_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨x, hf, -⟩ := h
   have hx := List.mem_of_find?_eq_some hf
   have hp := List.find?_some hf
-  obtain ⟨e, he, hrep⟩ := lc_forall₂_mem_right hmemo.1.1 hx
+  obtain ⟨e, he, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem hmemo.1.1 hx
   have : x.place = π := by simpa using hp
   have h2 := hrep.1.1
   rw [this] at h2
@@ -101,12 +93,6 @@ theorem lc_frame_extend {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     intro r ⟨h1, h2⟩
     exact ⟨h1, h2, fun h => absurd h hex⟩
 
-/-- A heap that stands for a frame with one binder more has a thunk for the binder. -/
-theorem lc_thunk_of_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Nat}
-    {Φ : Frame} {op : Expr} {t : Ir.Thunk} {j : Nat}
-    (h : FrameRep nodes heap f (Φ.extend op t j)) : ∃ t0, ThunkRep nodes heap t0 t :=
-  frameRep_extend_thunk h
-
 /-- The body of the loops that push the items of a `Vec` one by one. -/
 def lcPushBody {α : Type} (rt c : alloc.vec.Vec α) (j : Usize) :
     Result (ControlFlow (alloc.vec.Vec α × Usize) (alloc.vec.Vec α)) := do
@@ -132,7 +118,7 @@ theorem lcPushBody_loop_spec {α : Type} (rt : alloc.vec.Vec α) (pre : List α)
     simp only [alloc.vec.Vec.len]
     split_ifs with hlt
     · have hlt' : j.val < rt.val.length := by simpa using hlt
-      rw [vec_index_ok rt j _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Machine.scan_vec_index_ok rt j _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
       have hl : c.val.length < Usize.max := by
         rw [hc]; simp only [List.length_append, List.length_take]; omega
@@ -147,33 +133,5 @@ theorem lcPushBody_loop_spec {α : Type} (rt : alloc.vec.Vec α) (pre : List α)
         omega
       rw [hc, this]; simp
   · exact ⟨hj, h⟩
-
-/-- The place of an expression in the frame of an element, in a heap that has the frame, adds no
-cell. -/
-theorem lc_element_place {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (operator frame thunk j expr : Usize) (Φ : Frame) (op : Expr) (t : Ir.Thunk) (jl : Nat)
-    (e : Expr) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length + 2 ≤ Usize.max)
-    (hΦ : FrameRep nodes heap frame.val Φ) (hop : ExprRep nodes operator.val op)
-    (ht : ThunkRep nodes heap thunk.val t) (hj : WordRep j jl)
-    (he : ExprRep nodes expr.val e) :
-    eval.reads.element_place heap operator frame thunk j expr ⦃ r =>
-      Grew nodes heap r.2 1 ∧ PlaceRep nodes r.2 r.1 ⟨Φ.extend op t jl, e⟩ ∧
-        ((∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)) → r.2 = heap) ⦄ := by
-  by_cases hex : ∃ f0, FrameRep nodes heap f0 (Φ.extend op t jl)
-  · apply spec_mono (element_place_found heap operator frame thunk j expr Φ op t jl e hwf hprog
-      hΦ hop ht hj he hex)
-    intro r ⟨h1, h2⟩
-    rw [h1]
-    exact ⟨(Grew.refl hwf).mono (by omega), h2, fun _ => rfl⟩
-  · apply spec_mono (element_place_spec heap operator frame thunk j expr Φ op t jl e hwf hprog hlen
-      hΦ hop ht hj he)
-    intro r ⟨h1, h2⟩
-    exact ⟨h1, h2, fun h => absurd h hex⟩
-
-theorem lc_one_read_spec (p : eval.outcome.Place) :
-    eval.steps_lists.one_read p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.steps_lists.one_read
-  exact s1_one_place p
 
 end Lemma.Link.Lists

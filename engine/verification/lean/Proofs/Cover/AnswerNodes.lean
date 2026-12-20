@@ -12,20 +12,10 @@ open Classical
 
 namespace BoundProof
 
-theorem mem_zip_of_mem_left {α β : Type} : ∀ {l1 : List α} {l2 : List β} {x : α}, x ∈ l1 →
-    l1.length = l2.length → ∃ y, (x, y) ∈ l1.zip l2
-  | [], _, _, h, _ => by simp at h
-  | a :: as, [], _, _, hl => by simp at hl
-  | a :: as, b :: bs, x, h, hl => by
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨b, by simp⟩
-    · obtain ⟨y, hy⟩ := mem_zip_of_mem_left h (by simpa using hl)
-      exact ⟨y, by rw [List.zip_cons_cons]; exact List.mem_cons_of_mem _ hy⟩
-
 theorem kids_other {M : Memo} {S : Finset Frame} {b : Bool} {a : Ann} {e : Expr}
     (hb : e.bodyOp? = none) (hF : Ann.Fits a e) {x : Expr} (hx : x ∈ e.parts) :
     ∃ ax, (x, ax, b, S) ∈ Expr.kids M S b a e := by
-  obtain ⟨y, hy⟩ := mem_zip_of_mem_left hx (by cases hF with | node hl _ => exact hl.symm)
+  obtain ⟨y, hy⟩ := Lemma.Ir.zip_of_mem hx (by cases hF with | node hl _ => exact hl.symm)
   refine ⟨y, ?_⟩
   simp only [Expr.kids, hb]
   exact List.mem_map.mpr ⟨(x, y), hy, rfl⟩

@@ -2,6 +2,9 @@ module
 public import Specification.Ir.Reports
 public import Specification.Ir.Representable
 public import Proofs.Plan.Pl2Tree
+public import Proofs.Common
+public import Proofs.CommonRust
+public import Proofs.Plan.TypingMachineIdx
 
 /-! The reports of a representable program are fewer than 2^40. A report is fixed by its spot, its
 kind and its reason (the flag `secondary` is that of `Spot.Secondary`), and every such triple of a
@@ -60,9 +63,6 @@ end
 theorem annPaths_length_size (a : Ann) : (annPaths a).length = a.size := by
   rw [annPaths_length, cap_annSize_eq_size]
 
-theorem cap_size_pos (a : Ann) : 1 ≤ a.size := by
-  rw [← cap_annSize_eq_size]; exact annSize_pos a
-
 theorem annPathsFrom_mem (ns : List Nat) (y : Ann) (hy : ns ∈ annPaths y) :
     ∀ (ps : List Ann) (k i : Nat), ps[i]? = some y → (k + i) :: ns ∈ annPathsFrom k ps := by
   intro ps
@@ -107,15 +107,6 @@ theorem walk_ann_annPath {C N : Type} (step : C → N → Nat → C → N → Pr
     obtain ⟨c₁, n₁, hst, hw⟩ := h
     exact ⟨g n₁, hs c n i c₁ n₁ hst, walk_ann_annPath step g hs ns c₁ n₁ c' n' hw⟩
 
-theorem cap_fits_part {a : Ann} {e : Expr} (hf : Ann.Fits a e) {i : Nat} {p : Expr}
-    (hp : e.parts[i]? = some p) : ∃ q, a.parts[i]? = some q ∧ Ann.Fits q p := by
-  cases hf with
-  | node hl h =>
-    have hi : i < a.parts.length := by rw [hl]; exact (List.getElem?_eq_some_iff.mp hp).1
-    refine ⟨a.parts[i], by simp, h (a.parts[i], p) ?_⟩
-    rw [List.mem_iff_getElem?]
-    exact ⟨i, List.getElem?_zip_eq_some.mpr ⟨by simp, hp⟩⟩
-
 /-- A walk over an expression alone whose step goes to a part, from an expression that its evidence
 fits, is a path of the evidence. -/
 theorem walk_fits_annPath {C : Type} (step : C → Expr → Nat → C → Expr → Prop)
@@ -125,7 +116,7 @@ theorem walk_fits_annPath {C : Type} (step : C → Expr → Nat → C → Expr �
   | [], _, _, _, _, _, _, _ => trivial
   | i :: ns, c, e, c', x, a, h, hf => by
     obtain ⟨c₁, p, hst, hw⟩ := h
-    obtain ⟨q, hq, hfq⟩ := cap_fits_part hf (hs c e i c₁ p hst)
+    obtain ⟨q, hq, hfq⟩ := Lemma.Link.fits_idx hf (hs c e i c₁ p hst)
     exact ⟨q, hq, walk_fits_annPath step hs ns c₁ p c' x q hw hfq⟩
 
 theorem annStep_annPath {ns : List Nat} {b : Bool} {e : Expr} {a : Ann} {b' : Bool} {n : Expr × Ann}
@@ -214,11 +205,6 @@ def cands (P : Program) (A : Annotations) : List Cand :=
 
 /-! ## Every report is a candidate -/
 
-theorem cap_member_some {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
-    m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
-
 theorem mem_cands_def {P : Program} {A : Annotations} {d : Nat} {D : Definition}
     (hD : P.definitions[d]? = some D) {x : Cand} (hx : x ∈ defCands A d D) : x ∈ cands P A :=
   List.mem_append_right _ (List.mem_flatMap.mpr ⟨(D, d), List.mem_zipIdx_iff_getElem?.mpr hD, hx⟩)
@@ -302,7 +288,7 @@ theorem member_mem (P : Program) (A : Annotations) (d l : Nat) (k : Rejection)
           (by simp [pathCands, rootSpot])
       all_goals simp [memberCands, flatAt]
   obtain ⟨D, m, hD, hm, hx⟩ := key
-  obtain ⟨hmm, rfl⟩ := cap_member_some hm
+  obtain ⟨hmm, rfl⟩ := Lemma.Ir.member_mem_label hm
   exact mem_cands_def hD (mem_defCands_member hmm hx)
 
 theorem size_mem (P : Program) (A : Annotations) (d mu u : Nat) (k : Rejection)
@@ -423,14 +409,14 @@ theorem rootCands_length (d : Nat) (r : Root) (a : Ann) :
 
 theorem memberCands_length (A : Annotations) (d l : Nat) :
     (memberCands A d l).length ≤ 24 * (A.member d l).size := by
-  have := cap_size_pos (A.member d l)
+  have := Lemma.Ir.Typing.Ann.size_pos (A.member d l)
   simp only [memberCands, List.length_append, rootCands_length, flatAt_length]
   simp
   omega
 
 theorem sizeCands_length (A : Annotations) (d m u : Nat) :
     (sizeCands A d m u).length ≤ 24 * (A.size d m u).size := by
-  have := cap_size_pos (A.size d m u)
+  have := Lemma.Ir.Typing.Ann.size_pos (A.size d m u)
   simp only [sizeCands, List.length_append, rootCands_length, flatAt_length]
   simp
   omega

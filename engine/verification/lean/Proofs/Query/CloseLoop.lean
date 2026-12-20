@@ -4,11 +4,14 @@ public import Proofs.Query.CloseCalls
 public import Proofs.Steps.GivenAccess
 public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenRequest
-public import Proofs.Encode.IntakePaths2
+public import Proofs.Encode.IntakePaths
+public import Proofs.Heap.Intern
+public import Proofs.Heap.Parts
 public import Proofs.QueryFiniteWorlds
 public import Proofs.Query.GraphGivensLoop
 public import Proofs.Query.WorldRepMono
 import all Aeneas.Data.List.List
+public import Proofs.CommonRust
 
 /-! **`close`** (`machine.rs`) on the contracts of the calls of the world (`CloseCalls`): from the
 place of an entry of `total`, the places of `Pending` or `Reaches` and the `given`s among them that
@@ -39,15 +42,6 @@ a `present` source for `Pending`. -/
 def Follow (w : World) : eval.query.machine.Closure → Place → Prop
   | .Reaches, _ => True
   | .Pending, ρ => MayBePresent w ρ
-
-theorem closes_follow {w : World} {π ρ : Place} {k : eval.query.machine.Closure}
-    (h : Closes w π k ρ) : Follow w k ρ := by
-  cases k with
-  | Reaches => trivial
-  | Pending =>
-    cases h with
-    | here h => exact h
-    | read _ _ hp => exact hp
 
 theorem closes_here {w : World} {π : Place} {k : eval.query.machine.Closure}
     (h : Follow w k π) : Closes w π k π := by
@@ -131,7 +125,7 @@ theorem givenRep_mono {c : Ctx} {vals : List eval.request.ReqVal} {heap heap' : 
     {g : eval.query.machine.GivenAt} (h : GivenRep c vals heap ps w g) :
     GivenRep c vals heap' ps' w g := by
   obtain ⟨Φ, l, fb, hps, harg, hpath, hd, hl, hf, hsup, hopen⟩ := h
-  refine ⟨Φ, l, fb, QueryWays.pre_get hp hps, harg, heapExtends_path hh hpath, hd, hl, hf, ?_, hopen⟩
+  refine ⟨Φ, l, fb, QueryWays.pre_get hp hps, harg, Lemma.Link.HeapSpec.pathRep_mono hh hpath, hd, hl, hf, ?_, hopen⟩
   cases hs : g.supplied with
   | none => rw [hs] at hsup; exact hsup
   | some v =>
@@ -211,11 +205,6 @@ theorem inC_grow {xs xs' : List Nat} {ps : List Place} {ρ : Place} (hx : ∃ ys
 
 /-! ## Small facts -/
 
-theorem nodup_len_le {xs : List Nat} {n : Nat} (hnd : xs.Nodup) (h : ∀ i ∈ xs, i < n) :
-    xs.length ≤ n := by
-  have := (hnd.subperm (fun i hi => List.mem_range.mpr (h i hi))).length_le
-  simpa using this
-
 theorem nodup_sub_len_le {xs ys : List Nat} (hnd : xs.Nodup) (h : ∀ i ∈ xs, i ∈ ys) :
     xs.length ≤ ys.length := (hnd.subperm h).length_le
 
@@ -223,7 +212,7 @@ theorem nodup_sub_len_le {xs ys : List Nat} (hnd : xs.Nodup) (h : ∀ i ∈ xs, 
 theorem xs_room {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps) {xs : List Nat}
     (hnd : xs.Nodup) (h : ∀ i ∈ xs, i < ps.length) : xs.length + 2 ≤ Usize.max / 4 := by
-  have h1 := nodup_len_le hnd h
+  have h1 := Lemma.Link.HeapSpec.nodup_length_le_of_lt hnd h
   have h2 := hW.placesRoom
   have : Usize.max ≥ 2 ^ 31 := by scalar_tac
   omega
@@ -290,7 +279,7 @@ stack in the order of the set. -/
 theorem push_ways_spec {M : eval.query.machine.Machine} {fs : List Nat}
     (hf : FolRep M.followed fs) {ways : eval.query.table.IdSet} {ys : List Nat}
     (hys : IdSetRep ways ys) {N : Nat} (hfN : ∀ a ∈ fs, a < N) (hyN : ∀ a ∈ ys, a < N)
-    (hN : N ≤ Usize.max / 8 + 1) (stack : alloc.vec.Vec Usize)
+    (hN : N ≤ heapRoom + 1) (stack : alloc.vec.Vec Usize)
     (hstack : stack.val.length ≤ fs.length) :
     eval.query.machine.Machine.push_ways M ways stack ⦃ r => ∃ new,
       FolRep r.1.followed (fs ++ new) ∧
@@ -299,8 +288,8 @@ theorem push_ways_spec {M : eval.query.machine.Machine} {fs : List Nat}
       r.1 = { M with followed := r.1.followed } ⦄ := by
   unfold eval.query.machine.Machine.push_ways eval.query.machine.Machine.push_ways_loop
   have hlen : ways.items.val.length = ys.length := by rw [← hys.1, List.length_map]
-  have hysl := nodup_len_le hys.2.1 hyN
-  have hfsl := nodup_len_le hf.2.1 hfN
+  have hysl := Lemma.Link.HeapSpec.nodup_length_le_of_lt hys.2.1 hyN
+  have hfsl := Lemma.Link.HeapSpec.nodup_length_le_of_lt hf.2.1 hfN
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   have h1 : (1#usize : Usize).val = 1 := by simp
   apply loop.spec_decr_nat
@@ -330,7 +319,7 @@ theorem push_ways_spec {M : eval.query.machine.Machine} {fs : List Nat}
         rcases List.mem_append.mp ha with ha | ha
         · exact hfN a ha
         · exact hyN a (List.mem_of_mem_take ((hmem a).mp ha).1)
-      have hfs1l := nodup_len_le hf1.2.1 hfs1N
+      have hfs1l := Lemma.Link.HeapSpec.nodup_length_le_of_lt hf1.2.1 hfs1N
       refine spec_bind (folRep_insert_spec hf1 ways.items.val[i.val] (by omega)) ?_
       rintro ⟨added, kt⟩ ⟨hadd, hkt⟩
       simp only [uncurry]
@@ -465,10 +454,6 @@ theorem exprRep_of_given {nodes : List ir.program.Node} {i : Nat} {e : Expr} {u 
     ∃ l fb, e = .given l fb := by
   cases h <;> simp_all
 
-theorem exprRep_lt {nodes : List ir.program.Node} {i : Nat} {e : Expr} (h : ExprRep nodes i e) :
-    i < nodes.length := by
-  cases h <;> exact (List.getElem?_eq_some_iff.mp (by assumption)).1
-
 /-- **`Machine::visit_given`** of the place under visit: its `given`, when no argument binds it, among
 the `given`s. -/
 theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
@@ -480,7 +465,7 @@ theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     (hI : MInv c π0 k vals heap ps W.ways xs fs [] [id.val] [id.val] M)
     {p : eval.outcome.Place} {ρ : Place} (hρ : ps[id.val]? = some ρ)
     (hp : PlaceRep nodes heap p ρ) (hid : id.val ∈ xs) (hwk : id.val ∉ M.work.val.map (·.val))
-    (hroom : heap.cells.val.length ≤ Usize.max / 8) :
+    (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.query.machine.Machine.visit_given M W heap id p ⦃ r => ∃ ps',
       WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
       MInv c π0 k vals r.2.2 ps' r.2.1.ways xs fs [] [id.val] [] r.1 ∧
@@ -572,7 +557,7 @@ theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
       have hgr : GivenRep c vals heap2 ps (c.widening c.ann)
           { place := id, «instance» := path, definition := dd, label := u,
             fallback := core.option.Option.is_some fb', supplied := sup, «open» := opn } := by
-        refine ⟨Φ, l, fb, hρ, hb, heapExtends_path hst12.heap hpath, hdd.1, hu.1, ?_, ?_, ?_⟩
+        refine ⟨Φ, l, fb, hρ, hb, Lemma.Link.HeapSpec.pathRep_mono hst12.heap hpath, hdd.1, hu.1, ?_, ?_, ?_⟩
         · show core.option.Option.is_some fb' = fb.isSome
           rw [← hfb]
           cases fb' <;> rfl
@@ -607,7 +592,7 @@ theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
         exact ⟨_, by rw [hgvv]; exact List.mem_append_right _ (List.mem_singleton_self _), hρ⟩
   · have hng : ∀ u fb', nodes[p.expr.val]? ≠ some (.Given u fb') := fun u fb' hx =>
       hgv (exprRep_of_given hp.2 hx)
-    have hlt : p.expr.val < nodes.length := exprRep_lt hp.2
+    have hlt : p.expr.val < nodes.length := Lemma.Link.ExprRep.lt hp.2
     have hx : W.ctx.program.exprs.nodes.val[p.expr.val]? = some nodes[p.expr.val] := by
       rw [hnodes]; exact List.getElem?_eq_getElem hlt
     rw [vec_index_ok hx, bind_ok]
@@ -736,14 +721,6 @@ theorem MInv.closed {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
     fun g hg => ⟨(hI.givens g hg).1, (hI.givens g hg).2.2.2⟩, fun Φ l fb h hb => ?_⟩
   obtain ⟨j, hj, hjp⟩ := hin _ h
   exact (hdone j hj _ hjp).2 Φ l fb rfl hb
-
-/-- The stack split at its last item. -/
-theorem stack_split {st : List Usize} (hn : 0 < st.length) :
-    ∃ x, st[st.length - 1]? = some x ∧ st = st.take (st.length - 1) ++ [x] := by
-  refine ⟨st[st.length - 1], List.getElem?_eq_getElem (by omega), ?_⟩
-  have := List.take_append_drop (st.length - 1) st
-  rw [List.drop_eq_getElem_cons (by omega), List.drop_eq_nil_of_le (by omega)] at this
-  exact this.symm
 
 /-! ## `follows` and `meet` -/
 
@@ -1156,7 +1133,7 @@ theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       obtain ⟨st', a, rfl⟩ : ∃ st' a, st = st' ++ [a] :=
         ⟨st.dropLast, st.getLast hn, (List.dropLast_append_getLast hn).symm⟩
       have hfl := folRep_len hI2.followed
-      have hfsl := nodup_len_le hI2.followed.2.1 hfB
+      have hfsl := Lemma.Link.HeapSpec.nodup_length_le_of_lt hI2.followed.2.1 hfB
       refine spec_bind (way_step_spec hS hT he hrep hδ hst.rep hst.wf hsv
         hI2 hnd hsub hok2) ?_
       rintro ⟨r, M3, W3, heap3, st3⟩ hr
@@ -1177,7 +1154,7 @@ theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
           · exact hfB b hb
           · exact (hlt3 b hb).trans haB
         have hfl3 := folRep_len hI3.followed
-        have hfsl3 := nodup_len_le hnd3 hfB3
+        have hfsl3 := Lemma.Link.HeapSpec.nodup_length_le_of_lt hnd3 hfB3
         have hl3 : st3.val.length = st'.length + new3.length := by
           have := congrArg List.length hsv3
           simpa using this
@@ -1275,7 +1252,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
       exact hrr'.1
     | Ok u =>
       simp only [bind_ok]
-      have hroom : heap1.cells.val.length ≤ Usize.max / 8 := by simpa using hrr'
+      have hroom : heap1.cells.val.length ≤ heapRoom := by simpa using hrr'
       have hI1 := hI.mono hW hst1
       have hρ1 := QueryWays.pre_get hst1.places hρ
       have hp1 := heapExtends_place hst1.heap hp
@@ -1474,7 +1451,7 @@ theorem close_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         (by simp; omega)
       rw [hi, bind_ok]
       have hiv' : i.val = m.work.val.length - 1 := by simpa using hiv
-      obtain ⟨x, hx, hsplit⟩ := stack_split hn
+      obtain ⟨x, hx, hsplit⟩ := Lemma.Link.QueryGraph.stack_split hn
       rw [← hiv'] at hx
       rw [vec_index_ok hx, bind_ok]
       obtain ⟨v, hv, hvv⟩ := spec_imp_exists

@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.PinnedTyped
+public import Proofs.QueryFamilyLists
 
 /-! Rigid step type soundness. A rigid value that a rule
 gives is typed at its place: for the rules that `Step.keep` leaves out (`Special`) from any memo
@@ -109,14 +110,6 @@ theorem part_ofElem (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ :
   have h := part_valTyW H hM hP hb hg hp hv hT
   exact valTyW_ofElem h hE
 
-/-- A strict read that gives a value gives it from values. -/
-theorem strictVal_of {os : List Outcome} {f : List Value → Option Outcome} {v : Value}
-    (h : strict os f = some (.val v)) :
-    ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some (.val v) := by
-  rcases FPrim.strict_cases h with ⟨S, h', hS⟩ | h
-  · cases hS
-  · exact h
-
 theorem rangeOf_noInstance (r : RangeOf) : r.elem.NoInstance := by
   cases r <;> simp [RangeOf.elem, Elem.NoInstance]
 
@@ -145,17 +138,17 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | given l fb => exact (stepOKP_given H hR h trivial hT).2 v rfl trivial
   | self =>
     cases h
-    exact absurd rfl (rigid_not_inst hrig _)
+    exact absurd rfl (Lemma.Ir.Value.Rigid.ne_inst hrig _)
   | «name» l => exact (stepOKP_read H hR h trivial he hT).2 v rfl trivial
   | binder k => exact (stepOKP_read H hR h trivial he hT).2 v rfl trivial
   | project e1 l ds ty => exact (stepOKP_read H hR h trivial he hT).2 v rfl trivial
   | apply f n args =>
     cases h
-    exact absurd rfl (rigid_not_inst hrig _)
+    exact absurd rfl (Lemma.Ir.Value.Rigid.ne_inst hrig _)
   | unit fs =>
     cases h with
     | @unit _ _ os osS _ hg hs ho =>
-      obtain ⟨vs, -, hvs⟩ := strictVal_of ho
+      obtain ⟨vs, -, hvs⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       rcases FUnit.unitOut_cases hvs with ⟨S, h', hS⟩ | ⟨p, hp', hfit⟩
       · cases hS
       · cases hp'
@@ -170,7 +163,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | prim op es =>
     cases h with
     | prim hG ho =>
-      obtain ⟨vals, hvals, hf⟩ := strictVal_of ho
+      obtain ⟨vals, hvals, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @prim _ _ ts E hlen hts hop hw =>
@@ -206,7 +199,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | range lo hi =>
     cases h with
     | range hG ho =>
-      obtain ⟨vs, hvs, hf⟩ := strictVal_of ho
+      obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨va, vb, rfl, rfl⟩ := GivenP.rangeOut_inv hf
       have hF := FPrim.Gets.values hG hvs
       cases hF with
@@ -216,7 +209,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
       refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | range hlo hhi =>
-        exact ValTyW.scalar (FPrim.orderedRange_ofElem
+        exact ValTyW.scalar (Lemma.Ir.orderedRange_ofElem
           (part_ofElem H hM hP rfl (by simp [Expr.IsGiven]) (by simp [Expr.parts]) h1 hlo
             (rangeOf_noInstance _))
           (part_ofElem H hM hP rfl (by simp [Expr.IsGiven]) (by simp [Expr.parts]) h2 hhi
@@ -224,7 +217,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | lower x =>
     cases h with
     | lower hG ho =>
-      obtain ⟨vs, hvs, hf⟩ := strictVal_of ho
+      obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨lo, hi, rfl, hlh⟩ := GivenP.endOut_inv hf
       have hF := FPrim.Gets.values hG hvs
       cases hF with
@@ -241,7 +234,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | upper x =>
     cases h with
     | upper hG ho =>
-      obtain ⟨vs, hvs, hf⟩ := strictVal_of ho
+      obtain ⟨vs, hvs, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨lo, hi, rfl, hlh⟩ := GivenP.endOut_inv hf
       have hF := FPrim.Gets.values hG hvs
       cases hF with
@@ -258,7 +251,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | member x r =>
     cases h with
     | member hG ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       have hb : ∃ y, v = .bool y := by
         match vs, hf with
         | [_, .range lo hi], hf =>
@@ -283,35 +276,35 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | violate g es ty =>
     cases h with
     | violate _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       simp [Ctx.raise] at hf
   | list es ty =>
     cases h
-    exact absurd hrig (asList_not_rigid rfl)
+    exact absurd hrig (not_rigid_of_asList rfl)
   | append x y =>
     cases h with
     | append _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨-, -, t1, t2, -, -, -, hv⟩ := FLogic.appendOut_cases hf
       cases hv
-      exact absurd hrig (asList_not_rigid rfl)
+      exact absurd hrig (not_rigid_of_asList rfl)
   | map l b =>
     cases h with
-    | map => exact absurd hrig (asList_not_rigid rfl)
+    | map => exact absurd hrig (not_rigid_of_asList rfl)
     | mapNone _ hn => exact absurd rfl (hn v)
   | filter l cond =>
     cases h with
     | filter _ _ _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       cases hf
-      exact absurd hrig (asList_not_rigid rfl)
+      exact absurd hrig (not_rigid_of_asList rfl)
     | filterNone _ hn => exact absurd rfl (hn v)
   | sort l k dir =>
     cases h with
     | sort _ _ _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       cases hf
-      exact absurd hrig (asList_not_rigid rfl)
+      exact absurd hrig (not_rigid_of_asList rfl)
     | sortNone _ hn => exact absurd rfl (hn v)
   | find l cond => exact (findP_ok H hR h hT).2 v rfl trivial
   | any l cond =>
@@ -329,7 +322,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | sum l b ty =>
     cases h with
     | sum hl hva hG ho =>
-      obtain ⟨xs, hxs, hf⟩ := strictVal_of ho
+      obtain ⟨xs, hxs, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @sum _ _ E _ hlT hbT hT hw =>
@@ -347,7 +340,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | product l b =>
     cases h with
     | product hl hva hG ho =>
-      obtain ⟨xs, hxs, hf⟩ := strictVal_of ho
+      obtain ⟨xs, hxs, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       refine outAll_of fun d Γ a hP T hT => ?_
       cases hT with
       | @product _ _ E T hlT hbT hT =>
@@ -365,16 +358,16 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | top l n =>
     cases h with
     | top _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨l', q, ts, k, -, -, hv⟩ := QuerySimStepStrict.topOut_inv hf
       subst hv
-      exact absurd hrig (asList_not_rigid (ts := ts.take k) rfl)
+      exact absurd hrig (not_rigid_of_asList (ts := ts.take k) rfl)
   | first l => exact (firstP_ok H hR h hT).2 v rfl trivial
   | last l => exact (lastP_ok H hR h hT).2 v rfl trivial
   | unique l =>
     cases h with
     | unique _ _ _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       rcases keyedOut_val hf with ⟨-, x, rfl⟩ | ⟨-, rows, rfl⟩
       · exact outAll_bool fun _ _ hT => by cases hT; rfl
       · exact absurd hrig (keyed_not_rigid rows)
@@ -382,7 +375,7 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | index l =>
     cases h with
     | index _ _ _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       rcases keyedOut_val hf with ⟨hb, x, rfl⟩ | ⟨-, rows, rfl⟩
       · cases hb
       · exact absurd hrig (keyed_not_rigid rows)
@@ -390,15 +383,15 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   | lookup t ks =>
     cases h with
     | lookup _ ho =>
-      obtain ⟨vs, -, hf⟩ := strictVal_of ho
+      obtain ⟨vs, -, hf⟩ := Lemma.Ir.QueryDepthW.Family.strict_val_of ho
       obtain ⟨rows, vs', -, ⟨S, hS, hv⟩ | ⟨r, key, -, hv⟩⟩ := FKeyed.lookupOut_cases hf
       · cases hv
       · cases hv
-        exact absurd rfl (rigid_not_inst hrig _)
+        exact absurd rfl (Lemma.Ir.Value.Rigid.ne_inst hrig _)
   | sizeOf m u => exact outAll_of fun _ _ _ _ T hT => by cases hT
 
 /-- **G2a** (`pinned_typed`): in a world of a plan (`Hyp`: the widening world, `hyp_widening`,
-and the accepting world, `hyp_accepting`), a good place that may have no `present` source has only
+and the accepting world), a good place that may have no `present` source has only
 typed values. -/
 theorem pinned_typed (F : Family.FamWorld w A) :
     ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → OutAll w A π v :=

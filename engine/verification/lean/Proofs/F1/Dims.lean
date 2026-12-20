@@ -6,6 +6,7 @@ public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.TypesDim1
 public import Proofs.Dimension
 public import Proofs.Steps.PureHas
+public import Proofs.CommonRust
 
 /-! `Ctx::dimension_of_measure`, `Ctx::factors_dimension` and
 `Ctx::factors_dimension_narrow` against `Program.dim` and `Program.factorsDim`. -/
@@ -259,17 +260,17 @@ theorem factors_loop_spec {ctx : eval.context.Ctx} {c : Ctx} (hrep : ProgramRep 
             (Finsupp.mem_support_iff.mpr hnz))).1
       have hmerge := dimension_plus_multiple_spec
         (alloc.vec.Vec.deref w) (alloc.vec.Vec.deref d) x2 (j.val * (2 ^ 31 * 1024)) 1024
-        (by simpa [s1_deref_val] using hwb) (by simpa [s1_deref_val] using hdb)
+        (by simpa [Lemma.Proofs.deref_val] using hwb) (by simpa [Lemma.Proofs.deref_val] using hdb)
         (by
           have : x2.val.natAbs * 1024 ≤ 2 ^ 31 * 1024 := Nat.mul_le_mul_right _ hk31
           have : j.val * (2 ^ 31 * 1024) ≤ 2 ^ 64 * (2 ^ 31 * 1024) :=
             Nat.mul_le_mul_right _ (by omega)
           omega)
-        (by simp only [s1_deref_val]; omega)
+        (by simp only [Lemma.Proofs.deref_val]; omega)
       step with hmerge as ⟨sum1, hsum1⟩
       step as ⟨i4, hi4⟩
       have hi4v : i4.val = j.val + 1 := by scalar_tac
-      simp only [s1_deref_val] at hsum1
+      simp only [Lemma.Proofs.deref_val] at hsum1
       have hwn : ∀ p ∈ conv w.val, p.2 ≠ 0 := by
         intro q hq
         obtain ⟨p, hp, rfl⟩ := exists_of_mem_conv hq
@@ -332,55 +333,6 @@ theorem factors_dimension_spec {ctx : eval.context.Ctx} {c : Ctx}
   intro r ⟨h1, h2, h3⟩
   exact dimWide_of_conv h1 h2 (fun m => (h3 m).symm)
 
-/-- The loop of `narrow_dimension`. -/
-theorem narrow_loop_spec (d : Slice (Usize × I128)) (out : alloc.vec.Vec (Usize × I64)) (i : Usize)
-    (hfit : ∀ p ∈ d.val, -2 ^ 63 ≤ p.2.val ∧ p.2.val < 2 ^ 63) (hi : i.val ≤ d.val.length)
-    (ho : out.val.map (fun p => (p.1, p.2.val)) = (d.val.take i.val).map (fun p => (p.1, p.2.val))) :
-    eval.context.narrow_dimension_loop d out i ⦃ r =>
-      r.val.map (fun p => (p.1, p.2.val)) = d.val.map (fun p => (p.1, p.2.val)) ⦄ := by
-  unfold eval.context.narrow_dimension_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => d.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ d.val.length ∧
-      q.1.val.map (fun p => (p.1, p.2.val)) = (d.val.take q.2.val).map (fun p => (p.1, p.2.val)))
-  · rintro ⟨w, j⟩ ⟨hj, hq⟩
-    simp only at hj hq ⊢
-    unfold eval.context.narrow_dimension_loop.body
-    have hl := Slice.len_val d
-    by_cases hlt : j < Slice.len d
-    · have hjl : j.val < d.val.length := by scalar_tac
-      obtain ⟨⟨x1, x2⟩, hx⟩ : ∃ x, d.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjl⟩
-      have ix : Slice.index_usize d j = ok (x1, x2) := by simp [Slice.index_usize, hx]
-      simp only [hlt, ↓reduceIte, ix, bind_ok]
-      have hf := hfit _ (List.mem_of_getElem? hx)
-      simp only at hf
-      have hmin : (IScalar.cast .I128 core.num.I64.MIN).val = -2 ^ 63 := by
-        rw [IScalar.val_mod_pow_greater_numBits _ _ (by simp [IScalarTy.numBits])]
-        simp [core.num.I64.MIN, I64.rMin]
-      have hmax : (IScalar.cast .I128 core.num.I64.MAX).val = 2 ^ 63 - 1 := by
-        rw [IScalar.val_mod_pow_greater_numBits _ _ (by simp [IScalarTy.numBits])]
-        simp [core.num.I64.MAX, I64.rMax]
-      have hw : w.val.length = j.val := by
-        have := congrArg List.length hq
-        simpa [Nat.min_eq_left hj] using this
-      have hdp : d.val.length ≤ Usize.max := d.property
-      step*
-      · have hc : i6.val = x2.val := by
-          rw [i6_post, IScalar.cast_val_eq]
-          simp only [IScalarTy.numBits]
-          have h64 : min 64 128 = 64 := rfl
-          simp only [h64]
-          apply Int.bmod_eq_of_le <;> omega
-        refine ⟨by omega, ?_, by omega⟩
-        have hv : (x1, i6).2.val = x2.val := hc
-        rw [out1_post, i7_post, List.take_add_one, hx]
-        simp [hq, hc]
-    · have hjv : j.val = d.val.length := by scalar_tac
-      simp only [hlt, ↓reduceIte, spec_ok]
-      rw [hjv, List.take_length] at hq
-      exact hq
-  · exact ⟨hi, ho⟩
-
 theorem dimListRep_of_wide {v : List (Usize × I64)} {d : Dimension}
     (h : DimWide (v.map fun p => (p.1, p.2.val)) d) : DimListRep v d := by
   obtain ⟨h1, h2, h3⟩ := h
@@ -418,18 +370,13 @@ theorem envParts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     ProgramRep ctx.program c.prog ∧ c.prog.Encodable ∧
       Meas.DimRoom c.prog.measures.length ∧ ∀ i, c.prog.MeasureOk i := by
   have plan := h.2.2.2.2.1.planned
-  exact ⟨h.1.1, h.2.2.1.1, .of_room h.2.2.1.1.2.1.2.1 h.2.2.1.2.2.2, plan.htyped.2.1⟩
+  exact ⟨h.1.1, h.2.2.1.1, .of_room h.2.2.1.1.2.1.2.1 h.2.2.1.2.2.2.1, plan.htyped.2.1⟩
 
 end Lemma.Link.F1
 
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Link.F1
-
-theorem Helper.dimOfMeasure_proof : Helper.dimOfMeasure := by
-  intro ctx heap c memo es m h
-  obtain ⟨hrep, hP, space, _⟩ := envParts h
-  exact s1_spec_exists (dimension_of_measure_spec hrep hP space m)
 
 theorem Helper.factorsDim_proof : Helper.factorsDim := by
   intro ctx heap c memo es fs fl h hfl
@@ -444,7 +391,7 @@ theorem Helper.factorsDimNarrow_proof : Helper.factorsDimNarrow := by
   rw [hv]
   simp only [bind_ok]
   obtain ⟨r, hr, hrr⟩ := s1_spec_exists (narrow_dimension_spec (alloc.vec.Vec.deref v) _
-    (by simpa [s1_deref_val] using hw) hfit)
+    (by simpa [Lemma.Proofs.deref_val] using hw) hfit)
   exact ⟨r, hr, hrr⟩
 
 end Lemma.Link

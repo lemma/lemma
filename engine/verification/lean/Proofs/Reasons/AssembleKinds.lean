@@ -41,7 +41,7 @@ theorem AsmEnv.occs {d : PlanData} {P : Program} {A : Annotations}
 theorem AsmEnv.room {d : PlanData} {P : Program} {A : Annotations}
     {sh : plan.Shared} (X : AsmEnv d P A sh) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length < 2 ^ 40) : out.val.length ≤ Usize.max / 4 := by
-  rw [pl2_usize_max_64 X.prog.1]
+  rw [Lemma.Link.Meas.dim_usize_max X.prog.1]
   omega
 
 theorem not_kindBefore_scope (k' : Rejection) : ¬ KindBefore k' .scope := by

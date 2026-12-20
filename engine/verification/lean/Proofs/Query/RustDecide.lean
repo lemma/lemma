@@ -2,6 +2,8 @@ module
 public import Proofs.Query.RustRep
 public import Proofs.Steps.KeyedOrders
 public import Proofs.QueryAbsStepKeys
+public import Proofs.Common
+public import Proofs.Steps.GivenPathReadAtBase
 
 /-! The decisions of `engine/src/core/eval/query/decide.rs`: every
 public function returns `ok` and is the Lean function of the same name in
@@ -27,24 +29,12 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-! ## Lists by index -/
 
-theorem f2_get {α β : Type} {R : α → β → Prop} {l : List α} {u : List β} (h : List.Forall₂ R l u)
-    {n : Nat} {a : α} (ha : l[n]? = some a) : ∃ b, u[n]? = some b ∧ R a b := by
-  have hl := h.length_eq
-  have hn : n < l.length := (List.getElem?_eq_some_iff.mp ha).1
-  refine ⟨u[n]'(by omega), List.getElem?_eq_getElem _, ?_⟩
-  exact AbsStep.idx_of_f2 h n a _ ha (List.getElem?_eq_getElem _)
-
 theorem drop_cons_at {α : Type} {l : List α} {n : Nat} {a : α} (h : l[n]? = some a) :
     l.drop n = a :: l.drop (n + 1) := by
   have hn : n < l.length := (List.getElem?_eq_some_iff.mp h).1
   rw [List.drop_eq_getElem_cons hn]
   simp [List.getElem?_eq_getElem hn] at h
   rw [h]
-
-theorem push_ok' {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
-  obtain ⟨w, hw, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x h)
-  exact ⟨w, hw, hv⟩
 
 /-! ## One rep -/
 
@@ -139,7 +129,7 @@ theorem junction_completes_loop_spec (absorbing : Bool) (reps : Slice eval.query
       rw [hi1, bind_ok]
       have hi1' : i1.val = i.val - 1 := by simpa using hi1v
       have hlt : i1.val < reps.val.length := by omega
-      obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem hlt)
+      obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem hlt)
       rw [slice_index_ok (List.getElem?_eq_getElem hlt), bind_ok]
       have hd : ar.drop i1.val = a :: ar.drop (i1.val + 1) := drop_cons_at ha
       have hnext : c.val[i1.val + 1]? =
@@ -234,7 +224,7 @@ theorem junction_reads_loop_spec (absorbing : Bool) (reps : Slice eval.query.tab
       by_cases hlt : n < Slice.len reps
       · simp only [hlt, ↓reduceIte]
         have hlt' : n.val < ar.length := by scalar_tac
-        obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem (by omega : n.val < reps.val.length))
+        obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem (by omega : n.val < reps.val.length))
         have hd : ar.drop n.val = a :: ar.drop (n.val + 1) := drop_cons_at ha
         have hjr : junctionReads absorbing (ar.drop n.val) =
             if junctionCompletes absorbing (ar.drop n.val) then
@@ -292,14 +282,6 @@ theorem check_forced_ok (reps : Slice eval.query.table.Rep) (forced : Slice Bool
   have e : Slice.len reps = Slice.len forced := usize_ext (by simp [h])
   simp [eval.query.decide.check_forced, e, massert]
 
-/-- `check_forced` panics when they are not. -/
-theorem check_forced_fail (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
-    (h : reps.val.length ≠ forced.val.length) :
-    eval.query.decide.check_forced reps forced = fail .assertionFailure := by
-  have e : Slice.len reps ≠ Slice.len forced := fun e => h (by
-    have := congrArg (·.val) e; simpa using this)
-  simp [eval.query.decide.check_forced, e, massert]
-
 /-- The loop of `find_completes`: from the end down to `i`, the vector holds whether a `find`
 over each suffix may complete. -/
 theorem find_completes_loop_spec (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
@@ -329,7 +311,7 @@ theorem find_completes_loop_spec (reps : Slice eval.query.table.Rep) (forced : S
       rw [hi1, bind_ok]
       have hi1' : i1.val = i.val - 1 := by simpa using hi1v
       have hlt : i1.val < reps.val.length := by omega
-      obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem hlt)
+      obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem hlt)
       rw [slice_index_ok (List.getElem?_eq_getElem hlt), bind_ok]
       have hflt : i1.val < forced.val.length := by omega
       have hd : ar.drop i1.val = a :: ar.drop (i1.val + 1) := drop_cons_at ha
@@ -456,7 +438,7 @@ theorem find_reads_loop_spec (reps : Slice eval.query.table.Rep) (forced : Slice
       by_cases hlt : n < Slice.len reps
       · simp only [hlt, ↓reduceIte]
         have hlt' : n.val < ar.length := by scalar_tac
-        obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem (by omega : n.val < reps.val.length))
+        obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem (by omega : n.val < reps.val.length))
         have hflt : n.val < forced.val.length := by omega
         have hd : ar.drop n.val = a :: ar.drop (n.val + 1) := drop_cons_at ha
         have hfd : forced.val.drop n.val = forced.val[n.val] :: forced.val.drop (n.val + 1) :=
@@ -509,14 +491,6 @@ theorem find_reads_spec (reps : Slice eval.query.table.Rep) (forced : Slice Bool
   rintro c ⟨-, hcv⟩
   exact find_reads_loop_spec reps forced hr hf c hcv 0#usize true (by simp) (by simp) (by simp)
 
-/-- `find_reads` panics when the conditions and the elements are not as many. -/
-theorem find_reads_fail (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
-    (h : reps.val.length ≠ forced.val.length) :
-    eval.query.decide.find_reads heap reps forced = fail .assertionFailure := by
-  unfold eval.query.decide.find_reads
-  rw [check_forced_fail reps forced h]
-  simp
-
 /-- The loop of `found_at`: the first `i` conditions, up to `k`, may all be `false`. -/
 theorem found_at_loop_spec (reps : Slice eval.query.table.Rep)
     {ar : List ARep} (hr : List.Forall₂ (RepRep nodes heap) reps.val ar) (k : Usize)
@@ -539,7 +513,7 @@ theorem found_at_loop_spec (reps : Slice eval.query.table.Rep)
       · simp only [hlt, ↓reduceIte]
         have hlt' : i.val < ar.length := by scalar_tac
         have hk' : i.val < k.val := by scalar_tac
-        obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem (by omega : i.val < reps.val.length))
+        obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem (by omega : i.val < reps.val.length))
         have htake : ar.take (i.val + 1) = ar.take i.val ++ [a] := by
           rw [List.take_succ_eq_append_getElem hlt']
           simp [List.getElem?_eq_getElem hlt'] at ha
@@ -585,7 +559,7 @@ theorem found_at_spec (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
     by_cases hk : k < Slice.len reps
     · simp only [hk, ↓reduceIte]
       have hk' : k.val < ar.length := by scalar_tac
-      obtain ⟨a, ha, hra⟩ := f2_get hr (List.getElem?_eq_getElem (by omega : k.val < reps.val.length))
+      obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hr (List.getElem?_eq_getElem (by omega : k.val < reps.val.length))
       rw [slice_index_ok (List.getElem?_eq_getElem (by omega : k.val < reps.val.length)), bind_ok]
       have hfk : forced.val[k.val]? = some (forced.val[k.val]'(by omega)) :=
         List.getElem?_eq_getElem _
@@ -600,14 +574,6 @@ theorem found_at_spec (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
     · simp only [hk, ↓reduceIte, spec_ok]
       have hk' : ar.length ≤ k.val := by scalar_tac
       simp [List.getElem?_eq_none hk']
-
-/-- `found_at` panics when the conditions and the elements are not as many. -/
-theorem found_at_fail (reps : Slice eval.query.table.Rep) (forced : Slice Bool) (k : Usize)
-    (h : reps.val.length ≠ forced.val.length) :
-    eval.query.decide.found_at heap reps forced k = fail .assertionFailure := by
-  unfold eval.query.decide.found_at
-  rw [check_forced_fail reps forced h]
-  simp
 
 /-! ### Over the conditions that `find` looks at
 
@@ -634,18 +600,6 @@ theorem find_reads_prefix_spec (reps : Slice eval.query.table.Rep) (forced : Sli
     rw [hf, findForced_length_min]; omega
   have h := find_reads_spec reps forced hr hfl (by omega)
   rw [hf, AbsStep.findReads_prefix rs fs hl] at h
-  exact h
-
-theorem found_at_prefix_spec (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
-    {rs : List ARep} {fs : List Bool} (hl : rs.length = fs.length)
-    (hr : List.Forall₂ (RepRep nodes heap) reps.val (findPrefix rs))
-    (hf : forced.val = findForced (findPrefix rs) fs) (k : Usize) :
-    eval.query.decide.found_at heap reps forced k ⦃ r => r = foundAt rs fs k.val ⦄ := by
-  have hpl := AbsStep.findPrefix_length_le rs
-  have hfl : forced.val.length = (findPrefix rs).length := by
-    rw [hf, findForced_length_min]; omega
-  have h := found_at_spec reps forced hr hfl k
-  rw [hf, AbsStep.foundAt_prefix rs fs hl] at h
   exact h
 
 /-! ## Keys of `lookup` -/
@@ -729,7 +683,7 @@ theorem free_candidate_loop0_spec (parts : Slice Usize) {vs : List Value}
         have hlt' : i.val < vs.length := by scalar_tac
         have hpi : parts.val[i.val]? = some (parts.val[i.val]'(by omega)) :=
           List.getElem?_eq_getElem _
-        obtain ⟨v, hv, hrv⟩ := f2_get hp hpi
+        obtain ⟨v, hv, hrv⟩ := Lemma.Ir.forall₂_getElem? hp hpi
         rw [slice_index_ok hpi, bind_ok]
         obtain ⟨b, hb, hbv⟩ := spec_imp_exists (is_range_spec _ hrv)
         rw [hb, bind_ok]
@@ -775,7 +729,7 @@ theorem free_candidate_loop1_spec (parts : Slice Usize) {vs : List Value}
       have hlt' : j.val < vs.length := by scalar_tac
       have hpi : parts.val[j.val]? = some (parts.val[j.val]'(by omega)) :=
         List.getElem?_eq_getElem _
-      obtain ⟨v, hv, hrv⟩ := f2_get hp hpi
+      obtain ⟨v, hv, hrv⟩ := Lemma.Ir.forall₂_getElem? hp hpi
       rw [slice_index_ok hpi, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       have hj1' : j1.val = j.val + 1 := by simpa using hj1v
@@ -895,7 +849,7 @@ theorem all_match_loop_spec (parts : Slice Usize) {vs : List Value}
         have hlt' : i.val < vs.length := by scalar_tac
         have hpi : parts.val[i.val]? = some (parts.val[i.val]'(by omega)) :=
           List.getElem?_eq_getElem _
-        obtain ⟨v, hv, hrv⟩ := f2_get hp hpi
+        obtain ⟨v, hv, hrv⟩ := Lemma.Ir.forall₂_getElem? hp hpi
         rw [slice_index_ok hpi, bind_ok]
         obtain ⟨b, hb, hbv⟩ := spec_imp_exists (kd_part_matches_spec heap _ v x x' nodes hrv hx)
         rw [hb, bind_ok]
@@ -1025,7 +979,7 @@ theorem lookup_row_inner_spec (keys parts : Slice Usize)
       by_cases hk : keys.val[i.val] = g
       · simp only [hk, ↓reduceIte]
         rw [slice_index_ok hpi, bind_ok]
-        obtain ⟨at1, hat1, hat1v⟩ := push_ok' ac (parts.val[i.val]'(by omega)) (by omega)
+        obtain ⟨at1, hat1, hat1v⟩ := Lemma.Link.gv_push_ok ac (parts.val[i.val]'(by omega)) (by omega)
         rw [hat1, bind_ok, hi3, bind_ok, spec_ok]
         refine ⟨⟨(by dsimp only; omega), ?_⟩, (by dsimp only; omega)⟩
         dsimp only
@@ -1096,7 +1050,7 @@ theorem lookup_row_spec (places : Slice eval.query.table.Rep) {aps : List ARep}
         intro ac hat
         have hgi : places.val[g.val]? = some (places.val[g.val]'(by omega)) :=
           List.getElem?_eq_getElem _
-        obtain ⟨a, ha, hra⟩ := f2_get hpl hgi
+        obtain ⟨a, ha, hra⟩ := Lemma.Ir.forall₂_getElem? hpl hgi
         rw [slice_index_ok hgi, bind_ok]
         have hatr : PartsRepL nodes heap (alloc.vec.Vec.deref ac).val
             (selVals g.val ((keys.val.map (·.val)).zip vs)) := by

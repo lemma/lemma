@@ -77,7 +77,7 @@ theorem rankFam_unit : RankFam Fam.unit := by
     intro m u h
     subst h
     exact hF
-  have hG' := framedG_reads hS hπ.1 hns hM hstep
+  have hG' := Lemma.Ir.RankFamD.framedG_reads hS hπ.1 hns hM hstep
   have hval := unit_val_ofElem hS hπ.1 hM hF hstep
   refine ⟨?_, ?_⟩
   · cases hstep with
@@ -87,7 +87,7 @@ theorem rankFam_unit : RankFam Fam.unit := by
       · obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hr
         have hxp : x.1 ∈ (Expr.unit fs).parts := List.mem_map.mpr ⟨x, hx, rfl⟩
         exact ⟨hG' _ (List.mem_append_left _ hr), tiedP_part hS hπ.2.1 hxp hn hg,
-          frameRk_tiedTy hπ.2.2.2 _, hπ.2.2.2⟩
+          Lemma.Ir.FrameRk.tiedTy hπ.2.2.2 _, hπ.2.2.2⟩
       · obtain ⟨f, j, hmem, rfl⟩ := mem_sizePlaces_fs hr
         have hmem' : (⟨Φ, f.1⟩, Outcome.val (.inst j)) ∈
             (fs.map fun f => (⟨Φ, f.1⟩ : Place)).zip os := by
@@ -109,7 +109,7 @@ theorem rankFam_unit : RankFam Fam.unit := by
           have he2 := he'
           rw [← hm, ← hu] at he2
           exact ⟨Or.inr ⟨_, _, j, hp, hj', D, e', hD, he'⟩, tied_sizeOf hD he2,
-            frameRk_tiedTy hFr _, hFr⟩
+            Lemma.Ir.FrameRk.tiedTy hFr _, hFr⟩
     | _ => exact hF.elim
   · intro v hv
     obtain ⟨E, hE⟩ := hval v hv

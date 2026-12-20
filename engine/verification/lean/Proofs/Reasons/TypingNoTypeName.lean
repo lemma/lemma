@@ -18,7 +18,7 @@ theorem parts_fit {a : Ann} {e : Expr} (hf : Ann.Fits a e) (hs : a.size < nameLi
     ∀ e' ∈ e.parts, scopeA_FitE e' := by
   intro e' he'
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
-  obtain ⟨a', ha', hfa⟩ := fits_part hf hi
+  obtain ⟨a', ha', hfa⟩ := Lemma.Ir.Typing.fits_part hf hi
   exact ⟨a', hfa, by have := part_size_lt ha'; omega⟩
 
 /-- A node that is no application is read by `name_used` as by `name_ok`. -/

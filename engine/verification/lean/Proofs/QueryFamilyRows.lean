@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryFamilyBase
+public import Proofs.Common
 
 /-! The rows of the table of `family_unobserved`, each a
 lemma. `ρ` is a place that may have a `present` source (`Top`).
@@ -51,9 +52,6 @@ theorem valid_sub {M : Memo} {rs rs' : List Place} (hv : Valid w M rs) (h : ∀ 
     Valid w M rs' :=
   fun r hr => hv r (h r hr)
 
-/-- A present outcome of a place that may have one. -/
-theorem top_out {ρ : Place} (hm : Late.MayBePresent w ρ) : ∃ p, Late.MayOut w ρ p ∧ p.HasPresent := hm
-
 /-! ## `Top` places that a `Top` list makes -/
 
 /-- A list operator over a list that may have a `present` source may have one: the list changes, or
@@ -63,7 +61,7 @@ theorem fam_bodyOp_top {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b)
   by_cases hc : w.Changes ⟨Φ, l⟩
   · exact present_of fun _ hv => Late.MayOut.changing hb hc hv
   obtain ⟨p, hp, hpp⟩ := hm
-  have hn := hasPresent_noValue hpp
+  have hn := Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp
   have he : ¬ Place.IsElement ⟨Φ, e⟩ := by
     rintro ⟨k, hk, -⟩
     subst hk
@@ -94,7 +92,7 @@ theorem fam_pick_top {Φ : Frame} {x l : Expr} (hx : x.picksFrom? = some l)
 theorem fam_keys_top {Φ : Frame} {x l : Expr} (hx : x = .unique l ∨ x = .index l)
     (hm : Late.MayBePresent w ⟨Φ, l⟩) : Late.MayBePresent w ⟨Φ, x⟩ := by
   obtain ⟨p, hp, hpp⟩ := hm
-  have hn := hasPresent_noValue hpp
+  have hn := Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp
   rcases hx with rfl | rfl
   · exact present_by_step hp hpp (Step.uniqueNone (single_eq _ _) hn)
       (not_element fun _ h => by cases h) (no_body rfl)
@@ -304,7 +302,7 @@ theorem fam_lookup {Φ : Frame} {tb : Expr} {ks : List Expr} (hm : Late.MayBePre
       · obtain ⟨os', hg', hmem⟩ := gets_upd (ρ := ⟨Φ, tb⟩) (p := p) hg (fun r h => h)
         obtain ⟨o', ho', hpo⟩ := strict_present (hmem List.mem_cons_self) hpp (lookupOut w.ctx Φ)
         refine ⟨_, o', Late.AStep.step (Step.lookup hg' ho') he hc fun x _ _ =>
-          Late.Short.none (Or.inr ⟨_, _, rfl⟩) (hasPresent_noValue hpo), ?_, hpo⟩
+          Late.Short.none (Or.inr ⟨_, _, rfl⟩) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpo), ?_, hpo⟩
         exact fun r _ x h => upd_valid hval hp r x h
 
 /-! ## Row 4: `unique`, `index` -/
@@ -380,16 +378,6 @@ theorem keysW_keyRead {ρ : Place} {v : Value} {ts₀ : List Thunk}
         exact Or.inr (Or.inl ⟨e, Ψ, rfl, ht⟩)
     · exact keysW_keyRead hl hv hn rest hr (fun t h => hts t (List.mem_cons_of_mem _ h)) r hrm
 
-theorem violationOf_noVal {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    o.NoValue := by
-  unfold violationOf at h
-  split at h
-  · cases h
-  · intro v hv
-    simp only [Option.some.injEq] at h
-    rw [← h] at hv
-    cases hv
-
 theorem keyedOut_unique_rigid {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     (h : keyedOut c Φ false vs = some (.val v)) : v.Rigid := by
   unfold keyedOut at h
@@ -397,7 +385,7 @@ theorem keyedOut_unique_rigid {c : Ctx} {Φ : Frame} {vs : List Value} {v : Valu
   by_cases h1 : emptyParts rows ≠ [] ∨ (false = true ∧ ¬ Distinct rows)
   · simp only [h1, ↓reduceIte] at h
     unfold Ctx.raiseAll at h
-    exact absurd rfl (violationOf_noVal h v)
+    exact absurd rfl (Lemma.Ir.RankFamE.violationOf_noValue h v)
   · simp only [h1, ↓reduceIte] at h
     by_cases hd : Distinct rows
     · simp only [hd, ↓reduceIte, Bool.false_eq_true, Option.some.injEq, Outcome.val.injEq] at h
@@ -556,7 +544,7 @@ a `ρ` that may have a `present` source: its place may have one too. -/
 theorem fam_flow_top {π ρ : Place} (hr : Late.MayRead' w π ρ) (hf : Place.Flows π ρ)
     (hm : Late.MayBePresent w ρ) : Late.MayBePresent w π := by
   obtain ⟨p, hp, hpp⟩ := hm
-  have hn := hasPresent_noValue hpp
+  have hn := Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp
   cases hr with
   | step hA hval hρ =>
     cases hA with

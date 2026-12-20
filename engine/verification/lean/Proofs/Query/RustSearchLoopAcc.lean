@@ -126,7 +126,7 @@ theorem acc_done (hn : WfExprs nodes) (hw : WfHeap nodes heap) {fs : List LFrame
         cases hk'
         exact Or.inr rfl
   have hex : Exact (Clo (DoneOut K V')) C :=
-    exact_same (aRep_same_symm hs)
+    exact_same (Lemma.Ir.ARep.Same.symm' hs)
       (exact_congr (clo_congr hU) (join_exact_clo heqv h2 (exact_clo (aRep_ofOutcome_exact o'))))
   refine ⟨C, readsAdd rs rs', true, ms, hC, hex, fun ρ => ?_, ?_, h5, fun q => ?_⟩
   · rw [mem_readsAdd, h3 ρ, doneRead_insert hV ρ]

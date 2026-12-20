@@ -4,6 +4,7 @@ public import Proofs.RankFamD0
 public import Proofs.RankReads
 public import Proofs.TypeSound.F_Seek
 public import Proofs.PrimitiveSound
+public import Proofs.Common
 
 /-! Tools of the rank preservation lemmas of the seeking, folding and keyed forms: every place a step
 reads is in the memo, so framed and ranked; the values that a step gives are values of the places it
@@ -76,15 +77,6 @@ theorem finds_val {c : Ctx} {A : Annotations} {M : Memo} {op : Expr} {κ π : Pl
       (fun r hr' => hrs r (List.mem_cons_of_mem _ hr')) v hv
   | _, _, _, _, _, _, .other hc hn, _, _, v, hv => (hn v hv).elim
 
-theorem violationOf_noValue {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    o.NoValue := by
-  unfold violationOf at h
-  split at h
-  · cases h
-  · cases h
-    intro v hv
-    cases hv
-
 theorem junction_val {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
     ∀ v, o = .val v → ∃ x : Bool, v = .bool x := by
   intro v hv
@@ -138,28 +130,6 @@ theorem productOut_val {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     · exact Or.inl ⟨_, List.mem_cons_self, rfl⟩
     · exact Or.inr hf
 
-theorem gets_mem {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ o ∈ os, ∃ r ∈ ps, M r = some o := by
-  induction h with
-  | nil => simp
-  | cons hm _ ih =>
-    intro o ho
-    rcases List.mem_cons.mp ho with rfl | ho
-    · exact ⟨_, List.mem_cons_self, hm⟩
-    · obtain ⟨r, hr, hr'⟩ := ih o ho
-      exact ⟨r, List.mem_cons_of_mem _ hr, hr'⟩
-
-theorem mapM_value_mem {os : List Outcome} {vs : List Value}
-    (h : os.mapM Outcome.value? = some vs) : ∀ v ∈ vs, Outcome.val v ∈ os := by
-  intro v hv
-  obtain ⟨k, hk, hf⟩ := List.mapM_option_mem h hv
-  cases k with
-  | val x =>
-    simp only [Outcome.value?, Option.some.injEq] at hf
-    subst hf
-    exact hk
-  | violation => simp [Outcome.value?] at hf
-
 /-- The values that a strict operator is applied to are values of the places it reads. -/
 theorem strict_vals {c : Ctx} {A : Annotations} {M : Memo} {π : Place} {ps rs : List Place}
     {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome} (hM : MemoR c A M)
@@ -170,7 +140,7 @@ theorem strict_vals {c : Ctx} {A : Annotations} {M : Memo} {π : Place} {ps rs :
   rcases FSeek.strict_cases ho with h | ⟨vs, hvs, hf⟩
   · exact Or.inl h
   · refine Or.inr ⟨vs, hf, fun x hx => ?_⟩
-    obtain ⟨r, hr, hm⟩ := gets_mem hg _ (mapM_value_mem hvs x hx)
+    obtain ⟨r, hr, hm⟩ := Lemma.Ir.Gets.mem_out hg _ (Lemma.Ir.BoundProof.mapM_value_mem hvs x hx)
     exact readVal hM hm (hlow r (hps r hr))
 
 end RankFamE

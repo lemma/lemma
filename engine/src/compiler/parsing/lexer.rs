@@ -634,19 +634,8 @@ impl Lexer {
                 }
             }
         };
-        let content_length = self.source_text[content_start..content_end].len();
         self.advance(); // consume closing "
         let span = self.make_span(start_byte, start_line, start_col);
-        if content_length > crate::compiler::limits::MAX_TEXT_VALUE_LENGTH {
-            return Err(self.make_error(
-                format!(
-                    "Text literal exceeds maximum length of {} characters (found {})",
-                    crate::compiler::limits::MAX_TEXT_VALUE_LENGTH,
-                    content_length
-                ),
-                span,
-            ));
-        }
         // Token text is the unquoted content. The span still covers the quotes so
         // diagnostics point at the full literal; the parser must not strip again.
         Ok(Token {
@@ -1148,21 +1137,13 @@ mod tests {
     }
 
     #[test]
-    fn string_literal_at_max_length_is_accepted() {
-        let content = "a".repeat(crate::compiler::limits::MAX_TEXT_VALUE_LENGTH);
-        let tokens = lex_all(&format!("\"{content}\"")).unwrap();
-        assert_eq!(tokens[0].kind, TokenKind::StringLit);
-    }
-
-    #[test]
-    fn string_literal_over_max_length_is_parse_error() {
-        let content = "a".repeat(crate::compiler::limits::MAX_TEXT_VALUE_LENGTH + 1);
-        let err = lex_all(&format!("\"{content}\"")).unwrap_err();
-        assert!(
-            err.message().contains("maximum length"),
-            "expected length error, got: {err}"
-        );
-        assert!(err.location().is_some(), "parse error must carry a source");
+    fn string_literal_has_no_length_limit() {
+        for length in [1024, 1025, 1_000_000] {
+            let content = "a".repeat(length);
+            let tokens = lex_all(&format!("\"{content}\"")).unwrap();
+            assert_eq!(tokens[0].kind, TokenKind::StringLit);
+            assert_eq!(tokens[0].text.end - tokens[0].text.start, length);
+        }
     }
 
     #[test]

@@ -255,8 +255,8 @@ theorem size_not_combination_spec {rp : ir.program.Program} (hW : WfProgram rp) 
       have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
       simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
         bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
-      obtain ⟨b, hb, hbi⟩ := PremSpec_ok (PremFactorSize_spec rp hW.1.1 fsR rr.size
-        (PremNode_of_rep hrrp.2))
+      obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremFactorSize_spec rp hW.1.1 fsR rr.size
+        (Lemma.Link.ExprRep.node hrrp.2))
       rw [hb]
       simp only [bind_ok]
       have hl := PremFactorSize_lean fsR fsL hfs hrrp.2
@@ -284,7 +284,7 @@ theorem size_not_factor_form_spec {rp : ir.program.Program} {ra : ir.annotations
   · simp only [hlt, ↓reduceIte]
     have hlt' : m.val < rp.measures.val.length := (vec_len_lt _ m).mp hlt
     have hget : rp.measures.val[m.val]? = some rp.measures.val[m.val] := List.getElem?_eq_getElem hlt'
-    obtain ⟨md, hmd, hmdr⟩ := forall₂_getElem? hI.1.2.1 hget
+    obtain ⟨md, hmd, hmdr⟩ := Lemma.Ir.forall₂_getElem? hI.1.2.1 hget
     rw [hm.1] at hmd
     rw [vecIndexOk _ _ hget]
     simp only [bind_ok]
@@ -304,7 +304,7 @@ theorem size_not_factor_form_spec {rp : ir.program.Program} {ra : ir.annotations
       | own => simp [MeasureDeclRep] at hmdr
       | derived fl =>
         refine spec_mono (size_not_combination_spec hI.2.1 d hrd hdr (alloc.vec.Vec.deref fs) fl
-          (by rw [deref_val]; exact hmdr) rows hrows) ?_
+          (by rw [Lemma.Proofs.deref_val]; exact hmdr) rows hrows) ?_
         intro b hb
         rw [hb]
         constructor

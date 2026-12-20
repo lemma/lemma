@@ -60,7 +60,7 @@ theorem families : Families where
   unit := soundFam_unit
   prim := soundFam_prim
   logic := soundFam_logic
-  iter := soundFam_iter (infra)
+  iter := Lemma.Ir.FIter.soundFam_iter (infra)
   seek := soundFam_seek (infra)
   fold := soundFam_fold (infra)
   keyed := soundFam_keyed (infra)

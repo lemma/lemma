@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryWorldTSParts
+public import Proofs.Common
 
 /-! The rules of `and`, `or`, `choose` and
 `append` (`Fam.logic`), of `map`, `filter` and `sort` (`Fam.iter`), and of `sum` and `product`
@@ -67,18 +68,6 @@ theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} :
     · obtain ⟨x', hx', hR⟩ := forall₂_mem_right t y hy
       exact ⟨x', List.mem_cons_of_mem _ hx', hR⟩
 
-theorem getJunction_sub {M : Memo} {b : Bool} :
-    ∀ {ps rs : List Place} {os : List Outcome}, GetJunction M b ps rs os → ∀ r ∈ rs, r ∈ ps
-  | _, _, _, .nil, r, hr => by simp at hr
-  | _, _, _, .hit _ _, r, hr => by
-    simp only [List.mem_singleton] at hr
-    subst hr
-    exact List.mem_cons_self ..
-  | _, _, _, .next _ _ h, r, hr => by
-    rcases List.mem_cons.mp hr with rfl | hr
-    · exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (getJunction_sub h r hr)
-
 /-- A sublist of the elements of a list operand, as the value of a list
 operator with a body whose type is the list type of its operand. -/
 theorem outOK_sublist (H : Hyp w A) {Φ : Frame} {e l b : Expr} {v : Value} {ts us : List Thunk}
@@ -101,7 +90,7 @@ theorem stepOK_and (H : Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr} {rs : 
   cases h with
   | and hG ho =>
     refine ⟨fun d Γ a hP r hr' => ?_, outOK_rigid (QuerySimStepList.junction_scalar ho)⟩
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (getJunction_sub hG r hr')
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (seekGetJunction_sub hG r hr')
     exact readConcl_part H hP (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
       (by simpa [Expr.parts] using hx) (fun hfl => by simp [Place.Flows] at hfl)
 
@@ -111,7 +100,7 @@ theorem stepOK_or (H : Hyp w A) {M : Memo} {Φ : Frame} {es : List Expr} {rs : L
   cases h with
   | or hG ho =>
     refine ⟨fun d Γ a hP r hr' => ?_, outOK_rigid (QuerySimStepList.junction_scalar ho)⟩
-    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (getJunction_sub hG r hr')
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (seekGetJunction_sub hG r hr')
     exact readConcl_part H hP (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
       (by simpa [Expr.parts] using hx) (fun hfl => by simp [Place.Flows] at hfl)
 
@@ -235,10 +224,10 @@ theorem stepOK_append (H : Hyp w A) {M : Memo} {Φ : Frame} {x y : Expr} {rs : L
       · refine readConcl_part H hP hn hg (by simp [Expr.parts]) (fun _ T0 hT0 => ?_)
         cases hT0 with
         | append ha hb hw => exact ⟨_, hb, fun _ h => h⟩
-    · rcases FLogic.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hvs, hap⟩
       · exact outOK_violation
       · obtain ⟨va, vb, t1, t2, rfl, hva, hvb, rfl⟩ := FLogic.appendOut_cases hap
-        have hF := FLogic.Gets.values hG hvs
+        have hF := Lemma.Ir.FPrim.Gets.values hG hvs
         cases hF with
         | cons h1 t =>
           cases t with
@@ -325,7 +314,7 @@ theorem stepOK_filter (H : Hyp w A) {M : Memo} {Φ : Frame} {l c : Expr} {rs : L
         | filter hlT hcT =>
           obtain ⟨al, ab, hp, hal⟩ := occ_operand H hP.1 hbo
           exact readConcl_element H hP hbo hlT hcT (operand_elems hrl hv ⟨hal, hP.2⟩ hlT) hr'
-    · rcases FIter.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
       · exact outOK_violation
       · cases hvs
         refine outOK_sublist H hbo hrl hv (fun t ht => FIter.keep_mem ht)
@@ -360,7 +349,7 @@ theorem stepOK_sort (H : Hyp w A) {M : Memo} {Φ : Frame} {l k : Expr} {dir : Di
         | sort hlT hkT hO =>
           obtain ⟨al, ab, hp, hal⟩ := occ_operand H hP.1 hbo
           exact readConcl_element H hP hbo hlT hkT (operand_elems hrl hv ⟨hal, hP.2⟩ hlT) hr'
-    · rcases FIter.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
       · exact outOK_violation
       · cases hvs
         refine outOK_sublist H hbo hrl hv (fun t ht => FIter.sortThunks_mem ht)
@@ -402,7 +391,7 @@ theorem stepOK_sum (H : Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr} {ty : Elem
         | sum hlT hbT hT hw =>
           obtain ⟨al, ab, hp, hal⟩ := occ_operand H hP.1 hbo
           exact readConcl_element H hP hbo hlT hbT (operand_elems hrl hv ⟨hal, hP.2⟩ hlT) hr'
-    · rcases FIter.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hvs⟩
       · exact outOK_violation
       · exact outOK_rigid (fun v hv => QuerySimStepList.sumOut_scalar (hv ▸ hvs))
   | sumNone hl hn =>
@@ -434,13 +423,13 @@ theorem stepOK_product (H : Hyp w A) {M : Memo} {Φ : Frame} {l b : Expr}
         | product hlT hbT hT =>
           obtain ⟨al, ab, hp, hal⟩ := occ_operand H hP.1 hbo
           exact readConcl_element H hP hbo hlT hbT (operand_elems hrl hv ⟨hal, hP.2⟩ hlT) hr'
-    · rcases FIter.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hvs⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hvs⟩
       · exact outOK_violation
       · refine outOK_of (fun v hv hrig d Γ a hP T0 hT0 => ?_)
         subst hv
         rcases QuerySimStepList.productOut_single hvs with hR | rfl
         · exact (hrig hR).elim
-        · obtain ⟨r, hr', hM⟩ := forall₂_mem_right (FLogic.Gets.values hG hm) v
+        · obtain ⟨r, hr', hM⟩ := forall₂_mem_right (Lemma.Ir.FPrim.Gets.values hG hm) v
             (List.mem_singleton_self _)
           cases hT0 with
           | product hlT hbT hT =>

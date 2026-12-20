@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.StepKeyedElement
+public import Proofs.CommonRust
 
 /-! The instances of the rows of a table that `unique` and `index` read are few: a row
 whose key has a part has the place of its first part among the places that the rule reads, and the
@@ -59,16 +60,12 @@ theorem keyPlaces_frame {P : Program} {I : Instance} {ps : List Place}
     (∀ q ∈ ps, q.frame.instance = I) ∧
       ∃ D, P.definitions[I.definition]? = some D ∧ ps.length = D.key.length := by
   obtain ⟨D, hD, hm⟩ := (keyPlaces_iff P I ps).mp h
-  refine ⟨?_, D, hD, ListKeysProof.mapM_length_some hm⟩
+  refine ⟨?_, D, hD, Lemma.Ir.FKeyed.mapM_length hm⟩
   intro q hq
   obtain ⟨l, -, hl⟩ := FRFoldKeyed.mapM_mem hm q hq
   unfold Lemma.Proofs.KdKeyPlace at hl
   obtain ⟨m, -, rfl⟩ := Option.map_eq_some_iff.mp hl
   rfl
-
-theorem conflict_symm {a b : List Value} (h : Conflict a b) : Conflict b a := by
-  obtain ⟨vs, h1, h2⟩ := h
-  exact ⟨vs, h2, h1⟩
 
 theorem valueRep_keyed_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Nat}
     {x : Value} (hx : ValueRep nodes heap v x) {s w : eval.heap.Span}
@@ -118,7 +115,7 @@ theorem row_ids_card_le {nodes : List ir.program.Node} {cells : eval.heap.Heap}
     by_contra hne
     have hpp : p ≠ p' := fun h => hne (by rw [h])
     have : Std.Symm (fun r s : Instance × List Value => ¬ Conflict r.2 s.2) :=
-      ⟨fun a b h hc => h (conflict_symm hc)⟩
+      ⟨fun a b h hc => h (Lemma.Proofs.kd_conflict_symm hc)⟩
     have := hD.forall hp hp' hpp
     exact this ⟨[], by rw [hp2]; exact .nil, by rw [hp2']; exact .nil⟩
   let Rimg : Finset Instance := pp.toFinset.image (fun q => q.frame.instance)

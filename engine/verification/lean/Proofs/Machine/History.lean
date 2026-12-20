@@ -1,5 +1,5 @@
 module
-public import Proofs.Machine.Inserts
+public import Generated.Funs
 public import Proofs.Heap.Bind
 
 @[expose] public section

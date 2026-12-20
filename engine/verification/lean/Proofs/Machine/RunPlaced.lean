@@ -214,7 +214,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from] using hst
       | Ok u1 =>
-      have hqroom : queue.val.length ≤ Usize.max / 8 := hpost1
+      have hqroom : queue.val.length ≤ heapRoom := hpost1
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       step as ⟨p, hp0⟩
       step as ⟨head1, hh1⟩
@@ -297,7 +297,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         have hrs1 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap1) (rs ++ [p])
             (pL ++ [π]) :=
           List.rel_append (placesMono hext1 hrs)
-            (List.Forall₂.cons (placeMono hext1 hprep) List.Forall₂.nil)
+            (List.Forall₂.cons (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep) List.Forall₂.nil)
         step with run_total_inner_spec hn hw1 queue found processed1 hrs1 hkt1 hps1 (by omega) as
           ⟨queue1, add, aL, hq1, hadd, hal, hasub, hacl⟩
         have hA' : IsAnswer c es' := henv1.2.2.2.2.2.2.1

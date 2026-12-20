@@ -26,10 +26,10 @@ theorem loop_ext {α β : Type} (m : α → Nat) {b0 b1 : α → Result (Control
   induction n using Nat.strong_induction_on with
   | _ n ih =>
     intro x hx y H
-    obtain ⟨r, hr, hcase⟩ := ga_loop_ok b0 x y H
+    obtain ⟨r, hr, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok b0 x y H
     obtain ⟨hr1, hdec⟩ := hb x r hr
     rcases hcase with ⟨x', rfl, H'⟩ | rfl
-    · rw [ga_loop_cont b1 x x' hr1]
+    · rw [Lemma.Link.Cursor.cursor_loop_cont b1 x x' hr1]
       exact ih (m x') (by rw [← hx]; exact hdec x' rfl) x' rfl y H'
     · exact ga_loop_done b1 x y hr1
 
@@ -44,7 +44,7 @@ theorem rx_cell {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {i : Usize} {c :
     (H : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Cell) h0.cells i =
       ok c) :
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Cell) h.cells i = ok c :=
-  gv_index_ok (cell_ext hx (index_ok_get H))
+  Lemma.Link.HeapSpec.vec_index_ok (Lemma.Link.HeapExtends.cell hx (index_ok_get H))
 
 /-- A range of an array is that range of an array that extends it. -/
 theorem rx_range {α : Type} {xs ys : alloc.vec.Vec (alloc.vec.Vec α)} (he : ChunksExtend xs.val ys.val)
@@ -57,11 +57,6 @@ section Heap
 
 variable {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h)
 include hx
-
-theorem rx_ids_of {s : eval.heap.Span} {r : Slice Usize} (H : h0.ids_of s = ok r) :
-    h.ids_of s = ok r := by
-  unfold eval.heap.Heap.ids_of at H ⊢
-  exact rx_range hx.2.1 H
 
 theorem rx_words_of {s : eval.heap.Span} {r : Slice U32} (H : h0.words_of s = ok r) :
     h.words_of s = ok r := by
@@ -85,93 +80,93 @@ theorem rx_rational {x : eval.heap.Number} {q : math.rationals.Rational}
   | Small _ => exact H
   | Large neg s n =>
     dsimp only at H ⊢
-    obtain ⟨w, hw, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨w, hw, H⟩ := Lemma.Link.s1_bind_ok_inv H
     rw [rx_range hx.2.2.1 hw, bind_ok]
     exact H
 
 theorem rx_frame_instance {f r : Usize} (H : eval.cells.frame_instance h0 f = ok r) :
     eval.cells.frame_instance h f = ok r := by
   unfold eval.cells.frame_instance at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   exact H
 
 theorem rx_frame_owner {f : Usize} {r : Option Usize} (H : eval.cells.frame_owner h0 f = ok r) :
     eval.cells.frame_owner h f = ok r := by
   unfold eval.cells.frame_owner at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   exact H
 
 theorem rx_instance_definition {i r : Usize} (H : eval.cells.instance_definition h0 i = ok r) :
     eval.cells.instance_definition h i = ok r := by
   unfold eval.cells.instance_definition at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   exact H
 
 theorem rx_instance_path {i r : Usize} (H : eval.cells.instance_path h0 i = ok r) :
     eval.cells.instance_path h i = ok r := by
   unfold eval.cells.instance_path at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   exact H
 
 theorem rx_instance_of_value {v : Usize} {r : Option Usize}
     (H : eval.cells.instance_of_value h0 v = ok r) : eval.cells.instance_of_value h v = ok r := by
   unfold eval.cells.instance_of_value at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   exact H
 
 theorem rx_instance_argument {i l : Usize} {r : Option Usize}
     (H : eval.cells.instance_argument h0 i l = ok r) : eval.cells.instance_argument h i l = ok r := by
   unfold eval.cells.instance_argument at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   cases c <;> dsimp only at H ⊢
   all_goals first
     | exact H
-    | (obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    | (obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
        rw [rx_args_of hx ha, bind_ok]
        exact H)
 
 theorem rx_num_of {v : Usize} {r : Option math.rationals.Rational}
     (H : eval.cells.num_of h0 v = ok r) : eval.cells.num_of h v = ok r := by
   unfold eval.cells.num_of at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   cases c <;> dsimp only at H ⊢
   all_goals first
     | exact H
-    | (obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    | (obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
        rw [rx_rational hx ha, bind_ok]
        exact H)
 
 theorem rx_operand_of {v : Usize} {r : Option primitives.Operand}
     (H : eval.cells.operand_of h0 v = ok r) : eval.cells.operand_of h v = ok r := by
   unfold eval.cells.operand_of at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
   rw [rx_cell hx hc, bind_ok]
   cases c <;> dsimp only at H ⊢
   case Num x =>
-    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
     rw [rx_rational hx ha, bind_ok]
     exact H
   case Amount x m =>
     cases m <;> dsimp only at H ⊢
     case Ratio =>
-      obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+      obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
       rw [rx_rational hx ha, bind_ok]
       exact H
     case Dimension d =>
-      obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+      obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
       rw [rx_rational hx ha, bind_ok]
-      obtain ⟨b, hb, H⟩ := gvr_bind_ok_inv H
+      obtain ⟨b, hb, H⟩ := Lemma.Link.s1_bind_ok_inv H
       rw [rx_dims_of hx hb, bind_ok]
       exact H
   case Text s =>
-    obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
     rw [rx_words_of hx ha, bind_ok]
     exact H
   all_goals exact H
@@ -210,7 +205,7 @@ theorem rx_get {memo0 memo : eval.outcome.Memo} (hp : MemoExt memo0 memo)
     {p : eval.outcome.Place} {o : eval.outcome.Outcome}
     (H : eval.reads.get memo0 p = ok (some o)) : eval.reads.get memo p = ok (some o) := by
   unfold eval.reads.get at H ⊢
-  obtain ⟨i, hi, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨i, hi, H⟩ := Lemma.Link.s1_bind_ok_inv H
   cases i with
   | none => simp at H
   | some f =>
@@ -226,27 +221,7 @@ theorem rx_get {memo0 memo : eval.outcome.Memo} (hp : MemoExt memo0 memo)
     rw [rx_index_of hp hi, bind_ok]
     simp only [core.option.Option.map,
       eval.reads.get.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOutcome.call_once,
-      gv_index_ok he', gv_index_ok he2] at H ⊢
+      Lemma.Link.HeapSpec.vec_index_ok he', Lemma.Link.HeapSpec.vec_index_ok he2] at H ⊢
     exact H
-
-/-- `force` of a thunk that gave an outcome gives it again in an extension of the heap and a memo
-whose entries extend those of the memo. -/
-theorem rx_force {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {memo0 memo : eval.outcome.Memo}
-    (hp : MemoExt memo0 memo) {t : Usize}
-    {rs : alloc.vec.Vec eval.outcome.Place} {o : eval.outcome.Outcome}
-    (H : eval.reads.force h0 memo0 t = ok (.Got rs o)) :
-    eval.reads.force h memo t = ok (.Got rs o) := by
-  unfold eval.reads.force at H ⊢
-  obtain ⟨c, hc, H⟩ := gvr_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok]
-  cases c <;> dsimp only at H ⊢
-  case Pending e f =>
-    obtain ⟨g, hg, H⟩ := gvr_bind_ok_inv H
-    cases g with
-    | none => simp at H
-    | some o1 =>
-      rw [rx_get hp hg, bind_ok]
-      exact H
-  all_goals exact H
 
 end Lemma.Link.Replay

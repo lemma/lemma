@@ -507,7 +507,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     S1Body ctx heap c memo es place π := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hbr' : BranchesRep ctx.program.exprs.nodes.val (alloc.vec.Vec.deref bs).val bl := by
-    rw [s1_deref_val]; exact hbr
+    rw [Lemma.Proofs.deref_val]; exact hbr
   by_cases hst : CFl (Memo.ofEntries es) Φ d [] bl.reverse = .stuck
   · unfold S1Body
     refine ⟨?_, ?_⟩
@@ -521,7 +521,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       unfold CFl at hst
       cases hcs : CS (Memo.ofEntries es) Φ d bl.reverse <;> simp_all
   · obtain ⟨r, hr, hrel⟩ := s1_spec_exists (s1_choose_loop hwf hwe hm hfr default hd
-      (alloc.vec.Vec.deref bs) hbr' (by rw [s1_deref_val]; exact hlenb) hst)
+      (alloc.vec.Vec.deref bs) hbr' (by rw [Lemma.Proofs.deref_val]; exact hlenb) hst)
     have hex : eval.steps.step ctx heap memo place 0#usize = ok (r, heap) := by
       rw [hnode, hr]; simp
     unfold S1Body
@@ -538,7 +538,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          refine ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, _, hdone⟩, ?_⟩
+          refine ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, _, hdone⟩, ?_⟩
           intro rs'' o'' hd'
           have e1 := Lists.placesFun hd'.1 hdone.1
           have e2 := Lists.outcomeFun hd'.2 hdone.2
@@ -562,7 +562,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
           have h' := s1_ok_inj h
           injection h' with h1 h2
           subst h1 h2
-          exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hrel'⟩, by omega⟩
+          exact ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, hrel'⟩, by omega⟩
         · intro M' rs' o' hext hs _
           have := s1_cs_chooses hext (hinv M' rs' o' hs)
           rw [hcs] at this
@@ -575,7 +575,7 @@ theorem s1_choose_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 /-- Each branch contributes two counted expression parts. -/
 theorem choose_branches_small {c : Ctx} (hr : StepInput c) {d : Expr} {bl : List (Expr × Expr)}
     {ty : Ty} (hH : c.prog.HasExpr (.choose d bl ty)) : bl.length < Usize.max := by
-  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
+  have h1 := hr.2.2.2.2.1 _ hH
   have hfl : ∀ bs : List (Expr × Expr), (bs.flatMap fun b => [b.1, b.2]).length = 2 * bs.length := by
     intro bs
     induction bs with

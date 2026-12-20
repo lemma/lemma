@@ -370,9 +370,9 @@ theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
               refine ⟨by omega, by simp [hw1]; omega, fun _ => ⟨hcount, qs ++ [q], ?_, ?_⟩,
                 (fun h => absurd h (by simp)), by omega⟩
               · rw [hj1v, htake]
-                exact f1_forall₂_snoc hq1 ⟨hn, hqpos⟩
+                exact Lemma.Ir.AbsStep.f2_append_one hq1 ⟨hn, hqpos⟩
               · rw [hw1]
-                exact f1_forall₂_snoc hq2 ⟨hrv, hrq, hqpos⟩
+                exact Lemma.Ir.AbsStep.f2_append_one hq2 ⟨hrv, hrq, hqpos⟩
       · have hjl : ¬ j < Slice.len vs := by scalar_tac
         simp only [hjl, ↓reduceIte, spec_ok]
         have hjn : j.val = xs.length := by omega
@@ -478,7 +478,7 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       simp only [bind_ok]
       have hsz : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) (alloc.vec.Vec.deref sizes).val qs := by
-        rw [s1_deref_val]
+        rw [Lemma.Proofs.deref_val]
         exact ho.imp (fun r q h => ⟨h.1, h.2.1, ne_of_gt h.2.2⟩)
       have hqe : qs.length = es.length := by omega
       step with unit_product_spec (alloc.vec.Vec.deref sizes) exps qs es hsz hexps hqe r1 hr1v as ⟨pr, hpr⟩

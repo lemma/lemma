@@ -44,10 +44,10 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
       have hkx : k.val < xs.length := by omega
       have hes' := List.forall₂_iff_get.mp hes
       have hes1 := hes'.2 k.val (by simpa using hlt') hkx
-      rw [slice_index_ok es k _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Link.typ_slice_index es k _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
       have hl1 : hp.cells.val.length + 2 ≤ Usize.max := by have := hgp.2.2.1; omega
-      have hΦ' := frameMono hgp.1 hΦ
+      have hΦ' := Lemma.Link.HeapSpec.heapExtends_frame hgp.1 hΦ
       have hbe : ExprRep nodes (es.val[k.val]).val xs[k.val] := by simpa using hes1
       have hpd := thunk_pending_spec hp es.val[k.val] place.frame xs[k.val] Φ hgp.2.1 hprog hl1 hbe hΦ'
       step with hpd as ⟨i3, h2, hg2, hpt⟩
@@ -62,8 +62,8 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
         have := (hgp.trans hg2).mono (k := k.val + 1) (l := k'.val) (by omega)
         exact this
       refine ⟨by omega, hg3, ?_, by omega⟩
-      have hmono := thunksMono (h' := h2) hg2.1 hc
-      have hs := forall₂_snoc hmono hpt
+      have hmono := Lemma.Link.HeapSpec.heapExtends_thunks (h' := h2) hg2.1 hc
+      have hs := Lemma.Ir.AbsStep.f2_append_one hmono hpt
       have hids : ids c' = ids c ++ [i3.val] := by simp [ids, hc']
       rw [hids, hk', List.take_add_one, List.getElem?_eq_getElem hkx]
       simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil]
@@ -80,8 +80,8 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
 theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (place : eval.outcome.Place) (es : Slice Usize) (xs : List Expr) (Φ : Frame)
     (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
-    (hlen : heap.cells.val.length + Usize.max / 64 + 2 ≤ Usize.max)
-    (hes_len : es.val.length ≤ (Usize.max / 64))
+    (hlen : heap.cells.val.length + stepRoom + 2 ≤ Usize.max)
+    (hes_len : es.val.length ≤ stepRoom)
     (hΦ : FrameRep nodes heap place.frame.val Φ)
     (hes : List.Forall₂ (ExprRep nodes) (es.val.map (·.val)) xs) :
     eval.steps.step_list heap place es ⦃ r => Grew nodes heap r.2 (es.val.length + 1) ∧
@@ -95,7 +95,7 @@ theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by have := hg1.2.2.1; omega
   have hlt := hth.length_eq
   simp only [ids, List.length_map] at hlt
-  have hl30 : thunks.val.length ≤ (Usize.max / 64) := by
+  have hl30 : thunks.val.length ≤ stepRoom := by
     have := hes.length_eq; simp only [List.length_map] at this; omega
   have hvl := value_list_spec heap1 thunks _ hg1.2.1 hl1 hl30 hth
   unfold eval.cells.value_list at hvl

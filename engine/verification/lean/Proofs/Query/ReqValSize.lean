@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenShapeInv
 public import Proofs.Steps.GivenRequest
+public import Proofs.CommonRust
 
 /-! The values of a request are a function of their ids (`reqValRep_functional`), and the size of
 the value of an id (`szOf`, the `cost` of its value), which the loops over a stack of values
@@ -31,13 +32,6 @@ theorem reqFactorRep_functional {heap : eval.heap.Heap} {rf : eval.request.ReqFa
   have e4 : f4 = g4 := he.1.symm.trans he'.1
   subst e1 e2 e3 e4
   rfl
-
-theorem forall₂_functional {α β : Type} {R : α → β → Prop}
-    (hR : ∀ a b b', R a b → R a b' → b = b') :
-    ∀ {l : List α} {x y : List β}, List.Forall₂ R l x → List.Forall₂ R l y → x = y
-  | [], _, _, .nil, .nil => rfl
-  | _ :: _, _, _, .cons h1 h2, .cons h1' h2' => by
-    rw [hR _ _ _ h1 h1', forall₂_functional hR h2 h2']
 
 /-- **A request value of the table is one Lean value**: the parts of a value are earlier values
 (`WfRequest`). -/
@@ -76,7 +70,7 @@ theorem reqValRep_functional {vals : List eval.request.ReqVal} {heap : eval.heap
           ⟨_, _, _, _, rfl, e, -, hq', hf'⟩ | ⟨_, _, _, _, rfl, e, -, hq', hu'⟩ |
           ⟨_, _, _, _, rfl, e, ha', hb'⟩ | ⟨_, _, rfl, e, hi'⟩ | ⟨_, _, rfl, e, hn'⟩
       all_goals cases e
-      rw [← hq, ← hq', forall₂_functional (R := ReqFactorRep heap)
+      rw [← hq, ← hq', Lemma.Machine.forall₂_fun (R := ReqFactorRep heap)
         (fun _ _ _ => reqFactorRep_functional) hf hf']
     | ratio h hv hq =>
       rcases gs_reqValRep_inv hy h with
@@ -152,9 +146,5 @@ theorem szOf_sum {vals : List eval.request.ReqVal} {heap : eval.heap.Heap}
   | [], [], .nil => rfl
   | _ :: _, _ :: _, .cons h1 h2 => by
     simp only [List.map_cons, List.sum_cons, szOf_eq hwf h1, szOf_sum hwf h2]
-
-theorem reqValRep_get {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {i : Nat}
-    {y : ReqVal} (h : ReqValRep vals heap i y) : ∃ v, vals[i]? = some v := by
-  cases h <;> exact ⟨_, by assumption⟩
 
 end Lemma.Link.QueryWorld

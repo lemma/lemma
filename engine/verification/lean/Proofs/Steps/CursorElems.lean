@@ -16,7 +16,7 @@ open Lemma.Ir Lemma.Link.Lists
 
 /-- The room of a heap that a pass has grown by three cells for each element before `j`. -/
 theorem pass_room {nodes : List ir.program.Node} {heap0 h : eval.heap.Heap} {j : Nat}
-    (hroom : ListRoom heap0) (hg : Grew nodes heap0 h (3 * j)) (hj : j ≤ (Usize.max / 64)) :
+    (hroom : ListRoom heap0) (hg : Grew nodes heap0 h (3 * j)) (hj : j ≤ stepRoom) :
     h.cells.val.length + 3 < Usize.max := by
   have := hg.2.2.1
   have := hroom.slack
@@ -37,7 +37,7 @@ theorem fm_trace {nodes : List ir.program.Node} {heap0 : eval.heap.Heap}
         HeapExtends heap0 r.2 ∧ ∀ q k, r.1 = some (q, k) → j.val ≤ k.val ∧ k.val < n.val ∧
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             Memo.ofEntries es0 ⟨Φ.extend op ts[i] (i + 1), e⟩ ≠ none := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -133,7 +133,7 @@ theorem fm_replay {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       Memo.ofEntries es ⟨Φ.extend op ts[i] (i + 1), e⟩ ≠ none) :
     eval.steps_lists.first_missing heap memo place { v, n } expr 0#usize =
       eval.steps_lists.first_missing heap memo place { v, n } expr k := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   unfold eval.steps_lists.first_missing eval.steps_lists.first_missing_loop
   apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
   intro j hjk

@@ -105,7 +105,7 @@ theorem finB_reads_given (hR : RankedWorld w A) (hC : finChains w A) {Φ : Frame
   | step hs =>
     cases hs with
     | givenBound hb hF =>
-      rw [finB_forces_reads hF] at hρ
+      rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hρ
       exact Or.inl (Or.inl (Or.inr (Set.mem_biUnion ⟨_, hb, rfl⟩ hρ)))
     | givenSupplied _ _ _ hreq hRS =>
       exact Or.inl (Or.inr (Set.mem_biUnion ⟨_, hreq, rfl⟩

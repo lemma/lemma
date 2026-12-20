@@ -277,10 +277,7 @@ impl PartialEq<rust_decimal::Decimal> for Value {
         let Self::Number(n) = self else {
             return false;
         };
-        let expected = parts(&crate::compiler::lower::decimal(
-            other.mantissa(),
-            other.scale(),
-        ));
+        let expected = parts(&crate::compiler::DecimalNumber::from(*other).rational());
         n.is_negative() == expected.is_negative()
             && same(n.numerator(), expected.numerator())
             && same(n.denominator(), expected.denominator())

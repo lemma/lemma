@@ -176,7 +176,7 @@ theorem unsettled_no_rows (hS : Stage c w) (hnc : ¬ w.cut) {Φ : Frame} {l : Na
   rw [← hS.ctx] at hD
   rcases hU with hs | ⟨rv, f, -, hsh, hf, -⟩
   · obtain ⟨k, hk, hn, hko⟩ := H.sup Φ l hs
-    have hnl := Ren.ms_no_list H.setup (RKP.goodF_inst hg.1.inv.2).atSite hk hn hko D m hD hm
+    have hnl := Ren.ms_no_list H.setup (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.1.inv.2).atSite hk hn hko D m hD hm
     rcases hT with h | h
     · exact hnl _ h
     · exact hnl _ h
@@ -226,7 +226,7 @@ theorem given_rows_spec {ctx : eval.context.Ctx} (hw : WfHeap nodes heap)
     exact hkeep (by simp)
   · obtain ⟨cv, hcv, hrows⟩ := reqVal_cell hx
     dsimp only
-    rw [gv_index_ok hcv, bind_ok]
+    rw [Lemma.Link.HeapSpec.vec_index_ok hcv, bind_ok]
     cases cv
     case Rows n =>
       obtain ⟨n', rfl⟩ := hrows.mp ⟨n, rfl⟩

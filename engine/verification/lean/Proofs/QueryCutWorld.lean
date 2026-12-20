@@ -102,7 +102,7 @@ theorem short_of {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcom
   case lookup hg ho =>
     refine .none (Or.inr ⟨_, _, rfl⟩) ?_
     rintro v rfl
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     cases hg with
     | cons hM _ =>
       unfold lookupOut at h
@@ -356,7 +356,7 @@ theorem keysW_cov {c : Ir.World} (hcx : c.ctx = w.ctx) : ∀ {ts : List Thunk} {
         · exact Or.inl rfl
         · exact Or.inr ⟨y, by simp [hy], hyp⟩
       · exact Or.inr ⟨y, by simp [hy], hyp⟩
-    · exact ⟨_, _, .none hF' (hasPresent_noValue hpp) hr', Or.inr ⟨_, List.mem_cons_self, hpp⟩⟩
+    · exact ⟨_, _, .none hF' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr', Or.inr ⟨_, List.mem_cons_self, hpp⟩⟩
   | _, _, _, .none hF hn hr, hf, hks => by
     obtain ⟨rr', os', hr', hos⟩ := keysW_cov hcx hr (fun t ht => hf t (List.mem_cons_of_mem _ ht))
       fun t ht => hks t (List.mem_cons_of_mem _ ht)
@@ -365,7 +365,7 @@ theorem keysW_cov {c : Ir.World} (hcx : c.ctx = w.ctx) : ∀ {ts : List Thunk} {
       rcases hos with rfl | ⟨y, hy, hyp⟩
       · exact Or.inl rfl
       · exact Or.inr ⟨y, List.mem_cons_of_mem _ hy, hyp⟩
-    · exact ⟨_, _, .none hF' (hasPresent_noValue hpp) hr', Or.inr ⟨_, List.mem_cons_self, hpp⟩⟩
+    · exact ⟨_, _, .none hF' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp) hr', Or.inr ⟨_, List.mem_cons_self, hpp⟩⟩
 
 /-- A projection of an instance that its operand may be, whose member may have a `present` source. -/
 theorem member_top {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
@@ -428,8 +428,8 @@ theorem cov_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Below
     have hl' := ((B _ hgl hlt).cov hl).resolve_right hp
     have hd := elem_reads R hgl hlt B hc hl' hv List.mem_cons_self
     obtain ⟨M', o', hF', hk, hv'⟩ := force_cov (w := w) hF fun r hr' x hx => by
-      rw [Decide.forces_reads hF] at hr'
-      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_cons_of_mem _ (by rw [Decide.forces_reads hF]; exact hr')) x hx)
+      rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
+      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_cons_of_mem _ (by rw [Lemma.Ir.QuerySimStepList.forces_reads hF]; exact hr')) x hx)
     exact cov_step (.head hl' hv hF' fun h => hc h.2) (fun r _ x hx => hv' r x hx) hk
   | @tail _ Φ l v t ts rt _ hl hv ht hF =>
     obtain ⟨hgl, hlt⟩ := good_operand R.hyp hg (Or.inr (Or.inl rfl))
@@ -439,8 +439,8 @@ theorem cov_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Below
     have hl' := ((B _ hgl hlt).cov hl).resolve_right hp
     have hd := elem_reads R hgl hlt B hc hl' hv (List.mem_of_getLast? ht)
     obtain ⟨M', o', hF', hk, hv'⟩ := force_cov (w := w) hF fun r hr' x hx => by
-      rw [Decide.forces_reads hF] at hr'
-      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_cons_of_mem _ (by rw [Decide.forces_reads hF]; exact hr')) x hx)
+      rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
+      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_cons_of_mem _ (by rw [Lemma.Ir.QuerySimStepList.forces_reads hF]; exact hr')) x hx)
     exact cov_step (.tail hl' hv ht hF' fun h => hc h.2) (fun r _ x hx => hv' r x hx) hk
   | @found _ Φ l cond v ts k t rt _ hl hv ht hf hcd hF hch =>
     obtain ⟨hgl, hlt⟩ := good_operand R.hyp hg (Or.inl rfl)
@@ -458,8 +458,8 @@ theorem cov_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Below
         cases hv; exact Decide.rigid_bool b
     have hd := elem_reads R hgl hlt B hc hl' hv (List.mem_of_getElem? ht)
     obtain ⟨M', o', hF', hk, hv'⟩ := force_cov (w := w) hF fun r hr' x hx => by
-      rw [Decide.forces_reads hF] at hr'
-      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_append_right _ (by rw [Decide.forces_reads hF]; exact hr')) x hx)
+      rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
+      exact (B r (hd r hr').1 (hd r hr').2).cov (hr r (List.mem_append_right _ (by rw [Lemma.Ir.QuerySimStepList.forces_reads hF]; exact hr')) x hx)
     exact cov_step (.found hl' hv ht (fun k' t' hk' ht' => hcond k' t' ht' _ (hf k' t' hk' ht'))
       (hcond k t ht _ hcd) hF' hc) (fun r _ x hx => hv' r x hx) hk
   | @keys _ Φ x l b v ts rs os _ hx hl hv hK ho =>
@@ -558,7 +558,7 @@ theorem project_inst (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : Fi
   cases hT0 with
   | project hT1 _ _ =>
     obtain ⟨j', hj', hi, -⟩ := TS.outOK_elem_val (TS.mayOut_ok H hj)
-      (fun h0 => TS.rigid_not_inst h0 j rfl) ⟨hpa, hF⟩ hT1
+      (fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl) ⟨hpa, hF⟩ hT1
     cases hj'
     exact hi
 
@@ -584,7 +584,7 @@ theorem project_noRow (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : F
     obtain ⟨pa, hpa⟩ := TS.occ_part H hoc rfl (by simp [Expr.IsGiven])
       (show e ∈ (Expr.project e l ds _).parts by simp [Expr.parts])
     obtain ⟨j', hj', -, S, hS, hd⟩ := TS.outOK_elem_val (TS.mayOut_ok H hj)
-      (fun h0 => TS.rigid_not_inst h0 j rfl) ⟨hpa, hF⟩ hte
+      (fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl) ⟨hpa, hF⟩ hte
     cases hj'
     simp only [Elem.instDefs, Option.some.injEq] at hS
     subst hS
@@ -668,14 +668,14 @@ theorem astep_reads (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Bel
     intro r hr'
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨hgl, hlt⟩
-    · rw [Decide.forces_reads hF] at hr'
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
       exact elem_reads R hgl hlt B (fun h => hn ⟨R.cut, h⟩) hl hv List.mem_cons_self r hr'
   | @tail _ Φ l v t ts rt _ hl hv ht hF hn =>
     obtain ⟨hgl, hlt⟩ := good_operand R.hyp hg (Or.inr (Or.inl rfl))
     intro r hr'
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨hgl, hlt⟩
-    · rw [Decide.forces_reads hF] at hr'
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
       exact elem_reads R hgl hlt B (fun h => hn ⟨R.cut, h⟩) hl hv (List.mem_of_getLast? ht) r hr'
   | @found _ Φ l cond v ts k t rt _ hl hv ht hf hcd hF hch =>
     obtain ⟨hgl, hlt⟩ := good_operand R.hyp hg (Or.inl rfl)
@@ -686,7 +686,7 @@ theorem astep_reads (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Bel
       · obtain ⟨t', ht', n, rfl⟩ := elementPlaces_mem hr'
         exact body_good R.hyp hg rfl hch ((B _ hgl hlt).fact hl) hv (List.mem_of_mem_take ht')
           (Nat.succ_ne_zero n)
-    · rw [Decide.forces_reads hF] at hr'
+    · rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr'
       exact elem_reads R hgl hlt B hch hl hv (List.mem_of_getElem? ht) r hr'
   | @keys _ Φ x l b v ts rs os _ hx hl hv hK ho hn =>
     have hx' : x = .unique l ∨ x = .index l := hx.imp (·.1) (·.1)
@@ -753,7 +753,7 @@ theorem fact_origin (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Bel
       fun l b u _ h => TS.mayOut_ok R.hyp (hf' _ _ h).out
     by_cases hx : x.Rigid
     · refine ⟨fun dd _ i hi => ?_, fun dd _ ts hts => ?_⟩
-      · subst hi; exact absurd rfl (TS.rigid_not_inst hx i)
+      · subst hi; exact absurd rfl (Lemma.Ir.Value.Rigid.ne_inst hx i)
       · rw [hx.asList_none] at hts; cases hts
     · exact (hf' r x h).row R.cut h.1.1.1 (htr r x h hx) _ rfl
   · exact h₁.closed (clean_keeps R.hyp hg hf hc R.cut) fun r x h => (hf r x h).clean R.cut h.1.1 _ rfl
@@ -839,7 +839,7 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
     have hmo := hr _ (List.mem_cons_of_mem _ List.mem_cons_self) _ hM
     have hno := project_noRow (Φ := Φ) (l := l) (ds := ds) (ty := ty) R.hyp (hj.sound R.sound)
     have hge := good_project R.hyp hg
-    exact fact_origin R hg B ho (not_elem fun _ h => by cases h) (no_body rfl)
+    exact fact_origin R hg B ho (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl)
       (.read ⟨hgm, hmo⟩ fun T hT h => absurd h (hno T hT)) fun hn =>
         .read ⟨⟨hgm, hmo⟩, fun _ hp => hn (member_top (R.top (B _ hge.1 hge.2)) hj hD hm hp)⟩
           fun T hT h => absurd h (hno T hT)
@@ -853,7 +853,7 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
         fun Γ h => by cases h with | first h => exact h
     have hq : ∀ dd, ¬ TyAt w.ctx.prog A ⟨Φ, .first l⟩ (.list (.row dd)) :=
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-    exact fact_origin R hg B ho (not_elem fun _ h => by cases h) (no_body rfl)
+    exact fact_origin R hg B ho (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl)
       (.elem ⟨hgl, hl⟩ hv List.mem_cons_self hF' hp hq) fun hn' =>
         .elem (firm hgl hl hc) hv List.mem_cons_self (forced_firm hF' (fun e Ψ he hp => by
           subst he; exact head_top hl hv hn hp) hn') hp hq
@@ -867,7 +867,7 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
         fun Γ h => by cases h with | last h => exact h
     have hq : ∀ dd, ¬ TyAt w.ctx.prog A ⟨Φ, .last l⟩ (.list (.row dd)) :=
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-    exact fact_origin R hg B ho (not_elem fun _ h => by cases h) (no_body rfl)
+    exact fact_origin R hg B ho (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl)
       (.elem ⟨hgl, hl⟩ hv (List.mem_of_getLast? ht) hF' hp hq) fun hn' =>
         .elem (firm hgl hl hc) hv (List.mem_of_getLast? ht) (forced_firm hF' (fun e Ψ he hp => by
           subst he; exact tail_top hl hv ht hn hp) hn') hp hq
@@ -879,7 +879,7 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
       fun dd hT => tyAt_operand ⟨dd, Or.inl rfl⟩ rfl hT fun Γ h => by cases h with | find h _ => exact h
     have hq : ∀ dd, ¬ TyAt w.ctx.prog A ⟨Φ, .find l cond⟩ (.list (.row dd)) :=
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-    exact fact_origin R hg B ho (not_elem fun _ h => by cases h)
+    exact fact_origin R hg B ho (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
       (fun l' b' h => by simp only [Expr.bodyOp?, Option.some.injEq, Prod.mk.injEq] at h; exact h.1 ▸ hch)
       (.elem ⟨hgl, hl⟩ hv (List.mem_of_getElem? ht) hF' hp hq) fun hn' =>
         .elem (firm hgl hl hch) hv (List.mem_of_getElem? ht) (forced_firm hF' (fun e Ψ he hp => by
@@ -887,30 +887,30 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
   | @keys _ Φ x l b u ts rs os _ hx hl hv hK ho' hn =>
     have hgl := hd _ List.mem_cons_self
     have hc : ¬ w.Changes ⟨Φ, l⟩ := fun h => hn ⟨R.cut, h⟩
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho').resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho').resolve_left (by rintro ⟨_, _, h⟩; cases h)
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exfalso
       unfold keyedOut at h
       obtain ⟨rows, -, h⟩ := Option.bind_eq_some_iff.mp h
       split at h
-      · exact absurd rfl (violationOf_noVal h v)
+      · exact absurd rfl (Lemma.Ir.RankFamE.violationOf_noValue h v)
       · split at h <;> cases h <;> exact hrig (Decide.rigid_bool _)
     · obtain ⟨rows, hrows, rfl⟩ := keyedOut_index h
-      have hm := RKR.parseRows_mem _ _ _ _ hrows
+      have hm := Lemma.Ir.RankFamE.parseRows_mem _ _ _ _ hrows
       have hno : NoRow w.ctx.prog A ⟨Φ, .index l⟩ :=
         noRow_of fun Γ T hT h => by obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
       have elt : ∀ y ∈ vs, Elt (Vals w A ⟨Φ, .index l⟩) y := fun y hy => by
-        rcases keysW_outs hK _ (RKB.mapM_mem hvs y hy) with ⟨r, hr', hM⟩ | ⟨z, hz, hm⟩
+        rcases keysW_outs hK _ (Lemma.Ir.BoundProof.mapM_value_mem hvs y hy) with ⟨r, hr', hM⟩ | ⟨z, hz, hm⟩
         · exact Or.inl ⟨r, hd r (List.mem_cons_of_mem _ hr'), hM⟩
         · cases hz
           exact Or.inr ⟨_, _, _, ⟨hgl, hl⟩, hv, hm⟩
       have elt' : ¬ MayBePresent w ⟨Φ, .index l⟩ → ∀ y ∈ vs, Elt (Firm w A ⟨Φ, .index l⟩) y := fun hn' y hy => by
-        rcases keysW_outs hK _ (RKB.mapM_mem hvs y hy) with ⟨r, hr', hM⟩ | ⟨z, hz, hm⟩
+        rcases keysW_outs hK _ (Lemma.Ir.BoundProof.mapM_value_mem hvs y hy) with ⟨r, hr', hM⟩ | ⟨z, hz, hm⟩
         · exact Or.inl ⟨r, ⟨hd r (List.mem_cons_of_mem _ hr'), hM⟩, fun _ ⟨p, hp, hpp⟩ =>
             hn' (keysW_top (Or.inr ⟨rfl, rfl⟩) hl hv hK hr' hp hpp hn)⟩
         · cases hz
           exact Or.inr ⟨_, _, _, firm hgl hl hc, hv, hm⟩
-      exact fact_origin R hg B ho (not_elem fun _ h => by cases h) (no_body rfl)
+      exact fact_origin R hg B ho (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl)
         (.keyed hno (fun r hr => elt _ (hm r hr).1) fun r hr x hx => elt _ ((hm r hr).2 x hx))
         fun hn' => .keyed hno (fun r hr => elt' hn' _ (hm r hr).1) fun r hr x hx => elt' hn' _ ((hm r hr).2 x hx)
 
@@ -1142,7 +1142,7 @@ theorem elem_some (hreq : ∀ k, w.ctx.req k = none) (T : ∀ π, w.Changes π �
     exact ⟨_, .step (.found hl hv hk hf hc (.pending (single_eq _ _)) hch) fun r _ x h =>
       single_valid ho r x h⟩
   | fallback hb hr ho _ =>
-    exact ⟨_, .step (.step (.givenFallback hb hr (single_eq _ _)) (not_elem fun _ h => by cases h)
+    exact ⟨_, .step (.step (.givenFallback hb hr (single_eq _ _)) (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
       (no_body rfl)) fun r _ x h => single_valid ho r x h⟩
   | lateRows _ hb hD hm hs _ => exact top (present_of fun _ hv => .opened hb hD hm hs hv)
   | lateMember hl => exact top (proj_none (T _ hl.2))

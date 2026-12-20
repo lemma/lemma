@@ -27,10 +27,10 @@ theorem kd_make_frame_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
       intro x hx
       simp only [draftParts, List.mem_cons, List.not_mem_nil, or_false] at hx
       subst hx
-      exact instance_lt hI)
+      exact Lemma.Link.InstanceRep.lt hI)
     trivial trivial trivial trivial)
   rintro r ⟨hg, c, hc, hv⟩
-  exact ⟨hg, (frameRep_iff_view hc hv).mpr ⟨instanceMono hg.1 hI, ho⟩⟩
+  exact ⟨hg, (frameRep_iff_view hc hv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_instance hg.1 hI, ho⟩⟩
 
 theorem kd_member_place_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (inst label expr : Usize)
     (I : Instance) (l : Nat) (e : Expr) (hwf : WfHeap nodes heap)
@@ -88,9 +88,6 @@ theorem kd_member_expr_spec (ctx : eval.context.Ctx) (P : Program) (hp : Program
 def KdKeyPlace (D : Definition) (I : Instance) (l : Nat) : Option Place :=
   (D.member l).map fun m => ⟨I.frame l, m.expr⟩
 
-/-- The number of parts of the key of an instance, none for a definition the program lacks. -/
-def KdKeyLen (P : Program) (I : Instance) : Nat := (P.keyLen I.definition).getD 0
-
 theorem kd_keyPlaces_eq (P : Program) (dl : Nat) (kk : Key) (al : List (Nat × Ir.Thunk)) (D : Definition)
     (h : P.definitions[dl]? = some D) :
     keyPlaces P (.mk dl kk al) = D.key.mapM (KdKeyPlace D (.mk dl kk al)) := by
@@ -130,11 +127,6 @@ theorem kd_key_len_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Pr
         exact h1.2.1
       simp only [spec_ok]
       simp [Program.keyLen, Instance.definition, hPD, alloc.vec.Vec.len, hkey.length_eq]
-
-theorem keyLen_proof : Pure.keyLen := by
-  intro ctx heap c i I hpe hI hs
-  obtain ⟨r, hr, hx⟩ := spec_imp_exists (kd_key_len_spec ctx heap c.prog hpe.1 i I hI hs)
-  exact ⟨r, hr, hx⟩
 
 theorem kd_mapM_getElem {α β : Type} (f : α → Option β) :
     ∀ (l : List α) (r : List β), l.mapM f = some r → ∀ m (hm : m < r.length),
@@ -204,7 +196,7 @@ theorem key_place_grew {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {P : Pro
       obtain ⟨hlt, hkp⟩ := kd_mapM_getElem _ _ _ hps m.val hm
       have hlen : m.val < rd.key.val.length := by rw [hkey.length_eq]; exact hlt
       have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) rd.key m =
-          ok rd.key.val[m.val] := Lemma.Link.Lists.vec_index_ok _ _ _ (List.getElem?_eq_getElem hlen)
+          ok rd.key.val[m.val] := Lemma.Machine.scan_vec_index_ok _ _ _ (List.getElem?_eq_getElem hlen)
       rw [hidx]
       simp only [Std.bind_ok]
       obtain ⟨hh, hlabr⟩ := kd_forall₂_getElem hkey (j := m.val) hlen
@@ -249,10 +241,5 @@ theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {
   rw [List.getElem?_eq_getElem hm] at hq
   cases hq
   exact hpp
-
-theorem keyPlace_proof : Pure.keyPlace := by
-  intro ctx heap c i m I ps hpe hI hps hm
-  have room := hpe.2.2.2.2.1.slack
-  exact keyPlace_at (PureEnv.noRoom hpe) (by omega) hI hps hm
 
 end Lemma.Proofs

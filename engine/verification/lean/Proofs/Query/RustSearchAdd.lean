@@ -56,13 +56,13 @@ theorem gathered_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           have := Slice.len_val reads
           rw [← hlen]; scalar_tac
         obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-        obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hr hρ
+        obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hr hρ
         have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
           rw [List.take_add_one, hρ]; rfl
         have hrl : (readsAdd rs (πs.take k.val)).length + 2 ≤ Usize.max := by
           have := length_readsAdd_take h.2.1.2.1 πs k.val
           omega
-        simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hpe, bind_ok]
+        simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpe, bind_ok]
         obtain ⟨g2, hg2, hg2r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr hrl)
         rw [hg2, bind_ok]
         obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
@@ -108,7 +108,7 @@ theorem search_loop0_spec (fixed : Slice eval.outcome.Entry)
         have := Slice.len_val fixed
         scalar_tac
       obtain ⟨e, hee⟩ : ∃ e, fixed.val[k.val]? = some e := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hee, bind_ok]
+      simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hee, bind_ok]
       have htake : fixed.val.take (k.val + 1) = fixed.val.take k.val ++ [e] := by
         rw [List.take_add_one, hee]; rfl
       have hnew : ∀ (i : Nat) (e' : eval.outcome.Entry), m.entries.val[i]? = some e' →

@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedBasics
+public import Proofs.CommonRust
 
 /-! `graph::mark_units` and `graph::leads_to`: the targets with the definitions of the units, and
 the definitions from whose sites a target is reached along the site edges, as the least fixed point
@@ -26,12 +27,6 @@ inductive LeadsE (edges : List (alloc.vec.Vec (eval.heap.Seg × Usize))) (U : Na
 /-- The definition of some unit of `units` is `d`. -/
 def UnitDef (units : List (Usize × Usize × Usize)) (d : Nat) : Prop := ∃ x ∈ units, x.1.val = d
 
-theorem vec_index_mut_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize) {x : α}
-    (h : v.val[i.val]? = some x) :
-    alloc.vec.Vec.index_mut (core.slice.index.SliceIndexUsizeSlice α) v i = ok (x, v.set i) := by
-  simp [alloc.vec.Vec.index_mut_slice_index, alloc.vec.Vec.index_mut_usize,
-    alloc.vec.Vec.index_usize, h]
-
 theorem vec_index_mut_usize_ok {α : Type} (v : alloc.vec.Vec α) (i : Usize) {x : α}
     (h : v.val[i.val]? = some x) : alloc.vec.Vec.index_mut_usize v i = ok (x, v.set i) := by
   simp [alloc.vec.Vec.index_mut_usize, alloc.vec.Vec.index_usize, h]
@@ -43,24 +38,6 @@ theorem vec_index_usize_ok' {α : Type} (v : alloc.vec.Vec α) (i : Usize) {x : 
 theorem slice_index_usize_ok {α : Type} (v : Slice α) (i : Usize) {x : α}
     (h : v.val[i.val]? = some x) : Slice.index_usize v i = ok x := by
   simp [Slice.index_usize, h]
-
-theorem slice_len_lt' {T : Type} (v : Slice T) (j : Usize) :
-    (j < Slice.len v) ↔ j.val < v.val.length := by
-  have : (Slice.len v).val = v.val.length := rfl
-  constructor <;> intro h <;> scalar_tac
-
-theorem count_set_true : ∀ (L : List Bool) (d : Nat), L[d]? = some false →
-    (L.set d true).count false + 1 = L.count false
-  | [], d, h => by simp at h
-  | b :: L, 0, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    subst h
-    simp
-  | b :: L, d + 1, h => by
-    simp only [List.getElem?_cons_succ] at h
-    have := count_set_true L d h
-    simp only [List.set_cons_succ, List.count_cons]
-    omega
 
 theorem count_set_true_le (L : List Bool) (d : Nat) :
     (L.set d true).count false ≤ L.count false := by
@@ -107,7 +84,7 @@ theorem mark_units_loop_spec (units : Slice (Usize × Usize × Usize)) (T : Nat 
   · rintro ⟨L, k⟩ ⟨hk, hL, hI⟩
     dsimp only at hk hL hI ⊢
     by_cases hkn : k.val < units.val.length
-    · have hkn' : k < Slice.len units := (slice_len_lt' units k).mpr hkn
+    · have hkn' : k < Slice.len units := (Lemma.Link.slice_len_lt units k).mpr hkn
       simp only [hkn', ↓reduceIte]
       step with Slice.index_usize_spec units k (by scalar_tac) as ⟨a, b0, c0, hxe⟩
       have hx : units.val[k.val]? = some (a, b0, c0) := by rw [List.getElem?_eq_getElem hkn, hxe]
@@ -136,7 +113,7 @@ theorem mark_units_loop_spec (units : Slice (Usize × Usize × Usize)) (T : Nat 
           rcases (hmem y).mp hy with hy | rfl
           · exact ⟨y, hy, hyd⟩
           · exact (hne hyd.symm).elim
-    · have hkn' : ¬ k < Slice.len units := fun h => hkn ((slice_len_lt' units k).mp h)
+    · have hkn' : ¬ k < Slice.len units := fun h => hkn ((Lemma.Link.slice_len_lt units k).mp h)
       simp only [hkn', ↓reduceIte, spec_ok]
       have hke : k.val = units.val.length := by omega
       refine ⟨hL, fun d b hd => ?_⟩
@@ -256,7 +233,7 @@ theorem leads_d_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (n
     · have hjn' : j < n := by scalar_tac
       simp only [hjn', ↓reduceIte]
       have hjL : j.val < L.val.length := by omega
-      rw [kd_vec_index L j hjL, bind_ok]
+      rw [Lemma.Link.Meas.vindex_eq L j hjL, bind_ok]
       by_cases hb : L.val[j.val] = true
       · simp only [hb, ↓reduceIte]
         step as ⟨j1, hj1⟩

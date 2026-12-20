@@ -26,12 +26,6 @@ variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} 
   {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
   {ps : List Place}
 
-theorem forall₂_getElem?_both {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {i : Nat} (hi : i < l.length) :
-    ∃ a b, l[i]? = some a ∧ m[i]? = some b ∧ R a b :=
-  have hm : i < m.length := h.length_eq ▸ hi
-  ⟨l[i], m[i], List.getElem?_eq_getElem hi, List.getElem?_eq_getElem hm, h.get hi hm⟩
-
 /-- A place `q` with no set that a rule needs (`N`). -/
 def Lacks (nodes : List ir.program.Node) (ms : eval.query.machine.Musts) (ps : List Place)
     (N : Place → Prop) (heap : eval.heap.Heap) (q : eval.outcome.Place) : Prop :=
@@ -147,7 +141,7 @@ theorem union_of_spec (T : St Z nodes c dp S ms W heap ps)
       by_cases hlt : j < Slice.len qs
       · simp only [hlt, ↓reduceIte]
         have hj : j.val < σs.length := by rw [← hlen]; scalar_tac
-        obtain ⟨q, hqj, hqr⟩ := forall₂_getElem?_right hq (List.getElem?_eq_getElem hj)
+        obtain ⟨q, hqj, hqr⟩ := Lemma.Link.forall₂_getElem?' hq (List.getElem?_eq_getElem hj)
         rw [slice_index_ok hqj, bind_ok]
         obtain ⟨-, ps1, T1, hs1, hk, hav⟩ := h
         refine spec_bind (get_got T1 hroom hqr fun h => hw _ (List.getElem_mem hj)
@@ -223,7 +217,7 @@ theorem inter_of_spec (T : St Z nodes c dp S ms W heap ps)
       by_cases hlt : j < Slice.len qs
       · simp only [hlt, ↓reduceIte]
         have hj : j.val < σs.length := by rw [← hlen]; scalar_tac
-        obtain ⟨q, hqj, hqr⟩ := forall₂_getElem?_right hq (List.getElem?_eq_getElem hj)
+        obtain ⟨q, hqj, hqr⟩ := Lemma.Link.forall₂_getElem?' hq (List.getElem?_eq_getElem hj)
         rw [slice_index_ok hqj, bind_ok]
         obtain ⟨-, ps1, T1, hs1, hk, hav⟩ := h
         refine spec_bind (get_got T1 hroom hqr fun h => hw _ (List.getElem_mem hj)
@@ -289,7 +283,7 @@ theorem lacking_spec (T : St Z nodes c dp S ms W heap ps)
     by_cases hlt : j < Slice.len qs
     · simp only [hlt, ↓reduceIte]
       have hj : j.val < σs.length := by rw [← hlen]; scalar_tac
-      obtain ⟨q, hqj, hqr⟩ := forall₂_getElem?_right hq (List.getElem?_eq_getElem hj)
+      obtain ⟨q, hqj, hqr⟩ := Lemma.Link.forall₂_getElem?' hq (List.getElem?_eq_getElem hj)
       rw [slice_index_ok hqj, bind_ok]
       refine spec_bind (get_got T1 hroom hqr fun h => hw _ (List.getElem_mem hj)
         ((hs1.wait T _).mp h)) ?_
@@ -416,12 +410,6 @@ theorem branches_get {bs : List ir.program.Branch} {bl : List (Expr × Expr)}
       | zero => simp at hb; subst hb; exact ⟨x, y, rfl, hc, hv⟩
       | succ i => exact ih hr (by simpa using hb)
 
-theorem branches_length {bs : List ir.program.Branch} {bl : List (Expr × Expr)}
-    (h : BranchesRep nodes bs bl) : bs.length = bl.length := by
-  induction bs generalizing bl with
-  | nil => cases h; rfl
-  | cons a bs ih => cases h with | cons _ _ hr => simp [ih hr]
-
 /-- The places of the branches `bl` in the frame `Φ`. -/
 def InBranch (Φ : Frame) (bl : List (Expr × Expr)) (σ : Place) : Prop :=
   ∃ b ∈ bl, σ = ⟨Φ, b.1⟩ ∨ σ = ⟨Φ, b.2⟩
@@ -440,7 +428,7 @@ theorem choose_set_spec (T : St Z nodes c dp S ms W heap ps)
     eval.query.machine.Musts.choose_set ms W frame d bs ⦃ r =>
       Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ InBranch Φ bl σ)
         (chooseSet S Φ bl.reverse x) r.1 r.2.1 r.2.2 heap ⦄ := by
-  have hlen : bs.val.length = bl.length := branches_length hb
+  have hlen : bs.val.length = bl.length := Lemma.Link.s1_branches_length hb
   rw [chooseSet_reverse]
   change eval.query.machine.Musts.choose_set ms W frame d bs ⦃ r => Got Z nodes c dp S ms W heap ps _
     (foldBranches S Φ bl (S ⟨Φ, x⟩)) r.1 r.2.1 r.2.2 heap ⦄
@@ -556,7 +544,7 @@ theorem insts_loop_spec {heap : eval.heap.Heap} {p : eval.query.table.Parts} {Js
     by_cases hlt : i < alloc.vec.Vec.len p.insts.items
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < p.insts.items.val.length := by scalar_tac
-      obtain ⟨v, J, hv, hJv, hvJ⟩ := forall₂_getElem?_both hJ (i := i.val) hlt'
+      obtain ⟨v, J, hv, hJv, hvJ⟩ := Lemma.Link.ga_f2_get hJ (i := i.val) hlt'
       rw [vec_index_ok hv, bind_ok]
       obtain ⟨k, hk, hkJ⟩ := spec_imp_exists (kd_instance_of_value_inst heap v J hvJ)
       obtain ⟨k', rfl, hkI⟩ := hkJ
@@ -719,9 +707,9 @@ theorem member_places_spec (hW : WState Z nodes c dp W heap ps) {js : Slice Usiz
         exact hr0
       | Ok _ =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      have hr0' : h1.cells.val.length ≤ Usize.max / 8 := by simpa using hr0
+      have hr0' : h1.cells.val.length ≤ heapRoom := by simpa using hr0
       have hbig := usize_big
-      obtain ⟨u, hu, hJ⟩ := forall₂_getElem?_right hjs (List.getElem?_eq_getElem hj')
+      obtain ⟨u, hu, hJ⟩ := Lemma.Link.forall₂_getElem?' hjs (List.getElem?_eq_getElem hj')
       rw [slice_index_ok hu, bind_ok]
       have hW1 := (hW.grow hext hwf1 hsm1).1
       refine spec_bind (add_member_spec hW1 (by omega) hρ (by omega)

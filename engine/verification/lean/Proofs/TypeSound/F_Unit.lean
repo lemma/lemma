@@ -1,5 +1,6 @@
 module
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! Local soundness of `unit`: the outcome of one unit is a violation or an amount of
 the dimension of the factors. -/
@@ -11,18 +12,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace FUnit
-
-theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' h', o = .violation S' h' := by
-  unfold violationOf at h
-  by_cases hS : S = []
-  · simp [hS] at h
-  · simp only [hS, dite_false, Option.some.injEq] at h
-    exact ⟨S, hS, h.symm⟩
-
-theorem fits_one : Fits 1 := by
-  have h : 1 < 2 ^ bits := Nat.one_lt_two_pow (by unfold bits; norm_num)
-  exact ⟨by simpa using h, by simpa using h⟩
 
 theorem unitProduct_fits : ∀ (l : List (ℚ × Int)) (acc p : ℚ), Fits acc →
     unitProduct acc l = .ok p → Fits p
@@ -57,7 +46,7 @@ theorem unitOut_cases {c : Ctx} {Φ : Frame} {names : List (Nat × Nat)} {exps :
       rw [hu] at hq
       simp only [Option.some.injEq] at hq
       subst hq
-      exact Or.inr ⟨p, rfl, unitProduct_fits _ 1 p fits_one hu⟩
+      exact Or.inr ⟨p, rfl, unitProduct_fits _ 1 p Lemma.Ir.Hnf.fits_one hu⟩
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hz)] at hq
     exact absurd hq (by simp)
 
@@ -91,7 +80,7 @@ theorem soundFam_unit : SoundFam Fam.unit := by
             rw [hdim]
             exact ValTy.scalar ⟨rfl, hfit⟩
         · simp only [hv, ite_false, Bool.false_eq_true] at ho
-          exact violation_ty (violationOf_cases ho)
+          exact violation_ty (violationOf_violation ho)
   | _ => exact hF.elim
 
 end Lemma.Ir

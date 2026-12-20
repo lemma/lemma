@@ -23,11 +23,11 @@ theorem Program.inScope_walk {P : Program} {Γ Γ' : Scope} {e u : Expr}
   | operand h hb ih =>
     obtain ⟨ns, hw⟩ := ih
     refine ⟨ns ++ [0], Walk.snoc hw ?_⟩
-    simp [Program.NameStep, hb, Expr.bodyOp_parts hb]
+    simp [Program.NameStep, hb, Lemma.Ir.Expr.parts_of_bodyOp hb]
   | @body _ _ _ _ _ E h hb hl ih =>
     obtain ⟨ns, hw⟩ := ih
     refine ⟨ns ++ [1], Walk.snoc hw ?_⟩
-    simp only [Program.NameStep, hb, Expr.bodyOp_parts hb]
+    simp only [Program.NameStep, hb, Lemma.Ir.Expr.parts_of_bodyOp hb]
     exact ⟨rfl, E, hl, rfl⟩
 
 theorem Program.walk_inScope {P : Program} : ∀ (ns : List Nat) (Γ0 : Scope) (e0 : Expr) (Γ : Scope)
@@ -47,7 +47,7 @@ theorem Program.walk_inScope {P : Program} : ∀ (ns : List Nat) (Γ0 : Scope) (
       exact .part hin hb (List.mem_of_getElem? hp)
     | some lb =>
       obtain ⟨l, bd⟩ := lb
-      have hps := Expr.bodyOp_parts hb
+      have hps := Lemma.Ir.Expr.parts_of_bodyOp hb
       rw [hps] at hp
       simp only [hb] at hm
       rcases i with _ | _ | i
@@ -75,7 +75,7 @@ theorem Program.resolves_iff (P : Program) (Γ : Scope) (e : Expr) :
 theorem Ann.fits_failsAt {e : Expr} {a : Ann} (h : ¬ Ann.Fits a e) :
     ∃ ns, Walk.FailsAt Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) false (e, a) ns :=
   Walk.failsAt_exists Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) (fun n => SizeOf.sizeOf n.1)
-    (fun _ _ _ _ _ hs => Expr.sizeOf_lt_of_getElem? hs.1) false (e, a) h
+    (fun _ _ _ _ _ hs => Lemma.Ir.Primary.sizeOf_getElem? hs.1) false (e, a) h
 
 theorem Program.not_scopeOk_iff (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : Ann) :
     ¬ P.ScopeOk A d e a ↔ ∃ c, P.ScopeFails A d e a c := by

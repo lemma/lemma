@@ -129,8 +129,6 @@ section Lt
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat}
 
-theorem _root_.Lemma.Link.PathRep.lt {k : Key} (h : PathRep heap i k) : i < heap.cells.val.length := by
-  cases h <;> exact lt_of_cell ‹_›
 theorem _root_.Lemma.Link.ValueRep.lt {v : Value} (h : ValueRep nodes heap i v) : i < heap.cells.val.length := by
   cases h <;> exact lt_of_cell ‹_›
 theorem _root_.Lemma.Link.ThunkRep.lt {v : Thunk} (h : ThunkRep nodes heap i v) : i < heap.cells.val.length := by
@@ -159,36 +157,6 @@ section ExtendCell
 
 variable {h h' : eval.heap.Heap} (hh : HeapExtends h h')
 include hh
-
-theorem numberSpans_extend {x : eval.heap.Number} (hs : NumberSpans h x) : NumberSpans h' x := by
-  cases x with
-  | Small _ => trivial
-  | Large _ s n => exact ⟨spanIn_extend hh.words hs.1, hs.2⟩
-
-theorem measSpans_extend {m : eval.heap.Measure} (hs : MeasSpans h m) : MeasSpans h' m := by
-  cases m with
-  | Ratio => trivial
-  | Dimension s => exact spanIn_extend hh.dims hs
-
-theorem reqSpans_extend {r : eval.heap.Req} (hs : ReqSpans h r) : ReqSpans h' r := by
-  cases r <;> simp only [ReqSpans] at hs ⊢
-  all_goals first
-    | exact Nat.lt_of_lt_of_le hs hh.types.length_le
-    | exact spanIn_extend hh.ids hs
-    | exact numberSpans_extend hh hs
-
-/-- The ranges of a cell lie in chunks of an extension of the heap. -/
-theorem cellSpans_extend {c : eval.heap.Cell} (hs : CellSpans h c) : CellSpans h' c := by
-  cases c <;> simp only [CellSpans] at hs ⊢
-  all_goals first
-    | exact numberSpans_extend hh hs
-    | exact ⟨numberSpans_extend hh hs.1, measSpans_extend hh hs.2⟩
-    | exact spanIn_extend hh.words hs
-    | exact spanIn_extend hh.ids hs
-    | exact ⟨spanIn_extend hh.rows hs.1, spanIn_extend hh.ids hs.2⟩
-    | exact spanIn_extend hh.args hs
-    | exact spanIn_extend hh.enclosings hs
-    | exact reqSpans_extend hh hs
 
 theorem reqParts_extend {r : eval.heap.Req} (hs : ReqSpans h r) : reqParts h' r = reqParts h r := by
   cases r <;> simp only [reqParts, ReqSpans] at hs ⊢

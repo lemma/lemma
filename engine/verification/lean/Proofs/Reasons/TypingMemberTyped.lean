@@ -59,7 +59,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   have hp64 : Platform64 := E.hin.2.2.2.2.1.1
-  have hmem := member_of_find E.hmem
+  have hmem := Lemma.Ir.member_mem_label E.hmem
   have hHE : P.HasExpr m.expr :=
     ⟨D, List.mem_of_getElem? E.hD, Or.inl ⟨m, hmem.1, Relation.ReflTransGen.refl⟩⟩
   have hlbl : rm.label.val = m.label := E.hmr.1.1

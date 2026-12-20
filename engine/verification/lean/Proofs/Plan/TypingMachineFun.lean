@@ -1,9 +1,8 @@
 module
 public import Specification.Link.Plan
+public import Proofs.CommonRust
 
-/-! Copies of the facts that an id of the table of expressions, and a representation of a type,
-stand for one value (`Proofs/Steps/ListsFunBase.lean`, `ListsExprFun.lean`), so that the typer does
-not depend on the proofs of the steps. -/
+/-! An id of the table of expressions, and a representation of a type, stand for one value. -/
 
 @[expose] public section
 
@@ -12,22 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.TMFun
 
 open Lemma.Ir
-
-theorem natRep_fun {u : Usize} {l l' : Nat} (h : NatRep u l) (h' : NatRep u l') : l = l' :=
-  h.1.symm.trans h'.1
-
-theorem intRep_fun {z : I64} {l l' : Int} (h : IntRep z l) (h' : IntRep z l') : l = l' :=
-  h.1.symm.trans h'.1
-
-theorem natRep_inj {u v : Usize} {l : Nat} (h : NatRep u l) (h' : NatRep v l) : u = v :=
-  UScalar.eq_of_val_eq (h.1.trans h'.1.symm)
-
-theorem setRep_fun {v : alloc.vec.Vec Usize} {s s' : Finset Nat} (h : SetRep v s)
-    (h' : SetRep v s') : s = s' := h.2.2.trans h'.2.2.symm
-
-theorem dimRep_fun {v : alloc.vec.Vec (Usize × I64)} {d d' : Dimension} (h : DimRep v d)
-    (h' : DimRep v d') : d = d' :=
-  Finsupp.ext fun m => by rw [h.2.2 m, h'.2.2 m]
 
 theorem measRep_fun {m : ir.syntax.Meas} {n n' : Meas} (h : MeasRep m n) (h' : MeasRep m n') :
     n = n' := by
@@ -71,10 +54,6 @@ theorem tyRep_fun {m : ir.syntax.Ty} {n n' : Ty} (h : TyRep m n) (h' : TyRep m n
   · exact elemRep_fun h h'
   · exact ⟨setRep_fun h.1 h'.1, keyPartsRep_fun h.2 h'.2⟩
 
-
-theorem node_eq {nodes : List ir.program.Node} {i : Nat} {a b : ir.program.Node}
-    (h : nodes[i]? = some a) (h' : nodes[i]? = some b) : a = b :=
-  Option.some.inj (h.symm.trans h')
 
 theorem exprFun {nodes : List ir.program.Node} {i : Nat} {x : Expr} (h : ExprRep nodes i x) :
     ∀ y, ExprRep nodes i y → x = y := by

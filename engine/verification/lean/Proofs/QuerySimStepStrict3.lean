@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimStepStrict2
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The rule `unit` followed from a source world into a target world.
 
@@ -192,15 +194,6 @@ theorem sizePlaces_mem {ns : List (Nat × Nat)} {os : List Outcome} {x : Place}
           exact ⟨j, _, _, h⟩
       · exact ih h
 
-theorem sizePlaces_len_le : ∀ (ns : List (Nat × Nat)) (os : List Outcome),
-    (sizePlaces ns os).length ≤ ns.length
-  | [], _ => by simp [sizePlaces_nil_left]
-  | _ :: _, [] => by simp [sizePlaces_nil_right]
-  | n :: ns, a :: os => by
-    rw [sizePlaces_cons]
-    have := sizePlaces_len_le ns os
-    cases a.inst? <;> simp <;> omega
-
 theorem sizePlaces_all : ∀ {ns : List (Nat × Nat)} {os : List Outcome},
     ns.length = os.length → (sizePlaces ns os).length = ns.length →
       ∀ a ∈ os, ∃ j, a.inst? = some j
@@ -209,7 +202,7 @@ theorem sizePlaces_all : ∀ {ns : List (Nat × Nat)} {os : List Outcome},
   | _ :: _, [], hl, _ => by simp at hl
   | n :: ns, a :: os, hl, hs => by
     rw [sizePlaces_cons] at hs
-    have hle := sizePlaces_len_le ns os
+    have hle := Lemma.Ir.sizePlaces_length_le ns os
     intro x hx
     cases ha : a.inst? with
     | none =>
@@ -241,16 +234,6 @@ theorem sizePlaces_rel {w : World} : ∀ {ns : List (Nat × Nat)} {os os' : List
     · simp only [h1, h2, Option.map_some, Option.toList_some, List.singleton_append]
       exact .cons ⟨rfl, FRel.base hI⟩ hrest
 
-theorem gets_some {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ p ∈ ps, ∃ o, M p = some o := by
-  induction h with
-  | nil => simp
-  | cons hπ _ ih =>
-    intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨_, hπ⟩
-    · exact ih p hp
-
 theorem gets_pairs {w : World} {M : Memo} {rs : List Place} {g : Place → Outcome} :
     ∀ {ps : List Place} {os : List Outcome} {ps' : List Place}, Gets M ps os →
       List.Forall₂ (PRel w) ps ps' → (∀ p ∈ ps, p ∈ rs) →
@@ -260,32 +243,12 @@ theorem gets_pairs {w : World} {M : Memo} {rs : List Place} {g : Place → Outco
     .cons ⟨_, ⟨_, hsub _ List.mem_cons_self, hP, hM⟩, rfl⟩
       (gets_pairs hr hR (fun p hp => hsub p (List.mem_cons_of_mem _ hp)))
 
-theorem forall₂_append {α β : Type} {R : α → β → Prop} :
-    ∀ {a b : List α} {a' b' : List β}, List.Forall₂ R a a' → List.Forall₂ R b b' →
-      List.Forall₂ R (a ++ b) (a' ++ b')
-  | [], _, [], _, .nil, h => h
-  | _ :: _, _, _ :: _, _, .cons h hr, h' => .cons h (forall₂_append hr h')
-
 theorem forall₂_drop {α β : Type} {R : α → β → Prop} :
     ∀ (n : Nat) {l : List α} {l' : List β}, List.Forall₂ R l l' →
       List.Forall₂ R (l.drop n) (l'.drop n)
   | 0, _, _, h => h
   | _ + 1, [], [], .nil => .nil
   | n + 1, _ :: _, _ :: _, .cons _ hr => forall₂_drop n hr
-
-theorem mapM_length {α β : Type} {f : α → Option β} :
-    ∀ {l : List α} {r : List β}, l.mapM f = some r → r.length = l.length
-  | [], r, h => by simp at h; subst h; rfl
-  | x :: l, r, h => by
-    cases hx : f x with
-    | none => simp [List.mapM_cons, hx] at h
-    | some b =>
-      cases hm : l.mapM f with
-      | none => simp [List.mapM_cons, hx, hm] at h
-      | some c =>
-        simp [List.mapM_cons, hx, hm] at h
-        subst h
-        simp [mapM_length hm]
 
 /-! ## What `unit` gives -/
 
@@ -329,7 +292,7 @@ theorem unitOut_ctx {w : World} {c c' : Ctx} {Φ Ψ : Frame} {names : List (Nat 
         simp only [Option.some.injEq] at h
         subst h
         exact ⟨_, rfl, .violation fun hp =>
-          absurd hp (raise_not_present (cause_ne_present _ _ _))⟩
+          absurd hp (raise_not_present (Lemma.Ir.Cause.requirement_ne_present _ _ _))⟩
     · cases h
 
 theorem unitOut_sim {w : World} {c c' : Ctx} {Φ Ψ : Frame} {names : List (Nat × Nat)}

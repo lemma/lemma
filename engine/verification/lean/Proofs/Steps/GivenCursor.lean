@@ -49,7 +49,7 @@ theorem gvc_body_done {p : ir.program.Program} {a : ir.annotations.Annotations}
   refine ⟨t', htv, ?_⟩
   unfold eval.given.reads_top_loop0.body
   simp only [hcmp, ↓reduceIte]
-  rw [gv_index_ok hu]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hu]
   simp only [bind_ok]
   rw [hrun]
   simp [eval.given.split, ht']
@@ -99,7 +99,7 @@ theorem gvc_loop_skip {p : ir.program.Program} {a : ir.annotations.Annotations}
     obtain ⟨t, htm, heq⟩ := ih t' (by omega)
     refine ⟨t, htm, ?_⟩
     unfold eval.given.reads_top_loop0
-    rw [ga_loop_cont _ _ _ hb]
+    rw [Lemma.Link.Cursor.cursor_loop_cont _ _ _ hb]
     unfold eval.given.reads_top_loop0 at heq
     exact heq
 
@@ -154,7 +154,7 @@ theorem gvc_reads_top_cursor (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
       simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hget]
     simp only [hf, bind_fail]
   | some rv =>
-    simp only [gv_index_ok hget, bind_ok]
+    simp only [Lemma.Link.HeapSpec.vec_index_ok hget, bind_ok]
     congr 1
     funext b
     split
@@ -175,8 +175,8 @@ theorem gvc_wrong_done {ctx : eval.context.Ctx} {heap h1 : eval.heap.Heap} {s : 
     {q : eval.outcome.Place} {k : Usize}
     (H : eval.given.wrong ctx heap s = ok (.Need q k, h1)) : False := by
   unfold eval.given.wrong at H
-  obtain ⟨_, -, H⟩ := gvr_bind_ok_inv H
-  obtain ⟨⟨_, _⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨_, -, H⟩ := s1_bind_ok_inv H
+  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
   simp at H
 
 /-- `rows_list` gives `Done`. -/
@@ -184,12 +184,12 @@ theorem gvc_rows_done {heap h1 : eval.heap.Heap} {s : eval.given.Sup} {d n : Usi
     {q : eval.outcome.Place} {k : Usize}
     (H : eval.given.rows_list heap s d n = ok (.Need q k, h1)) : False := by
   unfold eval.given.rows_list at H
-  obtain ⟨_, -, H⟩ := gvr_bind_ok_inv H
-  obtain ⟨⟨_, _⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨_, -, H⟩ := s1_bind_ok_inv H
+  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
   simp only [uncurry_apply_pair] at H
-  obtain ⟨⟨_, _⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
   simp only [uncurry_apply_pair] at H
-  obtain ⟨⟨_, _⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
   simp at H
 
 /-- The body of the first pass after the last item ends with `Done`. -/
@@ -204,9 +204,9 @@ theorem gvc_body_end_done {p : ir.program.Program} {a : ir.annotations.Annotatio
     ∃ rs o h, c = .done (.Done rs o, h) := by
   unfold eval.given.reads_top_loop0.body at H
   simp only [ht, ↓reduceIte] at H
-  obtain ⟨⟨h1, rs, os⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨⟨h1, rs, os⟩, -, H⟩ := s1_bind_ok_inv H
   simp only [uncurry_apply_pair] at H
-  obtain ⟨⟨s1, h1'⟩, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨⟨s1, h1'⟩, -, H⟩ := s1_bind_ok_inv H
   simp only [uncurry_apply_pair] at H
   cases s1 with
   | Violation o =>
@@ -214,9 +214,9 @@ theorem gvc_body_end_done {p : ir.program.Program} {a : ir.annotations.Annotatio
     exact ⟨rs, o, h1', H.symm⟩
   | Values vs =>
     dsimp only at H
-    obtain ⟨⟨h2, th⟩, -, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨h2, th⟩, -, H⟩ := s1_bind_ok_inv H
     simp only [uncurry_apply_pair] at H
-    obtain ⟨⟨i6, h3⟩, -, H⟩ := gvr_bind_ok_inv H
+    obtain ⟨⟨i6, h3⟩, -, H⟩ := s1_bind_ok_inv H
     simp only [uncurry_apply_pair, ok.injEq] at H
     exact ⟨rs, _, h3, H.symm⟩
 
@@ -249,7 +249,7 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
   | zero =>
     intro t H hn Hr
     unfold eval.given.reads_top_loop0 at Hr
-    obtain ⟨c, hc, hcase⟩ := ga_loop_ok _ _ _ Hr
+    obtain ⟨c, hc, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok _ _ _ Hr
     have hge : ¬ (t < alloc.vec.Vec.len items) := by simp [alloc.vec.Vec.len]; scalar_tac
     obtain ⟨rs, o, h, rfl⟩ := gvc_body_end_done hge hc
     exfalso
@@ -259,15 +259,15 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
   | succ n ih =>
     intro t H hn Hr
     unfold eval.given.reads_top_loop0 at Hr
-    obtain ⟨c, hc, hcase⟩ := ga_loop_ok _ _ _ Hr
+    obtain ⟨c, hc, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok _ _ _ Hr
     have hlt : t < alloc.vec.Vec.len items := by simp [alloc.vec.Vec.len]; scalar_tac
     have htl : t.val < items.val.length := by omega
     have hc' := hc
     dsimp only at hc'
     unfold eval.given.reads_top_loop0.body at hc'
     simp only [hlt, ↓reduceIte] at hc'
-    obtain ⟨u, hu, hc'⟩ := gvr_bind_ok_inv hc'
-    obtain ⟨⟨st, H'⟩, hrun, hc'⟩ := gvr_bind_ok_inv hc'
+    obtain ⟨u, hu, hc'⟩ := s1_bind_ok_inv hc'
+    obtain ⟨⟨st, H'⟩, hrun, hc'⟩ := s1_bind_ok_inv hc'
     simp only [uncurry_apply_pair] at hc'
     have hu' : items.val[t.val]? = some u := Replay.index_ok_get hu
     obtain ⟨-, hlenE, hrunE⟩ := Replay.runs_reads_elem (nodes := nodes) (memo0 := memo0)
@@ -286,7 +286,7 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
         exact ⟨hl1, hx1, fun _ _ _ _ _ j _ hj hj' _ => absurd hj' (by omega)⟩
     | Done rs o =>
       simp only [eval.given.split, bind_ok] at hc'
-      obtain ⟨t', ht', hc'⟩ := gvr_bind_ok_inv hc'
+      obtain ⟨t', ht', hc'⟩ := s1_bind_ok_inv hc'
       simp only [ok.injEq] at hc'
       subst hc'
       rcases hcase with ⟨x', hx', Hr'⟩ | hd
@@ -334,8 +334,8 @@ theorem gvc_top_need {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
   obtain ⟨v, v1, v2⟩ := rq
   obtain ⟨f, i1, d, lb, ty⟩ := s
   unfold eval.given.reads_top at H
-  obtain ⟨rv, hrv, H⟩ := gvr_bind_ok_inv H
-  obtain ⟨b, -, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨rv, hrv, H⟩ := s1_bind_ok_inv H
+  obtain ⟨b, -, H⟩ := s1_bind_ok_inv H
   cases b
   · simp only [Bool.false_eq_true, ↓reduceIte] at H
     exact (gvc_wrong_done H).elim
@@ -372,7 +372,7 @@ theorem gvc_top_need {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
       cases e with
       | Inst ds =>
         dsimp only at H
-        obtain ⟨_, -, H⟩ := gvr_bind_ok_inv H
+        obtain ⟨_, -, H⟩ := s1_bind_ok_inv H
         exact (gvc_rows_done H).elim
       | Row d => exact (gvc_rows_done H).elim
       | _ => simp at H
@@ -403,13 +403,13 @@ theorem givenCursorAt_proof : GivenCursorAt := by
     rfl
   unfold eval.given.step_given at H1 ⊢
   simp only [uncurry_apply_pair] at H1 ⊢
-  obtain ⟨inst, hinst, H1⟩ := gvr_bind_ok_inv H1
-  obtain ⟨o, ho, H1⟩ := gvr_bind_ok_inv H1
+  obtain ⟨inst, hinst, H1⟩ := s1_bind_ok_inv H1
+  obtain ⟨o, ho, H1⟩ := s1_bind_ok_inv H1
   cases o with
   | some t =>
     exfalso
     dsimp only at H1
-    obtain ⟨fc, -, H1⟩ := gvr_bind_ok_inv H1
+    obtain ⟨fc, -, H1⟩ := s1_bind_ok_inv H1
     cases fc with
     | Got _ _ => simp at H1
     | Need _ =>
@@ -417,10 +417,10 @@ theorem givenCursorAt_proof : GivenCursorAt := by
       exact hk H1.1.2.symm
   | none =>
     dsimp only at H1
-    obtain ⟨base, hbase, H1⟩ := gvr_bind_ok_inv H1
-    obtain ⟨⟨key, ha⟩, hpush, H1⟩ := gvr_bind_ok_inv H1
+    obtain ⟨base, hbase, H1⟩ := s1_bind_ok_inv H1
+    obtain ⟨⟨key, ha⟩, hpush, H1⟩ := s1_bind_ok_inv H1
     simp only [uncurry_apply_pair] at H1
-    obtain ⟨o1, ho1, H1⟩ := gvr_bind_ok_inv H1
+    obtain ⟨o1, ho1, H1⟩ := s1_bind_ok_inv H1
     cases o1 with
     | none =>
       exfalso
@@ -428,33 +428,33 @@ theorem givenCursorAt_proof : GivenCursorAt := by
       cases fallback with
       | none =>
         dsimp only at H1
-        obtain ⟨⟨_, _⟩, -, H1⟩ := gvr_bind_ok_inv H1
+        obtain ⟨⟨_, _⟩, -, H1⟩ := s1_bind_ok_inv H1
         simp at H1
       | some e =>
         dsimp only at H1
-        obtain ⟨st, hst, H1⟩ := gvr_bind_ok_inv H1
+        obtain ⟨st, hst, H1⟩ := s1_bind_ok_inv H1
         simp only [ok.injEq, Prod.mk.injEq] at H1
         obtain ⟨rfl, -⟩ := H1
         unfold eval.reads.pass eval.reads.pass_with_reads at hst
         simp only [ite_true] at hst
-        obtain ⟨og, -, hst⟩ := gvr_bind_ok_inv hst
+        obtain ⟨og, -, hst⟩ := s1_bind_ok_inv hst
         cases og with
         | none =>
           simp only [ok.injEq, eval.outcome.Stepped.Need.injEq] at hst
           exact hk hst.2.symm
         | some _ =>
           dsimp only at hst
-          obtain ⟨_, -, hst⟩ := gvr_bind_ok_inv hst
+          obtain ⟨_, -, hst⟩ := s1_bind_ok_inv hst
           simp at hst
     | some rv =>
       dsimp only at H1
-      obtain ⟨d, hd, H1⟩ := gvr_bind_ok_inv H1
-      obtain ⟨om, hom, H1⟩ := gvr_bind_ok_inv H1
+      obtain ⟨d, hd, H1⟩ := s1_bind_ok_inv H1
+      obtain ⟨om, hom, H1⟩ := s1_bind_ok_inv H1
       cases om with
       | none => simp at H1
       | some m =>
         dsimp only at H1
-        obtain ⟨t, ht, H1⟩ := gvr_bind_ok_inv H1
+        obtain ⟨t, ht, H1⟩ := s1_bind_ok_inv H1
         have hm00 : Replay.MemoExt memo0 memo0 :=
           gv_memoExt hE0.core hE0.core (List.prefix_refl _)
         obtain ⟨hlen, hfacts⟩ := gvc_top_need (nodes := ctx.program.exprs.nodes.val) hm00 H1

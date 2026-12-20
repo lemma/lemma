@@ -54,7 +54,7 @@ theorem Knows.mono {c : Ctx} {heap heap' : eval.heap.Heap} (he : HeapExtends hea
     Knows c heap' kn ps kn1 := by
   induction h with
   | nil => exact .nil
-  | cons hp hf hs _ ih => exact .cons (Lists.pathMono he hp) (hf.mono he) hs ih
+  | cons hp hf hs _ ih => exact .cons (Lemma.Link.HeapSpec.pathRep_mono he hp) (hf.mono he) hs ih
 
 /-- What is known of the paths of a value is the same whenever it is made. -/
 theorem Knows.det {nodes : List ir.program.Node} {c : Ctx} {heap : eval.heap.Heap}
@@ -97,7 +97,7 @@ theorem KnownBase.length_le {c : Ctx} {heap : eval.heap.Heap} {kn : eval.given.K
     {qs : List Usize} (B : KnownBase c heap kn qs) : qs.length ≤ heap.cells.val.length :=
   held_length_le B.ix.nodup fun q hq => by
     obtain ⟨key, hk⟩ := B.rep hq
-    exact Lists.path_lt hk
+    exact Lemma.Link.PathRep.lt hk
 
 theorem KnownBase.new {c : Ctx} {heap : eval.heap.Heap} :
     ∃ kn, eval.given.KnownPaths.new = ok kn ∧ KnownBase c heap kn [] := by
@@ -302,7 +302,7 @@ theorem know_amount_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Paths}
   cases hrep with
   | amount h hv hq hf =>
     rename_i q fv
-    rw [vec_index_ok _ _ _ h]
+    rw [scan_vec_index_ok _ _ _ h]
     simp only [bind_ok]
     have hids : amountIds ctx.request.values.val a = fv.val.map (·.path) := by
       simp [amountIds, h]
@@ -323,7 +323,7 @@ theorem know_amount_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Paths}
       · have hil : i.val < fv.val.length := by simpa using hlt
         simp only [hlt, ite_true, hctx]
         have hidx : fv.val[i.val]? = some fv.val[i.val] := List.getElem?_eq_getElem hil
-        rw [vec_index_ok _ _ _ hidx]
+        rw [scan_vec_index_ok _ _ _ hidx]
         simp only [bind_ok]
         have hfi : i.val < fs.length := by rw [← List.Forall₂.length_eq hf]; exact hil
         have hR : ReqFactorRep heap fv.val[i.val] fs[i.val] := by
@@ -371,7 +371,7 @@ theorem know_value_loop_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Pat
     · have hil : i.val < am.val.length := by simpa using hlt
       simp only [hlt, ite_true, hctx]
       have hidx : am.val[i.val]? = some am.val[i.val] := List.getElem?_eq_getElem hil
-      rw [vec_index_ok _ _ _ hidx]
+      rw [scan_vec_index_ok _ _ _ hidx]
       simp only [bind_ok]
       have hyi : i.val < ys.length := by rw [← List.Forall₂.length_eq ham]; exact hil
       have hR : AmRep ctx.request.values.val heap am.val[i.val] ys[i.val] := by

@@ -1550,7 +1550,6 @@ dependencies = [
  "indexmap",
  "js-sys",
  "lemma-engine",
- "rust_decimal",
  "serde",
  "serde-wasm-bindgen",
  "serde_json",

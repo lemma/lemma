@@ -141,7 +141,7 @@ fn measure_input_keeps_supplied_precision() {
 spec delivery
 data cost: measure -> unit eur: 1 -> unit cent: 0.01
 rule r: cost
-"#).evaluate("delivery","2026",lemma_engine::data!{"cost":lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("1.234").unwrap(),"eur".into())}).unwrap();
+"#).evaluate("delivery","2026",lemma_engine::data!{"cost":lemma_engine::InputValue::Amount("1.234".parse().unwrap(),"eur".into())}).unwrap();
     for (unit, n, d) in [("eur", 617, 500), ("cent", 617, 5)] {
         let v = a["r"].amount_in(unit).unwrap();
         assert!(!v.is_negative());

@@ -92,12 +92,6 @@ theorem times_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {x : 
   step with Watch.divide_spec watch hm hx.below.wf hx.pos (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hmv]⟩
 
-theorem times_spec {a : math.naturals.Natural} {x : math.enclosures.Fraction} {k l : ℕ}
-    (ha : LimbsWithin k a) (hx : Fraction.Ok l x) (h : k + l ≤ 60000) :
-    math.enclosures.times a x ⦃ r => LimbsWithin (k + l) r ∧ Natural.value r =
-      Natural.value a * Natural.value x.above / Natural.value x.below ⦄ :=
-  @times_spec_monitored plain a x k l ha hx h
-
 theorem over_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) {n : U32}
     (hn : 0 < n.val) (h : k ≤ 60000) :
     Watch.enclosures.over watch a n ⦃ r => LimbsWithin k r ∧
@@ -106,12 +100,6 @@ theorem over_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {k : �
   step as ⟨s, hs, hsv⟩
   step with Watch.divide_spec watch ha hs (by omega) (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hsv]⟩
-
-theorem over_spec {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) {n : U32}
-    (hn : 0 < n.val) (h : k ≤ 60000) :
-    math.enclosures.over a n ⦃ r => LimbsWithin k r ∧
-      Natural.value r = Natural.value a / n.val ⦄ :=
-  @over_spec_monitored plain a k ha n hn h
 
 /-! ### The exponential series -/
 
@@ -211,15 +199,6 @@ theorem next_term_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {
   · refine hself.le.trans ?_
     change _ * Fraction.value x / _ ≤ _
     gcongr
-
-theorem next_term_spec {a : math.naturals.Natural} {x : math.enclosures.Fraction} {k l n : ℕ} {e f : ℝ}
-    (ha : Natural.Wf a) (hx : Fraction.Ok l x) (h : k + l ≤ 50000) (h2 : Fraction.value x ≤ 2)
-    (hu : Under e (Natural.value a) ((base : ℝ) ^ k * expTerm (Fraction.value x) n))
-    (he : 0 ≤ e) (hf : e * 2 / (n + 1 : ℕ) + 1 ≤ f) {i : U32} (hi : i.val = n + 1) :
-    math.enclosures.next_term a x i ⦃ r => Natural.Wf r ∧
-        Under f (Natural.value r) ((base : ℝ) ^ k * expTerm (Fraction.value x) (n + 1)) ∧
-        (Natural.value r : ℝ) ≤ Natural.value a * 2 / (n + 1 : ℕ) ⦄ :=
-  @next_term_spec_monitored plain a x k l n e f ha hx h h2 hu he hf i hi
 
 theorem taylor_round_spec_monitored (watch : Monitor) {s : math.enclosures.Taylor} {x : math.enclosures.Fraction} {k l j : ℕ}
     (hx : Fraction.Ok l x) (hk : k ≤ 4096) (hl : l ≤ 8192) (h2 : Fraction.value x ≤ 2)
@@ -331,13 +310,6 @@ theorem taylor_round_spec_monitored (watch : Monitor) {s : math.enclosures.Taylo
     have : (Natural.value t4 : ℝ) < Natural.value s.term := by linarith
     exact_mod_cast this
 
-theorem taylor_round_spec {s : math.enclosures.Taylor} {x : math.enclosures.Fraction} {k l j : ℕ}
-    (hx : Fraction.Ok l x) (hk : k ≤ 4096) (hl : l ≤ 8192) (h2 : Fraction.value x ≤ 2)
-    (h : TaylorInv k (Fraction.value x) j s) (hpos : 0 < Natural.value s.term) :
-    math.enclosures.taylor_round s x ⦃ r => TaylorInv k (Fraction.value x) (j + 1) r ∧
-      Natural.value r.term < Natural.value s.term ⦄ :=
-  @taylor_round_spec_monitored plain s x k l j hx hk hl h2 h hpos
-
 /-- The sums of the exponential series, when its next term is below a unit. -/
 structure TaylorDone (k : ℕ) (x : ℝ) (s : math.enclosures.Taylor) : Prop where
   zeroth : Natural.Wf s.zeroth
@@ -396,11 +368,5 @@ theorem taylor_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
   have := h.term_under.near
   simp only [ht, Nat.cast_zero, zero_add, ite_eq_right hj.ne'] at this
   exact this
-
-theorem taylor_spec {x : math.enclosures.Fraction} {l : ℕ} {precision : Usize}
-    (hx : Fraction.Ok l x) (hk : precision.val ≤ 4096) (hl : l ≤ 8192)
-    (h2 : Fraction.value x ≤ 2) :
-    math.enclosures.taylor x precision ⦃ r => TaylorDone precision.val (Fraction.value x) r ⦄ :=
-  @taylor_spec_monitored plain x l precision hx hk hl h2
 
 end Lemma.Proofs.Approximate

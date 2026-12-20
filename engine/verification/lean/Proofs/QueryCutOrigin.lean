@@ -387,9 +387,6 @@ theorem rigid_of_types {w : Ir.World} (H : TS.Hyp w A) {π : Place} {v : Value}
   rw [hE] at hS
   cases hS
 
-theorem rangeOf_instDefs (r : RangeOf) : r.elem.instDefs = none := by
-  cases r <;> simp [RangeOf.elem, Elem.instDefs]
-
 theorem callee_not_row {T T' : Ty} (hT : Rowy T) (h : Ty.Sub T'.callee T) : False := by
   obtain ⟨dd, rfl | rfl⟩ := hT
   · cases T' with
@@ -465,7 +462,7 @@ theorem keys_mem {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os : 
     · rw [List.append_assoc]
       exact force hf
     · rcases List.mem_append.mp ho with ho | ho
-      · obtain ⟨p, hp, hM⟩ := RKB.gets_mem hk o ho
+      · obtain ⟨p, hp, hM⟩ := Lemma.Ir.Gets.mem_out hk o ho
         exact Or.inl ⟨p, by simp [hp], hM⟩
       · exact up (ih o ho)
   | none hf _ _ ih =>
@@ -497,7 +494,7 @@ theorem keyedOut_index {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
   obtain ⟨rows, hp, hr⟩ := Option.bind_eq_some_iff.mp h
   refine ⟨rows, hp, ?_⟩
   split at hr
-  · exact absurd rfl (violationOf_noVal hr v)
+  · exact absurd rfl (Lemma.Ir.RankFamE.violationOf_noValue hr v)
   · split at hr
     · simpa using hr.symm
     · rename_i h1 h2
@@ -563,7 +560,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
     refine .apply rfl (noRow_of fun Γ T hT h => ?_)
     obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
   | givenBound hb h =>
-    obtain ⟨e, Ψ, rfl, -, -⟩ := RKP.goodI_arg (RKP.goodF_inst hg.inv.2) hb
+    obtain ⟨e, Ψ, rfl, -, -⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) hb
     cases h with
     | pending h =>
       exact .read ⟨List.mem_singleton_self _, h⟩ fun T hT ht => absurd ht (noRow_argument hb T hT)
@@ -577,15 +574,15 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
         absurd ht.not_sizeOf (by simp [Expr.IsSizeOf])
     · simp [Ctx.raise] at he
   | prim _ ho =>
-    obtain ⟨vs, -, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     exact .rigid (TS.GivenP.primOut_rigid h)
   | range => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | lower => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
                 cases h
-                exact ⟨_, rfl, rangeOf_instDefs _⟩
+                exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
   | upper => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
                 cases h
-                exact ⟨_, rfl, rangeOf_instDefs _⟩
+                exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
   | member => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | and => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | or => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
@@ -604,11 +601,11 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
           · exact hd
           · exact hb _ (List.mem_reverse.mp hc)
   | violate _ ho =>
-    obtain ⟨vs, -, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     simp [Ctx.raise] at h
   | list => exact .list rfl
   | @append Φ a b os _ hg' ho =>
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold appendOut at h
       split at h
@@ -619,7 +616,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
       · cases h
     obtain ⟨x, y, rfl, xs, ys, hx, hy, hm⟩ := appendOut_mem h rfl
     obtain ⟨ox, oy, rfl, hMx, hMy⟩ := QueryDepthW.Family.gets_pair hg'
-    obtain ⟨_, _, hox, hoy, hv⟩ := QueryDepthW.Family.mapM_pair hvs
+    obtain ⟨_, _, hox, hoy, hv⟩ := Lemma.Ir.mapM_value_two hvs
     cases hv
     refine .sub fun t ht => ?_
     rcases hm t ht with h | h
@@ -632,13 +629,13 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
   | map hl hv => exact .map rfl ⟨List.mem_singleton_self _, hl⟩ hv
   | mapNone _ hn => exact absurd rfl (hn v)
   | filter hl hv _ ho =>
-    obtain ⟨vs, -, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     cases h
     exact .sub fun t ht => ⟨_, _, _, ⟨List.mem_cons_self, hl⟩, hv, FIter.keep_mem ht, fun dd hT =>
       tyAt_operand ⟨dd, Or.inr rfl⟩ rfl hT fun Γ h => by cases h with | filter h _ => exact h⟩
   | filterNone _ hn => exact absurd rfl (hn v)
   | sort hl hv _ ho =>
-    obtain ⟨vs, -, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     cases h
     exact .sub fun t ht => ⟨_, _, _, ⟨List.mem_cons_self, hl⟩, hv, FIter.sortThunks_mem ht, fun dd hT =>
       tyAt_operand ⟨dd, Or.inr rfl⟩ rfl hT fun Γ h => by cases h with | sort h _ _ => exact h⟩
@@ -664,7 +661,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
     | product _ _ hT => rcases hT with rfl | rfl <;> exact ⟨_, rfl, rfl⟩
   | productNone _ hn => exact absurd rfl (hn v)
   | @top Φ l n os _ hg' ho =>
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold topOut at h
       split at h
@@ -675,7 +672,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
       · cases h
     obtain ⟨a, q, rfl, ts, hts, hm⟩ := topOut_mem h rfl
     obtain ⟨oa, on, rfl, hMa, hMn⟩ := QueryDepthW.Family.gets_pair hg'
-    obtain ⟨_, _, hoa, hon, hv⟩ := QueryDepthW.Family.mapM_pair hvs
+    obtain ⟨_, _, hoa, hon, hv⟩ := Lemma.Ir.mapM_value_two hvs
     cases hv
     exact .sub fun t ht => ⟨⟨Φ, l⟩, a, ts, ⟨by simp, by rw [hMa, hoa]⟩, hts, hm t ht, fun dd hT =>
       tyAt_part ⟨dd, Or.inr rfl⟩ (by simp [Expr.parts]) rfl (by simp [Expr.IsGiven]) hT
@@ -697,21 +694,21 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
   | unique => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | uniqueNone _ hn => exact absurd rfl (hn v)
   | @index Φ l ts rk os _ u hl hv hK ho =>
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨rows, hrows, hcase⟩ := keyedOut_index h
     subst hcase
     have elt : ∀ x ∈ vs, Elt (fun r x => r ∈ (⟨Φ, l⟩ : Place) :: rk ∧ M r = some (.val x)) x := by
       intro x hx
-      rcases keys_mem hK _ (RKB.mapM_mem hvs x hx) with ⟨r, hr, hM⟩ | ⟨y, hy, hm⟩
+      rcases keys_mem hK _ (Lemma.Ir.BoundProof.mapM_value_mem hvs x hx) with ⟨r, hr, hM⟩ | ⟨y, hy, hm⟩
       · exact Or.inl ⟨r, List.mem_cons_of_mem _ hr, hM⟩
       · cases hy
         exact Or.inr ⟨_, _, _, ⟨List.mem_cons_self, hl⟩, hv, hm⟩
-    have hm := RKR.parseRows_mem _ _ _ _ hrows
+    have hm := Lemma.Ir.RankFamE.parseRows_mem _ _ _ _ hrows
     exact .keyed (noRow_of fun Γ T hT h => by obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h)
       (fun r hr => elt _ (hm r hr).1) fun r hr x hx => elt _ ((hm r hr).2 x hx)
   | indexNone _ hn => exact absurd rfl (hn v)
   | @lookup Φ t ks os _ hg' ho =>
-    obtain ⟨vs, hvs, h⟩ := (RKB.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
+    obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     have hno : NoRow w.ctx.prog A ⟨Φ, .lookup t ks⟩ :=
       noRow_of fun Γ T hT h => by obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
     cases hg' with

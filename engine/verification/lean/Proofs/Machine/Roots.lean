@@ -2,6 +2,7 @@ module
 public import Proofs.Machine.RunPlace
 public import Proofs.Machine.Intern
 public import Proofs.Steps.GivenOps
+public import Proofs.CommonRust
 
 /-! `Ctx::root_places` gives the places of the members of the root
 definition at the root instance (`Ctx.RootPlace`). -/
@@ -52,14 +53,6 @@ theorem member_place_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes)
   simp only [bind_ok]
   exact (spec_ok _).mpr ⟨hext, hlen, hwf, hsm, hfr, he⟩
 
-theorem forall₂_get? {α β : Type} {R : α → β → Prop} {l1 : List α} {l2 : List β}
-    (h : List.Forall₂ R l1 l2) (i : Nat) (x : β) (hx : l2[i]? = some x) :
-    ∃ y, l1[i]? = some y ∧ R y x := by
-  have hl := List.Forall₂.length_eq h
-  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hx
-  have hi' : i < l1.length := by omega
-  exact ⟨l1[i], List.getElem?_eq_getElem hi', (List.forall₂_iff_get.mp h).2 i hi' hi⟩
-
 /-- The places of the members, as the Lean makes them. -/
 def memberPlaces (I : Instance) (ms : List MemberDecl) : List Place :=
   ms.map fun m => ⟨I.frame m.label, m.expr⟩
@@ -96,7 +89,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
       simp only [hlt, ite_true]
       obtain ⟨d, hd⟩ : ∃ d, D.members[k.val]? = some d :=
         ⟨D.members[k.val], List.getElem?_eq_getElem hk'⟩
-      obtain ⟨m, hm, hmd⟩ := forall₂_get? hdef k.val d hd
+      obtain ⟨m, hm, hmd⟩ := scan_forall₂_get? hdef k.val d hd
       have hm' : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Member)
           definition.members k = ok m := by
         simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hm]
@@ -109,7 +102,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
         omega
       step with alloc.vec.Vec.push_spec pl p (by omega) as ⟨pl1, hpl1⟩
       step as ⟨k1, hk1⟩
-      refine ⟨by omega, HeapSpec.heapExtends_trans hext' hp1, by omega, hp3, hp3s, instanceMono hp1 hi', ?_, by omega⟩
+      refine ⟨by omega, HeapSpec.heapExtends_trans hext' hp1, by omega, hp3, hp3s, Lemma.Link.HeapSpec.heapExtends_instance hp1 hi', ?_, by omega⟩
       have hgood : memberPlaces I (D.members.take (k1.val)) =
           memberPlaces I (D.members.take k.val) ++ [⟨I.frame d.label, d.expr⟩] := by
         rw [hk1, List.take_add_one, hd]
@@ -149,7 +142,7 @@ theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap
     make_instance_small hI hwf (by omega) hcs hrt hp0 (d := ctx.program.root)
   rw [hmk]
   simp only [bind_ok]
-  obtain ⟨d1, hd1, hdr⟩ := forall₂_get? hdefs c.prog.root D hD
+  obtain ⟨d1, hd1, hdr⟩ := scan_forall₂_get? hdefs c.prog.root D hD
   have hdef : eval.context.Ctx.definition ctx ctx.program.root = ok (some d1) := by
     unfold eval.context.Ctx.definition
     have hlt : ctx.program.root < alloc.vec.Vec.len ctx.program.definitions := by
@@ -178,21 +171,5 @@ theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap
   · intro h
     obtain ⟨m, hm, rfl⟩ := List.mem_map.mp h
     exact ⟨D, m, hD, hm, rfl⟩
-
-theorem root_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    {c : Ctx} (hrep : CtxRep ctx heap c) (hw : WfCtx ctx heap) (hcs : CellsSmall heap)
-    (hroot : c.prog.root < c.prog.definitions.length)
-    (hroom : ∀ D, c.prog.definitions[c.prog.root]? = some D →
-      heap.cells.val.length + D.members.length + 2 < Usize.max) :
-    eval.context.Ctx.root_places ctx heap ⦃ r => HeapExtends heap r.2 ∧
-      WfHeap ctx.program.exprs.nodes.val r.2 ∧ CellsSmall r.2 ∧
-      (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
-        r.2.cells.val.length ≤ heap.cells.val.length + D.members.length + 1 ∧
-        r.1.val.length = D.members.length) ∧
-      ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val ps ∧
-        ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
-  refine spec_mono (root_places_spec_ordered hrep hw hcs hroot hroom) ?_
-  rintro r ⟨a,b,c,d,ps,rep,-,iff⟩
-  exact ⟨a,b,c,d,ps,rep,iff⟩
 
 end Lemma.Machine

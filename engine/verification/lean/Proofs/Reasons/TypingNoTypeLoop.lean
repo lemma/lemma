@@ -59,7 +59,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
   intro rp ra P A d root dl e a hI hd hdl hE hfit hsz hnot
   suffices h : Spec' (plan.typing_reasons.no_type_paths rp d root) (NTPost P dl e a) from h
   have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := usize_max_64 hp64
+  have hmax := Lemma.Link.Meas.dim_usize_max hp64
   have hW := walkTheory P
   have hcl := (tyDec_tmNeeds hp64).types.cloneTy
   let rootI : TItem := ⟨e, a, ⟨dl, []⟩, true⟩
@@ -100,7 +100,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
       obtain ⟨it, ns⟩ := it0
       have hpdx : stack.val[next.val]? = some stack.val[next.val] := List.getElem?_eq_getElem hc'
-      obtain ⟨x', hx', hrep⟩ := forall₂_getElem? hst hpdx
+      obtain ⟨x', hx', hrep⟩ := Lemma.Ir.forall₂_getElem? hst hpdx
       rw [hit0] at hx'
       cases hx'
       have hmem : (it, ns) ∈ L := List.mem_of_getElem? hit0
@@ -139,17 +139,17 @@ theorem noTypeSpec_proof : NoTypeSpec := by
           have hk : it.kids P = [] := (kidItems_eq_nil_iff P (it, ns)).mp hne
           simp only [hb', Bool.false_eq_true, ↓reduceIte]
           have hlt1 : next.val < stack1.val.length := (List.getElem?_eq_some_iff.mp hpdx1).1
-          rw [vec_index_ok stack1 next hlt1]
+          rw [Lemma.Link.Meas.vindex_eq stack1 next hlt1]
           simp only [bind_ok]
           have hp1 : stack1.val[next.val] = stack.val[next.val] :=
             (List.getElem?_eq_some_iff.mp hpdx1).2
           rw [hp1]
-          obtain ⟨n, hn⟩ := PremNode_of_rep hrep.1
+          obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hrep.1
           have hexl : stack.val[next.val].expr.val < rp.exprs.nodes.val.length :=
             (List.getElem?_eq_some_iff.mp hn).1
           have hn' : rp.exprs.nodes.val[stack.val[next.val].expr.val] = n :=
             (List.getElem?_eq_some_iff.mp hn).2
-          rw [vec_index_ok rp.exprs.nodes _ hexl, hn']
+          rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes _ hexl, hn']
           simp only [bind_ok]
           have hbl : it.Γ.binders.length < nameLimit := by have := hF.bl; omega
           have hsec : Spec' (if stack.val[next.val].alive = true then (do
@@ -161,7 +161,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
             by_cases hA : stack.val[next.val].alive = true
             · simp only [hA, ↓reduceIte]
               refine Spec'.bind (name_used_spec hI hd hF.wf hF.def_ (by
-                  rw [deref_val]; exact hrep.2.1) hbl hrep.1 hn.symm.symm
+                  rw [Lemma.Proofs.deref_val]; exact hrep.2.1) hbl hrep.1 hn.symm.symm
                   (parts_fit hF.fit hF.sz)) ?_
               intro b1 hb1
               refine Spec'.of_ok ?_
@@ -173,7 +173,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
               simp [hA]
           refine Spec'.bind hsec ?_
           intro sec hsec'
-          obtain ⟨v, hv, hvv⟩ := spec_ex (to_vec_usize_spec (alloc.vec.Vec.deref
+          obtain ⟨v, hv, hvv⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref
             stack.val[next.val].path))
           rw [hv]
           simp only [bind_ok]
@@ -193,7 +193,7 @@ theorem noTypeSpec_proof : NoTypeSpec := by
           refine List.rel_append hfound (List.Forall₂.cons ⟨?_, ?_⟩ List.Forall₂.nil)
           · show IndexPathRep v ns
             unfold IndexPathRep
-            rw [hvv, deref_val]
+            rw [hvv, Lemma.Proofs.deref_val]
             exact hrep.2.2.2.1
           · show sec = TItem.flag P it
             rw [Bool.eq_iff_iff, hsec']

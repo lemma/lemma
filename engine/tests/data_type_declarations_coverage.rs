@@ -612,20 +612,21 @@ data x: answer
     );
 }
 
+/// 10^9864 has 32,768 bits, the most of a denominator.
+const MAX_FRACTIONAL_DIGITS: usize = 9864;
+
 #[test]
 fn number_literal_at_max_fractional_digits_plans() {
-    let scale = rust_decimal::Decimal::MAX_SCALE as usize;
-    let frac = fraction_ones(scale);
-    let literal = format!("0.{frac}");
-    let code = format!("spec s\ndata n: {literal}\nrule r: n\n");
-    assert_eq!(document::formatted(&code, "s", "r"), literal);
+    for digits in [28, 29, MAX_FRACTIONAL_DIGITS] {
+        let literal = format!("0.{}", fraction_ones(digits));
+        let code = format!("spec s\ndata n: {literal}\nrule r: n\n");
+        assert_eq!(document::formatted(&code, "s", "r"), literal);
+    }
 }
 
 #[test]
 fn number_literal_over_max_fractional_digits_is_planning_error() {
-    let scale = rust_decimal::Decimal::MAX_SCALE as usize;
-    let frac = fraction_ones(scale + 1);
-    let literal = format!("0.{frac}");
+    let literal = format!("0.{}", fraction_ones(MAX_FRACTIONAL_DIGITS + 1));
     let code = format!("spec s\ndata n: {literal}\nrule r: n\n");
     let error = Engine::new().load(code.as_str()).unwrap_err();
     let lemma_engine::Error::Parse(error) = error else {
@@ -633,7 +634,7 @@ fn number_literal_over_max_fractional_digits_is_planning_error() {
     };
     assert_eq!(
         error.message(),
-        format!("Invalid number '{literal}': too many fractional digits (max {scale})")
+        "Invalid number: the number is outside the range of calculations (a numerator and a denominator of at most 32768 bits)"
     );
 }
 

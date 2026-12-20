@@ -166,7 +166,7 @@ theorem needed_graph_trie {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           g.supplied = none ∧ ∃ κ, PathRep heap g.instance.val κ ∧
             Key.Matches (κ ++ [Segment.label g.label.val]) k
       | .Err s => s = .Index ∧
-          Usize.max / 8 < max heap.cells.val.length cl.givens.val.length ⦄ := by
+          heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
   unfold eval.query.graph.needed_graph
   rw [hcl]
   refine spec_bind (core.cmp.PartialEq.ne.trait_default.spec _ _ _ ?_) ?_

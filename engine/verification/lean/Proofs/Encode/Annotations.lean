@@ -1,6 +1,7 @@
 module
 public import Proofs.Encode.AnnTable
 public import Proofs.Plan.ReportsAnnAll
+public import Proofs.Common
 
 /-! The Rust annotations that stand for the annotations of a program (`AnnRep`): an entry for
 every spot of the program, whose root is the node of the tree of the spot. -/
@@ -49,12 +50,6 @@ def spotTrees (P : Program) (A : Annotations) : List Ann :=
   (memberSpots P).map (fun s => A.member s.1 s.2) ++
     (sizeSpots P).map (fun s => A.size s.1 s.2.1 s.2.2)
 
-theorem Ann.size_eq (r l : ℕ) (ps : List Ann) :
-    Ann.size (.node r l ps) = 1 + (ps.map Ann.size).sum := by
-  rw [Ann.size]
-  congr 2
-  simp
-
 theorem occs_length : ∀ (n : ℕ) (x : Occ), sizeOf x.2 = n → (occs x).length = x.2.size := by
   intro n
   induction n using Nat.strong_induction_on with
@@ -64,7 +59,7 @@ theorem occs_length : ∀ (n : ℕ) (x : Occ), sizeOf x.2 = n → (occs x).lengt
     obtain ⟨π, a⟩ := x
     cases a with
     | node r l ps =>
-      rw [Ann.size_eq]
+      rw [Lemma.Ir.Typing.Ann.size_node]
       have h : (Occ.kids (π, Ann.node r l ps)).map (fun y => (occs y).length) =
           ps.map Ann.size := by
         have hsn : (Occ.kids (π, Ann.node r l ps)).map Prod.snd = ps :=

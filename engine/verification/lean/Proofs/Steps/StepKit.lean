@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.PureJunctionMain
+public import Proofs.CommonRust
 
 /-! What every rule of a place has to show (`StepAt`), as one proposition `S1Body`, and
 the lemma for the rules that read nothing and give one value. A rule that adds cells to the heap
@@ -61,13 +62,6 @@ def S1StepAt (fam : Expr → Prop) : Prop :=
       (∀ q, π.expr = .number q → Fits q) →
       (c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) →
       S1Body ctx heap c memo es place π
-
-theorem s1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
-    CellsSmall heap := h.2.2.2.2.2.2.2.2
-
-theorem s1_ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b :=
-  Result.ok_injective h
 
 /-- A rule that reads nothing and gives the value `x`, which `step` makes in a well formed heap that
 extends the heap. -/

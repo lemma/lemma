@@ -18,10 +18,6 @@ namespace Lemma.Bytes
 
 open Lemma.Ir Lemma.Link Lemma.Link.HeapSpec
 
-/-- The index of the heap: `Doubled` of its cells and slots. -/
-def HeapDoubled (heap : eval.heap.Heap) : Prop :=
-  Doubled heap.cells.val.length heap.index.slots.val.length
-
 /-- `Heap::grow` gives the heap with an index of `grownSlots` slots that agrees with the cells
 (`grow_spec` with the number of slots). -/
 theorem heap_grow_slots_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
@@ -230,21 +226,6 @@ theorem intern_slots_le {heap : eval.heap.Heap} {d : eval.heap.Draft} {r : Usize
     · rw [e]; omega
     · have : r.2.cells.val.length = heap.cells.val.length + 1 := by rw [hc]; simp
       omega
-
-/-- An intern keeps `HeapDoubled` while twice the cells are at most half of what a `usize`
-counts. -/
-theorem HeapDoubled.intern {heap : eval.heap.Heap} {d : eval.heap.Draft}
-    {r : Usize × eval.heap.Heap} (hd : HeapDoubled heap) (hx : IndexAgrees heap)
-    (h : InternLight heap d r ∧ (r.2 = heap ∨
-      SlotsAdd heap.cells.val.length heap.index.slots.val.length r.2.index.slots.val.length))
-    (hn : 2 * heap.cells.val.length + 1 ≤ Usize.max / 2) : HeapDoubled r.2 := by
-  rcases h.1.2.2.2.2.2.1 with e | ⟨c, hc, -, -, -⟩
-  · rw [e]; exact hd
-  · rcases h.2 with e | hs
-    · rw [e]; exact hd
-    · unfold HeapDoubled
-      rw [hc, List.length_append, List.length_singleton]
-      exact Doubled.add hd (by have := hx.1; omega) hs hn
 
 /-- The indexes of the tables with keys stay sized when the heap keeps them and its cells. -/
 theorem _root_.Lemma.Link.LookupsSized.mono {h h' : eval.heap.Heap} (hs : LookupsSized h)

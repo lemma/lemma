@@ -49,12 +49,12 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
         List.Forall₂ (PendRep rp dl) news (TItem.kidItems P (it, ns)) ∧
         (r.1 = true ↔ TItem.kidItems P (it, ns) ≠ [])) := by
   have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := usize_max_64 hp64
+  have hmax := Lemma.Link.Meas.dim_usize_max hp64
   have hNd := tyDec_tmNeeds hp64
   have hcl := hNd.types.cloneTy
   have hatl : «at».val < stack.val.length := (List.getElem?_eq_some_iff.mp hpd).1
   have hpd' : stack.val[«at».val] = pd := (List.getElem?_eq_some_iff.mp hpd).2
-  obtain ⟨n, hn⟩ := PremNode_of_rep hrep.1
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hrep.1
   obtain ⟨o, ho, hmatch⟩ := ExprRep.body_op_rep hrep.1 hn
   have hexl : pd.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn).1
   have hn' : rp.exprs.nodes.val[pd.expr.val] = n := (List.getElem?_eq_some_iff.mp hn).2
@@ -66,12 +66,12 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     unfold nameLimit at h2
     omega
   unfold plan.typing_reasons.expand
-  rw [vec_index_ok stack «at» hatl, hpd']
+  rw [Lemma.Link.Meas.vindex_eq stack «at» hatl, hpd']
   simp only [bind_ok]
-  rw [vec_index_ok rp.exprs.nodes pd.expr hexl, hn']
+  rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes pd.expr hexl, hn']
   simp only [bind_ok]
   refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders) it.Γ.binders
-    (by rw [deref_val]; exact hrep.2.1)) ?_
+    (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) ?_
   intro v hv
   rw [ho]
   simp only [bind_ok]
@@ -105,7 +105,7 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
       | some q => exact ⟨q.1, q.2, rfl⟩
     rw [hb] at hmatch
     obtain ⟨hnp, hxa, hyb⟩ := hmatch
-    have hpe := bodyOp_two hb
+    have hpe := Lemma.Ir.Expr.parts_of_bodyOp hb
     obtain ⟨a0, a1, ha, hfa0, hfa1⟩ := fits_two F.fit hpe
     have hsz0 : a0.size < nameLimit := by
       have := part_size_lt (a := it.a) (a' := a0) (i := 0) (by rw [ha]; rfl)
@@ -128,7 +128,7 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
         unfold TItem.kidItems; rw [hkids]; rfl
       rw [hkl] at hroom'
       refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders) it.Γ.binders
-        (by rw [deref_val]; exact hrep.2.1)) ?_
+        (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) ?_
       intro bs' hbs'
       refine Spec'.bind (push_child_spec stack «at» 0#usize l bs' pd.alive pd hpd
         (by simp at hroom'; omega) hpl) ?_
@@ -178,7 +178,7 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
           [Ty.elem E] hin hbl1) ?_
         intro inner1 hinner1
         refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref inner1)
-          ([Ty.elem E] ++ it.Γ.binders) (by rw [deref_val]; exact hinner1)) ?_
+          ([Ty.elem E] ++ it.Γ.binders) (by rw [Lemma.Proofs.deref_val]; exact hinner1)) ?_
         intro v1 hv1
         have hΓwf : Scope.WF P (it.Γ.push (.elem E)) := Typing.scopeWF_push F.wf hEwf
         have hsc1 : ScopeRep { definition := d, binders := v1 } (it.Γ.push (.elem E)) :=

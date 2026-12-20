@@ -47,8 +47,6 @@ theorem post_bind {α β : Type} {x : Result α} {k : α → Result β} {P : α 
     (h : Post x P) (hk : ∀ a, P a → Post (k a) Q) : Post (Std.bind x k) Q :=
   DWLP.bind (k := k) h fun a _ => hk a
 
-theorem post_div {α : Type} {Q : α → Prop} : Post (.div : Result α) Q := DWLP.div
-
 theorem post_fail {α : Type} {e : Error} {Q : α → Prop} : Post (.fail e : Result α) Q := by
   rw [Result.fail_eq_vis]; exact DWLP.vis trivial
 

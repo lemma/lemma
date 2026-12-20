@@ -65,17 +65,12 @@ theorem gv_instanceRep_ext {nodes : List ir.program.Node} {heap heap' : eval.hea
 
 theorem gv_pathRep_ext {heap heap' : eval.heap.Heap} {i : Nat} {k : Key}
     (hext : HeapExtends heap heap') (h : PathRep heap i k) : PathRep heap' i k :=
-  HeapSpec.heapExtends_path hext h
+  Lemma.Link.HeapSpec.pathRep_mono hext h
 
 theorem gv_placesRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {a : List eval.outcome.Place} {b : List Place} (hext : HeapExtends heap heap')
     (h : List.Forall₂ (PlaceRep nodes heap) a b) : List.Forall₂ (PlaceRep nodes heap') a b :=
   h.imp fun _ _ h => HeapSpec.heapExtends_place hext h
-
-theorem gv_placeRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
-    {a : eval.outcome.Place} {b : Place} (hext : HeapExtends heap heap')
-    (h : PlaceRep nodes heap a b) : PlaceRep nodes heap' a b :=
-  HeapSpec.heapExtends_place hext h
 
 theorem gv_outcomeRep_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {o : eval.outcome.Outcome} {p : Outcome} (hext : HeapExtends heap heap')

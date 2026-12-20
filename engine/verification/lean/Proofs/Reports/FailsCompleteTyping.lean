@@ -13,7 +13,7 @@ open Classical
 theorem Typed.noTypeAt_exists {P : Program} {Γ : Scope} {e : Expr} (h : ¬ Typed.Has P Γ e) :
     ∃ ns, Typed.NoTypeAt P Γ e ns :=
   Walk.failsAt_exists P.TypeStep (fun Γ x => Typed.Has P Γ x) (fun e => SizeOf.sizeOf e)
-    (fun _ _ _ _ _ hs => Expr.sizeOf_lt_of_getElem? hs.1) Γ e h
+    (fun _ _ _ _ _ hs => Lemma.Ir.Primary.sizeOf_getElem? hs.1) Γ e h
 
 theorem Program.not_memberOk_iff (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) :
     ¬ P.MemberOk A d m ↔ ∃ c, P.MemberFails A d m c := by

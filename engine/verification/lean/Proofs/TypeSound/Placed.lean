@@ -17,11 +17,6 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem typed_part {P : Program} {Γ : Scope} {e p : Expr} {T : Ty} (hT : Typed P Γ e T)
-    (hn : e.bodyOp? = none) (hg : ¬ e.IsGiven) (hp : p ∈ e.parts) : ∃ T', Typed P Γ p T' := by
-  obtain ⟨T', -, hP⟩ := Typed.principal hT
-  exact parts_typed hP hn hg hp
-
 theorem typed_given {P : Program} {Γ : Scope} {l : Nat} {fb : Option Expr} {f : Expr} {T : Ty}
     (hT : Typed P Γ (.given l fb) T) (hp : f ∈ fb.toList) : ∃ T', Typed P Γ f T' := by
   obtain ⟨T', -, hP⟩ := Typed.principal hT
@@ -87,7 +82,7 @@ theorem of_sound (I : Infra) (hS : StructuralSetup c A) (hA : IsAnswer c es)
       unfold Expr.framedParts at hp
       rcases hb : e.bodyOp? with _ | ⟨l, bd⟩
       · rw [hb] at hp
-        obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (hocc.arity hS.shaped) hp
+        obtain ⟨pa, hpa⟩ := Lemma.Ir.exists_mem_zip (hocc.arity hS.shaped) hp
         by_cases hg : e.IsGiven
         · obtain ⟨gl, fb, rfl⟩ : ∃ gl fb, e = Expr.given gl fb := by
             cases e <;> first | exact ⟨_, _, rfl⟩ | exact absurd hg (by simp [Expr.IsGiven])
@@ -165,11 +160,5 @@ theorem ind (I : Infra) (F : Families) (R : FramedFamilies) (hS : StructuralSetu
   exact of_sound I (hS) hA hsnd (fun hi hP r hr => framed_reads I F R hS hA hi hP r hr)
 
 end PlacedFramed
-
-/-- Every place of `PlacedIn` is framed. -/
-theorem placedIn_framed (I : Infra) (F : Families) (R : FramedFamilies) {c : Ctx} {A : Annotations}
-    (hS : StructuralSetup c A) {es : List Entry} (hA : IsAnswer c es) {π : Place}
-    (h : PlacedIn c es π) : FramedG c A π :=
-  (PlacedFramed.ind I F R hS hA).holds hA h
 
 end Lemma.Ir

@@ -40,41 +40,6 @@ theorem zip_mem {α β : Type} {x : α} {l : List α} {l' : List β} (hx : x ∈
   · simp [List.length_zip]; omega
   · simp
 
-theorem inst_mem : ∀ {os : List Outcome} {js : List Instance}, os.mapM Outcome.inst? = some js →
-    ∀ j ∈ js, Outcome.val (.inst j) ∈ os := by
-  intro os
-  induction os with
-  | nil =>
-    intro js h j hj
-    simp at h
-    subst h
-    simp at hj
-  | cons o os ih =>
-    intro js h j hj
-    simp only [List.mapM_cons] at h
-    cases ho : Outcome.inst? o with
-    | none => simp [ho] at h
-    | some j0 =>
-      cases hm : os.mapM Outcome.inst? with
-      | none => simp [ho, hm] at h
-      | some js' =>
-        simp [ho, hm] at h
-        subst h
-        rcases List.mem_cons.mp hj with rfl | hj
-        · cases o with
-          | val v =>
-            cases v <;> simp [Outcome.inst?] at ho
-            subst ho
-            exact List.mem_cons_self
-          | violation _ _ => simp [Outcome.inst?] at ho
-        · exact List.mem_cons_of_mem _ (ih hm j hj)
-
-theorem size_mem {D : Definition} {m u : Nat} {e : Expr} (h : D.size m u = some e) :
-    ∃ t ∈ D.tables, ∃ rw ∈ t.rows, rw.size = e := by
-  obtain ⟨t, ht, h2⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨rw, hrw, rfl⟩ := Option.map_eq_some_iff.mp h2
-  exact ⟨t, List.mem_of_find?_eq_some ht, rw, List.mem_of_find?_eq_some hrw, rfl⟩
-
 /-- A place of a part of a typed expression without a body is framed. -/
 theorem part_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {Γ : Scope}
     {d : Nat} {e : Expr} {a : Ann}

@@ -22,12 +22,6 @@ theorem TMScopesOk.at {P : Program} {D : Nat} {nodes : List plan.typing.ScopeNod
   unfold TMScopesOk at h
   exact h i n hn
 
-theorem TMScopeIdRep_zero {nodes : List plan.typing.ScopeNode} {bs : List Ty}
-    (h : ScopeIdRep nodes 0 bs) : bs = [] := by
-  cases h with
-  | nil => rfl
-  | cons hid => omega
-
 theorem TMScopeIdRep_append {nodes : List plan.typing.ScopeNode} {id : Nat} {bs : List Ty}
     (extra : List plan.typing.ScopeNode) (h : ScopeIdRep nodes id bs) :
     ScopeIdRep (nodes ++ extra) id bs := by
@@ -52,21 +46,6 @@ theorem TMScopeIdRep_restrict {P : Program} {D : Nat} {nodes : List plan.typing.
       exact hn
     obtain ⟨hp, _⟩ := hok.at hn'
     exact .cons hpos hn' ht (ih (by omega))
-
-theorem TMScopeIdRep_exists {P : Program} {D : Nat} {nodes : List plan.typing.ScopeNode}
-    (hok : TMScopesOk P D nodes) : ∀ id, id ≤ nodes.length → ∃ bs, ScopeIdRep nodes id bs := by
-  intro id
-  induction id using Nat.strong_induction_on with
-  | _ id ih =>
-    intro hid
-    cases id with
-    | zero => exact ⟨[], .nil⟩
-    | succ k =>
-      have hlt : k < nodes.length := by omega
-      obtain ⟨n, hn⟩ : ∃ n, nodes[k]? = some n := ⟨nodes[k], List.getElem?_eq_getElem hlt⟩
-      obtain ⟨hp, ⟨T, hT⟩, _⟩ := hok.at hn
-      obtain ⟨bs, hbs⟩ := ih n.parent.val (by omega) (by omega)
-      exact ⟨T :: bs, .cons (by omega) (by simpa using hn) hT hbs⟩
 
 theorem TMScopeIdRep_wf {P : Program} {D : Nat} {nodes : List plan.typing.ScopeNode}
     (hok : TMScopesOk P D nodes) {id : Nat} {bs : List Ty} (h : ScopeIdRep nodes id bs) :

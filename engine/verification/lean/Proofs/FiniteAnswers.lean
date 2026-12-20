@@ -13,7 +13,7 @@ open Execution
 
 variable {M : Memo} {c : Ctx} {es fs : List Entry}
 
-private theorem agree (h : IsAnswer c es) (g : IsAnswer c fs) :
+theorem agree_answers (h : IsAnswer c es) (g : IsAnswer c fs) :
     (Memo.ofEntries es).Agree (Memo.ofEntries fs) := by
   intro π a b ha hb
   obtain ⟨e,he,rfl⟩ := Option.map_eq_some_iff.mp ha
@@ -54,13 +54,13 @@ theorem SweepLaw.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
 end
 
 theorem SweepLaw.subset (h : SweepLaw c es) (g : SweepLaw c fs) : es ⊆ fs :=
-  subset_of_coverage h.1 g.1 h.2.2 fun π hp => g.2.1 π (SweepLaw.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) hp)
+  subset_of_coverage h.1 g.1 h.2.2 fun π hp => g.2.1 π (SweepLaw.transport (agree_answers h.1 g.1) g.1 (fun π _ => g.2.1 π) hp)
 
 theorem SweepLaw.in_total (h : SweepLaw c es) (g : TotalLaw c fs) : es ⊆ fs := by
   have cover : ∀ π, Swept c (Memo.ofEntries fs) π → HasEntry fs π :=
     fun π hp => g.2.1 π (swept_placedIn hp).placed
   exact subset_of_coverage h.1 g.1 h.2.2 fun π hp =>
-    cover π (SweepLaw.transport (agree h.1 g.1) g.1 (fun π _ => cover π) hp)
+    cover π (SweepLaw.transport (agree_answers h.1 g.1) g.1 (fun π _ => cover π) hp)
 
 theorem SweepLaw.unique (h : SweepLaw c es) (g : SweepLaw c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
   fun _ => ⟨fun he => h.subset g he, fun he => g.subset h he⟩
@@ -107,7 +107,7 @@ theorem TotalLaw.value (h : M.Agree (Memo.ofEntries fs)) (g : IsAnswer c fs)
 end
 
 theorem TotalLaw.subset (h : TotalLaw c es) (g : TotalLaw c fs) : es ⊆ fs :=
-  fun e he => entry_mem h.1 g.1 e he (g.2.1 _ (TotalLaw.transport (agree h.1 g.1) g.1 (fun π _ => g.2.1 π) (h.2.2 e he)))
+  fun e he => entry_mem h.1 g.1 e he (g.2.1 _ (TotalLaw.transport (agree_answers h.1 g.1) g.1 (fun π _ => g.2.1 π) (h.2.2 e he)))
 
 theorem TotalLaw.unique (h : TotalLaw c es) (g : TotalLaw c fs) : ∀ e, e ∈ es ↔ e ∈ fs :=
   fun _ => ⟨fun he => h.subset g he, fun he => g.subset h he⟩

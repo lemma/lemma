@@ -35,7 +35,7 @@ theorem places_nodup {xs : List eval.outcome.Place} {ys : List Place}
     obtain ⟨hy, hnd'⟩ := List.nodup_cons.mp hnd
     refine List.nodup_cons.mpr ⟨fun hx => ?_, ih hnd'⟩
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hx
-    obtain ⟨y', hy', hr'⟩ := Lists.forall₂_getElem?_left t hk
+    obtain ⟨y', hy', hr'⟩ := Lemma.Ir.forall₂_getElem? t hk
     cases Lists.placeFun hr hr'
     exact hy (List.mem_of_getElem? hy')
 
@@ -48,7 +48,7 @@ theorem reps_nodup (hwe : WfExprs nodes) (hw : WfHeap nodes heap) {xs : List eva
     obtain ⟨hx, hnd'⟩ := List.nodup_cons.mp hnd
     refine List.nodup_cons.mpr ⟨fun hy => ?_, ih hnd'⟩
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hy
-    obtain ⟨x', hx', hr'⟩ := Lists.forall₂_getElem?_right t hk
+    obtain ⟨x', hx', hr'⟩ := Lemma.Link.forall₂_getElem?' t hk
     obtain ⟨hf, he⟩ := Machine.placeRep_inj hwe hw hr hr'
     have e : x = x' := place_ext (by rw [hf]) (by rw [he])
     subst e
@@ -67,14 +67,14 @@ theorem rep_of_mem {xs : List eval.outcome.Place} {ys : List Place}
     (h : List.Forall₂ (PlaceRep nodes heap) xs ys) {p : eval.outcome.Place} (hp : p ∈ xs) :
     ∃ ρ ∈ ys, PlaceRep nodes heap p ρ := by
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hp
-  obtain ⟨y, hy, hr⟩ := Lists.forall₂_getElem?_left h hk
+  obtain ⟨y, hy, hr⟩ := Lemma.Ir.forall₂_getElem? h hk
   exact ⟨y, List.mem_of_getElem? hy, hr⟩
 
 theorem mem_of_rep {xs : List eval.outcome.Place} {ys : List Place}
     (h : List.Forall₂ (PlaceRep nodes heap) xs ys) {ρ : Place} (hρ : ρ ∈ ys) :
     ∃ p ∈ xs, PlaceRep nodes heap p ρ := by
   obtain ⟨k, hk⟩ := List.getElem?_of_mem hρ
-  obtain ⟨y, hy, hr⟩ := Lists.forall₂_getElem?_right h hk
+  obtain ⟨y, hy, hr⟩ := Lemma.Link.forall₂_getElem?' h hk
   exact ⟨y, List.mem_of_getElem? hy, hr⟩
 
 theorem nodup_sub_length {xs ys : List Place} (hn : xs.Nodup) (h : ∀ x ∈ xs, x ∈ ys) :
@@ -100,9 +100,9 @@ theorem repLen_le {r : eval.query.table.Rep} {B : ARep} (h : RepRep nodes heap r
   have hparts : ∀ {p : eval.query.table.Parts} {P : AParts}, PartsRep nodes heap p P →
       partsLen p ≤ 3 * heap.cells.val.length := by
     rintro p P ⟨⟨ls, h1, h2⟩, ⟨is, h3, h4⟩, ⟨os, h5, h6⟩⟩
-    have a1 := hset h1 h2 fun _ _ h => valueRep_lt h
-    have a2 := hset h3 h4 fun _ _ h => valueRep_lt h
-    have a3 := hset h5 h6 fun _ _ h => valueRep_lt h
+    have a1 := hset h1 h2 fun _ _ h => Lemma.Link.ValueRep.lt h
+    have a2 := hset h3 h4 fun _ _ h => Lemma.Link.ValueRep.lt h
+    have a3 := hset h5 h6 fun _ _ h => Lemma.Link.ValueRep.lt h
     unfold partsLen
     omega
   cases r <;> cases B <;> simp only [RepRep] at h
@@ -131,7 +131,7 @@ theorem repsAt_of (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust
     repLen := fun x hx => by
       have hbig := usize_big
       obtain ⟨k, hk⟩ := List.getElem?_of_mem hx
-      obtain ⟨ρ, -, hr⟩ := Lists.forall₂_getElem?_left hR.2 hk
+      obtain ⟨ρ, -, hr⟩ := Lemma.Ir.forall₂_getElem? hR.2 hk
       have := repLen_le hr
       unfold Fit at hfit
       omega
@@ -145,7 +145,7 @@ theorem astep_run (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δRust
     (hlen : gv.length ≤ Usize.max / 4)
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
     (hk : KnownOk nodes heap w π rr.followed)
-    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ Usize.max / 8) :
+    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.abstract_step W.ctx heap rr pi more ⦃ r =>
       AStepPost nodes w c.ann heap gv π more r ⦄ := by
   have hn := A.known.core.nodesEq
@@ -265,8 +265,8 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Representable) (hδ : c.δ = δ
     rfl
   | Ok _ =>
   simp only [bind_ok]
-  have hml : tl.length ≤ Usize.max / 8 := by rw [← hmore]; simpa using hr
-  obtain ⟨n0, hn0, hn0v⟩ := vec_push_ok (alloc.vec.Vec.new eval.outcome.Place) q
+  have hml : tl.length ≤ heapRoom := by rw [← hmore]; simpa using hr
+  obtain ⟨n0, hn0, hn0v⟩ := Lemma.Link.gv_push_ok (alloc.vec.Vec.new eval.outcome.Place) q
     (by simp [alloc.vec.Vec.new]; omega)
   have hn0v : n0.val = [q] := by rw [hn0v]; simp [alloc.vec.Vec.new]
   obtain ⟨needed, hne, hnev⟩ := spec_imp_exists (extend_places_spec n0 (alloc.vec.Vec.deref more) (by

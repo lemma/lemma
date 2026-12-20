@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingMachineLoop
+public import Proofs.CommonRust
 
 /-! `Typer::least`, `Typer::new`, `Typer::scope_of`, `least_type` and `typed_as`. -/
 
@@ -8,11 +9,6 @@ public import Proofs.Plan.TypingMachineLoop
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir Lemma.Proofs Lemma.Ir.Typing
 
 namespace Lemma.Link
-
-theorem tm_usize_max_64 (hp : Lemma.Ir.Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  have h : System.Platform.numBits = 64 := hp
-  have h2 : UScalarTy.Usize.numBits = 64 := h
-  simp [Usize.max, Usize.numBits, h2]
 
 /-- The loop of `Typer::least`. -/
 theorem tm_loop (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
@@ -77,7 +73,7 @@ theorem tm_new (rp : ir.program.Program) (definition : Usize) :
       typer.definition = definition ∧ typer.scopes.val = [] ∧
       typer.memo.val.length = rp.exprs.nodes.val.length ∧
       ∀ row ∈ typer.memo.val, row.val = [] := by
-  apply spec_ex
+  apply Lemma.Proofs.spec_imp_exists
   unfold plan.typing.Typer.new plan.typing.Typer.new_loop alloc.vec.Vec.with_capacity
   dsimp only
   have hloop : (loop (fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × Option ir.syntax.Ty)) ×
@@ -117,7 +113,7 @@ theorem tm_new (rp : ir.program.Program) (definition : Usize) :
           omega
         exact ⟨by omega, hrows⟩
     · exact ⟨by simp, by simp, by simp⟩
-  obtain ⟨memo, hm, hq⟩ := spec_ex hloop
+  obtain ⟨memo, hm, hq⟩ := Lemma.Proofs.spec_imp_exists hloop
   rw [hm]
   simp only [Std.bind_ok, spec_ok]
   exact ⟨trivial, by simp, hq.1, hq.2⟩
@@ -219,7 +215,7 @@ theorem tm_start (N : TypesNeeds) {rp : ir.program.Program} {P : Program} {e0 : 
     simp
     omega
   refine Spec'.mono (tm_scope_of N typer (alloc.vec.Vec.deref s.binders) hT hcnt
-    (by rw [deref_val]; exact hs.2) hΓ hroom) ?_
+    (by rw [Lemma.Proofs.deref_val]; exact hs.2) hΓ hroom) ?_
   rintro ⟨root, typer1⟩ ⟨hT1, hc1, hm1, hid⟩
   refine ⟨hT1, hc1, ?_, hid⟩
   intro x row hrow
@@ -240,7 +236,7 @@ theorem tm_least_type (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotati
       | none => ∀ T, ¬ Typed P Γ e T) := by
   obtain ⟨a, hfit, hasz⟩ := hsize
   have hp64 : Lemma.Ir.Platform64 := hI.2.2.2.2.1.1
-  have hbig : 2 ^ 34 ≤ Usize.max := by rw [tm_usize_max_64 hp64]; omega
+  have hbig : 2 ^ 34 ≤ Usize.max := by rw [Lemma.Link.Meas.dim_usize_max hp64]; omega
   have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen, hbig⟩
   obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen hbig
   unfold plan.typing.least_type
@@ -264,7 +260,7 @@ theorem tm_typed_as (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotation
     Spec' (plan.typing.typed_as rp s expr ty) (fun b => b = true ↔ Typed P Γ e T) := by
   obtain ⟨a, hfit, hasz⟩ := hsize
   have hp64 : Lemma.Ir.Platform64 := hI.2.2.2.2.1.1
-  have hbig : 2 ^ 34 ≤ Usize.max := by rw [tm_usize_max_64 hp64]; omega
+  have hbig : 2 ^ 34 ≤ Usize.max := by rw [Lemma.Link.Meas.dim_usize_max hp64]; omega
   have hctx : TMCtx e Γ.binders a := ⟨hfit, hasz, hblen, hbig⟩
   obtain ⟨typer, hnew, hso⟩ := tm_start Nd.types (rp := rp) (e0 := e) s hΓ hs hblen hbig
   unfold plan.typing.typed_as

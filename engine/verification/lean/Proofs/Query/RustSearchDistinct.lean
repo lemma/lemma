@@ -49,7 +49,7 @@ theorem distinct_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         have := Slice.len_val ps
         rw [← hlen]; scalar_tac
       obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpe, hpr⟩ := Lists.forall₂_getElem?_right hp hρ
+      obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hρ
       have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
         rw [List.take_add_one, hρ]; rfl
       have hel : (πs.take k.val).eraseDups.length ≤ k.val := by
@@ -58,7 +58,7 @@ theorem distinct_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         simp only [List.length_take] at this
         omega
       have hvl : v.val.length = (πs.take k.val).eraseDups.length := hs.1.length_eq
-      simp only [hlt, ↓reduceIte, Lists.slice_index_ok _ _ _ hpe, bind_ok]
+      simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpe, bind_ok]
       obtain ⟨⟨b, t1⟩, hins, hin, hnin⟩ := spec_imp_exists (seen_insert_spec hn hw hs hpr
         (alloc.vec.Vec.len v) (alloc.vec.Vec.len_val _) (by omega))
       simp only [hins, bind_ok, Std.uncurry_apply_pair]

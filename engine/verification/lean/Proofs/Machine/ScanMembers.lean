@@ -3,6 +3,7 @@ public import Proofs.Machine.ScanAbsorb
 public import Proofs.Machine.Intern
 public import Proofs.Machine.ScanSem
 public import Proofs.Steps.GivenAccess
+public import Proofs.CommonRust
 
 /-! `with_member_places`, the places of the members of an instance,
 each once, and the cells that they add to the heap. -/
@@ -18,14 +19,6 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 /-- The places of the members of an instance, as the Lean makes them. -/
 def memberPlacesS (J : Instance) (ms : List MemberDecl) : List Place :=
   ms.map fun m => ⟨J.frame m.label, m.expr⟩
-
-theorem scan_forall₂_get? {α β : Type} {R : α → β → Prop} {l1 : List α} {l2 : List β}
-    (h : List.Forall₂ R l1 l2) (i : Nat) (x : β) (hx : l2[i]? = some x) :
-    ∃ y, l1[i]? = some y ∧ R y x := by
-  have hl := List.Forall₂.length_eq h
-  obtain ⟨hi, rfl⟩ := List.getElem?_eq_some_iff.mp hx
-  have hi' : i < l1.length := by omega
-  exact ⟨l1[i], List.getElem?_eq_getElem hi', (List.forall₂_iff_get.mp h).2 i hi' hi⟩
 
 theorem scan_member_place_small {nodes : List ir.program.Node} (hI : GvInternAt nodes) {heap : eval.heap.Heap}
     {inst label expr : Usize} {J : Instance} {l : Nat} {e : Expr}

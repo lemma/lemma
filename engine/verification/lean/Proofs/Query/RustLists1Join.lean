@@ -46,7 +46,7 @@ theorem gathered_join_rep_spec (hw : WfHeap nodes heap) {g : eval.query.astep.Ga
   rw [hj, bind_ok, spec_ok]
   have hx := join_rule hA hB
   rw [← eqv_classical] at hx
-  exact ⟨C, ⟨hC, hg.2.1, rfl⟩, exact_same (aRep_same_symm hCs) hx, same_join_size hw hC _ hCs⟩
+  exact ⟨C, ⟨hC, hg.2.1, rfl⟩, exact_same (Lemma.Ir.ARep.Same.symm' hCs) hx, same_join_size hw hC _ hCs⟩
 
 theorem single_bool_exact (b : Bool) :
     Exact (Clo (· = Outcome.val (.bool b))) (.single (.bool b)) := by
@@ -129,16 +129,16 @@ theorem hits_loop_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     · have hlt' : k.val < m.val := by scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[k.val]? = some π := ⟨_, List.getElem?_eq_getElem (by omega)⟩
       obtain ⟨a, ha⟩ : ∃ a, As[k.val]? = some a := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨p, hpp, hpr⟩ := Lists.forall₂_getElem?_right hp hπ
-      obtain ⟨r, hrr, hrA⟩ := Lists.forall₂_getElem?_right hr ha
+      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
+      obtain ⟨r, hrr, hrA⟩ := Lemma.Link.forall₂_getElem?' hr ha
       have hx1 := hG.1
       have hw1 := hG.2.1
-      simp only [hlt, ↓reduceIte, slice_index_ok _ _ _ hpp, bind_ok]
+      simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpp, bind_ok]
       have hl1 := length_readsAdd rs (πs.take k.val)
       simp only [List.length_take] at hl1
       obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw1 hgC
-        ⟨Lists.frameMono hx1 hpr.1, hpr.2⟩ (by omega))
-      rw [hg2, bind_ok, vec_index_ok _ _ _ hrr, bind_ok]
+        ⟨Lemma.Link.HeapSpec.heapExtends_frame hx1 hpr.1, hpr.2⟩ (by omega))
+      rw [hg2, bind_ok, Lemma.Machine.scan_vec_index_ok _ _ _ hrr, bind_ok]
       have hrA1 := repRep_mono hx1 hrA
       obtain ⟨mb, hmb, hmbv⟩ := spec_imp_exists (may_bool_spec hrA1 b)
       rw [hmb, bind_ok]
@@ -201,7 +201,7 @@ theorem rep_join_exact (hw : WfHeap nodes heap) {r1 r2 : eval.query.table.Rep} {
   rintro r ⟨C, hC, hCs⟩
   have hx := join_rule hA hB
   rw [← eqv_classical] at hx
-  exact ⟨C, hC, exact_same (aRep_same_symm hCs) hx, same_join_size hw hC _ hCs⟩
+  exact ⟨C, hC, exact_same (Lemma.Ir.ARep.Same.symm' hCs) hx, same_join_size hw hC _ hCs⟩
 
 theorem violationRep_size (a : ARep) :
     (if a.isTop then topR else ARep.plain true AParts.empty).size = 0 := by
@@ -284,8 +284,8 @@ theorem flags_loop_spec {w : Late.World} (hw : WfHeap nodes heap)
         obtain ⟨ρ, hρ⟩ : ∃ ρ, sc[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hks⟩
         have hρm : ρ ∈ sc := List.mem_of_getElem? hρ
         have hmap : (sc.map fun ρ => (R ρ).rep)[k.val]? = some (R ρ).rep := by simp [hρ]
-        obtain ⟨r, hrr, hrA⟩ := Lists.forall₂_getElem?_right hr hmap
-        simp only [↓reduceIte, hlt, vec_index_ok _ _ _ hrr, bind_ok]
+        obtain ⟨r, hrr, hrA⟩ := Lemma.Link.forall₂_getElem?' hr hmap
+        simp only [↓reduceIte, hlt, Lemma.Machine.scan_vec_index_ok _ _ _ hrr, bind_ok]
         obtain ⟨e1, he1, he1v⟩ := spec_imp_exists (may_not_spec hrA b)
         rw [he1, bind_ok]
         obtain ⟨v1, hv1, hv1v⟩ : ∃ v1, (if v = true then eval.query.astep.lists.may_other_value heap b r

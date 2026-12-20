@@ -153,10 +153,6 @@ theorem thunkRep_fun' {nodes : List ir.program.Node} {heap : eval.heap.Heap} (i 
     (ha : ThunkRep nodes heap i a) (hb : ThunkRep nodes heap i b) : a = b :=
   Lists.thunkFun ha _ hb
 
-theorem placeAt_fun {ps : List Place} (i : Nat) (a b : Place) (ha : ps[i]? = some a)
-    (hb : ps[i]? = some b) : a = b := by
-  rw [ha] at hb; exact Option.some.inj hb
-
 /-! ## Parts -/
 
 /-- `Parts::empty`: no value. -/

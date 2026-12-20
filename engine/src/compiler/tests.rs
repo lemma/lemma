@@ -30,7 +30,7 @@ fn artifact(text: &str) -> Result<Artifact, Error> {
             name: "annual_return",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
 }
 fn load(a: Artifact) -> ExecutionPlan {
@@ -259,7 +259,7 @@ rule current_due: current_tax.due";
                 name: "annual_return",
                 instant: 63_839_664_000_000_000,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("selected versions"),
     );
@@ -280,7 +280,7 @@ fn qualified_import_resolves_the_selected_repository() {
                 name: "annual_return",
                 instant: 0,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("qualified tax"),
     );
@@ -697,7 +697,7 @@ fn selected_version_is_inclusive_and_missing_versions_are_errors() {
                 name: "annual_return",
                 instant,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
     };
     assert!(matches!(select(0), Err(Error::Source { .. })));
@@ -910,7 +910,7 @@ fn history_plan(text: &str, rule: &str) -> ExecutionPlan {
             shared: &["children", "mortgage"],
             consumer: None,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("history");
     load_saved(&artifact.into_bytes().expect("save history"))
@@ -1115,8 +1115,8 @@ fn an_authored_consumer_sums_clipped_periods() {
             ..selection
         }),
     };
-    let a =
-        compile_history("year.lemma", &source, h, &ResourceLimits::default()).expect("consumer");
+    let a = compile_history("year.lemma", &source, h, &ResourceLimits::representation())
+        .expect("consumer");
     let p = load_saved(&a.into_bytes().expect("save"));
     let mut answer = p
         .evaluate(eligibility(&p, Some(true), true))
@@ -1227,7 +1227,7 @@ rule rates: prior.rate + current_tax.rate";
             name: "annual_return",
             instant: date(2026, 7),
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("local now");
     let p = load_saved(&a.into_bytes().expect("save"));
@@ -1401,7 +1401,7 @@ rule tax: tariff.amount";
         shared: &[],
         consumer: None,
     };
-    let a = compile_history("return.lemma", source, h, &ResourceLimits::default())
+    let a = compile_history("return.lemma", source, h, &ResourceLimits::representation())
         .expect("dynamic pin");
     let p = load_saved(&a.into_bytes().expect("save"));
     let mut answer = p.evaluate(Input::default()).expect("history");
@@ -1624,11 +1624,11 @@ fn specialization_respects_the_hosts_expansion_limits() {
     for limits in [
         ResourceLimits {
             max_dag_specs: 2,
-            ..ResourceLimits::default()
+            ..ResourceLimits::representation()
         },
         ResourceLimits {
             max_normalized_expression_nodes: 1,
-            ..ResourceLimits::default()
+            ..ResourceLimits::representation()
         },
     ] {
         let result = compile(
@@ -1900,7 +1900,7 @@ rule tax: tariff.rate";
         "tariffs.lemma",
         source,
         selection,
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("January");
     let p = load_saved(&a.into_bytes().expect("save"));
@@ -2000,7 +2000,7 @@ fn one_plan_computes_independent_histories_for_each_requested_rule() {
         &source,
         history,
         &additional,
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("two histories");
     let bytes = a.into_bytes().expect("save");
@@ -2769,7 +2769,7 @@ rule interest: periods -> sum (36500 * version.annual_rate * ((upper(period) - l
                     ..selection
                 }),
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
     };
     let p = load_saved(&build(source).expect("loan").into_bytes().expect("save"));
@@ -2819,7 +2819,7 @@ rule tax: tariff.due";
                 shared: &["filed", "eligible"],
                 consumer: None,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("history")
         .into_bytes()
@@ -2882,7 +2882,7 @@ rule net: fee_total - fee_total * total";
             periods: "fees",
             total: "fee_total",
         }],
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("histories");
     let p = load_saved(&artifact.into_bytes().expect("save"));
@@ -2970,7 +2970,7 @@ rule payroll: staff -> sum premium";
                 shared: &[],
                 consumer: None,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("history")
         .into_bytes()
@@ -3502,7 +3502,7 @@ rule payroll: staff -> sum premium";
                 shared: &[],
                 consumer: None,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("row history")
         .into_bytes()
@@ -4226,7 +4226,7 @@ fn direct_plan_checks_the_source_and_preserves_explanations() {
                 name: "annual_return",
                 instant: 0,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
     };
     let plan = build(RETURN).expect("direct plan");

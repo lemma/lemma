@@ -124,16 +124,6 @@ theorem growth_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {e
   rw [← hv] at hg
   exact ⟨hd.mono (by omega), hg.1, hg.2⟩
 
-theorem growth_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} (ha : LimbsWithin 1024 a)
-    (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) :
-    math.approximate.growth a b e ⦃ r => LimbsWithin 3000 r ∧
-      Real.log 2 * Natural.value r ≤
-        magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ∧
-      magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
-        Natural.value r + 1 ⦄ :=
-  @growth_spec_monitored plain a b e ha hb h0 h he
-
 /-! ### The exponent as a fraction -/
 
 theorem product_near {B P y l : ℝ} {L X T p q : ℕ} (hB : 1 ≤ B) (hy : y = (p : ℝ) / q)
@@ -199,15 +189,6 @@ theorem exponent_of_spec_monitored (watch : Monitor) {a b : math.naturals.Natura
       rfl
     rw [hv, ← abs_of_pos hpos, ← abs_mul, abs_of_pos hpos, mul_sub, mul_div_cancel₀ _ hpos.ne']
     exact hnear
-
-theorem exponent_of_spec {a b : math.naturals.Natural} {e : math.rationals.Parts} {size : Usize} {w : ℕ}
-    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e) (hw : w < 2 ^ 15)
-    (hs : size.val = (3 * w + 3) / 64 + 1)
-    (ht : magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤ w + 1) :
-    math.approximate.exponent_of a b e size ⦃ x => Exponent x size w
-      (magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b)) ⦄ :=
-  @exponent_of_spec_monitored plain a b e size w ha hb h0 h he hw hs ht
 
 /-! ### Powers that are not rational -/
 
@@ -282,20 +263,6 @@ theorem power_above_spec_monitored (watch : Monitor) {s inv : Bool} {a b : math.
       have h3 := Real.log_two_gt_d9
       exact mul_le_mul_of_nonneg_left h2 (by linarith)
 
-theorem power_above_spec {s inv : Bool} {a b : math.naturals.Natural} {e : math.rationals.Parts} {t : ℝ}
-    (ha : LimbsWithin 1024 a) (hb : LimbsWithin 1024 b) (h0 : 0 < Natural.value b)
-    (h : Natural.value b ≤ Natural.value a) (he : Parts.Operand e)
-    (ht : t = magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b))
-    {g : ℝ} (hg : g = if inv then Real.exp (-t) else Real.exp t) (hi : Irrational g) :
-    math.approximate.power_above s inv a b e ⦃ r => Approximates (if s then -g else g) r ⦄ :=
-  @power_above_spec_monitored plain s inv a b e t ha hb h0 h he ht g hg hi
-
-theorem value_sign {y : math.rationals.Parts} (hy : Parts.Operand y) (p : ℕ)
-    (hp : Natural.value y.numerator = p) : (Parts.value y).num =
-      if y.negative then -(p : ℤ) else (p : ℤ) := by
-  rw [← hp]
-  exact hy.wf.num
-
 /-- The real power of a base other than zero from that of its distance to zero. -/
 theorem realPower_signed {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y) :
     realPower (Parts.value x) (Parts.value y) =
@@ -369,13 +336,6 @@ theorem irrational_power_spec_monitored (watch : Monitor) {x y : math.rationals.
       if y.negative then Real.exp (-(magnitude y * Real.log (magnitude x)))
       else Real.exp (magnitude y * Real.log (magnitude x))
     cases y.negative <;> simp [mul_comm]
-
-theorem irrational_power_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
-    (hx0 : Parts.value x ≠ 0)
-    (hi : Irrational (magnitude x ^ (Parts.value y : ℝ))) :
-    math.approximate.irrational_power x y ⦃ r =>
-      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
-  @irrational_power_spec_monitored plain x y hx hy hx0 hi
 
 /-! ### Powers of exact roots -/
 
@@ -465,14 +425,6 @@ theorem power_of_root_spec_monitored (watch : Monitor) {x y : math.rationals.Par
         exact fun ho => h (hodd.mp ho)
       rw [heven.neg_zpow]
 
-theorem power_of_root_spec {x y : math.rationals.Parts} {n d : math.naturals.Natural} (hx : Parts.Operand x)
-    (hy : Parts.Operand y) (hx0 : Parts.value x ≠ 0) (hn : Natural.Wf n) (hd : Natural.Wf d)
-    (hnv : Natural.value n ^ Natural.value y.denominator = Natural.value x.numerator)
-    (hdv : Natural.value d ^ Natural.value y.denominator = Natural.value x.denominator) :
-    math.approximate.power_of_root n d x y ⦃ r =>
-      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
-  @power_of_root_spec_monitored plain x y n d hx hy hx0 hn hd hnv hdv
-
 theorem power_of_nonzero_spec_monitored (watch : Monitor) {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
     (hx0 : Parts.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
     Watch.approximate.power_of_nonzero watch x y ⦃ r =>
@@ -506,12 +458,6 @@ theorem power_of_nonzero_spec_monitored (watch : Monitor) {x y : math.rationals.
     cases d with
     | none => exact irrational_power_spec_monitored watch hx hy hx0 (hirr fun h => hd h.2)
     | some d => exact power_of_root_spec_monitored watch hx hy hx0 hn.1 hd.1 hn.2 hd.2
-
-theorem power_of_nonzero_spec {x y : math.rationals.Parts} (hx : Parts.Operand x) (hy : Parts.Operand y)
-    (hx0 : Parts.value x ≠ 0) (hq : 2 ≤ Natural.value y.denominator) :
-    math.approximate.power_of_nonzero x y ⦃ r =>
-      Approximates (realPower (Parts.value x) (Parts.value y)) r ⦄ :=
-  @power_of_nonzero_spec_monitored plain x y hx hy hx0 hq
 
 /-! ### The power -/
 
@@ -552,10 +498,6 @@ theorem is_half_spec_monitored (watch : Monitor) {y : math.rationals.Parts} (hy 
       rw [Parts.value, h, signed_false, hd, hn, htv]
       norm_num
     · simp
-
-theorem is_half_spec {y : math.rationals.Parts} (hy : Parts.Operand y) :
-    math.approximate.is_half y ⦃ r => r = true → Parts.value y = 1 / 2 ⦄ :=
-  @is_half_spec_monitored plain y hy
 
 /-- What a power is: a division by zero for zero to an exponent below zero, outside the domain for
 an even root of a number below zero, and the real power otherwise. -/

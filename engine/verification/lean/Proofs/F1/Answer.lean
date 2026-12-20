@@ -3,11 +3,11 @@ public import Proofs.TypeSound.Main5
 public import Proofs.Cover.Main
 public import Proofs.Determinism
 public import Specification.Link.Steps
+public import Proofs.CommonRust
 
 /-! What an answer of a planned program says of the places that a rule reads: the
 values of an answer have dimensions within the bound (type soundness), and the outcome of a place
-that two answers share is the same (determinism). `Proofs.Machine.TypedFacts` has the first fact
-(`dimBounded_answer`); it is proven there with the machine, which these rules do not import. -/
+that two answers share is the same (determinism). -/
 
 @[expose] public section
 
@@ -101,23 +101,6 @@ theorem f1_dimBounded_answer {c : Ctx} {A : Annotations} (hS : Setup c A)
     exact f1_dimBounded_of_valty hv hw
 
 
-theorem ofEntries_mem {es : List Entry} {r : Place} {o : Outcome}
-    (h : Memo.ofEntries es r = some o) : ∃ e ∈ es, e.place = r ∧ e.outcome = o := by
-  unfold Memo.ofEntries at h
-  cases hf : es.find? (fun e => decide (e.place = r)) with
-  | none => simp [hf] at h
-  | some e =>
-    simp only [hf, Option.map_some, Option.some.injEq] at h
-    exact ⟨e, List.mem_of_find?_eq_some hf, by simpa using List.find?_some hf, h⟩
-
-/-- Two answers give a place that both have the same outcome. -/
-theorem outcome_agree {c : Ctx} (hdet : Determinism c) {es es' : List Entry} (hA : IsAnswer c es)
-    (hA' : IsAnswer c es') {r : Place} {o o' : Outcome} (h : Memo.ofEntries es r = some o)
-    (h' : Memo.ofEntries es' r = some o') : o = o' := by
-  obtain ⟨e, he, hp, rfl⟩ := ofEntries_mem h
-  obtain ⟨e', he', hp', rfl⟩ := ofEntries_mem h'
-  exact (hdet es es' hA hA' e he e' he' (hp.trans hp'.symm)).1
-
 /-- What an answer and the first `i` entries of another read from places they share is the same. -/
 theorem gets_agree {c : Ctx} (hdet : Determinism c) {es E : List Entry} {i : Nat}
     (hA : IsAnswer c es) (hE : IsAnswer c E) :
@@ -125,8 +108,8 @@ theorem gets_agree {c : Ctx} (hdet : Determinism c) {es E : List Entry} {i : Nat
       Gets (Memo.ofEntries (E.take i)) ps os → os' = os
   | _, _, _, .nil, .nil => rfl
   | _, _, _, .cons h1 r1, .cons h2 r2 => by
-    obtain ⟨e1, he1, hp1, rfl⟩ := ofEntries_mem h1
-    obtain ⟨e2, he2, hp2, rfl⟩ := ofEntries_mem h2
+    obtain ⟨e1, he1, hp1, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists h1
+    obtain ⟨e2, he2, hp2, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists h2
     have := (hdet es E hA hE e1 he1 e2 (List.mem_of_mem_take he2) (hp1.trans hp2.symm)).1
     rw [this, gets_agree hdet hA hE r1 r2]
 
@@ -138,7 +121,7 @@ theorem gets_bounded {E : List Entry} {i : Nat} (hb : ∀ e ∈ E, e.outcome.Dim
   | _, _, .cons h r => by
     intro o ho
     rcases List.mem_cons.mp ho with rfl | ho
-    · obtain ⟨e, he, _, rfl⟩ := ofEntries_mem h
+    · obtain ⟨e, he, _, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists h
       exact hb e (List.mem_of_mem_take he)
     · exact gets_bounded hb r o ho
 

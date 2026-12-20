@@ -826,8 +826,8 @@ mod tests {
     use crate::compiler::parsing::ast::{
         AsLemmaSource, BooleanValue, DateTimeValue, TimeValue, TimezoneValue, Value,
     };
-    use rust_decimal::prelude::FromStr;
-    use rust_decimal::Decimal;
+    use crate::compiler::DecimalNumber;
+    use std::str::FromStr;
 
     /// Helper: format a Value as canonical Lemma source via AsLemmaSource.
     fn fmt_value(v: &Value) -> String {
@@ -848,13 +848,13 @@ mod tests {
 
     #[test]
     fn test_format_value_number() {
-        let v = Value::Number(Decimal::from_str("42.50").unwrap());
+        let v = Value::Number(DecimalNumber::from_str("42.50").unwrap());
         assert_eq!(fmt_value(&v), "42.50");
     }
 
     #[test]
     fn test_format_value_number_integer() {
-        let v = Value::Number(Decimal::from_str("100.00").unwrap());
+        let v = Value::Number(DecimalNumber::from_str("100.00").unwrap());
         assert_eq!(fmt_value(&v), "100");
     }
 
@@ -867,38 +867,44 @@ mod tests {
 
     #[test]
     fn test_format_value_measure() {
-        let v = Value::NumberWithUnit(Decimal::from_str("99.50").unwrap(), "eur".to_string());
+        let v = Value::NumberWithUnit(DecimalNumber::from_str("99.50").unwrap(), "eur".to_string());
         assert_eq!(fmt_value(&v), "99.50 eur");
     }
 
     #[test]
     fn test_format_value_duration_as_measure() {
-        let v = Value::NumberWithUnit(Decimal::from(40), "hour".to_string());
+        let v = Value::NumberWithUnit(DecimalNumber::from(40), "hour".to_string());
         assert_eq!(fmt_value(&v), "40 hour");
     }
 
     #[test]
     fn test_format_value_calendar() {
-        let v = Value::NumberWithUnit(Decimal::from(6), "month".to_string());
+        let v = Value::NumberWithUnit(DecimalNumber::from(6), "month".to_string());
         assert_eq!(fmt_value(&v), "6 month");
     }
 
     #[test]
     fn test_format_value_ratio_percent() {
-        let v = Value::NumberWithUnit(Decimal::from_str("10").unwrap(), "percent".to_string());
+        let v = Value::NumberWithUnit(
+            DecimalNumber::from_str("10").unwrap(),
+            "percent".to_string(),
+        );
         assert_eq!(fmt_value(&v), "10%");
     }
 
     #[test]
     fn test_format_value_ratio_permille() {
-        let v = Value::NumberWithUnit(Decimal::from_str("5").unwrap(), "permille".to_string());
+        let v = Value::NumberWithUnit(
+            DecimalNumber::from_str("5").unwrap(),
+            "permille".to_string(),
+        );
         assert_eq!(fmt_value(&v), "5%%");
     }
 
     #[test]
     fn test_format_value_number_with_unit_named() {
         let v = Value::NumberWithUnit(
-            Decimal::from_str("500").unwrap(),
+            DecimalNumber::from_str("500").unwrap(),
             "basis_points".to_string(),
         );
         assert_eq!(fmt_value(&v), "500 basis_points");

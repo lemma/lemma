@@ -82,7 +82,7 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     simp only [enc, ir.program.Node.Project.injEq] at h2
     obtain ⟨rfl, rfl, rfl, rfl⟩ := h2
     rw [hp e0 (by simp [Expr.parts]) _ he, (hl'.1.symm.trans (uz_val hnm.1)),
-      setRep_fun hs (setRep_enc hnm.2.1 hc.1), tyRep_fun ht (tyRep_enc hnm.2.2 hc.2 hw)]
+      Lemma.Link.TMFun.setRep_fun hs (setRep_enc hnm.2.1 hc.1), Lemma.Link.TMFun.tyRep_fun ht (tyRep_enc hnm.2.2 hc.2 hw)]
   | apply h hd hn' ha =>
     have h2 := key _ h
     cases e <;> try (simp [enc] at h2; done)
@@ -167,7 +167,7 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     obtain ⟨rfl, rfl, rfl⟩ := h2
     have hlen : bs.length ≤ Usize.max := by simp [Expr.parts] at hl; omega
     rw [vecOf_val_le (by simpa using hlen)] at hb
-    rw [hp d (by simp [Expr.parts]) _ hd, tyRep_fun ht (tyRep_enc hnm hc hw),
+    rw [hp d (by simp [Expr.parts]) _ hd, Lemma.Link.TMFun.tyRep_fun ht (tyRep_enc hnm hc hw),
       branchesRep_fun nodes f (fun b hb' =>
         ⟨hp b.1 (by simp [Expr.parts]; exact Or.inr ⟨b.1, b.2, hb', Or.inl rfl⟩),
           hp b.2 (by simp [Expr.parts]; exact Or.inr ⟨b.1, b.2, hb', Or.inr rfl⟩)⟩) hb]
@@ -179,7 +179,7 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     obtain ⟨rfl, rfl, rfl⟩ := h2
     have hlen : es.length ≤ Usize.max := by simpa [Expr.parts] using hl
     rw [ids_vecOf f hlen] at he
-    rw [(hg'.1.symm.trans (uz_val hnm.1)), tyRep_fun ht (tyRep_enc hnm.2 hc hw),
+    rw [(hg'.1.symm.trans (uz_val hnm.1)), Lemma.Link.TMFun.tyRep_fun ht (tyRep_enc hnm.2 hc hw),
       exprList_fun nodes f (by simpa [Expr.parts] using hp) he]
   | list h he ht =>
     have h2 := key _ h
@@ -189,7 +189,7 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     obtain ⟨rfl, rfl⟩ := h2
     have hlen : es.length ≤ Usize.max := by simpa [Expr.parts] using hl
     rw [ids_vecOf f hlen] at he
-    rw [elemRep_fun ht (elemRep_enc hnm hc hw), exprList_fun nodes f (by simpa [Expr.parts] using hp) he]
+    rw [Lemma.Link.TMFun.elemRep_fun ht (elemRep_enc hnm hc hw), exprList_fun nodes f (by simpa [Expr.parts] using hp) he]
   | append h hx hy =>
     have h2 := key _ h
     cases e <;> try (simp [enc] at h2; done)
@@ -246,7 +246,7 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     simp only [enc, ir.program.Node.Sum.injEq] at h2
     obtain ⟨rfl, rfl, rfl⟩ := h2
     rw [hp a (by simp [Expr.parts]) _ hx, hp b (by simp [Expr.parts]) _ hy,
-      elemRep_fun ht (elemRep_enc hnm hc hw)]
+      Lemma.Link.TMFun.elemRep_fun ht (elemRep_enc hnm hc hw)]
   | product h hx hy =>
     have h2 := key _ h
     cases e <;> try (simp [enc] at h2; done)

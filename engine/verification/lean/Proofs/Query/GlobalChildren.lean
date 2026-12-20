@@ -63,7 +63,7 @@ theorem kids_append {S0 : Place → Prop} {C C' : Instance → Place → Prop}
     · obtain ⟨J, ρ, h1, h2⟩ := h.1 x hx
       exact ⟨J, ρ, Or.inl h1, h2⟩
     · obtain ⟨k, hk⟩ := List.getElem?_of_mem hx
-      obtain ⟨a, ha, hs⟩ := Lists.forall₂_getElem?_left hy hk
+      obtain ⟨a, ha, hs⟩ := Lemma.Ir.forall₂_getElem? hy hk
       obtain ⟨J, ρ, h1, h2, h3⟩ := h'.1 a (List.mem_of_getElem? ha)
       exact ⟨J, ρ, Or.inr h1, by rw [hs.1]; exact h2, hs.2.congr fun σ => (h3.reads σ).symm⟩
   · rintro J ρ (hC | hC)
@@ -71,7 +71,7 @@ theorem kids_append {S0 : Place → Prop} {C C' : Instance → Place → Prop}
       exact ⟨x, List.mem_append_left _ hx, h1⟩
     · obtain ⟨a, ha, h1⟩ := h'.2 J ρ hC
       obtain ⟨k, hk⟩ := List.getElem?_of_mem ha
-      obtain ⟨y, hy', hs⟩ := Lists.forall₂_getElem?_right hy hk
+      obtain ⟨y, hy', hs⟩ := Lemma.Link.forall₂_getElem?' hy hk
       exact ⟨y, List.mem_append_right _ (List.mem_of_getElem? hy'), by rw [hs.1]; exact h1⟩
 
 /-! ## The edges -/
@@ -373,7 +373,7 @@ theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Representable)
             rfl
           | Ok _ =>
           simp only [bind_ok]
-          have hol1 : out.val.length ≤ Usize.max / 8 := by simpa using hr1
+          have hol1 : out.val.length ≤ heapRoom := by simpa using hr1
           have hk2 : NatRep k2 k2.val := by
             obtain ⟨f, he, -⟩ := hE
             rcases he with ⟨n', la, args, h, h2⟩ | ⟨_, _, _, h, -⟩
@@ -471,7 +471,7 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ lab,
           RowsAt c d l I.definition D mi.val lab ∧
           RowChild (c.widening c.ann) P I lab none J ρ) t.val ∧
-        t.val.length ≤ Usize.max / 8 + 1 ⦄ := by
+        t.val.length ≤ heapRoom + 1 ⦄ := by
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
   have hag := (A.env (stage_wide hS)).agree
   unfold eval.query.world.World.global_rows
@@ -500,7 +500,7 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ lab,
           RowsAt c d l I.definition D mi.val lab ∧
           RowChild (c.widening c.ann) P I lab none J ρ) t.val ∧
-        t.val.length ≤ Usize.max / 8 + 1 ⦄ := by
+        t.val.length ≤ heapRoom + 1 ⦄ := by
     intro hno
     unfold eval.query.world.World.first_rows
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
@@ -669,7 +669,7 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Representable)
         rfl
       | Ok _ =>
       simp only [bind_ok]
-      have hol1 : out.val.length ≤ Usize.max / 8 := by simpa using hr1
+      have hol1 : out.val.length ≤ heapRoom := by simpa using hr1
       refine spec_bind (global_rows_spec hS hrep A1 hr0.1 hnl hi
         (heapExtends_instance M.step.heap hI) hD (by omega) hL hm1) ?_
       rintro ⟨r, W2, heap2, mine2⟩ hq

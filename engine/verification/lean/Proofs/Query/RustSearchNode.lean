@@ -117,12 +117,13 @@ theorem table_rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry}
     (hm : MemoEntriesRep ctx.program.exprs.nodes.val heap memo es)
     (hdup : (es.map (·.place)).Nodup) {p : eval.outcome.Place} {π : Place}
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π) :
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
+    (hparts : π.expr.parts.length ≤ stepRoom) :
     eval.query.table.rule_room ctx heap memo p ⦃ r => match r with
       | .Ok _ => RuleRoomOk es π heap
       | .Err h => h = .Stop .Index ⦄ := by
   unfold eval.query.table.rule_room
-  refine spec_bind (rule_room_spec hn hw hm hdup hp) ?_
+  refine spec_bind (rule_room_spec hn hw hm hdup hp hparts) ?_
   intro r hr
   cases r with
   | Ok u => simpa only [spec_ok] using hr
@@ -197,17 +198,17 @@ theorem nodeResult_of_body {L : LoopEnv} {look : eval.query.astep.Look} {place :
     (hME : MemoEntriesRep L.nodes heap memo (nodeEntries L.fixedL fs))
     (hnd : ((nodeEntries L.fixedL fs).map (·.place)).Nodup)
     (hTot : ∃ M' rs o, ExtOf (nodeEntries L.fixedL fs) M' ∧ Step L.c M' π rs o ∧ o.DimBounded)
-    (hcs : CellsSmall heap)
+    (hcs : CellsSmall heap) (hparts : π.expr.parts.length ≤ stepRoom)
     (hBody : RuleRoomOk (nodeEntries L.fixedL fs) π heap →
       Lists.StepBody L.nodes L.c (nodeEntries L.fixedL fs) π (nodeRun look heap memo place) heap ∧
       TS.SideCost L.c (Memo.ofEntries (nodeEntries L.fixedL fs)) π) :
     NodeResult L look place fs heap memo := by
   unfold NodeResult
-  obtain ⟨n, hn⟩ := exprRep_node hp.2
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hp.2
   rw [← hnodes] at hn
   rw [concrete_step_eq hn]
   have hRS := table_rule_room_spec (ctx := look.ctx) (by rw [hnodes]; exact hwe)
-    (by rw [hnodes]; exact hw) (by rw [hnodes]; exact hME) hnd (by rw [hnodes]; exact hp)
+    (by rw [hnodes]; exact hw) (by rw [hnodes]; exact hME) hnd (by rw [hnodes]; exact hp) hparts
   obtain ⟨r, hr, hrp⟩ := spec_imp_exists hRS
   rw [hr, bind_ok]
   cases r with
@@ -232,14 +233,14 @@ theorem nodeResult_of_body {L : LoopEnv} {look : eval.query.astep.Look} {place :
       Kept L.nodes heap heap' →
       (match s with
         | .Done rs o => ∃ rs' o', DoneRep L.nodes heap' rs o rs' o' ∧
-            L.S es = .done rs' o' ∧ rs'.dedup.length ≤ Usize.max / 64
+            L.S es = .done rs' o' ∧ rs'.dedup.length ≤ stepRoom
         | .Need q _ => ∃ πq, PlaceRep L.nodes heap' q πq ∧ L.S es = .need πq ∧
             Memo.ofEntries es πq = none) →
       ∃ r heap', nodeRoomed look heap memo place = .ok (r, heap') ∧ Kept L.nodes heap heap' ∧
         match r with
         | .Err h => h = eval.query.table.Halt.Stop .Index
         | .Ok (.Done rs o) => Fit heap' 0 ∧ ∃ rs' o', DoneRep L.nodes heap' rs o rs' o' ∧
-            L.S es = .done rs' o' ∧ rs'.dedup.length ≤ Usize.max / 64
+            L.S es = .done rs' o' ∧ rs'.dedup.length ≤ stepRoom
         | .Ok (.Need q _) => Fit heap' 0 ∧ ∃ πq, PlaceRep L.nodes heap' q πq ∧
             L.S es = .need πq ∧ Memo.ofEntries es πq = none := by
     intro s heap' hrun hk hs
@@ -287,15 +288,15 @@ theorem nodeRun_of_need {look : eval.query.astep.Look} {heap heap1 : eval.heap.H
     (∃ u, eval.query.table.rule_room look.ctx heap memo place = .ok (.Ok u)) ∧
       nodeRun look heap memo place = .ok (.Need q k, heap1) := by
   rw [concrete_step_eq hn] at h
-  obtain ⟨r, hr, h⟩ := Cursor.cursor_bind_ok h
+  obtain ⟨r, hr, h⟩ := Lemma.Link.s1_bind_ok_inv h
   cases r with
   | Err e => simp at h
   | Ok u =>
     refine ⟨⟨u, hr⟩, ?_⟩
     unfold nodeRoomed roomed at h
-    obtain ⟨⟨s, h1⟩, hs, h⟩ := Cursor.cursor_bind_ok h
+    obtain ⟨⟨s, h1⟩, hs, h⟩ := Lemma.Link.s1_bind_ok_inv h
     simp only [uncurry_apply_pair] at h
-    obtain ⟨r1, -, h⟩ := Cursor.cursor_bind_ok h
+    obtain ⟨r1, -, h⟩ := Lemma.Link.s1_bind_ok_inv h
     cases r1 with
     | Err e => simp at h
     | Ok v =>

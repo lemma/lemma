@@ -6,6 +6,7 @@ public import Proofs.Math.LinkExact
 public import Proofs.Steps.GivenCells
 public import Proofs.Steps.GivenAccess
 public import Proofs.Encode.Exprs
+public import Proofs.CommonRust
 
 /-! `num_of`, `size_out`, `size_place` and `size_places` of `engine/src/core/eval/units.rs`
 (`Ir.numOf`, `Ir.sizeOut`, `Ir.sizePlaces`). -/
@@ -111,14 +112,6 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     simp only [sizeOut, spec_ok]
     exact ⟨(Lists.Grew.refl hwf).mono (by omega), .violation hne hss⟩
 
-/-- The place of the size of a unit is one of the nodes of the table. -/
-theorem size_of_expr_spec {ctx : eval.context.Ctx}
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
-    {m u : Usize} {ml ul : Nat} (hm : NatRep m ml) (hu : NatRep u ul)
-    (hex : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf ml ul)) :
-    eval.context.Ctx.size_of_expr ctx m u ⦃ i => ExprRep ctx.program.exprs.nodes.val i.val (.sizeOf ml ul) ⦄ :=
-  TableSpec.size_of_expr_rep hT hm hu hex
-
 /-- The place that the Lean reads for the size of a unit in the instance that an outcome is. -/
 def sizePlaceOf (n : Nat × Nat) (o : Outcome) : Option Place :=
   match o with
@@ -177,7 +170,7 @@ theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         simp only [bind_ok]
         have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap1 1 :=
           ⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩
-        have hex' := size_of_expr_spec hT hn.1 hn.2 hex
+        have hex' := Lemma.Link.TableSpec.size_of_expr_rep hT hn.1 hn.2 hex
         step with hex' as ⟨e, he⟩
         simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
         exact ⟨hg, hrep, he⟩
@@ -198,10 +191,6 @@ theorem sizePlaces_prefix (nl : List (Nat × Nat)) (os : List Outcome) (i : Nat)
   rw [List.take_add_one, List.getElem?_eq_getElem hi, List.filterMap_append]
   generalize (nl.zip os)[i] = e
   cases h : sizePlaceOf e.1 e.2 <;> simp [h]
-
-theorem f1_forall₂_snoc {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} {a : α} {b : β}
-    (h : List.Forall₂ R l m) (hab : R a b) : List.Forall₂ R (l ++ [a]) (m ++ [b]) :=
-  forall₂_snoc' h hab
 
 /-- The loop of `size_places`. -/
 theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
@@ -251,7 +240,7 @@ theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       simp only [ixn, ixo, bind_ok]
       have hroomj : h.cells.val.length + 2 ≤ Usize.max := by
         have := hg.2.2.1; omega
-      have hro' := Lists.outcomeMono hg.1 hro
+      have hro' := Lemma.Link.HeapSpec.heapExtends_outcome hg.1 hro
       have hexj := hex nlj (List.mem_of_getElem? hnlj)
       have hexj' : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nlj.1 nlj.2) := hexj
       step with size_place_spec hg.2.1 hT hroomj hrn hexj' hro' as ⟨o1, h1, hg1, hrep1⟩
@@ -293,7 +282,7 @@ theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
           · rw [hj1v]; exact hg.trans hg1
           · rw [hj1v, hpre, hso, hpl1]
             simp only [Option.toList_some]
-            exact f1_forall₂_snoc (Lists.placesMono hg1.1 hpl) hrep1
+            exact Lemma.Ir.AbsStep.f2_append_one (Lists.placesMono hg1.1 hpl) hrep1
     · have hjv : j.val = (nl.zip os').length := by omega
       by_cases hjn : j < Slice.len names
       · have hjo : ¬ j < Slice.len os := by scalar_tac

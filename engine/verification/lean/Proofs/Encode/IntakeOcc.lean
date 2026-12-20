@@ -1,5 +1,7 @@
 module
 public import Specification.Ir.Evidence
+public import Proofs.Common
+public import Proofs.ApplicationFirst
 
 /-! The occurrences of an expression that no list operator's body holds are the expressions
 reachable from it through its parts, without entering a body (`OutReach`), for evidence that has
@@ -9,26 +11,6 @@ the shape of the expression. -/
 
 namespace Lemma.Ir
 
-theorem parts_sizeOf_lt (e p : Expr) (h : p ∈ e.parts) : sizeOf p < sizeOf e := by
-  cases e <;> simp [Expr.parts] at h
-  all_goals first
-    | (subst h; (first | (simp; done) | (simp; omega)))
-    | (rcases h with (h | h) <;> (subst h; (first | (simp; done) | (simp; omega))))
-    | (have := List.sizeOf_lt_of_mem h; (first | (simp; done) | (simp; omega)))
-    | (obtain ⟨a, ha⟩ := h; have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega)
-    | (obtain ⟨a, b, c, ha⟩ := h; have := List.sizeOf_lt_of_mem ha; simp at this ⊢; omega)
-    | (rcases h with (h | h)
-       · subst h; (first | (simp; done) | (simp; omega))
-       · have := List.sizeOf_lt_of_mem h; (first | (simp; done) | (simp; omega)))
-    | (rcases h with (h | ⟨a, b, hab, (h | h)⟩)
-       · subst h; (first | (simp; done) | (simp; omega))
-       · subst h; have := List.sizeOf_lt_of_mem hab; simp at this ⊢; omega
-       · subst h; have := List.sizeOf_lt_of_mem hab; simp at this ⊢; omega)
-
-/-- A list operator with a body has its operand and its body as parts. -/
-theorem Expr.bodyOp_parts {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
-  cases e <;> simp [Expr.bodyOp?] at h <;> (obtain ⟨rfl, rfl⟩ := h; simp [Expr.parts])
-
 /-- The expressions reachable from an expression through its parts, without entering the body of
 a list operator. -/
 inductive OutReach : Expr → Expr → Prop where
@@ -36,32 +18,6 @@ inductive OutReach : Expr → Expr → Prop where
   | part {e p x : Expr} (hn : e.bodyOp? = none) (hp : p ∈ e.parts) (h : OutReach p x) :
       OutReach e x
   | operand {e l b x : Expr} (hb : e.bodyOp? = some (l, b)) (h : OutReach l x) : OutReach e x
-
-theorem children_flag {b : Bool} {a : Ann} {e : Expr} {c : Expr × Ann × Bool}
-    (h : c ∈ Expr.children b a e) : c.2.2 = b ∨ c.2.2 = true := by
-  unfold Expr.children at h
-  split at h
-  · split at h
-    · simp at h
-      rcases h with h | h <;> subst h <;> simp
-    · simp only [List.mem_map] at h
-      obtain ⟨p, _, rfl⟩ := h
-      simp
-  · simp only [List.mem_map] at h
-    obtain ⟨p, _, rfl⟩ := h
-    simp
-
-theorem occFuel_true : ∀ (fuel : Nat) (a : Ann) (e : Expr) (o : Expr × Bool × Ann),
-    o ∈ Expr.occFuel fuel true a e → o.2.1 = true
-  | 0, a, e, o, h => by simp [Expr.occFuel] at h
-  | fuel + 1, a, e, o, h => by
-    simp only [Expr.occFuel, List.mem_cons, List.mem_flatMap] at h
-    rcases h with rfl | ⟨c, hc, ho⟩
-    · rfl
-    · have hf := children_flag hc
-      have : c.2.2 = true := by simpa using hf
-      have := occFuel_true fuel c.2.1 c.1 o (by rw [← this]; exact ho)
-      exact this
 
 theorem children_none {b : Bool} {a : Ann} {e : Expr} (h : e.bodyOp? = none) :
     Expr.children b a e = (e.parts.zip a.parts).map fun p => (p.1, p.2, b) := by
@@ -73,12 +29,7 @@ theorem children_some {b : Bool} {a al ab : Ann} {e l b' : Expr}
     Expr.children b a e = [(l, al, b), (b', ab, true)] := by
   unfold Expr.children
   rw [h]
-  simp only [Expr.bodyOp_parts h, ha]
-
-theorem fits_parts {a : Ann} {e : Expr} (h : Ann.Fits a e) :
-    a.parts.length = e.parts.length ∧ ∀ p ∈ a.parts.zip e.parts, Ann.Fits p.1 p.2 := by
-  cases h with
-  | node hl h => exact ⟨hl, h⟩
+  simp only [Lemma.Ir.Expr.parts_of_bodyOp h, ha]
 
 theorem mem_zip_swap {α β : Type} {l : List α} {l' : List β} {x : α} {y : β}
     (h : (x, y) ∈ l.zip l') : (y, x) ∈ l'.zip l := by
@@ -110,7 +61,7 @@ theorem occ_to_reach : ∀ (fuel : Nat) (a : Ann) (e : Expr), Ann.Fits a e →
         exact OutReach.part hb hp this
       | some lb =>
         obtain ⟨l, b'⟩ := lb
-        have hparts := Expr.bodyOp_parts hb
+        have hparts := Lemma.Ir.Expr.parts_of_bodyOp hb
         have hal : a.parts.length = 2 := by rw [hlen, hparts]; rfl
         obtain ⟨al, ab, hab⟩ : ∃ al ab, a.parts = [al, ab] := by
           match h : a.parts, hal with
@@ -154,7 +105,7 @@ theorem reach_to_occ {e x : Expr} (hr : OutReach e x) : ∀ (fuel : Nat) (a : An
     intro fuel a hfit hs
     obtain ⟨f, rfl⟩ : ∃ f, fuel = f + 1 := ⟨fuel - 1, by omega⟩
     obtain ⟨hlen, hfp⟩ := fits_parts hfit
-    have hparts := Expr.bodyOp_parts hb
+    have hparts := Lemma.Ir.Expr.parts_of_bodyOp hb
     have hal : a.parts.length = 2 := by rw [hlen, hparts]; rfl
     obtain ⟨al, ab, hab⟩ : ∃ al ab, a.parts = [al, ab] := by
       match h : a.parts, hal with

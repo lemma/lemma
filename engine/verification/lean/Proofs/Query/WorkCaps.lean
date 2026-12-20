@@ -85,14 +85,6 @@ variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
 theorem keys_of_table (t : eval.table.KeyTable) : t.entries.val.length =
     (t.entries.val.map fun e => (e.key.1.val, e.key.2.1.val, e.key.2.2.val)).length := by simp
 
-/-- An entry of a table is found by its key. -/
-theorem entry_found {t : eval.table.KeyTable} {e : eval.table.KeyEntry} (he : e ∈ t.entries.val) :
-    keyGet t e.key.1.val e.key.2.1.val e.key.2.2.val ≠ none := by
-  rw [keyGet_eq]
-  intro h
-  rw [Option.map_eq_none_iff, List.find?_eq_none] at h
-  exact h e he (by simp [keyIs])
-
 /-- The key of a member is one of the keys of the members. -/
 theorem member_key_at {D : Definition} {m : MemberDecl} (hm : m ∈ D.members) : ∀ {Ds : List Definition} (i : Nat)
     {j : Nat}, Ds[j]? = some D → (i + j, m.label, 0) ∈ QueryGraph.memberKeys Ds i
@@ -118,7 +110,7 @@ theorem members_le {P : Program} (hp : ProgramRep ctx.program P)
   rw [← h1, keys_of_table]
   refine (hT.1.1.1.subperm fun k hk => ?_).length_le
   obtain ⟨e, he, rfl⟩ := List.mem_map.mp hk
-  have h := entry_found he
+  have h := Lemma.Link.QueryTable.keyGet_entry he
   rw [hT.1.2] at h
   unfold onTwo at h
   split at h
@@ -131,8 +123,8 @@ theorem members_le {P : Program} (hp : ProgramRep ctx.program P)
     rw [hD, Option.bind_some] at h
     obtain ⟨i, hi⟩ := Option.ne_none_iff_exists'.mp h
     obtain ⟨hil, hl, -⟩ := List.findIdx?_eq_some_iff_getElem.mp hi
-    obtain ⟨D, hD', hrep⟩ := Lists.forall₂_getElem?_left hp.1 hD
-    obtain ⟨m, hm, hmr⟩ := Lists.forall₂_getElem?_left hrep.1 (List.getElem?_eq_getElem hil)
+    obtain ⟨D, hD', hrep⟩ := Lemma.Ir.forall₂_getElem? hp.1 hD
+    obtain ⟨m, hm, hmr⟩ := Lemma.Ir.forall₂_getElem? hrep.1 (List.getElem?_eq_getElem hil)
     have hlab : m.label = e.key.2.1.val := by
       have h2 := hmr.1.1
       rw [← h2]
@@ -155,7 +147,7 @@ theorem apps_le {P : Program} {A : Annotations} (hp : ProgramRep ctx.program P)
     obtain ⟨e, he, h1, h2⟩ := RoomUnit.app_entry_any hp hT d n l x h
     exact List.mem_map.mpr ⟨e, he, by rw [h1, h2]⟩
   have hzero : ∀ e ∈ es, e.key.2.2.val = 0 := fun e he => by
-    have h := entry_found he
+    have h := Lemma.Link.QueryTable.keyGet_entry he
     have h1 := hA.2 e.key.1.val e.key.2.1.val e.key.2.2.val
     obtain ⟨k, hk⟩ := Option.ne_none_iff_exists'.mp h
     rw [hk] at h1
@@ -184,7 +176,7 @@ theorem apps_le {P : Program} {A : Annotations} (hp : ProgramRep ctx.program P)
     exact fun h0 => by rw [show P.application A e.key.1.val e.key.2.1.val = _ from h] at h0; cases h0
   | none =>
     exfalso
-    have h1 := entry_found he
+    have h1 := Lemma.Link.QueryTable.keyGet_entry he
     have h2 := hA.2 e.key.1.val e.key.2.1.val e.key.2.2.val
     obtain ⟨k, hk⟩ := Option.ne_none_iff_exists'.mp h1
     rw [hk] at h2
@@ -244,7 +236,7 @@ theorem named_within (hctx : CtxRep ctx heap c) (hwf : WfHeap ctx.program.exprs.
     refine le_trans (le_of_eq ?_) (Ctx.le_values hfin (fun rv => rv.pathsRead.length) hk)
     rw [← Machine.factorsRead_paths, List.length_map]
   · obtain ⟨i, hi⟩ := List.getElem?_of_mem hf
-    obtain ⟨g, hg, hr⟩ := Lists.forall₂_getElem?_left hfs hi
+    obtain ⟨g, hg, hr⟩ := Lemma.Ir.forall₂_getElem? hfs hi
     refine path_in hr.1 ?_
     refine le_trans (le_mostOf List.length ?_) (Ctx.le_values hfin (fun rv => mostOf List.length rv.pathsRead) hk)
     rw [← Machine.factorsRead_paths]
@@ -256,12 +248,12 @@ theorem progCap_of {C : Caps} (hctx : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
     (h3 : C.apps = c.prog.applicationCount c.ann) (h4 : C.tree = c.valueCost) : ProgCap C ctx where
   members d hd := by
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hd
-    obtain ⟨D, hD, hr⟩ := Lists.forall₂_getElem?_left hctx.1.1 hi
+    obtain ⟨D, hD, hr⟩ := Lemma.Ir.forall₂_getElem? hctx.1.1 hi
     rw [h1, hr.1.length_eq]
     exact le_mostOf (fun D : Definition => D.members.length) (List.mem_of_getElem? hD)
   keys d hd := by
     obtain ⟨i, hi⟩ := List.getElem?_of_mem hd
-    obtain ⟨D, hD, hr⟩ := Lists.forall₂_getElem?_left hctx.1.1 hi
+    obtain ⟨D, hD, hr⟩ := Lemma.Ir.forall₂_getElem? hctx.1.1 hi
     have : d.key.val.length = D.key.length := hr.2.1.length_eq
     rw [h2, this]
     exact le_mostOf (fun D : Definition => D.key.length) (List.mem_of_getElem? hD)

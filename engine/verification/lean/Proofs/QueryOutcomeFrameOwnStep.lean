@@ -18,21 +18,6 @@ open ListKeysProof
 
 variable {C : Check}
 
-theorem mapM_inst_sit {os : List Outcome} {js : List Instance} (hos : ∀ x ∈ os, HoldO C x)
-    (hj : os.mapM Outcome.inst? = some js) : ∀ j ∈ js, HoldI C j := by
-  intro j hj'
-  obtain ⟨x, hx, hxj⟩ := FRFoldKeyed.mapM_mem hj j hj'
-  cases x with
-  | val v =>
-    cases v <;> simp [Outcome.inst?] at hxj
-    subst hxj
-    exact (hos _ hx).inst_inv
-  | violation _ _ => simp [Outcome.inst?] at hxj
-
-theorem HoldI.holds {i : Instance} (h : HoldI C i) : C.inst i := by
-  cases h with
-  | mk hs _ => exact hs
-
 
 /-- **The rule of a place in a frame that satisfies `C`**, read in a memo that keeps `C`, gives an
 outcome that satisfies `C`, and the places it reads that its outcome flows from (`Place.Flows`) are in
@@ -158,7 +143,7 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
     · intro vs _ hf
       simp only [Option.some.injEq] at hf
       subst hf
-      exact HoldV.list (fun t ht => hts t (sortThunks_sub t ht))
+      exact HoldV.list (fun t ht => hts t (Lemma.Ir.BoundProof.sortThunks_sub t ht))
     · intro r hr
       rcases List.mem_cons.mp hr with rfl | hr
       · exact hF

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingFormsC
+public import Proofs.Common
 
 /-! `comb` is the least head: the list operators without a body, and the keys. -/
 
@@ -90,26 +91,9 @@ theorem wf_instDefs_nonempty {D : Nat} {E : Elem} {s : Finset Nat} (hw : Elem.WF
   | row d => simp only [Elem.instDefs, Option.some.injEq] at h; subst h; exact Finset.singleton_nonempty _
   | _ => simp [Elem.instDefs] at h
 
-theorem wf_instDefs_lt {D : Nat} {E : Elem} {s : Finset Nat} (hw : Elem.WF P D E)
-    (h : E.instDefs = some s) : ∀ d ∈ s, d < P.definitions.length := by
-  cases E with
-  | inst a => simp only [Elem.instDefs, Option.some.injEq] at h; subst h; exact hw.2
-  | row d =>
-    simp only [Elem.instDefs, Option.some.injEq] at h; subst h
-    intro x hx; rw [Finset.mem_singleton.mp hx]; exact hw.2
-  | _ => simp [Elem.instDefs] at h
-
 theorem keyParts_mono {s s0 : Finset Nat} {ps : List KeyPart} (h : KeyParts P s ps)
     (hs : s0 ⊆ s) (hne : s0.Nonempty) : KeyParts P s0 ps :=
   ⟨hne, fun d hd => h.2 d (hs hd)⟩
-
-theorem keyParts_unique {s : Finset Nat} {ps ps' : List KeyPart} (h : KeyParts P s ps)
-    (h' : KeyParts P s ps') : ps = ps' := by
-  obtain ⟨d, hd⟩ := h.1
-  obtain ⟨D, hD, _, hk⟩ := h.2 d hd
-  obtain ⟨D', hD', _, hk'⟩ := h'.2 d hd
-  rw [hD] at hD'; cases hD'
-  rw [hk] at hk'; exact Option.some.inj hk'
 
 theorem keyParts_eq_some {s : Finset Nat} {ps : List KeyPart} (h : KeyParts P s ps) :
     keyParts P s = some ps := by

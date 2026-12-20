@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.ScopeFit
 public import Proofs.Plan.RankingKeyed
+public import Proofs.Common
 
 /-! `resolves` of `engine/src/core/plan/scope.rs`: the queue of expressions with their scopes. -/
 
@@ -72,9 +73,6 @@ theorem scopeA_ritems_plain {P : Program} {nodes : List ir.program.Node} {N : Na
       have := hn _ List.mem_cons_self
       simp only
       omega
-
-theorem scopeA_parts_of_bodyOp {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
-  cases e <;> simp_all [Expr.bodyOp?, Expr.parts]
 
 /-- The tail of an iteration of `resolves` that continues: the items that were pushed. -/
 theorem scopeA_resolves_cont {P : Program} {nodes : List ir.program.Node} {N : Nat}
@@ -156,7 +154,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
         obtain ⟨hit1, hit2⟩ := Prod.mk.inj hit_eq
         have hE' : ExprRep rp.exprs.nodes.val it.val E := by rw [hit1]; exact hE
         have hS' : ScopeRep sc Γ := by rw [hit2]; exact hS
-        rw [scopeA_copy_scope hCT sc]
+        rw [rkB_copy_scope hCT sc]
         simp only [bind_ok]
         have hC' : scopeA_Cnt E c := hC
         obtain ⟨ns, hcns, hns⟩ := hC'.inv
@@ -165,7 +163,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
         have hLl : L'.length ≤ (L'.map (·.2.2)).sum := scopeA_ritems_len htail
         simp only [List.length_cons, List.length_drop] at hLlen
         simp only [List.map_cons, List.sum_cons] at hcnt
-        obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE'
+        obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hE'
         have hlt0 : it.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
         step as ⟨next1, hnext1⟩
         step as ⟨node, hnode⟩
@@ -245,7 +243,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
                 obtain ⟨x, y⟩ := q
                 simp [h] at hmatch
                 exact ⟨x, y, rfl, hmatch.1, hmatch.2.1, hmatch.2.2⟩
-            have hparts := scopeA_parts_of_bodyOp hbo
+            have hparts := Lemma.Ir.Expr.parts_of_bodyOp hbo
             rw [hparts] at hns
             obtain ⟨n0, n1, hns2, hn0c, hn1c⟩ : ∃ n0 n1, ns = [n0, n1] ∧ scopeA_Cnt Le n0 ∧
                 scopeA_Cnt Be n1 := by
@@ -287,7 +285,7 @@ theorem scopeA_resolves_loop (hL : Decide.leastType) (hW : scopeA_TypedWF)
                 dsimp only
                 have hbl := hS'.2.length_eq
                 have hbc : sc.binders.val.length + 1 ≤ Usize.max := by omega
-                obtain ⟨s1, hs1, hs1d, hs1b⟩ := scopeA_push_scope hCT sc (ir.syntax.Ty.Elem elem) hbc
+                obtain ⟨s1, hs1, hs1d, hs1b⟩ := rkB_push_scope hCT sc (ir.syntax.Ty.Elem elem) hbc
                 rw [hs1]
                 simp only [bind_ok]
                 have hn0p := hn0c.pos
@@ -352,7 +350,7 @@ theorem scopeA_resolves (hL : Decide.leastType) (hW : scopeA_TypedWF) (hCT : Typ
       · simp
     · simp
     · simp
-  obtain ⟨b, hb, hiff⟩ := scopeA_spec_ex h
+  obtain ⟨b, hb, hiff⟩ := Lemma.Proofs.spec_imp_exists h
   exact ⟨b, hb, hiff⟩
 
 end Lemma.Link

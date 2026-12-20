@@ -183,7 +183,7 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
                 obtain ⟨y, hy, rfl⟩ := hd
                 exact h y hy D hD k hk
             refine hfin (b1, st1) ?_ rfl
-            simp only [scopeA_deref_val] at hb1'
+            simp only [Lemma.Proofs.deref_val] at hb1'
             rw [hb1', ← hKv, hXK]
     · simp only [hb, Bool.false_eq_true, ↓reduceIte, spec_ok]
       exact rk_step_core hit X parts.val parts.property hparts hlt

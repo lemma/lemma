@@ -82,10 +82,10 @@ theorem push_child_spec (stack : alloc.vec.Vec plan.typing_reasons.Pending) («f
   have h1 : alloc.vec.Vec.index_usize stack «from» = ok pd := vec_idx _ hpd
   rw [h1]
   simp only [bind_ok]
-  obtain ⟨v, hv, hvv⟩ := spec_ex (to_vec_usize_spec (alloc.vec.Vec.deref pd.path))
+  obtain ⟨v, hv, hvv⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref pd.path))
   rw [hv]
   simp only [bind_ok]
-  have hvl : v.val = pd.path.val := by rw [hvv, deref_val]
+  have hvl : v.val = pd.path.val := by rw [hvv, Lemma.Proofs.deref_val]
   have hvl' : v.val.length = pd.path.val.length := by rw [hvl]
   refine Spec'.bind (Spec'.push v i (by omega)) ?_
   intro path hpath

@@ -256,7 +256,13 @@ rule total: price + tax_amount
 rule ten_items: price * 10
 "#;
     engine.load(("money.lemma", code)).unwrap();
-    let resp = engine.evaluate("money_test","2026",data!{"price":lemma_engine::InputValue::Amount(rust_decimal::Decimal::from_str_exact("19.99").unwrap(),"eur".into())}).unwrap();
+    let resp = engine
+        .evaluate(
+            "money_test",
+            "2026",
+            data! {"price":lemma_engine::InputValue::Amount("19.99".parse().unwrap(),"eur".into())},
+        )
+        .unwrap();
     let tax = resp["tax_amount"].format().unwrap();
     // 19.99 * 21% = 4.1979. A rule result is not rounded.
     assert_eq!(tax, "4.1979 eur", "19.99 * 21% = 4.1979 eur");

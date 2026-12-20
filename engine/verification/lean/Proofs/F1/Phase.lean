@@ -5,6 +5,7 @@ public import Proofs.Steps.ListsMono
 public import Proofs.Steps.ListsHeapFun
 public import Proofs.Steps.PureOutcomes
 public import Proofs.F1.Answer
+public import Proofs.CommonRust
 
 /-! The rule of a place that reads places and applies a strict operator
 (`s1_stepAt_phase`), when what the operator does is stated of the values that the
@@ -47,13 +48,6 @@ def F1Body (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         PlaceRep ctx.program.exprs.nodes.val heap' q πq ∧
         ∃ pre post, rs' = pre ++ πq :: post ∧ Memo.ofEntries es πq = none ∧
           ∀ r ∈ pre, Memo.ofEntries es r ≠ none)
-
-theorem f1_ok_inj {α : Type} {a b : α} (h : (ok a : Result α) = ok b) : a = b :=
-  Result.ok_injective h
-
-theorem f1_env_small {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
-    CellsSmall heap := h.2.2.2.2.2.2.2.2
 
 open Classical in
 /-- `StepAt` follows from `F1Body` with a growth of 16 cells, for the places that make no pairs and
@@ -103,41 +97,6 @@ theorem f1_stepAt_of_body (fam : Expr → Prop)
     rw [hs, hsh]
     omega
 
-theorem f1_bind_ok_inv {α β : Type} {x : Result α} {f : α → Result β} {y : β}
-    (h : Std.bind x f = ok y) : ∃ a, x = ok a ∧ f a = ok y := by
-  cases x with
-  | ret a => exact ⟨a, rfl, by simpa using h⟩
-  | vis i k =>
-    exfalso
-    cases i with
-    | fail e =>
-      have hk : k = PEmpty.elim := funext (fun x => nomatch x)
-      subst hk
-      rw [← Result.fail_eq_vis] at h
-      simp at h
-  | div =>
-    exfalso
-    have h' : Std.bind (Result.div : Result α) f = ok y := h
-    rw [Std.bind_div] at h'
-    simp at h'
-
-theorem f1_gets_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some v) :
-    ∀ {ps : List Place} {os : List Outcome}, Gets M ps os → Gets M' ps os
-  | _, _, .nil => .nil
-  | _, _, .cons hm hr => .cons (hext _ _ hm) (f1_gets_ext hext hr)
-
-theorem f1_mapM_all : ∀ {os : List Outcome} {xs : List Value},
-    os.mapM Outcome.value? = some xs → os.all Outcome.IsVal = true
-  | [], _, _ => rfl
-  | o :: os, xs, h => by
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?] at h
-      cases hh : os.mapM Outcome.value? with
-      | none => simp [hh] at h
-      | some ys => simpa [Outcome.IsVal] using f1_mapM_all hh
-    | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
-
 /-- What a rule does after it has read its places: gather, `strict`, and the rest of the rule on
 the heap that `strict` gives. -/
 def F1Phase (memo : eval.outcome.Memo) (reads : alloc.vec.Vec eval.outcome.Place)
@@ -184,7 +143,7 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     F1Body ctx heap c memo es place π (fun _ _ => 16) 16 := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have hgat := helper_gather ctx heap c memo es (alloc.vec.Vec.deref reads) ps' henv.core
-    (by simpa [s1_deref_val] using hps)
+    (by simpa [Lemma.Proofs.deref_val] using hps)
   obtain ⟨hg1, hg2, hg3, ⟨r, hr⟩, hg5⟩ := hgat
   unfold F1Body
   simp only [hexec]
@@ -195,10 +154,10 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     refine ⟨?_, ?_⟩
     · intro s heap' h
       rw [hex] at h
-      have h' := f1_ok_inj h
+      have h' := s1_ok_inj h
       injection h' with h1 h2
       subst h1 h2
-      exact ⟨HeapSpec.heapExtends_refl _, hwf, f1_env_small henv, hg5 q hr, Nat.le_add_right _ _⟩
+      exact ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, hg5 q hr, Nat.le_add_right _ _⟩
     · intro M' rs' o' hext hs _
       obtain ⟨os'', hrs, hg'', hsr⟩ := hinv M' rs' o' hs
       subst hrs
@@ -213,18 +172,18 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   | Got os =>
     obtain ⟨os', hosrep, hgets⟩ := hg1 os hr
     have penv : PureEnv ctx heap c :=
-      ⟨henv.1.1, henv.2.1.1, hwf, henv.2.2.2.1, henv.2.2.2.2.2.2.2.1, f1_env_small henv,
+      ⟨henv.1.1, henv.2.1.1, hwf, henv.2.2.2.1, henv.2.2.2.2.2.2.2.1, Lemma.Link.StepEnv.cellsSmall henv,
         henv.2.1.2.2.2.2⟩
     obtain ⟨r2, heapS, hr2, hgS, hr2p⟩ := s1_spec_exists_pair
       (s1_strict hwf (s1_pure_room penv) (alloc.vec.Vec.deref os)
-        (by rw [s1_deref_val]; exact hosrep))
+        (by rw [Lemma.Proofs.deref_val]; exact hosrep))
     have hcond : ∀ r ∈ ps', Memo.ofEntries es r ≠ none := fun r hr' => s1_gets_mem hgets hr'
     cases r2 with
     | Values vs =>
       have hS := s1_strict_values_heap hr2
       obtain ⟨xs, hmap, hvs⟩ := hr2p
       rw [hS] at hr2 hvs
-      have hall := f1_mapM_all hmap
+      have hall := s1_mapM_all hmap
       have hstrict : strict os' f = f xs := by
         unfold strict; simp [hall, hmap]
       have hf := hfin vs xs hvs (hside os' xs hgets hmap)
@@ -237,11 +196,11 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       refine ⟨?_, ?_⟩
       · intro s heap' h
         rw [hex] at h
-        obtain ⟨⟨out, heap1⟩, hfv, hrest⟩ := f1_bind_ok_inv h
+        obtain ⟨⟨out, heap1⟩, hfv, hrest⟩ := s1_bind_ok_inv h
         cases out with
         | none => exact absurd hrest (by simp)
         | some o =>
-          have h' := f1_ok_inj hrest
+          have h' := s1_ok_inj hrest
           injection h' with h1 h2
           subst h1 h2
           obtain ⟨hext, hwf1, hgr, hsm, o', hfo, hor⟩ := hf.1 o heap1 hfv
@@ -256,7 +215,7 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       · intro M' rs' o' hext hs _
         obtain ⟨os'', hrs, hg'', hsr⟩ := hinv M' rs' o' hs
         subst hrs
-        have := s1_gets_fun (f1_gets_ext hext hgets) hg''
+        have := s1_gets_fun (s1_gets_ext hext hgets) hg''
         subst this
         rw [hstrict] at hsr
         obtain ⟨o, heap1, hfv, hor⟩ := hf.2 o' hsr
@@ -279,10 +238,10 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       refine ⟨?_, ?_⟩
       · intro s heap' h
         rw [hex] at h
-        have h' := f1_ok_inj h
+        have h' := s1_ok_inj h
         injection h' with h1 h2
         subst h1 h2
-        refine ⟨hgS.1, hgS.2.1, hgS.2.2.2 (f1_env_small henv), ⟨_, _, hdone⟩, ?_⟩
+        refine ⟨hgS.1, hgS.2.1, hgS.2.2.2 (Lemma.Link.StepEnv.cellsSmall henv), ⟨_, _, hdone⟩, ?_⟩
         intro rs'' o'' hd
         have e1 := Lists.placesFun hd.1 hdone.1
         have e2 := Lists.outcomeFun hd.2 hdone.2
@@ -291,7 +250,7 @@ theorem f1_stepAt_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       · intro M' rs' o' hext hs _
         obtain ⟨os'', hrs, hg'', hsr⟩ := hinv M' rs' o' hs
         subst hrs
-        have := s1_gets_fun (f1_gets_ext hext hgets) hg''
+        have := s1_gets_fun (s1_gets_ext hext hgets) hg''
         subst this
         rw [hstrict] at hsr
         cases Option.some.inj hsr

@@ -1,5 +1,6 @@
 module
 public import Proofs.Cover.Val2
+public import Proofs.Common
 
 @[expose] public section
 
@@ -106,16 +107,6 @@ theorem appendOut_oc {vs : List Value} {o : Outcome} (hv : ∀ v ∈ vs, VC cov 
     · exact (hv a (by simp)).asList hx t ht
     · exact (hv b (by simp)).asList hy t ht
   · simp at h
-
-theorem keep_sub {ts : List Thunk} {vs : List Value} : ∀ t ∈ keep ts vs, t ∈ ts := by
-  intro t ht
-  unfold keep at ht
-  obtain ⟨p, hp, hpt⟩ := List.mem_filterMap.mp ht
-  split at hpt
-  · simp only [Option.some.injEq] at hpt
-    subst hpt
-    exact (List.of_mem_zip hp).1
-  · simp at hpt
 
 theorem insertStable_mem {d : Bool} {x : Value × Thunk} :
     ∀ {l : List (Value × Thunk)} {y : Value × Thunk}, y ∈ insertStable d x l → y = x ∨ y ∈ l

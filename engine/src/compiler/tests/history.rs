@@ -35,7 +35,7 @@ fn payroll(source: &str, rule: &str) -> ExecutionPlan {
             shared: &[],
             consumer: None,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("payroll");
     let saved = a.into_bytes().expect("save payroll");
@@ -557,7 +557,7 @@ rule charge: 0 unless clock > 09:00 then 20";
                 shared: &["clock"],
                 consumer: None,
             },
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("shared time")
         .into_bytes()
@@ -832,7 +832,7 @@ rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
             name: "annual_return",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("calendar calls")
     .load()
@@ -944,7 +944,7 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
             name: "annual_return",
             instant: july,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("three selection domains");
     let p = load_saved(&compiled.into_bytes().expect("save selections"));
@@ -1095,7 +1095,7 @@ rule payable: periods -> sum version.tax";
                 ..selection
             }),
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("clipped contributions");
     let p = load_saved(&compiled.into_bytes().expect("save contributions"));
@@ -1209,7 +1209,7 @@ rule tax: 0 unless children then credit";
             periods: "credits",
             total: "credit_total",
         }],
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("two calculations");
     let p = load_saved(&compiled.into_bytes().expect("save calculations"));

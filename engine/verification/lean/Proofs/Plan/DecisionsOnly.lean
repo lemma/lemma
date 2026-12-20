@@ -14,6 +14,8 @@ public import Proofs.Plan.OccWalk
 public import Proofs.Plan.OccDef
 public import Proofs.Plan.OccApps
 public import Proofs.Plan.PremisesSizeOk
+public import Proofs.CommonRust
+public import Proofs.Reasons.TypingDecisions
 
 /-! Every decision of the Rust (`Decisions`), with no hypothesis (`PlanRefines` is `Decisions.lean`).
 
@@ -29,34 +31,14 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir Lemma.Proofs
 
 namespace Lemma.Link
 
-/-- `Decide.opType`: every literal of `LitRep.Whole` is below `2^64`. -/
-theorem opType_proof : Decide.opType :=
-  opType_of_bounded (fun lit l hrep k hk => by
-    subst hk
-    obtain ⟨q, _, _, _, hb⟩ := hrep
-    exact hb)
-
-/-- The platform of a representable program has 64 bit words. -/
-theorem platform64_of {rp ra P A} (hI : PlanInputs rp ra P A) : Platform64 :=
-  hI.2.2.2.2.1.1
-
-/-- The needs of the typer's machine, on a platform with 64 bit words. -/
-theorem tmNeeds_proof (hp : Platform64) : TMNeeds :=
-  tmNeeds_of hp opType_proof (combine_final hp opType_proof)
-
-/-- `Decide.leastType`, with no hypothesis. -/
-theorem leastType_final : Decide.leastType :=
-  fun rp ra P A s expr Γ e hI => leastType_proof (tmNeeds_proof (platform64_of hI))
-    rp ra P A s expr Γ e hI
-
 /-- `Decide.typedAs`, with no hypothesis. -/
 theorem typedAs_final : Decide.typedAs :=
-  fun rp ra P A s expr ty Γ e T hI => typedAs_proof (tmNeeds_proof (platform64_of hI))
+  fun rp ra P A s expr ty Γ e T hI => typedAs_proof (tyDec_tmNeeds (Lemma.Link.SC.scopeR_platform64 hI))
     rp ra P A s expr ty Γ e T hI
 
 /-- `Decide.ranked`, with no hypothesis. -/
 theorem ranked_final : Decide.ranked :=
-  fun rp ra P A d expr a dl e x hI => Decide.ranked_proof (tmNeeds_proof (platform64_of hI))
+  fun rp ra P A d expr a dl e x hI => Decide.ranked_proof (tyDec_tmNeeds (Lemma.Link.SC.scopeR_platform64 hI))
     rp ra P A d expr a dl e x hI
 
 /-- `Decide.facts`, from the decisions of the typing and the occurrences. -/
@@ -77,9 +59,9 @@ theorem facts_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →
 /-- Every decision of the Rust. -/
 theorem decisions : Decisions :=
   ⟨Produce.occurrences_proof, Produce.definitionOccurrences_proof, Produce.applications_proof,
-    Decide.fits_proof, Decide.resolves_proof_of leastType_final,
-    Decide.scopeOk_proof_of leastType_final, Decide.namesDistinct_proof, Decide.acyclic_proof,
-    ranked_final, leastType_final, typedAs_final, tySub_proof, tyWf_proof, Decide.dim_proof,
+    Decide.fits_proof, Decide.resolves_proof_of tyDec_leastType,
+    Decide.scopeOk_proof_of tyDec_leastType, Decide.namesDistinct_proof, Decide.acyclic_proof,
+    ranked_final, tyDec_leastType, typedAs_final, tySub_proof, tyWf_proof, Decide.dim_proof,
     Decide.measureOk_proof, Decide.shapeOk_proof, Decide.programRootOk_proof,
     memberOk_proof typedAs_final tyWf_proof Produce.occurrences_proof Produce.applications_proof,
     sizeOk_proof typedAs_final Decide.dim_proof Produce.occurrences_proof,

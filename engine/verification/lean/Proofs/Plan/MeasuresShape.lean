@@ -24,10 +24,10 @@ theorem forall₂_forall_iff {α β : Type} {R : α → β → Prop} {l : List �
   constructor
   · intro H b hb
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hb
-    obtain ⟨a, ha, hab⟩ := meas_forall₂_getElem? h i _ (List.getElem?_eq_getElem hi)
+    obtain ⟨a, ha, hab⟩ := Lemma.Machine.scan_forall₂_get? h i _ (List.getElem?_eq_getElem hi)
     exact (hQ a _ hab).mp (H i a ha)
   · intro H i a ha
-    obtain ⟨b, hb, hab⟩ := meas_forall₂_getElem?' h i a ha
+    obtain ⟨b, hb, hab⟩ := Lemma.Link.Tt_F2_get' h i a ha
     exact (hQ a b hab).mpr (H b (List.mem_of_getElem? hb))
 
 theorem shape_ok_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep rp P) (d : Usize) :

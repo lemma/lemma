@@ -50,29 +50,7 @@ theorem runs_loop_h {A β : Type}
   rintro ⟨hx, ax⟩
   exact hb ax
 
-/-- A loop whose state is a request, a heap and a rest. -/
-theorem runs_loop_ch {A β : Type}
-    {b0 b1 : eval.request.Request × eval.heap.Heap × A →
-      Result (ControlFlow (eval.request.Request × eval.heap.Heap × A) (β × eval.heap.Heap))}
-    (m : A → Nat) {G : β × eval.heap.Heap → Prop}
-    (hb : ∀ c a, Runs nodes (fun h => b0 (c, h, a)) (fun h => b1 (c, h, a))
-      (DoneP G) (ContLt (fun x' => m x'.2.2) (m a)))
-    (c : eval.request.Request) (a : A) :
-    Runs nodes (fun h => loop b0 (c, h, a)) (fun h => loop b1 (c, h, a)) G (fun _ => True) := by
-  intro h0 r H
-  refine runs_loop (σ := eval.request.Request × eval.heap.Heap × A) (fun x => m x.2.2) (fun _ => rfl)
-    ?_ (c, h0, a) h0 r H
-  rintro ⟨cx, hx, ax⟩
-  exact hb cx ax
-
 /-! ## Cells -/
-
-theorem runs_make_instance (d p : Usize) (args : alloc.vec.Vec eval.heap.Arg)
-    (G : Usize × eval.heap.Heap → Prop) :
-    Runs nodes (fun h => eval.cells.make_instance h d p args)
-      (fun h => eval.cells.make_instance h d p args) G (fun _ => True) := by
-  unfold eval.cells.make_instance
-  exact runs_intern _ G
 
 theorem runs_make_frame (i : Usize) (o : Option Usize) (G : Usize × eval.heap.Heap → Prop) :
     Runs nodes (fun h => eval.cells.make_frame h i o) (fun h => eval.cells.make_frame h i o) G

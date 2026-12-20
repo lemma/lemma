@@ -1,6 +1,6 @@
 module
 public import Proofs.Plan.MeasuresOk7
-public import Proofs.Plan.MeasuresDimSpec
+public import Proofs.Plan.MeasuresDimDecide
 
 /-! `wide_within` and `dimension_ok` of `engine/src/core/plan/measures.rs`. -/
 

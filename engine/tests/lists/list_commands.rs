@@ -620,10 +620,7 @@ rule sliced:
     let response = evaluate(
         &engine,
         "fares_card",
-        data([(
-            "take",
-            InputValue::Decimal(rust_decimal::Decimal::from_str_exact("1.5").unwrap()),
-        )]),
+        data([("take", InputValue::Decimal("1.5".parse().unwrap()))]),
     );
     assert_requirement(&response, "sliced", Requirement::CountWhole);
 }

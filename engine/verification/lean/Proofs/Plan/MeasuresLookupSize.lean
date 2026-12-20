@@ -2,6 +2,7 @@ module
 public import Proofs.Plan.MeasuresLookupBase
 public import Proofs.Math.LinkExact
 public import Proofs.Plan.SameRational
+public import Proofs.CommonRust
 
 /-! `has_const_size` and `same_const_size` of `engine/src/core/plan/measures.rs`: the
 lookups of the Rust definitions as the lookups of the Lean ones, through `ProgramRep`. -/
@@ -15,16 +16,6 @@ namespace Lemma.Link.Meas
 open Lemma.Ir
 
 /-! ## Lists related item by item -/
-
-theorem meas_forall₂_getElem? {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (b : β) (hb : m[i]? = some b) :
-    ∃ a, l[i]? = some a ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at hb
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at hb; subst hb; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using hb)
 
 /-- What `find?` finds in two lists that are related item by item and a predicate that agrees. -/
 theorem meas_forall₂_find {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
@@ -93,10 +84,6 @@ theorem node_number_value {nodes : List ir.program.Node} {i : Nat} {q : ℚ}
 
 /-! ## `same_number`, `has_const_size`, `same_const_size` -/
 
-theorem node_of_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> exact ⟨_, by assumption⟩
-
 /-- What `same_number` does with two nodes. -/
 def sameNum : ir.program.Node → ir.program.Node → Result Bool
   | .Number p, .Number q => ir.program.same_rational p q
@@ -129,8 +116,8 @@ theorem same_number_spec (program : ir.program.Program) (x y : Usize)
     (hy : ExprRep program.exprs.nodes.val y.val ey) :
     plan.measures.same_number program x y ⦃ b =>
       b = true ↔ ∃ q, ex = .number q ∧ ey = .number q ⦄ := by
-  obtain ⟨nx, hnx⟩ := node_of_rep hx
-  obtain ⟨ny, hny⟩ := node_of_rep hy
+  obtain ⟨nx, hnx⟩ := Lemma.Link.ExprRep.node hx
+  obtain ⟨ny, hny⟩ := Lemma.Link.ExprRep.node hy
   rw [same_number_unfold program x y nx ny hnx hny]
   have hxn := node_number hx hnx
   have hyn := node_number hy hny
@@ -172,7 +159,7 @@ theorem def_rep_of {rp : ir.program.Program} {P : Program} (hrep : ProgramRep rp
     {D : Definition} (hd : P.definitions[d.val]? = some D) :
     ∃ (dr : ir.program.Definition) (h : d.val < rp.definitions.val.length),
       rp.definitions.val[d.val] = dr ∧ DefRep rp.exprs.nodes.val dr D := by
-  obtain ⟨a, ha, hR⟩ := meas_forall₂_getElem? hrep.1 d.val D hd
+  obtain ⟨a, ha, hR⟩ := Lemma.Machine.scan_forall₂_get? hrep.1 d.val D hd
   have hlt : d.val < rp.definitions.val.length := (List.getElem?_eq_some_iff.mp ha).1
   refine ⟨a, hlt, ?_, hR⟩
   rw [List.getElem?_eq_getElem hlt] at ha
@@ -191,7 +178,7 @@ theorem has_const_size_spec (rp : ir.program.Program) (P : Program) (hrep : Prog
   intro o ho
   rcases ho with ⟨rfl, hn⟩ | ⟨e, ex, rfl, hs, hr⟩
   · simp [Definition.constSize, hn]
-  · obtain ⟨n, hn⟩ := node_of_rep hr
+  · obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hr
     have hlt2 : e.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn).1
     have hnn : rp.exprs.nodes.val[e.val] = n := by
       rw [List.getElem?_eq_getElem hlt2] at hn; exact Option.some.inj hn

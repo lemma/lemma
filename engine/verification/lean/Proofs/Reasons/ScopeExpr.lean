@@ -67,7 +67,7 @@ theorem expression_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       obtain ⟨⟨x, xa, b⟩, ns⟩ := it
       obtain ⟨hpE, hpA, hpb, hpp⟩ := hreps
       simp only at hpE hpA hpb hpp
-      obtain ⟨n, hn⟩ := occ_exprrep_node hpE
+      obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hpE
       rw [vec_idx ap.expr hn]
       simp only [bind_ok]
       step with open_gate hin.1 sealed hSe ap.in_body hpE hn as ⟨b3, hb3⟩

@@ -84,7 +84,7 @@ theorem explain_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
     omega
   have hbud := machineWork_explain c es hcells
   have F : WalkFix (rustNamed hS hC) ctx c memo es h1' (machineWork c es) :=
-    { allE := hall, db := dimBounded_answer hset hA hall, num := numsFit_answer hset hA hall,
+    { allE := hall, db := Lemma.F1.f1_dimBounded_answer hset hA hall, num := numsFit_answer hset hA hall,
       has := placesInProgram_answer hset hA hall, env := henv, work := machineWork_for c es,
       room := by omega }
   obtain ⟨⟨r, heap2⟩, hr, -, hwf2, hpost⟩ :=

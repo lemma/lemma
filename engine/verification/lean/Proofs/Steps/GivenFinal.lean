@@ -7,7 +7,7 @@ public import Proofs.Steps.GivenShapeLeaf
 public import Proofs.Steps.GivenShapeTop
 public import Proofs.Steps.GivenPathRead
 public import Proofs.Steps.GivenCtxRanks
-public import Proofs.Steps.GivenPath
+public import Proofs.Steps.GivenAt
 public import Proofs.Steps.GivenCopy
 public import Proofs.Steps.ListsATop
 public import Proofs.Steps.GivenCloseRatio

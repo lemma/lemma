@@ -46,11 +46,6 @@ theorem pivotBits_le {ps : List Pivot} {m : Nat} : pivotBits ps ≤ m ↔ ∀ p 
   rw [foldr_max_le]
   simp
 
-theorem zeros_bits (n m : Nat) : rowBits (zeros n) ≤ m := rowBits_range fun _ => by simp
-
-theorem copied_bits {n m : Nat} {r : List Int} (h : rowBits r ≤ m) : rowBits (copied n r) ≤ m :=
-  rowBits_range fun i => entry_bits h i
-
 theorem negated_bits {n m : Nat} {r : List Int} (h : rowBits r ≤ m) : rowBits (negated n r) ≤ m :=
   rowBits_range fun i => by rw [Int.natAbs_neg]; exact entry_bits h i
 
@@ -182,18 +177,6 @@ theorem euclidBits_le {n col : Nat} {a b : List Int} {m : Nat} (h : euclidBits n
     refine ⟨by omega, ?_, fun _ => h1⟩
     rw [euclidBits] at h1
     split at h1 <;> omega
-
-theorem euclid_bits (n col : Nat) : ∀ (k : Nat) (a b : List Int), (entry b col).natAbs = k → ∀ {m : Nat},
-    euclidBits n col a b ≤ m → rowBits (euclid n col a b).1 ≤ m ∧ rowBits (euclid n col a b).2 ≤ m := by
-  intro k
-  induction k using Nat.strong_induction_on with
-  | _ k ih =>
-    intro a b hk m h
-    obtain ⟨h1, h2, h3⟩ := euclidBits_le h
-    by_cases h0 : entry b col = 0
-    · rw [euclid_zero h0]; exact ⟨h1, h2⟩
-    · rw [euclid_step h0]
-      exact ih _ (hk ▸ natAbs_remainder_lt n col a b h0) _ _ rfl (h3 h0)
 
 theorem euclid_size {a b : alloc.vec.Vec eval.query.hnf.Integer} {column width : Usize}
     {ra rb : List Int} (ha : RowRep a.val ra) (hb : RowRep b.val rb)

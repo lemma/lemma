@@ -28,7 +28,7 @@ theorem trail_new_loop_spec {rp : ir.program.Program} {P : Program}
     by_cases hlt : d < alloc.vec.Vec.len rp.definitions
     · have hd' : d.val < P.definitions.length := by simp at hlt; omega
       simp only [hlt, ite_true]
-      obtain ⟨d1, hd1, hrep⟩ := forall₂_getElem?_right hdefs (List.getElem?_eq_getElem hd')
+      obtain ⟨d1, hd1, hrep⟩ := Lemma.Link.forall₂_getElem?' hdefs (List.getElem?_eq_getElem hd')
       have hix : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Definition)
           rp.definitions d = ok d1 := by
         simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hd1]

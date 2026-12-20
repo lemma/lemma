@@ -7,8 +7,11 @@ public import Proofs.Steps.GivenAccess
 public import Proofs.Steps.GivenAt
 public import Proofs.Steps.GivenArg
 public import Proofs.Steps.GivenRequest
-public import Proofs.Encode.IntakePaths2
+public import Proofs.Encode.IntakePaths
+public import Proofs.Heap.Intern
+public import Proofs.Heap.Parts
 public import Proofs.Encode.IntakeKey
+public import Proofs.CommonRust
 
 /-! `World::key_open` (`world.rs`), what `World::supplies` decides in the world of the requests that
 widen the request: whether a request of that world may yet supply the member `l` of an instance
@@ -30,21 +33,6 @@ open Lemma.Ir Lemma.Link Lemma.Link.HeapSpec Lemma.Link.PathsSpec
 /-- Two parts of keys alike: equal, or positions of at least 1. -/
 def SegAlike (a b : Segment) : Prop :=
   a = b ∨ ∃ i j, a = .position i ∧ b = .position j ∧ 1 ≤ i ∧ 1 ≤ j
-
-/-- The split of a relation of a list that ends in an element. -/
-theorem forall₂_snoc {α β : Type} {R : α → β → Prop} {a : List α} {x : α} {l : List β}
-    (h : List.Forall₂ R (a ++ [x]) l) : ∃ l0 y, l = l0 ++ [y] ∧ List.Forall₂ R a l0 ∧ R x y := by
-  induction a generalizing l with
-  | nil =>
-    cases h with
-    | cons h1 h2 =>
-      cases h2
-      exact ⟨[], _, rfl, .nil, h1⟩
-  | cons s a ih =>
-    cases h with
-    | cons h1 h2 =>
-      obtain ⟨l0, y, rfl, h3, h4⟩ := ih h2
-      exact ⟨_ :: l0, y, rfl, .cons h1 h3, h4⟩
 
 /-- The split of a relation to a list that ends in an element. -/
 theorem forall₂_snoc_right {α β : Type} {R : α → β → Prop} {b : List β} {y : β} {l : List α}
@@ -93,36 +81,6 @@ theorem alike_of_matches {k q q' : Key} (h : Key.Matches k q) (h' : Key.Matches 
     cases h' with
     | cons hs' h2 => exact .cons (segAlike_of_matches hs hs') (ih h2)
 
-/-- A key with no position `0` matches only itself. -/
-theorem matches_eq_of_no_zero {k q : Key} (hz : Segment.position 0 ∉ k) (h : Key.Matches k q) :
-    q = k := by
-  induction h with
-  | nil => rfl
-  | @cons s t k' q' hs _ ih =>
-    simp only [List.mem_cons, not_or] at hz
-    rw [ih hz.2]
-    congr 1
-    rcases s with l | n | j
-    · simp only [Segment.Matches] at hs; exact hs.symm
-    · simp only [Segment.Matches] at hs; exact hs.symm
-    · rcases j with _ | j
-      · exact absurd rfl hz.1
-      · simp only [Segment.Matches] at hs; exact hs.symm
-
-/-- A key matches the key with every position `0` made `1`. -/
-theorem matches_one (k : Key) : Key.Matches k (Key.one k) := by
-  induction k with
-  | nil => exact .nil
-  | cons s k ih =>
-    show List.Forall₂ Segment.Matches (s :: k) (s.one :: Key.one k)
-    refine .cons ?_ ih
-    rcases s with l | n | j
-    · simp [Segment.Matches, Segment.one]
-    · simp [Segment.Matches, Segment.one]
-    · rcases j with _ | j
-      · exact ⟨1, rfl, le_refl 1⟩
-      · simp [Segment.Matches, Segment.one]
-
 theorem matches_application {y : Segment} {n : Nat} (h : Segment.Matches y (.application n)) :
     y = .application n := by
   rcases y with l | n' | j
@@ -161,8 +119,8 @@ theorem run_alike {P : Program} {ev : Evidence} {d q : Nat} {a : Key} (h : Run P
 /-- A key that `K` matches runs where `K` with every position `0` made `1` runs. -/
 theorem run_matches {P : Program} {ev : Evidence} {d q : Nat} {K k0 : Key}
     (hm : Key.Matches K k0) : Run P ev d k0 q ↔ Run P ev d (Key.one K) q :=
-  ⟨fun h => run_alike h (alike_of_matches hm (matches_one K)),
-    fun h => run_alike h (alike_of_matches (matches_one K) hm)⟩
+  ⟨fun h => run_alike h (alike_of_matches hm (Lemma.Ir.Closure.matches_keyOne K)),
+    fun h => run_alike h (alike_of_matches (Lemma.Ir.Closure.matches_keyOne K) hm)⟩
 
 /-- A member is sealed at a key that `K` matches as it is sealed at `K` (`SealedOne`). -/
 theorem sealed_matches {c : Ctx} {K k0 : Key} {l : Nat} (hm : Key.Matches K k0) :
@@ -173,7 +131,7 @@ theorem sealed_matches {c : Ctx} {K k0 : Key} {l : Nat} (hm : Key.Matches K k0) 
     rw [matches_application hy]
     exact ⟨K0, d, n, o, f, args, rfl, (run_matches hq).mp ((site_eq_run c q0 d).mp hs), hap, hl⟩
   · rintro ⟨q, d, n, o, f, args, rfl, hrun, hap, hl⟩
-    obtain ⟨q0, y, rfl, hq, hy⟩ := forall₂_snoc hm
+    obtain ⟨q0, y, rfl, hq, hy⟩ := Lemma.Machine.forall₂_snoc_inv hm
     have : y = .application n := by simp only [Segment.Matches] at hy; exact hy.symm
     subst this
     exact ⟨q0, d, n, f, args, rfl, (site_eq_run c q0 d).mpr ((run_matches hq).mpr hrun), ⟨o, hap⟩,
@@ -203,17 +161,6 @@ theorem subZero_inj {k : Key} (hz : Segment.position 0 ∈ k) {a b : Nat}
   have := congrArg (·[i]?) h
   simp [subZero, List.getElem?_map, hi] at this
   exact this
-
-/-- The keys of a request of the heap are finitely many. -/
-theorem req_finite {heap : eval.heap.Heap} {rq : eval.request.Request}
-    {f : Key → Option Ir.ReqVal} (h : RequestRep heap rq f) : {k | f k ≠ none}.Finite := by
-  have hsub : {k | f k ≠ none} ⊆ ⋃ e ∈ {e | e ∈ rq.entries.val}, {k | PathRep heap e.1.val k} := by
-    intro k hk
-    obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp hk
-    obtain ⟨i, e, he, hp, -, -⟩ := (h.2.1 k x).mp hx
-    exact Set.mem_biUnion (List.mem_of_getElem? he) hp
-  refine Set.Finite.subset (Set.Finite.biUnion rq.entries.val.finite_toSet (fun e _ => ?_)) hsub
-  exact Set.Subsingleton.finite (fun a ha b hb => given_pathRep_functional ha hb)
 
 /-- A key with a position `0` matches keys that a request with finitely many keys does not give. -/
 theorem exists_subZero_none {f : Key → Option Ir.ReqVal} (hfin : {k | f k ≠ none}.Finite)
@@ -255,7 +202,7 @@ theorem supplies_iff {c : Ctx} (hfin : {k | c.req k ≠ none}.Finite) (Φ : Fram
     fun k0 hm d => (site_eq_run c k0 d).trans (run_matches hm)
   constructor
   · rintro ⟨k, hm, hreq, hnf, hk⟩
-    obtain ⟨k0, y, rfl, hm0, hy⟩ := forall₂_snoc hm
+    obtain ⟨k0, y, rfl, hm0, hy⟩ := Lemma.Machine.forall₂_snoc_inv hm
     have hyl : y = .label l := by simp only [Segment.Matches] at hy; exact hy.symm
     subst hyl
     obtain ⟨d, D, m, hs, hD, hm', hg, ht, hn⟩ := (Encode.keyOf_snoc _ _ k0 l).mp hk
@@ -269,7 +216,7 @@ theorem supplies_iff {c : Ctx} (hfin : {k | c.req k ≠ none}.Finite) (Φ : Fram
       fun h => hn ((sealed_matches hm0).mpr h), ⟨D', m', hD', hm'', hmg⟩, ?_⟩
     by_cases hz : Segment.position 0 ∈ K
     · exact .inl hz
-    · rw [matches_eq_of_no_zero hz hm0] at hreq
+    · rw [Lemma.Ir.Key.eq_of_matches hz hm0] at hreq
       exact .inr hreq
   · rintro ⟨d, hrun, ⟨D, m, hD, hm, hg, ht⟩, hns, ⟨D', m', hD', hm', hmg⟩, hor⟩
     have build : ∀ k0, Key.Matches K k0 → c.req (k0 ++ [.label l]) = none →
@@ -285,7 +232,7 @@ theorem supplies_iff {c : Ctx} (hfin : {k | c.req k ≠ none}.Finite) (Φ : Fram
     · obtain ⟨N, hN, hnone⟩ := exists_subZero_none hfin hz l
       exact build _ (matches_subZero K hN) hnone
     · have hmK : Key.Matches K K := by
-        have := matches_one K
+        have := Lemma.Ir.Closure.matches_keyOne K
         rwa [Key.one_of_not_mem hz] at this
       exact build K hmK (hor.resolve_left hz)
 
@@ -296,7 +243,7 @@ theorem given_without_fallback_spec (ctx : eval.context.Ctx) (expr l : Usize) {X
     (hX : ExprRep ctx.program.exprs.nodes.val expr.val X) :
     eval.query.world.given_without_fallback ctx expr l ⦃ b => b = true ↔ X = .given l.val none ⦄ := by
   unfold eval.query.world.given_without_fallback
-  cases hX <;> rw [gv_index_ok (by assumption)] <;> simp only [bind_ok, spec_ok] <;>
+  cases hX <;> rw [Lemma.Link.HeapSpec.vec_index_ok (by assumption)] <;> simp only [bind_ok, spec_ok] <;>
     first
     | (simp; done)
     | (rename_i hl _

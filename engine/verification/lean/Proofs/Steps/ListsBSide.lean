@@ -79,7 +79,7 @@ theorem fold_elems_ofElem {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     have hfr := infra.frameExtend c.prog A Φ Γ e ts[i] (.elem E) (i + 1) H.frame
       (hth _ (List.getElem_mem hi)) hwE
     exact ⟨_, H.sound _ _ hm' d _ ab (.elem T) hfr hoccb hbT⟩
-  have hF := FFold.gets_values h hm
+  have hF := Lemma.Ir.FPrim.Gets.values h hm
   intro x hx
   obtain ⟨π, hπ, hm'⟩ := FFold.forall₂_right_mem hF hx
   obtain ⟨Φ', hty⟩ := hplace π hπ _ hm'

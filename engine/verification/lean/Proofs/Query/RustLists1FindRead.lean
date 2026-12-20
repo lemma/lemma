@@ -2,6 +2,7 @@ module
 
 public import Proofs.Query.RustLists1FindLoops
 public import Proofs.Query.RustSearchLoopAcc
+public import Proofs.CommonRust
 
 /-! Item 2: the read loop of `find` of
 `astep/lists.rs` (lines 447 to 464; `find_loop2`, and its copy `find_loop3`, `find_loop3_eq`).
@@ -9,7 +10,7 @@ public import Proofs.Query.RustSearchLoopAcc
 Over the conditions below `m` it reads each condition; an element that may be found (`FA`) gives
 what forcing it may give (`FFound`), read on its own; a condition that may be a violation gives its
 violations (`FViol`). The heap does not change. the room of every join comes from the
-cells of the heap (`repRep_size_le_cells`: both reps are reps of the heap), not from the sizes of
+cells of the heap (`repRep_size`: both reps are reps of the heap), not from the sizes of
 the reps joined (`FSz`), which have no bound of their own; the size of the result is still within
 `A.size + FSz`. -/
 
@@ -98,9 +99,6 @@ theorem fViol_succ {w : Late.World} {R : Place → ARec} {πs : List Place} {k :
     · exact ⟨j, ρ, by omega, hρ, hv, ho⟩
     · exact ⟨k, ρ, by omega, hρ, hv, ho⟩
 
-theorem deref_val' {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by
-  simp [alloc.vec.Vec.deref]
-
 /-- The invariant of the read loop at `k`. -/
 abbrev FReadInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late.World)
     (R : Place → ARec) (πs : List Place) (ts : List Thunk) (FA : Nat → Bool) (A : ARep)
@@ -142,23 +140,23 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
   set FA := foundAt As forced.val with hFA
   have hkA : k.val < As.length := by omega
   obtain ⟨π, hπ⟩ : ∃ π, πs[k.val]? = some π := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-  obtain ⟨p, hpp, hpr⟩ := Lists.forall₂_getElem?_right hp hπ
+  obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
   have hAk : As[k.val]? = some (R π).rep := hAs k.val π hkA hπ
-  obtain ⟨r, hrk, hra⟩ := Lists.forall₂_getElem?_right hr hAk
+  obtain ⟨r, hrk, hra⟩ := Lemma.Link.forall₂_getElem?' hr hAk
   have hEπ := hEc k.val π hkA hπ
   have hlR := length_readsAdd rs (FReadsL πs ts FA k.val)
   have hlF := fReadsL_length πs ts FA k.val
-  have hCc := repRep_size_le_cells hgC.1
+  have hCc := Lemma.Link.WorldEnsure.repRep_size hgC.1
   unfold eval.query.astep.lists.find_loop2.body
   have hlt : k < m := by scalar_tac
-  simp only [hlt, ↓reduceIte, vec_index_ok _ _ _ hpp, bind_ok]
+  simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hpp, bind_ok]
   obtain ⟨g1, hg1, hg1r, hg1e⟩ := spec_imp_exists (gathered_read_spec hn hw hgC hpr (by omega))
   rw [hg1, bind_ok]
   obtain ⟨b, hb, hbv⟩ := spec_imp_exists (found_at_spec (nodes := nodes) (heap := heap) (ar := As)
     (alloc.vec.Vec.deref reps) (alloc.vec.Vec.deref forced)
-    (by rw [deref_val']; exact hr) (by rw [deref_val']; exact hfl) k)
+    (by rw [Lemma.Proofs.deref_val]; exact hr) (by rw [Lemma.Proofs.deref_val]; exact hfl) k)
   rw [hb, bind_ok]
-  have hbv' : b = FA k.val := by rw [hbv, deref_val']
+  have hbv' : b = FA k.val := by rw [hbv, Lemma.Proofs.deref_val]
   -- the reads after the condition
   classical
   set rs1 := (if π ∈ readsAdd rs (FReadsL πs ts FA k.val) then readsAdd rs (FReadsL πs ts FA k.val)
@@ -194,7 +192,7 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
       have hfr := hdr k.val a t o ha ht ho
       simp only [↓reduceIte]
-      rw [vec_index_ok _ _ _ ho, bind_ok]
+      rw [Lemma.Machine.scan_vec_index_ok _ _ _ ho, bind_ok]
       have hfS : ((ts[k.val]?).map (fSize R)).getD 0 = fSize R t := by rw [ht]; rfl
       have hFS : FSz R ts FA (k.val + 1) = FSz R ts FA k.val + fSize R t := by
         simp only [FSz, hFk1, ↓reduceIte, hfS]
@@ -248,7 +246,7 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
           omega
   · -- the violation part
     rintro g2 ⟨C2, any2, hg2r, hC2, hC2s⟩
-    rw [vec_index_ok _ _ _ hrk, bind_ok]
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hrk, bind_ok]
     obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (may_violation_spec hra)
     rw [hb1, bind_ok]
     obtain ⟨k1, hk1, hk1v⟩ := Cursor.usize_succ (k := k) (by scalar_tac)
@@ -272,7 +270,7 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
       obtain ⟨r1, hr1, hr1v⟩ := spec_imp_exists (violation_rep_spec hra)
       rw [hr1, bind_ok]
       obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg2r
-        hr1v (by have := repRep_size_le_cells hg2r.1; rw [violationRep_size]; omega) hC2
+        hr1v (by have := Lemma.Link.WorldEnsure.repRep_size hg2r.1; rw [violationRep_size]; omega) hC2
         (violationRep_exact hEπ hmv))
       rw [hg3, bind_ok, hk1, bind_ok]
       refine (spec_ok _).mpr ⟨g3, k1, rfl, hk1v, C3, true, by rw [← hreads]; exact hg3r, ?_, ?_⟩

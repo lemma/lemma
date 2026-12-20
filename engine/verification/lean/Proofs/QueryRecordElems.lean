@@ -90,8 +90,6 @@ theorem memberOf?_of {i : Instance} {l : Nat} {D : Definition} {m : MemberDecl}
     memberOf? w i l = some m := by
   simp [memberOf?, hD, hm]
 
-theorem valid_nil' (M : Memo) : Valid w M [] := fun r hr => by cases hr
-
 /-- An `OpenGiven` place is a `given` that no argument binds: it passes nothing on. -/
 theorem openGiven_noFlow {ρ : Place} (h : Late.OpenGiven w π) : ¬ Place.Flows π ρ := by
   obtain ⟨Φ, l, fb, D, m, rfl, hb, -⟩ := h
@@ -313,7 +311,7 @@ theorem picked_ok (H : Hyp w A S st sr ur R E π) {ρ : Place} (h : ρ ∈ picke
     have hr := H.uses.pickList l hx
     by_cases ht : ¬ w.cut ∧ (R ⟨π.frame, l⟩).rep.isTop = true
     · simp only [ht, not_false_eq_true, and_self, ↓reduceIte] at h
-      have hm := (isTop_iff hr).mp ht.2
+      have hm := (Lemma.Ir.AbsStep.rep_isTop hr).mp ht.2
       have hc := ht.1
       have hp := mem_pendingPlaces.mp h
       refine ⟨H.uses.pickElems hc l hx hm _ _ hp, fun t ht' => ?_, hown⟩
@@ -445,7 +443,7 @@ theorem direct_sound (H : Hyp w A S st sr ur R E π) {t : Thunk}
             simp only at heq
             subst heq
             have ho := Late.MayOut.step (Late.AStep.supplied (M := fun _ => none) (fb := fb) hb hD hm' hs
-              (Supplied.rows (rowDef?_spec hdd))) (valid_nil' _)
+              (Supplied.rows (rowDef?_spec hdd))) (Lemma.Ir.AbsStep.valid_nil _)
             exact by
               by_cases hc : w.cut
               · exact Late.ElemFrom.lateRows hc hb hD hm' hs (rowDef?_spec hdd)
@@ -476,7 +474,7 @@ theorem direct_sound (H : Hyp w A S st sr ur R E π) {t : Thunk}
         simp only [List.mem_singleton] at h
         subst h
         have hr := H.uses.bodyList l b (by rw [heq]; rfl)
-        obtain ⟨o, ho, hp⟩ := (isTop_iff hr).mp ht
+        obtain ⟨o, ho, hp⟩ := (Lemma.Ir.AbsStep.rep_isTop hr).mp ht
         obtain ⟨Φ, x⟩ := π
         simp only at heq
         subst heq
@@ -554,7 +552,7 @@ theorem late_sound (H : Hyp w A S st sr ur R E π) {t : Thunk} (h : t ∈ lateEl
       have hr := H.uses.pickList l hx
       by_cases ht : (R ⟨π.frame, l⟩).rep.isTop = true
       · simp only [ht, ↓reduceIte] at hp
-        obtain ⟨o, ho, hpr⟩ := (isTop_iff hr).mp ht
+        obtain ⟨o, ho, hpr⟩ := (Lemma.Ir.AbsStep.rep_isTop hr).mp ht
         obtain ⟨Φ, x⟩ := π
         exact Late.ElemFrom.latePicked hc hx ho hpr (elem_of_mem hr (mem_pendingPlaces.mp hp)) hE
       · simp only [ht, Bool.false_eq_true, ↓reduceIte, List.not_mem_nil] at hp
@@ -567,7 +565,7 @@ theorem late_sound (H : Hyp w A S st sr ur R E π) {t : Thunk} (h : t ∈ lateEl
         simp only [memberPlace?, Option.map_eq_some_iff] at hp
         obtain ⟨m, hm, rfl⟩ := hp
         obtain ⟨D, hD, hm'⟩ := memberOf?_spec hm
-        have hch := operand_changes H heq ((isTop_iff hr).mp ht)
+        have hch := operand_changes H heq ((Lemma.Ir.AbsStep.rep_isTop hr).mp ht)
         have hjo := (hr.insts j).mpr hj
         obtain ⟨Φ, x⟩ := π
         simp only at heq
@@ -585,7 +583,7 @@ theorem lateMember_mem (H : Hyp w A S st sr ur R E π) {Φ : Frame} {e : Expr} {
   refine mem_lateEls.mpr ⟨hl.1, _, ?_, (late_elem H hl.1).mp ht⟩
   subst hπ
   have hr := H.uses.operand e l ds ty rfl
-  have htop := (isTop_iff hr).mpr (H.F.changes _ hl.2)
+  have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr (H.F.changes _ hl.2)
   simp only [lateSrc, List.mem_append]
   refine Or.inr ?_
   simp only [htop, ↓reduceIte, List.mem_filterMap, List.mem_filter, decide_eq_true_eq]
@@ -608,7 +606,7 @@ theorem latePicked_mem (H : Hyp w A S st sr ur R E π) {Φ : Frame} {x l e : Exp
   refine mem_lateEls.mpr ⟨hc, _, ?_, (late_elem H hc).mp ht⟩
   subst hπ
   have hr := H.uses.pickList l hx
-  have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+  have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
   simp only [lateSrc, List.mem_append, hx, htop, ↓reduceIte]
   exact Or.inl (Or.inr (mem_pendingPlaces.mpr (pending_mem hr hl)))
 
@@ -655,7 +653,7 @@ theorem picked_mem (H : Hyp w A S st sr ur R E π) {Φ : Frame} {x l e : Expr} {
     ⟨Ψ, e⟩ ∈ srcs w R π (readsOf w sr ur R π) := by
   subst hπ
   have hr := H.uses.pickList l hx
-  have ht := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+  have ht := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
   simp only [srcs, List.mem_append]
   refine Or.inl (Or.inl (Or.inr ?_))
   simp only [pickedSrc, pickReads, hx, ht, hc, not_false_eq_true, and_self, ↓reduceIte]
@@ -739,7 +737,7 @@ theorem explicit_src (H : Hyp w A S st sr ur R E π) {t : Thunk} (h : ElemFromE 
   | @map Φ l b o₁ h₁ hp =>
     refine Or.inl (Or.inl ?_)
     have hr := H.uses.bodyList l b rfl
-    have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+    have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
     simp only [directEls, List.mem_append]
     refine Or.inl (Or.inr ?_)
     simp [mapEls, htop, bodyPlace]
@@ -877,7 +875,7 @@ theorem readyCovered' (H : Hyp w A S st sr ur R E π) (hcut : ¬ w.cut) :
     simp only [List.mem_flatMap]
     rcases explicit_src H ht with h | ⟨ρ, hρ, ht'⟩
     · exact ⟨t, Or.inl h, hf⟩
-    · obtain ⟨t', ht'', hf'⟩ := cover_of hcut (src_ok H hρ).1 ht' hf (not_rigid_inst' r)
+    · obtain ⟨t', ht'', hf'⟩ := cover_of hcut (src_ok H hρ).1 ht' hf (Lemma.Ir.Decide.inst_not_rigid r)
       exact ⟨t', Or.inr ⟨ρ, hρ, ht''⟩, hf'⟩
 
 end Elems
@@ -892,7 +890,7 @@ theorem rowsPinned_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
   · exact hd hdd
   · have := AbsStep.rows_pinned hS hb hr hD hm' (rowDef?_spec hdd) ((Late.mayOut_whole _).mp ho) fb rfl
     subst this
-    exact RecordJoin.val_not_present _ hp
+    exact Lemma.Ir.val_not_present _ hp
 
 /-- In the world of `must`, no request supplies anything. -/
 theorem rowsPinned_cut {A : Annotations} (F : FamWorld w A) (hc : w.cut) : RowsPinned w := by

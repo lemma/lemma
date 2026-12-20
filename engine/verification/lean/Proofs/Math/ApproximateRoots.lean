@@ -28,12 +28,6 @@ theorem power_of_two_spec_monitored (watch : Monitor) (exponent : Usize) (h : ex
   refine ⟨hr.wf, ?_⟩
   rw [hrv, huv, hsv, ht, base_pow, ← Nat.pow_add, hi, hj, Nat.div_add_mod]
 
-@[step]
-theorem power_of_two_spec (exponent : Usize) (h : exponent.val < 65536) :
-    math.naturals.power_of_two exponent ⦃ r => Natural.Wf r ∧
-      Natural.value r = 2 ^ exponent.val ⦄ :=
-  power_of_two_spec_monitored plain exponent h
-
 theorem two_pow_lt {e k : ℕ} (h : e < 32 * k) : 2 ^ e < base ^ k := by
   rw [base_pow]
   exact Nat.pow_lt_pow_right (by decide) h
@@ -68,10 +62,6 @@ theorem half_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {k : �
   step with Watch.divide_spec watch ha hs (by rw [hsv]; decide) (by omega) as ⟨d, hd, _, hdv, _⟩
   exact ⟨hd, by rw [hdv, hsv]⟩
 
-theorem half_spec {a : math.naturals.Natural} {k : ℕ} (ha : LimbsWithin k a) (h : k ≤ 60000) :
-    math.roots.half a ⦃ r => LimbsWithin k r ∧ Natural.value r = Natural.value a / 2 ⦄ :=
-  @half_spec_monitored plain a k ha h
-
 /-- A guess for a square root: not below it, with the guess after it. -/
 structure GuessOk (a : ℕ) (g : math.roots.Guess) : Prop where
   current : LimbsWithin 8000 g.current
@@ -95,11 +85,6 @@ theorem guess_spec_monitored (watch : Monitor) {a x : math.naturals.Natural} (ha
   refine Nat.div_lt_of_lt_mul ?_
   rw [hdv]
   linarith
-
-theorem guess_spec {a x : math.naturals.Natural} (ha : LimbsWithin 4000 a) (hx : LimbsWithin 8000 x)
-    (h0 : 0 < Natural.value x) (hs : Nat.sqrt (Natural.value a) ≤ Natural.value x) :
-    math.roots.guess a x ⦃ g => GuessOk (Natural.value a) g ∧ g.current = x ⦄ :=
-  @guess_spec_monitored plain a x ha hx h0 hs
 
 theorem positive_square_root_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a)
     (h0 : 0 < Natural.value a) : Watch.roots.positive_square_root watch a ⦃ r => Natural.Wf r ∧
@@ -152,11 +137,6 @@ theorem positive_square_root_spec_monitored (watch : Monitor) {a : math.naturals
   rw [hr.mean] at hle
   exact eq_sqrt_of_mean hr.pos hr.enough hle
 
-theorem positive_square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a)
-    (h0 : 0 < Natural.value a) : math.roots.positive_square_root a ⦃ r => Natural.Wf r ∧
-      Natural.value r = Nat.sqrt (Natural.value a) ⦄ :=
-  @positive_square_root_spec_monitored plain a ha h0
-
 theorem square_root_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
     Watch.roots.square_root watch a ⦃ r => Natural.Wf r ∧
       Natural.value r = Nat.sqrt (Natural.value a) ⦄ := by
@@ -166,12 +146,6 @@ theorem square_root_spec_monitored (watch : Monitor) {a : math.naturals.Natural}
   · step as ⟨z, hz, hzv⟩
     exact ⟨hz, by rw [hzv, hb.mp h]; rfl⟩
   · exact positive_square_root_spec_monitored watch ha (Nat.pos_of_ne_zero fun hz => h (hb.mpr hz))
-
-@[step]
-theorem square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
-    math.roots.square_root a ⦃ r => Natural.Wf r ∧
-      Natural.value r = Nat.sqrt (Natural.value a) ⦄ :=
-  @square_root_spec_monitored plain a ha
 
 /-- A root when there is one. -/
 def IsRoot (n q : ℕ) : Option math.naturals.Natural → Prop
@@ -193,10 +167,6 @@ theorem exact_square_root_spec_monitored (watch : Monitor) {a : math.naturals.Na
     refine h (hb.mpr ?_)
     rw [hsv, hrv, ← hm, pow_two, Nat.sqrt_eq]
 
-theorem exact_square_root_spec {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
-    math.roots.exact_square_root a ⦃ r => IsRoot (Natural.value a) 2 r ⦄ :=
-  @exact_square_root_spec_monitored plain a ha
-
 /-! ### Other roots -/
 
 theorem power_at_most_spec_monitored (watch : Monitor) {x q a : math.naturals.Natural} (hx : Natural.Wf x) (hq : Natural.Wf q)
@@ -215,13 +185,6 @@ theorem power_at_most_spec_monitored (watch : Monitor) {x q a : math.naturals.Na
     obtain ⟨hp, hpv, _⟩ := ho
     rw [← hpv]
     exact at_most_spec hp ha
-
-theorem power_at_most_spec {x q a : math.naturals.Natural} (hx : Natural.Wf x) (hq : Natural.Wf q)
-    (ha : Natural.Wf a) (hxl : Natural.value x < limit) (hql : Natural.value q < limit)
-    (hal : Natural.value a < limit) :
-    math.roots.power_at_most x q a ⦃ r => r = true ↔
-      Natural.value x ^ Natural.value q ≤ Natural.value a ⦄ :=
-  @power_at_most_spec_monitored plain x q a hx hq ha hxl hql hal
 
 /-- Two numbers with a root between them. -/
 structure BracketOk (a q : ℕ) (x : math.roots.Bracket) : Prop where
@@ -254,15 +217,6 @@ theorem halved_spec_monitored (watch : Monitor) {x : math.roots.Bracket} {a q : 
     refine ⟨⟨hx.lower, hm.wf, by simp only; omega, by simp only; omega, hx.below, ?_⟩, by omega⟩
     exact Nat.lt_of_not_le fun hle => h (hb.mpr hle)
 
-theorem halved_spec {x : math.roots.Bracket} {a q : math.naturals.Natural} (ha : Natural.Wf a)
-    (hq : Natural.Wf q) (hal : Natural.value a < limit) (hql : Natural.value q < limit)
-    (hx : BracketOk (Natural.value a) (Natural.value q) x)
-    (hw : Natural.value x.lower + 1 < Natural.value x.upper) :
-    math.roots.halved x a q ⦃ r => BracketOk (Natural.value a) (Natural.value q) r ∧
-      Natural.value r.upper - Natural.value r.lower <
-        Natural.value x.upper - Natural.value x.lower ⦄ :=
-  @halved_spec_monitored plain x a q ha hq hal hql hx hw
-
 theorem is_wide_spec_monitored (watch : Monitor) {x : math.roots.Bracket} {a q : ℕ} (hx : BracketOk a q x) :
     Watch.roots.is_wide watch x ⦃ r => r = true ↔
       Natural.value x.lower + 1 < Natural.value x.upper ⦄ := by
@@ -285,11 +239,6 @@ theorem is_wide_spec_monitored (watch : Monitor) {x : math.roots.Bracket} {a q :
     have : ¬ _ := fun h => by simpa using hb.mpr h
     simp only [Bool.false_eq_true, not_false_eq_true, decide_true, true_iff]
     omega
-
-theorem is_wide_spec {x : math.roots.Bracket} {a q : ℕ} (hx : BracketOk a q x) :
-    math.roots.is_wide x ⦃ r => r = true ↔
-      Natural.value x.lower + 1 < Natural.value x.upper ⦄ :=
-  @is_wide_spec_monitored plain x a q hx
 
 theorem bisected_spec_monitored (watch : Monitor) {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
     (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
@@ -357,14 +306,6 @@ theorem bisected_spec_monitored (watch : Monitor) {a q : math.naturals.Natural} 
   rw [← this]
   exact hr.above
 
-theorem bisected_spec {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
-    (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
-    (hqs : Natural.value q < Nat.size (Natural.value a)) :
-    math.roots.bisected a q ⦃ r => Natural.Wf r ∧ Natural.value r < limit ∧
-      Natural.value r ^ Natural.value q ≤ Natural.value a ∧
-      Natural.value a < (Natural.value r + 1) ^ Natural.value q ⦄ :=
-  @bisected_spec_monitored plain a q ha hq h0 hal h2 hqs
-
 theorem when_power_spec_monitored (watch : Monitor) {r q a : math.naturals.Natural} (hr : Natural.Wf r) (hq : Natural.Wf q)
     (ha : Natural.Wf a) (hrl : Natural.value r < limit) (hql : Natural.value q < limit)
     (hal : Natural.value a < limit)
@@ -390,13 +331,6 @@ theorem when_power_spec_monitored (watch : Monitor) {r q a : math.naturals.Natur
       rintro ⟨m, hm⟩
       refine h (hb.mpr ?_)
       rw [hpv, ← hroot m hm, hm]
-
-theorem when_power_spec {r q a : math.naturals.Natural} (hr : Natural.Wf r) (hq : Natural.Wf q)
-    (ha : Natural.Wf a) (hrl : Natural.value r < limit) (hql : Natural.value q < limit)
-    (hal : Natural.value a < limit)
-    (hroot : ∀ m, m ^ Natural.value q = Natural.value a → m = Natural.value r) :
-    math.roots.when_power r q a ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ :=
-  @when_power_spec_monitored plain r q a hr hq ha hrl hql hal hroot
 
 theorem is_below_bits_spec {q a : math.naturals.Natural} (hq : Natural.Wf q) (ha : Natural.Wf a)
     (h0 : 0 < Natural.value q) (hal : Natural.value a < limit) :
@@ -460,11 +394,5 @@ theorem exact_root_spec_monitored (watch : Monitor) {a q : math.naturals.Natural
         lt_of_lt_of_le (Nat.lt_size_self _) (Nat.pow_le_pow_right (by decide) hge)
       have h4 : 2 ^ Natural.value q ≤ m ^ Natural.value q := Nat.pow_le_pow_left hm2 _
       omega
-
-theorem exact_root_spec {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
-    (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
-    (hql : Natural.value q < limit) :
-    math.roots.exact_root a q ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ :=
-  @exact_root_spec_monitored plain a q ha hq h0 hal h2 hql
 
 end Lemma.Proofs.Approximate

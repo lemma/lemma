@@ -185,7 +185,7 @@ theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e)) :
     ∀ k ∈ v.val, k.expr.val < o.expr.val := by
   intro k hk
-  obtain ⟨n, hn⟩ := occ_exprrep_node hE
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hE
   have hPR := ExprRep.parts_rep hE hn
   obtain ⟨it, hit, hrk⟩ := ow_forall₂_mem_left hv hk
   have hp := kidsOf_mem_parts hit
@@ -193,14 +193,6 @@ theorem children_ids_lt {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   have := hwf.2.1 _ _ _ hrk.1 hjr
   rw [this]
   exact hwf.1 _ _ hn _ hj
-
-theorem children_len_le {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (e : Expr) (x : Ann) (o : plan.occurrences.Occurrence)
-    (v : alloc.vec.Vec plan.occurrences.Occurrence)
-    (hv : List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e)) :
-    v.val.length ≤ e.parts.length := by
-  rw [hv.length_eq]
-  exact kidsOf_length_le _ _ _
 
 
 abbrev OccState := alloc.vec.Vec plan.occurrences.Occurrence ×
@@ -372,9 +364,9 @@ theorem occurrences_budget_history {rp ra P A} {expr : Usize} {a e x}
     simp [occOf, occB, Expr.occ]
   have hlen1 : 1 ≤ (Expr.occ x e).length := by
     rw [Expr.occ_eq, occB_unfold]; simp
-  obtain ⟨stack, init, hst⟩ := spec_ex (alloc.vec.Vec.push_spec
+  obtain ⟨stack, init, hst⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec
     (alloc.vec.Vec.new plan.occurrences.Occurrence) ⟨expr,false,a⟩ (by simp [alloc.vec.Vec.new]; scalar_tac))
-  obtain ⟨v, run, path, rep⟩ := spec_ex (occ_loop_spec hin _ hbound hH (alloc.vec.Vec.new _) stack
+  obtain ⟨v, run, path, rep⟩ := Lemma.Proofs.spec_imp_exists (occ_loop_spec hin _ hbound hH (alloc.vec.Vec.new _) stack
     1#usize [] [(e, false, x)] List.Forall₂.nil (by
       rw [hst]
       exact List.Forall₂.cons ⟨hE, rfl, hX⟩ List.Forall₂.nil)
@@ -390,17 +382,6 @@ theorem Produce.occurrences_budget : Produce.occurrences BudgetInputs := by
 theorem hasExpr_parts_le {P : Program} (hrep : P.Representable) {e : Expr} (h : P.HasExpr e) :
     e.parts.length ≤ Usize.max :=
   hasExpr_parts_of_counted hrep.2.2.1 h
-
-theorem occurrences_history {rp ra P A} {expr : Usize} {a e x}
-    (hin : PlanInputs rp ra P A) (hHE : P.HasExpr e)
-    (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x) :
-    ∃ v, plan.occurrences.occurrences rp ra expr a = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e) ∧
-      ∃ stack, (alloc.vec.Vec.new plan.occurrences.Occurrence).push
-          ⟨expr,false,a⟩ = ok stack ∧
-        Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra (Expr.occ x e) q)
-          (alloc.vec.Vec.new _,stack,1#usize) v :=
-  occurrences_budget_history hin.budget hHE hE hX
 
 theorem Produce.occurrences_proof : Produce.occurrences :=
   fun rp ra P A e a E x hin =>

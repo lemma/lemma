@@ -58,15 +58,11 @@ theorem SourcedRec.exact {heap : eval.heap.Heap} {ps : List Place} {ws : eval.qu
     {r : eval.query.table.Record} (h : SourcedRec nodes heap ps ws w R E π r) :
     ExactRec nodes heap ps ws w π r := ⟨h.choose, h.choose_spec.1⟩
 
-theorem listsOf_same {a b : ARep} (h : ARep.Same a b) (v : Value) : v ∈ listsOf a ↔ v ∈ listsOf b := by
-  cases a <;> cases b <;> simp only [ARep.Same] at h <;> simp only [listsOf]
-  exact h.2.1 v
-
 /-- **The record of the Rust** whose parts stand for those of an exact record is exact, with room to
 be copied. -/
 theorem exactRec_of {heap : eval.heap.Heap} {ps : List Place} {ws : eval.query.ways.Ways}
-    (hfit : Fit heap 0) (hpl : ps.length ≤ Usize.max / 8)
-    (hwl : ws.ways.val.length ≤ Usize.max / 8) {r : eval.query.table.Record} {a : ARec}
+    (hfit : Fit heap 0) (hpl : ps.length ≤ heapRoom)
+    (hwl : ws.ways.val.length ≤ heapRoom) {r : eval.query.table.Record} {a : ARec}
     (ha : Late.ARec.Rep w π a) (hsrc : Sourced w R E a) (h1 : RepOf nodes heap r.rep a.rep)
     (h2 : ThunksOf nodes heap r.elems (· ∈ a.elems)) (h3 : PlacesOf ps r.families (· ∈ a.families))
     {S1 S2 : Place → Prop} (h4 : PlacesOf ps r.reads S1) (h5 : WaysOf ps ws r.ways S2)
@@ -95,7 +91,7 @@ theorem exactRec_of {heap : eval.heap.Heap} {ps : List Place} {ws : eval.query.w
   refine ⟨⟨C, ts, qs, a.reads, a.global⟩, ⟨⟨hC, ⟨xs, hxs, hts⟩, ⟨fs, hfs, hqs⟩,
     ⟨rs, ys, hrs, hys, hrl, fun ρ => ?_⟩, h7⟩, Lemma.Ir.ARec.Rep.of_same hsame ha, fun j hj => ?_, ?_⟩,
     fun t ht => (hsrc t ((hsame.2.1 t).mp ht)).imp_right fun h => h.imp_right fun h => h.imp_right
-      fun ⟨v, hv, h⟩ => ⟨v, (listsOf_same hCs v).mpr hv, h⟩⟩
+      fun ⟨v, hv, h⟩ => ⟨v, (Lemma.Link.QueryTable.listsOf_same hCs v).mpr hv, h⟩⟩
   · show ρ ∈ a.reads ↔ _
     rw [h6 ρ, hrE ρ, hyE ρ]
     constructor
@@ -278,11 +274,11 @@ theorem lateSrc_of {ρ : Place} (hU : UsesL w R π)
     rw [hl]
     exact mem_pendingPlaces.mpr (pending_mem (hU.elemList lp hl) h)
   · refine List.mem_append_left _ (List.mem_append_right _ ?_)
-    simp only [hl, (isTop_iff (hU.pickList l hl)).mpr hm, ↓reduceIte]
+    simp only [hl, (Lemma.Ir.AbsStep.rep_isTop (hU.pickList l hl)).mpr hm, ↓reduceIte]
     exact mem_pendingPlaces.mpr (pending_mem (hU.pickList l hl) h)
   · refine List.mem_append_right _ ?_
     have hr := hO e l ds ty he
-    simp only [he, (isTop_iff hr).mpr hm, ↓reduceIte, List.mem_filterMap, List.mem_filter,
+    simp only [he, (Lemma.Ir.AbsStep.rep_isTop hr).mpr hm, ↓reduceIte, List.mem_filterMap, List.mem_filter,
       decide_eq_true_eq]
     exact ⟨J, ⟨(hr.insts J).mp hJ, hp⟩, hρ⟩
 

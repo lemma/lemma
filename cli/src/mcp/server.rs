@@ -21,7 +21,6 @@ mod imp {
     /// Upper bound on a single JSON-RPC request body (stdio line or HTTP POST).
     /// Oversized input is rejected with a JSON-RPC error instead of being buffered
     /// unboundedly.
-    pub(crate) const MAX_REQUEST_BYTES: usize = 10 * 1024 * 1024;
 
     #[derive(Debug, Deserialize)]
     pub(crate) struct McpRequest {
@@ -186,6 +185,8 @@ mod imp {
         /// exceed it get a JSON-RPC internal error; the worker finishes the
         /// stale request in the background and its late response is discarded.
         pub request_timeout: Duration,
+        /// Largest request in bytes: a line on stdin, or an HTTP body.
+        pub max_request_bytes: usize,
     }
 
     impl Default for McpConfig {
@@ -193,6 +194,7 @@ mod imp {
             Self {
                 write: false,
                 request_timeout: Duration::from_secs(10),
+                max_request_bytes: crate::DEFAULT_MAX_REQUEST_BYTES,
             }
         }
     }
@@ -1112,21 +1114,22 @@ mod imp {
             info!("Read-only mode (default)");
         }
 
+        let max_request_bytes = config.max_request_bytes;
         let dispatcher = McpDispatcher::spawn(engine, config, workdir.to_path_buf());
 
         let mut stdin = io::stdin().lock();
         let mut stdout = io::stdout();
 
         loop {
-            let line = match read_line_capped(&mut stdin, MAX_REQUEST_BYTES)? {
+            let line = match read_line_capped(&mut stdin, max_request_bytes)? {
                 CappedLine::Eof => break,
                 CappedLine::Line(line) => line,
                 CappedLine::TooLong => {
-                    error!("stdin line exceeds {} bytes, rejected", MAX_REQUEST_BYTES);
+                    error!("stdin line exceeds {} bytes, rejected", max_request_bytes);
                     let response = error_response(
                         None,
                         McpError::parse_error(format!(
-                            "Request line exceeds {MAX_REQUEST_BYTES} bytes"
+                            "Request line exceeds {max_request_bytes} bytes"
                         )),
                     );
                     writeln!(stdout, "{}", serde_json::to_string(&response)?)?;
@@ -1664,6 +1667,6 @@ pub use imp::start_server;
 pub use imp::McpConfig;
 pub(crate) use imp::{
     error_response, requested_protocol_version, McpDispatcher, McpError, McpRequest, McpResponse,
-    HEADER_MISMATCH, LEGACY_PROTOCOL_VERSION, MAX_REQUEST_BYTES, PROTOCOL_VERSION, SERVER_VERSION,
+    HEADER_MISMATCH, LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, SERVER_VERSION,
     UNSUPPORTED_PROTOCOL_VERSION,
 };

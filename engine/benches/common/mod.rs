@@ -26,7 +26,7 @@ impl Fixture {
                 self.lemma_path,
                 self.source,
                 selection,
-                &lemma_engine::ResourceLimits::default(),
+                &lemma_engine::ResourceLimits::representation(),
             )
             .expect("benchmark must compile into a plan");
         }
@@ -34,7 +34,7 @@ impl Fixture {
             self.lemma_path,
             self.source,
             selection,
-            &lemma_engine::ResourceLimits::default(),
+            &lemma_engine::ResourceLimits::representation(),
         )
         .expect("benchmark must compile")
         .load()

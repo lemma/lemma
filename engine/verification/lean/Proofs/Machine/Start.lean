@@ -15,7 +15,7 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 definition, in their order, in a heap that has a cell more for each and one for the instance. -/
 theorem start_roots_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hcs : CellsSmall heap)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (hroom : heap.cells.val.length ≤ heapRoom)
     (hrepr : c.Representable) (hS : Setup c c.ann) :
     ∃ (roots : alloc.vec.Vec eval.outcome.Place) (heap1 : eval.heap.Heap) (psR : List Place),
       eval.context.Ctx.root_places ctx heap = .ok (roots, heap1) ∧ HeapExtends heap heap1 ∧

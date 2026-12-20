@@ -3,7 +3,7 @@ public import Proofs.Sites.U4RowEdge
 
 /-! `graph::site_edges`: for every definition, the site edges of `Hnf.SiteEdge`. Each edge of the
 Rust is an application of the evidence of the plan or a row edge of a member (`EdgeOk`), and every
-site edge of the Lean has an edge of the Rust to the same definition (`EdgesRep`).
+site edge of the Lean has an edge of the Rust to the same definition.
 
 That `Ctx::applied_definition` gives the application of the evidence of the plan is a premise here
 (`AppAgree`). -/
@@ -47,11 +47,6 @@ def EInv (P : Program) (A : Annotations) (entries : List eval.table.KeyEntry)
       (Evidence.ofPlan P A).application d e.key.2.1.val = some (l, .apply f e.key.2.1.val args) →
       ∃ x ∈ v.val, x.2.val = f) ∧
     ∀ D, P.definitions[d]? = some D → ∀ j < rows d, ∀ f, RowEdgeAt D j f → ∃ x ∈ v.val, x.2.val = f
-
-/-- The edges of `site_edges`: `EInv` of all the entries and all the members. -/
-def EdgesRep (P : Program) (A : Annotations) (entries : List eval.table.KeyEntry)
-    (out : List (alloc.vec.Vec (eval.heap.Seg × Usize))) : Prop :=
-  EInv P A entries out entries.length (memLen P)
 
 theorem sum_set_succ {α : Type} (f : α → Nat) :
     ∀ (l : List α) (d : Nat) (v v' : α), l[d]? = some v → f v' = f v + 1 →

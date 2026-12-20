@@ -38,7 +38,7 @@ theorem operandLen_mul_le {es E : List Entry}
   cases h : Memo.ofEntries es x with
   | none => simp
   | some o =>
-    obtain ⟨e, he, -, ho⟩ := ofEntries_exists (hle x o h)
+    obtain ⟨e, he, -, ho⟩ := Lemma.Link.Lists.kd_ofEntries_exists (hle x o h)
     have := hrows e he
     rw [ho] at this
     simpa using this
@@ -82,8 +82,8 @@ theorem placeRoomStop_work {c : Ctx} {E es : List Entry} {π : Place} {heap : ev
     (hle : (Memo.ofEntries es).Le (Memo.ofEntries E))
     (hcells : heap.cells.val.length ≤ W) (hlen : es.length ≤ E.length)
     {i : Nat} {ep : Entry} (hep : E[i]? = some ep) (hpp : ep.place = π)
-    (h : PlaceRoomStop c es π heap) : Usize.max / 64 < W := by
-  have h8 : Usize.max / 64 ≤ Usize.max / 8 := by omega
+    (h : PlaceRoomStop c es π heap) : stepRoom < W := by
+  have h8 : stepRoom ≤ heapRoom := by omega
   have hrows1 : ∀ e ∈ E, e.outcome.listLen * 1 ≤ W := by
     intro e he
     have := hW.rows e he
@@ -96,7 +96,7 @@ theorem placeRoomStop_work {c : Ctx} {E es : List Entry} {π : Place} {heap : ev
   · have := operandLen_mul_le hle hW.rows ⟨π.frame, le⟩
     have := (Nat.div_lt_iff_lt_mul (by omega : 0 < c.prog.maxKey + 1)).mp h
     omega
-  · have hstep := step_of_answer hE hep
+  · have hstep := Lemma.Ir.step_full hE hep
     rw [hpp] at hstep
     obtain ⟨Φ, x⟩ := π
     simp only at hab h

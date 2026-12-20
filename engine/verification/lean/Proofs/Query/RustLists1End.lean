@@ -85,23 +85,6 @@ def EReadsL (ρl : Place) (R : Place → ARec) (first : Bool) (vs : List Value) 
         | some t => if forcesB R t then ρl :: t.reads else []
         | none => [])
 
-theorem eReadsL_length (ρl : Place) (R : Place → ARec) (first : Bool) (vs : List Value) :
-    ∀ i, (EReadsL ρl R first vs i).length ≤ 2 * i
-  | 0 => by simp [EReadsL]
-  | i + 1 => by
-    have ih := eReadsL_length ρl R first vs i
-    have h : (match (vs[i]?).bind (endT first) with
-        | some t => if forcesB R t then ρl :: t.reads else []
-        | none => ([] : List Place)).length ≤ 2 := by
-      split
-      · rename_i t _
-        split
-        · cases t <;> simp [Thunk.reads]
-        · simp
-      · simp
-    simp only [EReadsL, List.length_append]
-    omega
-
 theorem eHead_succ {w : Late.World} {first : Bool} {vs : List Value} {i : Nat} (o : Outcome) :
     EHead w first vs (i + 1) o ↔ EHead w first vs i o ∨
       ∃ t, (vs[i]?).bind (endT first) = some t ∧ Late.ForceOut w t o := by
@@ -177,7 +160,7 @@ theorem endForce_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes h
     rw [hf, bind_ok]
     simp only [Std.uncurry_apply_pair, QueryWorld.branch_ok', bind_ok]
     obtain ⟨g3, hg3, C3, hg3r, hC3, -⟩ := spec_imp_exists (gathered_join_rep_spec hw hg ha
-      (by have := repRep_size_le_cells hg.1; have := repRep_size_le_cells ha; omega) hC
+      (by have := Lemma.Link.WorldEnsure.repRep_size hg.1; have := Lemma.Link.WorldEnsure.repRep_size ha; omega) hC
       (exact_clo (aRep_ofOutcome_exact (.val u))))
     simp only [hg3, bind_ok]
     obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hrho (by omega))
@@ -225,7 +208,7 @@ theorem endForce_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes h
           · have := hnone.mpr h; cases this
         simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, -⟩ := spec_imp_exists (gathered_join_rep_spec hw hg hr2
-          (by have := repRep_size_le_cells hg.1; have := repRep_size_le_cells hr2; omega) hC
+          (by have := Lemma.Link.WorldEnsure.repRep_size hg.1; have := Lemma.Link.WorldEnsure.repRep_size hr2; omega) hC
           (exact_clo (rep_exact hEe)))
         simp only [hg3, bind_ok]
         obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hrho
@@ -258,11 +241,6 @@ theorem endT_of_empty {first : Bool} {v : Value} (hv : v.asList? = some []) :
     endT first v = none := by
   cases first <;> simp [endT, hv]
 
-theorem ePend_lt {first : Bool} {vs : List Value} {j : Nat} {ρ : Place}
-    (h : EPend first vs j ρ) : j < vs.length := by
-  obtain ⟨v, e, Ψ, hv, -⟩ := h
-  exact (List.getElem?_eq_some_iff.mp hv).1
-
 /-- **The end element of one list**: `end_of` is the element, when there is one, forced. -/
 theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
     {«at» : eval.query.astep.lists.At} {gv : List Place} {R : Place → ARec}
@@ -271,7 +249,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
     (hi : ValueRep nodes heap i.val v) (hl : v.IsListLike)
     {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
     {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C)
-    (hroomH : heap.cells.val.length ≤ Usize.max / 8) (hroomR : rs.length ≤ Usize.max / 8) :
+    (hroomH : heap.cells.val.length ≤ heapRoom) (hroomR : rs.length ≤ heapRoom) :
     eval.query.astep.lists.end_of heap «at» i first g ⦃ r => Kept nodes heap r.2.1 ∧
       (∀ h, r.1 = .Err h → ∃ q e Ψ, h = .Need q ∧ endT first v = some (.pending e Ψ) ∧
         (⟨Ψ, e⟩ : Place) ∉ gv ∧ PlaceRep nodes r.2.1 q ⟨Ψ, e⟩) ∧
@@ -417,9 +395,9 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
       | Ok _ =>
       simp only [QueryWorld.branch_ok', bind_ok]
       obtain ⟨v, hv⟩ : ∃ v, vs[k.val]? = some v := ⟨_, List.getElem?_eq_getElem hkl⟩
-      obtain ⟨i4, hi4, hi4v⟩ := Lists.forall₂_getElem?_right hl hv
-      rw [Lists.slice_index_ok _ _ _ hi4, bind_ok]
-      have hrl : (readsAdd rs (EReadsL ρl R first vs k.val)).length ≤ Usize.max / 8 := by
+      obtain ⟨i4, hi4, hi4v⟩ := Lemma.Link.forall₂_getElem?' hl hv
+      rw [Lemma.Link.typ_slice_index _ _ _ hi4, bind_ok]
+      have hrl : (readsAdd rs (EReadsL ρl R first vs k.val)).length ≤ heapRoom := by
         rw [← hg1.2.1.1.length_eq]
         simpa using hr3v
       refine spec_bind (end_of_spec (w := w)

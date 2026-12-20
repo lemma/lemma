@@ -32,7 +32,7 @@ fn scaling(c: &mut Criterion) {
                         name: "balances",
                         instant: 0,
                     },
-                    &ResourceLimits::default(),
+                    &ResourceLimits::representation(),
                 )
                 .expect("balance program")
                 .load()
@@ -68,7 +68,7 @@ fn discounts(source: &str) -> lemma_engine::runtime::ExecutionPlan {
             name: "discounts",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("discount program")
     .load()

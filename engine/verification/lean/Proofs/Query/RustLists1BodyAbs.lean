@@ -51,9 +51,6 @@ theorem bodyOp_listOf {x l e : Expr} (h : x.bodyOp? = some (l, e)) : listOf? x =
   cases x <;> simp only [Expr.bodyOp?, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
     (obtain ⟨rfl, rfl⟩ := h; rfl)
 
-theorem listBody_ne_map {x l e : Expr} (h : ListBody x l e) (l' b' : Expr) : x ≠ .map l' b' := by
-  rcases h with (rfl | ⟨d, rfl⟩ | ⟨ty, rfl⟩ | rfl) | rfl | rfl | rfl <;> simp
-
 /-- **A run of a body operator** reads a list place that may be a list, or gives the violation of
 the list and reads the list alone. -/
 theorem bodyOp_inv {M : Memo} {Φ : Ir.Frame} {x l e : Expr} {rs : List Place} {o : Outcome}
@@ -226,7 +223,7 @@ theorem map_wit_real (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hch : �
     have hxn : x.NoValue := by
       cases hc with
       | same => exact hn
-      | present _ hp => exact present_noValue hp
+      | present _ hp => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp
       | final _ _ h _ => exact h
     obtain ⟨h1, h2⟩ := bodyOp_none_run (x := .map l b) rfl hx hxn hch
     exact ⟨rfl, _, _, h1, h2, hc⟩
@@ -257,7 +254,7 @@ theorem map_real_wit (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : �
       have hyn : y.NoValue := by
         cases hc with
         | same => exact hn
-        | present _ hp => exact present_noValue hp
+        | present _ hp => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp
         | final _ _ h _ => exact h
       have hs' : Step w.ctx (setM (fun _ => none) ⟨Φ, l⟩ y) ⟨Φ, .map l b⟩ [⟨Φ, l⟩] y :=
         Step.mapNone (setM_at _ _ _) hyn

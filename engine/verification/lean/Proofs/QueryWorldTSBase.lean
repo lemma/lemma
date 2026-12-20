@@ -34,9 +34,6 @@ theorem ofElem_rigid : ∀ (v : Value) (E : Elem), v.OfElem E → v.Rigid
   | .inst _, E, h => by cases E <;> exact h.elim
   | .keyed _, E, h => by cases E <;> exact h.elim
 
-theorem rigid_not_inst {v : Value} (h : v.Rigid) (j : Instance) : v ≠ .inst j :=
-  Value.Rigid.ne_inst h j
-
 /-! ## Subsumption, frames, transport -/
 
 mutual
@@ -144,24 +141,6 @@ theorem valTyW_transport {P : Program} {A : Annotations} {Ψ Φ : Frame} {v : Va
 theorem transports_same {Ψ Φ : Frame} {T' T : Ty} (hs : Ty.Sub T' T)
     (hi : Ψ.instance = Φ.instance) : Transports Ψ Φ T' T :=
   ⟨hs, fun _ => hi⟩
-
-/-- Two transports in a row. -/
-theorem Transports.trans {Φ₁ Φ₂ Φ₃ : Frame} {T₁ T₂ T₃ : Ty} (h₁ : Transports Φ₁ Φ₂ T₁ T₂)
-    (h₂ : Transports Φ₂ Φ₃ T₂ T₃) : Transports Φ₁ Φ₃ T₁ T₃ := by
-  refine ⟨h₁.1.trans h₂.1, fun hr => ?_⟩
-  have h23 := h₂.2 hr
-  obtain ⟨D, hD⟩ := hr
-  refine (h₁.2 ⟨D, ?_⟩).trans h23
-  rcases hD with rfl | rfl
-  · cases h₂.1 with
-    | refl => exact Or.inl rfl
-    | elem h => cases h with
-      | refl => exact Or.inl rfl
-  · cases h₂.1 with
-    | refl => exact Or.inr rfl
-    | list h => cases h with
-      | refl => exact Or.inr rfl
-    | keyedList h => cases h
 
 /-! ## The elements of a type -/
 

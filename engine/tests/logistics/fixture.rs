@@ -720,11 +720,13 @@ pub fn catalog_inputs(object: &Value) -> Data {
                     (number(lo)..number(hi)).into()
                 }
                 "dest_zip3" => InputValue::Text(text.clone()),
-                "pct" => {
-                    InputValue::Percent(number(text.strip_suffix('%').expect("fuel percentage")))
-                }
+                "pct" => InputValue::Percent(
+                    number(text.strip_suffix('%').expect("fuel percentage")).into(),
+                ),
                 "zone" | "price" | "length_in" | "width_in" | "height_in" | "actual_lb"
-                | "diesel_usd" | "jet_usd" | "discount_pct" => InputValue::Decimal(number(text)),
+                | "diesel_usd" | "jet_usd" | "discount_pct" => {
+                    InputValue::Decimal(number(text).into())
+                }
                 _ => panic!("unexpected catalog field {name}"),
             },
             _ => panic!("unexpected catalog value {value}"),

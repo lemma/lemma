@@ -9,13 +9,6 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem Value.OfElem.sub {v : Value} {E E' : Elem} (h : v.OfElem E) (hs : Elem.Sub E E') :
-    v.OfElem E' := by
-  cases hs with
-  | refl => exact h
-  | inst => cases v <;> exact h.elim
-  | row => cases v <;> exact h.elim
-
 theorem Transports.sub {Φ' Φ : Frame} {T' T T'' : Ty} (htr : Transports Φ' Φ T' T)
     (hs : Ty.Sub T T'') : Transports Φ' Φ T' T'' := by
   refine ⟨htr.1.trans hs, fun ⟨D, hD⟩ => htr.2 ?_⟩

@@ -1320,7 +1320,12 @@ mod tests {
 
     fn labels_at(src: &str, marker: &str) -> Vec<String> {
         let (text, position) = position_at_marker(src, marker);
-        let parse = parse(&text, SourceType::Volatile, &ResourceLimits::default()).ok();
+        let parse = parse(
+            &text,
+            SourceType::Volatile,
+            &ResourceLimits::representation(),
+        )
+        .ok();
         complete(&text, position, parse.as_ref(), None)
             .into_iter()
             .map(|i| i.label)
@@ -1329,8 +1334,12 @@ mod tests {
 
     fn labels_with_engine(src: &str, marker: &str) -> Vec<String> {
         let (text, position) = position_at_marker(src, marker);
-        let parse = parse(&text, SourceType::Volatile, &ResourceLimits::default())
-            .expect("BUG: completion test source must parse");
+        let parse = parse(
+            &text,
+            SourceType::Volatile,
+            &ResourceLimits::representation(),
+        )
+        .expect("BUG: completion test source must parse");
         let mut engine = Engine::new();
         engine
             .load(text.as_str())
@@ -1343,7 +1352,12 @@ mod tests {
 
     fn context_at(src: &str, marker: &str) -> CompletionContext {
         let (text, position) = position_at_marker(src, marker);
-        let parse = parse(&text, SourceType::Volatile, &ResourceLimits::default()).ok();
+        let parse = parse(
+            &text,
+            SourceType::Volatile,
+            &ResourceLimits::representation(),
+        )
+        .ok();
         classify(&text, position, parse.as_ref())
     }
 

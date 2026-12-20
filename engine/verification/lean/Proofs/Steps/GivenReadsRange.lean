@@ -1,7 +1,8 @@
 module
 public import Proofs.Steps.GivenReadsElem
 public import Proofs.Steps.GivenAt
-public import Proofs.Steps.GivenReadsLen
+public import Proofs.Steps.GivenReadsBase
+public import Proofs.CommonRust
 
 /-! The end of the reading of a range: the places of both ends, the outcome of
 both ends as a strict operator, and `range_out`. -/
@@ -58,19 +59,6 @@ def gvrRangeFin (heap2 : eval.heap.Heap) (ra rb : alloc.vec.Vec eval.outcome.Pla
     | some o => ok (eval.outcome.Stepped.Done reads o, heap4)
   | eval.outcomes.Strict.Violation o => ok (eval.outcome.Stepped.Done reads o, heap3)
 
-theorem gvr_isVal_of_mapM {os : List Outcome} {xs : List Value}
-    (h : os.mapM Outcome.value? = some xs) : os.all Outcome.IsVal = true := by
-  induction os generalizing xs with
-  | nil => rfl
-  | cons o os ih =>
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.pure_def, Option.bind_eq_bind,
-        Option.bind_some] at h
-      obtain ⟨ys, hys, _⟩ := Option.bind_eq_some_iff.mp h
-      simp [Outcome.IsVal, ih hys]
-    | violation S hS => simp [Outcome.value?] at h
-
 theorem gvr_range_fin (hRO : GvRangeOut) {ctx : eval.context.Ctx} {c : Ctx}
     {heap2 : eval.heap.Heap} (henv : GvPure ctx heap2 c)
     (hroom : heap2.cells.val.length + 1 < Usize.max)
@@ -108,7 +96,7 @@ theorem gvr_range_fin (hRO : GvRangeOut) {ctx : eval.context.Ctx} {c : Ctx}
     obtain ⟨r2, heap3, hr2, hext, hlen, hcs3, hwf3, hrep3⟩ :=
       hRO ctx heap2 c (alloc.vec.Vec.deref vs) xs henv hvs' hroom
     simp only [hr2, bind_ok, uncurry]
-    have hall := gvr_isVal_of_mapM hxs
+    have hall := s1_mapM_all hxs
     have hstrict : strict [oa', ob'] rangeOut = Ir.rangeOut xs := by
       unfold strict
       simp [hall, hxs]

@@ -15,7 +15,7 @@ namespace Lemma.Link
 theorem literalOf_proof : NeedLiteralOf := by
   intro q hq
   have hwf := hq
-  apply spec_ex
+  apply Lemma.Proofs.spec_imp_exists
   unfold plan.types.literal_of
   step with is_integer_spec hwf as ⟨b, hb⟩
   by_cases hbt : b = true

@@ -46,7 +46,7 @@ theorem step_size {ns : List ir.program.Node} {look : eval.query.astep.Look} {c 
     {place : eval.outcome.Place} {π : Place} (hnodes : look.ctx.program.exprs.nodes.val = ns)
     (hwe : WfExprs ns) {es : List Entry} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     (hw : WfHeap ns heap) (hp : PlaceRep ns heap place π) (hME : MemoEntriesRep ns heap memo es)
-    (hnd : (es.map (·.place)).Nodup)
+    (hnd : (es.map (·.place)).Nodup) (hparts : π.expr.parts.length ≤ stepRoom)
     (hB : RuleRoomOk es π heap → Lists.StepBody ns c es π (nodeRun look heap memo place) heap)
     {k : Nat} (hW : ∀ rs o, Step c (Memo.ofEntries es) π rs o →
       16 + 4 * (rs.length + o.listLen) + (suppliedCost c π + shapeCost π) ≤ k)
@@ -54,15 +54,15 @@ theorem step_size {ns : List ir.program.Node} {look : eval.query.astep.Look} {c 
     (hk : 16 + (suppliedCost c π + shapeCost π) ≤ k) :
     Post (eval.query.astep.concrete_step look heap memo place 0#usize) (StepSize heap memo k) := by
   subst hnodes
-  obtain ⟨n, hn⟩ := exprRep_node hp.2
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hp.2
   have hlen : memo.entries.val.length = es.length := hME.1.length_eq
-  have h8 : Usize.max / 64 ≤ Usize.max / 8 := by omega
+  have h8 : stepRoom ≤ heapRoom := by omega
   rw [concrete_step_eq hn]
   refine post_bind (P := fun r => match r with
     | .Ok _ => RuleRoomOk es π heap
     | .Err h => Full (heap.cells.val.length + memo.entries.val.length + k)) ?_ ?_
   · unfold eval.query.table.rule_room
-    refine post_bind (post_spec (rule_room_spec hwe hw hME hnd hp)) ?_
+    refine post_bind (post_spec (rule_room_spec hwe hw hME hnd hp hparts)) ?_
     rintro (_ | s) hr
     · exact post_ok.mpr hr
     · refine post_ok.mpr ?_
@@ -100,7 +100,7 @@ theorem step_size {ns : List ir.program.Node} {look : eval.query.astep.Look} {c 
     rintro (_ | s) hr
     · exact post_ok.mpr trivial
     · refine post_ok.mpr fun _ _ => ?_
-      have : Usize.max / 8 < heap'.cells.val.length := hr.2
+      have : heapRoom < heap'.cells.val.length := hr.2
       unfold Full
       omega
   rintro (_ | e) hr
@@ -163,8 +163,6 @@ theorem runOperand_eq (es : List Entry) (q : Place) : runOperand es q = operandL
     | val v => cases v <;> simp [Value.asList?, Outcome.listLen]
     | _ => simp [Outcome.listLen]
 
-theorem agree_refl (M : Memo) : M.Agree M := fun _ _ _ h h' => Option.some.inj (h.symm.trans h')
-
 theorem runCost_done {c : Ctx} {es : List Entry} {rs : List Place} {o : Outcome}
     (h : Step c (Memo.ofEntries es) π rs o) :
     21 + (suppliedCost c π + shapeCost π) + 4 * (rs.length + o.listLen) ≤ c.runCost π es := by
@@ -172,7 +170,7 @@ theorem runCost_done {c : Ctx} {es : List Entry} {rs : List Place} {o : Outcome}
       sSup {n | ∃ rs o, Step c (Memo.ofEntries es) π rs o ∧ n = rs.length + o.listLen} := by
     refine le_csSup ⟨rs.length + o.listLen, ?_⟩ ⟨rs, o, h, rfl⟩
     rintro n ⟨rs', o', h', rfl⟩
-    obtain ⟨rfl, rfl⟩ := Step.det (agree_refl _) h h'
+    obtain ⟨rfl, rfl⟩ := Step.det (Lemma.Ir.Memo.Agree.refl' _) h h'
     exact Nat.le_refl _
   unfold Ctx.runCost
   omega
@@ -205,7 +203,7 @@ theorem node_grow (P : SearchAt w A look heap ps R place π mode fixedR F)
     rw [ofEntries_node]
   have hc := runCost_least w₀.ctx π (nodeRun' F fs)
   rw [hS.seen.ctx] at hc
-  refine step_size rfl E'.wf.1.1 hk.2.1 (Lists.placeMono hk.1 P.rep) hME hnd
+  refine step_size rfl E'.wf.1.1 hk.2.1 (Lemma.Link.HeapSpec.heapExtends_place hk.1 P.rep) hME hnd P.parts
     (fun h => (P.nodeBody hre hk hME hnd h).1) ?_ ?_ ?_
   · intro rs o h
     have h' : Step w₀.ctx (Memo.ofEntries (nodeRun' F fs)) π rs o := by
@@ -261,7 +259,7 @@ theorem SearchSize.mono {h : eval.heap.Heap} {f m n n' : Nat} {x} (hs : SearchSi
 theorem eval_query_astep_search (P : SearchAt w A look heap ps R place π mode fixedR F)
     (hS : Searched w w₀ A S π (modeOf' mode) ps F) (hm : Late.MadeP w A S π)
     (B : RuleBounds w₀ A S N W L C) (fixed : Slice eval.outcome.Entry) (hfx : fixed.val = fixedR)
-    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ Usize.max / 8) :
+    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
     Post (eval.query.astep.search heap look place mode fixed more)
       (SearchSize heap fixed.val.length more.val.length N) := by
   obtain ⟨hfin, hN⟩ := B.runs (hS.seen.made hm) (fixed_trial P hS)
@@ -269,7 +267,7 @@ theorem eval_query_astep_search (P : SearchAt w A look heap ps R place π mode f
   subst hfx
   obtain ⟨m0, hm0, hm0e, hm0o⟩ := Lemma.Proofs.spec_imp_exists new_ord_spec
   have hndR : (fixed.val.map (·.place)).Nodup :=
-    nodup_of_forall₂ (fun e e' x x' he he' hee => placeRep_eq (hee ▸ he.1) he'.1) P.fixRep P.fix.nodup
+    nodup_of_forall₂ (fun e e' x x' he he' hee => Lemma.Link.Lists.placeFun (hee ▸ he.1) he'.1) P.fixRep P.fix.nodup
   obtain ⟨m1, hm1, hm1v⟩ := Lemma.Proofs.spec_imp_exists (search_loop0_spec fixed hndR
     (by have : fixed.val.length + P.loop.D + 2 ≤ Usize.max := H.fixed; omega) ⟨hm0e, hm0o⟩)
   obtain ⟨g0, hg0, hg0v⟩ := Lemma.Proofs.spec_imp_exists (gathered_new_spec P.loop.nodes heap)

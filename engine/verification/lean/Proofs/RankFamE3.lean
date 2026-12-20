@@ -1,5 +1,6 @@
 module
 public import Proofs.RankFamE1
+public import Proofs.Common
 
 /-! Rank preservation for `unique`, `index` and `lookup`. -/
 
@@ -10,47 +11,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace RankFamE
-
-theorem parseRows_mem (P : Program) :
-    ∀ (fuel : Nat) (vs : List Value) (rows : List (Instance × List Value)),
-      P.parseRows fuel vs = some rows →
-      ∀ r ∈ rows, Value.inst r.1 ∈ vs ∧ ∀ x ∈ r.2, x ∈ vs
-  | 0, vs, rows, h => by
-    cases vs with
-    | nil =>
-      simp only [Program.parseRows, Option.some.injEq] at h
-      subst h
-      simp
-    | cons x xs => simp [Program.parseRows] at h
-  | fuel + 1, vs, rows, h => by
-    cases vs with
-    | nil =>
-      simp only [Program.parseRows, Option.some.injEq] at h
-      subst h
-      simp
-    | cons x xs =>
-      cases x with
-      | inst j =>
-        simp only [Program.parseRows] at h
-        obtain ⟨n, -, h⟩ := Option.bind_eq_some_iff.mp h
-        by_cases hlt : xs.length < n
-        · simp [hlt] at h
-        · simp only [hlt, ↓reduceIte, Option.map_eq_some_iff] at h
-          obtain ⟨rest, hrest, rfl⟩ := h
-          intro r hr
-          rcases List.mem_cons.mp hr with rfl | hr
-          · exact ⟨List.mem_cons_self, fun x hx => List.mem_cons_of_mem _
-              (List.mem_of_mem_take hx)⟩
-          · obtain ⟨h1, h2⟩ := parseRows_mem P fuel _ rest hrest r hr
-            exact ⟨List.mem_cons_of_mem _ (List.mem_of_mem_drop h1),
-              fun x hx => List.mem_cons_of_mem _ (List.mem_of_mem_drop (h2 x hx))⟩
-      | bool _ => simp [Program.parseRows] at h
-      | num _ => simp [Program.parseRows] at h
-      | amt _ _ => simp [Program.parseRows] at h
-      | text _ => simp [Program.parseRows] at h
-      | range _ _ => simp [Program.parseRows] at h
-      | list _ => simp [Program.parseRows] at h
-      | keyed _ => simp [Program.parseRows] at h
 
 theorem keyedOut_val {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {v : Value}
     (h : keyedOut c Φ idx vs = some (.val v)) :
@@ -94,7 +54,7 @@ theorem keys_val {c : Ctx} {A : Annotations} {M : Memo} {κ π : Place} (hM : Me
     · exact forces_val hM hf (hts _ List.mem_cons_self) hκ
         (fun r hr' => hrs r (by simp [hr'])) v hv
     · rcases List.mem_append.mp ho with ho | ho
-      · obtain ⟨r, hr', hm⟩ := gets_mem hk o ho
+      · obtain ⟨r, hr', hm⟩ := Lemma.Ir.Gets.mem_out hk o ho
         subst hv
         exact readVal hM hm (hrs r (by simp [hr']))
       · exact keys_val hM hκ hr (fun t ht => hts t (List.mem_cons_of_mem _ ht))
@@ -126,7 +86,7 @@ theorem keys_all {c : Ctx} {A : Annotations} {M : Memo} {π : Place} {l : Expr} 
     (hvs : os.mapM Outcome.value? = some vs) : ∀ x ∈ vs, ValRk c A (FrameRk c A) π x := by
   intro x hx
   exact keys_val hM hκ hk (RankFamD.valRk_asList (memoVal hM hl) hva) hrs _
-    (mapM_value_mem hvs x hx) x rfl
+    (Lemma.Ir.BoundProof.mapM_value_mem hvs x hx) x rfl
 
 theorem rankFam_keyed : RankFam Fam.keyed := by
   intro c A M Φ e rs o hS hfam hπ hM hlow hstep

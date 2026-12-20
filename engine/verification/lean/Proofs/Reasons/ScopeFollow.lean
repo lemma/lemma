@@ -49,7 +49,7 @@ theorem follow_size :
       obtain ⟨-, h2, -⟩ := (kidsB_getElem? e a b i p pa c).mp hk
       have hm : Ann.size pa ≤ (a.parts.map Ann.size).sum :=
         List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? h2))
-      have := Ann.size_eq a
+      have := Lemma.Ir.Typing.Ann.size_eq a
       simp only at h1 ⊢
       omega
 
@@ -95,7 +95,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
     (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') (k : Usize) :
     plan.scope_reasons.step_scope rp s n k ⦃ r => StepPost P Γ e k.val r ⦄ := by
   unfold plan.scope_reasons.step_scope
-  have hmax := pl2_usize_max_64 env.inp.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max env.inp.2.2.2.2.1.1
   obtain ⟨o, ho, hmatch⟩ := ExprRep.body_op_rep hE hn
   rw [ho]
   simp only [bind_ok]
@@ -103,7 +103,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
       let s' ← plan.scope.copy_scope s
       ok (some s')) ⦃ r => StepPost P Γ e k.val r ⦄ := by
     intro hs
-    rw [scopeA_copy_scope hCT s]
+    rw [Lemma.Link.rkB_copy_scope hCT s]
     simp only [bind_ok, spec_ok, StepPost]
     exact ⟨Γ, hs, env.rep, env.scopeWF, by omega, rfl⟩
   cases o with
@@ -151,7 +151,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
           have hbl := env.rep.2.length_eq
           have hbc : s.binders.val.length + 1 ≤ Usize.max := by
             have := env.bl; unfold nameLimit at this; omega
-          obtain ⟨s1, hs1, hs1d, hs1b⟩ := scopeA_push_scope hCT s (ir.syntax.Ty.Elem elem) hbc
+          obtain ⟨s1, hs1, hs1d, hs1b⟩ := Lemma.Link.rkB_push_scope hCT s (ir.syntax.Ty.Elem elem) hbc
           simp only [core.option.Option.map_some,
             plan.scope_reasons.step_scope.closure.Insts.CoreOpsFunctionFnOnceTupleElemScope,
             plan.scope_reasons.step_scope.closure.Insts.CoreOpsFunctionFnOnceTupleElemScope.call_once]
@@ -159,7 +159,7 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
           simp only [bind_tc_ok, spec_ok, StepPost]
           have hex : ∃ E, Typed.LeastElem P Γ Le E := ⟨E0, hLE⟩
           have hch : hex.choose = E0 :=
-            Elem.Sub.antisymm (hex.choose_spec.2 _ hLE.1) (hLE.2 _ hex.choose_spec.1)
+            Lemma.Ir.Typing.elemSub_antisymm (hex.choose_spec.2 _ hLE.1) (hLE.2 _ hex.choose_spec.1)
           refine ⟨Γ.push (.elem E0), ?_, ?_, ?_, ?_, ?_⟩
           · rw [hsn]; simp only [hex, ↓reduceDIte, hch]
           · refine ⟨by rw [hs1d]; exact env.rep.1, ?_⟩
@@ -190,7 +190,7 @@ theorem fitE_of_follow {a0 : Ann} {e0 : Expr} (hf : Ann.Fits a0 e0) (hsz : Ann.s
   refine ⟨a', hfa, ?_⟩
   have hm : Ann.size a' ≤ (xa.parts.map Ann.size).sum :=
     List.le_sum_of_mem (List.mem_map_of_mem (List.mem_of_getElem? ha'))
-  have := Ann.size_eq xa
+  have := Lemma.Ir.Typing.Ann.size_eq xa
   simp only at hsx
   omega
 
@@ -229,7 +229,7 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
     by_cases hlt : i1.val < ns.length
     · have hlt' : i1 < Slice.len path := (slice_len_lt path i1).mpr (by omega)
       simp only [hlt', ↓reduceIte]
-      obtain ⟨n, hn⟩ := occ_exprrep_node hEx
+      obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hEx
       simp only [alloc.vec.Vec.index_slice_index]
       rw [vec_idx cur1 hn]
       simp only [bind_ok]

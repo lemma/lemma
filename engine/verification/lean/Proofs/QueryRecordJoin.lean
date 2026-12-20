@@ -55,15 +55,7 @@ theorem presentOut_rv : RV presentOut := by
   intro v h
   cases h
 
-theorem val_not_present (v : Value) : ¬ (Outcome.val v).HasPresent := by
-  rintro ⟨s, hs, -⟩
-  simp [Outcome.sources] at hs
-
 theorem val_rv {v : Value} (h : RV (.val v)) : v.Rigid := h v rfl
-
-theorem not_rigid_inst' (j : Instance) : ¬ (Value.inst j).Rigid := by
-  intro h
-  exact h.ne_inst j rfl
 
 theorem rigid_not_listLike {v : Value} (h : v.Rigid) : ¬ v.IsListLike := by
   rintro ⟨ts, hts⟩
@@ -113,13 +105,6 @@ theorem spread_clo {S : Outcome → Prop} : Spread (Clo S) ↔ Spread S := by
     · exact spread_of_clo_present ho hp
     · exact spread_of_clo_apart h₁ h₂ ha
   · exact spread_mono (fun _ => clo_sub)
-
-theorem clo_clo {S : Outcome → Prop} (o : Outcome) : Clo (Clo S) o ↔ Clo S o := by
-  constructor
-  · rintro (h | ⟨hs, hv⟩)
-    · exact h
-    · exact Or.inr ⟨spread_clo.mp hs, hv⟩
-  · exact clo_sub
 
 theorem clo_mono {S S' : Outcome → Prop} (h : ∀ o, S o → S' o) {o : Outcome} (ho : Clo S o) :
     Clo S' o := by
@@ -248,7 +233,7 @@ theorem mkTop {S : Outcome → Prop} {p : AParts} (hs : Spread S) (hl : p.lists 
   lists := by intro f q h; cases h
   listsLike := by intro v hv; simp [ARep.parts, hl] at hv
   topLists := by intro q h; cases h; exact hl
-  insts := by intro j; rw [clo_val_iff (not_rigid_inst' j)]; exact hi j
+  insts := by intro j; rw [clo_val_iff (Lemma.Ir.Decide.inst_not_rigid j)]; exact hi j
   other := by intro v hr hl' hj; rw [clo_val_iff hr]; exact ho v hr hl' hj
   otherKind := hk
 
@@ -258,7 +243,7 @@ theorem mkSingle {S : Outcome → Prop} {r : Value} (hr : r.Rigid) (h : ∀ o, S
   have hn : ¬ Spread S := by
     rintro (⟨o, ho, hp⟩ | ⟨o₁, o₂, h₁, h₂, hne, -⟩)
     · rw [(h o).mp ho] at hp
-      exact val_not_present r hp
+      exact Lemma.Ir.val_not_present r hp
     · exact hne (((h o₁).mp h₁).trans ((h o₂).mp h₂).symm)
   refine exact_congr (fun o => (clo_of_not hn o).symm) ?_
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
@@ -267,7 +252,7 @@ theorem mkSingle {S : Outcome → Prop} {r : Value} (hr : r.Rigid) (h : ∀ o, S
       cases hp
     · rintro ⟨o, ho, hp⟩
       rw [(h o).mp ho] at hp
-      exact absurd hp (val_not_present r)
+      exact absurd hp (Lemma.Ir.val_not_present r)
   · intro s hs
     cases hs
     exact ⟨hr, h⟩
@@ -284,7 +269,7 @@ theorem mkSingle {S : Outcome → Prop} {r : Value} (hr : r.Rigid) (h : ∀ o, S
     intro hj
     have := (h _).mp hj
     cases this
-    exact not_rigid_inst' j hr
+    exact Lemma.Ir.Decide.inst_not_rigid j hr
   · intro v hv _ _
     simp only [ARep.parts, AParts.empty, List.not_mem_nil, iff_false]
     intro hj
@@ -416,7 +401,7 @@ theorem single_insts {S : Outcome → Prop} {r : Value} (hr : r.Rigid)
   simp only [List.not_mem_nil, iff_false]
   intro hj
   cases (h _).mp hj
-  exact not_rigid_inst' j hr
+  exact Lemma.Ir.Decide.inst_not_rigid j hr
 
 /-- A set exactly `{val r}` has no other value. -/
 theorem single_other {S : Outcome → Prop} {r : Value} (h : ∀ o, S o ↔ o = .val r)
@@ -627,12 +612,12 @@ theorem ofOutcome_exact (o : Outcome) : Exact (· = o) (ofOutcome o) := by
     · simp only [ofOutcome, hr, ↓reduceIte]
       exact exact_congr (fun x => (clo_of_not (by
           rintro (⟨x, rfl, hp⟩ | ⟨o₁, o₂, rfl, rfl, hne, -⟩)
-          · exact val_not_present v hp
+          · exact Lemma.Ir.val_not_present v hp
           · exact hne rfl) x)) (mkSingle hr (fun _ => Iff.rfl))
     · simp only [ofOutcome, hr, ↓reduceIte]
       have hn : ¬ Spread (· = Outcome.val v) := by
         rintro (⟨x, rfl, hp⟩ | ⟨o₁, o₂, rfl, rfl, hne, -⟩)
-        · exact val_not_present v hp
+        · exact Lemma.Ir.val_not_present v hp
         · exact hne rfl
       have hrig : ∀ u, u.Rigid → ¬ (Outcome.val u = Outcome.val v) := by
         intro u hu h
@@ -1052,22 +1037,11 @@ structure ReadsExact (w : Late.World) (R E : Place → ARec) (π : Place) : Prop
   changes : ∀ l b, π.expr.bodyOp? = some (l, b) →
     (w.Changes ⟨π.frame, l⟩ ↔ Late.MayBePresent w ⟨π.frame, l⟩)
 
-/-- In a world of the query, a record whose elements hold the explicit elements of its place covers
-its ready elements (`fam_ready_kind`, `fam_insts`). -/
-theorem elemsCover_of {A : Annotations} (F : FamWorld w A) {ρ : Place}
-    (hg : Late.GoodP w A ρ) {a : ARec} (hE : ∀ t, ElemFromE w ρ t → t ∈ a.elems) :
-    ElemsCover w ρ a := by
-  intro hcut x hx
-  rcases fam_ready_kind F hg hx with hr | ⟨r, rfl⟩
-  · exact Or.inl hr
-  · obtain ⟨t, ht, hf⟩ := fam_insts F hcut ρ hg r hx
-    exact Or.inr ⟨t, hE t ht, hf⟩
-
 theorem topR_exact : Exact (Clo RV) topR :=
   mkTop (Or.inl ⟨presentOut, presentOut_rv, presentOut_has⟩) rfl
     (fun j => by
       simp only [AParts.empty, List.not_mem_nil, iff_false]
-      exact fun h => not_rigid_inst' j (val_rv h))
+      exact fun h => Lemma.Ir.Decide.inst_not_rigid j (val_rv h))
     (fun v hv _ _ => by
       simp only [AParts.empty, List.not_mem_nil, iff_false]
       exact fun h => hv (val_rv h))
@@ -1155,7 +1129,7 @@ theorem givenRep_exact {π : Place} {T : Outcome → Prop} {acc : ARep} (hacc : 
         simp only [AParts.empty, List.not_mem_nil, iff_false]
         rintro ⟨l', fb', D', m', he', hb', hD', hm', hs', h | h⟩
         · cases h
-        · exact not_rigid_inst' j (val_rv h)
+        · exact Lemma.Ir.Decide.inst_not_rigid j (val_rv h)
       · intro v hv hl _
         simp only [AParts.empty, List.not_mem_nil, iff_false]
         rintro ⟨l', fb', D', m', he', hb', hD', hm', hs', h | h⟩
@@ -1296,19 +1270,6 @@ theorem aComputeRep_exact {π : Place} {S : Outcome → Prop} {st : ARep} {R E :
     Exact (Late.MayOut w π) (aComputeRep w st R E π) :=
   exact_congr (fun o => (mayOut_iff hS1 hS2 hS3 o).symm)
     (bodyRep_exact hR (pickRep_exact hR (elementRep_exact hR (givenRep_exact hst))))
-
-/-- The fields `top`, `single`, `plain` (and with them the lists, instances and other values) of
-`ARec.Rep` for the rep that `compute` builds. -/
-theorem aComputeRep_top {π : Place} {S : Outcome → Prop} {st : ARep} {R E : Place → ARec}
-    (hst : Exact (Clo S) st) (hS1 : ∀ o, S o → Late.MayOut w π o)
-    (hS2 : ∀ o, StepOut w π o → S o ∨ GivenOut w π o ∨ PickOut w π o)
-    (hS3 : ∀ o, LateMemberOut w π o → S o) (hR : ReadsExact w R E π) :
-    ((∃ p, aComputeRep w st R E π = .top p) ↔ Late.MayBePresent w π) ∧
-    (∀ r, aComputeRep w st R E π = .single r → r.Rigid ∧ ∀ o, Late.MayOut w π o ↔ o = .val r) ∧
-    (∀ f p, aComputeRep w st R E π = .plain f p →
-      (∀ v, v.Rigid → ¬ Late.MayOut w π (.val v)) ∧ ((∃ o, Late.MayOut w π o ∧ o.NoValue) ↔ f = true)) :=
-  have h := aComputeRep_exact hst hS1 hS2 hS3 hR
-  ⟨h.top, h.single, h.plain⟩
 
 end RecordJoin
 

@@ -115,7 +115,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
       obtain ⟨hqf, hql⟩ := qsOf_eq_some.mp hq'
       have hsz : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
           Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) (alloc.vec.Vec.deref sizes).val qs := by
-        rw [s1_deref_val]
+        rw [Lemma.Proofs.deref_val]
         exact ho.imp (fun r q h => ⟨h.1, h.2.1, ne_of_gt h.2.2⟩)
       have hqe : qs.length = es.length := by omega
       step with gvc_supplied_product n (alloc.vec.Vec.deref sizes) exps qs es hn hsz hexps hqe as ⟨pr, hpr⟩
@@ -156,7 +156,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
           have hmeas : HeapSpec.MeasDraftRep (eval.heap.MeasDraft.Dimension (alloc.vec.Vec.deref v))
               (.dimension d) := by
             show DimListRep (alloc.vec.Vec.deref v).val d
-            rw [s1_deref_val, hv]; exact hdim
+            rw [Lemma.Proofs.deref_val, hv]; exact hdim
           rw [HeapSpec.number_draft_eq]
           simp only [bind_ok, eval.heap.meas_draft]
           obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1

@@ -104,11 +104,6 @@ theorem reads_end {β : Type} (x : Result β) {P Q : β → Prop} (hQ : ∀ r, x
 macro "rleaf" : tactic =>
   `(tactic| first | exact reads_ok _ _ _ trivial | exact reads_end _ (fun _ _ => trivial))
 
-theorem reads_fail {β : Type} (e e' : Error) (P Q : β → Prop) :
-    Reads nodes (fun _ => fail e) (fun _ => fail e') P Q := by
-  intro h0 r H
-  simp at H
-
 theorem reads_bind {β γ : Type} {g0 g1 : eval.heap.Heap → Result β} {Pg Qg : β → Prop}
     {K0 K1 : β → eval.heap.Heap → Result γ} {P Q : γ → Prop}
     (hg : Reads nodes g0 g1 Pg Qg) (hk : ∀ a, Qg a → Reads nodes (K0 a) (K1 a) P Q)
@@ -116,7 +111,7 @@ theorem reads_bind {β γ : Type} {g0 g1 : eval.heap.Heap → Result β} {Pg Qg 
     Reads nodes (fun h => Std.bind (g0 h) (fun a => K0 a h))
       (fun h => Std.bind (g1 h) (fun a => K1 a h)) P Q := by
   intro h0 r H
-  obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
   obtain ⟨hqa, hga⟩ := hg h0 a ha
   obtain ⟨hq, hk1⟩ := hk a hqa h0 r H
   refine ⟨hq, fun hp h hx hw => ?_⟩
@@ -152,10 +147,10 @@ theorem reads_loop {σ β : Type} {b0 b1 : eval.heap.Heap → σ → Result (Con
   induction n using Nat.strong_induction_on with
   | _ n ih =>
     intro x hn y H hp
-    obtain ⟨r, hr, hcase⟩ := ga_loop_ok (b0 h0) x y H
+    obtain ⟨r, hr, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok (b0 h0) x y H
     obtain ⟨hq, hre⟩ := hb x h0 r hr
     rcases hcase with ⟨x', rfl, H'⟩ | rfl
-    · rw [ga_loop_cont (b1 h) x x' (hre trivial h hx hw)]
+    · rw [Lemma.Link.Cursor.cursor_loop_cont (b1 h) x x' (hre trivial h hx hw)]
       exact ih (m x') (by rw [← hn]; exact hq) x' rfl y H' hp
     · exact ga_loop_done (b1 h) x y (hre hp h hx hw)
 
@@ -183,14 +178,6 @@ theorem runs_fail {γ : Type} [HasHeap γ] (e e' : Error) (G Q : γ → Prop) :
   intro h0 r H
   simp at H
 
-theorem runs_mono {γ : Type} [HasHeap γ] {f0 f1 : eval.heap.Heap → Result γ}
-    {G Q G' Q' : γ → Prop} (hf : Runs nodes f0 f1 G Q) (hG : ∀ r, Q r → G' r → G r)
-    (hQ : ∀ r, Q r → Q' r) : Runs nodes f0 f1 G' Q' := by
-  intro h0 r H
-  obtain ⟨hq, hlen, hrun⟩ := hf h0 r H
-  exact ⟨hQ r hq, hlen, fun hl hroom => ⟨(hrun hl hroom).1, (hrun hl hroom).2.1,
-    fun hg => (hrun hl hroom).2.2 (hG r hq hg)⟩⟩
-
 /-- A computation that reads no heap, then a run. -/
 theorem runs_pbind {β γ : Type} [HasHeap γ] {x : Result β}
     {K0 K1 : β → eval.heap.Heap → Result γ} {G Q : γ → Prop}
@@ -198,7 +185,7 @@ theorem runs_pbind {β γ : Type} [HasHeap γ] {x : Result β}
     Runs nodes (fun h => Std.bind x (fun a => K0 a h))
       (fun h => Std.bind x (fun a => K1 a h)) G Q := by
   intro h0 r H
-  obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
   obtain ⟨hq, hlen, hrun⟩ := hk a ha h0 r H
   refine ⟨hq, hlen, fun hl hroom => ?_⟩
   obtain ⟨hl1, hx1, hre⟩ := hrun hl hroom
@@ -215,7 +202,7 @@ theorem runs_rbind {β γ : Type} [HasHeap γ] {g0 g1 : eval.heap.Heap → Resul
     Runs nodes (fun h => Std.bind (g0 h) (fun a => K0 a h))
       (fun h => Std.bind (g1 h) (fun a => K1 a h)) G Q := by
   intro h0 r H
-  obtain ⟨a, ha, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
   obtain ⟨hqa, hga⟩ := hg h0 a ha
   obtain ⟨hq, hlen, hrun⟩ := hk a hqa h0 r H
   refine ⟨hq, hlen, fun hl hroom => ?_⟩
@@ -235,7 +222,7 @@ theorem runs_mbind {β γ : Type} [HasHeap γ]
     Runs nodes (fun h => Std.bind (g0 h) (uncurry K0))
       (fun h => Std.bind (g1 h) (uncurry K1)) G Q := by
   intro h0 r H
-  obtain ⟨⟨a, hm⟩, ha, H⟩ := gvr_bind_ok_inv H
+  obtain ⟨⟨a, hm⟩, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
   simp only [uncurry_apply_pair] at H
   obtain ⟨-, hlen0, hrun0⟩ := hg h0 (a, hm) ha
   obtain ⟨hq, hlen1, hrun1⟩ := hk a hm r H
@@ -270,7 +257,7 @@ theorem runs_loop {σ β : Type} [StateHeap σ]
   induction n using Nat.strong_induction_on with
   | _ n ih =>
     intro x hn h0 r H
-    obtain ⟨c, hc, hcase⟩ := ga_loop_ok _ _ r H
+    obtain ⟨c, hc, hcase⟩ := Lemma.Link.Cursor.cursor_loop_ok _ _ r H
     obtain ⟨hq, hlen, hrun⟩ := hb x h0 c hc
     rcases hcase with ⟨x', rfl, H'⟩ | rfl
     · have hx' : StateHeap.sset x' (StateHeap.sget x') = x' := hsg x'
@@ -280,7 +267,7 @@ theorem runs_loop {σ β : Type} [StateHeap σ]
       obtain ⟨hl1, hx1, hre⟩ := hrun hl (lt_of_le_of_lt hlen' hroom)
       obtain ⟨hl2, hx2, hre2⟩ := hrun' hl1 hroom
       refine ⟨hl2, heapExtends_trans hx1 hx2, fun hG h hx hw => ?_⟩
-      rw [ga_loop_cont _ _ _ (hre trivial h (heapExtends_trans hx2 hx) hw)]
+      rw [Lemma.Link.Cursor.cursor_loop_cont _ _ _ (hre trivial h (heapExtends_trans hx2 hx) hw)]
       exact hre2 hG h hx hw
     · refine ⟨hlen, fun hl hroom => ?_⟩
       obtain ⟨hl1, hx1, hre⟩ := hrun hl hroom
@@ -311,13 +298,5 @@ theorem runs_path_push (p : Usize) (s : eval.heap.Seg) (G : Usize × eval.heap.H
       (fun _ => True) := by
   unfold eval.cells.path_push
   exact runs_intern _ G
-
-theorem runs_member_place (i l e : Usize) (G : eval.outcome.Place × eval.heap.Heap → Prop) :
-    Runs nodes (fun h => eval.cells.member_place h i l e)
-      (fun h => eval.cells.member_place h i l e) G (fun _ => True) := by
-  unfold eval.cells.member_place eval.cells.make_frame
-  exact runs_mbind (Pg := fun _ => True) (runs_intern _ _)
-    (fun a => runs_ok (fun h => (_, h)) (fun _ _ => ⟨rfl, rfl⟩) G _ (fun _ => trivial))
-    (fun _ _ _ _ _ => trivial)
 
 end Lemma.Link.Replay

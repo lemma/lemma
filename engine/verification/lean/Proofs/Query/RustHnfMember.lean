@@ -4,8 +4,7 @@ public import Proofs.Query.RustHnf
 /-! The Hermite normal form of `engine/src/core/eval/query/hnf.rs`:
 `hnf` refines the Lean `hnf` of `Specification/Ir/Hnf.lean` (its copy of the vectors, then the
 column loop of `RustHnf.lean`), `reduces` refines the Lean `reduces` on the copied row, and `member`
-refines the Lean `member` (`member_spec`), so it decides the integer span (`member_iff_span`, from
-`Hnf.member_iff`) and gives the shaped amounts of `Ctx.Consults` through `Hnf.nameable_iff`. Each
+refines the Lean `member` (`member_spec`), so it decides the integer span (`Hnf.member_iff`) and gives the shaped amounts of `Ctx.Consults` through `Hnf.nameable_iff`. Each
 gives that value or stops for the indices, when the integers it meets have no room (`IndexOr`). -/
 
 @[expose] public section
@@ -50,7 +49,7 @@ theorem hnf_copy_loop_spec (vectors : Slice (alloc.vec.Vec eval.query.hnf.Intege
         rw [List.length_take] at h1
         have := vectors.property
         scalar_tac
-      obtain ⟨o1, ho1, ho1v⟩ := push_ok o _ hol
+      obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok o _ hol
       rw [ho1, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       rw [hj1, bind_ok, spec_ok]
@@ -215,7 +214,7 @@ theorem reduces_loop0_spec (basis : Slice eval.query.hnf.Pivot) (width : Usize) 
         refine spec_bind (divide_spec hxv hwv hP0) ?_
         rintro (dv | s) hdv
         swap
-        · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact hdv
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         obtain ⟨hdq, hdr⟩ := hdv
@@ -230,7 +229,7 @@ theorem reduces_loop0_spec (basis : Slice eval.query.hnf.Pivot) (width : Usize) 
             (by simpa using hz) hdq (by simpa using hpr) (by omega) (by omega)) ?_
           rintro (y1 | s) hy1v
           swap
-          · simp only [bind_ok, res_err, spec_ok]
+          · simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
             exact hy1v
           simp only [bind_ok]
           obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
@@ -297,7 +296,7 @@ theorem member_spec (vectors : Slice (alloc.vec.Vec eval.query.hnf.Integer))
   refine spec_bind (hnf_spec vectors (Slice.len x) hV (by rw [hw]; exact hVl)) ?_
   rintro (v | s) hv
   swap
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact hv
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨hvP, hvl⟩ := hv
@@ -311,19 +310,5 @@ theorem member_spec (vectors : Slice (alloc.vec.Vec eval.query.hnf.Integer))
     (by simpa using hvP) hBp hx (by rw [hw])
   rw [hw] at this
   exact this
-
-/-- `member` decides the integer span, or it stops for the indices. -/
-theorem member_iff_span (vectors : Slice (alloc.vec.Vec eval.query.hnf.Integer))
-    (x : Slice eval.query.hnf.Integer) {V : List (List Int)} {xm : List Int}
-    (hV : RowsRep vectors.val V) (hx : RowRep x.val xm) (hVl : ∀ r ∈ V, r.length = xm.length) :
-    eval.query.hnf.member vectors x ⦃ r => IndexOr (fun b => b = true ↔
-      vec xm.length xm ∈
-        Submodule.span ℤ (Set.range fun i : Fin V.length => vec xm.length V[i])) r ⦄ := by
-  refine spec_mono (member_spec vectors x hV hx hVl) ?_
-  rintro (b | s) hr
-  · show _ ↔ _
-    rw [show b = _ from hr]
-    exact Lemma.Ir.Hnf.member_iff V xm
-  · exact hr
 
 end Lemma.Link.QueryHnf

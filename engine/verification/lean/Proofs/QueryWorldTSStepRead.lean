@@ -168,7 +168,7 @@ theorem stepOKP_read (H : Hyp w A) {R : Value → Prop} (hR : ∀ v, ¬ v.Rigid 
       exact (forces_ok hF hr hth).2 v hv hrig
   | project he' hD hm hM =>
     rename_i e1 l ds ty j D m
-    have hrig : ¬ (Value.inst j).Rigid := fun h0 => rigid_not_inst h0 j rfl
+    have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
     have hOe := hr _ (by simp) _ he'
     have hMr := hr _ (by simp) _ hM
     have key : ∀ d Γ a, PlaceTyW w.ctx.prog A ⟨Φ, .project e1 l ds ty⟩ d Γ a →

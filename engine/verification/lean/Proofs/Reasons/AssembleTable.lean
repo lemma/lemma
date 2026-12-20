@@ -55,7 +55,7 @@ theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
       by_cases hname : rr.name = u
       · simp only [hname, ↓reduceIte]
         have hRu : R.name = ul := by
-          have := (rep_natrep_eq hrrep.1 hu).mp hname
+          have := (typ_natrep_eq hrrep.1 hu).mp hname
           exact this
         have hrow := holds_row_spec E sealed hSe d m u t r dl ml ul D T R hd hm hu hD hT hR hTm
           hRu k (fun k' hk' => by
@@ -88,7 +88,7 @@ theorem holds_table_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
         · exact hinv j h R' hR' hn'
         · subst h
           rw [hR] at hR'; cases hR'
-          exact absurd ((rep_natrep_eq hrrep.1 hu).mpr hn') hname
+          exact absurd ((typ_natrep_eq hrrep.1 hu).mpr hn') hname
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : r.val = T.rows.length := by
         have : ¬ r.val < rt.rows.val.length := fun h => hlt ((vec_len_lt rt.rows r).mpr h)
@@ -132,14 +132,14 @@ theorem holds_table_spec {rp : ir.program.Program} {ra : ir.annotations.Annotati
   simp only [bind_ok]
   by_cases hmt : rt.measure = m
   · have hTm : T.measure = ml := by
-      have := (rep_natrep_eq htrep.1 hm).mp hmt; exact this
+      have := (typ_natrep_eq htrep.1 hm).mp hmt; exact this
     have hne : ¬ (rt.measure != m) = true := by simp [hmt]
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists
       (holds_table_loop_spec E sealed hSe d m u t dl ml ul D T rd rt hd hm hu hD hT hrd hrt
         htrep hTm k hprev)
     exact ⟨b, hb, hbi⟩
-  · have hTm : T.measure ≠ ml := fun h => hmt ((rep_natrep_eq htrep.1 hm).mpr h)
+  · have hTm : T.measure ≠ ml := fun h => hmt ((typ_natrep_eq htrep.1 hm).mpr h)
     have hne : (rt.measure != m) = true := by simp [hmt]
     simp only [hne, ↓reduceIte]
     exact ⟨true, rfl, by

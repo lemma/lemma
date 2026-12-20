@@ -1,6 +1,7 @@
 module
 public import Proofs.Reasons.RankingKidInv
 public import Proofs.Reasons.RankingLeast
+public import Proofs.CommonRust
 
 /-! `children` of `engine/src/core/plan/ranking_reasons.rs`: the nodes of the walk below a node are the
 children of its position (`rkKids`). -/
@@ -17,9 +18,6 @@ open Lemma.Ir Lemma.Ir.Typing Lemma.Proofs
 theorem WRep.fits {P rp ra w p} (hw : WRep P rp ra w p) : Ann.Fits p.t p.e := hw.1.2.2.2.2.2.1
 
 theorem WRep.scopeWF {P rp ra w p} (hw : WRep P rp ra w p) : Scope.WF P p.Γ := hw.1.2.2.2.2.1
-
-theorem WRep.size {P rp ra w p} (hw : WRep P rp ra w p) : p.t.size < nameLimit :=
-  hw.1.2.2.2.2.2.2
 
 /-- A node of the walk for a child of the position, from the pieces that `children` makes. -/
 theorem rr_kid_rep {P : Program} {rp : ir.program.Program} {ra : ir.annotations.Annotations}
@@ -74,7 +72,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
     plan.ranking_reasons.children_loop rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root ra
       w.item.ann w.item.scope w.item.ops w.path w.named parts count body out i1 ⦃ r =>
       KidsRep P rp ra r (rkKids P p p.e.parts.length) ⦄ := by
-  have hfitlen := (rkB_fits_parts hw.fits).1
+  have hfitlen := (Lemma.Ir.fits_parts hw.fits).1
   have hplen := hparts.length_eq
   have hbig := rk_nameLimit_lt hin
   have hps : p.t.size ≤ S := by have := hS.1; omega
@@ -109,9 +107,9 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
         have := congrArg List.length hw.2.1
         simpa using this
       have hcapp : pc.val.length < Usize.max := by
-        rw [hpc, scopeA_deref_val, hpl]
+        rw [hpc, Lemma.Proofs.deref_val, hpl]
         have := hS.2.2
-        have := rk_ann_size_pos p.t
+        have := Lemma.Ir.Typing.Ann.size_pos p.t
         omega
       step as ⟨path1, hpath1⟩
       rcases hbo : body1 with _ | ⟨x, y⟩
@@ -128,10 +126,10 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
         simp only [bind_ok]
         have hc := rk_copy_ops (alloc.vec.Vec.deref w.item.ops)
         step with hc as ⟨v5, hv5⟩
-        have hv5' : v5 = w.item.ops := alloc.vec.Vec.ext _ _ (by simpa [scopeA_deref_val] using hv5)
+        have hv5' : v5 = w.item.ops := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv5)
         subst hv5'
         have hpl2 : p.e.parts.length < nameLimit := by
-          have h3 := rk_length_le_sum p.t.parts (fun u _ => rk_ann_size_pos u)
+          have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
           have h4 := rk_parts_size_le p.t
           omega
         have hcapo : out1.val.length < Usize.max := by
@@ -146,7 +144,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
           simp [rkKid, hpe, hpa, hbe]
         have hrep := rr_kid_rep hw hkid S hS hSN xi ann w.item.scope w.item.ops
           path1 w.named hExi hannrep hw.1.2.1 hw.1.2.2.1
-          (by rw [hpath1, hpc, List.map_append, scopeA_deref_val, hw.2.1]; simp) hw.2.2
+          (by rw [hpath1, hpc, List.map_append, Lemma.Proofs.deref_val, hw.2.1]; simp) hw.2.2
         refine ⟨by omega, ?_, by omega⟩
         rw [hi3, rkKids_succ, hkid]
         unfold KidsRep
@@ -165,7 +163,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
         by_cases hi : i2 = 1#usize
         · subst hi
           simp only [bind_ok, uncurry_apply_pair, eq_self, ↓reduceIte]
-          have hel : p.e.parts = [l, bb] := rkB_parts_of_bodyOp hbe
+          have hel : p.e.parts = [l, bb] := Lemma.Ir.Expr.parts_of_bodyOp hbe
           have hlen0 : (0#usize).val < p.a.parts.length := by simp at hlta ⊢; omega
           obtain ⟨a0, hpa0⟩ : ∃ a0, p.a.parts[0]? = some a0 :=
             ⟨_, List.getElem?_eq_getElem hlen0⟩
@@ -178,7 +176,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
             rw [hpa0] at this
             exact (Option.some.inj this).symm
           rw [hga0] at halrep
-          obtain ⟨t0, hpt0, hft0⟩ := rk_fits_part_exists hw.fits hpe0
+          obtain ⟨t0, hpt0, hft0⟩ := fits_idx hw.fits hpe0
           rw [hal]
           simp only [bind_ok]
           have hfl : ∃ t : Ann, Ann.Fits t l ∧ t.size < nameLimit :=
@@ -187,7 +185,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
               omega⟩
           have hbl : p.Γ.binders.length < nameLimit := by
             have := hS.1
-            have := rk_ann_size_pos p.t
+            have := Lemma.Ir.Typing.Ann.size_pos p.t
             omega
           obtain ⟨o, ho, hmatch⟩ := hL rp ra P A w.item.scope x p.Γ l hin hw.scopeWF hw.1.2.1 hxl
             hfl hbl
@@ -230,12 +228,12 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
                   have := congrArg List.length hw.1.2.2.1
                   simpa using this
                 have hcapO : (alloc.vec.Vec.deref w.item.ops).val.length + 1 ≤ Usize.max := by
-                  rw [scopeA_deref_val, hopl]
+                  rw [Lemma.Proofs.deref_val, hopl]
                   have := hS.2.1
                   omega
                 step with rk_cons_op halrep (alloc.vec.Vec.deref w.item.ops) hcapO as ⟨v, hv⟩
                 have hpl2 : p.e.parts.length < nameLimit := by
-                  have h3 := rk_length_le_sum p.t.parts (fun u _ => rk_ann_size_pos u)
+                  have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
                   have h4 := rk_parts_size_le p.t
                   omega
                 have hcapo : out1.val.length < Usize.max := by
@@ -264,7 +262,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
                       rw [hel] at h0
                       simpa using h0
                     rw [← h]; exact hyb)
-                  hannrep hs1 (by rw [hv, scopeA_deref_val, hw.1.2.2.1])
+                  hannrep hs1 (by rw [hv, Lemma.Proofs.deref_val, hw.1.2.2.1])
                   (by simp [hpath1, hpc, hw.2.1]) (by simp [← hw.2.2])
         · simp only [hi, bind_ok, uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte]
           have hi' : i2.val ≠ 1 := fun h => hi (UScalar.eq_of_val_eq (by simpa using h))
@@ -275,10 +273,10 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
           simp only [bind_ok]
           have hc := rk_copy_ops (alloc.vec.Vec.deref w.item.ops)
           step with hc as ⟨v5, hv5⟩
-          have hv5' : v5 = w.item.ops := alloc.vec.Vec.ext _ _ (by simpa [scopeA_deref_val] using hv5)
+          have hv5' : v5 = w.item.ops := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv5)
           subst hv5'
           have hpl2 : p.e.parts.length < nameLimit := by
-            have h3 := rk_length_le_sum p.t.parts (fun u _ => rk_ann_size_pos u)
+            have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
             have h4 := rk_parts_size_le p.t
             omega
           have hcapo : out1.val.length < Usize.max := by
@@ -293,7 +291,7 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
             simp [rkKid, hpe, hpa, hbe, hi']
           have hrep := rr_kid_rep hw hkid S hS hSN xi ann w.item.scope w.item.ops
             path1 w.named hExi hannrep hw.1.2.1 hw.1.2.2.1
-            (by rw [hpath1, hpc, List.map_append, scopeA_deref_val, hw.2.1]; simp) hw.2.2
+            (by rw [hpath1, hpc, List.map_append, Lemma.Proofs.deref_val, hw.2.1]; simp) hw.2.2
           refine ⟨by omega, ?_, by omega⟩
           rw [hi3, rkKids_succ, hkid]
           unfold KidsRep
@@ -322,9 +320,6 @@ theorem rr_children_loop (hL : Decide.leastType) {rp : ir.program.Program}
   · exact ⟨rfl, hi1, hout⟩
 
 
-theorem rr_ids_inj {l1 l2 : List Usize} (h : l1.map (·.val) = l2.map (·.val)) : l1 = l2 :=
-  (List.map_injective_iff.mpr (fun _ _ hab => UScalar.eq_of_val_eq hab)) h
-
 /-- `children` gives the nodes of the children of the position. -/
 theorem rr_children (hL : Decide.leastType) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
@@ -334,15 +329,15 @@ theorem rr_children (hL : Decide.leastType) {rp : ir.program.Program}
       KidsRep P rp ra kids (rkKids P p p.e.parts.length) ⦄ := by
   have hbig := rk_nameLimit_lt hin
   unfold plan.ranking_reasons.children
-  obtain ⟨node, hn⟩ := rkB_exprrep_node hw.1.1
+  obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hw.1.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx w.item.expr hn]
   simp only [bind_ok]
   have hPR := ExprRep.parts_rep hw.1.1 hn
   have hpl : (nodeParts node).length < nameLimit := by
     rw [hPR.length_eq]
-    have h3 := rk_length_le_sum p.t.parts (fun u _ => rk_ann_size_pos u)
+    have h3 := rk_length_le_sum p.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     have h4 := rk_parts_size_le p.t
-    have h5 := (rkB_fits_parts hw.fits).1
+    have h5 := (Lemma.Ir.fits_parts hw.fits).1
     have h6 := hS.1
     show p.e.parts.length < nameLimit
     omega

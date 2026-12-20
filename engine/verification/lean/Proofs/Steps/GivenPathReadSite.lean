@@ -107,7 +107,7 @@ theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
     subst hl; subst he'
     subst hfd
     obtain ⟨M0, rs0, hst⟩ := (hE _ _ h).1 _ _ _ rfl
-    have hpath := hi.path
+    have hpath := hi.path_eq
     cases hst
     refine ⟨rfl, ?_⟩
     intro l0 t ht
@@ -133,7 +133,7 @@ theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
     rw [hm0] at hmm
     obtain rfl := Option.some.inj hmm
     obtain ⟨n, hn, hkn⟩ := hmade p l (k + 1) [] (by simp)
-    have hpi := hi.path
+    have hpi := hi.path_eq
     obtain ⟨l', fb, hgm⟩ : ∃ l' fb, m0.expr = .given l' fb := by
       revert hg0
       cases hex : m0.expr <;> simp [Expr.IsGiven]

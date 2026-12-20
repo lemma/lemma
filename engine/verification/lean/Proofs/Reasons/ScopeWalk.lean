@@ -2,7 +2,9 @@ module
 public import Proofs.Reasons.ScopeBfs
 public import Proofs.Plan.OccChildren
 public import Proofs.Plan.Pl2Tree
-public import Proofs.Plan.ScopeHyp
+public import Proofs.Plan.OccRep
+public import Proofs.Common
+public import Proofs.Plan.TypingMachineCount
 public import Proofs.Plan.ScopeMain
 
 /-! The walks of `scope_reasons` as walks of the Lean (`Expr.AnnStep`, `Program.NameStep`): the nodes
@@ -220,7 +222,7 @@ theorem nameStep_iff (P : Program) (Γ : Scope) (e : Expr) (i : Nat) (Γ' : Scop
         have hex : ∃ E, Typed.LeastElem P Γ l E := ⟨E, hE⟩
         refine ⟨h1, ?_⟩
         simp only [hex, ↓reduceDIte, Option.some.injEq]
-        rw [Elem.Sub.antisymm (hex.choose_spec.2 _ hE.1) (hE.2 _ hex.choose_spec.1)]
+        rw [Lemma.Ir.Typing.elemSub_antisymm (hex.choose_spec.2 _ hE.1) (hE.2 _ hex.choose_spec.1)]
       · rintro ⟨h1, h2⟩
         refine ⟨h1, ?_⟩
         by_cases hex : ∃ E, Typed.LeastElem P Γ l E

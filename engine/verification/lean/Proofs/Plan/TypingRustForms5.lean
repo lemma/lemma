@@ -41,7 +41,7 @@ theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D :
     ∃ b, plan.typing.forms.Typer.keys_ok self rp (alloc.vec.Vec.deref ps) kids = .ok b ∧
       (b = true ↔ Typing.keysOk P D qs tl) := by
   unfold plan.typing.forms.Typer.keys_ok plan.typing.forms.Typer.keys_ok_loop
-  obtain ⟨c, hc, hci⟩ := PremSpec_ok (typ_keys_count_ok (Slice.len kids)
+  obtain ⟨c, hc, hci⟩ := Lemma.Proofs.spec_imp_exists (typ_keys_count_ok (Slice.len kids)
     (Slice.len (alloc.vec.Vec.deref ps)))
   dsimp only
   rw [hc]
@@ -65,7 +65,7 @@ theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D :
       Typing.check P D K (.elem Q.elem)) ?_
     (fun ok1 i => plan.typing.forms.Typer.keys_ok_loop.body self rp (alloc.vec.Vec.deref ps)
       kids ok1 i) (by typ_body plan.typing.forms.Typer.keys_ok_loop.body) 0#usize (by simp)
-  · obtain ⟨b, hb, hbi⟩ := PremSpec_ok hl
+  · obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists hl
     refine ⟨b, hb, ?_⟩
     rw [hbi, hcnt]
     simp only [Typing.keysOk]

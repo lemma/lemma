@@ -92,7 +92,7 @@ theorem comb_iff {e : Expr} {kids : List Ty} (hΓ : Scope.WF P Γ) (hk : KidTys 
   · intro h
     obtain ⟨T0, h0, hs⟩ := Typed.hd h
     obtain ⟨L, hL, hLs⟩ := fo.1 T0 h0
-    exact ⟨L, hL, check_of_sub (tySub_trans hLs hs) (Typed.wf h hΓ)⟩
+    exact ⟨L, hL, check_of_sub (Lemma.Ir.Ty.Sub.trans hLs hs) (Typed.wf h hΓ)⟩
   · rintro ⟨L, hL, hc⟩
     have hT := (fo.2 L hL).typed
     rcases hc with rfl | ⟨hs, hw⟩

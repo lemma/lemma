@@ -140,12 +140,12 @@ theorem reads_to_spec {self : eval.paths.NamedPaths}
             self.found.val[a.val].reads.val := by simp [alloc.vec.Vec.deref]
         have hlen : A.2.2.length = A0.2.2.length + rr.length + rest.length := by
           rw [hrest, hrs]; simp; omega
-        obtain ⟨back1, hbe, hb1⟩ := gv_spec_ok (push_backwards_spec back
+        obtain ⟨back1, hbe, hb1⟩ := Lemma.Link.s1_spec_exists (push_backwards_spec back
           (alloc.vec.Vec.deref self.found.val[a.val].reads) (by
             rw [hdv]; omega))
         have hb1' : back1.val = back.val ++ self.found.val[a.val].reads.val.reverse := by
           rw [hb1, hdv]
-        simp only [gv_index_ok hf, bind_ok, hbe, spec_ok]
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hf, bind_ok, hbe, spec_ok]
         refine ⟨⟨⟨A0, rr ++ rest, hA0, by rw [hrest, hrs]; simp, by rw [hb1']; simp; omega⟩,
           ?_⟩, hab⟩
         intro r hr

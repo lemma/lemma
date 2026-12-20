@@ -176,7 +176,7 @@ theorem hold_aStep (H : WorldCheck w A C) (hR : Late.RankedWorld w A) {M : Memo}
     · rcases List.mem_cons.mp hr with rfl | hr
       · exact hF
       · exact elementPlaces_hold hF (fun t' ht' => hv' t' (List.mem_of_mem_take ht'))
-          (fun j t' ht' => H.list hg rfl hF hchl hl hv (getElem?_of_take ht')) cond r hr
+          (fun j t' ht' => H.list hg rfl hF hchl hl hv (Lemma.Ir.AbsStep.take_get_some ht')) cond r hr
     · exact hf.2 r hr
   | .keys _ hl hv hK ho _ => fun _ hF hgr _ _ => by
     have hv' := HoldV.asList_inv (hold_mayOut H hR hl (hgr _ (by simp)) hF) hv

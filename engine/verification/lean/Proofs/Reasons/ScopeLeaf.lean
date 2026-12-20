@@ -5,6 +5,7 @@ public import Proofs.Plan.ScopeNames
 public import Proofs.Plan.ScopeOk2
 public import Proofs.Plan.ScopeLoops
 public import Proofs.Plan.Sealed
+public import Proofs.CommonRust
 
 /-! The checks of one node of `engine/src/core/plan/scope_reasons.rs`: `unknown_application`,
 `open_application`, `duplicate_arguments`, `ungiven_arguments` and `unresolved_name`, as the clauses of
@@ -121,12 +122,6 @@ theorem option_any_iff {α : Type} (o : Option α) (p : α → Bool) :
     o.any p = true ↔ ∃ m, o = some m ∧ p m = true := by
   cases o <;> simp
 
-theorem argsRep_length {nodes : List ir.program.Node} :
-    ∀ {args : List ir.program.Argument} {ars : List (Nat × Expr)}, ArgsRep nodes args ars →
-      args.length = ars.length
-  | _, _, .nil => rfl
-  | _, _, .cons _ _ hr => by simp [argsRep_length hr]
-
 theorem ungiven_arguments_spec {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
     {i : Nat} {e : Expr} {n : ir.program.Node} (hE : ExprRep rp.exprs.nodes.val i e)
     (hn : rp.exprs.nodes.val[i]? = some n) :
@@ -165,7 +160,7 @@ theorem ungiven_arguments_spec {rp : ir.program.Program} {P : Program} (hP : Pro
         apply List.getElem?_eq_none
         have : ¬ d.val < rp.definitions.val.length := fun h => hlt ((vec_len_lt rp.definitions d).mpr h)
         omega
-      have hl := argsRep_length ha
+      have hl := Lemma.Link.scopeA_args_length ha
       simp only [alloc.vec.Vec.is_empty, bind_ok, spec_ok, Expr.apply.injEq,
         alloc.vec.Vec.length, hl]
       cases ars with
@@ -318,7 +313,7 @@ theorem innermost_misfit_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
   unfold plan.scope_reasons.innermost_misfit
   obtain ⟨e, a, b⟩ := nd
   simp only at hHE hX hb ⊢
-  obtain ⟨n, hn⟩ := occ_exprrep_node hE
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hE
   simp only [alloc.vec.Vec.index_slice_index]
   rw [vec_idx v.expr hn]
   simp only [bind_ok]

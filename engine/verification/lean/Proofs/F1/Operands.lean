@@ -8,6 +8,7 @@ public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.KeyedBasics
 public import Proofs.Primitives.Apply
 public import Proofs.Plan.TypesDim1
+public import Proofs.CommonRust
 
 /-! What a primitive reads of a value of the heap (`operand_of`) and the value it
 makes of an operand (`value_of_operand`), and the dimensions of the operands. -/
@@ -142,8 +143,8 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
       rw [hv]
       have hrep : HeapSpec.MeasDraftRep (.Dimension (alloc.vec.Vec.deref dim))
           (.dimension (dimOf dim.val)) :=
-        Tt_dimRep_iff.mpr ⟨by simpa [s1_deref_val] using hsh,
-          fun p hp => hk p (by simpa [s1_deref_val] using hp), by simp⟩
+        Tt_dimRep_iff.mpr ⟨by simpa [Lemma.Proofs.deref_val] using hsh,
+          fun p hp => hk p (by simpa [Lemma.Proofs.deref_val] using hp), by simp⟩
       rw [HeapSpec.number_draft_eq, bind_ok]
       exact Lists.amount_spec heap r _ _ _ hwf (by omega) hr rfl hrep
   | Ratio r =>
@@ -160,18 +161,6 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     simp only [spec_ok]
     exact ⟨⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint
       (by simp [HeapSpec.DraftSmall])⟩, hrep⟩
-
-theorem forall₂_snoc' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β} {a : α} {b : β}
-    (h : List.Forall₂ R l m) (hab : R a b) : List.Forall₂ R (l ++ [a]) (m ++ [b]) :=
-  List.forall₂_iff_get.mpr (by
-    obtain ⟨hl, hall⟩ := List.forall₂_iff_get.mp h
-    refine ⟨by simp [hl], fun i h1 h2 => ?_⟩
-    by_cases hi : i < l.length
-    · simp only [List.getElem_append_left hi, List.get_eq_getElem, List.getElem_append_left (hl ▸ hi)]
-      simpa using hall i hi (by omega)
-    · have e1 : i = l.length := by simp at h1; omega
-      subst e1
-      simp [hl, hab])
 
 theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
     (h : List.Forall₂ R l m) {i : Nat} {a : α} {b : β} (ha : l[i]? = some a) (hb : m[i]? = some b) :
@@ -242,7 +231,7 @@ theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.H
           simp
         have hj1v : j1.val = j.val + 1 := by scalar_tac
         rw [hj1v, htake, hops1]
-        exact forall₂_snoc' hq hop3
+        exact Lemma.Ir.AbsStep.f2_append_one hq hop3
     · have hj : j.val = xs.length := by omega
       have hlt' : ¬ j < Slice.len vs := by
         have := Slice.len_val vs

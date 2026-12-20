@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryWorldTSStepSeek
+public import Proofs.Common
 
 /-! The keyed forms `unique`, `index` and
 `lookup` read well-typed places, and a value that is not rigid that they give has every type of
@@ -77,27 +78,6 @@ theorem inst_fact {Φ : Frame} {j : Instance} {E : Elem}
   cases hj'
   exact ⟨hi, fun s hs => by rw [hS] at hs; cases hs; exact hd⟩
 
-theorem mapM_mem {α β : Type} {f : α → Option β} :
-    ∀ {l : List α} {r : List β}, l.mapM f = some r → ∀ y ∈ r, ∃ x ∈ l, f x = some y
-  | [], r, h => by simp at h; subst h; simp
-  | a :: l, r, h => by
-    simp only [List.mapM_cons] at h
-    cases hfa : f a with
-    | none => rw [hfa] at h; simp at h
-    | some b =>
-      rw [hfa] at h
-      cases hr : l.mapM f with
-      | none => rw [hr] at h; simp at h
-      | some r' =>
-        rw [hr] at h
-        simp at h
-        subst h
-        intro y hy
-        rcases List.mem_cons.mp hy with rfl | hy
-        · exact ⟨a, by simp, hfa⟩
-        · obtain ⟨x, hx, hfx⟩ := mapM_mem hr y hy
-          exact ⟨x, List.mem_cons_of_mem _ hx, hfx⟩
-
 /-- The places of the key of an instance are places of its members. -/
 theorem keyPlaces_mem {P : Program} {j : Instance} {ps : List Place}
     (hp : keyPlaces P j = some ps) {r : Place} (hr : r ∈ ps) :
@@ -105,21 +85,9 @@ theorem keyPlaces_mem {P : Program} {j : Instance} {ps : List Place}
       D.member l = some m ∧ r = ⟨j.frame l, m.expr⟩ := by
   unfold keyPlaces at hp
   obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp hp
-  obtain ⟨l, -, hl⟩ := mapM_mem hm r hr
+  obtain ⟨l, -, hl⟩ := Lemma.Ir.FRFoldKeyed.mapM_mem hm r hr
   obtain ⟨m, hmm, rfl⟩ := Option.map_eq_some_iff.mp hl
   exact ⟨D, l, m, hD, hmm, rfl⟩
-
-theorem keyPlaces_len {P : Program} {j : Instance} {ps : List Place}
-    (hp : keyPlaces P j = some ps) : P.keyLen j.definition = some ps.length := by
-  unfold keyPlaces at hp
-  obtain ⟨D, hD, hm⟩ := Option.bind_eq_some_iff.mp hp
-  simp [Program.keyLen, hD, FKeyed.mapM_length hm]
-
-theorem gets_len {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    os.length = ps.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
 
 /-- The places of the key of an instance of a well-typed instance are well typed. -/
 theorem keyPlaces_placed (H : Hyp w A) {j : Instance} (hj : InstTyW w.ctx.prog A j)
@@ -143,7 +111,7 @@ theorem keys_ok (H : Hyp w A) {M : Memo} {ts : List Thunk} {rs : List Place}
     have hj : ∀ E, ThunkTyW w.ctx.prog A Φ t (.elem E) →
         InstTyW w.ctx.prog A j ∧ ∀ s, E.instDefs = some s → j.definition ∈ s :=
       fun E ht => inst_fact ((forces_ok hf hrt ht).2 _ rfl (fun hr' => Value.Rigid.ne_inst hr' j rfl))
-    refine ⟨rowsOK_cons hj (by rw [keyPlaces_len hp, gets_len hk]) ih'.1, fun E hts r hr' => ?_⟩
+    refine ⟨rowsOK_cons hj (by rw [Lemma.Ir.ListKeysProof.keyPlaces_length hp, Lemma.Ir.Gets.length_eq hk]) ih'.1, fun E hts r hr' => ?_⟩
     simp only [List.mem_append] at hr'
     rcases hr' with (hr' | hr') | hr'
     · obtain ⟨d', Γ', a', -, hP, -⟩ := (forces_ok hf hrt (hts t (by simp))).1 r hr'
@@ -187,7 +155,7 @@ theorem keyedOut_ok (H : Hyp w A) {Φ : Frame} {x l : Expr} {b : Bool}
     (ho : strict os (keyedOut w.ctx Φ b) = some o) : OutOK w A ⟨Φ, x⟩ o := by
   refine outOK_of fun v' hv' hrig d Γ a hP T0 hT0 => ?_
   subst hv'
-  rcases FKeyed.strict_cases ho with ⟨S, hS, hvio⟩ | ⟨vs, hm, hf⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, hvio⟩ | ⟨vs, hm, hf⟩
   · cases hvio
   obtain ⟨rows, hrows, hcases⟩ := FKeyed.keyedOut_cases hf
   rcases hcases with ⟨S, hS, hvio⟩ | ⟨-, bb, hbb⟩ | ⟨hb, hd, hvk⟩
@@ -302,10 +270,10 @@ theorem lookup_ok (H : Hyp w A) {M : Memo} {Φ : Frame} {t : Expr} {ks : List Ex
       subst hv
       cases hT0 with
       | lookup htT hl hk hw =>
-      rcases FKeyed.strict_cases ho with ⟨S, hS, hvio⟩ | ⟨vs, hm, hf⟩
+      rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, hvio⟩ | ⟨vs, hm, hf⟩
       · cases hvio
       obtain ⟨rows, vs', rfl, hcases⟩ := FKeyed.lookupOut_cases hf
-      have hF2 := FKeyed.gets_values hg' hm
+      have hF2 := Lemma.Ir.FPrim.Gets.values hg' hm
       cases hF2 with
       | cons h0 _ =>
         obtain ⟨pa, hpa⟩ := occ_part H hP.1 hb0 hg (p := t) (by simp [Expr.parts])

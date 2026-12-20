@@ -4,6 +4,7 @@ public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Iter
 public import Proofs.TypeSound.F_Seek
+public import Proofs.Common
 
 /-! The framing lemma of the list operators with a body and of the forms that seek in a list. -/
 
@@ -19,17 +20,6 @@ theorem elementPlaces_mem {op : Expr} {Φ : Frame} {ts : List Thunk} {e : Expr} 
     (h : r ∈ elementPlaces op Φ ts e) : ∃ t ∈ ts, ∃ j, r = ⟨Φ.extend op t j, e⟩ := by
   obtain ⟨i, hi, rfl⟩ := List.mem_mapIdx.mp h
   exact ⟨ts[i], List.getElem_mem hi, i + 1, rfl⟩
-
-theorem getJunction_sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ r ∈ rs, r ∈ ps := by
-  induction h with
-  | nil => simp
-  | hit _ _ => intro r hr; simp at hr; simp [hr]
-  | next _ _ _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ (ih r hr)
 
 /-- The places read to force a typed thunk are framed. -/
 theorem forces_framed {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame} {t : Thunk} {T : Ty}
@@ -186,7 +176,7 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
         hyp.sound _ _ hm d Γ al _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
-      · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (getJunction_sub hg r hr)
+      · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hg r hr)
         exact body_framed I hyp hocc hbo hp hl1 hv hva hc1 t ht j
     | anyNone hm hn =>
       simp only [List.mem_singleton] at hr
@@ -204,7 +194,7 @@ theorem framedFam_seek (I : Infra) : FramedFam Fam.seek := by
         hyp.sound _ _ hm d Γ al _ hyp.frame (Occ.operand hocc hbo hp) hl1
       rcases List.mem_cons.mp hr with rfl | hr
       · exact operand_framed hyp hocc hbo hp hl1
-      · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (getJunction_sub hg r hr)
+      · obtain ⟨t, ht, j, rfl⟩ := elementPlaces_mem (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hg r hr)
         exact body_framed I hyp hocc hbo hp hl1 hv hva hc1 t ht j
     | allNone hm hn =>
       simp only [List.mem_singleton] at hr

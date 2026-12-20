@@ -16,7 +16,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 namespace Lemma.Link.Globals
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Link.QueryTable Lemma.Link.WorldEnsure
-open Lemma.Link.QueryWorld (slice_index_usize_ok slice_len_lt' count_set_true count_set_true_le
+open Lemma.Link.QueryWorld (slice_index_usize_ok count_set_true count_set_true_le
   getElem?_set_true)
 
 /-! ## What leads to a unit -/
@@ -213,7 +213,7 @@ theorem ReadsOk.places {ps : List Place} {s : eval.query.table.IdSet} (h : Reads
 
 /-- `IdSet::insert_all` of sets of places. -/
 theorem _root_.Lemma.Link.WorldEnsure.PlacesOf.insert_all {ps : List Place} {s t : eval.query.table.IdSet} {S T : Place → Prop}
-    (hs : PlacesOf ps s S) (ht : PlacesOf ps t T) (hroom : ps.length ≤ Usize.max / 8 + 1) :
+    (hs : PlacesOf ps s S) (ht : PlacesOf ps t T) (hroom : ps.length ≤ heapRoom + 1) :
     eval.query.table.IdSet.insert_all s t ⦃ r => PlacesOf ps r.2 fun σ => S σ ∨ T σ ⦄ := by
   have hbig := usize_big
   have h1 := hs.length
@@ -249,7 +249,7 @@ def SameReached (ps : List Place) (y a : eval.query.world.Reached) : Prop :=
 /-- **`push_reached`**: `into` followed by a copy of each instance of `add`. -/
 theorem push_reached_spec {ps : List Place} (into : alloc.vec.Vec eval.query.world.Reached)
     (add : Slice eval.query.world.Reached) (hadd : ∀ a ∈ add.val, ReadsOk ps a.reads)
-    (hps : ps.length ≤ Usize.max / 8 + 1)
+    (hps : ps.length ≤ heapRoom + 1)
     (hroom : into.val.length + add.val.length + 1 ≤ Usize.max) :
     eval.query.world.push_reached into add ⦃ r => ∃ ys, r.val = into.val ++ ys ∧
       List.Forall₂ (SameReached ps) ys add.val ⦄ := by
@@ -272,7 +272,7 @@ theorem push_reached_spec {ps : List Place} (into : alloc.vec.Vec eval.query.wor
       have hysl : ys.length = i.val := by
         rw [hys.length_eq, List.length_take]; omega
       have hol : out.val.length < Usize.max := by rw [hout]; simp; omega
-      obtain ⟨out1, ho1, ho1v⟩ := vpush_ok out { a with reads := rd } hol
+      obtain ⟨out1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok out { a with reads := rd } hol
       rw [ho1, bind_ok]
       obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       rw [hi2, bind_ok, spec_ok]
@@ -296,7 +296,7 @@ reads. -/
 abbrev StepE := Usize × Usize × eval.query.table.IdSet
 
 /-- **`own_reads`**: the own places of every instance in `out`, and whether each has one. -/
-theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ Usize.max / 8 + 1)
+theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
     (own : Slice eval.query.table.IdSet) (hown : ∀ s ∈ own.val, ReadsOk ps s)
     {out : eval.query.table.IdSet} {S : Place → Prop} (ho : PlacesOf ps out S) :
     eval.query.world.own_reads own out ⦃ r => r.1.val.length = own.val.length ∧
@@ -322,7 +322,7 @@ theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ Usize.max / 8 + 1)
       rw [slice_index_usize_ok _ _ hs, bind_ok]
       refine spec_bind hsp.is_empty ?_
       intro b hb
-      obtain ⟨wanted1, hw1, hw1v⟩ := vpush_ok wanted (¬ b) (by rw [hlen]; omega)
+      obtain ⟨wanted1, hw1, hw1v⟩ := Lemma.Link.gv_push_ok wanted (¬ b) (by rw [hlen]; omega)
       rw [hw1, bind_ok]
       refine spec_bind (hout.insert_all hsp hps) ?_
       rintro ⟨_, out2⟩ hout2
@@ -517,7 +517,7 @@ theorem want_parents_spec (steps : Slice StepE) (w0 : Slice Bool)
   · exact ⟨rfl, fun _ h => h, fun _ h => .own h, fun h => by cases h⟩
 
 /-- **`step_reads`**: the places that the steps to a marked instance read, in `out`. -/
-theorem step_reads_spec {ps : List Place} (hps : ps.length ≤ Usize.max / 8 + 1)
+theorem step_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
     (steps : Slice StepE) (hsteps : ∀ e ∈ steps.val, ReadsOk ps e.2.2) (wanted : Slice Bool)
     (hE : ∀ e ∈ steps.val, e.2.1.val < wanted.val.length)
     {out : eval.query.table.IdSet} {S : Place → Prop} (ho : PlacesOf ps out S) :

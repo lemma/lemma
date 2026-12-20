@@ -13,17 +13,6 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- Reading places that are no absorbing boolean, and then the rest. -/
-theorem s1_gj_pre {M : Memo} {b : Bool} {pre : List Place} {os : List Outcome}
-    (hg : Gets M pre os) (hn : ∀ o ∈ os, o.IsBool b = false) {rest rs : List Place}
-    {os2 : List Outcome} (h : GetJunction M b rest rs os2) :
-    GetJunction M b (pre ++ rest) (pre ++ rs) (os ++ os2) := by
-  induction hg with
-  | nil => simpa using h
-  | @cons p ps o os' hm hr ih =>
-    simp only [List.cons_append]
-    exact .next hm (hn o (by simp)) (ih (fun o' ho' => hn o' (by simp [ho'])))
-
 /-- A `GetJunction` that reads past places that are no absorbing boolean and are in a smaller memo,
 reads the place that the smaller memo lacks. -/
 theorem s1_gj_prefix {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some v) {b : Bool} :
@@ -349,7 +338,7 @@ theorem junction_scan {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           eval.steps.junction_missing h m frame b v i = eval.steps.junction_missing h m frame b v j := by
         intro h m es' hw hm' he hpre
         have hM' := Cursor.cursor_memo_ext hm.1 hm'.1 he hpre _ _ hM
-        obtain ⟨y, hy, hyrep⟩ := s1_spec_exists (s1_get_spec hw hwe hm' (Lists.placeMono he hp))
+        obtain ⟨y, hy, hyrep⟩ := s1_spec_exists (s1_get_spec hw hwe hm' (Lemma.Link.HeapSpec.heapExtends_place he hp))
         rw [hM'] at hyrep
         cases y with
         | none => cases hyrep
@@ -392,16 +381,16 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       ∃ os, GetJunction M b (xs.map fun e => (⟨Φ, e⟩ : Place)) rs' os ∧ junction b os = some o') :
     S1Body ctx heap c memo es place π := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
-  have penv := s1_penv henv
-  obtain ⟨places, hplaces, hpl⟩ := s1_spec_exists (s1_places_of place.frame (alloc.vec.Vec.deref v))
-  rw [s1_deref_val] at hpl
+  have penv := Lemma.Link.Lists.pureEnv_self' henv
+  obtain ⟨places, hplaces, hpl⟩ := s1_spec_exists (Lemma.Link.Lists.places_of_spec place.frame (alloc.vec.Vec.deref v))
+  rw [Lemma.Proofs.deref_val] at hpl
   have hps : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) places.val
       (xs.map fun e => (⟨Φ, e⟩ : Place)) := by rw [hpl]; exact s1_places_rep hfr hexp
   set ps' := xs.map fun e => (⟨Φ, e⟩ : Place) with hps'
   obtain ⟨r, hr, hrel⟩ := s1_spec_exists (s1_junction_loop_reads hwf hwe hm
-    (alloc.vec.Vec.deref places) (by simpa [s1_deref_val] using hps) b)
+    (alloc.vec.Vec.deref places) (by simpa [Lemma.Proofs.deref_val] using hps) b)
   have scan := junction_scan hwf hwe hm place.frame b v.deref (ps := ps')
-    (by rw [s1_deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
+    (by rw [Lemma.Proofs.deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
   change JunctionScan _ _ _ _ _ _ _ (JS (Memo.ofEntries es) b ps').2.2 at scan
   have hexec : ∀ r0, eval.steps.junction_reads heap memo (alloc.vec.Vec.deref places) b = ok r0 →
       eval.steps.step_junction heap memo place b v.deref = (do
@@ -433,7 +422,7 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     have hjs := s1_jfl_ok hJ0
     have hgj := s1_js_ok _ b ps' rs os' hjs
     obtain ⟨o, heap1, hj, hext1, hwf1, hgrow, hsm1, hor⟩ := pure_junction_room ctx heap c b
-      (alloc.vec.Vec.deref os) os' penv penv.2.2.2.2.1 (by rw [s1_deref_val]; exact hr2)
+      (alloc.vec.Vec.deref os) os' penv penv.2.2.2.2.1 (by rw [Lemma.Proofs.deref_val]; exact hr2)
     obtain ⟨o', hjo, hor'⟩ : ∃ o', junction b os' = some o' ∧
         OutcomeRep ctx.program.exprs.nodes.val heap1 o o' := by
       cases hh : junction b os' <;> simp_all [OptOutcomeRep]
@@ -482,7 +471,7 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
       have h' := s1_ok_inj h
       injection h' with h1 h2
       subst h1 h2
-      exact ⟨HeapSpec.heapExtends_refl _, hwf, s1_env_small henv, ⟨_, hpending⟩, by omega⟩
+      exact ⟨HeapSpec.heapExtends_refl _, hwf, Lemma.Link.StepEnv.cellsSmall henv, ⟨_, hpending⟩, by omega⟩
     · intro M' rs'' o'' hext hs _
       obtain ⟨os'', hgj'', hjo''⟩ := hinv M' rs'' o'' hs
       have hext' : ∀ x v, Memo.ofEntries es x = some v → M' x = some v := hext

@@ -141,8 +141,8 @@ theorem none_matches_spec {heap2 : eval.heap.Heap} {reps : alloc.vec.Vec eval.qu
       have hlt : i.val < (findPrefix A).length := by
         simp at hiv; omega
       obtain ⟨a, ha⟩ : ∃ a, (findPrefix A)[i.val]? = some a := ⟨_, List.getElem?_eq_getElem hlt⟩
-      obtain ⟨r, hrk, hra⟩ := Lists.forall₂_getElem?_right hr ha
-      rw [vec_index_ok _ _ _ hrk, bind_ok]
+      obtain ⟨r, hrk, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
+      rw [Lemma.Machine.scan_vec_index_ok _ _ _ hrk, bind_ok]
       refine spec_mono (may_bool_spec hra false) ?_
       intro b hb
       have hi' : i.val = A.length - 1 := by simp at hiv; omega
@@ -174,15 +174,6 @@ looked at whose condition may be `true` is given. -/
 def FindDone (gv : List Place) (R : Place → ARec) (πs : List Place) (ts : List Thunk) : Prop :=
   (∀ ρ ∈ fScan R πs, ρ ∈ gv) ∧
   ∀ j ρ, PendAt (findPrefix (πs.map fun ρ => (R ρ).rep)) ts j ρ → ρ ∈ gv
-
-/-- `FindErr` contradicts `FindDone`. -/
-theorem findDone_not_err {nodes : List ir.program.Node} {heap : eval.heap.Heap} {gv : List Place}
-    {R : Place → ARec} {πs : List Place} {ts : List Thunk} {q : eval.outcome.Place}
-    (hD : FindDone gv R πs ts) (hE : FindErr nodes heap gv R πs ts q) : False := by
-  obtain ⟨π, -, hπ, hk⟩ := hE
-  rcases hk with ⟨k, hk, -⟩ | ⟨-, k, hp, -⟩
-  · exact hπ (hD.1 π (List.mem_of_getElem? hk))
-  · exact hπ (hD.2 k π hp)
 
 /-- What `find` gives when every place it needs is given: the rep is exact for the closure of what
 it had joined with the outcomes of the abstract step, the size, and the reads. -/
@@ -410,7 +401,7 @@ theorem find_tail_spec {w : Late.World} {«at» : eval.query.astep.lists.At}
     rw [hr4, bind_ok]
     obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw3
       (gatheredRep_mono hx3 hg2r) hr4v (by
-        have := repRep_size_le_cells (gatheredRep_mono hx3 hg2r).1
+        have := Lemma.Link.WorldEnsure.repRep_size (gatheredRep_mono hx3 hg2r).1
         have := ofOutcome_size (w.ctx.raise Φ (.match_ []))
         omega) hC
       (exact_clo (aRep_ofOutcome_exact (w.ctx.raise Φ (.match_ [])))))

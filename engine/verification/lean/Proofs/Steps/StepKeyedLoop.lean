@@ -4,6 +4,8 @@ public import Proofs.Steps.StepKeyedOut
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureOutcomesR
 public import Proofs.Steps.StepKeyedTable
+public import Proofs.CommonRust
+public import Proofs.Steps.ListsStepGather
 
 /-! The loop of `step_keyed` of `engine/src/core/eval/steps_lists.rs` (the elements of the list,
 one at a time) and what it does when every element is read: the outcomes of the items, `strict`,
@@ -43,46 +45,14 @@ theorem finish_prepend (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) (
   | stuck => rfl
   | done rs os => simp [finish, KScan.prepend, List.append_assoc]
 
-theorem finish_seq (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) (po : List Outcome)
-    (a : KScan) (b : KScan) (r1 : List Place) (o1 : List Outcome) (h : a = .done r1 o1) :
-    finish c Φ index pr po (a.seq b) = finish c Φ index (pr ++ r1) (po ++ o1) b := by
-  subst h
-  simp only [KScan.seq]
-  exact finish_prepend c Φ index pr po r1 o1 b
-
-theorem kk_mapM_value_all {os : List Outcome} {xs : List Value}
-    (h : os.mapM Outcome.value? = some xs) : os.all Outcome.IsVal = true := by
-  induction os generalizing xs with
-  | nil => rfl
-  | cons o os ih =>
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.bind_eq_bind, Option.bind_some] at h
-      cases h' : os.mapM Outcome.value? with
-      | none => simp [h'] at h
-      | some ys => simp [List.all_cons, Outcome.IsVal, ih h']
-    | violation ss hs => simp [List.mapM_cons, Outcome.value?] at h
-
-theorem kk_strict_values {os : List Outcome} {xs : List Value}
-    (h : os.mapM Outcome.value? = some xs) (f : List Value → Option Outcome) :
-    strict os f = f xs := by
-  unfold strict
-  simp only [kk_mapM_value_all h, ↓reduceIte, h]
-  rfl
-
-theorem kk_strict_needed {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true)
-    (f : List Value → Option Outcome) : strict os f = Outcome.combined os := by
-  unfold strict
-  simp only [h, Bool.false_eq_true, ↓reduceIte]
-
-/-- What the cells of the tail of the rule need: the values are at most `Usize.max / 8` and the rows of
+/-- What the cells of the tail of the rule need: the values are at most `heapRoom` and the rows of
 the table that they are are few, the cells that it makes have room, and their keys have a range at
 most at their last place. -/
 def TailOk (c : Ctx) (Φ : Frame) (index : Bool) (os : List Outcome) : Prop :=
-  ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ Usize.max / 8 ∧
-    (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ Usize.max / 64) ∧
+  ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ heapRoom ∧
+    (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ stepRoom) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max) ∧
-    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * (Usize.max / 64) ∧
+    Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2)
 
 open Classical in
@@ -103,17 +73,11 @@ def TailPost (nodes : List ir.program.Node) (c : Ctx) (Φ : Frame) (index : Bool
       DoneRep nodes heap2 reads out rs o ∧ Grew nodes heap heap2 (DoneGrowth c Φ index rs os)
     | _, _ => False
 
-theorem kk_pureEnv {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    PureEnv ctx heap c :=
-  ⟨hE.1.1, hE.2.1.1, hE.2.1.2.2.1, hE.2.2.2.1, hE.2.2.2.2.2.2.2.1, hE.2.2.2.2.2.2.2.2,
-    hE.2.1.2.2.2.2⟩
-
 theorem kk_mapM_none_of_not_all {os : List Outcome} (h : ¬ os.all Outcome.IsVal = true) :
     os.mapM Outcome.value? = none := by
   cases hm : os.mapM Outcome.value? with
   | none => rfl
-  | some xs => exact absurd (kk_mapM_value_all hm) h
+  | some xs => exact absurd (Lemma.Link.s1_mapM_all hm) h
 
 open Classical in
 /-- The end of the loop of `step_keyed` once the last pass has read every element into `reads` and
@@ -130,7 +94,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       (alloc.vec.Vec.new eval.steps_lists.Item) 0#usize = ok (heap, reads, items))
     (hreads : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val pr)
     (hitems : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss)
-    (hil : iss.length ≤ Usize.max / 64)
+    (hil : iss.length ≤ stepRoom)
     (hcnt : (rowIds items.val).toFinset.card ≤ 1 + pr.dedup.length)
     (hcapI : iss.flatten.length < Usize.max) (hOk : TailOk c Φ index iss.flatten) :
     (finish c Φ index pr iss.flatten (.done [] []) = .stuck ∧ ∃ e,
@@ -141,10 +105,10 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
           (finish c Φ index pr iss.flatten (.done [] [])) z
       | .cont _ => False ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
-  have hpe := kk_pureEnv hE
+  have hpe := pureEnv_self' hE
   have hroom := listRoom_of_env hE
   have hroomH := hroom.slack
-  have hcl : (rowIds items.val).toFinset.card ≤ Usize.max / 64 := by
+  have hcl : (rowIds items.val).toFinset.card ≤ stepRoom := by
     have := rowIds_card_le_length items.val
     have := hitems.length_eq
     omega
@@ -152,23 +116,23 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
   unfold eval.steps_lists.step_keyed_loop0.body
   simp only [hge, ↓reduceIte, hone, hinner, Std.bind_ok, uncurry]
   have hit' : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap)
-      (alloc.vec.Vec.deref items).val iss := by rw [s1_deref_val]; exact hitems
-  have hitl : (alloc.vec.Vec.deref items).val = items.val := s1_deref_val _
+      (alloc.vec.Vec.deref items).val iss := by rw [Lemma.Proofs.deref_val]; exact hitems
+  have hitl : (alloc.vec.Vec.deref items).val = items.val := Lemma.Proofs.deref_val _
   have hlen'' : heap.cells.val.length + (rowIds (alloc.vec.Vec.deref items).val).toFinset.card + 1 <
       Usize.max := by rw [hitl]; exact hlen'
   obtain ⟨⟨os, heap1⟩, hio, hg1, hosrep⟩ := spec_imp_exists
     (item_outcomes_spec heap (alloc.vec.Vec.deref items) iss hwf hlen'' hit' hcapI)
   rw [hitl] at hg1
   dsimp only at hg1 hosrep
-  have hhl : heap1.cells.val.length ≤ heap.cells.val.length + Usize.max / 64 := by
+  have hhl : heap1.cells.val.length ≤ heap.cells.val.length + stepRoom := by
     have := hg1.2.2.1; omega
   rw [hio]
   simp only [Std.bind_ok, uncurry]
   have hpe1 : PureEnvR ctx heap1 c := (PureEnv.noRoom hpe).grew hg1
   have hΦ1 : FrameRep ctx.program.exprs.nodes.val heap1 frame.val Φ :=
-    frameMono hg1.1 hΦ
+    Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ
   have hosrep' : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap1)
-      (alloc.vec.Vec.deref os).val iss.flatten := by rw [s1_deref_val]; exact hosrep
+      (alloc.vec.Vec.deref os).val iss.flatten := by rw [Lemma.Proofs.deref_val]; exact hosrep
   have hroomS : heap1.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := pure_strict_r ctx heap1 c (alloc.vec.Vec.deref os)
     iss.flatten hpe1 hroomS hosrep'
@@ -185,9 +149,9 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     subst hS
     obtain ⟨xs, hxs, hvs⟩ := hspec
     have hval : strict iss.flatten (keyedOut c Φ index) = keyedOut c Φ index xs :=
-      kk_strict_values hxs _
+      strict_values hxs _
     have hvr : ValuesRep ctx.program.exprs.nodes.val heap1 (alloc.vec.Vec.deref vs) xs := by
-      rw [ValuesRep, s1_deref_val]; exact hvs
+      rw [ValuesRep, Lemma.Proofs.deref_val]; exact hvs
     obtain ⟨hx51, hrl, hcap, hgr, hlast⟩ := hOk xs hxs
     dsimp only
     obtain ⟨⟨out, heap2⟩, hr, hg, hrep⟩ := spec_imp_exists
@@ -220,7 +184,7 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
   | Violation o =>
     obtain ⟨hnall, hor⟩ := hspec
     have hval : strict iss.flatten (keyedOut c Φ index) = Outcome.combined iss.flatten :=
-      kk_strict_needed hnall _
+      strict_needed hnall _
     right
     dsimp only
     refine (spec_ok _).mpr ?_
@@ -248,14 +212,14 @@ theorem keys_scan_lengths {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Plac
   | nil => simp
   | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
     obtain ⟨D, hD, hm⟩ := (keyPlaces_iff _ _ _).mp hp
-    have := forces_len_le' hf
-    have := ListKeysProof.mapM_length_some hm
+    have := Lemma.Ir.Forces.length_le hf
+    have := Lemma.Ir.FKeyed.mapM_length hm
     have := cap hD
-    have := ListKeysProof.gets_length hk
+    have := Lemma.Ir.Gets.length_eq hk
     simp only [List.length_cons, List.length_append, Nat.add_mul, Nat.one_mul]
     omega
   | @none t rest o rt rr os hf hn hr ih =>
-    have := forces_len_le' hf
+    have := Lemma.Ir.Forces.length_le hf
     simp only [List.length_cons, List.length_append, Nat.add_mul, Nat.one_mul]
     omega
 
@@ -280,17 +244,17 @@ theorem keys_reads_le {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
   induction h with
   | nil => simp
   | @cons t rest j ps rt rr oks os hf hp hk hr ih =>
-    have := forces_len_le' hf
-    have := ListKeysProof.gets_length hk
+    have := Lemma.Ir.Forces.length_le hf
+    have := Lemma.Ir.Gets.length_eq hk
     simp only [List.length_cons, List.length_append]
     omega
   | @none t rest o rt rr os hf hn hr ih =>
-    have := forces_len_le' hf
+    have := Lemma.Ir.Forces.length_le hf
     simp only [List.length_cons, List.length_append]
     omega
 
 theorem keyed_scan_room {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
-    {os : List Outcome} (raw : os.length ≤ Usize.max / 8)
+    {os : List Outcome} (raw : os.length ≤ heapRoom)
     (h : Keys c M ts rs os) : 1 + rs.length ≤ Usize.max ∧ os.length < Usize.max := by
   have limits := keys_reads_le h
   have hmax : 4294967295 ≤ Usize.max := by scalar_tac
@@ -306,9 +270,6 @@ theorem keyed_push_loop_spec (reads rs : alloc.vec.Vec eval.outcome.Place)
       r.val = reads.val ++ rs.val ⦄ := by
   unfold eval.steps_lists.step_keyed_loop0_loop0_loop0
   exact pushBody_loop_spec rs reads.val reads 0#usize (by simp) hcap (by simp)
-
-theorem kscan_prepend_nil (a : KScan) : a.prepend [] [] = a := by
-  cases a <;> simp [KScan.prepend]
 
 theorem kscan_prepend_prepend (a : KScan) (r0 r1 : List Place) (o0 o1 : List Outcome) :
     (a.prepend r1 o1).prepend r0 o0 = a.prepend (r0 ++ r1) (o0 ++ o1) := by
@@ -335,7 +296,7 @@ theorem kscan_seq_assoc (a b d : KScan) : (a.seq b).seq d = a.seq (b.seq d) := b
 theorem listScan_append (c : Ctx) (M : Memo) (a b : List Thunk) :
     listScan c M (a ++ b) = (listScan c M a).seq (listScan c M b) := by
   induction a with
-  | nil => simp [listScan, KScan.seq, kscan_prepend_nil]
+  | nil => simp [listScan, KScan.seq, Lemma.Link.Lists.KScan.prepend_nil]
   | cons t a ih => simp [listScan, ih, kscan_seq_assoc]
 
 theorem kscan_seq_done {a b : KScan} {rs : List Place} {os : List Outcome}
@@ -570,12 +531,6 @@ def LoopPost (nodes : List ir.program.Node) (c : Ctx) (Φ : Frame) (index : Bool
       DoneRep nodes heap2 reads out rs o ∧ Grew nodes heap heap2 (DoneGrowth c Φ index rs os)
     | _, _ => False
 
-theorem finish_stuck_seq (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) (po : List Outcome)
-    (b : KScan) : finish c Φ index pr po (KScan.seq .stuck b) = .stuck := rfl
-
-theorem finish_need_seq (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) (po : List Outcome)
-    (q : Place) (b : KScan) : finish c Φ index pr po (KScan.seq (.need q) b) = .need q := rfl
-
 open Classical in
 /-- The end of the first pass of `step_keyed`, every element read: the last pass and the tail. -/
 theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
@@ -584,7 +539,7 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (x : Value) (ts : List Ir.Thunk) (p : eval.outcome.Place) (p0 : Place)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
-    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ Usize.max / 64)
+    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ stepRoom)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
     (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧
@@ -600,7 +555,7 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
       | .cont _ => False ⦄ := by
   have limits := (hOk PP OS hscan).1
   obtain ⟨-, hwf, -⟩ := stepEnv_parts hE
-  obtain ⟨reads0, hone, hreads0⟩ := spec_imp_exists (one_read_spec p)
+  obtain ⟨reads0, hone, hreads0⟩ := spec_imp_exists (lb_one_read p)
   have hrd0 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads0.val [p0] := by
     rw [show reads0.val = [p] from hreads0]; exact .cons hp .nil
   have hinner := keyed_read_loop hE v n x ts hx hts hn n.val 0#usize reads0
@@ -636,7 +591,7 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
         simp only [List.mem_toFinset, List.mem_append, List.mem_singleton] at ha ⊢
         exact Or.inr ha)
     omega
-  have hil30 : iss.length ≤ Usize.max / 64 := by omega
+  have hil30 : iss.length ≤ stepRoom := by omega
   have hcapI : iss.flatten.length < Usize.max := by
     rw [hflat]; exact limits.2
   have hok : TailOk c Φ index iss.flatten := by rw [hflat]; exact (hOk PP OS hscan).2
@@ -679,7 +634,7 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (x : Value) (ts : List Ir.Thunk) (p : eval.outcome.Place) (p0 : Place)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
-    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ Usize.max / 64)
+    (hts : x.asList? = some ts) (hn : n.val = ts.length) (hn30 : n.val ≤ stepRoom)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p0)
     (hOk : ∀ rs os, listScan c (Memo.ofEntries es) ts = .done rs os → ScanRoom c Φ index rs os)
     (hTab : ∀ rl, x = .keyed rl → Distinct rl ∧

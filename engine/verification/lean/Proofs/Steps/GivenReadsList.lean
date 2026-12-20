@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.GivenReadsRangeMain
+public import Proofs.CommonRust
 
 /-! The end of the reading of a list: the thunks of the values (`thunk_ready` for
 each), the list value, and the outcome of the items as a strict operator. -/
@@ -36,7 +37,7 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
     · have hcmp : j < alloc.vec.Vec.len vs := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte]
       have hx : vs.val[j.val]? = some vs.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [gv_index_ok hx]
+      rw [Lemma.Link.HeapSpec.vec_index_ok hx]
       simp only [bind_ok]
       have hjx : j.val < xs.length := by omega
       obtain ⟨xj, hxj⟩ : ∃ xj, xs[j.val]? = some xj := ⟨_, List.getElem?_eq_getElem hjx⟩
@@ -45,7 +46,7 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
         have e1 : (ids vs)[j.val]? = some (vs.val[j.val]).val := by simp [ids, hx]
         rw [e1, hxj] at this
         exact this
-      have hvj' := Lists.repMono hgj.1 hvj
+      have hvj' := Lemma.Link.HeapSpec.heapExtends_value hgj.1 hvj
       obtain ⟨⟨i2, heap2⟩, h2, hg2, hth2⟩ := s1_spec_exists
         (Lists.thunk_ready_spec h1 vs.val[j.val] xj hgj.2.1
           (by have := hgj.2.2.1; omega) hvj')
@@ -66,7 +67,7 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
         rw [hT, List.map_append]
         have : ids th1 = ids th ++ [i2.val] := by simp [ids, hth1]
         rw [this]
-        exact List.rel_append (hthj.imp fun _ _ h => Lists.thunkMono hg2.1 h) (.cons hth2 .nil)
+        exact List.rel_append (hthj.imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_thunk hg2.1 h) (.cons hth2 .nil)
     · have hcmp : ¬ (j < alloc.vec.Vec.len vs) := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte, spec_ok]
       have : j.val = vs.val.length := by omega
@@ -77,21 +78,6 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
       exact hthj
   · exact ⟨hk, hg, hth⟩
 
-
-theorem gvr_mapM_length {os : List Outcome} {xs : List Value}
-    (h : os.mapM Outcome.value? = some xs) : xs.length = os.length := by
-  induction os generalizing xs with
-  | nil => simp at h; subst h; rfl
-  | cons o os ih =>
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.pure_def, Option.bind_eq_bind,
-        Option.bind_some] at h
-      obtain ⟨ys, hys, h2⟩ := Option.bind_eq_some_iff.mp h
-      have := Option.some.inj h2
-      subst this
-      simp [ih hys]
-    | violation S hS => simp [Outcome.value?] at h
 
 /-- The end of the reading of a list, as the Rust has it. -/
 def gvrListFin {γ : Type} (heap : eval.heap.Heap) (reads : alloc.vec.Vec eval.outcome.Place)
@@ -108,7 +94,7 @@ def gvrListFin {γ : Type} (heap : eval.heap.Heap) (reads : alloc.vec.Vec eval.o
 
 theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
     (henv : GvPure ctx heap c) (reads : alloc.vec.Vec eval.outcome.Place)
-    (os : alloc.vec.Vec eval.outcome.Outcome) (hn : os.val.length ≤ Usize.max / 64)
+    (os : alloc.vec.Vec eval.outcome.Outcome) (hn : os.val.length ≤ stepRoom)
     (hroom : heap.cells.val.length + os.val.length + 1 < Usize.max) {os' : List Outcome}
     (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os') :
     (gvrListFin (γ := γ) heap reads os) ⦃ r =>
@@ -129,7 +115,7 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
     have hSeq := s1_strict_values_heap hr
     subst heapS
     obtain ⟨xs, hxs, hvs⟩ := hpost
-    have hxsl : xs.length = os'.length := gvr_mapM_length hxs
+    have hxsl : xs.length = os'.length := s1_mapM_value_length hxs
     have hvl : vs.val.length = xs.length := by
       have := hvs.length_eq; simpa [ids] using this
     have hloop := gvr_thunks_loop vs xs heap hvs (by omega) heap (alloc.vec.Vec.new Usize) 0#usize
@@ -139,7 +125,7 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
     dsimp only
     rw [h1]
     simp only [bind_ok, uncurry]
-    have hthl : thunks.val.length ≤ Usize.max / 64 := by
+    have hthl : thunks.val.length ≤ stepRoom := by
       have := hth.length_eq; simp [ids] at this; omega
     obtain ⟨⟨i6, heap2⟩, h2, hg2, hval⟩ := s1_spec_exists
       (Lists.value_list_spec heap1 thunks (xs.map Thunk.ready) hg1.2.1
@@ -150,7 +136,7 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
     refine ⟨_, heap2, .Val i6, .val (.list (xs.map Thunk.ready)), rfl, rfl, (HeapSpec.heapExtends_trans hg1.1 hg2.1), hg2.2.1,
       hg2.2.2.2 (hg1.2.2.2 hcs), by have := hg1.2.2.1; have := hg2.2.2.1; omega, .val hval, ?_⟩
     unfold strict
-    simp [gvr_isVal_of_mapM hxs, hxs]
+    simp [s1_mapM_all hxs, hxs]
   | Violation o =>
     obtain ⟨hn', hrep⟩ := hpost
     obtain ⟨hextS, hwfS, hlenS, hcsS⟩ := hgS

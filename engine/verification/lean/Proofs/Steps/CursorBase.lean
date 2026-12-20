@@ -4,10 +4,11 @@ public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsOperand
 public import Proofs.Steps.PureJunction
 public import Proofs.Explains
+public import Proofs.Steps.ListsStepMap
 
 /-! What a rule stepped again with the cursor of its `Need` uses. A loop
 whose body steps over the first elements without changing its state but the index runs from the
-cursor as from 0 (`cursor_loop_skip`). A memo whose entries extend those of another (as a prefix),
+cursor as from 0. A memo whose entries extend those of another (as a prefix),
 in a heap that extends the other heap, has every outcome of the other (`cursor_memo_ext`). A place
 that the memo has an outcome of has a place of the heap (`cursor_memo_place`). -/
 
@@ -35,11 +36,6 @@ theorem cursor_loop_cont {α β : Type} (body : α → Result (ControlFlow α β
   rw [cursor_loop_eq, hb]
   simp only [bind_ok]
 
-theorem cursor_loop_done {α β : Type} (body : α → Result (ControlFlow α β)) (x : α) (y : β)
-    (hb : body x = ok (ControlFlow.done y)) : loop body x = ok y := by
-  rw [cursor_loop_eq, hb]
-  simp only [bind_ok]
-
 /-- A loop that ends with `ok` took a first step that ended with `ok`. -/
 theorem cursor_loop_ok {α β : Type} (body : α → Result (ControlFlow α β)) (x : α) (y : β)
     (h : loop body x = ok y) :
@@ -57,20 +53,8 @@ theorem cursor_loop_ok {α β : Type} (body : α → Result (ControlFlow α β))
   | vis i k => rw [hb] at h; simp at h
   | div => rw [hb] at h; simp at h
 
-/-- A loop over a chain of states, each step of which continues to the next, gives from the first
-state what it gives from the last. -/
-theorem cursor_loop_skip {α β : Type} (body : α → Result (ControlFlow α β)) (f : Nat → α) :
-    ∀ m, (∀ j, j < m → body (f j) = ok (ControlFlow.cont (f (j + 1)))) →
-      loop body (f 0) = loop body (f m) := by
-  intro m
-  induction m with
-  | zero => intro _; rfl
-  | succ m ih =>
-    intro h
-    rw [ih (fun j hj => h j (by omega))]
-    exact cursor_loop_cont body _ _ (h m (by omega))
-
-/-- `cursor_loop_skip` for a state that the index, a `usize`, determines. -/
+/-- A loop whose body steps over the first elements without changing its state but the index runs
+from the cursor as from 0, for a state that the index, a `usize`, determines. -/
 theorem cursor_loop_skip_usize {σ β : Type} (body : σ → Result (ControlFlow σ β)) (g : Usize → σ)
     (k : Usize) (hstep : ∀ j : Usize, j.val < k.val → ∃ j' : Usize, j'.val = j.val + 1 ∧
       body (g j) = ok (ControlFlow.cont (g j'))) :
@@ -90,9 +74,6 @@ theorem cursor_loop_skip_usize {σ β : Type} (body : σ → Result (ControlFlow
       exact ih (by omega) j' (by omega)
   exact key k.val le_rfl 0#usize (by simp)
 
-theorem cursor_bind_ok {α β : Type} {m : Result α} {f : α → Result β} {y : β}
-    (h : Std.bind m f = ok y) : ∃ a, m = ok a ∧ f a = ok y := (bind_eq_ok m f y).mp h
-
 open Lean Elab Tactic Meta in
 /-- Split a hypothesis `bind m f = ok y` into `m = ok a` and `f a = ok y`, when its left side is a
 bind. -/
@@ -103,7 +84,7 @@ elab "cursor_split_bind " h:ident : tactic => withMainContext do
   let f := lhs.getAppFn
   unless f.isConstOf ``Bind.bind || f.isConstOf ``Aeneas.Std.bind do
     throwError m!"cursor_split_bind: not a bind: {f}"
-  evalTactic (← `(tactic| obtain ⟨_, -, $h:ident⟩ := cursor_bind_ok $h))
+  evalTactic (← `(tactic| obtain ⟨_, -, $h:ident⟩ := Lemma.Link.s1_bind_ok_inv $h))
 
 /-- A chain of binds that ends with `ok` of a `Done`, or fails, is not `ok` of a `Need`: split
 every bind and every match of the hypothesis, and see each end. -/
@@ -115,13 +96,6 @@ macro_rules
         | (simp only [uncurry] at $h:ident)
         | (split at $h:ident))
       all_goals (simp at $h:ident; done)))
-
-/-- What a rule starts from, in parts. -/
-theorem env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es) :
-    MemoReads ctx.program.exprs.nodes.val heap memo es ∧
-    WfHeap ctx.program.exprs.nodes.val heap ∧ WfExprs ctx.program.exprs.nodes.val :=
-  ⟨hE.core.memoReads, hE.2.1.2.2.1, hE.2.1.1.1⟩
 
 theorem usize_succ {k : Usize} (hk : k.val + 1 ≤ Usize.max) :
     ∃ i', (k + 1#usize : Result Usize) = ok i' ∧ i'.val = k.val + 1 := by
@@ -226,14 +200,6 @@ theorem cursor_memo_place {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   simp only [List.get_eq_getElem] at this
   exact ⟨_, heq ▸ this.1⟩
 
-/-- The frame of an element binds the thunk of the element, which is a thunk of the heap. -/
-theorem frame_extend_thunk {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Nat}
-    {Φ : Frame} {op : Expr} {t : Ir.Thunk} {j : Nat}
-    (h : FrameRep nodes heap f (Φ.extend op t j)) : ∃ t0, ThunkRep nodes heap t0 t := by
-  unfold Frame.extend at h
-  cases h with
-  | cons _ _ _ ht _ _ _ => exact ⟨_, ht⟩
-
 /-- A place that the memo has an outcome of, in the frame of an element: the frame and the thunk
 of the element are in the heap. -/
 theorem cursor_memo_elem {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -242,7 +208,7 @@ theorem cursor_memo_elem {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hv : Memo.ofEntries es ⟨Φ.extend op t j, e⟩ = some v) :
     (∃ f0, FrameRep nodes heap f0 (Φ.extend op t j)) ∧ ∃ t0, ThunkRep nodes heap t0 t := by
   obtain ⟨p, hp⟩ := cursor_memo_place h hv
-  exact ⟨⟨_, hp.1⟩, frame_extend_thunk hp.1⟩
+  exact ⟨⟨_, hp.1⟩, Lemma.Link.Lists.frameRep_extend_thunk hp.1⟩
 
 /-! ## The list operand -/
 
@@ -257,7 +223,7 @@ theorem cursor_operand0 {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : C
         ValueRep ctx.program.exprs.nodes.val heap0 v.val x ∧ x.asList? = some ts ∧
         n.val = ts.length := by
   intro r hr
-  obtain ⟨hm, hwf, hprog⟩ := env_parts hE0
+  obtain ⟨hm, hwf, hprog⟩ := Lemma.Link.Lists.stepEnv_parts hE0
   rcases list_operand_spec heap0 memo0 es0 frame l Φ le hm hwf hprog hΦ hl (listRoom_of_env hE0)
     with ⟨_, _, _, e, hf⟩ | hs
   · rw [hf] at hr; simp at hr
@@ -286,7 +252,7 @@ theorem cursor_operand1 {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (hM : Memo.ofEntries es ⟨Φ, le⟩ = some (.val x)) (hts : x.asList? = some ts) :
     ∃ p v n, eval.steps_lists.list_operand heap memo frame l = ok (.Elements p v n, heap) ∧
       ValueRep ctx.program.exprs.nodes.val heap v.val x ∧ n.val = ts.length := by
-  obtain ⟨hm, hwf, hprog⟩ := env_parts hE
+  obtain ⟨hm, hwf, hprog⟩ := Lemma.Link.Lists.stepEnv_parts hE
   rcases list_operand_spec heap memo es frame l Φ le hm hwf hprog hΦ hl (listRoom_of_env hE)
     with ⟨x', hx', hn', -⟩ | hs
   · rw [hM] at hx'

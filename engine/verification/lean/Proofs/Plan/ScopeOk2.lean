@@ -54,7 +54,7 @@ theorem scopeA_closed {rp : ir.program.Program} {P : Program} (hP : ProgramRep r
       rw [hm]; exact forall₂_getElem hD'.1 hi hiD
     have hexp : ExprRep rp.exprs.nodes.val m.expr.val
         ((P.definitions[f.val]'hfP).members[i.val]).expr := hMR.2.2.2
-    obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hexp
+    obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hexp
     have hlt0 : m.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
     step as ⟨n, hn⟩
     have hn' : rp.exprs.nodes.val[m.expr.val]? = some n := by
@@ -172,7 +172,7 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
     obtain ⟨hE, hb, -⟩ := forall₂_getElem hF hi (by omega)
     have hE' : ExprRep rp.exprs.nodes.val o.expr.val L[i.val].1 := by rw [ho]; exact hE
     have hb' : o.in_body = L[i.val].2.1 := by rw [ho]; exact hb
-    obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE'
+    obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hE'
     have hlt0 : o.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
     step as ⟨nd, hnd⟩
     have hnd' : rp.exprs.nodes.val[o.expr.val]? = some nd := by
@@ -195,7 +195,7 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
         by_cases hib : o.in_body = true
         · simp only [hib, ite_true]
           have hcl := scopeA_closed_below hP sealed hS f hfl (alloc.vec.Vec.deref args) ars
-            (by simpa [scopeA_deref_val] using ha)
+            (by simpa [Lemma.Proofs.deref_val] using ha)
           step with hcl as ⟨b, hb2⟩
           cases b with
           | false =>

@@ -3,6 +3,7 @@ module
 public import Proofs.QueryAbsStep
 public import Proofs.QueryFix
 public import Mathlib.Order.FixedPoints
+public import Proofs.CommonRust
 
 /-! The places that may change in a world whose request supplies nothing, as the least fixpoint.
 
@@ -40,10 +41,6 @@ def Kept (o o' : Outcome) : Prop := o' = o ∨ o'.HasPresent
 def LMemo (M M' : Memo) (rs : List Place) : Prop :=
   ∀ ρ ∈ rs, ∀ x, M ρ = some x → ∃ x', M' ρ = some x' ∧ LRel x x'
 
-theorem LMemo.sub {M M' : Memo} {rs rs' : List Place} (h : LMemo M M' rs)
-    (hs : ∀ ρ ∈ rs', ρ ∈ rs) : LMemo M M' rs' :=
-  fun ρ hρ => h ρ (hs ρ hρ)
-
 theorem LRel.kept {x x' : Outcome} (h : LRel x x') : Kept x x' :=
   h.elim Or.inl fun h => Or.inr h.2
 
@@ -68,7 +65,7 @@ theorem LRel.isBool {x x' : Outcome} (h : LRel x x') (b : Bool) : x.IsBool b = x
   · rfl
   · obtain ⟨S, hS, rfl⟩ : ∃ S hS, x' = .violation S hS := by
       cases x' with
-      | val v' => exact absurd rfl (Decide.present_noValue hp v')
+      | val v' => exact absurd rfl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v')
       | violation S hS => exact ⟨S, hS, rfl⟩
     cases v with
     | bool b' => exact absurd (Decide.rigid_bool b') hn
@@ -115,7 +112,7 @@ theorem junction_lose {os os' : List Outcome} (h : List.Forall₂ LRel os os') {
         intro hall
         have := List.all_eq_true.mp hall x' hx'
         cases x' with
-        | val v => exact Decide.present_noValue hp v rfl
+        | val v => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v rfl
         | violation => simp [Outcome.IsVal] at this
       obtain ⟨o', ho', -, hp'⟩ := AbsStep.combined_some hnv
       refine ⟨o', ?_, Or.inr (hp'.mpr ⟨x', hx', hp⟩)⟩
@@ -251,7 +248,7 @@ theorem keys_lose {c : Ctx} (hL : LMemo M M' rs) :
           · exact Or.inl rfl
           · exact Or.inr ⟨y, by simp [hy], hyp⟩
         · exact Or.inr ⟨y, by simp [hy], hyp⟩
-    · refine ⟨rt ++ rr', _, .none hF' (Decide.present_noValue hp') hr', fun ρ hρ => ?_,
+    · refine ⟨rt ++ rr', _, .none hF' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp') hr', fun ρ hρ => ?_,
         Or.inr ⟨x', List.mem_cons_self, hp'⟩⟩
       simp only [List.mem_append] at hρ ⊢
       rcases hρ with h | h
@@ -294,14 +291,14 @@ theorem sizePlaces_sub {os os' : List Outcome} (h : List.Forall₂ LRel os os')
   have hy : ¬ y.HasPresent := by
     intro hpy
     cases y with
-    | val v => exact Decide.present_noValue hpy v rfl
+    | val v => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpy v rfl
     | violation S hS => simp at hf
   exact List.mem_filterMap.mpr ⟨(n, y), zip_sub h names (n, y) hp hy, hf⟩
 
 theorem sizeOut_present {c : Ctx} {Φ : Frame} {m u : Nat} {x : Outcome} (hp : x.HasPresent) :
     sizeOut c Φ m u x = some x := by
   cases x with
-  | val v => exact absurd rfl (Decide.present_noValue hp v)
+  | val v => exact absurd rfl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v)
   | violation S hS => rfl
 
 /-! ## The rule of a place over lost values -/
@@ -336,7 +333,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     rcases hel with rfl | ⟨-, hp⟩
     · obtain ⟨x', hx', hl⟩ := hL _ (by simp) _ hM
       exact same (.project he' hD hm hx') self hl.kept
-    · exact same (.projectNone he' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.projectNone he' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | projectNone he hn =>
     obtain ⟨e', he', hel⟩ := hL _ hd _ he
     rw [hel.noValue hn] at he'
@@ -422,7 +419,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rcases hll with rfl | ⟨-, hp⟩
     · exact same (.map hx' hv) self (Or.inl rfl)
-    · exact same (.mapNone hx' (Decide.present_noValue hp)) self (Or.inr hp)
+    · exact same (.mapNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) self (Or.inr hp)
   | mapNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -433,7 +430,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hg', hf⟩ := gets_lose hL hg fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := strict_lose hf ho
       exact same (.filter hx' hv hg' ho') self hk
-    · exact same (.filterNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.filterNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | filterNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -444,7 +441,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hg', hf⟩ := gets_lose hL hg fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := strict_lose hf ho
       exact same (.sort hx' hv hg' ho') self hk
-    · exact same (.sortNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.sortNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | sortNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -454,7 +451,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     rcases hll with rfl | ⟨-, hp⟩
     · obtain ⟨o', hF', hl'⟩ := finds_lose hL hF fun ρ hρ => List.mem_cons_of_mem _ hρ
       exact same (.find hx' hv hF') self hl'.kept
-    · exact same (.findNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.findNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | findNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -465,7 +462,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hJ', hf⟩ := junction_reads_lose hL hJ fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := junction_lose hf ho
       exact same (.any hx' hv hJ' ho') self hk
-    · exact same (.anyNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.anyNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | anyNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -476,7 +473,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hJ', hf⟩ := junction_reads_lose hL hJ fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := junction_lose hf ho
       exact same (.all hx' hv hJ' ho') self hk
-    · exact same (.allNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.allNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | allNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -487,7 +484,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hg', hf⟩ := gets_lose hL hg fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := strict_lose hf ho
       exact same (.sum hx' hv hg' ho') self hk
-    · exact same (.sumNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.sumNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | sumNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -498,7 +495,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     · obtain ⟨os', hg', hf⟩ := gets_lose hL hg fun ρ hρ => List.mem_cons_of_mem _ hρ
       obtain ⟨o', ho', hk⟩ := strict_lose hf ho
       exact same (.product hx' hv hg' ho') self hk
-    · exact same (.productNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.productNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | productNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -508,12 +505,12 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     rcases hll with rfl | ⟨-, hp⟩
     · obtain ⟨o', hF', hl'⟩ := forces_lose hL hF fun ρ hρ => List.mem_cons_of_mem _ hρ
       exact same (.first hx' hv hF') self hl'.kept
-    · exact same (.firstNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.firstNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | firstEmpty hl hv =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rcases hll with rfl | ⟨-, hp⟩
     · exact same (.firstEmpty hx' hv) self (Or.inl rfl)
-    · exact same (.firstNone hx' (Decide.present_noValue hp)) self (Or.inr hp)
+    · exact same (.firstNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) self (Or.inr hp)
   | firstNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -523,12 +520,12 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
     rcases hll with rfl | ⟨-, hp⟩
     · obtain ⟨o', hF', hl'⟩ := forces_lose hL hF fun ρ hρ => List.mem_cons_of_mem _ hρ
       exact same (.last hx' hv ht hF') self hl'.kept
-    · exact same (.lastNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.lastNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | lastEmpty hl hv =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rcases hll with rfl | ⟨-, hp⟩
     · exact same (.lastEmpty hx' hv) self (Or.inl rfl)
-    · exact same (.lastNone hx' (Decide.present_noValue hp)) self (Or.inr hp)
+    · exact same (.lastNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) self (Or.inr hp)
   | lastNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -547,7 +544,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
         rcases List.mem_cons.mp hρ with h | h
         · rw [h]; exact List.mem_cons_self
         · exact List.mem_cons_of_mem _ (hsq ρ h)
-    · exact same (.uniqueNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.uniqueNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | uniqueNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -566,7 +563,7 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
         rcases List.mem_cons.mp hρ with h | h
         · rw [h]; exact List.mem_cons_self
         · exact List.mem_cons_of_mem _ (hsq ρ h)
-    · exact same (.indexNone hx' (Decide.present_noValue hp)) (by simp) (Or.inr hp)
+    · exact same (.indexNone hx' (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) (by simp) (Or.inr hp)
   | indexNone hl hn =>
     obtain ⟨x', hx', hll⟩ := hL _ hd _ hl
     rw [hll.noValue hn] at hx'
@@ -586,7 +583,7 @@ theorem pw_present (w : World) (ρ : Place) : (pw w ρ).HasPresent :=
   AbsStep.presentWitness_hasPresent w.ctx ρ
 
 theorem pw_noVal {w : World} {ρ : Place} : ∀ v, pw w ρ = .val v → v.Rigid := fun v hv =>
-  absurd hv (Decide.present_noValue (pw_present w ρ) v)
+  absurd hv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (pw_present w ρ) v)
 
 theorem out_of_mbp {w : World} {π : Place} {o : Outcome} (h : MayBePresent w π)
     (hv : ∀ v, o = .val v → v.Rigid) : MayOut w π o :=
@@ -664,7 +661,7 @@ theorem none_cov {w : World} {π : Place} {Φ : Frame} {l : Expr} {o : Outcome}
     (hmb : MayBePresent w ⟨Φ, l⟩) (he : ¬ π.IsElement)
     (hs : ∀ y, y.NoValue → Step w.ctx (memo1 ⟨Φ, l⟩ y) π [⟨Φ, l⟩] y) : Cov w π o := by
   obtain ⟨y, hy, hp⟩ := hmb
-  exact cov_of_step (hs y (Decide.present_noValue hp)) he (memo1_reads hy _) (Or.inr hp)
+  exact cov_of_step (hs y (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) he (memo1_reads hy _) (Or.inr hp)
 
 /-- The memo whose entries at the places read that the world may not give are `present`. -/
 noncomputable def lostMemo (w : World) (M : Memo) (rs : List Place) : Memo := fun ρ =>
@@ -771,10 +768,6 @@ theorem keys_fix {w : World} : ∀ (ps : List Place) (oks : List Outcome), oks.l
         exact pw_out hmb
       | succ n => exact hk' n p' x' (by simpa using h1) (by simpa using h2)
 
-theorem not_elem {Φ : Frame} {x : Expr} (hx : ∀ k, x ≠ .binder k) : ¬ (⟨Φ, x⟩ : Place).IsElement := by
-  rintro ⟨k, hk, -⟩
-  exact hx k hk
-
 mutual
 
 /-- **More places that may change**: in a world whose request supplies nothing, an outcome of a
@@ -829,21 +822,21 @@ theorem mono_aStep {w : World} {n : Nat} {Ch Ch' : Place → Prop} (hreq : ∀ k
     rcases mono_mayOut hreq hsub hj with hj' | hmb
     · obtain ⟨x', hx', hl⟩ := lost_lmemo hc _ (by simp) _ hM
       exact cov_of_aStep (.member hj' hD hm hx') (lost_out hc) hl.kept
-    · exact none_cov hmb (not_elem fun _ h => by cases h)
+    · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
         fun y hn => .projectNone (memo1_at _ _) hn
   | .head hl hv hF => by
     rcases mono_mayOut hreq hsub hl with hl' | hmb
     · obtain ⟨o', hF', hk⟩ := forces_lose (lost_lmemo hc) hF
         fun ρ hρ => List.mem_cons_of_mem _ hρ
       exact cov_of_aStep (.head hl' hv hF') (lost_out hc) hk.kept
-    · exact none_cov hmb (not_elem fun _ h => by cases h)
+    · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
         fun y hn => .firstNone (memo1_at _ _) hn
   | .tail hl hv ht hF => by
     rcases mono_mayOut hreq hsub hl with hl' | hmb
     · obtain ⟨o', hF', hk⟩ := forces_lose (lost_lmemo hc) hF
         fun ρ hρ => List.mem_cons_of_mem _ hρ
       exact cov_of_aStep (.tail hl' hv ht hF') (lost_out hc) hk.kept
-    · exact none_cov hmb (not_elem fun _ h => by cases h)
+    · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
         fun y hn => .lastNone (memo1_at _ _) hn
   | .found hl hv ht hf hcd hF _ => by
     rcases mono_mayOut hreq hsub hl with hl' | hmb
@@ -853,16 +846,16 @@ theorem mono_aStep {w : World} {n : Nat} {Ch Ch' : Place → Prop} (hreq : ∀ k
         (fun k' t' hk' ht' => (mono_mayOut hreq hsub (hf k' t' hk' ht')).rigid
           (Decide.rigid_bool false))
         ((mono_mayOut hreq hsub hcd).rigid (Decide.rigid_bool true)) hF' (lost_out hc) hk.kept
-    · exact none_cov hmb (not_elem fun _ h => by cases h)
+    · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
         fun y hn => .findNone (memo1_at _ _) hn
   | .keys hx hl hv hK ho => by
     rcases mono_mayOut hreq hsub hl with hl' | hmb
     · obtain ⟨rs', os', hK', hos⟩ := mono_keysW hreq hsub hK
       exact keys_cov hx hl' hv hK' hos ho
     · rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-      · exact none_cov hmb (not_elem fun _ h => by cases h)
+      · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
           fun y hn => .uniqueNone (memo1_at _ _) hn
-      · exact none_cov hmb (not_elem fun _ h => by cases h)
+      · exact none_cov hmb (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
           fun y hn => .indexNone (memo1_at _ _) hn
 termination_by structural h
 
@@ -896,7 +889,7 @@ theorem mono_keysW {w : World} {n : Nat} {Ch Ch' : Place → Prop} (hreq : ∀ k
         · exact Or.inl rfl
         · exact Or.inr ⟨y, by simp [hy], hyp⟩
       · exact Or.inr ⟨y, by simp [hy], hyp⟩
-    · exact ⟨_, _, .none (.pending (pw_out hmb)) (Decide.present_noValue (pw_present _ _)) hr',
+    · exact ⟨_, _, .none (.pending (pw_out hmb)) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (pw_present _ _)) hr',
         Or.inr ⟨_, List.mem_cons_self, pw_present _ _⟩⟩
   | .none hF hn hr => by
     obtain ⟨rr', os', hr', hos⟩ := mono_keysW hreq hsub hr
@@ -905,7 +898,7 @@ theorem mono_keysW {w : World} {n : Nat} {Ch Ch' : Place → Prop} (hreq : ∀ k
       rcases hos with rfl | ⟨y, hy, hyp⟩
       · exact Or.inl rfl
       · exact Or.inr ⟨y, List.mem_cons_of_mem _ hy, hyp⟩
-    · exact ⟨_, _, .none (.pending (pw_out hmb)) (Decide.present_noValue (pw_present _ _)) hr',
+    · exact ⟨_, _, .none (.pending (pw_out hmb)) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (pw_present _ _)) hr',
         Or.inr ⟨_, List.mem_cons_self, pw_present _ _⟩⟩
 termination_by structural h
 

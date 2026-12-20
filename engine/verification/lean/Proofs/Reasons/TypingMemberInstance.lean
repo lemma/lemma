@@ -25,7 +25,7 @@ theorem open_instance_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep E.hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
   rw [vecIndexOk _ _ hn0]
   simp only [Std.bind_ok]
   have hlbl : rm.label.val = m.label := E.hmr.1.1
@@ -53,7 +53,7 @@ theorem open_instance_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
         | Elem e =>
           simp only
           rw [hrt] at hty
-          obtain ⟨f, hf, hef⟩ := PremTyRep_elem hty
+          obtain ⟨f, hf, hef⟩ := typ_tyRep_elem hty
           refine Spec'.bind (Spec'.of_spec (PremInstDefs_spec e)) ?_
           intro o1 ho1
           refine Spec'.of_ok ?_
@@ -114,7 +114,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   by_cases hOt : O = true
   · obtain ⟨hmx, hinst⟩ := hO.mp hOt
     simp only [hOt, ↓reduceIte]
-    obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok (PremAllBind_spec sh.facts hsh.2.1 d rm.label)
+    obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (PremAllBind_spec sh.facts hsh.2.1 d rm.label)
     rw [hb1]
     simp only [Std.bind_ok]
     have hbind := PremAllBind_lean (labels := sh.facts.labels.val) hsh.1 hsh.2.2.1 E.hd hlbl
@@ -140,7 +140,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
           let r ← plan.typing_reasons.report sp plan.reports.Reason.RequestMakesInstance false
           out1.push r
         else ok out1) _
-    obtain ⟨b2, hb2, hb2i⟩ := PremSpec_ok (PremRequestMakes_spec rp sh.facts hsh.2.2.2.1 d)
+    obtain ⟨b2, hb2, hb2i⟩ := Lemma.Proofs.spec_imp_exists (PremRequestMakes_spec rp sh.facts hsh.2.2.2.1 d)
     rw [hb2]
     simp only [Std.bind_ok]
     have hP := E.hin.1

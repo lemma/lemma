@@ -99,7 +99,7 @@ theorem add_elements_spec (hw : WfHeap nodes heap) {v : Usize} {x : Value}
     · have hin : i.val < n.val := hlt
       simp only [hlt, ↓reduceIte]
       refine spec_bind (Pₘ := fun r => match r with
-        | .Ok _ => h1.cells.val.length ≤ Usize.max / 8
+        | .Ok _ => h1.cells.val.length ≤ heapRoom
         | .Err h => h = .Stop .Index) ?_ ?_
       · unfold eval.query.table.room
         refine spec_bind (Machine.room_spec _) ?_
@@ -231,7 +231,7 @@ theorem add_list_elements_spec (hw : WfHeap nodes heap) {rep : eval.query.table.
 theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
     {E : Thunk → Prop} {F : Place → Prop} (hel : ElemsOf nodes heap ps el E F)
     {r : eval.query.table.Record} {a : ARec} (hr : RecordRep nodes heap ps ws r a)
-    (hheap : Fit heap 1024) (hps : ps.length ≤ Usize.max / 8 + 1) :
+    (hheap : Fit heap 1024) (hps : ps.length ≤ heapRoom + 1) :
     eval.query.world.Elems.add el r ⦃ e =>
       ElemsOf nodes heap ps e (fun t => E t ∨ t ∈ a.elems) (fun σ => F σ ∨ σ ∈ a.families) ⦄ := by
   have hbig := usize_big
@@ -242,14 +242,14 @@ theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
   obtain ⟨-, ⟨us, hus, huf⟩, ⟨fs, hfs, hff⟩, -⟩ := hr
   have hut : ∀ i ∈ us, ∃ t, ThunkRep nodes heap i t := fun i hi => by
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hi
-    obtain ⟨t, -, h⟩ := forall₂_getElem?_left huf hk
+    obtain ⟨t, -, h⟩ := Lemma.Ir.forall₂_getElem? huf hk
     exact ⟨t, h⟩
   have hfl : ∀ i ∈ fs, i < ps.length := fun i hi => by
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hi
-    obtain ⟨t, -, h⟩ := forall₂_getElem?_left hff hk
+    obtain ⟨t, -, h⟩ := Lemma.Ir.forall₂_getElem? hff hk
     exact (List.getElem?_eq_some_iff.mp h).1
   have hl3 : us.length ≤ heap.cells.val.length :=
-    nodup_lt_length hus.2.1 fun x hx => thunkRep_lt (hut x hx).choose_spec
+    nodup_lt_length hus.2.1 fun x hx => Lemma.Link.ThunkRep.lt (hut x hx).choose_spec
   have hl4 := nodup_lt_length hfs.2.1 hfl
   rw [idSetRep_length hts] at hl1
   rw [idSetRep_length hxs] at hl2
@@ -270,13 +270,13 @@ theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
     constructor
     · rintro (⟨i, hi, h⟩ | h)
       · exact ⟨i, mem_idUnion.mpr (Or.inl hi), h⟩
-      · obtain ⟨i, hi, h⟩ := lc_forall₂_mem_right huf h
+      · obtain ⟨i, hi, h⟩ := Lemma.Ir.FFold.forall₂_right_mem huf h
         exact ⟨i, mem_idUnion.mpr (Or.inr hi), h⟩
     · rintro ⟨i, hi, h⟩
       rcases mem_idUnion.mp hi with hi | hi
       · exact Or.inl ⟨i, hi, h⟩
       · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hi
-        obtain ⟨t', ht', h'⟩ := forall₂_getElem?_left huf hk
+        obtain ⟨t', ht', h'⟩ := Lemma.Ir.forall₂_getElem? huf hk
         have := Lists.thunkFun h' _ h
         subst this
         exact Or.inr (List.mem_of_getElem? ht')
@@ -288,13 +288,13 @@ theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
     constructor
     · rintro (⟨i, hi, h⟩ | h)
       · exact ⟨i, mem_idUnion.mpr (Or.inl hi), h⟩
-      · obtain ⟨i, hi, h⟩ := lc_forall₂_mem_right hff h
+      · obtain ⟨i, hi, h⟩ := Lemma.Ir.FFold.forall₂_right_mem hff h
         exact ⟨i, mem_idUnion.mpr (Or.inr hi), h⟩
     · rintro ⟨i, hi, h⟩
       rcases mem_idUnion.mp hi with hi | hi
       · exact Or.inl ⟨i, hi, h⟩
       · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hi
-        obtain ⟨t', ht', h'⟩ := forall₂_getElem?_left hff hk
+        obtain ⟨t', ht', h'⟩ := Lemma.Ir.forall₂_getElem? hff hk
         rw [h'] at h
         cases h
         exact Or.inr (List.mem_of_getElem? ht')

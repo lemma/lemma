@@ -52,7 +52,7 @@ theorem present_needed {c c' : Ctx} {A : Annotations} {es' : List Entry}
     exact h.congr (Ctx.evidence_eq hE.1 hE.2.2.1)
   refine ⟨e'', he'', Φ, l, hpl, hsub, Ψ, l, hpend₂,
     (IRel.argument_none (FRel.instance hΦ) l).mp harg,
-    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Key.matches_self (Frame.keyOf_no_zero hpath))
+    Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self (Frame.keyOf_no_zero hpath))
       hrows, ?_, hrows⟩
   cases hv : c.req (Φ.keyOf l) with
   | none => rfl

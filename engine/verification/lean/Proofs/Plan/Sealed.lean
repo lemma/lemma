@@ -58,12 +58,12 @@ theorem ac_trans_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     intro a b hb
     simp only [acSucc, List.mem_map, List.mem_filter, decide_eq_true_eq] at hb
     obtain ⟨app, ⟨happ, hd, hlt⟩, rfl⟩ := hb
-    obtain ⟨x, hx, hrep⟩ := ac_forall₂_mem_left happs happ
+    obtain ⟨x, hx, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left happs happ
     exact ⟨x, hx, by rw [← hrep.1.1]; exact hd, hrep.2.1.1.symm⟩
   have hR : ∀ a b, P.Applies A a b → a < n ∧ (b < n → b ∈ acSucc apps.val n a) := by
     rintro a b ⟨x, hx, rfl, rfl⟩
     refine ⟨by rw [hn]; exact ac_app_def_lt hx, fun hb => ?_⟩
-    obtain ⟨app, happ, hrep⟩ := ac_forall₂_mem_right happs hx
+    obtain ⟨app, happ, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem happs hx
     simp only [acSucc, List.mem_map, List.mem_filter, decide_eq_true_eq]
     refine ⟨app, ⟨happ, hrep.1.1, ?_⟩, hrep.2.1.1⟩
     rw [hrep.2.1.1]; exact hb
@@ -82,7 +82,7 @@ theorem open_app_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
     (x : Nat × Nat × List (Nat × Expr) × Bool × Ann) (hx : ApplicationRep rp ra app x) :
     plan.scope.open_app rp app ⦃ r => r = true ↔ ¬ P.Closed x.2.1 x.2.2.1 ⦄ := by
   obtain ⟨-, hap, ⟨nm, hE⟩, -, -⟩ := hx
-  obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hE
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hE
   have hlt0 : app.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
   unfold plan.scope.open_app
   rw [alloc.vec.Vec.index_slice_index, vec_idx app.expr hn0]
@@ -95,7 +95,7 @@ theorem open_app_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
     · simp only [hf, ↓reduceIte]
       have hfl : f.val < rp.definitions.val.length := by simpa using hf
       have hcl := scopeA_closed hP f hfl (alloc.vec.Vec.deref args) x.2.2.1
-        (by simpa [scopeA_deref_val] using ha)
+        (by simpa [Lemma.Proofs.deref_val] using ha)
       step with hcl as ⟨b, hb⟩
       rw [← hd.1]
       cases b <;> simp_all
@@ -169,7 +169,7 @@ theorem sealed_loop1_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       have hix : Slice.index_usize apps j = ok a := by simp [Slice.index_usize, ha]
       rw [hix]
       simp only [bind_ok]
-      obtain ⟨y, hy, hrep⟩ := forall₂_getElem? happs ha
+      obtain ⟨y, hy, hrep⟩ := Lemma.Ir.forall₂_getElem? happs ha
       have htake : (P.applications A).take (j.val + 1) = (P.applications A).take j.val ++ [y] := by
         rw [List.take_add_one, hy]; rfl
       have hymem : y ∈ P.applications A := List.mem_of_getElem? hy
@@ -311,11 +311,11 @@ theorem sealed_loop2_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       have hlt' : j.val < n.val := by scalar_tac
       have hjN : j.val < P.definitions.length := by omega
       have hsl' : (alloc.vec.Vec.deref successors).val.length = P.definitions.length := by
-        rw [scopeA_deref_val]; exact hsl
+        rw [Lemma.Proofs.deref_val]; exact hsl
       have hsucc' : ∀ d, d < P.definitions.length →
           ∃ w, (alloc.vec.Vec.deref successors).val[d]? = some w ∧
             w.val.map (·.val) = acSucc apps.val P.definitions.length d := by
-        intro d hd; rw [scopeA_deref_val]; exact hsucc d hd
+        intro d hd; rw [Lemma.Proofs.deref_val]; exact hsucc d hd
       have hr := ac_reached (alloc.vec.Vec.deref successors) hsl' hsucc' hSn j hjN
       step with hr as ⟨seen, hseenl, hseen⟩
       obtain ⟨b, hb⟩ : ∃ b, o.val[j.val]? = some b := ⟨_, List.getElem?_eq_getElem (by omega)⟩
@@ -384,7 +384,7 @@ theorem sealed_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
   have hlen : rp.definitions.val.length = P.definitions.length := hP.1.length_eq
   have hdef : ∀ a ∈ apps.val, a.definition.val < rp.definitions.val.length := by
     intro a ha
-    obtain ⟨x, hx, hrep⟩ := ac_forall₂_mem_left happs ha
+    obtain ⟨x, hx, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left happs ha
     rw [hlen, hrep.1.1]
     exact ac_app_def_lt hx
   have hnl : (alloc.vec.Vec.len rp.definitions).val = P.definitions.length := by

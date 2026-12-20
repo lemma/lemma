@@ -93,7 +93,7 @@ theorem scan_valueRep_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap
     ∃ cell, heap.cells.val[x.val]? = some cell ∧
       ∀ s, cell = .List s → ∀ t ∈ spanOf heap.ids.val s, IsThunk heap t := by
   obtain ⟨cell, hcell⟩ : ∃ cell, heap.cells.val[x.val]? = some cell :=
-    ⟨_, List.getElem?_eq_getElem (value_lt hx)⟩
+    ⟨_, List.getElem?_eq_getElem (Lemma.Link.ValueRep.lt hx)⟩
   refine ⟨cell, hcell, ?_⟩
   intro s hs t ht
   subst hs
@@ -101,7 +101,7 @@ theorem scan_valueRep_cell {nodes : List ir.program.Node} {heap : eval.heap.Heap
   | list hc _ hth =>
     rw [hcell] at hc
     cases hc
-    obtain ⟨th, -, hrep⟩ := scan_forall₂_mem_left hth
+    obtain ⟨th, -, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hth
       (show t.val ∈ spanIds heap _ from List.mem_map.mpr ⟨t, ht, rfl⟩)
     cases hrep with
     | ready hc' _ => exact Or.inr ⟨_, hc'⟩
@@ -204,7 +204,7 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
         intro j hj
         rw [hinsts] at hj
         obtain ⟨I', hI', -⟩ := insts_rep hxpV hj
-        exact instance_lt hI'
+        exact Lemma.Link.InstanceRep.lt hI'
       have hpv : ∀ y ∈ (partsOf heap false cell).2.1, y.val < heap.cells.val.length := by
         intro k hk
         rw [hvals] at hk
@@ -312,7 +312,7 @@ theorem pending_places_length_le {nodes : List ir.program.Node} {heap : eval.hea
     (fun π n => ∃ q : eval.outcome.Place, heap.cells.val[n]? = some (.Pending q.expr q.frame) ∧
       PlaceRep nodes heap q π) hnd ?_ ?_
   · intro π hπ
-    obtain ⟨q, hq, hqπ⟩ := scan_forall₂_mem_right hpl (hsub π hπ)
+    obtain ⟨q, hq, hqπ⟩ := Lemma.Ir.FFold.forall₂_right_mem hpl (hsub π hπ)
     cases cell with
     | List s =>
       simp only [partsOf, ↓reduceIte] at hq
@@ -352,7 +352,7 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   step with placeSet_new_spec nodes heap as ⟨ps0, hps0, hps0n⟩
   step with idsRep_new as ⟨kt, hkt, hkts⟩
   step with idstack_new as ⟨is, his, htop, hitems⟩
-  have hxN : x.val < heap.cells.val.length := value_lt hx
+  have hxN : x.val < heap.cells.val.length := Lemma.Link.ValueRep.lt hx
   step with idsRep_insert kt [] x hkt (fun _ => by simp; omega) as ⟨b, kt1, hins⟩
   rcases hins with ⟨-, -, hkt1, hsa1⟩ | ⟨-, hin, -⟩
   swap
@@ -370,7 +370,7 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     intro j hj
     rw [hinsts] at hj
     obtain ⟨I', hI', -⟩ := insts_rep hx hj
-    exact instance_lt hI'
+    exact Lemma.Link.InstanceRep.lt hI'
   have hpv : ∀ y ∈ (partsOf heap true cell).2.1, y.val < heap.cells.val.length := by
     intro k hk
     rw [hvals] at hk

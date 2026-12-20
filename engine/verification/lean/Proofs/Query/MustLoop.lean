@@ -74,7 +74,7 @@ theorem push_needs_spec (hW : WState Z nodes c dp W heap ps) {q : eval.outcome.P
         omega
       rw [hk1, bind_ok]
       have hj : k1.val < σs.length := by omega
-      obtain ⟨p, hp, hpr⟩ := forall₂_getElem?_right hm (List.getElem?_eq_getElem hj)
+      obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' hm (List.getElem?_eq_getElem hj)
       rw [slice_index_ok hp, bind_ok]
       refine spec_bind (id_spec hW1 hpr) ?_
       rintro ⟨r, W2⟩ ⟨ps2, hW2, hst2, hr⟩
@@ -157,14 +157,6 @@ theorem Ids.pop {stack stack' : alloc.vec.Vec Usize} {π : Place} {st : List Pla
   cases h with
   | cons _ h => exact h
 
-theorem forall₂_of_all {α β : Type} {R : α → β → Prop} : ∀ {l : List α}, (∀ a ∈ l, ∃ b, R a b) →
-    ∃ bs, List.Forall₂ R l bs
-  | [], _ => ⟨[], .nil⟩
-  | a :: l, h => by
-    obtain ⟨b, hb⟩ := h a (by simp)
-    obtain ⟨bs, hbs⟩ := forall₂_of_all (l := l) fun x hx => h x (by simp [hx])
-    exact ⟨b :: bs, .cons hb hbs⟩
-
 /-- **`must_step`**: the round goes on, and is further or has a shorter stack. -/
 theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
@@ -187,7 +179,7 @@ theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
     exact hr.1
   | Ok u =>
-  have hcells : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr
+  have hcells : heap.cells.val.length ≤ heapRoom := by simpa using hr
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   refine spec_bind (placeTable_len_spec I.rnd.st.world.table) ?_
   intro n hn
@@ -206,7 +198,7 @@ theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
     simp only [bind_ok, from_err, spec_ok]
     exact hr2.1
   | Ok u2 =>
-  have hstack : stack.val.length ≤ Usize.max / 8 := by simpa using hr2
+  have hstack : stack.val.length ≤ heapRoom := by simpa using hr2
   simp only [bind_ok]
   obtain ⟨i3, hi3, hi3v⟩ := spec_imp_exists (Usize.sub_spec (x := alloc.vec.Vec.len stack)
     (y := 1#usize) (by scalar_tac))
@@ -344,9 +336,9 @@ theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
     simp only [bind_ok, from_err, spec_ok]
     exact hr3.1
   | Ok u4 =>
-  have hmore : more.val.length ≤ Usize.max / 8 := by simpa using hr3
+  have hmore : more.val.length ≤ heapRoom := by simpa using hr3
   simp only [bind_ok]
-  obtain ⟨σs0, hσs0⟩ := forall₂_of_all hq
+  obtain ⟨σs0, hσs0⟩ := Lemma.Link.WorldEnsure.forall₂_choose hq
   cases hσs0 with
   | @cons _ σ _ σs hσ hσs =>
   have hd : (alloc.vec.Vec.deref more).val = more.val := by simp [alloc.vec.Vec.deref]
@@ -370,7 +362,7 @@ theorem must_step_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
     rcases List.mem_cons.mp hτ with rfl | hτ
     · exact hσ.2
     · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hτ
-      obtain ⟨_, -, h⟩ := forall₂_getElem?_right hσs hi
+      obtain ⟨_, -, h⟩ := Lemma.Link.forall₂_getElem?' hσs hi
       exact h.2
   have hW3w : ∀ τ, Wait ms2 ps3 τ ↔ τ ∈ π :: act1 := fun τ => by
     rw [hs3.wait I2.st τ, hWt τ, hwt τ, hact1 τ, List.mem_cons]
@@ -447,8 +439,8 @@ theorem must_round_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δR
   unfold eval.query.machine.must_round_loop
   refine loop_ghost (WellFounded.prod_lex wellFounded_lt wellFounded_lt)
     (fun x (d : ℕ × ℕ) => ∃ N S ps st act, RInv (more Z N) nodes c dp π₀ S0 S x.1 x.2.1 x.2.2.1 ps x.2.2.2 st act ∧
-      ps[id0.val]? = some π₀ ∧ d = (3 * (Usize.max / 8 + 1) - prog x.1, rk x.1 ps st)) _ _ ?_
-    (3 * (Usize.max / 8 + 1) - prog ms, rk ms ps [π₀]) (ms, W, heap, stack) ?_
+      ps[id0.val]? = some π₀ ∧ d = (3 * (heapRoom + 1) - prog x.1, rk x.1 ps st)) _ _ ?_
+    (3 * (heapRoom + 1) - prog ms, rk ms ps [π₀]) (ms, W, heap, stack) ?_
   · rintro ⟨ms1, W1, heap1, stack1⟩ d ⟨N1, S1, ps1, st1, act1, I1, hi1, rfl⟩
     dsimp only at I1 hi1 ⊢
     unfold eval.query.machine.must_round_loop.body
@@ -650,7 +642,7 @@ theorem must_loop_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRu
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.must_loop
   let known : (Place → Set Key) → Nat := fun S => {σ | S σ ≠ Set.univ}.ncard
-  let B := Usize.max / 8 + 1
+  let B := heapRoom + 1
   let size : (Place → Set Key) → eval.query.machine.Musts → Nat := fun S ms =>
     2 * (B - known S) + if ms.changed = true then 1 else 0
   refine loop_ghost (wellFounded_lt (α := ℕ))

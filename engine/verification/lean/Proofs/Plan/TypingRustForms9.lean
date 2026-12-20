@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.TypingRustForms8
 public import Proofs.Plan.PremisesRepFun
+public import Proofs.Plan.PremisesPlacement
 
 /-! `unit` of `Typer::combine`: `instance_set`, `factor_ok`, `all_have_unit`,
 `one_instance_per_measure` and `unit_type`. -/
@@ -116,7 +117,7 @@ theorem typ_all_have_unit {rp ra P A} (hI : PlanInputs rp ra P A)
         have : x.val < rp.definitions.val.length := by
           by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
         exact this
-      simp only [hlt, ↓reduceIte, typ_vec_index _ _ _ hrd, bind_ok]
+      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
       refine spec_bind (typ_find_size_isSome hdef hm hu) ?_
       intro r hr
       refine (spec_ok _).mpr ?_
@@ -230,12 +231,6 @@ theorem typ_factors_nth {nodes : List ir.program.Node} (rf : List ir.program.Fac
         obtain ⟨f, e, m, u, z, h1, h2, h3, h4, h5, h6⟩ := ih2 j (by simpa using hj)
         exact ⟨f, e, m, u, z, by simpa using h1, by simpa using h2, h3, h4, h5, h6⟩
 
-theorem typ_expr_eq {nodes : List ir.program.Node} (hwf : WfExprs nodes) {i j : Nat} {e e' : Expr}
-    (hi : ExprRep nodes i e) (hj : ExprRep nodes j e') : i = j ↔ e = e' := by
-  constructor
-  · rintro rfl; exact PremRep_functional hwf.1 i e e' hi hj
-  · rintro rfl; exact hwf.2.1 i j e hi hj
-
 /-- The inner loop of `one_instance_per_measure`. -/
 theorem typ_one_inner {rp : ir.program.Program} (hwf : WfExprs rp.exprs.nodes.val)
     {rf : alloc.vec.Vec ir.program.Factor} {lf : List (Expr × Nat × Nat × Int)}
@@ -278,7 +273,7 @@ theorem typ_one_inner {rp : ir.program.Program} (hwf : WfExprs rp.exprs.nodes.va
     rw [hfj, hfk]
     have hmeq : fj.measure = fk.measure ↔ mj = mk := typ_natrep_eq h4 h4'
     have hieq : fj.instance = fk.instance ↔ ej = ek := by
-      rw [← typ_expr_eq hwf h3 h3']
+      rw [← PremRep_id_iff hwf h3 h3']
       constructor
       · intro h; rw [h]
       · intro h; exact UScalar.eq_of_val_eq h

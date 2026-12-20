@@ -107,9 +107,6 @@ theorem ARec.Rep.of_same {w : Late.World} {π : Place} {a b : ARec} (hS : ARec.S
     · exact Or.inl hx
     · exact Or.inr ⟨t, (he t).mpr ht, hf'⟩
 
-theorem AParts.Same.symm' {p q : AParts} (h : AParts.Same p q) : AParts.Same q p :=
-  ⟨fun v => (h.1 v).symm, fun j => (h.2.1 j).symm, fun v => (h.2.2 v).symm⟩
-
 theorem AParts.Same.trans' {p q r : AParts} (h : AParts.Same p q) (h' : AParts.Same q r) :
     AParts.Same p r :=
   ⟨fun v => (h.1 v).trans (h'.1 v), fun j => (h.2.1 j).trans (h'.2.1 j),
@@ -174,53 +171,7 @@ theorem pendingPlaces_snoc (ts : List Thunk) (t : Thunk) :
     pendingPlaces (ts ++ [t]) = pendingPlaces ts ++ (pendingPlace t).toList := by
   cases t <;> simp [pendingPlaces, pendingPlace]
 
-theorem joinForced_same (R : Place → ARec) (ts : List Thunk) {A B : ARep} (h : ARep.Same A B) :
-    ARep.Same (joinForced R ts A) (joinForced R ts B) := by
-  induction ts generalizing A B with
-  | nil => exact h
-  | cons t ts ih => exact ih (ARep.Same.join' _ h (ARep.Same.refl _))
-
 /-! ## The rep of a rule by its argument -/
-
-theorem givenRep_same {π : Place} {A B : ARep} (h : ARep.Same A B) :
-    ARep.Same (givenRep w π A) (givenRep w π B) := by
-  unfold givenRep
-  split
-  · exact ARep.Same.join' _ h (ARep.Same.refl _)
-  · exact h
-
-theorem elementRep_same (R E : Place → ARec) (π : Place) {A B : ARep} (h : ARep.Same A B) :
-    ARep.Same (elementRep R E π A) (elementRep R E π B) := by
-  have h1 : ARep.Same (if π.IsElement then ARep.join eqvV A topR else A)
-      (if π.IsElement then ARep.join eqvV B topR else B) := by
-    split
-    · exact ARep.Same.join' _ h (ARep.Same.refl _)
-    · exact h
-  unfold elementRep
-  split
-  · exact joinForced_same E _ h1
-  · exact h1
-
-theorem pickRep_same (R E : Place → ARec) (π : Place) {A B : ARep} (h : ARep.Same A B) :
-    ARep.Same (pickRep R E π A) (pickRep R E π B) := by
-  unfold pickRep
-  split
-  · split
-    · exact joinForced_same E _ (ARep.Same.join' _ h (ARep.Same.refl _))
-    · exact h
-  · exact h
-
-theorem bodyRep_same (R : Place → ARec) (π : Place) {A B : ARep} (h : ARep.Same A B) :
-    ARep.Same (bodyRep R π A) (bodyRep R π B) := by
-  unfold bodyRep
-  split
-  · split
-    · refine ARep.Same.join' _ ?_ (ARep.Same.refl _)
-      split
-      · exact ARep.Same.join' _ h (ARep.Same.refl _)
-      · exact h
-    · exact h
-  · exact h
 
 theorem listsOf_same : ∀ {A B : ARep}, ARep.Same A B → ∀ v, v ∈ listsOf A ↔ v ∈ listsOf B
   | .top _, .top _, _, _ => by simp [listsOf]

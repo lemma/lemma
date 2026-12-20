@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryRankWorldBase
+public import Proofs.Common
 
 /-! The rules of a place of the basic group:
 the facts they share. A part of a good place that is no list operator, no `given`, no size and no
@@ -48,15 +49,6 @@ theorem RKB.memo_out {M : Memo} {π : Place} {rs : List Place} (hm : RKMemo w A 
     ∀ r ∈ rs, ∀ o', M r = some o' → OutRk w A π o' :=
   fun r hr o' hM => ((hm r hr o' hM).2 (hrd r hr).1).mono (le_of_lt (hrd r hr).2)
 
-theorem RKB.gets_mem {M : Memo} : ∀ {ps : List Place} {os : List Outcome}, Gets M ps os →
-    ∀ o ∈ os, ∃ p ∈ ps, M p = some o
-  | _, _, .nil, o, ho => by simp at ho
-  | _, _, .cons h hr, o, ho => by
-    rcases List.mem_cons.mp ho with rfl | ho
-    · exact ⟨_, List.mem_cons_self, h⟩
-    · obtain ⟨p, hp, hM⟩ := RKB.gets_mem hr o ho
-      exact ⟨p, List.mem_cons_of_mem _ hp, hM⟩
-
 theorem RKB.gets_get {M : Memo} : ∀ {ps : List Place} {os : List Outcome}, Gets M ps os →
     ∀ (k : Nat) (o : Outcome), os[k]? = some o → ∃ p, ps[k]? = some p ∧ M p = some o
   | _, _, .nil, k, o, ho => by simp at ho
@@ -70,85 +62,27 @@ theorem RKB.gets_get {M : Memo} : ∀ {ps : List Place} {os : List Outcome}, Get
       simp only [List.getElem?_cons_succ] at ho ⊢
       exact RKB.gets_get hr k o ho
 
-theorem RKB.strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S h', o = .violation S h') ∨ ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o :=
-  _root_.Lemma.Ir.strict_cases h
-
-theorem RKB.mapM_mem {os : List Outcome} {vs : List Value} (h : os.mapM Outcome.value? = some vs) :
-    ∀ v ∈ vs, Outcome.val v ∈ os := by
-  induction os generalizing vs with
-  | nil =>
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h
-    simp
-  | cons o os ih =>
-    cases o with
-    | violation S hS => simp [Outcome.value?] at h
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.pure_def, Option.bind_eq_bind,
-        Option.bind_some] at h
-      cases hm : os.mapM Outcome.value? with
-      | none => simp [hm] at h
-      | some vs' =>
-        simp only [hm, Option.bind_some, Option.some.injEq] at h
-        subst h
-        intro x hx
-        rcases List.mem_cons.mp hx with rfl | hx
-        · exact List.mem_cons_self
-        · exact List.mem_cons_of_mem _ (ih hm x hx)
-
 /-- A strict operator of good values below a place gives an outcome below it. -/
 theorem RKB.strict_out {M : Memo} {κ : Place} {ps : List Place} {os : List Outcome}
     {f : List Value → Option Outcome} {o : Outcome} (hG : Gets M ps os)
     (hout : ∀ r ∈ ps, ∀ o', M r = some o' → OutRk w A κ o') (ho : strict os f = some o)
     (hf : ∀ vs, (∀ v ∈ vs, GoodV w A κ v) → ∀ v, f vs = some (.val v) → GoodV w A κ v) :
     OutRk w A κ o := by
-  rcases RKB.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hfv⟩
   · intro v hv
     cases hv
   · intro v hv
     subst hv
     refine hf vs (fun x hx => ?_) v hfv
-    obtain ⟨p, hp, hM⟩ := RKB.gets_mem hG _ (RKB.mapM_mem hm x hx)
+    obtain ⟨p, hp, hM⟩ := Lemma.Ir.Gets.mem_out hG _ (Lemma.Ir.BoundProof.mapM_value_mem hm x hx)
     exact hout p hp _ hM x rfl
 
 /-! ## Good values -/
-
-theorem RKB.asList_good {κ : Place} {v : Value} {ts : List Thunk} (hv : GoodV w A κ v)
-    (h : v.asList? = some ts) : ∀ t ∈ ts, GoodT w A κ t := by
-  cases hv with
-  | list ht =>
-    simp only [Value.asList?, Option.some.injEq] at h
-    subst h
-    exact ht
-  | keyed hi _ =>
-    simp only [Value.asList?, Option.some.injEq] at h
-    subst h
-    intro t ht
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
-    exact .ready (.inst (hi r hr))
-  | _ => simp [Value.asList?] at h
 
 theorem RKB.range_inv {κ : Place} {a b : Value} (h : GoodV w A κ (.range a b)) :
     GoodV w A κ a ∧ GoodV w A κ b := by
   cases h with
   | range ha hb => exact ⟨ha, hb⟩
-
-theorem RKB.frame_inst {Φ : Frame} (h : GoodF w A Φ) : GoodI w A Φ.instance := by
-  cases h with
-  | mk hi _ => exact hi
-
-theorem RKB.inst_rows {i : Instance} (h : GoodI w A i) : Key.rows i.path ≤ w.rowDepth := by
-  cases h with
-  | mk hr _ _ _ => exact hr
-
-/-- A good instance is at or below the rows that a request may yet give only in a world whose
-requests may give rows. -/
-theorem RKB.inst_zero {i : Instance} (h : GoodI w A i) :
-    i.path.head? = some (.position 0) → w.Rows := by
-  cases h with
-  | mk _ hz _ _ => exact hz
 
 /-- A path below a path that is not at the rows that a request may yet give is not at them either,
 when what follows does not start there. -/

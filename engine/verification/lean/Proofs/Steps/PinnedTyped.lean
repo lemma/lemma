@@ -62,7 +62,7 @@ theorem mayOut_number {w : Late.World} {q : ℚ} :
     | step hs _ _ => cases hs; rfl
     | keys hx => rcases hx with ⟨h, -⟩ | ⟨h, -⟩ <;> cases h
   | _, _, .free h₁ hp _, he =>
-    absurd ((mayOut_number h₁ he) ▸ hp) (fun h => hasPresent_noValue h _ rfl)
+    absurd ((mayOut_number h₁ he) ▸ hp) (fun h => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue h _ rfl)
   | _, _, .split h₁ h₂ hne _, he =>
     absurd ((mayOut_number h₁ he).trans (mayOut_number h₂ he).symm) hne.1
   | _, _, .opened .., he => by simp at he
@@ -150,7 +150,7 @@ theorem keyedOut_val {c : Ctx} {Φ : Frame} {b : Bool} {vs : List Value} {v : Va
   by_cases h1 : emptyParts rows ≠ [] ∨ (b = true ∧ ¬ Distinct rows)
   · simp only [h1, ↓reduceIte] at h
     unfold Ctx.raiseAll at h
-    exact absurd rfl (Family.violationOf_noVal h v)
+    exact absurd rfl (Lemma.Ir.RankFamE.violationOf_noValue h v)
   · simp only [h1, ↓reduceIte] at h
     by_cases hd : Distinct rows
     · simp only [hd, ↓reduceIte] at h
@@ -213,7 +213,7 @@ theorem step_kept {w : Late.World} (Q : Place → Value → Prop) (hlit : ∀ Φ
         split_ifs with h2
         · rfl
         · exact absurd ⟨hm, v', hM, hn⟩ h2
-      exact Or.inr ⟨P r, hval, hasPresent_noValue (hPs r hm v' hM hn).2⟩
+      exact Or.inr ⟨P r, hval, Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (hPs r hm v' hM hn).2⟩
     · left
       show keptMemo Q M rs P r = M r
       unfold keptMemo
@@ -232,7 +232,7 @@ theorem step_kept {w : Late.World} (Q : Place → Value → Prop) (hlit : ∀ Φ
     intro r a b ha hb
     obtain ⟨hm, (⟨rfl, v', hM, hn⟩ | ⟨hM, -⟩)⟩ := keptMemo_cases ha
     · have hp := (hPs r hm v' hM hn).2
-      exact Ob.triv (hasPresent_noValue hp) (hasPresent_not_allFinal hp)
+      exact Ob.triv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp) (hasPresent_not_allFinal hp)
     · simp only [Mr, hm, ↓reduceIte] at hb
       rw [hM] at hb
       cases hb
@@ -245,7 +245,7 @@ theorem step_kept {w : Late.World} (Q : Place → Value → Prop) (hlit : ∀ Φ
     subst ho'
     refine hst M' rs' h' (fun ρ x hx => ?_) (fun Φ q o hx => ?_)
     · obtain ⟨hm, (⟨hP, v', hM, hn⟩ | ⟨hM, hall⟩)⟩ := keptMemo_cases hx
-      · exact absurd hP.symm (fun h => hasPresent_noValue (hPs ρ hm v' hM hn).2 x h)
+      · exact absurd hP.symm (fun h => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (hPs ρ hm v' hM hn).2 x h)
       · exact hall x hM
     · obtain ⟨hm, (⟨rfl, v', hM, hn⟩ | ⟨hM, -⟩)⟩ := keptMemo_cases hx
       · have hq := mayOut_number (hr _ hm _ hM) rfl
@@ -254,7 +254,7 @@ theorem step_kept {w : Late.World} (Q : Place → Value → Prop) (hlit : ∀ Φ
       · exact mayOut_number (hr _ hm _ hM) rfl
   · have hp := hasPresent_of_not_allFinal hAF
     exact absurd ⟨o', Late.MayOut.step (Late.AStep.step h' he hc
-      fun x hx h => Late.Short.none (Or.inr (hl x hx h)) (hasPresent_noValue hp)) hv', hp⟩ hnp
+      fun x hx h => Late.Short.none (Or.inr (hl x hx h)) (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)) hv', hp⟩ hnp
 
 
 /-- **G2a, from rigid step type soundness**: in a world of a plan, a good place that may have no

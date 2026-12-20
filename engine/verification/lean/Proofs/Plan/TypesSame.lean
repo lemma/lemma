@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.TypesStatements
+public import Proofs.CommonRust
+public import Proofs.Heap.RepInj
 
 /-! Equality of representatives of sets, dimensions and types, and the `same_*`
 functions of `engine/src/core/ir/syntax.rs` (`TypesSameDimension`, `TypesSameKeyParts`, `TypesSameElem`,
@@ -12,92 +14,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-
-theorem Tt_find_self {α : Type} (f : α → Nat) : ∀ (l : List α) (p : α), (l.map f).Pairwise (· < ·) → p ∈ l →
-    l.find? (fun q => f q == f p) = some p := by
-  intro l
-  induction l with
-  | nil => intro p _ h; simp at h
-  | cons x t ih =>
-    intro p hp hm
-    rw [List.map_cons, List.pairwise_cons] at hp
-    rcases List.mem_cons.mp hm with rfl | hm
-    · simp
-    · have hlt := hp.1 (f p) (List.mem_map.mpr ⟨p, hm, rfl⟩)
-      have : (f x == f p) = false := by simp; omega
-      simp [this, ih p hp.2 hm]
-
-theorem Tt_dim_val {a : List (Usize × I64)} {d : Dimension} (h : DimListRep a d) :
-    ∀ p ∈ a, d p.1.val = p.2.val := by
-  intro p hp
-  rw [h.2.2, Tt_find_self (fun q => q.1.val) a p h.1 hp]
-  simp
-
-theorem Tt_dim_sub {a b : List (Usize × I64)} {d : Dimension} (ha : DimListRep a d)
-    (hb : DimListRep b d) : ∀ p ∈ a, p ∈ b := by
-  intro p hp
-  have h1 := Tt_dim_val ha p hp
-  have hne := (ha.2.1 p hp).2
-  have h2 := hb.2.2 p.1.val
-  rw [h1] at h2
-  cases hf : b.find? (fun q => q.1.val == p.1.val) with
-  | none => rw [hf] at h2; simp at h2; exact (hne (by omega)).elim
-  | some q =>
-    rw [hf] at h2
-    have hq := List.mem_of_find?_eq_some hf
-    have hk := List.find?_some hf
-    simp at hk h2
-    have h3 := Tt_dim_val hb q hq
-    have hq1 : q.1 = p.1 := UScalar.eq_of_val_eq hk
-    have hq2 : q.2 = p.2 := IScalar.eq_of_val_eq (by rw [h2])
-    have : q = p := Prod.ext hq1 hq2
-    rw [← this]; exact hq
-
-theorem Tt_dim_inj {a b : List (Usize × I64)} {d e : Dimension} (ha : DimListRep a d)
-    (hb : DimListRep b e) : a = b ↔ d = e := by
-  constructor
-  · rintro rfl
-    apply Finsupp.ext
-    intro m
-    rw [ha.2.2 m, hb.2.2 m]
-  · rintro rfl
-    have hmem : ∀ x, x ∈ a ↔ x ∈ b := fun x => ⟨Tt_dim_sub ha hb x, Tt_dim_sub hb ha x⟩
-    have hinj : Function.Injective (fun p : Usize × I64 => (p.1.val, p.2.val)) := by
-      intro p q h
-      simp only [Prod.mk.injEq] at h
-      exact Prod.ext (UScalar.eq_of_val_eq h.1) (IScalar.eq_of_val_eq h.2)
-    have : Std.Antisymm (fun (x y : Nat × Int) => x.1 < y.1) :=
-      ⟨fun x y h1 h2 => absurd (h1.trans h2) (lt_irrefl _)⟩
-    have : Std.Irrefl (fun (x y : Nat × Int) => x.1 < y.1) := ⟨fun x => lt_irrefl _⟩
-    have hP : ∀ {l : List (Usize × I64)}, (l.map (·.1.val)).Pairwise (· < ·) →
-        (l.map fun p => (p.1.val, p.2.val)).Pairwise (fun (x y : Nat × Int) => x.1 < y.1) := by
-      intro l hl
-      rw [List.pairwise_map] at hl ⊢
-      exact hl
-    have h := List.Pairwise.eq_of_mem_iff (hP ha.1) (hP hb.1) (by
-      intro x
-      simp only [List.mem_map]
-      constructor
-      · rintro ⟨p, hp, rfl⟩; exact ⟨p, (hmem p).mp hp, rfl⟩
-      · rintro ⟨p, hp, rfl⟩; exact ⟨p, (hmem p).mpr hp, rfl⟩)
-    exact (List.map_injective_iff.mpr hinj) h
-
-/-! ## Sets -/
-
-theorem Tt_set_inj {v w : alloc.vec.Vec Usize} {S T : Finset Nat} (hv : SetRep v S)
-    (hw : SetRep w T) : v = w ↔ S = T := by
-  constructor
-  · rintro rfl
-    rw [hv.2.2, hw.2.2]
-  · rintro rfl
-    have hmem : ∀ x, x ∈ ids v ↔ x ∈ ids w := by
-      intro x
-      have := congrArg (x ∈ ·) (hv.2.2.symm.trans hw.2.2)
-      simpa using this
-    have h := List.Pairwise.eq_of_mem_iff hv.1 hw.1 hmem
-    apply alloc.vec.Vec.ext
-    exact (List.map_injective_iff.mpr (fun (x y : Usize) (hxy : x.val = y.val) => UScalar.eq_of_val_eq hxy)) h
 
 /-! ## The loops of the `same_*` functions -/
 

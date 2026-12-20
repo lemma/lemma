@@ -51,8 +51,8 @@ def Helper.readsAmountNamed : Prop :=
     Shape c I.definition l (.elem (.measure M')) (.amount nq fl) →
     M'.Named → (ReqVal.amount nq fl).Named →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) True known (.amount nq fl) →
-    List.Forall₂ (KnownReads heap known) (fl.map (·.1)) ns → ns.sum ≤ Usize.max / 16 →
-    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ Usize.max / 64 → CellsSmall heap →
+    List.Forall₂ (KnownReads heap known) (fl.map (·.1)) ns → ns.sum ≤ pathsRoom →
+    ReadRoom heap (16 + 4 * fl.length) → fl.length ≤ stepRoom → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem (.measure M')) (.amount nq fl) (16 + 4 * fl.length)
       (ns.sum + ns.length)
       (eval.given.reads_amount ctx heap memo known s n fs)

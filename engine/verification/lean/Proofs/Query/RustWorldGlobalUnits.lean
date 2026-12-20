@@ -91,7 +91,7 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
         (by rw [Proofs.deref_val]; exact hu3) (unitVectors_width P A d.val l.val Dm)) ?_
       rintro (b | s) hbv
       swap
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hbv
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       have hbv : b = _ := hbv

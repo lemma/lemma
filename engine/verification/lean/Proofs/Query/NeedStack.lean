@@ -1,5 +1,6 @@
 module
 public import Proofs.Heap.Slots
+public import Proofs.CommonRust
 
 /-! The stack of `ensure` (`ways.rs`, `NeedStack`): a doubly linked list of place ids, top first
 (`StackRep`). `remove` takes an id off the stack, `push` puts it on top, taking it off where it was
@@ -37,24 +38,6 @@ theorem linksRep_lt {L : List (Option eval.query.ways.Link)} {st : List Nat} (h 
     {i : Nat} (hi : i ∈ st) : i < L.length := by
   obtain ⟨lk, hl⟩ := linksRep_link h hi
   exact (List.getElem?_eq_some_iff.mp hl).1
-
-/-- The ids of a stack are fewer than its links. -/
-theorem stack_length_le {L : List (Option eval.query.ways.Link)} {st : List Nat}
-    (h : LinksRep L st) (hn : st.Nodup) : st.length ≤ L.length := by
-  have hsub : st.toFinset ⊆ Finset.range L.length := by
-    intro i hi
-    simpa using linksRep_lt h (List.mem_toFinset.mp hi)
-  have := Finset.card_le_card hsub
-  rwa [List.toFinset_card_of_nodup hn, Finset.card_range] at this
-
-theorem new_spec : eval.query.ways.NeedStack.new ⦃ ns => StackRep ns [] ⦄ := by
-  unfold eval.query.ways.NeedStack.new
-  simp only [spec_ok]
-  refine ⟨List.nodup_nil, rfl, rfl, ?_, ?_⟩
-  · intro k i h
-    simp at h
-  · intro i lk h
-    simp [alloc.vec.Vec.new] at h
 
 theorem top_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackRep ns st) :
     eval.query.ways.NeedStack.impl.top ns ⦃ o => o.map (·.val) = st.head? ⦄ := by
@@ -452,15 +435,6 @@ theorem remove_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackR
 
 /-! ## Putting an id on top -/
 
-/-- A list without repeats of numbers below `n` has at most `n` of them. -/
-theorem nodup_length_le {l : List Nat} (hn : l.Nodup) {n : Nat} (h : ∀ x ∈ l, x < n) :
-    l.length ≤ n := by
-  have hsub : l.toFinset ⊆ Finset.range n := by
-    intro i hi
-    simpa using h i (List.mem_toFinset.mp hi)
-  have := Finset.card_le_card hsub
-  rwa [List.toFinset_card_of_nodup hn, Finset.card_range] at this
-
 /-- The links after an id is put on top of a stack that does not hold it. -/
 theorem linksRep_push {L L' : List (Option eval.query.ways.Link)} {st : List Nat}
     (h : LinksRep L st) (hn : st.Nodup) {id : Nat} (hid : id ∉ st)
@@ -574,7 +548,7 @@ theorem push_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackRep
       · rw [List.getElem?_append_right (by omega)] at hj
         simp [List.getElem?_replicate] at hj
   have hroom : (st.erase id.val).length + 1 ≤ v.val.length := by
-    have := nodup_length_le (l := id.val :: st.erase id.val) (List.nodup_cons.mpr ⟨hnot, hn1⟩)
+    have := Lemma.Link.WorldEnsure.nodup_lt_length (xs := id.val :: st.erase id.val) (List.nodup_cons.mpr ⟨hnot, hn1⟩)
       (n := v.val.length) (by
         intro x hx
         rcases List.mem_cons.mp hx with rfl | hx

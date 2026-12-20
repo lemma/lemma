@@ -49,7 +49,7 @@ theorem usize_add_one (a : Usize) (h : a.val + 1 ≤ Usize.max) :
   have h' : (a + 1#usize) ⦃ b => b.val = a.val + 1 ⦄ := by
     step as ⟨b, hb⟩
     simpa using hb
-  exact spec_ex h'
+  exact Lemma.Proofs.spec_imp_exists h'
 
 /-- The request of the top frame is not in the memo: the frame for it is pushed. -/
 theorem tm_tail_push {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Expr}
@@ -165,7 +165,7 @@ theorem tm_body (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
     sstep cur hcur
     have hcur' : cur.val = rest.length := by omega
     have hcb : cur.val < stack.val.length := by omega
-    rw [vec_index_ok _ _ hcb]
+    rw [Lemma.Link.Meas.vindex_eq _ _ hcb]
     simp only [Std.bind_ok]
     have hfeq : stack.val[cur.val] = f := by
       have h1 : stack.val[cur.val]? = some f := by
@@ -235,7 +235,7 @@ theorem tm_body (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
             | nil => rw [hstack] at htb; simp at htb; omega
             | cons j0 js => exact ⟨j0, js, rfl⟩
           simp only [alloc.vec.Vec.index_mut_slice_index]
-          obtain ⟨⟨st0, back⟩, hvb, hv, hback⟩ := spec_ex
+          obtain ⟨⟨st0, back⟩, hvb, hv, hback⟩ := Lemma.Proofs.spec_imp_exists
             (alloc.vec.Vec.index_mut_usize_spec stack top htb)
           rw [hvb]
           simp only [Std.bind_ok]
@@ -299,7 +299,7 @@ theorem tm_body (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
       | some r =>
         have hres := hmo r rfl e' bs' he' hsc'
         simp only [alloc.vec.Vec.index_mut_slice_index]
-        obtain ⟨⟨f1, back⟩, hvb, hv, hback⟩ := spec_ex
+        obtain ⟨⟨f1, back⟩, hvb, hv, hback⟩ := Lemma.Proofs.spec_imp_exists
           (alloc.vec.Vec.index_mut_usize_spec stack cur hcb)
         rw [hvb]
         simp only [Std.bind_ok]
@@ -353,7 +353,7 @@ theorem tm_body (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           have hi' : i.val = rest'.length := by simp at hcur'; omega
           have hib : i.val < stack.val.length := by rw [hstack]; simp; omega
           simp only [alloc.vec.Vec.index_mut_slice_index]
-          obtain ⟨⟨f1, back⟩, hvb, hv, hback⟩ := spec_ex
+          obtain ⟨⟨f1, back⟩, hvb, hv, hback⟩ := Lemma.Proofs.spec_imp_exists
             (alloc.vec.Vec.index_mut_usize_spec stack i hib)
           rw [hvb]
           simp only [Std.bind_ok]

@@ -23,12 +23,12 @@ structure ListRoom (heap : eval.heap.Heap) : Prop where
 
 theorem small_keyed_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} {v : eval.heap.Span} (hi : heap.cells.val[i]? = some (.Keyed s v)) :
-    s.len.val ≤ Usize.max / 64 :=
+    s.len.val ≤ stepRoom :=
   (h _ (List.mem_of_getElem? hi)).1
 
 theorem small_list_len {heap : eval.heap.Heap} (h : CellsSmall heap) {i : Nat}
     {s : eval.heap.Span} (hi : heap.cells.val[i]? = some (.List s)) :
-    s.len.val ≤ Usize.max / 64 :=
+    s.len.val ≤ stepRoom :=
   h _ (List.mem_of_getElem? hi)
 
 /-- List and table lengths are the lengths of their represented spans. -/
@@ -63,13 +63,13 @@ theorem asList_len_of_spans {nodes : List ir.program.Node} {heap : eval.heap.Hea
 
 theorem asList_len_of_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : CellsSmall heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
-    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ Usize.max / 64 :=
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ stepRoom :=
   asList_len_of_spans (fun _ _ hc _ => small_list_len h hc)
     (fun _ _ _ hc _ => small_keyed_len h hc) hx hts
 
 theorem ListRoom.asList_len {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : ListRoom heap) {v : Nat} {x : Value} (hx : ValueRep nodes heap v x)
-    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ Usize.max / 64 :=
+    {ts : List Ir.Thunk} (hts : x.asList? = some ts) : ts.length ≤ stepRoom :=
   asList_len_of_small h.small hx hts
 
 theorem ListRoom.of_stepRoom {heap : eval.heap.Heap} (room : HeapStepRoom heap)
@@ -83,7 +83,7 @@ theorem listRoom_of_env {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   exact .of_stepRoom h1 h2
 
 theorem ListRoom.slack {heap : eval.heap.Heap} (h : ListRoom heap) :
-    heap.cells.val.length + 6 * (Usize.max / 64) + 64 ≤ Usize.max := h.room.slack
+    heap.cells.val.length + 6 * stepRoom + 64 ≤ Usize.max := h.room.slack
 
 /-- Six cells for each element of a list of the heap, and 16 more, are within the indices. -/
 theorem ListRoom.traversal {heap : eval.heap.Heap} (h : ListRoom heap)
@@ -97,7 +97,7 @@ theorem ListRoom.traversal {heap : eval.heap.Heap} (h : ListRoom heap)
 /-- A rule that adds `k` cells, at most six for each element of a list and 63, stays within the
 indices. -/
 theorem ListRoom.len {heap : eval.heap.Heap} (h : ListRoom heap) (k : Nat)
-    (hk : k ≤ 6 * (Usize.max / 64) + 63) : heap.cells.val.length + k < Usize.max := by
+    (hk : k ≤ 6 * stepRoom + 63) : heap.cells.val.length + k < Usize.max := by
   have := h.slack
   omega
 
@@ -116,7 +116,7 @@ theorem list_operand_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         PlaceRep nodes heap p ⟨Φ, le⟩ ∧ OutcomeRep nodes heap o (.violation ss hs)
       | some (.val x), .Elements p v n =>
         PlaceRep nodes heap p ⟨Φ, le⟩ ∧ ValueRep nodes heap v.val x ∧
-          ∃ ts, x.asList? = some ts ∧ n.val = ts.length ∧ ts.length ≤ Usize.max / 64
+          ∃ ts, x.asList? = some ts ∧ n.val = ts.length ∧ ts.length ≤ stepRoom
       | _, _ => False ⦄ := by
   have hp : PlaceRep nodes heap ⟨frame, l⟩ ⟨Φ, le⟩ := ⟨hΦ, hl⟩
   unfold eval.steps_lists.list_operand

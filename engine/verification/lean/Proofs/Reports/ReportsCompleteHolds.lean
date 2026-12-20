@@ -2,6 +2,7 @@ module
 
 public import Specification.Ir.Reports
 public import Proofs.RankParts
+public import Proofs.Common
 
 /-! Acceptance is the local planning checks of every kind at every spot. -/
 
@@ -10,11 +11,6 @@ public import Proofs.RankParts
 namespace Lemma.Ir
 
 open Classical
-
-theorem Definition.member_mem {D : Definition} {l : Nat} {m : MemberDecl}
-    (h : D.member l = some m) : m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 theorem Definition.member_of_nodup {D : Definition} {m : MemberDecl}
     (hn : (D.members.map (·.label)).Nodup) (hm : m ∈ D.members) : D.member m.label = some m := by
@@ -76,13 +72,13 @@ theorem accepted_holds {P : Program} {A : Annotations} (hacc : Accepted P A) :
   | member d l =>
     cases k <;> simp only [Spot.Holds]
     · intro D m hD hm
-      obtain ⟨hmem, rfl⟩ := Definition.member_mem hm
+      obtain ⟨hmem, rfl⟩ := member_mem_label hm
       exact root_scope hD _ (Definition.mem_roots.mpr (Or.inl ⟨m, hmem, rfl⟩))
     · intro D m hD hm
-      obtain ⟨hmem, rfl⟩ := Definition.member_mem hm
+      obtain ⟨hmem, rfl⟩ := member_mem_label hm
       exact (hacc.hranked d D hD).1 _ (Definition.mem_roots.mpr (Or.inl ⟨m, hmem, rfl⟩))
     · intro D m hD hm
-      obtain ⟨hmem, rfl⟩ := Definition.member_mem hm
+      obtain ⟨hmem, rfl⟩ := member_mem_label hm
       exact (hacc.htyped.2.2 d D hD).2.1 m hmem
   | size d m u =>
     cases k <;> simp only [Spot.Holds]

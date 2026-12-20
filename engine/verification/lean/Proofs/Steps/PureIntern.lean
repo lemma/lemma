@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Heap.Intern
+public import Proofs.CommonRust
 
 /-! Interning a draft, as the functions of `engine/src/core/eval/cells.rs` and the rules use
 it: the heap is extended, it stays well formed, and the cell at the id is the draft; the cells stand
@@ -40,14 +41,6 @@ theorem s1_intern {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     heap_intern_spec heap d hwf hwe hroom hvalid hparts hrange hk
   exact ⟨id, heap', hint, hext, hwf', hcell, hlen, hcase, hsame⟩
 
-theorem s1_expr_lt {nodes : List ir.program.Node} {i : Nat} {x : Expr} (h : ExprRep nodes i x) :
-    i < nodes.length := by
-  cases h <;> exact (List.getElem?_eq_some_iff.mp ‹_›).1
-
-theorem s1_interned_ext {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
-    {d : eval.heap.Draft} {id : Usize} (h : S1Interned nodes heap d id heap') :
-    HeapExtends heap heap' := h.1
-
 theorem s1_value_bool {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) (b : Bool) :
     ∃ v heap', eval.cells.value_bool heap b = ok (v, heap') ∧
@@ -78,10 +71,10 @@ theorem s1_value_inst {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     ∃ v heap', eval.cells.value_inst heap j = ok (v, heap') ∧
       S1Interned nodes heap (.Inst j) v heap' ∧ ValueRep nodes heap' v.val (.inst I) := by
   obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf (.Inst j) (fun h => False.elim h)
-    (by simpa [draftParts] using Lists.instance_lt hj) trivial trivial trivial hroom
+    (by simpa [draftParts] using Lemma.Link.InstanceRep.lt hj) trivial trivial trivial hroom
   obtain ⟨c, hc, hv⟩ := hint.2.2.1
   exact ⟨id, heap', by unfold eval.cells.value_inst; exact hi, hint,
-    (valueRep_iff_view hc hv).mpr (Lists.instanceMono hint.1 hj)⟩
+    (valueRep_iff_view hc hv).mpr (Lemma.Link.HeapSpec.heapExtends_instance hint.1 hj)⟩
 
 theorem s1_value_text {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) (v : Slice U32)
@@ -103,12 +96,12 @@ theorem s1_value_range {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (by
       simp only [draftParts, List.mem_cons, List.not_mem_nil, or_false]
       rintro j (rfl | rfl)
-      · exact Lists.value_lt ha
-      · exact Lists.value_lt hb)
+      · exact Lemma.Link.ValueRep.lt ha
+      · exact Lemma.Link.ValueRep.lt hb)
     trivial trivial trivial hroom
   obtain ⟨c, hc, hv⟩ := hint.2.2.1
   exact ⟨id, heap', hi, hint,
-    (valueRep_iff_view hc hv).mpr ⟨Lists.repMono hint.1 ha, Lists.repMono hint.1 hb⟩⟩
+    (valueRep_iff_view hc hv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_value hint.1 ha, Lemma.Link.HeapSpec.heapExtends_value hint.1 hb⟩⟩
 
 theorem s1_make_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) (j : Usize)
@@ -118,9 +111,9 @@ theorem s1_make_frame {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       S1Interned nodes heap (.FrameRoot j o) f heap' ∧
       FrameRep nodes heap' f.val (.mk I [] ol) := by
   obtain ⟨id, heap', hi, hint⟩ := s1_intern hwf (.FrameRoot j o) (fun h => False.elim h)
-    (by simpa [draftParts] using Lists.instance_lt hj) trivial trivial trivial hroom
+    (by simpa [draftParts] using Lemma.Link.InstanceRep.lt hj) trivial trivial trivial hroom
   obtain ⟨c, hc, hv⟩ := hint.2.2.1
   exact ⟨id, heap', by unfold eval.cells.make_frame; exact hi, hint,
-    (frameRep_iff_view hc hv).mpr ⟨Lists.instanceMono hint.1 hj, ho⟩⟩
+    (frameRep_iff_view hc hv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_instance hint.1 hj, ho⟩⟩
 
 end Lemma.Link

@@ -83,11 +83,6 @@ theorem family_unobserved {w : Late.World} {A : Annotations} (F : FamWorld w A) 
   ready _ hg _ h := fam_ready_kind F hg h
   insts := fam_insts F
 
-/-- Element families in the widening world. -/
-theorem family_unobserved_widening {c : Ctx} {A : Annotations} (hS : Setup c A) :
-    FamilyUnobserved (c.widening A).whole A :=
-  family_unobserved (famW_widening hS)
-
 end Family
 
 end QueryDepthW

@@ -1,5 +1,5 @@
 module
-public import Proofs.Math.Numbers
+public import Proofs.Math.Rationals
 public import Specification.Ir.Primitives
 
 /-! The link of the exact arithmetic of `engine/src/core/math/rationals.rs` to the exact numbers of
@@ -54,22 +54,6 @@ theorem exactly_is {q : ℚ} {e : math.rationals.Exact} (h : Exactly q e) : Exac
     exact ⟨⟨h1, by rw [h2]; exact h3⟩, h2, (inLimit_iff_fits _).mp h3⟩
   | TooLarge => exact fun hf => h ((inLimit_iff_fits _).mpr hf)
 
-/-- What the specification reads of an exact result of a function of dimension `d` and kind `k`. -/
-noncomputable def Exact.res (k : ℚ → Ir.Sc) (d : Ir.Dimension) :
-    math.rationals.Exact → Ir.Res
-  | .Value r => .ok (Ir.make (k (Rational.toQ r)) d)
-  | .TooLarge => .error .beyondExact
-
-/-- The exact result of a function is what `exact` of the specification says. -/
-theorem Exact.Is.res {q : ℚ} {e : math.rationals.Exact} (h : Exact.Is q e) (k : ℚ → Ir.Sc)
-    (d : Ir.Dimension) : Exact.res k d e = Ir.exact k d q := by
-  unfold Ir.exact
-  cases e with
-  | Value r =>
-    obtain ⟨_, h2, h3⟩ := h
-    rw [ite_eq_left h3, Exact.res, h2]
-  | TooLarge => rw [ite_eq_right h]; rfl
-
 /-- A step greater than zero. -/
 theorem stepped_eq (k : ℚ → Ir.Sc) (d : Ir.Dimension) (r : ℚ → Int) {q s : ℚ} (hs : 0 < s) :
     Ir.stepped k d r q s = Ir.exact k d (r (q / s) * s) := by
@@ -81,8 +65,6 @@ theorem divided_eq (k : ℚ → Ir.Sc) (d : Ir.Dimension) {q c : ℚ} (hc : c �
     Ir.divided k d q c = Ir.exact k d q := by
   unfold Ir.divided
   rw [ite_eq_right hc]
-
-theorem nearest_eq_roundAway : Ir.nearest = roundAway := rfl
 
 /-! ### What the functions return -/
 
@@ -151,25 +133,10 @@ theorem rationals_compare_ok {a b : math.rationals.Rational} (ha : Rational.Vali
     ∃ o, math.rationals.compare a b = ok o ∧ OrderOf (Rational.toQ a) (Rational.toQ b) o :=
   spec_imp_exists (compare_spec ha hb)
 
-/-- A number is a number within the limit, or that it is too large. -/
-theorem rationals_within_ok {a : math.rationals.Rational} (ha : Rational.Wf a) :
-    ∃ e, math.rationals.within a = ok e ∧
-      (Ir.Fits (Rational.toQ a) → e = .Value a) ∧ (¬ Ir.Fits (Rational.toQ a) → e = .TooLarge) := by
-  obtain ⟨e, he, h1, h2⟩ := spec_imp_exists (within_spec ha)
-  exact ⟨e, he, fun h => h1.mpr ((inLimit_iff_fits _).mpr h),
-    fun h => h2.mpr fun hl => h ((inLimit_iff_fits _).mp hl)⟩
-
 theorem rationals_fits_ok {a : math.rationals.Rational} (ha : Rational.Wf a) :
     ∃ b, math.rationals.fits a = ok b ∧ (b = true ↔ Ir.Fits (Rational.toQ a)) := by
   obtain ⟨b, hb, h⟩ := spec_imp_exists (fits_spec ha)
   exact ⟨b, hb, h.trans (inLimit_iff_fits _)⟩
-
-theorem rationals_negate_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.rationals.negate a = ok r ∧ Rational.Valid r ∧ Rational.toQ r = -Rational.toQ a := by
-  obtain ⟨r, hr, h1, h2⟩ := spec_imp_exists (negate_spec ha.wf)
-  refine ⟨r, hr, ?_, h2⟩
-  have := Operand.fits ha
-  exact ⟨h1, by rw [h2]; exact (fits_neg).mpr this⟩
 
 theorem rationals_absolute_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
     ∃ r, math.rationals.absolute a = ok r ∧ Rational.Valid r ∧
@@ -190,15 +157,6 @@ theorem rationals_is_negative_ok {a : math.rationals.Rational} (ha : Rational.Wf
 theorem rationals_is_integer_ok {a : math.rationals.Rational} (ha : Rational.Wf a) :
     ∃ b, math.rationals.is_integer a = ok b ∧ (b = true ↔ ∃ n : ℤ, Rational.toQ a = n) :=
   spec_imp_exists (is_integer_spec ha)
-
-theorem rationals_floor_integer_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.rationals.floor_integer a = ok r ∧ Rational.Valid r ∧
-      Rational.toQ r = ⌊Rational.toQ a⌋ :=
-  spec_imp_exists (floor_integer_spec ha)
-
-theorem rationals_is_exact_ok (a : math.rationals.Rational) :
-    ∃ b, math.rationals.is_exact a = ok b ∧ (b = true ↔ Rational.Valid a) :=
-  spec_imp_exists (is_exact_spec a)
 
 theorem rationals_zero_ok :
     ∃ r, math.rationals.zero = ok r ∧ Rational.Valid r ∧ Rational.toQ r = 0 :=

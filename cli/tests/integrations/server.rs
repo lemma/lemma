@@ -888,3 +888,46 @@ rule adviesprijs: x * 3
     );
     assert_eq!(body["results"]["adviesprijs"]["number"].as_str(), Some("3"));
 }
+
+#[test]
+fn request_body_is_accepted_up_to_the_limit_and_rejected_above() {
+    let temp_dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        temp_dir.path().join("remark.lemma"),
+        "spec remark\ndata note: text\nrule kept: note\n",
+    )
+    .unwrap();
+    let body = |bytes: usize| {
+        let empty = r#"{"note":""}"#.len();
+        format!(r#"{{"note":"{}"}}"#, "a".repeat(bytes - empty))
+    };
+    let default_limit = 10 * 1024 * 1024;
+    for (offset, option, limit) in [(40, None, default_limit), (41, Some("1000"), 1000)] {
+        let port = SERVER_TEST_PORT + offset;
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lemma"));
+        command
+            .arg("server")
+            .arg("--path")
+            .arg(temp_dir.path())
+            .arg("--port")
+            .arg(port.to_string());
+        if let Some(bytes) = option {
+            command.arg("--max-request-bytes").arg(bytes);
+        }
+        let mut child = command.spawn().unwrap();
+        let started = wait_for_port(port, SERVER_STARTUP_TIMEOUT);
+        let post = |bytes: usize| {
+            reqwest::blocking::Client::new()
+                .post(format!("http://127.0.0.1:{port}/remark"))
+                .header("Content-Type", "application/json")
+                .body(body(bytes))
+                .send()
+                .map(|response| response.status().as_u16())
+        };
+        let answers = started.then(|| (post(limit), post(limit + 1)));
+        stop_child(&mut child);
+        let (at, above) = answers.expect("server did not start within timeout");
+        assert_eq!(at.expect("response at the limit"), 200);
+        assert_eq!(above.expect("response above the limit"), 413);
+    }
+}

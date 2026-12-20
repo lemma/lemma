@@ -156,45 +156,6 @@ theorem findScan_complete {c : Ctx} {M M' : Memo} {op : Expr} {Φ : Frame} {cond
         | val v => exact absurd rfl (hn v)
         | violation ss hs => left; simp [findScan, hm]
 
-/-- The place that `findScan` needs has no outcome in the memo. -/
-theorem findScan_need {M : Memo} {c : Ctx} {op : Expr} {Φ : Frame} {cond : Expr} :
-    ∀ (ts : List Thunk) (k : Nat) (q : Place), findScan M c op Φ cond k ts = .need q → M q = none := by
-  intro ts
-  induction ts with
-  | nil => intro k q h; simp [findScan] at h
-  | cons t rest ih =>
-    intro k q h
-    cases hm : M ⟨Φ.extend op t k, cond⟩ with
-    | none => simp only [findScan, hm, Scan.need.injEq] at h; subst h; exact hm
-    | some o0 =>
-      cases o0 with
-      | violation ss hs => simp [findScan, hm] at h
-      | val v =>
-        cases v with
-        | bool b =>
-          cases b
-          · cases hr : findScan M c op Φ cond (k + 1) rest with
-            | need q1 =>
-              simp only [findScan, hm, hr, Scan.prepend, Scan.need.injEq] at h
-              subst h; exact ih _ _ hr
-            | stuck => simp [findScan, hm, hr, Scan.prepend] at h
-            | done rs1 o1 => simp [findScan, hm, hr, Scan.prepend] at h
-          · cases t with
-            | ready v => simp [findScan, hm] at h
-            | pending e Ψ =>
-              cases hm2 : M ⟨Ψ, e⟩ with
-              | none => simp only [findScan, hm, hm2, Scan.need.injEq] at h; subst h; exact hm2
-              | some o2 => simp [findScan, hm, hm2] at h
-        | _ => simp [findScan, hm] at h
-
-/-- `find` never gets to a condition that is a value and no boolean when a rule of an extension of
-the memo exists. -/
-theorem findScan_ne_stuck {c : Ctx} {M M' : Memo} {op : Expr} {Φ : Frame} {cond : Expr}
-    {k : Nat} {ts : List Thunk} {rs : List Place} {o : Outcome}
-    (hext : ∀ x v, M x = some v → M' x = some v) (h : Finds c M' op Φ cond k ts rs o) :
-    findScan M c op Φ cond k ts ≠ .stuck := by
-  rcases findScan_complete hext ts k rs o h with h1 | ⟨q, pre, post, h1, _⟩ <;> rw [h1] <;> intro h2 <;> cases h2
-
 /-- The places of the elements `ts` from the position `k`, each in the frame of its element. -/
 def elemPlaces (op : Expr) (Φ : Frame) (e : Expr) : Nat → List Thunk → List Place
   | _, [] => []

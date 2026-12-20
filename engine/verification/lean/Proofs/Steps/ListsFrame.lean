@@ -1,7 +1,7 @@
 module
 public import Proofs.Steps.ListsIntern
 public import Proofs.Math.LinkExact
-public import Proofs.Encode.TyReps
+public import Proofs.Encode.Tys
 
 /-! `Heap::intern` for numbers, amounts and frames, and `frame_extend`. -/
 
@@ -41,11 +41,6 @@ theorem amount_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (by simp [draftParts]) ⟨r, rfl, hv⟩ trivial trivial hs)
   rintro s ⟨hg, c, hc, hv'⟩
   exact ⟨hg, (valueRep_iff_view hc hv').mpr ⟨⟨r, rfl, hv, hq⟩, hm⟩⟩
-
-theorem optNat_inj {a b : Option Usize} {l : Option Nat} (ha : OptNatRep a l) (hb : OptNatRep b l) :
-    a = b := by
-  cases a <;> cases b <;> cases l <;> simp_all [OptNatRep]
-  exact natRep_inj ha hb
 
 /-- The instance and the owner of the cell of a frame. -/
 theorem frame_instance_owner {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -90,12 +85,12 @@ theorem frame_extend_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       intro x hx
       simp only [draftParts, List.mem_cons, List.not_mem_nil, or_false] at hx
       rcases hx with rfl | rfl | rfl
-      · exact instance_lt hI
-      · exact thunk_lt ht
-      · exact frame_lt hΦ)
-    trivial (expr_lt hop) trivial trivial)
+      · exact Lemma.Link.InstanceRep.lt hI
+      · exact Lemma.Link.ThunkRep.lt ht
+      · exact Lemma.Link.FrameRep.lt hΦ)
+    trivial (Lemma.Link.ExprRep.lt hop) trivial trivial)
   rintro r ⟨hg, c, hc, hv⟩
   exact ⟨hg, (frameRep_iff_view hc hv).mpr
-    ⟨instanceMono hg.1 hI, ho, thunkMono hg.1 ht, hj, hop, frameMono hg.1 hΦ⟩⟩
+    ⟨Lemma.Link.HeapSpec.heapExtends_instance hg.1 hI, ho, Lemma.Link.HeapSpec.heapExtends_thunk hg.1 ht, hj, hop, Lemma.Link.HeapSpec.heapExtends_frame hg.1 hΦ⟩⟩
 
 end Lemma.Link.Lists

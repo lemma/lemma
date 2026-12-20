@@ -26,9 +26,6 @@ theorem idx_mut_eq {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v
   simp only [alloc.vec.Vec.index_mut_usize, alloc.vec.Vec.index_usize]
   simp [h]
 
-theorem stack_new_ok : ∃ s, eval.stacks.IdStack.new = ok s ∧ stackItems s = [] ∧ StackOk s := by
-  refine ⟨_, rfl, ?_, ?_⟩ <;> simp [stackItems, StackOk, alloc.vec.Vec.new]
-
 theorem stack_push_spec (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
     (hb : s.top.val < Usize.max) :
     eval.stacks.IdStack.push s x ⦃ r => StackOk r ∧ stackItems r = stackItems s ++ [x] ∧

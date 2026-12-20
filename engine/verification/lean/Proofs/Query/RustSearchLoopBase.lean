@@ -118,7 +118,7 @@ def FramesRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (fs : List 
 theorem framesRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     (hx : HeapExtends heap heap') {fs : List Frame} {gs : List LFrame}
     (h : FramesRep nodes heap fs gs) : FramesRep nodes heap' fs gs :=
-  h.imp fun _ _ hf => ⟨Lists.placeMono hx hf.1, hf.2.1.imp fun _ _ ho => Lists.outcomeMono hx ho,
+  h.imp fun _ _ hf => ⟨Lemma.Link.HeapSpec.heapExtends_place hx hf.1, hf.2.1.imp fun _ _ ho => Lemma.Link.HeapSpec.heapExtends_outcome hx ho,
     hf.2.2⟩
 
 theorem frameR_next {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Frame} {g : LFrame}
@@ -138,7 +138,7 @@ theorem nextF_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
     simp [nextF_nil, tnext_nil]
   | append_singleton pre f ih =>
     intro gs h
-    obtain ⟨gpre, g, rfl, hpre, hfg⟩ := forall₂_snoc_inv h
+    obtain ⟨gpre, g, rfl, hpre, hfg⟩ := Lemma.Machine.forall₂_snoc_inv h
     have hlen : f.ws.length = g.ws.length := hfg.2.1.length_eq
     have ht : f.t = g.t := hfg.2.2
     by_cases hm : f.t + 1 < f.ws.length

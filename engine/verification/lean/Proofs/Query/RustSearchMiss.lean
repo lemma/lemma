@@ -33,15 +33,6 @@ open Classical
 
 /-! ## A step read at the position `k` -/
 
-theorem mem_take_getElem? {rs : List Place} {k : Nat} {ρ : Place} (h : ρ ∈ rs.take k) :
-    ∃ j < k, rs[j]? = some ρ := by
-  obtain ⟨j, hj, he⟩ := List.mem_iff_getElem.mp h
-  simp only [List.length_take] at hj
-  refine ⟨j, by omega, ?_⟩
-  rw [List.getElem?_eq_getElem (by omega)]
-  simp only [List.getElem_take] at he
-  rw [he]
-
 theorem getElem?_mem_take {rs : List Place} {k j : Nat} {ρ : Place} (hj : j < k)
     (h : rs[j]? = some ρ) : ρ ∈ rs.take k := by
   have hl : j < rs.length := (List.getElem?_eq_some_iff.mp h).1
@@ -88,10 +79,10 @@ theorem errRead_of_wit {w : Late.World} {A : Annotations} (H : TS.Hyp w A)
       ∀ x, M' r = some x → x ∈ witnesses w.ctx r (R r).rep (modeOf π.expr)) :
     AStepErrRead w ps π q := by
   have hW : WitMemo w.ctx R (modeOf π.expr) (rs.take k) M' := fun ρ hρ x hx => by
-    obtain ⟨j, hj, hr⟩ := mem_take_getElem? hρ
+    obtain ⟨j, hj, hr⟩ := Lemma.Ir.RankPrefix.mem_take_index hρ
     exact (hpre j hj ρ hr).2 x hx
   have hA' : ∀ ρ ∈ rs.take k, Late.ARec.Rep w ρ (R ρ) := fun ρ hρ => by
-    obtain ⟨j, hj, hr⟩ := mem_take_getElem? hρ
+    obtain ⟨j, hj, hr⟩ := Lemma.Ir.RankPrefix.mem_take_index hρ
     exact hA ρ (hpre j hj ρ hr).1
   obtain ⟨M0, hV0, hC0, hK0⟩ := real_memo w.ctx R _ hW hA'
   let M : Memo := fun ρ => if ρ ∈ rs.take k then M0 ρ else M' ρ

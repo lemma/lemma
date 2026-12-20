@@ -60,9 +60,7 @@ fn place_room(ctx: Ctx, heap: &Heap, memo: &Memo, key: usize, p: Place) -> Resul
             };
             if let Some(v) = value_of_place(memo, rows) {
                 if let Some(n) = list_len(heap, v) {
-                    if n > usize::MAX / 8 / (key + 1) {
-                        return Err(Stop::Index);
-                    }
+                    storage::keys_room(n, key)?;
                 }
             }
             Ok(())
@@ -71,10 +69,28 @@ fn place_room(ctx: Ctx, heap: &Heap, memo: &Memo, key: usize, p: Place) -> Resul
     }
 }
 
+/// The length of the list of parts that a node holds, 0 when it holds none. The parts of a node are
+/// at most twice as many and one more: a branch has two, and a default or a table is one.
+fn listed_parts(node: &Node) -> usize {
+    match node {
+        Node::Apply(_, _, args) => args.len(),
+        Node::Unit(fs) => fs.len(),
+        Node::Prim(_, es) => es.len(),
+        Node::Violate(_, es, _) => es.len(),
+        Node::And(es) => es.len(),
+        Node::Or(es) => es.len(),
+        Node::Choose(_, bs, _) => bs.len(),
+        Node::List(es, _) => es.len(),
+        Node::Lookup(_, ks) => ks.len(),
+        _ => 0,
+    }
+}
+
 /// Whether the rule of a place other than `unique` and `index` has room for what it adds.
 pub fn rule_room(ctx: Ctx, heap: &Heap, memo: &Memo, p: Place) -> Result<(), Stop> {
     storage::room(heap.cells.len())?;
     storage::step_room(memo.entries.len())?;
+    storage::step_room(listed_parts(&ctx.program.exprs.nodes[p.expr]))?;
     match &ctx.program.exprs.nodes[p.expr] {
         Node::Append(a, b) => {
             let first = operand_len(heap, memo, p.frame, *a);

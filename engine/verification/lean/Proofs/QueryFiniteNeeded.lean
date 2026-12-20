@@ -96,38 +96,7 @@ theorem finN_open_app {c : Ctx} {p : Key} (n : Nat) (ps : List Nat) (hp : finPOp
       obtain ⟨x, -, hx⟩ := hl
       cases hx
 
-theorem finN_open_supplied {c : Ctx} {p : Key} (l : Nat) (hp : finPOpenRows c p)
-    (hs : Segment.position 0 ∉ p → ∀ n, c.req (p ++ [.label l]) ≠ some (.rows n)) :
-    finPOpenRows c (p ++ [.label l, .position 0]) := by
-  refine finN_open_append hp ?_
-  intro q l0 rest he hle hq n
-  have hi := finN_at_zero he hle
-  obtain hk | hk | hk : q.length + 1 - p.length = 0 ∨ q.length + 1 - p.length = 1 ∨
-      2 ≤ q.length + 1 - p.length := by omega
-  · rw [hk] at hi; simp at hi
-  · have hqp : q.length = p.length := by omega
-    have hl := finN_at_label he (by omega)
-    rw [show q.length - p.length = 0 by omega] at hl
-    simp only [List.getElem?_cons_zero, Option.some.injEq, Segment.label.injEq] at hl
-    subst hl
-    have hq' : q = p := by
-      have := congrArg (List.take q.length) he
-      rw [show q.length = p.length from hqp] at this
-      simp only [List.take_left', List.append_assoc] at this
-      rw [show p.length = q.length from hqp.symm] at this
-      simpa using this.symm
-    subst hq'
-    exact hs hq n
-  · rw [List.getElem?_eq_none (by simp; omega)] at hi
-    cases hi
-
 /-! ## The world of the requests that widen `c` -/
-
-theorem finN_keyOf_no_zero {Φ : Frame} {l : Nat} (h : Segment.position 0 ∉ Φ.instance.path) :
-    Segment.position 0 ∉ Φ.keyOf l := by
-  unfold Frame.keyOf
-  simp only [List.mem_append, List.mem_singleton, reduceCtorEq, or_false]
-  exact h
 
 /-- The world of the requests that widen `c` keeps the first row at the position `0` open. -/
 theorem finN_hyp_widening (c : Ctx) (A : Annotations) :
@@ -227,7 +196,7 @@ theorem needed_pattern_of_reach {c : Ctx} {A : Annotations} {es : List Entry}
     (hR : {ρ | Reaches (c.widening A) e.place ρ}.Finite) :
     ∃ P : Finset Key, ∀ k, Needed c A e.place k ↔ ∃ p ∈ P, Key.Matches p k :=
   fin_needed_pattern_of_open hS hR fun _ _ hp =>
-    (finN_reaches hT he (finP_pending_reaches hp)).instance'.holds
+    (finN_reaches hT he (Lemma.Ir.Pending.reaches hp)).instance'.holds
 
 end QueryFiniteNeeded
 

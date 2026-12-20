@@ -3,6 +3,7 @@ module
 public import Proofs.Query.RustSearch
 public import Proofs.Query.RustRep
 public import Proofs.Steps.ListsATop
+public import Proofs.Steps.GivenPathReadAtBase
 
 /-! The witnesses of `astep.rs`.
 
@@ -216,11 +217,6 @@ theorem raise_one {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap} (hE
       OutcomeRep ctx.program.exprs.nodes.val heap' o (c.raise Φ q) :=
   Lists.gvRaise_proof ctx heap c frame Φ r q ⟨hE.1, hE.2.1, hwf, hE.2.2.1, hE.2.2.2⟩ hΦ hq hqs hroom hsm
 
-theorem vpush_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
-  obtain ⟨w, hw, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x h)
-  exact ⟨w, hw, hv⟩
-
 /-- The number of ids of the parts of a rep. -/
 def repLen : eval.query.table.Rep → Nat
   | .Top p => partsLen p
@@ -272,7 +268,7 @@ theorem push_after {nodes : List ir.program.Node} {heap heap1 : eval.heap.Heap}
   obtain ⟨ws2, h2, hv2⟩ := spec_imp_exists (push_values_spec ws1 parts hroom)
   rw [h2, bind_ok, spec_ok]
   refine ⟨hx, hwf1, hsm1, hlen, pre ++ _, by rw [hv2, hws1, List.append_assoc], ?_⟩
-  exact List.rel_append hpre ((parts_outcomes hp).imp fun _ _ h => Lists.outcomeMono hx h)
+  exact List.rel_append hpre ((parts_outcomes hp).imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_outcome hx h)
 
 /-- **`push_witnesses`**: the witnesses of a rep in a mode, exactly `AbsStep.witnesses`, in order. -/
 theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
@@ -292,7 +288,7 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
     | Values => exact absurd rfl (hv rfl q)
     | Pass =>
       obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ := present_witness_spec hE hwf hsm (by omega) hΦ
-      obtain ⟨ws2, h2, hv2⟩ := vpush_ok ws o (by omega)
+      obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
       simp only [eval.query.astep.push_witnesses, ho, bind_ok]
       show (do
         let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))
@@ -304,16 +300,16 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       simpa [witnesses, modeOf'] using this
     | Cond =>
       obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ := present_witness_spec hE hwf hsm (by omega) hΦ
-      obtain ⟨ws2, h2, hv2⟩ := vpush_ok ws o (by omega)
+      obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
       obtain ⟨⟨i, heap3⟩, h3, hg3, hi3⟩ := spec_imp_exists
         (Lists.value_bool_spec (nodes := ctx.program.exprs.nodes.val) heap2 true hwf2 (by omega))
       dsimp only at hg3 hi3
-      obtain ⟨ws3, h3', hv3⟩ := vpush_ok ws2 (eval.outcome.Outcome.Val i) (by rw [hv2]; simp; omega)
+      obtain ⟨ws3, h3', hv3⟩ := Lemma.Link.gv_push_ok ws2 (eval.outcome.Outcome.Val i) (by rw [hv2]; simp; omega)
       obtain ⟨⟨i1, heap4⟩, h4, hg4, hi4⟩ := spec_imp_exists
         (Lists.value_bool_spec (nodes := ctx.program.exprs.nodes.val) heap3 false hg3.2.1
           (by have := hg3.2.2.1; omega))
       dsimp only at hg4 hi4
-      obtain ⟨ws4, h4', hv4⟩ := vpush_ok ws3 (eval.outcome.Outcome.Val i1)
+      obtain ⟨ws4, h4', hv4⟩ := Lemma.Link.gv_push_ok ws3 (eval.outcome.Outcome.Val i1)
         (by rw [hv3, hv2]; simp; omega)
       simp only [eval.query.astep.push_witnesses, ho, bind_ok]
       show (do
@@ -347,10 +343,10 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       have := push_after (heapExtends_trans hx hx34) hg4.2.1
         (fun _ => hg4.2.2.2 (hg3.2.2.2 hsm2)) (by have := hg3.2.2.1; have := hg4.2.2.1; omega)
         (ws := ws) (ws1 := ws4) (pre := [o, .Val i, .Val i1]) (by rw [hv4, hv3, hv2]; simp)
-        (.cons (Lists.outcomeMono hx34 hor) (.cons (.val (Lists.repMono hg4.1 hi3)) (.cons (.val hi4) .nil)))
+        (.cons (Lemma.Link.HeapSpec.heapExtends_outcome hx34 hor) (.cons (.val (Lemma.Link.HeapSpec.heapExtends_value hg4.1 hi3)) (.cons (.val hi4) .nil)))
         hr (by rw [hv4, hv3, hv2]; simp; omega)
       simpa [witnesses, modeOf'] using this
-  · obtain ⟨ws1, h1, hv1⟩ := vpush_ok ws (eval.outcome.Outcome.Val r) (by omega)
+  · obtain ⟨ws1, h1, hv1⟩ := Lemma.Link.gv_push_ok ws (eval.outcome.Outcome.Val r) (by omega)
     simp only [eval.query.astep.push_witnesses, h1, bind_ok, spec_ok]
     refine ⟨heapExtends_refl heap, hwf, id, Nat.le_add_right _ _, [.Val r], hv1, ?_⟩
     cases mode <;> exact .cons (.val hr) .nil
@@ -372,7 +368,7 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       | true =>
         obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ :=
           final_witness_spec hE hwf hsm (by omega) hΦ
-        obtain ⟨ws2, h2, hv2⟩ := vpush_ok ws o (by omega)
+        obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
         simp only [eval.query.astep.push_witnesses, ↓reduceIte, ho, bind_ok]
         show (do
           let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))
@@ -392,7 +388,7 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       | true =>
         obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ :=
           final_witness_spec hE hwf hsm (by omega) hΦ
-        obtain ⟨ws2, h2, hv2⟩ := vpush_ok ws o (by omega)
+        obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
         simp only [eval.query.astep.push_witnesses, ↓reduceIte, ho, bind_ok]
         show (do
           let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))

@@ -1,5 +1,6 @@
 module
-public import Proofs.Heap.OnePlace
+public import Generated.Funs
+public import Proofs.CommonRust
 public import Proofs.Steps.PureIntern
 public import Proofs.Steps.GivenAccess
 
@@ -139,7 +140,7 @@ theorem s1_frame_binds {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f
     (h : FrameRep nodes heap f.val Φ) :
     eval.cells.frame_binds heap f ⦃ r => List.Forall₂ (S1BindRep nodes heap) r.val Φ.bound ⦄ := by
   have hle := s1_frame_bound_le hwf.2.1 f.val h
-  have hlt := Lists.frame_lt h
+  have hlt := Lemma.Link.FrameRep.lt h
   unfold eval.cells.frame_binds
   refine spec_mono (s1_frame_binds_loop hwf.2.1 f.val h f (alloc.vec.Vec.new eval.heap.Bind) rfl
     (by simp [alloc.vec.Vec.new]; omega)) (fun r hr => ?_)
@@ -214,7 +215,7 @@ theorem s1_encl_range {nodes : List ir.program.Node} {en : List eval.heap.Enclos
     ∀ e ∈ en, e.operator.val < nodes.length := by
   intro e he
   obtain ⟨y, hy⟩ := s1_forall₂_mem h he
-  exact s1_expr_lt hy.1
+  exact Lemma.Link.ExprRep.lt hy.1
 
 /-- The subject of a violation raised in a frame (`Ctx.subject`). -/
 theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -248,10 +249,10 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         intro x hx
         simp only [draftParts, List.mem_singleton] at hx
         subst hx
-        exact Lists.path_lt hpath)
+        exact Lemma.Link.PathRep.lt hpath)
       trivial (by
         simp only [DraftInRange]
-        simpa [s1_deref_val] using s1_encl_range hen) trivial hroom
+        simpa [Lemma.Proofs.deref_val] using s1_encl_range hen) trivial hroom
     rw [hi]
     simp only [spec_ok]
     obtain ⟨cl, hc, hv⟩ := hint.2.2.1
@@ -262,9 +263,9 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       simp only [Frame.enclosing, Frame.operators, Frame.positions, List.length_zip,
         List.length_map, min_self] at h1
       omega
-    exact ⟨_, hint, by simpa [DraftSmall, s1_deref_val] using hlen,
+    exact ⟨_, hint, by simpa [DraftSmall, Lemma.Proofs.deref_val] using hlen,
       (subjectRep_iff_view hc hv).mpr
-      ⟨Lists.pathMono hint.1 hpath, hmr, by rw [s1_deref_val]; exact hen⟩⟩
+      ⟨Lemma.Link.HeapSpec.pathRep_mono hint.1 hpath, hmr, by rw [Lemma.Proofs.deref_val]; exact hen⟩⟩
   cases o with
   | none =>
     simp only [bind_ok]
@@ -286,23 +287,23 @@ theorem s1_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l :
     ∀ j ∈ l, j < heap.cells.val.length := by
   intro j hj
   obtain ⟨y, hy⟩ := s1_forall₂_mem h hj
-  exact Lists.value_lt hy
+  exact Lemma.Link.ValueRep.lt hy
 
 theorem s1_requirementMono {nodes : List ir.program.Node} {h h' : eval.heap.Heap}
     (he : HeapExtends h h') {r : eval.heap.Requirement} {q : Requirement}
     (hr : Lists.RequirementRep nodes h r q) : Lists.RequirementRep nodes h' r q := by
   cases r <;> cases q <;> simp only [Lists.RequirementRep] at hr ⊢
   case Shape.shape => exact hr
-  case StepPositive.stepPositive => exact Lists.repMono he hr
-  case InsideDomain.insideDomain => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
+  case StepPositive.stepPositive => exact Lemma.Link.HeapSpec.heapExtends_value he hr
+  case InsideDomain.insideDomain => exact ⟨hr.1, Lemma.Link.HeapSpec.heapExtends_values he hr.2⟩
   case WithinExactLimit.withinExactLimit => exact hr
-  case PrecisionEnough.precisionEnough => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
+  case PrecisionEnough.precisionEnough => exact ⟨hr.1, Lemma.Link.HeapSpec.heapExtends_values he hr.2⟩
   case ScalePositive.scalePositive => exact hr
-  case CountWhole.countWhole => exact Lists.repMono he hr
-  case Match.match_ => exact Lists.valuesMono he hr
-  case KeyContainsValue.keyContainsValue => exact Lists.repMono he hr
-  case KeysDistinct.keysDistinct => exact Lists.valuesMono he hr
-  case Stated.stated => exact ⟨hr.1, Lists.valuesMono he hr.2⟩
+  case CountWhole.countWhole => exact Lemma.Link.HeapSpec.heapExtends_value he hr
+  case Match.match_ => exact Lemma.Link.HeapSpec.heapExtends_values he hr
+  case KeyContainsValue.keyContainsValue => exact Lemma.Link.HeapSpec.heapExtends_value he hr
+  case KeysDistinct.keysDistinct => exact Lemma.Link.HeapSpec.heapExtends_values he hr
+  case Stated.stated => exact ⟨hr.1, Lemma.Link.HeapSpec.heapExtends_values he hr.2⟩
 
 /-- `req_draft`: the draft of a requirement that a rule builds stands for what the requirement
 stands for, its ids lie in the heap, its number is valid and its keys fit. -/
@@ -316,7 +317,7 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       List.Forall₂ (ValueRep nodes heap) ((alloc.vec.Vec.deref v).val.map (·.val)) ws ∧
         ∀ j ∈ (alloc.vec.Vec.deref v).val.map (·.val), j < heap.cells.val.length := by
     intro v ws hv
-    rw [s1_deref_val]
+    rw [Lemma.Proofs.deref_val]
     exact ⟨hv, s1_values_lt hv⟩
   cases r <;> cases q <;> simp only [Lists.RequirementRep] at h
   all_goals simp only [eval.heap.req_draft, number_draft_eq, bind_ok, ok.injEq, exists_eq_left',
@@ -325,7 +326,7 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   case Shape.shape => exact ⟨h, by simp, fun _ => trivial, fun _ => trivial⟩
   case DivisorNotZero.divisorNotZero => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
   case StepPositive.stepPositive =>
-    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+    exact ⟨h, by simpa using Lemma.Link.ValueRep.lt h, fun _ => trivial, fun _ => trivial⟩
   case InsideDomain.insideDomain =>
     exact ⟨⟨h.1, (hids h.2).1⟩, (hids h.2).2, fun _ => trivial, fun _ => trivial⟩
   case WithinExactLimit.withinExactLimit => exact ⟨h, by simp, fun _ => trivial, fun _ => trivial⟩
@@ -336,10 +337,10 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       fun _ => trivial⟩
   case ListNotEmpty.listNotEmpty => exact ⟨trivial, by simp, fun _ => trivial, fun _ => trivial⟩
   case CountWhole.countWhole =>
-    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+    exact ⟨h, by simpa using Lemma.Link.ValueRep.lt h, fun _ => trivial, fun _ => trivial⟩
   case Match.match_ => exact ⟨(hids h).1, (hids h).2, fun _ => trivial, fun _ => trivial⟩
   case KeyContainsValue.keyContainsValue =>
-    exact ⟨h, by simpa using Lists.value_lt h, fun _ => trivial, fun _ => trivial⟩
+    exact ⟨h, by simpa using Lemma.Link.ValueRep.lt h, fun _ => trivial, fun _ => trivial⟩
   case KeysDistinct.keysDistinct =>
     exact ⟨(hids h).1, (hids h).2, fun _ => trivial, fun _ => trivial⟩
   case Stated.stated =>
@@ -348,7 +349,7 @@ theorem s1_req_draft {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- The lists of ids of a requirement draft are as long as the lists of values it stands for. -/
 theorem s1_req_draft_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {rd : eval.heap.ReqDraft} {q : Requirement} (h : ReqDraftRep nodes heap rd q)
-    (hq : ReqSmall q) : ∀ k ∈ reqDraftIdLens rd, k ≤ Usize.max / 8 := by
+    (hq : ReqSmall q) : ∀ k ∈ reqDraftIdLens rd, k ≤ heapRoom := by
   cases rd <;> cases q <;> simp only [ReqDraftRep] at h <;>
     simp only [reqDraftIdLens, List.not_mem_nil, false_imp_iff, imp_true_iff, List.mem_singleton,
       forall_eq] <;> simp only [ReqSmall, reqValueLens, List.mem_singleton, forall_eq] at hq
@@ -387,7 +388,7 @@ theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       intro x hx
       simp only [draftParts, List.mem_cons] at hx
       rcases hx with rfl | hx
-      · exact Lists.subject_lt hsr
+      · exact Lemma.Link.SubjectRep.lt hsr
       · exact hrdp x hx)
     (hrdv s) trivial (hrdk s) (by omega)
   have hl2 := hint2.2.2.2.1
@@ -396,7 +397,7 @@ theorem s1_raise {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   simp only [hrd, ok.injEq] at hrd2
   subst hrd2
   have hsrc : SourceRep nodes heap2 id.val ⟨c.subject Φ, rr⟩ :=
-    (sourceRep_iff_view hc hcv).mpr ⟨Lists.subjectMono hint2.1 hsr,
+    (sourceRep_iff_view hc hcv).mpr ⟨Lemma.Link.HeapSpec.heapExtends_subject hint2.1 hsr,
       hrdr2⟩
   have hsl : (Array.to_slice (Array.make 1#usize [id])).val = [id] := rfl
   obtain ⟨vi, heap3, hvi, hext3, hwf3, hl3, hsr3, hsm3, -⟩ :=

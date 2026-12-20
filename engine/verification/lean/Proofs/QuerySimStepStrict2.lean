@@ -1,5 +1,6 @@
 module
 public import Proofs.QuerySimStepStrict1
+public import Proofs.CommonRust
 
 /-! The strict rules of a place that read places of their own frame: `prim`, `range`, `lower`, `upper`, `member`, `violate`, `append`, `top` and
 `lookup`.
@@ -111,22 +112,6 @@ theorem strict_case {w₂ : World} {M : Memo} {Φ Ψ : Frame} {x : Expr} {xs : L
         ⟨y, hy, u, _, hM, hu, (tgt_spec (hcov y _ hy hM)).1, hp⟩
 
 /-! ## What the operators give -/
-
-theorem appendOut_inv {vs : List Value} {v : Value} (h : appendOut vs = some (.val v)) :
-    ∃ a b x y, vs = [a, b] ∧ a.asList? = some x ∧ b.asList? = some y ∧ v = .list (x ++ y) := by
-  unfold appendOut at h
-  split at h
-  · rename_i a b
-    cases ha : a.asList? with
-    | none => rw [ha] at h; simp at h
-    | some x =>
-      cases hb : b.asList? with
-      | none => rw [ha, hb] at h; simp at h
-      | some y =>
-        rw [ha, hb] at h
-        simp only [Option.bind_some, Option.map_some, Option.some.injEq, Outcome.val.injEq] at h
-        exact ⟨a, b, x, y, rfl, ha, hb, h.symm⟩
-  · cases h
 
 theorem lookupOut_inv {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
     (h : lookupOut c Φ vs = some (.val v)) :

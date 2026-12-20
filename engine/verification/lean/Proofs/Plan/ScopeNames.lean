@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.ScopeLoops
 public import Proofs.Plan.TypesElems
+public import Proofs.CommonRust
 
 /-! `name_ok` of `engine/src/core/plan/scope.rs`: the names of one expression resolve in the scope
 (`Program.NameOk`). The factors of a unit use the least type of their instance expression, which
@@ -25,41 +26,6 @@ structure scopeA_Env (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 
 /-- An expression has evidence of its shape with fewer than `2^32` nodes. -/
 def scopeA_FitE (e : Expr) : Prop := ∃ a : Ann, Ann.Fits a e ∧ a.size < nameLimit
-
-theorem scopeA_factors_get {nodes : List ir.program.Node} {fs : List ir.program.Factor}
-    {fl : List (Expr × Nat × Nat × Int)} (h : FactorsRep nodes fs fl) {j : Nat}
-    {f : ir.program.Factor} (hj : fs[j]? = some f) :
-    ∃ x, fl[j]? = some x ∧ ExprRep nodes f.instance.val x.1 ∧ NatRep f.measure x.2.1 ∧
-      NatRep f.unit x.2.2.1 := by
-  induction fs generalizing fl j with
-  | nil => simp at hj
-  | cons y ys ih =>
-    cases h with
-    | cons he hm hu hz hr =>
-      cases j with
-      | zero => simp at hj; subst hj; exact ⟨_, rfl, he, hm, hu⟩
-      | succ j => exact ih hr hj
-
-theorem scopeA_factors_get' {nodes : List ir.program.Node} {fs : List ir.program.Factor}
-    {fl : List (Expr × Nat × Nat × Int)} (h : FactorsRep nodes fs fl) {j : Nat}
-    {x : Expr × Nat × Nat × Int} (hj : fl[j]? = some x) :
-    ∃ f, fs[j]? = some f ∧ ExprRep nodes f.instance.val x.1 ∧ NatRep f.measure x.2.1 ∧
-      NatRep f.unit x.2.2.1 := by
-  induction fs generalizing fl j with
-  | nil => cases h; simp at hj
-  | cons y ys ih =>
-    cases h with
-    | cons he hm hu hz hr =>
-      cases j with
-      | zero => simp at hj; subst hj; exact ⟨_, rfl, he, hm, hu⟩
-      | succ j => exact ih hr hj
-
-theorem scopeA_factors_length {nodes : List ir.program.Node} {fs : List ir.program.Factor}
-    {fl : List (Expr × Nat × Nat × Int)} (h : FactorsRep nodes fs fl) :
-    fs.length = fl.length := by
-  induction fs generalizing fl with
-  | nil => cases h; rfl
-  | cons y ys ih => cases h with | cons he hm hu hz hr => simp [ih hr]
 
 /-- What `factor_ok` decides: the measure is the program's, and the sizes exist in the definitions
 of the instance when the instance has a least type with definitions (`Elem.instDefs`). -/
@@ -109,7 +75,7 @@ theorem scopeA_factor_ok (hL : Decide.leastType) {rp ra P A} {s : plan.typing.Sc
         intro ss
         constructor
         · rintro ⟨E, hE, hs⟩
-          rw [Typed.Least.unique hleast hE]
+          rw [Lemma.Ir.Typing.least_unique hleast hE]
           exact hs
         · intro h
           cases T with
@@ -279,7 +245,7 @@ theorem scopeA_name_ok (hL : Decide.leastType) {rp ra P A} {s : plan.typing.Scop
       have hld := scopeA_labels_distinct (alloc.vec.Vec.deref args)
       step with hld as ⟨b, hb⟩
       have hnd : b = true ↔ (ars.map Prod.fst).Nodup := by
-        rw [hb, scopeA_deref_val, hlab]
+        rw [hb, Lemma.Proofs.deref_val, hlab]
       cases b with
       | false =>
         simp only [Bool.false_eq_true, ite_false, spec_ok]

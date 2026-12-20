@@ -29,14 +29,14 @@ variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place 
 
 /-- **`Ways::places`**: the places that some ways read, added to a set of places. -/
 theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
-    (hn : n ≤ Usize.max / 8 + 1) (hwl : ws.ways.val.length ≤ Usize.max / 8 + 1)
+    (hn : n ≤ heapRoom + 1) (hwl : ws.ways.val.length ≤ heapRoom + 1)
     {of into : eval.query.table.IdSet} {xs ys : List Nat} (hy : IdSetRep of ys)
     (hyl : ∀ k ∈ ys, k < ws.ways.val.length) (hx : IdSetRep into xs) (hxl : ∀ i ∈ xs, i < n) :
     eval.query.ways.Ways.places ws of into ⦃ r => ∃ zs, IdSetRep r zs ∧ (∀ i ∈ zs, i < n) ∧
       ∀ i, i ∈ zs ↔ i ∈ xs ∨ ∃ k ∈ ys, WayReads ws k i ⦄ := by
   have hbig := usize_big
   unfold eval.query.ways.Ways.places
-  have hyn := NeedStackSpec.nodup_length_le hy.2.1 hyl
+  have hyn := nodup_lt_length hy.2.1 hyl
   refine spec_bind (idSet_copy_spec hy (by omega)) ?_
   intro met hmet
   unfold eval.query.ways.Ways.places_loop
@@ -53,8 +53,8 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
     dsimp only at hzs hms hzl hmw hsnd hdone ⊢
     unfold eval.query.ways.Ways.places_loop.body
     have hlen : met1.items.val.length = ms.length := by rw [← hms.1]; simp
-    have hmn := NeedStackSpec.nodup_length_le hms.2.1 fun k hk => (hmw k hk).1
-    have hzn := NeedStackSpec.nodup_length_le hzs.2.1 hzl
+    have hmn := nodup_lt_length hms.2.1 fun k hk => (hmw k hk).1
+    have hzn := nodup_lt_length hzs.2.1 hzl
     by_cases hi : i.val < ms.length
     · have hlt : i < alloc.vec.Vec.len met1.items := by
         show i.val < met1.items.val.length
@@ -69,8 +69,8 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
       rw [vec_index_ok (List.getElem?_eq_getElem hkl), bind_ok]
       have hwy := List.getElem?_eq_getElem hkl
       obtain ⟨⟨os, hos, hol⟩, bs, hbs, hbl⟩ := hw _ _ hwy
-      have hon := NeedStackSpec.nodup_length_le hos.2.1 hol
-      have hbn := NeedStackSpec.nodup_length_le hbs.2.1 fun j hj => (hbl j hj).trans hkl
+      have hon := nodup_lt_length hos.2.1 hol
+      have hbn := nodup_lt_length hbs.2.1 fun j hj => (hbl j hj).trans hkl
       refine spec_bind (idSet_insert_all_spec hzs hos (by omega)) ?_
       rintro ⟨b1, into2⟩ ⟨-, h1⟩
       dsimp only at h1 ⊢
@@ -166,7 +166,7 @@ theorem element_list_spec {ctx : eval.context.Ctx} (hN : ctx.program.exprs.nodes
     refine Or.inl ⟨rfl, ?_⟩
     cases e : elemList? ⟨Φ, x⟩ with
     | none => rfl
-    | some lp => exact absurd (elemList_isElement e) hne
+    | some lp => exact absurd (Lemma.Ir.RecordJoin.elemList?_isElement e) hne
   | true =>
     simp only [↓reduceIte]
     obtain ⟨k, hk, hpos⟩ := hbi.mp rfl
@@ -272,9 +272,6 @@ theorem Covered.grow {W W' : eval.query.world.World} {ps ps' : List Place} (hp :
   ⟨fun ρ hρ => (h.read ρ hρ).grow hp hl, fun ρ hρ => (h.list ρ hρ).grow hp hl,
     fun ρ hρ => (h.late ρ hρ).grow hp hl⟩
 
-theorem later_rep {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :
-    s.items.val.map (·.val) = xs := h.1
-
 /-- A world whose places read late are more, as `compute` knows it. -/
 theorem At.later (A : At nodes c w R E id.val π pi W heap ps) {s : eval.query.table.IdSet}
     {xs : List Nat} (hs : IdSetRep s xs)
@@ -356,7 +353,7 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
   have hC := A.known.core
   have hroom := hC.placesRoom
   unfold eval.query.world.World.compare
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   by_cases hk : W.kind = .Widening
   · rw [decide_eq_true hk]
     simp only [↓reduceIte, spec_ok]
@@ -366,15 +363,15 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hcut : w.cut := hC.kind.mp (by cases h : W.kind <;> simp_all)
   obtain ⟨a, ⟨-, -, -, ⟨rs, ys, hrs, hys, hrl, hrd⟩, -⟩, hex, hwl, hsz⟩ := _root_.id hr
-  have hrn := NeedStackSpec.nodup_length_le hrs.2.1 hrl
+  have hrn := nodup_lt_length hrs.2.1 hrl
   refine spec_bind (idSet_copy_spec hrs (by omega)) ?_
   intro reads hreads
   refine spec_bind (ways_places_spec hC.ways hroom hC.waysRoom hys
     (fun k hk => hwl k (by rw [hys.1]; exact hk)) hreads hrl) ?_
   rintro reads1 ⟨zs, hzs, hzl, hzm⟩
   obtain ⟨ls, hls, hll⟩ := hC.later
-  have hzn := NeedStackSpec.nodup_length_le hzs.2.1 hzl
-  have hln := NeedStackSpec.nodup_length_le hls.2.1 fun i hi => by
+  have hzn := nodup_lt_length hzs.2.1 hzl
+  have hln := nodup_lt_length hls.2.1 fun i hi => by
     obtain ⟨_, h, -⟩ := hll i hi
     exact (List.getElem?_eq_some_iff.mp h).1
   refine spec_bind (idSet_insert_all_spec hls hzs (by omega)) ?_
@@ -432,7 +429,7 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
       dsimp only at M2 K2 hval
       have A2 := A1.next M2 K2
       obtain ⟨ls1, hls1, hll1⟩ := K2.core.later
-      have hln1 := NeedStackSpec.nodup_length_le hls1.2.1 fun i hi => by
+      have hln1 := nodup_lt_length hls1.2.1 fun i hi => by
         obtain ⟨_, h, -⟩ := hll1 i hi
         exact (List.getElem?_eq_some_iff.mp h).1
       have hroom1 := K2.core.placesRoom

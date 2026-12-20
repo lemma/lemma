@@ -5,6 +5,8 @@ public import Proofs.Steps.StepRaise
 public import Proofs.Steps.ListsCells
 public import Proofs.Steps.ListsIntern
 public import Proofs.F1.Operands
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! `apply_primitive`, `cause_requirement` and `prim_out` against `Op.apply`,
 `Cause.requirement` and `primOut`, for operands and a result whose dimensions are bounded
@@ -92,7 +94,7 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
   | OutsideDomain =>
     cases cause' with
     | outsideDomain =>
-      step with Lists.copy_ids_spec vs as ⟨v, hv⟩
+      step with Lemma.Proofs.kd_copy_ids_spec vs as ⟨v, hv⟩
       refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
       simp only [Cause.requirement, Lists.RequirementRep, ids, hv]
       exact ⟨trivial, hvs⟩
@@ -100,17 +102,11 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
   | PrecisionNotEnough =>
     cases cause' with
     | precisionNotEnough =>
-      step with Lists.copy_ids_spec vs as ⟨v, hv⟩
+      step with Lemma.Proofs.kd_copy_ids_spec vs as ⟨v, hv⟩
       refine ⟨(Lists.Grew.refl hwf).mono (by omega), ?_⟩
       simp only [Cause.requirement, Lists.RequirementRep, ids, hv]
       exact ⟨trivial, hvs⟩
     | _ => exact hrep.elim
-
-theorem apply_none_of_view_none {δ : Precision} {op : Op} {xs : List Value}
-    (h : xs.mapM Ir.view = none) : Op.apply δ op xs = none := by
-  unfold Op.apply
-  rw [h]
-  split <;> first | rfl | contradiction
 
 /-- The measures of the dimension of an operand that a primitive makes are below the limit of
 names, when the measures of the result are those of the operands. -/
@@ -145,16 +141,6 @@ theorem keys_of_out {ops : List primitives.Operand} {x : primitives.Operand}
   | Bool b => have := hnum (by simp [primitives.Sc.IsNum]); simp [this] at hp
   | Ratio r => have := hnum (by simp [primitives.Sc.IsNum]); simp [this] at hp
   | Text v => have := hnum (by simp [primitives.Sc.IsNum]); simp [this] at hp
-
-theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {y : β} (hy : y ∈ m) : ∃ x ∈ l, R x y := by
-  induction h with
-  | nil => simp at hy
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨_, by simp, hr⟩
-    · obtain ⟨x, hx, hrx⟩ := ih hy
-      exact ⟨x, by simp [hx], hrx⟩
 
 /-- What `apply_primitive` gives: the value, the requirement that fails, or no meaning. -/
 def PrimitiveRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (op : ir.syntax.Op)
@@ -208,7 +194,7 @@ theorem apply_operands_spec (op : ir.syntax.Op)
     (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     primitives.apply op ops ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
-  have hmem : ∀ o ∈ ops.val, ∃ x ∈ xs, OperandOf x o := fun o ho => forall₂_mem_right hops ho
+  have hmem : ∀ o ∈ ops.val, ∃ x ∈ xs, OperandOf x o := fun o ho => Lemma.Ir.FFold.forall₂_right_mem hops ho
   have hok : ∀ o ∈ ops.val, primitives.Operand.Ok o := by
     intro o ho
     obtain ⟨x, hx, hxo⟩ := hmem o ho
@@ -283,7 +269,7 @@ theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     exact ⟨trivial, (fun x hx => by cases hx), (fun o ho => by cases ho)⟩
   · simp only
     exact apply_operands_spec op (alloc.vec.Vec.deref ops) xs h2
-      (by simpa [s1_deref_val] using hops) hxb hrb
+      (by simpa [Lemma.Proofs.deref_val] using hops) hxb hrb
 
 theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
@@ -328,17 +314,6 @@ theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.He
       exact ⟨(Lists.Grew.refl hwf).mono (by omega), rfl⟩
     | some r => rw [hR] at ha; cases r <;> exact ha.elim
 
-/-- `prim_out`: what a primitive gives of values, as an outcome, for operands and a result with
-bounded dimensions; it adds at most four cells. -/
-theorem mapM_length_eq {α β : Type} {f : α → Option β} {l : List α} {r : List β}
-    (h : l.mapM f = some r) : r.length = l.length := by
-  induction l generalizing r with
-  | nil => simp at h; subst h; rfl
-  | cons x l ih =>
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨y, hy, r', hr, h⟩ := h
-    simp at h; subst h; simp [ih hr]
-
 /-- A primitive is defined for at most two operands. -/
 theorem op_apply_length {δ : Precision} {op : Op} {vs : List Value} {r : Res}
     (h : Op.apply δ op vs = some r) : vs.length ≤ 2 := by
@@ -346,19 +321,19 @@ theorem op_apply_length {δ : Precision} {op : Op} {vs : List Value} {r : Res}
   cases hm : vs.mapM view with
   | none => cases op <;> simp [Op.apply, hm] at h
   | some l =>
-    have hl := mapM_length_eq hm
+    have hl := Lemma.Ir.FKeyed.mapM_length hm
     match l, hl with
     | _ :: _ :: _ :: _, _ => cases op <;> simp [Op.apply, hm] at h
     | [], hl => simp only [List.length_nil] at hl; omega
     | [_], hl => simp only [List.length_nil, List.length_cons] at hl; omega
     | [_, _], hl => simp only [List.length_nil, List.length_cons] at hl; omega
 
-theorem two_le_eighth : 2 ≤ Usize.max / 8 := by
+theorem two_le_eighth : 2 ≤ heapRoom := by
   have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
 /-- The requirement of a cause holds the operands: within an eighth of the indices when they are. -/
-theorem cause_req_small {op : Op} {vs : List Value} (cause : Cause) (h : vs.length ≤ Usize.max / 8) :
+theorem cause_req_small {op : Op} {vs : List Value} (cause : Cause) (h : vs.length ≤ heapRoom) :
     HeapSpec.ReqSmall (cause.requirement op vs) := by
   cases cause <;> simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens] <;> omega
 
@@ -426,7 +401,7 @@ theorem prim_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         obtain ⟨req', h, hreq⟩ := hrep
         cases h
         have hsm1 := hg.2.2.2 hsm
-        have hfr1 := Lists.frameMono hg.1 hfr
+        have hfr1 := Lemma.Link.HeapSpec.heapExtends_frame hg.1 hfr
         have hroom1 : heap1.cells.val.length + 4 ≤ Usize.max := by
           have := hg.2.2.1; omega
         step with s1_raise hp hT rfl hg.2.1 hW.1 hroom1 hsm1 hfr1 hreq

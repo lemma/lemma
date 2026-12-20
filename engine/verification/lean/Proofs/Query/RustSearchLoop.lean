@@ -2,7 +2,8 @@ module
 
 public import Proofs.Query.RustSearchLoopAcc
 public import Proofs.Query.RustSearchRankR
-public import Proofs.Query.RustSearchTreeMono
+public import Proofs.Query.RustSearchLoopBase
+public import Proofs.CommonRust
 
 /-! The main loop of `search` (`search_loop1` of `astep.rs`).
 
@@ -74,7 +75,7 @@ def Live (L : LoopEnv) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
 def Final (L : LoopEnv) (heap : eval.heap.Heap) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) : Prop :=
   AccAt L.nodes heap L.K L.Leaves g missing seen ∧ Fit heap 5 ∧
-    missing.val.length ≤ Usize.max / 8 + 1
+    missing.val.length ≤ heapRoom + 1
 
 /-- The memo `memo` in the heap `heap` is that of the node `fs`. -/
 structure NodeAt (L : LoopEnv) (fs : List LFrame) (heap : eval.heap.Heap) (memo : eval.outcome.Memo) :
@@ -114,7 +115,7 @@ def NodeResult (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcom
       match r with
       | .Err h => h = .Stop .Index
       | .Ok (.Done rs o) => Fit heap' 0 ∧ ∃ rs' o', DoneRep L.nodes heap' rs o rs' o' ∧
-          L.S (nodeEntries L.fixedL fs) = .done rs' o' ∧ rs'.dedup.length ≤ Usize.max / 64
+          L.S (nodeEntries L.fixedL fs) = .done rs' o' ∧ rs'.dedup.length ≤ stepRoom
       | .Ok (.Need q _) => Fit heap' 0 ∧ ∃ πq, PlaceRep L.nodes heap' q πq ∧
           L.S (nodeEntries L.fixedL fs) = .need πq ∧
           Memo.ofEntries (nodeEntries L.fixedL fs) πq = none
@@ -130,15 +131,6 @@ def NodeOk (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.Pl
 
 /-! ## What a node holds -/
 
-theorem forall₂_mem_left {α β : Type} {R : α → β → Prop} :
-    ∀ {l1 : List α} {l2 : List β}, List.Forall₂ R l1 l2 → ∀ {a : α}, a ∈ l1 → ∃ b ∈ l2, R a b
-  | _, _, .nil, _, h => by cases h
-  | _, _, .cons hab hr, a, h => by
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨b, hb, hr'⟩ := forall₂_mem_left hr h
-      exact ⟨b, List.mem_cons_of_mem _ hb, hr'⟩
-
 /-- The entries of the frames stand for the entries of the Lean frames. -/
 theorem chosen_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
     ∀ {fsR : List Frame} {es : List eval.outcome.Entry} {lfs : List LFrame},
@@ -147,7 +139,7 @@ theorem chosen_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
   | _, _, _, .nil, .nil => .nil
   | _, _, _, .cons hc hcs, .cons hf hfs => by
     rename_i f e fsR es g lfs
-    obtain ⟨o, ho, hro⟩ := Lists.forall₂_getElem?_right (List.Forall₂.flip hf.2.1) (i := f.t)
+    obtain ⟨o, ho, hro⟩ := Lemma.Link.forall₂_getElem?' (List.Forall₂.flip hf.2.1) (i := f.t)
       (b := e.outcome) hc.2
     have hce : chosenE g = some ⟨g.p, o, []⟩ := by
       simp only [chosenE, ← hf.2.2, ho, Option.map_some]
@@ -221,7 +213,7 @@ theorem live_mono {L : LoopEnv} {heap heap' : eval.heap.Heap} (hx : HeapExtends 
     {memo : eval.outcome.Memo} {choices : eval.query.astep.Choices} {fsR : List Frame}
     {lfs : List LFrame} (h : Live L heap memo choices fsR lfs) : Live L heap' memo choices fsR lfs :=
   ⟨h.1, h.2.1, framesRep_mono hx h.2.2.1, h.2.2.2.1, h.2.2.2.2.1,
-    h.2.2.2.2.2.imp fun _ _ he => ⟨Lists.placeMono hx he.1, Lists.outcomeMono hx he.2⟩⟩
+    h.2.2.2.2.2.imp fun _ _ he => ⟨Lemma.Link.HeapSpec.heapExtends_place hx he.1, Lemma.Link.HeapSpec.heapExtends_outcome hx he.2⟩⟩
 
 /-- The places of the next branch are a prefix of those of the frames. -/
 theorem tnext_places {P X : Type} : ∀ {fs fs' : List (TFrame P X)}, tnext fs = some fs' →
@@ -253,7 +245,7 @@ theorem after_leaf {L : LoopEnv} (hB : WitBound L)
     {missing : alloc.vec.Vec eval.outcome.Place} {seen : eval.table.KeyTable}
     {fsR : List Frame} {lfs : List LFrame} {look : eval.query.astep.Look} {place : eval.outcome.Place}
     (hx : Kept L.nodes L.heap0 heap) (hlive : Live L heap memo choices fsR lfs)
-    (hfit : Fit heap 5) (hml : missing.val.length ≤ Usize.max / 8 + 1)
+    (hfit : Fit heap 5) (hml : missing.val.length ≤ heapRoom + 1)
     (hleaf : (L.K lfs).IsLeaf)
     (hacc : AccAt L.nodes heap L.K (fun gs => Before L.K lfs gs ∨ gs = lfs) g missing seen) :
     eval.query.astep.Choices.advance choices memo ⦃ r =>
@@ -300,7 +292,7 @@ theorem after_open {L : LoopEnv} (hB : WitBound L)
     {missing : alloc.vec.Vec eval.outcome.Place} {seen : eval.table.KeyTable}
     {fsR : List Frame} {lfs : List LFrame}
     (hx : Kept L.nodes L.heap0 heap) (hlive : Live L heap memo choices fsR lfs)
-    (hpl : choices.pool.val.length ≤ Usize.max / 8)
+    (hpl : choices.pool.val.length ≤ heapRoom)
     {πq : Place} {wsL : List Outcome} (hK : L.K lfs = .branch πq wsL)
     (hfresh : Memo.ofEntries (nodeEntries L.fixedL lfs) πq = none)
     {p1 : eval.outcome.Place} (hp1 : PlaceRep L.nodes heap p1 πq)
@@ -331,8 +323,8 @@ theorem after_open {L : LoopEnv} (hB : WitBound L)
     exact hfresh e he (by simp [hep])
   have hnew : ∀ (k : Nat) (x : eval.outcome.Entry), memo.entries.val[k]? = some x → x.place ≠ p1 := by
     intro k x hk hxp
-    obtain ⟨y, hy, hxy⟩ := Lists.forall₂_getElem?_left hME.1 hk
-    have := QueryTable.placeRep_eq (hxp ▸ hxy.1) hp1
+    obtain ⟨y, hy, hxy⟩ := Lemma.Ir.forall₂_getElem? hME.1 hk
+    have := Lemma.Link.Lists.placeFun (hxp ▸ hxy.1) hp1
     exact hnotin y (List.mem_of_getElem? hy) this
   have hqlfs : πq ∉ lfs.map (·.p) := by
     intro hq
@@ -410,7 +402,7 @@ theorem readReps_rep_mem_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     exact ⟨⟨fun _ => hon.mp rfl, fun _ => trivial⟩, fun x hx => by cases hx⟩
   | some i =>
     have hi := hos i rfl
-    obtain ⟨r, hr, hrr⟩ := Lists.forall₂_getElem?_right h.2 hi
+    obtain ⟨r, hr, hrr⟩ := Lemma.Link.forall₂_getElem?' h.2 hi
     show (do
       let r ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.query.table.Rep)
         rr.reps i
@@ -506,7 +498,7 @@ theorem search_loop2_spec (more missing : alloc.vec.Vec eval.outcome.Place)
 
 /-- `table::step_room`: at most a 64th of the indices, or a stop for the indices. -/
 theorem table_step_room_spec (i : Usize) : eval.query.table.step_room i ⦃ r => match r with
-      | .Ok _ => i.val ≤ Usize.max / 64
+      | .Ok _ => i.val ≤ stepRoom
       | .Err h => h = .Stop .Index ⦄ := by
   unfold eval.query.table.step_room
   refine spec_bind (Machine.step_room_spec i) ?_
@@ -526,7 +518,7 @@ def BodyPost (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.
 theorem search_end {L : LoopEnv} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ Usize.max / 8)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (cursor : Usize)
@@ -552,7 +544,7 @@ theorem search_end {L : LoopEnv} {p : ir.program.Program}
     have hu : 4294967295 ≤ Usize.max := by scalar_tac
     obtain ⟨m', hm', hm'v⟩ := spec_imp_exists (search_loop2_spec more missing (by omega))
     rw [hm', bind_ok]
-    obtain ⟨x, hx0, hxr⟩ := Lists.forall₂_getElem?_right hseen.1 (i := 0) (b := π) rfl
+    obtain ⟨x, hx0, hxr⟩ := Lemma.Link.forall₂_getElem?' hseen.1 (i := 0) (b := π) rfl
     rw [vec_index_ok hx0, bind_ok, spec_ok]
     refine ⟨hk, π, ms', missing.val.drop 1, hxr, hseen.2.1, hmiss, hm'v, ?_⟩
     have := hseen.1
@@ -567,7 +559,7 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
     (H : LoopHyp L p a t r place mode reps)
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ Usize.max / 8)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
@@ -617,9 +609,9 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
     exact ⟨hk0, rfl⟩
   | Ok u =>
   simp only [bind_ok]
-  replace hr1 : g.reads.val.length ≤ Usize.max / 8 := by simpa using hr1
-  replace hr2 : missing.val.length ≤ Usize.max / 8 := by simpa using hr2
-  replace hr3 : choices.pool.val.length ≤ Usize.max / 8 := by simpa using hr3
+  replace hr1 : g.reads.val.length ≤ heapRoom := by simpa using hr1
+  replace hr2 : missing.val.length ≤ heapRoom := by simpa using hr2
+  replace hr3 : choices.pool.val.length ≤ heapRoom := by simpa using hr3
   obtain ⟨res, heap1, hst, hk1, hs⟩ := H.node lfs heap memo hre hk0 hME hnd
   have hat : NodeAt L lfs heap memo := ⟨hre, hk0, hME, hnd⟩
   simp only [H.cursor hat hcame, hst, bind_ok, Std.uncurry_apply_pair]
@@ -752,7 +744,7 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
           simp only [LoopEnv.K, kindOf, hS, hps, ↓reduceIte, hwsL]
         have hlenn : ¬ ws.length = 0 := hemp
         obtain ⟨⟨c2, m2⟩, hop, hpo⟩ := spec_imp_exists (after_open H.wit H.fixed H.branching
-          hk03 hlive3 hr3 hK hfresh (Lists.placeMono hx3 hq) hws (accAt_mono hx3 hacc1)
+          hk03 hlive3 hr3 hK hfresh (Lemma.Link.HeapSpec.heapExtends_place hx3 hq) hws (accAt_mono hx3 hacc1)
           (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) (k := k)
           fun m hm => .inr ⟨lfs, heap, heap1, memo, q, hat, hst, hx3, hm⟩)
         simp only [hlenn, decide_false, Bool.false_eq_true, ↓reduceIte, hop, bind_ok,
@@ -765,7 +757,7 @@ theorem search_loop1_spec {L : LoopEnv} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {t : eval.context.Tables} {r : eval.request.Request}
     {place : eval.outcome.Place} {mode : eval.query.astep.Mode} {reps : eval.query.astep.ReadReps}
     (H : LoopHyp L p a t r place mode reps)
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ Usize.max / 8)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)

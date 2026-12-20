@@ -290,20 +290,14 @@ theorem s1_combined {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨all, hall, hsr, hnd⟩ := s1_spec_exists (s1_all_sources hwf hroom os h)
   unfold eval.outcomes.combined
   simp only [hall, bind_ok]
-  exact s1_violation_of hwf hroom (alloc.vec.Vec.deref all) (by rw [s1_deref_val]; exact hsr)
-    (by rw [s1_deref_val]; exact hnd)
+  exact s1_violation_of hwf hroom (alloc.vec.Vec.deref all) (by rw [Lemma.Proofs.deref_val]; exact hsr)
+    (by rw [Lemma.Proofs.deref_val]; exact hnd)
 
 theorem s1_pure_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (henv : PureEnv ctx heap c) : heap.cells.val.length + 2 ≤ Usize.max := by
   have := henv.2.2.2.2.1
   have := this.slack
   omega
-
-theorem pure_combined : Pure.combined := by
-  intro ctx heap c os os' henv h
-  obtain ⟨r1, heap1, hr, hg, hrr⟩ := s1_spec_exists_pair
-    (s1_combined henv.2.2.1 (s1_pure_room henv) os h)
-  exact ⟨_, _, hr, hg.1, hg.2.1, hrr⟩
 
 theorem s1_vals_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {os : List eval.outcome.Outcome} {os' : List Outcome}
@@ -458,12 +452,6 @@ theorem s1_strict_values_heap {heap heap' : eval.heap.Heap} {os : Slice eval.out
     simp only [Bool.false_eq_true, ↓reduceIte] at h
     obtain ⟨⟨o, heap1⟩, -, h⟩ := s1_bind_ok_inv h
     cases o <;> simp at h
-
-theorem pure_strict : Pure.strict := by
-  intro ctx heap c os os' henv h
-  obtain ⟨r1, heap1, hr, hg, hrr⟩ :=
-    s1_spec_exists_pair (s1_strict henv.2.2.1 (s1_pure_room henv) os h)
-  exact ⟨_, _, hr, hg.1, hg.2.1, hrr⟩
 
 
 end Lemma.Link

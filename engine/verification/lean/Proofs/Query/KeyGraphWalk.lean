@@ -66,12 +66,6 @@ theorem walk_snoc_iff {x z : Nat} {w : Key} {s : Segment} :
   · rintro ⟨y, p, h, he, hs⟩
     exact .snoc h he hs
 
-theorem walk_take_succ {x z : Nat} {κ : Key} {i : Nat} (hi : i < κ.length) :
-    Walk g x (κ.take (i + 1)) z ↔
-      ∃ y p, Walk g x (κ.take i) y ∧ (y, p, z) ∈ g.edges ∧ p.Spells κ[i] := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some]
-  exact walk_snoc_iff
-
 end Walks
 
 end Lemma.Link.QueryGraph

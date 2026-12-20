@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimStepBasic
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! Helpers of the list rules of a place, followed from a source world into a target world: lists related element by element, the places of the elements
 of a list, the target memo of those places, strict operators under related operands, and the
@@ -18,16 +20,6 @@ open QuerySimStepBasic
 
 /-! ## Lists related element by element -/
 
-theorem forall₂_idx {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') : ∀ (k : Nat) x y, l[k]? = some x → l'[k]? = some y → R x y := by
-  induction h with
-  | nil => intro k x y hx; simp at hx
-  | cons hab _ ih =>
-    intro k x y hx hy
-    cases k with
-    | zero => simp at hx hy; subst hx; subst hy; exact hab
-    | succ k => exact ih k x y (by simpa using hx) (by simpa using hy)
-
 theorem forall₂_of_idx {α β : Type} {R : α → β → Prop} :
     ∀ {l : List α} {l' : List β}, l.length = l'.length →
       (∀ (k : Nat) x y, l[k]? = some x → l'[k]? = some y → R x y) → List.Forall₂ R l l'
@@ -38,28 +30,10 @@ theorem forall₂_of_idx {α β : Type} {R : α → β → Prop} :
     .cons (h 0 a b rfl rfl)
       (forall₂_of_idx (by simpa using hl) (fun k x y hx hy => h (k + 1) x y hx hy))
 
-theorem forall₂_append {α β : Type} {R : α → β → Prop} {a c : List α} {b d : List β}
-    (h₁ : List.Forall₂ R a b) (h₂ : List.Forall₂ R c d) : List.Forall₂ R (a ++ c) (b ++ d) :=
-  List.rel_append h₁ h₂
-
-theorem forall₂_get {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {k : Nat} {x : α} (hx : l[k]? = some x) :
-    ∃ y, l'[k]? = some y ∧ R x y := by
-  have hk : k < l'.length := by
-    rw [← h.length_eq]; exact (List.getElem?_eq_some_iff.mp hx).1
-  exact ⟨l'[k], List.getElem?_eq_getElem hk, forall₂_idx h k x _ hx (List.getElem?_eq_getElem hk)⟩
-
-theorem forall₂_get' {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {k : Nat} {y : β} (hy : l'[k]? = some y) :
-    ∃ x, l[k]? = some x ∧ R x y := by
-  have hk : k < l.length := by
-    rw [h.length_eq]; exact (List.getElem?_eq_some_iff.mp hy).1
-  exact ⟨l[k], List.getElem?_eq_getElem hk, forall₂_idx h k _ y (List.getElem?_eq_getElem hk) hy⟩
-
 /-- A list value of related thunks. -/
 theorem vrel_list {w : World} {ts ts' : List Thunk} (h : List.Forall₂ (TRel w) ts ts') :
     VRel w (.list ts) (.list ts') :=
-  .list h.length_eq (forall₂_idx h)
+  .list h.length_eq (Lemma.Ir.AbsStep.idx_of_f2 h)
 
 /-- The elements of related lists. -/
 theorem vrel_asList {w : World} {v v' : Value} {ts : List Thunk} (h : VRel w v v')
@@ -77,15 +51,6 @@ theorem mem_elementPlaces {op e : Expr} {Φ : Frame} {ts : List Thunk} {r : Plac
   simp only [elementPlaces, List.getElem?_mapIdx, Option.map_eq_some_iff] at hj
   obtain ⟨t, ht, rfl⟩ := hj
   exact ⟨j, t, ht, rfl⟩
-
-theorem extend_ne (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) : Φ.extend op t j ≠ Φ := by
-  intro h
-  have := congrArg (fun F : Frame => F.bound.length) h
-  simp [Frame.extend, Frame.bound] at this
-
-theorem extend_positions (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) :
-    (Φ.extend op t j).positions = j :: Φ.positions := by
-  simp [Frame.extend, Frame.positions, Frame.bound]
 
 /-- The places of the elements of related lists, index by index. -/
 def EpR (w : World) (op e : Expr) (Φ Ψ : Frame) (ts ts' : List Thunk) (p p' : Place) : Prop :=
@@ -105,7 +70,7 @@ theorem ep_forall₂ {w : World} {op e : Expr} {Φ Ψ : Frame} {ts ts' : List Th
   simp only [elementPlaces, List.getElem?_mapIdx, Option.map_eq_some_iff] at hp hp'
   obtain ⟨t, ht, rfl⟩ := hp
   obtain ⟨t', ht', rfl⟩ := hp'
-  exact ⟨k, t, t', ht, ht', forall₂_idx h k t t' ht ht', rfl, rfl⟩
+  exact ⟨k, t, t', ht, ht', Lemma.Ir.AbsStep.idx_of_f2 h k t t' ht ht', rfl, rfl⟩
 
 /-! ## The target memo of a list and the places of its elements -/
 
@@ -134,7 +99,7 @@ theorem emem_at {w : World} {Φ Ψ : Frame} {op e : Expr} {ts : List Thunk} {src
   have hne : (⟨Ψ.extend op t' (j + 1), e⟩ : Place) ≠ ⟨Ψ, l⟩ := by
     intro h
     exact extend_ne Ψ op t' (j + 1) (congrArg Place.frame h)
-  simp only [emem, hne, ite_false, extend_positions, Nat.add_sub_cancel, ht, Option.bind_some,
+  simp only [emem, hne, ite_false, Lemma.Ir.QueryOwner.extend_positions, Nat.add_sub_cancel, ht, Option.bind_some,
     hs, ite_true]
 
 /-- The target memo gives outcomes that the target places may have. -/
@@ -161,7 +126,7 @@ theorem emem_hr {w : World} {Φ Ψ : Frame} {op e : Expr} {ts ts' : List Thunk} 
     · have hne : (⟨Ψ.extend op t' (j + 1), e⟩ : Place) ≠ ⟨Ψ, l⟩ := by
         intro h
         exact extend_ne Ψ op t' (j + 1) (congrArg Place.frame h)
-      simp [emem, hne, extend_positions, ht, hs] at hx
+      simp [emem, hne, Lemma.Ir.QueryOwner.extend_positions, ht, hs] at hx
 
 /-! ## Reading related places -/
 
@@ -220,16 +185,6 @@ theorem jrel_val {w : World} {v : Value} {o' : Outcome} (h : JRel w (.val v) o')
     | val _ => simp [Outcome.sources] at hs
     | violation _ _ => simp [Outcome.IsVal] at hv
 
-theorem mapM_value_exists : ∀ {os : List Outcome}, os.all Outcome.IsVal = true →
-    ∃ vs, os.mapM Outcome.value? = some vs
-  | [], _ => ⟨[], rfl⟩
-  | o :: os, h => by
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := mapM_value_exists h.2
-    cases o with
-    | val v => exact ⟨v :: vs, by simp [List.mapM_cons, Outcome.value?, hvs]⟩
-    | violation _ _ => simp [Outcome.IsVal] at h
-
 theorem mapM_value_rel {w : World} : ∀ {os os' : List Outcome}, List.Forall₂ (JRel w) os os' →
     ∀ {vs vs'}, os.mapM Outcome.value? = some vs → os'.mapM Outcome.value? = some vs' →
       List.Forall₂ (VRel w) vs vs'
@@ -252,21 +207,6 @@ theorem mapM_value_rel {w : World} : ∀ {os os' : List Outcome}, List.Forall₂
         cases hy
         exact .cons hxy (mapM_value_rel hr hus hus')
 
-theorem mapM_value_val : ∀ {os : List Outcome} {vs : List Value},
-    os.mapM Outcome.value? = some vs → os = vs.map Outcome.val
-  | [], vs, h => by simp at h; subst h; rfl
-  | o :: os, vs, h => by
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.pure_def, Option.some.injEq] at h
-    obtain ⟨v, hv, us, hus, rfl⟩ := h
-    cases o with
-    | violation _ _ => simp [Outcome.value?] at hv
-    | val x =>
-      simp only [Outcome.value?, Option.some.injEq] at hv
-      subst hv
-      rw [mapM_value_val hus]
-      rfl
-
 /-- A strict operator under operands related by `JRel`: a related outcome when the operation on
 related values gives one; otherwise the target outcome has a `present` source, while every source
 operand is a value. -/
@@ -279,20 +219,20 @@ theorem strict_sim {w : World} {os os' : List Outcome} (hR : List.Forall₂ (JRe
   unfold strict at ho ⊢
   by_cases hv : os.all Outcome.IsVal = true
   · simp only [hv, ↓reduceIte] at ho
-    obtain ⟨vs, hvs⟩ := mapM_value_exists hv
+    obtain ⟨vs, hvs⟩ := Lemma.Ir.all_isVal hv
     rw [hvs, Option.bind_some] at ho
     by_cases hv' : os'.all Outcome.IsVal = true
     · simp only [hv', ↓reduceIte]
-      obtain ⟨vs', hvs'⟩ := mapM_value_exists hv'
+      obtain ⟨vs', hvs'⟩ := Lemma.Ir.all_isVal hv'
       rw [hvs', Option.bind_some]
       obtain ⟨o', ho', hor⟩ := hf vs vs' hvs (mapM_value_rel hR hvs hvs') ho
       exact ⟨o', ho', Or.inl hor⟩
     · simp only [hv', ↓reduceIte, Bool.false_eq_true]
-      obtain ⟨o', ho'⟩ := combined_isSome' hv'
+      obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hv'
       refine ⟨o', ho', Or.inr ⟨?_, vs, hvs, ho⟩⟩
       simp only [List.all_eq_true, not_forall] at hv'
       obtain ⟨x', hx', hxv⟩ := hv'
-      obtain ⟨x, hx, hj⟩ := forall₂_mem_right hR hx'
+      obtain ⟨x, hx, hj⟩ := Lemma.Ir.FFold.forall₂_right_mem hR hx'
       rcases hj with hj | ⟨hp, -⟩
       · have hxval : x.IsVal = true := List.all_eq_true.mp hv x hx
         cases hj with
@@ -304,18 +244,18 @@ theorem strict_sim {w : World} {os os' : List Outcome} (hR : List.Forall₂ (JRe
       intro hall
       simp only [List.all_eq_true, not_forall] at hv
       obtain ⟨x, hx, hxv⟩ := hv
-      obtain ⟨x', hx', hj⟩ := forall₂_mem_left hR hx
+      obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hR hx
       have := (jrel_isVal hj (by simpa using hxv)).1
       rw [List.all_eq_true.mp hall x' hx'] at this
       cases this
     simp only [hv', ↓reduceIte, Bool.false_eq_true]
-    obtain ⟨o', ho'⟩ := combined_isSome' hv'
+    obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hv'
     refine ⟨o', ho', Or.inl ?_⟩
-    obtain ⟨S, hS, rfl⟩ := combined_violation ho
-    obtain ⟨S', hS', rfl⟩ := combined_violation ho'
+    obtain ⟨S, hS, rfl⟩ := Lemma.Ir.FLogic.needed_cases ho
+    obtain ⟨S', hS', rfl⟩ := Lemma.Ir.FLogic.needed_cases ho'
     refine .violation fun hp => ?_
     obtain ⟨x, hx, hxp⟩ := (combined_hasPresent ho).mp hp
-    obtain ⟨x', hx', hj⟩ := forall₂_mem_left hR hx
+    obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hR hx
     have hxv : x.IsVal = false := by
       cases x with
       | val v => obtain ⟨s, hs, -⟩ := hxp; simp [Outcome.sources] at hs
@@ -413,10 +353,6 @@ theorem apply_congr (δ : Precision) (op : Op) {vs vs' : List Value}
   unfold Op.apply
   rw [h]
 
-theorem cause_not_present (op : Op) (vs : List Value) (c : Cause) :
-    c.requirement op vs ≠ .present := by
-  cases c <;> simp [Cause.requirement]
-
 theorem foldOut_sim {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) {Φ Ψ : Frame} {op : Op} :
     ∀ {vs vs' : List Value}, List.Forall₂ (VRel w) vs vs' → ∀ {acc acc' : Value},
       VRel w acc acc' → ∀ {o : Outcome}, foldOut c Φ op acc vs = some o →
@@ -438,7 +374,7 @@ theorem foldOut_sim {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) {Φ Ψ : Frame
       simp only [Option.some.injEq] at h
       subst h
       exact ⟨_, rfl, .violation fun hp =>
-        absurd hp (raise_not_present (cause_not_present _ _ _))⟩
+        absurd hp (raise_not_present (Lemma.Ir.Cause.requirement_ne_present _ _ _))⟩
     · cases h
 
 theorem sumOut_sim {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) {Φ Ψ : Frame} {ty : Elem}

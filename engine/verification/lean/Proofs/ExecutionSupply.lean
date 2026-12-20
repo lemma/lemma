@@ -132,7 +132,7 @@ theorem try_supply_spec {M : Type} (host : Storage M) (state : M)
     let history := prior ++ entries.events self.entries.len ++ slots.events key
     request.Request.try_supply host self state key value ⦃ r =>
       match r.1 with
-      | .Ok _ => Supplied self key value r.2.1 ∧ Passed m history ∧
+      | .Ok _ => Lemma.Bytes.Supplied self key value r.2.1 ∧ Passed m history ∧
         ∃ middle, Backed host state middle self.entries n entries.capacity ∧
           Backed host middle r.2.2 self.first (key.val+1) slots.capacity
       | .Err reason => r.2.1 = self ∧ ∀ rest,
@@ -186,7 +186,7 @@ theorem try_supply_completes {M : Type} (host : Storage M) (state : M)
     (input : InputFits m (prior ++ entries.events self.entries.len ++ slots.events key))
     (enough : Sufficient m (prior ++ entries.events self.entries.len ++ slots.events key)) :
     ∃ result next, request.Request.try_supply host self state key value = ok (.Ok (),result,next) ∧
-      Supplied self key value result := by
+      Lemma.Bytes.Supplied self key value result := by
   obtain ⟨⟨out,result,next⟩,call,post⟩ := Lemma.Proofs.spec_imp_exists
     (try_supply_spec host state self key value entries slots passed width entry slot)
   cases out with

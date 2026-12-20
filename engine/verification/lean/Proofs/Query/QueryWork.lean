@@ -159,7 +159,7 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
     rw [Machine.run_room_ok hctx hin.representable, bind_ok]
     refine post_branch (fun _ _ => ?_) (fun e hr => by cases hr)
-    refine post_bind (post_and (post_spec (world_new_spec (heap := heap1) (c := c) .Widening hctx hwf hin.small
+    refine post_bind (post_and (post_spec (Lemma.Link.QueryContract.world_new_proof (heap := heap1) (c := c) .Widening hctx hwf hin.small
       (fun h => by cases h))) (world_new_held .Widening)) ?_
     rintro W ⟨⟨hWc, hWk, hW⟩, hways, hglob, hprev, hkeys⟩
     have R : Rest C ctx ctx.program.exprs.nodes.val c S W heap1 [] :=

@@ -25,6 +25,27 @@ These definitions are kept in the namespace `Lemma.Proofs`, where the proofs of 
 
 @[expose] public section
 
+/-! ## The room of the machine
+
+The parts of the indices that the Rust leaves free, each once. The checks are in
+`core/eval/storage.rs`. -/
+
+/-- What a run holds before a step is within this (`storage::room`, `storage::keys_room`): the step
+adds less than the rest, so no index of it overflows. -/
+notation "heapRoom" => Aeneas.Std.Usize.max / 8
+
+/-- The items that one step goes through are within this (`storage::step_room`): the step adds several
+cells for each. -/
+notation "stepRoom" => Aeneas.Std.Usize.max / 64
+
+/-- The measures of a program are within this (`storage::measures_room`): the exponents of a
+dimension have up to 63 bits for each measure, with two dimensions in one vector. -/
+notation "measuresRoom" => Aeneas.Std.Usize.max / 128
+
+/-- The places that one step reads on the paths of a supplied value are within this: the two counts
+that `paths::reads_room` checks with `storage::step_room`, together. -/
+notation "pathsRoom" => Aeneas.Std.Usize.max / 16
+
 open Aeneas Aeneas.Std Result ControlFlow
 
 namespace Lemma.Proofs

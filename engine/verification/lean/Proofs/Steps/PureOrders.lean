@@ -13,12 +13,6 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem pure_scOf : Pure.scOf := by
-  intro ctx heap c v x _ hv
-  obtain ⟨r, hr, h⟩ := s1_spec_exists (kd_sc_of_spec heap v x _ hv)
-  refine ⟨r, hr, ?_⟩
-  cases r <;> cases hs : scOf x <;> simp_all [KdOptSc]
-
 /-- The number that `number_of` reads of a value: that of its scalar (`scOf`) when it is a number
 (`ratio` false) or a ratio (`ratio` true), none otherwise. -/
 def S1NumOf (ratio : Bool) : Option Sc → Option ℚ
@@ -729,11 +723,5 @@ theorem s1_op_cmp_spec (heap : eval.heap.Heap) (a b : Usize) (x y : Value)
   | list h hs ht => exact s1_op_cmp_list heap a b y nodes h hs ht hy
   | inst h hj => exact s1_op_cmp_inst heap a b y nodes h hj hy
   | keyed h hs hv hr => exact s1_op_cmp_keyed heap a b y nodes h hs hv hr hy
-
-theorem pure_opCmp : Pure.opCmp := by
-  intro ctx heap c a b x y _ hx hy
-  obtain ⟨r, hr, h⟩ := s1_spec_exists (s1_op_cmp_spec heap a b x y _ hx hy)
-  refine ⟨r, hr, ?_⟩
-  cases r <;> cases hs : opCmp x y <;> simp_all [KdOptOrd]
 
 end Lemma.Link

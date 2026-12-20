@@ -91,7 +91,7 @@ def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.r
 
 theorem measurePiece_proof : MeasurePiece := by
   intro dd P A rep hP hA i il hi out hout
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   have hprog : ProgramRep dd.program P := rep.1
   obtain ⟨hp, hn, hC⟩ := rep_parts hP
   have hlen : (alloc.vec.Vec.len dd.program.measures).val = P.measures.length := by
@@ -215,7 +215,7 @@ theorem measurePiece_proof : MeasurePiece := by
         unfold plan.measures.wide_within
         refine spec_mono hsp ?_
         intro r hr
-        simp only [deref_val] at hr
+        simp only [Lemma.Proofs.deref_val] at hr
         rw [hr, within_iff_dim hw1 hw2]
       obtain ⟨bw, hbw1, hbw⟩ := spec_imp_exists hww
       rw [hbe1]

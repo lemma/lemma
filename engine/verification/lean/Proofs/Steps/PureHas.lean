@@ -4,6 +4,7 @@ public import Proofs.Steps.ListsSrcFun
 public import Proofs.Steps.ListsWf
 public import Proofs.Table.Insert
 public import Proofs.Table.Slots
+public import Proofs.CommonRust
 
 /-! The loops of `engine/src/core/eval/outcomes.rs` that read lists of ids: `dedup` and the
 table of the ids it has kept (`S1Seen`), also of `all_sources`. -/
@@ -15,21 +16,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-/-- A specification of a computation says that it ends with a result that the post holds of. -/
-theorem s1_spec_exists {α : Type} {x : Result α} {p : α → Prop} (h : x ⦃ r => p r ⦄) :
-    ∃ r, x = ok r ∧ p r := by
-  cases x with
-  | ret v => exact ⟨v, rfl, by simpa using h⟩
-  | vis i k => exact ((spec_vis (p := fun r => p r) i k).mp h).elim
-  | div => simp at h
-
-theorem s1_spec_of_exists {α : Type} {x : Result α} {p : α → Prop} {r : α} (hx : x = ok r)
-    (hp : p r) : x ⦃ r => p r ⦄ := by
-  subst hx; simpa using hp
-
-theorem s1_deref_val {α : Type} (v : alloc.vec.Vec α) : v.deref.val = v.val := by
-  simp [alloc.vec.Vec.deref]
 
 /-- A new id is kept when it is not there. -/
 def S1Keep (acc : List Usize) (x : Usize) : List Usize := if x ∈ acc then acc else acc ++ [x]

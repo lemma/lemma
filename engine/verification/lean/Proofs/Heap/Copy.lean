@@ -1,5 +1,6 @@
 module
 public import Proofs.Heap.Index
+public import Proofs.CommonRust
 
 /-! The copies of `engine/src/core/eval/copies.rs` are the identity: `copy_ty t = ok t`, which `put_req`
 uses for the type of a `Shape` requirement. -/
@@ -63,29 +64,6 @@ theorem copy_part_ok (m : ir.syntax.Part) : eval.copies.copy_part m = ok m := by
 theorem copy_key_part_ok (m : ir.syntax.KeyPart) : eval.copies.copy_key_part m = ok m := by
   unfold eval.copies.copy_key_part
   cases m <;> simp [copy_part_ok]
-
-theorem copy_ids_loop_spec (a : Slice Usize) (copy : alloc.vec.Vec Usize) (i : Usize)
-    (hi : i.val ≤ a.val.length) (h : copy.val = a.val.take i.val) :
-    eval.copies.copy_ids_loop a copy i ⦃ r => r.val = a.val ⦄ := by
-  unfold eval.copies.copy_ids_loop eval.copies.copy_ids_loop.body
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => a.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ a.val.length ∧ q.1.val = a.val.take q.2.val)
-  · rintro ⟨c, j⟩ ⟨hj, hc⟩
-    simp only at hj hc ⊢
-    have hlen := Slice.len_val a
-    split_ifs with hlt
-    · have hlt' : j.val < a.val.length := by scalar_tac
-      step as ⟨x, hx⟩
-      step as ⟨c', hc'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hc', hc, hj', List.take_add_one, List.getElem?_eq_getElem hlt', hx]
-      simp
-    · simp only [spec_ok]
-      have : j.val = a.val.length := by scalar_tac
-      rw [hc, this]; simp
-  · exact ⟨hi, h⟩
 
 theorem copy_ids_ok (d : alloc.vec.Vec Usize) :
     eval.copies.copy_ids (alloc.vec.Vec.deref d) = ok d := by

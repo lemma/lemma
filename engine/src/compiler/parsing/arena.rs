@@ -342,7 +342,7 @@ mod tests {
         let specs = crate::compiler::parsing::parse(
             source,
             SourceType::Volatile,
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("fixture must parse")
         .into_flattened_specs();
@@ -365,7 +365,7 @@ mod tests {
                 let specs = crate::compiler::parsing::parse(
                     &source,
                     SourceType::Volatile,
-                    &ResourceLimits::default(),
+                    &ResourceLimits::representation(),
                 )
                 .unwrap_or_else(|error| panic!("{} must parse: {error}", path.display()))
                 .into_flattened_specs();

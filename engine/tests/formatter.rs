@@ -471,7 +471,7 @@ data fee: finance/units.money
 #[test]
 fn format_repo_block_preserves_repository_header_in_output() {
     let src = "repo pack\n\nspec a\ndata x: 1";
-    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let out = format_parse_result(&parsed);
     assert!(
         out.contains("repo pack"),
@@ -482,7 +482,7 @@ fn format_repo_block_preserves_repository_header_in_output() {
 #[test]
 fn format_two_repo_blocks_emit_two_headers() {
     let src = "repo p1\n\nspec a\ndata x: 1\n\nrepo p2\n\nspec b\ndata y: 2";
-    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let out = format_parse_result(&parsed);
     assert!(out.contains("repo p1") && out.contains("repo p2"), "{out}");
 }
@@ -490,9 +490,14 @@ fn format_two_repo_blocks_emit_two_headers() {
 #[test]
 fn format_repo_sections_idempotent_under_format_parse_result_roundtrip() {
     let src = "repo q\n\nspec z\ndata n: 7";
-    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let parsed = parse(src, SourceType::Volatile, &ResourceLimits::representation()).unwrap();
     let once = format_parse_result(&parsed);
-    let again = parse(&once, SourceType::Volatile, &ResourceLimits::default()).unwrap();
+    let again = parse(
+        &once,
+        SourceType::Volatile,
+        &ResourceLimits::representation(),
+    )
+    .unwrap();
     let twice = format_parse_result(&again);
     assert_eq!(
         once, twice,

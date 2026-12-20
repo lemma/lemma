@@ -51,7 +51,7 @@ theorem memo_frame_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | nil => simp at he
   | cons hr _ ih =>
     rcases List.mem_cons.mp he with rfl | he
-    · exact frame_lt hr.1.1
+    · exact Lemma.Link.FrameRep.lt hr.1.1
     · exact ih he
 
 theorem kd_make_frame_cases {nodes : List ir.program.Node} (heap : eval.heap.Heap) (inst : Usize)
@@ -83,20 +83,6 @@ theorem kd_member_place_cases {nodes : List ir.program.Node} (heap : eval.heap.H
   step with kd_make_frame_cases heap inst (some label) I (some l) hwf hlen hI hl as
     ⟨f, h1, hg, hf, hc⟩
   exact ⟨hg, ⟨hf, he⟩, hc⟩
-
-theorem kd_mapM_none {α β : Type} (f : α → Option β) :
-    ∀ (l : List α) (x : α), x ∈ l → f x = none → l.mapM f = none := by
-  intro l
-  induction l with
-  | nil => intro x hx; simp at hx
-  | cons a l ih =>
-    intro x hx hf
-    rcases List.mem_cons.mp hx with rfl | hx
-    · simp [List.mapM_cons, hf]
-    · simp only [List.mapM_cons]
-      cases ha : f a with
-      | none => simp
-      | some y => simp [ih x hx hf]
 
 /-- The place of the member at a position of the key of an instance: when the member is missing the
 rule fails; otherwise the place, and the heap grows by at most the frame, which it has already, and
@@ -143,7 +129,7 @@ theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx
       exact h1.2.1
     have hlen : m.val < rd.key.val.length := by rw [hkey.length_eq]; exact hm
     have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Std.Usize) rd.key m =
-        ok rd.key.val[m.val] := Lemma.Link.Lists.vec_index_ok _ _ _ (List.getElem?_eq_getElem hlen)
+        ok rd.key.val[m.val] := Lemma.Machine.scan_vec_index_ok _ _ _ (List.getElem?_eq_getElem hlen)
     rw [hidx]
     simp only [Std.bind_ok]
     obtain ⟨hh, hlabr⟩ := kd_forall₂_getElem hkey (j := m.val) hlen

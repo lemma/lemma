@@ -74,15 +74,15 @@ theorem needed_at_site (hs : Setup c A) (ht : TotalLaw c es) (he : e ∈ es)
       obtain ⟨_,bad,_⟩ := hs'
       cases bad
     rw [eq, Segment.eq_of_matches nonzero hs', match_site hsit ha
-      (reaches_concrete hs ht he (QueryFinitePattern.finP_pending_reaches pend)).2.2]
+      (reaches_concrete hs ht he (Lemma.Ir.Pending.reaches pend)).2.2]
   constructor
   · rintro ⟨Φ,l,pend,hb,matchKey,missing,_⟩
     exact ⟨Φ,l,pend,hb,here pend matchKey,missing⟩
   · rintro ⟨Φ,l,pend,hb,eq,missing⟩
     have matchKey : Key.Matches (Φ.keyOf l) (p ++ [.label r]) := by
       rw [eq]
-      exact Key.matches_self (by simpa using NeededSited.site_no_zero hsit)
+      exact Lemma.Ir.QueryFinitePattern.finP_matches_self (by simpa using NeededSited.site_no_zero hsit)
     exact ⟨Φ,l,pend,hb,matchKey,missing,NeededSited.reached_rowsSited hs ht he
-      (QueryFinitePattern.finP_pending_reaches pend) l matchKey⟩
+      (Lemma.Ir.Pending.reaches pend) l matchKey⟩
 
 end Lemma.Ir

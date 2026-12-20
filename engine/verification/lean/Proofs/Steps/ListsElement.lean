@@ -184,7 +184,7 @@ theorem as_list_prefix_loop_spec {nodes : List ir.program.Node} (heap0 : eval.he
     · have hjn : j.val < n.val := by scalar_tac
       have hjc : j.val < count.val := by scalar_tac
       have hjts : j.val < ts.length := by omega
-      have hxp : ValueRep nodes hp value.val x := repMono hgp.1 hx
+      have hxp : ValueRep nodes hp value.val x := Lemma.Link.HeapSpec.heapExtends_value hgp.1 hx
       have hl1 : hp.cells.val.length + 2 < Usize.max := by have := hgp.2.2.1; omega
       step with element_spec hp value j x ts hgp.2.1 hl1 hxp hts hjts as ⟨i1, h1, hg1, ht1⟩
       have hl3 : c.val.length < Usize.max := by
@@ -198,8 +198,8 @@ theorem as_list_prefix_loop_spec {nodes : List ir.program.Node} (heap0 : eval.he
         have := (hgp.trans hg1).mono (k := 2 * j.val + 2) (l := 2 * j'.val) (by omega)
         exact this
       refine ⟨by omega, hg3, ?_, by omega⟩
-      have hmono := thunksMono (h' := h1) hg1.1 hc
-      have hs := forall₂_snoc hmono ht1
+      have hmono := Lemma.Link.HeapSpec.heapExtends_thunks (h' := h1) hg1.1 hc
+      have hs := Lemma.Ir.AbsStep.f2_append_one hmono ht1
       have hids : ids c' = ids c ++ [i1.val] := by simp [ids, hc']
       rw [hids, hj', List.take_add_one, List.getElem?_eq_getElem hjts]
       simpa using hs
@@ -268,7 +268,7 @@ theorem pushBody_loop_spec {α : Type} (rt : alloc.vec.Vec α) (pre : List α) (
     simp only [alloc.vec.Vec.len]
     split_ifs with hlt
     · have hlt' : j.val < rt.val.length := by simpa using hlt
-      rw [vec_index_ok rt j _ (List.getElem?_eq_getElem hlt')]
+      rw [Lemma.Machine.scan_vec_index_ok rt j _ (List.getElem?_eq_getElem hlt')]
       simp only [Std.bind_ok]
       have hl : c.val.length < Usize.max := by
         rw [hc]; simp only [List.length_append, List.length_take]; omega

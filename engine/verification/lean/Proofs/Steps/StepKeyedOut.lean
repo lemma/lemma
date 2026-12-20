@@ -5,7 +5,7 @@ public import Proofs.Steps.StepKeyedElement
 
 /-! `keyed_rows` and `keyed_out` with the cells that they add counted by the distinct
 sources that they raise: one for the subject and one for each source (a requirement that is raised
-twice makes one source). The weaker count by requirements (`KdRowsGrowth`) does not give the growth
+twice makes one source). The weaker count by requirements does not give the growth
 of the rule of a place (`StepAt`), which counts the distinct places read. -/
 
 @[expose] public section
@@ -34,8 +34,8 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (hrows : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rl)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
-    (hl30 : rows.val.length ≤ Usize.max / 64) (hvl : vs.val.length ≤ Usize.max / 8)
-    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ Usize.max / 8)
+    (hl30 : rows.val.length ≤ stepRoom) (hvl : vs.val.length ≤ heapRoom)
+    (hparts : (rl.flatMap (·.2)).length ≤ Usize.max) (hp51 : (rl.flatMap (·.2)).length ≤ heapRoom)
     (hroom : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max)
     (hreqcap : (KdReqs index rl).length < Usize.max)
     (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -43,7 +43,7 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
       Grew ctx.program.exprs.nodes.val heap r.2 (Kd2Growth c Φ index rl) ∧
         OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (KdRows c Φ index rl) ⦄ := by
   unfold eval.keyed.keyed_rows
-  have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := s1_deref_val _
+  have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := deref_val _
   have hrows' : RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val))
       (alloc.vec.Vec.deref rows).val rl := by
     rw [hd1]; exact hrows
@@ -85,7 +85,7 @@ theorem kd2_keyed_rows_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (hea
         Grew ctx.program.exprs.nodes.val heap r.2 (Kd2Growth c Φ index rl) ∧
           OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (KdRows c Φ index rl) ⦄ := by
     intro reqs hreqs hcond
-    have hd : (alloc.vec.Vec.deref reqs).val = reqs.val := s1_deref_val _
+    have hd : (alloc.vec.Vec.deref reqs).val = reqs.val := deref_val _
     have hreqs' : List.Forall₂ (Lists.RequirementRep ctx.program.exprs.nodes.val heap)
         (alloc.vec.Vec.deref reqs).val (KdReqs index rl) := by rw [hd]; exact hreqs
     have hlr : reqs.val.length = (KdReqs index rl).length := hreqs.length_eq
@@ -185,8 +185,8 @@ theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap
     (c : Ctx) (frame : Usize) (Φ : Frame) (index : Bool) (vs : Slice Usize) (xs : List Value)
     (hpe : PureEnvR ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hx51 : xs.length ≤ Usize.max / 8)
-    (hrl : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ Usize.max / 64)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) (hx51 : xs.length ≤ heapRoom)
+    (hrl : ∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ stepRoom)
     (hcap : ∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max)
     (hroom : heap.cells.val.length + Kd2OutGrowth c Φ index xs + 1 < Usize.max)
     (hlast : ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
@@ -215,7 +215,7 @@ theorem kd2_keyed_out_spec (hraise : KdRaiseAllR) (ctx : eval.context.Ctx) (heap
       simp only [Option.bind_some]
       have hpl := kd_pr_length c.prog xs.length xs rl le_rfl hpr
       have hrlen : rows.val.length = rl.length := kd_rowsRep_length ho.1
-      have hrl30 : rl.length ≤ Usize.max / 64 := hrl rl hpr
+      have hrl30 : rl.length ≤ stepRoom := hrl rl hpr
       have hfl : (rl.flatMap (·.2)).length ≤ xs.length := by
         rw [← hpl]; exact kd_flat_le_sum rl
       have hroom' : heap.cells.val.length + Kd2Growth c Φ index rl + 1 < Usize.max := by

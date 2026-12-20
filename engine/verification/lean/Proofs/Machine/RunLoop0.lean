@@ -78,7 +78,7 @@ theorem run_roots_spec (named : NamedModel) {ctx : eval.context.Ctx}
         simp only [List.get_eq_getElem] at h1
         obtain ⟨_, h3⟩ := List.getElem?_eq_some_iff.mp hπ
         rw [← h3]
-        exact placeMono hext h1
+        exact Lemma.Link.HeapSpec.heapExtends_place hext h1
       have hπE := hrootsE π (List.mem_of_getElem? hπ)
       have hesE := entries_le hE henv.2.2.2.2.2.2.1 hsub
       have hSes := supSum_le_of_ref henv.2.2.2.2.2.2.1 hsub valid.values

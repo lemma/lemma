@@ -349,7 +349,7 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
   simp only [bind_ok]
   have hbig := usize_big
   have hroom3 : 2 * heap3.cells.val.length + 2 ≤ Usize.max := by
-    have : heap3.cells.val.length ≤ Usize.max / 8 := by simpa using hr0
+    have : heap3.cells.val.length ≤ heapRoom := by simpa using hr0
     omega
   have hw3 : ∀ σ ∈ ρs, Wait ms1 ps2 σ → AtRow σ := fun σ h h' =>
     hw σ (hneeds σ (hmn σ h)) ((hs3.wait T σ).mp h')
@@ -436,7 +436,7 @@ theorem project_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δ
 /-- **`Musts::form_set`**: the rule of the form of a place. -/
 theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
-    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :
@@ -734,7 +734,7 @@ theorem form_set_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRus
         have : u.val < positions.val.length := by rw [hk.1]; omega
         scalar_tac
       simp only [hlt, ↓reduceIte]
-      obtain ⟨i2, pk, hi2, hpk, hi2r⟩ := forall₂_getElem?_both hpos (i := u.val) (by rw [hk.1]; omega)
+      obtain ⟨i2, pk, hi2, hpk, hi2r⟩ := Lemma.Link.ga_f2_get hpos (i := u.val) (by rw [hk.1]; omega)
       rw [hk.1] at hi2 hpk
       rw [show (alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) positions u) =
         ok i2 from vec_index_ok (by rw [hk.1]; exact hi2), bind_ok]
@@ -915,7 +915,7 @@ def CPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
 /-- **`Musts::compute`**: the rule of a place. -/
 theorem compute_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
-    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (T : St Z nodes c dp S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : InG Z π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :

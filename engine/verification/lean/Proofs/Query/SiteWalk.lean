@@ -5,9 +5,13 @@ public import Proofs.Query.RustWorldGlobalLeads
 public import Proofs.Steps.GivenContext
 public import Proofs.ApplicationFirst
 public import Proofs.Sites.U9SiteDefs
-public import Proofs.Plan.TypesBuiltin
+import all Aeneas.Std.Core.Core
+public import Aeneas.Std.Primitives
+public import Proofs.Plan.MeasuresBuiltin
 public import Proofs.Machine.PlaceRoom
 import all Aeneas.Data.List.List
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! `graph::site_walk` of `engine/src/core/eval/query/graph.rs` on a builder that stands for a
 trie. The facts of the program it needs (`siteEdge_lt`, `memBefore_le_members`), the parts it calls
@@ -98,16 +102,6 @@ theorem memberKeys_nodup : ∀ (Ds : List Definition) (i : Nat),
       simp only [Prod.mk.injEq] at hk
       omega
 
-theorem forall₂_mem_right {α β : Type} {R : α → β → Prop} {l₁ : List α} {l₂ : List β}
-    (h : List.Forall₂ R l₁ l₂) {b : β} (hb : b ∈ l₂) : ∃ a ∈ l₁, R a b := by
-  induction h with
-  | nil => cases hb
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp hb with rfl | hb
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨a, ha, h⟩ := ih hb
-      exact ⟨a, List.mem_cons_of_mem _ ha, h⟩
-
 /-- **The members of a program are at most the entries of the table of members** when the labels
 of the members of each definition are distinct. -/
 theorem memBefore_le_members {ctx : eval.context.Ctx} {P : Program}
@@ -138,7 +132,7 @@ theorem memBefore_le_members {ctx : eval.context.Ctx} {P : Program}
         | none => rw [h2] at h1; exact absurd h1 (by simp)
         | some rD => rw [h2] at h1; exact ⟨rD, rfl, h1⟩
       rw [hrD]
-      obtain ⟨rm, hrm, hmr⟩ := forall₂_mem_right hrep.1 hm
+      obtain ⟨rm, hrm, hmr⟩ := Lemma.Ir.FFold.forall₂_right_mem hrep.1 hm
       simp only [Option.bind_some, ne_eq, Option.isNone_iff_eq_none.symm, Bool.not_eq_true,
         Option.isNone_eq_false_iff]
       rw [List.findIdx?_isSome, List.any_eq_true]
@@ -150,10 +144,6 @@ theorem memBefore_le_members {ctx : eval.context.Ctx} {P : Program}
   simpa using this
 
 /-! ## `has_fallback` -/
-
-theorem exprRep_node {nodes : List ir.program.Node} {i : Nat} {x : Expr}
-    (he : ExprRep nodes i x) : ∃ n, nodes[i]? = some n := by
-  cases he <;> exact ⟨_, by assumption⟩
 
 /-- The expression of a node is a `given` of `l` with a fallback exactly when the node is one. -/
 theorem expr_given_iff {nodes : List ir.program.Node} {i : Nat} {x : Expr}
@@ -213,7 +203,7 @@ theorem has_fallback_spec {ctx : eval.context.Ctx} {P : Program}
           exact ⟨e, he'⟩
       refine spec_mono (P₀ := fun b => (b = true ↔ ∃ e, md.expr = .given l.val (some e))) ?_
         (fun b hb => hiff b hb)
-      obtain ⟨n, hn⟩ := exprRep_node he
+      obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node he
       have hg := expr_given_iff he hn l
       dsimp only
       rw [vec_index_ok hn, bind_ok]
@@ -891,8 +881,8 @@ theorem walk_loop_spec {ctx : eval.context.Ctx} {P : Program}
     {ws w : eval.query.graph.SiteWalk} {bs b : eval.query.graph.GraphBuilder} {d x : Usize}
     {v : alloc.vec.Vec (eval.heap.Seg × Usize)} (hv : E.val[d.val]? = some v)
     (hd : NodeOf r (AtR ws.at) d.val x.val)
-    (hroom : bs.nodes.val ≤ Usize.max / 8 ∧ bs.edges.val.length ≤ Usize.max / 8 ∧
-      bs.pats.val.length ≤ Usize.max / 8)
+    (hroom : bs.nodes.val ≤ heapRoom ∧ bs.edges.val.length ≤ heapRoom ∧
+      bs.pats.val.length ≤ heapRoom)
     (j : Usize) (h : LInv E L ends r sel b0 v d.val x.val ws bs w b j.val) :
     eval.query.graph.SiteWalk.walk_loop w ctx.program ctx.annotations ctx.tables ctx.request b d x
       j ⦃ q => LInv E L ends r sel b0 v d.val x.val ws bs (ofParts q) q.2.2.2.2.2.2 v.val.length ⦄ := by
@@ -1136,8 +1126,8 @@ theorem walk_spec {ctx : eval.context.Ctx} {P : Program}
     (hL : L.val.length = E.val.length) (h0 : 0 < b0.nodes.val) (hr : r < E.val.length)
     {w : eval.query.graph.SiteWalk} {b : eval.query.graph.GraphBuilder}
     (h : WInv E L ends r sel b0 w b) {d x : Usize} (hd : NodeOf r (AtR w.at) d.val x.val)
-    (hroom : b.nodes.val ≤ Usize.max / 8 ∧ b.edges.val.length ≤ Usize.max / 8 ∧
-      b.pats.val.length ≤ Usize.max / 8) :
+    (hroom : b.nodes.val ≤ heapRoom ∧ b.edges.val.length ≤ heapRoom ∧
+      b.pats.val.length ≤ heapRoom) :
     eval.query.graph.SiteWalk.walk w ctx b d x ⦃ q =>
       WInv E L ends r sel b0 q.1 q.2 ∧ Grows r w q.1 b q.2 ∧
       DoneE sel (EdR E) (LdR L) (AtR q.1.at) (AfR q.1.after) (EnR q.2)
@@ -1193,9 +1183,9 @@ def Cover (E : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize))) (L : allo
 
 /-- The size of a builder after a step of the walk that found room. -/
 def Bounded (b : eval.query.graph.GraphBuilder) : Prop :=
-  b.nodes.val ≤ Usize.max / 8 + 3 * (Usize.max / 32) ∧
-  b.edges.val.length ≤ Usize.max / 8 + 3 * (Usize.max / 32) ∧
-  b.pats.val.length ≤ Usize.max / 8 + 3 * (Usize.max / 32)
+  b.nodes.val ≤ heapRoom + 3 * (Usize.max / 32) ∧
+  b.edges.val.length ≤ heapRoom + 3 * (Usize.max / 32) ∧
+  b.pats.val.length ≤ heapRoom + 3 * (Usize.max / 32)
 
 /-- What a builder grew by since the walk `w0` is paid by the nodes of the stack that were walked: each
 of them has at most `en` site edges, and each gives at most 3 nodes, 3 edges and 3 parts. -/
@@ -1297,7 +1287,7 @@ theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
       ⦃ q => match q.1 with
         | .Ok _ => WInv E L ends r sel b0 (ofRun q) q.2.2.2.2.2.2.2 ∧ (ofRun q).stack.val = [] ∧
             Cover E L sel r (ofRun q) q.2.2.2.2.2.2.2 ∧ (Bounded q.2.2.2.2.2.2.2 ∨ q.2.2.2.2.2.2.2 = b)
-        | .Err s => s = .Index ∧ Usize.max / 8 <
+        | .Err s => s = .Index ∧ heapRoom <
             max b.nodes.val (max b.edges.val.length b.pats.val.length) + 3 * en * (E.val.length + 1) ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   unfold eval.query.graph.SiteWalk.run_loop
@@ -1342,7 +1332,7 @@ theorem run_loop_spec {ctx : eval.context.Ctx} {P : Program}
             simp only [uncurry]
             obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
               (alloc.vec.Vec.resize_spec (BuiltinClone (Usize × Usize)) w'.stack i (0#usize, 0#usize)
-                (Tt_builtin_clone _ _))
+                (meas_builtin_clone _ _))
             rw [hst1, bind_ok]
             have hst1v' : st1.val = w'.stack.val.take (w'.stack.val.length - 1) := by
               rw [hst1v, hiv']
@@ -1405,7 +1395,7 @@ theorem run_spec {ctx : eval.context.Ctx} {P : Program}
     eval.query.graph.SiteWalk.run w ctx b ⦃ q => match q.1 with
         | .Ok _ => WInv E L ends r sel b0 q.2.1 q.2.2 ∧ q.2.1.stack.val = [] ∧
             Cover E L sel r q.2.1 q.2.2 ∧ (Bounded q.2.2 ∨ q.2.2 = b)
-        | .Err s => s = .Index ∧ Usize.max / 8 <
+        | .Err s => s = .Index ∧ heapRoom <
             max b.nodes.val (max b.edges.val.length b.pats.val.length) + 3 * en * (E.val.length + 1) ⦄ := by
   unfold eval.query.graph.SiteWalk.run
   refine spec_bind (run_loop_spec hp hT hsel hen hE hL h0 hr h hc) ?_

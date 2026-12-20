@@ -25,19 +25,6 @@ variable {nodes : List ir.program.Node} {c : Ctx} {R E : Place → ARec} {id : U
 
 /-! ## The index of the walks -/
 
-theorem ixRep_fun {ix : eval.paths.PathIndex} {a b : List Usize} (ha : IxRep ix a)
-    (hb : IxRep ix b) : a = b := by
-  unfold IxRep at ha hb
-  split at ha
-  · rename_i h
-    rw [h] at hb
-    exact ha.trans hb.symm
-  · rename_i t h
-    rw [h] at hb
-    have e := ha.2.1.symm.trans hb.2.1
-    have := congrArg (List.map fun k : Usize × Usize × Usize => k.1) e
-    simpa [List.map_map, Function.comp_def] using this
-
 /-- The walks of a rule. -/
 theorem At.walks (A : At nodes c (wide c) R E id.val π pi W heap ps) :
     ∃ wps, WalksRep nodes heap ps W.ways (c.widening c.ann) W.walk_index W.walks.val wps := by
@@ -54,7 +41,7 @@ theorem At.walks_same {W' : eval.query.world.World} {heap' : eval.heap.Heap} {ps
   obtain ⟨wps', h'⟩ := A.walks
   have := h'.1
   rw [hsame.1] at this
-  rw [ixRep_fun h this]
+  rw [Lemma.Machine.IxRep.unique h this]
   exact h'
 
 /-- Every path with a walk is a cell of the heap, so there is room for the walks. -/
@@ -128,7 +115,7 @@ theorem wayRep_mono {heap heap' : eval.heap.Heap} (he : HeapExtends heap heap') 
     WayRep heap' K above :=
   ⟨h.1, fun i st hi => by
     obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h.2 i st hi
-    exact ⟨heapExtends_path he h1, heapExtends_path he h2, he.cell h3, h4, h5, h6⟩⟩
+    exact ⟨Lemma.Link.HeapSpec.pathRep_mono he h1, Lemma.Link.HeapSpec.pathRep_mono he h2, he.cell h3, h4, h5, h6⟩⟩
 
 theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
     (hnl : ¬ LeafW (c.widening c.ann) π) {K : Key} (hT : ∀ n, RowsTyped c (K.take n))
@@ -212,7 +199,7 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
     have hfit1 : Fit heap1 5 := by simpa using hfit0.grew hg1
     have HW1 := A1.walks_same hsame hix
     have hlen := walks_length HW1
-    have hlen' : heap1.cells.val.length ≤ Usize.max / 8 + 5 := hfit1
+    have hlen' : heap1.cells.val.length ≤ heapRoom + 5 := hfit1
     have hnew : p2 ∉ wps := hnot n _ (by omega) hst
     refine spec_bind (ix_insert HW1.1 p2 (alloc.vec.Vec.len W1.walks) hnew (by omega)
       (by simpa using HW1.2.1)) ?_
@@ -223,7 +210,7 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
     refine spec_bind (alloc.vec.Vec.push_spec W1.walks wk1 (by omega)) ?_
     intro v hv
     rw [spec_ok]
-    have h1' := heapExtends_path hg1.1 h1
+    have h1' := Lemma.Link.HeapSpec.pathRep_mono hg1.1 h1
     have HW2 := walks_push HW1 hix' h1' hwk1 (fun o s' hc => by
       rw [hg1.1.cell h3] at hc
       cases hc
@@ -302,7 +289,7 @@ theorem walk_spec (hS : Setup c c.ann) (hrep : c.Representable)
       dsimp only
       rw [hv]
       have hz := A.known.core.wayZero
-      refine walks_push HW1 hix' (heapExtends_path hext h0)
+      refine walks_push HW1 hix' (Lemma.Link.HeapSpec.pathRep_mono hext h0)
         ⟨Or.inr ⟨_, _, [], rfl, .root, hroot, hz.congr (by simp)⟩,
           hz.congr fun σ => ⟨False.elim, Walk.listsOnWay_nil⟩⟩ fun o s hc => ?_
       have h00 : heap1.cells.val[(0#usize).val]? = some .PathEnd := hext.cell A.known.wf.1
@@ -314,7 +301,7 @@ theorem walk_spec (hS : Setup c c.ann) (hrep : c.Representable)
     simp only [uncurry]
     obtain ⟨M1, A1⟩ := A.grew hg
     obtain ⟨M2, A2⟩ := A1.with_walks HW'
-    refine spec_bind (known_above_spec hg.2.1 HW'.1 h0 path K (heapExtends_path hg.1 hpath)) ?_
+    refine spec_bind (known_above_spec hg.2.1 HW'.1 h0 path K (Lemma.Link.HeapSpec.pathRep_mono hg.1 hpath)) ?_
     rintro ⟨k, steps⟩ ⟨hway, hnot, p0, hp0, hpr, -⟩
     dsimp only at hway hnot hp0 hpr ⊢
     have hkl : k.val < v.val.length := by

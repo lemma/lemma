@@ -5,6 +5,7 @@ public import Mathlib.LinearAlgebra.Pi
 public import Mathlib.Algebra.BigOperators.Fin
 public import Specification.Ir.Query
 public import Specification.Ir.Hnf
+public import Proofs.Common
 
 /-! The Hermite normal form of integer vectors and the membership of a vector in their integer
 span (`engine/src/core/eval/query/hnf.rs`, `hnf`, `member`): what the model of `Specification/Ir/Hnf.lean`
@@ -53,10 +54,6 @@ theorem rowSet_nil (n : Nat) : rowSet n [] = ∅ := by
 theorem rowSet_cons (n : Nat) (r : List Int) (L : List (List Int)) :
     rowSet n (r :: L) = insert (vec n r) (rowSet n L) := by
   ext v; simp [rowSet, eq_comm]
-
-theorem rowSet_append (n : Nat) (L M : List (List Int)) :
-    rowSet n (L ++ M) = rowSet n L ∪ rowSet n M := by
-  ext v; simp [rowSet, or_and_right, exists_or]
 
 theorem range_get_eq_rowSet (n : Nat) (L : List (List Int)) :
     Set.range (fun i : Fin L.length => vec n L[i]) = rowSet n L := by
@@ -515,10 +512,6 @@ theorem vec_axes (axes : List Nat) (v : Dimension) :
 def Nameable (c : Ctx) (d l : Nat) (p : Key) (m u : Nat) : Prop :=
   ∃ dd e, c.evidence.site p = some dd ∧ (c.prog.definitions[dd]?).bind (·.size m u) = some e ∧
     c.evidence.unit dd m u < c.evidence.member d l
-
-theorem fits_one : Fits 1 := by
-  have h : 1 < 2 ^ bits := Nat.one_lt_two_pow (by simp [bits])
-  exact ⟨by simpa using h, by simpa using h⟩
 
 /-- The shaped amounts of `Ctx.Consults`: an amount of the dimension `dim` that has the shape of
 the member `l` of the definition `d` and names a row of the list at `κ` exists iff `dim` is in

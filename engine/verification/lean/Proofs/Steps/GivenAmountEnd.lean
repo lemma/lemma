@@ -157,14 +157,14 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
     have hnlen : (Slice.len A.fs).val = A.fl.length := by
       rw [Slice.len_val]
       exact hOk.len_eq
-    obtain ⟨v, hv, hvval⟩ := gv_spec_ok (ga_measure_exponents A.fs)
+    obtain ⟨v, hv, hvval⟩ := s1_spec_exists (gs_measure_exponents A.fs)
     rw [hv]
     simp only [bind_ok]
     have hfd : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
         NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) (alloc.vec.Vec.deref v).val A.fl := by
       have := ga_fd_rep hOk.hF
       simpa [alloc.vec.Vec.deref, hvval] using this
-    obtain ⟨dimension, hdim, hdr⟩ := gv_spec_ok
+    obtain ⟨dimension, hdim, hdr⟩ := s1_spec_exists
       (ga_factors_narrow H.factorsDim (alloc.vec.Vec.deref v) A.fl hE2 hfd (AmOk.fits A hOk))
     rw [hdim]
     simp only [bind_ok]
@@ -173,14 +173,14 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
       simpa [ids, alloc.vec.Vec.deref] using this
     have hcl : (Slice.len A.fs).val ≤ (alloc.vec.Vec.deref vs).val.length := by
       omega
-    obtain ⟨sv, hsv, hsvval⟩ := gv_spec_ok (ga_copy_tail (alloc.vec.Vec.deref vs) (Slice.len A.fs) hcl)
+    obtain ⟨sv, hsv, hsvval⟩ := s1_spec_exists (ga_copy_tail (alloc.vec.Vec.deref vs) (Slice.len A.fs) hcl)
     rw [hsv]
     simp only [bind_ok]
     have hvals : ValuesRep A.nodes heap2 (alloc.vec.Vec.deref sv) (xs.drop A.fl.length) := by
       have h1 := List.forall₂_drop A.fl.length hvrep
       have h2 : (alloc.vec.Vec.deref sv).val.map (fun z => z.val) =
           (ids vs).drop A.fl.length := by
-        rw [s1_deref_val, hsvval, hnlen, s1_deref_val]
+        rw [Lemma.Proofs.deref_val, hsvval, hnlen, Lemma.Proofs.deref_val]
         simp [ids, List.map_drop]
       unfold ValuesRep
       rw [h2]
@@ -188,9 +188,9 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
     have hframe : FrameRep A.nodes heap2 A.s.frame.val A.Φ :=
       ga_frameRep_ext hext hOk.hS.1
     have hexps' : (alloc.vec.Vec.deref exps).val.map (fun z => z.val) = A.exps := by
-      rw [s1_deref_val]; exact hexps
+      rw [Lemma.Proofs.deref_val]; exact hexps
     have hdr' : DimListRep (alloc.vec.Vec.deref dimension).val (A.c.prog.factorsDim A.fl) := by
-      rw [s1_deref_val]; exact hdr
+      rw [Lemma.Proofs.deref_val]; exact hdr
     obtain ⟨out, heap3, hso, hext3, hlen3, hcs3, hwf3, hor⟩ := H.supplied A.ctx heap2 A.c A.s.frame A.Φ
       A.n A.nq (alloc.vec.Vec.deref exps) (alloc.vec.Vec.deref dimension)
       (alloc.vec.Vec.deref sv) (xs.drop A.fl.length) A.exps (A.c.prog.factorsDim A.fl) hpure hframe

@@ -255,7 +255,7 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     eval.query.world.World.known_paths W heap rv ⦃ r =>
       (match r.1 with
         | .Ok kn => Machine.KnownNamed c heap kn RV
-        | .Err s => s = .Index ∧ Usize.max / 64 < RV.cost) ∧
+        | .Err s => s = .Index ∧ stepRoom < RV.cost) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have E := pEnv_of hwf (worldRep_ctx hW) hW.wfCtx hS
   obtain ⟨pps, I⟩ := worldRep_pathsInv hW
@@ -264,7 +264,7 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   rintro (u | s) hr
   swap
   · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      QueryHnf.res_err, spec_ok]
+      Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨hr, W.paths, rfl, hW⟩
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
@@ -280,7 +280,7 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   have hids := Machine.amountIds_flat ham
   rw [hys] at hids
   refine ⟨B1.named fun k hk => ?_, p, rfl, worldRep_paths hW ⟨ps', hI'⟩⟩
-  obtain ⟨q, hq, hp⟩ := Lists.lc_forall₂_mem_right hids hk
+  obtain ⟨q, hq, hp⟩ := Lemma.Ir.FFold.forall₂_right_mem hids hk
   exact ⟨q, hin q hq, hp⟩
 
 /-- What a rule of the machine reads of the context (`StepEnvCore`), with the empty memo, of a
@@ -307,7 +307,7 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     eval.query.world.World.shape W heap frame l rv ⦃ r =>
       (match r.1 with
         | .Ok b => (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV)
-        | .Err s => s = .Index ∧ Usize.max / 64 < RV.cost) ∧
+        | .Err s => s = .Index ∧ stepRoom < RV.cost) ∧
       ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   obtain ⟨memo, hE⟩ := stepEnvCore_world hW hS hin hδ
   unfold eval.query.world.World.shape
@@ -318,7 +318,7 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   simp only [uncurry]
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, QueryHnf.res_err, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨hr, p1, rfl, hW1⟩
   | Ok kn =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]

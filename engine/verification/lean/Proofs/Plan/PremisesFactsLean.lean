@@ -28,8 +28,8 @@ theorem PremInv_closed {rp : ir.program.Program} {P : Program} {A : Annotations}
   have hty : m.ty = .list (.inst {target}) ∨ m.ty = .list (.row target) :=
     (PremRowsOf_rep a3.2.1 target).mp hrows'
   -- the target definition and member
-  obtain ⟨E, hE, hEr⟩ := PremForall₂_getElem?' hP.1 target rd h1
-  obtain ⟨mm, hmm, hmmr⟩ := PremForall₂_getElem?' hEr.1 t rm h2
+  obtain ⟨E, hE, hEr⟩ := Tt_F2_get' hP.1 target rd h1
+  obtain ⟨mm, hmm, hmmr⟩ := Tt_F2_get' hEr.1 t rm h2
   have hgiven : mm.expr.IsGiven := by
     rw [← PremGiven_of_rep hmmr.2.2.2]; exact ⟨u, f, h3⟩
   refine ⟨E, mm, hE, hmm, hgiven, ?_⟩
@@ -68,7 +68,7 @@ theorem PremDirect_lean {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     rcases hdir with hr | ⟨k, a, ls, ha, hl, hap, hn⟩
     · exact Or.inl (by omega)
     · right
-      obtain ⟨x, hx, hxr⟩ := PremForall₂_getElem?' happs k a ha
+      obtain ⟨x, hx, hxr⟩ := Tt_F2_get' happs k a ha
       obtain ⟨f, n, args, hnode, hargs, hf⟩ := PremApp_node hxr
       obtain ⟨f', n', args', hnode', ls', hls', hls''⟩ := hlab k a ha
       rw [hnode] at hnode'
@@ -88,7 +88,7 @@ theorem PremDirect_lean {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   · rintro (hr | ⟨x, hx, hxd, hxn⟩)
     · exact ⟨rd, rm, h1, h2, Or.inl (by omega)⟩
     · obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-      obtain ⟨a, ha, hxr⟩ := PremForall₂_getElem? happs k x hk
+      obtain ⟨a, ha, hxr⟩ := Lemma.Machine.scan_forall₂_get? happs k x hk
       obtain ⟨f, n, args, hnode, hargs, hf⟩ := PremApp_node hxr
       obtain ⟨f', n', args', hnode', ls, hls, hls''⟩ := hlab k a ha
       rw [hnode] at hnode'
@@ -108,8 +108,8 @@ theorem PremLean_of_rust {rp : ir.program.Program} {P : Program} (hP : ProgramRe
     (h2 : rd.members.val[i]? = some rm) :
     ∃ (D : Definition) (m : MemberDecl), P.definitions[d]? = some D ∧ D.members[i]? = some m ∧
       MemberRep rp.exprs.nodes.val rm m := by
-  obtain ⟨D, hD, hDr⟩ := PremForall₂_getElem?' hP.1 d rd h1
-  obtain ⟨m, hm, hmr⟩ := PremForall₂_getElem?' hDr.1 i rm h2
+  obtain ⟨D, hD, hDr⟩ := Tt_F2_get' hP.1 d rd h1
+  obtain ⟨m, hm, hmr⟩ := Tt_F2_get' hDr.1 i rm h2
   exact ⟨D, m, hD, hm, hmr⟩
 
 theorem PremFacts_from_apps {I : PlanRelation} (hApps : Produce.applications I) {rp : ir.program.Program}
@@ -135,9 +135,9 @@ theorem PremFacts_from_apps {I : PlanRelation} (hApps : Produce.applications I) 
       · rw [← hr]; exact Program.OpenTo.root _
       · exact Program.OpenTo.applied d m.label x hx hxd hxn)
     (PremInv_closed hP) (fun _ => True)
-    (spec_mono (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [scopeA_deref_val]; exact hrep))
+    (spec_mono (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [Lemma.Proofs.deref_val]; exact hrep))
       (fun _ _ => trivial))
-  obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5, hF6, hF7, -⟩ := PremSpec_ok hcore
+  obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5, hF6, hF7, -⟩ := Lemma.Proofs.spec_imp_exists hcore
   have hFa : F.applications = apps := hF1
   refine ⟨F, hF, ?_, ?_, ?_, hF4, ?_⟩
   · rw [hFa]; exact hrep
@@ -199,8 +199,8 @@ theorem PremFacts_sealed (hApps : Produce.applications) {rp : ir.program.Program
   have hcore := PremFactsNew_core rp ra (PremWf_of_rep hP) apps happs (PremAppsOk_of_rep hrep)
     (fun _ _ => True) (fun _ _ _ _ _ _ _ => trivial) (fun _ _ _ _ _ _ _ => trivial)
     (SealedRep · P A)
-    (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [scopeA_deref_val]; exact hrep))
-  obtain ⟨F', hF', -, -, -, -, -, -, -, hS⟩ := PremSpec_ok hcore
+    (sealed_spec hP (alloc.vec.Vec.deref apps) (by rw [Lemma.Proofs.deref_val]; exact hrep))
+  obtain ⟨F', hF', -, -, -, -, -, -, -, hS⟩ := Lemma.Proofs.spec_imp_exists hcore
   rw [hF] at hF'
   have hFF : F = F' := by simpa using hF'
   rw [hFF]

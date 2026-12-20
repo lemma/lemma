@@ -365,24 +365,12 @@ theorem PathRead.defd {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Pl
   | inst hi _ => exact hi.defd
   | missing hi _ _ _ _ _ _ _ hM => exact hi.defd.append (Memo.Defd.single hM)
 
-theorem PathsRead.defd {c : Ctx} {M : Memo} {ks : List Key} {os : List Outcome}
-    {rs : List Place} (h : PathsRead c M ks os rs) : M.Defd rs := by
-  induction h with
-  | nil => exact Memo.Defd.nil
-  | cons hp _ ih => exact hp.defd.append ih
-
 theorem PathsReadW.defd {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
     {rs : List Place} (h : PathsReadW c M w ks os rs) : M.Defd rs := by
   induction h with
   | nil => exact Memo.Defd.nil
   | read hok hp _ ih => exact hp.defd.append ih
   | wrong hw _ ih => exact ih
-
-theorem InstancesAt.defd {c : Ctx} {M : Memo} {ks : List Key} {js : List Instance}
-    {rs : List Place} (h : InstancesAt c M ks js rs) : M.Defd rs := by
-  induction h with
-  | nil => exact Memo.Defd.nil
-  | cons hi _ ih => exact hi.defd.append ih
 
 mutual
 

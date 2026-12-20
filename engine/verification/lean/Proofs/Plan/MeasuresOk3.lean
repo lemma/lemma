@@ -48,9 +48,9 @@ theorem mo_share_rows {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [mvec_at d hrd]
+      rw [Lemma.Link.vec_at d hrd]
       simp only [bind_ok]
-      rw [mvec_at t hrt]
+      rw [Lemma.Link.vec_at t hrt]
       simp only [bind_ok]
       by_cases hlt : i.val < rt.rows.val.length
       · have : i < alloc.vec.Vec.len rt.rows := by scalar_tac
@@ -65,9 +65,9 @@ theorem mo_share_rows {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
       rw [List.forall₂_iff_get] at hf
       obtain ⟨hl, hr⟩ := hf
       exact ⟨rt.rows.val[i.val], T.rows[i.val], by simp, by simp [hl ▸ hi], by simpa using hr i.val hi (by omega)⟩
-    rw [mvec_at t hrt]
+    rw [Lemma.Link.vec_at t hrt]
     simp only [bind_ok]
-    rw [mvec_at i hrr]
+    rw [Lemma.Link.vec_at i hrr]
     simp only [bind_ok]
     have hnm : rr.name.val = R.name := hrow.1.1
     refine spec_mono (same_const_size_spec rp P h d e m rr.name D E hD hE) ?_
@@ -125,14 +125,14 @@ theorem mo_shares_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [mvec_at d hrd]
+      rw [Lemma.Link.vec_at d hrd]
       simp only [bind_ok]
       by_cases hlt : i.val < rd.tables.val.length
       · have hl2 : i < alloc.vec.Vec.len rd.tables := by scalar_tac
         simp only [hl2, hlt, ↓reduceIte]
         obtain ⟨rt, hrt⟩ : ∃ rt, rd.tables.val[i.val]? = some rt :=
           ⟨rd.tables.val[i.val], List.getElem?_eq_getElem hlt⟩
-        rw [mvec_at i hrt]
+        rw [Lemma.Link.vec_at i hrt]
         simp only [bind_ok]
         by_cases hmm : rt.measure = m
         · simp only [hmm, ↓reduceIte]
@@ -142,7 +142,7 @@ theorem mo_shares_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
   · intro i hi
     obtain ⟨rt, T, hrt, hT, hrep⟩ := mo_table hdef (t := i.val)
       (by have := mo_tables_len hdef; omega)
-    rw [mvec_at i hrt]
+    rw [Lemma.Link.vec_at i hrt]
     simp only [bind_ok]
     by_cases hmm : rt.measure = m
     · simp only [hmm, ↓reduceIte]

@@ -99,11 +99,11 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
   obtain ⟨hcase, hel⟩ := Covered.list hL hv
   rcases p5_split hfix hcase with ⟨hch, v', hm', hvv⟩ | hp
   · obtain ⟨ts', hv', hts⟩ := vrel_asList hvv hv
-    obtain ⟨t', ht', htr⟩ := forall₂_get hts ht
+    obtain ⟨t', ht', htr⟩ := Lemma.Ir.forall₂_getElem? hts ht
     have hf' : ∀ k' t₂, k' < k → ts'[k']? = some t₂ →
         MayOut w ⟨Ψ.extend (.find l cond) t₂ (k' + 1), cond⟩ (.val (.bool false)) := by
       intro k' t₂ hk h₂
-      obtain ⟨t₁, h₁, htr₁⟩ := forall₂_get' hts h₂
+      obtain ⟨t₁, h₁, htr₁⟩ := Lemma.Link.forall₂_getElem?' hts h₂
       exact exact_bool (hf k' t₁ hk h₁ _ (.keep hΦ htr₁))
     have hc' : MayOut w ⟨Ψ.extend (.find l cond) t' (k + 1), cond⟩ (.val (.bool true)) :=
       exact_bool (hc _ (.keep hΦ htr))
@@ -213,7 +213,7 @@ theorem keysC_rel {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds
     · rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨r', hr', hpr⟩ := treads_rel htr r hm
         exact ⟨r', by simp [hr'], hpr⟩
-      · obtain ⟨r', hr', hpr⟩ := forall₂_mem_left hfp hm
+      · obtain ⟨r', hr', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hfp hm
         exact ⟨r', by simp [hr'], hpr⟩
     · obtain ⟨r', hr', hpr⟩ := hrr r hm
       exact ⟨r', by simp [hr'], hpr⟩
@@ -249,10 +249,10 @@ theorem keysC_rows {w₁ w₂ : World} :
       simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq, Outcome.value?] at hvs
       obtain ⟨-, rfl, us, hus, rfl⟩ := hvs
-      obtain ⟨vks, vrs, h1, h2, rfl⟩ := mapM_opt_append hus
+      obtain ⟨vks, vrs, h1, h2, rfl⟩ := Lemma.Ir.ListKeysProof.mapM_append_some hus
       exact ⟨vks, vrs, h1, h2, rfl⟩
     have hlen : vks.length = D.key.length := by
-      rw [mapM_opt_length hvks, hl, hpl]
+      rw [Lemma.Ir.FKeyed.mapM_length hvks, hl, hpl]
     subst hvsplit
     cases fuel with
     | zero => simp [Program.parseRows] at hrows
@@ -376,7 +376,7 @@ theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         · obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel t htm) h1 hF
           obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
           rw [hW.prog] at hk'
-          obtain ⟨r', hr'', hpr⟩ := forall₂_mem_left hf hps
+          obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hps
           exact ⟨r', hpr, MayRead'.keyPlace hx' h₁ hp₁ hEF hFo hk' hr''⟩
 
 end QuerySim

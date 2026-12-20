@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.OccLean
 public import Proofs.Plan.Pl2Base
+public import Proofs.CommonRust
 
 /-! `children` of `engine/src/core/plan/occurrences.rs` is `Expr.children`: the parts of an occurrence with
 their evidence and whether they are in the body of a list operator. -/
@@ -22,10 +23,6 @@ theorem forall₂_zip_rel {α β γ δ : Type} {R : α → β → Prop} {S : γ 
   | _, _, _, _, .cons h1 t1, .cons h2 t2 => by
     simp only [List.zip_cons_cons]
     exact .cons ⟨h1, h2⟩ (forall₂_zip_rel t1 t2)
-
-theorem occ_exprrep_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> exact ⟨_, by assumption⟩
 
 /-- The occurrence of the Rust that a part and its evidence make. -/
 def occMk (b : Bool) (p : Usize × plan.AnnRef) : plan.occurrences.Occurrence :=
@@ -128,8 +125,6 @@ theorem children_loop_spec {ra : ir.annotations.Annotations} (hw : WfAnnotations
   · refine ⟨by simp, [], by simp, by simp, by simp⟩
 
 
-theorem children_loop1_eq : plan.occurrences.children_loop1 = plan.occurrences.children_loop0 := rfl
-
 theorem children_loop2_eq : plan.occurrences.children_loop2 = plan.occurrences.children_loop0 := rfl
 
 theorem forall₂_ids_parts {nodes : List ir.program.Node} {v : alloc.vec.Vec Usize} {l : List Nat}
@@ -169,7 +164,7 @@ theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.A
     (hpl : e.parts.length ≤ Usize.max) :
     ∃ v, plan.occurrences.children rp ra o = ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) := by
-  obtain ⟨n, hn⟩ := occ_exprrep_node hE
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hE
   have hPR := ExprRep.parts_rep hE hn
   have hnl : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
   obtain ⟨v, hv, hids⟩ := node_parts_ids n hnl
@@ -266,7 +261,7 @@ theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.A
         step with hlp as ⟨r, ps, hpl', hps, hr⟩
         rw [kidsOf_plain (Or.inr hc), hr]
         exact children_plain_rel hrel hps
-  exact spec_ex key
+  exact Lemma.Proofs.spec_imp_exists key
 
 theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (o : plan.occurrences.Occurrence) (e : Expr)

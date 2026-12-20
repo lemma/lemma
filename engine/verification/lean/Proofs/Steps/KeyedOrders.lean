@@ -4,6 +4,7 @@ public import Proofs.Math.LinkExact
 public import Proofs.Steps.KeyedBasics
 public import Proofs.Steps.KeyedOverlap
 public import Proofs.Steps.HeapReads
+public import Proofs.CommonRust
 
 /-! The orders of the scalars of values (`engine/src/core/eval/orders.rs`): `sc_of`, `sc_cmp`,
 `compare_texts`. -/
@@ -53,7 +54,6 @@ theorem kd_lex_take {A B : List Nat} {i : Nat} (h : A.take i = B.take i) :
         obtain ⟨rfl, h2⟩ := h
         rw [List.compare_cons_cons]
         simp [ih h2]
-
 
 /-- The state of the loop of `compare_texts`: texts in order or not decided. -/
 def TextInv (A B : List Nat) : math.orders.Order → Nat → Prop
@@ -398,12 +398,6 @@ theorem kd_range_ends_range (heap : eval.heap.Heap) (i : Usize) (v : Value)
   | inst h _ => rw [kd_index_cell _ _ h]; simp
   | keyed h _ _ _ => rw [kd_index_cell _ _ h]; simp
 
-theorem kd_partMatches_plain {v : Value} (hr : ∀ x y, v ≠ .range x y) (t : Sc) :
-    Ir.partMatches v t ↔ scOf v = some t := by
-  cases v with
-  | range x y => exact absurd rfl (hr x y)
-  | _ => rfl
-
 theorem kd_part_matches_spec (heap : eval.heap.Heap) (p : Usize) (v : Value) (s : primitives.Sc)
     (t : Sc) (nodes : List ir.program.Node) (hv : ValueRep nodes heap p.val v)
     (hs : ScRep s t) :
@@ -471,92 +465,5 @@ theorem kd_part_matches_spec (heap : eval.heap.Heap) (p : Usize) (v : Value) (s 
         step with kd_is_eq hc as ⟨b, hb⟩
         rw [hb, kd_sc_cmp_eq]
         simp
-
-/-! ### Conflicts of ranges -/
-
-theorem kd_is_none {o : Option math.orders.Order} {e : Option Ordering} (h : KdOptOrd o e) :
-    (o.isNone = true ↔ e = none) := by
-  cases o <;> cases e <;> simp_all [KdOptOrd]
-
-theorem kd_is_none' {o : Option math.orders.Order} {e : Option Ordering} (h : KdOptOrd o e) :
-    (core.option.Option.is_none o = true ↔ e = none) := by
-  cases o <;> cases e <;> simp_all [KdOptOrd, core.option.Option.is_none]
-
-theorem kd_ranges_overlap_spec {l1 h1 l2 h2 : primitives.Sc} {l1' h1' l2' h2' : Sc}
-    (a1 : ScRep l1 l1') (b1 : ScRep h1 h1') (a2 : ScRep l2 l2') (b2 : ScRep h2 h2') :
-    eval.orders.ranges_overlap l1 h1 l2 h2 ⦃ r => r = true ↔ OverlapSc l1' h1' l2' h2' ⦄ := by
-  rw [kd_overlap_sc]
-  unfold eval.orders.ranges_overlap
-  refine spec_bind (kd_sc_cmp_spec a1 b1) ?_
-  intro o1 e1
-  by_cases n1 : core.option.Option.is_none o1 = true
-  · simp only [n1]
-    have := (kd_is_none' e1).mp n1
-    simp [OverlapRhs, this]
-  · simp only [n1]
-    refine spec_bind (kd_sc_cmp_spec a1 a2) ?_
-    intro o2 e2
-    by_cases n2 : core.option.Option.is_none o2 = true
-    · simp only [n2]
-      have := (kd_is_none' e2).mp n2
-      simp [OverlapRhs, this]
-    · simp only [n2]
-      refine spec_bind (kd_sc_cmp_spec a1 b2) ?_
-      intro o3 e3
-      by_cases n3 : core.option.Option.is_none o3 = true
-      · simp only [n3]
-        have := (kd_is_none' e3).mp n3
-        simp [OverlapRhs, this]
-      · simp only [n3]
-        have s1 : (Sc.cmp l1' h1').isSome := by
-          cases hh : Sc.cmp l1' h1' with
-          | none => exact absurd ((kd_is_none' e1).mpr hh) n1
-          | some _ => rfl
-        have s2 : (Sc.cmp l1' l2').isSome := by
-          cases hh : Sc.cmp l1' l2' with
-          | none => exact absurd ((kd_is_none' e2).mpr hh) n2
-          | some _ => rfl
-        have s3 : (Sc.cmp l1' h2').isSome := by
-          cases hh : Sc.cmp l1' h2' with
-          | none => exact absurd ((kd_is_none' e3).mpr hh) n3
-          | some _ => rfl
-        refine spec_bind (kd_is_le e2) ?_
-        intro b3 hb3
-        classical
-        have hs : ScRep (if b3 = true then l2 else l1) (if ScLE l1' l2' then l2' else l1') := by
-          by_cases h : b3 = true
-          · have : ScLE l1' l2' := hb3.mp h
-            simp [h, this, a2]
-          · have : ¬ ScLE l1' l2' := fun hh => h (hb3.mpr hh)
-            simp [h, this, a1]
-        have hif1 : (if b3 = true then ok l2 else ok l1 : Result primitives.Sc) =
-            ok (if b3 = true then l2 else l1) := by split_ifs <;> rfl
-        simp only [hif1]
-        refine spec_bind (Pₘ := fun x => x = (if b3 = true then l2 else l1)) ((spec_ok _).mpr rfl) ?_
-        intro start hstart
-        subst hstart
-        refine spec_bind (kd_sc_cmp_spec b1 b2) ?_
-        intro o4 e4
-        refine spec_bind (kd_is_le e4) ?_
-        intro b4 hb4
-        have he : ScRep (if b4 = true then h1 else h2) (if ScLE h1' h2' then h1' else h2') := by
-          by_cases h : b4 = true
-          · have : ScLE h1' h2' := hb4.mp h
-            simp [h, this, b1]
-          · have : ¬ ScLE h1' h2' := fun hh => h (hb4.mpr hh)
-            simp [h, this, b2]
-        have hif2 : (if b4 = true then ok h1 else ok h2 : Result primitives.Sc) =
-            ok (if b4 = true then h1 else h2) := by split_ifs <;> rfl
-        simp only [hif2]
-        refine spec_bind (Pₘ := fun x => x = (if b4 = true then h1 else h2)) ((spec_ok _).mpr rfl) ?_
-        intro fin hfin
-        subst hfin
-        refine spec_bind (kd_sc_cmp_spec hs he) ?_
-        intro o5 e5
-        have := kd_is_lt e5
-        refine spec_mono this ?_
-        intro r hr
-        rw [hr]
-        simp only [OverlapRhs, s1, s2, s3, true_and]
 
 end Lemma.Proofs

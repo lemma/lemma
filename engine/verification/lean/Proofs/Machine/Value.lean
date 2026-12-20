@@ -30,7 +30,7 @@ theorem value_of_entries_spec {nodes : List ir.program.Node} {heap : eval.heap.H
   | none =>
     simp only [spec_ok]
     refine ⟨fun v hv => by simp at hv, fun _ w hw' => ?_⟩
-    have := ofEntries_none_of (ho.1.mp rfl)
+    have := Lemma.Link.Lists.ofEntries_none (ho.1.mp rfl)
     rw [this] at hw'
     simp at hw'
   | some k =>

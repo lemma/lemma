@@ -191,19 +191,6 @@ theorem InstanceAt.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {q : Key} {i i'
       cases y
       exact ⟨rfl, by rw [x]⟩
 
-theorem InstancesAt.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {ks : List Key}
-    {js js' : List Instance} {rs rs' : List Place} (h : InstancesAt c M ks js rs)
-    (h' : InstancesAt c M' ks js' rs') : js = js' ∧ rs = rs' := by
-  induction h generalizing js' rs' with
-  | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
-  | cons hi _ ih =>
-    cases h' with
-    | cons hi' hr' =>
-      obtain ⟨a, b⟩ := hi.det hA hi'
-      obtain ⟨c1, c2⟩ := ih hr'
-      subst a b c1 c2
-      exact ⟨rfl, rfl⟩
-
 theorem PathRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {q : Key} {o o' : Outcome}
     {rs rs' : List Place} (h : PathRead c M q o rs) (h' : PathRead c M' q o' rs') :
     o = o' ∧ rs = rs' := by
@@ -232,19 +219,6 @@ theorem PathRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {q : Key} {o o' :
       cases hD'
       rw [hmm] at hmm'
       cases hmm'
-      exact ⟨rfl, rfl⟩
-
-theorem PathsRead.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {ks : List Key}
-    {os os' : List Outcome} {rs rs' : List Place} (h : PathsRead c M ks os rs)
-    (h' : PathsRead c M' ks os' rs') : os = os' ∧ rs = rs' := by
-  induction h generalizing os' rs' with
-  | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
-  | cons h _ ih =>
-    cases h' with
-    | cons h1 hr' =>
-      obtain ⟨a, b⟩ := h.det hA h1
-      obtain ⟨c1, c2⟩ := ih hr'
-      subst a b c1 c2
       exact ⟨rfl, rfl⟩
 
 theorem PathsReadW.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {w : Outcome} {ks : List Key}

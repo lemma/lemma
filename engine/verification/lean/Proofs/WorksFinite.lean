@@ -64,10 +64,10 @@ theorem occR_hasExpr {P : Program} {d : Nat} {Γ : Scope} {ops : List (Nat × Na
   | size hD ht hr =>
     exact ⟨_, List.mem_of_getElem? hD, Or.inr ⟨_, ht, _, hr, Or.inl Relation.ReflTransGen.refl⟩⟩
   | sizeOf hD ht hr => exact ⟨_, List.mem_of_getElem? hD, Or.inr ⟨_, ht, _, hr, Or.inr rfl⟩⟩
-  | part ho hp hn hg ih => exact Machine.hasExpr_of_part ih (List.of_mem_zip hp).1
-  | operand ho hb hp ih => exact Machine.hasExpr_of_part ih (by rw [Expr.parts_of_bodyOp hb]; simp)
-  | body ho hb hp hT hty hrb ih => exact Machine.hasExpr_of_part ih (by rw [Expr.parts_of_bodyOp hb]; simp)
-  | fallback ho hp ih => exact Machine.hasExpr_of_part ih (List.of_mem_zip hp).1
+  | part ho hp hn hg ih => exact Lemma.Ir.hasExpr_part ih (List.of_mem_zip hp).1
+  | operand ho hb hp ih => exact Lemma.Ir.hasExpr_part ih (by rw [Expr.parts_of_bodyOp hb]; simp)
+  | body ho hb hp hT hty hrb ih => exact Lemma.Ir.hasExpr_part ih (by rw [Expr.parts_of_bodyOp hb]; simp)
+  | fallback ho hp ih => exact Lemma.Ir.hasExpr_part ih (List.of_mem_zip hp).1
 
 /-- An expression inside list operators is smaller by as many as there are of them. -/
 theorem occR_size {P : Program} {N : Nat} (hN : ∀ e, P.HasExpr e → sizeOf e ≤ N) {d : Nat}
@@ -371,10 +371,6 @@ theorem insts_all (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFinite 
 theorem made_finite (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFinite w S)
     (hr : {k | w.ctx.req k ≠ none}.Finite) : {π | MadeP w A S π}.Finite :=
   (places_finite hL hS (insts_all hL ha hS hr)).subset fun _ h => ⟨h, made_instance hS.closed h.2⟩
-
-/-- Nothing is a start. -/
-theorem start_none (w : World) : StartFinite w .none :=
-  ⟨Set.finite_empty.subset fun _ h => h, Set.finite_empty.subset fun _ h => h.1, fun h => h.elim⟩
 
 /-! ## What a frame is made of -/
 

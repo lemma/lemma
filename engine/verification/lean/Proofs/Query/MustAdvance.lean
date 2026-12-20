@@ -150,8 +150,8 @@ theorem prog_pads (h : Pads ms ms') : prog ms' = prog ms := by
   obtain ⟨n, -, h2, h3⟩ := h.pad
   rw [prog, prog, h2, h3, count_app_false, count_app_false]
 
-theorem prog_le (M : MState ms heap ps S) (hps : ps.length ≤ Usize.max / 8 + 1) :
-    prog ms ≤ 3 * (Usize.max / 8 + 1) := by
+theorem prog_le (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) :
+    prog ms ≤ 3 * (heapRoom + 1) := by
   have h1 : ms.finished.val.count true ≤ ms.finished.val.length := List.count_le_length
   have h2 : ms.waiting.val.count true ≤ ms.waiting.val.length := List.count_le_length
   have := M.finishedLen
@@ -308,7 +308,7 @@ def APost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
 /-- **`Musts::advance`**. -/
 theorem advance_spec (hrep : (bare c).Representable) (hδ : (bare c).δ = δRust)
     (hZ : SzEnv Z nodes c dp)
-    (I : Rnd Z nodes c dp S0 S ms W heap ps) (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (I : Rnd Z nodes c dp S0 S ms W heap ps) (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : InG Z π) (hs : Sorted π.frame)
     (hf : ¬ Fin ms ps π) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ ∨ σ = π → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) :

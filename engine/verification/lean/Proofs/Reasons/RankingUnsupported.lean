@@ -79,8 +79,8 @@ theorem rr_unsupported_arm (hL : Decide.leastType) {rp : ir.program.Program}
         obtain ⟨l, b⟩ := q
         rw [h] at hm
         exact ⟨l, b, rfl, hm⟩
-    have hel : e.parts = [l, b] := rkB_parts_of_bodyOp hb
-    obtain ⟨hlen, -⟩ := rkB_fits_parts hfit
+    have hel : e.parts = [l, b] := Lemma.Ir.Expr.parts_of_bodyOp hb
+    obtain ⟨hlen, -⟩ := Lemma.Ir.fits_parts hfit
     obtain ⟨a0, a1, hxa⟩ := List.length_eq_two.mp (hlen.trans (by rw [hel]; rfl))
     have hpa0 : a.parts[0]? = some a0 := by rw [hxa]; rfl
     have hpa1 : a.parts[1]? = some a1 := by rw [hxa]; rfl
@@ -242,7 +242,7 @@ theorem rr_unsup_loop1 (hL : Decide.leastType) {rp : ir.program.Program}
     plan.ranking_reasons.unsupported_loop1 rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root s fs
       found i ⦃ r =>
       (r = true ↔ found = true ∨ ∃ f ∈ fl.drop i.val, NoInst P Γ f) ⦄ := by
-  have hl := rkB_factors_length hF
+  have hl := scopeA_factors_length hF
   unfold plan.ranking_reasons.unsupported_loop1
   apply loop.spec_decr_nat
     (measure := fun (q : Bool × Usize) => fs.val.length - q.2.val)
@@ -265,7 +265,7 @@ theorem rr_unsup_loop1 (hL : Decide.leastType) {rp : ir.program.Program}
         obtain ⟨f, hf⟩ : ∃ f, fs.val[j.val]? = some f := ⟨_, List.getElem?_eq_getElem hlt⟩
         rw [alloc.vec.Vec.index_slice_index, vec_idx j hf]
         simp only [bind_ok]
-        obtain ⟨xf, hxf, he, -, -⟩ := rkB_factors_get hF (j := j.val) (f := f) hf
+        obtain ⟨xf, hxf, he, -, -⟩ := scopeA_factors_get hF (j := j.val) (f := f) hf
         obtain ⟨o, ho, hmatch⟩ := hL rp ra P A s f.instance Γ xf.1 hin hΓ hS he
           (hfe xf (List.mem_of_getElem? hxf)) hbn
         have ho' : plan.typing.least_type ⟨⟨rp.exprs.nodes, rp.exprs.slots⟩, rp.definitions, rp.measures, rp.root⟩
@@ -470,7 +470,7 @@ theorem rr_hm_conv {nodes : List ir.program.Node} {n : ir.program.Node} {e : Exp
 theorem rr_part_fit {t : Ann} {e e' : Expr} (hf : Ann.Fits t e) (hs : t.size < nameLimit)
     (hm : e' ∈ e.parts) : ∃ t' : Ann, Ann.Fits t' e' ∧ t'.size < nameLimit := by
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hm
-  obtain ⟨t', ht', hft⟩ := rk_fits_part_exists hf hi
+  obtain ⟨t', ht', hft⟩ := fits_idx hf hi
   have := rk_child_size_le (List.mem_of_getElem? ht')
   exact ⟨t', hft, by omega⟩
 
@@ -486,7 +486,7 @@ theorem rr_unsupported (hL : Decide.leastType) {rp : ir.program.Program}
   have hszp : p.t.size < nameLimit := by have := hS.1; omega
   have hbn : p.Γ.binders.length < nameLimit := by omega
   unfold plan.ranking_reasons.unsupported
-  obtain ⟨node, hn⟩ := rkB_exprrep_node hw.1.1
+  obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hw.1.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx w.item.expr hn]
   simp only [bind_ok]
   obtain ⟨o, ho, hm⟩ := ExprRep.body_op_rep hw.1.1 hn

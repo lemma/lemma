@@ -1,5 +1,6 @@
 //! Literal keys use Core's scalar equality and half-open interval comparison.
 use super::{error, Error, Form, Graph, Op, Span};
+use crate::compiler::DecimalNumber;
 use crate::runtime::eval::{
     cells::{value_bool, value_num},
     heap::{Cell, Draft, Heap},
@@ -225,7 +226,7 @@ pub(super) fn fixed(graph: &Graph, heap: &mut Heap, expr: usize) -> Result<Optio
     let unit = &graph.nodes[node.parts[1]];
     let base = |form: &Form| match form {
         Form::Unit(0) => Some(from_i64(1)),
-        Form::Unit(1) => Some(super::decimal(1, 6)),
+        Form::Unit(1) => DecimalNumber::step(6).map(|step| step.rational()),
         Form::NamedUnit(u) if Some(u.measure) == graph.measures.month => {
             graph.measures.constants.get(&u.size).cloned()
         }

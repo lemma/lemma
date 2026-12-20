@@ -1,5 +1,7 @@
 module
-public import Proofs.Steps.ListsExprFun
+public import Specification.Link.Steps
+public import Proofs.Plan.TypingMachineFun
+public import Proofs.CommonRust
 
 /-! An id of the heap stands for one value, thunk, instance, frame, path, subject,
 source and outcome. -/
@@ -19,12 +21,7 @@ theorem cell_eq {cs : List eval.heap.Cell} {i : Nat} {a b : eval.heap.Cell}
 theorem optNatRep_fun {o : Option Usize} {a b : Option Nat} (h : OptNatRep o a)
     (h' : OptNatRep o b) : a = b := by
   cases o <;> cases a <;> cases b <;> simp_all [OptNatRep]
-  exact natRep_fun h h'
-
-theorem segRep_fun {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g) (h' : SegRep s g') :
-    g = g' := by
-  cases s <;> cases g <;> cases g' <;> simp_all [SegRep]
-  all_goals first | exact natRep_fun ‹_› ‹_› | simp_all [WordRep]
+  exact Lemma.Link.TMFun.natRep_fun h h'
 
 theorem pathFun {heap : eval.heap.Heap} {i : Nat} {k : Key} (h : PathRep heap i k) :
     ∀ k', PathRep heap i k' → k = k' := by
@@ -41,7 +38,7 @@ theorem pathFun {heap : eval.heap.Heap} {i : Nat} {k : Key} (h : PathRep heap i 
     | push h' hp' hs' =>
       have e := cell_eq h h'
       cases e
-      rw [ih _ hp', segRep_fun hs hs']
+      rw [ih _ hp', Lemma.Link.given_segRep_functional hs hs']
 
 theorem dimListRep_fun {v : List (Usize × I64)} {d d' : Dimension} (h : DimListRep v d)
     (h' : DimListRep v d') : d = d' :=
@@ -144,13 +141,13 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     all_goals try (simp_all; done)
     rename_i x' Φ' he' hf' h'
     cases cell_eq h h'
-    rw [exprFun he _ he', ih _ hf']
+    rw [Lemma.Link.TMFun.exprFun he _ he', ih _ hf']
   case k_mk =>
     intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
     rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
-    rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
+    rw [Lemma.Link.TMFun.natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
   case k_root =>
     intro i j o I ol h hj ho ihj z hz
     cases hz
@@ -168,7 +165,7 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), Lemma.Link.TMFun.exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -176,7 +173,7 @@ theorem valueFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     intro a xs l t rest hl ht hr iht ihr z hz
     cases hz
     rename_i l' t' rest' hl' ht' hr'
-    rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
+    rw [Lemma.Link.TMFun.natRep_fun hl hl', iht _ ht', ihr _ hr']
   case k_rowsNil =>
     intro vs z hz
     cases hz; rfl
@@ -277,13 +274,13 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     all_goals try (simp_all; done)
     rename_i x' Φ' he' hf' h'
     cases cell_eq h h'
-    rw [exprFun he _ he', ih _ hf']
+    rw [Lemma.Link.TMFun.exprFun he _ he', ih _ hf']
   case k_mk =>
     intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
     rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
-    rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
+    rw [Lemma.Link.TMFun.natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
   case k_root =>
     intro i j o I ol h hj ho ihj z hz
     cases hz
@@ -301,7 +298,7 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), Lemma.Link.TMFun.exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -309,7 +306,7 @@ theorem thunkFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     intro a xs l t rest hl ht hr iht ihr z hz
     cases hz
     rename_i l' t' rest' hl' ht' hr'
-    rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
+    rw [Lemma.Link.TMFun.natRep_fun hl hl', iht _ ht', ihr _ hr']
   case k_rowsNil =>
     intro vs z hz
     cases hz; rfl
@@ -410,13 +407,13 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     all_goals try (simp_all; done)
     rename_i x' Φ' he' hf' h'
     cases cell_eq h h'
-    rw [exprFun he _ he', ih _ hf']
+    rw [Lemma.Link.TMFun.exprFun he _ he', ih _ hf']
   case k_mk =>
     intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
     rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
-    rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
+    rw [Lemma.Link.TMFun.natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
   case k_root =>
     intro i j o I ol h hj ho ihj z hz
     cases hz
@@ -434,7 +431,7 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), Lemma.Link.TMFun.exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -442,7 +439,7 @@ theorem instanceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : 
     intro a xs l t rest hl ht hr iht ihr z hz
     cases hz
     rename_i l' t' rest' hl' ht' hr'
-    rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
+    rw [Lemma.Link.TMFun.natRep_fun hl hl', iht _ ht', ihr _ hr']
   case k_rowsNil =>
     intro vs z hz
     cases hz; rfl
@@ -543,13 +540,13 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     all_goals try (simp_all; done)
     rename_i x' Φ' he' hf' h'
     cases cell_eq h h'
-    rw [exprFun he _ he', ih _ hf']
+    rw [Lemma.Link.TMFun.exprFun he _ he', ih _ hf']
   case k_mk =>
     intro i d p s dl k al h hd hp hs ha ih z hz
     cases hz
     rename_i dl' k' al' hd' hp' hs' ha' h'
     cases cell_eq h h'
-    rw [natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
+    rw [Lemma.Link.TMFun.natRep_fun hd hd', pathFun hp _ hp', ih _ ha']
   case k_root =>
     intro i j o I ol h hj ho ihj z hz
     cases hz
@@ -567,7 +564,7 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     subst hI
     have hb := ihp _ hp'
     injection hb with _ hbl hol
-    rw [iht _ ht', (hn.1.symm.trans hn'.1), exprFun he _ he', hbl, hol]
+    rw [iht _ ht', (hn.1.symm.trans hn'.1), Lemma.Link.TMFun.exprFun he _ he', hbl, hol]
   case k_argsNil =>
     intro z hz
     cases hz; rfl
@@ -575,7 +572,7 @@ theorem frameFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat
     intro a xs l t rest hl ht hr iht ihr z hz
     cases hz
     rename_i l' t' rest' hl' ht' hr'
-    rw [natRep_fun hl hl', iht _ ht', ihr _ hr']
+    rw [Lemma.Link.TMFun.natRep_fun hl hl', iht _ ht', ihr _ hr']
   case k_rowsNil =>
     intro vs z hz
     cases hz; rfl

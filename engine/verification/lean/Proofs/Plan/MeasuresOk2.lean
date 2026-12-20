@@ -56,9 +56,9 @@ theorem mo_rows_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [mvec_at d hrd]
+      rw [Lemma.Link.vec_at d hrd]
       simp only [bind_ok]
-      rw [mvec_at t hrt]
+      rw [Lemma.Link.vec_at t hrt]
       simp only [bind_ok]
       by_cases hlt : i.val < rt.rows.val.length
       · have : i < alloc.vec.Vec.len rt.rows := by scalar_tac
@@ -72,9 +72,9 @@ theorem mo_rows_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
       rw [List.forall₂_iff_get] at hf
       obtain ⟨hl, hr⟩ := hf
       exact ⟨rt.rows.val[i.val], T.rows[i.val], by simp, by simp [hl ▸ hi], by simpa using hr i.val hi (by omega)⟩
-    rw [mvec_at t hrt]
+    rw [Lemma.Link.vec_at t hrt]
     simp only [bind_ok]
-    rw [mvec_at i hrr]
+    rw [Lemma.Link.vec_at i hrr]
     simp only [bind_ok]
     have hnm : rr.name.val = R.name := hrow.1.1
     refine spec_mono (has_const_size_spec rp P h d m rr.name D hD) ?_
@@ -127,14 +127,14 @@ theorem mo_defines_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep 
     | true => simp
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [mvec_at d hrd]
+      rw [Lemma.Link.vec_at d hrd]
       simp only [bind_ok]
       by_cases hlt : i.val < rd.tables.val.length
       · have hl2 : i < alloc.vec.Vec.len rd.tables := by scalar_tac
         simp only [hl2, hlt, ↓reduceIte]
         obtain ⟨rt, hrt⟩ : ∃ rt, rd.tables.val[i.val]? = some rt :=
           ⟨rd.tables.val[i.val], List.getElem?_eq_getElem hlt⟩
-        rw [mvec_at i hrt]
+        rw [Lemma.Link.vec_at i hrt]
         simp only [bind_ok]
         by_cases hmm : rt.measure = m
         · simp only [hmm, ↓reduceIte]
@@ -144,7 +144,7 @@ theorem mo_defines_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   · intro i hi
     obtain ⟨rt, T, hrt, hT, hrep⟩ := mo_table hdef (t := i.val)
       (by have := mo_tables_len hdef; omega)
-    rw [mvec_at i hrt]
+    rw [Lemma.Link.vec_at i hrt]
     simp only [bind_ok]
     by_cases hmm : rt.measure = m
     · simp only [hmm, ↓reduceIte]
@@ -189,7 +189,7 @@ theorem mo_has_constant_spec {rp : ir.program.Program} {P : Program} (h : Progra
       exact ⟨j, D, u, q, hD, hq⟩
     · rintro ⟨d, D, u, q, hD, hq⟩
       have := (List.getElem?_eq_some_iff.mp hD).1
-      refine ⟨d, by simp, by have := mo_defs_len h; omega, D, hD, u, q, hq⟩
+      refine ⟨d, by simp, by have := Lemma.Link.Tt_defs_len h; omega, D, hD, u, q, hq⟩
   · intro found i hi
     unfold plan.measures.has_constant_unit_loop.body
     cases found with
@@ -202,7 +202,7 @@ theorem mo_has_constant_spec {rp : ir.program.Program} {P : Program} (h : Progra
       · have hl2 : ¬ i < alloc.vec.Vec.len rp.definitions := by scalar_tac
         simp only [hl2, hlt, ↓reduceIte]
   · intro i hi
-    have hil : i.val < P.definitions.length := by have := mo_defs_len h; omega
+    have hil : i.val < P.definitions.length := by have := Lemma.Link.Tt_defs_len h; omega
     obtain ⟨D, hD⟩ : ∃ D, P.definitions[i.val]? = some D :=
       ⟨P.definitions[i.val], List.getElem?_eq_getElem hil⟩
     refine spec_mono (mo_defines_spec h i m D hD) ?_

@@ -1,6 +1,7 @@
 module
 
 public import Proofs.PrimitiveSound
+public import Proofs.Common
 
 /-! Theorem 8, the rest of the primitive contract: the violations a primitive
 gives, the ranges, the ordering, and the definition of every operator of the table. -/
@@ -91,15 +92,6 @@ theorem primitiveRanges (δ : Precision) : PrimitiveRanges δ := by
 
 /-! ## Soundness: the ordering is a total preorder -/
 
-theorem textCmp_self (a : List Nat) : compare a a = .eq := by
-  induction a with
-  | nil => exact List.compareLex_nil_nil
-  | cons x xs ih =>
-    show List.compareLex compare (x :: xs) (x :: xs) = _
-    rw [List.compareLex_cons_cons]
-    have : compare x x = .eq := compare_eq_iff_eq.mpr rfl
-    rw [this]; exact ih
-
 theorem textCmp_swap (a b : List Nat) : compare a b = (compare b a).swap := by
   induction a generalizing b with
   | nil => 
@@ -173,13 +165,6 @@ theorem linCmp_trans {α : Type} [LinearOrder α] (a b c : α) (h1 : compare a b
 theorem boolCmp_swap (a b : Bool) : compare a b = (compare b a).swap := by
   cases a <;> cases b <;> rfl
 
-theorem Sc.cmp_self (x : Sc) : x.cmp x = some .eq := by
-  cases x with
-  | num q => simp [Sc.cmp]
-  | ratio q => simp [Sc.cmp]
-  | bool b => cases b <;> simp [Sc.cmp, compare]
-  | text s => simp [Sc.cmp]
-
 theorem Sc.cmp_swap {x y : Sc} {o : Ordering} (h : x.cmp y = some o) : y.cmp x = some o.swap := by
   cases x <;> cases y <;> simp only [Sc.cmp, Option.some.injEq, reduceCtorEq] at h ⊢ <;> subst h
   · exact boolCmp_swap _ _
@@ -242,13 +227,6 @@ theorem orderingIsTotalPreorder : OrderingIsTotalPreorder := by
     exact Sc.cmp_trans h1 h2
 
 /-! ## Definition -/
-
-theorem view_make_num (a : ℚ) (d : Dimension) : view (make (.num a) d) = some (.num a, d) := by
-  by_cases hd : d = 0
-  · subst hd; simp [make, view]
-  · simp [make, hd, view]
-
-theorem view_ratio (a : ℚ) : view (.amt a .ratio) = some (.ratio a, 0) := rfl
 
 theorem view_num (a : ℚ) : view (.num a) = some (.num a, 0) := rfl
 

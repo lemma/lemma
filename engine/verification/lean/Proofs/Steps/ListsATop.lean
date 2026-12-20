@@ -24,21 +24,6 @@ theorem gvRaise_proof : GvRaise := by
   obtain ⟨o, heap', hr, hx⟩ := s1_spec_exists_pair h
   exact ⟨o, heap', hr, hx.1, hx.2.2.1, hx.2.2.2.1, hx.2.1, hx.2.2.2.2⟩
 
-/-- The machine word has 64 bits when the heap has room for 2^45 cells. -/
-theorem usize_numBits_64 (h : 2 ^ 45 ≤ Usize.max) : UScalarTy.Usize.numBits = 64 := by
-  rcases System.Platform.numBits_eq with h32 | h64
-  · exfalso
-    have h2 : UScalarTy.Usize.numBits = 32 := h32
-    have : Usize.max = 2 ^ 32 - 1 := by simp [Usize.max, Usize.numBits, h2]
-    omega
-  · exact h64
-
-theorem nat_two_limbs {l : List U32} (h : l.length ≤ 2) : nat l = limbAt l 0 + base * limbAt l 1 := by
-  match l, h with
-  | [], _ => simp [nat, limbAt]
-  | [x], _ => simp [nat, limbAt]
-  | [x, y], _ => simp [nat, limbAt]
-
 /-- What `count_of` says of a valid number. -/
 theorem count_of_spec (q : math.rationals.Rational) (hq : Rational.Valid q) :
     eval.lists.count_of q ⦃ r =>
@@ -125,7 +110,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     have hc : (Slice.len vs = 2#usize) := (slice_len_eq vs 2#usize).mpr (by simpa using h2)
     have hb : (Slice.len vs != 2#usize) = false := by simp [hc]
     simp only [hb, Bool.false_eq_true, ↓reduceIte]
-    rw [slice_index_ok vs 1#usize b (by simp [hvab])]
+    rw [Lemma.Link.typ_slice_index vs 1#usize b (by simp [hvab])]
     simp only [Std.bind_ok]
     cases hy with
     | bool h =>
@@ -170,7 +155,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       rw [hr']
       simp only [Std.bind_ok]
       subst r'
-      rw [slice_index_ok vs 0#usize a (by simp [hvab])]
+      rw [Lemma.Link.typ_slice_index vs 0#usize a (by simp [hvab])]
       simp only [Std.bind_ok]
       obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap a x hx)
       rw [ho]
@@ -188,7 +173,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         | none => rw [hxa] at hlm; exact hlm.elim
         | some ts =>
           rw [hxa] at hlm
-          have hlts : ts.length ≤ (Usize.max / 64) := hRoom.asList_len hx hxa
+          have hlts : ts.length ≤ stepRoom := hRoom.asList_len hx hxa
           obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv)
           rw [hcnt]
           simp only [Std.bind_ok]
@@ -218,14 +203,14 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
             have hnq : (n.val : ℚ) = q := by rw [← hqx]; exact hcm
             have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨n.val, hnq⟩
             have hpre := as_list_prefix_spec heap a n x ts hwf (by
-              have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega) hx hxa
+              have := hRoom.len (2 * stepRoom + 2) (by omega); omega) hx hxa
             step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ (Usize.max / 64) := by
+            have hl30 : first.val.length ≤ stepRoom := by
               have := hth1.length_eq
               simp only [ids, List.length_map, List.length_take] at this
               omega
             have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega
+              have := hg1.2.2.1; have := hRoom.len (2 * stepRoom + 2) (by omega); omega
             have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr⟩
@@ -248,14 +233,14 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
             have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨N, hNq'⟩
             have hlenv : len.val = ts.length := hlm
             have hpre := as_list_prefix_spec heap a len x ts hwf (by
-              have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega) hx hxa
+              have := hRoom.len (2 * stepRoom + 2) (by omega); omega) hx hxa
             step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ (Usize.max / 64) := by
+            have hl30 : first.val.length ≤ stepRoom := by
               have := hth1.length_eq
               simp only [ids, List.length_map, List.length_take] at this
               omega
             have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * (Usize.max / 64) + 2) (by omega); omega
+              have := hg1.2.2.1; have := hRoom.len (2 * stepRoom + 2) (by omega); omega
             have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
             unfold eval.cells.value_list at hvl
             step with hvl as ⟨v, heap2, hg2, hvr⟩
@@ -292,11 +277,5 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       | [_], _ => simp [Ir.topOut] at h
       | [_, _], h => exact absurd rfl h
       | _ :: _ :: _ :: _, _ => simp [Ir.topOut] at h
-
-theorem pure_topOut : Pure.topOut := by
-  intro ctx heap c frame Φ vs xs henv hΦ hvs
-  obtain ⟨⟨r, heap'⟩, hr, hext, hw, hrep, -⟩ :=
-    spec_imp_exists (top_out_char ctx heap c frame Φ vs xs henv hΦ hvs)
-  exact ⟨r, heap', hr, hext, hw, hrep⟩
 
 end Lemma.Link.Lists

@@ -1,6 +1,8 @@
 module
 public import Proofs.Steps.ListsHeapFun
 public import Proofs.Memo.Index
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! An id stands for one subject, source, outcome and place; the memo gives the outcome
 of the entry of a place (`memo_get_spec`). -/
@@ -13,23 +15,10 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-theorem forall₂_fun {α β : Type} {R : α → β → Prop} (hf : ∀ a x y, R a x → R a y → x = y)
-    {l : List α} {a b : List β} (h : List.Forall₂ R l a) (h' : List.Forall₂ R l b) : a = b := by
-  induction h generalizing b with
-  | nil => cases h'; rfl
-  | cons hx _ ih =>
-    cases h' with
-    | cons hx' hr' => rw [hf _ _ _ hx hx', ih hr']
-
 theorem valuesFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l : List Nat}
     {a b : List Value} (h : List.Forall₂ (ValueRep nodes heap) l a)
     (h' : List.Forall₂ (ValueRep nodes heap) l b) : a = b :=
-  forall₂_fun (R := ValueRep nodes heap) (fun _ _ _ hx hy => valueFun hx _ hy) h h'
-
-theorem thunksFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l : List Nat}
-    {a b : List Ir.Thunk} (h : List.Forall₂ (ThunkRep nodes heap) l a)
-    (h' : List.Forall₂ (ThunkRep nodes heap) l b) : a = b :=
-  forall₂_fun (R := ThunkRep nodes heap) (fun _ _ _ hx hy => thunkFun hx _ hy) h h'
+  Lemma.Machine.forall₂_fun (R := ValueRep nodes heap) (fun _ _ _ hx hy => valueFun hx _ hy) h h'
 
 theorem subjectFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat}
     {s s' : Subject} (h : SubjectRep nodes heap i s) (h' : SubjectRep nodes heap i s') : s = s' := by
@@ -39,9 +28,9 @@ theorem subjectFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : N
     | mk h' hp' hm' _ hb' =>
       cases cell_eq h h'
       rw [pathFun hp _ hp', optNatRep_fun hm hm']
-      have hb2 := forall₂_fun (R := fun (e : eval.heap.Enclosing) (p : Expr × Nat) =>
+      have hb2 := Lemma.Machine.forall₂_fun (R := fun (e : eval.heap.Enclosing) (p : Expr × Nat) =>
           ExprRep nodes e.operator.val p.1 ∧ WordRep e.position p.2) (fun e x y hx hy =>
-          Prod.ext (exprFun hx.1 _ hy.1) (hx.2.1.symm.trans hy.2.1)) hb hb'
+          Prod.ext (Lemma.Link.TMFun.exprFun hx.1 _ hy.1) (hx.2.1.symm.trans hy.2.1)) hb hb'
       rw [hb2]
 
 theorem reqFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {r : eval.heap.Req}
@@ -51,19 +40,19 @@ theorem reqFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {r : eval.
     obtain ⟨t', ht', hT'⟩ := h'
     rw [ht] at ht'
     cases ht'
-    rw [tyRep_fun hT hT']
+    rw [Lemma.Link.TMFun.tyRep_fun hT hT']
   · rw [valueFun h _ h']
   · rw [← h.1, ← h'.1, valuesFun h.2.2 h'.2.2]
   · rw [← h, ← h']
   · rw [← h.1, ← h'.1, valuesFun h.2.2 h'.2.2]
   · obtain ⟨hm, hu, q, hq, -, rfl⟩ := h
     obtain ⟨hm', hu', q', hq', -, rfl⟩ := h'
-    rw [natRep_fun hm hm', natRep_fun hu hu', numberRep_fun hq hq']
+    rw [Lemma.Link.TMFun.natRep_fun hm hm', Lemma.Link.TMFun.natRep_fun hu hu', numberRep_fun hq hq']
   · rw [valueFun h _ h']
   · rw [valuesFun h.2 h'.2]
   · rw [valueFun h _ h']
   · rw [valuesFun h.2 h'.2]
-  · rw [natRep_fun h.1 h'.1, valuesFun h.2.2 h'.2.2]
+  · rw [Lemma.Link.TMFun.natRep_fun h.1 h'.1, valuesFun h.2.2 h'.2.2]
 
 /-- The requirement that a rule builds (`eval.heap.Requirement`, whose ids are in vectors of its own
 and whose number is a rational) is the requirement `q`: the meaning of `ReqRep` for a requirement
@@ -101,7 +90,7 @@ theorem sourceFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Na
 theorem sourcesFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l : List Nat}
     {a b : List Source} (h : List.Forall₂ (SourceRep nodes heap) l a)
     (h' : List.Forall₂ (SourceRep nodes heap) l b) : a = b :=
-  forall₂_fun (R := SourceRep nodes heap) (fun _ _ _ hx hy => sourceFun hx hy) h h'
+  Lemma.Machine.forall₂_fun (R := SourceRep nodes heap) (fun _ _ _ hx hy => sourceFun hx hy) h h'
 
 theorem sourcesRepFun {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat}
     {a b : List Source} (h : SourcesRep nodes heap i a) (h' : SourcesRep nodes heap i b) :
@@ -130,36 +119,12 @@ theorem placeFun {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨hf', he'⟩ := h'
   cases x; cases y
   simp only [Place.mk.injEq]
-  exact ⟨frameFun hf _ hf', exprFun he _ he'⟩
+  exact ⟨frameFun hf _ hf', Lemma.Link.TMFun.exprFun he _ he'⟩
 
 theorem placesFun {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {l : List eval.outcome.Place} {a b : List Place} (h : List.Forall₂ (PlaceRep nodes heap) l a)
     (h' : List.Forall₂ (PlaceRep nodes heap) l b) : a = b :=
-  forall₂_fun (R := PlaceRep nodes heap) (fun _ _ _ hx hy => placeFun hx hy) h h'
-
-/-- The item at a position of the left list of a relation has a related item at the position of the
-right one. -/
-theorem forall₂_getElem?_left {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {i : Nat} {a : α} (hi : l[i]? = some a) :
-    ∃ b, m[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at hi
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at hi; subst hi; exact ⟨_, rfl, hr⟩
-    | succ i => simpa using ih (by simpa using hi)
-
-/-- The item at a position of the right list of a relation has a related item at the position of
-the left one. -/
-theorem forall₂_getElem?_right {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {i : Nat} {b : β} (hi : m[i]? = some b) :
-    ∃ a, l[i]? = some a ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at hi
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at hi; subst hi; exact ⟨_, rfl, hr⟩
-    | succ i => simpa using ih (by simpa using hi)
+  Lemma.Machine.forall₂_fun (R := PlaceRep nodes heap) (fun _ _ _ hx hy => placeFun hx hy) h h'
 
 /-- Two places of the Rust are equal exactly when the places they stand for are. -/
 theorem placeRep_eq_iff {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -186,7 +151,7 @@ theorem entries_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     refine ⟨?_, ih hnd.2⟩
     rintro ⟨e', he', hpl⟩
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he'
-    obtain ⟨x', hx'm, hx'⟩ := forall₂_getElem?_left ‹List.Forall₂ _ E' es'› hi
+    obtain ⟨x', hx'm, hx'⟩ := Lemma.Ir.forall₂_getElem? ‹List.Forall₂ _ E' es'› hi
     exact hnd.1 ⟨x', List.mem_of_getElem? hx'm, ((placeRep_eq_iff hwf hwe hx'.1 hx.1).mp hpl)⟩
 
 /-- The outcome of the entry at a position of entries whose places have no duplicates. -/
@@ -210,12 +175,6 @@ theorem ofEntries_getElem {es : List Entry} (hnd : (es.map (·.place)).Nodup) {i
       rw [List.find?_cons_of_neg (by simpa using hne)]
       exact this
 
-/-- The place that no entry has has no outcome. -/
-theorem ofEntries_none {es : List Entry} {π : Place} (h : ∀ x ∈ es, x.place ≠ π) :
-    Memo.ofEntries es π = none := by
-  simp only [Memo.ofEntries, Option.map_eq_none_iff, List.find?_eq_none, decide_eq_true_eq]
-  exact h
-
 /-- `get`: the outcome of the entry of a place, by the index of the memo
 (`MemoSpec.index_of_spec`), when the entries have no two of a place. -/
 theorem memo_get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -233,13 +192,13 @@ theorem memo_get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       apply ofEntries_none
       intro x hx hxπ
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hx
-      obtain ⟨e, he, hex⟩ := forall₂_getElem?_right hm.1 hi
+      obtain ⟨e, he, hex⟩ := Lemma.Link.forall₂_getElem?' hm.1 hi
       exact hf i e he ((placeRep_eq_iff hwf hwe hex.1 hp).mpr hxπ)
     rw [this]
     trivial
   | some i =>
     obtain ⟨e, he, hep⟩ := hf
-    obtain ⟨x, hx, hex⟩ := forall₂_getElem?_left hm.1 he
+    obtain ⟨x, hx, hex⟩ := Lemma.Ir.forall₂_getElem? hm.1 he
     simp only [core.option.Option.map_some,
       eval.reads.get.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOutcome,
       eval.reads.get.closure.Insts.CoreOpsFunctionFnOnceTupleUsizeOutcome.call_once]

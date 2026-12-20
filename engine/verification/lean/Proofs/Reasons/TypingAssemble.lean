@@ -18,7 +18,7 @@ theorem reasonsTyping_of_pieces (hPr : ProgramPiece) (hMe : MeasurePiece) (hDe :
   have hshared : TypingShared dd.program dd.annotations P A sh :=
     typing_shared_spec dd.program dd.annotations P A hin sh hsh
   have hroom : out.val.length ≤ tyRoomIn := by
-    have := usize_max_64 hP.1
+    have := Lemma.Link.Meas.dim_usize_max hP.1
     unfold tyRoomIn; omega
   unfold plan.reasons.typing_reasons
   cases s with

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesDim3
+public import Proofs.CommonRust
 
 /-! The loop of `dim_combine`. -/
 
@@ -10,21 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem Tt_fits_i64 (x : I128) :
-    plan.types.fits_i64 x ⦃ b => b = true ↔ (-(2 : Int) ^ 63 ≤ x.val ∧ x.val < 2 ^ 63) ⦄ := by
-  unfold plan.types.fits_i64
-  by_cases h : x < (-9223372036854775808)#i128
-  · simp only [h, ↓reduceIte, spec_ok]
-    have : x.val < -(2 : Int) ^ 63 := by scalar_tac
-    constructor
-    · intro h'; exact absurd h' (by simp)
-    · intro h'; omega
-  · simp only [h, ↓reduceIte, spec_ok, decide_eq_true_eq]
-    have : ¬ x.val < -(2 : Int) ^ 63 := by intro hh; apply h; scalar_tac
-    constructor
-    · intro h'; refine ⟨by omega, ?_⟩; scalar_tac
-    · rintro ⟨h1, h2⟩; scalar_tac
 
 /-- What the loop keeps true: what has been read is below what is left, and either the result so far
 is the merge of what has been read, or an exponent is beyond an `i64`. -/

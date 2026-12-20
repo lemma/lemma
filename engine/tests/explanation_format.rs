@@ -466,7 +466,7 @@ rule final_sales_price: cost_delivered * (100% + total_markup_pct)
 rule cost_in_cny: cost_delivered as cny
 "#,
         "sales",
-        data! {"cost_delivered":Amount(Decimal::new(55321,2),"cny".into())},
+        data! {"cost_delivered":Amount(Decimal::new(55321,2).into(),"cny".into())},
     );
     let result = &answer["final_sales_price"];
     let graph = result.explain();
@@ -513,7 +513,7 @@ data total_markup_pct: 15%
 rule final_sales_price: cost_delivered * (100% + total_markup_pct)
 "#,
         "sales",
-        data! {"cost_delivered":Amount(Decimal::new(7192,2),"eur".into())},
+        data! {"cost_delivered":Amount(Decimal::new(7192,2).into(),"eur".into())},
     );
     let result = &answer["final_sales_price"];
     let graph = result.explain();
@@ -1023,7 +1023,7 @@ data money: measure
 rule out: money
 "#,
         "pricing",
-        data! {"money":Amount(Decimal::new(184,2),"eur".into())},
+        data! {"money":Amount(Decimal::new(184,2).into(),"eur".into())},
     );
     let result = &answer["out"];
     let graph = result.explain();

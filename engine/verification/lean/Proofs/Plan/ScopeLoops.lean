@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.ScopeLookup
+public import Proofs.CommonRust
 
 /-! The loops of `engine/src/core/plan/scope.rs` that check the labels of an application, the members it
 binds, the definitions of a projection and the sizes of the units of a factor. -/
@@ -221,42 +222,6 @@ theorem scopeA_sizes_exist {rp : ir.program.Program} {P : Program} (hP : Program
     have : ¬ i < Slice.len ss := by simp [Slice.len, UScalar.lt_equiv, hi]
     simp [this]
 
-theorem scopeA_exprrep_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> exact ⟨_, by assumption⟩
-
-theorem scopeA_args_get {nodes : List ir.program.Node} {args : List ir.program.Argument}
-    {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) {j : Nat} {ra : ir.program.Argument}
-    (hj : args[j]? = some ra) :
-    ∃ a, ars[j]? = some a ∧ NatRep ra.label a.1 ∧ ExprRep nodes ra.expr.val a.2 := by
-  induction args generalizing ars j with
-  | nil => simp at hj
-  | cons x xs ih =>
-    cases h with
-    | cons hl he hr =>
-      cases j with
-      | zero => simp at hj; subst hj; exact ⟨_, rfl, hl, he⟩
-      | succ j => exact ih hr hj
-
-theorem scopeA_args_length {nodes : List ir.program.Node} {args : List ir.program.Argument}
-    {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) : args.length = ars.length := by
-  induction args generalizing ars with
-  | nil => cases h; rfl
-  | cons x xs ih => cases h with | cons hl he hr => simp [ih hr]
-
-theorem scopeA_args_get' {nodes : List ir.program.Node} {args : List ir.program.Argument}
-    {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) {j : Nat} {a : Nat × Expr}
-    (hj : ars[j]? = some a) :
-    ∃ ra, args[j]? = some ra ∧ NatRep ra.label a.1 ∧ ExprRep nodes ra.expr.val a.2 := by
-  induction args generalizing ars j with
-  | nil => cases h; simp at hj
-  | cons x xs ih =>
-    cases h with
-    | cons hl he hr =>
-      cases j with
-      | zero => simp at hj; subst hj; exact ⟨_, rfl, hl, he⟩
-      | succ j => exact ih hr hj
-
 /-- Every argument binds a member of the definition `f` whose expression is a `given`. -/
 theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
     (f : Usize) (hf : f.val < rp.definitions.val.length) (args : Slice ir.program.Argument)
@@ -320,7 +285,7 @@ theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : Pro
           rw [this] at hmm; exact (Option.some.inj hmm).symm
         rw [hm, e]; exact this
       have hexp' : ExprRep rp.exprs.nodes.val m.expr.val mm.expr := hMR.2.2.2
-      obtain ⟨n0, hn0⟩ := scopeA_exprrep_node hexp'
+      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hexp'
       have hlt0 : m.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
       step as ⟨n, hn⟩
       have hn' : rp.exprs.nodes.val[m.expr.val]? = some n := by

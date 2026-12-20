@@ -2,6 +2,7 @@ module
 public import Proofs.OccurrenceShape
 public import Proofs.Math.NumericView
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! The local soundness of the keyed operations `unique`, `index` and `lookup`. -/
 
@@ -12,27 +13,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace FKeyed
-
-theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' hS', o = .violation S' hS' := by
-  unfold violationOf at h
-  split at h
-  · simp at h
-  · cases h
-    exact ⟨_, _, rfl⟩
-
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S hS, o = .violation S hS) ∨
-      ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  split at h
-  · cases hm : os.mapM Outcome.value? with
-    | none => rw [hm] at h; simp at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, h⟩
-  · exact Or.inl (violationOf_cases h)
 
 theorem noValue_value? {o : Outcome} (h : o.NoValue) : o.value? = none := by
   cases o with
@@ -114,20 +94,6 @@ theorem labels_forall₂ {j : Instance} {D : Definition} (g : MemberDecl → Opt
             simp at h1 h2
             subst h1 h2
             exact List.Forall₂.cons (hX l m kp hm hk) (ih hr1 hr2)
-
-theorem labels_KP (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo}
-    (hS : WellTyped c.prog A) (hSd : SoundIn c A Mi) {j : Instance} (hj : InstTy c.prog A j)
-    {D : Definition} (hD : c.prog.definitions[j.definition]? = some D)
-    (g : MemberDecl → Option KeyPart)
-    (hg : ∀ m kp, g m = some kp → ∃ e, m.ty = .elem e ∧ e.keyPart? = some kp)
-    (labels : List Nat) {places : List Place} {ps : List KeyPart}
-    (h1 : labels.mapM (fun l => (D.member l).map fun m => (⟨j.frame l, m.expr⟩ : Place)) =
-      some places)
-    (h2 : labels.mapM (fun l => (D.member l).bind g) = some ps) :
-    List.Forall₂ (fun π kp => ∀ o, Mi π = some o → KP o kp) places ps :=
-  labels_forall₂ g _ (fun _ m kp hm hk => by
-    obtain ⟨e, hty, hk'⟩ := hg m kp hk
-    exact keyMember_KP I hS hSd hj hD hm hty hk') labels h1 h2
 
 /-- The places of the key of an instance and the parts of the key of its definition are related by
 `X` when every member of the key, of a type of an element with a key part, is. -/
@@ -215,24 +181,6 @@ theorem parseRows_flat (P : Program) (rows : List (Instance × List Value)) :
         ih f (by simpa using hf) (fun x hx => hl x (by simp [hx]))]
       rfl
 
-theorem mapM_length {α β : Type} {f : α → Option β} {l : List α} {r : List β}
-    (h : l.mapM f = some r) : r.length = l.length := by
-  induction l generalizing r with
-  | nil => simp at h; subst h; rfl
-  | cons a l ih =>
-    simp only [List.mapM_cons] at h
-    cases hfa : f a with
-    | none => rw [hfa] at h; simp at h
-    | some b =>
-      rw [hfa] at h
-      cases hr : l.mapM f with
-      | none => rw [hr] at h; simp at h
-      | some r' =>
-        rw [hr] at h
-        simp at h
-        subst h
-        simp [ih hr]
-
 theorem keyLen_eq {P : Program} {s : Finset Nat} {ps : List KeyPart} (hk : KeyParts P s ps)
     {d : Nat} (hd : d ∈ s) : P.keyLen d = some ps.length := by
   obtain ⟨D, hD, -, hkp⟩ := hk.2 d hd
@@ -289,16 +237,6 @@ theorem keys_typed (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Fra
     simp only [List.mapM_cons, noValue_value? hn] at hm
     simp at hm
 
-theorem opCmp_isSome {x y : Value} {E : Elem} (hE : E = .number ∨ ∃ m, E = .measure m)
-    (hx : x.OfElem E) (hy : y.OfElem E) : (opCmp x y).isSome = true := by
-  rcases hE with rfl | ⟨m, rfl⟩
-  · obtain ⟨a, rfl, -⟩ := ofElem_number.mp hx
-    obtain ⟨b, rfl, -⟩ := ofElem_number.mp hy
-    simp [opCmp, scOf, view, Sc.cmp]
-  · obtain ⟨a, rfl, -⟩ := ofElem_measure.mp hx
-    obtain ⟨b, rfl, -⟩ := ofElem_measure.mp hy
-    cases m <;> simp [opCmp, scOf, view, Sc.cmp]
-
 theorem part_ordered {x y : Value} {kp : KeyPart} (hx : KeyPartOk x kp)
     (hy : KeyPartOk y kp) : KeyOrdered [x] [y] := by
   refine List.Forall₂.cons ?_ List.Forall₂.nil
@@ -332,7 +270,7 @@ theorem part_ordered {x y : Value} {kp : KeyPart} (hx : KeyPartOk x kp)
         | range lo' hi' =>
           obtain ⟨h1, -⟩ := hx
           obtain ⟨h1', -⟩ := hy
-          exact opCmp_isSome (Or.inl rfl) h1 h1'
+          exact Lemma.Ir.opCmp_isSome (Or.inl rfl) h1 h1'
         | _ => exact hy.elim
       | _ => exact hx.elim
     | measure m =>
@@ -342,7 +280,7 @@ theorem part_ordered {x y : Value} {kp : KeyPart} (hx : KeyPartOk x kp)
         | range lo' hi' =>
           obtain ⟨h1, -⟩ := hx
           obtain ⟨h1', -⟩ := hy
-          exact opCmp_isSome (Or.inr ⟨m, rfl⟩) h1 h1'
+          exact Lemma.Ir.opCmp_isSome (Or.inr ⟨m, rfl⟩) h1 h1'
         | _ => exact hy.elim
       | _ => exact hx.elim
 
@@ -379,7 +317,7 @@ theorem keyedOut_cases {c : Ctx} {Φ : Frame} {idx : Bool} {vs : List Value} {o 
     refine ⟨rows, rfl, ?_⟩
     by_cases h1 : emptyParts rows ≠ [] ∨ (idx = true ∧ ¬ Distinct rows)
     · simp only [h1, ↓reduceIte] at h
-      exact Or.inl (violationOf_cases h)
+      exact Or.inl (Lemma.Ir.violationOf_violation h)
     · simp only [h1, ↓reduceIte] at h
       have h1' : ¬ (idx = true ∧ ¬ Distinct rows) := fun hh => h1 (Or.inr hh)
       by_cases h2 : Distinct rows
@@ -405,7 +343,7 @@ theorem keyed_core (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Fra
       (idx = true ∧ ∃ rows, o = .val (.keyed rows) ∧ rows.length ≤ ts.length ∧ Distinct rows ∧
         ∀ r ∈ rows, InstTy c.prog A r.1 ∧ r.1.definition ∈ s ∧ List.Forall₂ KeyPartOk r.2 ps) := by
   have g2 := keys_typed I (hS).typed hSd hs hk hts h
-  rcases strict_cases ho with ⟨S, hS', rfl⟩ | ⟨vs, hm, hf⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS', rfl⟩ | ⟨vs, hm, hf⟩
   · exact Or.inl ⟨S, hS', rfl⟩
   · obtain ⟨rows, hrows, hcases⟩ := keyedOut_cases hf
     obtain ⟨rows', hv, hlen, hall⟩ := g2 vs hm
@@ -500,32 +438,6 @@ theorem soundFam_index (I : Infra) : SoundFam FKeyed.Fam.indexOnly := by
 
 namespace FKeyed
 
-theorem gets_values {M : Memo} {ps : List Place} {os : List Outcome}
-    (h : Gets M ps os) {vs : List Value} (hm : os.mapM Outcome.value? = some vs) :
-    List.Forall₂ (fun π v => M π = some (.val v)) ps vs := by
-  induction h generalizing vs with
-  | nil =>
-    simp at hm
-    subst hm
-    exact List.Forall₂.nil
-  | @cons π ps o os hmem _ ih =>
-    cases o with
-    | violation _ _ => simp [Outcome.value?] at hm
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?] at hm
-      cases hm' : os.mapM Outcome.value? with
-      | none => rw [hm'] at hm; simp at hm
-      | some vs' =>
-        rw [hm'] at hm
-        simp at hm
-        subst hm
-        exact List.Forall₂.cons hmem (ih hm')
-
-theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.length = xs.length)
-    {x : α} (hx : x ∈ xs) : ∃ y, (x, y) ∈ xs.zip ys := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
-  exact ⟨ys[i], List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩⟩
-
 /-- The outcome of a part of an expression that holds no binder, at the place of the part. -/
 theorem part_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     {Γ : Scope} {d : Nat} {e : Expr} {a : Ann} {ps : List Expr}
@@ -582,10 +494,10 @@ theorem soundFam_lookup : SoundFam FKeyed.Fam.lookupOnly := by
     part_ty hL hOcc (ps := t :: ks) rfl hlen' rfl (by simp [Expr.IsGiven]) hx hT hm
   cases hStep with
   | lookup h ho =>
-    rcases strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hf⟩
+    rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, hS, rfl⟩ | ⟨vs, hm, hf⟩
     · trivial
     · obtain ⟨rows, vs', rfl, hcases⟩ := lookupOut_cases hf
-      have hF2 := gets_values h hm
+      have hF2 := Lemma.Ir.FPrim.Gets.values h hm
       cases hF2 with
       | cons h0 _ =>
         have hn := hpt (by simp) ht h0

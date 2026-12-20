@@ -107,7 +107,7 @@ theorem matching_rows_inner (rp : ir.program.Program) (d u t : Usize) (rd : ir.p
     · have hlt' : r.val < tb.rows.length := by
         have := (vec_len_lt rt.rows r).mp hlt
         omega
-      obtain ⟨rr, hrr, hrrep⟩ := PremForall₂_getElem? hrep r.val (tb.rows[r.val]) (by simp [hlt'])
+      obtain ⟨rr, hrr, hrrep⟩ := Lemma.Machine.scan_forall₂_get? hrep r.val (tb.rows[r.val]) (by simp [hlt'])
       simp only [hlt, ↓reduceIte, vec_idx r hrr, bind_ok]
       have hnm : (rr.name = u) ↔ (tb.rows[r.val]).name = u.val := by
         rw [← hrrep.1.1]
@@ -184,7 +184,7 @@ theorem matching_rows_spec (rp : ir.program.Program) (d m u : Usize) (rd : ir.pr
     · have hlt' : t.val < D.tables.length := by
         have := (vec_len_lt rd.tables t).mp hlt
         omega
-      obtain ⟨rt, hrt, hrtrep⟩ := PremForall₂_getElem? hdr.2.2 t.val (D.tables[t.val]) (by simp [hlt'])
+      obtain ⟨rt, hrt, hrtrep⟩ := Lemma.Machine.scan_forall₂_get? hdr.2.2 t.val (D.tables[t.val]) (by simp [hlt'])
       simp only [hlt, ↓reduceIte, vec_idx t hrt, bind_ok]
       have hsucc := rowPairsTo_succ D m.val u.val t.val
       have hgetr : D.tables[t.val]? = some D.tables[t.val] := by simp [hlt']

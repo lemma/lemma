@@ -1,6 +1,9 @@
 module
 public import Proofs.QueryFamily
 public import Proofs.PrimitiveDefined
+public import Proofs.Common
+public import Proofs.CommonRust
+public import Proofs.Steps.ListsBNodup
 
 /-! The decisions of `QueryAbs.lean` over one
 concrete list or table are exact against the world.
@@ -13,8 +16,6 @@ for each on its own.
   outcomes of its place.
 - `junctionCompletes_iff`, `junctionReads_iff`: `GetJunction` over distinct places.
 - `findCompletes_iff`, `findReads_iff`: `Finds` over the conditions of a list.
-- `any_exact`, `all_exact`, `find_exact`: the reads of `any`, `all` and `find` over the one list
-  of a place that is not `Top`, against `AStep` (`AStep.step` and `AStep.found`).
 - `foundAt_iff`: the premises of `AStep.found` and `ElemFrom.found`.
 - `lookupRow_iff`, `lookup_exact`: the rows that `lookup` over a concrete table may give, with one
   value per distinct key place (one candidate per `Top` place, `freeCandidate`). -/
@@ -40,24 +41,10 @@ variable {w : Late.World}
 
 theorem rigid_bool (b : Bool) : (Value.bool b).Rigid := Value.Rigid.scalar (by simp [view])
 
-theorem present_noValue {o : Outcome} (h : o.HasPresent) : o.NoValue := by
-  intro v hv
-  subst hv
-  obtain ⟨s, hs, -⟩ := h
-  simp [Outcome.sources] at hs
-
 theorem noValue_isBool {o : Outcome} (h : o.NoValue) (b : Bool) : o.IsBool b = false := by
   cases o with
   | val v => exact absurd rfl (h v)
   | violation S hS => rfl
-
-theorem isBool_true {o : Outcome} {b : Bool} (h : o.IsBool b = true) : o = .val (.bool b) := by
-  cases o with
-  | val v =>
-    cases v <;> simp [Outcome.IsBool] at h
-    subst h
-    rfl
-  | violation S hS => simp [Outcome.IsBool] at h
 
 theorem rigid_isBool {v : Value} (h : ¬ v.Rigid) (b : Bool) : (Outcome.val v).IsBool b = false := by
   cases v with
@@ -147,7 +134,7 @@ theorem rep_mayNot (h : Late.ARec.Rep w ρ a) (b : Bool) :
   rcases hr : a.rep with p | r | ⟨f, p⟩
   · obtain ⟨o, ho, hp⟩ := h.top.mp ⟨p, hr⟩
     simp only [ARep.mayNot, true_iff]
-    exact ⟨o, ho, noValue_isBool (present_noValue hp) b⟩
+    exact ⟨o, ho, noValue_isBool (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp) b⟩
   · have hs := (h.single r hr).2
     constructor
     · intro hm
@@ -176,7 +163,7 @@ theorem rep_mayViolation (h : Late.ARec.Rep w ρ a) :
   rcases hr : a.rep with p | r | ⟨f, p⟩
   · obtain ⟨o, ho, hp⟩ := h.top.mp ⟨p, hr⟩
     simp only [ARep.mayViolation, true_iff]
-    exact ⟨o, ho, present_noValue hp⟩
+    exact ⟨o, ho, Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp⟩
   · simp only [ARep.mayViolation, Bool.false_eq_true, false_iff, not_exists, not_and]
     intro o ho hn
     exact hn r ((h.single r hr).2 o |>.mp ho)
@@ -238,9 +225,6 @@ theorem valid_set {M : Memo} {rs : List Place} {ρ : Place} {o : Outcome} (hv : 
 
 theorem valid_tail {M : Memo} {ρ : Place} {rs : List Place} (hv : Valid w M (ρ :: rs)) :
     Valid w M rs := fun r hr => hv r (List.mem_cons_of_mem _ hr)
-
-theorem valid_sub {M : Memo} {rs rs' : List Place} (hv : Valid w M rs) (h : ∀ r ∈ rs', r ∈ rs) :
-    Valid w M rs' := fun r hr => hv r (h r hr)
 
 /-! ## Junctions over distinct places -/
 
@@ -305,7 +289,7 @@ theorem junctionCompletes_iff (b : Bool) : ∀ {ps : List Place} {ars : List ARe
       cases hj with
       | hit h hd =>
         left
-        have := isBool_true hd
+        have := Lemma.Ir.QueryDepthW.QueryTwo.isBool_true_eq hd
         subst this
         exact (rep_mayBool ha b).mpr (hv ρ List.mem_cons_self _ h)
       | next h hd hj' =>
@@ -410,12 +394,6 @@ theorem extend_pos {op' : Expr} {t t' : Thunk} {j j' : Nat}
   simp only [extend_bound, List.cons.injEq, Prod.mk.injEq] at this
   exact this.1.1.2
 
-theorem extend_ne (Φ : Frame) (op : Expr) (t : Thunk) (j : Nat) : Φ.extend op t j ≠ Φ := by
-  intro h
-  have := congrArg (fun f => f.bound.length) h
-  simp only [extend_bound] at this
-  simp at this
-
 theorem condPlaces_mem : ∀ {k : Nat} {ts : List Thunk} {x : Place}, x ∈ condPlaces op Φ e k ts →
     ∃ t j, k ≤ j ∧ x = ⟨Φ.extend op t j, e⟩
   | _, [], _, h => by simp [condPlaces] at h
@@ -439,7 +417,7 @@ theorem not_mem_condPlaces (l : Expr) {k : Nat} {ts : List Thunk} :
   intro h
   obtain ⟨t, j, -, hx⟩ := condPlaces_mem h
   simp only [Place.mk.injEq] at hx
-  exact extend_ne Φ op t j hx.1.symm
+  exact Lemma.Ir.QuerySimStepList.extend_ne Φ op t j hx.1.symm
 
 theorem condPlaces_get : ∀ (k : Nat) (ts : List Thunk) (i : Nat),
     (condPlaces op Φ e k ts)[i]? = ts[i]?.map fun t => (⟨Φ.extend op t (k + i), e⟩ : Place)
@@ -470,19 +448,6 @@ end Conds
 /-! ## Forcing an element -/
 
 section Forcing
-
-theorem forces_reads {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} (h : Forces M t rt o) :
-    rt = t.reads := by
-  cases h <;> rfl
-
-theorem forces_defd {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} (h : Forces M t rt o) :
-    ∀ x ∈ rt, ∃ y, M x = some y := by
-  cases h with
-  | ready => simp
-  | pending hm =>
-    intro x hx
-    rw [List.mem_singleton.mp hx]
-    exact ⟨_, hm⟩
 
 theorem forces_some {M M' : Memo} {t : Thunk} {rt : List Place} {o : Outcome} (h : Forces M t rt o)
     (hd : ∀ x ∈ rt, ∃ y, M' x = some y) : ∃ o', Forces M' t rt o' := by
@@ -527,7 +492,7 @@ theorem finds_defd {M : Memo} {k : Nat} {ts : List Thunk} {rs : List Place} {o :
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
     · exact ⟨_, hc⟩
-    · exact forces_defd hf x hx
+    · exact Lemma.Ir.forces_defd hf x hx
   | isFalse hc _ ih =>
     intro x hx
     rcases List.mem_cons.mp hx with rfl | hx
@@ -619,7 +584,7 @@ theorem findCompletes_iff (c : Ctx) (op : Expr) (Φ : Frame) (cond : Expr) :
           (M' := setM M0 ⟨Φ.extend op t k, cond⟩ (.val (.bool true))) hF fun x hx => by
           by_cases hx' : x = ⟨Φ.extend op t k, cond⟩
           · exact ⟨_, by rw [hx']; exact setM_at _ _ _⟩
-          · obtain ⟨y, hy⟩ := forces_defd hF x hx
+          · obtain ⟨y, hy⟩ := Lemma.Ir.forces_defd hF x hx
             exact ⟨y, by rw [setM_ne _ hx']; exact hy⟩
         exact ⟨_, _, o'', .isTrue (setM_at _ _ _) hF', valid_set hv0 hb'⟩
       · obtain ⟨o, ho, hn⟩ := (rep_mayViolation ha).mp hv
@@ -724,7 +689,7 @@ theorem findReads_iff (c : Ctx) (op : Expr) (Φ : Frame) (cond : Expr) :
           simp only [findReads, hC, ↓reduceIte]
           omega
         · right
-          refine ⟨0, t, ?_, rfl, by rwa [← forces_reads hft]⟩
+          refine ⟨0, t, ?_, rfl, by rwa [← Lemma.Ir.QuerySimStepList.forces_reads hft]⟩
           rw [foundAt_zero, Bool.and_eq_true]
           exact ⟨(rep_mayBool ha true).mpr (hv _ List.mem_cons_self _ hc),
             hf0.mpr ⟨_, forceOut_of_forces hft (valid_tail hv)⟩⟩
@@ -786,10 +751,10 @@ theorem findReads_iff (c : Ctx) (op : Expr) (Φ : Frame) (cond : Expr) :
             (M' := setM M0 ⟨Φ.extend op t k, cond⟩ (.val (.bool true))) hF fun x hx => by
             by_cases hx' : x = ⟨Φ.extend op t k, cond⟩
             · exact ⟨_, by rw [hx']; exact setM_at _ _ _⟩
-            · obtain ⟨y, hy⟩ := forces_defd hF x hx
+            · obtain ⟨y, hy⟩ := Lemma.Ir.forces_defd hF x hx
               exact ⟨y, by rw [setM_ne _ hx']; exact hy⟩
           refine ⟨_, _, o'', .isTrue (setM_at _ _ _) hF', valid_set hv0 hb', ?_⟩
-          rw [forces_reads hF]
+          rw [Lemma.Ir.QuerySimStepList.forces_reads hF]
           exact List.mem_cons_of_mem _ hρ
         | succ i =>
           rw [foundAt_succ, Bool.and_eq_true] at hfa
@@ -862,35 +827,6 @@ section Lists
 
 variable {Φ : Frame} {l cond : Expr} {v : Value} {ts : List Thunk}
 
-theorem junction_some (b : Bool) (os : List Outcome) :
-    ∃ o, junction b os = some o := by
-  unfold junction
-  by_cases h1 : os.any (Outcome.IsBool b) = true
-  · simp only [h1, ↓reduceIte]
-    exact ⟨_, rfl⟩
-  · by_cases h2 : os.all Outcome.IsVal = true
-    · simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨_, rfl⟩
-    · obtain ⟨x, hx, hxv⟩ : ∃ x ∈ os, ¬ x.IsVal = true := by simpa using h2
-      cases x with
-      | val => simp [Outcome.IsVal] at hxv
-      | violation S hS =>
-        have hne : os.flatMap Outcome.sources ≠ [] := by
-          intro h
-          obtain ⟨s, hs⟩ := List.exists_mem_of_ne_nil _ hS
-          have : s ∈ os.flatMap Outcome.sources := List.mem_flatMap.mpr ⟨_, hx, hs⟩
-          rw [h] at this
-          simp at this
-        have hd : Sources.dedup (os.flatMap Outcome.sources) ≠ [] :=
-          fun h => hne (Sources.dedup_eq_nil h)
-        refine ⟨.violation _ hd, ?_⟩
-        simp [h1, h2, Outcome.combined, violationOf, hd]
-
-theorem not_element_of {Φ : Frame} {x : Expr} (h : ∀ k, x ≠ .binder k) :
-    ¬ (⟨Φ, x⟩ : Place).IsElement := by
-  rintro ⟨k, hk, -⟩
-  exact h k hk
-
 theorem notChanges_of {Φ : Frame} {x : Expr} (hb : x.bodyOp? = some (l, cond))
     (hch : ¬ w.Changes ⟨Φ, l⟩) :
     ∀ l' b', x.bodyOp? = some (l', b') → ¬ w.Changes ⟨Φ, l'⟩ := by
@@ -899,47 +835,6 @@ theorem notChanges_of {Φ : Frame} {x : Expr} (hb : x.bodyOp? = some (l, cond))
   simp only [Option.some.injEq, Prod.mk.injEq] at h
   rw [← h.1]
   exact hch
-
-/-- A junction over the conditions of a list, read with the list pinned: any or all of a list. -/
-theorem junction_exact {π lp : Place} {b : Bool} {ps : List Place} {ars : List ARec}
-    (hnd : ps.Nodup) (hr : List.Forall₂ (Late.ARec.Rep w) ps ars)
-    (hA : ∀ M rs os, GetJunction M b ps rs os → Valid w M rs →
-      ∃ M' o, Late.AStep w M' π (lp :: rs) o ∧ Valid w M' (lp :: rs))
-    (hB : ∀ M rs o, Late.AStep w M π rs o → Valid w M rs →
-      ∃ rs' os, GetJunction M b ps rs' os ∧ rs = lp :: rs') :
-    (junctionCompletes b (ars.map (·.rep)) = true ↔ ∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs) ∧
-    ∀ ρ, ((∃ M rs o, Late.AStep w M π rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      junctionCompletes b (ars.map (·.rep)) = true ∧
-        (ρ = lp ∨ ∃ k, k < junctionReads b (ars.map (·.rep)) ∧ ps[k]? = some ρ)) := by
-  have hc := junctionCompletes_iff (w := w) b hnd hr
-  have hk := junctionReads_iff (w := w) b hnd hr
-  refine ⟨⟨fun h => ?_, fun ⟨M, rs, o, hA', hv⟩ => ?_⟩, fun ρ => ⟨?_, ?_⟩⟩
-  · obtain ⟨M, rs, os, hj, hv⟩ := hc.mp h
-    obtain ⟨M', o, hA', hv'⟩ := hA M rs os hj hv
-    exact ⟨M', _, o, hA', hv'⟩
-  · obtain ⟨rs', os, hj, rfl⟩ := hB M rs o hA' hv
-    exact hc.mpr ⟨M, rs', os, hj, valid_tail hv⟩
-  · rintro ⟨M, rs, o, hA', hv, hm⟩
-    obtain ⟨rs', os, hj, rfl⟩ := hB M rs o hA' hv
-    refine ⟨hc.mpr ⟨M, rs', os, hj, valid_tail hv⟩, ?_⟩
-    rcases List.mem_cons.mp hm with h | h
-    · exact Or.inl h
-    · obtain ⟨k, hk'⟩ := List.mem_iff_getElem?.mp (gj_sub hj ρ h)
-      exact Or.inr ⟨k, (hk k).mpr ⟨M, rs', os, ρ, hj, valid_tail hv, hk', h⟩, hk'⟩
-  · rintro ⟨hC, h | ⟨k, hlt, hk'⟩⟩
-    · obtain ⟨M, rs, os, hj, hv⟩ := hc.mp hC
-      obtain ⟨M', o, hA', hv'⟩ := hA M rs os hj hv
-      exact ⟨M', _, o, hA', hv', h ▸ List.mem_cons_self⟩
-    · obtain ⟨M, rs, os, ρ', hj, hv, hk'', hm⟩ := (hk k).mp hlt
-      rw [hk'] at hk''
-      cases hk''
-      obtain ⟨M', o, hA', hv'⟩ := hA M rs os hj hv
-      exact ⟨M', _, o, hA', hv', List.mem_cons_of_mem _ hm⟩
-
-theorem elementPlaces_nodup (op : Expr) (Φ : Frame) (ts : List Thunk) (e : Expr) :
-    (elementPlaces op Φ ts e).Nodup := by
-  rw [elementPlaces_eq]
-  exact condPlaces_nodup 1 ts
 
 theorem not_mem_elementPlaces (op : Expr) (Φ : Frame) (ts : List Thunk) (e l : Expr) :
     (⟨Φ, l⟩ : Place) ∉ elementPlaces op Φ ts e := by
@@ -956,13 +851,13 @@ theorem junction_run {x : Expr} {b : Bool} {M : Memo} {rs : List Place} {os : Li
     ∃ M' o, Late.AStep w M' ⟨Φ, x⟩ (⟨Φ, l⟩ :: rs) o ∧ Valid w M' (⟨Φ, l⟩ :: rs) := by
   have hj' := gj_congr (M' := setM M ⟨Φ, l⟩ (.val v)) hj fun r hr =>
     setM_ne _ (fun h => not_mem_elementPlaces x Φ ts cond l (h ▸ hr))
-  obtain ⟨o, ho⟩ := junction_some b os
+  obtain ⟨o, ho⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some b os
   refine ⟨_, o, ?_, valid_set hvalid ((hpin _).mpr rfl)⟩
   rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
   · exact Late.AStep.step (Step.any (setM_at _ _ _) hv hj' ho)
-      (not_element_of (by intro k h; cases h)) (notChanges_of rfl hch)
+      (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (notChanges_of rfl hch)
   · exact Late.AStep.step (Step.all (setM_at _ _ _) hv hj' ho)
-      (not_element_of (by intro k h; cases h)) (notChanges_of rfl hch)
+      (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (notChanges_of rfl hch)
 
 theorem any_inv {M : Memo} {rs : List Place} {o : Outcome}
     (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
@@ -998,36 +893,6 @@ theorem all_inv {M : Memo} {rs : List Place} {o : Outcome}
     | allNone hl hn => exact absurd ((hpin _).mp (hvalid _ List.mem_cons_self _ hl)) (hn v)
   | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
 
-/-- **`any` over the one list `v` of a place that is not `Top`** (`hpin`): `junctionCompletes`
-decides whether the abstract step has a run, and the places it may read are the list and the
-conditions below `junctionReads`. -/
-theorem any_exact {ars : List ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hr : List.Forall₂ (Late.ARec.Rep w) (elementPlaces (.any l cond) Φ ts cond) ars) :
-    (junctionCompletes true (ars.map (·.rep)) = true ↔
-      ∃ M rs o, Late.AStep w M ⟨Φ, .any l cond⟩ rs o ∧ Valid w M rs) ∧
-    ∀ ρ, ((∃ M rs o, Late.AStep w M ⟨Φ, .any l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      junctionCompletes true (ars.map (·.rep)) = true ∧
-        (ρ = ⟨Φ, l⟩ ∨ ∃ k, k < junctionReads true (ars.map (·.rep)) ∧
-          (elementPlaces (.any l cond) Φ ts cond)[k]? = some ρ)) :=
-  junction_exact (elementPlaces_nodup _ _ _ _) hr
-    (fun _ _ _ hj hvalid => junction_run (Or.inl ⟨rfl, rfl⟩) hpin hv hch hj hvalid)
-    (fun _ _ _ hA hvalid => any_inv hpin hv hA hvalid)
-
-/-- **`all` over the one list `v` of a place that is not `Top`**, as `any_exact`. -/
-theorem all_exact {ars : List ARec} (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v)
-    (hv : v.asList? = some ts) (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hr : List.Forall₂ (Late.ARec.Rep w) (elementPlaces (.all l cond) Φ ts cond) ars) :
-    (junctionCompletes false (ars.map (·.rep)) = true ↔
-      ∃ M rs o, Late.AStep w M ⟨Φ, .all l cond⟩ rs o ∧ Valid w M rs) ∧
-    ∀ ρ, ((∃ M rs o, Late.AStep w M ⟨Φ, .all l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      junctionCompletes false (ars.map (·.rep)) = true ∧
-        (ρ = ⟨Φ, l⟩ ∨ ∃ k, k < junctionReads false (ars.map (·.rep)) ∧
-          (elementPlaces (.all l cond) Φ ts cond)[k]? = some ρ)) :=
-  junction_exact (elementPlaces_nodup _ _ _ _) hr
-    (fun _ _ _ hj hvalid => junction_run (Or.inr ⟨rfl, rfl⟩) hpin hv hch hj hvalid)
-    (fun _ _ _ hA hvalid => all_inv hpin hv hA hvalid)
-
 end Lists
 
 section FindLift
@@ -1062,7 +927,7 @@ theorem find_run {M : Memo} {rs : List Place} {o : Outcome}
   have hval := valid_set hvalid ((hpin _).mpr rfl)
   rcases finds_shape hF' with hn | ⟨j, t, rt, ht, hfs, htr, hft, hrs⟩
   · exact ⟨_, o', Late.AStep.step (Step.find (setM_at _ _ _) hv hF')
-      (not_element_of (by intro k h; cases h)) (notChanges_of rfl hch), hval⟩
+      (Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)) (notChanges_of rfl hch), hval⟩
   · have hmem : ∀ j' t', j' ≤ j → ts[j']? = some t' →
         (⟨Φ.extend (.find l cond) t' (1 + j'), cond⟩ : Place) ∈ rs := by
       intro j' t' hj' ht'
@@ -1114,109 +979,6 @@ theorem find_inv {M : Memo} {rs : List Place} {o : Outcome}
     rw [elementPlaces_take]
     rfl
   | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
-
-/-- **`foundAt`** over the conditions of a list decides the premises of `AStep.found` and
-`ElemFrom.found` at the position `i`. -/
-theorem foundAt_exact {ars : List ARec} {fs : List Bool}
-    (hr : List.Forall₂ (Late.ARec.Rep w) (elementPlaces (.find l cond) Φ ts cond) ars)
-    (hf : List.Forall₂ (fun t f => f = true ↔ ∃ o, Late.ForceOut w t o) ts fs) (i : Nat) :
-    foundAt (ars.map (·.rep)) fs i = true ↔ ∃ t, ts[i]? = some t ∧
-      (∀ i' t', i' < i → ts[i']? = some t' →
-        Late.MayOut w ⟨Φ.extend (.find l cond) t' (i' + 1), cond⟩ (.val (.bool false))) ∧
-      Late.MayOut w ⟨Φ.extend (.find l cond) t (i + 1), cond⟩ (.val (.bool true)) ∧
-      ∃ o, Late.ForceOut w t o := by
-  rw [elementPlaces_eq] at hr
-  rw [foundAt_iff (.find l cond) Φ cond ts 1 hr hf i]
-  constructor
-  · rintro ⟨t, ht, h1, h2, h3⟩
-    refine ⟨t, ht, fun i' t' a b => ?_, by rwa [Nat.add_comm 1 i] at h2, h3⟩
-    have := h1 i' t' a b
-    rwa [Nat.add_comm 1 i'] at this
-  · rintro ⟨t, ht, h1, h2, h3⟩
-    refine ⟨t, ht, fun i' t' a b => ?_, by rwa [Nat.add_comm 1 i], h3⟩
-    rw [Nat.add_comm 1 i']
-    exact h1 i' t' a b
-
-/-- **`find` over the one list `v` of a place that is not `Top`** (`hpin`): `findCompletes` decides
-whether the abstract step has a run (`AStep.step` or `AStep.found`), and the places it may read
-are the list, the conditions below `findReads`, and what forcing an element that may be found
-reads (`foundAt`). -/
-theorem find_exact {ars : List ARec} {fs : List Bool}
-    (hpin : ∀ o, Late.MayOut w ⟨Φ, l⟩ o ↔ o = .val v) (hv : v.asList? = some ts)
-    (hch : ¬ w.Changes ⟨Φ, l⟩)
-    (hr : List.Forall₂ (Late.ARec.Rep w) (elementPlaces (.find l cond) Φ ts cond) ars)
-    (hf : List.Forall₂ (fun t f => f = true ↔ ∃ o, Late.ForceOut w t o) ts fs) :
-    (findCompletes (ars.map (·.rep)) fs = true ↔
-      ∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs) ∧
-    ∀ ρ, ((∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs) ↔
-      findCompletes (ars.map (·.rep)) fs = true ∧
-        (ρ = ⟨Φ, l⟩ ∨
-          (∃ i, i < findReads (ars.map (·.rep)) fs ∧
-            (elementPlaces (.find l cond) Φ ts cond)[i]? = some ρ) ∨
-          ∃ i t, foundAt (ars.map (·.rep)) fs i = true ∧ ts[i]? = some t ∧ ρ ∈ t.reads)) := by
-  have hfa := foundAt_exact hr hf
-  have hlen : (ars.map (·.rep)).length = fs.length := by
-    rw [List.length_map, ← hr.length_eq, elementPlaces_eq, condPlaces_length, hf.length_eq]
-  rw [elementPlaces_eq] at hr ⊢
-  have hc := findCompletes_iff (w := w) w.ctx (.find l cond) Φ cond ts 1 hr hf
-  have hR := findReads_iff (w := w) w.ctx (.find l cond) Φ cond ts 1 hr hf
-  -- an element found reads the conditions up to it, below `findReads`
-  have hfound : ∀ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o → Valid w M rs →
-      ∀ j t rt o', ts[j]? = some t →
-      (∀ j' t', j' < j → ts[j']? = some t' →
-        Late.MayOut w ⟨Φ.extend (.find l cond) t' (j' + 1), cond⟩ (.val (.bool false))) →
-      Late.MayOut w ⟨Φ.extend (.find l cond) t (j + 1), cond⟩ (.val (.bool true)) →
-      Forces M t rt o' → rs = ⟨Φ, l⟩ :: ((condPlaces (.find l cond) Φ cond 1 ts).take (j + 1) ++ rt) →
-      foundAt (ars.map (·.rep)) fs j = true := by
-    intro M rs o _ hvalid j t rt o' ht hfs htr hft hrs
-    refine (hfa j).mpr ⟨t, ht, hfs, htr, _, forceOut_of_forces hft ?_⟩
-    rw [hrs] at hvalid
-    exact valid_sub hvalid fun x hx => List.mem_cons_of_mem _ (List.mem_append_right _ hx)
-  have part1 : findCompletes (ars.map (·.rep)) fs = true ↔
-      ∃ M rs o, Late.AStep w M ⟨Φ, .find l cond⟩ rs o ∧ Valid w M rs := by
-    constructor
-    · intro h
-      obtain ⟨M, rs, o, hF, hvalid⟩ := hc.mp h
-      obtain ⟨M', o', hA, hv'⟩ := find_run hpin hv hch hF hvalid
-      exact ⟨M', _, o', hA, hv'⟩
-    · rintro ⟨M, rs, o, hA, hvalid⟩
-      rcases find_inv hpin hv hA hvalid with ⟨rs', o', hF, rfl⟩ | ⟨j, t, rt, o', ht, hfs, htr, hft, hrs⟩
-      · exact hc.mpr ⟨M, rs', o', hF, valid_tail hvalid⟩
-      · rw [elementPlaces_eq] at hrs
-        have := hfound M rs o hA hvalid j t rt o' ht hfs htr hft hrs
-        exact completes_of_reads_pos _ _ (by
-          have := foundAt_lt _ _ j hlen this
-          omega)
-  refine ⟨part1, fun ρ => ⟨?_, ?_⟩⟩
-  · rintro ⟨M, rs, o, hA, hvalid, hm⟩
-    refine ⟨part1.mpr ⟨M, rs, o, hA, hvalid⟩, ?_⟩
-    rcases find_inv hpin hv hA hvalid with ⟨rs', o', hF, rfl⟩ | ⟨j, t, rt, o', ht, hfs, htr, hft, hrs⟩
-    · rcases List.mem_cons.mp hm with h | h
-      · exact Or.inl h
-      · exact Or.inr (hR ρ |>.mp ⟨M, rs', o', hF, valid_tail hvalid, h⟩)
-    · rw [elementPlaces_eq] at hrs
-      have hfj := hfound M rs o hA hvalid j t rt o' ht hfs htr hft hrs
-      rw [hrs] at hm
-      rcases List.mem_cons.mp hm with h | h
-      · exact Or.inl h
-      rcases List.mem_append.mp h with h | h
-      · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp h
-        have hij : i < j + 1 := by
-          by_contra hn
-          rw [List.getElem?_take] at hi
-          simp [hn] at hi
-        rw [List.getElem?_take_of_lt hij] at hi
-        have := foundAt_lt _ _ j hlen hfj
-        exact Or.inr (Or.inl ⟨i, by omega, hi⟩)
-      · rw [forces_reads hft] at h
-        exact Or.inr (Or.inr ⟨j, t, hfj, ht, h⟩)
-  · rintro ⟨hC, h | h⟩
-    · obtain ⟨M, rs, o, hF, hvalid⟩ := hc.mp hC
-      obtain ⟨M', o', hA, hv'⟩ := find_run hpin hv hch hF hvalid
-      exact ⟨M', _, o', hA, hv', h ▸ List.mem_cons_self⟩
-    · obtain ⟨M, rs, o, hF, hvalid, hm⟩ := (hR ρ).mpr h
-      obtain ⟨M', o', hA, hv'⟩ := find_run hpin hv hch hF hvalid
-      exact ⟨M', _, o', hA, hv', List.mem_cons_of_mem _ hm⟩
 
 end FindLift
 
@@ -1341,12 +1103,6 @@ theorem fold_max (x : Sc) : ∀ (P : List Value) (acc : Option Sc),
       exact Sc.cmp_trans hlc0 hc0c
     · exact hlc lo' hi' l' hm' hl'
 
-theorem partMatches_nonrange {v : Value} (hv : ∀ lo hi, v ≠ .range lo hi) (x : Sc) :
-    partMatches v x ↔ scOf v = some x := by
-  cases v with
-  | range lo hi => exact absurd rfl (hv lo hi)
-  | _ => rfl
-
 /-- **`freeCandidate`**: when some scalar matches every part of a non-empty list, the one candidate
 does (ranges are half-open, so the greatest lower end matches if any scalar does). -/
 theorem candidate_some {P : List Value} (hP : P ≠ []) {x : Sc} (hx : ∀ p ∈ P, partMatches p x) :
@@ -1361,7 +1117,7 @@ theorem candidate_some {P : List Value} (hP : P ≠ []) {x : Sc} (hx : ∀ p ∈
       simp [nonRange] at hvr
     refine ⟨x, ?_, hx⟩
     rw [freeCandidate_eq, hf]
-    exact (partMatches_nonrange hnr x).mp (hx v hvP)
+    exact (Lemma.Proofs.kd_partMatches_plain hnr x).mp (hx v hvP)
   | none =>
     have hr : ∀ p ∈ P, ∃ lo hi, p = .range lo hi := by
       intro p hp
@@ -1808,7 +1564,7 @@ theorem lookup_exact {Φ : Frame} {tb : Expr} {ks : List Expr} {rows : List (Ins
       rw [ite_eq_left_of_eq_true _ _ (eq_true (by simp [Outcome.IsVal])), mapM_value.mpr rfl]
       simp only [Option.bind_some, lookupOut, hxs, Option.map_some]
       rw [dite_eq_left_of_eq_true (eq_true hex), row_unique hD hm hk hex]
-    refine ⟨M, _, Late.AStep.step (Step.lookup hG ho) (not_element_of (fun k h => by cases h))
+    refine ⟨M, _, Late.AStep.step (Step.lookup hG ho) (Lemma.Ir.QueryDepthW.QueryTwo.not_element (fun k h => by cases h))
       (fun l b h => by simp [Expr.bodyOp?] at h) (fun x hx h => by cases hx; exact absurd h hcut), ?_⟩
     intro r hr o' hMr
     rcases List.mem_cons.mp hr with rfl | hr

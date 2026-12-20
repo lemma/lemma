@@ -105,7 +105,7 @@ theorem supplies_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.w
   have E := QueryGraph.pEnv_of hwf hctx hW.wfCtx hS
   obtain ⟨pps, I⟩ := QueryGraph.worldRep_pathsInv hW
   have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
-  have hfin := WorldSupplies.req_finite E.req
+  have hfin := Lemma.Link.Encode.req_finite E.req
   unfold eval.query.world.World.supplies
   refine spec_bind (gv_frame_instance hf) ?_
   intro inst hinst

@@ -1,7 +1,7 @@
 module
 public import Specification.Link.Plan
 public import Proofs.Plan.MeasuresOk8
-public import Proofs.Plan.MeasuresDimSpec
+public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.MeasuresLookupSpec
 
 /-! The decisions of `engine/src/core/plan/measures.rs` (`Decide.dim`, `Decide.measureOk`,

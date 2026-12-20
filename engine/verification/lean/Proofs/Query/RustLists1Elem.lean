@@ -42,7 +42,7 @@ theorem length_spec (list : Usize) {x : Value} {ts : List Thunk}
     simp only [spec_ok, -reduceCtorEq]
     simpa using hov
 
-theorem elementPlaces_take_succ {op : Expr} {Φ : Frame} {ts : List Thunk} {cond : Expr} {k : Nat}
+theorem elementPlaces_take_succ {op : Expr} {Φ : Ir.Frame} {ts : List Thunk} {cond : Expr} {k : Nat}
     (hk : k < ts.length) :
     (elementPlaces op Φ ts cond).take (k + 1) =
       (elementPlaces op Φ ts cond).take k ++ [⟨Φ.extend op ts[k] (k + 1), cond⟩] := by
@@ -53,15 +53,15 @@ theorem elementPlaces_take_succ {op : Expr} {Φ : Frame} {ts : List Thunk} {cond
 frames (`elementPlaces`), at most three new cells per element. -/
 theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
     (hroom : ListRoom heap) (place : eval.outcome.Place) (list expr : Usize) {x : Value}
-    {ts : List Thunk} {Φ : Frame} {op cond : Expr}
+    {ts : List Thunk} {Φ : Ir.Frame} {op cond : Expr}
     (hx : ValueRep nodes heap list.val x) (hts : x.asList? = some ts)
     (hΦ : FrameRep nodes heap place.frame.val Φ) (hop : ExprRep nodes place.expr.val op)
     (he : ExprRep nodes expr.val cond) :
     eval.query.astep.lists.element_places heap place list expr ⦃ r =>
       Grew nodes heap r.2 (3 * ts.length) ∧ List.Forall₂ (fun (i : Usize) t => ThunkRep nodes r.2 i.val t) r.1.1.val ts ∧
       List.Forall₂ (PlaceRep nodes r.2) r.1.2.val (elementPlaces op Φ ts cond) ⦄ := by
-  have hlen : ts.length ≤ Usize.max / 64 := hroom.asList_len hx hts
-  have hr1 : heap.cells.val.length ≤ Usize.max / 8 := hroom.1
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hx hts
+  have hr1 : heap.cells.val.length ≤ heapRoom := hroom.1
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   unfold eval.query.astep.lists.element_places
   obtain ⟨n, hn, hnv⟩ := spec_imp_exists (length_spec (nodes := nodes) (heap := heap) list hx hts)
@@ -90,7 +90,7 @@ theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
           (element_spec h list k x ts hg.2.1 (by omega) (heapExtends_value hg.1 hx) hts hkn)
         rw [hel1, bind_ok]
         simp only [Std.uncurry_apply_pair]
-        obtain ⟨tv1, htp, htv1⟩ := QueryDecide.push_ok' tv t (by
+        obtain ⟨tv1, htp, htv1⟩ := Lemma.Link.gv_push_ok tv t (by
           have := htv.length_eq
           simp only [List.length_take] at this
           omega)
@@ -105,7 +105,7 @@ theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
             he)
         rw [hep, bind_ok]
         simp only [Std.uncurry_apply_pair]
-        obtain ⟨pv1, hpp, hpv1⟩ := QueryDecide.push_ok' pv p (by
+        obtain ⟨pv1, hpp, hpv1⟩ := Lemma.Link.gv_push_ok pv p (by
           have := hpv.length_eq
           simp only [List.length_take] at this
           omega)
@@ -142,7 +142,7 @@ theorem thunk_read_ready {t : Usize} {u : Value} (ht : ThunkRep nodes heap t.val
     exact (spec_ok _).mpr ⟨_, rfl, hv⟩
 
 /-- `thunk_read` of a pending thunk: its place. -/
-theorem thunk_read_pending {t : Usize} {e : Expr} {Ψ : Frame}
+theorem thunk_read_pending {t : Usize} {e : Expr} {Ψ : Ir.Frame}
     (ht : ThunkRep nodes heap t.val (.pending e Ψ)) :
     eval.query.astep.lists.thunk_read heap t ⦃ r =>
       ∃ p, r = .Err p ∧ PlaceRep nodes heap p ⟨Ψ, e⟩ ⦄ := by
@@ -173,7 +173,7 @@ theorem forced_of_pending (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
     (hrr : ReadRepsRep nodes heap look.reps gv R)
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
-    {t : Usize} {e : Expr} {Ψ : Frame} (ht : ThunkRep nodes heap t.val (.pending e Ψ)) :
+    {t : Usize} {e : Expr} {Ψ : Ir.Frame} (ht : ThunkRep nodes heap t.val (.pending e Ψ)) :
     eval.query.astep.lists.forced_of heap look t ⦃ r => r.2 = heap ∧
       (∀ x, r.1 = .Err x → ∃ q, x = .Need q ∧ PlaceRep nodes heap q ⟨Ψ, e⟩ ∧ (⟨Ψ, e⟩ : Place) ∉ gv) ∧
       (∀ y, r.1 = .Ok y → (⟨Ψ, e⟩ : Place) ∈ gv ∧

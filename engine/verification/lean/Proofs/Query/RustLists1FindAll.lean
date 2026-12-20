@@ -27,8 +27,8 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 theorem given_size {rr : eval.query.astep.ReadReps} {gv : List Place} {R : Place → ARec}
     (h : ReadRepsRep nodes heap rr gv R) :
     ∀ ρ ∈ gv, (R ρ).rep.size ≤ 3 * heap.cells.val.length := fun _ hρ =>
-  let ⟨_, _, hr⟩ := forall₂_mem_right' h.2 hρ
-  repRep_size_le_cells hr
+  let ⟨_, _, hr⟩ := Lemma.Ir.FFold.forall₂_right_mem h.2 hρ
+  Lemma.Link.WorldEnsure.repRep_size hr
 
 /-- **`find`** of `astep/lists.rs` over the one list `v` of its list place: an error is a place
 that the scan or the forcing needs and that is not given (`FindErr`), with the gathered set
@@ -62,8 +62,8 @@ theorem find_spec {w : Late.World} {«at» : eval.query.astep.lists.At}
   have hπl : πs.length = ts.length := by rw [hπs, elementPlaces_length]
   have hlen : A.length = F.length := by simp [hAdef, hFdef, hπl]
   have hAl : A.length = ts.length := by simp [hAdef, hπl]
-  have hn30 : ts.length ≤ Usize.max / 64 := hroom.asList_len hx hv
-  have hr40 : heap.cells.val.length ≤ Usize.max / 8 := hroom.1
+  have hn30 : ts.length ≤ stepRoom := hroom.asList_len hx hv
+  have hr40 : heap.cells.val.length ≤ heapRoom := hroom.1
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   have hszC : ∀ ρ ∈ gv, (R ρ).rep.size ≤ 3 * heap.cells.val.length := given_size hrr
   have hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max := fun ρ h => by
@@ -94,7 +94,7 @@ theorem find_spec {w : Late.World} {«at» : eval.query.astep.lists.At}
     obtain ⟨p, k, π, rfl, hk, hπg, htk, hq⟩ := hp0.1 q rfl
     have hkl : k < (fScan R πs).length := (List.getElem?_eq_some_iff.mp hk).1
     have hπ : πs[k]? = some π := by rw [← fScan_get hkl]; exact hk
-    obtain ⟨q', hq', hqr⟩ := Lists.forall₂_getElem?_right hpv hπ
+    obtain ⟨q', hq', hqr⟩ := Lemma.Link.forall₂_getElem?' hpv hπ
     rw [hq] at hq'
     cases hq'
     exact ⟨p, rfl, rfl, hG1, π, hqr, hπg, Or.inl ⟨k, hk, htk⟩⟩
@@ -153,7 +153,7 @@ theorem find_spec {w : Late.World} {«at» : eval.query.astep.lists.At}
       -- `find_reads`
       obtain ⟨m, hm, hmv⟩ := spec_imp_exists (find_reads_prefix_spec
         (heap := heap1) (alloc.vec.Vec.deref reps) (alloc.vec.Vec.deref forced) hlen
-        (by rw [deref_val']; exact hrep0) (by rw [deref_val']; exact hfv) (by omega))
+        (by rw [Lemma.Proofs.deref_val]; exact hrep0) (by rw [Lemma.Proofs.deref_val]; exact hfv) (by omega))
       rw [hm, bind_ok]
       have hnl : (alloc.vec.Vec.len pv).val = ts.length := by
         show pv.val.length = ts.length

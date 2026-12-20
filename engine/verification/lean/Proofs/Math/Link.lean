@@ -1,7 +1,7 @@
 module
 public import Proofs.Math.LinkExact
 public import Proofs.Math.LinkApproximate
-public import Proofs.Math.Vectors
+public import Proofs.Math.Basic
 
 /-! The link of `engine/src/core/math` to the exact numbers of `Specification.Ir.Primitives`,
 in two files.
@@ -13,6 +13,4 @@ does not (`rationals_add_ok`, ..., `rationals_power_ok`), and what `Exact.res` r
 
 `Proofs/Math/LinkApproximate.lean`: `δRust`, the `Precision` of the Rust, `faithful_δRust`, and for
 every approximate function that it returns and what `Ir.approximate δRust` says
-(`approximate_sqrt_ok`, ..., `approximate_power_ok`).
-
-`Proofs.Math.Vectors.lean`: the specification of `math::vectors`. -/
+(`approximate_sqrt_ok`, ..., `approximate_power_ok`). -/

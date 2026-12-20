@@ -53,11 +53,11 @@ theorem RKB.apply_inst (H : TS.Hyp w A) {Φ : Frame} {f n : Nat} {args : List (N
   obtain ⟨d, Γ, ops, an, hd, hocc, hFT, -, -⟩ :=
     tiedW_inv (π := ⟨Φ, .apply f n args⟩) (fun _ _ h => Expr.noConfusion h) ht0
   have hg : ¬ (Expr.apply f n args).IsGiven := by simp [Expr.IsGiven]
-  refine GoodI.mk ?_ ?_ (Ren.ms_apply H.setup ⟨r0, l0, ht0⟩ (RKB.frame_inst hF).atSite) ?_
+  refine GoodI.mk ?_ ?_ (Ren.ms_apply H.setup ⟨r0, l0, ht0⟩ (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hF).atSite) ?_
   · rw [RKB.rows_app]
-    exact RKB.inst_rows (RKB.frame_inst hF)
+    exact Lemma.Ir.QueryDepthW.Rank.RKR.goodI_rows (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hF)
   · rw [List.append_assoc]
-    exact RKB.zero_append (RKB.inst_zero (RKB.frame_inst hF)) (by simp)
+    exact RKB.zero_append (Lemma.Ir.QueryDepthW.Rank.RKR.goodI_zero (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hF)) (by simp)
   · intro x hx
     obtain ⟨a, ha, rfl⟩ := List.mem_map.mp hx
     have hRk := hocc.ranked hR
@@ -149,24 +149,6 @@ theorem RKB.stepR_sizeOf (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {m u : Nat}
 
 /-! ## A unit -/
 
-theorem RKB.sizePlaces_mem {names : List (Nat × Nat)} {os : List Outcome} {r : Place}
-    (h : r ∈ sizePlaces names os) : ∃ (k : Nat) (nm : Nat × Nat) (j : Instance),
-      names[k]? = some nm ∧ os[k]? = some (.val (.inst j)) ∧
-      r = (⟨j.sizeFrame, .sizeOf nm.1 nm.2⟩ : Place) := by
-  unfold sizePlaces at h
-  obtain ⟨⟨nm, o⟩, hp, hr⟩ := List.mem_filterMap.mp h
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hp
-  rw [List.getElem?_zip_eq_some] at hk
-  simp only at hr
-  cases o with
-  | violation S hS => simp at hr
-  | val v =>
-    cases v with
-    | inst j =>
-      simp only [Option.some.injEq] at hr
-      exact ⟨k, nm, j, hk.1, hk.2, hr.symm⟩
-    | _ => simp at hr
-
 /-- What a unit takes of the outcome of a part: an instance that is good. -/
 theorem RKB.inst_memo {x : Place} {o : Outcome} (h : MayOut w x o ∧ RKOut w A x o) :
     MayOut w x o ∧ ∀ j, o = .val (.inst j) → GoodP w A x → GoodI w A j := by
@@ -187,7 +169,7 @@ theorem RKB.unit_size (H : TS.Hyp w A) {M : Memo} {Φ : Frame}
     (hr : r ∈ sizePlaces (fs.map fun f => (f.2.1, f.2.2.1)) os) :
     GoodP w A r ∧ μ w A r < μ w A ⟨Φ, .unit fs⟩ := by
   have hR := H.setup.planned.hranked
-  obtain ⟨k, nm, j, hnm, hos, rfl⟩ := RKB.sizePlaces_mem hr
+  obtain ⟨k, nm, j, hnm, hos, rfl⟩ := Lemma.Ir.QuerySimGiven.sizePlaces_mem hr
   obtain ⟨f, hfk, rfl⟩ : ∃ f, fs[k]? = some f ∧ (f.2.1, f.2.2.1) = nm := by
     simpa [List.getElem?_map] using hnm
   obtain ⟨p, hpk, hM⟩ := RKB.gets_get hgs k _ hos
@@ -202,7 +184,7 @@ theorem RKB.unit_size (H : TS.Hyp w A) {M : Memo} {Φ : Frame}
   obtain ⟨hmay, hrk⟩ := hm _ hpm _ hM
   have hgj : GoodI w A j := hrk j rfl hgp
   have hout := TS.mayOut_ok H hmay
-  have hnr : ¬ (Value.inst j).Rigid := fun h0 => TS.rigid_not_inst h0 j rfl
+  have hnr : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   have hg : ¬ (Expr.unit fs).IsGiven := by simp [Expr.IsGiven]
   -- For every tied occurrence of the unit: the rank of the size is below it, and the size exists.
   have hocc_facts : ∀ r0 l0, TiedW w A ⟨Φ, .unit fs⟩ r0 l0 →
@@ -279,7 +261,7 @@ theorem RKB.stepR_unit (H : TS.Hyp w A) {M : Memo} {Φ : Frame}
       · exact hpart r hr
       · exact RKB.unit_size H hG hgs hpart
           (fun x hx o' hM => RKB.inst_memo (hm x (List.mem_append_left _ hx) o' hM)) hr
-    · rcases RKB.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
+    · rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, -, hu⟩
       · intro v hv
         cases hv
       · intro v hv

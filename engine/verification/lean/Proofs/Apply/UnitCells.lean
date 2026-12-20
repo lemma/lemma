@@ -40,7 +40,7 @@ theorem size_place_spec' {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         simp only [bind_ok]
         have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap1 1 :=
           ⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩
-        have hex' := size_of_expr_spec hT hn.1 hn.2 (hex ⟨I, rfl⟩)
+        have hex' := Lemma.Link.TableSpec.size_of_expr_rep hT hn.1 hn.2 (hex ⟨I, rfl⟩)
         step with hex' as ⟨e, he⟩
         simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
         exact ⟨hg, hrep, he⟩
@@ -102,7 +102,7 @@ theorem size_places_loop_spec' {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       simp only [ixn, ixo, bind_ok]
       have hroomj : h.cells.val.length + 2 ≤ Usize.max := by
         have := hg.2.2.1; omega
-      have hro' := Lists.outcomeMono hg.1 hro
+      have hro' := Lemma.Link.HeapSpec.heapExtends_outcome hg.1 hro
       have hexj := hex j.val nlj osj hnlj hosj
       step with size_place_spec' hg.2.1 hT hroomj hrn hro' hexj as ⟨o1, h1, hg1, hrep1⟩
       have hzj : (nl.zip os')[j.val]? = some (nlj, osj) := by simp [List.getElem?_zip_eq_some, hnlj, hosj]
@@ -143,7 +143,7 @@ theorem size_places_loop_spec' {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
           · rw [hj1v]; exact hg.trans hg1
           · rw [hj1v, hpre, hso, hpl1]
             simp only [Option.toList_some]
-            exact f1_forall₂_snoc (Lists.placesMono hg1.1 hpl) hrep1
+            exact Lemma.Ir.AbsStep.f2_append_one (Lists.placesMono hg1.1 hpl) hrep1
     · have hjv : j.val = (nl.zip os').length := by omega
       by_cases hjn : j < Slice.len names
       · have hjo : ¬ j < Slice.len os := by scalar_tac

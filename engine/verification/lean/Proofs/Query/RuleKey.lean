@@ -27,13 +27,6 @@ variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place 
 
 /-! ## The typing of the keys -/
 
-theorem keyPlaces_some {P : Program} {j : Instance} {D : Definition}
-    (hD : P.definitions[j.definition]? = some D) {ps : List KeyPart} (hkp : D.keyParts = some ps) :
-    ∃ qs, keyPlaces P j = some qs := by
-  unfold Definition.keyParts at hkp
-  obtain ⟨places, hpl⟩ := ProgressKeyed.mapM_member_places (j := j) _ hkp
-  exact ⟨places, by simp [keyPlaces, hD, hpl]⟩
-
 /-- An instance that an element of the list of a good `unique` or `index` may force to has the places
 of its key. -/
 theorem keyPlaces_of_elem {w : Late.World} {An : Annotations} (F : FamWorld w An) {Φ : Frame} {x l : Expr}
@@ -57,7 +50,7 @@ theorem keyPlaces_of_elem {w : Late.World} {An : Annotations} (F : FamWorld w An
   obtain ⟨-, hds⟩ := TS.inst_fact (TS.forceOut_ok F.hyp (hj.sound F.sound) _ rfl
     (fun h0 => Value.Rigid.ne_inst h0 j rfl) Φ _ hel)
   obtain ⟨D, hD, -, hkpD⟩ := hk.2 _ (hds s hs)
-  exact keyPlaces_some hD hkpD
+  exact Lemma.Ir.QueryDepthW.TS.keyPlaces_some hD hkpD
 
 /-! ## Places added to a set -/
 
@@ -104,7 +97,7 @@ theorem insert_ids_spec (A : At nodes c w R E id.val π pi W heap ps) {qs : Slic
       have hlt' : i.val < qs.val.length := by simpa using hlt
       have hix : Slice.index_usize qs i = ok qs.val[i.val] := by
         simp [Slice.index_usize, List.getElem?_eq_getElem hlt']
-      obtain ⟨ρ, hρ, hp⟩ := Lists.forall₂_getElem?_left hq (List.getElem?_eq_getElem hlt')
+      obtain ⟨ρ, hρ, hp⟩ := Lemma.Ir.forall₂_getElem? hq (List.getElem?_eq_getElem hlt')
       rw [hix, bind_ok]
       refine spec_bind (insert_id_spec (A.next M K) hp h) ?_
       rintro ⟨r, W2, into2⟩ hr
@@ -168,9 +161,9 @@ theorem key_places_spec (A : At nodes c w R E id.val π pi W heap ps) {j : Usize
   have hT := A.known.core.wfCtx.2.2.2.2
   unfold eval.query.world.World.key_places
   refine spec_bind (kd_key_len_spec W.ctx heap _ hP j J (hN ▸ hJ)
-    (by rw [TS.keyPlaces_len hk]; rfl)) ?_
+    (by rw [Lemma.Ir.ListKeysProof.keyPlaces_length hk]; rfl)) ?_
   intro n hn
-  rw [TS.keyPlaces_len hk] at hn
+  rw [Lemma.Ir.ListKeysProof.keyPlaces_length hk] at hn
   have hn : n.val = qs.length := (Option.some.inj hn).symm
   unfold eval.query.world.World.key_places_loop
   apply loop.spec_decr_nat
@@ -286,7 +279,7 @@ theorem key_reads_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < fs.val.length := by simpa using hlt
       obtain ⟨⟨i, o⟩, hx⟩ : ∃ x, fs.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨J, hJ, hi⟩ := Lists.forall₂_getElem?_left hfs.insts hx
+      obtain ⟨J, hJ, hi⟩ := Lemma.Ir.forall₂_getElem? hfs.insts hx
       obtain ⟨qs, hqs⟩ := hkey J (List.mem_of_getElem? hJ)
       rw [vec_index_ok hx, bind_ok]
       simp only [uncurry]
@@ -334,7 +327,7 @@ theorem key_rules_other {W : eval.query.world.World} {heap : eval.heap.Heap}
     (hI : ∀ a, n ≠ .Index a) :
     eval.query.world.World.key_rules W heap p reads = ok (.Ok (), W, heap, reads) := by
   unfold eval.query.world.World.key_rules
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   simp only [hkd, decide_false, Bool.false_eq_true, ↓reduceIte]
   rw [s1_node_index W.ctx p n hn, bind_ok]
   cases n <;> first | rfl | exact absurd rfl (hU _) | exact absurd rfl (hI _)
@@ -376,7 +369,7 @@ theorem key_rules_loop_spec (A : At nodes c w R E id.val π pi W heap ps)
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < s.items.val.length := by simpa using hlt
       obtain ⟨u, hu⟩ : ∃ u, s.items.val[k.val]? = some u := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨τ, hτ, ht⟩ := Lists.forall₂_getElem?_left hts
+      obtain ⟨τ, hτ, ht⟩ := Lemma.Ir.forall₂_getElem? hts
         (show (s.items.val.map (·.val))[k.val]? = some u.val by rw [List.getElem?_map, hu]; rfl)
       have hmem := List.mem_of_getElem? hτ
       rw [vec_index_ok hu, bind_ok]
@@ -426,7 +419,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
             Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) ⦄ := by
   by_cases hc : w.cut
   · unfold eval.query.world.World.key_rules
-    rw [kind_eq', bind_ok]
+    rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
     simp only [A.known.core.kind.mpr hc, decide_true, ↓reduceIte, spec_ok]
     refine A.ok ⟨hr.congr fun σ => ?_, fun h => absurd hc h, fun h => absurd hc h⟩
     simp only [keyReads, hc, not_true_eq_false, false_and, ↓reduceIte]
@@ -510,7 +503,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
         | _ => rfl
       refine ⟨ps1, n1, M1, K1, (hr.mono M1.step.places).congr fun σ => ?_, hrec, fun hm => ?_⟩
       · simp [keyReads, hkl, hnt]
-      · rw [(Record.isTop_iff hrec).mpr hm] at hnt; cases hnt
+      · rw [(Lemma.Ir.AbsStep.rep_isTop hrec).mpr hm] at hnt; cases hnt
     | true =>
     have htop : (R ⟨Φ, l⟩).rep.isTop = true := by
       obtain ⟨P, hP⟩ := hbt.mp rfl
@@ -562,7 +555,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
     · exact h3
   refine spec_mono ?_ hfin
   unfold eval.query.world.World.key_rules
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   simp only [hkd, decide_false, Bool.false_eq_true, ↓reduceIte]
   rw [s1_node_index W.ctx pi n (hN ▸ hn), bind_ok]
   rcases hnu with rfl | rfl

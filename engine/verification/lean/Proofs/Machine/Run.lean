@@ -127,7 +127,7 @@ structure WorkFor (c : Ctx) (E : List Entry) (W : Nat) : Prop where
   reads : ∀ e ∈ E, e.reads.length + suppliedCost c e.place ≤ W
 
 /-- The machine stops for the indices, and the work is more than a 64th of them. -/
-def Stopped (W : Nat) (s : eval.storage.Stop) : Prop := s = .Index ∧ Usize.max / 64 < W
+def Stopped (W : Nat) (s : eval.storage.Stop) : Prop := s = .Index ∧ stepRoom < W
 
 /-- What the machine holds besides the heap, the memo and the stack is kept by a run, but for what
 is found of the paths, which grows, and the reads kept. -/
@@ -195,7 +195,7 @@ theorem stackInv_mono {model : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
     {B : Nat} (h : StackInv model ctx c heap memo named stack ps B) (hext : HeapExtends heap heap')
     (hm : memo.entries.val <+: memo'.entries.val) (hn : model.Ext named named') :
     StackInv model ctx c heap' memo' named' stack ps B :=
-  ⟨h.1, h.2.1.imp (fun _ _ hr => placeMono hext hr),
+  ⟨h.1, h.2.1.imp (fun _ _ hr => Lemma.Link.HeapSpec.heapExtends_place hext hr),
     fun it hit => model.cursor_mono (h.2.2 it hit) hext hm hn⟩
 
 theorem stackInv_push2 {model : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}

@@ -83,15 +83,10 @@ theorem PremFun_SizeOf {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {m
     (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.SizeOf m u)) : e = e' := by
   rw [PremInv_SizeOf h hn, PremInv_SizeOf h' hn]
 
-theorem PremInv_GivenNone {nodes : List ir.program.Node} {i : Nat} {e : Expr} {u : Usize}
-    (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.Given u none)) :
-    e = .given u.val none := by
-  cases h <;> simp_all [NatRep]
-
 theorem PremFun_GivenNone {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {u : Usize}
     
     (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.Given u none)) : e = e' := by
-  rw [PremInv_GivenNone h hn, PremInv_GivenNone h' hn]
+  rw [PremGiven_none_inv h hn, PremGiven_none_inv h' hn]
 
 theorem PremInv_Lower {nodes : List ir.program.Node} {i : Nat} {e : Expr} {a : Usize}
     (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.Lower a)) :
@@ -308,18 +303,13 @@ theorem PremFun_Sum {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {a b 
   obtain ⟨x, y, ty, hx, hy, ht, rfl⟩ := PremInv_Sum h hn
   obtain ⟨x', y', ty', hx', hy', ht', rfl⟩ := PremInv_Sum h' hn
   rw [ih _ (hlt a.val (by simp [nodeParts])) x x' hx hx', ih _ (hlt b.val (by simp [nodeParts])) y y' hy hy',
-    PremElemRep_fun ht ht']
-
-theorem PremInv_GivenSome {nodes : List ir.program.Node} {i : Nat} {e : Expr} {u k : Usize}
-    (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.Given u (some k))) :
-    ∃ x, ExprRep nodes k.val x ∧ e = .given u.val (some x) := by
-  cases h <;> simp_all [NatRep]
+    Lemma.Link.TMFun.elemRep_fun ht ht']
 
 theorem PremFun_GivenSome {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {u k : Usize}
     (ih : PremIH nodes i) (hlt : ∀ j ∈ nodeParts (ir.program.Node.Given u (some k)), j < i)
     (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.Given u (some k))) : e = e' := by
-  obtain ⟨x, hx, rfl⟩ := PremInv_GivenSome h hn
-  obtain ⟨x', hx', rfl⟩ := PremInv_GivenSome h' hn
+  obtain ⟨x, hx, rfl⟩ := PremGiven_some_inv2 h hn
+  obtain ⟨x', hx', rfl⟩ := PremGiven_some_inv2 h' hn
   rw [ih _ (hlt k.val (by simp [nodeParts])) x x' hx hx']
 
 theorem PremInv_Prim {nodes : List ir.program.Node} {i : Nat} {e : Expr} {o : ir.syntax.Op} {v : alloc.vec.Vec Usize}
@@ -369,7 +359,7 @@ theorem PremFun_Violate {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {
   obtain ⟨es, ty, hes, ht, rfl⟩ := PremInv_Violate h hn
   obtain ⟨es', ty', hes', ht', rfl⟩ := PremInv_Violate h' hn
   rw [PremF2_unique hes hes' (fun x hx p q hp hq => ih x (hlt x (by simpa [nodeParts] using hx)) p q hp hq),
-    PremTyRep_fun ht ht']
+    Lemma.Link.TMFun.tyRep_fun ht ht']
 
 theorem PremInv_List {nodes : List ir.program.Node} {i : Nat} {e : Expr} {v : alloc.vec.Vec Usize} {t : ir.syntax.Elem}
     (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.List v t)) :
@@ -382,7 +372,7 @@ theorem PremFun_List {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {v :
   obtain ⟨es, ty, hes, ht, rfl⟩ := PremInv_List h hn
   obtain ⟨es', ty', hes', ht', rfl⟩ := PremInv_List h' hn
   rw [PremF2_unique hes hes' (fun x hx p q hp hq => ih x (hlt x (by simpa [nodeParts] using hx)) p q hp hq),
-    PremElemRep_fun ht ht']
+    Lemma.Link.TMFun.elemRep_fun ht ht']
 
 theorem PremInv_Lookup {nodes : List ir.program.Node} {i : Nat} {e : Expr} {t : Usize} {v : alloc.vec.Vec Usize}
     (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.Lookup t v)) :
@@ -407,7 +397,7 @@ theorem PremFun_Project {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {
     (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.Project k u ds t)) : e = e' := by
   obtain ⟨x, s, ty, hx, hs, ht, rfl⟩ := PremInv_Project h hn
   obtain ⟨x', s', ty', hx', hs', ht', rfl⟩ := PremInv_Project h' hn
-  rw [ih _ (hlt k.val (by simp [nodeParts])) x x' hx hx', hs.2.2, hs'.2.2, PremTyRep_fun ht ht']
+  rw [ih _ (hlt k.val (by simp [nodeParts])) x x' hx hx', hs.2.2, hs'.2.2, Lemma.Link.TMFun.tyRep_fun ht ht']
 
 theorem PremArgsRep_fun {nodes : List ir.program.Node} {i : Nat} (ih : PremIH nodes i) :
     ∀ (args : List ir.program.Argument) {x y : List (Nat × Expr)},
@@ -493,7 +483,7 @@ theorem PremFun_Choose {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {d
   obtain ⟨x', bl', ty', hx', hbl', ht', rfl⟩ := PremInv_Choose h' hn
   rw [ih _ (hlt d.val (by simp [nodeParts])) x x' hx hx',
     PremBranchesRep_fun ih bs.val (fun b hb => ⟨hlt _ (by simp [nodeParts]; exact Or.inr ⟨b, hb, Or.inl rfl⟩),
-      hlt _ (by simp [nodeParts]; exact Or.inr ⟨b, hb, Or.inr rfl⟩)⟩) hbl hbl', PremTyRep_fun ht ht']
+      hlt _ (by simp [nodeParts]; exact Or.inr ⟨b, hb, Or.inr rfl⟩)⟩) hbl hbl', Lemma.Link.TMFun.tyRep_fun ht ht']
 
 
 theorem PremRep_functional {nodes : List ir.program.Node}
@@ -504,7 +494,7 @@ theorem PremRep_functional {nodes : List ir.program.Node}
   | _ i ih =>
   intro e e' h h'
   have ih' : PremIH nodes i := fun j hj e e' => ih j hj e e'
-  obtain ⟨n, hn⟩ := PremNode_of_rep h
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node h
   have hlt := hwf i n hn
   cases n with
   | Boolean _ => exact PremFun_Boolean h h' hn

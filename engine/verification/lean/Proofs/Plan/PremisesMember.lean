@@ -43,10 +43,10 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
       ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n := by
     intro k o ho
-    obtain ⟨x, _, hx⟩ := PremForall₂_getElem?' hoc k o ho
-    exact PremNode_of_rep hx.1
+    obtain ⟨x, _, hx⟩ := Tt_F2_get' hoc k o ho
+    exact Lemma.Link.ExprRep.node hx.1
   step with PremGivenLoop_spec rp m1.expr occ hocc' as ⟨ok1, hok1⟩
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
   have hnb := (PremIndex_of_getElem? hn0).1
   step as ⟨n, hn⟩
   have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
@@ -201,7 +201,7 @@ theorem PremInstDefs_spec (e : ir.syntax.Elem) :
     simp
   · unfold plan.types.single
     simp [lift, alloc.vec.Vec.extend_from_slice]
-    obtain ⟨c, hc, _⟩ := PremSpec_ok (List.clone_spec (clone := liftFun1 core.clone.impls.CloneUsize.clone)
+    obtain ⟨c, hc, _⟩ := Lemma.Proofs.spec_imp_exists (List.clone_spec (clone := liftFun1 core.clone.impls.CloneUsize.clone)
       (l := (Array.make 1#usize [‹Usize›] (by simp)).to_slice.val) (by intro x _; rfl))
     rw [hc]
     simp
@@ -217,7 +217,7 @@ theorem PremAllBind_lean {rp : ir.program.Program} {ra : ir.annotations.Annotati
   constructor
   · intro h x hx hxd
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-    obtain ⟨a, ha, hxr⟩ := PremForall₂_getElem? happs k x hk
+    obtain ⟨a, ha, hxr⟩ := Lemma.Machine.scan_forall₂_get? happs k x hk
     obtain ⟨f, n, args, hnode, hargs, hf⟩ := PremApp_node hxr
     obtain ⟨f', n', args', hnode', ls', hls', hls''⟩ := hlab k a ha
     rw [hnode] at hnode'
@@ -234,7 +234,7 @@ theorem PremAllBind_lean {rp : ir.program.Program} {ra : ir.annotations.Annotati
     rw [hls''] at this
     simpa [Function.comp_def] using this
   · intro h k a ha hap
-    obtain ⟨x, hx, hxr⟩ := PremForall₂_getElem?' happs k a ha
+    obtain ⟨x, hx, hxr⟩ := Tt_F2_get' happs k a ha
     obtain ⟨f, n, args, hnode, hargs, hf⟩ := PremApp_node hxr
     obtain ⟨f', n', args', hnode', ls, hls, hls''⟩ := hlab k a ha
     rw [hnode] at hnode'

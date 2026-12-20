@@ -120,13 +120,13 @@ theorem rankFam_apply : RankFam Fam.apply := by
     refine ⟨S', ?_, .inst (Or.inr rfl) hI⟩
     intro Ψ hΨ
     rcases hΨ with hΨ | rfl
-    · exact frameClosed_mono hsub (hcl Ψ hΨ)
+    · exact Lemma.Ir.FrameClosed.mono hsub (hcl Ψ hΨ)
     · refine sizeFrame_closed ?_ ?_ hI hTy ?_
       · intro l e' Φ' hl
         obtain ⟨-, x, hx, ht⟩ := argument_mem hl
         cases ht
         obtain ⟨hTp, hr⟩ := apply_arg_tied hS hT hx
-        exact ⟨⟨hTp, frameRk_tiedTy ⟨S, hSΦ, hcl⟩ _, Or.inl hSΦ⟩, hr⟩
+        exact ⟨⟨hTp, Lemma.Ir.FrameRk.tiedTy ⟨S, hSΦ, hcl⟩ _, Or.inl hSΦ⟩, hr⟩
       · intro l fb v hl
         obtain ⟨-, x, hx, ht⟩ := argument_mem hl
         cases ht

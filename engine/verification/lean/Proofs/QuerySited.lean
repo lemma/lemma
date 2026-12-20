@@ -5,7 +5,7 @@ public import Proofs.QuerySiteBase
 /-! The instances of the world are at the sites of their paths: every path that the path of an
 instance stands for (its positions `0` at any position of at least 1, `Key.Matches`) that is a site
 has the definition of the instance (`MS`). This holds of every outcome, element and read of a good
-place of a ranked world whose frame holds it (`sit_mayOut`, `sit_elem`, `sit_mayRead`, and the rules
+place of a ranked world whose frame holds it (`sit_elem`, `sit_mayRead`, and the rules
 beside them), as `FramesSited.lean` proves it of the places of an answer. -/
 
 @[expose] public section
@@ -64,11 +64,6 @@ theorem eqOn_restrict (M : Memo) (rs : List Place) : M.EqOn (restrict M rs) rs :
   intro r hr
   simp [restrict, hr]
 
-theorem eqOn_restrict_sub {M : Memo} {rs rt : List Place} (h : ∀ r ∈ rt, r ∈ rs) :
-    M.EqOn (restrict M rs) rt := by
-  intro r hr
-  simp [restrict, h r hr]
-
 theorem sound_restrict {M : Memo} {rs : List Place}
     (hM : ∀ r ∈ rs, HoldF C r.frame → ∀ o', M r = some o' → HoldO C o') :
     SoundHold C (restrict M rs) := by
@@ -93,16 +88,6 @@ theorem elem_good (hR : RankedWorld w A) {κ : Place} {t : Thunk} (hκ : GoodP w
     simp only [Thunk.reads, List.mem_singleton] at hr
     subst hr
     exact (hR.elem hκ ht).1
-
-theorem supplied_at {Φ : Frame} {l : Nat} {T : Ty} {o : Outcome} (h : Supplied w Φ l T o) :
-    AtO (GW w) o := by
-  cases h with
-  | shape => exact HoldO.raise _ _ _
-  | @rows dd hT =>
-    refine AtV.list fun t ht => ?_
-    simp only [List.mem_singleton] at ht
-    subst ht
-    exact AtT.ready (AtV.inst (AtI.mk (ms_rowPath w.ctx dd) (by simp)))
 
 /-- What a check `C` needs of the world for every outcome, element and read of a good place to keep
 it: `C.inst` holds at the root, at the instance that an application at a good place in a frame that
@@ -449,31 +434,6 @@ theorem sit_aStep (hS : Setup w.ctx A) (hR : RankedWorld w A) {M : Memo} {π : P
     AtO (GW w) o ∧ ∀ r ∈ rs, AtF (GW w) r.frame :=
   fun hg hF hgr hM => hold_aStep (worldCheck_site hS) hR h hg hF hgr
     (fun _ _ _ _ _ _ _ _ _ => trivial) hM
-
-theorem sit_keys (hS : Setup w.ctx A) (hR : RankedWorld w A) {ts : List Thunk}
-    {rs : List Place} {os : List Outcome} (h : KeysW w ts rs os) :
-    (∀ t ∈ ts, AtT (GW w) t) → (∀ r ∈ rs, GoodP w A r) →
-    (∀ o ∈ os, AtO (GW w) o) ∧ ∀ r ∈ rs, AtF (GW w) r.frame :=
-  hold_keys (worldCheck_site hS) hR h
-
-theorem sit_force (hS : Setup w.ctx A) (hR : RankedWorld w A) {t : Thunk} {o : Outcome}
-    (h : ForceOut w t o) : AtT (GW w) t → (∀ r ∈ t.reads, GoodP w A r) → AtO (GW w) o :=
-  hold_force (worldCheck_site hS) hR h
-
-theorem sit_aInst (hS : Setup w.ctx A) (hR : RankedWorld w A) {p : Key} {i : Instance}
-    {rs : List Place} (h : AInstanceAt w p i rs) :
-    (∀ r ∈ rs, GoodP w A r) → AtI (GW w) i ∧ ∀ r ∈ rs, AtF (GW w) r.frame :=
-  hold_aInst (worldCheck_site hS) hR h
-
-theorem sit_unit (hS : Setup w.ctx A) (hR : RankedWorld w A) {f : Key × Nat × Nat × Int}
-    {rs : List Place} (h : UnitReads w f rs) :
-    (∀ r ∈ rs, GoodP w A r) → ∀ r ∈ rs, AtF (GW w) r.frame :=
-  hold_unit (worldCheck_site hS) hR h
-
-/-- **The outcomes of a good place in a sited frame are sited.** -/
-theorem sit_mayOut (hS : Setup w.ctx A) (hR : RankedWorld w A) {π : Place} {o : Outcome}
-    (h : MayOut w π o) : GoodP w A π → AtF (GW w) π.frame → AtO (GW w) o :=
-  hold_mayOut (worldCheck_site hS) hR h
 
 /-- **The elements of a good place in a sited frame are sited.** -/
 theorem sit_elem (hS : Setup w.ctx A) (hR : RankedWorld w A) {π : Place} {t : Thunk}

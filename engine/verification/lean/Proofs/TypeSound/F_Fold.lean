@@ -2,6 +2,7 @@ module
 public import Proofs.TypeSound.P_TypedWF
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! The local soundness lemma of the folds: a sum and a product. The places that
 they read are the list operand and then the body, in the frame extended by each element, strictly.
@@ -14,60 +15,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace FFold
-
-theorem violationOf_cases {S : List Source} {o : Outcome} (h : violationOf S = some o) :
-    ∃ S' h', o = .violation S' h' := by
-  unfold violationOf at h
-  split at h
-  · simp at h
-  · cases h
-    exact ⟨_, _, rfl⟩
-
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S h', o = .violation S h') ∨
-      ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  by_cases hv : os.all Outcome.IsVal = true
-  · simp only [hv, ite_true] at h
-    cases hm : os.mapM Outcome.value? with
-    | none => simp [hm] at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · simp only [hv] at h
-    exact Or.inl (violationOf_cases h)
-
-/-- When the outcomes read are all values, every place read has its value. -/
-theorem gets_values {M : Memo} {ps : List Place} {os : List Outcome}
-    (h : Gets M ps os) {vs : List Value} (hm : os.mapM Outcome.value? = some vs) :
-    List.Forall₂ (fun π v => M π = some (.val v)) ps vs := by
-  induction h generalizing vs with
-  | nil =>
-    simp at hm
-    subst hm
-    exact List.Forall₂.nil
-  | @cons π ps o os hmem _ ih =>
-    cases o with
-    | violation _ _ => simp [Outcome.value?] at hm
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?] at hm
-      cases hm' : os.mapM Outcome.value? with
-      | none => simp [hm'] at hm
-      | some vs' =>
-        simp [hm'] at hm
-        subst hm
-        exact List.Forall₂.cons hmem (ih hm')
-
-theorem forall₂_right_mem {α β : Type} {R : α → β → Prop} {xs : List α} {ys : List β}
-    (h : List.Forall₂ R xs ys) {y : β} (hy : y ∈ ys) : ∃ x ∈ xs, R x y := by
-  induction h with
-  | nil => simp at hy
-  | cons hr _ ih =>
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨_, by simp, hr⟩
-    · obtain ⟨x, hx, hrx⟩ := ih hy
-      exact ⟨x, List.mem_cons_of_mem _ hx, hrx⟩
 
 /-! ## The folds keep the type -/
 
@@ -203,9 +150,9 @@ theorem fold_val (I : Infra) {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame
     have hfr := I.frameExtend c.prog A Φ Γ e ts[i] (.elem E) (i + 1) H.frame
       (hth _ (List.getElem_mem hi)) hwE
     exact ⟨_, H.sound _ _ hm d _ ab (.elem T) hfr hoccb hbT⟩
-  rcases strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hfo⟩
+  rcases Lemma.Ir.FSeek.strict_cases ho with ⟨S, h', rfl⟩ | ⟨vs, hm, hfo⟩
   · trivial
-  · have hF := gets_values h hm
+  · have hF := Lemma.Ir.FPrim.Gets.values h hm
     have hall : ∀ v ∈ vs, v.OfElem T := by
       intro v hv
       obtain ⟨π, hπ, hm'⟩ := forall₂_right_mem hF hv

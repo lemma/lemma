@@ -48,7 +48,7 @@ theorem reach_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
       rw [← ht] at *
       have : i.val < seen.val.length := (List.getElem?_eq_some_iff.mp hix).1
       rw [List.getElem?_append_left this]; exact hix
-    rw [mvec_at i hix1]
+    rw [Lemma.Link.vec_at i hix1]
     simp only [bind_ok]
     step with factor_count_spec h x as ⟨c, hc⟩
     by_cases hkc : k < c
@@ -81,7 +81,7 @@ theorem reach_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
         constructor <;> intro hh <;> scalar_tac
       by_cases hf1 : f < rp.measures.len
       · simp only [hf1, ↓reduceIte]
-        step with contains_spec s1.deref f as ⟨b, hb⟩
+        step with Lemma.Link.Tt_contains_slice s1.deref f as ⟨b, hb⟩
         by_cases hbt : b = true
         · simp only [hbt, ↓reduceIte, bind_ok]
           have hmem : f ∈ s1.val := by simpa [alloc.vec.Vec.deref] using hb.mp hbt

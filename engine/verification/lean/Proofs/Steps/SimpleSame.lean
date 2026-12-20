@@ -1,6 +1,7 @@
 module
 public import Specification.Link.Steps
 public import Proofs.Math.Link
+public import Proofs.Plan.TypesSame
 
 /-! The `same_*` functions of `engine/src/core/eval/heap.rs` and `engine/src/core/ir/syntax.rs`
 decide equality. -/
@@ -117,35 +118,5 @@ theorem s1_agree_eq {α : Type} (a b : Slice α) : S1Agree (fun x y => x = y) a 
     refine ⟨by rw [h], fun j h1 h2 => ?_⟩
     simp [h]
 
-theorem s1_same_ids (a b : Slice Usize) :
-    ir.syntax.same_ids a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold ir.syntax.same_ids ir.syntax.same_ids_loop
-  have hb : ∀ s i, ir.syntax.same_ids_loop.body a b s i =
-      s1_same_body a b (fun x y => ok (decide (x = y))) s i := by
-    intro s i
-    unfold ir.syntax.same_ids_loop.body s1_same_body
-    simp
-  simp only [hb]
-  have := s1_same_start a b (fun x y => ok (decide (x = y))) (fun x y => x = y)
-    (fun x y => by simp)
-  exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
-
-
-theorem s1_same_dimension (a b : Slice (Usize × I64)) :
-    ir.syntax.same_dimension a b ⦃ r => r = true ↔ a.val = b.val ⦄ := by
-  unfold ir.syntax.same_dimension ir.syntax.same_dimension_loop
-  have hb : ∀ s i, ir.syntax.same_dimension_loop.body a b s i =
-      s1_same_body a b (fun x y => if x.1 = y.1 then ok (decide (x.2 = y.2)) else ok false) s i := by
-    intro s i
-    unfold ir.syntax.same_dimension_loop.body s1_same_body
-    rfl
-  simp only [hb]
-  have := s1_same_start a b (fun x y => if x.1 = y.1 then ok (decide (x.2 = y.2)) else ok false)
-    (fun x y => x = y) (by
-      intro x y
-      obtain ⟨x1, x2⟩ := x
-      obtain ⟨y1, y2⟩ := y
-      by_cases h : x1 = y1 <;> simp [h, Prod.ext_iff])
-  exact spec_mono this (fun r hr => hr.trans (s1_agree_eq a b))
 
 end Lemma.Link

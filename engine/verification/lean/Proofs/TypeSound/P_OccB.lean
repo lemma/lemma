@@ -47,28 +47,6 @@ theorem Expr.sizeOf_lt_of_mem_parts {e p : Expr} (h : p ∈ e.parts) : SizeOf.si
     | (have := List.sizeOf_lt_of_mem h; omega)
     | (rcases h with rfl | rfl | h <;> first | omega | exact h.elim)
 
-theorem zipIdx_mem {α : Type} {l : List α} {x : α} {i n : Nat} (h : (x, i) ∈ l.zipIdx n) :
-    x ∈ l := by
-  induction l generalizing n with
-  | nil => simp at h
-  | cons y ys ih =>
-    rw [List.zipIdx_cons] at h
-    rcases List.mem_cons.mp h with h | h
-    · simp only [Prod.mk.injEq] at h
-      simp [h.1]
-    · exact List.mem_cons_of_mem _ (ih h)
-
-theorem exists_zipIdx {α : Type} {l : List α} {x : α} (n : Nat) (h : x ∈ l) :
-    ∃ i, (x, i) ∈ l.zipIdx n := by
-  induction l generalizing n with
-  | nil => simp at h
-  | cons y ys ih =>
-    rw [List.zipIdx_cons]
-    rcases List.mem_cons.mp h with rfl | h
-    · exact ⟨n, by simp⟩
-    · obtain ⟨i, hi⟩ := ih (n + 1) h
-      exact ⟨i, List.mem_cons_of_mem _ hi⟩
-
 theorem Expr.children_part {b : Bool} {a : Ann} {e : Expr}
     {c : Expr × Ann × Bool} (h : c ∈ Expr.children b a e) :
     (c.1, c.2.1) ∈ e.parts.zip a.parts := by

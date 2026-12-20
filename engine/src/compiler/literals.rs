@@ -1,5 +1,5 @@
+use crate::compiler::DecimalNumber;
 use chrono::{Datelike, Timelike};
-use rust_decimal::Decimal;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::fmt;
 use std::str::FromStr;
@@ -379,8 +379,8 @@ impl fmt::Display for DateTimeValue {
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Value {
-    Number(Decimal),
-    NumberWithUnit(Decimal, String),
+    Number(DecimalNumber),
+    NumberWithUnit(DecimalNumber, String),
     Text(String),
     Date(DateTimeValue),
     Time(TimeValue),
@@ -397,33 +397,9 @@ impl fmt::Display for Value {
             Value::Boolean(b) => write!(f, "{}", b),
             Value::Time(time) => write!(f, "{}", time),
             Value::NumberWithUnit(n, u) => match u.as_str() {
-                "percent" => {
-                    let norm = n.normalize();
-                    let s = if norm.fract().is_zero() {
-                        norm.trunc().to_string()
-                    } else {
-                        norm.to_string()
-                    };
-                    write!(f, "{}%", s)
-                }
-                "permille" => {
-                    let norm = n.normalize();
-                    let s = if norm.fract().is_zero() {
-                        norm.trunc().to_string()
-                    } else {
-                        norm.to_string()
-                    };
-                    write!(f, "{}%%", s)
-                }
-                unit => {
-                    let norm = n.normalize();
-                    let s = if norm.fract().is_zero() {
-                        norm.trunc().to_string()
-                    } else {
-                        norm.to_string()
-                    };
-                    write!(f, "{} {}", s, unit)
-                }
+                "percent" => write!(f, "{}%", n.normalize()),
+                "permille" => write!(f, "{}%%", n.normalize()),
+                unit => write!(f, "{} {}", n.normalize(), unit),
             },
             Value::Range(left, right) => write!(f, "{}...{}", left, right),
         }
@@ -582,33 +558,6 @@ impl std::str::FromStr for TimeValue {
     }
 }
 
-/// Number literal with Lemma rules (strip `_` separators).
-///
-/// Fractional digit count beyond [`Decimal::MAX_SCALE`] is rejected (no silent
-/// truncate). An integer magnitude that cannot be represented is an error.
-pub(crate) struct NumberLiteral(pub Decimal);
-
-impl std::str::FromStr for NumberLiteral {
-    type Err = String;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let clean = s.trim().replace('_', "");
-        if let Some(dot) = clean.find('.') {
-            let frac = &clean[dot + 1..];
-            let frac_digits = frac.chars().take_while(|c| c.is_ascii_digit()).count();
-            if frac_digits > Decimal::MAX_SCALE as usize {
-                return Err(format!(
-                    "Invalid number '{}': too many fractional digits (max {})",
-                    s,
-                    Decimal::MAX_SCALE
-                ));
-            }
-        }
-        Decimal::from_str(&clean)
-            .map_err(|_| format!("Invalid number: '{}'", s))
-            .map(NumberLiteral)
-    }
-}
 #[cfg(test)]
 mod tests {
     use super::{BooleanValue, TimeValue, TimezoneValue};

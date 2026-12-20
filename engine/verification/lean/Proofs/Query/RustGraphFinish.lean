@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustGraphCore
 import all Aeneas.Data.List.List
+public import Proofs.CommonRust
 
 /-! `GraphBuilder::finish` of `engine/src/core/eval/query/graph.rs`:
 the graph it returns is well formed and spells exactly the keys that the graph of the builder spells
@@ -24,14 +25,6 @@ namespace Lemma.Link.QueryGraph
 
 open Lemma.Ir Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable
 
-/-- Keep the producer equation alongside its postcondition when a
-subsequent pass consumes or discards the output. -/
-theorem graphCall {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
-    x ⦃ y => x = ok y ∧ P y ⦄ := by
-  obtain ⟨y, call, post⟩ := spec_imp_exists h
-  rw [call, spec_ok]
-  exact ⟨rfl,post⟩
-
 /-! ## Marks -/
 
 /-- A list of lists of nodes, one per node, each below `n`. -/
@@ -53,19 +46,6 @@ theorem Mono.trans {m m' m'' : List Bool} (h1 : Mono m m') (h2 : Mono m' m'') : 
 theorem Closed.mono {adj : List (alloc.vec.Vec Usize)} {m m' : List Bool} {z : Nat}
     (h : Closed adj m z) (hm : Mono m m') : Closed adj m' z :=
   fun l hl y hy => hm _ (h l hl y hy)
-
-theorem count_set_true : ∀ (m : List Bool) (y : Nat), m[y]? = some false →
-    (m.set y true).count false + 1 = m.count false
-  | [], _, h => by simp at h
-  | a :: m, 0, h => by
-    simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-    subst h
-    simp
-  | a :: m, y + 1, h => by
-    simp only [List.getElem?_cons_succ] at h
-    have := count_set_true m y h
-    simp only [List.set_cons_succ, List.count_cons]
-    omega
 
 theorem mono_set_true (m : List Bool) (y : Nat) : Mono m (m.set y true) := by
   intro z hz
@@ -101,7 +81,7 @@ theorem dfs_visit_step {adj : List (alloc.vec.Vec Usize)} {n : Nat}
     DfsInv adj n (m.set y.val true) (st ++ [y]) (some x) ∧
       (m.set y.val true).count false + 1 = m.count false := by
   obtain ⟨hl, hst, hcl, hc⟩ := hI
-  have hcnt := count_set_true m y.val hyf
+  have hcnt := Lemma.Link.QueryWorld.count_set_true m y.val hyf
   refine ⟨⟨by simp [hl], fun z hz => ?_, fun z hz => ?_, by simp; omega⟩, hcnt⟩
   · rcases List.mem_append.mp hz with hz | hz
     · exact ⟨mono_set_true m y.val _ (hst z hz).1, (hst z hz).2⟩
@@ -526,7 +506,7 @@ theorem ends_mark_spec (is : eval.query.table.IdSet) {n : Nat} {adj : List (allo
           ok (cont (p.1, p.2, j1))) ⦃ _ ⦄
         rw [vec_index_mut_ok hxf, bind_ok]
         obtain ⟨hl, hst, hcl, hc⟩ := hI
-        have hcnt := count_set_true bh.val x.val hxf
+        have hcnt := Lemma.Link.QueryWorld.count_set_true bh.val x.val hxf
         have hstl : st.val.length < Usize.max := by
           have h2 : bh.val.length ≤ Usize.max := bh.property
           rw [hl] at h2
@@ -1118,15 +1098,6 @@ theorem ends_kept_count (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.
       exact ⟨hol.trans hj, hout⟩
   · exact ⟨by simp, by simp, fun m => by simp⟩
 
-theorem ends_kept_spec (items : alloc.vec.Vec Usize) (ahead behind : alloc.vec.Vec Bool)
-    (number : alloc.vec.Vec (Option Usize)) {n kept : Nat}
-    (ha : ahead.val.length = n) (hitems : ∀ x ∈ items.val, x.val < n ∧ behind.val[x.val]? = some true)
-    (hnum : NumInv ahead.val behind.val n number.val kept n) :
-    eval.query.graph.GraphBuilder.finish_loop8 items ahead number (alloc.vec.Vec.new Usize)
-      0#usize ⦃ r => ∀ m, m ∈ r.val ↔
-        ∃ x ∈ items.val, ahead.val[x.val]? = some true ∧ number.val[x.val]? = some (some m) ⦄ :=
-  spec_mono (ends_kept_count items ahead behind number ha hitems hnum) fun _ h => h.2
-
 /-! ## `finish` -/
 
 open eval.query.graph in
@@ -1227,7 +1198,7 @@ theorem finish_counts {b : eval.query.graph.GraphBuilder} (ht : GraphTables b)
       · rw [List.getElem?_set_ne (fun h' => hz0 h'.symm), List.getElem?_replicate] at hz
         split at hz <;> simp at hz
     · rw [hstv]
-      have h1 := count_set_true (List.replicate n false) 0
+      have h1 := Lemma.Link.QueryWorld.count_set_true (List.replicate n false) 0
         (by simp only [List.getElem?_replicate, hN, ↓reduceIte])
       have h2 : (List.replicate n false).count false = n := List.count_replicate_self
       have h3 : ((alloc.vec.Vec.new Usize).val ++ [0#usize]).length = 1 := by simp

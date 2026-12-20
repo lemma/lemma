@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.OccAnn
+public import Proofs.CommonRust
 
 /-! The parts of a node (`node_parts`) and its list-operator form (`body_op`): the ids of
 `nodeParts`, and the parts of the expression that the node stands for. -/
@@ -43,9 +44,6 @@ theorem argument_parts_loop_spec (args : Slice ir.program.Argument) (out : alloc
       rw [he, List.drop_of_length_le h1]
       simp
   · exact ⟨hi, hlen, rfl⟩
-
-theorem clone_usize_ok (x : Usize) : core.clone.CloneUsize.clone x = ok x := by
-  simp
 
 theorem extend_usize_spec (v : alloc.vec.Vec Usize) (s : Slice Usize)
     (h : v.val.length + s.val.length ≤ Usize.max) :
@@ -166,14 +164,10 @@ theorem choose_parts_loop_spec (args : Slice ir.program.Branch) (out : alloc.vec
       simp
   · exact ⟨hi, hlen, rfl⟩
 
-theorem spec_ex {α : Type} {x : Result α} {P : α → Prop} (h : x ⦃ P ⦄) :
-    ∃ v, x = ok v ∧ P v := by
-  cases hx : x <;> simp_all
-
 theorem one_spec (a : Usize) : ∃ v, plan.occurrences.one a = ok v ∧ v.val = [a] := by
   have h := extend_usize_spec (alloc.vec.Vec.new Usize) (Array.make 1#usize [a] (by simp)).to_slice
     (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, ?_, ?_⟩
   · unfold plan.occurrences.one
     simpa [lift] using hv
@@ -182,7 +176,7 @@ theorem one_spec (a : Usize) : ∃ v, plan.occurrences.one a = ok v ∧ v.val = 
 theorem two_spec (a b : Usize) : ∃ v, plan.occurrences.two a b = ok v ∧ v.val = [a, b] := by
   have h := extend_usize_spec (alloc.vec.Vec.new Usize)
     (Array.make 2#usize [a, b] (by simp)).to_slice (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, ?_, ?_⟩
   · unfold plan.occurrences.two
     simpa [lift] using hv
@@ -192,7 +186,7 @@ theorem argument_parts_spec (args : Slice ir.program.Argument) :
     ∃ v, plan.occurrences.argument_parts args = ok v ∧ ids v = args.val.map (·.expr.val) := by
   have h := argument_parts_loop_spec args (alloc.vec.Vec.new Usize) 0#usize (by simp)
     (by simp)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, hv, ?_⟩
   simp [ids, hp]
 
@@ -200,7 +194,7 @@ theorem factor_parts_spec (fs : Slice ir.program.Factor) :
     ∃ v, plan.occurrences.factor_parts fs = ok v ∧ ids v = fs.val.map (·.instance.val) := by
   have h := factor_parts_loop_spec fs (alloc.vec.Vec.new Usize) 0#usize (by simp)
     (by simp)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, hv, ?_⟩
   simp [ids, hp]
 
@@ -209,7 +203,7 @@ theorem lookup_parts_spec (t : Usize) (ks : Slice Usize) (hk : ks.val.length + 1
   obtain ⟨o, ho, hov⟩ := one_spec t
   have h := lookup_parts_loop_spec ks o 0#usize (by simp) (by
     rw [hov]; simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, ?_, ?_⟩
   · unfold plan.occurrences.lookup_parts
     rw [ho]
@@ -223,7 +217,7 @@ theorem choose_parts_spec (d : Usize) (bs : Slice ir.program.Branch)
   obtain ⟨o, ho, hov⟩ := one_spec d
   have h := choose_parts_loop_spec bs o 0#usize (by simp) (by
     rw [hov]; simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   refine ⟨v, ?_, ?_⟩
   · unfold plan.occurrences.choose_parts
     rw [ho]
@@ -233,7 +227,7 @@ theorem choose_parts_spec (d : Usize) (bs : Slice ir.program.Branch)
 theorem to_vec_ids (es : alloc.vec.Vec Usize) :
     ∃ v, alloc.slice.Slice.to_vec core.clone.CloneUsize (alloc.vec.Vec.deref es) = ok v ∧
       ids v = ids es := by
-  obtain ⟨v, hv, hp⟩ := spec_ex (to_vec_usize_spec (alloc.vec.Vec.deref es))
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref es))
   refine ⟨v, hv, ?_⟩
   simp [ids, hp, alloc.vec.Vec.deref]
 

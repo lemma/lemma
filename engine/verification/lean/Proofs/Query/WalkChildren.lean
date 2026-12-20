@@ -115,7 +115,7 @@ theorem Kids.none {S0 : Place → Prop} {C : Instance → Place → Prop} (h : �
 
 /-- `IdSet::copy` of a set of places. -/
 theorem PlacesOf.copy {s : eval.query.table.IdSet} {S : Place → Prop} (h : PlacesOf ps s S)
-    (hroom : ps.length ≤ Usize.max / 8 + 1) :
+    (hroom : ps.length ≤ heapRoom + 1) :
     eval.query.table.IdSet.copy s ⦃ s' => PlacesOf ps s' S ⦄ := by
   have hlen := h.length
   have hbig := usize_big
@@ -156,7 +156,7 @@ abbrev tup (W : eval.query.world.World) {α : Type} (out : α) :=
     W.gives, W.stack, W.paths, W.named, W.met, W.ways, W.walk_index, W.walks, W.globals, W.global_sets, out)
 
 /-- The loop of `app_children`: an entry for every instance at the key. -/
-theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max / 8 + 1)
+theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom + 1)
     {is : eval.query.table.IdSet} {S0 : Place → Prop} (his : PlacesOf ps is S0)
     {path : Usize} {K : Key} (hP : PathRep heap path.val K) {js : alloc.vec.Vec Usize}
     {Js : List Instance} (hjs : List.Forall₂ (fun x J => InstanceRep nodes heap x.val J) js.val Js)
@@ -179,7 +179,7 @@ theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max 
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < js.val.length := by simpa using hlt
       have hj : js.val[i.val]? = some js.val[i.val] := List.getElem?_eq_getElem hlt'
-      obtain ⟨J, hJ, hjJ⟩ := Lists.forall₂_getElem?_left hjs hj
+      obtain ⟨J, hJ, hjJ⟩ := Lemma.Ir.forall₂_getElem? hjs hj
       rw [HeapSpec.vec_index_ok hj, bind_ok]
       obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       have hi2' : i2.val = i.val + 1 := by simpa using hi2v
@@ -250,7 +250,7 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Representable)
     eval.query.world.World.app_children W heap s n ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' => Grew nodes heap r.2.2 2 ∧
         SameWalks W r.2.1 ∧ Kids nodes r.2.2 ps' S0 (AppChild (c.widening c.ann) P I nl) t.val ∧
-        t.val.length ≤ Usize.max / 8 + 2 ^ 20 ⦄ := by
+        t.val.length ≤ heapRoom + 2 ^ 20 ⦄ := by
   have hw := A.known.wf
   have hI := Machine.gvInternAt_of A.exprs
   have hg0 : Grew nodes heap heap 2 := (Grew.refl hw).mono (by omega)
@@ -320,7 +320,7 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Representable)
     refine spec_bind (app_loop_spec (W := W2) hg2.2.1 K4.core.placesRoom hr' hkey hjs hpid) ?_
     rintro _ ⟨out, rfl, hk, hol⟩
     simp only [uncurry, spec_ok]
-    have hfit2 : heap2.cells.val.length ≤ Usize.max / 8 + 66 := (hfit1.grew hg2).mono (by omega)
+    have hfit2 : heap2.cells.val.length ≤ heapRoom + 66 := (hfit1.grew hg2).mono (by omega)
     refine ⟨ps2, _, M13.trans M4, K4, hg1.trans hg2, hsame1.trans hsame2, ?_,
       by omega⟩
     have hiff : ∀ J ρ, (J ∈ (R ⟨I.frameOf l, x⟩).rep.parts.insts ∧

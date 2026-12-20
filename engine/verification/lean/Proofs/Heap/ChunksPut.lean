@@ -18,10 +18,6 @@ open Lemma.Link Lemma.Link.HeapSpec
 
 variable {T : Type}
 
-/-- Every chunk has at most `N` elements. -/
-def ChunksLe (N : Nat) (chunks : List (alloc.vec.Vec T)) : Prop :=
-  ∀ w ∈ chunks, w.val.length ≤ N
-
 /-- `put` as `put_spec` says, and every chunk of the result is a chunk that was there at its index
 or has at most `max 65536 (|a| + |b|)` elements. -/
 theorem put_chunks_spec (inst : core.marker.Copy T) (chunks : alloc.vec.Vec (alloc.vec.Vec T))
@@ -157,18 +153,5 @@ theorem put_chunks_spec (inst : core.marker.Copy T) (chunks : alloc.vec.Vec (all
       omega
     · left
       exact hold1 k w hk (by rw [← hcv']; exact Ne.symm ‹_›)
-
-/-- Chunks of at most `N` elements stay so after `put` of a range of at most `N` elements, when
-`65536 ≤ N`. -/
-theorem ChunksLe.put {N : Nat} {chunks : alloc.vec.Vec (alloc.vec.Vec T)} {a b : List T}
-    {r : eval.heap.Span × alloc.vec.Vec (alloc.vec.Vec T)} (h : ChunksLe N chunks.val)
-    (hr : ∀ (k : Nat) (w : alloc.vec.Vec T), r.2.val[k]? = some w →
-      chunks.val[k]? = some w ∨ w.val.length ≤ max 65536 (a.length + b.length))
-    (hab : a.length + b.length ≤ N) (hN : 65536 ≤ N) : ChunksLe N r.2.val := by
-  intro w hw
-  obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hw
-  rcases hr k w hk with h1 | h1
-  · exact h w (List.mem_of_getElem? h1)
-  · omega
 
 end Lemma.Bytes

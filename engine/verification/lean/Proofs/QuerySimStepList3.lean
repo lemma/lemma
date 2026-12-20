@@ -1,5 +1,6 @@
 module
 public import Proofs.QuerySimStepList2
+public import Proofs.CommonRust
 
 /-! Shared list simulation steps: a list operator whose list has no
 value; a list that may have a `present` source in the target, whose operator then may have one, and
@@ -23,11 +24,6 @@ def HCov (w : World) (M : Memo) (rs : List Place) : Prop :=
 theorem HCov.sub {w : World} {M : Memo} {rs rs' : List Place} (h : HCov w M rs)
     (hs : ∀ r ∈ rs', r ∈ rs) : HCov w M rs' :=
   fun r hr => h r (hs r hr)
-
-theorem notElem {Ψ : Frame} {e : Expr} (he : ∀ k, e ≠ .binder k) :
-    ¬ (⟨Ψ, e⟩ : Place).IsElement := by
-  rintro ⟨k, hk, -⟩
-  exact he k hk
 
 /-! ## A list with no value -/
 
@@ -71,10 +67,6 @@ theorem pres_setup {w : World} {Ψ : Frame} {l x : Expr} (hp : MayBePresent w �
   have hr := memo1_hr hm [⟨Ψ, l⟩]
   exact ⟨⟨_, MayOut.step hA' hr, hpr⟩, MayRead'.step hA' hr (by simp)⟩
 
-/-- The violation `present` of a frame has a `present` source. -/
-theorem p5_raise_present (c : Ctx) (Ψ : Frame) : (c.raise Ψ .present).HasPresent :=
-  ⟨⟨c.subject Ψ, .present⟩, by simp [Ctx.raise, Outcome.sources], rfl⟩
-
 /-- A list that changes may have a `present` source: a case of a related list whose list changes is
 one of a list that may have a `present` source. -/
 theorem p5_split {w : World} (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) {L : Place} {P : Prop}
@@ -93,14 +85,14 @@ theorem pres_setupC {w : World} {Ψ : Frame} {l x b : Expr} (hp : MayBePresent w
     MayBePresent w ⟨Ψ, x⟩ ∧ MayRead' w ⟨Ψ, x⟩ ⟨Ψ, l⟩ := by
   by_cases hch : w.Changes ⟨Ψ, l⟩
   · exact ⟨⟨w.ctx.raise Ψ .present, MayOut.changing hb hch (fun v h => by simp [Ctx.raise] at h),
-      p5_raise_present _ _⟩, MayRead'.listOf hb hch⟩
+      Lemma.Ir.Outcome.raise_present_hasPresent _ _⟩, MayRead'.listOf hb hch⟩
   · exact pres_setup hp (hA hch)
 
 /-- The rule of a list operator in the target, when its list does not change. -/
 theorem p5_step {w : World} {M : Memo} {Ψ : Frame} {x l b : Expr} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Ψ, x⟩ rs o) (hne : ∀ k, x ≠ .binder k) (hb : x.bodyOp? = some (l, b))
     (hch : ¬ w.Changes ⟨Ψ, l⟩) : AStep w M ⟨Ψ, x⟩ rs o :=
-  AStep.step h (notElem hne) (fun l' b' hb' => by
+  AStep.step h (Lemma.Ir.QueryDepthW.QueryTwo.not_element hne) (fun l' b' hb' => by
     rw [hb] at hb'
     cases hb'
     exact hch)
@@ -109,7 +101,7 @@ theorem p5_step {w : World} {M : Memo} {Ψ : Frame} {x l b : Expr} {rs : List Pl
 theorem p5_stepN {w : World} {M : Memo} {Ψ : Frame} {x : Expr} {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Ψ, x⟩ rs o) (hne : ∀ k, x ≠ .binder k) (hb : x.bodyOp? = none) :
     AStep w M ⟨Ψ, x⟩ rs o :=
-  AStep.step h (notElem hne) (p3_noChange (π := ⟨Ψ, x⟩) hb)
+  AStep.step h (Lemma.Ir.QueryDepthW.QueryTwo.not_element hne) (p3_noChange (π := ⟨Ψ, x⟩) hb)
 
 /-- The body of a list operator at an element of a list that may have a `present` source relates
 to its body at the unknown element, which it reads. -/
@@ -182,7 +174,7 @@ theorem forced_rel {w : World} {π : Place} {pre : List Place} {M : Memo} {t t' 
     have hc := hcov _ (by simp) _ hM ⟨Ψt, e⟩ ⟨rfl, hΦt⟩
     have hA'' : ∀ o', AStep w (memo1 ⟨Ψt, e⟩ o') π (pre ++ [⟨Ψt, e⟩]) o' :=
       fun o' => hA _ _ _ (.pending (memo1_self _ o'))
-    obtain ⟨o', ho'⟩ := Covered.exists_mayOut hc
+    obtain ⟨o', ho'⟩ := Lemma.Ir.Covered.exists_mayOut hc
     obtain ⟨hcv, hrd⟩ := single_lift hA'' (by simp) (fun _ => hft _ _ rfl o' ho') hc
     refine ⟨hcv, fun r hr => ?_, fun r hr => MayRead'.step (hA'' o')
       (memo1_hr ho' _) (by simp [hr])⟩
@@ -198,7 +190,7 @@ theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o 
   unfold strict at h
   split at h
   · exact Or.inl (Option.bind_eq_some_iff.mp h)
-  · exact Or.inr (combined_violation h)
+  · exact Or.inr (Lemma.Ir.FLogic.needed_cases h)
 
 theorem viol_free {S : List Source} {hS : S ≠ []} :
     ∀ v, Outcome.violation S hS = .val v → v.Rigid := by
@@ -247,14 +239,14 @@ theorem emem_ok {w : World} {M : Memo} {Φ Ψ : Frame} {op l b : Expr}
     (hrs : ∀ r ∈ rs', r = ⟨Ψ, l⟩ ∨ r ∈ elementPlaces op Ψ ts' b) :
     ∀ r ∈ rs', ∀ x, emem w Φ op ts src M ⟨Ψ, l⟩ oL r = some x → MayOut w r x :=
   emem_hr hmL hts.length_eq (fun j t t' ht ht' hs o ho =>
-    hcov _ hs o ho _ ⟨rfl, .keep hΦ (forall₂_idx hts j t t' ht ht')⟩) rs' hrs
+    hcov _ hs o ho _ ⟨rfl, .keep hΦ (Lemma.Ir.AbsStep.idx_of_f2 hts j t t' ht ht')⟩) rs' hrs
 
 /-- The element places of related lists relate. -/
 theorem eps_rel {w : World} {Φ Ψ : Frame} {op b : Expr} {ts ts' : List Thunk}
     (hΦ : FRel w Φ Ψ) (hts : List.Forall₂ (TRel w) ts ts') :
     ∀ r ∈ elementPlaces op Φ ts b, ∃ r' ∈ elementPlaces op Ψ ts' b, PRel w r r' := by
   intro r hr
-  obtain ⟨r', hr', hR⟩ := forall₂_mem_left (ep_forall₂ (Φ := Φ) (Ψ := Ψ) (op := op) (e := b) hts) hr
+  obtain ⟨r', hr', hR⟩ := Lemma.Link.QuerySearch.forall₂_mem_left (ep_forall₂ (Φ := Φ) (Ψ := Ψ) (op := op) (e := b) hts) hr
   exact ⟨r', hr', hR.prel hΦ⟩
 
 theorem forall₂_getLast {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
@@ -262,7 +254,7 @@ theorem forall₂_getLast {α β : Type} {R : α → β → Prop} {l : List α} 
     ∃ y, l'.getLast? = some y ∧ R x y := by
   rw [List.getLast?_eq_getElem?] at hx ⊢
   rw [← h.length_eq]
-  exact forall₂_get h hx
+  exact Lemma.Ir.forall₂_getElem? h hx
 
 theorem gets_single {M : Memo} {op b : Expr} {Φ : Frame} {ts : List Thunk} {o : Outcome}
     (h : Gets M (elementPlaces op Φ ts b) [o]) :

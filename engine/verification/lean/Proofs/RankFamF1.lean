@@ -18,31 +18,29 @@ theorem PlaceRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : �
     {π : Place} (h : PlaceRk c A S π) : PlaceRk c A S' π :=
   ⟨h.1, h.2.1, hS _ h.2.2⟩
 
+mutual
+
 /-- A value is ranked in a larger set of good frames. -/
 theorem ValRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {v : Value} (h : ValRk c A S κ v) : ValRk c A S' κ v :=
-  ValRk.rec (motive_1 := fun v _ => ValRk c A S' κ v) (motive_2 := fun t _ => ThunkRk c A S' κ t)
-    ValRk.bool ValRk.num ValRk.amt ValRk.text
-    (fun _ _ ih1 ih2 => ValRk.range ih1 ih2)
-    (fun _ ih => ValRk.list ih)
-    (fun h hr => ValRk.inst (hS _ h) hr)
-    (fun h1 h2 _ ih3 => ValRk.keyed (fun r hr => hS _ (h1 r hr)) h2 ih3)
-    (fun _ ih => ThunkRk.ready ih)
-    (fun h hl => ThunkRk.pending (PlaceRk.mono hS h) hl)
-    h
+    {κ : Place} {v : Value} : ValRk c A S κ v → ValRk c A S' κ v
+  | .bool => .bool
+  | .num => .num
+  | .amt => .amt
+  | .text => .text
+  | .range h1 h2 => .range (ValRk.mono hS h1) (ValRk.mono hS h2)
+  | .list h => .list fun t ht => ThunkRk.mono hS (h t ht)
+  | .inst h hr => .inst (hS _ h) hr
+  | .keyed h1 h2 h3 =>
+    .keyed (fun r hr => hS _ (h1 r hr)) h2 fun r hr v hv => ValRk.mono hS (h3 r hr v hv)
 
 /-- A thunk is ranked in a larger set of good frames. -/
 theorem ThunkRk.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {t : Thunk} (h : ThunkRk c A S κ t) : ThunkRk c A S' κ t :=
-  ThunkRk.rec (motive_1 := fun v _ => ValRk c A S' κ v) (motive_2 := fun t _ => ThunkRk c A S' κ t)
-    ValRk.bool ValRk.num ValRk.amt ValRk.text
-    (fun _ _ ih1 ih2 => ValRk.range ih1 ih2)
-    (fun _ ih => ValRk.list ih)
-    (fun h hr => ValRk.inst (hS _ h) hr)
-    (fun h1 h2 _ ih3 => ValRk.keyed (fun r hr => hS _ (h1 r hr)) h2 ih3)
-    (fun _ ih => ThunkRk.ready ih)
-    (fun h hl => ThunkRk.pending (PlaceRk.mono hS h) hl)
-    h
+    {κ : Place} {t : Thunk} : ThunkRk c A S κ t → ThunkRk c A S' κ t
+  | .ready h => .ready (ValRk.mono hS h)
+  | .pending h hl => .pending (PlaceRk.mono hS h) hl
+
+end
+
 
 /-- A frame is closed in a larger set of good frames. -/
 theorem FrameClosed.mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop}

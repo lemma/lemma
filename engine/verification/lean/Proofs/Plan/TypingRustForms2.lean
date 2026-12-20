@@ -201,7 +201,7 @@ theorem typ_project_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     (w := .Elem (.Inst sv)) hs
   rw [hb1]
   simp only [bind_ok]
-  obtain ⟨b2, hb2, hb2i⟩ := PremSpec_ok (typ_project_loop N self hI hl ht hs b1)
+  obtain ⟨b2, hb2, hb2i⟩ := Lemma.Proofs.spec_imp_exists (typ_project_loop N self hI hl ht hs b1)
   rw [hb2]
   simp only [bind_ok]
   obtain ⟨b3, hb3, hb3i⟩ := typ_wf N self t hI hD ht
@@ -257,8 +257,8 @@ theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A) {f label : Usize} {
       have : f.val < rp.definitions.val.length := by
         by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
       exact this
-    simp only [hlt, ↓reduceIte, typ_vec_index _ _ _ hrd, bind_ok]
-    obtain ⟨o, ho, hq⟩ := typ_spec_ok (typ_find_member rd label)
+    simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
+    obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
     rw [ho]
     simp only [bind_ok]
     have hrel := typ_find_rel hdef.1 (fun m => decide (m.label = label))
@@ -273,10 +273,10 @@ theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A) {f label : Usize} {
       obtain ⟨m, hm, hf'⟩ := hq
       rw [hf'] at hrel
       obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
-      simp only [typ_vec_index _ _ _ hm, bind_ok]
+      simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
       have hex := hmr.2.2.2
-      obtain ⟨n, hn⟩ := PremNode_of_rep hex
-      rw [typ_vec_index _ _ _ (by exact hn)]
+      obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hex
+      rw [Lemma.Machine.scan_vec_index_ok _ _ _ (by exact hn)]
       simp only [bind_ok]
       have hg := PremGiven_of_rep hex
       simp only [Definition.member, hM, Option.bind_some, Option.any_some]
@@ -437,7 +437,7 @@ theorem typ_apply_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.apply fl nm ars) ks) := by
   unfold plan.typing.forms.Typer.apply_type
   have hlen' : ks.length = rargs.val.length := by rw [hlen, (typ_args_nth _ hargs).1]
-  obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok (typ_apply_loop N self hI hD hf hargs hk hlen')
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_apply_loop N self hI hD hf hargs hk hlen')
   rw [hb1]
   simp only [bind_ok]
   obtain ⟨v, hv, hvr⟩ := N.single _ _ hf

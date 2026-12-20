@@ -256,7 +256,7 @@ theorem RKA.inst_ok {j : Instance} (h : RKA.ValOK c A (.inst j)) :
   obtain ⟨⟨κ, hgv⟩, hty⟩ := h
   refine ⟨by cases hgv with | inst h => exact h, ?_⟩
   rcases hty with hrig | ⟨Φ, T, hty⟩
-  · exact absurd rfl (TS.rigid_not_inst hrig j)
+  · exact absurd rfl (Lemma.Ir.Value.Rigid.ne_inst hrig j)
   · exact TS.valTyW_inst hty
 
 /-- **The places of the answer are good** in the widening world in which no list may change. -/

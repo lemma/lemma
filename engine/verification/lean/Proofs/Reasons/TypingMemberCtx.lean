@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.TypingMemberBase
+public import Proofs.Common
 
 /-! The member that the spot names, as the Rust and the Lean hold it. -/
 
@@ -38,11 +39,6 @@ theorem MemEnv.idx_def {rp ra P A d mi dl ll D m rd rm} (E : MemEnv rp ra P A d 
 theorem MemEnv.idx_mem {rp ra P A d mi dl ll D m rd rm} (E : MemEnv rp ra P A d mi dl ll D m rd rm) :
     alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Member) rd.members mi =
       ok rm := vecIndexOk _ _ E.hrm
-
-theorem member_of_find {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
-    m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 /-- The reasons of the typing at the spot of a member are those of the member that the label names,
 filtered. -/

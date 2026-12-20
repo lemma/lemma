@@ -46,9 +46,9 @@ variable {w : World} {A : Annotations} {Ch : Place → Prop} {C : Place → Prop
 theorem read_operand {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty}
     (h : MayBePresent w ⟨Φ, e⟩) : MayRead' w ⟨Φ, .project e l ds ty⟩ ⟨Φ, e⟩ := by
   obtain ⟨p, hp, hpp⟩ := h
-  have hn := hasPresent_noValue hpp
+  have hn := Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hpp
   exact .step (M := single ⟨Φ, e⟩ p) (.step (.projectNone (single_eq _ _) hn)
-    (not_elem fun _ h => by cases h) (no_body rfl) (fun x hx _ => by
+    (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h) (no_body rfl) (fun x hx _ => by
       simp only [Expr.through?, Option.some.injEq] at hx
       subst hx
       exact .none (Or.inl rfl) hn)) (fun r _ x h => single_valid hp r x h) List.mem_cons_self
@@ -247,13 +247,13 @@ theorem AStep.back (B : Back w A Ch C O E) {M : Memo} {π : Place} {rs : List Pl
     have hl' := B.still (hd _ List.mem_cons_self) (fun hc => hn ⟨B.round.cut, hc⟩) hl
     refine ⟨.head hl' hv' h hn, ?_⟩
     obtain ⟨M', y, hF, hM'⟩ := B.forced h (fun r hr => hd r (List.mem_cons_of_mem _ (by
-      rwa [Decide.forces_reads h]))) fun r hr => hv r (List.mem_cons_of_mem _ hr)
+      rwa [Lemma.Ir.QuerySimStepList.forces_reads h]))) fun r hr => hv r (List.mem_cons_of_mem _ hr)
     exact B.rd hC (.head hl' hv' hF hn) fun r _ x hx => hM' r x hx
   | .tail hl hv' ht h hn => by
     have hl' := B.still (hd _ List.mem_cons_self) (fun hc => hn ⟨B.round.cut, hc⟩) hl
     refine ⟨.tail hl' hv' ht h hn, ?_⟩
     obtain ⟨M', y, hF, hM'⟩ := B.forced h (fun r hr => hd r (List.mem_cons_of_mem _ (by
-      rwa [Decide.forces_reads h]))) fun r hr => hv r (List.mem_cons_of_mem _ hr)
+      rwa [Lemma.Ir.QuerySimStepList.forces_reads h]))) fun r hr => hv r (List.mem_cons_of_mem _ hr)
     exact B.rd hC (.tail hl' hv' ht hF hn) fun r _ x hx => hM' r x hx
   | .found (Φ := Φ) (l := l) (cond := cond) (ts := ts) (k := k) hl hv' ht hf hc h hch => by
     have hl' := B.still (hd _ (List.mem_append_left _ List.mem_cons_self)) hch hl
@@ -268,7 +268,7 @@ theorem AStep.back (B : Back w A Ch C O E) {M : Memo} {π : Place} {rs : List Pl
     have hc' := B.bool (hm k _ (Nat.lt_succ_self k) ht) hc
     refine ⟨.found hl' hv' ht hf' hc' h hch, ?_⟩
     obtain ⟨M', y, hF, hM'⟩ := B.forced h (fun r hr => hd r (List.mem_append_right _ (by
-      rwa [Decide.forces_reads h]))) fun r hr => hv r (List.mem_append_right _ hr)
+      rwa [Lemma.Ir.QuerySimStepList.forces_reads h]))) fun r hr => hv r (List.mem_append_right _ hr)
     exact B.rd hC (.found hl' hv' ht hf' hc' hF hch) fun r _ x hx => hM' r x hx
   | .keys (Φ := Φ) (x := x) (l := l) (b := b) (ts := ts) (os := os) hx hl hv' h ho hn => by
     have hl' := B.still (hd _ List.mem_cons_self) (fun hc => hn ⟨B.round.cut, hc⟩) hl
@@ -420,7 +420,7 @@ theorem ElemFrom.back (B : Back w A Ch C O E) {π : Place} {t : Thunk} (hC : C �
     exact .found hl' hv hk hf' hc' hch (MayOut.back B hCe ho) (ElemFrom.back B hCe ht)
   | .fallback hb hr ho ht => by
     obtain ⟨y, hy⟩ := B.exists (good_fallback B.round (B.closed.good hC)).1 ho
-    have hCe := B.rd hC (.step (.givenFallback hb hr (single_eq _ y)) (not_elem fun _ h => by cases h)
+    have hCe := B.rd hC (.step (.givenFallback hb hr (single_eq _ y)) (Lemma.Ir.QueryDepthW.QueryTwo.not_element fun _ h => by cases h)
       (no_body rfl)) (fun r _ x hx => single_valid hy r x hx) _ List.mem_cons_self
     exact .fallback hb hr (MayOut.back B hCe ho) (ElemFrom.back B hCe ht)
   | .lateMember hl hj hp hD hm ht =>

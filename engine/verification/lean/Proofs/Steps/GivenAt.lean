@@ -14,33 +14,6 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Machine
 
-/-- The part of the key at a position, and the rest of the key. -/
-theorem gv_seg_split {segs : List eval.heap.Seg} {k pre rest : Key}
-    (hs : List.Forall₂ SegRep segs k) (hk : k = pre ++ rest) {i : Nat} (hi : pre.length = i) :
-    (rest = [] ∧ segs.length = i) ∨
-      ∃ (s : eval.heap.Seg) (g : Segment) (rest' : Key), segs[i]? = some s ∧ SegRep s g ∧
-        rest = g :: rest' ∧ ∃ rest'' , rest'' = rest' := by
-  have hlen := hs.length_eq
-  have h1 := given_forall₂_getElem? hs i
-  subst hk
-  cases rest with
-  | nil => left; simp at hlen; exact ⟨rfl, by omega⟩
-  | cons g rest' =>
-    right
-    have hg : (pre ++ g :: rest')[i]? = some g := by
-      rw [List.getElem?_append_right (by omega)]; simp [hi]
-    rw [hg] at h1
-    cases hsi : segs[i]? with
-    | none => rw [hsi] at h1; simp at h1
-    | some s =>
-      rw [hsi] at h1
-      exact ⟨s, g, rest', rfl, h1, rfl, rest', rfl⟩
-
-theorem gv_index_ok {α : Type} {v : alloc.vec.Vec α} {i : Usize} {x : α}
-    (h : v.val[i.val]? = some x) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice α) v i = ok x := by
-  simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, h]
-
 /-- The loop that appends the places that a thunk read to the places read. -/
 theorem gv_places_loop (reads rt : alloc.vec.Vec eval.outcome.Place) (r : Usize)
     (hr : r.val ≤ rt.val.length) (hroom : reads.val.length + (rt.val.length - r.val) ≤ Usize.max) :
@@ -57,7 +30,7 @@ theorem gv_places_loop (reads rt : alloc.vec.Vec eval.outcome.Place) (r : Usize)
     · have hcmp : j < alloc.vec.Vec.len rt := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte]
       have hx : rt.val[j.val]? = some rt.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [gv_index_ok hx]
+      rw [Lemma.Link.HeapSpec.vec_index_ok hx]
       simp only [bind_ok]
       have hpush : rd.val.length < Usize.max := by omega
       step as ⟨rd1, hrd1⟩

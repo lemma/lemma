@@ -89,7 +89,7 @@ use crate::compiler::formatting::expression::{
 };
 use crate::compiler::parsing::arena::{ExprKind, ExprRef};
 use crate::compiler::parsing::source::Source;
-use rust_decimal::Decimal;
+use crate::compiler::DecimalNumber;
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::fmt;
@@ -1090,8 +1090,8 @@ pub struct UnitFactor {
 ///   both a local data/rule and a unit path is a planning error.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnitArg {
-    Factor(Decimal),
-    Expr(Decimal, Vec<UnitFactor>),
+    Factor(DecimalNumber),
+    Expr(DecimalNumber, Vec<UnitFactor>),
     Reference(Reference),
 }
 
@@ -1100,7 +1100,7 @@ impl fmt::Display for UnitArg {
         match self {
             UnitArg::Factor(v) => write!(f, "{}", v),
             UnitArg::Expr(prefix, factors) => {
-                if *prefix != Decimal::ONE {
+                if *prefix != DecimalNumber::from(1) {
                     write!(f, "{} ", prefix)?;
                 }
                 for (index, factor) in factors.iter().enumerate() {
@@ -1970,17 +1970,12 @@ pub fn quote_lemma_text(s: &str) -> String {
     format!("\"{}\"", escaped)
 }
 
-/// Format a Decimal for Lemma source, preserving precision (trailing zeros).
+/// Format a number for Lemma source, preserving precision (trailing zeros).
 /// Strips the fractional part only when it is zero (e.g. `100` stays `"100"`,
 /// `1.00` stays `"1.00"`). Inserts underscore separators in the integer part
 /// when it has 4+ digits (e.g. `30000000.50` → `"30_000_000.50"`).
-fn format_decimal_source(n: &Decimal) -> String {
-    let raw = if n.fract().is_zero() {
-        n.trunc().to_string()
-    } else {
-        n.to_string()
-    };
-    group_digits(&raw)
+fn format_decimal_source(n: &DecimalNumber) -> String {
+    group_digits(&n.source_digits())
 }
 
 /// Insert `_` every 3 digits in the integer part of a numeric string.
@@ -2431,13 +2426,17 @@ mod tests {
 
     #[test]
     fn test_value_number_with_unit_ratio_display() {
-        use rust_decimal::Decimal;
+        use crate::compiler::DecimalNumber;
         use std::str::FromStr;
-        let percent =
-            Value::NumberWithUnit(Decimal::from_str("10").unwrap(), "percent".to_string());
+        let percent = Value::NumberWithUnit(
+            DecimalNumber::from_str("10").unwrap(),
+            "percent".to_string(),
+        );
         assert_eq!(format!("{}", percent), "10%");
-        let permille =
-            Value::NumberWithUnit(Decimal::from_str("5").unwrap(), "permille".to_string());
+        let permille = Value::NumberWithUnit(
+            DecimalNumber::from_str("5").unwrap(),
+            "permille".to_string(),
+        );
         assert_eq!(format!("{}", permille), "5%%");
     }
 
@@ -2547,7 +2546,7 @@ mod tests {
     }
 
     fn number_arg(s: &str) -> CommandArg {
-        let d: rust_decimal::Decimal = s.parse().expect("decimal");
+        let d: crate::compiler::DecimalNumber = s.parse().expect("decimal");
         CommandArg::Literal(crate::compiler::literals::Value::Number(d))
     }
 
@@ -2556,7 +2555,7 @@ mod tests {
     }
 
     fn measure_arg(value: &str, unit: &str) -> CommandArg {
-        let d: rust_decimal::Decimal = value.parse().expect("decimal");
+        let d: crate::compiler::DecimalNumber = value.parse().expect("decimal");
         CommandArg::Literal(crate::compiler::literals::Value::NumberWithUnit(
             d,
             unit.to_string(),
@@ -2564,7 +2563,7 @@ mod tests {
     }
 
     fn duration_arg(value: &str, unit: &str) -> CommandArg {
-        let d: rust_decimal::Decimal = value.parse().expect("decimal");
+        let d: crate::compiler::DecimalNumber = value.parse().expect("decimal");
         CommandArg::Literal(crate::compiler::literals::Value::NumberWithUnit(
             d,
             unit.to_string(),
@@ -2775,7 +2774,7 @@ mod tests {
         );
     }
 
-    fn unit_arg_expr(prefix: Decimal, factors: &[(&str, i32)]) -> UnitArg {
+    fn unit_arg_expr(prefix: DecimalNumber, factors: &[(&str, i32)]) -> UnitArg {
         UnitArg::Expr(
             prefix,
             factors
@@ -2790,7 +2789,7 @@ mod tests {
 
     #[test]
     fn unit_arg_display_metre_per_second() {
-        let arg = unit_arg_expr(Decimal::ONE, &[("meter", 1), ("second", -1)]);
+        let arg = unit_arg_expr(DecimalNumber::from(1), &[("meter", 1), ("second", -1)]);
         assert_eq!(format!("{arg}"), "meter/second");
         assert!(
             !format!("{arg}").contains("second^-1"),
@@ -2800,33 +2799,39 @@ mod tests {
 
     #[test]
     fn unit_arg_display_meter_per_second_squared() {
-        let arg = unit_arg_expr(Decimal::ONE, &[("meter", 1), ("second", -2)]);
+        let arg = unit_arg_expr(DecimalNumber::from(1), &[("meter", 1), ("second", -2)]);
         assert_eq!(format!("{arg}"), "meter/second^2");
     }
 
     #[test]
     fn unit_arg_display_kg_times_mps2() {
-        let arg = unit_arg_expr(Decimal::ONE, &[("kg", 1), ("mps2", 1)]);
+        let arg = unit_arg_expr(DecimalNumber::from(1), &[("kg", 1), ("mps2", 1)]);
         assert_eq!(format!("{arg}"), "kg * mps2");
     }
 
     #[test]
     fn unit_arg_display_numeric_prefix_metre_per_second() {
         use std::str::FromStr;
-        let prefix = Decimal::from_str("3.6").expect("decimal");
+        let prefix = DecimalNumber::from_str("3.6").expect("decimal");
         let arg = unit_arg_expr(prefix, &[("meter", 1), ("second", -1)]);
         assert_eq!(format!("{arg}"), "3.6 meter/second");
     }
 
     #[test]
     fn unit_arg_display_metre_per_second_times_kg() {
-        let arg = unit_arg_expr(Decimal::ONE, &[("meter", 1), ("second", -1), ("kg", 1)]);
+        let arg = unit_arg_expr(
+            DecimalNumber::from(1),
+            &[("meter", 1), ("second", -1), ("kg", 1)],
+        );
         assert_eq!(format!("{arg}"), "meter/second * kg");
     }
 
     #[test]
     fn unit_arg_display_kg_meter_per_second_squared() {
-        let arg = unit_arg_expr(Decimal::ONE, &[("kg", 1), ("meter", 1), ("second", -2)]);
+        let arg = unit_arg_expr(
+            DecimalNumber::from(1),
+            &[("kg", 1), ("meter", 1), ("second", -2)],
+        );
         assert_eq!(format!("{arg}"), "kg * meter/second^2");
     }
 
@@ -2932,8 +2937,8 @@ mod tests {
         );
     }
 
-    fn decimal(value: &str) -> rust_decimal::Decimal {
+    fn decimal(value: &str) -> crate::compiler::DecimalNumber {
         use std::str::FromStr;
-        rust_decimal::Decimal::from_str(value).expect("decimal literal in test")
+        crate::compiler::DecimalNumber::from_str(value).expect("decimal literal in test")
     }
 }

@@ -69,7 +69,7 @@ theorem readsSup_merge {c : Ctx} {N₁ N₂ M : Memo} {Φ : Frame} {i : Instance
     obtain ⟨osS, hgM, hf⟩ := gets_keep hg (hk.sub fun x hx => List.mem_append_right _ hx)
     obtain ⟨o₃, ho₃, hn⟩ := strict_near (os' := _ ++ osS) ho (fun hv => by
       simp only [List.all_append, Bool.and_eq_true] at hv
-      rw [near_all hf hv.2])
+      rw [forall₂_eq_of_all hf hv.2])
     exact ⟨_, _, .amount hs hjM hgM ho₃, hn⟩
   | .range hs ha hb ho, .range _ ha' hb' _ => by
     obtain ⟨ra, oa, hra, hna⟩ := readsSup_merge ha ha'
@@ -80,11 +80,11 @@ theorem readsSup_merge {c : Ctx} {N₁ N₂ M : Memo} {Φ : Frame} {i : Instance
       (hk.sub fun x hx => List.mem_append_right _ hx)
       (fun q o o' r r' p₁ p₂ s₁ s₂ => hq q o o' r r' p₁ p₂
         (fun x hx => List.mem_append_right _ (s₁ x hx)) (fun x hx => List.mem_append_right _ (s₂ x hx)))
-    obtain ⟨o₃, ho₃, hn⟩ := strict_near ho (near_all (List.Forall₂.cons hna (List.Forall₂.cons hnb List.Forall₂.nil)))
+    obtain ⟨o₃, ho₃, hn⟩ := strict_near ho (forall₂_eq_of_all (List.Forall₂.cons hna (List.Forall₂.cons hnb List.Forall₂.nil)))
     exact ⟨_, _, .range hs hra hrb ho₃, hn⟩
   | .list hs h ho, .list _ h' _ => by
     obtain ⟨rs₃, os₃, hr₃, hf⟩ := readsItems_merge h h' hk hq
-    obtain ⟨o₃, ho₃, hn⟩ := strict_near ho (near_all hf)
+    obtain ⟨o₃, ho₃, hn⟩ := strict_near ho (forall₂_eq_of_all hf)
     exact ⟨_, _, .list hs hr₃ ho₃, hn⟩
 termination_by structural h₁
 

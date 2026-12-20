@@ -2,6 +2,8 @@ module
 public import Proofs.RankInvSpec
 public import Proofs.RankSpec
 public import Proofs.AnswerFinal
+public import Proofs.RankFamF1
+public import Proofs.RankFields
 
 /-! Facts that the preservation lemmas of the leaves, applications, units, primitives and sizes
 use, and the preservation lemma of the places of the sizes of units (`RankFam Fam.size`). -/
@@ -14,61 +16,12 @@ open Classical
 
 namespace RankA
 
-/-! ## The invariant is monotone in the set of good frames -/
-
-theorem placeRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {π : Place} (h : PlaceRk c A S π) : PlaceRk c A S' π :=
-  ⟨h.1, h.2.1, hS _ h.2.2⟩
-
-mutual
-
-theorem valRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {v : Value} : ValRk c A S κ v → ValRk c A S' κ v
-  | .bool => .bool
-  | .num => .num
-  | .amt => .amt
-  | .text => .text
-  | .range h1 h2 => .range (valRk_mono hS h1) (valRk_mono hS h2)
-  | .list h => .list fun t ht => thunkRk_mono hS (h t ht)
-  | .inst h hr => .inst (hS _ h) hr
-  | .keyed h1 h2 h3 =>
-    .keyed (fun r hr => hS _ (h1 r hr)) h2 fun r hr v hv => valRk_mono hS (h3 r hr v hv)
-
-theorem thunkRk_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop} (hS : ∀ Ψ, S Ψ → S' Ψ)
-    {κ : Place} {t : Thunk} : ThunkRk c A S κ t → ThunkRk c A S' κ t
-  | .ready h => .ready (valRk_mono hS h)
-  | .pending h hl => .pending (placeRk_mono hS h) hl
-
-end
-
-theorem frameClosed_mono {c : Ctx} {A : Annotations} {S S' : Frame → Prop}
-    (hS : ∀ Ψ, S Ψ → S' Ψ) {Ψ : Frame} (h : FrameClosed c A S Ψ) : FrameClosed c A S' Ψ := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := h
-  refine ⟨fun k e' Φ' hk => ?_, fun l e' Φ' hk => ?_, fun k v hk => ?_, fun l fb v hk => ?_,
-    h5, h6, h7, h8⟩
-  · obtain ⟨a, b⟩ := h1 k e' Φ' hk
-    exact ⟨placeRk_mono hS a, b⟩
-  · obtain ⟨a, b⟩ := h2 l e' Φ' hk
-    exact ⟨placeRk_mono hS a, b⟩
-  · exact fun op l b h h' => valRk_mono hS (h3 k v hk op l b h h')
-  · exact valRk_mono hS (h4 l fb v hk)
-
 /-! ## What a good frame gives -/
-
-theorem frameRk_tiedTy {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) (x : Expr) :
-    TiedTy c A ⟨Φ, x⟩ := by
-  obtain ⟨S, hS, hc⟩ := h
-  exact fun x' d Γ ops a hd hocc => (hc Φ hS).2.2.2.2.2.2.2 x' d Γ ops a hd hocc
 
 theorem frameRk_instReq {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
     InstReq c Φ.instance := by
   obtain ⟨S, hS, hc⟩ := h
   exact (hc Φ hS).2.2.2.2.1
-
-theorem frameRk_instTy {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
-    InstTy c.prog A Φ.instance := by
-  obtain ⟨S, hS, hc⟩ := h
-  exact (hc Φ hS).2.2.2.2.2.1
 
 theorem frameRk_site {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk c A Φ) :
     ∀ d, c.evidence.site Φ.instance.path = some d → d = Φ.instance.definition := by
@@ -159,8 +112,8 @@ theorem exists_closed_size {c : Ctx} {A : Annotations} {Φ : Frame} (h : FrameRk
   refine ⟨S', ?_, Or.inl hS, Or.inr rfl⟩
   intro Ψ hΨ
   rcases hΨ with hΨ | rfl
-  · exact frameClosed_mono hsub (hc Ψ hΨ)
-  · obtain ⟨-, h2, -, h4, h5, h6, h7, -⟩ := frameClosed_mono hsub (hc Φ hS)
+  · exact Lemma.Ir.FrameClosed.mono hsub (hc Ψ hΨ)
+  · obtain ⟨-, h2, -, h4, h5, h6, h7, -⟩ := Lemma.Ir.FrameClosed.mono hsub (hc Φ hS)
     exact sizeFrame_closed h2 h4 h5 h6 h7
 
 end RankA
@@ -181,7 +134,7 @@ theorem rankFam_size : RankFam Fam.size := by
       · intro r hr
         simp only [List.mem_singleton] at hr
         subst hr
-        refine ⟨Or.inl (sizeRow_framed (infra) hS hj hD he), ?_, frameRk_tiedTy hR _, hR⟩
+        refine ⟨Or.inl (sizeRow_framed (infra) hS hj hD he), ?_, Lemma.Ir.FrameRk.tiedTy hR _, hR⟩
         obtain ⟨t, ht, row, hr, rfl, rfl, rfl⟩ := Definition.size_mem he
         have hocc : OccR c.prog A j.definition ⟨j.definition, []⟩ []
             j.sizeFrame.operators j.sizeFrame.owner row.size

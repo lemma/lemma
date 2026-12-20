@@ -13,9 +13,7 @@ public import Proofs.Query.RuleTry
   is the error and nothing changed; otherwise the rep is exact for the closure of the union of the
   set it was exact for and `JRust`, the reads are the list (when given) and the first
   `junctionReads` places added (none when a place is looked at and no run reads one), and `any` says
-  whether something was joined.
-- `junction_exact`: the same for the outcomes of the junction (`JOut`) over distinct places, with
-  `jrust_exact`. -/
+  whether something was joined. -/
 
 @[expose] public section
 
@@ -630,10 +628,10 @@ theorem junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes h
         scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[reps.val.length]? = some π :=
         ⟨_, List.getElem?_eq_getElem hlt⟩
-      obtain ⟨q, hq, hqr⟩ := Lists.forall₂_getElem?_right hp hπ
+      obtain ⟨q, hq, hqr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
       have hq' : ps.val[(alloc.vec.Vec.len reps).val]? = some q := by
         rw [alloc.vec.Vec.len_val]; exact hq
-      simp only [↓reduceIte, hlt', slice_index_ok _ _ _ hq', bind_ok]
+      simp only [↓reduceIte, hlt', Lemma.Link.typ_slice_index _ _ _ hq', bind_ok]
       have hlook : ({ ctx := { program := look.ctx.program, annotations := look.ctx.annotations,
                                tables := look.ctx.tables, request := look.ctx.request },
                       reps := look.reps } : eval.query.astep.Look) = look := rfl
@@ -663,7 +661,7 @@ theorem junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes h
         rw [hgo1, bind_ok]
         obtain ⟨r2, hr2, hr2v⟩ := spec_imp_exists (rep_copy_spec hvr (hsz π hπg))
         rw [hr2, bind_ok]
-        obtain ⟨reps1, hp1, hp1v⟩ := QueryDecide.push_ok' reps r2 (by
+        obtain ⟨reps1, hp1, hp1v⟩ := Lemma.Link.gv_push_ok reps r2 (by
           have := Slice.len_val ps
           scalar_tac)
         rw [hp1, bind_ok, spec_ok]

@@ -2,6 +2,7 @@ module
 public import Proofs.Plan.TypingNarrowSub
 public import Proofs.Plan.TypingFormsParts
 public import Specification.Ir.Representable
+public import Proofs.Common
 
 /-! The positions of an expression and the scopes that the typer meets: the pairs of an
 expression and a scope that the typer asks for are the pairs at the positions of the tree of the
@@ -14,15 +15,6 @@ namespace Lemma.Ir.Typing
 
 open Lemma.Ir
 open Classical
-
-theorem elemSub_antisymm {a b : Elem} (h : Elem.Sub a b) (h' : Elem.Sub b a) : a = b := by
-  cases h with
-  | refl => rfl
-  | inst h1 =>
-    cases h' with
-    | refl => rfl
-    | inst h2 => rw [Finset.Subset.antisymm h1 h2]
-  | row h1 => cases h'
 
 theorem tySub_antisymm {a b : Ty} (h : Ty.Sub a b) (h' : Ty.Sub b a) : a = b := by
   cases h with

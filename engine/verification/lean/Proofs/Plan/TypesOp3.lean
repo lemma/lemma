@@ -14,45 +14,6 @@ open Lemma.Ir
 theorem Tt_sgn_false : sgn false = 1 := by simp [sgn]
 theorem Tt_sgn_true : sgn true = -1 := by simp [sgn]
 
-/-- The kind of the first operand in `kind_of` form: a dimension is its list. -/
-theorem Tt_kind_of_dim {a : ir.syntax.Elem} {A : Elem} (ha : ElemRep a A) {d : Dimension}
-    (hd : A.kind? = some (.dim d)) :
-    plan.types.kind_of a ⦃ r => ∃ v, r = some (.Dim v) ∧ DimListRep v.val d ⦄ := by
-  refine spec_mono (Tt_kind_of a A ha) ?_
-  intro r hr
-  cases r with
-  | none => rw [hd] at hr; exact absurd hr (by simp)
-  | some k =>
-    obtain ⟨K, hK, hrep⟩ := hr
-    rw [hd] at hK
-    cases hK
-    cases k with
-    | Ratio => exact absurd hrep id
-    | Dim v => exact ⟨v, rfl, hrep⟩
-
-theorem Tt_kind_of_ratio {a : ir.syntax.Elem} {A : Elem} (ha : ElemRep a A)
-    (hd : A.kind? = some .ratio) :
-    plan.types.kind_of a ⦃ r => r = some .Ratio ⦄ := by
-  refine spec_mono (Tt_kind_of a A ha) ?_
-  intro r hr
-  cases r with
-  | none => rw [hd] at hr; exact absurd hr (by simp)
-  | some k =>
-    obtain ⟨K, hK, hrep⟩ := hr
-    rw [hd] at hK
-    cases hK
-    cases k with
-    | Ratio => rfl
-    | Dim v => exact absurd hrep id
-
-theorem Tt_kind_of_none {a : ir.syntax.Elem} {A : Elem} (ha : ElemRep a A)
-    (hd : A.kind? = none) : plan.types.kind_of a ⦃ r => r = none ⦄ := by
-  refine spec_mono (Tt_kind_of a A ha) ?_
-  intro r hr
-  cases r with
-  | none => rfl
-  | some k => obtain ⟨K, hK, _⟩ := hr; rw [hd] at hK; exact absurd hK (by simp)
-
 theorem Tt_kindRep_ratio {k : plan.types.Kind} {K : Kind} (h : Tt_KindRep k K) (hk : k = .Ratio) :
     K = .ratio := by
   subst hk; cases K <;> simp [Tt_KindRep] at h ⊢

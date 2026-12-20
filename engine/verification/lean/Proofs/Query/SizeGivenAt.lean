@@ -41,7 +41,7 @@ theorem rows_rep (hS : Stage c w) (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.
   have hnp : ¬ Late.MayBePresent w ⟨Φ, .given l fb⟩ := by
     rintro ⟨o, ho, hp⟩
     rw [one o ho] at hp
-    exact RecordJoin.val_not_present _ hp
+    exact Lemma.Ir.val_not_present _ hp
   obtain ⟨T, hT, hT1, -⟩ := hst
   have one' : ∀ o, Clo T o → Late.MayOut w ⟨Φ, .given l fb⟩ o := by
     rintro o (h | ⟨⟨p, hp, hpp⟩ | ⟨o₁, o₂, h1, h2, ha⟩, -⟩)

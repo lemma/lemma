@@ -21,7 +21,7 @@ theorem ClassRep.mono {c : Ctx} {h h' : eval.heap.Heap} (he : HeapExtends h h')
   | Wrong => exact hc
   | Pending b lb =>
     obtain ⟨q', l, j, rest, hb, hl, hk, hm, hr, hp⟩ := hc
-    exact ⟨q', l, j, rest, Lists.pathMono he hb, hl, hk, hm, hr, hp⟩
+    exact ⟨q', l, j, rest, Lemma.Link.HeapSpec.pathRep_mono he hb, hl, hk, hm, hr, hp⟩
 
 theorem FactsRep.mono {c : Ctx} {h h' : eval.heap.Heap} (he : HeapExtends h h')
     {f : eval.paths.PathFacts} {k : Key} (hf : FactsRep c h f k) : FactsRep c h' f k :=
@@ -99,16 +99,16 @@ theorem PathsInv.mono {ctx : eval.context.Ctx} {h h' : eval.heap.Heap} {c : Ctx}
   refine ⟨I.root, I.ix, I.len, I.zero, ?_, ?_, ?_⟩
   · intro i p f hp hf k hk
     obtain ⟨k0, hk0⟩ := I.rep p (List.mem_of_getElem? hp)
-    obtain rfl := Lists.pathFun (Lists.pathMono he hk0) _ hk
+    obtain rfl := Lists.pathFun (Lemma.Link.HeapSpec.pathRep_mono he hk0) _ hk
     exact (I.facts i p f hp hf _ hk0).mono he
   · intro p hp before s hc
     obtain ⟨k0, hk0⟩ := I.rep p hp
-    have hlt := Lists.path_lt hk0
+    have hlt := Lemma.Link.PathRep.lt hk0
     obtain ⟨t, ht⟩ := he.1
     rw [← ht, List.getElem?_append_left hlt] at hc
     exact I.closed p hp before s hc
   · intro p hp
     obtain ⟨k0, hk0⟩ := I.rep p hp
-    exact ⟨k0, Lists.pathMono he hk0⟩
+    exact ⟨k0, Lemma.Link.HeapSpec.pathRep_mono he hk0⟩
 
 end Lemma.Link.PathsSpec

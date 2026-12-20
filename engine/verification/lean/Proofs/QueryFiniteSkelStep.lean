@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryFiniteSkelBase
+public import Proofs.CommonRust
 
 /-! The rules (`Step`): every list that the rule of a place gives is a list of at most
 a bound of thunks of the lists that the places it reads pass on (`finAG`), the `map` of such a
@@ -198,16 +199,6 @@ theorem finA_lookupOut {c : Ctx} {Φ : Frame} {vs : List Value} {v : Value}
       obtain ⟨key, hk, -⟩ := hc.choose_spec
       exact ⟨rows, rest, _, key, rfl, hk, h.symm⟩
     · simp [Ctx.raise] at h
-  · cases h
-
-theorem finA_appendOut {vs : List Value} {v : Value} (h : appendOut vs = some (.val v)) :
-    ∃ a b xa xb, vs = [a, b] ∧ a.asList? = some xa ∧ b.asList? = some xb ∧ v = .list (xa ++ xb) := by
-  unfold appendOut at h
-  split at h
-  · obtain ⟨xa, hxa, h⟩ := Option.bind_eq_some_iff.mp h
-    obtain ⟨xb, hxb, h⟩ := Option.map_eq_some_iff.mp h
-    cases h
-    exact ⟨_, _, xa, xb, rfl, hxa, hxb, rfl⟩
   · cases h
 
 theorem finA_n (N K : Nat) : N ≤ N * (2 + K) + 1 ∧ N + N ≤ N * (2 + K) + 1 ∧

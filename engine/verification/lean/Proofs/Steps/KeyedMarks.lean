@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedConflict
+public import Proofs.CommonRust
 
 /-! `conflict_rows` of `engine/src/core/eval/keyed.rs`: the indexes of the rows whose key conflicts with
 the key of another row, in order (`kd_conflict_rows_spec`); their keys are `conflictKeys`
@@ -19,10 +20,6 @@ open Lemma.Ir
 /-- The keys of the rows `a` and `b` conflict. -/
 def kdC (rl : List (Instance × List Value)) (a b : Nat) : Prop :=
   Conflict (kdKeyOf rl a) (kdKeyOf rl b)
-
-theorem kd_conflict_symm {a b : List Value} (h : Conflict a b) : Conflict b a := by
-  obtain ⟨vs, h1, h2⟩ := h
-  exact ⟨vs, h2, h1⟩
 
 /-- The kept rows `K` in groups, as the second loop of `conflict_rows` leaves them. -/
 structure KdGroupsOk (rl : List (Instance × List Value)) (marks : eval.table.KeyTable)
@@ -309,7 +306,7 @@ theorem kd_collect_spec (marked : alloc.vec.Vec Bool) :
     by_cases hlt : i < alloc.vec.Vec.len marked
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < marked.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
-      rw [kd_vec_index marked i hlt', bind_ok]
+      rw [Lemma.Link.Meas.vindex_eq marked i hlt', bind_ok]
       have hol : out.val.length ≤ i.val := by
         have := congrArg List.length hout
         rw [List.length_map] at this

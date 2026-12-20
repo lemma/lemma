@@ -88,7 +88,4 @@ theorem StructuralSetup.root_rank {c : Ctx} {A : Annotations} (hS : StructuralSe
       exact ((infra).frameOfInstance c.prog A _ hi).2
   exact frameRk_of_sizeFrame hcl rfl _
 
-theorem rootsRank : RootsRank :=
-  fun _ _ _ hS hr => hS.structural.root_rank hr
-
 end Lemma.Ir

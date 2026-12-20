@@ -2,6 +2,7 @@ module
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.P_TypedWF
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! Local soundness of the list operators with a body: `map`, `filter` and `sort`. -/
 
@@ -13,22 +14,6 @@ open Classical
 
 namespace FIter
 
-theorem strict_cases {os : List Outcome} {f : List Value → Option Outcome} {o : Outcome}
-    (h : strict os f = some o) :
-    (∃ S hS, o = .violation S hS) ∨ ∃ vs, os.mapM Outcome.value? = some vs ∧ f vs = some o := by
-  unfold strict at h
-  split_ifs at h
-  · cases hm : os.mapM Outcome.value? with
-    | none => simp [hm] at h
-    | some vs =>
-      rw [hm] at h
-      exact Or.inr ⟨vs, rfl, by simpa using h⟩
-  · unfold Outcome.combined violationOf at h
-    split at h
-    · cases h
-    · cases h
-      exact Or.inl ⟨_, _, rfl⟩
-
 /-- The kept elements are elements. -/
 theorem keep_mem {ts : List Thunk} {vs : List Value} {t : Thunk} (h : t ∈ keep ts vs) :
     t ∈ ts := by
@@ -38,11 +23,6 @@ theorem keep_mem {ts : List Thunk} {vs : List Value} {t : Thunk} (h : t ∈ keep
   · cases hq
     exact (List.of_mem_zip hp).1
   · cases hq
-
-theorem keep_length (ts : List Thunk) (vs : List Value) : (keep ts vs).length ≤ ts.length := by
-  unfold keep
-  refine le_trans (List.length_filterMap_le _ _) ?_
-  simp [List.length_zip]
 
 theorem insertStable_perm (desc : Bool) (x : Value × Thunk) (l : List (Value × Thunk)) :
     (insertStable desc x l).Perm (x :: l) := by
@@ -71,12 +51,6 @@ theorem sortThunks_mem {desc : Bool} {ts : List Thunk} {ks : List Value} {t : Th
   have := (foldl_insert_perm desc (ks.zip ts) []).mem_iff.mp hp
   simp only [List.append_nil, List.mem_reverse] at this
   exact (List.of_mem_zip this).2
-
-theorem sortThunks_length (desc : Bool) (ts : List Thunk) (ks : List Value) :
-    (sortThunks desc ts ks).length ≤ ts.length := by
-  unfold sortThunks
-  rw [List.length_map, (foldl_insert_perm desc (ks.zip ts) []).length_eq]
-  simp [List.length_zip]
 
 /-- The frame of an element of the operand of an operator with a body. -/
 theorem body_frame_of_typed (I : Infra) {op : Expr} {c : Ctx} {A : Annotations} {Φ : Frame}
@@ -113,13 +87,6 @@ theorem sub_list {c : Ctx} {A : Annotations} {Φ : Frame} {E : Elem} {ts us : Li
     (hsub : ∀ t ∈ us, t ∈ ts) : ValTy c.prog A Φ (.list us) (.list E) :=
   ValTy.list fun t ht => operand_list hv hva t (hsub t ht)
 
-/-- An outcome that is no value has every type. -/
-theorem noValue_ty {P : Program} {A : Annotations} {Φ : Frame} {T : Ty}
-    {o : Outcome} (hn : o.NoValue) : OutcomeTy P A Φ T o := by
-  cases o with
-  | val v => exact (hn v rfl).elim
-  | violation => trivial
-
 theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
   intro c A Mi Φ Γ d e a T rs o hfam hyp hocc hP hstep
   have hl := hocc.arity (hyp.setup).shaped
@@ -145,7 +112,7 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
       rcases hD with hD | hD
       · cases hD; rfl
       · cases hD
-    | mapNone hm hn => exact noValue_ty hn
+    | mapNone hm hn => exact Lemma.Ir.FSeek.noValue_ty hn
   | filter hl' hc' =>
     rename_i l cd E
     have hbo : (Expr.filter l cd).bodyOp? = some (l, cd) := rfl
@@ -155,11 +122,11 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
       rename_i ts os _ _
       have hv : ValTy c.prog A Φ _ (.list E) :=
         hyp.sound _ _ hm d Γ al _ hyp.frame hocL hl'
-      rcases strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
+      rcases Lemma.Ir.FSeek.strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
       · trivial
       · cases hvs
         exact sub_list hv hva (fun t ht => keep_mem ht)
-    | filterNone hm hn => exact noValue_ty hn
+    | filterNone hm hn => exact Lemma.Ir.FSeek.noValue_ty hn
   | sort hl' hk' ho' =>
     rename_i l ky E K dir
     have hbo : (Expr.sort l ky dir).bodyOp? = some (l, ky) := rfl
@@ -169,15 +136,13 @@ theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := by
       rename_i ts os _ _
       have hv : ValTy c.prog A Φ _ (.list E) :=
         hyp.sound _ _ hm d Γ al _ hyp.frame hocL hl'
-      rcases strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
+      rcases Lemma.Ir.FSeek.strict_cases hs with ⟨S, hS, rfl⟩ | ⟨vs, -, hvs⟩
       · trivial
       · cases hvs
         exact sub_list hv hva (fun t ht => sortThunks_mem ht)
-    | sortNone hm hn => exact noValue_ty hn
+    | sortNone hm hn => exact Lemma.Ir.FSeek.noValue_ty hn
   | _ => exact hfam.elim
 
 end FIter
-
-theorem soundFam_iter (I : Infra) : SoundFam Fam.iter := FIter.soundFam_iter I
 
 end Lemma.Ir

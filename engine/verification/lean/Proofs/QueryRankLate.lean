@@ -284,7 +284,7 @@ theorem cut_step_rank (H : TS.Hyp w A) (hcut : w.cut) {M : Memo} {π σ : Place}
       cases e <;> simp_all [Expr.IsGiven]
     cases hs with
     | givenBound hb hf =>
-      obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (RKP.goodF_inst hg.1.inv.2) hb
+      obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.1.inv.2) hb
       have hnl : ¬ LeafW w ⟨Φ, .given l fb⟩ := fun hL => by
         rw [(RKP.leaf_given hL).1] at hb
         cases hb
@@ -336,7 +336,7 @@ theorem cut_step_rank (H : TS.Hyp w A) (hcut : w.cut) {M : Memo} {π σ : Place}
               refine (RKB.unit_size H hg.1 hgs hpart (fun x hx o' hx' => ⟨(hF x hx o' hx').out,
                 fun j hj _ => (hj ▸ hF x hx o' hx').goodI (hgx x hx)⟩)
                 (List.mem_of_getElem? h1)).imp_left fun h => ⟨h, fun _ => ?_⟩
-              obtain ⟨k, nm, j, hnm, hos, rfl⟩ := RKB.sizePlaces_mem (List.mem_of_getElem? h1)
+              obtain ⟨k, nm, j, hnm, hos, rfl⟩ := Lemma.Ir.QuerySimGiven.sizePlaces_mem (List.mem_of_getElem? h1)
               obtain ⟨p, hpk, hM⟩ := RKB.gets_get hgs k _ hos
               have hp := List.mem_of_getElem? hpk
               exact ((hF p hp _ hM).clean hcut (hgx p hp) _ rfl).inst.frameOf none

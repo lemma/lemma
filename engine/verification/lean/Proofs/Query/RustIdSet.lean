@@ -32,15 +32,6 @@ theorem idUnion_length {xs ys : List Nat} : (idUnion xs ys).length ≤ xs.length
   simp only [List.length_append]
   omega
 
-theorem idUnion_nodup {xs ys : List Nat} (hx : xs.Nodup) (hy : ys.Nodup) :
-    (idUnion xs ys).Nodup := by
-  unfold idUnion
-  refine List.nodup_append.mpr ⟨hx, hy.filter _, ?_⟩
-  intro a ha b hb hab
-  subst hab
-  simp only [List.mem_filter, decide_eq_true_eq] at hb
-  exact hb.2 ha
-
 theorem idUnion_nil (ys : List Nat) : idUnion [] ys = ys := by
   simp [idUnion]
 
@@ -165,13 +156,6 @@ theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSe
     refine ⟨by simp [hin], ?_⟩
     simp only [hin, ↓reduceIte]
     exact ⟨hitems, hnd, hw, hk⟩
-
-/-- `IdSet::len` is the number of ids. -/
-theorem idSet_len_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :
-    eval.query.table.IdSet.len s ⦃ n => n.val = xs.length ⦄ := by
-  unfold eval.query.table.IdSet.len
-  rw [spec_ok, alloc.vec.Vec.len_val]
-  exact idSetRep_length h
 
 /-- `IdSet::is_empty`: whether the set has no id. -/
 theorem idSet_is_empty_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) :

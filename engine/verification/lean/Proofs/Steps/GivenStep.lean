@@ -4,6 +4,7 @@ public import Proofs.Steps.GivenAmountBase
 public import Proofs.Steps.GivenReadsElem
 public import Proofs.Steps.GivenReadsSpecs
 public import Proofs.Steps.GivenSizeNodes
+public import Proofs.CommonRust
 
 /-! The rule of `given` (`StepRefines.given`). -/
 
@@ -113,7 +114,7 @@ theorem gv_pass {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | some o1 =>
     obtain ⟨o', hor, hmo⟩ := ho
     dsimp only
-    step with gv_one_place as ⟨v, hv⟩
+    step with s1_one_place as ⟨v, hv⟩
     refine ⟨o', ⟨?_, hor⟩, hmo⟩
     rw [hv]; exact .cons hp .nil
 
@@ -161,7 +162,7 @@ theorem gv_post_forced {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       | givenBound hb h =>
         rw [harg] at hb
         obtain rfl := Option.some.inj hb
-        obtain ⟨e1, e2⟩ := Forces.fun (hF.mono hM) h
+        obtain ⟨e1, e2⟩ := Forces.fun (hF.lift hM) h
         subst e1; subst e2
         refine ⟨fun _ => ⟨rt, o, heap, rfl, hdone⟩, fun hnot => ?_⟩
         exact absurd (fun r hr => hF.in_memo r hr) hnot
@@ -220,7 +221,7 @@ theorem gv_post_present {ctx : eval.context.Ctx} {heap0 heap : eval.heap.Heap} {
   · intro rs' o' hd'
     have e1 : rs' = [] := by
       have := hd'.1
-      rw [gv_vec_new_val] at this
+      rw [Lemma.Size.vec_new] at this
       exact (List.forall₂_nil_left_iff.mp this)
     have e2 := Lists.outcomeFun ho hd'.2
     subst e1; subst e2
@@ -310,20 +311,6 @@ theorem gv_concl_supplied {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap
       obtain rfl := Option.some.inj hr'
       exact hc M' _ o' hM h hdb
 
-/-- The environment of a rule, in a heap that extends the heap and is well formed. -/
-theorem gv_stepEnv_ext {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
-    (hext : HeapExtends heap heap') (hwf : WfHeap ctx.program.exprs.nodes.val heap') :
-    StepEnvCore ctx heap' c memo es := by
-  obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
-  refine ⟨⟨hP, hAnn, gv_requestRep_ext hext hReq⟩, ⟨hWP, hWA, hwf, ?_, hT⟩, hRepr, hδ, hSet,
-    gv_memoRep_ext hext hMemo, hAns⟩
-  obtain ⟨h1, h2⟩ := hWR
-  refine ⟨h1, fun e he => ?_⟩
-  obtain ⟨a, b⟩ := h2 e he
-  have : heap.cells.val.length ≤ heap'.cells.val.length := hext.length_le
-  exact ⟨by omega, b⟩
-
 /-- The fallback of a `given`, in the Rust and in the Lean. -/
 def GvFbRep (nodes : List ir.program.Node) : Option Usize → Option Expr → Prop
   | none, none => True
@@ -356,10 +343,10 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   unfold eval.given.step_given
   simp only [uncurry_apply_pair]
-  obtain ⟨inst, hinstEq, hinst⟩ := gv_spec_ok (gv_frame_instance hΦ)
+  obtain ⟨inst, hinstEq, hinst⟩ := s1_spec_exists (gv_frame_instance hΦ)
   rw [hinstEq]
   simp only [bind_ok]
-  obtain ⟨o, hoEq, ho⟩ := gv_spec_ok (gv_instance_argument hinst lU)
+  obtain ⟨o, hoEq, ho⟩ := s1_spec_exists (gv_instance_argument hinst lU)
   rw [hoEq]
   simp only [bind_ok]
   cases o with
@@ -367,7 +354,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
     dsimp only
     obtain ⟨T, harg, hT⟩ := ho
     rw [hl.1] at harg
-    obtain ⟨f, hfEq, hf⟩ := gv_spec_ok (gv_force hWH hWP.1 hMemo hAns.1 hT)
+    obtain ⟨f, hfEq, hf⟩ := s1_spec_exists (gv_force hWH hWP.1 hMemo hAns.1 hT)
     rw [hfEq]
     cases f with
     | Got rt o1 =>
@@ -379,7 +366,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
   | none =>
     dsimp only
     have harg0 : Φ.instance.argument l = none := by rw [← hl.1]; exact ho
-    obtain ⟨base, hbaseEq, hbase⟩ := gv_spec_ok (gv_instance_path hinst)
+    obtain ⟨base, hbaseEq, hbase⟩ := s1_spec_exists (gv_instance_path hinst)
     rw [hbaseEq]
     simp only [bind_ok]
     have hr1 : heap.cells.val.length + 2 ≤ Usize.max := by omega
@@ -390,10 +377,10 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
     simp only [bind_ok]
     have hreq1 := gv_requestRep_ext hext1 hReq
     have hlk := given_request_lookup hwf1 hreq1 hkey
-    obtain ⟨o1, hlkEq, hlk'⟩ := gv_spec_ok hlk
+    obtain ⟨o1, hlkEq, hlk'⟩ := s1_spec_exists hlk
     refine gv_concl_bind hlkEq ?_
     have hΦ1 : FrameRep ctx.program.exprs.nodes.val heap1 place.frame.val Φ :=
-      Lists.frameMono hext1 hΦ
+      Lemma.Link.HeapSpec.heapExtends_frame hext1 hΦ
     have hMemo1 := gv_memoRep_ext hext1 hMemo
     cases o1 with
     | none =>
@@ -421,7 +408,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         subst hee
         have hpl : PlaceRep ctx.program.exprs.nodes.val heap1
             ({ frame := place.frame, expr := e } : eval.outcome.Place) ⟨Φ, e'⟩ := ⟨hΦ1, hexpr⟩
-        obtain ⟨s, hpassEq, hpass⟩ := gv_spec_ok (gv_pass hwf1 hWP.1 hMemo1 hAns.1 hpl)
+        obtain ⟨s, hpassEq, hpass⟩ := s1_spec_exists (gv_pass hwf1 hWP.1 hMemo1 hAns.1 hpl)
         refine gv_concl_bind hpassEq ?_
         exact gv_concl_of_post rfl (gv_post_passed hwf1 hext1 hcs1 hlen1 harg0 hreqn hpass)
     | some v =>
@@ -432,9 +419,9 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         · simp at h
         · obtain rfl := Option.some.inj h; exact ⟨x, hx, hrv⟩
       have hinst1 := gv_instanceRep_ext hext1 hinst
-      obtain ⟨d, hdEq, hd⟩ := gv_spec_ok (gv_instance_definition hinst1)
+      obtain ⟨d, hdEq, hd⟩ := s1_spec_exists (gv_instance_definition hinst1)
       refine gv_concl_bind hdEq ?_
-      obtain ⟨o2, hmEq, hm⟩ := gv_spec_ok (given_member hP hT d lU)
+      obtain ⟨o2, hmEq, hm⟩ := s1_spec_exists (given_member hP hT d lU)
       refine gv_concl_bind hmEq ?_
       have e1 : d.val = Φ.instance.definition := hd.1
       have e2 : lU.val = l := hl.1
@@ -470,7 +457,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         have hsup : SupRep ctx.program.exprs.nodes.val heap1
             { frame := place.frame, «instance» := inst, definition := d, label := lU, ty := mm.ty }
             Φ Φ.instance l md.ty := ⟨hΦ1, hinst1, rfl, hd, hl, hmr.2.1⟩
-        have hE1 := gv_stepEnv_ext hE' hext1 hwf1
+        have hE1 := ga_stepEnv_ext hE' hext1 hwf1
         obtain ⟨hstep, hkn⟩ := hKnown rv harg0 hreqrv
         obtain ⟨hkr, hkroom⟩ := hkn D md hD hmmd
         obtain ⟨ns, hns, hnsum⟩ := gv_knownReadsRoom_ext hext1 hkroom
@@ -482,10 +469,6 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
           (gv_knownRep_ext hext1 hkr) hns hnsum
           (ReadRoom.of_step hRoom hstep hlen1) hcs1
         exact gv_concl_supplied hext1 hlen1 harg0 hD hmmd hreqrv hrs
-
-theorem StepEnv.cellsSmall {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (h : StepEnv ctx heap c memo es) :
-    CellsSmall heap := h.2.2.2.2.2.2.2.2
 
 /-- `StepRefines.given`: the rule of `given` refines the Lean (`Step.givenBound`, `givenSupplied`,
 `givenFallback`, `givenPresent`), from the specifications of the functions that it uses and the room

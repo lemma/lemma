@@ -1,5 +1,6 @@
 module
 public import Proofs.Provenance
+public import Proofs.Common
 
 /-! Theorem 4, provenance, what the pure parts of the rules raise: a source of the
 outcome of a function on values is of a requirement that fails on those values, with the subject of
@@ -8,20 +9,6 @@ the place. -/
 @[expose] public section
 
 namespace Lemma.Ir
-
-theorem mapM_value_eq {os : List Outcome} {vs : List Value} (h : os.mapM Outcome.value? = some vs) :
-    os = vs.map Outcome.val := by
-  induction os generalizing vs with
-  | nil => simp at h; subst h; rfl
-  | cons o os ih =>
-    cases o with
-    | violation S hS => simp [Outcome.value?] at h
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?, Option.bind_eq_bind, Option.bind_some] at h
-      obtain ⟨vs', hvs, hh⟩ := Option.bind_eq_some_iff.mp h
-      simp only [Option.pure_def, Option.some.injEq] at hh
-      subst hh
-      simp [ih hvs]
 
 /-- A source of a strict operator is a source of an operand, or of what the operation gives on the
 values of the operands, which are all of them. -/

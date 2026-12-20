@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Plan
+public import Proofs.CommonRust
 
 /-! The helpers that the premises (`engine/src/core/plan/premises.rs`) call: `contains`, `find_member`,
 `member_ann` and `size_ann`, and how a program and its annotations are read through `ProgramRep`
@@ -11,44 +12,10 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 
 namespace Lemma.Link
 
-/-! ## Lists related item by item -/
-
-theorem PremForall₂_getElem? {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (b : β) (hb : m[i]? = some b) :
-    ∃ a, l[i]? = some a ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at hb
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at hb; subst hb; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using hb)
-
-theorem PremForall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (a : α) (ha : l[i]? = some a) :
-    ∃ b, m[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at ha; subst ha; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using ha)
-
 /-! ## Specifications and decisions -/
 
-theorem PremSpec_ok {α : Type} {r : Result α} {p : α → Prop} (h : r ⦃ p ⦄) :
-    ∃ x, r = .ok x ∧ p x := by
-  cases r with
-  | ret x => exact ⟨x, rfl, (spec_ok x).mp h⟩
-  | vis i k =>
-    obtain ⟨e⟩ := i
-    have hk : k = PEmpty.elim := funext fun x => nomatch x
-    subst hk
-    rw [← Result.fail_eq_vis] at h
-    simp at h
-  | div => simp at h
-
 theorem PremDecides_of_spec {r : Result Bool} {p : Prop} (h : r ⦃ b => b = true ↔ p ⦄) :
-    Decides r p := PremSpec_ok h
+    Decides r p := Lemma.Proofs.spec_imp_exists h
 
 theorem PremSpec_of_decides {r : Result Bool} {p : Prop} (h : Decides r p) :
     r ⦃ b => b = true ↔ p ⦄ := by
@@ -95,10 +62,6 @@ theorem PremContains_spec (s : Slice Usize) (x : Usize) :
 
 /-! ## Nodes -/
 
-theorem PremNode_of_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> rename_i hn <;> exact ⟨_, by assumption⟩
-
 theorem PremGiven_of_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
     (h : ExprRep nodes i e) : (∃ u f, nodes[i]? = some (.Given u f)) ↔ e.IsGiven := by
   cases h <;> simp_all [Expr.IsGiven]
@@ -137,34 +100,31 @@ theorem PremIsGiven_spec (program : ir.program.Program) (e : Usize) (n : ir.prog
 
 /-! ## The program through `ProgramRep` -/
 
-theorem PremForall₂_length {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) : l.length = m.length := h.length_eq
-
 theorem PremDef_of_rep {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
     {d : Usize} {dl : Nat} (hd : NatRep d dl) {D : Definition} (hD : P.definitions[dl]? = some D) :
     ∃ rd, rp.definitions.val[d.val]? = some rd ∧ DefRep rp.exprs.nodes.val rd D := by
-  obtain ⟨rd, h1, h2⟩ := PremForall₂_getElem? hP.1 dl D hD
+  obtain ⟨rd, h1, h2⟩ := Lemma.Machine.scan_forall₂_get? hP.1 dl D hD
   exact ⟨rd, by rw [hd.1]; exact h1, h2⟩
 
 theorem PremMember_of_rep {nodes : List ir.program.Node} {rd : ir.program.Definition}
     {D : Definition} (h : DefRep nodes rd D) {mi : Nat} {m : MemberDecl}
     (hm : D.members[mi]? = some m) :
     ∃ rm, rd.members.val[mi]? = some rm ∧ MemberRep nodes rm m := by
-  obtain ⟨rm, h1, h2⟩ := PremForall₂_getElem? h.1 mi m hm
+  obtain ⟨rm, h1, h2⟩ := Lemma.Machine.scan_forall₂_get? h.1 mi m hm
   exact ⟨rm, h1, h2⟩
 
 theorem PremTable_of_rep {nodes : List ir.program.Node} {rd : ir.program.Definition}
     {D : Definition} (h : DefRep nodes rd D) {ti : Nat} {t : Table}
     (ht : D.tables[ti]? = some t) :
     ∃ rt, rd.tables.val[ti]? = some rt ∧ TableRep nodes rt t := by
-  obtain ⟨rt, h1, h2⟩ := PremForall₂_getElem? h.2.2 ti t ht
+  obtain ⟨rt, h1, h2⟩ := Lemma.Machine.scan_forall₂_get? h.2.2 ti t ht
   exact ⟨rt, h1, h2⟩
 
 theorem PremRow_of_rep {nodes : List ir.program.Node} {rt : ir.program.Table}
     {t : Table} (h : TableRep nodes rt t) {ri : Nat} {r : UnitRow}
     (hr : t.rows[ri]? = some r) :
     ∃ rr, rt.rows.val[ri]? = some rr ∧ UnitRowRep nodes rr r := by
-  obtain ⟨rr, h1, h2⟩ := PremForall₂_getElem? h.2 ri r hr
+  obtain ⟨rr, h1, h2⟩ := Lemma.Machine.scan_forall₂_get? h.2 ri r hr
   exact ⟨rr, h1, h2⟩
 
 /-! ## `find_member` -/

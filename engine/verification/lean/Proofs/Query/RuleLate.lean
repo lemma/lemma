@@ -90,7 +90,7 @@ theorem late_add_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.cut)
   obtain ⟨ps1, n, M, K, h1, hl⟩ := hr
   dsimp only at M K h1 hl
   have hel1 := hel.mono (heapExtends_refl heap) M.step.places
-  refine spec_bind (rep_empty_spec h1.1.1) ?_
+  refine spec_bind (Lemma.Link.QuerySearch.rep_isEmptyB_spec h1.1.1) ?_
   intro b hb
   cases b with
   | true =>
@@ -156,7 +156,7 @@ theorem late_pending_spec (A : At nodes c w R E id.val π pi W heap ps) (hc : w.
       have hi3' : i3.val = i.val + 1 := by simpa using hi3v
       have hti : xs[i.val]? = some s.items.val[i.val].val := by
         rw [← hts.1, List.getElem?_map, List.getElem?_eq_getElem hlt']; rfl
-      obtain ⟨τ, hτe, hτ⟩ := Lists.forall₂_getElem?_left htf hti
+      obtain ⟨τ, hτe, hτ⟩ := Lemma.Ir.forall₂_getElem? htf hti
       have hτe' : els[i.val] = τ := by
         rw [List.getElem?_eq_getElem hiel] at hτe; exact Option.some.inj hτe
       have htake : els.take i3.val = els.take i.val ++ [τ] := by
@@ -222,7 +222,7 @@ theorem late_operand_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W 
   have H := hS.fam.ranked
   have hN := A.known.core.nodesEq
   unfold eval.query.world.World.late_operand
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   by_cases hc : w.cut
   swap
   · have hk : W.kind = .Widening := by
@@ -348,7 +348,7 @@ theorem late_of_element_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
     have hnone : elemList? ⟨Φ, x⟩ = none := by
       cases e : elemList? ⟨Φ, x⟩ with
       | none => rfl
-      | some lp => exact absurd (elemList_isElement e) hne
+      | some lp => exact absurd (Lemma.Ir.RecordJoin.elemList?_isElement e) hne
     exact ⟨trivial, .nil A hel (by simp [lateElemSrc, hnone])⟩
   | true =>
     simp only [↓reduceIte]
@@ -667,9 +667,9 @@ theorem late_of_members_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
       obtain ⟨_, _, _, _, h, -⟩ := hr2
       exact h
   · intro k j hj W2 heap2 ps2 n2 M3 K3 hfit2 el1 E1 F1 hel2
-    obtain ⟨J, hJ, hJr⟩ := Lists.forall₂_getElem?_left hjs hj
+    obtain ⟨J, hJ, hJr⟩ := Lemma.Ir.forall₂_getElem? hjs hj
     refine spec_mono (late_of_member_spec hS (A2.next M3 K3) hcut
-      (heapExtends_instance M3.step.heap hJr) hl (heapExtends_path M3.step.heap hrow)
+      (heapExtends_instance M3.step.heap hJr) hl (Lemma.Link.HeapSpec.pathRep_mono M3.step.heap hrow)
       (fun ρ hρ => by
         obtain ⟨D, m, hD, hm, rfl⟩ := memberPlace?_iff.mp hρ
         exact member_near hS.fam A.good ((hrec.insts J).mpr (List.mem_of_getElem? hJ)) hD hm) hel2)
@@ -696,7 +696,7 @@ theorem late_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
         ElemsOf nodes r.2.2.1 ps' r.2.2.2 (fun t => T0 t ∨ t ∈ lateEls w R E π) F ∧
         (w.cut → ∀ ρ ∈ lateSrc w R π, InLater r.2.1 ps' ρ) ⦄ := by
   unfold eval.query.world.World.late_elements
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   by_cases hc : w.cut
   swap
   · have hk : W.kind = .Widening := by

@@ -128,9 +128,6 @@ def Div : List Nat → List Nat → Prop
 theorem div_nil_right (a : List Nat) : ¬ Div a [] := by
   cases a <;> simp [Div]
 
-theorem div_nil_left (b : List Nat) : ¬ Div [] b := by
-  cases b <;> simp [Div]
-
 /-- **Opening the first child** visits no leaf. -/
 theorem div_open (l : List Nat) : ∀ (a : List Nat), Div l (a ++ [0]) ↔ Div l a
   | [] => by

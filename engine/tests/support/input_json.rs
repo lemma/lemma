@@ -84,16 +84,16 @@ fn scalar(kind: &str, text: String) -> Result<InputValue, String> {
         "text" => Ok(InputValue::Text(text)),
         "date" => Ok(InputValue::Date(text)),
         "time" => Ok(InputValue::Time(text)),
-        "number" => Ok(InputValue::Decimal(decimal(&text)?)),
+        "number" => Ok(InputValue::Decimal(decimal(&text)?.into())),
         "measure" => {
             let (amount, unit) = text.split_once(' ').ok_or("expected a measure unit")?;
-            Ok(InputValue::Amount(decimal(amount)?, unit.into()))
+            Ok(InputValue::Amount(decimal(amount)?.into(), unit.into()))
         }
         "ratio" => {
             if let Some(amount) = text.strip_suffix("%%") {
-                Ok(InputValue::Permille(decimal(amount)?))
+                Ok(InputValue::Permille(decimal(amount)?.into()))
             } else if let Some(amount) = text.strip_suffix('%') {
-                Ok(InputValue::Percent(decimal(amount)?))
+                Ok(InputValue::Percent(decimal(amount)?.into()))
             } else {
                 Err("expected percent or permille in a list or range".into())
             }

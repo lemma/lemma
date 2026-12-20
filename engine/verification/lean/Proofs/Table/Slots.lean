@@ -5,7 +5,7 @@ public import Proofs.Heap.SlotsGrow
 /-! The slots of the index of a table of keys (`eval/table.rs`): `KeyTable::new` has 16
 (`table_new_slots_spec`), `KeyTable::grow` makes `grownSlots` of them (`table_grow_slots_spec`), and
 `KeyTable::insert` of a new key adds as `SlotsAdd` says (`insert_slots_spec`: `insert_spec'` with
-the slots). A table keeps `Doubled` (`TableDoubled`, `TableDoubled.insert`): every table of the Rust
+the slots). A table keeps `Doubled`: every table of the Rust
 only inserts. -/
 
 @[expose] public section
@@ -15,9 +15,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Bytes
 
 open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.TableSpec
-
-/-- The index of a table: `Doubled` of its entries and slots. -/
-def TableDoubled (t : eval.table.KeyTable) : Prop := Doubled t.entries.val.length t.slots.val.length
 
 /-- `KeyTable::new` is a well formed table with no entries and 16 slots. -/
 theorem table_new_slots_spec :
@@ -39,13 +36,6 @@ theorem table_new_slots_of_eq {t : eval.table.KeyTable} (h : eval.table.KeyTable
   rw [h, Result.ok.injEq] at h'
   rw [h']
   exact hs
-
-/-- A new table is `Doubled`. -/
-theorem tableDoubled_new {t : eval.table.KeyTable} (he : t.entries.val = [])
-    (hs : t.slots.val.length = 16) : TableDoubled t := by
-  unfold TableDoubled
-  rw [he, hs]
-  exact doubled_new
 
 /-- `KeyTable::grow` keeps the entries and gives an index of `grownSlots` slots that indexes them
 (`grow_spec` with the number of slots). -/
@@ -193,20 +183,6 @@ theorem insert_slots_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usi
         hkp _ hlv
     · simp only [alloc.vec.Vec.set_val_eq, List.length_set]
       exact ht1s
-
-/-- An insert keeps `TableDoubled` while twice the entries are at most half of what a `usize`
-counts. -/
-theorem TableDoubled.insert {t : eval.table.KeyTable} {key : Usize × Usize × Usize}
-    {value : Usize} {p : Bool × eval.table.KeyTable} (hd : TableDoubled t) (hw : WfKeyTable t)
-    (hi : Inserted t key value p)
-    (hs : p.1 = true → SlotsAdd t.entries.val.length t.slots.val.length p.2.slots.val.length)
-    (hn : 2 * t.entries.val.length + 1 ≤ Usize.max / 2) : TableDoubled p.2 := by
-  obtain ⟨added, t'⟩ := p
-  rcases hi with ⟨rfl, -, he⟩ | ⟨-, -, rfl⟩
-  · unfold TableDoubled
-    rw [he, List.length_append, List.length_singleton]
-    exact Doubled.add hd hw.2.1.1 (hs rfl) hn
-  · exact hd
 
 /-- An insert keeps the upper bound of `Doubled`: at most 16 slots or four times the entries. -/
 theorem Inserted.slots_le {t : eval.table.KeyTable} {key : Usize × Usize × Usize}

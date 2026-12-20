@@ -5,6 +5,7 @@ public import Proofs.Query.GraphTrie
 public import Proofs.Query.KnownEntries
 public import Proofs.Query.SiteWalkLang
 public import Proofs.Sites.U15AppEntries
+public import Proofs.CommonRust
 
 /-! The loop over the `given`s met of `reach_graph` and `known_graph` of
 `engine/src/core/eval/query/graph.rs` (`givens_rows`): for every `given`, its own key (with
@@ -31,7 +32,7 @@ theorem place_of_table {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hπ : ps[id.val]? = some π) :
     eval.query.table.PlaceTable.place t id ⦃ p => PlaceRep nodes heap p π ⦄ := by
   unfold eval.query.table.PlaceTable.place
-  obtain ⟨p, hp, hpr⟩ := Lists.forall₂_getElem?_right h.1 hπ
+  obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' h.1 hπ
   rw [vec_index_ok hp, spec_ok]
   exact hpr
 
@@ -54,7 +55,7 @@ theorem matches_iff_eq {κ k : Key} (hz : Segment.position 0 ∉ κ) : Key.Match
         · exact absurd rfl hz.1
         · simp only [Segment.Matches] at hs; exact hs.symm
   · rintro rfl
-    exact Key.matches_self hz
+    exact Lemma.Ir.QueryFinitePattern.finP_matches_self hz
 
 /-- The keys that a chain of keys adds with the ends `ends`: all, or those of a member with a
 fallback. -/
@@ -100,13 +101,13 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
   · rintro ⟨p1, b1, k⟩ ⟨hk, ⟨ps1, I1, hs1⟩, m1, cnt1, hb1, hc1, hL1⟩
     dsimp only at hk hb1 hc1 hL1 ⊢
     by_cases hkn : k.val < keys.val.length
-    · have hkn' : k < Slice.len keys := (slice_len_lt' keys k).mpr hkn
+    · have hkn' : k < Slice.len keys := (Lemma.Link.slice_len_lt keys k).mpr hkn
       simp only [hkn', ↓reduceIte]
       obtain ⟨κ, hκ⟩ : ∃ κ, K[k.val]? = some κ :=
         ⟨_, List.getElem?_eq_getElem (by rw [hKl]; exact hkn)⟩
       obtain ⟨id, hid, hrep, hz, hne⟩ : ∃ id, keys.val[k.val]? = some id ∧
           PathRep heap id.val κ ∧ Segment.position 0 ∉ κ ∧ κ ≠ [] := by
-        obtain ⟨id, hid, h⟩ := Lists.forall₂_getElem?_right hK hκ
+        obtain ⟨id, hid, h⟩ := Lemma.Link.forall₂_getElem?' hK hκ
         exact ⟨id, hid, h⟩
       have htake : K.take (k.val + 1) = K.take k.val ++ [κ] := by
         rw [List.take_add_one, hκ]; rfl
@@ -183,7 +184,7 @@ theorem chain_keys_loop_spec {nodes : List ir.program.Node} {ctx : eval.context.
           simp only [Bool.false_eq_true, ↓reduceIte, hidx, hfe', bind_ok, uncurry, hk1e, spec_ok]
           exact ⟨⟨by omega, ⟨ps2, I2, fun x hx => hs2 (hs1 hx)⟩, m1, cnt1, hb1, by omega,
             hskip (fun h => by simpa using hchosen.mp h)⟩, by omega⟩
-    · have hkn' : ¬ k < Slice.len keys := fun h => hkn ((slice_len_lt' keys k).mp h)
+    · have hkn' : ¬ k < Slice.len keys := fun h => hkn ((Lemma.Link.slice_len_lt keys k).mp h)
       simp only [hkn', ↓reduceIte, spec_ok]
       have hke : k.val = keys.val.length := by omega
       rw [hke, ← hKl, List.take_length] at hL1
@@ -212,10 +213,10 @@ theorem chain_keys_spec {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
 request and the units that an amount of the shape of a member may name. -/
 def RowsStop (c : Ctx) (s : eval.storage.Stop) : Prop :=
   s = .Index ∧ ∀ t, (∀ k rv, c.req k = some rv → rv.cost ≤ t) →
-    Usize.max / 64 < t + c.prog.unitWork c.ann
+    stepRoom < t + c.prog.unitWork c.ann
 
 theorem RowsStop.of_value {c : Ctx} {s : eval.storage.Stop} {k : Key} {rv : ReqVal}
-    (hk : c.req k = some rv) (h : s = .Index ∧ Usize.max / 64 < rv.cost) : RowsStop c s :=
+    (hk : c.req k = some rv) (h : s = .Index ∧ stepRoom < rv.cost) : RowsStop c s :=
   ⟨h.1, fun t ht => by have := ht k rv hk; omega⟩
 
 /-- A result that holds what `P` says, or is a stop of the graphs. -/
@@ -234,7 +235,7 @@ theorem nameable_units_rows {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEn
   cases r with
   | Ok v => exact hq
   | Err s => exact ⟨hq, fun t _ => by
-      have : Usize.max / 64 < c.prog.unitWork c.ann := hs.1
+      have : stepRoom < c.prog.unitWork c.ann := hs.1
       omega⟩
 
 /-! ## `open_units` -/
@@ -310,7 +311,7 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
     · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       simp only [RowsOr] at hu
       have hU : ∀ x ∈ (alloc.vec.Vec.deref u).val, x.1.val < met.targets.val.length := by
-        rw [TableSpec.deref_val, hT.1]
+        rw [Lemma.Proofs.deref_val, hT.1]
         exact QueryWorld.units_def_lt hu
       simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
       refine spec_bind (QueryWorld.mark_units_spec met.targets.slice (alloc.vec.Vec.deref u) T hU
@@ -320,8 +321,8 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
       refine ⟨rfl, hwkt, hfacts.1, hfacts.2.1, hfacts.2.2.1, hfacts.2.2.2, ?_⟩
       show TargetsRep c { slice := v } _
       refine ⟨hvl.trans hT.1, fun d bb hd => ?_⟩
-      rw [hv d bb (show v.val[d]? = some bb from hd), TableSpec.deref_val, unitDef_iff hu]
-    · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err]
+      rw [hv d bb (show v.val[d]? = some bb from hd), Lemma.Proofs.deref_val, unitDef_iff hu]
+    · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err]
       rw [spec_ok]
       exact ⟨rfl, hwkt, hfacts.1, hfacts.2.1, hfacts.2.2.1, hfacts.2.2.2, hu⟩
   · simp only [Bool.false_eq_true, ↓reduceIte]
@@ -333,10 +334,6 @@ theorem open_units_spec {ctx : eval.context.Ctx} {c : Ctx} (V : RoomUnit.VEnv ct
     exact ⟨Or.inl, fun h => h.elim id (hmk e he hek d)⟩
 
 /-! ## `supplied_rows` -/
-
-theorem segRep_fun {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g) (h' : SegRep s g') :
-    g = g' := by
-  cases s <;> cases g <;> cases g' <;> simp_all [SegRep, NatRep, WordRep]
 
 /-- A cell is the path of one key at most. -/
 theorem pathRep_fun {heap : eval.heap.Heap} {i : Nat} {k k' : Key} (h : PathRep heap i k)
@@ -353,17 +350,7 @@ theorem pathRep_fun {heap : eval.heap.Heap} {i : Nat} {k k' : Key} (h : PathRep 
       rw [h1] at h1'
       simp only [Option.some.injEq, eval.heap.Cell.PathPush.injEq] at h1'
       obtain ⟨rfl, rfl⟩ := h1'
-      rw [ih hp', segRep_fun hs hs']
-
-theorem forall₂_mem_left' {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {a : α} (ha : a ∈ l) : ∃ b ∈ l', R a b := by
-  induction h with
-  | nil => cases ha
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨b, hb, h⟩ := ih ha
-      exact ⟨b, List.mem_cons_of_mem _ hb, h⟩
+      rw [ih hp', Lemma.Link.given_segRep_functional hs hs']
 
 /-- The keys of the paths of a list, each a row key of a value that has the shape of a member. -/
 theorem keysRep_of {heap : eval.heap.Heap} {P : Key → Prop} (out : List Usize)
@@ -409,7 +396,7 @@ for the indices; the world gets path facts only. -/
 theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldRep nodes c (wide c) W heap ps)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
-    (hrep : c.Representable) (hδ : c.δ = δRust) (hcells : heap.cells.val.length ≤ Usize.max / 8)
+    (hrep : c.Representable) (hδ : c.δ = δRust) (hcells : heap.cells.val.length ≤ heapRoom)
     (g : eval.query.machine.GivenAt) {Φ : Frame} {fb : Option Expr}
     (hp : ps[g.place.val]? = some ⟨Φ, .given g.label.val fb⟩) {D : Definition} {mm : MemberDecl}
     (hD : c.prog.definitions[Φ.instance.definition]? = some D)
@@ -438,7 +425,7 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
   simp only [uncurry]
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨⟨p1, rfl, hW1⟩, .of_value hreq hr⟩
   | Ok sh =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -474,7 +461,7 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
       unfold RowKeysOut at hout
       cases r1 with
       | Err s =>
-        simp only [bind_ok, res_err, spec_ok]
+        simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact ⟨⟨p1, rfl, hW1⟩, .of_value hreq ⟨hout.1, by have := hout.2; omega⟩⟩
       | Ok out =>
         simp only [bind_ok]
@@ -492,9 +479,9 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
               exact hpre.ne_nil⟩)
         have E := pEnv_of hwf hctx hW.wfCtx hS
         obtain ⟨pps, I⟩ := worldRep_pathsInv hW1
-        have hK' : KeysRep heap (alloc.vec.Vec.deref out).val K := by rw [TableSpec.deref_val]; exact hK
+        have hK' : KeysRep heap (alloc.vec.Vec.deref out).val K := by rw [Lemma.Proofs.deref_val]; exact hK
         have hlenK : (alloc.vec.Vec.deref out).val.length ≤ ms'.length := by
-          rw [TableSpec.deref_val]; exact hlen
+          rw [Lemma.Proofs.deref_val]; exact hlen
         simp only [List.length_append] at hroomms
         refine spec_bind (chain_keys_spec E I hb (alloc.vec.Vec.deref out) hK' ends
           (by omega)) ?_
@@ -510,7 +497,7 @@ theorem supplied_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.qu
         · rcases hcomp k ((hsupp k).mp hk).2 with hseen | ⟨id, hid, hpk⟩
           · exact absurd hseen hns
           · refine (hL2 k).mpr (Or.inr ⟨k, ?_, rfl, hc⟩)
-            obtain ⟨κ, hκ, hrel⟩ := forall₂_mem_left' hK hid
+            obtain ⟨κ, hκ, hrel⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hK hid
             rw [pathRep_fun hpk hrel.1]
             exact hκ
         · obtain ⟨p, hp, κ, hr, hpre⟩ := hk
@@ -757,8 +744,8 @@ walk when it is open, or a stop for the indices. -/
 theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
-    (hcells : heap.cells.val.length ≤ Usize.max / 8) {G : List eval.query.machine.GivenAt}
-    (hGl : G.length + 1 ≤ Usize.max / 8) (g : eval.query.machine.GivenAt)
+    (hcells : heap.cells.val.length ≤ heapRoom) {G : List eval.query.machine.GivenAt}
+    (hGl : G.length + 1 ≤ heapRoom) (g : eval.query.machine.GivenAt)
     (hg : GivenRep c W0.ctx.request.values.val heap ps (c.widening c.ann) g)
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
     {b : eval.query.graph.GraphBuilder} {met : eval.query.graph.Consulted}
@@ -846,7 +833,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
         rw [hpaths]
         exact trie_step hp harg hms hseen hcnt hL (suppliedOut_none hb hix hno)
       | Err s =>
-        simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact ⟨hr, p, rfl, hW⟩
   | some rv =>
     rw [hsv] at hsup
@@ -860,7 +847,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
     simp only [uncurry]
     cases r with
     | Err s =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
       exact ⟨hout, p1, rfl, hW1⟩
     | Ok u =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -883,7 +870,7 @@ theorem consults_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.q
           rw [hpaths]
           exact hts
         | Err s =>
-          simp only [uncurry, bind_ok, res_err, spec_ok]
+          simp only [uncurry, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
           exact ⟨hr, p1, rfl, hW1⟩
 
 /-! ## `given_rows` and the loop -/
@@ -893,8 +880,8 @@ for a place of the world, or a stop for the indices. -/
 theorem given_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
-    (hcells : heap.cells.val.length ≤ Usize.max / 8) {G : List eval.query.machine.GivenAt}
-    (hGl : G.length + 1 ≤ Usize.max / 8) (g : eval.query.machine.GivenAt)
+    (hcells : heap.cells.val.length ≤ heapRoom) {G : List eval.query.machine.GivenAt}
+    (hGl : G.length + 1 ≤ heapRoom) (g : eval.query.machine.GivenAt)
     (hg : GivenRep c W0.ctx.request.values.val heap ps (c.widening c.ann) g)
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
     {b : eval.query.graph.GraphBuilder} {met : eval.query.graph.Consulted}
@@ -948,8 +935,8 @@ that stand for places of the world, or a stop for the indices. -/
 theorem givens_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hkind : W0.kind = .Widening)
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.δ = δRust)
-    (hcells : heap.cells.val.length ≤ Usize.max / 8) (closed : eval.query.machine.Closed)
-    (hgl : closed.givens.val.length ≤ Usize.max / 8)
+    (hcells : heap.cells.val.length ≤ heapRoom) (closed : eval.query.machine.Closed)
+    (hgl : closed.givens.val.length ≤ heapRoom)
     (hgs : ∀ g ∈ closed.givens.val,
       GivenRep c W0.ctx.request.values.val heap ps (c.widening c.ann) g)
     (ends : eval.query.graph.Ends) {W : eval.query.world.World}
@@ -993,7 +980,7 @@ theorem givens_rows_spec {nodes : List ir.program.Node} {c : Ctx} {W0 : eval.que
         rw [hi2, htake]
         exact hr
       | Err s =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, res_err, spec_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hr
     · have hin' : ¬ i < alloc.vec.Vec.len closed.givens := by
         simpa using hin

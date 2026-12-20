@@ -25,7 +25,7 @@ data bins: bin list
 "#;
     let limits = lemma_engine::ResourceLimits {
         max_spec_dependency_depth: 1,
-        ..Default::default()
+        ..lemma_engine::ResourceLimits::representation()
     };
     let err = lemma_engine::compile_plan(
         "vault.lemma",
@@ -72,7 +72,7 @@ rule extended:
 "#;
     let limits = lemma_engine::ResourceLimits {
         max_spec_dependency_depth: 1,
-        ..Default::default()
+        ..lemma_engine::ResourceLimits::representation()
     };
     let err = lemma_engine::compile_plan(
         "vault.lemma",
@@ -116,10 +116,7 @@ fn bicycle_unit_cost_is_361_eur() {
         ("quantity", InputValue::Integer(32)),
         (
             "own_cost",
-            InputValue::Amount(
-                rust_decimal::Decimal::from_str_exact("0.25").unwrap(),
-                "eur".into(),
-            ),
+            InputValue::Amount("0.25".parse().unwrap(), "eur".into()),
         ),
     ]);
     let nipple = data([
@@ -318,24 +315,15 @@ rule price:
     );
     let internet = data([(
         "list_price",
-        InputValue::Amount(
-            rust_decimal::Decimal::from_str_exact("40.00").unwrap(),
-            "eur".into(),
-        ),
+        InputValue::Amount("40.00".parse().unwrap(), "eur".into()),
     )]);
     let tv_base = data([(
         "list_price",
-        InputValue::Amount(
-            rust_decimal::Decimal::from_str_exact("10.00").unwrap(),
-            "eur".into(),
-        ),
+        InputValue::Amount("10.00".parse().unwrap(), "eur".into()),
     )]);
     let extra = data([(
         "list_price",
-        InputValue::Amount(
-            rust_decimal::Decimal::from_str_exact("8.00").unwrap(),
-            "eur".into(),
-        ),
+        InputValue::Amount("8.00".parse().unwrap(), "eur".into()),
     )]);
     let tv = data([
         ("bundle_discount", InputValue::Percent(10.into())),
@@ -791,10 +779,7 @@ rule total:
         ("quantity", InputValue::Integer(32)),
         (
             "own_cost",
-            InputValue::Amount(
-                rust_decimal::Decimal::from_str_exact("0.25").unwrap(),
-                "eur".into(),
-            ),
+            InputValue::Amount("0.25".parse().unwrap(), "eur".into()),
         ),
     ]);
     let nipple = data([
@@ -1667,7 +1652,7 @@ fn parts_plan(source: &str) -> lemma_engine::runtime::ExecutionPlan {
             name: "part",
             instant: 0,
         },
-        &Default::default(),
+        &lemma_engine::ResourceLimits::representation(),
     )
     .unwrap_or_else(|error| panic!("cannot plan: {error}"))
 }

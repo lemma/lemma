@@ -517,10 +517,7 @@ rule n:
                     ("drink", InputValue::Text("espresso".into())),
                     (
                         "price",
-                        InputValue::Amount(
-                            rust_decimal::Decimal::from_str_exact("2.50").unwrap(),
-                            "eur".into(),
-                        ),
+                        InputValue::Amount("2.50".parse().unwrap(), "eur".into()),
                     ),
                 ])]),
             ),

@@ -16,12 +16,12 @@ macro "size_walk" : tactic => `(tactic| repeat' (post_step <;>
   (try dsimp only [uncurry] at *) <;>
   (try simp only [Adds, onErr_ok, onErr_err, onStop_ok, onStop_err, onOk_ok, onOk_err, onSome_some,
     onSome_none, stopOf_stop,
-    stopOf_need, vec_deref] at *) <;>
+    stopOf_need, Lemma.Proofs.deref_val] at *) <;>
   (try casesm* _ ∧ _, Grew _ _ _, Fit _ _ _ _ _ _ _)))
 
 /-- The arithmetic of what a world and a heap hold. -/
 macro "size_arith" : tactic => `(tactic|
-  ((try simp only [held, Full, vec_new, vec_deref, List.length_append, List.length_cons, List.length_nil] at *) <;>
+  ((try simp only [held, Full, vec_new, Lemma.Proofs.deref_val, List.length_append, List.length_cons, List.length_nil] at *) <;>
     first | omega | scalar_tac))
 
 /-- The sets of global reads that a world keeps are those of the world before. -/

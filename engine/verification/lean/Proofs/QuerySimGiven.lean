@@ -26,21 +26,6 @@ open Classical
 
 namespace QuerySimGiven
 
-/-- An outcome of a place read by a target place along which its value flows, whose outcomes the
-target place passes on, is covered there, and the target place may read it. -/
-theorem cov_pass {w : World} {π ρ : Place} {o : Outcome}
-    (hstep : ∀ o', MayOut w ρ o' → MayOut w π o') (hread : ∀ o', MayOut w ρ o' → MayRead' w π ρ)
-    (hf : Place.Flows π ρ) (h : Covered w ρ o) : Covered w π o ∧ MayRead' w π ρ := by
-  rcases h with ⟨o', ho', hr⟩ | ⟨hp, v, ts, rfl, hv, hel⟩ | ⟨hp, v, v', rfl, hm, hh⟩
-  · exact ⟨Or.inl ⟨o', hstep o' ho', hr⟩, hread o' ho'⟩
-  · obtain ⟨S, hS, hvio, hpres⟩ := MayBePresent.violation hp
-    have hrd := hread _ hvio
-    exact ⟨Covered.of_present_list ⟨_, hstep _ hvio, hpres⟩ hv
-      (fun t ht => ElemCov.pass hrd hf (hel t ht)), hrd⟩
-  · obtain ⟨S, hS, hvio, hpres⟩ := MayBePresent.violation hp
-    have hrd := hread _ hvio
-    exact ⟨Covered.of_hole ⟨_, hstep _ hvio, hpres⟩ (hstep _ hm) (hh.pass hrd hf), hrd⟩
-
 theorem single_reads {w : World} {ρ : Place} {o' : Outcome} (ho' : MayOut w ρ o') :
     ∀ r ∈ [ρ], ∀ o'', (fun _ => some o' : Memo) r = some o'' → MayOut w r o'' := by
   intro r hr o'' hm
@@ -90,12 +75,7 @@ end QuerySimGiven
 
 open QuerySimGiven
 
-theorem Covered.exists_mayOut {w : World} {π : Place} {o : Outcome} (h : Covered w π o) :
-    ∃ o', MayOut w π o' := by
-  rcases h with ⟨o', ho', -⟩ | ⟨⟨o', ho', -⟩, -⟩ | ⟨-, -, v', -, hm, -⟩
-  · exact ⟨o', ho'⟩
-  · exact ⟨o', ho'⟩
-  · exact ⟨_, hm⟩
+
 
 /-- The rule of a `given` of the source, followed into the target: the outcome is covered; every
 place it reads relates to a place that the target may read when the target may yet supply only keys
@@ -148,7 +128,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have hc := (ih ⟨Φ, e⟩ (by simp) o hM).2 ⟨Φ', e⟩ ⟨rfl, hΦ'⟩
       have hA : ∀ o', AStep w₂ (fun _ => some o') ⟨Φ₂, .given l fb⟩ [⟨Φ', e⟩] o' :=
         fun o' => AStep.step (Step.givenBound hb' (Forces.pending rfl)) hnel hcg
-      obtain ⟨hcov, hrd⟩ := cov_pass
+      obtain ⟨hcov, hrd⟩ := Lemma.Ir.QuerySimStepBasic.cov_pass
         (fun o' ho' => MayOut.step (hA o') (single_reads ho'))
         (fun o' ho' => MayRead'.step (hA o') (single_reads ho') (by simp))
         ⟨e, Φ', hb', rfl⟩ hc
@@ -247,7 +227,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
             (AStep.step (Step.givenSupplied hb₂ hD₂ hm hr₂' (.wrong hsh₂)) hnel hcg) (by simp),
             raise_orel _ _ _ _ id⟩
     · -- The target may yet supply the key.
-      have hS₂ : w₂.Supplies Φ₂ l := hW.supplies hag hb hΦ (Key.matches_self h0) ho₂
+      have hS₂ : w₂.Supplies Φ₂ l := hW.supplies hag hb hΦ (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) ho₂
       have hU : w₂.Unsettled Φ₂ l m.ty := Or.inl hS₂
       have hrd : (∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) →
           ∀ r ∈ rs, ∃ r', PRel w₂ r r' ∧ MayRead' w₂ ⟨Φ₂, .given l fb⟩ r' := by

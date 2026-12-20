@@ -38,7 +38,7 @@ theorem map_case {w : World} {M : Memo} {Φ Ψ : Frame} {l body : Expr} {v : Val
       simp only [List.getElem?_mapIdx, Option.map_eq_some_iff] at hx hy
       obtain ⟨t, ht, rfl⟩ := hx
       obtain ⟨t', ht', rfl⟩ := hy
-      exact .pending (.keep hΦ (forall₂_idx hts k t t' ht ht'))
+      exact .pending (.keep hΦ (Lemma.Ir.AbsStep.idx_of_f2 hts k t t' ht ht'))
     have hA := p5_step (w := w) (Step.map (M := memo1 ⟨Ψ, l⟩ (.val v')) (body := body)
       (memo1_self _ _) hv') hne rfl hch
     have hr := memo1_hr hm' [⟨Ψ, l⟩]
@@ -148,7 +148,7 @@ theorem product_single {w : World} {Φ Ψ : Frame} {l b : Expr} {v v' : Value} {
       rcases hr with rfl | rfl
       · rw [hML] at hx; cases hx; exact hm'
       · rw [hMp] at hx; cases hx; exact hm''
-    have hne : ¬ (⟨Ψ, .product l b⟩ : Place).IsElement := notElem (by intro k h; cases h)
+    have hne : ¬ (⟨Ψ, .product l b⟩ : Place).IsElement := Lemma.Ir.QueryDepthW.QueryTwo.not_element (by intro k h; cases h)
     have hpm : (⟨Ψ.extend (.product l b) t' 1, b⟩ : Place) ∈
         (⟨Ψ, l⟩ :: elementPlaces (.product l b) Ψ [t'] b) := by
       simp [elementPlaces]
@@ -165,7 +165,7 @@ theorem product_single {w : World} {Φ Ψ : Frame} {l b : Expr} {v v' : Value} {
     obtain ⟨S, hS, hmS, hpS⟩ := MayBePresent.violation hpp
     have hnv : ¬ [Outcome.violation S hS].all Outcome.IsVal = true := by
       simp [Outcome.IsVal]
-    obtain ⟨o₃, ho₃⟩ := combined_isSome' hnv
+    obtain ⟨o₃, ho₃⟩ := Lemma.Ir.combined_isSome hnv
     have hs : strict [Outcome.violation S hS] (productOut w.ctx Ψ) = some o₃ := by
       unfold strict
       simp only [hnv, ↓reduceIte, Bool.false_eq_true]
@@ -180,7 +180,7 @@ theorem product_single {w : World} {Φ Ψ : Frame} {l b : Expr} {v v' : Value} {
     obtain ⟨S, hS, hmS, hpS⟩ := MayBePresent.violation hpp
     have hnv : ¬ [Outcome.violation S hS].all Outcome.IsVal = true := by
       simp [Outcome.IsVal]
-    obtain ⟨o₃, ho₃⟩ := combined_isSome' hnv
+    obtain ⟨o₃, ho₃⟩ := Lemma.Ir.combined_isSome hnv
     have hs : strict [Outcome.violation S hS] (productOut w.ctx Ψ) = some o₃ := by
       unfold strict
       simp only [hnv, ↓reduceIte, Bool.false_eq_true]

@@ -2,6 +2,7 @@ module
 public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.P_InstanceAt
 public import Proofs.TypeSound.Infra
+public import Proofs.Common
 
 /-! The local soundness lemma for the forms that read: a member, a binder and a projection. -/
 
@@ -28,11 +29,6 @@ theorem ty_sub_callee (T : Ty) : Ty.Sub T T.callee := by
     | row d => exact Ty.Sub.list (Elem.Sub.row (Finset.mem_singleton_self d))
     | _ => exact Ty.Sub.refl _
   | keyed s ps => exact Ty.Sub.refl _
-
-theorem member_mem_label {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
-    m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 theorem soundFam_read (I : Infra) : SoundFam Fam.read := by
   intro c A Mi Φ Γ d e a T rs o hfam hyp hocc hP hstep

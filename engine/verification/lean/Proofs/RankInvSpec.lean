@@ -155,11 +155,6 @@ structure RankFamilies : Prop where
   keyed : RankFam Fam.keyed
   size : RankFam Fam.size
 
-/-- The places of the root instance are framed and ranked. -/
-def RootsRank : Prop :=
-  ∀ (c : Ctx) (A : Annotations) (π : Place), Setup c A → c.RootPlace π →
-    FramedR c A π
-
 /-- The places swept in a memo of framed and ranked places with ranked outcomes are framed and
 ranked. -/
 def SweptRank : Prop :=

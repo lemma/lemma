@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Steps
+public import Proofs.CommonRust
 
 /-! The lookup of a key in the request (`engine/src/core/eval/request.rs`) against `RequestRep` (package
 S2). -/
@@ -11,10 +12,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem given_segRep_functional {s : eval.heap.Seg} {g g' : Segment} (h : SegRep s g)
-    (h' : SegRep s g') : g = g' := by
-  cases s <;> cases g <;> cases g' <;> simp_all [SegRep, NatRep, WordRep]
 
 /-- A cell of the heap stands for one key. -/
 theorem given_pathRep_functional {heap : eval.heap.Heap} {i : Nat} {k : Key}

@@ -37,10 +37,10 @@ theorem elementwise_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.hea
     (hext : HeapExtends heap1 heap) (hpre : memo0.entries.val <+: memo.entries.val) :
     eval.steps_lists.step_elementwise ctx heap memo place body kind k =
       eval.steps_lists.step_elementwise ctx heap memo place body kind 0#usize := by
-  obtain ⟨hm0, hwf0, hprog⟩ := env_parts hE0
-  obtain ⟨hm, hwf, -⟩ := env_parts hE
+  obtain ⟨hm0, hwf0, hprog⟩ := Lemma.Link.Lists.stepEnv_parts hE0
+  obtain ⟨hm, hwf, -⟩ := Lemma.Link.Lists.stepEnv_parts hE
   unfold eval.steps_lists.step_elementwise at hrun
-  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := cursor_bind_ok hrun
+  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrun
   obtain ⟨hh0, hel⟩ := cursor_operand0 hE0 place.frame body.l Φ le hΦ hl _ hlo
   simp only at hh0
   subst hh0
@@ -52,7 +52,7 @@ theorem elementwise_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.hea
   | Pass p o => cursor_not_need hrest
   | Elements p v n =>
     obtain ⟨x, ts, hM0, hx0, hts, hn⟩ := hel p v n rfl
-    obtain ⟨⟨o, heap2⟩, hfm, hrest⟩ := cursor_bind_ok hrest
+    obtain ⟨⟨o, heap2⟩, hfm, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrest
     simp only [uncurry] at hrest
     cases o with
     | none => cursor_not_need hrest

@@ -167,12 +167,12 @@ theorem witness_present_top {c : Ctx} {ρ : Place} {r : ARep} {m : Mode} {o : Ou
     (ho : o ∈ witnesses c ρ r m) (hp : o.HasPresent) : ∃ p, r = .top p := by
   have parts : ∀ p : AParts, o ∈ partOuts p → False := fun p h => by
     obtain ⟨v, rfl, -⟩ := partOuts_cases h
-    exact val_notPresent v hp
+    exact Lemma.Ir.val_not_present v hp
   rcases r with p | r | ⟨f, p⟩
   · exact ⟨p, rfl⟩
   · have : o = .val r := by cases m <;> simpa [witnesses] using ho
     subst this
-    exact absurd hp (val_notPresent r)
+    exact absurd hp (Lemma.Ir.val_not_present r)
   · have hf : o ∈ partOuts p ∨ o = finalWitness c ρ := by
       cases m <;> cases f <;> simp_all [witnesses]
     rcases hf with h | rfl
@@ -195,7 +195,7 @@ theorem real_of_witness {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (c : 
   by_cases hp : o.HasPresent
   · obtain ⟨p, hpt⟩ := witness_present_top ho hp
     obtain ⟨x1, hx1, hp1⟩ := h.top.mp ⟨p, hpt⟩
-    refine ⟨o, Late.MayOut.free hx1 hp1 (fun v hv => absurd hv (present_noValue hp v)), WCov.same,
+    refine ⟨o, Late.MayOut.free hx1 hp1 (fun v hv => absurd hv (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp v)), WCov.same,
       fun _ => rfl⟩
   · by_cases hv : ∃ v, o = .val v
     · obtain ⟨v, rfl⟩ := hv
@@ -346,7 +346,7 @@ theorem exact_transfer {W S : Outcome → Prop} {a : ARep} (hW : Exact (Clo W) a
       lists := ?_
       listsLike := hW.listsLike
       topLists := hW.topLists
-      insts := fun j => (other _ (not_rigid_inst' j) (inst_not_listLike j)).trans (hW.insts j)
+      insts := fun j => (other _ (Lemma.Ir.Decide.inst_not_rigid j) (inst_not_listLike j)).trans (hW.insts j)
       other := fun v hr hl hi => (other v hr hl).trans (hW.other v hr hl hi)
       otherKind := hW.otherKind }
   · intro r hr
@@ -362,7 +362,7 @@ theorem exact_transfer {W S : Outcome → Prop} {a : ARep} (hW : Exact (Clo W) a
       subst he
       cases hc with
       | same => rfl
-      | present _ hp => exact absurd hp (val_notPresent r)
+      | present _ hp => exact absurd hp (Lemma.Ir.val_not_present r)
       | final _ _ hn _ => exact absurd rfl (hn r)
     · rintro rfl
       exact val_of_cov hws hnS (((clo_of_not hnW) _).mp ((hWo _).mpr rfl))
@@ -570,11 +570,6 @@ def _root_.Lemma.Ir.ARep.isNone : ARep → Bool
   | .plain false p => p.isEmpty
   | _ => false
 
-/-- The join of the reps of the member places that have an outcome, in order (`abstract_member`). -/
-def memberRep (eqv : Value → Value → Bool) (R : Place → ARec) : List Place → ARep → ARep
-  | [], acc => acc
-  | ρ :: ps, acc => memberRep eqv R ps (if (R ρ).rep.isNone then acc else ARep.join eqv acc (R ρ).rep)
-
 /-- An exact rep has no outcome exactly when it is `isNone`. -/
 theorem exact_isNone {S : Outcome → Prop} {a : ARep} (h : Exact S a) :
     a.isNone = true ↔ ∀ o, ¬ S o := by
@@ -645,28 +640,6 @@ theorem exact_empty : Exact (Clo (fun _ => False)) ARep.empty := by
       other := fun v _ _ _ => by simp [ARep.empty, ARep.parts, AParts.empty]
       otherKind := fun v hv => by simp [ARep.empty, ARep.parts, AParts.empty] at hv }
 
-/-- **The rep of `abstract_member`**: the join of the reps of the member places, in any order, is
-exact for the closure of the outcomes of the places. -/
-theorem memberRep_exact {eqv : Value → Value → Bool}
-    (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) {R : Place → ARec} :
-    ∀ (ps : List Place) (acc : ARep) (T : Outcome → Prop), (∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) →
-      Exact (Clo T) acc →
-      Exact (Clo (fun o => T o ∨ ∃ ρ ∈ ps, Late.MayOut w ρ o)) (memberRep eqv R ps acc)
-  | [], acc, T, _, h => exact_congr (clo_congr (fun o => by simp)) h
-  | ρ :: ps, acc, T, hA, h => by
-    have hρ := hA ρ List.mem_cons_self
-    have hstep : Exact (Clo (fun o => T o ∨ Late.MayOut w ρ o))
-        (if (R ρ).rep.isNone then acc else ARep.join eqv acc (R ρ).rep) := by
-      split
-      · rename_i hn
-        have hno := (exact_isNone (rep_exact hρ)).mp hn
-        exact exact_congr (clo_congr (fun o => by simp [hno o])) h
-      · exact join_exact_clo heqv h (exact_clo (rep_exact hρ))
-    refine exact_congr (clo_congr (fun o => ?_))
-      (memberRep_exact heqv ps _ _ (fun ρ' h' => hA ρ' (List.mem_cons_of_mem _ h')) hstep)
-    simp only [List.mem_cons, exists_eq_or_imp]
-    tauto
-
 /-- The reads of `AStep.member` at `π`: the operand and the member place, when the member place may
 have an outcome. -/
 def MemberRead (w : Late.World) (π ρ : Place) : Prop :=
@@ -689,18 +662,6 @@ theorem memberOut_iff {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : 
   · rintro ⟨ρ, hρ, ho⟩
     obtain ⟨j, D, m, hj, hD, hm, rfl⟩ := (hps ρ).mp hρ
     exact ⟨_, _, _, _, _, j, D, m, rfl, hj, hD, hm, ho⟩
-
-/-- **The rep of `abstract_member`** is exact for the outcomes of `AStep.member`. -/
-theorem member_exact {eqv : Value → Value → Bool}
-    (heqv : ∀ r s, r.Rigid → s.Rigid → (eqv r s = true ↔ r = s)) {R : Place → ARec} {Φ : Frame}
-    {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {ps : List Place}
-    (hps : ∀ ρ, ρ ∈ ps ↔ ∃ j D m, Late.MayOut w ⟨Φ, e⟩ (.val (.inst j)) ∧
-      w.ctx.prog.definitions[j.definition]? = some D ∧ D.member l = some m ∧ ρ = ⟨j.frame l, m.expr⟩)
-    (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ)) :
-    Exact (Clo (MemberOut w ⟨Φ, .project e l ds ty⟩)) (memberRep eqv R ps ARep.empty) := by
-  refine exact_congr (clo_congr (fun o => ?_)) (memberRep_exact heqv ps _ _ hA exact_empty)
-  rw [memberOut_iff hps]
-  simp
 
 /-- **The representation premises at a projection**: the join of the search and of `abstract_member`. -/
 theorem project_exact {A : Annotations} (H : TS.Hyp w A) {R : Place → ARec}

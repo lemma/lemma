@@ -276,17 +276,6 @@ theorem InstanceAt.noReads {c : Ctx} {M : Memo} {q : Key} {i : Instance} {rs : L
     · have := hf.reads h1
       simp [Outcome.sources] at this
 
-theorem InstancesAt.noReads {c : Ctx} {M : Memo} {ks : List Key} {js : List Instance}
-    {rs : List Place} {s : Source} (h : InstancesAt c M ks js rs) : ¬ M.Reads rs s := by
-  induction h with
-  | nil => exact Memo.Reads.nil
-  | cons hi _ ih =>
-    intro hr
-    rw [Memo.Reads.append] at hr
-    rcases hr with h1 | h1
-    · exact hi.noReads h1
-    · exact ih h1
-
 theorem PathRead.reads {c : Ctx} {M : Memo} {q : Key} {o : Outcome} {rs : List Place} {s : Source}
     (h : PathRead c M q o rs) (hr : M.Reads rs s) : s ∈ o.sources := by
   cases h with

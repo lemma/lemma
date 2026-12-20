@@ -137,7 +137,8 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       omega
     have hkey' : trail.key.val = c.prog.maxKey := by rw [htk.2.1]; exact hkey
     have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
-    refine spec_bind (place_room_spec henv hprep' trail.key hkey') ?_
+    refine spec_bind (place_room_spec henv hprep' trail.key hkey'
+      (hpp0 ▸ hHas ep0 (List.mem_of_getElem? hep0))) ?_
     intro r1 hpr
     cases r1 with
     | Err s =>
@@ -181,12 +182,12 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       have hnew : ∀ (i : Nat) (e : eval.outcome.Entry), memo.entries.val[i]? = some e →
           e.place ≠ p.place := by
         intro i e he hep
-        obtain ⟨x, hx, hex⟩ := forall₂_getElem?_left hm.1 he
+        obtain ⟨x, hx, hex⟩ := Lemma.Ir.forall₂_getElem? hm.1 he
         have hxp : x.place = p' := (placeRep_eq_iff hw hn hex.1 hprep').mp hep
         have hof := Memo.ofEntries_of_mem hA.ans.1 (List.mem_of_getElem? hx)
         rw [hxp, hnone] at hof
         cases hof
-      have hes64 : es.length ≤ Usize.max / 64 := hpr'.2.1
+      have hes64 : es.length ≤ stepRoom := hpr'.2.1
       step with Lemma.Bytes.push_slots_spec memo
         ({ place := p.place, outcome := o } : eval.outcome.Entry) hm.2.2 hnew
         (by rw [hmlen]; omega) as ⟨m', hv, hix, hsadd⟩
@@ -194,7 +195,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         stackInv_mono hsi1' hext1 (by rw [hv]; exact List.prefix_append _ _) hx
       have hentry : EntryRep ctx.program.exprs.nodes.val heap1
           ({ place := p.place, outcome := o } : eval.outcome.Entry) ⟨p', o', rs'⟩ :=
-        ⟨placeMono hext1 hprep', hout⟩
+        ⟨Lemma.Link.HeapSpec.heapExtends_place hext1 hprep', hout⟩
       have hA2 := Abs.done hE hA hsd
       have hmemo := memoRep_snoc hm1 hentry hv hix hA2.ans
       have hcost := valid.done (es ++ [(⟨p', o', rs'⟩ : Entry)]) hA2.ans
@@ -260,7 +261,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         not_false_eq_true, massert_True, bind_ok]
       have hsi1h : StackInv named ctx c heap1 memo np (model.view raw1) ps' E.length :=
         stackInv_mono hsi1' hext1 (List.prefix_refl _) hx
-      have hsp := same_place_spec hn hwf1 (placeMono hext1 hprep') hq
+      have hsp := same_place_spec hn hwf1 (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep') hq
       step with hsp as ⟨b3, hb3⟩
       have hb3f : b3 = false := by
         cases b3 with
@@ -302,7 +303,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       refine ⟨active3, ⟨es, πq :: p' :: ps', j :: i0 :: is', hext01, hgrow2,
         stepEnv_extend henv hext1 hwf1 hm1 hA.ans hcs1 henv.doubled, hA',
         stackInv_push2 (p := { p with cursor := k' }) (q := { place := q, cursor := 0#usize })
-          hsi1h (placeMono hext1 hprep') hcurk hq (named.cursor_start _ _ _ _ _ _) hs2 hs3ok hs3,
+          hsi1h (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep') hcurk hq (named.cursor_start _ _ _ _ _ _) hs2 hs3ok hs3,
         keptOk_mono hext1 hkept, htk1, hinv1⟩, ?_⟩
       unfold RunMeasure
       simp only []

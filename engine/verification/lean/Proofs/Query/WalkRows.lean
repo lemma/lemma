@@ -78,7 +78,7 @@ theorem rows_read_spec (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.val 
     · exact hrest fun n h => by rw [hnone] at h; cases h
     · dsimp only
       obtain ⟨cv, hcv, hrows⟩ := reqVal_cell hy
-      rw [gv_index_ok hcv, bind_ok]
+      rw [Lemma.Link.HeapSpec.vec_index_ok hcv, bind_ok]
       cases cv with
       | Rows n =>
         simp only [spec_ok]
@@ -259,14 +259,14 @@ theorem forced_ready_spec {t : Usize} {x : Value} (ht : ThunkRep nodes heap t.va
 
 /-- **`World::rows_of_element`** of a ready element `x`: its instance, when it is at a row of the
 key, with the list. -/
-theorem rows_of_element_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max / 8 + 1)
+theorem rows_of_element_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom + 1)
     {s : eval.query.world.Reached} {S0 : Place → Prop} (hs : PlacesOf ps s.reads S0)
     {lid key : Usize} {K : Key} (hK : PathRep heap key.val K) (k : Option Usize) {ρ : Place}
     (hlid : ps[lid.val]? = some ρ) {x : Value} {fs : Slice (Usize × Option eval.outcome.Place)}
     (h1 : fs.val.length ≤ 1) (h2 : ∀ y ∈ fs.val, y.2 = none)
     (h3 : ∀ y ∈ fs.val, ∃ J, x = .inst J ∧ InstanceRep nodes heap y.1.val J)
     (h4 : ∀ J, x = .inst J → ∃ y ∈ fs.val, InstanceRep nodes heap y.1.val J)
-    {out : alloc.vec.Vec eval.query.world.Reached} (hout : out.val.length ≤ Usize.max / 8)
+    {out : alloc.vec.Vec eval.query.world.Reached} (hout : out.val.length ≤ heapRoom)
     {C : Instance → Place → Prop} (hk : Kids nodes heap ps S0 C out.val) :
     eval.query.world.World.rows_of_element W heap s { lid, key, k } fs out ⦃ r =>
       ∃ out', r = (.Ok (), W, heap, out') ∧ Kids nodes heap ps S0 (fun J σ => C J σ ∨
@@ -373,7 +373,7 @@ theorem rows_of_element_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usi
 
 /-- The loop of `row_children` over the elements `els` of the list, all ready: an entry for every
 instance among them at a row of the key. -/
-theorem row_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max / 8 + 1)
+theorem row_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom + 1)
     {i : Usize} {is : eval.query.table.IdSet} {S0 : Place → Prop} (hs : PlacesOf ps is S0)
     {lid key : Usize} {K : Key} (hK : PathRep heap key.val K) (k : Option Usize) {ρ : Place}
     (hlid : ps[lid.val]? = some ρ) {r : eval.query.table.Record} {els : List Thunk}
@@ -383,7 +383,7 @@ theorem row_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max 
       0#usize ⦃ q => q.2.1 = W ∧ q.2.2 = heap ∧ match q.1 with
         | .Ok out => Kids nodes heap ps S0 (fun J σ => Thunk.ready (.inst J) ∈ els ∧
             (∃ y, J.path = K ++ [.position y] ∧ ∀ z, k.map (·.val) = some z → y = z) ∧ σ = ρ)
-            out.val ∧ out.val.length ≤ Usize.max / 8 + 1
+            out.val ∧ out.val.length ≤ heapRoom + 1
         | .Err h => h = .Stop .Index ⦄ := by
   have hlen : r.elems.items.val.length = els.length := by
     rw [← hels.length_eq, List.length_map]
@@ -396,7 +396,7 @@ theorem row_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max 
     (inv := fun q => q.1 = W ∧ q.2.1 = heap ∧ q.2.2.2.1 = none ∧ q.2.2.2.2.val ≤ els.length ∧
       Kids nodes heap ps S0 (fun J σ => Thunk.ready (.inst J) ∈ els.take q.2.2.2.2.val ∧
         (∃ y, J.path = K ++ [.position y] ∧ ∀ z, k.map (·.val) = some z → y = z) ∧ σ = ρ)
-        q.2.2.1.val ∧ q.2.2.1.val.length ≤ Usize.max / 8 + 1)
+        q.2.2.1.val ∧ q.2.2.1.val.length ≤ heapRoom + 1)
   · rintro ⟨W1, heap1, out, need, i1⟩ ⟨hW1, hh1, hn1, hi1, hk, hol⟩
     dsimp only at hW1 hh1 hn1 hi1 hk hol ⊢
     subst hW1 hh1 hn1
@@ -414,11 +414,11 @@ theorem row_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ Usize.max 
         exact ⟨trivial, trivial, hr0⟩
       | Ok _ =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      have hout : out.val.length ≤ Usize.max / 8 := by simpa using hr0
+      have hout : out.val.length ≤ heapRoom := by simpa using hr0
       have hj : r.elems.items.val[i1.val]? = some r.elems.items.val[i1.val] :=
         List.getElem?_eq_getElem hlt'
       rw [HeapSpec.vec_index_ok hj, bind_ok]
-      obtain ⟨t, ht, htr⟩ := Lists.forall₂_getElem?_left hels
+      obtain ⟨t, ht, htr⟩ := Lemma.Ir.forall₂_getElem? hels
         (show (r.elems.items.val.map (·.val))[i1.val]? = some r.elems.items.val[i1.val].val by
           rw [List.getElem?_map, hj]; rfl)
       obtain ⟨x, rfl⟩ := hrd t (List.mem_of_getElem? ht)
@@ -469,7 +469,7 @@ theorem row_children_spec (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.v
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' => Grew nodes heap r.2.2 3 ∧
         SameWalks W r.2.1 ∧
         Kids nodes r.2.2 ps' S0 (RowChild (c.widening c.ann) P I ln (k.map (·.val))) t.val ∧
-        t.val.length ≤ Usize.max / 8 + 1 ⦄ := by
+        t.val.length ≤ heapRoom + 1 ⦄ := by
   have hI := Machine.gvInternAt_of A.exprs
   unfold eval.query.world.World.row_children
   refine spec_bind (rows_place_spec hS A (hfit.mono (by omega)) hs hl) ?_
@@ -563,7 +563,7 @@ theorem row_children_spec (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.v
       cases hm'
       refine ⟨?_, ⟨y, by simpa using h2, h3⟩, h4⟩
       rcases hrec.2.1.readyCovered (fun h => h) _ ((Late.elemFrom_whole _).mpr h1) with h | ⟨t, ht, hf⟩
-      · exact (TS.rigid_not_inst h J rfl).elim
+      · exact (Lemma.Ir.Value.Rigid.ne_inst h J rfl).elim
       · obtain ⟨x, rfl⟩ := hgiven t ((Late.elemFrom_whole _).mp ((hrec.2.1.elems t).mpr (Or.inl ht)))
         cases hf
         exact ht

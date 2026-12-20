@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.StepKeyedKeyRead
+public import Proofs.CommonRust
 
 /-! `key_read` and `element_read` of `engine/src/core/eval/steps_lists.rs` against `keyScanI`
 and `elemScan`. -/
@@ -38,14 +39,6 @@ theorem elemScan_of_forces {c : Ctx} {M : Memo} {t : Thunk} {rt : List Place} {o
 
 theorem KScan.prepend_nil (S : KScan) : S.prepend [] [] = S := by
   cases S <;> simp [KScan.prepend]
-
-/-- The key of a definition of a program that the Rust holds has fewer than `nameLimit` parts
-(`Program.Counted`). -/
-theorem key_len_lt_nameLimit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
-    {d : Nat} {D : Definition} (hD : c.prog.definitions[d]? = some D) :
-    D.key.length < nameLimit :=
-  (hE.2.2.1.1.2.1.2.2.2.1 D (List.mem_of_getElem? hD)).2.1
 
 /-- The members of the key of an instance. -/
 theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -106,7 +99,7 @@ theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Hea
     simp only [Std.bind_ok]
     have hlen : (spanOf heap.ids.val sp).length = sp.len.val := HeapSpec.spanOf_length hsp
     have hlt : k.val < s1.val.length := by rw [hs1v]; omega
-    rw [slice_index_ok s1 k _ (List.getElem?_eq_getElem hlt)]
+    rw [Lemma.Link.typ_slice_index s1 k _ (List.getElem?_eq_getElem hlt)]
     simp only [Std.bind_ok, spec_ok]
     refine Or.inl ⟨_, rfl, ?_⟩
     have := (List.forall₂_iff_get.mp ht).2 k.val (by simp only [spanIds, List.length_map]; omega)
@@ -124,7 +117,7 @@ theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Hea
     have hl := rowsRep_length _ rl hr
     have hk' : k.val < rl.length := by simpa using hk
     have hlt : k.val < rows.val.length := by rw [hrowsv]; omega
-    rw [slice_index_ok rows k _ (List.getElem?_eq_getElem hlt)]
+    rw [Lemma.Link.typ_slice_index rows k _ (List.getElem?_eq_getElem hlt)]
     simp only [Std.bind_ok, spec_ok]
     obtain ⟨I, ks, hrl, hI⟩ := rowsRep_get _ rl hr k.val rows.val[k.val]
       (by rw [← List.getElem?_eq_getElem hlt, hrowsv])
@@ -135,26 +128,6 @@ theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Hea
     have h2 := Option.some.inj this
     simp only [List.getElem_map]
     rw [← h2]
-
-theorem forces_len_le' {M : Memo} {T : Ir.Thunk} {rt : List Place} {o : Outcome}
-    (h : Forces M T rt o) : rt.length ≤ 1 := by
-  cases h <;> simp
-
-theorem kd_forall₂_mem_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') {a : α} (ha : a ∈ l) : ∃ b ∈ l', R a b := by
-  induction h with
-  | nil => cases ha
-  | cons hh _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha'
-    · exact ⟨_, List.mem_cons_self, hh⟩
-    · obtain ⟨x, hx, hxr⟩ := ih ha'
-      exact ⟨x, List.mem_cons_of_mem _ hx, hxr⟩
-
-theorem kd_frameRep_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat} {Φ : Frame}
-    (h : FrameRep nodes heap i Φ) : i < heap.cells.val.length := by
-  cases h with
-  | root hc _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
-  | cons hc _ _ _ _ _ _ => exact (List.getElem?_eq_some_iff.mp hc).1
 
 /-- The places of the key of an instance that are in a heap are at most its cells: the frames of the
 members of a key are distinct (`Program.KeyOk`), and a cell is one frame (`frameFun`). -/
@@ -201,12 +174,12 @@ theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         refine ⟨List.nodup_cons.mpr ⟨fun hm => hpf.1 ?_, ihn⟩, fun i hi => ?_⟩
         · obtain ⟨p', hp', he⟩ := List.mem_map.mp hm
           rename_i hrest
-          obtain ⟨π', hπ', hr'⟩ := kd_forall₂_mem_left hrest hp'
+          obtain ⟨π', hπ', hr'⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hrest hp'
           rw [he] at hr'
           rw [frameFun hp _ hr']
           exact List.mem_map_of_mem hπ'
         · rcases List.mem_cons.mp hi with rfl | hi'
-          · exact kd_frameRep_lt hp
+          · exact Lemma.Link.FrameRep.lt hp
           · exact ihl i hi'
     have hsub := (hcells.1.subperm (l₂ := List.range h'.cells.val.length)
       (fun i hi => List.mem_range.mpr (hcells.2 i hi))).length_le
@@ -304,7 +277,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
             | val hv => exact hv
           have hrs1 : rs.val.length ≤ 1 := by
             have h1 := hdr.1.length_eq
-            have h2 := forces_len_le' hfor
+            have h2 := Lemma.Ir.Forces.length_le hfor
             omega
           by_cases hinst : ∃ j, xv = .inst j
           · obtain ⟨j, rfl⟩ := hinst

@@ -41,8 +41,8 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
       model.Ext named named' ∧ model.Inv ctx c heap1 (Memo.ofEntries es) named' ∧
       match r with
-      | .Err s => s = .Index ∧ (Usize.max / 64 < e.reads.length + suppliedCost c e.place ∨
-          (Usize.max / 8 < heap1.cells.val.length ∧
+      | .Err s => s = .Index ∧ (stepRoom < e.reads.length + suppliedCost c e.place ∨
+          (heapRoom < heap1.cells.val.length ∧
             heap1.cells.val.length + model.size named ≤
               heap.cells.val.length + model.size named'))
       | .Ok (.Done rs _) =>
@@ -52,7 +52,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
       | .Ok (.Need _ _) => False := by
   have hA : IsAnswer c es := henv.2.2.2.2.2.2.1
   have he : e ∈ es := List.mem_of_getElem? hk
-  have hstep := step_of_answer hA hk
+  have hstep := Lemma.Ir.step_full hA hk
   have hfits : ∀ q, e.place.expr = .number q → Fits q := fun q hq => hNum e he q hq
   have hhas : c.prog.HasExpr e.place.expr ∨ ∃ m u, e.place.expr = .sizeOf m u := hHas e he
   have hans : StepSide c (Memo.ofEntries es) e.place :=
@@ -67,7 +67,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
   match r, hpost with
   | .Err s, hpost => exact ⟨hpost.1, hpost.2.2.imp_right fun h => ⟨h, hpost.2.1⟩⟩
   | .Ok (.Done rs o), ⟨rs', o', _, hreads, hsd, hcells⟩ =>
-    obtain ⟨hrs, ho⟩ := Step.det (Memo.Agree.refl _) hsd hstep
+    obtain ⟨hrs, ho⟩ := Step.det (Lemma.Ir.Memo.Agree.refl' _) hsd hstep
     subst hrs ho
     refine ⟨hreads rfl, ?_⟩
     unfold explCost
@@ -84,8 +84,8 @@ theorem memo_index_unique {c : Ctx} {nodes : List ir.program.Node} {heap : eval.
     (hm : MemoRep c nodes heap m es) (hnd : (es.map (·.place)).Nodup) {a b : Nat}
     {x y : eval.outcome.Entry} (ha : m.entries.val[a]? = some x) (hb : m.entries.val[b]? = some y)
     (h : x.place = y.place) : a = b := by
-  obtain ⟨x', hx', hxr⟩ := forall₂_getElem?_left hm.1 ha
-  obtain ⟨y', hy', hyr⟩ := forall₂_getElem?_left hm.1 hb
+  obtain ⟨x', hx', hxr⟩ := Lemma.Ir.forall₂_getElem? hm.1 ha
+  obtain ⟨y', hy', hyr⟩ := Lemma.Ir.forall₂_getElem? hm.1 hb
   exact index_eq_of_place hnd hx' hy' ((placeRep_eq_iff hw hn hxr.1 hyr.1).mp h)
 
 /-- The costs of the entries at distinct indices are at most those of all entries. -/

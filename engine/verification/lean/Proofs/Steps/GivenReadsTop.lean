@@ -19,7 +19,7 @@ theorem gvr_top_rows {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} 
     (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l T)
     (hd : NatRep definition dd) (hn : WordRep n nl)
-    {reads : Nat} (hc32 : nl ≤ Usize.max / 64)
+    {reads : Nat} (hc32 : nl ≤ stepRoom)
     (hroom : ReadRoom heap (topCells (.rows nl)))
     (hD : ReadsSup c (Memo.ofEntries es) Φ I l T T (.rows nl) []
       (.val (.list ((List.range nl).map fun j =>
@@ -109,7 +109,7 @@ theorem gvr_list_known {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     (hkn : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.list E) (.list xs)) known (.list xs))
     (hns : List.Forall₂ (KnownReads heap known) (ReqVal.list xs).pathsRead ns)
-    (hnsum : ns.sum ≤ Usize.max / 16) :
+    (hnsum : ns.sum ≤ pathsRoom) :
     ∃ bs, SeqKnown ctx heap c es I l E known bs xs ∧ bs.sum = ns.sum + ns.length := by
   obtain ⟨nsl, hall, hsum⟩ := gvr_paths_split (show List.Forall₂ _ (xs.flatMap itemPaths) ns from hns)
   refine ⟨nsl.map fun n => n.sum + n.length, ?_, hsum⟩
@@ -143,9 +143,9 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     hnsum hroom hcs
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have hElem := helper_readsElem_proof hRaise hShapeLeaf hShapeElem hAmount hPrim hRU
-  obtain ⟨rvR, hget⟩ := gvr_reqval_get hrv
+  obtain ⟨rvR, hget⟩ := Lemma.Machine.reqValRep_node hrv
   unfold eval.given.reads_top
-  rw [gv_index_ok hget]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hget]
   simp only [bind_ok]
   obtain ⟨bsh, hb, hiff⟩ := hShapeTop ctx heap c memo es known _ s id rvR Φ I l T rv hE hMem hS hget
     hrv hnm hkn
@@ -190,7 +190,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             have hself := hstep (.list xs) .refl
             obtain ⟨bs, hK, hbsum⟩ := gvr_list_known (ctx := ctx) (es := es) hshape0 hstep hnm hkn
               hns hnsum
-            have hnl : ns.length ≤ Usize.max / 64 := by
+            have hnl : ns.length ≤ stepRoom := by
               rw [← hns.length_eq]
               exact (gvr_paths_length xs).trans_le hself.2
             have hbs : bs.sum ≤ Usize.max := by omega
@@ -212,7 +212,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
               have hset : SetRep ds {dd} := hel
               obtain ⟨u, hu, hud⟩ := gvr_set_single hset
               have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) ds
-                  0#usize = ok u := gv_index_ok (by simp [hu])
+                  0#usize = ok u := Lemma.Link.HeapSpec.vec_index_ok (by simp [hu])
               rw [hidx]
               simp only [bind_ok]
               have hlt : dd < nameLimit := by

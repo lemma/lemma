@@ -4,6 +4,7 @@ public import Proofs.Steps.StepLookupBase
 public import Proofs.Steps.StepLookupDistinct
 public import Proofs.Steps.StepRaise
 public import Proofs.Steps.PureOutcomes
+public import Proofs.CommonRust
 
 /-! The rule of `lookup` (`step_lookup` of `engine/src/core/eval/steps_lists.rs`): `StepRefines.lookup`. The
 table that it looks in is an outcome of an answer, which `index` made (`AnswerKeyedDistinct`). -/
@@ -19,7 +20,7 @@ open Lemma.Ir
 /-- The keys of a `lookup` of the program are fewer than `partRoom` (`Program.Counted`). -/
 theorem lookup_arity {c : Ctx} (hr : StepInput c) {t : Expr} {ks : List Expr}
     (hH : c.prog.HasExpr (.lookup t ks)) : ks.length < partRoom := by
-  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
+  have h1 := hr.2.2.2.2.1 _ hH
   simp only [Expr.parts, List.length_cons] at h1
   omega
 
@@ -32,32 +33,10 @@ theorem step_eq_lookup {t : Usize} {ks : alloc.vec.Vec Usize}
     eval.steps.step ctx heap memo place cursor =
       eval.steps_lists.step_lookup ctx heap memo place t (alloc.vec.Vec.deref ks) := by
   unfold eval.steps.step eval.steps.step_with_reads
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
   unfold eval.steps_lists.step_list_operator
-  rw [vec_index_ok _ _ _ hn]
-  simp only [Std.bind_ok]
-
-theorem step_eq_unique {l : Usize}
-    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Unique l)) :
-    eval.steps.step ctx heap memo place cursor =
-      eval.steps_lists.step_keyed ctx heap memo place l false cursor := by
-  unfold eval.steps.step eval.steps.step_with_reads
-  rw [vec_index_ok _ _ _ hn]
-  simp only [Std.bind_ok]
-  unfold eval.steps_lists.step_list_operator
-  rw [vec_index_ok _ _ _ hn]
-  simp only [Std.bind_ok]
-
-theorem step_eq_index {l : Usize}
-    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Index l)) :
-    eval.steps.step ctx heap memo place cursor =
-      eval.steps_lists.step_keyed ctx heap memo place l true cursor := by
-  unfold eval.steps.step eval.steps.step_with_reads
-  rw [vec_index_ok _ _ _ hn]
-  simp only [Std.bind_ok]
-  unfold eval.steps_lists.step_list_operator
-  rw [vec_index_ok _ _ _ hn]
+  rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
   simp only [Std.bind_ok]
 
 end dispatch
@@ -127,27 +106,12 @@ theorem lookup_distinct {es : List Entry}
         obtain ⟨rfl, -⟩ := hx
         exact hD rows hm
 
-theorem lk_mapM_value_length : ∀ {os : List Outcome} {xs : List Value},
-    os.mapM Outcome.value? = some xs → xs.length = os.length
-  | [], xs, h => by simp at h; subst h; rfl
-  | o :: os, xs, h => by
-    cases o with
-    | val v =>
-      simp only [List.mapM_cons, Outcome.value?] at h
-      cases hh : os.mapM Outcome.value? with
-      | none => simp [hh] at h
-      | some ys =>
-        simp [hh] at h
-        subst h
-        simp [lk_mapM_value_length hh]
-    | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
-
 /-- The values that `lookup` reads: the table and one for each key. -/
 theorem lk_values_length {M : Memo} {Φ : Frame} {xt : Expr} {xks : List Expr}
     {os : List Outcome} {xs : List Value} (hxk : xks.length < partRoom)
     (hg : Gets M (lookupPlaces Φ xt xks) os) (hxs : os.mapM Outcome.value? = some xs) :
-    xs.length ≤ Usize.max / 8 := by
-  rw [lk_mapM_value_length hxs, s1_gets_length hg]
+    xs.length ≤ heapRoom := by
+  rw [Lemma.Link.s1_mapM_value_length hxs, Lemma.Ir.Gets.length_eq hg]
   simp only [lookupPlaces, List.length_map, List.length_cons]
   have := partRoom_eq
   omega
@@ -214,7 +178,7 @@ theorem step_lookup_char (hG : Helper.gather)
       have hS : heap = heapS := (s1_strict_values_heap hsr).symm
       subst hS
       obtain ⟨xs, hxs, hvs⟩ := hspec
-      have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values' hxs _
+      have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values hxs _
       have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
         rw [ValuesRep, deref_val]; exact hvs
       have hD := lookup_distinct hD (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
@@ -242,7 +206,7 @@ theorem step_lookup_char (hG : Helper.gather)
           exact ⟨placesMono hg.1 hreads, hrep⟩
     | Violation o =>
       obtain ⟨hnall, hor⟩ := hspec
-      have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed' hnall _
+      have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed hnall _
       dsimp only
       refine (spec_ok _).mpr ⟨hgS.toExt', hgS.2.2.2 hsm, ?_⟩
       cases hnd : Outcome.combined os' with
@@ -296,7 +260,7 @@ theorem step_lookup_fail (hG : Helper.gather)
     have hS : heap = heapS := (s1_strict_values_heap hsr).symm
     subst hS
     obtain ⟨xs, hxs, hvs⟩ := hspec
-    have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values' hxs _
+    have hval : strict os' (lookupOut c Φ) = lookupOut c Φ xs := strict_values hxs _
     have hvr : ValuesRep ctx.program.exprs.nodes.val heap (alloc.vec.Vec.deref vs) xs := by
       rw [ValuesRep, deref_val]; exact hvs
     have hD := lookup_distinct hD (rest := (xks.map fun e => ⟨Φ, e⟩)) hgets hxs
@@ -315,7 +279,7 @@ theorem step_lookup_fail (hG : Helper.gather)
       | some o'' => rw [hval, hap] at hnone; cases hnone
   | Violation o =>
     obtain ⟨hnall, hor⟩ := hspec
-    have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed' hnall _
+    have hval : strict os' (lookupOut c Φ) = Outcome.combined os' := strict_needed hnall _
     rw [hval] at hnone
     rw [hnone] at hor
     exact hor.elim
@@ -325,7 +289,7 @@ theorem lookup_keys_small {c : Ctx} (hr : StepInput c) {xt : Expr} {xks : List E
     (hH : c.prog.HasExpr (.lookup xt xks)) {nodes : List ir.program.Node}
     {ks : alloc.vec.Vec Usize}
     (hks : List.Forall₂ (ExprRep nodes) (ks.val.map (·.val)) xks) : ks.val.length < Usize.max := by
-  have h1 := hr.1.2.1.2.2.2.2.2.2.2.1 _ hH
+  have h1 := hr.2.2.2.2.1 _ hH
   simp only [Expr.parts, List.length_cons] at h1
   have h2 : ks.val.length = xks.length := by simpa using hks.length_eq
   have word := partRoom_eq
@@ -396,7 +360,7 @@ theorem stepAt_lookup : StepRefines.lookup := by
           obtain ⟨pre, post, h1, h2, h3⟩ := hn' πq hπq
           exfalso
           have : πq ∈ lookupPlaces Φ xt xks := by rw [h1]; simp
-          exact gets_defd' hgets πq this h2
+          exact Lemma.Ir.Gets.in_memo hgets πq this h2
     · rintro ⟨M', rs', o', hext, hstep⟩
       obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
       exact ⟨s0, h0, hr0⟩
@@ -413,15 +377,15 @@ theorem stepAt_lookup : StepRefines.lookup := by
     · rintro ⟨rs, o, hstep⟩
       cases hstep with
       | lookup hgets' hstr =>
-        have := gets_det_ext' (Memo.agree_self _) hgets hgets'
+        have := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets hgets'
         subst this
         rw [hnone] at hstr; cases hstr
     · rintro ⟨M', rs', o', hext, hstep⟩
       exfalso
       cases hstep with
       | lookup hgets' hstr =>
-        have h1 := gets_of_ext' hext hgets' (gets_defd' hgets)
-        have h2 := gets_det_ext' (Memo.agree_self _) hgets h1
+        have h1 := lb_gets_of_ext hext hgets' (Lemma.Ir.Gets.in_memo hgets)
+        have h2 := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets h1
         subst h2
         rw [hnone] at hstr; cases hstr
 

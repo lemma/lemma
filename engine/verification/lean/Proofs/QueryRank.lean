@@ -101,7 +101,7 @@ theorem read_below {κ π : Place} {e : Expr} {Ψ : Frame} (hg : GoodP w A κ)
 
 theorem elemR_list {π : Place} {v : Value} {ts : List Thunk} {t : Thunk}
     (hm : RKOut w A π (.val v)) (hv : v.asList? = some ts) (ht : t ∈ ts) : RKEl w A π t :=
-  fun hg => RKI.goodV_elems (hm hg v rfl) hv t ht
+  fun hg => Lemma.Ir.QueryDepthW.Rank.RKB.asList_good (hm hg v rfl) hv t ht
 
 theorem elemR_map (H : TS.Hyp w A) {Φ : Frame} {l b : Expr} :
     RKEl w A ⟨Φ, .map l b⟩ (.pending b (Φ.extend (.map l b) (.pending l Φ) 0)) := by

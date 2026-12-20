@@ -53,17 +53,17 @@ theorem exact_inst (j : Instance) :
     Exact (Clo (fun o => o = .val (.inst j))) (.plain false ⟨[], [j], []⟩) := by
   have hno : ¬ Spread (fun o : Outcome => o = .val (.inst j)) := by
     rintro (⟨o, rfl, hp⟩ | ⟨o₁, o₂, rfl, rfl, hne⟩)
-    · exact RecordJoin.val_not_present _ hp
+    · exact Lemma.Ir.val_not_present _ hp
     · exact hne.1 rfl
   refine exact_congr (fun o => (clo_of_not hno o).symm) ?_
   exact
-    { top := ⟨fun ⟨_, h⟩ => (by cases h), fun ⟨o, ho, hp⟩ => by subst ho; exact (RecordJoin.val_not_present _ hp).elim⟩
+    { top := ⟨fun ⟨_, h⟩ => (by cases h), fun ⟨o, ho, hp⟩ => by subst ho; exact (Lemma.Ir.val_not_present _ hp).elim⟩
       single := fun r hr => by cases hr
       plain := fun f p hp => by
         cases hp
         refine ⟨fun v hv h => ?_, ⟨fun ⟨o, ho, hn⟩ => by subst ho; exact (hn _ rfl).elim, fun h => by cases h⟩⟩
         cases h
-        exact TS.rigid_not_inst hv j rfl
+        exact Lemma.Ir.Value.Rigid.ne_inst hv j rfl
       lists := fun f p hp v hl => by
         cases hp
         simp only [List.not_mem_nil, iff_false]
@@ -87,11 +87,11 @@ theorem exact_list (ts : List Thunk) :
   have hl : (Value.list ts).IsListLike := ⟨ts, rfl⟩
   have hno : ¬ Spread (fun o : Outcome => o = .val (.list ts)) := by
     rintro (⟨o, rfl, hp⟩ | ⟨o₁, o₂, rfl, rfl, hne⟩)
-    · exact RecordJoin.val_not_present _ hp
+    · exact Lemma.Ir.val_not_present _ hp
     · exact hne.1 rfl
   refine exact_congr (fun o => (clo_of_not hno o).symm) ?_
   exact
-    { top := ⟨fun ⟨_, h⟩ => (by cases h), fun ⟨o, ho, hp⟩ => by subst ho; exact (RecordJoin.val_not_present _ hp).elim⟩
+    { top := ⟨fun ⟨_, h⟩ => (by cases h), fun ⟨o, ho, hp⟩ => by subst ho; exact (Lemma.Ir.val_not_present _ hp).elim⟩
       single := fun r hr => by cases hr
       plain := fun f p hp => by
         cases hp
@@ -119,11 +119,11 @@ theorem solo_witness {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {v : Val
     (hu : ∀ x, Late.MayOut w ρ x → x = .val v) (c : Ctx) (m : Mode) :
     .val v ∈ witnesses c ρ a.rep m ∧ ∀ x ∈ witnesses c ρ a.rep m, x = .val v := by
   have hnt : ¬ Late.MayBePresent w ρ := fun ⟨o, hm, hp⟩ => by
-    rw [hu o hm] at hp; exact RecordJoin.val_not_present _ hp
+    rw [hu o hm] at hp; exact Lemma.Ir.val_not_present _ hp
   have hr : ¬ v.Rigid := by
     intro hr
     rcases hv with ⟨j, rfl⟩ | hl
-    · exact TS.rigid_not_inst hr j rfl
+    · exact Lemma.Ir.Value.Rigid.ne_inst hr j rfl
     · exact rigid_not_listLike hr hl
   obtain ⟨p, hp⟩ : ∃ p, a.rep = .plain false p := by
     rcases hrep : a.rep with p | r | ⟨f, p⟩
@@ -202,7 +202,7 @@ theorem met_solo (W : QWorld w A) {e : Entry} (hm : Met w.ctx e) :
     subst he
     have hfix : ∀ x, Late.MayOut w ⟨Φ, .given l fb⟩ x → x = o := fun x hx => by
       have h1 := W.fixed Φ l fb x hx hb ⟨k, hk⟩ ⟨D, m, hD, hmm, hme, dd, hT⟩ (fun _ => none)
-      exact (Step.det (Memo.Agree.refl _) h1 (hf.2.2 _)).2
+      exact (Step.det (Lemma.Ir.Memo.Agree.refl' _) h1 (hf.2.2 _)).2
     refine ⟨hfix, Or.inr ?_⟩
     exact rows_list hb ⟨k, hk⟩ hD hmm ⟨dd, hT⟩ (hf.2.2 fun _ => none)
 
@@ -368,7 +368,7 @@ theorem metR_fix (W : QWorld w A) (hA : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ)
 theorem metR_pinned (W : QWorld w A) (hA : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     (hes : ∀ e ∈ es, Met w.ctx e) (hg : ∀ e ∈ es, Late.GoodP w A e.place) (m : Mode) :
     PinnedF w (metR w gv es R) m es := fun ρ v h x hx => by
-  obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists h
+  obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists h
   exact (metR_witness W hA hes hg he m).2 x hx
 
 theorem metR_repsAt {look : eval.query.astep.Look} {heap : eval.heap.Heap}

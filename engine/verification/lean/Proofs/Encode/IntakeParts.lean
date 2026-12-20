@@ -1,6 +1,6 @@
 module
 public import Specification.Link.Functions
-public import Proofs.Math.Vectors
+public import Proofs.Math.Basic
 
 /-! The parts of a node outside the bodies of list operators (`parts_outside_bodies` of
 `engine/src/core/eval/context.rs`), against the Lean `Expr.parts` and `Expr.bodyOp?`. -/

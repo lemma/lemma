@@ -192,7 +192,7 @@ theorem project_set_size (E : CutEnv nodes c dp z P b) (T : St (some z) nodes c 
   refine post_bind (eval_query_machine_insts_of heap2 rc.rep g5.rep) fun js hjs => ?_
   refine post_bind (eval_query_machine_member_places _ heap2 _ _) ?_
   rintro ⟨r, heap3⟩ ⟨h3, h4, h5⟩
-  have hjl : (alloc.vec.Vec.deref js).val.length ≤ z.C.insts := by rwa [vec_deref]
+  have hjl : (alloc.vec.Vec.deref js).val.length ≤ z.C.insts := by rwa [Lemma.Proofs.deref_val]
   dsimp only at h3 h4 h5 ⊢
   have hch : heap2.cells.val.length ≤ owedCut P b W2 heap2 := by unfold owedCut held; omega
   have s3 : owedCut P b W2 heap3 ≤ owedCut P b W heap + (1 + z.C.insts) := by
@@ -203,7 +203,7 @@ theorem project_set_size (E : CutEnv nodes c dp z P b) (T : St (some z) nodes c 
   refine post_branch (fun qs hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · exact post_residual (post_ok.mpr ⟨⟨h3.mono fun f => f.mono (by omega), fun _ => s3.trans (by omega)⟩, hwl⟩)
-  have hql : (alloc.vec.Vec.deref qs).val.length ≤ z.C.insts := by rw [vec_deref]; exact h4.trans hjl
+  have hql : (alloc.vec.Vec.deref qs).val.length ≤ z.C.insts := by rw [Lemma.Proofs.deref_val]; exact h4.trans hjl
   refine post_bind (eval_query_table_room _) fun r0 h0 => ?_
   refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -238,7 +238,7 @@ def needLen (n : ir.program.Node) : Nat := formLen n + (QueryMust.strictIds n).l
 /-- **`Musts::form_set`** -/
 theorem form_set_within (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
     (hδ : (bare c).δ = δRust) (T : St (some z) nodes c dp S ms W heap ps)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {n : ir.program.Node}
@@ -279,7 +279,7 @@ theorem form_set_within (E : CutEnv nodes c dp z P b) (hrep : (bare c).Represent
 /-- **`Musts::compute`** -/
 theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
     (hδ : (bare c).δ = δRust) (T : St (some z) nodes c dp S ms W heap ps)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (hroom : heap.cells.val.length ≤ heapRoom)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) (hg : Gd c dp π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {e : Nat}
@@ -317,8 +317,8 @@ theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Represe
     omega))) fun parts hparts => ?_
   refine post_bind (eval_reads_places_of _ _) fun qs hqs => ?_
   have hql : (alloc.vec.Vec.deref qs).val.length ≤ (QueryMust.strictIds n).length := by
-    rw [vec_deref]
-    rw [vec_deref] at hqs
+    rw [Lemma.Proofs.deref_val]
+    rw [Lemma.Proofs.deref_val] at hqs
     have := congrArg List.length hparts
     simp only [List.length_map] at this
     omega
@@ -334,7 +334,7 @@ theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Represe
 /-- **`Musts::advance`** -/
 theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representable)
     (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} (I : Rnd (some z) nodes c dp S0 S ms W heap ps)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8)
+    (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ ∨ σ = π → AtRow σ)
     {wanted : alloc.vec.Vec eval.outcome.Place} (hwanted : wanted.val = []) {e : Nat}
@@ -431,7 +431,7 @@ theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representa
   refine post_branch (fun _ hr' => ?_) (fun s hr' => ?_) <;> subst hr'
   swap
   · exact post_residual (post_ok.mpr ⟨Full.mono h1 (by omega), fun _ h => by cases h⟩)
-  have hroom : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr
+  have hroom : heap.cells.val.length ≤ heapRoom := by simpa using hr
   refine post_bind (eval_query_table_PlaceTable_len _) fun n hn => ?_
   refine post_bind (eval_storage_room _) fun r h2 => ?_
   refine post_branch (fun _ hr' => ?_) (fun s hr' => ?_) <;> subst hr'
@@ -512,7 +512,7 @@ theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Representa
   refine post_bind (post_and (eval_query_machine_push_needs (st_held I2.st) q _ stack)
     (push_needs_count W2 q _ stack)) ?_
   rintro ⟨r, W3, st3⟩ ⟨⟨g3, g4, g5⟩, g6⟩
-  rw [vec_deref] at g3 g4 g5
+  rw [Lemma.Proofs.deref_val] at g3 g4 g5
   dsimp only at g3 g4 g5 g6
   have s3 : owedCut P b W3 heap2 ≤ _ := owedCut_le g4.size g6.ge
   have hh2 : held W2 heap2 ≤ owedCut P b W2 heap2 := held_le_owedCut _ _

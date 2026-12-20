@@ -3,6 +3,7 @@ public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Spec2
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.F_Logic
+public import Proofs.Common
 
 /-! The framing lemma of the logic forms: `and`, `or`, `choose` and `append`. -/
 
@@ -13,17 +14,6 @@ namespace Lemma.Ir
 open Classical
 
 namespace FRLogic
-
-theorem GetJunction.sub {M : Memo} {b : Bool} {ps rs : List Place} {os : List Outcome}
-    (h : GetJunction M b ps rs os) : ∀ r ∈ rs, r ∈ ps := by
-  induction h with
-  | nil => simp
-  | hit => intro r hr; exact List.mem_cons.mpr (Or.inl (by simpa using hr))
-  | next _ _ _ ih =>
-    intro r hr
-    rcases List.mem_cons.mp hr with rfl | hr
-    · exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (ih r hr)
 
 theorem Chooses.sub {M : Memo} {Φ : Frame} {bs : List (Expr × Expr)} {dd : Expr}
     {rs : List Place} {o : Outcome} (h : Chooses M Φ bs dd rs o) :
@@ -61,7 +51,7 @@ theorem framed_part {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     ∃ (d' : Nat) (Γ' : Scope) (a' : Ann),
       FrameTy c.prog A (Place.mk Φ x).frame Γ' ∧ Occ c.prog A d' Γ' (Place.mk Φ x).expr a' ∧
       ∃ T', Typed c.prog Γ' (Place.mk Φ x).expr T' := by
-  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip hl hx
+  obtain ⟨pa, hpa⟩ := Lemma.Ir.exists_mem_zip hl hx
   exact ⟨d, Γ, pa, H.frame, Occ.part ho hpa hn hg, T, hT⟩
 
 end FRLogic
@@ -76,7 +66,7 @@ theorem framedFam_logic : FramedFam Fam.logic := by
     | and hT =>
     cases hStep with
     | and hG =>
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (FRLogic.GetJunction.sub hG r hr)
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
       exact FRLogic.framed_part hL hOcc hl (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
         (by simpa [Expr.parts] using hx) (hT x hx)
   | or es =>
@@ -84,7 +74,7 @@ theorem framedFam_logic : FramedFam Fam.logic := by
     | or hT =>
     cases hStep with
     | or hG =>
-      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (FRLogic.GetJunction.sub hG r hr)
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.mp (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
       exact FRLogic.framed_part hL hOcc hl (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
         (by simpa [Expr.parts] using hx) (hT x hx)
   | choose dd bs ty =>

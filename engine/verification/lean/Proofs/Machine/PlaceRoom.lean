@@ -2,6 +2,8 @@ module
 public import Proofs.Machine.Value
 public import Proofs.Machine.Env
 public import Proofs.Steps.ListsElement
+public import Proofs.Encode.IntakeReach
+public import Proofs.CommonRust
 
 /-! `place_room`, the check of the machine before the rule of a place: the heap has at most an eighth
 of the indices as cells, the memo at most a 64th as entries, the rows of the operand of a `unique`
@@ -19,11 +21,11 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 /-- `storage::room`: at most an eighth of the indices. -/
 theorem room_spec (i : Usize) :
     eval.storage.room i ⦃ r => match r with
-      | .Ok _ => i.val ≤ Usize.max / 8
-      | .Err s => s = .Index ∧ Usize.max / 8 < i.val ⦄ := by
+      | .Ok _ => i.val ≤ heapRoom
+      | .Err s => s = .Index ∧ heapRoom < i.val ⦄ := by
   unfold eval.storage.room
   step as ⟨m, hm⟩
-  have hmax : m.val = Usize.max / 8 := by scalar_tac
+  have hmax : m.val = heapRoom := by scalar_tac
   by_cases h : i > m
   · have : m.val < i.val := by scalar_tac
     simp only [h, ite_true, spec_ok]
@@ -35,16 +37,36 @@ theorem room_spec (i : Usize) :
 /-- `storage::step_room`: at most a 64th of the indices. -/
 theorem step_room_spec (i : Usize) :
     eval.storage.step_room i ⦃ r => match r with
-      | .Ok _ => i.val ≤ Usize.max / 64
-      | .Err s => s = .Index ∧ Usize.max / 64 < i.val ⦄ := by
+      | .Ok _ => i.val ≤ stepRoom
+      | .Err s => s = .Index ∧ stepRoom < i.val ⦄ := by
   unfold eval.storage.step_room
   step as ⟨m, hm⟩
-  have hmax : m.val = Usize.max / 64 := by scalar_tac
+  have hmax : m.val = stepRoom := by scalar_tac
   by_cases h : i > m
   · have : m.val < i.val := by scalar_tac
     simp only [h, ite_true, spec_ok]
     exact ⟨trivial, by omega⟩
   · have : i.val ≤ m.val := by scalar_tac
+    simp only [h, ite_false, spec_ok]
+    omega
+
+/-- `storage::keys_room`: the parts of the keys of all rows are within an eighth of the indices. -/
+theorem keys_room_spec (n key : Usize) (hkey : key.val + 1 ≤ Usize.max) :
+    eval.storage.keys_room n key ⦃ r => match r with
+      | .Ok _ => n.val ≤ heapRoom / (key.val + 1)
+      | .Err s => s = .Index ∧ heapRoom / (key.val + 1) < n.val ⦄ := by
+  unfold eval.storage.keys_room
+  step as ⟨i, hi⟩
+  step as ⟨i1, hi1⟩
+  step as ⟨i2, hi2⟩
+  have h2 : i2.val = heapRoom / (key.val + 1) := by
+    have : i.val = heapRoom := by scalar_tac
+    rw [hi2, this, hi1]
+  by_cases h : n > i2
+  · have : i2.val < n.val := by scalar_tac
+    simp only [h, ite_true, spec_ok]
+    exact ⟨trivial, by omega⟩
+  · have : n.val ≤ i2.val := by scalar_tac
     simp only [h, ite_false, spec_ok]
     omega
 
@@ -56,23 +78,19 @@ noncomputable def operandLen (es : List Entry) (x : Place) : Nat :=
 
 /-- What `place_room` has checked when it returns. -/
 def PlaceRoomOk (c : Ctx) (es : List Entry) (π : Place) (heap : eval.heap.Heap) : Prop :=
-  HeapStepRoom heap ∧ es.length ≤ Usize.max / 64 ∧
+  HeapStepRoom heap ∧ es.length ≤ stepRoom ∧
     (∀ le, (π.expr = .unique le ∨ π.expr = .index le) →
-      operandLen es ⟨π.frame, le⟩ ≤ Usize.max / 8 / (c.prog.maxKey + 1)) ∧
+      operandLen es ⟨π.frame, le⟩ ≤ heapRoom / (c.prog.maxKey + 1)) ∧
     ∀ a b, π.expr = .append a b →
-      operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩ ≤ Usize.max / 64
+      operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩ ≤ stepRoom
 
 /-- What `place_room` has found when it stops. -/
 def PlaceRoomStop (c : Ctx) (es : List Entry) (π : Place) (heap : eval.heap.Heap) : Prop :=
-  Usize.max / 8 < heap.cells.val.length ∨ Usize.max / 64 < es.length ∨
+  heapRoom < heap.cells.val.length ∨ stepRoom < es.length ∨
     (∃ le, (π.expr = .unique le ∨ π.expr = .index le) ∧
-      Usize.max / 8 / (c.prog.maxKey + 1) < operandLen es ⟨π.frame, le⟩) ∨
+      heapRoom / (c.prog.maxKey + 1) < operandLen es ⟨π.frame, le⟩) ∨
     ∃ a b, π.expr = .append a b ∧
-      Usize.max / 64 < operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩
-
-theorem exprRep_node {nodes : List ir.program.Node} {i : Nat} {e : Expr}
-    (h : ExprRep nodes i e) : ∃ n, nodes[i]? = some n := by
-  cases h <;> exact ⟨_, ‹_›⟩
+      stepRoom < operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩
 
 theorem exprRep_unique_node {nodes : List ir.program.Node} {i : Nat} {x : Expr}
     (h : ExprRep nodes i (.unique x)) :
@@ -163,15 +181,57 @@ theorem maxKey_lt {P : Program} (h : P.Counted) : P.maxKey < nameLimit := by
 
 /-- What `rule_room` has checked when it returns. -/
 def RuleRoomOk (es : List Entry) (π : Place) (heap : eval.heap.Heap) : Prop :=
-  HeapStepRoom heap ∧ es.length ≤ Usize.max / 64 ∧
+  HeapStepRoom heap ∧ es.length ≤ stepRoom ∧
     ∀ a b, π.expr = .append a b →
-      operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩ ≤ Usize.max / 64
+      operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩ ≤ stepRoom
 
 /-- What `rule_room` has found when it stops. -/
 def RuleRoomStop (es : List Entry) (π : Place) (heap : eval.heap.Heap) : Prop :=
-  Usize.max / 8 < heap.cells.val.length ∨ Usize.max / 64 < es.length ∨
+  heapRoom < heap.cells.val.length ∨ stepRoom < es.length ∨
     ∃ a b, π.expr = .append a b ∧
-      Usize.max / 64 < operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩
+      stepRoom < operandLen es ⟨π.frame, a⟩ + operandLen es ⟨π.frame, b⟩
+
+/-- The list of parts that a node holds is no longer than the parts of its expression. -/
+theorem listed_parts_spec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
+    {n : ir.program.Node} (h : ExprRep nodes i e) (hn : nodes[i]? = some n) :
+    eval.machine.listed_parts n ⦃ r => r.val ≤ e.parts.length ⦄ := by
+  have ids_len : ∀ {v : alloc.vec.Vec Usize} {es : List Expr},
+      List.Forall₂ (ExprRep nodes) (ids v) es → v.val.length = es.length := by
+    intro v es h
+    simpa [ids] using h.length_eq
+  unfold eval.machine.listed_parts
+  cases h <;> (rw [‹nodes[i]? = some _›] at hn; cases hn)
+  case apply =>
+    have := (Encode.argsRep_forall₂ ‹ArgsRep _ _ _›).length_eq
+    simp only [List.length_map] at this
+    simp [Expr.parts, this]
+  case unit =>
+    have := (Encode.factorsRep_forall₂ ‹FactorsRep _ _ _›).length_eq
+    simp only [List.length_map] at this
+    simp [Expr.parts, this]
+  case choose =>
+    have := (Encode.branchesRep_forall₂ ‹BranchesRep _ _ _›).length_eq
+    simp [List.length_flatMap] at this
+    simp [Expr.parts, List.length_flatMap]
+    omega
+  case prim => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  case and => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  case or => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  case violate => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  case list => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  case lookup => simp [Expr.parts, ids_len ‹List.Forall₂ _ (ids _) _›]
+  all_goals simp
+
+/-- The parts of an expression of a program that the functions take are within the items that a step
+can go through. -/
+theorem parts_room {c : Ctx} (h : c.Representable) {e : Expr}
+    (hhas : c.prog.HasExpr e ∨ ∃ m u, e = .sizeOf m u) : e.parts.length ≤ stepRoom := by
+  have hmax := Lemma.Link.Meas.dim_usize_max h.1.1
+  rcases hhas with h1 | ⟨m, u, rfl⟩
+  · have := (h.1.2.2.1.2.2.2.2.2.2.1 _ h1).1
+    unfold nameLimit at this
+    omega
+  · simp [Expr.parts]
 
 /-- **`rule_room`**. -/
 theorem rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
@@ -179,7 +239,8 @@ theorem rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry}
     (hm : MemoEntriesRep ctx.program.exprs.nodes.val heap memo es)
     (hdup : (es.map (·.place)).Nodup) {p : eval.outcome.Place} {π : Place}
-    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π) :
+    (hp : PlaceRep ctx.program.exprs.nodes.val heap p π)
+    (hparts : π.expr.parts.length ≤ stepRoom) :
     eval.machine.rule_room ctx heap memo p ⦃ r => match r with
       | .Ok _ => RuleRoomOk es π heap
       | .Err s => s = .Index ∧ RuleRoomStop es π heap ⦄ := by
@@ -209,11 +270,19 @@ theorem rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     omega
   | Ok u1 =>
   simp only [bind_ok]
-  have hlen : es.length ≤ Usize.max / 64 := by
-    have : (alloc.vec.Vec.len memo.entries).val ≤ Usize.max / 64 := hr1
+  have hlen : es.length ≤ stepRoom := by
+    have : (alloc.vec.Vec.len memo.entries).val ≤ stepRoom := hr1
     omega
-  obtain ⟨node, hnode⟩ := exprRep_node hp.2
-  rw [vec_index_ok _ _ _ hnode]
+  obtain ⟨node, hnode⟩ := Lemma.Link.ExprRep.node hp.2
+  rw [scan_vec_index_ok _ _ _ hnode]
+  simp only [bind_ok]
+  refine spec_bind (listed_parts_spec hp.2 hnode) ?_
+  intro listed hlisted
+  refine spec_bind (step_room_spec _) ?_
+  intro r0 hr0
+  cases r0 with
+  | Err s => exact absurd hr0.2 (by omega)
+  | Ok u0 =>
   simp only [bind_ok]
   -- a place that is no `append` has nothing more to check
   have plain : (∀ a b, node ≠ .Append a b) → RuleRoomOk es π heap := by
@@ -234,7 +303,7 @@ theorem rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     simp only
     step with operand_len_spec hn hw hm hdup hpa as ⟨first, hfirst⟩
     step with operand_len_spec hn hw hm hdup hpb as ⟨second, hsecond⟩
-    have stop : Usize.max / 64 < operandLen es ⟨π.frame, x⟩ + operandLen es ⟨π.frame, y⟩ →
+    have stop : stepRoom < operandLen es ⟨π.frame, x⟩ + operandLen es ⟨π.frame, y⟩ →
         RuleRoomStop es π heap := fun h => .inr (.inr ⟨x, y, hxy, h⟩)
     refine spec_bind (step_room_spec _) ?_
     intro r2 hr2
@@ -254,15 +323,15 @@ theorem rule_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       exact ⟨hr3.1, stop (by have := hr3.2; omega)⟩
     | Ok u3 =>
     simp only [bind_ok]
-    have h2 : first.val ≤ Usize.max / 64 := hr2
-    have h3 : second.val ≤ Usize.max / 64 := hr3
+    have h2 : first.val ≤ stepRoom := hr2
+    have h3 : second.val ≤ stepRoom := hr3
     step as ⟨i2, hi2⟩
     refine spec_mono (step_room_spec _) ?_
     intro r4 hr4
     cases r4 with
     | Err s => exact ⟨hr4.1, stop (by have := hr4.2; omega)⟩
     | Ok u4 =>
-      have h4 : i2.val ≤ Usize.max / 64 := hr4
+      have h4 : i2.val ≤ stepRoom := hr4
       refine ⟨hroom, hlen, fun a' b' hab => ?_⟩
       rw [hxy] at hab
       cases hab
@@ -275,7 +344,8 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     {memo : eval.outcome.Memo} {es : List Entry} (henv : AnswerEnv ctx heap c memo es)
     {p : eval.outcome.Place} {π : Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π) (key : Usize)
-    (hkey : key.val = c.prog.maxKey) :
+    (hkey : key.val = c.prog.maxKey)
+    (hhas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) :
     eval.machine.place_room ctx heap memo key p ⦃ r => match r with
       | .Ok _ => PlaceRoomOk c es π heap
       | .Err s => s = .Index ∧ PlaceRoomStop c es π heap ⦄ := by
@@ -283,10 +353,10 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   have hw : WfHeap ctx.program.exprs.nodes.val heap := henv.2.1.2.2.1
   have hm : MemoRep c ctx.program.exprs.nodes.val heap memo es := henv.2.2.2.2.2.1
   have hdup : (es.map (·.place)).Nodup := henv.2.2.2.2.2.2.1.1
-  have hmax := Encode.usize_max_64 henv.2.2.1.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max henv.2.2.1.1.1
   have hkl : c.prog.maxKey < nameLimit := maxKey_lt henv.2.2.1.1.2.2.1
   unfold eval.machine.place_room
-  refine spec_bind (rule_room_spec hn hw ⟨hm.1, hm.2.2⟩ hdup hp) ?_
+  refine spec_bind (rule_room_spec hn hw ⟨hm.1, hm.2.2⟩ hdup hp (parts_room henv.2.2.1 hhas)) ?_
   intro r hr
   cases r with
   | Err s =>
@@ -301,8 +371,8 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   | Ok u =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   obtain ⟨hroom, hlen, happ⟩ := hr
-  obtain ⟨node, hnode⟩ := exprRep_node hp.2
-  rw [vec_index_ok _ _ _ hnode]
+  obtain ⟨node, hnode⟩ := Lemma.Link.ExprRep.node hp.2
+  rw [scan_vec_index_ok _ _ _ hnode]
   simp only [bind_ok]
   -- a place that is no `unique` or `index` has nothing more to check
   have plain : (∀ a, node ≠ .Unique a) → (∀ a, node ≠ .Index a) →
@@ -332,18 +402,19 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           match o1 with
           | none => ok (core.result.Result.Ok ())
           | some n1 =>
-            let i2 ← core.num.Usize.MAX / 8#usize
-            let i3 ← key + 1#usize
-            let i4 ← i2 / i3
-            if n1 > i4
-            then ok (core.result.Result.Err eval.storage.Stop.Index)
-            else ok (core.result.Result.Ok ())) ⦃ r => match r with
+            let r1 ← eval.storage.keys_room n1 key
+            let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+            match cf1 with
+            | core.ops.control_flow.ControlFlow.Continue _ => ok (core.result.Result.Ok ())
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame eval.storage.Stop) residual) ⦃ r => match r with
         | .Ok _ => PlaceRoomOk c es π heap
         | .Err s => s = .Index ∧ PlaceRoomStop c es π heap ⦄ := by
     intro l le hl hform
     have hpl : PlaceRep ctx.program.exprs.nodes.val heap { p with expr := l } ⟨π.frame, le⟩ :=
       ⟨hp.1, hl⟩
-    have okOf : operandLen es ⟨π.frame, le⟩ ≤ Usize.max / 8 / (c.prog.maxKey + 1) →
+    have okOf : operandLen es ⟨π.frame, le⟩ ≤ heapRoom / (c.prog.maxKey + 1) →
         PlaceRoomOk c es π heap := by
       intro h
       refine ⟨hroom, hlen, ?_, ?_⟩
@@ -383,21 +454,21 @@ theorem place_room_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           | none => rw [hlw] at ho1; exact ho1.elim
           | some ts => rw [hlw] at ho1; simpa using ho1
         simp only
-        step as ⟨i2, hi2⟩
         have hk1 : key.val + 1 ≤ Usize.max := by
           unfold nameLimit at hkl
           omega
-        step as ⟨i3, hi3⟩
-        step as ⟨i4, hi4⟩
-        have h4 : i4.val = Usize.max / 8 / (c.prog.maxKey + 1) := by
-          have : i2.val = Usize.max / 8 := by scalar_tac
-          rw [hi4, this, hi3, hkey]
-        by_cases hgt : n > i4
-        · have : i4.val < n.val := by scalar_tac
-          simp only [hgt, ite_true, spec_ok]
-          exact ⟨trivial, .inr (.inr (.inl ⟨le, hform, by omega⟩))⟩
-        · have : n.val ≤ i4.val := by scalar_tac
-          simp only [hgt, ite_false, spec_ok]
+        refine spec_bind (keys_room_spec n key hk1) ?_
+        intro r1 hr1
+        rw [hkey] at hr1
+        cases r1 with
+        | Err s =>
+          simp [core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+          exact ⟨hr1.1, .inr (.inr (.inl ⟨le, hform, by have := hr1.2; omega⟩))⟩
+        | Ok u1 =>
+          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
+          have hr2 : n.val ≤ heapRoom / (c.prog.maxKey + 1) := hr1
           exact okOf (by omega)
   cases node
   case Unique l =>

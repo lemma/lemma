@@ -151,8 +151,8 @@ theorem run_loop1_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from] using hst
       | Ok u1 =>
-      have hqroom : queue.val.length ≤ Usize.max / 8 := by
-        have h : (alloc.vec.Vec.len queue).val ≤ Usize.max / 8 := hpost1
+      have hqroom : queue.val.length ≤ heapRoom := by
+        have h : (alloc.vec.Vec.len queue).val ≤ heapRoom := hpost1
         omega
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
       step as ⟨p, hp0⟩
@@ -207,7 +207,7 @@ theorem run_loop1_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         have hidd : ∀ es', RunDone c E es es' π → ∀ w, Memo.ofEntries es' π = some (.val w) →
             InstDefinedIn c w := by
           intro es' hd w hw'
-          obtain ⟨e, he, hep, heo⟩ := ofEntries_exists hw'
+          obtain ⟨e, he, hep, heo⟩ := Lemma.Link.Lists.kd_ofEntries_exists hw'
           exact hTF es' hd.1 (claimedSwept_extend hswept hcl hd) e he w heo
         obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists
           (sweep_place_spec named hdet hE hEall hEL hDB hNum hHas valid hW trail hkey hbud' hidd
@@ -245,7 +245,7 @@ theorem run_loop1_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         · rw [hq1]; simp only [List.drop_zero]
           exact List.rel_append (placesMono hext1 hq) hps
         · exact ⟨rs ++ [p], List.rel_append (placesMono hext1 hrs)
-            (List.Forall₂.cons (placeMono hext1 hprep) List.Forall₂.nil), hkt1⟩
+            (List.Forall₂.cons (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep) List.Forall₂.nil), hkt1⟩
         · exact List.nodup_append.mpr ⟨hpnd, List.nodup_singleton π, fun x hx y hy => by
             simp only [List.mem_singleton] at hy; subst hy; exact fun h => hnot (h ▸ hx)⟩
         · intro x hx

@@ -1,5 +1,7 @@
 module
 public import Proofs.QueryRankWorldBase
+public import Proofs.Common
+public import Proofs.QueryRankWorldKeys
 
 /-! The rules of the list operators with a
 body: the elements of the list of the operand of a good operator are good thunks below the operand,
@@ -26,22 +28,6 @@ def RKI.ElemOK (w : World) (A : Annotations) (Φ : Frame) (l : Expr) (t : Thunk)
     PlaceTyW w.ctx.prog A ⟨Φ, l⟩ d Γ al → Typed w.ctx.prog Γ l (.list E) →
     ThunkTyW w.ctx.prog A Φ t (.elem E)
 
-/-- The elements of a good value that is a list are good thunks below its place. -/
-theorem RKI.goodV_elems {κ : Place} {v : Value} {ts : List Thunk} (h : GoodV w A κ v)
-    (hv : v.asList? = some ts) : ∀ t ∈ ts, GoodT w A κ t := by
-  cases h with
-  | list h =>
-    simp only [Value.asList?, Option.some.injEq] at hv
-    subst hv
-    exact h
-  | keyed hi _ =>
-    simp only [Value.asList?, Option.some.injEq] at hv
-    subst hv
-    intro t ht
-    obtain ⟨r, hr, rfl⟩ := List.mem_map.mp ht
-    exact .ready (.inst (hi r hr))
-  | _ => simp [Value.asList?] at hv
-
 /-- The elements of a list that the operand of a good list operator may have. -/
 theorem RKI.elems (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk}
     (hg : GoodP w A ⟨Φ, e⟩) (hb : e.bodyOp? = some (l, b)) (hm : MayOut w ⟨Φ, l⟩ (.val v))
@@ -50,7 +36,7 @@ theorem RKI.elems (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {v : Value} {ts :
   have hgl := (ranked_operand H hg (l := l) (Or.inl (by simp [hb]))).1
   have hok := TS.mayOut_ok H hm
   intro t ht
-  exact ⟨RKI.goodV_elems (hR hgl v rfl) hv t ht,
+  exact ⟨Lemma.Ir.QueryDepthW.Rank.RKB.asList_good (hR hgl v rfl) hv t ht,
     fun d Γ al E hP hT => TS.operand_elems hok hv hP hT t ht⟩
 
 /-- The body of a good list operator, at an element of its list at a position other than `0`, is
@@ -130,28 +116,6 @@ theorem RKI.elementPlaces_good (H : TS.Hyp w A) {Φ : Frame} {e l b : Expr} {ts 
   obtain ⟨t, ht, j, rfl⟩ := TS.mem_elementPlaces hr
   exact RKI.body_pos H hg hb (hts t ht) (Nat.succ_ne_zero j)
 
-/-- Forcing a good thunk below `κ`, with `κ` below `π`: the place read is good and below `π`, and the
-value is below `π`. -/
-theorem RKI.forces {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome} {κ π : Place}
-    (h : Forces M t rt o) (ht : GoodT w A κ t) (hlt : μ w A κ < μ w A π)
-    (hM : ∀ r ∈ rt, ∀ o', M r = some o' → RKOut w A r o') :
-    (∀ r ∈ rt, GoodP w A r ∧ μ w A r < μ w A π) ∧ OutRk w A π o := by
-  cases h with
-  | ready =>
-    cases ht with
-    | ready hv =>
-      refine ⟨fun r hr => by simp at hr, fun v' hv' => ?_⟩
-      cases hv'
-      exact hv.mono (le_of_lt hlt)
-  | pending hm =>
-    cases ht with
-    | pending hgp hle =>
-      have hlt' := lt_of_le_of_lt hle hlt
-      refine ⟨fun r hr => ?_, (hM _ (List.mem_singleton_self _) _ hm hgp).mono (le_of_lt hlt')⟩
-      simp only [List.mem_singleton] at hr
-      subst hr
-      exact ⟨hgp, hlt'⟩
-
 /-- What `find` reads at the elements of its list, from a position of `1` or more, and gives. -/
 theorem RKI.finds (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     (hg : GoodP w A ⟨Φ, .find l cond⟩) :
@@ -173,7 +137,7 @@ theorem RKI.finds (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l cond : Expr}
     have hc := RKI.body_pos H hg hbo (hts t List.mem_cons_self) (j := k) (by omega)
     cases h with
     | isTrue hc' hf =>
-      have hF := RKI.forces hf (hts t List.mem_cons_self).1 hlt
+      have hF := Lemma.Ir.QueryDepthW.Rank.RKR.forces hf (hts t List.mem_cons_self).1 hlt
         (fun r hr o' hm => hM r (List.mem_cons_of_mem _ hr) o' hm)
       refine ⟨fun r hr => ?_, hF.2⟩
       rcases List.mem_cons.mp hr with rfl | hr

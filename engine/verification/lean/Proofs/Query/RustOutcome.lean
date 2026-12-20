@@ -2,6 +2,7 @@ module
 public import Proofs.Query.RustRecord
 public import Proofs.Steps.PureOutcomes
 import all Aeneas.Data.List.List
+public import Proofs.Query.RustSearchChoices
 
 /-! The closed set of one outcome in `engine/src/core/eval/query/table.rs`: `is_rigid`
 decides `Value.Rigid` of the value of a cell (`is_rigid_spec`), `has_present` decides
@@ -68,26 +69,6 @@ def RigidInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (root : Nat)
 def rigidMeasure (q : alloc.vec.Vec Usize × Bool) : Nat :=
   if q.2 then (q.1.val.map fun j => 3 ^ j.val).sum + 1 else 0
 
-theorem resize_take {α : Type} (l : List α) (n : Nat) (a : α) (h : n ≤ l.length) :
-    l.resize n a = l.take n := by
-  simp [List.resize, Nat.sub_eq_zero_of_le h]
-
-theorem cell_lt {heap : eval.heap.Heap} {i : Nat} {c : eval.heap.Cell}
-    (h : heap.cells.val[i]? = some c) : i < heap.cells.val.length :=
-  (List.getElem?_eq_some_iff.mp h).1
-
-theorem value_cell_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {i : Nat}
-    {y : Value} (h : ValueRep nodes heap i y) : i < heap.cells.val.length := by
-  cases h with
-  | bool h => exact cell_lt h
-  | num h => exact cell_lt h
-  | amt h => exact cell_lt h
-  | text h => exact cell_lt h
-  | range h => exact cell_lt h
-  | list h => exact cell_lt h
-  | inst h => exact cell_lt h
-  | keyed h => exact cell_lt h
-
 theorem sum_pow_append {l : List Usize} {a b : Usize} :
     ((l ++ [a, b]).map fun j => 3 ^ j.val).sum =
       (l.map fun j => 3 ^ j.val).sum + 3 ^ a.val + 3 ^ b.val := by
@@ -110,7 +91,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {v : Usize} {x : Value} (hx : ValueRep nodes heap v.val x) :
     eval.query.table.is_rigid heap v ⦃ b => b = true ↔ x.Rigid ⦄ := by
   have hcl : heap.cells.val.length ≤ Usize.max := heap.cells.property
-  have hvl := value_cell_lt hx
+  have hvl := Lemma.Link.ValueRep.lt hx
   unfold eval.query.table.is_rigid
   obtain ⟨s0, hs0, hs0v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) v
     (by simp; scalar_tac))
@@ -150,7 +131,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         obtain ⟨st1, hst1, hst1v⟩ := spec_imp_exists
           (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i j (by rfl))
         rw [hst1, bind_ok]
-        rw [resize_take _ _ _ (by omega)] at hst1v
+        rw [Lemma.Link.QuerySearch.resize_eq_take _ _ _ (by omega)] at hst1v
         have hsplit : st.val = st.val.take i.val ++ [j] := by
           have := List.take_append_drop i.val st.val
           rw [List.drop_eq_getElem_cons hil, List.drop_eq_nil_of_le (by omega)] at this
@@ -344,7 +325,7 @@ theorem has_present_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
         rw [slice_index_ok hu, bind_ok]
         have hkss : k.val < ss.length := by omega
         obtain ⟨src, hsrc⟩ : ∃ src, ss[k.val]? = some src := ⟨_, List.getElem?_eq_getElem hkss⟩
-        obtain ⟨uu, huu, hrep⟩ := Lists.forall₂_getElem?_right hf' hsrc
+        obtain ⟨uu, huu, hrep⟩ := Lemma.Link.forall₂_getElem?' hf' hsrc
         have huu' : uu = u.val := by
           rw [List.getElem?_map, hu] at huu; simp at huu; exact huu.symm
         subst huu'

@@ -175,7 +175,7 @@ theorem astep_search (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     (hnode : ctx.program.exprs.nodes.val[place.expr.val]? = some n)
     (hs : searchNode n = some mode) (hk : Searched π.expr) (hng : ∀ l fb, π.expr ≠ .given l fb)
     (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty) (hm : modeOf' mode = modeOf π.expr)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
       AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
   rw [abstract_step_search hel hnode hs]
@@ -235,7 +235,7 @@ theorem astep_fold (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     exact fin _ hvr rfl
   | @range _ a b _ _ h ha hb =>
     rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lemma.Link.s1_two_ids a b)
     obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
       (alloc.vec.Vec.deref u) [_, _] hf (by
         simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
@@ -245,7 +245,7 @@ theorem astep_fold (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     exact fin _ hvr rfl
   | @member _ a b _ _ h ha hb =>
     rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lists.two_ids_spec a b)
+    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lemma.Link.s1_two_ids a b)
     obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
       (alloc.vec.Vec.deref u) [_, _] hf (by
         simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
@@ -311,7 +311,7 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) (hg : Late.GoodP w A π)
     (hk : KnownOk ctx.program.exprs.nodes.val heap w π rr.followed)
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
-    (hcap : heap.cells.val.length ≤ Usize.max / 8) (hmore : more.val.length ≤ Usize.max / 8) :
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
       AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac

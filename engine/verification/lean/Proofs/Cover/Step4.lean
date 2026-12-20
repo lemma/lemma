@@ -19,7 +19,7 @@ theorem sizePlaces_cv {names : List (Nat × Nat)} {os osS : List Outcome}
   have hp : ∀ p ∈ sizePlaces names os, CV c A es p := by
     intro p hp
     obtain ⟨m, u, j, hj, rfl⟩ := sizePlaces_mem hp
-    obtain ⟨o, ho⟩ := gets_entry h _ hp
+    obtain ⟨o, ho⟩ := Lemma.Ir.gets_defd h _ hp
     exact cv_size E (IC.of_oc (hos _ hj)) ho
   exact ⟨hp, gets_cv hG h hp⟩
 

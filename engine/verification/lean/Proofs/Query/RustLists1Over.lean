@@ -141,10 +141,10 @@ theorem over_list_anyAll_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {
   have hn := P.reps.env.wf.1.1
   have hw := P.reps.env.wf.2.2.1
   have hcs := P.room.2
-  have hcl : heap.cells.val.length ≤ Usize.max / 8 := P.room.1
+  have hcl : heap.cells.val.length ≤ heapRoom := P.room.1
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   have hl : Late.MayOut w ⟨Φ, l⟩ (.val v) := (P.pin _).mpr rfl
-  have hn30 : ts.length ≤ Usize.max / 64 := P.room.asList_len P.val P.elems
+  have hn30 : ts.length ≤ stepRoom := P.room.asList_len P.val P.elems
   have hop := P.place.rep.2
   obtain ⟨lI, eI, hnode, he⟩ : ∃ lI eI : Usize,
       «at».look.ctx.program.exprs.nodes.val[«at».place.expr.val]? =
@@ -165,7 +165,7 @@ theorem over_list_anyAll_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {
   have hrho1 := placeRep_mono (nodesMono_refl _) hG1.1 P.rho
   have hpv' : List.Forall₂ (PlaceRep «at».look.ctx.program.exprs.nodes.val heap1)
       (alloc.vec.Vec.deref pv).val (elementPlaces x Φ ts e) := by
-    rw [s1_deref_val]
+    rw [Lemma.Proofs.deref_val]
     exact hpv
   have hl1 : heap1.cells.val.length ≤ heap.cells.val.length + 3 * ts.length := hG1.2.2.1
   refine spec_bind (anyAll_junction_spec hn hG1.2.1 hrr1 P.reps.recs
@@ -185,7 +185,7 @@ theorem over_list_anyAll_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {
       obtain ⟨tl, htl⟩ := jScan_prefix b R (elementPlaces x Φ ts e)
       rw [← htl, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hk).1]
       exact hk
-    obtain ⟨t, ht, htr⟩ := Lists.forall₂_getElem?_right hpv' hk'
+    obtain ⟨t, ht, htr⟩ := Lemma.Link.forall₂_getElem?' hpv' hk'
     rw [hq'] at ht
     cases ht
     refine askErr_one htr ⟨hng, wanted_element P.reps.env.fam P.place.good (b := e)
@@ -245,7 +245,7 @@ theorem over_lists_spec (heap : eval.heap.Heap) («at» : eval.query.astep.lists
     (more : alloc.vec.Vec eval.outcome.Place) {Q : ORes → Prop}
     (hstop : Q (.Err (.Stop .Index), heap, g, more))
     (h : (lists.val = [] ∧ Q (.Ok (), heap, g, more)) ∨ ∃ vI, lists.val = [vI] ∧
-      (heap.cells.val.length ≤ Usize.max / 8 → g.reads.val.length ≤ Usize.max / 8 →
+      (heap.cells.val.length ≤ heapRoom → g.reads.val.length ≤ heapRoom →
         eval.query.astep.lists.over_list heap «at» vI g more ⦃ Q ⦄)) :
     eval.query.astep.lists.over_lists heap «at» lists g more ⦃ Q ⦄ := by
   unfold eval.query.astep.lists.over_lists eval.query.astep.lists.over_lists_loop
@@ -293,7 +293,7 @@ theorem over_lists_spec (heap : eval.heap.Heap) («at» : eval.query.astep.lists
           exact hstop
         | Ok _ =>
         simp only [QueryWorld.branch_ok', bind_ok]
-        rw [Lists.slice_index_ok _ _ _ (show lists.val[(0#usize).val]? = some vI by rw [h1]; rfl),
+        rw [Lemma.Link.typ_slice_index _ _ _ (show lists.val[(0#usize).val]? = some vI by rw [h1]; rfl),
           bind_ok]
         refine spec_bind (hP (by simpa using hr2v) (by simpa using hr3v)) ?_
         rintro ⟨r4, heap2, g2, more2⟩ hp

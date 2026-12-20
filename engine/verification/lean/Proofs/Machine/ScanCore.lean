@@ -47,12 +47,12 @@ def SweptValPost (nodes : List ir.program.Node) (c : Ctx) (heap : eval.heap.Heap
   HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧ CellsSmall r.2 ∧
     ∃ psk : List Place, psk.Nodup ∧ (∀ π ∈ psk, FoundBy c w π) ∧
       r.2.cells.val.length ≤ heap.cells.val.length + psk.length ∧
-      psk.length ≤ Usize.max / 8 + Usize.max / 2 ∧
+      psk.length ≤ heapRoom + Usize.max / 2 ∧
       match r.1 with
       | .Ok out => List.Forall₂ (PlaceRep nodes r.2) out.val psk ∧
-          (∀ π, FoundBy c w π → π ∈ psk) ∧ heap.cells.val.length ≤ Usize.max / 8
+          (∀ π, FoundBy c w π → π ∈ psk) ∧ heap.cells.val.length ≤ heapRoom
       | .Err s => s = .Index ∧
-          (Usize.max / 8 < r.2.cells.val.length ∨ Usize.max / 8 < psk.length)
+          (heapRoom < r.2.cells.val.length ∨ heapRoom < psk.length)
 
 theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} {x : Usize} {w : Value}
@@ -79,8 +79,8 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] using hpost
   | Ok u0 =>
-  have hroom0 : heap.cells.val.length ≤ Usize.max / 8 := by
-    have h : (alloc.vec.Vec.len heap.cells).val ≤ Usize.max / 8 := hpost0
+  have hroom0 : heap.cells.val.length ≤ heapRoom := by
+    have h : (alloc.vec.Vec.len heap.cells).val ≤ heapRoom := hpost0
     rw [alloc.vec.Vec.len_val] at h
     exact h
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -106,12 +106,12 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
       subst hJJ
       obtain ⟨m, hmm, rfl⟩ := List.mem_map.mp hm
       exact Or.inr ⟨J', D, m, hins, hD, hmm, rfl⟩
-  have hps0len : ps0.length ≤ Usize.max / 8 := by
+  have hps0len : ps0.length ≤ heapRoom := by
     cases hps0e : ps0 with
     | nil => simp
     | cons π0 rest =>
       obtain ⟨ts, -, -, -, hwl, -⟩ := (hmem0 π0).mp (by rw [hps0e]; simp)
-      have hsmall : ts.length ≤ Usize.max / 64 :=
+      have hsmall : ts.length ≤ stepRoom :=
         asList_len_of_small hcs hx (by rw [hwl]; rfl)
       have hinj : (ps0.map fun π : Place => Thunk.pending π.expr π.frame).Nodup := by
         refine List.Nodup.map (fun a b hab => ?_) hnd0

@@ -59,7 +59,7 @@ theorem lookup_val_cut (hc : w.CutAt Φ tb) {u : Value} (h : StepOut w ⟨Φ, .l
     False := by
   obtain ⟨_, i, -, rfl, -⟩ := lookup_val_row h
   obtain ⟨M, rs, hA, -⟩ := h
-  exact not_rigid_inst' i (((lookup_astep_iff M rs _).mp hA).2.2 hc _ rfl)
+  exact Lemma.Ir.Decide.inst_not_rigid i (((lookup_astep_iff M rs _).mp hA).2.2 hc _ rfl)
 
 /-- A value of `lookup` is an instance, and the table place may be a table. -/
 theorem lookup_val_table {u : Value} (h : StepOut w ⟨Φ, .lookup tb ks⟩ (.val u)) :
@@ -85,7 +85,7 @@ theorem lookup_keyTop_exact (hall : ∀ ρ ∈ lookupPs Φ tb ks, ∃ x, Late.Ma
   | val u =>
     by_cases hu : ∃ i, u = .inst i
     · obtain ⟨i, rfl⟩ := hu
-      have hnr : ¬ RV (.val (.inst i)) := fun h => not_rigid_inst' i (val_rv h)
+      have hnr : ¬ RV (.val (.inst i)) := fun h => Lemma.Ir.Decide.inst_not_rigid i (val_rv h)
       simp only [hnr, false_or, or_false]
       exact (hinst i).symm
     · have h1 : ¬ StepOut w ⟨Φ, .lookup tb ks⟩ (.val u) := fun h => by

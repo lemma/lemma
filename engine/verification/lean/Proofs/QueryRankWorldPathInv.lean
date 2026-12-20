@@ -1,5 +1,7 @@
 module
 public import Proofs.QueryRankWorldPathBase
+public import Proofs.CommonRust
+public import Proofs.QueryTwoPin
 
 /-! The `given` and path group (prefix `RKP`): what the world gives at a path. The keys that a
 key with unknown positions matches; the site of the row a path passes through; the units that a
@@ -20,19 +22,6 @@ namespace Rank
 variable {w : World} {A : Annotations}
 
 /-! ## Keys -/
-
-theorem RKP.matches_snoc : ∀ {p q : Key} {s : Segment}, Key.Matches (p ++ [s]) q →
-    ∃ q0 y, q = q0 ++ [y] ∧ Key.Matches p q0 ∧ Segment.Matches s y
-  | [], q, s, h => by
-    cases h with
-    | cons hsy hn =>
-      cases hn
-      exact ⟨[], _, rfl, List.Forall₂.nil, hsy⟩
-  | a :: p, q, s, h => by
-    cases h with
-    | cons hab hr =>
-      obtain ⟨q0, y, rfl, hm, hsy⟩ := RKP.matches_snoc hr
-      exact ⟨_ :: q0, y, rfl, List.Forall₂.cons hab hm, hsy⟩
 
 theorem RKP.matches_app {p q : Key} {n : Nat} (h : Key.Matches (p ++ [.application n]) q) :
     ∃ q0, q = q0 ++ [.application n] ∧ Key.Matches p q0 := by
@@ -156,30 +145,6 @@ theorem RKP.readsSup_rowlist_nil {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance
   | rowsInst => rfl
   | rowsRow => rfl
 
-/-! ## Applications -/
-
-/-- The instance that an application may be is the one it makes. -/
-theorem RKP.app_val {Ψ : Frame} {f n : Nat} {args : List (Nat × Expr)} {j : Instance}
-    (h : MayOut w ⟨Ψ, .apply f n args⟩ (.val (.inst j))) :
-    j = .mk f (Ψ.instance.path ++ [.application n] ++ Ψ.positions.map .position)
-      (args.map fun a => (a.1, Thunk.pending a.2 Ψ)) := by
-  have hnr : ¬ (Value.inst j).Rigid := fun h0 => TS.rigid_not_inst h0 j rfl
-  generalize ho : Outcome.val (.inst j) = o at h
-  cases h with
-  | step hA _ =>
-    cases hA with
-    | step hs _ _ =>
-      cases hs
-      simp only [Outcome.val.injEq, Value.inst.injEq] at ho
-      exact ho
-    | keys hx => rcases hx with ⟨h0, -⟩ | ⟨h0, -⟩ <;> cases h0
-  | free _ _ hv => exact (hnr (hv _ ho.symm)).elim
-  | split _ _ _ hv => exact (hnr (hv _ ho.symm)).elim
-  | unknown _ hv => exact (hnr (hv _ ho.symm)).elim
-  | pick hx => simp [Expr.picksFrom?] at hx
-  | pickFree _ _ _ hv => exact (hnr (hv _ ho.symm)).elim
-  | changing _ _ hv => exact (hnr (hv _ ho.symm)).elim
-
 /-! ## The lists of a `given` that reads no fallback -/
 
 /-- The lists that a `given` that no argument binds and that reads no fallback may have: their
@@ -214,7 +179,7 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
         · simp only [Value.asList?, Option.some.injEq] at hv
           subst hv
           obtain ⟨x, rfl, hx⟩ := hts t ht
-          exact ⟨x, rfl, fun j hj => (TS.rigid_not_inst hx j hj).elim⟩
+          exact ⟨x, rfl, fun j hj => (Lemma.Ir.Value.Rigid.ne_inst hx j hj).elim⟩
         · simp only [Value.asList?, Option.some.injEq] at hv
           subst hv
           simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht

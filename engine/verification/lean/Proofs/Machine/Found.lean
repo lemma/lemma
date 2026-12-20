@@ -33,35 +33,12 @@ theorem sweptValue_of_inside {c : Ctx} {M : Memo} {π : Place} {v w : Value} (h�
   | ready h ht hr ih => exact .ready ih ht hr
   | row h hr ih => exact .row ih hr
 
-theorem inside_of_sweptValue {c : Ctx} {M : Memo} {w : Value} (h : SweptValue c M w) :
-    ∃ (π : Place) (v : Value), Swept c M π ∧ M π = some (.val v) ∧ Inside v w :=
-  match h with
-  | .place hπ hv => ⟨_, _, hπ, hv, .refl⟩
-  | .ready h ht hr =>
-    let ⟨π, v, hπ, hv, hi⟩ := inside_of_sweptValue h
-    ⟨π, v, hπ, hv, .ready hi ht hr⟩
-  | .row h hr =>
-    let ⟨π, v, hπ, hv, hi⟩ := inside_of_sweptValue h
-    ⟨π, v, hπ, hv, .row hi hr⟩
-
 /-- What the value of a swept place gives is swept. -/
 theorem swept_of_found {c : Ctx} {M : Memo} {π π' : Place} {v : Value} (hπ : Swept c M π)
     (hv : M π = some (.val v)) (h : FoundBy c v π') : Swept c M π' := by
   rcases h with ⟨ts, t, e, Φ, rfl, ht, he, rfl⟩ | ⟨j, D, m, hi, hD, hm, rfl⟩
   · exact .list hπ hv ht he
   · exact .inst hπ (sweptValue_of_inside hπ hv hi) rfl hD hm
-
-/-- A swept place is a root place, or is given by the value of a swept place. -/
-theorem found_of_swept {c : Ctx} {M : Memo} {π' : Place} (h : Swept c M π') :
-    c.RootPlace π' ∨ ∃ (π : Place) (v : Value), Swept c M π ∧ M π = some (.val v) ∧
-      FoundBy c v π' := by
-  cases h with
-  | root h => exact Or.inl h
-  | list hπ hv ht he => exact Or.inr ⟨_, _, hπ, hv, Or.inl ⟨_, _, _, _, rfl, ht, he, rfl⟩⟩
-  | inst hπ hv hj hD hm =>
-    subst hj
-    obtain ⟨π, v, hπ', hv', hi⟩ := inside_of_sweptValue hv
-    exact Or.inr ⟨π, v, hπ', hv', Or.inr ⟨_, _, _, hi, hD, hm, rfl⟩⟩
 
 mutual
 

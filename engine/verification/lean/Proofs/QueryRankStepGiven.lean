@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryRankStepGivenSup
+public import Proofs.Common
 
 /-! The `given` and path group (prefix `RKP`): the rule of a `given` (`Step.givenBound`,
 `givenSupplied`, `givenFallback`, `givenPresent`), the rules `AStep.supplied` and
@@ -23,10 +24,6 @@ namespace Rank
 variable {w : World} {A : Annotations}
 
 /-! ## Helpers -/
-
-theorem RKP.goodF_inst {Φ : Frame} (h : GoodF w A Φ) : GoodI w A Φ.instance := by
-  cases h with
-  | mk hi _ => exact hi
 
 /-- A path below the path of a good instance is at the rows that a request may yet give only in a
 world whose requests may give rows, when what follows the path of the instance does not start
@@ -109,7 +106,7 @@ theorem RKP.aStep_supplied (H : RHyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb 
     exfalso
     rcases hs with hs | ⟨rv, f, -, hsh, hf, -⟩
     · obtain ⟨k, hk, hn, hko⟩ := H.sup Φ l hs
-      have hnl := Ren.ms_no_list H.setup (RKP.goodF_inst hg.inv.2).atSite hk hn hko D m hD hm
+      have hnl := Ren.ms_no_list H.setup (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2).atSite hk hn hko D m hD hm
       rcases hT with h | h
       · exact hnl _ h
       · exact hnl _ h
@@ -145,7 +142,7 @@ theorem RKP.stepR_given (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb :
   intro hg hM
   cases h with
   | givenBound hb hf =>
-    obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (RKP.goodF_inst hg.inv.2) hb
+    obtain ⟨e, Ψ, rfl, hgA, hrk⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) hb
     have hnl : ¬ LeafW w ⟨Φ, .given l fb⟩ := fun hL => by
       rw [(RKP.leaf_given hL).1] at hb
       cases hb
@@ -185,8 +182,8 @@ theorem RKP.stepR_given (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb :
         simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht
         obtain ⟨k, hk, rfl⟩ := ht
         refine GoodT.ready (GoodV.inst (GoodI.mk ?_
-          (RKP.goodI_zero_append (RKP.goodF_inst hg.inv.2) (by simp))
-          (Ren.ms_row (RKP.goodF_inst hg.inv.2).atSite hD hm hT (k + 1)) (by simp)))
+          (RKP.goodI_zero_append (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) (by simp))
+          (Ren.ms_row (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2).atSite hD hm hT (k + 1)) (by simp)))
         exact (Ctx.Intake.rows_le H.setup.intake hreq).trans (Nat.le_add_right _ _)
   | @givenFallback _ _ e o hb hreq hM' =>
     have hnl : ¬ LeafW w ⟨Φ, .given l (some e)⟩ := fun hL => by

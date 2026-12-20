@@ -34,8 +34,8 @@ theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           eval.request.Request.lookup ctx.request key = ok (some rvu) := by
   have hw : WfHeap ctx.program.exprs.nodes.val heap := hE.2.1.2.2.1
   have hreq : RequestRep heap ctx.request c.req := hE.1.2.2
-  obtain ⟨inst, hie, hinst⟩ := gv_spec_ok (gv_frame_instance hp.1)
-  obtain ⟨o, hoe, ho⟩ := gv_spec_ok (gv_instance_argument hinst lu)
+  obtain ⟨inst, hie, hinst⟩ := Lemma.Link.s1_spec_exists (gv_frame_instance hp.1)
+  obtain ⟨o, hoe, ho⟩ := Lemma.Link.s1_spec_exists (gv_instance_argument hinst lu)
   rw [hl.1] at ho
   unfold eval.paths.supplied_value
   simp only [hie, hoe, bind_ok]
@@ -47,8 +47,8 @@ theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     simp
   | none =>
     simp only at ho
-    obtain ⟨base, hbe, hbase⟩ := gv_spec_ok (gv_instance_path hinst)
-    obtain ⟨o1, h1e, h1⟩ := gv_spec_ok
+    obtain ⟨base, hbe, hbase⟩ := Lemma.Link.s1_spec_exists (gv_instance_path hinst)
+    obtain ⟨o1, h1e, h1⟩ := Lemma.Link.s1_spec_exists
       (find_spec heap (.PathPush base (.Label lu)) hw.inv.index)
     simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,
       hbe, h1e, bind_ok]
@@ -79,7 +79,7 @@ theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       obtain ⟨rfl, rfl⟩ := hd
       have hkey : PathRep heap key.val (π.frame.instance.path ++ [.label l]) :=
         .push hcc hbase hl
-      obtain ⟨r, hre, hr⟩ := gv_spec_ok (given_request_lookup hw hreq hkey)
+      obtain ⟨r, hre, hr⟩ := Lemma.Link.s1_spec_exists (given_request_lookup hw hreq hkey)
       rcases hr with ⟨rfl, hnone⟩ | ⟨v, x, rfl, hx, hsome⟩
       · exact ⟨none, hre, .inr hnone⟩
       · exact ⟨some v, hre, ho, x, key, hsome, hx, hkey, hre⟩

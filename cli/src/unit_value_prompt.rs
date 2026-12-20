@@ -6,7 +6,7 @@ use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifier
 use crossterm::queue;
 use crossterm::style::{Color, Print, ResetColor, SetForegroundColor};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode, Clear, ClearType};
-use rust_decimal::Decimal;
+use lemma_engine::DecimalNumber;
 use std::io::{stdout, Write};
 
 const KEY_HINT: &str = "tab focus · ←→ unit · enter submit · esc cancel";
@@ -19,9 +19,9 @@ pub enum Focus {
 
 #[derive(Clone, Debug)]
 pub struct MagnitudeConstraints {
-    pub minimum: Option<Decimal>,
-    pub maximum: Option<Decimal>,
-    pub decimals: Option<u8>,
+    pub minimum: Option<DecimalNumber>,
+    pub maximum: Option<DecimalNumber>,
+    pub decimals: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -199,14 +199,16 @@ pub fn validate_magnitude(clean: &str, constraints: &MagnitudeConstraints) -> Re
             return Err(format!("Too many decimals (max {d})"));
         }
     }
-    let value = Decimal::from_str_exact(clean).map_err(|_| format!("Invalid number: '{clean}'"))?;
-    if let Some(min) = constraints.minimum {
-        if value < min {
+    let value = clean
+        .parse::<DecimalNumber>()
+        .map_err(|_| format!("Invalid number: '{clean}'"))?;
+    if let Some(min) = &constraints.minimum {
+        if value < *min {
             return Err(format!("Must be >= {min}"));
         }
     }
-    if let Some(max) = constraints.maximum {
-        if value > max {
+    if let Some(max) = &constraints.maximum {
+        if value > *max {
             return Err(format!("Must be <= {max}"));
         }
     }
@@ -470,10 +472,10 @@ fn write_finished(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rust_decimal::Decimal;
+    use lemma_engine::DecimalNumber;
 
-    fn decimal(s: &str) -> Decimal {
-        Decimal::from_str_exact(s).expect("decimal")
+    fn decimal(s: &str) -> DecimalNumber {
+        s.parse::<DecimalNumber>().expect("decimal")
     }
 
     fn bounds(min: Option<&str>, max: Option<&str>) -> MagnitudeConstraints {

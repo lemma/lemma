@@ -1,6 +1,8 @@
 module
 public import Proofs.Encode.IntakeStack
 public import Proofs.Encode.IntakeOcc
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The nodes reachable outside bodies are the expressions reachable outside bodies. -/
 
@@ -90,26 +92,6 @@ theorem exprRep_partsOutside {nodes : List ir.program.Node} {i : Nat} {e : Expr}
       obtain ⟨rfl, rfl⟩ := hb
       exact ⟨_, by simp [partsOutside], hx⟩
 
-theorem List.Forall₂.exists_of_mem_right' {α β : Type} {R : α → β → Prop} {l₁ : List α}
-    {l₂ : List β} (h : List.Forall₂ R l₁ l₂) {b : β} (hb : b ∈ l₂) : ∃ a ∈ l₁, R a b := by
-  induction h with
-  | nil => simp at hb
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp hb with rfl | hb'
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨a, ha, hr⟩ := ih hb'
-      exact ⟨a, List.mem_cons_of_mem _ ha, hr⟩
-
-theorem List.Forall₂.exists_of_mem_left' {α β : Type} {R : α → β → Prop} {l₁ : List α}
-    {l₂ : List β} (h : List.Forall₂ R l₁ l₂) {a : α} (ha : a ∈ l₁) : ∃ b ∈ l₂, R a b := by
-  induction h with
-  | nil => simp at ha
-  | cons hab _ ih =>
-    rcases List.mem_cons.mp ha with rfl | ha'
-    · exact ⟨_, List.mem_cons_self, hab⟩
-    · obtain ⟨b, hb, hr⟩ := ih ha'
-      exact ⟨b, List.mem_cons_of_mem _ hb, hr⟩
-
 theorem nodeReach_outreach {nodes : List ir.program.Node} {i j : Nat} {e : Expr}
     (h : ExprRep nodes i e) (hr : ReachesOutside nodes i j) : ∃ x, ExprRep nodes j x ∧ OutReach e x := by
   induction hr generalizing e with
@@ -120,7 +102,7 @@ theorem nodeReach_outreach {nodes : List ir.program.Node} {i j : Nat} {e : Expr}
     obtain rfl := Option.some.inj hn'
     cases hb : e.bodyOp? with
     | none =>
-      obtain ⟨p, hp, hrep⟩ := List.Forall₂.exists_of_mem_left' (hnone hb) hj
+      obtain ⟨p, hp, hrep⟩ := Lemma.Link.QuerySearch.forall₂_mem_left (hnone hb) hj
       obtain ⟨x, hx, hox⟩ := ih hrep
       exact ⟨x, hx, OutReach.part hb hp hox⟩
     | some lb =>
@@ -139,7 +121,7 @@ theorem outreach_nodeReach {nodes : List ir.program.Node} {e x : Expr} (hr : Out
   | @part e p x hn hp _ ih =>
     intro i h
     obtain ⟨n, hnn, hnone, _⟩ := exprRep_partsOutside h
-    obtain ⟨j', hj', hrep⟩ := List.Forall₂.exists_of_mem_right' (hnone hn) hp
+    obtain ⟨j', hj', hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem (hnone hn) hp
     obtain ⟨j, hj, hreach⟩ := ih hrep
     exact ⟨j, hj, ReachesOutside.step hnn hj' hreach⟩
   | @operand e l b x hb _ ih =>

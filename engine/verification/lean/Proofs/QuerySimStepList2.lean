@@ -1,5 +1,8 @@
 module
 public import Proofs.QuerySimStepList1
+public import Proofs.Common
+public import Proofs.CommonRust
+public import Proofs.QuerySimStepStrict1
 
 /-! Helpers of `find`, `unique` and `index`, followed from a source world into a target world:
 the cases of `Finds` and the target `Finds` that follows
@@ -194,10 +197,6 @@ theorem forced_inst {w : World} {L' : Place} {M : Memo} {t : Thunk} {rt : List P
 
 /-! ## The elements of `unique` and `index` -/
 
-theorem forces_reads {M : Memo} {t : Thunk} {rt : List Place} {o : Outcome}
-    (h : Forces M t rt o) : rt = t.reads := by
-  cases h <;> rfl
-
 /-- What `Keys` reads: places of forced elements, and the members of the keys of the elements that
 are instances. -/
 theorem keys_reads {c : Ctx} {M : Memo} : ∀ {ts : List Thunk} {rs : List Place} {os : List Outcome},
@@ -222,40 +221,12 @@ theorem keys_reads {c : Ctx} {M : Memo} : ∀ {ts : List Thunk} {rs : List Place
       exact ⟨t', List.mem_cons_of_mem _ ht', rt', o', hF', fun x hx => by simp [hsub' x hx],
         hcase⟩
 
-theorem mapM_opt_length {α β : Type} {f : α → Option β} : ∀ {l : List α} {ps : List β},
-    l.mapM f = some ps → ps.length = l.length
-  | [], ps, h => by
-    simp only [List.mapM_nil, Option.pure_def, Option.some.injEq] at h
-    subst h; rfl
-  | x :: xs, ps, h => by
-    simp only [List.mapM_cons, Option.pure_def, Option.bind_eq_bind, Option.bind_eq_some_iff,
-      Option.some.injEq] at h
-    obtain ⟨y, -, ys, hys, rfl⟩ := h
-    simp [mapM_opt_length hys]
-
-theorem mapM_opt_append {α β : Type} {f : α → Option β} : ∀ {a b : List α} {ps : List β},
-    (a ++ b).mapM f = some ps →
-      ∃ pa pb, a.mapM f = some pa ∧ b.mapM f = some pb ∧ ps = pa ++ pb
-  | [], b, ps, h => ⟨[], ps, rfl, by simpa using h, rfl⟩
-  | x :: xs, b, ps, h => by
-    simp only [List.cons_append, List.mapM_cons, Option.pure_def, Option.bind_eq_bind,
-      Option.bind_eq_some_iff, Option.some.injEq] at h
-    obtain ⟨y, hy, ys, hys, rfl⟩ := h
-    obtain ⟨pa, pb, ha, hb, rfl⟩ := mapM_opt_append hys
-    exact ⟨y :: pa, pb, by simp [List.mapM_cons, hy, ha], hb, rfl⟩
-
 theorem keyPlaces_length {P : Program} {j : Instance} {ps : List Place}
     (h : keyPlaces P j = some ps) :
     ∃ D, P.definitions[j.definition]? = some D ∧ ps.length = D.key.length := by
   unfold keyPlaces at h
   obtain ⟨D, hD, h⟩ := Option.bind_eq_some_iff.mp h
-  exact ⟨D, hD, mapM_opt_length h⟩
-
-theorem gets_length {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    os.length = ps.length := by
-  induction h with
-  | nil => rfl
-  | cons _ _ ih => simp [ih]
+  exact ⟨D, hD, Lemma.Ir.FKeyed.mapM_length h⟩
 
 /-- The rows that `index` makes of what `Keys` reads are instances of forced elements. -/
 theorem keys_rows {c : Ctx} {M : Memo} :
@@ -269,19 +240,19 @@ theorem keys_rows {c : Ctx} {M : Memo} :
   | _, _, _, .cons (t := t) (j := j) (rt := rt) (ps := ps) (oks := oks) (os := os) hF hp hk hr,
       vs, hvs,
       fuel, rows, hrows => by
-    have hv := mapM_value_val hvs
+    have hv := Lemma.Ir.mapM_value_eq hvs
     obtain ⟨D, hD, hpl⟩ := keyPlaces_length hp
-    have hlk := gets_length hk
+    have hlk := Lemma.Ir.Gets.length_eq hk
     -- split the values: the instance, the key parts, the rest
     obtain ⟨vks, vrs, hvks, hvrs, hvsplit⟩ : ∃ vks vrs, oks.mapM Outcome.value? = some vks ∧
         os.mapM Outcome.value? = some vrs ∧ vs = .inst j :: (vks ++ vrs) := by
       simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
         Option.some.injEq, Outcome.value?] at hvs
       obtain ⟨-, rfl, us, hus, rfl⟩ := hvs
-      obtain ⟨vks, vrs, h1, h2, rfl⟩ := mapM_opt_append hus
+      obtain ⟨vks, vrs, h1, h2, rfl⟩ := Lemma.Ir.ListKeysProof.mapM_append_some hus
       exact ⟨vks, vrs, h1, h2, rfl⟩
     have hlen : vks.length = D.key.length := by
-      rw [mapM_opt_length hvks, hlk, hpl]
+      rw [Lemma.Ir.FKeyed.mapM_length hvks, hlk, hpl]
     subst hvsplit
     cases fuel with
     | zero => simp [Program.parseRows] at hrows
@@ -368,7 +339,7 @@ theorem keysW_sim {w : World} {c : Ctx} {M : Memo} (hp : c.prog = w.ctx.prog) :
     · rcases List.mem_append.mp hm with hm | hm
       · obtain ⟨r', hr', hpr⟩ := hrt r hm
         exact ⟨r', by simp [hr'], hpr⟩
-      · obtain ⟨r', hr', hpr⟩ := forall₂_mem_left hfp hm
+      · obtain ⟨r', hr', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hfp hm
         exact ⟨r', by simp [hr'], hpr⟩
     · obtain ⟨r', hr', hpr⟩ := hrr r hm
       exact ⟨r', by simp [hr'], hpr⟩
@@ -433,15 +404,6 @@ theorem emptyPart_rel {w : World} {a a' : Value} (h : VRel w a a') :
   | inst _ => simp [EmptyPart]
   | keyed _ _ _ _ _ => simp [EmptyPart]
 
-theorem partMatches_rel {w : World} {a a' : Value} (h : VRel w a a') (x : Sc) :
-    partMatches a x ↔ partMatches a' x := by
-  cases h with
-  | same => exact Iff.rfl
-  | range ha hb => simp only [partMatches, scOf_rel ha, scOf_rel hb]
-  | list _ _ => simp [partMatches, scOf, view]
-  | inst _ => simp [partMatches, scOf, view]
-  | keyed _ _ _ _ _ => simp [partMatches, scOf, view]
-
 theorem forall₂_partMatches {w : World} :
     ∀ {a a' : List Value}, List.Forall₂ (VRel w) a a' → ∀ {xs : List Sc},
       List.Forall₂ partMatches a xs ↔ List.Forall₂ partMatches a' xs
@@ -451,7 +413,7 @@ theorem forall₂_partMatches {w : World} :
     | nil => simp
     | cons y ys =>
       simp only [List.forall₂_cons]
-      rw [partMatches_rel hx, forall₂_partMatches hxs]
+      rw [Lemma.Ir.QuerySimStepStrict.partMatches_rel hx, forall₂_partMatches hxs]
 
 theorem conflict_rel {w : World} {a a' b b' : List Value} (ha : List.Forall₂ (VRel w) a a')
     (hb : List.Forall₂ (VRel w) b b') : Conflict a b ↔ Conflict a' b' := by
@@ -475,11 +437,11 @@ theorem distinct_rel {w : World} :
     constructor
     · rintro ⟨h1, h2⟩
       refine ⟨fun s' hs' => ?_, h2⟩
-      obtain ⟨s, hs, hss⟩ := forall₂_mem_right hrs hs'
+      obtain ⟨s, hs, hss⟩ := Lemma.Ir.FFold.forall₂_right_mem hrs hs'
       exact fun hc => h1 s hs ((conflict_rel hr.2 hss.2).mpr hc)
     · rintro ⟨h1, h2⟩
       refine ⟨fun s hs => ?_, h2⟩
-      obtain ⟨s', hs', hss⟩ := forall₂_mem_left hrs hs
+      obtain ⟨s', hs', hss⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hrs hs
       exact fun hc => h1 s' hs' ((conflict_rel hr.2 hss.2).mp hc)
 
 theorem filter_rel {α β : Type} {R : α → β → Prop} {p : α → Bool} {p' : β → Bool}
@@ -597,9 +559,9 @@ theorem keyedOut_sim {w : World} {c c' : Ctx} (hp : c.prog = c'.prog) {Φ Ψ : F
       cases b with
       | false => exact .val .same
       | true =>
-        refine .val (.keyed hf.length_eq (fun k r r' h1 h2 => (forall₂_idx hf k r r' h1 h2).1)
-          (fun k r r' h1 h2 => (forall₂_idx hf k r r' h1 h2).2.length_eq)
-          (fun k r r' n x x' h1 h2 h3 h4 => forall₂_idx (forall₂_idx hf k r r' h1 h2).2 n x x' h3 h4)
+        refine .val (.keyed hf.length_eq (fun k r r' h1 h2 => (Lemma.Ir.AbsStep.idx_of_f2 hf k r r' h1 h2).1)
+          (fun k r r' h1 h2 => (Lemma.Ir.AbsStep.idx_of_f2 hf k r r' h1 h2).2.length_eq)
+          (fun k r r' n x x' h1 h2 h3 h4 => Lemma.Ir.AbsStep.idx_of_f2 (Lemma.Ir.AbsStep.idx_of_f2 hf k r r' h1 h2).2 n x x' h3 h4)
           hd)
     · have hd' : ¬ Distinct rows' := fun h' => hd (hD.mpr h')
       simp only [hd, ↓reduceIte, Option.some.injEq] at h

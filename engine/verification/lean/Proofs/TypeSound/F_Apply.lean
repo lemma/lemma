@@ -4,6 +4,7 @@ public import Proofs.OccurrenceShape
 public import Proofs.TypeSound.Infra
 public import Proofs.TypeSound.P_OccB
 public import Proofs.Order
+public import Proofs.Common
 
 /-! The local soundness of an application: the instance it makes is well typed. -/
 
@@ -31,11 +32,6 @@ theorem apply_lt {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {d : Nat
     unfold Definition.occs
     exact List.mem_flatMap.mpr ⟨r, hr, hm⟩
   exact c.prog.dnum_lt_of_mem hS.scope happ
-
-theorem exists_mem_zip {α β : Type} {xs : List α} {ys : List β} (h : ys.length = xs.length)
-    {x : α} (hx : x ∈ xs) : ∃ y, (x, y) ∈ xs.zip ys := by
-  obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem hx
-  exact ⟨ys[i], List.mem_iff_getElem.mpr ⟨i, by simp [List.length_zip]; omega, by simp⟩⟩
 
 theorem mem_zip_map {α β γ : Type} {xs : List α} {ys : List β} (g : α → γ) {x : α} {y : β}
     (h : (x, y) ∈ xs.zip ys) : (g x, y) ∈ (xs.map g).zip ys := by

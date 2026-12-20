@@ -33,7 +33,7 @@ theorem js_trace {nodes : List ir.program.Node} {heap0 : eval.heap.Heap}
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ O, Memo.ofEntries es0 ⟨Φ.extend op ts[i] (i + 1), e⟩ = some O ∧
               O.IsBool absorbing = false := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   intro d
   induction d with
   | zero =>
@@ -138,7 +138,7 @@ theorem js_replay {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         O.IsBool absorbing = false) :
     eval.steps_lists.junction_stop heap memo place { v, n } body absorbing 0#usize =
       eval.steps_lists.junction_stop heap memo place { v, n } body absorbing k := by
-  have hlen : ts.length ≤ (Usize.max / 64) := hroom.asList_len hv hts
+  have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
   unfold eval.steps_lists.junction_stop eval.steps_lists.junction_stop_loop
   apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
   intro j hjk
@@ -191,10 +191,10 @@ theorem quantifier_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap
     (hext : HeapExtends heap1 heap) (hpre : memo0.entries.val <+: memo.entries.val) :
     eval.steps_lists.step_quantifier heap memo place body absorbing k =
       eval.steps_lists.step_quantifier heap memo place body absorbing 0#usize := by
-  obtain ⟨hm0, hwf0, hprog⟩ := env_parts hE0
-  obtain ⟨hm, hwf, -⟩ := env_parts hE
+  obtain ⟨hm0, hwf0, hprog⟩ := Lemma.Link.Lists.stepEnv_parts hE0
+  obtain ⟨hm, hwf, -⟩ := Lemma.Link.Lists.stepEnv_parts hE
   unfold eval.steps_lists.step_quantifier at hrun
-  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := cursor_bind_ok hrun
+  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrun
   obtain ⟨hh0, hel⟩ := cursor_operand0 hE0 place.frame body.l Φ le hΦ hl _ hlo
   simp only at hh0
   subst hh0
@@ -206,7 +206,7 @@ theorem quantifier_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap
   | Pass p o => cursor_not_need hrest
   | Elements p v n =>
     obtain ⟨x, ts, hM0, hx0, hts, hn⟩ := hel p v n rfl
-    obtain ⟨⟨o, heap2⟩, hfm, hrest⟩ := cursor_bind_ok hrest
+    obtain ⟨⟨o, heap2⟩, hfm, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrest
     simp only [uncurry] at hrest
     cases o with
     | Ok _ => cursor_not_need hrest

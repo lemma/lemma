@@ -149,7 +149,7 @@ theorem memBefore_le_spotNodes (P : Program) (A : Annotations) :
   intro p _
   calc p.1.members.length = (p.1.members.map fun _ => 1).sum := by simp
     _ ≤ (p.1.members.map fun m => (A.member p.2 m.label).size).sum :=
-        List.sum_le_sum fun m _ => ann_size_pos _
+        List.sum_le_sum fun m _ => Lemma.Ir.Typing.Ann.size_pos _
     _ ≤ _ := Nat.le_add_right _ _
 
 
@@ -161,7 +161,7 @@ theorem vEnv_of_ctx {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
   have hn := app_entries_lt hprog hwp.1 hP hA hT.2.2.2.2.1
   have hm := memBefore_le_spotNodes P A
   have hs := hA.2.1
-  have hmax := room_usize_max hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   unfold nameLimit at hs
   exact ⟨hprog, hP, hann, hwa, hT, appAgree_of ctx hprog hwp.1 hT, by omega⟩
 

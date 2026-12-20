@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.GivenPathRead
 public import Proofs.Machine.Order
+public import Proofs.CommonRust
 
 /-! The paths that a supplied value names, as the rule of its `given` reads them: the instance that
 is found for a path (`instKey`), the instances at the paths above a path, the place that the next
@@ -236,17 +237,6 @@ theorem _root_.Lemma.Ir.PathsReadW.knownLen_le {c : Ctx} {M : Memo} {w : Outcome
       · exact absurd (Or.inr hp) hw
       · simpa using this
 
-theorem forall₂_append_left {α β : Type} {R : α → β → Prop} {a b : List α} {ns : List β}
-    (h : List.Forall₂ R (a ++ b) ns) :
-    ∃ n1 n2, ns = n1 ++ n2 ∧ List.Forall₂ R a n1 ∧ List.Forall₂ R b n2 := by
-  induction a generalizing ns with
-  | nil => exact ⟨[], ns, rfl, .nil, h⟩
-  | cons x a ih =>
-    cases h with
-    | cons h1 h2 =>
-      obtain ⟨n1, n2, rfl, h3, h4⟩ := ih h2
-      exact ⟨_ :: n1, n2, rfl, .cons h1 h3, h4⟩
-
 /-- The places read on the paths of an amount are among the places that it reads. -/
 theorem readsSup_amountPaths {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
@@ -277,7 +267,7 @@ theorem readsSup_itemPaths {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l :
   | range _ ha hb _ =>
     cases hs with
     | range ha' hb' =>
-      obtain ⟨n1, n2, rfl, h1, h2⟩ := forall₂_append_left hns
+      obtain ⟨n1, n2, rfl, h1, h2⟩ := Lemma.Link.gvr_forall₂_split hns
       have := readsSup_amountPaths ha ha' h1
       have := readsSup_amountPaths hb hb' h2
       simp only [List.sum_append, List.length_append]
@@ -302,7 +292,7 @@ theorem readsItems_itemPaths {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l
     cases h with
     | cons hx hr =>
       rw [List.flatMap_cons] at hns
-      obtain ⟨n1, n2, rfl, h1, h2⟩ := forall₂_append_left hns
+      obtain ⟨n1, n2, rfl, h1, h2⟩ := Lemma.Link.gvr_forall₂_split hns
       have := readsSup_itemPaths hx (hs x (by simp)) h1
       have := ih hr (fun y hy => hs y (by simp [hy])) h2
       simp only [List.sum_append, List.length_append]

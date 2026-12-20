@@ -65,7 +65,7 @@ theorem instanceAt_covH (hS : Setup c A)
         rcases hr : (R ⟨i.frame l, m.expr⟩).rep with q' | r' | ⟨f, q'⟩
         · obtain ⟨o, ho, hop⟩ := hrep.top.mp ⟨q', hr⟩
           rw [hpin o (ho.sound (Late.whole_sound _))] at hop
-          exact absurd hop (val_notPresent _)
+          exact absurd hop (Lemma.Ir.val_not_present _)
         · rw [hr] at hL
           exact hL.elim
         · rw [hr] at hL

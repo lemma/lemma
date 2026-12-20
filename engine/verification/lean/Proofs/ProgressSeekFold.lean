@@ -173,16 +173,6 @@ section
 variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
-theorem gets_defined {ps : List Place} {os : List Outcome} (h : Gets M ps os) :
-    ∀ p ∈ ps, ∃ o, M p = some o := by
-  induction h with
-  | nil => intro p hp; simp at hp
-  | cons hm _ ih =>
-    intro p hp
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨_, hm⟩
-    · exact ih p hp
-
 theorem finds_exists {c : Ctx} {M : Memo} {op : Expr} {Φ : Frame} {cond : Expr}
     (Q : Place → Prop) :
     ∀ (ts : List Thunk) (k : Nat),
@@ -257,7 +247,7 @@ theorem junctionG_step {Rd : Place → Prop} {Φ : Frame} {e l b : Expr} {Γ : S
     have hP := G.elems hb ho hlT hva
     obtain ⟨rs, os, hJ, hsub⟩ := getJunction_exists' (M := M) bs _ fun p hp =>
       (hP p hp).2.imp fun o h => h.1
-    obtain ⟨o', ho'⟩ := junction_isSome bs os
+    obtain ⟨o', ho'⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some bs os
     refine ⟨_, o', hstep v ts rs os o' ho hva hJ ho', ?_⟩
     intro r hr
     rcases List.mem_cons.mp hr with rfl | hr

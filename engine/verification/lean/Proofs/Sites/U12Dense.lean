@@ -1,6 +1,6 @@
 module
 public import Proofs.Sites.U11Units
-public import Proofs.Plan.MeasuresDimSpec
+public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.MeasuresWideSpec
 public import Proofs.Query.RustHnf
 
@@ -20,27 +20,13 @@ open Lemma.Link.Meas Lemma.Link.QueryHnf Lemma.Link.HeapSpec Lemma.Ir.Hnf
 /-- The measures of a list of measures and exponents. -/
 def keysN (l : List (Usize × plan.measures.Wide)) : List Nat := l.map (·.1.val)
 
-theorem wval_nil (m : Nat) : wval [] m = 0 := rfl
-
-theorem wval_cons (p : Usize × plan.measures.Wide) (l : List (Usize × plan.measures.Wide))
-    (m : Nat) : wval (p :: l) m = (if p.1.val = m then wint p.2 else 0) + wval l m := by
-  unfold wval
-  by_cases h : p.1.val = m
-  · simp [h]
-  · simp [h]
-
-theorem wval_append (l l' : List (Usize × plan.measures.Wide)) (m : Nat) :
-    wval (l ++ l') m = wval l m + wval l' m := by
-  unfold wval
-  simp [List.filter_append]
-
 theorem wval_of_not_mem {l : List (Usize × plan.measures.Wide)} {m : Nat} (h : m ∉ keysN l) :
     wval l m = 0 := by
   induction l with
   | nil => rfl
   | cons p l ih =>
     simp only [keysN, List.map_cons, List.mem_cons, not_or] at h
-    rw [wval_cons, ite_eq_right_of_eq_false _ _ (eq_false (Ne.symm h.1)), ih h.2]
+    rw [Lemma.Link.Meas.wval_cons, ite_eq_right_of_eq_false _ _ (eq_false (Ne.symm h.1)), ih h.2]
     simp
 
 theorem wval_of_mem {l : List (Usize × plan.measures.Wide)} (hnd : (keysN l).Nodup)
@@ -49,7 +35,7 @@ theorem wval_of_mem {l : List (Usize × plan.measures.Wide)} (hnd : (keysN l).No
   | nil => cases hp
   | cons q l ih =>
     simp only [keysN, List.map_cons, List.nodup_cons] at hnd
-    rw [wval_cons]
+    rw [Lemma.Link.Meas.wval_cons]
     rcases List.mem_cons.mp hp with rfl | hp
     · rw [ite_eq_left_of_eq_true _ _ (eq_true rfl), wval_of_not_mem hnd.1]
       simp
@@ -136,7 +122,7 @@ theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : 
         refine step_tail2 j (by omega) x1 (fun j1 hj1v => ?_)
         dsimp only
         refine ⟨⟨by omega, ?_⟩, by omega⟩
-        rw [hj1v, htake, wval_append, wval_cons, wval_nil]
+        rw [hj1v, htake, Lemma.Link.Meas.wval_append, Lemma.Link.Meas.wval_cons, Lemma.Link.Meas.wval_nil]
         have h0 : wval (dim.val.take j.val) col.val = 0 := by
           apply wval_of_not_mem
           intro hm
@@ -154,7 +140,7 @@ theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : 
         dsimp only
         refine ⟨⟨by omega, ?_⟩, by omega⟩
         have hne : i1.val ≠ col.val := fun h => heq (UScalar.eq_of_val_eq h)
-        rw [hj1v, htake, wval_append, wval_cons, wval_nil, ite_eq_right_of_eq_false _ _ (eq_false hne)]
+        rw [hj1v, htake, Lemma.Link.Meas.wval_append, Lemma.Link.Meas.wval_cons, Lemma.Link.Meas.wval_nil, ite_eq_right_of_eq_false _ _ (eq_false hne)]
         simpa using hx
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : j.val = dim.val.length := by

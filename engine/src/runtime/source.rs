@@ -159,7 +159,7 @@ impl Sources {
         bases
     }
 
-    pub(super) fn check(&self, p: &Program, sizes: &[usize]) -> Result<(), LoadError> {
+    pub(super) fn check(&self, p: &Program, sizes: &[u64]) -> Result<(), LoadError> {
         let invalid = LoadError::Representation("invalid source map");
         if self.selection >= crate::runtime::END_OF_DATES
             || !self.program.valid()
@@ -288,7 +288,7 @@ impl Sources {
                     return Err(invalid);
                 };
                 if decl.name.is_empty()
-                    || decl.occurrences.len() != sizes[expr]
+                    || decl.occurrences.len() as u64 != sizes[expr]
                     || !decl.occurrences.iter().all(Span::valid)
                 {
                     return Err(invalid);
@@ -321,7 +321,7 @@ impl Sources {
         Ok(())
     }
 
-    pub(super) fn diagnose(&self, p: &Program, sizes: &[usize], report: Report) -> Diagnostic {
+    pub(super) fn diagnose(&self, p: &Program, sizes: &[u64], report: Report) -> Diagnostic {
         use Reason::*;
         let (spot, path): (_, &[usize]) = match &report.reason {
             AnnotationShape(v) | UnresolvedName(v) | UnknownDefinition(v)
@@ -334,9 +334,11 @@ impl Sources {
             for &i in path {
                 let parts = node_parts(&p.exprs.nodes[expr]);
                 let Some(&next) = parts.get(i) else { break };
-                offset += 1 + parts[..i].iter().map(|&id| sizes[id]).sum::<usize>();
+                offset += 1 + parts[..i].iter().map(|&id| sizes[id]).sum::<u64>();
                 expr = next;
             }
+            let offset = usize::try_from(offset)
+                .expect("BUG: an admitted declaration has fewer occurrences than 2^32");
             decl.occurrences[offset].clone()
         };
         let span = match spot {

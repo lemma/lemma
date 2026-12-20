@@ -2,6 +2,7 @@ module
 
 public import Proofs.Query.RustSearchFold
 public import Proofs.Query.AStepErrRead
+public import Proofs.CommonRust
 
 /-! The premises of `strict_fold_spec` per folded maker.
 
@@ -57,7 +58,7 @@ theorem foldFacts_prim (Φ : Frame) (op : Op) (es : List Expr) :
 theorem foldFacts_violate (Φ : Frame) (g : Nat) (es : List Expr) (ty : Ty) :
     FoldFacts w ⟨Φ, .violate g es ty⟩ (es.map fun e => ⟨Φ, e⟩) true :=
   ⟨trivial, _, _, opRule_violate Φ g es ty, strictLike_strict _ _,
-    fun _ _ h => by cases h; exact raise_notPresent (by simp),
+    fun _ _ h => by cases h; exact Lemma.Ir.QuerySimStepBasic.raise_not_present (by simp),
     fun _ _ _ h _ => (violate_noValue h).elim,
     fun _ vs => ⟨_, rfl, fun v h => by cases h⟩⟩
 
@@ -128,12 +129,6 @@ namespace Lemma.Link.QuerySearch
 open Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Ir.RecordJoin Lemma.Ir.AbsStep
 
-/-- A memo that is some outcome everywhere. -/
-theorem gets_everywhere (g : Place → Outcome) :
-    ∀ ps : List Place, Gets (fun r => some (g r)) ps (ps.map g)
-  | [] => .nil
-  | _ :: ps => .cons rfl (gets_everywhere g ps)
-
 open Classical in
 /-- **The error read of a folded maker** (part EP): the first operand not given, after operands
 given whose sets are not empty, is read by a step of the maker after outcomes of the world
@@ -171,7 +166,7 @@ theorem fold_errRead {w : Late.World} {gs : List Place} {R : Place → ARec} {π
     simp [fill, Ctx.raise, Outcome.IsVal] at this
   obtain ⟨o, hop, -⟩ := hS.viol (πs.map g) (by simp) hnall
   have hs : Step w.ctx (fun r => some (g r)) π πs o :=
-    (step_opRule hk hR).mpr ⟨rfl, _, gets_everywhere g πs, hop⟩
+    (step_opRule hk hR).mpr ⟨rfl, _, Lemma.Ir.QuerySimStepStrict.gets_total g πs, hop⟩
   refine ⟨σ, hσ, _, πs, o, k, hs, hσ, throughOk_none (folded_through hk) (folded_bodyOp? hk), fun i hi r hr => ?_⟩
   have hil : i < πs.length := by omega
   have hrg := hpre i hi r hr

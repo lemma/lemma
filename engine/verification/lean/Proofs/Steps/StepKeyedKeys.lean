@@ -58,32 +58,6 @@ theorem keys_take_succ {c : Ctx} {M : Memo} {ts : List Thunk} {i : Nat} (hi : i 
   rw [List.take_add_one, List.getElem?_eq_getElem hi]
   simpa using keys_append_intro h1 h2
 
-/-- A prefix of the elements read: the reads of the whole list are those of the prefix and of the
-rest. -/
-theorem keys_take_drop {c : Ctx} {M : Memo} {ts : List Thunk} (i : Nat) {rs : List Place}
-    {os : List Outcome} (h : Keys c M ts rs os) :
-    ∃ rs1 rs2 os1 os2, Keys c M (ts.take i) rs1 os1 ∧ Keys c M (ts.drop i) rs2 os2 ∧
-      rs = rs1 ++ rs2 ∧ os = os1 ++ os2 := by
-  apply keys_append_elim
-  rwa [List.take_append_drop]
-
-theorem keys_drop_cons {c : Ctx} {M : Memo} {ts : List Thunk} {i : Nat} (hi : i < ts.length)
-    {rs : List Place} {os : List Outcome} (h : Keys c M (ts.drop i) rs os) :
-    ∃ rs1 rs2 os1 os2, Keys c M [ts[i]] rs1 os1 ∧ Keys c M (ts.drop (i + 1)) rs2 os2 ∧
-      rs = rs1 ++ rs2 ∧ os = os1 ++ os2 := by
-  rw [List.drop_eq_getElem_cons hi] at h
-  have h' : Keys c M ([ts[i]] ++ ts.drop (i + 1)) rs os := by simpa using h
-  exact keys_append_elim h'
-
-/-- An extension of the memo that has the reads of a list gives the same reads. -/
-theorem keys_of_ext {c : Ctx} {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = some v)
-    {ts : List Thunk} {rs : List Place} {os : List Outcome} (h : Keys c M' ts rs os)
-    (hall : ∀ r ∈ rs, M r ≠ none) : Keys c M ts rs os := by
-  apply Keys.congr h
-  intro r hr
-  obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp (hall r hr)
-  rw [hv, hext r v hv]
-
 theorem keys_defd' {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place} {os : List Outcome}
     (h : Keys c M ts rs os) : ∀ r ∈ rs, M r ≠ none := by
   intro r hr

@@ -58,7 +58,7 @@ theorem node_witF {R : Place → ARec} {ps : List Place} {m : Mode} {F : List En
       have hy : Memo.ofEntries (nodeEntries F fs) ρ = some y := ofEntries_append_some hn
       rw [hx] at hy
       cases hy
-      obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists hn
+      obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists hn
       exact ⟨List.mem_append_left _ (List.mem_map.mpr ⟨e, he, rfl⟩), hF.wit e he⟩
     | none =>
       obtain ⟨f, hf, rfl, hfx⟩ := ofEntries_chosen (ofEntries_append_none hn hx)
@@ -144,13 +144,13 @@ structure SearchAt (w : Late.World) (A : Annotations) (look : eval.query.astep.L
   step : TS.SearchStep (modeOf' mode) π
   fix : FixOk w A R (modeOf' mode) F
   fixRep : List.Forall₂ (EntryRep look.ctx.program.exprs.nodes.val heap) fixedR F
-  fixLen : F.length ≤ Usize.max / 8
+  fixLen : F.length ≤ heapRoom
   /-- The outcomes that a step of `unique` or `index` over witnesses reads have room. -/
   keyed : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ M, ExtOf F M →
     (∀ x, M ⟨π.frame, le⟩ = some x →
       x ∈ witnesses w.ctx ⟨π.frame, le⟩ (R ⟨π.frame, le⟩).rep (modeOf' mode)) →
     ∀ v ts rs os, M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
-      Keys w.ctx M ts rs os → os.length ≤ Usize.max / 8
+      Keys w.ctx M ts rs os → os.length ≤ heapRoom
   known : GivenKnown look.ctx.program.exprs.nodes.val heap w.ctx π F look.reps.followed.known
   /-- A search for values only reads no place whose set is `Top`. -/
   values : mode = .Values → ∀ M rs o, ExtOf F M → Step w.ctx M π rs o → ∀ ρ ∈ rs,
@@ -165,7 +165,7 @@ theorem RepsAt.mono {look : eval.query.astep.Look} {heap heap' : eval.heap.Heap}
 theorem PlaceAt.mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap}
     {place : eval.outcome.Place} {π : Place} (h : PlaceAt w A nodes heap place π)
     (he : HeapExtends heap heap') : PlaceAt w A nodes heap' place π :=
-  ⟨Lists.placeMono he h.rep, h.good, h.el, h.size⟩
+  ⟨Lemma.Link.HeapSpec.heapExtends_place he h.rep, h.good, h.el, h.size⟩
 
 /-- What is known of paths is kept when the heap and the memo grow. -/
 theorem knownRep_mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {c : Ctx} {M M' : Memo}
@@ -174,7 +174,7 @@ theorem knownRep_mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {c 
     KnownRep nodes h' c M' F known rv := by
   intro k hn
   obtain ⟨q, i, kp, a1, a2, a3, a4, a5, a6, a7⟩ := hk k hn
-  refine ⟨q, i, kp, pathMono he a1, a2, a3, pathMono he a4, PathsSpec.ClassRep.mono he a5, a6,
+  refine ⟨q, i, kp, Lemma.Link.HeapSpec.pathRep_mono he a1, a2, a3, Lemma.Link.HeapSpec.pathRep_mono he a4, PathsSpec.ClassRep.mono he a5, a6,
     fun hF => ?_⟩
   have a7 := a7 hF
   cases hc : kp.class with
@@ -185,7 +185,7 @@ theorem knownRep_mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {c 
   | Pending b lb =>
     rw [hc] at a7
     obtain ⟨j, q', I, rs, b1, b0, b2, b3, b4⟩ := a7
-    exact ⟨j, q', I, rs, b1, pathMono he b0, b2.mono hM, gv_instanceRep_ext he b3, placesMono he b4⟩
+    exact ⟨j, q', I, rs, b1, Lemma.Link.HeapSpec.pathRep_mono he b0, b2.mono hM, gv_instanceRep_ext he b3, placesMono he b4⟩
   | Wrong => trivial
 
 theorem knownReadsRoom_mono {h h' : eval.heap.Heap} {known : eval.given.KnownPaths} {rv : ReqVal}
@@ -193,7 +193,7 @@ theorem knownReadsRoom_mono {h h' : eval.heap.Heap} {known : eval.given.KnownPat
   obtain ⟨ns, h8, h9⟩ := hk
   refine ⟨ns, h8.imp fun _ _ hx => ?_, h9⟩
   obtain ⟨q, kp, a1, a2, a3⟩ := hx
-  exact ⟨q, kp, pathMono he a1, a2, a3⟩
+  exact ⟨q, kp, Lemma.Link.HeapSpec.pathRep_mono he a1, a2, a3⟩
 
 theorem GivenKnown.mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {c : Ctx} {π : Place}
     {F F' : List Entry} {known : eval.given.KnownPaths} (hk : GivenKnown nodes h c π F known)
@@ -243,6 +243,12 @@ theorem total (P : SearchAt w A look heap ps R place π mode fixedR F) :
 theorem nodeLe (fs : List LFrame) : (Memo.ofEntries F).Le (Memo.ofEntries (nodeEntries F fs)) :=
   fun _ _ h => ofEntries_append_some h
 
+/-- The parts of the expression of the place are within the items that a step can go through. -/
+theorem parts (P : SearchAt w A look heap ps R place π mode fixedR F) :
+    π.expr.parts.length ≤ stepRoom := by
+  obtain ⟨d, Γ, a, hP⟩ := good_placeTyW P.good
+  exact parts_room P.env.rep (occ_hasExpr hP.1)
+
 /-- **What the rule needs at a node**, when `rule_room` has checked its room. -/
 theorem nodeEnv (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : List LFrame}
     {heap' : eval.heap.Heap} {memo : eval.outcome.Memo} (hre : Reach P.loop.K fs)
@@ -278,7 +284,7 @@ theorem nodeBody (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : 
       TS.SideCost P.loop.c (Memo.ofEntries (nodeEntries P.loop.fixedL fs)) π := by
   have E' := P.env.mono hk.1 hk.2.1 hk.2.2
   have hp' : PlaceRep look.ctx.program.exprs.nodes.val heap' place π :=
-    Lists.placeMono hk.1 P.rep
+    Lemma.Link.HeapSpec.heapExtends_place hk.1 P.rep
   obtain ⟨d, Γ, a, hP⟩ := good_placeTyW P.good
   have hhas := occ_hasExpr hP.1
   have hfits : ∀ q, π.expr = .number q → Fits q := by
@@ -289,7 +295,7 @@ theorem nodeBody (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : 
   intro hroom
   obtain ⟨hEnv, hSide, hcost⟩ := nodeEnv P hre hk hME hnd hroom
   refine ⟨?_, hcost⟩
-  obtain ⟨n, hn⟩ := exprRep_node hp'.2
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hp'.2
   by_cases hg : ∃ l fb, π.expr = .given l fb
   · obtain ⟨l, fb, hl⟩ := hg
     obtain ⟨lu, fbu, hgn⟩ : ∃ lu fbu, look.ctx.program.exprs.nodes.val[place.expr.val]? =
@@ -325,9 +331,9 @@ theorem cursor (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : Li
   rcases hc with rfl | ⟨fs0, heap0, heap1, memo0, q, h0, hst, hx, hpre⟩
   · rfl
   have E' := P.env.mono h.kept.1 h.kept.2.1 h.kept.2.2
-  have hp0 : PlaceRep look.ctx.program.exprs.nodes.val heap0 place π := Lists.placeMono h0.kept.1 P.rep
-  have hp' : PlaceRep look.ctx.program.exprs.nodes.val heap' place π := Lists.placeMono h.kept.1 P.rep
-  obtain ⟨n, hn⟩ := exprRep_node hp'.2
+  have hp0 : PlaceRep look.ctx.program.exprs.nodes.val heap0 place π := Lemma.Link.HeapSpec.heapExtends_place h0.kept.1 P.rep
+  have hp' : PlaceRep look.ctx.program.exprs.nodes.val heap' place π := Lemma.Link.HeapSpec.heapExtends_place h.kept.1 P.rep
+  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hp'.2
   obtain ⟨⟨u0, hr0⟩, hrun⟩ := nodeRun_of_need hn hst
   have room : ∀ {fs heap' memo}, NodeAt P.loop fs heap' memo → ∀ u,
       eval.query.table.rule_room look.ctx heap' memo place = .ok (.Ok u) →
@@ -335,14 +341,14 @@ theorem cursor (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : Li
     intro fs heap' memo h u hu
     have E := P.env.mono h.kept.1 h.kept.2.1 h.kept.2.2
     obtain ⟨r, hr, hrp⟩ := spec_imp_exists (table_rule_room_spec (ctx := look.ctx) E.wf.1.1 h.kept.2.1
-      h.memo h.nodup (Lists.placeMono h.kept.1 P.rep))
+      h.memo h.nodup (Lemma.Link.HeapSpec.heapExtends_place h.kept.1 P.rep) P.parts)
     rw [hu] at hr
     obtain rfl := Result.ok_injective hr
     exact hrp
   have hE0 := (nodeEnv P h0.reach h0.kept h0.memo h0.nodup (room h0 _ hr0)).1
   rw [concrete_step_from hn, concrete_step_from hn]
   obtain ⟨r, hr, -⟩ := spec_imp_exists (table_rule_room_spec (ctx := look.ctx) E'.wf.1.1 h.kept.2.1
-    h.memo h.nodup hp')
+    h.memo h.nodup hp' P.parts)
   rw [hr, bind_ok, bind_ok]
   cases r with
   | Err e => rfl
@@ -364,13 +370,13 @@ theorem nodeOk (P : SearchAt w A look heap ps R place π mode fixedR F) :
     NodeOk P.loop look place := by
   intro fs heap' memo hre hk hME hnd
   have E' := P.env.mono hk.1 hk.2.1 hk.2.2
-  exact nodeResult_of_body (π := π) rfl E'.wf.1.1 rfl hk.2.1 (Lists.placeMono hk.1 P.rep) hME hnd
-    (P.total fs hre) hk.2.2 (P.nodeBody hre hk hME hnd)
+  exact nodeResult_of_body (π := π) rfl E'.wf.1.1 rfl hk.2.1 (Lemma.Link.HeapSpec.heapExtends_place hk.1 P.rep) hME hnd
+    (P.total fs hre) hk.2.2 P.parts (P.nodeBody hre hk hME hnd)
 
 /-- The witnesses of a place given are at most the ids of its rep and three more. -/
 theorem witBound (P : SearchAt w A look heap ps R place π mode fixedR F) : WitBound P.loop := by
   refine wit_of_ps fun ρ hρ => ?_
-  obtain ⟨r, hr, hrep⟩ := forall₂_mem_right' P.reps.2 hρ
+  obtain ⟨r, hr, hrep⟩ := Lemma.Ir.FFold.forall₂_right_mem P.reps.2 hρ
   exact (witnesses_len hrep _ _ _).trans (P.repLen r hr)
 
 theorem hyp (P : SearchAt w A look heap ps R place π mode fixedR F) :
@@ -402,7 +408,7 @@ theorem hyp (P : SearchAt w A look heap ps R place π mode fixedR F) :
 /-- **`search`** over the tree of the place. -/
 theorem search (P : SearchAt w A look heap ps R place π mode fixedR F)
     (fixed : Slice eval.outcome.Entry) (hfx : fixed.val = fixedR)
-    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ Usize.max / 8) :
+    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.search heap look place mode fixed more ⦃ SearchPost P.loop more ⦄ :=
   search_spec P.hyp fixed more hfx P.env.wf.2.2.1 P.env.small P.fixRep P.fix.nodup hmore
 

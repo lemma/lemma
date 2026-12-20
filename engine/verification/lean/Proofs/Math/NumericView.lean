@@ -1,33 +1,10 @@
 module
 public import Specification.Ir.Soundness
+public import Proofs.PrimitiveSound
 
 @[expose] public section
 
 namespace Lemma.Ir
-
-theorem ofElem_number {v : Value} : v.OfElem .number ↔ ∃ q, v = .num q ∧ Fits q := by
-  cases v <;> simp [Value.OfElem]
-
-theorem ofElem_measure {v : Value} {m : Meas} :
-    v.OfElem (.measure m) ↔ ∃ q, v = .amt q m ∧ Fits q := by
-  cases v <;> simp [Value.OfElem, eq_comm]
-
-/-- Every dimensional operand is a number that fits, with its dimension. -/
-theorem view_of_dim {v : Value} {E : Elem} {d : Dimension} (h : v.OfElem E)
-    (hk : E.kind? = some (.dim d)) : ∃ q, view v = some (.num q, d) ∧ Fits q := by
-  cases E <;> simp [Elem.kind?] at hk
-  case number =>
-    subst hk
-    obtain ⟨q, rfl, hq⟩ := ofElem_number.mp h
-    exact ⟨q, rfl, hq⟩
-  case measure m =>
-    cases m with
-    | ratio => simp at hk
-    | dimension d' =>
-      simp at hk
-      subst hk
-      obtain ⟨q, rfl, hq⟩ := ofElem_measure.mp h
-      exact ⟨q, rfl, hq⟩
 
 theorem scOf_cmp {E : Elem} {va vb : Value} (hE : E = .number ∨ ∃ m, E = .measure m)
     (ha : va.OfElem E) (hb : vb.OfElem E) :

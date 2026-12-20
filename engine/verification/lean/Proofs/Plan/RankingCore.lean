@@ -23,12 +23,12 @@ theorem rk_zip_snd_forall {α : Type} {β : Type} (Q : β → Prop) :
   | _ :: _, [], h => by simp at h
 
 theorem rk_child_size_le {t u : Ann} (hu : u ∈ t.parts) : u.size + 1 ≤ t.size := by
-  have h1 := rkB_size_eq t
+  have h1 := Lemma.Ir.Typing.Ann.size_eq t
   have h2 := List.le_sum_of_mem (List.mem_map_of_mem (f := Ann.size) hu)
   omega
 
 theorem rk_parts_size_le (t : Ann) : (t.parts.map Ann.size).sum + 1 = t.size := by
-  have := rkB_size_eq t
+  have := Lemma.Ir.Typing.Ann.size_eq t
   omega
 
 theorem rk_length_le_sum (ts : List Ann) (h : ∀ u ∈ ts, 1 ≤ u.size) :
@@ -39,9 +39,6 @@ theorem rk_length_le_sum (ts : List Ann) (h : ∀ u ∈ ts, 1 ≤ u.size) :
     have := h u List.mem_cons_self
     have := ih (fun v hv => h v (List.mem_cons_of_mem _ hv))
     simp; omega
-
-theorem rk_ann_size_pos (u : Ann) : 1 ≤ u.size := by
-  have := rkB_size_eq u; omega
 
 /-- The step of a rule that pushes every part of the expression with the scope of the expression
 (`parts`, whose evidence `L.a.parts` is below `L.a`): the items it pushes, and the condition `X`
@@ -70,7 +67,7 @@ theorem rk_step_core {P : Program} {A : Annotations} {rp : ir.program.Program}
   have hlen : parts.length = L.e.parts.length := hparts.length_eq
   obtain ⟨hr1, hr2⟩ := hr
   obtain ⟨hfit, hsz⟩ := hit.2.2.2.2.2
-  obtain ⟨htl, -⟩ := rkB_fits_parts hfit
+  obtain ⟨htl, -⟩ := Lemma.Ir.fits_parts hfit
   constructor
   · intro hf hRk
     obtain ⟨⟨hl, hb⟩, hX, -⟩ := hQ.mp hRk

@@ -35,7 +35,7 @@ theorem rk_check_apply {P : Program} {A : Annotations} {rp : ir.program.Program}
   rw [hi]
   simp only [bind_ok]
   have hep : L.e.parts = ars.map (·.2) := by rw [hE]; rfl
-  have hal := rk_args_length hargs
+  have hal := scopeA_args_length hargs
   have hRk : Ranked P A L.Γ L.ops L.e L.a ↔
       (L.a.parts.length = L.e.parts.length ∧ ∀ q ∈ L.a.parts, Ann.Below q L.a) ∧
       (∀ p ∈ ars.zip L.a.parts, p.2.rank < (A.member dl p.1.1).rank) ∧

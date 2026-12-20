@@ -63,11 +63,6 @@ theorem Tt_tySub_iff (T U : Ty) : Ty.Sub T U ↔ Tt_TySub T U := by
       subst hp
       exact Ty.Sub.keyed hs
 
-theorem Tt_spec_dec {r : Result Bool} {p : Prop} (h : Decides r p) : r ⦃ b => b = true ↔ p ⦄ := by
-  obtain ⟨b, hr, hb⟩ := h
-  rw [hr]
-  exact (spec_ok b).mpr hb
-
 theorem Tt_elem_sub_same (a b : ir.syntax.Elem)
     (h1 : ∀ x y, ¬ (a = .Inst x ∧ b = .Inst y)) (h2 : ∀ d y, ¬ (a = .Row d ∧ b = .Inst y)) :
     plan.types.elem_sub a b = ir.syntax.same_elem a b := by
@@ -84,18 +79,18 @@ theorem Tt_elem_sub {a b : ir.syntax.Elem} {E F : Elem} (ha : ElemRep a E) (hb :
     cases E <;> simp only [ElemRep] at ha
     cases F <;> simp only [ElemRep] at hb
     simp only [plan.types.elem_sub]
-    exact Tt_spec_dec (TypesIsSubset_proof x y _ _ ha hb)
+    exact PremSpec_of_decides (TypesIsSubset_proof x y _ _ ha hb)
   by_cases hr : ∃ d y, a = .Row d ∧ b = .Inst y
   · obtain ⟨d, y, rfl, rfl⟩ := hr
     cases E <;> simp only [ElemRep] at ha
     cases F <;> simp only [ElemRep] at hb
     simp only [plan.types.elem_sub]
-    exact Tt_spec_dec (TypesContains_proof y _ d _ hb ha)
+    exact PremSpec_of_decides (TypesContains_proof y _ d _ hb ha)
   push Not at hi hr
   rw [Tt_elem_sub_same a b (fun x y h => hi x y h.1 h.2) (fun d y h => hr d y h.1 h.2)]
   refine spec_mono (Tt_same_elem a b) ?_
   intro r hr'
-  rw [hr', Tt_elem_inj ha hb]
+  rw [hr', Lemma.Link.HeapSpec.elem_inj ha hb]
   have hn1 : ∀ x y, ¬ (E = .inst x ∧ F = .inst y) := by
     rintro x y ⟨rfl, rfl⟩
     cases a <;> simp only [ElemRep] at ha
@@ -110,7 +105,7 @@ theorem Tt_elem_sub {a b : ir.syntax.Elem} {E F : Elem} (ha : ElemRep a E) (hb :
 
 theorem tySub_proof : Decide.tySub := by
   intro a b T U ha hb
-  refine Tt_decides ?_
+  refine PremDecides_of_spec ?_
   rw [Tt_tySub_iff]
   cases a <;> cases T <;> simp only [TyRep] at ha
   all_goals cases b <;> cases U <;> simp only [TyRep] at hb
@@ -126,7 +121,7 @@ theorem tySub_proof : Decide.tySub := by
   · rename_i x ps A P' e F
     unfold plan.types.ty_sub
     simp only
-    rw [Tt_to_vec core.clone.CloneUsize Tt_clone_usize x]
+    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok x]
     simp only [Std.bind_ok]
     exact Tt_elem_sub (a := .Inst x) (E := .inst A) ha.1 hb
   · rename_i x ps A P' y qs B Q'
@@ -140,7 +135,7 @@ theorem tySub_proof : Decide.tySub := by
     by_cases hb2 : b1 = true
     · simp only [hb2, ↓reduceIte]
       have hsub := TypesIsSubset_proof x y A B ha.1 hb.1
-      refine spec_mono (Tt_spec_dec hsub) ?_
+      refine spec_mono (PremSpec_of_decides hsub) ?_
       intro r hr
       rw [hr, Tt_TySub]
       exact ⟨fun h => ⟨hb1'.mp hb2, h⟩, fun h => h.2⟩

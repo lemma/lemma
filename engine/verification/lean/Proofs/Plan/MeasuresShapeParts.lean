@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.MeasuresShapeKey
 public import Proofs.Plan.MeasuresBuiltin
+public import Proofs.Plan.TypesClone
 
 /-! The parts of a key (`key_part_of`, `key_part_of_label`, `key_parts`) as `Elem.keyPart?` and
 `Definition.keyParts`. -/
@@ -13,21 +14,6 @@ namespace Lemma.Link.Meas
 
 open Lemma.Ir
 
-theorem clone_meas_eq (m : ir.syntax.Meas) : plan.types.clone_meas m = ok m := by
-  cases m with
-  | Ratio => simp [plan.types.clone_meas]
-  | Dimension d =>
-    simp only [plan.types.clone_meas]
-    have := alloc.slice.Slice.to_vec_spec (BuiltinClone (Usize × I64)) (alloc.vec.Vec.deref d)
-      (fun x _ => meas_builtin_clone _ x)
-    obtain ⟨r, hr, hs⟩ := spec_imp_exists this
-    have hrd : r = d := by
-      apply alloc.vec.Vec.ext
-      have := congrArg Slice.val hs
-      simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using this.symm
-    rw [hr, hrd]
-    simp only [Aeneas.Std.bind_ok]
-
 theorem key_part_of_spec {e : ir.syntax.Elem} {E : Elem} (h : ElemRep e E) :
     plan.types.key_part_of e ⦃ o => match o with
       | none => E.keyPart? = none
@@ -37,11 +23,11 @@ theorem key_part_of_spec {e : ir.syntax.Elem} {E : Elem} (h : ElemRep e E) :
   · simp [plan.types.key_part_of, plan.types.elem_part, Elem.keyPart?, Elem.part?, KeyPartRep, PartRep]
   · simp [plan.types.key_part_of, plan.types.elem_part, Elem.keyPart?, Elem.part?, KeyPartRep, PartRep]
   · rename_i m M
-    simp [plan.types.key_part_of, plan.types.elem_part, clone_meas_eq, Elem.keyPart?, Elem.part?,
+    simp [plan.types.key_part_of, plan.types.elem_part, Lemma.Link.Tt_clone_meas, Elem.keyPart?, Elem.part?,
       KeyPartRep, PartRep, h]
   · rename_i r R
     cases r <;> cases R <;> simp only [RangeOfRep] at h <;>
-      simp [plan.types.key_part_of, plan.types.range_part, clone_meas_eq, Elem.keyPart?,
+      simp [plan.types.key_part_of, plan.types.range_part, Lemma.Link.Tt_clone_meas, Elem.keyPart?,
         RangeOf.part, KeyPartRep, PartRep, h]
   · simp [plan.types.key_part_of, plan.types.elem_part, Elem.keyPart?, Elem.part?, KeyPartRep, PartRep]
   · simp [plan.types.key_part_of, plan.types.elem_part, Elem.keyPart?, Elem.part?, KeyPartRep, PartRep]
@@ -195,7 +181,7 @@ theorem key_parts_spec {nodes : List ir.program.Node} {d : ir.program.Definition
           simp only [hlt', ite_true]
           step as ⟨i2, hi2⟩
           have hiD : i.val < D.key.length := by omega
-          obtain ⟨b, hb, hbR⟩ := meas_forall₂_getElem?' hkey i.val i2
+          obtain ⟨b, hb, hbR⟩ := Lemma.Link.Tt_F2_get' hkey i.val i2
             (by rw [List.getElem?_eq_getElem hlt, hi2])
           have hbi : D.key[i.val] = b := by
             rw [List.getElem?_eq_getElem hiD] at hb; exact Option.some.inj hb

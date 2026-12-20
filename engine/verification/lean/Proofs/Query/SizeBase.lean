@@ -1,6 +1,8 @@
 module
 
 public import Proofs.Query.PostTactic
+public import Specification.Link.Numbers
+public import Proofs.CommonRust
 
 /-! **The sizes of the query of the Rust.** What a world and its heap hold is counted by `held`: the
 cells, the places, the ways and the global sets. Each function of the query adds at most a number
@@ -14,7 +16,7 @@ open Aeneas Aeneas.Std Lemma.Proofs
 namespace Lemma.Size
 
 /-- More than a 64th of the indices there are. -/
-def Full (n : Nat) : Prop := Usize.max / 64 < n
+def Full (n : Nat) : Prop := stepRoom < n
 
 theorem Full.mono {a b : Nat} (h : Full a) (hab : a ≤ b) : Full b := Nat.lt_of_lt_of_le h hab
 
@@ -250,11 +252,6 @@ theorem Grew.trans {h h' h'' : eval.heap.Heap} {k k' : Nat} (g : Grew h k h')
   ⟨g.cells.trans g'.cells, by have := g.size; have := g'.size; omega⟩
 
 /-! ## Vectors -/
-
-theorem vec_new {T : Type} : (alloc.vec.Vec.new T).val = [] := rfl
-
-theorem vec_deref {T : Type} (v : alloc.vec.Vec T) : (alloc.vec.Vec.deref v).val = v.val := by
-  simp [alloc.vec.Vec.deref]
 
 theorem Aeneas_Std_alloc_vec_Vec_push {T : Type} (v : alloc.vec.Vec T) (x : T) :
     Post (alloc.vec.Vec.push v x) fun v' => v'.val = v.val ++ [x] := by

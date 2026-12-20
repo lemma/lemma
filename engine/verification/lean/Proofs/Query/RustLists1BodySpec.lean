@@ -6,7 +6,7 @@ public import Proofs.QueryFamily
 /-! **`body_operator_spec`**, the whole `body_operator` of `astep/lists.rs` (`map`, `filter`, `sort`,
 `find`, `any`, `all`, `sum`, `product`).
 
-The list place not given is the error. A `Top` list place: nothing (`body_top`: no run). Else at
+The list place not given is the error. A `Top` list place: nothing, as there is no run. Else at
 `map` the search in the mode `Pass` (`map_searchAt`, `map_wit_exact`, `map_wit_reads`); at the
 others the final violation and the read of the list when the list place may be a violation
 (`noneOut_exact`), then `over_list` over each list of the rep (`over_lists_spec`): a place that is
@@ -100,7 +100,7 @@ theorem body_rest_spec (P : RepsAt w A look heap gv R)
     (hnt : ¬ Late.MayBePresent w ⟨Φ, l⟩) (hch : ¬ w.Changes ⟨Φ, l⟩)
     (hpu : ∀ o o', Late.MayOut w ⟨Φ, l⟩ o → Late.MayOut w ⟨Φ, l⟩ o' → o = o')
     (hg : GatheredRep look.ctx.program.exprs.nodes.val heap g ARep.empty [] false)
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     (do
       let b1 ← eval.query.decide.may_violation val
       let g1 ←
@@ -183,7 +183,7 @@ theorem body_rest_spec (P : RepsAt w A look heap gv R)
       ∀ ρ, ρ ∈ rds ↔ ∃ M rs o, Late.AStep w M ⟨Φ, x⟩ rs o ∧ Valid w M rs ∧ ρ ∈ rs))
     heap _ _ g1 more ⟨Kept.refl hw hcs, fun e he => (by cases he; rfl), fun u hu => (by cases hu)⟩
     ?_) ?_
-  · rw [s1_deref_val]
+  · rw [Lemma.Proofs.deref_val]
     rcases pinned_lists hA hnt hpu (repLists_nodup hw hval) with
       hnil | ⟨v, ts, hv1, hts, hpin, hnone⟩
     · -- no list
@@ -209,7 +209,7 @@ theorem body_rest_spec (P : RepsAt w A look heap gv R)
       subst hrs0
       refine Or.inr ⟨vI, hlv', fun hc8 _ => ?_⟩
       have hroom : ListRoom heap := ⟨hc8, hcs⟩
-      have hn30 : ts.length ≤ Usize.max / 64 := hroom.asList_len hx hts
+      have hn30 : ts.length ≤ stepRoom := hroom.asList_len hx hts
       have LA : ListAt w A ⟨look.ctx, look, place, { place with expr := lI }⟩ heap gv R Φ x l vI v
           ts :=
         ⟨P, rfl, Q, hroom, hrho, hρl, list_witness_values w.ctx ⟨Φ, l⟩
@@ -248,7 +248,7 @@ at `place`, its list at the node `lI`. -/
 theorem body_operator_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, x⟩)
     (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l) (hb : x.bodyOp? = some (l, e))
-    (hmore : more.val.length ≤ Usize.max / 8) :
+    (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.lists.body_operator look.ctx heap look place lI more ⦃ r =>
       BodyPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ more r ⦄ := by
   classical

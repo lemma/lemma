@@ -91,19 +91,6 @@ theorem end_step_empty {v : Value} (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.
   · exact Step.lastEmpty hl hv
   · exact Step.firstEmpty hl hv
 
-theorem end_step_forced {v : Value} {t : Thunk} {rt : List Place} {o : Outcome}
-    (hl : M ⟨Φ, l⟩ = some (.val v)) (ht : endT first v = some t) (hF : Forces M t rt o) :
-    Step c M ⟨Φ, endX first l⟩ (⟨Φ, l⟩ :: rt) o := by
-  obtain ⟨ts, hts, he⟩ := endT_some ht
-  cases first
-  · exact Step.last hl hts (by simpa using he) hF
-  · cases ts with
-    | nil => simp at he
-    | cons t' ts' =>
-      simp only [↓reduceIte, List.head?_cons, Option.some.injEq] at he
-      subst he
-      exact Step.first hl hts hF
-
 variable {w : Late.World}
 
 /-- `AStep.head`, `AStep.tail`. -/
@@ -165,16 +152,12 @@ theorem end_none_run {y : Outcome} (hy : Late.MayOut w ⟨Φ, l⟩ y) (hn : y.No
     end_astep_step (step_none (endX_listOf first l) (setM_at _ _ _) hn) fun _ => ⟨rfl, hn⟩,
     valid_set (valid_nil _) hy⟩
 
-theorem raise_noValue (c : Ctx) (Φ : Ir.Frame) (q : Requirement) : (c.raise Φ q).NoValue := by
-  intro v h
-  simp [Ctx.raise] at h
-
 /-- The run over an empty list. -/
 theorem end_empty_run {v : Value} (hy : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some []) :
     ∃ M, Late.AStep w M ⟨Φ, endX first l⟩ [⟨Φ, l⟩] (w.ctx.raise Φ .listNotEmpty) ∧
       Valid w M [⟨Φ, l⟩] :=
   ⟨setM (fun _ => none) ⟨Φ, l⟩ (.val v),
-    end_astep_step (end_step_empty (setM_at _ _ _) hv) fun _ => ⟨rfl, raise_noValue _ _ _⟩,
+    end_astep_step (end_step_empty (setM_at _ _ _) hv) fun _ => ⟨rfl, Lemma.Ir.QueryDepthW.Rank.RKR.raise_noValue _ _ _⟩,
     valid_set (valid_nil _) hy⟩
 
 end Rules
@@ -214,7 +197,7 @@ theorem wit_real (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hc : ¬ w.C
     have hxn : x.NoValue := by
       cases hc with
       | same => exact hn
-      | present _ hp => exact present_noValue hp
+      | present _ hp => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp
       | final _ _ h _ => exact h
     obtain ⟨M, hA', hV⟩ := end_none_run (first := first) hx hxn
     exact ⟨M, x, hA', hV, hc⟩
@@ -327,7 +310,7 @@ theorem real_wit (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ La
     subst hrs
     refine ⟨v, t, (mem_repLists hA hnt v).mpr ⟨endT_listLike ht, hm⟩, ht,
       forceOut_of_forces hF (valid_tail hV), ?_⟩
-    rw [forces_reads hF]
+    rw [Lemma.Ir.QuerySimStepList.forces_reads hF]
   rcases end_astep_inv h with hs | ⟨v, t, rt, hm, ht, hF, hrs⟩
   · rcases end_step_inv hs with ⟨hn, hM, rfl⟩ | ⟨v, hM, hv, rfl, rfl⟩ | ⟨v, t, rt, hM, ht, hF, hrs⟩
     · have hx : Late.MayOut w ⟨Φ, l⟩ o := hV _ List.mem_cons_self _ hM
@@ -335,7 +318,7 @@ theorem real_wit (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hnt : ¬ La
       have hyn : y.NoValue := by
         cases hc with
         | same => exact hn
-        | present _ hp => exact present_noValue hp
+        | present _ hp => exact Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp
         | final _ _ h _ => exact h
       obtain ⟨h1, h2⟩ := wit_none (first := first) hA hy hyn
       exact Or.inl ⟨y, h1, hc, h2, rfl⟩
@@ -490,13 +473,13 @@ theorem top_step (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hm : Late.M
   · rcases hwit _ hM List.mem_cons_self with h | ⟨v', hv', hnl⟩
     · have := presentWitness_hasPresent w.ctx ⟨Φ, l⟩
       rw [← h] at this
-      exact absurd this (val_notPresent v)
+      exact absurd this (Lemma.Ir.val_not_present v)
     · cases hv'
       exact absurd ⟨[], hv⟩ hnl
   · rcases hwit _ hM List.mem_cons_self with h | ⟨v', hv', hnl⟩
     · have := presentWitness_hasPresent w.ctx ⟨Φ, l⟩
       rw [← h] at this
-      exact absurd this (val_notPresent v)
+      exact absurd this (Lemma.Ir.val_not_present v)
     · cases hv'
       exact absurd (endT_listLike ht) hnl
 
@@ -521,7 +504,7 @@ theorem end_top_first (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hm : L
       rcases h with h | h
       · have := presentWitness_hasPresent w.ctx ⟨Φ, l⟩
         rw [← h] at this
-        exact val_notPresent v this
+        exact Lemma.Ir.val_not_present v this
       · obtain ⟨v', hv', hv | hv | hv⟩ := partOuts_cases h <;> cases hv'
         · obtain ⟨j, rfl, -⟩ := hv
           exact inst_not_listLike j (endT_listLike ht)
@@ -533,7 +516,7 @@ theorem top_wit (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hm : Late.Ma
     WitOut w R .pass ⟨Φ, endX first l⟩ (presentWitness w.ctx ⟨Φ, l⟩) ∧
       WitRead w R .pass ⟨Φ, endX first l⟩ ⟨Φ, l⟩ := by
   obtain ⟨p, hp⟩ := hA.top.mpr hm
-  refine wit_none hA ?_ (present_noValue (presentWitness_hasPresent _ _))
+  refine wit_none hA ?_ (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (presentWitness_hasPresent _ _))
   rw [hp]
   exact present_mem (by simp)
 
@@ -551,10 +534,10 @@ theorem end_top_exact (hA : Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) (hm : L
     · exact ⟨o, Or.inl hT, WCov.same⟩
     · obtain ⟨rfl, -⟩ := top_step hA hm hW hs
       exact ⟨o₀, Or.inr ⟨⟨M, _, hA₀, hV₀⟩, hp₀⟩, WCov.present
-        (Or.inl (present_noValue (presentWitness_hasPresent _ _))) hp₀⟩
+        (Or.inl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue (presentWitness_hasPresent _ _))) hp₀⟩
   · rintro o (hT | ⟨-, hp⟩)
     · exact ⟨o, Or.inl hT, WCov.same⟩
-    · exact ⟨_, Or.inr (top_wit hA hm).1, WCov.present (Or.inl (present_noValue hp))
+    · exact ⟨_, Or.inr (top_wit hA hm).1, WCov.present (Or.inl (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp))
         (presentWitness_hasPresent _ _)⟩
 
 /-- **The reads of the search of `end` over a `Top` list place**: the list alone. -/

@@ -3,6 +3,7 @@
 //! its own size expressions.
 use super::*;
 use crate::compiler::parsing::{CommandArg, TypeConstraintCommand, UnitArg};
+use crate::compiler::DecimalNumber;
 use crate::runtime::eval::units::{supplied_product, unit_product, Product};
 use crate::runtime::ir::program::{Exprs, MeasureDecl, Program};
 use crate::runtime::math::rationals::{divide, from_i64, multiply, one, same, Exact};
@@ -330,7 +331,7 @@ impl Graph {
                 if !units.any(|u| {
                     matches!(u.args.as_slice(),
                         [CommandArg::Label(name), CommandArg::UnitExpr(UnitArg::Factor(n))]
-                        if name == anchor && *n == rust_decimal::Decimal::ONE)
+                        if name == anchor && *n == DecimalNumber::from(1))
                 }) {
                     return Err(error(&at, format!("the trait requires {anchor} 1")));
                 }
@@ -487,7 +488,7 @@ impl Graph {
                             ));
                         }
                         if let Some(builtin) = builtin_ratio_factor(unit) {
-                            if !same(&builtin, &decimal(n.mantissa(), n.scale())) {
+                            if !same(&builtin, &n.rational()) {
                                 return Err(error(
                                     &site,
                                     format!("cannot redefine inherited unit {unit}"),
@@ -498,7 +499,7 @@ impl Graph {
                         self.measures.ratios.entry(d).or_default().push((
                             name.clone(),
                             unit.clone(),
-                            decimal(n.mantissa(), n.scale()),
+                            n.rational(),
                         ));
                         continue;
                     };
@@ -506,7 +507,7 @@ impl Graph {
                     let label = match (measure, unit.as_str()) {
                         (0, "second") => 0,
                         (0, "microsecond") => {
-                            if !matches!(arg, UnitArg::Factor(n) if *n == rust_decimal::Decimal::new(1, 6))
+                            if !matches!(arg, UnitArg::Factor(n) if DecimalNumber::step(6).as_ref() == Some(n))
                             {
                                 return Err(error(&site, "duration requires microsecond 0.000001"));
                             }
@@ -612,7 +613,9 @@ impl Graph {
                 UnitArg::Factor(n) | UnitArg::Expr(n, _) if n.is_sign_negative() || n.is_zero() => {
                     return Err(error(&site, "unit sizes must be positive"));
                 }
-                UnitArg::Factor(n) => self.literal(scopes, d, &ParsedValue::Number(*n), &site)?,
+                UnitArg::Factor(n) => {
+                    self.literal(scopes, d, &ParsedValue::Number(n.clone()), &site)?
+                }
                 UnitArg::Reference(r) => {
                     // A plain path can name either a numeric member or a unit,
                     // including a unit declared later in this table.
@@ -663,7 +666,8 @@ impl Graph {
                     size
                 }
                 UnitArg::Expr(n, fs) => {
-                    let coefficient = self.literal(scopes, d, &ParsedValue::Number(*n), &site)?;
+                    let coefficient =
+                        self.literal(scopes, d, &ParsedValue::Number(n.clone()), &site)?;
                     let terms = fs
                         .iter()
                         .map(|f| (f.measure_ref.clone(), i64::from(f.exp)))
@@ -1662,8 +1666,8 @@ impl Graph {
                                 [CommandArg::Literal(ParsedValue::Number(n))],
                             ) = (unit, command.args.as_slice())
                             {
-                                if let Ok(scale) = u32::try_from(*n) {
-                                    if let Ok(step) = rust_decimal::Decimal::try_new(1, scale) {
+                                if let Some(scale) = n.to_u32() {
+                                    if let Some(step) = DecimalNumber::step(scale as usize) {
                                         let ty = &declaration.reference.name;
                                         return Err(error(&site, format!("'decimals' is not valid on {kind} type '{ty}': precision depends on the unit. Round in a unit, for example '{name} -> round {step} {unit}'.")));
                                     }
@@ -2233,7 +2237,7 @@ impl Graph {
                     && measure.is_none_or(|m| m == unit.measure)
                     && (qualified.is_some() || !self.measures.constants.contains_key(&unit.size))
             })
-            .then(|| ParsedValue::NumberWithUnit(*n, relative.to_owned()))
+            .then(|| ParsedValue::NumberWithUnit(n.clone(), relative.to_owned()))
     }
 
     pub(super) fn bind_local_amount(
@@ -2269,7 +2273,7 @@ impl Graph {
             .strip_prefix(alias)
             .and_then(|tail| tail.strip_prefix('.'))
             .unwrap_or(spelling);
-        let local = ParsedValue::NumberWithUnit(*n, relative.to_owned());
+        let local = ParsedValue::NumberWithUnit(n.clone(), relative.to_owned());
         let value = self.literal(scopes, child, &local, at)?;
         self.bind_local_input(scopes, child, path, value, at)
     }
@@ -2316,7 +2320,7 @@ impl Graph {
         let ParsedValue::NumberWithUnit(n, name) = local else {
             unreachable!("BUG: local amount has a unit")
         };
-        let magnitude = self.literal(scopes, row, &ParsedValue::Number(*n), at)?;
+        let magnitude = self.literal(scopes, row, &ParsedValue::Number(n.clone()), at)?;
         let existing = match self.local_amounts.get(&key) {
             Some(LocalAmount::Rows(units)) => units.get(name).copied(),
             Some(LocalAmount::Fixed(_)) => {

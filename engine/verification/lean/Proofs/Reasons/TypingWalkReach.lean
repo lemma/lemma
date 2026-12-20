@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.TypingWalkKids
+public import Proofs.CommonRust
 
 /-! The items that the walk reaches: the items at the paths from the root through the children, the
 facts that hold of each (`TItemOk`), and the walks of the typing and of the names that lead to them. -/
@@ -26,16 +27,6 @@ theorem TReach.append {P : Program} {r1 r2 : TItem} {ns1 ns2 : List Nat} {k : TI
   | kid _ hk ih =>
     have := TReach.kid ih hk
     simpa [List.append_assoc] using this
-
-theorem fits_idx {a : Ann} {e : Expr} (h : Ann.Fits a e) {i : Nat} {p : Expr}
-    (hp : e.parts[i]? = some p) : ∃ a', a.parts[i]? = some a' ∧ Ann.Fits a' p := by
-  cases h with
-  | node hl h =>
-    have hi : i < e.parts.length := (List.getElem?_eq_some_iff.mp hp).1
-    have hi' : i < a.parts.length := by omega
-    refine ⟨a.parts[i], List.getElem?_eq_getElem hi', h (a.parts[i], p) ?_⟩
-    apply List.mem_iff_getElem?.mpr
-    exact ⟨i, List.getElem?_zip_eq_some.mpr ⟨List.getElem?_eq_getElem hi', hp⟩⟩
 
 theorem fits_kid {P : Program} {it : TItem} (hf : Ann.Fits it.a it.e) {i : Nat} {k : TItem}
     (hk : (i, k) ∈ it.kids P) : Ann.Fits k.a k.e := by

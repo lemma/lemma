@@ -69,21 +69,6 @@ theorem Sources.foldl_dedup (acc L : List Source) :
   have := Sources.foldl_foldl L [] acc
   simpa [Sources.dedup_eq] using this
 
-theorem Sources.dedup_dedup (L : List Source) : Sources.dedup (Sources.dedup L) = Sources.dedup L :=
-  Sources.foldl_dedup [] L
-
-theorem Sources.foldl_flatMap_dedup :
-    ∀ (Ls : List (List Source)) (acc : List Source),
-      (Ls.flatMap Sources.dedup).foldl Sources.step acc = Ls.flatten.foldl Sources.step acc
-  | [], acc => by simp
-  | L :: Ls, acc => by
-    simp only [List.flatMap_cons, List.flatten_cons, List.foldl_append]
-    rw [Sources.foldl_dedup, Sources.foldl_flatMap_dedup Ls]
-
-theorem Sources.dedup_flatMap_dedup (Ls : List (List Source)) :
-    Sources.dedup (Ls.flatMap Sources.dedup) = Sources.dedup Ls.flatten :=
-  Sources.foldl_flatMap_dedup Ls []
-
 theorem Sources.nodup_foldl :
     ∀ (l acc : List Source), acc.Nodup → (l.foldl Sources.step acc).Nodup
   | [], acc, h => h

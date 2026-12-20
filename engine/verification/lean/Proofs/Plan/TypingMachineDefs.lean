@@ -5,6 +5,7 @@ public import Proofs.Plan.TypingRustNeeds
 public import Proofs.Plan.TypingFormsParts
 public import Proofs.Plan.TypingNarrowSub
 public import Proofs.Plan.TypingMachineFun
+public import Proofs.Common
 
 /-! The invariants of the machine of `Typer::least` (`engine/src/core/plan/typing.rs`): what a frame, the
 stack of frames and the tables of the typer stand for, and the measure that goes down. -/
@@ -111,12 +112,6 @@ def TMGrow (s s' : List plan.typing.ScopeNode) : Prop := ∃ extra, s' = s ++ ex
 
 theorem TMGrow.refl (s : List plan.typing.ScopeNode) : TMGrow s s := ⟨[], by simp⟩
 
-theorem TMGrow.trans {s s' s'' : List plan.typing.ScopeNode} (h : TMGrow s s') (h' : TMGrow s' s'') :
-    TMGrow s s'' := by
-  obtain ⟨a, rfl⟩ := h
-  obtain ⟨b, rfl⟩ := h'
-  exact ⟨a ++ b, by simp⟩
-
 /-! ## Frames and stacks under growth of the scopes -/
 
 theorem TMFrame.grow {rp : ir.program.Program} {P : Program} {D : Nat}
@@ -160,11 +155,6 @@ theorem TMStack.bottom {rp : ir.program.Program} {P : Program} {D : Nat}
 
 /-! ## Expressions with a body -/
 
-theorem bodyOp_parts {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
-  cases e <;> simp only [Expr.bodyOp?, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
-    first
-    | (obtain ⟨rfl, rfl⟩ := h; simp [Expr.parts])
-
 theorem TMFrame.kids_le {rp : ir.program.Program} {P : Program} {D : Nat}
     {s : List plan.typing.ScopeNode} {f : plan.typing.Frame} {e : Expr} {bs : List Ty}
     (h : TMFrame rp P D s f e bs) (hf : f.failed = false) :
@@ -179,7 +169,7 @@ theorem TMFrame.kids_le {rp : ir.program.Program} {P : Program} {D : Nat}
   split at hpre
   · exact hpre.1
   · rename_i l b hb
-    rw [bodyOp_parts hb]
+    rw [Lemma.Ir.Expr.parts_of_bodyOp hb]
     rcases hpre with rfl | ⟨kl, rfl, _⟩ | ⟨kl, kb, E0, rfl, _⟩ <;> simp
 
 theorem tmR_pos {rp : ir.program.Program} {P : Program} {D : Nat}
@@ -207,7 +197,7 @@ theorem TMLink.lt {rp : ir.program.Program} {P : Program} {D : Nat}
   split at hr
   · exact hr.1
   · rename_i l b hb
-    rw [bodyOp_parts hb]
+    rw [Lemma.Ir.Expr.parts_of_bodyOp hb]
     rcases hr with ⟨rfl, _⟩ | ⟨kl, E0, rfl, _⟩ <;> simp
 
 end Lemma.Link

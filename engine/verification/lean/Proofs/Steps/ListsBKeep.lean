@@ -2,6 +2,7 @@ module
 public import Proofs.Steps.ListsMono
 public import Proofs.Steps.PureJunction
 public import Proofs.Steps.PureGets
+public import Proofs.CommonRust
 
 /-! `Pure.keep`, the elements of a filter whose condition is true. -/
 
@@ -23,12 +24,6 @@ theorem lb_zip_take {α β : Type} : ∀ (a : List α) (b : List β) (n : Nat),
   | a :: l1, c :: cs, n + 1, h => by
     simp only [List.take_succ_cons, List.zip_cons_cons]
     rw [lb_zip_take l1 cs n (by simp at h; omega)]
-
-theorem lb_forall₂_snoc {α β : Type} {R : α → β → Prop} {l : List α} {t : List β} {a : α} {b : β}
-    (h : List.Forall₂ R l t) (hab : R a b) : List.Forall₂ R (l ++ [a]) (t ++ [b]) := by
-  induction h with
-  | nil => exact .cons hab .nil
-  | cons hr _ ih => exact .cons hr ih
 
 theorem lb_is_true {nodes : List ir.program.Node} (heap : eval.heap.Heap) {v : Usize} {x : Value}
     (h : ValueRep nodes heap v.val x) :
@@ -120,7 +115,7 @@ theorem lb_keep_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
             simp only [ids, hc', hti, List.map_append, List.map_cons, List.map_nil]
             rfl
           rw [hids]
-          exact lb_forall₂_snoc hc (by have := hr; rw [List.getElem_map] at this; exact this)
+          exact Lemma.Ir.AbsStep.f2_append_one hc (by have := hr; rw [List.getElem_map] at this; exact this)
         · have hT' : (xs[j.val]).IsTrue = false := by simpa using hT
           simp only [hT', Bool.false_eq_true, ↓reduceIte]
           step as ⟨j', hj'⟩

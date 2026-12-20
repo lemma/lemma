@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesElems
+public import Proofs.CommonRust
 
 /-! Well-formed measures (`meas_wf`) and the definitions of a set (`all_defined`). -/
 
@@ -10,35 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-/-! ## Lists related item by item -/
-
-theorem Tt_F2_get {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (b : β) (hb : m[i]? = some b) :
-    ∃ a, l[i]? = some a ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at hb
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at hb; subst hb; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using hb)
-
-theorem Tt_F2_get' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (a : α) (ha : l[i]? = some a) :
-    ∃ b, m[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at ha; subst ha; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using ha)
-
-theorem Tt_F2_all {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) {P : α → Prop} {Q : β → Prop} (hPQ : ∀ a b, R a b → (P a ↔ Q b)) :
-    (∀ a ∈ l, P a) ↔ ∀ b ∈ m, Q b := by
-  induction h with
-  | nil => simp
-  | cons hr _ ih => simp [hPQ _ _ hr, ih]
 
 /-! ## The measures of a program -/
 
@@ -51,16 +23,10 @@ theorem Tt_meas_own {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp 
     | own => exact hs
     | derived fs => exact absurd hr id
   · intro h
-    obtain ⟨r, hr, hrep⟩ := Tt_F2_get hP.2.1 m _ h
+    obtain ⟨r, hr, hrep⟩ := Lemma.Machine.scan_forall₂_get? hP.2.1 m _ h
     cases r with
     | Own => exact hr
     | Derived fs => exact absurd hrep id
-
-theorem Tt_meas_len {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P) :
-    rp.measures.val.length = P.measures.length := hP.2.1.length_eq
-
-theorem Tt_defs_len {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P) :
-    rp.definitions.val.length = P.definitions.length := hP.1.length_eq
 
 /-! ## `all_defined` -/
 

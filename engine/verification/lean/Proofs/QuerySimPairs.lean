@@ -33,22 +33,6 @@ theorem simOkS_widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
     SimOkS (c'.widening A) (c.widening A) π :=
   ⟨fun _ _ _ hκ => simOkAtR_all hκ, simChange_widening hS hS' hE (fun _ _ hκ => simOkAtR_all hκ) π⟩
 
-theorem sim_mayOut_widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
-    (hS' : Setup c' A) (hE : Extends c c')
-    {π₁ π₂ : Place} {o : Outcome}
-    (h : MayOut (c'.widening A) π₁ o)
-    (hπ : PRel (c.widening A) π₁ π₂) : Covered (c.widening A) π₂ o :=
-  sim_mayOut (SimWorlds.widening hS hS' hE) (simNoFallback_widening c A) h
-    (simAgree_widening hS' hE π₁) (simOkS_widening hS hS' hE π₁) hπ
-
-theorem sim_mayBePresent_widening {c c' : Ctx} {A : Annotations}
-    (hS : Setup c A) (hS' : Setup c' A) (hE : Extends c c')
-    {π₁ π₂ : Place}
-    (h : MayBePresent (c'.widening A) π₁)
-    (hπ : PRel (c.widening A) π₁ π₂) : MayBePresent (c.widening A) π₂ :=
-  sim_mayBePresent (SimWorlds.widening hS hS' hE) (simNoFallback_widening c A) h
-    (simAgree_widening hS' hE π₁) (simOkS_widening hS hS' hE π₁) hπ
-
 theorem sim_pending_widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
     (hS' : Setup c' A) (hE : Extends c c')
     {π₁ ρ₁ π₂ : Place}
@@ -84,22 +68,6 @@ theorem simAgree_answer {c c' : Ctx} {A : Annotations} (hS' : Setup c' A)
     (hE : Extends c c') (π : Place) :
     SimAgree (c'.answerWorld) (c.widening A) c'.openW c.openW π :=
   SimAgree.of_global (KeyAgree.answer hS' hE) fun h => h.elim
-
-theorem sim_mayOut_answer {c c' : Ctx} {A : Annotations} (hS : Setup c A)
-    (hS' : Setup c' A) (hE : Extends c c')
-    {π₁ π₂ : Place} {o : Outcome}
-    (h : MayOut (c'.answerWorld) π₁ o)
-    (hπ : PRel (c.widening A) π₁ π₂) : Covered (c.widening A) π₂ o :=
-  sim_mayOut (SimWorlds.answer hS hS' hE) (simNoFallback_widening c A) h
-    (simAgree_answer hS' hE π₁) (simOkS_answer π₁) hπ
-
-theorem sim_mayBePresent_answer {c c' : Ctx} {A : Annotations}
-    (hS : Setup c A) (hS' : Setup c' A) (hE : Extends c c')
-    {π₁ π₂ : Place}
-    (h : MayBePresent (c'.answerWorld) π₁)
-    (hπ : PRel (c.widening A) π₁ π₂) : MayBePresent (c.widening A) π₂ :=
-  sim_mayBePresent (SimWorlds.answer hS hS' hE) (simNoFallback_widening c A) h
-    (simAgree_answer hS' hE π₁) (simOkS_answer π₁) hπ
 
 theorem sim_pending_answer {c c' : Ctx} {A : Annotations} (hS : Setup c A)
     (hS' : Setup c' A) (hE : Extends c c')

@@ -39,7 +39,7 @@ theorem typ_list_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {e
     (fun ok1 i => plan.typing.forms.Typer.list_type_loop.body self rp kids e1 ok1 i)
     (by typ_body plan.typing.forms.Typer.list_type_loop.body) 0#usize (by simp)
   unfold plan.typing.forms.Typer.list_type_loop
-  obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok hl
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists hl
   rw [hb1]
   simp only [bind_ok]
   have hall : b1 = true ↔ ∀ k ∈ ks, Typing.check P D k (.elem E) := by
@@ -108,7 +108,7 @@ theorem typ_violate_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     (fun j => ∃ K, ks[j]? = some K ∧ ∃ E, K = .elem E ∧ E.IsArgument) ?_
     (fun ok1 i => plan.typing.forms.Typer.violate_type_loop.body kids ok1 i)
     (by typ_body plan.typing.forms.Typer.violate_type_loop.body) 0#usize (by simp)
-  obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok hl
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists hl
   rw [hb1]
   simp only [bind_ok]
   have hall : b1 = true ↔ ∀ k ∈ ks, ∃ E, k = .elem E ∧ E.IsArgument := by
@@ -216,7 +216,7 @@ theorem typ_choose_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) 
     (fun ok1 i => plan.typing.forms.Typer.choose_type_loop.body self rp (alloc.vec.Vec.deref rb)
       t kids ok1 i) (by typ_body plan.typing.forms.Typer.choose_type_loop.body) 0#usize (by simp)
   · unfold plan.typing.forms.Typer.choose_type_loop
-    obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok hl
+    obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists hl
     rw [hb1]
     simp only [bind_ok]
     have hget : ∀ i, i < bl.length → (K0 :: tl)[1 + 2 * i]? = some (tl.getD (2 * i) T) ∧

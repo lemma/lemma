@@ -52,9 +52,6 @@ def limbAt (l : List U32) (i : ℕ) : ℕ := if h : i < l.length then l[i].val e
 theorem limbAt_of_lt {l : List U32} {i : ℕ} (h : i < l.length) : limbAt l i = l[i].val := by
   unfold limbAt; rw [dite_eq_left h]
 
-theorem limbAt_of_le {l : List U32} {i : ℕ} (h : l.length ≤ i) : limbAt l i = 0 := by
-  unfold limbAt; rw [dite_eq_right (by omega)]
-
 theorem limbAt_lt (l : List U32) (i : ℕ) : limbAt l i < base := by
   unfold limbAt
   split_ifs
@@ -1392,54 +1389,6 @@ theorem bit_spec (a : math.naturals.Natural) (i : Usize) :
     · intro h; scalar_tac
   · have hkl : a.limbs.val.length ≤ k.val := by scalar_tac
     rw [← hk, List.drop_eq_nil_of_le hkl]
-    simp
-
-/-! ### Decimal digits -/
-
-/-- The number of decimal digits, the most significant first. -/
-def decimal (digits : List U8) : ℕ := digits.foldl (fun n d => n * 10 + d.val) 0
-
-@[step]
-theorem from_decimal_spec (digits : Slice U8) : math.naturals.from_decimal digits ⦃ r =>
-    Natural.Wf r ∧ Natural.value r = decimal digits.val ⦄ := by
-  unfold math.naturals.from_decimal
-  step as ⟨z, hz, hzv⟩
-  unfold math.naturals.from_decimal_loop
-  apply loop.spec_decr_nat
-    (measure := fun (p : math.naturals.Natural × Usize) => digits.val.length - p.2.val)
-    (inv := fun p => p.2.val ≤ digits.val.length ∧ Natural.Wf p.1 ∧
-      p.1.limbs.val.length ≤ p.2.val ∧
-      Natural.value p.1 = decimal (digits.val.take p.2.val))
-  · rintro ⟨a, i⟩ ⟨hi, ha, hl, hv⟩
-    unfold math.naturals.from_decimal_loop.body
-    simp only at hi ha hl hv ⊢
-    split_ifs with hc
-    · have hci : i.val < digits.val.length := by scalar_tac
-      step as ⟨d, hd⟩
-      step as ⟨d', hd'⟩
-      have hd' : d'.val = d.val := by simp [hd']
-      step as ⟨n, hn, hnv⟩
-      · rw [deref_val]; scalar_tac
-      step as ⟨i', hi'⟩
-      rw [deref_val] at hnv
-      have hnv' : Natural.value n = 10 * nat a.limbs.val + d.val := by simpa [hd'] using hnv
-      have hdb : d.val < 256 := by scalar_tac
-      refine ⟨by omega, hn, ?_, ?_, by omega⟩
-      · rw [Natural.length_iff hn, hnv', hi', Nat.pow_succ]
-        have : nat a.limbs.val < base ^ i.val := (NoZero.length_iff ha).mp hl
-        rw [base_eq] at *
-        omega
-      · rw [hnv', hi', List.take_succ_eq_append_getElem hci]
-        simp only [decimal, List.foldl_append, List.foldl_cons, List.foldl_nil]
-        rw [← decimal, ← hv, ← hd]
-        change 10 * Natural.value a + _ = _
-        omega
-    · have hci : i.val = digits.val.length := by scalar_tac
-      simp only [spec_ok]
-      rw [hci, List.take_length] at hv
-      exact ⟨ha, hv⟩
-  · refine ⟨by simp, hz, ?_, by simpa [decimal] using hzv⟩
-    rw [Natural.length_iff hz, hzv]
     simp
 
 /-! ### The limit -/

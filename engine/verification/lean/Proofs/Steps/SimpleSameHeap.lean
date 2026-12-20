@@ -1,6 +1,8 @@
 module
-public import Proofs.Steps.SimpleSyntax
+public import Proofs.Steps.SimpleSame
+public import Proofs.Plan.TypesSame2
 public import Proofs.Plan.SameRational
+public import Proofs.CommonRust
 
 /-! Equality of the cells of the heap (`engine/src/core/eval/heap.rs`). -/
 
@@ -11,11 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_same_op (a b : ir.syntax.Op) :
-    ir.syntax.same_op a b ⦃ r => r = true ↔ a = b ⦄ := by
-  unfold ir.syntax.same_op
-  cases a <;> cases b <;> simp [ir.syntax.op_number]
 
 theorem s1_same_seg (a b : eval.heap.Seg) :
     eval.heap.same_seg a b ⦃ r => r = true ↔ a = b ⦄ := by

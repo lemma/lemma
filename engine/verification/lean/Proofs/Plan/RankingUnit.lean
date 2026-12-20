@@ -33,7 +33,7 @@ theorem rk_unit_ranks_ok (hL : Decide.leastType) {rp : ir.program.Program}
   rw [hrk]
   simp only [bind_ok]
   unfold plan.ranking.unit_ranks_ok_loop
-  have hl := rkB_factors_length hF
+  have hl := scopeA_factors_length hF
   have h := scopeA_all_loop (n := fs.val.length)
     (plan.ranking.unit_ranks_ok_loop.body rp ra item.scope fs rk)
     (P := fun j => ∀ f, fl[j]? = some f → rkUnitCond P Γ A x.rank f) ?_ ?_ 0#usize (by simp)
@@ -53,7 +53,7 @@ theorem rk_unit_ranks_ok (hL : Decide.leastType) {rp : ir.program.Program}
     obtain ⟨f, hf⟩ : ∃ f, fs.val[i.val]? = some f := ⟨_, List.getElem?_eq_getElem hi⟩
     rw [slice_at i hf]
     simp only [bind_ok]
-    obtain ⟨xf, hxf, he, hm, hu⟩ := rkB_factors_get hF (j := i.val) (f := f) hf
+    obtain ⟨xf, hxf, he, hm, hu⟩ := scopeA_factors_get hF (j := i.val) (f := f) hf
     obtain ⟨o, ho, hmatch⟩ := hL rp ra P A item.scope f.instance Γ xf.1 env.inp env.scopeWF env.rep he
       (hfe xf (List.mem_of_getElem? hxf)) hbn
     rw [ho]

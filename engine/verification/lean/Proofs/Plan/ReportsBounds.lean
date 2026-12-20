@@ -3,6 +3,7 @@ public import Specification.Link.Plan
 public import Proofs.Plan.ReportsSpotsTop
 public import Proofs.Plan.ReportsSizes
 public import Proofs.Plan.Pl2Base
+public import Proofs.Plan.TypingMachineIdx
 
 /-! The number of spots of a representable program is below what a `usize` counts. -/
 
@@ -11,10 +12,6 @@ public import Proofs.Plan.Pl2Base
 open Aeneas Aeneas.Std Lemma.Ir
 
 namespace Lemma.Link
-
-theorem ann_size_pos (a : Ann) : 1 ≤ a.size := by
-  cases a with
-  | node r l ps => rw [Ann.size]; omega
 
 theorem defs_map_eq_range (P : Program) (f : Definition → Nat) :
     P.definitions.map f = (List.range P.definitions.length).map
@@ -38,7 +35,7 @@ theorem members_le_spotNodes (P : Program) (A : Annotations) :
   intro p _
   have h1 : p.1.members.length ≤ (p.1.members.map fun m => (A.member p.2 m.label).size).sum := by
     have := List.length_le_sum_of_one_le (p.1.members.map fun m => (A.member p.2 m.label).size)
-      (by intro x hx; obtain ⟨m, -, rfl⟩ := List.mem_map.mp hx; exact ann_size_pos _)
+      (by intro x hx; obtain ⟨m, -, rfl⟩ := List.mem_map.mp hx; exact Lemma.Ir.Typing.Ann.size_pos _)
     simpa using this
   omega
 
@@ -71,7 +68,7 @@ theorem spots_bounds (P : Program) (A : Annotations) (hrep : P.Representable)
     induction P.definitions with
     | nil => simp
     | cons D l ih => simp only [List.map_cons, List.sum_cons, List.length_cons]; omega
-  rw [pl2_usize_max_64 hp]
+  rw [Lemma.Link.Meas.dim_usize_max hp]
   unfold nameLimit at *
   refine ⟨by omega, by omega, by omega⟩
 

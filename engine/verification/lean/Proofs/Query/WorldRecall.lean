@@ -64,7 +64,7 @@ theorem At.ok (A : At nodes c w R E id π pi W heap ps) {T : Type} {t : T} {Q : 
 
 /-- `table::room`. -/
 theorem table_room_spec (i : Usize) : eval.query.table.room i ⦃ r => match r with
-      | .Ok _ => i.val ≤ Usize.max / 8
+      | .Ok _ => i.val ≤ heapRoom
       | .Err h => h = .Stop .Index ⦄ := by
   unfold eval.query.table.room
   refine spec_bind (Machine.room_spec i) ?_
@@ -77,7 +77,7 @@ theorem table_room_spec (i : Usize) : eval.query.table.room i ⦃ r => match r w
 stop for the indices. -/
 theorem world_room_spec (hW : WorldCore nodes c w W heap ps) :
     eval.query.world.World.room W heap ⦃ r => match r with
-      | .Ok _ => Fit heap 0 ∧ ps.length ≤ Usize.max / 8 ∧ W.ways.ways.val.length ≤ Usize.max / 8
+      | .Ok _ => Fit heap 0 ∧ ps.length ≤ heapRoom ∧ W.ways.ways.val.length ≤ heapRoom
       | .Err h => h = .Stop .Index ⦄ := by
   unfold eval.query.world.World.room
   dsimp only
@@ -152,7 +152,7 @@ theorem rule_id_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome
 
 /-- An id added to a set of places. -/
 theorem PlacesOf.insert {s : eval.query.table.IdSet} {S : Place → Prop} (h : PlacesOf ps s S)
-    (hroom : ps.length ≤ Usize.max / 8 + 1) {i : Usize} {ρ : Place} (hi : ps[i.val]? = some ρ) :
+    (hroom : ps.length ≤ heapRoom + 1) {i : Usize} {ρ : Place} (hi : ps[i.val]? = some ρ) :
     eval.query.table.IdSet.insert s i ⦃ r => PlacesOf ps r.2 fun σ => S σ ∨ σ = ρ ⦄ := by
   have hlen := h.length
   obtain ⟨xs, hs, hl, hS⟩ := h

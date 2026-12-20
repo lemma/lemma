@@ -136,13 +136,6 @@ theorem HoldI.frame {i : Instance} (h : HoldI C i) {l : Nat} (ho : C.own i (some
     HoldF C (i.frame l) :=
   HoldF.mk ho h (by simp) (by simp)
 
-theorem HoldI.frameOf {i : Instance} (h : HoldI C i) {l : Option Nat} (ho : C.own i l) :
-    HoldF C (i.frameOf l) :=
-  HoldF.mk ho h (by simp) (by simp)
-
-theorem HoldI.sizeFrame {i : Instance} (h : HoldI C i) (ho : C.own i none) : HoldF C i.sizeFrame :=
-  HoldF.mk ho h (by simp) (by simp)
-
 theorem HoldI.argument {i : Instance} {l : Nat} {t : Thunk} (h : HoldI C i)
     (ht : i.argument l = some t) : HoldT C t := by
   obtain ⟨a, ha, rfl⟩ := Option.map_eq_some_iff.mp ht
@@ -151,9 +144,6 @@ theorem HoldI.argument {i : Instance} {l : Nat} {t : Thunk} (h : HoldI C i)
 
 theorem HoldV.inst_inv {i : Instance} (h : HoldV C (.inst i)) : HoldI C i := by
   cases h with | inst hi => exact hi
-
-theorem HoldV.list_inv {ts : List Thunk} (h : HoldV C (.list ts)) : ∀ t ∈ ts, HoldT C t := by
-  cases h with | list ht => exact ht
 
 theorem HoldV.asList_inv {v : Value} {ts : List Thunk} (h : HoldV C v) (hv : v.asList? = some ts) :
     ∀ t ∈ ts, HoldT C t := by
@@ -180,8 +170,6 @@ theorem HoldO.noValue {o : Outcome} (h : o.NoValue) : HoldO C o := by
   | val v => exact absurd rfl (h v)
   | violation _ _ => trivial
 
-theorem HoldO.violation (S : List Source) (h : S ≠ []) : HoldO C (.violation S h) := trivial
-
 theorem HoldO.raise (c : Ctx) (Φ : Frame) (r : Requirement) : HoldO C (c.raise Φ r) := trivial
 
 theorem HoldO.of_violationOf {S : List Source} {o : Outcome} (h : violationOf S = some o) :
@@ -205,11 +193,6 @@ theorem places_sit {Φ : Frame} (hF : HoldF C Φ) (es : List Expr) :
   obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
   exact hF
 
-theorem places_sit_f {α : Type} {Φ : Frame} (hF : HoldF C Φ) (es : List α) (f : α → Expr) :
-    ∀ r ∈ es.map (fun x => (⟨Φ, f x⟩ : Place)), HoldF C r.frame := by
-  intro r hr
-  obtain ⟨e, _, rfl⟩ := List.mem_map.mp hr
-  exact hF
 theorem forces_sit {M : Memo} (hM : SoundHold C M) {t : Thunk} {rs : List Place} {o : Outcome}
     (h : Forces M t rs o) (ht : HoldT C t) : HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   cases h with

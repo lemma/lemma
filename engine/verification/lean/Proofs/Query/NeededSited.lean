@@ -74,7 +74,7 @@ theorem rowsSited_row {c : Ctx} {A : Annotations} (hS : Setup c A) {i : Instance
     have hl' : l = l₀ := by simpa using hl
     subst hl' hp'
     have hd : d = i.definition :=
-      hat i.path (Key.matches_self (site_no_zero ((Ctx.sitesRight c _ _).mp hs))) d hs
+      hat i.path (Lemma.Ir.QueryFinitePattern.finP_matches_self (site_no_zero ((Ctx.sitesRight c _ _).mp hs))) d hs
     subst hd
     cases hD.symm.trans hD₀
     have hmm : m₀ = m := Option.some.inj (hm₀.symm.trans hm)

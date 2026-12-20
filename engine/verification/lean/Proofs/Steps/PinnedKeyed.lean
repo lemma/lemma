@@ -256,7 +256,7 @@ theorem keyedLast_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {t
     have hlt : n < ts.length := by
       rw [hrows.length_eq]; exact (List.getElem?_eq_some_iff.mp hn).1
     obtain ⟨-, ps', hp', hF⟩ := idx_of_f2 hrows n _ _ (List.getElem?_eq_getElem hlt) hn
-    rw [keyLen_of hp', hF.length_eq]
+    rw [Lemma.Ir.ListKeysProof.keyPlaces_length hp', hF.length_eq]
   have hp0 := FKeyed.parseRows_flat w.ctx.prog rows0 _ (FKeyed.length_flat rows0) hlen
   obtain ⟨rows', hrows', hcases⟩ := FKeyed.keyedOut_cases hf
   rw [hp0] at hrows'
@@ -289,7 +289,7 @@ theorem keyedLast_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {t
   have hnpk : ∀ p ∈ ps', ¬ Late.MayBePresent w p := by
     rintro p hp ⟨y, hy, hyp⟩
     obtain ⟨rs', os', hK', z, hz, hzp⟩ := (keysW_noValue_iff (w := w) Outcome.HasPresent
-      (fun y hy => Decide.present_noValue hy) ts).mpr ⟨hKO, _, htmem, p, hra p hp, y, hy, hyp⟩
+      (fun y hy => Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hy) ts).mpr ⟨hKO, _, htmem, p, hra p hp, y, hy, hyp⟩
     obtain ⟨o', ho', hop⟩ := strict_present hz hzp (keyedOut w.ctx Φ true)
     exact hnp ⟨o', Late.MayOut.step (Late.AStep.keys (M := fun _ => none) hx hl hv hK' ho')
       (fun _ _ _ h => by cases h), hop⟩
@@ -356,36 +356,5 @@ theorem pinned_keyed (F : FamWorld w A) :
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact (keyed_elemExpr F hg trivial hv).elim
     · exact keyedLast_keys F hg hnp hl hvl hK ho
-
-/-! ## The field of `StepSide` -/
-
-/-- **`StepSide.lookupRangeLast`** for a memo whose value at the table place of a `lookup` is one
-that the place may have, at a good table place that may have no `present` source (the Rust's
-`search` steps `lookup` only when the table and the keys are not `Top`). -/
-theorem side_lookupRangeLast (F : FamWorld w A) {M : Memo} {π : Place}
-    (hM : ∀ xt xks, π.expr = .lookup xt xks → ∀ x, M ⟨π.frame, xt⟩ = some (.val x) →
-      Late.MayOut w ⟨π.frame, xt⟩ (.val x) ∧ Late.GoodP w A ⟨π.frame, xt⟩ ∧
-        ¬ Late.MayBePresent w ⟨π.frame, xt⟩) :
-    ∀ xt xks, π.expr = .lookup xt xks → ∀ rows,
-      M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2 := by
-  intro xt xks he rows hm
-  obtain ⟨hv, hg, hnp⟩ := hM xt xks he _ hm
-  exact (pinned_keyed F _ hg _ hv hnp rows rfl).1
-
-/-- **`StepSide.lookupRangeLast` for a memo of witnesses** (`WitMemo`, `search` of `astep.rs`): the
-table place of a `lookup` that it reads has an exact record that is not `top`, and is good. -/
-theorem side_lookupRangeLast_witnesses (F : FamWorld w A) (c' : Ctx) {R : Place → ARec} {m : Mode}
-    {rs : List Place} {M : Memo} (hW : WitMemo c' R m rs M) (hdom : ∀ ρ x, M ρ = some x → ρ ∈ rs)
-    (hA : ∀ ρ ∈ rs, Late.ARec.Rep w ρ (R ρ)) (hg : ∀ ρ ∈ rs, Late.GoodP w A ρ) {π : Place}
-    (htop : ∀ xt xks, π.expr = .lookup xt xks → ∀ p, (R ⟨π.frame, xt⟩).rep ≠ .top p) :
-    ∀ xt xks, π.expr = .lookup xt xks → ∀ rows,
-      M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2 := by
-  refine side_lookupRangeLast F fun xt xks he x hx => ?_
-  have hρ := hdom _ _ hx
-  obtain ⟨y, hy, -, hye⟩ := witness_real (hA _ hρ) c' m (hW _ hρ _ hx)
-  rw [hye x rfl] at hy
-  refine ⟨hy, hg _ hρ, fun hp => ?_⟩
-  obtain ⟨p, hrep⟩ := (hA _ hρ).top.mpr hp
-  exact htop xt xks he p hrep
 
 end Lemma.Ir.QueryDepthW.TS

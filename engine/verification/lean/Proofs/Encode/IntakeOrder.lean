@@ -29,16 +29,6 @@ theorem forall₂_flatMap {α β γ δ : Type} {R : α → β → Prop} {S : γ 
       (forall₂_flatMap h fun x hx y hy hr =>
         hfg x (List.mem_cons_of_mem _ hx) y (List.mem_cons_of_mem _ hy) hr)
 
-theorem forall₂_zip {α β γ : Type} {R : α → β → Prop} :
-    ∀ {l₁ : List α} {l₂ : List β} {l₃ : List γ}, List.Forall₂ R l₁ l₂ → l₃.length = l₂.length →
-      List.Forall₂ (fun x (yz : β × γ) => R x yz.1) l₁ (l₂.zip l₃)
-  | _, _, [], .nil, _ => .nil
-  | _, _, _ :: _, .nil, h => by simp at h
-  | _, _, [], .cons _ _, h => by simp at h
-  | _, _, _ :: _, .cons hab h, hl => by
-    simp only [List.zip_cons_cons]
-    exact .cons hab (forall₂_zip h (by simpa using hl))
-
 theorem forall₂_at {α β : Type} {R : α → β → Prop} :
     ∀ {l₁ : List α} {l₂ : List β}, List.Forall₂ R l₁ l₂ → ∀ (i : Nat),
       match l₁[i]?, l₂[i]? with
@@ -75,7 +65,7 @@ theorem order_outside {nodes : List ir.program.Node} (hb : PartsBelow nodes) :
     | some lb =>
       obtain ⟨l, b'⟩ := lb
       obtain ⟨jl, hjl, hrl⟩ := hsome l b' hbo
-      have hparts := Expr.bodyOp_parts hbo
+      have hparts := Lemma.Ir.Expr.parts_of_bodyOp hbo
       have hl : l ∈ e.parts := by rw [hparts]; simp
       rw [hjl]
       simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]

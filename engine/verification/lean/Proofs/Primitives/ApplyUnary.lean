@@ -95,7 +95,7 @@ theorem number_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (d : 
       rwa [hone2] at this
   cases op
   case Abs =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
     obtain ⟨r, hr, hr1, hr2⟩ := rationals_absolute_ok ha
     rw [hr]
     simp only [bind_ok]
@@ -104,16 +104,16 @@ theorem number_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (d : 
     rw [hr2, hv] at this
     exact this
   case Round =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
     exact hst .Nearest
   case Floor =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
     exact hst .Down
   case Ceil =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
     exact hst .Up
   case ToRatio =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
     by_cases h : d.val = []
     · simp only [h, ite_true, dimOf]
       rw [rational_clone_eq]
@@ -124,7 +124,7 @@ theorem number_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (d : 
   all_goals
     refine spec_mono (function_prim_spec _ ha) ?_
     intro r hr
-    simpa [ir.syntax.Op.toIr, Ir.Op.apply, view_make_num] using hr
+    simpa [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num] using hr
 
 theorem ratio_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : Rational.Valid a) :
     primitives.ratio op a ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr
@@ -144,7 +144,7 @@ theorem ratio_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : 
       rwa [hone2] at this
   cases op
   case Abs =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio]
     obtain ⟨r, hr, hr1, hr2⟩ := rationals_absolute_ok ha
     rw [hr]
     simp only [bind_ok]
@@ -152,19 +152,19 @@ theorem ratio_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : 
     rw [hr2] at this
     exact this
   case Round =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio]
     exact hst .Nearest
   case Floor =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio]
     exact hst .Down
   case Ceil =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio]
     exact hst .Up
   case ToNumber =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio]
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio]
     rw [rational_clone_eq]
     simp only [bind_ok]
     exact plain_spec ha
-  all_goals simp [ir.syntax.Op.toIr, Ir.Op.apply, view_ratio, primitives.Applied.Rep]
+  all_goals simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_ratio, primitives.Applied.Rep]
 
 end Lemma.Proofs

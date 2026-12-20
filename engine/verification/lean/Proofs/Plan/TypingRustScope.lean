@@ -104,6 +104,6 @@ theorem typ_binder_spec (N : TypesNeeds) (self : plan.typing.Typer) (scope k : U
 theorem typ_binder (N : TypesNeeds) (self : plan.typing.Typer) (scope k : Usize) (bs : List Ty)
     (h : ScopeIdRep self.scopes.val scope.val bs) :
     ∃ r, plan.typing.Typer.binder self scope k = .ok r ∧ OptRep TyRep r bs[k.val]? :=
-  typ_spec_ok (typ_binder_spec N self scope k bs h)
+  Lemma.Proofs.spec_imp_exists (typ_binder_spec N self scope k bs h)
 
 end Lemma.Link

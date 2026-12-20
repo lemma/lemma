@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryFinitePatternReach
+public import Proofs.QueryBasic
 
 /-! The patterns of the query. `reach` and `known` are in `QueryFinitePatternReach`. Here
 `needed` is reduced to one fact about the world (`finPOpenRows`): the first row at the position `0`
@@ -20,11 +21,6 @@ namespace QueryFinitePattern
 def finPOpenRows (c : Ctx) (p : Key) : Prop :=
   ∀ q l0 rest, p = q ++ [.label l0, .position 0] ++ rest → Segment.position 0 ∉ q →
     ∀ n, c.req (q ++ [.label l0]) ≠ some (.rows n)
-
-theorem finP_pending_reaches {w : World} {π ρ : Place} (h : Pending w π ρ) : Reaches w π ρ := by
-  induction h with
-  | here => exact .here
-  | read _ hr _ ih => exact .read ih hr
 
 /-- A site begins with no position. -/
 theorem finP_site_head {P : Program} {ev : Evidence} {p : Key} {d : Nat} (h : Site P ev p d) :
@@ -142,7 +138,7 @@ theorem fin_needed_pattern_of_open {c : Ctx} {A : Annotations} (hS : Setup c A)
   have hG : G.Finite := by
     refine (hR.image fun ρ => ρ.frame.keyOf (match ρ.expr with | .given l _ => l | _ => 0)).subset ?_
     rintro p ⟨Φ, l, hp, -, rfl⟩
-    exact ⟨⟨Φ, .given l none⟩, finP_pending_reaches hp, rfl⟩
+    exact ⟨⟨Φ, .given l none⟩, Lemma.Ir.Pending.reaches hp, rfl⟩
   refine ⟨hG.toFinset.filter fun p => (∀ k, Key.Matches p k → c.req k = none) ∧
     ∀ k, Key.Matches p k → c.RowsSited k, fun k => ?_⟩
   simp only [Finset.mem_filter, Set.Finite.mem_toFinset]

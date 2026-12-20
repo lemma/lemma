@@ -8,6 +8,7 @@ public import Proofs.Machine.StepCost
 public import Proofs.Machine.TypedFacts
 public import Proofs.StepRefinesAll
 public import Proofs.Steps.CursorFinal
+public import Proofs.CommonRust
 
 /-! **`paths::follow_alone`**: following the paths that a supplied value names, without an answer.
 Every place on a path that is followed is an application or a `given` that the request gives rows
@@ -178,7 +179,7 @@ theorem extend_out {es : List Entry} (hes : ∀ e ∈ es, Met w.ctx e) {K : Key}
   intro r hr o ho
   obtain ⟨v, hv⟩ := instanceAt_vals h r hr
   rcases extend_cases w.ctx _ ho with h' | ⟨-, rfl⟩
-  · obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists h'
+  · obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists h'
     exact stepFree_mayOut (hes e he).2
   · rcases fill_cases w.ctx r with hf | hf
     · exact stepFree_mayOut hf
@@ -269,21 +270,21 @@ theorem nodeOk_met {c : Ctx} {es : List Entry} (h : ∀ e ∈ es, Met c e) :
     TS.NodeOk c (Memo.ofEntries es) where
   dim := by
     intro ρ v hv _
-    obtain ⟨e, he, rfl, hev⟩ := ofEntries_exists hv
+    obtain ⟨e, he, rfl, hev⟩ := Lemma.Link.Lists.kd_ofEntries_exists hv
     have := (h e he).2.2.1
     rw [hev] at this
     exact this
   lit := by
     intro Φ q v hv
-    obtain ⟨e, he, hp, -⟩ := ofEntries_exists hv
+    obtain ⟨e, he, hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists hv
     exact ((h e he).1.no_lit.1 q (by rw [hp])).elim
   size := by
     intro Φ m u v hv
-    obtain ⟨e, he, hp, -⟩ := ofEntries_exists hv
+    obtain ⟨e, he, hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists hv
     exact ((h e he).1.no_lit.2 m u (by rw [hp])).elim
   walk := by
     intro ρ o ho _ M
-    obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists ho
+    obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists ho
     exact (h e he).2.2.2 M
 
 /-- The rule of a good `given` over the extension of entries met. -/
@@ -320,7 +321,7 @@ theorem met_side (F : FamWorld w A) (hrep : w.ctx.Representable) {nodes : List i
   have hN := nodeOk_met h.met
   have hpend : PendingOk w.ctx (Memo.ofEntries es) := by
     intro Φ l o ho hb hr
-    obtain ⟨e, he, hp, -⟩ := ofEntries_exists ho
+    obtain ⟨e, he, hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists ho
     rcases (h.met e he).1 with ⟨_, _, _, hx⟩ | ⟨l', fb', hx, -, ⟨k, hk⟩, -⟩ <;> rw [hp] at hx <;>
       cases hx
     rw [hp] at hk
@@ -343,16 +344,10 @@ theorem met_side (F : FamWorld w A) (hrep : w.ctx.Representable) {nodes : List i
     lookupRangeLast := by intro _ _ he; rw [hx] at he; cases he
     pending := fun _ _ _ => hpend }
 
-theorem from_stop {T : Type} (s : eval.storage.Stop) :
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
-      (core.convert.FromSame eval.storage.Stop) (.Err s) = ok (.Err s) := by
-  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    core.convert.FromSame.from]
-
 /-- The memo gets the entry of a place met. -/
 theorem push_met {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry} (h : MetMemo w A nodes heap memo es)
-    (hlen : es.length ≤ Usize.max / 64) {p : eval.outcome.Place} {π : Place} {o : eval.outcome.Outcome}
+    (hlen : es.length ≤ stepRoom) {p : eval.outcome.Place} {π : Place} {o : eval.outcome.Outcome}
     {x : Outcome} (hp : PlaceRep nodes heap p π) (ho : OutcomeRep nodes heap o x)
     (hnone : Memo.ofEntries es π = none) (hmet : Met w.ctx ⟨π, x, []⟩)
     (hg : Late.GoodP w A π ∧ Late.Rooted w A π) :
@@ -362,7 +357,7 @@ theorem push_met {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have hl := h.rep.1.length_eq
   refine spec_mono (MemoSpec.push_spec memo _ h.rep.2 ?_ (by omega)) ?_
   · intro i e he hpe
-    obtain ⟨e', he', hre⟩ := forall₂_getElem?_left h.rep.1 he
+    obtain ⟨e', he', hre⟩ := Lemma.Ir.forall₂_getElem? h.rep.1 he
     have hpp : PlaceRep nodes heap p e'.place := by have := hre.1; rwa [hpe] at this
     obtain rfl := placeFun hp hpp
     exact Lemma.Ir.ofEntries_none h.nodup hnone _ (List.mem_of_getElem? he') rfl
@@ -400,7 +395,7 @@ theorem Sup.mono {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap}
     {place : eval.outcome.Place} {lu rvu : Usize} {Φ : Frame} {fb : Option Expr} {D : Definition}
     {m : MemberDecl} {rv : ReqVal} (h : Sup w A ctx heap place lu rvu Φ fb D m rv)
     (he : HeapExtends heap heap') : Sup w A ctx heap' place lu rvu Φ fb D m rv :=
-  ⟨placeMono he h.rep, h.good, h.free, h.definition, h.member, h.req, heapExtends_reqVal he h.val⟩
+  ⟨Lemma.Link.HeapSpec.heapExtends_place he h.rep, h.good, h.free, h.definition, h.member, h.req, heapExtends_reqVal he h.val⟩
 
 /-- A world with late reads has no supplied value. -/
 theorem Sup.not_cut {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {place : eval.outcome.Place}
@@ -430,10 +425,10 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
         CellsSmall r.2.2.1) ∧
       (match r.1 with
       | .Err s => s = .Index ∧ r.2.2.2.1 = memo
-      | .Ok true => es.length ≤ Usize.max / 64 ∧ ∃ e,
+      | .Ok true => es.length ≤ stepRoom ∧ ∃ e,
           MetMemo w A ctx.program.exprs.nodes.val r.2.2.1 r.2.2.2.1 (es ++ [e]) ∧
           NInv ctx w.ctx r.2.2.1 (Memo.ofEntries (es ++ [e])) r.2.1
-      | .Ok false => es.length ≤ Usize.max / 64 ∧ r.2.2.2.1 = memo ∧
+      | .Ok false => es.length ≤ stepRoom ∧ r.2.2.2.1 = memo ∧
           NInv ctx w.ctx r.2.2.1 (Memo.ofEntries es) r.2.1 ∧
           KnownFull ctx.program.exprs.nodes.val r.2.2.1 w.ctx (Memo.ofEntries es)
             (Shape w.ctx Φ.instance.definition lu.val m.ty rv) r.2.2.2.2 rv ∧
@@ -442,7 +437,7 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
         r.2.2.1.cells.val.length + self.found.val.length ≤
           heap.cells.val.length + r.2.1.found.val.length + K ∧
         r.2.1.found.val.length ≤ w.ctx.requestPaths ∧
-        ∀ s, r.1 = .Err s → Usize.max / 64 < r.2.2.1.cells.val.length + es.length + K ⦄ := by
+        ∀ s, r.1 = .Err s → stepRoom < r.2.2.1.cells.val.length + es.length + K ⦄ := by
   have hw : WfHeap ctx.program.exprs.nodes.val heap := E.wf.2.2.1
   have hnodes : WfExprs ctx.program.exprs.nodes.val := E.wf.1.1
   have hlen := hM.rep.1.length_eq
@@ -451,9 +446,9 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   intro r hr
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_stop, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨⟨heapExtends_refl _, hw, E.small⟩, ⟨hr.1, trivial⟩, fun K _ => ⟨by omega, hN.2.2, fun _ _ => by
-      have : Usize.max / 8 < heap.cells.val.length := by simpa using hr.2
+      have : heapRoom < heap.cells.val.length := by simpa using hr.2
       omega⟩⟩
   | Ok u =>
   have hroom : HeapStepRoom heap := by simpa [HeapStepRoom] using hr
@@ -462,13 +457,13 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   intro r1 hr1
   cases r1 with
   | Err s =>
-    simp only [bind_ok, from_stop, spec_ok]
+    simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨⟨heapExtends_refl _, hw, E.small⟩, ⟨hr1.1, trivial⟩, fun K _ => ⟨by omega, hN.2.2, fun _ _ => by
-      have : Usize.max / 64 < memo.entries.val.length := by simpa using hr1.2
+      have : stepRoom < memo.entries.val.length := by simpa using hr1.2
       omega⟩⟩
   | Ok u1 =>
-  have hes : es.length ≤ Usize.max / 64 := by
-    replace hr1 : memo.entries.val.length ≤ Usize.max / 64 := by simpa using hr1
+  have hes : es.length ≤ stepRoom := by
+    replace hr1 : memo.entries.val.length ≤ stepRoom := by simpa using hr1
     omega
   simp only [bind_ok]
   -- the rule of the `given` over the extension of the entries met
@@ -513,11 +508,11 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   obtain ⟨d', Γ, a, hP⟩ := good_placeTyW hgp
   have hhas := occ_hasExpr hP.1
   simp only
-  refine spec_bind (rule_room_spec hnodes hw1 hM1.rep hM1.nodup hp) ?_
+  refine spec_bind (rule_room_spec hnodes hw1 hM1.rep hM1.nodup hp (parts_room E.rep hhas)) ?_
   intro r3 hr3
   cases r3 with
   | Err s =>
-    simp only [bind_ok, from_stop, spec_ok]
+    simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     refine ⟨⟨hext1, hw1, hcs1⟩, ⟨hr3.1, trivial⟩, fun K hK => ?_⟩
     have := hcostK K hK
     refine ⟨by omega, hN1.2.2, fun _ _ => ?_⟩
@@ -541,7 +536,7 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   simp only [uncurry_apply_pair]
   cases r4 with
   | Err s =>
-    simp only [bind_ok, from_stop, spec_ok]
+    simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     refine ⟨⟨hext, hw2, hcs2⟩, ⟨hpost.1, trivial⟩, fun K hK => ?_⟩
     have := hcostK K hK
     obtain ⟨-, h1, h2⟩ := hpost
@@ -556,9 +551,9 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
     cases this
   | Done rsu ou =>
     obtain ⟨rs', o', hou, -, hst', hgr2⟩ := hpost
-    obtain ⟨hrs0, rfl⟩ := Step.det (Memo.Agree.refl _) hst' (ho.2.2 (Memo.ofEntries es))
+    obtain ⟨hrs0, rfl⟩ := Step.det (Lemma.Ir.Memo.Agree.refl' _) hst' (ho.2.2 (Memo.ofEntries es))
     simp only
-    refine spec_bind (push_met (hM1.mono hext2) hes (placeMono hext2 hp) hou hnone ⟨hmp, ho⟩ ⟨hgp, hro⟩) ?_
+    refine spec_bind (push_met (hM1.mono hext2) hes (Lemma.Link.HeapSpec.heapExtends_place hext2 hp) hou hnone ⟨hmp, ho⟩ ⟨hgp, hro⟩) ?_
     intro memo1 hm1
     simp only [spec_ok]
     refine ⟨⟨hext, hw2, hcs2⟩, ⟨hes, _, hm1, hN2.mono (heapExtends_refl _) (ofEntries_le_append _ _)⟩,
@@ -574,7 +569,7 @@ def FollowOk (w : Late.World) (A : Annotations) (nodes : List ir.program.Node) (
     (F : Prop) (rv : ReqVal) (f : eval.paths.Followed) : Prop :=
   ∃ es, List.Forall₂ (EntryRep nodes heap) f.met.val es ∧ (es.map (·.place)).Nodup ∧
     (∀ e ∈ es, Met w.ctx e) ∧ (∀ e ∈ es, Late.GoodP w A e.place ∧ Late.Rooted w A e.place) ∧
-    es.length ≤ Usize.max / 64 ∧
+    es.length ≤ stepRoom ∧
     ReqStepRoom rv ∧ KnownRep nodes heap w.ctx (Memo.ofEntries es) F f.known rv ∧
     KnownReadsRoom heap f.known rv
 
@@ -585,7 +580,7 @@ theorem FollowOk.mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {F 
   refine ⟨es, h1.imp fun _ _ hx => entryRep_mono (nodesMono_refl nodes) he hx, h2, h3, h4, h5, h6,
     fun k hk => ?_, ns, h8.imp fun _ _ hx => ?_, h9⟩
   · obtain ⟨q, i, kp, a1, a2, a3, a4, a5, a6, a7⟩ := h7 k hk
-    refine ⟨q, i, kp, pathMono he a1, a2, a3, pathMono he a4, PathsSpec.ClassRep.mono he a5, a6, fun hF => ?_⟩
+    refine ⟨q, i, kp, Lemma.Link.HeapSpec.pathRep_mono he a1, a2, a3, Lemma.Link.HeapSpec.pathRep_mono he a4, PathsSpec.ClassRep.mono he a5, a6, fun hF => ?_⟩
     have a7 := a7 hF
     cases hc : kp.class with
     | Made =>
@@ -595,10 +590,10 @@ theorem FollowOk.mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {F 
     | Pending b lb =>
       rw [hc] at a7
       obtain ⟨j, q', I, rs, b1, b0, b2, b3, b4⟩ := a7
-      exact ⟨j, q', I, rs, b1, pathMono he b0, b2, gv_instanceRep_ext he b3, placesMono he b4⟩
+      exact ⟨j, q', I, rs, b1, Lemma.Link.HeapSpec.pathRep_mono he b0, b2, gv_instanceRep_ext he b3, placesMono he b4⟩
     | Wrong => trivial
   · obtain ⟨q, kp, a1, a2, a3⟩ := hx
-    exact ⟨q, kp, pathMono he a1, a2, a3⟩
+    exact ⟨q, kp, Lemma.Link.HeapSpec.pathRep_mono he a1, a2, a3⟩
 
 /-! ## The entries met on the paths of a value -/
 
@@ -612,14 +607,14 @@ theorem MetSub.length_le {nodes : List ir.program.Node} {met : eval.outcome.Memo
   have hs : es'.map (·.place) ⊆ es.map (·.place) := by
     intro π hπ
     obtain ⟨e, he, rfl⟩ := List.mem_map.mp hπ
-    obtain ⟨e', he', hp, -⟩ := ofEntries_exists (h.2 _ _ (Memo.ofEntries_of_mem h.1.nodup he))
+    obtain ⟨e', he', hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists (h.2 _ _ (Memo.ofEntries_of_mem h.1.nodup he))
     exact List.mem_map.mpr ⟨e', he', hp⟩
   simpa using (h.1.nodup.subperm hs).length_le
 
 /-- **`paths::add_met`**. -/
 theorem add_met_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {memo : eval.outcome.Memo} {es : List Entry} (hM : MetMemo w A nodes heap memo es)
-    (hlen : es.length ≤ Usize.max / 64) {reads : Slice eval.outcome.Place}
+    (hlen : es.length ≤ stepRoom) {reads : Slice eval.outcome.Place}
     (hreads : ∀ p ∈ reads.val, ∃ π o, PlaceRep nodes heap p π ∧ Memo.ofEntries es π = some o)
     {met : eval.outcome.Memo} {es' : List Entry} (hS : MetSub w A nodes heap es met es') :
     eval.paths.add_met memo reads met ⦃ m => ∃ es2, MetSub w A nodes heap es m es2 ∧
@@ -671,17 +666,17 @@ theorem add_met_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : W
         intro r2 hr2
         cases r2 with
         | none =>
-          obtain ⟨e, he, hep, -⟩ := ofEntries_exists ho
+          obtain ⟨e, he, hep, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists ho
           exact absurd hep (hr2.1.mp rfl e he)
         | some i =>
           obtain ⟨e, he, hep⟩ := hr2.2 i rfl
-          obtain ⟨x, hx, hxr⟩ := forall₂_getElem?_right hM.rep.1 he
+          obtain ⟨x, hx, hxr⟩ := Lemma.Link.forall₂_getElem?' hM.rep.1 he
           have hmem := List.mem_of_getElem? he
           have heo : e.outcome = o := by
             have := Memo.ofEntries_of_mem hM.nodup hmem
             rw [hep, ho] at this
             exact (Option.some.inj this).symm
-          have hno : Memo.ofEntries es2 π = none := Lemma.Ir.ofEntries_none_of (hr.1.mp rfl)
+          have hno : Memo.ofEntries es2 π = none := Lemma.Link.Lists.ofEntries_none (hr.1.mp rfl)
           simp only [vec_index_ok hx, bind_ok]
           refine spec_bind (push_met hS2.1 (hS2.length_le.trans hlen) (p := x.place)
             (o := x.outcome) (hep ▸ hxr.1) hxr.2 hno
@@ -692,7 +687,7 @@ theorem add_met_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : W
             Memo.ofEntries_of_mem (e := ⟨π, e.outcome, []⟩) hm2.nodup (by simp)
           refine ⟨trivial, _, ⟨hm2, ?_⟩, ofEntries_le_append _ _, by rw [hnew, heo]⟩
           intro ρ v hv
-          obtain ⟨e', he', rfl, rfl⟩ := ofEntries_exists hv
+          obtain ⟨e', he', rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists hv
           rcases List.mem_append.mp he' with he' | he'
           · exact hS2.2 _ _ (Memo.ofEntries_of_mem hS2.1.nodup he')
           · rw [List.mem_singleton.mp he', ho, heo]
@@ -719,7 +714,7 @@ theorem add_met_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : W
 /-- **`paths::met_on`**: the entries met on the known paths, from the memo of all that were met. -/
 theorem met_on_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {memo : eval.outcome.Memo} {es : List Entry} (hM : MetMemo w A nodes heap memo es)
-    (hlen : es.length ≤ Usize.max / 64) {known : eval.given.KnownPaths}
+    (hlen : es.length ≤ stepRoom) {known : eval.given.KnownPaths}
     (hH : KnownHeld nodes heap w.ctx (Memo.ofEntries es) known) :
     eval.paths.met_on memo known ⦃ v => ∃ m es', v = m.entries ∧ MetSub w A nodes heap es m es' ∧
       ∀ kp ∈ known.paths.val, ∀ p ∈ kp.reads.val, ∀ π, PlaceRep nodes heap p π →
@@ -758,7 +753,7 @@ theorem met_on_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : Wf
     · rw [hd]
       intro p hpm
       obtain ⟨R, hR, hRe⟩ := hH _ (List.getElem_mem hlt')
-      obtain ⟨π, hπR, hπ⟩ := kd_forall₂_mem_left hR hpm
+      obtain ⟨π, hπR, hπ⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hR hpm
       rcases hRe with rfl | ⟨K, I, hat⟩
       · cases hπR
       · obtain ⟨v, hv⟩ := instanceAt_vals hat π hπR
@@ -792,7 +787,7 @@ theorem known_restrict {nodes : List ir.program.Node} {c : Ctx} {M M' : Memo} {F
   obtain ⟨q, i, kp, a1, a2, a3, a4, a5, a6, a7⟩ := hK k hk
   have heq : ∀ R, List.Forall₂ (PlaceRep nodes heap) kp.reads.val R → M.EqOn M' R := by
     intro R hR r hr
-    obtain ⟨p, hp, hpr⟩ := lc_forall₂_mem_right hR hr
+    obtain ⟨p, hp, hpr⟩ := Lemma.Ir.FFold.forall₂_right_mem hR hr
     obtain ⟨o, ho⟩ := hall kp (List.mem_of_getElem? a3) p hp r hpr
     rw [ho, hle _ _ ho]
   refine ⟨q, i, kp, a1, a2, a3, a4, a5, a6, fun hF => ?_⟩
@@ -880,7 +875,7 @@ def FollowSize (w : Late.World) (A : Annotations) (rv : ReqVal) (heap heap' : ev
     memo'.entries.val.length ≤ P ∧
     heap'.cells.val.length ≤ heap.cells.val.length + w.ctx.requestPaths +
       (memo'.entries.val.length - memo.entries.val.length + 1) * K ∧
-    (stop → Usize.max / 64 < heap'.cells.val.length + P + K + 2 * rv.cost)
+    (stop → stepRoom < heap'.cells.val.length + P + K + 2 * rv.cost)
 
 theorem MetMemo.length_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {memo : eval.outcome.Memo} {es : List Entry} (h : MetMemo w A nodes heap memo es) {P : Nat}
@@ -912,14 +907,14 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
   apply loop.spec_decr_nat
     (measure := fun s : eval.heap.Heap × eval.paths.NamedPaths × eval.outcome.Memo ×
         eval.given.KnownPaths × Bool =>
-      (if s.2.2.2.2 then 1 else 0) + (Usize.max / 64 + 1 - s.2.2.1.entries.val.length))
+      (if s.2.2.2.2 then 1 else 0) + (stepRoom + 1 - s.2.2.1.entries.val.length))
     (inv := fun s => (HeapExtends heap s.1 ∧ WfHeap ctx.program.exprs.nodes.val s.1 ∧
         CellsSmall s.1) ∧ ∃ es, MetMemo w A ctx.program.exprs.nodes.val s.1 s.2.2.1 es ∧
       NInv ctx w.ctx s.1 (Memo.ofEntries es) s.2.1 ∧ es0.length ≤ es.length ∧
       (∀ K, MetCost w A K → s.1.cells.val.length + named.found.val.length ≤
         heap.cells.val.length + s.2.1.found.val.length +
           (es.length - es0.length + if s.2.2.2.2 then 0 else 1) * K) ∧
-      (s.2.2.2.2 = false → es.length ≤ Usize.max / 64 ∧
+      (s.2.2.2.2 = false → es.length ≤ stepRoom ∧
         KnownFull ctx.program.exprs.nodes.val s.1 w.ctx (Memo.ofEntries es)
           (Shape w.ctx Φ.instance.definition lu.val m.ty rv) s.2.2.2.1 rv ∧
         KnownHeld ctx.program.exprs.nodes.val s.1 w.ctx (Memo.ofEntries es) s.2.2.2.1))
@@ -942,7 +937,7 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
     simp only [uncurry_apply_pair]
     cases r with
     | Err s =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_stop, spec_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
       obtain ⟨hr, rfl⟩ := hr
       refine ⟨⟨hext', hw2, hcs2⟩, ⟨by omega, fun K P hK hP => ?_⟩, hr⟩
       obtain ⟨h1, h2, h3⟩ := hg K hK
@@ -979,7 +974,7 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
     simp only [Bool.false_eq_true, ↓reduceIte]
     obtain ⟨hes, hKF, hKH⟩ := hK rfl
     have hsize : ∀ stop : Prop, (∀ P : Nat, es.length ≤ P → stop →
-        Usize.max / 64 < heap1.cells.val.length + P + 2 * rv.cost) → FollowSize w A rv heap heap1 memo0 memo stop := by
+        stepRoom < heap1.cells.val.length + P + 2 * rv.cost) → FollowSize w A rv heap heap1 memo0 memo stop := by
       intro stop h
       refine ⟨by omega, fun K P hK hP => ?_⟩
       have h4 := hG K hK
@@ -993,9 +988,9 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
     intro r hr
     cases r with
     | Err s =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_stop, spec_ok]
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
       exact ⟨⟨hext, hw1, hcs1⟩, hsize _ fun P _ _ => by
-        have : Usize.max / 8 < heap1.cells.val.length := by simpa using hr.2
+        have : heapRoom < heap1.cells.val.length := by simpa using hr.2
         omega, hr.1⟩
     | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair]
@@ -1007,7 +1002,7 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
     rw [hr2e, bind_ok]
     cases r2 with
     | Err s =>
-      simp only [bind_ok, from_stop, spec_ok]
+      simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
       exact ⟨⟨hext, hw1, hcs1⟩, hsize _ fun P _ _ => by
         have := hr2.2; rw [List.length_replicate] at this; omega, hr2.1⟩
     | Ok u2 =>
@@ -1036,7 +1031,7 @@ theorem follow_alone_spec (E : Env w A ctx heap)
   intro r hr
   cases r with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_stop, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
     exact ⟨⟨heapExtends_refl _, E.wf.2.2.1, E.small⟩, ⟨Nat.le_refl _, fun K P _ hP =>
       ⟨by obtain ⟨es, hM, -⟩ := hNO; rw [hM.rep.1.length_eq]; exact hM.length_le hP, by omega, fun _ => by have := hr.2; omega⟩⟩, hr.1⟩
   | Ok u =>

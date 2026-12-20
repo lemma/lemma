@@ -3,7 +3,7 @@ public import Proofs.Theorems
 public import Proofs.QueryFinite
 public import Proofs.Cover.Nodes
 public import Proofs.GraphUnion
-public import Proofs.Heap.AddressFits
+public import Specification.Ir.Address
 public import Proofs.ListBindings
 public import Proofs.ListCandidates
 public import Proofs.ListScan
@@ -298,7 +298,7 @@ missing report. -/
 #print axioms Lemma.Ir.Must.preserved
 #print axioms Lemma.Proofs.queryCorrect
 #print axioms Lemma.Proofs.mustCorrect
-#print axioms Lemma.Link.QueryContract.world_new_spec
+#print axioms Lemma.Link.QueryContract.world_new_proof
 #print axioms Lemma.Link.QueryContract.close_spec
 #print axioms Lemma.Link.QueryContract.needed_graph_spec
 #print axioms Lemma.Link.QueryContract.known_graph_spec

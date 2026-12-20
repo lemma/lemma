@@ -236,7 +236,7 @@ def StepTo (ps : List Place) (k : Usize) (insts : List Usize) (e : StepE)
   e.1 = k ∧ insts[e.2.1.val]? = some a.«instance» ∧ PlacesOf ps e.2.2 (Reads ps a.reads)
 
 /-- **`global_steps`**: a step to every child, and the children not met before. -/
-theorem global_steps_spec (hps : ps.length ≤ Usize.max / 8 + 1) (k : Usize)
+theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
     (children : Slice eval.query.world.Reached) (gw : eval.query.world.GlobalWalk) {N : Nat}
     (hN : N ≤ Usize.max) (hix : Indexed gw.index gw.insts.val)
     (h1 : ∀ x ∈ gw.insts.val, x.val < N)
@@ -293,7 +293,7 @@ theorem global_steps_spec (hps : ps.length ≤ Usize.max / 8 + 1) (k : Usize)
           rw [List.length_map, List.length_append, List.length_singleton] at hlen
           refine spec_bind (hig.insert _ _ ho (by omega) (by simp)) ?_
           rintro ⟨_, t1⟩ ht1
-          obtain ⟨v1, hv1, hv1v⟩ := vpush_ok g.insts a.«instance» (by omega)
+          obtain ⟨v1, hv1, hv1v⟩ := Lemma.Link.gv_push_ok g.insts a.«instance» (by omega)
           simp only [uncurry]
           rw [hv1, bind_ok, spec_ok]
           dsimp only at ht1 ⊢
@@ -311,7 +311,7 @@ theorem global_steps_spec (hps : ps.length ≤ Usize.max / 8 + 1) (k : Usize)
         rw [List.length_take] at hnl
         have hsl := congrArg List.length hsteps
         rw [List.length_append] at hsl
-        obtain ⟨v2, hv2, hv2v⟩ := vpush_ok g.steps (k, x, rd) (by omega)
+        obtain ⟨v2, hv2, hv2v⟩ := Lemma.Link.gv_push_ok g.steps (k, x, rd) (by omega)
         rw [hv2, bind_ok]
         obtain ⟨j2, hj2, hj2v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
         have hj2' : j2.val = j.val + 1 := by simpa using hj2v
@@ -426,7 +426,7 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
         exact hr0.1
       | Ok _ =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-      have hsl : g.steps.val.length ≤ Usize.max / 8 := by simpa using hr0
+      have hsl : g.steps.val.length ≤ heapRoom := by simpa using hr0
       obtain ⟨x, hx⟩ : ∃ x, g.insts.val[k.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt'⟩
       rw [HeapSpec.vec_index_ok hx, bind_ok]
       obtain ⟨κ, I, rs, hi, hI⟩ := V.insts x (List.mem_of_getElem? hx)
@@ -443,7 +443,7 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
       simp only [bind_ok]
       obtain ⟨ps2, hW2, hst2, hown, hkids, hcl⟩ := hr
       dsimp only at hW2 hst2 hown hkids hcl
-      obtain ⟨o1, ho1, ho1v⟩ := vpush_ok g.own mine (by rw [V.done]; omega)
+      obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok g.own mine (by rw [V.done]; omega)
       rw [ho1, bind_ok]
       have hdv : (alloc.vec.Vec.deref children).val = children.val := by
         simp [alloc.vec.Vec.deref]
@@ -512,7 +512,7 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
             heapExtends_instance hst2.heap h3, heapExtends_instance hst2.heap h4, h5,
             h6.mono hst2.places⟩
         · obtain ⟨n, hn⟩ := List.getElem?_of_mem he
-          obtain ⟨a, ha, hs⟩ := Lists.forall₂_getElem?_left hnew hn
+          obtain ⟨a, ha, hs⟩ := Lemma.Ir.forall₂_getElem? hnew hn
           obtain ⟨J, ρ, h1, h2, h3⟩ := hentry a (List.mem_of_getElem? ha)
           exact ⟨x, _, I, J, ρ, by rw [hs.1]; exact QueryWays.pre_get hpre hx, hs.2.1, hI2, h2, h1,
             h3 e hs⟩
@@ -537,7 +537,7 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Representable) (hδ : c.
           subst e3
           obtain ⟨a, ha, h1⟩ := hkids.2 J ρ hC
           obtain ⟨n, hn⟩ := List.getElem?_of_mem ha
-          obtain ⟨e, he, hs⟩ := Lists.forall₂_getElem?_right hnew hn
+          obtain ⟨e, he, hs⟩ := Lemma.Link.forall₂_getElem?' hnew hn
           obtain ⟨J', ρ', h2, h3, h4⟩ := hentry a ha
           have e4 := hfun h3 h1
           subst e4

@@ -24,7 +24,7 @@ fn main() {
             name: "tax",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .unwrap();
     std::fs::write(

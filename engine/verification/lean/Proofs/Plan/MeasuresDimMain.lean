@@ -136,9 +136,9 @@ theorem compare_spec
         have hn1 : next.val[j.val]? = some next.val[j.val] := List.getElem?_eq_getElem hlt
         have hjc : j.val < cur.val.length := by omega
         have hc1 : cur.val[j.val]? = some (cur.val[j.val]'hjc) := List.getElem?_eq_getElem hjc
-        rw [mvec_at j hn1]
+        rw [Lemma.Link.vec_at j hn1]
         simp only [bind_ok]
-        rw [mvec_at j hc1]
+        rw [Lemma.Link.vec_at j hc1]
         simp only [bind_ok]
         have hsame := wide_dim_same_spec (alloc.vec.Vec.deref next.val[j.val])
           (alloc.vec.Vec.deref (cur.val[j.val]'hjc))

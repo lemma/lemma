@@ -231,7 +231,7 @@ theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   · refine post_residual (post_ok.mpr ⟨Full.mono e0 ?_, fun _ h => by cases h⟩)
     simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
     omega
-  have hsl : gw1.steps.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hsl : gw1.steps.val.length ≤ heapRoom := by simpa using hr0
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun x hx => ?_
   obtain ⟨κ, I, rs, hi, hI⟩ := h3 x (List.mem_of_getElem? hx)
   refine post_bind (global_step_owed V R1 (QueryWays.pre_get hst.places hπ)
@@ -324,7 +324,7 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     unfold held at hle
     simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
     omega
-  have hcl : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr0
+  have hcl : heap.cells.val.length ≤ heapRoom := by simpa using hr0
   have hrootn : NatRep wd.ctx.program.root c.prog.root := hV.prog.2.2.1
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) R.wf (by omega) R.rep.small hrootn (.nil R.wf.1 : PathRep heap (0#usize).val [])
@@ -379,7 +379,7 @@ theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind
       unfold held at this
       simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
       omega
-    have hgl : wd.global_sets.val.length ≤ Usize.max / 8 := by simpa using hr0
+    have hgl : wd.global_sets.val.length ≤ heapRoom := by simpa using hr0
     have hbig := usize_big
     obtain ⟨⟨hgw, hge⟩, -⟩ := R.rep.globals hkind
     refine post_bind (post_spec (insert_spec' wd.globals (d, l, 0#usize) _ hgw fun _ => by omega)) ?_
@@ -574,7 +574,7 @@ theorem global_reads_owed {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nod
     rw [hemp, bind_ok, ite_eq_right (by simp)]
     obtain ⟨hgate, hu, hcg⟩ := units_gate hr hne
     have hnl := gate_no_leaf hgate hd (Φ := Φ) (fb := fb)
-    obtain ⟨pi, hpiv, hpi⟩ := Lists.forall₂_getElem?_right hW.table.1 hπ
+    obtain ⟨pi, hpiv, hpi⟩ := Lemma.Link.forall₂_getElem?' hW.table.1 hπ
     have hil := (List.getElem?_eq_some_iff.mp hπ).1
     have hpr := hW.placesRoom
     have himax : i ≤ Usize.max := by have := usize_big; omega

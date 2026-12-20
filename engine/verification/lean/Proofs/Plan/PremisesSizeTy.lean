@@ -23,7 +23,7 @@ theorem PremSizeTy_spec (hDim : Decide.dim) {rp : ir.program.Program}
     simp only [hlt, ↓reduceIte]
     step as ⟨md, hmd⟩
     have hmd' : rp.measures.val[m.val]? = some md := by rw [hmd, List.getElem?_eq_getElem hs]
-    obtain ⟨dd, hdd, hdr⟩ := PremForall₂_getElem?' hP.2.1 ml md (by rw [← hm.1]; exact hmd')
+    obtain ⟨dd, hdd, hdr⟩ := Tt_F2_get' hP.2.1 ml md (by rw [← hm.1]; exact hmd')
     cases md with
     | Own =>
       cases dd with

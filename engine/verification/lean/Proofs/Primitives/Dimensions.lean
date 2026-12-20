@@ -328,29 +328,6 @@ theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (
       rw [hn]; rfl
     exact ⟨alloc.vec.Vec.new _, by simp, by simpa using DimShape.nil, by simp [hn0, dimOf]⟩
 
-theorem dim_low_u64_spec (a : math.naturals.Natural) :
-    math.naturals.low_u64 a ⦃ r =>
-      r.val = limbAt a.limbs.val 0 + base * limbAt a.limbs.val 1 ⦄ := by
-  unfold math.naturals.low_u64
-  step as ⟨x0, hx0⟩
-  step as ⟨c0, hc0⟩
-  step as ⟨x1, hx1⟩
-  step as ⟨c1, hc1⟩
-  rw [deref_val] at hx0 hx1
-  have e0 : c0.val = limbAt a.limbs.val 0 := by rw [hc0, U32.cast_U64_val_eq, hx0]
-  have e1 : c1.val = limbAt a.limbs.val 1 := by rw [hc1, U32.cast_U64_val_eq, hx1]
-  have l0 := limbAt_lt a.limbs.val 0
-  have l1 := limbAt_lt a.limbs.val 1
-  rw [base_eq] at l0 l1
-  have hm : c1.val * 4294967296 ≤ U64.max := by
-    have : c1.val ≤ 4294967295 := by omega
-    scalar_tac
-  step as ⟨p, hp⟩
-  have hs : c0.val + p.val ≤ U64.max := by scalar_tac
-  step as ⟨s, hs'⟩
-  rw [hs', hp, e0, e1, base_eq]
-  ring
-
 /-- A whole number as an `i64`: none only outside the range. -/
 theorem small_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) {m : ℤ}
     (hm : Rational.toQ a = m) :

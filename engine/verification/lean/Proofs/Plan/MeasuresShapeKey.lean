@@ -1,6 +1,7 @@
 module
 public import Proofs.Plan.MeasuresLookupSize
 public import Proofs.Plan.MeasuresShapeScan
+public import Proofs.CommonRust
 
 /-! The key of a definition (`only_last_range`, `key_part_of`, `key_parts`, `key_ok` of
 `engine/src/core/plan/measures.rs` and `engine/src/core/plan/types.rs`) as `Program.KeyOk`. -/
@@ -12,16 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Meas
 
 open Lemma.Ir
-
-theorem meas_forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
-    (h : List.Forall₂ R l m) (i : Nat) (a : α) (ha : l[i]? = some a) :
-    ∃ b, m[i]? = some b ∧ R a b := by
-  induction h generalizing i with
-  | nil => simp at ha
-  | cons hr _ ih =>
-    cases i with
-    | zero => simp at ha; subst ha; exact ⟨_, rfl, hr⟩
-    | succ i => exact ih i (by simpa using ha)
 
 theorem is_range_spec {p : ir.syntax.KeyPart} {P : KeyPart} (h : KeyPartRep p P) :
     plan.types.is_range p ⦃ b => b = true ↔ P.IsRange ⦄ := by
@@ -76,7 +67,7 @@ theorem only_last_range_spec (ps : Slice ir.syntax.KeyPart) (qs : List KeyPart)
   · intro k hk
     have hk' : k.val < ps.val.length := by omega
     have hmem : ps.val[k.val]? = some ps.val[k.val] := List.getElem?_eq_getElem hk'
-    obtain ⟨q, hq, hR⟩ := meas_forall₂_getElem?' h k.val _ hmem
+    obtain ⟨q, hq, hR⟩ := Lemma.Link.Tt_F2_get' h k.val _ hmem
     step as ⟨kp, hkp⟩
     have hR' : KeyPartRep kp q := by rw [hkp]; exact hR
     step with (is_range_spec hR') as ⟨b, hb⟩

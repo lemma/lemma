@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.KeyedParts
 public import Proofs.Steps.ListsBMerge
+public import Proofs.Common
 
 /-! What a part of a key is for its conflicts (`shape_of` of `engine/src/core/eval/keyed.rs`): a value with
 a scalar, a range that contains scalars, or a part that matches no scalar; the kinds of scalars
@@ -24,9 +25,6 @@ def scKind : Sc → Nat
 
 theorem kd_sc_cmp_isSome {a b : Sc} : (Sc.cmp a b).isSome ↔ scKind a = scKind b := by
   cases a <;> cases b <;> simp [Sc.cmp, scKind]
-
-theorem kd_sc_cmp_self (a : Sc) : Sc.cmp a a = some .eq := by
-  cases a <;> simp [Sc.cmp]
 
 /-- The order of scalars of one kind as `compare` of a type with a transitive order. -/
 theorem kd_sc_cases (a b c : Sc) (P : Option Ordering → Option Ordering → Option Ordering → Prop)
@@ -190,7 +188,7 @@ theorem kd_matchesSome_shape (v : Value) :
   | point s => simp
   | span l h' =>
     simp only [ne_eq, reduceCtorEq, not_false_eq_true, iff_true]
-    exact ⟨l, Or.inr (kd_sc_cmp_self l), (kd_shape_span h).1⟩
+    exact ⟨l, Or.inr (Lemma.Ir.Sc.cmp_self l), (kd_shape_span h).1⟩
   | never => simp
 
 /-! ## The Rust -/

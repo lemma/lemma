@@ -9,14 +9,6 @@ namespace Lemma.Ir
 
 open Classical
 
-theorem Ty.Sub.notSeq {T' T : Ty} (hs : Ty.Sub T' T) (h : ¬ T'.IsSeq) : ¬ T.IsSeq := by
-  cases hs with
-  | refl => exact h
-  | elem _ => exact id
-  | list _ => exact fun _ => h trivial
-  | keyed _ => exact fun _ => h trivial
-  | keyedList _ => exact fun _ => h trivial
-
 /-- Transport of an outcome of type `T'` at `Φ'` to type `T` at `Φ`. -/
 theorem OutcomeTy.transport (hS : ValTySub) (hF : ValTyFrame)
     {P : Program} {A : Annotations} {Φ Φ' : Frame} {T' T : Ty} {o : Outcome}

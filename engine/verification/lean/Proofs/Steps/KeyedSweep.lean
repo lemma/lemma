@@ -41,13 +41,9 @@ theorem kd_sc_lt_kind {a b : Sc} (h : Sc.cmp a b = some .lt) : scKind a = scKind
   kd_sc_cmp_isSome.mp (by simp [h])
 
 theorem kd_sc_lt_not_eq {a b : Sc} (h : Sc.cmp a b = some .lt) : a ≠ b := by
-  rintro rfl; rw [kd_sc_cmp_self] at h; cases h
+  rintro rfl; rw [Lemma.Ir.Sc.cmp_self] at h; cases h
 
 /-! ## The sweep -/
-
-/-- A part that starts at `a`, of the kind of `a`. -/
-def KdKindOf (sh : KdShape) (k : Nat) : Prop :=
-  ∃ a, kdStart sh = some a ∧ scKind a = k
 
 /-- A part that starts at `a` conflicts with one that starts at `b`, not before `a`, exactly when
 it does not end before `b`. -/
@@ -90,7 +86,7 @@ theorem kd_sweep_conflict {x y : Value} {a b : Sc} (hx : kdStart (kdShapeOf x) =
         · exact absurd hl hn
         · have := kd_sc_cmp_eq.mp hl
           subst this
-          exact ⟨s, rfl, Or.inr (kd_sc_cmp_self s), hlh⟩
+          exact ⟨s, rfl, Or.inr (Lemma.Ir.Sc.cmp_self s), hlh⟩
   | span l h =>
     rw [hsx] at hx
     simp only [kdStart, Option.some.injEq] at hx
@@ -114,7 +110,7 @@ theorem kd_sweep_conflict {x y : Value} {a b : Sc} (hx : kdStart (kdShapeOf x) =
       constructor
       · rintro ⟨u, ⟨-, hu⟩, hu', -⟩; exact kd_sc_gt_of_lt (kd_sc_le_lt hu' hu)
       · intro hg
-        exact ⟨l', ⟨hle, kd_sc_lt_of_gt hg⟩, Or.inr (kd_sc_cmp_self l'), hlh'⟩
+        exact ⟨l', ⟨hle, kd_sc_lt_of_gt hg⟩, Or.inr (Lemma.Ir.Sc.cmp_self l'), hlh'⟩
 
 /-- A part that ends before a start ends before every later start of its kind. -/
 theorem kd_endsBefore_mono {x : Value} {a b c : Sc} (hx : kdStart (kdShapeOf x) = some a)
@@ -317,7 +313,7 @@ theorem kd_sweep_le (H : SweepHyp ms ord g st K) {x y : Nat} (hxy : x ≤ y)
   rcases Nat.lt_or_eq_of_le hxy with h | rfl
   · apply kd_sc_le_of_not_gt _ (H.sorted x y h hy)
     rw [(H.start _ (kd_row_mem H (by omega))).2, (H.start _ (kd_row_mem H hy)).2]
-  · exact Or.inr (kd_sc_cmp_self _)
+  · exact Or.inr (Lemma.Ir.Sc.cmp_self _)
 
 /-- A row conflicts with the later row `y` exactly when it does not end before its start. -/
 theorem kd_sweep_conf (H : SweepHyp ms ord g st K) {x y : Nat} (hxy : x ≤ y)

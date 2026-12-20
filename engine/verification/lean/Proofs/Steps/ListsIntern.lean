@@ -6,6 +6,7 @@ public import Proofs.Steps.ListsDown
 public import Proofs.Steps.GivenCells
 public import Proofs.Steps.SimpleSameHeap
 public import Proofs.Heap.Intern
+public import Proofs.CommonRust
 
 /-! `Heap::intern` for the cells that the list rules make (a list, an instance, a
 boolean, a ready or pending thunk): the cell found or added, the heap that is well formed and at
@@ -20,22 +21,6 @@ namespace Lemma.Link.Lists
 
 open Lemma.Ir
 
-theorem getElem_new (cs : List eval.heap.Cell) (c : eval.heap.Cell) :
-    (cs ++ [c])[cs.length]? = some c := by simp
-
-theorem forall₂_inj {α β : Type} {R : α → β → Prop} (hinj : ∀ a b x, R a x → R b x → a = b)
-    {l l' : List α} {t : List β} (h : List.Forall₂ R l t) (h' : List.Forall₂ R l' t) : l = l' := by
-  induction h generalizing l' with
-  | nil => cases h'; rfl
-  | cons hr _ ih =>
-    cases h' with
-    | cons hr' hrest' => rw [hinj _ _ _ hr hr', ih hrest']
-
-theorem ids_inj {x v : alloc.vec.Vec Usize} (h : ids x = ids v) : x = v := by
-  apply (alloc.vec.Vec.eq_iff x v).mpr
-  unfold ids at h
-  exact List.map_injective_iff.mpr (fun a b hab => UScalar.eq_of_val_eq hab) h
-
 theorem forall₂_lt {α : Type} {R : Nat → α → Prop} (hlt : ∀ i x, R i x → i < n)
     {l : List Nat} {t : List α} (h : List.Forall₂ R l t) : ∀ j ∈ l, j < n := by
   induction h with
@@ -45,10 +30,6 @@ theorem forall₂_lt {α : Type} {R : Nat → α → Prop} (hlt : ∀ i x, R i x
     rcases List.mem_cons.mp hj with rfl | hj
     · exact hlt _ _ hr
     · exact ih j hj
-
-theorem expr_lt {nodes : List ir.program.Node} {i : Nat} {x : Expr} (h : ExprRep nodes i x) :
-    i < nodes.length := by
-  cases h <;> exact (List.getElem?_eq_some_iff.mp (by assumption)).1
 
 /-- The heap `h'` extends `h`, is well formed, has at most `k` more cells, and its lists and tables
 are small when those of `h` are. -/
@@ -84,18 +65,18 @@ theorem intern_grew {nodes : List ir.program.Node} (heap : eval.heap.Heap) (d : 
 
 theorem value_list_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (thunks : alloc.vec.Vec Usize) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hl30 : thunks.val.length ≤ Usize.max / 64)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hl30 : thunks.val.length ≤ stepRoom)
     (hts : List.Forall₂ (ThunkRep nodes heap) (ids thunks) ts) :
     eval.cells.value_list heap thunks ⦃ r => Grew nodes heap r.2 1 ∧
       ValueRep nodes r.2 r.1.val (.list ts) ⦄ := by
   unfold eval.cells.value_list
   apply spec_mono (intern_grew heap (.List (alloc.vec.Vec.deref thunks)) hwf (fun h => False.elim h)
-    hroom (fun j hj => forall₂_lt (fun _ _ h => thunk_lt h) hts j
+    hroom (fun j hj => forall₂_lt (fun _ _ h => Lemma.Link.ThunkRep.lt h) hts j
       (by simpa [draftParts, ids, alloc.vec.Vec.deref] using hj)) trivial trivial trivial
     (by simpa [DraftSmall, alloc.vec.Vec.deref] using hl30))
   rintro r ⟨hg, c, hc, hv⟩
   exact ⟨hg, (valueRep_iff_view hc hv).mpr (by
-    simpa [ValueDraftRep, ids, alloc.vec.Vec.deref] using thunksMono hg.1 hts)⟩
+    simpa [ValueDraftRep, ids, alloc.vec.Vec.deref] using Lemma.Link.HeapSpec.heapExtends_thunks hg.1 hts)⟩
 
 theorem value_bool_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (b : Bool)
     (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
@@ -114,9 +95,9 @@ theorem value_inst_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (
       ValueRep nodes r.2 r.1.val (.inst I) ⦄ := by
   unfold eval.cells.value_inst
   apply spec_mono (intern_grew heap (.Inst i) hwf (fun h => False.elim h) hroom
-    (by simpa [draftParts] using instance_lt hi) trivial trivial trivial trivial)
+    (by simpa [draftParts] using Lemma.Link.InstanceRep.lt hi) trivial trivial trivial trivial)
   rintro r ⟨hg, c, hc, hv⟩
-  exact ⟨hg, (valueRep_iff_view hc hv).mpr (instanceMono hg.1 hi)⟩
+  exact ⟨hg, (valueRep_iff_view hc hv).mpr (Lemma.Link.HeapSpec.heapExtends_instance hg.1 hi)⟩
 
 theorem thunk_ready_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (v : Usize)
     (x : Value) (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max)
@@ -125,9 +106,9 @@ theorem thunk_ready_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) 
       ThunkRep nodes r.2 r.1.val (.ready x) ⦄ := by
   unfold eval.cells.thunk_ready
   apply spec_mono (intern_grew heap (.Ready v) hwf (fun h => False.elim h) hroom
-    (by simpa [draftParts] using value_lt hv) trivial trivial trivial trivial)
+    (by simpa [draftParts] using Lemma.Link.ValueRep.lt hv) trivial trivial trivial trivial)
   rintro r ⟨hg, c, hc, hv'⟩
-  exact ⟨hg, (thunkRep_iff_view hc hv').mpr (repMono hg.1 hv)⟩
+  exact ⟨hg, (thunkRep_iff_view hc hv').mpr (Lemma.Link.HeapSpec.heapExtends_value hg.1 hv)⟩
 
 theorem thunk_pending_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (e f : Usize)
     (x : Expr) (Φ : Frame) (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
@@ -137,8 +118,8 @@ theorem thunk_pending_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
       ThunkRep nodes r.2 r.1.val (.pending x Φ) ⦄ := by
   unfold eval.cells.thunk_pending
   apply spec_mono (intern_grew heap (.Pending e f) hwf (fun _ => hprog) hroom
-    (by simpa [draftParts] using frame_lt hf) trivial (expr_lt he) trivial trivial)
+    (by simpa [draftParts] using Lemma.Link.FrameRep.lt hf) trivial (Lemma.Link.ExprRep.lt he) trivial trivial)
   rintro r ⟨hg, c, hc, hv⟩
-  exact ⟨hg, (thunkRep_iff_view hc hv).mpr ⟨he, frameMono hg.1 hf⟩⟩
+  exact ⟨hg, (thunkRep_iff_view hc hv).mpr ⟨he, Lemma.Link.HeapSpec.heapExtends_frame hg.1 hf⟩⟩
 
 end Lemma.Link.Lists

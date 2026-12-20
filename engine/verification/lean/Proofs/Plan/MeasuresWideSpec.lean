@@ -17,11 +17,6 @@ theorem wide_of_spec (x : I64) :
     plan.measures.wide_of x ⦃ w => Natural.Wf w.magnitude ∧ wint w = x.val ⦄ :=
   wide_of_proof x
 
-@[step]
-theorem wide_is_zero_spec (a : plan.measures.Wide) (ha : Natural.Wf a.magnitude) :
-    plan.measures.wide_is_zero a ⦃ b => b = true ↔ wint a = 0 ⦄ :=
-  wide_is_zero_proof a ha
-
 /-- `wide_dim_same` is true only for lists with the same measures and the same exponents. -/
 @[step]
 theorem wide_dim_same_spec (a b : Slice (Usize × plan.measures.Wide))

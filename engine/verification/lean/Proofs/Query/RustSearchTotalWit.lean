@@ -73,12 +73,6 @@ theorem rowsFixed_widening {c : Ctx} (hS : Setup c A) (Ch : Place → Prop) :
   · exact Step.givenSupplied hb hD hm hk (hT ▸ ReadsSup.rowsInst (dd := dd) rfl)
   · exact Step.givenSupplied hb hD hm hk (hT ▸ ReadsSup.rowsRow (dd := dd))
 
-/-- **The accepting world has no rows to fix**: its request supplies nothing. -/
-theorem rowsFixed_cut (hnone : ∀ k, w.ctx.req k = none) : RowsFixed w := by
-  rintro Φ l fb o - - ⟨k, hk⟩
-  rw [hnone] at hk
-  cases hk
-
 /-- The rule of a list of rows of a type of rows gives a value. -/
 theorem rows_step_val {c : Ctx} {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr} {rs : List Place}
     {o : Outcome} {D : Definition} {mm : MemberDecl} (hb : Φ.instance.argument l = none)
@@ -127,10 +121,10 @@ theorem witnesses_walk (hRF : RowsFixed w) {R : Place → ARec} {m : Mode} {rs :
       cases hcov with
       | same => rfl
       | present _ hp =>
-        obtain ⟨p, hrep⟩ := witness_top_of_present ho hp
+        obtain ⟨p, hrep⟩ := Lemma.Ir.AbsStep.witness_present_top ho hp
         obtain ⟨y, hy, hyp⟩ := h.top.mp ⟨p, hrep⟩
         rw [apply_mayOut hy] at hyp
-        exact absurd hyp (val_notPresent _)
+        exact absurd hyp (Lemma.Ir.val_not_present _)
       | final hxn => exact absurd hx' (hxn _)
     rw [hox, hx']
     exact Step.apply
@@ -146,10 +140,10 @@ theorem witnesses_walk (hRF : RowsFixed w) {R : Place → ARec} {m : Mode} {rs :
         cases hcov with
         | same => rfl
         | present _ hp =>
-          obtain ⟨p, hrep⟩ := witness_top_of_present ho hp
+          obtain ⟨p, hrep⟩ := Lemma.Ir.AbsStep.witness_present_top ho hp
           obtain ⟨y, hy, hyp⟩ := h.top.mp ⟨p, hrep⟩
           obtain ⟨v, rfl⟩ := hval y hy
-          exact absurd hyp (val_notPresent _)
+          exact absurd hyp (Lemma.Ir.val_not_present _)
         | final hxn =>
           obtain ⟨v, rfl⟩ := hval x hx
           exact absurd rfl (hxn v)

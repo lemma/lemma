@@ -1,6 +1,8 @@
 module
 public import Proofs.Steps.PureHas
-public import Proofs.Steps.SimpleBase
+public import Specification.Link.Steps
+public import Proofs.Math.Link
+public import Proofs.CommonRust
 
 /-! The loops over the sources and the outcomes of `engine/src/core/eval/outcomes.rs`. -/
 
@@ -11,10 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem s1_copy_ids (a : Slice Usize) : eval.copies.copy_ids a ⦃ r => r.val = a.val ⦄ := by
-  unfold eval.copies.copy_ids
-  exact s1_copy_ids_loop a (alloc.vec.Vec.new Usize) 0#usize (by simp) (by simp [alloc.vec.Vec.new])
 
 /-- Whether a Rust outcome is a value. -/
 def S1IsVal : eval.outcome.Outcome → Bool

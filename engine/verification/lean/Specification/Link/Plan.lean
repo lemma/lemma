@@ -10,7 +10,7 @@ for the Lean data (`PlanInputs`), the function returns `ok b` (it ends and does 
 `b = true ↔` the Lean proposition. `Produce.<name>` are the functions that make the occurrences
 and the applications that some decisions take. `Decide.reports` is the assembly (every reason of every
 kind at every spot, each report once), and `plan_of_reports` is that `PlanRefines` follows from it, with
-`ReportsComplete` (`Proofs.ReportsComplete`). `PrincipalTypes` is the theorem of the Lean that the
+`ReportsComplete` (`Proofs/Reports`). `PrincipalTypes` is the theorem of the Lean that the
 Rust relies on when it decides `Typed` by the least type. -/
 
 @[expose] public section

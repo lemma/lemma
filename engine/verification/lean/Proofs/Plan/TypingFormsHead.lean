@@ -118,7 +118,7 @@ theorem Typed.hd {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ 
   induction h with
   | sub _ hs _ ih =>
     obtain ⟨T0, h0, h1⟩ := ih
-    exact ⟨T0, h0, tySub_trans h1 hs⟩
+    exact ⟨T0, h0, Lemma.Ir.Ty.Sub.trans h1 hs⟩
   | boolean => exact ⟨_, rfl, Ty.Sub.refl _⟩
   | number h => exact ⟨_, ⟨h, rfl⟩, Ty.Sub.refl _⟩
   | text h hs => exact ⟨_, ⟨h, hs, rfl⟩, Ty.Sub.refl _⟩
@@ -202,10 +202,5 @@ theorem Hd.typed {P : Program} {Γ : Scope} {e : Expr} {T0 : Ty} (h : Hd P Γ e 
   | index l => obtain ⟨E, s, ps, h1, h2, h3, h4, rfl⟩ := h; exact Typed.index h1 h2 h3 h4
   | lookup t ks => obtain ⟨s, ps, h1, h2, h3, h4, rfl⟩ := h; exact Typed.lookup h1 h2 h3 h4
   | sizeOf m u => exact h.elim
-
-/-- `e` has a type exactly when its head does. -/
-theorem typed_iff_hd {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (hw : Ty.WF P Γ.definition T) :
-    Typed P Γ e T ↔ ∃ T0, Hd P Γ e T0 ∧ Ty.Sub T0 T :=
-  ⟨Typed.hd, fun ⟨_, h0, hs⟩ => Typed.sub h0.typed hs hw⟩
 
 end Lemma.Ir.Typing

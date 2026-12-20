@@ -86,7 +86,7 @@ theorem bounds (h : Countable w A S) : Bounds w A S (w.places A S) (w.instances 
         · obtain ⟨rs, o, hs⟩ := hex
           refine (Set.toFinite {rs.length, o.listLen}).subset ?_
           rintro n ⟨rs', o', hs', hn⟩
-          obtain ⟨rfl, rfl⟩ := Step.det (agree_refl _) hs hs'
+          obtain ⟨rfl, rfl⟩ := Step.det (Lemma.Ir.Memo.Agree.refl' _) hs hs'
           exact hn
         · refine Set.finite_empty.subset ?_
           rintro n ⟨rs, o, hs, -⟩

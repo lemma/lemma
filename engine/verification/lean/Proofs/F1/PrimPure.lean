@@ -13,14 +13,6 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Link.F1
 
-theorem Pure.primOutBounded_proof : Pure.primOutBounded := by
-  intro ctx heap c frame Φ op vs xs henv hfr hvs hxb hrb
-  obtain ⟨hp, hW, hwf, hδ, hroom, hsm, hT⟩ := henv
-  have := hroom.slack
-  obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-    (prim_out_spec hp hT hW hwf hδ hsm (by omega) hfr op vs xs (fun x _ => dimensionRoom x) hvs hxb hrb)
-  exact ⟨r, heap', hr, hg.1, hg.2.1, hrep⟩
-
 /-- `GvPrimOutS` for operands and a result of bounded dimensions (`GvPrimOutS` is false for operands
 of exponents near 2^62: the Rust has `Undefined` where the sum of two exponents leaves an `i64`, the
 Lean a value). The values of a request and of the amounts of a ratio have no dimension. -/

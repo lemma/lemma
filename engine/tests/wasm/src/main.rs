@@ -23,7 +23,7 @@ rule kept: extras -> top 4294967296 -> count",
             name: "payroll",
             instant: 0,
         },
-        &ResourceLimits::default(),
+        &ResourceLimits::representation(),
     )
     .expect("compile payroll")
     .into_bytes()

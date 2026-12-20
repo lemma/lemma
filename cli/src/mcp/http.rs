@@ -4,12 +4,12 @@
 
 use super::server::{
     error_response, requested_protocol_version, McpDispatcher, McpError, McpRequest, McpResponse,
-    HEADER_MISMATCH, LEGACY_PROTOCOL_VERSION, MAX_REQUEST_BYTES, PROTOCOL_VERSION, SERVER_VERSION,
+    HEADER_MISMATCH, LEGACY_PROTOCOL_VERSION, PROTOCOL_VERSION, SERVER_VERSION,
     UNSUPPORTED_PROTOCOL_VERSION,
 };
 use axum::{
     body::Bytes,
-    extract::State,
+    extract::{rejection::BytesRejection, DefaultBodyLimit, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
@@ -35,6 +35,8 @@ struct HttpState {
     allowed_origins: Vec<String>,
     /// When true, any Origin is accepted (and CorsLayer is permissive).
     cors: bool,
+    /// Largest body in bytes.
+    max_request_bytes: usize,
 }
 
 /// Start Streamable HTTP MCP server. Blocks until SIGINT/SIGTERM (or Ctrl-C).
@@ -64,6 +66,7 @@ pub async fn start_http_server(
     }
 
     let request_timeout = config.request_timeout;
+    let max_request_bytes = config.max_request_bytes;
     let dispatcher = McpDispatcher::spawn(engine, config, workdir.to_path_buf());
 
     let allowed_origins = loopback_origins(&bind.host, bind.port);
@@ -71,6 +74,7 @@ pub async fn start_http_server(
         dispatcher,
         allowed_origins,
         cors: bind.cors,
+        max_request_bytes,
     };
 
     let router = Router::new()
@@ -81,7 +85,8 @@ pub async fn start_http_server(
                 .delete(mcp_method_not_allowed),
         )
         .route("/health", get(health_check))
-        .fallback(fallback_404);
+        .fallback(fallback_404)
+        .layer(DefaultBodyLimit::max(max_request_bytes));
     let router = if bind.cors {
         info!("Permissive CORS enabled (--cors): cross-origin browser requests allowed");
         router.layer(CorsLayer::permissive())
@@ -208,23 +213,30 @@ async fn fallback_404() -> impl IntoResponse {
     )
 }
 
-async fn mcp_post(State(state): State<HttpState>, headers: HeaderMap, body: Bytes) -> Response {
+async fn mcp_post(
+    State(state): State<HttpState>,
+    headers: HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> Response {
     if let Some(forbidden) = check_origin(&state, &headers) {
         return forbidden;
     }
     if let Some(not_acceptable) = check_accept(&headers) {
         return not_acceptable;
     }
-    if body.len() > MAX_REQUEST_BYTES {
-        error!("HTTP body exceeds {} bytes, rejected", MAX_REQUEST_BYTES);
-        return json_rpc_http(
-            StatusCode::BAD_REQUEST,
-            error_response(
-                None,
-                McpError::parse_error(format!("Request body exceeds {MAX_REQUEST_BYTES} bytes")),
-            ),
-        );
-    }
+    let body = match body {
+        Ok(body) => body,
+        Err(rejection) => {
+            let status = rejection.status();
+            let message = if status == StatusCode::PAYLOAD_TOO_LARGE {
+                format!("Request body exceeds {} bytes", state.max_request_bytes)
+            } else {
+                rejection.body_text()
+            };
+            error!("{message}, rejected");
+            return json_rpc_http(status, error_response(None, McpError::parse_error(message)));
+        }
+    };
 
     let request: McpRequest = match serde_json::from_slice(&body) {
         Ok(r) => r,

@@ -6,31 +6,13 @@ public import Proofs.Steps.StepChoose
 
 /-! The propositions of `Specification.Link.Steps` that are proven here. `Pure.junction`
 and `Pure.orderedRange` (and every rule that adds a cell) are proven for a heap with room, which
-`PureEnv` and `StepEnv` do not yet say: `pure_junction_room`, `pure_orderedRange_room`,
+`PureEnv` and `StepEnv` do not yet say: `pure_junction_room`,
 `stepAt_leaf_room`, `stepAt_nameBinder_room`, `stepAt_project_room` (`S1StepAt` is `StepAt` with the
 premise `S1Room heap`). -/
 
 @[expose] public section
 
 namespace Lemma.Link
-
-theorem Pure.dedup_proof : Pure.dedup := pure_dedup
-theorem Pure.combined_proof : Pure.combined := pure_combined
-theorem Pure.strict_proof : Pure.strict := pure_strict
-theorem Pure.scOf_proof : Pure.scOf := pure_scOf
-theorem Pure.opCmp_proof : Pure.opCmp := pure_opCmp
-theorem Helper.force_proof : Helper.force := helper_force
-theorem Helper.gather_proof : Helper.gather := helper_gather
-
-theorem Pure.junction_proof : Pure.junction := by
-  intro ctx heap c b os os' henv h
-  obtain ⟨o, heap', h1, h2, h3, _, _, h4⟩ := pure_junction_room ctx heap c b os os' henv
-    henv.2.2.2.2.1 h
-  exact ⟨o, heap', h1, h2, h3, h4⟩
-
-theorem Pure.orderedRange_proof : Pure.orderedRange := by
-  intro ctx heap c a b x y henv hx hy
-  exact pure_orderedRange_room ctx heap c a b x y henv henv.2.2.2.2.1 hx hy
 
 theorem StepRefines.leaf_proof : StepRefines.leaf := fun ctx heap c memo es place π henv hπ hf hn hh _ =>
   stepAt_leaf_room ctx heap c memo es place π henv henv.2.2.2.2.2.2.2.1 hπ hf hn hh

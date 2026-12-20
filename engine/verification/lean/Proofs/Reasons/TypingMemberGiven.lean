@@ -32,7 +32,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
-  have hmem := member_of_find E.hmem
+  have hmem := Lemma.Ir.member_mem_label E.hmem
   have hHE : P.HasExpr m.expr :=
     ⟨D, List.mem_of_getElem? E.hD, Or.inl ⟨m, hmem.1, Relation.ReflTransGen.refl⟩⟩
   have hlbl : rm.label.val = m.label := E.hmr.1.1
@@ -52,8 +52,8 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
       ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n := by
     intro k o ho
-    obtain ⟨x, _, hx⟩ := PremForall₂_getElem?' hocc k o ho
-    exact PremNode_of_rep hx.1
+    obtain ⟨x, _, hx⟩ := Tt_F2_get' hocc k o ho
+    exact Lemma.Link.ExprRep.node hx.1
   obtain ⟨whole, hwhole1, hwhole⟩ := spec_imp_exists (PremGivenLoop_spec rp rm.expr occ hocc')
   rw [given_loop_eq, hwhole1]
   simp only [Std.bind_ok]
@@ -68,10 +68,10 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     (by simp) (by omega)) ?_
   intro out1 hacc1
   have hl1 := hacc1.length
-  obtain ⟨n0, hn0⟩ := PremNode_of_rep E.hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
   have hnl : rm.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
   have hn' : rp.exprs.nodes.val[rm.expr.val] = n0 := (List.getElem?_eq_some_iff.mp hn0).2
-  rw [vec_index_ok rp.exprs.nodes rm.expr hnl, hn']
+  rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes rm.expr hnl, hn']
   simp only [Std.bind_ok]
   have hgv : (∃ u f, rp.exprs.nodes.val[rm.expr.val]? = some (ir.program.Node.Given u f)) ↔
       m.expr.IsGiven := PremGiven_of_rep E.hmr.2.2.2

@@ -95,7 +95,7 @@ theorem unit_size_table {c : Ctx} {es E : List Entry}
       cases hh : Memo.ofEntries (E.take i) ⟨I.sizeFrame, .sizeOf q.1 q.2⟩ with
       | none => exact absurd hh hne
       | some o1 => exact ⟨o1, rfl⟩
-    obtain ⟨e', he', hpe', -⟩ := F1.ofEntries_mem ho1
+    obtain ⟨e', he', hpe', -⟩ := Lemma.Link.Lists.kd_ofEntries_exists ho1
     have hfr := framed_all' hS hEa hall e' (List.mem_of_mem_take he')
     rw [hpe'] at hfr
     rcases hfr with ⟨d', Γ', a', hF, hO, T0, hT0⟩ | ⟨m', u', j', hr, hinst, D, e0, hD, hsz⟩

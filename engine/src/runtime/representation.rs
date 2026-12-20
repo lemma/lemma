@@ -12,17 +12,9 @@ use crate::verified::plan::{measures::dim, occurrences::node_parts};
 use std::collections::{BTreeMap, BTreeSet};
 
 type Checked = Result<(), LoadError>;
-/// The most expressions of a program, and the most parts of one: below the numbers of the data
-/// format, and a sixteenth of the indices of the machine (`Program.Counted`).
-const EXPRESSION_LIMIT: usize = {
-    let named = u32::MAX as usize;
-    let room = usize::MAX / 16 + 1;
-    if room < named {
-        room
-    } else {
-        named
-    }
-};
+/// The most expressions of a program, and the most parts of one: the numbers of the data format
+/// (`Program.Counted`).
+const EXPRESSION_LIMIT: usize = u32::MAX as usize;
 
 pub(super) fn named(n: usize) -> bool {
     u32::try_from(n).is_ok()
@@ -118,14 +110,15 @@ fn valid_node(node: &Node, max_parts: usize) -> bool {
 const UNNUMBERED: &str = "expanded program or evidence exceeds the data format";
 
 /// The size of the tree of each node of a shared table, without walking an exponentially
-/// shared tree.
-fn tree_size(counts: &[usize], parts: &[usize]) -> Option<usize> {
+/// shared tree: `None` for a part that the table does not have before the node. It stops at
+/// `u64::MAX`, far above the numbers of the data format, so that it is the same on every machine.
+fn tree_size(counts: &[u64], parts: &[usize]) -> Option<u64> {
     parts
         .iter()
-        .try_fold(1usize, |sum, &i| sum.checked_add(*counts.get(i)?))
+        .try_fold(1u64, |sum, &i| Some(sum.saturating_add(*counts.get(i)?)))
 }
 
-fn expressions(exprs: &mut Exprs) -> Result<Vec<usize>, LoadError> {
+fn expressions(exprs: &mut Exprs) -> Result<Vec<u64>, LoadError> {
     let mut rebuilt = Exprs::new();
     let mut sizes = Vec::with_capacity(exprs.nodes.len());
     for (i, node) in exprs.nodes.drain(..).enumerate() {
@@ -176,12 +169,7 @@ fn declarations(p: &Program) -> Checked {
             }
         }
     }
-    if !named(rows)
-        || !named(tables)
-        || units.len() > EXPRESSION_LIMIT - p.exprs.nodes.len()
-        || tables == usize::MAX
-        || rows >= usize::MAX - p.exprs.nodes.len()
-    {
+    if !named(rows) || !named(tables) || units.len() > EXPRESSION_LIMIT - p.exprs.nodes.len() {
         return Err(LoadError::Representation("too many tables or expressions"));
     }
     for m in &p.measures {
@@ -199,7 +187,7 @@ fn declarations(p: &Program) -> Checked {
     Ok(())
 }
 
-fn evidence(p: &Program, a: &Annotations, expressions: &[usize]) -> Checked {
+fn evidence(p: &Program, a: &Annotations, expressions: &[u64]) -> Checked {
     let mut sizes = Vec::with_capacity(a.nodes.len());
     for (i, node) in a.nodes.iter().enumerate() {
         if !named(node.parts.len()) {
@@ -256,30 +244,30 @@ fn evidence(p: &Program, a: &Annotations, expressions: &[usize]) -> Checked {
     {
         return Err(LoadError::Representation("invalid annotation target"));
     }
-    let mut occurrences = 0usize;
-    let mut nodes = 0usize;
+    let mut occurrences = 0u64;
+    let mut nodes = 0u64;
     for (expr, root) in roots {
         let size = expressions.get(expr).ok_or(LoadError::Expression(expr))?;
-        occurrences = occurrences
-            .checked_add(*size)
-            .ok_or(LoadError::Representation(UNNUMBERED))?;
+        occurrences = occurrences.saturating_add(*size);
         // Core assigns the one-node default tree to an unannotated root.
-        nodes = nodes
-            .checked_add(root.map_or(1, |i| sizes[i]))
-            .ok_or(LoadError::Representation(UNNUMBERED))?;
+        nodes = nodes.saturating_add(root.map_or(1, |i| sizes[i]));
     }
-    if !named(occurrences) || !named(nodes) {
+    if occurrences > u64::from(u32::MAX) || nodes > u64::from(u32::MAX) {
         return Err(LoadError::Representation(UNNUMBERED));
     }
     Ok(())
 }
 
-pub(super) fn validate(artifact: &mut Artifact) -> Result<Vec<usize>, LoadError> {
+pub(super) fn validate(artifact: &mut Artifact) -> Result<Vec<u64>, LoadError> {
     let p = &mut artifact.program;
-    if ![p.root, p.definitions.len(), p.measures.len()]
-        .into_iter()
-        .all(named)
-        || p.exprs.nodes.len() > EXPRESSION_LIMIT
+    if ![
+        p.root,
+        p.definitions.len(),
+        p.measures.len(),
+        p.exprs.nodes.len(),
+    ]
+    .into_iter()
+    .all(named)
     {
         return Err(LoadError::Representation("program exceeds the data format"));
     }

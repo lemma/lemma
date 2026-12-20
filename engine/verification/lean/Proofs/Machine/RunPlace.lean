@@ -76,7 +76,7 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
   · have hnone : o = none := by simpa using hs
     subst hnone
     have hnone' : Memo.ofEntries es0 π0 = none :=
-      ofEntries_none_of (ho.1.mp rfl)
+      Lemma.Link.Lists.ofEntries_none (ho.1.mp rfl)
     obtain ⟨i, e0, hi, hp0⟩ := hπ0
     have hlen : 1 ≤ E.length := by
       have := (List.getElem?_eq_some_iff.mp hi).1

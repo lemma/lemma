@@ -4,7 +4,7 @@ public import Proofs.Reasons.AssembleHolds
 public import Proofs.Plan.ReportsSizes
 public import Proofs.Plan.ReportsUnitRank
 public import Proofs.Plan.OccAnn
-public import Proofs.Plan.ReportsTyped
+public import Proofs.Plan.Pl2Occ
 
 /-! `plan::holds_row`: the premises of one kind at the size of one unit of a table. -/
 

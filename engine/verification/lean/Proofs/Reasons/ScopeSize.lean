@@ -34,9 +34,6 @@ theorem PathsIn.or {a : Ann} {Q Q' : Reason → Prop} (h : PathsIn a Q) (h' : Pa
   · exact h c hc
   · exact h' c hc
 
-theorem PathsIn.mono {a : Ann} {Q Q' : Reason → Prop} (h : PathsIn a Q) (hs : ∀ c, Q' c → Q c) :
-    PathsIn a Q' := fun c hc => h c (hs c hc)
-
 
 /-- The reasons of the rows of one table of the spot. -/
 theorem size_rows_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
@@ -297,7 +294,7 @@ theorem size_reasons_of_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
           rw.name = ul ∧ P.ScopeFails A dl rw.size (A.size dl ml ul) c) ∧
           (c.WalksExpression → FitAll D ml ul (A.size dl ml ul))) ⦄ := by
   unfold plan.scope_reasons.size_reasons_of
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
   have hrd' : rp.definitions.val[d.val]? = some rd := by rw [hd.1]; exact hrd
   have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl

@@ -107,8 +107,8 @@ structure WorldCore (nodes : List ir.program.Node) (c : Ctx) (w : Late.World)
   prevLen : W.prev.val.length = ps.length
   askedLen : W.asked.val.length = ps.length
   ways : WaysWf W.ways ps.length
-  placesRoom : ps.length ≤ Usize.max / 8 + 1
-  waysRoom : W.ways.ways.val.length ≤ Usize.max / 8 + 1
+  placesRoom : ps.length ≤ heapRoom + 1
+  waysRoom : W.ways.ways.val.length ≤ heapRoom + 1
   wayZero : WayOf ps W.ways 0 fun _ => False
   records : ∀ (i : Nat) (π : Place) (r : eval.query.table.Record), ps[i]? = some π →
     W.finished.val[i]? = some true → W.table.records.val[i]? = some r →

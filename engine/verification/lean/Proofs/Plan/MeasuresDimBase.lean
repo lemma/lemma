@@ -2,6 +2,7 @@ module
 public import Proofs.Plan.MeasuresWideSpec
 public import Specification.Link.Static
 public import Specification.Ir.Representable
+public import Proofs.CommonRust
 
 /-! The small functions that `dim_wide` calls (`engine/src/core/plan/measures.rs`,
 `engine/src/core/plan/types.rs`): the factors of a measure, `position`, `contains`, `single`. -/
@@ -13,19 +14,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Meas
 
 open Lemma.Ir
-
-theorem mvec_at {T : Type} {v : alloc.vec.Vec T} (i : Usize) {x : T} (h : v.val[i.val]? = some x) :
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice T) v i = ok x := by
-  rw [alloc.vec.Vec.index_slice_index]
-  simp [alloc.vec.Vec.index_usize, h]
-
-theorem mslice_at {T : Type} {v : Slice T} (i : Usize) {x : T} (h : v.val[i.val]? = some x) :
-    Slice.index_usize v i = ok x := by
-  simp [Slice.index_usize, h]
-
-theorem dim_usize_max (hp : Platform64) : Usize.max = 2 ^ 64 - 1 := by
-  unfold Platform64 at hp
-  simp [Usize.max, Usize.numBits, hp]
 
 theorem nd_len {l : List Usize} {n : Nat} (h : (l.map (·.val)).Nodup) (hl : ∀ x ∈ l, x.val < n) :
     l.length ≤ n := by
@@ -62,12 +50,6 @@ theorem meas_get {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) {
   subst hp
   simpa using this
 
-theorem meas_none {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) {m : Nat}
-    (hm : P.measures[m]? = none) : rp.measures.val[m]? = none := by
-  rw [List.getElem?_eq_none_iff] at hm ⊢
-  rw [meas_len h]
-  exact hm
-
 /-- The number of factors of a measure of the program: none for an own measure or another one. -/
 def fcount (P : Program) (m : Nat) : Nat :=
   match P.measures[m]? with
@@ -83,7 +65,7 @@ theorem factor_count_spec {rp : ir.program.Program} {P : Program} (h : ProgramRe
     simp only [hlt, ↓reduceIte]
     have hlt2 : m.val < P.measures.length := by rw [← meas_len h]; exact hm
     obtain ⟨md, hmd, hr⟩ := meas_get h (m := m.val) (pm := P.measures[m.val]) (by simp)
-    rw [mvec_at m hmd]
+    rw [Lemma.Link.vec_at m hmd]
     simp only [bind_ok]
     cases md with
     | Own =>
@@ -112,7 +94,7 @@ theorem factor_measure_spec {rp : ir.program.Program} {P : Program} (h : Program
   | none => simp [fcount, hp] at hj
   | some pm =>
     obtain ⟨md, hmd, hr⟩ := meas_get h hp
-    rw [mvec_at m hmd]
+    rw [Lemma.Link.vec_at m hmd]
     simp only [bind_ok]
     cases pm with
     | own => simp [fcount, hp] at hj
@@ -126,7 +108,7 @@ theorem factor_measure_spec {rp : ir.program.Program} {P : Program} (h : Program
         have hjv : j.val < v.val.length := by rw [hf.length_eq]; exact hj
         obtain ⟨p, hpv⟩ : ∃ p, v.val[j.val]? = some p := ⟨v.val[j.val], by simp [hjv]⟩
         dsimp only
-        rw [mvec_at j hpv]
+        rw [Lemma.Link.vec_at j hpv]
         have hrel := (List.forall₂_iff_get.mp hf).2 j.val hjv hj
         have hpe : p = v.val[j.val] := by simpa [hjv] using hpv.symm
         have hrel' : NatRep p.1 fs[j.val].1 ∧ IntRep p.2 fs[j.val].2 := by rw [hpe]; simpa using hrel
@@ -145,7 +127,7 @@ theorem factor_exponent_spec {rp : ir.program.Program} {P : Program} (h : Progra
   | none => simp [fcount, hp] at hj
   | some pm =>
     obtain ⟨md, hmd, hr⟩ := meas_get h hp
-    rw [mvec_at m hmd]
+    rw [Lemma.Link.vec_at m hmd]
     simp only [bind_ok]
     cases pm with
     | own => simp [fcount, hp] at hj
@@ -159,7 +141,7 @@ theorem factor_exponent_spec {rp : ir.program.Program} {P : Program} (h : Progra
         have hjv : j.val < v.val.length := by rw [hf.length_eq]; exact hj
         obtain ⟨p, hpv⟩ : ∃ p, v.val[j.val]? = some p := ⟨v.val[j.val], by simp [hjv]⟩
         dsimp only
-        rw [mvec_at j hpv]
+        rw [Lemma.Link.vec_at j hpv]
         have hrel := (List.forall₂_iff_get.mp hf).2 j.val hjv hj
         have hpe : p = v.val[j.val] := by simpa [hjv] using hpv.symm
         have hrel' : NatRep p.1 fs[j.val].1 ∧ IntRep p.2 fs[j.val].2 := by rw [hpe]; simpa using hrel
@@ -177,7 +159,7 @@ theorem is_own_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
     simp only [hlt, ↓reduceIte]
     have hlt2 : m.val < P.measures.length := by rw [← meas_len h]; exact hm
     obtain ⟨md, hmd, hr⟩ := meas_get h (m := m.val) (pm := P.measures[m.val]) (by simp)
-    rw [mvec_at m hmd]
+    rw [Lemma.Link.vec_at m hmd]
     simp only [bind_ok]
     cases md with
     | Own =>

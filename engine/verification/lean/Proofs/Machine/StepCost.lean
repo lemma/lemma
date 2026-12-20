@@ -22,7 +22,7 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir Classical
 theorem memo_value_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} {es : List Entry} (hm : MemoEntriesRep nodes heap m es) {x : Place}
     {w : Value} (h : Memo.ofEntries es x = some (.val w)) : ∃ v, ValueRep nodes heap v w := by
-  obtain ⟨e, he, -, ho⟩ := ofEntries_exists h
+  obtain ⟨e, he, -, ho⟩ := Lemma.Link.Lists.kd_ofEntries_exists h
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   obtain ⟨y, -, hy⟩ := (entriesRep_get hm).2 i e hi
   have hout := hy.2
@@ -36,7 +36,7 @@ theorem memo_list_small {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {m : eval.outcome.Memo} {es : List Entry} (hm : MemoEntriesRep nodes heap m es)
     (hs : CellsSmall heap) {x : Place} {w : Value} {ts : List Thunk}
     (h : Memo.ofEntries es x = some (.val w)) (hts : w.asList? = some ts) :
-    ts.length ≤ Usize.max / 64 := by
+    ts.length ≤ stepRoom := by
   obtain ⟨v, hv⟩ := memo_value_rep hm h
   exact asList_len_of_small hs hv hts
 
@@ -51,14 +51,14 @@ theorem cost_of_rule_room {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hcs : CellsSmall heap) (henc : c.Representable) {π : Place} (hroom : RuleRoomOk es π heap)
     (hhas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) :
     ∀ rs o, Step c (Memo.ofEntries es) π rs o →
-      rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64) := by
+      rs.dedup.length ≤ stepRoom ∧ (π.expr.GivesRows → o.listLen ≤ stepRoom) := by
   intro rs o hst
-  have hmax := Encode.usize_max_64 henc.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max henc.1.1
   refine ⟨?_, ?_⟩
   · have hsub : rs.dedup ⊆ es.map (·.place) := by
       intro r hr
       obtain ⟨x, hx⟩ := hst.defd r (List.mem_dedup.mp hr)
-      obtain ⟨e', he', hp, -⟩ := ofEntries_exists hx
+      obtain ⟨e', he', hp, -⟩ := Lemma.Link.Lists.kd_ofEntries_exists hx
       exact List.mem_map.mpr ⟨e', he', hp⟩
     have := ((List.nodup_dedup rs).subperm hsub).length_le
     have h2 := hroom.2.1
@@ -164,7 +164,7 @@ theorem cost_of_room {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {π : Place} (hroom : PlaceRoomOk c es π heap)
     (hhas : c.prog.HasExpr π.expr ∨ ∃ m u, π.expr = .sizeOf m u) :
     ∀ rs o, Step c (Memo.ofEntries es) π rs o →
-      rs.dedup.length ≤ Usize.max / 64 ∧ (π.expr.GivesRows → o.listLen ≤ Usize.max / 64) :=
+      rs.dedup.length ≤ stepRoom ∧ (π.expr.GivesRows → o.listLen ≤ stepRoom) :=
   have hm := henv.2.2.2.2.2.1
   cost_of_rule_room ⟨hm.1, hm.2.2⟩ henv.2.2.2.2.2.2.2.1 henv.2.2.1
     ⟨hroom.1, hroom.2.1, hroom.2.2.2⟩ hhas
@@ -174,7 +174,7 @@ theorem raw_of_room {c : Ctx} {es : List Entry} {π : Place} {heap : eval.heap.H
     (hroom : PlaceRoomOk c es π heap) :
     ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
       Memo.ofEntries es ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts →
-      Keys c (Memo.ofEntries es) ts rs os → os.length ≤ Usize.max / 8 := by
+      Keys c (Memo.ofEntries es) ts rs os → os.length ≤ heapRoom := by
   intro le hle v ts rs os hv hts hk
   have h := hroom.2.2.1 le hle
   rw [operandLen_of hv hts] at h

@@ -30,7 +30,7 @@ theorem PureEnvR.grew {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c 
     PureEnvR ctx heap' c :=
   ⟨h.1, h.2.1, hg.2.1, h.2.2.2.1, hg.2.2.2 h.2.2.2.2.1, h.2.2.2.2.2⟩
 
-/-- `KdRaiseAllD` for a heap without the room of `HeapRoom`. -/
+/-- What `raise_all` gives, for a heap without the room of `HeapRoom`. -/
 def KdRaiseAllR : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (frame : Usize) (Φ : Frame)
     (reqs : Slice eval.heap.Requirement) (rs : List Requirement), PureEnvR ctx heap c →
@@ -53,9 +53,9 @@ theorem kdRaiseAllR_proof : KdRaiseAllR := by
     (kr_raise_all_loop hP hT rfl hwf hWP.1 hsm hΦ reqs rs hr hrs (by rw [hKD]; exact hroom))
   have hsrc : ∀ x ∈ (alloc.vec.Vec.deref srcs).val, x.val < heap1.cells.val.length := by
     intro x hx
-    rw [s1_deref_val] at hx
+    rw [deref_val] at hx
     obtain ⟨s, hs⟩ := s1_forall₂_mem hS hx
-    exact Lists.source_lt hs
+    exact Lemma.Link.SourceRep.lt hs
   have hN : heap1.cells.val.length + 2 ≤ Usize.max := by
     have h2 : heap.cells.val.length + 2 + (Sources.dedup (KrSources c Φ rs)).length <
         Usize.max := hroom
@@ -66,7 +66,7 @@ theorem kdRaiseAllR_proof : KdRaiseAllR := by
       (Sources.dedup (KrSources c Φ rs)) := by
     have := s1_dedup_rep (s1_wf_source_inj hg.2.1) hS (accU := []) (accS := []) .nil
     rw [s1_dedup_fold_eq]
-    rw [hvp, s1_deref_val]
+    rw [hvp, deref_val]
     exact this
   rw [hKD] at hg
   have hroom' : heap.cells.val.length + 2 + (Sources.dedup (KrSources c Φ rs)).length <
@@ -75,8 +75,8 @@ theorem kdRaiseAllR_proof : KdRaiseAllR := by
       (1 + (Sources.dedup (KrSources c Φ rs)).length) := hg
   obtain ⟨o, heap2, ho, hg2, hop⟩ := s1_spec_exists_pair
     (s1_violation_of hg1.2.1 (by have := hg1.2.2.1; omega) (alloc.vec.Vec.deref v)
-      (by rw [s1_deref_val]; exact hS')
-      (by rw [s1_deref_val, hvp]
+      (by rw [deref_val]; exact hS')
+      (by rw [deref_val, hvp]
           exact (s1_foldl_keep (fun _ => True) _ [] List.nodup_nil (by simp) (by simp)).1))
   refine ⟨o, heap2, ?_, (hg1.trans hg2).mono
     (by show _ ≤ 2 + (Sources.dedup (KrSources c Φ rs)).length; omega), hop⟩

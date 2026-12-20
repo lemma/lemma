@@ -186,7 +186,7 @@ theorem comb_loop_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep r
           rw [List.getElem?_eq_getElem hlt] at hq; exact Option.some.inj hq
         simp only [List.get_eq_getElem, h2] at h1
         exact h1
-      rw [mslice_at j hq]
+      rw [Lemma.Link.slice_at j hq]
       simp only [bind_ok]
       step as ⟨w, hw1, hw2⟩
       step with dim_wide_proof h space hn hC i2 as ⟨v, hv1', hv2'⟩

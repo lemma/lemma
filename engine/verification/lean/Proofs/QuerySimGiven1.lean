@@ -38,14 +38,14 @@ theorem req_none_of_zero {c : Ctx} (hI : c.Intake) {k : Key}
 theorem consults_key {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hb : Φ.instance.argument l = none) (h0 : Segment.position 0 ∉ Φ.keyOf l) :
     w.Consults ⟨Φ, .given l fb⟩ (Φ.keyOf l) :=
-  ⟨Φ, l, fb, rfl, hb, Or.inl (Key.matches_self h0)⟩
+  ⟨Φ, l, fb, rfl, hb, Or.inl (Lemma.Ir.QueryFinitePattern.finP_matches_self h0)⟩
 
 /-- A `given` whose key is supplied consults the keys of the lists whose rows its value names. -/
 theorem consults_row {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
     (hb : Φ.instance.argument l = none) (h0 : Segment.position 0 ∉ Φ.keyOf l) {rv : ReqVal}
     (hr : w.ctx.req (Φ.keyOf l) = some rv) {K : Key} (hK : ReqVal.RowKey rv K) :
     w.Consults ⟨Φ, .given l fb⟩ K :=
-  ⟨Φ, l, fb, rfl, hb, Or.inr ⟨Φ.keyOf l, rv, Key.matches_self h0, hr, hK⟩⟩
+  ⟨Φ, l, fb, rfl, hb, Or.inr ⟨Φ.keyOf l, rv, Lemma.Ir.QueryFinitePattern.finP_matches_self h0, hr, hK⟩⟩
 
 /-- A unit that a value names gives the keys of the rows on its path. -/
 theorem rowKey_of_names {rv : ReqVal} {f : Key × Nat × Nat × Int} (h : rv.Names f) {q rest : Key}
@@ -222,6 +222,6 @@ theorem World.Unsettled.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         pending_sim hW ⟨_, _, hr₂⟩ hA hp⟩
       rw [IRel.definition (FRel.instance hΦ)]
       exact Shape.congr hW.prog hW.ann hsh
-    · exact Or.inl (hW.supplies hag hb hΦ (Key.matches_self h0) ho)
+    · exact Or.inl (hW.supplies hag hb hΦ (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) ho)
 
 end Lemma.Ir

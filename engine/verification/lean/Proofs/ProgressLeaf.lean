@@ -71,7 +71,7 @@ theorem stepG_read {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
   obtain ⟨T', -, hP⟩ := Typed.principal ht
   cases hP with
   | @name l T0 hT =>
-    obtain ⟨D, m, hD, hm, -⟩ := memberTy_some hT
+    obtain ⟨D, m, hD, hm, -⟩ := memberTy_decomp hT
     rw [← G.defn] at hD
     obtain ⟨hr, o, ho⟩ := G.name l D m rfl hD hm
     exact ⟨_, o, Step.name hD hm ho, by simpa using hr⟩
@@ -97,7 +97,7 @@ theorem stepG_read {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
     | val v =>
       obtain ⟨j, rfl, hs⟩ := (hty v rfl _ he).2 ss rfl
       obtain ⟨T1, hT1, -⟩ := hm _ hs
-      obtain ⟨D, mm, hD, hmm, -⟩ := memberTy_some hT1
+      obtain ⟨D, mm, hD, hmm, -⟩ := memberTy_decomp hT1
       obtain ⟨hr, o, ho⟩ := G.project e1 l ss T' j D mm rfl ho1 hD hmm
       refine ⟨_, o, Step.project ho1 hD hmm ho, ?_⟩
       intro r hr'

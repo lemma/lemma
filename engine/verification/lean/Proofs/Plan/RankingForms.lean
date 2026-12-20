@@ -18,7 +18,7 @@ theorem rk_step_leaf {P : Program} {A : Annotations} {rp : ir.program.Program}
     {stack : alloc.vec.Vec plan.ranking.Item} {r : Bool × alloc.vec.Vec plan.ranking.Item}
     (hr : r.1 = true ↔ Ranked P A L.Γ L.ops L.e L.a) (hs : r.1 = true → r.2 = stack) :
     RkStep P A rp ra item L stack r := by
-  refine ⟨fun hf hR => ?_, fun ht => ⟨[], [], by simp [hs ht], .nil, by simpa using rk_ann_size_pos L.t,
+  refine ⟨fun hf hR => ?_, fun ht => ⟨[], [], by simp [hs ht], .nil, by simpa using Lemma.Ir.Typing.Ann.size_pos L.t,
     by simp, by simpa using wt_pos item.expr.val, by simpa using hr.mp ht⟩⟩
   have := hr.mpr hR
   rw [hf] at this

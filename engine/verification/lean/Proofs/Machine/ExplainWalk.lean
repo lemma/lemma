@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.ExplainStep
 public import Proofs.Machine.Eval
+public import Proofs.CommonRust
 
 /-! The walk of `explain_place` over the finished memo. It visits each entry
 reached from the root once: `seen` holds the entries visited or on the stack, the stack holds the
@@ -50,11 +51,6 @@ def Walk (v : List eval.outcome.Entry) (n : Nat) (seen : eval.outcome.Memo)
 noncomputable def costAt (c : Ctx) (es : List Entry) (k : Nat) : Nat :=
   (es[k]?.map (explCost c)).getD 0
 
-theorem nodup_length_le {X : List Nat} {n : Nat} (hnd : X.Nodup) (hl : ∀ j ∈ X, j < n) :
-    X.length ≤ n := by
-  have := (hnd.subperm (fun k hk => List.mem_range.mpr (hl k hk))).length_le
-  simpa using this
-
 theorem stackOf_length {s : eval.stacks.PlaceStack} {B : Nat} (hok : StackOk s B) :
     (stackOf s).length = s.top.val := by
   have := hok.1
@@ -72,7 +68,7 @@ theorem seen_found {v : List eval.outcome.Entry} {seen : eval.outcome.Memo} {X :
     (hf : MemoSpec.IndexFinds seen r (some t)) : ∃ j ∈ X, RustAt v r j := by
   obtain ⟨-, T, hT, -, hTX⟩ := h
   obtain ⟨x, hx, hxr⟩ := hf
-  obtain ⟨j, hj, hvj⟩ := forall₂_getElem?_left hT hx
+  obtain ⟨j, hj, hvj⟩ := Lemma.Ir.forall₂_getElem? hT hx
   exact ⟨j, (hTX j).mp (List.mem_of_getElem? hj), x, hvj, hxr⟩
 
 theorem seen_none {v : List eval.outcome.Entry} {seen : eval.outcome.Memo} {X : List Nat}
@@ -81,7 +77,7 @@ theorem seen_none {v : List eval.outcome.Entry} {seen : eval.outcome.Memo} {X : 
   intro hjX
   obtain ⟨-, T, hT, -, hTX⟩ := h
   obtain ⟨t, ht⟩ := List.mem_iff_getElem?.mp ((hTX j).mpr hjX)
-  obtain ⟨y, hy, hvy⟩ := forall₂_getElem?_right hT ht
+  obtain ⟨y, hy, hvy⟩ := Lemma.Link.forall₂_getElem?' hT ht
   obtain ⟨x, hx, hxr⟩ := hj
   rw [hx] at hvy
   cases hvy
@@ -121,14 +117,14 @@ theorem walk_entry {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.Memo}
       ∃ x, memo.entries.val[j]? = some x ∧ x.place = p ∧
         OutcomeRep ctx.program.exprs.nodes.val heap x.outcome e.outcome := by
   obtain ⟨x, hx, hxp⟩ := hj
-  obtain ⟨e, he, hxe⟩ := forall₂_getElem?_left (walk_memo F hext).1 hx
+  obtain ⟨e, he, hxe⟩ := Lemma.Ir.forall₂_getElem? (walk_memo F hext).1 hx
   exact ⟨e, he, hxp ▸ hxe.1, x, hx, hxp, hxe.2⟩
 
 /-- The visit of the reads of the entry `e`: every read gets an index seen, and those not seen
 before go on the stack. -/
 theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.Memo}
     {es : List Entry} {h0 heap1 : eval.heap.Heap} {π : Place} {named : NamedModel} {W : Nat}
-    (F : WalkFix named ctx c memo es h0 W) (hsmall : es.length ≤ Usize.max / 64)
+    (F : WalkFix named ctx c memo es h0 W) (hsmall : es.length ≤ stepRoom)
     (hext : HeapExtends h0 heap1) (hw1 : WfHeap ctx.program.exprs.nodes.val heap1)
     {j : Nat} {e : Entry} (hj : es[j]? = some e) (hreach : Reached es π e.place)
     (rs : alloc.vec.Vec eval.outcome.Place)
@@ -161,7 +157,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.
     · have hlt' : k.val < rs.val.length := by rw [← hlen]; exact hlt
       simp only [hlt, ↓reduceIte]
       obtain ⟨r, hrk⟩ : ∃ r, rs.val[k.val]? = some r := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨ρ, hρk, hr⟩ := forall₂_getElem?_left hrs hrk
+      obtain ⟨ρ, hρk, hr⟩ := Lemma.Ir.forall₂_getElem? hrs hrk
       have hρmem : ρ ∈ e.reads := List.mem_of_getElem? hρk
       have htake : e.reads.take (k.val + 1) = e.reads.take k.val ++ [ρ] := by
         rw [List.take_add_one, hρk]; rfl
@@ -181,7 +177,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.
         · exact hcov ρ' hρ'
         · obtain ⟨i, hi, hiat⟩ := seen_found hWk.1 ho
           obtain ⟨e', he', hpe', -⟩ := walk_entry F hext hiat
-          exact ⟨i, hi, e', he', placeFun hpe' (placeMono (HeapSpec.heapExtends_refl _) hr)⟩
+          exact ⟨i, hi, e', he', placeFun hpe' (Lemma.Link.HeapSpec.heapExtends_place (HeapSpec.heapExtends_refl _) hr)⟩
       | none =>
         simp only [Option.isNone_none, ↓reduceIte]
         step with MemoSpec.index_of_spec { entries := memo.entries, slots := memo.slots } r
@@ -191,7 +187,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.
           exfalso
           obtain ⟨e0, he0, he0p⟩ := reads_have_entries hA hj ρ hρmem
           obtain ⟨i0, hi0⟩ := List.mem_iff_getElem?.mp (List.mem_of_mem_take he0)
-          obtain ⟨x0, hx0, hx0e⟩ := forall₂_getElem?_right hm.1 hi0
+          obtain ⟨x0, hx0, hx0e⟩ := Lemma.Link.forall₂_getElem?' hm.1 hi0
           have hpx : PlaceRep ctx.program.exprs.nodes.val heap1 x0.place ρ := he0p ▸ hx0e.1
           exact ho1 i0 x0 hx0 ((placeRep_eq_iff hw1 hn hpx hr).mpr rfl)
         | some j' =>
@@ -207,7 +203,7 @@ theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.
           have hj'l : j'.val < es.length := by
             rw [← hvl]; exact (List.getElem?_eq_some_iff.mp hx').1
           have hXl : (D ++ (S0 ++ N) ++ [j'.val]).length ≤ es.length := by
-            refine nodup_length_le hX ?_
+            refine Lemma.Link.HeapSpec.nodup_length_le_of_lt hX ?_
             intro a ha
             rcases List.mem_append.mp ha with ha | ha
             · exact hbd a ha
@@ -267,20 +263,6 @@ theorem seenRep_congr {v : List eval.outcome.Entry} {seen : eval.outcome.Memo} {
     (h : SeenRep v seen X) (hXY : ∀ j, j ∈ X ↔ j ∈ Y) : SeenRep v seen Y := by
   obtain ⟨hx, T, hT, hTn, hTX⟩ := h
   exact ⟨hx, T, hT, hTn, fun j => (hTX j).trans (hXY j)⟩
-
-theorem forall₂_snoc_inv {α β : Type} {R : α → β → Prop} :
-    ∀ {l : List α} {a : α} {m : List β}, List.Forall₂ R (l ++ [a]) m →
-      ∃ m1 b, m = m1 ++ [b] ∧ List.Forall₂ R l m1 ∧ R a b
-  | [], a, m, h => by
-    cases h with
-    | cons hab hnil =>
-      cases hnil
-      exact ⟨[], _, rfl, List.Forall₂.nil, hab⟩
-  | x :: l, a, m, h => by
-    cases h with
-    | cons hxy hrest =>
-      obtain ⟨m1, b, rfl, h1, hab⟩ := forall₂_snoc_inv hrest
-      exact ⟨_ :: m1, b, rfl, List.Forall₂.cons hxy h1, hab⟩
 
 /-- The state of the walk between two visits: the indices `D` visited, in the order of the visits,
 with their places, their indices and the places their rules read, and the indices `S` on the
@@ -363,7 +345,7 @@ theorem explain_out_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome
       obtain ⟨p, hpa, hpat⟩ : ∃ p, places.val[a.val]? = some p ∧ ∃ d, D[a.val]? = some d ∧
           RustAt memo.entries.val p d := by
         have hl : places.val.length = D.length := List.Forall₂.length_eq hpl
-        obtain ⟨d, hd, hpd⟩ := forall₂_getElem?_left hpl
+        obtain ⟨d, hd, hpd⟩ := Lemma.Ir.forall₂_getElem? hpl
           (List.getElem?_eq_getElem (l := places.val) (i := a.val) (by omega))
         exact ⟨_, List.getElem?_eq_getElem (by omega), d, hd, hpd⟩
       obtain ⟨d, hd, hat⟩ := hpat
@@ -376,7 +358,7 @@ theorem explain_out_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome
       obtain ⟨rsv, hrsv⟩ : ∃ rsv, reads_of.val[a.val]? = some rsv := by
         have hl : reads_of.val.length = D.length := List.Forall₂.length_eq hro
         exact ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨d', hd', e', he', hrs⟩ := forall₂_getElem?_left hro hrsv
+      obtain ⟨d', hd', e', he', hrs⟩ := Lemma.Ir.forall₂_getElem? hro hrsv
       rw [hd] at hd'
       cases hd'
       obtain ⟨e, he, hpe, x, hx, hxp, hxo⟩ := walk_entry F hext hat
@@ -445,7 +427,7 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
       ⟨D, S, hW, hext, hw, hcs, hlen, hind, hpl, hro, hcl, hre, hrt, hkey, hninv⟩
     dsimp only at hW hext hw hcs hlen hind hpl hro hcl hre hrt hkey hninv ⊢
     have hDl : indices.val.length = D.length := by rw [← hind, List.length_map]
-    have hDS : (D ++ S).length ≤ es.length := nodup_length_le hW.2.2.2.1 hW.2.2.2.2.1
+    have hDS : (D ++ S).length ≤ es.length := Lemma.Link.HeapSpec.nodup_length_le_of_lt hW.2.2.2.1 hW.2.2.2.2.1
     have hSl : S.length = st.top.val := by
       rw [← List.Forall₂.length_eq hW.2.2.1, stackOf_length hW.2.1]
     unfold eval.machine.explain_place_loop0.body
@@ -534,7 +516,8 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
           stepEnv_extend F.env hext hw hm hA hcs F.env.doubled
         have hsz := named.size_le hninv
         have hcellsW : heap.cells.val.length ≤ W := by omega
-        refine spec_bind (place_room_spec henv hpe trail.key hkey) ?_
+        refine spec_bind (place_room_spec henv hpe trail.key hkey
+          (F.has e (List.mem_of_getElem? hj))) ?_
         intro r1 hpr
         cases r1 with
         | Err s =>
@@ -547,7 +530,7 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
         | Ok u =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         have hpr' : PlaceRoomOk c es e.place heap := hpr
-        have hsmall : es.length ≤ Usize.max / 64 := hpr'.2.1
+        have hsmall : es.length ≤ stepRoom := hpr'.2.1
         obtain ⟨r, np, heap1, hrun, hext1, hw1, hcs1, hx1, hinv1, hpost⟩ :=
           explain_step named F.allE F.db F.num F.has henv hj hpr' hninv hpe
         rw [hrun]
@@ -654,7 +637,7 @@ theorem explain_place_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ct
     exfalso
     obtain ⟨e, he, hep⟩ := hπ
     obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
-    obtain ⟨x, hx, hxe⟩ := forall₂_getElem?_right hm0.1 hi
+    obtain ⟨x, hx, hxe⟩ := Lemma.Link.forall₂_getElem?' hm0.1 hi
     have hpx : PlaceRep ctx.program.exprs.nodes.val h0 x.place π := hep ▸ hxe.1
     exact ho i x hx ((placeRep_eq_iff hw0 hn hpx hroot).mpr rfl)
   | some i0 =>

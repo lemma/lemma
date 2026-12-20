@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimDefs
+public import Proofs.CommonRust
+public import Proofs.QueryTwoPin
 
 /-! Basic facts of the simulation of one world in another: keys that the target
 may generalize, the relations of values, thunks, instances, frames and outcomes, outcomes covered at
@@ -14,27 +16,6 @@ open Classical
 /-! ## Keys -/
 
 namespace QuerySimBasic
-
-/-- A key matches one part by part: the last part of the key splits off. -/
-theorem matches_snoc_inv {p k : Key} {s : Segment} (h : Key.Matches (p ++ [s]) k) :
-    ∃ k₀ x, k = k₀ ++ [x] ∧ Key.Matches p k₀ ∧ Segment.Matches s x := by
-  induction p generalizing k with
-  | nil =>
-    cases h with
-    | cons hs hr =>
-      cases hr
-      exact ⟨[], _, rfl, List.Forall₂.nil, hs⟩
-  | cons a p ih =>
-    cases h with
-    | cons ha hr =>
-      obtain ⟨k₀, x, rfl, hk, hx⟩ := ih hr
-      exact ⟨_ :: k₀, x, rfl, List.Forall₂.cons ha hk, hx⟩
-
-theorem matches_snoc {p k : Key} {s x : Segment} (h : Key.Matches p k)
-    (hs : Segment.Matches s x) : Key.Matches (p ++ [s]) (k ++ [x]) := by
-  induction h with
-  | nil => exact List.Forall₂.cons hs List.Forall₂.nil
-  | cons ha _ ih => exact List.Forall₂.cons ha ih
 
 theorem zero_matches {j : Nat} (hj : 1 ≤ j) : Segment.Matches (.position 0) (.position j) :=
   ⟨j, rfl, hj⟩
@@ -161,24 +142,24 @@ theorem Key.Gen.matches {w : World} (hw : ¬ w.Rows) {κ κ' k : Key} (hg : Key.
   induction hg generalizing k with
   | nil => exact hm
   | same _ ih =>
-    obtain ⟨k₀, x, rfl, hk₀, hx⟩ := matches_snoc_inv hm
-    exact matches_snoc (ih hk₀ hk.init) hx
+    obtain ⟨k₀, x, rfl, hk₀, hx⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
+    exact Lemma.Link.QueryGraph.matches_snoc (ih hk₀ hk.init) hx
   | @row p l j hj hns _ =>
     exfalso
     have hm' := hm
     rw [show p ++ [Segment.label l, Segment.position j] = p ++ [.label l] ++ [.position j] by
       simp] at hm'
-    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := matches_snoc_inv hm'
-    obtain ⟨k₀, x, rfl, -, hx⟩ := matches_snoc_inv hk₁
+    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm'
+    obtain ⟨k₀, x, rfl, -, hx⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hk₁
     rw [eq_of_matches_pos hj hy, Segment.eq_of_matches (by simp) hx] at hk hm
     obtain ⟨d, hd⟩ := hk k₀ l j [] (by simp)
     exact hns hw _ d (by simpa using hm) hd
   | @elem p p' s s' j _ _ hj ih =>
     rw [show p ++ [s, Segment.position j] = p ++ [s] ++ [.position j] by simp] at hm
     rw [show p' ++ [s', Segment.position 0] = p' ++ [s'] ++ [.position 0] by simp]
-    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := matches_snoc_inv hm
+    obtain ⟨k₁, y, rfl, hk₁, hy⟩ := Lemma.Ir.QueryDepthW.Rank.RKP.matches_snoc hm
     rw [eq_of_matches_pos hj hy]
-    exact matches_snoc (ih hk₁ hk.init) (zero_matches hj)
+    exact Lemma.Link.QueryGraph.matches_snoc (ih hk₁ hk.init) (zero_matches hj)
 
 theorem Key.Gen.append_label {w : World} {p p' : Key} (h : Key.Gen w p p') (l : Nat) :
     Key.Gen w (p ++ [.label l]) (p' ++ [.label l]) :=
@@ -198,14 +179,6 @@ theorem Key.Gen.eq_of_req {w : World} (hI : w.ctx.Intake) {κ κ' rest : Key}
     rw [hn]; simp
   · intro q s j r e
     exact Evidence.KeyOf.label_before (hI.legal _ hr) q s j (r ++ rest) (by rw [e]; simp)
-
-/-- A path that the request makes, every position of which follows a label, is not generalized. -/
-theorem Key.Gen.eq_of_made {w : World} {q q' : Key} (h : Key.Gen w q q') (hm : w.ctx.PathMade q)
-    (hs : ∀ q₀ s j rest, q = q₀ ++ [s, .position j] ++ rest → ∃ l, s = .label l) : q' = q := by
-  refine gen_eq_aux h ?_ hs
-  intro q₀ l j r e
-  obtain ⟨n, hn, -⟩ := hm q₀ l j r e
-  rw [hn]; simp
 
 /-! ## Relations -/
 
@@ -244,10 +217,6 @@ theorem VRel.eq_of_view {w : World} {v v' : Value} (h : VRel w v v') (hv : Lemma
   cases h with
   | same => rfl
   | _ => exact absurd rfl hv
-
-theorem VRel.asList_none {w : World} {v v' : Value} (h : VRel w v v') :
-    v.asList? = none ↔ v'.asList? = none := by
-  cases h <;> simp [Value.asList?]
 
 theorem VRel.asList_some {w : World} {v v' : Value} {ts : List Thunk} (h : VRel w v v')
     (hv : v.asList? = some ts) : ∃ ts', v'.asList? = some ts' ∧ ts.length = ts'.length ∧
@@ -341,12 +310,6 @@ theorem FRel.instance {w : World} : ∀ {Φ Ψ : Frame}, FRel w Φ Ψ → IRel w
   | _, _, .keep h _ => by have r := FRel.instance h; exact r
   | _, _, .elem h _ _ _ _ => by have r := FRel.instance h; exact r
 
-theorem FRel.owner {w : World} : ∀ {Φ Ψ : Frame}, FRel w Φ Ψ → Ψ.owner = Φ.owner
-  | _, _, .same => rfl
-  | _, _, .base _ => rfl
-  | _, _, .keep h _ => by have r := FRel.owner h; exact r
-  | _, _, .elem h _ _ _ _ => by have r := FRel.owner h; exact r
-
 theorem FRel.ofInstance {w : World} {i i' : Instance} (h : IRel w i i') (o : Option Nat) :
     FRel w (i.frameOf o) (i'.frameOf o) :=
   .base h
@@ -426,10 +389,6 @@ theorem FRel.bound {w : World} : ∀ {Φ Ψ : Frame}, FRel w Φ Ψ → ∀ (k : 
   | _, _, .elem h _ _ _ _, k + 1, _, _, _, hk => by
     simp only [Frame.extend, Frame.bound, List.getElem?_cons_succ] at hk ⊢
     exact FRel.bound h k hk
-
-theorem FRel.bound_none {w : World} {Φ Ψ : Frame} (h : FRel w Φ Ψ) (k : Nat) :
-    Φ.bound[k]? = none ↔ Ψ.bound[k]? = none := by
-  simp only [List.getElem?_eq_none_iff, QuerySimBasic.FRel.length h]
 
 theorem FRel.isElement {w : World} {π π' : Place} (h : PRel w π π') (he : π.IsElement) :
     π'.IsElement := by
@@ -625,25 +584,6 @@ theorem Shape.congr {c c' : Ctx} (hp : c.prog = c'.prog) (ha : c.ann = c'.ann) {
   | list he' _ ih => exact .list he' ih
   | rowsInst => exact .rowsInst
   | rowsRow => exact .rowsRow
-
-/-- What an application place may be is the instance that its rule makes. -/
-theorem MayOut.apply_inv {w : World} {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}
-    {j : Instance} (h : MayOut w ⟨Φ, .apply f n args⟩ (.val (.inst j))) :
-    j = .mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
-      (args.map fun a => (a.1, Thunk.pending a.2 Φ)) := by
-  cases h with
-  | step hA _ =>
-    cases hA with
-    | step hs _ =>
-      cases hs with
-      | apply => rfl
-    | keys hx => rcases hx with ⟨hx, -⟩ | ⟨hx, -⟩ <;> cases hx
-  | free _ _ hv => exact absurd rfl ((hv _ rfl).ne_inst j)
-  | split _ _ _ hv => exact absurd rfl ((hv _ rfl).ne_inst j)
-  | unknown _ hv => exact absurd rfl ((hv _ rfl).ne_inst j)
-  | pick hx _ _ _ _ => simp [Expr.picksFrom?] at hx
-  | pickFree _ _ _ hv => exact absurd rfl ((hv _ rfl).ne_inst j)
-  | changing hb _ _ => simp [Expr.bodyOp?] at hb
 
 theorem World.Dep.trans {w : World} {π ρ τ : Place} (h : World.Dep w π ρ)
     (h' : World.Dep w ρ τ) : World.Dep w π τ := by

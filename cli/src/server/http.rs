@@ -1,7 +1,7 @@
 use crate::evaluation::{bind, Evaluation};
 use axum::{
     body::Bytes,
-    extract::{Path, Query, RawQuery, State},
+    extract::{DefaultBodyLimit, Path, Query, RawQuery, State},
     http::{header::CONTENT_TYPE, HeaderMap, HeaderValue, StatusCode},
     response::{Html, IntoResponse, Json},
     routing::get,
@@ -156,6 +156,7 @@ pub async fn start_server(
         watch,
         explain,
         eval_timeout: eval_timeout_secs,
+        max_request_bytes,
         cors,
         ..
     } = args;
@@ -204,7 +205,8 @@ pub async fn start_server(
         .route("/scalar.js", get(scalar_js))
         .route("/favicon.svg", get(favicon_svg))
         .route("/{*path}", get(spec_get_show).post(spec_post_evaluate))
-        .fallback(fallback_404);
+        .fallback(fallback_404)
+        .layer(DefaultBodyLimit::max(max_request_bytes));
     let router = if cors {
         info!("Permissive CORS enabled (--cors): cross-origin browser requests allowed");
         router.layer(CorsLayer::permissive())

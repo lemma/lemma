@@ -4,6 +4,7 @@ public import Proofs.Query.WorldRep
 public import Proofs.Query.RustWays
 public import Proofs.Query.RustPlaceTable
 public import Proofs.Machine.PlaceRoom
+public import Proofs.CommonRust
 
 /-! **`World::id`** (`world.rs`): the id of a place in the table of places, the place added at the
 end when the table lacks it, after a room check. A world with more places at the end stands for the
@@ -191,12 +192,6 @@ theorem getElem?_rep_false {xs : List Bool} {k i : Nat} (h : (xs ++ List.replica
     simp only [List.getElem_replicate] at this
     cases this
 
-theorem from_err {T : Type} (e : eval.storage.Stop) :
-    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual T
-      (core.convert.FromSame eval.storage.Stop) (.Err e) = ok (.Err e) := by
-  simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-    core.convert.FromSame.from]
-
 /-- **`World::id`**, also while a computation is under way: the id of a place, added at the end of
 the table when the table lacks it, or a stop for the indices. Only the table and the vectors per
 place change: the new places are not finished, not waiting, have no record of the
@@ -228,7 +223,7 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
       by simp, List.prefix_refl _, hrr.1⟩
   | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have hroom : ps.length ≤ Usize.max / 8 := by rw [← hn]; exact hrr
+    have hroom : ps.length ≤ heapRoom := by rw [← hn]; exact hrr
     have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
     have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
     have hwf : WfHeap nodes heap := by rw [← hW.nodesEq]; exact hW.wfCtx.2.2.1

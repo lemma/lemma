@@ -88,7 +88,7 @@ theorem factorsRead_length {rv : ReqVal} (h : ReqStepRoom rv) :
       x.pathsRead.length ≤ Usize.max / 32 := by
     intro x hx hr
     rw [hx, Machine.itemPaths_length]
-    have am : ∀ y, ReqVal.Sub y x → amountUnits y ≤ Usize.max / 64 := by
+    have am : ∀ y, ReqVal.Sub y x → amountUnits y ≤ stepRoom := by
       intro y hy
       have := hr y hy
       cases y <;> simp_all [amountUnits]
@@ -171,7 +171,7 @@ theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < am.val.length := by simpa using hlt
       have hkey := List.getElem?_eq_getElem hlt'
-      obtain ⟨y, hy, hay, n, fl, rfl⟩ := Lists.forall₂_getElem?_left ham hkey
+      obtain ⟨y, hy, hay, n, fl, rfl⟩ := Lemma.Ir.forall₂_getElem? ham hkey
       rw [HeapSpec.vec_index_ok hkey, bind_ok]
       cases hay with
       | @amount _ r v _ _ hv h1 h2 h3 =>
@@ -248,7 +248,7 @@ theorem size_read_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {i e
     rfl
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  have hlen : heap.cells.val.length ≤ Usize.max / 8 := by simpa using hr
+  have hlen : heap.cells.val.length ≤ heapRoom := by simpa using hr
   refine spec_bind (kd_make_frame_spec heap i none I none A.known.wf (by omega) hI trivial) ?_
   rintro ⟨f, heap1⟩ ⟨hg1, hf⟩
   dsimp only at hg1 hf
@@ -405,7 +405,7 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
     | Ok _ =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     obtain ⟨e, hkey⟩ : ∃ e, fs.val[k.val]? = some e := ⟨_, List.getElem?_eq_getElem hlt'⟩
-    obtain ⟨f, hf, hnamed⟩ := Lists.forall₂_getElem?_left hfs hkey
+    obtain ⟨f, hf, hnamed⟩ := Lemma.Ir.forall₂_getElem? hfs hkey
     rw [HeapSpec.slice_index_ok hkey, bind_ok]
     obtain ⟨p, m, u⟩ := e
     simp only [uncurry]
@@ -431,7 +431,7 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Representable)
     have hk1' : k1.val = k.val + 1 := by simpa using hk1v
     rw [hk1, bind_ok, spec_ok]
     refine spec_mono (ih W1 heap1 ps1 ways1 k1 (by omega) (by omega) A1
-      (hfs.imp fun _ _ h => ⟨heapExtends_path M1.step.heap h.1, h.2⟩) (WaysOf.congr hw2 fun σ => ?_)) ?_
+      (hfs.imp fun _ _ h => ⟨Lemma.Link.HeapSpec.pathRep_mono M1.step.heap h.1, h.2⟩) (WaysOf.congr hw2 fun σ => ?_)) ?_
     · rw [hk1', List.take_add_one, hf]
       simp only [Option.toList_some, List.mem_append, List.mem_singleton]
       constructor

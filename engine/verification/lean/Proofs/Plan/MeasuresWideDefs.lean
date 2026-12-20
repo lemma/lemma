@@ -37,7 +37,7 @@ def DimRoom (n : Nat) : Prop :=
   2 * n < Usize.max ∧ 63 * n + 96 < 32 * wideLimbs ∧ n ≤ measureLimit
 
 /-- The room of a program whose measures are counted and within a 128th of the indices. -/
-theorem DimRoom.of_room {n : Nat} (h : n < Ir.nameLimit) (hr : n ≤ Usize.max / 128) :
+theorem DimRoom.of_room {n : Nat} (h : n < Ir.nameLimit) (hr : n ≤ measuresRoom) :
     DimRoom n := by
   have hm := (lt_measureLimit h hr).le
   unfold Ir.nameLimit at h

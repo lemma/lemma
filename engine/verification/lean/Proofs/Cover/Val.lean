@@ -83,8 +83,6 @@ theorem VC.asList {v : Value} {ts : List Thunk} (h : VC cov mad v) (hv : v.asLis
     exact TC.ready (VC.inst (h r hr))
   | _ => simp [Value.asList?] at hv
 
-theorem OC.violation {S : List Source} {h : S ≠ []} : OC cov mad (.violation S h) := trivial
-
 theorem OC.raise (c : Ctx) (Φ : Frame) (r : Requirement) : OC cov mad (c.raise Φ r) := trivial
 
 theorem OC.violationOf {S : List Source} {o : Outcome} (h : violationOf S = some o) :
@@ -93,8 +91,6 @@ theorem OC.violationOf {S : List Source} {o : Outcome} (h : violationOf S = some
   split at h
   · simp at h
   · cases h; trivial
-
-theorem OC.val_iff {v : Value} : OC cov mad (.val v) ↔ VC cov mad v := Iff.rfl
 
 /-- A value that holds no thunk and no instance. -/
 def IsPlain : Value → Prop

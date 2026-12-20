@@ -1,6 +1,7 @@
 module
 public import Proofs.PassedSupplied
 public import Proofs.Determinism
+public import Proofs.Machine.Prefix
 
 /-! Theorem 4, provenance, supplied: the sources of the outcome of reading a supplied
 value are exactly the sources that its parts contribute (`SuppliedSources`), each once, and those
@@ -109,8 +110,6 @@ theorem ReadsItems.supplied {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l 
 
 end
 
-theorem Memo.Agree.refl (M : Memo) : M.Agree M := fun _ _ _ a b => Option.some.inj (a.symm.trans b)
-
 mutual
 
 /-- The sources that the parts of a supplied value contribute are one list: `M` is a function and the
@@ -146,9 +145,9 @@ theorem SuppliedSources.unique {c : Ctx} {M : Memo} {Φ : Frame} {d l : Nat} {Tm
     cases h' with
     | wrong hn => exact absurd hs hn
     | amount hs' hj' hg' =>
-      obtain ⟨a, b⟩ := PathsReadW.det (Memo.Agree.refl M) hj hj'
+      obtain ⟨a, b⟩ := PathsReadW.det (Lemma.Ir.Memo.Agree.refl' M) hj hj'
       subst a b
-      have := Gets.det (Memo.Agree.refl M) hg hg'
+      have := Gets.det (Lemma.Ir.Memo.Agree.refl' M) hg hg'
       subst this
       rfl
   | ratio hs =>

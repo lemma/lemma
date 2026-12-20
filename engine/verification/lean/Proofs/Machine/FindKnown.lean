@@ -1,6 +1,7 @@
 module
 public import Proofs.Machine.ReadsTo
 public import Proofs.Machine.Stacks
+public import Proofs.CommonRust
 
 /-! `NamedPaths::find_known`: the instances on the paths that a supplied value names are found, each
 with the places read to find it (`Filled`), or a place is needed. -/
@@ -26,7 +27,7 @@ theorem followed_eq {known : eval.given.KnownPaths} {i : Usize} {kp : eval.given
     (h : known.paths.val[i.val]? = some kp) :
     eval.given.KnownPaths.followed known i = ok (followedOf kp) := by
   unfold eval.given.KnownPaths.followed
-  simp only [gv_index_ok h, bind_ok, followedOf]
+  simp only [Lemma.Link.HeapSpec.vec_index_ok h, bind_ok, followedOf]
   cases kp.class <;> rfl
 
 /-- What is found for the path that is followed for a known path. -/
@@ -42,12 +43,6 @@ def Filled (found : List eval.paths.Found) (qs : List Usize) (kp0 kp : eval.give
   kp.path = kp0.path ∧ kp.site = kp0.site ∧ kp.class = kp0.class ∧
     FilledAt found qs kp0 kp (followedOf kp0)
 
-theorem prefix_getElem? {α : Type} {l l' : List α} (h : l <+: l') {k : Nat} {x : α}
-    (hk : l[k]? = some x) : l'[k]? = some x := by
-  obtain ⟨t, rfl⟩ := h
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hk).1]
-  exact hk
-
 /-- A known path stays filled when more is found. -/
 theorem Filled.mono {found found' : List eval.paths.Found} {qs qs' : List Usize}
     {kp0 kp : eval.given.KnownPath} (hf : found <+: found') (hq : qs <+: qs')
@@ -59,7 +54,7 @@ theorem Filled.mono {found found' : List eval.paths.Found} {qs qs' : List Usize}
   | some t =>
     rw [hfo] at h4
     obtain ⟨k, f, hk, hfk, hi, hr⟩ := h4
-    exact ⟨k, f, prefix_getElem? hq hk, prefix_getElem? hf hfk, hi, hr.mono hf⟩
+    exact ⟨k, f, Lemma.Link.QueryWays.pre_get hq hk, Lemma.Link.QueryWays.pre_get hf hfk, hi, hr.mono hf⟩
 
 /-- What is found fills a known path in one way. -/
 theorem Filled.fun {found : List eval.paths.Found} {qs : List Usize} (hn : qs.Nodup)
@@ -203,7 +198,7 @@ theorem find_known_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         | some t =>
           simp only []
           obtain ⟨K, hpK, htB, hK, I, R, hI⟩ := href _ hmem t hfo
-          have hE1 : StepEnvCore ctx heap1 c memo es := stepEnvCore_ext hE hext hwf
+          have hE1 : StepEnvCore ctx heap1 c memo es := Lemma.Link.ga_stepEnv_ext hE hext hwf
           have hlenq : qs'.length ≤ B := held_length_le hF'.ix.nodup hB'
           have hfl : self1.found.val.length ≤ B := by rw [← hF'.lenq]; exact hlenq
           refine spec_bind (find_ok hE1 hF' hB' (by omega) (gv_pathRep_ext hext hpK) htB hK hle
@@ -244,7 +239,7 @@ theorem find_known_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               have h5 := hB2 _ (List.mem_of_getElem? hqk)
               omega
             rw [hqt] at hqk
-            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, gv_index_ok hfk,
+            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.HeapSpec.vec_index_ok hfk,
               alloc.vec.Vec.index_mut_slice_index]
             step with alloc.vec.Vec.index_mut_usize_spec kn.paths i hil as ⟨kpx, back, hkp, hback⟩
             subst hback

@@ -887,7 +887,7 @@ mod tests {
         let parse = parse(
             payroll_text,
             payroll_source.clone(),
-            &ResourceLimits::default(),
+            &ResourceLimits::representation(),
         )
         .expect("parse payroll");
         (engine, parse, employee_source, payroll_source)
@@ -1059,7 +1059,8 @@ mod tests {
         engine
             .load((source.to_string().as_str(), text))
             .expect("load pricing");
-        let parse = parse(text, source.clone(), &ResourceLimits::default()).expect("parse pricing");
+        let parse =
+            parse(text, source.clone(), &ResourceLimits::representation()).expect("parse pricing");
         let text_of = |candidate: &SourceType| (candidate == &source).then_some(text);
         let sites = definitions_at(text, cursor_on(text, "money", 1), &parse, &engine, text_of);
         assert_eq!(sites.len(), 1, "local type: {sites:?}");

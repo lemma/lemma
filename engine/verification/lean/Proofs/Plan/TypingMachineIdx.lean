@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingMachineCount
+public import Proofs.Common
 
 /-! The positions of a tree of evidence are numbered below its size (the pre order index). -/
 
@@ -8,11 +9,6 @@ public import Proofs.Plan.TypingMachineCount
 namespace Lemma.Ir.Typing
 
 open Lemma.Ir
-
-theorem Ann.size_node (r l : Nat) (ps : List Ann) :
-    Ann.size (.node r l ps) = 1 + (ps.map Ann.size).sum := by
-  rw [Ann.size]
-  simp
 
 theorem Ann.size_eq (a : Ann) : a.size = 1 + (a.parts.map Ann.size).sum := by
   cases a with
@@ -160,11 +156,6 @@ theorem fits_part {a : Ann} {e c : Expr} {j : Nat} (hf : Ann.Fits a e) (h : e.pa
     rw [hc] at this
     exact this
 
-theorem bodyOp_parts' {e l b : Expr} (h : e.bodyOp? = some (l, b)) : e.parts = [l, b] := by
-  cases e <;> simp only [Expr.bodyOp?, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at h <;>
-    first
-    | (obtain ⟨rfl, rfl⟩ := h; simp [Expr.parts])
-
 theorem stepAt_part {P : Program} {D : Nat} {e c : Expr} {bs bsc : List Ty} {j : Nat}
     (h : stepAt P D e bs j = some (c, bsc)) : e.parts[j]? = some c := by
   unfold stepAt at h
@@ -177,7 +168,7 @@ theorem stepAt_part {P : Program} {D : Nat} {e c : Expr} {bs bsc : List Ty} {j :
   | some q =>
     obtain ⟨l, b⟩ := q
     rw [hb] at h
-    have hp := bodyOp_parts' hb
+    have hp := Lemma.Ir.Expr.parts_of_bodyOp hb
     simp only at h
     split_ifs at h with h0 h1
     · simp only [Option.some.injEq, Prod.mk.injEq] at h

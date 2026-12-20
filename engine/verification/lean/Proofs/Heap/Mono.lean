@@ -1,5 +1,6 @@
 module
 public import Specification.Link.Steps
+public import Proofs.CommonRust
 
 /-! Representations are kept when the heap or the table of the program is extended.
 
@@ -138,18 +139,12 @@ theorem _root_.Lemma.Link.HeapExtends.enclosings (he : HeapExtends h h') :
 theorem _root_.Lemma.Link.HeapExtends.types (he : HeapExtends h h') : h.types.val <+: h'.types.val :=
   he.2.2.2.2.2.2.2
 
-theorem prefix_getElem? {α : Type} {l l' : List α} (hp : l <+: l') {i : Nat} {x : α}
-    (hi : l[i]? = some x) : l'[i]? = some x := by
-  obtain ⟨t, rfl⟩ := hp
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hi).1]
-  exact hi
-
 /-- A cell of the heap is a cell of an extension at the same id. -/
 theorem _root_.Lemma.Link.HeapExtends.cell (he : HeapExtends h h') {i : Nat} {c : eval.heap.Cell}
-    (hc : h.cells.val[i]? = some c) : h'.cells.val[i]? = some c := prefix_getElem? he.1 hc
+    (hc : h.cells.val[i]? = some c) : h'.cells.val[i]? = some c := Lemma.Link.QueryWays.pre_get he.1 hc
 
 theorem _root_.Lemma.Link.HeapExtends.type (he : HeapExtends h h') {u : Nat} {t : ir.syntax.Ty}
-    (hc : h.types.val[u]? = some t) : h'.types.val[u]? = some t := prefix_getElem? he.types hc
+    (hc : h.types.val[u]? = some t) : h'.types.val[u]? = some t := Lemma.Link.QueryWays.pre_get he.types hc
 
 theorem _root_.Lemma.Link.HeapExtends.length_le (he : HeapExtends h h') : h.cells.val.length ≤ h'.cells.val.length :=
   he.1.length_le
@@ -377,11 +372,6 @@ theorem entryRep_mono {e : eval.outcome.Entry} {x : Entry} (he : EntryRep nodes 
     EntryRep nodes' h' e x :=
   ⟨placeRep_mono hn hh he.1, outcomeRep_mono hn hh he.2⟩
 
-theorem explainedRep_mono {e : eval.outcome.Explained} {x : Entry}
-    (he : ExplainedRep nodes h e x) : ExplainedRep nodes' h' e x :=
-  ⟨placeRep_mono hn hh he.1, outcomeRep_mono hn hh he.2.1,
-    he.2.2.imp fun _ _ hp => placeRep_mono hn hh hp⟩
-
 theorem memoRep_mono {c : Ctx} {m : eval.outcome.Memo} {es : List Entry}
     (hm : MemoRep c nodes h m es) : MemoRep c nodes' h' m es :=
   ⟨hm.1.imp fun _ _ he => entryRep_mono hn hh he, hm.2⟩
@@ -400,9 +390,6 @@ program. -/
 variable {nodes : List ir.program.Node} {h h' : eval.heap.Heap} (hext : HeapExtends h h')
 
 include hext
-
-theorem heapExtends_path {i : Nat} {k : Key} (hp : PathRep h i k) : PathRep h' i k :=
-  pathRep_mono hext hp
 
 theorem heapExtends_value {i : Nat} {v : Value} (hv : ValueRep nodes h i v) :
     ValueRep nodes h' i v := valueRep_mono (nodesMono_refl nodes) hext hv
@@ -427,14 +414,8 @@ theorem heapExtends_thunks {a : List Nat} {b : List Thunk}
 theorem heapExtends_subject {i : Nat} {v : Subject} (hv : SubjectRep nodes h i v) :
     SubjectRep nodes h' i v := subjectRep_mono (nodesMono_refl nodes) hext hv
 
-theorem heapExtends_req {r : eval.heap.Req} {q : Requirement} (hv : ReqRep nodes h r q) :
-    ReqRep nodes h' r q := reqRep_mono (nodesMono_refl nodes) hext hv
-
 theorem heapExtends_source {i : Nat} {v : Source} (hv : SourceRep nodes h i v) :
     SourceRep nodes h' i v := sourceRep_mono (nodesMono_refl nodes) hext hv
-
-theorem heapExtends_sources {i : Nat} {ss : List Source} (hv : SourcesRep nodes h i ss) :
-    SourcesRep nodes h' i ss := sourcesRep_mono (nodesMono_refl nodes) hext hv
 
 theorem heapExtends_outcome {o : eval.outcome.Outcome} {p : Outcome}
     (hv : OutcomeRep nodes h o p) : OutcomeRep nodes h' o p :=
@@ -442,13 +423,6 @@ theorem heapExtends_outcome {o : eval.outcome.Outcome} {p : Outcome}
 
 theorem heapExtends_place {o : eval.outcome.Place} {p : Place} (hv : PlaceRep nodes h o p) :
     PlaceRep nodes h' o p := placeRep_mono (nodesMono_refl nodes) hext hv
-
-theorem heapExtends_entry {o : eval.outcome.Entry} {p : Entry} (hv : EntryRep nodes h o p) :
-    EntryRep nodes h' o p := entryRep_mono (nodesMono_refl nodes) hext hv
-
-theorem heapExtends_explained {o : eval.outcome.Explained} {p : Entry}
-    (hv : ExplainedRep nodes h o p) : ExplainedRep nodes h' o p :=
-  explainedRep_mono (nodesMono_refl nodes) hext hv
 
 theorem heapExtends_memo {c : Ctx} {m : eval.outcome.Memo} {es : List Entry}
     (hv : MemoRep c nodes h m es) : MemoRep c nodes h' m es :=

@@ -22,7 +22,7 @@ variable {w : World} {A : Annotations}
 theorem occ_part (H : Hyp w A) {d : Nat} {Γ : Scope} {e p : Expr} {a : Ann}
     (ho : Occ w.ctx.prog A d Γ e a) (hb : e.bodyOp? = none) (hg : ¬ e.IsGiven)
     (hp : p ∈ e.parts) : ∃ pa, Occ w.ctx.prog A d Γ p pa := by
-  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (ho.arity H.setup.planned.hshaped) hp
+  obtain ⟨pa, hpa⟩ := Lemma.Ir.exists_mem_zip (ho.arity H.setup.planned.hshaped) hp
   exact ⟨pa, Occ.part ho hpa hb hg⟩
 
 theorem occ_operand (H : Hyp w A) {d : Nat} {Γ : Scope} {e l b : Expr} {a : Ann}
@@ -34,7 +34,7 @@ theorem occ_operand (H : Hyp w A) {d : Nat} {Γ : Scope} {e l b : Expr} {a : Ann
 theorem occ_fallback (H : Hyp w A) {d : Nat} {Γ : Scope} {l : Nat} {f : Expr}
     {a : Ann} (ho : Occ w.ctx.prog A d Γ (.given l (some f)) a) :
     ∃ pa, Occ w.ctx.prog A d Γ f pa := by
-  obtain ⟨pa, hpa⟩ := FLogic.exists_mem_zip (ho.arity H.setup.planned.hshaped)
+  obtain ⟨pa, hpa⟩ := Lemma.Ir.exists_mem_zip (ho.arity H.setup.planned.hshaped)
     (show f ∈ (Expr.given l (some f)).parts by simp [Expr.parts])
   exact ⟨pa, Occ.fallback ho (by simpa [Expr.parts] using hpa)⟩
 

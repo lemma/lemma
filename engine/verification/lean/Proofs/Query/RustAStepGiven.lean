@@ -27,7 +27,7 @@ theorem given_met (H : TS.Hyp w A) (hann : w.ctx.ann = A) {nodes : List ir.progr
     (hk : KnownOk nodes heap w ⟨Φ, .given l fb⟩ f) :
     ∃ es, List.Forall₂ (EntryRep nodes heap) f.met.val es ∧ (es.map (·.place)).Nodup ∧
       (∀ e ∈ es, Met w.ctx e) ∧ (∀ e ∈ es, Late.GoodP w A e.place ∧ Late.Rooted w A e.place) ∧
-      es.length ≤ Usize.max / 64 ∧
+      es.length ≤ stepRoom ∧
       GivenKnown nodes heap w.ctx ⟨Φ, .given l fb⟩ es f.known := by
   by_cases hs : Φ.instance.argument l = none ∧ ∃ rv, w.ctx.req (Φ.keyOf l) = some rv
   · obtain ⟨hb, rv, hr⟩ := hs
@@ -63,7 +63,7 @@ theorem given_met (H : TS.Hyp w A) (hann : w.ctx.ann = A) {nodes : List ir.progr
 theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place ⟨Φ, .given l fb⟩)
     (hk : KnownOk ctx.program.exprs.nodes.val heap w ⟨Φ, .given l fb⟩ rr.followed)
-    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ Usize.max / 8) :
+    (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
     (do
       let s := alloc.vec.Vec.deref rr.followed.met
       let (r, heap1, more1) ←
@@ -97,6 +97,6 @@ theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R
       values := fun h => by cases h }
   exact search_rule_spec Sr trivial (fun e l ds ty => by simp) rfl hps
     (metR_pinned W P.recs h3 (fun e he => (h4 e he).1) _) (alloc.vec.Vec.deref rr.followed.met)
-    (s1_deref_val rr.followed.met) more hmore
+    (Lemma.Proofs.deref_val rr.followed.met) more hmore
 
 end Lemma.Link.QueryAStep

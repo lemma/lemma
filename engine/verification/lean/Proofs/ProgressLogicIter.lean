@@ -1,5 +1,7 @@
 module
 public import Proofs.ProgressBase
+public import Proofs.Common
+public import Proofs.QueryTwoMergeBase
 
 /-! Progress (theorem 2): the step of `and`, `or`, `choose`, `append`, `map`, `filter` and `sort`. -/
 
@@ -10,13 +12,6 @@ namespace Lemma.Ir
 open Classical
 
 /-! ## Junctions -/
-
-theorem junction_isSome (b : Bool) (os : List Outcome) : ∃ o, junction b os = some o := by
-  unfold junction
-  split_ifs with h1 h2
-  · exact ⟨_, rfl⟩
-  · exact ⟨_, rfl⟩
-  · exact combined_isSome h2
 
 theorem getJunction_exists {M : Memo} {Φ : Frame} {b : Bool} {out : Expr → Outcome} :
     ∀ es : List Expr, (∀ p ∈ es, M ⟨Φ, p⟩ = some (out p)) →
@@ -65,11 +60,6 @@ theorem chooses_exists {M : Memo} {Φ : Frame} {dd : Expr} {out : Expr → Outco
 variable {c : Ctx} {A : Annotations} {Lower : Place → Place → Prop} {Fr : Place → Prop} {Inv : Memo → Place → Prop} {π : Place}
   {M : Memo}
 
-theorem mem_places {Φ : Frame} {es : List Expr} {r : Place}
-    (h : r ∈ es.map fun e => (⟨Φ, e⟩ : Place)) : ∃ p ∈ es, r = ⟨Φ, p⟩ := by
-  obtain ⟨p, hp, rfl⟩ := List.mem_map.mp h
-  exact ⟨p, hp, rfl⟩
-
 /-- A memo that has an outcome at each place of a list. -/
 theorem out_of_places {Φ : Frame} {es : List Expr}
     (h : ∀ p ∈ es, ∃ o, M ⟨Φ, p⟩ = some o) :
@@ -93,16 +83,16 @@ theorem stepG_andOr {Rd : Place → Prop} {Φ : Frame} {e : Expr}
   · obtain ⟨out, hout⟩ := out_of_places (Φ := Φ) (es := es) fun p hp =>
       (hpart p (by simpa [Expr.parts] using hp)).2
     obtain ⟨rs, os, hG⟩ := getJunction_exists (b := false) (out := out) es hout
-    obtain ⟨o, ho⟩ := junction_isSome false os
+    obtain ⟨o, ho⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some false os
     refine ⟨rs, o, Step.and hG ho, fun r hr => ?_⟩
-    obtain ⟨p, hp, rfl⟩ := mem_places (FRLogic.GetJunction.sub hG r hr)
+    obtain ⟨p, hp, rfl⟩ := mem_places (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
     exact (hpart p (by simpa [Expr.parts] using hp)).1
   · obtain ⟨out, hout⟩ := out_of_places (Φ := Φ) (es := es) fun p hp =>
       (hpart p (by simpa [Expr.parts] using hp)).2
     obtain ⟨rs, os, hG⟩ := getJunction_exists (b := true) (out := out) es hout
-    obtain ⟨o, ho⟩ := junction_isSome true os
+    obtain ⟨o, ho⟩ := Lemma.Ir.QueryDepthW.QueryTwo.junction_some true os
     refine ⟨rs, o, Step.or hG ho, fun r hr => ?_⟩
-    obtain ⟨p, hp, rfl⟩ := mem_places (FRLogic.GetJunction.sub hG r hr)
+    obtain ⟨p, hp, rfl⟩ := mem_places (Lemma.Ir.QueryDepthW.TS.seekGetJunction_sub hG r hr)
     exact (hpart p (by simpa [Expr.parts] using hp)).1
 
 /-- `choose`: its conditions hold booleans in the memo (`hB`); its branches and default may hold

@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.ScopeSize
+public import Proofs.Common
 
 /-! `scope_failures` of `engine/src/core/plan/scope_reasons.rs`: the reasons of the scope at a spot. -/
 
@@ -10,11 +11,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link
 namespace Lemma.Link.SC
 
 open Classical
-
-theorem member_mem' {D : Definition} {l : Nat} {m : MemberDecl} (h : D.member l = some m) :
-    m ∈ D.members ∧ m.label = l := by
-  unfold Definition.member at h
-  exact ⟨List.mem_of_find?_eq_some h, by simpa using List.find?_some h⟩
 
 /-- The reports of the kind scope that `Reports` holds at the spot, by their reasons. -/
 def QScope (P : Program) (A : Annotations) (s : Spot) (c : Reason) : Prop :=
@@ -112,7 +108,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
         ScOut (plan.reports.Spot.Member d l) new (QScope P A (.member dl ll)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
   dsimp only
-  have hmax := pl2_usize_max_64 hin.2.2.2.2.1.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hin.2.2.2.2.1.1
   simp only [Spot.Holds, not_forall] at hnH
   obtain ⟨D, m, hDl, hmem, hnok⟩ := hnH
   · obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
@@ -133,7 +129,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       rw [vec_idx mi hrm]
       simp only [bind_ok]
-      have hmmem := (member_mem' hmem)
+      have hmmem := (Lemma.Ir.member_mem_label hmem)
       step with member_ann_rep hin hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
@@ -144,7 +140,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
       rw [hfitc]
       simp only [bind_ok]
       step with expression_reasons_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
-        (by rw [scopeA_deref_val]; exact hSe) m.expr (A.member dl ll) hHE fit
+        (by rw [Lemma.Proofs.deref_val]; exact hSe) m.expr (A.member dl ll) hHE fit
         (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2 ann hann (plan.reports.Spot.Member d l)
         out.len out out.val [] (by simp) (by simp) (fun _ => False)
         (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨out', new, hq, hl', hS⟩
@@ -175,7 +171,7 @@ theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
   simp only [Spot.Holds, not_forall] at hnH
   obtain ⟨D, tb, rw, hDl, htb, hmt, hrw, hn, hnok⟩ := hnH
   · step with size_reasons_of_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
-      (by rw [scopeA_deref_val]; exact hSe) d m u dl ml ul hd hm hu D hDl
+      (by rw [Lemma.Proofs.deref_val]; exact hSe) d m u dl ml ul hd hm hu D hDl
       (plan.reports.Spot.Size d m u) out.len out out.val hout0 rfl (by simp) as ⟨out', new, hq, hS⟩
     refine ⟨new, hq, (hS.out).congr (fun c => ?_)⟩
     rw [size_Q_iff P A dl ml ul D hDl c]

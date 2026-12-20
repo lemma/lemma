@@ -339,9 +339,6 @@ theorem mem_elemsOfVals {vs : List Value} {t : Thunk} :
   · rintro ⟨v, hv, ts, h, ht⟩
     exact ⟨v, hv, by rw [h]; exact ht⟩
 
-theorem listLike_of {v : Value} {ts : List Thunk} (h : v.asList? = some ts) : v.IsListLike :=
-  ⟨ts, h⟩
-
 /-- The lists of an exact rep that is not `Top` are the list values of the set. -/
 theorem listsOf_exact {S : Outcome → Prop} {a : ARep} (h : Exact S a) {v : Value} :
     v ∈ listsOf a ↔ S (.val v) ∧ v.IsListLike ∧ ¬ ∃ o, S o ∧ o.HasPresent := by
@@ -367,9 +364,6 @@ theorem listsOf_exact {S : Outcome → Prop} {a : ARep} (h : Exact S a) {v : Val
 theorem listsOf_rep {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) {v : Value} :
     v ∈ listsOf a.rep ↔ Late.MayOut w ρ (.val v) ∧ v.IsListLike ∧ ¬ Late.MayBePresent w ρ :=
   listsOf_exact (rep_exact h)
-
-theorem isTop_iff {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
-    a.rep.isTop = true ↔ Late.MayBePresent w ρ := AbsStep.rep_isTop h
 
 theorem isEmptyB_false {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) :
     a.rep.isEmptyB = false ↔ ∃ o, Late.MayOut w ρ o := by
@@ -476,7 +470,7 @@ theorem elemReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ elemReads w R
       exact .element hk (elem_of_mem hr (mem_pendingPlaces.mp h)) hc
 
 theorem top_present {ρ : Place} {a : ARec} (h : Late.ARec.Rep w ρ a) (ht : a.rep.isTop = true) :
-    ∃ o, Late.MayOut w ρ o ∧ o.HasPresent := (isTop_iff h).mp ht
+    ∃ o, Late.MayOut w ρ o ∧ o.HasPresent := (Lemma.Ir.AbsStep.rep_isTop h).mp ht
 
 theorem pickReads_own (hU : UsesL w R π) {ρ : Place} (h : ρ ∈ pickReads w R π) : Late.MayReadOwn w π ρ := by
   unfold pickReads at h
@@ -591,7 +585,7 @@ theorem keyElemRead_mem (hU : UsesL w R π) {ρ : Place} (h : KeyElemRead w π �
   obtain ⟨Φ, x⟩ := π
   dsimp only at hkl hm hk hne
   have hr := hU.keyList hc l hkl
-  have htop := (isTop_iff hr).mpr hm
+  have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr hm
   simp only [keyReads, hkl, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
   rcases hk with h | ⟨e, Ψ', rfl, ht⟩ | ⟨t, j, ps, ht, hj, hk, hρ⟩
   · exact absurd h hne
@@ -604,7 +598,7 @@ theorem keyElemRead_mem (hU : UsesL w R π) {ρ : Place} (h : KeyElemRead w π �
       · exact ⟨t, h', hj⟩
       · cases hj
         rcases hr.readyCovered hc _ ht with h' | h'
-        · exact absurd h' (not_rigid_inst' j)
+        · exact absurd h' (Lemma.Ir.Decide.inst_not_rigid j)
         · exact h'
     obtain ⟨t', ht', hf⟩ := hin
     refine ⟨t', ht', ?_⟩
@@ -624,7 +618,7 @@ theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
     · rcases hsr _ _ _ _ hA hr hρ with h | ⟨hc, l, e, Ψ', hx, hm, rfl, ht⟩ | h
       · exact Or.inl (Or.inl (Or.inl (Or.inl (Or.inl (Or.inl h)))))
       · have hr := hU.pickList l hx
-        have htop := (isTop_iff hr).mpr hm
+        have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr hm
         refine Or.inl (Or.inl (Or.inl (Or.inr ?_)))
         simp only [pickReads, hx, htop, hc, not_false_eq_true, and_self, ↓reduceIte]
         exact mem_pendingPlaces.mpr (pending_mem hr ht)
@@ -632,12 +626,12 @@ theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
     · exact Or.inr ho
   | @listOf Φ e l b hb hc =>
     have hr := hU.bodyList l b hb
-    have ht := (isTop_iff hr).mpr (F.changes _ hc)
+    have ht := (Lemma.Ir.AbsStep.rep_isTop hr).mpr (F.changes _ hc)
     refine Or.inl (Or.inl (Or.inr ?_))
     simp [bodyReads, hb, ht]
   | @body Φ e l b o₁ hb h₁ hp =>
     have hr := hU.bodyList l b hb
-    have ht := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+    have ht := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inl (Or.inr ?_))
     simp [bodyReads, hb, ht, bodyPlace]
   | @element Φ k l Ψ op e Ψ' hk ht hc =>
@@ -648,14 +642,14 @@ theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
     exact mem_pendingPlaces.mpr (pending_mem hr ht)
   | @pick Φ x l e Ψ' o₁ hx h₁ hp ht hc =>
     have hr := hU.pickList l hx
-    have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+    have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inl (Or.inl (Or.inr ?_)))
     simp only [pickReads, hx, htop, hc, not_false_eq_true, and_self, ↓reduceIte]
     exact mem_pendingPlaces.mpr (pending_mem hr ht)
   | @keyElem Φ x l e Ψ' o₁ hx h₁ hp ht hc =>
     have hk : keyList? x = some l := by rcases hx with rfl | rfl <;> rfl
     have hr := hU.keyList hc l hk
-    have htop := (isTop_iff hr).mpr ⟨o₁, h₁, hp⟩
+    have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr ⟨o₁, h₁, hp⟩
     refine Or.inl (Or.inr ?_)
     simp only [keyReads, hk, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
     exact ⟨_, pending_mem hr ht, by simp [keyReadsOf, pendingPlace]⟩
@@ -663,7 +657,7 @@ theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
     have hkl : keyList? x = some l := by rcases hx with rfl | rfl <;> rfl
     have hr := hU.keyList hc l hkl
     have hm : Late.MayBePresent w ⟨Φ, l⟩ := ⟨o₁, h₁, hp⟩
-    have htop := (isTop_iff hr).mpr hm
+    have htop := (Lemma.Ir.AbsStep.rep_isTop hr).mpr hm
     refine Or.inl (Or.inr ?_)
     simp only [keyReads, hkl, htop, hc, not_false_eq_true, and_self, ↓reduceIte, List.mem_flatMap]
     have hE : ∀ e Ψ t', t' ∈ (R ⟨Φ, l⟩).elems → t' = .pending e Ψ → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) :=
@@ -673,7 +667,7 @@ theorem reads_complete (F : FamWorld w A) (hU : UsesL w R π)
       · exact ⟨t, h', hj⟩
       · cases hj
         rcases hr.readyCovered hc _ ht with h' | h'
-        · exact absurd h' (not_rigid_inst' j)
+        · exact absurd h' (Lemma.Ir.Decide.inst_not_rigid j)
         · exact h'
     obtain ⟨t', ht', hf⟩ := hin
     refine ⟨t', ht', ?_⟩

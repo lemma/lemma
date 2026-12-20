@@ -62,7 +62,7 @@ theorem RKP.instanceAt_good (H : TS.Hyp w A) {M : Memo} {q : Key} {i : Instance}
       have hv := hro hgp (.inst j) rfl
       cases hv with
       | inst h0 => exact h0
-    have hj := RKP.app_val hmo
+    have hj := Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hmo
     refine ⟨hgj, by rw [hj]; rfl, ?_, ?_⟩
     · intro l2 t ht
       have hmem := RKP.argument_mem ht

@@ -129,11 +129,11 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size ns)) ∧
         new.length ≤ 2 ^ 33) := by
   have hp64 : Platform64 := hI.2.2.2.2.1.1
-  have hmax := usize_max_64 hp64
-  obtain ⟨o, ho, want, rfl, hwant⟩ := PremSpec_ok (PremSizeTy_spec Decide.dim_proof hI m ml hm)
+  have hmax := Lemma.Link.Meas.dim_usize_max hp64
+  obtain ⟨o, ho, want, rfl, hwant⟩ := Lemma.Proofs.spec_imp_exists (PremSizeTy_spec Decide.dim_proof hI m ml hm)
   rw [ho]
   simp only [bind_ok]
-  obtain ⟨b1, hb1, hb1i⟩ := PremSpec_ok (size_mismatch_spec hI d dl ml ul hd hD hrd hdr rows hrows
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (size_mismatch_spec hI d dl ml ul hd hD hrd hdr rows hrows
     hfit want hwant)
   rw [hb1]
   simp only [bind_ok]
@@ -358,7 +358,7 @@ theorem sizePiece_proof : SizePiece := by
   intro hNT dd P A rep hP hA d m u dl ml ul hd hm hu out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
     ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA⟩
-  have hmax := usize_max_64 hP.1
+  have hmax := Lemma.Link.Meas.dim_usize_max hP.1
   suffices hS : Spec' (plan.typing_reasons.size_spot_reasons dd.program dd.annotations
       (plan.reports.Spot.Size d m u) (d, m, u) out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
@@ -374,7 +374,7 @@ theorem sizePiece_proof : SizePiece := by
     have hdl' : d.val < dd.program.definitions.val.length := (vec_len_lt _ d).mp hdlt
     have hget : dd.program.definitions.val[d.val]? = some dd.program.definitions.val[d.val] :=
       List.getElem?_eq_getElem hdl'
-    obtain ⟨D, hD', hdr⟩ := forall₂_getElem? rep.1.1 hget
+    obtain ⟨D, hD', hdr⟩ := Lemma.Ir.forall₂_getElem? rep.1.1 hget
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
     have hP' := hP.2.2.1
     have hsum := hP'.2.2.2.2.1
@@ -383,14 +383,14 @@ theorem sizePiece_proof : SizePiece := by
       have h1 := rowPairsIn_length_le D ml ul
       have h2 := le_sum_of_mem' P.definitions (fun D => (D.tables.map fun t => t.rows.length).sum) hDmem
       omega
-    obtain ⟨rows, hrowsE, hrows⟩ := PremSpec_ok (matching_rows_spec dd.program d m u _ D hget hdr
+    obtain ⟨rows, hrowsE, hrows⟩ := Lemma.Proofs.spec_imp_exists (matching_rows_spec dd.program d m u _ D hget hdr
       (by rw [hm.1, hu.1]; unfold nameLimit at hcap; omega))
     rw [hrowsE]
     simp only [bind_ok]
     rw [hm.1, hu.1] at hrows
     have hdrow : (alloc.vec.Vec.deref rows).val.map (fun p => (p.1.val, p.2.val)) =
-        rowPairsIn D ml ul := by rw [deref_val]; exact hrows
-    obtain ⟨b, hb, hbi⟩ := PremSpec_ok (rows_fit_spec hin d m u dl ml ul hd hm hu hD hget hdr
+        rowPairsIn D ml ul := by rw [Lemma.Proofs.deref_val]; exact hrows
+    obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (rows_fit_spec hin d m u dl ml ul hd hm hu hD hget hdr
       (alloc.vec.Vec.deref rows) hdrow)
     rw [hb]
     simp only [bind_ok]
@@ -419,7 +419,7 @@ theorem sizePiece_proof : SizePiece := by
     · rintro out1 ⟨new1, hv1, hare1, hl1⟩
       have hroom1 : out1.val.length < Usize.max := by
         rw [hv1]; simp only [List.length_append]; unfold nameLimit at hroomN; omega
-      obtain ⟨bP, hbP, hbPi⟩ := PremSpec_ok (size_not_positive_spec d hget hdr
+      obtain ⟨bP, hbP, hbPi⟩ := Lemma.Proofs.spec_imp_exists (size_not_positive_spec d hget hdr
         (alloc.vec.Vec.deref rows) hdrow)
       rw [hbP]
       simp only [bind_ok]
@@ -430,7 +430,7 @@ theorem sizePiece_proof : SizePiece := by
       have hroom2 : o2.val.length < Usize.max := by
         rw [hv2, hv1]; simp only [List.length_append]; unfold nameLimit at hroomN
         split <;> simp <;> omega
-      obtain ⟨bG, hbG, hbGi⟩ := PremSpec_ok (size_reads_given_spec hin d dl hd hD hdr
+      obtain ⟨bG, hbG, hbGi⟩ := Lemma.Proofs.spec_imp_exists (size_reads_given_spec hin d dl hd hD hdr
         (alloc.vec.Vec.deref rows) hdrow)
       rw [hbG]
       simp only [bind_ok]
@@ -441,7 +441,7 @@ theorem sizePiece_proof : SizePiece := by
       have hroom3 : o3.val.length < Usize.max := by
         rw [hv3, hv2, hv1]; simp only [List.length_append]; unfold nameLimit at hroomN
         split <;> split <;> simp <;> omega
-      obtain ⟨bF, hbF, hbFi⟩ := PremSpec_ok (size_not_factor_form_spec hin d m ml hm hget hdr
+      obtain ⟨bF, hbF, hbFi⟩ := Lemma.Proofs.spec_imp_exists (size_not_factor_form_spec hin d m ml hm hget hdr
         (alloc.vec.Vec.deref rows) hdrow)
       rw [hbF]
       simp only [bind_ok]

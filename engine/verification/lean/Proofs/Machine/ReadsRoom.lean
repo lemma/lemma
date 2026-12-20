@@ -46,20 +46,20 @@ theorem readsCost_cons (known : eval.given.KnownPaths) (q : Usize) (qs : List Us
 /-- What a check of the room for the places read gives, from the places counted before. -/
 def ReadsRoomPost (before cost : Nat) (r : core.result.Result Usize eval.storage.Stop) : Prop :=
   match r with
-  | .Ok t => t.val = before + cost ∧ t.val ≤ Usize.max / 64
-  | .Err s => s = .Index ∧ Usize.max / 64 < before + cost
+  | .Ok t => t.val = before + cost ∧ t.val ≤ stepRoom
+  | .Err s => s = .Index ∧ stepRoom < before + cost
 
 theorem amount_reads_room_loop_spec (known : eval.given.KnownPaths)
     (fs : alloc.vec.Vec eval.request.ReqFactor)
     (hof : ∀ f ∈ fs.val, ∃ kp, eval.given.KnownPaths.of known f.path = ok kp) (before : Usize)
-    (hb : before.val ≤ Usize.max / 64) :
+    (hb : before.val ≤ stepRoom) :
     eval.paths.amount_reads_room_loop known before fs 0#usize ⦃ r =>
       ReadsRoomPost before.val (readsCost known (fs.val.map (·.path))) r ⦄ := by
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.paths.amount_reads_room_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Usize × Usize) => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧ q.1.val ≤ Usize.max / 64 ∧
+    (inv := fun q => q.2.val ≤ fs.val.length ∧ q.1.val ≤ stepRoom ∧
       q.1.val + readsCost known ((fs.val.drop q.2.val).map (·.path)) =
         before.val + readsCost known (fs.val.map (·.path)))
   · rintro ⟨total, k⟩ ⟨hk, ht, hsum⟩
@@ -69,7 +69,7 @@ theorem amount_reads_room_loop_spec (known : eval.given.KnownPaths)
     · have hkl : k.val < fs.val.length := by simpa using hlt
       simp only [hlt, ite_true]
       have hidx : fs.val[k.val]? = some fs.val[k.val] := List.getElem?_eq_getElem hkl
-      rw [vec_index_ok _ _ _ hidx]
+      rw [scan_vec_index_ok _ _ _ hidx]
       simp only [bind_ok]
       obtain ⟨kp, hkp⟩ := hof _ (List.getElem_mem hkl)
       rw [hkp]
@@ -121,11 +121,11 @@ theorem amount_reads_room_spec (ctx : eval.context.Ctx) (known : eval.given.Know
     (a : Usize) {rvR : eval.request.ReqVal} (hid : ctx.request.values.val[a.val]? = some rvR)
     (hof : ∀ q ∈ amountIds ctx.request.values.val a, ∃ kp,
       eval.given.KnownPaths.of known q = ok kp) (before : Usize)
-    (hb : before.val ≤ Usize.max / 64) :
+    (hb : before.val ≤ stepRoom) :
     eval.paths.amount_reads_room ctx known a before ⦃ r =>
       ReadsRoomPost before.val (readsCost known (amountIds ctx.request.values.val a)) r ⦄ := by
   unfold eval.paths.amount_reads_room
-  rw [vec_index_ok _ _ _ hid]
+  rw [scan_vec_index_ok _ _ _ hid]
   simp only [bind_ok]
   simp only [amountIds, hid] at hof ⊢
   cases rvR with
@@ -145,15 +145,15 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
     eval.paths.reads_room_loop ctx.program ctx.annotations ctx.tables ctx.request known am
       0#usize 0#usize ⦃ r => match r with
       | .Ok _ => readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) ≤
-          Usize.max / 64
-      | .Err s => s = .Index ∧ Usize.max / 64 <
+          stepRoom
+      | .Err s => s = .Index ∧ stepRoom <
           readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) ⦄ := by
   have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables ctx.request = ctx :=
     rfl
   unfold eval.paths.reads_room_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Usize × Usize) => am.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ am.val.length ∧ q.1.val ≤ Usize.max / 64 ∧
+    (inv := fun q => q.2.val ≤ am.val.length ∧ q.1.val ≤ stepRoom ∧
       q.1.val = readsCost known
         ((am.val.take q.2.val).flatMap (amountIds ctx.request.values.val)))
   · rintro ⟨total, i⟩ ⟨hi, ht, hsum⟩
@@ -163,7 +163,7 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
     · have hil : i.val < am.val.length := by simpa using hlt
       simp only [hlt, ite_true, hctx]
       have hidx : am.val[i.val]? = some am.val[i.val] := List.getElem?_eq_getElem hil
-      rw [vec_index_ok _ _ _ hidx]
+      rw [scan_vec_index_ok _ _ _ hidx]
       simp only [bind_ok]
       obtain ⟨rvR, hrv⟩ := hid _ (List.getElem_mem hil)
       have hsplit : am.val.flatMap (amountIds ctx.request.values.val) =
@@ -187,7 +187,7 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
         omega
       cases r1 with
       | Err s =>
-        have hpost : s = eval.storage.Stop.Index ∧ Usize.max / 64 <
+        have hpost : s = eval.storage.Stop.Index ∧ stepRoom <
             readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) :=
           ⟨h1.1, by have := h1.2; omega⟩
         simpa [core.result.Result.Insts.CoreOpsTry.branch,
@@ -209,11 +209,8 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
 
 /-! ## The room of the rule -/
 
-theorem amountPaths_length (x : ReqVal) : (amountPaths x).length = amountUnits x := by
-  cases x <;> simp [amountPaths, amountUnits]
-
 theorem itemPaths_length (x : ReqVal) : (itemPaths x).length = itemUnits x := by
-  cases x <;> simp [itemPaths, itemUnits, amountPaths_length]
+  cases x <;> simp [itemPaths, itemUnits, Lemma.Link.amountPaths_length]
 
 /-- A value names fewer units than it costs. -/
 theorem pathsRead_length_le_cost (rv : ReqVal) : rv.pathsRead.length ≤ rv.cost := by
@@ -266,23 +263,23 @@ theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (href : F → ∀ ns, List.Forall₂ (KnownLen c M') rv.pathsRead ns → ns.sum ≤ refReads.length) :
     ∃ r, eval.paths.reads_room ctx known rvu = ok r ∧ match r with
       | .Ok _ => KnownReadsRoom heap known rv
-      | .Err s => s = .Index ∧ Usize.max / 64 < refReads.length + rv.cost := by
-  obtain ⟨am, hame, ys, ham, hys⟩ := gv_spec_ok (amounts_spec hrv hsr)
+      | .Err s => s = .Index ∧ stepRoom < refReads.length + rv.cost := by
+  obtain ⟨am, hame, ys, ham, hys⟩ := Lemma.Link.s1_spec_exists (amounts_spec hrv hsr)
   have hids := amountIds_flat ham
   rw [hys] at hids
   have hboth := forall₂_mem_both hids
   have hof : ∀ q ∈ am.val.flatMap (amountIds ctx.request.values.val), ∃ kp,
       eval.given.KnownPaths.of known q = ok kp := by
     intro q hq
-    obtain ⟨k, hk, hp⟩ := kd_forall₂_mem_left hids hq
+    obtain ⟨k, hk, hp⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hids hq
     obtain ⟨kp, hkp, -⟩ := hK.of hw hp hk
     exact ⟨kp, hkp⟩
   have hid : ∀ a ∈ am.val, ∃ rvR, ctx.request.values.val[a.val]? = some rvR := by
     intro a ha
-    obtain ⟨y, -, hy⟩ := kd_forall₂_mem_left ham ha
+    obtain ⟨y, -, hy⟩ := Lemma.Link.QuerySearch.forall₂_mem_left ham ha
     obtain ⟨r, hr, -⟩ := rep_isAmount hy.1
     exact ⟨r, hr⟩
-  obtain ⟨r, hre, hr⟩ := gv_spec_ok (reads_room_loop_spec ctx known am hid hof)
+  obtain ⟨r, hre, hr⟩ := Lemma.Link.s1_spec_exists (reads_room_loop_spec ctx known am hid hof)
   refine ⟨r, by unfold eval.paths.reads_room; simp only [hame, bind_ok]; exact hre, ?_⟩
   -- the places counted are those read on the paths, and one more for each
   have hcost : readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) =
@@ -329,7 +326,7 @@ theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       · have hz : ∀ q ∈ am.val.flatMap (amountIds ctx.request.values.val),
             readsLen known q = 0 := by
           intro q hq
-          obtain ⟨k, hk, hp⟩ := kd_forall₂_mem_left hids hq
+          obtain ⟨k, hk, hp⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hids hq
           obtain ⟨kp, hkp, -, h0⟩ := hK.of hw hp hk
           rw [readsLen_of hkp]
           exact h0 hF

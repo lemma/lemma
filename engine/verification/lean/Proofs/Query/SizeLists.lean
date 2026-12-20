@@ -56,7 +56,7 @@ theorem eval_query_astep_lists_lists_of (r : eval.query.table.Rep) (hr : RepCap 
   · simp [ListsIn]
   · simp [ListsIn]
   · refine post_mono (alloc_slice_Slice_to_vec _ _ fun _ => rfl) fun v hv => ?_
-    rw [hv, vec_deref]
+    rw [hv, Lemma.Proofs.deref_val]
     exact hr.2
 
 theorem eval_query_astep_lists_length (h : eval.heap.Heap) (v : Usize) :
@@ -156,7 +156,7 @@ abbrev Adds' (h : eval.heap.Heap) (g : eval.query.astep.Gathered) (k : Nat)
 macro "lists_walk" : tactic => `(tactic| repeat' (post_step <;>
   (try dsimp only [uncurry] at *) <;>
   (try simp only [Quiet, Adds', onErr_ok, onErr_err, onStop_ok, onStop_err, onOk_ok, onOk_err,
-    onSome_some, onSome_none, stopOf_stop, stopOf_need, vec_deref] at *) <;>
+    onSome_some, onSome_none, stopOf_stop, stopOf_need, Lemma.Proofs.deref_val] at *) <;>
   (try casesm* _ ∧ _, Grew _ _ _)))
 
 theorem eval_query_astep_lists_junction {l : eval.query.astep.Look} (hl : RepsIn C cells l.reps)
@@ -486,8 +486,8 @@ theorem body_rest {c : eval.context.Ctx} {l : eval.query.astep.Look}
   · lists_walk
     all_goals simp_all
   refine post_bind (post_and (post_eq _) (eval_query_astep_lists_lists_of r hr)) fun vs hv => ?_
-  refine post_bind (eval_query_astep_lists_over_lists (n := C.len) hl (by rw [vec_deref]; omega)
-    (by rw [vec_deref]; exact hv.2.2) (by rw [vec_deref]; exact hs vs hv.1) g1) ?_
+  refine post_bind (eval_query_astep_lists_over_lists (n := C.len) hl (by rw [Lemma.Proofs.deref_val]; omega)
+    (by rw [Lemma.Proofs.deref_val]; exact hv.2.2) (by rw [Lemma.Proofs.deref_val]; exact hs vs hv.1) g1) ?_
   rintro ⟨r1, h1, g2, m⟩ ⟨a1, a2, a3, a4⟩
   generalize overLen C.len N = K at *
   dsimp only at a1 a2 a3 a4
@@ -585,12 +585,6 @@ theorem eval_query_astep_lists_lookup_loop3_loop0 (h : eval.heap.Heap) (ks : all
   simp only [eval.query.astep.lists.lookup_loop3_loop0.body]
   size_auto
 
-theorem eval_query_astep_lists_lookup_loop5_loop0 (h : eval.heap.Heap) (ks : alloc.vec.Vec Usize)
-    (rs : alloc.vec.Vec eval.query.table.Rep) (r : eval.query.table.Rep) (rows vals : eval.heap.Span) :
-    Post (eval.query.astep.lists.lookup_loop5_loop0 h ks rs r rows vals 0#usize) fun x =>
-      Grew h rows.len.val x.1 :=
-  eval_query_astep_lists_lookup_loop3_loop0 h ks rs r rows vals
-
 theorem eval_query_astep_lists_lookup_loop3 {n : Nat} (h : eval.heap.Heap)
     (ks : alloc.vec.Vec Usize) (rs : alloc.vec.Vec eval.query.table.Rep)
     (g : eval.query.astep.Gathered) (r : eval.query.table.Rep) (ts : alloc.vec.Vec Usize)
@@ -611,14 +605,6 @@ theorem eval_query_astep_lists_lookup_loop3 {n : Nat} (h : eval.heap.Heap)
     exact ⟨by scalar_tac, (by assumption : h.cells.val <+: h1.cells.val).trans hp,
       count_step (by assumption) (by omega) (by scalar_tac)⟩
   all_goals size_done
-
-theorem eval_query_astep_lists_lookup_loop5 {n : Nat} (h : eval.heap.Heap)
-    (ks : alloc.vec.Vec Usize) (rs : alloc.vec.Vec eval.query.table.Rep)
-    (g : eval.query.astep.Gathered) (r : eval.query.table.Rep) (ts : alloc.vec.Vec Usize)
-    (ht : ListsIn n h.cells.val ts.val) :
-    Post (eval.query.astep.lists.lookup_loop5 h ks rs g r ts 0#usize) fun x =>
-      Grew h (ts.val.length * n) x.2 ∧ OnStop x.1 (Full (h.cells.val.length + ts.val.length * n)) :=
-  eval_query_astep_lists_lookup_loop3 h ks rs g r ts ht
 
 theorem eval_query_astep_lists_reps_in_order {l : eval.query.astep.Look}
     (hl : RepsIn C cells l.reps) (ps : Slice eval.outcome.Place) :
@@ -719,7 +705,7 @@ abbrev KeysAdd {T : Type} (h : eval.heap.Heap) (x : eval.query.astep.lists.KeyRu
 macro "keys_walk" : tactic => `(tactic| repeat' (post_step <;>
   (try dsimp only [uncurry] at *) <;>
   (try simp only [KeysAdd, onErr_ok, onErr_err, onStop_ok, onStop_err, onOk_ok, onOk_err,
-    onSome_some, onSome_none, stopOf_stop, stopOf_need, vec_deref] at *) <;>
+    onSome_some, onSome_none, stopOf_stop, stopOf_need, Lemma.Proofs.deref_val] at *) <;>
   (try casesm* _ ∧ _, Grew _ _ _)))
 
 theorem eval_query_astep_lists_instance_keys_loop1 (v ks : alloc.vec.Vec eval.outcome.Place) :
@@ -897,7 +883,7 @@ def KeyedSearch (l : eval.query.astep.Look) (p : eval.outcome.Place) (x : Usize)
     eval.query.table.Rep.is_top r = .ok b → eval.query.astep.lists.lists_of r = .ok vs →
     eval.query.astep.lists.keys_of_lists h l (alloc.vec.Vec.deref vs)
       ⟨alloc.vec.Vec.new eval.outcome.Place, b, true⟩ = .ok (.Ok (), h1, x1) →
-    x1.reads.val.length ≤ Usize.max / 64 → x1.every = true → x1.any_top = false →
+    x1.reads.val.length ≤ stepRoom → x1.every = true → x1.any_top = false →
     eval.query.astep.distinct (alloc.vec.Vec.deref x1.reads) = .ok ds →
     eval.query.astep.lists.first_outcomes h1 l (alloc.vec.Vec.deref ds) = .ok (.Ok es, h2) →
     s.val = es.val →
@@ -908,8 +894,8 @@ def KeyedSearch (l : eval.query.astep.Look) (p : eval.outcome.Place) (x : Usize)
 def keyedLen (n i c N : Nat) : Nat := 7 * (n * elementKeys i c) + 3 * N
 
 theorem room_ok {n : Usize} (h : eval.query.table.step_room n = .ok (.Ok ())) :
-    n.val ≤ Usize.max / 64 := by
-  have key : Post (eval.query.table.step_room n) fun r => r = .Ok () → n.val ≤ Usize.max / 64 := by
+    n.val ≤ stepRoom := by
+  have key : Post (eval.query.table.step_room n) fun r => r = .Ok () → n.val ≤ stepRoom := by
     unfold eval.query.table.step_room eval.storage.step_room
     lists_walk
     · exact fun h => nomatch h
@@ -941,7 +927,7 @@ theorem eval_query_astep_lists_keyed {l : eval.query.astep.Look}
   refine post_bind_eq fun b hb => ?_
   refine post_bind (post_and (post_eq _) (eval_query_astep_lists_lists_of (C := C) a e2)) fun vs hv => ?_
   refine post_bind (post_and (post_eq _) (eval_query_astep_lists_keys_of_lists (n := C.len) hc hl h
-    (alloc.vec.Vec.deref vs) (by rw [vec_deref]; omega) (by rw [vec_deref]; exact hv.2.2) _)) ?_
+    (alloc.vec.Vec.deref vs) (by rw [Lemma.Proofs.deref_val]; omega) (by rw [Lemma.Proofs.deref_val]; exact hv.2.2) _)) ?_
   rintro ⟨r1, h2, x1⟩ ⟨f1, f2, f3, f4⟩
   dsimp only at f2 f3 f4
   simp only [vec_new, List.length_nil, Nat.add_zero, Nat.zero_add] at f3 f4
@@ -966,13 +952,13 @@ theorem eval_query_astep_lists_keyed {l : eval.query.astep.Look}
     (hl.mono f2.cells) h2 _)) ?_
   rintro ⟨r3, h3⟩ ⟨g1, g2, g3, g4⟩
   dsimp only at g2 g3 g4
-  simp only [vec_deref] at g2 g3 g4 hd
+  simp only [Lemma.Proofs.deref_val] at g2 g3 g4 hd
   refine post_branch (fun es ha => ?_) (fun e ha => ?_) <;> subst ha
   swap
   · exact post_residual (post_ok.mpr (err ((f2.trans g2).mono (by omega)) g3
       (by have := f2.size; omega)))
   refine post_bind (hs _ _ _ _ _ _ _ _ _ e1 hb hv.1 f1 (room_ok hr.1) (by assumption)
-    (by simpa using ‹¬ x1.any_top = true›) hd.1 g1 (vec_deref _)) ?_
+    (by simpa using ‹¬ x1.any_top = true›) hd.1 g1 (Lemma.Proofs.deref_val _)) ?_
   have g5 : es.val.length = ds.val.length := g4
   rintro ⟨r4, h4, m⟩ ⟨b1, b2, b3, b4⟩
   dsimp only at b1 b2 b3 b4

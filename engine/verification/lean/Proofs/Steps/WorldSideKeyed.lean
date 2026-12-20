@@ -22,12 +22,6 @@ open Classical Lemma.Link
 
 variable {w : World} {A : Annotations}
 
-/-- A table is of no type of an element. -/
-theorem keyed_not_elem {P : Program} {Φ : Frame} {rows : List (Instance × List Value)} {E : Elem}
-    (h : ValTyW P A Φ (.keyed rows) (.elem E)) : False := by
-  cases h with
-  | scalar h => cases E <;> simp [Value.OfElem] at h
-
 /-- **`StepSide.lookupDistinct`** for a typed memo: the tables that the rule of a well-typed
 `lookup` reads have distinct rows. -/
 theorem side_lookupDistinct (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame}
@@ -52,7 +46,7 @@ theorem side_lookupDistinct (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A 
       exact ⟨i, by simp; omega, by simp⟩
     have hv := part_valTyW H hM hP rfl (by simp [Expr.IsGiven])
       (by simp [Expr.parts]) hm (hk _ hz)
-    exact (keyed_not_elem hv).elim
+    exact (Lemma.Ir.QueryDepthW.Rank.RKA.keyed_ty hv).elim
 
 /-- What an element of a list of a type is forced to in a typed memo has the type. -/
 theorem forces_valTyW {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame} {t : Thunk} {E : Elem}

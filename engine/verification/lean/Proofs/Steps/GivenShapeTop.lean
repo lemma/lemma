@@ -85,10 +85,10 @@ theorem gs_top_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
           cases hq : its[j.val]? with
           | none => rw [hq] at this; exact absurd this (by simp)
           | some y => rw [hq] at this; exact ⟨y, rfl, this⟩
-        obtain ⟨rvR, hrvR⟩ := gs_reqValRep_get hry
-        rw [gs_index_ok hu]
+        obtain ⟨rvR, hrvR⟩ := Lemma.Machine.reqValRep_node hry
+        rw [Lemma.Link.HeapSpec.vec_index_ok hu]
         simp only [bind_ok]
-        rw [gs_index_ok hrvR]
+        rw [Lemma.Link.HeapSpec.vec_index_ok hrvR]
         simp only [bind_ok]
         obtain ⟨b2, hb2, hi2⟩ := gs_shape_elem hSizeRow hUnitRank hMemberRank hFD hE
           ⟨fr, inst, df, lb, ty⟩ e I l E hdef hlab hm hEl u.val rvR y hry hrvR

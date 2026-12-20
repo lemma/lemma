@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimGiven2
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! A supplied value read in the target as in the source. When the target request supplies the same value and none of its paths is pending in the
 target, every path is made, or not, in both requests alike, the instances at the made paths are the
@@ -24,15 +26,6 @@ theorem orel_of_noValue {w : World} {o o' : Outcome} (hn : o.NoValue) (hn' : o'.
     cases o' with
     | val v => exact absurd rfl (hn' v)
     | violation S' hS' => exact .violation hp
-
-theorem combined_noValue {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o) :
-    o.NoValue := by
-  unfold Outcome.combined violationOf at h
-  split at h
-  · cases h
-  · cases h
-    intro v hv
-    cases hv
 
 theorem orel_isVal {w : World} {o o' : Outcome} (h : ORel w o o') : o.IsVal = o'.IsVal := by
   cases h <;> rfl
@@ -105,7 +98,7 @@ theorem strict_rel {w : World} {os os' : List Outcome} (hr : List.Forall₂ (ORe
         obtain ⟨s, hs⟩ := List.exists_mem_of_ne_nil S hS
         exact List.ne_nil_of_mem (Sources.mem_dedup.mpr (List.mem_flatMap.mpr ⟨_, hx, hs⟩))
     refine ⟨.violation _ hne, by unfold Outcome.combined violationOf; rw [dite_eq_right hne], ?_⟩
-    refine orel_of_noValue (combined_noValue ho) (fun v hv => by cases hv) ?_
+    refine orel_of_noValue (Lemma.Ir.QueryDepthW.QueryTwo.combined_noValue ho) (fun v hv => by cases hv) ?_
     rintro ⟨s, hs, hp⟩
     rw [Outcome.combined_sources ho, Sources.mem_dedup] at hs
     obtain ⟨s', hs', hp'⟩ := forall₂_hasPresent hr hs hp
@@ -171,26 +164,13 @@ theorem rangeOut_rel {w : World} {vs vs' : List Value} (h : List.Forall₂ (VRel
         | eq => exact .range ha hb
         | gt => exact .range hb ha
 
-theorem forall₂_getElem? {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β}
-    (h : List.Forall₂ R l l') : ∀ (k : Nat) a b, l[k]? = some a → l'[k]? = some b → R a b := by
-  induction h with
-  | nil => intro k a b ha; simp at ha
-  | cons hr _ ih =>
-    intro k a b ha hb
-    cases k with
-    | zero =>
-      simp only [List.getElem?_cons_zero, Option.some.injEq] at ha hb
-      subst ha hb
-      exact hr
-    | succ k => exact ih k a b (by simpa using ha) (by simpa using hb)
-
 theorem list_rel {w : World} {vs vs' : List Value} (h : List.Forall₂ (VRel w) vs vs') :
     VRel w (.list (vs.map Thunk.ready)) (.list (vs'.map Thunk.ready)) := by
   refine .list (by simp [h.length_eq]) fun k t t' h1 h2 => ?_
   rw [List.getElem?_map, Option.map_eq_some_iff] at h1 h2
   obtain ⟨v, hv, rfl⟩ := h1
   obtain ⟨v', hv', rfl⟩ := h2
-  exact .ready (forall₂_getElem? h k v v' hv hv')
+  exact .ready (Lemma.Ir.AbsStep.idx_of_f2 h k v v' hv hv')
 
 theorem ratio_rel {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) (Φ Φ' : Frame) (vs : List Value)
     (F : Outcome → Outcome) (hF : ∀ (c : Ctx) Φ r, F (c.raise Φ r) = c.raise Φ r) {o : Outcome}
@@ -335,7 +315,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun q' l' j' rest e' => hrows q' l' j' (rest ++ [.application n]) (by rw [e']; simp))
     obtain ⟨f, args, rfl⟩ := application_apply he
     have hjM := hM _ (by simp) _ hj
-    have hjeq := MayOut.apply_inv hjM
+    have hjeq := Lemma.Ir.QueryDepthW.QueryTwo.apply_invC hjM
     have hj2 : MayOut w₂ ⟨i.frameOf l, .apply f n args⟩ (.val (.inst j)) :=
       MayOut.step (M := fun _ => none) (rs := [])
         (AStep.step (by rw [hjeq]; exact Step.apply) (by rintro ⟨k, hk, -⟩; cases hk)
@@ -356,7 +336,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨n, hn, -, hkn⟩ := hmade p l (k + 1) [] (by simp)
     have hn2 : w₂.ctx.req (p ++ [.label l]) = some (.rows n) := by
       rw [hrows p l (k + 1) [] (by simp)]; exact hn
-    have hpath : i.path = p := InstanceAt.path_eq hi
+    have hpath : i.path = p := Lemma.Ir.InstanceAt.path_eq hi
     obtain ⟨p', l', d', D', m', hk, hs', hD', hm', hg, -, hseal⟩ :=
       hW.intake₁.legal _ (by rw [hn]; simp)
     obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
@@ -483,12 +463,6 @@ theorem Gets.mirror {w : World} {M M' : Memo} {ps : List Place} {os : List Outco
     obtain ⟨os', hg, hrel⟩ := ih (fun r hr => hex r (List.mem_cons_of_mem _ hr))
     exact ⟨o' :: os', .cons ho' hg, .cons hor hrel⟩
 
-theorem forall₂_append {α β : Type} {R : α → β → Prop} {a a' : List α} {b b' : List β}
-    (h : List.Forall₂ R a b) (h' : List.Forall₂ R a' b') : List.Forall₂ R (a ++ a') (b ++ b') := by
-  induction h with
-  | nil => exact h'
-  | cons hr _ ih => exact .cons hr ih
-
 /-! ## A supplied value read alike -/
 
 mutual
@@ -528,7 +502,7 @@ theorem ReadsSup.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         have hc := ih r (List.mem_append_right _ hr) o ho
         exact tgt_of_size hreq ho hc.1 (hc.2 r (PRel.refl w₂ r)))
     have hall : List.Forall₂ (ORel w₂) (os ++ osS) (os' ++ osS') :=
-      forall₂_append (hrel.imp fun _ _ h => h.orel) hrelS
+      Lemma.Ir.QuerySimStepList.forall₂_append (hrel.imp fun _ _ h => h.orel) hrelS
     obtain ⟨o', hso', hoo⟩ := strict_rel hall hso
       (g := fun vs => suppliedOut w₂.ctx Φ₂ (fs.map fun f => (f.2.1, f.2.2.1)) n
         (fs.map fun f => f.2.2.2) (w₁.ctx.prog.factorsDim fs) (vs.drop fs.length))

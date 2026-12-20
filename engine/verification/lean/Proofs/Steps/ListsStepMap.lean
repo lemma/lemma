@@ -1,6 +1,7 @@
 module
-public import Proofs.Heap.OnePlace
+public import Generated.Funs
 public import Proofs.Steps.ListsDispatch
+public import Proofs.CommonRust
 
 /-! The rule of `map`. -/
 
@@ -43,11 +44,11 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
     · have hlt' : k.val < ts.length := by
         have : k.val < n.val := by scalar_tac
         omega
-      have hxp : ValueRep nodes hp v.val x := repMono hgp.1 hx
+      have hxp : ValueRep nodes hp v.val x := Lemma.Link.HeapSpec.heapExtends_value hgp.1 hx
       have hl1 : hp.cells.val.length + 2 < Usize.max := by have := hgp.2.2.1; omega
       step with element_spec hp v k x ts hgp.2.1 hl1 hxp hts hlt' as ⟨t, h1, hg1, hT⟩
       step as ⟨k', hk'⟩
-      have hΦ' := frameMono (HeapSpec.heapExtends_trans hgp.1 hg1.1) hΦ
+      have hΦ' := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hgp.1 hg1.1) hΦ
       have hl2 : h1.cells.val.length + 2 ≤ Usize.max := by
         have := hg1.2.2.1; have := hgp.2.2.1; omega
       have hfe := frame_extend_spec h1 frame operator t k' Φ op ts[k.val] (k.val + 1)
@@ -69,9 +70,9 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
           (l := 4 * k'.val) (by omega)
         exact this
       refine ⟨by omega, hg4, ?_, by omega⟩
-      have hmono := thunksMono (h' := h3)
+      have hmono := Lemma.Link.HeapSpec.heapExtends_thunks (h' := h3)
         (HeapSpec.heapExtends_trans hg1.1 (HeapSpec.heapExtends_trans hg2.1 hg3.1)) hc
-      have hs := forall₂_snoc hmono hpt
+      have hs := Lemma.Ir.AbsStep.f2_append_one hmono hpt
       have hids : ids c' = ids c ++ [i5.val] := by simp [ids, hc']
       have hkts : k.val < ts.length := hlt'
       have hL : (ts.mapIdx fun k t => Ir.Thunk.pending be (Φ.extend op t (k + 1)))[k.val]? =
@@ -87,30 +88,6 @@ theorem step_map_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Hea
       rw [this, List.take_of_length_le (by simp [List.length_mapIdx])] at hc
       exact hc
   · exact ⟨hj, hg, hth⟩
-
-theorem one_read_spec (p : eval.outcome.Place) :
-    eval.steps_lists.one_read p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.steps_lists.one_read
-  exact one_place_spec p
-
-/-- The initial map lookup returns its operand and exactly the original heap. -/
-theorem step_map_empty_memo {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap}
-    {memo : eval.outcome.Memo} {place : eval.outcome.Place} {a b : Usize} {s : eval.outcome.Stepped}
-    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Map a b))
-    (hm : MemoEntriesRep ctx.program.exprs.nodes.val heap memo [])
-    (hs : eval.steps.step ctx heap memo place 0#usize = .ok (s, heap')) : heap' = heap := by
-  obtain ⟨idx, hi, hfind⟩ := spec_imp_exists (MemoSpec.index_of_spec memo
-    { frame := place.frame, expr := a } hm.2)
-  have he := List.forall₂_nil_right_iff.mp hm.1
-  cases idx with
-  | none =>
-    rw [step_eq_map hn] at hs
-    simp [eval.steps_lists.step_map, eval.steps_lists.list_operand, eval.reads.get, hi,
-      core.option.Option.map] at hs
-    exact hs.2.symm
-  | some i =>
-    obtain ⟨e, he', -⟩ := hfind
-    simp [he] at he'
 
 theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (memo : eval.outcome.Memo) (es : List Entry) (place : eval.outcome.Place) (a b : Usize)
@@ -151,7 +128,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         exact (spec_ok _).mpr ⟨hg0, hmatch⟩
       | some om => rw [hm] at hmatch; cases om <;> exact hmatch.elim
     | Pass p o =>
-      step with one_read_spec p as ⟨v, hv⟩
+      step with lb_one_read p as ⟨v, hv⟩
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none => rw [hm] at hmatch; exact hmatch.elim
       | some om =>
@@ -178,13 +155,13 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
             (alloc.vec.Vec.new Usize) 0#usize (by simp) ((Grew.refl hwf).mono (by simp))
             (by simp [ids])
           step with hloop as ⟨heap2, thunks, hg2, hth⟩
-          step with one_read_spec p as ⟨v1, hv1⟩
+          step with lb_one_read p as ⟨v1, hv1⟩
           have hl2 : heap2.cells.val.length + 2 ≤ Usize.max := by
             have := hroom.traversal hvx hx'; have := hg2.2.2.1
             omega
           have hlt2 := hth.length_eq
           simp only [ids, List.length_map, List.length_mapIdx] at hlt2
-          have hl30 : thunks.val.length ≤ (Usize.max / 64) := by omega
+          have hl30 : thunks.val.length ≤ stepRoom := by omega
           have hvl := value_list_spec heap2 thunks _ hg2.2.1 hl2 hl30 hth
           step with hvl as ⟨i, heap3, hg3, hvr⟩
           have hg4 : Grew nodes heap1 heap3 (4 * ((x.asList?).getD []).length + 1) := by
@@ -195,7 +172,7 @@ theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
           refine ⟨hg4, ts', hx', ?_, .val hvr⟩
           have hv' : v1.val = [p] := hv1
           rw [hv']
-          exact .cons (placeMono (HeapSpec.heapExtends_trans hg2.1 hg3.1) hpp) .nil
+          exact .cons (Lemma.Link.HeapSpec.heapExtends_place (HeapSpec.heapExtends_trans hg2.1 hg3.1) hpp) .nil
 
 
 /-- The memo, the heap and the table of a rule's environment. -/

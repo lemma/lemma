@@ -16,9 +16,9 @@ the first place it reads that the memo has not.
   missing in `E`, and when there is none, the same reads and outcome. This is `Step.div` (the rule is
   a decision tree on the outcomes it reads): where the two reads part, the memos differ, so `E` has
   no outcome there. So `stepRes` does not depend on the step it chooses (`stepRes_of`).
-- `leaf_done_sound`: a done leaf is a step over the memo of its node, a memo of witnesses of places
+- A done leaf is a step over the memo of its node, a memo of witnesses of places
   of `ps`, with every place read in the memo.
-- `leaf_done_complete`: a step over a memo of witnesses is a done leaf, when every node of the tree
+- A step over a memo of witnesses is a done leaf, when every node of the tree
   has a step (`SearchTotal`) and no leaf misses a place (the `Ok` of `search`): the walk follows the
   witnesses of the memo down the tree.
 - `leaves_witOutF`, `leaves_witReadF` (in `Proofs/Query/RustSearchLeavesF.lean`): with records `R`
@@ -152,9 +152,6 @@ theorem ofEntries_chosen {fs : List LFrame} {ρ : Place} {x : Outcome}
   obtain ⟨o, ho, rfl⟩ := hfe
   exact ⟨f, hf, hp, ho⟩
 
-theorem nodeEntries_nil (fs : List LFrame) : nodeEntries [] fs = fs.filterMap chosenE := by
-  simp [nodeEntries]
-
 /-- The memo of a child: the memo of the node and the witness taken. -/
 theorem nodeEntries_snoc (fixedL : List Entry) (fs : List LFrame) {q : Place} {ws : List Outcome}
     {i : Nat} {x : Outcome} (hi : ws[i]? = some x) :
@@ -217,114 +214,6 @@ theorem kindOf_miss {S : List Entry → SRes} {fixedL : List Entry} {fs : List L
     split at h
     · split at h <;> cases h
     · cases h; exact ⟨hq', by assumption⟩
-
-/-- **A done leaf is a step over a memo of witnesses** (of places of `ps`, every read in it). -/
-theorem leaf_done_sound {gs : List LFrame} (hr : Reach (SK c R ps m π) gs) {rs : List Place}
-    {o : Outcome} (hk : SK c R ps m π gs = .leaf (.done rs o)) :
-    ∃ M, WitMemo c R m rs M ∧ (∀ ρ ∈ rs, ρ ∈ ps) ∧ Step c M π rs o ∧ o.DimBounded := by
-  obtain ⟨M', hext, hs, hdim, hfm⟩ := stepRes_done (kindOf_done hk)
-  have hall := firstMissing_none_iff.mp hfm
-  have hfr := reachFrom_frames hr
-  rw [nodeEntries_nil] at hall hext
-  refine ⟨Memo.ofEntries (gs.filterMap chosenE), ?_, ?_, ?_, hdim⟩
-  · intro ρ _ x hx
-    obtain ⟨f, hf, rfl, hfx⟩ := ofEntries_chosen hx
-    obtain ⟨-, hw, -⟩ := hfr f hf
-    rw [← hw]
-    exact List.mem_of_getElem? hfx
-  · intro ρ hρ
-    obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.mp (hall ρ hρ)
-    obtain ⟨f, hf, rfl, -⟩ := ofEntries_chosen hx
-    exact (hfr f hf).1
-  · refine Step.congr hs fun r hr => ?_
-    obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp (hall r hr)
-    rw [hv, hext r v hv]
-
-/-- The walk of the completeness: from a node whose memo the memo `M` extends. -/
-theorem leaf_walk (hTot : SearchTotal c π (SK c R ps m π) [])
-    (hnm : ∀ fs q, Reach (SK c R ps m π) fs → SK c R ps m π fs ≠ .leaf (.miss q))
-    {M : Memo} {rs : List Place} {o : Outcome} (hW : WitMemo c R m rs M) (hs : Step c M π rs o) :
-    ∀ (n : Nat) (fs : List LFrame), Reach (SK c R ps m π) fs →
-      ExtOf (nodeEntries [] fs) M →
-      rs.countP (fun r => (Memo.ofEntries (nodeEntries [] fs) r).isNone) ≤ n →
-      ∃ gs, Reach (SK c R ps m π) gs ∧ SK c R ps m π gs = .leaf (.done rs o) := by
-  intro n
-  induction n with
-  | zero =>
-    intro fs hr hext hn
-    have hfm : firstMissing (Memo.ofEntries (nodeEntries [] fs)) rs = none := by
-      refine firstMissing_none_iff.mpr fun r hr' hnone => ?_
-      have : 0 < rs.countP (fun r => (Memo.ofEntries (nodeEntries [] fs) r).isNone) :=
-        List.countP_pos_iff.mpr ⟨r, hr', by simp [hnone]⟩
-      omega
-    have hd := (stepRes_of hext hs (hTot fs hr)).1 hfm
-    exact ⟨fs, hr, by simp only [SK, kindOf, hd]⟩
-  | succ n ih =>
-    intro fs hr hext hn
-    set E := Memo.ofEntries (nodeEntries [] fs) with hE
-    obtain ⟨hd, hneed⟩ := stepRes_of hext hs (hTot fs hr)
-    cases hfm : firstMissing E rs with
-    | none => exact ⟨fs, hr, by simp only [SK, kindOf, hd hfm]⟩
-    | some q =>
-      have hq := hneed q hfm
-      obtain ⟨hqrs, hEq⟩ := firstMissing_some hfm
-      by_cases hqps : q ∈ ps
-      · obtain ⟨x, hx⟩ := hs.defd q hqrs
-        have hxw := hW q hqrs x hx
-        obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hxw
-        have hne : witnesses c q (R q).rep m ≠ [] := List.ne_nil_of_mem hxw
-        have hK : SK c R ps m π fs = .branch q (witnesses c q (R q).rep m) := by
-          simp only [SK, kindOf, hq, hqps, hne, ↓reduceIte]
-        have hil : i < (witnesses c q (R q).rep m).length := by
-          by_contra hc
-          rw [List.getElem?_eq_none (by omega)] at hi
-          cases hi
-        have hr' := reach_snoc hr hK hil
-        have hes := nodeEntries_snoc [] fs (q := q) hi
-        refine ih _ hr' ?_ ?_
-        · intro r v hv
-          rw [hes] at hv
-          rcases Memo.ofEntries_snoc hv with hv | ⟨rfl, rfl⟩
-          · exact hext r v hv
-          · exact hx
-        · have hlt : rs.countP (fun r => (Memo.ofEntries (nodeEntries [] (fs ++
-              [⟨q, witnesses c q (R q).rep m, i⟩])) r).isNone) <
-              rs.countP (fun r => (E r).isNone) := by
-            refine countP_lt (fun r _ h => ?_) ⟨q, hqrs, by simp [hEq], ?_⟩
-            · rw [hes] at h
-              simp only [Option.isNone_iff_eq_none] at h ⊢
-              by_contra hc
-              obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.mp hc
-              have := ofEntries_le_append (nodeEntries [] fs) [⟨q, x, []⟩] r v hv
-              rw [h] at this
-              cases this
-            · rw [hes]
-              have := ofEntries_snoc_new (l := nodeEntries [] fs) (e := ⟨q, x, []⟩) hEq
-              simp only at this
-              simp [this]
-          omega
-      · have hK : SK c R ps m π fs = .leaf (.miss q) := by
-          simp only [SK, kindOf, hq, hqps, ↓reduceIte]
-        exact absurd hK (hnm fs q hr)
-
-/-- **A step over a memo of witnesses is a done leaf**, when every node has a step and no leaf
-misses a place. -/
-theorem leaf_done_complete (hTot : SearchTotal c π (SK c R ps m π) [])
-    (hnm : ∀ fs q, Reach (SK c R ps m π) fs → SK c R ps m π fs ≠ .leaf (.miss q))
-    {M : Memo} {rs : List Place} {o : Outcome} (hW : WitMemo c R m rs M) (hs : Step c M π rs o) :
-    ∃ gs, Reach (SK c R ps m π) gs ∧ SK c R ps m π gs = .leaf (.done rs o) :=
-  leaf_walk hTot hnm hW hs _ [] (.nil _) (fun x v hv => by simp [nodeEntries, Memo.ofEntries] at hv)
-    le_rfl
-
-/-- **No leaf misses a place** when every step of the rule reads only places of `ps` and every node
-has a step. -/
-theorem no_miss (hTot : SearchTotal c π (SK c R ps m π) [])
-    (hreads : ∀ M rs o, Step c M π rs o → ∀ ρ ∈ rs, ρ ∈ ps) :
-    ∀ fs q, Reach (SK c R ps m π) fs → SK c R ps m π fs ≠ .leaf (.miss q) := by
-  intro fs q hr hk
-  obtain ⟨hS, hq⟩ := kindOf_miss hk
-  obtain ⟨M', rs, o, -, hs, hfm⟩ := stepRes_need hS (hTot fs hr)
-  exact hq (hreads M' rs o hs q (firstMissing_some hfm).1)
 
 /-- The miss leaves of the `Ok` of `search`: none. -/
 theorem no_miss_of_missed {K : List LFrame → TNode Place Outcome Lbl}

@@ -15,7 +15,7 @@ by the witnesses taken. With `F = []` it is `SK` of `RustSearchLeaves.lean`.
 - `leaf_walkF`, `leaf_done_completeF`: a step over such a memo is a done leaf, when every node has a
   step (`SearchTotal`) and no leaf misses a place. The witness condition is asked only at the places
   of `ps` (a place read that is not in `ps` would be a miss leaf).
-- `no_missF`, `missed_iffF`: the miss leaves.
+- `no_missF`: the miss leaves.
 - `WitOutF`, `WitReadF` (with `witOutF_nil`, `witReadF_nil`: with no fixed entries they are `WitOut`,
   `WitRead`), `leaves_witOutF`, `leaves_witReadF`.
 - `SearchOkF`: what `search` with fixed entries gives, as `SearchOk`. -/
@@ -59,8 +59,6 @@ variable {c : Ctx} {R : Place → ARec} {ps : List Place} {m : Mode} {π : Place
 noncomputable abbrev SKF (c : Ctx) (R : Place → ARec) (ps : List Place) (m : Mode) (π : Place)
     (F : List Entry) : List LFrame → TNode Place Outcome Lbl :=
   kindOf c R ps m (stepRes c π) F
-
-theorem skf_nil : SKF c R ps m π [] = SK c R ps m π := rfl
 
 /-- **A done leaf is a step over a memo that extends the fixed entries** and holds, at the places
 read that they have not, witnesses of places of `ps`; every place read is in the memo. -/
@@ -183,20 +181,6 @@ theorem no_missF (hTot : SearchTotal c π (SKF c R ps m π F) F)
   obtain ⟨hqrs, hnone⟩ := firstMissing_some hfm
   exact hq (hreads M' rs o (extOf_prefix hext) hs q hqrs (node_none_fixed hnone))
 
-/-- **A miss leaf** with fixed entries is a node whose step needs a place without a set. -/
-theorem missed_iffF {K : List LFrame → TNode Place Outcome Lbl} (hK : K = SKF c R ps m π F)
-    (q : Place) :
-    Missed K (fun gs => Reach K gs ∧ (K gs).IsLeaf) q ↔
-      ∃ gs, Reach K gs ∧ stepRes c π (nodeEntries F gs) = .need q ∧ q ∉ ps := by
-  subst hK
-  constructor
-  · rintro ⟨gs, ⟨hr, -⟩, hk⟩
-    exact ⟨gs, hr, kindOf_miss hk⟩
-  · rintro ⟨gs, hr, hS, hq⟩
-    have hk : SKF c R ps m π F gs = .leaf (.miss q) := by
-      simp only [SKF, kindOf, hS, hq, ↓reduceIte]
-    exact ⟨gs, ⟨hr, by rw [hk]; trivial⟩, hk⟩
-
 end LeavesF
 
 /-! ## In the world, with fixed entries -/
@@ -218,17 +202,15 @@ def WitReadF (w : Late.World) (R : Place → ARec) (m : Mode) (F : List Entry) (
     (∀ ρ ∈ rs, Memo.ofEntries F ρ = none → Late.ARec.Rep w ρ (R ρ)) ∧
     Step w.ctx M π rs o ∧ ρ ∈ rs
 
-theorem ofEntries_nil (ρ : Place) : Memo.ofEntries [] ρ = none := by simp [Memo.ofEntries]
-
 /-- With no fixed entries, `WitOutF` is `WitOut`. -/
 theorem witOutF_nil {w : Late.World} {R : Place → ARec} {m : Mode} {π : Place} (o : Outcome) :
     WitOutF w R m [] π o ↔ WitOut w R m π o := by
   constructor
   · rintro ⟨he, M, rs, -, hW, hA, hs⟩
-    exact ⟨he, M, rs, fun ρ hρ x hx => hW ρ hρ (ofEntries_nil ρ) x hx,
-      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs⟩
+    exact ⟨he, M, rs, fun ρ hρ x hx => hW ρ hρ (Lemma.Link.s1_ofEntries_nil ρ) x hx,
+      fun ρ hρ => hA ρ hρ (Lemma.Link.s1_ofEntries_nil ρ), hs⟩
   · rintro ⟨he, M, rs, hW, hA, hs⟩
-    exact ⟨he, M, rs, fun x v hv => (by rw [ofEntries_nil] at hv; cases hv),
+    exact ⟨he, M, rs, fun x v hv => (by rw [Lemma.Link.s1_ofEntries_nil] at hv; cases hv),
       fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs⟩
 
 /-- With no fixed entries, `WitReadF` is `WitRead`. -/
@@ -236,10 +218,10 @@ theorem witReadF_nil {w : Late.World} {R : Place → ARec} {m : Mode} {π : Plac
     WitReadF w R m [] π ρ ↔ WitRead w R m π ρ := by
   constructor
   · rintro ⟨he, M, rs, o, -, hW, hA, hs, hρ⟩
-    exact ⟨he, M, rs, o, fun ρ hρ x hx => hW ρ hρ (ofEntries_nil ρ) x hx,
-      fun ρ hρ => hA ρ hρ (ofEntries_nil ρ), hs, hρ⟩
+    exact ⟨he, M, rs, o, fun ρ hρ x hx => hW ρ hρ (Lemma.Link.s1_ofEntries_nil ρ) x hx,
+      fun ρ hρ => hA ρ hρ (Lemma.Link.s1_ofEntries_nil ρ), hs, hρ⟩
   · rintro ⟨he, M, rs, o, hW, hA, hs, hρ⟩
-    exact ⟨he, M, rs, o, fun x v hv => (by rw [ofEntries_nil] at hv; cases hv),
+    exact ⟨he, M, rs, o, fun x v hv => (by rw [Lemma.Link.s1_ofEntries_nil] at hv; cases hv),
       fun ρ hρ _ x hx => hW ρ hρ x hx, fun ρ hρ _ => hA ρ hρ, hs, hρ⟩
 
 section WorldF
@@ -299,10 +281,5 @@ theorem searchOkF_nil {nodes : List ir.program.Node} {w : Late.World} {R : Place
   have hr : ∀ ρ, WitReadF w R m [] π ρ ↔ WitRead w R m π ρ := witReadF_nil
   simp only [SearchOkF, SearchOk, ho, hr, show WitOutF w R m [] π = WitOut w R m π from
     funext fun o => propext (ho o)]
-
-/-- The tree of a loop of `search` at `π` is `SKF` of its fixed entries. -/
-theorem loopKF_eq {L : LoopEnv} {π : Place} (hS : L.S = stepRes L.c π) :
-    L.K = SKF L.c L.R L.ps L.m π L.fixedL := by
-  simp only [LoopEnv.K, SKF, hS]
 
 end Lemma.Link.QuerySearch

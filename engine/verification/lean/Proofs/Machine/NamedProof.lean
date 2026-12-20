@@ -98,7 +98,7 @@ theorem step_plain (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.heap
       have hrun : eval.steps.step ctx heap memo place 0#usize =
           eval.given.step_given ctx heap memo place (lu, fbu) 0#usize kn0 := by
         unfold eval.steps.step eval.steps.step_with_reads
-        simp only [gv_index_ok hnode, bind_ok, hnew]
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hnew]
       rw [hrun]
       exact hS.2.2.2.2.1 ctx heap c memo es place ⟨Φ, .given l fb⟩ kn0 l fb lu fbu
         ⟨henv, hrep, hfits, hhas, hside⟩ rfl hnode
@@ -116,7 +116,7 @@ theorem named_step_plain {n : eval.paths.NamedPaths} {ctx : eval.context.Ctx}
     (hsw : eval.steps.step_with_reads ctx heap memo place k keep = ok (s, heap1)) :
     eval.paths.NamedPaths.step n ctx heap memo place k keep = ok (.Ok s, n, heap1) := by
   unfold eval.paths.NamedPaths.step
-  rw [gv_index_ok hnode]
+  rw [Lemma.Link.HeapSpec.vec_index_ok hnode]
   simp only [bind_ok]
   cases node with
   | Given lu fbu => simp only [hsup lu fbu rfl, hsw, bind_ok, uncurry_apply_pair]
@@ -170,7 +170,7 @@ theorem step_not_supplied (hS : StepRefines) (hC : StepCursor) {ctx : eval.conte
     have hv := step_kept_need keep hrun
     refine ⟨.Ok (.Need q k'), named, heap', named_step_plain hnode hsupn hv, hext, hw, hcs,
       .inl rfl, hinv', ?_⟩
-    exact ⟨πq, hq, hnone, hf, .inr ⟨π, placeMono hext hrep, .inl ⟨hns,
+    exact ⟨πq, hq, hnone, hf, .inr ⟨π, Lemma.Link.HeapSpec.heapExtends_place hext hrep, .inl ⟨hns,
       .need hk henv hrep hrun (heapExtends_refl _) (List.prefix_refl _)⟩⟩, by omega⟩
 
 /-! ## A supplied `given` -/
@@ -226,13 +226,13 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
   | some rvu =>
   obtain ⟨-, rv2, key, hr2, hrv, hkey, hlook⟩ := ho
   obtain rfl : rv = rv2 := Option.some.inj (hr.symm.trans hr2)
-  obtain ⟨tr, htr, htrp⟩ := gv_spec_ok (tree_room_spec hrv)
+  obtain ⟨tr, htr, htrp⟩ := Lemma.Link.s1_spec_exists (tree_room_spec hrv)
   cases tr with
   | Err s =>
     refine ⟨.Err s, named, heap, ?_, heapExtends_refl heap, hw, hcs0, .inl rfl,
       ⟨⟨ps, hI⟩, ⟨qs, As, hF⟩, hlen⟩, ?_⟩
     · unfold eval.paths.NamedPaths.step
-      simp only [gv_index_ok hnode, bind_ok, hsv, htr,
+      simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hsv, htr,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
@@ -251,19 +251,19 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
     obtain ⟨hc1, πp, hpp, hnone, hforced, -⟩ := hmatch
     refine ⟨.Ok (.Need p 0#usize), self1, heap1, ?_, hext1, hw1, hcs1, hx1, hinv1, ?_⟩
     · unfold eval.paths.NamedPaths.step
-      simp only [gv_index_ok hnode, bind_ok, hsv, htr,
+      simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hsv, htr,
         core.result.Result.Insts.CoreOpsTry.branch, hkv, uncurry_apply_pair]
     · exact ⟨πp, hpp, hnone, hforced, .inl rfl, by simp only [nsize]; omega⟩
   | Ok known =>
     obtain ⟨hc1, hKF, hKM, -⟩ := hmatch
-    obtain ⟨r2, hr2e, hr2⟩ := gv_spec_ok (room_spec (alloc.vec.Vec.len heap1.cells))
+    obtain ⟨r2, hr2e, hr2⟩ := Lemma.Link.s1_spec_exists (room_spec (alloc.vec.Vec.len heap1.cells))
     have hlenc : (alloc.vec.Vec.len heap1.cells).val = heap1.cells.val.length :=
       alloc.vec.Vec.len_val _
     cases r2 with
     | Err s =>
       refine ⟨.Err s, self1, heap1, ?_, hext1, hw1, hcs1, hx1, hinv1, ?_⟩
       · unfold eval.paths.NamedPaths.step
-        simp only [gv_index_ok hnode, bind_ok, hsv, htr,
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hsv, htr,
           core.result.Result.Insts.CoreOpsTry.branch, hkv, uncurry_apply_pair, hr2e,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
@@ -271,7 +271,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
       · exact ⟨hr2.1, by simp only [nsize]; omega, .inr (by have := hr2.2; omega)⟩
     | Ok u2 =>
       have hroom1 : HeapStepRoom heap1 := by
-        have h8 : (alloc.vec.Vec.len heap1.cells).val ≤ Usize.max / 8 := hr2
+        have h8 : (alloc.vec.Vec.len heap1.cells).val ≤ heapRoom := hr2
         unfold HeapStepRoom
         omega
       have hrv1 : ReqValRep ctx.request.values.val heap1 rvu.val rv :=
@@ -282,7 +282,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
       | Err s =>
         refine ⟨.Err s, self1, heap1, ?_, hext1, hw1, hcs1, hx1, hinv1, ?_⟩
         · unfold eval.paths.NamedPaths.step
-          simp only [gv_index_ok hnode, bind_ok, hsv, htr,
+          simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hsv, htr,
             core.result.Result.Insts.CoreOpsTry.branch, hkv, uncurry_apply_pair, hr2e, hr3e,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from]
@@ -290,12 +290,12 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
         · exact ⟨hr3.1, by simp only [nsize]; omega, .inl (by rw [hcost]; exact hr3.2)⟩
       | Ok u3 =>
         have hroomK : KnownReadsRoom heap1 known rv := hr3
-        have hcore1 := stepEnvCore_ext hE.core hext1 hw1
+        have hcore1 := Lemma.Link.ga_stepEnv_ext hE.core hext1 hw1
         have hE1 : StepEnv ctx heap1 c memo es :=
           ⟨hcore1.1, hcore1.2.1, hcore1.2.2.1, hcore1.2.2.2.1, hcore1.2.2.2.2.1,
             hcore1.2.2.2.2.2.1, hcore1.2.2.2.2.2.2, hroom1, hcs1⟩
         have hrep1 : PlaceRep ctx.program.exprs.nodes.val heap1 place ⟨Φ, .given l fb⟩ :=
-          placeMono hext1 hrep
+          Lemma.Link.HeapSpec.heapExtends_place hext1 hrep
         have hconcl := hS.2.2.2.2.1 ctx heap1 c memo es place ⟨Φ, .given l fb⟩ known l fb lu fbu
           ⟨hE1, hrep1, hfits, hhas, hside⟩ rfl hnode (fun rv' hb' hr' => by
             obtain rfl : rv = rv' := Option.some.inj (hr.symm.trans hr')
@@ -314,7 +314,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
               g10, g11, g12, g13, g14, g15, g16⟩
             · exact (hns ⟨l, fb, rv, rfl, hb, hr⟩).elim
             · have hA0 : HeapExtends heapA heap := heapExtends_trans gAB g14
-              obtain rfl : π0 = ⟨Φ, .given l fb⟩ := placeFun (placeMono hA0 g2) hrep
+              obtain rfl : π0 = ⟨Φ, .given l fb⟩ := placeFun (Lemma.Link.HeapSpec.heapExtends_place hA0 g2) hrep
               rw [hnode] at g3
               cases g3
               cases g4
@@ -322,7 +322,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
               obtain rfl : m = m0 := Option.some.inj (hm.symm.trans g7)
               obtain rfl : rv = rv0 := Option.some.inj (hr.symm.trans g8)
               obtain rfl : key0 = key :=
-                UScalar.eq_of_val_eq (given_pathRep_inj hw (pathMono hA0 g9) hkey)
+                UScalar.eq_of_val_eq (given_pathRep_inj hw (Lemma.Link.HeapSpec.pathRep_mono hA0 g9) hkey)
               rw [hlook] at g10
               simp only [ok.injEq, Option.some.injEq] at g10
               subst g10
@@ -339,7 +339,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
         have hstep : eval.paths.NamedPaths.step named ctx heap memo place k keep =
             ok (.Ok s, self1, heap2) := by
           unfold eval.paths.NamedPaths.step
-          simp only [gv_index_ok hnode, bind_ok, hsv, htr,
+          simp only [Lemma.Link.HeapSpec.vec_index_ok hnode, bind_ok, hsv, htr,
             core.result.Result.Insts.CoreOpsTry.branch, hkv, uncurry_apply_pair, hr2e, hr3e,
             hcur, hrun]
         cases s with
@@ -351,9 +351,9 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
           obtain ⟨πq, hq, hnone, hf, hc⟩ := hm2
           refine ⟨_, self1, heap2, hstep, hext02, hw2, hcs2, hx1, hinv2, πq, hq, hnone, hf, ?_,
             by simp only [nsize]; omega⟩
-          exact .inr ⟨_, placeMono hext2 hrep1, .inr ⟨heap1, heap2, memo, es,
+          exact .inr ⟨_, Lemma.Link.HeapSpec.heapExtends_place hext2 hrep1, .inr ⟨heap1, heap2, memo, es,
             ⟨Φ, .given l fb⟩, lu, fbu, l, fb, D, m, rv, key, rvu, self1, qs1, known, q, hE1,
-            hext2, hrep1, hnode, rfl, hb, hD, hm, hr, pathMono hext1 hkey, hlook, hF1.ix, hKM,
+            hext2, hrep1, hnode, rfl, hb, hD, hm, hr, Lemma.Link.HeapSpec.pathRep_mono hext1 hkey, hlook, hF1.ix, hKM,
             hrun, heapExtends_refl _, List.prefix_refl _, .inl rfl⟩⟩
 
 /-! ## The step of any place -/
@@ -390,7 +390,7 @@ theorem named_step (hS : StepRefines) (hC : StepCursor) {ctx : eval.context.Ctx}
           rv0, key0, rvu0, n0, qs0, known0, q0, g1, gAB, g2, g3, g4, g5, g6, g7, g8, g9, g10,
           g11, g12, g13, g14, g15, g16⟩
         · exact h
-        · obtain rfl : π0 = π' := placeFun (placeMono (heapExtends_trans gAB g14) g2) hrep
+        · obtain rfl : π0 = π' := placeFun (Lemma.Link.HeapSpec.heapExtends_place (heapExtends_trans gAB g14) g2) hrep
           exact (hsup ⟨l0, fb0, rv0, g4, g5, g8⟩).elim
     exact step_not_supplied hS hC ⟨henv, hrep, hfits, hhas, hside⟩ hinv hsup hcf hle
       hst hdb

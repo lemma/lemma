@@ -83,11 +83,11 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           scalar_tac
         obtain ⟨π, hπ⟩ : ∃ π, πs[reps.val.length]? = some π :=
           ⟨_, List.getElem?_eq_getElem hlt⟩
-        obtain ⟨q, hq, hqr⟩ := Lists.forall₂_getElem?_right hp hπ
+        obtain ⟨q, hq, hqr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
         have hq' : ps.val[(alloc.vec.Vec.len reps).val]? = some q := by
           rw [alloc.vec.Vec.len_val]; exact hq
         simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, hlt',
-          vec_index_ok _ _ _ hq', bind_ok]
+          Lemma.Machine.scan_vec_index_ok _ _ _ hq', bind_ok]
         have hlook : ({ ctx := { program := look.ctx.program, annotations := look.ctx.annotations,
                                  tables := look.ctx.tables, request := look.ctx.request },
                         reps := look.reps } : eval.query.astep.Look) = look :=
@@ -119,7 +119,7 @@ theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           rw [hgo1, bind_ok]
           obtain ⟨r2, hr2, hr2v⟩ := spec_imp_exists (rep_copy_spec hvr (hsz π hπg))
           rw [hr2, bind_ok]
-          obtain ⟨reps1, hp1, hp1v⟩ := QueryDecide.push_ok' reps r2 (by
+          obtain ⟨reps1, hp1, hp1v⟩ := Lemma.Link.gv_push_ok reps r2 (by
             have := alloc.vec.Vec.len_val ps
             scalar_tac)
           rw [hp1, bind_ok, spec_ok]
@@ -209,7 +209,7 @@ def FForcePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List
     ∀ (j : Nat) a t o, As[j]? = some a → ts[j]? = some t → x.2.2.2.val[j]? = some o →
       FoundRel nodes heap R a t o)
 
-theorem forcesB_pending (R : Place → ARec) (e : Expr) (Ψ : Frame) :
+theorem forcesB_pending (R : Place → ARec) (e : Expr) (Ψ : Ir.Frame) :
     forcesB R (.pending e Ψ) = !(R ⟨Ψ, e⟩).rep.isEmptyB := rfl
 
 /-- **The loop of the forced elements** (lines 423 to 437): over the conditions looked at, with
@@ -259,8 +259,8 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           scalar_tac
         obtain ⟨a, ha⟩ : ∃ a, As[k.val]? = some a := ⟨_, List.getElem?_eq_getElem hkA⟩
         obtain ⟨t, htk⟩ : ∃ t, ts[k.val]? = some t := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-        obtain ⟨r, hrk, hra⟩ := Lists.forall₂_getElem?_right hr ha
-        obtain ⟨i2, hi2, hi2t⟩ := Lists.forall₂_getElem?_right ht htk
+        obtain ⟨r, hrk, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
+        obtain ⟨i2, hi2, hi2t⟩ := Lemma.Link.forall₂_getElem?' ht htk
         obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (may_bool_spec hra true)
         obtain ⟨k1, hk1, hk1v⟩ := Cursor.usize_succ (k := k) (by scalar_tac)
         have hfl : fv.val.length = k.val := by
@@ -318,13 +318,13 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
               subst ho
               exact hfr
         simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, hk',
-          vec_index_ok _ _ _ hrk, bind_ok, hb1]
+          Lemma.Machine.scan_vec_index_ok _ _ _ hrk, bind_ok, hb1]
         cases hb1t : b1 with
         | false =>
           have hab : a.mayBool true = false := by rw [← hb1v, hb1t]
           simp only [Bool.false_eq_true, ↓reduceIte]
-          obtain ⟨fv1, hfp, hfv1⟩ := QueryDecide.push_ok' fv false (by scalar_tac)
-          obtain ⟨dv1, hdp, hdv1⟩ := QueryDecide.push_ok' dv none (by scalar_tac)
+          obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv false (by scalar_tac)
+          obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv none (by scalar_tac)
           simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
           refine (spec_ok _).mpr ?_
           refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), hnext none false fv1 dv1 hfv1 hdv1 (by simp [hab])
@@ -336,15 +336,15 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         | true =>
           have hab : a.mayBool true = true := by rw [← hb1v, hb1t]
           simp only [↓reduceIte]
-          rw [vec_index_ok _ _ _ hi2, bind_ok, hlook]
+          rw [Lemma.Machine.scan_vec_index_ok _ _ _ hi2, bind_ok, hlook]
           cases t with
           | ready u =>
             obtain ⟨⟨r2, h2⟩, hf2, rfl, ar, rfl, har⟩ :=
               spec_imp_exists (forced_of_ready hw (look := look) hi2t)
             rw [hf2, bind_ok]
             simp only [Std.uncurry_apply_pair, core.option.Option.is_some, Option.isSome_some]
-            obtain ⟨fv1, hfp, hfv1⟩ := QueryDecide.push_ok' fv true (by scalar_tac)
-            obtain ⟨dv1, hdp, hdv1⟩ := QueryDecide.push_ok' dv (some (ar, none)) (by scalar_tac)
+            obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv true (by scalar_tac)
+            obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv (some (ar, none)) (by scalar_tac)
             simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
             refine (spec_ok _).mpr ?_
             refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), hnext (some (ar, none)) true fv1 dv1 hfv1 hdv1
@@ -374,8 +374,8 @@ theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
             | Ok out =>
               obtain ⟨hg, hnone', hsome⟩ := hok out rfl
               simp only [core.option.Option.is_some]
-              obtain ⟨fv1, hfp, hfv1⟩ := QueryDecide.push_ok' fv out.isSome (by scalar_tac)
-              obtain ⟨dv1, hdp, hdv1⟩ := QueryDecide.push_ok' dv out (by scalar_tac)
+              obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv out.isSome (by scalar_tac)
+              obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv out (by scalar_tac)
               simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
               refine (spec_ok _).mpr ?_
               have hfb : out.isSome = (a.mayBool true && forcesB R (.pending e Ψ)) := by

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.MeasuresDimBase
+public import Proofs.CommonRust
 
 /-! `position`, `contains`, `single` (`engine/src/core/plan`). -/
 
@@ -35,7 +36,7 @@ theorem position_spec (ids : Slice Usize) (m : Usize) :
       · have : k < Slice.len ids := by scalar_tac
         simp only [this, ↓reduceIte]
         have hel : ids.val[k.val]? = some ids.val[k.val] := List.getElem?_eq_getElem hlt
-        rw [mslice_at k hel]
+        rw [Lemma.Link.slice_at k hel]
         simp only [bind_ok]
         by_cases heq : ids.val[k.val] = m
         · simp only [heq, ↓reduceIte, bind_ok]
@@ -61,55 +62,6 @@ theorem position_spec (ids : Slice Usize) (m : Usize) :
         apply this
         rw [List.getElem?_eq_getElem hj, hjx, hxm]
   · refine ⟨by simp, fun _ j hj => by simp at hj, fun p hp => by simp at hp⟩
-
-theorem contains_spec (s : Slice Usize) (x : Usize) :
-    plan.types.contains s x ⦃ b => b = true ↔ x ∈ s.val ⦄ := by
-  unfold plan.types.contains plan.types.contains_loop
-  apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => s.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ s.val.length ∧
-      (q.1 = true ↔ ∃ j, j < q.2.val ∧ s.val[j]? = some x))
-  · rintro ⟨fd, k⟩ ⟨hk, h1⟩
-    simp only at hk h1
-    unfold plan.types.contains_loop.body
-    cases fd with
-    | true =>
-      simp only [↓reduceIte, spec_ok]
-      obtain ⟨j, hj, hjx⟩ := h1.mp rfl
-      exact ⟨fun _ => List.mem_of_getElem? hjx, fun _ => trivial⟩
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hlt : k.val < s.val.length
-      · have : k < Slice.len s := by scalar_tac
-        simp only [this, ↓reduceIte]
-        have hel : s.val[k.val]? = some s.val[k.val] := List.getElem?_eq_getElem hlt
-        rw [mslice_at k hel]
-        simp only [bind_ok]
-        step as ⟨k', hk'⟩
-        refine ⟨by omega, ?_, by omega⟩
-        constructor
-        · intro h
-          refine ⟨k.val, by omega, ?_⟩
-          have : s.val[k.val] = x := by simpa using h
-          rw [hel, this]
-        · rintro ⟨j, hj, hjx⟩
-          rcases Nat.lt_or_ge j k.val with hl2 | hl2
-          · exfalso
-            have := h1.mpr ⟨j, hl2, hjx⟩
-            simp at this
-          · have : j = k.val := by omega
-            subst this
-            rw [hel] at hjx
-            simp [Option.some.inj hjx]
-      · have : ¬ k < Slice.len s := by scalar_tac
-        simp only [this, ↓reduceIte, spec_ok]
-        constructor
-        · intro h; simp at h
-        · intro h
-          obtain ⟨j, hj, hjx⟩ := List.getElem_of_mem h
-          have := h1.mpr ⟨j, by omega, by rw [List.getElem?_eq_getElem hj, hjx]⟩
-          simp at this
-  · refine ⟨by simp, ?_⟩
-    simp
 
 theorem single_spec (d : Usize) : plan.types.single d ⦃ v => v.val = [d] ⦄ := by
   unfold plan.types.single

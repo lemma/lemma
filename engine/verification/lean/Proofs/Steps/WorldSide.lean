@@ -174,7 +174,7 @@ theorem body_elems_ofElem (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M)
   have hts := valTyW_elems hvl hva
   have hni : T.NoInstance := by
     rcases hT with rfl | ⟨m, rfl⟩ <;> simp [Elem.NoInstance]
-  have hF := FFold.gets_values hg hm
+  have hF := Lemma.Ir.FPrim.Gets.values hg hm
   intro x hx
   obtain ⟨π, hπ, hmx⟩ := FFold.forall₂_right_mem hF hx
   obtain ⟨ab', hab⟩ := placed_elementPlaces H hP hbo hlT hbT hts hπ

@@ -4,7 +4,10 @@ public import Proofs.Explains
 public import Proofs.AnswerExtend
 public import Proofs.TypeSound.Main4
 public import Proofs.ProvenanceTheorem
-public import Proofs.Machine.CostList
+public import Proofs.Determinism
+public import Specification.Link.Steps
+public import Proofs.PlacedLaw
+public import Proofs.CommonRust
 
 /-! The facts about answers that the stack machine rests on.
 
@@ -35,19 +38,12 @@ theorem ofEntries_none {es : List Entry} (hn : (es.map (·.place)).Nodup) {x : P
   rw [hx, h] at this
   exact absurd this (by simp)
 
-theorem ofEntries_none_of {es : List Entry} {x : Place} (h : ∀ e ∈ es, e.place ≠ x) :
-    Memo.ofEntries es x = none := by
-  unfold Memo.ofEntries
-  rw [Option.map_eq_none_iff, List.find?_eq_none]
-  intro e he
-  simpa using h e he
-
 /-- The memo of an answer that has only places of the reference answer is below the memo of it. -/
 theorem ofEntries_le_ref {c : Ctx} (hdet : Determinism c) {es E : List Entry} (hes : IsAnswer c es)
     (hE : IsAnswer c E) (hsub : ∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) :
     Memo.Le (Memo.ofEntries es) (Memo.ofEntries E) := by
   intro x v hx
-  obtain ⟨e, he, rfl, rfl⟩ := ofEntries_exists hx
+  obtain ⟨e, he, rfl, rfl⟩ := Lemma.Link.Lists.kd_ofEntries_exists hx
   obtain ⟨e', he', hp⟩ := hsub e he
   have := Memo.ofEntries_of_mem hE.1 he'
   rw [hp] at this

@@ -116,12 +116,12 @@ theorem PremOcc_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   constructor
   · intro h x hx hg
     obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hx
-    obtain ⟨o, ho, hor⟩ := PremForall₂_getElem? hv k x hk
+    obtain ⟨o, ho, hor⟩ := Lemma.Machine.scan_forall₂_get? hv k x hk
     have hrep := hor.1
     have hgv : PremGivenAt rp o.expr.val := (PremGiven_of_rep hrep).mpr hg
     exact (PremRep_id_iff hW hrep he).mp (by rw [h k o ho hgv])
   · intro h k o ho hgv
-    obtain ⟨x, hx, hor⟩ := PremForall₂_getElem?' hv k o ho
+    obtain ⟨x, hx, hor⟩ := Tt_F2_get' hv k o ho
     have hrep := hor.1
     have hg : x.1.IsGiven := (PremGiven_of_rep hrep).mp hgv
     have := h x (List.mem_of_getElem? hx) hg

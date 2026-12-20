@@ -1,5 +1,6 @@
 module
 public import Proofs.QueryFinitePatternBase
+public import Proofs.Common
 
 /-! The patterns of `reach` and `known`: the keys through at most `N` rows that the keys a place
 consults match are the keys that finitely many keys of the world match. The key of its `given` is
@@ -40,11 +41,6 @@ theorem finP_zero_zero (k : Key) : finPZero (finPZero k) = finPZero k := by
   unfold finPZero
   rw [List.map_map]
   exact List.map_congr_left fun s _ => by cases s <;> rfl
-
-/-- An accepted request widens itself. -/
-theorem finP_widens_refl {c : Ctx} {A : Annotations} (hS : Setup c A) :
-    Widens c c :=
-  ⟨⟨rfl, rfl, rfl, fun _ _ h => h, fun _ h h' => absurd h h'⟩, hS.intake.legal⟩
 
 /-- A request that widens `c` with the value at a key that `c` does not supply replaced by another
 widens `c`. -/
@@ -162,7 +158,7 @@ theorem finP_place_pattern {c : Ctx} {A : Annotations} (hS : Setup c A) (N : Nat
     · obtain ⟨Φ, l, fb, hρ, harg, rfl, hN⟩ := hp
       exact ⟨⟨_, ⟨Φ, l, fb, hρ, harg, Or.inl rfl⟩, hm⟩, by rw [finP_matches_rows hm]; exact hN⟩
     · obtain ⟨Φ, l, fb, K, rv, D, m, hρ, harg, hKm, hK, hD, hmm, hsh, hr, hN⟩ := hp
-      exact ⟨⟨p, ⟨Φ, l, fb, hρ, harg, Or.inr ⟨c, K, rv, D, m, finP_widens_refl hS, hKm, hK, hD,
+      exact ⟨⟨p, ⟨Φ, l, fb, hρ, harg, Or.inr ⟨c, K, rv, D, m, Lemma.Ir.Widens.refl hS, hKm, hK, hD,
         hmm, hsh, hr⟩⟩, hm⟩, by rw [finP_matches_rows hm]; exact hN⟩
     · obtain ⟨Φ, l, fb, c', K, rv, D, m, hρ, harg, hW, hKm, hK, hrv, hD, hmm, hsh, hr, hN⟩ := hκ0
       have hsh' : Shape c Φ.instance.definition l m.ty rv :=

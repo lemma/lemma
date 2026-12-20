@@ -3,6 +3,7 @@ public import Proofs.Table.AppsWalk
 public import Proofs.Table.BuildRows
 public import Proofs.Table.BuildAnn
 public import Proofs.Encode.IntakeBounds
+public import Proofs.CommonRust
 
 /-! The table of applications (`application_table` of `eval/context.rs`): the walks from the roots of
 each definition, in the order of `defRoots`, give the table that `ApplicationsRep` says
@@ -199,9 +200,6 @@ def SearchOk (rp : ir.program.Program) : Prop :=
   WfExprs rp.exprs.nodes.val ∧
   (∀ D ∈ rp.definitions.val, ∀ r ∈ defRoots D, r.2.val < rp.exprs.nodes.val.length)
 
-theorem deref_val {α : Type} (v : alloc.vec.Vec α) : (alloc.vec.Vec.deref v).val = v.val := by
-  simp [alloc.vec.Vec.deref]
-
 /-- The walk from the root `k` of the definition `d`. -/
 theorem walk_root_spec (rp : ir.program.Program) (hok : SearchOk rp) {d k : Nat}
     {D : ir.program.Definition} (hD : rp.definitions.val[d]? = some D) {owner : Option Usize}
@@ -224,7 +222,7 @@ theorem walk_root_spec (rp : ir.program.Program) (hok : SearchOk rp) {d k : Nat}
     · have := hcount D hDm
       omega
     · exact h.2 d D hD
-  refine walk_spec rp S _ (deref_val _) du hdu hR (hroots D hDm _ (List.mem_of_getElem? hR))
+  refine walk_spec rp S _ (Lemma.Proofs.deref_val _) du hdu hR (hroots D hDm _ (List.mem_of_getElem? hR))
     (Encode.partsBelow_of_wf hwf) (prefixCount rp d) hd stackRoom tableRoom (hcount D hDm) (fun e n he hn => ⟨hpw D hDm e n he hn,
       fun j hj => ?_⟩) hB
   have hlt := hwf.1 e n hn j (partsOutside_sub n j hj)

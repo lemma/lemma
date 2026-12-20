@@ -43,7 +43,7 @@ theorem mo_linked_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep 
     · have hl2 : j < alloc.vec.Vec.len hs := by scalar_tac
       simp only [hl2, ↓reduceIte]
       have hel : hs.val[j.val]? = some hs.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [mvec_at j hel]
+      rw [Lemma.Link.vec_at j hel]
       simp only [bind_ok]
       have hyh : hs.val[j.val] ∈ hs.val := List.getElem_mem hlt
       generalize hyd : hs.val[j.val] = y at hyh hel ⊢
@@ -66,7 +66,7 @@ theorem mo_linked_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep 
         have := hsp.length_le
         simp at this
         omega
-      step with contains_spec (alloc.vec.Vec.deref s1) y as ⟨b, hb⟩
+      step with Lemma.Link.Tt_contains_slice (alloc.vec.Vec.deref s1) y as ⟨b, hb⟩
       have hb' : b = true ↔ y ∈ s1.val := by simpa [alloc.vec.Vec.deref] using hb
       by_cases hbt : b = true
       · simp only [hbt, ↓reduceIte, bind_ok]

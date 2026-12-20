@@ -1,5 +1,7 @@
 module
 public import Proofs.QuerySimStepBasic
+public import Proofs.Common
+public import Proofs.CommonRust
 
 /-! The strict rules of a place, followed from a source world into a target world: what a strict operator gives from related operands, and the
 operator functions under related values.
@@ -36,16 +38,6 @@ theorem forall₂_or {α β : Type} {P Q : α → β → Prop} :
       · exact Or.inr ⟨_, List.mem_cons_self, _, List.mem_cons_self, h⟩
     · exact Or.inr ⟨a, List.mem_cons_of_mem _ ha, b, List.mem_cons_of_mem _ hb, hq⟩
 
-theorem forall₂_of_getElem? {α β : Type} {R : α → β → Prop} :
-    ∀ {l : List α} {l' : List β}, l.length = l'.length →
-      (∀ (k : Nat) a b, l[k]? = some a → l'[k]? = some b → R a b) → List.Forall₂ R l l'
-  | [], [], _, _ => .nil
-  | [], _ :: _, hl, _ => by simp at hl
-  | _ :: _, [], hl, _ => by simp at hl
-  | a :: l, b :: l', hl, h =>
-    .cons (h 0 a b rfl rfl)
-      (forall₂_of_getElem? (by simpa using hl) (fun k x y hx hy => h (k + 1) x y hx hy))
-
 theorem gets_out {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps os) {p : Place}
     {o : Outcome} (hp : p ∈ ps) (hM : M p = some o) : o ∈ os := by
   induction h with
@@ -56,39 +48,6 @@ theorem gets_out {M : Memo} {ps : List Place} {os : List Outcome} (h : Gets M ps
       cases hM
       exact List.mem_cons_self
     · exact List.mem_cons_of_mem _ (ih hp)
-
-theorem gets_total (g : Place → Outcome) :
-    ∀ ps : List Place, Gets (fun r => some (g r)) ps (ps.map g)
-  | [] => .nil
-  | _ :: ps => .cons rfl (gets_total g ps)
-
-theorem mapM_value {os : List Outcome} :
-    ∀ {vs : List Value}, os.mapM Outcome.value? = some vs → os = vs.map Outcome.val := by
-  induction os with
-  | nil => intro vs h; simp at h; subst h; rfl
-  | cons x os ih =>
-    intro vs h
-    cases x with
-    | val v =>
-      cases hm : os.mapM Outcome.value? with
-      | none => simp [List.mapM_cons, Outcome.value?, hm] at h
-      | some ws =>
-        simp [List.mapM_cons, Outcome.value?, hm] at h
-        subst h
-        rw [ih hm]
-        rfl
-    | violation S hS => simp [List.mapM_cons, Outcome.value?] at h
-
-theorem all_val_mapM {os : List Outcome} (h : os.all Outcome.IsVal = true) :
-    ∃ vs, os.mapM Outcome.value? = some vs := by
-  induction os with
-  | nil => exact ⟨[], rfl⟩
-  | cons x os ih =>
-    simp only [List.all_cons, Bool.and_eq_true] at h
-    obtain ⟨vs, hvs⟩ := ih h.2
-    cases x with
-    | val v => exact ⟨v :: vs, by simp [List.mapM_cons, Outcome.value?, hvs]⟩
-    | violation _ _ => simp [Outcome.IsVal] at h
 
 /-! ## Strict operators -/
 
@@ -112,19 +71,19 @@ theorem strict_viol {w : World} {os os' : List Outcome} {f f' : List Value → O
     intro hall
     simp only [List.all_eq_true, not_forall] at hn
     obtain ⟨x, hx, hxv⟩ := hn
-    obtain ⟨x', hx', hj⟩ := forall₂_mem_left hr hx
+    obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hr hx
     have hxf : x.IsVal = false := by simpa using hxv
     have := isVal_of_orel (hj hxf)
     rw [List.all_eq_true.mp hall x' hx', hxf] at this
     cases this
   simp only [hn', ↓reduceIte, Bool.false_eq_true]
-  obtain ⟨o', ho'⟩ := combined_isSome' hn'
+  obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hn'
   refine ⟨o', ho', ?_⟩
-  obtain ⟨S, hS, rfl⟩ := combined_violation ho
-  obtain ⟨S', hS', rfl⟩ := combined_violation ho'
+  obtain ⟨S, hS, rfl⟩ := Lemma.Ir.FLogic.needed_cases ho
+  obtain ⟨S', hS', rfl⟩ := Lemma.Ir.FLogic.needed_cases ho'
   refine .violation fun hp => ?_
   obtain ⟨x, hx, hxp⟩ := (combined_hasPresent ho).mp hp
-  obtain ⟨x', hx', hj⟩ := forall₂_mem_left hr hx
+  obtain ⟨x', hx', hj⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hr hx
   exact (combined_hasPresent ho').mpr ⟨x', hx', (hj (hasPresent_isVal hxp)).hasPresent hxp⟩
 
 theorem forall₂_vals {w : World} :
@@ -165,21 +124,8 @@ theorem strict_present {os' : List Outcome} {f' : List Value → Option Outcome}
     cases this
   unfold strict
   simp only [hn, ↓reduceIte, Bool.false_eq_true]
-  obtain ⟨o', ho'⟩ := combined_isSome' hn
+  obtain ⟨o', ho'⟩ := Lemma.Ir.combined_isSome hn
   exact ⟨o', ho', (combined_hasPresent ho').mpr ⟨x', hx, hp⟩⟩
-
-/-- A strict operator that gives a value read values only. -/
-theorem strict_val {os : List Outcome} {f : List Value → Option Outcome} {v : Value}
-    (h : strict os f = some (.val v)) :
-    ∃ vs, os = vs.map Outcome.val ∧ f vs = some (.val v) := by
-  unfold strict at h
-  by_cases hv : os.all Outcome.IsVal = true
-  · obtain ⟨vs, hvs⟩ := all_val_mapM hv
-    simp only [hv, ↓reduceIte, hvs, Option.bind_some] at h
-    exact ⟨vs, mapM_value hvs, h⟩
-  · simp only [hv, ↓reduceIte, Bool.false_eq_true] at h
-    obtain ⟨S, hS, he⟩ := combined_violation h
-    cases he
 
 /-! ## Values that primitives read -/
 
@@ -220,22 +166,12 @@ theorem mapM_view_some :
         · rw [hv]; simp
         · exact mapM_view_some (by rw [hm]; rfl) x hx
 
-theorem apply_none {δ : Precision} {op : Op} {vs : List Value} (h : vs.mapM view = none) :
-    Op.apply δ op vs = none := by
-  unfold Op.apply
-  rw [h]
-  cases op <;> rfl
-
 theorem apply_views {δ : Precision} {op : Op} {vs : List Value} (h : Op.apply δ op vs ≠ none) :
     ∀ v ∈ vs, view v ≠ none := by
   apply mapM_view_some
   cases hm : vs.mapM view with
-  | none => exact absurd (apply_none hm) h
+  | none => exact absurd (Lemma.Link.F1.apply_none_of_view_none hm) h
   | some _ => rfl
-
-theorem cause_ne_present (op : Op) (vs : List Value) (c : Cause) :
-    c.requirement op vs ≠ .present := by
-  cases c <;> simp [Cause.requirement]
 
 theorem primOut_sim {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) {Φ Ψ : Frame} {op : Op}
     {vs vs' : List Value} {o : Outcome} (hr : List.Forall₂ (VRel w) vs vs')
@@ -257,7 +193,7 @@ theorem primOut_sim {w : World} {c c' : Ctx} (hδ : c.δ = c'.δ) {Φ Ψ : Frame
     | error cause =>
       simp only [Option.map_some, Option.some.injEq] at h ⊢
       subst h
-      exact ⟨_, rfl, .violation fun hp => absurd hp (raise_not_present (cause_ne_present _ _ _))⟩
+      exact ⟨_, rfl, .violation fun hp => absurd hp (raise_not_present (Lemma.Ir.Cause.requirement_ne_present _ _ _))⟩
 
 theorem opCmp_rel {w : World} {a a' b b' : Value} (ha : VRel w a a') (hb : VRel w b b') :
     opCmp a' b' = opCmp a b := by

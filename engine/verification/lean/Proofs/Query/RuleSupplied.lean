@@ -43,11 +43,6 @@ theorem raise_one {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap} (hE
       OutcomeRep ctx.program.exprs.nodes.val heap' o (c.raise Φ q) :=
   Lists.gvRaise_proof ctx heap c frame Φ r q ⟨hE.1, hE.2.1, hwf, hE.2.2.1, hE.2.2.2⟩ hΦ hq hqs hroom hsm
 
-theorem vpush_ok {α : Type} (v : alloc.vec.Vec α) (x : α) (h : v.val.length < Usize.max) :
-    ∃ w : alloc.vec.Vec α, alloc.vec.Vec.push v x = ok w ∧ w.val = v.val ++ [x] := by
-  obtain ⟨w, hw, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x h)
-  exact ⟨w, hw, hv⟩
-
 /-! ## `unbound_given` -/
 
 /-- `unbound_given` at a `given`: the type of its member, or none when an argument binds it. -/
@@ -179,7 +174,7 @@ theorem supplied_rows_spec (hwe : WfExprs nodes) (hw : WfHeap nodes heap) {dd1 :
   rintro ⟨i1, heap7⟩ ⟨hg7, hlist⟩
   dsimp only at hg7 hlist
   simp only [uncurry]
-  obtain ⟨out1, hpush, hout1⟩ := vpush_ok out (.Val i1) hlen
+  obtain ⟨out1, hpush, hout1⟩ := Lemma.Link.gv_push_ok out (.Val i1) hlen
   simp only [hpush, bind_ok, spec_ok]
   have hg : Grew nodes heap heap7 5 :=
     ((((hg3.trans hg4).trans hg5).trans hg6).trans hg7).mono (by omega)
@@ -213,7 +208,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {w : Late.World} (hE : R
       raise_one hE hw hsm (by omega) hpl.1 (r := .Shape ty) (q := .shape m.ty) hty
         (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens])
     simp only [hr, bind_ok, uncurry]
-    obtain ⟨out, hpush, hout⟩ := vpush_ok (alloc.vec.Vec.new eval.outcome.Outcome) o1
+    obtain ⟨out, hpush, hout⟩ := Lemma.Link.gv_push_ok (alloc.vec.Vec.new eval.outcome.Outcome) o1
       (by simp; scalar_tac)
     simp only [hpush, bind_ok]
     have hg1 : Grew ctx.program.exprs.nodes.val heap heap1 3 :=
@@ -274,7 +269,7 @@ theorem supplied_outcomes_spec {ctx : eval.context.Ctx} {w : Late.World} (hE : R
             have := congrArg UScalar.val h1; simpa using this
           obtain ⟨d0, hd0⟩ : ∃ d0, ds.val = [d0] := List.length_eq_one_iff.mp hl1
           have hidx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) ds 0#usize =
-              ok d0 := Lists.vec_index_ok _ _ _ (by rw [hd0]; rfl)
+              ok d0 := Lemma.Machine.scan_vec_index_ok _ _ _ (by rw [hd0]; rfl)
           simp only [h1, ↓reduceIte, hidx, bind_ok]
           have hids : ids ds = [d0.val] := by simp [ids, hd0]
           refine some_case d0 d0.val ⟨rfl, hsr.2.1 _ (by rw [hids]; simp)⟩ (Or.inl ?_)

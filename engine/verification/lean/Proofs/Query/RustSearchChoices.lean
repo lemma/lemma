@@ -1,6 +1,7 @@
 module
 public import Proofs.Query.RustSearchMemo
 import all Aeneas.Data.List.List
+public import Proofs.CommonRust
 
 /-! The choices of the search: `Choices::open` and `Choices::advance` of
 `engine/src/core/eval/query/astep.rs` as an odometer over frames.
@@ -59,11 +60,6 @@ theorem nextF_drop {fs : List Frame} {f : Frame} (h : ¬ f.t + 1 < f.ws.length) 
 /-- The number of witnesses of frames. -/
 def offs (fs : List Frame) : Nat := (fs.map (·.ws)).flatten.length
 
-theorem offs_append (fs gs : List Frame) : offs (fs ++ gs) = offs fs + offs gs := by
-  simp [offs]
-
-theorem offs_single (f : Frame) : offs [f] = f.ws.length := by simp [offs]
-
 /-- The Rust choices hold the frames: the places, the pool of the witnesses one frame after the
 other, and per frame the start and the end of its witnesses in the pool and the one taken. -/
 def ChoicesRep (c : eval.query.astep.Choices) (fs : List Frame) : Prop :=
@@ -84,20 +80,6 @@ its index in order. -/
 def MemoAt (m : eval.outcome.Memo) (fixed : List eval.outcome.Entry) (fs : List Frame) : Prop :=
   MemoOrd m ∧ (m.entries.val.map (·.place)).Nodup ∧
     ∃ es, m.entries.val = fixed ++ es ∧ List.Forall₂ Chosen fs es
-
-theorem forall₂_snoc_inv {α β : Type} {R : α → β → Prop} {l : List α} {a : α} {m : List β}
-    (h : List.Forall₂ R (l ++ [a]) m) : ∃ m1 b, m = m1 ++ [b] ∧ List.Forall₂ R l m1 ∧ R a b := by
-  induction l generalizing m with
-  | nil =>
-    cases h with
-    | cons hab hn =>
-      cases hn
-      exact ⟨[], _, rfl, .nil, hab⟩
-  | cons x l ih =>
-    cases h with
-    | cons hxy hr =>
-      obtain ⟨m1, b, rfl, h1, h2⟩ := ih hr
-      exact ⟨_ :: m1, b, rfl, .cons hxy h1, h2⟩
 
 theorem resize_eq_take {α : Type} (l : List α) (n : Nat) (a : α) (h : n ≤ l.length) :
     l.resize n a = l.take n := by
@@ -224,7 +206,7 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
         obtain ⟨fs1, f, rfl⟩ : ∃ fs1 f, gs = fs1 ++ [f] :=
           ⟨gs.dropLast, gs.getLast hemp, (List.dropLast_append_getLast hemp).symm⟩
         obtain ⟨hord, hnd, es, hes, hfa⟩ := hm
-        obtain ⟨es1, e, rfl, hfa1, he⟩ := forall₂_snoc_inv hfa
+        obtain ⟨es1, e, rfl, hfa1, he⟩ := Lemma.Machine.forall₂_snoc_inv hfa
         have hne : m.entries.val ≠ [] := by rw [hes]; simp
         obtain ⟨⟨e', m1⟩, hpop, hsplit, hord1, -⟩ :=
           spec_imp_exists (pop_spec m hord hne)

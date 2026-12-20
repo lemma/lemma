@@ -35,7 +35,7 @@ theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   unfold eval.steps_lists.step_top
-  step with two_ids_spec a b as ⟨v, hv⟩
+  step with Lemma.Link.s1_two_ids a b as ⟨v, hv⟩
   have hx : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val)
       ((alloc.vec.Vec.deref v).val.map (·.val)) [xa, xb] := by
     rw [deref_val, hv]; exact .cons ha (.cons hb .nil)
@@ -58,7 +58,7 @@ theorem step_top_char (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
   | Got os =>
     simp only [Std.bind_ok]
     obtain ⟨os', hos, hgets⟩ := hgot os hgr
-    have hP := pureEnv_self hE
+    have hP := pureEnv_self' hE
     obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
       (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
     rw [hsr]
@@ -117,7 +117,7 @@ theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
     ∃ e, eval.steps_lists.step_top ctx heap memo place a b = .fail e := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   unfold eval.steps_lists.step_top
-  obtain ⟨v, hvr, hv⟩ := spec_imp_exists (two_ids_spec a b)
+  obtain ⟨v, hvr, hv⟩ := spec_imp_exists (Lemma.Link.s1_two_ids a b)
   rw [hvr]
   simp only [Std.bind_ok]
   have hx : List.Forall₂ (ExprRep ctx.program.exprs.nodes.val)
@@ -136,7 +136,7 @@ theorem step_top_fail (hG : Helper.gather) {ctx : eval.context.Ctx} {heap : eval
   obtain ⟨os, hgr, hos⟩ := hcomp os' hgets
   rw [hgr]
   simp only [Std.bind_ok]
-  have hP := pureEnv_self hE
+  have hP := pureEnv_self' hE
   obtain ⟨sr, heapS, hsr, hgS, hspec⟩ := s1_spec_exists_pair
     (s1_strict hwf (s1_pure_room hP) (alloc.vec.Vec.deref os) (by rw [deref_val]; exact hos))
   rw [hsr]
@@ -217,7 +217,7 @@ theorem stepAt_top (hG : Helper.gather) : StepRefines.top := by
           obtain ⟨pre, post, h1, h2, h3⟩ := hn' πq hπq
           exfalso
           have : πq ∈ [(⟨Φ, xa⟩ : Place), ⟨Φ, xb⟩] := by rw [h1]; simp
-          exact gets_defd hgets πq this h2
+          exact Lemma.Ir.Gets.in_memo hgets πq this h2
     · rintro ⟨M', rs', o', hext, hstep⟩
       obtain ⟨⟨s0, h0⟩, hr0, hg, hcs, hpost⟩ := spec_imp_exists hch
       exact ⟨s0, h0, hr0⟩
@@ -233,15 +233,15 @@ theorem stepAt_top (hG : Helper.gather) : StepRefines.top := by
     · rintro ⟨rs, o, hstep⟩
       cases hstep with
       | top hgets' hstr =>
-        have := gets_det_ext (Memo.agree_self _) hgets hgets'
+        have := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets hgets'
         subst this
         rw [hnone] at hstr; cases hstr
     · rintro ⟨M', rs', o', hext, hstep⟩
       exfalso
       cases hstep with
       | top hgets' hstr =>
-        have h1 := gets_of_ext hext hgets' (gets_defd hgets)
-        have h2 := gets_det_ext (Memo.agree_self _) hgets h1
+        have h1 := lb_gets_of_ext hext hgets' (Lemma.Ir.Gets.in_memo hgets)
+        have h2 := Lemma.Ir.Gets.det (Lemma.Ir.Memo.Agree.refl' _) hgets h1
         subst h2
         rw [hnone] at hstr; cases hstr
 

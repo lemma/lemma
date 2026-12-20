@@ -14,11 +14,6 @@ namespace Lemma.Ir
 
 open Classical RankA RankFamD
 
-/-- A list operator is no place of a term. -/
-theorem not_term_of_bodyOp {c : Ctx} {Φ : Frame} {e l b : Expr} (hb : e.bodyOp? = some (l, b)) :
-    ¬ (⟨Φ, e⟩ : Place).Term c := by
-  cases e <;> simp_all [Expr.bodyOp?, Place.Term]
-
 /-- A part, in its frame, of a framed and ranked place is framed and ranked, when it is framed. -/
 theorem framedR_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
     {e p : Expr} (hF : FramedR c A ⟨Φ, e⟩) (hp : p ∈ e.framedParts) (hG : FramedG c A ⟨Φ, p⟩) :
@@ -37,7 +32,7 @@ theorem framedR_part {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ 
           subst hpf
           exact Ctx.tiedP_fallback hS hF.2.1
       · exact Ctx.tiedP_part hS hp hb hg hF.2.1
-    exact ⟨hG, hT, frameRk_tiedTy hF.2.2.2 p, hF.2.2.2⟩
+    exact ⟨hG, hT, Lemma.Ir.FrameRk.tiedTy hF.2.2.2 p, hF.2.2.2⟩
   · rw [hb] at hp
     simp only [List.mem_singleton] at hp
     subst hp
@@ -69,7 +64,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {e
     exact ⟨hpi, framedR_part hS hP.2 hp (hG.holds hA hpi)⟩
   · intro Φ e l b v ts t j he hP hb hl hv ht
     have hpi : PlacedIn c es ⟨Φ.extend e t (j + 1), b⟩ := .read hP.1 he (.element hb hl hv ht)
-    obtain ⟨S', hcl, -, -, hbody⟩ := iter_common hS hb (not_term_of_bodyOp hb) hP.2 hM hl hv
+    obtain ⟨S', hcl, -, -, hbody⟩ := iter_common hS hb (Lemma.Ir.Place.not_term_of_bodyOp hb) hP.2 hM hl hv
     obtain ⟨hp, -⟩ := hbody t (List.mem_of_getElem? ht) (j + 1)
     exact ⟨hpi, hG.holds hA hpi, hp.1, hp.2.1, S', hp.2.2, hcl⟩
   · intro i e hi hP r hr
@@ -129,7 +124,7 @@ theorem placedRank_ind {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {e
         j.sizeFrame.operators j.sizeFrame.owner (.sizeOf t.measure r.name) (.node 0 0 []) :=
       OccR.sizeOf hD ht hr
     exact ⟨hpi, hG.holds hA hpi, ⟨_, _, j.definition, _, _, _, rfl, hocc, ⟨rfl, rfl⟩⟩,
-      frameRk_tiedTy hR _, hR⟩
+      Lemma.Ir.FrameRk.tiedTy hR _, hR⟩
 
 /-- Every place of `PlacedIn` is framed and ranked, in an answer whose memo holds framed and ranked
 places with typed and ranked outcomes. -/

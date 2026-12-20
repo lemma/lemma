@@ -46,7 +46,7 @@ theorem ext_one_spec (a : Usize) :
       r.val.map (·.val) = [a.val] ⦄ := by
   have h := extend_usize_spec (alloc.vec.Vec.new Usize) (Array.make 1#usize [a] (by simp)).to_slice
     (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   simp only [lift, bind_ok]
   rw [hv, spec_ok]
   simp [hp]
@@ -58,7 +58,7 @@ theorem ext_two_spec (a b : Usize) :
       r.val.map (·.val) = [a.val, b.val] ⦄ := by
   have h := extend_usize_spec (alloc.vec.Vec.new Usize)
     (Array.make 2#usize [a, b] (by simp)).to_slice (by simp; scalar_tac)
-  obtain ⟨v, hv, hp⟩ := spec_ex h
+  obtain ⟨v, hv, hp⟩ := Lemma.Proofs.spec_imp_exists h
   simp only [lift, bind_ok]
   rw [hv, spec_ok]
   simp [hp]
@@ -124,7 +124,7 @@ theorem strict_parts_spec (n : ir.program.Node) (hroom : (strictIds n).length �
   case Lookup t ks =>
     have h1 := extend_usize_spec (alloc.vec.Vec.new Usize)
       (Array.make 1#usize [t] (by simp)).to_slice (by simp; scalar_tac)
-    obtain ⟨o, ho, hov⟩ := spec_ex h1
+    obtain ⟨o, ho, hov⟩ := Lemma.Proofs.spec_imp_exists h1
     simp only [lift, bind_ok]
     rw [ho, bind_ok]
     have hol : o.val = [t] := by simpa using hov

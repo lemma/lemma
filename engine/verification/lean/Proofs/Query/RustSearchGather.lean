@@ -48,7 +48,7 @@ theorem seenRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap
     (hx : HeapExtends heap heap') {v : List eval.outcome.Place} {t : eval.table.KeyTable}
     {ps : List Place} (h : SeenRep nodes heap v t ps) : SeenRep nodes heap' v t ps := by
   obtain ⟨h1, h2, h3, h4, h5⟩ := h
-  exact ⟨h1.imp fun _ _ hp => ⟨Lists.frameMono hx hp.1, hp.2⟩, h2, h3, h4, h5⟩
+  exact ⟨h1.imp fun _ _ hp => ⟨Lemma.Link.HeapSpec.heapExtends_frame hx hp.1, hp.2⟩, h2, h3, h4, h5⟩
 
 /-- The table of a vector of places has no more entries than places. -/
 theorem seenRep_entries {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -88,7 +88,7 @@ theorem seen_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   constructor
   · intro hin
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hin
-    obtain ⟨p', hp', hrep⟩ := Lists.forall₂_getElem?_right h1 hk
+    obtain ⟨p', hp', hrep⟩ := Lemma.Link.forall₂_getElem?' h1 hk
     obtain ⟨hf, he⟩ := Machine.placeRep_inj hn hw hrep hp
     have hkey : ∃ e ∈ t.entries.val, e.key = (p.frame, p.expr, 0#usize) := by
       have := h5 k p' hp'
@@ -108,8 +108,8 @@ theorem seen_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         obtain ⟨-, p', hp', hpf, hpe⟩ := h6 _ _ _ _ hk
         have hpp : p' = p := place_ext hpf hpe
         subst hpp
-        obtain ⟨π', hπ', hrep⟩ := Lists.forall₂_getElem?_left h1 hp'
-        exact absurd (placeRep_eq hrep hp ▸ List.mem_of_getElem? hπ') hnot
+        obtain ⟨π', hπ', hrep⟩ := Lemma.Ir.forall₂_getElem? h1 hp'
+        exact absurd (Lemma.Link.Lists.placeFun hrep hp ▸ List.mem_of_getElem? hπ') hnot
     have hadded : added = true := by
       rcases hins with ⟨ha, -, -⟩ | ⟨-, ⟨e, he', hek⟩, -⟩
       · exact ha
@@ -194,8 +194,8 @@ theorem seen_get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     obtain ⟨-, p', hp', hpf, hpe⟩ := h6 _ _ _ _ hk
     have hpp : p' = p := place_ext hpf hpe
     subst hpp
-    obtain ⟨π', hπ', hrep⟩ := Lists.forall₂_getElem?_left h1 hp'
-    have hππ : π' = π := placeRep_eq hrep hp
+    obtain ⟨π', hπ', hrep⟩ := Lemma.Ir.forall₂_getElem? h1 hp'
+    have hππ : π' = π := Lemma.Link.Lists.placeFun hrep hp
     subst hππ
     refine ⟨⟨fun h => absurd h (by simp), fun h => absurd (List.mem_of_getElem? hπ') h⟩, ?_⟩
     intro j hj
@@ -204,7 +204,7 @@ theorem seen_get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | none =>
     refine ⟨⟨fun _ hm => ?_, fun _ => rfl⟩, fun i hi => by cases hi⟩
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hm
-    obtain ⟨p', hp', hrep⟩ := Lists.forall₂_getElem?_right h1 hk
+    obtain ⟨p', hp', hrep⟩ := Lemma.Link.forall₂_getElem?' h1 hk
     obtain ⟨hf, he⟩ := Machine.placeRep_inj hn hw hrep hp
     have := h5 k p' hp'
     rw [hf, he, ← hr'] at this
@@ -226,7 +226,7 @@ theorem readReps_rep_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     exact ⟨⟨fun _ => hon.mp rfl, fun _ => trivial⟩, fun x hx => by cases hx⟩
   | some i =>
     have hi := hos i rfl
-    obtain ⟨r, hr, hrr⟩ := Lists.forall₂_getElem?_right h.2 hi
+    obtain ⟨r, hr, hrr⟩ := Lemma.Link.forall₂_getElem?' h.2 hi
     show (do
       let r ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.query.table.Rep)
         rr.reps i

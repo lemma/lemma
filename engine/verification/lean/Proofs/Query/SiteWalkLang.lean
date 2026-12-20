@@ -133,7 +133,7 @@ theorem ids_lt {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs) 
 theorem trie_ok {nodes : List ir.program.Node} {heap : eval.heap.Heap} (hw : WfHeap nodes heap)
     {b : eval.query.graph.GraphBuilder} {m : List (Usize × Usize)} {cnt : Nat}
     (hb : TrieRep heap b m cnt)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8 ∧ cnt ≤ Usize.max / 2) {W : Key → Prop}
+    (hroom : heap.cells.val.length ≤ heapRoom ∧ cnt ≤ Usize.max / 2) {W : Key → Prop}
     (hW : ∀ k, ¬ W k) :
     GraphTables b ∧ 0 < b.nodes.val ∧ b.nodes.val + b.edges.val.length + 2 ≤ Usize.max ∧
       (∀ x ∈ b.ends.items.val, x.val < b.nodes.val) ∧
@@ -334,7 +334,7 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     {m : List (Usize × Usize)} {cnt : Nat} (hb : TrieRep heap b m cnt)
     {targets : alloc.vec.Vec Bool} {T : Nat → Prop} (hT : TargetsRep c targets T)
     (ends : eval.query.graph.Ends)
-    (hroom : heap.cells.val.length ≤ Usize.max / 8 ∧ cnt ≤ Usize.max / 2) :
+    (hroom : heap.cells.val.length ≤ heapRoom ∧ cnt ≤ Usize.max / 2) :
     eval.query.graph.site_walk ctx b 0#usize targets ends ⦃ r => match r.1 with
       | .Ok _ => GraphTables r.2 ∧ 0 < r.2.nodes.val ∧
           r.2.nodes.val + r.2.edges.val.length + 2 ≤ Usize.max ∧
@@ -342,7 +342,7 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
           ∀ k, (builderGraph r.2).Spells k ↔ EndLang heap b m k ∨
             WalkSpells c T (endsSel c ends) k
       | .Err s => s = .Index ∧
-          Usize.max / 64 < walkSize ctx heap.cells.val.length cnt ⦄ := by
+          stepRoom < walkSize ctx heap.cells.val.length cnt ⦄ := by
   have hUm : Usize.max ≥ 2 ^ 31 := by scalar_tac
   have hp : ProgramRep ctx.program c.prog := hctx.1
   have hTb : TablesRep ctx.program ctx.annotations ctx.tables := hwc.2.2.2.2
@@ -538,18 +538,18 @@ theorem site_walk_lang {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from, walkSize] using (⟨hr3.1, by
               have := hr3.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
-              s3 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
+              s3 = .Index ∧ stepRoom < walkSize ctx heap.cells.val.length cnt)
       · simp only at hr2
         simpa [core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from, walkSize] using (⟨hr2.1, by
             have := hr2.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
-            s2 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
+            s2 = .Index ∧ stepRoom < walkSize ctx heap.cells.val.length cnt)
     · simp only at hr1
       simpa [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from, walkSize] using (⟨hr1.1, by
           have := hr1.2; simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at this; unfold walkSize; omega⟩ :
-          s1 = .Index ∧ Usize.max / 64 < walkSize ctx heap.cells.val.length cnt)
+          s1 = .Index ∧ stepRoom < walkSize ctx heap.cells.val.length cnt)
 
 end Lemma.Link.QueryGraph

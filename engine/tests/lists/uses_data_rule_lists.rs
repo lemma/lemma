@@ -990,21 +990,11 @@ rule selected_drink:
                         InputValue::Rows(vec![
                             data([
                                 ("drink", InputValue::Text("espresso".into())),
-                                (
-                                    "price",
-                                    InputValue::Decimal(
-                                        rust_decimal::Decimal::from_str_exact("2.50").unwrap()
-                                    )
-                                )
+                                ("price", InputValue::Decimal("2.50".parse().unwrap()))
                             ]),
                             data([
                                 ("drink", InputValue::Text("latte".into())),
-                                (
-                                    "price",
-                                    InputValue::Decimal(
-                                        rust_decimal::Decimal::from_str_exact("3.50").unwrap()
-                                    )
-                                )
+                                ("price", InputValue::Decimal("3.50".parse().unwrap()))
                             ]),
                         ]),
                     ),

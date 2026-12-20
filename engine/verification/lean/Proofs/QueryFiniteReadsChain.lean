@@ -136,7 +136,7 @@ theorem finB_chainC_finite (hR : RankedWorld w A) {π : Place} (hIH : finIH w A 
           List.mem_append_left _ (List.mem_append_right _ List.mem_cons_self)
         have hts : ts ∈ finBLists w A π ⟨i0.frame l, m.expr⟩ := ⟨hlow _ hP, _, hr _ hP _ hm, rfl⟩
         have hFo := finB_forceOut hF fun r' h' => hr r' (List.mem_append_right _ h')
-        rw [finB_forces_reads hF] at hr hlow ⊢
+        rw [Lemma.Ir.QuerySimStepList.forces_reads hF] at hr hlow ⊢
         refine Or.inr (Set.mem_biUnion (x := (i0, rs0)) ?_ (Set.mem_biUnion
           (x := ⟨i0.frame l, m.expr⟩) ⟨D, l, m, hD, hmm, rfl⟩ (Set.mem_biUnion (x := t)
             ⟨ts, hts, List.mem_of_getElem? ht⟩ ⟨hFo, Set.mem_singleton_iff.mpr rfl⟩)))

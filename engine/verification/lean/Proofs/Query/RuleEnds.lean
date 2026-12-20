@@ -22,15 +22,6 @@ open Lemma.Link.Lists
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize} {π : Place}
   {pi : eval.outcome.Place} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
 
-/-- `Rep::is_empty` decides `isEmptyB`. -/
-theorem rep_empty_spec {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes heap r A) :
-    eval.query.table.Rep.is_empty r ⦃ b => b = A.isEmptyB ⦄ := by
-  refine spec_mono (rep_is_empty_spec h) fun b hb => ?_
-  rw [Bool.eq_iff_iff, hb]
-  cases A with
-  | plain f q => cases f <;> simp [ARep.isEmptyB]
-  | _ => simp [ARep.isEmptyB]
-
 /-- The places of the pending elements of a list that the list operand of `π` may be are below it. -/
 theorem below_listed {w : Late.World} {A : Annotations} (H : Late.RankedWorld w A) {Φ : Frame} {x l : Expr}
     (hg : Late.GoodP w A ⟨Φ, x⟩) (hx : x.picksFrom? = some l) {v : Value} {ts : List Thunk}
@@ -59,7 +50,7 @@ theorem picked_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
   obtain ⟨Φ, x⟩ := π
   obtain ⟨n, hn, hpk⟩ := picks_from_spec hp.2
   unfold eval.query.world.World.picked_elements
-  rw [kind_eq', bind_ok]
+  rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   by_cases hc : w.cut
   · simp only [A.known.core.kind.mpr hc, decide_true, ↓reduceIte, spec_ok]
     refine ⟨trivial, A.ok (Added.none hel fun ρ => ?_)⟩
@@ -103,7 +94,7 @@ theorem picked_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
   | true =>
   obtain ⟨P, hP⟩ := hbt.mp rfl
   have htop : (R ⟨Φ, l⟩).rep.isTop = true := by rw [hP]; rfl
-  have hpres := (Record.isTop_iff hrec).mp htop
+  have hpres := (Lemma.Ir.AbsStep.rep_isTop hrec).mp htop
   have hnl : ¬ LeafW w ⟨Φ, x⟩ := by
     refine not_leaf_of ?_ ?_ <;> intros <;> rintro (rfl : x = _) <;>
       simp [Expr.picksFrom?] at hsome
@@ -145,7 +136,7 @@ theorem picked_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi
       have hti : ts[k.val]? = some lr.elems.items.val[k.val].val := by
         rw [← hts1, List.getElem?_map, List.getElem?_eq_getElem hlt']; rfl
       generalize lr.elems.items.val[k.val] = ti at hti ⊢
-      obtain ⟨τ, hτe, hτ⟩ := Lists.forall₂_getElem?_left htf hti
+      obtain ⟨τ, hτe, hτ⟩ := Lemma.Ir.forall₂_getElem? htf hti
       have hkel : k.val < (R ⟨Φ, l⟩).elems.length := by omega
       have hτe' : (R ⟨Φ, l⟩).elems[k.val] = τ := by
         rw [List.getElem?_eq_getElem hkel] at hτe; exact Option.some.inj hτe
@@ -248,7 +239,7 @@ theorem end_tail_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit 
           Late.ARec.Rep w ⟨Ψ', e'⟩ (R ⟨Ψ', e'⟩) := fun e' Ψ' h => by
         cases h; exact hrec.2.1
       have hel1 := hel.mono (heapExtends_refl heap) M.step.places
-      refine spec_bind (rep_empty_spec hrec.1.1) ?_
+      refine spec_bind (Lemma.Link.QuerySearch.rep_isEmptyB_spec hrec.1.1) ?_
       rintro b hb
       cases b with
       | true =>
@@ -433,7 +424,7 @@ theorem end_lists_spec (hS : Stage c w) {Φ : Frame} {x l : Expr}
         endOf first ts = some (.pending e Ψ) → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) ?_
       (hel.mono (heapExtends_refl _) M.step.places)) ?_
     · intro k i hi W2 heap2 ps2 n2 M2 K2 hfit2 el1 E1 F1 hel1
-      obtain ⟨v, hv, hvr⟩ := Lists.forall₂_getElem?_left hls hi
+      obtain ⟨v, hv, hvr⟩ := Lemma.Ir.forall₂_getElem? hls hi
       obtain ⟨hmv, ⟨ts, hts⟩, hn⟩ := (listsOf_rep hrec).mp (List.mem_of_getElem? hv)
       refine spec_mono (end_element_spec (A1.next M2 K2) (heapExtends_value M2.step.heap hvr) hts
         (fun e Ψ h => below_listed H A.good hx (fun _ hc => hn (hS.fam.changes _ hc)) hmv hts h) first hel1) fun r h => h.mono ?_

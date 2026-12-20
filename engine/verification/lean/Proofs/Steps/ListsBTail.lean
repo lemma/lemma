@@ -6,6 +6,7 @@ public import Proofs.Steps.ListsBReads
 public import Proofs.Steps.ListsBNodup
 public import Proofs.Steps.ListsElement
 public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.StepStrict
 
 /-! The rules `filter`, `sort`, `sum` and `product` read the list and the
 condition, key or body at each element (`step_elementwise`). The Lean rule of the four is the same
@@ -117,14 +118,6 @@ def ewTail (ctx : eval.context.Ctx) (heap2 : eval.heap.Heap) (place : eval.outco
 theorem lb_deref_ids (v : alloc.vec.Vec Usize) : (alloc.vec.Vec.deref v).val.map (·.val) = ids v := by
   simp [ids, deref_val]
 
-theorem lb_vals_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {vs : alloc.vec.Vec Usize} {xs : List Value}
-    (h : List.Forall₂ (ValueRep nodes heap) (ids vs) xs) :
-    ValuesRep nodes heap (alloc.vec.Vec.deref vs) xs := by
-  unfold ValuesRep
-  rw [lb_deref_ids]
-  exact h
-
 theorem lb_thunks_rep {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {ts : alloc.vec.Vec Usize} {ts' : List Thunk}
     (h : List.Forall₂ (ThunkRep nodes heap) (ids ts) ts') :
@@ -138,18 +131,18 @@ theorem ewTail_filter {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
     (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
-    (hlen : ts'.length ≤ (Usize.max / 64)) :
+    (hlen : ts'.length ≤ stepRoom) :
     ewTail ctx heap place eval.steps_lists.Kind.Filter ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
         OutcomeRep ctx.program.exprs.nodes.val heap3 o
           (.val (.list (keep ts' xs))) ∧ Grew ctx.program.exprs.nodes.val heap heap3 1 ⦄ := by
   unfold ewTail
   obtain ⟨kept, hk, hkr⟩ := pure_keep ctx heap c (alloc.vec.Vec.deref ts) (alloc.vec.Vec.deref vs)
-    ts' xs hP (lb_thunks_rep hts) (lb_vals_rep hvs)
+    ts' xs hP (lb_thunks_rep hts) (Lemma.Link.s1_vals_of hvs)
   dsimp only
   rw [hk]
   simp only [Std.bind_ok]
-  have hl30 : kept.val.length ≤ (Usize.max / 64) := by
+  have hl30 : kept.val.length ≤ stepRoom := by
     have h1 := hkr.length_eq
     simp only [ids, List.length_map] at h1
     have h2 : (keep ts' xs).length ≤ ts'.length := by
@@ -170,18 +163,18 @@ theorem ewTail_sort {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (reads1 : alloc.vec.Vec eval.outcome.Place) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids ts) ts')
     (hvs : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val heap) (ids vs) xs)
-    (hlen : ts'.length ≤ (Usize.max / 64)) (hK : ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K) :
+    (hlen : ts'.length ≤ stepRoom) (hK : ∃ K : Elem, K.Ordered ∧ ∀ x ∈ xs, x.OfElem K) :
     ewTail ctx heap place (eval.steps_lists.Kind.Sort desc) ts vs reads1 ⦃ r =>
       ∃ o heap3, r = (eval.outcome.Stepped.Done reads1 o, heap3) ∧
         OutcomeRep ctx.program.exprs.nodes.val heap3 o
           (.val (.list (sortThunks desc ts' xs))) ∧ Grew ctx.program.exprs.nodes.val heap heap3 1 ⦄ := by
   unfold ewTail
   obtain ⟨sorted, hk, hkr⟩ := pure_sortThunks ctx heap c desc (alloc.vec.Vec.deref ts)
-    (alloc.vec.Vec.deref vs) ts' xs hP (lb_thunks_rep hts) (lb_vals_rep hvs) hK
+    (alloc.vec.Vec.deref vs) ts' xs hP (lb_thunks_rep hts) (Lemma.Link.s1_vals_of hvs) hK
   dsimp only
   rw [hk]
   simp only [Std.bind_ok]
-  have hl30 : sorted.val.length ≤ (Usize.max / 64) := by
+  have hl30 : sorted.val.length ≤ stepRoom := by
     have h1 := hkr.length_eq
     simp only [ids, List.length_map] at h1
     have h2 := lb_sortThunks_length desc ts' xs
@@ -227,7 +220,7 @@ theorem ewTail_sum {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_sum_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ ty T
-      (alloc.vec.Vec.deref vs) xs hside fold_dimensions hΦ hT (lb_vals_rep hvs))
+      (alloc.vec.Vec.deref vs) xs hside fold_dimensions hΦ hT (Lemma.Link.s1_vals_of hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]
@@ -265,7 +258,7 @@ theorem ewTail_product {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   unfold ewTail
   obtain ⟨⟨out, heap3⟩, hr, hg, hrep⟩ := spec_imp_exists
     (lb_product_out_spec (lb_purePre hP) (fold_room hP) place.frame Φ
-      (alloc.vec.Vec.deref vs) xs T hside fold_dimensions hΦ (lb_vals_rep hvs))
+      (alloc.vec.Vec.deref vs) xs T hside fold_dimensions hΦ (Lemma.Link.s1_vals_of hvs))
   dsimp only
   rw [hr]
   simp only [Std.bind_ok]

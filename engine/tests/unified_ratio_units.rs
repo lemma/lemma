@@ -111,7 +111,7 @@ fn cross_type_add_result_carries_left_operand_type() {
 fn cross_type_compare_with_defaults() {
     let inputs = lemma_engine::data! {
         "margin_pct": InputValue::Percent(15.into()),
-        "insurance_pct": InputValue::Percent(rust_decimal::Decimal::new(15, 1))
+        "insurance_pct": InputValue::Percent(rust_decimal::Decimal::new(15, 1).into())
     };
     let response = document::load_ok(FINANCE_SPEC)
         .evaluate("finance", "2026", inputs)

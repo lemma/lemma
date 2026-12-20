@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.GivenAmountLoops
+public import Proofs.CommonRust
 
 /-! `narrow_dimension` of a dimension in `i128` whose exponents fit an `i64`. -/
 
@@ -11,87 +12,11 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem ga_cast_min : (IScalar.cast IScalarTy.I128 core.num.I64.MIN).val = -(2 ^ 63 : Int) := by
-  rw [IScalar.val_mod_pow_greater_numBits _ _ (by decide)]
-  unfold core.num.I64.MIN
-  rw [IScalar.ofInt_val_eq (by simp [IScalarTy.numBits, I64.rMin])]
-  simp [I64.rMin]
-
-theorem ga_cast_max : (IScalar.cast IScalarTy.I128 core.num.I64.MAX).val = (2 ^ 63 : Int) - 1 := by
-  rw [IScalar.val_mod_pow_greater_numBits _ _ (by decide)]
-  unfold core.num.I64.MAX
-  rw [IScalar.ofInt_val_eq (by simp [IScalarTy.numBits, I64.rMax])]
-  simp [I64.rMax]
-
-theorem ga_narrow_loop (d : Slice (Usize × I128)) (out : alloc.vec.Vec (Usize × I64)) (i : Usize)
-    (hfit : ∀ p ∈ d.val, -(2 ^ 63 : Int) ≤ p.2.val ∧ p.2.val < 2 ^ 63)
-    (hi : i.val ≤ d.val.length)
-    (ho : out.val.map (fun p => (p.1, p.2.val)) = (d.val.take i.val).map (fun p => (p.1, p.2.val))) :
-    eval.context.narrow_dimension_loop d out i ⦃ r =>
-      r.val.map (fun p => (p.1, p.2.val)) = d.val.map (fun p => (p.1, p.2.val)) ⦄ := by
-  unfold eval.context.narrow_dimension_loop eval.context.narrow_dimension_loop.body
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => d.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ d.val.length ∧
-      q.1.val.map (fun p => (p.1, p.2.val)) = (d.val.take q.2.val).map (fun p => (p.1, p.2.val)))
-  · rintro ⟨ou, j⟩ ⟨hj, hou⟩
-    simp only at hj hou ⊢
-    have hlen : d.val.length ≤ Usize.max := by
-      have := Slice.len_val d
-      scalar_tac
-    by_cases hlt : j.val < d.val.length
-    · have hcmp : j < Slice.len d := by
-        have := Slice.len_val d
-        scalar_tac
-      simp only [hcmp, ↓reduceIte]
-      have hx : d.val[j.val]? = some d.val[j.val] := List.getElem?_eq_getElem hlt
-      have hidx : Slice.index_usize d j = ok d.val[j.val] := by
-        simp [Slice.index_usize, hx]
-      rw [hidx]
-      simp only [bind_ok]
-      have hf := hfit _ (List.getElem_mem hlt)
-      generalize hxd : d.val[j.val] = xd at hf
-      obtain ⟨xa, xb⟩ := xd
-      have hf : -(2 ^ 63 : Int) ≤ xb.val ∧ xb.val < 2 ^ 63 := hf
-      simp only [lift, bind_ok]
-      have h1 : ¬ xb < IScalar.cast IScalarTy.I128 core.num.I64.MIN := by
-        rw [IScalar.lt_equiv, ga_cast_min]; omega
-      have h2 : ¬ xb > IScalar.cast IScalarTy.I128 core.num.I64.MAX := by
-        rw [gt_iff_lt, IScalar.lt_equiv, ga_cast_max]; omega
-      show (do
-        massert ¬xb < IScalar.cast IScalarTy.I128 core.num.I64.MIN
-        massert ¬xb > IScalar.cast IScalarTy.I128 core.num.I64.MAX
-        let out1 ← alloc.vec.Vec.push ou (xa, IScalar.cast IScalarTy.I64 xb)
-        let i7 ← j + 1#usize
-        ok (cont (out1, i7)) : Result (ControlFlow _ _)) ⦃ _ ⦄
-      simp only [massert, h1, h2, not_false_eq_true, ↓reduceIte, bind_ok]
-      have hc : (IScalar.cast IScalarTy.I64 xb).val = xb.val :=
-        IScalar.val_mod_pow_inBounds _ _ (by simpa [IScalarTy.numBits] using hf.1)
-          (by simpa [IScalarTy.numBits] using hf.2)
-      have hnl : ou.val.length < Usize.max := by
-        have := congrArg List.length hou
-        simp at this
-        omega
-      step as ⟨ou', hou'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by omega, ?_, by omega⟩
-      rw [hou', hj', ← List.take_append_getElem hlt, List.map_append, List.map_append, hou]
-      simp only [List.map_cons, List.map_nil, hc, List.append_cancel_left_eq, List.cons.injEq, and_true, Prod.mk.injEq]
-      exact ⟨(congrArg Prod.fst hxd).symm, congrArg (fun p : Usize × I128 => p.2.val) hxd.symm⟩
-    · have hcmp : ¬ (j < Slice.len d) := by
-        have := Slice.len_val d
-        scalar_tac
-      simp only [hcmp, ↓reduceIte, spec_ok]
-      have : j.val = d.val.length := by omega
-      rw [hou, this]
-      simp
-  · exact ⟨hi, ho⟩
-
 theorem ga_narrow (d : Slice (Usize × I128))
     (hfit : ∀ p ∈ d.val, -(2 ^ 63 : Int) ≤ p.2.val ∧ p.2.val < 2 ^ 63) :
     eval.context.narrow_dimension d ⦃ r =>
       r.val.map (fun p => (p.1, p.2.val)) = d.val.map (fun p => (p.1, p.2.val)) ⦄ :=
-  ga_narrow_loop d _ 0#usize hfit (by simp) (by simp [alloc.vec.Vec.new])
+  Lemma.Link.F1.narrow_loop_spec d _ 0#usize hfit (by simp) (by simp [alloc.vec.Vec.new])
 
 end Lemma.Link
 

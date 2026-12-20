@@ -1,6 +1,14 @@
 module
 public import Proofs.Steps.GivenAmountNarrow
-public import Proofs.F1.Kit
+public import Proofs.Steps.PureGets
+public import Proofs.Steps.PureHas
+public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.PureReads
+public import Proofs.ReadsSupExists
+public import Proofs.CommonRust
+public import Proofs.Steps.ListsMemo
+public import Proofs.Steps.StepStrict
+public import Proofs.Common
 
 /-! What the proof of `reads_amount` fixes and keeps (the data of the call, the
 hypotheses about the functions it calls), the reading of one factor (`ReadW`), the invariant of the
@@ -84,9 +92,9 @@ structure AmOk (A : AmIn) : Prop where
   hNamed : A.M'.Named
   hNamedV : (ReqVal.amount A.nq A.fl).Named
   hK : KnownRep A.nodes A.heap0 A.c A.M True A.known (.amount A.nq A.fl)
-  hRaw : List.Forall₂ (AmKnown A) A.ks A.ns ∧ A.ns.sum ≤ Usize.max / 16
+  hRaw : List.Forall₂ (AmKnown A) A.ks A.ns ∧ A.ns.sum ≤ pathsRoom
   room : ReadRoom A.heap0 (16 + 4 * A.fl.length)
-  hlen : A.fl.length ≤ Usize.max / 64
+  hlen : A.fl.length ≤ stepRoom
   hcs : CellsSmall A.heap0
 
 /-- What the proof takes from the functions that `reads_amount` calls. -/
@@ -106,12 +114,6 @@ theorem AmIn.cost_eq (A : AmIn) : A.cost = 16 + A.fsum := by
 
 theorem AmIn.growth_succ (A : AmIn) (i : Nat) : A.growth (i + 1) = A.growth i + 3 := by
   simp only [AmIn.growth]
-  omega
-
-theorem AmIn.growth_zero (A : AmIn) : A.growth 0 = 0 := by simp [AmIn.growth]
-
-theorem AmIn.length_le_fsum (A : AmIn) : A.fl.length ≤ A.fsum := by
-  simp only [AmIn.fsum]
   omega
 
 /-- The cells of the factors and one more for each are within the cells of the factors. -/
@@ -142,18 +144,6 @@ def ReadW (c : Ctx) (M : Memo) (w : Outcome) (q : Key) (o : Outcome) (rs : List 
   ((c.PathMade q ∨ c.PathPending q) ∧ PathRead c M q o rs) ∨
     (¬ (c.PathMade q ∨ c.PathPending q) ∧ o = w ∧ rs = [])
 
-theorem ReadW.in_memo {c : Ctx} {M : Memo} {w : Outcome} {q : Key} {o : Outcome}
-    {rs : List Place} (h : ReadW c M w q o rs) : ∀ r ∈ rs, M r ≠ none := by
-  rcases h with ⟨_, h⟩ | ⟨_, _, rfl⟩
-  · exact h.in_memo
-  · simp
-
-theorem ReadW.length_le {c : Ctx} {M : Memo} {w : Outcome} {q : Key} {o : Outcome}
-    {rs : List Place} (h : ReadW c M w q o rs) : rs.length ≤ q.length := by
-  rcases h with ⟨_, h⟩ | ⟨_, _, rfl⟩
-  · exact h.length_le
-  · simp
-
 theorem PathsReadW.snoc {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
     {rr : List Place} (h : PathsReadW c M w ks os rr) {q : Key} {o : Outcome} {r : List Place}
     (hr : ReadW c M w q o r) : PathsReadW c M w (ks ++ [q]) (os ++ [o]) (rr ++ r) := by
@@ -169,26 +159,11 @@ theorem PathsReadW.cons_inv {c : Ctx} {M : Memo} {w : Outcome} {q : Key} {rest :
   | read hok h hr => exact ⟨_, _, _, _, rfl, rfl, Or.inl ⟨hok, h⟩, hr⟩
   | wrong hw hr => exact ⟨_, _, _, _, rfl, by simp, Or.inr ⟨hw, rfl, rfl⟩, hr⟩
 
-theorem PathsReadW.reads_le {c : Ctx} {M : Memo} {w : Outcome} {ks : List Key} {os : List Outcome}
-    {rr : List Place} (h : PathsReadW c M w ks os rr) : rr.length ≤ (ks.map List.length).sum := by
-  induction h with
-  | nil => simp
-  | read hok h hr ih =>
-    have := h.length_le
-    simp; omega
-  | wrong hw hr ih => simp; omega
-
 end Lemma.Ir
 
 namespace Lemma.Link
 
 open Lemma.Ir
-
-theorem ga_sizePlaces_length (names : List (Nat × Nat)) (os : List Outcome) :
-    (sizePlaces names os).length ≤ names.length := by
-  unfold sizePlaces
-  calc _ ≤ (names.zip os).length := List.length_filterMap_le _ _
-    _ ≤ names.length := by simp
 
 theorem ga_f2_get {α β : Type} {R : α → β → Prop} {a : List α} {b : List β}
     (h : List.Forall₂ R a b) {i : Nat} (hi : i < a.length) :

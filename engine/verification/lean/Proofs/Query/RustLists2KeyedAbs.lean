@@ -203,7 +203,7 @@ theorem keyed_runs (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧ b =
   | step hs =>
     rcases (keyed_step_iff hx).mp hs with ⟨v, ts, rk, os, h1, h2, h3, h4, rfl⟩ | ⟨h1, h2, rfl⟩
     · exact Or.inl ⟨v, ts, rk, os, hV _ List.mem_cons_self _ h1, h2,
-        keysW_of_keys h3 (Decide.valid_sub hV fun r h => List.mem_cons_of_mem _ h), h4, rfl⟩
+        keysW_of_keys h3 (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun r h => List.mem_cons_of_mem _ h), h4, rfl⟩
     · exact Or.inr ⟨hV _ List.mem_cons_self _ h1, h2, rfl⟩
   | keys hx' hl hv hK ho =>
     obtain ⟨rfl, rfl⟩ := key _ _ hx'
@@ -334,7 +334,7 @@ structure KeyedFix (w : Late.World) (A : Annotations) (gv : List Place) (R : Pla
   places : ∀ v ts, Late.MayOut w ρl (.val v) → v.asList? = some ts →
     ∀ r ∈ listReads w.ctx.prog (repOf R) ts, ∃ e ∈ F, e.place = r
   room : ∀ v ts, Late.MayOut w ρl (.val v) → v.asList? = some ts →
-    ts.length + (listReads w.ctx.prog (repOf R) ts).length ≤ Usize.max / 8
+    ts.length + (listReads w.ctx.prog (repOf R) ts).length ≤ heapRoom
 
 theorem le_flatMap_length {α β : Type} (f : α → List β) {l : List α} {a : α} (h : a ∈ l) :
     (f a).length ≤ (l.flatMap f).length := by
@@ -417,7 +417,7 @@ theorem keysW_mcov {M : Memo} : ∀ {ts : List Thunk} {rk : List Place} {os : Li
     obtain ⟨oks', hG⟩ := gets_exists (M := M) (ps := ps) fun p h =>
       (hM p (by simp [h])).imp fun y hy => hy.1
     have hck : List.Forall₂ WCov oks oks' := by
-      refine f2_of_idx (by rw [hl, Lemma.Ir.ListKeysProof.gets_length hG]) fun n o o' h1 h2 => ?_
+      refine Lemma.Ir.QuerySimStepList.forall₂_of_idx (by rw [hl, Lemma.Ir.Gets.length_eq hG]) fun n o o' h1 h2 => ?_
       have hn : n < ps.length := hl ▸ (List.getElem?_eq_some_iff.mp h1).1
       have hp' := List.getElem?_eq_getElem hn
       obtain ⟨y, hy, hcy⟩ := hM ps[n] (by simp [List.getElem_mem hn])
@@ -502,7 +502,7 @@ theorem fixed_keys {M : Memo} (hM : ExtOf F M) : ∀ {ts : List Thunk} {rk : Lis
         rw [hp] at hp'
         cases hp'
         exact hall
-    have hrt := forces_reads hf
+    have hrt := Lemma.Ir.QuerySimStepList.forces_reads hf
     subst hrt
     have hvk : valKeys w.ctx.prog (repOf R) (.inst j) = ps := by
       have hu := (mem_elemVals hEx hl.1).mpr hj
@@ -519,7 +519,7 @@ theorem fixed_keys {M : Memo} (hM : ExtOf F M) : ∀ {ts : List Thunk} {rk : Lis
         · exact Or.inl (List.mem_append_left _ hr')
         · exact Or.inl ((elemReads_iff hEx hl).mpr (Or.inr ⟨j, ps, hj, hp, hall, hr'⟩))
       · exact Or.inr (h1 r hr')
-    · have := Lemma.Ir.ListKeysProof.gets_length hk
+    · have := Lemma.Ir.Gets.length_eq hk
       simp only [List.length_cons, List.length_append, listReads, List.flatMap_cons] at h2 ⊢
       omega
   | t :: ts, _, _, .none hf hn hr, hlk, hin => by
@@ -528,7 +528,7 @@ theorem fixed_keys {M : Memo} (hM : ExtOf F M) : ∀ {ts : List Thunk} {rk : Lis
       intro r; simp [listReads]
     obtain ⟨h1, h2⟩ := fixed_keys hM hr (fun t' ht' => hlk t' (List.mem_cons_of_mem _ ht'))
       fun r hr' => hin r ((hcons r).mpr (Or.inr hr'))
-    have hrt := forces_reads hf
+    have hrt := Lemma.Ir.QuerySimStepList.forces_reads hf
     subst hrt
     refine ⟨fun r hr' => (hcons r).mpr ?_, ?_⟩
     · rcases List.mem_append.mp hr' with hr' | hr'
@@ -568,7 +568,7 @@ theorem keyed_wit_reads (hx : (x = .unique l ∧ b = false) ∨ (x = .index l �
 theorem keyed_room {M : Memo} (hM : ExtOf F M)
     (hW : ∀ y, M ⟨Φ, l⟩ = some y → y ∈ witnesses w.ctx ⟨Φ, l⟩ (R ⟨Φ, l⟩).rep .pass) {v : Value}
     {ts : List Thunk} {rk : List Place} {os : List Outcome} (h1 : M ⟨Φ, l⟩ = some (.val v))
-    (h2 : v.asList? = some ts) (h3 : Keys w.ctx M ts rk os) : os.length ≤ Usize.max / 8 := by
+    (h2 : v.asList? = some ts) (h3 : Keys w.ctx M ts rk os) : os.length ≤ heapRoom := by
   have hv := fixed_list hEx K (hW _ h1)
   exact (fixed_keys F0 hEx hgd K hM h3 (K.looked v ts hv h2) (K.places v ts hv h2)).2.trans
     (K.room v ts hv h2)
@@ -590,10 +590,10 @@ theorem keyed_wit_real (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧
     have hl := fixed_list hEx K (hW _ List.mem_cons_self _ h1)
     cases pinned F0 (hgd _ K.listIn) K.list hl hvm
     obtain ⟨os', h3', hco⟩ := keys_mcov hC h3 fun r h => List.mem_cons_of_mem _ h
-    have hKW := keysW_of_keys h3' (Decide.valid_sub hV fun r h => List.mem_cons_of_mem _ h)
+    have hKW := keysW_of_keys h3' (Lemma.Ir.QueryDepthW.Family.valid_sub hV fun r h => List.mem_cons_of_mem _ h)
     have hnp : ∀ y ∈ os', ¬ y.HasPresent := by
       intro y hy hp
-      obtain ⟨t, ht, r, hr, hry⟩ := keysW_mem_noValue hKW y hy (present_noValue hp)
+      obtain ⟨t, ht, r, hr, hry⟩ := keysW_mem_noValue hKW y hy (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)
       have hlk := K.looked v ts hl h2
       obtain ⟨e, he, rfl⟩ := K.places v ts hl h2 r
         (mem_listReads.mpr ⟨t, ht, (elemReads_iff hEx (hlk t ht).1).mpr hr⟩)
@@ -654,9 +654,9 @@ theorem keyed_real_wit (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧
       exact ⟨u, hu, hc⟩
     have hnp : ∀ u ∈ os', ¬ u.HasPresent := by
       intro u hu hp
-      obtain ⟨r, hr, hru⟩ := keys_mem_noValue h3' u hu (present_noValue hp)
+      obtain ⟨r, hr, hru⟩ := keys_mem_noValue h3' u hu (Lemma.Ir.QuerySimStepBasic.hasPresent_noValue hp)
       obtain ⟨e, he, rfl⟩ := hrk r hr
-      obtain ⟨p, hp'⟩ := Lemma.Ir.QueryDepthW.TS.witness_top_of_present
+      obtain ⟨p, hp'⟩ := Lemma.Ir.AbsStep.witness_present_top
         (hzr rk hrk _ (List.mem_cons_of_mem _ hr) u hru) hp
       exact K.absent e he ((hEx _ (K.given e he)).top.mp ⟨p, hp'⟩)
     obtain ⟨o', ho', hoo⟩ := strict_cov_np hco hnp h4
@@ -664,7 +664,7 @@ theorem keyed_real_wit (hx : (x = .unique l ∧ b = false) ∨ (x = .index l ∧
       cases hzc _ h1 with
       | same => rfl
       | present _ hp =>
-        obtain ⟨p, hp'⟩ := Lemma.Ir.QueryDepthW.TS.witness_top_of_present hzw hp
+        obtain ⟨p, hp'⟩ := Lemma.Ir.AbsStep.witness_present_top hzw hp
         exact absurd ((hEx _ K.listIn).top.mp ⟨p, hp'⟩) K.list
       | final hn => exact absurd rfl (hn v)
     subst hzv

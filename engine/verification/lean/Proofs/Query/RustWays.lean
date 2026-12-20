@@ -1,5 +1,6 @@
 module
 public import Proofs.Query.RustIdSet
+public import Proofs.CommonRust
 
 /-! The ways of `engine/src/core/eval/query/ways.rs` (`Ways`): a way reads its own places and those of
 the ways before it (`WayReads`), and the ways before a way are older ways (`WaysWf`). `Ways::new`
@@ -13,11 +14,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.QueryWays
 
 open Lemma.Link Lemma.Link.QueryTable Lemma.Ir
-
-theorem pre_get {α : Type} {l l' : List α} (h : l <+: l') {k : Nat} {x : α}
-    (hk : l[k]? = some x) : l'[k]? = some x := by
-  obtain ⟨t, rfl⟩ := h
-  rw [List.getElem?_append_left (List.getElem?_eq_some_iff.mp hk).1, hk]
 
 theorem pre_get_lt {α : Type} {l l' : List α} (h : l <+: l') {k : Nat} (hk : k < l.length)
     {x : α} (hk' : l'[k]? = some x) : l[k]? = some x := by

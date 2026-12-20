@@ -36,9 +36,9 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
   have hplen : parts.val.length ≤ L.t.size := by
     have h1 := hparts.length_eq
     obtain ⟨hf, -⟩ := hit.2.2.2.2.2
-    obtain ⟨htl, -⟩ := rkB_fits_parts hf
+    obtain ⟨htl, -⟩ := Lemma.Ir.fits_parts hf
     have h2 := rk_parts_size_le L.t
-    have h3 := rk_length_le_sum L.t.parts (fun u _ => rk_ann_size_pos u)
+    have h3 := rk_length_le_sum L.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     omega
   have hcap : stack.val.length + parts.val.length ≤ Usize.max := by omega
   have hE := hit.1
@@ -134,16 +134,16 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
     plan.ranking.check rp ra item stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
   have hbig := rk_nameLimit_lt hin
   unfold plan.ranking.check
-  obtain ⟨node, hn⟩ := rkB_exprrep_node hit.1
+  obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hit.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx item.expr hn]
   simp only [bind_ok]
   have hPR := ExprRep.parts_rep hit.1 hn
   obtain ⟨hf, hsz⟩ := hit.2.2.2.2.2
   have hpl : (nodeParts node).length < nameLimit := by
     rw [hPR.length_eq]
-    obtain ⟨htl, -⟩ := rkB_fits_parts hf
+    obtain ⟨htl, -⟩ := Lemma.Ir.fits_parts hf
     have h2 := rk_parts_size_le L.t
-    have h3 := rk_length_le_sum L.t.parts (fun u _ => rk_ann_size_pos u)
+    have h3 := rk_length_le_sum L.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     omega
   obtain ⟨v, hv, hids⟩ := node_parts_ids node (by omega)
   rw [hv]
@@ -159,9 +159,9 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
     exact hwfn item.expr.val node hn y.val (by rw [← hids]; exact List.mem_map_of_mem hy)
   have hplen : v.val.length ≤ L.t.size := by
     have h1 := hparts.length_eq
-    obtain ⟨htl, -⟩ := rkB_fits_parts hf
+    obtain ⟨htl, -⟩ := Lemma.Ir.fits_parts hf
     have h2 := rk_parts_size_le L.t
-    have h3 := rk_length_le_sum L.t.parts (fun u _ => rk_ann_size_pos u)
+    have h3 := rk_length_le_sum L.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     omega
   obtain ⟨b, hb, hbiff⟩ := rk_plain_spec hit.1 hn
   rw [hb]
@@ -173,7 +173,7 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
     step with hpush as ⟨r, hr1, hr2⟩
     refine rk_step_core hit True v.val v.property hparts hlt ⟨?_, ?_⟩ ?_
     · rw [hr1]; simp [hparts.length_eq]
-    · simpa [scopeA_deref_val] using hr2
+    · simpa [Lemma.Proofs.deref_val] using hr2
     · have := (rkP_plain_iff (P := P) (A := A) (Γ := L.Γ) (ops := L.ops) (e := L.e) (a := L.a)
         (hbiff.mp hp))
       rw [this]
@@ -195,7 +195,7 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
         | none => rfl
         | some q => rw [hbo] at hm; exact absurd hm (by simp)
       exact rk_check_other hL hTy hin hAll hit node hn (alloc.vec.Vec.deref v)
-        (by simpa [scopeA_deref_val] using hparts) (by simpa [scopeA_deref_val, ids] using hids)
+        (by simpa [Lemma.Proofs.deref_val] using hparts) (by simpa [Lemma.Proofs.deref_val, ids] using hids)
         hplain hbody stack hS (by omega)
     | some q =>
       obtain ⟨a, b1⟩ := q
@@ -210,13 +210,13 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
           exact ⟨x, y, rfl, hm.1, hm.2.1, hm.2.2⟩
       have hlt1 : a.val < item.expr.val := hwfn _ node hn a.val (by rw [hnp]; simp)
       have hlt2 : b1.val < item.expr.val := hwfn _ node hn b1.val (by rw [hnp]; simp)
-      have hep := rkB_parts_of_bodyOp hbo
+      have hep := Lemma.Ir.Expr.parts_of_bodyOp hbo
       obtain ⟨t0, t1, htp, -⟩ := rk_two_fits hit hep
       have hsz3 := rk_parts_size_le L.t
       rw [htp] at hsz3
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at hsz3
-      have hp0 := rk_ann_size_pos t0
-      have hp1 := rk_ann_size_pos t1
+      have hp0 := Lemma.Ir.Typing.Ann.size_pos t0
+      have hp1 := Lemma.Ir.Typing.Ann.size_pos t1
       exact rk_check_body hL hin hit a b1 x y hbo hxa hyb hlt1 hlt2 stack hS (by omega) (by omega)
 
 end Lemma.Link

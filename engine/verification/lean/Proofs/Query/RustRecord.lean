@@ -22,12 +22,6 @@ own reads and its ways), so their number is that of the Rust (`recSize`). -/
 def ARec.size (a : ARec) : Nat :=
   a.rep.size + a.elems.length + a.families.length
 
-/-- The join of two records of the Lean: the join of the reps, the lists of both, either global.
-`Record::join`. -/
-def ARec.join (eqv : Value → Value → Bool) (a b : ARec) : ARec :=
-  ⟨ARep.join eqv a.rep b.rep, a.elems ++ b.elems, a.families ++ b.families, a.reads ++ b.reads,
-    a.global || b.global⟩
-
 theorem ARep.Same.refl : ∀ r : ARep, ARep.Same r r
   | .top p => AParts.Same.refl p
   | .single _ => rfl
@@ -349,19 +343,9 @@ theorem rep_same_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-! ## Records -/
 
-theorem idUnion_length_le (xs ys : List Nat) : (idUnion xs ys).length ≤ xs.length + ys.length := by
-  unfold idUnion
-  rw [List.length_append]
-  have := List.length_filter_le (fun y => decide (y ∉ xs)) ys
-  omega
-
 /-- The number of ids of a record of the Rust that stands for `A`: the room its sets need. -/
 def recSize (r : eval.query.table.Record) (A : ARec) : Nat :=
   A.size + r.reads.items.val.length + r.ways.items.val.length
-
-/-- The places that the own reads `rs` and the ways `ys` of a record stand for. -/
-def ReadsOf (ps : List Place) (ws : eval.query.ways.Ways) (rs ys : List Nat) (π : Place) : Prop :=
-  ∃ i, ps[i]? = some π ∧ (i ∈ rs ∨ ∃ k ∈ ys, WayReads ws k i)
 
 /-- `Record::empty`: no outcome, element or read. -/
 theorem record_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ps : List Place)
@@ -402,86 +386,6 @@ theorem record_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
   refine ⟨⟨har, ⟨ts, hbr, htf⟩, ⟨fs, hcr, hff⟩, ⟨rs, ys, hdr, her, hlt, hR⟩, hg⟩, ?_, ?_⟩
   · rw [← e3, ← hdr.1]; simp
   · rw [her.1, hys.1]
-
-/-- `Record::join`: the join of the records of the Lean (`ARec.join`), up to the members of the
-lists. -/
-theorem record_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps : List Place}
-    {ws : eval.query.ways.Ways} (eqv : Value → Value → Bool)
-    (heqv : ∀ (i j : Usize) (x y : Value), ValueRep nodes heap i.val x → ValueRep nodes heap j.val y →
-      (eqv x y = true ↔ i = j))
-    {a b : eval.query.table.Record} {A B : ARec} (ha : RecordRep nodes heap ps ws a A)
-    (hb : RecordRep nodes heap ps ws b B) (hroom : recSize a A + recSize b B + 2 ≤ Usize.max) :
-    eval.query.table.Record.join a b ⦃ r => ∃ C, RecordRep nodes heap ps ws r C ∧
-      ARec.Same C (ARec.join eqv A B) ∧
-      r.reads.items.val.length ≤ a.reads.items.val.length + b.reads.items.val.length ∧
-      r.ways.items.val.length ≤ a.ways.items.val.length + b.ways.items.val.length ⦄ := by
-  obtain ⟨harep, ⟨ts, hts, htf⟩, ⟨fs, hfs, hff⟩, ⟨rs, ys, hrs, hys, hlt, hR⟩, hag⟩ := ha
-  obtain ⟨hbrep, ⟨ts', hts', htf'⟩, ⟨fs', hfs', hff'⟩, ⟨rs', ys', hrs', hys', hlt', hR'⟩, hbg⟩ := hb
-  have e1 := htf.length_eq
-  have e2 := hff.length_eq
-  have e1' := htf'.length_eq
-  have e2' := hff'.length_eq
-  have e3 : rs.length = a.reads.items.val.length := by rw [← hrs.1]; simp
-  have e4 : ys.length = a.ways.items.val.length := by rw [← hys.1]; simp
-  have e3' : rs'.length = b.reads.items.val.length := by rw [← hrs'.1]; simp
-  have e4' : ys'.length = b.ways.items.val.length := by rw [← hys'.1]; simp
-  unfold recSize ARec.size at hroom
-  unfold eval.query.table.Record.join
-  obtain ⟨r0, hr0, C, hC, hCs⟩ := spec_imp_exists (rep_join_spec eqv heqv harep hbrep (by omega))
-  rw [hr0, bind_ok]
-  obtain ⟨s1, hs1, hs1r⟩ := spec_imp_exists (idSet_union_spec hts hts' (by omega))
-  rw [hs1, bind_ok]
-  obtain ⟨s2, hs2, hs2r⟩ := spec_imp_exists (idSet_union_spec hfs hfs' (by omega))
-  rw [hs2, bind_ok]
-  obtain ⟨s3, hs3, hs3r⟩ := spec_imp_exists (idSet_union_spec hrs hrs' (by omega))
-  rw [hs3, bind_ok]
-  obtain ⟨s4, hs4, hs4r⟩ := spec_imp_exists (idSet_union_spec hys hys' (by omega))
-  rw [hs4, bind_ok]
-  obtain ⟨T, hT, hTm⟩ := forall₂_idUnion thunkRep_fun' htf htf'
-  obtain ⟨F, hF, hFm⟩ := forall₂_idUnion placeAt_fun hff hff'
-  have hl3 : s3.items.val.length ≤ a.reads.items.val.length + b.reads.items.val.length := by
-    have h := idUnion_length_le rs rs'
-    have : s3.items.val.length = (idUnion rs rs').length := by rw [← hs3r.1]; simp
-    omega
-  have hl4 : s4.items.val.length ≤ a.ways.items.val.length + b.ways.items.val.length := by
-    have h := idUnion_length_le ys ys'
-    have : s4.items.val.length = (idUnion ys ys').length := by rw [← hs4r.1]; simp
-    omega
-  have hreads : ∀ π, π ∈ A.reads ++ B.reads ↔ ReadsOf ps ws (idUnion rs rs') (idUnion ys ys') π := by
-    intro π
-    rw [List.mem_append, hR π, hR' π]
-    simp only [ReadsOf, mem_idUnion]
-    constructor
-    · rintro (⟨i, hi, h | ⟨k, hk, hw⟩⟩ | ⟨i, hi, h | ⟨k, hk, hw⟩⟩)
-      · exact ⟨i, hi, .inl (.inl h)⟩
-      · exact ⟨i, hi, .inr ⟨k, .inl hk, hw⟩⟩
-      · exact ⟨i, hi, .inl (.inr h)⟩
-      · exact ⟨i, hi, .inr ⟨k, .inr hk, hw⟩⟩
-    · rintro ⟨i, hi, (h | h) | ⟨k, hk | hk, hw⟩⟩
-      · exact .inl ⟨i, hi, .inl h⟩
-      · exact .inr ⟨i, hi, .inl h⟩
-      · exact .inl ⟨i, hi, .inr ⟨k, hk, hw⟩⟩
-      · exact .inr ⟨i, hi, .inr ⟨k, hk, hw⟩⟩
-  have hrec : ∀ g : Bool, g = (A.global || B.global) →
-      RecordRep nodes heap ps ws ⟨r0, s1, s2, s3, s4, g⟩ ⟨C, T, F, A.reads ++ B.reads, g⟩ ∧
-        ARec.Same ⟨C, T, F, A.reads ++ B.reads, g⟩ (ARec.join eqv A B) := by
-    intro g hg
-    refine ⟨⟨hC, ⟨_, hs1r, hT⟩, ⟨_, hs2r, hF⟩, ⟨_, _, hs3r, hs4r, ?_, hreads⟩, rfl⟩, hCs, ?_, ?_,
-      fun _ => Iff.rfl, hg⟩
-    · intro i hi
-      rcases (mem_idUnion.mp hi) with h | h
-      · exact hlt i h
-      · exact hlt' i h
-    · simpa [ARec.join] using hTm
-    · simpa [ARec.join] using hFm
-  by_cases hgl : a.global = true
-  · simp only [hgl, ↓reduceIte, spec_ok]
-    exact ⟨_, (hrec true (by rw [← hag, hgl]; rfl)).1, (hrec true (by rw [← hag, hgl]; rfl)).2,
-      hl3, hl4⟩
-  · simp only [hgl, Bool.false_eq_true, ↓reduceIte, spec_ok]
-    have hgf : a.global = false := by simpa using hgl
-    have h := hrec b.global (by rw [← hag, ← hbg, hgf]; rfl)
-    exact ⟨_, h.1, h.2, hl3, hl4⟩
 
 /-- `Record::same_late` on a heap whose ids are one to one: whether the records stand for the same
 outcomes and the same elements, the parts that a late read takes. -/

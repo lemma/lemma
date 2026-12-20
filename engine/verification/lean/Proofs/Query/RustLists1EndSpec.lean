@@ -109,7 +109,7 @@ theorem endT_mem {v : Value} {ts : List Thunk} {t : Thunk} (hv : v.asList? = som
 theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, endX first l⟩) {lI : Usize}
     (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l)
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ Usize.max / 8) :
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom) :
     eval.query.astep.lists.end look.ctx heap look place lI more ⦃ r =>
       Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
       (∀ e, r.1 = .Err e → AskErr look.ctx.program.exprs.nodes.val w A gv ⟨Φ, endX first l⟩ r.2.1
@@ -176,7 +176,7 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
       have hrdW : ∀ ρ, ρ ∈ rs ↔ WitRead w R .pass π ρ := fun ρ => (hrd ρ).trans (witReadF_nil ρ)
       have hlv1 : List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap1 i.val x)
           (alloc.vec.Vec.deref lists).val vs := by
-        rw [s1_deref_val]
+        rw [Lemma.Proofs.deref_val]
         exact hlv.imp fun _ _ h => heapExtends_value hK1.1 h
       refine spec_bind (ends_of_spec (w := w) (S := WitOut w R .pass π) hn hK1.2.1 hK1.2.2
         («at» := ⟨look.ctx, look, place, { place with expr := lI }⟩)

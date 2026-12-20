@@ -64,13 +64,13 @@ assert.throws(() => engine.update(null, 'spec payroll\ndata hours:', 'payroll.le
   return true;
 });
 
-assert.throws(() => engine.load('spec ' + 'a'.repeat(129) + '\nrule rate: 3'), errors => {
+assert.throws(() => engine.load('spec ' + 'a'.repeat(257) + '\nrule rate: 3'), errors => {
   capture('Diagnostic[]', errors);
   assert.equal(errors.length, 1);
   assert.equal(errors[0].kind, 'resource_limit');
   assert.equal(errors[0].limit_name, 'max_spec_name_length');
-  assert.equal(errors[0].limit_value, '128 characters');
-  assert.equal(errors[0].actual_value, '129 characters');
+  assert.equal(errors[0].limit_value, '256 characters');
+  assert.equal(errors[0].actual_value, '257 characters');
   return true;
 });
 

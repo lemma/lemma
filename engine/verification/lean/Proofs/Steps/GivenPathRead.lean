@@ -97,7 +97,7 @@ theorem helper_pathRead_proof : Helper.pathRead := by
   obtain ⟨hpath, hcls, -, hfol⟩ := hK
   have hfol := hfol trivial
   simp only at hpath hcls hfol
-  obtain ⟨cp, hcpe, hcp⟩ := gv_spec_ok (copy_places_spec (alloc.vec.Vec.deref reads))
+  obtain ⟨cp, hcpe, hcp⟩ := s1_spec_exists (copy_places_spec (alloc.vec.Vec.deref reads))
   have hcp : cp.val = reads.val := by rw [hcp, deref_val]
   cases cls with
   | Wrong => exact absurd hMP hcls
@@ -105,7 +105,7 @@ theorem helper_pathRead_proof : Helper.pathRead := by
     simp only at hcls hfol
     obtain ⟨j, I, rs, rfl, hat, hI', hrs⟩ := hfol
     obtain ⟨⟨i1, heap2⟩, hvi, hgrew, hvr⟩ :=
-      gv_spec_ok (Lists.value_inst_spec heap j I hWH (by omega) hI')
+      s1_spec_exists (Lists.value_inst_spec heap j I hWH (by omega) hI')
     have hrs' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap2) cp.val rs := by
       rw [hcp]; exact gv_placesRep_ext hgrew.1 hrs
     have hrun : eval.given.path_read ctx heap memo
@@ -151,13 +151,13 @@ theorem helper_pathRead_proof : Helper.pathRead := by
       | none => rfl
       | some t => exact absurd (hseal l t ha) hns
     have hDI : c.prog.definitions[I.definition]? = some D := by rw [hdef]; exact hD
-    obtain ⟨d', hd1, hd2⟩ := gv_spec_ok (gv_instance_definition hI')
-    obtain ⟨o, hmemE, ho⟩ := gv_spec_ok (given_member hP hT d' lb)
+    obtain ⟨d', hd1, hd2⟩ := s1_spec_exists (gv_instance_definition hI')
+    obtain ⟨o, hmemE, ho⟩ := s1_spec_exists (given_member hP hT d' lb)
     have hdI : d'.val = I.definition := hd2.1
     have hlbv : lb.val = l := hlb.1
     simp only [hdI, hDI, hlbv, hmem] at ho
     obtain ⟨mm, rfl, hmr⟩ := ho
-    obtain ⟨o1, ho1e, ho1⟩ := gv_spec_ok (gv_instance_argument hI' lb)
+    obtain ⟨o1, ho1e, ho1⟩ := s1_spec_exists (gv_instance_argument hI' lb)
     have ho1n : o1 = none := by
       cases o1 with
       | none => rfl
@@ -178,7 +178,7 @@ theorem helper_pathRead_proof : Helper.pathRead := by
         ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame l, m.expr⟩ :=
       ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
     have hMemo2 := gv_memoRep_ext hext2 hMemo
-    obtain ⟨o2, ho2e, ho2⟩ := gv_spec_ok (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
+    obtain ⟨o2, ho2e, ho2⟩ := s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
     have hrs' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap2) cp.val rs := by
       rw [hcp]; exact gv_placesRep_ext hext2 hrs
     have hrr : cp.val.length < Usize.max := by rw [hcp]; exact hrd
@@ -214,7 +214,7 @@ theorem helper_pathRead_proof : Helper.pathRead := by
         obtain ⟨rfl, rfl⟩ := hr
         obtain ⟨o', hor, hmo⟩ := ho2
         have hoo : o' = c.raise (I.frame l) .present :=
-          gv_pending_member hPd hat.path hg hbn hreq hmo
+          gv_pending_member hPd hat.path_eq hg hbn hreq hmo
         subst hoo
         have hdone : DoneRep ctx.program.exprs.nodes.val heap2 reads1 o3
             (rs ++ [⟨I.frame l, m.expr⟩]) (c.raise (I.frame l) .present) :=

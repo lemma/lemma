@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingFormsB
+public import Proofs.Common
 
 /-! `comb` is the least head: the list operators with a body. -/
 
@@ -17,9 +18,6 @@ theorem tySub_elem_inv {k : Ty} {E : Elem} (h : Ty.Sub k (.elem E)) :
   cases h with
   | refl => exact ⟨E, rfl, Elem.Sub.refl _⟩
   | elem h => exact ⟨_, rfl, h⟩
-
-theorem elem_noInstance_of_ordered {K : Elem} (h : K.Ordered) : K.NoInstance := by
-  cases K <;> first | exact h.elim | trivial
 
 /-- The scope of a body: the binder of the least element type of the operand is well formed. -/
 theorem scopeWF_body {l : Expr} {kl : Ty} {E0 : Elem} (hΓ : Scope.WF P Γ)

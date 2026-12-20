@@ -125,10 +125,6 @@ theorem Fit.all {w w1 : eval.query.world.World} {h h1 : eval.heap.Heap} {i n K :
     (f : Fit C ctx w h (i * K) w1 h1) (hi : i ≤ n) : Fit C ctx w h (n * K) w1 h1 :=
   ⟨f.caps, f.cells, count_all f.size hi, f.met, f.globals⟩
 
-theorem Fit.last {w w1 w2 : eval.query.world.World} {h h1 h2 : eval.heap.Heap} {i n K : Nat}
-    (f : Fit C ctx w h (i * K) w1 h1) (g : Fit C ctx w1 h1 K w2 h2) (hi : i < n) :
-    Fit C ctx w h (n * K) w2 h2 := (f.round g rfl).all hi
-
 theorem Fit.mono {w w' : eval.query.world.World} {h h' : eval.heap.Heap} {k k' : Nat}
     (f : Fit C ctx w h k w' h') (hk : k ≤ k') : Fit C ctx w h k' w' h' :=
   ⟨f.caps, f.cells, f.size.trans (Nat.add_le_add_left hk _), f.met, f.globals⟩
@@ -355,7 +351,7 @@ theorem eval_query_world_lists_of {n i l : Nat} {cells : List eval.heap.Cell}
   · simp [ListsIn]
   · rename_i f p
     refine post_mono (alloc_slice_Slice_to_vec _ _ fun _ => rfl) fun v hv => ?_
-    rw [hv, vec_deref]
+    rw [hv, Lemma.Proofs.deref_val]
     exact hr.2
 
 theorem eval_query_world_World_forced_insts_loop (w : eval.query.world.World)

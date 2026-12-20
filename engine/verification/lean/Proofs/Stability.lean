@@ -52,13 +52,6 @@ theorem Ob.no_final {o : Outcome} {v : Value} (h : Ob o (.val v)) (hn : o.NoValu
 theorem Ob.triv {o o' : Outcome} (hv : o.NoValue) (hf : ¬ o.AllFinal) : Ob o o' :=
   ⟨fun v h => absurd h (hv v), fun h => absurd h hf⟩
 
-theorem Ob.novalue {o o' : Outcome} {s : Source} (h : Ob o o') (hA : o.AllFinal)
-    (hs : s ∈ o.sources) : o'.NoValue := by
-  intro v hv
-  rw [h.2 hA] at hv
-  rw [hv] at hs
-  simp [Outcome.sources] at hs
-
 theorem Outcome.NoValue.violation {S : List Source} {h : S ≠ []} : (Outcome.violation S h).NoValue :=
   fun _ hv => by cases hv
 
@@ -87,12 +80,6 @@ theorem combined_src {os : List Outcome} {o : Outcome} {s : Source}
 theorem combined_allFinal {os : List Outcome} {o : Outcome} (h : Outcome.combined os = some o)
     (hA : o.AllFinal) : ∀ x ∈ os, x.AllFinal :=
   fun x hx s hs => hA s ((combined_src h).mpr ⟨x, hx, hs⟩)
-
-theorem Outcome.isVal_false_of_source {x : Outcome} {s : Source} (h : s ∈ x.sources) :
-    x.IsVal = false := by
-  cases x with
-  | val v => simp [Outcome.sources] at h
-  | violation S hS => rfl
 
 theorem Outcome.eq_val_of_isVal {x : Outcome} (h : x.IsVal = true) : ∃ v, x = .val v := by
   cases x with
@@ -205,17 +192,6 @@ theorem Forall₂.exists_left {α β : Type} {R : α → β → Prop} {as : List
     · exact ⟨_, List.mem_cons_self .., hab⟩
     · obtain ⟨y, hy, hxy⟩ := ih x hx
       exact ⟨y, List.mem_cons_of_mem _ hy, hxy⟩
-
-theorem Forall₂.exists_right {α β : Type} {R : α → β → Prop} {as : List α} {bs : List β}
-    (h : List.Forall₂ R as bs) : ∀ y ∈ bs, ∃ x ∈ as, R x y := by
-  induction h with
-  | nil => simp
-  | cons hab hr ih =>
-    intro y hy
-    rcases List.mem_cons.mp hy with rfl | hy
-    · exact ⟨_, List.mem_cons_self .., hab⟩
-    · obtain ⟨x, hx, hxy⟩ := ih y hy
-      exact ⟨x, List.mem_cons_of_mem _ hx, hxy⟩
 
 theorem junction_cases {b : Bool} {os : List Outcome} {o : Outcome} (h : junction b os = some o) :
     (o = .val (.bool b) ∧ os.any (Outcome.IsBool b) = true) ∨
@@ -450,19 +426,6 @@ theorem InstanceAt.eq {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR :
       cases y
       exact ⟨rfl, by rw [x]⟩
 
-theorem InstancesAt.eq {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
-    {ks : List Key} {js js' : List Instance} {rs rs' : List Place} (h : InstancesAt c M ks js rs)
-    (h' : InstancesAt (c.withReq r') M' ks js' rs') : js = js' ∧ rs = rs' := by
-  induction h generalizing js' rs' with
-  | nil => cases h' with | nil => exact ⟨rfl, rfl⟩
-  | cons hi _ ih =>
-    cases h' with
-    | cons hi' hr' =>
-      obtain ⟨a, b⟩ := hi.eq hR hi'
-      obtain ⟨c1, c2⟩ := ih hr'
-      subst a b c1 c2
-      exact ⟨rfl, rfl⟩
-
 theorem raise_present_ob (c : Ctx) (Φ : Frame) (o' : Outcome) : Ob (c.raise Φ .present) o' :=
   Ob.triv Outcome.NoValue.violation (fun hA => by
     have := hA _ (List.mem_singleton_self _)
@@ -488,54 +451,6 @@ theorem sizeOut_ob {c : Ctx} {r' : Key → Option ReqVal} {Φ : Frame} {m u : Na
     subst e
     simp only [sizeOut, Option.some.injEq] at h'
     exact h'.symm
-
-theorem Gets.place_out {M : Memo} {ps : List Place} {os : List Outcome} {p : Place}
-    (h : Gets M ps os) (hp : p ∈ ps) : ∃ o ∈ os, M p = some o := by
-  induction h with
-  | nil => simp at hp
-  | @cons π ps o os hm hr ih =>
-    rcases List.mem_cons.mp hp with rfl | hp
-    · exact ⟨o, List.mem_cons_self .., hm⟩
-    · obtain ⟨o', ho', hm'⟩ := ih hp
-      exact ⟨o', List.mem_cons_of_mem _ ho', hm'⟩
-
-theorem sizePlaces_ob {names : List (Nat × Nat)} {os os' : List Outcome}
-    (h : List.Forall₂ Ob os os') : ∀ p ∈ sizePlaces names os, p ∈ sizePlaces names os' := by
-  induction h generalizing names with
-  | nil => intro p hp; simp [sizePlaces] at hp
-  | @cons a b l l' hab hr ih =>
-    intro p hp
-    cases names with
-    | nil => simp [sizePlaces] at hp
-    | cons nm names =>
-      have hsub : ∀ q ∈ sizePlaces names l', q ∈ sizePlaces (nm :: names) (b :: l') := by
-        intro q hq
-        unfold sizePlaces at hq ⊢
-        simp only [List.zip_cons_cons, List.filterMap_cons]
-        split <;> simp_all
-      cases a with
-      | violation S hS =>
-        have hp' : p ∈ sizePlaces names l := by
-          unfold sizePlaces at hp ⊢
-          simpa [List.zip_cons_cons, List.filterMap_cons] using hp
-        exact hsub p (ih p hp')
-      | val v =>
-        have hb := hab.val_left
-        subst hb
-        cases v with
-        | inst j =>
-          unfold sizePlaces at hp ⊢
-          simp only [List.zip_cons_cons, List.filterMap_cons] at hp ⊢
-          rcases List.mem_cons.mp hp with hp | hp
-          · simp [hp]
-          · have := ih p (by unfold sizePlaces; exact hp)
-            unfold sizePlaces at this
-            simp [this]
-        | _ =>
-          have hp' : p ∈ sizePlaces names l := by
-            unfold sizePlaces at hp ⊢
-            simpa [List.zip_cons_cons, List.filterMap_cons] using hp
-          exact hsub p (ih p hp')
 
 theorem Dom.append_sizes {M M' : Memo} (hR : M.Rel M') {names : List (Nat × Nat)}
     {os os' osS osS' : List Outcome} (ho : List.Forall₂ Ob os os')
@@ -698,29 +613,6 @@ theorem productOut_withReq (c : Ctx) (r : Key → Option ReqVal) (Φ : Frame) (v
   | cons v vs => exact foldOut_withReq c r Φ _ vs v
 
 /-! ## The rule of a place -/
-
-theorem mapM_inst_val {os : List Outcome} {js : List Instance} (h : os.mapM Outcome.inst? = some js) :
-    ∀ y ∈ os, ∃ j, y = .val (.inst j) := by
-  induction os generalizing js with
-  | nil => simp
-  | cons x os ih =>
-    intro y hy
-    simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff] at h
-    obtain ⟨j, hj, rest, hrest, _⟩ := h
-    rcases List.mem_cons.mp hy with rfl | hy
-    · cases y with
-      | val v =>
-        cases v <;> simp [Outcome.inst?] at hj
-        exact ⟨_, rfl⟩
-      | violation S hS => simp [Outcome.inst?] at hj
-    · exact ih hrest y hy
-
-theorem all_isVal_of_inst {os : List Outcome} {js : List Instance}
-    (h : os.mapM Outcome.inst? = some js) : os.all Outcome.IsVal = true := by
-  apply List.all_eq_true.mpr
-  intro y hy
-  obtain ⟨j, rfl⟩ := mapM_inst_val h y hy
-  rfl
 
 theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel M')
     (hext : ∀ k v, c.req k = some v → r' k = some v) (hnew : NewKeysOk c r')

@@ -97,7 +97,7 @@ rule max_amount:
 
 rule loan_approved:
   rating > 50 and amount < max_amount
-  unless birth_date...std.now < 18 year then no
+  unless birth_date...now < 18 year then no
 ```
 
 ## Rule references

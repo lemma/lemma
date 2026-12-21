@@ -758,19 +758,19 @@ fn build_post_form_request_schema(document: &Value) -> Value {
     {
         let mut field = Map::new();
         field.insert("type".to_string(), json!("string"));
-        let scalar = property
-            .get("oneOf")
-            .map_or(property, |alternatives| &alternatives[0]);
-        match scalar["type"].as_str() {
-            Some("array") => continue,
+        match property["x-lemma-type"]["kind"].as_str() {
+            Some("date") => {
+                let formats = property.get("oneOf").expect("BUG: date encodings");
+                field.insert("oneOf".to_string(), formats.clone());
+            }
             Some("boolean") => {
                 field.insert("enum".to_string(), json!(["true", "false"]));
             }
-            Some("string") => {}
-            other => unreachable!("BUG: Show property '{name}' has type {other:?}"),
+            _ if property["type"] == "string" => {}
+            _ => unreachable!("BUG: no form representation for {name}"),
         }
         for keyword in FORM_KEYWORDS {
-            if let Some(value) = scalar.get(keyword).or_else(|| property.get(keyword)) {
+            if let Some(value) = property.get(keyword) {
                 field.insert(keyword.to_string(), value.clone());
             }
         }

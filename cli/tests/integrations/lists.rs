@@ -517,3 +517,96 @@ fn mcp_run_with_list_data() {
         .expect("evaluate text");
     assert!(text.contains("Grace"), "{text}");
 }
+
+#[test]
+fn calculated_rows_keep_their_members_and_share_one_table_entry() {
+    let temp = TempDir::new().unwrap();
+    write_spec(
+        temp.path(),
+        "payroll.lemma",
+        r#"
+spec employee
+data name: text
+rule badge: name
+spec payroll
+uses employee
+rule staff: employee list -> with name: "Ada"
+rule lead: staff -> first
+rule extended: staff -> with name: "Grace"
+"#,
+    );
+    let output = cargo_bin_cmd!("lemma")
+        .args(["evaluate", "payroll", "--json", "--path"])
+        .arg(temp.path())
+        .assert()
+        .success();
+    let body: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+    let results = &body["results"];
+    assert_eq!(results["lead"]["row"], results["staff"]["list"][0]["row"]);
+    let rows = body["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{body}");
+    for (item, name) in results["extended"]["list"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(["Ada", "Grace"])
+    {
+        let row = &rows[item["row"]["index"].as_u64().unwrap() as usize];
+        assert_eq!(row["spec"], "employee");
+        assert_eq!(row["data"]["name"]["result"]["text"], name);
+        assert_eq!(row["rules"]["badge"]["result"]["text"], name);
+    }
+}
+
+#[test]
+fn selected_rows_use_the_authored_position_and_the_selected_members() {
+    let temp = TempDir::new().unwrap();
+    write_spec(
+        temp.path(),
+        "roster.lemma",
+        r#"
+spec line
+data code: text
+rule old_badge: code
+spec line 2025-01-01
+data code: text
+rule new_badge: code
+spec team
+uses line
+data members: line list -> with code: "Ada"
+data title: text
+rule lead: members -> first
+spec roster
+uses team
+rule teams: team list -> with title: "Sales"
+rule first_team: teams -> first
+"#,
+    );
+    for (year, badge) in [("2024", "old_badge"), ("2026", "new_badge")] {
+        let output = cargo_bin_cmd!("lemma")
+            .args([
+                "evaluate",
+                "roster",
+                "--effective",
+                year,
+                "--rules=first_team",
+                "--json",
+                "--path",
+            ])
+            .arg(temp.path())
+            .assert()
+            .success();
+        let body: serde_json::Value = serde_json::from_slice(&output.get_output().stdout).unwrap();
+        assert_eq!(
+            body["results"]["first_team"]["row"]["instance"], "teams.1",
+            "{body}"
+        );
+        let rows = body["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 2, "{body}");
+        let member = &rows[0]["data"]["members"]["result"]["list"][0]["row"];
+        assert_eq!(member["instance"], "teams.1.members.1");
+        assert_eq!(member, &rows[0]["rules"]["lead"]["result"]["row"]);
+        let line = &rows[member["index"].as_u64().unwrap() as usize];
+        assert_eq!(line["rules"][badge]["result"]["text"], "Ada");
+    }
+}

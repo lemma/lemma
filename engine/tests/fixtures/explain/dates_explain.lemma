@@ -1,7 +1,7 @@
 spec date_handling
 """
 Explain fixture from cli/tests/integrations/examples/05_date_handling.lemma.
-Adds membership_active: std.now in start...(start + length).
+Adds membership_active: now in start...(start + length).
 """
 
 uses lemma std
@@ -57,4 +57,4 @@ rule years_employed:
   time_employed as year as number
 
 rule membership_active:
-  std.now in membership_start...(membership_start + membership_length)
+  now in membership_start...(membership_start + membership_length)

@@ -340,7 +340,13 @@ impl Graph {
                 || self.row_overrides.contains_key(&(d, l))
                 || self.local_amounts.contains_key(&(d, l))
             {
-                checked.insert((d, l), (scopes[d].labels.len() + l, date, groups));
+                let derived = scopes[d].labels.len() + l;
+                let label = if self.roots.contains_key(&(d, derived)) {
+                    self.change_label(scopes, &[d]) + l
+                } else {
+                    derived
+                };
+                checked.insert((d, l), (label, date, groups));
             }
         }
         for o in &mut self.nodes {
@@ -353,6 +359,15 @@ impl Graph {
         for ((d, l), (label, date, groups)) in checked {
             let at = &self.nodes[self.roots[&(d, l)]].at.clone();
             let raw = self.push(at, Form::Name((d, l)), vec![]);
+            // The private list argument is optional on replacement rows. Read
+            // the raw input there so the written fallback has one owner.
+            if let Some(&(port, _)) = self.row_assignments.get(&(d, l)) {
+                if port.0 == d && matches!(self.nodes[self.roots[&(d, l)]].form, Form::Rows(_)) {
+                    let arg = self.roots[&port];
+                    self.nodes[arg].form = Form::Rows(port);
+                    self.nodes[arg].parts.push(raw);
+                }
+            }
             // A row's raw argument holds only caller data. Resolve an omitted
             // field using this version's fallback in its own instance, so unit
             // rates, dependencies and the checks below see the selected value.
@@ -755,13 +770,13 @@ impl Graph {
             } else {
                 self.push(at, Form::Choose, parts)
             };
-            self.about.insert((d, label), l);
-            self.member(
-                d,
-                label,
-                format!("{}#checked", scopes[d].spec.data[l].reference.name),
-                valid,
-            );
+            let name = if label == scopes[d].labels.len() + l {
+                self.about.insert((d, label), l);
+                format!("{}#checked", scopes[d].spec.data[l].reference.name)
+            } else {
+                format!("#inherited{l}")
+            };
+            self.member(d, label, name, valid);
         }
         for o in &mut self.nodes {
             if let Form::Index(d, items) | Form::Unique(d, items) = &mut o.form {

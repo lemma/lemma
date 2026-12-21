@@ -127,7 +127,6 @@ fn literal_units_and_calendar_conditions_remain_structured() {
     let rules = rules(
         r#"spec pricing
 uses lemma std
-rule now: std.now
 data order_date: date
 rule discount: 5%
     unless order_date in calendar year then 12.5%

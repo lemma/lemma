@@ -36,16 +36,17 @@ impl Graph {
         )
     }
 
+    pub(super) fn next_label(&self, scope: &Scope, d: usize) -> usize {
+        let first = 2 * scope.labels.len();
+        self.extra
+            .get(&d)
+            .and_then(|e| e.last_key_value())
+            .map_or(first, |(&label, _)| first.max(label + 1))
+    }
+
     pub(super) fn change_label(&self, scopes: &[Scope], defs: &[usize]) -> usize {
         defs.iter()
-            .map(|&d| {
-                let first =
-                    2 * scopes[d].labels.len() + self.ports.get(&d).copied().unwrap_or_default();
-                self.extra
-                    .get(&d)
-                    .and_then(|e| e.last_key_value())
-                    .map_or(first, |(&k, _)| first.max(k + 1))
-            })
+            .map(|&d| self.next_label(&scopes[d], d))
             .max()
             .expect("BUG: change has an owner")
     }

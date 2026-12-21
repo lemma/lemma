@@ -13,6 +13,25 @@ pub struct ExplanationGraph {
     steps: Vec<Explanation>,
 }
 
+// Grouped guards and numeric search branches share the enclosing rule's
+// source span. Present the authored tests and selected body, keeping the
+// complete machine trace available through Explanation::reads.
+pub(super) fn choice_reads(steps: &[Explanation], root: &Explanation) -> Vec<usize> {
+    let mut reads = root.reads.clone();
+    while let Some(&id) = reads.last() {
+        let step = &steps[id];
+        if !step.synthetic || step.op != "choose" || step.origins != root.origins {
+            break;
+        }
+        reads.pop();
+        reads.extend(step.reads.iter().copied().filter(|&child| {
+            let guard = &steps[child];
+            !(guard.synthetic && guard.op == "lt" && guard.origins == root.origins)
+        }));
+    }
+    reads
+}
+
 impl ExplanationGraph {
     pub fn body(&self) -> &str {
         &self.body
@@ -95,9 +114,14 @@ impl Outcome {
                 || (source.is_none() && member.is_none());
             let formula = public.and_then(|(d, l)| {
                 if matches!(t.node, Node::Choose(..)) && formats.formulas.has_guards(d, l) {
-                    let &selected = reads
+                    let mut selected = *reads
                         .last()
                         .expect("BUG: a choice reads a condition or its result");
+                    if steps[selected].synthetic && steps[selected].op == "choose" {
+                        selected = *choice_reads(&steps, &steps[selected])
+                            .last()
+                            .expect("BUG: grouped guards read a result");
+                    }
                     Some(steps[selected].expression.clone())
                 } else {
                     formats.formulas.body(d, l, &instance)

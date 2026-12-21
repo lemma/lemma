@@ -130,10 +130,12 @@ fn post_evaluate_accept_datetime_selects_temporal_version() {
         r#"spec pricing 2025-01-01
 data base: 10
 rule total: base
+rule overdue: 2025-01-01 in past
 
 spec pricing 2026-01-01
 data base: 99
 rule total: base
+rule overdue: 2025-01-01 in past
 "#,
     )
     .unwrap();
@@ -158,12 +160,12 @@ rule total: base
     let client = reqwest::blocking::Client::new();
     let url = format!("http://127.0.0.1:{}/pricing", port);
 
-    let post = |accept_dt: &str| -> serde_json::Value {
+    let post = |accept_dt: &str, data: &str| -> serde_json::Value {
         let resp = client
             .post(&url)
             .header("Accept-Datetime", accept_dt)
             .header("Content-Type", "application/json")
-            .body("{}")
+            .body(data.to_owned())
             .send()
             .expect("POST");
         let text = resp.text().expect("body");
@@ -172,10 +174,15 @@ rule total: base
         })
     };
 
-    let j2025 = post("2025-06-01");
-    let j2026 = post("2026-06-01");
+    let j2025 = post("2025-06-01", "{}");
+    let j2026 = post("2026-06-01", r#"{"now":"2024-01-01"}"#);
     stop_child(&mut child);
 
+    assert_eq!(
+        j2025["results"]["overdue"]["missing_data"],
+        serde_json::json!(["now"])
+    );
+    assert_eq!(j2026["results"]["overdue"]["boolean"], false);
     assert_eq!(
         j2025["results"]["total"]["number"].as_str(),
         Some("10"),
@@ -196,6 +203,7 @@ fn post_evaluate_form_urlencoded_body() {
         r#"spec single_spec
 data x: number
 rule result: x
+rule overdue: 2025-01-01 in past
 "#,
     )
     .unwrap();
@@ -222,7 +230,7 @@ rule result: x
     let resp = client
         .post(&url)
         .header("Content-Type", "application/x-www-form-urlencoded")
-        .body("x=42")
+        .body("x=42&now=2025-01-01T00%3A00%3A01Z")
         .send()
         .expect("POST request");
     let status = resp.status();
@@ -234,6 +242,7 @@ rule result: x
         status.is_success(),
         "POST form body should return 2xx, got {status}: {body:?}"
     );
+    assert_eq!(body["results"]["overdue"]["boolean"], true);
     assert_eq!(body["results"]["result"]["number"].as_str(), Some("42"));
 }
 

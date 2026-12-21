@@ -615,12 +615,8 @@ rule total_price:
     let graph = answer["total_price"].explain();
     let text = graph.to_string();
     let json = serde_json::to_value(graph).unwrap();
-    // The line item imports units directly and again via its processing step.
-    assert!(
-        text.lines()
-            .any(|l| l.ends_with("cost: 900 units.money.eur")),
-        "{text}"
-    );
+    // The processing step’s private import does not compete with the direct unit.
+    assert!(text.lines().any(|l| l.ends_with("cost: 900 eur")), "{text}");
     assert!(text.lines().any(|l| l.ends_with("cost: 200 eur")), "{text}");
     assert!(
         text.lines().any(|l| l.ends_with("price: 14 eur_per_kg")),
@@ -653,7 +649,7 @@ rule total_price:
             .find(|s| s.path() == "items.1.cost")
             .unwrap()
             .format(),
-        Some("900 units.money.eur")
+        Some("900 eur")
     );
     assert_eq!(
         graph

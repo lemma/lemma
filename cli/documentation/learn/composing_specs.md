@@ -145,6 +145,8 @@ Evaluate `order` with `rates.usd_per_eur=1.25`. Both calculations use that rate 
 
 A binding such as `-> with rates.usd_per_eur: 1.25` on `uses purchase` supplies the purchase branch only. Shipping still asks for the rate. A nearer explicit binding wins within its branch.
 
+When migrating from `uses global rates`, declare `global spec rates` and write `uses rates` at each use. A binding on one import does not configure its siblings. To give both consumers a contracted rate without a request input, bind the rate in each branch. Add `-> with rates.usd_per_eur: 1.25` to both `uses purchase` and `uses shipping` in the order above.
+
 ## Temporal versions
 
 The same Spec name may appear several times with different effective datetimes (`spec Name 2025-05-01`). Each declaration is immutable; you add a new row on the timeline instead of editing history in place.

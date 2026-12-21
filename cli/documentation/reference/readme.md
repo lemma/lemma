@@ -675,7 +675,7 @@ rule extended:
   2024-01-01...(2024-06-15 + 1 month)
 
 rule membership:
-  std.now in start...(start + length)
+  now in start...(start + length)
 
 rule span_days:
   2024-02-15...2024-03-15 as day + 3 day
@@ -744,6 +744,8 @@ data fares: money list
 - On an instance list, `-> with field: value, field: value` adds one inline row. Fields are paths relative to the row Spec (`product.price`). A row may also continue over several lines after each comma.
 - `-> with ada, grace` adds named instances, declared with `uses`, as rows. Open fields inherit inputs from the named instance. A row override such as `staff.1.salary` takes precedence over `ada.salary`. Bindings on the list template apply to every row. Writing the same field on both the template and the source is a planning error. One `-> with` cannot mix field pairs and references.
 - `-> with` only appends; it never replaces a row. In a Rule, `fares -> with 64 eur` appends to the current value of `fares`.
+- A binding such as `uses order: cart -> with items.2.price: 7` sets the price on the second row written in the cart Spec. Requests may still supply open fields such as `order.items.1.price`. Replacing the list or overwriting the bound price is an error.
+- A Rule that constructs a row can omit fields its consumers never read. If a reader needs a field without a binding or default, planning fails.
 - A Spec may declare a list of its own rows (`data components: part list` inside `spec part`). Such a self-list has no source rows. Single-instance self-reference stays an error.
 
 ### Keys
@@ -784,7 +786,7 @@ List commands are postfix `->` expressions in Rules and `unless` results. On a `
 
 ### Evaluation data and results
 
-- A list is one input key with an array that replaces every source row: literal strings for a value list, objects keyed by row data names for an instance list. Unbound cells may also be patched with dotted ask keys (`staff.2.salary`) when the list already has a row; sending both the whole list and a dotted key for the same list in one request is an error. `name=value` and form bodies cannot carry a list.
+- A list is one input key with an array that replaces every source row: literal strings for a value list, objects keyed by row data names for an instance list. A dotted input such as `fares.2` changes the second value in a source list. Use `staff.2.salary` to change an open field of the second instance. Positions start at 1. All other rows retain their defaults. Sending both the whole list and a dotted key for the same list in one request is an error. `name=value` and form bodies cannot carry a list.
 - Missing row fields are reported by row number: `staff.2.salary`, `components.1.components.2.own_cost`.
 - A list result has `list` (one value per row). A row result, including a `uses` instance projected from a row, has `row` (`spec`, `effective`, `instance`, `index`); `instance` names the bound path (`staff.2`, `lines.1.item`) and `index` is a 0-based offset into the response's top-level `rows`, which lists each referenced row once with its `data` and `rules`.
 - Show types have `kind: "list"` with `element` and `key` (`"numbered"` or `{"fields": [...]}`).
@@ -1110,9 +1112,11 @@ data can_decline: false
 
 
 
-### `std.now`
+### `now`
 
-Import `uses lemma std` and supply `std.now` as a date when a calculation needs it. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `std.now as time` for the time of day.
+The same clock applies to all imports, global specs and list rows. Use bare `now` without an import or declaration. For older specs, remove `rule now: std.now`, replace `std.now` with `now` in expressions and request data, and rename unrelated fields called `now` to a name such as `observed_at`. Import `uses lemma std` for duration units.
+
+Supply `now` as a date when a calculation needs it. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
 
 ### Date predicates and windows
 
@@ -1136,9 +1140,6 @@ uses lemma std
 
 data event_date: date
 data delivered:  date
-
-rule now:
-  std.now
 
 rule was_before_now:
   event_date in past

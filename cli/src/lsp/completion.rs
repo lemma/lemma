@@ -239,6 +239,14 @@ fn collect(
             }
         },
         CompletionContext::Expression => {
+            push_item(
+                &mut items,
+                "now".into(),
+                CompletionItemKind::VARIABLE,
+                Group::Keyword,
+                Some("Calculation clock supplied as a date".into()),
+                None,
+            );
             push_keywords(
                 &mut items,
                 &[
@@ -1439,11 +1447,11 @@ mod tests {
     }
 
     #[test]
-    fn expression_offers_mathematical_prefixes() {
+    fn expression_offers_clock_and_mathematical_prefixes() {
         let labels = labels_at("spec payroll\ndata hours: number\nrule premium: 2 + |", "|");
         for keyword in [
-            "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "log", "exp", "abs", "lower",
-            "upper",
+            "now", "sqrt", "sin", "cos", "tan", "asin", "acos", "atan", "log", "exp", "abs",
+            "lower", "upper",
         ] {
             assert!(
                 labels.iter().any(|label| label == keyword),

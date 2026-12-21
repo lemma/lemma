@@ -32,6 +32,8 @@ pub(crate) struct Formats {
     pub families: BTreeMap<usize, String>,
     pub member_types: BTreeMap<MemberId, MemberType>,
     pub rows: BTreeMap<MemberId, usize>,
+    /// All versions of a written row share its authored list position.
+    pub selected_row_names: BTreeMap<String, String>,
     pub children: BTreeMap<MemberId, usize>,
     /// Caller definition and authored member for each generated calendar application.
     pub calendar_subjects: BTreeMap<String, (usize, String)>,
@@ -123,6 +125,54 @@ impl Formats {
             let (_, _, factor) = matching.next()?;
             matching.next().is_none().then(|| factor.clone())
         })
+    }
+
+    // A computed amount can have a fixed display unit even when its
+    // declaration is below a list or several imports share the family.
+    // Only the displayed scale and unambiguous lexical constants are safe
+    // without an instance. A row-local rate stays on its own receiver.
+    pub(super) fn result_units(&mut self, graph: &Graph, scopes: &[Scope]) {
+        for (&(d, _), style) in &self.styles {
+            let Format::Amount {
+                measure,
+                name,
+                size,
+                receiver,
+                ..
+            } = style.as_ref()
+            else {
+                continue;
+            };
+            if !receiver.is_empty() || matches!(size, Size::Instance(..)) {
+                continue;
+            }
+            let table = self.units.entry((d, *measure)).or_insert_with(|| {
+                let mut units = indexmap::IndexMap::new();
+                for (owner, _) in graph.unit_sources(scopes, d) {
+                    for (unit, entry) in graph.measures.tables.get(&owner).into_iter().flatten() {
+                        if entry.measure != *measure
+                            || unit.starts_with('#')
+                            || units.contains_key(unit)
+                        {
+                            continue;
+                        }
+                        if let Ok(Some((_, resolved))) =
+                            graph.bare_unit(scopes, d, unit, &scopes[d].at)
+                        {
+                            let scale = graph.display_size(resolved);
+                            if resolved.measure == *measure && !matches!(scale, Size::Instance(..))
+                            {
+                                units.insert(unit.clone(), scale);
+                            }
+                        }
+                    }
+                }
+                units
+            });
+            if !name.contains('.') && !table.contains_key(name) {
+                table.insert(name.clone(), size.clone());
+            }
+        }
     }
 
     pub(super) fn input_metadata(&mut self, graph: &Graph, scopes: &[Scope]) {
@@ -354,6 +404,53 @@ impl Graph {
                     .or_insert((alias, name, *unit));
             }
         }
+        // A re-exported type can own a computed scale. Keep its full
+        // receiver when exactly one imported instance supplies the table.
+        if candidates.is_empty() {
+            let mut exports = BTreeMap::new();
+            for (d, key) in self.unit_sources(scopes, owner) {
+                let Some(&m) = key.and_then(|k| self.measures.names.get(k)) else {
+                    continue;
+                };
+                if crate::runtime::ir::syntax::same_elem(&self.measures.element(m), elem) {
+                    if let Some((name, unit)) = self
+                        .measures
+                        .tables
+                        .get(&d)
+                        .into_iter()
+                        .flatten()
+                        .find(|(n, u)| u.measure == m && !n.starts_with('#'))
+                    {
+                        exports.insert((d, m), (name, *unit));
+                    }
+                }
+            }
+            if exports.len() == 1 {
+                let ((d, measure), (name, unit)) =
+                    exports.pop_first().expect("BUG: one exported unit");
+                let size = self.display_size(unit);
+                if matches!(size, Size::Instance(..)) {
+                    let receiver = Self::import_path(scopes, owner, d, &scope.at)?
+                        .into_iter()
+                        .map(|(d, l)| {
+                            Segment::Application(scopes[d].spec.data[l].reference.name.clone())
+                        })
+                        .collect();
+                    return Ok(Some(Arc::new(Format::Amount {
+                        declaration: self
+                            .measures
+                            .declarers
+                            .get(&(d, measure, unit.label))
+                            .cloned(),
+                        measure,
+                        name: name.clone(),
+                        receiver,
+                        size,
+                        multiple: from_i64(1),
+                    })));
+                }
+            }
+        }
         // A nested import can supply a common scale for a combined result.
         // No individual instance's dynamic rates belong to that result.
         if candidates.is_empty() {
@@ -376,7 +473,9 @@ impl Graph {
                 let (measure, (d, name, unit)) = families.pop_first().expect("BUG: one family");
                 let size = self.display_size(unit);
                 if !matches!(size, Size::Instance(..))
-                    && matches!(self.bare_unit(scopes, owner, name, &scope.at), Ok(Some((_, u))) if u.measure == measure)
+                    && self
+                        .bare_unit(scopes, owner, name, &scope.at)
+                        .is_ok_and(|candidate| candidate.is_none_or(|(_, u)| u.measure == measure))
                 {
                     return Ok(Some(Arc::new(Format::Amount {
                         declaration: self
@@ -398,7 +497,16 @@ impl Graph {
         // therefore present their combined value in the same unit.
         if candidates.len() > 1 {
             let (&(_, measure), (_, name, unit)) = candidates
-                .first_key_value()
+                .iter()
+                .min_by_key(|&(&(d, m), (_, _, unit))| {
+                    matches!(self.display_size(*unit), Size::Instance(..))
+                        && self
+                            .measures
+                            .inherited
+                            .range((d, m, 0)..=(d, m, usize::MAX))
+                            .next()
+                            .is_some()
+                })
                 .expect("BUG: multiple candidates");
             let size = self.display_size(*unit);
             if candidates.keys().all(|&(d, m)| {
@@ -517,6 +625,9 @@ impl Graph {
     ) -> Option<Arc<[crate::runtime::Segment]>> {
         let o = &self.nodes[i];
         if let Form::Given((d, l), _) = o.form {
+            if self.clocks.get(&d) == Some(&l) {
+                return Some(Arc::from([crate::runtime::Segment::Member("now".into())]));
+            }
             return scopes[d].spec.data.get(l).map(|data| {
                 Arc::from([crate::runtime::Segment::Member(data.reference.name.clone())])
             });

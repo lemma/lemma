@@ -478,12 +478,11 @@ fn date_relative_suffix_then_or_parses() {
         r#"
 spec dates
 uses lemma std
-rule now: std.now
 data x: boolean
-rule r: std.now in past 3 day or x
+rule r: now in past 3 day or x
 "#,
     );
-    let response = engine.evaluate("dates", "2026", lemma_engine::data!{"x": true, "std.now":lemma_engine::InputValue::Date("2026-03-07".into())}).unwrap();
+    let response = engine.evaluate("dates", "2026", lemma_engine::data!{"x": true, "now":lemma_engine::InputValue::Date("2026-03-07".into())}).unwrap();
     assert!(matches!(
         response["r"].value(),
         Some(lemma_engine::Value::Boolean(true))

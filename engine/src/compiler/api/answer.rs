@@ -304,6 +304,11 @@ impl Outcome {
 
     /// The selected spec name and caller-visible instance path.
     pub fn instance(&self) -> Option<(String, String)> {
+        let (identity, path) = self.instance_details()?;
+        Some((identity.name.clone(), path))
+    }
+
+    pub(super) fn instance_details(&self) -> Option<(&crate::runtime::Identity, String)> {
         use crate::runtime::eval::cells;
         let CoreOutcome::Val(id) = self.0.result else {
             return None;
@@ -313,14 +318,21 @@ impl Outcome {
         let instance = cells::instance_of_value(heap, id)?;
         let d = cells::instance_definition(heap, instance);
         let path = cells::path_segments(heap, cells::instance_path(heap, instance));
-        let parts = self
+        let mut parts = self
             .0
             .formats
             .execution
             .caller_path(&path)
             .expect("BUG: admitted instance has a caller path");
+        for part in &mut parts {
+            if let Segment::Application(name) = part {
+                if let Some(public) = self.0.formats.selected_row_names.get(name) {
+                    name.clone_from(public);
+                }
+            }
+        }
         Some((
-            state.sources().definitions[d].identity.name.clone(),
+            &self.0.formats.execution.sources().definitions[d].identity,
             path_string(&parts),
         ))
     }

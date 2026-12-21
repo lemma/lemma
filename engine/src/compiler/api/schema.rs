@@ -274,8 +274,8 @@ impl Builder<'_> {
         }
         let mut properties = Map::new();
         let mut required = Vec::new();
-        let mut stack = vec![(site, String::new(), Vec::new())];
-        while let Some((d, prefix, path)) = stack.pop() {
+        let mut stack = vec![(site, String::new(), Vec::new(), false)];
+        while let Some((d, prefix, path, numbered)) = stack.pop() {
             let spec = plan.schema_spec(d);
             for (label, data) in spec.declaration.data.iter().enumerate() {
                 let key = (d, label);
@@ -286,7 +286,34 @@ impl Builder<'_> {
                     nested.push(
                         json!({"uses":field,"spec":plan.schema_spec(child).declaration.name}),
                     );
-                    stack.push((child, format!("{full}."), nested));
+                    stack.push((child, format!("{full}."), nested, numbered));
+                }
+                if let Some(&(child, count)) = plan.formats.references.numbered.get(&key) {
+                    for position in (1..=count).rev() {
+                        stack.push((child, format!("{full}.{position}."), path.clone(), true));
+                    }
+                    continue;
+                }
+                if numbered
+                    && !super::data::segments(&full)
+                        .is_some_and(|segments| plan.execution.written_input(&segments))
+                {
+                    if let Some(&child) = plan.formats.rows.get(&key) {
+                        if let DataValue::Definition {
+                            list: Some(list), ..
+                        } = &data.value
+                        {
+                            for position in (1..=list.rows.len()).rev() {
+                                stack.push((
+                                    child,
+                                    format!("{full}.{position}."),
+                                    path.clone(),
+                                    true,
+                                ));
+                            }
+                        }
+                    }
+                    continue;
                 }
                 if !plan.formats.references.writable.contains(&key) {
                     continue;
@@ -342,6 +369,24 @@ impl Builder<'_> {
                     property["examples"] = json!([literal(suggestion)]);
                 }
                 properties.insert(full, property);
+            }
+        }
+        if !row {
+            if let Some(key) = plan
+                .input_member("now")
+                .filter(|k| plan.formats.references.writable.contains(k))
+            {
+                let info = resolved_type(plan, key);
+                let mut property = scalar(Some(PrimitiveKind::Date), &info);
+                property["x-lemma-type"] = info;
+                property["x-lemma-path"] = json!([]);
+                properties.insert("now".into(), property);
+                if plan.formats.references.inputs["now"]
+                    .iter()
+                    .any(|&id| self.needed[id])
+                {
+                    required.push("now".into());
+                }
             }
         }
         required.sort();

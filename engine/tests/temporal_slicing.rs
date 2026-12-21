@@ -2173,3 +2173,221 @@ fn global_inputs_stay_in_the_selected_root() {
         );
     }
 }
+
+#[test]
+fn written_catalog_uses_the_evaluation_date_even_across_root_versions() {
+    for import in ["", "uses item"] {
+        for later in ["", "spec shop 2026\nrule total: 25"] {
+            let mut engine = Engine::new();
+            engine
+                .load(
+                    format!(
+                        r#"
+spec item
+data price: number
+rule amount: price * 2
+spec item 2025-06-01
+data price: number
+rule amount: price * 3
+spec shop
+{import}
+rule items: item list -> with price: 5
+rule total: items -> sum amount
+{later}
+"#
+                    )
+                    .as_str(),
+                )
+                .unwrap();
+            engine.validate().unwrap();
+            for prepared in ["2025", "2025-07-01", "2026"] {
+                let plan = engine.plan("shop", prepared).unwrap();
+                for (day, total) in [
+                    ("2025-05-31", 10),
+                    ("2025-06-01", 15),
+                    ("2026", if later.is_empty() { 15 } else { 25 }),
+                ] {
+                    let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+                    assert_eq!(answer["total"], total, "{prepared} at {day}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn written_catalog_checks_each_reachable_row_interface() {
+    for (change, message) in [
+        ("rule renamed: price * 3", "lacks amount"),
+        ("rule amount: \"waived\"", "one common result type"),
+    ] {
+        let mut engine = Engine::new();
+        engine
+            .load(
+                format!(
+                    r#"
+spec item
+data price: number
+rule amount: price * 2
+spec item 2025-06-01
+data price: number
+{change}
+spec item 2026
+data price: number
+rule amount: price
+spec shop
+uses item
+rule items: item list -> with price: 5
+rule total: items -> sum amount
+"#
+                )
+                .as_str(),
+            )
+            .unwrap();
+        assert_incompatible(&engine, "shop", message);
+    }
+}
+
+#[test]
+fn written_catalog_resolves_fields_by_name_for_each_version() {
+    for rows in ["with price: 5, quantity: 2", "with order"] {
+        let mut engine = Engine::new();
+        engine
+            .load(&format!(
+                r#"
+spec item
+data price: number
+data quantity: number
+rule amount: price * quantity
+spec item 2025-06-01
+data quantity: number
+data price: number
+rule discount: 1
+rule amount: price * quantity - discount
+spec shop
+uses order: item -> with price: 5, quantity: 2
+rule items: item list -> {rows} -> key price
+rule selected: items -> first
+rule total: selected.amount
+rule found: (items -> find 5).amount
+rule first_amount: (items -> first).amount
+"#
+            ))
+            .unwrap();
+        let plan = engine.plan("shop", "2025").unwrap();
+        for (day, total) in [("2025", 10), ("2025-06-01", 9)] {
+            let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+            for rule in ["total", "found", "first_amount"] {
+                assert_eq!(answer[rule], total, "{rows} {day} {rule}");
+            }
+        }
+    }
+}
+
+#[test]
+fn written_catalog_respects_transitive_changes_and_pinned_rows() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec tariff
+rule rate: 2
+spec tariff 2025-06-01
+rule rate: 3
+spec item
+uses tariff
+data price: number
+rule amount: price * tariff.rate
+spec shop
+uses original: item 2025-01-01
+rule current_items: item list -> with price: 5
+rule original_items: original list -> with price: 5
+rule total: current_items -> sum amount
+rule previous: original_items -> sum amount
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("shop", "2025").unwrap();
+    let answer = plan
+        .evaluate_at("2025-06-01", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(answer["total"], 15);
+    assert_eq!(answer["previous"], 10);
+}
+
+#[test]
+fn written_catalog_checks_bound_field_constraints_inside_the_consumer_period() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec item
+data price: number -> maximum 10
+spec item 2025-06-01
+data price: number -> maximum 20
+spec shop
+rule items: item list -> with price: 5
+rule total: items -> sum price
+"#,
+        )
+        .unwrap();
+    assert_incompatible(&engine, "shop", "common constraints on price");
+}
+
+#[test]
+fn written_catalog_forwards_lists_to_each_row_version() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec item
+data price: number
+spec basket
+data lines: item list
+rule amount: lines -> sum price
+spec basket 2025-06-01
+data lines: item list
+rule amount: (lines -> sum price) * 2
+spec shop
+rule items: item list -> with price: 5
+rule baskets: basket list -> with lines: items
+rule total: baskets -> sum amount
+"#,
+        )
+        .unwrap();
+    let plan = engine.plan("shop", "2025").unwrap();
+    for (day, total) in [("2025", 5), ("2025-06-01", 10)] {
+        let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+        assert_eq!(answer["total"], total);
+    }
+}
+
+#[test]
+fn written_catalog_inline_selection_returns_a_row() {
+    let mut engine = Engine::new();
+    engine
+        .load(
+            r#"
+spec item
+data price: number
+rule amount: price * 2
+spec item 2025-06-01
+data price: number
+rule amount: price * 3
+spec item 2026
+rule renamed: 1
+spec shop
+rule selected: item list -> with price: 5 -> first
+rule total: selected.amount
+spec shop 2026
+rule total: 25
+"#,
+        )
+        .unwrap();
+    engine.validate().unwrap();
+    let plan = engine.plan("shop", "2025").unwrap();
+    for (day, total) in [("2025", 10), ("2025-06-01", 15), ("2026", 25)] {
+        let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+        assert_eq!(answer["total"], total);
+    }
+}

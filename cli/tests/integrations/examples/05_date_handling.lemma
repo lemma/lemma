@@ -63,4 +63,4 @@ rule years_employed:
   time_employed as year as number
 
 rule membership_active:
-  std.now in membership_start...(membership_start + membership_length)
+  now in membership_start...(membership_start + membership_length)

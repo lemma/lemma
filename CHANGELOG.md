@@ -2,6 +2,13 @@
 
 ## [0.12.0]
 
+- **[breaking] Supply the calculation clock as `now`.** Remove `rule now: std.now`, replace `std.now` with `now` in requests and expressions, and rename unrelated declarations called `now` to `observed_at`. An evaluation such as `lemma evaluate invoice now=2024-01-03 --effective 2026` selects the 2026 rules and uses the supplied 2024 date for relative predicates. An unread branch needs no clock.
+- **[breaking] Declare shared inputs on a named `global spec`.** Replace `uses global rates` with `uses rates` after marking the declaration global. A binding affects its own import. Move a binding to the consumer that reads it or pass it explicitly through that consumer. See [repository inputs](cli/documentation/learn/composing_specs.md#repository-inputs).
+- **[breaking] Import `uses units: lemma std` in place of `uses lemma units`.** This preserves the `units` qualifier. A bare unit comes from the current scope, direct imports or explicitly exposed types. Qualify competing units, for instance `price as bank.money.usd`. A conversion between unrelated dimensions such as `5 eur as kg` fails during planning.
+- **[breaking] Group ambiguous negation and convert clock times explicitly.** Write `not(true) or true` or `not(true or true)`. For clock subtraction, `(2024-01-01T03:30:00Z as time - 01:00:00) as minute` gives 150 minutes.
+- Measures can use fixed ratios of like dimensions such as `gram/kilogram`. Row conversions use the selected row’s scale. Returned rows, including appended and nested rows, are serialized with their actual declaration and row index.
+- Long sequences of numeric equality guards on one selector use a balanced search. Last-match priority is unchanged.
+
 - One prepared plan and one saved artifact cover the root spec’s versions, inherited imports and list templates. Fixed pins keep their own selection date.
 - Named rows inherit open inputs from their source. A row-specific input overrides that value. Configured templates retain their bindings.
 - JSON evaluation reports possible missing inputs and their options separately from current violations.

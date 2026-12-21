@@ -412,14 +412,11 @@ uses lemma std
 data expensive: number
 data threshold: number
 rule main: expensive * 2
-  unless std.now > 1970-01-01 then threshold + 1
+  unless now > 1970-01-01 then threshold + 1
 "#,
     );
     let mut data = lemma_engine::Data::new();
-    data.insert(
-        "std.now",
-        lemma_engine::InputValue::Date("2026-03-07".into()),
-    );
+    data.insert("now", lemma_engine::InputValue::Date("2026-03-07".into()));
     data.insert("threshold", 4);
     let response = engine.evaluate("demo", "2026", data).expect("evaluate");
     let outcome = &response["main"];

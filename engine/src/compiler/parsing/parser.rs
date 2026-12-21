@@ -651,11 +651,19 @@ impl Parser {
     // Data parsing
     // ========================================================================
 
+    fn check_clock_name(&self, name: &str, token: &Token) -> Result<(), Error> {
+        if name.eq_ignore_ascii_case("now") {
+            return Err(self.error_at_token(token, "now is the calculation clock. Remove this declaration and supply now as request data, or rename the business field to observed_at"));
+        }
+        Ok(())
+    }
+
     fn parse_data(&mut self) -> Result<LemmaData, Error> {
         let data_token = self.expect(&TokenKind::Data)?;
         let start_span = data_token.span;
 
         let reference = self.parse_reference()?;
+        self.check_clock_name(&reference.name, &data_token)?;
         for segment in reference
             .segments
             .iter()
@@ -726,6 +734,19 @@ impl Parser {
     }
 
     fn parse_reference(&mut self) -> Result<Reference, Error> {
+        self.parse_path(false)
+    }
+
+    fn row_position(&self, token: &Token) -> bool {
+        token.kind == TokenKind::NumberLit
+            && token
+                .text
+                .of(&self.source)
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+    }
+
+    fn parse_path(&mut self, positions: bool) -> Result<Reference, Error> {
         let mut segments = Vec::new();
 
         let first = self.next()?;
@@ -754,6 +775,10 @@ impl Parser {
         while self.at(&TokenKind::Dot)? {
             self.next()?; // consume .
             let seg = self.next()?;
+            if positions && self.row_position(&seg) && self.at(&TokenKind::Dot)? {
+                segments.push(seg.text.of(&self.source).to_owned());
+                continue;
+            }
             if !can_be_label(&seg.kind) {
                 return Err(self.error_at_token(
                     &seg,
@@ -899,6 +924,7 @@ impl Parser {
     /// [`Self::parse_spec_ref_target`] (optional repository qualifier, spec name, optional
     /// effective date pin).
     fn parse_uses_item(&mut self, start_span: &Span) -> Result<LemmaData, Error> {
+        let first = *self.peek()?;
         let explicit_alias = if self.lexer.peek_second()?.kind == TokenKind::Colon {
             let peek = *self.peek()?;
             if is_keyword(&peek.kind) {
@@ -947,6 +973,7 @@ impl Parser {
             crate::compiler::limits::check_name_length(&implicit, "data", spec_name_source)?;
             implicit
         };
+        self.check_clock_name(&alias, &first)?;
 
         if self.at(&TokenKind::List)? {
             let list_tok = *self.peek()?;
@@ -1227,7 +1254,7 @@ impl Parser {
         let mut bindings = Vec::new();
         let mut binding_start_span = with_token.span;
         loop {
-            let path = self.parse_reference()?;
+            let path = self.parse_path(true)?;
             for segment in path.segments.iter().chain(std::iter::once(&path.name)) {
                 crate::compiler::limits::check_name_length(
                     segment,
@@ -1362,7 +1389,8 @@ impl Parser {
                 TokenKind::Colon => return Ok(true),
                 TokenKind::Dot => {
                     self.next()?;
-                    if !can_be_label(&self.peek()?.kind) {
+                    let token = *self.peek()?;
+                    if !can_be_label(&token.kind) && !self.row_position(&token) {
                         return Ok(false);
                     }
                     self.next()?;
@@ -1412,6 +1440,7 @@ impl Parser {
             ));
         }
         let rule_name = name_tok.text.of(&self.source).to_string();
+        self.check_clock_name(&rule_name, &name_tok)?;
         crate::compiler::limits::check_name_length(
             &rule_name,
             "rule",

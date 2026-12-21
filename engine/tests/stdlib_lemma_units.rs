@@ -192,7 +192,7 @@ fn show_lists_stdlib_typedefs_in_types() {
         .iter()
         .map(|field| field.reference.name.as_str())
         .collect::<Vec<_>>();
-    assert!(fields.contains(&"now"));
+    assert!(!fields.contains(&"now"));
     let expected = [
         "duration",
         "length",

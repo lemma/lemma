@@ -9,8 +9,7 @@ fn now_in_past_is_always_false() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule check: std.now in past
+rule check: now in past
     "#;
     document::plan_all(&mut engine, code).unwrap();
     assert!(!document::boolean_with_clock(
@@ -27,8 +26,7 @@ fn now_in_future_is_always_false() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule check: std.now in future
+rule check: now in future
     "#;
     document::plan_all(&mut engine, code).unwrap();
     assert!(!document::boolean_with_clock(
@@ -45,8 +43,7 @@ fn now_in_past_0_days_includes_now() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule check: std.now in past 0 day
+rule check: now in past 0 day
     "#;
     document::plan_all(&mut engine, code).unwrap();
     assert!(document::boolean_with_clock(
@@ -63,8 +60,7 @@ fn now_in_future_0_days_includes_now() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule check: std.now in future 0 day
+rule check: now in future 0 day
     "#;
     document::plan_all(&mut engine, code).unwrap();
     assert!(document::boolean_with_clock(
@@ -87,7 +83,6 @@ fn calendar_week_iso_year_boundary_dec_31_2025() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: 2025-12-31
 rule check: event_date in calendar week
     "#;
@@ -106,7 +101,6 @@ fn calendar_week_iso_week_53() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: 2027-01-01
 rule check: event_date in calendar week
     "#;
@@ -124,7 +118,6 @@ fn past_calendar_week_from_week_2_wraps_to_week_1() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: 2025-12-30
 rule check: event_date in past calendar week
     "#;
@@ -141,7 +134,6 @@ fn past_calendar_week_from_week_1_wraps_to_previous_year() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: 2025-12-25
 rule check: event_date in past calendar week
     "#;
@@ -158,7 +150,6 @@ fn future_calendar_week_from_week_52_wraps_to_next_year() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: 2026-01-02
 rule check: event_date in future calendar week
     "#;
@@ -177,7 +168,6 @@ fn in_past_with_date_arithmetic() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data start_date: 2026-02-01
 rule check: (start_date + 30 day) in past
     "#;
@@ -193,7 +183,6 @@ fn in_future_with_date_arithmetic() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data start_date: 2026-03-01
 rule check: (start_date + 30 day) in future
     "#;
@@ -209,8 +198,7 @@ fn now_plus_duration_produces_future_date() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule deadline: std.now + 30 day
+rule deadline: now + 30 day
 rule is_future: deadline in future
     "#;
     document::plan_all(&mut engine, code).unwrap();
@@ -229,8 +217,7 @@ fn now_minus_duration_produces_past_date() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
-rule past_point: std.now - 30 day
+rule past_point: now - 30 day
 rule is_past: past_point in past
     "#;
     document::plan_all(&mut engine, code).unwrap();
@@ -253,7 +240,7 @@ fn assert_event_violation(code: &str, rules: &[&str]) {
         Some(lemma_engine::parsing::PrimitiveKind::Date)
     );
     let answer = plan
-        .evaluate(lemma_engine::data! {"std.now":lemma_engine::InputValue::Date(at.into())})
+        .evaluate(lemma_engine::data! {"now":lemma_engine::InputValue::Date(at.into())})
         .unwrap();
     assert!(answer["event_date"].needed().is_empty());
     for &rule in rules {
@@ -270,7 +257,6 @@ fn past_requires_a_date_and_propagates_its_violation() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 rule event_date: veto "no event"
 rule check: event_date in past
 "#;
@@ -281,7 +267,6 @@ rule check: event_date in past
 fn future_window_alone_requires_a_date() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 rule event_date: veto "no event"
 rule check: event_date in future 1 day"#;
     assert_event_violation(code, &["event_date", "check"]);
@@ -292,7 +277,6 @@ fn calendar_and_tolerance_require_a_date_and_propagate_its_violation() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 rule event_date: veto "no event"
 rule calendar_check: event_date in past calendar week
 rule tolerance_check: event_date in past 1 day
@@ -310,7 +294,6 @@ fn in_past_weeks_tolerance() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-01
 rule check: event in past 2 week
     "#;
@@ -326,7 +309,6 @@ fn in_past_hours_tolerance() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07T08:00:00Z
 rule check: event in past 6 hour
     "#;
@@ -341,7 +323,6 @@ fn in_past_minutes_tolerance() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07T11:30:00Z
 rule check: event in past 45 minute
     "#;
@@ -356,7 +337,6 @@ fn in_future_weeks_tolerance() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-15
 rule check: event in future 2 week
     "#;
@@ -377,7 +357,6 @@ fn date_only_compared_with_now_with_time() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07
 rule check: event in past
     "#;
@@ -393,7 +372,6 @@ fn date_only_at_midnight_vs_now_at_midnight() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07
 rule check: event in past
     "#;
@@ -417,7 +395,6 @@ fn timezone_date_east_vs_utc_now() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07T01:00:00+05:00
 rule check: event in past
     "#;
@@ -435,7 +412,6 @@ fn timezone_date_west_vs_utc_now() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-06T20:00:00-05:00
 rule check: event in future
     "#;
@@ -454,7 +430,6 @@ fn calendar_year_different_timezones_same_utc_instant() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2027-01-01T00:30:00+02:00
 rule check: event in calendar year
     "#;
@@ -488,7 +463,6 @@ fn fractional_seconds_in_now_effective() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07T12:00:00.000001Z
 rule check: event in past
     "#;
@@ -504,7 +478,6 @@ fn fractional_seconds_same_second_different_microsecond() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-07T12:00:00.000001Z
 rule check: event in future
     "#;
@@ -523,7 +496,6 @@ fn date_sugar_result_used_in_unless() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data order_date: 2026-03-05
 data amount: 100
 rule discount: 0
@@ -539,8 +511,8 @@ fn now_arithmetic_in_rule_chain() {
     let code = r#"
 spec test
 uses lemma std
-rule thirty_days_ago: std.now - 30 day
-rule sixty_days_ago: std.now - 60 day
+rule thirty_days_ago: now - 30 day
+rule sixty_days_ago: now - 60 day
 rule window_size: sixty_days_ago...thirty_days_ago as second as number
     "#;
     let answer = document::with_clock(code, "2026-03-07T12:00:00Z");
@@ -557,7 +529,6 @@ fn not_in_past_is_equivalent_to_not_past() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-04-01
 rule check: not (event in past)
     "#;
@@ -572,7 +543,6 @@ fn not_in_future_on_past_date() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-01-01
 rule check: not (event in future)
     "#;
@@ -588,7 +558,7 @@ rule check: not (event in future)
 #[test]
 fn format_round_trip_now_keyword() {
     let input = "spec test
-uses lemma std\n\nrule current: std.now\n";
+uses lemma std\n\nrule current: now\n";
     let formatted = lemma_engine::formatting::format_source(
         input,
         lemma_engine::parsing::source::SourceType::Volatile,
@@ -596,7 +566,7 @@ uses lemma std\n\nrule current: std.now\n";
     .unwrap();
     assert_eq!(
         formatted,
-        "spec test\n\nuses lemma std\n\nrule current:\n  std.now\n"
+        "spec test\n\nuses lemma std\n\nrule current:\n  now\n"
     );
     let reparsed = lemma_engine::formatting::format_source(
         &formatted,
@@ -611,7 +581,6 @@ fn bare_in_past_before_next_rule_parses() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: date
 rule was_before_now: event_date in past
 rule recent: event_date in past 7 day
@@ -625,7 +594,6 @@ fn bare_in_future_before_next_rule_parses() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: date
 rule upcoming: event_date in future
 rule soon: event_date in future 7 day
@@ -639,7 +607,6 @@ fn format_round_trip_parenthesized_in_past_before_next_rule() {
     let input = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event_date: date
 rule was_before_now: (event_date in past)
 rule recent: event_date in past 7 day
@@ -667,7 +634,6 @@ fn very_old_date_in_past() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 1900-01-01
 rule check: event in past
     "#;
@@ -682,7 +648,6 @@ fn very_old_date_not_in_calendar_year() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 1900-01-01
 rule check: event not in calendar year
     "#;
@@ -701,7 +666,6 @@ fn calendar_month_feb_29_not_in_march() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2024-02-29
 rule check: event in calendar month
     "#;
@@ -719,7 +683,6 @@ fn past_calendar_month_feb_from_march_leap_year() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2024-02-29
 rule check: event in past calendar month
     "#;
@@ -738,7 +701,6 @@ fn in_past_365_days_tolerance() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2025-06-15
 rule check: event in past 365 day
     "#;
@@ -753,7 +715,6 @@ fn in_past_365_days_outside() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2024-01-01
 rule check: event in past 365 day
     "#;
@@ -774,7 +735,6 @@ fn two_dates_different_calendar_checks() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data start_date: 2026-03-05
 data end_date: 2025-09-15
 rule start_this_month: start_date in calendar month
@@ -796,7 +756,6 @@ fn effective_at_jan_1_midnight_calendar_year_boundary() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2025-12-31T23:59:59Z
 rule check: event in past calendar year
     "#;
@@ -812,7 +771,6 @@ fn effective_at_month_1_midnight_calendar_month_boundary() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-02-28T23:59:59Z
 rule check: event in past calendar month
     "#;
@@ -831,7 +789,6 @@ fn in_past_tolerance_with_future_date() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-04-01
 rule check: event in past 7 day
     "#;
@@ -848,7 +805,6 @@ fn in_future_tolerance_with_past_date() {
     let code = r#"
 spec test
 uses lemma std
-rule now: std.now
 data event: 2026-01-01
 rule check: event in future 7 day
     "#;

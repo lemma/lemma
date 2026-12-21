@@ -17,7 +17,7 @@ For the shorter import `use lemma::Engine;`, install with `cargo add lemma-engin
 
 ## Load and select a specification
 
-Load one or more documents with `Engine::load`. Use `Engine::validate` to check every root at every selection boundary, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair and a selection date. Unpinned imports inherit that date. A literal pin selects the imported subtree at its own date. A calculation that uses `std.now` receives it as data.
+Load one or more documents with `Engine::load`. Use `Engine::validate` to check each root declaration and its reachable dependencies, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair and a selection date. Unpinned imports inherit that date. A literal pin selects the imported subtree at its own date. A calculation that uses `now` receives it as data.
 
 Save this document as `return.lemma` beside `main.rs`.
 
@@ -48,7 +48,7 @@ Select `annual_return`. Supplying `local_tax.income` as 100 gives `intermediate`
 
 ## Evaluate with lemma-engine
 
-Pass the source above to `load`. Select the spec at an explicit date. A prepared plan keeps that selection for every request.
+Pass the source above to `load`. Select the spec at an explicit date. The prepared plan uses that date by default. Within its covered interval, call `plan.evaluate_at("2026-03-01", data)` to select inherited dependencies again without recompiling. The default date and plan metadata stay unchanged. A change of root declaration currently requires a new plan.
 
 ```rust
 use lemma_engine::{data, Engine};
@@ -161,7 +161,7 @@ The reader checks the format and Core versions, numeric representations, table r
 
 Admission establishes properties of the IR. It cannot certify who supplied the artifact, whether a source map is authentic or whether the compiler preserved the author's intent. Use a trusted distribution channel for programs.
 
-Create a fresh `Input` for each call. Use `input.set(&plan, "first.income", value)` for named inputs and `plan.evaluate` to run the request. Use `evaluate_at` when the caller must match the selection instant stored in the artifact.
+Create a fresh `Input` for each call. Use `input.set(&plan, "first.income", value)` for named inputs and `plan.evaluate` to run the request. For a different date, check `plan.covers(instant)`, bind named inputs with `input.set_at(&plan, instant, "first.income", value)` and call `plan.evaluate_at(instant, input)`. The start of the covered interval is inclusive and the end is exclusive. Older artifacts without a selection window accept only the stored instant.
 
 Read a named outcome with `answer.get("first.net")`. Use `plan.label("net")` for a root rule’s label and `answer.explain` for its reads. `answer.query` returns the Needed and Known graphs. `answer.must` returns mandatory keys. A caller path can map to multiple internal keys across selectable versions. Check `answer.keys` against the graph.
 
@@ -179,9 +179,9 @@ For the exact input representation and validation rules see [input.rs](src/runti
 
 A definition is identified by its repository, name and effective start. A use creates its own instance. A nested spec asks for its own open inputs. Each written row and each supplied row has its own descendants. A binding such as `-> with employer_rate: rate` deliberately shares the caller’s rate across copies. Supplying a different salary for the template leaves every row’s salary independent.
 
-An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A date preceding every version gives a `NO_VERSION_IN_FORCE` requirement. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
+An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A data-driven pin before the first version gives a `NO_VERSION_IN_FORCE` requirement. Missing coverage for a literal pin or an inherited use fails planning. Each member read through an inherited use needs a common type for the consumer declaration’s lifetime. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
 
-Declare `data now: date` when a rule needs the time. Each unbound copy asks separately. Use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
+Write `now` directly when a rule needs the calculation clock. Every import and row reads the same root input `now`. Supply it independently of the selection date. Use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
 
 A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> with 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_engine::runtime::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. It needs a value branch to establish the result type. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
 

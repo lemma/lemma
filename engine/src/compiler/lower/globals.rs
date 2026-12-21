@@ -165,8 +165,32 @@ impl Graph {
         Ok((read, present))
     }
 
+    // A clock is ordinary date data at the request root. Every use below
+    // it receives a lazy argument, including uses across repositories.
+    pub(super) fn clock(&mut self, scopes: &[Scope], d: usize, at: &Span) -> usize {
+        let label = if let Some(&label) = self.clocks.get(&d) {
+            label
+        } else {
+            let label = self.change_label(scopes, &[d]);
+            let (name, form) = if d == scopes[d].request_root {
+                self.measures.duration.get_or_insert_with(|| at.clone());
+                (
+                    "now",
+                    Form::Given((d, label), Some(super::dates::duration())),
+                )
+            } else {
+                ("#clock", Form::Argument((d, label)))
+            };
+            let root = self.push(at, form, vec![]);
+            self.member(d, label, name.into(), root);
+            self.clocks.insert(d, label);
+            label
+        };
+        self.push(at, Form::Name((d, label)), vec![])
+    }
+
     pub(super) fn share_inputs(&mut self, scopes: &[Scope]) -> Result<(), Error> {
-        if !scopes.iter().skip(1).any(|s| s.spec.global) {
+        if self.clocks.is_empty() && !scopes.iter().skip(1).any(|s| s.spec.global) {
             return Ok(());
         }
         let mut apps = vec![vec![]; scopes.len()];
@@ -174,6 +198,18 @@ impl Graph {
             if let Form::Application(d, ..) = node.form {
                 apps[d].push(i)
             }
+        }
+        let mut pending = self.clocks.keys().copied().collect::<Vec<_>>();
+        while let Some(d) = pending.pop() {
+            if d == scopes[d].request_root {
+                continue;
+            }
+            let parent = scopes[d].parent.unwrap_or(0);
+            if !self.clocks.contains_key(&parent) {
+                pending.push(parent);
+            }
+            let arg = self.clock(scopes, parent, &scopes[d].at);
+            self.attach_input(&apps[d], d, self.clocks[&d], arg, &scopes[d].at)?;
         }
         let mut sources = BTreeMap::new();
         let mut forwarded = BTreeMap::new();

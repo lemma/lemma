@@ -58,7 +58,7 @@ fn components(deps: &[Vec<usize>], roots: impl Iterator<Item = usize>) -> Vec<us
     groups
 }
 
-fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
+pub(super) fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
     let mut dependencies: Vec<_> = g
         .nodes
         .iter()
@@ -174,6 +174,7 @@ fn project_arguments(
 #[derive(Default)]
 pub(crate) struct References {
     pub inputs: BTreeMap<String, Vec<usize>>,
+    pub numbered: BTreeMap<(usize, usize), (usize, usize)>,
     pub writable: std::collections::BTreeSet<(usize, usize)>,
     pub rules: BTreeMap<String, usize>,
     pub edges: Vec<Vec<usize>>,
@@ -188,7 +189,16 @@ impl References {
             ..Self::default()
         };
         for (&(d, label), &id) in &g.roots {
-            if label < scopes[d].spec.data.len() {
+            if d == scopes[d].request_root && g.clocks.get(&d) == Some(&label) {
+                refs.writable.insert((d, label));
+                refs.inputs.entry("now".into()).or_default().push(id);
+            } else if label < scopes[d].spec.data.len() {
+                if g.numbered.fixed((d, label)) {
+                    refs.numbered.insert(
+                        (d, label),
+                        (scopes[d].rows[&label], scopes[d].fallback[&label].len()),
+                    );
+                }
                 if !matches!(g.nodes[id].form, Form::Given(..) | Form::Rows(_))
                     || g.bindings.contains_key(&(d, label))
                     || scopes[d]
@@ -739,7 +749,11 @@ impl Graph {
 // A projection after a choice or append must rank above the member in
 // every possible receiver. Propagate definition sets along the typed edges
 // before assigning ranks. Ordinary single-definition reads need no change.
-fn widen_projections(g: &mut Graph, order: &Ordering) -> bool {
+fn widen_projections(
+    g: &mut Graph,
+    order: &Ordering,
+    arguments: &BTreeMap<super::MemberId, Vec<usize>>,
+) -> bool {
     let mut receivers = BTreeMap::<usize, Vec<usize>>::new();
     let mut changed = false;
     for &i in &order.nodes {
@@ -766,6 +780,12 @@ fn widen_projections(g: &mut Graph, order: &Ordering) -> bool {
                 };
                 ds.clone()
             }
+            Form::Rows(m) => o
+                .parts
+                .iter()
+                .chain(arguments.get(m).into_iter().flatten())
+                .filter_map(|p| receivers.get(p))
+                .fold(Vec::new(), |set, ds| union_sets(&set, ds)),
             Form::Choose | Form::Append => {
                 let stride = if matches!(o.form, Form::Choose) { 2 } else { 1 };
                 o.parts
@@ -783,7 +803,6 @@ fn widen_projections(g: &mut Graph, order: &Ordering) -> bool {
                     | Form::Find
                     | Form::Lookup
                     | Form::Filter
-                    | Form::Rows(_)
                     | Form::Index(..) => first(),
                     Form::Map => o.parts[1],
                     Form::AddedItems(id) | Form::Binder(id) | Form::OuterBinder(id, _) => *id,
@@ -812,7 +831,16 @@ fn emit_nodes<'s>(
     a: &mut Annotations,
 ) -> Result<Vec<Option<Emitted>>, Error> {
     let mut ordering = order(g, scopes)?;
-    if widen_projections(g, &ordering) {
+    let row_ports = g
+        .row_assignments
+        .values()
+        .map(|&(port, _)| port)
+        .collect::<std::collections::BTreeSet<_>>();
+    let mut arguments = BTreeMap::<_, Vec<usize>>::new();
+    for &(member, arg) in &g.arguments {
+        arguments.entry(member).or_default().push(arg);
+    }
+    if widen_projections(g, &ordering, &arguments) {
         ordering = order(g, scopes)?;
     }
     g.clock_offsets = g.clock_offsets(scopes, &ordering);
@@ -820,10 +848,6 @@ fn emit_nodes<'s>(
         ordering = order(g, scopes)?;
     }
     let mut results: Vec<Option<Emitted>> = (0..g.nodes.len()).map(|_| None).collect();
-    let mut arguments = BTreeMap::<_, Vec<usize>>::new();
-    for &(member, arg) in &g.arguments {
-        arguments.entry(member).or_default().push(arg);
-    }
     let mut clock_sources = BTreeMap::new();
     let mut binding_errors = Vec::new();
     let member_roots = g
@@ -1040,7 +1064,7 @@ fn emit_nodes<'s>(
         let mut parts: Vec<_> = o.parts.iter().map(|&p| get(p).ann).collect();
         let children: Vec<_> = o.parts.iter().map(|&p| get(p).expr).collect();
         let mut inferred = None;
-        let (node, elem) = if let Some(&root) = ordering.recursive.get(&i) {
+        let (node, mut elem) = if let Some(&root) = ordering.recursive.get(&i) {
             let Form::Projection((d, label)) = o.form else {
                 unreachable!("BUG: a recursive read is a projection")
             };
@@ -1068,7 +1092,7 @@ fn emit_nodes<'s>(
         }
         let temporal = match o.form {
             Form::Across(ref ds, l) => get(g.roots[&(ds[0], l)]).temporal,
-            Form::Date | Form::LocalNow | Form::DateViolation(_) => Temporal::Date,
+            Form::Date | Form::DateViolation(_) => Temporal::Date,
             Form::Time | Form::AsTime(_) => Temporal::Time,
             Form::Shift(_) | Form::Range | Form::Endpoint(_) => get(o.parts[0]).temporal,
             Form::Violation(_, raw) => get(raw).temporal,
@@ -1126,6 +1150,21 @@ fn emit_nodes<'s>(
             {
                 let value = get(arg);
                 argument_rank = argument_rank.max(a.nodes[value.ann].rank);
+                // An inherited list can contain instances of the source or
+                // of the receiving declaration. Keep the public input precise.
+                if let (Form::Rows(_), Elem::Inst(left), Elem::Inst(right)) =
+                    (&o.form, &mut elem, &value.elem)
+                {
+                    let first = &scopes[left[0]];
+                    if row_ports.contains(&member)
+                        && right.iter().all(|&r| {
+                            std::ptr::eq(scopes[r].spec, first.spec)
+                                && scopes[r].fields == first.fields
+                        })
+                    {
+                        *left = union_sets(left, right);
+                    }
+                }
                 let compatible = if matches!(o.form, Form::Argument(_)) {
                     crate::runtime::ir::syntax::same_elem(&value.elem, &elem)
                 } else {
@@ -1478,13 +1517,6 @@ impl Emission<'_> {
                 Node::Choose(children[0], vec![], Ty::Elem(duration())),
                 duration(),
             ),
-            Form::LocalNow => {
-                let x = get(o.parts[0]);
-                if !x.is_date() {
-                    return Err(error(&o.at, "now must be a local date"));
-                }
-                (Node::Choose(children[0], vec![], x.ty()), duration())
-            }
             Form::Shift(op) => (Node::Prim(*op, children), duration()),
             Form::DateCount => (Node::Prim(Op::Div, children), Elem::Number),
             Form::Date | Form::Time => (Node::Prim(Op::Mul, children), duration()),
@@ -2230,6 +2262,12 @@ pub(crate) fn build(
             .enumerate()
             .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
         {
+            if graph.clocks.contains_key(&public) {
+                out.primitives
+                    .entry(public)
+                    .or_default()
+                    .insert("now".into(), crate::compiler::parsing::PrimitiveKind::Date);
+            }
             for (&name, &label) in &scope.labels {
                 if graph.polymorphic.contains_key(&(public, label)) {
                     continue;
@@ -2356,6 +2394,7 @@ pub(crate) fn build(
                 }
             }
         }
+        out.result_units(&graph, &scopes);
         for (&key, id) in &graph.written_units {
             if let Some(style) = graph.formats.get(id) {
                 out.written_units.insert(key, style.clone());
@@ -2384,7 +2423,20 @@ pub(crate) fn build(
                 );
             }
         }
-        out.ratio_units = std::mem::take(&mut graph.measures.ratios);
+        for d in 0..scopes.len() {
+            let mut seen = std::collections::BTreeSet::new();
+            for (owner, export) in graph.unit_sources(&scopes, d) {
+                for (ty, unit, factor) in graph.measures.ratios.get(&owner).into_iter().flatten() {
+                    if export.is_none_or(|(_, name)| name == ty) && seen.insert((owner, ty, unit)) {
+                        out.ratio_units.entry(d).or_default().push((
+                            ty.clone(),
+                            unit.clone(),
+                            factor.clone(),
+                        ));
+                    }
+                }
+            }
+        }
         out.month = graph.measures.month;
         out.families = std::mem::take(&mut graph.measures.families);
         out.measure_names = graph.take_measure_names();
@@ -2553,11 +2605,8 @@ pub(crate) fn build(
                     format!("{}#configured", s.spec.data[l].reference.name),
                 )
             });
-        let ports = (0..graph.ports.get(&d).copied().unwrap_or_default())
-            .map(|i| (2 * s.labels.len() + i, format!("#argument{i}")));
         for (label, name) in names
             .chain(derived)
-            .chain(ports)
             .chain(graph.extra.remove(&d).into_iter().flatten())
         {
             if !name.starts_with('#')
@@ -2676,6 +2725,7 @@ pub(crate) fn build(
     }
     if let Some(out) = formats.as_mut() {
         out.calendar_subjects = calendar_subjects;
+        out.selected_row_names = std::mem::take(&mut graph.selected_row_names);
     }
     let program = Program {
         root: 0,

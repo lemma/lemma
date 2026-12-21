@@ -1137,7 +1137,7 @@ fn an_authored_consumer_sums_clipped_periods() {
 }
 
 #[test]
-fn selectors_use_fixed_offsets_and_now_is_an_ordinary_local_name() {
+fn selectors_use_fixed_offsets_and_reject_the_obsolete_clock_path() {
     let source = "spec tariff 2027+02:00
 rule amount: 25
 spec tariff 2027
@@ -1159,7 +1159,7 @@ rule year_number: 2027 + 2";
         Err(Error::Source { .. })
     ));
     assert!(matches!(
-        artifact("spec annual_return\nrule instant: now"),
+        artifact("spec annual_return\nrule instant: std.now"),
         Err(Error::Source { .. })
     ));
 }
@@ -1202,20 +1202,20 @@ rule offset: (began - 2026-03-29) / 1 second";
 }
 
 #[test]
-fn each_now_is_local_and_never_selects_a_version() {
+fn each_business_date_is_local_and_never_selects_a_version() {
     let text = "spec tariff 2023
-data now: date
+data as_of: date
 rule rate: 10
-rule days: (now - 2023-06-01) / 1 day
+rule days: (as_of - 2023-06-01) / 1 day
 
 spec tariff 2025
-data now: date
+data as_of: date
 rule rate: 20
-rule days: (now - 2023-06-01) / 1 day
+rule days: (as_of - 2023-06-01) / 1 day
 
 spec annual_return 2023
 uses prior: tariff 2023-06-01
-uses current_tax: tariff -> with now: 2023-06-01
+uses current_tax: tariff -> with as_of: 2023-06-01
 rule elapsed: prior.days
 rule fixed_days: current_tax.days
 rule rates: prior.rate + current_tax.rate";
@@ -1229,7 +1229,7 @@ rule rates: prior.rate + current_tax.rate";
         },
         &ResourceLimits::representation(),
     )
-    .expect("local now");
+    .expect("local as_of");
     let p = load_saved(&a.into_bytes().expect("save"));
     let mut answer = p.evaluate(Input::default()).expect("partial");
     assert_eq!(integer(&answer, label(&p, "fixed_days")), 0);
@@ -1238,9 +1238,9 @@ rule rates: prior.rate + current_tax.rate";
     let key = p
         .key(&[
             Segment::Application("prior".into()),
-            Segment::Member("now".into()),
+            Segment::Member("as_of".into()),
         ])
-        .expect("prior.now");
+        .expect("prior.as_of");
     assert!(matches!(
         answer.outcome(elapsed),
         Some(Outcome::Violation(_))
@@ -1248,7 +1248,7 @@ rule rates: prior.rate + current_tax.rate";
     assert!(answer
         .query(elapsed)
         .unwrap()
-        .expect("missing prior.now")
+        .expect("missing prior.as_of")
         .0
         .spells(&key));
     let mut input = Input::default();
@@ -1275,16 +1275,16 @@ spec adjustment 2023-04-01
 rule base_rate: 2
 
 spec tariff 2023
-data now: date
+data as_of: date
 uses adjustment
 rule due: 10 + adjustment.base_rate
-rule elapsed: (now - 2023-06-01) / 1 day
+rule elapsed: (as_of - 2023-06-01) / 1 day
 
 spec tariff 2025
 uses adjustment
-data now: date
+data as_of: date
 rule due: 20 + adjustment.base_rate
-rule elapsed: (now - 2023-06-01) / 1 day
+rule elapsed: (as_of - 2023-06-01) / 1 day
 
 spec annual_return
 data filed: date
@@ -1339,7 +1339,7 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
     );
     let path = [
         Segment::Application("tariff".into()),
-        Segment::Member("now".into()),
+        Segment::Member("as_of".into()),
     ];
     let keys = plan.keys(&path);
     assert_eq!(keys.len(), 3);
@@ -1347,7 +1347,7 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
     assert_eq!(first.len(), keys[0].len());
     assert!(same_path(&first, &keys[0]));
     for key in &keys {
-        assert_eq!(plan.caller_path(key).expect("tariff.now"), path);
+        assert_eq!(plan.caller_path(key).expect("tariff.as_of"), path);
     }
     for year in [2023, 2026] {
         let mut input = Input::default();
@@ -1356,7 +1356,7 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
             date(year, 6),
         );
         let days = label(&plan, "days");
-        let mut missing = plan.evaluate(input).expect("missing now");
+        let mut missing = plan.evaluate(input).expect("missing as_of");
         let first = missing.key(&path).expect("first delivered tariff");
         let all = missing.keys(&path);
         assert_eq!(first.len(), all[0].len());
@@ -1368,8 +1368,8 @@ fn dynamic_versions_share_a_caller_key_but_keep_their_own_input_labels() {
             plan.key(&[Segment::Member("filed".into())]).expect("filed"),
             date(year, 6),
         );
-        complete.supply_instant(plan.key(&path).expect("now"), date(2023, 7));
-        let answer = plan.evaluate(complete).expect("supplied now");
+        complete.supply_instant(plan.key(&path).expect("as_of"), date(2023, 7));
+        let answer = plan.evaluate(complete).expect("supplied as_of");
         assert_eq!(integer(&answer, days), 30);
     }
 }
@@ -1456,20 +1456,20 @@ rule score: rating * 2";
 fn request_instants_keep_the_last_microsecond_and_reject_the_upper_endpoint() {
     let p = load(
         artifact(
-            "spec annual_return\ndata now: date\nrule elapsed: (now - 2026-01-01) / 1 microsecond",
+            "spec annual_return\ndata as_of: date\nrule elapsed: (as_of - 2026-01-01) / 1 microsecond",
         )
         .expect("date difference"),
     );
-    let now = label(&p, "now");
+    let as_of = label(&p, "as_of");
     for instant in [date(2026, 1) + 1, resolve::END - 1, resolve::END] {
         let mut input = Input::default();
         input.supply_instant(
-            p.key(&[Segment::Member("now".into())]).expect("date"),
+            p.key(&[Segment::Member("as_of".into())]).expect("date"),
             instant,
         );
         let answer = p.evaluate(input).expect("request");
         if instant == resolve::END {
-            assert!(matches!(answer.outcome(now), Some(Outcome::Violation(_))));
+            assert!(matches!(answer.outcome(as_of), Some(Outcome::Violation(_))));
         } else {
             let Some(Outcome::Val(v)) = answer.outcome(label(&p, "elapsed")) else {
                 panic!("elapsed microseconds")
@@ -1547,11 +1547,11 @@ rule multiplier: staff -> product bonus";
 #[test]
 fn written_row_dates_are_independent_unless_bound() {
     for shared in [false, true] {
-        let binding = if shared { " -> with now: filing" } else { "" };
+        let binding = if shared { " -> with as_of: filing" } else { "" };
         let source = format!(
             "spec employee
-data now: date
-rule days: (now - 2026-01-01) / 1 day
+data as_of: date
+rule days: (as_of - 2026-01-01) / 1 day
 spec annual_return
 data filing: date
 uses template: employee{binding}
@@ -1568,7 +1568,7 @@ rule result: staff -> sum days"
             [
                 Segment::Member("staff".into()),
                 Segment::Position(i),
-                Segment::Member("now".into()),
+                Segment::Member("as_of".into()),
             ]
         };
         let filing = [Segment::Member("filing".into())];
@@ -1661,7 +1661,7 @@ fn simultaneous_schedule_changes_create_one_period_and_no_calendar_input() {
     );
     let source = source.replace(
         "rule tax: family + housing",
-        "data now: date\nrule tax: family + housing + ((now - 2026-01-01) / 1 day)",
+        "data as_of: date\nrule tax: family + housing + ((as_of - 2026-01-01) / 1 day)",
     );
     let p = history_plan(&source, "tax");
     let mut partial = p
@@ -1675,7 +1675,7 @@ fn simultaneous_schedule_changes_create_one_period_and_no_calendar_input() {
     for start in [date(2026, 1), date(2026, 7)] {
         let path = [
             Segment::Application(format!("annual_return@{start}")),
-            Segment::Member("now".into()),
+            Segment::Member("as_of".into()),
         ];
         assert!(needed.spells(&partial.key(&path).expect("period date")));
     }
@@ -2468,9 +2468,8 @@ rule result: (first_bill.amount + second_bill.amount) as first_bill.money.gbp as
 }
 
 #[test]
-fn date_shifts_validate_the_result_and_use_local_now() {
+fn date_shifts_validate_the_result_and_use_the_calculation_clock() {
     let src = "spec annual_return
-data now: date
 rule later: now + 24 hour
 rule earlier: later - 2 day
 rule elapsed: (later - earlier) / 1 hour
@@ -2506,13 +2505,12 @@ rule result: 0 unless timely and after then 1";
         run(crate::runtime::END_OF_DATES - 1).outcome(label(&p, "later")),
         Some(Outcome::Violation(_))
     ));
-    assert!(artifact("spec annual_return\nrule result: 2026-04-01 in past").is_err());
+    assert!(artifact("spec annual_return\nrule result: 2026-04-01 in past").is_ok());
 }
 
 #[test]
 fn calendar_shift_clamps_at_the_end_of_the_target_month() {
     let src = "spec annual_return
-data now: date
 rule shifted: now + 1 month
 rule previous: now - 1 month
 rule next_year: now + 1 year
@@ -2561,7 +2559,6 @@ rule fraction: now + 1.5 month";
 #[test]
 fn calendar_period_membership_and_completed_months() {
     let src = "spec annual_return
-data now: date -> with 2024-03-01
 rule prior: 2024-02-29 in past calendar month
 rule week_match: 2024-02-29 in calendar week
 rule year_match: 2024-01-31 in calendar year
@@ -2575,7 +2572,12 @@ rule days: (2024-01-31...2024-02-29) as day as number";
             .into_bytes()
             .expect("save periods"),
     );
-    let a = p.evaluate(Input::default()).expect("calendar inputs");
+    let mut input = Input::default();
+    input.supply_instant(
+        p.key(&[Segment::Member("now".into())]).expect("clock"),
+        date(2024, 3),
+    );
+    let a = p.evaluate(input).expect("calendar inputs");
     for (name, value) in [("result", 1), ("whole", 1), ("pending", 0), ("days", 29)] {
         assert_eq!(integer(&a, label(&p, name)), value, "{name}");
     }
@@ -3922,7 +3924,7 @@ fn written_catalog_rows_are_sealed_and_keyed() {
 }
 
 #[test]
-fn appended_rows_keep_the_list_key_and_require_sealed_descendants() {
+fn appended_rows_keep_the_list_key_and_validate_read_descendants() {
     let src = TARIFFS.replace(
         "rule result: (rates -> find 20).price",
         "rule extra: rates -> with code: 30, price: 64
@@ -3941,7 +3943,13 @@ rule result: (large -> find 30).price",
         "spec district\ndata zone: number\n\n{}",
         src.replace("spec tariff", "spec tariff\nuses district")
     );
-    assert!(matches!(artifact(&nested),Err(Error::Source{message,..}) if message.contains("zone")));
+    let p = load(artifact(&nested).expect("unused district input"));
+    assert_eq!(
+        integer(&p.evaluate(Input::default()).unwrap(), label(&p, "result")),
+        64
+    );
+    let read = nested.replace("price > 40", "price > district.zone");
+    assert!(matches!(artifact(&read),Err(Error::Source{message,..}) if message.contains("zone")));
 }
 
 #[test]
@@ -4485,4 +4493,65 @@ rule result: local_tax.due + federal_tax.due";
     let (needed, known) = filled.query(result).unwrap().unwrap();
     assert!(!needed.spells(&key));
     assert!(known.spells(&key));
+}
+
+#[test]
+fn saved_list_cells_preserve_the_other_defaults() {
+    let bytes = artifact(
+        "spec annual_return
+data fares: number list -> with 10, 20, 30
+rule total: fares -> sum",
+    )
+    .unwrap()
+    .into_bytes()
+    .unwrap();
+    let plan = load_saved(&bytes);
+    let mut input = Input::default();
+    let field = [Segment::Member("fares".into()), Segment::Position(2)];
+    input.supply(plan.key(&field).unwrap(), ReqVal::Num(from_i64(5)));
+    for (request, total) in [(input, 45), (Input::default(), 60)] {
+        let answer = plan.evaluate(request).unwrap();
+        let Some(Outcome::Val(id)) = answer.outcome(label(&plan, "total")) else {
+            panic!("expected fare total")
+        };
+        assert_eq!(
+            small_integer(&num_of(answer.heap(), id).unwrap()),
+            Some(total)
+        );
+    }
+}
+
+#[test]
+fn saved_clock_is_independent_of_a_dynamic_currency_selection() {
+    let source = "spec fx
+data money: measure -> unit eur: 1
+rule edition: 1
+spec fx 2025-01-01
+data money: measure -> unit eur: 2
+rule edition: 2
+spec annual_return
+data booking: date
+uses fx -> effective booking
+data mass: measure -> unit kg: 1
+rule weight: 5 kg as kg as number
+rule edition: fx.edition
+rule recent: 0 unless 2024-01-02 in past then 1";
+    let plan = load_saved(&artifact(source).unwrap().into_bytes().unwrap());
+    for (year, edition) in [(2024, 1), (2026, 2)] {
+        for (month, recent) in [(1, 0), (2, 1)] {
+            let mut input = Input::default();
+            input.supply_instant(
+                plan.key(&[Segment::Member("booking".into())]).unwrap(),
+                date(year, 1),
+            );
+            input.supply_instant(
+                plan.key(&[Segment::Member("now".into())]).unwrap(),
+                date(2024, month),
+            );
+            let answer = plan.evaluate(input).unwrap();
+            assert_eq!(integer(&answer, label(&plan, "weight")), 5);
+            assert_eq!(integer(&answer, label(&plan, "edition")), edition);
+            assert_eq!(integer(&answer, label(&plan, "recent")), recent);
+        }
+    }
 }

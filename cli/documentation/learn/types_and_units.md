@@ -327,7 +327,7 @@ Calendar units (`year`, `month`) use calendar-aware arithmetic; duration units (
 
 ### Relative to `now`
 
-Supply `std.now` as data. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
+Supply `now` as data. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
 
 ```lemma
 spec recency
@@ -335,9 +335,6 @@ spec recency
 uses lemma std
 
 data event_date: date
-
-rule now:
-  std.now
 
 rule was_before_now:
   event_date in past

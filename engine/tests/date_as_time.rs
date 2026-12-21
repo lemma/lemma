@@ -11,7 +11,7 @@ fn effective_at(hour: u32, minute: u32) -> String {
 
 fn eval_bool(code: &str, rule: &str, clock: &str) -> bool {
     let data = lemma_engine::data! {
-    "std.now":lemma_engine::InputValue::Date(clock.into()),
+    "now":lemma_engine::InputValue::Date(clock.into()),
     "shift":lemma_engine::InputValue::Range(Box::new((lemma_engine::InputValue::Time("09:00".into()),lemma_engine::InputValue::Time("17:00".into()))))
     };
     document::boolean_with_data(&document::load_ok(code), "test", rule, "2026-03-07", data)
@@ -20,7 +20,7 @@ fn eval_bool(code: &str, rule: &str, clock: &str) -> bool {
 fn now_as_time_projects_clock() {
     let code = r#"spec test
 uses lemma std
-rule clock: std.now as time"#;
+rule clock: now as time"#;
     let out = document::with_clock(code, &effective_at(14, 30))["clock"]
         .format()
         .unwrap()
@@ -49,7 +49,7 @@ fn now_as_time_in_shift() {
     let code = r#"spec test
 uses lemma std
 data shift: time range
-rule in_evening: std.now as time in shift"#;
+rule in_evening: now as time in shift"#;
 
     assert!(eval_bool(code, "in_evening", &effective_at(12, 0)));
     assert!(!eval_bool(code, "in_evening", &effective_at(18, 0)));
@@ -60,7 +60,7 @@ fn now_in_shift_sugar() {
     let code = r#"spec test
 uses lemma std
 data shift: time range
-rule in_evening: std.now in shift"#;
+rule in_evening: now in shift"#;
 
     assert!(eval_bool(code, "in_evening", &effective_at(12, 0)));
     assert!(!eval_bool(code, "in_evening", &effective_at(18, 0)));
@@ -107,10 +107,8 @@ fn projection_uses_local_midnight_across_year_boundaries() {
             document::formatted_at(&code, "test", "clock", "2024"),
             clock
         );
-        let answer = document::with_clock(
-            "spec test\nuses lemma std\nrule clock: std.now as time",
-            date,
-        );
+        let answer =
+            document::with_clock("spec test\nuses lemma std\nrule clock: now as time", date);
         assert_eq!(answer["clock"].format(), Some(clock));
     }
 }
@@ -143,10 +141,9 @@ rule display: schedule.clock";
 fn supplied_date_crossing_utc_midnight_compares_as_local_time() {
     let code = "spec test
 uses lemma std
-rule now: std.now
-rule clock: std.now as time
-rule same: std.now as time is 00:15:00+02:00
-rule next_month: std.now + 1 month
+rule clock: now as time
+rule same: now as time is 00:15:00+02:00
+rule next_month: now + 1 month
 rule current: 2025-01-01 in calendar year";
     let answer = document::with_clock(code, "2025-01-01T00:15:00+02:00");
     assert_eq!(answer["clock"].format(), Some("00:15:00+02:00"));

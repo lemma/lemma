@@ -15,7 +15,11 @@ pub enum InputKind {
 
 impl Plan {
     pub(super) fn input_member(&self, input: &str) -> Option<(usize, usize)> {
-        let path = self.execution.key(&super::data::segments(input)?)?;
+        self.member_at(&super::data::segments(input)?)
+    }
+
+    fn member_at(&self, segments: &[crate::runtime::Segment]) -> Option<(usize, usize)> {
+        let path = self.execution.key(segments)?;
         let (crate::runtime::eval::heap::Seg::Label(label), prefix) = path.split_last()? else {
             return None;
         };
@@ -24,9 +28,30 @@ impl Plan {
 
     /// Resolve a caller path, including one-based positions in nested row lists.
     pub fn input_kind(&self, path: &str) -> Result<InputKind, Error> {
+        super::data::check_clock_path(path)?;
         let path = path.to_ascii_lowercase();
         let invalid = || Error::InvalidPath(path.clone());
-        let key = self.input_member(&path).ok_or_else(invalid)?;
+        let segments = super::data::segments(&path).ok_or_else(invalid)?;
+        let mut key = self.member_at(&segments).ok_or_else(invalid)?;
+        let numbered = &self.formats.references.numbered;
+        if !numbered.is_empty() {
+            if let Some(position) = segments
+                .iter()
+                .position(|s| matches!(s, crate::runtime::Segment::Position(_)))
+            {
+                if self
+                    .member_at(&segments[..position])
+                    .is_some_and(|list| numbered.contains_key(&list))
+                    && !self.execution.written_input(&segments)
+                {
+                    return Err(invalid());
+                }
+            }
+        }
+        let cell = self.execution.cell_list(key);
+        if let Some(list) = cell {
+            key.1 = list;
+        }
         // Repository inputs live at a generated root label outside the authored fields.
         if !self.formats.references.writable.contains(&key)
             && !self
@@ -44,7 +69,7 @@ impl Plan {
         }
         let ty = self.formats.member_types.get(&key).ok_or_else(invalid)?;
         let kind = ty.kind.ok_or_else(invalid)?;
-        Ok(if ty.list {
+        Ok(if ty.list && cell.is_none() {
             InputKind::List(kind)
         } else {
             InputKind::Scalar(kind)
@@ -105,15 +130,23 @@ impl Plan {
         if !names.is_empty() {
             return Some(names);
         }
-        let table = self.measure_table(label)?;
-        Some(
-            self.formats
-                .units
-                .get(&table)?
-                .keys()
-                .map(String::as_str)
-                .collect(),
-        )
+        if let Some(table) = self
+            .measure_table(label)
+            .and_then(|key| self.formats.units.get(&key))
+        {
+            return Some(table.keys().map(String::as_str).collect());
+        }
+        // A rule can return a computed instance, such as the holder of
+        // the first row. Its path is available only on the answer, but
+        // the resolved display unit is already known to the plan.
+        let Format::Amount { name, .. } = self.formats.styles.get(&(self.public, label))?.as_ref()
+        else {
+            return None;
+        };
+        Some(vec![name
+            .rsplit('.')
+            .next()
+            .expect("BUG: resolved unit name")])
     }
 
     fn measure_table(&self, label: usize) -> Option<(usize, usize)> {

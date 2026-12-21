@@ -30,6 +30,32 @@ pub fn verify(bytes: &[u8]) {
         missing.outcome(*label),
         Some(Outcome::Violation(_))
     ));
+    let now = plan
+        .key(&[Segment::Member("now".into())])
+        .expect("calculation clock");
+    let overdue = plan
+        .key(&[Segment::Member("overdue".into())])
+        .expect("overdue rule");
+    let [Seg::Label(overdue)] = overdue.as_slice() else {
+        panic!("expected overdue label")
+    };
+    let (needed, known) = missing.query(*overdue).unwrap().expect("clock dependency");
+    assert!(needed.spells(&now));
+    assert!(!known.spells(&now));
+    // UTC microseconds since 0001-01-01, at midnight on 2026-01-01.
+    let deadline = 63_902_822_400_000_000;
+    for (instant, expected) in [(deadline, 0), (deadline + 1, 1), (deadline - 1, 0)] {
+        let mut input = Input::default();
+        input.supply_instant(now.clone(), instant);
+        let answer = plan.evaluate(input).expect("clock request");
+        let Some(Outcome::Val(value)) = answer.outcome(*overdue) else {
+            panic!("expected overdue flag")
+        };
+        assert_eq!(
+            small_integer(&num_of(answer.heap(), value).expect("numeric flag")),
+            Some(expected)
+        );
+    }
     let mut retained = None;
     for _ in 0..2 {
         let (needed, known) = missing.query(*label).unwrap().expect("pay dependencies");

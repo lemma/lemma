@@ -122,7 +122,7 @@ rule value: (2024-01-02...2024-01-01) as hour as number"#;
 fn anon_explicit_temporal_window_plus_named_duration() {
     let code = r#"spec test
 uses lemma std
-rule value: ((std.now - 7 day...std.now) + 2 hour) as hour as number"#;
+rule value: ((now - 7 day...now) + 2 hour) as hour as number"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     let value = answer["value"].format().expect("span");
     assert_eq!(value, "170");

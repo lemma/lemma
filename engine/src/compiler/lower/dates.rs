@@ -164,7 +164,7 @@ impl Graph {
                     _ => zero,
                 },
                 Form::Name(m) => source(&self.roots[m]),
-                Form::LocalNow | Form::AsTime(_) | Form::Shift(_) => source(&parts[0]),
+                Form::AsTime(_) | Form::Shift(_) => source(&parts[0]),
                 Form::Additive(..) => parts
                     .iter()
                     .map(source)
@@ -266,7 +266,9 @@ impl Graph {
                                 .extra
                                 .get(&d)
                                 .and_then(|e| e.get(&l))
-                                .is_some_and(|name| !name.starts_with('#')))
+                                .is_some_and(|name| {
+                                    !name.starts_with('#') || name.starts_with("#cell")
+                                }))
                     {
                         let label = self.change_label(scopes, &[d]);
                         let result =

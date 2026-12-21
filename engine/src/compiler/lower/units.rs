@@ -85,6 +85,8 @@ pub(super) struct Measures {
     pub(super) constants: BTreeMap<usize, Rational>,
     display_products: BTreeMap<usize, display::Size>,
     scale_references: BTreeMap<usize, String>,
+    // Only types declared by a direct import extend the caller's vocabulary.
+    exports: BTreeMap<usize, BTreeSet<(usize, String)>>,
     pub month: Option<usize>,
     pub duration: Option<Span>,
     pub(super) ratios: BTreeMap<usize, Vec<(String, String, Rational)>>,
@@ -141,13 +143,20 @@ impl Measures {
 
     pub(super) fn element(&self, m: usize) -> Elem {
         match self.dimensions.get(&m) {
+            Some(v) if v.is_empty() => Elem::Measure(Meas::Ratio),
             Some(v) => Elem::Measure(Meas::Dimension(v.clone())),
             None => dimension(m),
         }
     }
 }
 
-type MeasureName<'a> = (Option<&'a str>, &'a str, &'a str, usize);
+type MeasureName<'a> = (
+    Option<&'a str>,
+    &'a str,
+    &'a str,
+    usize,
+    Option<&'a crate::compiler::literals::DateTimeValue>,
+);
 
 fn measure_name<'a>(scopes: &'a [Scope], owner: usize, member: usize) -> MeasureName<'a> {
     let source = &scopes[owner];
@@ -156,6 +165,7 @@ fn measure_name<'a>(scopes: &'a [Scope], owner: usize, member: usize) -> Measure
         source.spec.name.as_str(),
         source.spec.data[member].reference.name.as_str(),
         source.request_root,
+        source.spec.effective_from(),
     )
 }
 
@@ -179,6 +189,50 @@ impl Graph {
         scopes: &'a [Scope],
     ) -> Result<BTreeMap<MeasureName<'a>, MeasureName<'a>>, Error> {
         let mut links = BTreeMap::new();
+        // Resolve chains once per lookup. A bridge between two sets of
+        // versions must not rescan every unrelated measure.
+        let representative = |links: &mut BTreeMap<MeasureName<'a>, MeasureName<'a>>,
+                              name: MeasureName<'a>| {
+            let mut root = name;
+            while let Some(&next) = links.get(&root) {
+                root = next;
+            }
+            let mut current = name;
+            while let Some(parent) = links.get_mut(&current) {
+                current = std::mem::replace(parent, root);
+            }
+            root
+        };
+        // A temporal name alone is insufficient to identify a scale.
+        // Join tables through shared constant units, including bridge versions.
+        let mut anchors = BTreeMap::new();
+        for (d, scope) in scopes.iter().enumerate() {
+            for (i, field) in scope.spec.data.iter().enumerate() {
+                let DataValue::Definition {
+                    constraints: Some(commands),
+                    ..
+                } = &field.value
+                else {
+                    continue;
+                };
+                let id = measure_name(scopes, d, i);
+                for command in commands {
+                    let [CommandArg::Label(unit), CommandArg::UnitExpr(UnitArg::Factor(factor))] =
+                        command.args.as_slice()
+                    else {
+                        continue;
+                    };
+                    let key = (id.0, id.1, id.2, id.3, unit, factor);
+                    if let Some(other) = anchors.insert(key, id) {
+                        let target = representative(&mut links, id);
+                        let canonical = representative(&mut links, other);
+                        if canonical != target {
+                            links.insert(target, canonical);
+                        }
+                    }
+                }
+            }
+        }
         for caller in scopes.iter().filter(|s| !s.alternatives.is_empty()) {
             let mut reads = BTreeSet::new();
             for rule in &caller.spec.rules {
@@ -270,19 +324,18 @@ impl Graph {
                         path.owner,
                         path.member.expect("BUG: a named type has a declaration"),
                     );
-                    let target = *links.get(&name).unwrap_or(&name);
+                    let target = representative(&mut links, name);
                     let canonical = *first.get_or_insert(target);
-                    if target == canonical || target.0 != canonical.0 || target.1 != canonical.1 {
+                    if target.2 == canonical.2 || target.0 != canonical.0 || target.1 != canonical.1
+                    {
                         continue;
-                    }
-                    for value in links.values_mut() {
-                        if *value == target {
-                            *value = canonical;
-                        }
                     }
                     links.insert(target, canonical);
                 }
             }
+        }
+        for name in links.keys().copied().collect::<Vec<_>>() {
+            representative(&mut links, name);
         }
         Ok(links)
     }
@@ -405,6 +458,27 @@ impl Graph {
                     .iter()
                     .flatten()
                     .any(|c| c.command == TypeConstraintCommand::Unit);
+                if !adds_units {
+                    let mut ty = base;
+                    while let ParentType::List { inner } | ParentType::Ranged { inner } = ty {
+                        ty = inner;
+                    }
+                    if let ParentType::Qualified { spec_alias, inner } = ty {
+                        if let ParentType::Custom { name } = inner.as_ref() {
+                            if let Some(&child) = s
+                                .labels
+                                .get(spec_alias.as_str())
+                                .and_then(|label| s.children.get(label))
+                            {
+                                self.measures
+                                    .exports
+                                    .entry(d)
+                                    .or_default()
+                                    .insert((child, name.clone()));
+                            }
+                        }
+                    }
+                }
                 if !adds_units
                     && !matches!(
                         base,
@@ -681,14 +755,24 @@ impl Graph {
                             format!("Unknown unit '{r}' or number in the definition of '{unit}'"),
                         ));
                     }
-                    let size = if let Some(value) = scales
+                    // Storage carries coefficients. Computed and caller-bound
+                    // scales become available on the configured instance.
+                    let binding = scales
                         .get(&(d, r.name.as_str()))
-                        .filter(|_| r.segments.is_empty())
-                    {
+                        .filter(|_| r.segments.is_empty());
+                    let computed = r.segments.is_empty()
+                        && scopes[d].open_fields.is_some()
+                        && scopes[d]
+                            .labels
+                            .get(r.name.as_str())
+                            .is_some_and(|&label| label >= scopes[d].spec.data.len());
+                    let size = if computed || binding.is_some() {
                         let label = self.change_label(scopes, &[d]);
-                        let factor = match value {
-                            UsesBindingRhs::Literal(v) => self.literal(scopes, d, v, &site)?,
-                            UsesBindingRhs::References { .. } => self.push(
+                        let factor = match binding {
+                            Some(UsesBindingRhs::Literal(v)) => {
+                                self.literal(scopes, d, v, &site)?
+                            }
+                            Some(UsesBindingRhs::References { .. }) | None => self.push(
                                 &site,
                                 Form::Given((d, label), Some(Elem::Number)),
                                 vec![],
@@ -953,18 +1037,93 @@ impl Graph {
             measures: self.measures.declarations(self.measures.spans.len() + 1),
             exprs: Exprs::new(),
         };
+        // A cancelled physical dimension is a scale, not a Core measure.
+        // Fold its constant factors into dependent products before admission.
+        let ratios = self
+            .measures
+            .derived
+            .keys()
+            .copied()
+            .filter(|&m| dim(&program, m).is_some_and(|v| v.is_empty()))
+            .collect::<BTreeSet<_>>();
+        if !ratios.is_empty() {
+            for &(owner, unit) in &ordered {
+                let product = self
+                    .product(unit.size)
+                    .expect("BUG: ordered size is a product");
+                let site = self.nodes[unit.size].at.clone();
+                let dimensionless = ratios.contains(&unit.measure);
+                let (scales, terms): (Vec<_>, Vec<_>) = product
+                    .terms
+                    .into_iter()
+                    .partition(|term| dimensionless || ratios.contains(&term.unit.measure));
+                if scales.is_empty() {
+                    continue;
+                }
+                let (values, powers) = Self::constant_terms(&scales, &constants)
+                    .ok_or_else(|| error(&site, "a dimensionless unit requires constant scales"))?;
+                let Product::Done(scale) = supplied_product(&product.coefficient, &values, &powers)
+                else {
+                    return Err(error(
+                        &site,
+                        "the dimensionless scale exceeds the exact limit",
+                    ));
+                };
+                if dimensionless {
+                    if comb_dim(
+                        &program,
+                        &Expansion {
+                            terms: scales,
+                            coefficient: scale.clone(),
+                        }
+                        .pairs(),
+                    )
+                    .is_none_or(|v| !v.is_empty())
+                    {
+                        return Err(error(&site, "inconsistent dimensionless unit factors"));
+                    }
+                    let Exact::Value(factor) = divide(&one(), &scale) else {
+                        return Err(error(&site, "the ratio exceeds the exact limit"));
+                    };
+                    let ty = self.measures.declarers[&(owner, unit.measure, unit.label)].clone();
+                    let name = self.measures.tables[&owner]
+                        .iter()
+                        .find(|(_, u)| u.size == unit.size)
+                        .expect("BUG: declared scale")
+                        .0
+                        .clone();
+                    self.measures
+                        .ratios
+                        .entry(owner)
+                        .or_default()
+                        .push((ty, name, factor));
+                    constants.insert(unit.size, scale);
+                } else {
+                    let coefficient = self.push(&site, Form::Number(scale), vec![]);
+                    let value = self.compound(&site, unit.measure, terms);
+                    self.nodes[unit.size].parts = vec![coefficient, value];
+                }
+            }
+            ordered.retain(|(_, u)| !ratios.contains(&u.measure));
+            mixed.retain(|m| !ratios.contains(m));
+            for table in self.measures.tables.values_mut() {
+                table.retain(|(_, u)| !ratios.contains(&u.measure));
+            }
+            self.measures.derived.retain(|m, pairs| {
+                pairs.retain(|(m, _)| !ratios.contains(m));
+                !ratios.contains(m)
+            });
+            for &m in &ratios {
+                self.measures.dimensions.insert(m, vec![]);
+            }
+            program.measures = self.measures.declarations(self.measures.spans.len() + 1);
+        }
         if !mixed.is_empty() {
             self.normalize_sizes(&ordered, &mixed, &constants, &program, &receivers)?;
             program.measures = self.measures.declarations(self.measures.spans.len() + 1);
         }
         for &m in self.measures.derived.keys() {
             let dimension = dim(&program, m);
-            if dimension.as_ref().is_some_and(Vec::is_empty) {
-                return Err(error(
-                    self.measures.span(m),
-                    "a derived measure needs a nonempty dimension, but all factors cancel",
-                ));
-            }
             if !measure_ok(&program, m) {
                 return Err(error(
                     self.measures.span(m),
@@ -1992,7 +2151,7 @@ impl Graph {
         Ok(self.unit_receiver(members, receiver, at))
     }
 
-    fn import_path(
+    pub(super) fn import_path(
         scopes: &[Scope],
         d: usize,
         mut owner: usize,
@@ -2176,17 +2335,12 @@ impl Graph {
         let mut factor = builtin;
         let mut candidates = std::collections::BTreeSet::new();
         let mut amount = false;
-        let mut pending = vec![owner];
-        while let Some(scope) = pending.pop() {
-            if segments.is_empty() {
-                pending.extend(scopes[scope].children.values());
-                pending.extend(
-                    scopes[scope]
-                        .alternatives
-                        .values()
-                        .map(|versions| versions[0].1),
-                );
-            }
+        let sources = if segments.is_empty() {
+            self.unit_sources(scopes, d)
+        } else {
+            vec![(owner, None)]
+        };
+        for (scope, export) in sources {
             let single = [(None, scope)];
             let parent = scopes[scope].parent.filter(|_| scope != d);
             let versions = parent
@@ -2201,9 +2355,12 @@ impl Graph {
             let mut declared = false;
             for &(_, v) in versions {
                 let mut found = false;
-                amount |= ty.is_none() && self.has_unit(v, name);
+                amount |= ty.is_none() && export.is_none() && self.has_unit(v, name);
                 for (t, unit, value) in self.measures.ratios.get(&v).into_iter().flatten() {
-                    if unit == name && ty.is_none_or(|wanted| t == wanted) {
+                    if unit == name
+                        && export.is_none_or(|(_, wanted)| t == wanted)
+                        && ty.is_none_or(|wanted| t == wanted)
+                    {
                         let mut parts = Self::import_path(scopes, d, scope, at)?
                             .into_iter()
                             .map(|(scope, label)| {
@@ -2285,6 +2442,42 @@ impl Graph {
             .then(|| ParsedValue::NumberWithUnit(n.clone(), relative.to_owned()))
     }
 
+    // A dotted assignment also supplies the scope of its destination.
+    // Resolve a bare unit there only when the writer has no such spelling.
+    pub(super) fn binding_literal(
+        &mut self,
+        scopes: &[Scope],
+        (d, l): MemberId,
+        path: &Reference,
+        value: &ParsedValue,
+        at: &Span,
+    ) -> Result<usize, Error> {
+        if let ParsedValue::NumberWithUnit(n, unit) = value {
+            if !path.segments.is_empty()
+                && !unit.contains('.')
+                && self.bare_unit(scopes, d, unit, at)?.is_none()
+                && self.ratio_factor(scopes, d, unit, at)?.is_none()
+            {
+                let field = &scopes[d].spec.data[l];
+                let alias = match &field.value {
+                    DataValue::Definition {
+                        base: Some(ParentType::List { inner }),
+                        ..
+                    } => inner.to_string(),
+                    _ => field.reference.name.clone(),
+                };
+                let qualified = format!("{alias}.{}.{unit}", path.segments.join("."));
+                return self.literal(
+                    scopes,
+                    d,
+                    &ParsedValue::NumberWithUnit(n.clone(), qualified),
+                    at,
+                );
+            }
+        }
+        self.literal(scopes, d, value, at)
+    }
+
     pub(super) fn bind_local_amount(
         &mut self,
         scopes: &[Scope],
@@ -2304,6 +2497,11 @@ impl Graph {
         let ParsedValue::NumberWithUnit(n, spelling) = literal else {
             return Ok(false);
         };
+        let alias = &scopes[d].spec.data[l].reference.name;
+        if let Some(local) = self.local_amount(child, alias, literal) {
+            let value = self.literal(scopes, child, &local, at)?;
+            return self.bind_local_input(scopes, child, path, value, at);
+        }
         if self.ratio_factor(scopes, d, spelling, at)?.is_some() {
             return Ok(false);
         }
@@ -2313,7 +2511,6 @@ impl Graph {
         if target.members.first() != Some(&site) {
             return Ok(false);
         }
-        let alias = &scopes[d].spec.data[l].reference.name;
         let relative = spelling
             .strip_prefix(alias)
             .and_then(|tail| tail.strip_prefix('.'))
@@ -2371,6 +2568,45 @@ impl Graph {
             .insert((row, application, field), ports.value);
         let yes = self.push(at, Form::Boolean(true), vec![]);
         Ok([(ports.marker, yes), (ports.coefficient, magnitude)])
+    }
+
+    // A nested amount is sized by the receiving import. Its coefficient
+    // and presence travel from the row application to that import together.
+    pub(super) fn row_amount_label(
+        &mut self,
+        scopes: &[Scope],
+        row: usize,
+        key @ (owner, label): MemberId,
+        at: &Span,
+    ) -> Result<usize, Error> {
+        if row == owner {
+            return Ok(label);
+        }
+        if let Some(&port) = self.row_amount_labels.get(&key) {
+            return Ok(port);
+        }
+        let route = Self::import_path(scopes, row, owner, at)?;
+        let (&last, prefix) = route
+            .split_last()
+            .expect("BUG: nested amount has an import");
+        let port = self.change_label(scopes, &[row]);
+        let input = &self.nodes[self.roots[&key]];
+        let (ty, name) = match input.form {
+            Form::Given(_, Some(Elem::Boolean)) => (Elem::Boolean, "bound"),
+            Form::Given(_, Some(Elem::Number)) => (Elem::Number, "override"),
+            _ => unreachable!("BUG: an amount has a presence bit and a coefficient"),
+        };
+        let root = self.push(at, Form::Given((row, port), Some(ty)), input.parts.clone());
+        self.member(row, port, format!("#{name}{port}"), root);
+        let mut arg = self.push(at, Form::Name((row, port)), vec![]);
+        for &site in prefix {
+            let child = scopes[site.0].children[&site.1];
+            arg = self.port(&scopes[child], child, site, arg, at);
+        }
+        self.bindings.insert(key, arg);
+        self.forwards.entry(last).or_default().push((label, arg));
+        self.row_amount_labels.insert(key, port);
+        Ok(port)
     }
 
     fn amount_ports(
@@ -3110,6 +3346,26 @@ impl Graph {
         )
     }
 
+    pub(super) fn unit_sources(
+        &self,
+        scopes: &[Scope],
+        d: usize,
+    ) -> Vec<(usize, Option<&(usize, String)>)> {
+        let mut sources = vec![(d, None)];
+        for child in scopes[d].children.values().copied().chain(
+            scopes[d]
+                .alternatives
+                .values()
+                .map(|versions| versions[0].1),
+        ) {
+            sources.push((child, None));
+            for export in self.measures.exports.get(&child).into_iter().flatten() {
+                sources.push((export.0, Some(export)));
+            }
+        }
+        sources
+    }
+
     // Forward references use parsed sizes. Literal and cast lookup uses the lowered rows.
     fn bare_candidate<S: Copy, I: Iterator<Item = Unit<S>>>(
         &self,
@@ -3121,29 +3377,42 @@ impl Graph {
         same_size: impl Fn(S, S) -> bool,
     ) -> Result<Option<(usize, Unit<S>)>, Error> {
         let mut candidate: Option<(usize, Unit<S>)> = None;
-        let mut pending = vec![d];
-        while let Some(owner) = pending.pop() {
-            pending.extend(scopes[owner].children.values().rev());
-            pending.extend(
-                scopes[owner]
-                    .alternatives
-                    .values()
-                    .rev()
-                    .map(|versions| versions[0].1),
-            );
+        for (owner, ty) in self.unit_sources(scopes, d) {
             for row in rows(owner) {
+                if ty.is_some_and(|key| self.measures.names.get(key) != Some(&row.measure)) {
+                    continue;
+                }
                 if let Some((other, first)) = candidate {
                     // Independent instances share a bare spelling only for
                     // the very same measure with a provably identical size.
-                    if first.measure == row.measure
-                        && first.label == row.label
-                        && self
-                            .measures
-                            .inherited
-                            .get(&(other, first.measure, first.label))
-                            == Some(&owner)
-                    {
-                        continue;
+                    if first.measure == row.measure && first.label == row.label {
+                        let source = |d| {
+                            self.measures
+                                .inherited
+                                .get(&(d, row.measure, row.label))
+                                .copied()
+                                .unwrap_or(d)
+                        };
+                        let a = source(other);
+                        let b = source(owner);
+                        if a == b
+                            || ((a != other || b != owner)
+                                && std::ptr::eq(scopes[a].spec, scopes[b].spec)
+                                && [a, b].iter().all(|d| {
+                                    self.measures.tables.get(d).is_some_and(|rows| {
+                                        rows.iter().any(|(_, u)| {
+                                            u.measure == row.measure
+                                                && u.label == row.label
+                                                && self.measures.constants.contains_key(&u.size)
+                                        })
+                                    })
+                                }))
+                        {
+                            if b == owner && a != owner {
+                                candidate = Some((owner, row));
+                            }
+                            continue;
+                        }
                     }
                     if first.measure == row.measure && same_size(first.size, row.size) {
                         continue;

@@ -96,7 +96,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 
 **Date predicates relative to `now`**
 
-`std.now` is a date supplied as data. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
+`now` is a date supplied as data. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
 
 | Form | Meaning |
 |------|---------|
@@ -114,9 +114,6 @@ uses lemma std
 
 data event_date: date
   -> help "When did the event happen?"
-
-rule now:
-  std.now
 
 rule recent:
   event_date in past 7 day

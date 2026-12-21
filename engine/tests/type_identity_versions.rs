@@ -1,10 +1,7 @@
 #![cfg(feature = "compiler")]
 
-//! Type identity must include the declaring spec version.
-//!
-//! Two pins to different versions of a measure type are different families.
-//! Mixing their values is a planning Error. Same version via two pins shares
-//! one family. Unpinned interface drift ignores version in the family key.
+//! Pinned measures share a family through a common unit with the same scale.
+//! An unpinned reference must also have a compatible interface across selections.
 
 #[path = "support/document.rs"]
 pub mod document;
@@ -14,22 +11,20 @@ use lemma_engine::{data, InputValue};
 fn assert_unit_type_error(code: &str) {
     let error = document::plan_all(&mut lemma_engine::Engine::new(), code)
         .expect_err("incompatible pinned units");
-    let lemma_engine::Error::Admission(lemma_engine::runtime::LoadError::Rejected(reports)) = error
-    else {
-        panic!("expected a unit type error, got {error}")
+    let lemma_engine::Error::Source { at, message } = error else {
+        panic!("expected a source error, got {error}")
     };
-    let [report] = reports.as_slice() else {
-        panic!("expected one type error")
-    };
-    assert!(matches!(
-        report.report.rejection,
-        lemma_engine::core::plan::reports::Rejection::Typing
-    ));
-    assert_eq!(report.span.file, "source-1.lemma");
-    assert_eq!(
-        &code[report.span.start..report.span.end],
-        "data money: measure\n  -> unit eur: 1"
-    );
+    assert_eq!(at.file, "source-1.lemma");
+    match &code[at.start..at.end] {
+        "x as usd" => assert!(
+            message.starts_with(
+                "Cannot convert 'x as usd': units belong to different measure families"
+            ),
+            "{message}"
+        ),
+        "x > y" => assert_eq!(message, "Cannot compare unrelated measure types x and y."),
+        expr => panic!("error at unexpected expression {expr}"),
+    }
 }
 
 #[test]
@@ -52,7 +47,10 @@ data y: b.money
 rule total: x + y
 "#,
     );
-    assert_eq!(msg,"source-1.lemma:223..228: anonymous intermediate at rule boundary: choose a unit from a.money or b.money");
+    assert_eq!(
+        msg,
+        "source-1.lemma:223..228: Cannot add unrelated measure types: x and y."
+    );
 }
 
 #[test]
@@ -214,4 +212,23 @@ fn independent_root_declarations_can_replace_their_measure_tables() {
     engine.load("spec pricing 2024\ndata money: measure\n  -> unit eur: 1\nspec pricing 2025\ndata money: measure\n  -> unit usd: 1").unwrap();
     let plan = engine.plan("pricing", "2024").unwrap();
     assert_eq!(plan.show().declaration.name, "pricing");
+}
+
+#[test]
+fn shared_scales_connect_pinned_tables_through_a_third_version() {
+    let source = "spec pricing 2024
+data money: measure -> unit eur: 1
+spec pricing 2025
+data money: measure -> unit eur: 1 -> unit cent: 0.01
+spec pricing 2026
+data money: measure -> unit cent: 0.01
+spec report
+uses original: pricing 2024
+uses current: pricing 2026
+uses transition: pricing 2025
+rule total: (1 original.eur + 25 current.cent) as transition.money.cent";
+    assert_eq!(
+        document::formatted(source, "report", "total"),
+        "125 transition.money.cent"
+    );
 }

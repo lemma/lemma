@@ -221,12 +221,12 @@ fn append_under_key_that_is_no_member_is_a_planning_error() {
 }
 
 #[test]
-fn append_under_computed_key_must_close_row() {
-    let message = document::load_planning_err(&append_under_bad_key("doubled"));
-    assert_eq!(
-        &message,
-        "source-1.lemma:169..224: appended row 1 leaves label open"
-    );
+fn append_under_computed_key_reads_only_the_key_dependencies() {
+    let engine = document::load_ok(format!(
+        "{}\nrule score_found: (appended -> find 20).score",
+        append_under_bad_key("doubled")
+    ));
+    assert_eq!(evaluate(&engine, "catalog", Data::new())["score_found"], 10);
 }
 
 #[test]

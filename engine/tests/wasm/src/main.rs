@@ -14,6 +14,7 @@ rule award_amount: award.bonus
 data hours: number
 data extras: adjustment list
 rule pay: hours * 20
+rule overdue: 0 unless 2026-01-01 in past then 1
 rule bonuses: extras -> sum bonus
 rule repeated: extras -> with extras
 rule doubled: repeated -> sum bonus

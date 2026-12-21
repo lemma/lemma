@@ -978,7 +978,7 @@ rule out: mass
             .declaration
             .data
             .iter()
-            .any(|d| d.reference.name == "now"));
+            .any(|d| d.reference.name == "duration"));
         assert!(std.declaration.data.len() > 1);
         assert_eq!(
             spec_picker_label(std),

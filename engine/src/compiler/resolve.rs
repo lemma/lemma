@@ -62,6 +62,8 @@ pub(super) struct Scope<'a> {
     pub alternatives: BTreeMap<usize, Vec<(Option<u64>, usize)>>,
     pub rows: BTreeMap<usize, usize>,
     pub forwarded_rows: BTreeMap<usize, usize>,
+    // A written list uses its first row as the handle for the complete selection.
+    pub catalog_versions: Vec<(Option<u64>, usize)>,
     pub catalogs: BTreeMap<usize, usize>,
     // Instance-valued rules, resolved after list argument forwarding.
     pub row_results: BTreeMap<usize, usize>,
@@ -96,6 +98,9 @@ fn unknown_spec(
     at: Option<&Span>,
     consumer: Option<&LemmaSpec>,
 ) -> Error {
+    if let (Some("lemma"), "units", Some(at)) = (repo, name, at) {
+        return error(at,"lemma units moved to lemma std. Write uses units: lemma std to keep the units qualifier");
+    }
     let message = match consumer {
         Some(owner) => format!("unknown spec {name} required by {}", owner.name),
         None => format!("unknown spec {name}"),
@@ -216,6 +221,7 @@ impl<'a> Scope<'a> {
             alternatives: BTreeMap::new(),
             rows: BTreeMap::new(),
             forwarded_rows: BTreeMap::new(),
+            catalog_versions: Vec::new(),
             catalogs: BTreeMap::new(),
             row_results: BTreeMap::new(),
             keyed_rows: BTreeSet::new(),
@@ -315,6 +321,16 @@ impl<'a> Scope<'a> {
         )
     }
 
+    pub(super) fn needs_selection_key(&self, scopes: &[Scope]) -> bool {
+        self.alternatives
+            .keys()
+            .any(|&l| self.inherited(l) || self.templates.get(&l) == Some(&l))
+            || self
+                .catalogs
+                .values()
+                .any(|&row| !scopes[row].catalog_versions.is_empty())
+    }
+
     pub(super) fn selection_window(scopes: &[Scope]) -> (u64, u64) {
         scopes.iter().filter(|s| s.follows).fold(
             (0, crate::runtime::END_OF_DATES),
@@ -354,7 +370,12 @@ impl<'a> Scope<'a> {
             .into_iter()
             .map(|(alias, row)| (alias + offset, row + offset))
             .collect();
-        for (_, child) in self.alternatives.values_mut().flatten() {
+        for (_, child) in self
+            .alternatives
+            .values_mut()
+            .flatten()
+            .chain(&mut self.catalog_versions)
+        {
             *child += offset;
         }
         for child in self
@@ -1273,8 +1294,26 @@ pub(super) fn resolve_catalog<'a>(
                 DataValue::Import {
                     spec_ref,
                     effective_ref,
-                    ..
+                    bindings,
                 } => {
+                    use crate::compiler::parsing::ParentType;
+                    if spec_ref.name == spec.name
+                        && data.reference.name == spec.name
+                        && spec_ref.repository.is_none()
+                        && spec_ref.effective.is_none()
+                        && effective_ref.is_none()
+                        && !bindings.is_empty()
+                        && spec.data.iter().any(|field| matches!(
+                            &field.value,
+                            DataValue::Definition { base: Some(ParentType::List { inner }), .. }
+                            if matches!(inner.as_ref(), ParentType::Custom { name } if name == &spec.name)
+                        ))
+                    {
+                        return Err(error(
+                            &at,
+                            format!("recursive rows of {} cannot yet receive bindings from their parent", spec.name),
+                        ));
+                    }
                     let repo = spec_ref
                         .repository
                         .as_ref()
@@ -1624,12 +1663,29 @@ pub(super) fn resolve_catalog<'a>(
                     key = instant(date, &at)?;
                 }
             }
-            let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
-            child.inherit_selection(&scopes[i], follows);
-            if let Some(fields) = fields {
-                assign_key(&mut child, fields, at.clone())?;
+            let candidates = if selection == RootSelection::Declaration
+                && i == 0
+                && follows
+                && catalog.contains_key(&(repo.map(str::to_owned), target.to_owned()))
+            {
+                slices(catalog, repo, target, &at, i, Some(&scopes[i]))?
+            } else {
+                let mut child = select(catalog, repo, target, key, &at, Some(i), None)?;
+                child.inherit_selection(&scopes[i], follows);
+                vec![(None, child)]
+            };
+            let mut versions = Vec::new();
+            for (start, mut child) in candidates {
+                if let Some(fields) = fields {
+                    assign_key(&mut child, fields, at.clone())?;
+                }
+                let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
+                versions.push((start, index));
             }
-            let index = add_scope(&mut scopes, &mut count, child, &at, resources)?;
+            let index = versions[0].1;
+            if versions.len() > 1 {
+                scopes[index].catalog_versions = versions;
+            }
             let label = scopes[i].labels[rule.name.as_str()];
             scopes[i].catalogs.insert(label, index);
             if fields.is_some() {
@@ -1668,12 +1724,17 @@ pub(super) fn resolve_catalog<'a>(
                 }
                 cursor = *list;
             }
+            if selects_row {
+                // An inline list has no source rule to follow in resolve_rule_results.
+                let label = scopes[i].labels[rule.name.as_str()];
+                if let Some(&row) = scopes[i].catalogs.get(&label) {
+                    scopes[i].row_results.insert(label, row);
+                }
+                continue;
+            }
             if let crate::compiler::parsing::ExpressionKind::Reference(r) = e.table.kind(cursor) {
                 if r.segments.is_empty() {
                     if let Some(&label) = scopes[i].labels.get(r.name.as_str()) {
-                        if selects_row {
-                            continue;
-                        }
                         aliases
                             .entry(label)
                             .or_insert_with(Vec::new)
@@ -1691,6 +1752,9 @@ pub(super) fn resolve_catalog<'a>(
         while let Some((source, row)) = ready.pop() {
             for target in aliases.remove(&source).into_iter().flatten() {
                 if let Some((fields, at)) = keys.remove(&target) {
+                    for (_, other) in scopes[row].catalog_versions.clone().into_iter().skip(1) {
+                        assign_key(&mut scopes[other], fields, at.clone())?;
+                    }
                     assign_key(&mut scopes[row], fields, at)?;
                     scopes[i].keyed_rows.insert(target);
                 }
@@ -1830,6 +1894,26 @@ pub(super) fn resolve_catalog<'a>(
     }
     let mut shared = BTreeMap::<usize, BTreeSet<usize>>::new();
     for d in (0..scopes.len()).rev() {
+        if scopes[d].spec.rules.iter().any(|rule| {
+            std::iter::once(&rule.expression)
+                .chain(
+                    rule.unless_clauses
+                        .iter()
+                        .flat_map(|c| [&c.condition, &c.result]),
+                )
+                .any(|expr| {
+                    expr.table.ids().any(|id| {
+                        use crate::compiler::parsing::ExpressionKind::*;
+                        match expr.table.kind(id) {
+                            Reference(r) => r.name == "now" && r.segments.is_empty(),
+                            DateCalendar(..) | DateRelative(..) | PastFutureRange(..) => true,
+                            _ => false,
+                        }
+                    })
+                })
+        }) {
+            shared.entry(d).or_default();
+        }
         for (&field, &child) in &scopes[d].children {
             if scopes[child].spec.global {
                 shared.entry(d).or_default().insert(field);
@@ -1948,7 +2032,24 @@ pub(super) fn resolve_catalog<'a>(
             // inputs of every child with bindings, even when the expression
             // reads both a shared input and data local to the row.
             let mut storage = Vec::new();
-            while let Some((owner, fields)) = sealed.pop_first() {
+            while let Some((owner, mut fields)) = sealed.pop_first() {
+                // Global data are shared, but ordinary children of a global
+                // wrapper still have one request path per row.
+                for (&field, &child) in &scopes[owner].children {
+                    let wrapper = &scopes[child];
+                    if wrapper.spec.global
+                        && wrapper.children.values().any(|&v| !scopes[v].spec.global)
+                    {
+                        fields.remove(&field);
+                        let shared = sealed.entry(child).or_default();
+                        shared.extend((0..wrapper.spec.data.len()).filter(|label| {
+                            wrapper
+                                .children
+                                .get(label)
+                                .is_none_or(|&v| scopes[v].spec.global)
+                        }));
+                    }
+                }
                 seal_children(&scopes, &mut sealed, owner)?;
                 storage.push((owner, fields));
             }
@@ -2143,6 +2244,18 @@ fn link_list_arguments(
     let mut placed = Vec::new();
     let mut sites = scopes.iter().map(|s| s.at.clone()).collect::<Vec<_>>();
     for (host, scope) in scopes.iter().enumerate() {
+        for (&list, &alias) in &scope.templates {
+            if let Some(&source) = scope.children.get(&alias) {
+                placed.push((scope.rows[&list], source));
+            }
+        }
+        for (&list, rows) in &scope.fallback {
+            for &(_, _, alias) in rows {
+                if let Some(source) = alias.and_then(|a| scope.children.get(&a)) {
+                    placed.push((scope.rows[&list], *source));
+                }
+            }
+        }
         for (&alias, &child) in &scope.children {
             let Some(DataValue::Import { bindings, .. }) =
                 scope.spec.data.get(alias).map(|d| &d.value)
@@ -2150,9 +2263,15 @@ fn link_list_arguments(
                 continue;
             };
             for b in bindings {
-                if !b.path.segments.is_empty() {
+                let Some(child) = b.path.segments.iter().try_fold(child, |d, part| {
+                    let owner = &scopes[d];
+                    owner
+                        .children
+                        .get(owner.labels.get(part.as_str())?)
+                        .copied()
+                }) else {
                     continue;
-                }
+                };
                 let Some(&label) = scopes[child].labels.get(b.path.name.as_str()) else {
                     continue;
                 };
@@ -2250,6 +2369,25 @@ fn link_list_arguments(
                 expression.table.kind(cursor)
             {
                 cursor = *list;
+                if let crate::compiler::parsing::ListCommand::With {
+                    rows: crate::compiler::parsing::ListWithRows::Values(values),
+                } = command
+                {
+                    for &value in values {
+                        if let crate::compiler::parsing::ExpressionKind::Reference(reference) =
+                            expression.table.kind(value)
+                        {
+                            if let Some(&source) = scope
+                                .labels
+                                .get(reference.name.as_str())
+                                .filter(|_| reference.segments.is_empty())
+                                .and_then(|l| scope.children.get(l))
+                            {
+                                placed.push((row, source));
+                            }
+                        }
+                    }
+                }
                 let crate::compiler::parsing::ListCommand::With {
                     rows: crate::compiler::parsing::ListWithRows::FieldPairs(pairs),
                 } = command
@@ -2257,13 +2395,6 @@ fn link_list_arguments(
                     continue;
                 };
                 for (field, id) in pairs {
-                    let Some(&label) =
-                        scopes[row].labels.get(field.name.as_str()).filter(|label| {
-                            field.segments.is_empty() && scopes[row].rows.contains_key(label)
-                        })
-                    else {
-                        continue;
-                    };
                     let crate::compiler::parsing::ExpressionKind::Reference(reference) =
                         expression.table.kind(*id)
                     else {
@@ -2284,11 +2415,22 @@ fn link_list_arguments(
                     else {
                         continue;
                     };
-                    let expected = &scopes[scopes[row].rows[&label]];
-                    if std::ptr::eq(expected.spec, scopes[target].spec)
-                        && expected.fields == scopes[target].fields
+                    let versions = &scopes[row].catalog_versions;
+                    for row in std::iter::once(row).chain(versions.iter().skip(1).map(|&(_, v)| v))
                     {
-                        links.entry((row, label)).or_insert((target, None));
+                        let Some(&label) =
+                            scopes[row].labels.get(field.name.as_str()).filter(|label| {
+                                field.segments.is_empty() && scopes[row].rows.contains_key(label)
+                            })
+                        else {
+                            continue;
+                        };
+                        let expected = &scopes[scopes[row].rows[&label]];
+                        if std::ptr::eq(expected.spec, scopes[target].spec)
+                            && expected.fields == scopes[target].fields
+                        {
+                            links.entry((row, label)).or_insert((target, None));
+                        }
                     }
                 }
             }

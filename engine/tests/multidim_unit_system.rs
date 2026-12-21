@@ -517,7 +517,7 @@ rule bad: ((a * b) mod 2) / c"#;
 // =============================================================================
 
 #[test]
-fn dimensionless_derived_measure_cannot_define_compound_unit() {
+fn dimensionless_derived_measure_scales_a_compound_unit() {
     let code = r#"spec units
 data mass_type: measure
   -> unit kg: 1
@@ -529,7 +529,7 @@ data scaled_mass_type: measure
 data base_mass: 10 kg
 data scale: 2 mass_ratio
 rule result: (base_mass * scale) as scaled_kg"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:73..125: a derived measure needs a nonempty dimension, but all factors cancel");
+    assert_eq!(document::formatted(code, "units", "result"), "20 scaled_kg");
     let with_number = code
         .replace(
             "data ratio_type: measure\n  -> unit mass_ratio: kg/kg\n",
@@ -554,7 +554,7 @@ data ratio_type: measure
 data m: 5 kg
 data r: 3 mass_ratio
 rule scaled: (m * r) as kg"#;
-    assert_eq!(document::load_err(code), "source-1.lemma:51..103: a derived measure needs a nonempty dimension, but all factors cancel");
+    assert_eq!(document::formatted(code, "units", "scaled"), "15 kg");
     let with_ratio = code
         .replace(
             "data ratio_type: measure\n  -> unit mass_ratio: kg/kg\n",

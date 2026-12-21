@@ -28,16 +28,14 @@ data expensive: 10
 data threshold: number
 data unrelated: 5
 rule main: expensive * 2
-  unless std.now > 1970-01-01 then threshold + 1
+  unless now > 1970-01-01 then threshold + 1
 rule other: unrelated * 2
 "#,
     )
     .plan("demo", "2026-03-07")
     .unwrap();
     let answer = plan
-        .evaluate(
-            data! {"std.now":lemma_engine::InputValue::Date("2026-03-07".into()),"threshold":4},
-        )
+        .evaluate(data! {"now":lemma_engine::InputValue::Date("2026-03-07".into()),"threshold":4})
         .unwrap();
     assert_eq!(answer["main"], 5);
     assert!(present_paths(&answer, "main").is_empty());

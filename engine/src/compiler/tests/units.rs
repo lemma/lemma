@@ -577,6 +577,7 @@ data money: measure
   -> unit gbp: rate
 spec invoice
 uses shop: pricing
+data currency: shop.money
 spec annual_return
 uses first_bill: invoice
 uses second_bill: invoice

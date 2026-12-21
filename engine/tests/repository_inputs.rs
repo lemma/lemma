@@ -3,23 +3,28 @@
 use lemma_engine::{data, Engine, Error, InputValue, Value};
 
 #[test]
-fn standard_now_follows_repository_boundaries() -> Result<(), Error> {
+fn global_observation_date_follows_repository_boundaries() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "repo tax
+global spec calendar
+data observed: date
 spec threshold
-uses lemma std
-rule recent: std.now >= 2025-01-01
+uses calendar
+rule recent: calendar.observed >= 2025-01-01
 spec income_tax
-uses lemma std
+uses calendar
 uses threshold
 rule recent: threshold.recent
 repo payroll
+global spec calendar
+data observed: date
 spec salary
 uses lemma std
-uses current: tax income_tax -> with std.now: std.now
+uses calendar
+uses current: tax income_tax -> with calendar.observed: calendar.observed
 uses independent: tax income_tax
-uses historical: tax income_tax 2021 -> with std.now: 2021-06-01
+uses historical: tax income_tax 2021 -> with calendar.observed: 2021-06-01
 rule today: current.recent
 rule separate: independent.recent
 rule past_result: historical.recent
@@ -27,16 +32,16 @@ rule length: 1 kilometer as meter as number",
     )?;
     let plan = engine.plan(("payroll", "salary"), "2026")?;
     let a = plan.evaluate(data! {})?;
-    assert!(a["today"].needed().contains("std.now"));
-    assert!(a["separate"].needed().contains("tax.std.now"));
-    assert!(!a["separate"].needed().contains("std.now"));
+    assert!(a["today"].needed().contains("calendar.observed"));
+    assert!(a["separate"].needed().contains("tax.calendar.observed"));
+    assert!(!a["separate"].needed().contains("calendar.observed"));
     assert!(matches!(
         a["past_result"].value(),
         Some(Value::Boolean(false))
     ));
     assert!(a["length"].needed().is_empty());
     assert_eq!(a["length"], 1000);
-    let b=plan.evaluate(data!{"std.now":InputValue::Date("2025-05-01".into()),"tax.std.now":InputValue::Date("2023-01-01".into())})?;
+    let b=plan.evaluate(data!{"calendar.observed":InputValue::Date("2025-05-01".into()),"tax.calendar.observed":InputValue::Date("2023-01-01".into())})?;
     assert!(matches!(b["today"].value(), Some(Value::Boolean(true))));
     assert!(matches!(b["separate"].value(), Some(Value::Boolean(false))));
     Ok(())
@@ -305,24 +310,27 @@ fn repository_clock_is_explicit_and_lazy() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec invoice
-uses calendar: lemma std
-data now: date
+data observed_at: date
 data active: boolean
-rule recent: now >= 2025-01-01
-rule late: false unless active then calendar.now >= 2025-01-01
+rule recent: observed_at >= 2025-01-01
+rule late: false unless active then now >= 2025-01-01
 spec missing_clock
 uses lemma std
 rule overdue: now >= 2025-01-01",
     )?;
     let plan = engine.plan("invoice", "2026")?;
-    let a = plan.evaluate(data! {"active":false,"now":InputValue::Date("2026".into())})?;
+    let a = plan.evaluate(data! {"active":false,"observed_at":InputValue::Date("2026".into())})?;
     assert!(matches!(a["late"].value(), Some(Value::Boolean(false))));
     assert!(a["late"].needed().is_empty());
     assert!(matches!(a["recent"].value(), Some(Value::Boolean(true))));
-    let b = plan.evaluate(data! {"active":true,"std.now":InputValue::Date("2024".into())})?;
-    assert!(b["recent"].needed().contains("now"));
+    let b = plan.evaluate(data! {"active":true,"now":InputValue::Date("2024".into())})?;
+    assert!(b["recent"].needed().contains("observed_at"));
     assert!(matches!(b["late"].value(), Some(Value::Boolean(false))));
-    assert!(engine.plan("missing_clock", "2026").is_err());
+    assert!(
+        engine.plan("missing_clock", "2026")?.evaluate(data! {})?["overdue"]
+            .needed()
+            .contains("now")
+    );
     Ok(())
 }
 
@@ -418,22 +426,169 @@ fn historical_pin_and_calculation_date_are_independent() -> Result<(), Error> {
 spec income_tax
 uses lemma std
 data birth_date: date
-rule age: birth_date...std.now as year
+data observed_at: date
+rule age: birth_date...observed_at as year
 repo payroll
 spec salary
 uses lemma std
-uses current: tax income_tax -> with std.now: std.now
-uses historical: tax income_tax 2021 -> with std.now: 2021-06-01
+uses current: tax income_tax -> with observed_at: now
+uses historical: tax income_tax 2021 -> with observed_at: 2021-06-01
 rule age_months: current.age as month as number
 rule previous_months: historical.age as month as number",
     )?;
     let plan = engine.plan(("payroll", "salary"), "2026")?;
     let a = plan.evaluate(data! {
-        "std.now":InputValue::Date("2025-08-01".into()),
+        "now":InputValue::Date("2025-08-01".into()),
         "current.birth_date":InputValue::Date("2000-07-01".into()),
         "historical.birth_date":InputValue::Date("2000-07-01".into())
     })?;
     assert_eq!(a["age_months"], 25 * 12 + 1);
     assert_eq!(a["previous_months"], 20 * 12 + 11);
     Ok(())
+}
+
+#[test]
+fn one_clock_across_repositories_global_imports_and_rows() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "repo billing
+global spec calendar
+rule overdue: 2024-01-02 in past
+spec line
+uses calendar
+rule late: calendar.overdue and now >= 2024-01-03
+repo payroll
+spec invoice
+uses line: billing line
+data lines: line list
+rule current: now
+rule late: line.late
+rule count_late: lines -> where(lines.late) -> count",
+    )?;
+    for selection in ["2023", "2026"] {
+        let plan = engine.plan(("payroll", "invoice"), selection)?;
+        let schema = plan.input_schema();
+        assert_eq!(
+            schema["properties"]["now"]["x-lemma-type"]["kind"], "date",
+            "{schema}"
+        );
+        let missing = plan.evaluate(data! {})?;
+        assert!(missing["late"].needed().contains("now"));
+        for (instant, count) in [
+            ("2024-01-03T02:00:00+02:00", 1),
+            ("2024-01-03T00:00:00Z", 1),
+            ("2024-01-02", 0),
+        ] {
+            let answer=plan.evaluate(data!{"now":InputValue::Date(instant.into()),"lines":InputValue::Rows(vec![data!{}])})?;
+            assert_eq!(answer["count_late"], count);
+            assert!(matches!(answer["late"].value(),Some(Value::Boolean(v)) if v==(count==1)));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn clock_migration_diagnostics() -> Result<(), Error> {
+    for decl in [
+        "data now: date",
+        "rule now: 2024-01-01",
+        "uses now: lemma std",
+    ] {
+        let mut engine = Engine::new();
+        let problem = engine.load(&format!("spec invoice\n{decl}")).unwrap_err();
+        assert!(problem.to_string().contains("observed_at"), "{problem}");
+    }
+    let mut engine = Engine::new();
+    engine.load("spec invoice\nrule current: now")?;
+    let plan = engine.plan("invoice", "2026")?;
+    let error = plan
+        .evaluate(data! {"std.now":InputValue::Date("2024".into())})
+        .err()
+        .expect("obsolete path");
+    assert!(error.to_string().contains("supply now"), "{error}");
+    Ok(())
+}
+
+#[test]
+fn nested_global_inputs_in_rows_stay_local() -> Result<(), Error> {
+    let mut engine = Engine::new();
+    engine.load(
+        "spec exchange
+data spread: number
+global spec policy
+uses exchange
+data rate: number
+rule charge: rate + exchange.spread
+spec line
+uses policy
+data amount: number
+rule charge: amount * policy.charge
+spec bills
+uses line
+data lines: line list
+rule total: lines -> sum lines.charge",
+    )?;
+    let plan = engine.plan("bills", "2026")?;
+    let partial = plan.evaluate(
+        data! {"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5}]},
+    )?;
+    assert!(partial["total"]
+        .needed()
+        .contains("lines.2.policy.exchange.spread"));
+    let complete=plan.evaluate(data!{"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5,"policy.exchange.spread":2}]})?;
+    assert_eq!(complete["total"], 29);
+    Ok(())
+}
+
+#[test]
+fn migrated_expressions_keep_their_grouping_after_formatting() -> Result<(), Error> {
+    use lemma_engine::{formatting::format_source, parsing::source::SourceType};
+    let source = "spec shift
+uses units: lemma std
+rule elapsed: (2024-01-01T03:30:00Z as time - 01:00:00) as minute
+rule negated_left: not(true) or true
+rule both: not(true or true)
+rule single: sqrt 9 + 7
+rule grouped: sqrt(9 + 7)";
+    let formatted = format_source(source, SourceType::Volatile).expect("format");
+    assert_eq!(
+        format_source(&formatted, SourceType::Volatile).expect("format again"),
+        formatted
+    );
+    for text in [source, &formatted] {
+        let mut engine = Engine::new();
+        engine.load(text)?;
+        let answer = engine.evaluate("shift", "2026", data! {})?;
+        assert_eq!(answer["elapsed"].format(), Some("150 minute"));
+        assert!(matches!(
+            answer["negated_left"].value(),
+            Some(Value::Boolean(true))
+        ));
+        assert!(matches!(
+            answer["both"].value(),
+            Some(Value::Boolean(false))
+        ));
+        assert_eq!(answer["single"], 10);
+        assert_eq!(answer["grouped"], 4);
+    }
+    Ok(())
+}
+
+#[test]
+fn retired_import_and_subtraction_name_the_replacement() {
+    for (body, replacement) in [
+        (
+            "uses lemma units\nrule length: 1 meter",
+            "uses units: lemma std",
+        ),
+        (
+            "uses lemma std\nrule elapsed: 2024-01-01T03:30:00Z - 01:00:00",
+            "as time",
+        ),
+    ] {
+        let mut engine = Engine::new();
+        engine.load(&format!("spec shift\n{body}")).unwrap();
+        let problem = engine.plan("shift", "2026").err().expect("obsolete source");
+        assert!(problem.to_string().contains(replacement), "{problem}");
+    }
 }

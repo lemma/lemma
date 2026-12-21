@@ -98,7 +98,7 @@ pub fn boolean_with_clock(engine: &Engine, spec: &str, rule: &str, now: &str) ->
         spec,
         rule,
         "2026-03-07",
-        lemma_engine::data! {"std.now":lemma_engine::InputValue::Date(now.into())},
+        lemma_engine::data! {"now":lemma_engine::InputValue::Date(now.into())},
     )
 }
 
@@ -183,7 +183,7 @@ pub fn with_clock(code: &str, instant: &str) -> lemma_engine::Answer {
         .evaluate(
             "test",
             instant,
-            lemma_engine::data! {"std.now":lemma_engine::InputValue::Date(instant.into())},
+            lemma_engine::data! {"now":lemma_engine::InputValue::Date(instant.into())},
         )
         .expect("evaluate with supplied clock")
 }

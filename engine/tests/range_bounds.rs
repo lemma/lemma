@@ -138,11 +138,10 @@ rule end: 67 year"#;
 fn past_window_endpoints_match_now() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 rule start: lower (past 7 day)
-rule from_now: std.now - 7 day
+rule from_now: now - 7 day
 rule end: upper (past 7 day)
-rule today: std.now"#;
+rule today: now"#;
     let values = document::with_clock(code, "2026-03-08T12:00:00Z");
     assert_eq!(
         values["start"].format().expect("endpoint"),

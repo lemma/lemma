@@ -198,6 +198,9 @@ impl super::Plan {
                 .map_or(path, String::as_str);
             owner = segments(declaration).expect("BUG: checked input path");
             field = owner.pop();
+            if matches!(field, Some(Segment::Position(_))) {
+                field = owner.pop();
+            }
         } else if let Some((Segment::Application(measure), instance)) = owner.split_last() {
             if let [prefix] = plan
                 .resolve_keys(instance, instant)
@@ -269,6 +272,16 @@ impl super::Plan {
         }
         resolved.ok_or("unknown or ambiguous unit")
     }
+}
+
+pub(super) fn check_clock_path(path: &str) -> Result<(), Error> {
+    if path.eq_ignore_ascii_case("std.now") {
+        return Err(Error::InvalidValue {
+            path: path.into(),
+            message: "supply now at the root of the request instead of std.now".into(),
+        });
+    }
+    Ok(())
 }
 
 impl InputValue {
@@ -470,6 +483,7 @@ impl Data {
         // its iterative destructor also handles the rejected value.
         self.entries.reverse();
         while let Some(((name, value), pending)) = self.entries.split_last_mut() {
+            check_clock_path(name)?;
             // The root declaration already indexes its public labels. Only
             // qualified paths and spelling changes need path translation.
             let (path, parts) = if let Some(&label) = plan

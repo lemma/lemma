@@ -1212,7 +1212,7 @@ fn test_mcp_evaluate_with_effective_datetime() {
     write_spec(
         temp_dir.path(),
         "simple.lemma",
-        "spec simple\ndata x: 42\nrule y: x\n",
+        "spec simple\ndata x: 42\nrule y: x\nrule days_late: 0 unless 2025-01-01 in past then 1\n",
     );
 
     let responses = mcp_session(
@@ -1227,7 +1227,8 @@ fn test_mcp_evaluate_with_effective_datetime() {
                     "name": "evaluate",
                     "arguments": {
                         "spec": "simple",
-                        "effective": "2026-01-01"
+                        "effective": "2026-01-01",
+                        "data": {"now": "2024-01-01"}
                     }
                 }),
             ),
@@ -1238,6 +1239,7 @@ fn test_mcp_evaluate_with_effective_datetime() {
     let text = responses[1]["result"]["content"][0]["text"]
         .as_str()
         .expect("evaluate should return text");
+    assert!(text.contains("days_late: 0"), "{text}");
     assert!(
         text.contains("y: 42"),
         "expected y: 42 for effective datetime run, got: {text}"

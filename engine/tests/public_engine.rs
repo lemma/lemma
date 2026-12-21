@@ -232,7 +232,6 @@ fn supplied_dates_are_independent_of_selection() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(
         "spec payment 2026
-data now: date
 data clock: time
 rule days: (now - 2021-01-01) / 1 day
 rule surcharge: 0 unless clock > 09:00 then 10",

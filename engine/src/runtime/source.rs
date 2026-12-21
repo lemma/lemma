@@ -569,6 +569,11 @@ impl ExecutionPlan {
             result.push(match s {
                 Seg::Application(l) => Segment::Application(src.applications.get(l)?.clone()),
                 Seg::Label(l) => {
+                    if let Some(&(list, pos)) = self.rows.cell_positions.get(&(d, *l)) {
+                        result.push(Segment::Member(src.members.get(&list)?.name.clone()));
+                        result.push(Segment::Position(pos));
+                        return Some(*s);
+                    }
                     let label = match self.rows.private_inputs.get(&(d, *l)) {
                         Some(Some(source)) if public => source,
                         _ => l,
@@ -608,7 +613,10 @@ impl ExecutionPlan {
                     }
                     _ => None,
                 };
-                if let Some(&app) = nested {
+                if let Some(&cell) = self.rows.cells.get(&(d, *list, pos)) {
+                    out.pop();
+                    s = Seg::Label(cell);
+                } else if let Some(&app) = nested {
                     out.truncate(out.len() - 2);
                     d = caller;
                     s = Seg::Application(app);

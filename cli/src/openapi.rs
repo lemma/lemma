@@ -940,7 +940,10 @@ rule discount: 20
         );
         assert_eq!(schema["properties"]["at"]["format"], "time");
         let form = &spec["components"]["schemas"]["test_form_request"];
-        assert_eq!(form["properties"]["start"]["format"], "date");
+        assert_eq!(
+            form["properties"]["start"]["oneOf"],
+            schema["properties"]["start"]["oneOf"]
+        );
         assert_eq!(form["properties"]["at"]["format"], "time");
     }
 
@@ -1129,6 +1132,23 @@ rule applicable: brackets -> where applies -> count
         let row = &document["components"]["schemas"]["LemmaRow_line"];
         assert_eq!(row["additionalProperties"], true);
         assert_eq!(row["properties"]["article.price"]["type"], "string");
+    }
+
+    #[test]
+    fn imported_clock_is_one_root_input() {
+        let engine = create_engine_with_code(
+            "spec period\nrule overdue: 2025-01-01 in past\nspec invoice\nuses period\nrule late: period.overdue",
+        );
+        let document = generate_openapi(&engine, false);
+        for name in ["invoice_request", "invoice_form_request"] {
+            let properties = &document["components"]["schemas"][name]["properties"];
+            assert_eq!(
+                properties["now"]["oneOf"],
+                json!([{"type":"string","format":"date"},{"type":"string","format":"date-time"}]),
+                "{name}: {properties}"
+            );
+            assert_eq!(properties.as_object().unwrap().len(), 1);
+        }
     }
 
     #[test]

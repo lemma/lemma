@@ -819,7 +819,6 @@ fn calendar_calls_keep_row_arguments_in_the_callers_scope() {
 data joined: date
 data ended: date
 spec annual_return
-data now: 2024-03-01
 data staff: employee list
 rule recent: staff -> where(joined in past calendar month) -> count
 rule service: staff -> sum ((joined...ended) as month as number)
@@ -862,6 +861,10 @@ rule days: staff -> sum (((joined + 1 month + 1 day) - joined) / 1 day)";
     input.supply(
         p.key(&[Segment::Member("staff".into())]).expect("staff"),
         ReqVal::Rows(2),
+    );
+    input.supply_instant(
+        p.key(&[Segment::Member("now".into())]).expect("clock"),
+        date(2024, 3),
     );
     input.supply_instant(key(1, "joined"), date(2024, 2) - 86_400_000_000);
     input.supply_instant(key(2, "joined"), date(2024, 3) - 86_400_000_000);
@@ -919,7 +922,7 @@ rule payroll: staff -> sum (payments -> where(issued >= staff.joined + 1 month) 
 }
 
 #[test]
-fn temporal_siblings_inherit_the_exact_pin_and_keep_independent_clocks() {
+fn temporal_siblings_inherit_the_exact_pin_and_keep_independent_business_dates() {
     let source = DYNAMIC
         .replace("spec annual_return\n", "spec annual_return 2023\n")
         .replace(
@@ -927,7 +930,7 @@ fn temporal_siblings_inherit_the_exact_pin_and_keep_independent_clocks() {
             "uses current_tax: tariff
 uses prior: tariff 2023-06-01
 uses chosen: tariff -> effective filed
-uses bound_tax: tariff -> with now: 2023-06-01
+uses bound_tax: tariff -> with as_of: 2023-06-01
 rule current_due: current_tax.due
 rule prior_due: prior.due
 rule chosen_due: chosen.due
@@ -950,10 +953,10 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
     )
     .expect("three selection domains");
     let p = load_saved(&compiled.into_bytes().expect("save selections"));
-    let now = |name: &str| {
+    let as_of = |name: &str| {
         [
             Segment::Application(name.into()),
-            Segment::Member("now".into()),
+            Segment::Member("as_of".into()),
         ]
     };
     let request = || {
@@ -965,21 +968,21 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
         );
         input
     };
-    let mut partial = p.evaluate(request()).expect("missing clocks");
+    let mut partial = p.evaluate(request()).expect("missing observation dates");
     let days = label(&p, "days");
     let needed = partial.query(days).unwrap().expect("demand").0;
     let mut input = request();
     for (name, instant) in [("prior", july), ("chosen", june), ("current_tax", june)] {
-        let path = now(name);
+        let path = as_of(name);
         let keys = p.keys(&path);
         assert_eq!(
             keys.iter().filter(|k| needed.spells(k)).count(),
             1,
             "{name}"
         );
-        input.supply_instant(p.key(&path).expect("clock"), instant);
+        input.supply_instant(p.key(&path).expect("observation date"), instant);
     }
-    let mut a = p.evaluate(input).expect("local clocks");
+    let mut a = p.evaluate(input).expect("local observation dates");
     for (rule, amount, version) in [
         ("prior_due", 12, 2023),
         ("chosen_due", 12, 2023),
@@ -1004,18 +1007,18 @@ rule days: current_tax.elapsed + prior.elapsed + chosen.elapsed",
 }
 
 #[test]
-fn temporal_row_binding_leaves_each_childs_clock_open() {
+fn temporal_row_binding_leaves_each_childs_business_date_open() {
     let source = "spec contract
-data now: date
-rule days: (now - 2026-01-01) / 1 day
+data as_of: date
+rule days: (as_of - 2026-01-01) / 1 day
 spec employee
-data now: date
+data as_of: date
 uses contract
-rule worked: (now - 2026-01-01) / 1 day
+rule worked: (as_of - 2026-01-01) / 1 day
 rule payable: worked + contract.days
 spec annual_return
 data filing: date
-uses template: employee -> with now: filing
+uses template: employee -> with as_of: filing
 data staff: template list -> with template, template
 rule worked: staff -> sum staff.worked
 rule payroll: staff -> sum payable";
@@ -1038,12 +1041,12 @@ rule payroll: staff -> sum payable";
             Segment::Member("staff".into()),
             Segment::Position(pos),
             Segment::Application("contract".into()),
-            Segment::Member("now".into()),
+            Segment::Member("as_of".into()),
         ];
-        let key = a.key(&path).expect("delivered child clock");
+        let key = a.key(&path).expect("delivered contract date");
         assert!(!worked.spells(&key));
         assert!(payroll.spells(&key));
-        input.supply_instant(p.key(&path).expect("child clock"), date(2026, month));
+        input.supply_instant(p.key(&path).expect("contract date"), date(2026, month));
     }
     let a = p.evaluate(input).expect("contract dates");
     assert_eq!(integer(&a, label(&p, "payroll")), 2 * 31 + 31 + 59);

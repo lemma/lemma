@@ -49,7 +49,7 @@ impl<'a> From<(&'a str, &'a str)> for Document<'a> {
     }
 }
 
-/// The instant used to select declarations. A calculation that reads `std.now` receives it as data.
+/// The instant used to select declarations. A calculation that reads `now` receives it as data.
 pub enum Effective<'a> {
     Literal(&'a str),
     Instant(chrono::DateTime<chrono::Utc>),
@@ -587,6 +587,13 @@ impl Plan {
     /// The selected declaration at a concrete instance path, including a list row.
     pub fn instance_spec(&self, path: &str) -> Option<&Spec> {
         self.spec_for_identity(self.identity_at(path)?)
+    }
+
+    /// The selected declaration and public path of an evaluated instance,
+    /// including rows created by rules with no corresponding input site.
+    pub fn evaluated_instance(&self, outcome: &Outcome) -> Option<(&Spec, String)> {
+        let (identity, path) = outcome.instance_details()?;
+        Some((self.spec_for_identity(identity)?, path))
     }
 
     fn spec_for_identity(&self, identity: &crate::runtime::Identity) -> Option<&Spec> {

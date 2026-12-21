@@ -83,7 +83,6 @@ rule value: 2024-01-01T00:00:00.999999Z + 2 microsecond"#;
 fn precision_past_one_microsecond_includes_exact_left_boundary() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-08T12:00:00.000001Z
 rule ok: event in past 1 microsecond"#;
     assert!(document::boolean_with_clock(
@@ -99,7 +98,7 @@ fn precision_explicit_now_minus_one_microsecond_range_includes_start() {
     let code = r#"spec test
 uses lemma std
 data event: 2026-03-08T12:00:00.000001Z
-rule ok: event in std.now - 1 microsecond...std.now"#;
+rule ok: event in now - 1 microsecond...now"#;
     assert!(document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -113,7 +112,7 @@ fn precision_explicit_now_minus_one_microsecond_range_excludes_just_outside() {
     let code = r#"spec test
 uses lemma std
 data event: 2026-03-08T12:00:00.000000Z
-rule ok: event in std.now - 1 microsecond...std.now"#;
+rule ok: event in now - 1 microsecond...now"#;
     assert!(!document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -126,7 +125,6 @@ rule ok: event in std.now - 1 microsecond...std.now"#;
 fn precision_future_one_microsecond_includes_upper_boundary() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-08T12:00:00.000001Z
 rule ok: event in future 1 microsecond"#;
     let engine = document::load_ok(code);

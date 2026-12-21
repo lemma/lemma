@@ -6,6 +6,14 @@ initSync({ module: readFileSync(new URL('./dist/lemma_bg.wasm', import.meta.url)
 const engine = new Engine();
 assert.equal(engine.version, JSON.parse(readFileSync(new URL('./dist/package.json', import.meta.url))).version);
 
+const clock = new Engine();
+clock.load('spec invoice\nrule overdue: 2025-01-01 in past');
+const invoice = { spec: 'invoice', effective: '2026-01-01' };
+assert.deepEqual(clock.evaluate(invoice).results.overdue.missing_data, ['now']);
+for (const [now, overdue] of [['2024-01-01', false], ['2025-01-02', true]]) {
+  assert.equal(clock.evaluate({ ...invoice, data: { now } }).results.overdue.boolean, overdue);
+}
+
 const ordered = new Engine();
 ordered.load({ 'source-2.lemma': 'spec zebra\nrule amount: 1' });
 ordered.load('spec alpha\nrule amount: 2');

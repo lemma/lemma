@@ -31,6 +31,9 @@ struct AmountInput {
 
 #[derive(Default)]
 pub(super) struct Rows {
+    pub cells: BTreeMap<(usize, usize, usize), usize>,
+    pub cell_positions: BTreeMap<(usize, usize), (usize, usize)>,
+    sealed: BTreeMap<(usize, usize), Vec<Vec<Segment>>>,
     pub selection_key: Option<usize>,
     pub family: Option<usize>,
     pub inherited: BTreeMap<(usize, usize), Vec<u64>>,
@@ -46,6 +49,29 @@ pub(super) struct Rows {
     forward: BTreeMap<(usize, usize, usize), usize>,
     pub reverse: BTreeMap<(usize, usize), WrittenRow>,
     pub nested: BTreeMap<(usize, usize, usize, usize), usize>,
+}
+
+fn decimal_id(s: &str, id: usize) -> bool {
+    !s.starts_with('+') && (s.len() == 1 || !s.starts_with('0')) && s.parse::<usize>() == Ok(id)
+}
+
+// A binding seals its path and each list leading to a numbered row.
+fn seals_path(paths: &[Vec<Segment>], tail: &[Segment]) -> bool {
+    if paths
+        .binary_search_by(|path| path.as_slice().cmp(tail))
+        .is_ok()
+    {
+        return true;
+    }
+    let first = Segment::Position(1);
+    let at = paths.partition_point(|path| {
+        path.iter()
+            .cmp(tail.iter().chain(std::iter::once(&first)))
+            .is_lt()
+    });
+    paths.get(at).is_some_and(|path| {
+        path.starts_with(tail) && matches!(path.get(tail.len()), Some(Segment::Position(_)))
+    })
 }
 
 impl Rows {
@@ -296,7 +322,10 @@ impl Rows {
                             source.label == label
                                 && matches!(p.exprs.nodes[source.expr], Node::Given(..))
                         })
-                        || sources.definitions[d].members[&label].name.starts_with('#')
+                        || (sources.definitions[d].members[&label].name.starts_with('#')
+                            && !sources.definitions[d].members[&label]
+                                .name
+                                .starts_with("#cell"))
                         || rows.supplied.insert((d, label), m.label).is_some()
                     {
                         return Err(invalid());
@@ -358,7 +387,20 @@ impl Rows {
                 for list in std::iter::once(base).chain(lists.into_iter().rev()) {
                     if let Node::List(items, _) = &p.exprs.nodes[list] {
                         for &item in items {
-                            if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
+                            if let Node::Apply(target, app, ref args) = p.exprs.nodes[item] {
+                                for arg in args {
+                                    let name =
+                                        &sources.definitions[target].members[&arg.label].name;
+                                    if let Some((_, suffix)) =
+                                        name.strip_prefix("#bound").and_then(|n| n.split_once('/'))
+                                    {
+                                        let path = super::source::segments(suffix).ok_or(
+                                            LoadError::Representation("invalid numbered binding"),
+                                        )?;
+                                        let sealed = rows.sealed.entry((d, app)).or_default();
+                                        sealed.push(path);
+                                    }
+                                }
                                 position += 1;
                                 rows.fixed.insert((d, m.label, position), app);
                                 rows.reverse.insert(
@@ -382,6 +424,20 @@ impl Rows {
                     continue;
                 };
                 for (i, &item) in items.iter().enumerate() {
+                    if let Node::Name(label) = p.exprs.nodes[item] {
+                        if sources.definitions[d].members[&label]
+                            .name
+                            .strip_prefix("#cell")
+                            .and_then(|name| name.split_once('_'))
+                            .is_some_and(|(list, pos)| {
+                                decimal_id(list, m.label) && decimal_id(pos, i + 1)
+                            })
+                        {
+                            rows.cells.insert((d, m.label, i + 1), label);
+                            rows.cell_positions.insert((d, label), (m.label, i + 1));
+                            rows.private_inputs.insert((d, label), Some(m.label));
+                        }
+                    }
                     if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
                         rows.forward.insert((d, m.label, i + 1), app);
                         rows.reverse.insert(
@@ -444,12 +500,41 @@ impl Rows {
                 }
             }
         }
+        for paths in rows.sealed.values_mut() {
+            paths.sort_unstable();
+            paths.dedup();
+        }
         rows.index_selections(p, sources)?;
         Ok(rows)
     }
 }
 
 impl ExecutionPlan {
+    #[cfg(feature = "compiler")]
+    pub(crate) fn cell_list(&self, key: (usize, usize)) -> Option<usize> {
+        self.rows.cell_positions.get(&key).map(|p| p.0)
+    }
+
+    /// Test the concrete application, since two positions of the same
+    /// row definition can bind different fields.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn written_input(&self, path: &[Segment]) -> bool {
+        let Some(key) = self
+            .key(path)
+            .and_then(|key| self.replace_rows(key, path, &Replacements::default()))
+        else {
+            return false;
+        };
+        let Some((Seg::Label(label), prefix)) = key.split_last() else {
+            return false;
+        };
+        let request = Request::new();
+        let ctx = Ctx::new(&self.prepared, &request);
+        let mut heap = crate::verified::eval::heap::Heap::new();
+        let id = crate::verified::eval::cells::path_of_prefix(&mut heap, prefix, prefix.len());
+        !ctx.sealed(&heap, id, *label)
+    }
+
     pub(super) fn deliver(
         &self,
         instant: u64,
@@ -477,6 +562,15 @@ impl ExecutionPlan {
             let path = input.paths.get(i).ok_or(RequestError::InvalidPath(i))?;
             let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
             given.insert(key);
+        }
+        if !self.rows.cells.is_empty() {
+            for key in &given {
+                if let Some((Segment::Position(_), parent)) = key.split_last() {
+                    if given.contains(parent) {
+                        return Err(RequestError::Intake);
+                    }
+                }
+            }
         }
         let n = input.paths.len();
         let mut more = BTreeMap::new();
@@ -611,7 +705,8 @@ impl ExecutionPlan {
         path: &[Segment],
         given: &Replacements,
     ) -> Option<Vec<Seg>> {
-        if self.rows.forward.is_empty() {
+        if self.rows.forward.is_empty() && self.rows.cells.is_empty() && self.rows.sealed.is_empty()
+        {
             return Some(key);
         }
         let request = Request::new();
@@ -625,6 +720,13 @@ impl ExecutionPlan {
                 Seg::Application(id) => {
                     // A fixed row application consumes a list name and position in the caller path.
                     fixed_rows += (2 * self.rows.ancestry(d, id).count()).saturating_sub(1);
+                    if let Some(sealed) = self.rows.sealed.get(&(d, id)) {
+                        let after = i + 1 + fixed_rows - usize::from(self.rows.family.is_some());
+                        let tail = path.get(after..)?;
+                        if seals_path(sealed, tail) {
+                            return None;
+                        }
+                    }
                     d = ctx.applied_definition(d, id)?;
                 }
                 Seg::Position(pos) => {
@@ -641,7 +743,16 @@ impl ExecutionPlan {
                     }
                     d = *self.rows.children.get(&(d, list))?;
                 }
-                Seg::Label(_) => {}
+                Seg::Label(label) => {
+                    if let Some(&(list, _)) = self.rows.cell_positions.get(&(d, label)) {
+                        if let [.., Seg::Application(app)] = &key[..written] {
+                            let owner = self.site_at(&key[..written - 1])?;
+                            if ctx.application_binds(owner, *app, list) {
+                                return None;
+                            }
+                        }
+                    }
+                }
             }
             key[written] = s;
             written += 1;

@@ -1129,7 +1129,7 @@ data period_end: 2026-01-02
 uses lemma std
 data start: date
 data length: std.duration
-rule valid: std.now in start...start + length"#,
+rule valid: now in start...start + length"#,
             "valid",
         );
         let root = expression.root();
@@ -1138,8 +1138,8 @@ rule valid: std.now in start...start + length"#,
         };
         let value = root.child(*value);
         assert!(
-            matches!(value.kind(), ExpressionKind::Reference(reference) if *reference == Reference::from_path(vec!["std".into(),"now".into()])),
-            "expected std.now as containment value, got {:?}",
+            matches!(value.kind(), ExpressionKind::Reference(reference) if *reference == Reference::local("now".into())),
+            "expected now as containment value, got {:?}",
             value.kind()
         );
         let range = root.child(*range);

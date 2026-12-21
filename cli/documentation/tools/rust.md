@@ -43,7 +43,7 @@ or `engine.plan` to resolve imports and check a selected root. A rejected input 
 an error. A valid request with missing data can return a violation, as in the second call.
 
 The selection date picks the applicable declaration. A calculation that reads
-`std.now` receives it as input. Each call starts with its own data.
+`now` receives it as input. Each call starts with its own data.
 
 Use `plan.show()` for the selected declaration and `plan.input_schema()` for
 a JSON Schema describing the inputs. Pass a list of objects for rows, as in

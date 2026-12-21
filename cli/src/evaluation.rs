@@ -160,6 +160,8 @@ use lemma_engine::{Answer, Requirement};
 use serde_json::json;
 use super_table::{presets, Table};
 
+type Rows<'a> = indexmap::IndexMap<String, (&'a lemma_engine::Spec, String)>;
+
 pub struct Evaluation<'a> {
     plan: &'a Plan,
     answer: Answer,
@@ -195,7 +197,7 @@ impl<'a> Evaluation<'a> {
         &self,
         name: &str,
         outcome: &lemma_engine::Outcome,
-        rows: &mut indexmap::IndexSet<String>,
+        rows: &mut Rows<'a>,
     ) -> Value {
         use lemma_engine::Value as Evaluated;
         let mut result = json!({"result":outcome.format()});
@@ -216,15 +218,19 @@ impl<'a> Evaluation<'a> {
                 result[field] = json!(outcome.format());
             }
             Evaluated::Instance => {
-                let (spec, instance) = outcome
-                    .instance()
+                let (declaration, instance) = self
+                    .plan
+                    .evaluated_instance(outcome)
                     .expect("BUG: an instance has a definition");
+                let spec = &declaration.declaration.name;
                 if instance
                     .split('.')
                     .next_back()
                     .is_some_and(|s| s.parse::<usize>().is_ok())
                 {
-                    let (index, _) = rows.insert_full(instance.clone());
+                    let entry = rows.entry(instance.clone());
+                    let index = entry.index();
+                    entry.or_insert_with(|| (declaration, name.to_owned()));
                     result["row"] = json!({"instance":instance,"spec":spec,"index":index});
                 } else {
                     result["spec"] = json!({"instance":instance,"spec":spec});
@@ -243,7 +249,7 @@ impl<'a> Evaluation<'a> {
         &self,
         name: &str,
         outcome: &lemma_engine::Outcome,
-        rows: &mut indexmap::IndexSet<String>,
+        rows: &mut Rows<'a>,
     ) -> Value {
         let mut result = self.value_json(name, outcome, rows);
         if let Some(lemma_engine::Value::List { len } | lemma_engine::Value::Keyed { len }) =
@@ -263,14 +269,10 @@ impl<'a> Evaluation<'a> {
         result
     }
 
-    fn row_table(&self, mut paths: indexmap::IndexSet<String>) -> Vec<Value> {
+    fn row_table(&self, mut paths: Rows<'a>) -> Vec<Value> {
         let mut table = Vec::new();
         while table.len() < paths.len() {
-            let path = paths[table.len()].clone();
-            let spec = self
-                .plan
-                .instance_spec(&path)
-                .expect("BUG: row belongs to the selected plan");
+            let (spec, path) = paths[table.len()].clone();
             let mut row = json!({"spec":spec.declaration.name,"effective":self.plan.effective(),"data":{},"rules":{}});
             if let Some(repository) = &spec.repository {
                 row["repository"] = json!(repository);
@@ -295,7 +297,7 @@ impl<'a> Evaluation<'a> {
 
     pub fn json(&self, explain: bool) -> Value {
         let mut results = serde_json::Map::new();
-        let mut rows = indexmap::IndexSet::new();
+        let mut rows = Rows::new();
         for &name in &self.rules {
             let outcome = &self.answer[name];
             let violations = outcome.violations();

@@ -632,6 +632,12 @@ pub fn tokenize(text: &str) -> Vec<SemanticToken> {
         };
 
         let (type_idx, modifier_bits) = match token_info {
+            Some((IDX_REFERENCE, 0))
+                if tok.kind == TokenKind::Identifier
+                    && tok.text.of(text).eq_ignore_ascii_case("now") =>
+            {
+                (IDX_CONTROL, 0)
+            }
             Some(info) => info,
             None => {
                 prev_token_kind = Some(tok.kind);
@@ -718,9 +724,9 @@ mod tests {
     }
 
     #[test]
-    fn global_spec_declares_now_as_an_ordinary_field() {
+    fn global_spec_reads_the_calculation_clock() {
         assert_eq!(
-            token_types("global spec clock\ndata now: date\nrule today: now"),
+            token_types("global spec clock\ndata observed: date\nrule today: now"),
             vec![
                 IDX_DECLARATION,
                 IDX_DECLARATION,
@@ -732,7 +738,7 @@ mod tests {
                 IDX_DECLARATION,
                 IDX_FUNCTION,
                 IDX_PUNCTUATION,
-                IDX_REFERENCE,
+                IDX_CONTROL,
             ]
         );
     }

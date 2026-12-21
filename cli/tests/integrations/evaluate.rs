@@ -1574,7 +1574,7 @@ fn test_cli_explain_dates_membership_active_ascii() {
         .arg("--explain")
         .arg("--effective=2024-06-15")
         .arg("current_date=2024-06-15")
-        .arg("std.now=2024-06-15")
+        .arg("now=2024-06-15")
         .arg("membership_start=2024-01-01")
         .arg("membership_length=1 year")
         .output()

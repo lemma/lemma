@@ -1,7 +1,7 @@
 //! Input ownership, row bindings and constructed lists.
 //!
 //! - `data` is overridable input
-//! - Rules construct closed rows, including fields downstream rules never read.
+//! - Constructed rows supply the fields their consumers read.
 //! - `uses` is import only; never asks; `-> with` is sealed on that instance and
 //!   applies to rows that name its alias.
 //! - no `uses x list`; instance lists are `data` or a list-valued rule
@@ -722,10 +722,9 @@ rule winners:
 }
 
 #[test]
-fn rule_built_row_must_close_unused_fields() {
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+fn unused_field_may_be_omitted_on_rule_built_row() {
+    let engine = document::load_ok(format!(
+        "{ITEM}
 spec cart
 uses item
 rule average:
@@ -733,17 +732,16 @@ rule average:
     -> with score: 5
     -> avg score
 "
-        ),
-        "average",
-        "name",
-    );
+    ));
+    let response = evaluate(&engine, "cart", Data::new());
+    assert_eq!(response["average"], 5);
+    assert!(response["average"].missing_data().is_empty());
 }
 
 #[test]
-fn downstream_reader_cannot_reopen_built() {
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+fn downstream_reader_does_not_reopen_built() {
+    let engine = document::load_ok(format!(
+        "{ITEM}
 spec cart
 uses item
 rule built:
@@ -751,17 +749,16 @@ rule built:
 rule later:
   built -> avg scaled
 "
-        ),
-        "built",
-        "name",
-    );
+    ));
+    let response = evaluate(&engine, "cart", Data::new());
+    assert_eq!(response["later"], 10);
+    assert!(response["later"].missing_data().is_empty());
 }
 
 #[test]
-fn rule_rows_must_close_unused_fields_with_or_without_a_bonus() {
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+fn rule_built_rows_take_what_the_uses_writes() {
+    let error = document::load_planning_err(&format!(
+        "{ITEM}
 spec cart
 uses item
   -> with bonus: 2
@@ -770,13 +767,10 @@ rule built:
 rule later:
   built -> avg scaled
 "
-        ),
-        "built",
-        "name",
-    );
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+    ));
+    assert!(error.contains("a value is filled once"), "{error}");
+    let engine = document::load_ok(format!(
+        "{ITEM}
 spec cart
 uses item
   -> with bonus: 2
@@ -785,10 +779,8 @@ rule built:
 rule later:
   built -> avg scaled
 "
-        ),
-        "built",
-        "name",
-    );
+    ));
+    assert_eq!(evaluate(&engine, "cart", Data::new())["later"], 10);
 }
 
 #[test]
@@ -815,10 +807,9 @@ rule average_full:
 }
 
 #[test]
-fn unless_arms_cannot_construct_open_rows() {
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+fn unless_arms_are_expressions_flag_is_only_input() {
+    let engine = document::load_ok(format!(
+        "{ITEM}
 spec cart
 uses item
 data flag: boolean
@@ -827,10 +818,15 @@ rule total:
   unless flag then
     item list -> with score: 300, bonus: 10, ath: 1200 -> any beat_ath
 "
-        ),
-        "total",
-        "name",
-    );
+    ));
+    let response = evaluate(&engine, "cart", Data::new());
+    assert_eq!(missing_sorted(&response, "total"), ["flag"]);
+    for flag in [true, false] {
+        assert_eq!(
+            evaluate(&engine, "cart", lemma_engine::data! {"flag":flag})["total"].format(),
+            Some(if flag { "false" } else { "true" })
+        );
+    }
 }
 
 #[test]
@@ -866,7 +862,11 @@ rule winners:
   (item list -> with score: 1600, bonus: 10, ath: 1200 -> all beat_ath)
 "
     );
-    assert_open_rule_row(&code, "winners", "name");
+    let partial = document::load_ok(&code);
+    assert_eq!(
+        evaluate(&partial, "cart", Data::new())["winners"].format(),
+        Some("true")
+    );
     let engine = document::load_ok(
         code.replace("with score: 1500", "with name: \"Ada\", score: 1500")
             .replace("with score: 1600", "with name: \"Grace\", score: 1600"),
@@ -901,7 +901,7 @@ rule winners:
     let lemma_engine::Error::Source { at, message } = error else {
         panic!("{error}")
     };
-    assert_eq!(message, "winners row 1 leaves name open");
+    assert_eq!(message, "winners row 1 leaves bonus open");
     assert_eq!(
         code[at.start..at.end].split_whitespace().next(),
         Some("item")
@@ -1077,10 +1077,9 @@ rule n:
 }
 
 #[test]
-fn joining_rules_cannot_repair_open_rows() {
-    assert_open_rule_row(
-        &format!(
-            "{ITEM}
+fn join_two_list_valued_rules() {
+    let engine = document::load_ok(format!(
+        "{ITEM}
 spec cart
 uses item
   -> with ath: 1200
@@ -1093,10 +1092,10 @@ rule menu:
 rule n:
   menu -> count
 "
-        ),
-        "house",
-        "name",
-    );
+    ));
+    let response = evaluate(&engine, "cart", Data::new());
+    assert_eq!(response["n"], 2);
+    assert!(response["n"].missing_data().is_empty());
 }
 
 #[test]

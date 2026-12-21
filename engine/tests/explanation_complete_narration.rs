@@ -718,7 +718,7 @@ spec premium_membership
 uses lemma std
 data start: date
 data length: std.calendar
-rule valid: std.now in start...start + length
+rule valid: now in start...start + length
 
 spec film_access
 uses premium_membership

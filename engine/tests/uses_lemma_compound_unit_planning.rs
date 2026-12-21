@@ -318,8 +318,8 @@ rule shift_pay:
 }
 
 #[test]
-fn imported_dimensionless_compound_alias_requires_a_nonempty_dimension() {
-    assert_eq!(document::load_err(r#"spec dimensions
+fn imported_dimensionless_compound_alias_preserves_scale() {
+    let source = r#"spec dimensions
 
 uses lemma std
 
@@ -336,7 +336,20 @@ data mass_fraction: dimensions.mass_ratio
 
 rule in_grams:
   mass_fraction as gram_per_kilogram
-"#),"source-1.lemma:33..151: a derived measure needs a nonempty dimension, but all factors cancel");
+rule converted: 2 kilogram_per_kilogram as gram_per_kilogram
+"#;
+    assert_eq!(
+        document::formatted(source, "consumer", "converted"),
+        "2000 gram_per_kilogram"
+    );
+    let answer = document::load_ok(source)
+        .evaluate(
+            "consumer",
+            "2026",
+            lemma_engine::data! {"mass_fraction":"0.5 kilogram_per_kilogram"},
+        )
+        .unwrap();
+    assert_eq!(answer["in_grams"].format(), Some("500 gram_per_kilogram"));
 }
 
 #[test]

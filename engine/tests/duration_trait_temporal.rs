@@ -57,7 +57,6 @@ rule value: 14:30:00 - 90 minute"#;
 fn temporal_past_keyword_still_builds_range() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 rule value: (past 7 day) as day as number"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     let value = answer["value"].format().expect("span");
@@ -68,7 +67,6 @@ rule value: (past 7 day) as day as number"#;
 fn temporal_future_keyword_still_builds_range() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 rule value: (future 2 hour) as minute"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     document::assert_amount(&answer["value"], "minute", 120, 1);
@@ -78,7 +76,6 @@ rule value: (future 2 hour) as minute"#;
 fn temporal_event_in_past_range() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-05T12:00:00Z
 rule ok: event in past 7 day"#;
     assert!(document::boolean_with_clock(
@@ -93,7 +90,6 @@ rule ok: event in past 7 day"#;
 fn temporal_event_in_future_range() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-08T13:30:00Z
 rule ok: event in future 2 hour"#;
     assert!(document::boolean_with_clock(
@@ -108,7 +104,7 @@ rule ok: event in future 2 hour"#;
 fn temporal_explicit_now_minus_duration_range_span() {
     let code = r#"spec test
 uses lemma std
-rule value: (std.now - 7 day...std.now) as day as number"#;
+rule value: (now - 7 day...now) as day as number"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     let value = answer["value"].format().expect("span");
     assert_eq!(value, "7");
@@ -119,7 +115,7 @@ fn temporal_explicit_now_minus_duration_range_contains_start_boundary() {
     let code = r#"spec test
 uses lemma std
 data event: 2026-03-01T12:00:00Z
-rule ok: event in std.now - 7 day...std.now"#;
+rule ok: event in now - 7 day...now"#;
     assert!(document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -133,7 +129,7 @@ fn temporal_explicit_now_minus_duration_range_excludes_end_boundary() {
     let code = r#"spec test
 uses lemma std
 data event: 2026-03-08T12:00:00Z
-rule ok: event in std.now - 7 day...std.now"#;
+rule ok: event in now - 7 day...now"#;
     assert!(!document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -147,7 +143,7 @@ fn temporal_explicit_now_minus_duration_range_rejects_just_outside_left() {
     let code = r#"spec test
 uses lemma std
 data event: 2026-03-01T11:59:59Z
-rule ok: event in std.now - 7 day...std.now"#;
+rule ok: event in now - 7 day...now"#;
     assert!(!document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -160,10 +156,9 @@ rule ok: event in std.now - 7 day...std.now"#;
 fn temporal_explicit_range_matches_past_keyword_for_inside_case() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-05T12:00:00Z
 rule past_check: event in past 7 day
-rule range_check: event in std.now - 7 day...std.now"#;
+rule range_check: event in now - 7 day...now"#;
     let now = document::instant(2026, 3, 8, 12, 0, 0);
     let past_check =
         document::boolean_with_clock(&document::load_ok(code), "test", "past_check", &now);
@@ -177,10 +172,9 @@ rule range_check: event in std.now - 7 day...std.now"#;
 fn temporal_explicit_range_matches_past_keyword_for_outside_case() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-02-28T11:59:59Z
 rule past_check: event in past 7 day
-rule range_check: event in std.now - 7 day...std.now"#;
+rule range_check: event in now - 7 day...now"#;
     let now = document::instant(2026, 3, 8, 12, 0, 0);
     let past_check =
         document::boolean_with_clock(&document::load_ok(code), "test", "past_check", &now);
@@ -194,7 +188,6 @@ rule range_check: event in std.now - 7 day...std.now"#;
 fn temporal_calendar_future_behavior_remains_independent() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-04-01T12:00:00Z
 rule ok: event in future 1 month"#;
     assert!(document::boolean_with_clock(
@@ -233,7 +226,6 @@ rule value: 14:30:00 + 2 eur"#,
 fn temporal_past_uses_standard_duration() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 rule value: past 7 day"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     assert!(matches!(
@@ -250,7 +242,7 @@ rule value: past 7 day"#;
 fn temporal_explicit_now_minus_duration_range_uses_standard_duration() {
     let code = r#"spec test
 uses lemma std
-rule value: std.now - 7 day...std.now"#;
+rule value: now - 7 day...now"#;
     let answer = document::with_clock(code, "2026-03-08T12:00:00Z");
     assert!(matches!(
         answer["value"].value(),

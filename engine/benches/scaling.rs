@@ -1,4 +1,6 @@
 //! Compare independent outputs with the same number of dependent outputs.
+#[path = "scaling/language.rs"]
+mod language;
 use criterion::{criterion_group, criterion_main, BenchmarkId, Criterion};
 use lemma_engine::runtime::{Input, Segment};
 use lemma_engine::ResourceLimits;
@@ -117,5 +119,5 @@ fn junction(c: &mut Criterion) {
     }
     group.finish();
 }
-criterion_group!(group, scaling, conditions, junction);
+criterion_group!(group, scaling, conditions, junction, language::language);
 criterion_main!(group);

@@ -8,8 +8,6 @@ Duration canonical `second`. Length canonical `meter`. Calendar canonical `month
 Thermodynamic temperature is `kelvin` only (no affine Celsius/Fahrenheit).
 """
 
-data now: date
-
 data duration: measure
   -> unit second: 1
   -> unit millisecond: 0.001

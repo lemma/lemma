@@ -414,7 +414,7 @@ fn i4_candrive_pattern() {
     let code = r#"spec test
 uses lemma std
 data dob: 2000-01-01
-rule candrive: dob...std.now >= 16 year"#;
+rule candrive: dob...now >= 16 year"#;
     assert!(document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -612,7 +612,6 @@ rule check: event in period"#;
 fn m1_past_containment() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-05
 rule check: event in past 7 day"#;
     assert!(document::boolean_with_clock(
@@ -627,7 +626,6 @@ rule check: event in past 7 day"#;
 fn m2_past_outside() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-02-15
 rule check: event in past 7 day"#;
     assert!(!document::boolean_with_clock(
@@ -642,7 +640,6 @@ rule check: event in past 7 day"#;
 fn m3_future_containment() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-20
 rule check: event in future 30 day"#;
     assert!(document::boolean_with_clock(
@@ -657,7 +654,6 @@ rule check: event in future 30 day"#;
 fn m4_past_as_standalone_rule() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-05
 rule window: past 7 day
 rule check: event in window"#;
@@ -684,7 +680,6 @@ rule check: event in window"#;
 fn m6_past_calendar() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-02-15
 rule check: event in past 3 month"#;
     assert!(document::boolean_with_clock(
@@ -711,8 +706,8 @@ fn n2_with_conversion_rejected() {
     let code = r#"spec test
 uses lemma std
 data dob: 2000-01-01
-rule age: (std.now - dob) as number"#;
-    assert_eq!(document::load_planning_err(code),"source-1.lemma:56..81: Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods.");
+rule age: (now - dob) as number"#;
+    assert_eq!(document::load_planning_err(code),"source-1.lemma:56..77: Cannot use 'as number' on measure values without an explicit unit. Use 'as day as number' for elapsed days or a date range for calendar periods.");
 }
 
 #[test]
@@ -755,7 +750,6 @@ rule check: 2024-02-29 in 2024-02-28...2024-03-01"#;
 fn past_range_is_window_relative_to_supplied_now() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-02-28T12:00:00Z
 rule check: event in past 7 day"#;
     let val = document::boolean_with_clock(
@@ -771,7 +765,6 @@ rule check: event in past 7 day"#;
 fn future_range_is_window_relative_to_supplied_now() {
     let code = r#"spec test
 uses lemma std
-rule now: std.now
 data event: 2026-03-14T11:00:00Z
 rule check: event in future 7 day"#;
     let val = document::boolean_with_clock(
@@ -788,7 +781,7 @@ fn candrive_pattern_reads_cleanly_with_now() {
     let code = r#"spec test
 uses lemma std
 data dob: 2012-03-07
-rule candrive: dob...std.now >= 16 year"#;
+rule candrive: dob...now >= 16 year"#;
     let val = document::boolean_with_clock(
         &document::load_ok(code),
         "test",
@@ -803,7 +796,7 @@ fn readable_shifted_range_expression() {
     let code = r#"spec test
 uses lemma std
 data dob: 2000-01-01
-rule older: (dob + 12 year)...std.now as year as number"#;
+rule older: (dob + 12 year)...now as year as number"#;
     let answer = document::with_clock(code, "2026-01-01T00:00:00Z");
     assert_eq!(answer["older"].format(), Some("14"));
 }
@@ -815,7 +808,7 @@ const PREMIUM_MEMBERSHIP_SPEC: &str = r#"spec premium_membership
 uses lemma std
 data start: date
 data length: std.duration
-rule valid: std.now in start...start + length
+rule valid: now in start...start + length
 "#;
 #[test]
 fn premium_membership_outside_period() {
@@ -826,7 +819,7 @@ fn premium_membership_outside_period() {
         "valid",
         instant,
         lemma_engine::data! {
-        "std.now": InputValue::Date(instant.into()),
+        "now": InputValue::Date(instant.into()),
         "start": InputValue::Date("2026-07-01".into()),
         "length": InputValue::Amount(10.into(), "day".into())},
     );
@@ -842,7 +835,7 @@ fn premium_membership_inside_period() {
         "valid",
         instant,
         lemma_engine::data! {
-        "std.now": InputValue::Date(instant.into()),
+        "now": InputValue::Date(instant.into()),
         "start": InputValue::Date("2026-07-01".into()),
         "length": InputValue::Amount(10.into(), "day".into())},
     );
@@ -855,10 +848,10 @@ fn premium_membership_rejects_parenthesized_span_add_with_in() {
 uses lemma std
 data start: date
 data length: std.duration
-rule bad: std.now in (start...start) + length
+rule bad: now in (start...start) + length
 "#;
     assert_eq!(
         document::load_planning_err(code),
-        "source-1.lemma:96..131: Right side of 'in' must be a range"
+        "source-1.lemma:96..127: Right side of 'in' must be a range"
     );
 }

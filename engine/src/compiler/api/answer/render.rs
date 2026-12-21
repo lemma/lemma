@@ -14,10 +14,10 @@ impl ExplanationGraph {
         else {
             return Vec::new();
         };
-        let Some((_, guards)) = root.reads.split_last() else {
+        let mut guards = super::explain::choice_reads(self, root);
+        if guards.pop().is_none() {
             return Vec::new();
-        };
-        let mut guards = guards.to_vec();
+        }
         self.order_guards(&mut guards);
         guards
             .into_iter()
@@ -572,6 +572,8 @@ impl<'a> Tree<'a> {
                 .last()
                 .expect("BUG: checked operation reads a result");
             self.graph[selected].reads.clone()
+        } else if parent.op == "choose" && !parent.synthetic {
+            super::explain::choice_reads(self.graph, parent)
         } else {
             parent.reads.clone()
         };

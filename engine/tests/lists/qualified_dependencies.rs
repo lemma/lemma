@@ -1128,7 +1128,13 @@ fn no_crates() -> lemma_engine::Data {
 #[test]
 fn appended_row_field_holds_sealed_rows() {
     let source = appended_row_with_sealed_rows();
-    assert_open_rule_row(source, "a_boxes", "target");
+    let original = document::load_ok(source);
+    let answer = evaluate(&original, "owner", no_crates());
+    assert_eq!(answer["a_total"], 7);
+    assert_eq!(
+        answer["a_total"].explain().root().unwrap().format(),
+        Some("7")
+    );
     let engine = document::load_ok(
         source.replace("uses item\ndata items: item list", "data items: item list"),
     );
@@ -1141,7 +1147,13 @@ fn appended_row_field_holds_sealed_rows() {
 #[test]
 fn appended_row_field_holds_sealed_rows_explain() {
     let source = appended_row_with_sealed_rows();
-    assert_open_rule_row(source, "a_boxes", "target");
+    let original = document::load_ok(source);
+    let answer = evaluate(&original, "owner", no_crates());
+    assert_eq!(answer["a_total"], 7);
+    assert_eq!(
+        answer["a_total"].explain().root().unwrap().format(),
+        Some("7")
+    );
     let engine = document::load_ok(
         source.replace("uses item\ndata items: item list", "data items: item list"),
     );
@@ -1187,21 +1199,19 @@ rule a_total:
     )
 }
 #[test]
-fn appended_row_rule_reading_owner_instances_requires_closed_imports() {
-    assert_open_rule_row(
-        &appended_row_rule_over_owner_instances("a_boxes -> sum total"),
-        "a_boxes",
-        "target",
-    );
+fn appended_row_rule_reading_owner_instances_evaluates() {
+    let engine = document::load_ok(appended_row_rule_over_owner_instances(
+        "a_boxes -> sum total",
+    ));
+    assert_eq!(evaluate(&engine, "owner", no_crates())["a_total"], 7);
 }
 
 #[test]
-fn appended_row_member_rule_reading_owner_instances_requires_closed_imports() {
-    assert_open_rule_row(
-        &appended_row_rule_over_owner_instances("(a_boxes -> first).total"),
-        "a_boxes",
-        "target",
-    );
+fn appended_row_member_rule_reading_owner_instances_evaluates() {
+    let engine = document::load_ok(appended_row_rule_over_owner_instances(
+        "(a_boxes -> first).total",
+    ));
+    assert_eq!(evaluate(&engine, "owner", no_crates())["a_total"], 7);
 }
 // A rule of a used spec appending a row whose field holds that spec's own sealed rows:
 // the row's rule reads them, through the row, in the used instance's context.
@@ -1238,43 +1248,25 @@ rule a_total:
 "#
 }
 #[test]
-fn used_spec_appended_row_reading_its_instances_requires_closed_imports() {
-    let mut engine = Engine::new();
-    engine
-        .load(used_spec_appends_row_over_its_instances())
-        .unwrap();
-    let err = engine
-        .evaluate(
-            "owner",
-            "2026",
-            lemma_engine::data! {"s.crates":lemma_engine::InputValue::Rows(Vec::new())},
-        )
-        .err()
-        .expect("open row");
-    assert_eq!(
-        err.to_string(),
-        "source-1.lemma:256..290: extended row 1 leaves target open"
+fn used_spec_appended_row_reading_its_instances_evaluates() {
+    let engine = document::load_ok(used_spec_appends_row_over_its_instances());
+    let response = evaluate(
+        &engine,
+        "owner",
+        lemma_engine::data! {"s.crates":lemma_engine::InputValue::Rows(Vec::new())},
     );
+    assert_eq!(response["a_total"], 7);
 }
 
 #[test]
 fn used_spec_appended_row_reading_its_instances_checks_the_shelf_directly() {
-    let mut engine = Engine::new();
-    engine
-        .load(used_spec_appends_row_over_its_instances())
-        .unwrap();
-    let err = engine
-        .evaluate(
-            "shelf",
-            "2026",
-            lemma_engine::data! {"crates":lemma_engine::InputValue::Rows(Vec::new())},
-        )
-        .err()
-        .expect("open row");
-    assert_eq!(
-        err.to_string(),
-        "source-1.lemma:256..290: extended row 1 leaves target open"
+    let engine = document::load_ok(used_spec_appends_row_over_its_instances());
+    let response = evaluate(
+        &engine,
+        "shelf",
+        lemma_engine::data! {"crates":lemma_engine::InputValue::Rows(Vec::new())},
     );
+    assert_eq!(response["shelf_total"], 7);
 }
 
 #[test]

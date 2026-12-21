@@ -17,9 +17,7 @@ structure Hyps : Prop where
   occ : Produce.occurrences
   defOcc : Produce.definitionOccurrences
   scopeOk : Decide.scopeOk
-  namesDistinct : Decide.namesDistinct
   acyclic : Decide.acyclic
-  ranked : Decide.ranked
   shapeOk : Decide.shapeOk
   measureOk : Decide.measureOk
   programRootOk : Decide.programRootOk
@@ -27,11 +25,11 @@ structure Hyps : Prop where
   facts : Decide.facts
 
 theorem hyps_of (h : Decisions) : Hyps := by
-  obtain ⟨h1, h2, -, -, -, h6, h7, h8, h9, -, -, -, -, -, h15, h16, h17, -, h19, h20⟩ := h
-  exact ⟨h1, h2, h6, h7, h8, h9, h16, h15, h17, h19, h20⟩
+  obtain ⟨h1, h2, -, -, -, h6, -, h8, -, -, -, -, -, -, h15, h16, h17, -, h19, h20⟩ := h
+  exact ⟨h1, h2, h6, h8, h16, h15, h17, h19, h20⟩
 
 /-- The order in which a decision of one kind may need the premises of earlier kinds (the decisions
-`Decide.ranked`, `Decide.memberOk` and `Decide.sizeOk` are made on expressions whose
+Ranking, `Decide.memberOk` and `Decide.sizeOk` are made on expressions whose
 scope, or typing, holds). -/
 def rejectionOrder : List Rejection := [.scope, .ranking, .typing]
 

@@ -1,5 +1,5 @@
 module
-public import Proofs.Reasons.ScopeQueue
+public import Proofs.Reasons.ScopeMarks
 public import Proofs.Plan.ScopeMain
 public import Proofs.Plan.ScopeNames
 public import Proofs.Plan.ScopeOk2
@@ -123,9 +123,10 @@ theorem option_any_iff {α : Type} (o : Option α) (p : α → Bool) :
   cases o <;> simp
 
 theorem ungiven_arguments_spec {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     {i : Nat} {e : Expr} {n : ir.program.Node} (hE : ExprRep rp.exprs.nodes.val i e)
     (hn : rp.exprs.nodes.val[i]? = some n) :
-    plan.scope_reasons.ungiven_arguments rp n ⦃ r =>
+    plan.scope_reasons.ungiven_arguments members rp n ⦃ r =>
       r = true ↔ ∃ f m args, e = .apply f m args ∧
         ¬ ∀ a ∈ args, ((P.definitions[f]?).bind (·.member a.1)).any (·.expr.IsGiven) ⦄ := by
   have hlen := hP.1.length_eq
@@ -136,7 +137,7 @@ theorem ungiven_arguments_spec {rp : ir.program.Program} {P : Program} (hP : Pro
     · have hlt' : d.val < rp.definitions.val.length := by
         have := (vec_len_lt rp.definitions d).mp hlt; omega
       simp only [hlt, ↓reduceIte]
-      step with scopeA_arguments_given hP d hlt' (alloc.vec.Vec.deref args) ars
+      step with scopeA_arguments_given hP hidx d hlt' (alloc.vec.Vec.deref args) ars
         (by simpa [alloc.vec.Vec.deref] using ha) as ⟨b, hb⟩
       simp only [Expr.apply.injEq]
       have hiff : (∀ a ∈ ars, ∃ m, ((P.definitions[d.val]?).bind (·.member a.1)) = some m ∧
@@ -172,81 +173,28 @@ theorem ungiven_arguments_spec {rp : ir.program.Program} {P : Program} (hP : Pro
     cases n <;> first | (exfalso; exact h1 _ _ _ rfl) | simp_all
 
 
-theorem unresolved_name_eq {rp : ir.program.Program} {s : plan.typing.Scope}
-    {n : ir.program.Node} (h : ∀ d m args, n ≠ ir.program.Node.Apply d m args) :
-    plan.scope_reasons.unresolved_name rp s n =
-      (do let b ← plan.scope.name_ok rp s n; ok (¬ b)) := by
-  cases n <;> first | rfl | exact absurd rfl (h _ _ _)
+open DiscoveryWriter
 
-theorem unresolved_name_spec (hL : Decide.leastType) {rp : ir.program.Program}
+theorem unresolved_name_spec {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} {s : plan.typing.Scope}
     {Γ : Scope} (env : scopeA_Env rp ra P A s Γ) {i : Nat} {e : Expr} {n : ir.program.Node}
     (hE : ExprRep rp.exprs.nodes.val i e) (hn : rp.exprs.nodes.val[i]? = some n)
     (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') :
-    plan.scope_reasons.unresolved_name rp s n ⦃ r =>
-      r = true ↔ ¬ P.NameOk Γ e ∧ ∀ f m args, e ≠ .apply f m args ⦄ := by
+    Classifies (fun inst state => plan.scope_reasons.unresolved_name inst state members rp s n)
+      (¬ P.NameOk Γ e ∧ ∀ f m args, e ≠ .apply f m args) := by
   rcases exprRep_isApply hE hn with ⟨d, m, args, dl, ml, ars, rfl, rfl, hd, hm, ha⟩ | ⟨h1, h2⟩
-  · unfold plan.scope_reasons.unresolved_name
-    simp
-  · rw [unresolved_name_eq h1]
-    step with scopeA_name_ok hL env hE hn hfit as ⟨b, hb⟩
-    constructor
-    · intro h
-      refine ⟨fun hok => ?_, h2⟩
-      have := hb.mpr hok
-      simp_all
-    · rintro ⟨hno, -⟩
-      cases hbb : b
-      · simp
-      · exact absurd (hb.mp hbb) hno
-
-theorem innermost_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A)
-    (K : List (Expr × Bool × Ann)) (kids : alloc.vec.Vec plan.occurrences.Occurrence)
-    (hk : List.Forall₂ (OccurrenceRep rp ra) kids.val K) (hHE : ∀ x ∈ K, P.HasExpr x.1)
-    (k0 : Usize) (hk0 : k0.val ≤ kids.val.length) :
-    plan.scope_reasons.innermost_misfit_loop rp.exprs.nodes rp.exprs.slots rp.definitions rp.measures rp.root ra
-      kids k0 ⦃ r =>
-      r = true ↔ ∀ j, k0.val ≤ j → j < K.length → ∀ x, K[j]? = some x →
-        Ann.Fits x.2.2 x.1 ⦄ := by
-  unfold plan.scope_reasons.innermost_misfit_loop
-  have hlen := hk.length_eq
-  refine spec_mono (scopeA_all_loop (n := kids.val.length)
-    (body := fun k1 => plan.scope_reasons.innermost_misfit_loop.body rp.exprs.nodes rp.exprs.slots
-      rp.definitions rp.measures rp.root ra kids k1)
-    (P := fun j => ∀ x, K[j]? = some x → Ann.Fits x.2.2 x.1) ?_ ?_ k0 hk0) ?_
-  · intro j hj
-    unfold plan.scope_reasons.innermost_misfit_loop.body
-    have hj' : j < alloc.vec.Vec.len kids := (vec_len_lt kids j).mpr hj
-    simp only [hj', ↓reduceIte]
-    obtain ⟨x, hx⟩ : ∃ x, K[j.val]? = some x := ⟨K[j.val]'(by omega), List.getElem?_eq_getElem _⟩
-    obtain ⟨o, ho, horep⟩ := forall₂_getElem?' hk hx
-    simp only [alloc.vec.Vec.index_slice_index]
-    rw [vec_idx j ho]
-    simp only [bind_ok]
-    obtain ⟨b, hb, hiff⟩ := Decide.fits_proof rp ra P A o.expr o.ann x.1 x.2.2 hin
-      (hHE x (List.mem_of_getElem? hx)) horep.1 horep.2.2
-    have hb' : plan.scope.fits { exprs := { nodes := rp.exprs.nodes, slots := rp.exprs.slots }, definitions := rp.definitions, measures := rp.measures, root := rp.root } ra o.expr o.ann = ok b := hb
-    rw [hb']
-    simp only [bind_ok]
-    cases hbb : b
-    · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, true_and]
-      intro hall
-      exact (by simpa [hbb] using hiff.mpr (hall x hx))
-    · simp only [↓reduceIte]
-      step as ⟨k1, hk1⟩
-      refine ⟨hk1, fun x' hx' => ?_⟩
-      rw [hx] at hx'
-      cases hx'
-      exact hiff.mp (by simp [hbb])
-  · intro j hj
-    unfold plan.scope_reasons.innermost_misfit_loop.body
-    have : ¬ j < alloc.vec.Vec.len kids := fun h => by
-      have := (vec_len_lt kids j).mp h; omega
-    simp only [this, ↓reduceIte]
-  · intro r hr
-    rw [hr, ← hlen]
-
+  · exact ⟨false,Checks.pure _,by simp⟩
+  · obtain ⟨valid,checked,okName⟩ := scopeA_name_checked hidx env hE hn hfit
+    refine ⟨!valid,checked.thenCall (Checks.pure _) ?_ ?_,?_⟩
+    · intro M inst state next h
+      cases n <;> first | exact absurd rfl (h1 _ _ _) | simp only [plan.scope_reasons.unresolved_name,
+        h,bind_ok,uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch]; cases valid <;> rfl
+    · intro M inst state reason next h
+      cases n <;> first | exact absurd rfl (h1 _ _ _) | simp [plan.scope_reasons.unresolved_name,
+        h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · cases valid <;> simp [← okName,h2]
 
 theorem kidsB_getElem?_map (e : Expr) (a : Ann) (b : Bool) (j : Nat) :
     (kidsB (e, a, b))[j]? = ((kidsOf b a e)[j]?).map fun k => (k.1, k.2.2, k.2.1) := by
@@ -305,62 +253,25 @@ theorem innermost_iff (e : Expr) (a : Ann) (b : Bool) :
 
 theorem innermost_misfit_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (nd : Nd) (hHE : P.HasExpr nd.1)
-    (v : plan.scope_reasons.AnnPos) (hE : ExprRep rp.exprs.nodes.val v.expr.val nd.1)
-    (hX : AnnRefRep ra v.ann nd.2.1) (hb : v.in_body = nd.2.2) :
+    (v : plan.scope_reasons.AnnPos) (path : List Nat)
+    (rep : PosRep rp ra v (nd,path)) (mark : Marked v nd) :
     plan.scope_reasons.innermost_misfit rp ra v ⦃ r =>
       r = true ↔ Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) nd.2.2
         (nd.1, nd.2.1) ⦄ := by
+  obtain ⟨node,n,a,get,count,hn,parts,ha⟩ := arities hin hHE rep
+  have eq : n = a ↔ nd.1.parts.length = nd.2.1.parts.length := by
+    rw [← hn,← ha]
+    exact ⟨fun h => congrArg UScalar.val h, UScalar.eq_of_val_eq⟩
+  have kids : ChildrenFit nd ↔ ∀ (j : Nat) (k : Expr × Bool × Ann), (kidsOf nd.2.2 nd.2.1 nd.1)[j]? = some k →
+      Ann.Fits k.2.2 k.1 := by
+    simp only [ChildrenFit,kidsB_eq_kidsOf,List.forall_mem_map]
+    exact ⟨fun all _ k hk => all k (List.mem_of_getElem? hk),fun all k hk =>
+      let ⟨j,hj⟩ := List.mem_iff_getElem?.mp hk
+      all j k hj⟩
+  unfold Marked at mark
+  rw [innermost_iff,← kids,← mark,ne_eq,← eq]
   unfold plan.scope_reasons.innermost_misfit
-  obtain ⟨e, a, b⟩ := nd
-  simp only at hHE hX hb ⊢
-  obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hE
-  simp only [alloc.vec.Vec.index_slice_index]
-  rw [vec_idx v.expr hn]
-  simp only [bind_ok]
-  have hpl : e.parts.length ≤ Usize.max := hasExpr_parts_le hin.2.2.2.2.1 hHE
-  have hPR := ExprRep.parts_rep hE hn
-  have hnl : (nodeParts n).length ≤ Usize.max := by rw [hPR.length_eq]; exact hpl
-  obtain ⟨vp, hvp, hids⟩ := operand_view n hnl
-  have hrel := forall₂_ids_parts hids hPR
-  have hvl : vp.val.length = e.parts.length := hrel.length_eq
-  rw [hvp]
-  simp only [bind_ok]
-  obtain ⟨cnt, hcnt, hcv⟩ := AnnRefRep.parts_len hX
-  rw [hcnt]
-  simp only [bind_ok]
-  have hne_iff : alloc.vec.Vec.len vp = cnt ↔ e.parts.length = a.parts.length := by
-    constructor
-    · intro h
-      have := congrArg (fun u : Usize => u.val) h
-      rw [vec_len_val, hvl, hcv] at this
-      exact this
-    · intro h
-      apply UScalar.eq_of_val_eq
-      rw [vec_len_val, hvl, hcv]
-      exact h
-  by_cases heq : alloc.vec.Vec.len vp = cnt
-  · simp only [heq, ↓reduceIte, spec_ok]
-    have hl := hne_iff.mp heq
-    constructor
-    · intro h; exact absurd h (by simp)
-    · intro h; exact absurd hl ((innermost_iff e a b).mp h).1
-  · simp only [heq, ↓reduceIte]
-    have hl : e.parts.length ≠ a.parts.length := fun h => heq (hne_iff.mpr h)
-    obtain ⟨kids, hkids, hkrep⟩ := children_spec hin
-      { expr := v.expr, in_body := v.in_body, ann := v.ann } e a hE hX hpl
-    rw [hkids]
-    simp only [bind_ok]
-    have hkrep' : List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf b a e) := by
-      rw [← hb]
-      exact hkrep
-    have hHE' : ∀ x ∈ kidsOf b a e, P.HasExpr x.1 := fun x hx =>
-      hasExpr_of_sub hHE (Relation.ReflTransGen.single (kidsOf_mem_parts hx))
-    step with innermost_loop_spec hin (kidsOf b a e) kids hkrep' hHE' 0#usize (by simp) as ⟨r, hr⟩
-    rw [hr, innermost_iff]
-    constructor
-    · intro h
-      exact ⟨hl, fun j k hk => h j (by simp) (List.getElem?_eq_some_iff.mp hk).1 k hk⟩
-    · rintro ⟨-, h⟩ j - - k hk
-      exact h j k hk
+  cases h : v.children_fit <;>
+    simp [HeapSpec.vec_index_ok get,count,parts,spec_ok]
 
 end Lemma.Link.SC

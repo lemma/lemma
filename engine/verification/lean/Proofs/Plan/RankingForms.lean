@@ -10,7 +10,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Proofs
+open Lemma.Ir Lemma.Proofs SC.DiscoveryWriter
 
 /-- A step that pushes nothing and whose answer is the rule itself. -/
 theorem rk_step_leaf {P : Program} {A : Annotations} {rp : ir.program.Program}
@@ -24,14 +24,15 @@ theorem rk_step_leaf {P : Program} {A : Annotations} {rp : ir.program.Program}
   rw [hf] at this
   exact absurd this (by simp)
 
-theorem rk_check_name {P : Program} {A : Annotations} {rp : ir.program.Program}
+theorem rk_check_name (members : eval.table.KeyTable) {P : Program} {A : Annotations} {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) (u : Usize) (ll : Nat)
     (hul : NatRep u ll) (hE : L.e = .name ll)
     (stack : alloc.vec.Vec plan.ranking.Item) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Name u) stack ⦃ r =>
-      RkStep P A rp ra item L stack r ⦄ := by
-  unfold plan.ranking.check_other
+    ∃ r, Checks (fun inst state => plan.ranking.check_other inst state (members,roots) rp ra item (ir.program.Node.Name u) stack) r ∧
+      RkStep P A rp ra item L stack r := by
+  simp only [plan.ranking.check_other,uncurry]
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
@@ -43,14 +44,18 @@ theorem rk_check_name {P : Program} {A : Annotations} {rp : ir.program.Program}
     have hl0 : L.a.parts = [] := by
       have : L.a.parts.length = 0 := by rw [← hiv]; subst hc; rfl
       exact List.length_eq_zero_iff.mp this
-    have hm := rk_member_ann hAll item.scope.definition u
-    step with hm as ⟨ar, har⟩
+    have hm := rk_root_annotation hAll hRoots item.scope.definition u
+    obtain ⟨ar,root,har⟩ := spec_imp_exists hm
+    simp only [root,bind_ok]
     have hb := rk_below har hit.2.2.2.1
-    step with hb as ⟨b, hbb⟩
+    obtain ⟨b,read,hbb⟩ := spec_imp_exists hb
+    simp only [read,bind_ok]
+    refine ⟨(b,stack),Checks.pure _,?_⟩
     refine rk_step_leaf (A := A) ?_ (fun _ => rfl)
     rw [hRk, hbb, hdef, hul.1]
     simp [hl0]
-  · simp only [hc, ↓reduceIte, spec_ok]
+  · simp only [hc, ↓reduceIte]
+    refine ⟨(false,stack),Checks.pure _,?_⟩
     refine rk_step_leaf (A := A) ?_ (fun h => absurd h (by simp))
     rw [hRk]
     constructor
@@ -61,13 +66,13 @@ theorem rk_check_name {P : Program} {A : Annotations} {rp : ir.program.Program}
       apply UScalar.eq_of_val_eq
       rw [hiv, h]; rfl
 
-theorem rk_check_binder {P : Program} {A : Annotations} {rp : ir.program.Program}
+theorem rk_check_binder (members : eval.table.KeyTable) (roots : eval.table.KeyTable) {P : Program} {A : Annotations} {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {item : plan.ranking.Item} {L : RkI}
     (hit : RkItemRep P rp ra item L) (u : Usize) (kk : Nat) (huk : NatRep u kk)
     (hE : L.e = .binder kk) (stack : alloc.vec.Vec plan.ranking.Item) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Binder u) stack ⦃ r =>
-      RkStep P A rp ra item L stack r ⦄ := by
-  unfold plan.ranking.check_other
+    ∃ r, Checks (fun inst state => plan.ranking.check_other inst state (members,roots) rp ra item (ir.program.Node.Binder u) stack) r ∧
+      RkStep P A rp ra item L stack r := by
+  simp only [plan.ranking.check_other,uncurry]
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
@@ -82,7 +87,8 @@ theorem rk_check_binder {P : Program} {A : Annotations} {rp : ir.program.Program
       exact List.length_eq_zero_iff.mp this
     have hlenv := vec_len_lt item.ops u
     by_cases hk : u ≥ alloc.vec.Vec.len item.ops
-    · simp only [hk, ↓reduceIte, spec_ok]
+    · simp only [hk, ↓reduceIte]
+      refine ⟨(true,stack),Checks.pure _,?_⟩
       refine rk_step_leaf (A := A) ?_ (fun _ => rfl)
       rw [hRk]
       have hlen : item.ops.val.length ≤ u.val := by
@@ -135,15 +141,8 @@ theorem rk_check_binder {P : Program} {A : Annotations} {rp : ir.program.Program
             simp only [Bool.false_eq_true, false_iff, not_or, not_and]
             constructor <;> intro h <;> omega
       obtain ⟨b, hb, hbiff⟩ := hbval
-      change (do
-        let b ← (if r1 < p1 then (ok true : Result Bool)
-          else if r1 = p1 then (do
-            let i4 ← plan.ann_layer ra item.ann
-            ok (decide (i4 < p2)))
-          else ok false)
-        ok (decide (¬ b = true), stack)) ⦃ r => RkStep P A rp ra item L stack r ⦄
-      rw [hb]
-      simp only [bind_ok, spec_ok]
+      simp only [uncurry,bind_ok,hb]
+      refine ⟨(decide (¬ b = true),stack),Checks.pure _,?_⟩
       refine rk_step_leaf (A := A) ?_ (fun _ => rfl)
       rw [hRk]
       simp only [decide_eq_true_eq, hl0, true_and]
@@ -154,7 +153,8 @@ theorem rk_check_binder {P : Program} {A : Annotations} {rp : ir.program.Program
         exact fun hc => h (hbiff.mpr hc)
       · intro h hb'
         exact h _ hLo (hbiff.mp hb')
-  · simp only [hc, ↓reduceIte, spec_ok]
+  · simp only [hc, ↓reduceIte]
+    refine ⟨(false,stack),Checks.pure _,?_⟩
     refine rk_step_leaf (A := A) ?_ (fun h => absurd h (by simp))
     rw [hRk]
     constructor

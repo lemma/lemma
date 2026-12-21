@@ -66,13 +66,13 @@ def Backed {T M : Type} (host : Storage M) (state next : M)
 theorem reserve_spec {T M : Type} (host : Storage M) (state : M)
     (cells : alloc.vec.Vec T) (count capacity stride : Usize)
     {m : Machine} {prior : List Event} (width : m.bits = Usize.numBits)
-    (layout : host.layout state cells = ok ((capacity,stride),cells))
+    (layout : host.layout false state cells = ok ((capacity,stride),cells))
     (grant : capacity < count → count.val * stride.val < 2 ^ (m.bits - 1) →
       ∃ next, host.grow state cells count = ok (m.grants prior (count.val * stride.val),next,cells)) :
     Lemma.eval.storage.reserve host state cells count ⦃ r =>
       r.2.2 = cells ∧ (r.1 = .Ok () → Backed host state r.2.1 cells count.val capacity) ∧
         reservation m prior count.val stride (decide (capacity < count)) r.1 ⦄ := by
-  unfold Lemma.eval.storage.reserve
+  unfold Lemma.eval.storage.reserve Lemma.eval.storage.reserve_for
   simp only [layout,bind_ok,uncurry]
   split
   next small =>
@@ -125,7 +125,7 @@ theorem reserve_index_spec {T M : Type} (host : Storage M) (state : M)
     (cells : alloc.vec.Vec T) (index : Usize) (capacity stride : Usize)
     {m : Machine} {prior : List Event}
     (passed : Passed m prior) (width : m.bits = Usize.numBits)
-    (layout : host.layout state cells = ok ((capacity,stride),cells))
+    (layout : host.layout false state cells = ok ((capacity,stride),cells))
     (grant : ∀ count : Usize, count.val = index.val+1 → capacity.val < index.val+1 →
       (index.val+1) * stride.val < 2 ^ (m.bits - 1) →
       ∃ next, host.grow state cells count = ok
@@ -138,7 +138,8 @@ theorem reserve_index_spec {T M : Type} (host : Storage M) (state : M)
       | .Err reason => ∀ rest, ResourceFailureAt m (history ++ rest) (stopAt n stride reason) ⦄ := by
   dsimp only
   have add := passed.checked_add width index 1#usize
-  unfold Lemma.eval.storage.reserve_index
+  unfold Lemma.eval.storage.reserve_index Lemma.eval.storage.reserve_index_for
+  simp only [← Lemma.eval.storage.reserve.eq_def]
   cases eq : index.checked_add 1#usize with
   | none =>
     rw [eq] at add
@@ -175,7 +176,7 @@ theorem append_spec {T M : Type} (host : Storage M) (state : M)
     (cells : alloc.vec.Vec T) (value : T) (capacity stride : Usize)
     {m : Machine} {prior : List Event}
     (passed : Passed m prior) (width : m.bits = Usize.numBits)
-    (layout : host.layout state cells = ok ((capacity,stride),cells))
+    (layout : host.layout false state cells = ok ((capacity,stride),cells))
     (grant : ∀ count : Usize, count.val = cells.val.length+1 → capacity.val < cells.val.length+1 →
       (cells.val.length+1) * stride.val < 2 ^ (m.bits - 1) →
       ∃ next, host.grow state cells count = ok
@@ -194,7 +195,8 @@ theorem append_spec {T M : Type} (host : Storage M) (state : M)
   obtain ⟨⟨out,next,v⟩,call,same,got⟩ := Lemma.Proofs.spec_imp_exists res
   change v = cells at same
   subst v
-  unfold Lemma.eval.storage.append
+  unfold Lemma.eval.storage.append Lemma.eval.storage.append_for
+  simp only [← Lemma.eval.storage.reserve_index.eq_def]
   simp only [call,bind_ok,uncurry]
   cases out with
   | Err reason =>

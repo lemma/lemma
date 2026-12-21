@@ -54,14 +54,10 @@ theorem open_instance_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
           simp only
           rw [hrt] at hty
           obtain ⟨f, hf, hef⟩ := typ_tyRep_elem hty
-          refine Spec'.bind (Spec'.of_spec (PremInstDefs_spec e)) ?_
-          intro o1 ho1
+          rw [PremInstance_spec]
           refine Spec'.of_ok ?_
           have hinst : PremIsInst e = true ↔ m.ty.instDefs.isSome = true := by
             rw [hf]; exact PremInstDefs_rep hef
-          show core.option.Option.is_some o1 = true ↔ _
-          have : core.option.Option.is_some o1 = o1.isSome := rfl
-          rw [this, ho1]
           exact ⟨fun h => ⟨hmx, hinst.mp h⟩, fun h => hinst.mpr h.2⟩
         | List e =>
           simp only
@@ -97,7 +93,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (sh : plan.Shared) (hsh : PremFactsOk rp ra P A sh.facts)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 3 < Usize.max) :
-    Spec' (plan.typing_reasons.instance_reasons rp sh sp d mi out)
+    Spec' (SC.delivered (plan.typing_reasons.instance_reasons SC.directReports rp sh sp d mi ((),out)))
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .instanceNotBound ∨ c = .requestMakesInstance)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
@@ -108,6 +104,9 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
   refine Spec'.bind (open_instance_spec E) ?_
   intro O hO
   have hlbl : rm.label.val = m.label := E.hmr.1.1
@@ -121,19 +120,13 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     have hpNB : P.MemberFails A dl m .instanceNotBound ↔
         ¬ ∀ a ∈ P.applications A, a.2.1 = dl → m.label ∈ a.2.2.1.map Prod.fst :=
       ⟨fun h => h.2.2, fun h => ⟨hmx, hinst, h⟩⟩
-    refine Spec'.bind (Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b1
+    rw [← ite_not (b1 = true), SC.report_then, ite_not]
+    refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b1
       (P.MemberFails A dl m .instanceNotBound) (by
         rw [hpNB, not_not]; exact hb1i.trans hbind)
       plan.reports.Reason.InstanceNotBound .instanceNotBound trivial false
-      (hF _ (by simp) (by simp)) (by simp) (by omega))
-      (fun v hv => Spec'.of_ok (a := (sh, v))
-        (Q := fun p : plan.Shared × alloc.vec.Vec plan.reports.Report => p.1 = sh ∧
-          Acc sp (TyF P A (.member dl ll)) out p.2
-            (fun c => False ∨ c = Reason.instanceNotBound ∧
-              P.MemberFails A dl m Reason.instanceNotBound) (0 + 1)) ⟨rfl, hv⟩)) ?_
-    rintro ⟨s1, out1⟩ ⟨hs1, hacc1⟩
-    simp only at hs1
-    rw [hs1]
+      (hF _ (by simp) (by simp)) (by simp) (by omega)) ?_
+    intro out1 hacc1
     change Spec' (do
       let b ← sh.facts.request_makes rp d
       if b = true then do
@@ -177,7 +170,7 @@ theorem instance_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
         · exact Or.inl (Or.inr ⟨rfl, h⟩)
         · exact Or.inr ⟨rfl, h⟩
   · have hOf : O = false := Bool.eq_false_iff.mpr hOt
-    simp only [hOf, Bool.false_eq_true, ↓reduceIte, Std.bind_ok]
+    simp only [hOf, Bool.false_eq_true, ↓reduceIte]
     refine Spec'.of_ok ?_
     refine (Acc.refl sp (TyF P A (.member dl ll)) out).congr (fun c => ?_) |>.mono (by omega)
     constructor

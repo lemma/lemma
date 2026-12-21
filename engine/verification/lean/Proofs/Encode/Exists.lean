@@ -11,8 +11,10 @@ namespace Lemma.Link.Encode
 
 open Lemma.Link Lemma.Ir
 
-theorem encodeRequest : EncodeRequest :=
-  fun c hc hw => encodeRequest_of_plan exists_planData c hc hw
+theorem encodeRequest : EncodeRequest := by
+  intro c hc hw
+  obtain ⟨d,rep,initial,sized,-⟩ := encodeRequest_of_plan exists_planData c hc hw
+  exact ⟨d,rep,initial,sized⟩
 
 theorem encodeExists : EncodeExists := ⟨encodePlan, encodeRequest⟩
 

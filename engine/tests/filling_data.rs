@@ -34,7 +34,7 @@ fn read(response: &Answer, name: &str) -> String {
     response[name]
         .format()
         .map(str::to_owned)
-        .unwrap_or_else(|| format!("missing {}", response[name].missing_data().join(", ")))
+        .unwrap_or_else(|| format!("missing {}", response[name].needed().paths().join(", ")))
 }
 
 fn two_instances(stap: &str, a: &str) -> String {

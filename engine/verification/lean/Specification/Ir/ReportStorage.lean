@@ -1,5 +1,5 @@
 module
-public import Specification.Ir.Preparation
+public import Specification.Ir.VectorGrowth
 public import Specification.Ir.Representable
 
 @[expose] public section
@@ -15,5 +15,18 @@ def reportSlots (P : Program) : Nat :=
 
 def spotEvents (P : Program) (stride : Nat) : List Event :=
   freshEvents (reportSlots P) stride
+
+/-- A scope diagnostic owns its path only on the first report of this
+reason at this spot. A repeated path or a failed predicate needs no copy. -/
+def diagnosticPath {α : Type} (holds repeated : Bool) (path : List α) : Option (List α) :=
+  if holds && !repeated then some path else none
+
+/-- A new reason first acquires its owned path and then one output slot.
+An empty root path still needs a report. Duplicate reasons need neither. -/
+def diagnosticEvents {α : Type} (out : Growth) (word stride written : Nat)
+    (holds repeated : Bool) (path : List α) : List Event :=
+  match diagnosticPath holds repeated path with
+  | none => []
+  | some indices => freshEvents indices.length word ++ out.push stride written
 
 end Lemma.Ir.Execution

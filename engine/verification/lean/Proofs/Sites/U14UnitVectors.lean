@@ -187,13 +187,12 @@ theorem unit_candidates_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
   unfold eval.query.graph.unit_candidates
   obtain ⟨rank, hrk, hrkv⟩ := spec_imp_exists (member_rank_plan V.ann V.wfa V.tables d l hm)
   rw [hrk, bind_ok]
-  obtain ⟨edges, he, hel, hok, hall, -, hcnt⟩ := spec_imp_exists
+  obtain ⟨edges, he, hel, hok, hall, -, -⟩ := spec_imp_exists
     (site_edges_spec ctx P A V.tables V.prog V.app (by have := V.room; omega))
   rw [he, bind_ok]
   obtain ⟨is_site, hs, hsl, hsite⟩ := spec_imp_exists (site_definitions_spec ctx P A
     (alloc.vec.Vec.deref edges) hlen V.prog.2.2.1.1 (by rw [Proofs.deref_val]; exact hel)
-    (by rw [Proofs.deref_val]; exact hok) (by rw [Proofs.deref_val]; exact hall)
-    (by rw [Proofs.deref_val]; have := V.room; omega))
+    (by rw [Proofs.deref_val]; exact hok) (by rw [Proofs.deref_val]; exact hall))
   dsimp only
   rw [hs, bind_ok]
   obtain ⟨seen, hsn, hsne, hsnw⟩ := spec_imp_exists new_spec

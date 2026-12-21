@@ -11,20 +11,15 @@ namespace Lemma.Link
 
 open plan.occurrences
 
-/-- The count and the emission loop select precisely the same operands.
-Only the presence of the target matters for the reservation. -/
-private theorem contributes {rp ra} {o : Occurrence} {e : Expr × Bool × Ann}
-    (dl : Nat) (rep : OccurrenceRep rp ra o e) :
-    ∃ r, applied_definition rp o.expr = ok r ∧
-      (appsOf dl [e]).length = if r.isSome then 1 else 0 := by
-  obtain ⟨r,call,post⟩ := applied_definition_spec rp o.expr rep.1
-  refine ⟨r,call,?_⟩
-  rcases e with ⟨x,b,a⟩
-  cases x with
-  | apply =>
-    obtain ⟨w,rfl,_⟩ := post
-    simp [appsOf]
-  | _ => simp [appsOf,show r = none from post]
+theorem apps_names_length (dl : Nat) (O : List (Expr × Bool × Ann)) :
+    (appsOf dl O).length = (O.filterMap fun o => scopeA_nameOf o.1).length := by
+  unfold appsOf
+  induction O with
+  | nil => rfl
+  | cons o os ih =>
+    rcases o with ⟨e,b,a⟩
+    rw [List.filterMap_cons,List.filterMap_cons]
+    cases e <;> first | exact ih | exact congrArg Nat.succ ih
 
 theorem application_layout {P : Program} {A : Annotations} {stride : Nat}
     (fit : Annotations.Fits P A) (small : stride ≤ 6 * (Usize.numBits / 8)) :
@@ -43,62 +38,14 @@ theorem application_layout {P : Program} {A : Annotations} {stride : Nat}
     unfold nodeLimit nameLimit at bound
     omega
 
-theorem count_inner {rp ra} (dl : Nat) (occ : alloc.vec.Vec Occurrence)
-    (O : List (Expr × Bool × Ann)) (rel : List.Forall₂ (OccurrenceRep rp ra) occ.val O)
-    (pre : Nat) (fits : pre + (appsOf dl O).length ≤ Usize.max)
-    (start : Usize) (hstart : start.val = pre) :
-    application_count_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root start occ 0#usize
-      ⦃ r => r.val = pre + (appsOf dl O).length ⦄ := by
-  have length := rel.length_eq
-  unfold application_count_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun q : Usize × Usize => occ.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ occ.val.length ∧
-      q.1.val = pre + (appsOf dl (O.take q.2.val)).length)
-  · rintro ⟨n,i⟩ ⟨valid,count⟩
-    dsimp only at valid count ⊢
-    unfold application_count_loop0_loop0.body
-    by_cases h : i < alloc.vec.Vec.len occ
-    · have lt : i.val < occ.val.length := by scalar_tac
-      have inside : i.val < O.length := by omega
-      obtain ⟨r,call,inc⟩ := contributes dl (forall₂_getElem rel lt inside)
-      have next : (appsOf dl (O.take (i.val + 1))).length =
-          (appsOf dl (O.take i.val)).length + (appsOf dl [O[i.val]]).length := by
-        rw [List.take_add_one,List.getElem?_eq_getElem inside]
-        simp [appsOf,List.filterMap_append]
-      have bound : pre + (appsOf dl (O.take (i.val + 1))).length ≤ Usize.max := by
-        have eq := congrArg (fun xs => (appsOf dl xs).length) (List.take_append_drop (i.val + 1) O)
-        simp only [appsOf,List.filterMap_append,List.length_append] at eq fits ⊢
-        omega
-      have get : occ[i.val]? = some occ.val[i.val] := List.getElem?_eq_getElem lt
-      simp only [h,↓reduceIte,alloc.vec.Vec.index_slice_index,alloc.vec.Vec.index_usize,get,bind_ok]
-      rw [call]
-      simp only [bind_ok]
-      cases r with
-      | none =>
-        simp at inc
-        simp [core.option.Option.is_some]
-        step as ⟨j,hj⟩
-        exact ⟨by omega,by rw [hj,next,inc]; omega,by omega⟩
-      | some x =>
-        simp at inc
-        simp [core.option.Option.is_some]
-        step as ⟨n',hn⟩
-        step as ⟨j,hj⟩
-        exact ⟨by omega,by rw [hj,next,inc]; omega,by omega⟩
-    · have done : i.val = O.length := by scalar_tac
-      simp only [h,↓reduceIte,spec_ok]
-      simpa [done] using count
-  · simp [appsOf,hstart]
-
 theorem count_applications {rp ra P A} (hin : PlanInputs rp ra P A)
-    (occurrences : Slice (alloc.vec.Vec Occurrence))
+    (occurrences : Slice CheckedWalk)
     (stored : OccsRep rp ra P A occurrences.val P.definitions.length) :
     application_count rp occurrences ⦃ r => r.val = (P.applications A).length ⦄ := by
   have hlenD := hin.1.1.length_eq
   have hfit := hin.2.2.2.2.2.1.2.1
   have hroom := nodeLimit_room.1
-  unfold application_count application_count_loop0
+  unfold application_count application_count_loop
   apply loop.spec_decr_nat
     (measure := fun q : Usize × Usize => P.definitions.length - q.2.val)
     (inv := fun q => q.2.val ≤ P.definitions.length ∧
@@ -106,7 +53,7 @@ theorem count_applications {rp ra P A} (hin : PlanInputs rp ra P A)
         appsOf p.2 (p.1.occs A p.2)).length)
   · rintro ⟨o,j⟩ ⟨hj,ho⟩
     dsimp only at hj ho ⊢
-    unfold application_count_loop0.body
+    unfold application_count_loop.body
     simp only []
     split
     · rename_i hc
@@ -117,17 +64,18 @@ theorem count_applications {rp ra P A} (hin : PlanInputs rp ra P A)
       rw [List.length_range] at length
       have valid : j.val < occurrences.val.length := by omega
       let occ := occurrences.val[j.val]
-      have hOrel : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val) := by
+      have hOrel : occ.count.val = (appsOf j.val (D.occs A j.val)).length := by
         have rel := forall₂_getElem stored valid (by simp [hjP])
-        simpa [List.getElem_range,occsAt,hD,occ] using rel
+        simp only [List.getElem_range] at rel
+        rw [apps_names_length,← scopeA_names_eq]; exact (rel D hD).2.1
       have item : occurrences.val[j.val]? = some occ := List.getElem?_eq_getElem valid
       simp only [slice_at j item,bind_ok]
       obtain ⟨hflat,_,hB⟩ := application_prefix A hfit hD
       rw [List.length_append] at hB
-      step with count_inner j.val occ _ hOrel _ hB o ho as ⟨out,hout⟩
+      step as ⟨out,hout⟩
       step as ⟨d1,hd1⟩
       refine ⟨by omega,?_,by omega⟩
-      rw [hd1,hflat,List.length_append,hout]
+      rw [hd1,hflat,List.length_append,hout,ho,hOrel]
     · rename_i hc
       have h1 : rp.definitions.val.length ≤ j.val := by simpa [alloc.vec.Vec.len] using hc
       have hjn : j.val = P.definitions.length := by omega
@@ -140,7 +88,7 @@ theorem count_applications {rp ra P A} (hin : PlanInputs rp ra P A)
 /-- The measured length bounds every intermediate write, and the final
 length equals it. A non-application leaves the vector untouched. -/
 theorem application_storage {rp ra P A} (hin : PlanInputs rp ra P A)
-    (occurrences : Slice (alloc.vec.Vec Occurrence))
+    (occurrences : Slice CheckedWalk)
     (stored : OccsRep rp ra P A occurrences.val P.definitions.length) :
     ∃ n, application_count rp occurrences = ok n ∧ n.val = (P.applications A).length ∧
       ∃ result, applications_of rp occurrences (alloc.vec.Vec.new _) = ok result ∧

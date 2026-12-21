@@ -9,15 +9,22 @@
 //! * `Typed P Γ e T` exactly when the least type `L` is `T`, or is below `T` and `T` is well
 //!   formed (`typed_as`).
 //!
-//! The argument for each form is in `Typer::combine`. A rule that needs a part at one type uses
+//! The argument for each form is in `Typer::try_combine`. A rule that needs a part at one type uses
 //! the least type of the part and `Typer::check`; a rule that needs an element type `E` such that
 //! an operand is a `list E` uses the least such `E` (`Typer::list_base`), which makes the
 //! conditions that depend on `E` as easy as they get (a binder of a smaller type types more).
 
+use crate::eval::storage::{append, reserve_index, Stop, Storage};
+use crate::eval::table::KeyTable;
 use crate::ir::program::Program;
-use crate::ir::syntax::{same_ty, Elem, Ty};
-use crate::plan::occurrences::{body_op, part, part_len};
-use crate::plan::types::{clone_elem, clone_ty, elem_wf, ty_sub, ty_wf};
+use crate::ir::syntax::{same_ty, Elem, KeyPart, Ty};
+use crate::plan::measures::WideDim;
+use crate::plan::occurrences::{body_op, part, part_len, Direct};
+use crate::plan::premises::TableBuffer;
+use crate::plan::reports::MeasureBuffer;
+use crate::plan::types::{
+    copied, copy_slice, elem_wf, try_cloned_ty, try_elem, try_ty, ty_sub, ty_wf,
+};
 
 /// A scope (`Scope`): the current definition and the types of the binders in scope, the nearest
 /// first.
@@ -49,13 +56,86 @@ enum Step {
     Done(Option<Ty>),
 }
 
+/// Only expressions visited in this definition need a row of scope results.
+struct TypeMemo {
+    index: KeyTable,
+    rows: Vec<TypeRow>,
+}
+
+type TypeRow = Vec<(usize, Option<Ty>)>;
+
+trait Slot<T> {
+    fn store(&mut self, row: &mut Vec<T>, entry: T) -> Result<(), Stop>;
+}
+
+impl<T> Slot<T> for Direct {
+    fn store(&mut self, row: &mut Vec<T>, entry: T) -> Result<(), Stop> {
+        row.push(entry);
+        Ok(())
+    }
+}
+
+impl<T, M: Storage> Slot<T> for M {
+    fn store(&mut self, row: &mut Vec<T>, entry: T) -> Result<(), Stop> {
+        append(self, row, entry)?;
+        Ok(())
+    }
+}
+
+trait InferenceBuffer: MeasureBuffer + TableBuffer<WideDim> {
+    fn start(&mut self) -> Result<KeyTable, Stop>;
+    fn publish(&mut self, memo: &mut TypeMemo, expr: usize, row: TypeRow) -> Result<(), Stop>;
+}
+
+impl InferenceBuffer for Direct {
+    fn start(&mut self) -> Result<KeyTable, Stop> {
+        Ok(KeyTable::new())
+    }
+
+    fn publish(&mut self, memo: &mut TypeMemo, expr: usize, row: TypeRow) -> Result<(), Stop> {
+        memo.index.insert((expr, 0, 0), memo.rows.len());
+        memo.rows.push(row);
+        Ok(())
+    }
+}
+
+impl<M: Storage> InferenceBuffer for M {
+    fn start(&mut self) -> Result<KeyTable, Stop> {
+        KeyTable::try_new(self)
+    }
+
+    fn publish(&mut self, memo: &mut TypeMemo, expr: usize, row: TypeRow) -> Result<(), Stop> {
+        let slot = memo.rows.len();
+        reserve_index(self, &mut memo.rows, slot)?;
+        memo.index.try_insert((expr, 0, 0), slot, self)?;
+        memo.rows.push(row);
+        Ok(())
+    }
+}
+
+impl TypeMemo {
+    fn try_record<M: InferenceBuffer + Slot<(usize, Option<Ty>)>>(
+        &mut self,
+        expr: usize,
+        entry: (usize, Option<Ty>),
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if let Some(slot) = self.index.get((expr, 0, 0)) {
+            return host.store(&mut self.rows[slot], entry);
+        }
+        let mut row = Vec::new();
+        host.store(&mut row, entry)?;
+        host.publish(self, expr, row)
+    }
+}
+
 /// The typer of the expressions of a program in the scopes of one definition. It keeps the least
 /// types it has found, by expression and scope. It holds no reference to the program: every
 /// method takes it.
 pub struct Typer {
     definition: usize,
     scopes: Vec<ScopeNode>,
-    memo: Vec<Vec<(usize, Option<Ty>)>>,
+    memo: TypeMemo,
 }
 
 /// Test the declared type against a known least type without allocating a type inference memo.
@@ -64,33 +144,62 @@ pub(super) fn check_type(program: &Program, definition: usize, have: &Ty, want: 
 }
 
 impl Typer {
-    pub fn new(program: &Program, definition: usize) -> Typer {
-        let mut memo = Vec::with_capacity(program.exprs.nodes.len());
-        let mut i = 0;
-        while i < program.exprs.nodes.len() {
-            memo.push(Vec::new());
-            i += 1;
-        }
-        Typer {
+    pub fn new(definition: usize) -> Typer {
+        copied(Self::try_new(definition, &mut Direct))
+    }
+
+    fn try_new<M: InferenceBuffer>(definition: usize, host: &mut M) -> Result<Typer, Stop> {
+        let index = host.start()?;
+        Ok(Typer {
             definition,
             scopes: Vec::new(),
-            memo,
-        }
+            memo: TypeMemo {
+                index,
+                rows: Vec::new(),
+            },
+        })
     }
 
     /// The scope with these binders, the nearest first.
     pub fn scope_of(&mut self, binders: &[Ty]) -> usize {
+        copied(self.try_scope_of(binders, &mut Direct))
+    }
+
+    fn try_scope_of<
+        M: Slot<ScopeNode> + TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        binders: &[Ty],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
         let mut id = 0;
         let mut i = binders.len();
         while i > 0 {
             i -= 1;
-            id = self.push(id, clone_ty(&binders[i]));
+            id = self.try_bind(id, &binders[i], host)?;
         }
-        id
+        Ok(id)
+    }
+
+    fn try_bind<
+        M: Slot<ScopeNode> + TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        parent: usize,
+        ty: &Ty,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let owned = try_ty(ty, host)?;
+        self.try_push(parent, owned, host)
     }
 
     /// The id of a scope that is another with one more binder.
-    fn push(&mut self, parent: usize, ty: Ty) -> usize {
+    fn try_push<M: Slot<ScopeNode>>(
+        &mut self,
+        parent: usize,
+        ty: Ty,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
         let mut found = 0;
         let mut i = 0;
         while found == 0 && i < self.scopes.len() {
@@ -100,10 +209,10 @@ impl Typer {
             i += 1;
         }
         if found == 0 {
-            self.scopes.push(ScopeNode { parent, ty });
-            self.scopes.len()
+            host.store(&mut self.scopes, ScopeNode { parent, ty })?;
+            Ok(self.scopes.len())
         } else {
-            found
+            Ok(found)
         }
     }
 
@@ -120,43 +229,57 @@ impl Typer {
     }
 
     /// `Γ.binders[k]?`.
-    pub(super) fn binder(&self, scope: usize, k: usize) -> Option<Ty> {
+    pub(super) fn binder(&self, scope: usize, k: usize) -> Option<&Ty> {
         let id = self.binder_scope(scope, k);
         let mut out = None;
         if id != 0 {
-            out = Some(clone_ty(&self.scopes[id - 1].ty));
+            out = Some(&self.scopes[id - 1].ty);
         }
         out
     }
 
     /// The least type kept for an expression in a scope, which may be none.
-    fn recall(&self, expr: usize, scope: usize) -> Option<Option<Ty>> {
+    fn recorded(&self, expr: usize, scope: usize) -> Option<&Option<Ty>> {
         let mut found = None;
-        let mut i = 0;
-        while found.is_none() && i < self.memo[expr].len() {
-            if self.memo[expr][i].0 == scope {
-                found = Some(self.memo_ty(expr, i));
+        if let Some(slot) = self.memo.index.get((expr, 0, 0)) {
+            let mut i = 0;
+            while found.is_none() && i < self.memo.rows[slot].len() {
+                if self.memo.rows[slot][i].0 == scope {
+                    found = Some(&self.memo.rows[slot][i].1);
+                }
+                i += 1;
             }
-            i += 1;
         }
         found
     }
 
-    /// The `i`th least type kept for an expression.
-    fn memo_ty(&self, expr: usize, i: usize) -> Option<Ty> {
-        let mut out = None;
-        if let Some(t) = &self.memo[expr][i].1 {
-            out = Some(clone_ty(t));
+    fn try_recall<M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>>(
+        &self,
+        expr: usize,
+        scope: usize,
+        host: &mut M,
+    ) -> Result<Option<Option<Ty>>, Stop> {
+        match self.recorded(expr, scope) {
+            None => Ok(None),
+            Some(result) => Ok(Some(try_cloned_ty(result, host)?)),
         }
-        out
     }
 
-    fn remember(&mut self, expr: usize, scope: usize, result: &Option<Ty>) {
-        let mut kept = None;
-        if let Some(t) = result {
-            kept = Some(clone_ty(t));
-        }
-        self.memo[expr].push((scope, kept));
+    fn try_remember<
+        M: InferenceBuffer
+            + Slot<(usize, Option<Ty>)>
+            + TableBuffer<usize>
+            + TableBuffer<(usize, i64)>
+            + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        expr: usize,
+        scope: usize,
+        result: &Option<Ty>,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let kept = try_cloned_ty(result, host)?;
+        self.memo.try_record(expr, (scope, kept), host)
     }
 
     fn frame(&self, program: &Program, expr: usize, scope: usize) -> Frame {
@@ -192,65 +315,116 @@ impl Typer {
     /// formed). A table of an empty set of definitions has no least element type: its operand is
     /// typed at `list (inst s')` for every non-empty set of definitions `s'` of the program, and
     /// none of them is the least; none is given.
-    pub(super) fn list_base(&self, program: &Program, t: &Ty) -> Option<Elem> {
+    fn try_list_base<M: TableBuffer<usize> + TableBuffer<(usize, i64)>>(
+        &self,
+        program: &Program,
+        t: &Ty,
+        host: &mut M,
+    ) -> Result<Option<Elem>, Stop> {
         let mut out = None;
         match t {
-            Ty::List(e) => out = Some(clone_elem(e)),
+            Ty::List(e) => out = Some(try_elem(e, host)?),
             Ty::Keyed(s, _) => {
-                let e = Elem::Inst(s.to_vec());
+                let e = Elem::Inst(copy_slice(s, host)?);
                 if self.wf_elem(program, &e) {
                     out = Some(e);
                 }
             }
             Ty::Elem(_) => {}
         }
-        out
+        Ok(out)
     }
 
     /// The least type of an expression in a scope: `Typed.Least`.
-    pub fn least(&mut self, program: &Program, scope: usize, expr: usize) -> Option<Ty> {
-        if let Some(r) = self.recall(expr, scope) {
-            return r;
+    pub fn least(
+        &mut self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        scope: usize,
+        expr: usize,
+    ) -> Option<Ty> {
+        copied(self.try_least(index, program, scope, expr, &mut Direct))
+    }
+
+    fn try_least<
+        M: InferenceBuffer
+            + Slot<ScopeNode>
+            + Slot<Ty>
+            + Slot<Frame>
+            + Slot<(usize, Option<Ty>)>
+            + TableBuffer<usize>
+            + TableBuffer<(usize, i64)>
+            + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        scope: usize,
+        expr: usize,
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
+        if let Some(r) = self.try_recall(expr, scope, host)? {
+            return Ok(r);
         }
         let mut stack = Vec::new();
-        stack.push(self.frame(program, expr, scope));
-        // the stack is the first `top` frames; one above is stale and is overwritten by a push
+        try_enter(&mut stack, 0, self.frame(program, expr, scope), host)?;
         let mut top = 1;
-        let mut answer = None;
+        let mut answer = Ok(None);
         while top > 0 {
-            let cur = top - 1;
-            match self.step(program, &stack[cur]) {
-                Step::Eval(e, s) => match self.recall(e, s) {
-                    Some(r) => deliver(&mut stack[cur], r),
-                    None => {
-                        let g = self.frame(program, e, s);
-                        if top < stack.len() {
-                            stack[top] = g;
-                        } else {
-                            stack.push(g);
-                        }
-                        top += 1;
-                    }
-                },
-                Step::Done(r) => {
-                    self.remember(stack[cur].expr, stack[cur].scope, &r);
-                    top -= 1;
-                    if top == 0 {
-                        answer = r;
-                    } else {
-                        deliver(&mut stack[top - 1], r);
-                    }
+            match self.try_turn(index, program, &mut stack, top, host) {
+                Ok((next, result)) => {
+                    top = next;
+                    answer = Ok(result);
+                }
+                Err(reason) => {
+                    top = 0;
+                    answer = Err(reason);
                 }
             }
         }
         answer
     }
 
-    /// `Typed P Γ e T`.
-    pub fn typed_as(&mut self, program: &Program, scope: usize, expr: usize, ty: &Ty) -> bool {
-        match self.least(program, scope, expr) {
-            Some(l) => self.check(program, &l, ty),
-            None => false,
+    /// The first `top` frames are active. Only finishing the root produces an answer.
+    fn try_turn<
+        M: InferenceBuffer
+            + Slot<ScopeNode>
+            + Slot<Ty>
+            + Slot<Frame>
+            + Slot<(usize, Option<Ty>)>
+            + TableBuffer<usize>
+            + TableBuffer<(usize, i64)>
+            + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        stack: &mut Vec<Frame>,
+        top: usize,
+        host: &mut M,
+    ) -> Result<(usize, Option<Ty>), Stop> {
+        let cur = top - 1;
+        match self.try_step(index, program, &stack[cur], host)? {
+            Step::Eval(e, s) => match self.try_recall(e, s, host)? {
+                Some(r) => {
+                    try_deliver(&mut stack[cur], r, host)?;
+                    Ok((top, None))
+                }
+                None => {
+                    let child = self.frame(program, e, s);
+                    try_enter(stack, top, child, host)?;
+                    Ok((top + 1, None))
+                }
+            },
+            Step::Done(r) => {
+                self.try_remember(stack[cur].expr, stack[cur].scope, &r, host)?;
+                if cur == 0 {
+                    Ok((0, r))
+                } else {
+                    try_deliver(&mut stack[cur - 1], r, host)?;
+                    Ok((cur, None))
+                }
+            }
         }
     }
 
@@ -258,61 +432,157 @@ impl Typer {
     /// of the Lean needs every part typed, so an expression with a part that has no type has none.
     /// The body of a list operator is typed in the scope with a binder of the element type of the
     /// operand (`Program.InScope.body`).
-    fn step(&mut self, program: &Program, f: &Frame) -> Step {
+    fn try_step<
+        M: InferenceBuffer
+            + Slot<ScopeNode>
+            + TableBuffer<usize>
+            + TableBuffer<(usize, i64)>
+            + TableBuffer<KeyPart>,
+    >(
+        &mut self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        f: &Frame,
+        host: &mut M,
+    ) -> Result<Step, Stop> {
         if f.failed {
-            return Step::Done(None);
+            return Ok(Step::Done(None));
         }
         let stage = f.kids.len();
         let node = &program.exprs.nodes[f.expr];
-        match body_op(node) {
+        Ok(match body_op(node) {
             Some((l, b)) => {
                 if stage == 0 {
                     Step::Eval(l, f.scope)
                 } else if stage == 1 {
-                    match self.list_base(program, &f.kids[0]) {
+                    match self.try_list_base(program, &f.kids[0], host)? {
                         None => Step::Done(None),
                         Some(e0) => {
-                            let inner = self.push(f.scope, Ty::Elem(e0));
+                            let inner = self.try_push(f.scope, Ty::Elem(e0), host)?;
                             Step::Eval(b, inner)
                         }
                     }
                 } else {
-                    Step::Done(self.combine(program, f.expr, f.scope, &f.kids))
+                    Step::Done(self.try_combine(index, program, f.expr, f.scope, &f.kids, host)?)
                 }
             }
             None => {
                 if stage < f.parts {
                     Step::Eval(part(node, stage), f.scope)
                 } else {
-                    Step::Done(self.combine(program, f.expr, f.scope, &f.kids))
+                    Step::Done(self.try_combine(index, program, f.expr, f.scope, &f.kids, host)?)
                 }
             }
-        }
+        })
+    }
+}
+
+/// A completed child leaves an inactive frame available for its next sibling.
+fn try_enter<M: Slot<Frame>>(
+    stack: &mut Vec<Frame>,
+    top: usize,
+    frame: Frame,
+    host: &mut M,
+) -> Result<(), Stop> {
+    if top < stack.len() {
+        stack[top] = frame;
+        Ok(())
+    } else {
+        host.store(stack, frame)
     }
 }
 
 /// The least type of a part is kept in the frame of the expression that needed it, or the frame
 /// fails when the part has none.
-fn deliver(f: &mut Frame, r: Option<Ty>) {
+fn try_deliver<M: Slot<Ty>>(f: &mut Frame, r: Option<Ty>, host: &mut M) -> Result<(), Stop> {
     match r {
-        Some(t) => f.kids.push(t),
-        None => f.failed = true,
+        Some(t) => host.store(&mut f.kids, t),
+        None => {
+            f.failed = true;
+            Ok(())
+        }
     }
 }
 
 /// The least type of an expression in a scope (`Typed.Least P Γ e T`).
 pub fn least_type(program: &Program, scope: &Scope, expr: usize) -> Option<Ty> {
-    let mut typer = Typer::new(program, scope.definition);
-    let root = typer.scope_of(&scope.binders);
-    typer.least(program, root, expr)
+    least_with(None, program, scope, expr)
+}
+
+pub(super) fn least_with(
+    index: Option<&KeyTable>,
+    program: &Program,
+    scope: &Scope,
+    expr: usize,
+) -> Option<Ty> {
+    least_in(index, program, scope, None, expr)
+}
+
+/// Type a body with its nearest binder before deciding whether to queue it.
+pub(super) fn least_in(
+    index: Option<&KeyTable>,
+    program: &Program,
+    scope: &Scope,
+    head: Option<&Ty>,
+    expr: usize,
+) -> Option<Ty> {
+    copied(try_least_in(index, program, scope, head, expr, &mut Direct))
+}
+
+pub(super) fn infer<M: Storage>(
+    members: &KeyTable,
+    program: &Program,
+    scope: &Scope,
+    head: Option<&Ty>,
+    expr: usize,
+    host: &mut M,
+) -> Result<Option<Ty>, Stop> {
+    try_least_in(Some(members), program, scope, head, expr, host)
+}
+
+fn try_least_in<
+    M: InferenceBuffer
+        + Slot<ScopeNode>
+        + Slot<Ty>
+        + Slot<Frame>
+        + Slot<(usize, Option<Ty>)>
+        + TableBuffer<usize>
+        + TableBuffer<(usize, i64)>
+        + TableBuffer<KeyPart>,
+>(
+    index: Option<&KeyTable>,
+    program: &Program,
+    scope: &Scope,
+    head: Option<&Ty>,
+    expr: usize,
+    host: &mut M,
+) -> Result<Option<Ty>, Stop> {
+    let mut typer = Typer::try_new(scope.definition, host)?;
+    let parent = typer.try_scope_of(&scope.binders, host)?;
+    let root = match head {
+        Some(ty) => typer.try_bind(parent, ty, host)?,
+        None => parent,
+    };
+    typer.try_least(index, program, root, expr, host)
 }
 
 /// `Typed P Γ e T`: the least type of the expression is `T`, or is below it and `T` is well
 /// formed.
 pub fn typed_as(program: &Program, scope: &Scope, expr: usize, ty: &Ty) -> bool {
-    let mut typer = Typer::new(program, scope.definition);
-    let root = typer.scope_of(&scope.binders);
-    typer.typed_as(program, root, expr, ty)
+    typed_with(None, program, scope, expr, ty)
+}
+
+pub(super) fn typed_with(
+    index: Option<&KeyTable>,
+    program: &Program,
+    scope: &Scope,
+    expr: usize,
+    ty: &Ty,
+) -> bool {
+    match least_with(index, program, scope, expr) {
+        Some(least) => check_type(program, scope.definition, &least, ty),
+        None => false,
+    }
 }
 
 mod forms;

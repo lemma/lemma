@@ -75,6 +75,51 @@ pub struct Paths {
     facts: Vec<PathFacts>,
 }
 
+type PathStep = (usize, usize, Seg);
+
+pub(crate) trait PathBuffer {
+    fn ascend(&mut self, steps: &mut Vec<PathStep>, step: PathStep) -> Result<(), Stop>;
+    fn remember(&mut self, paths: &mut Paths, path: usize, fact: PathFacts) -> Result<(), Stop>;
+}
+
+pub(crate) struct DirectPaths;
+
+impl PathBuffer for DirectPaths {
+    fn ascend(&mut self, steps: &mut Vec<PathStep>, step: PathStep) -> Result<(), Stop> {
+        steps.push(step);
+        Ok(())
+    }
+
+    fn remember(&mut self, paths: &mut Paths, path: usize, fact: PathFacts) -> Result<(), Stop> {
+        paths.index.insert(path, 0, paths.facts.len());
+        paths.facts.push(fact);
+        Ok(())
+    }
+}
+
+impl<M: storage::Storage> PathBuffer for M {
+    fn ascend(&mut self, steps: &mut Vec<PathStep>, step: PathStep) -> Result<(), Stop> {
+        storage::append(self, steps, step)?;
+        Ok(())
+    }
+
+    fn remember(&mut self, paths: &mut Paths, path: usize, fact: PathFacts) -> Result<(), Stop> {
+        let index = paths.facts.len();
+        storage::reserve_index(self, &mut paths.facts, index)?;
+        if paths.index.table.is_none() {
+            paths.index.table = Some(KeyTable::try_new(self)?);
+        }
+        match &mut paths.index.table {
+            Some(table) => {
+                table.try_insert((path, 0, 0), index, self)?;
+                paths.facts.push(fact);
+                Ok(())
+            }
+            None => panic!("BUG: a path index was just created"),
+        }
+    }
+}
+
 impl Paths {
     /// No facts yet, of a program with the root definition `root`.
     pub fn new(root: usize) -> Paths {
@@ -97,25 +142,38 @@ impl Paths {
 
     /// The facts of a path, made when they are not known yet.
     pub fn at(&mut self, ctx: Ctx, heap: &Heap, path: usize) -> PathFacts {
+        match self.read_path(ctx, heap, path, &mut DirectPaths) {
+            Ok(fact) => fact,
+            Err(_) => panic!("BUG: direct path storage cannot refuse a write"),
+        }
+    }
+
+    pub(crate) fn read_path<M: PathBuffer>(
+        &mut self,
+        ctx: Ctx,
+        heap: &Heap,
+        path: usize,
+        host: &mut M,
+    ) -> Result<PathFacts, Stop> {
         if path == 0 {
-            return self.empty();
+            return Ok(self.empty());
         }
         if self.facts.is_empty() {
             let none = self.empty();
-            self.index.insert(0, 0, 0);
-            self.facts.push(none);
+            host.remember(self, 0, none)?;
         }
-        let (mut k, steps) = known_above(heap, &self.index, 0, path);
+        let (mut k, steps) = ascend_to_known(heap, &self.index, 0, path, host)?;
         let mut i = steps.len();
-        while i > 0 {
+        let mut stored = Ok(());
+        while i > 0 && matches!(stored, Ok(())) {
             i -= 1;
             let (p, before, s) = steps[i];
             let f = self.below(ctx, heap, k, before, s);
             k = self.facts.len();
-            self.index.insert(p, 0, k);
-            self.facts.push(f);
+            stored = host.remember(self, p, f);
         }
-        self.facts[k]
+        stored?;
+        Ok(self.facts[k])
     }
 
     /// Add to `known` what is known of a path that a supplied value names, without the instance on it.
@@ -618,23 +676,40 @@ pub fn known_above(
     of: usize,
     path: usize,
 ) -> (usize, Vec<(usize, usize, Seg)>) {
+    match ascend_to_known(heap, index, of, path, &mut DirectPaths) {
+        Ok(pair) => pair,
+        Err(_) => panic!("BUG: direct path storage cannot refuse a write"),
+    }
+}
+
+fn ascend_to_known<M: PathBuffer>(
+    heap: &Heap,
+    index: &PathIndex,
+    of: usize,
+    path: usize,
+    host: &mut M,
+) -> Result<(usize, Vec<PathStep>), Stop> {
     let mut above = Vec::new();
     let mut current = path;
-    let mut found = index.get(current, of);
-    while found.is_none() {
+    let mut found = Ok(index.get(current, of));
+    while let Ok(None) = found {
         match heap.cells[current] {
             Cell::PathPush(before, s) => {
                 #[cfg(test)]
                 crate::eval::cells::count_path_step();
-                above.push((current, before, s));
-                current = before;
+                found = match host.ascend(&mut above, (current, before, s)) {
+                    Ok(()) => {
+                        current = before;
+                        Ok(index.get(current, of))
+                    }
+                    Err(reason) => Err(reason),
+                };
             }
             _ => panic!("BUG: a path id is the empty path or a push, and the empty path is held"),
         }
-        found = index.get(current, of);
     }
-    match found {
-        Some(k) => (k, above),
+    match found? {
+        Some(k) => Ok((k, above)),
         None => panic!("BUG: a path above is held once the search ends"),
     }
 }

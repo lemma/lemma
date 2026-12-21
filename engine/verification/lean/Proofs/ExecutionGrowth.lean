@@ -91,7 +91,7 @@ variable {T M : Type} {host : Storage M} {state : M}
 already fits a machine word. Only a growth can ask the host for storage. -/
 theorem reserve_decision (cells : alloc.vec.Vec T) (count capacity stride : Usize)
     (passed : Passed m prior) (width : m.bits = Usize.numBits)
-    (layout : host.layout state cells = ok ((capacity,stride),cells))
+    (layout : host.layout false state cells = ok ((capacity,stride),cells))
     (grant : capacity < count → count.val * stride.val < 2 ^ (m.bits - 1) →
       ∃ next, host.grow state cells count = ok (m.grants prior (count.val * stride.val),next,cells)) :
     let history := prior ++ requested count.val stride (decide (capacity < count))

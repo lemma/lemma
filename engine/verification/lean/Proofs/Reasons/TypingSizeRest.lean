@@ -4,7 +4,7 @@ public import Proofs.Plan.PremisesFactor
 public import Proofs.Plan.PremisesSizeTy
 public import Proofs.Reasons.ScopeRows
 
-/-! The loops of the size spot over the rows: `rows_fit`, `size_mismatch`, `size_not_factor_form`. -/
+/-! The loops of the size spot over the rows: `size_mismatch`, `size_not_factor_form`. -/
 
 @[expose] public section
 
@@ -14,144 +14,22 @@ namespace Lemma.Link
 
 open Classical
 
-theorem rows_forall_iff {D : Definition} {rows : Slice (Usize × Usize)} {ml ul : Nat}
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
-    (Φ : Table → UnitRow → Prop) :
-    (∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul → Φ t r) ↔
-      ∀ k, k < rows.val.length → ∀ (i1 i2 : Usize) (t : Table) (r : UnitRow),
-        rows.val[k]? = some (i1, i2) → D.tables[i1.val]? = some t → t.rows[i2.val]? = some r →
-        Φ t r := by
-  have h := rows_exists_iff hrows (fun t r => ¬ Φ t r)
-  constructor
-  · intro hall k hk i1 i2 t r hkr ht hr
-    by_contra hn
-    obtain ⟨-, hm, hn'⟩ : True ∧ t.measure = ml ∧ r.name = ul := by
-      have hmem : (i1.val, i2.val) ∈ rowPairsIn D ml ul := by
-        rw [← hrows]
-        exact List.mem_map.mpr ⟨(i1, i2), List.mem_of_getElem? hkr, rfl⟩
-      obtain ⟨t', r', ht', hm', hr', hn''⟩ := (mem_rowPairsIn D ml ul i1.val i2.val).mp hmem
-      rw [ht] at ht'; cases ht'
-      rw [hr] at hr'; cases hr'
-      exact ⟨trivial, hm', hn''⟩
-    exact hn (hall t (List.mem_of_getElem? ht) hm r (List.mem_of_getElem? hr) hn')
-  · intro hall t ht hm r hr hn
-    by_contra hnot
-    obtain ⟨k, hk, i1, i2, t', r', h1, h2, h3, h4⟩ := h.mp ⟨t, ht, hm, r, hr, hn, hnot⟩
-    exact h4 (hall k hk i1 i2 t' r' h1 h2 h3)
-
-/-- Every row has a property. -/
-theorem rows_fold_and {rp : ir.program.Program} {rd : ir.program.Definition} {D : Definition}
-    {rows : Slice (Usize × Usize)} {ml ul : Nat} (hdr : DefRep rp.exprs.nodes.val rd D)
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
-    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
-    (Φ : Table → UnitRow → Prop)
-    (hdone : ∀ (acc : Bool) (k : Usize), ¬ k.val < rows.val.length → body acc k = ok (done acc))
-    (hstep : ∀ (acc : Bool) (k : Usize), k.val < rows.val.length →
-      ∀ (i1 i2 : Usize) (t : Table) (r : UnitRow) (rt : ir.program.Table) (rr : ir.program.UnitRow),
-        rows.val[k.val]? = some (i1, i2) → D.tables[i1.val]? = some t → t.rows[i2.val]? = some r →
-        rd.tables.val[i1.val]? = some rt → rt.rows.val[i2.val]? = some rr →
-        TableRep rp.exprs.nodes.val rt t → UnitRowRep rp.exprs.nodes.val rr r →
-        t.measure = ml → r.name = ul →
-        ∃ acc' k1, body acc k = ok (cont (acc', k1)) ∧ k1.val = k.val + 1 ∧
-          (acc' = true ↔ acc = true ∧ Φ t r))
-    (acc0 : Bool) :
-    loop (fun (q : Bool × Usize) => body q.1 q.2) (acc0, 0#usize) ⦃ r =>
-      r = true ↔ acc0 = true ∧ ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
-        Φ t r ⦄ := by
-  have h := and_loop rows.val.length body
-    (fun k => ∀ (i1 i2 : Usize) (t : Table) (r : UnitRow),
-      rows.val[k]? = some (i1, i2) → D.tables[i1.val]? = some t → t.rows[i2.val]? = some r →
-        Φ t r)
-    (by
-      intro acc k hk
-      obtain ⟨i1, i2, t, r, rt, rr, hkr, ht, hr, hm, hn, hrt, hrr, htr, hrrp⟩ := row_get hdr hrows hk
-      obtain ⟨acc', k1, hb, hk1, hq⟩ := hstep acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hm hn
-      refine ⟨acc', k1, hb, hk1, ?_⟩
-      rw [hq]
-      constructor
-      · rintro ⟨h1, h2⟩
-        refine ⟨h1, fun j1 j2 t' r' hkr' ht' hr' => ?_⟩
-        rw [hkr] at hkr'
-        cases hkr'
-        rw [ht] at ht'
-        cases ht'
-        rw [hr] at hr'
-        cases hr'
-        exact h2
-      · rintro ⟨h1, h2⟩
-        exact ⟨h1, h2 i1 i2 t r hkr ht hr⟩)
-    hdone acc0
-  refine spec_mono h ?_
-  intro r hr
-  rw [hr, rows_forall_iff hrows Φ]
-
-/-- The evidence of the spot fits every row of its unit. -/
-theorem rows_fit_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hI : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat)
-    (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) {rd : ir.program.Definition}
-    {D : Definition} (hD : P.definitions[dl]? = some D)
-    (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
-    (rows : Slice (Usize × Usize))
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
-    plan.typing_reasons.rows_fit rp ra d m u rows ⦃ b =>
-      b = true ↔ ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
-        Ann.Fits (A.size dl ml ul) r.size ⦄ := by
-  unfold plan.typing_reasons.rows_fit plan.typing_reasons.rows_fit_loop
-  have h := rows_fold_and hdr hrows
-    (fun ok1 k => plan.typing_reasons.rows_fit_loop.body rp ra d m u rows ok1 k)
-    (fun t r => Ann.Fits (A.size dl ml ul) r.size)
-    (by
-      intro acc k hk
-      unfold plan.typing_reasons.rows_fit_loop.body
-      have : ¬ k < Slice.len rows := fun h => hk ((slice_len_lt rows k).mp h)
-      simp [this])
-    (by
-      intro acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hmm hn
-      unfold plan.typing_reasons.rows_fit_loop.body
-      have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
-      simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
-        bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
-      obtain ⟨k1, hk1, hk1v⟩ := usize_succ k rows.val.length hk (by
-        have := rows.property; omega)
-      rw [hk1]
-      by_cases hacc : acc = true
-      · simp only [hacc, ↓reduceIte]
-        have hmem1 : t ∈ D.tables := List.mem_of_getElem? ht
-        have hmem2 : r ∈ t.rows := List.mem_of_getElem? hr
-        obtain ⟨ar, har1, har⟩ := spec_imp_exists (PremSizeAnn_rep hI.2.2.1 d m u dl D t r hd hD
-          hmem1 hmem2 (by rw [hmm]; exact hm) (by rw [hn]; exact hu))
-        rw [har1]
-        simp only [bind_ok]
-        obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A rr.size ar r.size
-          (A.size dl t.measure r.name) hI (SC.hasExpr_row (List.mem_of_getElem? hD) hmem1 hmem2)
-          hrrp.2 har
-        rw [hfitc]
-        simp only [bind_ok]
-        refine ⟨fit, k1, rfl, hk1v, ?_⟩
-        rw [hmm, hn] at hfiti
-        simp [hfiti]
-      · have hacF : acc = false := Bool.eq_false_iff.mpr hacc
-        simp only [hacF, Bool.false_eq_true, ↓reduceIte, bind_ok]
-        exact ⟨false, k1, rfl, hk1v, by simp⟩)
-    true
-  refine spec_mono h ?_
-  intro r hr
-  rw [hr]
-  simp
-
 /-- Some row has a size that has a type, and not the type of the sizes of the measure. -/
 theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) (d : Usize) (dl ml ul : Nat)
+    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp))) (d : Usize) (dl ml ul : Nat)
     (hd : NatRep d dl) {rd : ir.program.Definition} {D : Definition}
     (hD : P.definitions[dl]? = some D) (hrd : rp.definitions.val[d.val]? = some rd)
     (hdr : DefRep rp.exprs.nodes.val rd D) (rows : Slice (Usize × Usize))
     (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul)
     (hfit : ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
       Ann.Fits (A.size dl ml ul) r.size)
     (want : ir.syntax.Ty) (hwant : TyRep want (P.sizeTy ml)) :
-    plan.typing_reasons.size_mismatch rp d want rows ⦃ b =>
+    plan.typing_reasons.size_mismatch SC.directReports () members rp d want key ⦃ result =>
+      ∃ b, result = (.Ok b,()) ∧ (
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
-        (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml)) ⦄ := by
+        (Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))) ⦄ := by
   have hNd := tyDec_tmNeeds
   have hA : Annotations.Fits P A := hI.2.2.2.2.2.1
   unfold plan.typing_reasons.size_mismatch
@@ -159,23 +37,29 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
   have hwf0 : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
   have hs0 : ScopeRep { definition := d, binders := alloc.vec.Vec.new ir.syntax.Ty } ⟨dl, []⟩ :=
     ⟨hd, by simp [alloc.vec.Vec.new]⟩
-  have h := rows_fold_or hdr hrows
-    (fun found k => plan.typing_reasons.size_mismatch_loop.body rp d want rows d
-      (alloc.vec.Vec.new ir.syntax.Ty) found k)
-    (fun _ r => Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml))
-    (by
-      intro acc k hk
-      unfold plan.typing_reasons.size_mismatch_loop.body
-      have : ¬ k < Slice.len rows := fun h => hk ((slice_len_lt rows k).mp h)
-      simp [this])
-    (by
-      intro acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hmm hn
-      unfold plan.typing_reasons.size_mismatch_loop.body
-      have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
-      simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
-        bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
-      obtain ⟨k1, hk1, hk1v⟩ := usize_succ k rows.val.length hk (by
-        have := rows.property; omega)
+  let pos := rowIndex D ml ul
+  let mismatch := fun (_ : Table) (r : UnitRow) =>
+    Typed.Has P ⟨dl, []⟩ r.size ∧ ¬ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml)
+  apply loop.spec_decr_nat (measure := fun (q : Unit × Bool × RowCursor) =>
+      rows.val.length - pos q.2.2)
+    (inv := fun q => RowCursorAt D ml ul q.2.2 (pos q.2.2) ∧ pos q.2.2 ≤ rows.val.length ∧
+      (q.2.1 = true ↔ RowsEx D rows (pos q.2.2) mismatch))
+  · rintro ⟨⟨⟩,acc,k⟩ ⟨valid,hk,seen⟩
+    simp only at hk seen ⊢
+    obtain ⟨result,call,post⟩ := scan k _ valid
+    unfold plan.typing_reasons.size_mismatch_loop.body
+    by_cases hc : pos k < rows.val.length
+    · obtain ⟨i1,i2,t,r,rt,rr,hkr,ht,hr,hmm,hn,hrt,hrr,htr,hrrp⟩ := row_get hdr hrows hc
+      obtain ⟨rfl,next,hk1,after⟩ := post.next hrows hkr
+      have advance : pos (i1,next) = pos k + 1 := after.2.2
+      have nextInv (flag : Bool) (eq : flag = true ↔ acc = true ∨ mismatch t r) :
+          (RowCursorAt D ml ul (i1,next) (pos (i1,next)) ∧ pos (i1,next) ≤ rows.val.length ∧
+            (flag = true ↔ RowsEx D rows (pos (i1,next)) mismatch)) ∧
+          rows.val.length - pos (i1,next) < rows.val.length - pos k := by
+        rw [advance,rowsEx_succ hkr ht hr,← seen]
+        exact ⟨⟨after, by omega,eq⟩,by omega⟩
+      simp only [call,uncurry_apply_pair,vecIndexOk _ _ hrd,bind_ok,vecIndexOk _ _ hrt,
+        vecIndexOk _ _ hrr]
       have hmem1 : t ∈ D.tables := List.mem_of_getElem? ht
       have hmem2 : r ∈ t.rows := List.mem_of_getElem? hr
       have hfitr := hfit t hmem1 hmm r hmem2 hn
@@ -183,50 +67,33 @@ theorem size_mismatch_spec {rp : ir.program.Program} {ra : ir.annotations.Annota
         have := size_tree_lt hA hD hmem1 hmem2
         rw [hmm, hn] at this; exact this
       have hE : ExprRep rp.exprs.nodes.val rr.size.val r.size := hrrp.2
-      obtain ⟨o, ho, hnone, hsome⟩ := least_type_none hI _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
+      obtain ⟨o, ho, hnone, hsome⟩ := least_type_none hI (index := some members) (by rintro t ht; cases ht; exact hidx) _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
         (by have hnl := nodeLimit_large; simp; omega)
-      rw [ho]
-      simp only [bind_ok]
-      rw [hmm] at *
+      change plan.typing.least_in (some members) rp _ none rr.size = ok o at ho
+      simp only [uncurry,plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.infer,
+        ho,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       cases o with
       | none =>
-        have hnot : ¬ Typed.Has P ⟨dl, []⟩ r.size := hnone.mp (by simp [core.option.Option.is_none])
-        simp only [bind_ok]
-        rw [hk1]
-        simp only [bind_ok]
-        refine ⟨acc, k1, rfl, hk1v, ?_⟩
-        constructor
-        · intro h; exact Or.inl h
-        · rintro (h | h)
-          · exact h
-          · exact absurd h.1 hnot
-      | some have' =>
-        obtain ⟨T, hTr, hLeast⟩ := hsome have' rfl
-        obtain ⟨b1, hb1, hb1i⟩ := check_type_proof hNd.types d have' want hI hd hTr hwant
-        dsimp only
-        rw [hb1]
-        simp only [bind_ok]
-        rw [hk1]
-        have hcheck : Typing.check P dl T (P.sizeTy ml) ↔ Typed P ⟨dl, []⟩ r.size (P.sizeTy ml) :=
-          (Typing.typed_iff_check hwf0 hLeast).symm
-        by_cases hb : b1 = true
-        · simp only [hb, ↓reduceIte, bind_ok]
-          refine ⟨acc, k1, rfl, hk1v, ?_⟩
-          constructor
-          · intro h; exact Or.inl h
-          · rintro (h | ⟨-, h⟩)
-            · exact h
-            · exact absurd (hcheck.mp (hb1i.mp hb)) h
-        · simp only [hb, Bool.false_eq_true, ↓reduceIte, bind_ok]
-          refine ⟨true, k1, rfl, hk1v, ?_⟩
-          constructor
-          · intro _; exact Or.inr ⟨⟨T, hLeast.1⟩, fun h => hb (hb1i.mpr (hcheck.mpr h))⟩
-          · intro _; rfl)
-    false
-  refine spec_mono h ?_
-  intro r hr
-  rw [hr]
-  simp
+        have missing := hnone.mp (by simp [core.option.Option.is_none])
+        simp only [hk1,bind_ok,uncurry_apply_pair,spec_ok]
+        apply nextInv
+        simp [mismatch,missing]
+      | some ty =>
+        obtain ⟨T,rep,least⟩ := hsome ty rfl
+        obtain ⟨b,checked,exactCheck⟩ := check_type_proof hNd.types d ty want hI hd rep hwant
+        have typed := exactCheck.trans (Typing.typed_iff_check hwf0 least).symm
+        have has : Typed.Has P ⟨dl, []⟩ r.size := ⟨T,least.1⟩
+        cases b <;> simp only [checked,bind_ok,Bool.false_eq_true,↓reduceIte,hk1,uncurry_apply_pair,spec_ok]
+        · simpa only [eq_self] using nextInv true (by simp [mismatch,has,← typed])
+        · apply nextInv; simp [mismatch,has,← typed]
+    · have endAt : pos k = rows.val.length := by omega
+      rw [post.finished hrows endAt] at call
+      simp only [call,bind_ok,spec_ok]
+      rw [endAt] at seen
+      exact ⟨acc,rfl,seen.trans (rows_exists_iff hrows mismatch).symm⟩
+  · have z := RowCursorAt.start D ml ul
+    have zero : pos (0#usize,0#usize) = 0 := z.2.2
+    exact ⟨⟨z.1,z.2.1,rfl⟩,by simp [zero],by simp [zero,RowsEx]⟩
 
 /-- Some row has a size that is not a combination of the units of the factors `fs`. -/
 theorem size_not_combination_spec {rp : ir.program.Program} (hW : WfProgram rp) (d : Usize)
@@ -235,31 +102,30 @@ theorem size_not_combination_spec {rp : ir.program.Program} (hW : WfProgram rp) 
     (hfs : List.Forall₂ (fun (p : Usize × I64) (q : Nat × Int) => NatRep p.1 q.1 ∧ IntRep p.2 q.2)
       fsR.val fsL)
     (rows : Slice (Usize × Usize)) {ml ul : Nat}
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
-    plan.typing_reasons.size_not_combination rp d fsR rows ⦃ b =>
+    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul) :
+    plan.typing_reasons.size_not_combination rp d fsR key ⦃ b =>
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         ¬ Program.FactorSize fsL r.size ⦄ := by
   unfold plan.typing_reasons.size_not_combination plan.typing_reasons.size_not_combination_loop
-  have h := rows_fold_or hdr hrows
-    (fun found k => plan.typing_reasons.size_not_combination_loop.body rp d fsR rows found k)
+  have h := rows_fold_or hdr hrows scan
+    (fun found k => plan.typing_reasons.size_not_combination_loop.body rp d fsR key found k.1 k.2)
     (fun _ r => ¬ Program.FactorSize fsL r.size)
     (by
       intro acc k hk
       unfold plan.typing_reasons.size_not_combination_loop.body
-      have : ¬ k < Slice.len rows := fun h => hk ((slice_len_lt rows k).mp h)
-      simp [this])
+      simp [hk])
     (by
-      intro acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hmm hn
+      intro acc k i1 i2 next t r rt rr found hk1 ht hr hrt hrr htr hrrp hmm hn
       unfold plan.typing_reasons.size_not_combination_loop.body
-      have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
-      simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
+      simp only [found, alloc.vec.Vec.index_slice_index, vec_idx d hrd,
         bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
       obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremFactorSize_spec rp hW.1.1 fsR rr.size
         (Lemma.Link.ExprRep.node hrrp.2))
       rw [hb]
       simp only [bind_ok]
       have hl := PremFactorSize_lean fsR fsL hfs hrrp.2
-      exact or_tail rows.val.length b acc k hk rows.property _ (by
+      exact or_tail b acc i1 i2 next hk1 _ (by
         rw [hbi, hl]; exact not_not.symm))
     false
   refine spec_mono h ?_
@@ -273,8 +139,9 @@ theorem size_not_factor_form_spec {rp : ir.program.Program} {ra : ir.annotations
     (hm : NatRep m ml) {rd : ir.program.Definition} {D : Definition}
     (hrd : rp.definitions.val[d.val]? = some rd) (hdr : DefRep rp.exprs.nodes.val rd D)
     (rows : Slice (Usize × Usize)) {ul : Nat}
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
-    plan.typing_reasons.size_not_factor_form rp d m rows ⦃ b =>
+    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul) :
+    plan.typing_reasons.size_not_factor_form rp d m key ⦃ b =>
       b = true ↔ ∃ fs, P.measures[ml]? = some (.derived fs) ∧ ∃ t ∈ D.tables, t.measure = ml ∧
         ∃ r ∈ t.rows, r.name = ul ∧ ¬ Program.FactorSize fs r.size ⦄ := by
   have hlen : rp.measures.val.length = P.measures.length := hI.1.2.1.length_eq
@@ -303,7 +170,7 @@ theorem size_not_factor_form_spec {rp : ir.program.Program} {ra : ir.annotations
       | own => simp [MeasureDeclRep] at hmdr
       | derived fl =>
         refine spec_mono (size_not_combination_spec hI.2.1 d hrd hdr (alloc.vec.Vec.deref fs) fl
-          (by rw [Lemma.Proofs.deref_val]; exact hmdr) rows hrows) ?_
+          (by rw [Lemma.Proofs.deref_val]; exact hmdr) rows hrows scan) ?_
         intro b hb
         rw [hb]
         constructor

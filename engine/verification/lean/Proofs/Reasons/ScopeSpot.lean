@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.ScopeShape
+public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Reasons.ScopeSize
 public import Proofs.Common
 
@@ -98,14 +101,15 @@ theorem size_Q_iff (P : Program) (A : Annotations) (dl ml ul : Nat) (D : Definit
     cases hD'
     exact hw hW tb' htb' hm' rw' hrw' hn'
 
-theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
+theorem scope_failures_member (hL : Decide.leastType)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (sh : plan.Shared)
-    (hSe : SealedRep sh.facts.sealed.val P A)
+    (hSe : SealedRep sh.facts.sealed.val P A) (indexes : ReportIndexes rp ra P A sh)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope (.member dl ll)) :
-    plan.scope_reasons.scope_failures rp ra sh (plan.reports.Spot.Member d l) out ⦃ out' =>
+    plan.scope_reasons.scope_failures directReports rp ra sh (plan.reports.Spot.Member d l) ((),out) ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧
         ScOut (plan.reports.Spot.Member d l) new (QScope P A (.member dl ll)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
@@ -115,9 +119,7 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
   obtain ⟨D, m, hDl, hmem, hnok⟩ := hnH
   · obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
     have hrd' : rp.definitions.val[d.val]? = some rd := by rw [hd.1]; exact hrd
-    simp only [alloc.vec.Vec.index_slice_index]
-    rw [vec_idx d hrd']
-    simp only [bind_ok]
+    rw [declaration_lookup_eq indexes.members d l hrd']
     step with scopeA_find_member hdr l as ⟨o, ho⟩
     cases o with
     | none =>
@@ -129,24 +131,27 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
       rw [hl.1, hmem] at hmm'
       cases hmm'
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
+      simp only [vec_idx d hrd', bind_ok]
       rw [vec_idx mi hrm]
       simp only [bind_ok]
       have hmmem := (Lemma.Ir.member_mem_label hmem)
+      rw [root_annotation_eq indexes.roots]
       step with member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
       have hHE : P.HasExpr m.expr :=
         ⟨D, List.mem_of_getElem? hDl, Or.inl ⟨m, hmmem.1, Relation.ReflTransGen.refl⟩⟩
-      obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A rm.expr ann m.expr
-        (A.member dl ll) hin hHE hmrep.2.2.2 hann
+      obtain ⟨fit, hfitc, hfiti⟩ := member_fits_spec hin indexes hd hDl hm'
+      rw [hmmem.2] at hfiti
       rw [hfitc]
       simp only [bind_ok]
-      step with expression_reasons_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
-        (by rw [Lemma.Proofs.deref_val]; exact hSe) m.expr (A.member dl ll) hHE fit
+      step with expression_reasons_spec hL hin sh indexes hSe m.expr (A.member dl ll) hHE fit
         (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2 ann hann (plan.reports.Spot.Member d l)
         out.len out out.val [] (by simp) (by simp) (fun _ => False)
-        (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨out', new, hq, hl', hS⟩
-      refine ⟨new, hq, (hS.out).congr (fun c => ?_)⟩
+        (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨result, out', same, new, hq, hl', hS⟩
+      subst result
+      simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+      refine ⟨out', rfl, new, hq, (hS.out).congr (fun c => ?_)⟩
       rw [member_Q_iff P A dl ll D m hDl hmem c]
       have := exprQ_iff P A dl m.expr (A.member dl ll) fit (Ann.Fits (A.member dl ll) m.expr) hfiti
         id c
@@ -158,24 +163,26 @@ theorem scope_failures_member (hL : Decide.leastType) (hCT : TypesCloneTy)
         exact Or.inr (this.mpr h)
 
 
-theorem scope_failures_size (hL : Decide.leastType) (hCT : TypesCloneTy)
+theorem scope_failures_size (hL : Decide.leastType)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (sh : plan.Shared)
-    (hSe : SealedRep sh.facts.sealed.val P A)
+    (hSe : SealedRep sh.facts.sealed.val P A) (indexes : ReportIndexes rp ra P A sh)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope (.size dl ml ul)) :
-    plan.scope_reasons.scope_failures rp ra sh (plan.reports.Spot.Size d m u) out ⦃ out' =>
+    plan.scope_reasons.scope_failures directReports rp ra sh (plan.reports.Spot.Size d m u) ((),out) ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧
         ScOut (plan.reports.Spot.Size d m u) new (QScope P A (.size dl ml ul)) ⦄ := by
   unfold plan.scope_reasons.scope_failures
   dsimp only
   simp only [Spot.Holds, not_forall] at hnH
   obtain ⟨D, tb, rw, hDl, htb, hmt, hrw, hn, hnok⟩ := hnH
-  · step with size_reasons_of_spec hL hCT hin (alloc.vec.Vec.deref sh.facts.sealed)
-      (by rw [Lemma.Proofs.deref_val]; exact hSe) d m u dl ml ul hd hm hu D hDl
-      (plan.reports.Spot.Size d m u) out.len out out.val hout0 rfl (by simp) as ⟨out', new, hq, hS⟩
-    refine ⟨new, hq, (hS.out).congr (fun c => ?_)⟩
+  · step with size_reasons_of_spec hL hin sh indexes hSe d m u dl ml ul hd hm hu D hDl
+      (plan.reports.Spot.Size d m u) out.len out out.val hout0 rfl (by simp) as ⟨result, out', same, new, hq, hS⟩
+    subst result
+    simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+    refine ⟨out', rfl, new, hq, (hS.out).congr (fun c => ?_)⟩
     rw [size_Q_iff P A dl ml ul D hDl c]
 
 theorem scope_failures_definition (P : Program) (A : Annotations) (d : Usize)

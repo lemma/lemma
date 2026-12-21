@@ -60,8 +60,9 @@ theorem Tt_comb_res (a b : alloc.vec.Vec (Usize × I64)) (dA dB : Dimension)
     (ha : DimListRep a.val dA) (hb : DimListRep b.val dB) (sign : I128) (s : Bool)
     (hsign : sign.val = sgn s) :
     (do
-      let o2 ← plan.types.dim_combine (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) sign
-      plan.types.of_dim_opt o2) ⦃ r => Tt_OpRes (some (Elem.ofDim (dA + sgn s • dB))) r ⦄ := by
+      let o2 ← plan.types.dim_combine (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) sign (alloc.vec.Vec.new (Usize × I64))
+      let o ← plan.types.of_dim_opt o2
+      ok (.Ok o,()) : CopyTrace.Call (Option ir.syntax.Elem) Unit) ⦃ r => checkedType (some (Elem.ofDim (dA + sgn s • dB))) r ⦄ := by
   have h1 := Tt_dim_length ha
   have h2 := Tt_dim_length hb
   obtain ⟨hsa, hka, hda⟩ := Tt_dimRep_iff.mp ha
@@ -74,7 +75,7 @@ theorem Tt_comb_res (a b : alloc.vec.Vec (Usize × I64)) (dA dB : Dimension)
     hlen as ⟨o2, ho⟩
   cases o2 with
   | none =>
-    simp only [plan.types.of_dim_opt, spec_ok]
+    simp only [plan.types.of_dim_opt, bind_ok, spec_ok, checkedType]
     apply Tt_opres_ofDim
     simpa [alloc.vec.Vec.deref, hda, hdb] using ho
   | some v =>
@@ -84,6 +85,8 @@ theorem Tt_comb_res (a b : alloc.vec.Vec (Usize × I64)) (dA dB : Dimension)
       apply Tt_rep_comb ha hb hs
       simpa [alloc.vec.Vec.deref, hda, hdb] using hd
     step with Tt_of_dim v _ hrep as ⟨e, he⟩
-    exact Tt_opres_ofDim he
+    simp only [checkedType]
+    apply Tt_opres_ofDim
+    exact he
 
 end Lemma.Link

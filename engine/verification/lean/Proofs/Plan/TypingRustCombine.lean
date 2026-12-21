@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.TypingRustForms10
+public import Proofs.Plan.TypeCopy
+public import Proofs.Plan.TypeBody
 public import Proofs.Plan.TypingRustCombineEq
 
 /-! `Typer::combine` against `Typing.comb`. -/
@@ -24,40 +26,15 @@ theorem typ_len_lt_bits {n : Nat} (h : n ≤ Usize.max) : n < 2 ^ Lemma.Ir.bits 
     _ ≤ 2 ^ 64 := Nat.pow_le_pow_right (by norm_num) h2
     _ ≤ 2 ^ Lemma.Ir.bits := Nat.pow_le_pow_right (by norm_num) (by show 64 ≤ 32768; norm_num)
 
-theorem typ_len1 {ks : List Ty} (h : ks.length = 1) : ∃ K, ks = [K] := by
-  match ks, h with
-  | [K], _ => exact ⟨K, rfl⟩
-
-theorem typ_len2 {ks : List Ty} (h : ks.length = 2) : ∃ K0 K1, ks = [K0, K1] := by
-  match ks, h with
-  | [K0, K1], _ => exact ⟨K0, K1, rfl⟩
-
-theorem typ_kid1 {kids : Slice ir.syntax.Ty} {K : Ty} (hk : List.Forall₂ TyRep kids.val [K]) :
-    ∃ t, Slice.index_usize kids 0#usize = ok t ∧ TyRep t K := by
-  obtain ⟨t, K', ht, hK, hr⟩ := typ_kid hk 0#usize (by simp)
-  have : K' = K := by simpa using hK.symm
-  subst this
-  exact ⟨t, ht, hr⟩
-
-theorem typ_kid2 {kids : Slice ir.syntax.Ty} {K0 K1 : Ty}
-    (hk : List.Forall₂ TyRep kids.val [K0, K1]) :
-    ∃ t0 t1, Slice.index_usize kids 0#usize = ok t0 ∧ Slice.index_usize kids 1#usize = ok t1 ∧
-      TyRep t0 K0 ∧ TyRep t1 K1 := by
-  obtain ⟨t0, K0', h0, hK0, hr0⟩ := typ_kid hk 0#usize (by simp)
-  obtain ⟨t1, K1', h1, hK1, hr1⟩ := typ_kid hk 1#usize (by simp)
-  have e0 : K0' = K0 := by simpa using hK0.symm
-  have e1 : K1' = K1 := by simpa using hK1.symm
-  subst e0; subst e1
-  exact ⟨t0, t1, h0, h1, hr0, hr1⟩
-
 theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : plan.typing.Typer) (expr scope : Usize)
     {e : Expr} {kids : Slice ir.syntax.Ty} {ks : List Ty} {D : Nat} {bs : List Ty}
-    (hI : PlanInputs rp ra P A) (he : ExprRep rp.exprs.nodes.val expr.val e)
+    (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) (he : ExprRep rp.exprs.nodes.val expr.val e)
     (hD : NatRep self.definition D) (hs : ScopeIdRep self.scopes.val scope.val bs)
     (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = e.parts.length) :
-    ∃ o, plan.typing.forms.Typer.combine self rp expr scope kids = .ok o ∧
+    ∃ o, directCombine self index rp expr scope kids () = .ok (.Ok o,()) ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ e ks) := by
-  unfold plan.typing.forms.Typer.combine
+  unfold directCombine plan.typing.forms.Typer.try_combine
   cases he with
   | boolean hn =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
@@ -107,21 +84,27 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
   | @givenNone i u l hn hl =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    have := typ_given_type N self (bs := bs) (fb := none) hI hD hl hk
+    have := typ_given_type N self (bs := bs) (fb := none) hI hxidx hD hl hk
       (by simpa [Expr.parts] using hlen)
-    simpa [core.option.Option.is_some] using this
+    obtain ⟨o,call,rep⟩ := this
+    simp only [Option.isSome] at call
+    exact ⟨o,by simp [core.option.Option.is_some,call,CopyTrace.inferred_direct,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @givenSome i u j l e hn hl he' =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    have := typ_given_type N self (bs := bs) (fb := some e) hI hD hl hk
+    have := typ_given_type N self (bs := bs) (fb := some e) hI hxidx hD hl hk
       (by simpa [Expr.parts] using hlen)
-    simpa [core.option.Option.is_some] using this
+    obtain ⟨o,call,rep⟩ := this
+    simp only [Option.isSome] at call
+    exact ⟨o,by simp [core.option.Option.is_some,call,CopyTrace.inferred_direct,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | self hn =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨v, hv, hvr, b, hb, hbi⟩ := typ_single_wf (D := D) self hI hD
-    rw [hv]
-    simp only [bind_ok]
+    simp only [lift,bind_ok,CopyTrace.singleton_direct hv,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch]
     rw [hb]
     simp only [bind_ok]
     by_cases hbt : b = true
@@ -141,34 +124,42 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     simp only [Typing.comb]
-    exact typ_declared_type N self hI hD hl
+    obtain ⟨o,call,rep⟩ := typ_declared_type N self hI hxidx hD hl
+    exact ⟨o,by simp [call,CopyTrace.inferred_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @binder i u k hn hk' =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    have := typ_binder N self scope u bs hs
+    have := typ_binder self scope u bs hs
     have hku : u.val = k := hk'.1
     rw [hku] at this
-    simpa [Typing.comb] using this
+    obtain ⟨o,call,rep⟩ := this
+    exact ⟨o,by simp [call,CopyTrace.inferred_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch],
+      by simpa [Typing.comb] using rep⟩
   | @project i j u ds t x l s ty hn hx hl hs' ht =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
-    rw [h1]
-    simp only [bind_ok]
-    exact typ_project_type N self hI hD hl r1 ht hs'
+    obtain ⟨b,check,o,call,rep⟩ := typ_project_type N self hI hxidx hD hl r1 ht hs'
+    exact ⟨o,by simp [CopyTrace.instance_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      h1,check,call,CopyTrace.inferred_direct],rep⟩
   | @apply i d n args dl nl ars hn hd hn' ha =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    exact typ_apply_type N self hI hD hd ha hk (by simpa [Expr.parts] using hlen)
+    obtain ⟨v,hv,o,call,rep⟩ := typ_apply_type N self hI hxidx hD hd ha hk
+      (by simpa [Expr.parts] using hlen)
+    exact ⟨o,by simp [lift,CopyTrace.singleton_direct hv,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,call],rep⟩
   | @unit i fs fl hn hf =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    exact typ_unit_type N self hI hD hf hk (by simpa [Expr.parts] using hlen)
+    obtain ⟨o,call,rep⟩ := typ_unit_type N self hI hD hf hk (by simpa [Expr.parts] using hlen)
+    exact ⟨o,by simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @prim i o v es hn he' =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    exact typ_prim_type N self hI hD o he' hk (by simpa [Expr.parts] using hlen)
+    obtain ⟨o,call,rep⟩ := typ_prim_type N self hI hD o he' hk (by simpa [Expr.parts] using hlen)
+    exact ⟨o,by simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @range i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -177,7 +168,14 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h0, h1]
     simp only [bind_ok]
     rw [comb_range]
-    exact typ_range_type N r0 r1
+    obtain ⟨o,call,rep⟩ := typ_range_type N r0 r1
+    refine ⟨inferredRange o, ?_, rep⟩
+    rw [call]
+    cases o with
+    | none => simp [inferredRange]
+    | some e =>
+      cases e <;>
+        simp [inferredRange,direct_measure,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   | @lower i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -186,7 +184,14 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h1]
     simp only [bind_ok]
     rw [comb_lower]
-    exact typ_lower_type N r1
+    obtain ⟨o,call,rep⟩ := typ_lower_type r1
+    refine ⟨inferredEnd o, ?_, rep⟩
+    rw [call]
+    cases o with
+    | none => simp [inferredEnd]
+    | some e =>
+      cases e <;> (try cases ‹ir.syntax.RangeOf›) <;>
+        simp [inferredEnd,direct_measure,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   | @upper i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -195,7 +200,14 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h1]
     simp only [bind_ok]
     rw [comb_upper]
-    exact typ_lower_type N r1
+    obtain ⟨o,call,rep⟩ := typ_lower_type r1
+    refine ⟨inferredEnd o, ?_, rep⟩
+    rw [call]
+    cases o with
+    | none => simp [inferredEnd]
+    | some e =>
+      cases e <;> (try cases ‹ir.syntax.RangeOf›) <;>
+        simp [inferredEnd,direct_measure,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   | @member i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -204,7 +216,8 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h0, h1]
     simp only [bind_ok]
     rw [comb_member]
-    exact typ_member_type N r0 r1
+    obtain ⟨o,call,rep⟩ := typ_member_type N r0 r1
+    exact ⟨o,by simp only [call,bind_ok],rep⟩
   | @and i v es hn he' =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -250,15 +263,18 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       intro l; induction l with
       | nil => rfl
       | cons a t ih => simp [List.flatMap_cons, ih]; omega
-    exact typ_choose_type N self hI hD ht hb hk (by simpa [Expr.parts, hfl, add_comm] using hlen)
+    obtain ⟨o,call,rep⟩ := typ_choose_type N self hI hD ht hb hk (by simpa [Expr.parts, hfl, add_comm] using hlen)
+    exact ⟨o,by simp [call,CopyTrace.inferred_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @violate i g v t gl es ty hn hg he' ht =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    exact typ_violate_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
+    obtain ⟨o,call,rep⟩ := typ_violate_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
+    exact ⟨o,by simp [call,CopyTrace.inferred_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @list i v t es ty hn he' ht =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
-    exact typ_list_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
+    obtain ⟨o,call,rep⟩ := typ_list_type N self hI hD ht hk (by simpa [Expr.parts] using hlen)
+    exact ⟨o,by simp [direct_element,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @append i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -267,24 +283,28 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h0, h1]
     simp only [bind_ok]
     simp only [Typing.comb]
-    exact typ_append_type N self hI hD r0 r1
+    obtain ⟨o,call,rep⟩ := typ_append_type N self hI hD r0 r1
+    unfold directAppend at call
+    exact ⟨o,by simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @map i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    exact typ_map_type N self hI hD r0 r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_map_type N self hI hD r0 r1
+    have checked := baseCall
+    unfold directBase at checked
+    refine ⟨o.map ir.syntax.Ty.List,?_,rep⟩
+    cases o <;> simp [h0,h1,checked,call,direct_element,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   | @filter i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    obtain ⟨o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 0#usize
-    refine ⟨o, ho, ?_⟩
+    obtain ⟨base,baseCall,o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 0#usize
+    have checked := baseCall
+    unfold directBase at checked
+    refine ⟨o, by simp [h0,h1,checked,ho,uncurry,core.result.Result.Insts.CoreOpsTry.branch], ?_⟩
     rw [comb_withList P ⟨D, bs⟩ x y 0 K0 K1 (by omega) _ ⟨fun _ => rfl, fun h => absurd h (by decide), fun h => absurd h (by decide)⟩]
     convert hor using 4
     rfl
@@ -293,10 +313,10 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    obtain ⟨o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 1#usize
-    refine ⟨o, ho, ?_⟩
+    obtain ⟨base,baseCall,o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 1#usize
+    have checked := baseCall
+    unfold directBase at checked
+    refine ⟨o, by simp [h0,h1,checked,ho,uncurry,core.result.Result.Insts.CoreOpsTry.branch], ?_⟩
     rw [comb_withList P ⟨D, bs⟩ x y 1 K0 K1 (by omega) _ ⟨fun h => absurd h (by decide), fun _ => rfl, fun h => absurd h (by decide)⟩]
     convert hor using 4
     rfl
@@ -305,10 +325,10 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    obtain ⟨o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 2#usize
-    refine ⟨o, ho, ?_⟩
+    obtain ⟨base,baseCall,o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 2#usize
+    have checked := baseCall
+    unfold directBase at checked
+    refine ⟨o, by simp [h0,h1,checked,ho,uncurry,core.result.Result.Insts.CoreOpsTry.branch], ?_⟩
     rw [comb_withList P ⟨D, bs⟩ x y 2 K0 K1 (by omega) _ ⟨fun h => absurd h (by decide), fun h => absurd h (by decide), fun _ => Or.inl rfl⟩]
     convert hor using 4
     rfl
@@ -317,10 +337,10 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    obtain ⟨o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 2#usize
-    refine ⟨o, ho, ?_⟩
+    obtain ⟨base,baseCall,o, ho, hor⟩ := typ_with_list N self hI hD r0 r1 2#usize
+    have checked := baseCall
+    unfold directBase at checked
+    refine ⟨o, by simp [h0,h1,checked,ho,uncurry,core.result.Result.Insts.CoreOpsTry.branch], ?_⟩
     rw [comb_withList P ⟨D, bs⟩ x y 2 K0 K1 (by omega) _ ⟨fun h => absurd h (by decide), fun h => absurd h (by decide), fun _ => Or.inr rfl⟩]
     convert hor using 4
     rfl
@@ -329,51 +349,57 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    exact typ_sort_type N self hI hD r0 r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_sort_type N self hI hD r0 r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h0,h1,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @sum i a b x y t ty hn hx hy ht =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    exact typ_sum_type N self hI hD ht r0 r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_sum_type N self hI hD ht r0 r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h0,h1,direct_element,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @product i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    exact typ_product_type N self hI hD r0 r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_product_type N self hI hD r0 r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h0,h1,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @top i a b x y hn hx hy =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K0, K1, rfl⟩ := typ_len2 (by simpa [Expr.parts] using hlen)
     obtain ⟨t0, t1, h0, h1, r0, r1⟩ := typ_kid2 hk
-    rw [h0, h1]
-    simp only [bind_ok]
-    exact typ_top_type N self hI hD r0 r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_top_type N self hI hD r0 r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h0,h1,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @first i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
-    rw [h1]
-    simp only [bind_ok]
     simp only [Typing.comb]
-    exact typ_first_type N self hI hD r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_first_type N self hI hD r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h1,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @last i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
     obtain ⟨t1, h1, r1⟩ := typ_kid1 hk
-    rw [h1]
-    simp only [bind_ok]
     simp only [Typing.comb]
-    exact typ_first_type N self hI hD r1
+    obtain ⟨base,baseCall,o,call,rep⟩ := typ_first_type N self hI hD r1
+    have checked := baseCall
+    unfold directBase at checked
+    exact ⟨o,by simp [h1,checked,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @unique i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -382,7 +408,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h1]
     simp only [bind_ok]
     rw [comb_unique]
-    exact typ_unique_type N self hI hD r1 false
+    obtain ⟨o,call,rep⟩ := typ_unique_type N self hI hD r1 false
+    unfold directUnique at call
+    exact ⟨o,by simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @index i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -391,7 +419,9 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     rw [h1]
     simp only [bind_ok]
     rw [comb_index]
-    exact typ_unique_type N self hI hD r1 true
+    obtain ⟨o,call,rep⟩ := typ_unique_type N self hI hD r1 true
+    unfold directUnique at call
+    exact ⟨o,by simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rep⟩
   | @lookup i t v x es hn hx he' =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
@@ -399,15 +429,21 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
       cases ks with
       | nil => simp [Expr.parts] at hlen
       | cons a b => exact ⟨a, b, rfl⟩
-    exact typ_lookup_type N self hI hD hk
+    obtain ⟨t,read,b,valid,base,call,rep⟩ := typ_lookup_type N self hI hD hk
+    have checked := call
+    unfold directBase at checked
+    refine ⟨_, ?_, rep⟩
+    cases b <;> cases base <;>
+      simp [read,valid,checked,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        plan.typing.forms.Typer.first_type]
   | @sizeOf i m u ml ul hn hm hu =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]
     exact ⟨none, rfl, by simp [Typing.comb, OptRep]⟩
 
 theorem combine_proof (N : TypesNeeds) (hR : NeedRatFits) : Typer.Combine := by
-  intro rp ra P A self expr scope e kids ks D bs hI he hD hs hk hlen
-  obtain ⟨o, ho, hor⟩ := combine_cases N hR self expr scope hI he hD hs hk hlen
+  intro rp ra P A self expr scope e kids ks D bs hI index hxidx he hD hs hk hlen
+  obtain ⟨o, ho, hor⟩ := combine_cases N hR self expr scope hI hxidx he hD hs hk hlen
   refine ⟨o, ho, ?_⟩
   cases o with
   | none =>

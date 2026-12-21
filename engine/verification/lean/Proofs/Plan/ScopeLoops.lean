@@ -113,11 +113,12 @@ theorem scopeA_given_dec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   cases h <;> simp_all [Expr.IsGiven] <;> subst_vars <;> simp
 
 theorem scopeA_project_ok {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     (l : Usize) (s : Slice Usize) :
-    plan.scope.project_ok rp l s ⦃ r =>
+    plan.scope.project_ok members l s ⦃ r =>
       r = true ↔ ∀ x ∈ s.val, (P.memberTy x.val l.val).isSome = true ⦄ := by
   unfold plan.scope.project_ok plan.scope.project_ok_loop
-  have h := scopeA_all_loop (n := s.val.length) (plan.scope.project_ok_loop.body rp l s)
+  have h := scopeA_all_loop (n := s.val.length) (plan.scope.project_ok_loop.body members l s)
     (P := fun j => ∀ x, s.val[j]? = some x → (P.memberTy x.val l.val).isSome = true) ?_ ?_
     0#usize (by simp)
   · refine spec_mono h ?_
@@ -134,7 +135,7 @@ theorem scopeA_project_ok {rp : ir.program.Program} {P : Program} (hP : ProgramR
     have hlt : i < Slice.len s := by simpa [Slice.len, UScalar.lt_equiv] using hi
     simp only [hlt, ite_true]
     step as ⟨x, hx⟩
-    have hm := scopeA_member_ty hP x l
+    have hm := scopeA_member_index hP hidx x l
     step with hm as ⟨o, ho⟩
     cases o with
     | none =>
@@ -224,14 +225,15 @@ theorem scopeA_sizes_exist {rp : ir.program.Program} {P : Program} (hP : Program
 
 /-- Every argument binds a member of the definition `f` whose expression is a `given`. -/
 theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     (f : Usize) (hf : f.val < rp.definitions.val.length) (args : Slice ir.program.Argument)
     (ars : List (Nat × Expr)) (hA : ArgsRep rp.exprs.nodes.val args.val ars) :
-    plan.scope.arguments_given rp f args ⦃ r => r = true ↔ ∀ a ∈ ars,
+    plan.scope.arguments_given members rp f args ⦃ r => r = true ↔ ∀ a ∈ ars,
       ∃ m, ((P.definitions[f.val]?).bind (·.member a.1)) = some m ∧ m.expr.IsGiven ⦄ := by
   unfold plan.scope.arguments_given plan.scope.arguments_given_loop
   have hlen := hP.1.length_eq
   have hfP : f.val < P.definitions.length := by omega
-  have h := scopeA_all_loop (n := args.val.length) (plan.scope.arguments_given_loop.body rp f args)
+  have h := scopeA_all_loop (n := args.val.length) (plan.scope.arguments_given_loop.body members rp f args)
     (P := fun j => ∀ a, ars[j]? = some a →
       ∃ m, ((P.definitions[f.val]?).bind (·.member a.1)) = some m ∧ m.expr.IsGiven) ?_ ?_
     0#usize (by simp)
@@ -251,13 +253,11 @@ theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : Pro
     simp only [hlt, ite_true]
     have hD : DefRep rp.exprs.nodes.val (rp.definitions.val[f.val]'hf) (P.definitions[f.val]'hfP) :=
       forall₂_getElem hP.1 hf hfP
-    step as ⟨d, hd⟩
-    have hd' : d = rp.definitions.val[f.val]'hf := hd
     step as ⟨a, ha⟩
     obtain ⟨b, hb, hlab, hexp⟩ := scopeA_args_get hA (j := i.val) (ra := a)
       (by rw [ha]; exact List.getElem?_eq_getElem hi)
-    have hD' : DefRep rp.exprs.nodes.val d (P.definitions[f.val]'hfP) := by rw [hd']; exact hD
-    have hfm := scopeA_find_member hD' a.label
+    rw [declaration_lookup_eq hidx f a.label (List.getElem?_eq_getElem hf)]
+    have hfm := scopeA_find_member hD a.label
     step with hfm as ⟨o, ho⟩
     cases o with
     | none =>
@@ -271,6 +271,8 @@ theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : Pro
       simp [this] at hm
     | some k =>
       obtain ⟨mm, hmm, hfm'⟩ := ho
+      step as ⟨d, hd⟩
+      have hD' : DefRep rp.exprs.nodes.val d (P.definitions[f.val]'hfP) := by rw [hd]; exact hD
       have hk : k.val < d.members.val.length := by
         have := (List.getElem?_eq_some_iff.mp hmm).1
         have := hD'.1.length_eq

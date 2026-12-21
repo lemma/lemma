@@ -2,8 +2,7 @@ module
 public import Specification.Link.Plan
 public import Proofs.Plan.Pl2Base
 public import Proofs.Plan.PremisesBasic
-public import Proofs.Plan.MeasuresLookupBase
-public import Proofs.Table.Access
+public import Proofs.Plan.ScopeLookup
 public import Proofs.Encode.New
 public import Proofs.Plan.ReportsSpotsLean
 public import Proofs.CommonRust

@@ -15,114 +15,76 @@ open plan.scope plan.occurrences HeapSpec ControlFlow
 variable {M : Type} {host : eval.storage.Storage M} {m : Machine}
   {live : M → List Event → Prop} {state : M} {prior : List Event} {header word : Usize}
   {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-  {g : Growth}
 
-def EdgeWrites (g : Growth) (host : eval.storage.Storage M) (m : Machine)
-    (live : M → List Event → Prop) (stride : Usize) : Prop :=
-  ∀ {s history}, live s history → Passed m history →
-    ∀ cells : alloc.vec.Vec Usize, g.At host m live stride s history cells
+open plan.premises
 
-private theorem edge_unfold (inst : EdgeBuffer M) (apps : Slice Application)
-    (s : M) (n : Usize) (out : RowTable Usize) (i : Usize) :
-    successors_loop1 inst apps s n out i = (do
-      let action ← successors_loop1.body inst apps n s out i
+private theorem rows_unfold {T : Type} (inst : TableBuffer M T) (counts : Slice Usize)
+    (out : RowTable T) (s : M) (i : Usize) :
+    successor_rows_loop inst counts out s i = (do
+      let action ← successor_rows_loop.body inst counts out s i
       match action with
-      | .cont q => successors_loop1 inst apps q.1 n q.2.1 q.2.2
+      | .cont q => successor_rows_loop inst counts q.1 q.2.1 q.2.2
       | .done x => ok x) := by
-  unfold successors_loop1
+  unfold successor_rows_loop
   rw [loop.eq_def]
   congr 1
   funext action
   cases action <;> rfl
 
-theorem edge_suffix {state : M} {prior : List Event}
-    (physical : EdgeWrites g host m live word)
-    (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
-    (apps : Slice Application) (n : Usize)
-    (hdef : ∀ a ∈ apps.val, a.definition.val < n.val)
-    (space : apps.val.length * word.val < 2 ^ (m.bits - 1))
-    (remaining : List (Nat × Nat × List (Nat × Expr) × Bool × Ann))
-    (out : RowTable Usize) (i : Usize)
-    (rel : List.Forall₂ (ApplicationRep rp ra) (apps.val.drop i.val) remaining)
-    (rows : AcSuccRep n.val (acSucc (apps.val.take i.val) n.val) out)
-    {result : RowTable Usize}
-    (direct : successors_loop1 directEdges apps () n out i = ok (.Ok result,())) :
-    Supplied m live (prior ++ g.successorWrites n.val word.val
-      (fun d => (acSucc (apps.val.take i.val) n.val d).length) remaining)
-      (successors_loop1 (EdgeBuffer.Blanket host) apps state n out i) result := by
-  rw [edge_unfold] at direct ⊢
-  have length := rel.length_eq
-  rw [List.length_drop] at length
+theorem successor_rows_suffix {T : Type} {state : M} {prior : List Event}
+    (physical : FreshHost T host m live word)
+    (width : m.bits = Usize.numBits)
+    (here : live state prior) (passed : Passed m prior)
+    (n : Nat) (count : Nat → Nat)
+    (layout : ∀ i, i < n → count i * word.val < 2 ^ (Usize.numBits - 1))
+    (counts : Slice Usize) (size : counts.val.length = n)
+    (exactRow : ∀ d, d < n →
+      ∃ k, counts.val[d]? = some k ∧ k.val = count d)
+    (out : RowTable T) (i : Usize) (remaining : List Nat)
+    (suffix : (List.range n).drop i.val = remaining)
+    {result : RowTable T}
+    (direct : successor_rows_loop directTables counts out () i = ok (.Ok result,())) :
+    Supplied m live (prior ++ remaining.flatMap (fun d => freshEvents (count d) word.val))
+      (successor_rows_loop (TableBuffer.Blanket _ host) counts out state i) result := by
+  rw [rows_unfold] at direct ⊢
+  have length := congrArg List.length suffix
+  rw [List.length_drop,List.length_range] at length
   cases remaining with
   | nil =>
-    have last : ¬ i < Slice.len apps := by scalar_tac
-    simp only [successors_loop1.body,last,↓reduceIte,bind_ok,ok.injEq,Prod.mk.injEq,
+    have last : ¬ i < Slice.len counts := by scalar_tac
+    simp only [successor_rows_loop.body,last,↓reduceIte,bind_ok,ok.injEq,Prod.mk.injEq,
       core.result.Result.Ok.injEq] at direct
-    simp only [successors_loop1.body,last,↓reduceIte,bind_ok,Growth.successorWrites,
-      List.append_nil,direct.1]
+    simp only [successor_rows_loop.body,last,↓reduceIte,bind_ok,List.flatMap_nil,List.append_nil,direct.1]
     exact Supplied.done here passed
-  | cons item rest =>
+  | cons d rest =>
     rw [List.length_cons] at length
-    have valid : i.val < apps.val.length := by omega
-    let a := apps.val[i.val]
-    have get : apps.val[i.val]? = some a := List.getElem?_eq_getElem valid
-    rw [List.drop_eq_getElem_cons valid] at rel
-    obtain ⟨rep,remaining⟩ := List.forall₂_cons.mp rel
-    have active : i < Slice.len apps := by scalar_tac
-    obtain ⟨j,inc,step⟩ := usize_add_ok (x := i) (y := 1#usize)
-      (by have := apps.property; scalar_tac)
-    have succ : j.val = i.val + 1 := by scalar_tac
-    have taken : apps.val.take j.val = apps.val.take i.val ++ [a] := by
-      rw [succ,List.take_add_one,get]; rfl
-    have tail : List.Forall₂ (ApplicationRep rp ra) (apps.val.drop j.val) rest := by
-      rw [succ]; exact remaining
-    rw [successor_step (a := a) rep]
-    simp only [successors_loop1.body,active,↓reduceIte,slice_at i get,bind_ok,inc] at direct ⊢
-    by_cases target : a.applied < n
-    · have lt : a.applied.val < n.val := by scalar_tac
-      have hd := hdef a (List.mem_of_getElem? get)
-      obtain ⟨row,atRow,values⟩ := rows.2 _ hd
-      have size : (acSucc (apps.val.take i.val) n.val a.definition.val).length = row.val.length := by
-        rw [← values,List.length_map]
-      have h := ac_length_acSucc_le (apps.val.take i.val) n.val a.definition.val
-      have fits : row.val.length + 1 ≤ apps.val.length := by
-        rw [size,List.length_take] at h; omega
-      have cap : row.val.length < Usize.max := by have := apps.property; omega
-      obtain ⟨v,push,contents⟩ := spec_imp_exists (alloc.vec.Vec.push_spec row a.applied cap)
-      have made := ac_insert rows hd lt atRow contents
-      rw [← taken] at made
-      simp only [lt,↓reduceIte,size,← List.append_assoc,← taken]
-      simp only [target,↓reduceIte,alloc.vec.Vec.index_mut_slice_index,vec_idx_mut a.definition atRow,
-        bind_ok,uncurry,directEdges,Direct.Insts.Lemma_irPlanScopeEdgeBuffer,
-        Direct.Insts.Lemma_irPlanScopeEdgeBuffer.edge,push,
-        core.result.Result.Insts.CoreOpsTry.branch] at direct
-      obtain ⟨⟨decision,next,row'⟩,call,post⟩ := spec_imp_exists
-        (Growth.append (physical here passed row) a.applied here passed width cap
-          (lt_of_le_of_lt (Nat.mul_le_mul_right _ fits) space))
-      simp only [target,↓reduceIte,alloc.vec.Vec.index_mut_slice_index,vec_idx_mut a.definition atRow,
-        bind_ok,uncurry,EdgeBuffer.Blanket,EdgeBuffer.Blanket.edge,call]
-      cases decision with
-      | Err reason =>
-        obtain ⟨rfl,rfl,fail⟩ := post
-        refine ⟨next,.inr ⟨?_,_,fail _⟩⟩
-        simp [core.result.Result.Insts.CoreOpsTry.branch,uncurry,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
-      | Ok k =>
-        obtain ⟨_,eq,alive,good,_⟩ := post
-        rw [push,ok.injEq] at eq
-        change v = row' at eq
-        subst row'
-        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,uncurry]
-        exact edge_suffix physical width alive good apps n hdef space rest _ j tail made direct
-    · have nt : ¬ a.applied.val < n.val := fun h => target (by scalar_tac)
-      have skipped := ac_skip (a := a) rows nt
-      rw [← taken] at skipped
-      simp only [target,↓reduceIte,bind_ok] at direct ⊢
-      simp only [nt,↓reduceIte,List.nil_append,← taken]
-      exact edge_suffix physical width here passed apps n hdef space rest _ j tail skipped direct
+    have valid : i.val < n := by omega
+    rw [List.drop_eq_getElem_cons (by rw [List.length_range]; exact valid),
+      List.getElem_range,List.cons.injEq] at suffix
+    obtain ⟨rfl,tail⟩ := suffix
+    obtain ⟨amount,get,eq⟩ := exactRow i.val valid
+    have active : i < Slice.len counts := by scalar_tac
+    simp only [successor_rows_loop.body,active,↓reduceIte,slice_at i get,bind_ok,
+      directTables,Direct.Insts.Lemma_irPlanPremisesTableBuffer,
+      Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,TableBuffer.Blanket,Std.bind_assoc] at direct ⊢
+    rw [List.flatMap_cons,← List.append_assoc,← eq]
+    apply (supply_row physical here passed width amount
+      (by rw [eq]; exact layout _ valid)).continueWith
+    · intro next built alive good
+      obtain ⟨more,pushed,r⟩ := (bind_eq_ok ..).mp direct
+      obtain ⟨j,inc,step⟩ := usize_add_ok (x := i) (y := 1#usize)
+        (by have := counts.property; scalar_tac)
+      simp only [inc,bind_ok] at r
+      have succ : j.val = i.val + 1 := by scalar_tac
+      simp only [built,bind_ok,pushed,inc]
+      exact successor_rows_suffix physical width alive good n count layout counts size exactRow
+        more j rest (by rw [succ]; exact tail) (by simpa using r)
+    · intro next failed
+      simp [failed,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
 termination_by remaining.length
-decreasing_by all_goals simp_all only [List.length_cons]; omega
+decreasing_by simp_all only [List.length_cons]; omega
 
 theorem application_sources (rep : ProgramRep rp P) {apps : Slice Application}
     (rel : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A)) :
@@ -133,48 +95,60 @@ theorem application_sources (rep : ProgramRep rp P) {apps : Slice Application}
   exact ac_app_def_lt hx
 
 theorem checked_successors (headers : FreshHost (alloc.vec.Vec Usize) host m live header)
-    (physical : EdgeWrites g host m live word)
+    (words : FreshHost Usize host m live word)
     (width : m.bits = Usize.numBits) (small : header.val ≤ 24) (ws : word.val ≤ 8)
     (here : live state prior) (passed : Passed m prior)
     (input : PlanInputs rp ra P A) {apps : Slice Application}
     (rel : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A))
     {rows : RowTable Usize}
-    (direct : successors directTables directEdges rp apps () = ok (.Ok rows,())) :
-    Supplied m live (prior ++ successorEvents P A g header.val word.val)
-      (successors (plan.premises.TableBuffer.Blanket _ host) (EdgeBuffer.Blanket host)
-        rp apps state) rows := by
-  have sources := application_sources input.1 rel
-  have room : apps.val.length * word.val < 2 ^ (m.bits - 1) := by
-    rw [width,rel.length_eq]
-    have := apps_total_le P A
-    have trees := input.2.2.2.2.2.1.2.1
-    have lim := nodeLimit_room.1
-    exact layout_of_room (by omega) (by omega)
-  rw [successorEvents,← List.append_assoc,← input.1.1.length_eq]
-  apply (supply_row headers here passed width (alloc.vec.Vec.len rp.definitions)
+    (direct : successors directTables directTables rp apps () =
+      ok (.Ok (rows,alloc.vec.Vec.new Usize),())) :
+    Supplied m live (prior ++ successorEvents P A header.val word.val)
+      (successors (TableBuffer.Blanket _ host) (TableBuffer.Blanket _ host)
+        rp apps state) (rows,alloc.vec.Vec.new Usize) := by
+  let n := alloc.vec.Vec.len rp.definitions
+  have hn : n.val = P.definitions.length := by simpa [n] using input.1.1.length_eq
+  obtain ⟨zero,counts,init,built,hl,exactRow⟩ := ac_counts apps n (application_sources input.1 rel)
+  obtain ⟨r,empty,initial,rfl,_,_⟩ := spec_imp_exists
+    (ac_rows (T := Usize) counts.deref (alloc.vec.Vec.new _) 0#usize (by simp) (by simp) (by simp))
+  have countsOk : ∀ d, d < P.definitions.length →
+      ∃ k, counts.deref.val[d]? = some k ∧ k.val = successorCount P A d := by
+    intro d hd
+    obtain ⟨k,get,eq⟩ := exactRow d (by omega)
+    exact ⟨k,by rw [deref_val]; exact get,eq.trans (successor_count input.1 rel d)⟩
+  rw [successorEvents,List.append_assoc,← List.append_assoc prior,← hn]
+  apply (supply_row headers here passed width n
     (definition_layout input.1 input.2.2.2.2.1 small)).continueWith
-  · intro next built alive good
-    obtain ⟨initial,run,size,empty⟩ := spec_imp_exists (ac_loop0
-      (alloc.vec.Vec.len rp.definitions) (alloc.vec.Vec.new _) 0#usize
-      (by simp) (by simp) (by simp))
-    have inv : AcSuccRep (alloc.vec.Vec.len rp.definitions).val
-        (acSucc (apps.val.take (0#usize).val) (alloc.vec.Vec.len rp.definitions).val) initial := by
-      refine ⟨size,fun d hd => ?_⟩
-      obtain ⟨w,hw⟩ : ∃ w, initial.val[d]? = some w := ⟨_,List.getElem?_eq_getElem (by omega)⟩
-      exact ⟨w,hw,by simp [empty w (List.mem_of_getElem? hw),acSucc]⟩
-    simp only [successors,
-      Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,bind_ok,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch,run] at direct
-    simp only [successors,built,bind_ok,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch,run]
-    have result := edge_suffix physical width alive good apps (alloc.vec.Vec.len rp.definitions)
-      (by simpa using sources) room (P.applications A) initial 0#usize
-      (by simpa using rel : List.Forall₂ (ApplicationRep rp ra)
-        (apps.val.drop (0#usize).val) (P.applications A)) inv direct
-    simpa [acSucc] using result
-  · intro next failed
-    simp [successors,failed,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch,
+  · intro next outer alive good
+    rw [← List.append_assoc]
+    apply (supply_row words alive good width n
+      (definition_layout input.1 input.2.2.2.2.1 (by omega))).continueWith
+    · intro start queue live' good'
+      obtain ⟨last,h⟩ := successor_rows_suffix words width live' good' P.definitions.length
+        (successorCount P A) (fun i _ => successor_row_layout input.2.2.2.2.1 input.2.2.2.2.2.1 ws i)
+        counts.deref (by rw [deref_val,hl,hn]) countsOk
+        (alloc.vec.Vec.new _) 0#usize (List.range n.val) (by simp [hn]) empty
+      refine ⟨last,?_⟩
+      unfold n at outer queue init built
+      simp only [successors,TableBuffer.Blanket,outer,queue,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,init,built,successor_rows]
+      rcases h with ⟨done,alive',passed'⟩ | ⟨stop,denied⟩
+      · simp only [successors,directTables,Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+          bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,init,built,successor_rows,empty] at direct
+        obtain ⟨q,clear,rest⟩ := (bind_eq_ok ..).mp direct
+        obtain ⟨v,fill,same⟩ := (bind_eq_ok ..).mp rest
+        simp only [ok.injEq,Prod.mk.injEq,core.result.Result.Ok.injEq] at same
+        exact .inl ⟨by simp [done,uncurry,clear,fill,same],alive',passed'⟩
+      · exact .inr ⟨by simp [stop,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from],denied⟩
+    · intro next denied
+      unfold n at outer denied
+      simp [successors,TableBuffer.Blanket,outer,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+  · intro next denied
+    unfold n at denied
+    simp [successors,TableBuffer.Blanket,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
 

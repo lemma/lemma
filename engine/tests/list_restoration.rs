@@ -81,7 +81,7 @@ fn numbered_binding() {
     assert!(properties.get("c.items.2.price").is_none());
     assert!(properties.get("c.items.1.name").is_none());
     assert_eq!(
-        p.evaluate(data! {}).unwrap()["result"].missing_data(),
+        p.evaluate(data! {}).unwrap()["result"].needed().paths(),
         ["c.items.1.price"]
     );
     assert_eq!(
@@ -259,7 +259,7 @@ rule original: outward.total"
         assert_eq!(b["cost"], 3);
         if default.is_empty() {
             assert_eq!(
-                p.evaluate(data! {}).unwrap()["cost"].missing_data(),
+                p.evaluate(data! {}).unwrap()["cost"].needed().paths(),
                 ["outward.tariff.fee"]
             );
         }
@@ -652,7 +652,7 @@ rule total: legs -> sum cost",
     );
     let missing = plan.evaluate(data! {}).unwrap();
     assert_eq!(missing["total"].violations()[0].path, "outward.tariff.fee");
-    assert_eq!(missing["total"].missing_data(), ["outward.tariff.fee"]);
+    assert_eq!(missing["total"].needed().paths(), ["outward.tariff.fee"]);
     let inherited = plan.evaluate(data! {"outward.tariff.fee":7}).unwrap();
     assert_eq!(inherited["total"], 21);
     let supplied = plan

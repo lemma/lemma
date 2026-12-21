@@ -47,6 +47,7 @@ public import Proofs.TotalExists
 public import Proofs.PlacedLaw
 public import Proofs.StabilityTotal
 public import Proofs.QueryTheorems
+public import Proofs.StrictCoverage
 public import Proofs.QueryEmptyCex
 public import Proofs.QueryIrrelevance
 public import Proofs.ExecutionWord
@@ -355,7 +356,7 @@ theorem intake_empty64 (bits : System.Platform.numBits = 64) (hδ : c.δ = δRus
     exact planWork_room64 hp ha)
 
 /-- The two pairs of graphs at the same place. Under widening the needed graph of the empty
-request covers every later need and every present source. A key that is newly known is supplied
+request covers later relevant inputs. Explanation inputs cover every missing source. A newly known key is supplied
 and reached. -/
 theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A) (hw : Widens c.empty c)
@@ -366,14 +367,16 @@ theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
     (∀ k, q.1.Spells k → g.1.Spells k) ∧
     (∀ k, q.2.Spells k ↔ Reach c A π k ∧ (g.2.Spells k ∨ c.req k ≠ none)) ∧
     (∀ k, q.1.Spells k ∨ q.2.Spells k → Reach c.empty A π k) ∧
+    (∀ k, SemanticNeeded c A π k → g.1.Spells k) ∧
     (∀ e ∈ ts, e.place = π → ∀ s ∈ e.outcome.sources, s.requirement = .present →
-      ∃ k, s.keyOf = some k ∧ g.1.Spells k) := by
+      ∃ k, s.keyOf = some k ∧ SourceDemand c.empty A π k) := by
   have hs0 := EmptyQuery.setup hs.planned hs.ann
   have hc0 := representable_empty hc.1 hc.2.1
   have hg := (Answering.query_exact (c := c.empty) h hδ hc0 hs0 h₀ e₀).sound g hg
   have hq := (Answering.query_exact h hδ hc hs ht eπ).sound q hq
   have hb := EmptyQuery.bounds hs hw π
-  refine ⟨fun k hk => (hg.1 k).mp ((hb k).1 ((hq.1 k).mpr hk)), ?_, ?_, ?_⟩
+  refine ⟨fun k hk => (hg.1 k).mp ((hb k).1 ((hq.1 k).mpr hk)), ?_, ?_,
+    fun k hk => (hg.1 k).mp (covering _ _ hs0 π k (hk.shrinks hw.1)), ?_⟩
   · intro k
     rw [← hq.2 k, ← hg.2 k]
     exact (hb k).2.2.1
@@ -385,11 +388,11 @@ theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
       exact (hb k).2.1 (EmptyQuery.hasValue_rowsSited hs hK.2) hK.1
   · intro e he heq s hmem hr
     have lt := Answering.total_law h hδ hc hs ht
-    obtain ⟨k, hk, hn⟩ := covering _ _ _ _ hs0 hs lt hw.1 e he s hmem hr
+    obtain ⟨k, hk, hn⟩ := source_coverage _ _ _ _ hs0 hs lt hw.1 e he s hmem hr
     rw [heq] at hn
-    exact ⟨k, hk, (hg.1 k).mp hn⟩
+    exact ⟨k, hk, hn⟩
 
-/-- Without any widening, the two graphs of the empty request certify an unchanged outcome when
+/-- Without any widening, the two graphs of the empty request certify the same value or absence of a value when
 the request supplies none of their keys. -/
 theorem Answering.empty_unchanged (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A) {t₀ ts : List Entry} {e₀ e : Entry}
@@ -398,7 +401,7 @@ theorem Answering.empty_unchanged (h : Answering F W) (hδ : c.δ = F.precision)
     (he₀ : e₀ ∈ t₀) (he : e ∈ ts) (hp : e₀.place = e.place)
     (hg : F.query c.empty A e₀.place = .returned g)
     (agree : ∀ k, g.1.Spells k ∨ g.2.Spells k → c.req k = none) :
-    e.outcome = e₀.outcome := by
+    e.outcome.value? = e₀.outcome.value? := by
   have hs0 := EmptyQuery.setup hs.planned hs.ann
   have hc0 := representable_empty hc.1 hc.2.1
   have hg := (Answering.query_exact (c := c.empty) h hδ hc0 hs0 h₀ ⟨e₀, he₀, rfl⟩).sound g hg
@@ -457,19 +460,21 @@ theorem Answering.list_dependencies (h : Answering F W) (hd : c.δ = F.precision
   exact ⟨fun spelled => lists.not_needed hs law he key ((exactKeys.1 k).mpr spelled),
     (exactKeys.2 k).symm.trans (lists.known key)⟩
 
-/-- The needed graph spells a key of a request exactly when a pending `given` of that very key is not
-supplied. -/
+/-- Every relevant key is returned. Every returned legal key comes from a pending
+unsupplied input at that exact site. -/
 theorem Answering.needed_at_key (h : Answering F W) (hd : c.δ = F.precision)
     (hc : c.Representable) (hs : Setup c A)
     {ts : List Entry} (ht : F.total c A = .returned ts) {e : Entry} (he : e ∈ ts)
     {k : Key} (key : c.evidence.KeyOf c.prog k)
     {g : KeyGraph × KeyGraph} (hg : F.query c A e.place = .returned g) :
-    g.1.Spells k ↔
+    (SemanticNeeded c A e.place k → g.1.Spells k) ∧
+    (g.1.Spells k →
       ∃ Φ l, Pending (c.widening A) e.place ⟨Φ, .given l none⟩ ∧
-        Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none := by
+        Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none) := by
   have exactKeys := (Answering.query_exact h hd hc hs ht ⟨e, he, rfl⟩).sound g hg
-  exact (exactKeys.1 k).symm.trans
-    (needed_at_site hs (Answering.total_law h hd hc hs ht) he key)
+  have site := source_at_site hs (Answering.total_law h hd hc hs ht) he key
+  exact ⟨fun relevant => (exactKeys.1 k).mp (covering _ _ hs e.place k relevant),
+    fun spelled => site.mp ((exactKeys.1 k).mpr spelled)⟩
 
 end Functions
 

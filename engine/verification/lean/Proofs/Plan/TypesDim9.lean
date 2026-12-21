@@ -193,7 +193,7 @@ theorem Tt_dim_scale_loop (d : Slice (Usize × I64)) (k : I128) (hk : k.val.natA
 
 theorem Tt_dim_scale (d : Slice (Usize × I64)) (k : I128) (hk : k.val.natAbs < 2 ^ 64)
     (hd : DimShape d.val) :
-    plan.types.dim_scale d k ⦃ r =>
+    plan.types.dim_scale d k (alloc.vec.Vec.new (Usize × I64)) ⦃ r =>
       match r with
       | some v => DimShape v.val ∧ dimOf v.val = k.val • dimOf d.val
       | none => ¬ (k.val • dimOf d.val).Fits64 ⦄ := by

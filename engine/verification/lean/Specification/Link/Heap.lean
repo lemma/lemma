@@ -10,8 +10,8 @@ ranges (`Span`) of the arrays of the heap, and which is hash-consed through an i
 tables and of requirements, the words of texts and of large numbers, the measures and exponents of
 dimensions, the rows of tables, the arguments of instances and the enclosing elements of subjects.
 An array is a list of chunks, and a range lies in one chunk: a cell has at most one range in each
-array, which goes at the end of the last chunk when it fits there, or else into a new chunk. The
-types of `Shape` requirements are a list of their own. A frame is a chain of cells, one for each
+array. A violation may share an existing suffix of the last chunk. New ranges go at the
+end of that chunk when they fit there, or else into a new chunk. The types of `Shape` requirements are a list of their own. A frame is a chain of cells, one for each
 binder, nearest first. `ValueRep nodes heap i v` says that the cell `i` stands for the
 value `v`; a thunk that is an expression in a frame holds the id of the expression in the table of
 the program (`nodes`). The relations of values, thunks, instances and frames are one family,
@@ -44,6 +44,13 @@ def SpanIn {α : Type} (xs : List (alloc.vec.Vec α)) (s : eval.heap.Span) : Pro
 /-- The ids in a range of the array of ids. -/
 def spanIds (heap : eval.heap.Heap) (s : eval.heap.Span) : List Nat :=
   (spanOf heap.ids.val s).map (·.val)
+
+/-- The ordered sources already occupy the end of the current id chunk.
+Sharing requires exact list equality, including order and repetitions. -/
+def SourceSuffix (chunks : List (alloc.vec.Vec Usize)) (sources : List Usize) : Prop :=
+  ∃ chunk, chunks[chunks.length - 1]? = some chunk ∧
+    sources.length ≤ chunk.val.length ∧
+    chunk.val.drop (chunk.val.length - sources.length) = sources
 
 /-- An array extends another: every chunk keeps its elements, and may gain more at its end. -/
 def ChunksExtend {α : Type} (xs ys : List (alloc.vec.Vec α)) : Prop :=

@@ -12,12 +12,13 @@ use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
 use crate::eval::request::Request;
 use crate::eval::stacks::IdStack;
-use crate::eval::storage::{Stop, Storage};
+use crate::eval::storage::{append, clear_slots, reserve, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Definition, Exprs, Member, Node, Program, Table};
 use crate::ir::syntax::{Elem, Ty};
-use crate::plan::room::{room, try_room};
+use crate::plan::occurrences::{body_op, part, part_len};
+use crate::plan::room::{room, try_index};
 
 /// The application with a name in a definition: the label of the member whose expression holds
 /// it (none for the size of a unit), and the expression.
@@ -96,6 +97,38 @@ fn intern_sizes(program: &mut Program) {
     }
 }
 
+fn try_intern_rows<M: Storage>(exprs: &mut Exprs, table: &Table, host: &mut M) -> Result<(), Stop> {
+    let mut r = 0;
+    while r < table.rows.len() {
+        let name = table.rows[r].name;
+        exprs.try_intern(Node::SizeOf(table.measure, name), host)?;
+        r += 1;
+    }
+    Ok(())
+}
+
+fn try_intern_tables<M: Storage>(
+    exprs: &mut Exprs,
+    definition: &Definition,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut t = 0;
+    while t < definition.tables.len() {
+        try_intern_rows(exprs, &definition.tables[t], host)?;
+        t += 1;
+    }
+    Ok(())
+}
+
+fn try_intern_sizes<M: Storage>(program: &mut Program, host: &mut M) -> Result<(), Stop> {
+    let mut d = 0;
+    while d < program.definitions.len() {
+        try_intern_tables(&mut program.exprs, &program.definitions[d], host)?;
+        d += 1;
+    }
+    Ok(())
+}
+
 /// The first member of each label of each definition.
 pub(crate) fn member_table(program: &Program) -> KeyTable {
     index_declarations(program, KeyTable::new())
@@ -126,9 +159,16 @@ pub(crate) fn index_declarations(program: &Program, mut table: KeyTable) -> KeyT
     table
 }
 
+pub(crate) fn try_declarations<M: Storage>(
+    program: &Program,
+    host: &mut M,
+) -> Result<KeyTable, Stop> {
+    let table = KeyTable::try_empty(declaration_count(program), host)?;
+    Ok(index_declarations(program, table))
+}
+
 /// The first table of each measure of each definition.
-fn measure_table(program: &Program) -> KeyTable {
-    let mut table = KeyTable::new();
+fn measure_table(program: &Program, mut table: KeyTable) -> KeyTable {
     let mut d = 0;
     while d < program.definitions.len() {
         let tables = &program.definitions[d].tables;
@@ -143,8 +183,7 @@ fn measure_table(program: &Program) -> KeyTable {
 }
 
 /// The first row of each unit of each table of each definition.
-fn unit_row_table(program: &Program) -> KeyTable {
-    let mut table = KeyTable::new();
+fn unit_row_table(program: &Program, mut table: KeyTable) -> KeyTable {
     let mut d = 0;
     while d < program.definitions.len() {
         let tables = &program.definitions[d].tables;
@@ -164,8 +203,7 @@ fn unit_row_table(program: &Program) -> KeyTable {
 }
 
 /// The first `sizeOf` node of each measure and unit.
-fn size_of_table(program: &Program) -> KeyTable {
-    let mut table = KeyTable::new();
+fn size_of_table(program: &Program, mut table: KeyTable) -> KeyTable {
     let mut i = 0;
     while i < program.exprs.nodes.len() {
         if let Node::SizeOf(m, u) = program.exprs.nodes[i] {
@@ -192,8 +230,7 @@ pub(crate) fn index_members(annotations: &Annotations, mut table: KeyTable) -> K
 }
 
 /// The first rank of each unit.
-fn unit_rank_table(annotations: &Annotations) -> KeyTable {
-    let mut table = KeyTable::new();
+fn unit_rank_table(annotations: &Annotations, mut table: KeyTable) -> KeyTable {
     let mut i = 0;
     while i < annotations.unit_ranks.len() {
         let u = &annotations.unit_ranks[i];
@@ -217,84 +254,333 @@ struct ApplicationSearch {
     stack: IdStack,
 }
 
+trait SearchBuffer {
+    fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop>;
+    fn record(
+        &mut self,
+        table: &mut KeyTable,
+        applications: &mut Vec<Application>,
+        key: (usize, usize, usize),
+        value: Application,
+    ) -> Result<(), Stop>;
+}
+
+struct DirectSearch;
+
+impl SearchBuffer for DirectSearch {
+    fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop> {
+        stack.push(id);
+        Ok(())
+    }
+
+    fn record(
+        &mut self,
+        table: &mut KeyTable,
+        applications: &mut Vec<Application>,
+        key: (usize, usize, usize),
+        value: Application,
+    ) -> Result<(), Stop> {
+        if table.insert(key, applications.len()) {
+            applications.push(value);
+        }
+        Ok(())
+    }
+}
+
+impl<M: Storage> SearchBuffer for M {
+    fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop> {
+        stack.try_push(self, id)
+    }
+
+    fn record(
+        &mut self,
+        table: &mut KeyTable,
+        applications: &mut Vec<Application>,
+        key: (usize, usize, usize),
+        value: Application,
+    ) -> Result<(), Stop> {
+        if table.try_insert(key, applications.len(), self)? {
+            append(self, applications, value)?;
+        }
+        Ok(())
+    }
+}
+
 impl ApplicationSearch {
     /// Walk from a root of the definition `d`: every application with a name that the definition
     /// has none of yet is the application of that name.
-    fn walk(&mut self, nodes: &[Node], d: usize, owner: Option<usize>, root: usize) {
+    fn walk<M: SearchBuffer>(
+        &mut self,
+        nodes: &[Node],
+        d: usize,
+        owner: Option<usize>,
+        root: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let stamp = d + 1;
-        self.stack.push(root);
+        host.push(&mut self.stack, root)?;
         while !self.stack.is_empty() {
             let id = self.stack.pop();
             if self.seen[id] != stamp {
                 self.seen[id] = stamp;
-                let node = &nodes[id];
-                let named = match node {
-                    Node::Apply(_, name, _) => Some(*name),
-                    _ => None,
-                };
-                let parts = parts_outside_bodies(node);
-                if let Some(name) = named {
-                    if self.table.insert((d, name, 0), self.applications.len()) {
-                        self.applications.push(Application { owner, expr: id });
-                    }
-                }
-                let mut i = parts.len();
-                while i > 0 {
-                    i -= 1;
-                    self.stack.push(parts[i]);
-                }
+                self.visit(nodes, d, owner, id, host)?;
             }
         }
+        Ok(())
+    }
+
+    fn visit<M: SearchBuffer>(
+        &mut self,
+        nodes: &[Node],
+        d: usize,
+        owner: Option<usize>,
+        id: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let node = &nodes[id];
+        let named = match node {
+            Node::Apply(_, name, _) => Some(*name),
+            _ => None,
+        };
+        let count = outside_len(node);
+        if let Some(name) = named {
+            host.record(
+                &mut self.table,
+                &mut self.applications,
+                (d, name, 0),
+                Application { owner, expr: id },
+            )?;
+        }
+        Self::push_parts(&mut self.stack, node, count, host)
+    }
+
+    fn push_parts<M: SearchBuffer>(
+        stack: &mut IdStack,
+        node: &Node,
+        count: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut i = count;
+        while i > 0 {
+            i -= 1;
+            host.push(stack, part(node, i))?;
+        }
+        Ok(())
+    }
+
+    fn discover_members<M: SearchBuffer>(
+        &mut self,
+        nodes: &[Node],
+        d: usize,
+        definition: &Definition,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut i = 0;
+        while i < definition.members.len() {
+            let m = &definition.members[i];
+            self.walk(nodes, d, Some(m.label), m.expr, host)?;
+            i += 1;
+        }
+        Ok(())
+    }
+
+    fn discover_rows<M: SearchBuffer>(
+        &mut self,
+        nodes: &[Node],
+        d: usize,
+        table: &Table,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut r = 0;
+        while r < table.rows.len() {
+            self.walk(nodes, d, None, table.rows[r].size, host)?;
+            r += 1;
+        }
+        Ok(())
+    }
+
+    fn discover_tables<M: SearchBuffer>(
+        &mut self,
+        nodes: &[Node],
+        d: usize,
+        tables: &[Table],
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut t = 0;
+        while t < tables.len() {
+            self.discover_rows(nodes, d, &tables[t], host)?;
+            t += 1;
+        }
+        Ok(())
     }
 }
 
 /// The application with each name in each definition.
 fn application_table(program: &Program) -> (KeyTable, Vec<Application>) {
     let nodes = &program.exprs.nodes;
-    let mut search = ApplicationSearch {
+    let search = ApplicationSearch {
         table: KeyTable::new(),
         applications: Vec::new(),
         seen: vec![0; nodes.len()],
         stack: IdStack::new(),
     };
+    match discover(program, search, &mut DirectSearch) {
+        Ok(result) => result,
+        Err(_) => panic!("BUG: direct application discovery cannot refuse storage"),
+    }
+}
+
+fn try_application_table<M: Storage>(
+    program: &Program,
+    host: &mut M,
+) -> Result<(KeyTable, Vec<Application>), Stop> {
+    let count = program.exprs.nodes.len();
+    let table = KeyTable::try_new(host)?;
+    let mut seen = Vec::new();
+    reserve(host, &mut seen, count)?;
+    let search = ApplicationSearch {
+        table,
+        applications: Vec::new(),
+        seen: clear_slots(seen, count),
+        stack: IdStack::new(),
+    };
+    discover(program, search, host)
+}
+
+fn discover<M: SearchBuffer>(
+    program: &Program,
+    mut search: ApplicationSearch,
+    host: &mut M,
+) -> Result<(KeyTable, Vec<Application>), Stop> {
+    let nodes = &program.exprs.nodes;
     let mut d = 0;
     while d < program.definitions.len() {
         let definition = &program.definitions[d];
-        let mut i = 0;
-        while i < definition.members.len() {
-            let m = &definition.members[i];
-            search.walk(nodes, d, Some(m.label), m.expr);
-            i += 1;
-        }
-        let mut t = 0;
-        while t < definition.tables.len() {
-            let rows = &definition.tables[t].rows;
-            let mut r = 0;
-            while r < rows.len() {
-                search.walk(nodes, d, None, rows[r].size);
-                r += 1;
-            }
-            t += 1;
-        }
+        search.discover_members(nodes, d, definition, host)?;
+        search.discover_tables(nodes, d, &definition.tables, host)?;
         d += 1;
     }
-    (search.table, search.applications)
+    Ok((search.table, search.applications))
 }
 
 /// The tables of the lookups of a program and its annotations. The planner makes them of the
 /// program it plans (`plan::missing_list_fallback`), which has no `sizeOf` expressions; `Prepared::new` of the program
 /// with them.
 pub fn tables_of(program: &Program, annotations: &Annotations) -> Tables {
-    let (application_of, applications) = application_table(program);
+    indexed_tables(
+        program,
+        annotations,
+        member_table(program),
+        member_ann_table(annotations),
+    )
+}
+
+/// The counting pass has established room for both indexes.
+pub(crate) fn counted_tables(program: &Program, annotations: &Annotations) -> Tables {
+    let members = index_declarations(program, KeyTable::sized(declaration_count(program)));
+    let roots = index_members(annotations, KeyTable::sized(annotations.members.len()));
+    indexed_tables(program, annotations, members, roots)
+}
+
+/// The first two counts are over declarations. Only size nodes take
+/// slots in the expression lookup, even for programs with many rules.
+fn unit_counts(program: &Program) -> (usize, usize, usize) {
+    let mut tables = 0;
+    let mut rows = 0;
+    let mut d = 0;
+    while d < program.definitions.len() {
+        let declared = &program.definitions[d].tables;
+        tables += declared.len();
+        let mut t = 0;
+        while t < declared.len() {
+            rows += declared[t].rows.len();
+            t += 1;
+        }
+        d += 1;
+    }
+    let mut sizes = 0;
+    let mut i = 0;
+    while i < program.exprs.nodes.len() {
+        if let Node::SizeOf(_, _) = program.exprs.nodes[i] {
+            sizes += 1;
+        }
+        i += 1;
+    }
+    (tables, rows, sizes)
+}
+
+struct UnitIndexes {
+    measures: KeyTable,
+    rows: KeyTable,
+    ranks: KeyTable,
+    sizes: KeyTable,
+}
+
+fn indexed_tables(
+    program: &Program,
+    annotations: &Annotations,
+    members: KeyTable,
+    member_anns: KeyTable,
+) -> Tables {
+    let (tables, rows, sizes) = unit_counts(program);
+    let units = UnitIndexes {
+        measures: KeyTable::sized(tables),
+        rows: KeyTable::sized(rows),
+        ranks: KeyTable::sized(annotations.unit_ranks.len()),
+        sizes: KeyTable::sized(sizes),
+    };
+    finish_tables(
+        program,
+        annotations,
+        members,
+        member_anns,
+        units,
+        application_table(program),
+    )
+}
+
+pub(crate) fn try_indexed_tables<M: Storage>(
+    program: &Program,
+    annotations: &Annotations,
+    members: KeyTable,
+    member_anns: KeyTable,
+    host: &mut M,
+) -> Result<Tables, Stop> {
+    let (tables, rows, sizes) = unit_counts(program);
+    let units = UnitIndexes {
+        measures: KeyTable::try_empty(tables, host)?,
+        rows: KeyTable::try_empty(rows, host)?,
+        ranks: KeyTable::try_empty(annotations.unit_ranks.len(), host)?,
+        sizes: KeyTable::try_empty(sizes, host)?,
+    };
+    Ok(finish_tables(
+        program,
+        annotations,
+        members,
+        member_anns,
+        units,
+        try_application_table(program, host)?,
+    ))
+}
+
+fn finish_tables(
+    program: &Program,
+    annotations: &Annotations,
+    members: KeyTable,
+    member_anns: KeyTable,
+    units: UnitIndexes,
+    names: (KeyTable, Vec<Application>),
+) -> Tables {
+    let (application_of, applications) = names;
     Tables {
-        members: member_table(program),
-        measure_tables: measure_table(program),
-        unit_rows: unit_row_table(program),
-        size_of: size_of_table(program),
+        members,
+        measure_tables: measure_table(program, units.measures),
+        unit_rows: unit_row_table(program, units.rows),
+        size_of: size_of_table(program, units.sizes),
         application_of,
         applications,
-        member_anns: member_ann_table(annotations),
-        unit_ranks: unit_rank_table(annotations),
+        member_anns,
+        unit_ranks: unit_rank_table(annotations, units.ranks),
     }
 }
 
@@ -313,15 +599,23 @@ impl Prepared {
         annotations: Annotations,
         host: &mut M,
     ) -> Result<Prepared, Stop> {
-        try_room(&program, &annotations, host)?;
-        Ok(Prepared::make(program, annotations))
+        let roots = try_index(&program, &annotations, host)?;
+        let members = try_declarations(&program, host)?;
+        let mut program = program;
+        try_intern_sizes(&mut program, host)?;
+        let tables = try_indexed_tables(&program, &annotations, members, roots, host)?;
+        Ok(Prepared {
+            program,
+            annotations,
+            tables,
+        })
     }
 
     /// `new` on a machine that has room for the program.
     fn make(program: Program, annotations: Annotations) -> Prepared {
         let mut program = program;
         intern_sizes(&mut program);
-        let tables = tables_of(&program, &annotations);
+        let tables = counted_tables(&program, &annotations);
         Prepared {
             program,
             annotations,
@@ -440,12 +734,20 @@ impl<'a> Ctx<'a> {
     /// The places of the members of the root definition at the root instance: Lean
     /// `Ctx.RootPlace`. The root instance has no path and no argument.
     pub fn root_places(self, heap: &mut Heap) -> Vec<Place> {
+        self.root_places_in(heap, Vec::with_capacity(self.root_count()))
+    }
+
+    pub(super) fn root_count(self) -> usize {
+        self.program.definitions[self.program.root].members.len()
+    }
+
+    /// The caller reserves one place per member before any frame is interned.
+    pub(super) fn root_places_in(self, heap: &mut Heap, mut places: Vec<Place>) -> Vec<Place> {
         let root = self.program.root;
         let instance = crate::eval::cells::make_instance(heap, root, 0, Vec::new());
         match self.definition(root) {
             None => panic!("BUG: the root of a program is one of its definitions"),
             Some(definition) => {
-                let mut places = Vec::with_capacity(definition.members.len());
                 let mut i = 0;
                 while i < definition.members.len() {
                     places.push(crate::eval::cells::member_place(
@@ -579,84 +881,14 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// The expressions that an expression has outside the bodies of list operators, in the order of
-/// its parts: Lean `Expr.parts`, without the body of a list operator with a body (`Expr.bodyOp?`).
-pub fn parts_outside_bodies(node: &Node) -> Vec<usize> {
-    let mut parts = Vec::new();
-    match node {
-        Node::Given(_, fallback) => {
-            if let Some(e) = fallback {
-                parts.push(*e);
-            }
-        }
-        Node::Project(e, _, _, _) => parts.push(*e),
-        Node::Apply(_, _, args) => {
-            let mut i = 0;
-            while i < args.len() {
-                parts.push(args[i].expr);
-                i += 1;
-            }
-        }
-        Node::Unit(factors) => {
-            let mut i = 0;
-            while i < factors.len() {
-                parts.push(factors[i].instance);
-                i += 1;
-            }
-        }
-        Node::Prim(_, es)
-        | Node::And(es)
-        | Node::Or(es)
-        | Node::Violate(_, es, _)
-        | Node::List(es, _) => {
-            let mut i = 0;
-            while i < es.len() {
-                parts.push(es[i]);
-                i += 1;
-            }
-        }
-        Node::Range(a, b) | Node::Member(a, b) | Node::Append(a, b) | Node::Top(a, b) => {
-            parts.push(*a);
-            parts.push(*b);
-        }
-        Node::Lower(e) | Node::Upper(e) | Node::First(e) | Node::Last(e) | Node::Unique(e) => {
-            parts.push(*e)
-        }
-        Node::Index(e) => parts.push(*e),
-        Node::Choose(default, branches, _) => {
-            parts.push(*default);
-            let mut i = 0;
-            while i < branches.len() {
-                parts.push(branches[i].condition);
-                parts.push(branches[i].value);
-                i += 1;
-            }
-        }
-        Node::Map(l, _)
-        | Node::Filter(l, _)
-        | Node::Sort(l, _, _)
-        | Node::Find(l, _)
-        | Node::Any(l, _)
-        | Node::All(l, _)
-        | Node::Sum(l, _, _)
-        | Node::Product(l, _) => parts.push(*l),
-        Node::Lookup(t, keys) => {
-            parts.push(*t);
-            let mut i = 0;
-            while i < keys.len() {
-                parts.push(keys[i]);
-                i += 1;
-            }
-        }
-        Node::Boolean(_)
-        | Node::Number(_)
-        | Node::Text(_)
-        | Node::SelfInstance
-        | Node::Name(_)
-        | Node::Binder(_)
-        | Node::SizeOf(_, _) => {}
+/// A list operator's body runs in a new frame. All other operands form
+/// the initial segment of the parts evaluated in the current frame.
+pub(crate) fn outside_len(node: &Node) -> usize {
+    if body_op(node).is_some() {
+        1
+    } else {
+        part_len(node)
     }
-    parts
 }
 
 impl<'a> Ctx<'a> {
@@ -723,37 +955,36 @@ impl<'a> Ctx<'a> {
     /// The definition of the instance site at a path: Lean `Evidence.site`, by walking the
     /// path from the root.
     pub fn site(self, heap: &Heap, path: usize) -> Option<usize> {
-        let segs = path_segments(heap, path);
+        self.site_of(&path_segments(heap, path))
+    }
+
+    /// Resolve a path already held as segments without constructing another heap.
+    pub(crate) fn site_of(self, segs: &[Seg]) -> Option<usize> {
         let mut d = self.program.root;
         let mut i = 0;
         let mut ok = true;
         while ok && i < segs.len() {
-            match segs[i] {
-                Seg::Application(n) => match self.applied_definition(d, n) {
-                    Some(f) => {
-                        d = f;
-                        i += 1;
-                    }
-                    None => ok = false,
-                },
+            let segment = segs[i];
+            i += 1;
+            let next = match segment {
+                Seg::Application(n) => self.applied_definition(d, n),
                 Seg::Label(l) => {
-                    let next = if i + 1 < segs.len() {
-                        Some(segs[i + 1])
+                    if i < segs.len() {
+                        let position = segs[i];
+                        i += 1;
+                        match position {
+                            Seg::Position(j) if j >= 1 => self.row_site(d, l),
+                            _ => None,
+                        }
                     } else {
                         None
-                    };
-                    match next {
-                        Some(Seg::Position(j)) if j >= 1 => match self.row_site(d, l) {
-                            Some(f) => {
-                                d = f;
-                                i += 2;
-                            }
-                            None => ok = false,
-                        },
-                        _ => ok = false,
                     }
                 }
-                Seg::Position(_) => ok = false,
+                Seg::Position(_) => None,
+            };
+            match next {
+                Some(f) => d = f,
+                None => ok = false,
             }
         }
         if ok {

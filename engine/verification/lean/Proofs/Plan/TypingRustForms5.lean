@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustForms4
+public import Proofs.Plan.TypesClone
 
 /-! `lookup` of `Typer::combine`. -/
 
@@ -33,12 +34,39 @@ theorem typ_keys_count_ok (kids parts : Usize) :
       · rintro ⟨_, h⟩
         exact absurd (UScalar.eq_of_val_eq (by omega)) hp
 
-theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
-    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
+theorem check_key_scalar (P : Program) (d : Nat) (k : Ty) (q : KeyPart) :
+    Typing.check P d k (.elem q.elem) ↔ k = .elem q.elem := by
+  refine ⟨?_, Or.inl⟩
+  rintro (eq | ⟨sub, -⟩)
+  · exact eq
+  cases sub with
+  | refl => rfl
+  | elem h =>
+    cases q <;> rename_i part <;> cases part <;>
+      simp only [KeyPart.elem,Part.elem] at h <;> cases h <;> rfl
+
+theorem matches_part_eq (t : ir.syntax.Ty) (p : ir.syntax.Part) :
+    plan.types.matches_part t p =
+      (do let e ← plan.types.part_elem p
+          ir.syntax.same_ty t (.Elem e)) := by
+  cases t with
+  | Elem e => cases e <;> cases p <;>
+      simp [plan.types.matches_part,plan.types.part_elem,Tt_clone_meas,
+        ir.syntax.same_ty,ir.syntax.same_elem]
+  | _ => cases p <;> simp [plan.types.matches_part,plan.types.part_elem,
+      Tt_clone_meas,ir.syntax.same_ty]
+
+theorem matches_key_eq (t : ir.syntax.Ty) (p : ir.syntax.KeyPart) :
+    plan.typing.forms.matches_key t p =
+      (do let e ← plan.types.key_part_elem p
+          ir.syntax.same_ty t (.Elem e)) := by
+  cases p <;> simp [plan.typing.forms.matches_key,plan.types.key_part_elem,matches_part_eq]
+
+theorem typ_keys_ok (N : TypesNeeds) (P : Program) (D : Nat)
     {ps : alloc.vec.Vec ir.syntax.KeyPart} {qs : List KeyPart}
     (hps : List.Forall₂ KeyPartRep ps.val qs) {kids : Slice ir.syntax.Ty} {k : Ty} {tl : List Ty}
     (hk : List.Forall₂ TyRep kids.val (k :: tl)) :
-    ∃ b, plan.typing.forms.Typer.keys_ok self rp (alloc.vec.Vec.deref ps) kids = .ok b ∧
+    ∃ b, plan.typing.forms.Typer.keys_ok (alloc.vec.Vec.deref ps) kids = .ok b ∧
       (b = true ↔ Typing.keysOk P D qs tl) := by
   unfold plan.typing.forms.Typer.keys_ok plan.typing.forms.Typer.keys_ok_loop
   obtain ⟨c, hc, hci⟩ := Lemma.Proofs.spec_imp_exists (typ_keys_count_ok (Slice.len kids)
@@ -59,11 +87,10 @@ theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D :
       let i2 ← 1#usize + i
       let t ← Slice.index_usize kids i2
       let kp ← Slice.index_usize (alloc.vec.Vec.deref ps) i
-      let e ← plan.types.key_part_elem kp
-      plan.typing.Typer.check self rp t (ir.syntax.Ty.Elem e))
+      plan.typing.forms.matches_key t kp)
     (fun j => ∃ K Q, (k :: tl)[1 + j]? = some K ∧ qs[j]? = some Q ∧
       Typing.check P D K (.elem Q.elem)) ?_
-    (fun ok1 i => plan.typing.forms.Typer.keys_ok_loop.body self rp (alloc.vec.Vec.deref ps)
+    (fun ok1 i => plan.typing.forms.Typer.keys_ok_loop.body (alloc.vec.Vec.deref ps)
       kids ok1 i) (by typ_body plan.typing.forms.Typer.keys_ok_loop.body) 0#usize (by simp)
   · obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists hl
     refine ⟨b, hb, ?_⟩
@@ -98,12 +125,11 @@ theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D :
     rw [hkp']
     simp only [bind_ok]
     obtain ⟨e, he, her⟩ := N.keyPartElem _ _ hkq
-    rw [he]
+    rw [matches_key_eq,he]
     simp only [bind_ok]
-    refine spec_mono (PremSpec_of_decides (typ_check N self hI hD hkr (W := .elem Q.elem)
-      (w := .Elem e) her)) ?_
+    refine spec_mono (PremSpec_of_decides (N.sameTy t (.Elem e) K (.elem Q.elem) hkr her)) ?_
     intro b hb
-    rw [hb]
+    rw [hb, ← check_key_scalar P D K Q]
     have hi2v : i2.val = 1 + i.val := by omega
     constructor
     · intro h
@@ -114,57 +140,37 @@ theorem typ_keys_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D :
       rw [hQ] at hQ'; cases hQ'
       exact h
 
-/-- `lookup_type`. -/
+/-- The table operand is checked before copying its instance set. -/
 theorem typ_lookup_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
     {bs : List Ty} {x : Expr} {xs : List Expr} (hI : PlanInputs rp ra P A)
     (hD : NatRep self.definition D) {kids : Slice ir.syntax.Ty} {k : Ty} {tl : List Ty}
     (hk : List.Forall₂ TyRep kids.val (k :: tl)) :
-    ∃ o, plan.typing.forms.Typer.lookup_type self rp kids = .ok o ∧
-      OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.lookup x xs) (k :: tl)) := by
-  unfold plan.typing.forms.Typer.lookup_type
+    ∃ t, Slice.index_usize kids 0#usize = ok t ∧
+    ∃ b, plan.typing.forms.Typer.lookup_keys t kids = ok b ∧
+    ∃ base, directBase self rp t () = ok (.Ok base,()) ∧
+      OptRep TyRep (if b then base.map ir.syntax.Ty.Elem else none)
+        (Typing.comb P ⟨D, bs⟩ (.lookup x xs) (k :: tl)) := by
   obtain ⟨t, K, ht, hK, hkr⟩ := typ_kid hk 0#usize (by simp)
   have hKk : K = k := by simpa using hK.symm
   subst hKk
-  rw [ht]
-  simp only [bind_ok]
+  obtain ⟨base, call, rep⟩ := typ_list_base N self hI hD hkr
+  refine ⟨t,ht,?_⟩
   cases t with
   | Elem e =>
     obtain ⟨E, rfl, -⟩ := typ_tyRep_elem hkr
-    exact ⟨none, by simp, by simp [Typing.comb, OptRep]⟩
+    exact ⟨false,rfl,base,call,by simp [Typing.comb,OptRep]⟩
   | List e =>
     obtain ⟨E, rfl, -⟩ := typ_tyRep_list hkr
-    exact ⟨none, by simp, by simp [Typing.comb, OptRep]⟩
+    exact ⟨false,rfl,base,call,by simp [Typing.comb,OptRep]⟩
   | Keyed s ps =>
     obtain ⟨s', qs, rfl, hs, hps⟩ := typ_tyRep_keyed hkr
-    dsimp only
-    rw [typ_to_vec]
-    simp only [bind_ok]
-    obtain ⟨b1, hb1, hb1i⟩ := typ_keys_ok N self hI hD hps hk
-    rw [hb1]
-    simp only [bind_ok]
-    obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.Elem (.Inst s)) (T := .elem (.inst s')) hI hD hs
-    by_cases h1 : b1 = true
-    · simp only [h1, ↓reduceIte]
-      rw [hb2]
-      simp only [bind_ok]
-      by_cases h2 : b2 = true
-      · simp only [h2, ↓reduceIte]
-        refine ⟨some (.Elem (.Inst s)), rfl, ?_⟩
-        simp only [Typing.comb]
-        split_ifs with hh
-        · exact hs
-        · exact absurd ⟨hb1i.mp h1, hb2i.mp h2⟩ hh
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte]
-        refine ⟨none, rfl, ?_⟩
-        simp only [Typing.comb]
-        split_ifs with hh
-        · exact absurd (hb2i.mpr hh.2) h2
-        · trivial
-    · simp only [h1, Bool.false_eq_true, ↓reduceIte]
-      refine ⟨none, rfl, ?_⟩
-      simp only [Typing.comb]
-      split_ifs with hh
-      · exact absurd (hb1i.mpr hh.1) h1
-      · trivial
+    obtain ⟨b, hb, hi⟩ := typ_keys_ok N P D hps hk
+    refine ⟨b,hb,base,call,?_⟩
+    change OptRep ElemRep base (if Ty.WF P D (.elem (.inst s')) then some (.inst s') else none) at rep
+    by_cases check : b = true
+    · simp [check,Typing.comb,hi.mp check]
+      split at rep <;> rename_i wf <;> cases base <;> simp_all [OptRep,TyRep]
+    · have failed := mt hi.mpr check
+      simp [check,Typing.comb,failed,OptRep]
 
 end Lemma.Link

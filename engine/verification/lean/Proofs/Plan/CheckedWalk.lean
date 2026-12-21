@@ -29,12 +29,17 @@ private theorem walk_unfold (inst : RootBuffer M) (rp : ir.program.Program)
   cases action <;> rfl
 
 theorem checked_visits {state : M} {prior : List Event} {T : List (Expr × Bool × Ann)}
-    (root : Nat) (output : WritesAt g.output host m live stride)
-    (storage : WritesAt (g.stack root) host m live stride)
+    (root : Nat)
     (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
     (hin : WalkInputs rp ra P A) (has : ∀ it ∈ T, P.HasExpr it.1)
     (small : T.length ≤ Usize.max) (room : T.length * stride.val < 2 ^ (m.bits - 1))
     (out stack : alloc.vec.Vec Occurrence) (top : Usize) (v : alloc.vec.Vec Occurrence)
+    (O Lr : Occurrences)
+    (hO : List.Forall₂ (OccurrenceRep rp ra) out.val O)
+    (hS : List.Forall₂ (OccurrenceRep rp ra) (stack.val.take top.val) Lr)
+    (hT : T = O ++ Lr.reverse.flatMap occOf)
+    (physical : g.observedVisits (WritesAt host m live stride rp ra) stride.val root prior O Lr
+      out.val.length top.val stack.val.length (T.drop out.val.length))
     (trace : Lemma.Machine.History (occBody rp ra) (fun q _ => OccPending rp ra T q)
       (out,(),stack,top) (.Ok (),v,())) :
     let history := prior ++ g.visits stride.val root out.val.length top.val stack.val.length
@@ -49,8 +54,8 @@ theorem checked_visits {state : M} {prior : List Event} {T : List (Expr × Bool 
     cases trace with
     | stop _ cost => exact cost
     | more _ cost _ => exact cost
-  obtain ⟨O,Lr,hO,hS,hT,htl,hsl⟩ := pending
-  dsimp only at hO hS hT htl hsl
+  obtain ⟨_,_,_,_,_,htl,hsl⟩ := pending
+  dsimp only at htl hsl
   have hOl := hO.length_eq
   have len := hS.length_eq
   rw [List.length_take] at len
@@ -102,14 +107,15 @@ theorem checked_visits {state : M} {prior : List Event} {T : List (Expr × Bool 
     have countEq : (Expr.children b' a' e').length = kv.val.length := by
       simp [hkl,kidsOf]
     have topEq : top.val - 1 = top1.val := by scalar_tac
+    rw [drop,WalkGrowth.observedVisits,countEq,topEq,List.dropLast_concat] at physical
     rw [drop,WalkGrowth.visits,countEq,topEq,← List.append_assoc,← List.append_assoc]
     simp only [walk_stack_loop.body,active,↓reduceIte,sub,vec_index_ok hs2,bind_ok]
-    obtain ⟨s,write⟩ := checked_write (value := stack.val[top1.val]) (output here passed out)
+    obtain ⟨s,write⟩ := checked_write (value := stack.val[top1.val]) (physical.1 here passed out rfl hO)
       here passed width (by omega) (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) room)
     rcases write with ⟨out1,ordinary,written,alive,success⟩ | ⟨refused,failure⟩
     · simp only [written,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
         vec_index_ok lookup,push_children,cnt]
-      obtain ⟨w,wd,len1⟩ := direct_write out stack.val[top1.val] (by omega)
+      obtain ⟨w,wd,len1⟩ := direct_write false out stack.val[top1.val] (by omega)
       rw [ordinary,ok.injEq,Prod.mk.injEq,Prod.mk.injEq] at wd
       have eq := wd.2.2
       subst w
@@ -125,16 +131,23 @@ theorem checked_visits {state : M} {prior : List Event} {T : List (Expr × Bool 
             ordinary,uncurry,core.result.Result.Insts.CoreOpsTry.branch,vec_index_ok lookup,push_children,cnt,kids,
             ok.injEq,ControlFlow.cont.injEq] at call
           rwa [← call] at path
-      obtain ⟨next,children⟩ := checked_children storage width alive success stack top1 count view
-        hlt1.le (by omega) (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) room) stack1 top2 kids
+      obtain ⟨next,children⟩ := checked_children (g := g.stack root) width alive success stack top1 count view
+        hlt1.le (by omega) (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) room)
+        (items := Lr0 ++ (kidsOf b' a' e').reverse)
+        (by rw [List.take_of_length_le limit]; exact List.rel_append hS0 (List.rel_reverse hkrel))
+        (by rw [min_eq_right limit]; exact physical.2.1) stack1 top2 kids
       rw [min_eq_right limit] at children
       rcases children with ⟨checked,funded,complete⟩ | ⟨old,bytes,err,fail⟩
       · simp only [checked,bind_ok,uncurry]
         have nextLength : out1.val.length = out.val.length + 1 := by simp [len1]
-        have stopped := checked_visits root output storage width funded complete hin has small room
-          out1 stack1 top2 v nextTrace
         have nextDrop : T.drop out1.val.length = tail := by
           rw [nextLength,← List.drop_drop,drop,List.drop_one,List.tail_cons]
+        have stopped := checked_visits root width funded complete hin has small room
+          out1 stack1 top2 v (O ++ [(e',b',a')]) (Lr0 ++ (kidsOf b' a' e').reverse)
+          (by rw [len1]; exact List.rel_append hO (.cons ⟨hE,hb,hX⟩ .nil))
+          (by rw [h3]; exact List.rel_append hS0 (List.rel_reverse hkrel))
+          (by rw [split,List.reverse_append,List.reverse_reverse,List.append_assoc]; rfl)
+          (by rw [nextDrop,nextLength,h2,h4]; exact physical.2.2) nextTrace
         rw [nextLength] at nextDrop
         simpa only [nextDrop,nextLength,h2,h4] using stopped
       · refine ⟨next,.inr ⟨out1,bytes,?_,?_⟩⟩
@@ -167,12 +180,14 @@ termination_by T.length - out.val.length
 decreasing_by omega
 
 theorem checked_walk {state : M} {prior : List Event} {expr : Usize} {a e x}
-    (root : Nat) (output : WritesAt g.output host m live stride)
-    (storage : WritesAt (g.stack root) host m live stride)
+    (root : Nat)
     (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
     (hin : WalkInputs rp ra P A) (hHE : P.HasExpr e)
     (hE : ExprRep rp.exprs.nodes.val expr.val e) (hX : AnnRefRep ra a x)
     (out : alloc.vec.Vec Occurrence) (O : List (Expr × Bool × Ann))
+    (start : WritesAt host m live stride rp ra true (g.stack root) prior 0 [])
+    (physical : g.observedVisits (WritesAt host m live stride rp ra) stride.val root
+      (prior ++ (g.stack root).push stride.val 0) O [(e,false,x)] O.length 1 1 (Expr.occ x e))
     (prefixRep : List.Forall₂ (OccurrenceRep rp ra) out.val O)
     (prefixHas : ∀ it ∈ O, P.HasExpr it.1)
     (small : (O ++ Expr.occ x e).length ≤ Usize.max)
@@ -198,7 +213,7 @@ theorem checked_walk {state : M} {prior : List Event} {expr : Usize} {a e x}
   have one : empty.val.length + 1 = 1 := rfl
   have fits := lt_of_le_of_lt (Nat.mul_le_mul_right stride.val full) room
   have available : empty.val.length < Usize.max := by omega
-  obtain ⟨s,result⟩ := checked_write (value := first) (storage here passed empty) here passed width
+  obtain ⟨s,result⟩ := checked_write (value := first) (start here passed empty rfl .nil) here passed width
     available (by rw [one];exact fits)
   unfold walk
   rcases result with ⟨w,direct,call,alive,success⟩ | ⟨call,failure⟩
@@ -207,19 +222,23 @@ theorem checked_walk {state : M} {prior : List Event} {expr : Usize} {a e x}
         ok.injEq,Prod.mk.injEq] at direct
       exact direct.2.2.symm
     subst w
-    have length : stack.val.length = 1 := by
+    have stackVal : stack.val = [first] := by
       obtain ⟨u,push,len⟩ := spec_imp_exists (alloc.vec.Vec.push_spec empty first available)
       change empty.push first = ok stack at init
       rw [init,ok.injEq] at push
       subst u
-      rw [len,List.length_append,emptyLength]
-      rfl
+      exact len
+    have length : stack.val.length = 1 := by rw [stackVal]; rfl
     have has : ∀ it ∈ O ++ Expr.occ x e, P.HasExpr it.1 := by
       intro it hit
       exact (List.mem_append.mp hit).elim (prefixHas it)
         (fun h => hasExpr_of_sub hHE (occ_sub x e it h))
-    have visits := checked_visits root output storage width alive success hin has small room
-      out stack 1#usize v path
+    have visits := checked_visits (g := g) root width alive success hin has small room
+      out stack 1#usize v O [(e,false,x)] prefixRep
+      (by rw [stackVal]; exact .cons ⟨hE,rfl,hX⟩ .nil)
+      (by simp [Expr.occ,occOf,occB])
+      (by simpa only [emptyLength,prefixRep.length_eq,List.drop_left,length,
+        show (1#usize).val = 1 by rfl] using physical) path
     dsimp only [empty,first] at call
     simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,walk_stack]
     simpa only [show (1#usize).val = 1 by rfl,emptyLength,prefixRep.length_eq,List.drop_left,length] using visits

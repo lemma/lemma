@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.InferenceReady
+public import Proofs.Reasons.InferenceCalls
 public import Proofs.Plan.RankingApply
 public import Proofs.Plan.TypesElems
 public import Proofs.Plan.TypesClone
@@ -67,8 +69,10 @@ theorem rk_forall₂_nat {l : List Usize} {m : List Nat} (h : List.Forall₂ Nat
 
 /-- The keys of a definition have a member of a rank below `rank`. -/
 theorem rk_keys_below {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hP : ProgramRep rp P) (hAll : AnnRepAll ra A) (d rank : Usize) :
-    plan.ranking.keys_below rp ra d rank ⦃ r =>
+    {A : Annotations} (hP : ProgramRep rp P) (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (d rank : Usize) :
+    plan.ranking.keys_below roots rp ra d rank ⦃ r =>
       r = true ↔ ∀ D, P.definitions[d.val]? = some D → ∀ k ∈ D.key,
         (A.member d.val k).rank < rank.val ⦄ := by
   unfold plan.ranking.keys_below
@@ -89,7 +93,7 @@ theorem rk_keys_below {rp : ir.program.Program} {ra : ir.annotations.Annotations
     set D' := rp.definitions.val[d.val]'hlt with hD'
     unfold plan.ranking.keys_below_loop
     have h := scopeA_all_loop (n := D'.key.val.length)
-      (plan.ranking.keys_below_loop.body rp.definitions ra d rank)
+      (plan.ranking.keys_below_loop.body roots rp.definitions ra d rank)
       (P := fun j => ∀ key, D'.key.val[j]? = some key → (A.member d.val key.val).rank < rank.val)
       ?_ ?_ 0#usize (by simp)
     · refine spec_mono h ?_
@@ -118,7 +122,7 @@ theorem rk_keys_below {rp : ir.program.Program} {ra : ir.annotations.Annotations
       obtain ⟨key, hkey⟩ : ∃ key, D'.key.val[k.val]? = some key := ⟨_, List.getElem?_eq_getElem hk⟩
       rw [alloc.vec.Vec.index_slice_index, vec_idx k hkey]
       simp only [bind_ok]
-      have hm := rk_member_ann hAll d key
+      have hm := rk_root_annotation hAll hRoots d key
       step with hm as ⟨ar, har⟩
       obtain ⟨i1, hi1, hi1v⟩ := har.rank
       rw [hi1]
@@ -147,13 +151,15 @@ theorem rk_keys_below {rp : ir.program.Program} {ra : ir.annotations.Annotations
       simp [this]
 
 theorem rk_key_ranks_ok {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hP : ProgramRep rp P) (hAll : AnnRepAll ra A) (s : Slice Usize)
+    {A : Annotations} (hP : ProgramRep rp P) (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (s : Slice Usize)
     (rank : Usize) :
-    plan.ranking.key_ranks_ok rp ra s rank ⦃ r =>
+    plan.ranking.key_ranks_ok roots rp ra s rank ⦃ r =>
       r = true ↔ ∀ y ∈ s.val, ∀ D, P.definitions[y.val]? = some D → ∀ k ∈ D.key,
         (A.member y.val k).rank < rank.val ⦄ := by
   unfold plan.ranking.key_ranks_ok plan.ranking.key_ranks_ok_loop
-  have h := scopeA_all_loop (n := s.val.length) (plan.ranking.key_ranks_ok_loop.body rp ra s rank)
+  have h := scopeA_all_loop (n := s.val.length) (plan.ranking.key_ranks_ok_loop.body roots rp ra s rank)
     (P := fun j => ∀ y, s.val[j]? = some y → ∀ D, P.definitions[y.val]? = some D → ∀ k ∈ D.key,
         (A.member y.val k).rank < rank.val) ?_ ?_ 0#usize (by simp)
   · refine spec_mono h ?_
@@ -172,7 +178,7 @@ theorem rk_key_ranks_ok {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     obtain ⟨y, hy⟩ : ∃ y, s.val[i.val]? = some y := ⟨_, List.getElem?_eq_getElem hi⟩
     rw [slice_at i hy]
     simp only [bind_ok]
-    have hk := rk_keys_below hP hAll y rank
+    have hk := rk_keys_below hP hAll hRoots y rank
     step with hk as ⟨b, hb⟩
     cases b with
     | false =>
@@ -192,94 +198,122 @@ theorem rk_key_ranks_ok {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     have : ¬ i < Slice.len s := by simp [Slice.len, UScalar.lt_equiv, hi]
     simp [this]
 
+open SC.DiscoveryWriter
+
 theorem rk_project_ranks_ok (hTy : Decide.typedAs) {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     {Γ : Scope} (item : plan.ranking.Item) (env : RkEnv rp ra P A item.scope Γ)
-    (hAll : AnnRepAll ra A) (x : Ann) (hx : AnnRefRep ra item.ann x) (e : Expr)
+    (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (x : Ann) (hx : AnnRefRep ra item.ann x) (e : Expr)
     (target : Usize × Usize) (hte : ExprRep rp.exprs.nodes.val target.1.val e)
     (s : Slice Usize) (S : Finset Nat) (hS : ∀ d, d ∈ S ↔ ∃ y ∈ s.val, y.val = d)
     (hlt : ∀ y ∈ s.val, y.val < nodeLimit) (hfe : ∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit)
     (hbn : Γ.binders.length < nodeLimit) :
-    plan.ranking.project_ranks_ok rp ra item target s ⦃ r =>
-      r = true ↔ ∀ d ∈ S, (A.member d target.2.val).rank < x.rank ∨
-        (Typed P Γ e (.elem (.row d)) ∧ (A.member d target.2.val).rank ≤ x.rank) ⦄ := by
-  unfold plan.ranking.project_ranks_ok
-  obtain ⟨ri, hri, hriv⟩ := hx.rank
-  rw [hri]
-  simp only [bind_ok]
-  unfold plan.ranking.project_ranks_ok_loop
-  have h := scopeA_all_loop (n := s.val.length)
-    (plan.ranking.project_ranks_ok_loop.body rp ra item.scope target s ri)
-    (P := fun j => ∀ y, s.val[j]? = some y → (A.member y.val target.2.val).rank < x.rank ∨
-        (Typed P Γ e (.elem (.row y.val)) ∧ (A.member y.val target.2.val).rank ≤ x.rank))
-    ?_ ?_ 0#usize (by simp)
-  · refine spec_mono h ?_
-    intro r hr
-    rw [hr]
+    Classifies (fun inst state =>
+      plan.ranking.project_ranks_ok inst state (members,roots) rp ra item target s)
+      (∀ d ∈ S, (A.member d target.2.val).rank < x.rank ∨
+        (Typed P Γ e (.elem (.row d)) ∧ (A.member d target.2.val).rank ≤ x.rank)) := by
+  obtain ⟨t1,t2⟩ := target
+  obtain ⟨ri,hri,hriv⟩ := hx.rank
+  simp only [plan.ranking.project_ranks_ok,hri,bind_ok]
+  let accepts := fun d => (A.member d t2.val).rank < x.rank ∨
+    (Typed P Γ e (.elem (.row d)) ∧ (A.member d t2.val).rank ≤ x.rank)
+  have same : (∀ d ∈ S, accepts d) ↔ ∀ y ∈ s.val, accepts y.val := by
     constructor
-    · intro hall d hd
-      obtain ⟨y, hy, rfl⟩ := (hS d).mp hd
-      obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hy
-      exact hall j (by simp) hj _ (by simp [hj])
-    · intro hall j _ hj y hy
-      exact hall y.val ((hS _).mpr ⟨y, List.mem_of_getElem? hy, rfl⟩)
-  · intro i hi
-    unfold plan.ranking.project_ranks_ok_loop.body
-    have hlt' : i < Slice.len s := by simpa [Slice.len, UScalar.lt_equiv] using hi
-    simp only [hlt', ite_true]
-    obtain ⟨y, hy⟩ : ∃ y, s.val[i.val]? = some y := ⟨_, List.getElem?_eq_getElem hi⟩
-    rw [slice_at i hy]
-    simp only [bind_ok]
-    obtain ⟨t1, t2⟩ := target
-    simp only
-    have hm := rk_member_ann hAll y t2
-    step with hm as ⟨ar, har⟩
-    obtain ⟨rk, hrk, hrkv⟩ := har.rank
-    rw [hrk]
-    simp only [bind_ok]
-    have hyl := hlt y (List.mem_of_getElem? hy)
-    have hrow : ∃ b, plan.typing.typed_as rp item.scope t1 (ir.syntax.Ty.Elem (ir.syntax.Elem.Row y)) = ok b ∧
-        (b = true ↔ Typed P Γ e (.elem (.row y.val))) :=
-      hTy rp ra P A item.scope t1 (ir.syntax.Ty.Elem (ir.syntax.Elem.Row y)) Γ e (.elem (.row y.val))
-        env.inp env.scopeWF env.rep hte ⟨rfl, hyl⟩ hfe hbn
-    obtain ⟨b, hb, hbiff⟩ := hrow
-    have hle : (rk ≤ ri) ↔ rk.val ≤ ri.val := by scalar_tac
-    have hltt : (rk < ri) ↔ rk.val < ri.val := by scalar_tac
-    by_cases h1 : rk ≤ ri
-    · simp only [h1, ↓reduceIte, hb, bind_ok]
-      by_cases h2 : rk < ri
-      · simp only [h2, ↓reduceIte]
-        have : i.val + 1 ≤ Usize.max := by have := s.property; omega
-        step as ⟨i5, hi5⟩
-        refine ⟨hi5, fun y' hy' => ?_⟩
-        rw [hy] at hy'; obtain rfl := Option.some.inj hy'
-        left; rw [← hrkv, ← hriv]; exact hltt.mp h2
-      · simp only [h2, ↓reduceIte]
-        cases b with
-        | true =>
-          simp only [↓reduceIte]
-          have : i.val + 1 ≤ Usize.max := by have := s.property; omega
-          step as ⟨i5, hi5⟩
-          refine ⟨hi5, fun y' hy' => ?_⟩
-          rw [hy] at hy'; obtain rfl := Option.some.inj hy'
-          right
-          exact ⟨hbiff.mp rfl, by rw [← hrkv, ← hriv]; exact hle.mp h1⟩
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-          refine ⟨trivial, fun h => ?_⟩
-          rcases h y hy with h3 | ⟨h3, -⟩
-          · rw [← hrkv, ← hriv] at h3; exact h2 (hltt.mpr h3)
-          · exact absurd (hbiff.mpr h3) (by simp)
-    · simp only [h1, ↓reduceIte, bind_ok]
-      have h2 : ¬ rk < ri := fun h => h1 (by have := hltt.mp h; exact hle.mpr (by omega))
-      simp only [h2, ↓reduceIte, Bool.false_eq_true, spec_ok]
-      refine ⟨trivial, fun h => ?_⟩
-      rcases h y hy with h3 | ⟨-, h3⟩
-      · rw [← hrkv, ← hriv] at h3; exact h2 (hltt.mpr h3)
-      · rw [← hrkv, ← hriv] at h3; exact h1 (hle.mpr h3)
-  · intro i hi
-    unfold plan.ranking.project_ranks_ok_loop.body
-    have : ¬ i < Slice.len s := by simp [Slice.len, UScalar.lt_equiv, hi]
-    simp [this]
+    · exact fun h y hy => h y.val ((hS _).mpr ⟨y,hy,rfl⟩)
+    · intro h d hd
+      obtain ⟨y,hy,rfl⟩ := (hS d).mp hd
+      exact h y hy
+  rw [same]
+  suffices ∀ i : Usize, Classifies (fun inst state =>
+      plan.ranking.project_ranks_ok_loop inst state rp ra item.scope (t1,t2) s members roots ri i)
+      (∀ y ∈ s.val.drop i.val, accepts y.val) by simpa using this 0#usize
+  intro i
+  induction i using WellFounded.induction (measure (fun i : Usize => s.val.length - i.val)).wf with
+  | h i ih =>
+    by_cases hi : i.val < s.val.length
+    · have active := (slice_len_lt s i).mpr hi
+      let y := s.val[i.val]
+      have hy : s.val[i.val]? = some y := List.getElem?_eq_getElem hi
+      obtain ⟨ar,root,har⟩ := spec_imp_exists (rk_root_annotation hAll hRoots y t2)
+      obtain ⟨rk,hrk,hrkv⟩ := har.rank
+      rw [List.drop_eq_getElem_cons hi,List.forall_mem_cons]
+      obtain ⟨j,inc,eq⟩ := spec_imp_exists (Usize.add_spec (x := i) (y := 1#usize)
+        (by have := s.property; scalar_tac))
+      have succ : j.val = i.val + 1 := by rw [eq]; simp
+      obtain ⟨rest,tail,result⟩ := ih j (by change s.val.length - j.val < s.val.length - i.val; omega)
+      rw [← succ]
+      by_cases over : rk > ri
+      · have tooHigh : x.rank < (A.member y.val t2.val).rank := by
+          rw [← hrkv,← hriv]; exact (UScalar.lt_equiv _ _).mp over
+        refine ⟨false,Checks.constant _ ?_,?_⟩
+        · intro M inst state
+          unfold plan.ranking.project_ranks_ok_loop
+          rw [loop.eq_def]
+          simp only [plan.ranking.project_ranks_ok_loop.body,uncurry,active,ite_true,slice_at i hy,root,hrk,bind_ok,over]
+        · change false = true ↔ accepts y.val ∧ _
+          simp [accepts,not_lt.mpr tooHigh.le,not_le.mpr tooHigh]
+      by_cases equal : rk = ri
+      · have ranks : (A.member y.val t2.val).rank = x.rank := by rw [← hrkv,equal,hriv]
+        have typed : accepts y.val ↔ Typed P Γ e (.elem (.row y.val)) := by simp [accepts,ranks]
+        obtain ⟨b,hb,hbi⟩ := hTy rp ra P A (some members) (by intro t ht; cases ht; exact hMembers)
+          item.scope t1 (ir.syntax.Ty.Elem (ir.syntax.Elem.Row y)) Γ e (.elem (.row y.val))
+          env.inp env.scopeWF env.rep hte ⟨rfl,hlt y (List.mem_of_getElem? hy)⟩ hfe hbn
+        obtain ⟨o,call,writes,_⟩ := tm_least_type_checked tyDec_tmNeeds env.inp
+          (index := some members) (by intro t ht; cases ht; exact hMembers)
+          item.scope t1 env.scopeWF env.rep hte hfe hbn
+        unfold plan.typing.typed_with at hb
+        rw [call,bind_ok] at hb
+        change plan.typing.least_in (some members) rp item.scope none t1 = ok o at call
+        have check := Checks.infer call writes
+        change Classifies _ (accepts y.val ∧ _)
+        rw [typed,← hbi,← result]
+        refine ⟨b && rest,check.thenCall (second := fun inst state =>
+            if b then plan.ranking.project_ranks_ok_loop inst state rp ra item.scope (t1,t2) s members roots ri j
+            else ok (.Ok false,state)) ?_ ?_ ?_,by simp⟩
+        · cases b
+          · exact Checks.pure _
+          · exact tail
+        · intro M inst state mid h
+          unfold plan.ranking.project_ranks_ok_loop
+          rw [loop.eq_def]
+          simp only [plan.ranking.project_ranks_ok_loop.body,active,ite_true,slice_at i hy,root,hrk,bind_ok,
+            lt_irrefl,ite_false,equal,h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+          cases o with
+          | none =>
+            simp only [ok.injEq] at hb
+            subst b
+            simp
+          | some t =>
+            simp only at hb
+            cases b <;> simp [hb,inc,uncurry]
+        · intro M inst state reason mid h
+          unfold plan.ranking.project_ranks_ok_loop
+          rw [loop.eq_def]
+          simp only [plan.ranking.project_ranks_ok_loop.body,active,ite_true,slice_at i hy,root,hrk,bind_ok,
+            lt_irrefl,ite_false,equal,h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+          simp
+      · have lower : accepts y.val := by
+          left
+          rw [← hrkv,← hriv]
+          scalar_tac
+        have skip : ∀ {M : Type} (inst : plan.reports.ReportBuffer M) (state : M),
+            plan.ranking.project_ranks_ok_loop inst state rp ra item.scope (t1,t2) s members roots ri i =
+            plan.ranking.project_ranks_ok_loop inst state rp ra item.scope (t1,t2) s members roots ri j := by
+          intro M inst state
+          unfold plan.ranking.project_ranks_ok_loop
+          rw [loop.eq_def]
+          simp only [plan.ranking.project_ranks_ok_loop.body,uncurry,active,ite_true,slice_at i hy,root,hrk,bind_ok,
+            over,ite_false,equal,inc]
+        simp only [skip]
+        exact ⟨rest,tail,by change rest = true ↔ accepts y.val ∧ _; simpa only [lower,true_and] using result⟩
+    · refine ⟨true,Checks.constant _ ?_,by simp [List.drop_of_length_le (Nat.le_of_not_gt hi)]⟩
+      intro M inst state
+      unfold plan.ranking.project_ranks_ok_loop
+      rw [loop.eq_def]
+      simp only [plan.ranking.project_ranks_ok_loop.body,mt (slice_len_lt s i).mp hi,ite_false,bind_ok]
 
 end Lemma.Link

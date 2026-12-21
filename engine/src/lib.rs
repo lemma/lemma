@@ -7,6 +7,9 @@
 //! Each feature includes the layers below it. Set `default-features = false` and enable
 //! `runtime` to deploy without a parser, or `core` to use no external dependencies.
 
+#[cfg(feature = "core")]
+mod allocation;
+
 // The extraction harness uses this same module tree as its crate root.
 #[cfg(feature = "core")]
 #[path = "core/lib.rs"]
@@ -17,6 +20,7 @@ pub(crate) use verified::{eval, ir, math, plan, primitives};
 /// Program construction, planning, arithmetic, evaluation and dependency queries.
 #[cfg(feature = "core")]
 pub mod core {
+    pub use crate::allocation::allocator;
     pub use crate::verified::{eval, ir::*, math, plan, primitives};
 }
 

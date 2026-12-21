@@ -1,5 +1,6 @@
 module
 public import Proofs.Table.AppsOrder
+public import Proofs.Plan.SearchReplay
 
 /-! A step of a walk of the search for the applications (`ApplicationSearch::walk`), on a node that
 is not marked yet: after it is marked, its name is inserted when it is an application, and its
@@ -100,6 +101,10 @@ theorem count_le (seen : List Usize) (st : Nat) :
   have := stampW_le seen st (fun _ => 1)
   rwa [sum_one] at this
 
+/-- The stack and both application vectors fit within the annotation count. -/
+def WalkFits (nodes : List ir.program.Node) (R : List (Option Usize × Usize)) (base : Nat) : Prop :=
+  reachedParts nodes R < Lemma.Ir.nodeLimit ∧ base + reachedCount nodes R < Lemma.Ir.nodeLimit
+
 /-- The step of a walk on the node `id`, popped from the stack and not marked. -/
 theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize × Usize)}
     {owner : Option Usize} {ρ : Usize} (du stamp : Usize) (hdu : du.val = d)
@@ -116,35 +121,17 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     (hit : stackItems st = stackItems st1 ++ [id])
     (htop : st1.top.val + 1 = st.top.val)
     (hnode : rp.exprs.nodes.val[id.val]? = some node)
-    (hun : ¬ Stamped seen.val (d + 1) id.val) :
-    (do
-      let (v2, named) ←
-        (ok (alloc.vec.Vec.set seen id stamp, appName node) :
-          Result (alloc.vec.Vec Usize × Option Usize))
-      let parts ← eval.context.parts_outside_bodies node
-      let (kt1, v3) ←
-        match named with
-        | none => ok (kt, v)
-        | some «name» =>
-          do
-          let i1 := alloc.vec.Vec.len v
-          let (b1, kt2) ← eval.table.KeyTable.insert kt (du, «name», 0#usize) i1
-          let v4 ←
-            if b1
-            then alloc.vec.Vec.push v ({ owner, expr := id } : eval.context.Application)
-            else ok v
-          ok (kt2, v4)
-      let i1 := alloc.vec.Vec.len parts
-      let is2 ← eval.context.ApplicationSearch.walk_loop0_loop0 st1 parts i1
-      ok (cont (kt1, v3, v2, is2)) :
-      Result (ControlFlow (eval.table.KeyTable × alloc.vec.Vec eval.context.Application ×
-        alloc.vec.Vec Usize × eval.stacks.IdStack) (eval.table.KeyTable ×
-        alloc.vec.Vec eval.context.Application × alloc.vec.Vec Usize × eval.stacks.IdStack)))
-      ⦃ r => match r with
-        | done _ => False
-        | cont q => WInv rp d R k ρ.val base q.1 q.2.1.val q.2.2.1.val q.2.2.2 ∧
-            wMeasure rp d q.2.2.1.val q.2.2.2.top.val < wMeasure rp d seen.val st.top.val ⦄ := by
-  dsimp only
+    (hun : ¬ Stamped seen.val (d + 1) id.val)
+    (s : Slice ir.program.Node) (hs : s.val = rp.exprs.nodes.val) :
+    eval.context.ApplicationSearch.visit directSearch
+      ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩ s du owner id () ⦃ r =>
+        r.1 = .Ok () ∧
+        PlanRoom.SearchReplay (WalkFits rp.exprs.nodes.val R base) r.2.1
+          (fun host state => eval.context.ApplicationSearch.visit
+            (eval.context.SearchBuffer.Blanket host)
+            ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩ s du owner id state) ∧ WInv rp d R k ρ.val base r.2.1.table r.2.1.applications.val
+          r.2.1.seen.val r.2.1.stack ∧
+        wMeasure rp d r.2.1.seen.val r.2.1.stack.top.val < wMeasure rp d seen.val st.top.val ⦄ := by
   obtain ⟨hT, hcnt, hW, hok, htopW, V0, V, hVs, hV0, hrun⟩ := hI
   rw [hit, List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
     List.singleton_append] at hrun
@@ -180,12 +167,11 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
   have hC := stampW_le_count (by simp [hN]) hrS
   have hPW := stampW_le_parts (by simp [hN]) hrS
   -- the parts
-  obtain ⟨parts, hp, hpv⟩ := spec_imp_exists (parts_outside_bodies_spec node (by omega))
-  rw [hp, bind_ok]
+  obtain ⟨parts, hp, hpv⟩ := outside_view node (by omega)
   have hpl : parts.val.length = (partsOutside node).length := by
     have := congrArg List.length hpv; simpa [ids] using this
   have htop1 : st1.top.val + parts.val.length ≤ Usize.max := by omega
-  have hpush := push_parts_spec st1 parts (alloc.vec.Vec.len parts) hok1 (by simp) (by simpa using htop1)
+  have hpush := push_parts_spec node st1 parts (alloc.vec.Vec.len parts) hpv hok1 (by simp) (by simpa using htop1)
   -- the table
   have hmatch : (match appName node with
         | none => ok (kt, v)
@@ -234,8 +220,51 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, spec_ok]
         exact ⟨by simpa using hTi, hli⟩
-  step with hmatch as ⟨kt1, v3, hT1, hl1⟩
-  step with hpush as ⟨st2, hok2, hit2, htop2⟩
+  obtain ⟨⟨kt1,v3⟩,record,hT1,hl1⟩ := spec_imp_exists hmatch
+  obtain ⟨⟨_,st2,⟨⟩⟩,push,rfl,hok2,hit2,htop2⟩ := spec_imp_exists hpush
+  have visit : eval.context.ApplicationSearch.visit directSearch
+      ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩ s du owner id () =
+        ok (.Ok (),⟨kt1,v3,alloc.vec.Vec.set seen id stamp,st2⟩,()) := by
+    unfold eval.context.ApplicationSearch.visit
+    rw [slice_index_ok (v := s) (by rw [hs]; exact hnode),bind_ok]
+    have recordOk : ∀ label, appName node = some label →
+        eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record () kt v (du,label,0#usize) ⟨owner,id⟩ = ok (.Ok (),(),kt1,v3) := by
+      intro label named
+      rw [named] at record
+      obtain ⟨⟨added,t⟩,insert,rest⟩ := (bind_eq_ok ..).mp record
+      cases added <;> simp only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok] at rest
+      · obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective rest)
+        simp [
+          eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record,insert]
+      · obtain ⟨apps,write,endEq⟩ := (bind_eq_ok ..).mp rest
+        obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective endEq)
+        simp [
+          eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record,insert,write]
+    have noName : appName node = none → kt = kt1 ∧ v = v3 := by
+      intro absent
+      rw [absent] at record
+      exact Prod.mk.inj (ok_injective record)
+    cases node
+    case Apply d label args =>
+      simp only [bind_ok,hp,recordOk label rfl,uncurry,core.result.Result.Insts.CoreOpsTry.branch,push]
+    all_goals
+      obtain ⟨rfl,rfl⟩ := noName rfl
+      simp only [bind_ok,hp,push,uncurry]
+  rw [visit,spec_ok]
+  refine ⟨rfl,?_,?_⟩
+  · intro g word entry app
+    let current : eval.context.ApplicationSearch := ⟨kt,v,alloc.vec.Vec.set seen id stamp,st1⟩
+    refine ⟨.visit current du node,?_,?_⟩
+    · rintro ⟨partsFit,countFit⟩ width index application
+      apply PlanRoom.visit_layout g width index application _ _
+      · change st1.top.val + (partsOutside node).length ≤ _
+        omega
+      · change kt.entries.val.length + 1 < _
+        omega
+    · intro M host m live state prior physical obs here passed
+      exact PlanRoom.search_visit physical here passed (g := g) obs (by rw [hs]; exact hnode)
+        hT.2.1.symm hok1 (by omega) (by change st1.top.val + _ ≤ _; omega) visit
+  dsimp only at hT1 hl1 hok2 hit2 htop2 ⊢
   have hlenP : (alloc.vec.Vec.len parts).val = parts.val.length := alloc.vec.Vec.len_val _
   rw [hlenP, List.take_length] at hit2
   rw [hlenP] at htop2

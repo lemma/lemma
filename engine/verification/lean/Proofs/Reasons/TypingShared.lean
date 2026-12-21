@@ -16,9 +16,7 @@ open Classical
 /-- The shared data of the checks stand for the Lean data. -/
 structure TypingShared (rp : ir.program.Program) (ra : ir.annotations.Annotations) (P : Program)
     (A : Annotations) (sh : plan.Shared) : Prop where
-  occs : List.Forall₂
-    (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-      List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2)) sh.occs.val P.definitions.zipIdx
+  indexes : ReportIndexes rp ra P A sh
   facts : PremFactsOk rp ra P A sh.facts
 
 /-- `Shared::new` ends, and its result stands for the Lean data. -/
@@ -28,11 +26,11 @@ theorem typing_shared_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
     (hsh : plan.Shared.new rp ra = .ok sh) : TypingShared rp ra P A sh := by
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean Produce.applications_proof hin
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
-  obtain ⟨sh', hr, hFe, hocr⟩ := shared_occs rp ra P A hin
+  obtain ⟨sh', hr, hFe, indexes, -⟩ := shared_occs rp ra P A hin
     Produce.definitionOccurrences_proof F hF
   rw [hsh] at hr
   obtain rfl := Result.ok_injective hr
   subst hFe
-  exact ⟨occsRep_zipIdx hocr, hFO⟩
+  exact ⟨indexes, hFO⟩
 
 end Lemma.Link

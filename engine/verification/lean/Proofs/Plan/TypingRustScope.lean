@@ -69,7 +69,7 @@ theorem typ_binder_scope_loop (self : plan.typing.Typer) (k : Usize) (scope : Us
       rw [← this]; exact hr
   · exact ⟨by simp, by simpa using h⟩
 
-theorem typ_binder_spec (N : TypesNeeds) (self : plan.typing.Typer) (scope k : Usize)
+theorem typ_binder_spec (self : plan.typing.Typer) (scope k : Usize)
     (bs : List Ty) (h : ScopeIdRep self.scopes.val scope.val bs) :
     plan.typing.Typer.binder self scope k ⦃ r => OptRep TyRep r bs[k.val]? ⦄ := by
   unfold plan.typing.Typer.binder plan.typing.Typer.binder_scope
@@ -96,14 +96,12 @@ theorem typ_binder_spec (N : TypesNeeds) (self : plan.typing.Typer) (scope k : U
         rw [hsn]; exact List.getElem?_eq_getElem (by omega)
       rw [hi] at h3; exact Option.some.inj (h3.symm.trans hn)
     subst hsn'
-    obtain ⟨t, ht, htr⟩ := N.cloneTy _ _ hT
-    rw [ht]
-    simp only [bind_ok, spec_ok]
-    rw [hk]; exact htr
+    rw [hk]
+    exact hT
 
-theorem typ_binder (N : TypesNeeds) (self : plan.typing.Typer) (scope k : Usize) (bs : List Ty)
+theorem typ_binder (self : plan.typing.Typer) (scope k : Usize) (bs : List Ty)
     (h : ScopeIdRep self.scopes.val scope.val bs) :
     ∃ r, plan.typing.Typer.binder self scope k = .ok r ∧ OptRep TyRep r bs[k.val]? :=
-  Lemma.Proofs.spec_imp_exists (typ_binder_spec N self scope k bs h)
+  Lemma.Proofs.spec_imp_exists (typ_binder_spec self scope k bs h)
 
 end Lemma.Link

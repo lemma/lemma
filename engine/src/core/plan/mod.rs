@@ -11,29 +11,31 @@ pub mod measures;
 pub mod occurrences;
 pub mod premises;
 pub mod ranking;
-mod ranking_reasons;
+pub(crate) mod ranking_reasons;
 pub mod reasons;
 pub mod reports;
 pub mod room;
 pub mod scope;
-mod scope_reasons;
+pub(crate) mod scope_reasons;
 pub mod types;
 pub mod typing;
-mod typing_reasons;
+pub(crate) mod typing_reasons;
 
+use crate::eval::context::{declaration_count, index_declarations, index_members};
 use crate::eval::storage::{reserve, Stop, Storage};
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::Program;
-use crate::plan::measures::{find_member, measure_ok, shape_ok};
+use crate::plan::measures::{shape_ok, try_measure_ok};
 use crate::plan::occurrences::{
-    all_occurrences, application_count, applications_of, collect, occurrences, Application,
-    Occurrence,
+    all_occurrences, application_count, applications_of, collect, root_annotation, Application,
+    CheckedWalk, Direct,
 };
-use crate::plan::premises::{member_ok_with, program_root_ok, size_ok, Facts};
+use crate::plan::premises::{member_ok_with, program_root_ok, size_ok_with, Facts};
 use crate::plan::ranking::ranked;
 use crate::plan::reasons::{ranking_reasons, scope_reasons, typing_reasons};
-use crate::plan::reports::{Rejection, Report, Spot};
-use crate::plan::scope::{names_distinct, scope_ok};
+use crate::plan::reports::{Rejection, Report, ReportBuffer, Spot};
+use crate::plan::scope::scope_ok;
 
 /// An annotation (`Ann`): a node of the table, or the one that the evidence gives no tree for,
 /// which has rank and layer zero and no parts.
@@ -125,24 +127,33 @@ pub fn unit_rank(ann: &Annotations, d: usize, m: usize, u: usize) -> usize {
 /// What the checks of the spots share: the occurrences of every definition, and the facts of the
 /// applications and the request.
 struct Shared {
-    occs: Vec<Vec<Occurrence>>,
+    occs: Vec<CheckedWalk>,
     facts: Facts,
+    members: KeyTable,
+    roots: KeyTable,
 }
 
 impl Shared {
     fn new(program: &Program, annotations: &Annotations) -> Shared {
-        Self::from_occurrences(program, all_occurrences(program, annotations), Vec::new())
+        let occs = all_occurrences(program, annotations);
+        let members = index_declarations(program, KeyTable::sized(declaration_count(program)));
+        let roots = index_members(annotations, KeyTable::sized(annotations.members.len()));
+        Self::from_occurrences(program, occs, Vec::new(), members, roots)
     }
 
     fn from_occurrences(
         program: &Program,
-        occs: Vec<Vec<Occurrence>>,
+        occs: Vec<CheckedWalk>,
         storage: Vec<Application>,
+        members: KeyTable,
+        roots: KeyTable,
     ) -> Shared {
         let apps = applications_of(program, &occs, storage);
         Shared {
             occs,
             facts: Facts::from_applications(program, apps),
+            members,
+            roots,
         }
     }
 }
@@ -158,137 +169,162 @@ fn holds_program(program: &Program, shared: &Shared, kind: Rejection) -> bool {
 
 /// `Spot.Holds` of the expression of a member of a definition, for a kind. A label that the
 /// definition has no member for has nothing to fail.
-fn holds_member(
+fn holds_member<M: ReportBuffer>(
+    host: &mut M,
     program: &Program,
     annotations: &Annotations,
     shared: &Shared,
     d: usize,
     label: usize,
     kind: Rejection,
-) -> bool {
-    let mi = match find_member(&program.definitions[d], label) {
+) -> Result<bool, Stop> {
+    let mi = match shared.members.get((d, label, 0)) {
         Some(i) => i,
-        None => return true,
+        None => return Ok(true),
     };
     let expr = program.definitions[d].members[mi].expr;
-    let a = member_ann(annotations, d, label);
-    match kind {
+    let a = root_annotation(annotations, &shared.roots, d, label);
+    Ok(match kind {
         Rejection::Scope => {
-            let occs = occurrences(program, annotations, expr, a);
+            let occs = shared.occs[d].walk.at(mi);
             scope_ok(
+                host,
+                &shared.members,
                 program,
                 annotations,
                 &shared.facts.sealed,
-                d,
-                expr,
-                a,
-                &occs,
-            )
+                (d, expr),
+                occs,
+            )?
         }
-        Rejection::Ranking => ranked(program, annotations, d, expr, a),
-        Rejection::Typing => member_ok_with(program, annotations, &shared.facts, d, mi),
-    }
+        Rejection::Ranking => ranked(
+            host,
+            &shared.members,
+            &shared.roots,
+            program,
+            annotations,
+            (d, expr, a),
+        )?,
+        Rejection::Typing => member_ok_with(
+            Some(&shared.members),
+            program,
+            annotations,
+            &shared.facts,
+            d,
+            mi,
+        ),
+    })
 }
 
 /// `Spot.Holds` of the size of the unit `u` of the table of the measure `m` of the definition `d`,
 /// for a kind, at the row `r` of the table `t`.
-fn holds_row(
+fn holds_row<M: ReportBuffer>(
+    host: &mut M,
+    shared: &Shared,
     program: &Program,
     annotations: &Annotations,
-    sealed: &[bool],
     row: (usize, usize, usize, usize, usize),
     kind: Rejection,
-) -> bool {
+) -> Result<bool, Stop> {
     let (d, m, u, t, r) = row;
     let a = size_ann(annotations, d, m, u);
     let size = program.definitions[d].tables[t].rows[r].size;
-    match kind {
+    Ok(match kind {
         Rejection::Scope => {
-            let occs = occurrences(program, annotations, size, a);
-            scope_ok(program, annotations, sealed, d, size, a, &occs)
+            let occs = shared.occs[d].walk.row(&program.definitions[d], t, r);
+            scope_ok(
+                host,
+                &shared.members,
+                program,
+                annotations,
+                &shared.facts.sealed,
+                (d, size),
+                occs,
+            )?
         }
         Rejection::Ranking => {
-            ranked(program, annotations, d, size, a)
-                && ann_rank(annotations, a) < unit_rank(annotations, d, m, u)
+            ranked(
+                host,
+                &shared.members,
+                &shared.roots,
+                program,
+                annotations,
+                (d, size, a),
+            )? && ann_rank(annotations, a) < unit_rank(annotations, d, m, u)
         }
-        Rejection::Typing => size_ok(program, annotations, d, t, r),
-    }
+        Rejection::Typing => size_ok_with(Some(&shared.members), program, annotations, d, t, r),
+    })
 }
 
 /// The rows of the table `t` of the definition `d` that are of the measure `m` and the name `u`
 /// hold for a kind.
-fn holds_table(
+fn holds_table<M: ReportBuffer>(
+    host: &mut M,
+    shared: &Shared,
     program: &Program,
     annotations: &Annotations,
-    sealed: &[bool],
     spot: (usize, usize, usize, usize),
     kind: Rejection,
-) -> bool {
+) -> Result<bool, Stop> {
     let (d, m, u, t) = spot;
     if program.definitions[d].tables[t].measure != m {
-        return true;
+        return Ok(true);
     }
     let mut r = 0;
-    while r < program.definitions[d].tables[t].rows.len() {
-        if program.definitions[d].tables[t].rows[r].name == u
-            && !holds_row(program, annotations, sealed, (d, m, u, t, r), kind)
-        {
-            return false;
+    let mut valid = true;
+    while valid && r < program.definitions[d].tables[t].rows.len() {
+        if program.definitions[d].tables[t].rows[r].name == u {
+            valid = holds_row(host, shared, program, annotations, (d, m, u, t, r), kind)?;
         }
         r += 1;
     }
-    true
+    Ok(valid)
 }
 
 /// `Spot.Holds` of the size of the unit `u` of the table of the measure `m` of the definition `d`,
 /// for a kind: it holds for every row of every table of that measure with that name.
-fn holds_size(
+fn holds_size<M: ReportBuffer>(
+    host: &mut M,
     program: &Program,
     annotations: &Annotations,
     shared: &Shared,
     spot: (usize, usize, usize),
     kind: Rejection,
-) -> bool {
+) -> Result<bool, Stop> {
     let (d, m, u) = spot;
     let mut t = 0;
-    while t < program.definitions[d].tables.len() {
-        if !holds_table(
-            program,
-            annotations,
-            &shared.facts.sealed,
-            (d, m, u, t),
-            kind,
-        ) {
-            return false;
-        }
+    let mut valid = true;
+    while valid && t < program.definitions[d].tables.len() {
+        valid = holds_table(host, shared, program, annotations, (d, m, u, t), kind)?;
         t += 1;
     }
-    true
+    Ok(valid)
 }
 
 /// `Spot.Holds` at a spot, for a kind (`Reports.lean`). A pair of a spot and a kind that the
 /// Lean does not list holds.
-fn holds(
+fn holds<M: ReportBuffer>(
+    host: &mut M,
     program: &Program,
     annotations: &Annotations,
     shared: &Shared,
     spot: Spot,
     kind: Rejection,
-) -> bool {
-    match spot {
+) -> Result<bool, Stop> {
+    Ok(match spot {
         Spot::Program => holds_program(program, shared, kind),
         Spot::Measure(i) => match kind {
-            Rejection::Typing => measure_ok(program, i),
+            Rejection::Typing => try_measure_ok(host, program, i)?,
             _ => true,
         },
         Spot::Definition(d) => match kind {
-            Rejection::Scope => names_distinct(program, &shared.occs[d]),
-            Rejection::Typing => shape_ok(program, d),
+            Rejection::Scope => shared.occs[d].distinct,
+            Rejection::Typing => shape_ok(&shared.members, program, d),
             _ => true,
         },
-        Spot::Member(d, l) => holds_member(program, annotations, shared, d, l, kind),
-        Spot::Size(d, m, u) => holds_size(program, annotations, shared, (d, m, u), kind),
-    }
+        Spot::Member(d, l) => holds_member(host, program, annotations, shared, d, l, kind)?,
+        Spot::Size(d, m, u) => holds_size(host, program, annotations, shared, (d, m, u), kind)?,
+    })
 }
 
 /// Whether the member at an index of a definition is the first with its label: the one that a spot
@@ -381,33 +417,30 @@ fn spots(
 /// `Reports`: every reason of every kind that holds at every spot of the program, each with its
 /// secondary flag. Each kind lists its own reasons (`reasons.rs`).
 pub fn reports(program: &Program, annotations: &Annotations) -> Vec<Report> {
-    reports_into(
-        program,
-        annotations,
-        Shared::new(program, annotations),
-        spots(
-            program,
-            &crate::eval::context::member_table(program),
-            Vec::new(),
-        ),
-    )
+    let shared = Shared::new(program, annotations);
+    let all = spots(program, &shared.members, Vec::new());
+    match reports_into(program, annotations, shared, all, &mut Direct) {
+        Ok(found) => found,
+        Err(_) => unreachable!("BUG: direct report writes cannot be refused"),
+    }
 }
 
-fn reports_into(
+fn reports_into<M: ReportBuffer>(
     program: &Program,
     annotations: &Annotations,
     shared: Shared,
     all: Vec<Spot>,
-) -> Vec<Report> {
+    host: &mut M,
+) -> Result<Vec<Report>, Stop> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < all.len() {
-        out = scope_reasons(program, annotations, &shared, all[i], out);
-        out = typing_reasons(program, annotations, &shared, all[i], out);
-        out = ranking_reasons(program, annotations, all[i], out);
+        out = scope_reasons(program, annotations, &shared, all[i], out, host)?;
+        out = typing_reasons(program, annotations, &shared, all[i], out, host)?;
+        out = ranking_reasons(program, annotations, &shared, all[i], out, host)?;
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 /// `Functions.plan`: `Ok(())` exactly when the program is planned (`Structural P A`), and otherwise
@@ -445,16 +478,23 @@ pub fn try_plan<M: Storage>(
     reserve(host, &mut apps, application_count(program, &occs))?;
     let apps = applications_of(program, &occs, apps);
     let facts = Facts::build(program, apps, host)?;
-    let shared = Shared { occs, facts };
     let mut buffer = Vec::new();
     reserve(host, &mut buffer, spot_capacity(program)?)?;
-    let table = crate::eval::table::KeyTable::try_empty(
-        crate::eval::context::declaration_count(program),
-        host,
-    )?;
-    let members = crate::eval::context::index_declarations(program, table);
+    let members = crate::eval::context::try_declarations(program, host)?;
     let all = spots(program, &members, buffer);
-    Ok(finish(reports_into(program, annotations, shared, all)))
+    let shared = Shared {
+        occs,
+        facts,
+        members,
+        roots: index,
+    };
+    Ok(finish(reports_into(
+        program,
+        annotations,
+        shared,
+        all,
+        host,
+    )?))
 }
 
 /// `plan` on a machine that has room for the program.

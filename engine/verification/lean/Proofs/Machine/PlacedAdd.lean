@@ -1,4 +1,5 @@
 module
+public import Proofs.Encode.IntakeParts
 public import Proofs.Machine.PlacedSize
 public import Proofs.Steps.ListsElement
 public import Proofs.Steps.ListsFrame
@@ -146,13 +147,14 @@ theorem swept_add_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
 theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (frame : Usize) {Φ : Frame}
     (hΦ : FrameRep nodes heap frame.val Φ) (places : eval.machine.PlaceSet)
-    (parts : alloc.vec.Vec Usize) {ps0 : List Place} {xs : List Expr}
+    (node : ir.program.Node) (parts : alloc.vec.Vec Usize) (view : ids parts = partsOutside node)
+    {ps0 : List Place} {xs : List Expr}
     (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
     (hxs : List.Forall₂ (fun (j : Usize) x => ExprRep nodes j.val x) parts.val xs) {B : Nat}
     (hB : B < Usize.max)
     (hcard : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps0 ∨ ∃ x ∈ xs, π = ⟨Φ, x⟩) →
       l.length ≤ B) :
-    eval.machine.rule_places_loop1 frame places parts 0#usize ⦃ r =>
+    eval.machine.rule_places_loop1 frame places node parts.len 0#usize ⦃ r =>
       ∃ ps', PlaceSetRep nodes heap r ps' ∧ ps'.Nodup ∧
         ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ ∃ x ∈ xs, π = ⟨Φ, x⟩ ⦄ := by
   have hql : parts.val.length = xs.length := List.Forall₂.length_eq hxs
@@ -174,7 +176,7 @@ theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       simp only [hkl, ite_true]
       obtain ⟨x, hx⟩ : ∃ x, xs[k.val]? = some x := ⟨xs[k.val], List.getElem?_eq_getElem hlt⟩
       obtain ⟨j, hj, hjx⟩ := scan_forall₂_get? hxs k.val x hx
-      simp only [scan_vec_index_ok _ _ _ hj, bind_ok]
+      simp only [Encode.outside_read view k hj, bind_ok]
       have hpq : PlaceRep nodes heap { frame := frame, expr := j } ⟨Φ, x⟩ := ⟨hΦ, hjx⟩
       have hcq : (⟨Φ, x⟩ : Place) ∉ psk → psk.length + 1 ≤ B := by
         intro hout

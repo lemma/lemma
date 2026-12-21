@@ -12,6 +12,7 @@ mod codec;
 pub use codec::CodecError;
 mod input;
 mod representation;
+mod row_index;
 mod rows;
 mod source;
 mod storage;
@@ -60,6 +61,12 @@ pub enum LoadError {
     Rejected(Vec<Diagnostic>),
 }
 
+impl From<eval::storage::Stop> for LoadError {
+    fn from(reason: eval::storage::Stop) -> Self {
+        Self::Room(reason)
+    }
+}
+
 impl std::fmt::Debug for LoadError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -89,13 +96,13 @@ pub struct ExecutionPlan {
     prepared: Prepared,
     rows: Rows,
     names: Vec<source::Names>,
-    bases: source::Bases,
+    bases: Vec<source::Basis>,
     sources: Sources,
 }
 
 /// An immutable artifact admitted by Core.
 /// Extracting the editable artifact consumes the admission.
-pub struct Admitted(Artifact);
+pub struct Admitted(Artifact, Vec<source::Names>);
 
 impl Artifact {
     /// Verify the representation before Core traverses any expression or annotation.
@@ -104,52 +111,82 @@ impl Artifact {
     }
 
     /// Check once and retain ownership until preparation.
-    pub fn admit(mut self) -> Result<Admitted, LoadError> {
+    pub fn admit(self) -> Result<Admitted, LoadError> {
+        self.admit_with(&mut storage::Allocation::Growing)
+    }
+
+    pub(crate) fn admit_with(
+        mut self,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Admitted, LoadError> {
         if !matches!(usize::BITS, 32 | 64) {
             return Err(LoadError::Platform);
         }
-        let sizes = representation::validate(&mut self)?;
-        self.sources.check(&self.program, &sizes)?;
-        let mut host = storage::Allocation::Growing;
-        let verdict =
-            try_plan(&self.program, &self.annotations, &mut host).map_err(LoadError::Room)?;
-        verdict.map_err(|reports| {
-            LoadError::Rejected(
-                reports
-                    .into_iter()
-                    .map(|r| self.sources.diagnose(&self.program, &sizes, r))
-                    .collect(),
-            )
-        })?;
+        let sizes = representation::validate(host, &mut self)?;
+        let names = self.sources.check(host, &self.program, &sizes)?;
+        let verdict = try_plan(&self.program, &self.annotations, host)?;
+        if let Err(reports) = verdict {
+            use crate::verified::plan::premises::TableBuffer;
+            let mut diagnostics = host.fresh(reports.len())?;
+            for report in reports {
+                diagnostics.push(self.sources.diagnose(host, &self.program, &sizes, report)?);
+            }
+            return Err(LoadError::Rejected(diagnostics));
+        }
         if let Some((definition, label)) =
-            try_missing_list_fallback(&self.program, &self.annotations, &mut host)
-                .map_err(LoadError::Room)?
+            try_missing_list_fallback(&self.program, &self.annotations, host)?
         {
-            let span = self.sources.definitions[definition].members[&label].occurrences[0].clone();
+            let span = self.sources.definitions[definition].members[&label].occurrences[0]
+                .try_copy(host)?;
             return Err(LoadError::MissingListFallback {
                 definition,
                 label,
                 span,
             });
         }
-        Ok(Admitted(self))
+        Ok(Admitted(self, names))
     }
 
     /// Prepare a freshly admitted artifact for repeated requests.
     pub fn load(self) -> Result<ExecutionPlan, LoadError> {
-        self.admit()?.prepare()
+        self.load_with(&mut storage::Allocation::Growing)
+    }
+
+    fn load_with(self, host: &mut impl eval::storage::Storage) -> Result<ExecutionPlan, LoadError> {
+        self.admit_with(host)?.prepare_with(host)
     }
 }
 
+#[cfg(feature = "compiler")]
 pub(crate) fn prepare_core(
     program: Program,
     annotations: Annotations,
+    host: &mut impl eval::storage::Storage,
 ) -> Result<Prepared, LoadError> {
-    Prepared::try_new(program, annotations, &mut storage::Allocation::Exact)
-        .map_err(LoadError::Room)
+    Prepared::try_new(program, annotations, host).map_err(LoadError::Room)
 }
 
 impl Admitted {
+    /// Compiler checks that only inspect the admitted expressions do not need
+    /// the additional size nodes used by evaluation.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn validation_tables(
+        &self,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<eval::context::Tables, LoadError> {
+        let program = &self.0.program;
+        let annotations = &self.0.annotations;
+        let roots = plan::room::try_index(program, annotations, host)?;
+        let members = eval::context::try_declarations(program, host)?;
+        Ok(eval::context::try_indexed_tables(
+            program,
+            annotations,
+            members,
+            roots,
+            host,
+        )?)
+    }
+
     pub fn artifact(&self) -> &Artifact {
         &self.0
     }
@@ -159,18 +196,21 @@ impl Admitted {
     }
 
     pub fn prepare(self) -> Result<ExecutionPlan, LoadError> {
+        self.prepare_with(&mut storage::Allocation::Growing)
+    }
+
+    fn prepare_with(
+        self,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<ExecutionPlan, LoadError> {
         let mut artifact = self.0;
+        let prepared = Prepared::try_new(artifact.program, artifact.annotations, host)?;
         Ok(ExecutionPlan {
-            rows: Rows::new(&artifact.program, &artifact.sources)?,
-            bases: artifact.sources.take_bases(),
-            names: artifact
-                .sources
-                .definitions
-                .iter()
-                .map(source::Names::from)
-                .collect(),
+            rows: Rows::new(&prepared.program, &artifact.sources, host)?,
+            bases: artifact.sources.take_bases(host)?,
+            names: self.1,
             sources: artifact.sources,
-            prepared: prepare_core(artifact.program, artifact.annotations)?,
+            prepared,
         })
     }
 }
@@ -224,42 +264,39 @@ pub type Answer<'a> = Response<&'a ExecutionPlan>;
 pub type SharedAnswer = Response<std::sync::Arc<ExecutionPlan>>;
 
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
-    fn evaluate(plan: P, instant: u64, mut input: Input) -> Result<Self, RequestError> {
+    fn evaluate(plan: P, instant: u64, input: Input) -> Result<Self, RequestError> {
+        Self::evaluate_on(plan, instant, input, &mut storage::Allocation::Growing)
+    }
+
+    fn evaluate_on(
+        plan: P,
+        instant: u64,
+        mut input: Input,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Self, RequestError> {
         if !plan.covers(instant) {
             return Err(RequestError::Selection);
         }
         if !plan.bases.is_empty() {
             for (i, value) in input.values.iter().enumerate() {
-                if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|plan.bases.contains_key(&(f.measure,f.unit))))
+                if matches!(value, eval::request::ReqVal::Amount(_, fs) if fs.iter().any(|f|plan.basis((f.measure,f.unit)).is_some()))
                 {
                     return Err(RequestError::InvalidValue(i));
                 }
             }
         }
-        let replacements = plan.deliver(instant, &mut input)?;
+        let replacements = plan.deliver(instant, &mut input, host)?;
         if let Some(label) = plan.rows.selection_key {
-            let value = input.instant(instant);
-            input.try_supply(vec![eval::heap::Seg::Label(label)], value)?;
+            input.supply_selection(label, instant, host)?;
         }
-        let (mut heap, request) = input.finish()?;
+        let (mut heap, request) = input.finish_on(host)?;
         let ctx = Ctx::new(&plan.prepared, &request);
-        if !eval::intake(ctx, &heap) {
+        if !eval::try_intake(ctx, &heap, host)? {
             return Err(RequestError::Intake);
         }
-        // Every root run interns the root instance and one frame per member.
         let root = &ctx.program.definitions[ctx.program.root];
-        let last_root_cell = heap
-            .cells
-            .len()
-            .checked_add(root.members.len())
-            .ok_or(RequestError::IndexOverflow)?;
-        eval::storage::reserve_index(
-            &mut storage::Allocation::Exact,
-            &mut heap.cells,
-            last_root_cell,
-        )?;
-        let (mut memo, mut roots) =
-            eval::try_eval_with_roots(ctx, &mut heap, storage::Allocation::Growing)?;
+        heap.try_root_space(root.members.len(), host)?;
+        let (mut memo, mut roots) = eval::try_eval_with_roots(ctx, &mut heap, &mut *host)?;
         let mut definition = ctx.program.root;
         if let Some(label) = plan.rows.family {
             use eval::{cells, reads, stacks};
@@ -274,18 +311,13 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             definition = cells::instance_definition(&heap, instance);
             let members = &ctx.program.definitions[definition].members;
             roots.clear();
-            eval::storage::reserve_index(
-                &mut storage::Allocation::Exact,
-                &mut roots,
-                members.len(),
-            )?;
+            eval::storage::reserve(host, &mut roots, members.len())?;
             for member in members {
-                roots.push(cells::member_place(
-                    &mut heap,
-                    instance,
-                    member.label,
-                    member.expr,
-                ));
+                let frame = heap.try_frame(instance, Some(member.label), host)?;
+                roots.push(Place {
+                    frame,
+                    expr: member.expr,
+                });
             }
             eval::machine::run_roots(
                 ctx,
@@ -294,7 +326,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
                 &roots,
                 &mut stacks::CheckedStack {
                     stack: stacks::PlaceStack::new(),
-                    host: storage::Allocation::Growing,
+                    host,
                 },
             )?;
         }

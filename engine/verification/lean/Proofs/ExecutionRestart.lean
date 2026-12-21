@@ -27,13 +27,20 @@ def requestHeap (h : heap.Heap) (paths : Nat) : Result heap.Heap := do
 heap, including its hash slots. A request can reuse a prefix any number of times. -/
 structure RequestPaths (h : heap.Heap) : Prop where
   valid : WfHeap [] h
+  paths : ∀ c ∈ h.cells.val, c = .PathEnd ∨ ∃ p s, c = .PathPush p s
+  args : h.args.val = []
+  doubled : 4 * h.cells.val.length ≤ Usize.max →
+    Lemma.Bytes.Doubled h.cells.val.length h.index.slots.val.length
   replay : requestHeap h h.cells.val.length = ok h
 
 theorem requestPaths_new :
     heap.Heap.new ⦃ h => RequestPaths h ⦄ := by
-  obtain ⟨h,call,entries,_,valid⟩ := heap_new_spec
+  obtain ⟨h,call,entries,_,args,slots,valid⟩ := heap_new_spec
   rw [call,spec_ok]
-  exact ⟨valid [],by simp [requestHeap,call,entries]; rfl⟩
+  refine ⟨valid [],?_,args,?_,by simp [requestHeap,call,entries]; rfl⟩
+  · intro c member
+    exact .inl (by simpa [entries] using member)
+  · simp [Lemma.Bytes.Doubled,entries,slots]
 
 theorem RequestPaths.push {h : heap.Heap} (before : RequestPaths h)
     (parent : Usize) (part : heap.Seg) (inside : parent.val < h.cells.val.length)
@@ -45,15 +52,41 @@ theorem RequestPaths.push {h : heap.Heap} (before : RequestPaths h)
       room trivial (by simpa [draftParts] using inside) trivial trivial
   have push : cells.path_push h parent part = ok (id,w) := call
   rw [push,spec_ok]
-  refine ⟨⟨valid,?_⟩,lt_of_cell atId,size⟩
+  refine ⟨?_,lt_of_cell atId,size⟩
   rcases added with rfl | ⟨d,written,pos⟩
-  · exact before.replay
+  · exact before
+  have diff : w ≠ h := by
+    intro same
+    have := congrArg List.length written
+    simp [same] at this
+  have count : w.cells.val.length = h.cells.val.length + 1 := by simp [written]
+  have args : w.args.val = [] := by
+    rcases intern_args before.valid.inv.index room call with same | ⟨ix,x,out,place,eq⟩
+    · exact (diff same).elim
+    simp only [heap.Heap.place,ok.injEq,Prod.mk.injEq] at place
+    rw [eq,← place.2]
+    exact before.args
+  have doubled : 4 * w.cells.val.length ≤ Usize.max →
+      Lemma.Bytes.Doubled w.cells.val.length w.index.slots.val.length := by
+    intro small
+    obtain ⟨r,returned,_,growth,_⟩ := spec_imp_exists (Lemma.Bytes.intern_slots_spec h
+      (.PathPush parent part) before.valid.inv.index before.valid.inv.few room trivial)
+    obtain rfl := ok_injective (returned.symm.trans call)
+    have := before.valid.inv.index.1
+    rw [count]
+    exact (before.doubled (by omega)).add (by omega) (growth.resolve_left diff) (by omega)
   rw [written,pos,List.getElem?_append_right (le_refl _),Nat.sub_self,
     List.getElem?_cons_zero,Option.some.injEq] at atId
   subst d
   have draft := (view_eq_ok_iff _ _ _).mp view
   cases c <;> simp only [CellDraft] at draft
   obtain ⟨rfl,rfl⟩ := draft
+  refine ⟨valid,?_,args,doubled,?_⟩
+  · intro c member
+    rw [written,List.mem_append,List.mem_singleton] at member
+    rcases member with left | rfl
+    · exact before.paths c left
+    · exact .inr ⟨_,_,rfl⟩
   obtain ⟨fresh,start,_⟩ := spec_imp_exists requestPaths_new
   have replay := before.replay
   simp only [requestHeap,start,bind_ok,List.take_length] at replay ⊢

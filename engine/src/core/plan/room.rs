@@ -340,8 +340,8 @@ pub fn try_room<M: Storage>(
     Ok(())
 }
 
-/// The planner keeps the counted index for the entire report pass.
-pub(super) fn try_index<M: Storage>(
+/// Keep the annotation index for the caller's remaining lookups.
+pub(crate) fn try_index<M: Storage>(
     program: &Program,
     annotations: &Annotations,
     host: &mut M,

@@ -9,14 +9,17 @@
 //! depend on `E` are typed with `E` the least one, since a part typed with a binder of a larger
 //! type is typed with a binder of a smaller one.
 
-use super::Typer;
+use super::{InferenceBuffer, Typer};
+use crate::eval::storage::Stop;
+use crate::eval::table::KeyTable;
 use crate::ir::program::{Argument, Branch, Factor, Node, Program};
-use crate::ir::syntax::{same_elem, same_key_parts, Elem, KeyPart, Meas, Op, RangeOf, Ty};
+use crate::ir::syntax::{same_elem, same_meas, Elem, KeyPart, Meas, Op, RangeOf, Ty};
 use crate::math::rationals::{self, Rational};
-use crate::plan::measures::{comb_dim, find_member, find_size, key_parts, member_ty_copy};
+use crate::plan::measures::{declaration, find_size, indexed_member_ty, key_parts, try_comb_dim};
+use crate::plan::premises::TableBuffer;
 use crate::plan::types::{
-    callee, clone_elem, clone_key_parts, clone_meas, clone_ty, inst_defs, is_argument, is_ordered,
-    key_part_elem, literal_of, op_type, range_elem, single, ty_sub, union_sets, Literal,
+    all_keyed_by, callee_sub, copy_slice, is_argument, is_ordered, literal_of, matches_part,
+    merge_sets, try_elem, try_inferred, try_meas, try_op_type, Literal,
 };
 
 /// Whether a type is the element type given by a test on elements.
@@ -28,10 +31,10 @@ fn is_elem_boolean(t: &Ty) -> bool {
 }
 
 /// The element type of a type that is an element type.
-fn elem_of(t: &Ty) -> Option<Elem> {
+fn elem_of(t: &Ty) -> Option<&Elem> {
     let mut out = None;
     if let Ty::Elem(e) = t {
-        out = Some(clone_elem(e));
+        out = Some(e);
     }
     out
 }
@@ -60,10 +63,10 @@ fn all_boolean(kids: &[Ty]) -> bool {
 }
 
 /// The first member of a definition with a label has a `given` as its expression.
-fn is_given(program: &Program, d: usize, label: usize) -> bool {
+fn is_given(index: Option<&KeyTable>, program: &Program, d: usize, label: usize) -> bool {
     let mut out = false;
     if d < program.definitions.len() {
-        if let Some(i) = find_member(&program.definitions[d], label) {
+        if let Some(i) = declaration(index, program, d, label) {
             let e = program.definitions[d].members[i].expr;
             out = matches!(program.exprs.nodes[e], Node::Given(_, _));
         }
@@ -85,54 +88,39 @@ fn number_fits(q: &Rational) -> bool {
     rationals::fits(q)
 }
 
-/// `KeyParts P s ps` for the one `ps` it holds with: the set is not empty, and every definition of
-/// it declares a key and has these key parts.
-pub fn keys_of_definitions(program: &Program, s: &[usize]) -> Option<Vec<KeyPart>> {
-    let mut common: Option<Vec<KeyPart>> = None;
-    let mut ok = !s.is_empty();
-    let mut i = 0;
-    while ok && i < s.len() {
-        ok = s[i] < program.definitions.len() && !program.definitions[s[i]].key.is_empty();
-        if ok {
-            let ps = key_parts(&program.definitions[s[i]]);
-            ok = merge_key_parts(&mut common, ps);
-        }
-        i += 1;
-    }
-    let mut out = None;
-    if ok {
-        if let Some(c) = &common {
-            out = Some(clone_key_parts(c));
-        }
-    }
-    out
-}
-
-/// Add the key parts of one definition to those the definitions before it have, and whether they
-/// are the same.
-fn merge_key_parts(common: &mut Option<Vec<KeyPart>>, ps: Option<Vec<KeyPart>>) -> bool {
-    match ps {
-        None => false,
-        Some(p) => match common {
-            None => {
-                *common = Some(p);
-                true
+/// A common key must be the first definition's key. Only that one needs storage.
+fn keys_of_definitions<M: TableBuffer<KeyPart> + TableBuffer<(usize, i64)>>(
+    program: &Program,
+    s: &[usize],
+    host: &mut M,
+) -> Result<Option<Vec<KeyPart>>, Stop> {
+    if !s.is_empty() && s[0] < program.definitions.len() {
+        let first = &program.definitions[s[0]];
+        if !first.key.is_empty() {
+            if let Some(parts) = key_parts(first, host)? {
+                if all_keyed_by(program, s, &parts) {
+                    return Ok(Some(parts));
+                }
             }
-            Some(c) => same_key_parts(c, &p),
-        },
+        }
     }
+    Ok(None)
 }
 
 impl Typer {
     /// The least type of an expression from the least types of its parts, in order.
-    pub(super) fn combine(
+    pub(super) fn try_combine<
+        M: InferenceBuffer + TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+    >(
         &self,
+        index: Option<&KeyTable>,
         program: &Program,
         expr: usize,
         scope: usize,
         kids: &[Ty],
-    ) -> Option<Ty> {
-        match &program.exprs.nodes[expr] {
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
+        Ok(match &program.exprs.nodes[expr] {
             Node::Boolean(_) => Some(Ty::Elem(Elem::Boolean)),
             Node::Number(q) => {
                 if number_fits(q) {
@@ -148,23 +136,45 @@ impl Typer {
                     None
                 }
             }
-            Node::Given(l, fb) => self.given_type(program, *l, fb.is_some(), kids),
+            Node::Given(l, fb) => try_inferred(
+                self.given_type(index, program, *l, fb.is_some(), kids),
+                host,
+            )?,
             Node::SelfInstance => {
-                let t = Ty::Elem(Elem::Inst(single(self.definition)));
+                let t = Ty::Elem(Elem::Inst(copy_slice(&[self.definition], host)?));
                 if self.wf(program, &t) {
                     Some(t)
                 } else {
                     None
                 }
             }
-            Node::Name(l) => self.declared_type(program, *l),
-            Node::Binder(k) => self.binder(scope, *k),
-            Node::Project(_, l, s, t) => self.project_type(program, &kids[0], *l, s, t),
-            Node::Apply(f, _, args) => self.apply_type(program, *f, args, kids),
-            Node::Unit(fs) => self.unit_type(program, fs, kids),
-            Node::Prim(op, es) => self.prim_type(program, *op, es, kids),
-            Node::Range(_, _) => range_type(&kids[0], &kids[1]),
-            Node::Lower(_) | Node::Upper(_) => lower_type(&kids[0]),
+            Node::Name(l) => try_inferred(self.declared_type(index, program, *l), host)?,
+            Node::Binder(k) => try_inferred(self.binder(scope, *k), host)?,
+            Node::Project(_, l, s, t) => {
+                let receiver = Ty::Elem(Elem::Inst(copy_slice(s, host)?));
+                let accepted = self.check(program, &kids[0], &receiver);
+                try_inferred(self.project_type(index, program, accepted, *l, s, t), host)?
+            }
+            Node::Apply(f, _, args) => {
+                let instance = Ty::Elem(Elem::Inst(copy_slice(&[*f], host)?));
+                self.apply_type(index, program, *f, args, kids, instance)
+            }
+            Node::Unit(fs) => self.unit_type(program, fs, kids, host)?,
+            Node::Prim(op, es) => self.prim_type(program, *op, es, kids, host)?,
+            Node::Range(_, _) => match common_endpoint(&kids[0], &kids[1]) {
+                Some(Elem::Number) => Some(Ty::Elem(Elem::Range(RangeOf::Number))),
+                Some(Elem::Measure(m)) => {
+                    Some(Ty::Elem(Elem::Range(RangeOf::Measure(try_meas(m, host)?))))
+                }
+                _ => None,
+            },
+            Node::Lower(_) | Node::Upper(_) => match elem_of(&kids[0]) {
+                Some(Elem::Range(RangeOf::Number)) => Some(Ty::Elem(Elem::Number)),
+                Some(Elem::Range(RangeOf::Measure(m))) => {
+                    Some(Ty::Elem(Elem::Measure(try_meas(m, host)?)))
+                }
+                _ => None,
+            },
             Node::Member(_, _) => member_type(&kids[0], &kids[1]),
             Node::And(_) | Node::Or(_) => {
                 if all_boolean(kids) {
@@ -173,31 +183,80 @@ impl Typer {
                     None
                 }
             }
-            Node::Choose(_, bs, t) => self.choose_type(program, bs, t, kids),
-            Node::Violate(_, _, t) => self.violate_type(program, t, kids),
-            Node::List(_, e) => self.list_type(program, e, kids),
-            Node::Append(_, _) => self.append_type(program, &kids[0], &kids[1]),
-            Node::Map(_, _) => self.map_type(program, &kids[0], &kids[1]),
-            Node::Filter(_, _) => self.with_list(program, &kids[0], &kids[1], 0),
-            Node::Sort(_, _, _) => self.sort_type(program, &kids[0], &kids[1]),
-            Node::Find(_, _) => self.with_list(program, &kids[0], &kids[1], 1),
-            Node::Any(_, _) | Node::All(_, _) => self.with_list(program, &kids[0], &kids[1], 2),
-            Node::Sum(_, _, t) => self.sum_type(program, t, &kids[0], &kids[1]),
-            Node::Product(_, _) => self.product_type(program, &kids[0], &kids[1]),
-            Node::Top(_, _) => self.top_type(program, &kids[0], &kids[1]),
-            Node::First(_) | Node::Last(_) => self.first_type(program, &kids[0]),
-            Node::Unique(_) => self.unique_type(program, &kids[0], false),
-            Node::Index(_) => self.unique_type(program, &kids[0], true),
-            Node::Lookup(_, _) => self.lookup_type(program, kids),
+            Node::Choose(_, bs, t) => try_inferred(self.choose_type(program, bs, t, kids), host)?,
+            Node::Violate(_, _, t) => try_inferred(self.violate_type(program, t, kids), host)?,
+            Node::List(_, e) => self.list_type(program, try_elem(e, host)?, kids),
+            Node::Append(_, _) => self.append_type(program, &kids[0], &kids[1], host)?,
+            Node::Map(_, _) => {
+                let base = self.try_list_base(program, &kids[0], host)?;
+                match Self::map_type(base, &kids[1]) {
+                    Some(e) => Some(Ty::List(try_elem(e, host)?)),
+                    None => None,
+                }
+            }
+            Node::Filter(_, _) => self.with_list(
+                program,
+                self.try_list_base(program, &kids[0], host)?,
+                &kids[1],
+                0,
+            ),
+            Node::Sort(_, _, _) => {
+                Self::sort_type(self.try_list_base(program, &kids[0], host)?, &kids[1])
+            }
+            Node::Find(_, _) => self.with_list(
+                program,
+                self.try_list_base(program, &kids[0], host)?,
+                &kids[1],
+                1,
+            ),
+            Node::Any(_, _) | Node::All(_, _) => self.with_list(
+                program,
+                self.try_list_base(program, &kids[0], host)?,
+                &kids[1],
+                2,
+            ),
+            Node::Sum(_, _, t) => {
+                let want = try_elem(t, host)?;
+                let base = self.try_list_base(program, &kids[0], host)?;
+                self.sum_type(program, want, base, &kids[1])
+            }
+            Node::Product(_, _) => {
+                Self::product_type(self.try_list_base(program, &kids[0], host)?, &kids[1])
+            }
+            Node::Top(_, _) => self.top_type(
+                program,
+                self.try_list_base(program, &kids[0], host)?,
+                &kids[1],
+            ),
+            Node::First(_) | Node::Last(_) => {
+                Self::first_type(self.try_list_base(program, &kids[0], host)?)
+            }
+            Node::Unique(_) => self.unique_type(program, &kids[0], false, host)?,
+            Node::Index(_) => self.unique_type(program, &kids[0], true, host)?,
+            Node::Lookup(_, _) => {
+                let table = &kids[0];
+                if Self::lookup_keys(table, kids) {
+                    Self::first_type(self.try_list_base(program, table, host)?)
+                } else {
+                    None
+                }
+            }
             Node::SizeOf(_, _) => None,
-        }
+        })
     }
 
     /// `Typed.given`: the declared type of the member, and the fallback has it.
-    fn given_type(&self, program: &Program, l: usize, fallback: bool, kids: &[Ty]) -> Option<Ty> {
+    fn given_type<'a>(
+        &self,
+        index: Option<&KeyTable>,
+        program: &'a Program,
+        l: usize,
+        fallback: bool,
+        kids: &[Ty],
+    ) -> Option<&'a Ty> {
         let mut out = None;
-        if let Some(t) = self.declared_type(program, l) {
-            if !fallback || self.check(program, &kids[0], &t) {
+        if let Some(t) = self.declared_type(index, program, l) {
+            if !fallback || self.check(program, &kids[0], t) {
                 out = Some(t);
             }
         }
@@ -205,10 +264,15 @@ impl Typer {
     }
 
     /// The declared type of the member of the definition with a label, when it is well formed.
-    fn declared_type(&self, program: &Program, l: usize) -> Option<Ty> {
+    fn declared_type<'a>(
+        &self,
+        index: Option<&KeyTable>,
+        program: &'a Program,
+        l: usize,
+    ) -> Option<&'a Ty> {
         let mut out = None;
-        if let Some(t) = member_ty_copy(program, self.definition, l) {
-            if self.wf(program, &t) {
+        if let Some(t) = indexed_member_ty(index, program, self.definition, l) {
+            if self.wf(program, t) {
                 out = Some(t);
             }
         }
@@ -216,32 +280,53 @@ impl Typer {
     }
 
     /// Whether a member `l` of the definition `d` has a type that reads below `t` in a callee.
-    fn member_below(&self, program: &Program, d: usize, l: usize, t: &Ty) -> bool {
-        match member_ty_copy(program, d, l) {
-            Some(m) => ty_sub(&callee(&m), t),
+    fn member_below(
+        &self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        d: usize,
+        l: usize,
+        t: &Ty,
+    ) -> bool {
+        match indexed_member_ty(index, program, d, l) {
+            Some(m) => callee_sub(m, t),
             None => false,
         }
     }
 
     /// `Typed.project`.
-    fn project_type(&self, program: &Program, e: &Ty, l: usize, s: &[usize], t: &Ty) -> Option<Ty> {
-        let mut ok = self.check(program, e, &Ty::Elem(Elem::Inst(s.to_vec())));
+    fn project_type<'a>(
+        &self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        mut ok: bool,
+        l: usize,
+        s: &[usize],
+        t: &'a Ty,
+    ) -> Option<&'a Ty> {
         let mut i = 0;
         while ok && i < s.len() {
-            ok = self.member_below(program, s[i], l, t);
+            ok = self.member_below(index, program, s[i], l, t);
             i += 1;
         }
         let mut out = None;
         if ok && self.wf(program, t) {
-            out = Some(clone_ty(t));
+            out = Some(t);
         }
         out
     }
 
     /// An argument binds a member with a `given`, and has its declared type.
-    fn argument_ok(&self, program: &Program, f: usize, label: usize, kid: &Ty) -> bool {
-        match member_ty_copy(program, f, label) {
-            Some(t) => self.check(program, kid, &t) && is_given(program, f, label),
+    fn argument_ok(
+        &self,
+        index: Option<&KeyTable>,
+        program: &Program,
+        f: usize,
+        label: usize,
+        kid: &Ty,
+    ) -> bool {
+        match indexed_member_ty(index, program, f, label) {
+            Some(t) => self.check(program, kid, t) && is_given(index, program, f, label),
             None => false,
         }
     }
@@ -249,54 +334,75 @@ impl Typer {
     /// `Typed.apply`.
     fn apply_type(
         &self,
+        index: Option<&KeyTable>,
         program: &Program,
         f: usize,
         args: &[Argument],
         kids: &[Ty],
+        instance: Ty,
     ) -> Option<Ty> {
         let mut ok = true;
         let mut i = 0;
         while ok && i < args.len() {
-            ok = self.argument_ok(program, f, args[i].label, &kids[i]);
+            ok = self.argument_ok(index, program, f, args[i].label, &kids[i]);
             i += 1;
         }
-        let t = Ty::Elem(Elem::Inst(single(f)));
         let mut out = None;
-        if ok && self.wf(program, &t) {
-            out = Some(t);
+        if ok && self.wf(program, &instance) {
+            out = Some(instance);
         }
         out
     }
 
-    /// `Typed.prim`: the operands have element types and `opType` gives a well formed one.
-    fn prim_type(&self, program: &Program, op: Op, es: &[usize], kids: &[Ty]) -> Option<Ty> {
-        let mut elems = Vec::new();
-        let mut lits = Vec::new();
-        let mut ok = true;
-        let mut i = 0;
-        while ok && i < kids.len() {
-            match elem_of(&kids[i]) {
-                Some(e) => {
-                    elems.push(e);
-                    lits.push(literal_at(program, es[i]));
-                }
-                None => ok = false,
+    /// Each primitive takes one or two elements. Check their kinds before
+    /// requesting storage for any nested dimensions or instance IDs.
+    fn prim_type<M: TableBuffer<usize> + TableBuffer<(usize, i64)>>(
+        &self,
+        program: &Program,
+        op: Op,
+        es: &[usize],
+        kids: &[Ty],
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
+        let result = if kids.len() == 1 {
+            match elem_of(&kids[0]) {
+                Some(a) => try_op_type(
+                    op,
+                    &[try_elem(a, host)?],
+                    &[literal_at(program, es[0])],
+                    host,
+                )?,
+                None => None,
             }
-            i += 1;
-        }
-        let mut out = None;
-        if ok {
-            if let Some(e) = op_type(op, &elems, &lits) {
-                if self.wf_elem(program, &e) {
-                    out = Some(Ty::Elem(e));
-                }
+        } else if kids.len() == 2 {
+            match (elem_of(&kids[0]), elem_of(&kids[1])) {
+                (Some(a), Some(b)) => try_op_type(
+                    op,
+                    &[try_elem(a, host)?, try_elem(b, host)?],
+                    &[literal_at(program, es[0]), literal_at(program, es[1])],
+                    host,
+                )?,
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(e) = result {
+            if self.wf_elem(program, &e) {
+                return Ok(Some(Ty::Elem(e)));
             }
         }
-        out
+        Ok(None)
     }
 
     /// `Typed.choose`.
-    fn choose_type(&self, program: &Program, bs: &[Branch], t: &Ty, kids: &[Ty]) -> Option<Ty> {
+    fn choose_type<'a>(
+        &self,
+        program: &Program,
+        bs: &[Branch],
+        t: &'a Ty,
+        kids: &[Ty],
+    ) -> Option<&'a Ty> {
         let mut ok = self.check(program, &kids[0], t);
         let boolean = Ty::Elem(Elem::Boolean);
         let mut i = 0;
@@ -307,39 +413,42 @@ impl Typer {
         }
         let mut out = None;
         if ok && self.wf(program, t) {
-            out = Some(clone_ty(t));
+            out = Some(t);
         }
         out
     }
 
     /// `Typed.violate`.
-    fn violate_type(&self, program: &Program, t: &Ty, kids: &[Ty]) -> Option<Ty> {
+    fn violate_type<'a>(&self, program: &Program, t: &'a Ty, kids: &[Ty]) -> Option<&'a Ty> {
         let mut ok = true;
         let mut i = 0;
         while ok && i < kids.len() {
-            ok = match elem_of(&kids[i]) {
-                Some(e) => is_argument(&e),
-                None => false,
+            ok = match &kids[i] {
+                Ty::Elem(e) => is_argument(e),
+                _ => false,
             };
             i += 1;
         }
         let mut out = None;
         if ok && self.wf(program, t) {
-            out = Some(clone_ty(t));
+            out = Some(t);
         }
         out
     }
 
     /// `Typed.list`.
-    fn list_type(&self, program: &Program, e: &Elem, kids: &[Ty]) -> Option<Ty> {
-        let want = Ty::Elem(clone_elem(e));
+    fn list_type(&self, program: &Program, e: Elem, kids: &[Ty]) -> Option<Ty> {
+        let want = Ty::Elem(e);
         let mut ok = true;
         let mut i = 0;
         while ok && i < kids.len() {
             ok = self.check(program, &kids[i], &want);
             i += 1;
         }
-        let t = Ty::List(clone_elem(e));
+        let Ty::Elem(element) = want else {
+            unreachable!("BUG: list operands are checked against an element type")
+        };
+        let t = Ty::List(element);
         let mut out = None;
         if ok && self.wf(program, &t) {
             out = Some(t);
@@ -348,21 +457,25 @@ impl Typer {
     }
 
     /// `Typed.map`: a list of the type of the body.
-    fn map_type(&self, program: &Program, l: &Ty, body: &Ty) -> Option<Ty> {
-        let mut out = None;
-        if self.list_base(program, l).is_some() {
-            if let Some(e) = elem_of(body) {
-                out = Some(Ty::List(e));
-            }
+    fn map_type(base: Option<Elem>, body: &Ty) -> Option<&Elem> {
+        if base.is_some() {
+            elem_of(body)
+        } else {
+            None
         }
-        out
     }
 
     /// `Typed.filter`, `find`, `any`, `all`: the body is a boolean. `kind` 0 gives the list type,
     /// 1 the element type, 2 a boolean.
-    fn with_list(&self, program: &Program, l: &Ty, body: &Ty, kind: usize) -> Option<Ty> {
+    fn with_list(
+        &self,
+        program: &Program,
+        base: Option<Elem>,
+        body: &Ty,
+        kind: usize,
+    ) -> Option<Ty> {
         let mut out = None;
-        if let Some(e0) = self.list_base(program, l) {
+        if let Some(e0) = base {
             if self.check(program, body, &Ty::Elem(Elem::Boolean)) {
                 if kind == 0 {
                     out = Some(Ty::List(e0));
@@ -377,11 +490,11 @@ impl Typer {
     }
 
     /// `Typed.sort`: the key is ordered.
-    fn sort_type(&self, program: &Program, l: &Ty, key: &Ty) -> Option<Ty> {
+    fn sort_type(base: Option<Elem>, key: &Ty) -> Option<Ty> {
         let mut out = None;
-        if let Some(e0) = self.list_base(program, l) {
+        if let Some(e0) = base {
             if let Some(k) = elem_of(key) {
-                if is_ordered(&k) {
+                if is_ordered(k) {
                     out = Some(Ty::List(e0));
                 }
             }
@@ -390,14 +503,11 @@ impl Typer {
     }
 
     /// `Typed.sum`: the body has the type the sum stands for, a number or a measure.
-    fn sum_type(&self, program: &Program, t: &Elem, l: &Ty, body: &Ty) -> Option<Ty> {
-        let want = Ty::Elem(clone_elem(t));
+    fn sum_type(&self, program: &Program, t: Elem, base: Option<Elem>, body: &Ty) -> Option<Ty> {
         let numeric = matches!(t, Elem::Number | Elem::Measure(_));
+        let want = Ty::Elem(t);
         let mut out = None;
-        if self.list_base(program, l).is_some()
-            && numeric
-            && self.check(program, body, &want)
-            && self.wf(program, &want)
+        if base.is_some() && numeric && self.check(program, body, &want) && self.wf(program, &want)
         {
             out = Some(want);
         }
@@ -405,12 +515,14 @@ impl Typer {
     }
 
     /// `Typed.product`: the body is a number or a ratio.
-    fn product_type(&self, program: &Program, l: &Ty, body: &Ty) -> Option<Ty> {
+    fn product_type(base: Option<Elem>, body: &Ty) -> Option<Ty> {
         let mut out = None;
-        if self.list_base(program, l).is_some() {
+        if base.is_some() {
             if let Some(e) = elem_of(body) {
-                if matches!(e, Elem::Number | Elem::Measure(Meas::Ratio)) {
-                    out = Some(Ty::Elem(e));
+                match e {
+                    Elem::Number => out = Some(Ty::Elem(Elem::Number)),
+                    Elem::Measure(Meas::Ratio) => out = Some(Ty::Elem(Elem::Measure(Meas::Ratio))),
+                    _ => {}
                 }
             }
         }
@@ -418,9 +530,9 @@ impl Typer {
     }
 
     /// `Typed.top`: the count is a number.
-    fn top_type(&self, program: &Program, l: &Ty, count: &Ty) -> Option<Ty> {
+    fn top_type(&self, program: &Program, base: Option<Elem>, count: &Ty) -> Option<Ty> {
         let mut out = None;
-        if let Some(e0) = self.list_base(program, l) {
+        if let Some(e0) = base {
             if self.check(program, count, &Ty::Elem(Elem::Number)) {
                 out = Some(Ty::List(e0));
             }
@@ -429,61 +541,56 @@ impl Typer {
     }
 
     /// `Typed.first`, `last`.
-    fn first_type(&self, program: &Program, l: &Ty) -> Option<Ty> {
+    fn first_type(base: Option<Elem>) -> Option<Ty> {
         let mut out = None;
-        if let Some(e0) = self.list_base(program, l) {
+        if let Some(e0) = base {
             out = Some(Ty::Elem(e0));
         }
         out
     }
 
-    /// The common key parts of the definitions an instance type is of (`KeyParts`).
-    fn keyed_parts_of(&self, program: &Program, e: &Elem) -> Option<Vec<KeyPart>> {
-        match inst_defs(e) {
-            Some(s) => keys_of_definitions(program, &s),
-            None => None,
-        }
-    }
-
-    /// `Typed.unique` (a boolean) and `Typed.index` (the table with keys, `index` true).
-    fn unique_type(&self, program: &Program, l: &Ty, index: bool) -> Option<Ty> {
-        let mut out = None;
-        if let Some(e0) = self.list_base(program, l) {
-            if let (Some(s), Some(ps)) = (inst_defs(&e0), self.keyed_parts_of(program, &e0)) {
-                if !index {
-                    out = Some(Ty::Elem(Elem::Boolean));
-                } else {
-                    let t = Ty::Keyed(s, ps);
-                    if self.wf(program, &t) {
-                        out = Some(t);
-                    }
-                }
+    /// Reuse the instance set from the checked list base. A local row
+    /// contributes the singleton containing its definition.
+    fn unique_type<M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>>(
+        &self,
+        program: &Program,
+        l: &Ty,
+        index: bool,
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
+        let ids = match self.try_list_base(program, l, host)? {
+            Some(Elem::Inst(s)) => s,
+            Some(Elem::Row(d)) => copy_slice(&[d], host)?,
+            _ => return Ok(None),
+        };
+        if let Some(parts) = keys_of_definitions(program, &ids, host)? {
+            if !index {
+                return Ok(Some(Ty::Elem(Elem::Boolean)));
+            }
+            let t = Ty::Keyed(ids, parts);
+            if self.wf(program, &t) {
+                return Ok(Some(t));
             }
         }
-        out
+        Ok(None)
     }
 
-    /// The keys of a lookup have the types of the parts of the key of the table.
-    fn keys_ok(&self, program: &Program, ps: &[KeyPart], kids: &[Ty]) -> bool {
+    /// Each key operand must have exactly the scalar type of its key part.
+    fn keys_ok(ps: &[KeyPart], kids: &[Ty]) -> bool {
         let mut ok = keys_count_ok(kids.len(), ps.len());
         let mut i = 0;
         while ok && i < ps.len() {
-            ok = self.check(program, &kids[1 + i], &Ty::Elem(key_part_elem(&ps[i])));
+            ok = matches_key(&kids[1 + i], &ps[i]);
             i += 1;
         }
         ok
     }
 
-    /// `Typed.lookup`.
-    fn lookup_type(&self, program: &Program, kids: &[Ty]) -> Option<Ty> {
-        let mut out = None;
-        if let Ty::Keyed(s, ps) = &kids[0] {
-            let t = Ty::Elem(Elem::Inst(s.to_vec()));
-            if self.keys_ok(program, ps, kids) && self.wf(program, &t) {
-                out = Some(t);
-            }
+    fn lookup_keys(table: &Ty, kids: &[Ty]) -> bool {
+        match table {
+            Ty::Keyed(_, ps) => Self::keys_ok(ps, kids),
+            _ => false,
         }
-        out
     }
 
     /// The type of `append a b` from the least types of `a` and `b`: `list E` for the least `E`
@@ -492,63 +599,67 @@ impl Typer {
     /// no instance type, `E` is that type. When both are instance types, `E` is the instances of
     /// the union of their definitions, or the row of the one definition when both are the row
     /// of it and that is well formed: it is below the instances of the definition.
-    fn append_type(&self, program: &Program, a: &Ty, b: &Ty) -> Option<Ty> {
-        let mut out = None;
-        if let (Some(ea), Some(eb)) = (self.list_base(program, a), self.list_base(program, b)) {
-            if let Some(e) = self.join_elems(program, &ea, &eb) {
+    fn append_type<M: TableBuffer<usize> + TableBuffer<(usize, i64)>>(
+        &self,
+        program: &Program,
+        a: &Ty,
+        b: &Ty,
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
+        let left = self.try_list_base(program, a, host)?;
+        let right = self.try_list_base(program, b, host)?;
+        if let (Some(ea), Some(eb)) = (left, right) {
+            if let Some(e) = self.join_elems(program, ea, eb, host)? {
                 if self.wf_elem(program, &e) {
-                    out = Some(Ty::List(e));
+                    return Ok(Some(Ty::List(e)));
                 }
             }
         }
-        out
+        Ok(None)
     }
 
-    /// The least element type that two element types are below, before its well formedness is
-    /// asked of it (the row, when both are one row and it is well formed).
-    fn join_elems(&self, program: &Program, ea: &Elem, eb: &Elem) -> Option<Elem> {
-        let mut out = None;
-        match (inst_defs(ea), inst_defs(eb)) {
-            (None, None) => {
-                if same_elem(ea, eb) {
-                    out = Some(clone_elem(ea));
-                }
-            }
-            (Some(x), Some(y)) => {
-                let both_row = match (ea, eb) {
-                    (Elem::Row(d), Elem::Row(e)) => d == e,
-                    _ => false,
-                };
-                if both_row && self.wf_elem(program, ea) {
-                    out = Some(clone_elem(ea));
+    /// The sorted merge writes at most one element per consumed definition.
+    fn joined_instances<M: TableBuffer<usize>>(
+        x: &[usize],
+        y: &[usize],
+        host: &mut M,
+    ) -> Result<Option<Elem>, Stop> {
+        let space = host.fresh(x.len() + y.len())?;
+        let ids = merge_sets(x, y, space);
+        if ids.is_empty() {
+            Ok(None)
+        } else {
+            Ok(Some(Elem::Inst(ids)))
+        }
+    }
+
+    /// Two equal local rows retain their row type when it is well formed.
+    fn join_elems<M: TableBuffer<usize>>(
+        &self,
+        program: &Program,
+        ea: Elem,
+        eb: Elem,
+        host: &mut M,
+    ) -> Result<Option<Elem>, Stop> {
+        match (ea, eb) {
+            (Elem::Inst(x), Elem::Inst(y)) => Self::joined_instances(&x, &y, host),
+            (Elem::Inst(x), Elem::Row(d)) => Self::joined_instances(&x, &[d], host),
+            (Elem::Row(d), Elem::Inst(y)) => Self::joined_instances(&[d], &y, host),
+            (Elem::Row(d), Elem::Row(e)) => {
+                if d == e && self.wf_elem(program, &Elem::Row(d)) {
+                    Ok(Some(Elem::Row(d)))
                 } else {
-                    let u = union_sets(&x, &y);
-                    if !u.is_empty() {
-                        out = Some(Elem::Inst(u));
-                    }
+                    Self::joined_instances(&[d], &[e], host)
                 }
             }
-            _ => {}
-        }
-        out
-    }
-
-    /// The smallest `ss` that an instance expression of the least type `t` is typed `inst ss` at:
-    /// the instance type itself, or `{d}` for a row of the definition `d` when that is well formed.
-    fn instance_set(&self, program: &Program, t: &Ty) -> Option<Vec<usize>> {
-        let mut out = None;
-        if let Some(e) = elem_of(t) {
-            match &e {
-                Elem::Inst(s) => out = Some(s.to_vec()),
-                Elem::Row(d) => {
-                    if self.wf_elem(program, &Elem::Inst(single(*d))) {
-                        out = Some(single(*d));
-                    }
+            (x, y) => {
+                if same_elem(&x, &y) {
+                    Ok(Some(x))
+                } else {
+                    Ok(None)
                 }
-                _ => {}
             }
         }
-        out
     }
 
     /// Every definition of a set has the unit in its table of the measure.
@@ -569,9 +680,10 @@ impl Typer {
         if f.measure >= program.measures.len() || f.exponent == 0 {
             return false;
         }
-        match self.instance_set(program, kid) {
-            Some(s) => Typer::all_have_unit(program, &s, f.measure, f.unit),
-            None => false,
+        match elem_of(kid) {
+            Some(Elem::Inst(ids)) => Typer::all_have_unit(program, ids, f.measure, f.unit),
+            Some(Elem::Row(d)) => Typer::all_have_unit(program, &[*d], f.measure, f.unit),
+            _ => false,
         }
     }
 
@@ -596,7 +708,13 @@ impl Typer {
     /// factor needs an instance expression typed at `inst ss` for some `ss` whose definitions all
     /// have the unit in their table of the measure; the smallest `ss` serves best (the instance
     /// type itself, or `{d}` for a row of the definition `d`, which needs `{d}` to be well formed).
-    fn unit_type(&self, program: &Program, fs: &[Factor], kids: &[Ty]) -> Option<Ty> {
+    fn unit_type<M: InferenceBuffer + TableBuffer<(usize, i64)>>(
+        &self,
+        program: &Program,
+        fs: &[Factor],
+        kids: &[Ty],
+        host: &mut M,
+    ) -> Result<Option<Ty>, Stop> {
         let mut ok = !fs.is_empty();
         let mut i = 0;
         while ok && i < fs.len() {
@@ -606,58 +724,58 @@ impl Typer {
         ok = ok && Typer::one_instance_per_measure(fs);
         let mut out = None;
         if ok {
-            let mut pairs = Vec::new();
+            let mut pairs = host.fresh(fs.len())?;
             let mut p = 0;
             while p < fs.len() {
                 pairs.push((fs[p].measure, fs[p].exponent));
                 p += 1;
             }
-            if let Some(d) = comb_dim(program, &pairs) {
+            if let Some(d) = try_comb_dim(host, program, &pairs)? {
                 let t = Ty::Elem(Elem::Measure(Meas::Dimension(d)));
                 if self.wf(program, &t) {
                     out = Some(t);
                 }
             }
         }
-        out
+        Ok(out)
     }
 }
 
-/// `Typed.range`: both ends have one type, a number or a measure.
-fn range_type(lo: &Ty, hi: &Ty) -> Option<Ty> {
-    let mut out = None;
+/// The common element type, before checking that it can bound a range.
+fn common_endpoint<'a>(lo: &'a Ty, hi: &Ty) -> Option<&'a Elem> {
     if let (Some(a), Some(b)) = (elem_of(lo), elem_of(hi)) {
-        if same_elem(&a, &b) {
-            match &a {
-                Elem::Number => out = Some(Ty::Elem(Elem::Range(RangeOf::Number))),
-                Elem::Measure(m) => {
-                    out = Some(Ty::Elem(Elem::Range(RangeOf::Measure(clone_meas(m)))));
-                }
-                _ => {}
-            }
+        if same_elem(a, b) {
+            return Some(a);
         }
     }
-    out
+    None
 }
 
-/// `Typed.lower`, `upper`: the type of an end of a range.
-fn lower_type(r: &Ty) -> Option<Ty> {
-    let mut out = None;
-    if let Some(Elem::Range(x)) = elem_of(r) {
-        out = Some(Ty::Elem(range_elem(&x)));
+fn matches_endpoint(a: &Elem, r: &RangeOf) -> bool {
+    match r {
+        RangeOf::Number => matches!(a, Elem::Number),
+        RangeOf::Measure(m) => match a {
+            Elem::Measure(n) => same_meas(n, m),
+            _ => false,
+        },
     }
-    out
 }
 
-/// `Typed.member`: a value of the type of the ends of a range.
+/// `Typed.member`: compare the operand to the endpoint without copying the dimension.
 fn member_type(x: &Ty, r: &Ty) -> Option<Ty> {
     let mut out = None;
     if let (Some(a), Some(Elem::Range(rr))) = (elem_of(x), elem_of(r)) {
-        if same_elem(&a, &range_elem(&rr)) {
+        if matches_endpoint(a, rr) {
             out = Some(Ty::Elem(Elem::Boolean));
         }
     }
     out
+}
+
+fn matches_key(t: &Ty, key: &KeyPart) -> bool {
+    match key {
+        KeyPart::Plain(p) | KeyPart::Range(p) => matches_part(t, p),
+    }
 }
 
 /// A lookup has the table and one key for every part of the key of the table.

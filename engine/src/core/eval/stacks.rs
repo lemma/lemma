@@ -1,7 +1,7 @@
 //! Stacks of items that are `Copy`, as a vector and the number of items in use (`top`). A push
 //! overwrites the slot at `top` or extends the vector; a pop copies the item out by index.
 
-use crate::eval::outcome::Place;
+use crate::eval::outcome::{Entry, Memo, Place};
 use crate::eval::storage::{self, Stop, Storage};
 
 /// A place on the stack of the machine and the cursor that it is stepped with.
@@ -113,6 +113,9 @@ impl Default for PlaceStack {
 /// The same depth-first traversal serves a stack that the allocator of the program grows, and a
 /// host that can refuse a stack allocation.
 pub(crate) trait WorkStack {
+    fn places(&mut self, count: usize) -> Result<Vec<Place>, Stop>;
+    fn memo(&mut self, roots: usize) -> Result<Memo, Stop>;
+    fn record(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop>;
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop>;
     /// Whether no place is scheduled.
     fn is_idle(&self) -> bool;
@@ -121,6 +124,19 @@ pub(crate) trait WorkStack {
 }
 
 impl WorkStack for PlaceStack {
+    fn places(&mut self, count: usize) -> Result<Vec<Place>, Stop> {
+        Ok(Vec::with_capacity(count))
+    }
+
+    fn memo(&mut self, roots: usize) -> Result<Memo, Stop> {
+        Ok(Memo::with_capacity(roots))
+    }
+
+    fn record(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.push(entry);
+        Ok(())
+    }
+
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
         storage::room(self.top)?;
         self.push(pending);
@@ -142,6 +158,19 @@ pub(crate) struct CheckedStack<M> {
 }
 
 impl<M: Storage> WorkStack for CheckedStack<M> {
+    fn places(&mut self, count: usize) -> Result<Vec<Place>, Stop> {
+        use crate::plan::premises::TableBuffer;
+        self.host.fresh(count)
+    }
+
+    fn memo(&mut self, roots: usize) -> Result<Memo, Stop> {
+        Memo::try_with_capacity(roots, &mut self.host)
+    }
+
+    fn record(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.try_push(entry, &mut self.host)
+    }
+
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
         self.stack.try_push(&mut self.host, pending)
     }

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.WalkRead
 public import Proofs.Reasons.TypingSizeFolds
 
 /-! The loops of the size spot that decide a property of some row. -/
@@ -18,24 +19,23 @@ theorem usize_succ (k : Usize) (n : Nat) (hk : k.val < n) (hn : n ≤ Usize.max)
   exact ⟨z, hz, by rw [hz2]; simp⟩
 
 /-- The end of the body of a loop that or's a property of the row into the flag. -/
-theorem or_tail (n : Nat) (b acc : Bool) (k : Usize) (hk : k.val < n) (hn : n ≤ Usize.max)
+theorem or_tail (b acc : Bool) (i j next : Usize) (inc : j + 1#usize = ok next)
     (Φ : Prop) (hb : b = true ↔ ¬ Φ) :
-    ∃ acc' k1, (do
+    ∃ acc', (do
         let found1 ← (if b = true then ok acc else ok true)
-        let k1 ← k + 1#usize
-        ok (cont (found1, k1)) : Result (ControlFlow (Bool × Usize) Bool)) = ok (cont (acc', k1)) ∧
-      k1.val = k.val + 1 ∧ (acc' = true ↔ acc = true ∨ Φ) := by
-  obtain ⟨k1, hk1, hk1v⟩ := usize_succ k n hk hn
+        let r ← j + 1#usize
+        ok (cont (found1,i,r)) : Result (ControlFlow (Bool × RowCursor) Bool)) = ok (cont (acc',i,next)) ∧
+        (acc' = true ↔ acc = true ∨ Φ) := by
   by_cases hbt : b = true
-  · simp only [hbt, ↓reduceIte, bind_ok, hk1]
-    refine ⟨acc, k1, rfl, hk1v, ?_⟩
+  · simp only [hbt, ↓reduceIte, bind_ok, inc]
+    refine ⟨acc, rfl, ?_⟩
     constructor
     · intro h; exact Or.inl h
     · rintro (h | h)
       · exact h
       · exact absurd h (hb.mp hbt)
-  · simp only [hbt, Bool.false_eq_true, ↓reduceIte, bind_ok, hk1]
-    refine ⟨true, k1, rfl, hk1v, ?_⟩
+  · simp only [hbt, Bool.false_eq_true, ↓reduceIte, bind_ok, inc]
+    refine ⟨true, rfl, ?_⟩
     simp only [true_iff]
     right
     by_contra hΦ
@@ -45,29 +45,28 @@ theorem or_tail (n : Nat) (b acc : Bool) (k : Usize) (hk : k.val < n) (hn : n �
 theorem size_not_positive_spec {rp : ir.program.Program} (d : Usize) {rd : ir.program.Definition}
     {D : Definition} (hrd : rp.definitions.val[d.val]? = some rd)
     (hdr : DefRep rp.exprs.nodes.val rd D) (rows : Slice (Usize × Usize)) {ml ul : Nat}
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
-    plan.typing_reasons.size_not_positive rp d rows ⦃ b =>
+    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul) :
+    plan.typing_reasons.size_not_positive rp d key ⦃ b =>
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         ∃ q, r.size = .number q ∧ ¬ 0 < q ⦄ := by
   unfold plan.typing_reasons.size_not_positive plan.typing_reasons.size_not_positive_loop
-  have h := rows_fold_or hdr hrows
-    (fun found k => plan.typing_reasons.size_not_positive_loop.body rp d rows found k)
+  have h := rows_fold_or hdr hrows scan
+    (fun found k => plan.typing_reasons.size_not_positive_loop.body rp d key found k.1 k.2)
     (fun _ r => ∃ q, r.size = .number q ∧ ¬ 0 < q)
     (by
       intro acc k hk
       unfold plan.typing_reasons.size_not_positive_loop.body
-      have : ¬ k < Slice.len rows := fun h => hk ((slice_len_lt rows k).mp h)
-      simp [this])
+      simp [hk])
     (by
-      intro acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hm hn
+      intro acc k i1 i2 next t r rt rr found hk1 ht hr hrt hrr htr hrrp hm hn
       unfold plan.typing_reasons.size_not_positive_loop.body
-      have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
-      simp only [hlt, ↓reduceIte, alloc.vec.Vec.index_slice_index, vec_idx d hrd, slice_at k hkr,
+      simp only [found, alloc.vec.Vec.index_slice_index, vec_idx d hrd,
         bind_ok, uncurry_apply_pair, vec_idx i1 hrt, vec_idx i2 hrr]
       obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremLiteralPositive_spec (rp := rp) rr.size r.size hrrp.2)
       rw [hb]
       simp only [bind_ok]
-      exact or_tail rows.val.length b acc k hk rows.property (∃ q, r.size = .number q ∧ ¬ 0 < q)
+      exact or_tail b acc i1 i2 next hk1 (∃ q, r.size = .number q ∧ ¬ 0 < q)
         (by
           rw [hbi]
           constructor
@@ -83,34 +82,38 @@ theorem size_not_positive_spec {rp : ir.program.Program} (d : Usize) {rd : ir.pr
 
 /-- Some row has a size that reads a `given`. -/
 theorem size_reads_given_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) (d : Usize) (dl : Nat)
-    (hd : NatRep d dl) {rd : ir.program.Definition} {D : Definition}
-    (hD : P.definitions[dl]? = some D) (hdr : DefRep rp.exprs.nodes.val rd D)
+    {A : Annotations} (d : Usize) (dl : Nat)
+    {rd : ir.program.Definition} {D : Definition}
+    (hrd : rp.definitions.val[d.val]? = some rd)
+    {walk : plan.occurrences.DefinitionWalk} (rep : DefinitionWalkRep rp ra A walk (D,dl)) (hdr : DefRep rp.exprs.nodes.val rd D)
     (rows : Slice (Usize × Usize)) {ml ul : Nat}
-    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul) :
-    plan.typing_reasons.size_reads_given rp ra d rows ⦃ b =>
+    (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul) :
+    plan.typing_reasons.size_reads_given rp walk d key ⦃ b =>
       b = true ↔ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         (Expr.occ (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true ⦄ := by
   unfold plan.typing_reasons.size_reads_given plan.typing_reasons.size_reads_given_loop
-  have h := rows_fold_or hdr hrows
-    (fun found k => plan.typing_reasons.size_reads_given_loop.body rp ra d rows found k)
+  have h := rows_fold_or hdr hrows scan
+    (fun found k => plan.typing_reasons.size_reads_given_loop.body rp walk d key found k.1 k.2)
     (fun t r => (Expr.occ (A.size dl ml ul) r.size).any (fun x => decide x.1.IsGiven) = true)
     (by
       intro acc k hk
       unfold plan.typing_reasons.size_reads_given_loop.body
-      have : ¬ k < Slice.len rows := fun h => hk ((slice_len_lt rows k).mp h)
-      simp [this])
+      simp [hk])
     (by
-      intro acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hm hn
+      intro acc k i1 i2 next t r rt rr found hk1 ht hr hrt hrr htr hrrp hm hn
       unfold plan.typing_reasons.size_reads_given_loop.body
-      have hlt : k < Slice.len rows := (slice_len_lt rows k).mpr hk
-      simp only [hlt, ↓reduceIte, slice_at k hkr, bind_ok, uncurry_apply_pair]
-      obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremReadsNoGiven_spec Produce.occurrences_proof hI d
-        i1 i2 dl D t r hd hD ht hr)
-      rw [hb]
-      simp only [bind_ok]
+      simp only [found, bind_ok, uncurry_apply_pair]
+      obtain ⟨occ,call,rel⟩ := rep.row hdr i1 i2 ht hr
+      have valid : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o → ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n := by
+        intro k o hit
+        obtain ⟨x, _, hx⟩ := Tt_F2_get' rel k o hit
+        exact Lemma.Link.ExprRep.node hx.1
+      obtain ⟨b,hb,ok⟩ := spec_imp_exists (PremReadsLoop_spec rp occ valid)
+      have hbi := ok.trans (PremOccAny_iff rel)
+      simp only [HeapSpec.vec_index_ok hrd,bind_ok,call,plan.premises.no_given,hb]
       subst hm hn
-      exact or_tail rows.val.length b acc k hk rows.property _ hbi)
+      exact or_tail b acc i1 i2 next hk1 _ hbi)
     false
   refine spec_mono h ?_
   intro b hb

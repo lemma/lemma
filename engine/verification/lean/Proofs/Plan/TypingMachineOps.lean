@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.TypeCopy
 public import Proofs.Plan.TypingMachineKids
 public import Proofs.Plan.TypingMachineParts
 public import Proofs.Plan.TypingMachineRoom
@@ -40,10 +41,10 @@ theorem push_loop_spec (N : NeedSameTy) (self : plan.typing.Typer) (parent : Usi
     (ty : ir.syntax.Ty) {P : Program} {D : Nat} {bs : List Ty} {T : Ty}
     (hok : TMScopesOk P D self.scopes.val) (hty : TyRep ty T)
     (hp : ScopeIdRep self.scopes.val parent.val bs) :
-    plan.typing.Typer.push_loop self parent ty 0#usize 0#usize ⦃ r =>
+    plan.typing.Typer.try_push_loop self parent ty 0#usize 0#usize ⦃ r =>
       r.1 = self ∧ (r.2.val = 0 ∨ ScopeIdRep self.scopes.val r.2.val (T :: bs)) ∧
         (r.2.val = 0 → TMMiss self.scopes.val parent T self.scopes.val.length) ⦄ := by
-  unfold plan.typing.Typer.push_loop
+  unfold plan.typing.Typer.try_push_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Usize × Usize) =>
       if q.1.val = 0 then self.scopes.val.length + 1 - q.2.val else 0)
@@ -52,7 +53,7 @@ theorem push_loop_spec (N : NeedSameTy) (self : plan.typing.Typer) (parent : Usi
       (q.1.val = 0 → TMMiss self.scopes.val parent T q.2.val))
   · rintro ⟨found, i⟩ ⟨hi, hf, hmiss⟩
     simp only at hi hf hmiss ⊢
-    unfold plan.typing.Typer.push_loop.body
+    unfold plan.typing.Typer.try_push_loop.body
     simp only []
     split
     · rename_i hz
@@ -141,6 +142,9 @@ theorem push_loop_spec (N : NeedSameTy) (self : plan.typing.Typer) (parent : Usi
       · exact ⟨Or.inr h, fun h0 => absurd h0 hz'⟩
   · exact ⟨by simp, Or.inl rfl, fun _ j n hj => by simp at hj⟩
 
+abbrev directPush := plan.typing.Typer.try_push
+  (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot plan.typing.ScopeNode)
+
 /-- `push`: the id of the scope with one more binder, in a table that has grown. -/
 theorem tm_push (N : NeedSameTy) {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Expr}
     {bs0 : List Ty} (self : plan.typing.Typer) (parent : Usize) (ty : ir.syntax.Ty)
@@ -149,28 +153,24 @@ theorem tm_push (N : NeedSameTy) {rp : ir.program.Program} {P : Program} {D : Na
     (hwf : Ty.WF P D T) (hfun : ∀ T', TyRep ty T' → T' = T)
     (hroom : self.scopes.val.length < Usize.max)
     (hcnt : TMScCnt P D e0 bs0 self.scopes.val) (hmem : TMSc P D e0 bs0 (T :: bs)) :
-    Spec' (plan.typing.Typer.push self parent ty) (fun r =>
-      TMGrow self.scopes.val r.2.scopes.val ∧ r.2.memo = self.memo ∧
-      r.2.definition = self.definition ∧ ScopeIdRep r.2.scopes.val r.1.val (T :: bs) ∧
-      TyperOk rp P D r.2 ∧ TMScCnt P D e0 bs0 r.2.scopes.val ∧
-      r.2.scopes.val.length ≤ self.scopes.val.length + 1) := by
-  unfold plan.typing.Typer.push
+    ∃ (id : Usize) (out : plan.typing.Typer), directPush self parent ty () = ok (.Ok id,out,()) ∧
+      TMGrow self.scopes.val out.scopes.val ∧ out.memo = self.memo ∧
+      out.definition = self.definition ∧ ScopeIdRep out.scopes.val id.val (T :: bs) ∧
+      TyperOk rp P D out ∧ TMScCnt P D e0 bs0 out.scopes.val ∧
+      out.scopes.val.length ≤ self.scopes.val.length + 1 := by
+  unfold directPush plan.typing.Typer.try_push
   obtain ⟨⟨self1, found⟩, hr, hq⟩ := Lemma.Proofs.spec_imp_exists (push_loop_spec N self parent ty hT.2.1 hty hp)
   rw [hr]
   simp only [Std.bind_ok]
   obtain ⟨rfl, hf, hmiss⟩ := hq
   dsimp only at hT hp hf hmiss hroom hcnt
-  show Spec' (if found = 0#usize then do
-      let v ← alloc.vec.Vec.push self1.scopes ({ parent, ty } : plan.typing.ScopeNode)
-      ok (alloc.vec.Vec.len v, { self1 with scopes := v })
-    else ok (found, self1)) _
   by_cases hz : found = 0#usize
   · have hz' : found.val = 0 := by rw [hz]; simp
-    simp only [hz, ↓reduceIte]
+    simp only [hz]
     obtain ⟨v, hv, hq⟩ := Spec'.push self1.scopes ({ parent, ty } : plan.typing.ScopeNode) hroom
-    rw [hv]
-    simp only [Std.bind_ok]
-    refine Spec'.of_ok ?_
+    simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,hv,ite_true,
+      uncurry,Std.bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    refine ⟨_,_,rfl,?_⟩
     have hbound := TMScopeIdRep_bound hp
     have hscopes : v.val = self1.scopes.val ++ [({ parent, ty } : plan.typing.ScopeNode)] := hq
     have hgrow : TMGrow self1.scopes.val v.val := ⟨_, hscopes⟩
@@ -251,8 +251,8 @@ theorem tm_push (N : NeedSameTy) {rp : ir.program.Program} {P : Program} {D : Na
     · show v.val.length ≤ _
       rw [hscopes]
       simp
-  · simp only [hz, ↓reduceIte]
-    refine Spec'.of_ok ⟨TMGrow.refl _, rfl, rfl, ?_, hT, hcnt, Nat.le_add_right _ _⟩
+  · simp only [uncurry,hz, ↓reduceIte]
+    refine ⟨_,_,rfl,TMGrow.refl _, rfl, rfl, ?_, hT, hcnt, Nat.le_add_right _ _⟩
     have hz' : found.val ≠ 0 := by
       intro h
       apply hz
@@ -263,78 +263,33 @@ theorem tm_push (N : NeedSameTy) {rp : ir.program.Program} {P : Program} {D : Na
 
 /-! ## The memo -/
 
-/-- A clone of a type of the memo stands for the same type. -/
-def TMClone : Option ir.syntax.Ty → Option ir.syntax.Ty → Prop
-  | none, none => True
-  | some a, some b => ∀ T, TyRep a T → TyRep b T
-  | _, _ => False
-
-theorem TMRes.clone {P : Program} {Γ : Scope} {e : Expr} {r0 r1 : Option ir.syntax.Ty}
-    (h : TMRes P Γ e r0) (hc : TMClone r0 r1) : TMRes P Γ e r1 := by
-  cases r0 with
-  | none =>
-    cases r1 with
-    | none => exact h
-    | some _ => exact hc.elim
-  | some a =>
-    cases r1 with
-    | none => exact hc.elim
-    | some b =>
-      obtain ⟨T, hT, hL⟩ := h
-      exact ⟨T, hc T hT, hL⟩
-
-/-- The entry `i` of the row of an expression is cloned by `memo_ty`. -/
-theorem tm_memo_ty (N : NeedCloneTy) (self : plan.typing.Typer) (expr i : Usize)
-    {row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)} {s : Usize} {r0 : Option ir.syntax.Ty}
-    (hrow : self.memo.val[expr.val]? = some row) (hi : row.val[i.val]? = some (s, r0))
-    (hT : ∀ t, r0 = some t → ∃ T, TyRep t T) :
-    ∃ o, plan.typing.Typer.memo_ty self expr i = ok o ∧ TMClone r0 o := by
-  apply Lemma.Proofs.spec_imp_exists
-  unfold plan.typing.Typer.memo_ty
-  have hx : expr.val < self.memo.val.length := (List.getElem?_eq_some_iff.mp hrow).1
-  have hi' : i.val < row.val.length := (List.getElem?_eq_some_iff.mp hi).1
-  have hv : self.memo.val[expr.val] = row := by
-    have := List.getElem?_eq_getElem hx
-    rw [hrow] at this
-    exact (Option.some.inj this).symm
-  have hw : row.val[i.val] = (s, r0) := by
-    have := List.getElem?_eq_getElem hi'
-    rw [hi] at this
-    exact (Option.some.inj this).symm
-  step as ⟨v, hv'⟩
-  step as ⟨p, o, hpo⟩
-  subst hv'
-  simp only [hv, hw, Prod.mk.injEq] at hpo
-  obtain ⟨-, rfl⟩ := hpo
-  cases o with
-  | none => simp [TMClone]
-  | some t =>
-    obtain ⟨T, hTt⟩ := hT t rfl
-    obtain ⟨t1, ht1, hrep⟩ := N t T hTt
-    simp only [ht1, Std.bind_ok, spec_ok, TMClone]
-    intro T' hT'
-    have := TMFun.tyRep_fun hT' hTt
-    subst this
-    exact hrep
-
-/-- `recall`: a hit is the least type or no type of the expression in the scope. -/
-theorem tm_recall (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D : Nat}
-    (self : plan.typing.Typer) (expr scope : Usize) (hT : TyperOk rp P D self)
-    (hx : expr.val < rp.exprs.nodes.val.length) :
-    ∃ o, plan.typing.Typer.recall self expr scope = ok o ∧ (∀ r, o = some r →
+/-- `recorded`: a hit is the least type or no type of the expression in the scope. -/
+theorem tm_recorded {rp : ir.program.Program} {P : Program} {D : Nat}
+    (self : plan.typing.Typer) (expr scope : Usize) (hT : TyperOk rp P D self) :
+    ∃ o, plan.typing.Typer.recorded self expr scope = ok o ∧ (∀ r, o = some r →
       ∀ e bs, ExprRep rp.exprs.nodes.val expr.val e → ScopeIdRep self.scopes.val scope.val bs →
         TMRes P ⟨D, bs⟩ e r) ∧
-      (o = none → ∀ row, self.memo.val[expr.val]? = some row → ∀ en ∈ row.val,
+      (o = none → ∀ row, memoAt self.memo expr.val = some row → ∀ en ∈ row.val,
         en.1.val ≠ scope.val) := by
-  have hxr : expr.val < self.memo.val.length := by rw [hT.2.2.1]; exact hx
-  obtain ⟨row, hrow⟩ : ∃ row, self.memo.val[expr.val]? = some row :=
-    ⟨self.memo.val[expr.val], List.getElem?_eq_getElem hxr⟩
-  have hrowv : self.memo.val[expr.val] = row := by
-    have := List.getElem?_eq_getElem hxr
-    rw [hrow] at this
-    exact (Option.some.inj this).symm
+  obtain ⟨o, lookup, key⟩ := spec_imp_exists
+    (TableSpec.get_spec self.memo.index (expr,0#usize,0#usize) hT.2.2.1.valid)
+  change o.map (·.val) = keyGet self.memo.index expr.val 0 0 at key
+  unfold plan.typing.Typer.recorded
+  rw [lookup]
+  rcases o with _ | slot
+  · have miss : keyGet self.memo.index expr.val 0 0 = none := key.symm
+    exact ⟨none,by simp only [Std.bind_ok],by simp,by simp [memoAt,miss]⟩
+  have hit : keyGet self.memo.index expr.val 0 0 = some slot.val := key.symm
+  have hxr := hT.2.2.1.bounded _ _ hit
+  obtain ⟨row, physical⟩ : ∃ row, self.memo.rows.val[slot.val]? = some row :=
+    ⟨self.memo.rows.val[slot.val],List.getElem?_eq_getElem hxr⟩
+  have hrow : memoAt self.memo expr.val = some row := by simp only [memoAt,hit]; exact physical
+  have hrowv : self.memo.rows.val[slot.val] = row := by
+    rw [List.getElem?_eq_getElem hxr] at physical
+    exact Option.some.inj physical
   apply Lemma.Proofs.spec_imp_exists
-  unfold plan.typing.Typer.recall plan.typing.Typer.recall_loop
+  simp only [Std.bind_ok]
+  unfold plan.typing.Typer.recorded_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Option (Option ir.syntax.Ty) × Usize) =>
       if q.1.isNone then row.val.length + 1 - q.2.val else 0)
@@ -344,12 +299,12 @@ theorem tm_recall (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D :
       (q.1 = none → ∀ k en, k < q.2.val → row.val[k]? = some en → en.1.val ≠ scope.val))
   · rintro ⟨found, i⟩ ⟨hi, hf, hmiss⟩
     simp only at hi hf hmiss ⊢
-    unfold plan.typing.Typer.recall_loop.body
+    unfold plan.typing.Typer.recorded_loop.body
     simp only [core.option.Option.is_none]
     by_cases hn : found.isNone = true
     · simp only [hn, ↓reduceIte]
       have hn' : found = none := by simpa using hn
-      have hxl : expr.val < self.memo.length := hxr
+      have hxl : slot.val < self.memo.rows.length := hxr
       simp only [alloc.vec.Vec.index_slice_index]
       step as ⟨v, hv⟩
       have hv' : v = row := by rw [hv, hrowv]
@@ -362,23 +317,23 @@ theorem tm_recall (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D :
         have hmem : v.val[i.val]? = some (p, o) := by
           rw [List.getElem?_eq_getElem hc', ← hpo]
         have hent : (p, o) ∈ v.val := List.mem_of_getElem? hmem
-        obtain ⟨hs_le, hT', hres⟩ := hT.2.2.2 expr.val v hrow p o hent
+        obtain ⟨-, -, hres⟩ := hT.2.2.2 expr.val v hrow p o hent
         have hip : i.val + 1 ≤ Usize.max := by
           have := v.property
           omega
         by_cases hps : p = scope
         · simp only [hps, ↓reduceIte]
           subst hps
-          obtain ⟨o1, ho1, hcl⟩ := tm_memo_ty N self expr i hrow hmem hT'
-          rw [ho1]
-          simp only [Std.bind_ok]
+          step as ⟨entry,sameEntry⟩
+          rw [← hpo] at sameEntry
+          subst entry
           step as ⟨i3, hi3⟩
           refine ⟨by omega, ?_, fun h => by simp at h, by simp; omega⟩
           intro r hr
-          have hr' : o1 = r := by simpa using hr
+          have hr' : o = r := by simpa using hr
           subst hr'
           intro e bs he hbs
-          exact (hres e he bs hbs).clone hcl
+          exact hres e he bs hbs
         · simp only [hps, ↓reduceIte]
           step as ⟨i3, hi3⟩
           refine ⟨by omega, hf, ?_, ?_⟩
@@ -413,6 +368,36 @@ theorem tm_recall (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D :
       simp at hn
   · exact ⟨by simp, by simp, fun _ k en hk => by simp at hk⟩
 
+open plan.occurrences.Direct.Insts in
+abbrev directRecall := plan.typing.Typer.try_recall
+  (Lemma_irPlanPremisesTableBuffer Usize) (Lemma_irPlanPremisesTableBuffer (Usize × I64))
+  (Lemma_irPlanPremisesTableBuffer ir.syntax.KeyPart)
+
+open plan.occurrences.Direct.Insts in
+abbrev directRemember := plan.typing.Typer.try_remember Lemma_irPlanTypingInferenceBuffer
+  (Lemma_irPlanTypingSlot (Usize × Option ir.syntax.Ty))
+  (Lemma_irPlanPremisesTableBuffer Usize) (Lemma_irPlanPremisesTableBuffer (Usize × I64))
+  (Lemma_irPlanPremisesTableBuffer ir.syntax.KeyPart)
+
+abbrev directDeliver := plan.typing.try_deliver
+  (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot ir.syntax.Ty)
+
+/-- `recall`: a hit is the least type or no type of the expression in the scope. -/
+theorem tm_recall {rp : ir.program.Program} {P : Program} {D : Nat}
+    (self : plan.typing.Typer) (expr scope : Usize) (hT : TyperOk rp P D self) :
+    ∃ o, directRecall self expr scope () = ok (.Ok o,()) ∧ (∀ r, o = some r →
+      ∀ e bs, ExprRep rp.exprs.nodes.val expr.val e → ScopeIdRep self.scopes.val scope.val bs →
+        TMRes P ⟨D, bs⟩ e r) ∧
+      (o = none → ∀ row, memoAt self.memo expr.val = some row → ∀ en ∈ row.val,
+        en.1.val ≠ scope.val) := by
+  obtain ⟨value,run,hit,miss⟩ := tm_recorded self expr scope hT
+  refine ⟨value,?_,hit,miss⟩
+  cases value with
+  | none => simp [directRecall,plan.typing.Typer.try_recall,run]
+  | some t =>
+    simp [directRecall,plan.typing.Typer.try_recall,run,
+      CopyTrace.cached_direct,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+
 theorem TMScopeIdRep_fun {nodes : List plan.typing.ScopeNode} {id : Nat} {bs bs' : List Ty}
     (h : ScopeIdRep nodes id bs) (h' : ScopeIdRep nodes id bs') : bs = bs' := by
   induction h generalizing bs' with
@@ -427,89 +412,43 @@ theorem TMScopeIdRep_fun {nodes : List plan.typing.ScopeNode} {id : Nat} {bs bs'
 
 /-- The entries of a row of the memo are of distinct scopes. -/
 def TMMemoDist (self : plan.typing.Typer) : Prop :=
-  ∀ (x : Nat) (row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)), self.memo.val[x]? = some row →
+  ∀ (x : Nat) (row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)), memoAt self.memo x = some row →
     (row.val.map fun en => en.1.val).Nodup
 
 /-- `remember`: the memo has one more entry, which is right. -/
-theorem tm_remember (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D : Nat}
+theorem tm_remember {rp : ir.program.Program} {P : Program} {D : Nat}
     (self : plan.typing.Typer) (expr scope : Usize) (result : Option ir.syntax.Ty) {e : Expr}
     {bs : List Ty} (hT : TyperOk rp P D self) (he : ExprRep rp.exprs.nodes.val expr.val e)
     (hs : ScopeIdRep self.scopes.val scope.val bs) (hr : TMRes P ⟨D, bs⟩ e result)
-    (hroom : ∀ row, self.memo.val[expr.val]? = some row → row.val.length < Usize.max)
+    (hroom : ∀ row, memoAt self.memo expr.val = some row → row.val.length < Usize.max)
     (hdist : TMMemoDist self)
-    (hfresh : ∀ row, self.memo.val[expr.val]? = some row → ∀ en ∈ row.val,
+    (hfresh : ∀ row, memoAt self.memo expr.val = some row → ∀ en ∈ row.val,
       en.1.val ≠ scope.val) :
-    Spec' (plan.typing.Typer.remember self expr scope result) (fun self2 =>
+    ∃ self2, directRemember self expr scope result () = ok (.Ok (),self2,()) ∧
       self2.scopes = self.scopes ∧ self2.definition = self.definition ∧ TyperOk rp P D self2 ∧
-      TMMemoDist self2 ∧ ∀ y, y ≠ expr.val → self2.memo.val[y]? = self.memo.val[y]?) := by
+      TMMemoDist self2 ∧ ∀ y, y ≠ expr.val → memoAt self2.memo y = memoAt self.memo y := by
   have hx : expr.val < rp.exprs.nodes.val.length := he.lt
-  have hxr : expr.val < self.memo.val.length := by rw [hT.2.2.1]; exact hx
-  have hxl : expr.val < self.memo.length := hxr
-  obtain ⟨row, hrow⟩ : ∃ row, self.memo.val[expr.val]? = some row :=
-    ⟨self.memo.val[expr.val], List.getElem?_eq_getElem hxr⟩
-  have hrowv : self.memo.val[expr.val] = row := by
-    have := List.getElem?_eq_getElem hxr
-    rw [hrow] at this
-    exact (Option.some.inj this).symm
-  suffices tail : ∀ kept : Option ir.syntax.Ty, TMClone result kept →
-      (∀ t, kept = some t → ∃ T, TyRep t T) →
-      Spec' (do
-        let (v, back) ← alloc.vec.Vec.index_mut
-          (core.slice.index.SliceIndexUsizeSlice
-            (alloc.vec.Vec (Usize × Option ir.syntax.Ty))) self.memo expr
-        let v1 ← alloc.vec.Vec.push v (scope, kept)
-        ok ({ self with memo := back v1 } : plan.typing.Typer))
-      (fun self2 =>
-        self2.scopes = self.scopes ∧ self2.definition = self.definition ∧ TyperOk rp P D self2 ∧
-        TMMemoDist self2 ∧ ∀ y, y ≠ expr.val → self2.memo.val[y]? = self.memo.val[y]?) by
-    unfold plan.typing.Typer.remember
-    cases result with
-    | none =>
-      simp only [Std.bind_ok]
-      exact tail none trivial (by simp)
-    | some t =>
-      obtain ⟨T, hTt, _⟩ := hr
-      obtain ⟨t1, ht1, hrep⟩ := N t T hTt
-      simp only [ht1, Std.bind_ok]
-      refine tail (some t1) ?_ ?_
-      · intro T' hT'
-        have := TMFun.tyRep_fun hT' hTt
-        subst this
-        exact hrep
-      · intro t' ht'
-        cases ht'
-        exact ⟨T, hrep⟩
-  intro kept hcl hkT
-  simp only [alloc.vec.Vec.index_mut_slice_index]
-  obtain ⟨⟨v, back⟩, hvb, hv, hback⟩ := Lemma.Proofs.spec_imp_exists
-    (alloc.vec.Vec.index_mut_usize_spec self.memo expr hxl)
-  rw [hvb]
-  simp only [Std.bind_ok]
-  have hv' : v = row := by rw [hv, hrowv]
-  subst hv'
-  show Spec' (do
-      let v1 ← alloc.vec.Vec.push v (scope, kept)
-      ok ({ self with memo := back v1 } : plan.typing.Typer)) _
-  obtain ⟨v1, hv1, hq⟩ := Spec'.push v (scope, kept) (hroom v hrow)
-  rw [hv1]
-  simp only [Std.bind_ok]
-  have hmemo : (back v1).val = self.memo.val.set expr.val v1 := by
-    rw [hback, Aeneas.Std.alloc.vec.Vec.set_val_eq]
-  refine Spec'.of_ok ⟨rfl, rfl, ⟨hT.1, hT.2.1, ?_, ?_⟩, ?_, ?_⟩
-  · show (back v1).val.length = _
-    rw [hmemo, List.length_set]
-    exact hT.2.2.1
+  have hkT : ∀ t, result = some t → ∃ T, TyRep t T := by
+    intro t eq
+    subst result
+    obtain ⟨T,rep,_⟩ := hr
+    exact ⟨T,rep⟩
+  obtain ⟨m,v,v1,run,wf,atX,hq,prev,other⟩ :=
+    memo_record self.memo expr (scope,result) hT.2.2.1 rp.exprs.nodes.property hx hroom
+  refine ⟨{self with memo := m},?_,rfl,rfl,⟨hT.1,hT.2.1,wf,?_⟩,?_,other⟩
+  · simp [directRemember,plan.typing.Typer.try_remember,CopyTrace.cached_direct,
+      uncurry,core.result.Result.Insts.CoreOpsTry.branch,run]
   · intro x row' hrow' s' r' hr'
-    have hrow'' : (self.memo.val.set expr.val v1)[x]? = some row' := by
-      rw [← hmemo]; exact hrow'
+    change memoAt m x = some row' at hrow'
     by_cases hxe : x = expr.val
     · subst hxe
-      rw [List.getElem?_set_self hxr] at hrow''
-      have hrv : v1 = row' := Option.some.inj hrow''
-      subst hrv
+      rw [atX] at hrow'
+      cases hrow'
       rw [hq] at hr'
       rcases List.mem_append.mp hr' with hold | hnew
-      · exact hT.2.2.2 expr.val v hrow s' r' hold
+      · rcases prev with hrow | empty
+        · exact hT.2.2.2 expr.val v hrow s' r' hold
+        · simp [empty] at hold
       · simp only [List.mem_singleton, Prod.mk.injEq] at hnew
         obtain ⟨rfl, rfl⟩ := hnew
         refine ⟨TMScopeIdRep_bound hs, hkT, ?_⟩
@@ -518,17 +457,17 @@ theorem tm_remember (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D
         subst h1
         have h2 := TMScopeIdRep_fun hs hbs'
         subst h2
-        exact hr.clone hcl
-    · rw [List.getElem?_set_ne (Ne.symm hxe)] at hrow''
-      exact hT.2.2.2 x row' hrow'' s' r' hr'
+        exact hr
+    · rw [other x hxe] at hrow'
+      exact hT.2.2.2 x row' hrow' s' r' hr'
   · intro x row' hrow'
-    have hrow'' : (self.memo.val.set expr.val v1)[x]? = some row' := by
-      rw [← hmemo]; exact hrow'
+    change memoAt m x = some row' at hrow'
     by_cases hxe : x = expr.val
     · subst hxe
-      rw [List.getElem?_set_self hxr] at hrow''
-      have hrv : v1 = row' := Option.some.inj hrow''
-      subst hrv
+      rw [atX] at hrow'
+      cases hrow'
+      rcases prev with hrow | empty
+      case inr => simp [hq,empty]
       rw [hq, List.map_append, List.nodup_append]
       refine ⟨hdist expr.val v hrow, by simp, ?_⟩
       intro a ha b hb hab
@@ -537,10 +476,7 @@ theorem tm_remember (N : NeedCloneTy) {rp : ir.program.Program} {P : Program} {D
       simp only [List.mem_map] at ha
       obtain ⟨en, hen, rfl⟩ := ha
       exact hfresh v hrow en hen hab
-    · rw [List.getElem?_set_ne (Ne.symm hxe)] at hrow''
-      exact hdist x row' hrow''
-  · intro y hy
-    show (back v1).val[y]? = _
-    rw [hmemo, List.getElem?_set_ne (Ne.symm hy)]
+    · rw [other x hxe] at hrow'
+      exact hdist x row' hrow'
 
 end Lemma.Link

@@ -3,7 +3,7 @@
 //! the first entry of its key. A key with fewer parts has 0 in the parts it lacks.
 
 use crate::eval::heap::{empty_slot, mix};
-use crate::eval::storage::{reserve, Stop, Storage};
+use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 
 /// An entry: a key and its value.
 #[derive(Clone, Copy)]
@@ -37,6 +37,28 @@ impl KeyTable {
         }
     }
 
+    pub(crate) fn try_new<M: Storage>(host: &mut M) -> Result<Self, Stop> {
+        let mut slots = Vec::new();
+        reserve(host, &mut slots, 16)?;
+        Ok(KeyTable {
+            entries: Vec::new(),
+            slots: clear_slots(slots, 16),
+        })
+    }
+
+    /// The same initial slots as a successful checked reservation.
+    pub(crate) fn sized(members: usize) -> KeyTable {
+        let count = if members <= usize::MAX / 2 {
+            2 * members + 1
+        } else {
+            usize::MAX
+        };
+        KeyTable {
+            entries: Vec::new(),
+            slots: vec![0; count],
+        }
+    }
+
     /// Reserve once for a bounded sequence of insertions. The caller has
     /// checked room for both the entries and the half-full index.
     pub(crate) fn try_empty<M: Storage>(members: usize, host: &mut M) -> Result<Self, Stop> {
@@ -46,9 +68,7 @@ impl KeyTable {
         // A nonempty index keeps lookup defined even for an empty table.
         let count = 2 * members + 1;
         reserve(host, &mut slots, count)?;
-        while slots.len() < count {
-            slots.push(0);
-        }
+        let slots = clear_slots(slots, count);
         Ok(KeyTable { entries, slots })
     }
 
@@ -84,13 +104,10 @@ impl KeyTable {
 
     /// The index with twice the slots (or all that a `usize` counts), every entry in it again.
     fn grow(&mut self) {
-        let n = self.slots.len();
-        let size = if n <= usize::MAX / 2 {
-            n * 2
-        } else {
-            usize::MAX
-        };
-        let mut slots = vec![0; size];
+        self.reindex(vec![0; grown_count(self.slots.len())]);
+    }
+
+    fn reindex(&mut self, mut slots: Vec<usize>) {
         let mut i = 0;
         while i < self.entries.len() {
             let k = empty_slot(&slots, hash_key(self.entries[i].key));
@@ -108,11 +125,37 @@ impl KeyTable {
             if self.entries.len() + 1 > self.slots.len() / 2 {
                 self.grow();
             }
-            self.entries.push(KeyEntry { key, value });
-            let k = empty_slot(&self.slots, hash_key(key));
-            self.slots[k] = self.entries.len();
+            self.insert_new(key, value);
         }
         added
+    }
+
+    fn insert_new(&mut self, key: (usize, usize, usize), value: usize) {
+        self.entries.push(KeyEntry { key, value });
+        let k = empty_slot(&self.slots, hash_key(key));
+        self.slots[k] = self.entries.len();
+    }
+
+    /// Check the entry and any replacement index before publishing the key.
+    pub(crate) fn try_insert<M: Storage>(
+        &mut self,
+        key: (usize, usize, usize),
+        value: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        if self.position(key).is_some() {
+            return Ok(false);
+        }
+        let index = self.entries.len();
+        reserve_index(host, &mut self.entries, index)?;
+        if index + 1 > self.slots.len() / 2 {
+            let count = grown_count(self.slots.len());
+            let mut slots = Vec::new();
+            reserve(host, &mut slots, count)?;
+            self.reindex(clear_slots(slots, count));
+        }
+        self.insert_new(key, value);
+        Ok(true)
     }
 }
 

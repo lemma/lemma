@@ -2,8 +2,8 @@ module
 public import Proofs.Reasons.TypingSizeLoops
 public import Proofs.Plan.PremisesSizeOk
 
-/-! The rows of the tables of a definition that have a measure and a name, as `matching_rows` of
-`engine/src/core/plan/typing_reasons.rs` lists them: the index of the table and of the row. -/
+/-! The rows of the tables of a definition that have a measure and a name, as the cursor in
+`engine/src/core/plan/typing_reasons.rs` visits them: the index of the table and of the row. -/
 
 @[expose] public section
 
@@ -74,78 +74,6 @@ theorem tableRowsTo_succ (tb : Table) (t u R : Nat) :
   | none => simp [hrw]
   | some rw => by_cases h : rw.name = u <;> simp [hrw, h]
 
-theorem tableRowsTo_mono (tb : Table) (t u : Nat) {R R' : Nat} (h : R ≤ R') :
-    (tableRowsTo tb t u R).length ≤ (tableRowsTo tb t u R').length := by
-  induction R', h using Nat.le_induction with
-  | base => exact le_rfl
-  | succ n hn ih =>
-    rw [tableRowsTo_succ, List.length_append]
-    omega
-
-/-- The loop over the rows of one table of `matching_rows`. -/
-theorem matching_rows_inner (rp : ir.program.Program) (d u t : Usize) (rd : ir.program.Definition)
-    (hrd : rp.definitions.val[d.val]? = some rd) (rt : ir.program.Table)
-    (hrt : rd.tables.val[t.val]? = some rt) (tb : Table)
-    (hrep : List.Forall₂ (UnitRowRep rp.exprs.nodes.val) rt.rows.val tb.rows)
-    (acc : alloc.vec.Vec (Usize × Usize)) (base : List (Nat × Nat))
-    (hacc : acc.val.map (fun p => (p.1.val, p.2.val)) = base)
-    (hcap : (base ++ tableRowsTo tb t.val u.val tb.rows.length).length < Usize.max) :
-    plan.typing_reasons.matching_rows_loop0_loop0 rp.definitions d u acc t 0#usize ⦃ v =>
-      v.val.map (fun p => (p.1.val, p.2.val)) =
-        base ++ tableRowsTo tb t.val u.val tb.rows.length ⦄ := by
-  have hlen : rt.rows.val.length = tb.rows.length := hrep.length_eq
-  unfold plan.typing_reasons.matching_rows_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × Usize) × Usize) => tb.rows.length - q.2.val)
-    (inv := fun q => q.2.val ≤ tb.rows.length ∧
-      q.1.val.map (fun p => (p.1.val, p.2.val)) = base ++ tableRowsTo tb t.val u.val q.2.val)
-  · rintro ⟨rows, r⟩ ⟨hr, hrows⟩
-    simp only at hr hrows ⊢
-    unfold plan.typing_reasons.matching_rows_loop0_loop0.body
-    simp only [alloc.vec.Vec.index_slice_index, vec_idx d hrd, vec_idx t hrt, bind_ok]
-    by_cases hlt : r < alloc.vec.Vec.len rt.rows
-    · have hlt' : r.val < tb.rows.length := by
-        have := (vec_len_lt rt.rows r).mp hlt
-        omega
-      obtain ⟨rr, hrr, hrrep⟩ := Lemma.Machine.scan_forall₂_get? hrep r.val (tb.rows[r.val]) (by simp [hlt'])
-      simp only [hlt, ↓reduceIte, vec_idx r hrr, bind_ok]
-      have hnm : (rr.name = u) ↔ (tb.rows[r.val]).name = u.val := by
-        rw [← hrrep.1.1]
-        exact ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
-      have hsucc := tableRowsTo_succ tb t.val u.val r.val
-      have hgetr : tb.rows[r.val]? = some tb.rows[r.val] := by simp [hlt']
-      rw [hgetr] at hsucc
-      by_cases hn : rr.name = u
-      · simp only [hn, ↓reduceIte]
-        have hn' := hnm.mp hn
-        simp only [hn', ↓reduceIte] at hsucc
-        have hle := tableRowsTo_mono tb t.val u.val (R := r.val + 1) (R' := tb.rows.length) hlt'
-        rw [hsucc] at hle
-        have hroom : rows.val.length < Usize.max := by
-          have := congrArg List.length hrows
-          simp only [List.length_map, List.length_append] at this
-          simp only [List.length_append, List.length_singleton] at hle hcap
-          omega
-        step with alloc.vec.Vec.push_spec rows (t, r) hroom as ⟨rows1, hrows1⟩
-        step as ⟨r1, hr1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hr1, hrows1, hsucc]
-        simp [hrows]
-      · simp only [hn, ↓reduceIte, bind_ok]
-        have hn' : ¬ (tb.rows[r.val]).name = u.val := fun h => hn (hnm.mpr h)
-        simp only [hn', ↓reduceIte, List.append_nil] at hsucc
-        step as ⟨r1, hr1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hr1, hsucc]
-        simp [hrows]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : r.val = tb.rows.length := by
-        have : ¬ r.val < rt.rows.val.length := fun h => hlt ((vec_len_lt rt.rows r).mpr h)
-        omega
-      rw [← this]
-      exact hrows
-  · exact ⟨by simp, by simpa [tableRowsTo] using hacc⟩
-
 theorem rowPairsTo_succ (D : Definition) (m u T : Nat) :
     rowPairsTo D m u (T + 1) = rowPairsTo D m u T ++
       (match D.tables[T]? with
@@ -155,72 +83,108 @@ theorem rowPairsTo_succ (D : Definition) (m u T : Nat) :
   rw [List.range_succ, List.flatMap_append]
   simp
 
-theorem rowPairsTo_mono (D : Definition) (m u : Nat) {T T' : Nat} (h : T ≤ T') :
-    (rowPairsTo D m u T).length ≤ (rowPairsTo D m u T').length := by
-  induction T', h using Nat.le_induction with
-  | base => exact le_rfl
-  | succ n hn ih =>
-    rw [rowPairsTo_succ, List.length_append]
-    omega
+/-- Pairs visited before the cursor, including only matches of this unit. -/
+noncomputable def scannedRows (D : Definition) (m u t r : Nat) : List (Nat × Nat) :=
+  rowPairsTo D m u t ++
+    match D.tables[t]? with
+    | some tb => if tb.measure = m then tableRowsTo tb t u r else []
+    | none => []
 
-/-- `matching_rows` lists the rows of the tables of the measure with the name. -/
-theorem matching_rows_spec (rp : ir.program.Program) (d m u : Usize) (rd : ir.program.Definition)
-    (D : Definition) (hrd : rp.definitions.val[d.val]? = some rd)
-    (hdr : DefRep rp.exprs.nodes.val rd D)
-    (hcap : (rowPairsIn D m.val u.val).length < Usize.max) :
-    plan.typing_reasons.matching_rows rp d m u ⦃ v =>
-      v.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D m.val u.val ⦄ := by
-  have hlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
-  unfold plan.typing_reasons.matching_rows plan.typing_reasons.matching_rows_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × Usize) × Usize) => D.tables.length - q.2.val)
-    (inv := fun q => q.2.val ≤ D.tables.length ∧
-      q.1.val.map (fun p => (p.1.val, p.2.val)) = rowPairsTo D m.val u.val q.2.val)
-  · rintro ⟨rows, t⟩ ⟨ht, hrows⟩
-    simp only at ht hrows ⊢
-    unfold plan.typing_reasons.matching_rows_loop0.body
-    simp only [alloc.vec.Vec.index_slice_index, vec_idx d hrd, bind_ok]
-    by_cases hlt : t < alloc.vec.Vec.len rd.tables
-    · have hlt' : t.val < D.tables.length := by
-        have := (vec_len_lt rd.tables t).mp hlt
-        omega
-      obtain ⟨rt, hrt, hrtrep⟩ := Lemma.Machine.scan_forall₂_get? hdr.2.2 t.val (D.tables[t.val]) (by simp [hlt'])
-      simp only [hlt, ↓reduceIte, vec_idx t hrt, bind_ok]
-      have hsucc := rowPairsTo_succ D m.val u.val t.val
-      have hgetr : D.tables[t.val]? = some D.tables[t.val] := by simp [hlt']
-      rw [hgetr] at hsucc
-      have hmm : (rt.measure = m) ↔ (D.tables[t.val]).measure = m.val := by
-        rw [← hrtrep.1.1]
-        exact ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq h⟩
-      by_cases hm : rt.measure = m
-      · simp only [hm, ↓reduceIte]
-        have hm' := hmm.mp hm
-        simp only [hm', ↓reduceIte] at hsucc
-        have hle := rowPairsTo_mono D m.val u.val (T := t.val + 1) (T' := D.tables.length) hlt'
-        have hcap' : (rows.val.map (fun p => (p.1.val, p.2.val)) ++
-            tableRowsTo D.tables[t.val] t.val u.val D.tables[t.val].rows.length).length <
-              Usize.max := by
-          rw [hrows]
-          rw [← hsucc]
-          unfold rowPairsIn at hcap
-          omega
-        step with matching_rows_inner rp d u t rd hrd rt hrt D.tables[t.val] hrtrep.2 rows _ rfl
-          hcap' as ⟨rows1, hrows1⟩
-        step as ⟨t2, ht2⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [ht2, hrows1, hrows, hsucc]
-      · simp only [hm, ↓reduceIte]
-        have hm' : ¬ (D.tables[t.val]).measure = m.val := fun h => hm (hmm.mpr h)
-        simp only [hm', ↓reduceIte, List.append_nil] at hsucc
-        step as ⟨t2, ht2⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [ht2, hsucc, hrows]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : t.val = D.tables.length := by
-        have : ¬ t.val < rd.tables.val.length := fun h => hlt ((vec_len_lt rd.tables t).mpr h)
-        omega
-      rw [this] at hrows
-      exact hrows
-  · exact ⟨by simp, by simp [rowPairsTo]⟩
+def RowCursorAt (D : Definition) (m u : Nat) (cursor : Usize × Usize) (k : Nat) : Prop :=
+  cursor.1.val ≤ D.tables.length ∧
+  (∀ tb, D.tables[cursor.1.val]? = some tb → cursor.2.val ≤ tb.rows.length) ∧
+  (scannedRows D m u cursor.1.val cursor.2.val).length = k
+
+theorem RowCursorAt.start (D : Definition) (m u : Nat) :
+    RowCursorAt D m u (0#usize,0#usize) 0 := by
+  refine ⟨by simp,by simp,?_⟩
+  simp [scannedRows,rowPairsTo,tableRowsTo]
+  split <;> simp
+
+theorem scannedRows_prefix {D : Definition} {m u t r : Nat} {tb : Table}
+    (ht : D.tables[t]? = some tb) (hr : r ≤ tb.rows.length) :
+    (scannedRows D m u t r).IsPrefix (rowPairsIn D m u) := by
+  have ht' : t+1 ≤ D.tables.length := (List.getElem?_eq_some_iff.mp ht).1
+  have earlier : (rowPairsTo D m u (t+1)).IsPrefix (rowPairsIn D m u) := by
+    unfold rowPairsIn
+    generalize D.tables.length = n at ht' ⊢
+    induction n, ht' using Nat.le_induction with
+    | base => exact List.prefix_refl _
+    | succ n _ ih =>
+      rw [rowPairsTo_succ D m u n]
+      exact ih.trans (List.prefix_append _ _)
+  apply List.IsPrefix.trans _ earlier
+  rw [rowPairsTo_succ,scannedRows,ht]
+  simp only
+  split
+  · generalize tb.rows.length = n at hr ⊢
+    induction n, hr using Nat.le_induction with
+    | base => exact List.prefix_refl _
+    | succ n _ ih =>
+      rw [tableRowsTo_succ,← List.append_assoc]
+      exact ih.trans (List.prefix_append _ _)
+  · exact List.prefix_refl _
+
+/-- Only the mathematical description stores a list of the matches. -/
+theorem row_indices {rp : ir.program.Program} {rd : ir.program.Definition} {D : Definition}
+    (hdr : DefRep rp.exprs.nodes.val rd D) (m u : Nat)
+    (small : (rowPairsIn D m u).length < Usize.max) :
+    ∃ rows : Slice (Usize × Usize), rows.val.map (fun p => (p.1.val,p.2.val)) = rowPairsIn D m u := by
+  have bound : ∀ p ∈ rowPairsIn D m u, p.1 ≤ Usize.max ∧ p.2 ≤ Usize.max := by
+    rintro ⟨t,r⟩ mem
+    obtain ⟨tb,rw,ht,_,hr,_⟩ := (mem_rowPairsIn D m u t r).mp mem
+    obtain ⟨rt,hrt,htr⟩ := PremTable_of_rep hdr ht
+    obtain ⟨rr,hrr,_⟩ := PremRow_of_rep htr hr
+    exact ⟨le_trans (List.getElem?_eq_some_iff.mp hrt).1.le rd.tables.property,
+      le_trans (List.getElem?_eq_some_iff.mp hrr).1.le rt.rows.property⟩
+  let indices := (rowPairsIn D m u).attach.map fun p =>
+    (Usize.ofNatCore p.val.1 (by have := (bound p.val p.property).1; scalar_tac),
+     Usize.ofNatCore p.val.2 (by have := (bound p.val p.property).2; scalar_tac))
+  exact ⟨Slice.from indices (by simpa [indices] using small.le),by
+    simp [indices,List.map_map,Function.comp_def]
+    simpa using List.attach_map_val (l := rowPairsIn D m u) (f := id)⟩
+
+abbrev RowCursor := Usize × Usize
+
+noncomputable def rowIndex (D : Definition) (m u : Nat) (cursor : RowCursor) : Nat :=
+  (scannedRows D m u cursor.1.val cursor.2.val).length
+
+theorem RowCursorAt.after {D : Definition} {m u k : Nat} {t r r' : Usize}
+    (atRow : RowCursorAt D m u (t,r) k) {tb : Table} {rw : UnitRow}
+    (ht : D.tables[t.val]? = some tb) (hm : tb.measure = m)
+    (hr : tb.rows[r.val]? = some rw) (inc : r'.val = r.val + 1) :
+    RowCursorAt D m u (t,r') (if rw.name = u then k + 1 else k) ∧
+      (rw.name = u → (rowPairsIn D m u)[k]? = some (t.val,r.val)) := by
+  have length : (scannedRows D m u t.val r.val).length = k := atRow.2.2
+  have sufficesRoom : r'.val ≤ tb.rows.length := inc.symm ▸ (List.getElem?_eq_some_iff.mp hr).1
+  have step : scannedRows D m u t.val r'.val = scannedRows D m u t.val r.val ++
+      (if rw.name = u then [(t.val,r.val)] else []) := by
+    simp [scannedRows,ht,hm,inc,tableRowsTo_succ,hr,List.append_assoc]
+  refine ⟨⟨atRow.1,?_,?_⟩,?_⟩
+  · intro other same
+    rw [ht,Option.some.injEq] at same
+    subst other
+    exact sufficesRoom
+  · simp only [step,List.length_append,length]
+    split <;> simp
+  · intro matched
+    obtain ⟨suffix,whole⟩ := scannedRows_prefix (m := m) (u := u) ht sufficesRoom
+    rw [← whole,step,ite_eq_left matched,List.append_assoc,List.getElem?_append_right (by omega)]
+    simp [length]
+
+theorem RowCursorAt.next_table {D : Definition} {m u k : Nat} {t r t' : Usize}
+    (atRow : RowCursorAt D m u (t,r) k) {tb : Table} (ht : D.tables[t.val]? = some tb)
+    (done : tb.measure = m → r.val = tb.rows.length) (inc : t'.val = t.val + 1) :
+    RowCursorAt D m u (t',0#usize) k := by
+  refine ⟨by rw [inc]; exact (List.getElem?_eq_some_iff.mp ht).1,by simp,?_⟩
+  have length : (scannedRows D m u t.val r.val).length = k := atRow.2.2
+  have start : scannedRows D m u t'.val 0 = rowPairsTo D m u (t.val+1) := by
+    rw [scannedRows,inc]
+    split <;> simp [tableRowsTo]
+  rw [show (0#usize).val = 0 by rfl,start,rowPairsTo_succ,ht]
+  rw [scannedRows,ht] at length
+  by_cases same : tb.measure = m
+  · simpa [same,done same] using length
+  · simpa [same] using length
 
 end Lemma.Link

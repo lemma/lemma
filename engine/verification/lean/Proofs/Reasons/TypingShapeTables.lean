@@ -25,21 +25,22 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
     (hDR : DefRep rp.exprs.nodes.val dr D) (F : Reason → Prop) (hF : ∀ c, ¬ F c)
     (hnl : D.tables.length < nameLimit) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 2 * D.tables.length < Usize.max) :
-    Spec' (plan.typing_reasons.table_reasons rp d out) (fun r =>
+    Spec' (SC.delivered (plan.typing_reasons.table_reasons SC.directReports rp d ((),out))) (fun r =>
       ∃ new, r.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
         new.length ≤ 2 * D.tables.length) := by
   have hTl : dr.tables.val.length = D.tables.length := hDR.2.2.length_eq
   have hmlen : rp.measures.val.length = P.measures.length := hprog.2.1.length_eq
   unfold plan.typing_reasons.table_reasons plan.typing_reasons.table_reasons_loop
-  apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>
-      dr.tables.val.length - q.2.val)
-    (inv := fun (q : alloc.vec.Vec plan.reports.Report × Usize) => q.2.val ≤ D.tables.length ∧ ∃ new, q.1.val = out.val ++ new ∧
-      TyAre (plan.reports.Spot.Definition d) F new (QTab P D q.2.val) ∧ new.length ≤ 2 * q.2.val)
-    (post := fun (r : alloc.vec.Vec plan.reports.Report) => ∃ new, r.val = out.val ++ new ∧
+  apply SC.delivered_spec.mpr
+  apply loop_spec' (measure := fun (q : Unit × alloc.vec.Vec plan.reports.Report × Usize) =>
+      dr.tables.val.length - q.2.2.val)
+    (inv := fun (q : Unit × alloc.vec.Vec plan.reports.Report × Usize) => q.2.2.val ≤ D.tables.length ∧ ∃ new, q.2.1.val = out.val ++ new ∧
+      TyAre (plan.reports.Spot.Definition d) F new (QTab P D q.2.2.val) ∧ new.length ≤ 2 * q.2.2.val)
+    (post := SC.Delivered (fun (r : alloc.vec.Vec plan.reports.Report) => ∃ new, r.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Definition d) F new (QTab P D D.tables.length) ∧
-        new.length ≤ 2 * D.tables.length)
-  · rintro ⟨o1, t⟩ ⟨ht, new, ho, ha, hl⟩
+        new.length ≤ 2 * D.tables.length))
+  · rintro ⟨⟨⟩, o1, t⟩ ⟨ht, new, ho, ha, hl⟩
     simp only at ht ho ha hl ⊢
     unfold plan.typing_reasons.table_reasons_loop.body
     rw [Meas.vindex_eq _ _ hd, hdr]
@@ -63,6 +64,9 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
         (plan.reports.Reason.TableMeasureOutOfRange t) (.tableMeasureOutOfRange t.val)
         ⟨rfl, by omega⟩ (hF _) o1 hroom1
       simp only [decide_eq_true_eq] at h2 a2
+      simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+        Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      rw [SC.report_then]
       rw [h2]
       simp only [Aeneas.Std.bind_ok]
       have hroom2 : o2.val.length < Usize.max := by
@@ -75,6 +79,7 @@ theorem table_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : Prog
       obtain ⟨o3, n3, h3, e3, a3, l3⟩ := push_unless (plan.reports.Spot.Definition d) F b
         (plan.reports.Reason.DuplicateUnitName t) (.duplicateUnitName t.val)
         ⟨rfl, by omega⟩ (hF _) o2 hroom2
+      rw [← ite_not (b = true), SC.report_then, ite_not]
       rw [h3]
       simp only [Aeneas.Std.bind_ok]
       simp only [hdr, hnames] at hbi

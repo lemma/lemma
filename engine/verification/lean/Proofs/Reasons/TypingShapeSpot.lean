@@ -28,7 +28,7 @@ theorem definition_tyF (P : Program) (A : Annotations) (dl : Nat) (c : Reason) :
   simp [TyF, Spot.Secondary]
 
 theorem definitionPiece_proof : DefinitionPiece := by
-  intro dd P A rep hP hA d dl hd out hout
+  intro dd P A rep hP hA members ht d dl hd out hout
   have hmax := nodeLimit_room.1
   have large := nodeLimit_large
   have hprog : ProgramRep dd.program P := rep.1
@@ -46,13 +46,13 @@ theorem definitionPiece_proof : DefinitionPiece := by
     have bounds := hP.items
     have space := lt_nodeLimit hnl (by omega)
     obtain ⟨o, ho, new, hv, hare, hlen⟩ :=
-      (definition_reasons_spec dd.program P hprog d D _ hdl' rfl hdr (TyF P A (.definition dl))
+      (definition_reasons_spec dd.program P hprog ht d D _ hdl' rfl hdr (TyF P A (.definition dl))
         (definition_tyF P A dl) hnl out (by unfold tyRoomIn at hout; omega))
     refine ⟨o, new, ho, hv, hare.congr (fun c => ?_) , ?_⟩
     · exact (definition_tyQ P A dl D hD c).symm
     · unfold tyRoomNew; omega
   · unfold plan.typing_reasons.definition_reasons
-    simp only [hlt, ↓reduceIte]
+    simp only [uncurry, SC.delivered_value, hlt, ↓reduceIte]
     refine ⟨out, [], rfl, by simp, (TyAre.nil _ _).congr (fun c => ?_), by simp⟩
     constructor
     · intro h; exact h.elim

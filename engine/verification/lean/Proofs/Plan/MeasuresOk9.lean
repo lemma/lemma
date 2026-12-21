@@ -143,13 +143,13 @@ theorem within_iff_dim {P : Program} {w : alloc.vec.Vec (Usize × plan.measures.
     rw [← e2] at this
     omega
 
-theorem dimension_ok_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hP : P.Fits) (i : Usize) :
-    plan.measures.dimension_ok rp i ⦃ b =>
+theorem dimension_ok_spec {P : Program} (hp : DimRoom P.measures.length) (i : Usize)
+    (w : alloc.vec.Vec (Usize × plan.measures.Wide))
+    (hw1 : WDimOk P.measures.length (2 ^ (63 * P.measures.length)) w.val)
+    (hw2 : ∀ m', wval w.val m' = P.dim i.val m') :
+    plan.measures.dimension_ok w ⦃ b =>
       b = true ↔ (P.dim i.val ≠ 0 ∧ ∀ m, ((P.dim i.val) m).natAbs ≤ 1024) ⦄ := by
-  obtain ⟨hp, hn, hC⟩ := rep_parts hP
   unfold plan.measures.dimension_ok
-  step with dim_wide_proof h hp hn hC i as ⟨w, hw1, hw2⟩
   step as ⟨be, hbe0⟩
   have hbe : be = true ↔ w.val.length = 0 := by simpa using Iff.of_eq hbe0
   have hdim : P.dim i.val ≠ 0 ↔ ¬ be = true := by

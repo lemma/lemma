@@ -82,13 +82,7 @@ theorem place_ok_fits {heap : eval.heap.Heap} {d : eval.heap.Draft}
 /-- `grow` changes only the index. -/
 theorem grow_ok_cells {heap h' : eval.heap.Heap} (H : eval.heap.Heap.grow heap = ok h') :
     h'.cells = heap.cells := by
-  unfold eval.heap.Heap.grow at H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  cases (Result.ok_injective H)
-  rfl
+  exact grow_cells H
 
 theorem put_number_ok_cells {heap : eval.heap.Heap} {x : eval.heap.NumberDraft}
     {r : eval.heap.Number × eval.heap.Heap} (H : eval.heap.Heap.put_number heap x = ok r) :
@@ -187,7 +181,6 @@ theorem place_ok_cells {heap : eval.heap.Heap} {d : eval.heap.Draft}
     obtain ⟨⟨_, _⟩, H⟩ := bind_ok_tail H
     cases (Result.ok_injective H); rfl
   | Violation w =>
-    obtain ⟨_, H⟩ := bind_ok_tail H
     obtain ⟨⟨_, _⟩, H⟩ := bind_ok_tail H
     cases (Result.ok_injective H); rfl
   | _ => cases (Result.ok_injective H); rfl
@@ -207,7 +200,7 @@ theorem intern_ok_shape {h0 h1 : eval.heap.Heap} {d : eval.heap.Draft} {i : Usiz
     (eval.heap.Heap.find h0 d = ok (some i) ∧ h1 = h0) ∨
       (eval.heap.Heap.find h0 d = ok none ∧ h1.cells.val.length = h0.cells.val.length + 1 ∧
         DraftFits d) := by
-  unfold eval.heap.Heap.intern at H
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new at H
   obtain ⟨o, ho, H⟩ := Lemma.Link.s1_bind_ok_inv H
   cases o with
   | some id =>

@@ -26,14 +26,14 @@ theorem Tt_huge_scale {d : Dimension} (hd : d ≠ 0) {n : Int} (hn : 2 ^ 64 ≤ 
 theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
     (hb : ElemRep b B) (lit : plan.types.Literal) (l : Option ℚ) (hl : LitRep lit l)
     (hk : ∀ k, lit = .Whole k → k.val.natAbs < 2 ^ 64) :
-    plan.types.pow_type a b lit ⦃ r => Tt_OpRes (powType A B l) r ⦄ := by
+    plan.types.pow_type dimBuffer a b lit () ⦃ r => checkedType (powType A B l) r ⦄ := by
   unfold plan.types.pow_type
   step with Tt_kind_of a A ha as ⟨o, ho⟩
   step with Tt_kind_of b B hb as ⟨o1, ho1⟩
   rcases o with _ | k <;> rcases o1 with _ | k1
-  · simp [Tt_OpRes, powType, ho, ho1]
-  · simp [Tt_OpRes, powType, ho]
-  · simp [Tt_OpRes, powType, ho1]
+  · simp [checkedType, Tt_OpRes, powType, ho, ho1]
+  · simp [checkedType, Tt_OpRes, powType, ho]
+  · simp [checkedType, Tt_OpRes, powType, ho1]
   · obtain ⟨K, hK, hrep⟩ := ho
     obtain ⟨K1, hK1, hrep1⟩ := ho1
     cases k with
@@ -44,21 +44,21 @@ theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
       | Ratio =>
         have e2 := Tt_kindRep_ratio hrep1 rfl
         subst e2
-        simp [Tt_OpRes, powType, hK, hK1, ElemRep, MeasRep]
-      | Dim w =>
-        obtain ⟨e, e2, hd⟩ := Tt_kindRep_dim hrep1 rfl
+        simp [checkedType, Tt_OpRes, powType, hK, hK1, ElemRep, MeasRep]
+      | Dim right =>
+        obtain ⟨e, e2, w, rfl, hd⟩ := Tt_kindRep_dim hrep1 rfl
         subst e2
         step as ⟨bw, hbw⟩
         have hz : e = 0 ↔ bw = true := by rw [Tt_ofDim_empty hd, hbw]; simp
         by_cases hbe : bw = true
         · simp only [hbe, ↓reduceIte]
           have := hz.mpr hbe
-          simp [Tt_OpRes, powType, hK, hK1, this, ElemRep, MeasRep]
+          simp [checkedType, Tt_OpRes, powType, hK, hK1, this, ElemRep, MeasRep]
         · simp only [hbe]
           have : e ≠ 0 := fun h => hbe (hz.mp h)
-          simp [Tt_OpRes, powType, hK, hK1, this]
-    | Dim v =>
-      obtain ⟨d, e1, hd⟩ := Tt_kindRep_dim hrep rfl
+          simp [checkedType, Tt_OpRes, powType, hK, hK1, this]
+    | Dim left =>
+      obtain ⟨d, e1, v, rfl, hd⟩ := Tt_kindRep_dim hrep rfl
       subst e1
       cases k1 with
       | Ratio =>
@@ -69,12 +69,12 @@ theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
         by_cases hbe : bv = true
         · simp only [hbe, ↓reduceIte]
           have := hz.mpr hbe
-          simp [Tt_OpRes, powType, hK, hK1, this, ElemRep]
+          simp [checkedType, Tt_OpRes, powType, hK, hK1, this, ElemRep]
         · simp only [hbe]
           have : d ≠ 0 := fun h => hbe (hz.mp h)
-          simp [Tt_OpRes, powType, hK, hK1, this]
-      | Dim w =>
-        obtain ⟨e, e2, he⟩ := Tt_kindRep_dim hrep1 rfl
+          simp [checkedType, Tt_OpRes, powType, hK, hK1, this]
+      | Dim right =>
+        obtain ⟨e, e2, w, rfl, he⟩ := Tt_kindRep_dim hrep1 rfl
         subst e2
         step as ⟨bw, hbw⟩
         have hz : e = 0 ↔ bw = true := by rw [Tt_ofDim_empty he, hbw]; simp
@@ -86,7 +86,7 @@ theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
           by_cases hbd : bv = true
           · simp only [hbd, ↓reduceIte, spec_ok]
             have := hz'.mpr hbd
-            simp [Tt_OpRes, powType, hK, hK1, this, he0, ElemRep]
+            simp [checkedType, Tt_OpRes, powType, hK, hK1, this, he0, ElemRep]
           · simp only [hbd, Bool.false_eq_true, ↓reduceIte]
             have hd0 : d ≠ 0 := fun h => hbd (hz'.mp h)
             have hpow : ∀ q : ℚ, l = some q → q.den = 1 → powType A B l = some (Elem.ofDim (q.num • d)) := by
@@ -110,19 +110,22 @@ theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
               refine (spec_ok _).mpr ?_
               obtain ⟨q, hq, hden, hbig⟩ := hl
               rw [hpow q hq hden]
-              exact Tt_opres_ofDim (Tt_huge_scale hd0 hbig)
+              apply Tt_opres_ofDim (r := none) (D := q.num • d)
+              exact Tt_huge_scale hd0 hbig
             | Whole k2 =>
               obtain ⟨q, hq, hden, hnum, -⟩ := hl
               have hkb := hk k2 rfl
               rw [hpow q hq hden, hnum]
               obtain ⟨hsa, hka, hda⟩ := Tt_dimRep_iff.mp hd
               have hdA : DimShape (alloc.vec.Vec.deref v).val := by simpa [alloc.vec.Vec.deref] using hsa
-              dsimp only
+              simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+                Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
               step with Tt_dim_scale (alloc.vec.Vec.deref v) k2 hkb hdA as ⟨o2, ho⟩
               cases o2 with
               | none =>
-                simp only [plan.types.of_dim_opt]
+                simp only [plan.types.of_dim_opt, bind_ok]
                 refine (spec_ok _).mpr ?_
+                simp only [checkedType]
                 apply Tt_opres_ofDim
                 simpa [alloc.vec.Vec.deref, hda] using ho
               | some v' =>
@@ -132,9 +135,11 @@ theorem Tt_pow_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
                   apply Tt_rep_scale hd hs
                   simpa [alloc.vec.Vec.deref, hda] using hdd
                 step with Tt_of_dim v' _ hrep as ⟨e', he'⟩
-                exact Tt_opres_ofDim he'
+                simp only [checkedType]
+                apply Tt_opres_ofDim
+                exact he'
         · simp only [hbe]
           have : e ≠ 0 := fun h => hbe (hz.mp h)
-          simp [Tt_OpRes, powType, hK, hK1, this]
+          simp [checkedType, Tt_OpRes, powType, hK, hK1, this]
 
 end Lemma.Link

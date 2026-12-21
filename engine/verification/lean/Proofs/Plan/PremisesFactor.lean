@@ -22,53 +22,6 @@ def PremSecond (nodes : List ir.program.Node) (e : Nat) : Option Nat :=
   | some (.Prim .Mul es) => if es.val.length = 2 then es.val[1]?.map (·.val) else none
   | _ => none
 
-theorem PremFactorPairsLoop_spec (fs : alloc.vec.Vec ir.program.Factor) :
-    plan.premises.factor_pairs_loop fs (alloc.vec.Vec.new (Usize × I64)) 0#usize ⦃ r =>
-      r.val = fs.val.map (fun f => (f.measure, f.exponent)) ⦄ := by
-  unfold plan.premises.factor_pairs_loop plan.premises.factor_pairs_loop.body
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧
-      q.1.val = (fs.val.take q.2.val).map (fun f => (f.measure, f.exponent)))
-  · rintro ⟨ps, i⟩ ⟨hi, h⟩
-    simp only at hi h ⊢
-    by_cases hlt : i < alloc.vec.Vec.len fs
-    · have hs : i.val < fs.val.length := hlt
-      simp only [hlt, ↓reduceIte]
-      step as ⟨f, hf⟩
-      have hlen : ps.val.length < Usize.max := by
-        rw [h]; simp; have := fs.property; omega
-      step as ⟨ps1, hps1⟩
-      step as ⟨i2, hi2⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hps1, h, hi2, List.take_add_one, List.getElem?_eq_getElem hs, ← hf]
-      simp
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : i.val = fs.val.length := by
-        have : ¬ i.val < fs.val.length := hlt
-        omega
-      rw [h, this, List.take_length]
-  · simp
-
-theorem PremFactorPairs_spec (rp : ir.program.Program) (e : Usize)
-    (hb : ∃ n, rp.exprs.nodes.val[e.val]? = some n) :
-    plan.premises.factor_pairs rp e ⦃ r =>
-      (r.map (fun v => v.val)) = PremUnitPairs rp.exprs.nodes.val e.val ⦄ := by
-  obtain ⟨n0, hn0⟩ := hb
-  have hnb := (PremIndex_of_getElem? hn0).1
-  unfold plan.premises.factor_pairs
-  step as ⟨n, hn⟩
-  have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
-  subst hn'
-  cases n with
-  | Unit fs =>
-    obtain ⟨ps, hps, hps2⟩ := Lemma.Proofs.spec_imp_exists (PremFactorPairsLoop_spec fs)
-    simp only
-    rw [hps]
-    simp [PremUnitPairs, hn0, hps2]
-  | _ => simp [PremUnitPairs, hn0]
-
-
 theorem PremProductSecond_spec (rp : ir.program.Program) (e : Usize)
     (hb : ∃ n, rp.exprs.nodes.val[e.val]? = some n) :
     plan.premises.product_second rp e ⦃ r =>
@@ -110,54 +63,51 @@ theorem PremFactorSize_spec (rp : ir.program.Program)
     plan.premises.factor_size rp fs e ⦃ r =>
       r = true ↔ ∃ ps, PremSizePairs rp.exprs.nodes.val e.val = some ps ∧ ps.Perm fs.val ⦄ := by
   unfold plan.premises.factor_size
-  step with PremFactorPairs_spec rp e hb as ⟨pairs, hpairs⟩
   step with PremProductSecond_spec rp e hb as ⟨o, ho⟩
-  cases o with
-  | none =>
-    have hps : PremSecond rp.exprs.nodes.val e.val = none := by simpa using ho.symm
-    cases pairs with
+  have selected : ∃ index : Usize, (match o with | none => ok e | some s => ok s) = ok index ∧
+      (∃ n, rp.exprs.nodes.val[index.val]? = some n) ∧
+      PremSizePairs rp.exprs.nodes.val e.val = PremUnitPairs rp.exprs.nodes.val index.val := by
+    cases o with
     | none =>
-      simp [PremSizePairs, hps, ← hpairs]
-    | some p =>
-      have hp2 : PremSizePairs rp.exprs.nodes.val e.val = some p.val := by
-        simp [PremSizePairs, hps, ← hpairs]
-      step with PremPermutation_spec (alloc.vec.Vec.deref p) fs as ⟨b, hbb⟩
-      rw [hbb, hp2]
-      simp [alloc.vec.Vec.deref]
-  | some s =>
-    have hps : PremSecond rp.exprs.nodes.val e.val = some s.val := by simpa using ho.symm
-    have hsb : ∃ n, rp.exprs.nodes.val[s.val]? = some n := by
-      obtain ⟨n0, hn0⟩ := hb
-      have hlt : ∀ j ∈ nodeParts n0, j < e.val := hwf e.val n0 hn0
-      have hsn : s.val < rp.exprs.nodes.val.length := by
-        unfold PremSecond at hps
-        rw [hn0] at hps
-        cases n0 with
-        | Prim o es =>
-          cases o <;> simp at hps
-          have hl : es.val.length = 2 := by
-            by_contra hh; simp [hh] at hps
-          simp [hl] at hps
-          have hmem : s.val ∈ nodeParts (ir.program.Node.Prim ir.syntax.Op.Mul es) := by
-            simp [nodeParts, ids]
-            exact ⟨es.val[1]'(by omega), List.getElem_mem _, hps⟩
-          have := hlt _ hmem
-          have := (PremIndex_of_getElem? hn0).1
-          omega
-        | _ => simp at hps
-      exact ⟨_, List.getElem?_eq_getElem hsn⟩
-    step with PremFactorPairs_spec rp s hsb as ⟨pairs1, hpairs1⟩
-    cases pairs1 with
-    | none =>
-      simp only [spec_ok]
-      simp [PremSizePairs, hps, ← hpairs1]
-    | some p =>
-      have hp2 : PremSizePairs rp.exprs.nodes.val e.val = some p.val := by
-        simp [PremSizePairs, hps, ← hpairs1]
-      step with PremPermutation_spec (alloc.vec.Vec.deref p) fs as ⟨b, hbb⟩
-      rw [hbb, hp2]
-      simp [alloc.vec.Vec.deref]
-
+      refine ⟨e, rfl, hb, ?_⟩
+      simp [PremSizePairs, ← ho]
+    | some s =>
+      have hps : PremSecond rp.exprs.nodes.val e.val = some s.val := by simpa using ho.symm
+      have hsb : ∃ n, rp.exprs.nodes.val[s.val]? = some n := by
+        obtain ⟨n0, hn0⟩ := hb
+        have hlt : ∀ j ∈ nodeParts n0, j < e.val := hwf e.val n0 hn0
+        have hsn : s.val < rp.exprs.nodes.val.length := by
+          unfold PremSecond at hps
+          rw [hn0] at hps
+          cases n0 with
+          | Prim o es =>
+            cases o <;> simp at hps
+            have hl : es.val.length = 2 := by
+              by_contra hh; simp [hh] at hps
+            simp [hl] at hps
+            have hmem : s.val ∈ nodeParts (ir.program.Node.Prim ir.syntax.Op.Mul es) := by
+              simp [nodeParts, ids]
+              exact ⟨es.val[1]'(by omega), List.getElem_mem _, hps⟩
+            have := hlt _ hmem
+            have := (PremIndex_of_getElem? hn0).1
+            omega
+          | _ => simp at hps
+        exact ⟨_, List.getElem?_eq_getElem hsn⟩
+      exact ⟨s, rfl, hsb, by simp [PremSizePairs, hps]⟩
+  obtain ⟨index, hindex, ⟨n, hn⟩, hsize⟩ := selected
+  cases o <;> simp only [ok.injEq] at hindex <;> subst index <;> simp only [bind_ok, hsize]
+  all_goals
+    have hnb := (PremIndex_of_getElem? hn).1
+    step as ⟨node, eq⟩
+    have hn' : node = n := by rw [eq]; exact (PremIndex_of_getElem? hn).2
+    subst n
+    cases node with
+    | Unit unit =>
+      step with PremPermutation_spec (alloc.vec.Vec.deref unit) fs as ⟨b, hbperm⟩
+      rw [hbperm]
+      simp [PremUnitPairs, hn, alloc.vec.Vec.deref]
+      rfl
+    | _ => simp [PremUnitPairs, hn]
 
 /-- The values of a measure and an exponent of the Rust. -/
 def PremVal (p : Usize × I64) : Nat × Int := (p.1.val, p.2.val)

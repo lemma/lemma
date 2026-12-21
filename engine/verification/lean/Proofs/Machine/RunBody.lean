@@ -188,11 +188,26 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         rw [hxp, hnone] at hof
         cases hof
       have hes64 : es.length ≤ stepRoom := hpr'.2.1
-      step with Lemma.Bytes.push_slots_spec memo
+      obtain ⟨m',published,hv,hix,hsadd⟩ := spec_imp_exists (Lemma.Bytes.push_slots_spec memo
         ({ place := p.place, outcome := o } : eval.outcome.Entry) hm.2.2 hnew
-        (by rw [hmlen]; omega) as ⟨m', hv, hix, hsadd⟩
-      have hsi1h : StackInv named ctx c heap1 m' np (model.view raw1) ps' E.length :=
-        stackInv_mono hsi1' hext1 (by rw [hv]; exact List.prefix_append _ _) hx
+        (by rw [hmlen]; omega))
+      obtain ⟨_,absent,rfl⟩ := spec_imp_exists (index_of_none hn hw hm hprep' hA.ans.1 hnone)
+      simp only [bind_ok,uncurry]
+      refine spec_bind (model.record raw1 memo { place := p.place, outcome := o } E.length m'
+        active1 (by rw [hmlen]; omega) absent published) ?_
+      rintro ⟨result2,raw2,m2⟩ saved
+      cases result2
+      case Err reason =>
+        simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact Or.inl saved
+      dsimp only at saved ⊢
+      obtain ⟨active2,same,eqMemo⟩ := saved
+      subst m2
+      simp only [uncurry,bind_ok]
+      have hsi1h : StackInv named ctx c heap1 m' np (model.view raw2) ps' E.length := by
+        rw [same]
+        exact stackInv_mono hsi1' hext1 (by rw [hv]; exact List.prefix_append _ _) hx
       have hentry : EntryRep ctx.program.exprs.nodes.val heap1
           ({ place := p.place, outcome := o } : eval.outcome.Entry) ⟨p', o', rs'⟩ :=
         ⟨Lemma.Link.HeapSpec.heapExtends_place hext1 hprep', hout⟩
@@ -239,21 +254,21 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
           have := List.Forall₂.length_eq (hkept.1 hk0)
           omega
         step with alloc.vec.Vec.push_spec trail.reads rs hkl as ⟨kept1, hk1⟩
-        refine ⟨active1, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
+        refine ⟨active2, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
           ⟨fun _ => ?_, fun h => by rw [hk0] at h; cases h⟩, htk1, hninv2⟩, ?_⟩
         · show List.Forall₂ _ kept1.val _
           rw [hk1]
           exact List.rel_append (keptRep_mono hext1 (hkept.1 hk0))
             (List.Forall₂.cons (hreads hkeep) List.Forall₂.nil)
         · unfold RunMeasure
-          simpa only [hv] using hmeas
+          simpa only [hv,same] using hmeas
       · rw [ite_eq_right_of_eq_false _ _ (eq_false hkeep)]
         simp only [spec_ok]
         have hk0 : trail0.keep = false := by rw [← htk.1]; simpa using hkeep
-        refine ⟨active1, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
+        refine ⟨active2, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
           ⟨fun h => (by rw [hk0] at h; cases h), fun _ => hkept.2 hk0⟩, htk1, hninv2⟩, ?_⟩
         unfold RunMeasure
-        simpa only [hv] using hmeas
+        simpa only [hv,same] using hmeas
     | .Ok (.Need q k'), ⟨πq, j, hq, hj, hA', hqnone, hqne, hcurk, hgr1⟩ =>
       step with index_of_none hn hwf1 hm1 hq hA.ans.1 hqnone as ⟨o1, ho1⟩
       subst ho1

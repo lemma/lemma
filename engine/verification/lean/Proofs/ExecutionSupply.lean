@@ -113,7 +113,7 @@ def Buffer.events (b : Buffer) (i : Usize) : List Event :=
 
 structure Buffer.At {T M : Type} (b : Buffer) (host : Storage M) (state : M)
     (cells : alloc.vec.Vec T) (index : Usize) (m : Machine) (prior : List Event) : Prop where
-  layout : host.layout state cells = ok ((b.capacity,b.stride),cells)
+  layout : host.layout false state cells = ok ((b.capacity,b.stride),cells)
   grant : ∀ count : Usize, count.val = index.val+1 → b.capacity.val < index.val+1 →
     (index.val+1) * b.stride.val < 2 ^ (m.bits - 1) →
     ∃ next, host.grow state cells count = ok

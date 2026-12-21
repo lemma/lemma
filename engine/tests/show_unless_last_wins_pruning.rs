@@ -110,7 +110,7 @@ fn repeated_numeric_guards_retain_priority_and_lazy_results() {
             .contains(&format!("code: {code}")));
     }
     let missing = plan.evaluate(data! {"code":78}).unwrap();
-    assert_eq!(missing["amount"].missing_data(), ["discount"]);
+    assert_eq!(missing["amount"].needed().paths(), ["discount"]);
     let unknown = plan.evaluate(data! {}).unwrap();
     assert_eq!(unknown["amount"].violations()[0].path, "code");
     assert!(unknown["amount"].needed().contains("discount"));

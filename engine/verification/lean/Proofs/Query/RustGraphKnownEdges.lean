@@ -100,16 +100,16 @@ theorem seg_loop1_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     (hi : i1.val ≤ ctx.tables.application_of.entries.val.length)
     (hinv : ESeg P A ctx.tables.application_of.entries.val out.val i1.val (fun _ => 0))
     (hcount : edgeCount out.val ≤ i1.val) :
-    eval.query.graph.site_edges_loop1 ctx.program.exprs ctx.program.definitions
+    eval.query.graph.fill_site_edges_loop0 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root ctx.annotations ctx.tables.members
       ctx.tables.measure_tables ctx.tables.unit_rows ctx.tables.size_of
       ctx.tables.application_of.entries ctx.tables.application_of.slots
       ctx.tables.applications ctx.tables.member_anns ctx.tables.unit_ranks
-      ctx.request n out i1 ⦃ out' =>
+      ctx.request out n ctx.tables.application_of.entries i1 ⦃ out' =>
       ESeg P A ctx.tables.application_of.entries.val out'.val
         ctx.tables.application_of.entries.val.length (fun _ => 0) ∧
       edgeCount out'.val ≤ ctx.tables.application_of.entries.val.length ⦄ := by
-  unfold eval.query.graph.site_edges_loop1 eval.query.graph.site_edges_loop1.body
+  unfold eval.query.graph.fill_site_edges_loop0 eval.query.graph.fill_site_edges_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize)) × Usize) =>
       ctx.tables.application_of.entries.val.length - q.2.val)
@@ -206,7 +206,7 @@ theorem seg_loop2_loop0_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotat
     (hinv : ESeg P A ctx.tables.application_of.entries.val out.val
       ctx.tables.application_of.entries.val.length (rowsAt P d.val i1.val))
     (hcount : edgeCount out.val ≤ base + i1.val) :
-    eval.query.graph.site_edges_loop2_loop0 ctx.program.exprs ctx.program.definitions
+    eval.query.graph.fill_site_edges_loop1_loop0 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root ctx.annotations ctx.tables.members
       ctx.tables.measure_tables ctx.tables.unit_rows ctx.tables.size_of
       ctx.tables.application_of.entries ctx.tables.application_of.slots
@@ -218,7 +218,7 @@ theorem seg_loop2_loop0_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotat
   obtain ⟨rd, D, hrd, hD, hdr⟩ := def_at ctx.program P hprog d.val hd
   have hlen : rd.members.val.length = memLen P d.val := by
     unfold memLen; rw [hD]; simpa using hdr.1.length_eq
-  unfold eval.query.graph.site_edges_loop2_loop0 eval.query.graph.site_edges_loop2_loop0.body
+  unfold eval.query.graph.fill_site_edges_loop1_loop0 eval.query.graph.fill_site_edges_loop1_loop0.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize)) × Usize) =>
       memLen P d.val - q.2.val)
@@ -314,15 +314,15 @@ theorem seg_loop2_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     (hinv : ESeg P A ctx.tables.application_of.entries.val out.val
       ctx.tables.application_of.entries.val.length (rowsAt P d.val 0))
     (hcount : edgeCount out.val ≤ ctx.tables.application_of.entries.val.length + memBefore P d.val) :
-    eval.query.graph.site_edges_loop2 ctx.program.exprs ctx.program.definitions
+    eval.query.graph.fill_site_edges_loop1 ctx.program.exprs ctx.program.definitions
       ctx.program.measures ctx.program.root ctx.annotations ctx.tables.members
       ctx.tables.measure_tables ctx.tables.unit_rows ctx.tables.size_of
       ctx.tables.application_of.entries ctx.tables.application_of.slots
       ctx.tables.applications ctx.tables.member_anns ctx.tables.unit_ranks
-      ctx.request n out d ⦃ out' =>
+      ctx.request out n d ⦃ out' =>
       ESeg P A ctx.tables.application_of.entries.val out'.val
         ctx.tables.application_of.entries.val.length (rowsAt P P.definitions.length 0) ⦄ := by
-  unfold eval.query.graph.site_edges_loop2 eval.query.graph.site_edges_loop2.body
+  unfold eval.query.graph.fill_site_edges_loop1 eval.query.graph.fill_site_edges_loop1.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize)) × Usize) =>
       P.definitions.length - q.2.val)
@@ -384,7 +384,7 @@ theorem site_edges_seg_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotati
     rw [alloc.vec.Vec.len_val]; exact hlen
   have hS : eval.query.graph.site_edges ctx ⦃ out => ESeg P A ctx.tables.application_of.entries.val
       out.val ctx.tables.application_of.entries.val.length (rowsAt P P.definitions.length 0) ⦄ := by
-    unfold eval.query.graph.site_edges
+    unfold eval.query.graph.site_edges eval.query.graph.fill_site_edges
     step with site_edges_loop0_spec (alloc.vec.Vec.len ctx.program.definitions)
       (alloc.vec.Vec.new _) 0#usize (by simp) (by simp) (by simp) as ⟨o0, hl0, he0'⟩
     have hI0 : ESeg P A ctx.tables.application_of.entries.val o0.val 0 (fun _ => 0) := by

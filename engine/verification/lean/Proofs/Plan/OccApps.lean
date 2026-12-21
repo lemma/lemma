@@ -22,23 +22,6 @@ def appsOf (dl : Nat) (os : List (Expr × Bool × Ann)) :
 theorem applications_eq (P : Program) (A : Annotations) :
     P.applications A = P.definitions.zipIdx.flatMap fun p => appsOf p.2 (p.1.occs A p.2) := rfl
 
-/-- The definition that an expression applies is given by its node. -/
-theorem applied_definition_spec (rp : ir.program.Program) (u : Usize) {e : Expr}
-    (h : ExprRep rp.exprs.nodes.val u.val e) :
-    ∃ r, plan.occurrences.applied_definition rp u = ok r ∧
-      match e with
-      | .apply f _ _ => ∃ w, r = some w ∧ NatRep w f
-      | _ => r = none := by
-  cases h with
-  | apply h' hd hn' ha =>
-    exact ⟨some _, by simp [plan.occurrences.applied_definition, alloc.vec.Vec.index_slice_index,
-      alloc.vec.Vec.index_usize, h'], _, rfl, hd⟩
-  | _ =>
-    refine ⟨none, ?_, ?_⟩ <;>
-    simp [plan.occurrences.applied_definition, alloc.vec.Vec.index_slice_index,
-      alloc.vec.Vec.index_usize, *]
-
-
 abbrev AppVector := alloc.vec.Vec plan.occurrences.Application
 
 /-- A write grows the live prefix by one and stays inside the reservation. -/
@@ -211,7 +194,7 @@ def AppBatch (rp : ir.program.Program) (limit : Nat) (q : AppVector × Usize)
   | .done out => out.val.length = limit
   | .cont (out,_) => ∃ occ n, n ≤ limit ∧ AppVisits rp q.2 occ n (q.1,0#usize) out
 
-def AppHistory (rp : ir.program.Program) (occs : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
+def AppHistory (rp : ir.program.Program) (occs : Slice plan.occurrences.CheckedWalk)
     (limit : Nat) (start : AppVector × Usize) (result : AppVector) : Prop :=
   Lemma.Machine.History (fun q : AppVector × Usize =>
     plan.occurrences.applications_of_loop0.body rp occs q.1 q.2) (AppBatch rp limit) start result
@@ -223,7 +206,7 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
     (hd : d.val ≤ P.definitions.length)
     (hout : List.Forall₂ (ApplicationRep rp ra) out.val
       ((P.definitions.zipIdx.take d.val).flatMap fun p => appsOf p.2 (p.1.occs A p.2)))
-    (occurrences : Slice (alloc.vec.Vec plan.occurrences.Occurrence))
+    (occurrences : Slice plan.occurrences.CheckedWalk)
     (stored : OccsRep rp ra P A occurrences.val P.definitions.length) :
     plan.occurrences.applications_of_loop0 rp occurrences out d ⦃ r =>
       AppHistory rp occurrences (P.applications A).length (out,d) r ∧
@@ -257,18 +240,19 @@ theorem apps_outer_spec {rp : ir.program.Program} {ra : ir.annotations.Annotatio
       rw [List.length_range] at length
       have valid : j.val < occurrences.val.length := by omega
       let occ := occurrences.val[j.val]
-      have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.val (D.occs A j.val) := by
+      have hOrel' : List.Forall₂ (OccurrenceRep rp ra) occ.walk.entries.val (D.occs A j.val) := by
         have rel := forall₂_getElem stored valid (by simp [hjP])
-        simpa [List.getElem_range,occsAt,hD,occ] using rel
+        simp only [List.getElem_range] at rel
+        exact (rel D hD).1.1
       have item : occurrences.val[j.val]? = some occ := List.getElem?_eq_getElem valid
       simp only [slice_at j item,bind_ok]
       have hH := occs_hasExpr P A j.val D hD
       obtain ⟨hflat,limit,hB⟩ := application_prefix A hfit hD
-      have hinner := apps_inner_spec hin' j j.val hnat occ (D.occs A j.val) hOrel' hH _ hB o
+      have hinner := apps_inner_spec hin' j j.val hnat occ.walk.entries (D.occs A j.val) hOrel' hH _ hB o
         0#usize (Nat.zero_le _) (by simpa [appsOf] using ho)
       step with hinner as ⟨out1, visits,hout1⟩
       step as ⟨d1, hd1⟩
-      refine ⟨⟨occ,_,limit,visits⟩,by omega, ?_, by omega⟩
+      refine ⟨⟨occ.walk.entries,_,limit,visits⟩,by omega, ?_, by omega⟩
       rw [hd1, hflat]
       exact hout1
     · rename_i hc

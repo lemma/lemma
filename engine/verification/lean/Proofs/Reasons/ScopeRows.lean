@@ -2,6 +2,7 @@ module
 public import Proofs.Reasons.ScopeExpr
 public import Proofs.Reasons.ScopeCount
 public import Proofs.Plan.AnnotationRoots
+public import Proofs.Plan.ScopeShape
 
 /-! The rows of the tables of a spot of a size: `sizes_fit` and `size_reasons_of` of
 `engine/src/core/plan/scope_reasons.rs`. -/
@@ -25,20 +26,22 @@ theorem sizes_fit_rows_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     (D : Definition) (hD : D ∈ P.definitions)
     (tb : Table) (htb : tb ∈ D.tables) (rt : ir.program.Table)
     (hrt : rd.tables.val[t.val]? = some rt) (hrep : TableRep rp.exprs.nodes.val rt tb)
-    (ann : plan.AnnRef) (a0 : Ann) (hA : (∃ rw ∈ tb.rows, rw.name = ul) → AnnRefRep ra ann a0)
+    {dl ml : Nat} {sh : plan.Shared} (indexes : ReportIndexes rp ra P A sh)
+    (hd : NatRep d dl) (hDl : P.definitions[dl]? = some D) (hdr : DefRep rp.exprs.nodes.val rd D)
+    (ht : D.tables[t.val]? = some tb) (hmt : tb.measure = ml)
     (ok1 : Bool) (r0 : Usize) (hr0 : r0.val ≤ tb.rows.length) :
-    plan.scope_reasons.sizes_fit_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra d u ann
+    plan.scope_reasons.sizes_fit_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra sh d u
       ok1 t r0 ⦃ r =>
-      r = true ↔ ok1 = true ∧ ∀ j, r0.val ≤ j → ∀ rw, tb.rows[j]? = some rw → rw.name = ul →
-        Ann.Fits a0 rw.size ⦄ := by
+      r.1 = sh ∧ (r.2 = true ↔ ok1 = true ∧ ∀ j, r0.val ≤ j → ∀ rw, tb.rows[j]? = some rw → rw.name = ul →
+        Ann.Fits (A.size dl ml ul) rw.size) ⦄ := by
   unfold plan.scope_reasons.sizes_fit_loop0_loop0
   have hlen : rt.rows.val.length = tb.rows.length := hrep.2.length_eq
   apply loop.spec_decr_nat
-    (measure := fun (q : Bool × Usize) => tb.rows.length - q.2.val)
-    (inv := fun q => r0.val ≤ q.2.val ∧ q.2.val ≤ tb.rows.length ∧
-      (q.1 = true ↔ ok1 = true ∧ ∀ j, r0.val ≤ j → j < q.2.val → ∀ rw, tb.rows[j]? = some rw →
-        rw.name = ul → Ann.Fits a0 rw.size))
-  · rintro ⟨okq, r⟩ ⟨hr1, hr2, hiff⟩
+    (measure := fun (q : plan.Shared × Bool × Usize) => tb.rows.length - q.2.2.val)
+    (inv := fun q => q.1 = sh ∧ r0.val ≤ q.2.2.val ∧ q.2.2.val ≤ tb.rows.length ∧
+      (q.2.1 = true ↔ ok1 = true ∧ ∀ j, r0.val ≤ j → j < q.2.2.val → ∀ rw, tb.rows[j]? = some rw →
+        rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size))
+  · rintro ⟨sh1,okq, r⟩ ⟨rfl,hr1, hr2, hiff⟩
     simp only at hr1 hr2 hiff ⊢
     unfold plan.scope_reasons.sizes_fit_loop0_loop0.body
     simp only [alloc.vec.Vec.index_slice_index]
@@ -59,25 +62,21 @@ theorem sizes_fit_rows_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
         constructor
         · intro h; have := hrow.1.1; have := hu.1; rw [h] at *; omega
         · intro h; apply UScalar.eq_of_val_eq; have := hrow.1.1; have := hu.1; omega
-      refine spec_bind (Pₘ := fun ok2 : Bool =>
-        ok2 = true ↔ okq = true ∧ (rr.name = u → Ann.Fits a0 rw.size)) ?_ ?_
+      refine spec_bind (Pₘ := fun ok2 : plan.Shared × Bool =>
+        ok2.1 = sh1 ∧ (ok2.2 = true ↔ okq = true ∧ (rr.name = u → Ann.Fits (A.size dl ml ul) rw.size))) ?_ ?_
       · by_cases hname : rr.name = u
         · simp only [hname, ↓reduceIte]
-          obtain ⟨b, hb, hbiff⟩ := Decide.fits_proof rp ra P A rr.size ann rw.size a0 hin hHE
-            hrow.2 (hA ⟨rw, hrmem, hnm.mp hname⟩)
-          have hb' : plan.scope.fits { exprs := rp.exprs, definitions := rp.definitions, measures := rp.measures, root := rp.root } ra rr.size ann = ok b := hb
-          rw [hb']
-          simp only [bind_ok]
-          cases hbb : b
-          · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-            have hnf : ¬ Ann.Fits a0 rw.size := fun h => by simpa [hbb] using hbiff.mpr h
-            simp [hnf]
-          · simp only [↓reduceIte, spec_ok]
-            have hf : Ann.Fits a0 rw.size := hbiff.mp (by rw [hbb])
-            simp [hf]
+          obtain ⟨walk,get,rep⟩ := definitionWalk_at indexes.walks hd hDl
+          obtain ⟨occs,read,rows⟩ := rep.row hdr t r ht hrw
+          rw [hmt,hnm.mp hname] at rows
+          obtain ⟨b,hb,hbiff⟩ := occurrences_fit_spec hin hHE occs rows
+          rw [vec_idx d get]
+          simp only [bind_ok,read]
+          cases okq <;> simp [hb,hbiff]
         · simp only [hname, ↓reduceIte, spec_ok]
           simp
-      · intro ok2 hok2
+      · rintro ⟨sh1,ok2⟩ ⟨rfl,hok2⟩
+        simp only at *
         step as ⟨r1, hr1'⟩
         refine ⟨by omega, by omega, ?_, by omega⟩
         rw [hok2, hiff]
@@ -96,7 +95,7 @@ theorem sizes_fit_rows_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
           exact h2 r.val hr1 (by omega) rw hrw (hnm.mp hn)
     · have hlt' : ¬ r < alloc.vec.Vec.len rt.rows := fun h => hlt (by
         have := (vec_len_lt rt.rows r).mp h; omega)
-      simp only [hlt', ↓reduceIte, spec_ok]
+      simp only [hlt', ↓reduceIte, spec_ok, true_and]
       rw [hiff]
       have hrl : r.val = tb.rows.length := by omega
       constructor
@@ -105,7 +104,7 @@ theorem sizes_fit_rows_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
         rw [hrl]; exact (List.getElem?_eq_some_iff.mp hrw').1
       · rintro ⟨h1, h2⟩
         exact ⟨h1, fun j hj1 hj2 rw' hrw' hnm' => h2 j hj1 rw' hrw' hnm'⟩
-  · refine ⟨le_refl _, hr0, ?_⟩
+  · refine ⟨rfl,le_refl _, hr0, ?_⟩
     simp only
     constructor
     · intro h; exact ⟨h, fun j hj1 hj2 => absurd hj2 (by omega)⟩
@@ -117,20 +116,20 @@ theorem sizes_fit_tables_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (d m u : Usize) (ml ul : Nat)
     (hm : NatRep m ml) (hu : NatRep u ul) (rd : ir.program.Definition)
     (hrd : rp.definitions.val[d.val]? = some rd) (D : Definition) (hD : D ∈ P.definitions)
-    (hdr : DefRep rp.exprs.nodes.val rd D) (ann : plan.AnnRef) (a0 : Ann)
-    (hA : (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) → AnnRefRep ra ann a0)
+    (hdr : DefRep rp.exprs.nodes.val rd D) {dl : Nat} {sh : plan.Shared}
+    (indexes : ReportIndexes rp ra P A sh) (hd : NatRep d dl) (hDl : P.definitions[dl]? = some D)
     (ok1 : Bool) (t0 : Usize) (ht0 : t0.val ≤ D.tables.length) :
-    plan.scope_reasons.sizes_fit_loop0 rp ra d m u ann ok1 t0 ⦃ r =>
+    plan.scope_reasons.sizes_fit_loop0 rp ra sh d m u ok1 t0 ⦃ r =>
       r = true ↔ ok1 = true ∧ ∀ i, t0.val ≤ i → ∀ tb, D.tables[i]? = some tb → tb.measure = ml →
-        ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits a0 rw.size ⦄ := by
+        ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size ⦄ := by
   unfold plan.scope_reasons.sizes_fit_loop0
   have hlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
   apply loop.spec_decr_nat
-    (measure := fun (q : Bool × Usize) => D.tables.length - q.2.val)
-    (inv := fun q => t0.val ≤ q.2.val ∧ q.2.val ≤ D.tables.length ∧
-      (q.1 = true ↔ ok1 = true ∧ ∀ i, t0.val ≤ i → i < q.2.val → ∀ tb, D.tables[i]? = some tb →
-        tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits a0 rw.size))
-  · rintro ⟨okq, t⟩ ⟨ht1, ht2, hiff⟩
+    (measure := fun (q : plan.Shared × Bool × Usize) => D.tables.length - q.2.2.val)
+    (inv := fun q => q.1 = sh ∧ t0.val ≤ q.2.2.val ∧ q.2.2.val ≤ D.tables.length ∧
+      (q.2.1 = true ↔ ok1 = true ∧ ∀ i, t0.val ≤ i → i < q.2.2.val → ∀ tb, D.tables[i]? = some tb →
+        tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size))
+  · rintro ⟨sh1,okq, t⟩ ⟨rfl,ht1, ht2, hiff⟩
     simp only at ht1 ht2 hiff ⊢
     unfold plan.scope_reasons.sizes_fit_loop0.body
     simp only [alloc.vec.Vec.index_slice_index]
@@ -151,8 +150,9 @@ theorem sizes_fit_tables_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
         · intro h; apply UScalar.eq_of_val_eq; have := hrep.1.1; have := hm.1; omega
       by_cases hmm : rt.measure = m
       · simp only [hmm, ↓reduceIte]
-        step with sizes_fit_rows_spec hin d u t ul hu rd hrd D hD tb htmem rt hrt hrep ann a0
-          (fun h => hA ⟨tb, htmem, hmeq.mp hmm, h⟩) okq 0#usize (by simp) as ⟨ok2, hok2⟩
+        step with sizes_fit_rows_spec hin d u t ul hu rd hrd D hD tb htmem rt hrt hrep
+          indexes hd hDl hdr htb (hmeq.mp hmm) okq 0#usize (by simp) as ⟨current, ok2, heq, hok2⟩
+        subst current
         step as ⟨t1, ht1'⟩
         refine ⟨by omega, by omega, ?_, by omega⟩
         rw [hok2, hiff]
@@ -197,47 +197,48 @@ theorem sizes_fit_tables_spec {rp : ir.program.Program} {ra : ir.annotations.Ann
         rw [htl]; exact (List.getElem?_eq_some_iff.mp htb').1
       · rintro ⟨h1, h2⟩
         exact ⟨h1, fun i hi1 hi2 tb' htb' hm' rw' hrw' hn' => h2 i hi1 tb' htb' hm' rw' hrw' hn'⟩
-  · refine ⟨le_refl _, ht0, ?_⟩
+  · refine ⟨rfl,le_refl _, ht0, ?_⟩
     constructor
     · intro h; exact ⟨h, fun i hi1 hi2 => absurd hi2 (by simp only at hi2; omega)⟩
     · rintro ⟨h, -⟩; exact h
 
 
-theorem sizes_fit_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+/-- `size_ann`, at a spot that has a row. -/
+theorem size_evidence {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat)
     (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (D : Definition)
     (hDl : P.definitions[dl]? = some D) :
-    plan.scope_reasons.sizes_fit rp ra (d, m, u) ⦃ r =>
+    plan.size_ann ra d m u ⦃ ann => (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows,
+      rw.name = ul) → AnnRefRep ra ann (A.size dl ml ul) ⦄ := by
+  by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
+  · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
+    refine spec_mono (Lemma.Link.size_ann_rep hin.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt])
+      (by rw [hu.1, hn])) ?_
+    intro ann hann _
+    rw [hmt, hn] at hann
+    exact hann
+  · exact spec_mono (PremSizeAnn_spec ra d m u) (fun r _ h => absurd h hex)
+
+theorem sizes_fit_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+    {A : Annotations} (hin : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat)
+    (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (D : Definition)
+    (hDl : P.definitions[dl]? = some D) {sh : plan.Shared} (indexes : ReportIndexes rp ra P A sh) :
+    plan.scope_reasons.sizes_fit rp ra (d, m, u) sh ⦃ r =>
       r = true ↔ ∀ tb ∈ D.tables, tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul →
         Ann.Fits (A.size dl ml ul) rw.size ⦄ := by
   unfold plan.scope_reasons.sizes_fit
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
   have hrd' : rp.definitions.val[d.val]? = some rd := by rw [hd.1]; exact hrd
   have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl
-  have hmain : ∀ ann : plan.AnnRef,
-      ((∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
-        AnnRefRep ra ann (A.size dl ml ul)) →
-      plan.scope_reasons.sizes_fit_loop0 rp ra d m u ann true 0#usize ⦃ r =>
-        r = true ↔ ∀ tb ∈ D.tables, tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul →
-          Ann.Fits (A.size dl ml ul) rw.size ⦄ := by
-    intro ann hA
-    refine spec_mono (sizes_fit_tables_spec hin d m u ml ul hm hu rd hrd' D hDmem hdr ann
-      (A.size dl ml ul) hA true 0#usize (by simp)) ?_
-    intro r hr
-    rw [hr]
-    constructor
-    · rintro ⟨-, h⟩ tb htb hmt rw' hrw' hn
-      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-      exact h i (by simp) tb hi hmt rw' hrw' hn
-    · intro h
-      exact ⟨rfl, fun i _ tb hi hmt rw' hrw' hn => h tb (List.mem_of_getElem? hi) hmt rw' hrw' hn⟩
-  by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
-  · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
-    step with size_ann_rep hin.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt]) (by rw [hu.1, hn])
-      as ⟨ann, hann⟩
-    rw [hmt, hn] at hann
-    exact hmain ann (fun _ => hann)
-  · step with PremSizeAnn_spec ra d m u as ⟨ann, hann⟩
-    exact hmain ann (fun h => absurd h hex)
+  refine spec_mono (sizes_fit_tables_spec hin d m u ml ul hm hu rd hrd' D hDmem hdr indexes hd hDl
+    true 0#usize (by simp)) ?_
+  intro r hr
+  rw [hr]
+  constructor
+  · rintro ⟨-, h⟩ tb htb hmt rw' hrw' hn
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
+    exact h i (by simp) tb hi hmt rw' hrw' hn
+  · intro h
+    exact ⟨rfl, fun i _ tb hi hmt rw' hrw' hn => h tb (List.mem_of_getElem? hi) hmt rw' hrw' hn⟩
 
 end Lemma.Link.SC

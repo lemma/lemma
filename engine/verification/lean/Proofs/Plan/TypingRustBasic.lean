@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustNeeds
+public import Proofs.Plan.TypesClone
 public import Proofs.CommonRust
 
 /-! `Typer::wf`, `wf_elem`, `check` and `list_base` against `Ty.WF`, `Elem.WF`, `Typing.check` and
@@ -68,22 +69,40 @@ theorem typ_to_vec (v : alloc.vec.Vec Usize) :
   have := congrArg Slice.val hs
   simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using this.symm
 
+open CopyTrace in
+theorem list_base_element (self : plan.typing.Typer) (rp : ir.program.Program)
+    (e : ir.syntax.Elem) : directBase self rp (.List e) () = ok (.Ok (some e),()) := by
+  have copy := direct_ok (element (s := BinderStorage.elements) (prior := []) (state := ())
+    (direct_fresh _ _) (direct_fresh _ _) trivial e)
+  simp [directBase,plan.typing.Typer.try_list_base,copy,uncurry,
+    core.result.Result.Insts.CoreOpsTry.branch]
+
+open CopyTrace in
+theorem list_base_keyed (self : plan.typing.Typer) (rp : ir.program.Program)
+    (v : alloc.vec.Vec Usize) (ps : alloc.vec.Vec ir.syntax.KeyPart) :
+    directBase self rp (.Keyed v ps) () = (do
+      let valid ← self.wf_elem rp (.Inst v)
+      ok (.Ok (if valid then some (.Inst v) else none),())) := by
+  have copy := direct_ok (slice core.marker.CopyUsize (direct_fresh Usize 1)
+    (prior := []) (state := ()) trivial v)
+  simp only [directBase,plan.typing.Typer.try_list_base,copy,uncurry,
+    core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+  apply congrArg (Std.bind _)
+  funext valid
+  cases valid <;> rfl
+
 theorem listBase_proof (N : TypesNeeds) : Typer.ListBase := by
   intro rp ra P A self t T D hI hD hT
-  unfold plan.typing.Typer.list_base
   cases t with
   | Elem e =>
     obtain ⟨E, rfl, _⟩ := typ_tyRep_elem hT
-    exact ⟨none, by simp, by simp [Typing.listBase]⟩
+    exact ⟨none, by simp [directBase,plan.typing.Typer.try_list_base], by simp [Typing.listBase]⟩
   | List e =>
     obtain ⟨E, rfl, hE⟩ := typ_tyRep_list hT
-    obtain ⟨e', he', hr⟩ := N.cloneElem _ _ hE
-    refine ⟨some e', ?_, E, hr, by simp [Typing.listBase]⟩
-    simp [he']
+    exact ⟨some e, list_base_element self rp e, E, hE, by simp [Typing.listBase]⟩
   | Keyed s ps =>
     obtain ⟨s', qs, rfl, hs, _⟩ := typ_tyRep_keyed hT
-    dsimp only
-    rw [typ_to_vec]
+    rw [list_base_keyed]
     obtain ⟨b, hb, hbi⟩ := typ_wf_elem N self (ir.syntax.Elem.Inst s) (E := .inst s') hI hD hs
     simp only [bind_ok, hb]
     by_cases hbt : b = true

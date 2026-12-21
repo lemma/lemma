@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.RankingKeyed
+public import Proofs.Plan.TypingBinder
 public import Proofs.Reasons.TypingNoTypeExpand
 public import Proofs.Plan.TypingRustFinal
 public import Proofs.Plan.OccRep
@@ -37,21 +39,20 @@ theorem ne_nil_iff_of_forall₂ {α β : Type} {R : α → β → Prop} {l : Lis
 
 /-- `expand` pushes exactly the children of the item. -/
 theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hI : PlanInputs rp ra P A) {dl : Nat} (d : Usize) (hd : NatRep d dl)
-    (typer : plan.typing.Typer) (htyp : NatRep typer.definition dl)
+    {A : Annotations} (hI : PlanInputs rp ra P A) {dl : Nat}
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     (it : TItem) (ns : List Nat) (F : ItF P dl it ns)
     (stack : alloc.vec.Vec plan.typing_reasons.Pending) («at» : Usize)
     (pd : plan.typing_reasons.Pending) (hpd : stack.val[«at».val]? = some pd)
     (hrep : PendRep rp dl pd (it, ns))
     (hroom : stack.val.length + (TItem.kidItems P (it, ns)).length < Usize.max) :
-    Spec' (plan.typing_reasons.expand rp typer d stack «at») (fun r =>
-      ∃ news, r.2.val = stack.val ++ news ∧
+    ExpansionReady members rp pd ∧
+    Spec' (plan.typing_reasons.expand SC.directReports () members rp stack «at») (fun r =>
+      ∃ b news, r.1 = .Ok b ∧ r.2.2.val = stack.val ++ news ∧
         List.Forall₂ (PendRep rp dl) news (TItem.kidItems P (it, ns)) ∧
-        (r.1 = true ↔ TItem.kidItems P (it, ns) ≠ [])) := by
+        (b = true ↔ TItem.kidItems P (it, ns) ≠ [])) := by
   have hmax := nodeLimit_room.1
   have large := nodeLimit_large
-  have hNd := tyDec_tmNeeds
-  have hcl := hNd.types.cloneTy
   have hatl : «at».val < stack.val.length := (List.getElem?_eq_some_iff.mp hpd).1
   have hpd' : stack.val[«at».val] = pd := (List.getElem?_eq_some_iff.mp hpd).2
   obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hrep.1
@@ -71,9 +72,6 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
   simp only [bind_ok]
   rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes pd.expr hexl, hn']
   simp only [bind_ok]
-  refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders) it.Γ.binders
-    (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) ?_
-  intro v hv
   rw [ho]
   simp only [bind_ok]
   cases o with
@@ -89,13 +87,36 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
       have hnl := nodeLimit_large
       omega
     obtain ⟨parts, hparts, hids⟩ := operand_view n hnl
-    rw [hparts]
-    simp only [bind_ok]
+    simp only [plan.typing_reasons.enqueue_parts,hparts,bind_ok]
     have hroom' : stack.val.length + (TItem.kidItems P (it, ns)).length < Usize.max := hroom
-    refine Spec'.bind (expand_plain_loop hI d hd it ns F hb stack «at» pd hpd hrep v hv n parts hids
+    constructor
+    · refine ⟨n,hn,none,ho,?_⟩
+      intro count length i inside expr read o call
+      rw [hparts] at length
+      cases ok_injective length
+      have hi := (vec_len_lt parts i).mp inside
+      rw [operand_read hids i (List.getElem?_eq_getElem hi)] at read
+      cases ok_injective read
+      have rel : List.Forall₂ (ExprRep rp.exprs.nodes.val) (ids parts) it.e.parts := by
+        rw [hids]; exact hprts
+      obtain ⟨x,hit,rep⟩ := Lemma.Ir.forall₂_getElem? rel
+        (a := (parts.val[i.val]).val) (i := i.val)
+        (by unfold ids; rw [List.getElem?_map,List.getElem?_eq_getElem hi]; rfl)
+      obtain ⟨child,atChild,fit⟩ := Lemma.Ir.Typing.fits_part F.fit hit
+      obtain ⟨o',direct,writes,_⟩ := least_operand hI (index := some members)
+        (by intro t h; cases h; exact hidx) pd.scope parts.val[i.val] F.wf hrep.2.1 rep
+        ⟨child,fit,lt_trans (part_size_lt atChild) F.sz⟩ (by have := F.bl; omega)
+      change plan.typing.least_in (some members) rp pd.scope none parts.val[i.val] = _ at direct
+      rw [direct] at call
+      cases ok_injective call
+      exact writes
+    refine Spec'.bind (expand_plain_loop hI hidx it ns F hb stack «at» pd hpd hrep n parts hids
       (by rw [hids]; exact hprts) hroom') ?_
-    rintro stack1 ⟨news, hs1, hnews⟩
-    refine Spec'.of_ok ⟨news, hs1, hnews, ?_⟩
+    rintro ⟨r,⟨⟩,stack1⟩ ⟨hr,news, hs1, hnews⟩
+    simp only at hr hs1
+    subst r
+    simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    refine Spec'.of_ok ⟨_, news, rfl, hs1, hnews, ?_⟩
     have := len_gt_iff stack stack1 news hs1
     rw [this]
     exact ne_nil_iff_of_forall₂ hnews
@@ -117,78 +138,89 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
       have := part_size_lt (a := it.a) (a' := a1) (i := 1) (by rw [ha]; rfl)
       have := F.sz
       omega
-    have hsc : ScopeRep { definition := d, binders := v } it.Γ := scopeRep_of hd F.def_ hv
+    have hsc : ScopeRep pd.scope it.Γ := hrep.2.1
     have hroom' : stack.val.length + (TItem.kidItems P (it, ns)).length < Usize.max := hroom
-    refine Spec'.bind (least_type_none hI _ _ F.wf hsc hxa ⟨a0, hfa0, hsz0⟩
-      (by have := F.bl; omega)) ?_
-    rintro o1 ⟨hnone, hsome⟩
+    obtain ⟨o1,operandCall,operandWrites,hnone,hsome⟩ := least_operand hI (index := some members) (by rintro t ht; cases ht; exact hidx) pd.scope l F.wf hsc hxa ⟨a0, hfa0, hsz0⟩
+      (by have := F.bl; omega)
+    change plan.typing.least_in (some members) rp pd.scope none l = ok o1 at operandCall
+    have operandReady : OperandWrites members rp pd.scope none l := by
+      intro result call
+      rw [operandCall] at call
+      cases ok_injective call
+      exact operandWrites
+    simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.infer,
+      operandCall,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     cases o1 with
     | none =>
+      constructor
+      · exact ⟨n,hn,some (l,b),ho,operandReady,by simp [operandCall]⟩
       have hl : ¬ Typed.Has P it.Γ x := hnone.mp (by simp [core.option.Option.is_none])
       have hkids := kids_body_operand P it hb ha hl
       have hkl : TItem.kidItems P (it, ns) = [(⟨x, a0, it.Γ, it.alive⟩, ns ++ [0])] := by
         unfold TItem.kidItems; rw [hkids]; rfl
       rw [hkl] at hroom'
-      refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref pd.binders) it.Γ.binders
-        (by rw [Lemma.Proofs.deref_val]; exact hrep.2.1)) ?_
-      intro bs' hbs'
-      refine Spec'.bind (push_child_spec stack «at» 0#usize l bs' pd.alive pd hpd
-        (by simp at hroom'; omega) hpl) ?_
-      rintro stack1 ⟨path, hpath, hst1⟩
+      obtain ⟨stack1,path,push,hpath,hst1⟩ := push_child_spec stack «at» 0#usize l pd.scope none pd.alive pd hpd
+        (by simp at hroom'; omega) hpl (rkB_copy_scope pd.scope)
+      simp only [push,uncurry,bind_ok]
       have h0n : NatRep 0#usize 0 := ⟨rfl, by unfold nameLimit; omega⟩
-      refine Spec'.of_ok ⟨[mkPend l bs' path pd.alive], hst1, ?_, ?_⟩
+      refine Spec'.of_ok ⟨_, [mkPend l pd.scope path pd.alive], rfl, hst1, ?_, ?_⟩
       · rw [hkl]
-        exact List.Forall₂.cons ⟨hxa, hbs', F.def_, pathRep_snoc hrep.2.2.2.1 hpath h0n,
+        exact List.Forall₂.cons ⟨hxa, hsc, F.def_, pathRep_snoc hrep.2.2.2.1 hpath h0n,
           hrep.2.2.2.2⟩ List.Forall₂.nil
-      · rw [len_gt_iff stack stack1 [mkPend l bs' path pd.alive] hst1, hkl]
+      · rw [len_gt_iff stack stack1 [mkPend l pd.scope path pd.alive] hst1, hkl]
         simp
     | some operand =>
       obtain ⟨T, hTr, hLeast⟩ := hsome operand rfl
       have hl : Typed.Has P it.Γ x := by
         by_contra hh
         exact absurd (hnone.mpr hh) (by simp [core.option.Option.is_none])
-      obtain ⟨o2, ho2, hmo⟩ := hNd.listBase rp ra P A typer operand T dl hI htyp hTr
+      obtain ⟨o2, ho2, hmo⟩ := spec_imp_exists
+        (rk_list_element_least (l := x) F.wf (some operand) ⟨T, hTr, hLeast⟩)
       dsimp only
       rw [ho2]
       simp only [bind_ok]
       cases o2 with
       | none =>
-        have hno := no_leastElem_of_listBase_none F.wf hLeast (by rw [F.def_]; exact hmo)
+        constructor
+        · refine ⟨n,hn,some (l,b),ho,operandReady,?_⟩
+          intro op eq
+          rw [operandCall] at eq
+          cases Option.some.inj (ok_injective eq)
+          simp [ho2]
+        have hno : ¬ ∃ E, Typed.LeastElem P it.Γ x E := fun ⟨E, h⟩ => hmo E h
         have hkids := kids_body_nobase P it hb ha hl hno
         have hkl : TItem.kidItems P (it, ns) = [] := by
           unfold TItem.kidItems; rw [hkids]; rfl
-        refine Spec'.of_ok ⟨[], by simp, ?_, ?_⟩
+        refine Spec'.of_ok ⟨_, [], rfl, by simp, ?_, ?_⟩
         · rw [hkl]; exact List.Forall₂.nil
         · rw [hkl]; simp
       | some base =>
-        obtain ⟨E, hEr, hlb⟩ := hmo
-        have hlb' : Typing.listBase P it.Γ.definition T = some E := by rw [F.def_]; exact hlb
-        have hLE := Typed.leastElem_of_listBase F.wf hLeast hlb'
-        have hEwf : Elem.WF P it.Γ.definition E :=
-          listBase_wf (Typing.Typed.wf hLeast.1 F.wf) hlb'
-        refine Spec'.bind (Spec'.push (alloc.vec.Vec.new ir.syntax.Ty) (ir.syntax.Ty.Elem base)
-          (by simp [alloc.vec.Vec.new]; omega)) ?_
-        intro inner hinner
-        have hin : List.Forall₂ TyRep inner.val [Ty.elem E] := by
-          rw [hinner]; exact List.Forall₂.cons hEr List.Forall₂.nil
-        have hbl1 : inner.val.length + it.Γ.binders.length < Usize.max := by
+        obtain ⟨E, hEr, hLE⟩ := hmo
+        have hEwf : Elem.WF P it.Γ.definition E := Typing.Typed.wf hLE.1 F.wf
+        have cap : pd.scope.binders.val.length + 1 ≤ Usize.max := by
           have := F.bl
-          have h1 : inner.val.length = 1 := by rw [hinner]; simp [alloc.vec.Vec.new]
-          have hnr := nodeLimit_room
-          have hnl := nodeLimit_large
+          rw [hsc.2.length_eq]
           omega
-        refine Spec'.bind (expand_loop1_spec hcl stack «at» pd hpd it.Γ.binders hrep.2.1 inner
-          [Ty.elem E] hin hbl1) ?_
-        intro inner1 hinner1
-        refine Spec'.bind (copy_binders_spec hcl (alloc.vec.Vec.deref inner1)
-          ([Ty.elem E] ++ it.Γ.binders) (by rw [Lemma.Proofs.deref_val]; exact hinner1)) ?_
-        intro v1 hv1
+        obtain ⟨inner1,pushed,hdef,bs⟩ := rkB_push_scope pd.scope (ir.syntax.Ty.Elem base) cap
         have hΓwf : Scope.WF P (it.Γ.push (.elem E)) := Typing.scopeWF_push F.wf hEwf
-        have hsc1 : ScopeRep { definition := d, binders := v1 } (it.Γ.push (.elem E)) :=
-          scopeRep_of (Γ := it.Γ.push (.elem E)) hd F.def_ hv1
-        refine Spec'.bind (least_type_none hI _ _ hΓwf hsc1 hyb ⟨a1, hfa1, hsz1⟩
-          (by have := F.bl; simp only [Scope.push, List.length_cons]; omega)) ?_
-        rintro o3 ⟨hnone3, -⟩
+        have hsc1 : ScopeRep inner1 (it.Γ.push (.elem E)) :=
+          ⟨by rw [hdef]; exact hsc.1, by rw [bs]; exact .cons hEr hsc.2⟩
+        obtain ⟨o3,bodyCall,bodyWrites,hnone3,_⟩ := least_operand hI (index := some members) (by rintro t ht; cases ht; exact hidx) inner1 b hΓwf hsc1 hyb ⟨a1, hfa1, hsz1⟩
+          (by have := F.bl; simp only [Scope.push, List.length_cons]; omega)
+        have innerCall := (least_in_some hdef bs (some members) rp b).trans bodyCall
+        constructor
+        · refine ⟨n,hn,some (l,b),ho,operandReady,?_⟩
+          intro op eq
+          rw [operandCall] at eq
+          cases Option.some.inj (ok_injective eq)
+          intro base' eq
+          rw [ho2] at eq
+          cases Option.some.inj (ok_injective eq)
+          intro result call
+          rw [innerCall] at call
+          cases ok_injective call
+          exact PlanRoom.input_head hdef bs bodyWrites
+        simp only [innerCall,bind_ok,uncurry]
         by_cases hb3 : core.option.Option.is_none o3 = true
         · simp only [hb3, ↓reduceIte]
           have hnh : ¬ Typed.Has P (it.Γ.push (.elem E)) y := hnone3.mp hb3
@@ -197,25 +229,25 @@ theorem expand_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
               ns ++ [1])] := by
             unfold TItem.kidItems; rw [hkids]; rfl
           rw [hkl] at hroom'
-          refine Spec'.bind (push_child_spec stack «at» 1#usize b inner1 pd.alive pd hpd
-            (by simp at hroom'; omega) hpl) ?_
-          rintro stack1 ⟨path, hpath, hst1⟩
+          obtain ⟨stack1,path,push,hpath,hst1⟩ := push_child_spec stack «at» 1#usize b inner1 (some (.Elem base)) pd.alive pd hpd
+            (by simp at hroom'; omega) hpl pushed
+          simp only [push,uncurry,bind_ok]
           have h1n : NatRep 1#usize 1 := ⟨rfl, by unfold nameLimit; omega⟩
           have hnm : pd.alive = it.alive := hrep.2.2.2.2
-          refine Spec'.of_ok ⟨[mkPend b inner1 path pd.alive], hst1, ?_, ?_⟩
+          refine Spec'.of_ok ⟨_, [mkPend b inner1 path pd.alive], rfl, hst1, ?_, ?_⟩
           · rw [hkl]
-            exact List.Forall₂.cons ⟨hyb, hinner1, F.def_, pathRep_snoc hrep.2.2.2.1 hpath h1n, hnm⟩
+            exact List.Forall₂.cons ⟨hyb, hsc1, F.def_, pathRep_snoc hrep.2.2.2.1 hpath h1n, hnm⟩
               List.Forall₂.nil
           · rw [len_gt_iff stack stack1 [mkPend b inner1 path pd.alive] hst1, hkl]
             simp
-        · simp only [hb3, Bool.false_eq_true, ↓reduceIte, bind_ok]
+        · simp only [hb3, Bool.false_eq_true, ↓reduceIte]
           have hnh : Typed.Has P (it.Γ.push (.elem E)) y := by
             by_contra hh
             exact hb3 (hnone3.mpr hh)
           have hkids := kids_body_typed P it hb ha hl hLE hnh
           have hkl : TItem.kidItems P (it, ns) = [] := by
             unfold TItem.kidItems; rw [hkids]; rfl
-          refine Spec'.of_ok ⟨[], by simp, ?_, ?_⟩
+          refine Spec'.of_ok ⟨_, [], rfl, by simp, ?_, ?_⟩
           · rw [hkl]; exact List.Forall₂.nil
           · rw [hkl]; simp
 

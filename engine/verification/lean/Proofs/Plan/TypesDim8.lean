@@ -63,7 +63,7 @@ theorem Tt_dim_combine_loop (a b : Slice (Usize × I64)) (sign : I128) (s : Bool
 theorem Tt_dim_combine (a b : Slice (Usize × I64)) (sign : I128) (s : Bool)
     (hsign : sign.val = sgn s) (ha : DimShape a.val) (hb : DimShape b.val)
     (hlen : a.val.length + b.val.length < Usize.max) :
-    plan.types.dim_combine a b sign ⦃ r =>
+    plan.types.dim_combine a b sign (alloc.vec.Vec.new (Usize × I64)) ⦃ r =>
       match r with
       | some v => DimShape v.val ∧ dimOf v.val = dimOf a.val + sgn s • dimOf b.val
       | none => ¬ (dimOf a.val + sgn s • dimOf b.val).Fits64 ⦄ := by

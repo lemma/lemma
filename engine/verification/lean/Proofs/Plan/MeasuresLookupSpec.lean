@@ -15,10 +15,11 @@ namespace Lemma.Link.Meas
 open Lemma.Ir
 
 theorem shape_ok_proof (rp : ir.program.Program) (P : Program) (hrep : ProgramRep rp P)
+    {members : eval.table.KeyTable} (ht : KeyTableRep members (onTwo (memberAt rp)))
     (d : Usize) (dl : Nat) (hd : NatRep d dl) :
-    ∃ b, plan.measures.shape_ok rp d = .ok b ∧
+    ∃ b, plan.measures.shape_ok members rp d = .ok b ∧
       (b = true ↔ ∀ D, P.definitions[dl]? = some D → P.ShapeOk D) := by
-  obtain ⟨b, hb, h⟩ := spec_imp_exists (shape_ok_spec rp P hrep d)
+  obtain ⟨b, hb, h⟩ := spec_imp_exists (shape_ok_spec rp P hrep ht d)
   exact ⟨b, hb, by rw [← hd.1]; exact h⟩
 
 theorem program_root_ok_proof (rp : ir.program.Program) (P : Program) (hrep : ProgramRep rp P) :

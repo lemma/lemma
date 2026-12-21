@@ -43,27 +43,17 @@ def PosQ (P : Program) (A : Annotations) (dl : Nat) (e0 : Expr) (fit : Bool) (it
     (c : Reason) : Prop :=
   PosN P dl e0 fit it c ∨ PosO P A it c
 
-theorem path_vec_spec (path : alloc.vec.Vec Usize) (ns : List Nat) (hp : IndexPathRep path ns) :
-    alloc.slice.Slice.to_vec core.clone.CloneUsize (alloc.vec.Vec.deref path) ⦃ v =>
-      IndexPathRep v ns ⦄ := by
-  refine spec_mono (to_vec_usize_spec (alloc.vec.Vec.deref path)) ?_
-  intro v hv
-  unfold IndexPathRep
-  rw [hv]
-  simpa [IndexPathRep, alloc.vec.Vec.deref] using hp
-
-
 theorem misfit_gate {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (fit : Bool) (x : Expr) (xa : Ann) (b : Bool)
     (hHEx : P.HasExpr x) (pos : plan.scope_reasons.AnnPos)
-    (hpE : ExprRep rp.exprs.nodes.val pos.expr.val x) (hpA : AnnRefRep ra pos.ann xa)
-    (hpb : pos.in_body = b) :
+    (path : List Nat) (rep : PosRep rp ra pos ((x,xa,b),path))
+    (marked : fit = false → Marked pos (x,xa,b)) :
     (if fit = true then ok false else plan.scope_reasons.innermost_misfit rp ra pos) ⦃ b1 =>
       b1 = true ↔ (fit = false ∧
         Walk.Innermost Expr.AnnStep (fun _ n => Ann.Fits n.2 n.1) b (x, xa)) ⦄ := by
   cases fit
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    refine spec_mono (innermost_misfit_spec hin (x, xa, b) hHEx pos hpE hpA hpb) ?_
+    refine spec_mono (innermost_misfit_spec hin (x, xa, b) hHEx pos path rep (marked rfl)) ?_
     intro r hr
     rw [hr]
     simp
@@ -83,33 +73,42 @@ theorem unknown_gate {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp
     exact unknown_application_spec hP hE hn
 
 theorem open_gate {rp : ir.program.Program} {P : Program} {A : Annotations} (hP : ProgramRep rp P)
-    (sealed : Slice Bool) (hS : SealedRep sealed.val P A) (inb : Bool)
+    (sh : plan.Shared) (hS : SealedRep sh.facts.sealed.val P A) (inb : Bool)
     {i : Nat} {x : Expr} {n : ir.program.Node} (hE : ExprRep rp.exprs.nodes.val i x)
     (hn : rp.exprs.nodes.val[i]? = some n) :
-    (if inb = true then plan.scope_reasons.open_application rp sealed n else ok false) ⦃ b1 =>
-      b1 = true ↔ (inb = true ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args) ⦄ := by
+    (if inb = true then do
+      let b ← plan.scope_reasons.open_application rp (alloc.vec.Vec.deref sh.facts.sealed) n
+      ok (sh.facts, b)
+    else ok (sh.facts, false)) ⦃ r =>
+      r.1 = sh.facts ∧ (r.2 = true ↔
+        (inb = true ∧ ∃ f m args, x = .apply f m args ∧ ¬ P.ClosedBelow A f args)) ⦄ := by
   cases inb
-  · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    simp
+  · simp
   · simp only [↓reduceIte, true_and]
-    exact open_application_spec hP sealed hS hE hn
+    step with open_application_spec hP (alloc.vec.Vec.deref sh.facts.sealed)
+      (by simpa using hS) hE hn as ⟨b, hb⟩
+    exact hb
 
-theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
+theorem position_reasons_spec (hL : Decide.leastType)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (e0 : Expr) (a0 : Ann) (hHE : P.HasExpr e0) (fit : Bool)
+    (hin : PlanInputs rp ra P A)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp))) (e0 : Expr) (a0 : Ann) (hHE : P.HasExpr e0) (fit : Bool)
     (hfit : fit = true → Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (d expr : Usize)
     (dl : Nat) (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e0)
     (pos : plan.scope_reasons.AnnPos) (it : Nd × List Nat) (hpos : PosRep rp ra pos it)
+    (marked : fit = false → Marked pos it.1)
     (hmem : follow kidsB it.2 (e0, a0, false) = some it.1) (hnl : it.2.length < nodeLimit)
     (spot : plan.reports.Spot) (start : Usize) (out : alloc.vec.Vec plan.reports.Report)
     (out0 new0 : List plan.reports.Report) (hout : out.val = out0 ++ new0)
     (hs : start.val = out0.length) (Q0 : Reason → Prop) (hnew0 : ScAre spot new0 Q0)
     (hroom : out0.length + new0.length + 6 ≤ Usize.max) :
-    plan.scope_reasons.position_reasons rp ra (d, expr) (spot, start) fit pos out ⦃ out' =>
+    plan.scope_reasons.position_reasons directReports members rp ra (d, expr, fit) (spot, start) pos ((),out) ⦃ r =>
+      ∃ out', r = (.Ok out',()) ∧
       ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 5 ∧
         ScAre spot new (fun c => Q0 c ∨ PosN P dl e0 fit it c) ⦄ := by
   unfold plan.scope_reasons.position_reasons
   obtain ⟨⟨x, xa, b⟩, ns⟩ := it
+  have whole := hpos
   obtain ⟨hpE, hpA, hpb, hpp⟩ := hpos
   simp only at hpE hpA hpb hpp hmem
   have hsubx : x.Sub e0 := follow_sub _ _ _ hmem
@@ -120,19 +119,23 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
   simp only [bind_ok]
   have hP := hin.1
   have hlen0 : out.val.length = out0.length + new0.length := by rw [hout]; simp
-  step with misfit_gate hin fit x xa b hHEx pos hpE hpA hpb as ⟨b1, hb1⟩
-  step with path_vec_spec pos.path ns hpp as ⟨v1, hv1⟩
-  step with add_spec out spot start b1 (plan.reports.Reason.AnnotationShape v1)
-    (Reason.annotationShape ns) hv1 (by simp [IsPathReason]) out0 new0 hout hs Q0 hnew0
-    (fun _ _ => by omega) as ⟨out1, new1, hout1, hl1, hS1⟩
+  step with misfit_gate hin fit x xa b hHEx pos _ whole marked as ⟨b1, hb1⟩
+  obtain ⟨_,call,out1,rfl,new1, hout1, hl1, hS1⟩ := Lemma.Proofs.spec_imp_exists
+    (add_spec out spot start b1 .AnnotationShape pos.path (.AnnotationShape pos.path) rfl
+    (Reason.annotationShape ns) hpp (by simp [IsPathReason]) out0 new0 hout hs Q0 hnew0
+    (fun _ _ => by omega))
+  rw [call]
+  simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   step with unknown_gate hP fit hpE hn as ⟨b2, hb2⟩
-  step with path_vec_spec pos.path ns hpp as ⟨v2, hv2⟩
-  step with add_spec out1 spot start b2 (plan.reports.Reason.UnknownDefinition v2)
-    (Reason.unknownDefinition ns) hv2 (by simp [IsPathReason]) out0 new1 hout1 hs _ hS1
-    (fun _ _ => by rw [hout1]; simp; omega) as ⟨out2, new2, hout2, hl2, hS2⟩
+  obtain ⟨_,call,out2,rfl,new2, hout2, hl2, hS2⟩ := Lemma.Proofs.spec_imp_exists
+    (add_spec out1 spot start b2 .UnknownDefinition pos.path (.UnknownDefinition pos.path) rfl
+    (Reason.unknownDefinition ns) hpp (by simp [IsPathReason]) out0 new1 hout1 hs _ hS1
+    (fun _ _ => by rw [hout1]; simp; omega))
+  rw [call]
+  simp only [bind_ok,uncurry]
   cases fit
   · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    refine ⟨new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
+    refine ⟨out2, rfl, new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
     simp only [PosN]
     constructor
     · rintro ((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩)
@@ -149,12 +152,13 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
     have hpp' : List.Forall₂ NatRep (alloc.vec.Vec.deref pos.path).val ns := by
       simpa [IndexPathRep, alloc.vec.Vec.deref] using hpp
     have hdec : ((alloc.vec.Vec.deref pos.path).val = pos.path.val) := Lemma.Proofs.deref_val _
-    step with scope_at_spec hL hCT hin e0 hHE a0 d dl hd expr hE ns (alloc.vec.Vec.deref pos.path)
-      hpp' hfit0 hsz hnl _ hmem as ⟨o, ho⟩
+    step with scope_at_spec hL hidx hin e0 hHE a0 d dl hd expr hE ns (alloc.vec.Vec.deref pos.path)
+      hpp' hfit0 hsz hnl _ hmem as ⟨result,o,returned,ho⟩
+    simp only [returned,bind_ok]
     cases o with
     | none =>
       simp only [spec_ok]
-      refine ⟨new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
+      refine ⟨out2, rfl, new2, hout2, by omega, hS2.congr (fun c => ?_)⟩
       simp only [PosN]
       have ho' : nameFollow P ns ⟨dl, []⟩ e0 = none := ho
       constructor
@@ -179,22 +183,29 @@ theorem position_reasons_spec (hL : Decide.leastType) (hCT : TypesCloneTy)
       have hnl' : ns.length < nodeLimit := hnl
       have env : scopeA_Env rp ra P A scope Γ := ⟨hin, hwf, hrep, by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega⟩
       have hsfit := fitE_of_follow hfit0 hsz hmem
-      step with unresolved_name_spec hL env hpE hn hsfit as ⟨b4, hb4⟩
-      step with path_vec_spec pos.path ns hpp as ⟨v4, hv4⟩
-      step with add_spec out2 spot start b4 (plan.reports.Reason.UnresolvedName v4)
-        (Reason.unresolvedName ns) hv4 (by simp [IsPathReason]) out0 new2 hout2 hs _ hS2
-        (fun _ _ => by rw [hout2]; simp; omega) as ⟨out4, new4, hout4, hl4, hS4⟩
+      obtain ⟨b4,checked,hb4⟩ := unresolved_name_spec hidx env hpE hn hsfit
+      simp only [checked.1,uncurry,bind_ok]
+      obtain ⟨_,call,out4,rfl,new4, hout4, hl4, hS4⟩ := Lemma.Proofs.spec_imp_exists
+        (add_spec out2 spot start b4 .UnresolvedName pos.path (.UnresolvedName pos.path) rfl
+        (Reason.unresolvedName ns) hpp (by simp [IsPathReason]) out0 new2 hout2 hs _ hS2
+        (fun _ _ => by rw [hout2]; simp; omega))
+      rw [call]
+      simp only [bind_ok,uncurry]
       step with duplicate_arguments_spec hpE hn as ⟨b5, hb5⟩
-      step with path_vec_spec pos.path ns hpp as ⟨v5, hv5⟩
-      step with add_spec out4 spot start b5 (plan.reports.Reason.DuplicateArgument v5)
-        (Reason.duplicateArgument ns) hv5 (by simp [IsPathReason]) out0 new4 hout4 hs _ hS4
-        (fun _ _ => by rw [hout4]; simp; omega) as ⟨out5, new5, hout5, hl5, hS5⟩
-      step with ungiven_arguments_spec hP hpE hn as ⟨b6, hb6⟩
-      step with path_vec_spec pos.path ns hpp as ⟨v6, hv6⟩
-      step with add_spec out5 spot start b6 (plan.reports.Reason.ArgumentNotGiven v6)
-        (Reason.argumentNotGiven ns) hv6 (by simp [IsPathReason]) out0 new5 hout5 hs _ hS5
-        (fun _ _ => by rw [hout5]; simp; omega) as ⟨out6, new6, hout6, hl6, hS6⟩
-      refine ⟨new6, hout6, by omega, hS6.congr (fun c => ?_)⟩
+      obtain ⟨_,call,out5,rfl,new5, hout5, hl5, hS5⟩ := Lemma.Proofs.spec_imp_exists
+        (add_spec out4 spot start b5 .DuplicateArgument pos.path (.DuplicateArgument pos.path) rfl
+        (Reason.duplicateArgument ns) hpp (by simp [IsPathReason]) out0 new4 hout4 hs _ hS4
+        (fun _ _ => by rw [hout4]; simp; omega))
+      rw [call]
+      simp only [bind_ok,uncurry]
+      step with ungiven_arguments_spec hP hidx hpE hn as ⟨b6, hb6⟩
+      obtain ⟨_,call,out6,rfl,new6, hout6, hl6, hS6⟩ := Lemma.Proofs.spec_imp_exists
+        (add_spec out5 spot start b6 .ArgumentNotGiven pos.path (.ArgumentNotGiven pos.path) rfl
+        (Reason.argumentNotGiven ns) hpp (by simp [IsPathReason]) out0 new5 hout5 hs _ hS5
+        (fun _ _ => by rw [hout5]; simp; omega))
+      rw [call]
+      simp only [bind_ok,uncurry,spec_ok]
+      refine ⟨out6, rfl, new6, hout6, by omega, hS6.congr (fun c => ?_)⟩
       simp only [PosN]
       constructor
       · rintro (((((h | ⟨h1, rfl⟩) | ⟨h2, rfl⟩) | ⟨h4, rfl⟩) | ⟨h5, rfl⟩) | ⟨h6, rfl⟩)

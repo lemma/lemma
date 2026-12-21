@@ -162,17 +162,18 @@ struct ResultData {
     state: State,
     target: Target,
     result: CoreOutcome,
-    needed: OnceCell<Needed>,
+    needed: OnceCell<KeyGraph>,
     explanation: OnceCell<ExplanationGraph>,
 }
 
 /// Input paths that could supply missing data for this outcome.
-pub struct Needed {
-    state: State,
-    graph: KeyGraph,
+pub struct Needed<'a> {
+    state: &'a State,
+    execution: &'a crate::runtime::ExecutionPlan,
+    graph: &'a KeyGraph,
 }
 
-impl Needed {
+impl Needed<'_> {
     /// Test a caller-visible path such as `staff.2.salary`. Row numbers start at one.
     pub fn contains(&self, path: &str) -> bool {
         segments(path).is_some_and(|parts| {
@@ -182,6 +183,73 @@ impl Needed {
                 .iter()
                 .any(|key| self.graph.spells(key))
         })
+    }
+
+    /// Concrete caller inputs that can still contribute to this result, in
+    /// query order. A possible future row has no caller position yet. Its
+    /// symbolic dependencies remain available through [Self::contains].
+    pub fn paths(&self) -> Vec<String> {
+        use crate::runtime::eval::{heap::Seg, query::graph::SegPat};
+        let graph = self.graph;
+        if graph.ends.is_empty() {
+            return Vec::new();
+        }
+        let mut edges = vec![Vec::new(); graph.nodes];
+        let mut ends = vec![false; graph.nodes];
+        for &(from, part, to) in &graph.edges {
+            edges[from].push((part, to));
+        }
+        for &end in &graph.ends {
+            ends[end] = true;
+        }
+        let mut paths = indexmap::IndexSet::new();
+        let mut stack = vec![(0, 0, None)];
+        let mut key = Vec::new();
+        let mut active = vec![false; graph.nodes];
+        while let Some((node, depth, step)) = stack.pop() {
+            key.truncate(depth);
+            if let Some(part) = step {
+                key.push(part);
+            }
+            if active[node] {
+                active[node] = false;
+                continue;
+            }
+            active[node] = true;
+            stack.push((node, key.len(), None));
+            if ends[node] {
+                let path = self
+                    .execution
+                    .caller_path(&key)
+                    .expect("BUG: query key must have a caller path");
+                // Only expose paths which resolve back to this physical
+                // input. Do not search the entire graph again for each end.
+                if self.state.borrow().keys(&path).iter().any(|candidate| {
+                    candidate.len() == key.len()
+                        && candidate
+                            .iter()
+                            .zip(&key)
+                            .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
+                }) {
+                    paths.insert(path_string(&path));
+                }
+            }
+            for &(part, to) in &edges[node] {
+                if active[to] {
+                    continue;
+                }
+                let mut push = |segment| stack.push((to, key.len(), Some(segment)));
+                match part {
+                    SegPat::Application(l) => push(Seg::Application(l)),
+                    SegPat::Label(l) => push(Seg::Label(l)),
+                    SegPat::Positions(lo, hi) => {
+                        (lo..=hi).rev().for_each(|p| push(Seg::Position(p)))
+                    }
+                    SegPat::AnyPosition => {}
+                }
+            }
+        }
+        paths.into_iter().collect()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -375,89 +443,21 @@ impl Outcome {
             .collect()
     }
 
-    /// Concrete caller inputs that can still contribute to this result, in
-    /// query order. A possible future row has no caller position yet. Its
-    /// symbolic dependencies remain available through Needed::contains.
-    pub fn missing_data(&self) -> Vec<String> {
-        use crate::runtime::eval::{heap::Seg, query::graph::SegPat};
-        let graph = &self.needed().graph;
-        if graph.ends.is_empty() {
-            return Vec::new();
-        }
-        let mut edges = vec![Vec::new(); graph.nodes];
-        let mut ends = vec![false; graph.nodes];
-        for &(from, part, to) in &graph.edges {
-            edges[from].push((part, to));
-        }
-        for &end in &graph.ends {
-            ends[end] = true;
-        }
-        let mut paths = indexmap::IndexSet::new();
-        let mut stack = vec![(0, 0, None)];
-        let mut key = Vec::new();
-        let mut active = vec![false; graph.nodes];
-        while let Some((node, depth, step)) = stack.pop() {
-            key.truncate(depth);
-            if let Some(part) = step {
-                key.push(part);
-            }
-            if active[node] {
-                active[node] = false;
-                continue;
-            }
-            active[node] = true;
-            stack.push((node, key.len(), None));
-            if ends[node] {
-                let path = self
-                    .0
-                    .formats
-                    .execution
-                    .caller_path(&key)
-                    .expect("BUG: query key must have a caller path");
-                // Only expose paths which resolve back to this physical
-                // input. Do not search the entire graph again for each end.
-                if self.0.state.borrow().keys(&path).iter().any(|candidate| {
-                    candidate.len() == key.len()
-                        && candidate
-                            .iter()
-                            .zip(&key)
-                            .all(|(&a, &b)| crate::runtime::eval::heap::same_seg(a, b))
-                }) {
-                    paths.insert(path_string(&path));
-                }
-            }
-            for &(part, to) in &edges[node] {
-                if active[to] {
-                    continue;
-                }
-                let mut push = |segment| stack.push((to, key.len(), Some(segment)));
-                match part {
-                    SegPat::Application(l) => push(Seg::Application(l)),
-                    SegPat::Label(l) => push(Seg::Label(l)),
-                    SegPat::Positions(lo, hi) => {
-                        (lo..=hi).rev().for_each(|p| push(Seg::Position(p)))
-                    }
-                    SegPat::AnyPosition => {}
-                }
-            }
-        }
-        paths.into_iter().collect()
-    }
-
     /// Compute missing dependencies on first use and reuse the graph on subsequent calls.
-    pub fn needed(&self) -> &Needed {
-        self.0.needed.get_or_init(|| {
+    pub fn needed(&self) -> Needed<'_> {
+        let graph = self.0.needed.get_or_init(|| {
             let mut answer = self.0.state.borrow_mut();
-            let graph = match &self.0.target {
+            match &self.0.target {
                 Target::Root(label) => on_demand(answer.query(*label)).map(|pair| pair.0),
                 Target::Nested(path) => on_demand(answer.needed_at(path)),
             }
-            .expect("BUG: missing query target");
-            Needed {
-                state: self.0.state.clone(),
-                graph,
-            }
-        })
+            .expect("BUG: missing query target")
+        });
+        Needed {
+            state: &self.0.state,
+            execution: &self.0.formats.execution,
+            graph,
+        }
     }
 
     /// Trace just this result. The ordered graph is built once, on first use.

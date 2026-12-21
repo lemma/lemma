@@ -1,4 +1,5 @@
 module
+public import Proofs.Encode.IntakeParts
 public import Proofs.Encode.IntakeReach
 public import Proofs.Table.AppsOrder
 
@@ -13,9 +14,10 @@ namespace Lemma.Link.Encode
 open Lemma.Ir
 
 theorem partsOutside_sub (n : ir.program.Node) : ∀ j ∈ partsOutside n, j ∈ nodeParts n := by
-  cases n
-  case Given l fb => cases fb <;> simp [partsOutside, nodeParts]
-  all_goals simp [partsOutside, nodeParts]
+  obtain ⟨tail,parts,_⟩ := outside_prefix n
+  intro j hj
+  rw [parts]
+  exact List.mem_append_left _ hj
 
 theorem partsBelow_of_wf {nodes : List ir.program.Node} (h : WfExprs nodes) :
     TableSpec.PartsBelow nodes :=

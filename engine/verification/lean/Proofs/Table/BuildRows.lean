@@ -56,11 +56,11 @@ theorem rows_upTo_succ {rp : ir.program.Program} {i : Nat} {D : ir.program.Defin
 /-- `unit_row_table` holds the position of the first row of each unit of each table of each
 definition. -/
 theorem unit_row_table_spec (rp : ir.program.Program)
-    (hroom : (rp.definitions.val.map rowsOf).sum + 1 ≤ Usize.max) :
-    eval.context.unit_row_table rp ⦃ t => KeyTableRep t (unitRowAt rp) ⦄ := by
+    (hroom : (rp.definitions.val.map rowsOf).sum + 1 ≤ Usize.max)
+    (t0 : eval.table.KeyTable) (ht0 : KeyTableRep t0 (fun _ _ _ => none))
+    (he0 : t0.entries.val.length = 0) :
+    eval.context.unit_row_table rp t0 ⦃ t => KeyTableRep t (unitRowAt rp) ⦄ := by
   unfold eval.context.unit_row_table
-  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
-  rw [h0, bind_ok]
   unfold eval.context.unit_row_table_loop0
   have := outer_loop_spec rp.definitions
     (fun t d D => eval.context.unit_row_table_loop0_loop0 t d D.tables 0#usize)

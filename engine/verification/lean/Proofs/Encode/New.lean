@@ -575,16 +575,24 @@ theorem rows_room {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
   unfold Program.rowCount at items
   omega
 
+theorem discoveryReady_of {rp : ir.program.Program} {P : Program} {A : Annotations}
+    (h : ProgramRep rp P) (below : TableSpec.PartsBelow rp.exprs.nodes.val)
+    (hshaped : Shaped P A) (hA : Annotations.Fits P A) :
+    TableSpec.DiscoveryReady rp ∧ TableSpec.SearchFits rp := by
+  obtain ⟨room,fits⟩ := TableSpec.searchBounds_of_shaped h hshaped hA
+  refine ⟨⟨room,below,?_⟩,fits⟩
+  intro D hD r hr
+  obtain ⟨Dl, hDl, h1⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hD
+  obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
+  exact Lemma.Link.ExprRep.lt hex
+
 /-- The search for the applications of an accepted program that the machine has room for is within
 its bounds. -/
 theorem searchOk_of {rp : ir.program.Program} {P : Program} {A : Annotations} (h : ProgramRep rp P)
     (hw : WfExprs rp.exprs.nodes.val) (hshaped : Shaped P A) (hA : Annotations.Fits P A) :
     TableSpec.SearchOk rp := by
-  refine ⟨TableSpec.searchRoom_of_shaped h hshaped hA, hw, ?_⟩
-  intro D hD r hr
-  obtain ⟨Dl, hDl, h1⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hD
-  obtain ⟨rl, -, hex, -⟩ := defRoots_rep (A := A) (d := 0) h1 hr
-  exact Lemma.Link.ExprRep.lt hex
+  have ready := (discoveryReady_of h (partsBelow_of_wf hw) hshaped hA).1
+  exact ⟨ready.1,hw,ready.2.2⟩
 
 /-- The spots of the units of the tables of a program: the definition, the measure and the unit. -/
 def spotKeys (P : Program) : List (Nat × Nat × Nat) :=

@@ -293,6 +293,50 @@ fn core_admission_is_required() {
 }
 
 #[test]
+fn admission_and_intake_require_canonical_number_storage() {
+    use crate::verified::math::{
+        naturals::from_u128,
+        rationals::{parts, Rational, Small},
+    };
+
+    let last = (1_u128 << 127) - 1;
+    let first = last + 1;
+    let fraction = |n, d| ratio(false, from_u128(n), from_u128(d));
+    for valid in [
+        fraction(last, 1),
+        fraction(1, last),
+        fraction(first, 1),
+        fraction(1, first),
+    ] {
+        let mut a = taxes();
+        a.program.exprs.nodes[2] = Node::Number(valid.clone());
+        a.admit().unwrap();
+        let mut request = Input::default();
+        request.supply(key(FIRST), ReqVal::Num(valid));
+        request.finish().unwrap();
+    }
+    for invalid in [
+        Rational::Large(parts(&fraction(last, 1))),
+        Rational::Large(parts(&fraction(1, last))),
+        Rational::Large(parts(&from_i64(0))),
+        Rational::Small(Small {
+            numerator: 1,
+            denominator: 0,
+        }),
+    ] {
+        let mut a = taxes();
+        a.program.exprs.nodes[2] = Node::Number(invalid.clone());
+        assert!(matches!(a.admit(), Err(LoadError::Expression(2))));
+        let mut request = Input::default();
+        request.supply(key(FIRST), ReqVal::Num(invalid));
+        assert!(matches!(
+            request.finish(),
+            Err(RequestError::InvalidValue(0))
+        ));
+    }
+}
+
+#[test]
 fn rejects_duplicate_sealed_and_unknown_inputs() {
     let plan = taxes().load().expect("tax plan");
     let mut input = earned(100);
@@ -489,9 +533,9 @@ fn ranking_diagnostic_identifies_the_argument_occurrence() {
     );
 }
 
-const STAFF: usize = 40;
+pub(super) const STAFF: usize = 40;
 
-fn payroll(fallback: bool) -> Artifact {
+pub(super) fn payroll(fallback: bool) -> Artifact {
     let mut artifact = taxes();
     let mut exprs = Exprs::new();
     let empty = fallback.then(|| exprs.intern(Node::List(Vec::new(), Elem::Inst(vec![1]))));

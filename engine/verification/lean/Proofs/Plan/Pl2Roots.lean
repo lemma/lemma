@@ -97,7 +97,7 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
       step with PremMemberAnn_rep hann d m.label dl D mm hd hD hmem hmrep.1 as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
-        ({ label := some m.label, expr := m.expr, ann := ar } : plan.occurrences.Root) hpush
+        ({ label := some m.label, expr := m.expr, ann := ar, «end» := 0#usize } : plan.occurrences.Root) hpush
         as ⟨cur1, hcur1⟩
       step as ⟨i1, hi1⟩
       refine ⟨by omega, by rw [hcur1, hi1]; simp [hl]; omega, ?_, by omega⟩
@@ -158,7 +158,7 @@ theorem roots_rows_spec (rp : ir.program.Program) (ra : ir.annotations.Annotatio
         as ⟨ar, har⟩
       have hpush : cur.val.length < Usize.max := by omega
       step with alloc.vec.Vec.push_spec cur
-        ({ label := none, expr := rr.size, ann := ar } : plan.occurrences.Root) hpush
+        ({ label := none, expr := rr.size, ann := ar, «end» := 0#usize } : plan.occurrences.Root) hpush
         as ⟨cur1, hcur1⟩
       step as ⟨r1, hr1⟩
       refine ⟨by omega, by rw [hcur1, hr1]; simp [hl]; omega, ?_, by omega⟩

@@ -22,18 +22,37 @@ theorem paths_new_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   exact ⟨rfl, hpi, by simp [alloc.vec.Vec.new], fun h => absurd rfl h,
     fun i p f hi => by simp at hi, fun p hp => by simp at hp, fun p hp => by simp at hp⟩
 
+theorem check_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathModel ops)
+    {state : M} (active : model.live state)
+    {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
+    {c : Ctx} (E : PEnv nodes ctx heap c) :
+    eval.intake.check ops ctx heap state ⦃ r => match r.1 with
+      | .Err reason => model.stopped reason
+      | .Ok accepted => model.live r.2 ∧ (accepted = true ↔ c.Intake) ⦄ := by
+  unfold eval.intake.check
+  refine spec_bind (paths_new_spec (heap := heap) (c := c)) ?_
+  intro paths I
+  refine spec_mono (intake_loop_spec model active ctx heap E paths [] I) ?_
+  rintro ⟨decision,next⟩ result
+  cases decision with
+  | Err => exact result
+  | Ok b =>
+    obtain ⟨alive,hT,hF⟩ := result
+    refine ⟨alive,?_⟩
+    rw [← intake_iff E.hw E.req]
+    cases b with
+    | true => exact ⟨fun _ => hT rfl, fun _ => rfl⟩
+    | false => exact ⟨fun h => by simp at h, fun h => absurd h (hF rfl)⟩
+
 theorem intake_spec {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     {c : Ctx} (E : PEnv nodes ctx heap c) :
     eval.intake ctx heap ⦃ r => r = true ↔ c.Intake ⦄ := by
   unfold eval.intake eval.intake.intake
-  refine spec_bind (paths_new_spec (heap := heap) (c := c)) ?_
-  intro paths I
-  refine spec_mono (intake_loop_spec ctx heap E paths [] I) ?_
-  rintro b ⟨hT, hF⟩
-  rw [← intake_iff E.hw E.req]
-  cases b with
-  | true => exact ⟨fun _ => hT rfl, fun _ => rfl⟩
-  | false => exact ⟨fun h => by simp at h, fun h => absurd h (hF rfl)⟩
+  refine spec_bind (check_spec directPaths (state := ()) trivial ctx heap E) ?_
+  rintro ⟨result,next⟩ post
+  cases result with
+  | Err => exact False.elim post
+  | Ok accepted => exact (spec_ok _).mpr post.2
 
 /-- `intake` accepts exactly the requests that belong to the plan, for a planned program. -/
 theorem intake_preserves {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}

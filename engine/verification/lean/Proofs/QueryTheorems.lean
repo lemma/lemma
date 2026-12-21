@@ -103,10 +103,9 @@ theorem reach_shrinks {c c' : Ctx} {A : Annotations} (hS : Setup c A)
 end QueryTheorems
 
 open QueryTheorems in
-/-- **Covering**: under an extension, every `present` source of the answer for a place names a key of
-the earlier `needed`. -/
-theorem covering (c c' : Ctx) (A : Annotations) (es' : List Entry) :
-    Covering c c' A es' := by
+/-- The broader explanation inputs cover every missing source. -/
+theorem source_coverage (c c' : Ctx) (A : Annotations) (es' : List Entry) :
+    SourceCoverage c c' A es' := by
   intro hS hS' hT' hE e' he' s hs hreq
   obtain ⟨e'', he'', Φ, l, hpl, hsub, hneed⟩ := present_needed hS hS' hT' hE he' hs hreq
   have hown := given_owner_of_answer hS' hT'.1 hT'.placedIn he'' hpl
@@ -125,9 +124,55 @@ theorem covering (c c' : Ctx) (A : Annotations) (es' : List Entry) :
   rw [hsub]
   simp [Ctx.subject, hab, Frame.keyOf]
 
+/-- A missing key on a successful path belongs to the unrestricted query. -/
+theorem covering (c : Ctx) (A : Annotations) : Covering c A := by
+  rintro setup π k ⟨r, es, ext, valid, total, _, ⟨e, he, rfl, s, hs, present, key⟩, _⟩
+  obtain ⟨j, hj, h⟩ := source_coverage c r A es setup valid total ext e he s hs present
+  exact Option.some.inj (hj.symm.trans key) ▸ h
+
+/-- An extension can only remove witnesses of relevance. -/
+theorem SemanticNeeded.shrinks {c r : Ctx} {A : Annotations} {π : Place} {k : Key}
+    (ext : Extends c r) (need : SemanticNeeded r A π k) : SemanticNeeded c A π k := by
+  obtain ⟨t, es, et, rest⟩ := need
+  exact ⟨t, es, ext.trans et, rest⟩
+
+/-- A relevance witness starts without the key and finishes with it. -/
+theorem SemanticNeeded.completion {c : Ctx} {A : Annotations} {π : Place} {k : Key}
+    (need : SemanticNeeded c A π k) :
+    c.req k = none ∧ ∃ t, Extends c t ∧ SuccessfulInput c A π t ∧ t.req k ≠ none := by
+  obtain ⟨r, _, cr, _, _, absent, _, t, rt, success, indispensable⟩ := need
+  have ct := cr.trans rt
+  refine ⟨?_, t, ct, ⟨success.1, ct.1, ct.2.1, ct.2.2.1, success.2.2.2.2⟩,
+    indispensable t rt (QueryTheorems.extends_refl t) success⟩
+  cases h : c.req k with
+  | none => rfl
+  | some v => cases absent.symm.trans (cr.2.2.2.1 k v h)
+
+/-- If every possible appearance of this key is on a path that cannot
+succeed, the key can only affect the explanation. Other paths may succeed. -/
+theorem irrelevant_of_failed_paths {c : Ctx} {A : Annotations} {π : Place} {k : Key}
+    (failure : ∀ r es, Extends c r → Setup r A → TotalLaw r es →
+      ∀ e ∈ es, e.place = π → ∀ s ∈ e.outcome.sources, s.requirement = .present →
+      s.keyOf = some k → ∀ t, Extends r t → ¬ SuccessfulInput r A π t) :
+    ¬ SemanticNeeded c A π k := by
+  rintro ⟨r, es, cr, valid, law, _, ⟨e, he, place, s, hs, present, key⟩,
+    t, rt, success, _⟩
+  exact failure r es cr valid law e he place s hs present key t rt success
+
+/-- On a viable path, an exposed mandatory operand is relevant regardless
+of whether different values for that operand change the numeric result. -/
+theorem SemanticMust.needed {c t : Ctx} {A : Annotations} {es : List Entry}
+    {e : Entry} {s : Source} {k : Key} (must : SemanticMust c A e.place k)
+    (setup : Setup c A) (law : TotalLaw c es) (entry : e ∈ es) (absent : c.req k = none)
+    (source : s ∈ e.outcome.sources) (present : s.requirement = .present)
+    (key : s.keyOf = some k) (ext : Extends c t) (success : SuccessfulInput c A e.place t) :
+    SemanticNeeded c A e.place k :=
+  ⟨c, es, QueryTheorems.extends_refl c, setup, law, absent,
+    ⟨e, entry, rfl, s, source, present, key⟩, t, ext, success, fun u _ _ h => must u h⟩
+
 open QueryTheorems in
-/-- **Done**: `needed` is empty exactly when the answer has no `present` source. -/
-theorem done (c : Ctx) (A : Annotations) (es : List Entry) : Done c A es := by
+theorem sources_complete (c : Ctx) (A : Annotations) (es : List Entry) :
+    SourcesComplete c A es := by
   intro hS hT e he
   constructor
   · rintro hno ⟨s, hs, hreq⟩
@@ -135,6 +180,11 @@ theorem done (c : Ctx) (A : Annotations) (es : List Entry) : Done c A es := by
     exact hno _ hneed
   · rintro hp k ⟨Φ, l, hpend, -, -, -⟩
     exact not_mayBePresent_total hS hT he hp hpend.head
+
+theorem done (c : Ctx) (A : Annotations) (es : List Entry) : Done c A es := by
+  intro setup total e he
+  exact ⟨(sources_complete c A es setup total e he).mpr,
+    fun empty k need => empty k (covering c A setup e.place k need)⟩
 
 open QueryTheorems in
 /-- **Shrinking**: under an extension `needed` gains nothing, and `needed ∪ known` gains only keys of

@@ -1,11 +1,11 @@
 use super::storage::Allocation;
 use crate::runtime::representation::{exponent, named, number};
 use crate::verified::eval::{
-    cells::path_push,
     heap::{Heap, Seg},
     request::{ReqVal, Request},
     storage,
 };
+use crate::verified::plan::{premises::TableBuffer, types::copy_slice};
 
 /// Indices identify positions in this input's tables. Amount factors refer to
 /// paths, list items and range endpoints to earlier values. Each entry binds a
@@ -37,10 +37,14 @@ pub enum RequestError {
 impl Input {
     /// Match the order of the supplied list or the ordered range. An
     /// instant without an explicit timezone denotes UTC.
-    pub(super) fn clock_offsets(&mut self, value: usize) -> Result<ReqVal, RequestError> {
+    pub(super) fn clock_offsets(
+        &mut self,
+        value: usize,
+        host: &mut impl storage::Storage,
+    ) -> Result<ReqVal, RequestError> {
         use crate::verified::math::{orders, rationals};
-        let indices = match &self.values[value] {
-            ReqVal::List(items) => items.clone(),
+        let mut offsets = match &self.values[value] {
+            ReqVal::List(items) => copy_slice(items, host)?,
             ReqVal::Range(a, b) if *a < value && *b < value => {
                 let (ReqVal::Amount(x, _), ReqVal::Amount(y, _)) =
                     (&self.values[*a], &self.values[*b])
@@ -48,21 +52,19 @@ impl Input {
                     return Err(RequestError::InvalidValue(value));
                 };
                 if orders::is_greater(rationals::compare(x, y)) {
-                    vec![*b, *a]
+                    copy_slice(&[*b, *a], host)?
                 } else {
-                    vec![*a, *b]
+                    copy_slice(&[*a, *b], host)?
                 }
             }
             _ => return self.clock_offset(value),
         };
-        let mut offsets = Vec::new();
-        for index in indices {
-            if index >= value {
+        for index in &mut offsets {
+            if *index >= value {
                 return Err(RequestError::InvalidValue(value));
             }
-            let seconds = self.clock_offset(index)?;
-            let id = storage::append(&mut Allocation::Growing, &mut self.values, seconds)?;
-            storage::append(&mut Allocation::Growing, &mut offsets, id)?;
+            let seconds = self.clock_offset(*index)?;
+            *index = storage::append(host, &mut self.values, seconds)?;
         }
         Ok(ReqVal::List(offsets))
     }
@@ -94,7 +96,10 @@ impl Input {
         self.values.push(value);
     }
 
-    pub(super) fn expand_prefixes(&mut self) -> Result<(), RequestError> {
+    pub(super) fn expand_prefixes(
+        &mut self,
+        host: &mut impl storage::Storage,
+    ) -> Result<(), RequestError> {
         if self.prefixes.len() > self.paths.len() {
             return Err(RequestError::InvalidPath(self.paths.len()));
         }
@@ -108,8 +113,7 @@ impl Input {
                     .len()
                     .checked_add(next[0].len())
                     .ok_or(RequestError::IndexOverflow)?;
-                let mut path = Vec::new();
-                storage::reserve(&mut Allocation::Exact, &mut path, count)?;
+                let mut path = host.fresh(count)?;
                 path.extend_from_slice(&prior[parent]);
                 path.append(&mut next[0]);
                 next[0] = path;
@@ -143,7 +147,7 @@ impl Input {
         let path = super::segments(name)
             .and_then(|parts| plan.key_at(instant, &parts))
             .ok_or(RequestError::InvalidPath(self.paths.len()))?;
-        self.try_supply(path, value)
+        self.try_supply(path, value, &mut Allocation::Growing)
     }
 
     /// Supply a date in UTC microseconds since 0001-01-01. The generated date
@@ -164,22 +168,41 @@ impl Input {
     }
 
     fn microseconds(&mut self, negative: bool, instant: u64) -> ReqVal {
-        use crate::verified::{
-            eval::request::{ReqFactor, ReqVal},
-            math::{naturals::from_u128, rationals::ratio},
-        };
-        let path = self.paths.len();
-        self.paths.push(vec![]);
+        use crate::verified::math::{naturals::from_u128, rationals::ratio};
         let value = ratio(negative, from_u128(instant.into()), from_u128(1));
-        ReqVal::Amount(
-            value,
-            vec![ReqFactor {
-                path,
-                measure: 0,
-                unit: 1,
-                exponent: 1,
-            }],
-        )
+        self.date_amount(value, Vec::new())
+    }
+
+    fn date_amount(
+        &mut self,
+        value: crate::verified::math::rationals::Rational,
+        mut factors: Vec<crate::verified::eval::request::ReqFactor>,
+    ) -> ReqVal {
+        let path = self.paths.len();
+        self.paths.push(Vec::new());
+        factors.push(crate::verified::eval::request::ReqFactor {
+            path,
+            measure: 0,
+            unit: 1,
+            exponent: 1,
+        });
+        ReqVal::Amount(value, factors)
+    }
+
+    /// The admitted selection window lies within the signed microsecond range.
+    pub(super) fn supply_selection(
+        &mut self,
+        label: usize,
+        instant: u64,
+        host: &mut impl storage::Storage,
+    ) -> Result<(), RequestError> {
+        let micros =
+            i64::try_from(instant).expect("BUG: selection instant lies outside the calendar");
+        let value = crate::verified::math::rationals::from_i64(micros);
+        let path = self.paths.len();
+        storage::reserve_index(host, &mut self.paths, path)?;
+        let amount = self.date_amount(value, host.fresh(1)?);
+        self.try_supply(copy_slice(&[Seg::Label(label)], host)?, amount, host)
     }
 
     pub fn supply(&mut self, path: Vec<Seg>, value: ReqVal) {
@@ -188,8 +211,12 @@ impl Input {
         self.supply_at(index, value);
     }
 
-    pub(super) fn try_supply(&mut self, path: Vec<Seg>, value: ReqVal) -> Result<(), RequestError> {
-        let host = &mut Allocation::Growing;
+    pub(super) fn try_supply(
+        &mut self,
+        path: Vec<Seg>,
+        value: ReqVal,
+        host: &mut impl storage::Storage,
+    ) -> Result<(), RequestError> {
         let path_index = self.paths.len();
         let value_index = self.values.len();
         let entry_index = self.entries.len();
@@ -200,21 +227,33 @@ impl Input {
         Ok(())
     }
 
+    #[cfg(test)]
     pub(super) fn finish(self) -> Result<(Heap, Request), RequestError> {
+        self.finish_on(&mut Allocation::Growing)
+    }
+
+    pub(super) fn finish_on(
+        self,
+        host: &mut impl storage::Storage,
+    ) -> Result<(Heap, Request), RequestError> {
         // Keep short-lived path IDs on the stack for small requests.
         if self.paths.len() <= 32 {
-            return self.finish_with(&mut [0; 32]);
+            return self.finish_with(host, &mut [0; 32]);
         }
         let mut paths = Vec::new();
-        storage::reserve(&mut Allocation::Exact, &mut paths, self.paths.len())?;
+        storage::reserve(host, &mut paths, self.paths.len())?;
         paths.resize(self.paths.len(), 0);
-        self.finish_with(&mut paths)
+        self.finish_with(host, &mut paths)
     }
 
     /// `paths` gets the heap ID of each path of this input.
-    fn finish_with(self, paths: &mut [usize]) -> Result<(Heap, Request), RequestError> {
+    fn finish_with(
+        self,
+        host: &mut impl storage::Storage,
+        paths: &mut [usize],
+    ) -> Result<(Heap, Request), RequestError> {
         let paths = &mut paths[..self.paths.len()];
-        let mut heap = Heap::new();
+        let mut heap = Heap::try_new(host)?;
         if self.prefixes.len() > self.paths.len() {
             return Err(RequestError::InvalidPath(self.paths.len()));
         }
@@ -229,24 +268,14 @@ impl Input {
             }) {
                 return Err(RequestError::InvalidPath(i));
             }
-            let last = heap
-                .cells
-                .len()
-                .checked_add(key.len())
-                .ok_or(RequestError::IndexOverflow)?;
-            storage::reserve(&mut Allocation::Growing, &mut heap.cells, last)?;
             for &segment in key {
-                path = path_push(&mut heap, path, segment);
+                path = heap.try_path_push(path, segment, host)?;
             }
             paths[i] = path;
         }
         let mut request = Request::new();
         request.values = self.values;
-        storage::reserve(
-            &mut Allocation::Exact,
-            &mut request.entries,
-            self.entries.len(),
-        )?;
+        storage::reserve(host, &mut request.entries, self.entries.len())?;
         for i in 0..request.values.len() {
             let (earlier, value) = request.values.split_at_mut(i);
             if !resolve_value(&mut value[0], earlier.len(), paths) {
@@ -261,7 +290,7 @@ impl Input {
             if value >= request.values.len() {
                 return Err(RequestError::InvalidValue(value));
             }
-            request.try_supply(&mut Allocation::Growing, key, value)?;
+            request.try_supply(host, key, value)?;
         }
         Ok((heap, request))
     }

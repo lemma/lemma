@@ -1,5 +1,5 @@
 module
-public import Proofs.Reasons.TypingSizeRows
+public import Proofs.Reasons.TypingSizeCursor
 
 /-! The access to the rows of the spot by the index pairs, and the loops over them. -/
 
@@ -66,30 +66,38 @@ theorem rows_exists_iff {D : Definition} {rows : Slice (Usize × Usize)} {ml ul 
 theorem rows_fold_or {rp : ir.program.Program} {rd : ir.program.Definition} {D : Definition}
     {rows : Slice (Usize × Usize)} {ml ul : Nat} (hdr : DefRep rp.exprs.nodes.val rd D)
     (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
-    (body : Bool → Usize → Result (ControlFlow (Bool × Usize) Bool))
+    {d : Usize} {key : RowCursor} (scan : RowsRead rp d key D ml ul)
+    (body : Bool → RowCursor → Result (ControlFlow (Bool × RowCursor) Bool))
     (Φ : Table → UnitRow → Prop)
-    (hdone : ∀ (acc : Bool) (k : Usize), ¬ k.val < rows.val.length → body acc k = ok (done acc))
-    (hstep : ∀ (acc : Bool) (k : Usize), k.val < rows.val.length →
-      ∀ (i1 i2 : Usize) (t : Table) (r : UnitRow) (rt : ir.program.Table) (rr : ir.program.UnitRow),
-        rows.val[k.val]? = some (i1, i2) → D.tables[i1.val]? = some t → t.rows[i2.val]? = some r →
+    (hdone : ∀ (acc : Bool) (k : RowCursor),
+      plan.typing_reasons.next_row rp d key k = ok none → body acc k = ok (done acc))
+    (hstep : ∀ (acc : Bool) (k : RowCursor) (i1 i2 next : Usize)
+        (t : Table) (r : UnitRow) (rt : ir.program.Table) (rr : ir.program.UnitRow),
+        plan.typing_reasons.next_row rp d key k = ok (some (i1,i2)) → i2 + 1#usize = ok next →
+        D.tables[i1.val]? = some t → t.rows[i2.val]? = some r →
         rd.tables.val[i1.val]? = some rt → rt.rows.val[i2.val]? = some rr →
         TableRep rp.exprs.nodes.val rt t → UnitRowRep rp.exprs.nodes.val rr r →
         t.measure = ml → r.name = ul →
-        ∃ acc' k1, body acc k = ok (cont (acc', k1)) ∧ k1.val = k.val + 1 ∧
-          (acc' = true ↔ acc = true ∨ Φ t r))
+        ∃ acc', body acc k = ok (cont (acc',i1,next)) ∧ (acc' = true ↔ acc = true ∨ Φ t r))
     (acc0 : Bool) :
-    loop (fun (q : Bool × Usize) => body q.1 q.2) (acc0, 0#usize) ⦃ r =>
+    loop (fun (q : Bool × RowCursor) => body q.1 q.2) (acc0, 0#usize, 0#usize) ⦃ r =>
       r = true ↔ acc0 = true ∨ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
         Φ t r ⦄ := by
-  have h := or_loop rows.val.length body
+  let pos := rowIndex D ml ul
+  have h := or_loop rows.val.length (0#usize,0#usize) pos
+    (fun c => RowCursorAt D ml ul c (pos c))
+    (by have z := RowCursorAt.start D ml ul; exact ⟨z.1,z.2.1,rfl⟩)
+    (RowCursorAt.start D ml ul).2.2 body
     (fun k => ∃ (i1 i2 : Usize) (t : Table) (r : UnitRow),
       rows.val[k]? = some (i1, i2) ∧ D.tables[i1.val]? = some t ∧ t.rows[i2.val]? = some r ∧
         Φ t r)
     (by
-      intro acc k hk
+      intro acc k valid hk
       obtain ⟨i1, i2, t, r, rt, rr, hkr, ht, hr, hm, hn, hrt, hrr, htr, hrrp⟩ := row_get hdr hrows hk
-      obtain ⟨acc', k1, hb, hk1, hq⟩ := hstep acc k hk i1 i2 t r rt rr hkr ht hr hrt hrr htr hrrp hm hn
-      refine ⟨acc', k1, hb, hk1, ?_⟩
+      obtain ⟨o,call,post⟩ := scan k _ valid
+      obtain ⟨rfl,next,advance,after⟩ := post.next hrows hkr
+      obtain ⟨acc',hb,hq⟩ := hstep acc k i1 i2 next t r rt rr call advance ht hr hrt hrr htr hrrp hm hn
+      refine ⟨acc',(i1,next),hb,⟨after.1,after.2.1,rfl⟩,after.2.2,?_⟩
       rw [hq]
       constructor
       · rintro (h | h)
@@ -104,7 +112,11 @@ theorem rows_fold_or {rp : ir.program.Program} {rd : ir.program.Definition} {D :
           rw [hr] at hr'
           cases hr'
           exact Or.inr h)
-    hdone acc0
+    (by
+      intro acc k valid endAt
+      obtain ⟨o,call,post⟩ := scan k _ valid
+      rw [post.finished hrows endAt] at call
+      exact hdone acc k call) acc0
   refine spec_mono h ?_
   intro r hr
   rw [hr]

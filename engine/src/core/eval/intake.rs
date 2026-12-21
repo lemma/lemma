@@ -4,7 +4,8 @@
 use crate::eval::context::Ctx;
 use crate::eval::given::{no_instance, PathClass};
 use crate::eval::heap::{Cell, Heap, Seg};
-use crate::eval::paths::Paths;
+use crate::eval::paths::{DirectPaths, PathBuffer, Paths};
+use crate::eval::storage::Stop;
 use crate::ir::syntax::{Elem, Ty};
 
 /// What a request can supply: Lean `Ty.Suppliable`.
@@ -33,39 +34,52 @@ pub(crate) fn may_supply(ctx: Ctx, d: usize, l: usize) -> bool {
 
 /// A key is of a member (Lean `Evidence.KeyOf`), and every row that it passes through is of a list
 /// for which the request gives at least that many rows (the second clause of Lean `Ctx.Intake`).
-fn key_accepted(ctx: Ctx, heap: &Heap, paths: &mut Paths, key: usize) -> bool {
+fn key_accepted<M: PathBuffer>(
+    ctx: Ctx,
+    heap: &Heap,
+    paths: &mut Paths,
+    key: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
     let (before, l) = match heap.cells[key] {
         Cell::PathPush(before, Seg::Label(l)) => (before, l),
-        Cell::PathPush(_, _) | Cell::PathEnd => return false,
+        Cell::PathPush(_, _) | Cell::PathEnd => return Ok(false),
         _ => panic!("BUG: a request key must be a path"),
     };
-    let at = paths.at(ctx, heap, before);
-    match at.site {
+    let at = paths.read_path(ctx, heap, before, host)?;
+    Ok(match at.site {
         None => false,
         Some(d) => {
             matches!(at.class, PathClass::Made)
                 && may_supply(ctx, d, l)
                 && !paths.sealed(ctx, heap, before, l)
         }
-    }
+    })
 }
 
 /// Whether the request is accepted: Lean `Ctx.Intake`. A key given twice has its first value.
 pub fn intake(ctx: Ctx, heap: &Heap) -> bool {
+    match check(ctx, heap, &mut DirectPaths) {
+        Ok(accepted) => accepted,
+        Err(_) => panic!("BUG: direct path storage cannot refuse a write"),
+    }
+}
+
+pub(super) fn check<M: PathBuffer>(ctx: Ctx, heap: &Heap, host: &mut M) -> Result<bool, Stop> {
     let entries = &ctx.request.entries;
     let mut paths = Paths::new(ctx.program.root);
-    let mut ok = true;
+    let mut accepted = Ok(true);
     let mut i = 0;
-    while ok && i < entries.len() {
+    while matches!(accepted, Ok(true)) && i < entries.len() {
         let key = entries[i].0;
         let shadowed = match ctx.request.first_entry(key) {
             Some(j) => j != i,
             None => panic!("BUG: the key of an entry has a first entry (Request::supply)"),
         };
         if !shadowed {
-            ok = key_accepted(ctx, heap, &mut paths, key);
+            accepted = key_accepted(ctx, heap, &mut paths, key, host);
         }
         i += 1;
     }
-    ok
+    accepted
 }

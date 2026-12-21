@@ -1,5 +1,7 @@
 module
 public import Proofs.Plan.TypesWf4
+public import Proofs.Plan.TypingRustLoops
+public import Proofs.Plan.KeyMaterial
 public import Proofs.Plan.MeasuresShapeParts
 
 /-! `Decide.tyWf`. -/
@@ -12,6 +14,103 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
+theorem compare_declared (t : ir.syntax.Ty) (kp : ir.syntax.KeyPart) :
+    plan.types.matches_declaration t kp =
+      (match (match t with
+          | .Elem e => KeyMaterial.part e
+          | _ => none) with
+        | some a => ir.syntax.same_key_part a kp
+        | none => ok false) := by
+  cases t
+  case' Elem e =>
+    cases e
+    all_goals try cases ‹ir.syntax.RangeOf›
+  all_goals cases kp <;> rename_i p <;> cases p <;>
+    simp [plan.types.matches_declaration,plan.types.matches_part,KeyMaterial.part,
+      ir.syntax.same_key_part,ir.syntax.same_part]
+
+theorem declares_part_eq (d : ir.program.Definition) (l : Usize) (p : ir.syntax.KeyPart) :
+    plan.types.declares_part d l p =
+      (match KeyMaterial.atLabel d l with
+        | some a => ir.syntax.same_key_part a p
+        | none => ok false) := by
+  obtain ⟨o,call,rel⟩ := spec_imp_exists (typ_find_member d l)
+  unfold plan.types.declares_part KeyMaterial.atLabel
+  cases o with
+  | none => simp [call,rel]
+  | some i =>
+    obtain ⟨m,read,found⟩ := rel
+    simp only [call,found,bind_ok,Lemma.Machine.scan_vec_index_ok _ _ _ read,compare_declared,Option.bind_some]
+    cases m.ty <;> rfl
+
+theorem declares_part_spec {nodes : List ir.program.Node} {d : ir.program.Definition} {D : Definition}
+    (hD : DefRep nodes d D) (l : Usize) {p : ir.syntax.KeyPart} {P : KeyPart}
+    (hp : KeyPartRep p P) :
+    plan.types.declares_part d l p ⦃ b => b = true ↔ Meas.keyAt D l.val = some P ⦄ := by
+  rw [declares_part_eq]
+  have rel := KeyMaterial.label_rep hD (l := l) rfl
+  change OptRep KeyPartRep (KeyMaterial.atLabel d l) (Meas.keyAt D l.val) at rel
+  cases found : KeyMaterial.atLabel d l with
+  | none =>
+    rw [found] at rel
+    simp [spec_ok,typ_optRep_none rel]
+  | some a =>
+    rw [found] at rel
+    obtain ⟨A,hA,hrep⟩ := typ_optRep_some rel
+    refine spec_mono (Tt_same_key_part a p) ?_
+    intro r hr
+    simp [hr,hA,HeapSpec.key_part_inj hrep hp]
+
+theorem declared_parts_iff (d : Definition) (ps : List KeyPart) :
+    d.keyParts = some ps ↔ d.key.length = ps.length ∧
+      ∀ j, j < ps.length → ∃ l p, d.key[j]? = some l ∧ ps[j]? = some p ∧
+        Meas.keyAt d l = some p := by
+  rw [Meas.keyParts_eq, List.mapM_eq_some_iff_forall₂,List.forall₂_iff_get]
+  constructor
+  · rintro ⟨len, parts⟩
+    refine ⟨len, fun j hj => ?_⟩
+    have hl : j < d.key.length := by omega
+    exact ⟨_,_, List.getElem?_eq_getElem hl, List.getElem?_eq_getElem hj,parts j hl hj⟩
+  · rintro ⟨len, parts⟩
+    refine ⟨len, fun j hl hj => ?_⟩
+    obtain ⟨l,p,el,ep,h⟩ := parts j hj
+    rw [List.getElem?_eq_getElem hl] at el
+    rw [List.getElem?_eq_getElem hj] at ep
+    cases el
+    cases ep
+    exact h
+
+theorem check_declared_parts {nodes : List ir.program.Node} {d : ir.program.Definition} {D : Definition}
+    (hD : DefRep nodes d D) {ps : Slice ir.syntax.KeyPart} {P' : List KeyPart}
+    (hps : List.Forall₂ KeyPartRep ps.val P') (ready : Bool)
+    (test : ready = true ↔ D.key ≠ [] ∧ D.key.length = P'.length) :
+    plan.types.declares_key_loop d.members d.key d.tables ps ready 0#usize ⦃ b =>
+      b = true ↔ (D.key ≠ [] ∧ D.keyParts = some P') ⦄ := by
+  have hl := typ_loop_all (n := P'.length) (ok1 := ready) (Slice.len ps)
+    (by simpa using hps.length_eq)
+    (fun i => do
+      let l ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) d.key i
+      let p ← Slice.index_usize ps i
+      plan.types.declares_part d l p)
+    (fun j => ∃ l p, D.key[j]? = some l ∧ P'[j]? = some p ∧ Meas.keyAt D l = some p) ?_
+    (fun b i => plan.types.declares_key_loop.body d.members d.key d.tables ps b i)
+    (by typ_body plan.types.declares_key_loop.body) 0#usize (by simp)
+  · refine spec_mono hl ?_
+    intro r hr
+    simp [hr,test,declared_parts_iff,and_assoc]
+  · intro ok1 i hi
+    have length := (test.mp ok1).2
+    have keyLen := hD.2.1.length_eq
+    have partLen := hps.length_eq
+    obtain ⟨l,L,hl,hL,rep⟩ := typ_forall₂_nth hD.2.1 i.val (by omega)
+    obtain ⟨p,P,hp,hP,part⟩ := typ_forall₂_nth hps i.val (by omega)
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hl, typ_slice_index ps i p hp]
+    simp only [bind_ok]
+    refine spec_mono (declares_part_spec hD l part) ?_
+    intro b hb
+    have label := rep.1
+    simp [hb,label,hL,hP]
+
 /-- `declares_key`: the definition declares a key whose parts are `P'`. -/
 theorem Tt_declares_key {nodes : List ir.program.Node} {d : ir.program.Definition} {D : Definition}
     (hD : DefRep nodes d D) {ps : Slice ir.syntax.KeyPart} {P' : List KeyPart}
@@ -19,33 +118,22 @@ theorem Tt_declares_key {nodes : List ir.program.Node} {d : ir.program.Definitio
     plan.types.declares_key d ps ⦃ b => b = true ↔ (D.key ≠ [] ∧ D.keyParts = some P') ⦄ := by
   unfold plan.types.declares_key
   have hlen : d.key.val.length = D.key.length := hD.2.1.length_eq
-  step with (Meas.key_parts_spec hD) as ⟨o, ho⟩
-  cases o with
-  | none =>
-    simp only [spec_ok]
-    refine iff_of_false (by simp) fun h => ?_
-    rw [ho] at h
-    simp at h
-  | some v =>
-    obtain ⟨qs, hqs, hR⟩ := ho
-    step as ⟨e, he⟩
-    cases e with
-    | true =>
-      simp only [ite_true, spec_ok]
-      refine iff_of_false (by simp) fun h => h.1 ?_
-      have : d.key.val.length = 0 := by simpa using he.symm
-      exact List.eq_nil_of_length_eq_zero (by omega)
-    | false =>
-      simp only [Bool.false_eq_true, ite_false]
-      have hne : D.key ≠ [] := by
-        intro hnil
-        have : d.key.val.length = 0 := by rw [hlen, hnil]; rfl
-        simp [this] at he
-      refine spec_mono (Tt_same_key_parts_eq _ _) ?_
-      intro r hr
-      rw [hr, hqs]
-      simp only [ne_eq, hne, not_false_eq_true, true_and, Option.some.injEq]
-      exact Lemma.Link.HeapSpec.key_parts_inj (by simpa using hR) hps
+  have plen := hps.length_eq
+  step as ⟨e, he⟩
+  have eq : alloc.vec.Vec.len d.key = Slice.len ps ↔ D.key.length = P'.length := by
+    constructor
+    · intro h
+      simpa [hlen,plen] using congrArg (·.val) h
+    · intro h
+      apply UScalar.eq_of_val_eq
+      simp [hlen,plen,h]
+  cases e <;> simp only [↓reduceIte,Bool.false_eq_true,bind_ok]
+  · split <;> simp only [bind_ok] <;> apply check_declared_parts hD hps <;>
+      simp [eq,List.ne_nil_iff_length_pos] at * <;> omega
+  · apply check_declared_parts hD hps
+    simp [List.ne_nil_iff_length_pos] at he ⊢
+    rw [← hlen,he]
+    simp
 
 /-- What `all_keyed_by` asks of one definition of the set. -/
 def Tt_keyedBy (P : Program) (P' : List KeyPart) (x : Nat) : Prop :=

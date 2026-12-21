@@ -66,47 +66,22 @@ theorem rowsEx_succ {D : Definition} {rows : Slice (Usize × Usize)} {k : Nat} {
     · exact ⟨j, by omega, h⟩
     · exact ⟨k, by omega, i1, i2, t, r, hkr, ht, hr, h⟩
 
-/-- What `size_no_type_loop0.body` does after it has read the row `(i1, i2)`. -/
-def sizeRowStep (program : ir.program.Program) (spot : plan.reports.Spot)
-    (d : Usize) (start : Usize) (d1 : Usize) (v : alloc.vec.Vec ir.syntax.Ty)
-    (out : alloc.vec.Vec plan.reports.Report) (k : Usize) (d2 : ir.program.Definition)
-    (i1 i2 : Usize) :
-    Result (ControlFlow (alloc.vec.Vec plan.reports.Report × Usize)
-      (alloc.vec.Vec plan.reports.Report)) := do
-  let t ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-      ir.program.Table) d2.tables i1
-  let ur ←
-    alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-      ir.program.UnitRow) t.rows i2
-  let o ←
-    plan.typing.least_type program { definition := d1, binders := v } ur.size
-  let b := core.option.Option.is_none o
-  if b
-  then
-    let found ← plan.typing_reasons.no_type_paths program d ur.size
-    let out1 ←
-      plan.typing_reasons.size_no_type_loop0_loop0 spot start out found
-        0#usize
-    let k1 ← k + 1#usize
-    ok (cont (out1, k1))
-  else let k1 ← k + 1#usize
-       ok (cont (out, k1))
-
 theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     (sp : plan.reports.Spot) (d : Usize) (dl ml ul : Nat)
     (hd : NatRep d dl) (D : Definition) (hD : P.definitions[dl]? = some D)
     (rd : ir.program.Definition) (hrd : rp.definitions.val[d.val]? = some rd)
     (hdr : DefRep rp.exprs.nodes.val rd D) (rows : Slice (Usize × Usize))
     (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul)
     (hfit : ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
       Ann.Fits (A.size dl ml ul) r.size)
     (pre skip : List plan.reports.Report)
     (hskip : ∀ r ∈ skip, ∀ p, r.reason ≠ plan.reports.Reason.SizeNoType p)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ skip) (start : Usize)
     (hstart : start.val = pre.length) (hroom : out.val.length + 2 * nodeLimit < Usize.max) :
-    Spec' (plan.typing_reasons.size_no_type rp sp d rows start out) (fun out' =>
+    Spec' (SC.delivered (plan.typing_reasons.size_no_type SC.directReports members rp sp d key start ((),out))) (fun out' =>
       ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
         Ls.length ≤ (A.size dl ml ul).size ∧
         SemOk (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
@@ -114,40 +89,35 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
           (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.SecondaryAt P ⟨dl, []⟩ r.size x) Ls) := by
   have hdl : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
-  unfold plan.typing_reasons.size_no_type plan.typing_reasons.size_no_type_loop0
-  apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>
-      rows.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ rows.val.length ∧ ∃ rest Ls, q.1.val = pre ++ (skip ++ rest) ∧
+  unfold plan.typing_reasons.size_no_type plan.typing_reasons.size_no_type_loop
+  apply SC.delivered_spec.mpr
+  let pos := rowIndex D ml ul
+  apply loop_spec' (measure := fun (q : Unit × alloc.vec.Vec plan.reports.Report × RowCursor) =>
+      rows.val.length - (pos q.2.2))
+    (inv := fun q => RowCursorAt D ml ul q.2.2 (pos q.2.2) ∧ pos q.2.2 ≤ rows.val.length ∧ ∃ rest Ls, q.2.1.val = pre ++ (skip ++ rest) ∧
       SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
       (∀ q ∈ Ls, (SC.follow SC.annKids q.1 (A.size dl ml ul)).isSome) ∧
-      SemOk (fun x => RowsEx D rows q.2.val (fun t r =>
+      SemOk (fun x => RowsEx D rows (pos q.2.2) (fun t r =>
           Typed.NoTypeAt P ⟨dl, []⟩ r.size x))
-        (fun x => RowsEx D rows q.2.val (fun t r =>
+        (fun x => RowsEx D rows (pos q.2.2) (fun t r =>
           Typed.SecondaryAt P ⟨dl, []⟩ r.size x)) Ls)
-    (post := fun out' : alloc.vec.Vec plan.reports.Report =>
+    (post := SC.Delivered (fun out' : alloc.vec.Vec plan.reports.Report =>
       ∃ rest Ls, out'.val = pre ++ (skip ++ rest) ∧ SNRep sp rest Ls ∧ (Ls.map Prod.fst).Nodup ∧
         Ls.length ≤ (A.size dl ml ul).size ∧
         SemOk (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size x)
           (fun x => ∃ t ∈ D.tables, t.measure = ml ∧
-            ∃ r ∈ t.rows, r.name = ul ∧ Typed.SecondaryAt P ⟨dl, []⟩ r.size x) Ls)
-  · rintro ⟨o, k⟩ ⟨hk, rest, Ls, hoe, hrep, hnd, hfol, hsem⟩
+            ∃ r ∈ t.rows, r.name = ul ∧ Typed.SecondaryAt P ⟨dl, []⟩ r.size x) Ls))
+  · rintro ⟨⟨⟩, o, k⟩ ⟨valid,hk, rest, Ls, hoe, hrep, hnd, hfol, hsem⟩
     simp only at hk hoe hsem ⊢
-    unfold plan.typing_reasons.size_no_type_loop0.body
-    by_cases hc : k < Slice.len rows
-    · simp only [hc, ↓reduceIte]
-      have hc' : k.val < rows.val.length := (slice_len_lt rows k).mp hc
+    unfold plan.typing_reasons.size_no_type_loop.body
+    obtain ⟨result,call,post⟩ := scan k _ valid
+    by_cases hc' : pos k < rows.val.length
+    ·
       obtain ⟨i1, i2, t, r, rt, rr, hkr, ht, hr, hm, hn, hrt, hrr, htr, hrrp⟩ := row_get hdr hrows hc'
-      rw [vecIndexOk _ _ hrd]
-      simp only [bind_ok]
-      rw [slice_at k hkr]
-      simp only [bind_ok]
-      show Spec' (sizeRowStep rp sp d start d (alloc.vec.Vec.new ir.syntax.Ty) o k rd i1 i2) _
-      unfold sizeRowStep
-      rw [vecIndexOk _ _ hrt]
-      simp only [bind_ok]
-      rw [vecIndexOk _ _ hrr]
-      simp only [bind_ok]
+      obtain ⟨rfl,k1,hk1,after⟩ := post.next hrows hkr
+      simp only [call,bind_ok,uncurry_apply_pair,vecIndexOk _ _ hrd]
+      simp only [vecIndexOk _ _ hrt,vecIndexOk _ _ hrr,bind_ok]
       have hA : Annotations.Fits P A := hI.2.2.2.2.2.1
       have hE : ExprRep rp.exprs.nodes.val rr.size.val r.size := hrrp.2
       have hmem1 : t ∈ D.tables := List.mem_of_getElem? ht
@@ -160,20 +130,22 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
       have hs0 : ScopeRep { definition := d, binders := alloc.vec.Vec.new ir.syntax.Ty } ⟨dl, []⟩ :=
         ⟨hd, by simp [alloc.vec.Vec.new]⟩
       have hsucc := rowsEx_succ (D := D) hkr ht hr
-      obtain ⟨k1, hk1, hk1v⟩ := usize_succ k rows.val.length hc' (by
-        have := rows.property; omega)
-      have hmeas : rows.val.length - k1.val < rows.val.length - k.val := by omega
-      refine Spec'.bind (least_type_none hI _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
-        (by have hnl := nodeLimit_large; simp; omega)) ?_
-      rintro o1 ⟨hnone, hsome⟩
+      have hk1v : pos (i1,k1) = pos k + 1 := after.2.2
+      have validNext : RowCursorAt D ml ul (i1,k1) (pos (i1,k1)) := ⟨after.1,after.2.1,rfl⟩
+      have hmeas : rows.val.length - pos (i1,k1) < rows.val.length - pos k := by omega
+      obtain ⟨o1,call,hnone,hsome⟩ := least_type_none hI (index := some members) (by rintro t ht; cases ht; exact hidx) _ _ hwf0 hs0 hE ⟨_, hfitr, hszr⟩
+        (by have hnl := nodeLimit_large; simp; omega)
+      change plan.typing.least_in (some members) rp _ none rr.size = ok o1 at call
+      simp only [uncurry,SC.directReports,plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.infer,
+        call,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       by_cases hnn : core.option.Option.is_none o1 = true
       · simp only [hnn, ↓reduceIte]
         have hnot : ¬ Typed.Has P ⟨dl, []⟩ r.size := hnone.mp hnn
         · obtain ⟨found, hfound1, Lr, hforall, hLr1, hLr2, hLr3, hLr4, hLr5⟩ :=
-            hNT rp ra P A d rr.size dl r.size (A.size dl ml ul) hI hd hdl hE hfitr
+            hNT rp ra P A d rr.size dl r.size (A.size dl ml ul) hI members hidx hd hdl hE hfitr
               hszr hnot
           rw [hfound1]
-          simp only [bind_ok]
+          simp only [bind_ok,uncurry]
           have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le hnd hfol
           have hrestl : rest.length = Ls.length := hrep.length_eq
           have hroomI : o.val.length + Lr.length < Usize.max := by
@@ -184,9 +156,11 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
             have hnr := nodeLimit_room
             have hnl := nodeLimit_large
             omega
-          refine Spec'.bind (size_inner_spec sp start found Lr hforall pre skip rest Ls hrep hnd hskip
-            o hoe hstart _ _ hsem hroomI) ?_
-          rintro out1 ⟨rest', Ls', ho1, hrep', hnd', hsem'⟩
+          obtain ⟨out1,call,rest', Ls', ho1, hrep', hnd', hsem'⟩ :=
+            size_inner_spec sp start found Lr hforall pre skip rest Ls hrep hnd hskip
+            o hoe hstart _ _ hsem hroomI
+          rw [SC.delivered_ok.mp call]
+          simp only [bind_ok,uncurry]
           rw [hk1]
           simp only [bind_ok]
           have hfol' : ∀ q ∈ Ls', (SC.follow SC.annKids q.1 (A.size dl ml ul)).isSome := by
@@ -196,10 +170,10 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
             · obtain ⟨q'', hq'', hq''1⟩ := (hsem.1 q.1).mpr h1
               rw [← hq''1]; exact hfol q'' hq''
             · rw [← hq'1]; exact hLr5 q' hq'
-          refine Spec'.of_ok ⟨⟨by show k1.val ≤ rows.val.length; omega, rest', Ls', ho1, hrep', hnd',
+          refine Spec'.of_ok ⟨⟨validNext,by show pos (i1,k1) ≤ rows.val.length; omega, rest', Ls', ho1, hrep', hnd',
             hfol', ?_⟩, hmeas⟩
           refine hsem'.congr (fun x => ?_) (fun x => ?_)
-          · show _ ↔ RowsEx D rows k1.val _
+          · show _ ↔ RowsEx D rows (pos (i1,k1)) _
             rw [hk1v, hsucc]
             constructor
             · rintro (h2 | ⟨q, hq, rfl⟩)
@@ -209,7 +183,7 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
               · exact Or.inl h2
               · obtain ⟨q, hq, hqx⟩ := hLr2 x h2
                 exact Or.inr ⟨q, hq, hqx⟩
-          · show _ ↔ RowsEx D rows k1.val _
+          · show _ ↔ RowsEx D rows (pos (i1,k1)) _
             rw [hk1v, hsucc]
             constructor
             · rintro (h2 | ⟨q, hq, rfl, hq2⟩)
@@ -225,32 +199,34 @@ theorem size_outer_spec (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.an
           by_contra hh; exact hnn (hnone.mpr hh)
         rw [hk1]
         simp only [bind_ok]
-        refine Spec'.of_ok ⟨⟨by show k1.val ≤ rows.val.length; omega, rest, Ls, hoe, hrep, hnd, hfol, ?_⟩, hmeas⟩
+        refine Spec'.of_ok ⟨⟨validNext,by show pos (i1,k1) ≤ rows.val.length; omega, rest, Ls, hoe, hrep, hnd, hfol, ?_⟩, hmeas⟩
         refine hsem.congr (fun x => ?_) (fun x => ?_)
-        · show _ ↔ RowsEx D rows k1.val _
+        · show _ ↔ RowsEx D rows (pos (i1,k1)) _
           rw [hk1v, hsucc]
           constructor
           · intro h2; exact Or.inl h2
           · rintro (h2 | h2)
             · exact h2
             · exact absurd hhas h2.1
-        · show _ ↔ RowsEx D rows k1.val _
+        · show _ ↔ RowsEx D rows (pos (i1,k1)) _
           rw [hk1v, hsucc]
           constructor
           · intro h2; exact Or.inl h2
           · rintro (h2 | h2)
             · exact h2
             · exact absurd hhas h2.1.1
-    · simp only [hc, ↓reduceIte]
-      have hc' : ¬ k.val < rows.val.length := fun h => hc ((slice_len_lt rows k).mpr h)
-      have hkl : k.val = rows.val.length := by omega
+    · have hkl : pos k = rows.val.length := by omega
+      rw [post.finished hrows hkl] at call
+      simp only [call,bind_ok]
       have hLsl : Ls.length ≤ (A.size dl ml ul).size := snrep_length_le hnd hfol
       refine Spec'.of_ok ⟨rest, Ls, hoe, hrep, hnd, hLsl, ?_⟩
       rw [hkl] at hsem
       refine hsem.congr (fun x => ?_) (fun x => ?_)
       · exact (rows_exists_iff hrows _).symm
       · exact (rows_exists_iff hrows _).symm
-  · refine ⟨by simp, [], [], by simpa using hout, List.Forall₂.nil, by simp, by simp, ?_⟩
+  · have zero : pos (0#usize,0#usize) = 0 := (RowCursorAt.start D ml ul).2.2
+    simp only [zero]
+    refine ⟨RowCursorAt.start D ml ul,by simp, [], [], by simpa using hout, List.Forall₂.nil, by simp, by simp, ?_⟩
     refine ⟨fun x => ?_, by simp, fun x hx => ?_⟩
     · simp [RowsEx]
     · exfalso

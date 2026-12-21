@@ -8,30 +8,6 @@ public import Proofs.Plan.OccWalk
 namespace Lemma.Ir.Execution
 open Lemma.Link
 
-theorem Addressable.append {bits : Nat} {xs ys : List Event}
-    (a : Addressable bits xs) (b : Addressable bits ys) : Addressable bits (xs ++ ys) := by
-  constructor
-  · intro n h
-    exact (List.mem_append.mp h).elim (a.1 n) (b.1 n)
-  · intro n h
-    exact (List.mem_append.mp h).elim (a.2 n) (b.2 n)
-
-theorem Growth.push_layout {bits stride n : Nat} (g : Growth)
-    (room : (n + 1) * stride < 2 ^ (bits - 1)) :
-    Addressable bits (g.push stride n) := by
-  unfold Growth.push
-  split <;> simp [Addressable,room]
-
-theorem Growth.writes_layout {bits stride start n : Nat} (g : Growth)
-    (room : (start + n) * stride < 2 ^ (bits - 1)) :
-    Addressable bits (g.writes stride start n) := by
-  induction n generalizing start with
-  | zero => simp [Growth.writes,Addressable]
-  | succ n ih =>
-    rw [Growth.writes]
-    exact (g.push_layout (lt_of_le_of_lt (Nat.mul_le_mul_right _ (by omega)) room)).append
-      (ih (by rwa [show start + 1 + n = start + (n + 1) by omega]))
-
 /-- After a pop the remaining visits include every newly pending child.
 A reused slot never requires an additional allocation. -/
 theorem WalkGrowth.pending_layout {bits stride written high limit : Nat} (g : WalkGrowth)

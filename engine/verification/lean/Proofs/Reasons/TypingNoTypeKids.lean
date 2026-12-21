@@ -110,13 +110,4 @@ theorem kids_body_untyped (P : Program) (it : TItem) {l b : Expr} {a0 a1 : Ann} 
   simp [List.range_succ, childScope_first P it.Γ it.e l b hb, childScope_body_some P it.Γ it.e l b hb E0 hE,
     ha, hl, hty]
 
-/-- The operand has a least type with no element type: no operand of a list. -/
-theorem no_leastElem_of_listBase_none {P : Program} {Γ : Scope} {l : Expr} {T : Ty}
-    (hΓ : Scope.WF P Γ) (hk : Typed.Least P Γ l T) (hn : listBase P Γ.definition T = none) :
-    ¬ ∃ E, Typed.LeastElem P Γ l E := by
-  rintro ⟨E, hE⟩
-  obtain ⟨kl, E0, hkl, hb, -⟩ := Typed.exists_leastElem hΓ hE.1
-  rw [← Lemma.Ir.Typing.least_unique hk hkl, hn] at hb
-  cases hb
-
 end Lemma.Link

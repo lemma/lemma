@@ -129,7 +129,7 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {rd : ir.program.Definition} {rm : ir.program.Member} (E : MemEnv rp ra P A d mi dl ll D m rd rm)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
-    Spec' (plan.typing_reasons.declared_reasons rp sp d mi out)
+    Spec' (SC.delivered (plan.typing_reasons.declared_reasons SC.directReports rp sp d mi ((),out)))
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧
           (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty)) 3) := by
@@ -144,6 +144,14 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
   obtain ⟨b, hb, hbi⟩ := tyWf_proof rp ra P A d rm.ty dl m.ty E.hin E.hd E.hmr.2.1
   rw [hb]
   simp only [Std.bind_ok]
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
+  rw [SC.report_else_eq]
+  case same =>
+    cases rm.ty with
+    | Elem e | List e => cases e <;> simp only [bind_ok, uncurry, Std.bind_assoc, SC.delivered_value, Std.bind_pure]
+    | Keyed => simp only [bind_ok, SC.delivered_value, Std.bind_pure]
   refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) b
     (P.MemberFails A dl m .declaredTypeNotWellFormed) (by
       show _ ↔ ¬ ¬ _
@@ -181,10 +189,10 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     rcases e with _ | _ | _ | _ | _ | _ | r0
     all_goals first
       | (obtain ⟨r1, rfl, -⟩ := PremElemRep_row hef
-         simp only [Std.bind_ok]
+         simp only [Std.bind_ok, SC.delivered_value, Std.bind_pure, SC.report_then]
          exact hbadT true (badRows_elem_row hf))
       | (have hn : ∀ r, f ≠ .row r := by cases f <;> simp_all [ElemRep]
-         simp only [Std.bind_ok]
+         simp only [Std.bind_ok, SC.delivered_value, Std.bind_pure, SC.report_then]
          exact hbadT false (badRows_elem hf hn))
   · rw [hrt] at hty hbadT
     obtain ⟨f, hf, hef⟩ := typ_tyRep_list hty
@@ -200,20 +208,20 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       by_cases hrd : r0 = d
       · subst hrd
         obtain ⟨bg, hbg, hbgi⟩ := Lemma.Proofs.spec_imp_exists (PremIsGiven_spec rp rm.expr n0 hn0)
-        simp only [↓reduceIte, hbg, Std.bind_ok]
+        simp only [↓reduceIte, hbg, Std.bind_ok, uncurry, SC.delivered_value, Std.bind_pure, SC.report_then]
         have hr1' : r1 = dl := by rw [← hr1, E.hd.1]
         exact hbadT _ (badRows_list_row hf hr1' (hbgi.trans hgv))
       · have hr1' : r1 ≠ dl := by
           intro h; apply hrd; exact UScalar.eq_of_val_eq (by rw [hr1, h, E.hd.1])
-        simp only [hrd, ↓reduceIte, Std.bind_ok]
+        simp only [hrd, ↓reduceIte, Std.bind_ok, uncurry, SC.delivered_value, Std.bind_pure, SC.report_then]
         exact hbadT true (badRows_list_other hf hr1')
     all_goals
       have hn : ∀ r, f ≠ .row r := by cases f <;> simp_all [ElemRep]
-      simp only [Std.bind_ok]
+      simp only [Std.bind_ok, uncurry, SC.delivered_value, Std.bind_pure, SC.report_then]
       exact hbadT false (badRows_list hf hn)
   · rw [hrt] at hty hbadT
     obtain ⟨S, qs, hS⟩ := PremTyRep_keyed hty
-    simp only [Std.bind_ok]
+    simp only [Std.bind_ok, SC.delivered_value, Std.bind_pure, SC.report_then]
     exact hbadT false (badRows_keyed hS)
 
 end Lemma.Link

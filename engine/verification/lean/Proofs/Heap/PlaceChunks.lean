@@ -282,7 +282,12 @@ theorem place_chunks_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hfit : 
     · rw [hof', empty_slice_val, List.append_nil]
   | Violation ss =>
     dsimp only
-    rw [lift_ok, bind_ok]
+    rcases put_sources_cases heap.ids ss with ⟨_,span,call,inside,order,_⟩ | ⟨_,call⟩
+    · simp only [call,bind_ok,uncurry,spec_ok]
+      exact ⟨⟨storeOk_ids (chunksExtend_refl _) (Nat.le_succ _),
+        (view_eq_ok_iff _ _ _).mpr ⟨inside,order.symm⟩⟩,chunksStep_refl _ _, RW _ _, RD _ _,
+        RR _ _, RA _ _, RE _ _⟩
+    rw [call]
     refine spec_bind (put_chunks_spec _ heap.ids ss _ (by simp) hids) ?_
     rintro ⟨s, v⟩ ⟨⟨hext, hl, hin, hof, hlen⟩, hch⟩
     dsimp only at hext hl hin hof hlen hch

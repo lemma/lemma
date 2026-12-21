@@ -13,7 +13,7 @@ use lemma_engine::core::{
         naturals::small,
         rationals::{from_i64, ratio, small_integer},
     },
-    plan::plan,
+    plan::{try_missing_list_fallback, try_plan},
     program::{Definition, Exprs, Member, Node, Program},
     syntax::{Elem, Op, Ty},
 };
@@ -67,8 +67,13 @@ fn main() {
         sizes: vec![],
         unit_ranks: vec![],
     };
-    assert!(matches!(plan(&program, &annotations), Ok(Ok(()))));
-    let Ok(prepared) = Prepared::new(program, annotations) else {
+    let host = &mut lemma_engine::core::allocator();
+    assert!(matches!(try_plan(&program, &annotations, host), Ok(Ok(()))));
+    assert!(matches!(
+        try_missing_list_fallback(&program, &annotations, host),
+        Ok(None)
+    ));
+    let Ok(prepared) = Prepared::try_new(program, annotations, host) else {
         panic!("no room to prepare tax rules")
     };
     for (income, expected) in [(100, 80), (50, 40), (100, 80)] {

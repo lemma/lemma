@@ -1,5 +1,5 @@
 module
-public import Proofs.Plan.MeasuresOk6
+public import Proofs.Plan.MeasuresOk5
 public import Proofs.Plan.MeasuresDimDecide
 
 /-! `measure_ok` is `Program.MeasureOk` (`engine/src/core/plan/measures.rs`). -/

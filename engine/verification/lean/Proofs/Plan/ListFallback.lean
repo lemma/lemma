@@ -23,19 +23,19 @@ theorem site_graph_room {rp : ir.program.Program} {ra : ir.annotations.Annotatio
   have hroom := nodeLimit_room.1
   omega
 
-theorem find_missing_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+theorem needs_sites_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)
-    (shape : Shaped P A) (scopeOk : Scoped P A) (typed : WellTyped P A) :
-    plan.input_lists.find_missing rp ra ⦃ r => ListDecision P A r ⦄ := by
+    (typed : WellTyped P A) :
+    plan.input_lists.needs_sites rp ⦃ r => r = false → ListsNeverMissing P A ⦄ := by
   have prog := inputs.1
   have len := prog.1.length_eq
-  unfold plan.input_lists.find_missing plan.input_lists.find_missing_loop
+  unfold plan.input_lists.needs_sites plan.input_lists.needs_sites_loop
   apply loop.spec_decr_nat
     (measure := fun i : Usize => P.definitions.length - i.val)
     (inv := fun i => i.val ≤ P.definitions.length ∧ ∀ D ∈ P.definitions.take i.val,
       ∀ m ∈ D.members, ¬m.MissingList)
   · rintro i ⟨le,prior⟩
-    unfold plan.input_lists.find_missing_loop.body
+    unfold plan.input_lists.needs_sites_loop.body
     by_cases hi : i.val < P.definitions.length
     · have lt : i < alloc.vec.Vec.len rp.definitions := by
         simpa [alloc.vec.Vec.len,UScalar.lt_equiv,len] using hi
@@ -55,21 +55,29 @@ theorem find_missing_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
         rintro D (mem | rfl) m hm
         · exact prior D mem m hm
         · exact fun h => Bool.false_ne_true (candidate.mpr ⟨m,hm,h⟩)
-      | true =>
-        obtain ⟨tables,call,repT,count⟩ := tables_of_plan inputs shape
-        simp only [↓reduceIte,call,bind_ok,eval.request.Request.new]
-        refine spec_bind (check_sites_spec (P := P) (A := A)
-          ⟨prog,inputs.2.1.1,repT,shape,scopeOk,typed⟩ (site_graph_room inputs shape tables count)) ?_
-        intro r result
-        simpa only [spec_ok] using result
+      | true => simp
     · have stop : ¬ i < alloc.vec.Vec.len rp.definitions := by
         simpa [alloc.vec.Vec.len,UScalar.lt_equiv,len] using hi
       rw [List.take_of_length_le (by omega : P.definitions.length ≤ i.val)] at prior
-      simp only [stop,↓reduceIte,spec_ok,ListDecision]
+      simp only [stop,↓reduceIte,spec_ok]
+      intro _
       apply (listsNeverMissing_iff_candidates typed).mpr
       intro d D hd m mem missing
       exact (prior D (List.mem_of_getElem? hd) m mem missing).elim
   · simp
+
+theorem find_missing_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)
+    (shape : Shaped P A) (scopeOk : Scoped P A) (typed : WellTyped P A) :
+    plan.input_lists.find_missing rp ra ⦃ r => ListDecision P A r ⦄ := by
+  unfold plan.input_lists.find_missing
+  refine spec_bind (needs_sites_spec inputs typed) ?_
+  rintro (_ | _) checked
+  · exact (spec_ok ..).mpr (checked rfl)
+  · obtain ⟨tables,call,repT,count⟩ := counted_tables_plan inputs shape
+    simp only [↓reduceIte,call,bind_ok,plan.input_lists.check_tables,eval.request.Request.new]
+    exact check_sites_spec (P := P) (A := A)
+      ⟨inputs.1,inputs.2.1.1,repT,shape,scopeOk,typed⟩ (site_graph_room inputs shape tables count)
 
 theorem find_missing_iff {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (inputs : PlanInputs rp ra P A)

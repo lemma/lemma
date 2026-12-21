@@ -1,14 +1,17 @@
 //! Source locations are byte ranges. Each root stores one range per occurrence
 //! in preorder, visiting operands in Core order, including repeated operands.
-use super::{ExecutionPlan, LoadError, RequestError};
+use super::{storage::Allocation, ExecutionPlan, LoadError, RequestError};
 use crate::verified::eval::{
     context::Ctx,
     heap::{Req, Seg},
     request::Request,
+    storage::{append, Stop, Storage},
+    table::KeyTable,
 };
 use crate::verified::ir::program::{Node, Program};
 use crate::verified::plan::{
-    occurrences::node_parts,
+    occurrences::{part, part_len, Direct},
+    premises::TableBuffer,
     reports::{Reason, Report, Spot},
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,6 +25,14 @@ pub struct Span {
 }
 
 impl Span {
+    pub(super) fn try_copy(&self, host: &mut impl Storage) -> Result<Self, Stop> {
+        Ok(Self {
+            file: copy_name(&self.file, host)?,
+            start: self.start,
+            end: self.end,
+        })
+    }
+
     fn valid(&self) -> bool {
         !self.file.is_empty() && self.start < self.end
     }
@@ -89,44 +100,253 @@ pub enum Segment {
     Position(usize),
 }
 
-/// The first label for each name, in the same order as the source tables.
+/// Labels sorted by the names in the admitted source map.
 pub(super) struct Names {
-    pub members: BTreeMap<String, usize>,
-    applications: BTreeMap<String, usize>,
-    repository_inputs: BTreeMap<Vec<Segment>, usize>,
+    members: Vec<usize>,
+    applications: Vec<usize>,
+    repository_inputs: Vec<usize>,
 }
 
-fn repository_path(name: &str) -> Option<Vec<Segment>> {
-    let (prefix, field) = name.rsplit_once('.')?;
-    Some(
-        prefix
-            .split('.')
-            .map(|s| Segment::Application(s.into()))
-            .chain(std::iter::once(Segment::Member(field.into())))
-            .collect(),
-    )
+fn qualified(name: &str) -> Option<(&str, &str)> {
+    if name.starts_with('#') {
+        return None;
+    }
+    name.rsplit_once('.')
 }
 
-impl From<&DefinitionSource> for Names {
-    fn from(src: &DefinitionSource) -> Self {
-        let mut repository_inputs = BTreeMap::new();
-        let mut members = BTreeMap::new();
-        let mut applications = BTreeMap::new();
-        for (&id, member) in &src.members {
-            if let Some(path) = repository_path(&member.name) {
-                repository_inputs.entry(path).or_insert(id);
-            } else {
-                members.entry(member.name.clone()).or_insert(id);
+fn copy_name(name: &str, host: &mut impl TableBuffer<u8>) -> Result<String, Stop> {
+    let bytes = crate::verified::plan::types::copy_slice(name.as_bytes(), host)?;
+    Ok(String::from_utf8(bytes).expect("BUG: copied a valid UTF-8 name"))
+}
+
+pub(super) trait PathBuffers: TableBuffer<u8> {
+    fn put<T>(&mut self, values: &mut Vec<T>, value: T) -> Result<(), Stop>;
+}
+
+impl PathBuffers for Direct {
+    fn put<T>(&mut self, values: &mut Vec<T>, value: T) -> Result<(), Stop> {
+        values.push(value);
+        Ok(())
+    }
+}
+
+impl<M: Storage> PathBuffers for M {
+    fn put<T>(&mut self, values: &mut Vec<T>, value: T) -> Result<(), Stop> {
+        append(self, values, value)?;
+        Ok(())
+    }
+}
+
+enum PathError {
+    Invalid,
+    Storage(Stop),
+}
+
+impl From<Stop> for PathError {
+    fn from(reason: Stop) -> Self {
+        Self::Storage(reason)
+    }
+}
+
+fn resolved<T>(result: Result<T, PathError>) -> Result<Option<T>, Stop> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(PathError::Invalid) => Ok(None),
+        Err(PathError::Storage(reason)) => Err(reason),
+    }
+}
+
+/// One cursor per active application choice. The last choice varies fastest.
+/// A new parent always starts its children at their first alternatives.
+pub(crate) struct KeyResolution<'a> {
+    plan: &'a ExecutionPlan,
+    path: &'a [Segment],
+    instant: u64,
+    choices: Vec<(usize, usize)>,
+    finished: bool,
+}
+
+impl KeyResolution<'_> {
+    fn advance(&mut self) {
+        while let Some((index, len)) = self.choices.last_mut() {
+            *index += 1;
+            if *index < *len {
+                return;
+            }
+            self.choices.pop();
+        }
+        self.finished = true;
+    }
+
+    pub(super) fn next_on(
+        &mut self,
+        host: &mut impl PathBuffers,
+    ) -> Result<Option<Vec<Seg>>, Stop> {
+        let plan = self.plan;
+        while !self.finished {
+            if let Some(label) = plan
+                .definition_at(self.instant)
+                .and_then(|d| plan.names[d].shared(&plan.sources.definitions[d], self.path))
+            {
+                let mut key = Vec::new();
+                if let Some(app) = plan.root_application(self.instant) {
+                    host.put(&mut key, Seg::Application(app))?;
+                }
+                host.put(&mut key, Seg::Label(label))?;
+                self.finished = true;
+                return Ok(Some(key));
+            }
+            let mut index = 0;
+            let root = plan.root_application(self.instant);
+            let parts = root
+                .map(|_| None)
+                .into_iter()
+                .chain(self.path.iter().map(Some));
+            let result = resolved(plan.translate(parts, false, host, |d, s, host| {
+                let names = &plan.names[d];
+                let Some(s) = s else {
+                    return Ok(Seg::Application(
+                        root.expect("BUG: family selection supplies a root application"),
+                    ));
+                };
+                Ok(match s {
+                    Segment::Member(name) => {
+                        Seg::Label(plan.public_member(d, name).ok_or(PathError::Invalid)?)
+                    }
+                    Segment::Position(i) => Seg::Position(*i),
+                    Segment::Application(name) => {
+                        if let Some((label, apps)) = names
+                            .member(&plan.sources.definitions[d], name)
+                            .and_then(|l| plan.rows.alternatives.get(&(d, l)).map(|apps| (l, apps)))
+                        {
+                            if let Some(starts) = plan.rows.inherited.get(&(d, label)) {
+                                Seg::Application(
+                                    apps[starts.partition_point(|&start| start <= self.instant)],
+                                )
+                            } else {
+                                if apps.is_empty() {
+                                    return Err(PathError::Invalid);
+                                }
+                                if index == self.choices.len() {
+                                    host.put(&mut self.choices, (0, apps.len()))?;
+                                }
+                                let app = apps[self.choices[index].0];
+                                index += 1;
+                                Seg::Application(app)
+                            }
+                        } else {
+                            let l = names
+                                .application(&plan.sources.definitions[d], name)
+                                .ok_or(PathError::Invalid)?;
+                            if plan.rows.mapped.contains_key(&(d, l))
+                                || plan.rows.reverse.contains_key(&(d, l))
+                                || plan.rows.alias.contains_key(&(d, l))
+                            {
+                                return Err(PathError::Invalid);
+                            }
+                            Seg::Application(l)
+                        }
+                    }
+                })
+            }))?;
+            self.advance();
+            if result.is_some() {
+                return Ok(result);
             }
         }
-        for (&id, name) in &src.applications {
-            applications.entry(name.clone()).or_insert(id);
+        Ok(None)
+    }
+}
+
+impl Iterator for KeyResolution<'_> {
+    type Item = Vec<Seg>;
+    fn next(&mut self) -> Option<Self::Item> {
+        self.next_on(&mut Direct)
+            .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
+    }
+}
+
+impl Names {
+    fn index(host: &mut impl Storage, src: &DefinitionSource) -> Result<Self, LoadError> {
+        let shared = src
+            .members
+            .values()
+            .filter(|m| qualified(&m.name).is_some())
+            .count();
+        let mut members = host.fresh(src.members.len() - shared)?;
+        let mut repository_inputs = host.fresh(shared)?;
+        for (&id, member) in &src.members {
+            if qualified(&member.name).is_some() {
+                repository_inputs.push(id);
+            } else {
+                members.push(id);
+            }
         }
-        Self {
+        let mut applications = host.fresh(src.applications.len())?;
+        applications.extend(src.applications.keys().copied());
+        members.sort_unstable_by_key(|id| &src.members[id].name);
+        applications.sort_unstable_by_key(|id| &src.applications[id]);
+        repository_inputs.sort_unstable_by(|a, b| {
+            src.members[a]
+                .name
+                .split('.')
+                .cmp(src.members[b].name.split('.'))
+        });
+        if members
+            .windows(2)
+            .chain(repository_inputs.windows(2))
+            .any(|w| src.members[&w[0]].name == src.members[&w[1]].name)
+            || applications
+                .windows(2)
+                .any(|w| src.applications[&w[0]] == src.applications[&w[1]])
+        {
+            return Err(LoadError::Representation("invalid source map"));
+        }
+        Ok(Self {
             members,
             applications,
             repository_inputs,
+        })
+    }
+
+    fn member(&self, src: &DefinitionSource, name: &str) -> Option<usize> {
+        let i = self
+            .members
+            .binary_search_by_key(&name, |id| src.members[id].name.as_str())
+            .ok()?;
+        Some(self.members[i])
+    }
+
+    fn application(&self, src: &DefinitionSource, name: &str) -> Option<usize> {
+        let i = self
+            .applications
+            .binary_search_by_key(&name, |id| src.applications[id].as_str())
+            .ok()?;
+        Some(self.applications[i])
+    }
+
+    fn shared(&self, src: &DefinitionSource, path: &[Segment]) -> Option<usize> {
+        if self.repository_inputs.is_empty() {
+            return None;
         }
+        let (Segment::Member(field), prefix) = path.split_last()? else {
+            return None;
+        };
+        if !prefix.iter().all(|s| matches!(s, Segment::Application(_))) {
+            return None;
+        }
+        let parts = prefix
+            .iter()
+            .map(|s| match s {
+                Segment::Application(name) => name.as_str(),
+                _ => unreachable!("BUG: checked application path"),
+            })
+            .chain([field.as_str()]);
+        let i = self
+            .repository_inputs
+            .binary_search_by(|id| src.members[id].name.split('.').cmp(parts.clone()))
+            .ok()?;
+        Some(self.repository_inputs[i])
     }
 }
 
@@ -138,33 +358,72 @@ impl DefinitionSource {
     }
 }
 
-pub(super) type Bases = BTreeMap<(usize, usize), (usize, Declaration)>;
+pub(super) struct Basis {
+    key: (usize, usize),
+    owner: usize,
+    declaration: Declaration,
+}
 
 /// Walk in the order of the declaration spans, retaining repeated operands.
-fn source_order(program: &Program, root: usize) -> impl Iterator<Item = usize> + '_ {
-    let mut stack = vec![root];
-    std::iter::from_fn(move || {
-        let expr = stack.pop()?;
-        stack.extend(node_parts(&program.exprs.nodes[expr]).into_iter().rev());
-        Some(expr)
-    })
+fn source_order<E: From<Stop>>(
+    host: &mut impl Storage,
+    stack: &mut Vec<usize>,
+    program: &Program,
+    root: usize,
+    mut visit: impl FnMut(usize, usize) -> Result<(), E>,
+) -> Result<(), E> {
+    append(host, stack, root)?;
+    let mut offset = 0;
+    while let Some(expr) = stack.pop() {
+        visit(offset, expr)?;
+        offset += 1;
+        let node = &program.exprs.nodes[expr];
+        for i in (0..part_len(node)).rev() {
+            append(host, stack, part(node, i))?;
+        }
+    }
+    Ok(())
+}
+
+fn distinct_names<'a>(
+    host: &mut impl Storage,
+    names: impl ExactSizeIterator<Item = &'a String>,
+) -> Result<bool, Stop> {
+    let mut sorted = host.fresh(names.len())?;
+    sorted.extend(names);
+    sorted.sort_unstable();
+    Ok(sorted.windows(2).all(|pair| pair[0] != pair[1]))
 }
 
 impl Sources {
-    pub(super) fn take_bases(&mut self) -> Bases {
-        let mut bases = Bases::new();
+    pub(super) fn take_bases(&mut self, host: &mut impl Storage) -> Result<Vec<Basis>, Stop> {
+        let mut bases = Vec::new();
         for (d, src) in self.definitions.iter_mut().enumerate() {
             for (key, mut decl) in src.sizes.extract_if(.., |_, decl| {
                 decl.name.starts_with(crate::runtime::BASIS_PREFIX)
             }) {
                 decl.name.drain(..crate::runtime::BASIS_PREFIX.len());
-                bases.insert(key, (d, decl));
+                append(
+                    host,
+                    &mut bases,
+                    Basis {
+                        key,
+                        owner: d,
+                        declaration: decl,
+                    },
+                )?;
             }
         }
-        bases
+        bases.sort_unstable_by_key(|b| b.key);
+        Ok(bases)
     }
 
-    pub(super) fn check(&self, p: &Program, sizes: &[u64]) -> Result<(), LoadError> {
+    pub(super) fn check(
+        &self,
+        host: &mut impl Storage,
+        p: &Program,
+        sizes: &[u64],
+    ) -> Result<Vec<Names>, LoadError> {
         let invalid = LoadError::Representation("invalid source map");
         if self.selection >= crate::runtime::END_OF_DATES
             || self.selection_window.is_some_and(|(start, end)| {
@@ -178,20 +437,19 @@ impl Sources {
         {
             return Err(invalid);
         }
-        let mut referenced = BTreeSet::new();
+        let mut referenced = host.fresh(self.messages.len())?;
+        referenced.resize(self.messages.len(), false);
         for node in &p.exprs.nodes {
             if let Node::Violate(label, _, _) = node {
                 if let Some(i) = label.checked_sub(crate::runtime::goal::FIRST_MESSAGE) {
                     if i >= self.messages.len() {
                         return Err(invalid);
                     }
-                    referenced.insert(i);
+                    referenced[i] = true;
                 }
             }
         }
-        if referenced.len() != self.messages.len()
-            || self.messages.iter().collect::<BTreeSet<_>>().len() != self.messages.len()
-        {
+        if referenced.contains(&false) || !distinct_names(host, self.messages.iter())? {
             return Err(invalid);
         }
         if self.definitions[p.root]
@@ -201,8 +459,9 @@ impl Sources {
         {
             return Err(invalid);
         }
-        let mut private = BTreeSet::new();
-        let mut public = BTreeSet::new();
+        let mut names = host.fresh(self.definitions.len())?;
+        let mut units = None;
+        let mut stack = Vec::new();
         for (def, src) in p.definitions.iter().zip(&self.definitions) {
             if !src.span.valid()
                 || src.identity.name.is_empty()
@@ -259,6 +518,10 @@ impl Sources {
             for table in &def.tables {
                 for row in &table.rows {
                     let key = (table.measure, row.name);
+                    let entries = match &mut units {
+                        Some(entries) => entries,
+                        None => units.insert(KeyTable::try_new(host)?),
+                    };
                     if let Some(name) = src
                         .sizes
                         .get(&key)
@@ -271,17 +534,17 @@ impl Sources {
                                 Some(crate::verified::ir::program::MeasureDecl::Own)
                             )
                             || !matches!(p.exprs.nodes.get(row.size),Some(Node::Number(n)) if same(n,&one()))
-                            || !private.insert(key)
+                            || !entries.try_insert((key.0, key.1, 1), 0, host)?
                         {
                             return Err(LoadError::Representation("invalid private unit basis"));
                         }
                     } else {
-                        public.insert(key);
+                        entries.try_insert((key.0, key.1, 0), 0, host)?;
                     }
                 }
             }
-            let mut names = BTreeSet::new();
-            let mut applications = BTreeSet::new();
+            let mut applications = host.fresh(src.applications.len())?;
+            applications.extend(src.applications.keys().map(|&id| (id, false)));
             let members = def
                 .members
                 .iter()
@@ -301,35 +564,43 @@ impl Sources {
                 {
                     return Err(invalid);
                 }
-                for i in source_order(p, expr) {
+                source_order(host, &mut stack, p, expr, |_, i| {
                     if let Node::Apply(_, label, _) = &p.exprs.nodes[i] {
-                        applications.insert(*label);
+                        let j = applications
+                            .binary_search_by_key(label, |&(id, _)| id)
+                            .map_err(|_| LoadError::Representation("invalid source map"))?;
+                        applications[j].1 = true;
                     }
-                }
+                    Ok::<(), LoadError>(())
+                })?;
             }
-            if !applications.iter().eq(src.applications.keys())
-                || !src.members.values().all(|m| names.insert(&m.name))
+            if applications.iter().any(|&(_, found)| !found)
+                || src.applications.values().any(String::is_empty)
             {
                 return Err(invalid);
             }
-            names.clear();
-            if !src
-                .applications
-                .values()
-                .all(|s| !s.is_empty() && names.insert(s))
-            {
-                return Err(invalid);
-            }
+            names.push(Names::index(host, src)?);
         }
-        if !private.is_disjoint(&public) {
+        if units.is_some_and(|table| {
+            table.entries.iter().any(|entry| {
+                let (m, u, private) = entry.key;
+                private == 1 && table.get((m, u, 0)).is_some()
+            })
+        }) {
             return Err(LoadError::Representation(
                 "private unit basis conflicts with an authored unit",
             ));
         }
-        Ok(())
+        Ok(names)
     }
 
-    pub(super) fn diagnose(&self, p: &Program, sizes: &[u64], report: Report) -> Diagnostic {
+    pub(super) fn diagnose(
+        &self,
+        host: &mut impl Storage,
+        p: &Program,
+        sizes: &[u64],
+        report: Report,
+    ) -> Result<Diagnostic, Stop> {
         use Reason::*;
         let (spot, path): (_, &[usize]) = match &report.reason {
             AnnotationShape(v) | UnresolvedName(v) | UnknownDefinition(v)
@@ -337,29 +608,30 @@ impl Sources {
             | NoType(v) | SizeNoType(v) => (report.spot, v),
             _ => (report.spot, &[]),
         };
-        let locate = |mut expr: usize, decl: &Declaration| {
+        let locate = |mut expr: usize| {
             let mut offset = 0;
             for &i in path {
-                let parts = node_parts(&p.exprs.nodes[expr]);
-                let Some(&next) = parts.get(i) else { break };
-                offset += 1 + parts[..i].iter().map(|&id| sizes[id]).sum::<u64>();
-                expr = next;
+                let node = &p.exprs.nodes[expr];
+                if i >= part_len(node) {
+                    break;
+                }
+                offset += 1 + (0..i).map(|k| sizes[part(node, k)]).sum::<u64>();
+                expr = part(node, i);
             }
-            let offset = usize::try_from(offset)
-                .expect("BUG: an admitted declaration has fewer occurrences than 2^32");
-            decl.occurrences[offset].clone()
+            usize::try_from(offset)
+                .expect("BUG: an admitted declaration has fewer occurrences than 2^32")
         };
         let span = match spot {
-            Spot::Program => self.program.clone(),
-            Spot::Measure(m) => self.measures[m].clone(),
-            Spot::Definition(d) => self.definitions[d].span.clone(),
+            Spot::Program => &self.program,
+            Spot::Measure(m) => &self.measures[m],
+            Spot::Definition(d) => &self.definitions[d].span,
             Spot::Member(d, l) => {
                 let m = p.definitions[d]
                     .members
                     .iter()
                     .find(|m| m.label == l)
                     .expect("BUG: reported member exists");
-                locate(m.expr, &self.definitions[d].members[&l])
+                &self.definitions[d].members[&l].occurrences[locate(m.expr)]
             }
             Spot::Size(d, m, u) => {
                 let row = p.definitions[d]
@@ -369,14 +641,22 @@ impl Sources {
                     .flat_map(|t| &t.rows)
                     .find(|r| r.name == u)
                     .expect("BUG: reported unit exists");
-                locate(row.size, &self.definitions[d].sizes[&(m, u)])
+                &self.definitions[d].sizes[&(m, u)].occurrences[locate(row.size)]
             }
         };
-        Diagnostic { report, span }
+        Ok(Diagnostic {
+            report,
+            span: span.try_copy(host)?,
+        })
     }
 }
 
 impl ExecutionPlan {
+    pub(super) fn basis(&self, key: (usize, usize)) -> Option<&Declaration> {
+        let index = self.bases.binary_search_by_key(&key, |b| b.key).ok()?;
+        Some(&self.bases[index].declaration)
+    }
+
     pub fn sources(&self) -> &Sources {
         &self.sources
     }
@@ -429,7 +709,7 @@ impl ExecutionPlan {
     }
 
     pub(super) fn public_member(&self, d: usize, name: &str) -> Option<usize> {
-        let &l = self.names[d].members.get(name)?;
+        let l = self.names[d].member(&self.sources.definitions[d], name)?;
         (!self.rows.private_inputs.contains_key(&(d, l))).then_some(l)
     }
 
@@ -443,85 +723,38 @@ impl ExecutionPlan {
         &'a self,
         path: &'a [Segment],
         instant: u64,
-    ) -> impl Iterator<Item = Vec<Seg>> + 'a {
-        let shared = self
-            .definition_at(instant)
-            .and_then(|d| self.names[d].repository_inputs.get(path))
-            .copied();
-        let prefix = self
-            .rows
-            .family
-            .map(|_| Segment::Application("#root".into()));
-        let mut pending = vec![Vec::<usize>::new()];
-        std::iter::from_fn(move || loop {
-            let choices = pending.pop()?;
-            if let Some(label) = shared {
-                return Some(
-                    self.root_application(instant)
-                        .map(Seg::Application)
-                        .into_iter()
-                        .chain([Seg::Label(label)])
-                        .collect(),
-                );
-            }
-            let mut index = 0;
-            let resolved = self.translate(prefix.iter().chain(path), false, |d, s| {
-                let names = &self.names[d];
-                Some(match s {
-                    Segment::Member(name) => Seg::Label(self.public_member(d, name)?),
-                    Segment::Position(i) => Seg::Position(*i),
-                    Segment::Application(name) => {
-                        if let Some((label, apps)) =
-                            names.members.get(name).copied().and_then(|l| {
-                                self.rows.alternatives.get(&(d, l)).map(|apps| (l, apps))
-                            })
-                        {
-                            if let Some(starts) = self.rows.inherited.get(&(d, label)) {
-                                Seg::Application(
-                                    apps[starts.partition_point(|&start| start <= instant)],
-                                )
-                            } else if let Some(&app) = choices.get(index) {
-                                index += 1;
-                                Seg::Application(app)
-                            } else {
-                                for &app in apps.iter().rev() {
-                                    let mut next = choices.clone();
-                                    next.push(app);
-                                    pending.push(next);
-                                }
-                                return None;
-                            }
-                        } else {
-                            let &l = names.applications.get(name)?;
-                            if self.rows.mapped.contains_key(&(d, l))
-                                || self.rows.reverse.contains_key(&(d, l))
-                                || self.rows.alias.contains_key(&(d, l))
-                            {
-                                return None;
-                            }
-                            Seg::Application(l)
-                        }
-                    }
-                })
-            });
-            if resolved.is_some() {
-                return resolved;
-            }
-        })
+    ) -> KeyResolution<'a> {
+        KeyResolution {
+            plan: self,
+            path,
+            instant,
+            choices: Vec::new(),
+            finished: false,
+        }
     }
 
     pub fn caller_path(&self, path: &[Seg]) -> Option<Vec<Segment>> {
-        self.resolve_path(path, true)
+        resolved(self.resolve_path(path, true, &mut Direct))
+            .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
     }
 
-    pub(super) fn input_path(&self, path: &[Seg]) -> Option<Vec<Segment>> {
-        self.resolve_path(path, false)
+    pub(super) fn input_path(
+        &self,
+        path: &[Seg],
+        host: &mut impl Storage,
+    ) -> Result<Option<Vec<Segment>>, Stop> {
+        resolved(self.resolve_path(path, false, host))
     }
 
-    fn resolve_path(&self, path: &[Seg], public: bool) -> Option<Vec<Segment>> {
+    fn resolve_path(
+        &self,
+        path: &[Seg],
+        public: bool,
+        host: &mut impl PathBuffers,
+    ) -> Result<Vec<Segment>, PathError> {
         let mut result = Vec::new();
         if path.is_empty() {
-            return Some(result);
+            return Ok(result);
         }
         if let Some((Seg::Label(label), prefix)) = path
             .split_last()
@@ -530,69 +763,95 @@ impl ExecutionPlan {
             let d = if prefix.is_empty() {
                 self.prepared.program.root
             } else {
-                self.site_at(prefix)?
+                self.site_at(prefix).ok_or(PathError::Invalid)?
             };
             let root = &self.sources.definitions[d];
-            let name = &root.members.get(label)?.name;
-            if let Some(path) = repository_path(name) {
-                return Some(path);
+            let name = &root.members.get(label).ok_or(PathError::Invalid)?.name;
+            if let Some((prefix, field)) = qualified(name) {
+                for part in prefix.split('.') {
+                    let name = copy_name(part, host)?;
+                    host.put(&mut result, Segment::Application(name))?;
+                }
+                let name = copy_name(field, host)?;
+                host.put(&mut result, Segment::Member(name))?;
+                return Ok(result);
             }
         }
-        self.translate(path.iter(), public, |d, s| {
+        self.translate(path.iter(), public, host, |d, s, host| {
             let src = &self.sources.definitions[d];
             if let Seg::Application(id) = s {
                 if let Some((l, _)) = self.rows.mapped.get(&(d, *id)) {
                     if !public {
-                        return None;
+                        return Err(PathError::Invalid);
                     }
-                    result.push(Segment::Member(src.members.get(l)?.name.clone()));
-                    return Some(*s);
+                    let name =
+                        copy_name(&src.members.get(l).ok_or(PathError::Invalid)?.name, host)?;
+                    host.put(&mut result, Segment::Member(name))?;
+                    return Ok(*s);
                 }
                 if let Some(l) = self.rows.alias.get(&(d, *id)) {
                     if d == self.prepared.program.root && self.rows.family == Some(*l) {
-                        return Some(*s);
+                        return Ok(*s);
                     }
-                    result.push(Segment::Application(src.members.get(l)?.name.clone()));
-                    return Some(*s);
+                    let name =
+                        copy_name(&src.members.get(l).ok_or(PathError::Invalid)?.name, host)?;
+                    host.put(&mut result, Segment::Application(name))?;
+                    return Ok(*s);
                 }
                 let start = result.len();
                 for row in self.rows.ancestry(d, *id) {
                     let owner = &self.sources.definitions[row.owner];
-                    result.push(Segment::Position(row.position));
-                    result.push(Segment::Member(owner.members.get(&row.list)?.name.clone()));
+                    host.put(&mut result, Segment::Position(row.position))?;
+                    let name = copy_name(
+                        &owner.members.get(&row.list).ok_or(PathError::Invalid)?.name,
+                        host,
+                    )?;
+                    host.put(&mut result, Segment::Member(name))?;
                 }
                 if result.len() > start {
                     result[start..].reverse();
-                    return Some(*s);
+                    return Ok(*s);
                 }
             }
-            result.push(match s {
-                Seg::Application(l) => Segment::Application(src.applications.get(l)?.clone()),
+            let part = match s {
+                Seg::Application(l) => Segment::Application(copy_name(
+                    src.applications.get(l).ok_or(PathError::Invalid)?,
+                    host,
+                )?),
                 Seg::Label(l) => {
                     if let Some(&(list, pos)) = self.rows.cell_positions.get(&(d, *l)) {
-                        result.push(Segment::Member(src.members.get(&list)?.name.clone()));
-                        result.push(Segment::Position(pos));
-                        return Some(*s);
+                        let name = copy_name(
+                            &src.members.get(&list).ok_or(PathError::Invalid)?.name,
+                            host,
+                        )?;
+                        host.put(&mut result, Segment::Member(name))?;
+                        host.put(&mut result, Segment::Position(pos))?;
+                        return Ok(*s);
                     }
                     let label = match self.rows.private_inputs.get(&(d, *l)) {
                         Some(Some(source)) if public => source,
                         _ => l,
                     };
-                    Segment::Member(src.members.get(label)?.name.clone())
+                    Segment::Member(copy_name(
+                        &src.members.get(label).ok_or(PathError::Invalid)?.name,
+                        host,
+                    )?)
                 }
                 Seg::Position(i) => Segment::Position(*i),
-            });
-            Some(*s)
+            };
+            host.put(&mut result, part)?;
+            Ok(*s)
         })?;
-        Some(result)
+        Ok(result)
     }
 
-    fn translate<T>(
+    fn translate<T, M: PathBuffers>(
         &self,
         path: impl Iterator<Item = T>,
         public: bool,
-        mut segment: impl FnMut(usize, T) -> Option<Seg>,
-    ) -> Option<Vec<Seg>> {
+        host: &mut M,
+        mut segment: impl FnMut(usize, T, &mut M) -> Result<Seg, PathError>,
+    ) -> Result<Vec<Seg>, PathError> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
         let mut d = ctx.program.root;
@@ -600,16 +859,16 @@ impl ExecutionPlan {
         let mut mapped = false;
         let mut caller = d;
         for part in path {
-            let mut s = segment(d, part)?;
+            let mut s = segment(d, part, host)?;
             if (mapped || matches!(out.last(), Some(Seg::Label(_))))
                 != matches!(s, Seg::Position(_))
             {
-                return None;
+                return Err(PathError::Invalid);
             }
             if let (Some(Seg::Label(list)), Seg::Position(pos)) = (out.last(), s) {
                 let nested = match out.as_slice() {
                     [.., Seg::Application(parent), _] => {
-                        self.rows.nested.get(&(caller, *parent, *list, pos))
+                        self.rows.nested((caller, *parent, *list), pos)
                     }
                     _ => None,
                 };
@@ -630,36 +889,40 @@ impl ExecutionPlan {
                     caller = d;
                     if let Some(&(_, target)) = self.rows.mapped.get(&(d, n)) {
                         if !public {
-                            return None;
+                            return Err(PathError::Invalid);
                         }
                         mapped = true;
                         d = target;
                     } else {
-                        d = ctx.applied_definition(d, n)?;
+                        d = ctx.applied_definition(d, n).ok_or(PathError::Invalid)?;
                     }
                 }
                 // A map body appends its binder position after selecting
                 // the application. This position does not enter a new site.
                 Seg::Position(i) if mapped => {
                     if i == 0 {
-                        return None;
+                        return Err(PathError::Invalid);
                     }
                     mapped = false;
                 }
                 Seg::Position(i) => {
                     if i == 0 {
-                        return None;
+                        return Err(PathError::Invalid);
                     }
                     let Some(Seg::Label(list)) = out.last() else {
                         unreachable!("BUG: a row follows a list")
                     };
-                    d = *self.rows.children.get(&(d, *list))?;
+                    d = *self
+                        .rows
+                        .children
+                        .get(&(d, *list))
+                        .ok_or(PathError::Invalid)?;
                 }
                 Seg::Label(_) => {}
             }
-            out.push(s);
+            host.put(&mut out, s)?;
         }
-        (!mapped).then_some(out)
+        (!mapped).then_some(out).ok_or(PathError::Invalid)
     }
 }
 
@@ -754,7 +1017,9 @@ pub struct TraceStep<'a> {
 impl<'a> crate::runtime::Answer<'a> {
     pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'a>>>, RequestError> {
         let steps = self.explain(label)?;
-        Ok(steps.map(|steps| self.trace_steps(self.plan, steps)))
+        steps
+            .map(|steps| self.trace_steps(self.plan, steps))
+            .transpose()
     }
 }
 
@@ -768,12 +1033,14 @@ impl crate::runtime::SharedAnswer {
             Some((None, _)) => Vec::new(),
             None => return Ok(None),
         };
-        Ok(Some(self.trace_steps(&self.plan, steps)))
+        self.trace_steps(&self.plan, steps).map(Some)
     }
 
     pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
         let steps = self.explain(label)?;
-        Ok(steps.map(|steps| self.trace_steps(&self.plan, steps)))
+        steps
+            .map(|steps| self.trace_steps(&self.plan, steps))
+            .transpose()
     }
 }
 
@@ -784,7 +1051,7 @@ impl<P> crate::runtime::Response<P> {
         &self,
         plan: &'a ExecutionPlan,
         steps: Vec<crate::runtime::Explained>,
-    ) -> Vec<TraceStep<'a>> {
+    ) -> Result<Vec<TraceStep<'a>>, RequestError> {
         use crate::verified::eval::cells::{
             frame_instance, frame_owner, frame_positions, instance_definition, instance_path,
             path_segments,
@@ -796,14 +1063,15 @@ impl<P> crate::runtime::Response<P> {
         if !plan.bases.is_empty() {
             for step in &steps {
                 if let Node::SizeOf(m, u) = ctx.program.exprs.nodes[step.place.expr] {
-                    if plan.bases.contains_key(&(m, u)) {
+                    if plan.basis((m, u)).is_some() {
                         used_bases.insert((step.place.frame, (m, u)));
                     }
                 }
             }
         }
         let mut indexes = BTreeMap::new();
-        let mut result = Vec::with_capacity(steps.len());
+        let mut result = Allocation::Exact.fresh(steps.len())?;
+        let mut stack = Vec::new();
         for step in steps {
             let frame = step.place.frame;
             let instance = frame_instance(&self.heap, frame);
@@ -811,38 +1079,53 @@ impl<P> crate::runtime::Response<P> {
             let src = &plan.sources.definitions[d];
             let owner = frame_owner(&self.heap, frame);
             let basis_frame = (owner.is_none() && !used_bases.is_empty()).then_some(frame);
-            let index = indexes.entry((d, owner, basis_frame)).or_insert_with(|| {
-                let mut index = BTreeMap::<usize, Vec<Origin>>::new();
-                let mut add = |expr, decl: &'a Declaration| {
-                    for (site, span) in source_order(ctx.program, expr).zip(&decl.occurrences) {
-                        index.entry(site).or_default().push(Origin {
-                            declaration: &decl.name,
-                            span,
+            let index = match indexes.entry((d, owner, basis_frame)) {
+                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::btree_map::Entry::Vacant(e) => {
+                    let mut index = BTreeMap::<usize, Vec<Origin>>::new();
+                    let mut add = |expr, decl: &'a Declaration| {
+                        source_order(
+                            &mut Allocation::Growing,
+                            &mut stack,
+                            ctx.program,
+                            expr,
+                            |offset, site| {
+                                append(
+                                    &mut Allocation::Growing,
+                                    index.entry(site).or_default(),
+                                    Origin {
+                                        declaration: &decl.name,
+                                        span: &decl.occurrences[offset],
+                                    },
+                                )?;
+                                Ok::<(), Stop>(())
+                            },
+                        )
+                    };
+                    if let Some(l) = owner {
+                        let expr = ctx.member_expr(d, l).expect("BUG: frame owner is a member");
+                        add(expr, &src.members[&l])?;
+                    } else {
+                        let bases = plan.bases.iter().filter_map(|basis| {
+                            (basis.owner == d && used_bases.contains(&(frame, basis.key)))
+                                .then_some((&basis.key, &basis.declaration))
                         });
+                        for (&(m, u), decl) in src.sizes.iter().chain(bases) {
+                            let expr = ctx
+                                .size_row(d, m, u)
+                                .expect("BUG: admitted unit has a size");
+                            add(expr, decl)?;
+                        }
                     }
-                };
-                if let Some(l) = owner {
-                    let expr = ctx.member_expr(d, l).expect("BUG: frame owner is a member");
-                    add(expr, &src.members[&l]);
-                } else {
-                    let bases = plan.bases.iter().filter_map(|(key, (owner, decl))| {
-                        (*owner == d && used_bases.contains(&(frame, *key))).then_some((key, decl))
-                    });
-                    for (&(m, u), decl) in src.sizes.iter().chain(bases) {
-                        let expr = ctx
-                            .size_row(d, m, u)
-                            .expect("BUG: admitted unit has a size");
-                        add(expr, decl);
-                    }
+                    e.insert(index)
                 }
-                index
-            });
+            };
             let origins = match ctx.program.exprs.nodes[step.place.expr] {
                 Node::SizeOf(m, u) => {
                     let decl = src
                         .sizes
                         .get(&(m, u))
-                        .or_else(|| plan.bases.get(&(m, u)).map(|(_, decl)| decl))
+                        .or_else(|| plan.basis((m, u)))
                         .expect("BUG: admitted unit has a declaration");
                     vec![Origin {
                         declaration: &decl.name,
@@ -870,34 +1153,75 @@ impl<P> crate::runtime::Response<P> {
                 origins,
             });
         }
-        result
+        Ok(result)
     }
 }
 
 /// Parse a caller path with one-based row positions, such as `staff.2.salary`.
 pub fn segments(path: &str) -> Option<Vec<Segment>> {
     let mut parts = Vec::new();
+    for piece in path_parts(path) {
+        let (name, application, position) = piece?;
+        parts.push(named_segment(name.to_ascii_lowercase(), application));
+        if let Some(i) = position {
+            parts.push(Segment::Position(i));
+        }
+    }
+    Some(parts)
+}
+
+pub(super) fn checked_segments(
+    path: &str,
+    host: &mut impl Storage,
+) -> Result<Option<Vec<Segment>>, Stop> {
+    let mut parts = Vec::new();
+    for piece in path_parts(path) {
+        let Some((name, application, position)) = piece else {
+            return Ok(None);
+        };
+        let mut bytes = host.fresh(name.len())?;
+        bytes.extend_from_slice(name.as_bytes());
+        bytes.make_ascii_lowercase();
+        let name = String::from_utf8(bytes).expect("BUG: ASCII case conversion preserves UTF-8");
+        append(host, &mut parts, named_segment(name, application))?;
+        if let Some(i) = position {
+            append(host, &mut parts, Segment::Position(i))?;
+        }
+    }
+    Ok(Some(parts))
+}
+
+fn named_segment(name: String, application: bool) -> Segment {
+    if application {
+        Segment::Application(name)
+    } else {
+        Segment::Member(name)
+    }
+}
+
+type PathPart<'a> = (&'a str, bool, Option<usize>);
+
+fn path_parts(path: &str) -> impl Iterator<Item = Option<PathPart<'_>>> {
     let mut names = path.split('.').peekable();
-    while let Some(name) = names.next() {
+    std::iter::from_fn(move || {
+        let name = names.next()?;
         if name.is_empty()
             || name.starts_with('#')
             || name.contains(['[', ']'])
             || name.bytes().all(|c| c.is_ascii_digit())
         {
-            return None;
+            return Some(None);
         }
-        let name = name.to_ascii_lowercase();
-        if let Some(digits) = names.next_if(|s| s.bytes().all(|c| c.is_ascii_digit())) {
-            let position = digits.parse::<std::num::NonZeroUsize>().ok()?;
-            parts.push(Segment::Member(name));
-            parts.push(Segment::Position(position.get()));
-        } else if names.peek().is_some() {
-            parts.push(Segment::Application(name));
+        let part = if let Some(digits) = names.next_if(|s| s.bytes().all(|c| c.is_ascii_digit())) {
+            digits
+                .parse::<std::num::NonZeroUsize>()
+                .ok()
+                .map(|pos| (name, false, Some(pos.get())))
         } else {
-            parts.push(Segment::Member(name));
-        }
-    }
-    Some(parts)
+            Some((name, names.peek().is_some(), None))
+        };
+        Some(part)
+    })
 }
 
 /// Render a caller path using Lemma field and row syntax.

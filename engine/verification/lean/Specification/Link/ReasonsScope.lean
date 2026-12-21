@@ -22,13 +22,12 @@ def Decide.reasonsScope : Prop :=
     (sh : plan.Shared) (P : Program) (A : Annotations) (spot : plan.reports.Spot)
     (s : Spot) (out : alloc.vec.Vec plan.reports.Report),
     PlanInputs rp ra P A →
-    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-      List.Forall₂ (OccurrenceRep rp ra) v.val (p.1.occs A p.2)) sh.occs.val
-      P.definitions.zipIdx →
-    SealedRep sh.facts.sealed.val P A → SpotRep spot s → out.val.length ≤ Usize.max / 2 →
-    (∃ b, plan.holds rp ra sh spot plan.reports.Rejection.Scope = .ok b ∧
-      (b = true ↔ Spot.Holds P A .scope s)) →
-    ∃ out', plan.reasons.scope_reasons rp ra sh spot out = .ok out' ∧
+    SealedRep sh.facts.sealed.val P A → ReportIndexes rp ra P A sh → SpotRep spot s → out.val.length ≤ Usize.max / 2 →
+    DirectDecision (plan.holds plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      () rp ra sh spot plan.reports.Rejection.Scope) (Spot.Holds P A .scope s) →
+    ∃ out', plan.reasons.scope_reasons
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer rp ra sh spot out () =
+        .ok (.Ok out',()) ∧
       ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
         (∀ r ∈ new, ∃ x ∈ Reports P A, ReportRep r x ∧ x.kind = .scope ∧ x.spot = s) ∧
         (∀ x ∈ Reports P A, x.kind = .scope → x.spot = s → ∃ r ∈ new, ReportRep r x) ∧

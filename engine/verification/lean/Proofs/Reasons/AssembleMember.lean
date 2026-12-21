@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.RankingFinal
+public import Proofs.Plan.ScopeMain
+public import Proofs.Plan.WalkRead
 public import Specification.Link.Plan
 public import Proofs.Plan.ReportsSpots
 public import Proofs.Reasons.AssembleHolds
@@ -11,6 +14,8 @@ public import Proofs.Plan.ReportsSizes
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 
 namespace Lemma.Link
+
+open SC.DiscoveryWriter
 
 /-- `find_member` gives the place of the first member with the label, as the Lean has it. -/
 theorem find_member_idx {nodes : List ir.program.Node} {rd : ir.program.Definition}
@@ -71,16 +76,14 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     (hd : NatRep d dl) (hl : NatRep l ll) (hD : P.definitions[dl]? = some D)
     (hm : D.member ll = some m) (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → Spot.Holds P A k' (Spot.member dl ll)) :
-    ∃ b, plan.holds_member rp ra sh d l k = ok b ∧
-      (b = true ↔ Spot.Holds P A (rejectionIr k) (Spot.member dl ll)) := by
+    Classifies (fun inst state => plan.holds_member inst state rp ra sh d l k)
+      (Spot.Holds P A (rejectionIr k) (Spot.member dl ll)) := by
   have hin := E.hin
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin
   obtain ⟨hml, hmmem⟩ := member_label D ll m hm
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hprog hd hD
   unfold plan.holds_member
-  simp only [alloc.vec.Vec.index_slice_index]
-  rw [vec_idx d hrd]
-  simp only [bind_ok]
+  rw [declaration_lookup_eq E.hsh.indexes.members d l hrd]
   obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (find_member_idx hdr l)
   rw [ho]
   rw [hl.1] at hq
@@ -92,12 +95,13 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     have hmdm : md = m := (Option.some.inj hmem2).symm
     subst hmdm
     simp only [bind_ok]
+    simp only [alloc.vec.Vec.index_slice_index, vec_idx d hrd, bind_ok]
     rw [vec_idx i hmr]
     simp only [bind_ok]
     have hlm : NatRep l md.label := by rw [hml]; exact hl
     obtain ⟨a, hae, ha⟩ := Lemma.Proofs.spec_imp_exists
       (PremMemberAnn_rep hann d l dl D md hd hD hmmem hlm)
-    rw [hae]
+    rw [root_annotation_eq E.hsh.indexes.roots, hae]
     simp only [bind_ok]
     have hhas : P.HasExpr md.expr :=
       ⟨D, List.mem_of_getElem? hD, Or.inl ⟨md, hmmem, Relation.ReflTransGen.refl⟩⟩
@@ -106,25 +110,34 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
     | Scope =>
       simp only [rejectionIr, Spot.Holds]
       rw [forall_member_iff P dl ll D md hD hm]
-      obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A mr.expr a md.expr (A.member dl ll)
-        E.hin hhas hrep2.2.2.2 ha
-      rw [hv]
-      simp only [bind_ok]
-      obtain ⟨b, hb, hbi⟩ := E.hy.scopeOk rp ra P A (alloc.vec.Vec.deref sh.facts.sealed) d mr.expr
-        a (alloc.vec.Vec.deref v) dl md.expr (A.member dl ll) E.hin
-        (by simpa using E.hsh.sealed) hhas hd (List.getElem?_eq_some_iff.mp hD).1
-        hrep2.2.2.2 ha (by simpa using hvr)
-      exact ⟨b, hb, hbi⟩
+      obtain ⟨walk, get, rep⟩ := definitionWalk_at (occsRep_zipIdx E.hsh.occs) hd hD
+      obtain ⟨v,hv,hvr⟩ := rep.member i hmd
+      rw [hml] at hvr
+      simp only [vec_idx d get,bind_ok,hv]
+      obtain ⟨b,hb,hbi⟩ := scopeA_scope_ok_decides E.hin E.hsh.indexes.members
+        (alloc.vec.Vec.deref sh.facts.sealed) (by simpa using E.hsh.sealed)
+        d mr.expr a v dl md.expr (A.member dl ll) hhas hd hrep2.2.2.2 ha hvr
+      refine ⟨b,hb.thenCall (Checks.pure _) ?_ ?_,hbi⟩
+      · intro M inst state mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M inst state reason mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     | Ranking =>
       simp only [rejectionIr, Spot.Holds]
       rw [forall_member_iff P dl ll D md hD hm]
       have hsc := hprev Rejection.scope ⟨0, 1, rfl, rfl, by omega⟩
       simp only [Spot.Holds] at hsc
       rw [forall_member_iff P dl ll D md hD hm] at hsc
-      obtain ⟨b, hb, hbi⟩ := E.hy.ranked rp ra P A d mr.expr a dl md.expr (A.member dl ll)
-        E.hin E.hA hd hrep2.2.2.2 ha ⟨A.member dl ll, hsc.1, by
+      obtain ⟨b, hb, hbi⟩ := rk_ranked (typedAs_proof tyDec_tmNeeds) rp ra P A sh.members sh.roots d mr.expr a dl md.expr (A.member dl ll)
+        E.hin E.hA E.hsh.indexes.members E.hsh.indexes.roots hd hrep2.2.2.2 ha ⟨A.member dl ll, hsc.1, by
           have := member_tree_lt harep hD hmmem; rwa [hml] at this⟩
-      exact ⟨b, hb, hbi⟩
+      refine ⟨b,hb.thenCall (Checks.pure _) ?_ ?_,hbi⟩
+      · intro M inst state mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M inst state reason mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     | Typing =>
       simp only [rejectionIr, Spot.Holds]
       rw [forall_member_iff P dl ll D md hD hm]
@@ -133,6 +146,6 @@ theorem holds_member_spec {rp : ir.program.Program} {ra : ir.annotations.Annotat
       rw [forall_member_iff P dl ll D md hD hm] at hsc
       obtain ⟨b, hb, hbi⟩ := E.hsh.memberOk d i dl D md hd hD hmd ⟨A.member dl ll, hsc.1, by
         have := member_tree_lt harep hD hmmem; rwa [hml] at this⟩
-      exact ⟨b, hb, hbi⟩
+      exact ⟨b,Checks.constant _ (by intros; simp [hb]),hbi⟩
 
 end Lemma.Link

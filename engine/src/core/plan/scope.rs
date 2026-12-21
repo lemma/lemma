@@ -2,68 +2,93 @@
 //! `Program.Resolves` with `Program.InScope`, `Ann.Fits`, the names of the applications of a
 //! definition, and `Program.Acyclic`.
 
-use crate::eval::storage::{append, Stop, Storage};
+use crate::eval::storage::{clear_slots, Stop};
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Factor, Node, Program};
-use crate::ir::syntax::Ty;
-use crate::plan::measures::{find_member, find_size, member_ty};
+use crate::ir::syntax::{KeyPart, Ty};
+use crate::plan::ann_parts_len;
+use crate::plan::measures::find_size;
 use crate::plan::occurrences::Direct;
 use crate::plan::occurrences::{body_op, part, part_len, Application, Occurrence};
 use crate::plan::premises::TableBuffer;
 use crate::plan::ranking::{instance_set, list_element};
-use crate::plan::types::clone_ty;
-use crate::plan::typing::{least_type, Scope};
-use crate::plan::{ann_part, ann_parts_len, AnnRef};
+use crate::plan::reports::ReportBuffer;
+use crate::plan::types::try_ty;
+use crate::plan::typing::Scope;
 
-/// The scope that `s` is, with a binder more (`Scope.push`).
+/// The optional head is already owned. Copy inherited types in binder order.
+pub(super) fn try_scope<
+    M: TableBuffer<Ty> + TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+>(
+    s: &Scope,
+    head: Option<Ty>,
+    host: &mut M,
+) -> Result<Scope, Stop> {
+    let count = if head.is_some() {
+        match s.binders.len().checked_add(1) {
+            Some(n) => n,
+            None => return Err(Stop::Index),
+        }
+    } else {
+        s.binders.len()
+    };
+    let mut binders = host.fresh(count)?;
+    if let Some(t) = head {
+        binders.push(t);
+    }
+    let mut i = 0;
+    while i < s.binders.len() {
+        binders.push(try_ty(&s.binders[i], host)?);
+        i += 1;
+    }
+    Ok(Scope {
+        definition: s.definition,
+        binders,
+    })
+}
+
+pub(super) fn direct_scope(s: &Scope, head: Option<Ty>) -> Scope {
+    match try_scope(s, head, &mut Direct) {
+        Ok(scope) => scope,
+        Err(_) => panic!("BUG: a direct scope must fit its binder depth"),
+    }
+}
+
 pub fn push_scope(s: &Scope, t: Ty) -> Scope {
-    let mut binders = Vec::new();
-    binders.push(t);
-    let mut i = 0;
-    while i < s.binders.len() {
-        binders.push(clone_ty(&s.binders[i]));
-        i += 1;
-    }
-    Scope {
-        definition: s.definition,
-        binders,
-    }
+    direct_scope(s, Some(t))
 }
 
-/// A scope equal to `s`.
 pub fn copy_scope(s: &Scope) -> Scope {
-    let mut binders = Vec::new();
-    let mut i = 0;
-    while i < s.binders.len() {
-        binders.push(clone_ty(&s.binders[i]));
-        i += 1;
-    }
-    Scope {
-        definition: s.definition,
-        binders,
-    }
+    direct_scope(s, None)
 }
 
-/// `Ann.Fits a e`: the evidence is a tree of the shape of the expression.
-pub fn fits(program: &Program, annotations: &Annotations, expr: usize, a: AnnRef) -> bool {
-    let mut stack = Vec::new();
-    stack.push((expr, a));
-    let mut next = 0;
-    while next < stack.len() {
-        let (e, ae) = stack[next];
-        next += 1;
-        let node = &program.exprs.nodes[e];
-        let count = part_len(node);
-        if count != ann_parts_len(annotations, ae) {
+/// A stored walk contains the root and every paired child. A difference
+/// in arity is observable at its parent even when one side has no child.
+pub(super) fn occurrences_fit(
+    program: &Program,
+    annotations: &Annotations,
+    occs: &[Occurrence],
+) -> bool {
+    let mut i = 0;
+    while i < occs.len() {
+        let o = occs[i];
+        if part_len(&program.exprs.nodes[o.expr]) != ann_parts_len(annotations, o.ann) {
             return false;
         }
-        let mut i = 0;
-        while i < count {
-            stack.push((part(node, i), ann_part(annotations, ae, i)));
-            i += 1;
-        }
+        i += 1;
     }
     true
+}
+
+pub(super) fn member_fits(
+    program: &Program,
+    annotations: &Annotations,
+    shared: &super::Shared,
+    d: usize,
+    mi: usize,
+) -> bool {
+    occurrences_fit(program, annotations, shared.occs[d].walk.at(mi))
 }
 
 /// Whether the label of the argument `i` is the label of an earlier argument.
@@ -91,10 +116,10 @@ pub fn labels_distinct(args: &[Argument]) -> bool {
 }
 
 /// Every argument binds a member of the definition `f` whose expression is a `given`.
-pub fn arguments_given(program: &Program, f: usize, args: &[Argument]) -> bool {
+pub fn arguments_given(members: &KeyTable, program: &Program, f: usize, args: &[Argument]) -> bool {
     let mut i = 0;
     while i < args.len() {
-        match find_member(&program.definitions[f], args[i].label) {
+        match members.get((f, args[i].label, 0)) {
             Some(k) => {
                 if !matches!(
                     program.exprs.nodes[program.definitions[f].members[k].expr],
@@ -124,36 +149,42 @@ fn sizes_exist(program: &Program, ss: &[usize], m: usize, u: usize) -> bool {
     true
 }
 
-/// The factor of a unit names a measure of the program and, when its instance has a least type
-/// with definitions `ss` (`inst ss`, or `row d` with `ss = {d}`), a unit that the table of the
-/// measure has in every definition of `ss`.
-fn factor_ok(program: &Program, scope: &Scope, f: &Factor) -> bool {
-    if f.measure >= program.measures.len() {
-        return false;
-    }
-    match instance_set(least_type(program, scope, f.instance)) {
-        Some(ss) => sizes_exist(program, &ss, f.measure, f.unit),
+/// Every possible instance of this factor must provide its unit size.
+fn factor_sizes(program: &Program, f: &Factor, least: Option<Ty>) -> bool {
+    match instance_set(least) {
+        Some(ss) => sizes_exist(program, ss.as_slice(), f.measure, f.unit),
         None => true,
     }
 }
 
-/// Every factor of a unit is `factor_ok`.
-fn factors_ok(program: &Program, scope: &Scope, fs: &[Factor]) -> bool {
+/// Check factors in source order. A bad measure needs no inference.
+fn factors_ok<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    program: &Program,
+    scope: &Scope,
+    fs: &[Factor],
+) -> Result<bool, Stop> {
     let mut i = 0;
     while i < fs.len() {
-        if !factor_ok(program, scope, &fs[i]) {
-            return false;
+        let f = &fs[i];
+        if f.measure >= program.measures.len() {
+            return Ok(false);
+        }
+        let least = host.infer(members, program, scope, None, f.instance)?;
+        if !factor_sizes(program, f, least) {
+            return Ok(false);
         }
         i += 1;
     }
-    true
+    Ok(true)
 }
 
 /// The member `l` exists in every definition of `s`.
-fn project_ok(program: &Program, l: usize, s: &[usize]) -> bool {
+fn project_ok(members: &KeyTable, l: usize, s: &[usize]) -> bool {
     let mut i = 0;
     while i < s.len() {
-        if member_ty(program, s[i], l).is_none() {
+        if members.get((s[i], l, 0)).is_none() {
             return false;
         }
         i += 1;
@@ -162,20 +193,75 @@ fn project_ok(program: &Program, l: usize, s: &[usize]) -> bool {
 }
 
 /// `Program.NameOk P Γ e`: the names of one expression resolve in the scope.
-pub fn name_ok(program: &Program, scope: &Scope, node: &Node) -> bool {
-    match node {
-        Node::Given(l, _) => member_ty(program, scope.definition, *l).is_some(),
-        Node::Name(l) => member_ty(program, scope.definition, *l).is_some(),
+pub(super) fn try_name_ok<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    program: &Program,
+    scope: &Scope,
+    node: &Node,
+) -> Result<bool, Stop> {
+    Ok(match node {
+        Node::Given(l, _) => members.get((scope.definition, *l, 0)).is_some(),
+        Node::Name(l) => members.get((scope.definition, *l, 0)).is_some(),
         Node::Binder(j) => *j < scope.binders.len(),
-        Node::Project(_, l, s, _) => project_ok(program, *l, s),
+        Node::Project(_, l, s, _) => project_ok(members, *l, s),
         Node::Apply(f, _, args) => {
             *f < program.definitions.len()
                 && labels_distinct(args)
-                && arguments_given(program, *f, args)
+                && arguments_given(members, program, *f, args)
         }
-        Node::Unit(fs) => factors_ok(program, scope, fs),
+        Node::Unit(fs) => return factors_ok(host, members, program, scope, fs),
         _ => true,
+    })
+}
+
+fn resolve_parts<M: ReportBuffer>(
+    host: &mut M,
+    mut stack: Vec<(usize, Scope)>,
+    scope: &Scope,
+    node: &Node,
+) -> Result<Vec<(usize, Scope)>, Stop> {
+    let length = part_len(node);
+    let mut i = 0;
+    while i < length {
+        let inherited = host.child_scope(scope, None)?;
+        stack = host.resolution(stack, (part(node, i), inherited))?;
+        i += 1;
     }
+    Ok(stack)
+}
+
+/// Consume the current entry. Only siblings need copies of its binders.
+fn resolve_at<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    program: &Program,
+    mut stack: Vec<(usize, Scope)>,
+    next: usize,
+) -> Result<(bool, Vec<(usize, Scope)>), Stop> {
+    let e = stack[next].0;
+    let mut scope = Scope {
+        definition: stack[next].1.definition,
+        binders: Vec::new(),
+    };
+    core::mem::swap(&mut scope, &mut stack[next].1);
+    let node = &program.exprs.nodes[e];
+    let valid = try_name_ok(host, members, program, &scope, node)?;
+    if valid {
+        match body_op(node) {
+            Some((l, b)) => {
+                if let Some(elem) = list_element(host.infer(members, program, &scope, None, l)?) {
+                    let inner = host.child_scope(&scope, Some(Ty::Elem(elem)))?;
+                    stack = host.resolution(stack, (b, inner))?;
+                }
+                stack = host.resolution(stack, (l, scope))?;
+            }
+            None => {
+                stack = resolve_parts(host, stack, &scope, node)?;
+            }
+        }
+    }
+    Ok((valid, stack))
 }
 
 /// `Program.Resolves P ⟨d, []⟩ e`: the names of every occurrence of the expression resolve in its
@@ -183,42 +269,25 @@ pub fn name_ok(program: &Program, scope: &Scope, node: &Node) -> bool {
 /// the body of a list operator that of the operator with a binder of the least element type of the
 /// operand (`Typed.LeastElem`; an operand with no least element type has no scope for its body, and
 /// what is premised of that body holds vacuously).
-pub fn resolves(program: &Program, d: usize, expr: usize) -> bool {
-    let mut stack = Vec::new();
-    stack.push((
-        expr,
-        Scope {
-            definition: d,
-            binders: Vec::new(),
-        },
-    ));
+fn resolves<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    program: &Program,
+    d: usize,
+    expr: usize,
+) -> Result<bool, Stop> {
+    let root = Scope {
+        definition: d,
+        binders: Vec::new(),
+    };
+    let mut stack = host.resolution(Vec::new(), (expr, root))?;
     let mut next = 0;
-    while next < stack.len() {
-        let e = stack[next].0;
-        let scope = copy_scope(&stack[next].1);
+    let mut valid = true;
+    while valid && next < stack.len() {
+        (valid, stack) = resolve_at(host, members, program, stack, next)?;
         next += 1;
-        let node = &program.exprs.nodes[e];
-        if !name_ok(program, &scope, node) {
-            return false;
-        }
-        match body_op(node) {
-            Some((l, b)) => {
-                if let Some(elem) = list_element(least_type(program, &scope, l)) {
-                    stack.push((b, push_scope(&scope, Ty::Elem(elem))));
-                }
-                stack.push((l, scope));
-            }
-            None => {
-                let length = part_len(node);
-                let mut i = 0;
-                while i < length {
-                    stack.push((part(node, i), copy_scope(&scope)));
-                    i += 1;
-                }
-            }
-        }
     }
-    true
+    Ok(valid)
 }
 
 /// `Program.Closed P f args`: the application binds every member of `f` whose expression is a
@@ -255,18 +324,23 @@ pub fn closed_below(program: &Program, sealed: &[bool], f: usize, args: &[Argume
 /// application in `occs` (the occurrences of the expression with the evidence) is of a definition
 /// of the program and, in the body of a list operator, closed below (`sealed`, the decisions of
 /// `Program.Sealed`).
-pub fn scope_ok(
+pub(super) fn scope_ok<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
     program: &Program,
     annotations: &Annotations,
     sealed: &[bool],
-    d: usize,
-    expr: usize,
-    a: AnnRef,
+    root: (usize, usize),
     occs: &[Occurrence],
-) -> bool {
-    if !fits(program, annotations, expr, a) || !resolves(program, d, expr) {
-        return false;
+) -> Result<bool, Stop> {
+    let (d, expr) = root;
+    if !occurrences_fit(program, annotations, occs) || !resolves(host, members, program, d, expr)? {
+        return Ok(false);
     }
+    Ok(applications_ok(program, sealed, occs))
+}
+
+fn applications_ok(program: &Program, sealed: &[bool], occs: &[Occurrence]) -> bool {
     let mut i = 0;
     while i < occs.len() {
         if let Node::Apply(f, _, args) = &program.exprs.nodes[occs[i].expr] {
@@ -276,39 +350,6 @@ pub fn scope_ok(
             if occs[i].in_body && !closed_below(program, sealed, *f, args) {
                 return false;
             }
-        }
-        i += 1;
-    }
-    true
-}
-
-/// Whether an earlier name is the name `i`.
-fn name_before(names: &[usize], i: usize) -> bool {
-    let mut j = 0;
-    while j < i {
-        if names[j] == names[i] {
-            return true;
-        }
-        j += 1;
-    }
-    false
-}
-
-/// `(D.names A d).Nodup`: the names of the applications among the occurrences of a definition are
-/// distinct.
-pub fn names_distinct(program: &Program, occs: &[Occurrence]) -> bool {
-    let mut names = Vec::new();
-    let mut i = 0;
-    while i < occs.len() {
-        if let Node::Apply(_, n, _) = &program.exprs.nodes[occs[i].expr] {
-            names.push(*n);
-        }
-        i += 1;
-    }
-    let mut i = 0;
-    while i < names.len() {
-        if name_before(&names, i) {
-            return false;
         }
         i += 1;
     }
@@ -335,51 +376,63 @@ fn visit_successors(
     (seen, stack)
 }
 
-pub(super) trait EdgeBuffer {
-    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop>;
-}
+type Successors = (Vec<Vec<usize>>, Vec<usize>);
 
-impl EdgeBuffer for Direct {
-    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop> {
-        row.push(target);
-        Ok(())
-    }
-}
-
-impl<M: Storage> EdgeBuffer for M {
-    fn edge(&mut self, row: &mut Vec<usize>, target: usize) -> Result<(), Stop> {
-        append(self, row, target)?;
-        Ok(())
-    }
-}
-
-/// The definitions that each definition applies (`Program.Applies`), among the definitions of the
-/// program: a definition that is not in the program applies nothing.
-fn successors<M: TableBuffer<Vec<usize>> + EdgeBuffer>(
-    program: &Program,
-    apps: &[Application],
-    host: &mut M,
-) -> Result<Vec<Vec<usize>>, Stop> {
-    let n = program.definitions.len();
-    let mut successors = host.fresh(n)?;
-    let mut d = 0;
-    while d < n {
-        successors.push(Vec::new());
-        d += 1;
-    }
+fn count_successors(apps: &[Application], n: usize, mut counts: Vec<usize>) -> Vec<usize> {
     let mut i = 0;
     while i < apps.len() {
         if apps[i].applied < n {
-            host.edge(&mut successors[apps[i].definition], apps[i].applied)?;
+            counts[apps[i].definition] += 1;
         }
         i += 1;
     }
-    Ok(successors)
+    counts
+}
+
+pub(crate) fn successor_rows<T, M: TableBuffer<T>>(
+    counts: &[usize],
+    mut rows: Vec<Vec<T>>,
+    host: &mut M,
+) -> Result<Vec<Vec<T>>, Stop> {
+    let mut d = 0;
+    while d < counts.len() {
+        rows.push(host.fresh(counts[d])?);
+        d += 1;
+    }
+    Ok(rows)
+}
+
+fn fill_successors(apps: &[Application], n: usize, mut rows: Vec<Vec<usize>>) -> Vec<Vec<usize>> {
+    let mut i = 0;
+    while i < apps.len() {
+        if apps[i].applied < n {
+            rows[apps[i].definition].push(apps[i].applied);
+        }
+        i += 1;
+    }
+    rows
+}
+
+/// Count each valid destination once per occurrence. Each source row receives
+/// one reservation. The counts become the traversal queue after the last row.
+fn successors<M: TableBuffer<Vec<usize>> + TableBuffer<usize>>(
+    program: &Program,
+    apps: &[Application],
+    host: &mut M,
+) -> Result<Successors, Stop> {
+    let n = program.definitions.len();
+    let headers = host.fresh(n)?;
+    let queue = host.fresh(n)?;
+    let counts = count_successors(apps, n, clear_slots(queue, n));
+    let rows = successor_rows(&counts, headers, host)?;
+    let mut queue = counts;
+    reset(&mut queue, 0);
+    Ok((fill_successors(apps, n, rows), queue))
 }
 
 /// Keep the allocation across starts. Aeneas models shrinking with
 /// `resize`. The fill value is never copied when shrinking to length zero.
-fn reset<T: Clone>(cells: &mut Vec<T>, fill: T) {
+pub(crate) fn reset<T: Clone>(cells: &mut Vec<T>, fill: T) {
     cells.resize(0, fill);
 }
 
@@ -414,7 +467,7 @@ fn reached(
 /// is not in the program applies nothing, so it is on no cycle.
 pub fn acyclic(program: &Program, apps: &[Application]) -> bool {
     let successors = match successors(program, apps, &mut Direct) {
-        Ok(rows) => rows,
+        Ok((rows, _)) => rows,
         Err(_) => panic!("BUG: direct graph construction cannot refuse storage"),
     };
     let mut start = 0;
@@ -438,18 +491,15 @@ fn open_app(program: &Program, app: &Application) -> bool {
 /// `Program.Sealed` of every definition: every application in it, and in every definition that it
 /// applies, directly or through others, is closed. An application of a definition that is not in
 /// the program is closed (it has no member with a `given`).
-pub(super) fn sealed<
-    M: TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize> + EdgeBuffer,
->(
+pub(super) fn sealed<M: TableBuffer<Vec<usize>> + TableBuffer<bool> + TableBuffer<usize>>(
     program: &Program,
     apps: &[Application],
     host: &mut M,
 ) -> Result<(Vec<bool>, bool), Stop> {
-    let graph = successors(program, apps, host)?;
+    let (graph, queue) = successors(program, apps, host)?;
     let open = host.fresh(program.definitions.len())?;
     let out = host.fresh(program.definitions.len())?;
     let marks = host.fresh(program.definitions.len())?;
-    let queue = host.fresh(program.definitions.len())?;
     Ok(seal_rows(program, apps, graph, open, out, marks, queue))
 }
 
@@ -497,4 +547,84 @@ fn seal_rows(
         f += 1;
     }
     (out, acyclic)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::program::Definition;
+    use crate::plan::tests::Reservations;
+    use crate::plan::AnnRef;
+
+    #[test]
+    fn resolving_names_stops_before_a_denied_scope_or_queue_entry() {
+        use crate::ir::syntax::{Elem, Op};
+        use crate::plan::Shared;
+
+        let (mut program, annotations) = crate::plan::tests::base();
+        let list = program.exprs.intern(Node::List(Vec::new(), Elem::Number));
+        let item = program.exprs.intern(Node::Binder(0));
+        let sum = program.exprs.intern(Node::Prim(Op::Add, vec![item, item]));
+        let mapped = program.exprs.intern(Node::Map(list, sum));
+        let missing = program.exprs.intern(Node::Name(9));
+        let unresolved = program.exprs.intern(Node::Map(missing, sum));
+        let shared = Shared::new(&program, &annotations);
+        let full = [1, 16, 1, 1, 1, 1, 1, 2, 3, 1, 4, 1, 5];
+        let operand_only = [1, 16, 1, 1, 1, 1, 2];
+        for (root, valid, requests) in [
+            (mapped, true, full.as_slice()),
+            (unresolved, false, operand_only.as_slice()),
+        ] {
+            for grants in 0..=requests.len() {
+                let mut host = Reservations {
+                    sizes: Vec::new(),
+                    grants,
+                };
+                let result = resolves(&mut host, &shared.members, &program, 0, root);
+                assert_eq!(host.sizes, requests[..requests.len().min(grants + 1)]);
+                if grants < requests.len() {
+                    assert!(matches!(result, Err(Stop::Refused)));
+                } else {
+                    assert_eq!(result.unwrap(), valid);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn successor_rows_reserve_valid_occurrences_in_source_order() {
+        let (mut program, _) = crate::plan::tests::base();
+        for _ in 0..2 {
+            program.definitions.push(Definition {
+                members: Vec::new(),
+                key: Vec::new(),
+                tables: Vec::new(),
+            });
+        }
+        let apps =
+            [(0, 2), (0, 1), (0, 2), (1, 3), (2, 1)].map(|(definition, applied)| Application {
+                definition,
+                applied,
+                expr: 0,
+                in_body: false,
+                ann: AnnRef::Default,
+            });
+        let sizes = [3, 3, 3, 1];
+        for grants in 0..=sizes.len() {
+            let mut host = Reservations {
+                sizes: Vec::new(),
+                grants,
+            };
+            let result = successors(&program, &apps, &mut host);
+            assert_eq!(host.sizes, sizes[..sizes.len().min(grants + 1)]);
+            if grants < sizes.len() {
+                assert!(matches!(result, Err(Stop::Refused)));
+            } else {
+                let (rows, queue) = result.expect("all reservations granted");
+                assert_eq!(rows, [vec![2, 1, 2], vec![], vec![1]]);
+                assert!(queue.is_empty());
+                assert!(queue.capacity() >= 3);
+            }
+        }
+    }
 }

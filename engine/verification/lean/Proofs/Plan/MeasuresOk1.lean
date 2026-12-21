@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.MeasureBuffers
 public import Proofs.Plan.MeasuresDimDecide
 public import Proofs.Plan.MeasuresLookupSpec
 public import Proofs.CommonRust
@@ -99,75 +100,104 @@ theorem mo_holders_lt {P : Program} {m d : Nat} (h : d ∈ P.holders m) : d < P.
   obtain ⟨D, hD, -⟩ := h
   exact (List.getElem?_eq_some_iff.mp hD).1
 
-theorem holders_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P) (m : Usize) :
-    plan.measures.holders rp m ⦃ v => (v.val.map (·.val)).Pairwise (· < ·) ∧
-      ∀ d, d ∈ v.val.map (·.val) ↔ d ∈ P.holders m.val ⦄ := by
-  unfold plan.measures.holders plan.measures.holders_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => P.definitions.length - q.2.val)
-    (inv := fun q => q.2.val ≤ P.definitions.length ∧ (q.1.val.map (·.val)).Pairwise (· < ·) ∧
-      ∀ d, d ∈ q.1.val.map (·.val) ↔ d < q.2.val ∧ d ∈ P.holders m.val)
-  · rintro ⟨out, d⟩ ⟨hd, hs, hmem⟩
-    simp only at hd hs hmem
-    dsimp only
-    unfold plan.measures.holders_loop0.body
-    by_cases hlt : d.val < P.definitions.length
-    · have hl2 : d < alloc.vec.Vec.len rp.definitions := by
-        have := Lemma.Link.Tt_defs_len h; scalar_tac
-      simp only [hl2, ↓reduceIte]
-      step with mo_held_spec h m d hlt as ⟨held, hh⟩
-      have hlen : out.val.length ≤ d.val := by
-        have := nd_len (l := out.val) (n := d.val) ?_ ?_
-        · exact this
-        · exact hs.nodup
-        · intro x hx
-          have := (hmem x.val).mp (List.mem_map.mpr ⟨x, hx, rfl⟩)
-          exact this.1
-      by_cases hht : held = true
-      · simp only [hht, ↓reduceIte]
-        step as ⟨out', ho⟩
-        step as ⟨d', hd'⟩
-        refine ⟨by omega, ?_, ?_, by omega⟩
-        · rw [ho]
-          simp only [List.map_append, List.map_cons, List.map_nil]
-          rw [List.pairwise_append]
-          refine ⟨hs, by simp, ?_⟩
-          intro a ha b hb
-          simp only [List.mem_singleton] at hb
-          subst hb
-          exact ((hmem a).mp ha).1
-        · intro x
-          rw [ho, hd']
-          simp only [List.map_append, List.map_cons, List.map_nil, List.mem_append, List.mem_singleton]
-          constructor
-          · rintro (hx | rfl)
-            · have := (hmem x).mp hx; exact ⟨by omega, this.2⟩
-            · exact ⟨by omega, hh.mp hht⟩
-          · rintro ⟨hx1, hx2⟩
-            by_cases hxd : x = d.val
-            · exact Or.inr hxd
-            · exact Or.inl ((hmem x).mpr ⟨by omega, hx2⟩)
-      · simp only [hht, Bool.false_eq_true, ↓reduceIte, bind_ok]
-        step as ⟨d', hd'⟩
-        refine ⟨by omega, hs, ?_, by omega⟩
+open SC.DiscoveryWriter
+
+/-- After visiting the first d definitions, the list contains exactly
+their holders in declaration order. There is at most one entry per
+definition even when the measure occurs in several of its tables. -/
+theorem holders_loop {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (bound : P.definitions.length ≤ nodeLimit) (m : Usize)
+    (out : alloc.vec.Vec Usize) (d : Usize)
+    (hd : d.val ≤ P.definitions.length)
+    (hs : (out.val.map (·.val)).Pairwise (· < ·))
+    (hmem : ∀ x, x ∈ out.val.map (·.val) ↔ x < d.val ∧ x ∈ P.holders m.val) :
+    ∃ v, LocalRead (fun inst state => plan.measures.holders_loop0 inst state rp m out d) v ∧
+      (v.val.map (·.val)).Pairwise (· < ·) ∧ v.val.length ≤ P.definitions.length ∧
+      ∀ x, x ∈ v.val.map (·.val) ↔ x ∈ P.holders m.val := by
+  have hlen : out.val.length ≤ d.val := by
+    refine nd_len hs.nodup ?_
+    intro x hx
+    exact ((hmem x.val).mp (List.mem_map.mpr ⟨x,hx,rfl⟩)).1
+  by_cases hlt : d.val < P.definitions.length
+  · have more : d < rp.definitions.len := by
+      have := Lemma.Link.Tt_defs_len h; scalar_tac
+    obtain ⟨held,scan,hh⟩ := spec_imp_exists (mo_held_spec h m d hlt)
+    obtain ⟨j,inc,eq⟩ := spec_imp_exists (Usize.add_spec (x := d) (y := 1#usize)
+      (by have := nodeLimit_room.1; scalar_tac))
+    have step : j.val = d.val + 1 := by rw [eq]; simp
+    cases held with
+    | true =>
+      obtain ⟨next,push,contents⟩ := Checks.word out d (by omega)
+      have order : (next.val.map (·.val)).Pairwise (· < ·) := by
+        rw [contents,List.map_append,List.pairwise_append]
+        refine ⟨hs,by simp,?_⟩
+        intro a ha b hb
+        simp at hb
+        subst b
+        exact ((hmem a).mp ha).1
+      have members : ∀ x, x ∈ next.val.map (·.val) ↔ x < j.val ∧ x ∈ P.holders m.val := by
         intro x
-        rw [hd']
-        have hnh : d.val ∉ P.holders m.val := fun hx => hht (hh.mpr hx)
-        constructor
-        · intro hx; have := (hmem x).mp hx; exact ⟨by omega, this.2⟩
-        · rintro ⟨hx1, hx2⟩
-          have : x ≠ d.val := fun hxd => hnh (hxd ▸ hx2)
-          exact (hmem x).mpr ⟨by omega, hx2⟩
-    · have hl2 : ¬ d < alloc.vec.Vec.len rp.definitions := by
-        have := Lemma.Link.Tt_defs_len h; scalar_tac
-      simp only [hl2, ↓reduceIte, spec_ok]
-      refine ⟨hs, ?_⟩
-      intro x
-      rw [hmem x]
-      constructor
-      · intro hx; exact hx.2
-      · intro hx; exact ⟨by have := mo_holders_lt hx; omega, hx⟩
-  · refine ⟨by simp, by simp [alloc.vec.Vec.new], ?_⟩
-    intro x; simp [alloc.vec.Vec.new]
+        simp only [contents,List.map_append,List.map_cons,List.map_nil,List.mem_append,
+          List.mem_singleton,hmem,step]
+        have current := hh.mp rfl
+        by_cases same : x = d.val
+        · subst x; simp [current]
+        · constructor
+          · rintro (hx|hx)
+            · exact ⟨by omega,hx.2⟩
+            · exact absurd hx same
+          · exact fun hx => Or.inl ⟨by omega,hx.2⟩
+      obtain ⟨v,tail,post⟩ := holders_loop h bound m next j (by omega) order members
+      refine ⟨v,push.thenCall tail ?_ ?_,post⟩
+      · intro M inst state mid call
+        unfold plan.measures.holders_loop0
+        rw [loop.eq_def]
+        simp only [plan.measures.holders_loop0.body,more,ite_true,scan,bind_ok,call,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,inc]
+      · intro M inst state reason mid call
+        unfold plan.measures.holders_loop0
+        rw [loop.eq_def]
+        simp [plan.measures.holders_loop0.body,more,scan,call,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | false =>
+      have members : ∀ x, x ∈ out.val.map (·.val) ↔ x < j.val ∧ x ∈ P.holders m.val := by
+        intro x
+        rw [hmem,step]
+        by_cases same : x = d.val
+        · subst x; simp [← hh]
+        · exact and_congr_left (fun _ => by omega)
+      have tail := holders_loop h bound m out j (by omega) hs members
+      have eqRun : (fun {M : Type} (inst : plan.reports.ReportBuffer M) (state : M) =>
+          plan.measures.holders_loop0 inst state rp m out d) =
+          (fun {M : Type} (inst : plan.reports.ReportBuffer M) (state : M) =>
+          plan.measures.holders_loop0 inst state rp m out j) := by
+        funext M inst state
+        unfold plan.measures.holders_loop0
+        rw [loop.eq_def]
+        simp [plan.measures.holders_loop0.body,more,scan,inc]
+      exact eqRun.symm ▸ tail
+  · have last : ¬ d < rp.definitions.len := by
+      have := Lemma.Link.Tt_defs_len h; scalar_tac
+    refine ⟨out,Checks.constant _ ?_,hs,by omega,?_⟩
+    · intro M inst state
+      unfold plan.measures.holders_loop0
+      rw [loop.eq_def]
+      simp [plan.measures.holders_loop0.body,last]
+    intro x
+    rw [hmem]
+    exact ⟨And.right,fun hx => ⟨by have := mo_holders_lt hx; omega,hx⟩⟩
+termination_by P.definitions.length - d.val
+
+theorem holders_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
+    (fit : P.Fits) (m : Usize) :
+    ∃ v, LocalRead (fun inst state => plan.measures.holders inst state rp m) v ∧
+      (v.val.map (·.val)).Pairwise (· < ·) ∧ v.val.length ≤ P.definitions.length ∧
+      ∀ x, x ∈ v.val.map (·.val) ↔ x ∈ P.holders m.val := by
+  have bound : P.definitions.length ≤ nodeLimit := by
+    have size := fit.1
+    unfold Program.size at size
+    exact le_min (Nat.le_of_lt fit.2.2.1.1) (by omega)
+  exact holders_loop h bound m (alloc.vec.Vec.new _) 0#usize (by simp) (by simp) (by simp)
 
 end Lemma.Link.Meas

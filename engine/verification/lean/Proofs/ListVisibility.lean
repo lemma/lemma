@@ -18,23 +18,24 @@ theorem visible_missing_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
     (env : ListCheck ctx P A) (edges : alloc.vec.Vec (alloc.vec.Vec (eval.heap.Seg × Usize)))
     (sites : alloc.vec.Vec Bool) (len : sites.val.length = edges.val.length)
     (valid : ∀ i v, edges.val[i]? = some v → ∀ x ∈ v.val, EdgeOk P A i x) :
-    plan.input_lists.check_sites_loop ctx.program.exprs ctx.program.definitions ctx.program.measures
-      ctx.program.root ctx.annotations ctx.tables ctx.request edges sites 0#usize ⦃ r => match r with
+    plan.input_lists.check_parents ctx (alloc.vec.Vec.deref edges)
+      (alloc.vec.Vec.deref sites) ⦃ r => match r with
         | none => ∀ d l, ¬VisibleMissing P A edges sites d l
         | some (d,l) => VisibleMissing P A edges sites d.val l.val ⦄ := by
-  unfold plan.input_lists.check_sites_loop
+  unfold plan.input_lists.check_parents plan.input_lists.check_parents_loop
   apply loop.spec_decr_nat
     (measure := fun i : Usize => edges.val.length - i.val)
     (inv := fun i => i.val ≤ edges.val.length ∧ ∀ k < i.val, ∀ v, edges.val[k]? = some v →
       sites.val[k]? = some true → ∀ d l, ¬MissingOn P A k v.val d l)
   · rintro i ⟨le,prior⟩
-    unfold plan.input_lists.check_sites_loop.body
+    unfold plan.input_lists.check_parents_loop.body
     by_cases hi : i.val < edges.val.length
-    · have lt : i < alloc.vec.Vec.len edges := by simpa [alloc.vec.Vec.len,UScalar.lt_equiv] using hi
+    · have lt : i < Slice.len (alloc.vec.Vec.deref edges) := by simpa [Slice.len,deref_val,UScalar.lt_equiv] using hi
       have hv := List.getElem?_eq_getElem hi
       have hs := List.getElem?_eq_getElem (by omega : i.val < sites.val.length)
       generalize sites.val[i.val] = marked at hs
-      simp only [lt,↓reduceIte,vec_at i hs,bind_ok]
+      have read := slice_at (s := alloc.vec.Vec.deref sites) i (by rw [deref_val]; exact hs)
+      simp only [lt,↓reduceIte,read,bind_ok]
       have next (clear : marked = true → ∀ d l, ¬MissingOn P A i.val edges.val[i.val].val d l) :
           ∀ k < i.val + 1, ∀ v, edges.val[k]? = some v → sites.val[k]? = some true →
             ∀ d l, ¬MissingOn P A k v.val d l := by
@@ -53,7 +54,8 @@ theorem visible_missing_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
         rw [hj]
         exact next (by simp)
       | true =>
-        simp only [↓reduceIte,vec_at i hv,bind_ok]
+        have row := slice_at (s := alloc.vec.Vec.deref edges) i (by rw [deref_val]; exact hv)
+        simp only [↓reduceIte,row,bind_ok]
         refine spec_bind (check_edges_spec env i (alloc.vec.Vec.deref edges.val[i.val]) ?_) ?_
         · rw [deref_val]
           exact valid _ _ hv
@@ -69,8 +71,8 @@ theorem visible_missing_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
           obtain ⟨d,l⟩ := pair
           simp only [spec_ok]
           exact ⟨i.val,_,hv,hs,post⟩
-    · have stop : ¬ i < alloc.vec.Vec.len edges := by
-        simpa [alloc.vec.Vec.len,UScalar.lt_equiv] using hi
+    · have stop : ¬ i < Slice.len (alloc.vec.Vec.deref edges) := by
+        simpa [Slice.len,deref_val,UScalar.lt_equiv] using hi
       simp only [stop,↓reduceIte,spec_ok]
       rintro d l ⟨k,v,hv,hs,missing⟩
       have := (List.getElem?_eq_some_iff.mp hv).1

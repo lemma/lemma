@@ -1,9 +1,12 @@
 module
+public import Proofs.Reasons.InferenceCalls
 public import Proofs.Reasons.ScopeLeaf
 public import Proofs.Plan.OccParts
 public import Proofs.CommonRust
+public import Proofs.Plan.TypesSame
+public import Specification.Ir.ReportStorage
 
-/-! `same_path`, `same_reason`, `present` and `add` of `engine/src/core/plan/scope_reasons.rs`: a reason is
+/-! `same_reason`, `present` and `add` of `engine/src/core/plan/scope_reasons.rs`: a reason is
 reported once, unless the reports of the spot that were made before have it. -/
 
 @[expose] public section
@@ -40,41 +43,9 @@ theorem forall₂_natRep_map {p : List Usize} {ns : List Nat} (h : List.Forall�
   | nil => rfl
   | cons hr _ ih => simp [hr.1, ih]
 
-theorem same_path_loop_spec (p q : Slice Usize) (hl : p.val.length = q.val.length) (i0 : Usize)
-    (hi : i0.val ≤ p.val.length) :
-    plan.scope_reasons.same_path_loop p q i0 ⦃ r =>
-      r = true ↔ ∀ j, i0.val ≤ j → j < p.val.length → p.val[j]? = q.val[j]? ⦄ := by
-  unfold plan.scope_reasons.same_path_loop
-  refine scopeA_all_loop (n := p.val.length)
-    (body := fun i1 => plan.scope_reasons.same_path_loop.body p q i1)
-    (P := fun j => p.val[j]? = q.val[j]?) ?_ ?_ i0 hi
-  · intro j hj
-    unfold plan.scope_reasons.same_path_loop.body
-    have hj' : j < Slice.len p := (slice_len_lt p j).mpr hj
-    simp only [hj', ↓reduceIte]
-    have hjq : j.val < q.val.length := by omega
-    obtain ⟨a, ha⟩ : ∃ a, p.val[j.val]? = some a := ⟨p.val[j.val], List.getElem?_eq_getElem hj⟩
-    obtain ⟨b, hb⟩ : ∃ b, q.val[j.val]? = some b := ⟨q.val[j.val], List.getElem?_eq_getElem hjq⟩
-    rw [slice_at j ha, slice_at j hb]
-    simp only [bind_ok]
-    by_cases hab : a = b
-    · subst hab
-      simp only [bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-      step as ⟨i4, hi4⟩
-      refine ⟨hi4, by rw [ha, hb]⟩
-    · have : (a != b) = true := by simpa using hab
-      simp only [this, ↓reduceIte, spec_ok]
-      refine ⟨trivial, fun h => hab ?_⟩
-      rw [ha, hb] at h
-      exact Option.some.inj h
-  · intro j hj
-    unfold plan.scope_reasons.same_path_loop.body
-    have : ¬ j < Slice.len p := fun h => by have := (slice_len_lt p j).mp h; omega
-    simp only [this, ↓reduceIte]
-
 theorem same_path_spec (p q : Slice Usize) (ns ms : List Nat)
     (hp : List.Forall₂ NatRep p.val ns) (hq : List.Forall₂ NatRep q.val ms) :
-    plan.scope_reasons.same_path p q ⦃ r => r = true ↔ ns = ms ⦄ := by
+    ir.syntax.same_ids p q ⦃ r => r = true ↔ ns = ms ⦄ := by
   have hns := forall₂_natRep_map hp
   have hms := forall₂_natRep_map hq
   have hiff : ns = ms ↔ p.val = q.val := by
@@ -82,43 +53,17 @@ theorem same_path_spec (p q : Slice Usize) (ns ms : List Nat)
     constructor
     · exact Lemma.Link.rr_ids_inj
     · intro h; rw [h]
-  unfold plan.scope_reasons.same_path
-  by_cases hlen : p.val.length = q.val.length
-  · have : ¬ (Slice.len p != Slice.len q) = true := by
-      have h1 : (Slice.len p).val = (Slice.len q).val := by
-        show p.val.length = q.val.length
-        exact hlen
-      simp [UScalar.eq_of_val_eq h1]
-    simp only [this]
-    refine spec_mono (same_path_loop_spec p q hlen 0#usize (by simp)) ?_
-    intro r hr
-    rw [hr, hiff]
-    constructor
-    · intro h
-      exact List.ext_getElem? (fun j => by
-        by_cases hj : j < p.val.length
-        · exact h j (by simp) hj
-        · rw [List.getElem?_eq_none (by omega), List.getElem?_eq_none (by omega)])
-    · intro h j _ _
-      rw [h]
-  · have : (Slice.len p != Slice.len q) = true := by
-      rw [bne_iff_ne]
-      intro h
-      exact hlen (congrArg (fun u : Usize => u.val) h)
-    simp only [this, ↓reduceIte, spec_ok]
-    constructor
-    · intro h; exact absurd h (by simp)
-    · intro h
-      rw [hiff] at h
-      exact absurd (congrArg List.length h) hlen
+  exact spec_mono (Tt_same_ids p q) fun _ h => h.trans hiff.symm
 
-
-theorem same_reason_spec (a b : plan.reports.Reason) (x y : Reason) (ha : ReasonRep a x)
+theorem same_reason_spec (a : plan.reports.Reason) (fault : plan.scope_reasons.Fault)
+    (path : alloc.vec.Vec Usize) (b : plan.reports.Reason)
+    (tag : plan.scope_reasons.at_path fault path = ok b) (x y : Reason) (ha : ReasonRep a x)
     (hb : ReasonRep b y) (hx : IsPathReason x) :
-    plan.scope_reasons.same_reason a b ⦃ r => r = true ↔ x = y ⦄ := by
+    plan.scope_reasons.same_reason a fault (alloc.vec.Vec.deref path) ⦃ r => r = true ↔ x = y ⦄ := by
   cases x <;> simp only [IsPathReason] at hx <;>
     (cases a <;> simp only [ReasonRep] at ha) <;>
-    (unfold plan.scope_reasons.same_reason; cases b) <;>
+    (unfold plan.scope_reasons.same_reason; cases fault <;>
+      simp only [plan.scope_reasons.at_path,ok.injEq] at tag <;> subst b) <;>
     first
     | (simp only [spec_ok]
        exact ⟨fun h => absurd h (by simp), fun h => by subst h; simp [ReasonRep] at hb⟩)
@@ -163,15 +108,17 @@ theorem any_loop_from {n : Nat}
         exact absurd hj3 (h3 j hj1 (by omega))
   · exact ⟨le_rfl, hi, fun j h1 h2 => absurd h2 (by omega)⟩
 
-theorem present_spec (out : Slice plan.reports.Report) (reason : plan.reports.Reason) (y : Reason)
+theorem present_spec (out : Slice plan.reports.Report) (fault : plan.scope_reasons.Fault)
+    (path : alloc.vec.Vec Usize) (reason : plan.reports.Reason)
+    (tag : plan.scope_reasons.at_path fault path = ok reason) (y : Reason)
     (hy : ReasonRep reason y) (start : Usize) (hstart : start.val ≤ out.val.length)
     (hall : ∀ j, start.val ≤ j → ∀ r, out.val[j]? = some r →
       ∃ x, IsPathReason x ∧ ReasonRep r.reason x) (hpy : IsPathReason y) :
-    plan.scope_reasons.present out start reason ⦃ r =>
+    plan.scope_reasons.present out start fault (alloc.vec.Vec.deref path) ⦃ r =>
       r = true ↔ ∃ j, start.val ≤ j ∧ ∃ r', out.val[j]? = some r' ∧ ReasonRep r'.reason y ⦄ := by
   unfold plan.scope_reasons.present plan.scope_reasons.present_loop
   refine spec_mono (any_loop_from (n := out.val.length)
-    (body := fun i1 => plan.scope_reasons.present_loop.body out reason i1)
+    (body := fun i1 => plan.scope_reasons.present_loop.body out fault (alloc.vec.Vec.deref path) i1)
     (P := fun j => ∃ r', out.val[j]? = some r' ∧ ReasonRep r'.reason y) start ?_ ?_ hstart) ?_
   · intro j hjs hj
     unfold plan.scope_reasons.present_loop.body
@@ -181,7 +128,7 @@ theorem present_spec (out : Slice plan.reports.Report) (reason : plan.reports.Re
     rw [slice_at j hr]
     simp only [bind_ok]
     obtain ⟨x, hxp, hrx⟩ := hall j.val hjs r hr
-    step with same_reason_spec r.reason reason x y hrx hy hxp as ⟨b, hb⟩
+    step with same_reason_spec r.reason fault path reason tag x y hrx hy hxp as ⟨b, hb⟩
     cases hbb : b
     · simp only [Bool.false_eq_true, ↓reduceIte]
       step as ⟨i2, hi2⟩
@@ -213,19 +160,49 @@ theorem ScAre.congr {sp : plan.reports.Spot} {new : List plan.reports.Report} {Q
   obtain ⟨a, b, c, d, hd, hrep⟩ := h1 r hr
   exact ⟨a, b, c, d, (hQ d).mp hd, hrep⟩
 
+/-- A false predicate and an existing report both bypass the path copy.
+Only the insertion branch owns a path. -/
+theorem diagnostic_add (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.Spot)
+    (start : Usize) (holds repeated : Bool) (fault : plan.scope_reasons.Fault)
+    (path : alloc.vec.Vec Usize) (reason : plan.reports.Reason)
+    (tag : plan.scope_reasons.at_path fault path = ok reason)
+    (seen : holds = true → plan.scope_reasons.present (alloc.vec.Vec.deref out) start fault
+      (alloc.vec.Vec.deref path) = ok repeated) :
+    plan.scope_reasons.add directReports ((),out) (spot,start) holds fault (alloc.vec.Vec.deref path) =
+      (match Execution.diagnosticPath holds repeated path.val with
+      | none => ok (.Ok out,())
+      | some _ => do
+          let written ← out.push ⟨spot,.Scope,reason,false⟩
+          ok (.Ok written,())) := by
+  unfold plan.scope_reasons.add Execution.diagnosticPath
+  cases holds
+  · rfl
+  have observed := seen rfl
+  cases repeated
+  · obtain ⟨v,copy,contents⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref path))
+    have same : v = path := by
+      apply alloc.vec.Vec.ext
+      rw [contents,Lemma.Proofs.deref_val]
+    subst v
+    simp [observed,bind_ok,copy,tag,
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.path,
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+      core.result.Result.Insts.CoreOpsTry.branch,uncurry]
+  · simp [observed,bind_ok]
+
 theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.Spot)
-    (start : Usize) (holds : Bool) (reason : plan.reports.Reason) (y : Reason)
+    (start : Usize) (holds : Bool) (fault : plan.scope_reasons.Fault)
+    (path : alloc.vec.Vec Usize) (reason : plan.reports.Reason)
+    (tag : plan.scope_reasons.at_path fault path = ok reason) (y : Reason)
     (hy : ReasonRep reason y) (hpy : IsPathReason y) (out0 new0 : List plan.reports.Report)
     (hout : out.val = out0 ++ new0) (hs : start.val = out0.length) (Q0 : Reason → Prop)
     (hnew0 : ScAre spot new0 Q0)
     (hroom : holds = true → (¬ ∃ r ∈ new0, ReasonRep r.reason y) → out.val.length < Usize.max) :
-    plan.scope_reasons.add out (spot, start) holds reason ⦃ out' =>
-      ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 1 ∧
+    plan.scope_reasons.add directReports ((),out) (spot, start) holds fault (alloc.vec.Vec.deref path) ⦃ r =>
+      ∃ out', r = (.Ok out',()) ∧ ∃ new, out'.val = out0 ++ new ∧ new.length ≤ new0.length + 1 ∧
         ScAre spot new (fun c => Q0 c ∨ (holds = true ∧ c = y)) ⦄ := by
-  unfold plan.scope_reasons.add
   by_cases hh : holds = true
-  · simp only [hh, ↓reduceIte]
-    have hle : start.val ≤ (alloc.vec.Vec.deref out).val.length := by
+  · have hle : start.val ≤ (alloc.vec.Vec.deref out).val.length := by
       rw [Lemma.Proofs.deref_val, hout, hs]; simp
     have hall : ∀ j, start.val ≤ j → ∀ r, (alloc.vec.Vec.deref out).val[j]? = some r →
         ∃ x, IsPathReason x ∧ ReasonRep r.reason x := by
@@ -234,7 +211,9 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
       rw [List.getElem?_append_right (by omega)] at hr
       obtain ⟨-, -, -, c, hc, hrep⟩ := hnew0.2.1 r (List.mem_of_getElem? hr)
       exact ⟨c, hnew0.1 c hc, hrep⟩
-    step with present_spec (alloc.vec.Vec.deref out) reason y hy start hle hall hpy as ⟨b, hb⟩
+    obtain ⟨b,call,hb⟩ := Lemma.Proofs.spec_imp_exists
+      (present_spec (alloc.vec.Vec.deref out) fault path reason tag y hy start hle hall hpy)
+    rw [diagnostic_add out spot start holds b fault path reason tag (fun _ => call)]
     have hb' : b = true ↔ ∃ r ∈ new0, ReasonRep r.reason y := by
       rw [hb]
       constructor
@@ -249,11 +228,11 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
         rw [List.getElem?_append_right (by omega)]
         simpa using hi
     cases hbb : b
-    · simp only [Bool.false_eq_true, ↓reduceIte]
+    · simp only [Execution.diagnosticPath,hh,Bool.not_false,Bool.and_self,↓reduceIte]
       have hnot : ¬ ∃ r ∈ new0, ReasonRep r.reason y := fun h => by simpa [hbb] using hb'.mpr h
       have hl := hroom hh hnot
       step with alloc.vec.Vec.push_spec out ({ spot := spot, rejection := plan.reports.Rejection.Scope, reason := reason, secondary := false } : plan.reports.Report) hl as ⟨out', hout'⟩
-      refine ⟨new0 ++ [({ spot := spot, rejection := plan.reports.Rejection.Scope, reason := reason, secondary := false } : plan.reports.Report)], by rw [hout', hout]; simp, by simp, ?_, ?_, ?_, ?_⟩
+      refine ⟨out',rfl,new0 ++ [({ spot := spot, rejection := plan.reports.Rejection.Scope, reason := reason, secondary := false } : plan.reports.Report)], by rw [hout', hout]; simp, by simp, ?_, ?_, ?_, ?_⟩
       · intro c hc
         rcases hc with hc | ⟨-, rfl⟩
         · exact hnew0.1 c hc
@@ -276,10 +255,9 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
         have := ReasonRep.unique hy hrc'
         subst this
         exact hnot ⟨r, hr, hrc⟩
-    · simp only [↓reduceIte]
-      simp only [spec_ok]
+    · simp only [Execution.diagnosticPath,hh,Bool.not_true,Bool.and_false,Bool.false_eq_true,↓reduceIte,spec_ok]
       have hex := hb'.mp (by rw [hbb])
-      refine ⟨new0, hout, by omega, ?_⟩
+      refine ⟨out,rfl,new0, hout, by omega, ?_⟩
       obtain ⟨r0, hr0, hrep0⟩ := hex
       refine ⟨?_, ?_, ?_, hnew0.2.2.2⟩
       · intro c hc
@@ -295,8 +273,8 @@ theorem add_spec (out : alloc.vec.Vec plan.reports.Report) (spot : plan.reports.
         · exact ⟨r0, hr0, hrep0⟩
   · have : holds = false := by simpa using hh
     subst this
-    show (if false = true then _ else ok out) ⦃ _ ⦄
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    exact ⟨new0, hout, by omega, hnew0.congr (fun c => by simp)⟩
+    rw [diagnostic_add out spot start false false fault path reason tag (by simp)]
+    simp only [Execution.diagnosticPath,Bool.false_and,Bool.false_eq_true,↓reduceIte,spec_ok]
+    exact ⟨out,rfl,new0, hout, by omega, hnew0.congr (fun c => by simp)⟩
 
 end Lemma.Link.SC

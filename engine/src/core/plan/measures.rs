@@ -2,12 +2,17 @@
 //! `Typing.lean`, `Rules.lean`): `Program.dim`, `Program.MeasureOk`, `Program.Linked`,
 //! `Program.ShapeOk`, and the lookups of members, sizes and keys.
 
+use crate::eval::storage::Stop;
+use crate::eval::table::KeyTable;
 use crate::ir::program::{same_rational, Definition, MeasureDecl, Node, Program};
-use crate::ir::syntax::{KeyPart, Ty};
+use crate::ir::syntax::{Elem, KeyPart, Ty};
 use crate::math::naturals::{self, Natural};
 use crate::math::orders::Order;
 use crate::math::rationals;
-use crate::plan::types::{clone_ty, contains, fits_i64, is_range, key_part_of, single};
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::reports::{MeasureBuffer, ReportBuffer};
+use crate::plan::types::{contains, fits_i64, try_key_part_of};
 
 /// `Definition.member`: the index of the first member with a label.
 pub fn find_member(def: &Definition, label: usize) -> Option<usize> {
@@ -34,12 +39,30 @@ pub fn member_ty(program: &Program, d: usize, label: usize) -> Option<&Ty> {
     }
 }
 
-/// `Program.memberTy`, as a copy.
-pub fn member_ty_copy(program: &Program, d: usize, label: usize) -> Option<Ty> {
+/// First declaration at a valid definition, with or without the planner's index.
+pub(super) fn declaration(
+    index: Option<&KeyTable>,
+    program: &Program,
+    d: usize,
+    label: usize,
+) -> Option<usize> {
+    match index {
+        Some(table) => table.get((d, label, 0)),
+        None => find_member(&program.definitions[d], label),
+    }
+}
+
+/// The first declared type, borrowed so checks can reject it without a copy.
+pub(super) fn indexed_member_ty<'a>(
+    index: Option<&KeyTable>,
+    program: &'a Program,
+    d: usize,
+    label: usize,
+) -> Option<&'a Ty> {
     let mut out = None;
     if d < program.definitions.len() {
-        if let Some(i) = find_member(&program.definitions[d], label) {
-            out = Some(clone_ty(&program.definitions[d].members[i].ty));
+        if let Some(i) = declaration(index, program, d, label) {
+            out = Some(&program.definitions[d].members[i].ty);
         }
     }
     out
@@ -101,35 +124,40 @@ fn same_number(program: &Program, x: usize, y: usize) -> bool {
     }
 }
 
-/// The part of a key that the member with a label is, if it is one.
-fn key_part_of_label(def: &Definition, label: usize) -> Option<KeyPart> {
-    let mut out = None;
+/// Select the first member for the label before constructing its key part.
+fn key_part_of_label<M: TableBuffer<(usize, i64)>>(
+    def: &Definition,
+    label: usize,
+    host: &mut M,
+) -> Result<Option<KeyPart>, Stop> {
     if let Some(m) = find_member(def, label) {
         if let Ty::Elem(e) = &def.members[m].ty {
-            out = key_part_of(e);
+            return try_key_part_of(e, host);
         }
     }
-    out
+    Ok(None)
 }
 
-/// `Definition.keyParts`: the parts of the key of a definition, each the type of a member that is
-/// a part of a key.
-pub fn key_parts(def: &Definition) -> Option<Vec<KeyPart>> {
-    let mut parts = Vec::new();
-    let mut ok = true;
+/// `Definition.keyParts`: construct the parts in declaration order.
+pub(super) fn key_parts<M: TableBuffer<KeyPart> + TableBuffer<(usize, i64)>>(
+    def: &Definition,
+    host: &mut M,
+) -> Result<Option<Vec<KeyPart>>, Stop> {
+    let mut parts = host.fresh(def.key.len())?;
     let mut i = 0;
-    while ok && i < def.key.len() {
-        match key_part_of_label(def, def.key[i]) {
-            Some(p) => parts.push(p),
-            None => ok = false,
+    let mut valid = true;
+    while valid && i < def.key.len() {
+        match key_part_of_label(def, def.key[i], host)? {
+            Some(part) => parts.push(part),
+            None => valid = false,
         }
         i += 1;
     }
-    let mut out = None;
-    if ok {
-        out = Some(parts);
+    if valid {
+        Ok(Some(parts))
+    } else {
+        Ok(None)
     }
-    out
 }
 
 /// A whole number of any size, with its sign: the exponents of a dimension while it is computed,
@@ -142,10 +170,17 @@ pub struct Wide {
 
 /// A machine integer as a `Wide`.
 pub fn wide_of(x: i64) -> Wide {
-    Wide {
-        negative: x < 0,
-        magnitude: naturals::from_u64(rationals::magnitude(x)),
+    match try_wide_of(&mut Direct, x) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: a machine integer fits in two limbs"),
     }
+}
+
+fn try_wide_of<M: MeasureBuffer>(host: &mut M, x: i64) -> Result<Wide, Stop> {
+    Ok(Wide {
+        negative: x < 0,
+        magnitude: naturals::try_from_u64(host, rationals::magnitude(x))?,
+    })
 }
 
 /// Whether a `Wide` is zero.
@@ -154,37 +189,37 @@ pub fn wide_is_zero(a: &Wide) -> bool {
 }
 
 /// The sum of two `Wide`.
-pub fn wide_add(a: &Wide, b: &Wide) -> Wide {
+fn wide_add<M: MeasureBuffer>(host: &mut M, a: &Wide, b: &Wide) -> Result<Wide, Stop> {
     if a.negative == b.negative {
-        Wide {
+        Ok(Wide {
             negative: a.negative,
-            magnitude: naturals::add(&a.magnitude, &b.magnitude),
-        }
+            magnitude: naturals::try_add(host, &a.magnitude, &b.magnitude)?,
+        })
     } else {
         match naturals::compare(&a.magnitude, &b.magnitude) {
-            Order::Equal => Wide {
+            Order::Equal => Ok(Wide {
                 negative: false,
                 magnitude: naturals::zero(),
-            },
-            Order::Greater => Wide {
+            }),
+            Order::Greater => Ok(Wide {
                 negative: a.negative,
-                magnitude: naturals::subtract(&a.magnitude, &b.magnitude),
-            },
-            Order::Less => Wide {
+                magnitude: naturals::try_subtract(host, &a.magnitude, &b.magnitude)?,
+            }),
+            Order::Less => Ok(Wide {
                 negative: b.negative,
-                magnitude: naturals::subtract(&b.magnitude, &a.magnitude),
-            },
+                magnitude: naturals::try_subtract(host, &b.magnitude, &a.magnitude)?,
+            }),
         }
     }
 }
 
 /// The product of two `Wide`.
-pub fn wide_mul(a: &Wide, b: &Wide) -> Wide {
-    let magnitude = naturals::multiply(&a.magnitude, &b.magnitude);
-    Wide {
+fn wide_mul<M: MeasureBuffer>(host: &mut M, a: &Wide, b: &Wide) -> Result<Wide, Stop> {
+    let magnitude = naturals::try_multiply(host, &a.magnitude, &b.magnitude)?;
+    Ok(Wide {
         negative: a.negative != b.negative && !naturals::is_zero(&magnitude),
         magnitude,
-    }
+    })
 }
 
 /// Two `Wide` are equal.
@@ -212,6 +247,18 @@ pub type WideDim = Vec<(usize, Wide)>;
 
 /// `d + k • e` for dimensions.
 pub fn wide_dim_axpy(d: &[(usize, Wide)], k: &Wide, e: &[(usize, Wide)]) -> WideDim {
+    match try_wide_dim_axpy(&mut Direct, d, k, e) {
+        Ok(result) => result,
+        Err(_) => panic!("BUG: direct dimension arithmetic requires representable limb counts"),
+    }
+}
+
+fn try_wide_dim_axpy<M: MeasureBuffer>(
+    host: &mut M,
+    d: &[(usize, Wide)],
+    k: &Wide,
+    e: &[(usize, Wide)],
+) -> Result<WideDim, Stop> {
     let mut out: WideDim = Vec::new();
     let mut i = 0;
     let mut j = 0;
@@ -224,18 +271,19 @@ pub fn wide_dim_axpy(d: &[(usize, Wide)], k: &Wide, e: &[(usize, Wide)]) -> Wide
             magnitude: naturals::zero(),
         };
         if from_d {
-            sum = wide_add(&sum, &d[i].1);
+            sum = wide_add(host, &sum, &d[i].1)?;
             i += 1;
         }
         if from_e {
-            sum = wide_add(&sum, &wide_mul(k, &e[j].1));
+            let product = wide_mul(host, k, &e[j].1)?;
+            sum = wide_add(host, &sum, &product)?;
             j += 1;
         }
         if !wide_is_zero(&sum) {
-            out.push((measure, sum));
+            out = host.term(out, (measure, sum))?;
         }
     }
-    out
+    Ok(out)
 }
 
 /// Two dimensions with exponents of any size are equal.
@@ -281,23 +329,33 @@ pub(super) fn is_own(program: &Program, m: usize) -> bool {
     m < program.measures.len() && matches!(program.measures[m], MeasureDecl::Own)
 }
 
-/// The measures a measure is declared from, directly or through others, and itself, in the order
-/// found; a measure that is not one of the program is not followed.
-fn reachable_measures(program: &Program, m: usize) -> Vec<usize> {
-    let mut seen = single(m);
+/// Visit each declared factor once, recording cycles through the starting
+/// measure. Diagnostics also need the dimension of a cyclic declaration.
+pub(super) fn reachable_measures<M: MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+    complete: bool,
+) -> Result<(Vec<usize>, bool), Stop> {
+    let mut seen = host.word(Vec::new(), m)?;
+    let mut cycle = false;
     let mut i = 0;
-    while i < seen.len() {
-        let mut j = 0;
-        while j < factor_count(program, seen[i]) {
+    let mut j = 0;
+    while i < seen.len() && (complete || !cycle) {
+        if j < factor_count(program, seen[i]) {
             let f = factor_measure(program, seen[i], j);
-            if f < program.measures.len() && !contains(&seen, f) {
-                seen.push(f);
+            if f == m {
+                cycle = true;
+            } else if f < program.measures.len() && !contains(&seen, f) {
+                seen = host.word(seen, f)?;
             }
             j += 1;
+        } else {
+            i += 1;
+            j = 0;
         }
-        i += 1;
     }
-    seen
+    Ok((seen, cycle))
 }
 
 /// The position of a measure in a list of measures.
@@ -314,74 +372,139 @@ fn position(ids: &[usize], m: usize) -> Option<usize> {
 }
 
 /// The dimension of one measure with one more fuel than `cur` has for the measures `ids`.
-fn dim_of_step(program: &Program, ids: &[usize], cur: &[WideDim], i: usize) -> WideDim {
+fn dim_of_step<M: MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    ids: &[usize],
+    cur: &[WideDim],
+    i: usize,
+) -> Result<WideDim, Stop> {
     let mut d: WideDim = Vec::new();
     if is_own(program, ids[i]) {
-        d.push((ids[i], wide_of(1)));
+        let own = try_wide_of(host, 1)?;
+        d = host.term(d, (ids[i], own))?;
     } else {
         let mut j = 0;
         while j < factor_count(program, ids[i]) {
             if let Some(p) = position(ids, factor_measure(program, ids[i], j)) {
-                d = wide_dim_axpy(&d, &wide_of(factor_exponent(program, ids[i], j)), &cur[p]);
+                let factor = try_wide_of(host, factor_exponent(program, ids[i], j))?;
+                d = try_wide_dim_axpy(host, &d, &factor, &cur[p])?;
             }
             j += 1;
         }
     }
-    d
+    Ok(d)
 }
 
 /// One step of `Program.dimFuel`: the dimensions of the measures `ids` with one more fuel than
 /// `cur` has. A measure that is not in `ids` is not one of the program, and has dimension 0.
-fn dim_step(program: &Program, ids: &[usize], cur: &[WideDim]) -> Vec<WideDim> {
-    let mut next = Vec::new();
+fn dim_step<M: MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    ids: &[usize],
+    cur: &[WideDim],
+    mut next: Vec<WideDim>,
+) -> Result<Vec<WideDim>, Stop> {
     let mut i = 0;
     while i < ids.len() {
-        next.push(dim_of_step(program, ids, cur, i));
+        next[i] = dim_of_step(host, program, ids, cur, i)?;
         i += 1;
     }
-    next
+    Ok(next)
 }
 
 /// `Program.dim` with exponents of any size: `dimFuel` with the fuel of the number of measures.
 /// The fuel gives the same result as more once a step changes nothing, so the steps stop there.
 pub fn dim_wide(program: &Program, m: usize) -> WideDim {
-    let mut direct = Vec::new();
+    match try_dim_wide(&mut Direct, program, m) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+    }
+}
+
+fn try_dim_wide<M: TableBuffer<WideDim> + MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+) -> Result<WideDim, Stop> {
     if m >= program.measures.len() {
-        return direct;
+        return Ok(Vec::new());
     }
     if is_own(program, m) {
-        direct.push((m, wide_of(1)));
-        return direct;
+        let own = try_wide_of(host, 1)?;
+        return host.term(Vec::new(), (m, own));
     }
-    let ids = reachable_measures(program, m);
-    let mut cur: Vec<WideDim> = Vec::new();
+    let (ids, _) = reachable_measures(host, program, m, true)?;
+    dimension_from(host, program, m, ids)
+}
+
+fn empty_dimensions(mut rows: Vec<WideDim>, count: usize) -> Vec<WideDim> {
     let mut i = 0;
-    while i < ids.len() {
-        cur.push(Vec::new());
+    while i < count {
+        rows.push(Vec::new());
         i += 1;
     }
-    let mut fuel = 0;
-    let mut stable = false;
-    while !stable && fuel < program.measures.len() {
-        let next = dim_step(program, &ids, &cur);
-        stable = true;
-        let mut k = 0;
-        while stable && k < next.len() {
-            stable = wide_dim_same(&next[k], &cur[k]);
-            k += 1;
-        }
-        cur = next;
-        fuel += 1;
-    }
+    rows
+}
+
+/// Each round reads only the preceding round. Reuse the two tables until
+/// the dimensions stabilise or the program's measure count is reached.
+pub(super) fn dimension_from<M: TableBuffer<WideDim> + MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+    ids: Vec<usize>,
+) -> Result<WideDim, Stop> {
+    let cur = host.fresh(ids.len())?;
+    let spare = host.fresh(ids.len())?;
+    let mut result = dimension_rounds(host, program, &ids, cur, spare)?;
     match position(&ids, m) {
-        Some(p) => wide_dim_axpy(&[], &wide_of(1), &cur[p]),
+        Some(p) => {
+            let mut dimension = Vec::new();
+            core::mem::swap(&mut dimension, &mut result[p]);
+            Ok(dimension)
+        }
         None => panic!("BUG: a measure is reachable from itself"),
     }
 }
 
+fn dimensions_stable(cur: &[WideDim], next: &[WideDim]) -> bool {
+    let mut stable = true;
+    let mut k = 0;
+    while stable && k < next.len() {
+        stable = wide_dim_same(&next[k], &cur[k]);
+        k += 1;
+    }
+    stable
+}
+
+fn dimension_rounds<M: MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    ids: &[usize],
+    current: Vec<WideDim>,
+    scratch: Vec<WideDim>,
+) -> Result<Vec<WideDim>, Stop> {
+    let mut cur = empty_dimensions(current, ids.len());
+    let mut spare = empty_dimensions(scratch, ids.len());
+    let mut fuel = 0;
+    let mut stable = false;
+    while !stable && fuel < program.measures.len() {
+        let next = dim_step(host, program, ids, &cur, spare)?;
+        stable = dimensions_stable(&cur, &next);
+        spare = cur;
+        cur = next;
+        fuel += 1;
+    }
+    Ok(cur)
+}
+
 /// A dimension whose exponents are `i64`, when they are.
 pub fn narrow_dim(d: &[(usize, Wide)]) -> Option<Vec<(usize, i64)>> {
-    let mut out = Vec::new();
+    narrow_into(d, Vec::new())
+}
+
+fn narrow_into(d: &[(usize, Wide)], mut out: Vec<(usize, i64)>) -> Option<Vec<(usize, i64)>> {
     let mut ok = true;
     let mut i = 0;
     while ok && i < d.len() {
@@ -401,52 +524,67 @@ pub fn narrow_dim(d: &[(usize, Wide)]) -> Option<Vec<(usize, i64)>> {
 /// `Program.dim`, when its exponents are `i64`: otherwise some exponent is beyond 1,024 and no
 /// type of the Rust has the dimension.
 pub fn dim(program: &Program, m: usize) -> Option<Vec<(usize, i64)>> {
-    narrow_dim(&dim_wide(program, m))
+    match try_dim(&mut Direct, program, m) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+    }
+}
+
+pub(crate) fn try_dim<M: TableBuffer<WideDim> + MeasureBuffer + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+    let wide = try_dim_wide(host, program, m)?;
+    let result = host.fresh(wide.len())?;
+    Ok(narrow_into(&wide, result))
 }
 
 /// `Program.combDim` with exponents of any size: the sum of the dimensions of the measures, each
 /// to its exponent.
 pub fn comb_dim_wide(program: &Program, fs: &[(usize, i64)]) -> WideDim {
-    let mut acc: WideDim = Vec::new();
+    match try_comb_dim_wide(&mut Direct, program, fs) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+    }
+}
+
+fn try_comb_dim_wide<M: TableBuffer<WideDim> + MeasureBuffer>(
+    host: &mut M,
+    program: &Program,
+    fs: &[(usize, i64)],
+) -> Result<WideDim, Stop> {
+    let mut acc = Vec::new();
     let mut i = 0;
     while i < fs.len() {
-        acc = wide_dim_axpy(&acc, &wide_of(fs[i].1), &dim_wide(program, fs[i].0));
+        let factor = try_wide_of(host, fs[i].1)?;
+        let dimension = try_dim_wide(host, program, fs[i].0)?;
+        acc = try_wide_dim_axpy(host, &acc, &factor, &dimension)?;
         i += 1;
     }
-    acc
+    Ok(acc)
 }
 
 /// `Program.combDim`, when its exponents are `i64`.
 pub fn comb_dim(program: &Program, fs: &[(usize, i64)]) -> Option<Vec<(usize, i64)>> {
-    narrow_dim(&comb_dim_wide(program, fs))
+    match try_comb_dim(&mut Direct, program, fs) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+    }
 }
 
-/// `Relation.TransGen P.MadeOf i i`: a measure is declared from itself through others. A name that no
-/// measure of the program has is made of nothing, so the queue holds measures of the program only.
-pub(super) fn made_of_itself(program: &Program, i: usize) -> bool {
-    let mut seen: Vec<usize> = Vec::new();
-    let mut queue = single(i);
-    let mut q = 0;
-    let mut found = false;
-    while !found && q < queue.len() {
-        let mut j = 0;
-        while !found && j < factor_count(program, queue[q]) {
-            let f = factor_measure(program, queue[q], j);
-            if f == i {
-                found = true;
-            } else if f < program.measures.len() && !contains(&seen, f) {
-                seen.push(f);
-                queue.push(f);
-            }
-            j += 1;
-        }
-        q += 1;
-    }
-    found
+pub(super) fn try_comb_dim<M: TableBuffer<WideDim> + MeasureBuffer + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    program: &Program,
+    fs: &[(usize, i64)],
+) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+    let wide = try_comb_dim_wide(host, program, fs)?;
+    let result = host.fresh(wide.len())?;
+    Ok(narrow_into(&wide, result))
 }
 
 /// `P.holders m`: the definitions that hold a table of the measure.
-pub fn holders(program: &Program, m: usize) -> Vec<usize> {
+fn holders<M: ReportBuffer>(host: &mut M, program: &Program, m: usize) -> Result<Vec<usize>, Stop> {
     let mut out = Vec::new();
     let mut d = 0;
     while d < program.definitions.len() {
@@ -457,11 +595,11 @@ pub fn holders(program: &Program, m: usize) -> Vec<usize> {
             t += 1;
         }
         if held {
-            out.push(d);
+            out = host.word(out, d)?;
         }
         d += 1;
     }
-    out
+    Ok(out)
 }
 
 /// `Program.Shares m d e`: two definitions have a unit of one name and one constant size in their
@@ -512,27 +650,37 @@ fn has_constant_unit(program: &Program, m: usize) -> bool {
     found
 }
 
-/// `Program.Linked`: the tables of the measure are linked by units of one name and one constant
-/// size, and the measure has a unit of constant size.
-pub fn linked(program: &Program, m: usize) -> bool {
-    let hs = holders(program, m);
-    let mut connected = true;
-    if !hs.is_empty() {
-        let mut seen = single(hs[0]);
-        let mut q = 0;
-        while q < seen.len() {
-            let mut k = 0;
-            while k < hs.len() {
-                if !contains(&seen, hs[k]) && shares(program, m, seen[q], hs[k]) {
-                    seen.push(hs[k]);
-                }
-                k += 1;
+/// Each definition enters the search at most once. The caller reserves one
+/// slot per holder before the first insertion.
+fn connected(program: &Program, m: usize, hs: &[usize], mut seen: Vec<usize>) -> bool {
+    seen.push(hs[0]);
+    let mut q = 0;
+    while q < seen.len() {
+        let mut k = 0;
+        while k < hs.len() {
+            if !contains(&seen, hs[k]) && shares(program, m, seen[q], hs[k]) {
+                seen.push(hs[k]);
             }
-            q += 1;
+            k += 1;
         }
-        connected = seen.len() == hs.len();
+        q += 1;
     }
-    connected && (hs.is_empty() || has_constant_unit(program, m))
+    seen.len() == hs.len()
+}
+
+/// `Program.Linked`: all holders share a chain of constant units.
+pub(super) fn linked<M: ReportBuffer>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+) -> Result<bool, Stop> {
+    let hs = holders(host, program, m)?;
+    if hs.is_empty() {
+        Ok(true)
+    } else {
+        let seen = host.words(hs.len())?;
+        Ok(connected(program, m, &hs, seen) && has_constant_unit(program, m))
+    }
 }
 
 /// The factors of a derived measure are measures of the program with exponents other than zero.
@@ -562,8 +710,7 @@ pub fn wide_within(d: &[(usize, Wide)], bound: i64) -> bool {
 }
 
 /// The dimension of a measure is not empty and has exponents from -1,024 to 1,024.
-pub fn dimension_ok(program: &Program, i: usize) -> bool {
-    let d = dim_wide(program, i);
+fn dimension_ok(d: WideDim) -> bool {
     !d.is_empty() && wide_within(&d, 1024)
 }
 
@@ -572,27 +719,46 @@ pub fn dimension_ok(program: &Program, i: usize) -> bool {
 /// exponents from -1,024 to 1,024;
 /// the tables of one that has a dimension of its own are linked. A measure that is not one of
 /// the program has no premise.
-pub fn measure_ok(program: &Program, i: usize) -> bool {
+pub(super) fn try_measure_ok<M: ReportBuffer>(
+    host: &mut M,
+    program: &Program,
+    i: usize,
+) -> Result<bool, Stop> {
     if i >= program.measures.len() {
-        true
+        Ok(true)
     } else if is_own(program, i) {
-        linked(program, i)
+        linked(host, program, i)
+    } else if factors_ok(program, i) {
+        let (ids, cycle) = reachable_measures(host, program, i, false)?;
+        if cycle {
+            Ok(false)
+        } else {
+            let dimension = dimension_from(host, program, i, ids)?;
+            Ok(dimension_ok(dimension))
+        }
     } else {
-        factors_ok(program, i) && !made_of_itself(program, i) && dimension_ok(program, i)
+        Ok(false)
+    }
+}
+
+pub fn measure_ok(program: &Program, i: usize) -> bool {
+    match try_measure_ok(&mut Direct, program, i) {
+        Ok(valid) => valid,
+        Err(_) => panic!("BUG: direct measure validation cannot refuse storage"),
     }
 }
 
 /// `KeyOk` and the rest of `Program.ShapeOk` for the labels of the members, the measures of the
 /// tables and the names of the units: no label or name twice.
-pub(super) fn distinct_labels(def: &Definition) -> bool {
+pub(super) fn distinct_labels(
+    members: &crate::eval::table::KeyTable,
+    d: usize,
+    def: &Definition,
+) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < def.members.len() {
-        let mut j = i + 1;
-        while ok && j < def.members.len() {
-            ok = def.members[i].label != def.members[j].label;
-            j += 1;
-        }
+        ok = super::is_first_member(members, d, def.members[i].label, i);
         i += 1;
     }
     ok
@@ -630,54 +796,72 @@ fn table_ok(program: &Program, d: usize, t: usize) -> bool {
     ok
 }
 
-/// Of key parts only the last is a range.
-pub(super) fn only_last_range(ps: &[KeyPart]) -> bool {
-    let mut ok = true;
-    let mut k = 0;
-    while ok && k + 1 < ps.len() {
-        ok = !is_range(&ps[k]);
-        k += 1;
+/// Classify a key member without copying its dimension.
+fn key_range(members: &KeyTable, d: usize, def: &Definition, label: usize) -> Option<bool> {
+    match members.get((d, label, 0)) {
+        Some(slot) => match &def.members[slot].ty {
+            Ty::Elem(Elem::Range(_)) => Some(true),
+            Ty::Elem(Elem::Boolean | Elem::Text | Elem::Number | Elem::Measure(_)) => Some(false),
+            _ => None,
+        },
+        None => None,
     }
-    ok
 }
 
-/// `Program.KeyOk`: the key has no label twice, names members, and when it is not empty its parts
-/// are those of types of a key of which only the last is a range.
-fn key_ok(def: &Definition) -> bool {
+/// Check every part even after a misplaced range. An unusable part takes precedence.
+pub(super) fn key_shape(members: &KeyTable, d: usize, def: &Definition) -> Option<bool> {
+    let mut valid = true;
+    let mut i = 0;
+    while i < def.key.len() {
+        match key_range(members, d, def, def.key[i]) {
+            Some(true) => {
+                if i + 1 < def.key.len() {
+                    valid = false;
+                }
+            }
+            Some(false) => {}
+            None => return None,
+        }
+        i += 1;
+    }
+    Some(valid)
+}
+
+/// The key of the definition `d` has no label twice.
+pub(super) fn key_distinct(program: &Program, d: usize) -> bool {
+    let key = &program.definitions[d].key;
     let mut ok = true;
     let mut i = 0;
-    while ok && i < def.key.len() {
-        ok = find_member(def, def.key[i]).is_some();
+    while ok && i < key.len() {
         let mut j = i + 1;
-        while ok && j < def.key.len() {
-            ok = def.key[i] != def.key[j];
+        while ok && j < key.len() {
+            ok = key[i] != key[j];
             j += 1;
         }
         i += 1;
     }
-    if ok && !def.key.is_empty() {
-        ok = match key_parts(def) {
-            Some(ps) => only_last_range(&ps),
-            None => false,
-        };
-    }
     ok
+}
+
+/// The key names distinct members whose types form a valid key.
+fn key_ok(members: &KeyTable, program: &Program, d: usize) -> bool {
+    key_distinct(program, d) && matches!(key_shape(members, d, &program.definitions[d]), Some(true))
 }
 
 /// `Program.ShapeOk` of the definition `d`: distinct labels, tables of distinct measures that are
 /// well formed, and a well formed key. A definition that is not one of the program has no premise.
-pub fn shape_ok(program: &Program, d: usize) -> bool {
+pub fn shape_ok(members: &crate::eval::table::KeyTable, program: &Program, d: usize) -> bool {
     if d >= program.definitions.len() {
         return true;
     }
-    let mut ok =
-        distinct_labels(&program.definitions[d]) && distinct_tables(&program.definitions[d]);
+    let mut ok = distinct_labels(members, d, &program.definitions[d])
+        && distinct_tables(&program.definitions[d]);
     let mut t = 0;
     while ok && t < program.definitions[d].tables.len() {
         ok = table_ok(program, d, t);
         t += 1;
     }
-    ok && key_ok(&program.definitions[d])
+    ok && key_ok(members, program, d)
 }
 
 #[cfg(test)]

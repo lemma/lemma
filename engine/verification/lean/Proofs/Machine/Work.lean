@@ -88,6 +88,20 @@ theorem requestWork_le (c : Ctx) (E : List Entry) : c.requestWork ≤ machineWor
   unfold machineWork answerWork
   omega
 
+theorem WorkFor.mono {c : Ctx} {E : List Entry} {W W' : Nat} (h : WorkFor c E W) (le : W ≤ W') :
+    WorkFor c E W' :=
+  ⟨h.len.trans le, fun e he => (h.rows e he).trans le, fun e he => (h.reads e he).trans le⟩
+
+/-- The runtime can intern paths before it knows which keys a request
+uses. Only the cells beyond the initial allowance consume extra work. -/
+noncomputable def workFromCells (c : Ctx) (E : List Entry) (cells : Nat) : Nat :=
+  machineWork c E + (cells - (c.requestCost + c.requestPaths))
+
+theorem workFromCells_initial {c : Ctx} {heap : eval.heap.Heap} (E : List Entry)
+    (init : InitialHeap c heap) :
+    workFromCells c E heap.cells.val.length = machineWork c E := by
+  simp [workFromCells, Nat.sub_eq_zero_of_le init.1]
+
 theorem machineWork_for (c : Ctx) (E : List Entry) : WorkFor c E (machineWork c E) := by
   refine ⟨?_, ?_, ?_⟩
   · have h : 1 ≤ pushRate c E := by unfold pushRate; omega
@@ -109,6 +123,17 @@ theorem machineWork_budget (c : Ctx) (E : List Entry) {cells : Nat}
     cells + c.requestPaths + (ratesOf c E).entry * E.length + (ratesOf c E).push * E.length +
       (ratesOf c E).supplied ≤ machineWork c E := by
   simp only [ratesOf, machineWork, answerWork, Nat.add_mul]
+  omega
+
+/-- Extra cells precede the root instance. They survive the run, but
+are charged once, independently of the number of frame or entry writes. -/
+theorem workFromCells_budget (c : Ctx) (E : List Entry) {start cells : Nat}
+    (h : cells ≤ start + rootMembers c + 1) :
+    cells + c.requestPaths + (ratesOf c E).entry * E.length + (ratesOf c E).push * E.length +
+      (ratesOf c E).supplied ≤ workFromCells c E start := by
+  have := machineWork_budget c E (cells := c.requestCost + c.requestPaths + rootMembers c + 1)
+    (Nat.le_refl _)
+  unfold workFromCells
   omega
 
 /-- The cells and the queue of a run with the sweep are within the work. -/

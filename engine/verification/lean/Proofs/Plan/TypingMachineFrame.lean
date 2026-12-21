@@ -60,7 +60,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
     {e e' : Expr} {bs bs' : List Ty} (hwf : ∀ T ∈ bs, Ty.WF P D T)
     (hf : TMFrame rp P D scopes f e bs) (hl : TMLink P D f e bs e' bs')
     (hr : TMRes P ⟨D, bs'⟩ e' r) :
-    ∃ f2, plan.typing.deliver f r = ok f2 ∧ TMFrame rp P D scopes f2 e bs ∧
+    ∃ f2, directDeliver f r () = ok (.Ok (),f2,()) ∧ TMFrame rp P D scopes f2 e bs ∧
       f2.expr = f.expr ∧ f2.scope = f.scope ∧ f2.parts = f.parts ∧ tmR f2 + 1 ≤ tmR f := by
   have hlt := hf.rep
   have hlt' := TMLink.lt hf hl
@@ -72,7 +72,7 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
     simp [tmR, hnf]
   cases r with
   | none =>
-    refine ⟨{ f with failed := true }, by simp [plan.typing.deliver], ?_, rfl, rfl, rfl, ?_⟩
+    refine ⟨{ f with failed := true }, by simp [directDeliver,plan.typing.try_deliver], ?_, rfl, rfl, rfl, ?_⟩
     · refine ⟨hf.rep, hf.scope, hf.parts, hf.node, ?_, by simp⟩
       intro _
       exact TMKidsPre.fail hwf hpre hreq hr
@@ -84,7 +84,8 @@ theorem tm_deliver {rp : ir.program.Program} {P : Program} {D : Nat}
       have : f.parts.val ≤ Usize.max := by scalar_tac
       omega
     obtain ⟨v, hv, hvv⟩ := Lemma.Proofs.spec_imp_exists (alloc.vec.Vec.push_spec f.kids t hroom)
-    refine ⟨{ f with kids := v }, by simp [plan.typing.deliver, hv], ?_, rfl, rfl, rfl, ?_⟩
+    refine ⟨{ f with kids := v }, by simp [directDeliver,plan.typing.try_deliver,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,hv,uncurry], ?_, rfl, rfl, rfl, ?_⟩
     · refine ⟨hf.rep, hf.scope, hf.parts, hf.node, by simp [hnf], fun _ => ?_⟩
       refine ⟨ks ++ [T], ?_, TMKidsPre.snoc hpre hreq hLeast⟩
       show List.Forall₂ TyRep v.val _

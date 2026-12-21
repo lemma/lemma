@@ -55,7 +55,7 @@ pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> Result<(Memo, Vec<Place>), 
     evaluate_roots(ctx, heap, &mut stacks::PlaceStack::new())
 }
 
-/// Evaluate root places with fallible growth of the pending stack.
+/// Check storage for the root array, memo and pending stack.
 pub fn try_eval_with_roots<M: storage::Storage>(
     ctx: Ctx,
     heap: &mut Heap,
@@ -87,8 +87,9 @@ fn evaluate_roots<S: stacks::WorkStack>(
     stack: &mut S,
 ) -> Result<(Memo, Vec<Place>), Stop> {
     start_room(ctx, heap)?;
-    let roots = ctx.root_places(heap);
-    let mut memo = Memo::with_capacity(roots.len());
+    let places = stack.places(ctx.root_count())?;
+    let roots = ctx.root_places_in(heap, places);
+    let mut memo = stack.memo(roots.len())?;
     machine::run_roots(ctx, heap, &mut memo, &roots, stack)?;
     Ok((memo, roots))
 }
@@ -164,6 +165,11 @@ pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<Must
 /// `intake`: whether a request is accepted by a plan (Lean `Functions.intake`).
 pub fn intake(ctx: Ctx, heap: &Heap) -> bool {
     intake::intake(ctx, heap)
+}
+
+/// Request validation using the caller's storage for path traversal and cached facts.
+pub fn try_intake<M: storage::Storage>(ctx: Ctx, heap: &Heap, host: &mut M) -> Result<bool, Stop> {
+    intake::check(ctx, heap, host)
 }
 
 #[cfg(test)]

@@ -15,14 +15,16 @@ variable {C : Caps} {ctx : eval.context.Ctx}
 theorem eval_paths_known_above (h : eval.heap.Heap) (index : eval.paths.PathIndex) (o p : Usize)
     {n : Nat} (hp : PathIn h.cells.val n p.val) :
     Post (eval.paths.known_above h index o p) fun r => r.2.val.length ≤ n := by
-  have loop : ∀ found, Post (eval.paths.known_above_loop h index o (alloc.vec.Vec.new _) p found)
-      fun r => r.1.val.length ≤ n := by
+  have loop : ∀ found, Post (eval.paths.ascend_to_known_loop
+      eval.paths.DirectPaths.Insts.Lemma_irEvalPathsPathBuffer found h index o ()
+      (alloc.vec.Vec.new _) p) fun r => r.2.1.val.length ≤ n := by
     intro found
-    unfold eval.paths.known_above_loop
-    refine post_loop (fun x => ∃ m, PathIn h.cells.val m x.2.1.val ∧ x.1.val.length + m ≤ n)
+    unfold eval.paths.ascend_to_known_loop
+    refine post_loop (fun x => ∃ m, PathIn h.cells.val m x.2.2.2.val ∧ x.2.2.1.val.length + m ≤ n)
       ⟨n, hp, by simp⟩ ?_
-    rintro ⟨above, current, found⟩ ⟨m, h1, h2⟩
-    simp only [eval.paths.known_above_loop.body]
+    rintro ⟨found, host, above, current⟩ ⟨m, h1, h2⟩
+    simp only [eval.paths.ascend_to_known_loop.body,
+      eval.paths.DirectPaths.Insts.Lemma_irEvalPathsPathBuffer.ascend]
     size_walk
     · rename_i hc _ _ _ _
       cases h1 with
@@ -31,11 +33,23 @@ theorem eval_paths_known_above (h : eval.heap.Heap) (index : eval.paths.PathInde
         rw [h] at hc
         cases hc
         exact ⟨_, hb, by size_arith⟩
-    · size_arith
-  unfold eval.paths.known_above
-  refine post_bind_eq fun found _ => ?_
-  refine post_bind (loop found) fun a ha => ?_
-  size_auto
+    all_goals size_arith
+  unfold eval.paths.known_above eval.paths.ascend_to_known
+  refine post_bind (P := fun r => match r.1 with
+    | .Err _ => True
+    | .Ok pair => pair.2.val.length ≤ n) ?_ ?_
+  · refine post_bind_eq fun found _ => ?_
+    refine post_bind (loop (.Ok found)) ?_
+    rintro ⟨s,v,found1⟩ hv
+    simp only at hv
+    rcases found1 with (_ | k) | reason <;>
+      simp [uncurry, core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from, post_ok, post_fail, hv]
+  · rintro ⟨decision,s⟩ post
+    cases decision with
+    | Err => exact post_fail
+    | Ok => exact post_ok.mpr post
 
 theorem eval_query_world_push_reached (a : alloc.vec.Vec eval.query.world.Reached)
     (b : Slice eval.query.world.Reached) :

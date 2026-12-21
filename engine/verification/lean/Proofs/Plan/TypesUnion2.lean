@@ -44,8 +44,8 @@ def Tt_ubody (a b : Slice Usize) (out : alloc.vec.Vec Usize) (i j : Usize) :
   else ok (done out)
 
 theorem Tt_ubody_eq (a b : Slice Usize) (out : alloc.vec.Vec Usize) (i j : Usize) :
-    plan.types.union_sets_loop.body a b out i j = Tt_ubody a b out i j := by
-  unfold plan.types.union_sets_loop.body Tt_ubody
+    plan.types.merge_sets_loop.body a b out i j = Tt_ubody a b out i j := by
+  unfold plan.types.merge_sets_loop.body Tt_ubody
   dsimp only
   split_ifs <;> first | (exfalso; scalar_tac) | rfl
 
@@ -80,7 +80,7 @@ theorem Tt_union_loop (a b : Slice Usize) (hAs : (a.val.map (·.val)).Pairwise (
     plan.types.union_sets a b ⦃ r =>
       Tt_UInv (a.val.map (·.val)) (b.val.map (·.val)) (r.val.map (·.val)) a.val.length
         b.val.length ⦄ := by
-  unfold plan.types.union_sets plan.types.union_sets_loop
+  unfold plan.types.union_sets plan.types.merge_sets plan.types.merge_sets_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Usize × Usize × Usize) =>
       (a.val.length - q.2.1.val) + (b.val.length - q.2.2.val))

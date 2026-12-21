@@ -1,5 +1,6 @@
 module
 public import Proofs.Reasons.ScopeLeaf
+public import Proofs.Reasons.BodyBinder
 
 /-! `step_scope` and `scope_at` of `engine/src/core/plan/scope_reasons.rs`: the scope that the walk of the
 names (`Program.NameStep`) has at the end of a path. -/
@@ -88,23 +89,25 @@ def StepPost (P : Program) (Γ : Scope) (e : Expr) (k : Nat) : Option plan.typin
   | some s' => ∃ Γ', stepN P Γ e k = some Γ' ∧ ScopeRep s' Γ' ∧ Γ'.WF P ∧
       Γ'.binders.length ≤ Γ.binders.length + 1 ∧ Γ'.definition = Γ.definition
 
-theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
+theorem step_scope_spec (hL : Decide.leastType) {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations} {s : plan.typing.Scope}
     {Γ : Scope} (env : scopeA_Env rp ra P A s Γ) {i : Nat} {e : Expr} {n : ir.program.Node}
     (hE : ExprRep rp.exprs.nodes.val i e) (hn : rp.exprs.nodes.val[i]? = some n)
     (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') (k : Usize) :
-    plan.scope_reasons.step_scope rp s n k ⦃ r => StepPost P Γ e k.val r ⦄ := by
+    plan.scope_reasons.step_scope directReports () members rp s n k ⦃ r => ∃ v, r = (.Ok v,()) ∧ StepPost P Γ e k.val v ⦄ := by
   unfold plan.scope_reasons.step_scope
   have hmax := nodeLimit_room
   obtain ⟨o, ho, hmatch⟩ := ExprRep.body_op_rep hE hn
   rw [ho]
   simp only [bind_ok]
-  have hplain : ∀ (hs : stepN P Γ e k.val = some Γ), (do
-      let s' ← plan.scope.copy_scope s
-      ok (some s')) ⦃ r => StepPost P Γ e k.val r ⦄ := by
+  have hplain : ∀ (hs : stepN P Γ e k.val = some Γ),
+      (ok ((core.result.Result.Ok (some s) : core.result.Result (Option plan.typing.Scope) eval.storage.Stop),())) ⦃ r =>
+        ∃ v, r = (.Ok v,()) ∧ StepPost P Γ e k.val v ⦄ := by
     intro hs
-    rw [Lemma.Link.rkB_copy_scope hCT s]
-    simp only [bind_ok, spec_ok, StepPost]
+    simp only [spec_ok]
+    refine ⟨some s,rfl,?_⟩
+    simp only [StepPost]
     exact ⟨Γ, hs, env.rep, env.scopeWF, by omega, rfl⟩
   cases o with
   | none =>
@@ -128,20 +131,22 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
     by_cases hk : k = 1#usize
     · subst hk
       simp only [↓reduceIte]
-      obtain ⟨o1, ho1, hmatch1⟩ := hL rp ra P A s l Γ Le env.inp env.scopeWF env.rep hEl hFitL env.bl
-      have hls : plan.typing.least_type rp s l ⦃ r => r = o1 ⦄ := by
-        rw [ho1]; simp only [spec_ok]
-      step with hls as ⟨o1', ho1'⟩
-      subst ho1'
+      obtain ⟨o1, ho1, hmatch1⟩ := hL rp ra P A (some members) (by intro t ht; cases ht; exact hidx)
+        s l Γ Le env.inp env.scopeWF env.rep hEl hFitL env.bl
+      change plan.typing.least_in (some members) rp s none l = ok o1 at ho1
+      simp only [directReports,plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.infer,
+        ho1,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       have hk1 : (1#usize).val = 1 := rfl
       have hsn : stepN P Γ e (1#usize).val = (if h : ∃ E, Typed.LeastElem P Γ Le E then
           some (Γ.push (.elem h.choose)) else none) := by
         simp [stepN, hbo, hk1]
-      have hle := rk_list_element_least env.scopeWF o1' hmatch1
+      have hle := rk_list_element_least env.scopeWF o1 hmatch1
       step with hle as ⟨o2, ho2⟩
       cases o2 with
       | none =>
-        simp only [core.option.Option.map_none, spec_ok, StepPost]
+        simp only [spec_ok]
+        refine ⟨none,rfl,?_⟩
+        simp only [StepPost]
         rw [hsn]
         have : ¬ ∃ E, Typed.LeastElem P Γ Le E := fun ⟨E, hE⟩ => ho2 E hE
         simp [this]
@@ -151,12 +156,10 @@ theorem step_scope_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.pr
           have hbl := env.rep.2.length_eq
           have hbc : s.binders.val.length + 1 ≤ Usize.max := by
             have := env.bl; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
-          obtain ⟨s1, hs1, hs1d, hs1b⟩ := Lemma.Link.rkB_push_scope hCT s (ir.syntax.Ty.Elem elem) hbc
-          simp only [core.option.Option.map_some,
-            plan.scope_reasons.step_scope.closure.Insts.CoreOpsFunctionFnOnceTupleElemScope,
-            plan.scope_reasons.step_scope.closure.Insts.CoreOpsFunctionFnOnceTupleElemScope.call_once]
-          rw [hs1]
-          simp only [bind_tc_ok, spec_ok, StepPost]
+          obtain ⟨s1,hs1,hs1d,hs1b⟩ := enter_body_spec s (ir.syntax.Ty.Elem elem) hbc
+          simp only [hs1,bind_ok,uncurry,spec_ok]
+          refine ⟨some s1,rfl,?_⟩
+          simp only [StepPost]
           have hex : ∃ E, Typed.LeastElem P Γ Le E := ⟨E0, hLE⟩
           have hch : hex.choose = E0 :=
             Lemma.Ir.Typing.elemSub_antisymm (hex.choose_spec.2 _ hLE.1) (hLE.2 _ hex.choose_spec.1)
@@ -195,7 +198,8 @@ theorem fitE_of_follow {a0 : Ann} {e0 : Expr} (hf : Ann.Fits a0 e0) (hsz : Ann.s
   omega
 
 /-- The loop of `scope_at`. -/
-theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
+theorem scope_at_loop_spec (hL : Decide.leastType) {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (e0 : Expr) (hHE : P.HasExpr e0) (a0 : Ann) (dl : Nat)
     (ns : List Nat) (path : Slice Usize) (hpath : List.Forall₂ NatRep path.val ns)
@@ -208,23 +212,23 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
       | none => nameFollow P (ns.take i.val) ⟨dl, []⟩ e0 = none
       | some s => ∃ Γ, nameFollow P (ns.take i.val) ⟨dl, []⟩ e0 = some (Γ, x) ∧ ScopeRep s Γ ∧
           Γ.WF P ∧ Γ.binders.length ≤ i.val) :
-    plan.scope_reasons.scope_at_loop rp path sc cur i ⦃ r =>
-      match r with
+    plan.scope_reasons.scope_at_loop directReports () members rp path sc cur i ⦃ r =>
+      ∃ v, r = (.Ok v,()) ∧ match v with
       | none => nameFollow P ns ⟨dl, []⟩ e0 = none
       | some s => ∃ Γ x, nameFollow P ns ⟨dl, []⟩ e0 = some (Γ, x) ∧ ScopeRep s Γ ∧ Γ.WF P ∧
           Γ.binders.length ≤ ns.length ⦄ := by
   unfold plan.scope_reasons.scope_at_loop plan.scope_reasons.scope_at_loop.body
   have hplen := hpath.length_eq
   apply loop.spec_decr_nat
-    (measure := fun (q : Option plan.typing.Scope × Usize × Usize) => ns.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ ns.length ∧ ∃ x xa b,
-      follow kidsB (ns.take q.2.2.val) (e0, a0, false) = some (x, xa, b) ∧
-      ExprRep rp.exprs.nodes.val q.2.1.val x ∧
-      match q.1 with
-      | none => nameFollow P (ns.take q.2.2.val) ⟨dl, []⟩ e0 = none
-      | some s => ∃ Γ, nameFollow P (ns.take q.2.2.val) ⟨dl, []⟩ e0 = some (Γ, x) ∧
-          ScopeRep s Γ ∧ Γ.WF P ∧ Γ.binders.length ≤ q.2.2.val)
-  · rintro ⟨sc1, cur1, i1⟩ ⟨hi1, x, xa, b, hfx, hEx, hsc⟩
+    (measure := fun (q : Unit × Option plan.typing.Scope × Usize × Usize) => ns.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ ns.length ∧ ∃ x xa b,
+      follow kidsB (ns.take q.2.2.2.val) (e0, a0, false) = some (x, xa, b) ∧
+      ExprRep rp.exprs.nodes.val q.2.2.1.val x ∧
+      match q.2.1 with
+      | none => nameFollow P (ns.take q.2.2.2.val) ⟨dl, []⟩ e0 = none
+      | some s => ∃ Γ, nameFollow P (ns.take q.2.2.2.val) ⟨dl, []⟩ e0 = some (Γ, x) ∧
+          ScopeRep s Γ ∧ Γ.WF P ∧ Γ.binders.length ≤ q.2.2.2.val)
+  · rintro ⟨⟨⟩, sc1, cur1, i1⟩ ⟨hi1, x, xa, b, hfx, hEx, hsc⟩
     simp only at hi1 hfx hEx hsc ⊢
     by_cases hlt : i1.val < ns.length
     · have hlt' : i1 < Slice.len path := (slice_len_lt path i1).mpr (by omega)
@@ -267,7 +271,7 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
         rw [htake]; exact (follow_snoc _ _ _ _).mpr ⟨_, hfx, hkid⟩
       cases sc1 with
       | none =>
-        simp only [bind_ok]
+        dsimp only
         rw [hslice]
         simp only [bind_ok]
         rw [operand_read hids pi hw']
@@ -281,7 +285,8 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
         rw [hslice]
         obtain ⟨Γ, hΓ, hrep, hwf, hbl⟩ := hsc
         have env : scopeA_Env rp ra P A s1 Γ := ⟨hin, hwf, hrep, by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega⟩
-        step with step_scope_spec hL hCT env hEx hn hsfit pi as ⟨r1, hr1⟩
+        step with step_scope_spec hL hidx env hEx hn hsfit pi as ⟨res, r1, returned, hr1⟩
+        simp only [returned,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
         rw [operand_read hids pi hw']
         simp only [bind_ok]
         step as ⟨i3, hi3'⟩
@@ -304,6 +309,7 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
         have := (slice_len_lt path i1).mp h; omega)
       simp only [hlt', ↓reduceIte, spec_ok]
       have hie : i1.val = ns.length := by omega
+      refine ⟨sc1,rfl,?_⟩
       rw [hie, List.take_length] at hsc
       cases sc1 with
       | none => exact hsc
@@ -314,20 +320,21 @@ theorem scope_at_loop_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir
 
 
 /-- `scope_at`: the scope of the walk of the names at the end of a path of the walk of the evidence. -/
-theorem scope_at_spec (hL : Decide.leastType) (hCT : TypesCloneTy) {rp : ir.program.Program}
+theorem scope_at_spec (hL : Decide.leastType) {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (e0 : Expr) (hHE : P.HasExpr e0) (a0 : Ann) (d : Usize)
     (dl : Nat) (hd : NatRep d dl) (expr : Usize) (hE : ExprRep rp.exprs.nodes.val expr.val e0)
     (ns : List Nat) (path : Slice Usize) (hpath : List.Forall₂ NatRep path.val ns)
     (hfit0 : Ann.Fits a0 e0) (hsz : Ann.size a0 < nodeLimit) (hnl : ns.length < nodeLimit)
     (xe : Nd) (hfull : follow kidsB ns (e0, a0, false) = some xe) :
-    plan.scope_reasons.scope_at rp d expr path ⦃ r =>
-      match r with
+    plan.scope_reasons.scope_at directReports () members rp d expr path ⦃ r =>
+      ∃ v, r = (.Ok v,()) ∧ match v with
       | none => nameFollow P ns ⟨dl, []⟩ e0 = none
       | some s => ∃ Γ x, nameFollow P ns ⟨dl, []⟩ e0 = some (Γ, x) ∧ ScopeRep s Γ ∧ Γ.WF P ∧
           Γ.binders.length ≤ ns.length ⦄ := by
   unfold plan.scope_reasons.scope_at
-  refine scope_at_loop_spec hL hCT hin e0 hHE a0 dl ns path hpath hfit0 hsz hnl xe hfull _ expr 0#usize
+  refine scope_at_loop_spec hL hidx hin e0 hHE a0 dl ns path hpath hfit0 hsz hnl xe hfull _ expr 0#usize
     (by simp) ⟨e0, a0, false, by simp [follow], hE, ?_⟩
   refine ⟨⟨dl, []⟩, by simp [nameFollow], ⟨hd, ?_⟩, fun T hT => absurd hT (by simp), by simp⟩
   simp [alloc.vec.Vec.new]

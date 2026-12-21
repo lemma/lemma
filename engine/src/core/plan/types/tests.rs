@@ -115,20 +115,39 @@ fn arithmetic_types() {
     let money = amount(vec![(0, 1)]);
     let time = amount(vec![(1, 1)]);
     let ratio = Elem::Measure(Meas::Ratio);
-    assert!(same_elem(&add_type(&money, &money).unwrap(), &money));
-    assert!(add_type(&money, &time).is_none());
-    assert!(add_type(&ratio, &money).is_none());
     assert!(same_elem(
-        &add_type(&Elem::Number, &amount(Vec::new())).unwrap(),
+        &add_type(&money, &money, &mut Direct).unwrap().unwrap(),
+        &money
+    ));
+    assert!(add_type(&money, &time, &mut Direct).unwrap().is_none());
+    assert!(add_type(&ratio, &money, &mut Direct).unwrap().is_none());
+    assert!(same_elem(
+        &add_type(&Elem::Number, &amount(Vec::new()), &mut Direct)
+            .unwrap()
+            .unwrap(),
         &Elem::Number
     ));
-    let per = div_type(&money, &time).unwrap();
+    let per = div_type(&money, &time, &mut Direct).unwrap().unwrap();
     assert!(same_elem(&per, &amount(vec![(0, 1), (1, -1)])));
-    assert!(same_elem(&div_type(&money, &money).unwrap(), &Elem::Number));
-    assert!(div_type(&ratio, &money).is_none());
-    assert!(same_elem(&div_type(&ratio, &Elem::Number).unwrap(), &ratio));
-    assert!(same_elem(&mul_type(&money, &ratio).unwrap(), &money));
-    assert!(same_elem(&mul_type(&per, &time).unwrap(), &money));
+    assert!(same_elem(
+        &div_type(&money, &money, &mut Direct).unwrap().unwrap(),
+        &Elem::Number
+    ));
+    assert!(div_type(&ratio, &money, &mut Direct).unwrap().is_none());
+    assert!(same_elem(
+        &div_type(&ratio, &Elem::Number, &mut Direct)
+            .unwrap()
+            .unwrap(),
+        &ratio
+    ));
+    assert!(same_elem(
+        &mul_type(&money, &ratio, &mut Direct).unwrap().unwrap(),
+        &money
+    ));
+    assert!(same_elem(
+        &mul_type(&per, &time, &mut Direct).unwrap().unwrap(),
+        &money
+    ));
 }
 
 #[test]
@@ -142,21 +161,40 @@ fn power_types() {
         naturals::from_u64(2),
     ));
     assert!(same_elem(
-        &pow_type(&money, &Elem::Number, &two).unwrap(),
+        &pow_type(&money, &Elem::Number, &two, &mut Direct)
+            .unwrap()
+            .unwrap(),
         &amount(vec![(0, 4)])
     ));
     assert!(same_elem(
-        &pow_type(&money, &Elem::Number, &zero).unwrap(),
+        &pow_type(&money, &Elem::Number, &zero, &mut Direct)
+            .unwrap()
+            .unwrap(),
         &Elem::Number
     ));
-    assert!(pow_type(&money, &Elem::Number, &half).is_none());
-    assert!(pow_type(&money, &Elem::Number, &Literal::NotLiteral).is_none());
+    assert!(pow_type(&money, &Elem::Number, &half, &mut Direct)
+        .unwrap()
+        .is_none());
+    assert!(
+        pow_type(&money, &Elem::Number, &Literal::NotLiteral, &mut Direct)
+            .unwrap()
+            .is_none()
+    );
     assert!(same_elem(
-        &pow_type(&Elem::Number, &Elem::Number, &Literal::NotLiteral).unwrap(),
+        &pow_type(
+            &Elem::Number,
+            &Elem::Number,
+            &Literal::NotLiteral,
+            &mut Direct
+        )
+        .unwrap()
+        .unwrap(),
         &Elem::Number
     ));
     let huge = literal_of(&rationals::whole(false, naturals::power_of_two(80)));
-    assert!(pow_type(&money, &Elem::Number, &huge).is_none());
+    assert!(pow_type(&money, &Elem::Number, &huge, &mut Direct)
+        .unwrap()
+        .is_none());
 }
 
 #[test]
@@ -198,4 +236,97 @@ fn sets() {
 
 fn same_ids_vec(a: &[usize], b: &[usize]) -> bool {
     crate::ir::syntax::same_ids(a, b)
+}
+
+#[test]
+fn projecting_a_row_preserves_only_its_instance_supertypes() {
+    for make in [Ty::Elem, Ty::List] {
+        let row = make(Elem::Row(2));
+        let containing = make(Elem::Inst(vec![1, 2]));
+        assert!(ty_sub(&row, &row));
+        assert!(!callee_sub(&row, &row));
+        assert!(callee_sub(&row, &containing));
+        assert!(!callee_sub(&row, &make(Elem::Inst(vec![1]))));
+        assert!(callee_sub(&containing, &containing));
+    }
+}
+
+#[test]
+fn key_validation_compares_the_first_declaration_in_key_order() {
+    let mut p = program(vec![], 1);
+    let expr = p.exprs.intern(Node::Number(rationals::from_i64(3)));
+    let def = &mut p.definitions[0];
+    let price = || Meas::Dimension(vec![(0, 1), (2, -1)]);
+    for (label, elem) in [
+        (2, Elem::Range(RangeOf::Measure(price()))),
+        (0, Elem::Measure(price())),
+        (2, Elem::Number),
+    ] {
+        def.members.push(Member {
+            label,
+            ty: Ty::Elem(elem),
+            about: label,
+            expr,
+        });
+    }
+    def.key = vec![0, 2];
+    let parts = [
+        KeyPart::Plain(Part::Measure(price())),
+        KeyPart::Range(Part::Measure(price())),
+    ];
+    assert!(declares_key(def, &parts));
+    assert!(!declares_key(def, &parts[..1]));
+    assert!(!declares_key(
+        def,
+        &[
+            KeyPart::Plain(Part::Measure(price())),
+            KeyPart::Plain(Part::Number)
+        ]
+    ));
+    def.key.swap(0, 1);
+    assert!(!declares_key(def, &parts));
+    def.key = vec![0, 1];
+    assert!(!declares_key(def, &parts));
+    def.key.clear();
+    assert!(!declares_key(def, &[]));
+}
+
+#[test]
+fn arithmetic_reserves_dimensions_only_for_the_selected_operation() {
+    use crate::plan::tests::Reservations;
+
+    let money = || amount(vec![(0, 1)]);
+    let time = || amount(vec![(1, 1)]);
+    for (op, args, count, expected) in [
+        (Op::Add, [money(), money()], 1, money()),
+        (Op::Round, [money(), money()], 1, money()),
+        (Op::Mul, [money(), time()], 2, amount(vec![(0, 1), (1, 1)])),
+        (Op::Div, [money(), money()], 2, Elem::Number),
+        (Op::Pow, [money(), Elem::Number], 1, amount(vec![(0, 2)])),
+    ] {
+        let literals = [Literal::NotLiteral, Literal::Whole(2)];
+        for grants in 0..=1 {
+            let mut host = Reservations {
+                sizes: Vec::new(),
+                grants,
+            };
+            let answer = try_op_type(op, &args, &literals, &mut host);
+            assert_eq!(host.sizes, [count]);
+            if grants == 0 {
+                assert!(matches!(answer, Err(Stop::Refused)));
+            } else {
+                assert!(same_elem(&answer.unwrap().unwrap(), &expected));
+            }
+        }
+    }
+    let mut host = Reservations {
+        sizes: Vec::new(),
+        grants: 0,
+    };
+    assert!(matches!(add_type(&money(), &time(), &mut host), Ok(None)));
+    assert!(matches!(
+        mul_type(&Elem::Number, &Elem::Number, &mut host),
+        Ok(Some(Elem::Number))
+    ));
+    assert!(host.sizes.is_empty());
 }

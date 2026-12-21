@@ -101,6 +101,7 @@ done ones go to, each at its path, the paths distinct, and the weight of the nod
 no larger than what the root has left. -/
 structure BInv (K : N → List N) (w : N → Nat) (root : N) (L : List (N × List Nat))
     (next : Nat) : Prop where
+  later : ∀ i < next, i < 1 + ((L.take i).flatMap (kidItems K)).length
   eq : L = (root, []) :: (L.take next).flatMap (kidItems K)
   sound : ∀ it ∈ L, follow K it.2 root = some it.1
   paths : L.Pairwise (fun a b => a.2 ≠ b.2)
@@ -109,7 +110,7 @@ structure BInv (K : N → List N) (w : N → Nat) (root : N) (L : List (N × Lis
 
 theorem BInv.init (K : N → List N) (w : N → Nat) (root : N) :
     BInv K w root [(root, [])] 0 :=
-  ⟨by simp, by simp [follow], by simp, by simp, by simp⟩
+  ⟨by simp, by simp, by simp [follow], by simp, by simp, by simp⟩
 
 theorem BInv.step {K : N → List N} {w : N → Nat} (hw : Weigh K w) {root : N}
     {L : List (N × List Nat)} {next : Nat} (h : BInv K w root L next) {it : N × List Nat}
@@ -123,7 +124,15 @@ theorem BInv.step {K : N → List N} {w : N → Nat} (hw : Weigh K w) {root : N}
     rw [List.take_add_one, hit]; rfl
   have htake' : (L ++ kidItems K it).take (next + 1) = L.take (next + 1) :=
     List.take_append_of_le_length (by omega)
-  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro i hi
+    rw [List.take_append_of_le_length (by omega : i ≤ L.length)]
+    by_cases earlier : i < next
+    · exact h.later i earlier
+    · have eq := congrArg List.length h.eq
+      rw [List.length_cons] at eq
+      rw [show i = next by omega]
+      omega
   · rw [htake', htake, List.flatMap_append]
     simp only [List.flatMap_cons, List.flatMap_nil, List.append_nil]
     conv_lhs => rw [h.eq]
@@ -250,5 +259,41 @@ theorem BInv.final_length {K : N → List N} {w : N → Nat} {root : N}
   have h1 := h.size
   simp only [List.drop_length, List.map_nil, List.sum_nil] at h1
   omega
+
+/-- Children of earlier positions precede those of the current position. -/
+def childStart (K : N → List N) (L : List (N × List Nat)) (i : Nat) : Nat :=
+  1 + ((L.take i).flatMap (kidItems K)).length
+
+theorem BInv.endStart {K : N → List N} {w : N → Nat} {root : N}
+    {L : List (N × List Nat)} (h : BInv K w root L L.length) :
+    childStart K L L.length = L.length := by
+  have eq := congrArg List.length h.eq
+  rw [List.length_cons] at eq
+  unfold childStart
+  omega
+
+theorem BInv.block {K : N → List N} {w : N → Nat} {root : N}
+    {L : List (N × List Nat)} (h : BInv K w root L L.length)
+    {i : Nat} {it : N × List Nat} (hit : L[i]? = some it) :
+    i < childStart K L i ∧
+    childStart K L (i+1) = childStart K L i + (K it.1).length ∧
+    ∀ j < (K it.1).length, L[childStart K L i + j]? = (kidItems K it)[j]? := by
+  refine ⟨h.later i (List.getElem?_eq_some_iff.mp hit).choose,?_,?_⟩
+  · unfold childStart
+    rw [List.take_add_one,hit]
+    simp [kidItems_length,Nat.add_assoc]
+  · intro j hj
+    have eq := h.eq
+    rw [List.take_length] at eq
+    have parts : L = L.take i ++ it :: L.drop (i+1) := by
+      have hh := List.getElem?_eq_some_iff.mp hit
+      conv_rhs => rw [← hh.choose_spec,← List.drop_eq_getElem_cons hh.choose,List.take_append_drop]
+    conv_rhs at eq => rw [parts,List.flatMap_append,List.flatMap_cons]
+    have start : childStart K L i = ((root,[]) :: (L.take i).flatMap (kidItems K)).length := by
+      simp [childStart,Nat.add_comm]
+    rw [start]
+    conv_lhs => lhs; rw [eq,← List.cons_append]
+    rw [List.getElem?_append_right (by omega),Nat.add_sub_cancel_left,
+      List.getElem?_append_left (by rwa [kidItems_length])]
 
 end Lemma.Link.SC

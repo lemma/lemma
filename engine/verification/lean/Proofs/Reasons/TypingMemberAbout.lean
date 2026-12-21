@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Reasons.TypingMemberDeclared
 public import Proofs.Plan.MeasuresShapeLoops
 
@@ -16,9 +18,10 @@ open Classical
 theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
     {rd : ir.program.Definition} {rm : ir.program.Member} (E : MemEnv rp ra P A d mi dl ll D m rd rm)
+    (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
-    Spec' (plan.typing_reasons.about_reasons rp sp d mi out)
+    Spec' (SC.delivered (plan.typing_reasons.about_reasons SC.directReports rp sh sp d mi ((),out)))
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .aboutMissing ∨ c = .givenAboutOther)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
@@ -30,7 +33,7 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   rw [E.idx_mem]
   simp only [Std.bind_ok]
   obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (PremFindMember_spec rd rm.about)
-  rw [ho]
+  rw [declaration_lookup_eq indexes.members d rm.about E.hrd, ho]
   simp only [Std.bind_ok]
   have hFM := PremFindMember_lean E.hdr rm.about m.about E.hmr.2.2.1.1
   have hmiss : (core.option.Option.is_none o) = true ↔ P.MemberFails A dl m .aboutMissing := by
@@ -42,6 +45,10 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     · intro h ⟨D', hD', h'⟩
       rw [E.hD] at hD'; cases hD'; exact h h'
     · intro h h'; exact h ⟨D, E.hD, h'⟩
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
+  rw [SC.report_then]
   refine Spec'.bind (Acc.push_if (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) _ _ hmiss
     plan.reports.Reason.AboutMissing .aboutMissing trivial false (hF _ (by simp) (by simp))
     (by simp) (by omega)) ?_

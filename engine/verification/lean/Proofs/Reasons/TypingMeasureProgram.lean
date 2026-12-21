@@ -20,7 +20,9 @@ theorem programPiece_proof : ProgramPiece := by
   obtain ⟨b, hb, hbi⟩ := Decide.programRootOk_proof dd.program dd.annotations P A hin
   unfold plan.typing_reasons.program_reasons
   rw [hb]
-  simp only [bind_ok]
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
   have hQ : ∀ c, TyQ P A .program c ↔ (c = .rootOutOfRange ∧ ¬ b = true) := by
     intro c
     constructor

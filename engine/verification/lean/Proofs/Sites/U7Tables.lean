@@ -43,19 +43,8 @@ theorem application_table_count_spec (rp : ir.program.Program) (hok : SearchOk r
     eval.context.application_table rp ⦃ p => (∀ t : eval.context.Tables,
       t.application_of = p.1 → t.applications = p.2 → ApplicationsRep rp t) ∧
       p.1.entries.val.length ≤ prefixCount rp rp.definitions.val.length ⦄ := by
-  unfold eval.context.application_table
-  obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists new_spec
-  rw [hkt, bind_ok]
-  dsimp only
-  obtain ⟨seen, hs, hsv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize (alloc.vec.Vec.len rp.exprs.nodes)
-      (by rfl))
-  rw [hs, bind_ok]
-  have hsv' : seen.val = List.replicate rp.exprs.nodes.val.length 0#usize := by
-    rw [hsv]; simp
-  simp only [eval.stacks.IdStack.new, bind_ok]
-  step with defs_loop_spec rp hok _ 0#usize (by simp)
-    (binv_init rp kt hkte hktw seen hsv' (Lemma.Bytes.table_new_slots_of_eq hkt)) as ⟨S, hS⟩
+  refine spec_mono (application_table_binv rp hok.ready) ?_
+  rintro _ ⟨S,rfl,_,hS⟩
   exact ⟨applicationsRep_of_binv hS, binv_end_count hS⟩
 
 /-! ## The table of the ranks of the units -/
@@ -127,11 +116,11 @@ theorem ins_loop_full_spec {α : Type} (l : alloc.vec.Vec α) (κ : α → Usize
   · exact ⟨hi, ht, he⟩
 
 /-- `unit_rank_table` holds the position of the first rank of each unit, for any annotations. -/
-theorem unit_rank_table_full_spec (ra : ir.annotations.Annotations) :
-    eval.context.unit_rank_table ra ⦃ t => KeyTableRep t (unitRankAt ra) ⦄ := by
+theorem unit_rank_table_full_spec (ra : ir.annotations.Annotations)
+    (t0 : eval.table.KeyTable) (ht0 : KeyTableRep t0 (fun _ _ _ => none))
+    (he0 : t0.entries.val.length = 0) :
+    eval.context.unit_rank_table ra t0 ⦃ t => KeyTableRep t (unitRankAt ra) ⦄ := by
   unfold eval.context.unit_rank_table
-  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
-  rw [h0, bind_ok]
   unfold eval.context.unit_rank_table_loop
   have h0 : KeyTableRep t0 fun a b c => ((fun _ _ _ => none : Nat → Nat → Nat → Option Nat) a b c).or
       (idxIn ra.unit_ranks.val (fun y => some (keyVal (y.definition, y.measure, y.unit)))
@@ -149,31 +138,33 @@ theorem unit_rank_table_full_spec (ra : ir.annotations.Annotations) :
 
 /-! ## The tables of the plan -/
 
-/-- `tables_of` gives the tables that `TablesRep` says, for any ranks of units, with no more
+/-- `counted_tables` gives the tables that `TablesRep` says, for any ranks of units, with no more
 applications than the nodes that the roots of the definitions reach, each. -/
-theorem tables_of_count_spec (annotations : ir.annotations.Annotations) (p1 : ir.program.Program)
+theorem counted_tables_count_spec (annotations : ir.annotations.Annotations) (p1 : ir.program.Program)
     (hok : SearchOk p1)
     (hmembers : (p1.definitions.val.map fun D => D.members.val.length).sum + 1 ≤ Usize.max)
     (htables : (p1.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max)
     (hrows : (p1.definitions.val.map rowsOf).sum + 1 ≤ Usize.max)
     (hnodes : p1.exprs.nodes.val.length + 1 ≤ Usize.max)
     (hanns : annotations.members.val.length + 1 ≤ Usize.max) :
-    eval.context.tables_of p1 annotations ⦃ t => TablesRep p1 annotations t ∧
+    eval.context.counted_tables p1 annotations ⦃ t => TablesRep p1 annotations t ∧
       t.application_of.entries.val.length ≤ prefixCount p1 p1.definitions.val.length ⦄ := by
-  unfold eval.context.tables_of
+  apply counted_tables_bind p1 annotations hmembers hanns
+  intro t1 t5 h1 h5
+  apply unit_tables_bind p1 annotations htables hrows
+  intro units hmeas hrow hrank hsize
+  unfold eval.context.finish_tables
   step with application_table_count_spec p1 hok as ⟨ao, apps, hA, hc⟩
-  step with member_table_spec p1 hmembers as ⟨t1, h1⟩
-  step with measure_table_spec p1 htables as ⟨t2, h2⟩
-  step with unit_row_table_spec p1 hrows as ⟨t3, h3⟩
-  step with size_of_table_spec p1 hnodes as ⟨t4, h4⟩
-  step with member_ann_table_spec annotations hanns as ⟨t5, h5⟩
-  step with unit_rank_table_full_spec annotations as ⟨t6, h6⟩
+  step with measure_table_spec p1 htables _ hmeas.1 hmeas.2 as ⟨t2, h2⟩
+  step with unit_row_table_spec p1 hrows _ hrow.1 hrow.2 as ⟨t3, h3⟩
+  step with size_of_table_spec p1 hnodes _ hsize.1 hsize.2 as ⟨t4, h4⟩
+  step with unit_rank_table_full_spec annotations _ hrank.1 hrank.2 as ⟨t6, h6⟩
   exact ⟨⟨h1, h2, h3, h4, hA _ rfl rfl, h5, h6⟩, hc⟩
 
-/-- `tables_of` for the input of a plan whose evidence fits its expressions. -/
-theorem tables_of_plan {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
+/-- `counted_tables` for the input of a plan whose evidence fits its expressions. -/
+theorem counted_tables_plan {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (hin : PlanInputs rp ra P A) (hshaped : Shaped P A) :
-    ∃ t, eval.context.tables_of rp ra = ok t ∧ TablesRep rp ra t ∧
+    ∃ t, eval.context.counted_tables rp ra = ok t ∧ TablesRep rp ra t ∧
       t.application_of.entries.val.length ≤ prefixCount rp rp.definitions.val.length := by
   have space := hin.workspace
   obtain ⟨hprog, hwp, -, -, hP, hA, -⟩ := hin
@@ -182,7 +173,7 @@ theorem tables_of_plan {rp : ir.program.Program} {ra : ir.annotations.Annotation
     have h1 := hwp.2.1
     have h2 : rp.exprs.slots.val.length ≤ Usize.max := rp.exprs.slots.property
     omega
-  obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (tables_of_count_spec ra rp hok
+  obtain ⟨t, ht, hT, hc⟩ := spec_imp_exists (counted_tables_count_spec ra rp hok
     space.members space.tables space.rows hnodes space.annotations)
   exact ⟨t, ht, hT, hc⟩
 

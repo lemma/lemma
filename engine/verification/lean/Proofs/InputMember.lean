@@ -35,12 +35,11 @@ theorem inputAt_spec (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
       sites.val.length = edges.val.length ∧
       (∀ i v, edges.val[i]? = some v → ∀ x ∈ v.val, EdgeOk P A i x) ∧
       ∀ d label, InputAt P A edges sites d label ↔ P.InputMember A d label := by
-  obtain ⟨edges, he, hel, hok, hall, -, hcnt, happ, hrow⟩ := spec_imp_exists
+  obtain ⟨edges, he, hel, hok, hall, -, -, happ, hrow⟩ := spec_imp_exists
     (site_edges_seg_spec ctx P A hT hprog hA (by omega))
   obtain ⟨sites, hs, hlen, marked⟩ := spec_imp_exists (site_definitions_spec ctx P A
     (alloc.vec.Vec.deref edges) hprog.1.length_eq hprog.2.2.1.1 (by rw [deref_val]; exact hel)
-    (by rw [deref_val]; exact hok) (by rw [deref_val]; exact hall)
-    (by rw [deref_val]; omega))
+    (by rw [deref_val]; exact hok) (by rw [deref_val]; exact hall))
   have mark : ∀ i v, edges.val[i]? = some v → (sites.val[i]? = some true ↔ Hnf.SiteDef P A i) :=
     fun i v hv => marked i (by rw [← hel]; exact (List.getElem?_eq_some_iff.mp hv).choose)
   refine ⟨edges,sites,he,hs,hlen.trans hel.symm,hok,?_⟩

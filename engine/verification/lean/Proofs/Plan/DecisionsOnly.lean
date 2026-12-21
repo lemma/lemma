@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.NameIndex
 public import Proofs.Plan.PremisesAssemble
 public import Proofs.Plan.PremisesInstance
 public import Proofs.Plan.PremisesRequest
@@ -9,7 +10,6 @@ public import Proofs.Plan.TypingRustFinal
 public import Proofs.Plan.TypesOp8
 public import Proofs.Plan.TypingNarrowPrincipal
 public import Proofs.Plan.AcyclicMain
-public import Proofs.Plan.ScopeFitsB
 public import Proofs.Plan.OccWalk
 public import Proofs.Plan.OccDef
 public import Proofs.Plan.OccApps
@@ -32,8 +32,7 @@ namespace Lemma.Link
 
 /-- `Decide.typedAs`, with no hypothesis. -/
 theorem typedAs_final : Decide.typedAs :=
-  fun rp ra P A s expr ty Γ e T hI => typedAs_proof tyDec_tmNeeds
-    rp ra P A s expr ty Γ e T hI
+  typedAs_proof tyDec_tmNeeds
 
 /-- `Decide.ranked`, with no hypothesis. -/
 theorem ranked_final : Decide.ranked :=
@@ -48,19 +47,20 @@ theorem facts_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
   obtain ⟨hseal, cycle⟩ := PremFacts_sealed hApps hI F hF
   refine ⟨F, hF, hF1, hseal, cycle, fun d dl hd hdl => ?_,
-    fun d mi dl D m hd hD hm hfit => ?_⟩
+    fun index source d mi dl D m hd hD hm hfit => ?_⟩
   · have hs := PremRequestRows_spec rp F hF4 d
     refine PremDecides_of_spec (spec_mono hs ?_)
     intro b hb
     rw [hb, hd.1, PremRequestRows_lean hI.1 hFO dl]
   · exact PremDecides_of_spec
-      (PremMemberOkWith_spec hTyWf hTyped hOcc hI hFO d mi dl D m hfit hd hD hm)
+      (PremMemberOkWith_spec hTyWf hTyped hOcc hI source hFO d mi dl D m hfit hd hD hm)
 
 /-- Every decision of the Rust. -/
 theorem decisions : Decisions :=
   ⟨Produce.occurrences_proof, Produce.definitionOccurrences_proof, Produce.applications_proof,
-    Decide.fits_proof, Decide.resolves_proof_of tyDec_leastType,
-    Decide.scopeOk_proof_of tyDec_leastType, Decide.namesDistinct_proof, Decide.acyclic_proof,
+    (fun _ _ _ _ _ _ hin has => occurrences_fit_spec hin has),
+    Decide.resolves_proof,
+    Decide.scopeOk_proof, Decide.namesDistinct_proof, Decide.acyclic_proof,
     ranked_final, tyDec_leastType, typedAs_final, tySub_proof, tyWf_proof, Decide.dim_proof,
     Decide.measureOk_proof, Decide.shapeOk_proof, Decide.programRootOk_proof,
     memberOk_proof typedAs_final tyWf_proof Produce.occurrences_proof Produce.applications_proof,

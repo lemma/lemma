@@ -1,11 +1,12 @@
 module
+public import Proofs.Plan.ScopeLookup
 public import Proofs.Plan.TypingRustBasic
 public import Proofs.Plan.PremisesBasic
 public import Proofs.CommonRust
 
 /-! The lookups of `engine/src/core/plan/measures.rs` that the typer uses: `find_member`,
-`member_ty_copy`, `find_size`, `key_parts`, against `Definition.member`, `Program.memberTy`,
-`Definition.size` and `Definition.keyParts`. -/
+`indexed_member_ty`, `find_size`, against `Definition.member`, `Program.memberTy`,
+`Definition.size`. -/
 
 @[expose] public section
 
@@ -238,11 +239,20 @@ theorem typ_optRep_some' {α β : Type} {R : α → β → Prop} {a : Option α}
     (h : OptRep R a (some b)) : ∃ x, a = some x ∧ R x b := by
   cases a <;> simp_all [OptRep]
 
-/-- `member_ty_copy` gives the declared type of the first member with the label (`memberTy`). -/
-theorem typ_member_ty_copy (N : TypesNeeds) {rp : ir.program.Program} {P : Program}
-    (hP : ProgramRep rp P) {d label : Usize} {dl l : Nat} (hd : NatRep d dl) (hl : NatRep label l) :
-    ∃ r, plan.measures.member_ty_copy rp d label = .ok r ∧ OptRep TyRep r (P.memberTy dl l) := by
-  unfold plan.measures.member_ty_copy
+theorem typ_declaration {rp : ir.program.Program} {index : Option eval.table.KeyTable}
+    (hxidx : MemberSource rp index) {d : Usize} {rd : ir.program.Definition}
+    (hrd : rp.definitions.val[d.val]? = some rd) (label : Usize) :
+    plan.measures.declaration index rp d label = plan.measures.find_member rd label := by
+  cases index with
+  | none => simp [plan.measures.declaration, Lemma.Machine.scan_vec_index_ok _ _ _ hrd]
+  | some table => exact declaration_lookup_eq (hxidx table rfl) d label hrd
+
+/-- `indexed_member_ty` gives the declared type of the first member with the label (`memberTy`). -/
+theorem typ_indexed_member_ty {rp : ir.program.Program} {P : Program}
+    (hP : ProgramRep rp P)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) {d label : Usize} {dl l : Nat} (hd : NatRep d dl) (hl : NatRep label l) :
+    ∃ r, plan.measures.indexed_member_ty index rp d label = .ok r ∧ OptRep TyRep r (P.memberTy dl l) := by
+  unfold plan.measures.indexed_member_ty
   obtain ⟨hD1, hD2⟩ := typ_def_of hP hd
   cases hD : P.definitions[dl]? with
   | none =>
@@ -259,7 +269,7 @@ theorem typ_member_ty_copy (N : TypesNeeds) {rp : ir.program.Program} {P : Progr
       have : d.val < rp.definitions.val.length := by
         by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
       exact this
-    simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
+    simp only [hlt, ↓reduceIte, typ_declaration hxidx hrd, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
     obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
     rw [ho]
     simp only [bind_ok]
@@ -277,54 +287,8 @@ theorem typ_member_ty_copy (N : TypesNeeds) {rp : ir.program.Program} {P : Progr
       rw [hf] at hrel
       obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
       simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
-      obtain ⟨t, ht, htr⟩ := N.cloneTy _ _ hmr.2.1
-      refine ⟨some t, by simp [ht], ?_⟩
-      simp [Program.memberTy, hD, Definition.member, hM, OptRep, htr]
-
-theorem typ_key_part_of_label (N : TypesNeeds) {rd : ir.program.Definition} {D : Definition}
-    {nodes : List ir.program.Node} (hdef : DefRep nodes rd D) {label : Usize} {l : Nat}
-    (hl : NatRep label l) :
-    ∃ r, plan.measures.key_part_of_label rd label = .ok r ∧
-      OptRep KeyPartRep r ((D.member l).bind fun m =>
-        match m.ty with
-        | .elem e => e.keyPart?
-        | _ => none) := by
-  unfold plan.measures.key_part_of_label
-  obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
-  rw [ho]
-  simp only [bind_ok]
-  have hrel := typ_find_rel hdef.1 (fun m => decide (m.label = label))
-    (fun m => decide (m.label = l)) (fun a b hr => by
-      simp only [decide_eq_decide]; exact (typ_natrep_eq hr.1 hl))
-  cases o with
-  | none =>
-    rw [hq] at hrel
-    have := typ_optRep_none hrel
-    exact ⟨none, by simp, by simp [Definition.member, this, OptRep]⟩
-  | some i =>
-    obtain ⟨m, hm, hf⟩ := hq
-    rw [hf] at hrel
-    obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
-    simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
-    have hty := hmr.2.1
-    simp only [Definition.member, hM, Option.bind_some]
-    cases hm1 : m.ty with
-    | Elem e =>
-      rw [hm1] at hty
-      obtain ⟨E, hE, he⟩ := typ_tyRep_elem hty
-      rw [hE]
-      simp only
-      exact N.keyPartOf _ _ he
-    | List e =>
-      rw [hm1] at hty
-      obtain ⟨E, hE, he⟩ := typ_tyRep_list hty
-      rw [hE]
-      exact ⟨none, by simp, by simp [OptRep]⟩
-    | Keyed s ps =>
-      rw [hm1] at hty
-      obtain ⟨s', qs, hE, _⟩ := typ_tyRep_keyed hty
-      rw [hE]
-      exact ⟨none, by simp, by simp [OptRep]⟩
+      refine ⟨some m.ty, rfl, ?_⟩
+      simp [Program.memberTy, hD, Definition.member, hM, OptRep, hmr.2.1]
 
 theorem typ_mapM_take_succ {α β : Type} (f : α → Option β) (l : List α) (i : Nat)
     (hi : i < l.length) :
@@ -336,99 +300,5 @@ theorem typ_mapM_none_of_take {α β : Type} (f : α → Option β) (l : List α
     (h : (l.take i).mapM f = none) : l.mapM f = none := by
   rw [← List.take_append_drop i l, List.mapM_append, h]
   simp
-
-/-- `key_parts` is `Definition.keyParts`. -/
-theorem typ_key_parts (N : TypesNeeds) {rd : ir.program.Definition} {D : Definition}
-    {nodes : List ir.program.Node} (hdef : DefRep nodes rd D) :
-    ∃ r, plan.measures.key_parts rd = .ok r ∧
-      OptRep (fun (v : alloc.vec.Vec ir.syntax.KeyPart) ps => List.Forall₂ KeyPartRep v.val ps)
-        r D.keyParts := by
-  unfold plan.measures.key_parts
-  let f : Nat → Option KeyPart := fun l => (D.member l).bind fun m =>
-    match m.ty with
-    | .elem e => e.keyPart?
-    | _ => none
-  have hkey : D.keyParts = D.key.mapM f := rfl
-  have hlen : D.key.length = rd.key.val.length := hdef.2.1.length_eq.symm
-  have hloop : plan.measures.key_parts_loop rd (alloc.vec.Vec.new ir.syntax.KeyPart) true 0#usize ⦃
-      r => (r.2 = true → ∃ ps, D.key.mapM f = some ps ∧ List.Forall₂ KeyPartRep r.1.val ps) ∧
-        (r.2 = false → D.key.mapM f = none) ⦄ := by
-    unfold plan.measures.key_parts_loop plan.measures.key_parts_loop.body
-    apply loop.spec_decr_nat
-      (measure := fun (q : alloc.vec.Vec ir.syntax.KeyPart × Bool × Usize) =>
-        rd.key.val.length - q.2.2.val)
-      (inv := fun q => q.2.2.val ≤ rd.key.val.length ∧ q.1.val.length ≤ q.2.2.val ∧
-        (q.2.1 = true → ∃ ps, (D.key.take q.2.2.val).mapM f = some ps ∧
-          List.Forall₂ KeyPartRep q.1.val ps) ∧
-        (q.2.1 = false → (D.key.take q.2.2.val).mapM f = none))
-    · rintro ⟨parts, ok1, i⟩ ⟨hi, hpl, h1, h2⟩
-      simp only at hi hpl h1 h2 ⊢
-      by_cases hok : ok1 = true
-      · subst hok
-        simp only [↓reduceIte]
-        split_ifs with hl
-        · have hs : i.val < rd.key.val.length := hl
-          obtain ⟨ps, hps, hrel⟩ := h1 rfl
-          step as ⟨lab, hlab⟩
-          obtain ⟨a, b, ha, hb, hab⟩ := typ_forall₂_nth hdef.2.1 i.val hs
-          have hlab' : lab = a := by
-            rw [List.getElem?_eq_getElem hs] at ha
-            rw [hlab]; exact Option.some.inj ha
-          subst hlab'
-          obtain ⟨o, ho, hor⟩ := typ_key_part_of_label N hdef hab
-          rw [ho]
-          simp only [bind_ok]
-          have hsucc := typ_mapM_take_succ f D.key i.val (by omega)
-          have hbget : D.key[i.val] = b := by
-            rw [List.getElem?_eq_getElem (by omega)] at hb; exact Option.some.inj hb
-          rw [hbget] at hsucc
-          cases o with
-          | none =>
-            have hfb : f b = none := typ_optRep_none hor
-            simp only [bind_ok]
-            step as ⟨i', hi'⟩
-            refine ⟨by scalar_tac, by scalar_tac, fun h => absurd h (by simp), fun _ => ?_,
-              by scalar_tac⟩
-            rw [hi', hsucc, hps]; simp [hfb]
-          | some p =>
-            obtain ⟨q, hq, hpq⟩ := typ_optRep_some hor
-            have hfb : f b = some q := hq
-            have hlt : parts.val.length < Usize.max := by
-              have := rd.key.property; omega
-            step as ⟨parts', hp'⟩
-            step as ⟨i', hi'⟩
-            refine ⟨by scalar_tac, by simp [hp']; scalar_tac, fun _ => ?_, fun h => by simp at h,
-              by scalar_tac⟩
-            refine ⟨ps ++ [q], ?_, ?_⟩
-            · rw [hi', hsucc, hps]; simp [hfb]
-            · rw [hp']; exact List.rel_append hrel (List.Forall₂.cons hpq List.Forall₂.nil)
-        · simp only [spec_ok]
-          have : i.val = rd.key.val.length := by scalar_tac
-          refine ⟨fun _ => ?_, fun h => by simp at h⟩
-          obtain ⟨ps, hps, hrel⟩ := h1 rfl
-          refine ⟨ps, ?_, hrel⟩
-          rw [this, ← hlen, List.take_length] at hps
-          exact hps
-      · have hf : ok1 = false := by simpa using hok
-        subst hf
-        simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-        exact ⟨fun h => by simp at h, fun _ => typ_mapM_none_of_take f D.key _ (h2 rfl)⟩
-    · refine ⟨by simp, by simp [alloc.vec.Vec.new], fun _ => ⟨[], by simp, ?_⟩,
-        fun h => by simp at h⟩
-      have : (alloc.vec.Vec.new ir.syntax.KeyPart).val = [] := rfl
-      simp [this]
-  obtain ⟨⟨parts, ok1⟩, hx, h1, h2⟩ := Lemma.Proofs.spec_imp_exists hloop
-  rw [hx]
-  simp only [bind_ok]
-  cases ok1 with
-  | true =>
-    obtain ⟨ps, hps, hr⟩ := h1 rfl
-    refine ⟨some parts, by simp, ?_⟩
-    rw [hkey, hps]
-    exact hr
-  | false =>
-    refine ⟨none, by simp, ?_⟩
-    rw [hkey, h2 rfl]
-    trivial
 
 end Lemma.Link

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesDim9
+public import Proofs.Plan.BinderSlice
 import all Aeneas.Std.Core.Core
 public import Aeneas.Std.Primitives
 public import Proofs.Plan.MeasuresBuiltin
@@ -19,7 +20,7 @@ open Lemma.Ir
 /-- The kind of the Rust stands for the kind of the Lean. -/
 def Tt_KindRep : plan.types.Kind → Kind → Prop
   | .Ratio, .ratio => True
-  | .Dim v, .dim d => DimListRep v.val d
+  | .Dim s, .dim d => ∃ v : alloc.vec.Vec (Usize × I64), s = v.deref ∧ DimListRep v.val d
   | _, _ => False
 
 /-- What `op_type` says of the type that `opType` gives. -/
@@ -27,6 +28,28 @@ def Tt_OpRes (l : Option Elem) (r : Option ir.syntax.Elem) : Prop :=
   match r with
   | some e => ∃ E, ElemRep e E ∧ l = some E
   | none => l = none ∨ ∀ E, l = some E → ∃ d, E = .measure (.dimension d) ∧ ¬ d.Fits64
+
+
+open plan.occurrences.Direct.Insts
+
+abbrev dimBuffer := Lemma_irPlanPremisesTableBuffer (Usize × I64)
+
+theorem forward_decision {M T : Type} (call : CopyTrace.Call T M)
+    (next : core.result.Result T eval.storage.Stop × M → CopyTrace.Call T M)
+    (same : ∀ x, next x = ok x) :
+    Std.bind call next = call := by
+  rw [funext same]
+  exact Aeneas.Std.bind_pure call
+
+theorem direct_dimension (v : alloc.vec.Vec (Usize × I64)) :
+    plan.types.copy_slice (BuiltinCopy (Usize × I64)) dimBuffer v.deref () = ok (.Ok v,()) :=
+  CopyTrace.direct_ok (CopyTrace.slice (BuiltinCopy (Usize × I64)) (prior := []) (state := ())
+    (CopyTrace.direct_fresh _ 1) trivial v)
+
+def checkedType (l : Option Elem) :
+    (core.result.Result (Option ir.syntax.Elem) eval.storage.Stop × Unit) → Prop
+  | (.Ok e,()) => Tt_OpRes l e
+  | (.Err _,()) => False
 
 theorem Tt_dim_length {l : List (Usize × I64)} {d : Dimension} (h : DimListRep l d) :
     l.length ≤ measureLimit := by
@@ -71,16 +94,14 @@ theorem Tt_kind_of (e : ir.syntax.Elem) (E : Elem) (he : ElemRep e E) :
       | some k => ∃ K, E.kind? = some K ∧ Tt_KindRep k K ⦄ := by
   cases e <;> cases E <;> simp only [ElemRep] at he
   all_goals try (simp [plan.types.kind_of, Elem.kind?]; done)
-  · simp only [plan.types.kind_of, Elem.kind?, spec_ok]
+  · simp only [plan.types.kind_of, Elem.kind?, lift, bind_ok, spec_ok]
     refine ⟨.dim 0, rfl, ?_⟩
-    simp [Tt_KindRep, alloc.vec.Vec.new, DimListRep]
+    exact ⟨alloc.vec.Vec.new _, by apply Slice.ext; rfl, by simp [alloc.vec.Vec.new,DimListRep]⟩
   · rename_i m M
     cases m <;> cases M <;> simp only [MeasRep] at he
     · simp [plan.types.kind_of, Elem.kind?, Tt_KindRep]
     · rename_i v d
-      simp only [plan.types.kind_of]
-      rw [Tt_to_vec (BuiltinClone (Usize × I64)) (meas_builtin_clone _) v]
-      simp only [Std.bind_ok, spec_ok, Elem.kind?]
-      exact ⟨.dim d, rfl, he⟩
+      simp only [plan.types.kind_of, spec_ok, Elem.kind?]
+      exact ⟨.dim d, rfl, v, rfl, he⟩
 
 end Lemma.Link

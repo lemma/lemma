@@ -40,170 +40,115 @@ theorem rk_zip_take_mono {α β : Type} (Q : α × β → Prop) :
 def rkApplyCond (A : Annotations) (f : Nat) (x : Ann) (p : (Nat × Expr) × Ann) : Prop :=
   Ann.Below p.2 x ∧ p.2.rank < (A.member f p.1.1).rank
 
-/-- What one iteration of `apply_ranks_ok_loop` ends with. -/
-def rkApplyPost (ra : ir.annotations.Annotations) (A : Annotations) (item : plan.ranking.Item)
-    (x : Ann) (f : Usize) (args : Slice ir.program.Argument) (ars : List (Nat × Expr))
-    (stack0 : alloc.vec.Vec plan.ranking.Item) (j : Usize) :
-    ControlFlow (alloc.vec.Vec plan.ranking.Item × Bool × Usize)
-      (Bool × alloc.vec.Vec plan.ranking.Item) → Prop
-  | done y =>
-    (y.1 = true ↔ ∀ p ∈ ars.zip x.parts, rkApplyCond A f.val x p) ∧
-      (y.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
-        y.2.val = stack0.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item))
-  | cont x' =>
-    x'.2.2.val ≤ args.val.length ∧
-      (∃ refs, List.Forall₂ (AnnRefRep ra) refs (x.parts.take x'.2.2.val) ∧
-        x'.1.val = stack0.val ++
-          (((args.val.map (·.expr)).take x'.2.2.val).zip refs).map (rkMk item) ∧
-        (x'.2.1 = true ↔ ∀ p ∈ (ars.take x'.2.2.val).zip (x.parts.take x'.2.2.val),
-          rkApplyCond A f.val x p)) ∧
-      (args.val.length - x'.2.2.val + if x'.2.1 = true then 1 else 0) <
-        args.val.length - j.val + 1
+open SC.DiscoveryWriter
 
-theorem rk_apply_loop (hCT : TypesCloneTy) {rp : ir.program.Program}
+theorem rk_apply_loop {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {A : Annotations} (hw : WfAnnotations ra)
-    (hAll : AnnRepAll ra A) (item : plan.ranking.Item) (x : Ann) (hx : AnnRefRep ra item.ann x)
+    (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (item : plan.ranking.Item) (x : Ann) (hx : AnnRefRep ra item.ann x)
     (f : Usize) (args : Slice ir.program.Argument) (ars : List (Nat × Expr))
     (hargs : ArgsRep rp.exprs.nodes.val args.val ars) (hlen : x.parts.length = args.val.length)
     (stack0 : alloc.vec.Vec plan.ranking.Item)
-    (hcap : stack0.val.length + args.val.length ≤ Usize.max) :
-    ∀ (stack1 : alloc.vec.Vec plan.ranking.Item) (ok1 : Bool) (i1 : Usize),
-    i1.val ≤ args.val.length → ∀ (refs0 : List plan.AnnRef),
-    List.Forall₂ (AnnRefRep ra) refs0 (x.parts.take i1.val) →
-    stack1.val = stack0.val ++ (((args.val.map (·.expr)).take i1.val).zip refs0).map (rkMk item) →
-    (ok1 = true ↔ ∀ p ∈ (ars.take i1.val).zip (x.parts.take i1.val), rkApplyCond A f.val x p) →
-    plan.ranking.apply_ranks_ok_loop ra item.expr item.ann item.scope item.ops f args stack1
-      item.ann ok1 i1 ⦃ r =>
+    (hcap : stack0.val.length + args.val.length ≤ nodeLimit) (copies : RankCopies item)
+    (st : RankItems) (valid : Bool) (j : Usize)
+    (hj : j.val ≤ args.val.length) (refs : List plan.AnnRef)
+    (hrefs : List.Forall₂ (AnnRefRep ra) refs (x.parts.take j.val))
+    (hst : st.val = stack0.val ++ (((args.val.map (·.expr)).take j.val).zip refs).map (rkMk item))
+    (hok : valid = true ↔ ∀ p ∈ (ars.take j.val).zip (x.parts.take j.val), rkApplyCond A f.val x p) :
+    ∃ r, Checks (fun inst state =>
+      plan.ranking.apply_ranks_ok_loop inst state roots ra item.expr item.ann item.scope item.ops f args st
+        item.ann valid j) r ∧
       (r.1 = true ↔ ∀ p ∈ ars.zip x.parts, rkApplyCond A f.val x p) ∧
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
-        r.2.val = stack0.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) ⦄ := by
-  intro stack1 ok1 i1 hi refs0 hrefs hstack hok
+        r.2.val = stack0.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) := by
   have hal : args.val.length = ars.length := scopeA_args_length hargs
-  unfold plan.ranking.apply_ranks_ok_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.ranking.Item × Bool × Usize) =>
-      args.val.length - q.2.2.val + (if q.2.1 = true then 1 else 0))
-    (inv := fun q => q.2.2.val ≤ args.val.length ∧
-      ∃ refs, List.Forall₂ (AnnRefRep ra) refs (x.parts.take q.2.2.val) ∧
-        q.1.val = stack0.val ++ (((args.val.map (·.expr)).take q.2.2.val).zip refs).map (rkMk item) ∧
-        (q.2.1 = true ↔ ∀ p ∈ (ars.take q.2.2.val).zip (x.parts.take q.2.2.val),
-          rkApplyCond A f.val x p))
-  · rintro ⟨st, ok2, j⟩ ⟨hj, refs, hrefs', hst, hok'⟩
-    simp only at hj hrefs' hst hok' ⊢
-    unfold plan.ranking.apply_ranks_ok_loop.body
-    cases ok2 with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨⟨fun h => absurd h (by simp), fun h => ?_⟩, fun h => absurd h (by simp)⟩
-      have := hok'.mpr (rk_zip_take_mono _ j.val ars x.parts h)
-      simp at this
-    | true =>
-      simp only [↓reduceIte]
-      by_cases hlt : j.val < args.val.length
-      · have hlt' : j < Slice.len args := (slice_len_lt args j).mpr hlt
-        simp only [hlt', ↓reduceIte]
-        have hjx : j.val < x.parts.length := by omega
-        obtain ⟨part, hpart, hprep⟩ := AnnRefRep.part hw hx j hjx
-        rw [hpart]
-        simp only [bind_ok]
-        obtain ⟨a2, ha2⟩ : ∃ a2, args.val[j.val]? = some a2 := ⟨_, List.getElem?_eq_getElem hlt⟩
-        rw [slice_at j ha2]
-        simp only [bind_ok]
-        obtain ⟨q, hq, hql, hqe⟩ := scopeA_args_get hargs ha2
-        have hjars : j.val < ars.length := by omega
-        have hmem := rk_member_ann hAll f a2.label
-        step with hmem as ⟨ar, har⟩
-        obtain ⟨mr, hmr, hmrv⟩ := har.rank
-        rw [hmr]
-        simp only [bind_ok]
-        have hb := rk_below hprep hx
-        step with hb as ⟨b, hbb⟩
-        obtain ⟨pr, hpr, hprv⟩ := hprep.rank
-        have hcap' : st.val.length < Usize.max := by
-          have hrl : refs.length = j.val := by
-            have := hrefs'.length_eq
-            simp at this; omega
-          have : st.val.length = stack0.val.length + j.val := by
-            rw [hst]; simp [List.length_zip, hrl]; omega
-          omega
-        have hrl : refs.length = j.val := by
-          have := hrefs'.length_eq
-          simp at this; omega
-        have hqj : ars[j.val] = q := by
-          have := hq; rw [List.getElem?_eq_getElem hjars] at this; exact Option.some.inj this
-        have hlabel : A.member f.val a2.label.val = A.member f.val q.1 := by rw [hql.1]
-        have hfin : ∀ ok2 : Bool,
-            (ok2 = true ↔ rkApplyCond A f.val x (q, x.parts[j.val])) →
-            (do
-              let stack1 ← plan.ranking.push_part st
-                { expr := item.expr, ann := item.ann, scope := item.scope, ops := item.ops } a2.expr part
-              let i3 ← j + 1#usize
-              ok (cont (stack1, ok2, i3))) ⦃ rkApplyPost ra A item x f args ars stack0 j ⦄ := by
-          intro ok2 hok2
-          step with rk_push_part hCT st item a2.expr part hcap' as ⟨st1, hst1⟩
-          step as ⟨j1, hj1⟩
-          have htakeA : (args.val.map (·.expr)).take (j.val + 1) =
-              (args.val.map (·.expr)).take j.val ++ [a2.expr] := by
-            rw [List.take_add_one]
-            have : (args.val.map (·.expr))[j.val]? = some a2.expr := by simp [ha2]
-            rw [this]; rfl
-          have htakeX : x.parts.take (j.val + 1) = x.parts.take j.val ++ [x.parts[j.val]] := by
-            rw [List.take_add_one, List.getElem?_eq_getElem hjx]; rfl
-          unfold rkApplyPost
-          dsimp only
-          refine ⟨by omega, ⟨refs ++ [part], ?_, ?_, ?_⟩, ?_⟩
-          · rw [hj1, htakeX]
-            exact List.rel_append hrefs' (.cons hprep .nil)
-          · rw [hj1, hst1, hst, htakeA, List.zip_append (by simp [hrl]; omega)]
-            simp [rkMk]
-          · rw [hj1, rk_zip_take_succ ars x.parts _ j.val hjars hjx]
-            rw [hqj]
-            constructor
-            · intro h
-              exact ⟨hok'.mp rfl, hok2.mp h⟩
-            · rintro ⟨-, h⟩
-              exact hok2.mpr h
-          · rw [hj1]
-            cases ok2 <;> simp <;> omega
-        cases b with
-        | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
-          refine spec_mono (hfin false ?_) (fun r hr => by cases r with | done y => exact hr | cont x' => exact hr)
-          constructor
-          · intro h; exact absurd h (by simp)
-          · rintro ⟨h, -⟩; exact absurd (hbb.mpr h) (by simp)
-        | true =>
-          simp only [↓reduceIte]
-          rw [hpr]
-          simp only [bind_ok]
-          refine spec_mono (hfin _ ?_) (fun r hr => by cases r with | done y => exact hr | cont x' => exact hr)
-          rw [hlabel] at hmrv
-          constructor
-          · intro h
-            have : pr.val < mr.val := by simpa [UScalar.lt_equiv] using h
-            exact ⟨hbb.mp rfl, by rw [← hprv, ← hmrv]; exact this⟩
-          · rintro ⟨-, h⟩
-            simp only [decide_eq_true_eq, UScalar.lt_equiv]
-            rw [hprv, hmrv]; exact h
-      · have hlt' : ¬ j < Slice.len args := fun h => hlt ((slice_len_lt args j).mp h)
-        simp only [hlt', ↓reduceIte, spec_ok]
-        have hjl : j.val = args.val.length := by omega
-        rw [hjl, List.take_of_length_le (by omega), List.take_of_length_le (by omega)] at hok'
-        rw [hjl, List.take_of_length_le (by omega)] at hrefs'
-        rw [hjl, List.take_of_length_le (by simp)] at hst
-        refine ⟨⟨fun _ => hok'.mp rfl, fun h => by simp⟩, fun _ => ⟨refs, hrefs', hst⟩⟩
-  · exact ⟨hi, refs0, hrefs, hstack, hok⟩
+  cases valid with
+  | false =>
+    refine ⟨(false,st),Checks.constant _ ?_,⟨by simp,fun h => hok.mpr (rk_zip_take_mono _ j.val ars x.parts h)⟩,by simp⟩
+    intro M inst state
+    unfold plan.ranking.apply_ranks_ok_loop
+    rw [loop.eq_def]
+    simp [plan.ranking.apply_ranks_ok_loop.body]
+  | true =>
+    by_cases hlt : j.val < args.val.length
+    · have active := (slice_len_lt args j).mpr hlt
+      have hjx : j.val < x.parts.length := by omega
+      obtain ⟨part,hpart,hprep⟩ := AnnRefRep.part hw hx j hjx
+      obtain ⟨a2,ha2⟩ : ∃ a2, args.val[j.val]? = some a2 := ⟨_,List.getElem?_eq_getElem hlt⟩
+      obtain ⟨q,hq,hql,_⟩ := scopeA_args_get hargs ha2
+      have hjars : j.val < ars.length := by omega
+      obtain ⟨ar,root,har⟩ := spec_imp_exists (rk_root_annotation hAll hRoots f a2.label)
+      obtain ⟨mr,hmr,hmrv⟩ := har.rank
+      obtain ⟨b,read,hbb⟩ := spec_imp_exists (rk_below hprep hx)
+      obtain ⟨pr,hpr,hprv⟩ := hprep.rank
+      have hrl : refs.length = j.val := by
+        have := hrefs.length_eq
+        simp at this
+        omega
+      have room : st.val.length < nodeLimit := by
+        rw [hst]; simp [List.length_zip,hrl]; omega
+      have hqj : ars[j.val] = q := by
+        rw [List.getElem?_eq_getElem hjars] at hq; exact Option.some.inj hq
+      have hlabel : A.member f.val a2.label.val = A.member f.val q.1 := by rw [hql.1]
+      rw [hlabel] at hmrv
+      let good := b && decide (pr < mr)
+      have good_iff : good = true ↔ rkApplyCond A f.val x (q,x.parts[j.val]) := by
+        simp only [good,Bool.and_eq_true,hbb,decide_eq_true_eq,UScalar.lt_equiv,hprv,hmrv,rkApplyCond]
+      obtain ⟨st1,push,hst1⟩ := rk_push_part st item a2.expr part copies room
+      obtain ⟨j1,inc,eq⟩ := spec_imp_exists (Usize.add_spec (x := j) (y := 1#usize)
+        (by have := args.property; scalar_tac))
+      have hj1 : j1.val = j.val + 1 := by rw [eq]; simp
+      have htakeA : (args.val.map (·.expr)).take (j.val + 1) =
+          (args.val.map (·.expr)).take j.val ++ [a2.expr] := by
+        rw [List.take_add_one]
+        have : (args.val.map (·.expr))[j.val]? = some a2.expr := by simp [ha2]
+        rw [this]; rfl
+      have htakeX : x.parts.take (j.val + 1) = x.parts.take j.val ++ [x.parts[j.val]] := by
+        rw [List.take_add_one,List.getElem?_eq_getElem hjx]; rfl
+      obtain ⟨r,tail,post⟩ := rk_apply_loop hw hAll hRoots item x hx f args ars hargs hlen stack0 hcap
+        copies st1 good j1 (by omega) (refs ++ [part])
+        (by rw [hj1,htakeX]; exact List.rel_append hrefs (.cons hprep .nil))
+        (by rw [hj1,hst1,hst,htakeA,List.zip_append (by simp [hrl]; omega)]; simp)
+        (by rw [hj1,rk_zip_take_succ ars x.parts _ j.val hjars hjx,hqj,← hok,eq_self,true_and]; exact good_iff)
+      refine ⟨r,push.thenCall tail ?_ ?_,post⟩
+      · intro M inst state mid h
+        unfold plan.ranking.apply_ranks_ok_loop
+        rw [loop.eq_def]
+        simp only [plan.ranking.apply_ranks_ok_loop.body,ite_true,active,hpart,bind_ok,
+          slice_at j ha2,root,hmr,read]
+        cases b <;> simp [hpr,h,good,inc,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M inst state reason mid h
+        unfold plan.ranking.apply_ranks_ok_loop
+        rw [loop.eq_def]
+        simp only [plan.ranking.apply_ranks_ok_loop.body,ite_true,active,hpart,bind_ok,
+          slice_at j ha2,root,hmr,read]
+        cases b <;> simp [hpr,h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · have stop := mt (slice_len_lt args j).mp hlt
+      have hjl : j.val = args.val.length := by omega
+      rw [hjl,List.take_of_length_le (by omega),List.take_of_length_le (by omega)] at hok
+      rw [hjl,List.take_of_length_le (by omega)] at hrefs
+      rw [hjl,List.take_of_length_le (by simp)] at hst
+      refine ⟨(true,st),Checks.constant _ ?_,hok,fun _ => ⟨refs,hrefs,hst⟩⟩
+      intro M inst state
+      unfold plan.ranking.apply_ranks_ok_loop
+      rw [loop.eq_def]
+      simp only [plan.ranking.apply_ranks_ok_loop.body,ite_true,stop,ite_false,bind_ok]
+termination_by args.val.length - j.val
 
-theorem rk_apply_ranks_ok (hCT : TypesCloneTy) {rp : ir.program.Program}
+theorem rk_apply_ranks_ok {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {A : Annotations} (hw : WfAnnotations ra)
-    (hAll : AnnRepAll ra A) (item : plan.ranking.Item) (x : Ann) (hx : AnnRefRep ra item.ann x)
+    (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (item : plan.ranking.Item) (x : Ann) (hx : AnnRefRep ra item.ann x)
     (f : Usize) (args : Slice ir.program.Argument) (ars : List (Nat × Expr))
     (hargs : ArgsRep rp.exprs.nodes.val args.val ars) (stack : alloc.vec.Vec plan.ranking.Item)
-    (hcap : stack.val.length + args.val.length ≤ Usize.max) :
-    plan.ranking.apply_ranks_ok ra item f args stack ⦃ r =>
+    (hcap : stack.val.length + args.val.length ≤ nodeLimit) (copies : RankCopies item) :
+    ∃ r, Checks (fun inst state => plan.ranking.apply_ranks_ok inst state roots ra item f args stack) r ∧
       (r.1 = true ↔ x.parts.length = ars.length ∧ ∀ p ∈ ars.zip x.parts, rkApplyCond A f.val x p) ∧
       (r.1 = true → ∃ refs, List.Forall₂ (AnnRefRep ra) refs x.parts ∧
-        r.2.val = stack.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) ⦄ := by
+        r.2.val = stack.val ++ ((args.val.map (·.expr)).zip refs).map (rkMk item)) := by
   unfold plan.ranking.apply_ranks_ok
   have hal : args.val.length = ars.length := scopeA_args_length hargs
   obtain ⟨n1, hn1, hn1v⟩ := hx.parts_len
@@ -214,19 +159,18 @@ theorem rk_apply_ranks_ok (hCT : TypesCloneTy) {rp : ir.program.Program}
       have : (Slice.len args).val = args.val.length := rfl
       rw [← hn1v, ← hne, this]
     simp only [hne, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    have hloop := rk_apply_loop hCT hw hAll item x hx f args ars hargs hlen stack hcap stack true
+    have hloop := rk_apply_loop hw hAll hRoots item x hx f args ars hargs hlen stack hcap copies stack true
       0#usize (by simp) [] (by simp) (by simp) (by simp)
-    refine spec_mono hloop ?_
-    intro r hr
-    exact ⟨⟨fun h => ⟨by omega, hr.1.mp h⟩, fun h => hr.1.mpr h.2⟩, hr.2⟩
+    obtain ⟨r,checks,hr⟩ := hloop
+    exact ⟨r,checks,⟨fun h => ⟨by omega, hr.1.mp h⟩, fun h => hr.1.mpr h.2⟩, hr.2⟩
   · have hne' : (Slice.len args != n1) = true := by simpa using hne
-    simp only [hne', ↓reduceIte, spec_ok]
+    simp only [hne', ↓reduceIte]
     have hlen : ¬ x.parts.length = args.val.length := by
       intro h
       apply hne
       apply UScalar.eq_of_val_eq
       have : (Slice.len args).val = args.val.length := rfl
       rw [this, hn1v, h]
-    refine ⟨⟨fun h => absurd h (by simp), fun h => absurd (by omega) hlen⟩, fun h => absurd h (by simp)⟩
+    exact ⟨(false,stack),Checks.pure _,by simp [← hal,hlen]⟩
 
 end Lemma.Link

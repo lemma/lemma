@@ -65,7 +65,8 @@ def TypesInstDefs : Prop :=
   ∀ (e : ir.syntax.Elem) (E : Elem), ElemRep e E →
     ∃ o, plan.types.inst_defs e = .ok o ∧
       match o with
-      | some v => ∃ S, E.instDefs = some S ∧ SetRep v S
+      | some v => ∃ S, E.instDefs = some S ∧
+          ∃ ids, plan.types.InstanceDefs.as_slice v = .ok (alloc.vec.Vec.deref ids) ∧ SetRep ids S
       | none => E.instDefs = none
 
 def TypesCallee : Prop :=

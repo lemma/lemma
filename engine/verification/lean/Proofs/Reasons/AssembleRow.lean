@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.RankingFinal
+public import Proofs.Plan.ScopeMain
+public import Proofs.Plan.WalkRead
 public import Specification.Link.Plan
 public import Proofs.Reasons.AssembleHolds
 public import Proofs.Plan.ReportsSizes
@@ -13,6 +16,8 @@ public import Proofs.Plan.Pl2Occ
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir
 
 namespace Lemma.Link
+
+open SC.DiscoveryWriter
 
 /-- The premise of a kind at the size of a unit that `Spot.Holds` quantifies over. -/
 def RowHolds (P : Program) (A : Annotations) (dl ml ul : Nat) (T : Table)
@@ -29,42 +34,17 @@ theorem holds_size_iff (P : Program) (A : Annotations) (dl ml ul : Nat)
         R.name = ul → RowHolds P A dl ml ul T R k := by
   cases k <;> simp only [Spot.Holds, RowHolds]
 
-/-- The body of `holds_row`, with the tuple taken apart. -/
-theorem holds_row_eq (rp : ir.program.Program) (ra : ir.annotations.Annotations)
-    (sealed : Slice Bool) (d m u t r : Usize)
-    (k : plan.reports.Rejection) :
-    plan.holds_row rp ra sealed (d, m, u, t, r) k = (do
-      let a ← plan.size_ann ra d m u
-      let d1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ir.program.Definition) rp.definitions d
-      let t1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ir.program.Table) d1.tables t
-      let ur ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
-        ir.program.UnitRow) t1.rows r
-      match k with
-      | plan.reports.Rejection.Scope =>
-        let occs ← plan.occurrences.occurrences rp ra ur.size a
-        plan.scope.scope_ok rp ra sealed d ur.size a (alloc.vec.Vec.deref occs)
-      | plan.reports.Rejection.Ranking =>
-        let b ← plan.ranking.ranked rp ra d ur.size a
-        if b then
-          let i ← plan.ann_rank ra a
-          let i1 ← plan.unit_rank ra d m u
-          ok (decide (i < i1))
-        else ok false
-      | plan.reports.Rejection.Typing => plan.premises.size_ok rp ra d t r) := rfl
-
 theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} {sh : plan.Shared}
-    (E : Env rp ra P A sh) (sealed : Slice Bool) (hSe : SealedRep sealed.val P A)
+    (E : Env rp ra P A sh)
     (d m u t r : Usize) (dl ml ul : Nat) (D : Definition) (T : Table) (R : UnitRow)
     (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (hD : P.definitions[dl]? = some D)
     (hT : D.tables[t.val]? = some T) (hR : T.rows[r.val]? = some R)
     (hTm : T.measure = ml) (hRu : R.name = ul)
     (k : plan.reports.Rejection)
     (hprev : ∀ k', KindBefore k' (rejectionIr k) → RowHolds P A dl ml ul T R k') :
-    ∃ b, plan.holds_row rp ra sealed (d, m, u, t, r) k = ok b ∧
-      (b = true ↔ RowHolds P A dl ml ul T R (rejectionIr k)) := by
+    Classifies (fun inst state => plan.holds_row inst state sh rp ra (d, m, u, t, r) k)
+      (RowHolds P A dl ml ul T R (rejectionIr k)) := by
   have hin := E.hin
   obtain ⟨hprog, hwp, hann, hwa, hrep, harep, -⟩ := hin
   have hTmem : T ∈ D.tables := List.mem_of_getElem? hT
@@ -79,8 +59,7 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
   rw [hTm, hRu] at ha
   have hhas : P.HasExpr R.size :=
     ⟨D, List.mem_of_getElem? hD, Or.inr ⟨T, hTmem, R, hRmem, Or.inl Relation.ReflTransGen.refl⟩⟩
-  have hdlt : dl < P.definitions.length := (List.getElem?_eq_some_iff.mp hD).1
-  rw [holds_row_eq]
+  simp only [plan.holds_row,uncurry]
   rw [hae]
   simp only [bind_ok, alloc.vec.Vec.index_slice_index]
   rw [vec_idx d hrd]
@@ -93,28 +72,35 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
   cases k with
   | Scope =>
     simp only [rejectionIr, RowHolds]
-    obtain ⟨v, hv, hvr⟩ := E.hy.occ rp ra P A rr.size a R.size (A.size dl ml ul)
-      E.hin hhas hex ha
-    rw [hv]
-    simp only [bind_ok]
-    exact E.hy.scopeOk rp ra P A sealed d rr.size a (alloc.vec.Vec.deref v) dl R.size
-      (A.size dl ml ul) E.hin hSe hhas hd hdlt hex ha (by simpa using hvr)
+    obtain ⟨walk,get,rep⟩ := definitionWalk_at (occsRep_zipIdx E.hsh.occs) hd hD
+    obtain ⟨v,hv,hvr⟩ := rep.row hdr t r hT hR
+    rw [hTm,hRu] at hvr
+    simp only [vec_idx d get,bind_ok,hv]
+    obtain ⟨b,hb,hbi⟩ := scopeA_scope_ok_decides E.hin E.hsh.indexes.members
+      (alloc.vec.Vec.deref sh.facts.sealed) (by simpa using E.hsh.sealed)
+      d rr.size a v dl R.size (A.size dl ml ul) hhas hd hex ha hvr
+    refine ⟨b,hb.thenCall (Checks.pure _) ?_ ?_,hbi⟩
+    · intro M inst state mid h
+      simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M inst state reason mid h
+      simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   | Ranking =>
     simp only [rejectionIr, RowHolds]
     have hsc := hprev Rejection.scope ⟨0, 1, rfl, rfl, by omega⟩
     simp only [RowHolds] at hsc
     have hsz := size_tree_lt harep hD hTmem hRmem
     rw [hTm, hRu] at hsz
-    obtain ⟨b, hb, hbi⟩ := E.hy.ranked rp ra P A d rr.size a dl R.size (A.size dl ml ul)
-      E.hin E.hA hd hex ha ⟨A.size dl ml ul, hsc.1, hsz⟩
-    rw [hb]
-    simp only [bind_ok]
-    obtain ⟨rk, hrk, hrkv⟩ := AnnRefRep.rank ha
-    rw [hrk]
-    simp only [bind_ok]
-    obtain ⟨ur, hur, hurv⟩ := Lemma.Proofs.spec_imp_exists (unit_rank_spec ra d m u)
-    rw [hur]
-    simp only [bind_ok]
+    obtain ⟨b, hb, hbi⟩ := rk_ranked (typedAs_proof tyDec_tmNeeds) rp ra P A sh.members sh.roots d rr.size a dl R.size (A.size dl ml ul)
+      E.hin E.hA E.hsh.indexes.members E.hsh.indexes.roots hd hex ha ⟨A.size dl ml ul, hsc.1, hsz⟩
+    obtain ⟨rk,hrk,hrkv⟩ := AnnRefRep.rank ha
+    obtain ⟨ur,hur,hurv⟩ := Lemma.Proofs.spec_imp_exists (unit_rank_spec ra d m u)
+    refine ⟨if b then decide (rk < ur) else false,hb.thenCall (Checks.pure _) ?_ ?_,?_⟩
+    · intro M inst state mid h
+      cases b <;> simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,hrk,hur]
+    · intro M inst state reason mid h
+      simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     have hrank : ur.val = A.unitRank dl ml ul := by
       have h2 := ((hann dl D hD).2 T hTmem R hRmem).2
       rw [hTm, hRu] at h2
@@ -125,7 +111,6 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       | some x => intro h1 h2; rw [h1]; exact h2.1
     by_cases hbt : b = true
     · simp only [hbt, ↓reduceIte]
-      refine ⟨decide (rk < ur), rfl, ?_⟩
       simp only [decide_eq_true_eq]
       constructor
       · intro h
@@ -135,13 +120,15 @@ theorem holds_row_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
       · rintro ⟨-, h⟩
         scalar_tac
     · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-      exact ⟨false, rfl, ⟨fun h => absurd h (by simp), fun h => absurd (hbi.mpr h.1) hbt⟩⟩
+      exact ⟨fun h => absurd h (by simp), fun h => absurd (hbi.mpr h.1) hbt⟩
   | Typing =>
     simp only [rejectionIr, RowHolds]
     have hsc := hprev Rejection.scope ⟨0, 2, rfl, rfl, by omega⟩
     simp only [RowHolds] at hsc
     have hsz := size_tree_lt harep hD hTmem hRmem
     rw [hTm, hRu] at hsz
-    exact E.hy.sizeOk rp ra P A d t r dl D T R E.hin hd hD hT hR ⟨A.size dl ml ul, hsc.1, hsz⟩
+    obtain ⟨b,hb,hbi⟩ := E.hy.sizeOk rp ra P A (some sh.members) (by intro k hk; cases hk; exact E.hsh.indexes.members)
+      d t r dl D T R E.hin hd hD hT hR ⟨A.size dl ml ul, hsc.1, hsz⟩
+    exact ⟨b,Checks.constant _ (by intros; simp [hb]),hbi⟩
 
 end Lemma.Link

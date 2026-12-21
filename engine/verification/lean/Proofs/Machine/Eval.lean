@@ -1,4 +1,5 @@
 module
+public import Proofs.ExecutionContinuation
 public import Proofs.Machine.Start
 public import Proofs.Machine.NamedProof
 public import Proofs.Machine.RunLoop0
@@ -88,12 +89,13 @@ work of the answer or when the work stack does, and what it returns is the memo 
 law, with the root places. -/
 theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
-    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (small : CellsSmall heap)
     (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
     {S : Type} {ops : eval.stacks.WorkStack S} (model : WorkModel ops) (stack : S)
     (fresh : eval.stacks.PlaceStack.new = ok (model.view stack)) (active : model.live stack) :
     eval.evaluate_roots ops ctx heap stack ⦃ r => match r.1 with
-      | .Err reason => model.stopped E.length reason ∨ Stopped (machineWork c E) reason
+      | .Err reason => (model.stopped E.length reason ∨ model.startup (rootMembers c) reason) ∨
+          Stopped (workFromCells c E heap.cells.val.length) reason
       | .Ok (m, roots) => ∃ (es : List Entry) (ps : List Place),
         model.live r.2.2 ∧ HeapExtends heap r.2.1 ∧
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) roots.val ps ∧
@@ -113,10 +115,10 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
   rw [hr0]
   cases r0 with
   | Err s =>
-    have hstop : Stopped (machineWork c E) s := by
+    have hstop : Stopped (workFromCells c E heap.cells.val.length) s := by
       refine ⟨hpost0.1, ?_⟩
       have h1 := hpost0.2
-      have h2 := hinit.1
+      unfold workFromCells
       have : c.requestCost + c.requestPaths ≤ machineWork c E := by
         unfold machineWork answerWork; omega
       omega
@@ -125,29 +127,58 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
       core.convert.FromSame.from] using Or.inr hstop
   | Ok u =>
     obtain ⟨roots, heap1, psR, hrp, hext, hwf1, hcs1, hlen1, hpsR, order, hiff⟩ :=
-      start_roots_ordered hrep hwf hinit.2 hpost0 hrepr hset
+      start_roots_ordered hrep hwf small hpost0 hrepr hset
     obtain ⟨m0, hm0, hm0e, hm0x, hm0s⟩ := spec_imp_exists Lemma.Bytes.memo_new_slots_spec
     have henv0 := start_env hrep hwf hrepr hδ hset hext hwf1 hcs1 hm0e hm0x hm0s
+    have rootBound : roots.len.val ≤ rootMembers c := by
+      obtain ⟨D,hD,eq⟩ := order
+      rw [alloc.vec.Vec.len_val, alloc.vec.Vec.length, List.Forall₂.length_eq hpsR]
+      simp [rootMembers,hD,eq,memberPlaces]
+    obtain ⟨count,read,size⟩ := root_count_spec hrep hset.planned.htyped.1
+    unfold eval.context.Ctx.root_places at hrp
+    simp only [read, bind_ok, alloc.vec.Vec.with_capacity] at hrp
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,read]
+    refine spec_bind (model.places stack count (rootMembers c) active size.le) ?_
+    rintro ⟨opening,allocated⟩ result
+    cases opening
+    case Err reason =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inl (.inr result)
+    dsimp only at result ⊢
+    obtain ⟨rfl,available,aligned⟩ := result
+    have start := model.beginMemo allocated roots.len (rootMembers c) m0 available rootBound
+      (by rw [MemoSpec.memo_capacity_eq,hm0])
+    simp only [hrp,bind_ok,uncurry]
+    refine spec_bind start ?_
+    rintro ⟨opening,started⟩ result
+    cases opening
+    case Err reason =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inl (.inr result)
+    dsimp only at result ⊢
+    obtain ⟨eq,ready,same⟩ := result
+    rename_i opened
+    subst opened
     have hs0 := stack_new
-    rw [fresh, spec_ok] at hs0
+    rw [fresh, ← aligned, ← same, spec_ok] at hs0
     obtain ⟨-, hs2, hs3⟩ := hs0
-    have hbud := machineWork_budget c E (cells := heap1.cells.val.length) (by
-      have := hinit.1; omega)
+    have hbud := workFromCells_budget c E (start := heap.cells.val.length)
+      (cells := heap1.cells.val.length) hlen1
     have hrun := run_roots_spec (rustNamed hS hC) (hdet c) hE.1 hall hDB hNum hHas valid
-      (machineWork_for c E) henv0 hbud
+      ((machineWork_for c E).mono (Nat.le_add_right _ _)) henv0 hbud
       (roots := alloc.vec.Vec.deref roots) (psR := psR)
       (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
       (fun π h => hasEntry_idx (hE.2.1 π ((hiff π).mpr h)))
-      model stack active (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp]
-    simp only [MemoSpec.memo_capacity_eq, hm0, bind_ok]
+      model started ready (by refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
     obtain ⟨⟨result, h2, m2, st⟩, call, post⟩ := spec_imp_exists hrun
     simp only [call, bind_ok, uncurry]
     cases result with
     | Err reason =>
-      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+      simpa [workFromCells, core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] using post
+        core.convert.FromSame.from] using post.imp_left Or.inl
     | Ok v =>
       obtain ⟨⟨es, hext2, -, henv, -, hhas, hcl⟩, alive⟩ := post
       simp only [bind_ok, spec_ok]
@@ -161,7 +192,8 @@ theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
   intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
   obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
   obtain ⟨⟨result, h, st⟩, call, post⟩ := spec_imp_exists
-    (evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset hE boundedWork stack fresh trivial)
+    (evaluate_roots_spec hS hC hdet hrep hwf hinit.2 hrepr hδ hset hE boundedWork stack fresh trivial)
+  rw [workFromCells_initial E hinit] at post
   unfold eval.eval eval.eval_with_roots
   rw [fresh]
   simp only [bind_ok, call, uncurry]
@@ -172,9 +204,10 @@ theorem eval_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from], returns_of_stopped ?_⟩
-    rcases post with hst | hst
+    rcases post with (hst | impossible) | hst
     · have := (machineWork_for c E).len
       exact ⟨hst.1, by have := hst.2; omega⟩
+    · exact False.elim impossible
     · exact hst
   | Ok v =>
     obtain ⟨m, roots⟩ := v
@@ -318,15 +351,21 @@ theorem total_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determin
     rw [memoRep_fun hes' henv.2.2.2.2.2.1]
     exact hlaw
 
+def RootStop {M : Type} (host : eval.storage.Storage M)
+    (machine : Execution.Machine) (initial : M) (c : Ctx) (E : List Entry)
+    (reason : eval.storage.Stop) : Prop :=
+  Execution.StackStop host machine initial E.length reason ∨
+    Execution.MemoStop host machine initial (max E.length (rootMembers c)) reason
+
 /-- For an accepted request the checked root loop gives the evaluation and the root places, or it
-stops for the work of the answer, or it reports a refused or unrepresentable push of the stack. -/
+stops for the work of the answer, or it reports a refused or unrepresentable growth of the memo or stack. -/
 def CheckedRoots {M : Type} (host : eval.storage.Storage M)
     (machine : Execution.Machine) (initial : M) : Prop :=
   ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry},
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap →
     c.Fits → c.δ = δRust → Setup c c.ann → EvalLaw c E →
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
-      | .Err reason => Execution.StackStop host machine initial E.length reason ∨
+      | .Err reason => RootStop host machine initial c E reason ∨
           Stopped (machineWork c E) reason
       | .Ok (memo, roots) => ∃ es ps,
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
@@ -335,33 +374,151 @@ def CheckedRoots {M : Type} (host : eval.storage.Storage M)
         List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
         ∀ π, c.RootPlace π ↔ π ∈ ps ⦄
 
-theorem checked_roots (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+/-- Keep the returned stack and host until their allocation history has
+been linked to the request that preceded evaluation. -/
+theorem checked_roots_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
-    (physical : Execution.StackHost host machine initial) (width : machine.bits = Usize.numBits) :
-    CheckedRoots host machine initial := by
-  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
-  obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
-  let model := checkedWork host machine initial physical width
-  have hrun := evaluate_roots_spec hS hC hdet hrep hwf hinit hrepr hδ hset hE
-    model ⟨stack, initial⟩ fresh ⟨[], Execution.StackHistory.start fresh⟩
-  unfold eval.try_eval_with_roots
-  rw [fresh, bind_ok]
-  refine spec_bind hrun ?_
+    {prior : List Execution.Event} (passed : Execution.Passed machine prior)
+    (physical : Execution.EvalHost host (machine.after prior) initial)
+    (width : machine.bits = Usize.numBits)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (small : CellsSmall heap)
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E)
+    {stack : eval.stacks.PlaceStack} (fresh : eval.stacks.PlaceStack.new = ok stack) :
+    eval.evaluate_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
+      ctx heap ⟨stack, initial⟩ ⦃ r => match r.1 with
+      | .Err reason => RootStop host (machine.after prior) initial c E reason ∨
+          Stopped (workFromCells c E heap.cells.val.length) reason
+      | .Ok (memo, roots) => (∃ events,
+          Execution.StackHistory host (machine.after prior) initial r.2.2.host r.2.2.stack events ∧
+          Execution.Passed machine (prior ++ events)) ∧ ∃ es ps,
+        (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
+          ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
+        HeapExtends heap r.2.1 ∧ AnswerEnv ctx r.2.1 c memo es ∧ EvalLaw c es ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) roots.val ps ∧
+        ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
+  let model := checkedWork host (machine.after prior) initial physical width
+  refine spec_mono (evaluate_roots_spec hS hC hdet hrep hwf small hrepr hδ hset hE
+    model ⟨stack, initial⟩ fresh ⟨[], Execution.StackHistory.start fresh⟩) ?_
   rintro ⟨result, h, st⟩ post
-  apply (spec_ok _).mpr
   cases result with
-  | Err => exact post
+  | Err =>
+    refine post.imp_left ?_
+    rintro ((stackStop | write) | start)
+    · exact .inl stackStop
+    · exact .inr (write.mono (Nat.le_max_left ..))
+    · exact .inr (start.mono (Nat.le_max_right ..))
   | Ok pair =>
     obtain ⟨memo, roots⟩ := pair
-    obtain ⟨es, ps, -, ext, places, order, iff, env, law⟩ := post
-    exact ⟨es, ps, order, ext, env, law, places, iff⟩
+    obtain ⟨es, ps, ⟨events,hist⟩, ext, places, order, iff, env, law⟩ := post
+    exact ⟨⟨events,hist,passed.after_iff.mp hist.passed⟩,es,ps,order,ext,env,law,places,iff⟩
 
-/-- With room for the stack and the indices that the work of the answer asks, the checked root loop
+/-- The returned host, including the events before the first root is evaluated. -/
+abbrev RootRun {M : Type} (host : eval.storage.Storage M) (machine : Execution.Machine)
+    (initial : M) (prior : List Execution.Event) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
+    (c : Ctx) (E : List Entry) : Prop :=
+    eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
+      | .Err reason => (RootStop host (machine.after prior) initial c E reason ∧
+          ∃ events cause, Execution.ResourceFailureAt machine (prior ++ events) cause ∧
+            (match reason, cause with
+            | .Refused, .refused _ | .Index, .index _ | .Layout, .layout _ => True
+            | _, _ => False)) ∨ Stopped (workFromCells c E heap.cells.val.length) reason
+      | .Ok (memo, roots) => (∃ start final events,
+          eval.stacks.PlaceStack.new = ok start ∧
+          eval.evaluate_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
+            ctx heap ⟨start,initial⟩ = ok (.Ok (memo,roots),r.2,final) ∧
+          Execution.StackHistory host (machine.after prior) initial final.host final.stack events ∧
+          Execution.Passed machine (prior ++ events)) ∧ ∃ es ps,
+        (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
+          ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
+        HeapExtends heap r.2 ∧ AnswerEnv ctx r.2 c memo es ∧ EvalLaw c es ∧
+        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
+        ∀ π, c.RootPlace π ↔ π ∈ ps ⦄
+
+/-- A successful call yields the actual terminal host of the translated
+loop. A refused growth identifies the first unmet request after the caller's
+history, even though the public result omits the stack. -/
+theorem checked_roots_history (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    {prior : List Execution.Event} (passed : Execution.Passed machine prior)
+    (physical : Execution.EvalHost host (machine.after prior) initial)
+    (width : machine.bits = Usize.numBits)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (small : CellsSmall heap)
+    (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
+    RootRun host machine initial prior ctx heap c E := by
+  obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
+  obtain ⟨⟨result,h,st⟩,call,post⟩ := spec_imp_exists
+    (checked_roots_from hS hC hdet passed physical width hrep hwf small hrepr hδ hset hE fresh)
+  unfold RootRun eval.try_eval_with_roots
+  simp only [fresh, bind_ok, call, uncurry, spec_ok]
+  cases result with
+  | Err reason =>
+    rcases post with failed | indices
+    · refine .inl ⟨failed,?_⟩
+      rcases failed with stackStop | memStop
+      · obtain ⟨_,s,events,b,_,_,_,_,cause⟩ := stackStop.from_prefix passed
+        refine ⟨events ++ b.events s.top,Execution.stopAt (s.top.val+1) b.stride reason,
+          by simpa only [List.append_nil,List.append_assoc] using cause [],?_⟩
+        cases reason <;> trivial
+      · obtain ⟨_,_,events,_,_,writes,_,_,_,stop⟩ := memStop
+        cases reason <;> simp only [PlanRoom.GrowthStop] at stop
+        all_goals
+          obtain ⟨bytes,cause⟩ := stop
+          exact ⟨events ++ writes,_,passed.failure_after.mp cause,trivial⟩
+    exact .inr indices
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    obtain ⟨⟨events,hist,okEvents⟩,facts⟩ := post
+    exact ⟨⟨stack,st,events,rfl,call,hist,okEvents⟩,facts⟩
+
+theorem checked_roots (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
+    (physical : Execution.EvalHost host machine initial) (width : machine.bits = Usize.numBits) :
+    CheckedRoots host machine initial := by
+  intro ctx heap c E hrep hwf hinit hrepr hδ hset hE
+  have empty : Execution.Passed machine [] := by simp [Execution.Passed]
+  refine spec_mono (checked_roots_history hS hC hdet empty physical width hrep hwf hinit.2 hrepr hδ hset hE) ?_
+  rintro ⟨result, h⟩ post
+  cases result with
+  | Err =>
+    rw [workFromCells_initial E hinit] at post
+    exact Or.imp_left And.left post
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    exact post.2
+
+theorem memo_work_fits {machine : Execution.Machine} {c : Ctx} {E : List Entry}
+    (width : machine.bits = Usize.numBits)
+    (work : 64 * machineWork c E < 2 ^ machine.bits) :
+    32 * max E.length (rootMembers c) < 2 ^ (machine.bits - 1) ∧
+    128 < 2 ^ (machine.bits - 1) := by
+  have bits : machine.bits = 32 ∨ machine.bits = 64 := by
+    rw [width,Usize.numBits,UScalarTy.Usize_numBits_eq]
+    exact System.Platform.numBits_eq
+  have half : 2 ^ machine.bits = 2 ^ (machine.bits - 1) * 2 := by
+    rw [← Nat.pow_succ]
+    congr 1
+    omega
+  unfold machineWork answerWork at work
+  constructor
+  · omega
+  · rcases bits with narrow | wide
+    · rw [narrow]; decide
+    · rw [wide]; decide
+
+/-- With room for the stack, memo and indices that the work of the answer asks, the checked root loop
 returns. -/
 theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
     {machine : Execution.Machine} {initial : M} (checked : CheckedRoots host machine initial)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
     (room : Execution.StackRoom host machine initial E.length)
+    (width : machine.bits = Usize.numBits)
+    (grant : ∀ {state s events next n writes result},
+      Execution.StackHistory host machine initial state s events →
+      n ≤ max E.length (rootMembers c) →
+      Execution.MemoAction host machine state events next n writes result →
+      Execution.Granted (machine.after events) writes)
     (work : 64 * machineWork c E < 2 ^ Usize.numBits)
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
     (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
@@ -374,7 +531,13 @@ theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
   cases result with
   | Err reason =>
     rcases post with hst | hst
-    · exact False.elim (room.no_stop reason hst)
+    · rcases hst with stackStop | memStop
+      · exact False.elim (room.no_stop reason stackStop)
+      obtain ⟨fits,minRoom⟩ := memo_work_fits (c := c) (E := E) width (by rwa [width])
+      obtain ⟨_,_,_,_,_,_,_,hist,le,act,before,bytes,after,eq,no⟩ := memStop.refused fits minRoom
+      have yes := grant hist le act before bytes after eq
+      unfold Execution.Machine.after at yes
+      simp [no] at yes
     · exact absurd work (stopFor_of_stopped hst).2
   | Ok pair =>
     obtain ⟨memo, roots⟩ := pair

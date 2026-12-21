@@ -6,15 +6,18 @@ and the index checks of planning, preparation and execution. This includes the 3
 width used by WebAssembly. It assumes the host grants allocations. The [completion work](../../PLAN.md)
 addresses what happens when the allocator refuses a request.
 
+The counts cover the complete build after regenerating the Rust translation.
+The allocation proofs below state which operations also handle a refusal.
+
 ## Counts
 
 | What | Count |
 |---|---|
-| Theorems in the axiom report ([`Proofs/Axioms.lean`](lean/Proofs/Axioms.lean)) | 436 |
-| of these: proven (Lean's axioms `propext`, `Classical.choice`, `Quot.sound` only) | 436 |
+| Theorems in the axiom report ([`Proofs/Axioms.lean`](lean/Proofs/Axioms.lean)) | 1017 |
+| of these: proven (Lean's axioms `propext`, `Classical.choice`, `Quot.sound` only) | 1017 |
 | of these: open (depend on `sorry`) | 0 |
-| Lean files under `Proofs` | 1322 |
-| of these: used by the theorems above, and built | 1322 |
+| Lean files under `Proofs` | 1468 |
+| of these: used by the theorems above, and built | 1468 |
 
 The 428 files that the theorems did not use were removed on 2026-12-20. They were written for the Rust
 with limits and are in commit `52d452ff`. On the same day the proofs that no theorem of the report uses
@@ -70,9 +73,55 @@ A larger bound alone does not imply a stop.
 
 [`reserve_decision`, `try_supply_decision` and the stack proofs](lean/Proofs/ExecutionGrowth.lean)
 identify the first failed event for the checked buffers. A refusal requires a growth that fits the
-index and layout bounds and that the host denied. The runtime's checked root stack has a separate
-[proof](lean/Proofs/Runtime.lean) for either width. Given the host's layout and growth contract and a
-frame of at most 24 bytes, a stack stop when evaluation work fits requires a denied allocation.
+index and layout bounds and that the host denied. The [checked root evaluator](lean/Proofs/Runtime.lean) covers the
+ordered root-place array, pending stack and [memo](lean/Proofs/Memo/Checked.lean) on both widths. The host
+reports the current capacity of each vector. Under that contract the evaluator
+requests one place per root member, then the initial entries and sixteen index slots, then a new entry
+or replacement index only when needed. A failed reservation leaves every published
+entry at its original index. A successful first reservation can leave spare capacity
+when the second fails.
+
+With root places of at most 16 bytes, pending frames of at most 24 bytes, entries of at most 32 bytes and words of
+at most eight bytes, a stop in those operations when evaluation work fits requires
+a denied growth. [The history proof](lean/Proofs/Machine/Eval.lean) carries prior
+allocation decisions through the checked run. It covers those three buffers.
+
+[Heap creation](lean/Proofs/ExecutionHeap.lean) checks the empty path cell and
+the two initial indexes. For each [path insertion](lean/Proofs/ExecutionPath.lean)
+with a valid parent and index room, a hit keeps the same id without a request.
+A miss checks storage for the cell and, if required, the replacement index.
+Success gives the same heap and id as ordinary interning and preserves replay
+of request paths. Refusal leaves the prior heap intact. [Checked intake](lean/Proofs/ExecutionIntake.lean)
+starts at the caller's prior events. It checks ancestor steps, path facts and
+the lookup index. Acceptance and rejection agree with the intake definition,
+including shadowed entries. If every growth fits and the host grants it, intake
+returns its decision and the extended history.
+
+[Root reservation](lean/Proofs/ExecutionRoots.lean) uses the number of cells
+in the input heap, including unused paths. It checks the instance, its empty
+argument header, the member frames and the final index capacity. Reservation
+leaves all logical slots unchanged. [Root construction](lean/Proofs/Machine/RootBatch.lean)
+fits those reservations and reaches the exact cell and slot counts.
+
+In [the runtime proofs](lean/Proofs/Runtime.lean), `checkedEvaluation`
+carries the same host history from intake through reservation to the root,
+stack and memo operations. It assumes an input heap of paths and the physical
+layout and capacity observations of those buffers.
+`checkedEvaluation_returns` proves that all three calls return for admitted
+requests when intake has space, the root layout and evaluation work fit and
+the host grants the requests. [The work charge](lean/Proofs/Machine/Work.lean)
+adds one per input cell beyond the initial request allowance. It includes
+unused paths. For encoded requests [the original bound](lean/Proofs/Machine/RootRoom.lean)
+implies both the layout and work conditions. The combined guarantee does
+not yet cover all writes during steps, the subsequent family run or the
+construction of the runtime input.
+
+[Source sharing](lean/Proofs/Heap/SourceSpan.lean) checks that the ordered
+violation sources match the end of the last ID chunk exactly. A hit leaves
+all chunks unchanged. [Placement](lean/Proofs/Heap/Place.lean) and
+[the chunk bound](lean/Proofs/Heap/PlaceChunks.lean) cover both reuse and
+copying. The proof does not bound temporary source merges or guarantee
+sharing across chunks.
 
 After the initial count, the runtime requests one word per annotation node, space for one
 entry per member annotation and an index of twice the member count plus one word. An empty
@@ -81,9 +130,15 @@ every push and duplicate key, for words of up to eight bytes and entries of up t
 Planning reuses the counting index for all definitions. Application discovery reads the stored
 occurrences. [`indexed_walk`](lean/Proofs/Plan/CheckedCalls.lean) proves that the reused index
 gives the same occurrence walk as a fresh index.
+List validation and preparation keep the annotation index too. The list check requests
+the declaration index only for a candidate without a fallback. Size interning preserves
+the definitions used to construct that index. The [index capacity proof](lean/Proofs/Plan/UnitCapacity.lean)
+counts measure tables, unit rows, size nodes and ranks. Each insertion fits, including
+duplicate keys. [Checked reservations](lean/Proofs/Plan/UnitStorage.lean) preserve the earlier
+grants through either success or refusal at a later index. The checked calls are part of the full build.
 
-After a successful room check, planning reserves one vector header per definition.
-The [report loop](lean/Proofs/Plan/ReportsShared.lean) writes one header at each definition
+After a successful room check, planning reserves one directory entry per definition.
+The [report loop](lean/Proofs/Plan/ReportsShared.lean) writes one entry at each definition
 index in order. For each definition, planning reserves one root per member and one per unit
 row. [`collect_checked`](lean/Proofs/Plan/CheckedCalls.lean) follows those requests in order.
 An empty definition needs no root allocation. A refusal stops the loop before it writes to
@@ -91,18 +146,61 @@ that buffer. The proofs assume the host reports fresh vector layouts and impleme
 machine's grant decisions.
 
 For these buffers, [`preparation_grants`](lean/Proofs/Plan/CheckedCalls.lean) proves that a plan
-which passes the ordinary checks produces the same prepared value exactly when the host grants
-the requests across all three calls. [`checkedPreparation`](lean/Proofs/Runtime.lean) connects
-the successful calls to the context used by evaluation. The host may reserve spare capacity.
+which passes the ordinary checks produces the same prepared value exactly when the required
+expression layouts fit and the host grants the requests across all three calls.
+[`preparation_grants64`](lean/Proofs/Plan/CheckedCalls.lean) discharges those layout checks
+for a runtime program on a 64-bit machine with nodes of at most 96 bytes. [`checkedPreparation`](lean/Proofs/Plan/CheckedPreparation.lean) connects
+the successful calls to the context used by evaluation.
+[`checkedLoad`](lean/Proofs/Plan/CheckedLoad.lean) composes the three calls using
+one host. For a program that passes the ordinary calls, each checked call receives
+its predecessor's actual return state. Either the same prepared value is returned
+with a live host at the complete history or the call that stops identifies the
+first refused allocation or unrepresentable layout. The theorem permits an
+already granted prefix. List validation and preparation have independent search
+capacities. [Compiler table validation](lean/Proofs/Plan/CheckedCalls.lean)
+also covers the sequence that omits size interning and site discovery.
+
+[`Artifact::load`](../src/runtime/mod.rs) uses one host throughout admission,
+Core preparation, [row indexes](../src/runtime/row_index.rs) and source bases.
+Row metadata, temporary paths and selection indexes use checked reservations.
+[Row storage](lean/Proofs/Plan/RowStorage.lean) composes the extracted Core
+operations used on insertion. Reserving a value precedes the initial slot
+table, a new key entry and any replacement slots. An existing key names an
+in-bounds value. A successful insertion preserves all earlier positions.
+At the word boundary the dense reservation returns an index stop before
+asking the allocator. The compiler and runtime adapters themselves are
+outside the extraction. Rust tests check how they invoke these operations.
+
+[Numeric admission](../src/runtime/representation.rs) rejects a small
+fraction tagged as large, for both literals and request values.
+[`large_form_iff`](lean/Proofs/Math/RationalAccess.lean) proves that for
+well-formed parts the Core magnitude checks agree with the representation
+rule. At least one magnitude must be at least 2^127 to use the large form.
 
 The [occurrence walk](lean/Proofs/Plan/CheckedWalk.lean) appends each visit directly to
 one output per definition. Each root starts with a fresh stack. Children reuse inactive slots
 before growing the stack. The [child proof](lean/Proofs/Plan/CheckedChildren.lean) covers
 reverse push order and missing operands. Reading children by position needs no temporary
 vector. The [allocation schedule](lean/Specification/Ir/WalkGrowth.lean) assumes the host
-reports the specified capacity at each push. It skips requests when spare capacity suffices.
-The layout bounds allow five machine words per root, 32 bytes per occurrence and 24 bytes
-per vector header.
+reports the specified capacity at each push. Each definition has its own output
+growth schedule and each root its own stack schedule. Observations apply to the
+represented contents at the corresponding length and grant prefix. The layout observation identifies the stack and output separately, even when
+their contents and grant prefixes coincide. Both use the same host decisions. Spare slots permit writes without allocation requests.
+The shared walk records the end of each declaration so that scope and typing checks
+can borrow its occurrences in declaration order. The focused proofs allow six machine
+words per root and 32 bytes per occurrence. Each vector header fits 24 bytes. The
+[definition directory](lean/Proofs/Plan/OccurrenceStorage.lean) fits eight words per
+entry, including the two vectors, application count and distinctness flag. The
+[name check](lean/Proofs/Plan/CheckedNames.lean) requests an entry buffer and
+hash slots for definitions with at least two applications. It stops on the first
+refusal. The [insertion proof](lean/Proofs/Plan/NameIndex.lean) counts repeated
+occurrences and proves there is no further growth.
+
+[Evidence shape](lean/Proofs/Plan/ScopeShape.lean) checks agreement on the
+number of operands at each paired occurrence. The parent comparison detects
+any unmatched operands. This proves the scope decision and member and unit
+diagnostics on borrowed slices of the shared walk. A [reverse pass](lean/Proofs/Reasons/ScopeMarks.lean)
+marks matching subtrees before the queue emits the innermost mismatches in order.
 
 The [application count](lean/Proofs/Plan/ApplicationCount.lean) is the exact number of
 entries written after the traversal. Every intermediate write stays within that reservation,
@@ -111,8 +209,11 @@ machine words. The 32-bit proof uses the measured index bound. The 64-bit proof 
 annotation format bound already required by the public planner contract.
 
 The [planner facts proof](lean/Proofs/Plan/CheckedFacts.lean) covers argument labels and
-member flags, including each table header and each row. The [successor graph proof](lean/Proofs/Plan/CheckedEdges.lean)
-follows insertions into each definition's own edge vector. Empty rows request no element storage.
+member flags, including each table header and each row. The [successor count](lean/Proofs/Plan/AcyclicBuild.lean)
+bounds each write by that definition’s valid application count. The planner reserves
+each nonempty row once. [The checked history](lean/Proofs/Plan/CheckedEdges.lean)
+includes the queue used for counting, each nonempty row in definition order and
+the first refusal. No shared growth policy across successor rows is required.
 
 [Sealing and cycle detection](lean/Proofs/Plan/CheckedSeal.lean) reuse two buffers across
 definitions. The [queue invariant](lean/Proofs/Plan/AcyclicBfs.lean) bounds every prefix by the
@@ -123,16 +224,197 @@ and twice that many slots plus one. Duplicate labels retain the first entry. The
 [planner host contract](lean/Proofs/Plan/CheckedCalls.lean) relates these reservations to
 actual element widths and the host's capacity and growth decisions.
 
+[Report layout](lean/Proofs/Reasons/AssembleReports.lean) bounds every prefix of the
+ordinary planner's output on 64 bits. The runtime checks that a report occupies at
+most 128 bytes. A diagnostic path below the annotation node bound fits on either width.
+An output slot may still exceed the signed byte limit on 32 bits. The checked
+scope or ranking writer reserves the path and then the output slot only for a new reason.
+[Report traversal](lean/Proofs/Reasons/ScopeDispatch.lean) preserves indices across
+scope, typing and ranking. [Checked admission](lean/Proofs/Plan/CheckedPreparation.lean)
+includes the scope and ranking path copies and all three writers' report slots in
+the host history. It uses capacities
+observed at those writes. Inference can request storage even if the output is empty.
+On 64 bits, [diagnostic_grants64](lean/Proofs/Plan/DiagnosticGrants.lean) equates
+return of the full ordinary verdict with grants of the recorded allocations.
+[Ranking merges](lean/Proofs/Reasons/RankingAddRust.lean) preserve the first occurrence
+of each path and combine secondary flags in place.
+[Member reports](lean/Proofs/Reasons/TypingNoTypePush.lean) and
+[size reports](lean/Proofs/Reasons/TypingSizeAdd.lean) take ownership of discovered
+paths in order. The [size scan](lean/Proofs/Reasons/TypingMerge.lean) preserves
+all occupied slots when it merges the flag of an existing path.
+[Typing report delivery](lean/Proofs/Reasons/TypingWriter.lean) covers each kind of
+spot. It includes a refused write after a flag merge. The [scope walk](lean/Proofs/Reasons/PositionWalk.lean) reserves
+each child path before copying and checks the position slot before insertion.
+The [delivery proof](lean/Proofs/Reasons/DiagnosticDelivery.lean) includes these
+temporary writes in order, even when a duplicate reason emits no report.
+The queue visits the common prefix of annotation and expression children.
+Its element size is checked on both machine widths.
+The [row cursor](lean/Proofs/Reasons/TypingSizeCursor.lean) visits each matching
+unit row once in table order in each of the five typing checks. The index list
+used by the proof occupies no Rust storage. The cursor and its consumers
+passed focused checks and independent replay.
+The ranking queue transfers consumed buffers, preserving the unread suffix.
+A duplicate path keeps its first slot and merges the secondary flag.
+[Typing discovery](lean/Proofs/Reasons/TypingNoTypeLoop.lean) checks each
+pending node, its path and the transfer of each failed leaf. The proof
+preserves the caller’s allocation history through each prefix and bounds
+the layouts on 64 bits. [Ranking discovery](lean/Proofs/Reasons/RankingDelivery.lean)
+also tracks the pending queue and failures for each member and each matching
+unit row. The [cross-row merge](lean/Proofs/Reasons/RankMergeWrite.lean)
+checks a slot for each new path. Repeated paths retain their existing slot.
+[Ranking children](lean/Proofs/Reasons/RankingChildrenWrite.lean) append directly
+to the checked queue. The suffix contains exactly the children to inspect
+before reporting a parent. Each added path and queue slot requires a grant.
+Typing diagnostics borrow the scope for a type check and look up members
+in the first-occurrence index. [Member lookup](lean/Proofs/Plan/ScopeLookup.lean)
+agrees with a scan of the declarations, including on duplicate labels.
+Scope, ranking, member and size checks use that result for the shared
+index and for standalone inference. [Key shape](lean/Proofs/Plan/KeyShape.lean)
+checks the declared components in order without constructing temporary
+key types. The scan agrees with the key predicate used for admission.
+[Ranking children](lean/Proofs/Reasons/RankingTransfer.lean) acquire the
+[binder scope](lean/Proofs/Plan/BinderScope.lean) before operator pairs,
+the diagnostic path and the queue slot. The scope moves the nearest binder
+and copies inherited types, including their dimensions, instance identifiers
+and key parts. A refusal preserves the preceding allocation history.
+The [typing queue](lean/Proofs/Reasons/TypingEnqueue.lean) reserves each child scope
+when enqueuing it. [Checking a body](lean/Proofs/Plan/TypingBinder.lean)
+puts the nearest binder first. The [name walk](lean/Proofs/Reasons/ScopeBinderWrite.lean)
+moves the existing [scope](lean/Proofs/Reasons/BodyBinder.lean) into a typed
+body and checks the new slot before extending it. The [inference loop](lean/Proofs/Plan/InferenceLoop.lean)
+carries the host history through frame growth, operand writes and cached results.
+[Member diagnostics](lean/Proofs/Reasons/TypingTypedWrite.lean) record these
+requests on successful admission too. [Preparation](lean/Proofs/Plan/CheckedPreparation.lean)
+inherits this history even when the report list is empty.
+[Body inference](lean/Proofs/Plan/TypeBody.lean) checks the copied list element
+and new scope. The [operator proofs](lean/Proofs/Plan/CombineCopies.lean)
+include list elements, copied endpoints and lookup results. [Key validation](lean/Proofs/Plan/TypesWf5.lean)
+compares the first matching member for each label with the supplied part
+without building another key. [Key construction](lean/Proofs/Plan/KeyBuild.lean)
+checks the first definition's parts and compares the remaining definitions
+against them. [Append](lean/Proofs/Plan/TypingRustForms7.lean) reserves room
+for the sorted union of both operand sets. [Unit factors](lean/Proofs/Plan/TypingRustForms9.lean)
+borrow the definitions, including the singleton for a row. The factor
+buffer is requested after validation. [Primitive typing](lean/Proofs/Plan/TypingRustForms8.lean)
+uses local arrays for one or two operands and checks their nested copies.
+[Dimension arithmetic](lean/Proofs/Plan/CombineCopies.lean) borrows operands and checks
+result storage for copies, merges and scaling. [Size validation](lean/Proofs/Plan/PremisesPerm.lean)
+checks the multiplicity of each signed factor directly in the two lists.
+[Ranking](lean/Proofs/Reasons/RankingVisit.lean) checks inference for child
+selection and secondary diagnostics, including operands that produce no
+child. [Instance definitions](lean/Proofs/Plan/TypesElems.lean) move from
+the inferred type or use an inline singleton. [Projection ranks](lean/Proofs/Plan/RankingRules.lean)
+require row evidence only for the same rank.
+[Unit name checks](lean/Proofs/Plan/ScopeFactors.lean) stop at the first
+invalid measure, unresolved size or refused inference request. The
+[scope decision](lean/Proofs/Plan/ScopeResolves4.lean) checks each pending
+entry and carries the allocation history through the body scope. The
+[unit scan](lean/Proofs/Reasons/AssembleSize.lean) stops after the first
+failed table. The [ranking queue](lean/Proofs/Plan/RankingMain.lean) checks
+each inherited scope, operand copy and new entry. The [connectivity
+search](lean/Proofs/Plan/MeasuresOk5.lean) reserves a slot for each
+definition holding a table. The [factor walk](lean/Proofs/Plan/MeasuresOk6.lean)
+checks each new measure before insertion. It identifies exactly the cycles
+that return to the starting measure. Validation may stop there, while
+reporting follows all reachable factors to compute the dimension.
+[Dimension calculation](lean/Proofs/Plan/MeasuresDimTop.lean) reserves two
+tables with one entry per reachable measure. Each round overwrites the
+spare table and exchanges the two. The selected row moves into the result.
+The buffer for each row grows only when a nonzero term survives the merge.
+
+[Arithmetic storage](lean/Proofs/Math/NaturalStorage.lean) covers the checked
+natural operations used for wide exponents. A fresh working buffer has
+room for the carry or the full product. A shorter nonempty representation
+requires a second reservation. The proof preserves the preceding allocation
+history and accounts for failure of either request. The [merge proof](lean/Proofs/Plan/MeasuresWide7.lean)
+connects these operations to each signed exponent, including cancellation.
+The planner proofs for measure checks and their diagnostics passed focused
+checks and kernel replay. The [unit-size writer](lean/Proofs/Reasons/TypingSizeSpotWrite.lean)
+checks the expected dimension and its final coefficient buffer.
+[Unit inference](lean/Proofs/Plan/MeasuresDimDecide.lean) checks each
+factor, each nonzero term and the final narrowed dimension. The
+[expression step](lean/Proofs/Plan/TypingMachineStep.lean) accounts for
+the capacity observed on each affected vector. Its proof preserves prior
+requests on both successful and refused calls. The [inference loop](lean/Proofs/Plan/InferenceLoop.lean)
+carries these observations across turns and memo insertions.
+[Diagnostic discovery](lean/Proofs/Reasons/TypingHistory.lean) accepts
+a fixed schedule or observed inference capacities when the allocation
+history determines the live host state. [TurnBuffers](lean/Proofs/Plan/TurnCapacity.lean)
+takes individual capacity observations for the stack, the receiving frame's operands,
+the result row and the memo's entries and rows. Equal lengths do not imply equal
+capacities. The proof assumes truthful capacities and layouts, including zero
+capacity on the first write to an initially empty append-only vector.
+
 [Operand reads](lean/Proofs/Plan/OccParts.lean) in the planner use the node directly.
 The indexed reader agrees with the ordered list of operands, including on nodes awaiting
 validation. [Preparation](lean/Proofs/Encode/New.lean) interns each unit size as it visits
 the declaration. The expression table grows by at most one node per row. Previous indices
 remain valid across rows, tables and definitions, and a repeated pair has a unique index.
+[Checked insertion](lean/Proofs/Plan/ExpressionStorage.lean) requests node capacity on a miss
+and replaces the index only above half occupancy. Either refusal preserves the old table.
+[The traversal](lean/Proofs/Plan/SizeStorage.lean) passes the allocation history across
+definitions, including the case where a whole table consists of duplicate pairs.
+`SizeReady` asks for the expression vector’s capacity only on a miss at
+the table and grant history reached by the preceding declarations.
+
+[Application discovery](lean/Proofs/Plan/SearchStorage.lean) reserves the initial hash
+slots and visit marks, then tracks stack, name and application growth in the same host
+history. The [search trace](lean/Proofs/Plan/SearchReplay.lean) restricts capacity
+observations to the reached writes. The entry and application writes on a miss
+follow any replacement of the slot table. [Insertion](lean/Proofs/Plan/IndexStorage.lean) preserves the first matching
+name and charges a replacement table only when needed. Both list validation and
+preparation use the [checked calls](lean/Proofs/Plan/CheckedCalls.lean).
+
+[Site graph layout](lean/Proofs/Plan/SiteLayout.lean) bounds the row headers, edge
+buffers, counts and flags for the rows computed by site discovery. The checked Rust list validator
+reserves these buffers and reuses the counts for a queue. The [queue proof](lean/Proofs/Sites/U9SiteDefs.lean)
+establishes reachability and bounds the number of enqueued definitions. [Counting](lean/Proofs/Plan/SiteCounts.lean)
+agrees with every row of the filled graph. [Checked site construction](lean/Proofs/Plan/CheckedSites.lean)
+preserves every earlier grant through a refusal. A root diagnostic skips all graph requests.
+
+[Type inference](lean/Proofs/Plan/TypeRows.lean) associates each cached expression with
+a distinct row. Inserting a result preserves the entries of every other expression.
+[Scope lookup](lean/Proofs/Plan/TypingMachineOps.lean) distinguishes an uncached scope
+from a cached result that has no type. These proofs establish lookup correctness.
+[Inference writes](lean/Proofs/Reasons/InferenceWrite.lean) preserve the prior
+history for each list operand inferred during scope diagnostics and for
+[member checks](lean/Proofs/Reasons/TypingMemberTyped.lean), including accepted
+programs with no reports. [Unit sizes](lean/Proofs/Reasons/TypingSizeWrite.lean)
+include both scans of matching rows. During [typing discovery](lean/Proofs/Reasons/TypingExpansion.lean),
+temporary inference requests can occur even for operands omitted from the queue.
+Removing those temporary requests from the trace recovers the ordered path,
+queue and failure writes. The
+[64-bit layout proof](lean/Proofs/Plan/InferenceRoom.lean) uses bounds on expressions,
+active paths and scopes. The checked planner includes inference requests even
+on accepted programs whose diagnostic list is empty.
 
 Other vectors still grow through ordinary Rust allocations. Exhausting physical memory can abort the
 process. The full refusal guarantee and a work bound from program and request sizes alone remain open.
 
 ### Query and must
+
+[Query semantics](lean/Specification/Ir/Query.lean) separate the inputs that can
+enable a value from the inputs that can appear in an explanation. A witness for
+`SemanticNeeded` exposes the missing key and has a successful completion for which
+the key is indispensable. `SemanticMust` quantifies over all successful inputs.
+
+[Strict coverage](lean/Proofs/StrictCoverage.lean) concerns explanation inputs.
+A strict operation retains both a missing input and a final cause. Agreement on
+the explanation inputs and Known preserves the full ordered outcome. Agreement
+on the query inputs and Known must preserve the value or its absence.
+
+[Conditional relevance](lean/Proofs/QueryNoCompletion.lean) bounds a single choice
+by its guard and the source dependencies of alternatives that can succeed.
+A stated violation rules out a value through strict operands and references.
+A Boolean guard read at the missing source keeps its value in any completion
+that reads it.
+
+The unrestricted Rust query still returns all source dependencies. The tighter
+algorithm and its correspondence proof remain open. The [empty-request and concrete-key theorems](lean/Proofs/Theorems.lean)
+separate coverage of relevant inputs from coverage of missing sources. For a
+concrete key, semantic relevance implies membership in the returned graph.
+Membership implies an unsupplied input at a pending site. Agreement on
+the empty query's dependencies preserves the value or absence of a value.
 
 `queryCost` and `mustCost` are formulas of finite numbers of the call: the places, frames and
 instances that the rules can make, the runs of a rule, and what a run costs
@@ -212,6 +494,8 @@ In [`Proofs/Runtime.lean`](lean/Proofs/Runtime.lean), without limits:
 
 | Theorem | State |
 |---|---|
+| `checkedPlan`, `checkedLists`, `checkedPrepared`, `checkedPreparation` | proven |
+| `PlanRoom.checkedLoad`, `PlanRoom.checkedValidationTables`, `PlanRoom.checkedRowAdd` | proven for the Core calls |
 | `checkedRoots`, `checkedRoots_growth`, `admitted_fits` | proven |
 | `admitted_setup`, `admitted_runtime`, `admitted_total` | proven (2026-12-19) |
 | `admitted_completion` | proven (2026-12-20) |

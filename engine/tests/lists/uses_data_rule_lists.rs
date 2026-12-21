@@ -735,7 +735,7 @@ rule average:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["average"], 5);
-    assert!(response["average"].missing_data().is_empty());
+    assert!(response["average"].needed().paths().is_empty());
 }
 
 #[test]
@@ -752,7 +752,7 @@ rule later:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["later"], 10);
-    assert!(response["later"].missing_data().is_empty());
+    assert!(response["later"].needed().paths().is_empty());
 }
 
 #[test]
@@ -1095,7 +1095,7 @@ rule n:
     ));
     let response = evaluate(&engine, "cart", Data::new());
     assert_eq!(response["n"], 2);
-    assert!(response["n"].missing_data().is_empty());
+    assert!(response["n"].needed().paths().is_empty());
 }
 
 #[test]

@@ -63,14 +63,14 @@ def Ctx.RowsSited (c : Ctx) (k : Key) : Prop :=
   ∀ (a : Key) (l j : Nat) (rest : Key), k = a ++ [.label l, .position j] ++ rest →
     ∃ d, c.evidence.site (a ++ [.label l, .position j]) = some d
 
-/-- `needed`: the keys without a value, the key of a `given` with no fallback that no argument binds
-and that the request does not supply, that a `present` source of the answer for `π` may still come
-from. A key through a row that is the row of no site is no key of a request, and is not needed
-(`Ctx.RowsSited`): the row that a request may yet give at an instance that is not at the site of its
-path (`rowPath`) stands for no key. -/
-def Needed (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+/-- Missing keys that may contribute to an explanation, even on a path that
+cannot yield a value. A position must belong to a row site. -/
+def SourceDemand (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
   ∃ Φ l, Pending (c.widening A) π ⟨Φ, .given l none⟩ ∧ Φ.instance.argument l = none ∧
     Key.Matches (Φ.keyOf l) k ∧ c.req k = none ∧ c.RowsSited k
+
+/-- The unrestricted analysis uses the whole source demand as its upper bound. -/
+abbrev Needed := SourceDemand
 
 /-- `known`: the keys of the reach that have a value, supplied by the request or by a fallback. -/
 def Known (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
@@ -248,12 +248,45 @@ abbrev CanValue (c : Ctx) (A : Annotations) := CanValueFor c (c.MayInst A)
 def Source.keyOf (s : Source) : Option Key :=
   s.subject.member.map fun l => s.subject.path ++ [.label l]
 
-/-- Covering: under an extension, every `present` source of the answer for a place names a key of the
-earlier `needed`. -/
-def Covering (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
+/-- An input gives the specified place a value in the admitted program. -/
+def SuccessfulInput (c : Ctx) (A : Annotations) (π : Place) (w : Ctx) : Prop :=
+  Setup w A ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
+  ∃ es, TotalLaw w es ∧
+    ∃ e ∈ es, e.place = π ∧ ∃ v, e.outcome = .val v
+
+/-- A semantic requirement relative to any family of successful inputs. -/
+def RequiredInput (success : Ctx → Prop) (k : Key) : Prop :=
+  ∀ w, success w → w.req k ≠ none
+
+/-- The semantic requirement is vacuous if the place has no successful input. -/
+abbrev SemanticMust (c : Ctx) (A : Annotations) (π : Place) :=
+  RequiredInput (SuccessfulInput c A π)
+
+/-- A completion succeeds and the key is indispensable to that success.
+Quantifying over valid intermediate requests allows a row count and its
+dependent inputs to be supplied together. -/
+def EnablesValue (r : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  ∃ t, Extends r t ∧ SuccessfulInput r A π t ∧
+    ∀ u, Extends r u → Extends u t → SuccessfulInput r A π u → u.req k ≠ none
+
+/-- Some extension exposes the missing input on a path to a value.
+An operand of x - x qualifies even though its value cancels. An operand
+which can only explain an unavoidable final failure does not. -/
+def SemanticNeeded (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
+  ∃ r es, Extends c r ∧ Setup r A ∧ TotalLaw r es ∧ r.req k = none ∧
+    (∃ e ∈ es, e.place = π ∧ ∃ s ∈ e.outcome.sources,
+      s.requirement = .present ∧ s.keyOf = some k) ∧ EnablesValue r A π k
+
+/-- The query covers every missing key that can enable a value. -/
+def Covering (c : Ctx) (A : Annotations) : Prop :=
+  Setup c A → ∀ π k, SemanticNeeded c A π k → Needed c A π k
+
+/-- Explanation dependencies cover all missing causes, including those
+that accompany a final violation. -/
+def SourceCoverage (c c' : Ctx) (A : Annotations) (es' : List Entry) : Prop :=
   Setup c A → Setup c' A → TotalLaw c' es' → Extends c c' →
     ∀ e' ∈ es', ∀ s ∈ e'.outcome.sources, s.requirement = .present →
-      ∃ k, s.keyOf = some k ∧ Needed c A e'.place k
+      ∃ k, s.keyOf = some k ∧ SourceDemand c A e'.place k
 
 /-- Shrinking: under an extension `needed` gains nothing, and `needed ∪ known` gains only keys of the
 reach that had no value and that the extension supplies. A row that the earlier request did not make
@@ -264,19 +297,33 @@ def Shrinking (c c' : Ctx) (A : Annotations) : Prop :=
     ∀ k, Needed c' A π k ∨ Known c' A π k →
       Needed c A π k ∨ Known c A π k ∨ (Reach c A π k ∧ ¬ c.HasValue k ∧ c'.req k ≠ none)
 
-/-- Irrelevance: a request that agrees with `c` on `needed ∪ known` of a place gives it the same
-outcome. -/
+/-- Agreement on query keys preserves the value or its absence. -/
 def Irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) : Prop :=
   Setup c A → Setup τ A → TotalLaw c es →
     TotalLaw τ esτ → τ.prog = c.prog → τ.δ = c.δ → τ.ann = c.ann →
     ∀ e ∈ es, ∀ eτ ∈ esτ, e.place = eτ.place →
     (∀ k, Needed c A e.place k ∨ Known c A e.place k → τ.req k = c.req k) →
+    eτ.outcome.value? = e.outcome.value?
+
+/-- Agreement on explanation inputs also preserves every ordered source. -/
+def ExplanationIrrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) : Prop :=
+  Setup c A → Setup τ A → TotalLaw c es →
+    TotalLaw τ esτ → τ.prog = c.prog → τ.δ = c.δ → τ.ann = c.ann →
+    ∀ e ∈ es, ∀ eτ ∈ esτ, e.place = eτ.place →
+    (∀ k, SourceDemand c A e.place k ∨ Known c A e.place k → τ.req k = c.req k) →
     eτ.outcome = e.outcome
 
-/-- Done: `needed` is empty exactly when the answer has no `present` source. -/
+/-- A complete explanation mentions no missing source. -/
+def SourcesComplete (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
+  Setup c A → TotalLaw c es → ∀ e ∈ es,
+    ((∀ k, ¬ SourceDemand c A e.place k) ↔ ¬ e.outcome.HasPresent)
+
+/-- A complete explanation needs no inputs. Once the query is empty,
+no missing input can enable a value, even if the explanation is incomplete. -/
 def Done (c : Ctx) (A : Annotations) (es : List Entry) : Prop :=
   Setup c A → TotalLaw c es → ∀ e ∈ es,
-    ((∀ k, ¬ Needed c A e.place k) ↔ ¬ e.outcome.HasPresent)
+    (¬ e.outcome.HasPresent → ∀ k, ¬ Needed c A e.place k) ∧
+    ((∀ k, ¬ Needed c A e.place k) → ∀ k, ¬ SemanticNeeded c A e.place k)
 
 /-- Unavoidable: no accepted request of the program that leaves a `must` key of a place unsupplied
 gives the place a value; so no extension that leaves it unsupplied does. -/

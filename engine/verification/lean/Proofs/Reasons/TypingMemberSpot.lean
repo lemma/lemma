@@ -56,13 +56,14 @@ theorem memberPiece_proof : MemberPiece := by
   have hmax := nodeLimit_room.1
   have large := nodeLimit_large
   unfold tyRoomIn at hroom
-  suffices hS : Spec' (plan.typing_reasons.member_reasons dd.program dd.annotations sh
-      (plan.reports.Spot.Member d l) d l out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
+  suffices hS : Spec' (SC.delivered (plan.typing_reasons.member_reasons SC.directReports dd.program dd.annotations sh
+      (plan.reports.Spot.Member d l) d l ((),out))) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
           (TyQ P A (.member dl ll)) ∧ new.length ≤ tyRoomNew) by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
   unfold plan.typing_reasons.member_reasons
+  simp only [uncurry]
   have hQe : ∀ (hnone : ∀ c, ¬ TyQ P A (.member dl ll) c),
       Spec' (ok out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Member d l) (TyF P A (.member dl ll)) new
@@ -78,14 +79,13 @@ theorem memberPiece_proof : MemberPiece := by
     obtain ⟨D, hD', hdr⟩ := Lemma.Ir.forall₂_getElem? hin.1.1 hget
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
     have hrd' : dd.program.definitions.val[d.val]? = some dd.program.definitions.val[d.val] := hget
-    rw [vecIndexOk _ _ hrd']
-    simp only [bind_ok]
+    rw [declaration_lookup_eq hshared.indexes.members d l hrd']
     obtain ⟨o, ho1, ho⟩ := spec_imp_exists (scopeA_find_member hdr l)
     rw [ho1]
     simp only [bind_ok]
     cases o with
     | none =>
-      simp only []
+      simp only [SC.delivered_value]
       rw [hl.1] at ho
       refine hQe (fun c hq => ?_)
       obtain ⟨⟨D', m', hD', hm', -⟩, -⟩ := hq
@@ -98,20 +98,26 @@ theorem memberPiece_proof : MemberPiece := by
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have E : MemEnv dd.program dd.annotations P A d mi dl ll D m' dd.program.definitions.val[d.val] rm :=
         ⟨hin, hd, hD, hrd', hdr, hm', hrm, hmrep, hmm', (Lemma.Ir.member_mem_label hmm').2⟩
-      refine Spec'.bind (declared_acc E _ out (by omega)) ?_
-      intro out1 h1
+      obtain ⟨out1,call1,h1⟩ := declared_acc E (plan.reports.Spot.Member d l) out (by omega)
+      rw [SC.delivered_ok.mp call1]
+      simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       have l1 := h1.length
-      refine Spec'.bind (typed_acc hNT E _ out1 (by omega)) ?_
-      intro out2 h2
+      obtain ⟨out2,call2,h2⟩ := typed_acc hNT E sh hshared.indexes (plan.reports.Spot.Member d l) out1 (by omega)
+      rw [SC.delivered_ok.mp call2]
+      simp only [bind_ok,uncurry]
       have l2 := h2.length
-      refine Spec'.bind (given_acc E _ out2 (by omega)) ?_
-      intro out3 h3
+      obtain ⟨out3,call3,h3⟩ := given_acc E sh hshared (plan.reports.Spot.Member d l) out2 (by omega)
+      rw [SC.delivered_ok.mp call3]
+      simp only [bind_ok,uncurry]
       have l3 := h3.length
-      refine Spec'.bind (instance_acc E sh hshared.facts _ out3 (by omega)) ?_
-      intro out4 h4
+      obtain ⟨out4,call4,h4⟩ := instance_acc E sh hshared.facts (plan.reports.Spot.Member d l) out3 (by omega)
+      rw [SC.delivered_ok.mp call4]
+      simp only [bind_ok,uncurry]
       have l4 := h4.length
-      refine Spec'.mono (about_acc E _ out4 (by omega)) ?_
-      intro out5 h5
+      obtain ⟨out5,call5,h5⟩ := about_acc E sh hshared.indexes (plan.reports.Spot.Member d l) out4 (by omega)
+      rw [SC.delivered_ok.mp call5]
+      simp only [bind_ok,uncurry,SC.delivered_value]
+      apply Spec'.of_ok
       have hh := ((((h1.trans h2 (by
           rintro c ⟨-, hc⟩ ⟨hc2, -⟩
           rcases hc with rfl | rfl | rfl <;> rcases hc2 with h | ⟨ns, h⟩ <;> cases h)).trans h3 (by
@@ -133,7 +139,7 @@ theorem memberPiece_proof : MemberPiece := by
       have hnr := nodeLimit_room
       have hnl := nodeLimit_large
       omega
-  · simp only [hdlt, ↓reduceIte]
+  · simp only [hdlt, ↓reduceIte, SC.delivered_value]
     refine hQe (fun c hq => ?_)
     obtain ⟨⟨D', m', hD', -, -⟩, -⟩ := hq
     have h1 : ¬ d.val < dd.program.definitions.val.length := fun h => hdlt ((vec_len_lt _ d).mpr h)

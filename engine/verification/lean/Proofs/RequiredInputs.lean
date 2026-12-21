@@ -10,20 +10,10 @@ even when the family of admissible inputs has no common depth bound. -/
 
 namespace Lemma.Ir
 
-/-- An input gives the specified place a value in the admitted program. -/
-def SuccessfulInput (c : Ctx) (A : Annotations) (π : Place) (w : Ctx) : Prop :=
-  Setup w A ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
-  ∃ es, TotalLaw w es ∧
-    ∃ e ∈ es, e.place = π ∧ ∃ v, e.outcome = .val v
-
-/-- A semantic requirement relative to any family of successful inputs. -/
-def RequiredInput (success : Ctx → Prop) (k : Key) : Prop :=
-  ∀ w, success w → w.req k ≠ none
-
 variable {success : Ctx → Prop} {c : Ctx} {A : Annotations} {π : Place}
 
 theorem Must.required {k : Key} (hm : Must c A π k) :
-    RequiredInput (SuccessfulInput c A π) k := by
+    SemanticMust c A π k := by
   rintro w ⟨hs,hp,hd,ha,es,ht,e,he,rfl,v,hv⟩ hk
   exact unavoidable c w A es hs ht hp hd ha e he k hm hk v hv
 

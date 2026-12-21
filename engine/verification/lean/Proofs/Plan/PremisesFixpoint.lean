@@ -128,7 +128,7 @@ theorem PremFactsNew_core (rp : ir.program.Program) (ra : ir.annotations.Annotat
     (hQ : plan.scope.sealed (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
       (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
       (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
-      plan.occurrences.Direct.Insts.Lemma_irPlanScopeEdgeBuffer rp (alloc.vec.Vec.deref apps) () ⦃ r =>
+      rp (alloc.vec.Vec.deref apps) () ⦃ r =>
         ∃ out, r = (.Ok out,()) ∧ Q out.1.val out.2 ⦄) :
     plan.premises.Facts.new rp ra ⦃ F =>
       F.applications = apps ∧ F.labels.val.length = apps.val.length ∧

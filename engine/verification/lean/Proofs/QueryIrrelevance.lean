@@ -4,7 +4,7 @@ public import Proofs.QuerySimPairs
 public import Proofs.StepAgree
 public import Proofs.Steps.GivenWalk
 
-/-! **Irrelevance**: a request that agrees with `c` on `needed ∪ known` of a place
+/-! **Irrelevance**: a request that agrees with `c` on `SourceDemand ∪ Known` of a place
 gives it the same outcome.
 
 The places that the answer for `π` reaches through decided places (whose outcome holds no `present`
@@ -536,15 +536,21 @@ end
 end QueryIrrelevance
 
 open QueryIrrelevance in
-/-- **Irrelevance**: a request that agrees with `c` on `needed ∪ known` of a place gives it the same
+/-- **Irrelevance**: a request that agrees with `c` on `SourceDemand ∪ Known` of a place gives it the same
 outcome. -/
-theorem irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) :
-    Irrelevance c τ A es esτ := by
+theorem explanation_irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) :
+    ExplanationIrrelevance c τ A es esτ := by
   intro hS hSτ hT hTτ hp hδ ha e he eτ heτ hpl H
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   refine core hS hSτ hT hTτ hp hδ ha H i e hi .here ?_ eτ heτ hpl.symm
   by_cases hP : e.outcome.HasPresent
   · exact Or.inr (.here ⟨e.outcome, (answer_sound hS hT i e hi).1, hP⟩)
   · exact Or.inl hP
+
+theorem irrelevance (c τ : Ctx) (A : Annotations) (es esτ : List Entry) :
+    Irrelevance c τ A es esτ := by
+  intro hs ht total other hp hd ha e he f hf hplace agree
+  exact congrArg Outcome.value? (explanation_irrelevance c τ A es esτ
+    hs ht total other hp hd ha e he f hf hplace agree)
 
 end Lemma.Ir

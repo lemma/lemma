@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesUnion2
+public import Proofs.Plan.KeyBuild
 
 /-! The small functions on element types of `engine/src/core/plan/types.rs`: `inst_defs`,
 `callee`, `key_part_of`, `key_part_elem`, `range_elem`, `is_argument`, `is_ordered`. -/
@@ -16,14 +17,11 @@ theorem TypesInstDefs_proof : TypesInstDefs := by
   intro e E he
   cases e <;> cases E <;> simp only [ElemRep] at he
   case Inst.inst s S =>
-    simp only [plan.types.inst_defs]
-    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s]
-    exact ⟨some s, by simp, S, rfl, he⟩
+    exact ⟨some (.Many s), rfl, S, rfl, s, rfl, he⟩
   case Row.row d n =>
-    obtain ⟨v, hv, hsr⟩ := TypesSingle_proof d n he
-    refine ⟨some v, ?_, {n}, rfl, hsr⟩
-    simp only [plan.types.inst_defs, hv]
-    simp
+    let v : alloc.vec.Vec Usize := .from [d] (by simp; scalar_tac)
+    refine ⟨some (.Row (Array.make 1#usize [d] (by simp))), rfl, {n}, rfl, v, rfl, ?_⟩
+    simp [SetRep, ids, v, he.1, he.2]
   all_goals exact ⟨none, by simp [plan.types.inst_defs], by simp [Elem.instDefs]⟩
 
 /-- `plan::ranking::instance_set`: the definitions of the least type, when it is an instance or a
@@ -32,7 +30,8 @@ theorem rk_instance_set (least : Option ir.syntax.Ty) (T : Option Ty)
     (hrep : (least = none ∧ T = none) ∨ ∃ t T', least = some t ∧ T = some T' ∧ TyRep t T') :
     plan.ranking.instance_set least ⦃ r =>
       match r with
-      | some v => ∃ S, T.bind Ty.instDefs = some S ∧ SetRep v S
+      | some v => ∃ S, T.bind Ty.instDefs = some S ∧
+          ∃ ids, plan.types.InstanceDefs.as_slice v = .ok (alloc.vec.Vec.deref ids) ∧ SetRep ids S
       | none => T.bind Ty.instDefs = none ⦄ := by
   unfold plan.ranking.instance_set
   rcases hrep with ⟨rfl, rfl⟩ | ⟨t, T', rfl, rfl, hT⟩
@@ -155,26 +154,12 @@ theorem TypesKeyPartElem_proof : TypesKeyPartElem := by
 
 theorem TypesKeyPartOf_proof : TypesKeyPartOf := by
   intro e E he
-  cases e <;> cases E <;> simp only [ElemRep] at he
-  · exact ⟨some (.Plain .Boolean), by simp [plan.types.key_part_of, plan.types.elem_part],
-      .plain .boolean, by simp [Elem.keyPart?, Elem.part?], by simp [KeyPartRep, PartRep]⟩
-  · exact ⟨some (.Plain .Number), by simp [plan.types.key_part_of, plan.types.elem_part],
-      .plain .number, by simp [Elem.keyPart?, Elem.part?], by simp [KeyPartRep, PartRep]⟩
-  · exact ⟨some (.Plain .Text), by simp [plan.types.key_part_of, plan.types.elem_part],
-      .plain .text, by simp [Elem.keyPart?, Elem.part?], by simp [KeyPartRep, PartRep]⟩
-  · rename_i m M
-    exact ⟨some (.Plain (.Measure m)),
-      by simp [plan.types.key_part_of, plan.types.elem_part, Tt_clone_meas],
-      .plain (.measure M), by simp [Elem.keyPart?, Elem.part?], by simpa [KeyPartRep, PartRep] using he⟩
-  · rename_i r R
-    cases r <;> cases R <;> simp only [RangeOfRep] at he
-    · exact ⟨some (.Range .Number), by simp [plan.types.key_part_of, plan.types.range_part],
-        .range .number, by simp [Elem.keyPart?, RangeOf.part], by simp [KeyPartRep, PartRep]⟩
-    · rename_i m M
-      exact ⟨some (.Range (.Measure m)),
-        by simp [plan.types.key_part_of, plan.types.range_part, Tt_clone_meas],
-        .range (.measure M), by simp [Elem.keyPart?, RangeOf.part], by simpa [KeyPartRep, PartRep] using he⟩
-  · exact ⟨none, by simp [plan.types.key_part_of, plan.types.elem_part], by simp [Elem.keyPart?, Elem.part?]⟩
-  · exact ⟨none, by simp [plan.types.key_part_of, plan.types.elem_part], by simp [Elem.keyPart?, Elem.part?]⟩
+  have rep := KeyMaterial.part_rep he
+  have eq := CopyTrace.direct_ok (KeyMaterial.build_part (s := BinderStorage.elements)
+    (state := ()) (prior := []) (CopyTrace.direct_fresh _ _) trivial e)
+  refine ⟨KeyMaterial.part e,by simp [plan.types.key_part_of,eq,uncurry,plan.types.copied],?_⟩
+  cases h : KeyMaterial.part e with
+  | none => rw [h] at rep; exact typ_optRep_none rep
+  | some k => rw [h] at rep; exact typ_optRep_some rep
 
 end Lemma.Link

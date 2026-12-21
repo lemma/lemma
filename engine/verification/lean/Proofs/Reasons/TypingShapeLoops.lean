@@ -99,77 +99,21 @@ theorem unit_names_distinct_spec (program : ir.program.Program) (d t : Usize)
       simp [List.getElem?_eq_getElem hi', List.getElem?_eq_getElem hk]
 
 
-theorem key_distinct_spec (program : ir.program.Program) (d : Usize)
-    (hd : d.val < program.definitions.val.length) :
-    plan.typing_reasons.key_distinct program d ⦃ b => b = true ↔
-      ((program.definitions.val[d.val]).key.val.map (·.val)).Nodup ⦄ := by
-  unfold plan.typing_reasons.key_distinct
-  rw [vindex_eq _ _ hd]
-  simp only [Aeneas.Std.bind_ok]
-  unfold plan.typing_reasons.key_distinct_loop0
-  set key := (program.definitions.val[d.val]).key with hkey
-  have hn : key.val.length ≤ Usize.max := key.property
-  have h := scan_pairs0_spec (n := key.val.length) hn
-    (fun fl i => plan.typing_reasons.key_distinct_loop0.body key fl i)
-    (fun i j => plan.typing_reasons.key_distinct_loop0_loop0 key true i j)
-    (Q := fun i k => (key.val.map (·.val))[i]? ≠ (key.val.map (·.val))[k]?)
-    ?_ ?_ true
-  · refine spec_mono h ?_
-    intro r hr
-    rw [hr, List.nodup_iff_getElem?_ne_getElem?]
-    simp
-  · intro fl i hi
-    unfold plan.typing_reasons.key_distinct_loop0.body
-    cases fl
-    · simp
-    · by_cases hlt : i.val < key.val.length
-      · have hlt' : i < alloc.vec.Vec.len key := by simpa [UScalar.lt_equiv] using hlt
-        simp [hlt, hlt']
-      · have hlt' : ¬ i < alloc.vec.Vec.len key := by simpa [UScalar.lt_equiv] using hlt
-        simp [hlt, hlt']
-  · intro i j hi hj
-    unfold plan.typing_reasons.key_distinct_loop0_loop0
-    have hi' : i.val < key.val.length := hi
-    have h2 := scan_all_spec hn
-      (fun fl k => plan.typing_reasons.key_distinct_loop0_loop0.body key i fl k)
-      (fun k => do
-        let i2 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) key i
-        let i3 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) key k
-        ok (i2 != i3))
-      (P := fun k => (key.val.map (·.val))[i.val]? ≠ (key.val.map (·.val))[k]?)
-      ?_ ?_ true j (by omega)
-    · refine spec_mono h2 ?_
-      intro r hr
-      rw [hr]
-      simp
-    · intro fl k hk
-      unfold plan.typing_reasons.key_distinct_loop0_loop0.body
-      cases fl
-      · simp
-      · by_cases hlt : k.val < key.val.length
-        · have hlt' : k < alloc.vec.Vec.len key := by simpa [UScalar.lt_equiv] using hlt
-          simp [hlt, hlt']
-        · have hlt' : ¬ k < alloc.vec.Vec.len key := by simpa [UScalar.lt_equiv] using hlt
-          simp [hlt, hlt']
-    · intro k hk
-      rw [vindex_eq _ _ hi', vindex_eq _ _ hk]
-      simp only [Aeneas.Std.bind_ok, spec_ok]
-      rw [usize_bne]
-      simp [List.getElem?_eq_getElem hi', List.getElem?_eq_getElem hk]
-
 theorem key_members_exist_spec {nodes : List ir.program.Node} {dr : ir.program.Definition}
-    {D : Definition} (hD : DefRep nodes dr D) :
-    plan.typing_reasons.key_members_exist_loop dr true 0#usize ⦃ b => b = true ↔
+    {D : Definition} {rp : ir.program.Program} {members : eval.table.KeyTable}
+    (ht : KeyTableRep members (onTwo (memberAt rp))) (d : Usize)
+    (hd : rp.definitions.val[d.val]? = some dr) (hD : DefRep nodes dr D) :
+    plan.typing_reasons.key_members_exist_loop members d dr true 0#usize ⦃ b => b = true ↔
       ∀ k ∈ D.key, (D.member k).isSome = true ⦄ := by
   unfold plan.typing_reasons.key_members_exist_loop
   have hkey : List.Forall₂ NatRep dr.key.val D.key := hD.2.1
   have hlen : dr.key.val.length = D.key.length := hkey.length_eq
   have hmax : dr.key.val.length ≤ Usize.max := dr.key.property
   have h := scan_all_spec (n := dr.key.val.length) hmax
-    (fun fl i => plan.typing_reasons.key_members_exist_loop.body dr fl i)
+    (fun fl i => plan.typing_reasons.key_members_exist_loop.body members d dr fl i)
     (fun i => do
       let i2 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) dr.key i
-      let o ← plan.measures.find_member dr i2
+      let o ← eval.table.KeyTable.get members (d, i2, 0#usize)
       ok (core.option.Option.is_some o))
     (P := fun i => ∀ x, D.key[i]? = some x → (D.member x).isSome = true) ?_ ?_ true 0#usize
     (by simp)
@@ -197,6 +141,7 @@ theorem key_members_exist_spec {nodes : List ir.program.Node} {dr : ir.program.D
     obtain ⟨b, hb, hbR⟩ := Lemma.Link.Tt_F2_get' hkey i.val i2
       (by rw [List.getElem?_eq_getElem hlt, hi2])
     have hi2v : i2.val = b := hbR.1
+    rw [declaration_lookup_eq ht d i2 hd]
     step with (find_member_rep hD i2) as ⟨o, ho⟩
     have hs : (core.option.Option.is_some o = true) ↔ (D.member b).isSome = true := by
       cases o with

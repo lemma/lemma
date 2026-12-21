@@ -45,7 +45,7 @@ theorem read_decided (hS : Setup c A) {D : Definition} {m : MemberDecl}
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   have hs := step_full ht.1 hi
   have hr := (answer_sound hS ht i e hi).2
-  have hn := (done _ _ _ hS ht e he).mpr
+  have hn := (sources_complete _ _ _ hS ht e he).mpr
   have hks := entry_rowsSited hS ht he l
   rw [heq] at hs hr hn hks
   generalize e.reads = reads at hs hr

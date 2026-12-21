@@ -145,13 +145,13 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
     (hS : SealedRep sealed.val P A) (occs : Slice plan.occurrences.Occurrence)
     (L : List (Expr × Bool × Ann))
     (hF : List.Forall₂ (OccurrenceRep rp ra) occs.val L) :
-    plan.scope.scope_ok_loop rp sealed occs 0#usize ⦃ r => r = true ↔ ∀ o ∈ L,
+    plan.scope.applications_ok_loop rp sealed occs 0#usize ⦃ r => r = true ↔ ∀ o ∈ L,
       ∀ f n args, o.1 = .apply f n args →
         f < P.definitions.length ∧ (o.2.1 = true → P.ClosedBelow A f args) ⦄ := by
-  unfold plan.scope.scope_ok_loop
+  unfold plan.scope.applications_ok_loop
   have hl := hF.length_eq
   have hlen := hP.1.length_eq
-  have h := scopeA_all_loop (n := occs.val.length) (plan.scope.scope_ok_loop.body rp sealed occs)
+  have h := scopeA_all_loop (n := occs.val.length) (plan.scope.applications_ok_loop.body rp sealed occs)
     (P := fun j => ∀ o, L[j]? = some o → ∀ f n args, o.1 = .apply f n args →
         f < P.definitions.length ∧ (o.2.1 = true → P.ClosedBelow A f args)) ?_ ?_ 0#usize
     (by simp)
@@ -165,7 +165,7 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
     · intro hall j _ hj o ho
       exact hall o (List.mem_of_getElem? ho)
   · intro i hi
-    unfold plan.scope.scope_ok_loop.body
+    unfold plan.scope.applications_ok_loop.body
     have hlt : i < Slice.len occs := by simpa [Slice.len, UScalar.lt_equiv] using hi
     simp only [hlt, ite_true]
     step as ⟨o, ho⟩
@@ -236,7 +236,7 @@ theorem scopeA_scope_ok_loop {rp : ir.program.Program} {ra : ir.annotations.Anno
         obtain rfl := Option.some.inj ho'
         exact absurd he' (hea f' n' args')
   · intro i hi
-    unfold plan.scope.scope_ok_loop.body
+    unfold plan.scope.applications_ok_loop.body
     have : ¬ i < Slice.len occs := by simp [Slice.len, UScalar.lt_equiv, hi]
     simp [this]
 

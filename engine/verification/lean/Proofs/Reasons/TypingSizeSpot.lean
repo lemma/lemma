@@ -98,21 +98,25 @@ theorem sizeFails_cases {P : Program} {A : Annotations} {d : Nat} {t : Table} {r
 and the reasons `SizeNoType`. -/
 theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
     (sp : plan.reports.Spot) (d m : Usize) (dl ml ul : Nat)
     (hd : NatRep d dl) (hm : NatRep m ml) (D : Definition) (hD : P.definitions[dl]? = some D)
     (rd : ir.program.Definition) (hrd : rp.definitions.val[d.val]? = some rd)
     (hdr : DefRep rp.exprs.nodes.val rd D) (rows : Slice (Usize × Usize))
     (hrows : rows.val.map (fun p => (p.1.val, p.2.val)) = rowPairsIn D ml ul)
+    {key : RowCursor} (scan : RowsRead rp d key D ml ul)
     (hfit : ∀ t ∈ D.tables, t.measure = ml → ∀ r ∈ t.rows, r.name = ul →
       Ann.Fits (A.size dl ml ul) r.size)
     (out : alloc.vec.Vec plan.reports.Report) (start : Usize) (hstart : start.val = out.val.length)
     (hroom : out.val.length + 2 * nodeLimit + 1 < Usize.max) :
     Spec' (do
-      let o ← plan.premises.size_ty rp m
+      let (expected,()) ← plan.premises.try_size_ty SC.directReports () rp m
+      let o ← match expected with | .Ok o => ok o | .Err _ => fail Error.assertionFailure
       match o with
       | none => fail Error.panic
       | some want =>
-        let b1 ← plan.typing_reasons.size_mismatch rp d want rows
+        let (result,()) ← plan.typing_reasons.size_mismatch SC.directReports () members rp d want key
+        let b1 ← match result with | .Ok b => ok b | .Err _ => fail Error.assertionFailure
         let out2 ←
           if b1 then
             do
@@ -120,7 +124,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
             let r ← plan.typing_reasons.report sp plan.reports.Reason.SizeTypeMismatch (¬ wf)
             alloc.vec.Vec.push out r
           else ok out
-        plan.typing_reasons.size_no_type rp sp d rows start out2)
+        SC.delivered (plan.typing_reasons.size_no_type SC.directReports members rp sp d key start ((),out2)))
       (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre sp (TyF P A (.size dl ml ul)) new (fun c =>
           (c = .sizeTypeMismatch ∧ ∃ t ∈ D.tables, t.measure = ml ∧ ∃ r ∈ t.rows, r.name = ul ∧
@@ -129,13 +133,15 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
             ∃ r ∈ t.rows, r.name = ul ∧ Typed.NoTypeAt P ⟨dl, []⟩ r.size ns)) ∧
         new.length ≤ 2 * nodeLimit) := by
   have large := nodeLimit_large
-  obtain ⟨o, ho, want, rfl, hwant⟩ := Lemma.Proofs.spec_imp_exists (PremSizeTy_spec Decide.dim_proof hI m ml hm)
-  rw [ho]
-  simp only [bind_ok]
-  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (size_mismatch_spec hI d dl ml ul hd hD hrd hdr rows hrows
+  obtain ⟨want,checked,hwant⟩ := size_ty_checked Decide.dim_proof hI m ml hm
+  have sizeCall := checked.1
+  dsimp only at sizeCall
+  rw [sizeCall]
+  simp only [bind_ok,uncurry]
+  obtain ⟨_, hb1, b1, rfl, hb1i⟩ := Lemma.Proofs.spec_imp_exists (size_mismatch_spec hI hidx d dl ml ul hd hD hrd hdr rows hrows scan
     hfit want hwant)
   rw [hb1]
-  simp only [bind_ok]
+  simp only [bind_ok,uncurry]
   have hroom1 : out.val.length < Usize.max := by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
   have hmis : Spec' (if b1 = true then (do
         let wf ← plan.types.ty_wf rp d want
@@ -181,7 +187,7 @@ theorem size_fit_part (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.anno
   rintro out2 ⟨skip, hv2, hskipA, hskipl, hskipn⟩
   have hroom2 : out2.val.length + 2 * nodeLimit < Usize.max := by
     rw [hv2]; simp only [List.length_append]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
-  refine Spec'.mono (size_outer_spec hNT hI sp d dl ml ul hd D hD rd hrd hdr rows hrows hfit
+  refine Spec'.mono (size_outer_spec hNT hI hidx sp d dl ml ul hd D hD rd hrd hdr rows hrows scan hfit
     out.val skip hskipn out2 (by rw [hv2]) start hstart hroom2) ?_
   rintro out' ⟨rest, Ls, ho', hrep, hnd, hlen, hsem⟩
   refine ⟨skip ++ rest, ho', ?_, ?_⟩
@@ -288,26 +294,25 @@ theorem size_q_iff {P : Program} {A : Annotations} {dl ml ul : Nat} {D : Definit
       exact Or.inr ⟨rfl, fs, by rw [← hm]; exact hfs, t, ht, hm, r, hr, hn, h⟩
 
 /-- `size_spot_reasons` after its place is split. -/
-def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.Annotations)
+def sizeSpotBody (sh : plan.Shared) (program : ir.program.Program) (annotations : ir.annotations.Annotations)
     (spot : plan.reports.Spot) (d m u : Usize)
     (out : alloc.vec.Vec plan.reports.Report) : Result (alloc.vec.Vec plan.reports.Report) := do
   let i := alloc.vec.Vec.len program.definitions
   if d < i
   then
-    let rows ← plan.typing_reasons.matching_rows program d m u
     let start := alloc.vec.Vec.len out
-    let s := alloc.vec.Vec.deref rows
-    let b ← plan.typing_reasons.rows_fit program annotations d m u s
+    let b ← plan.scope_reasons.sizes_fit program annotations (d,m,u) sh
     let out1 ←
       if b
       then
         do
-        let o ← plan.premises.size_ty program m
+        let (expected,()) ← plan.premises.try_size_ty SC.directReports () program m
+        let o ← match expected with | .Ok o => ok o | .Err _ => fail Error.assertionFailure
         match o with
         | none => fail Error.panic
         | some want =>
-          let s1 := alloc.vec.Vec.deref rows
-          let b1 ← plan.typing_reasons.size_mismatch program d want s1
+          let (result,()) ← plan.typing_reasons.size_mismatch SC.directReports () sh.members program d want (m,u)
+          let b1 ← match result with | .Ok b => ok b | .Err _ => fail Error.assertionFailure
           let out2 ←
             if b1
             then
@@ -318,11 +323,9 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
                   plan.reports.Reason.SizeTypeMismatch (¬ wf)
               alloc.vec.Vec.push out r
             else ok out
-          let s2 := alloc.vec.Vec.deref rows
-          plan.typing_reasons.size_no_type program spot d s2 start out2
+          SC.delivered (plan.typing_reasons.size_no_type SC.directReports sh.members program spot d (m,u) start ((),out2))
       else ok out
-    let s1 := alloc.vec.Vec.deref rows
-    let b1 ← plan.typing_reasons.size_not_positive program d s1
+    let b1 ← plan.typing_reasons.size_not_positive program d (m,u)
     let out2 ←
       if b1
       then
@@ -332,8 +335,9 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
             false
         alloc.vec.Vec.push out1 r
       else ok out1
-    let s2 := alloc.vec.Vec.deref rows
-    let b2 ← plan.typing_reasons.size_reads_given program annotations d s2
+    let walk ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice
+      plan.occurrences.CheckedWalk) sh.occs d
+    let b2 ← plan.typing_reasons.size_reads_given program walk.walk d (m,u)
     let out3 ←
       if b2
       then
@@ -343,8 +347,7 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
             false
         alloc.vec.Vec.push out2 r
       else ok out2
-    let s3 := alloc.vec.Vec.deref rows
-    let b3 ← plan.typing_reasons.size_not_factor_form program d m s3
+    let b3 ← plan.typing_reasons.size_not_factor_form program d m (m,u)
     if b3
     then
       let r ←
@@ -354,18 +357,91 @@ def sizeSpotBody (program : ir.program.Program) (annotations : ir.annotations.An
     else ok out3
   else ok out
 
+theorem distribute_branch {α β : Type} (b : Prop) [Decidable b]
+    (x y : Result α) (next : α → Result β) :
+    Std.bind (if b then x else y) next = if b then Std.bind x next else Std.bind y next := by
+  split <;> rfl
+
+theorem size_spot_direct (sh : plan.Shared) (program : ir.program.Program)
+    (annotations : ir.annotations.Annotations) (sp : plan.reports.Spot) (d m u : Usize)
+    (out : alloc.vec.Vec plan.reports.Report) :
+    SC.delivered (plan.typing_reasons.size_spot_reasons SC.directReports sh program annotations
+      sp (d,m,u) ((),out)) = sizeSpotBody sh program annotations sp d m u out := by
+  unfold plan.typing_reasons.size_spot_reasons sizeSpotBody
+  simp only [uncurry,SC.delivered_if,SC.delivered_bind,SC.delivered_value]
+  split
+  · apply congrArg (Std.bind _)
+    funext fit
+    cases fit <;> simp only [Bool.false_eq_true,↓reduceIte,
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report, Std.bind_assoc,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,bind_ok,SC.delivered_bind,SC.delivered_if,
+      SC.delivered_value,Std.bind_pure,distribute_branch]
+    apply congrArg (Std.bind _)
+    funext value
+    rcases value with ⟨expected,⟨⟩⟩
+    cases expected with
+    | Err reason =>
+      simp [SC.delivered,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    | Ok want =>
+      simp only [bind_ok]
+      cases want with
+      | none => simp only [SC.delivered,bind_fail]
+      | some ty =>
+        simp only [SC.delivered,Std.bind_assoc,distribute_branch,uncurry]
+        apply congrArg (Std.bind _)
+        funext pair
+        rcases pair with ⟨result,⟨⟩⟩
+        cases result with
+        | Err reason =>
+          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+        | Ok mismatch =>
+          simp only [bind_ok]
+          cases mismatch <;> simp only [Bool.false_eq_true,↓reduceIte,Std.bind_assoc,uncurry]
+          · apply congrArg (Std.bind _)
+            funext pair
+            rcases pair with ⟨r,⟨⟩⟩
+            cases r <;> simp [Std.bind_assoc,distribute_branch,uncurry,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+          · iterate 3
+              apply congrArg (Std.bind _)
+              funext x
+            apply congrArg (Std.bind _)
+            funext pair
+            rcases pair with ⟨r,⟨⟩⟩
+            cases r <;> simp [Std.bind_assoc,distribute_branch,uncurry,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · rfl
+
+theorem rows_of_definition {rp : ir.program.Program} {rd : ir.program.Definition}
+    {P : Program} {D : Definition} {dl : Nat} (hP : P.Fits)
+    (hD : P.definitions[dl]? = some D) (hdr : DefRep rp.exprs.nodes.val rd D) (ml ul : Nat) :
+    ∃ rows : Slice RowCursor, rows.val.map (fun p => (p.1.val,p.2.val)) = rowPairsIn D ml ul := by
+  have hP' := hP.2.2.1
+  have hsum := hP'.2.2.2.2.1
+  have hDmem : D ∈ P.definitions := List.mem_of_getElem? hD
+  have hcap : (rowPairsIn D ml ul).length < nodeLimit := by
+    have h1 := rowPairsIn_length_le D ml ul
+    have h2 := le_sum_of_mem' P.definitions (fun D => (D.tables.map fun t => t.rows.length).sum) hDmem
+    have room := hP.items
+    unfold Program.rowCount at room
+    apply lt_nodeLimit <;> omega
+  exact row_indices hdr ml ul
+    (by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega)
+
 theorem sizePiece_proof : SizePiece := by
-  intro hNT dd P A rep hP hA dataRoom d m u dl ml ul hd hm hu out hout
+  intro hNT dd P A rep hP hA dataRoom sh shared d m u dl ml ul hd hm hu out hout
   have hin : PlanInputs dd.program dd.annotations P A :=
     ⟨rep.1, rep.2.1, rep.2.2.1, rep.2.2.2.1, hP, hA, dataRoom⟩
   have hmax := nodeLimit_room
-  suffices hS : Spec' (plan.typing_reasons.size_spot_reasons dd.program dd.annotations
-      (plan.reports.Spot.Size d m u) (d, m, u) out) (fun out' => ∃ new, out'.val = out.val ++ new ∧
+  suffices hS : Spec' (SC.delivered (plan.typing_reasons.size_spot_reasons SC.directReports sh dd.program dd.annotations
+      (plan.reports.Spot.Size d m u) (d, m, u) ((),out))) (fun out' => ∃ new, out'.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Size d m u) (TyF P A (.size dl ml ul)) new
           (TyQ P A (.size dl ml ul)) ∧ new.length ≤ tyRoomNew) by
     obtain ⟨o, h1, new, h2, h3, h4⟩ := hS
     exact ⟨o, new, h1, h2, h3, h4⟩
-  show Spec' (sizeSpotBody dd.program dd.annotations (plan.reports.Spot.Size d m u) d m u out) _
+  rw [size_spot_direct]
   unfold sizeSpotBody
   have hroomN : out.val.length + 2 * nodeLimit + 4 < Usize.max := by
     unfold tyRoomIn at hout; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
@@ -376,24 +452,10 @@ theorem sizePiece_proof : SizePiece := by
       List.getElem?_eq_getElem hdl'
     obtain ⟨D, hD', hdr⟩ := Lemma.Ir.forall₂_getElem? rep.1.1 hget
     have hD : P.definitions[dl]? = some D := by rw [← hd.1]; exact hD'
-    have hP' := hP.2.2.1
-    have hsum := hP'.2.2.2.2.1
-    have hDmem : D ∈ P.definitions := List.mem_of_getElem? hD
-    have hcap : (rowPairsIn D ml ul).length < nodeLimit := by
-      have h1 := rowPairsIn_length_le D ml ul
-      have h2 := le_sum_of_mem' P.definitions (fun D => (D.tables.map fun t => t.rows.length).sum) hDmem
-      have room := hP.items
-      unfold Program.rowCount at room
-      apply lt_nodeLimit <;> omega
-    obtain ⟨rows, hrowsE, hrows⟩ := Lemma.Proofs.spec_imp_exists (matching_rows_spec dd.program d m u _ D hget hdr
-      (by rw [hm.1, hu.1]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega))
-    rw [hrowsE]
-    simp only [bind_ok]
-    rw [hm.1, hu.1] at hrows
-    have hdrow : (alloc.vec.Vec.deref rows).val.map (fun p => (p.1.val, p.2.val)) =
-        rowPairsIn D ml ul := by rw [Lemma.Proofs.deref_val]; exact hrows
-    obtain ⟨b, hb, hbi⟩ := Lemma.Proofs.spec_imp_exists (rows_fit_spec hin d m u dl ml ul hd hm hu hD hget hdr
-      (alloc.vec.Vec.deref rows) hdrow)
+    obtain ⟨rows, hdrow⟩ := rows_of_definition hP hD hdr ml ul
+    have scan : RowsRead dd.program d (m,u) D ml ul :=
+      next_row_spec hget hdr hm.1 hu.1
+    obtain ⟨b, hb, hbi⟩ := spec_imp_exists (SC.sizes_fit_spec hin d m u dl ml ul hd hm hu D hD shared.indexes)
     rw [hb]
     simp only [bind_ok]
     have hsp := plan.reports.Spot.Size d m u
@@ -409,8 +471,8 @@ theorem sizePiece_proof : SizePiece := by
               Typed.NoTypeAt P ⟨dl, []⟩ r.size ns))) ∧ new1.length ≤ 2 * nodeLimit) ?_ ?_
     · by_cases hbT : b = true
       · simp only [hbT]
-        refine Spec'.mono (size_fit_part hNT hin _ d m dl ml ul hd hm D hD _ hget hdr
-          (alloc.vec.Vec.deref rows) hdrow (hbi.mp hbT) out (alloc.vec.Vec.len out) hstartv
+        refine Spec'.mono (size_fit_part hNT hin shared.indexes.members _ d m dl ml ul hd hm D hD _ hget hdr
+          rows hdrow scan (hbi.mp hbT) out (alloc.vec.Vec.len out) hstartv
           (by have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega)) ?_
         rintro out' ⟨new, hnew, hare, hlen⟩
         refine ⟨new, hnew, hare.congr (fun c => ?_), hlen⟩
@@ -422,7 +484,7 @@ theorem sizePiece_proof : SizePiece := by
       have hroom1 : out1.val.length < Usize.max := by
         rw [hv1]; simp only [List.length_append]; have hnr := nodeLimit_room; have hnl := nodeLimit_large; omega
       obtain ⟨bP, hbP, hbPi⟩ := Lemma.Proofs.spec_imp_exists (size_not_positive_spec d hget hdr
-        (alloc.vec.Vec.deref rows) hdrow)
+        rows hdrow scan)
       rw [hbP]
       simp only [bind_ok]
       obtain ⟨o2, ho2, hv2, hl2⟩ := cond_push out1 hroom1 (plan.reports.Spot.Size d m u)
@@ -432,8 +494,10 @@ theorem sizePiece_proof : SizePiece := by
       have hroom2 : o2.val.length < Usize.max := by
         rw [hv2, hv1]; simp only [List.length_append]
         split <;> simp <;> omega
-      obtain ⟨bG, hbG, hbGi⟩ := Lemma.Proofs.spec_imp_exists (size_reads_given_spec hin d dl hd hD hdr
-        (alloc.vec.Vec.deref rows) hdrow)
+      obtain ⟨walk,get,walkRep⟩ := definitionWalk_at shared.indexes.walks hd hD
+      simp only [HeapSpec.vec_index_ok get,bind_ok]
+      obtain ⟨bG, hbG, hbGi⟩ := Lemma.Proofs.spec_imp_exists (size_reads_given_spec d dl hget walkRep hdr
+        rows hdrow scan)
       rw [hbG]
       simp only [bind_ok]
       obtain ⟨o3, ho3, hv3, hl3⟩ := cond_push o2 hroom2 (plan.reports.Spot.Size d m u)
@@ -444,7 +508,7 @@ theorem sizePiece_proof : SizePiece := by
         rw [hv3, hv2, hv1]; simp only [List.length_append]
         split <;> split <;> simp <;> omega
       obtain ⟨bF, hbF, hbFi⟩ := Lemma.Proofs.spec_imp_exists (size_not_factor_form_spec hin d m ml hm hget hdr
-        (alloc.vec.Vec.deref rows) hdrow)
+        rows hdrow scan)
       rw [hbF]
       simp only [bind_ok]
       obtain ⟨o4, ho4, hv4, hl4⟩ := cond_push o3 hroom3 (plan.reports.Spot.Size d m u)

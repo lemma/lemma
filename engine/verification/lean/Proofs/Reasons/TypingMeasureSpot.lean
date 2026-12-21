@@ -42,8 +42,8 @@ theorem mf_derived {P : Program} {il : Nat} {fs : List (Nat × Int)}
 
 
 /-- What `measure_reasons` does after the loop over the factors of a derived measure. -/
-def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.reports.Report)
-    (out_of_range zero : Bool) : Result (alloc.vec.Vec plan.reports.Report) := do
+def mtail (i : Usize) (out : alloc.vec.Vec plan.reports.Report)
+    (out_of_range zero : Bool) (d : alloc.vec.Vec (Usize × plan.measures.Wide)) (b1 : Bool) : Result (alloc.vec.Vec plan.reports.Report) := do
   let out1 ←
     if out_of_range then
       do
@@ -60,7 +60,6 @@ def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.r
           plan.reports.Reason.FactorExponentZero false
       alloc.vec.Vec.push out1 r
     else ok out1
-  let b1 ← plan.measures.made_of_itself program i
   let out3 ←
     if b1 then
       do
@@ -69,7 +68,6 @@ def mtail (program : ir.program.Program) (i : Usize) (out : alloc.vec.Vec plan.r
           plan.reports.Reason.MeasureCycle false
       alloc.vec.Vec.push out2 r
     else ok out2
-  let d ← plan.measures.dim_wide program i
   let b2 ← alloc.vec.Vec.is_empty d
   let out4 ←
     if b2 then
@@ -102,6 +100,9 @@ theorem measurePiece_proof : MeasurePiece := by
   have hNew : ∀ n : List plan.reports.Report, n.length ≤ 5 → n.length ≤ tyRoomNew := by
     intro n hn; unfold tyRoomNew; omega
   unfold plan.typing_reasons.measure_reasons
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value]
   by_cases hge : i < alloc.vec.Vec.len dd.program.measures
   · simp only [hge, ↓reduceIte]
     have hlt : il < P.measures.length := by
@@ -116,9 +117,10 @@ theorem measurePiece_proof : MeasurePiece := by
     · -- a measure with a dimension of its own
       simp only [hbot, ↓reduceIte]
       have hown := hbo.mp hbot
-      obtain ⟨bl, hbl1, hbl⟩ := spec_imp_exists (linked_proof hprog i)
-      rw [hbl1]
-      simp only [bind_ok]
+      obtain ⟨bl, checked, hbl⟩ := linked_proof hprog hP i
+      have call := checked.1
+      dsimp only at call
+      simp only [call,bind_ok,SC.delivered_if,SC.delivered_bind,SC.delivered_value,Std.bind_pure]
       rw [hi.1] at hbl
       obtain ⟨o, ho, hv, hl⟩ := cond_push_not out (by omega) (plan.reports.Spot.Measure i)
         plan.reports.Reason.OwnNotLinked bl
@@ -141,7 +143,16 @@ theorem measurePiece_proof : MeasurePiece := by
       rw [hi.1] at hlo hlz
       rw [hl]
       simp only [bind_ok]
-      change ∃ out' new, mtail dd.program i out oor zr = ok out' ∧ _
+      obtain ⟨ids,bm,walk,post⟩ := reachable_spec hprog hp hn i (by rw [hi.1]; exact hlt) true
+      have call := walk.1
+      dsimp only at call
+      obtain ⟨w,tables,hw1,hw2⟩ := dimension_from_proof hprog hp hC i ids
+        post.start post.distinct (post.closed (.inl rfl))
+      have value := tables.1
+      dsimp only at value
+      simp only [call,value,bind_ok,uncurry,SC.delivered_bind,SC.report_then,SC.delivered_if,
+        SC.delivered_value,Std.bind_pure]
+      change ∃ out' new, mtail i out oor zr w bm = ok out' ∧ _
       unfold mtail
       have hoo : oor = true ↔ ∃ f ∈ fs, ¬ f.1 < P.measures.length := by
         simp only [hfc, Bool.false_eq_true, false_or] at hlo
@@ -175,16 +186,11 @@ theorem measurePiece_proof : MeasurePiece := by
         plan.reports.Reason.FactorExponentZero zr
       rw [ho2]
       simp only [bind_ok]
-      obtain ⟨bm, hbm1, hbm⟩ := spec_imp_exists (made_of_itself_proof hprog (by have := hp.1; omega) i (by rw [hi.1]; exact hlt))
-      rw [hbm1]
-      simp only [bind_ok]
+      have hbm := post.returns
       rw [hi.1] at hbm
       obtain ⟨o3, ho3, hv3, hl3⟩ := cond_push o2 (by omega) (plan.reports.Spot.Measure i)
         plan.reports.Reason.MeasureCycle bm
       rw [ho3]
-      simp only [bind_ok]
-      obtain ⟨w, hwEq, hw1, hw2⟩ := spec_imp_exists (dim_wide_proof hprog hp hn hC i)
-      rw [hwEq]
       simp only [bind_ok]
       rw [hi.1] at hw2
       obtain ⟨be, hbe1, hbe⟩ : ∃ be : Bool, alloc.vec.Vec.is_empty w = ok be ∧

@@ -12,85 +12,140 @@
 
 use crate::ir::program::{Definition, MeasureDecl, Program};
 use crate::ir::syntax::{
-    same_dimension, same_elem, same_key_parts, Elem, KeyPart, Meas, Op, Part, RangeOf, Ty,
+    same_dimension, same_elem, same_key_parts, same_meas, Elem, KeyPart, Meas, Op, Part, RangeOf,
+    Ty,
 };
 use crate::math::rationals::{self, Rational};
-use crate::plan::measures::key_parts;
+use crate::plan::measures::find_member;
 
-/// A copy of a measure.
-pub fn clone_meas(m: &Meas) -> Meas {
+use crate::eval::storage::Stop;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+
+pub(super) fn copied<T>(result: Result<T, Stop>) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct type copying cannot refuse storage"),
+    }
+}
+
+pub(crate) fn copy_slice<T: Copy, M: TableBuffer<T>>(
+    source: &[T],
+    host: &mut M,
+) -> Result<Vec<T>, Stop> {
+    let mut out = host.fresh(source.len())?;
+    let mut i = 0;
+    while i < source.len() {
+        out.push(source[i]);
+        i += 1;
+    }
+    Ok(out)
+}
+
+pub(super) fn try_meas<M: TableBuffer<(usize, i64)>>(m: &Meas, host: &mut M) -> Result<Meas, Stop> {
     match m {
-        Meas::Ratio => Meas::Ratio,
-        Meas::Dimension(d) => Meas::Dimension(d.to_vec()),
+        Meas::Ratio => Ok(Meas::Ratio),
+        Meas::Dimension(d) => Ok(Meas::Dimension(copy_slice(d, host)?)),
     }
 }
 
-/// A copy of a range type.
-pub fn clone_range_of(r: &RangeOf) -> RangeOf {
-    match r {
-        RangeOf::Number => RangeOf::Number,
-        RangeOf::Measure(m) => RangeOf::Measure(clone_meas(m)),
-    }
+pub fn clone_meas(m: &Meas) -> Meas {
+    copied(try_meas(m, &mut Direct))
 }
 
-/// A copy of the type of a part of a key.
-pub fn clone_part(p: &Part) -> Part {
+fn try_part<M: TableBuffer<(usize, i64)>>(p: &Part, host: &mut M) -> Result<Part, Stop> {
     match p {
-        Part::Boolean => Part::Boolean,
-        Part::Number => Part::Number,
-        Part::Text => Part::Text,
-        Part::Measure(m) => Part::Measure(clone_meas(m)),
+        Part::Boolean => Ok(Part::Boolean),
+        Part::Number => Ok(Part::Number),
+        Part::Text => Ok(Part::Text),
+        Part::Measure(m) => Ok(Part::Measure(try_meas(m, host)?)),
     }
 }
 
-/// A copy of a key part.
-pub fn clone_key_part(p: &KeyPart) -> KeyPart {
+fn try_key_part<M: TableBuffer<(usize, i64)>>(p: &KeyPart, host: &mut M) -> Result<KeyPart, Stop> {
     match p {
-        KeyPart::Plain(h) => KeyPart::Plain(clone_part(h)),
-        KeyPart::Range(h) => KeyPart::Range(clone_part(h)),
+        KeyPart::Plain(h) => Ok(KeyPart::Plain(try_part(h, host)?)),
+        KeyPart::Range(h) => Ok(KeyPart::Range(try_part(h, host)?)),
     }
 }
 
 /// A copy of a type that there may be none of.
-pub fn cloned_ty(t: Option<&Ty>) -> Option<Ty> {
-    let mut out = None;
-    if let Some(x) = t {
-        out = Some(clone_ty(x));
+pub(super) fn try_cloned_ty<
+    M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+>(
+    t: &Option<Ty>,
+    host: &mut M,
+) -> Result<Option<Ty>, Stop> {
+    match t {
+        Some(ty) => try_inferred(Some(ty), host),
+        None => Ok(None),
     }
-    out
 }
 
-/// A copy of a list of key parts.
-pub fn clone_key_parts(ps: &[KeyPart]) -> Vec<KeyPart> {
-    let mut out = Vec::new();
+/// A rule borrows its candidate from a declaration, binder or annotation.
+/// Only a successful check needs to own the nested buffers.
+pub(super) fn try_inferred<
+    M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>,
+>(
+    t: Option<&Ty>,
+    host: &mut M,
+) -> Result<Option<Ty>, Stop> {
+    match t {
+        Some(ty) => Ok(Some(try_ty(ty, host)?)),
+        None => Ok(None),
+    }
+}
+
+fn try_key_parts<M: TableBuffer<KeyPart> + TableBuffer<(usize, i64)>>(
+    ps: &[KeyPart],
+    host: &mut M,
+) -> Result<Vec<KeyPart>, Stop> {
+    let mut out = host.fresh(ps.len())?;
     let mut i = 0;
     while i < ps.len() {
-        out.push(clone_key_part(&ps[i]));
+        out.push(try_key_part(&ps[i], host)?);
         i += 1;
     }
-    out
+    Ok(out)
 }
 
-/// A copy of an element type.
-pub fn clone_elem(e: &Elem) -> Elem {
+pub fn clone_key_parts(ps: &[KeyPart]) -> Vec<KeyPart> {
+    copied(try_key_parts(ps, &mut Direct))
+}
+
+pub(super) fn try_elem<M: TableBuffer<usize> + TableBuffer<(usize, i64)>>(
+    e: &Elem,
+    host: &mut M,
+) -> Result<Elem, Stop> {
     match e {
-        Elem::Boolean => Elem::Boolean,
-        Elem::Number => Elem::Number,
-        Elem::Text => Elem::Text,
-        Elem::Measure(m) => Elem::Measure(clone_meas(m)),
-        Elem::Range(r) => Elem::Range(clone_range_of(r)),
-        Elem::Inst(s) => Elem::Inst(s.to_vec()),
-        Elem::Row(d) => Elem::Row(*d),
+        Elem::Boolean => Ok(Elem::Boolean),
+        Elem::Number => Ok(Elem::Number),
+        Elem::Text => Ok(Elem::Text),
+        Elem::Measure(m) => Ok(Elem::Measure(try_meas(m, host)?)),
+        Elem::Range(RangeOf::Number) => Ok(Elem::Range(RangeOf::Number)),
+        Elem::Range(RangeOf::Measure(m)) => Ok(Elem::Range(RangeOf::Measure(try_meas(m, host)?))),
+        Elem::Inst(s) => Ok(Elem::Inst(copy_slice(s, host)?)),
+        Elem::Row(d) => Ok(Elem::Row(*d)),
     }
 }
 
-/// A copy of a type.
-pub fn clone_ty(t: &Ty) -> Ty {
+pub fn clone_elem(e: &Elem) -> Elem {
+    copied(try_elem(e, &mut Direct))
+}
+
+pub(super) fn try_ty<M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>>(
+    t: &Ty,
+    host: &mut M,
+) -> Result<Ty, Stop> {
     match t {
-        Ty::Elem(e) => Ty::Elem(clone_elem(e)),
-        Ty::List(e) => Ty::List(clone_elem(e)),
-        Ty::Keyed(s, ps) => Ty::Keyed(s.to_vec(), clone_key_parts(ps)),
+        Ty::Elem(e) => Ok(Ty::Elem(try_elem(e, host)?)),
+        Ty::List(e) => Ok(Ty::List(try_elem(e, host)?)),
+        Ty::Keyed(s, ps) => Ok(Ty::Keyed(copy_slice(s, host)?, try_key_parts(ps, host)?)),
     }
+}
+
+pub fn clone_ty(t: &Ty) -> Ty {
+    copied(try_ty(t, &mut Direct))
 }
 
 /// Whether a whole number is an `i64`.
@@ -133,7 +188,10 @@ pub fn contains(s: &[usize], x: usize) -> bool {
 
 /// `a ∪ b` for sets of definitions: sorted, without duplicates.
 pub fn union_sets(a: &[usize], b: &[usize]) -> Vec<usize> {
-    let mut out = Vec::new();
+    merge_sets(a, b, Vec::new())
+}
+
+pub(super) fn merge_sets(a: &[usize], b: &[usize], mut out: Vec<usize>) -> Vec<usize> {
     let mut i = 0;
     let mut j = 0;
     while i < a.len() || j < b.len() {
@@ -169,7 +227,7 @@ pub fn ty_sub(a: &Ty, b: &Ty) -> bool {
         (Ty::Elem(x), Ty::Elem(y)) => elem_sub(x, y),
         (Ty::List(x), Ty::List(y)) => elem_sub(x, y),
         (Ty::Keyed(x, ps), Ty::Keyed(y, qs)) => same_key_parts(ps, qs) && is_subset(x, y),
-        (Ty::Keyed(x, _), Ty::List(e)) => elem_sub(&Elem::Inst(x.to_vec()), e),
+        (Ty::Keyed(x, _), Ty::List(Elem::Inst(y))) => is_subset(x, y),
         _ => false,
     }
 }
@@ -236,17 +294,58 @@ fn all_defined(program: &Program, s: &[usize]) -> bool {
     ok
 }
 
-/// A definition declares a key whose parts are `ps`.
-fn declares_key(def: &Definition, ps: &[KeyPart]) -> bool {
-    match key_parts(def) {
-        Some(q) => !def.key.is_empty() && same_key_parts(&q, ps),
+/// A lookup operand has the scalar type of a key component.
+pub(super) fn matches_part(t: &Ty, part: &Part) -> bool {
+    match part {
+        Part::Boolean => matches!(t, Ty::Elem(Elem::Boolean)),
+        Part::Number => matches!(t, Ty::Elem(Elem::Number)),
+        Part::Text => matches!(t, Ty::Elem(Elem::Text)),
+        Part::Measure(m) => match t {
+            Ty::Elem(Elem::Measure(n)) => same_meas(n, m),
+            _ => false,
+        },
+    }
+}
+
+/// A declaration must also agree on whether a component is a range.
+fn matches_declaration(t: &Ty, key: &KeyPart) -> bool {
+    match key {
+        KeyPart::Plain(p) => matches_part(t, p),
+        KeyPart::Range(p) => match p {
+            Part::Number => matches!(t, Ty::Elem(Elem::Range(RangeOf::Number))),
+            Part::Measure(m) => match t {
+                Ty::Elem(Elem::Range(RangeOf::Measure(n))) => same_meas(n, m),
+                _ => false,
+            },
+            _ => false,
+        },
+    }
+}
+
+fn declares_part(def: &Definition, label: usize, part: &KeyPart) -> bool {
+    match find_member(def, label) {
+        Some(i) => matches_declaration(&def.members[i].ty, part),
         None => false,
     }
 }
 
+/// A definition declares a key whose parts are `ps`.
+fn declares_key(def: &Definition, ps: &[KeyPart]) -> bool {
+    let mut ok = false;
+    if !def.key.is_empty() && def.key.len() == ps.len() {
+        ok = true;
+    }
+    let mut i = 0;
+    while ok && i < ps.len() {
+        ok = declares_part(def, def.key[i], &ps[i]);
+        i += 1;
+    }
+    ok
+}
+
 /// Every definition of a set is a definition of the program that declares a key whose parts are
 /// `ps` (`KeyParts` but for the set not being empty).
-fn all_keyed_by(program: &Program, s: &[usize], ps: &[KeyPart]) -> bool {
+pub(super) fn all_keyed_by(program: &Program, s: &[usize], ps: &[KeyPart]) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < s.len() {
@@ -289,16 +388,16 @@ pub fn ty_wf(program: &Program, definition: usize, t: &Ty) -> bool {
 
 /// What an arithmetic operand is (`Kind`): the ratio, or a number or an amount of a dimension
 /// (the dimension of a number is empty).
-pub enum Kind {
+enum Kind<'a> {
     Ratio,
-    Dim(Vec<(usize, i64)>),
+    Dim(&'a [(usize, i64)]),
 }
 
 /// `Elem.kind?`.
-pub fn kind_of(e: &Elem) -> Option<Kind> {
+fn kind_of(e: &Elem) -> Option<Kind<'_>> {
     match e {
-        Elem::Number => Some(Kind::Dim(Vec::new())),
-        Elem::Measure(Meas::Dimension(d)) => Some(Kind::Dim(d.to_vec())),
+        Elem::Number => Some(Kind::Dim(&[])),
+        Elem::Measure(Meas::Dimension(d)) => Some(Kind::Dim(d)),
         Elem::Measure(Meas::Ratio) => Some(Kind::Ratio),
         _ => None,
     }
@@ -344,44 +443,50 @@ pub fn key_part_elem(p: &KeyPart) -> Elem {
     }
 }
 
-/// `RangeOf.part`.
-fn range_part(r: &RangeOf) -> Part {
-    match r {
-        RangeOf::Number => Part::Number,
-        RangeOf::Measure(m) => Part::Measure(clone_meas(m)),
-    }
-}
-
-/// `Elem.part?`.
-fn elem_part(e: &Elem) -> Option<Part> {
-    match e {
-        Elem::Boolean => Some(Part::Boolean),
-        Elem::Number => Some(Part::Number),
-        Elem::Text => Some(Part::Text),
-        Elem::Measure(m) => Some(Part::Measure(clone_meas(m))),
-        _ => None,
-    }
-}
-
 /// `Elem.keyPart?`: the part of a key that a member type is.
 pub fn key_part_of(e: &Elem) -> Option<KeyPart> {
-    match e {
-        Elem::Range(r) => Some(KeyPart::Range(range_part(r))),
-        _ => {
-            let mut out = None;
-            if let Some(p) = elem_part(e) {
-                out = Some(KeyPart::Plain(p));
-            }
-            out
+    copied(try_key_part_of(e, &mut Direct))
+}
+
+pub(super) fn try_key_part_of<M: TableBuffer<(usize, i64)>>(
+    e: &Elem,
+    host: &mut M,
+) -> Result<Option<KeyPart>, Stop> {
+    Ok(match e {
+        Elem::Boolean => Some(KeyPart::Plain(Part::Boolean)),
+        Elem::Number => Some(KeyPart::Plain(Part::Number)),
+        Elem::Text => Some(KeyPart::Plain(Part::Text)),
+        Elem::Measure(m) => Some(KeyPart::Plain(Part::Measure(try_meas(m, host)?))),
+        Elem::Range(RangeOf::Number) => Some(KeyPart::Range(Part::Number)),
+        Elem::Range(RangeOf::Measure(m)) => Some(KeyPart::Range(Part::Measure(try_meas(m, host)?))),
+        _ => None,
+    })
+}
+
+/// A row or an instance set supplies a definition scope.
+pub(super) fn is_instance(e: &Elem) -> bool {
+    matches!(e, Elem::Inst(_) | Elem::Row(_))
+}
+
+/// Keep the inferred set or the single row definition without allocating.
+pub enum InstanceDefs {
+    Many(Vec<usize>),
+    Row([usize; 1]),
+}
+
+impl InstanceDefs {
+    pub fn as_slice(&self) -> &[usize] {
+        match self {
+            Self::Many(ids) => ids,
+            Self::Row(ids) => ids,
         }
     }
 }
 
-/// `Elem.instDefs`: the definitions an instance type is of, or a row's.
-pub fn inst_defs(e: &Elem) -> Option<Vec<usize>> {
+pub fn inst_defs(e: Elem) -> Option<InstanceDefs> {
     match e {
-        Elem::Inst(s) => Some(s.to_vec()),
-        Elem::Row(d) => Some(single(*d)),
+        Elem::Inst(s) => Some(InstanceDefs::Many(s)),
+        Elem::Row(d) => Some(InstanceDefs::Row([d])),
         _ => None,
     }
 }
@@ -395,6 +500,15 @@ pub fn callee(t: &Ty) -> Ty {
     }
 }
 
+/// A projected row becomes a singleton instance. Its instance supertypes
+/// are unchanged, but it no longer has the local row type.
+pub fn callee_sub(have: &Ty, want: &Ty) -> bool {
+    match want {
+        Ty::Elem(Elem::Row(_)) | Ty::List(Elem::Row(_)) => false,
+        _ => ty_sub(have, want),
+    }
+}
+
 /// `Elem.IsArgument`: a boolean, number, text, amount or range.
 pub fn is_argument(e: &Elem) -> bool {
     !matches!(e, Elem::Inst(_) | Elem::Row(_))
@@ -402,12 +516,12 @@ pub fn is_argument(e: &Elem) -> bool {
 
 /// The sum `a + b` of two dimensions, or `a - b` when `sign` is `-1`, with every exponent in an
 /// `i64`; none when one is not.
-pub fn dim_combine(
+fn dim_combine(
     a: &[(usize, i64)],
     b: &[(usize, i64)],
     sign: i128,
+    mut out: Vec<(usize, i64)>,
 ) -> Option<Vec<(usize, i64)>> {
-    let mut out: Vec<(usize, i64)> = Vec::new();
     let mut fits = true;
     let mut i = 0;
     let mut j = 0;
@@ -440,8 +554,7 @@ pub fn dim_combine(
 }
 
 /// `k • d` for a dimension, or none when an exponent is not in an `i64`.
-fn dim_scale(d: &[(usize, i64)], k: i128) -> Option<Vec<(usize, i64)>> {
-    let mut out = Vec::new();
+fn dim_scale(d: &[(usize, i64)], k: i128, mut out: Vec<(usize, i64)>) -> Option<Vec<(usize, i64)>> {
     let mut fits = true;
     let mut i = 0;
     while fits && i < d.len() {
@@ -499,38 +612,52 @@ fn of_dim_opt(d: Option<Vec<(usize, i64)>>) -> Option<Elem> {
 }
 
 /// `addType`.
-pub fn add_type(a: &Elem, b: &Elem) -> Option<Elem> {
+fn add_type<M: TableBuffer<(usize, i64)>>(
+    a: &Elem,
+    b: &Elem,
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
     if matches!(a, Elem::Measure(Meas::Ratio)) && matches!(b, Elem::Measure(Meas::Ratio)) {
-        return Some(Elem::Measure(Meas::Ratio));
+        return Ok(Some(Elem::Measure(Meas::Ratio)));
     }
-    match (kind_of(a), kind_of(b)) {
+    Ok(match (kind_of(a), kind_of(b)) {
         (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
-            if same_dimension(&d, &e) {
-                Some(of_dim(d))
+            if same_dimension(d, e) {
+                Some(of_dim(copy_slice(d, host)?))
             } else {
                 None
             }
         }
         _ => None,
-    }
+    })
 }
 
 /// `mulType`.
-pub fn mul_type(a: &Elem, b: &Elem) -> Option<Elem> {
-    match (kind_of(a), kind_of(b)) {
+fn mul_type<M: TableBuffer<(usize, i64)>>(
+    a: &Elem,
+    b: &Elem,
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
+    Ok(match (kind_of(a), kind_of(b)) {
         (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
-        (Some(Kind::Ratio), Some(Kind::Dim(d))) => Some(of_dim(d)),
-        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(d)),
-        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => of_dim_opt(dim_combine(&d, &e, 1)),
+        (Some(Kind::Ratio), Some(Kind::Dim(d))) => Some(of_dim(copy_slice(d, host)?)),
+        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(copy_slice(d, host)?)),
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
+            of_dim_opt(dim_combine(d, e, 1, host.fresh(d.len() + e.len())?))
+        }
         _ => None,
-    }
+    })
 }
 
 /// `divType`: a ratio is not divided by a measure of a dimension.
-pub fn div_type(a: &Elem, b: &Elem) -> Option<Elem> {
-    match (kind_of(a), kind_of(b)) {
+fn div_type<M: TableBuffer<(usize, i64)>>(
+    a: &Elem,
+    b: &Elem,
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
+    Ok(match (kind_of(a), kind_of(b)) {
         (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
-        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(d)),
+        (Some(Kind::Dim(d)), Some(Kind::Ratio)) => Some(of_dim(copy_slice(d, host)?)),
         (Some(Kind::Ratio), Some(Kind::Dim(e))) => {
             if e.is_empty() {
                 Some(Elem::Measure(Meas::Ratio))
@@ -538,15 +665,22 @@ pub fn div_type(a: &Elem, b: &Elem) -> Option<Elem> {
                 None
             }
         }
-        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => of_dim_opt(dim_combine(&d, &e, -1)),
+        (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
+            of_dim_opt(dim_combine(d, e, -1, host.fresh(d.len() + e.len())?))
+        }
         _ => None,
-    }
+    })
 }
 
 /// `powType`: an amount of a dimension takes a literal whole exponent. A literal beyond an `i64`
 /// scales a dimension beyond 1,024, which is no well formed type: none.
-pub fn pow_type(a: &Elem, b: &Elem, lit: &Literal) -> Option<Elem> {
-    match (kind_of(a), kind_of(b)) {
+fn pow_type<M: TableBuffer<(usize, i64)>>(
+    a: &Elem,
+    b: &Elem,
+    lit: &Literal,
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
+    Ok(match (kind_of(a), kind_of(b)) {
         (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
             if !e.is_empty() {
                 None
@@ -554,7 +688,7 @@ pub fn pow_type(a: &Elem, b: &Elem, lit: &Literal) -> Option<Elem> {
                 Some(Elem::Number)
             } else {
                 match lit {
-                    Literal::Whole(k) => of_dim_opt(dim_scale(&d, *k)),
+                    Literal::Whole(k) => of_dim_opt(dim_scale(d, *k, host.fresh(d.len())?)),
                     _ => None,
                 }
             }
@@ -575,23 +709,26 @@ pub fn pow_type(a: &Elem, b: &Elem, lit: &Literal) -> Option<Elem> {
         }
         (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
         _ => None,
-    }
+    })
 }
 
 /// `roundType`: the kind of the operands of a rounding, with or without a step.
-pub fn round_type(args: &[Elem]) -> Option<Elem> {
-    if args.len() == 1 {
+fn round_type<M: TableBuffer<(usize, i64)>>(
+    args: &[Elem],
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
+    Ok(if args.len() == 1 {
         match kind_of(&args[0]) {
             Some(Kind::Ratio) => Some(Elem::Measure(Meas::Ratio)),
-            Some(Kind::Dim(d)) => Some(of_dim(d)),
+            Some(Kind::Dim(d)) => Some(of_dim(copy_slice(d, host)?)),
             None => None,
         }
     } else if args.len() == 2 {
         match (kind_of(&args[0]), kind_of(&args[1])) {
             (Some(Kind::Ratio), Some(Kind::Ratio)) => Some(Elem::Measure(Meas::Ratio)),
             (Some(Kind::Dim(d)), Some(Kind::Dim(e))) => {
-                if same_dimension(&d, &e) {
-                    Some(of_dim(d))
+                if same_dimension(d, e) {
+                    Some(of_dim(copy_slice(d, host)?))
                 } else {
                     None
                 }
@@ -600,7 +737,7 @@ pub fn round_type(args: &[Elem]) -> Option<Elem> {
         }
     } else {
         None
-    }
+    })
 }
 
 /// Whether an element type is a number.
@@ -634,11 +771,20 @@ fn when(c: bool, t: Elem) -> Option<Elem> {
 
 /// `opType`: the type of a primitive on operands of these types, with the literal of each.
 pub fn op_type(op: Op, elems: &[Elem], lits: &[Literal]) -> Option<Elem> {
+    copied(try_op_type(op, elems, lits, &mut Direct))
+}
+
+pub(super) fn try_op_type<M: TableBuffer<(usize, i64)>>(
+    op: Op,
+    elems: &[Elem],
+    lits: &[Literal],
+    host: &mut M,
+) -> Result<Option<Elem>, Stop> {
     let n = elems.len();
-    match op {
+    Ok(match op {
         Op::Add | Op::Sub => {
             if n == 2 {
-                add_type(&elems[0], &elems[1])
+                add_type(&elems[0], &elems[1], host)?
             } else {
                 None
             }
@@ -649,33 +795,33 @@ pub fn op_type(op: Op, elems: &[Elem], lits: &[Literal]) -> Option<Elem> {
         ),
         Op::Mul => {
             if n == 2 {
-                mul_type(&elems[0], &elems[1])
+                mul_type(&elems[0], &elems[1], host)?
             } else {
                 None
             }
         }
         Op::Div => {
             if n == 2 {
-                div_type(&elems[0], &elems[1])
+                div_type(&elems[0], &elems[1], host)?
             } else {
                 None
             }
         }
         Op::Pow => {
             if n == 2 && lits.len() == 2 {
-                pow_type(&elems[0], &elems[1], &lits[1])
+                pow_type(&elems[0], &elems[1], &lits[1], host)?
             } else {
                 None
             }
         }
         Op::Abs => {
             if n == 1 {
-                round_type(elems)
+                round_type(elems, host)?
             } else {
                 None
             }
         }
-        Op::Round | Op::Floor | Op::Ceil => round_type(elems),
+        Op::Round | Op::Floor | Op::Ceil => round_type(elems, host)?,
         Op::Sqrt
         | Op::Sin
         | Op::Cos
@@ -699,7 +845,7 @@ pub fn op_type(op: Op, elems: &[Elem], lits: &[Literal]) -> Option<Elem> {
         Op::ToNumber => when(n == 1 && is_ratio(&elems[0]), Elem::Number),
         Op::ToRatio => when(n == 1 && is_number(&elems[0]), Elem::Measure(Meas::Ratio)),
         Op::TextLength => when(n == 1 && is_text(&elems[0]), Elem::Number),
-    }
+    })
 }
 
 #[cfg(test)]

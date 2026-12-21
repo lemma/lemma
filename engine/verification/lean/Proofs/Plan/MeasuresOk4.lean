@@ -16,19 +16,19 @@ def HoldsOk (P : Program) (m : Nat) (hs : List Usize) : Prop :=
   (hs.map (·.val)).Nodup ∧ ∀ x ∈ hs, x.val ∈ P.holders m
 
 theorem mo_linked_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (m : Usize) (hs : alloc.vec.Vec Usize)
+    (m : Usize) (hs : Slice Usize)
     (hhs : HoldsOk P m.val hs.val) (q : Usize) (seen : alloc.vec.Vec Usize) (sq : Usize)
     (hsq : seen.val[q.val]? = some sq) (hsqh : sq.val ∈ P.holders m.val)
     (hnd : (seen.val.map (·.val)).Nodup) (hsub : ∀ x ∈ seen.val, x ∈ hs.val) (k : Usize)
     (hk : k.val ≤ hs.val.length)
     (hdone : ∀ k' < k.val, ∀ y, hs.val[k']? = some y → P.Shares m.val sq.val y.val → y ∈ seen.val) :
-    plan.measures.linked_loop0_loop0 rp m hs seen q k ⦃ seen' =>
+    plan.measures.connected_loop0_loop0 rp m hs seen q k ⦃ seen' =>
       seen.val <+: seen'.val ∧ (seen'.val.map (·.val)).Nodup ∧ (∀ x ∈ seen'.val, x ∈ hs.val) ∧
         (∀ x ∈ seen'.val, x ∈ seen.val ∨ P.Shares m.val sq.val x.val) ∧
         ∀ k' < hs.val.length, ∀ y, hs.val[k']? = some y → P.Shares m.val sq.val y.val →
           y ∈ seen'.val ⦄ := by
   have hmax : hs.val.length ≤ Usize.max := hs.property
-  unfold plan.measures.linked_loop0_loop0
+  unfold plan.measures.connected_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun (qq : alloc.vec.Vec Usize × Usize) => hs.val.length - qq.2.val)
     (inv := fun qq => qq.2.val ≤ hs.val.length ∧ seen.val <+: qq.1.val ∧
@@ -38,12 +38,12 @@ theorem mo_linked_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   · rintro ⟨s1, j⟩ ⟨hj, hpre, hnd1, hsub1, hsh1, hdn1⟩
     simp only at hj hpre hnd1 hsub1 hsh1 hdn1
     dsimp only
-    unfold plan.measures.linked_loop0_loop0.body
+    unfold plan.measures.connected_loop0_loop0.body
     by_cases hlt : j.val < hs.val.length
-    · have hl2 : j < alloc.vec.Vec.len hs := by scalar_tac
+    · have hl2 : j < Slice.len hs := by scalar_tac
       simp only [hl2, ↓reduceIte]
       have hel : hs.val[j.val]? = some hs.val[j.val] := List.getElem?_eq_getElem hlt
-      rw [Lemma.Link.vec_at j hel]
+      rw [Lemma.Link.slice_at j hel]
       simp only [bind_ok]
       have hyh : hs.val[j.val] ∈ hs.val := List.getElem_mem hlt
       generalize hyd : hs.val[j.val] = y at hyh hel ⊢
@@ -143,7 +143,7 @@ theorem mo_linked_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep 
             have := Option.some.inj hy'
             rw [← this] at hsh
             exact absurd hsh hnsh
-    · have hl2 : ¬ j < alloc.vec.Vec.len hs := by scalar_tac
+    · have hl2 : ¬ j < Slice.len hs := by scalar_tac
       simp only [hl2, ↓reduceIte, spec_ok]
       have : j.val = hs.val.length := by omega
       refine ⟨hpre, hnd1, hsub1, hsh1, ?_⟩
@@ -166,18 +166,18 @@ theorem mo_len_le {hs seen : List Usize} (hnd : (seen.map (·.val)).Nodup)
   simpa using this.length_le
 
 theorem mo_linked_outer {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (m : Usize) (hs : alloc.vec.Vec Usize)
+    (m : Usize) (hs : Slice Usize)
     (hhs : HoldsOk P m.val hs.val) (h0 : Usize) (seen : alloc.vec.Vec Usize) (q : Usize)
     (hnd : (seen.val.map (·.val)).Nodup) (hsub : ∀ x ∈ seen.val, x ∈ hs.val)
     (hreach : ∀ x ∈ seen.val, Relation.ReflTransGen (LinkRel P m.val) h0.val x.val)
     (hq : q.val ≤ seen.val.length)
     (hproc : ∀ q' < q.val, ∀ sq, seen.val[q']? = some sq → ∀ y ∈ hs.val,
       P.Shares m.val sq.val y.val → y ∈ seen.val) :
-    plan.measures.linked_loop0 rp m hs seen q ⦃ seen' =>
+    plan.measures.connected_loop0 rp m hs seen q ⦃ seen' =>
       seen.val <+: seen'.val ∧ (seen'.val.map (·.val)).Nodup ∧ (∀ x ∈ seen'.val, x ∈ hs.val) ∧
         (∀ x ∈ seen'.val, Relation.ReflTransGen (LinkRel P m.val) h0.val x.val) ∧
         ∀ sq ∈ seen'.val, ∀ y ∈ hs.val, P.Shares m.val sq.val y.val → y ∈ seen'.val ⦄ := by
-  unfold plan.measures.linked_loop0
+  unfold plan.measures.connected_loop0
   apply loop.spec_decr_nat
     (measure := fun (qq : alloc.vec.Vec Usize × Usize) => hs.val.length - qq.2.val)
     (inv := fun qq => qq.2.val ≤ qq.1.val.length ∧ seen.val <+: qq.1.val ∧
@@ -188,7 +188,7 @@ theorem mo_linked_outer {rp : ir.program.Program} {P : Program} (h : ProgramRep 
   · rintro ⟨s1, j⟩ ⟨hj, hpre, hnd1, hsub1, hr1, hp1⟩
     simp only at hj hpre hnd1 hsub1 hr1 hp1
     dsimp only
-    unfold plan.measures.linked_loop0.body
+    unfold plan.measures.connected_loop0.body
     have hl1 : s1.val.length ≤ hs.val.length := mo_len_le hnd1 hsub1
     by_cases hlt : j.val < s1.val.length
     · have hl2 : j < alloc.vec.Vec.len s1 := by scalar_tac

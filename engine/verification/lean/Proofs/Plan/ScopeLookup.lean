@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.MeasuresLookupBase
+public import Proofs.Table.Access
 public import Proofs.Plan.ScopeBase
 
 /-! The lookups of members and sizes (`find_member`, `member_ty`, `find_size`), as far as the scope
@@ -315,5 +317,47 @@ theorem scopeA_member_ty {rp : ir.program.Program} {P : Program} (hP : ProgramRe
   · have hlt' : ¬ d < alloc.vec.Vec.len rp.definitions := by simpa [UScalar.lt_equiv] using hlt
     simp only [hlt', ite_false, spec_ok]
     simp [Program.memberTy, List.getElem?_eq_none (show P.definitions.length ≤ d.val by omega)]
+
+/-- Report checks observe exactly the same first declaration on a hit and the same
+absence on a miss, including for programs with duplicate member labels. -/
+theorem declaration_lookup_eq {rp : ir.program.Program} {members : eval.table.KeyTable}
+    (ht : KeyTableRep members (onTwo (memberAt rp))) (d label : Usize)
+    {rd : ir.program.Definition} (hrd : rp.definitions.val[d.val]? = some rd) :
+    eval.table.KeyTable.get members (d, label, 0#usize) =
+      plan.measures.find_member rd label := by
+  obtain ⟨hit, get, indexed⟩ := Lemma.Proofs.spec_imp_exists (TableSpec.get_rep ht d label 0#usize)
+  obtain ⟨pos, scan, first⟩ := Lemma.Proofs.spec_imp_exists (Meas.find_member_spec rd label)
+  simp only [TableSpec.onTwo_zero, memberAt, hrd, Option.bind_some, TableSpec.beq_val] at indexed
+  rw [get, scan]
+  have same := indexed.trans first.symm
+  cases hit <;> cases pos <;> simp only [Option.map_none, Option.map_some, Option.some.injEq, reduceCtorEq] at same
+  · rfl
+  · rw [UScalar.eq_of_val_eq same]
+
+/-- The same index answers existence checks even when the definition number
+is outside the program. No declaration in a different definition can supply it. -/
+theorem scopeA_member_index {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
+    {members : eval.table.KeyTable} (ht : KeyTableRep members (onTwo (memberAt rp)))
+    (d label : Usize) :
+    eval.table.KeyTable.get members (d,label,0#usize) ⦃ r =>
+      r.isSome = true ↔ (P.memberTy d.val label.val).isSome = true ⦄ := by
+  have hlen := hP.1.length_eq
+  by_cases lt : d.val < rp.definitions.val.length
+  · have inP : d.val < P.definitions.length := by omega
+    rw [declaration_lookup_eq ht d label (List.getElem?_eq_getElem lt)]
+    refine spec_mono (scopeA_find_member (forall₂_getElem hP.1 lt inP) label) ?_
+    intro r hr
+    cases r with
+    | none =>
+      change P.definitions[d.val].member label.val = none at hr
+      simp [Program.memberTy,List.getElem?_eq_getElem inP,hr]
+    | some k =>
+      obtain ⟨m,_,found⟩ := hr
+      simp [Program.memberTy,List.getElem?_eq_getElem inP,found]
+  · refine spec_mono (TableSpec.get_rep ht d label 0#usize) ?_
+    intro r hr
+    simp only [TableSpec.onTwo_zero,memberAt,List.getElem?_eq_none (Nat.le_of_not_gt lt),
+      Option.bind_none] at hr
+    cases r <;> simp_all [Program.memberTy]
 
 end Lemma.Link

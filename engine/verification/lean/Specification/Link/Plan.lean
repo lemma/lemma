@@ -1,6 +1,7 @@
 module
 public import Specification.Link.Answering
 public import Specification.Link.Typing
+public import Specification.Ir.WalkGrowth
 
 /-! `plan` decomposed into the decisions of the Rust.
 
@@ -69,11 +70,35 @@ def Produce.occurrences : Prop :=
     ∃ v, plan.occurrences.occurrences rp ra expr a = .ok v ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ x e)
 
+/-- The shared walk records the precise extent of each declaration. -/
+def DefinitionWalkRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (A : Annotations) (v : plan.occurrences.DefinitionWalk) (p : Definition × Nat) : Prop :=
+  List.Forall₂ (OccurrenceRep rp ra) v.entries.val (p.1.occs A p.2) ∧
+  Execution.RootEnds (p.1.rootsOf A p.2) (v.roots.val.map fun root => root.«end».val)
+
+def CheckedWalkRep (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (A : Annotations) (v : plan.occurrences.CheckedWalk) (p : Definition × Nat) : Prop :=
+  DefinitionWalkRep rp ra A v.walk p ∧ v.count.val = (p.1.names A p.2).length ∧
+    (v.distinct = true ↔ (p.1.names A p.2).Nodup)
+
+/-- Shared planning data preserve declaration order, first matches and
+the complete walk for each definition. -/
+structure ReportIndexes (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (P : Program) (A : Annotations) (sh : plan.Shared) : Prop where
+  members : KeyTableRep sh.members (onTwo (memberAt rp))
+  roots : KeyTableRep sh.roots (onTwo (memberAnnAt ra))
+  walks : List.Forall₂ (CheckedWalkRep rp ra A) sh.occs.val P.definitions.zipIdx
+
 def Produce.definitionOccurrences : Prop :=
   ∀ rp ra P A (d : Usize) (dl : Nat) (D : Definition),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
-    ∃ v, plan.occurrences.definition_occurrences rp ra d = .ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (D.occs A dl)
+    ∃ v : plan.occurrences.DefinitionWalk,
+      plan.occurrences.definition_occurrences rp ra d = .ok v.entries ∧
+      DefinitionWalkRep rp ra A v (D,dl) ∧
+      ∀ idx, eval.context.member_ann_table ra = .ok idx →
+        plan.occurrences.indexed_occurrences
+          plan.occurrences.Direct.Insts.Lemma_irPlanOccurrencesRootBuffer rp ra d idx
+          (alloc.vec.Vec.new _) () = .ok (.Ok v,())
 
 def Produce.applications : Prop :=
   ∀ rp ra P A, PlanInputs rp ra P A →
@@ -83,35 +108,45 @@ def Produce.applications : Prop :=
 /-! ## Scope -/
 
 def Decide.fits : Prop :=
-  ∀ rp ra P A (expr : Usize) (a : plan.AnnRef) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → P.HasExpr e → ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
-    Decides (plan.scope.fits rp ra expr a) (Ann.Fits x e)
+  ∀ rp ra P A (e : Expr) (x : Ann), PlanInputs rp ra P A → P.HasExpr e →
+    ∀ occs : Slice plan.occurrences.Occurrence,
+      List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e) →
+      Decides (plan.scope.occurrences_fit rp ra occs) (Ann.Fits x e)
+
+/-- The direct writer grants each reservation. A decision returns a
+Boolean with the corresponding truth value and no storage failure. -/
+def DirectDecision (call : Result (core.result.Result Bool eval.storage.Stop × Unit))
+    (p : Prop) : Prop := ∃ b, call = .ok (.Ok b,()) ∧ (b = true ↔ p)
 
 /-- `resolves` walks the tree of the expression, which a `Vec` of the Rust holds when the expression
 has an evidence of its shape: the planner calls it after `fits`. -/
 def Decide.resolves : Prop :=
-  ∀ rp ra P A (d expr : Usize) (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → NatRep d dl → dl < P.definitions.length →
+  ∀ rp ra P A (members : eval.table.KeyTable) (d expr : Usize) (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
+    PlanInputs rp ra P A → KeyTableRep members (onTwo (memberAt rp)) → NatRep d dl → dl < P.definitions.length →
     ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x → Ann.Fits x e →
-    Decides (plan.scope.resolves rp d expr) (P.Resolves ⟨dl, []⟩ e)
+    DirectDecision (plan.scope.resolves
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer () members rp d expr) (P.Resolves ⟨dl, []⟩ e)
 
 /-- The decisions of `Program.Sealed`, one for each definition of the program. -/
 def SealedRep (s : List Bool) (P : Program) (A : Annotations) : Prop :=
   s.length = P.definitions.length ∧ ∀ f b, s[f]? = some b → (b = true ↔ P.Sealed A f)
 
 def Decide.scopeOk : Prop :=
-  ∀ rp ra P A (sealed : Slice Bool) (d expr : Usize) (a : plan.AnnRef)
+  ∀ rp ra P A (members : eval.table.KeyTable) (sealed : Slice Bool) (d expr : Usize) (a : plan.AnnRef)
     (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → SealedRep sealed.val P A → P.HasExpr e → NatRep d dl →
+    PlanInputs rp ra P A → KeyTableRep members (onTwo (memberAt rp)) → SealedRep sealed.val P A → P.HasExpr e → NatRep d dl →
     dl < P.definitions.length → ExprRep rp.exprs.nodes.val expr.val e → AnnRefRep ra a x →
     List.Forall₂ (OccurrenceRep rp ra) occs.val (Expr.occ x e) →
-    Decides (plan.scope.scope_ok rp ra sealed d expr a occs) (P.ScopeOk A dl e x)
+    DirectDecision (plan.scope.scope_ok
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer () members rp ra sealed (d, expr) occs) (P.ScopeOk A dl e x)
 
 def Decide.namesDistinct : Prop :=
   ∀ rp ra P A (occs : Slice plan.occurrences.Occurrence) (dl : Nat) (D : Definition),
     PlanInputs rp ra P A → P.definitions[dl]? = some D →
     List.Forall₂ (OccurrenceRep rp ra) occs.val (D.occs A dl) →
-    Decides (plan.scope.names_distinct rp occs) (D.names A dl).Nodup
+    ∃ n b, plan.occurrences.check_names
+        plan.occurrences.Direct.Insts.Lemma_irPlanOccurrencesRootBuffer rp occs () =
+        .ok (.Ok (n,b),()) ∧ n.val = (D.names A dl).length ∧ (b = true ↔ (D.names A dl).Nodup)
 
 def Decide.acyclic : Prop :=
   ∀ rp ra P A (apps : Slice plan.occurrences.Application),
@@ -136,10 +171,13 @@ def AnnRepAll (ra : ir.annotations.Annotations) (A : Annotations) : Prop :=
 /-- `ranked` walks the tree of the expression, as `resolves` does (`Decide.leastType` has the same
 premise on the tree, which the typer needs of the operands that it types). -/
 def Decide.ranked : Prop :=
-  ∀ rp ra P A (d expr : Usize) (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
-    PlanInputs rp ra P A → AnnRepAll ra A → NatRep d dl → ExprRep rp.exprs.nodes.val expr.val e →
+  ∀ rp ra P A (members roots : eval.table.KeyTable) (d expr : Usize) (a : plan.AnnRef) (dl : Nat) (e : Expr) (x : Ann),
+    PlanInputs rp ra P A → AnnRepAll ra A → KeyTableRep members (onTwo (memberAt rp)) →
+    KeyTableRep roots (onTwo (memberAnnAt ra)) →
+    NatRep d dl → ExprRep rp.exprs.nodes.val expr.val e →
     AnnRefRep ra a x → (∃ t : Ann, Ann.Fits t e ∧ t.size < nodeLimit) →
-    Decides (plan.ranking.ranked rp ra d expr a) (Ranked P A ⟨dl, []⟩ [] e x)
+    DirectDecision (plan.ranking.ranked plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      () members roots rp ra (d,expr,a)) (Ranked P A ⟨dl, []⟩ [] e x)
 
 /-! ## Typing -/
 
@@ -149,33 +187,40 @@ program and the binders of the scope are well formed (`Program.DeclWF`, `Scope.W
 fails for declared types with an empty set of definitions. -/
 def PrincipalTypes : Prop := Typing.PrincipalTypes
 
-/-- `least_type` ends, and is the least type. The expression unfolds to a tree of fewer than `2^32`
+/-- A standalone type question can scan declarations. During admission the
+same question uses the validated first-occurrence index. -/
+def MemberSource (rp : ir.program.Program) (index : Option eval.table.KeyTable) : Prop :=
+  ∀ table, index = some table → KeyTableRep table (onTwo (memberAt rp))
+
+/-- `least_with` ends, and is the least type. The expression unfolds to a tree of fewer than `2^32`
 positions (the evidence of a spot that passed scope fits it, `Ann.Fits`), and the scope has fewer than
 `2^32` binders: the tables of the typer (its scopes, the rows of its memo, its stack) hold at most one
 entry for each position, so no `Vec` of the Rust is full. -/
 def Decide.leastType : Prop :=
-  ∀ rp ra P A (s : plan.typing.Scope) (expr : Usize) (Γ : Scope) (e : Expr),
+  ∀ rp ra P A (index : Option eval.table.KeyTable), MemberSource rp index →
+    ∀ (s : plan.typing.Scope) (expr : Usize) (Γ : Scope) (e : Expr),
     PlanInputs rp ra P A → Γ.WF P → ScopeRep s Γ →
     ExprRep rp.exprs.nodes.val expr.val e →
     (∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit) → Γ.binders.length < nodeLimit →
-    ∃ o, plan.typing.least_type rp s expr = .ok o ∧
+    ∃ o, plan.typing.least_with index rp s expr = .ok o ∧
       match o with
       | some t => ∃ T, TyRep t T ∧ Typed.Least P Γ e T
       | none => ∀ T, ¬ Typed P Γ e T
 
 def Decide.typedAs : Prop :=
-  ∀ rp ra P A (s : plan.typing.Scope) (expr : Usize) (ty : ir.syntax.Ty) (Γ : Scope) (e : Expr)
+  ∀ rp ra P A (index : Option eval.table.KeyTable), MemberSource rp index →
+    ∀ (s : plan.typing.Scope) (expr : Usize) (ty : ir.syntax.Ty) (Γ : Scope) (e : Expr)
     (T : Ty),
     PlanInputs rp ra P A → Γ.WF P → ScopeRep s Γ →
     ExprRep rp.exprs.nodes.val expr.val e → TyRep ty T →
     (∃ a : Ann, Ann.Fits a e ∧ a.size < nodeLimit) → Γ.binders.length < nodeLimit →
-    Decides (plan.typing.typed_as rp s expr ty) (Typed P Γ e T)
+    Decides (plan.typing.typed_with index rp s expr ty) (Typed P Γ e T)
 
 /-! ### The pieces of the typer (`Specification/Link/Typing.lean`)
 
 `Decide.elemWf`, `Decide.opType` and `Decide.combDim` are the decisions of `types.rs` and
 `measures.rs` that `forms.rs` uses; `Typer.Combine`, `Typer.ListBase` and `Typer.Check` are the Rust
-`combine`, `list_base` and `check` against `Typing.comb`, `Typing.listBase` and `Typing.check`; the
+`combine`, `try_list_base` and `check` against `Typing.comb`, `Typing.listBase` and `Typing.check`; the
 machine (`Typer::least`) is `Decide.leastType` and `Decide.typedAs`. -/
 
 /-- The scope id `id` of a typer stands for the binders `bs`, the nearest first (0 has none). -/
@@ -219,22 +264,33 @@ def Decide.combDim : Prop :=
       | some v => DimRep v (P.combDim fl)
       | none => ¬ (P.combDim fl).Fits64
 
-/-- `Typer::combine` is `Typing.comb`, for the least types `ks` of the parts (as many as the parts). -/
+open plan.occurrences.Direct.Insts in
+abbrev directCombine := plan.typing.forms.Typer.try_combine
+  Lemma_irPlanTypingInferenceBuffer
+  (Lemma_irPlanPremisesTableBuffer Usize) (Lemma_irPlanPremisesTableBuffer (Usize × I64))
+  (Lemma_irPlanPremisesTableBuffer ir.syntax.KeyPart)
+
+/-- `Typer::try_combine` is `Typing.comb`, for the least types `ks` of the parts (as many as the parts). -/
 def Typer.Combine : Prop :=
   ∀ rp ra P A (self : plan.typing.Typer) (expr scope : Usize) (e : Expr)
     (kids : Slice ir.syntax.Ty) (ks : List Ty) (D : Nat) (bs : List Ty),
-    PlanInputs rp ra P A → ExprRep rp.exprs.nodes.val expr.val e → NatRep self.definition D →
+    PlanInputs rp ra P A → ∀ index, MemberSource rp index →
+    ExprRep rp.exprs.nodes.val expr.val e → NatRep self.definition D →
     ScopeIdRep self.scopes.val scope.val bs → List.Forall₂ TyRep kids.val ks →
     ks.length = e.parts.length →
-    ∃ o, plan.typing.forms.Typer.combine self rp expr scope kids = .ok o ∧
+    ∃ o, directCombine self index rp expr scope kids () = .ok (.Ok o,()) ∧
       match o with
       | some t => ∃ T, TyRep t T ∧ Typing.comb P ⟨D, bs⟩ e ks = some T
       | none => Typing.comb P ⟨D, bs⟩ e ks = none
 
+open plan.occurrences.Direct.Insts in
+abbrev directBase := plan.typing.Typer.try_list_base (Lemma_irPlanPremisesTableBuffer Usize)
+  (Lemma_irPlanPremisesTableBuffer (Usize × I64))
+
 def Typer.ListBase : Prop :=
   ∀ rp ra P A (self : plan.typing.Typer) (t : ir.syntax.Ty) (T : Ty) (D : Nat),
     PlanInputs rp ra P A → NatRep self.definition D → TyRep t T →
-    ∃ o, plan.typing.Typer.list_base self rp t = .ok o ∧
+    ∃ o, directBase self rp t () = .ok (.Ok o,()) ∧
       match o with
       | some e => ∃ E, ElemRep e E ∧ Typing.listBase P D T = some E
       | none => Typing.listBase P D T = none
@@ -247,6 +303,11 @@ def Typer.Check : Prop :=
 def Decide.tySub : Prop :=
   ∀ (a b : ir.syntax.Ty) (T U : Ty), TyRep a T → TyRep b U →
     Decides (plan.types.ty_sub a b) (Ty.Sub T U)
+
+/-- A projected row is an instance outside its owning definition. -/
+def Decide.calleeSub : Prop :=
+  ∀ (a b : ir.syntax.Ty) (T U : Ty), TyRep a T → TyRep b U →
+    Decides (plan.types.callee_sub a b) (Ty.Sub T.callee U)
 
 def Decide.tyWf : Prop :=
   ∀ rp ra P A (d : Usize) (t : ir.syntax.Ty) (dl : Nat) (T : Ty),
@@ -265,12 +326,12 @@ def Decide.dim : Prop :=
 
 def Decide.measureOk : Prop :=
   ∀ rp ra P A (i : Usize) (il : Nat),
-    PlanInputs rp ra P A → NatRep i il → Decides (plan.measures.measure_ok rp i) (P.MeasureOk il)
+    PlanInputs rp ra P A → NatRep i il → DirectDecision (plan.measures.try_measure_ok plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer () rp i) (P.MeasureOk il)
 
 def Decide.shapeOk : Prop :=
-  ∀ rp ra P A (d : Usize) (dl : Nat),
-    PlanInputs rp ra P A → NatRep d dl →
-    Decides (plan.measures.shape_ok rp d) (∀ D, P.definitions[dl]? = some D → P.ShapeOk D)
+  ∀ rp ra P A (members : eval.table.KeyTable) (d : Usize) (dl : Nat),
+    PlanInputs rp ra P A → KeyTableRep members (onTwo (memberAt rp)) → NatRep d dl →
+    Decides (plan.measures.shape_ok members rp d) (∀ D, P.definitions[dl]? = some D → P.ShapeOk D)
 
 def Decide.programRootOk : Prop :=
   ∀ rp ra P A, PlanInputs rp ra P A →
@@ -283,11 +344,12 @@ def Decide.memberOk : Prop :=
     Decides (plan.premises.member_ok rp ra d mi) (P.MemberOk A dl m)
 
 def Decide.sizeOk : Prop :=
-  ∀ rp ra P A (d table row : Usize) (dl : Nat) (D : Definition) (t : Table) (r : UnitRow),
+  ∀ rp ra P A (index : Option eval.table.KeyTable), MemberSource rp index →
+    ∀ (d table row : Usize) (dl : Nat) (D : Definition) (t : Table) (r : UnitRow),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
     D.tables[table.val]? = some t → t.rows[row.val]? = some r →
     (∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) →
-    Decides (plan.premises.size_ok rp ra d table row) (P.SizeOk A dl t r)
+    Decides (plan.premises.size_ok_with index rp ra d table row) (P.SizeOk A dl t r)
 
 /-! ## The members that an expression names -/
 
@@ -325,10 +387,11 @@ def Decide.facts : Prop :=
       (F.acyclic = true ↔ P.Acyclic A) ∧
       (∀ (d : Usize) (dl : Nat), NatRep d dl → dl < P.definitions.length →
         Decides (plan.premises.Facts.request_rows F rp d) (P.RequestRows A dl)) ∧
-      (∀ (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
+      (∀ (index : Option eval.table.KeyTable), MemberSource rp index →
+        ∀ (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
         NatRep d dl → P.definitions[dl]? = some D → D.members[mi.val]? = some m →
         (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) →
-        Decides (plan.premises.member_ok_with rp ra F d mi) (P.MemberOk A dl m))
+        Decides (plan.premises.member_ok_with index rp ra F d mi) (P.MemberOk A dl m))
 
 /-- Every decision of the Rust. -/
 def Decisions : Prop :=

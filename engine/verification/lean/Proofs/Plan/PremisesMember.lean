@@ -193,18 +193,9 @@ def PremIsInst : ir.syntax.Elem → Bool
   | .Row _ => true
   | _ => false
 
-theorem PremInstDefs_spec (e : ir.syntax.Elem) :
-    plan.types.inst_defs e ⦃ r => r.isSome = PremIsInst e ⦄ := by
-  unfold plan.types.inst_defs
-  cases e <;> simp [PremIsInst]
-  · step as ⟨v, hv⟩
-    simp
-  · unfold plan.types.single
-    simp [lift, alloc.vec.Vec.extend_from_slice]
-    obtain ⟨c, hc, _⟩ := Lemma.Proofs.spec_imp_exists (List.clone_spec (clone := liftFun1 core.clone.impls.CloneUsize.clone)
-      (l := (Array.make 1#usize [‹Usize›] (by simp)).to_slice.val) (by intro x _; rfl))
-    rw [hc]
-    simp
+theorem PremInstance_spec (e : ir.syntax.Elem) :
+    plan.types.is_instance e = ok (PremIsInst e) := by
+  cases e <;> rfl
 
 theorem PremAllBind_lean {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} {apps : List plan.occurrences.Application} {labels : List (alloc.vec.Vec Usize)}

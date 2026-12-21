@@ -18,14 +18,13 @@ theorem typ_kid {kids : Slice ir.syntax.Ty} {ks : List Ty}
   obtain ⟨a, b, ha, hb, hr⟩ := typ_forall₂_nth hk i.val (by rw [hk.length_eq]; exact hi)
   exact ⟨a, b, typ_slice_index kids i a ha, hb, hr⟩
 
-theorem typ_elem_of (N : TypesNeeds) {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) :
+theorem typ_elem_of {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) :
     ∃ o, plan.typing.forms.elem_of t = .ok o ∧ OptRep ElemRep o (Typing.elemOf T) := by
   unfold plan.typing.forms.elem_of
   cases t with
   | Elem e =>
     obtain ⟨E, rfl, he⟩ := typ_tyRep_elem h
-    obtain ⟨e', he', hr⟩ := N.cloneElem _ _ he
-    exact ⟨some e', by simp [he'], by simpa [Typing.elemOf, OptRep] using hr⟩
+    exact ⟨some e, rfl, he⟩
   | List e =>
     obtain ⟨E, rfl, he⟩ := typ_tyRep_list h
     exact ⟨none, by simp, by simp [Typing.elemOf, OptRep]⟩
@@ -141,10 +140,10 @@ theorem typ_valid_points (s : Slice U32) :
     simp
 
 /-- `elem_of` by the shape of the type. -/
-theorem typ_elem_of_cases (N : TypesNeeds) {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) :
+theorem typ_elem_of_cases {t : ir.syntax.Ty} {T : Ty} (h : TyRep t T) :
     (∃ E e, T = .elem E ∧ plan.typing.forms.elem_of t = .ok (some e) ∧ ElemRep e E) ∨
     ((∀ E, T ≠ .elem E) ∧ plan.typing.forms.elem_of t = .ok none) := by
-  obtain ⟨o, ho, hr⟩ := typ_elem_of N h
+  obtain ⟨o, ho, hr⟩ := typ_elem_of h
   cases T with
   | elem E =>
     simp only [Typing.elemOf] at hr
@@ -172,78 +171,76 @@ def typRange : Ty → Ty → Option Ty
     else none
   | _, _ => none
 
+def inferredRange : Option ir.syntax.Elem → Option ir.syntax.Ty
+  | some .Number => some (.Elem (.Range .Number))
+  | some (.Measure m) => some (.Elem (.Range (.Measure m)))
+  | _ => none
+
 theorem typ_range_type (N : TypesNeeds) {lo hi : ir.syntax.Ty} {K0 K1 : Ty}
     (h0 : TyRep lo K0) (h1 : TyRep hi K1) :
-    ∃ o, plan.typing.forms.range_type lo hi = .ok o ∧ OptRep TyRep o (typRange K0 K1) := by
-  unfold plan.typing.forms.range_type
-  rcases typ_elem_of_cases N h0 with ⟨E, a, rfl, ha, hae⟩ | ⟨hn, ha⟩
-  · rcases typ_elem_of_cases N h1 with ⟨F, b, rfl, hb, hbf⟩ | ⟨hn, hb⟩
-    · rw [ha, hb]
-      simp only [bind_ok]
-      obtain ⟨c, hc, hci⟩ := N.sameElem a b E F hae hbf
-      rw [hc]
-      simp only [bind_ok]
+    ∃ o, plan.typing.forms.common_endpoint lo hi = .ok o ∧
+      OptRep TyRep (inferredRange o) (typRange K0 K1) := by
+  unfold plan.typing.forms.common_endpoint
+  rcases typ_elem_of_cases h0 with ⟨E, a, rfl, ha, hae⟩ | ⟨hn, ha⟩
+  · rcases typ_elem_of_cases h1 with ⟨F, b, rfl, hb, hbf⟩ | ⟨hn, hb⟩
+    · obtain ⟨c, hc, hci⟩ := N.sameElem a b E F hae hbf
       by_cases hcb : c = true
-      · have hEF : E = F := hci.mp hcb
-        subst hEF
-        simp only [hcb, ↓reduceIte, typRange]
-        cases a <;> cases E
-        all_goals try (exfalso; revert hae; simp [ElemRep]; done)
-        · exact ⟨none, by simp, by simp [OptRep]⟩
-        · exact ⟨some (.Elem (.Range .Number)), by simp, by simp [OptRep, TyRep, ElemRep, RangeOfRep]⟩
-        · exact ⟨none, by simp, by simp [OptRep]⟩
-        · rename_i m M
-          obtain ⟨m', hm', hmr⟩ := N.cloneMeas _ _ hae
-          exact ⟨some (.Elem (.Range (.Measure m'))), by simp [hm'], hmr⟩
-        · exact ⟨none, by simp, by simp [OptRep]⟩
-        · exact ⟨none, by simp, by simp [OptRep]⟩
-        · exact ⟨none, by simp, by simp [OptRep]⟩
-      · have hEF : ¬ E = F := fun e => hcb (hci.mpr e)
-        simp [hcb, typRange, hEF, OptRep]
-    · rw [ha, hb]
-      simp [typRange, OptRep]
-      cases K1 <;> simp_all
-  · rw [ha]
-    simp only [bind_ok]
-    obtain ⟨o1, ho1, _⟩ := typ_elem_of N h1
-    rw [ho1]
-    cases K0 <;> simp_all [typRange, OptRep]
+      · have hEF := hci.mp hcb
+        subst F
+        refine ⟨some a, by simp [ha,hb,hc,hcb], ?_⟩
+        cases a <;> cases E <;>
+          simp_all [ElemRep, inferredRange, typRange, OptRep, TyRep, RangeOfRep]
+      · have hEF : E ≠ F := fun e => hcb (hci.mpr e)
+        exact ⟨none, by simp [ha,hb,hc,hcb], by simp [typRange,hEF,inferredRange,OptRep]⟩
+    · refine ⟨none, by simp [ha,hb], ?_⟩
+      cases K1 <;> simp_all [typRange,inferredRange,OptRep]
+  · obtain ⟨o, ho, -⟩ := typ_elem_of h1
+    refine ⟨none, by simp [ha,ho], ?_⟩
+    cases K0 <;> simp_all [typRange,inferredRange,OptRep]
 
 def typLower : Ty → Option Ty
   | .elem (.range r) => some (.elem r.elem)
   | _ => none
 
-theorem typ_lower_type (N : TypesNeeds) {r : ir.syntax.Ty} {K : Ty} (h : TyRep r K) :
-    ∃ o, plan.typing.forms.lower_type r = .ok o ∧ OptRep TyRep o (typLower K) := by
-  unfold plan.typing.forms.lower_type
-  rcases typ_elem_of_cases N h with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
-  · rw [he]
-    simp only [bind_ok]
-    cases e <;> cases E
-    all_goals try (exfalso; revert her; simp [ElemRep]; done)
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-    · rename_i ra RR
-      obtain ⟨e', he', her'⟩ := N.rangeElem _ _ her
-      exact ⟨some (.Elem e'), by simp [he'], her'⟩
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-    · exact ⟨none, by simp, by simp [typLower, OptRep]⟩
-  · rw [he]
-    cases K <;> simp_all [typLower, OptRep]
+def inferredEnd : Option ir.syntax.Elem → Option ir.syntax.Ty
+  | some (.Range .Number) => some (.Elem .Number)
+  | some (.Range (.Measure m)) => some (.Elem (.Measure m))
+  | _ => none
+
+theorem typ_lower_type {r : ir.syntax.Ty} {K : Ty} (h : TyRep r K) :
+    ∃ o, plan.typing.forms.elem_of r = .ok o ∧
+      OptRep TyRep (inferredEnd o) (typLower K) := by
+  rcases typ_elem_of_cases h with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
+  · refine ⟨some e, he, ?_⟩
+    cases e <;> cases E <;> simp only [ElemRep] at her
+    all_goals try exact True.intro
+    rename_i r R
+    cases r <;> cases R <;>
+      simp_all [RangeOfRep, inferredEnd, typLower, RangeOf.elem, OptRep, TyRep, ElemRep]
+  · refine ⟨none, he, ?_⟩
+    cases K <;> simp_all [typLower,inferredEnd,OptRep]
 
 def typMember : Ty → Ty → Option Ty
   | .elem a, .elem (.range r) => if a = r.elem then some (.elem .boolean) else none
   | _, _ => none
 
+theorem typ_matches_endpoint (N : TypesNeeds) {a : ir.syntax.Elem} {E : Elem}
+    {r : ir.syntax.RangeOf} {R : RangeOf} (ha : ElemRep a E) (hr : RangeOfRep r R) :
+    ∃ c, plan.typing.forms.matches_endpoint a r = ok c ∧ (c = true ↔ E = R.elem) := by
+  cases r <;> cases R <;> simp only [RangeOfRep] at hr
+  · obtain ⟨c, hc, hci⟩ := N.sameElem a .Number E .number ha trivial
+    exact ⟨c, by cases a <;> simpa [plan.typing.forms.matches_endpoint,ir.syntax.same_elem] using hc, hci⟩
+  · rename_i m M
+    obtain ⟨c, hc, hci⟩ := N.sameElem a (.Measure m) E (.measure M) ha hr
+    exact ⟨c, by cases a <;> simpa [plan.typing.forms.matches_endpoint,ir.syntax.same_elem] using hc, hci⟩
+
 theorem typ_member_type (N : TypesNeeds) {x r : ir.syntax.Ty} {K0 K1 : Ty} (h0 : TyRep x K0)
     (h1 : TyRep r K1) :
     ∃ o, plan.typing.forms.member_type x r = .ok o ∧ OptRep TyRep o (typMember K0 K1) := by
   unfold plan.typing.forms.member_type
-  obtain ⟨o1, ho1, -⟩ := typ_elem_of N h1
-  rcases typ_elem_of_cases N h0 with ⟨E, a, rfl, ha, hae⟩ | ⟨hn, ha⟩
-  · rcases typ_elem_of_cases N h1 with ⟨F, e, rfl, he, hef⟩ | ⟨hn, he⟩
+  obtain ⟨o1, ho1, -⟩ := typ_elem_of h1
+  rcases typ_elem_of_cases h0 with ⟨E, a, rfl, ha, hae⟩ | ⟨hn, ha⟩
+  · rcases typ_elem_of_cases h1 with ⟨F, e, rfl, he, hef⟩ | ⟨hn, he⟩
     · rw [ha, he]
       simp only [bind_ok]
       cases e <;> cases F
@@ -253,11 +250,8 @@ theorem typ_member_type (N : TypesNeeds) {x r : ir.syntax.Ty} {K0 K1 : Ty} (h0 :
       · exact ⟨none, by simp, by simp [typMember, OptRep]⟩
       · exact ⟨none, by simp, by simp [typMember, OptRep]⟩
       · rename_i ra RR
-        obtain ⟨e', he', her'⟩ := N.rangeElem _ _ hef
-        simp only [he', bind_ok]
-        obtain ⟨c, hc, hci⟩ := N.sameElem a e' E RR.elem hae her'
-        rw [hc]
-        simp only [bind_ok]
+        obtain ⟨c, hc, hci⟩ := typ_matches_endpoint N hae hef
+        simp only [hc, bind_ok]
         by_cases hcb : c = true
         · simp only [hcb, ↓reduceIte]
           exact ⟨some (.Elem .Boolean), by simp, by simp [typMember, hci.mp hcb, OptRep, TyRep, ElemRep]⟩

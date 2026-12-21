@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Proofs
+open Lemma.Ir Lemma.Proofs SC.DiscoveryWriter
 
 theorem rk_args_parts {nodes : List ir.program.Node} {args : List ir.program.Argument}
     {ars : List (Nat × Expr)} (h : ArgsRep nodes args ars) :
@@ -19,18 +19,19 @@ theorem rk_args_parts {nodes : List ir.program.Node} {args : List ir.program.Arg
   | nil => cases h; exact .nil
   | cons a xs ih => cases h with | cons hl he hr => exact .cons he (ih hr)
 
-theorem rk_check_apply {P : Program} {A : Annotations} {rp : ir.program.Program}
+theorem rk_check_apply (members : eval.table.KeyTable) {P : Program} {A : Annotations} {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
     {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L) (f n : Usize)
     (args : alloc.vec.Vec ir.program.Argument) (dl nl : Nat) (ars : List (Nat × Expr))
     (hE : L.e = .apply dl nl ars) (hf : NatRep f dl)
     (hargs : ArgsRep rp.exprs.nodes.val args.val ars)
     (hlt : ∀ y ∈ args.val.map (·.expr), y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
-    (hcap : stack.val.length + args.val.length ≤ Usize.max) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Apply f n args) stack ⦃ r =>
-      RkStep P A rp ra item L stack r ⦄ := by
-  unfold plan.ranking.check_other
+    (hcap : stack.val.length + args.val.length ≤ nodeLimit) (copies : RankCopies item) :
+    ∃ r, Checks (fun inst state => plan.ranking.check_other inst state (members,roots) rp ra item (ir.program.Node.Apply f n args) stack) r ∧
+      RkStep P A rp ra item L stack r := by
+  simp only [plan.ranking.check_other,uncurry]
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
@@ -53,11 +54,12 @@ theorem rk_check_apply {P : Program} {A : Annotations} {rp : ir.program.Program}
       exact ⟨⟨hl, (rk_zip_snd_forall (fun q => Ann.Below q L.a) ars L.a.parts hl.symm).mp hb⟩, hk, hr⟩
     · rintro ⟨⟨hl, hb⟩, hk, hr⟩
       exact ⟨hl, (rk_zip_snd_forall (fun q => Ann.Below q L.a) ars L.a.parts hl.symm).mpr hb, hr, hk⟩
-  have hap := rk_apply_ranks_ok TypesCloneTy_proof hin.2.2.2.1 hAll item L.a hit.2.2.2.1 f
+  have hap := rk_apply_ranks_ok hin.2.2.2.1 hAll hRoots item L.a hit.2.2.2.1 f
     (alloc.vec.Vec.deref args) ars (by simpa [alloc.vec.Vec.deref] using hargs) stack
-    (by simpa [alloc.vec.Vec.deref] using hcap)
+    (by simpa [alloc.vec.Vec.deref] using hcap) copies
   simp only [alloc.vec.Vec.deref] at hap ⊢
-  step with hap as ⟨r, hb1, hb2⟩
+  obtain ⟨r,checks,hb1,hb2⟩ := hap
+  refine ⟨r,checks,?_⟩
   have hfd : f.val = dl := hf.1
   refine rk_step_core hit (X := ∀ p ∈ ars.zip L.a.parts, p.2.rank < (A.member dl p.1.1).rank)
     (args.val.map (·.expr)) (by simp) (by rw [hep]; exact rk_args_parts hargs) hlt

@@ -32,12 +32,6 @@ theorem AsmEnv.inputs {d : PlanData} {P : Program} {A : Annotations}
     {sh : plan.Shared} (X : AsmEnv d P A sh) : PlanInputs d.program d.annotations P A :=
   ⟨X.rep.1, X.rep.2.1, X.rep.2.2.1, X.rep.2.2.2.1, X.prog, X.ann, X.data⟩
 
-theorem AsmEnv.occs {d : PlanData} {P : Program} {A : Annotations}
-    {sh : plan.Shared} (X : AsmEnv d P A sh) :
-    List.Forall₂ (fun (v : alloc.vec.Vec plan.occurrences.Occurrence) (p : Definition × Nat) =>
-      List.Forall₂ (OccurrenceRep d.program d.annotations) v.val (p.1.occs A p.2)) sh.occs.val
-      P.definitions.zipIdx :=
-  occsRep_zipIdx X.env.hsh.occs
 
 theorem not_kindBefore_scope (k' : Rejection) : ¬ KindBefore k' .scope := by
   rintro ⟨i, j, hi, hj, hij⟩
@@ -55,12 +49,13 @@ theorem scopeStep (hS : Decide.reasonsScope) {d : PlanData} {P : Program} {A : A
     {sh : plan.Shared} (X : AsmEnv d P A sh) (s : plan.reports.Spot) (S : Spot)
     (hs : SpotRep s S) (hin : InProg P S) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length ≤ Usize.max / 2) :
-    KindStep P A S .scope out (plan.reasons.scope_reasons d.program d.annotations sh s out) := by
+    ∃ v, plan.reasons.scope_reasons plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      d.program d.annotations sh s out () = ok (.Ok v,()) ∧ KindStep P A S .scope out (ok v) := by
   obtain ⟨b, hb, hbi⟩ := holds_spec X.env s S hs hin plan.reports.Rejection.Scope
     (fun k' hk' => absurd hk' (not_kindBefore_scope k'))
   obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hS d.program d.annotations sh P A s S out
-    X.inputs X.occs X.env.hsh.sealed hs hout ⟨b, hb, hbi⟩
-  refine ⟨out', new, hout', hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
+    X.inputs X.env.hsh.sealed X.env.hsh.indexes hs hout ⟨b, hb.1, hbi⟩
+  refine ⟨out', hout', out', new, rfl, hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
   obtain ⟨x, hx, hrx, hk, hsp⟩ := h1 r hr
   exact ⟨x, hx, hsp, hk, hrx⟩
 
@@ -68,10 +63,11 @@ theorem typingStep (hT : Decide.reasonsTyping) {d : PlanData} {P : Program} {A :
     {sh : plan.Shared} (X : AsmEnv d P A sh) (s : plan.reports.Spot) (S : Spot)
     (hs : SpotRep s S) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length ≤ Usize.max / 2) :
-    KindStep P A S .typing out (plan.reasons.typing_reasons d.program d.annotations sh s out) := by
+    ∃ v, plan.reasons.typing_reasons plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      d.program d.annotations sh s out () = ok (.Ok v,()) ∧ KindStep P A S .typing out (ok v) := by
   obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hT d P A X.rep X.prog X.ann X.data sh X.shNew
     s S hs out hout
-  refine ⟨out', new, hout', hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
+  refine ⟨out', hout', out', new, rfl, hnew, fun r hr => ?_, fun x hx hxs hxk => h2 x hx hxk hxs, h3⟩
   obtain ⟨x, hx, hk, hsp, hrx⟩ := h1 r hr
   exact ⟨x, hx, hsp, hk, hrx⟩
 
@@ -91,9 +87,10 @@ theorem rankingStep (hR : Decide.reasonsRanking) {d : PlanData} {P : Program} {A
     {sh : plan.Shared} (X : AsmEnv d P A sh) (s : plan.reports.Spot) (S : Spot)
     (hs : SpotRep s S) (hin : InProg P S) (out : alloc.vec.Vec plan.reports.Report)
     (hout : out.val.length ≤ Usize.max / 2) :
-    KindStep P A S .ranking out (plan.reasons.ranking_reasons d.program d.annotations s out) := by
-  obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hR d P A X.rep X.prog X.ann X.data s S out
+    ∃ v, plan.reasons.ranking_reasons plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      d.program d.annotations sh s out () = ok (.Ok v,()) ∧ KindStep P A S .ranking out (ok v) := by
+  obtain ⟨out', hout', new, hnew, h1, h2, h3⟩ := hR d P A X.rep X.prog X.ann X.data sh X.env.hsh.indexes s S out
     hs (inProgram_of_inProg hin) hout
-  exact ⟨out', new, hout', hnew, h1, fun x hx hxs hxk => h2 x hx hxs hxk, h3⟩
+  exact ⟨out', hout', out', new, rfl, hnew, h1, fun x hx hxs hxk => h2 x hx hxs hxk, h3⟩
 
 end Lemma.Link

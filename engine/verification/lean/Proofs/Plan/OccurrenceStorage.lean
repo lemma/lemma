@@ -92,40 +92,61 @@ theorem OccPending.next_layout {q : OccState} {T : List (Expr × Bool × Ann)}
   obtain ⟨output,stack⟩ := pending.capacity
   exact ⟨occurrence_layout (by omega) size,occurrence_layout (by omega) size⟩
 
+/-- Two vectors, an application count and a distinctness flag fit eight native words. -/
+theorem directory_layout (rep : ProgramRep rp P) (fit : P.Fits)
+    (small : stride ≤ 8 * (Usize.numBits / 8)) :
+    rp.definitions.val.length * stride < 2 ^ (Usize.numBits - 1) := by
+  have width : Usize.numBits = System.Platform.numBits := by simp [Usize.numBits]
+  rcases System.Platform.numBits_eq with bits | bits
+  · have room := fit.1
+    rw [wordLimit_usize] at room
+    unfold Program.size at room
+    rw [width,bits] at small
+    rw [rep.1.length_eq]
+    exact layout_of_room (by omega) (by omega)
+  · have limit := fit.2.2.1.1
+    unfold nameLimit at limit
+    rw [rep.1.length_eq]
+    apply lt_of_le_of_lt (Nat.mul_le_mul_left _ small)
+    rw [width,bits]
+    norm_num
+    omega
+
 /-- The outer vector of definitions and every inner vector of occurrences
 fit the signed byte limit. The two element types can have different strides. -/
 theorem shared_buffers {F : plan.premises.Facts} {header : Nat}
     (hin : PlanInputs rp ra P A) (facts : plan.premises.Facts.new rp ra = ok F)
-    (small : header ≤ 24) (size : stride ≤ 32) :
+    (small : header ≤ 8 * (Usize.numBits / 8)) (size : stride ≤ 32) :
     ∃ sh, plan.Shared.new rp ra = ok sh ∧ sh.facts = F ∧
       sh.occs.val.length * header < 2 ^ (Usize.numBits - 1) ∧
-      ∀ v ∈ sh.occs.val, v.val.length * stride < 2 ^ (Usize.numBits - 1) := by
-  obtain ⟨sh,make,same,rep⟩ := shared_occs rp ra P A hin Produce.definitionOccurrences_proof F facts
+      ∀ v ∈ sh.occs.val, v.walk.entries.val.length * stride < 2 ^ (Usize.numBits - 1) := by
+  obtain ⟨sh,make,same,_,rep⟩ := shared_occs rp ra P A hin Produce.definitionOccurrences_proof F facts
   have rel := occsRep_zipIdx rep
   refine ⟨sh,make,same,?_,?_⟩
   · have length := rel.length_eq
     rw [List.length_zipIdx] at length
     rw [length, ← hin.1.1.length_eq]
-    exact definition_layout hin.1 hin.2.2.2.2.1 small
+    exact directory_layout hin.1 hin.2.2.2.2.1 small
   · intro v mem
     obtain ⟨⟨D,i⟩,atIndex,rows⟩ := ow_forall₂_mem_left rel mem
     have hD : P.definitions[i]? = some D := List.mem_zipIdx_iff_getElem?.mp atIndex
     have bound := rootsOf_size_le_spot (A := A) hD
     have fits := hin.2.2.2.2.2.1.2.1
-    have length := rows.length_eq
+    have length := rows.1.1.length_eq
     simp only [Definition.occs,Definition.roots,List.flatMap_map] at length
     have n := rootsOcc_length_le (D.rootsOf A i)
     exact occurrence_layout (by omega) size
 
-/-- The parts vector contains every operand, even when annotation evidence is
-missing and the child vector stops early. Each uses its own bound. -/
+/-- The operand list contains every part. The indexed view pairs only the prefix
+that has annotation evidence. Its size bounds the children added to the stack. -/
 theorem child_buffers {o : plan.occurrences.Occurrence} {e : Expr} {x : Ann} {word : Nat}
     (hin : PlanInputs rp ra P A) (has : P.HasExpr e)
     (expr : ExprRep rp.exprs.nodes.val o.expr.val e) (ann : AnnRefRep ra o.ann x)
     (small : word ≤ 8) (size : stride ≤ 32) :
-    ∃ node parts kids, rp.exprs.nodes.val[o.expr.val]? = some node ∧
+    ∃ node parts count, ∃ kids : alloc.vec.Vec plan.occurrences.Occurrence, rp.exprs.nodes.val[o.expr.val]? = some node ∧
       plan.occurrences.node_parts node = ok parts ∧
-      plan.occurrences.children rp ra o = ok kids ∧
+      plan.ann_parts_len ra o.ann = ok count ∧ ChildView node ra o count count.val kids ∧
+      List.Forall₂ (OccurrenceRep rp ra) kids.val (kidsOf o.in_body x e) ∧
       parts.val.length * word < 2 ^ (Usize.numBits - 1) ∧
       kids.val.length * stride < 2 ^ (Usize.numBits - 1) := by
   obtain ⟨node,get⟩ := ExprRep.node expr
@@ -138,19 +159,22 @@ theorem child_buffers {o : plan.occurrences.Occurrence} {e : Expr} {x : Ann} {wo
   have pl := rel.length_eq
   obtain ⟨parts,call,ids⟩ := node_parts_ids node (by omega)
   have length := (forall₂_ids_parts ids rel).length_eq
-  obtain ⟨kids,run,rep⟩ := children_spec hin o e x expr ann (by omega)
+  obtain ⟨node1,count,kids,atNode,run,_,rep,_,view⟩ :=
+    children_view (rp := rp) hin.2.2.2.1 o e x expr ann (by omega)
+  rw [get] at atNode
+  cases atNode
   have n := rep.length_eq
   have tree := AnnRefRep.size_lt hin.2.2.2.2.2.2 hin.2.2.2.1 ann
   have children := flatMap_occOf_length (kidsOf o.in_body x e)
   have total := occB_length_le o.in_body x e
   rw [occB_unfold] at total
   simp only [List.length_cons] at total
-  exact ⟨node,parts,kids,get,call,run,layout_of_room (by omega) (by omega),
+  exact ⟨node,parts,count,kids,get,call,run,view,rep,layout_of_room (by omega) (by omega),
     occurrence_layout (by omega) size⟩
 
 /-- The report pass can size its roots before looking at any annotation. -/
 theorem root_layout {dl : Nat} {D : Definition} (fit : P.Fits)
-    (hD : P.definitions[dl]? = some D) (size : stride ≤ 5 * (Usize.numBits / 8)) :
+    (hD : P.definitions[dl]? = some D) (size : stride ≤ 6 * (Usize.numBits / 8)) :
     (D.rootsOf A dl).length ≤ stepRoom ∧
       (D.rootsOf A dl).length * stride < 2 ^ (Usize.numBits - 1) := by
   have item := List.mem_of_getElem? hD
@@ -218,7 +242,7 @@ theorem counted_roots {d : Usize} {dl : Nat} {D : Definition}
 reference. On a wide target the format's name bound covers all five words. -/
 theorem root_buffer {d : Usize} {dl : Nat} {D : Definition}
     (hin : PlanInputs rp ra P A) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
-    (size : stride ≤ 5 * (Usize.numBits / 8)) :
+    (size : stride ≤ 6 * (Usize.numBits / 8)) :
     ∃ roots, plan.occurrences.roots_of rp ra d = ok roots ∧
       roots.val.length * stride < 2 ^ (Usize.numBits - 1) := by
   obtain ⟨roots,run,rep⟩ := Lemma.Proofs.spec_imp_exists (roots_spec rp ra P A hin d dl D hd hD)

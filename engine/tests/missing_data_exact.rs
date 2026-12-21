@@ -32,7 +32,7 @@ fn assert_missing(code: &str, inputs: Inputs, expected: &[&str]) {
         if explain {
             result.explain();
         }
-        assert_eq!(result.missing_data(), expected, "given {inputs:?}");
+        assert_eq!(result.needed().paths(), expected, "given {inputs:?}");
         for path in expected {
             assert!(result.needed().contains(path));
         }
@@ -197,6 +197,27 @@ fn a_condition_that_fails_its_type_below_rules_out_the_default() {
     );
 }
 
+#[test]
+fn a_numeric_sum_can_type_a_veto_without_hiding_operand_sources() {
+    use lemma_engine::Requirement::{Present, Stated};
+
+    let plan = load(&main_spec("rule r: 1\n  unless b then (x + y) * stop"));
+    let answer = plan.evaluate(data(&[("b", "true")])).unwrap();
+    let causes = answer["r"].violations();
+    assert_eq!(
+        causes
+            .iter()
+            .map(|cause| (cause.path.as_str(), &cause.requirement))
+            .collect::<Vec<_>>(),
+        [("x", &Present), ("y", &Present), ("stop", &Stated)]
+    );
+    assert_result(
+        &main_spec("rule r: 1\n  unless b then (x + y) * stop"),
+        &[("b", "false")],
+        "1",
+    );
+}
+
 /// A branch that is a veto whatever the missing data is needs none of it.
 #[test]
 fn an_open_branch_that_is_a_veto_anyway_rules_out_its_data() {
@@ -336,7 +357,7 @@ fn a_request_row_misses_the_same() {
         "{ROW}spec main\nuses row\ndata rows: row list\nrule r: rows -> sum rows.q\n"
     ));
     let response = engine.evaluate(one_row(&[("c", "true")])).unwrap();
-    assert_eq!(response["r"].missing_data(), ["rows.1.b"]);
+    assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
 }
 
 #[test]
@@ -345,7 +366,7 @@ fn a_member_read_of_a_request_row_misses_the_same() {
         "{ROW}spec main\nuses row\ndata rows: row list\nrule r: (rows -> first).q\n"
     ));
     let response = engine.evaluate(one_row(&[("c", "true")])).unwrap();
-    assert_eq!(response["r"].missing_data(), ["rows.1.b"]);
+    assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
 }
 
 #[test]
@@ -503,7 +524,7 @@ fn assert_exact(rules: &str) {
                             .iter()
                             .any(|r| r.name == *name)
                     }) {
-                        if !result.missing_data().is_empty() {
+                        if !result.needed().paths().is_empty() {
                             needed
                                 .entry(name.to_owned())
                                 .or_default()
@@ -520,10 +541,10 @@ fn assert_exact(rules: &str) {
                     .iter()
                     .any(|r| r.name == *name)
             }) {
-                if result.missing_data().is_empty() {
+                if result.needed().paths().is_empty() {
                     continue;
                 }
-                let listed: BTreeSet<String> = result.missing_data().into_iter().collect();
+                let listed: BTreeSet<String> = result.needed().paths().into_iter().collect();
                 let needed = needed.get(name).cloned().unwrap_or_default();
                 if listed != needed {
                     wrong.push(format!(

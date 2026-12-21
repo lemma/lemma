@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Proofs
+open Lemma.Ir Lemma.Proofs SC.DiscoveryWriter
 
 /-- `plain` is `Expr.Plain`. -/
 theorem rk_plain_spec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
@@ -17,9 +17,12 @@ theorem rk_plain_spec {nodes : List ir.program.Node} {i : Nat} {e : Expr}
     ∃ b, plan.ranking.plain n = ok b ∧ (b = true ↔ e.Plain) := by
   cases h <;> (simp only [*, Option.some.injEq] at hn; subst hn; simp [plan.ranking.plain, Expr.Plain])
 
-theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A : Annotations}
+theorem rk_check_other (hTy : Decide.typedAs) {P : Program} {A : Annotations}
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
-    (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
+    (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (node : ir.program.Node) (hn : rp.exprs.nodes.val[item.expr.val]? = some node)
     (parts : Slice Usize)
     (hparts : List.Forall₂ (fun (w : Usize) (e : Expr) => ExprRep rp.exprs.nodes.val w.val e)
@@ -27,8 +30,9 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
     (hpids : parts.val.map (·.val) = nodeParts node)
     (hplain : ¬ L.e.Plain) (hbody : L.e.bodyOp? = none)
     (stack : alloc.vec.Vec plan.ranking.Item)
-    (hS : stack.val.length + L.t.size ≤ Usize.max) (hbn : L.Γ.binders.length < nodeLimit) :
-    plan.ranking.check_other rp ra item node stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
+    (hS : stack.val.length + L.t.size ≤ nodeLimit) (hbn : L.Γ.binders.length < nodeLimit) (copies : RankCopies item) :
+    ∃ r, Checks (fun inst state => plan.ranking.check_other inst state (members,roots) rp ra item node stack) r ∧
+      RkStep P A rp ra item L stack r := by
   have hwfn := hin.2.1.1.1
   have hlt : ∀ y ∈ parts.val, y.val < item.expr.val := by
     intro y hy
@@ -40,7 +44,7 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
     have h2 := rk_parts_size_le L.t
     have h3 := rk_length_le_sum L.t.parts (fun u _ => Lemma.Ir.Typing.Ann.size_pos u)
     omega
-  have hcap : stack.val.length + parts.val.length ≤ Usize.max := by omega
+  have hcap : stack.val.length + parts.val.length ≤ nodeLimit := by omega
   have hE := hit.1
   generalize hLe : L.e = e0 at hE hplain hbody
   have hE0 := hE
@@ -50,43 +54,43 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
   | text h' hp => exact absurd (by simp [Expr.Plain]) hplain
   | givenNone h' hl =>
     rw [h'] at hn; cases hn
-    unfold plan.ranking.check_other
+    simp only [plan.ranking.check_other,uncurry]
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_given_none hin hit _ _ hl hLe stack
+    exact rk_check_given_none hin hMembers hit _ _ hl hLe stack
   | givenSome h' hl he =>
     rw [h'] at hn; cases hn
-    unfold plan.ranking.check_other
+    simp only [plan.ranking.check_other,uncurry]
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_given_some hin hit _ _ _ hl _ he
-      (hwfn item.expr.val _ h' _ (by simp [nodeParts])) hLe stack hS
+    exact rk_check_given_some hin hMembers hit _ _ _ hl _ he
+      (hwfn item.expr.val _ h' _ (by simp [nodeParts])) hLe stack hS copies
   | self h' => exact absurd (by simp [Expr.Plain]) hplain
   | «name» h' hl =>
     rw [h'] at hn; cases hn
-    exact rk_check_name hAll hit _ _ hl hLe stack
+    exact rk_check_name members hAll hRoots hit _ _ hl hLe stack
   | binder h' hk =>
     rw [h'] at hn; cases hn
-    exact rk_check_binder hit _ _ hk hLe stack
+    exact rk_check_binder members roots hit _ _ hk hLe stack
   | project h' he hl hs ht =>
     rw [h'] at hn; cases hn
-    exact rk_check_project hTy hin hAll hit _ _ _ _ _ _ _ _ hLe he hl hs parts hpids hparts hlt stack hcap hbn
+    exact rk_check_project hTy hMembers hin hAll hRoots hit _ _ _ _ _ _ _ _ hLe he hl hs parts hpids hparts hlt stack hcap copies hbn
   | @apply _ d n args dl nl ars h' hd hn' ha =>
     rw [h'] at hn; cases hn
     have hlt' : ∀ y ∈ args.val.map (·.expr), y.val < item.expr.val := by
       intro y hy
       obtain ⟨a, ha', rfl⟩ := List.mem_map.mp hy
       exact hwfn item.expr.val _ h' a.expr.val (by simp [nodeParts]; exact ⟨a, ha', rfl⟩)
-    have hlen : stack.val.length + args.val.length ≤ Usize.max := by
+    have hlen : stack.val.length + args.val.length ≤ nodeLimit := by
       have := congrArg List.length hpids
       simp [nodeParts] at this
       omega
-    exact rk_check_apply hin hAll hit d n args dl nl ars hLe hd ha hlt' stack hlen
+    exact rk_check_apply members hin hAll hRoots hit d n args dl nl ars hLe hd ha hlt' stack hlen copies
   | unit h' hf =>
     rw [h'] at hn; cases hn
-    exact rk_check_unit hL hin hAll hit _ _ hLe hf parts hpids hparts hlt stack hcap hbn
+    exact rk_check_unit hMembers hin hAll roots hit _ _ hLe hf parts hpids hparts hlt stack hcap copies hbn
   | prim h' he => exact absurd (by simp [Expr.Plain]) hplain
   | range h' hx hy => exact absurd (by simp [Expr.Plain]) hplain
   | lower h' hx => exact absurd (by simp [Expr.Plain]) hplain
@@ -111,28 +115,35 @@ theorem rk_check_other (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Progr
   | last h' hx => exact absurd (by simp [Expr.Plain]) hplain
   | unique h' hx =>
     rw [h'] at hn; cases hn
-    unfold plan.ranking.check_other
+    simp only [plan.ranking.check_other,uncurry]
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_keyed hL hin hAll hit _ _ (Or.inl hLe) hx _ parts hpids hparts hlt stack hcap hbn
+    exact rk_check_keyed hMembers hin hAll hRoots hit _ _ (Or.inl hLe) hx _ parts hpids hparts hlt stack hcap copies hbn
   | index h' hx =>
     rw [h'] at hn; cases hn
-    unfold plan.ranking.check_other
+    simp only [plan.ranking.check_other,uncurry]
     obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
     rw [hi]
     simp only [bind_ok]
-    exact rk_check_keyed hL hin hAll hit _ _ (Or.inr hLe) hx _ parts hpids hparts hlt stack hcap hbn
+    exact rk_check_keyed hMembers hin hAll hRoots hit _ _ (Or.inr hLe) hx _ parts hpids hparts hlt stack hcap copies hbn
   | lookup h' hx he => exact absurd (by simp [Expr.Plain]) hplain
   | sizeOf h' hm hu => exact absurd (by simp [Expr.Plain]) hplain
 
-theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A : Annotations}
+theorem rk_check (hTy : Decide.typedAs) {P : Program} {A : Annotations}
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
-    (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
-    (stack : alloc.vec.Vec plan.ranking.Item) (hS : stack.val.length + L.t.size ≤ Usize.max)
+    (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
+    (stack : alloc.vec.Vec plan.ranking.Item) (hS : stack.val.length + L.t.size ≤ nodeLimit)
     (hbn : L.Γ.binders.length + L.t.size < nodeLimit) (hon : L.ops.length + L.t.size < nodeLimit) :
-    plan.ranking.check rp ra item stack ⦃ r => RkStep P A rp ra item L stack r ⦄ := by
+    ∃ r, Checks (fun inst state => plan.ranking.check inst state members roots rp ra item stack) r ∧
+      RkStep P A rp ra item L stack r := by
   have hbig := nodeLimit_room.1
+  have length := congrArg List.length hit.2.2.1
+  simp at length
+  have copies : RankCopies item := RankCopies.of_rep hin.2.2.2.2.1.2.2.1 hit.2.2.2.2.1 hit.2.1 (by omega) (by omega)
   unfold plan.ranking.check
   obtain ⟨node, hn⟩ := Lemma.Link.ExprRep.node hit.1
   rw [alloc.vec.Vec.index_slice_index, vec_idx item.expr hn]
@@ -166,9 +177,10 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
   simp only [bind_ok]
   by_cases hp : b = true
   · simp only [hp, ↓reduceIte]
-    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1
+    have hpush := rk_push_parts_below hin.2.2.2.1 item L.a hit.2.2.2.1
       node (alloc.vec.Vec.deref v) (by simpa [Lemma.Proofs.deref_val, ids] using hids) stack (by simp; omega)
-    step with hpush as ⟨r, hr1, hr2⟩
+    obtain ⟨r,checked,hr1,hr2⟩ := hpush copies
+    refine ⟨r,checked,?_⟩
     refine rk_step_core hit True v.val v.property hparts hlt ⟨?_, ?_⟩ ?_
     · rw [hr1]; simp [hparts.length_eq]
     · simpa [Lemma.Proofs.deref_val] using hr2
@@ -192,9 +204,9 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
         cases hbo : L.e.bodyOp? with
         | none => rfl
         | some q => rw [hbo] at hm; exact absurd hm (by simp)
-      exact rk_check_other hL hTy hin hAll hit node hn (alloc.vec.Vec.deref v)
+      exact rk_check_other hTy hin hAll hMembers hRoots hit node hn (alloc.vec.Vec.deref v)
         (by simpa [Lemma.Proofs.deref_val] using hparts) (by simpa [Lemma.Proofs.deref_val, ids] using hids)
-        hplain hbody stack hS (by omega)
+        hplain hbody stack hS (by omega) copies
     | some q =>
       obtain ⟨a, b1⟩ := q
       obtain ⟨x, y, hbo, hnp, hxa, hyb⟩ : ∃ x y, L.e.bodyOp? = some (x, y) ∧
@@ -215,6 +227,6 @@ theorem rk_check (hL : Decide.leastType) (hTy : Decide.typedAs) {P : Program} {A
       simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero] at hsz3
       have hp0 := Lemma.Ir.Typing.Ann.size_pos t0
       have hp1 := Lemma.Ir.Typing.Ann.size_pos t1
-      exact rk_check_body hL hin hit a b1 x y hbo hxa hyb hlt1 hlt2 stack hS (by omega) (by omega)
+      exact rk_check_body hMembers hin hit a b1 x y hbo hxa hyb hlt1 hlt2 stack hS (by omega) (by omega) copies
 
 end Lemma.Link

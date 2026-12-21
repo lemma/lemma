@@ -1,4 +1,5 @@
 module
+public import Proofs.Table.Get
 public import Proofs.Plan.MeasuresShapeScan
 
 /-! The loops of `distinct_labels`, `distinct_tables` and `table_ok` of
@@ -16,60 +17,63 @@ theorem usize_bne (a b : Usize) : (a != b) = true ↔ a.val ≠ b.val := by
   simp only [bne_iff_ne, ne_eq]
   exact not_congr ⟨fun h => h ▸ rfl, UScalar.eq_of_val_eq⟩
 
-theorem distinct_labels_spec (d : ir.program.Definition) :
-    plan.measures.distinct_labels d ⦃ b =>
-      b = true ↔ (d.members.val.map (·.label.val)).Nodup ⦄ := by
-  unfold plan.measures.distinct_labels plan.measures.distinct_labels_loop0
-  have hn : d.members.val.length ≤ Usize.max := d.members.property
-  have h := scan_pairs0_spec (n := d.members.val.length) hn
-    (fun fl i => plan.measures.distinct_labels_loop0.body d fl i)
-    (fun i j => plan.measures.distinct_labels_loop0_loop0 d.members true i j)
-    (Q := fun i k => (d.members.val.map (·.label.val))[i]? ≠ (d.members.val.map (·.label.val))[k]?)
-    ?_ ?_ true
-  · refine spec_mono h ?_
+/-- A duplicate is precisely a member whose first indexed occurrence is earlier. -/
+theorem first_label_iff (ms : List ir.program.Member) :
+    (∀ i, ∀ h : i < ms.length,
+      ms.findIdx? (fun m => m.label.val == ms[i].label.val) = some i) ↔
+      (ms.map (·.label.val)).Nodup := by
+  rw [List.Nodup, List.pairwise_iff_getElem]
+  simp only [List.length_map, List.getElem_map]
+  constructor
+  · intro first j i hj hi ji
+    have earlier := (List.findIdx?_eq_some_iff_getElem.mp (first i hi)).2.2 j ji
+    simpa using earlier
+  · intro distinct i hi
+    rw [List.findIdx?_eq_some_iff_getElem]
+    refine ⟨hi,by simp,fun j ji => ?_⟩
+    simpa using distinct j i (by omega) hi ji
+
+theorem distinct_labels_spec {rp : ir.program.Program} {members : eval.table.KeyTable}
+    (ht : KeyTableRep members (onTwo (memberAt rp))) (d : Usize)
+    (rd : ir.program.Definition) (hd : rp.definitions.val[d.val]? = some rd) :
+    plan.measures.distinct_labels members d rd ⦃ b =>
+      b = true ↔ (rd.members.val.map (·.label.val)).Nodup ⦄ := by
+  unfold plan.measures.distinct_labels plan.measures.distinct_labels_loop
+  have check := scan_all_spec (n := rd.members.val.length) rd.members.property
+    (fun fl i => plan.measures.distinct_labels_loop.body members d rd fl i)
+    (fun i => do
+      let m ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Member)
+        rd.members i
+      plan.is_first_member members d m.label i)
+    (P := fun i => ∀ h : i < rd.members.val.length,
+      rd.members.val.findIdx? (fun m => m.label.val == rd.members.val[i].label.val) = some i)
+    ?_ ?_ true 0#usize (by simp)
+  · refine spec_mono check ?_
     intro r hr
-    rw [hr, List.nodup_iff_getElem?_ne_getElem?]
+    rw [hr, ← first_label_iff]
     simp
   · intro fl i hi
-    unfold plan.measures.distinct_labels_loop0.body
+    unfold plan.measures.distinct_labels_loop.body
     cases fl
     · simp
-    · by_cases hlt : i.val < d.members.val.length
-      · have hlt' : i < alloc.vec.Vec.len d.members := by simpa [UScalar.lt_equiv] using hlt
-        simp [hlt, hlt']
-      · have hlt' : ¬ i < alloc.vec.Vec.len d.members := by simpa [UScalar.lt_equiv] using hlt
-        simp [hlt, hlt']
-  · intro i j hi hj
-    unfold plan.measures.distinct_labels_loop0_loop0
-    have hi' : i.val < d.members.val.length := hi
-    have h2 := scan_all_spec hn
-      (fun fl k => plan.measures.distinct_labels_loop0_loop0.body d.members i fl k)
-      (fun k => do
-        let m ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Member)
-          d.members i
-        let m1 ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice ir.program.Member)
-          d.members k
-        ok (m.label != m1.label))
-      (P := fun k => (d.members.val.map (·.label.val))[i.val]? ≠ (d.members.val.map (·.label.val))[k]?)
-      ?_ ?_ true j (by omega)
-    · refine spec_mono h2 ?_
-      intro r hr
-      rw [hr]
-      simp
-    · intro fl k hk
-      unfold plan.measures.distinct_labels_loop0_loop0.body
-      cases fl
-      · simp
-      · by_cases hlt : k.val < d.members.val.length
-        · have hlt' : k < alloc.vec.Vec.len d.members := by simpa [UScalar.lt_equiv] using hlt
-          simp [hlt, hlt']
-        · have hlt' : ¬ k < alloc.vec.Vec.len d.members := by simpa [UScalar.lt_equiv] using hlt
-          simp [hlt, hlt']
-    · intro k hk
-      rw [vindex_eq _ _ hi', vindex_eq _ _ hk]
-      simp only [Aeneas.Std.bind_ok, spec_ok]
-      rw [usize_bne]
-      simp [List.getElem?_eq_getElem hi', List.getElem?_eq_getElem hk]
+    · by_cases lt : i.val < rd.members.val.length
+      · have less : i < alloc.vec.Vec.len rd.members := by simpa [UScalar.lt_equiv] using lt
+        simp [lt,less]
+      · have less : ¬ i < alloc.vec.Vec.len rd.members := by simpa [UScalar.lt_equiv] using lt
+        simp [lt,less]
+  · intro i lt
+    rw [vindex_eq _ _ lt,bind_ok]
+    unfold plan.is_first_member
+    step with TableSpec.get_rep ht d rd.members.val[i.val].label 0#usize as ⟨o, found⟩
+    simp only [onTwo, ↓reduceIte, memberAt, hd, Option.bind_some] at found
+    rw [forall_prop_of_true lt]
+    cases o with
+    | none => simp only [spec_ok]; rw [← found]; simp
+    | some k =>
+      simp only [Option.map_some] at found
+      simp only [spec_ok, decide_eq_true_eq]
+      rw [← found]
+      exact ⟨fun h => by rw [h], fun h => UScalar.eq_of_val_eq (Option.some.inj h)⟩
 
 theorem distinct_tables_spec (d : ir.program.Definition) :
     plan.measures.distinct_tables d ⦃ b =>

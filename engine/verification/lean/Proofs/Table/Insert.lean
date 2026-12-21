@@ -1,4 +1,5 @@
 module
+public import Proofs.Heap.SlotsGrow
 public import Proofs.Table.Get
 
 /-! Adding to a table of keys (`eval/table.rs`): `KeyTable::new` is a well formed table with no
@@ -140,19 +141,19 @@ theorem wfKeyTable_empty : WfKeyTable emptyKeyTable :=
 
 /-! ## Growing the index -/
 
-theorem grow_loop_spec (es : alloc.vec.Vec eval.table.KeyEntry) (slots : alloc.vec.Vec Usize)
+theorem grow_loop_spec (es : alloc.vec.Vec eval.table.KeyEntry) (old slots : alloc.vec.Vec Usize)
     (i : Usize) (hi : i.val ≤ es.val.length) (hlen : es.val.length < slots.val.length)
     (hs : SlotsOf es.val slots.val i.val) :
-    eval.table.KeyTable.grow_loop es slots i ⦃ s =>
-      s.val.length = slots.val.length ∧ SlotsOf es.val s.val es.val.length ⦄ := by
-  unfold eval.table.KeyTable.grow_loop
+    eval.table.KeyTable.reindex_loop ⟨es,old⟩ slots i ⦃ s =>
+      s.1 = es ∧ s.2.val.length = slots.val.length ∧ SlotsOf es.val s.2.val es.val.length ⦄ := by
+  unfold eval.table.KeyTable.reindex_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => es.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ es.val.length ∧ q.1.val.length = slots.val.length ∧
       SlotsOf es.val q.1.val q.2.val)
   · rintro ⟨sl, i⟩ ⟨hi, hl, hs⟩
     dsimp only at hi hl hs ⊢
-    unfold eval.table.KeyTable.grow_loop.body
+    unfold eval.table.KeyTable.reindex_loop.body
     by_cases hlt : i < alloc.vec.Vec.len es
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < es.val.length := by scalar_tac
@@ -181,8 +182,36 @@ theorem grow_loop_spec (es : alloc.vec.Vec eval.table.KeyEntry) (slots : alloc.v
       exact slotsOf_insert es.val sl.val i.val hs he hH hkp i3 hi3v'
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = es.val.length := by scalar_tac
-      exact ⟨hl, this ▸ hs⟩
+      exact ⟨trivial, hl, this ▸ hs⟩
   · exact ⟨hi, rfl, hs⟩
+
+theorem grow_exact (t : eval.table.KeyTable) (hw : WfKeyTable t)
+    (hroom : t.entries.val.length + 1 ≤ Usize.max) :
+    eval.table.KeyTable.grow t ⦃ t1 => t1.entries = t.entries ∧
+      t.entries.val.length + 1 ≤ t1.slots.val.length ∧ WfKeyTable t1 ∧
+      t1.slots.val.length = Lemma.Bytes.grownSlots t.slots.val.length ⦄ := by
+  have hn := ((wfKeyTable_iff t).mp hw).2.1
+  have hnd := ((wfKeyTable_iff t).mp hw).1
+  unfold eval.table.KeyTable.grow
+  dsimp only
+  obtain ⟨size,hsize,hsv⟩ := spec_imp_exists (Lemma.Bytes.grown_count_spec t.slots.len)
+  rw [hsize, bind_ok]
+  have hgr : t.entries.val.length + 1 ≤ size.val := by
+    rw [hsv, alloc.vec.Vec.len_val, alloc.vec.Vec.length]
+    unfold Lemma.Bytes.grownSlots
+    split <;> omega
+  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
+    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
+  rw [hsl, bind_ok]
+  unfold eval.table.KeyTable.reindex
+  have hs0 : SlotsOf t.entries.val sl.val (0#usize : Usize).val := by
+    rw [hslv]; exact slotsOf_replicate _ _
+  obtain ⟨⟨_,s⟩, hs, rfl, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec t.entries t.slots sl 0#usize
+    (by simp) (by rw [hslv]; simp; omega) hs0)
+  simp only [hs, bind_ok, uncurry, spec_ok]
+  have hsl2 : s.val.length = size.val := by rw [hsl', hslv]; simp
+  exact ⟨trivial, by rw [hsl2]; exact hgr, (wfKeyTable_iff _).mpr ⟨hnd, by dsimp only; omega, hsf⟩,
+    by rw [hsl2, hsv, alloc.vec.Vec.len_val, alloc.vec.Vec.length]⟩
 
 /-- `KeyTable::grow` keeps the entries and gives an index with at least the slots of the entries and
 one more, that indexes them. -/
@@ -190,34 +219,7 @@ theorem grow_spec (t : eval.table.KeyTable) (hw : WfKeyTable t)
     (hroom : t.entries.val.length + 1 ≤ Usize.max) :
     eval.table.KeyTable.grow t ⦃ t1 => t1.entries = t.entries ∧
       t.entries.val.length + 1 ≤ t1.slots.val.length ∧ WfKeyTable t1 ⦄ := by
-  have hn := ((wfKeyTable_iff t).mp hw).2.1
-  have hnd := ((wfKeyTable_iff t).mp hw).1
-  unfold eval.table.KeyTable.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len t.slots ≤ half then alloc.vec.Vec.len t.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ t.entries.val.length + 1 ≤ size.val := by
-    split
-    · rename_i hle
-      have hle' : t.slots.val.length ≤ Usize.max / 2 := by
-        have : half.val ≤ Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-        scalar_tac
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len t.slots)
-        (y := 2#usize) (by scalar_tac))
-      exact ⟨z, hz, by simp at hv; omega⟩
-    · exact ⟨_, rfl, by simp [core.num.Usize.MAX]; omega⟩
-  rw [hsize, bind_ok]
-  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
-  rw [hsl, bind_ok]
-  have hs0 : SlotsOf t.entries.val sl.val (0#usize : Usize).val := by
-    rw [hslv]; exact slotsOf_replicate _ _
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec t.entries sl 0#usize (by simp)
-    (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
-  have hsl2 : t.entries.val.length + 1 ≤ s.val.length := by rw [hsl', hslv]; simp; omega
-  exact ⟨rfl, hsl2, (wfKeyTable_iff _).mpr ⟨hnd, by dsimp only; omega, hsf⟩⟩
+  exact spec_mono (grow_exact t hw hroom) fun _ ok => ⟨ok.1,ok.2.1,ok.2.2.1⟩
 
 /-! ## Adding an entry -/
 
@@ -278,6 +280,7 @@ theorem insert_spec' (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (
         simp at hi1v hi3v
         omega
     rw [ht1, bind_ok]
+    unfold eval.table.KeyTable.insert_new
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec t1.entries
       ({ key := key, value := value } : eval.table.KeyEntry) (by rw [ht1e]; omega))
     rw [hv, bind_ok]
@@ -295,7 +298,7 @@ theorem insert_spec' (t : eval.table.KeyTable) (key : Usize × Usize × Usize) (
       obtain ⟨D, -, e, -, -⟩ := hkp; rw [e]; exact Nat.mod_lt _ (by omega)
     obtain ⟨x0, hx0⟩ : ∃ x, t1.slots.val[k.val]? = some x := ⟨_, List.getElem?_eq_getElem hkl⟩
     rw [vec_index_mut_ok hx0, bind_ok]
-    show (ok _ : Result _) ⦃ _ ⦄
+    simp only [bind_ok,uncurry]
     rw [spec_ok]
     rw [ht1e] at hvv
     refine ⟨Or.inl ⟨rfl, hnew, hvv⟩, (wfKeyTable_iff _).mpr ⟨?_, ?_, ?_⟩⟩

@@ -22,11 +22,9 @@ theorem parts_fit {a : Ann} {e : Expr} (hf : Ann.Fits a e) (hs : a.size < nodeLi
   exact ⟨a', hfa, by have := part_size_lt ha'; omega⟩
 
 /-- A node that is no application is read by `name_used` as by `name_ok`. -/
-theorem name_used_nonapply (rp : ir.program.Program) (d : Usize) (s : Slice ir.syntax.Ty)
+theorem name_used_nonapply {M : Type} (inst : plan.reports.ReportBuffer M) (state : M) (members : eval.table.KeyTable) (rp : ir.program.Program) (s : plan.typing.Scope)
     (n : ir.program.Node) (h : ∀ f nn args, n ≠ ir.program.Node.Apply f nn args) :
-    plan.typing_reasons.name_used rp d s n = (do
-      let v ← plan.typing_reasons.copy_binders s
-      plan.scope.name_ok rp { definition := d, binders := v } n) := by
+    plan.typing_reasons.name_used inst state members rp s n = plan.scope.try_name_ok inst state members rp s n := by
   cases n <;> first | rfl | exact absurd rfl (h _ _ _)
 
 theorem apply_iff {nodes : List ir.program.Node} {i : Nat} {e : Expr} {n : ir.program.Node}
@@ -40,13 +38,12 @@ theorem nameUsed_nonapply (P : Program) (Γ : Scope) (e : Expr) (h : ∀ f u a, 
 
 /-- `name_used` decides `Program.NameUsed`. -/
 theorem name_used_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hI : PlanInputs rp ra P A) {d : Usize} {dl : Nat} (hd : NatRep d dl)
-    {s : Slice ir.syntax.Ty} {Γ : Scope} (hwf : Scope.WF P Γ) (hdef : Γ.definition = dl)
-    (hs : List.Forall₂ TyRep s.val Γ.binders) (hbl : Γ.binders.length < nodeLimit) {i : Nat}
+    {A : Annotations} (hI : PlanInputs rp ra P A)
+    {members : eval.table.KeyTable} (hidx : KeyTableRep members (onTwo (memberAt rp)))
+    {s : plan.typing.Scope} {Γ : Scope} (hwf : Scope.WF P Γ) (hs : ScopeRep s Γ) (hbl : Γ.binders.length < nodeLimit) {i : Nat}
     {e : Expr} (hE : ExprRep rp.exprs.nodes.val i e) {n : ir.program.Node}
     (hn : rp.exprs.nodes.val[i]? = some n) (hfit : ∀ e' ∈ e.parts, scopeA_FitE e') :
-    Spec' (plan.typing_reasons.name_used rp d s n) (fun r => r = true ↔ P.NameUsed Γ e) := by
-  have hcl := tyDec_tmNeeds.types.cloneTy
+    Classifies (fun inst state => plan.typing_reasons.name_used inst state members rp s n) (P.NameUsed Γ e) := by
   by_cases hA : ∃ f nn args, n = ir.program.Node.Apply f nn args
   · obtain ⟨f, nn, args, rfl⟩ := hA
     have hP := hI.1
@@ -55,14 +52,13 @@ theorem name_used_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
     | @apply _ f' _ args' fl _ ars h' hd' hn' ha =>
       rw [h'] at hn
       cases hn
-      unfold plan.typing_reasons.name_used
       by_cases hlt : f < alloc.vec.Vec.len rp.definitions
-      · simp only [hlt, ↓reduceIte]
-        have hfl : f.val < rp.definitions.val.length := by simpa [UScalar.lt_equiv] using hlt
-        have hag := scopeA_arguments_given hP f hfl (alloc.vec.Vec.deref args) ars
+      · have hfl : f.val < rp.definitions.val.length := by simpa [UScalar.lt_equiv] using hlt
+        have hag := scopeA_arguments_given hP hidx f hfl (alloc.vec.Vec.deref args) ars
           (by simpa [alloc.vec.Vec.deref] using ha)
-        refine Spec'.of_spec (spec_mono hag ?_)
-        intro r hr
+        obtain ⟨r,call,hr⟩ := Lemma.Proofs.spec_imp_exists hag
+        refine ⟨r,SC.DiscoveryWriter.Checks.constant _ ?_,?_⟩
+        · intro M inst state; simp [plan.typing_reasons.name_used,hlt,call]
         rw [hr]
         have hfd : f.val = fl := hd'.1
         have hflP : fl < P.definitions.length := by omega
@@ -78,8 +74,8 @@ theorem name_used_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
           cases hq : (P.definitions[fl]?).bind (·.member a.1) with
           | none => simp [hq] at this
           | some m => simp [hq] at this; exact ⟨m, rfl, this⟩
-      · simp only [hlt, ↓reduceIte]
-        refine Spec'.of_ok ?_
+      · refine ⟨false,SC.DiscoveryWriter.Checks.constant _ ?_,?_⟩
+        · intro M inst state; simp [plan.typing_reasons.name_used,hlt]
         have hfd : f.val = fl := hd'.1
         simp only [Program.NameUsed]
         have : ¬ fl < P.definitions.length := by
@@ -88,11 +84,8 @@ theorem name_used_spec {rp : ir.program.Program} {ra : ir.annotations.Annotation
     | _ => simp_all
   · have h1 : ∀ f nn args, n ≠ ir.program.Node.Apply f nn args := fun f nn args h => hA ⟨f, nn, args, h⟩
     have h2 : ∀ f u a, e ≠ Expr.apply f u a := fun f u a h => hA ((apply_iff hE hn).mpr ⟨f, u, a, h⟩)
-    rw [name_used_nonapply rp d s n h1, nameUsed_nonapply P Γ e h2]
-    refine Spec'.bind (copy_binders_spec hcl s Γ.binders hs) ?_
-    intro v hv
-    have env : scopeA_Env rp ra P A { definition := d, binders := v } Γ :=
-      ⟨hI, hwf, scopeRep_of hd hdef hv, hbl⟩
-    exact Spec'.of_spec (scopeA_name_ok tyDec_leastType env hE hn hfit)
+    simp only [name_used_nonapply _ _ members rp s n h1, nameUsed_nonapply P Γ e h2]
+    have env : scopeA_Env rp ra P A s Γ := ⟨hI,hwf,hs,hbl⟩
+    exact scopeA_name_checked hidx env hE hn hfit
 
 end Lemma.Link

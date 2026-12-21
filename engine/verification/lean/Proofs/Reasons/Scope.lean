@@ -22,18 +22,22 @@ open Classical
 
 theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hin : PlanInputs rp ra P A) (sh : plan.Shared)
-    (hSe : SealedRep sh.facts.sealed.val P A)
+    (hSe : SealedRep sh.facts.sealed.val P A) (indexes : ReportIndexes rp ra P A sh)
     (spot : plan.reports.Spot) (s : Spot) (hspot : SpotRep spot s)
     (out : alloc.vec.Vec plan.reports.Report) (hout0 : out.val.length ≤ Usize.max / 2)
     (hnH : ¬ Spot.Holds P A .scope s) :
-    plan.scope_reasons.scope_failures rp ra sh spot out ⦃ out' =>
+    plan.scope_reasons.scope_failures directReports rp ra sh spot ((),out) ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧ ScOut spot new (QScope P A s) ⦄ := by
   cases spot with
   | Program =>
     cases s <;> simp only [SpotRep] at hspot
     unfold plan.scope_reasons.scope_failures
-    dsimp only
-    exact scope_failures_program P A out hout0 hnH
+    obtain ⟨v,push,correct⟩ := Lemma.Proofs.spec_imp_exists (scope_failures_program P A out hout0 hnH)
+    simp only [scopeReport] at push
+    simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+      push,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+    exact ⟨v,rfl,correct⟩
   | Measure m =>
     cases s <;> simp only [SpotRep] at hspot
     simp [Spot.Holds] at hnH
@@ -41,15 +45,18 @@ theorem scope_failures_spec {rp : ir.program.Program} {ra : ir.annotations.Annot
     cases s <;> simp only [SpotRep] at hspot
     rename_i dl
     unfold plan.scope_reasons.scope_failures
-    dsimp only
-    exact scope_failures_definition P A d dl out hout0 hnH
+    obtain ⟨v,push,correct⟩ := Lemma.Proofs.spec_imp_exists (scope_failures_definition P A d dl out hout0 hnH)
+    simp only [scopeReport] at push
+    simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+      push,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+    exact ⟨v,rfl,correct⟩
   | Member d l =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_member Lemma.Link.tyDec_leastType TypesCloneTy_proof hin sh hSe d l _ _ hspot.1
+    exact scope_failures_member Lemma.Link.tyDec_leastType hin sh hSe indexes d l _ _ hspot.1
       hspot.2 out hout0 hnH
   | Size d m u =>
     cases s <;> simp only [SpotRep] at hspot
-    exact scope_failures_size Lemma.Link.tyDec_leastType TypesCloneTy_proof hin sh hSe d m u _ _ _
+    exact scope_failures_size Lemma.Link.tyDec_leastType hin sh hSe indexes d m u _ _ _
       hspot.1 hspot.2.1 hspot.2.2 out hout0 hnH
 
 
@@ -99,7 +106,7 @@ open Lemma.Ir Classical
 
 /-- `Decide.reasonsScope`. -/
 theorem reasonsScope_proof : Decide.reasonsScope := by
-  intro rp ra sh P A spot s out hin hocc hSe hspot hout0 hhold
+  intro rp ra sh P A spot s out hin hSe indexes hspot hout0 hhold
   have hout0 : out.val.length ≤ Usize.max / 2 := by
     have := nodeLimit_room.1
     have := nodeLimit_large
@@ -107,7 +114,7 @@ theorem reasonsScope_proof : Decide.reasonsScope := by
   obtain ⟨b, hb, hiff⟩ := hhold
   unfold plan.reasons.scope_reasons
   rw [hb]
-  simp only [bind_ok]
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   by_cases hbt : b = true
   · simp only [hbt, ↓reduceIte]
     refine ⟨out, rfl, [], by simp, ?_, ?_, List.Pairwise.nil⟩
@@ -121,7 +128,7 @@ theorem reasonsScope_proof : Decide.reasonsScope := by
   · have hbF : b = false := by simpa using hbt
     have hnH : ¬ Spot.Holds P A .scope s := fun h => hbt (hiff.mpr h)
     simp only [hbF, Bool.false_eq_true, ↓reduceIte]
-    obtain ⟨out', hout', new, hq, hS⟩ := Lemma.Proofs.spec_imp_exists (SC.scope_failures_spec hin sh hSe spot s hspot out hout0 hnH)
+    obtain ⟨_, hout', out', rfl, new, hq, hS⟩ := Lemma.Proofs.spec_imp_exists (SC.scope_failures_spec hin sh hSe indexes spot s hspot out hout0 hnH)
     refine ⟨out', hout', new, hq, SC.scope_final P A spot s hspot new _ hS (fun c => Iff.rfl)⟩
 
 end Lemma.Link

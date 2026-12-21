@@ -7,7 +7,7 @@
 //! walk with a stack, parts in the order of `Expr.parts`, as `Expr.occFuel` lists them.
 
 use crate::eval::context::member_ann_table;
-use crate::eval::storage::{append, reserve, Stop, Storage};
+use crate::eval::storage::{append_for, reserve, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Branch, Definition, Node, Program};
@@ -137,7 +137,7 @@ pub struct Occurrence {
 
 /// The caller visits positions in the annotation. Only operands with
 /// corresponding evidence are children. A body operator has two operands.
-fn child_at(
+pub(super) fn child_at(
     node: &Node,
     annotations: &Annotations,
     o: Occurrence,
@@ -152,21 +152,6 @@ fn child_at(
         });
     }
     None
-}
-
-/// The children in expression order, paired with their evidence.
-pub fn children(program: &Program, annotations: &Annotations, o: Occurrence) -> Vec<Occurrence> {
-    let node = &program.exprs.nodes[o.expr];
-    let count = ann_parts_len(annotations, o.ann);
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < count {
-        if let Some(child) = child_at(node, annotations, o, count, i) {
-            out.push(child);
-        }
-        i += 1;
-    }
-    out
 }
 
 /// `Expr.occ`: every occurrence of an expression and of its parts, in the order of `Expr.occFuel`
@@ -201,7 +186,7 @@ fn push_children<M: RootBuffer>(
             if top < stack.len() {
                 stack[top] = child;
             } else {
-                host.write(stack, child)?;
+                host.write::<true>(stack, child)?;
             }
             top += 1;
         }
@@ -218,7 +203,7 @@ fn walk<M: RootBuffer>(
     host: &mut M,
 ) -> Result<(), Stop> {
     let mut stack = Vec::new();
-    host.write(
+    host.write::<true>(
         &mut stack,
         Occurrence {
             expr,
@@ -241,7 +226,7 @@ fn walk_stack<M: RootBuffer>(
     while top > 0 {
         top -= 1;
         let o = stack[top];
-        host.write(out, o)?;
+        host.write::<false>(out, o)?;
         let node = &program.exprs.nodes[o.expr];
         top = push_children(node, annotations, o, &mut stack, top, host)?;
     }
@@ -255,6 +240,7 @@ pub struct Root {
     pub label: Option<usize>,
     pub expr: usize,
     pub ann: AnnRef,
+    end: usize,
 }
 
 /// The roots that the sizes of the rows of one table of a definition are.
@@ -271,6 +257,7 @@ fn table_roots(
         let name = program.definitions[d].tables[t].rows[r].name;
         out.push(Root {
             label: None,
+            end: 0,
             expr: program.definitions[d].tables[t].rows[r].size,
             ann: size_ann(annotations, d, measure, name),
         });
@@ -315,6 +302,7 @@ fn indexed_roots(
         let label = program.definitions[d].members[i].label;
         out.push(Root {
             label: Some(label),
+            end: 0,
             expr: program.definitions[d].members[i].expr,
             ann: root_annotation(annotations, index, d, label),
         });
@@ -336,8 +324,35 @@ pub fn definition_occurrences(
 ) -> Vec<Occurrence> {
     let index = member_ann_table(annotations);
     match indexed_occurrences(program, annotations, d, &index, Vec::new(), &mut Direct) {
-        Ok(out) => out,
+        Ok(walk) => walk.entries,
         Err(_) => panic!("BUG: direct occurrence writes cannot refuse storage"),
+    }
+}
+
+/// Each root owns the interval between consecutive ends in declaration order.
+pub(super) struct DefinitionWalk {
+    pub entries: Vec<Occurrence>,
+    roots: Vec<Root>,
+}
+
+impl DefinitionWalk {
+    pub(super) fn at(&self, index: usize) -> &[Occurrence] {
+        let start = if index == 0 {
+            0
+        } else {
+            self.roots[index - 1].end
+        };
+        &self.entries[start..self.roots[index].end]
+    }
+
+    pub(super) fn row(&self, definition: &Definition, table: usize, row: usize) -> &[Occurrence] {
+        let mut index = definition.members.len();
+        let mut t = 0;
+        while t < table {
+            index += definition.tables[t].rows.len();
+            t += 1;
+        }
+        self.at(index + row)
     }
 }
 
@@ -348,8 +363,8 @@ fn indexed_occurrences<M: RootBuffer>(
     index: &KeyTable,
     storage: Vec<Root>,
     host: &mut M,
-) -> Result<Vec<Occurrence>, Stop> {
-    let roots = indexed_roots(program, annotations, d, index, storage);
+) -> Result<DefinitionWalk, Stop> {
+    let mut roots = indexed_roots(program, annotations, d, index, storage);
     let mut out = Vec::new();
     let mut i = 0;
     while i < roots.len() {
@@ -361,24 +376,41 @@ fn indexed_occurrences<M: RootBuffer>(
             &mut out,
             host,
         )?;
+        roots[i].end = out.len();
         i += 1;
     }
-    Ok(out)
+    Ok(DefinitionWalk {
+        entries: out,
+        roots,
+    })
 }
 
 /// The walk starts each definition with an empty root vector. A checked host
 /// must grant all member and unit-row slots before the walk writes to it.
 pub(super) trait RootBuffer {
-    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop>;
+    fn write<const STACK: bool>(
+        &mut self,
+        out: &mut Vec<Occurrence>,
+        value: Occurrence,
+    ) -> Result<(), Stop>;
     fn roots(&mut self, definition: &Definition) -> Result<Vec<Root>, Stop>;
+    fn names(&mut self, count: usize) -> Result<KeyTable, Stop>;
 }
 
-pub(super) struct Direct;
+pub(crate) struct Direct;
 
 impl RootBuffer for Direct {
-    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop> {
+    fn write<const STACK: bool>(
+        &mut self,
+        out: &mut Vec<Occurrence>,
+        value: Occurrence,
+    ) -> Result<(), Stop> {
         out.push(value);
         Ok(())
+    }
+
+    fn names(&mut self, count: usize) -> Result<KeyTable, Stop> {
+        Ok(KeyTable::sized(count))
     }
 
     fn roots(&mut self, _: &Definition) -> Result<Vec<Root>, Stop> {
@@ -387,9 +419,17 @@ impl RootBuffer for Direct {
 }
 
 impl<M: Storage> RootBuffer for M {
-    fn write(&mut self, out: &mut Vec<Occurrence>, value: Occurrence) -> Result<(), Stop> {
-        append(self, out, value)?;
+    fn write<const STACK: bool>(
+        &mut self,
+        out: &mut Vec<Occurrence>,
+        value: Occurrence,
+    ) -> Result<(), Stop> {
+        append_for::<Occurrence, M, STACK>(self, out, value)?;
         Ok(())
+    }
+
+    fn names(&mut self, count: usize) -> Result<KeyTable, Stop> {
+        KeyTable::try_empty(count, self)
     }
 
     fn roots(&mut self, definition: &Definition) -> Result<Vec<Root>, Stop> {
@@ -400,33 +440,75 @@ impl<M: Storage> RootBuffer for M {
     }
 }
 
+pub(super) struct CheckedWalk {
+    pub walk: DefinitionWalk,
+    count: usize,
+    pub distinct: bool,
+}
+
+fn count_applications(program: &Program, entries: &[Occurrence]) -> usize {
+    let mut count = 0;
+    let mut i = 0;
+    while i < entries.len() {
+        if applied_definition(program, entries[i].expr).is_some() {
+            count += 1;
+        }
+        i += 1;
+    }
+    count
+}
+
+/// Names are local to one definition. The table has room for every application,
+/// including repeated occurrences of the same expression.
+fn distinct_names(program: &Program, entries: &[Occurrence], mut names: KeyTable) -> bool {
+    let mut i = 0;
+    while i < entries.len() {
+        if let Node::Apply(_, name, _) = &program.exprs.nodes[entries[i].expr] {
+            if !names.insert((*name, 0, 0), i) {
+                return false;
+            }
+        }
+        i += 1;
+    }
+    true
+}
+
+fn check_names<M: RootBuffer>(
+    program: &Program,
+    entries: &[Occurrence],
+    host: &mut M,
+) -> Result<(usize, bool), Stop> {
+    let count = count_applications(program, entries);
+    if count < 2 {
+        return Ok((count, true));
+    }
+    let names = host.names(count)?;
+    Ok((count, distinct_names(program, entries, names)))
+}
+
 pub(super) fn collect<M: RootBuffer>(
     program: &Program,
     annotations: &Annotations,
     index: &KeyTable,
-    mut occs: Vec<Vec<Occurrence>>,
+    mut occs: Vec<CheckedWalk>,
     host: &mut M,
-) -> Result<Vec<Vec<Occurrence>>, Stop> {
+) -> Result<Vec<CheckedWalk>, Stop> {
     let mut d = 0;
     while d < program.definitions.len() {
         let storage = host.roots(&program.definitions[d])?;
-        occs.push(indexed_occurrences(
-            program,
-            annotations,
-            d,
-            index,
-            storage,
-            host,
-        )?);
+        let walk = indexed_occurrences(program, annotations, d, index, storage, host)?;
+        let (count, distinct) = check_names(program, &walk.entries, host)?;
+        occs.push(CheckedWalk {
+            walk,
+            count,
+            distinct,
+        });
         d += 1;
     }
     Ok(occs)
 }
 
-pub(super) fn all_occurrences(
-    program: &Program,
-    annotations: &Annotations,
-) -> Vec<Vec<Occurrence>> {
+pub(super) fn all_occurrences(program: &Program, annotations: &Annotations) -> Vec<CheckedWalk> {
     let index = member_ann_table(annotations);
     match collect(program, annotations, &index, Vec::new(), &mut Direct) {
         Ok(occs) => occs,
@@ -462,18 +544,11 @@ pub fn applications(program: &Program, annotations: &Annotations) -> Vec<Applica
 }
 
 /// Count only the application entries needed by the shared facts.
-pub(super) fn application_count(program: &Program, occs: &[Vec<Occurrence>]) -> usize {
+pub(super) fn application_count(program: &Program, occs: &[CheckedWalk]) -> usize {
     let mut count = 0;
     let mut d = 0;
     while d < program.definitions.len() {
-        let occ = &occs[d];
-        let mut i = 0;
-        while i < occ.len() {
-            if applied_definition(program, occ[i].expr).is_some() {
-                count += 1;
-            }
-            i += 1;
-        }
+        count += occs[d].count;
         d += 1;
     }
     count
@@ -481,12 +556,12 @@ pub(super) fn application_count(program: &Program, occs: &[Vec<Occurrence>]) -> 
 
 pub(super) fn applications_of(
     program: &Program,
-    occs: &[Vec<Occurrence>],
+    occs: &[CheckedWalk],
     mut out: Vec<Application>,
 ) -> Vec<Application> {
     let mut d = 0;
     while d < program.definitions.len() {
-        let occ = &occs[d];
+        let occ = &occs[d].walk.entries;
         let mut i = 0;
         while i < occ.len() {
             if let Some(f) = applied_definition(program, occ[i].expr) {

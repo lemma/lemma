@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.TypeRows
 public import Proofs.Plan.TypingMachineBase
 public import Proofs.Plan.OccRep
 public import Proofs.Plan.TypingRustNeeds
@@ -92,12 +93,12 @@ def tmMu : List plan.typing.Frame → Nat
 
 /-! ## The tables of the typer -/
 
-/-- The memo of the typer is right: a row for every node, and an entry of a row is the least type
+/-- The memo of the typer is right: a distinct row for each cached node, and an entry of a row is the least type
 or no type of the expression of the node, in the scopes that the id of the entry stands for. -/
 def TMMemoOk (rp : ir.program.Program) (P : Program) (D : Nat) (self : plan.typing.Typer) :
     Prop :=
-  self.memo.val.length = rp.exprs.nodes.val.length ∧
-  ∀ (x : Nat) (row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)), self.memo.val[x]? = some row →
+  TypeRows self.memo.index rp.exprs.nodes.val.length self.memo.rows.val.length ∧
+  ∀ (x : Nat) (row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)), memoAt self.memo x = some row →
     ∀ (s : Usize) (r : Option ir.syntax.Ty), (s, r) ∈ row.val →
       s.val ≤ self.scopes.val.length ∧ (∀ t, r = some t → ∃ T, TyRep t T) ∧
       ∀ e, ExprRep rp.exprs.nodes.val x e → ∀ bs, ScopeIdRep self.scopes.val s.val bs →

@@ -1,4 +1,5 @@
 module
+public import Proofs.CommonRust
 public import Specification.Ir.Address
 public import Specification.Link.Functions
 
@@ -37,6 +38,39 @@ theorem grownSlots_le (s : Nat) : grownSlots s ≤ 2 * s := by
 theorem grownSlots_of_le {s : Nat} (h : s ≤ Usize.max / 2) : grownSlots s = 2 * s := by
   unfold grownSlots
   simp [h]
+
+open Aeneas.Std.Result Aeneas.Std.WP Lemma.Proofs in
+theorem grown_count_spec (n : Usize) :
+    eval.storage.grown_count n ⦃ size => size.val = grownSlots n.val ⦄ := by
+  unfold eval.storage.grown_count
+  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
+  rw [hhalf, bind_ok]
+  have hhv' : half.val = Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
+  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
+      (if n ≤ half then n * 2#usize
+        else ok core.num.Usize.MAX) = ok size ∧ size.val = grownSlots n.val := by
+    split
+    · rename_i hle
+      have hle' : n.val ≤ Usize.max / 2 := by
+        have : n.val ≤ half.val := hle
+        omega
+      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := n)
+        (y := 2#usize) (by scalar_tac))
+      refine ⟨z, hz, ?_⟩
+      rw [grownSlots_of_le hle']
+      simp at hv
+      omega
+    · rename_i hle
+      have hle' : ¬ n.val ≤ Usize.max / 2 := by
+        intro h
+        apply hle
+        show n.val ≤ half.val
+        omega
+      refine ⟨_, rfl, ?_⟩
+      unfold grownSlots
+      simp [hle', core.num.Usize.MAX]
+  rw [hsize, spec_ok]
+  exact hsv
 
 /-- After an add the slots are at most those before or four times the entries. -/
 theorem SlotsAdd.le_max {n s s' : Nat} (h : SlotsAdd n s s') : s' ≤ max s (4 * (n + 1)) := by

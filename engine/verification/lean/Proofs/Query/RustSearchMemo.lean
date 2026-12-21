@@ -12,7 +12,7 @@ its run hold entries pushed before it (`SlotsOrd`). `grow` puts the entries back
 it keeps the order too.
 
 * `SlotsOrd`, `MemoOrd`: the slots before the slot of an entry on its run hold earlier entries.
-* `slotsOrd_insert`, `grow_loop_ord_spec`, `grow_ord_spec`, `push_ord_spec`: `push` keeps it.
+* `slotsOrd_insert`, `reindex_loop_ord_spec`, `grow_ord_spec`, `push_ord_spec`: `push` keeps it.
 * `new_ord_spec`: a new memo has it.
 * `pop_loop_spec`, `pop_spec`: `pop` gives the last entry and the memo of the entries before it,
   with the order kept. -/
@@ -131,20 +131,20 @@ theorem slotsOrd_insert (es : List eval.outcome.Entry) (slots : List Usize) (i :
 theorem new_ord_spec : eval.outcome.Memo.new ⦃ m => m.entries.val = [] ∧ MemoOrd m ⦄ :=
   spec_mono new_spec fun m ⟨he, hx⟩ => ⟨he, hx, by rw [he]; exact slotsOrd_zero _ _⟩
 
-theorem grow_loop_ord_spec (es : alloc.vec.Vec eval.outcome.Entry) (slots : alloc.vec.Vec Usize)
+theorem reindex_loop_ord_spec (es : alloc.vec.Vec eval.outcome.Entry) (old slots : alloc.vec.Vec Usize)
     (i : Usize) (hi : i.val ≤ es.val.length) (hlen : es.val.length < slots.val.length)
     (hs : SlotsOf es.val slots.val i.val) (ho : SlotsOrd es.val slots.val i.val) :
-    eval.outcome.Memo.grow_loop es slots i ⦃ s =>
-      s.val.length = slots.val.length ∧ SlotsOf es.val s.val es.val.length ∧
-        SlotsOrd es.val s.val es.val.length ⦄ := by
-  unfold eval.outcome.Memo.grow_loop
+    eval.outcome.Memo.reindex_loop ⟨es,old⟩ slots i ⦃ s =>
+      s.1 = es ∧ s.2.val.length = slots.val.length ∧ SlotsOf es.val s.2.val es.val.length ∧
+        SlotsOrd es.val s.2.val es.val.length ⦄ := by
+  unfold eval.outcome.Memo.reindex_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => es.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ es.val.length ∧ q.1.val.length = slots.val.length ∧
       SlotsOf es.val q.1.val q.2.val ∧ SlotsOrd es.val q.1.val q.2.val)
   · rintro ⟨sl, i⟩ ⟨hi, hl, hs, ho⟩
     dsimp only at hi hl hs ho ⊢
-    unfold eval.outcome.Memo.grow_loop.body
+    unfold eval.outcome.Memo.reindex_loop.body
     by_cases hlt : i < alloc.vec.Vec.len es
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < es.val.length := by scalar_tac
@@ -176,7 +176,7 @@ theorem grow_loop_ord_spec (es : alloc.vec.Vec eval.outcome.Entry) (slots : allo
         exact slotsOrd_insert es.val sl.val i.val hs ho he hH hkp i3 hi3v'
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = es.val.length := by scalar_tac
-      exact ⟨hl, this ▸ hs, this ▸ ho⟩
+      exact ⟨trivial, hl, this ▸ hs, this ▸ ho⟩
   · exact ⟨hi, rfl, hs, ho⟩
 
 /-- `Memo::grow` keeps the entries and their order. -/
@@ -186,31 +186,25 @@ theorem grow_ord_spec (m : eval.outcome.Memo) (hx : MemoOrd m)
       m.entries.val.length + 1 < m1.slots.val.length ∧ MemoOrd m1 ⦄ := by
   have hn := hx.1.1
   unfold eval.outcome.Memo.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len m.slots ≤ half then alloc.vec.Vec.len m.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ m.entries.val.length + 1 < size.val := by
-    split
-    · rename_i hle
-      have hle' : m.slots.val.length ≤ Usize.max / 2 := by
-        have : half.val ≤ Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-        scalar_tac
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len m.slots)
-        (y := 2#usize) (by scalar_tac))
-      exact ⟨z, hz, by simp at hv; omega⟩
-    · exact ⟨_, rfl, by simp [core.num.Usize.MAX]; omega⟩
+  dsimp only
+  obtain ⟨size,hsize,hsv⟩ := spec_imp_exists (Lemma.Bytes.grown_count_spec m.slots.len)
   rw [hsize, bind_ok]
+  rw [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at hsv
+  have hgr : m.entries.val.length + 1 < size.val := by
+    rw [hsv]
+    unfold Lemma.Bytes.grownSlots
+    split <;> omega
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
     (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
   rw [hsl, bind_ok]
+  unfold eval.outcome.Memo.reindex
   have hs0 : SlotsOf m.entries.val sl.val (0#usize : Usize).val := by
     rw [hslv]; exact slotsOf_replicate _ _
-  obtain ⟨s, hs, hsl', hsf, hso⟩ := spec_imp_exists (grow_loop_ord_spec m.entries sl 0#usize
+  obtain ⟨⟨_,s⟩, hs, rfl, hsl', hsf, hso⟩ := spec_imp_exists (reindex_loop_ord_spec m.entries m.slots sl 0#usize
     (by simp) (by rw [hslv]; simp; omega) hs0 (slotsOrd_zero _ _))
-  rw [hs, bind_ok, spec_ok]
+  simp only [hs, bind_ok, uncurry, spec_ok]
   have hsl2 : m.entries.val.length + 1 < s.val.length := by rw [hsl', hslv]; simp; omega
-  exact ⟨rfl, hsl2, (memoIndexAgrees_iff _).mpr ⟨by dsimp only; omega, hsf⟩, hso⟩
+  exact ⟨trivial, hsl2, (memoIndexAgrees_iff _).mpr ⟨by dsimp only; omega, hsf⟩, hso⟩
 
 /-- `Memo::push` adds the entry of a place that no entry has, after the entries, in order. -/
 theorem push_ord_spec (m : eval.outcome.Memo) (entry : eval.outcome.Entry) (hx : MemoOrd m)
@@ -253,6 +247,7 @@ theorem push_ord_spec (m : eval.outcome.Memo) (entry : eval.outcome.Entry) (hx :
       simp at hi1v hi3v
       omega
   rw [hm1, bind_ok]
+  unfold eval.outcome.Memo.insert_new
   obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec m1.entries entry
     (by rw [hm1e]; omega))
   rw [hv, bind_ok]

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.PremisesDeclared
+public import Proofs.Plan.TypingRustMeasures
 
 /-! `member_ok`: `Program.MemberOk`. -/
 
@@ -8,41 +9,6 @@ public import Proofs.Plan.PremisesDeclared
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Ir Lemma.Proofs
 
 namespace Lemma.Link
-
-/-- The typer of a scope with no binder: the scope `0`. -/
-theorem PremScopeOfNil (typer : plan.typing.Typer) :
-    plan.typing.Typer.scope_of typer (alloc.vec.Vec.deref (alloc.vec.Vec.new ir.syntax.Ty)) ⦃ r =>
-      r = (0#usize, typer) ⦄ := by
-  unfold plan.typing.Typer.scope_of plan.typing.Typer.scope_of_loop
-    plan.typing.Typer.scope_of_loop.body
-  have hl : Slice.len (alloc.vec.Vec.deref (alloc.vec.Vec.new ir.syntax.Ty)) = 0#usize := rfl
-  rw [hl]
-  apply loop.spec_decr_nat
-    (measure := fun (q : plan.typing.Typer × Usize × Usize) => q.2.2.val)
-    (inv := fun q => q.2.2.val = 0 ∧ q.2.1 = 0#usize ∧ q.1 = typer)
-  · rintro ⟨t, id, i⟩ ⟨h1, h2, h3⟩
-    simp only at h1 h2 h3 ⊢
-    have : ¬ i > 0#usize := by
-      intro h
-      have : (0 : Nat) < i.val := h
-      omega
-    simp [this, spec_ok, h2, h3]
-  · exact ⟨rfl, rfl, rfl⟩
-
-theorem PremTypedAsNil (rp : ir.program.Program) (d expr : Usize) (ty : ir.syntax.Ty) :
-    plan.typing.typed_as rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ expr ty =
-      (do
-        let typer ← plan.typing.Typer.new rp d
-        let (b, _) ← plan.typing.Typer.typed_as typer rp 0#usize expr ty
-        ok b) := by
-  have hs : ∀ typer : plan.typing.Typer, plan.typing.Typer.scope_of typer
-      (alloc.vec.Vec.deref (alloc.vec.Vec.new ir.syntax.Ty)) = ok (0#usize, typer) := by
-    intro typer
-    obtain ⟨r, hr, hr2⟩ := Lemma.Proofs.spec_imp_exists (PremScopeOfNil typer)
-    rw [hr, hr2]
-  unfold plan.typing.typed_as
-  simp only [hs, Std.bind_ok]
-  rfl
 
 theorem PremDecBind {R : Result Bool} {p : Prop} {K : Bool → Result Bool} {r : Prop}
     (hR : Decides R p) (hK : ∀ b, (b = true ↔ p) → Decides (K b) r) :
@@ -87,10 +53,11 @@ theorem PremFindMember_lean {nodes : List ir.program.Node} {rd : ir.program.Defi
 theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     (hOcc : Produce.occurrences) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (source : MemberSource rp index)
     {F : plan.premises.Facts} (hF : PremFactsOk rp ra P A F) (d mi : Usize) (dl : Nat)
     (D : Definition) (m : MemberDecl) (hfit : ∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
     (hm : D.members[mi.val]? = some m) :
-    plan.premises.member_ok_with rp ra F d mi ⦃ r => r = true ↔ P.MemberOk A dl m ⦄ := by
+    plan.premises.member_ok_with index rp ra F d mi ⦃ r => r = true ↔ P.MemberOk A dl m ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hP hd hD
   obtain ⟨rm, hrm, hmr⟩ := PremMember_of_rep hdr hm
@@ -105,9 +72,9 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     rw [hx, hx2]
     exact congrArg ok (PremIndex_of_getElem? hrm).2
   simp only [hidx, Std.bind_ok]
-  have hTy : Decides (plan.typing.typed_as rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty)
+  have hTy : Decides (plan.typing.typed_with index rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty)
       (Typed P ⟨dl, []⟩ m.expr m.ty) :=
-    hTyped rp ra P A ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty ⟨dl, []⟩ m.expr m.ty hI
+    hTyped rp ra P A index source ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty ⟨dl, []⟩ m.expr m.ty hI
       (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hmr.2.2.2 hmr.2.1
       hfit (by have := nodeLimit_large; simp; omega)
   have hGP := PremGivenPlacement_spec hOcc hI d mi dl D m hd hD hm
@@ -115,16 +82,16 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
   have hFM := PremFindMember_lean hdr rm.about m.about hmr.2.2.1.1
   have hlbl : rm.label.val = m.label := hmr.1.1
   have habt : rm.about.val = m.about := hmr.2.2.1.1
-  have hFind : Decides (do let o ← plan.measures.find_member d1 rm.about; ok (core.option.Option.is_some o))
+  have hFind : Decides (do let o ← plan.measures.declaration index rp d rm.about; ok (core.option.Option.is_some o))
       ((D.member m.about).isSome = true) := by
     obtain ⟨o, ho, ho2⟩ := Lemma.Proofs.spec_imp_exists (PremFindMember_spec d1 rm.about)
     refine ⟨o.isSome, ?_, ?_⟩
-    · rw [ho]; simp [core.option.Option.is_some]
+    · rw [typ_declaration source hrd, ho]; simp [core.option.Option.is_some]
     · rw [ho2, ← hFM]
   apply PremSpec_of_decides
   refine PremDecBind (PremDecides_of_spec (PremDeclared_spec hTyWf hI d dl rm.ty rm.expr m.ty m.expr
     hd hmr.2.1 hmr.2.2.2)) (fun ok1 h1 => ?_)
-  refine PremDecBind (PremDecIf' h1 (by rw [← PremTypedAsNil]; exact hTy)) (fun ok2 h2 => ?_)
+  refine PremDecBind (PremDecIf' h1 hTy) (fun ok2 h2 => ?_)
   refine PremDecBind (PremDecIf h2 (PremDecides_of_spec hGP)) (fun ok3 h3 => ?_)
   refine PremDecBind (PremDecIf h3 (PremDecides_of_spec hIG)) (fun ok4 h4 => ?_)
   refine PremDecBind (PremDecIf h4 hFind) (fun ok5 h5 => ?_)
@@ -187,7 +154,7 @@ theorem memberOk_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences 
     Produce.applications → Decide.memberOk := by
   intro hTyped hTyWf hOcc hApps rp ra P A d mi dl D m hI hd hD hm hfit
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean hApps hI
-  have hspec := PremMemberOkWith_spec hTyWf hTyped hOcc hI
+  have hspec := PremMemberOkWith_spec hTyWf hTyped hOcc hI (index := none) (by intro t h; cases h)
     (F := F) ⟨hF1, hF2, hF3, hF4, hF5⟩ d mi dl D m hfit hd hD hm
   apply PremDecides_of_spec
   unfold plan.premises.member_ok

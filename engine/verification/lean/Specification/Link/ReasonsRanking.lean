@@ -30,9 +30,12 @@ expressions. The caller bounds the reports found so far (a quarter of the indice
 def Decide.reasonsRanking : Prop :=
   ∀ (d : PlanData) (P : Program) (A : Annotations), PlanRep d P A →
     P.Fits → Annotations.Fits P A → DataRoom d.program d.annotations →
+    ∀ (sh : plan.Shared), ReportIndexes d.program d.annotations P A sh →
     ∀ (spot : plan.reports.Spot) (s : Spot) (out : alloc.vec.Vec plan.reports.Report),
       SpotRep spot s → Spot.InProgram P s → out.val.length ≤ Usize.max / 2 →
-      ∃ out', plan.reasons.ranking_reasons d.program d.annotations spot out = .ok out' ∧
+      ∃ out', plan.reasons.ranking_reasons
+        plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer d.program d.annotations sh spot out () =
+          .ok (.Ok out',()) ∧
         ∃ new : List plan.reports.Report, out'.val = out.val ++ new ∧
           (∀ r ∈ new, ∃ x ∈ Reports P A, x.spot = s ∧ x.kind = .ranking ∧ ReportRep r x) ∧
           (∀ x ∈ Reports P A, x.spot = s → x.kind = .ranking → ∃ r ∈ new, ReportRep r x) ∧

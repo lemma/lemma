@@ -9,56 +9,88 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.Meas
 
-/-- The end of a step of the loop: the sum of the entries of the measure, pushed when not zero. -/
-def axpy_tail (d : Slice (Usize × plan.measures.Wide)) (k : plan.measures.Wide)
-    (e : Slice (Usize × plan.measures.Wide)) (out : alloc.vec.Vec (Usize × plan.measures.Wide))
-    (i j : Usize) (from_d from_e : Bool) (measure : Usize) :
-    Result (ControlFlow ((alloc.vec.Vec (Usize × plan.measures.Wide)) × Usize × Usize)
-      (alloc.vec.Vec (Usize × plan.measures.Wide))) := do
-  let n ← math.naturals.zero
-  let (i4, sum) ← axpy_stage1 d i from_d n
-  let (j1, sum1) ← axpy_stage2 e k j from_e sum
-  let b ← plan.measures.wide_is_zero sum1
-  if b
-  then ok (cont (out, i4, j1))
-  else
-    let out1 ← alloc.vec.Vec.push out (measure, sum1)
-    ok (cont (out1, i4, j1))
+open SC.DiscoveryWriter Lemma.Ir
 
-theorem axpy_tail_spec (d e : Slice (Usize × plan.measures.Wide))
-    (k : plan.measures.Wide) (out : alloc.vec.Vec (Usize × plan.measures.Wide)) (i j : Usize)
+abbrev MergeState := Terms × Usize × Usize
+
+/-- The arithmetic may cancel this measure. Only a surviving term
+requires a write and, when there is no spare slot, a reservation. -/
+def emitTerm (out : Terms) (mk : Usize) (i j : Usize) (sum : plan.measures.Wide) :
+    ReadCall MergeState := fun inst s => do
+  let zero ← plan.measures.wide_is_zero sum
+  if zero then ok (.Ok (out,i,j),s)
+  else
+    let (row,next) ← inst.MeasureBufferInst.term s out (mk,sum)
+    match row with
+    | .Ok v => ok (.Ok (v,i,j),next)
+    | .Err reason => ok (.Err reason,next)
+
+def finishTerm (out : Terms) (mk : Usize) (e : Slice Term) (k : plan.measures.Wide)
+    (i j : Usize) (fe : Bool) (value : plan.measures.Wide) : ReadCall MergeState :=
+  fun inst s => do
+    let (result,next) ← axpy_stage2 e k j fe value inst s
+    match result with
+    | .Ok (pos,sum) => emitTerm out mk i pos sum inst next
+    | .Err reason => ok (.Err reason,next)
+
+def axpy_tail (d : Slice Term) (k : plan.measures.Wide) (e : Slice Term)
+    (out : Terms) (i j : Usize) (fd fe : Bool) (mk : Usize) : ReadCall MergeState :=
+  fun inst s => do
+    let n ← math.naturals.zero
+    let (result,next) ← axpy_stage1 d i fd n inst s
+    match result with
+    | .Ok (pos,value) => finishTerm out mk e k pos j fe value inst next
+    | .Err reason => ok (.Err reason,next)
+
+theorem axpy_tail_spec (d e : Slice Term) (k : plan.measures.Wide) (out : Terms) (i j : Usize)
     (fd fe : Bool) (mk : Usize) (Bd Be K : Nat) (hk : Natural.Wf k.magnitude)
     (hK : (wint k).natAbs ≤ K) (hsd : Small Bd) (hsk : Small K) (hse : Small Be)
     (hs : Small (Bd + K * Be)) (hfd : fd = true → i.val < d.val.length)
     (hfe : fe = true → j.val < e.val.length)
     (hd : ∀ p ∈ d.val, Natural.Wf p.2.magnitude ∧ (wint p.2).natAbs ≤ Bd)
     (he : ∀ p ∈ e.val, Natural.Wf p.2.magnitude ∧ (wint p.2).natAbs ≤ Be)
-    (hout : out.val.length < Usize.max) :
-    axpy_tail d k e out i j fd fe mk ⦃ r => ∃ (out' : alloc.vec.Vec (Usize × plan.measures.Wide))
-      (s : plan.measures.Wide) (i' j' : Usize), r = cont (out', i', j') ∧
+    (n : Nat) (hout : out.val.length < Usize.max) (small : out.val.length < n) :
+    ∃ (out' : Terms) (s : plan.measures.Wide) (i' j' : Usize),
+      MergeCall n (axpy_tail d k e out i j fd fe mk) (out',i',j') ∧
       i'.val = i.val + (if fd then 1 else 0) ∧ j'.val = j.val + (if fe then 1 else 0) ∧
       Natural.Wf s.magnitude ∧
       wint s = (if fd then wd d.val i.val else 0) + wint k * (if fe then wd e.val j.val else 0) ∧
       (wint s).natAbs ≤ Bd + K * Be ∧
-      ((wint s = 0 ∧ out'.val = out.val) ∨ (wint s ≠ 0 ∧ out'.val = out.val ++ [(mk, s)])) ⦄ := by
-  unfold axpy_tail
-  step as ⟨n, hn, hnv⟩
-  step with axpy_stage1_spec d i fd n hn hnv Bd hsd hfd hd as ⟨i4, sum, h1, h2, h3, h4⟩
-  step with axpy_stage2_spec e k j fe sum hk K Be Bd hK hsk hse hs h2 h4 hfe he
-    as ⟨j1, sum1, g1, g2, g3, g4⟩
-  step with wide_is_zero_proof sum1 g2 as ⟨b, hb⟩
+      ((wint s = 0 ∧ out'.val = out.val) ∨ (wint s ≠ 0 ∧ out'.val = out.val ++ [(mk, s)])) := by
+  obtain ⟨z,zero,hn,hnv⟩ := spec_imp_exists zero_spec
+  obtain ⟨i4,sum,first,h1,h2,h3,h4⟩ := axpy_stage1_spec d i fd z hn hnv Bd hsd hfd hd
+  obtain ⟨j1,sum1,second,g1,g2,g3,g4⟩ :=
+    axpy_stage2_spec e k j fe sum hk K Be Bd hK hsk hse hs h2 h4 hfe he
+  obtain ⟨b,test,hb⟩ := spec_imp_exists (wide_is_zero_proof sum1 g2)
   have hw : wint sum1 = (if fd then wd d.val i.val else 0) + wint k * (if fe then wd e.val j.val else 0) := by
     rw [g3, h3]
     by_cases hfe' : fe = true <;> simp [hfe']
-  by_cases hbz : b = true
-  · simp only [hbz, ite_true, spec_ok]
-    exact ⟨out, sum1, i4, j1, rfl, h1, g1, g2, hw, g4, Or.inl ⟨hb.mp hbz, rfl⟩⟩
-  · have hbf : b = false := by simpa using hbz
-    subst hbf
-    simp only [Bool.false_eq_true, ite_false]
-    have hnz : wint sum1 ≠ 0 := fun h => hbz (hb.mpr h)
-    step as ⟨out1, hout1⟩
-    exact ⟨out1, sum1, i4, j1, rfl, h1, g1, g2, hw, g4, Or.inr ⟨hnz, hout1⟩⟩
+  obtain ⟨row,emit,result⟩ : ∃ row : Terms, MergeCall n (emitTerm out mk i4 j1 sum1) (row,i4,j1) ∧
+      ((wint sum1 = 0 ∧ row.val = out.val) ∨ (wint sum1 ≠ 0 ∧ row.val = out.val ++ [(mk,sum1)])) := by
+    cases b with
+    | true =>
+      refine ⟨out,merge_checked (Checks.constant _ ?_),.inl ⟨hb.mp rfl,rfl⟩⟩
+      intros
+      simp [emitTerm,test]
+    | false =>
+      obtain ⟨row,term,contents⟩ := term_checked out (mk,sum1) hout small
+      refine ⟨row,term.thenCall (merge_checked (Checks.pure _)) ?_ ?_,
+        .inr ⟨fun h => Bool.false_ne_true (hb.mpr h),contents⟩⟩
+      · intro M inst state next call
+        simp [emitTerm,test,call,uncurry]
+      · intro M inst state reason next call
+        simp [emitTerm,test,call,uncurry]
+  have finish : MergeCall n (finishTerm out mk e k i4 j fe sum) (row,i4,j1) := by
+    apply (merge_checked second).thenCall emit
+    · intro M inst state next call
+      simp [finishTerm,call,uncurry]
+    · intro M inst state reason next call
+      simp [finishTerm,call,uncurry]
+  refine ⟨row,sum1,i4,j1,(merge_checked first).thenCall finish ?_ ?_,h1,g1,g2,hw,g4,result⟩
+  · intro M inst state next call
+    simp [axpy_tail,zero,call,uncurry]
+  · intro M inst state reason next call
+    simp [axpy_tail,zero,call,uncurry]
 
 /-- Whether the entry of `d` at the position has the first measure. -/
 def axpy_pick_d (d e : Slice (Usize × plan.measures.Wide)) (i j : Usize) : Result Bool :=

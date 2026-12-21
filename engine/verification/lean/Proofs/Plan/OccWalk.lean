@@ -84,7 +84,7 @@ theorem push_kids_spec (kids stack0 : alloc.vec.Vec plan.occurrences.Occurrence)
         have hst : top.val = stack.val.length := by omega
         simp only [hlt, ite_false]
         have hcap2 : stack.val.length < Usize.max := by omega
-        obtain ⟨stack1,wr,hst1⟩ := direct_write stack kids.val[i1.val] hcap2
+        obtain ⟨stack1,wr,hst1⟩ := direct_write true stack kids.val[i1.val] hcap2
         simp only [wr,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨t1, ht1⟩
         refine ⟨by omega, by omega, ?_, ?_, ?_, by omega⟩
@@ -284,7 +284,7 @@ theorem occ_loop_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations
         omega
       have hOl : out.val.length = O.length := hO.length_eq
       have hol : out.val.length < Usize.max := by omega
-      obtain ⟨out1,write,hout1⟩ := direct_write out stack.val[top1.val] hol
+      obtain ⟨out1,write,hout1⟩ := direct_write false out stack.val[top1.val] hol
       simp only [write,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨node,count,kv,get,cnt,_,hkrel,limit,view⟩ := children_view (rp := rp) hwa
         stack.val[top1.val] e' a' hE hX hpl

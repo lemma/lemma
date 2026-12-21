@@ -9,6 +9,7 @@
 use crate::eval::heap::{
     empty_slot, mix, mix_ids, mix_number, mix_option, mix_words, number_draft,
 };
+use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 use crate::ir::syntax::{
     same_direction, same_elem, same_ids, same_op, same_ty, Direction, Elem, Op, Ty,
 };
@@ -302,15 +303,11 @@ impl Exprs {
         found
     }
 
-    /// The index with twice the slots (or all that a `usize` counts), every node in it again.
     fn grow(&mut self) {
-        let n = self.slots.len();
-        let size = if n <= usize::MAX / 2 {
-            n * 2
-        } else {
-            usize::MAX
-        };
-        let mut slots = vec![0; size];
+        self.reindex(vec![0; grown_count(self.slots.len())]);
+    }
+
+    fn reindex(&mut self, mut slots: Vec<usize>) {
         let mut i = 0;
         while i < self.nodes.len() {
             let k = empty_slot(&slots, hash_node(&self.nodes[i]));
@@ -329,14 +326,38 @@ impl Exprs {
                 if self.nodes.len() + 1 > self.slots.len() / 2 {
                     self.grow();
                 }
-                let h = hash_node(&node);
-                self.nodes.push(node);
-                let id = self.nodes.len() - 1;
-                let k = empty_slot(&self.slots, h);
-                self.slots[k] = id + 1;
-                id
+                self.insert_new(node)
             }
         }
+    }
+
+    fn insert_new(&mut self, node: Node) -> usize {
+        let h = hash_node(&node);
+        self.nodes.push(node);
+        let id = self.nodes.len() - 1;
+        let k = empty_slot(&self.slots, h);
+        self.slots[k] = id + 1;
+        id
+    }
+
+    /// Check both buffers before publishing a new id. Hits require no storage.
+    pub(crate) fn try_intern<M: Storage>(
+        &mut self,
+        node: Node,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        if let Some(id) = self.find(&node) {
+            return Ok(id);
+        }
+        let index = self.nodes.len();
+        reserve_index(host, &mut self.nodes, index)?;
+        if index + 1 > self.slots.len() / 2 {
+            let count = grown_count(self.slots.len());
+            let mut slots = Vec::new();
+            reserve(host, &mut slots, count)?;
+            self.reindex(clear_slots(slots, count));
+        }
+        Ok(self.insert_new(node))
     }
 }
 

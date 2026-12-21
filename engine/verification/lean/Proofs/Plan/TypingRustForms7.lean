@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustForms6
+public import Proofs.Plan.BinderLayout
 
 /-! `append` of `Typer::combine`: `join_elems` and `append_type`. -/
 
@@ -15,16 +16,50 @@ open Classical
 noncomputable def unionRes (x y : Finset Nat) : Option Elem :=
   if (x ∪ y).Nonempty then some (.inst (x ∪ y)) else none
 
+theorem instance_count {v : alloc.vec.Vec Usize} {ds : Finset Nat} (h : SetRep v ds) :
+    v.val.length ≤ nodeLimit := by
+  have within : ds ⊆ Finset.range nodeLimit := by
+    intro x hx
+    rw [h.2.2] at hx
+    exact Finset.mem_range.mpr (h.2.1 x (List.mem_toFinset.mp hx))
+  rw [BinderStorage.ids_length h]
+  simpa using Finset.card_le_card within
+
+theorem join_capacity {a b : alloc.vec.Vec Usize} {A B : Finset Nat}
+    (ha : SetRep a A) (hb : SetRep b B) :
+    a.val.length + b.val.length ≤ Usize.max ∧
+    (A ∪ B).card ≤ a.val.length + b.val.length := by
+  constructor
+  · have := instance_count ha
+    have := instance_count hb
+    have := nodeLimit_room.1
+    omega
+  · rw [BinderStorage.ids_length ha,BinderStorage.ids_length hb]
+    exact Finset.card_union_le A B
+
+theorem merged_capacity {a b out : alloc.vec.Vec Usize} {A B : Finset Nat}
+    (ha : SetRep a A) (hb : SetRep b B) (h : SetRep out (A ∪ B)) :
+    out.val.length ≤ a.val.length + b.val.length := by
+  rw [BinderStorage.ids_length h]
+  exact (join_capacity ha hb).2
+
+open plan.occurrences.Direct.Insts
+
+abbrev directJoined := plan.typing.forms.Typer.joined_instances
+  (Lemma_irPlanPremisesTableBuffer Usize)
+
 theorem typ_union_step (N : TypesNeeds) {x y : alloc.vec.Vec Usize} {sx sy : Finset Nat}
     (hx : SetRep x sx) (hy : SetRep y sy) :
-    ∃ o, (do
-        let u ← plan.types.union_sets (alloc.vec.Vec.deref x) (alloc.vec.Vec.deref y)
-        let b ← alloc.vec.Vec.is_empty u
-        if b = true then ok none else ok (some (ir.syntax.Elem.Inst u))) = .ok o ∧
+    ∃ o, directJoined x.deref y.deref () = ok (.Ok o,()) ∧
       OptRep ElemRep o (unionRes sx sy) := by
   obtain ⟨u, hu, hur⟩ := N.unionSets x y sx sy hx hy
-  rw [hu]
-  simp only [bind_tc_ok, alloc.vec.Vec.is_empty]
+  have room := (join_capacity hx hy).1
+  obtain ⟨n,add,-⟩ := spec_imp_exists (Usize.add_spec (x := x.deref.len) (y := y.deref.len)
+    (by simpa using room))
+  unfold plan.types.union_sets at hu
+  unfold directJoined plan.typing.forms.Typer.joined_instances
+  simp only [add,bind_ok,uncurry,
+    Lemma_irPlanPremisesTableBuffer.fresh,core.result.Result.Insts.CoreOpsTry.branch,hu,alloc.vec.Vec.is_empty]
   by_cases hne : u.length = 0
   · simp only [hne, decide_true, ↓reduceIte]
     refine ⟨none, rfl, ?_⟩
@@ -45,128 +80,106 @@ theorem typ_union_step (N : TypesNeeds) {x y : alloc.vec.Vec Usize} {sx sy : Fin
     simp only [unionRes, this, ↓reduceIte, OptRep]
     exact hur
 
+theorem one_definition (d : Usize) (D : Nat) (h : d.val = D ∧ D < nodeLimit) :
+    ∃ v, SetRep v {D} ∧ (Array.make 1#usize [d]).to_slice = v.deref := by
+  obtain ⟨v,hv,rep⟩ := TypesSingle_proof d D h
+  obtain ⟨w,hw,contents⟩ := spec_imp_exists (Meas.single_spec d)
+  rw [hv] at hw
+  cases ok_injective hw
+  refine ⟨v,rep,?_⟩
+  apply Slice.ext
+  simp [Array.to_slice,contents]
+
+abbrev directJoin := plan.typing.forms.Typer.join_elems (Lemma_irPlanPremisesTableBuffer Usize)
+
+theorem scalar_join {ea eb : ir.syntax.Elem} {EA EB : Elem}
+    (N : TypesNeeds) (P : Program) (D : Nat) (hea : ElemRep ea EA) (heb : ElemRep eb EB)
+    (h : EA.instDefs = none ∨ EB.instDefs = none) :
+    ∃ o, (do
+      let same ← ir.syntax.same_elem ea eb
+      if same then ok (.Ok (some ea),()) else ok (.Ok none,()) :
+        CopyTrace.Call (Option ir.syntax.Elem) Unit) = ok (.Ok o,()) ∧
+      OptRep ElemRep o (Typing.joinElems P D EA EB) := by
+  obtain ⟨b,hb,iff⟩ := N.sameElem _ _ _ _ hea heb
+  simp only [hb,bind_ok]
+  cases b with
+  | true =>
+    have eq := iff.mp rfl
+    subst EB
+    have absent := h.elim id id
+    exact ⟨some ea,rfl,by simpa [Typing.joinElems,absent,OptRep] using hea⟩
+  | false =>
+    have ne : EA ≠ EB := fun eq => Bool.false_ne_true (iff.mpr eq)
+    refine ⟨none,rfl,?_⟩
+    cases a : EA.instDefs <;> cases b : EB.instDefs <;> simp_all [Typing.joinElems,OptRep]
+
 theorem typ_join_elems (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
     (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) {ea eb : ir.syntax.Elem}
     {EA EB : Elem} (hea : ElemRep ea EA) (heb : ElemRep eb EB) :
-    ∃ o, plan.typing.forms.Typer.join_elems self rp ea eb = .ok o ∧
+    ∃ o, directJoin self rp ea eb () = ok (.Ok o,()) ∧
       OptRep ElemRep o (Typing.joinElems P D EA EB) := by
-  unfold plan.typing.forms.Typer.join_elems
-  obtain ⟨o, ho, hor⟩ := N.instDefs _ _ hea
-  rw [ho]
-  simp only [bind_ok]
-  obtain ⟨o1, ho1, hor1⟩ := N.instDefs _ _ heb
-  rw [ho1]
-  simp only [bind_ok]
-  cases o with
-  | none =>
-    cases o1 with
-    | none =>
-      obtain ⟨b, hb, hbi⟩ := N.sameElem _ _ _ _ hea heb
-      rw [hb]
-      simp only [bind_ok]
-      by_cases hbt : b = true
-      · have hEq := hbi.mp hbt
-        subst hEq
-        simp only [hbt, ↓reduceIte]
-        obtain ⟨e, he, her⟩ := N.cloneElem _ _ hea
-        rw [he]
-        simp only [bind_ok]
-        refine ⟨some e, rfl, ?_⟩
-        simp only [Typing.joinElems, hor, ↓reduceIte]
-        exact her
-      · have : ¬ EA = EB := fun h => hbt (hbi.mpr h)
-        simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨none, rfl, by simp [Typing.joinElems, hor, hor1, this, OptRep]⟩
-    | some y =>
-      obtain ⟨sy, hsy, -⟩ := hor1
-      exact ⟨none, rfl, by simp [Typing.joinElems, hor, hsy, OptRep]⟩
-  | some x =>
-    obtain ⟨sx, hsx, hxr⟩ := hor
-    cases o1 with
-    | none =>
-      exact ⟨none, rfl, by simp [Typing.joinElems, hsx, hor1, OptRep]⟩
-    | some y =>
-      obtain ⟨sy, hsy, hyr⟩ := hor1
-      cases ea <;> cases EA <;> cases eb <;> cases EB
-      all_goals try (exfalso; revert hea; simp [ElemRep]; done)
-      all_goals try (exfalso; revert heb; simp [ElemRep]; done)
-      all_goals try (exfalso; revert hsx; simp [Elem.instDefs]; done)
-      all_goals try (exfalso; revert hsy; simp [Elem.instDefs]; done)
-      · simp only [Elem.instDefs, Option.some.injEq] at hsx hsy
-        subst hsx hsy
-        dsimp only
-        simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
-        obtain ⟨o', ho', hor'⟩ := typ_union_step N hxr hyr
-        refine ⟨o', ho', ?_⟩
-        simpa [Typing.joinElems, Elem.instDefs, unionRes] using hor'
-      · simp only [Elem.instDefs, Option.some.injEq] at hsx hsy
-        subst hsx hsy
-        dsimp only
-        simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
-        obtain ⟨o', ho', hor'⟩ := typ_union_step N hxr hyr
-        refine ⟨o', ho', ?_⟩
-        simpa [Typing.joinElems, Elem.instDefs, unionRes] using hor'
-      · simp only [Elem.instDefs, Option.some.injEq] at hsx hsy
-        subst hsx hsy
-        dsimp only
-        simp only [bind_ok, Bool.false_eq_true, ↓reduceIte]
-        obtain ⟨o', ho', hor'⟩ := typ_union_step N hxr hyr
-        refine ⟨o', ho', ?_⟩
-        simpa [Typing.joinElems, Elem.instDefs, unionRes] using hor'
-      · simp only [Elem.instDefs, Option.some.injEq] at hsx hsy
-        subst hsx hsy
-        dsimp only
-        rename_i a1 dl1 a2 dl2
-        have hrow : a1 = a2 ↔ dl1 = dl2 := typ_natrep_eq ⟨hea.1, lt_of_lt_of_le hea.2 nodeLimit_room.2⟩ ⟨heb.1, lt_of_lt_of_le heb.2 nodeLimit_room.2⟩
-        have hlift : (lift (core.cmp.impls.PartialEqUsize.eq a1 a2) : Result Bool) =
-            ok (decide (a1 = a2)) := rfl
-        rw [hlift]
-        simp only [bind_ok]
-        obtain ⟨o', ho', hor'⟩ := typ_union_step N hxr hyr
-        by_cases hdd : a1 = a2
-        · subst hdd
-          have hdl : dl1 = dl2 := hrow.mp rfl
-          subst hdl
-          simp only [decide_true, ↓reduceIte]
-          obtain ⟨b, hb, hbi⟩ := typ_wf_elem N self (ir.syntax.Elem.Row a1) (E := .row dl1) hI hD hea
-          rw [hb]
-          simp only [bind_ok]
-          by_cases hbt : b = true
-          · simp only [hbt, ↓reduceIte]
-            obtain ⟨e, he, her⟩ := N.cloneElem _ _ hea
-            rw [he]
-            simp only [bind_ok]
-            refine ⟨some e, rfl, ?_⟩
-            have hj : Typing.joinElems P D (.row dl1) (.row dl1) = some (.row dl1) := by
-              simp [Typing.joinElems, Elem.instDefs, hbi.mp hbt]
-            rw [hj]; exact her
-          · have hwf : ¬ Elem.WF P D (.row dl1) := fun h => hbt (hbi.mpr h)
-            simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-            refine ⟨o', ?_, ?_⟩
-            · exact ho'
-            · have hj : Typing.joinElems P D (.row dl1) (.row dl1) = unionRes {dl1} {dl1} := by
-                simp [Typing.joinElems, Elem.instDefs, hwf, unionRes]
-              rw [hj]; exact hor'
-        · have hdl : ¬ dl1 = dl2 := fun h => hdd (hrow.mpr h)
-          simp only [hdd, decide_false, Bool.false_eq_true, ↓reduceIte]
-          refine ⟨o', ho', ?_⟩
-          have hj : Typing.joinElems P D (.row dl1) (.row dl2) = unionRes {dl1} {dl2} := by
-            have hdl' : dl2 ≠ dl1 := fun h => hdl h.symm
-            simp [Typing.joinElems, Elem.instDefs, hdl', unionRes]
-          rw [hj]; exact hor'
+  unfold directJoin plan.typing.forms.Typer.join_elems
+  cases ea <;> cases EA <;> try (exfalso; revert hea; simp [ElemRep]; done)
+  all_goals cases eb <;> cases EB <;> try (exfalso; revert heb; simp [ElemRep]; done)
+  all_goals try exact scalar_join N P D hea heb (by simp [Elem.instDefs])
+  · rename_i x X y Y
+    obtain ⟨o,call,rep⟩ := typ_union_step N (x := x) (sx := X) (y := y) (sy := Y) hea heb
+    refine ⟨o,call,?_⟩
+    simpa [Typing.joinElems,Elem.instDefs,unionRes] using rep
+  · rename_i x X d Y
+    obtain ⟨y,hy,eq⟩ := one_definition d Y heb
+    obtain ⟨o,call,rep⟩ := typ_union_step N (x := x) (sx := X) hea hy
+    refine ⟨o,by simp only [lift,bind_ok,eq]; exact call,?_⟩
+    simpa [Typing.joinElems,Elem.instDefs,unionRes] using rep
+  · rename_i d X y Y
+    obtain ⟨x,hx,eq⟩ := one_definition d X hea
+    obtain ⟨o,call,rep⟩ := typ_union_step N (y := y) (sy := Y) hx heb
+    refine ⟨o,by simp only [lift,bind_ok,eq]; exact call,?_⟩
+    simpa [Typing.joinElems,Elem.instDefs,unionRes] using rep
+  · rename_i d X e Y
+    obtain ⟨x,hx,eqx⟩ := one_definition d X hea
+    obtain ⟨y,hy,eqy⟩ := one_definition e Y heb
+    obtain ⟨o,call,rep⟩ := typ_union_step N hx hy
+    have same : d = e ↔ X = Y := typ_natrep_eq
+      ⟨hea.1,lt_of_lt_of_le hea.2 nodeLimit_room.2⟩ ⟨heb.1,lt_of_lt_of_le heb.2 nodeLimit_room.2⟩
+    by_cases h : d = e
+    · have hxy := same.mp h
+      subst e Y
+      obtain ⟨valid,wf,iff⟩ := typ_wf_elem N self (.Row d) (E := .row X) hI hD hea
+      cases valid with
+      | false =>
+        have bad : ¬ Elem.WF P D (.row X) := fun ok => Bool.false_ne_true (iff.mpr ok)
+        refine ⟨o,?_,by simpa [Typing.joinElems,Elem.instDefs,bad,unionRes] using rep⟩
+        have eq : x.deref = y.deref := eqx.symm.trans eqy
+        rw [← eq] at call
+        simp only [↓reduceIte,wf,bind_ok,Bool.false_eq_true,lift,eqx]
+        exact call
+      | true =>
+        refine ⟨some (.Row d),?_,?_⟩
+        · simp [wf]
+        · simpa [Typing.joinElems,Elem.instDefs,iff.mp rfl,OptRep] using hea
+    · have ne : Y ≠ X := fun eq => h (same.mpr eq.symm)
+      refine ⟨o,?_,by simpa [Typing.joinElems,Elem.instDefs,ne,unionRes] using rep⟩
+      simp only [h,↓reduceIte,lift,bind_ok,eqx,eqy]
+      exact call
+
+abbrev directAppend := plan.typing.forms.Typer.append_type
+  (Lemma_irPlanPremisesTableBuffer Usize) (Lemma_irPlanPremisesTableBuffer (Usize × I64))
 
 theorem typ_append_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {a b : ir.syntax.Ty}
     {KA KB : Ty} {D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
     (ha : TyRep a KA) (hb : TyRep b KB) :
-    ∃ o, plan.typing.forms.Typer.append_type self rp a b = .ok o ∧
+    ∃ o, directAppend self rp a b () = ok (.Ok o,()) ∧
       OptRep TyRep o (Typing.appendTy P D KA KB) := by
-  unfold plan.typing.forms.Typer.append_type
+  unfold directAppend plan.typing.forms.Typer.append_type
   obtain ⟨oa, hoa, hora⟩ := typ_list_base N self hI hD ha
+  unfold directBase at hoa
   rw [hoa]
-  simp only [bind_ok]
+  simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   obtain ⟨ob, hob, horb⟩ := typ_list_base N self hI hD hb
+  unfold directBase at hob
   rw [hob]
-  simp only [bind_ok]
+  simp only [bind_ok,uncurry]
   cases hLa : Typing.listBase P D KA with
   | none =>
     rw [hLa] at hora
@@ -187,8 +200,9 @@ theorem typ_append_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) 
       obtain ⟨eb, rfl, hebr⟩ := typ_optRep_some' horb
       simp only
       obtain ⟨j, hj, hjr⟩ := typ_join_elems N self hI hD hear hebr
+      unfold directJoin at hj
       rw [hj]
-      simp only [bind_ok]
+      simp only [bind_ok,uncurry]
       cases hJ : Typing.joinElems P D EA EB with
       | none =>
         rw [hJ] at hjr

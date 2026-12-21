@@ -17,15 +17,16 @@
 //! An operand that has no least type of those forms has no typing in the Lean either, by principal
 //! types (`typing.rs`), so the rules fail.
 
+use crate::eval::storage::Stop;
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Argument, Factor, Node, Program};
 use crate::ir::syntax::{Elem, Ty};
-use crate::plan::measures::member_ty;
-use crate::plan::occurrences::{body_op, part, part_len};
-use crate::plan::scope::{copy_scope, push_scope};
-use crate::plan::types::{clone_elem, inst_defs};
-use crate::plan::typing::{least_type, typed_as, Scope};
-use crate::plan::{ann_layer, ann_part, ann_parts_len, ann_rank, member_ann, unit_rank, AnnRef};
+use crate::plan::occurrences::{body_op, part, part_len, root_annotation};
+use crate::plan::reports::ReportBuffer;
+use crate::plan::types::{inst_defs, InstanceDefs};
+use crate::plan::typing::{check_type, Scope};
+use crate::plan::{ann_layer, ann_part, ann_parts_len, ann_rank, unit_rank, AnnRef};
 
 /// An expression with its evidence, its scope and the ranks and layers of the operands of the
 /// list operators around it, the nearest first.
@@ -54,9 +55,9 @@ pub(super) fn list_element(least: Option<Ty>) -> Option<Elem> {
 }
 
 /// The definitions that an instance of the least type is of, when it is an instance type.
-pub(super) fn instance_set(least: Option<Ty>) -> Option<Vec<usize>> {
+pub(super) fn instance_set(least: Option<Ty>) -> Option<InstanceDefs> {
     match least {
-        Some(Ty::Elem(e)) => inst_defs(&e),
+        Some(Ty::Elem(e)) => inst_defs(e),
         _ => None,
     }
 }
@@ -84,9 +85,15 @@ fn plain(node: &Node) -> bool {
     )
 }
 
-/// A copy of the ranks and layers of the operands.
-pub(super) fn copy_ops(ops: &[(usize, usize)]) -> Vec<(usize, usize)> {
-    let mut copy = Vec::new();
+/// Copy the enclosing rank and layer pairs, nearest first.
+pub(super) fn copy_ops(
+    mut copy: Vec<(usize, usize)>,
+    ops: &[(usize, usize)],
+    operand: Option<(usize, usize)>,
+) -> Vec<(usize, usize)> {
+    if let Some(pair) = operand {
+        copy.push(pair);
+    }
     let mut i = 0;
     while i < ops.len() {
         copy.push(ops[i]);
@@ -95,90 +102,110 @@ pub(super) fn copy_ops(ops: &[(usize, usize)]) -> Vec<(usize, usize)> {
     copy
 }
 
-/// A copy of an item.
-pub(super) fn copy_item(item: &Item) -> Item {
-    Item {
+/// Transfer the owned scope and operands out of a consumed queue slot.
+fn take_item(item: &mut Item) -> Item {
+    let mut current = Item {
         expr: item.expr,
         ann: item.ann,
-        scope: copy_scope(&item.scope),
-        ops: copy_ops(&item.ops),
-    }
+        scope: Scope {
+            definition: item.scope.definition,
+            binders: Vec::new(),
+        },
+        ops: Vec::new(),
+    };
+    core::mem::swap(item, &mut current);
+    current
 }
 
 /// The expression `expr` with the evidence `ann`, in the scope and with the operands of `item`,
 /// is to be ranked too.
-fn push_part(stack: &mut Vec<Item>, item: &Item, expr: usize, ann: AnnRef) {
-    stack.push(Item {
-        expr,
-        ann,
-        scope: copy_scope(&item.scope),
-        ops: copy_ops(&item.ops),
-    });
-}
-
-/// The rank and the layer of the operand `al`, then the ranks and layers of `ops`.
-pub(super) fn cons_op(
-    annotations: &Annotations,
-    al: AnnRef,
-    ops: &[(usize, usize)],
-) -> Vec<(usize, usize)> {
-    let mut out = Vec::new();
-    out.push((ann_rank(annotations, al), ann_layer(annotations, al)));
-    let mut k = 0;
-    while k < ops.len() {
-        out.push(ops[k]);
-        k += 1;
-    }
-    out
+fn push_part<M: ReportBuffer>(
+    host: &mut M,
+    stack: Vec<Item>,
+    item: &Item,
+    expr: usize,
+    ann: AnnRef,
+) -> Result<Vec<Item>, Stop> {
+    let scope = host.child_scope(&item.scope, None)?;
+    let ops = host.rank_ops(&item.ops, None)?;
+    host.rank_item(
+        stack,
+        Item {
+            expr,
+            ann,
+            scope,
+            ops,
+        },
+    )
 }
 
 /// The evidence of every part is below that of the expression, and the parts are ranked: pushes
 /// the parts. Fails when the evidence has not the parts of the expression (`hl`, `hb`).
-fn push_parts_below(
+fn push_parts_below<M: ReportBuffer>(
+    host: &mut M,
     annotations: &Annotations,
     item: &Item,
     node: &Node,
-    stack: &mut Vec<Item>,
-) -> bool {
+    mut stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
     let count = part_len(node);
     if count != ann_parts_len(annotations, item.ann) {
-        return false;
+        return Ok((false, stack));
     }
     let mut i = 0;
-    while i < count {
+    let mut valid = true;
+    while valid && i < count {
         let ann = ann_part(annotations, item.ann, i);
-        if !below(annotations, ann, item.ann) {
-            return false;
+        valid = below(annotations, ann, item.ann);
+        if valid {
+            stack = push_part(host, stack, item, part(node, i), ann)?;
         }
-        push_part(stack, item, part(node, i), ann);
         i += 1;
     }
-    true
+    Ok((valid, stack))
 }
 
 /// The rule `project`: for every definition `s[i]` the operand may be an instance of, the member
 /// has a lower rank, or, when the operand is a row of the definition, a rank that is not higher.
 /// `target` is the operand and the label.
-fn project_ranks_ok(
+fn project_ranks_ok<M: ReportBuffer>(
+    host: &mut M,
+    indexes: (&KeyTable, &KeyTable),
     program: &Program,
     annotations: &Annotations,
     item: &Item,
     target: (usize, usize),
     s: &[usize],
-) -> bool {
+) -> Result<bool, Stop> {
+    let (members, roots) = indexes;
     let rank_of_item = ann_rank(annotations, item.ann);
     let mut i = 0;
     while i < s.len() {
-        let rank = ann_rank(annotations, member_ann(annotations, s[i], target.1));
-        let lower = rank < rank_of_item;
-        let row = rank <= rank_of_item
-            && typed_as(program, &item.scope, target.0, &Ty::Elem(Elem::Row(s[i])));
-        if !(lower || row) {
-            return false;
+        let rank = ann_rank(
+            annotations,
+            root_annotation(annotations, roots, s[i], target.1),
+        );
+        if rank > rank_of_item {
+            return Ok(false);
+        }
+        if rank == rank_of_item {
+            let least = host.infer(members, program, &item.scope, None, target.0)?;
+            let typed = match least {
+                Some(ty) => check_type(
+                    program,
+                    item.scope.definition,
+                    &ty,
+                    &Ty::Elem(Elem::Row(s[i])),
+                ),
+                None => false,
+            };
+            if !typed {
+                return Ok(false);
+            }
         }
         i += 1;
     }
-    true
+    Ok(true)
 }
 
 /// Every definition of `ss` has a unit `u` of the measure `m` of a rank below `rank`.
@@ -201,32 +228,45 @@ fn unit_set_below(
 
 /// The rule `unit`: the units of the factors, in the definitions their instances are of, have a
 /// lower rank than the unit expression.
-fn unit_ranks_ok(program: &Program, annotations: &Annotations, item: &Item, fs: &[Factor]) -> bool {
+fn unit_ranks_ok<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    program: &Program,
+    annotations: &Annotations,
+    item: &Item,
+    fs: &[Factor],
+) -> Result<bool, Stop> {
     let rank = ann_rank(annotations, item.ann);
     let mut i = 0;
     while i < fs.len() {
-        match instance_set(least_type(program, &item.scope, fs[i].instance)) {
+        match instance_set(host.infer(members, program, &item.scope, None, fs[i].instance)?) {
             Some(ss) => {
-                if !unit_set_below(annotations, &ss, fs[i].measure, fs[i].unit, rank) {
-                    return false;
+                if !unit_set_below(annotations, ss.as_slice(), fs[i].measure, fs[i].unit, rank) {
+                    return Ok(false);
                 }
             }
-            None => return false,
+            None => return Ok(false),
         }
         i += 1;
     }
-    true
+    Ok(true)
 }
 
 /// The keys of the definition `d`, if the program has it, have a member of a rank below `rank`.
-fn keys_below(program: &Program, annotations: &Annotations, d: usize, rank: usize) -> bool {
+fn keys_below(
+    roots: &KeyTable,
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    rank: usize,
+) -> bool {
     if d >= program.definitions.len() {
         return true;
     }
     let mut k = 0;
     while k < program.definitions[d].key.len() {
         let key = program.definitions[d].key[k];
-        if ann_rank(annotations, member_ann(annotations, d, key)) >= rank {
+        if ann_rank(annotations, root_annotation(annotations, roots, d, key)) >= rank {
             return false;
         }
         k += 1;
@@ -235,10 +275,16 @@ fn keys_below(program: &Program, annotations: &Annotations, d: usize, rank: usiz
 }
 
 /// The rule `keyed`: the keys of every definition of `s` have a rank below `rank`.
-fn key_ranks_ok(program: &Program, annotations: &Annotations, s: &[usize], rank: usize) -> bool {
+fn key_ranks_ok(
+    roots: &KeyTable,
+    program: &Program,
+    annotations: &Annotations,
+    s: &[usize],
+    rank: usize,
+) -> bool {
     let mut i = 0;
     while i < s.len() {
-        if !keys_below(program, annotations, s[i], rank) {
+        if !keys_below(roots, program, annotations, s[i], rank) {
             return false;
         }
         i += 1;
@@ -248,192 +294,262 @@ fn key_ranks_ok(program: &Program, annotations: &Annotations, s: &[usize], rank:
 
 /// The rule `apply`: the evidence of every argument is below that of the application and has a
 /// rank below the member it binds; the arguments are ranked too (pushed).
-fn apply_ranks_ok(
+fn apply_ranks_ok<M: ReportBuffer>(
+    host: &mut M,
+    roots: &KeyTable,
     annotations: &Annotations,
     item: &Item,
     f: usize,
     args: &[Argument],
-    stack: &mut Vec<Item>,
-) -> bool {
+    mut stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
     let a = item.ann;
     if args.len() != ann_parts_len(annotations, a) {
-        return false;
+        return Ok((false, stack));
     }
     let mut ok = true;
     let mut i = 0;
     while ok && i < args.len() {
         let part = ann_part(annotations, a, i);
-        let member_rank = ann_rank(annotations, member_ann(annotations, f, args[i].label));
+        let member_rank = ann_rank(
+            annotations,
+            root_annotation(annotations, roots, f, args[i].label),
+        );
         ok = below(annotations, part, a) && ann_rank(annotations, part) < member_rank;
-        push_part(stack, item, args[i].expr, part);
+        stack = push_part(host, stack, item, args[i].expr, part)?;
         i += 1;
     }
-    ok
+    Ok((ok, stack))
 }
 
 /// The rule `body`: a list operator with an operand `l` and a body `b`. The operand has a list
 /// type, the body a type in the scope with a binder of the element type, and both are ranked.
-fn check_body(
+fn check_body<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
     program: &Program,
     annotations: &Annotations,
     item: &Item,
-    l: usize,
-    b: usize,
-    stack: &mut Vec<Item>,
-) -> bool {
+    parts: (usize, usize),
+    stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
+    let (l, b) = parts;
     let a = item.ann;
     if ann_parts_len(annotations, a) != 2 {
-        return false;
+        return Ok((false, stack));
     }
     let al = ann_part(annotations, a, 0);
     let ab = ann_part(annotations, a, 1);
     if !below(annotations, al, a) || !below(annotations, ab, a) {
-        return false;
+        return Ok((false, stack));
     }
-    let elem = match list_element(least_type(program, &item.scope, l)) {
+    let elem = match list_element(host.infer(members, program, &item.scope, None, l)?) {
         Some(e) => e,
-        None => return false,
+        None => return Ok((false, stack)),
     };
-    let inner = push_scope(&item.scope, Ty::Elem(clone_elem(&elem)));
-    if least_type(program, &inner, b).is_none() {
-        return false;
+    let inner = host.child_scope(&item.scope, Some(Ty::Elem(elem)))?;
+    if host.infer(members, program, &inner, None, b)?.is_none() {
+        return Ok((false, stack));
     }
-    push_part(stack, item, l, al);
-    stack.push(Item {
-        expr: b,
-        ann: ab,
-        scope: inner,
-        ops: cons_op(annotations, al, &item.ops),
-    });
-    true
+    let stack = push_part(host, stack, item, l, al)?;
+    let ops = host.rank_ops(
+        &item.ops,
+        Some((ann_rank(annotations, al), ann_layer(annotations, al))),
+    )?;
+    let stack = host.rank_item(
+        stack,
+        Item {
+            expr: b,
+            ann: ab,
+            scope: inner,
+            ops,
+        },
+    )?;
+    Ok((true, stack))
 }
 
 /// The rule `keyed`: the operand of `unique` or `index`.
-fn check_keyed(
+fn check_keyed<M: ReportBuffer>(
+    host: &mut M,
+    indexes: (&KeyTable, &KeyTable),
     program: &Program,
     annotations: &Annotations,
     item: &Item,
-    x: usize,
-    node: &Node,
-    stack: &mut Vec<Item>,
-) -> bool {
-    if ann_parts_len(annotations, item.ann) != 1
-        || !push_parts_below(annotations, item, node, stack)
-    {
-        return false;
+    source: (usize, &Node),
+    stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
+    let (x, node) = source;
+    if ann_parts_len(annotations, item.ann) != 1 {
+        return Ok((false, stack));
     }
-    let least = least_type(program, &item.scope, x);
+    let (valid, stack) = push_parts_below(host, annotations, item, node, stack)?;
+    if !valid {
+        return Ok((false, stack));
+    }
+    let least = host.infer(indexes.0, program, &item.scope, None, x)?;
     let s = match list_element(least) {
-        Some(e) => inst_defs(&e),
+        Some(e) => inst_defs(e),
         None => None,
     };
-    match s {
-        Some(s) => key_ranks_ok(program, annotations, &s, ann_rank(annotations, item.ann)),
+    let valid = match s {
+        Some(s) => key_ranks_ok(
+            indexes.1,
+            program,
+            annotations,
+            s.as_slice(),
+            ann_rank(annotations, item.ann),
+        ),
         None => false,
-    }
+    };
+    Ok((valid, stack))
 }
 
 /// The rule `given`: the fallback, if there is one, has a lower rank.
-fn check_given(
-    program: &Program,
+fn check_given<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
     annotations: &Annotations,
     item: &Item,
     l: usize,
     fb: Option<usize>,
-    stack: &mut Vec<Item>,
-) -> bool {
+    stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
     let expected = if fb.is_some() { 1 } else { 0 };
-    if member_ty(program, item.scope.definition, l).is_none()
+    if members.get((item.scope.definition, l, 0)).is_none()
         || ann_parts_len(annotations, item.ann) != expected
     {
-        return false;
+        return Ok((false, stack));
     }
     match fb {
         Some(f) => {
             let part = ann_part(annotations, item.ann, 0);
             if ann_rank(annotations, part) >= ann_rank(annotations, item.ann) {
-                return false;
+                return Ok((false, stack));
             }
-            push_part(stack, item, f, part);
-            true
+            let stack = push_part(host, stack, item, f, part)?;
+            Ok((true, stack))
         }
-        None => true,
+        None => Ok((true, stack)),
     }
 }
 
 /// The rules of the forms that have one of their own and are no list operator.
-fn check_other(
+fn check_other<M: ReportBuffer>(
+    host: &mut M,
+    indexes: (&KeyTable, &KeyTable),
     program: &Program,
     annotations: &Annotations,
     item: &Item,
     node: &Node,
-    stack: &mut Vec<Item>,
-) -> bool {
+    stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
+    let (members, roots) = indexes;
     let count = ann_parts_len(annotations, item.ann);
     match node {
-        Node::Name(l) => {
+        Node::Name(l) => Ok((
             count == 0
                 && below(
                     annotations,
-                    member_ann(annotations, item.scope.definition, *l),
+                    root_annotation(annotations, roots, item.scope.definition, *l),
                     item.ann,
-                )
-        }
-        Node::Binder(k) => {
+                ),
+            stack,
+        )),
+        Node::Binder(k) => Ok((
             count == 0
                 && (*k >= item.ops.len()
                     || !(ann_rank(annotations, item.ann) < item.ops[*k].0
                         || (ann_rank(annotations, item.ann) == item.ops[*k].0
-                            && ann_layer(annotations, item.ann) < item.ops[*k].1)))
-        }
+                            && ann_layer(annotations, item.ann) < item.ops[*k].1))),
+            stack,
+        )),
         Node::Project(e, l, s, _) => {
-            if count != 1 || !push_parts_below(annotations, item, node, stack) {
-                return false;
+            if count != 1 {
+                return Ok((false, stack));
             }
-            project_ranks_ok(program, annotations, item, (*e, *l), s)
+            let (valid, stack) = push_parts_below(host, annotations, item, node, stack)?;
+            if !valid {
+                return Ok((false, stack));
+            }
+            let valid = project_ranks_ok(host, indexes, program, annotations, item, (*e, *l), s)?;
+            Ok((valid, stack))
         }
-        Node::Apply(f, _, args) => apply_ranks_ok(annotations, item, *f, args, stack),
+        Node::Apply(f, _, args) => apply_ranks_ok(host, roots, annotations, item, *f, args, stack),
         Node::Unit(fs) => {
-            if !push_parts_below(annotations, item, node, stack) {
-                return false;
+            let (valid, stack) = push_parts_below(host, annotations, item, node, stack)?;
+            if !valid {
+                return Ok((false, stack));
             }
-            unit_ranks_ok(program, annotations, item, fs)
+            let valid = unit_ranks_ok(host, members, program, annotations, item, fs)?;
+            Ok((valid, stack))
         }
-        Node::Given(l, fb) => check_given(program, annotations, item, *l, *fb, stack),
-        Node::Unique(x) => check_keyed(program, annotations, item, *x, node, stack),
-        Node::Index(x) => check_keyed(program, annotations, item, *x, node, stack),
+        Node::Given(l, fb) => check_given(host, members, annotations, item, *l, *fb, stack),
+        Node::Unique(x) | Node::Index(x) => {
+            check_keyed(host, indexes, program, annotations, item, (*x, node), stack)
+        }
         _ => panic!("BUG: a form with no ranking rule"),
     }
 }
 
-/// One rule of `Ranked` for an item. The items that must be ranked too are pushed.
-pub(super) fn check(
+fn check<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    roots: &KeyTable,
     program: &Program,
     annotations: &Annotations,
     item: &Item,
-    stack: &mut Vec<Item>,
-) -> bool {
+    stack: Vec<Item>,
+) -> Result<(bool, Vec<Item>), Stop> {
     let node = &program.exprs.nodes[item.expr];
     if plain(node) {
-        return push_parts_below(annotations, item, node, stack);
+        return push_parts_below(host, annotations, item, node, stack);
     }
     match body_op(node) {
-        Some((l, b)) => check_body(program, annotations, item, l, b, stack),
-        None => check_other(program, annotations, item, node, stack),
+        Some((l, b)) => check_body(host, members, program, annotations, item, (l, b), stack),
+        None => check_other(
+            host,
+            (members, roots),
+            program,
+            annotations,
+            item,
+            node,
+            stack,
+        ),
     }
+}
+
+/// Check the borrowed root first. Only its descendants occupy queue slots.
+pub(super) fn ranked_from<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    roots: &KeyTable,
+    program: &Program,
+    annotations: &Annotations,
+    root: &Item,
+) -> Result<bool, Stop> {
+    let (mut valid, mut stack) =
+        check(host, members, roots, program, annotations, root, Vec::new())?;
+    let mut next = 0;
+    while valid && next < stack.len() {
+        let item = take_item(&mut stack[next]);
+        next += 1;
+        (valid, stack) = check(host, members, roots, program, annotations, &item, stack)?;
+    }
+    Ok(valid)
 }
 
 /// `Ranked P A ⟨d, []⟩ [] e a`: the evidence is a ranking of the expression of a member or of a
 /// size of the definition `d`.
-pub fn ranked(
+pub(super) fn ranked<M: ReportBuffer>(
+    host: &mut M,
+    members: &KeyTable,
+    roots: &KeyTable,
     program: &Program,
     annotations: &Annotations,
-    d: usize,
-    expr: usize,
-    a: AnnRef,
-) -> bool {
-    let mut stack = Vec::new();
-    stack.push(Item {
+    site: (usize, usize, AnnRef),
+) -> Result<bool, Stop> {
+    let (d, expr, a) = site;
+    let root = Item {
         expr,
         ann: a,
         scope: Scope {
@@ -441,14 +557,6 @@ pub fn ranked(
             binders: Vec::new(),
         },
         ops: Vec::new(),
-    });
-    let mut next = 0;
-    while next < stack.len() {
-        let item = copy_item(&stack[next]);
-        next += 1;
-        if !check(program, annotations, &item, &mut stack) {
-            return false;
-        }
-    }
-    true
+    };
+    ranked_from(host, members, roots, program, annotations, &root)
 }

@@ -1,7 +1,7 @@
 //! Tests of `eval` on programs built by hand.
 
 use crate::eval::cells::{path_push, value_bool};
-use crate::eval::context::{parts_outside_bodies, Ctx, Prepared};
+use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{number_draft, Cell, Draft, Heap, Measure, Req, Requirement, Seg};
 use crate::eval::outcome::Place;
 use crate::eval::outcome::{same_place, Memo, Outcome};
@@ -93,7 +93,7 @@ fn program(b: Builder, definitions: Vec<Definition>) -> Program {
 /// The searches of the program and the annotations that the tables of `Prepared` replace, as
 /// they were: each the first match in order.
 mod search {
-    use super::{parts_outside_bodies, IdStack};
+    use super::IdStack;
     use crate::ir::annotations::Annotations;
     use crate::ir::program::{Node, Program};
 
@@ -190,8 +190,12 @@ mod search {
                         found = Some(id);
                     }
                 }
-                let parts = parts_outside_bodies(node);
-                let mut i = parts.len();
+                let parts = crate::plan::occurrences::node_parts(node);
+                let mut i = if crate::plan::occurrences::body_op(node).is_some() {
+                    1
+                } else {
+                    parts.len()
+                };
                 while i > 0 {
                     i -= 1;
                     stack.push(parts[i]);
@@ -810,6 +814,74 @@ fn a_violation_holds_every_source_it_read() {
         requirements_of(&heap, junction_outcome),
         vec!["divisorNotZero", "present"]
     );
+}
+
+#[test]
+fn growing_violations_share_source_ids_and_keep_every_prefix() {
+    const COUNT: usize = 256;
+    let mut b = Builder::new();
+    let one = b.num(1);
+    let zero = b.num(0);
+    let quotient = b.prim(Op::Div, one, zero);
+    let mut members = vec![number_member(0, b.exprs.intern(Node::Given(0, None)))];
+    let mut total = b.name(0);
+    for label in 1..COUNT {
+        let term = if label % 2 == 0 {
+            b.exprs.intern(Node::Given(label, None))
+        } else {
+            quotient
+        };
+        members.push(number_member(label, term));
+        let next = b.name(label);
+        let sum = b.prim(Op::Add, total, next);
+        members.push(number_member(COUNT + label, sum));
+        total = b.name(COUNT + label);
+    }
+    let first = b.name(0);
+    let repeated = b.prim(Op::Add, total, first);
+    members.push(number_member(2 * COUNT, repeated));
+    let prepared = Prepared::new(program(b, vec![definition(members)]), empty_annotations())
+        .expect("room for all terms");
+    let request = Request::new();
+    let ctx = Ctx::new(&prepared, &request);
+    let (mut heap, memo) = run(ctx);
+    let roots = ctx.root_places(&mut heap);
+    let mut sources = Vec::new();
+    for label in 0..COUNT {
+        let input = roots[(2 * label).saturating_sub(1)];
+        let Outcome::Violation(id) = memo.entries[memo.index_of(input).unwrap()].outcome else {
+            panic!("expected an input or division violation");
+        };
+        let [source] = heap.sources_of(id) else {
+            panic!("each operand contributes one cause");
+        };
+        sources.push(*source);
+        let sum = roots[2 * label];
+        let Outcome::Violation(v) = memo.entries[memo.index_of(sum).unwrap()].outcome else {
+            panic!("expected an accumulated violation");
+        };
+        assert_eq!(heap.sources_of(v), sources);
+    }
+    assert_eq!(heap.ids.iter().map(Vec::len).sum::<usize>(), COUNT);
+    let root = *roots.last().unwrap();
+    let explanation = explain(ctx, &mut heap, &memo, root).unwrap();
+    let result = explanation.last().unwrap();
+    assert!(same_place(result.place, root));
+    let Outcome::Violation(id) = result.outcome else {
+        panic!("expected a violation after reading the first input again");
+    };
+    assert_eq!(heap.sources_of(id), sources);
+    let expected: Vec<_> = (0..COUNT)
+        .map(|i| {
+            if i % 2 == 0 {
+                "present"
+            } else {
+                "divisorNotZero"
+            }
+        })
+        .collect();
+    assert_eq!(requirements_of(&heap, &result.outcome), expected);
+    assert_eq!(heap.ids.iter().map(Vec::len).sum::<usize>(), COUNT);
 }
 
 #[test]

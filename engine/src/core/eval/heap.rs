@@ -4,8 +4,8 @@
 //! A cell has a fixed size. It holds the ids of earlier cells, so an id is greater than the ids it
 //! holds, and ranges (`Span`) of the arrays of the heap, which hold what has a variable length.
 //! An array is a list of chunks, and a range lies in one chunk: a cell has at most one range in
-//! each array, which goes at the end of the last chunk when it fits there, or else into a new
-//! chunk, so no array has more chunks than the heap has cells. A frame is a chain of cells, one
+//! each array. Violations can share the same source ids. New ranges go at the end of the last
+//! chunk when they fit there, or into a new chunk. A frame is a chain of cells, one
 //! for each binder, nearest first.
 //!
 //! A cell is added only when no equal cell is there (`Heap::intern`), so two ids decode to equal
@@ -17,6 +17,7 @@
 
 use crate::eval::copies::copy_ty;
 use crate::eval::keyed::KeyedIndex;
+use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::syntax::{same_dimension, same_ids, same_op, same_ty, Meas, Op, Ty};
 use crate::math::naturals::Natural;
@@ -673,6 +674,34 @@ fn put<T: Copy>(chunks: &mut Vec<Vec<T>>, a: &[T], b: &[T]) -> Span {
     }
 }
 
+/// A strict operation often joins consecutive violations. Reuse their
+/// backing range when it already holds the exact first-read order.
+fn shared_sources(chunks: &[Vec<usize>], sources: &[usize]) -> Option<Span> {
+    if !chunks.is_empty() {
+        let chunk = chunks.len() - 1;
+        let end = chunks[chunk].len();
+        let len = sources.len();
+        if len <= end {
+            let span = Span {
+                chunk,
+                start: end - len,
+                len,
+            };
+            if same_ids(range_of(chunks, span), sources) {
+                return Some(span);
+            }
+        }
+    }
+    None
+}
+
+fn put_sources(chunks: &mut Vec<Vec<usize>>, sources: &[usize]) -> Span {
+    match shared_sources(chunks, sources) {
+        Some(span) => span,
+        None => put(chunks, sources, &[]),
+    }
+}
+
 /// The open-addressing index of the heap: a slot holds none (0) or an id plus one.
 pub struct Index {
     pub slots: Vec<usize>,
@@ -714,8 +743,21 @@ pub struct Heap {
 impl Heap {
     /// A heap with the empty key as its cell 0.
     pub fn new() -> Heap {
+        Heap::initial(Vec::new(), vec![0; 16], KeyTable::new())
+    }
+
+    /// Check the empty path cell and both indexes before inserting the path.
+    pub fn try_new<M: Storage>(host: &mut M) -> Result<Heap, Stop> {
+        use crate::plan::premises::TableBuffer;
+        let cells = host.fresh(1)?;
+        let slots = host.fresh(16)?;
+        let lookup = KeyTable::try_new(host)?;
+        Ok(Self::initial(cells, clear_slots(slots, 16), lookup))
+    }
+
+    fn initial(cells: Vec<Cell>, slots: Vec<usize>, lookup_of: KeyTable) -> Heap {
         let mut heap = Heap {
-            cells: Vec::new(),
+            cells,
             ids: Vec::new(),
             words: Vec::new(),
             dims: Vec::new(),
@@ -723,9 +765,9 @@ impl Heap {
             args: Vec::new(),
             enclosings: Vec::new(),
             types: Vec::new(),
-            index: Index { slots: vec![0; 16] },
+            index: Index { slots },
             lookups: Vec::new(),
-            lookup_of: KeyTable::new(),
+            lookup_of,
         };
         heap.intern(Draft::PathEnd);
         heap
@@ -895,19 +937,21 @@ impl Heap {
             Draft::Frame(i, o, b, f) => Cell::Frame(i, o, b, f),
             Draft::Subject(p, m, en) => Cell::Subject(p, m, put(&mut self.enclosings, en, &[])),
             Draft::Source(s, r) => Cell::Source(s, self.put_req(r)),
-            Draft::Violation(ss) => Cell::Violation(put(&mut self.ids, ss, &[])),
+            Draft::Violation(ss) => Cell::Violation(put_sources(&mut self.ids, ss)),
         }
     }
 
     /// The index with twice the slots (or all that a `usize` counts), every cell in it again.
     fn grow(&mut self) {
-        let n = self.index.slots.len();
-        let size = if n <= usize::MAX / 2 {
-            n * 2
-        } else {
-            usize::MAX
-        };
-        let mut slots = vec![0; size];
+        let count = grown_count(self.index.slots.len());
+        let mut slots = Vec::new();
+        core::mem::swap(&mut self.index.slots, &mut slots);
+        crate::plan::scope::reset(&mut slots, 0);
+        slots.resize(count, 0);
+        self.reindex(slots);
+    }
+
+    fn reindex(&mut self, mut slots: Vec<usize>) {
         let mut i = 0;
         while i < self.cells.len() {
             let k = empty_slot(&slots, hash_cell(self, &self.cells[i]));
@@ -926,16 +970,93 @@ impl Heap {
                 if self.cells.len() + 1 > self.index.slots.len() / 2 {
                     self.grow();
                 }
-                let c = self.place(d);
-                let h = hash_draft(d);
-                self.cells.push(c);
-                let id = self.cells.len() - 1;
-                let k = empty_slot(&self.index.slots, h);
-                self.index.slots[k] = id + 1;
-                id
+                self.insert_new(d)
             }
         }
     }
+
+    fn insert_new(&mut self, d: Draft) -> usize {
+        let c = self.place(d);
+        let h = hash_draft(d);
+        self.cells.push(c);
+        let id = self.cells.len() - 1;
+        let k = empty_slot(&self.index.slots, h);
+        self.index.slots[k] = id + 1;
+        id
+    }
+
+    /// Before root evaluation the heap contains request paths only. The
+    /// root instance and all its distinctly labelled frames are new. They
+    /// share a single empty argument chunk.
+    pub fn try_root_space<M: Storage>(&mut self, members: usize, host: &mut M) -> Result<(), Stop> {
+        let last = match self.cells.len().checked_add(members) {
+            Some(i) => i,
+            None => return Err(Stop::Index),
+        };
+        reserve_index(host, &mut self.cells, last)?;
+        reserve_index(host, &mut self.args, 0)?;
+        let size = root_slots(self.index.slots.len(), last + 1);
+        reserve(host, &mut self.index.slots, size)
+    }
+
+    pub fn try_path_push<M: Storage>(
+        &mut self,
+        path: usize,
+        segment: Seg,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::PathPush(path, segment), host)
+    }
+
+    pub fn try_frame<M: Storage>(
+        &mut self,
+        instance: usize,
+        owner: Option<usize>,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::FrameRoot(instance, owner), host)
+    }
+
+    pub fn try_root<M: Storage>(&mut self, definition: usize, host: &mut M) -> Result<usize, Stop> {
+        self.try_bare(Draft::Instance(definition, 0, &[]), host)
+    }
+
+    /// The caller passes a draft without variable-length data. A hit
+    /// reuses its id even when neither the cells nor the index have room.
+    fn try_bare<M: Storage>(&mut self, d: Draft, host: &mut M) -> Result<usize, Stop> {
+        if let Some(id) = self.find(d) {
+            return Ok(id);
+        }
+        if let Draft::Instance(..) = d {
+            let count = self.args.len();
+            if count == 0 || self.args[count - 1].len() > CHUNK {
+                reserve_index(host, &mut self.args, count)?;
+            }
+        }
+        self.try_insert_new(d, host)
+    }
+
+    /// All payload storage must already be reserved. Refusal preserves
+    /// the cells and the old index, including every previously issued id.
+    fn try_insert_new<M: Storage>(&mut self, d: Draft, host: &mut M) -> Result<usize, Stop> {
+        let index = self.cells.len();
+        reserve_index(host, &mut self.cells, index)?;
+        if index + 1 > self.index.slots.len() / 2 {
+            let count = grown_count(self.index.slots.len());
+            reserve(host, &mut self.index.slots, count)?;
+            self.grow();
+        }
+        Ok(self.insert_new(d))
+    }
+}
+
+/// Keep the same doubling schedule as individual cell insertions.
+fn root_slots(mut slots: usize, count: usize) -> usize {
+    assert!(slots > 0, "BUG: a heap must have an index");
+    while count > slots / 2 && slots < usize::MAX {
+        slots = grown_count(slots);
+    }
+    slots
 }
 
 impl Default for Heap {
@@ -956,6 +1077,25 @@ mod tests {
     use crate::ir::syntax::Ty;
     use crate::math::rationals::Rational;
     use std::mem::size_of;
+
+    #[test]
+    fn only_a_matching_ordered_suffix_can_share_an_id_range() {
+        use super::{put_sources, range_of, CHUNK};
+
+        let mut chunks = vec![vec![17; CHUNK - 3]];
+        let original = put_sources(&mut chunks, &[19, 23, 29]);
+        let shared = put_sources(&mut chunks, &[23, 29]);
+        assert_eq!((shared.chunk, shared.start, shared.len), (0, CHUNK - 2, 2));
+        assert_eq!(chunks.len(), 1);
+        let reversed = put_sources(&mut chunks, &[29, 23]);
+        assert_eq!((reversed.chunk, reversed.start, reversed.len), (1, 0, 2));
+        let longer = put_sources(&mut chunks, &[19, 23, 29]);
+        assert_eq!((longer.chunk, longer.start, longer.len), (1, 2, 3));
+        assert_eq!(range_of(&chunks, original), &[19, 23, 29]);
+        assert_eq!(range_of(&chunks, shared), &[23, 29]);
+        assert_eq!(range_of(&chunks, reversed), &[29, 23]);
+        assert_eq!(range_of(&chunks, longer), &[19, 23, 29]);
+    }
 
     #[test]
     fn consecutive_integers_use_distinct_heap_slots() {

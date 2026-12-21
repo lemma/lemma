@@ -65,9 +65,8 @@ theorem stab {P : Program} {ids : List Usize} (hlt : ∀ y ∈ ids, y.val < P.me
   | succ j ih => intro x hx; rw [← Nat.add_assoc, key j x hx, ih x hx]
 
 theorem init_spec (P : Program) (ids : alloc.vec.Vec Usize) :
-    plan.measures.dim_wide_loop0 ids (alloc.vec.Vec.new (alloc.vec.Vec (Usize × plan.measures.Wide)))
-      0#usize ⦃ cur => CurOk P P.measures.length 0 ids.val cur.val ⦄ := by
-  unfold plan.measures.dim_wide_loop0
+    plan.measures.empty_dimensions (alloc.vec.Vec.new _) ids.len ⦃ cur => CurOk P P.measures.length 0 ids.val cur.val ⦄ := by
+  unfold plan.measures.empty_dimensions plan.measures.empty_dimensions_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)) × Usize) =>
       ids.val.length - q.2.val)
@@ -76,7 +75,7 @@ theorem init_spec (P : Program) (ids : alloc.vec.Vec Usize) :
   · rintro ⟨cu, i⟩ ⟨hi, hl, hall⟩
     simp only at hi hl hall
     dsimp only
-    unfold plan.measures.dim_wide_loop0.body
+    unfold plan.measures.empty_dimensions_loop.body
     by_cases hlt : i.val < ids.val.length
     · have hl2 : i < alloc.vec.Vec.len ids := by scalar_tac
       simp only [hl2, ↓reduceIte]
@@ -106,16 +105,16 @@ theorem init_spec (P : Program) (ids : alloc.vec.Vec Usize) :
     intro e he; simp [alloc.vec.Vec.new] at he
 
 theorem compare_spec
-    (cur next : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)))
+    (cur next : Slice (alloc.vec.Vec (Usize × plan.measures.Wide)))
     (hl : next.val.length = cur.val.length)
     (hwf : ∀ a ∈ cur.val, ∀ p ∈ a.val, Natural.Wf p.2.magnitude)
     (hwf2 : ∀ a ∈ next.val, ∀ p ∈ a.val, Natural.Wf p.2.magnitude)
     (stable : Bool) (k : Usize) (hk : k.val ≤ next.val.length) :
-    plan.measures.dim_wide_loop1_loop0 cur stable next k ⦃ r => r = true →
+    plan.measures.dimensions_stable_loop cur next stable k ⦃ r => r = true →
       stable = true ∧ ∀ (i : Nat) (a b : alloc.vec.Vec (Usize × plan.measures.Wide)),
         k.val ≤ i → next.val[i]? = some a → cur.val[i]? = some b →
           ∀ m, wval a.val m = wval b.val m ⦄ := by
-  unfold plan.measures.dim_wide_loop1_loop0
+  unfold plan.measures.dimensions_stable_loop
   apply loop.spec_decr_nat
     (measure := fun (q : Bool × Usize) => next.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ next.val.length ∧
@@ -125,25 +124,25 @@ theorem compare_spec
   · rintro ⟨st, j⟩ ⟨hj, hst⟩
     simp only at hj hst
     dsimp only
-    unfold plan.measures.dim_wide_loop1_loop0.body
+    unfold plan.measures.dimensions_stable_loop.body
     cases st with
     | false => simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]; intro h; simp at h
     | true =>
       simp only [↓reduceIte]
       by_cases hlt : j.val < next.val.length
-      · have hl2 : j < alloc.vec.Vec.len next := by scalar_tac
+      · have hl2 : j < Slice.len next := by scalar_tac
         simp only [hl2, ↓reduceIte]
         have hn1 : next.val[j.val]? = some next.val[j.val] := List.getElem?_eq_getElem hlt
         have hjc : j.val < cur.val.length := by omega
         have hc1 : cur.val[j.val]? = some (cur.val[j.val]'hjc) := List.getElem?_eq_getElem hjc
-        rw [Lemma.Link.vec_at j hn1]
+        rw [Lemma.Link.slice_at j hn1]
         simp only [bind_ok]
-        rw [Lemma.Link.vec_at j hc1]
+        rw [Lemma.Link.slice_at j hc1]
         simp only [bind_ok]
         have hsame := wide_dim_same_spec (alloc.vec.Vec.deref next.val[j.val])
           (alloc.vec.Vec.deref (cur.val[j.val]'hjc))
-          (by intro p hp; exact hwf2 _ (List.getElem_mem hlt) p (by simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using hp))
-          (by intro p hp; exact hwf _ (List.getElem_mem hjc) p (by simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using hp))
+          (by intro p hp; rw [deref_val] at hp; exact hwf2 _ (List.getElem_mem hlt) p hp)
+          (by intro p hp; rw [deref_val] at hp; exact hwf _ (List.getElem_mem hjc) p hp)
         step with hsame as ⟨b, hb⟩
         step as ⟨j', hj'⟩
         refine ⟨by omega, ?_, by omega⟩
@@ -161,7 +160,7 @@ theorem compare_spec
           intro m
           apply wval_eq_of_map
           simpa using hb hbt
-      · have hl2 : ¬ j < alloc.vec.Vec.len next := by scalar_tac
+      · have hl2 : ¬ j < Slice.len next := by scalar_tac
         simp only [hl2, ↓reduceIte, spec_ok]
         intro _
         obtain ⟨hs0, hall⟩ := hst rfl
@@ -180,81 +179,85 @@ theorem curOk_wf {P : Program} {n k : Nat} {ids : List Usize}
   have := (h.2 i ids[i] a (List.getElem?_eq_getElem hil) (by rw [List.getElem?_eq_getElem hi, hia])).1
   exact (this.2 p hp).2.1
 
+open SC.DiscoveryWriter
+
 theorem loop1_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     (hp : DimRoom P.measures.length)
-    (hC : ∀ md ∈ P.measures, md.Counted) (ids : alloc.vec.Vec Usize) (hcl : Closed P ids.val)
+    (hC : ∀ md ∈ P.measures, md.Counted) (ids : Slice Usize) (hcl : Closed P ids.val)
     (hlt : ∀ y ∈ ids.val, y.val < P.measures.length)
-    (cur : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide))) (fuel : Usize)
+    (cur spare : alloc.vec.Vec Terms) (fuel : Usize)
+    (capacity : spare.val.length = ids.val.length)
     (stable : Bool) (hcur : CurOk P P.measures.length fuel.val ids.val cur.val)
     (hf : fuel.val ≤ P.measures.length)
     (hst : stable = true → 1 ≤ fuel.val ∧
       ∀ x ∈ ids.val, P.dimFuel fuel.val x.val = P.dimFuel (fuel.val - 1) x.val) :
-    plan.measures.dim_wide_loop1 rp.exprs rp.definitions rp.measures rp.root ids cur fuel stable ⦃ r =>
+    ∃ r, LocalRead (fun inst state =>
+      plan.measures.dimension_rounds_loop inst.MeasureBufferInst state rp ids cur spare fuel stable) r ∧
       ∃ f, f ≤ P.measures.length ∧ CurOk P P.measures.length f ids.val r.val ∧
-        ∀ x ∈ ids.val, P.dimFuel f x.val = P.dimFuel P.measures.length x.val ⦄ := by
-  unfold plan.measures.dim_wide_loop1
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec (alloc.vec.Vec (Usize × plan.measures.Wide)) × Usize × Bool) =>
-      P.measures.length - q.2.1.val + (if q.2.2 = true then 0 else 1))
-    (inv := fun q => CurOk P P.measures.length q.2.1.val ids.val q.1.val ∧
-      q.2.1.val ≤ P.measures.length ∧
-      (q.2.2 = true → 1 ≤ q.2.1.val ∧
-        ∀ x ∈ ids.val, P.dimFuel q.2.1.val x.val = P.dimFuel (q.2.1.val - 1) x.val))
-  · rintro ⟨cu, fu, st⟩ ⟨hc1, hf1, hst1⟩
-    simp only at hc1 hf1 hst1
-    dsimp only
-    unfold plan.measures.dim_wide_loop1.body
-    cases st with
-    | true =>
-      simp only [↓reduceIte, spec_ok]
-      obtain ⟨h1, h2⟩ := hst1 rfl
-      refine ⟨fu.val, hf1, hc1, ?_⟩
-      have hfix := stab hlt hcl (fu.val - 1) (by
-        intro x hx; have := h2 x hx; rwa [show fu.val - 1 + 1 = fu.val by omega])
+        ∀ x ∈ ids.val, P.dimFuel f x.val = P.dimFuel P.measures.length x.val := by
+  by_cases stop : stable = true
+  · obtain ⟨h1,h2⟩ := hst stop
+    refine ⟨cur,Checks.constant _ ?_,fuel.val,hf,hcur,?_⟩
+    · intro M inst state
+      unfold plan.measures.dimension_rounds_loop
+      rw [loop.eq_def]
+      simp [plan.measures.dimension_rounds_loop.body,stop]
+    · have hfix := stab hlt hcl (fuel.val - 1) (by
+        intro x hx; have := h2 x hx; rwa [show fuel.val - 1 + 1 = fuel.val by omega])
       intro x hx
-      have := hfix (P.measures.length - (fu.val - 1)) x hx
-      rw [show fu.val - 1 + (P.measures.length - (fu.val - 1)) = P.measures.length by omega] at this
+      have := hfix (P.measures.length - (fuel.val - 1)) x hx
+      rw [show fuel.val - 1 + (P.measures.length - (fuel.val - 1)) = P.measures.length by omega] at this
       rw [this, ← h2 x hx]
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hlt2 : fu.val < P.measures.length
-      · have hl2 : fu < alloc.vec.Vec.len rp.measures := by
-          have := meas_len h; scalar_tac
-        simp only [hl2, ↓reduceIte]
-        have hstep := dim_step_spec h hp hC fu.val hf1 (alloc.vec.Vec.deref ids)
-          (alloc.vec.Vec.deref cu) (by simpa using hcl) (by simpa using hlt) (by simpa using hc1)
-        step with hstep as ⟨nx, hnx⟩
-        simp only [deref_val] at hnx
-        have hcmp := compare_spec cu nx (by rw [hnx.1, hc1.1]) (curOk_wf hc1) (curOk_wf hnx) true 0#usize
-          (by simp)
-        step with hcmp as ⟨st1, hst2⟩
-        step as ⟨fu', hfu'⟩
-        refine ⟨?_, ?_, ?_, by simp only [hfu']; split_ifs <;> omega⟩
-        · rw [hfu']; exact hnx
-        · omega
-        · intro hs
-          have hall := hst2 hs
-          refine ⟨by omega, ?_⟩
-          intro x hx
-          obtain ⟨i, hi, hix⟩ := List.getElem_of_mem hx
-          have hil1 : i < nx.val.length := by rw [hnx.1]; exact hi
-          have hil2 : i < cu.val.length := by rw [hc1.1]; exact hi
-          have e1 := hnx.2 i x (nx.val[i]'hil1) (by rw [List.getElem?_eq_getElem hi, hix])
-            (List.getElem?_eq_getElem hil1)
-          have e2 := hc1.2 i x (cu.val[i]'hil2) (by rw [List.getElem?_eq_getElem hi, hix])
-            (List.getElem?_eq_getElem hil2)
-          have := hall i _ _ (by simp) (List.getElem?_eq_getElem hil1) (List.getElem?_eq_getElem hil2)
-          rw [hfu', show fu.val + 1 - 1 = fu.val by omega]
-          apply Finsupp.ext
-          intro m
-          rw [← e1.2 m, ← e2.2 m]
-          exact this m
-      · have hl2 : ¬ fu < alloc.vec.Vec.len rp.measures := by
-          have := meas_len h; scalar_tac
-        simp only [hl2, ↓reduceIte, spec_ok]
-        have : fu.val = P.measures.length := by omega
-        refine ⟨fu.val, hf1, hc1, ?_⟩
-        intro x hx; rw [this]
-  · exact ⟨hcur, hf, fun hh => hst hh⟩
+  have len := meas_len h
+  by_cases more : fuel < rp.measures.len
+  · obtain ⟨nx,round,hnx⟩ := dim_step_spec h hp hC fuel.val hf ids cur.deref hcl hlt spare capacity
+      (by simpa using hcur)
+    obtain ⟨flag,compare,stableEq⟩ := spec_imp_exists (compare_spec cur.deref nx.deref
+      (by simp [hnx.1,hcur.1]) (by simpa using curOk_wf hcur) (by simpa using curOk_wf hnx) true 0#usize
+      (by simp))
+    obtain ⟨next,inc,eq⟩ := spec_imp_exists (Usize.add_spec (x := fuel) (y := 1#usize) (by scalar_tac))
+    have step : next.val = fuel.val + 1 := by simpa using eq
+    have previous : flag = true → 1 ≤ next.val ∧
+        ∀ x ∈ ids.val, P.dimFuel next.val x.val = P.dimFuel (next.val - 1) x.val := by
+      intro yes
+      have hall := (stableEq yes).2
+      simp only [deref_val] at hall
+      refine ⟨by omega,?_⟩
+      intro x hx
+      obtain ⟨i,hi,hix⟩ := List.getElem_of_mem hx
+      have hil1 : i < nx.val.length := by rw [hnx.1]; exact hi
+      have hil2 : i < cur.val.length := by rw [hcur.1]; exact hi
+      have e1 := hnx.2 i x (nx.val[i]'hil1) (by rw [List.getElem?_eq_getElem hi,hix])
+        (List.getElem?_eq_getElem hil1)
+      have e2 := hcur.2 i x (cur.val[i]'hil2) (by rw [List.getElem?_eq_getElem hi,hix])
+        (List.getElem?_eq_getElem hil2)
+      have := hall i _ _ (by simp) (List.getElem?_eq_getElem hil1) (List.getElem?_eq_getElem hil2)
+      rw [step, Nat.add_sub_cancel]
+      apply Finsupp.ext
+      intro m
+      rw [← e1.2 m, ← e2.2 m]
+      exact this m
+    obtain ⟨r,tail,post⟩ := loop1_spec h hp hC ids hcl hlt nx cur next hcur.1 flag
+      (by rw [step]; exact hnx) (by scalar_tac) previous
+    refine ⟨r,round.thenCall tail ?_ ?_,post⟩
+    · intro M inst state after call
+      unfold plan.measures.dimension_rounds_loop
+      rw [loop.eq_def]
+      simp only [plan.measures.dimension_rounds_loop.body,Bool.false_eq_true,stop,more,↓reduceIte,call,bind_ok,
+        uncurry,core.result.Result.Insts.CoreOpsTry.branch,plan.measures.dimensions_stable,compare,inc]
+    · intro M inst state reason after denied
+      unfold plan.measures.dimension_rounds_loop
+      rw [loop.eq_def]
+      simp [plan.measures.dimension_rounds_loop.body,stop,more,denied,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · have eq : fuel.val = P.measures.length := by scalar_tac
+    refine ⟨cur,Checks.constant _ ?_,fuel.val,hf,hcur,fun x _ => by rw [eq]⟩
+    intro M inst state
+    unfold plan.measures.dimension_rounds_loop
+    rw [loop.eq_def]
+    simp [plan.measures.dimension_rounds_loop.body,stop,more]
+termination_by P.measures.length - fuel.val
+decreasing_by scalar_tac
 
 end Lemma.Link.Meas

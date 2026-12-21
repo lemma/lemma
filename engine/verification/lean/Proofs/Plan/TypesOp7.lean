@@ -51,10 +51,12 @@ theorem Tt_cmp_arm {a b : ir.syntax.Elem} {A B : Elem} (hA : ElemRep a A) (hB : 
     (do
       let x ← ir.syntax.same_elem a b
       let b' ← if x = true then plan.types.is_ordered a else ok false
-      ok (if b' = true then some ir.syntax.Elem.Boolean else none)) ⦃ r =>
+      ok (.Ok (if b' = true then some ir.syntax.Elem.Boolean else none),()) :
+        CopyTrace.Call (Option ir.syntax.Elem) Unit) ⦃ r =>
       match r with
-      | some e => ElemRep e Elem.boolean ∧ A = B ∧ A.Ordered
-      | none => A = B → ¬ A.Ordered ⦄ := by
+      | (.Err _,_) => False
+      | (.Ok (some e),()) => ElemRep e Elem.boolean ∧ A = B ∧ A.Ordered
+      | (.Ok none,()) => A = B → ¬ A.Ordered ⦄ := by
   step with Tt_same a b A B hA hB as ⟨x, hx⟩
   by_cases hxb : x = true
   · simp only [hxb, ↓reduceIte]
@@ -78,10 +80,12 @@ theorem Tt_is_arm {a b : ir.syntax.Elem} {A B : Elem} (hA : ElemRep a A) (hB : E
                 let b3 ← plan.types.is_text a
                 if b3 = true then ok true else plan.types.is_ordered a
           else ok false
-      ok (if b' = true then some ir.syntax.Elem.Boolean else none)) ⦃ r =>
+      ok (.Ok (if b' = true then some ir.syntax.Elem.Boolean else none),()) :
+        CopyTrace.Call (Option ir.syntax.Elem) Unit) ⦃ r =>
       match r with
-      | some e => ElemRep e Elem.boolean ∧ A = B ∧ (A = Elem.boolean ∨ A = Elem.text ∨ A.Ordered)
-      | none => A = B → ¬A = Elem.boolean ∧ ¬A = Elem.text ∧ ¬A.Ordered ⦄ := by
+      | (.Err _,_) => False
+      | (.Ok (some e),()) => ElemRep e Elem.boolean ∧ A = B ∧ (A = Elem.boolean ∨ A = Elem.text ∨ A.Ordered)
+      | (.Ok none,()) => A = B → ¬A = Elem.boolean ∧ ¬A = Elem.text ∧ ¬A.Ordered ⦄ := by
   step with Tt_same a b A B hA hB as ⟨x, hx⟩
   by_cases hxb : x = true
   · simp only [hxb, ↓reduceIte]
@@ -108,7 +112,7 @@ theorem Tt_is_arm {a b : ir.syntax.Elem} {A B : Elem} (hA : ElemRep a A) (hB : E
 theorem Tt_round_arm (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
     (Es : List Elem) (ls : List (Option ℚ)) (hF : List.Forall₂ ElemRep elems.val Es)
     (hlen : Es.length = ls.length) (hop : op = .Round ∨ op = .Floor ∨ op = .Ceil) :
-    plan.types.round_type elems ⦃ r => Tt_OpRes (opType (opIr op) (Es.zip ls)) r ⦄ := by
+    plan.types.round_type dimBuffer elems () ⦃ r => checkedType (opType (opIr op) (Es.zip ls)) r ⦄ := by
   have : opType (opIr op) (Es.zip ls) = roundType Es := by
     rcases hop with rfl | rfl | rfl <;>
       simp [opType, opIr, List.map_fst_zip, hlen]
@@ -120,20 +124,26 @@ theorem Tt_op_type_shape (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
     (hF : List.Forall₂ ElemRep elems.val Es) (hL : List.Forall₂ LitRep lits.val ls)
     (hlen : Es.length = ls.length)
     (hk : ∀ lit ∈ lits.val, ∀ k, lit = .Whole k → k.val.natAbs < 2 ^ 64) :
-    plan.types.op_type op elems lits ⦃ r => Tt_OpRes (opType (opIr op) (Es.zip ls)) r ⦄ := by
+    plan.types.try_op_type dimBuffer op elems lits () ⦃ r => checkedType (opType (opIr op) (Es.zip ls)) r ⦄ := by
   have hl := Slice.len_val elems
   have hlen' := hF.length_eq
-  unfold plan.types.op_type
-  dsimp only
+  unfold plan.types.try_op_type
+  simp (disch := (rintro ⟨decision,state⟩; cases decision <;>
+    simp [uncurry, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from])) only [forward_decision]
   by_cases hr : op = .Round ∨ op = .Floor ∨ op = .Ceil
-  · rcases hr with rfl | rfl | rfl <;> exact Tt_round_arm _ elems Es ls hF hlen (by simp)
+  · rcases hr with rfl | rfl | rfl
+    · exact Tt_round_arm .Round elems Es ls hF hlen (by simp)
+    · exact Tt_round_arm .Floor elems Es ls hF hlen (by simp)
+    · exact Tt_round_arm .Ceil elems Es ls hF hlen (by simp)
   rcases Es with _ | ⟨A, _ | ⟨B, _ | ⟨C, rest⟩⟩⟩ <;>
     rcases ls with _ | ⟨l0, _ | ⟨l1, _ | ⟨l2, lr⟩⟩⟩ <;>
     simp only [List.length_cons, List.length_nil] at hlen <;> try omega
   · -- no operand
     have hv : elems.val = [] := List.length_eq_zero_iff.mp (by rw [hlen']; rfl)
     have hn : Slice.len elems = 0#usize := UScalar.eq_of_val_eq (by rw [hl]; simp [hv])
-    cases op <;> simp [hn, Tt_when, Tt_OpRes, opType, opIr] at hr ⊢
+    cases op <;> simp [hn, Tt_when, checkedType, Tt_OpRes, opType, opIr] at hr ⊢
   · -- one operand
     obtain ⟨a, hv, hA⟩ : ∃ a, elems.val = [a] ∧ ElemRep a A := by
       generalize hv : elems.val = ev at hF
@@ -142,7 +152,7 @@ theorem Tt_op_type_shape (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
     have hn : Slice.len elems = 1#usize := UScalar.eq_of_val_eq (by rw [hl]; simp [hv])
     have eI0 : Slice.index_usize elems 0#usize = ok a := by
       rw [Tt_idx elems 0#usize (by simp [hv])]; simp [hv]
-    cases op <;> simp [hn, eI0, Tt_when, Tt_OpRes, opType, opIr] at hr ⊢
+    cases op <;> simp [hn, eI0, Tt_when, checkedType, Tt_OpRes, opType, opIr] at hr ⊢
     all_goals first
       | exact Tt_round_type elems [A] hF
       | (step with Tt_is_number a A hA as ⟨x, hx⟩
@@ -168,13 +178,13 @@ theorem Tt_op_type_shape (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
       rw [Tt_idx elems 0#usize (by simp [hv])]; simp [hv]
     have eI1 : Slice.index_usize elems 1#usize = ok b := by
       rw [Tt_idx elems 1#usize (by simp [hv])]; simp [hv]
-    cases op <;> simp [hn, eI0, eI1, Tt_when, Tt_OpRes, opType, opIr] at hr ⊢
+    cases op <;> simp [hn, eI0, eI1, Tt_when, checkedType, Tt_OpRes, opType, opIr] at hr ⊢
     all_goals try first
       | exact Tt_add_type hA hB
       | exact Tt_mul_type hA hB
       | exact Tt_div_type hA hB
-      | exact Tt_cmp_arm hA hB
-      | exact Tt_is_arm hA hB
+      | (refine spec_mono (Tt_cmp_arm hA hB) ?_; rintro ⟨((_ | _) | _), ⟨⟩⟩ h <;> exact h)
+      | (refine spec_mono (Tt_is_arm hA hB) ?_; rintro ⟨((_ | _) | _), ⟨⟩⟩ h <;> exact h)
     case neg.cons.cons.nil.cons.cons.nil.Mod =>
       step with Tt_is_number a A hA as ⟨x, hx⟩
       by_cases hxb : x = true
@@ -210,6 +220,6 @@ theorem Tt_op_type_shape (op : ir.syntax.Op) (elems : Slice ir.syntax.Elem)
       have hh := congrArg UScalar.val h; scalar_tac
     have h2 : ¬ Slice.len elems = 2#usize := fun h => by
       have hh := congrArg UScalar.val h; scalar_tac
-    cases op <;> simp [h1, h2, Tt_when, Tt_OpRes, opType, opIr] at hr ⊢
+    cases op <;> simp [h1, h2, Tt_when, checkedType, Tt_OpRes, opType, opIr] at hr ⊢
 
 end Lemma.Link

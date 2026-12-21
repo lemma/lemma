@@ -130,7 +130,8 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
     have hpl : (partsOutside n).length < Usize.max := by
       have h1 := hfr.length_eq
       omega
-    step with parts_outside_bodies_spec n hpl as ⟨parts, hparts'⟩
+    obtain ⟨parts, view, hparts'⟩ := outside_view n hpl
+    rw [view,bind_ok]
     have hxs : List.Forall₂ (fun (j : Usize) x => ExprRep ctx.program.exprs.nodes.val j.val x)
         parts.val π0.expr.framedParts := by
       unfold ids at hparts'
@@ -147,7 +148,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
           · exact Or.inr (List.mem_map.mpr ⟨x, hx, rfl⟩))
       rw [List.length_map] at this
       omega
-    refine spec_mono (parts_loop_spec hn hw p.frame hp.1 pl parts hps1 hnd1 hxs
+    refine spec_mono (parts_loop_spec hn hw p.frame hp.1 pl n parts hparts' hps1 hnd1 hxs
       (B := Usize.max / 2 + stepRoom) (by omega) hboth) ?_
     rintro r ⟨ps, hps, hnd, hmem⟩
     refine ⟨ps, hps, hnd, hboth ps hnd (fun π hπ => (hmem π).mp hπ), fun π => ?_⟩

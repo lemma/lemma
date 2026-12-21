@@ -1,4 +1,5 @@
 module
+import Proofs.Heap.Bind
 public import Proofs.Plan.RankingApplyCheck
 
 /-! `check_keyed` of `engine/src/core/plan/ranking.rs`: the rule `keyed`. -/
@@ -9,7 +10,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Proofs
+open Lemma.Ir Lemma.Proofs SC.DiscoveryWriter
 
 theorem rk_list_element (least : Option ir.syntax.Ty) (T0 : Option Ty)
     (hrep : (least = none ∧ T0 = none) ∨ ∃ t T', least = some t ∧ T0 = some T' ∧ TyRep t T') :
@@ -71,9 +72,12 @@ theorem rk_list_element_least {P : Program} {Γ : Scope} {l : Expr} (hΓ : Scope
       | elem E => exact hT.elim
       | list E => exact hT.elim
 
-theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
-    {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
-    (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
+theorem rk_check_keyed {P : Program} {A : Annotations}
+    {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp))) {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
+    (hAll : AnnRepAll ra A)
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (x : Usize) (e' : Expr) (hE : L.e = .unique e' ∨ L.e = .index e')
     (hx : ExprRep rp.exprs.nodes.val x.val e') (node : ir.program.Node) (parts : Slice Usize)
     (view : parts.val.map (·.val) = nodeParts node)
@@ -81,11 +85,12 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
       parts.val L.e.parts)
     (hlt : ∀ y ∈ parts.val, y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
-    (hcap : stack.val.length + parts.val.length ≤ Usize.max)
+    (hcap : stack.val.length + parts.val.length ≤ nodeLimit) (copies : RankCopies item)
     (hbn : L.Γ.binders.length < nodeLimit) :
-    plan.ranking.check_keyed rp ra item x node stack ⦃ r =>
-      RkStep P A rp ra item L stack r ⦄ := by
+    ∃ r, Checks (fun inst state => plan.ranking.check_keyed inst state (members,roots) rp ra item (x,node) stack) r ∧
+      RkStep P A rp ra item L stack r := by
   unfold plan.ranking.check_keyed
+  simp only [uncurry]
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
@@ -102,21 +107,66 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
     have := hparts.length_eq; rw [hep] at this; simpa using this
   by_cases hc : i = 1#usize
   · simp only [hc, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 node parts view stack hcap
-    step with hpush as ⟨b, st1, hb1, hb2⟩
+    have hpush := rk_push_parts_below hin.2.2.2.1 item L.a hit.2.2.2.1 node parts view stack hcap copies
+    obtain ⟨⟨b,st1⟩,push,hb1,hb2⟩ := hpush
     by_cases hb : b = true
-    · simp only [hb, ↓reduceIte]
+    · subst b
       have hfe := rk_part_fit hit hep
-      obtain ⟨o, ho, hmatch⟩ := hL rp ra P A item.scope x L.Γ e' hin hit.2.2.2.2.1 hit.2.1 hx hfe hbn
-      rw [ho]
-      simp only [bind_ok]
-      -- the result, whatever it is, is decided by X
+      obtain ⟨o,call,writes,hmatch⟩ := tm_least_type_checked tyDec_tmNeeds hin
+        (index := some members) (by intro t ht; cases ht; exact hMembers)
+        item.scope x hit.2.2.2.2.1 hit.2.1 hx hfe hbn
+      change plan.typing.least_in (some members) rp item.scope none x = ok o at call
+      have read := Checks.infer call writes
+      suffices ∃ b, (do
+          let elt ← plan.ranking.list_element o
+          let ds ← match elt with
+            | none => ok none
+            | some e => plan.types.inst_defs e
+          match ds with
+          | none => ok false
+          | some defs => do
+            let ids ← plan.types.InstanceDefs.as_slice defs
+            let rank ← plan.ann_rank ra item.ann
+            plan.ranking.key_ranks_ok roots rp ra ids rank) = ok b ∧
+          RkStep P A rp ra item L stack (b,st1) by
+        obtain ⟨b,decision,step⟩ := this
+        refine ⟨(b,st1),?_,step⟩
+        apply push.thenCall
+        case success =>
+          intro M inst state mid h
+          simp only [h,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,ite_true]
+          rfl
+        case failure =>
+          intro M inst state reason mid h
+          simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+        apply read.thenCall (Checks.pure _)
+        · intro M inst state mid h
+          simp only [h,uncurry,bind_ok]
+          obtain ⟨elt,part,rest⟩ := (HeapSpec.bind_eq_ok ..).mp decision
+          rw [part,bind_ok]
+          obtain ⟨ds,defs,post⟩ := (HeapSpec.bind_eq_ok ..).mp rest
+          cases elt <;> simp only at defs ⊢ <;> rw [defs] <;> simp only [bind_ok]
+          all_goals
+            cases ds with
+            | none =>
+              simp at post
+              simp [post]
+            | some ids =>
+              simp only at post
+              obtain ⟨slice,view,tail⟩ := (HeapSpec.bind_eq_ok ..).mp post
+              obtain ⟨rank,get,finish⟩ := (HeapSpec.bind_eq_ok ..).mp tail
+              simp [view,get,finish]
+        · intro M inst state reason mid h
+          simp [h,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+      apply spec_imp_exists
       have hfin : ∀ (r : Bool × alloc.vec.Vec plan.ranking.Item), (r.1 = true ↔ X) → r.2 = st1 →
           RkStep P A rp ra item L stack r := by
         intro r hr1 hr2
         exact rk_step_core hit X parts.val parts.property hparts hlt
-          ⟨⟨fun h => ⟨hb1.mp hb, hr1.mp h⟩, fun h => hr1.mpr h.2⟩, fun h => by
-            obtain ⟨refs, hrefs, hs⟩ := hb2 hb
+          ⟨⟨fun h => ⟨hb1.mp rfl, hr1.mp h⟩, fun h => hr1.mpr h.2⟩, fun h => by
+            obtain ⟨refs, hrefs, hs⟩ := hb2 rfl
             exact ⟨refs, hrefs, by rw [hr2]; exact hs⟩⟩ hRk
       cases o with
       | none =>
@@ -156,12 +206,13 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
             obtain ⟨E0, s0, h0, h1, -⟩ := hw.mp h
             rw [hlE] at h0; obtain rfl := Option.some.inj h0
             rw [hm2] at h1; cases h1
-          | some v =>
-            obtain ⟨S, hS, hSrep⟩ := hm2
+          | some defs =>
+            obtain ⟨S, hS, v, read, hSrep⟩ := hm2
+            simp only [read, bind_ok]
             obtain ⟨i1, hi1, hi1v⟩ := hit.2.2.2.1.rank
             rw [hi1]
             simp only [bind_ok]
-            have hkr := rk_key_ranks_ok hin.1 hAll (alloc.vec.Vec.deref v) i1
+            have hkr := rk_key_ranks_ok hin.1 hAll hRoots (alloc.vec.Vec.deref v) i1
             step with hkr as ⟨b1, hb1'⟩
             have hXK : X ↔ K S := by
               refine hw.trans ?_
@@ -186,11 +237,19 @@ theorem rk_check_keyed (hL : Decide.leastType) {P : Program} {A : Annotations}
             refine hfin (b1, st1) ?_ rfl
             simp only [Lemma.Proofs.deref_val] at hb1'
             rw [hb1', ← hKv, hXK]
-    · simp only [hb, Bool.false_eq_true, ↓reduceIte, spec_ok]
+    · have fail : b = false := by simpa using hb
+      subst b
+      refine ⟨(false,st1),push.thenCall (Checks.pure _) ?_ ?_,?_⟩
+      · intro M inst state mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M inst state reason mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
       exact rk_step_core hit X parts.val parts.property hparts hlt
         ⟨⟨fun h => absurd h (by simp), fun h => absurd (hb1.mpr h.1) hb⟩, fun h => absurd h (by simp)⟩ hRk
   · have hne : (i != 1#usize) = true := by simpa using hc
-    simp only [hne, ↓reduceIte, spec_ok]
+    simp only [hne, ↓reduceIte]
+    refine ⟨(false,stack),Checks.pure _,?_⟩
     refine ⟨fun _ hR => ?_, fun h => absurd h (by simp)⟩
     have := (hRk.mp hR).1.1
     apply hc

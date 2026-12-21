@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.SlotStorage
+public import Proofs.Plan.ReportIndexes
 public import Specification.Ir.IndexStorage
 public import Proofs.Plan.CheckedTable
 public import Proofs.Plan.RoomBuffers
@@ -14,31 +16,6 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Ir Lemma.Ir.Execution
 namespace Lemma.Link.PlanRoom
 open HeapSpec TableSpec
 
-def SlotTrace (count : Usize) (slots : alloc.vec.Vec Usize) : Prop :=
-  Lemma.Machine.History (eval.table.KeyTable.try_empty_loop.body count)
-    (fun s _ => s.val.length ≤ count.val ∧ s.val = List.replicate s.val.length 0#usize)
-    (alloc.vec.Vec.new Usize) slots
-
-theorem clear_slots (count : Usize) :
-    eval.table.KeyTable.try_empty_loop (alloc.vec.Vec.new Usize) count ⦃ slots =>
-      SlotTrace count slots ∧ slots.val = List.replicate count.val 0#usize ⦄ := by
-  unfold eval.table.KeyTable.try_empty_loop SlotTrace
-  apply QueryWorld.invariantHistory
-    (post := fun s : alloc.vec.Vec Usize => s.val = List.replicate count.val 0#usize) (measure := fun s : alloc.vec.Vec Usize => count.val - s.val.length)
-    (inv := fun s => s.val.length ≤ count.val ∧ s.val = List.replicate s.val.length 0#usize)
-  · rintro slots ⟨le,zeros⟩
-    unfold eval.table.KeyTable.try_empty_loop.body
-    by_cases active : alloc.vec.Vec.len slots < count
-    · have lt : slots.val.length < count.val := by clear zeros; scalar_tac
-      simp only [active, ite_true]
-      step with alloc.vec.Vec.push_spec slots 0#usize (by clear zeros; scalar_tac) as ⟨more, hm⟩
-      rw [hm,List.length_append,List.length_singleton,List.replicate_succ']
-      exact ⟨by omega, congrArg (· ++ [0#usize]) zeros, by omega⟩
-    · have eq : slots.val.length = count.val := by clear zeros; scalar_tac
-      simp only [active, ite_false, spec_ok]
-      exact eq ▸ zeros
-  · simp
-
 theorem same_count {n : Nat} {r s : core.result.Result Usize eval.storage.Stop}
     (a : Counted n r) (b : Counted n s) : r = s := by
   cases r <;> cases s <;> simp only [Counted] at a b
@@ -53,7 +30,7 @@ variable {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Progra
 
 theorem checked_index (data : DataRoom rp ra) (count : Usize)
     (hc : count.val = 2 * ra.members.val.length + 1) :
-    ∃ slots idx, eval.table.KeyTable.try_empty_loop (alloc.vec.Vec.new Usize) count = ok slots ∧
+    ∃ slots idx, eval.storage.clear_slots (alloc.vec.Vec.new Usize) count = ok slots ∧
       SlotTrace count slots ∧
       let start : eval.table.KeyTable := ⟨alloc.vec.Vec.new eval.table.KeyEntry,slots⟩
       eval.context.index_members ra start = ok idx ∧
@@ -131,7 +108,7 @@ def Funded (host : eval.storage.Storage M) (state next : M)
       Backed host s t (alloc.vec.Vec.new eval.table.KeyEntry) ra.members.val.length 0#usize ∧
       Backed host t next (alloc.vec.Vec.new Usize) count.val 0#usize ∧
       SizeTrace (alloc.vec.Vec.deref ra.nodes) sizes ∧ SlotTrace count slots ∧
-      eval.table.KeyTable.try_empty_loop (alloc.vec.Vec.new Usize) count = ok slots ∧
+      eval.storage.clear_slots (alloc.vec.Vec.new Usize) count = ok slots ∧
       let start : eval.table.KeyTable := ⟨alloc.vec.Vec.new eval.table.KeyEntry,slots⟩
       eval.context.index_members ra start = ok idx ∧
       IndexTrace ra (fun _ k => k = count.val) start idx ∧
@@ -150,6 +127,8 @@ def Checked (host : eval.storage.Storage M) (state : M)
   (ordinary = ok (match out.1 with | .Ok _ => .Ok () | .Err e => .Err e) ∧
     live out.2 history ∧ Passed m history ∧ Funded host state out.2 rp ra ∧
     ∀ index, out.1 = .Ok index → KeyTableRep index (onTwo (memberAnnAt ra)) ∧
+      (∃ start, eval.table.KeyTable.sized (alloc.vec.Vec.len ra.members) = ok start ∧
+        eval.context.index_members ra start = ok index) ∧
       ∃ other, eval.context.member_ann_table ra = ok other ∧ KeyTableRep other (onTwo (memberAnnAt ra))) ∨
   (out.1 = .Err .Refused ∧ ∃ bytes, ResourceFailureAt m history (.refused bytes))
 
@@ -167,7 +146,7 @@ theorem empty_index (physical : CountingHost host m live word entry)
     (here : live state prior) (passed : Passed m prior)
     (n : Usize) (room : 64 * n.val ≤ Usize.max) :
     ∃ (count : Usize) (slots : alloc.vec.Vec Usize), count.val = 2 * n.val + 1 ∧
-      eval.table.KeyTable.try_empty_loop (alloc.vec.Vec.new Usize) count = ok slots ∧
+      eval.storage.clear_slots (alloc.vec.Vec.new Usize) count = ok slots ∧
       SlotTrace count slots ∧ slots.val = List.replicate count.val 0#usize ∧
       Supplied m (fun u history => live u history ∧ ∃ t,
         Backed host state t (alloc.vec.Vec.new eval.table.KeyEntry) n.val 0#usize ∧
@@ -283,7 +262,8 @@ theorem try_room_spec (physical : CountingHost host m live word entry)
           refine .inl ⟨rfl,by simpa [List.append_assoc,indexEvents,amountVal] using live3,
             by simpa [List.append_assoc,indexEvents,amountVal] using passed3,funded,?_⟩
         all_goals intro ix found; cases found
-        exact ⟨valid,index,hi,rep⟩
+        exact ⟨valid,⟨_,sized_of_slots _ roomMembers slots (by rw [zeros,amountVal]; rfl),call⟩,
+          index,hi,rep⟩
 
       · simp [hs,denied,uncurry,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

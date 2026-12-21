@@ -1,10 +1,16 @@
 module
 public import Proofs.Theorems
-public import Proofs.Plan.CheckedCalls
+public import Proofs.Plan.CheckedLoad
+public import Proofs.Plan.RowStorage
 public import Proofs.Machine.Eval
 public import Proofs.Machine.Extend
 public import Proofs.Machine.Response
 public import Proofs.ExecutionSchedule
+public import Proofs.ExecutionHeap
+public import Proofs.ExecutionPath
+public import Proofs.ExecutionRoots
+public import Proofs.Machine.RootRoom
+public import Proofs.ExecutionIntake
 
 /-! The calls that the runtime makes (`engine/src/runtime/mod.rs`): `plan`, the list check and
 `intake`, then the checked evaluation of the roots, and on its memo `explain`, `total`, `query` and
@@ -18,20 +24,81 @@ open Lemma.Link Lemma.Ir
 namespace Lemma.Proofs
 
 /-- The checked root evaluator of the runtime returns an evaluation, stops for the work of the
-answer, or reports a refused or unrepresentable push of the stack. -/
+answer, or reports a refused or unrepresentable root, stack or memo growth. -/
 theorem checkedRoots {M : Type} {host : eval.storage.Storage M}
     {machine : Execution.Machine} {initial : M}
-    (physical : Execution.StackHost host machine initial)
+    (physical : Execution.EvalHost host machine initial)
     (width : machine.bits = Aeneas.Std.Usize.numBits) :
     Lemma.Machine.CheckedRoots host machine initial :=
   Lemma.Machine.checked_roots stepRefines stepCursor_proof determinism physical width
 
 open Aeneas Aeneas.Std Result WP in
+/-- The extra paths stored by an input contribute to the index charge.
+The number of entries and the number of pending frames are unchanged. -/
+theorem checkedRoots_growth_from {M : Type} {host : eval.storage.Storage M}
+    {machine : Execution.Machine} {initial : M}
+    (physical : Execution.EvalHost host machine initial)
+    (width : machine.bits = Usize.numBits)
+    (stride : ∀ {state s events} {b : Execution.Buffer},
+      Execution.StackHistory host machine initial state s events →
+      b.At host state s.items s.top machine events → b.stride.val ≤ 24)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap) (small : CellsSmall heap)
+    (hc : c.Fits) (hd : c.δ = δRust) (setup : Setup c c.ann) (law : EvalLaw c E)
+    (work : 64 * Lemma.Machine.workFromCells c E heap.cells.val.length < 2 ^ machine.bits) :
+    eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
+      | .Err reason => reason = .Refused ∧ ((∃ state s events, ∃ b : Execution.Buffer,
+          Execution.StackHistory host machine initial state s events ∧
+          b.At host state s.items s.top machine events ∧
+          s.top.val < E.length ∧ b.capacity.val < s.top.val+1 ∧
+          machine.grants (events ++ [.index (s.top.val+1)]) ((s.top.val+1)*b.stride.val) = false) ∨
+          ∃ state s events next n writes,
+            Execution.StackHistory host machine initial state s events ∧
+            n ≤ max E.length (Lemma.Machine.rootMembers c) ∧
+            Execution.MemoAction host machine state events next n writes (some reason) ∧
+            ∃ before bytes after, writes = before ++ .allocate bytes :: after ∧
+              machine.grants (events ++ before) bytes = false)
+      | .Ok (memo, roots) => ∃ es ps,
+          Lemma.Machine.AnswerEnv ctx r.2 c memo es ∧ EvalLaw c es ∧
+          List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
+          ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
+  have empty : Execution.Passed machine [] := by simp [Execution.Passed]
+  refine spec_mono (Lemma.Machine.checked_roots_history stepRefines stepCursor_proof
+    determinism empty physical width rep wf small hc hd setup law) ?_
+  have usual : 64 * Lemma.Machine.machineWork c E < 2 ^ machine.bits := by
+    unfold Lemma.Machine.workFromCells at work
+    omega
+  rintro ⟨result,h⟩ post
+  cases result with
+  | Ok pair =>
+    obtain ⟨_,es,ps,-,-,facts⟩ := post
+    exact ⟨es,ps,facts⟩
+  | Err reason =>
+    rcases post with ⟨failed | memo,_⟩ | indices
+    · change Execution.StackStop host machine initial E.length reason at failed
+      have length : 64 * E.length < 2 ^ machine.bits := by
+        unfold Lemma.Machine.machineWork Lemma.Machine.answerWork at usual
+        omega
+      refine And.imp_right Or.inl (failed.refused (by omega) ?_)
+      intro state s events b hist observed
+      have small := Nat.mul_le_mul_left E.length (stride hist observed)
+      have half : 2 ^ machine.bits = 2 ^ (machine.bits - 1) * 2 := by
+        have positive := machine.positive
+        rw [← Nat.pow_succ]
+        congr 1
+        omega
+      omega
+    · obtain ⟨fits,minRoom⟩ := Lemma.Machine.memo_work_fits width usual
+      exact And.imp_right Or.inr (memo.refused fits minRoom)
+    · rw [width] at work
+      exact absurd work (Lemma.Machine.stopFor_of_stopped indices).2
+
+open Aeneas Aeneas.Std Result WP in
 /-- A pending frame consists of three machine words. If the work of evaluation fits,
-the checked stack can stop only for a growth denied by the host. -/
+checked root, stack and memo growth can stop only for an allocation denied by the host. -/
 theorem checkedRoots_growth {M : Type} {host : eval.storage.Storage M}
     {machine : Execution.Machine} {initial : M}
-    (physical : Execution.StackHost host machine initial)
+    (physical : Execution.EvalHost host machine initial)
     (width : machine.bits = Usize.numBits)
     (stride : ∀ {state s events} {b : Execution.Buffer},
       Execution.StackHistory host machine initial state s events →
@@ -41,151 +108,125 @@ theorem checkedRoots_growth {M : Type} {host : eval.storage.Storage M}
     (hc : c.Fits) (hd : c.δ = δRust) (setup : Setup c c.ann) (law : EvalLaw c E)
     (work : 64 * Lemma.Machine.machineWork c E < 2 ^ machine.bits) :
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
-      | .Err reason => reason = .Refused ∧ ∃ state s events, ∃ b : Execution.Buffer,
+      | .Err reason => reason = .Refused ∧ ((∃ state s events, ∃ b : Execution.Buffer,
           Execution.StackHistory host machine initial state s events ∧
           b.At host state s.items s.top machine events ∧
           s.top.val < E.length ∧ b.capacity.val < s.top.val+1 ∧
-          machine.grants (events ++ [.index (s.top.val+1)]) ((s.top.val+1)*b.stride.val) = false
+          machine.grants (events ++ [.index (s.top.val+1)]) ((s.top.val+1)*b.stride.val) = false) ∨
+          ∃ state s events next n writes,
+            Execution.StackHistory host machine initial state s events ∧
+            n ≤ max E.length (Lemma.Machine.rootMembers c) ∧
+            Execution.MemoAction host machine state events next n writes (some reason) ∧
+            ∃ before bytes after, writes = before ++ .allocate bytes :: after ∧
+              machine.grants (events ++ before) bytes = false)
       | .Ok (memo, roots) => ∃ es ps,
           Lemma.Machine.AnswerEnv ctx r.2 c memo es ∧ EvalLaw c es ∧
           List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) roots.val ps ∧
           ∀ π, c.RootPlace π ↔ π ∈ ps ⦄ := by
-  refine spec_mono (checkedRoots physical width rep wf init hc hd setup law) ?_
-  rintro ⟨result,h⟩ post
-  cases result with
-  | Ok pair =>
-    obtain ⟨es,ps,-,-,facts⟩ := post
-    exact ⟨es,ps,facts⟩
+  exact checkedRoots_growth_from physical width stride rep wf init.2 hc hd setup law
+    (by rwa [Lemma.Machine.workFromCells_initial E init])
+
+open Aeneas Aeneas.Std Result WP Execution PathsSpec Lemma.Machine in
+/-- The three calls after input delivery use the same host. Rejection
+finishes at intake. The root evaluator starts after the last successful
+heap reservation, even when some vectors already had enough capacity. -/
+theorem checkedEvaluation {M : Type} {host : eval.storage.Storage M}
+    {m : Execution.Machine} {live : M → List Event → Prop} {state : M} {prior : List Event}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (b : IntakeHost host m live) (here : live state prior) (passed : Passed m prior)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap)
+    (hc : c.Fits) (hd : c.δ = δRust) (plan : Planned c.prog c.ann)
+    (paths : RequestPaths heap)
+    (input : 4 * heap.cells.val.length < 2 ^ (m.bits - 1))
+    (members : 4 * rootMembers c < 2 ^ (m.bits - 1))
+    (buffers : ∀ {s events}, IntakeHistory b state prior s events →
+      ∃ slots : RootBuffers, slots.At host m live s events heap (rootMembers c))
+    (physical : ∀ {s events}, live s events → Passed m events → EvalHost host (m.after events) s) :
+    eval.try_intake host ctx heap state ⦃ r => match r.1 with
+      | .Err reason => IntakeStop b state prior reason
+      | .Ok accepted => (accepted = true ↔ c.Intake) ∧ ∃ history,
+          IntakeHistory b state prior r.2 history ∧ (accepted = true →
+          ∃ E n, EvalLaw c E ∧ ctx.root_count = ok n ∧ n.val = rootMembers c ∧
+          ∃ slots : RootBuffers, slots.At host m live r.2 history heap (rootMembers c) ∧
+            let events := history ++ slots.events heap (rootMembers c)
+            heap.try_root_space host n r.2 ⦃ t => t.2.1 = heap ∧ match t.1 with
+              | .Err reason => PlanRoom.GrowthStop m events reason
+              | .Ok _ => live t.2.2 events ∧ Passed m events ∧
+                RootBacking host r.2 t.2.2 heap (heap.cells.val.length + rootMembers c + 1)
+                  slots.available slots.headers slots.capacity ∧
+                RootRun host m t.2.2 events ctx heap c E ⦄) ⦄ := by
+  refine spec_mono (checked_intake b here passed rep wf plan) ?_
+  rintro ⟨decision,s⟩ result
+  cases decision with
+  | Err reason => exact result
+  | Ok accepted =>
+    obtain ⟨⟨history,steps⟩,valid⟩ := result
+    refine ⟨valid,history,steps,?_⟩
+    intro yes
+    have setup : Setup c c.ann := ⟨plan,rfl,valid.mp yes⟩
+    obtain ⟨E,law⟩ := setup.structural.evaluate
+    obtain ⟨slots,backing⟩ := buffers steps
+    obtain ⟨n,get,eq,_,reserve⟩ :=
+      paths.reserve_roots rep setup b.width steps.current.1 steps.current.2 input members backing
+    refine ⟨E,n,law,get,eq,slots,backing,spec_mono reserve ?_⟩
+    rintro ⟨choice,h,next⟩ ⟨same,post⟩
+    refine ⟨same,?_⟩
+    cases choice with
+    | Err reason => exact post
+    | Ok =>
+      obtain ⟨alive,okEvents,backed⟩ := post
+      exact ⟨alive,okEvents,backed,checked_roots_history stepRefines stepCursor_proof
+        determinism okEvents (physical alive okEvents) b.width rep wf paths.small hc hd setup law⟩
+
+open Aeneas Aeneas.Std Result WP Execution PathsSpec Lemma.Machine in
+/-- The actual path heap determines the room needed for the root cells.
+If the work and layouts fit and every request is granted, all three calls
+return. For encoded inputs `root_return_room` supplies both inequalities. -/
+theorem checkedEvaluation_returns {M : Type} {host : eval.storage.Storage M}
+    {m : Execution.Machine} {live : M → List Event → Prop} {state : M} {prior : List Event}
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry}
+    (b : IntakeHost host m live) (here : live state prior) (passed : Passed m prior)
+    (rep : CtxRep ctx heap c) (wf : WfCtx ctx heap)
+    (hc : c.Fits) (hd : c.δ = δRust) (setup : Setup c c.ann) (law : EvalLaw c E)
+    (paths : RequestPaths heap)
+    (room : (heap.cells.val.length + rootMembers c + 1) * 96 < 2 ^ (m.bits - 1))
+    (work : 64 * workFromCells c E heap.cells.val.length < 2 ^ m.bits)
+    (space : ∀ {s events next writes result}, IntakeHistory b state prior s events →
+      IntakeAction b s events next writes result → Addressable m.bits writes)
+    (buffers : ∀ {s events}, IntakeHistory b state prior s events →
+      ∃ slots : RootBuffers, slots.At host m live s events heap (rootMembers c))
+    (physical : ∀ {s events}, live s events → Passed m events → EvalHost host (m.after events) s)
+    (stride : ∀ {s prior t stack events} {frame : Buffer}, live s prior →
+      StackHistory host (m.after prior) s t stack events →
+      frame.At host t stack.items stack.top (m.after prior) events → frame.stride.val ≤ 24)
+    (grants : ∀ history bytes, m.grants history bytes = true) :
+    ∃ s history n next memo roots h es ps,
+      eval.try_intake host ctx heap state = ok (.Ok true,s) ∧
+      IntakeHistory b state prior s history ∧ ctx.root_count = ok n ∧ n.val = rootMembers c ∧
+      heap.try_root_space host n s = ok (.Ok (),heap,next) ∧
+      eval.try_eval_with_roots host ctx heap next = ok (.Ok (memo,roots),h) ∧
+      AnswerEnv ctx h c memo es ∧ EvalLaw c es ∧
+      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
+      ∀ π, c.RootPlace π ↔ π ∈ ps := by
+  obtain ⟨accepted,s,history,check,valid,steps,active,okInput⟩ :=
+    intake_completes b here passed rep wf setup.planned space grants
+  obtain rfl := valid.mpr setup.intake
+  obtain ⟨slots,backing⟩ := buffers steps
+  obtain ⟨n,next,get,eq,reserve,alive,okHeap,_⟩ :=
+    paths.roots_granted_for rep setup b.width active okInput room backing
+      (fun _ _ _ _ => grants _ _)
+  obtain ⟨⟨decision,h⟩,call,post⟩ := spec_imp_exists
+    (checkedRoots_growth_from (physical alive okHeap) b.width (fun hist obs => stride alive hist obs)
+      rep wf paths.small hc hd setup law work)
+  cases decision with
   | Err reason =>
-    rcases post with failed | indices
-    · have length : 64 * E.length < 2 ^ machine.bits := by
-        unfold Lemma.Machine.machineWork Lemma.Machine.answerWork at work
-        omega
-      refine failed.refused (by omega) ?_
-      intro state s events b hist observed
-      have small := Nat.mul_le_mul_left E.length (stride hist observed)
-      have half : 2 ^ machine.bits = 2 ^ (machine.bits - 1) * 2 := by
-        have positive := machine.positive
-        rw [← Nat.pow_succ]
-        congr 1
-        omega
-      omega
-    · rw [width] at work
-      exact absurd work (Lemma.Machine.stopFor_of_stopped indices).2
-
-section
-open Aeneas Aeneas.Std Result Execution PlanRoom
-
-variable {M : Type} {host : eval.storage.Storage M} {m : Execution.Machine}
-    {live : M → List Event → Prop} {word entry header root stride app spot : Usize} {g : Execution.WalkGrowth} {edges : Execution.Growth}
-    {initial : M} {prior : List Event} {d : PlanData} {P : Program} {A : Annotations}
-
-/-- The checked planner accepts exactly the same programs and preserves the
-complete report set. A stopped call identifies the first denied buffer or
-a work demand too large for the target. -/
-theorem checkedPlan (physical : PlannerHost host m live word entry header root stride app spot g edges)
-    (here : live initial prior) (passed : Passed m prior)
-    (rep : PlanRep d P A) (sized : PlanSized d.program d.annotations P A)
-    (hp : P.Representable) (ha : Annotations.Representable P A) :
-    let events := prior ++ roomEvents d.program d.annotations word entry ++
-      reportStorage d.program d.annotations P A word entry header root stride app spot g edges
-    (runChecked m events (planWork P A) (plan.try_plan host d.program d.annotations initial)).Meets
-      m (events ++ demand (planWork P A)) (fun verdict =>
-        (verdict = .Ok () ↔ Accepted P A) ∧
-        ∀ rs, verdict = .Err rs → (∃ xs, List.Forall₂ ReportRep rs.val xs) ∧
-          ∀ xs, List.Forall₂ ReportRep rs.val xs →
-            xs.Nodup ∧ xs ≠ [] ∧ ∀ x, x ∈ xs ↔ x ∈ Reports P A) := by
-  obtain ⟨r,old,post⟩ := planRefines d P A rep hp ha
-  apply (checked_calls physical here passed rep hp ha).1.meets physical.counting.width old
-  cases r with
-  | Err reason => exact ⟨post.1,post.2 sized⟩
-  | Ok verdict =>
-    cases verdict with
-    | Ok u =>
-      cases u
-      exact ⟨⟨fun _ => post.1,fun _ => rfl⟩,fun _ h => nomatch h⟩
-    | Err rs =>
-      exact ⟨iff_of_false (by simp) post.1,fun _ h => by cases h; exact post.2⟩
-
-theorem checkedLists (physical : PlannerHost host m live word entry header root stride app spot g edges)
-    (here : live initial prior) (passed : Passed m prior)
-    (rep : PlanRep d P A) (sized : PlanSized d.program d.annotations P A)
-    (hp : P.Representable) (ha : Annotations.Representable P A) (accepted : Accepted P A) :
-    let events := prior ++ roomEvents d.program d.annotations word entry
-    (runChecked m events (planWork P A)
-      (plan.input_lists.try_missing_list_fallback host d.program d.annotations initial)).Meets
-      m (events ++ demand (planWork P A)) (fun found => found = none ↔ ListsNeverMissing P A) := by
-  obtain ⟨r,old,post⟩ := listsRefines d P A rep hp ha accepted
-  apply (checked_calls physical here passed rep hp ha).2.1.meets physical.counting.width old
-  cases r with
-  | Err reason => exact ⟨post.1,post.2 sized⟩
-  | Ok => exact post
-
-theorem checkedPrepared {data : CtxData} {c : Ctx}
-    (physical : PlannerHost host m live word entry header root stride app spot g edges)
-    (here : live initial prior) (passed : Passed m prior)
-    (rep : CtxDataRep data c) (sized : PlanSized data.program data.annotations c.prog c.ann)
-    (hc : c.Representable) (accepted : Accepted c.prog c.ann) :
-    let events := prior ++ roomEvents data.program data.annotations word entry
-    (runChecked m events (planWork c.prog c.ann)
-      (eval.context.Prepared.try_new host data.program data.annotations initial)).Meets
-      m (events ++ demand (planWork c.prog c.ann)) (fun prepared => c.Fits ∧
-        ∃ ctx, eval.context.Ctx.new prepared data.request = ok ctx ∧
-          CtxRep ctx data.heap c ∧ WfCtx ctx data.heap) := by
-  have input : PlanRep ⟨data.program,data.annotations⟩ c.prog c.ann :=
-    ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,rep.2.2.2.2.1⟩
-  obtain ⟨r,old,post⟩ := Encode.newRefines data c rep hc accepted
-  apply (checked_calls physical here passed input hc.1 hc.2.1).2.2.meets physical.counting.width old
-  cases r with
-  | Err reason => exact ⟨post.1,post.2 sized⟩
-  | Ok => exact post
-
-end
-
-open Aeneas Aeneas.Std Result Execution PlanRoom in
-/-- Each successful admission stage supplies the history for the next. The
-prepared value is exactly the one used by the context and evaluation proofs. -/
-theorem checkedPreparation {M : Type} {host : eval.storage.Storage M}
-    {m : Execution.Machine} {live : M → List Event → Prop} {word entry header root stride app spot : Usize} {g : Execution.WalkGrowth} {edges : Execution.Growth}
-    {initial planned listed ready : M} {prior : List Event} {d : CtxData} {c : Ctx}
-    {p : eval.context.Prepared}
-    (physical : PlannerHost host m live word entry header root stride app spot g edges)
-    (here : live initial prior) (passed : Passed m prior)
-    (rep : CtxDataRep d c) (hc : c.Representable)
-    (verdict : plan.try_plan host d.program d.annotations initial = ok (.Ok (.Ok ()),planned))
-    (lists : plan.input_lists.try_missing_list_fallback host d.program d.annotations planned =
-      ok (.Ok none,listed))
-    (prepared : eval.context.Prepared.try_new host d.program d.annotations listed =
-      ok (.Ok p,ready)) :
-    let events := roomEvents d.program d.annotations word entry
-    let history := prior ++ events ++ reportStorage d.program d.annotations c.prog c.ann word entry header root stride app spot g edges ++ events ++ events
-    live ready history ∧ Passed m history ∧
-    plan.plan d.program d.annotations = ok (.Ok (.Ok ())) ∧
-    plan.input_lists.missing_list_fallback d.program d.annotations = ok (.Ok none) ∧
-    eval.context.Prepared.new d.program d.annotations = ok (.Ok p) ∧
-    Accepted c.prog c.ann ∧ ListsNeverMissing c.prog c.ann ∧ c.Fits ∧
-    ∃ ctx, eval.context.Ctx.new p d.request = ok ctx ∧ CtxRep ctx d.heap c ∧ WfCtx ctx d.heap := by
-  let data : PlanData := ⟨d.program,d.annotations⟩
-  have input : PlanRep data c.prog c.ann :=
-    ⟨rep.1,rep.2.1,rep.2.2.1,rep.2.2.2.1,rep.2.2.2.2.1⟩
-  obtain ⟨r,old,valid⟩ := planRefines data c.prog c.ann input hc.1 hc.2.1
-  obtain ⟨first,live1,pass1⟩ :=
-    (checked_calls physical here passed input hc.1 hc.2.1).1.success old verdict
-  rw [first,ok.injEq] at old
-  subst r
-  have accepted : Accepted c.prog c.ann := valid.1
-  obtain ⟨q,priorList,found⟩ := listsRefines data c.prog c.ann input hc.1 hc.2.1 accepted
-  obtain ⟨second,live2,pass2⟩ :=
-    (checked_calls physical live1 pass1 input hc.1 hc.2.1).2.1.success priorList lists
-  rw [second,ok.injEq] at priorList
-  subst q
-  obtain ⟨r,make,post⟩ := Encode.newRefines d c rep hc accepted
-  obtain ⟨third,live3,pass3⟩ :=
-    (checked_calls physical live2 pass2 input hc.1 hc.2.1).2.2.success make prepared
-  change eval.context.Prepared.new d.program d.annotations = ok (.Ok p) at third
-  rw [third,ok.injEq] at make
-  subst r
-  exact ⟨live3,pass3,first,second,third,accepted,found.mp rfl,post⟩
+    obtain ⟨_,denial⟩ := post
+    rcases denial with ⟨_,_,_,_,_,_,_,_,no⟩ | ⟨_,_,_,_,_,_,_,_,_,_,_,_,_,no⟩
+    all_goals simp [Execution.Machine.after,grants] at no
+  | Ok pair =>
+    obtain ⟨memo,roots⟩ := pair
+    obtain ⟨es,ps,facts⟩ := post
+    exact ⟨s,history,n,next,memo,roots,h,es,ps,check,steps,get,eq,reserve,call,facts⟩
 
 open Aeneas Aeneas.Std Result in
 /-- A successful planner call establishes room for the program and evidence
@@ -229,8 +270,8 @@ theorem admitted_setup {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap
 
 open Aeneas Aeneas.Std Result WP in
 /-- The checked call of the runtime after admission: it returns the evaluation with the root
-places, or stops for the work of an answer, or reports a refused or unrepresentable push of the
-stack below the length of an answer. -/
+places, or stops for the work of an answer, or reports a refused or unrepresentable growth of the
+stack or memo. -/
 theorem admitted_runtime {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (planRep : PlanRep d c.prog c.ann)
     (planned : plan.plan d.program d.annotations = ok (.Ok (.Ok ())))
@@ -239,11 +280,11 @@ theorem admitted_runtime {d : PlanData} {ctx : eval.context.Ctx} {heap : eval.he
     (hc : c.Representable) (hd : c.δ = δRust)
     (intake : eval.intake.intake ctx heap = ok true)
     {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
-    (physical : Execution.StackHost host machine initial)
+    (physical : Execution.EvalHost host machine initial)
     (width : machine.bits = Usize.numBits) :
     ∃ E, EvalLaw c E ∧
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
-      | .Err reason => Execution.StackStop host machine initial E.length reason ∨
+      | .Err reason => Lemma.Machine.RootStop host machine initial c E reason ∨
           Lemma.Machine.Stopped (Lemma.Machine.machineWork c E) reason
       | .Ok (memo, roots) => ∃ es ps,
         HeapExtends heap r.2 ∧ MemoRep c ctx.program.exprs.nodes.val r.2 memo es ∧
@@ -381,7 +422,7 @@ theorem admitted_completion {d : PlanData} {ctx : eval.context.Ctx} {heap : eval
     (hc : c.Representable) (hd : c.δ = δRust)
     (intake : eval.intake.intake ctx heap = ok true)
     {M : Type} {host : eval.storage.Storage M} {machine : Execution.Machine} {initial : M}
-    (physical : Execution.StackHost host machine initial)
+    (physical : Execution.EvalHost host machine initial)
     (width : machine.bits = Usize.numBits)
     {memo : eval.outcome.Memo} {roots} {finished : eval.heap.Heap}
     (call : eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo, roots), finished)) :

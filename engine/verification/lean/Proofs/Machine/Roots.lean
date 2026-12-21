@@ -1,4 +1,5 @@
 module
+public import Proofs.Machine.Work
 public import Proofs.Machine.RunPlace
 public import Proofs.Machine.Intern
 public import Proofs.Steps.GivenOps
@@ -67,12 +68,12 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
     (hwf : WfHeap nodes heap) (hi : InstanceRep nodes heap inst.val I)
     (hcs' : CellsSmall heap) (hpl : List.Forall₂ (PlaceRep nodes heap) places.val
       (memberPlaces I (D.members.take j.val))) :
-    eval.context.Ctx.root_places_loop heap inst definition.members places j ⦃ r =>
+    eval.context.Ctx.root_places_in_loop heap places inst definition j ⦃ r =>
       HeapExtends hs r.2 ∧ r.2.cells.val.length ≤ hs.cells.val.length + D.members.length ∧
         WfHeap nodes r.2 ∧ CellsSmall r.2 ∧
         List.Forall₂ (PlaceRep nodes r.2) r.1.val (memberPlaces I D.members) ⦄ := by
   have hn : definition.members.val.length = D.members.length := List.Forall₂.length_eq hdef
-  unfold eval.context.Ctx.root_places_loop
+  unfold eval.context.Ctx.root_places_in_loop
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Usize) =>
       D.members.length - q.2.2.val)
@@ -83,7 +84,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
         (memberPlaces I (D.members.take q.2.2.val)))
   · rintro ⟨h, pl, k⟩ ⟨hk, hext', hlen', hwf', hcs'', hi', hpl'⟩
     simp only at hk hext' hlen' hwf' hcs'' hi' hpl' ⊢
-    unfold eval.context.Ctx.root_places_loop.body
+    unfold eval.context.Ctx.root_places_in_loop.body
     by_cases hlt : k < alloc.vec.Vec.len definition.members
     · have hk' : k.val < D.members.length := by simp at hlt; omega
       simp only [hlt, ite_true]
@@ -116,6 +117,20 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
       exact ⟨hext', by omega, hwf', hcs'', hpl'⟩
   · exact ⟨hj, hext, hlen, hwf, hcs', hi, hpl⟩
 
+/-- The count used for the initial reservation comes from the same
+definition as the subsequent walk, in the same member order. -/
+theorem root_count_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} (hrep : CtxRep ctx heap c) (hroot : c.prog.root < c.prog.definitions.length) :
+    ∃ n, eval.context.Ctx.root_count ctx = ok n ∧ n.val = rootMembers c := by
+  obtain ⟨hdefs, -, hrt, -⟩ := hrep.1
+  have hD := List.getElem?_eq_getElem hroot
+  obtain ⟨d1,hd1,hdr⟩ := scan_forall₂_get? hdefs c.prog.root _ hD
+  have heq := hrt.1
+  refine ⟨d1.members.len,?_,?_⟩
+  · simp [eval.context.Ctx.root_count,alloc.vec.Vec.index_slice_index,
+      alloc.vec.Vec.index_usize,heq,hd1]
+  · simpa [rootMembers,hD] using List.Forall₂.length_eq hdr.1
+
 theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} (hrep : CtxRep ctx heap c) (hw : WfCtx ctx heap) (hcs : CellsSmall heap)
     (hroot : c.prog.root < c.prog.definitions.length)
@@ -136,7 +151,10 @@ theorem root_places_spec_ordered {ctx : eval.context.Ctx} {heap : eval.heap.Heap
   have hwf : WfHeap ctx.program.exprs.nodes.val heap := hw.2.2.1
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hw.1.1
   have hroom' := hroom D hD
-  unfold eval.context.Ctx.root_places alloc.vec.Vec.with_capacity
+  obtain ⟨n,count,-⟩ := root_count_spec hrep hroot
+  unfold eval.context.Ctx.root_places
+  rw [count,bind_ok]
+  unfold alloc.vec.Vec.with_capacity eval.context.Ctx.root_places_in
   have hp0 : PathRep heap (0#usize).val [] := PathRep.nil hwf.1
   obtain ⟨inst, heap1, hmk, hext1, hlen1, hwf1, hinst, hcs1⟩ :=
     make_instance_small hI hwf (by omega) hcs hrt hp0 (d := ctx.program.root)

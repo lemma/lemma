@@ -1,7 +1,7 @@
 //! Load an admitted program without linking the source language.
 use lemma_engine::core::{eval::query::machine::MustKeys, math::rationals::from_i64};
 use lemma_engine::runtime::{
-    segments, ExecutionPlan, Input, ReqVal, Requirement, ResultValue, Value,
+    ExecutionPlan, Input, ReqVal, Requirement, ResultValue, Value, segments,
 };
 
 fn main() {
@@ -11,7 +11,7 @@ fn main() {
     let income_key = plan.key(&income_path).unwrap();
     let net = plan.label("net").unwrap();
     let mut open = plan.evaluate(Input::default()).unwrap();
-    let Some(ResultValue::Violation(sources)) = open.get("net") else {
+    let Some(ResultValue::Violation(sources)) = open.get("net").unwrap() else {
         panic!("missing income")
     };
     assert_eq!(sources.len(), 1);
@@ -27,7 +27,7 @@ fn main() {
             .set(&plan, "income", ReqVal::Num(from_i64(income)))
             .unwrap();
         let mut answer = plan.evaluate(input).unwrap();
-        let Some(ResultValue::Value(Value::Number(parts))) = answer.get("net") else {
+        let Some(ResultValue::Value(Value::Number(parts))) = answer.get("net").unwrap() else {
             panic!("net income")
         };
         assert!(!parts.is_negative());

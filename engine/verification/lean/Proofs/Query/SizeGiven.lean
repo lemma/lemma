@@ -62,7 +62,7 @@ theorem eval_cells_value_list (h : eval.heap.Heap) (ts : alloc.vec.Vec Usize) :
   refine post_and ?_ ?_
   · unfold eval.cells.value_list
     size_auto
-  unfold eval.cells.value_list eval.heap.Heap.intern
+  unfold eval.cells.value_list eval.heap.Heap.intern eval.heap.Heap.insert_new
   refine post_bind (eval_heap_Heap_find h (alloc.vec.Vec.deref ts)) fun o ho => ?_
   rw [Lemma.Proofs.deref_val] at ho
   cases o with

@@ -3,7 +3,7 @@ public import Proofs.Plan.TypingRustForms8
 public import Proofs.Plan.PremisesRepFun
 public import Proofs.Plan.PremisesPlacement
 
-/-! `unit` of `Typer::combine`: `instance_set`, `factor_ok`, `all_have_unit`,
+/-! `unit` of `Typer::combine`: `factor_ok`, `all_have_unit`,
 `one_instance_per_measure` and `unit_type`. -/
 
 @[expose] public section
@@ -123,47 +123,16 @@ theorem typ_all_have_unit {rp ra P A} (hI : PlanInputs rp ra P A)
       refine (spec_ok _).mpr ?_
       simpa [core.option.Option.is_some] using hr
 
-theorem typ_instance_set (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
-    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) {t : ir.syntax.Ty} {K : Ty}
-    (ht : TyRep t K) :
-    ∃ o, plan.typing.forms.Typer.instance_set self rp t = .ok o ∧
-      OptRep (fun (v : alloc.vec.Vec Usize) s => SetRep v s) o (Typing.instanceSet P D K) := by
-  unfold plan.typing.forms.Typer.instance_set
-  rcases typ_elem_of_cases N ht with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
-  · rw [he]
-    simp only [bind_ok]
-    cases e <;> cases E
-    all_goals try (exfalso; revert her; simp [ElemRep]; done)
-    · exact ⟨none, by simp, by simp [Typing.instanceSet, OptRep]⟩
-    · exact ⟨none, by simp, by simp [Typing.instanceSet, OptRep]⟩
-    · exact ⟨none, by simp, by simp [Typing.instanceSet, OptRep]⟩
-    · exact ⟨none, by simp, by simp [Typing.instanceSet, OptRep]⟩
-    · exact ⟨none, by simp, by simp [Typing.instanceSet, OptRep]⟩
-    · rename_i sv s
-      dsimp only
-      refine ⟨some sv, by simp [typ_to_vec], ?_⟩
-      simp only [Typing.instanceSet]
-      exact her
-    · rename_i d dl
-      dsimp only
-      obtain ⟨v, hv, hvr⟩ := N.single _ _ her
-      rw [hv]
-      simp only [bind_ok]
-      obtain ⟨b, hb, hbi⟩ := typ_wf_elem N self (ir.syntax.Elem.Inst v) (E := .inst {dl}) hI hD hvr
-      rw [hb]
-      simp only [bind_ok]
-      by_cases hbt : b = true
-      · simp only [hbt, ↓reduceIte]
-        exact ⟨some v, rfl, by simp [Typing.instanceSet, hbi.mp hbt, OptRep]; exact hvr⟩
-      · have : ¬ Elem.WF P D (.inst {dl}) := fun h => hbt (hbi.mpr h)
-        simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-        exact ⟨none, rfl, by simp [Typing.instanceSet, this, OptRep]⟩
-  · rw [he]
-    refine ⟨none, by simp, ?_⟩
-    cases K <;> simp_all [Typing.instanceSet, OptRep]
+theorem row_unit_available (P : Program) (D d m u : Nat) :
+    ((P.definitions[d]?).bind (·.size m u)).isSome = true ↔
+      ∃ s, Typing.instanceSet P D (.elem (.row d)) = some s ∧
+        ∀ j ∈ s, ((P.definitions[j]?).bind (·.size m u)).isSome = true := by
+  by_cases h : d < P.definitions.length
+  · simp [Typing.instanceSet, Elem.WF, h]
+  · simp [Typing.instanceSet, Elem.WF, h]
 
-theorem typ_factor_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
-    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) {f : ir.program.Factor}
+theorem typ_factor_ok {rp ra P A} (self : plan.typing.Typer) {D : Nat}
+    (hI : PlanInputs rp ra P A) {f : ir.program.Factor}
     {e : Expr} {m u : Nat} {z : Int} (hm : NatRep f.measure m) (hu : NatRep f.unit u)
     (hz : IntRep f.exponent z) {kid : ir.syntax.Ty} {K : Ty} (hk : TyRep kid K) :
     Decides (plan.typing.forms.Typer.factor_ok self rp f kid)
@@ -192,26 +161,25 @@ theorem typ_factor_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
         intro h; apply h2
         exact IScalar.eq_of_val_eq (by rw [hz.1, h]; rfl)
       simp only [h2, ↓reduceIte]
-      obtain ⟨o, ho, hor⟩ := typ_instance_set N self hI hD hk
-      rw [ho]
-      simp only [bind_ok]
-      cases hS : Typing.instanceSet P D K with
-      | none =>
-        rw [hS] at hor
-        have := typ_optRep_none_r hor
-        subst this
-        exact ⟨false, rfl, by simp [Typing.factorOk, hlt, hz0, hS]⟩
-      | some s =>
-        rw [hS] at hor
-        obtain ⟨sv, rfl, hsv⟩ := typ_optRep_some' hor
-        simp only
-        refine PremDecides_of_spec (spec_mono (typ_all_have_unit hI hsv hm hu) ?_)
-        intro b hb
-        rw [hb]
-        constructor
-        · intro h; exact ⟨hlt, hz0, s, hS, h⟩
-        · rintro ⟨-, -, s', hs', h⟩
-          rw [hS] at hs'; cases hs'; exact h
+      rcases typ_elem_of_cases hk with ⟨E, arg, rfl, he, her⟩ | ⟨hn, he⟩
+      · rw [he]
+        simp only [bind_ok]
+        cases arg <;> cases E
+        all_goals try (exfalso; revert her; simp [ElemRep]; done)
+        all_goals try exact ⟨false, rfl, by simp [Typing.factorOk, Typing.instanceSet]⟩
+        · rename_i sv s
+          refine PremDecides_of_spec (spec_mono (typ_all_have_unit hI (sv := sv) (sl := s) her hm hu) ?_)
+          intro b hb
+          simpa [Typing.factorOk, hlt, hz0, Typing.instanceSet] using hb
+        · rename_i d dl
+          obtain ⟨v,rep,eq⟩ := one_definition d dl her
+          simp only [lift, eq, bind_ok]
+          refine PremDecides_of_spec (spec_mono (typ_all_have_unit hI rep hm hu) ?_)
+          intro b hb
+          simpa [Typing.factorOk, hlt, hz0, ← row_unit_available] using hb
+      · rw [he]
+        refine ⟨false, by simp only [bind_ok], ?_⟩
+        cases K <;> simp_all [Typing.factorOk, Typing.instanceSet]
 
 theorem typ_factors_nth {nodes : List ir.program.Node} (rf : List ir.program.Factor)
     {lf : List (Expr × Nat × Nat × Int)} (h : FactorsRep nodes rf lf) :
@@ -328,8 +296,8 @@ theorem typ_one_instance {rp : ir.program.Program} (hwf : WfExprs rp.exprs.nodes
   · intro _ j hj
     exact typ_one_inner hwf hf j hj
 
-theorem typ_unit_loop0 (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D : Nat}
-    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
+theorem typ_unit_loop0 {rp ra P A} (self : plan.typing.Typer) {D : Nat}
+    (hI : PlanInputs rp ra P A)
     {rf : alloc.vec.Vec ir.program.Factor} {lf : List (Expr × Nat × Nat × Int)}
     (hf : FactorsRep rp.exprs.nodes.val rf.val lf) {kids : Slice ir.syntax.Ty} {ks : List Ty}
     (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = lf.length) (ok1 : Bool) :
@@ -366,7 +334,7 @@ theorem typ_unit_loop0 (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
     have hfi : rf.val[i.val] = f := by
       rw [List.getElem?_eq_getElem hi] at h1; exact Option.some.inj h1
     rw [hfi]
-    refine spec_mono (PremSpec_of_decides (typ_factor_ok N self hI hD h4 h5 h6 hkr (e := e))) ?_
+    refine spec_mono (PremSpec_of_decides (typ_factor_ok (D := D) self hI h4 h5 h6 hkr (e := e))) ?_
     intro b hb
     rw [hb]
     constructor

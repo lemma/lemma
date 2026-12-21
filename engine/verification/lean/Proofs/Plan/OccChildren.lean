@@ -3,7 +3,7 @@ public import Proofs.Plan.OccLean
 public import Proofs.Plan.Pl2Base
 public import Proofs.CommonRust
 
-/-! `children` of `engine/src/core/plan/occurrences.rs` is `Expr.children`: the parts of an occurrence with
+/-! Indexed access to `Expr.children`: the parts of an occurrence with
 their evidence and whether they are in the body of a list operator. -/
 
 @[expose] public section
@@ -123,89 +123,59 @@ def ChildView (node : ir.program.Node) (ra : ir.annotations.Annotations)
 theorem children_view {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     (hwa : WfAnnotations ra) (o : Occurrence) (e : Expr) (x : Ann)
     (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x) (hpl : e.parts.length ≤ Usize.max) :
-    ∃ node count v, rp.exprs.nodes.val[o.expr.val]? = some node ∧
+    ∃ node count, ∃ v : alloc.vec.Vec Occurrence, rp.exprs.nodes.val[o.expr.val]? = some node ∧
       plan.ann_parts_len ra o.ann = ok count ∧
-      plan.occurrences.children rp ra o = ok v ∧
+      v.val.length = min e.parts.length x.parts.length ∧
       List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) ∧
       v.val.length ≤ count.val ∧ ChildView node ra o count count.val v := by
   obtain ⟨node,get⟩ := ExprRep.node hE
   obtain ⟨count,call,hc⟩ := AnnRefRep.parts_len hX
   let kids := kidsOf o.in_body x e
   have limit : kids.length ≤ count.val := by simp [kids,kidsOf_size,hc]
-  have loopSpec : children_loop ra o.expr o.in_body o.ann node count (alloc.vec.Vec.new Occurrence) 0#usize ⦃ r =>
-      List.Forall₂ (OccurrenceRep rp ra) r.val kids ∧ ChildView node ra o count count.val r ⦄ := by
-    unfold children_loop
-    apply loop.spec_decr_nat
-      (measure := fun (q : alloc.vec.Vec Occurrence × Usize) => count.val - q.2.val)
-      (inv := fun q => q.2.val ≤ count.val ∧
-        List.Forall₂ (OccurrenceRep rp ra) q.1.val (kids.take q.2.val) ∧
-        ChildView node ra o count q.2.val q.1)
-    · rintro ⟨v,i⟩ ⟨hi,rep,seen⟩
-      simp only at hi rep seen ⊢
-      unfold children_loop.body
-      by_cases small : i < count
-      · have lt : i.val < count.val := by scalar_tac
-        obtain ⟨child,atChild,post⟩ := child_at_spec hwa o e x hE hX get hc lt
-        simp only [small,ite_true,atChild,bind_ok]
-        have len := rep.length_eq
-        rw [List.length_take] at len
-        cases child with
-        | none =>
-          change kids.length ≤ i.val at post
-          step as ⟨j,hj⟩
-          refine ⟨by omega,?_,?_,by omega⟩
-          · rw [List.take_of_length_le post] at rep
-            rwa [List.take_of_length_le (by omega : kids.length ≤ j.val)]
-          intro k hk
-          by_cases h : k.val < i.val
-          · exact seen k h
-          have same : k = i := UScalar.eq_of_val_eq (by omega)
-          subst k
-          rwa [List.getElem?_eq_none (by omega)]
-        | some item =>
-          obtain ⟨kid,found,matchKid⟩ := post
-          change kids[i.val]? = some kid at found
-          have valid := (List.getElem?_eq_some_iff.mp found).1
-          have le : kids.length ≤ Usize.max := le_trans (kidsOf_length_le ..) hpl
-          have vl : v.val.length = i.val := by omega
-          step with alloc.vec.Vec.push_spec v item (by omega) as ⟨w,hw⟩
-          step as ⟨j,hj⟩
-          refine ⟨by omega,?_,?_,by omega⟩
-          · rw [hw,hj,List.take_add_one,found]
-            exact List.rel_append rep (List.Forall₂.cons matchKid List.Forall₂.nil)
-          intro k hk
-          rw [hw]
-          by_cases h : k.val < i.val
-          · rw [List.getElem?_append_left (by omega)]
-            exact seen k h
-          have same : k = i := UScalar.eq_of_val_eq (by omega)
-          rw [same]
-          rw [List.getElem?_append_right (le_of_eq vl),vl,Nat.sub_self]
-          exact atChild
-      · have eq : i.val = count.val := by scalar_tac
-        simp only [small,ite_false,spec_ok]
-        rw [eq,List.take_of_length_le limit] at rep
-        exact ⟨rep,eq ▸ seen⟩
-    · exact ⟨by simp,by simp [alloc.vec.Vec.new],by simp [ChildView]⟩
-  obtain ⟨v,run,rep,seen⟩ := spec_imp_exists loopSpec
-  refine ⟨node,count,v,get,call,?_,rep,rep.length_eq.trans_le limit,seen⟩
-  simp only [plan.occurrences.children,alloc.vec.Vec.index_slice_index,vec_idx o.expr get,bind_ok,call,run]
-
-theorem children_of_annotations {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    (hwa : WfAnnotations ra) (o : plan.occurrences.Occurrence) (e : Expr)
-    (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
-    (hpl : e.parts.length ≤ Usize.max) :
-    ∃ v, plan.occurrences.children rp ra o = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) := by
-  obtain ⟨_,_,v,_,_,run,rep,_,_⟩ := children_view (rp := rp) hwa o e x hE hX hpl
-  exact ⟨v,run,rep⟩
-
-theorem children_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (o : plan.occurrences.Occurrence) (e : Expr)
-    (x : Ann) (hE : ExprRep rp.exprs.nodes.val o.expr.val e) (hX : AnnRefRep ra o.ann x)
-    (hpl : e.parts.length ≤ Usize.max) :
-    ∃ v, plan.occurrences.children rp ra o = ok v ∧
-      List.Forall₂ (OccurrenceRep rp ra) v.val (kidsOf o.in_body x e) :=
-  children_of_annotations hin.2.2.2.1 o e x hE hX hpl
+  have initial : ∀ n : Nat, n ≤ count.val →
+      ∃ v : alloc.vec.Vec Occurrence, List.Forall₂ (OccurrenceRep rp ra) v.val (kids.take n) ∧
+        ChildView node ra o count n v := by
+    intro n upto
+    induction n with
+    | zero => exact ⟨alloc.vec.Vec.new _, by simp [alloc.vec.Vec.new], by simp [ChildView]⟩
+    | succ n ih =>
+      obtain ⟨v,rep,seen⟩ := ih (by omega)
+      obtain ⟨i,rfl⟩ : ∃ i : Usize, i.val = n := ⟨Usize.ofNatCore n (by scalar_tac), by simp⟩
+      obtain ⟨child,atChild,post⟩ := child_at_spec hwa o e x hE hX get hc (Nat.lt_of_succ_le upto)
+      have len := rep.length_eq
+      rw [List.length_take] at len
+      cases child with
+      | none =>
+        change kids.length ≤ i.val at post
+        refine ⟨v, ?_, ?_⟩
+        · rw [List.take_of_length_le post] at rep
+          rwa [List.take_of_length_le (by omega : kids.length ≤ i.val + 1)]
+        intro k hk
+        by_cases h : k.val < i.val
+        · exact seen k h
+        have same : k = i := UScalar.eq_of_val_eq (by omega)
+        subst k
+        rwa [List.getElem?_eq_none (by omega)]
+      | some item =>
+        obtain ⟨kid,found,matchKid⟩ := post
+        change kids[i.val]? = some kid at found
+        have valid := (List.getElem?_eq_some_iff.mp found).1
+        have le : kids.length ≤ Usize.max := le_trans (kidsOf_length_le ..) hpl
+        have vl : v.val.length = i.val := by omega
+        obtain ⟨w,_,hw⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v item (by omega))
+        refine ⟨w,?_,?_⟩
+        · rw [hw,List.take_add_one,found]
+          exact List.rel_append rep (List.Forall₂.cons matchKid List.Forall₂.nil)
+        intro k hk
+        rw [hw]
+        by_cases h : k.val < i.val
+        · rw [List.getElem?_append_left (by omega)]
+          exact seen k h
+        have same : k = i := UScalar.eq_of_val_eq (by omega)
+        rw [same,List.getElem?_append_right (le_of_eq vl),vl,Nat.sub_self]
+        exact atChild
+  obtain ⟨v,rep,seen⟩ := initial count.val le_rfl
+  rw [List.take_of_length_le limit] at rep
+  exact ⟨node,count,v,get,call,rep.length_eq.trans (kidsOf_size ..),rep,rep.length_eq.trans_le limit,seen⟩
 
 end Lemma.Link

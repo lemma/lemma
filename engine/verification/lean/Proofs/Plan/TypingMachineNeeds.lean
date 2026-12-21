@@ -23,28 +23,9 @@ namespace Lemma.Link
 
 /-- The helpers of `types.rs`, from their proofs. -/
 theorem typesNeeds_of (hOp : Decide.opType) : TypesNeeds where
-  cloneMeas := fun m M h => ⟨m, Tt_clone_meas m, h⟩
-  cloneElem := fun e E h => ⟨e, TypesCloneElem_proof e, h⟩
   cloneTy := fun t T h => ⟨t, TypesCloneTy_proof t, h⟩
-  cloneKeyParts := by
-    intro ps qs h
-    have hd : alloc.vec.Vec.deref (⟨ps⟩ : alloc.vec.Vec ir.syntax.KeyPart) = ps := by
-      simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
-    have := TypesCloneKeyParts_proof (⟨ps⟩ : alloc.vec.Vec ir.syntax.KeyPart)
-    rw [hd] at this
-    exact ⟨_, this, h⟩
   sameTy := TypesSameTy_proof
   sameElem := TypesSameElem_proof
-  sameKeyParts := by
-    intro a b ps qs ha hb
-    exact TypesSameKeyParts_proof a b ps qs ha hb
-  instDefs := by
-    intro e E h
-    obtain ⟨o, ho, hm⟩ := TypesInstDefs_proof e E h
-    refine ⟨o, ho, ?_⟩
-    cases o with
-    | none => exact hm
-    | some v => exact hm
   unionSets := by
     intro a b A B ha hb
     refine TypesUnionSets_proof a b A B ha hb ?_
@@ -71,21 +52,7 @@ theorem typesNeeds_of (hOp : Decide.opType) : TypesNeeds where
   keyPartElem := by
     intro k K h
     exact TypesKeyPartElem_proof k K h
-  rangeElem := by
-    intro r R h
-    exact TypesRangeElem_proof r R h
-  callee := by
-    intro t T h
-    exact TypesCallee_proof t T h
-  keyPartOf := by
-    intro e E h
-    obtain ⟨o, ho, hm⟩ := TypesKeyPartOf_proof e E h
-    refine ⟨o, ho, ?_⟩
-    cases o with
-    | none => rw [hm]; trivial
-    | some k =>
-      obtain ⟨K, hK, hr⟩ := hm
-      rw [hK]; exact hr
+  calleeSub := calleeSub_proof
   literalOf := literalOf_proof
   tySub := tySub_proof
   tyWf := tyWf_proof

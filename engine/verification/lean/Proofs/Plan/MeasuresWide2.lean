@@ -209,10 +209,10 @@ def NEntry (p : Usize × plan.measures.Wide) (q : Usize × I64) : Prop :=
 theorem narrow_dim_loop_spec (a : Slice (Usize × plan.measures.Wide))
     (ha : ∀ p ∈ a.val, Natural.Wf p.2.magnitude)
     (hs : ∀ p ∈ a.val, Small (Natural.value p.2.magnitude)) :
-    plan.measures.narrow_dim_loop a (alloc.vec.Vec.new (Usize × I64)) true 0#usize ⦃ r =>
+    plan.measures.narrow_into_loop a (alloc.vec.Vec.new (Usize × I64)) true 0#usize ⦃ r =>
       (r.2 = true → List.Forall₂ NEntry a.val r.1.val) ∧
       (r.2 = false → ∃ p ∈ a.val, ¬ (-(2 ^ 63 : Int) ≤ wint p.2 ∧ wint p.2 < 2 ^ 63)) ⦄ := by
-  unfold plan.measures.narrow_dim_loop
+  unfold plan.measures.narrow_into_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × I64) × Bool × Usize) =>
       if q.2.1 = true then a.val.length - q.2.2.val else 0)
@@ -221,7 +221,7 @@ theorem narrow_dim_loop_spec (a : Slice (Usize × plan.measures.Wide))
       (q.2.1 = false → ∃ p ∈ a.val, ¬ (-(2 ^ 63 : Int) ≤ wint p.2 ∧ wint p.2 < 2 ^ 63)))
   · rintro ⟨out, ok1, k⟩ ⟨hk, hf, hn⟩
     simp only at hk hf hn
-    unfold plan.measures.narrow_dim_loop.body
+    unfold plan.measures.narrow_into_loop.body
     by_cases hok : ok1 = true
     · simp only [hok, ite_true]
       have hf := hf hok
@@ -269,7 +269,7 @@ theorem narrow_dim_proof (a : Slice (Usize × plan.measures.Wide))
       | some v => List.Forall₂ (fun (p : Usize × plan.measures.Wide) (q : Usize × I64) =>
           q.1 = p.1 ∧ q.2.val = wint p.2) a.val v.val
       | none => ∃ p ∈ a.val, ¬ (-(2 ^ 63 : Int) ≤ wint p.2 ∧ wint p.2 < 2 ^ 63) ⦄ := by
-  unfold plan.measures.narrow_dim
+  unfold plan.measures.narrow_dim plan.measures.narrow_into
   step with narrow_dim_loop_spec a ha hs as ⟨out, ok1, hr1, hr2⟩
   by_cases h : ok1 = true
   · simp only [h, ite_true, spec_ok]

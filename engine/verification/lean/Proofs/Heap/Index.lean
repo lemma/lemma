@@ -1,6 +1,8 @@
 module
+import all Aeneas.Data.List.List
 public import Proofs.Heap.Complete
 public import Proofs.Heap.Slots
+public import Proofs.Heap.SlotsGrow
 
 /-! The index of the heap: `Heap::find` finds a cell that is a draft exactly when there is one
 (`find_spec`) and `Heap::grow` rebuilds the index with twice the slots (`grow_spec`). -/
@@ -105,7 +107,7 @@ theorem find_loop_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : Index
           rw [hid, bind_ok]
           obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[id.val]? = some c :=
             ⟨_, List.getElem?_eq_getElem (by simp at hidv; omega)⟩
-          rw [vec_index_ok hc, bind_ok, heap_eta heap]
+          rw [vec_index_ok hc, bind_ok]
           obtain ⟨d1, hd1⟩ := hx.view hc
           rw [hd1, bind_ok]
           obtain ⟨b, hb, hbe⟩ := same_draft_eq d1 d
@@ -242,23 +244,24 @@ theorem grow_loop_spec (heap : eval.heap.Heap)
       ∃ d, eval.heap.view heap c = ok d)
     (slots : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ heap.cells.val.length)
     (hlen : heap.cells.val.length < slots.val.length) (hs : SlotsFor heap slots.val i.val) :
-    eval.heap.Heap.grow_loop heap.cells heap.ids heap.words heap.dims heap.rows heap.args
-      heap.enclosings heap.types heap.index.slots heap.lookups heap.lookup_of slots i ⦃ s =>
+    eval.heap.Heap.reindex_loop heap slots i ⦃ r => ∃ s : alloc.vec.Vec Usize,
+      r = (heap.cells, heap.ids, heap.words, heap.dims, heap.rows, heap.args, heap.enclosings,
+        heap.types, heap.lookups, heap.lookup_of, s) ∧
         s.val.length = slots.val.length ∧ SlotsFor heap s.val heap.cells.val.length ⦄ := by
-  unfold eval.heap.Heap.grow_loop
+  unfold eval.heap.Heap.reindex_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => heap.cells.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ heap.cells.val.length ∧ q.1.val.length = slots.val.length ∧
       SlotsFor heap q.1.val q.2.val)
   · rintro ⟨sl, i⟩ ⟨hi, hl, hs⟩
     dsimp only at hi hl hs ⊢
-    unfold eval.heap.Heap.grow_loop.body
+    unfold eval.heap.Heap.reindex_loop.body
     by_cases hlt : i < alloc.vec.Vec.len heap.cells
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < heap.cells.val.length := by scalar_tac
       obtain ⟨c, hc⟩ : ∃ c, heap.cells.val[i.val]? = some c :=
         ⟨_, List.getElem?_eq_getElem hlt'⟩
-      rw [vec_index_ok hc, bind_ok, heap_eta heap]
+      rw [vec_index_ok hc, bind_ok]
       obtain ⟨d, hd⟩ := hv _ _ hc
       obtain ⟨H, hH⟩ := hash_cell_ok_iff.mpr ⟨d, hd⟩
       rw [hH, bind_ok]
@@ -282,38 +285,71 @@ theorem grow_loop_spec (heap : eval.heap.Heap)
       exact slotsFor_insert heap sl.val i.val hs hc hH hkp i3 hi3v'
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = heap.cells.val.length := by scalar_tac
-      exact ⟨hl, this ▸ hs⟩
+      exact ⟨sl, rfl, hl, this ▸ hs⟩
   · exact ⟨hi, rfl, hs⟩
 
-/-- `Heap::grow` gives the heap with an index of more slots than the cells and one more, that agrees
-with the cells. -/
-theorem grow_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
-    (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.heap.Heap.grow heap ⦃ h' => ∃ s : alloc.vec.Vec Usize,
+/-- Rebuilding a hash index cannot change the cell array, even if the
+caller only knows that the rebuild returned. -/
+private theorem reindex_cells (heap : eval.heap.Heap) (slots : alloc.vec.Vec Usize) (i : Usize)
+    {r} (call : heap.reindex_loop slots i = ok r) : r.1 = heap.cells := by
+  unfold eval.heap.Heap.reindex_loop at call
+  rw [loop.eq_def] at call
+  by_cases active : i < heap.cells.len
+  · simp only [eval.heap.Heap.reindex_loop.body,active,ite_true] at call
+    obtain ⟨result,step,rest⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨next,inc,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨⟨_,back⟩,_,eq⟩ := (bind_eq_ok ..).mp step
+    have := ok_injective eq
+    subst result
+    exact reindex_cells heap (back next) next rest
+  · simp only [eval.heap.Heap.reindex_loop.body,active,ite_false,bind_ok,ok.injEq] at call
+    exact congrArg Prod.fst call.symm
+termination_by heap.cells.val.length - i.val
+decreasing_by
+  have hn : next.val = i.val + 1 := (usize_add_eq_ok.mp inc).2
+  have hi : i.val < heap.cells.val.length := by scalar_tac
+  omega
+
+open Lemma.Bytes
+
+/-- Resizing uses the slot buffer already owned by the heap. Resetting it
+before filling it clears every old entry, even with spare capacity. -/
+theorem grow_reindex (heap : eval.heap.Heap) :
+    ∃ size : Usize, ∃ slots : alloc.vec.Vec Usize,
+      size.val = grownSlots heap.index.slots.val.length ∧
+      slots.val = List.replicate size.val 0#usize ∧ heap.grow = heap.reindex slots := by
+  obtain ⟨size,compute,eq⟩ := spec_imp_exists (grown_count_spec heap.index.slots.len)
+  obtain ⟨empty,reset,contents⟩ := spec_imp_exists
+    (alloc.vec.Vec.resize_spec core.clone.CloneUsize heap.index.slots 0#usize 0#usize (by rfl))
+  obtain ⟨slots,fill,values⟩ := spec_imp_exists
+    (alloc.vec.Vec.resize_spec core.clone.CloneUsize empty size 0#usize (by rfl))
+  refine ⟨size,slots,eq,?_,?_⟩
+  · simp [values,contents,List.resize]
+  · simp only [eval.heap.Heap.grow,compute,bind_ok,core.mem.swap,uncurry,
+      plan.scope.reset,reset,fill]
+    rfl
+
+theorem grow_cells {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
+    out.cells = heap.cells := by
+  obtain ⟨_,slots,_,_,rebuild⟩ := grow_reindex heap
+  rw [rebuild] at call
+  unfold eval.heap.Heap.reindex at call
+  obtain ⟨r,reindexed,last⟩ := (bind_eq_ok ..).mp call
+  rw [← ok_injective last]
+  exact reindex_cells heap slots 0#usize reindexed
+
+/-- Rebuild the index in empty storage without moving any cell. -/
+theorem reindex_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
+    (sl : alloc.vec.Vec Usize) (size : Usize)
+    (hslv : sl.val = List.replicate size.val 0#usize)
+    (hgr : heap.cells.val.length + 1 < size.val) :
+    heap.reindex sl ⦃ h' => ∃ s : alloc.vec.Vec Usize,
       h' = { heap with index := { slots := s } } ∧ heap.cells.val.length + 1 < s.val.length ∧
-      IndexAgrees h' ⦄ := by
-  have hn := hx.1
-  have hlen : (alloc.vec.Vec.len heap.index.slots).val = heap.index.slots.val.length :=
-    alloc.vec.Vec.len_val _
-  unfold eval.heap.Heap.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len heap.index.slots ≤ half then alloc.vec.Vec.len heap.index.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ heap.cells.val.length + 1 < size.val := by
-    split
-    · rename_i hle
-      have hle' : heap.index.slots.val.length ≤ Usize.max / 2 := by
-        have : half.val ≤ Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-        scalar_tac
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len heap.index.slots)
-        (y := 2#usize) (by scalar_tac))
-      exact ⟨z, hz, by simp at hv; omega⟩
-    · exact ⟨_, rfl, by simp [core.num.Usize.MAX]; omega⟩
-  rw [hsize, bind_ok]
-  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
-  rw [hsl, bind_ok]
+      IndexAgrees h' ∧ s.val.length = size.val ⦄ := by
+  unfold eval.heap.Heap.reindex
   have hs0 : SlotsFor heap sl.val (0#usize : Usize).val := by
     refine ⟨?_, ?_, fun j hj => absurd hj (by simp)⟩
     · intro k x hk
@@ -326,14 +362,43 @@ theorem grow_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
       simp only [List.getElem?_replicate] at hk
       split at hk <;> simp at hk
       subst hk; simp at hx0
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec heap (fun j c hc => hx.view hc) sl
+  obtain ⟨out, hs, s, rfl, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec heap (fun j c hc => hx.view hc) sl
     0#usize (by simp) (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
-  have hsl2 : heap.cells.val.length + 1 < s.val.length := by rw [hsl', hslv]; simp; omega
-  refine ⟨s, rfl, hsl2, by dsimp only; omega, hsf.1, hsf.2.1, ?_⟩
+  simp only [hs, bind_ok, uncurry, spec_ok]
+  have hsl2 : s.val.length = size.val := by rw [hsl', hslv]; simp
+  refine ⟨s, rfl, by rw [hsl2]; exact hgr, ⟨by dsimp only; omega, hsf.1, hsf.2.1, ?_⟩,
+    hsl2⟩
   intro i c hc
   dsimp only
   rw [hash_cell_index]
   exact hsf.2.2 i (lt_of_cell hc) c hc
+
+/-- `Heap::grow` gives the heap with an index of `grownSlots` slots that agrees with the cells
+(`grow_spec` with the number of slots). -/
+theorem grow_with_slots_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
+    eval.heap.Heap.grow heap ⦃ h' => ∃ s : alloc.vec.Vec Usize,
+      h' = { heap with index := { slots := s } } ∧ heap.cells.val.length + 1 < s.val.length ∧
+      IndexAgrees h' ∧ s.val.length = grownSlots heap.index.slots.val.length ⦄ := by
+  have hn := hx.1
+  obtain ⟨size,sl,hsv,hslv,rebuild⟩ := grow_reindex heap
+  rw [rebuild]
+  have hgr : heap.cells.val.length + 1 < size.val := by
+    rw [hsv]
+    unfold grownSlots
+    split <;> omega
+  rw [← hsv]
+  exact reindex_spec heap hx sl size hslv hgr
+
+/-- `Heap::grow` gives the heap with an index of more slots than the cells and one more, that agrees
+with the cells. -/
+theorem grow_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
+    (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
+    eval.heap.Heap.grow heap ⦃ h' => ∃ s : alloc.vec.Vec Usize,
+      h' = { heap with index := { slots := s } } ∧ heap.cells.val.length + 1 < s.val.length ∧
+      IndexAgrees h' ⦄ := by
+  refine spec_mono (grow_with_slots_spec heap hx hroom) ?_
+  rintro h' ⟨s, eq, room, valid, -⟩
+  exact ⟨s, eq, room, valid⟩
 
 end Lemma.Link.HeapSpec

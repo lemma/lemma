@@ -493,6 +493,31 @@ open Lemma.Link.Cap Classical
 
 /-! ## The capacity -/
 
+theorem reports_le_candidates (P : Program) (A : Annotations) (ys : List Report)
+    (hnd : ys.Nodup) (hy : ∀ y ∈ ys, y ∈ Reports P A) :
+    ys.length ≤ (cands P A).length := by
+  have hknd : (ys.map reportKey).Nodup :=
+    hnd.map_on (fun y hy' y' hy'' h => key_inj P A y y' (hy y hy') (hy y' hy'') h)
+  have hsub : ys.map reportKey ⊆ cands P A := by
+    intro x hx
+    obtain ⟨y, hy', rfl⟩ := List.mem_map.mp hx
+    exact key_mem_cands P A y (hy y hy')
+  have hle : (ys.map reportKey).length ≤ (cands P A).length := (List.subperm_of_subset hknd hsub).length_le
+  simpa only [List.length_map] using hle
+
+/-- On a 64-bit machine even a program with every candidate diagnostic fits
+the report vector. This uses the format bounds, independently of admission. -/
+theorem reports_layout64 {P : Program} {A : Annotations} (hp : P.Representable)
+    (ha : Annotations.Representable P A) {stride : Nat} (size : stride ≤ 128)
+    (ys : List Report) (hnd : ys.Nodup) (hy : ∀ y ∈ ys, y ∈ Reports P A) :
+    ys.length * stride < 2 ^ 63 := by
+  obtain ⟨defs, measures, -, -, -, tables, -, -⟩ := hp.2.1
+  have spots := ha.2.1
+  have count := (reports_le_candidates P A ys hnd hy).trans (cands_length P A)
+  apply lt_of_le_of_lt (Nat.mul_le_mul_left ys.length size)
+  unfold nameLimit at *
+  omega
+
 /-- The reports of a program that the machine has room for are fewer than half of the indices. -/
 theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Fits)
     (hA : Annotations.Fits P A) (ys : List Report) (hnd : ys.Nodup)
@@ -501,15 +526,8 @@ theorem reports_capacity (P : Program) (A : Annotations) (hP : P.Fits)
   have large := (Program.largest_spec hP.2.2.1).1
   have hN := hA.2.1
   have hroom := nodeLimit_room.1
-  have hknd : (ys.map reportKey).Nodup :=
-    hnd.map_on (fun y hy' y' hy'' h => key_inj P A y y' (hy y hy') (hy y' hy'') h)
-  have hsub : ys.map reportKey ⊆ cands P A := by
-    intro x hx
-    obtain ⟨y, hy', rfl⟩ := List.mem_map.mp hx
-    exact key_mem_cands P A y (hy y hy')
-  have hle := (List.subperm_of_subset hknd hsub).length_le
+  have hle := reports_le_candidates P A ys hnd hy
   have hcl := cands_length P A
-  rw [List.length_map] at hle
   unfold Program.tableCount at items
   omega
 

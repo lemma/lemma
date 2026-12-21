@@ -104,7 +104,8 @@ theorem PremInstanceGiven_spec {rp : ir.program.Program} {ra : ir.annotations.An
           rw [hrt] at hty
           obtain ⟨f, hf⟩ : ∃ f, m.ty = .elem f ∧ ElemRep e f := by
             cases hm' : m.ty <;> simp_all [TyRep]
-          step with PremInstDefs_spec e as ⟨o1, ho1⟩
+          rw [PremInstance_spec]
+          simp only [bind_ok]
           have hinst : PremIsInst e = true ↔ m.ty.instDefs.isSome = true := by
             rw [hf.1]; exact PremInstDefs_rep hf.2
           have hbind := PremAllBind_lean (labels := F.labels.val) hF.1 hF.2.2.1 hd hlbl
@@ -121,7 +122,7 @@ theorem PremInstanceGiven_spec {rp : ir.program.Program} {ra : ir.annotations.An
               · exact Or.inl (UScalar.eq_of_val_eq (by rw [hroot, ← h1]; exact hd.1))
               · exact Or.inr h1
           by_cases hi : PremIsInst e = true
-          · simp only [ho1, hi, ↓reduceIte]
+          · simp only [hi, ↓reduceIte]
             step with PremAllBind_spec F hF.2.1 d m2.label as ⟨b1, hb1⟩
             by_cases hb1t : b1 = true
             · simp only [hb1t, ↓reduceIte]
@@ -143,7 +144,7 @@ theorem PremInstanceGiven_spec {rp : ir.program.Program} {ra : ir.annotations.An
                 obtain ⟨h1, _⟩ := hh hmx (hinst.mp hi)
                 exact absurd (hb1.mpr (hbind.mpr h1)) hb1t
           · have hif : PremIsInst e = false := Bool.eq_false_iff.mpr hi
-            simp only [ho1, hif, Bool.false_eq_true, ↓reduceIte, spec_ok]
+            simp only [hif, Bool.false_eq_true, ↓reduceIte, spec_ok]
             refine ⟨fun _ _ hh => ?_, fun _ => trivial⟩
             exact absurd (hinst.mpr hh) hi
         | List e =>

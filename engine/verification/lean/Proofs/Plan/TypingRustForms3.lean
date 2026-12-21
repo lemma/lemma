@@ -27,16 +27,13 @@ theorem typ_list_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {e
     ∃ o, plan.typing.forms.Typer.list_type self rp e kids = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.list es E) ks) := by
   unfold plan.typing.forms.Typer.list_type
-  obtain ⟨e1, he1, her1⟩ := N.cloneElem _ _ he
-  rw [he1]
-  simp only [bind_ok]
   have hn : (Slice.len kids).val = ks.length := by simpa using hk.length_eq
   have hl := typ_loop_all (n := ks.length) (ok1 := true) (Slice.len kids) hn
     (fun i => do
       let t ← Slice.index_usize kids i
-      plan.typing.Typer.check self rp t (ir.syntax.Ty.Elem e1))
+      plan.typing.Typer.check self rp t (ir.syntax.Ty.Elem e))
     (fun j => ∃ K, ks[j]? = some K ∧ Typing.check P D K (.elem E)) ?_
-    (fun ok1 i => plan.typing.forms.Typer.list_type_loop.body self rp kids e1 ok1 i)
+    (fun ok1 i => plan.typing.forms.Typer.list_type_loop.body self rp kids e ok1 i)
     (by typ_body plan.typing.forms.Typer.list_type_loop.body) 0#usize (by simp)
   unfold plan.typing.forms.Typer.list_type_loop
   obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists hl
@@ -52,17 +49,17 @@ theorem typ_list_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {e
       rw [List.getElem?_eq_getElem hj] at hK; cases hK; exact hc
     · intro h j _ hj
       exact ⟨ks[j], by simp, h _ (List.getElem_mem hj)⟩
-  obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.List e1) (T := .list E) hI hD her1
+  obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.List e) (T := .list E) hI hD he
   by_cases h1 : b1 = true
   · simp only [h1, ↓reduceIte]
     rw [hb2]
     simp only [bind_ok]
     by_cases h2 : b2 = true
     · simp only [h2, ↓reduceIte]
-      refine ⟨some (.List e1), rfl, ?_⟩
+      refine ⟨some (.List e), rfl, ?_⟩
       simp only [Typing.comb]
       split_ifs with hh
-      · exact her1
+      · exact he
       · exact absurd ⟨hlen.symm, hall.mp h1, hb2i.mp h2⟩ hh
     · simp only [h2, Bool.false_eq_true, ↓reduceIte]
       refine ⟨none, rfl, ?_⟩
@@ -81,7 +78,7 @@ theorem typ_list_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {e
     rw [ht]
     simp only [bind_ok]
     refine spec_mono (PremSpec_of_decides (typ_check N self hI hD hkr (W := .elem E)
-      (w := .Elem e1) her1)) ?_
+      (w := .Elem e) he)) ?_
     intro b hb
     rw [hb]
     constructor
@@ -101,10 +98,10 @@ theorem typ_violate_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
   have hl := typ_loop_all (n := ks.length) (ok1 := true) (Slice.len kids) hn
     (fun i => do
       let t ← Slice.index_usize kids i
-      let o ← plan.typing.forms.elem_of t
-      match o with
-      | none => ok false
-      | some e => plan.types.is_argument e)
+      match t with
+      | .Elem e => plan.types.is_argument e
+      | .List _ => ok false
+      | .Keyed _ _ => ok false)
     (fun j => ∃ K, ks[j]? = some K ∧ ∃ E, K = .elem E ∧ E.IsArgument) ?_
     (fun ok1 i => plan.typing.forms.Typer.violate_type_loop.body kids ok1 i)
     (by typ_body plan.typing.forms.Typer.violate_type_loop.body) 0#usize (by simp)
@@ -128,13 +125,10 @@ theorem typ_violate_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     simp only [bind_ok]
     by_cases h2 : b2 = true
     · simp only [h2, ↓reduceIte]
-      obtain ⟨c, hc, hcr⟩ := N.cloneTy _ _ ht
-      rw [hc]
-      simp only [bind_ok]
-      refine ⟨some c, rfl, ?_⟩
+      refine ⟨some t, rfl, ?_⟩
       simp only [Typing.comb]
       split_ifs with hh
-      · exact hcr
+      · exact ht
       · exact absurd ⟨hlen.symm, hall.mp h1, hb2i.mp h2⟩ hh
     · simp only [h2, Bool.false_eq_true, ↓reduceIte]
       refine ⟨none, rfl, ?_⟩
@@ -152,22 +146,17 @@ theorem typ_violate_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     obtain ⟨t', K, ht', hK, hkr⟩ := typ_kid hk i hi
     rw [ht']
     simp only [bind_ok]
-    rcases typ_elem_of_cases N hkr with ⟨E, e, rfl, he, her⟩ | ⟨hn', he⟩
-    · rw [he]
-      simp only [bind_ok]
+    cases t' with
+    | Elem e =>
+      obtain ⟨E, rfl, her⟩ := typ_tyRep_elem hkr
       obtain ⟨b, hb, hbi⟩ := N.isArgument _ _ her
-      rw [hb]
-      simp only [spec_ok]
-      constructor
-      · intro h; exact ⟨_, hK, E, rfl, hbi.mp h⟩
-      · rintro ⟨K', hK', E', hE', h⟩
-        rw [hK] at hK'; cases hK'; cases hE'; exact hbi.mpr h
-    · rw [he]
-      simp only [bind_ok, spec_ok]
-      constructor
-      · intro h; exact absurd h (by simp)
-      · rintro ⟨K', hK', E', hE', h⟩
-        rw [hK] at hK'; cases hK'; exact absurd hE' (hn' E')
+      simp [hb, spec_ok, hK, hbi]
+    | List e =>
+      obtain ⟨E, rfl, _⟩ := typ_tyRep_list hkr
+      simp [spec_ok, hK]
+    | Keyed ids keys =>
+      obtain ⟨s, ps, rfl, _, _⟩ := typ_tyRep_keyed hkr
+      simp [spec_ok, hK]
 
 /-- `choose_type`. -/
 theorem typ_choose_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {t : ir.syntax.Ty}
@@ -250,13 +239,10 @@ theorem typ_choose_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) 
       simp only [bind_ok]
       by_cases h2 : b2 = true
       · simp only [h2, ↓reduceIte]
-        obtain ⟨c, hc, hcr⟩ := N.cloneTy _ _ ht
-        rw [hc]
-        simp only [bind_ok]
-        refine ⟨some c, rfl, ?_⟩
+        refine ⟨some t, rfl, ?_⟩
         simp only [Typing.comb]
         split_ifs with hh
-        · exact hcr
+        · exact ht
         · exact absurd ⟨(hall.mp h1).1, (hall.mp h1).2.1, (hall.mp h1).2.2, hb2i.mp h2⟩ hh
       · simp only [h2, Bool.false_eq_true, ↓reduceIte]
         refine ⟨none, rfl, ?_⟩

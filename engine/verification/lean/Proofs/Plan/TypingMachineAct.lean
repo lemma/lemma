@@ -13,7 +13,7 @@ namespace Lemma.Link
 
 /-- The memo has no entry for the expression and the scope of the frame. -/
 def TMFresh (self : plan.typing.Typer) (f : plan.typing.Frame) : Prop :=
-  ∀ row, self.memo.val[f.expr.val]? = some row → ∀ en ∈ row.val, en.1.val ≠ f.scope.val
+  ∀ row, memoAt self.memo f.expr.val = some row → ∀ en ∈ row.val, en.1.val ≠ f.scope.val
 
 /-- The active frames: the expressions go down towards the top, and none has an entry yet. -/
 def TMAct (self : plan.typing.Typer) (rs : List plan.typing.Frame) : Prop :=
@@ -60,7 +60,7 @@ theorem TMAct.cons {self : plan.typing.Typer} {g f : plan.typing.Frame}
 
 theorem TMAct.pop {self self2 : plan.typing.Typer} {f : plan.typing.Frame}
     {rest : List plan.typing.Frame}
-    (hmemo : ∀ y, y ≠ f.expr.val → self2.memo.val[y]? = self.memo.val[y]?)
+    (hmemo : ∀ y, y ≠ f.expr.val → memoAt self2.memo y = memoAt self.memo y)
     (ha : TMAct self (f :: rest)) : TMAct self2 rest := by
   obtain ⟨hp, hf⟩ := ha
   rw [List.pairwise_cons] at hp
@@ -113,19 +113,27 @@ theorem tmReq_stepAt {P : Program} {D : Nat} {e e' : Expr} {bs bs' ks : List Ty}
         simp [hbl]
       · cases h
 
-theorem TMStack.reach {rp : ir.program.Program} {P : Program} {D : Nat}
+theorem TMStack.depth_path {rp : ir.program.Program} {P : Program} {D : Nat}
     {s : List plan.typing.ScopeNode} {e0 : Expr} {bs0 : List Ty} {rs : List plan.typing.Frame}
     {e : Expr} {bs : List Ty} (h : TMStack rp P D s e0 bs0 rs e bs) :
-    ∃ p, walk P D e0 bs0 p = some (e, bs) := by
+    ∃ p : List Nat, p.length + 1 = rs.length ∧ walk P D e0 bs0 p = some (e, bs) := by
   induction h with
-  | one => exact ⟨[], rfl⟩
+  | one => exact ⟨[], rfl, rfl⟩
   | @up g f rest e e' bs bs' hg hl hr ih =>
     obtain ⟨hnf, ks, hk, hreq⟩ := hl
     obtain ⟨ks', hk', hpre⟩ := hr.top.kids hnf
     have := forall₂_tyRep_fun hk hk'
     subst this
     obtain ⟨j, hj⟩ := tmReq_stepAt hpre hreq
-    exact walk_step_of ih hj
+    obtain ⟨p,len,hp⟩ := ih
+    exact ⟨p ++ [j],by simp [List.length_cons] at len ⊢; omega,by rw [walk_snoc,hp]; exact hj⟩
+
+theorem TMStack.reach {rp : ir.program.Program} {P : Program} {D : Nat}
+    {s : List plan.typing.ScopeNode} {e0 : Expr} {bs0 : List Ty} {rs : List plan.typing.Frame}
+    {e : Expr} {bs : List Ty} (h : TMStack rp P D s e0 bs0 rs e bs) :
+    ∃ p, walk P D e0 bs0 p = some (e, bs) := by
+  obtain ⟨p,_,hp⟩ := h.depth_path
+  exact ⟨p,hp⟩
 
 theorem TMStack.lt_nodes {rp : ir.program.Program} {P : Program} {D : Nat}
     {s : List plan.typing.ScopeNode} {e0 : Expr} {bs0 : List Ty} {rs : List plan.typing.Frame}
@@ -148,9 +156,33 @@ structure TMCtx (e0 : Expr) (bs0 : List Ty) (a : Ann) : Prop where
   size : a.size < nodeLimit
   blen : bs0.length < nodeLimit
 
+theorem TMStack.depth {rp : ir.program.Program} {P : Program} {D : Nat}
+    {s : List plan.typing.ScopeNode} {e0 : Expr} {bs0 : List Ty} {rs : List plan.typing.Frame}
+    {e : Expr} {bs : List Ty} {a : Ann} (h : TMStack rp P D s e0 bs0 rs e bs)
+    (ctx : TMCtx e0 bs0 a) : rs.length ≤ nodeLimit := by
+  obtain ⟨p,len,hp⟩ := h.depth_path
+  obtain ⟨b,atB,_⟩ := walk_ann P D p a e0 bs0 e bs ctx.fit hp
+  have lower : ∀ (q : List Nat) (t : Ann), annAt t q = some b → q.length ≤ idx t q := by
+    intro q
+    induction q with
+    | nil => simp
+    | cons j q ih =>
+      intro t ok
+      cases hc : t.parts[j]? with
+      | none => simp [annAt,hc] at ok
+      | some c =>
+        simp only [annAt,hc,Option.bind_some] at ok
+        have := ih c ok
+        simp only [idx,hc,List.length_cons]
+        omega
+  have := lower p a atB
+  have := idx_bound p a b atB
+  have := ctx.size
+  omega
+
 theorem room_scopes {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann}
     {nodes : List plan.typing.ScopeNode} (hctx : TMCtx e0 bs0 a) (hc : TMScCnt P D e0 bs0 nodes) :
-    nodes.length + 2 < Usize.max := by
+    nodes.length + 2 < Usize.max ∧ nodes.length ≤ 2 * nodeLimit := by
   have := scopes_len_le hc hctx.fit
   have h1 := hctx.size
   have h2 := hctx.blen
@@ -161,8 +193,8 @@ theorem room_scopes {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann
 theorem room_row {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty}
     {a : Ann} {self : plan.typing.Typer} (hctx : TMCtx e0 bs0 a) (hT : TyperOk rp P D self)
     (hc : TMScCnt P D e0 bs0 self.scopes.val) (hd : TMMemoDist self) {x : Nat}
-    {row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)} (hrow : self.memo.val[x]? = some row) :
-    row.val.length < Usize.max := by
+    {row : alloc.vec.Vec (Usize × Option ir.syntax.Ty)} (hrow : memoAt self.memo x = some row) :
+    row.val.length < Usize.max ∧ row.val.length ≤ 2 * nodeLimit + 1 := by
   classical
   have hnd := hd x row hrow
   have hsub : (row.val.map fun en => en.1.val).toFinset ⊆ Finset.range (self.scopes.val.length + 1) := by
@@ -179,7 +211,7 @@ theorem room_row {rp : ir.program.Program} {P : Program} {D : Nat} {e0 : Expr} {
 
 theorem room_parts {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {a : Ann} {e' : Expr}
     {bs' : List Ty} (hctx : TMCtx e0 bs0 a) (hr : ∃ p, walk P D e0 bs0 p = some (e', bs')) :
-    e'.parts.length ≤ Usize.max := by
+    e'.parts.length ≤ Usize.max ∧ e'.parts.length ≤ nodeLimit := by
   obtain ⟨p, hp⟩ := hr
   obtain ⟨a', ha', hf⟩ := walk_ann P D p a e0 bs0 e' bs' hctx.fit hp
   have h1 := idx_bound p a a' ha'

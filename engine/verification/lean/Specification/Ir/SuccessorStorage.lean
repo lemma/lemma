@@ -1,35 +1,28 @@
 module
-public import Specification.Ir.VectorGrowth
 public import Specification.Ir.FactStorage
 
 @[expose] public section
 
 namespace Lemma.Ir.Execution
 
-/-- Only applications of actual definitions enter the reachability graph.
-Each source retains its own row, including duplicate edges. -/
-def Growth.successorWrites (g : Growth) (n word : Nat) (counts : Nat → Nat) :
-    List (Nat × Nat × List (Nat × Expr) × Bool × Ann) → List Event
-  | [] => []
-  | a :: rest =>
-    if a.2.1 < n then
-      g.push word (counts a.1) ++
-        g.successorWrites n word (fun i => counts i + if i = a.1 then 1 else 0) rest
-    else g.successorWrites n word counts rest
+/-- Count each application in the row of its owner. An unresolved
+destination contributes no edge. Duplicate destinations keep their order. -/
+noncomputable def successorCount (P : Program) (A : Annotations) (d : Nat) : Nat :=
+  ((P.applications A).filter fun a =>
+    decide (a.1 = d ∧ a.2.1 < P.definitions.length)).length
 
-noncomputable def successorEvents (P : Program) (A : Annotations) (g : Growth)
+/-- The queue holds row lengths until all rows have been reserved. Each
+nonempty row requests its own exact length, independently of spare capacity. -/
+noncomputable def successorEvents (P : Program) (A : Annotations)
     (header word : Nat) : List Event :=
-  freshEvents P.definitions.length header ++
-    g.successorWrites P.definitions.length word (fun _ => 0) (P.applications A)
+  freshEvents P.definitions.length header ++ freshEvents P.definitions.length word ++
+    (List.range P.definitions.length).flatMap fun d => freshEvents (successorCount P A d) word
 
-
-/-- The graph is built before marking the definitions with an open application
-and writing one sealing decision per definition. Each start reuses the
-visited marks and queue. Marking before enqueueing bounds both by the definition count. -/
-noncomputable def sealEvents (P : Program) (A : Annotations) (g : Growth)
+/-- The traversal clears and reuses the counting buffer. Three flag vectors
+record open applications, sealing decisions and visited definitions. -/
+noncomputable def sealEvents (P : Program) (A : Annotations)
     (header word : Nat) : List Event :=
-  successorEvents P A g header word ++ freshEvents P.definitions.length 1 ++
-    freshEvents P.definitions.length 1 ++ freshEvents P.definitions.length 1 ++
-    freshEvents P.definitions.length word
+  successorEvents P A header word ++ freshEvents P.definitions.length 1 ++
+    freshEvents P.definitions.length 1 ++ freshEvents P.definitions.length 1
 
 end Lemma.Ir.Execution

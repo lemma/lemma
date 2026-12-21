@@ -119,11 +119,11 @@ theorem tySub_proof : Decide.tySub := by
   · simp [plan.types.ty_sub, Tt_TySub]
   · simp [plan.types.ty_sub, Tt_TySub]
   · rename_i x ps A P' e F
-    unfold plan.types.ty_sub
-    simp only
-    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok x]
-    simp only [Std.bind_ok]
-    exact Tt_elem_sub (a := .Inst x) (E := .inst A) ha.1 hb
+    rw [Tt_TySub,Tt_elemSub_iff]
+    cases e <;> cases F <;> simp only [ElemRep] at hb
+    all_goals first
+      | exact PremSpec_of_decides (TypesIsSubset_proof x _ A _ ha.1 hb)
+      | simp [plan.types.ty_sub,Tt_ElemSub]
   · rename_i x ps A P' y qs B Q'
     unfold plan.types.ty_sub
     simp only
@@ -145,5 +145,31 @@ theorem tySub_proof : Decide.tySub := by
       simp only [Tt_TySub, Bool.false_eq_true, false_iff]
       intro h
       exact hb2 (hb1'.mpr h.1)
+
+/-- Only the owner of a row can expose its local row type. -/
+def localRow : Ty → Bool
+  | .elem (.row _) | .list (.row _) => true
+  | _ => false
+
+theorem callee_below (T U : Ty) :
+    Ty.Sub T.callee U ↔ localRow U = false ∧ Ty.Sub T U := by
+  rw [Tt_tySub_iff,Tt_tySub_iff]
+  cases T <;> cases U <;> (try cases ‹Elem›) <;>
+    simp [Ty.callee,Tt_TySub,Tt_elemSub_iff,Tt_ElemSub,localRow]
+  all_goals cases ‹Elem› <;> simp
+
+
+theorem calleeSub_proof : Decide.calleeSub := by
+  intro a b T U ha hb
+  obtain ⟨r,call,decision⟩ := tySub_proof a b T U ha hb
+  rw [callee_below]
+  cases b <;> cases U <;> simp only [TyRep] at hb
+  all_goals
+    try
+      cases ‹ir.syntax.Elem› <;> cases ‹Elem› <;> simp only [ElemRep] at hb
+  all_goals
+    first
+    | exact ⟨false,rfl,by simp [localRow]⟩
+    | exact ⟨r,call,by simpa [localRow] using decision⟩
 
 end Lemma.Link

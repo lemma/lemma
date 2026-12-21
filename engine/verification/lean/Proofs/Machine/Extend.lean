@@ -13,10 +13,6 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
 
-theorem WorkFor.mono {c : Ctx} {E : List Entry} {W W' : Nat} (h : WorkFor c E W) (le : W ≤ W') :
-    WorkFor c E W' :=
-  ⟨h.len.trans le, fun e he => (h.rows e he).trans le, fun e he => (h.reads e he).trans le⟩
-
 /-- `total` from any heap of the context whose cells are small: it returns the memo of an answer of
 its law in a heap that extends the one it starts from, or it stops for the cells of that heap and
 the work of the answer. -/

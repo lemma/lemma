@@ -1673,9 +1673,12 @@ impl Emission<'_> {
                     return Err(error(&o.at, "list items must agree on date or duration"));
                 }
                 let right = get(o.parts[1]);
-                let elem = match (inst_defs(&left.elem), inst_defs(&right.elem)) {
-                    (Some(a), Some(b)) if a != b => {
-                        let definitions = union_sets(&a, &b);
+                let elem = match (
+                    inst_defs(clone_elem(&left.elem)),
+                    inst_defs(clone_elem(&right.elem)),
+                ) {
+                    (Some(a), Some(b)) if a.as_slice() != b.as_slice() => {
+                        let definitions = union_sets(a.as_slice(), b.as_slice());
                         if !definitions.iter().all(|&d| {
                             std::ptr::eq(self.scopes[d].spec, self.scopes[definitions[0]].spec)
                         }) {
@@ -1905,9 +1908,12 @@ impl Emission<'_> {
                             ),
                         ));
                     }
-                    if let (Some(a), Some(b)) = (inst_defs(&elem), inst_defs(&value.elem)) {
-                        if a != b {
-                            let defs = union_sets(&a, &b);
+                    if let (Some(a), Some(b)) = (
+                        inst_defs(clone_elem(&elem)),
+                        inst_defs(clone_elem(&value.elem)),
+                    ) {
+                        if a.as_slice() != b.as_slice() {
+                            let defs = union_sets(a.as_slice(), b.as_slice());
                             let first = &self.scopes[defs[0]];
                             if defs.iter().all(|&d| {
                                 std::ptr::eq(first.spec, self.scopes[d].spec)
@@ -2733,12 +2739,13 @@ pub(crate) fn build(
         measures: graph.measures.declarations(sources.measures.len()),
         exprs,
     };
+    let host = &mut crate::core::allocator();
     let artifact = Artifact {
         program,
         annotations,
         sources,
     }
-    .admit()
+    .admit_with(host)
     .map_err(Error::Admission)?;
     let mut constants = BTreeMap::new();
     let artifact = if graph
@@ -2751,25 +2758,26 @@ pub(crate) fn build(
         use crate::runtime::eval::context::Ctx;
         let mut source = artifact.into_artifact();
         let count = source.program.exprs.nodes.len();
-        let slots = source.program.exprs.slots.clone();
-        let prepared = crate::runtime::prepare_core(source.program, source.annotations)
+        let prepared = crate::runtime::prepare_core(source.program, source.annotations, host)
             .map_err(Error::Admission)?;
         check_constants(
             Ctx::new(&prepared, &Default::default()),
             &graph,
             &results,
             &mut constants,
+            host,
         )?;
         source.program = prepared.program;
         source.annotations = prepared.annotations;
         source.program.exprs.nodes.truncate(count);
-        source.program.exprs.slots = slots;
-        source.admit().map_err(Error::Admission)?
+        // Admission rebuilds the expression index from the retained nodes.
+        source.program.exprs.slots.clear();
+        source.admit_with(host).map_err(Error::Admission)?
     } else {
         let source = artifact.artifact();
         let program = &source.program;
         let annotations = &source.annotations;
-        let tables = crate::runtime::eval::context::tables_of(program, annotations);
+        let tables = artifact.validation_tables(host).map_err(Error::Admission)?;
         check_constants(
             crate::runtime::eval::context::Ctx {
                 program,
@@ -2780,6 +2788,7 @@ pub(crate) fn build(
             &graph,
             &results,
             &mut constants,
+            host,
         )?;
         artifact
     };
@@ -2793,21 +2802,24 @@ fn check_ranges(
     ctx: crate::runtime::eval::context::Ctx,
     graph: &Graph,
     results: &[Option<Emitted>],
+    host: &mut impl crate::runtime::eval::storage::Storage,
 ) -> Result<(), Error> {
     use super::keys::fixed;
     use crate::compiler::parsing::TypeConstraintCommand::{Lower, Maximum, Minimum, Upper};
     use crate::runtime::eval::{
-        cells::{is_bool_value, make_frame, make_instance, num_of, thunk_ready, value_num},
+        cells::{is_bool_value, make_instance, num_of, thunk_ready, value_num},
         heap::{meas_draft, number_draft, Arg, Draft, Heap},
-        machine::run_place,
+        machine::run_roots,
         orders::ordered_range,
         outcome::{Memo, Outcome, Place},
         outcomes::{apply_primitive, Primitive},
         reads,
+        stacks::{CheckedStack, PlaceStack},
     };
     use crate::runtime::math::rationals::zero;
 
     use super::keys::greater;
+    let admission = |reason| Error::Admission(crate::runtime::LoadError::Room(reason));
     for group in &graph.range_checks {
         let (d, label) = group.field;
         let root = graph.roots[&group.field];
@@ -2815,7 +2827,7 @@ fn check_ranges(
             continue;
         };
         let mut calendar_span = false;
-        let mut heap = Heap::new();
+        let mut heap = Heap::try_new(host).map_err(admission)?;
         let zero = value_num(&mut heap, zero());
         let mut endpoints = (None, None);
         let mut widths = (None, None);
@@ -2860,7 +2872,8 @@ fn check_ranges(
                     .as_ref()
                     .is_some_and(|b| graph.calendar_amount(b));
             }
-            conditions.push((condition, command));
+            crate::runtime::eval::storage::append(host, &mut conditions, (condition, command))
+                .map_err(admission)?;
         }
         // A date span in completed months depends on the start of the
         // interval. Only fixed differences share the endpoints' scale.
@@ -2882,7 +2895,11 @@ fn check_ranges(
         let Elem::Range(kind) = &input.elem else {
             unreachable!("BUG: expected a declared range input")
         };
-        let mut memo = Memo::new();
+        let mut memo = Memo::try_with_capacity(0, host).map_err(admission)?;
+        let mut stack = CheckedStack {
+            stack: PlaceStack::new(),
+            host: &mut *host,
+        };
         for &(sample, source) in &group.samples {
             let node = &graph.nodes[sample];
             let mut endpoint = |id| -> Result<Option<usize>, Error> {
@@ -2903,7 +2920,9 @@ fn check_ranges(
             let range = ordered_range(&mut heap, a, b);
             let thunk = thunk_ready(&mut heap, range);
             let instance = make_instance(&mut heap, d, 0, vec![Arg { label, thunk }]);
-            let frame = make_frame(&mut heap, instance, Some(group.checked));
+            let frame = heap
+                .try_frame(instance, Some(group.checked), stack.host)
+                .map_err(admission)?;
             for &(condition, command) in &conditions {
                 let Some(check) = &results[condition] else {
                     continue;
@@ -2912,8 +2931,7 @@ fn check_ranges(
                     frame,
                     expr: check.expr,
                 };
-                run_place(ctx, &mut heap, &mut memo, place)
-                    .map_err(|_| error(&node.at, NO_ROOM))?;
+                run_roots(ctx, &mut heap, &mut memo, &[place], &mut stack).map_err(admission)?;
                 let outcome =
                     reads::get(&memo, place).expect("BUG: checked range condition has an outcome");
                 if !matches!(outcome, Outcome::Val(value) if is_bool_value(&heap, value, false)) {
@@ -2928,28 +2946,31 @@ fn check_ranges(
     Ok(())
 }
 
-/// The evaluation of a constant stopped at the end of the index space of this host.
-const NO_ROOM: &str = "constant expression needs more storage than this host can address";
-
 /// Only evaluate terms whose operands are independent of request and frame.
 /// For a declared constraint the input itself can also be fixed by its literal
 /// fallback. The generated check runs with that fallback in an empty request.
-fn check_constants(
+fn check_constants<M: crate::runtime::eval::storage::Storage>(
     ctx: crate::runtime::eval::context::Ctx,
     graph: &Graph,
     results: &[Option<Emitted>],
     constants: &mut BTreeMap<usize, bool>,
+    host: &mut M,
 ) -> Result<(), Error> {
+    use crate::runtime::eval::storage::append;
     use crate::runtime::eval::{
-        cells::{make_frame, make_instance},
         heap::{Cell, Heap, Req},
-        machine::run_place,
+        machine::run_roots,
         outcome::{Memo, Outcome, Place},
+        stacks::{CheckedStack, PlaceStack},
     };
-    use crate::runtime::plan::occurrences::node_parts;
+    use crate::runtime::plan::{
+        occurrences::{part, part_len},
+        premises::TableBuffer,
+    };
+    let admission = |reason| Error::Admission(crate::runtime::LoadError::Room(reason));
     let program = ctx.program;
     let nodes = &program.exprs.nodes;
-    let mut closed = Vec::with_capacity(nodes.len());
+    let mut closed = host.fresh(nodes.len()).map_err(admission)?;
     for node in nodes {
         let independent = match node {
             Node::Boolean(_) | Node::Text(_) | Node::Number(_) => true,
@@ -2964,29 +2985,35 @@ fn check_constants(
             | Node::List(..)
             | Node::Append(..)
             | Node::First(_)
-            | Node::Last(_) => node_parts(node).into_iter().all(|i| closed[i]),
+            | Node::Last(_) => (0..part_len(node)).all(|i| closed[part(node, i)]),
             _ => false,
         };
         closed.push(independent);
     }
-    let mut checks = BTreeMap::new();
-    for (o, emitted) in graph.nodes.iter().zip(results) {
+    let mut checks = Vec::new();
+    for (position, (o, emitted)) in graph.nodes.iter().zip(results).enumerate() {
         let Some(term) = emitted else { continue };
         if closed[term.expr] && matches!(nodes[term.expr], Node::Prim(..) | Node::Range(..)) {
-            checks.entry(term.expr).or_insert(&o.at);
+            append(host, &mut checks, (term.expr, position, &o.at)).map_err(admission)?;
         }
     }
     if checks.is_empty() && graph.about.is_empty() {
         return Ok(());
     }
-    check_ranges(ctx, graph, results)?;
-    let mut heap = Heap::new();
-    let mut memo = Memo::new();
-    let mut violation = |d, owner, expr, at: &Span| {
-        let instance = make_instance(&mut heap, d, 0, vec![]);
-        let frame = make_frame(&mut heap, instance, owner);
+    check_ranges(ctx, graph, results, host)?;
+    let mut heap = Heap::try_new(host).map_err(admission)?;
+    let mut memo = Memo::try_with_capacity(0, host).map_err(admission)?;
+    let mut stack = CheckedStack {
+        stack: PlaceStack::new(),
+        host: &mut *host,
+    };
+    let mut violation = |d, owner, expr, stack: &mut CheckedStack<&mut M>| {
+        let instance = heap.try_root(d, stack.host).map_err(admission)?;
+        let frame = heap
+            .try_frame(instance, owner, stack.host)
+            .map_err(admission)?;
         let place = Place { frame, expr };
-        run_place(ctx, &mut heap, &mut memo, place).map_err(|_| error(at, NO_ROOM))?;
+        run_roots(ctx, &mut heap, &mut memo, &[place], stack).map_err(admission)?;
         Ok(
             match crate::runtime::eval::reads::get(&memo, place)
                 .expect("BUG: evaluated constant has an outcome")
@@ -3009,8 +3036,11 @@ fn check_constants(
             },
         )
     };
-    for (expr, at) in checks {
-        if let Some(requirement) = violation(program.root, None, expr, at)? {
+    // Visit each expression once at its first source location, in expression order.
+    checks.sort_unstable_by_key(|&(expr, position, _)| (expr, position));
+    checks.dedup_by_key(|check| check.0);
+    for (expr, _, at) in checks {
+        if let Some(requirement) = violation(program.root, None, expr, &mut stack)? {
             let message = match requirement {
                 Req::DivisorNotZero => "constant expression divides by zero",
                 Req::WithinExactLimit(_) => {
@@ -3026,7 +3056,12 @@ fn check_constants(
     }
     // A shared subexpression needs one visit per checked member, even if
     // many paths through its validation expression reach the same node.
-    let mut visited = vec![None; nodes.len()];
+    if graph.about.is_empty() {
+        return Ok(());
+    }
+    let mut visited = stack.host.fresh(nodes.len()).map_err(admission)?;
+    visited.resize(nodes.len(), None);
+    let mut pending = Vec::new();
     for (&(d, checked), &label) in &graph.about {
         let raw = graph.roots[&(d, label)];
         let Some(input) = &results[raw] else { continue };
@@ -3039,7 +3074,8 @@ fn check_constants(
         let result = results[graph.roots[&(d, checked)]]
             .as_ref()
             .expect("BUG: emitted checked member");
-        let mut pending = vec![result.expr];
+        pending.clear();
+        append(stack.host, &mut pending, result.expr).map_err(admission)?;
         let mut fixed = true;
         while let Some(i) = pending.pop() {
             if closed[i] || visited[i] == Some((d, checked)) {
@@ -3055,7 +3091,11 @@ fn check_constants(
                 | Node::Or(_)
                 | Node::Lower(_)
                 | Node::Upper(_)
-                | Node::Any(..) => pending.extend(node_parts(&nodes[i])),
+                | Node::Any(..) => {
+                    for j in 0..part_len(&nodes[i]) {
+                        append(stack.host, &mut pending, part(&nodes[i], j)).map_err(admission)?;
+                    }
+                }
                 Node::Binder(_) => (),
                 _ => {
                     fixed = false;
@@ -3064,7 +3104,7 @@ fn check_constants(
             }
         }
         let at = &graph.nodes[raw].at;
-        if fixed && violation(d, Some(checked), result.expr, at)?.is_some() {
+        if fixed && violation(d, Some(checked), result.expr, &mut stack)?.is_some() {
             return Err(error(
                 at,
                 "literal fallback violates a declared requirement",

@@ -158,11 +158,11 @@ theorem measure_upTo_succ {rp : ir.program.Program} {i : Nat} {iu : Usize}
 
 /-- `measure_table` holds the position of the first table of each measure of each definition. -/
 theorem measure_table_spec (rp : ir.program.Program)
-    (hroom : (rp.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max) :
-    eval.context.measure_table rp ⦃ t => KeyTableRep t (onTwo (measureTableAt rp)) ⦄ := by
+    (hroom : (rp.definitions.val.map fun D => D.tables.val.length).sum + 1 ≤ Usize.max)
+    (t0 : eval.table.KeyTable) (ht0 : KeyTableRep t0 (fun _ _ _ => none))
+    (he0 : t0.entries.val.length = 0) :
+    eval.context.measure_table rp t0 ⦃ t => KeyTableRep t (onTwo (measureTableAt rp)) ⦄ := by
   unfold eval.context.measure_table
-  obtain ⟨t0, h0, ht0, he0⟩ := spec_imp_exists new_rep
-  rw [h0, bind_ok]
   unfold eval.context.measure_table_loop0
   have := outer_loop_spec rp.definitions
     (fun t d D => eval.context.measure_table_loop0_loop0 t d D.tables 0#usize)

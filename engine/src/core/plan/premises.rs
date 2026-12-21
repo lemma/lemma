@@ -3,17 +3,19 @@
 //! `Program.RequestRows`, `Program.RequestMakes`).
 
 use crate::eval::storage::{reserve, Stop, Storage};
+use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
-use crate::ir::program::{MeasureDecl, Node, Program};
+use crate::ir::program::{Factor, MeasureDecl, Node, Program};
 use crate::ir::syntax::{Elem, Meas, Op, Ty};
 use crate::math::rationals;
-use crate::plan::measures::{dim, find_member};
+use crate::plan::measures::{declaration, try_dim};
 use crate::plan::occurrences::{
     applications, arguments_of, labels_of_arguments, occurrences, Application, Direct,
 };
-use crate::plan::scope::{sealed, EdgeBuffer};
-use crate::plan::types::{contains, inst_defs, ty_wf};
-use crate::plan::typing::{Scope, Typer};
+use crate::plan::reports::ReportBuffer;
+use crate::plan::scope::sealed;
+use crate::plan::types::{contains, is_instance, ty_wf};
+use crate::plan::typing::{typed_with, Scope};
 use crate::plan::{member_ann, size_ann};
 
 /// `P.root < P.definitions.length` (`Spot.Holds .typing .program`).
@@ -118,7 +120,7 @@ fn open_pass(program: &Program, open: &mut [Vec<bool>]) -> bool {
 }
 
 /// A fresh table or row. An empty row never requests storage.
-pub(super) trait TableBuffer<T> {
+pub(crate) trait TableBuffer<T> {
     fn fresh(&mut self, count: usize) -> Result<Vec<T>, Stop>;
 }
 
@@ -211,11 +213,7 @@ impl Facts {
     }
 
     pub(super) fn build<
-        M: TableBuffer<Vec<usize>>
-            + TableBuffer<usize>
-            + TableBuffer<Vec<bool>>
-            + TableBuffer<bool>
-            + EdgeBuffer,
+        M: TableBuffer<Vec<usize>> + TableBuffer<usize> + TableBuffer<Vec<bool>> + TableBuffer<bool>,
     >(
         program: &Program,
         apps: Vec<Application>,
@@ -362,7 +360,7 @@ fn instance_given_ok(program: &Program, facts: &Facts, d: usize, mi: usize) -> b
     if let Node::Given(l, None) = &program.exprs.nodes[expr] {
         if *l == label {
             if let Ty::Elem(e) = &program.definitions[d].members[mi].ty {
-                if inst_defs(e).is_some() {
+                if is_instance(e) {
                     ok = all_applications_bind(facts, d, label) && !facts.request_makes(program, d);
                 }
             }
@@ -374,6 +372,7 @@ fn instance_given_ok(program: &Program, facts: &Facts, d: usize, mi: usize) -> b
 /// `Program.MemberOk A d m` for the member at the index `mi` of the definition `d`, with the
 /// facts of the program.
 pub fn member_ok_with(
+    index: Option<&KeyTable>,
     program: &Program,
     annotations: &Annotations,
     facts: &Facts,
@@ -385,13 +384,22 @@ pub fn member_ok_with(
     let label = program.definitions[d].members[mi].label;
     let mut ok = declared_type_ok(program, d, &program.definitions[d].members[mi].ty, expr);
     if ok {
-        let mut typer = Typer::new(program, d);
-        ok = typer.typed_as(program, 0, expr, &program.definitions[d].members[mi].ty);
+        let scope = Scope {
+            definition: d,
+            binders: Vec::new(),
+        };
+        ok = typed_with(
+            index,
+            program,
+            &scope,
+            expr,
+            &program.definitions[d].members[mi].ty,
+        );
     }
     ok = ok && given_placement_ok(program, annotations, d, mi);
     ok = ok && instance_given_ok(program, facts, d, mi);
     // 7. the member it is about is a member of the definition, and a `given` is about itself
-    ok = ok && find_member(&program.definitions[d], about).is_some();
+    ok = ok && declaration(index, program, d, about).is_some();
     if is_given_node(program, expr) {
         ok = ok && about == label;
     }
@@ -401,62 +409,61 @@ pub fn member_ok_with(
 /// `Program.MemberOk A d m` for the member at the index `mi` of the definition `d`.
 pub fn member_ok(program: &Program, annotations: &Annotations, d: usize, mi: usize) -> bool {
     let facts = Facts::new(program, annotations);
-    member_ok_with(program, annotations, &facts, d, mi)
+    member_ok_with(None, program, annotations, &facts, d, mi)
 }
 
 /// `Program.sizeTy`: the type of the size of a unit of a measure: an amount of its dimension for
 /// a derived measure, and a number otherwise. A derived measure whose dimension has an exponent
 /// that an `i64` does not hold has a type that no expression of the Rust has: none.
 pub fn size_ty(program: &Program, m: usize) -> Option<Ty> {
+    match try_size_ty(&mut Direct, program, m) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct size type construction cannot refuse storage"),
+    }
+}
+
+pub(super) fn try_size_ty<M: ReportBuffer>(
+    host: &mut M,
+    program: &Program,
+    m: usize,
+) -> Result<Option<Ty>, Stop> {
     let mut out = Some(Ty::Elem(Elem::Number));
     if m < program.measures.len() && matches!(program.measures[m], MeasureDecl::Derived(_)) {
         out = None;
-        if let Some(d) = dim(program, m) {
+        if let Some(d) = try_dim(host, program, m)? {
             out = Some(Ty::Elem(Elem::Measure(Meas::Dimension(d))));
         }
     }
-    out
+    Ok(out)
 }
 
-/// Whether two lists of measures with exponents are one the permutation of the other.
-fn permutation(a: &[(usize, i64)], b: &[(usize, i64)]) -> bool {
-    let mut ok = a.len() == b.len();
-    let mut used = Vec::new();
+/// Compare multiplicities in a unit and a declaration of equal length.
+fn same_count(unit: &[Factor], declared: &[(usize, i64)], measure: usize, exponent: i64) -> bool {
+    let mut actual = 0usize;
+    let mut expected = 0usize;
     let mut j = 0;
-    while j < b.len() {
-        used.push(false);
+    while j < unit.len() {
+        if unit[j].measure == measure && unit[j].exponent == exponent {
+            actual += 1;
+        }
+        if declared[j].0 == measure && declared[j].1 == exponent {
+            expected += 1;
+        }
         j += 1;
     }
+    actual == expected
+}
+
+/// Equal lengths and equal multiplicities for every pair in the unit suffice
+/// even if a declaration repeats a factor.
+fn permutation(unit: &[Factor], declared: &[(usize, i64)]) -> bool {
+    let mut ok = unit.len() == declared.len();
     let mut i = 0;
-    while ok && i < a.len() {
-        let mut found = false;
-        let mut k = 0;
-        while !found && k < b.len() {
-            if !used[k] && b[k].0 == a[i].0 && b[k].1 == a[i].1 {
-                used[k] = true;
-                found = true;
-            }
-            k += 1;
-        }
-        ok = found;
+    while ok && i < unit.len() {
+        ok = same_count(unit, declared, unit[i].measure, unit[i].exponent);
         i += 1;
     }
     ok
-}
-
-/// The measures and exponents of the factors of an expression that is a unit.
-fn factor_pairs(program: &Program, e: usize) -> Option<Vec<(usize, i64)>> {
-    let mut out = None;
-    if let Node::Unit(fs) = &program.exprs.nodes[e] {
-        let mut pairs = Vec::new();
-        let mut i = 0;
-        while i < fs.len() {
-            pairs.push((fs[i].measure, fs[i].exponent));
-            i += 1;
-        }
-        out = Some(pairs);
-    }
-    out
 }
 
 /// The second operand of an expression that is a product of two.
@@ -473,13 +480,13 @@ fn product_second(program: &Program, e: usize) -> Option<usize> {
 /// `Program.FactorSize fs e`: the unit `unit fs'` of factors that are those of `fs` in some order,
 /// or a number times it.
 pub(super) fn factor_size(program: &Program, fs: &[(usize, i64)], e: usize) -> bool {
-    let mut pairs = factor_pairs(program, e);
-    if let Some(second) = product_second(program, e) {
-        pairs = factor_pairs(program, second);
-    }
-    match pairs {
-        Some(p) => permutation(&p, fs),
-        None => false,
+    let index = match product_second(program, e) {
+        Some(second) => second,
+        None => e,
+    };
+    match &program.exprs.nodes[index] {
+        Node::Unit(unit) => permutation(unit, fs),
+        _ => false,
     }
 }
 
@@ -509,6 +516,10 @@ pub(super) fn reads_no_given(
         size,
         size_ann(annotations, d, measure, name),
     );
+    no_given(program, &occ)
+}
+
+pub(super) fn no_given(program: &Program, occ: &[crate::plan::occurrences::Occurrence]) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < occ.len() {
@@ -519,7 +530,7 @@ pub(super) fn reads_no_given(
 }
 
 /// The size has the type of the sizes of its measure.
-fn size_typed(program: &Program, d: usize, t: usize, row: usize) -> bool {
+fn size_typed(index: Option<&KeyTable>, program: &Program, d: usize, t: usize, row: usize) -> bool {
     let size = program.definitions[d].tables[t].rows[row].size;
     match size_ty(program, program.definitions[d].tables[t].measure) {
         Some(ty) => {
@@ -527,7 +538,7 @@ fn size_typed(program: &Program, d: usize, t: usize, row: usize) -> bool {
                 definition: d,
                 binders: Vec::new(),
             };
-            crate::plan::typing::typed_as(program, &scope, size, &ty)
+            typed_with(index, program, &scope, size, &ty)
         }
         None => false,
     }
@@ -541,8 +552,19 @@ pub fn size_ok(
     table: usize,
     row: usize,
 ) -> bool {
+    size_ok_with(None, program, annotations, d, table, row)
+}
+
+pub(super) fn size_ok_with(
+    index: Option<&KeyTable>,
+    program: &Program,
+    annotations: &Annotations,
+    d: usize,
+    table: usize,
+    row: usize,
+) -> bool {
     let size = program.definitions[d].tables[table].rows[row].size;
-    let mut ok = size_typed(program, d, table, row);
+    let mut ok = size_typed(index, program, d, table, row);
     ok = ok && literal_positive(program, size);
     ok = ok && reads_no_given(program, annotations, d, table, row);
     let measure = program.definitions[d].tables[table].measure;

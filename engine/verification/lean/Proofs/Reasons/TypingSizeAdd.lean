@@ -1,4 +1,5 @@
 module
+public import Proofs.Reasons.TypingTransfer
 public import Proofs.Reasons.TypingMemberSpot
 public import Proofs.Steps.SimpleSame
 public import Proofs.Reasons.ScopeCount
@@ -91,7 +92,7 @@ theorem same_core (rs : plan.reports.Reason) (path : alloc.vec.Vec Usize) :
 theorem add_path_loop_spec (path : alloc.vec.Vec Usize) (sec : Bool) (pre scan : List plan.reports.Report)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ scan) (start : Usize)
     (hstart : start.val = pre.length) :
-    Spec' (plan.typing_reasons.add_path_loop out path sec false start) (fun r =>
+    Spec' (plan.typing_reasons.add_path_loop path sec out false start) (fun r =>
       (r.2 = false ∧ r.1.val = pre ++ scan ∧ ∀ x ∈ scan, ¬ HasPath path.val x) ∨
       (r.2 = true ∧ ∃ j, ∃ x, scan[j]? = some x ∧ HasPath path.val x ∧
         r.1.val = pre ++ scan.set j (bumpR path.val sec x))) := by
@@ -264,12 +265,15 @@ theorem add_path_spec (sp : plan.reports.Spot) (pre skip rest : List plan.report
     (start : Usize) (hstart : start.val = pre.length) (path : alloc.vec.Vec Usize) (ns : List Nat)
     (hpath : IndexPathRep path ns) (sec : Bool) (S F : List Nat → Prop) (hsem : SemOk S F Ls)
     (hroom : out.val.length < Usize.max) :
-    Spec' (plan.typing_reasons.add_path out start sp path sec) (fun out' =>
+    Spec' (SC.delivered (plan.typing_reasons.add_path SC.directReports ((),out) start sp path sec)) (fun out' =>
       ∃ rest' Ls', out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧
         (Ls'.map Prod.fst).Nodup ∧
         SemOk (fun x => S x ∨ x = ns) (fun x => F x ∨ (x = ns ∧ sec = true)) Ls' ∧
         out'.val.length ≤ out.val.length + 1) := by
   unfold plan.typing_reasons.add_path
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
   refine Spec'.bind (add_path_loop_spec path sec pre (skip ++ rest) out hout start hstart) ?_
   rintro ⟨out1, found⟩ (⟨hf, hout1, hno⟩ | ⟨hf, j, x, hjx, hx, hout1⟩)
   · simp only at hout1
@@ -443,55 +447,52 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val = pre ++ (skip ++ rest0))
     (hstart : start.val = pre.length) (S F : List Nat → Prop) (hsem : SemOk S F Ls)
     (hroom : out.val.length + Lr.length < Usize.max) :
-    Spec' (plan.typing_reasons.size_no_type_loop0_loop0 sp start out found 0#usize) (fun out' =>
+    Spec' (SC.delivered (plan.typing_reasons.size_failures SC.directReports sp start ((),out) found)) (fun out' =>
       ∃ rest' Ls', out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Nodup ∧
         SemOk (fun x => S x ∨ ∃ q ∈ Lr, q.1 = x)
           (fun x => F x ∨ ∃ q ∈ Lr, q.1 = x ∧ q.2 = true) Ls') := by
   have hlen : found.val.length = Lr.length := hfound.length_eq
-  unfold plan.typing_reasons.size_no_type_loop0_loop0
-  apply loop_spec' (measure := fun (q : alloc.vec.Vec plan.reports.Report × Usize) =>
-      found.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ found.val.length ∧ q.1.val.length ≤ out.val.length + q.2.val ∧
-      ∃ rest' Ls', q.1.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧
+  unfold plan.typing_reasons.size_failures plan.typing_reasons.size_failures_loop
+  apply SC.delivered_spec.mpr
+  apply loop_spec' (measure := fun (q : DiagnosticPaths × Unit × alloc.vec.Vec plan.reports.Report × Usize) =>
+      found.val.length - q.2.2.2.val)
+    (inv := fun q => UnreadPaths found q.1 q.2.2.2.val ∧
+      q.2.2.2.val ≤ found.val.length ∧ q.2.2.1.val.length ≤ out.val.length + q.2.2.2.val ∧
+      ∃ rest' Ls', q.2.2.1.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧
         (Ls'.map Prod.fst).Nodup ∧
-        SemOk (fun x => S x ∨ ∃ q' ∈ Lr.take q.2.val, q'.1 = x)
-          (fun x => F x ∨ ∃ q' ∈ Lr.take q.2.val, q'.1 = x ∧ q'.2 = true) Ls')
-    (post := fun out' : alloc.vec.Vec plan.reports.Report => ∃ rest' Ls',
+        SemOk (fun x => S x ∨ ∃ q' ∈ Lr.take q.2.2.2.val, q'.1 = x)
+          (fun x => F x ∨ ∃ q' ∈ Lr.take q.2.2.2.val, q'.1 = x ∧ q'.2 = true) Ls')
+    (post := SC.Delivered (fun out' : alloc.vec.Vec plan.reports.Report => ∃ rest' Ls',
       out'.val = pre ++ (skip ++ rest') ∧ SNRep sp rest' Ls' ∧ (Ls'.map Prod.fst).Nodup ∧
         SemOk (fun x => S x ∨ ∃ q ∈ Lr, q.1 = x)
-          (fun x => F x ∨ ∃ q ∈ Lr, q.1 = x ∧ q.2 = true) Ls')
-  · rintro ⟨o, j⟩ ⟨hj, hol, rest', Ls', hoe, hrep', hnd', hsem'⟩
-    simp only at hj hol hoe hsem' ⊢
-    unfold plan.typing_reasons.size_no_type_loop0_loop0.body
-    by_cases hc : j < alloc.vec.Vec.len found
+          (fun x => F x ∨ ∃ q ∈ Lr, q.1 = x ∧ q.2 = true) Ls'))
+  · rintro ⟨remaining, ⟨⟩, o, j⟩ ⟨unread, hj, hol, rest', Ls', hoe, hrep', hnd', hsem'⟩
+    simp only at unread hj hol hoe hsem' ⊢
+    unfold plan.typing_reasons.size_failures_loop.body
+    by_cases hc : j < alloc.vec.Vec.len remaining
     · simp only [hc, ↓reduceIte]
-      have hc' : j.val < found.val.length := (vec_len_lt found j).mp hc
+      have hc' : j.val < found.val.length := by
+        rw [← unread.1]
+        exact (vec_len_lt remaining j).mp hc
       have hget : found.val[j.val]? = some found.val[j.val] := List.getElem?_eq_getElem hc'
       obtain ⟨q, hq, hqr⟩ := Lemma.Ir.forall₂_getElem? hfound hget
-      rw [Lemma.Link.Meas.vindex_eq found j hc']
-      simp only [bind_ok]
-      obtain ⟨v1, hv1, hvv⟩ := Lemma.Proofs.spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref found.val[j.val].1))
-      show Spec' (do
-        let v1 ← alloc.slice.Slice.to_vec core.clone.CloneUsize
-          (alloc.vec.Vec.deref found.val[j.val].1)
-        let out1 ← plan.typing_reasons.add_path o start sp v1 found.val[j.val].2
-        let j1 ← j + 1#usize
-        ok (cont (out1, j1))) _
-      rw [hv1]
-      simp only [bind_ok]
-      have hpv1 : IndexPathRep v1 q.1 := by
-        unfold IndexPathRep
-        rw [hvv, Lemma.Proofs.deref_val]
-        exact hqr.1
+      have current := (unread.2 j.val le_rfl).trans hget
+      simp only [alloc.vec.Vec.index_mut_slice_index, vec_idx_mut j current, bind_ok,
+        plan.typing_reasons.take_failure, core.mem.swap, uncurry]
+      let v1 := found.val[j.val].1
       have hol1 : o.val.length < Usize.max := by omega
-      refine Spec'.bind (add_path_spec sp pre skip rest' Ls' hrep' hnd' hskip o hoe start hstart v1 q.1
-        hpv1 found.val[j.val].2 _ _ hsem' hol1) ?_
-      rintro out1 ⟨rest'', Ls'', ho1, hrep'', hnd'', hsem'', hlen1⟩
+      obtain ⟨out1,call,rest'', Ls'', ho1, hrep'', hnd'', hsem'', hlen1⟩ :=
+        add_path_spec sp pre skip rest' Ls' hrep' hnd' hskip o hoe start hstart v1 q.1
+          hqr.1 found.val[j.val].2 _ _ hsem' hol1
+      rw [SC.delivered_ok.mp call]
+      simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨j1, hj1, hj1v⟩ := usize_succ j found.val.length hc' (by have := found.property; omega)
       rw [hj1]
       simp only [bind_ok]
-      refine Spec'.of_ok ⟨⟨by show j1.val ≤ found.val.length; omega, ?_, rest'', Ls'', ho1, hrep'', hnd'', ?_⟩, by
+      refine Spec'.of_ok ⟨⟨?_, by show j1.val ≤ found.val.length; omega, ?_, rest'', Ls'', ho1, hrep'', hnd'', ?_⟩, by
         show found.val.length - j1.val < found.val.length - j.val; omega⟩
+      · simp only [hj1v]
+        exact unread.move _
       · show out1.val.length ≤ out.val.length + j1.val
         omega
       · show SemOk _ _ Ls''
@@ -522,12 +523,12 @@ theorem size_inner_spec (sp : plan.reports.Spot) (start : Usize)
             · exact Or.inl (Or.inr ⟨q', h1, h2, h3⟩)
             · exact Or.inr ⟨h2.symm, h3⟩
     · simp only [hc, ↓reduceIte]
-      have hc' : ¬ j.val < found.val.length := fun h => hc ((vec_len_lt found j).mpr h)
+      have hc' : ¬ j.val < found.val.length := fun h => hc ((vec_len_lt remaining j).mpr (unread.1.symm ▸ h))
       refine Spec'.of_ok ⟨rest', Ls', hoe, hrep', hnd', ?_⟩
       have : j.val = Lr.length := by omega
       rw [this, List.take_length] at hsem'
       exact hsem'
-  · refine ⟨by simp, by simp, rest0, Ls, by simpa using hout, hrest, hnd, ?_⟩
+  · refine ⟨UnreadPaths.initial found, by simp, by simp, rest0, Ls, by simpa using hout, hrest, hnd, ?_⟩
     simpa using hsem
 
 end Lemma.Link

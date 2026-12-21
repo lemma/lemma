@@ -1,8 +1,9 @@
 module
 public import Proofs.Sites.U8AppAgree
+public import Proofs.Plan.Queue
 import all Aeneas.Data.List.List
 
-/-! `graph::site_definitions`: the walk with a stack from the root along the edges of `site_edges`
+/-! `graph::site_definitions`: the walk with a queue from the root along the edges of `site_edges`
 marks exactly the definitions that the root reaches along them (`site_definitions_spec`). With the
 edges of `site_edges_spec` these are the site definitions (`Hnf.SiteDef`, `siteDef_iff_reach`). -/
 
@@ -18,312 +19,233 @@ open Lemma.Link.TableSpec Lemma.Link.Encode Lemma.Link.HeapSpec Lemma.Ir.Hnf
 def REdge (E : List (alloc.vec.Vec (eval.heap.Seg × Usize))) (d f : Nat) : Prop :=
   ∃ v, E[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f
 
-/-- The definition `d` is marked. -/
-def Marked (s : List Bool) (d : Nat) : Prop := s[d]? = some true
+abbrev SiteRows := List (alloc.vec.Vec (eval.heap.Seg × Usize))
 
-instance (s : List Bool) (d : Nat) : Decidable (Marked s d) := inferInstanceAs (Decidable (_ = _))
+/-- The scan cursor separates fully processed definitions from the ones
+still queued. A target outside the program has no outgoing edges. -/
+def SiteQueue (edges : SiteRows) (root : Nat) (marks : alloc.vec.Vec Bool)
+    (queue : alloc.vec.Vec Usize) (next : Nat) : Prop :=
+  AcInv edges.length marks queue ∧ next ≤ queue.val.length ∧
+  (root < edges.length → root ∈ queue.val.map (·.val)) ∧
+  (∀ x ∈ queue.val.map (·.val), Relation.ReflTransGen (REdge edges) root x) ∧
+  ∀ i, i < next → ∀ x, (queue.val.map (·.val))[i]? = some x →
+    ∀ y, REdge edges x y → y < edges.length → y ∈ queue.val.map (·.val)
 
-/-- The edges of the marked definitions. -/
-def markW (E : List (alloc.vec.Vec (eval.heap.Seg × Usize))) (s : List Bool) : Nat :=
-  ((List.range s.length).map fun d => if Marked s d then ((E[d]?).map (·.val.length)).getD 0
-    else 0).sum
+theorem SiteQueue.finish {edges : SiteRows} {root next : Nat}
+    {marks : alloc.vec.Vec Bool} {queue : alloc.vec.Vec Usize}
+    (inv : SiteQueue edges root marks queue next) (done : queue.val.length ≤ next) :
+    marks.val.length = edges.length ∧ ∀ x < edges.length,
+      (marks.val[x]? = some true ↔ Relation.ReflTransGen (REdge edges) root x) := by
+  obtain ⟨index,_,start,sound,closed⟩ := inv
+  refine ⟨index.1,fun x valid => (index.2.2.2 x valid).trans ⟨sound x,?_⟩⟩
+  intro path
+  induction path with
+  | refl => exact start valid
+  | @tail y z _ edge ih =>
+    have inside : y < edges.length := by
+      obtain ⟨v,get,_⟩ := edge
+      exact (List.getElem?_eq_some_iff.mp get).1
+    obtain ⟨i,get⟩ := List.mem_iff_getElem?.mp (ih inside)
+    have lt := (List.getElem?_eq_some_iff.mp get).1
+    rw [List.length_map] at lt
+    exact closed i (by omega) y get z edge valid
 
-/-- The marked definitions. -/
-def markC (s : List Bool) : Nat :=
-  ((List.range s.length).map fun d => if Marked s d then 1 else 0).sum
+theorem SiteQueue.advance {edges : SiteRows} {root next d : Nat}
+    {marks updated : alloc.vec.Vec Bool} {queue after : alloc.vec.Vec Usize}
+    (inv : SiteQueue edges root marks queue next)
+    (current : (queue.val.map (·.val))[next]? = some d)
+    (index : AcInv edges.length updated after)
+    (kept : queue.val.map (·.val) <+: after.val.map (·.val))
+    (complete : ∀ y, REdge edges d y → y < edges.length → y ∈ after.val.map (·.val))
+    (added : ∀ y ∈ after.val.map (·.val), y ∈ queue.val.map (·.val) ∨ REdge edges d y) :
+    SiteQueue edges root updated after (next+1) := by
+  obtain ⟨_,_,start,sound,closed⟩ := inv
+  have active := (List.getElem?_eq_some_iff.mp current).1
+  have size := kept.length_le
+  rw [List.length_map] at size
+  refine ⟨index,by rw [List.length_map] at active size; omega,
+    fun valid => kept.subset (start valid),?_,?_⟩
+  · intro y hy
+    rcases added y hy with h | h
+    · exact sound y h
+    · exact (sound d (List.mem_of_getElem? current)).tail h
+  · intro i lt x get y edge valid
+    have old : (queue.val.map (·.val))[i]? = some x := by
+      obtain ⟨tail,eq⟩ := kept
+      rwa [← eq,List.getElem?_append_left (by omega)] at get
+    rcases Nat.lt_succ_iff_lt_or_eq.mp lt with earlier | eq
+    · exact kept.subset (closed i earlier x old y edge valid)
+    · rw [eq,current] at old
+      cases old
+      exact complete y edge valid
 
-/-- What the walk keeps: the marks are as many as the definitions; the marked definitions and those
-on the stack are reached from the root; the edges of a marked definition lead to a marked one, one
-on the stack or one beyond the definitions; so does the root; and the stack is no longer than the
-edges of the marked definitions and one. -/
-def SInv (E : List (alloc.vec.Vec (eval.heap.Seg × Usize))) (n root : Nat) (s : List Bool)
-    (st : List Usize) : Prop :=
-  s.length = n ∧
-  (∀ d, Marked s d → Relation.ReflTransGen (REdge E) root d) ∧
-  (∀ x ∈ st, Relation.ReflTransGen (REdge E) root x.val) ∧
-  (∀ d f, Marked s d → REdge E d f → f < n → Marked s f ∨ ∃ x ∈ st, x.val = f) ∧
-  (root < n → Marked s root ∨ ∃ x ∈ st, x.val = root) ∧
-  st.length ≤ 1 + markW E s
+open eval.query.graph
 
-theorem sum_map_range_getD {α : Type} (f : α → Nat) (E : List α) :
-    ((List.range E.length).map fun d => ((E[d]?).map f).getD 0).sum = (E.map f).sum := by
-  congr 1
-  apply List.ext_getElem (by simp)
-  intro i h1 h2
-  have hi : i < E.length := by simpa using h1
-  simp [List.getElem?_eq_getElem hi]
+theorem mark_empty (n : Usize) (marks : alloc.vec.Vec Bool)
+    (initial : marks.val = List.replicate marks.val.length false)
+    (small : marks.val.length ≤ n.val) :
+    mark_sites_loop0 marks n ⦃ r => r.val = List.replicate n.val false ⦄ := by
+  unfold mark_sites_loop0
+  apply loop.spec_decr_nat (measure := fun m => n.val - m.val.length)
+    (inv := fun m => m.val = List.replicate m.val.length false ∧ m.val.length ≤ n.val)
+  · rintro m ⟨eq,le⟩
+    unfold mark_sites_loop0.body
+    by_cases active : alloc.vec.Vec.len m < n
+    · simp only [active,↓reduceIte]
+      step as ⟨v,push⟩
+      have lt : m.val.length < n.val := by simpa only [UScalar.lt_equiv,alloc.vec.Vec.len_val] using active
+      rw [push,List.length_append,List.length_singleton,List.replicate_succ']
+      exact ⟨by rw [← eq],by omega,by omega⟩
+    · have h : m.val.length = n.val := by
+        simp only [UScalar.lt_equiv,alloc.vec.Vec.len_val,alloc.vec.Vec.length] at active
+        omega
+      simp only [active,↓reduceIte,spec_ok]
+      rwa [← h]
+  · exact ⟨initial,small⟩
 
-theorem markW_le (E : List (alloc.vec.Vec (eval.heap.Seg × Usize))) (s : List Bool)
-    (hl : s.length = E.length) : markW E s ≤ edgeCount E := by
-  unfold markW edgeCount
-  rw [hl, ← sum_map_range_getD (fun v : alloc.vec.Vec (eval.heap.Seg × Usize) => v.val.length) E]
-  apply List.sum_le_sum
-  intro d _
-  split <;> omega
-
-theorem markC_le (s : List Bool) : markC s ≤ s.length := by
-  unfold markC
-  calc _ ≤ ((List.range s.length).map fun _ => 1).sum := List.sum_le_sum fun d _ => by split <;> omega
-    _ = s.length := by simp
-
-theorem marked_set {s : List Bool} {d e : Nat} (hd : d < s.length) :
-    Marked (s.set d true) e ↔ e = d ∨ Marked s e := by
-  unfold Marked
-  rw [List.getElem?_set]
-  by_cases h : d = e
-  · subst h; simp [hd]
-  · simp [h, Ne.symm h]
-
-theorem markW_set (E : List (alloc.vec.Vec (eval.heap.Seg × Usize))) {s : List Bool} {d : Nat}
-    (hd : d < s.length) (hn : ¬ Marked s d) :
-    markW E (s.set d true) = markW E s + ((E[d]?).map (·.val.length)).getD 0 := by
-  unfold markW
-  rw [List.length_set]
-  refine sum_range_update _ d _ _ _ hd (fun i hi => ?_) ?_
-  · have : Marked (s.set d true) i ↔ Marked s i := by
-      rw [marked_set hd]; simp [hi]
-    by_cases hm : Marked s i
-    · simp [hm, this.mpr hm]
-    · have h2 : ¬ Marked (s.set d true) i := fun h => hm (this.mp h)
-      simp [hm, h2]
-  · have : Marked (s.set d true) d := (marked_set hd).mpr (Or.inl rfl)
-    simp [this, hn]
-
-theorem markC_set {s : List Bool} {d : Nat} (hd : d < s.length) (hn : ¬ Marked s d) :
-    markC (s.set d true) = markC s + 1 := by
-  unfold markC
-  rw [List.length_set]
-  refine sum_range_update _ d _ _ _ hd (fun i hi => ?_) ?_
-  · have : Marked (s.set d true) i ↔ Marked s i := by
-      rw [marked_set hd]; simp [hi]
-    by_cases hm : Marked s i
-    · simp [hm, this.mpr hm]
-    · have h2 : ¬ Marked (s.set d true) i := fun h => hm (this.mp h)
-      simp [hm, h2]
-  · have : Marked (s.set d true) d := (marked_set hd).mpr (Or.inl rfl)
-    simp [this, hn]
-
-/-- The loop that pushes the ends of the edges of `d`. -/
-theorem sd_inner_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (d : Usize)
-    {v : alloc.vec.Vec (eval.heap.Seg × Usize)} (hv : edges.val[d.val]? = some v)
-    (stack : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ v.val.length)
-    (hroom : stack.val.length + (v.val.length - i.val) < Usize.max) :
-    eval.query.graph.site_definitions_loop0_loop0 edges stack d i ⦃ st' =>
-      st'.val = stack.val ++ (v.val.drop i.val).map (·.2) ⦄ := by
-  unfold eval.query.graph.site_definitions_loop0_loop0
+theorem site_row {edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))}
+    {n d : Usize} (hn : edges.val.length = n.val)
+    {row : alloc.vec.Vec (eval.heap.Seg × Usize)} (get : edges.val[d.val]? = some row)
+    (queue : alloc.vec.Vec Usize) (marks : alloc.vec.Vec Bool)
+    (inv : AcInv edges.val.length marks queue) :
+    mark_sites_loop1_loop0 edges queue marks n d 0#usize ⦃ r =>
+      AcInv edges.val.length r.2 r.1 ∧ queue.val.map (·.val) <+: r.1.val.map (·.val) ∧
+      (∀ y, REdge edges.val d.val y → y < edges.val.length → y ∈ r.1.val.map (·.val)) ∧
+      ∀ y ∈ r.1.val.map (·.val), y ∈ queue.val.map (·.val) ∨ REdge edges.val d.val y ⦄ := by
+  unfold mark_sites_loop1_loop0
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Usize × Usize => v.val.length - q.2.val)
-    (inv := fun q => i.val ≤ q.2.val ∧ q.2.val ≤ v.val.length ∧
-      q.1.val ++ (v.val.drop q.2.val).map (·.2) = stack.val ++ (v.val.drop i.val).map (·.2) ∧
-      q.1.val.length + (v.val.length - q.2.val) < Usize.max)
-  · rintro ⟨st, j⟩ ⟨hij, hj, heq, hr⟩
-    dsimp only at hij hj heq hr ⊢
-    unfold eval.query.graph.site_definitions_loop0_loop0.body
-    rw [slice_at d hv, bind_ok]
-    by_cases hlt : j < alloc.vec.Vec.len v
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < v.val.length := (vec_len_lt v j).mp hlt
-      obtain ⟨⟨x1, x2⟩, hx⟩ : ∃ x, v.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      rw [vec_index_ok hx, bind_ok]
-      step with alloc.vec.Vec.push_spec st x2 (by omega) as ⟨st1, hst1⟩
-      step as ⟨j1, hj1⟩
-      have hj1' : j1.val = j.val + 1 := by scalar_tac
-      have hst1l : st1.val.length = st.val.length + 1 := by rw [hst1]; simp
-      refine ⟨by omega, by omega, ?_, by omega, by omega⟩
-      rw [hst1, hj1', ← heq, List.drop_eq_getElem_cons hlt']
-      have : v.val[j.val] = (x1, x2) := (List.getElem?_eq_some_iff.mp hx).2
-      simp [this]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = v.val.length := by
-        have := (vec_len_lt v j).not.mp hlt; omega
-      rw [this, List.drop_length, List.map_nil, List.append_nil] at heq
-      exact heq
-  · exact ⟨le_refl _, hi, rfl, hroom⟩
-
-theorem reach_tail {E : List (alloc.vec.Vec (eval.heap.Seg × Usize))} {root d f : Nat}
-    (h : Relation.ReflTransGen (REdge E) root d) (he : REdge E d f) :
-    Relation.ReflTransGen (REdge E) root f := Relation.ReflTransGen.tail h he
-
-/-- The walk of `site_definitions`. -/
-theorem sd_outer_spec (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))) (n : Usize)
-    (root : Nat) (hn : edges.val.length = n.val)
-    (hcount : edgeCount edges.val + 1 < Usize.max)
-    (is_site : alloc.vec.Vec Bool) (stack : alloc.vec.Vec Usize)
-    (hI : SInv edges.val n.val root is_site.val stack.val) :
-    eval.query.graph.site_definitions_loop0 edges n is_site stack ⦃ s =>
-      s.val.length = n.val ∧ ∀ dd < n.val,
-        (s.val[dd]? = some true ↔ Relation.ReflTransGen (REdge edges.val) root dd) ⦄ := by
-  unfold eval.query.graph.site_definitions_loop0
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Bool × alloc.vec.Vec Usize =>
-      (n.val - markC q.1.val) * (edgeCount edges.val + 2) + q.2.val.length)
-    (inv := fun q => SInv edges.val n.val root q.1.val q.2.val)
-  · rintro ⟨s, st⟩ hI
-    dsimp only at hI ⊢
-    obtain ⟨hsl, hsr, hstr, hcl, hroot, hstl⟩ := hI
-    unfold eval.query.graph.site_definitions_loop0.body
-    simp only [alloc.vec.Vec.is_empty, bind_ok]
-    by_cases he : st.val.length = 0
-    · have hst : st.val = [] := List.eq_nil_of_length_eq_zero he
-      simp only [alloc.vec.Vec.length, he, decide_true, ↓reduceIte, spec_ok]
-      refine ⟨hsl, fun dd hdd => ⟨fun h => hsr dd h, fun h => ?_⟩⟩
-      suffices H : ∀ x, Relation.ReflTransGen (REdge edges.val) root x → x < n.val → Marked s.val x
-        from H dd h hdd
-      intro x hx
-      induction hx with
-      | refl =>
-        intro hr
-        rcases hroot hr with h | ⟨y, hy, -⟩
-        · exact h
-        · rw [hst] at hy; cases hy
-      | @tail y z hy hyz ih =>
-        intro hz
-        have hyn : y < n.val := by
-          obtain ⟨v, hv, -⟩ := hyz
-          rw [← hn]; exact (List.getElem?_eq_some_iff.mp hv).1
-        rcases hcl y z (ih hyn) hyz hz with h | ⟨w, hw, -⟩
-        · exact h
-        · rw [hst] at hw; cases hw
-    · simp only [alloc.vec.Vec.length, he, decide_false, Bool.false_eq_true, ↓reduceIte]
-      have hlen : (alloc.vec.Vec.len st).val = st.val.length := alloc.vec.Vec.len_val st
-      obtain ⟨i, hi, hiv⟩ := usize_sub_ok (x := alloc.vec.Vec.len st) (y := 1#usize)
-        (by simp; omega)
-      rw [hi, bind_ok]
-      have hiv' : i.val = st.val.length - 1 := by simp at hiv; omega
-      obtain ⟨d, hd⟩ : ∃ d, st.val[i.val]? = some d :=
-        ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      rw [vec_index_ok hd, bind_ok]
-      obtain ⟨st1, hst1e, hst1⟩ := spec_imp_exists
-        (alloc.vec.Vec.resize_spec core.clone.CloneUsize st i 0#usize (by rfl))
-      rw [hst1e, bind_ok]
-      have hst1' : st1.val = st.val.take i.val := by
-        rw [hst1]
-        simp [List.resize, Nat.sub_eq_zero_of_le (show i.val ≤ st.val.length by omega)]
-      have hsplit : st.val = st1.val ++ [d] := by
-        rw [hst1']
-        conv_lhs => rw [← List.take_append_drop i.val st.val]
-        congr 1
-        rw [List.drop_eq_getElem_cons (by omega), List.drop_of_length_le (by omega)]
-        have : st.val[i.val] = d := (List.getElem?_eq_some_iff.mp hd).2
-        rw [this]
-      have hst1l : st1.val.length + 1 = st.val.length := by rw [hsplit]; simp
-      have hdr : Relation.ReflTransGen (REdge edges.val) root d.val :=
-        hstr d (by rw [hsplit]; simp)
-      have hstr1 : ∀ x ∈ st1.val, Relation.ReflTransGen (REdge edges.val) root x.val :=
-        fun x hx => hstr x (by rw [hsplit]; simp [hx])
-      have hmeas : markC s.val ≤ n.val := hsl ▸ markC_le s.val
-      by_cases hdn : d < n
-      · have hdn' : d.val < n.val := hdn
-        simp only [hdn, ↓reduceIte]
-        have hds : d.val < s.val.length := by omega
-        obtain ⟨b1, hb1⟩ : ∃ b, s.val[d.val]? = some b := ⟨_, List.getElem?_eq_getElem hds⟩
-        rw [vec_index_ok hb1, bind_ok]
-        cases b1 with
+    (measure := fun s => row.val.length - s.2.2.val)
+    (inv := fun s => s.2.2.val ≤ row.val.length ∧ AcInv edges.val.length s.2.1 s.1 ∧
+      queue.val.map (·.val) <+: s.1.val.map (·.val) ∧
+      (∀ edge ∈ row.val.take s.2.2.val, edge.2.val < edges.val.length →
+        edge.2.val ∈ s.1.val.map (·.val)) ∧
+      ∀ y ∈ s.1.val.map (·.val), y ∈ queue.val.map (·.val) ∨ REdge edges.val d.val y)
+  · rintro ⟨q,m,i⟩ ⟨le,index,kept,seen,origin⟩
+    dsimp only at le index kept seen origin ⊢
+    unfold mark_sites_loop1_loop0.body
+    rw [slice_at d get,bind_ok]
+    by_cases active : i < alloc.vec.Vec.len row
+    · have lt := (vec_len_lt row i).mp active
+      obtain ⟨⟨seg,y⟩,atY⟩ : ∃ z, row.val[i.val]? = some z := ⟨_,List.getElem?_eq_getElem lt⟩
+      simp only [active,↓reduceIte,vec_index_ok atY,bind_ok]
+      have take : row.val.take (i.val+1) = row.val.take i.val ++ [(seg,y)] := by
+        rw [List.take_add_one,atY]; rfl
+      have reuse (present : y.val < edges.val.length → y.val ∈ q.val.map (·.val)) :
+          ∀ edge ∈ row.val.take (i.val+1), edge.2.val < edges.val.length →
+            edge.2.val ∈ q.val.map (·.val) := by
+        rw [take]
+        intro edge mem valid
+        rcases List.mem_append.mp mem with old | new
+        · exact seen edge old valid
+        · cases List.mem_singleton.mp new
+          exact present valid
+      by_cases good : y < n
+      · have valid : y.val < edges.val.length := by rw [hn]; exact good
+        obtain ⟨b,hb⟩ : ∃ b, m.val[y.val]? = some b :=
+          ⟨_,List.getElem?_eq_getElem (by rw [index.1]; exact valid)⟩
+        simp only [good,↓reduceIte,vec_index_ok hb,bind_ok,uncurry]
+        cases b with
         | true =>
-          simp only [↓reduceIte, spec_ok]
-          refine ⟨⟨hsl, hsr, hstr1, fun a f ha hf hfn => ?_, fun hr => ?_, by omega⟩, by omega⟩
-          · rcases hcl a f ha hf hfn with h | ⟨y, hy, hyf⟩
-            · exact Or.inl h
-            · rw [hsplit] at hy
-              rcases List.mem_append.mp hy with hy | hy
-              · exact Or.inr ⟨y, hy, hyf⟩
-              · simp only [List.mem_singleton] at hy
-                subst hy
-                rw [← hyf]
-                exact Or.inl hb1
-          · rcases hroot hr with h | ⟨y, hy, hyf⟩
-            · exact Or.inl h
-            · rw [hsplit] at hy
-              rcases List.mem_append.mp hy with hy | hy
-              · exact Or.inr ⟨y, hy, hyf⟩
-              · simp only [List.mem_singleton] at hy
-                subst hy
-                rw [← hyf]
-                exact Or.inl hb1
+          simp only [↓reduceIte,bind_ok,uncurry]
+          step as ⟨j,hj⟩
+          simp only [hj]
+          exact ⟨by omega,index,kept,reuse (fun _ => (index.2.2.2 y.val valid).mp hb),origin,by omega⟩
         | false =>
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          have hnm : ¬ Marked s.val d.val := by unfold Marked; rw [hb1]; simp
-          obtain ⟨v, hv⟩ : ∃ v, edges.val[d.val]? = some v :=
-            ⟨_, List.getElem?_eq_getElem (by omega)⟩
-          have hmw := markW_le edges.val s.val (by omega)
-          have hmw' := markW_set edges.val hds hnm
-          rw [hv] at hmw'
-          simp only [Option.map_some, Option.getD_some] at hmw'
-          have hmw2 := markW_le edges.val (s.val.set d.val true) (by simp; omega)
-          simp only [alloc.vec.Vec.index_mut_slice_index]
-          rw [vec_idx_mut d hb1, bind_ok]
-          step with sd_inner_spec edges d hv st1 0#usize (by simp) (by simp; omega) as
-            ⟨st2, hst2⟩
-          simp only [List.drop_zero] at hst2
-          have hset : (s.set d true).val = s.val.set d.val true := by simp
-          have hmc := markC_set hds hnm
-          refine ⟨⟨?_, fun a ha => ?_, fun x hx => ?_, fun a f ha hf hfn => ?_, fun hr => ?_, ?_⟩,
-            ?_⟩
-          · rw [hset]; simp [hsl]
-          · rw [hset] at ha
-            rcases (marked_set hds).mp ha with rfl | ha
-            · exact hdr
-            · exact hsr a ha
-          · rw [hst2] at hx
-            rcases List.mem_append.mp hx with hx | hx
-            · exact hstr1 x hx
-            · obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
-              exact reach_tail hdr ⟨v, hv, y, hy, rfl⟩
-          · rw [hset] at ha ⊢
-            rcases (marked_set hds).mp ha with rfl | ha
-            · obtain ⟨v', hv', y, hy, hyf⟩ := hf
-              rw [hv] at hv'
-              obtain rfl := Option.some.inj hv'
-              refine Or.inr ⟨y.2, ?_, hyf⟩
-              rw [hst2]
-              exact List.mem_append_right _ (List.mem_map.mpr ⟨y, hy, rfl⟩)
-            · rcases hcl a f ha hf hfn with h | ⟨y, hy, hyf⟩
-              · exact Or.inl ((marked_set hds).mpr (Or.inr h))
-              · rw [hsplit] at hy
-                rcases List.mem_append.mp hy with hy | hy
-                · exact Or.inr ⟨y, by rw [hst2]; exact List.mem_append_left _ hy, hyf⟩
-                · simp only [List.mem_singleton] at hy
-                  subst hy
-                  exact Or.inl ((marked_set hds).mpr (Or.inl hyf.symm))
-          · rw [hset]
-            rcases hroot hr with h | ⟨y, hy, hyf⟩
-            · exact Or.inl ((marked_set hds).mpr (Or.inr h))
-            · rw [hsplit] at hy
-              rcases List.mem_append.mp hy with hy | hy
-              · exact Or.inr ⟨y, by rw [hst2]; exact List.mem_append_left _ hy, hyf⟩
-              · simp only [List.mem_singleton] at hy
-                subst hy
-                exact Or.inl ((marked_set hds).mpr (Or.inl hyf.symm))
-          · rw [hst2, hset, hmw']
-            simp
-            omega
-          · rw [hst2, hset, hmc]
-            simp only [List.length_append, List.length_map]
-            have hmc2 : markC (s.val.set d.val true) ≤ n.val := by
-              have := markC_le (s.val.set d.val true); simp at this; omega
-            rw [hmc] at hmc2
-            have hk : n.val - markC s.val = (n.val - (markC s.val + 1)) + 1 := by omega
-            rw [hk, Nat.add_mul]
-            have : v.val.length ≤ edgeCount edges.val := by omega
-            omega
-      · simp only [hdn, ↓reduceIte, spec_ok]
-        have hdn' : n.val ≤ d.val := Nat.le_of_not_lt hdn
-        refine ⟨⟨hsl, hsr, hstr1, fun a f ha hf hfn => ?_, fun hr => ?_, by omega⟩, by omega⟩
-        · rcases hcl a f ha hf hfn with h | ⟨y, hy, hyf⟩
-          · exact Or.inl h
-          · rw [hsplit] at hy
-            rcases List.mem_append.mp hy with hy | hy
-            · exact Or.inr ⟨y, hy, hyf⟩
-            · simp only [List.mem_singleton] at hy
-              subst hy; omega
-        · rcases hroot hr with h | ⟨y, hy, hyf⟩
-          · exact Or.inl h
-          · rw [hsplit] at hy
-            rcases List.mem_append.mp hy with hy | hy
-            · exact Or.inr ⟨y, hy, hyf⟩
-            · simp only [List.mem_singleton] at hy
-              subst hy; omega
-  · exact hI
+          have room := lt_of_lt_of_le (index.room valid hb) edges.property
+          simp only [Bool.false_eq_true,↓reduceIte,alloc.vec.Vec.index_mut_slice_index,
+            vec_idx_mut y hb,bind_ok,uncurry]
+          step as ⟨q',push⟩
+          step as ⟨j,hj⟩
+          simp only [hj]
+          refine ⟨by omega,index.enqueue valid hb push,?_,?_,?_,by omega⟩
+          · rw [push,List.map_append]
+            exact kept.trans (List.prefix_append _ _)
+          · rw [take,push,List.map_append]
+            intro edge mem inside
+            rcases List.mem_append.mp mem with old | new
+            · exact List.mem_append_left _ (seen edge old inside)
+            · cases List.mem_singleton.mp new
+              simp
+          · intro z hz
+            rw [push,List.map_append] at hz
+            rcases List.mem_append.mp hz with old | new
+            · exact origin z old
+            · simp only [List.map_singleton,List.mem_singleton] at new
+              exact .inr ⟨row,get,(seg,y),List.mem_of_getElem? atY,new.symm⟩
+      · simp only [good,↓reduceIte,bind_ok,uncurry]
+        step as ⟨j,hj⟩
+        simp only [hj]
+        exact ⟨by omega,index,kept,reuse (fun h => False.elim (good (by rwa [hn] at h))),origin,by omega⟩
+    · have eq : i.val = row.val.length := by
+        have := mt (vec_len_lt row i).mpr active
+        omega
+      rw [eq,List.take_length] at seen
+      simp only [active,↓reduceIte,spec_ok]
+      refine ⟨index,kept,?_,origin⟩
+      rintro y ⟨v,hv,edge,mem,rfl⟩ valid
+      rw [get] at hv
+      cases hv
+      exact seen edge mem valid
+  · exact ⟨by simp,inv,List.prefix_refl _,by simp,fun _ h => .inl h⟩
+
+theorem site_queue_scan {edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize))}
+    {n : Usize} (hn : edges.val.length = n.val) {root : Nat}
+    (queue : alloc.vec.Vec Usize) (marks : alloc.vec.Vec Bool) (next : Usize)
+    (inv : SiteQueue edges.val root marks queue next.val) :
+    mark_sites_loop1 edges queue marks n next ⦃ r =>
+      r.val.length = edges.val.length ∧ ∀ x < edges.val.length,
+        (r.val[x]? = some true ↔ Relation.ReflTransGen (REdge edges.val) root x) ⦄ := by
+  unfold mark_sites_loop1
+  apply loop.spec_decr_nat (measure := fun s => edges.val.length - s.2.2.val)
+    (inv := fun s => SiteQueue edges.val root s.2.1 s.1 s.2.2.val)
+  · rintro ⟨q,m,i⟩ current
+    dsimp only at current ⊢
+    unfold mark_sites_loop1.body
+    by_cases active : i < alloc.vec.Vec.len q
+    · have lt := (vec_len_lt q i).mp active
+      obtain ⟨d,get⟩ : ∃ d, q.val[i.val]? = some d := ⟨_,List.getElem?_eq_getElem lt⟩
+      have valid := current.1.2.1 d (List.mem_of_getElem? get)
+      have found := List.getElem?_eq_getElem valid
+      simp only [active,↓reduceIte,vec_index_ok get,bind_ok]
+      step with site_row hn found q m current.1 as ⟨q',m',index,kept,all,added⟩
+      step as ⟨j,hj⟩
+      have size := ac_stack_len current.1
+      simp only [hj]
+      exact ⟨current.advance (by simp [get]) index kept all added,by omega⟩
+    · simp only [active,↓reduceIte,spec_ok]
+      exact current.finish (Nat.le_of_not_gt (mt (vec_len_lt q i).mpr active))
+  · exact inv
+
+theorem mark_sites_spec (ctx : eval.context.Ctx)
+    (edges : Slice (alloc.vec.Vec (eval.heap.Seg × Usize)))
+    (length : edges.val.length = ctx.program.definitions.val.length) :
+    mark_sites ctx edges (alloc.vec.Vec.new _) (alloc.vec.Vec.new _) ⦃ r =>
+      r.val.length = edges.val.length ∧ ∀ x < edges.val.length,
+        (r.val[x]? = some true ↔ Relation.ReflTransGen (REdge edges.val) ctx.program.root.val x) ⦄ := by
+  unfold mark_sites
+  let n := alloc.vec.Vec.len ctx.program.definitions
+  have hn : edges.val.length = n.val := by rw [alloc.vec.Vec.len_val]; exact length
+  step with mark_empty n (alloc.vec.Vec.new _) (by rfl) (by simp) as ⟨m,eq⟩
+  have index : AcInv edges.val.length m (alloc.vec.Vec.new _) := by
+    refine ⟨by simp [eq,length],by simp [alloc.vec.Vec.new],by simp [alloc.vec.Vec.new],?_⟩
+    intro x hx
+    simp [eq,alloc.vec.Vec.new,show x < ctx.program.definitions.val.length by omega]
+  by_cases valid : ctx.program.root < alloc.vec.Vec.len ctx.program.definitions
+  · have fit : ctx.program.root.val < edges.val.length := by rw [hn]; exact valid
+    have old : m.val[ctx.program.root.val]? = some false := by
+      simp [eq,show ctx.program.root.val < ctx.program.definitions.val.length by omega]
+    simp only [valid,↓reduceIte,vec_idx_mut _ old,bind_ok,uncurry]
+    step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) ctx.program.root (by simp; scalar_tac) as ⟨q,push⟩
+    apply site_queue_scan hn
+    refine ⟨index.enqueue fit old push,by simp,?_,?_,by simp⟩
+    · simp [push,alloc.vec.Vec.new]
+    · intro x hx
+      simp [push,alloc.vec.Vec.new] at hx
+      rw [hx]
+  · have outside : ¬ ctx.program.root.val < edges.val.length := by rwa [hn]
+    simp only [valid,↓reduceIte,bind_ok,uncurry]
+    apply site_queue_scan hn
+    exact ⟨index,by simp,fun h => (outside h).elim,by simp [alloc.vec.Vec.new],by simp⟩
 
 /-- An edge of `site_edges` is a site edge. -/
 theorem edgeOk_siteEdge {P : Program} {A : Annotations} {d : Nat} {x : eval.heap.Seg × Usize}
@@ -340,8 +262,7 @@ theorem site_definitions_spec (ctx : eval.context.Ctx) (P : Program) (A : Annota
     (hroot : ctx.program.root.val = P.root)
     (hlen : edges.val.length = P.definitions.length)
     (hok : ∀ d v, edges.val[d]? = some v → ∀ x ∈ v.val, EdgeOk P A d x)
-    (hall : ∀ d f, SiteEdge P A d f → ∃ v, edges.val[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f)
-    (hcount : edgeCount edges.val + 1 < Usize.max) :
+    (hall : ∀ d f, SiteEdge P A d f → ∃ v, edges.val[d]? = some v ∧ ∃ x ∈ v.val, x.2.val = f) :
     eval.query.graph.site_definitions ctx edges ⦃ s =>
       s.val.length = P.definitions.length ∧
       ∀ dd < P.definitions.length, (s.val[dd]? = some true ↔ SiteDef P A dd) ⦄ := by
@@ -359,31 +280,10 @@ theorem site_definitions_spec (ctx : eval.context.Ctx) (P : Program) (A : Annota
     · exact Relation.ReflTransGen.mono (fun a b h => (heq a b).mp h) P.root dd
     · exact Relation.ReflTransGen.mono (fun a b h => (heq a b).mpr h) P.root dd
   unfold eval.query.graph.site_definitions
-  have hnl : (alloc.vec.Vec.len ctx.program.definitions).val = P.definitions.length := by
-    rw [alloc.vec.Vec.len_val]; exact hn
-  dsimp only
-  obtain ⟨is0, his0e, his0, -⟩ := spec_imp_exists (alloc.vec.from_elem_spec core.clone.CloneBool
-    false (alloc.vec.Vec.len ctx.program.definitions) (by rfl))
-  rw [his0e, bind_ok]
-  step with alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) ctx.program.root
-    (by simp; scalar_tac) as ⟨st0, hst0⟩
-  have hI : SInv edges.val (alloc.vec.Vec.len ctx.program.definitions).val P.root is0.val st0.val := by
-    have hnm : ∀ d, ¬ Marked is0.val d := by
-      intro d h
-      unfold Marked at h
-      rw [his0, List.getElem?_replicate] at h
-      split at h <;> simp at h
-    refine ⟨by rw [his0]; simp, fun d h => (hnm d h).elim, fun x hx => ?_,
-      fun a f ha => (hnm a ha).elim, fun _ => Or.inr ⟨ctx.program.root, ?_, hroot⟩, ?_⟩
-    · rw [hst0] at hx
-      simp at hx
-      subst hx
-      rw [hroot]
-    · rw [hst0]; simp
-    · rw [hst0]; simp
-  refine spec_mono (sd_outer_spec edges _ P.root (by rw [hlen, hnl]) hcount is0 st0 hI) ?_
-  rintro s ⟨hsl, hs⟩
-  refine ⟨by rw [hsl, hnl], fun dd hdd => ?_⟩
-  rw [hs dd (by rw [hnl]; exact hdd), hreach, siteDef_iff_reach]
+  refine spec_mono (mark_sites_spec ctx edges (hlen.trans hn.symm)) ?_
+  rintro s ⟨len,marked⟩
+  rw [hroot,hlen] at marked
+  refine ⟨len.trans hlen,fun dd valid => ?_⟩
+  rw [marked dd valid,hreach,siteDef_iff_reach]
 
 end Lemma.Link.RoomUnit

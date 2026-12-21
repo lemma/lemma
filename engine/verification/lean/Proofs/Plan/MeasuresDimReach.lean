@@ -26,189 +26,205 @@ theorem Covered.mono {P : Program} {l l' : List Usize} {x j : Nat} (h : Covered 
 /-- The list is of distinct measures of the program. -/
 def Nd (n : Nat) (l : List Usize) : Prop := (l.map (·.val)).Nodup ∧ ∀ x ∈ l, x.val < n
 
-theorem reach_inner {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (i : Usize)
-    (seen : alloc.vec.Vec Usize) (x : Usize) (hix : seen.val[i.val]? = some x) (j : Usize)
-    (hnd : Nd P.measures.length seen.val) (hj : j.val ≤ fcount P x.val)
-    (hdone : ∀ j' < j.val, Covered P seen.val x.val j') :
-    plan.measures.reachable_measures_loop0_loop0 rp seen i j ⦃ r => r.1 = rp ∧
-      seen.val <+: r.2.val ∧ Nd P.measures.length r.2.val ∧
-      ∀ j' < fcount P x.val, Covered P r.2.val x.val j' ⦄ := by
-  unfold plan.measures.reachable_measures_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => fcount P x.val - q.2.val)
-    (inv := fun q => q.2.val ≤ fcount P x.val ∧ seen.val <+: q.1.val ∧
-      Nd P.measures.length q.1.val ∧ ∀ j' < q.2.val, Covered P q.1.val x.val j')
-  · rintro ⟨s1, k⟩ ⟨hk, hpre, hnd1, hcov⟩
-    simp only at hk hpre hnd1 hcov
-    dsimp only
-    unfold plan.measures.reachable_measures_loop0_loop0.body
-    have hix1 : s1.val[i.val]? = some x := by
-      obtain ⟨t, ht⟩ := hpre
-      rw [← ht] at *
-      have : i.val < seen.val.length := (List.getElem?_eq_some_iff.mp hix).1
-      rw [List.getElem?_append_left this]; exact hix
-    rw [Lemma.Link.vec_at i hix1]
-    simp only [bind_ok]
-    step with factor_count_spec h x as ⟨c, hc⟩
-    by_cases hkc : k < c
-    · simp only [hkc, ↓reduceIte]
-      have hkc' : k.val < fcount P x.val := by scalar_tac
-      have hfm := factor_measure_spec h x k hkc'
-      step with hfm as ⟨f, fs, y, hfs, hfy, hf⟩
-      have hn1 : s1.val.length ≤ P.measures.length := nd_len hnd1.1 hnd1.2
-      have hmax := hp.1
-      have hxk : Covered P s1.val x.val k.val → ∀ j' < k.val + 1, Covered P s1.val x.val j' := by
-        intro hk1 j' hj'
-        rcases Nat.lt_or_ge j' k.val with hl | hl
-        · exact hcov j' hl
-        · have : j' = k.val := by omega
-          subst this; exact hk1
-      have hfinish : ∀ (s2 : alloc.vec.Vec Usize) (k' : Usize), k'.val = k.val + 1 →
-          s1.val ⊆ s2.val → s1.val <+: s2.val → Nd P.measures.length s2.val →
-          Covered P s2.val x.val k.val →
-          k'.val ≤ fcount P x.val ∧ seen.val <+: s2.val ∧ Nd P.measures.length s2.val ∧
-            (∀ j' < k'.val, Covered P s2.val x.val j') ∧
-            fcount P x.val - k'.val < fcount P x.val - k.val := by
-        intro s2 k' hk' hsub hpre2 hnd2 hcv
-        refine ⟨by omega, hpre.trans hpre2, hnd2, ?_, by omega⟩
-        intro j' hj'
-        rcases Nat.lt_or_ge j' k.val with hl | hl
-        · exact (hcov j' hl).mono hsub
-        · have : j' = k.val := by omega
-          subst this; exact hcv
-      have hlen : f.val < rp.measures.val.length ↔ f < rp.measures.len := by
-        constructor <;> intro hh <;> scalar_tac
-      by_cases hf1 : f < rp.measures.len
-      · simp only [hf1, ↓reduceIte]
-        step with Lemma.Link.Tt_contains_slice s1.deref f as ⟨b, hb⟩
-        by_cases hbt : b = true
-        · simp only [hbt, ↓reduceIte, bind_ok]
-          have hmem : f ∈ s1.val := by simpa [alloc.vec.Vec.deref] using hb.mp hbt
-          step as ⟨k', hk'⟩
-          refine hfinish s1 k' hk' (fun a ha => ha) (List.prefix_refl _) hnd1 ?_
-          intro fs' y' hfs' hfy' hy'
-          have : fs' = fs := by
-            rw [hfs] at hfs'; exact (MeasureDecl.derived.inj (Option.some.inj hfs')).symm
-          subst this
-          have : y' = y := by rw [hfy] at hfy'; exact (Option.some.inj hfy').symm
-          subst this
-          exact ⟨f, hmem, hf.1⟩
-        · simp only [hbt, Bool.false_eq_true, ↓reduceIte]
-          have hnm : f ∉ s1.val := by
-            intro hm; exact hbt (hb.mpr (by simpa [alloc.vec.Vec.deref] using hm))
-          have hlt : s1.val.length < Usize.max := by
-            have : P.measures.length < nameLimit := hn
-            unfold nameLimit at this; omega
-          step as ⟨s2, hs2⟩
-          have hfl : f.val < P.measures.length := by
-            have := hlen.mpr hf1; rw [meas_len h] at this; exact this
-          step as ⟨k', hk'⟩
-          refine hfinish s2 k' hk' ?_ ?_ ⟨?_, ?_⟩ ?_
-          · intro a ha; rw [hs2]; simp [ha]
-          · rw [hs2]; exact List.prefix_append _ _
-          · rw [hs2]; simp only [List.map_append, List.map_cons, List.map_nil]
-            refine List.Nodup.append hnd1.1 (List.nodup_singleton _) ?_
-            intro a ha hb2
-            simp only [List.mem_singleton] at hb2
-            obtain ⟨z, hz, hza⟩ := List.mem_map.mp ha
-            apply hnm
-            have : z = f := UScalar.eq_of_val_eq (hza.trans hb2)
-            exact this ▸ hz
-          · rw [hs2]; intro a ha
-            rcases List.mem_append.mp ha with ha | ha
-            · exact hnd1.2 a ha
-            · simp at ha; subst ha; exact hfl
-          · intro fs' y' hfs' hfy' hy'
-            have : fs' = fs := by
-              rw [hfs] at hfs'; exact (MeasureDecl.derived.inj (Option.some.inj hfs')).symm
-            subst this
-            have : y' = y := by rw [hfy] at hfy'; exact (Option.some.inj hfy').symm
-            subst this
-            exact ⟨f, by rw [hs2]; simp, hf.1⟩
-      · simp only [hf1, ↓reduceIte, bind_ok]
-        step as ⟨k', hk'⟩
-        refine hfinish s1 k' hk' (fun a ha => ha) (List.prefix_refl _) hnd1 ?_
-        intro fs' y' hfs' hfy' hy'
-        have : fs' = fs := by
-          rw [hfs] at hfs'; exact (MeasureDecl.derived.inj (Option.some.inj hfs')).symm
-        subst this
-        have : y' = y := by rw [hfy] at hfy'; exact (Option.some.inj hfy').symm
-        subst this
-        exfalso
-        have := hlen.mp (by rw [← hf.1] at hy'; rw [meas_len h]; exact hy'  )
-        exact hf1 this
-    · simp only [hkc, ↓reduceIte, spec_ok]
-      have : k.val = fcount P x.val := by scalar_tac
-      refine ⟨trivial, hpre, hnd1, fun j' hj' => hcov j' (by omega)⟩
-  · refine ⟨hj, List.prefix_refl _, hnd, hdone⟩
-
 /-- The measures `l` and the factors of each that are measures of the program. -/
 def Closed (P : Program) (l : List Usize) : Prop :=
   ∀ x ∈ l, ∀ j < fcount P x.val, Covered P l x.val j
 
-theorem reach_outer {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (seen : alloc.vec.Vec Usize)
-    (i : Usize) (hnd : Nd P.measures.length seen.val) (hi : i.val ≤ seen.val.length)
-    (hproc : ∀ x ∈ seen.val.take i.val, ∀ j < fcount P x.val, Covered P seen.val x.val j) :
-    plan.measures.reachable_measures_loop0 rp seen i ⦃ ids =>
-      seen.val <+: ids.val ∧ Nd P.measures.length ids.val ∧ Closed P ids.val ⦄ := by
-  unfold plan.measures.reachable_measures_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : ir.program.Program × alloc.vec.Vec Usize × Usize) =>
-      P.measures.length - q.2.2.val)
-    (inv := fun q => q.1 = rp ∧ q.2.2.val ≤ q.2.1.val.length ∧ seen.val <+: q.2.1.val ∧
-      Nd P.measures.length q.2.1.val ∧
-      ∀ x ∈ q.2.1.val.take q.2.2.val, ∀ j < fcount P x.val, Covered P q.2.1.val x.val j)
-  · rintro ⟨pr, s1, k⟩ ⟨hpr, hk, hpre, hnd1, hproc1⟩
-    simp only at hpr hk hpre hnd1 hproc1
-    subst hpr
-    dsimp only
-    unfold plan.measures.reachable_measures_loop0.body
-    by_cases hlt : k.val < s1.val.length
-    · have hl : k < alloc.vec.Vec.len s1 := by scalar_tac
-      simp only [hl, ↓reduceIte]
-      have hel : s1.val[k.val]? = some s1.val[k.val] := List.getElem?_eq_getElem hlt
-      have hin := reach_inner h hp hn k s1 s1.val[k.val] hel 0#usize hnd1 (by simp)
-        (by intro j' hj'; simp at hj')
-      step with hin as ⟨pr', sv, hr1, hr2, hr3, hr4⟩
-      step as ⟨k', hk'⟩
-      have hn1 : s1.val.length ≤ P.measures.length := nd_len hnd1.1 hnd1.2
-      have hn2 : sv.val.length ≤ P.measures.length := nd_len hr3.1 hr3.2
-      have hsub : s1.val ⊆ sv.val := hr2.subset
-      have hlens : s1.val.length ≤ sv.val.length := hr2.length_le
-      refine ⟨hr1, by omega, hpre.trans hr2, hr3, ?_, by omega⟩
-      intro x hx j hj
-      have htk : sv.val.take (k.val + 1) = s1.val.take (k.val + 1) := by
-        obtain ⟨t, ht⟩ := hr2
-        rw [← ht, List.take_append_of_le_length (by omega)]
-      rw [hk', htk, List.take_add_one, List.getElem?_eq_getElem hlt] at hx
-      simp only [Option.toList_some, List.mem_append, List.mem_singleton] at hx
-      rcases hx with hx | hx
-      · exact (hproc1 x hx j hj).mono hsub
-      · subst hx; exact hr4 j hj
-    · have hl : ¬ k < alloc.vec.Vec.len s1 := by scalar_tac
-      simp only [hl, ↓reduceIte, spec_ok]
-      refine ⟨hpre, hnd1, ?_⟩
-      intro x hx j hj
-      apply hproc1 x _ j hj
-      rw [List.take_of_length_le (by omega)]; exact hx
-  · refine ⟨rfl, hi, List.prefix_refl _, hnd, hproc⟩
+theorem mo_tg_last {r : Nat → Nat → Prop} {a c : Nat} (h : Relation.TransGen r a c) :
+    ∃ b, Relation.ReflTransGen r a b ∧ r b c := by
+  induction h with
+  | single hr => exact ⟨a, Relation.ReflTransGen.refl, hr⟩
+  | tail hab hbc _ => exact ⟨_, hab.to_reflTransGen, hbc⟩
 
-theorem reachable_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
-    (hp : DimRoom P.measures.length) (hn : P.measures.length < nameLimit) (m : Usize)
-    (hm : m.val < P.measures.length) :
-    plan.measures.reachable_measures rp m ⦃ ids =>
-      ids.val.head? = some m ∧ Nd P.measures.length ids.val ∧ Closed P ids.val ⦄ := by
-  unfold plan.measures.reachable_measures
-  step with single_spec m as ⟨seen, hseen⟩
-  have hnd : Nd P.measures.length seen.val := by
-    rw [hseen]; refine ⟨by simp, ?_⟩; intro a ha; simp at ha; subst ha; exact hm
-  have := reach_outer h hp hn seen 0#usize hnd (by simp) (by intro x hx; simp at hx)
-  step with this as ⟨ids, hpre, hnd2, hcl⟩
-  refine ⟨?_, hnd2, hcl⟩
-  rw [hseen] at hpre
-  obtain ⟨t, ht⟩ := hpre
-  rw [← ht]; simp
+/-- A closed work list contains every declared measure reachable from its
+root. An undeclared factor cannot be an intermediate vertex. -/
+theorem Closed.reaches {P : Program} {ids : List Usize} (closed : Closed P ids)
+    {root : Usize} (start : root ∈ ids) {b : Nat}
+    (path : Relation.ReflTransGen P.MadeOf root.val b) (valid : b < P.measures.length) :
+    ∃ x ∈ ids, x.val = b := by
+  induction path with
+  | refl => exact ⟨root,start,rfl⟩
+  | @tail b c _ edge ih =>
+    obtain ⟨fs,decl,t,mem,eq⟩ := edge
+    obtain ⟨x,hx,rfl⟩ := ih (List.getElem?_eq_some_iff.mp decl).1
+    obtain ⟨j,hj,hjt⟩ := List.getElem_of_mem mem
+    rw [← eq] at valid ⊢
+    exact closed x hx j (by simpa [fcount,decl] using hj) fs t decl
+      (by rw [List.getElem?_eq_getElem hj,hjt]) valid
+
+/-- A cycle through the root exists exactly when some reached declaration
+contains a direct factor naming that root. Other cycles do not count. -/
+theorem Closed.cycle {P : Program} {ids : List Usize} (closed : Closed P ids)
+    {root : Usize} (start : root ∈ ids)
+    (reachable : ∀ x ∈ ids, Relation.ReflTransGen P.MadeOf root.val x.val) :
+    Relation.TransGen P.MadeOf root.val root.val ↔ ∃ x ∈ ids, P.MadeOf x.val root.val := by
+  constructor
+  · intro cycle
+    obtain ⟨b,path,edge⟩ := mo_tg_last cycle
+    obtain ⟨x,hx,rfl⟩ := closed.reaches start path (List.getElem?_eq_some_iff.mp edge.choose_spec.1).1
+    exact ⟨x,hx,edge⟩
+  · rintro ⟨x,hx,edge⟩
+    exact Relation.TransGen.tail' (reachable x hx) edge
+
+/-- Validation can stop on the first edge back to the root. Reporting and
+dimension calculation require the whole reachable set even on a cycle. -/
+structure MeasureWalk (P : Program) (root : Usize) (complete : Bool)
+    (ids : List Usize) (cycle : Bool) : Prop where
+  start : root ∈ ids
+  distinct : Nd P.measures.length ids
+  reachable : ∀ x ∈ ids, Relation.ReflTransGen P.MadeOf root.val x.val
+  closed : (complete = true ∨ cycle = false) → Closed P ids
+  returns : cycle = true ↔ Relation.TransGen P.MadeOf root.val root.val
+
+/-- For each inspected factor, its declaration is queued if valid and an
+edge to the root has been recorded even if that root was already queued. -/
+def Inspected (P : Program) (root : Usize) (ids : List Usize) (cycle : Bool)
+    (x : Usize) (k : Nat) : Prop :=
+  ∀ fs y, P.measures[x.val]? = some (.derived fs) → fs[k]? = some y →
+    (y.1 < P.measures.length → ∃ z ∈ ids, z.val = y.1) ∧ (y.1 = root.val → cycle = true)
+
+structure WalkPrefix (P : Program) (root : Usize) (ids : List Usize) (cycle : Bool)
+    (i j : Nat) : Prop where
+  start : root ∈ ids
+  distinct : Nd P.measures.length ids
+  reachable : ∀ x ∈ ids, Relation.ReflTransGen P.MadeOf root.val x.val
+  sound : cycle = true → Relation.TransGen P.MadeOf root.val root.val
+  index : i ≤ ids.length
+  past : ∀ x ∈ ids.take i, ∀ k < fcount P x.val, Inspected P root ids cycle x k
+  current : ∀ x, ids[i]? = some x → ∀ k < j, Inspected P root ids cycle x k
+
+namespace WalkPrefix
+
+variable {P : Program} {root x f : Usize} {ids next : List Usize} {cycle flag : Bool} {i j : Nat}
+
+theorem finish (h : WalkPrefix P root ids cycle i j) {complete : Bool}
+    (last : (complete = true ∨ cycle = false) → ids.length ≤ i) :
+    MeasureWalk P root complete ids cycle := by
+  have scanned : (complete = true ∨ cycle = false) →
+      ∀ a ∈ ids, ∀ k < fcount P a.val, Inspected P root ids cycle a k := by
+    intro full
+    simpa [List.take_of_length_le (last full)] using h.past
+  have closed : (complete = true ∨ cycle = false) → Closed P ids := by
+    intro full a ha k hk fs y decl mem
+    exact (scanned full a ha k hk fs y decl mem).1
+  refine ⟨h.start,h.distinct,h.reachable,closed,h.sound,?_⟩
+  intro path
+  by_cases done : cycle = false
+  · obtain ⟨a,ha,fs,decl,t,mem,eq⟩ :=
+      ((closed (.inr done)).cycle h.start h.reachable).mp path
+    obtain ⟨k,hk,hkt⟩ := List.getElem_of_mem mem
+    exact (scanned (.inr done) a ha k (by simpa [fcount,decl] using hk)
+      fs t decl (by rw [List.getElem?_eq_getElem hk,hkt])).2 eq
+  · exact Bool.eq_true_of_not_eq_false done
+
+theorem advance (h : WalkPrefix P root ids cycle i j) (atIndex : ids[i]? = some x)
+    (endRow : fcount P x.val ≤ j) :
+    WalkPrefix P root ids cycle (i+1) 0 := by
+  refine ⟨h.start,h.distinct,h.reachable,h.sound,(List.getElem?_eq_some_iff.mp atIndex).1,?_,?_⟩
+  · intro a ha k hk
+    rw [List.take_add_one,atIndex] at ha
+    rcases List.mem_append.mp ha with ha | ha
+    · exact h.past a ha k hk
+    · simp at ha
+      subst a
+      exact h.current x atIndex k (by omega)
+  · intro a _ k hk; omega
+
+theorem factor (h : WalkPrefix P root ids cycle i j) (atIndex : ids[i]? = some x)
+    {fs : List (Nat × Int)} {t : Nat × Int} (decl : P.measures[x.val]? = some (.derived fs))
+    (factorAt : fs[j]? = some t) (eq : f.val = t.1)
+    (added : next = ids ∨ next = ids ++ [f] ∧ f ∉ ids ∧ f.val < P.measures.length)
+    (has : f.val < P.measures.length → f ∈ next)
+    (marked : flag = true ↔ cycle = true ∨ f = root) :
+    WalkPrefix P root next flag i (j+1) := by
+  have edge : P.MadeOf x.val f.val := ⟨fs,decl,t,List.mem_of_getElem? factorAt,eq.symm⟩
+  have path := h.reachable x (List.mem_of_getElem? atIndex)
+  have pre : ids <+: next := by
+    rcases added with rfl | ⟨rfl,_⟩
+    · exact List.prefix_refl _
+    · exact List.prefix_append _ _
+  have prev : ∀ a k, Inspected P root ids cycle a k → Inspected P root next flag a k := by
+    intro a k hold g u d m
+    obtain ⟨valid,back⟩ := hold g u d m
+    refine ⟨?_,fun same => marked.mpr (.inl (back same))⟩
+    intro lt
+    obtain ⟨b,hb,hv⟩ := valid lt
+    exact ⟨b,pre.subset hb,hv⟩
+  refine ⟨pre.subset h.start,?_,?_,?_,h.index.trans pre.length_le,?_,?_⟩
+  · rcases added with rfl | ⟨rfl,unused,valid⟩
+    · exact h.distinct
+    constructor
+    · rw [List.map_append,List.map_singleton]
+      refine List.Nodup.append h.distinct.1 (List.nodup_singleton _) ?_
+      intro n hn hf
+      obtain ⟨a,ha,rfl⟩ := List.mem_map.mp hn
+      have same : a = f := UScalar.eq_of_val_eq (List.mem_singleton.mp hf)
+      exact unused (same ▸ ha)
+    · intro a ha
+      rcases List.mem_append.mp ha with ha | ha
+      · exact h.distinct.2 a ha
+      · exact List.mem_singleton.mp ha ▸ valid
+  · intro a ha
+    rcases added with rfl | ⟨rfl,_⟩
+    · exact h.reachable a ha
+    rcases List.mem_append.mp ha with ha | ha
+    · exact h.reachable a ha
+    · rw [List.mem_singleton.mp ha]
+      exact path.tail edge
+  · intro seen
+    rcases marked.mp seen with yes | rfl
+    · exact h.sound yes
+    · exact Relation.TransGen.tail' path edge
+  · intro a ha k hk
+    obtain ⟨tail,ht⟩ := pre
+    rw [←ht,List.take_append_of_le_length h.index] at ha
+    exact prev a k (h.past a ha k hk)
+  · intro a ha k hk
+    have same : a = x := by
+      obtain ⟨tail,ht⟩ := pre
+      rw [← ht,List.getElem?_append_left (List.getElem?_eq_some_iff.mp atIndex).1,atIndex] at ha
+      exact (Option.some.inj ha).symm
+    subst a
+    by_cases earlier : k < j
+    · exact prev x k (h.current x atIndex k earlier)
+    have : k = j := by omega
+    subst k
+    intro g u d m
+    rw [decl] at d
+    have := MeasureDecl.derived.inj (Option.some.inj d)
+    subst g
+    rw [factorAt] at m
+    have := Option.some.inj m
+    subst u
+    rw [←eq]
+    exact ⟨fun valid => ⟨f,has valid,rfl⟩,fun back => marked.mpr (.inr (UScalar.eq_of_val_eq back))⟩
+
+end WalkPrefix
+theorem DimRoom.queue {n : Nat} (room : DimRoom n) (names : n < nameLimit) : n ≤ nodeLimit := by
+  refine le_min names.le ?_
+  have max : n ≤ Usize.max / 128 + 1 := room.2.2.trans (Nat.min_le_right _ _)
+  rcases System.Platform.numBits_eq with h | h <;>
+    simp [wordLimit,Usize.max,Usize.numBits,UScalarTy.numBits,h] at max ⊢ <;> omega
+
+theorem Nd.extra {n : Nat} {xs : List Usize} (h : Nd n xs)
+    {f : Usize} (valid : f.val < n) (fresh : f ∉ xs) : xs.length < n := by
+  have bound : (f :: xs).length ≤ n := by
+    apply nd_len
+    · rw [List.map_cons,List.nodup_cons]
+      refine ⟨?_,h.1⟩
+      intro existsId
+      obtain ⟨z,hz,hzf⟩ := List.mem_map.mp existsId
+      exact fresh (UScalar.eq_of_val_eq hzf ▸ hz)
+    · intro a ha
+      rcases List.mem_cons.mp ha with rfl | ha
+      · exact valid
+      · exact h.2 a ha
+  simpa using bound
+
+theorem WalkPrefix.initial {P : Program} {root : Usize} (valid : root.val < P.measures.length) :
+    WalkPrefix P root [root] false 0 0 := by
+  refine ⟨by simp,⟨by simp,by simpa using valid⟩,?_,by simp,by simp,by simp,by simp⟩
+  intro x hx
+  rw [List.mem_singleton.mp hx]
 
 end Lemma.Link.Meas

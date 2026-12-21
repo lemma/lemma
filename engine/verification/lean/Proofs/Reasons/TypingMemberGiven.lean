@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.WalkRead
+public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Reasons.TypingMemberTyped
 public import Proofs.Plan.PremisesMember
 
@@ -13,52 +16,49 @@ namespace Lemma.Link
 open Classical
 
 theorem given_loop_eq (rp : ir.program.Program) (expr : Usize)
-    (occ : alloc.vec.Vec plan.occurrences.Occurrence) :
-    plan.typing_reasons.given_reasons_loop rp.exprs rp.definitions rp.measures rp.root expr occ true
+    (occ : Slice plan.occurrences.Occurrence) :
+    plan.typing_reasons.given_whole_loop rp expr occ true
       0#usize = plan.premises.given_placement_ok_loop rp.exprs rp.definitions rp.measures rp.root
-      expr occ true 0#usize := by
-  unfold plan.typing_reasons.given_reasons_loop plan.premises.given_placement_ok_loop
+      expr ⟨occ⟩ true 0#usize := by
+  unfold plan.typing_reasons.given_whole_loop plan.premises.given_placement_ok_loop
   rfl
 
 /-- `given_reasons`. -/
 theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition} {m : MemberDecl}
     {rd : ir.program.Definition} {rm : ir.program.Member} (E : MemEnv rp ra P A d mi dl ll D m rd rm)
+    (sh : plan.Shared) (shared : TypingShared rp ra P A sh)
     (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 4 < Usize.max) :
-    Spec' (plan.typing_reasons.given_reasons rp ra sp d mi out)
+    Spec' (SC.delivered (plan.typing_reasons.given_reasons SC.directReports rp sh sp d mi ((),out)))
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) 2) := by
   have hF : ∀ c : Reason, (∀ ns, c ≠ .noType ns) → c ≠ .declaredTypeMismatch →
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
-  have hmem := Lemma.Ir.member_mem_label E.hmem
-  have hHE : P.HasExpr m.expr :=
-    ⟨D, List.mem_of_getElem? E.hD, Or.inl ⟨m, hmem.1, Relation.ReflTransGen.refl⟩⟩
   have hlbl : rm.label.val = m.label := E.hmr.1.1
   unfold plan.typing_reasons.given_reasons
   rw [E.idx_def]
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep E.hin.2.2.1 E.hD hmem.1 d rm.label
-    E.hd.1 hlbl)
-  rw [hann1]
-  simp only [Std.bind_ok]
-  obtain ⟨occ, hocc1, hocc⟩ := Produce.occurrences_proof rp ra P A rm.expr ann m.expr
-    (A.member dl m.label) E.hin hHE E.hmr.2.2.2 hann
-  rw [hocc1]
-  simp only [Std.bind_ok]
+  obtain ⟨walk,get,rep⟩ := definitionWalk_at shared.indexes.walks E.hd E.hD
+  obtain ⟨occ,hocc1,hocc⟩ := rep.member mi E.hm
+  simp only [HeapSpec.vec_index_ok get,Std.bind_ok]
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
       ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n := by
     intro k o ho
     obtain ⟨x, _, hx⟩ := Tt_F2_get' hocc k o ho
     exact Lemma.Link.ExprRep.node hx.1
-  obtain ⟨whole, hwhole1, hwhole⟩ := spec_imp_exists (PremGivenLoop_spec rp rm.expr occ hocc')
-  rw [given_loop_eq, hwhole1]
+  obtain ⟨whole, hwhole1, hwhole⟩ := spec_imp_exists (PremGivenLoop_spec rp rm.expr ⟨occ⟩ hocc')
+  rw [plan.typing_reasons.given_whole,hocc1,Std.bind_ok,given_loop_eq,hwhole1]
   simp only [Std.bind_ok]
   have hwhole' : whole = true ↔ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,
       x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1.1 E.hmr.2.2.2 hocc)
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
+  rw [← ite_not (whole = true), SC.report_then, ite_not]
   refine Spec'.bind (Acc.push_unless (n := 0) (Acc.refl sp (TyF P A (.member dl ll)) out) whole
     (P.MemberFails A dl m .givenNotWhole) (by
       show whole = true ↔ ¬ ¬ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,

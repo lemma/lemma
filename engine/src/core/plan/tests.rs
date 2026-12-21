@@ -1,8 +1,9 @@
 //! Tests of `plan`: a program that is planned, and a program rejected for each kind of premise.
 
+pub(super) use crate::eval::storage::Reservations;
 use crate::ir::annotations::{AnnNode, Annotations, MemberAnn};
 use crate::ir::program::{Argument, Definition, Exprs, MeasureDecl, Member, Node, Program};
-use crate::ir::syntax::{Elem, Op, Ty};
+use crate::ir::syntax::{Elem, Op, RangeOf, Ty};
 use crate::math::rationals::from_i64;
 use crate::plan::occurrences::applications;
 use crate::plan::reports::{Reason, Rejection, Report, Spot};
@@ -180,6 +181,25 @@ fn a_planned_program_has_no_reports() {
 }
 
 #[test]
+fn scope_diagnostics_follow_the_common_prefix_of_operands_and_evidence() {
+    for parts in [vec![1], vec![1, 2, 0]] {
+        let (program, mut annotations) = base();
+        annotations.nodes[3].parts = parts;
+        let shape = |path| {
+            want(
+                Spot::Member(0, 1),
+                Rejection::Scope,
+                Reason::AnnotationShape(path),
+                false,
+            )
+        };
+        assert_reports(&reports(&program, &annotations), vec![shape(vec![])]);
+        annotations.nodes[1].parts.push(0);
+        assert_reports(&reports(&program, &annotations), vec![shape(vec![0])]);
+    }
+}
+
+#[test]
 fn an_unresolved_name_is_a_scope_rejection() {
     let (mut program, annotations) = base();
     program.exprs.nodes[1] = Node::Name(7);
@@ -208,6 +228,27 @@ fn an_unresolved_name_is_a_scope_rejection() {
 }
 
 #[test]
+fn rejection_stops_at_the_first_refusal_and_otherwise_keeps_report_order() {
+    let (mut program, annotations) = base();
+    program.exprs.nodes[1] = Node::Name(7);
+    let mut granted = Reservations {
+        sizes: Vec::new(),
+        grants: usize::MAX,
+    };
+    let result = super::try_plan(&program, &annotations, &mut granted).unwrap();
+    assert_reports(&result.unwrap_err(), reports(&program, &annotations));
+    for grants in 0..granted.sizes.len() {
+        let mut host = Reservations {
+            sizes: Vec::new(),
+            grants,
+        };
+        let stopped = super::try_plan(&program, &annotations, &mut host);
+        assert!(matches!(stopped, Err(super::Stop::Refused)));
+        assert_eq!(host.sizes, granted.sizes[..=grants]);
+    }
+}
+
+#[test]
 fn evidence_that_is_no_ranking_is_a_ranking_rejection() {
     let (program, mut annotations) = base();
     annotations.nodes[3].rank = 1;
@@ -221,6 +262,39 @@ fn evidence_that_is_no_ranking_is_a_ranking_rejection() {
             false,
         )],
     );
+}
+
+#[test]
+fn key_diagnostics_distinguish_missing_and_unsuitable_members_before_range_order() {
+    let (mut program, mut annotations) = base();
+    let second = program.exprs.intern(Node::Given(1, None));
+    annotations.members[1].root = 0;
+    let def = &mut program.definitions[0];
+    def.members[0].ty = Ty::Elem(Elem::Range(RangeOf::Number));
+    def.members[1].expr = second;
+    def.members[1].about = 1;
+    def.members[1].ty = Ty::List(Elem::Number);
+    def.key = vec![0, 1, 1, 2];
+    let diagnostic = |reason| want(Spot::Definition(0), Rejection::Typing, reason, false);
+    assert_reports(
+        &reports(&program, &annotations),
+        vec![
+            diagnostic(Reason::DuplicateKeyLabel),
+            diagnostic(Reason::KeyMemberMissing),
+        ],
+    );
+    program.definitions[0].key.truncate(2);
+    assert_reports(
+        &reports(&program, &annotations),
+        vec![diagnostic(Reason::KeyNotPart)],
+    );
+    program.definitions[0].members[1].ty = Ty::Elem(Elem::Number);
+    assert_reports(
+        &reports(&program, &annotations),
+        vec![diagnostic(Reason::KeyPartRange)],
+    );
+    program.definitions[0].key.reverse();
+    assert_reports(&reports(&program, &annotations), vec![]);
 }
 
 #[test]
@@ -456,6 +530,49 @@ fn the_size_of_a_unit_is_below_the_unit() {
     );
 }
 
+#[test]
+fn one_mismatched_unit_row_preserves_the_independent_rank_diagnostic() {
+    for index in [0, 1] {
+        let (mut program, annotations) = sizing(0);
+        let one = program.exprs.intern(Node::Number(from_i64(1)));
+        let size = program.exprs.intern(Node::Prim(Op::Add, vec![one, one]));
+        program.definitions[0].tables[0]
+            .rows
+            .insert(index, crate::ir::program::UnitRow { name: 0, size });
+        let mut expected = Vec::new();
+        // The first row of the unit determines whether the measure has a constant size.
+        if index == 0 {
+            expected.push(want(
+                Spot::Measure(0),
+                Rejection::Typing,
+                Reason::OwnNotLinked,
+                false,
+            ));
+        }
+        expected.extend([
+            want(
+                Spot::Definition(0),
+                Rejection::Typing,
+                Reason::DuplicateUnitName(0),
+                false,
+            ),
+            want(
+                Spot::Size(0, 0, 0),
+                Rejection::Scope,
+                Reason::AnnotationShape(vec![]),
+                false,
+            ),
+            want(
+                Spot::Size(0, 0, 0),
+                Rejection::Ranking,
+                Reason::UnitRank,
+                false,
+            ),
+        ]);
+        assert_reports(&reports(&program, &annotations), expected);
+    }
+}
+
 /// The base program with `z = given` of a list of numbers (label 2) that a request supplies: its
 /// evidence is node 4.
 fn supplied() -> (Program, Annotations) {
@@ -537,4 +654,49 @@ fn a_unit_factor_of_a_row_needs_the_unit_in_its_definition() {
     let (program, annotations) = row_factor(true);
     let found = reports(&program, &annotations);
     assert!(!has(&found, Spot::Member(0, 3), Rejection::Scope));
+}
+
+#[test]
+fn copying_a_scope_stops_at_each_nested_buffer_in_binder_order() {
+    use crate::eval::storage::Stop;
+    use crate::ir::syntax::{same_ty, KeyPart, Meas, Part};
+    use crate::plan::scope::try_scope;
+    use crate::plan::typing::Scope;
+
+    let source = Scope {
+        definition: 2,
+        binders: vec![
+            Ty::Elem(Elem::Inst(vec![0, 1])),
+            Ty::List(Elem::Range(RangeOf::Measure(Meas::Dimension(vec![(0, 1)])))),
+            Ty::Keyed(
+                vec![1],
+                vec![
+                    KeyPart::Plain(Part::Text),
+                    KeyPart::Range(Part::Measure(Meas::Dimension(vec![(0, 1), (1, -1)]))),
+                ],
+            ),
+        ],
+    };
+    let writes = [4, 2, 1, 1, 2, 2];
+    for grants in 0..=writes.len() {
+        let mut host = Reservations {
+            sizes: Vec::new(),
+            grants,
+        };
+        let head = Ty::Elem(Elem::Inst(vec![2]));
+        let result = try_scope(&source, Some(head), &mut host);
+        if grants < writes.len() {
+            assert!(matches!(result, Err(Stop::Refused)));
+            assert_eq!(host.sizes, writes[..=grants]);
+        } else {
+            let copy = result.unwrap();
+            assert_eq!(host.sizes, writes);
+            assert_eq!(copy.definition, source.definition);
+            assert_eq!(copy.binders.len(), 4);
+            assert!(same_ty(&copy.binders[0], &Ty::Elem(Elem::Inst(vec![2]))));
+            for (a, b) in copy.binders[1..].iter().zip(&source.binders) {
+                assert!(same_ty(a, b));
+            }
+        }
+    }
 }

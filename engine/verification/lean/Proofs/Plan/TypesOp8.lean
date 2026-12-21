@@ -32,7 +32,14 @@ def TypesOpType : Prop :=
 theorem TypesOpType_proof : TypesOpType := by
   intro op elems lits Es ls hF hL hlen hk
   obtain ⟨o, ho, hr⟩ := Lemma.Proofs.spec_imp_exists (Tt_op_type_shape op elems lits Es ls hF hL hlen hk)
-  exact ⟨o, ho, hr⟩
+  rcases o with ⟨o,⟨⟩⟩
+  cases o with
+  | Err => contradiction
+  | Ok e =>
+    refine ⟨e,?_,hr⟩
+    unfold plan.types.op_type
+    unfold dimBuffer at ho
+    simp only [ho,bind_ok,uncurry,plan.types.copied]
 
 /-- `Decide.opType` follows when every literal of `LitRep` is bounded, as the ones of
 `literal_of` are. -/

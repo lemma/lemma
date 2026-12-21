@@ -32,12 +32,13 @@ theorem PremOccAny_iff {rp : ir.program.Program} {ra : ir.annotations.Annotation
 
 theorem PremSizeTyped_spec (hDim : Decide.dim) (hTyped : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hI : PlanInputs rp ra P A) (d table row : Usize) (dl : Nat)
+    (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (source : MemberSource rp index) (d table row : Usize) (dl : Nat)
     (D : Definition) (t : Table) (r : UnitRow)
     (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) (hd : NatRep d dl)
     (hD : P.definitions[dl]? = some D) (ht : D.tables[table.val]? = some t)
     (hr : t.rows[row.val]? = some r) :
-    plan.premises.size_typed rp d table row ⦃ b =>
+    plan.premises.size_typed index rp d table row ⦃ b =>
       b = true ↔ Typed P ⟨dl, []⟩ r.size (P.sizeTy t.measure) ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hP hd hD
@@ -62,9 +63,9 @@ theorem PremSizeTyped_spec (hDim : Decide.dim) (hTyped : Decide.typedAs) {rp : i
   simp only [hidx2, Std.bind_ok]
   step with PremSizeTy_spec hDim hI rt.measure t.measure htr.1 as ⟨o, ty, ho, hty⟩
   subst ho
-  have hTy : Decides (plan.typing.typed_as rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rr.size ty)
+  have hTy : Decides (plan.typing.typed_with index rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rr.size ty)
       (Typed P ⟨dl, []⟩ r.size (P.sizeTy t.measure)) :=
-    hTyped rp ra P A ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rr.size ty ⟨dl, []⟩ r.size _ hI
+    hTyped rp ra P A index source ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rr.size ty ⟨dl, []⟩ r.size _ hI
       (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hrr'.2 hty
       hfit
       (by have := nodeLimit_large; simp; omega)
@@ -113,22 +114,25 @@ theorem PremReadsNoGiven_spec (hOcc : Produce.occurrences) {rp : ir.program.Prog
     intro k o ho
     obtain ⟨x, _, hx⟩ := Tt_F2_get' hoc k o ho
     exact Lemma.Link.ExprRep.node hx.1
-  step with PremReadsLoop_spec rp occ hocc' as ⟨b, hb⟩
+  unfold plan.premises.no_given
+  step with PremReadsLoop_spec rp (alloc.vec.Vec.deref occ) (by simpa using hocc') as ⟨b, hb⟩
+  simp only [deref_val] at hb
   exact hb.trans (PremOccAny_iff hoc)
 
 
 theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
     (hOcc : Produce.occurrences) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (source : MemberSource rp index)
     (d table row : Usize) (dl : Nat) (D : Definition) (t : Table) (r : UnitRow)
     (hfit : ∃ a : Ann, Ann.Fits a r.size ∧ a.size < nodeLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D) (ht : D.tables[table.val]? = some t)
     (hr : t.rows[row.val]? = some r) :
-    plan.premises.size_ok rp ra d table row ⦃ b => b = true ↔ P.SizeOk A dl t r ⦄ := by
+    plan.premises.size_ok_with index rp ra d table row ⦃ b => b = true ↔ P.SizeOk A dl t r ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hP hd hD
   obtain ⟨rt, hrt, htr⟩ := PremTable_of_rep hdr ht
   obtain ⟨rr, hrr, hrr'⟩ := PremRow_of_rep htr hr
-  unfold plan.premises.size_ok
+  unfold plan.premises.size_ok_with
   have hdb := (PremIndex_of_getElem? hrd).1
   have htb : table.val < rd.tables.val.length := (PremIndex_of_getElem? hrt).1
   have hrb : row.val < rt.rows.val.length := (PremIndex_of_getElem? hrr).1
@@ -145,7 +149,7 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
     exact congrArg ok (PremIndex_of_getElem? hrr).2
   simp only [hidx, hidx2, Std.bind_ok]
   apply PremSpec_of_decides
-  refine PremDecBind (PremDecides_of_spec (PremSizeTyped_spec hDim hTyped hI d table row dl D t r hfit
+  refine PremDecBind (PremDecides_of_spec (PremSizeTyped_spec hDim hTyped hI source d table row dl D t r hfit
     hd hD ht hr)) (fun ok1 h1 => ?_)
   refine PremDecBind (PremDecIf h1 (PremDecides_of_spec
     (PremLiteralPositive_spec rr.size r.size hrr'.2))) (fun ok2 h2 => ?_)
@@ -222,11 +226,11 @@ theorem PremSizeOkWith_spec (hDim : Decide.dim) (hTyped : Decide.typedAs)
     · rintro ⟨h, _⟩; exact h
 
 
-/-- `plan.premises.size_ok` decides `Program.SizeOk`, for a unit whose evidence of the size fits it
+/-- `plan.premises.size_ok_with` decides `Program.SizeOk`, for a unit whose evidence of the size fits it
 within `nodeLimit` (`Decide.typedAs` asks it). -/
 theorem sizeOk_proof : Decide.typedAs → Decide.dim → Produce.occurrences → Decide.sizeOk := by
-  intro hTyped hDim hOcc rp ra P A d table row dl D t r hI hd hD ht hr hfit
+  intro hTyped hDim hOcc rp ra P A index source d table row dl D t r hI hd hD ht hr hfit
   exact PremDecides_of_spec
-    (PremSizeOkWith_spec hDim hTyped hOcc hI d table row dl D t r hfit hd hD ht hr)
+    (PremSizeOkWith_spec hDim hTyped hOcc hI source d table row dl D t r hfit hd hD ht hr)
 
 end Lemma.Link

@@ -27,14 +27,14 @@ theorem Decide.measureOk_proof : Decide.measureOk := by
   intro rp ra P A i il hin hi
   obtain ⟨hrep, -, -, -, hP, -⟩ := hin
   have h := Meas.measure_ok_spec hrep hP i
-  obtain ⟨b, hb, hq⟩ := spec_imp_exists h
+  obtain ⟨b, hb, hq⟩ := h
   rw [hi.1] at hq
-  exact ⟨b, hb, hq⟩
+  exact ⟨b, hb.1, hq⟩
 
 theorem Decide.shapeOk_proof : Decide.shapeOk := by
-  intro rp ra P A d dl hin hd
+  intro rp ra P A members d dl hin ht hd
   obtain ⟨hrep, -, -, -, -, -⟩ := hin
-  exact Meas.shape_ok_proof rp P hrep d dl hd
+  exact Meas.shape_ok_proof rp P hrep ht d dl hd
 
 theorem Decide.programRootOk_proof : Decide.programRootOk := by
   intro rp ra P A hin

@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.SizeSets
+public import Proofs.Heap.Index
 
 /-! The cells that a function of the heap adds (`heap.rs`, `cells.rs`): interning adds at most one
 cell, after those there are. -/
@@ -79,12 +80,11 @@ theorem eval_heap_Heap_place (h : eval.heap.Heap) (d : eval.heap.Draft) :
 
 theorem eval_heap_Heap_grow (h : eval.heap.Heap) :
     Post (eval.heap.Heap.grow h) fun r => r.cells = h.cells := by
-  unfold eval.heap.Heap.grow
-  size_auto
+  exact post_iff.mpr fun _ call => Lemma.Link.HeapSpec.grow_cells call
 
 theorem eval_heap_Heap_intern (h : eval.heap.Heap) (d : eval.heap.Draft) :
     Post (eval.heap.Heap.intern h d) fun r => Grew h 1 r.2 := by
-  unfold eval.heap.Heap.intern
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
   size_walk
   · rename_i g hg c p hp _ _ _ v hv _ _ _ _ _ _ _ _ _
     rw [hp, hg] at hv

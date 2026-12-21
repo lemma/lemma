@@ -1,19 +1,66 @@
 //! A supplied list selects request rows for the entire request, independent of
 //! input order. Without a replacement each written row has its own application.
-use super::storage::Allocation;
+use super::row_index::RowIndex;
 use super::{ExecutionPlan, Input, LoadError, RequestError, Response, Segment};
+use crate::verified::plan::{premises::TableBuffer, types::copy_slice};
 use crate::verified::{
     eval::{
         context::Ctx,
         heap::Seg,
         request::{ReqVal, Request},
-        storage::append,
+        storage::{append, Storage},
     },
     ir::program::{Node, Program},
 };
-use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) type Replacements = BTreeSet<Vec<Segment>>;
+/// Request paths are collected once, then searched by prefix throughout execution.
+#[derive(Default)]
+pub(super) struct Replacements(Vec<Vec<Segment>>);
+
+impl Replacements {
+    fn contains(&self, key: &[Segment]) -> bool {
+        self.0
+            .binary_search_by(|path| path.as_slice().cmp(key))
+            .is_ok()
+    }
+}
+
+fn member_key(
+    prefix: &[Seg],
+    label: usize,
+    host: &mut impl Storage,
+) -> Result<Vec<Seg>, RequestError> {
+    let count = prefix
+        .len()
+        .checked_add(1)
+        .ok_or(RequestError::IndexOverflow)?;
+    let mut path = host.fresh(count)?;
+    path.extend_from_slice(prefix);
+    path.push(Seg::Label(label));
+    Ok(path)
+}
+
+fn copy_amount(
+    number: &crate::verified::math::rationals::Rational,
+    host: &mut impl Storage,
+) -> Result<ReqVal, RequestError> {
+    use crate::verified::math::{
+        naturals::Natural,
+        rationals::{Parts, Rational},
+    };
+    Ok(ReqVal::Num(match number {
+        Rational::Small(n) => Rational::Small(*n),
+        Rational::Large(q) => Rational::Large(Parts {
+            negative: q.is_negative(),
+            numerator: Natural {
+                limbs: copy_slice(&q.numerator().limbs, host)?,
+            },
+            denominator: Natural {
+                limbs: copy_slice(&q.denominator().limbs, host)?,
+            },
+        }),
+    }))
+}
 
 pub(super) struct WrittenRow {
     pub owner: usize,
@@ -31,24 +78,24 @@ struct AmountInput {
 
 #[derive(Default)]
 pub(super) struct Rows {
-    pub cells: BTreeMap<(usize, usize, usize), usize>,
-    pub cell_positions: BTreeMap<(usize, usize), (usize, usize)>,
-    sealed: BTreeMap<(usize, usize), Vec<Vec<Segment>>>,
     pub selection_key: Option<usize>,
     pub family: Option<usize>,
-    pub inherited: BTreeMap<(usize, usize), Vec<u64>>,
-    pub children: BTreeMap<(usize, usize), usize>,
-    offsets: BTreeMap<(usize, usize), usize>,
-    amounts: BTreeMap<(usize, usize), Vec<AmountInput>>,
-    supplied: BTreeMap<(usize, usize), usize>,
-    pub private_inputs: BTreeMap<(usize, usize), Option<usize>>,
-    pub alternatives: BTreeMap<(usize, usize), Vec<usize>>,
-    pub mapped: BTreeMap<(usize, usize), (usize, usize)>,
-    pub alias: BTreeMap<(usize, usize), usize>,
-    pub fixed: BTreeMap<(usize, usize, usize), usize>,
-    forward: BTreeMap<(usize, usize, usize), usize>,
-    pub reverse: BTreeMap<(usize, usize), WrittenRow>,
-    pub nested: BTreeMap<(usize, usize, usize, usize), usize>,
+    pub inherited: RowIndex<(usize, usize), Vec<u64>>,
+    pub cells: RowIndex<(usize, usize, usize), usize>,
+    pub cell_positions: RowIndex<(usize, usize), (usize, usize)>,
+    pub children: RowIndex<(usize, usize), usize>,
+    offsets: RowIndex<(usize, usize), usize>,
+    amounts: RowIndex<(usize, usize), Vec<AmountInput>>,
+    supplied: RowIndex<(usize, usize), usize>,
+    pub private_inputs: RowIndex<(usize, usize), Option<usize>>,
+    pub alternatives: RowIndex<(usize, usize), Vec<usize>>,
+    pub mapped: RowIndex<(usize, usize), (usize, usize)>,
+    pub alias: RowIndex<(usize, usize), usize>,
+    sealed: RowIndex<(usize, usize), Vec<Vec<Segment>>>,
+    pub fixed: RowIndex<(usize, usize, usize), usize>,
+    forward: RowIndex<(usize, usize, usize), usize>,
+    pub reverse: RowIndex<(usize, usize), WrittenRow>,
+    nested: RowIndex<(usize, usize, usize), Vec<(usize, usize)>>,
 }
 
 fn decimal_id(s: &str, id: usize) -> bool {
@@ -81,10 +128,23 @@ impl Rows {
         })
     }
 
-    fn nested_rows(&mut self, p: &Program, d: usize, item: usize) {
+    pub fn nested(&self, key: (usize, usize, usize), pos: usize) -> Option<&usize> {
+        let rows = self.nested.get(&key)?;
+        let i = rows.binary_search_by_key(&pos, |pair| pair.0).ok()?;
+        Some(&rows[i].1)
+    }
+
+    fn nested_rows(
+        &mut self,
+        p: &Program,
+        d: usize,
+        item: usize,
+        host: &mut impl Storage,
+    ) -> Result<(), LoadError> {
         // Applications in a list argument share the caller's
         // physical instance. Public paths retain every row.
-        let mut pending = vec![item];
+        let mut pending = Vec::new();
+        append(host, &mut pending, item)?;
         while let Some(expr) = pending.pop() {
             let Node::Apply(owner, parent, args) = &p.exprs.nodes[expr] else {
                 unreachable!("BUG: written row is an application")
@@ -100,8 +160,10 @@ impl Rows {
                     if self.reverse.contains_key(&(d, id)) {
                         continue;
                     }
-                    self.nested.insert((d, *parent, arg.label, i + 1), id);
+                    let positions = self.nested.group(host, (d, *parent, arg.label))?;
+                    append(host, positions, (i + 1, id))?;
                     self.reverse.insert(
+                        host,
                         (d, id),
                         WrittenRow {
                             owner: *owner,
@@ -109,16 +171,22 @@ impl Rows {
                             position: i + 1,
                             parent: Some(*parent),
                         },
-                    );
-                    pending.push(child);
+                    )?;
+                    append(host, &mut pending, child)?;
                 }
             }
         }
+        Ok(())
     }
 
     // Build the caller-path index from the admitted choice expressions.
     // Artifact metadata identifies the aliases but carries no second timeline.
-    fn index_selections(&mut self, p: &Program, sources: &super::Sources) -> Result<(), LoadError> {
+    fn index_selections(
+        &mut self,
+        p: &Program,
+        sources: &super::Sources,
+        host: &mut impl Storage,
+    ) -> Result<(), LoadError> {
         use crate::verified::{
             ir::syntax::Op,
             math::rationals::{from_i64, multiply, small_integer, Exact},
@@ -135,7 +203,8 @@ impl Rows {
             return Err(invalid());
         }
         let nodes = &p.exprs.nodes;
-        let mut selectors = BTreeMap::from([(p.root, key)]);
+        let mut selectors = Vec::new();
+        append(host, &mut selectors, (p.root, key))?;
         if let Some(label) = self.family {
             let member = p.definitions[p.root]
                 .members
@@ -150,15 +219,17 @@ impl Rows {
                     return Err(invalid());
                 };
                 for arg in args {
-                    if matches!(nodes[arg.expr],Node::Name(k) if k==key)
-                        && selectors.insert(*target, arg.label).is_some()
-                    {
-                        return Err(invalid());
+                    if matches!(nodes[arg.expr],Node::Name(k) if k==key) {
+                        append(host, &mut selectors, (*target, arg.label))?;
                     }
                 }
             }
         }
-        for (&d, &selector) in &selectors {
+        selectors.sort_unstable_by_key(|pair| pair.0);
+        if selectors.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return Err(invalid());
+        }
+        for (d, selector) in selectors {
             for member in &p.definitions[d].members {
                 let site = (d, member.label);
                 if !sources.inherited.contains(&site) {
@@ -208,6 +279,14 @@ impl Rows {
                     {
                         return Err(invalid());
                     }
+                    // An integral u64 microsecond count divided by one million
+                    // has a reduced numerator at most u64::MAX and a denominator
+                    // dividing one million. This keeps conversion in the small representation.
+                    if !matches!(seconds,crate::verified::math::rationals::Rational::Small(x)
+                        if u64::try_from(x.numerator).is_ok() && x.denominator <= 1_000_000)
+                    {
+                        return Err(invalid());
+                    }
                     let Exact::Value(us) = multiply(seconds, &from_i64(1_000_000)) else {
                         return Err(invalid());
                     };
@@ -219,9 +298,9 @@ impl Rows {
                     {
                         return Err(invalid());
                     }
-                    starts.push(start);
+                    append(host, &mut starts, start)?;
                 }
-                self.inherited.insert(site, starts);
+                self.inherited.insert(host, site, starts)?;
             }
         }
         if self.inherited.len() != sources.inherited.len() {
@@ -230,14 +309,18 @@ impl Rows {
         Ok(())
     }
 
-    pub fn new(p: &Program, sources: &super::Sources) -> Result<Self, LoadError> {
+    pub fn new(
+        p: &Program,
+        sources: &super::Sources,
+        host: &mut impl Storage,
+    ) -> Result<Self, LoadError> {
         let mut rows = Self::default();
         for (d, def) in p.definitions.iter().enumerate() {
             let mut selections = Vec::new();
             for m in &def.members {
                 if matches!(p.exprs.nodes[m.expr], Node::Given(..)) {
                     if let Some(child) = Ctx::row_definition(&m.ty) {
-                        rows.children.insert((d, m.label), child);
+                        rows.children.insert(host, (d, m.label), child)?;
                     }
                 }
                 let name = &sources.definitions[d].members[&m.label].name;
@@ -257,7 +340,7 @@ impl Rows {
                     {
                         return Err(LoadError::Representation("invalid effective input"));
                     }
-                    rows.private_inputs.insert((d, m.label), None);
+                    rows.private_inputs.insert(host, (d, m.label), None)?;
                 } else if let Some(target) = name.strip_prefix("#offset") {
                     let invalid = || LoadError::Representation("invalid UTC offset input");
                     let list = target.starts_with('s');
@@ -275,11 +358,12 @@ impl Rows {
                                     && matches!(m.ty,Ty::List(Elem::Number))
                             } else { matches!(c.temporal, super::Temporal::Date | super::Temporal::Time) }
                         })
-                        || rows.offsets.insert((d, label), m.label).is_some()
+                        || rows.offsets.insert(host,(d, label), m.label)?.is_some()
                     {
                         return Err(invalid());
                     }
-                    rows.private_inputs.insert((d, m.label), Some(label));
+                    rows.private_inputs
+                        .insert(host, (d, m.label), Some(label))?;
                 } else if let Some(target) = name.strip_prefix("#amount.") {
                     let invalid = || LoadError::Representation("invalid amount input");
                     let mut parts = target
@@ -290,11 +374,15 @@ impl Rows {
                     let (label, measure, unit, coefficient) =
                         (label?, measure?, unit?, coefficient?);
                     if parts.next().is_some()
-                        || !matches!(p.exprs.nodes[m.expr],Node::Given(_,Some(v)) if matches!(p.exprs.nodes[v],Node::Boolean(_)) || matches!(p.exprs.nodes[v],Node::Name(k) if sources.definitions[d].members.get(&k).is_some_and(|s| s.name==format!("#bound{k}"))))
+                        || !matches!(p.exprs.nodes[m.expr],Node::Given(_,Some(v)) if matches!(p.exprs.nodes[v],Node::Boolean(_)) || matches!(p.exprs.nodes[v],Node::Name(k) if sources.definitions[d].members.get(&k).is_some_and(|s| s.name.strip_prefix("#bound").is_some_and(|id| decimal_id(id,k)))))
                         || !sources.definitions[d]
                             .members
                             .get(&coefficient)
-                            .is_some_and(|c| c.name == format!("#override{coefficient}"))
+                            .is_some_and(|c| {
+                                c.name
+                                    .strip_prefix("#override")
+                                    .is_some_and(|id| decimal_id(id, coefficient))
+                            })
                         || sources.definitions[d]
                             .members
                             .get(&label)
@@ -302,18 +390,21 @@ impl Rows {
                     {
                         return Err(invalid());
                     }
-                    rows.amounts
-                        .entry((d, label))
-                        .or_default()
-                        .push(AmountInput {
+                    let amounts = rows.amounts.group(host, (d, label))?;
+                    append(
+                        host,
+                        amounts,
+                        AmountInput {
                             measure,
                             unit,
                             coefficient,
                             flag: m.label,
-                        });
-                    rows.private_inputs.insert((d, m.label), Some(label));
+                        },
+                    )?;
+                    rows.private_inputs
+                        .insert(host, (d, m.label), Some(label))?;
                 } else if let Some(target) = name.strip_prefix("#complete") {
-                    selections.push((target, m.expr));
+                    append(host, &mut selections, (target, m.expr))?;
                 } else if let Some(target) = name.strip_prefix("#supplied") {
                     let invalid = || LoadError::Representation("invalid history supply marker");
                     let label = target.parse::<usize>().map_err(|_| invalid())?;
@@ -326,52 +417,49 @@ impl Rows {
                             && !sources.definitions[d].members[&label]
                                 .name
                                 .starts_with("#cell"))
-                        || rows.supplied.insert((d, label), m.label).is_some()
+                        || rows.supplied.insert(host, (d, label), m.label)?.is_some()
                     {
                         return Err(invalid());
                     }
-                    rows.private_inputs.insert((d, m.label), Some(label));
+                    rows.private_inputs
+                        .insert(host, (d, m.label), Some(label))?;
                 } else if matches!(p.exprs.nodes[m.expr], Node::Given(..))
                     && (name.starts_with("#change")
                         || name.starts_with("#override")
                         || name.starts_with("#bound"))
                 {
-                    rows.private_inputs.insert((d, m.label), None);
+                    rows.private_inputs.insert(host, (d, m.label), None)?;
                 }
                 let applications = |expr: usize| {
-                    let mut apps = Vec::new();
-                    let mut add = |id: usize| {
-                        if let Node::Apply(target, app, _) = p.exprs.nodes[id] {
-                            apps.push((app, target));
-                        }
+                    let (base, arms) = match &p.exprs.nodes[expr] {
+                        Node::Choose(base, branches, _) => (*base, branches.as_slice()),
+                        _ => (expr, &[][..]),
                     };
-                    if let Node::Choose(base, branches, _) = &p.exprs.nodes[expr] {
-                        add(*base);
-                        for b in branches {
-                            add(b.value)
-                        }
-                    } else {
-                        add(expr)
-                    }
-                    apps
+                    std::iter::once(base)
+                        .chain(arms.iter().map(|b| b.value))
+                        .filter_map(|id| {
+                            if let Node::Apply(target, app, _) = p.exprs.nodes[id] {
+                                Some((app, target))
+                            } else {
+                                None
+                            }
+                        })
                 };
                 if let Node::Map(list, body) = p.exprs.nodes[m.expr] {
                     if let Node::Name(label) = p.exprs.nodes[list] {
                         for (app, target) in applications(body) {
-                            rows.mapped.insert((d, app), (label, target));
+                            rows.mapped.insert(host, (d, app), (label, target))?;
                         }
                     }
                 }
                 if matches!(p.exprs.nodes[m.expr], Node::Choose(..)) {
-                    let apps: Vec<_> = applications(m.expr)
-                        .into_iter()
-                        .map(|(app, _)| app)
-                        .collect();
+                    let mut apps = Vec::new();
+                    for (app, _) in applications(m.expr) {
+                        append(host, &mut apps, app)?;
+                        rows.alias.insert(host, (d, app), m.label)?;
+                    }
                     if !apps.is_empty() {
-                        for &app in &apps {
-                            rows.alias.insert((d, app), m.label);
-                        }
-                        rows.alternatives.insert((d, m.label), apps);
+                        rows.alternatives.insert(host, (d, m.label), apps)?;
                     }
                 }
                 // A rule can append a sequence of written rows to a caller's
@@ -380,7 +468,7 @@ impl Rows {
                 let mut lists = Vec::new();
                 let mut base = m.expr;
                 while let Node::Append(left, right) = p.exprs.nodes[base] {
-                    lists.push(right);
+                    append(host, &mut lists, right)?;
                     base = left;
                 }
                 let mut position = 0;
@@ -394,16 +482,18 @@ impl Rows {
                                     if let Some((_, suffix)) =
                                         name.strip_prefix("#bound").and_then(|n| n.split_once('/'))
                                     {
-                                        let path = super::source::segments(suffix).ok_or(
-                                            LoadError::Representation("invalid numbered binding"),
-                                        )?;
-                                        let sealed = rows.sealed.entry((d, app)).or_default();
-                                        sealed.push(path);
+                                        let path = super::source::checked_segments(suffix, host)?
+                                            .ok_or(LoadError::Representation(
+                                            "invalid numbered binding",
+                                        ))?;
+                                        let sealed = rows.sealed.group(host, (d, app))?;
+                                        append(host, sealed, path)?;
                                     }
                                 }
                                 position += 1;
-                                rows.fixed.insert((d, m.label, position), app);
+                                rows.fixed.insert(host, (d, m.label, position), app)?;
                                 rows.reverse.insert(
+                                    host,
                                     (d, app),
                                     WrittenRow {
                                         owner: d,
@@ -411,8 +501,8 @@ impl Rows {
                                         position,
                                         parent: None,
                                     },
-                                );
-                                rows.nested_rows(p, d, item);
+                                )?;
+                                rows.nested_rows(p, d, item, host)?;
                             }
                         }
                     }
@@ -433,14 +523,17 @@ impl Rows {
                                 decimal_id(list, m.label) && decimal_id(pos, i + 1)
                             })
                         {
-                            rows.cells.insert((d, m.label, i + 1), label);
-                            rows.cell_positions.insert((d, label), (m.label, i + 1));
-                            rows.private_inputs.insert((d, label), Some(m.label));
+                            rows.cells.insert(host, (d, m.label, i + 1), label)?;
+                            rows.cell_positions
+                                .insert(host, (d, label), (m.label, i + 1))?;
+                            rows.private_inputs
+                                .insert(host, (d, label), Some(m.label))?;
                         }
                     }
                     if let Node::Apply(_, app, _) = p.exprs.nodes[item] {
-                        rows.forward.insert((d, m.label, i + 1), app);
+                        rows.forward.insert(host, (d, m.label, i + 1), app)?;
                         rows.reverse.insert(
+                            host,
                             (d, app),
                             WrittenRow {
                                 owner: d,
@@ -448,7 +541,7 @@ impl Rows {
                                 position: i + 1,
                                 parent: None,
                             },
-                        );
+                        )?;
                     }
                 }
             }
@@ -489,6 +582,7 @@ impl Rows {
                         .ok_or_else(invalid)?;
                     *slot = app;
                     rows.reverse.insert(
+                        host,
                         (d, app),
                         WrittenRow {
                             owner: d,
@@ -496,7 +590,7 @@ impl Rows {
                             position,
                             parent: None,
                         },
-                    );
+                    )?;
                 }
             }
         }
@@ -504,7 +598,7 @@ impl Rows {
             paths.sort_unstable();
             paths.dedup();
         }
-        rows.index_selections(p, sources)?;
+        rows.index_selections(p, sources, host)?;
         Ok(rows)
     }
 }
@@ -539,15 +633,16 @@ impl ExecutionPlan {
         &self,
         instant: u64,
         input: &mut Input,
+        host: &mut impl Storage,
     ) -> Result<Replacements, RequestError> {
-        let mut given = Replacements::new();
+        let mut given = Replacements::default();
         if self.rows.private_inputs.is_empty()
             && self.rows.forward.is_empty()
             && self.rows.alternatives.is_empty()
         {
             return Ok(given);
         }
-        input.expand_prefixes()?;
+        input.expand_prefixes(host)?;
         // Expansion must never make an invalid reference in caller data valid.
         for (i, value) in input.values.iter().enumerate() {
             if matches!(value, ReqVal::Amount(_, fs) if fs.iter().any(|f| f.path >= input.paths.len()))
@@ -560,11 +655,15 @@ impl ExecutionPlan {
                 return Err(RequestError::InvalidValue(value));
             }
             let path = input.paths.get(i).ok_or(RequestError::InvalidPath(i))?;
-            let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
-            given.insert(key);
+            let key = self
+                .input_path(path, host)?
+                .ok_or(RequestError::InvalidPath(i))?;
+            append(host, &mut given.0, key)?;
         }
+        given.0.sort_unstable();
+        given.0.dedup();
         if !self.rows.cells.is_empty() {
-            for key in &given {
+            for key in &given.0 {
                 if let Some((Segment::Position(_), parent)) = key.split_last() {
                     if given.contains(parent) {
                         return Err(RequestError::Intake);
@@ -573,27 +672,40 @@ impl ExecutionPlan {
             }
         }
         let n = input.paths.len();
-        let mut more = BTreeMap::new();
+        let mut more = Vec::new();
         for i in 0..n {
             let path = &mut input.paths[i];
-            let key = self.input_path(path).ok_or(RequestError::InvalidPath(i))?;
-            let mut keys = self.delivery_keys(&key, &given, instant);
-            *path = keys.next().ok_or(RequestError::InvalidPath(i))?;
+            let key = self
+                .input_path(path, host)?
+                .ok_or(RequestError::InvalidPath(i))?;
+            let mut keys = self.resolve_keys(&key, instant);
             let first = input.paths.len();
-            for key in keys {
-                append(&mut Allocation::Growing, &mut input.paths, key)?;
+            let mut replaced = false;
+            while let Some(candidate) = keys.next_on(host)? {
+                let Some(translated) = self.replace_rows(candidate, &key, &given) else {
+                    continue;
+                };
+                if replaced {
+                    append(host, &mut input.paths, translated)?;
+                } else {
+                    input.paths[i] = translated;
+                    replaced = true;
+                }
+            }
+            if !replaced {
+                return Err(RequestError::InvalidPath(i));
             }
             if input.paths.len() > first {
-                more.insert(i, first..input.paths.len());
+                append(host, &mut more, (i, first..input.paths.len()))?;
             }
         }
         if !more.is_empty() {
             let entries = std::mem::take(&mut input.entries);
             for (p, v) in entries {
-                append(&mut Allocation::Growing, &mut input.entries, (p, v))?;
-                if let Some(extra) = more.get(&p) {
-                    for i in extra.clone() {
-                        append(&mut Allocation::Growing, &mut input.entries, (i, v))?;
+                append(host, &mut input.entries, (p, v))?;
+                if let Ok(at) = more.binary_search_by_key(&p, |(path, _)| *path) {
+                    for i in more[at].1.clone() {
+                        append(host, &mut input.entries, (i, v))?;
                     }
                 }
             }
@@ -608,10 +720,9 @@ impl ExecutionPlan {
                     .site_at(prefix)
                     .and_then(|d| self.rows.offsets.get(&(d, *field)))
                 {
-                    let mut key = prefix.to_vec();
-                    let value = input.clock_offsets(v)?;
-                    key.push(Seg::Label(label));
-                    input.try_supply(key, value)?;
+                    let key = member_key(prefix, label, host)?;
+                    let value = input.clock_offsets(v, host)?;
+                    input.try_supply(key, value, host)?;
                 }
             }
         }
@@ -627,22 +738,19 @@ impl ExecutionPlan {
                 else {
                     continue;
                 };
-                let parent = prefix.to_vec();
+                let depth = prefix.len();
                 for port in ports {
                     let magnitude = match &input.values[v] {
                         ReqVal::Amount(n, fs) if matches!(fs.as_slice(),[f] if f.measure==port.measure && f.unit==port.unit && f.exponent==1) => {
-                            Some(n.clone())
+                            Some(copy_amount(n, host)?)
                         }
                         _ => None,
                     };
-                    let key = |label| {
-                        let mut path = parent.clone();
-                        path.push(Seg::Label(label));
-                        path
-                    };
-                    input.try_supply(key(port.flag), ReqVal::Bool(magnitude.is_some()))?;
-                    if let Some(n) = magnitude {
-                        input.try_supply(key(port.coefficient), ReqVal::Num(n))?;
+                    let flag = member_key(&input.paths[p][..depth], port.flag, host)?;
+                    input.try_supply(flag, ReqVal::Bool(magnitude.is_some()), host)?;
+                    if let Some(value) = magnitude {
+                        let key = member_key(&input.paths[p][..depth], port.coefficient, host)?;
+                        input.try_supply(key, value, host)?;
                     }
                 }
             }
@@ -650,8 +758,9 @@ impl ExecutionPlan {
         if !self.rows.supplied.is_empty() {
             for i in 0..input.entries.len() {
                 let path = &input.paths[input.entries[i].0];
-                if let Some(marker) = self.supply_marker(path) {
-                    input.try_supply(marker, ReqVal::Bool(true))?;
+                if let Some((prefix, label)) = self.supply_marker(path) {
+                    let marker = member_key(prefix, label, host)?;
+                    input.try_supply(marker, ReqVal::Bool(true), host)?;
                 }
             }
         }
@@ -662,9 +771,7 @@ impl ExecutionPlan {
     pub fn site_at(&self, prefix: &[Seg]) -> Option<usize> {
         let request = Request::new();
         let ctx = Ctx::new(&self.prepared, &request);
-        let mut heap = crate::verified::eval::heap::Heap::new();
-        let id = crate::verified::eval::cells::path_of_prefix(&mut heap, prefix, prefix.len());
-        ctx.site(&heap, id)
+        ctx.site_of(prefix)
     }
 
     /// Resolve a unique named unit at a concrete instance path.
@@ -678,15 +785,13 @@ impl ExecutionPlan {
         units.next().is_none().then_some(unit)
     }
 
-    fn supply_marker(&self, key: &[Seg]) -> Option<Vec<Seg>> {
+    fn supply_marker<'a>(&self, key: &'a [Seg]) -> Option<(&'a [Seg], usize)> {
         let (Seg::Label(label), prefix) = key.split_last()? else {
             return None;
         };
         let d = self.site_at(prefix)?;
         let marker = *self.rows.supplied.get(&(d, *label))?;
-        let mut result = prefix.to_vec();
-        result.push(Seg::Label(marker));
-        Some(result)
+        Some((prefix, marker))
     }
 
     fn delivery_keys<'a>(
@@ -778,8 +883,10 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             .collect();
         if !self.plan.rows.supplied.is_empty() {
             for i in 0..keys.len() {
-                if let Some(marker) = self.plan.supply_marker(&keys[i]) {
-                    keys.push(marker);
+                if let Some((prefix, label)) = self.plan.supply_marker(&keys[i]) {
+                    let mut key = prefix.to_vec();
+                    key.push(Seg::Label(label));
+                    keys.push(key);
                 }
             }
         }

@@ -1,4 +1,5 @@
 module
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Plan.RankingWitness
 public import Proofs.Plan.PremisesBasic
 public import Proofs.Plan.ScopeBase
@@ -64,6 +65,14 @@ theorem rk_member_ann {ra : ir.annotations.Annotations} {A : Annotations} (hAll 
     intro hr; subst hr; exact h1
   · rw [hroot] at h1
     intro hr; subst hr; exact h1
+
+theorem rk_root_annotation {ra : ir.annotations.Annotations} {A : Annotations}
+    (hAll : AnnRepAll ra A) {roots : eval.table.KeyTable}
+    (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (d l : Usize) :
+    plan.occurrences.root_annotation ra roots d l ⦃ r => AnnRefRep ra r (A.member d.val l.val) ⦄ := by
+  rw [root_annotation_eq hRoots]
+  exact rk_member_ann hAll d l
 
 theorem rk_unit_rank {ra : ir.annotations.Annotations} {A : Annotations} (hAll : AnnRepAll ra A)
     (d m u : Usize) : plan.unit_rank ra d m u ⦃ r => r.val = A.unitRank d.val m.val u.val ⦄ := by

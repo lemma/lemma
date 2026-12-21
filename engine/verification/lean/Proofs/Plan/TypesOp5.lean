@@ -16,32 +16,40 @@ def Tt_isRatio : ir.syntax.Elem → Bool
   | _ => false
 
 /-- What `add_type` does when it is not the sum of two ratios. -/
-def Tt_addTail (a b : ir.syntax.Elem) : Result (Option ir.syntax.Elem) := do
+def Tt_addTail (a b : ir.syntax.Elem) : CopyTrace.Call (Option ir.syntax.Elem) Unit := do
   let o ← plan.types.kind_of a
   let o1 ← plan.types.kind_of b
   match o with
-  | none => ok none
+  | none => ok (.Ok none,())
   | some k =>
     match o1 with
-    | none => ok none
+    | none => ok (.Ok none,())
     | some k1 =>
       match k with
-      | plan.types.Kind.Ratio => ok none
+      | plan.types.Kind.Ratio => ok (.Ok none,())
       | plan.types.Kind.Dim d =>
         match k1 with
-        | plan.types.Kind.Ratio => ok none
+        | plan.types.Kind.Ratio => ok (.Ok none,())
         | plan.types.Kind.Dim e =>
-          let s := alloc.vec.Vec.deref d
-          let s1 := alloc.vec.Vec.deref e
+          let s := d
+          let s1 := e
           let b4 ← ir.syntax.same_dimension s s1
           if b4 then do
-            let e1 ← plan.types.of_dim d
-            ok (some e1)
-          else ok none
+            let (r,next) ← plan.types.copy_slice (BuiltinCopy (Usize × I64)) dimBuffer d ()
+            let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+            match cf with
+            | .Continue val =>
+              let e1 ← plan.types.of_dim val
+              ok (.Ok (some e1),next)
+            | .Break residual =>
+              let stop ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                (Option ir.syntax.Elem) (core.convert.FromSame eval.storage.Stop) residual
+              ok (stop,next)
+          else ok (.Ok none,())
 
 theorem Tt_add_type_eq (a b : ir.syntax.Elem) :
-    plan.types.add_type a b =
-      (if Tt_isRatio a && Tt_isRatio b then ok (some (.Measure .Ratio)) else Tt_addTail a b) := by
+    plan.types.add_type dimBuffer a b () =
+      (if Tt_isRatio a && Tt_isRatio b then ok (.Ok (some (.Measure .Ratio)),()) else Tt_addTail a b) := by
   rcases a with _ | _ | _ | m | _ | _ | _ | _ <;> rcases b with _ | _ | _ | n | _ | _ | _ | _ <;>
     first
     | (simp [plan.types.add_type, Tt_addTail, Tt_isRatio]; rfl)
@@ -64,31 +72,31 @@ theorem Tt_addType_eq (A B : Elem) :
     | (rename_i m n; cases m <;> cases n <;> simp [addType, Tt_addK] <;> rfl)
 
 theorem Tt_addTail_spec {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
-    (hb : ElemRep b B) : Tt_addTail a b ⦃ r => Tt_OpRes (Tt_addK A B) r ⦄ := by
+    (hb : ElemRep b B) : Tt_addTail a b ⦃ r => checkedType (Tt_addK A B) r ⦄ := by
   unfold Tt_addTail
   step with Tt_kind_of a A ha as ⟨o, ho⟩
   step with Tt_kind_of b B hb as ⟨o1, ho1⟩
   rcases o with _ | k <;> rcases o1 with _ | k1
-  · simp [Tt_OpRes, Tt_addK, ho, ho1]
-  · simp [Tt_OpRes, Tt_addK, ho]
-  · simp [Tt_OpRes, Tt_addK, ho1]
+  · simp [checkedType, Tt_OpRes, Tt_addK, ho, ho1]
+  · simp [checkedType, Tt_OpRes, Tt_addK, ho]
+  · simp [checkedType, Tt_OpRes, Tt_addK, ho1]
   · obtain ⟨K, hK, hrep⟩ := ho
     obtain ⟨K1, hK1, hrep1⟩ := ho1
     cases k with
     | Ratio =>
       have e1 := Tt_kindRep_ratio hrep rfl
       subst e1
-      simp [Tt_OpRes, Tt_addK, hK]
-    | Dim v =>
-      obtain ⟨d, e1, hd⟩ := Tt_kindRep_dim hrep rfl
+      simp [checkedType, Tt_OpRes, Tt_addK, hK]
+    | Dim left =>
+      obtain ⟨d, e1, v, rfl, hd⟩ := Tt_kindRep_dim hrep rfl
       subst e1
       cases k1 with
       | Ratio =>
         have e2 := Tt_kindRep_ratio hrep1 rfl
         subst e2
-        simp [Tt_OpRes, Tt_addK, hK, hK1]
-      | Dim w =>
-        obtain ⟨d', e2, hd'⟩ := Tt_kindRep_dim hrep1 rfl
+        simp [checkedType, Tt_OpRes, Tt_addK, hK, hK1]
+      | Dim right =>
+        obtain ⟨d', e2, w, rfl, hd'⟩ := Tt_kindRep_dim hrep1 rfl
         subst e2
         obtain ⟨bb, hbb, hbb'⟩ := TypesSameDimension_proof (alloc.vec.Vec.deref v)
           (alloc.vec.Vec.deref w) d d' (by simpa [alloc.vec.Vec.deref] using hd)
@@ -99,12 +107,13 @@ theorem Tt_addTail_spec {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
         · simp only [hbe, ↓reduceIte, Std.bind_ok]
           have hdd := hbb'.mp hbe
           subst hdd
+          simp only [direct_dimension,Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
           step with Tt_of_dim v d hd as ⟨e, he⟩
-          simp only [Tt_OpRes, Tt_addK, hK, hK1, ↓reduceIte]
+          simp only [checkedType, Tt_OpRes, Tt_addK, hK, hK1, ↓reduceIte]
           exact ⟨_, he, rfl⟩
         · simp only [hbe]
           have : d ≠ d' := fun h => hbe (hbb'.mpr h)
-          simp [Tt_OpRes, Tt_addK, hK, hK1, this]
+          simp [checkedType, Tt_OpRes, Tt_addK, hK, hK1, this]
 
 theorem Tt_isRatio_iff {a : ir.syntax.Elem} {A : Elem} (ha : ElemRep a A) :
     Tt_isRatio a = true ↔ A = .measure .ratio := by
@@ -114,7 +123,7 @@ theorem Tt_isRatio_iff {a : ir.syntax.Elem} {A : Elem} (ha : ElemRep a A) :
   cases m <;> cases M <;> simp only [MeasRep] at ha <;> simp
 
 theorem Tt_add_type {a b : ir.syntax.Elem} {A B : Elem} (ha : ElemRep a A)
-    (hb : ElemRep b B) : plan.types.add_type a b ⦃ r => Tt_OpRes (addType A B) r ⦄ := by
+    (hb : ElemRep b B) : plan.types.add_type dimBuffer a b () ⦃ r => checkedType (addType A B) r ⦄ := by
   rw [Tt_add_type_eq a b, Tt_addType_eq A B]
   by_cases hr : Tt_isRatio a && Tt_isRatio b
   · have hr' : Tt_isRatio a = true ∧ Tt_isRatio b = true := by simpa using hr

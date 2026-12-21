@@ -44,52 +44,7 @@ theorem table_grow_slots_spec (t : eval.table.KeyTable) (hw : WfKeyTable t)
     eval.table.KeyTable.grow t ⦃ t1 => t1.entries = t.entries ∧
       t.entries.val.length + 1 ≤ t1.slots.val.length ∧ WfKeyTable t1 ∧
       t1.slots.val.length = grownSlots t.slots.val.length ⦄ := by
-  have hn := ((wfKeyTable_iff t).mp hw).2.1
-  have hnd := ((wfKeyTable_iff t).mp hw).1
-  unfold eval.table.KeyTable.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len t.slots ≤ half then alloc.vec.Vec.len t.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ size.val = grownSlots t.slots.val.length := by
-    have hlen : (alloc.vec.Vec.len t.slots).val = t.slots.val.length := alloc.vec.Vec.len_val _
-    have hhv' : half.val = Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-    split
-    · rename_i hle
-      have hle' : t.slots.val.length ≤ Usize.max / 2 := by
-        have : (alloc.vec.Vec.len t.slots).val ≤ half.val := hle
-        omega
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len t.slots)
-        (y := 2#usize) (by scalar_tac))
-      refine ⟨z, hz, ?_⟩
-      rw [grownSlots_of_le hle']
-      simp at hv
-      omega
-    · rename_i hle
-      have hle' : ¬ t.slots.val.length ≤ Usize.max / 2 := by
-        intro h
-        apply hle
-        show (alloc.vec.Vec.len t.slots).val ≤ half.val
-        omega
-      refine ⟨_, rfl, ?_⟩
-      unfold grownSlots
-      simp [hle', core.num.Usize.MAX]
-  rw [hsize, bind_ok]
-  have hgr : t.entries.val.length + 1 ≤ size.val := by
-    rw [hsv]
-    unfold grownSlots
-    split <;> omega
-  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
-  rw [hsl, bind_ok]
-  have hs0 : TableSpec.SlotsOf t.entries.val sl.val (0#usize : Usize).val := by
-    rw [hslv]; exact TableSpec.slotsOf_replicate _ _
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (TableSpec.grow_loop_spec t.entries sl 0#usize
-    (by simp) (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
-  have hsl2 : s.val.length = size.val := by rw [hsl', hslv]; simp
-  exact ⟨rfl, by rw [hsl2]; exact hgr, (wfKeyTable_iff _).mpr ⟨hnd, by dsimp only; omega, hsf⟩,
-    by rw [hsl2, hsv]⟩
+  exact TableSpec.grow_exact t hw hroom
 
 /-- `KeyTable::insert` as `insert_spec'` says, and a new key adds to the slots as `SlotsAdd` says
 (a key that has an entry keeps the table). -/
@@ -141,6 +96,7 @@ theorem insert_slots_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usi
         have := hw.2.1.2
         exact ⟨t, rfl, rfl, by omega, hw, Or.inl ⟨by omega, rfl⟩⟩
     rw [ht1, bind_ok]
+    unfold eval.table.KeyTable.insert_new
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec t1.entries
       ({ key := key, value := value } : eval.table.KeyEntry) (by rw [ht1e]; omega))
     rw [hv, bind_ok]
@@ -158,7 +114,7 @@ theorem insert_slots_spec (t : eval.table.KeyTable) (key : Usize × Usize × Usi
       obtain ⟨D, -, e, -, -⟩ := hkp; rw [e]; exact Nat.mod_lt _ (by omega)
     obtain ⟨x0, hx0⟩ : ∃ x, t1.slots.val[k.val]? = some x := ⟨_, List.getElem?_eq_getElem hkl⟩
     rw [vec_index_mut_ok hx0, bind_ok]
-    show (ok _ : Result _) ⦃ _ ⦄
+    simp only [bind_ok,uncurry]
     rw [spec_ok]
     rw [ht1e] at hvv
     refine ⟨Or.inl ⟨rfl, hnew, hvv⟩, (wfKeyTable_iff _).mpr ⟨?_, ?_, ?_⟩, fun _ => ?_⟩

@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.TypingRustForms3
 
 /-! The list operators of `Typer::combine` (`map`, `filter`, `find`, `any`, `all`, `sort`, `sum`,
-`product`, `top`, `first`, `last`), which read the element type of their operand by `list_base`. -/
+`product`, `top`, `first`, `last`), which read the element type of their operand by `try_list_base`. -/
 
 @[expose] public section
 
@@ -15,7 +15,7 @@ open Classical
 theorem typ_list_base (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {t : ir.syntax.Ty}
     {K : Ty} {D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
     (ht : TyRep t K) :
-    ∃ o, plan.typing.Typer.list_base self rp t = .ok o ∧ OptRep ElemRep o (Typing.listBase P D K) := by
+    ∃ o, directBase self rp t () = .ok (.Ok o,()) ∧ OptRep ElemRep o (Typing.listBase P D K) := by
   obtain ⟨o, ho, hm⟩ := listBase_proof N rp ra P A self t K D hI hD ht
   refine ⟨o, ho, ?_⟩
   cases o with
@@ -32,41 +32,24 @@ theorem typ_is_some_opt {α β : Type} {R : α → β → Prop} {a : Option α} 
 theorem typ_map_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l body : ir.syntax.Ty}
     {KL KB : Ty} {D : Nat} {bs : List Ty} {x y : Expr} (hI : PlanInputs rp ra P A)
     (hD : NatRep self.definition D) (hl : TyRep l KL) (hb : TyRep body KB) :
-    ∃ o, plan.typing.forms.Typer.map_type self rp l body = .ok o ∧
-      OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.map x y) [KL, KB]) := by
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.map_type base body = .ok o ∧
+      OptRep TyRep (o.map ir.syntax.Ty.List) (Typing.comb P ⟨D, bs⟩ (.map x y) [KL, KB]) := by
+  obtain ⟨base, ho, hor⟩ := typ_list_base N self hI hD hl
+  refine ⟨base,ho,?_⟩
   unfold plan.typing.forms.Typer.map_type
-  obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
-  have hs := typ_is_some_opt hor
-  rcases typ_elem_of_cases N hb with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
-  · cases hL : Typing.listBase P D KL with
-    | none =>
-      rw [hL] at hor
-      have := typ_optRep_none_r hor
-      subst this
-      exact ⟨none, by simp, by simp [Typing.comb, hL, OptRep]⟩
-    | some E0 =>
-      rw [hL] at hs
-      have hso : o.isSome = true := by simpa using hs
-      simp only [core.option.Option.is_some, hso, ↓reduceIte]
-      rw [he]
-      refine ⟨some (.List e), by simp, ?_⟩
-      simp only [Typing.comb, hL]
-      exact her
-  · cases hL : Typing.listBase P D KL with
-    | none =>
-      rw [hL] at hor
-      have := typ_optRep_none_r hor
-      subst this
-      exact ⟨none, by simp [core.option.Option.is_some], by simp [Typing.comb, hL, OptRep]⟩
-    | some E0 =>
-      rw [hL] at hs
-      have hso : o.isSome = true := by simpa using hs
-      simp only [core.option.Option.is_some, hso, ↓reduceIte]
-      rw [he]
-      refine ⟨none, by simp, ?_⟩
-      cases KB <;> simp_all [Typing.comb, OptRep]
+  obtain ⟨out,read,valid⟩ := typ_elem_of hb
+  cases hL : Typing.listBase P D KL with
+  | none =>
+    rw [hL] at hor
+    have := typ_optRep_none_r hor
+    subst base
+    exact ⟨none,rfl,by simp [Typing.comb,hL,OptRep]⟩
+  | some E =>
+    rw [hL] at hor
+    obtain ⟨e,rfl,_⟩ := typ_optRep_some' hor
+    refine ⟨out,read,?_⟩
+    cases KB <;> cases out <;> simp_all [Typing.comb,Typing.elemOf,OptRep,TyRep]
 
 /-- The result of `with_list` by its kind: a list, an element, a boolean. -/
 def withRes (k : Nat) (e0 : Elem) : Ty :=
@@ -75,15 +58,15 @@ def withRes (k : Nat) (e0 : Elem) : Ty :=
 theorem typ_with_list (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l body : ir.syntax.Ty}
     {KL KB : Ty} {D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
     (hl : TyRep l KL) (hb : TyRep body KB) (kind : Usize) :
-    ∃ o, plan.typing.forms.Typer.with_list self rp l body kind = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.with_list self rp base body kind = .ok o ∧
       OptRep TyRep o (match Typing.listBase P D KL with
         | some e0 => if Typing.check P D KB (.elem .boolean) then some (withRes kind.val e0)
           else none
         | none => none) := by
-  unfold plan.typing.forms.Typer.with_list
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
+  refine ⟨o,ho,?_⟩
+  unfold plan.typing.forms.Typer.with_list
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -119,12 +102,12 @@ theorem typ_with_list (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l
 theorem typ_sort_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l key : ir.syntax.Ty}
     {KL KK : Ty} {D : Nat} {bs : List Ty} {x y : Expr} {d : Direction} (hI : PlanInputs rp ra P A)
     (hD : NatRep self.definition D) (hl : TyRep l KL) (hk : TyRep key KK) :
-    ∃ o, plan.typing.forms.Typer.sort_type self rp l key = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.sort_type base key = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.sort x y d) [KL, KK]) := by
-  unfold plan.typing.forms.Typer.sort_type
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
+  refine ⟨o,ho,?_⟩
+  unfold plan.typing.forms.Typer.sort_type
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -135,7 +118,7 @@ theorem typ_sort_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l
     rw [hL] at hor
     obtain ⟨e0, rfl, her⟩ := typ_optRep_some' hor
     simp only
-    rcases typ_elem_of_cases N hk with ⟨E, e, rfl, he, her'⟩ | ⟨hn, he⟩
+    rcases typ_elem_of_cases hk with ⟨E, e, rfl, he, her'⟩ | ⟨hn, he⟩
     · rw [he]
       simp only [bind_ok]
       obtain ⟨b, hb, hbi⟩ := N.isOrdered _ _ her'
@@ -157,12 +140,12 @@ theorem typ_sort_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l
 theorem typ_top_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l cnt : ir.syntax.Ty}
     {KL KC : Ty} {D : Nat} {bs : List Ty} {x y : Expr} (hI : PlanInputs rp ra P A)
     (hD : NatRep self.definition D) (hl : TyRep l KL) (hc : TyRep cnt KC) :
-    ∃ o, plan.typing.forms.Typer.top_type self rp l cnt = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.top_type self rp base cnt = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.top x y) [KL, KC]) := by
-  unfold plan.typing.forms.Typer.top_type
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
+  refine ⟨o,ho,?_⟩
+  unfold plan.typing.forms.Typer.top_type
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -190,12 +173,12 @@ theorem typ_top_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l 
 theorem typ_first_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {l : ir.syntax.Ty}
     {KL : Ty} {D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D)
     (hl : TyRep l KL) :
-    ∃ o, plan.typing.forms.Typer.first_type self rp l = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.first_type base = .ok o ∧
       OptRep TyRep o ((Typing.listBase P D KL).map Ty.elem) := by
-  unfold plan.typing.forms.Typer.first_type
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
+  refine ⟨o,ho,?_⟩
+  unfold plan.typing.forms.Typer.first_type
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -213,9 +196,9 @@ theorem typ_sum_rest (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {T 
     {x y : Expr} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (her : ElemRep e T)
     (hl : TyRep l KL) (hb : TyRep body KB) (numeric : Bool)
     (hn : numeric = true ↔ (T = .number ∨ ∃ m, T = .measure m)) :
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
     ∃ o, (do
-        let o ← plan.typing.Typer.list_base self rp l
-        let b := core.option.Option.is_some o
+        let b := core.option.Option.is_some base
         if b then
           if numeric then
             (do
@@ -229,8 +212,7 @@ theorem typ_sum_rest (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {T 
         else ok none) = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.sum x y T) [KL, KB]) := by
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only
+  refine ⟨o,ho,?_⟩
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -245,26 +227,24 @@ theorem typ_sum_rest (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {T 
     · simp only [hnt, ↓reduceIte]
       obtain ⟨b1, hb1, hb1i⟩ := typ_check N self hI hD hb (W := .elem T) (w := .Elem e) her
       rw [hb1]
-      simp only [bind_ok]
       obtain ⟨b2, hb2, hb2i⟩ := typ_wf N self (.Elem e) (T := .elem T) hI hD her
       by_cases h1 : b1 = true
-      · simp only [h1, ↓reduceIte]
+      · simp only [h1]
         rw [hb2]
-        simp only [bind_ok]
         by_cases h2 : b2 = true
-        · simp only [h2, ↓reduceIte]
+        · simp only [h2]
           refine ⟨some (.Elem e), by simp, ?_⟩
           simp only [Typing.comb, hL]
           split_ifs with hh
           · exact her
           · exact absurd ⟨hn.mp hnt, hb1i.mp h1, hb2i.mp h2⟩ hh
-        · simp only [h2, Bool.false_eq_true, ↓reduceIte]
+        · simp only [h2]
           refine ⟨none, by simp, ?_⟩
           simp only [Typing.comb, hL]
           split_ifs with hh
           · exact absurd (hb2i.mpr hh.2.2) h2
           · trivial
-      · simp only [h1, Bool.false_eq_true, ↓reduceIte]
+      · simp only [h1]
         refine ⟨none, by simp, ?_⟩
         simp only [Typing.comb, hL]
         split_ifs with hh
@@ -281,47 +261,28 @@ theorem typ_sum_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {t 
     {T : Elem} {l body : ir.syntax.Ty} {KL KB : Ty} {D : Nat} {bs : List Ty} {x y : Expr}
     (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (ht : ElemRep t T)
     (hl : TyRep l KL) (hb : TyRep body KB) :
-    ∃ o, plan.typing.forms.Typer.sum_type self rp t l body = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.sum_type self rp t base body = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.sum x y T) [KL, KB]) := by
   unfold plan.typing.forms.Typer.sum_type
-  obtain ⟨e, he, her⟩ := N.cloneElem _ _ ht
-  rw [he]
-  simp only [bind_ok]
   cases t <;> cases T
   all_goals try (exfalso; revert ht; simp [ElemRep]; done)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb false (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb true (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb false (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb true (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb false (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb false (by simp)
-  · dsimp only
-    simp only [bind_ok]
-    exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD her hl hb false (by simp)
+  all_goals simp only [bind_ok]
+  all_goals first
+    | exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD ht hl hb false (by simp)
+    | exact typ_sum_rest N self (bs := bs) (x := x) (y := y) hI hD ht hl hb true (by simp)
 
 /-- `product_type`. -/
 theorem typ_product_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     {l body : ir.syntax.Ty} {KL KB : Ty} {D : Nat} {bs : List Ty} {x y : Expr}
     (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (hl : TyRep l KL)
     (hb : TyRep body KB) :
-    ∃ o, plan.typing.forms.Typer.product_type self rp l body = .ok o ∧
+    ∃ base, directBase self rp l () = ok (.Ok base,()) ∧
+    ∃ o, plan.typing.forms.Typer.product_type base body = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.product x y) [KL, KB]) := by
-  unfold plan.typing.forms.Typer.product_type
   obtain ⟨o, ho, hor⟩ := typ_list_base N self hI hD hl
-  rw [ho]
-  simp only [bind_ok]
+  refine ⟨o,ho,?_⟩
+  unfold plan.typing.forms.Typer.product_type
   cases hL : Typing.listBase P D KL with
   | none =>
     rw [hL] at hor
@@ -332,7 +293,7 @@ theorem typ_product_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     rw [hL] at hor
     obtain ⟨e0, rfl, -⟩ := typ_optRep_some' hor
     simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte]
-    rcases typ_elem_of_cases N hb with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
+    rcases typ_elem_of_cases hb with ⟨E, e, rfl, he, her⟩ | ⟨hn, he⟩
     · rw [he]
       simp only [bind_ok]
       cases e <;> cases E

@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingRustForms9
+public import Proofs.Heap.Bind
 
 /-! `unit_type` of `Typer::combine`. -/
 
@@ -58,7 +59,10 @@ theorem typ_unit_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
     {rf : alloc.vec.Vec ir.program.Factor} {lf : List (Expr × Nat × Nat × Int)}
     (hf : FactorsRep rp.exprs.nodes.val rf.val lf) {kids : Slice ir.syntax.Ty} {ks : List Ty}
     (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = lf.length) :
-    ∃ o, plan.typing.forms.Typer.unit_type self rp (alloc.vec.Vec.deref rf) kids = .ok o ∧
+    ∃ o, plan.typing.forms.Typer.unit_type
+        plan.occurrences.Direct.Insts.Lemma_irPlanTypingInferenceBuffer
+        (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer (Usize × I64))
+        self rp (alloc.vec.Vec.deref rf) kids () = .ok (.Ok o,()) ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.unit lf) ks) := by
   unfold plan.typing.forms.Typer.unit_type
   obtain ⟨hl, -⟩ := typ_factors_nth _ hf
@@ -67,7 +71,7 @@ theorem typ_unit_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
     simp [core.slice.Slice.is_empty, alloc.vec.Vec.deref, alloc.vec.Vec.val]
   rw [hemp]
   simp only [bind_ok]
-  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_unit_loop0 N self hI hD hf hk hlen
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_unit_loop0 (D := D) self hI hf hk hlen
     (decide ¬decide (rf.val.length = 0) = true))
   rw [hb1]
   simp only [bind_ok]
@@ -99,7 +103,8 @@ theorem typ_unit_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
     rw [hb2]
     simp only [bind_ok]
     by_cases hb2t : b2 = true
-    · simp only [hb2t, ↓reduceIte]
+    · simp only [hb2t, ↓reduceIte,plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+        bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨pairs, hpv, hpr⟩ := Lemma.Proofs.spec_imp_exists (typ_unit_loop1 (alloc.vec.Vec.deref rf))
       rw [hpv]
       simp only [bind_ok]
@@ -110,37 +115,43 @@ theorem typ_unit_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {D
             simp [alloc.vec.Vec.deref, alloc.vec.Vec.val]
           rw [h1, hpr]
           simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using hrel)
-      rw [ho]
-      simp only [bind_ok]
-      cases o with
-      | none =>
-        refine ⟨none, by simp, hfail ?_⟩
-        rintro ⟨-, -, -, -, -, hw⟩
-        exact hom (typ_wf_fits64 hw)
-      | some d =>
-        have hom' : DimRep d (P.combDim (lf.map fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.2))) :=
-          hom
-        obtain ⟨c, hc, hci⟩ := typ_wf N self (.Elem (.Measure (.Dimension d)))
-          (T := .elem (.measure (.dimension
-            (P.combDim (lf.map fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.2))))))
-          hI hD hom'
-        dsimp only
-        rw [hc]
-        simp only [bind_ok]
-        have hAll := hA.mp hb1t
-        have hOne := hb2i.mp hb2t
-        by_cases hct : c = true
-        · simp only [hct, ↓reduceIte]
-          refine ⟨some _, rfl, ?_⟩
-          have hw := hci.mp hct
-          simp only [Typing.comb, Typing.unitTy]
-          split_ifs with hh
-          · exact hom
-          · exact absurd ⟨hAll.1, hlen.symm, hAll.2, hOne, hw.1, hw⟩ hh
-        · simp only [hct, Bool.false_eq_true, ↓reduceIte]
-          refine ⟨none, rfl, hfail ?_⟩
+      unfold plan.measures.comb_dim at ho
+      obtain ⟨⟨decision,⟨⟩⟩,call,ret⟩ := (HeapSpec.bind_eq_ok ..).mp ho
+      cases decision with
+      | Err => simp [uncurry] at ret
+      | Ok result =>
+        simp only [uncurry,ok.injEq] at ret
+        subst o
+        simp only [call,bind_ok,uncurry]
+        cases result with
+        | none =>
+          refine ⟨none, by simp, hfail ?_⟩
           rintro ⟨-, -, -, -, -, hw⟩
-          exact hct (hci.mpr hw)
+          exact hom (typ_wf_fits64 hw)
+        | some d =>
+          have hom' : DimRep d (P.combDim (lf.map fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.2))) :=
+            hom
+          obtain ⟨c, hc, hci⟩ := typ_wf N self (.Elem (.Measure (.Dimension d)))
+            (T := .elem (.measure (.dimension
+              (P.combDim (lf.map fun f : Expr × Nat × Nat × Int => (f.2.1, f.2.2.2))))))
+            hI hD hom'
+          dsimp only
+          rw [hc]
+          simp only [bind_ok]
+          have hAll := hA.mp hb1t
+          have hOne := hb2i.mp hb2t
+          by_cases hct : c = true
+          · simp only [hct, ↓reduceIte]
+            refine ⟨some _, rfl, ?_⟩
+            have hw := hci.mp hct
+            simp only [Typing.comb, Typing.unitTy]
+            split_ifs with hh
+            · exact hom
+            · exact absurd ⟨hAll.1, hlen.symm, hAll.2, hOne, hw.1, hw⟩ hh
+          · simp only [hct, Bool.false_eq_true, ↓reduceIte]
+            refine ⟨none, rfl, hfail ?_⟩
+            rintro ⟨-, -, -, -, -, hw⟩
+            exact hct (hci.mpr hw)
     · simp only [hb2t, Bool.false_eq_true, ↓reduceIte]
       refine ⟨none, by simp, hfail ?_⟩
       rintro ⟨-, -, -, h4, -⟩

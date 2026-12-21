@@ -196,10 +196,21 @@ theorem prefixCount_le_spotNodes {rp : ir.program.Program} {P : Program} {A : An
 
 /-- A machine that has room for the evidence of an accepted program has the room of the search for its
 applications. -/
-theorem searchRoom_of_shaped {rp : ir.program.Program} {P : Program} {A : Annotations}
-    (h : ProgramRep rp P) (hshaped : Shaped P A) (hA : Annotations.Fits P A) : SearchRoom rp := by
+theorem searchBounds_of_shaped {rp : ir.program.Program} {P : Program} {A : Annotations}
+    (h : ProgramRep rp P) (hshaped : Shaped P A) (hA : Annotations.Fits P A) :
+    SearchRoom rp ∧ SearchFits rp := by
   have hroom := nodeLimit_room
   have hspots := hA.2.1
+  suffices bound : ∀ d D, rp.definitions.val[d]? = some D →
+      reachedParts rp.exprs.nodes.val (defRoots D) < nodeLimit ∧
+      prefixCount rp d + reachedCount rp.exprs.nodes.val (defRoots D) < nodeLimit by
+    constructor
+    · intro d D hD
+      obtain ⟨parts,entries⟩ := bound d D hD
+      exact ⟨by omega,by omega⟩
+    · intro d D hD
+      obtain ⟨parts,entries⟩ := bound d D hD
+      exact ⟨parts,entries⟩
   intro d D hD
   have hd : d < rp.definitions.val.length := (List.getElem?_eq_some_iff.mp hD).1
   have hd' : d < P.definitions.length := by rw [← h.1.length_eq]; exact hd
@@ -219,5 +230,9 @@ theorem searchRoom_of_shaped {rp : ir.program.Program} {P : Program} {A : Annota
   rw [← prefixCount_succ hD]
   have := prefixCount_mono rp (show d + 1 ≤ rp.definitions.val.length by omega)
   omega
+
+theorem searchRoom_of_shaped {rp : ir.program.Program} {P : Program} {A : Annotations}
+    (h : ProgramRep rp P) (hshaped : Shaped P A) (hA : Annotations.Fits P A) : SearchRoom rp :=
+  (searchBounds_of_shaped h hshaped hA).1
 
 end Lemma.Link.TableSpec

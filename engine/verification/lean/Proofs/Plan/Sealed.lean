@@ -400,7 +400,7 @@ theorem sealed_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations} 
     (happs : List.Forall₂ (ApplicationRep rp ra) apps.val (P.applications A)) :
     plan.scope.sealed (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
       (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _)
-      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _) directEdges rp apps () ⦃ r =>
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer _) rp apps () ⦃ r =>
         ∃ out, r = (.Ok out,()) ∧ SealedRep out.1.val P A ∧ (out.2 = true ↔ P.Acyclic A) ⦄ := by
   have hlen : rp.definitions.val.length = P.definitions.length := hP.1.length_eq
   have hdef : ∀ a ∈ apps.val, a.definition.val < rp.definitions.val.length := by

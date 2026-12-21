@@ -135,7 +135,6 @@ theorem Decide.acyclic_proof : Decide.acyclic := by
     have hs := ac_successors rp apps (fun a ha => by
       have := hdef a ha; rwa [alloc.vec.Vec.len_val] at this)
     obtain ⟨r,run,succ1,rfl,hrep1⟩ := Lemma.Proofs.spec_imp_exists hs
-    simp only [directEdges] at run
     simp only [run,bind_ok,uncurry]
     obtain ⟨hl1, hS1⟩ := hrep1
     have hnl : rp.definitions.val.length = P.definitions.length := hdefs.length_eq

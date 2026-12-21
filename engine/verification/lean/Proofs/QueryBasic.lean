@@ -27,17 +27,22 @@ theorem Widens.of_extends {c c' : Ctx} {A : Annotations} (hS' : Setup c' A)
     (hE : Extends c c') : Widens c c' :=
   ⟨hE, hS'.intake.legal⟩
 
+theorem Extends.trans {a b c : Ctx} (ab : Extends a b) (bc : Extends b c) :
+    Extends a c := by
+  obtain ⟨p, d, ann, keep, fresh⟩ := ab
+  obtain ⟨p', d', ann', keep', fresh'⟩ := bc
+  refine ⟨p'.trans p, d'.trans d, ann'.trans ann,
+    fun k v h => keep' k v (keep k v h), ?_⟩
+  intro k hk hc
+  by_cases hb : b.req k = none
+  · have h := fresh' k hb hc
+    rw [Ctx.evidence_eq p ann, p] at h
+    exact h
+  · exact fresh k hk hb
+
 /-- Widening is transitive. -/
-theorem Widens.trans {c c' c'' : Ctx} (h : Widens c c') (h' : Widens c' c'') : Widens c c'' := by
-  obtain ⟨⟨hp, hδ, ha, hreq, hnew⟩, -⟩ := h
-  obtain ⟨⟨hp', hδ', ha', hreq', hnew'⟩, hk''⟩ := h'
-  refine ⟨⟨hp'.trans hp, hδ'.trans hδ, ha'.trans ha, fun k v hv => hreq' k v (hreq k v hv), ?_⟩, hk''⟩
-  intro k hk hk''
-  by_cases hk' : c'.req k = none
-  · have := hnew' k hk' hk''
-    rw [Ctx.evidence_eq hp ha, hp] at this
-    exact this
-  · exact hnew k hk hk'
+theorem Widens.trans {c c' c'' : Ctx} (h : Widens c c') (h' : Widens c' c'') : Widens c c'' :=
+  ⟨h.1.trans h'.1, h'.2⟩
 
 /-! ## Keys with unknown positions -/
 

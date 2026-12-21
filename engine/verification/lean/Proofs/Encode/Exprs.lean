@@ -1,6 +1,7 @@
 module
 public import Proofs.Encode.Tys
 public import Proofs.Heap.Nodes
+public import Proofs.Heap.SlotsGrow
 public import Proofs.Plan.SameRational
 public import Proofs.Heap.Same
 
@@ -680,19 +681,19 @@ theorem exprSlotsFor_insert (nodes : List ir.program.Node) (slots : List Usize) 
       exact hy0
 
 open HeapSpec in
-theorem exprs_grow_loop_spec (nodes : alloc.vec.Vec ir.program.Node)
+theorem exprs_grow_loop_spec (nodes : alloc.vec.Vec ir.program.Node) (old : alloc.vec.Vec Usize)
     (slots : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ nodes.val.length)
     (hlen : nodes.val.length < slots.val.length) (hs : ExprSlotsFor nodes.val slots.val i.val) :
-    ir.program.Exprs.grow_loop nodes slots i ⦃ s =>
-      s.val.length = slots.val.length ∧ ExprSlotsFor nodes.val s.val nodes.val.length ⦄ := by
-  unfold ir.program.Exprs.grow_loop
+    ir.program.Exprs.reindex_loop ⟨nodes,old⟩ slots i ⦃ s =>
+      s.1 = nodes ∧ s.2.val.length = slots.val.length ∧ ExprSlotsFor nodes.val s.2.val nodes.val.length ⦄ := by
+  unfold ir.program.Exprs.reindex_loop
   apply loop.spec_decr_nat
     (measure := fun q : alloc.vec.Vec Usize × Usize => nodes.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ nodes.val.length ∧ q.1.val.length = slots.val.length ∧
       ExprSlotsFor nodes.val q.1.val q.2.val)
   · rintro ⟨sl, i⟩ ⟨hi, hl, hs⟩
     dsimp only at hi hl hs ⊢
-    unfold ir.program.Exprs.grow_loop.body
+    unfold ir.program.Exprs.reindex_loop.body
     by_cases hlt : i < alloc.vec.Vec.len nodes
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < nodes.val.length := by scalar_tac
@@ -721,7 +722,7 @@ theorem exprs_grow_loop_spec (nodes : alloc.vec.Vec ir.program.Node)
       exact exprSlotsFor_insert nodes.val sl.val i.val hs hn hH hkp i3 hi3v'
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = nodes.val.length := by scalar_tac
-      exact ⟨hl, this ▸ hs⟩
+      exact ⟨trivial, hl, this ▸ hs⟩
   · exact ⟨hi, rfl, hs⟩
 
 theorem exprsIndexAgrees_of_slotsFor {E : ir.program.Exprs}
@@ -749,7 +750,7 @@ theorem exists_exprSlots (nodes : alloc.vec.Vec ir.program.Node) (size : Usize)
       simp only [List.getElem?_replicate] at hk
       split at hk <;> simp at hk
       subst hk; simp at hx0
-  obtain ⟨s, -, hsl', hsf⟩ := spec_imp_exists (exprs_grow_loop_spec nodes sl 0#usize (by simp)
+  obtain ⟨⟨_,s⟩, -, -, hsl', hsf⟩ := spec_imp_exists (exprs_grow_loop_spec nodes sl sl 0#usize (by simp)
     (by rw [hslv]; simp; omega) hs0)
   exact ⟨s, by rw [hsl', hslv]; simp, hsf⟩
 
@@ -762,27 +763,19 @@ theorem exprs_grow_spec (E : ir.program.Exprs) (hx : ExprsIndexAgrees E)
       E' = { E with slots := s } ∧ E.nodes.val.length + 1 < s.val.length ∧
       ExprsIndexAgrees E' ⦄ := by
   have hn := hx.1
-  have hlen : (alloc.vec.Vec.len E.slots).val = E.slots.val.length :=
-    alloc.vec.Vec.len_val _
   unfold ir.program.Exprs.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len E.slots ≤ half then alloc.vec.Vec.len E.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ E.nodes.val.length + 1 < size.val := by
-    split
-    · rename_i hle
-      have hle' : E.slots.val.length ≤ Usize.max / 2 := by
-        have : half.val ≤ Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-        scalar_tac
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len E.slots)
-        (y := 2#usize) (by scalar_tac))
-      exact ⟨z, hz, by simp at hv; omega⟩
-    · exact ⟨_, rfl, by simp [core.num.Usize.MAX]; omega⟩
+  dsimp only
+  obtain ⟨size,hsize,hsv⟩ := spec_imp_exists (Lemma.Bytes.grown_count_spec E.slots.len)
+  rw [alloc.vec.Vec.len_val,alloc.vec.Vec.length] at hsv
   rw [hsize, bind_ok]
+  have larger : E.nodes.val.length + 1 < size.val := by
+    rw [hsv]
+    unfold Lemma.Bytes.grownSlots
+    split <;> omega
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
     (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
   rw [hsl, bind_ok]
+  unfold ir.program.Exprs.reindex
   have hs0 : ExprSlotsFor E.nodes.val sl.val (0#usize : Usize).val := by
     refine ⟨?_, ?_, fun j hj => absurd hj (by simp)⟩
     · intro k x hk
@@ -795,9 +788,11 @@ theorem exprs_grow_spec (E : ir.program.Exprs) (hx : ExprsIndexAgrees E)
       simp only [List.getElem?_replicate] at hk
       split at hk <;> simp at hk
       subst hk; simp at hx0
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (exprs_grow_loop_spec E.nodes sl 0#usize
+  obtain ⟨⟨ns,s⟩, hs, same, hsl', hsf⟩ := spec_imp_exists (exprs_grow_loop_spec E.nodes E.slots sl 0#usize
     (by simp) (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
+  change ns = E.nodes at same
+  subst ns
+  simp only [hs, bind_ok, uncurry, spec_ok]
   have hsl2 : E.nodes.val.length + 1 < s.val.length := by rw [hsl', hslv]; simp; omega
   exact ⟨s, rfl, hsl2, exprsIndexAgrees_of_slotsFor (by dsimp only; omega) hsf⟩
 
@@ -853,11 +848,12 @@ theorem exprs_intern_spec (E : ir.program.Exprs) (node : ir.program.Node)
         rw [e2, hsl] at hi3v
         omega
     rintro E1 ⟨hn1, hix1, hlt1⟩
+    unfold ir.program.Exprs.insert_new
     obtain ⟨H, hH⟩ := hash_node_ok node
     rw [hH, bind_ok]
     have hcl : E1.nodes.val.length < Usize.max := by rw [hn1]; omega
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec E1.nodes node hcl)
-    rw [hv, bind_ok]
+    simp only [hv, bind_ok]
     have hvl : (alloc.vec.Vec.len v).val = E.nodes.val.length + 1 := by
       have e : (alloc.vec.Vec.len v).val = v.val.length := alloc.vec.Vec.len_val v
       rw [e, hvv, hn1]
@@ -865,7 +861,7 @@ theorem exprs_intern_spec (E : ir.program.Exprs) (node : ir.program.Node)
     obtain ⟨id, hid, hidv⟩ := usize_sub_ok (x := alloc.vec.Vec.len v) (y := 1#usize)
       (by rw [hvl]; simp)
     have hid' : id.val = E.nodes.val.length := by rw [hidv, hvl]; simp
-    rw [hid, bind_ok]
+    simp only [hid, bind_ok]
     have hz : ∃ j : Nat, (alloc.vec.Vec.deref E1.slots).val[j]? = some 0#usize := by
       rw [deref_val]
       exact exists_zero_slot E1.slots.val E1.nodes.val.length (by rw [hn1]; omega) hix1.2.1

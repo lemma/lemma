@@ -1,4 +1,7 @@
 module
+public import Proofs.Reasons.TypingSizeBools
+public import Proofs.Reasons.RankingProgress
+public import Proofs.Reasons.TypingTransfer
 public import Proofs.Reasons.RankingFound
 public import Proofs.Reasons.RankingSecondary
 
@@ -10,142 +13,81 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Ir.Typing Lemma.Proofs
+open Lemma.Ir.Execution Lemma.Ir Lemma.Ir.Typing Lemma.Proofs
 
-open Classical
+open Classical SC.DiscoveryWriter
 
 /-- `ranked_from` of the item of a node of the walk is the ranking at its position. -/
-theorem rr_ranked_walked (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
+theorem rr_ranked_walked (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {w : plan.ranking_reasons.Walked}
     {p : RPos} (hw : WRep P rp ra w p) (S : Nat) (hS : p.Within S) (hSN : S < nodeLimit) :
-    plan.ranking_reasons.ranked_from rp ra w.item ⦃ r => r = true ↔ RkR P A p ⦄ :=
-  rr_ranked_from hL hTy hin hAll hw.1 (by have := hS.1; simp only; omega)
+    Classifies (fun inst state => plan.ranking.ranked_from inst state members roots rp ra w.item) (RkR P A p) :=
+  rk_ranked_from hTy hin hAll hMembers hRoots hw.1 (by have := hS.1; simp only; omega)
     (by have := hS.2.1; simp only; omega)
 
-/-- `copy_walked` copies a node of the walk. -/
-theorem rr_copy_walked (w : plan.ranking_reasons.Walked) :
-    plan.ranking_reasons.copy_walked w = ok w := by
-  unfold plan.ranking_reasons.copy_walked
-  rw [rk_copy_item]
-  simp only [bind_ok]
-  obtain ⟨v, hv0, hv⟩ := spec_imp_exists (rr_copy_path (alloc.vec.Vec.deref w.path))
-  rw [hv0]
-  simp only [bind_ok]
-  have hv' : v = w.path := alloc.vec.Vec.ext _ _ (by simpa [Lemma.Proofs.deref_val] using hv)
-  subst hv'
-  rfl
-
 /-- The loop of `rank_paths` that asks whether the children are all ranked. -/
-theorem rr_all_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
+theorem rr_all_loop (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (kids : alloc.vec.Vec plan.ranking_reasons.Walked)
-    {Ks : List RPos} (hK : List.Forall₂ (WRep P rp ra) kids.val Ks) (S : Nat)
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    (kids : alloc.vec.Vec plan.ranking_reasons.Walked)
+    {Ks : List RPos} (S : Nat)
     (hS : ∀ q ∈ Ks, q.Within S) (hSN : S < nodeLimit) (all : Bool) (k : Usize)
-    (hk : k.val ≤ kids.val.length) :
-    plan.ranking_reasons.rank_paths_loop0_loop0 rp ra kids all k ⦃ r =>
-      r = true ↔ (all = true ∧ ∀ q ∈ Ks.drop k.val, RkR P A q) ⦄ := by
-  have hlen := hK.length_eq
-  unfold plan.ranking_reasons.rank_paths_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : Bool × Usize) => kids.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ kids.val.length ∧
-      ((all = true ∧ ∀ q' ∈ Ks.drop k.val, RkR P A q') ↔
-        (q.1 = true ∧ ∀ q' ∈ Ks.drop q.2.val, RkR P A q')))
-  · rintro ⟨a1, j⟩ ⟨hj, hiff⟩
-    simp only at hj hiff ⊢
-    unfold plan.ranking_reasons.rank_paths_loop0_loop0.body
-    by_cases ha : a1 = true
-    · subst ha
-      simp only [↓reduceIte]
-      by_cases hlt : j.val < kids.val.length
-      · have hlt' : j < alloc.vec.Vec.len kids := (vec_len_lt kids j).mpr hlt
-        simp only [hlt', ↓reduceIte]
-        obtain ⟨wk, hwk⟩ : ∃ wk, kids.val[j.val]? = some wk := ⟨_, List.getElem?_eq_getElem hlt⟩
-        rw [alloc.vec.Vec.index_slice_index, vec_idx j hwk]
-        simp only [bind_ok]
-        rw [rk_copy_item]
-        simp only [bind_ok]
-        obtain ⟨q, hq, hwq⟩ := Lemma.Ir.forall₂_getElem? hK hwk
-        have hqS : q ∈ Ks := List.mem_of_getElem? hq
-        have hr := rr_ranked_walked hL hTy hin hAll hwq S (hS q hqS) hSN
-        step with hr as ⟨b, hb⟩
-        step as ⟨j1, hj1⟩
-        have hdrop : Ks.drop j.val = q :: Ks.drop (j.val + 1) := by
-          rw [List.drop_eq_getElem_cons (by omega)]
-          have := List.getElem?_eq_getElem (l := Ks) (i := j.val) (by omega)
-          rw [hq] at this
-          exact congrArg (· :: _) (Option.some.inj this).symm
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hj1, hb]
-        rw [hdrop] at hiff
-        simp only [List.mem_cons, forall_eq_or_imp, true_and] at hiff
-        exact hiff
-      · have hlt' : ¬ j < alloc.vec.Vec.len kids := fun h => hlt ((vec_len_lt kids j).mp h)
-        simp only [hlt', ↓reduceIte, spec_ok]
-        have hd : Ks.drop j.val = [] := List.drop_of_length_le (by omega)
-        rw [hd] at hiff
-        simpa using hiff.symm
-    · have hf : a1 = false := by simpa using ha
-      subst hf
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      simpa using hiff.symm
-  · exact ⟨hk, Iff.rfl⟩
-
-/-- The loop of `rank_paths` that pushes the children on the stack. -/
-theorem rr_push_loop (kids : alloc.vec.Vec plan.ranking_reasons.Walked)
-    (stack : alloc.vec.Vec plan.ranking_reasons.Walked) (k : Usize)
-    (hk : k.val ≤ kids.val.length)
-    (hcap : stack.val.length + (kids.val.length - k.val) < Usize.max) :
-    plan.ranking_reasons.rank_paths_loop0_loop1 stack kids k ⦃ r =>
-      r.val = stack.val ++ kids.val.drop k.val ⦄ := by
-  unfold plan.ranking_reasons.rank_paths_loop0_loop1
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.ranking_reasons.Walked × Usize) => kids.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ kids.val.length ∧
-      stack.val ++ kids.val.drop k.val = q.1.val ++ kids.val.drop q.2.val ∧
-      q.1.val.length + (kids.val.length - q.2.val) < Usize.max)
-  · rintro ⟨st, j⟩ ⟨hj, hst, hc⟩
-    simp only at hj hst hc ⊢
-    unfold plan.ranking_reasons.rank_paths_loop0_loop1.body
-    by_cases hlt : j.val < kids.val.length
-    · have hlt' : j < alloc.vec.Vec.len kids := (vec_len_lt kids j).mpr hlt
-      simp only [hlt', ↓reduceIte]
-      obtain ⟨wk, hwk⟩ : ∃ wk, kids.val[j.val]? = some wk := ⟨_, List.getElem?_eq_getElem hlt⟩
-      rw [alloc.vec.Vec.index_slice_index, vec_idx j hwk]
-      simp only [bind_ok]
-      rw [rr_copy_walked]
-      simp only [bind_ok]
-      have hcap' : st.val.length < Usize.max := by omega
-      step with alloc.vec.Vec.push_spec st wk hcap' as ⟨st1, hst1⟩
-      step as ⟨j1, hj1⟩
-      have hdrop : kids.val.drop j.val = wk :: kids.val.drop (j.val + 1) := by
-        rw [List.drop_eq_getElem_cons hlt]
-        have := List.getElem?_eq_getElem (l := kids.val) (i := j.val) hlt
-        rw [hwk] at this
-        exact congrArg (· :: _) (Option.some.inj this).symm
-      refine ⟨by omega, ?_, ?_, by omega⟩
-      · rw [hst1, hj1, hst, hdrop]; simp
-      · rw [hst1, hj1]; simp; omega
-    · have hlt' : ¬ j < alloc.vec.Vec.len kids := fun h => hlt ((vec_len_lt kids j).mp h)
-      simp only [hlt', ↓reduceIte, spec_ok]
-      have hd : kids.val.drop j.val = [] := List.drop_of_length_le (by omega)
-      rw [hd] at hst
-      simpa using hst.symm
-  · exact ⟨hk, rfl, hcap⟩
+    (hk : k.val ≤ kids.val.length) (hK : List.Forall₂ (WRep P rp ra) (kids.val.drop k.val) Ks) :
+    Classifies (fun inst state => plan.ranking_reasons.ranked_children_loop inst state members roots rp ra
+      kids.deref k all) (all = true ∧ ∀ q ∈ Ks, RkR P A q) := by
+  by_cases ha : all = true
+  · subst all
+    by_cases hlt : k.val < kids.val.length
+    · have more : k < kids.deref.len := (slice_len_lt kids.deref k).mpr (by simpa [Lemma.Proofs.deref_val] using hlt)
+      have index := slice_at (s := kids.deref) k (x := kids.val[k.val]) (by rw [Lemma.Proofs.deref_val]; exact List.getElem?_eq_getElem hlt)
+      rw [List.drop_eq_getElem_cons hlt] at hK
+      cases hK with
+      | cons hw tail =>
+        rename_i q rest
+        obtain ⟨b,read,hb⟩ := rr_ranked_walked hTy hin hAll hMembers hRoots hw S (hS q List.mem_cons_self) hSN
+        obtain ⟨j,inc,eq⟩ := spec_imp_exists (Usize.add_spec (x := k) (y := 1#usize)
+          (by have := kids.property; scalar_tac))
+        have succ : j.val = k.val + 1 := by rw [eq]; simp
+        obtain ⟨answer,run,result⟩ := rr_all_loop hTy hin hAll hMembers hRoots kids S
+          (fun q' mem => hS q' (List.mem_cons_of_mem _ mem)) hSN b j (by omega) (by rw [succ]; exact tail)
+        refine ⟨answer,read.thenCall run ?_ ?_,by simp [result,hb]⟩
+        · intro M inst state mid h
+          unfold plan.ranking_reasons.ranked_children_loop
+          rw [loop.eq_def]
+          simp only [plan.ranking_reasons.ranked_children_loop.body,ite_true,more,index,bind_ok,
+            uncurry,h,core.result.Result.Insts.CoreOpsTry.branch,inc]
+        · intro M inst state reason mid h
+          unfold plan.ranking_reasons.ranked_children_loop
+          rw [loop.eq_def]
+          simp [plan.ranking_reasons.ranked_children_loop.body,more,index,uncurry,h,
+            core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · have last : ¬ k < kids.deref.len := fun h => hlt (by simpa [Lemma.Proofs.deref_val] using (slice_len_lt kids.deref k).mp h)
+      rw [List.drop_of_length_le (by omega : kids.val.length ≤ k.val)] at hK
+      cases hK
+      refine ⟨true,Checks.constant _ ?_,by simp⟩
+      intro M inst state
+      unfold plan.ranking_reasons.ranked_children_loop
+      rw [loop.eq_def]
+      simp [plan.ranking_reasons.ranked_children_loop.body,last]
+  · have hf : all = false := by simpa using ha
+    subst all
+    refine ⟨false,Checks.constant _ ?_,by simp⟩
+    intro M inst state
+    unfold plan.ranking_reasons.ranked_children_loop
+    rw [loop.eq_def]
+    simp [plan.ranking_reasons.ranked_children_loop.body]
+termination_by kids.val.length - k.val
 
 /-- The failures that the walk has found stand for the list of paths and flags. -/
 def FoundRep (fl : List plan.ranking_reasons.Found) (fs : List (List Nat × Bool)) : Prop :=
   fl.map (fun f => (f.path.val.map (·.val), f.secondary)) = fs
-
-theorem kidsRep_list {P : Program} {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {kids : alloc.vec.Vec plan.ranking_reasons.Walked} {x : RPos}
-    (h : KidsRep P rp ra kids (rkKids P x x.e.parts.length)) :
-    List.Forall₂ (WRep P rp ra) kids.val (rkKidList P x) := by
-  unfold KidsRep at h
-  unfold rkKidList
-  rw [List.forall₂_map_right_iff]
-  exact h
 
 theorem rkFound_none {P : Program} {A : Annotations} {x : RPos}
     (h : ¬ RkInner P A x) : rkFound P A x = none := by
@@ -155,99 +97,138 @@ theorem rkFound_some {P : Program} {A : Annotations} {x : RPos}
     (h : RkInner P A x) : rkFound P A x = some (x.path, decide (rkSec P A x)) := by
   unfold rkFound; simp [h]
 
-/-- The failure that a node of the walk adds to those found. -/
-theorem rr_found_step (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
+open SC.DiscoveryWriter
+
+theorem rr_found_step (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {w : plan.ranking_reasons.Walked}
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {w : plan.ranking_reasons.Walked}
     {x : RPos} (hw : WRep P rp ra w x) (S : Nat) (hS : x.Within S) (hSN : S < nodeLimit)
-    (found : alloc.vec.Vec plan.ranking_reasons.Found) (all : Bool)
-    (hall : all = true ↔ ∀ q ∈ rkKidList P x, RkR P A q) (hcap : found.val.length < Usize.max)
-    (fs : List (List Nat × Bool)) (hf : FoundRep found.val fs) :
-    (if all = true then do
-            let i1 ← plan.ranking.copy_item w.item
-            let b ← plan.ranking_reasons.ranked_from rp ra i1
-            if b = true then ok found
-              else do
-                let v ← plan.ranking_reasons.copy_path w.path.deref
-                let b1 ← plan.ranking_reasons.secondary rp ra w
-                found.push { path := v, secondary := b1 }
-          else ok found : Result (alloc.vec.Vec plan.ranking_reasons.Found)) ⦃ f1 =>
-      FoundRep f1.val (fs ++ (rkFound P A x).toList) ⦄ := by
+    (all : Bool) (hall : all = true ↔ ∀ q ∈ rkKidList P x, RkR P A q) :
+    ∃ f, Checks (failureAt members roots rp ra w all) f ∧ FoundRep f.toList (rkFound P A x).toList := by
+  unfold failureAt
   by_cases hallb : all = true
   · simp only [hallb, ↓reduceIte]
-    rw [rk_copy_item]
-    simp only [bind_ok]
-    step with rr_ranked_walked hL hTy hin hAll hw S hS hSN as ⟨b, hb⟩
-    by_cases hbb : b = true
-    · simp only [hbb, ↓reduceIte, spec_ok]
-      have : ¬ RkInner P A x := fun h => h.1 (hb.mp hbb)
-      rw [rkFound_none this]
-      simpa using hf
-    · have hbf : b = false := by simpa using hbb
-      subst hbf
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      step with rr_copy_path w.path.deref as ⟨v, hv⟩
-      step with rr_secondary hL hin hAll hw S hS hSN as ⟨b1, hb1⟩
-      step with alloc.vec.Vec.push_spec found _ hcap as ⟨f1, hf1⟩
-      have hin' : RkInner P A x := ⟨fun h => hbb (hb.mpr h), hall.mp hallb⟩
-      rw [rkFound_some hin']
-      unfold FoundRep at hf ⊢
-      rw [hf1, List.map_append, hf]
-      have hpv : v.val.map (·.val) = x.path := by
-        rw [hv, Lemma.Proofs.deref_val]; exact hw.2.1
-      have hb1' : b1 = decide (rkSec P A x) := by
-        cases b1 <;> simp_all
-      simp [hpv, hb1']
+    obtain ⟨b,read,hb⟩ := rr_ranked_walked hTy hin hAll hMembers hRoots hw S hS hSN
+    cases b with
+    | true =>
+      have absent : ¬ RkInner P A x := fun h => h.1 (hb.mp rfl)
+      rw [rkFound_none absent]
+      refine ⟨none,read.thenCall (Checks.pure _) ?_ ?_,rfl⟩
+      · intro M inst state next h; simp [h,uncurry]
+      · intro M inst state reason next h; simp [h,uncurry]
+    | false =>
+      have hbb : false ≠ true := by decide
+      obtain ⟨flag,checked,hflag⟩ := rr_secondary hin hAll hMembers hRoots hw S hS hSN
+      refine ⟨some ⟨w.path,flag⟩,?_,?_⟩
+      · apply read.thenCall
+        case success =>
+          intro M inst state mid h
+          simp only [h,bind_ok,uncurry]
+          rfl
+        case failure =>
+          intro M inst state reason mid h
+          simp [h,uncurry]
+        apply checked.thenCall (Checks.pure _)
+        · intro M inst state next h; simp [h,uncurry]
+        · intro M inst state reason next h; simp [h,uncurry]
+      have inner : RkInner P A x := ⟨fun h => hbb (hb.mpr h), hall.mp hallb⟩
+      rw [rkFound_some inner]
+      unfold FoundRep
+      have hpv : w.path.val.map (·.val) = x.path := hw.2.1
+      have same : flag = decide (rkSec P A x) := by
+        cases flag <;> simp_all
+      simp [hpv,same]
   · simp only [hallb]
-    have : ¬ RkInner P A x := fun h => hallb (hall.mpr h.2)
-    rw [rkFound_none this]
-    simpa using hf
+    have absent : ¬ RkInner P A x := fun h => hallb (hall.mpr h.2)
+    rw [rkFound_none absent]
+    exact ⟨none,Checks.pure _,rfl⟩
+
+open plan.ranking_reasons
+
+private theorem finish_direct (q : RankQueue) (found : RankFailures)
+    (f : Option RankFailure) (cap : found.val.length < Usize.max) :
+    ∃ final, finishRank SC.directReports () q found f = ok (.Ok (),q,(),final) ∧
+      final.val = found.val ++ f.toList := by
+  cases f with
+  | none => exact ⟨found,by simp [finishRank],by simp⟩
+  | some value =>
+    obtain ⟨v,push,contents⟩ := spec_imp_exists (alloc.vec.Vec.push_spec found value cap)
+    refine ⟨v,?_,by rw [contents]; rfl⟩
+    simp only [finishRank,
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.rank_failure,
+      uncurry,push,bind_ok]
+
+private theorem visit_writes {P : Program} {A : Annotations} {x : RPos}
+    {f : Option RankFailure} (flag : FoundRep f.toList (rkFound P A x).toList)
+    (xs : List RPos) :
+    rankingWrites P A (xs ++ [x]) = rankingWrites P A xs ++ visitSlots f (x.path.length + 1)
+      ((rkKidList P x).map fun child => (child.ops.length, BinderRequest.mk x.Γ.binders child.Γ.binders.length)) := by
+  have eq := congrArg List.length flag
+  simp only [List.length_map] at eq
+  simp [rankingWrites,visitSlots,transfers,List.map_const',Function.comp_def,eq]
 
 /-- The loop of `rank_paths` over the queue. -/
-theorem rr_rank_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
+theorem rr_rank_loop (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {root : RPos} (hr : RItemOk P root)
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {root : RPos} (hr : RItemOk P root)
     {S : Nat} (hSr : root.Within S) (hSN : S < nodeLimit)
-    (found0 : alloc.vec.Vec plan.ranking_reasons.Found)
-    (stack0 : alloc.vec.Vec plan.ranking_reasons.Walked) (next0 : Usize) (L0 : List RPos)
-    (hinv0 : RBInv P root L0 next0.val) (hst0 : List.Forall₂ (WRep P rp ra) stack0.val L0)
-    (hf0 : FoundRep found0.val ((L0.take next0.val).filterMap (rkFound P A))) :
-    plan.ranking_reasons.rank_paths_loop0 rp ra found0 stack0 next0 ⦃ r =>
-      ∃ L, RBInv P root L L.length ∧ FoundRep r.val (L.filterMap (rkFound P A)) ⦄ := by
+    (path : root.path = []) (origin : Walked)
+    (stack0 : RankQueue) (initial : stack0.val = [origin]) (rep : WRep P rp ra origin root) :
+    Spec' (discover_rank_loop SC.directReports () members roots rp ra
+        (alloc.vec.Vec.new _) stack0 0#usize) (fun v =>
+      ∃ found L, v = (.Ok found,()) ∧ RBInv P root L L.length ∧
+        FoundRep found.val (L.filterMap (rkFound P A)) ∧
+        ∀ {M : Type} (w : SC.DiscoveryWriter M), FreshHost Usize w.host w.machine w.live w.word → w.machine.bits = Usize.numBits →
+          ∃ trace, Interleaves trace (.enqueue 0 :: rankingWrites P A L) ∧
+          w.ReachedRank trace (w.beginRank members roots rp ra origin)
+            (fun s => ok (.Ok found,s))) := by
   have hbig := nodeLimit_room.1
   have hTN : root.t.size < nodeLimit := by have := hSr.1; omega
-  unfold plan.ranking_reasons.rank_paths_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.ranking_reasons.Found ×
-        alloc.vec.Vec plan.ranking_reasons.Walked × Usize) => root.t.size - q.2.2.val)
-    (inv := fun q => ∃ L, RBInv P root L q.2.2.val ∧ List.Forall₂ (WRep P rp ra) q.2.1.val L ∧
-      FoundRep q.1.val ((L.take q.2.2.val).filterMap (rkFound P A)))
-  · rintro ⟨found, stack, next⟩ ⟨L, hinv, hst, hfd⟩
-    simp only at hinv hst hfd ⊢
-    unfold plan.ranking_reasons.rank_paths_loop0.body
-    have hlen := hst.length_eq
+  unfold discover_rank_loop
+  apply loop_spec'
+    (measure := fun (q : plan.occurrences.Direct × RankFailures × RankQueue × Usize) =>
+      root.t.size - q.2.2.2.val)
+    (inv := fun ⟨_,found,stack,next⟩ => ∃ L, ∃ full : RankQueue,
+      RBInv P root L next.val ∧ UnreadPaths full stack next.val ∧ List.Forall₂ (WRep P rp ra) full.val L ∧
+      FoundRep found.val ((L.take next.val).filterMap (rkFound P A)) ∧
+      ∀ {M : Type} (w : SC.DiscoveryWriter M), FreshHost Usize w.host w.machine w.live w.word → w.machine.bits = Usize.numBits →
+        ∃ trace, Interleaves trace (.enqueue 0 :: rankingWrites P A (L.take next.val)) ∧
+        w.ReachedRank trace
+          (w.beginRank members roots rp ra origin) (w.resumeRank members roots rp ra found stack next))
+  · rintro ⟨⟨⟩,found,stack,next⟩ ⟨L,full,hinv,unread,hst,hfd,reached⟩
+    unfold discover_rank_loop.body
+    have hlen := unread.1.trans hst.length_eq
     by_cases hlt : next.val < stack.val.length
     · have hlt' : next < alloc.vec.Vec.len stack := (vec_len_lt stack next).mpr hlt
       simp only [hlt', ↓reduceIte]
       obtain ⟨wk, hwk⟩ : ∃ wk, stack.val[next.val]? = some wk := ⟨_, List.getElem?_eq_getElem hlt⟩
-      rw [alloc.vec.Vec.index_slice_index, vec_idx next hwk]
-      simp only [bind_ok]
-      rw [rr_copy_walked]
-      simp only [bind_ok]
-      obtain ⟨x, hx, hwx⟩ := Lemma.Ir.forall₂_getElem? hst hwk
+      obtain ⟨x, hx, hwx⟩ := Lemma.Ir.forall₂_getElem? hst ((unread.2 next.val le_rfl).symm.trans hwk)
       have hxL : x ∈ L := List.mem_of_getElem? hx
       have hxS : x.Within S := RReach.within hr hSr (rbinv_sound hinv x hxL)
       have hxok := hinv.ok x hxL
       have hroom := rbinv_room hinv hx
       have hnext1 : next.val + 1 ≤ Usize.max := by omega
-      step as ⟨next1, hnext1v⟩
-      step with rr_children hL hin hwx S hxS hSN as ⟨kids, hkids⟩
-      have hK := kidsRep_list hkids
+      obtain ⟨next1,inc,hnext1v⟩ := usize_succ next L.length
+        (by omega) (by omega)
+      let consumed := stack.set next (released wk)
+      have same : consumed.val.length = stack.val.length := by simp [consumed,alloc.vec.Vec.set_val_eq]
+      obtain ⟨stack1,kids,read,hs1,hK,moves⟩ := rr_children hMembers hin hwx S hxS hSN consumed (by omega)
+      have depth : wk.path.val.length = x.path.length := by
+        simpa using congrArg List.length hwx.2.1
+      have drop : stack1.val.drop stack.len.val = kids := by
+        rw [hs1,show stack.len.val = consumed.val.length by simp [same], List.drop_left]
       have hKS : ∀ q ∈ rkKidList P x, q.Within S := by
         intro q hq
         obtain ⟨i, hi⟩ := mem_rkKidList.mp hq
         exact (rkKid_inv hxok.1 hxok.2 hi).2.2.2.2 S hxS
-      step with rr_all_loop hL hTy hin hAll kids hK S hKS hSN true 0#usize (by simp) as ⟨all, hall⟩
+      obtain ⟨all,checkAll,hall⟩ := rr_all_loop hTy hin hAll hMembers hRoots
+        stack1 S hKS hSN true stack.len (by simp [hs1,same]) (by rw [drop]; exact hK)
       have hfl : found.val.length ≤ next.val := by
         have := congrArg List.length hfd
         simp only [List.length_map] at this
@@ -257,42 +238,71 @@ theorem rr_rank_loop (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.pro
         have := rbinv_room hinv hx
         have h2 : next.val < L.length := (List.getElem?_eq_some_iff.mp hx).1
         omega
-      step with rr_found_step hL hTy hin hAll hwx S hxS hSN found all (by simpa using hall) hcap _ hfd
-        as ⟨found1, hf1⟩
-      have hcap2 : stack.val.length + (kids.val.length - (0#usize).val) < Usize.max := by
-        have := hK.length_eq
-        have h3 := rbinv_room hinv hx
-        have h4 : ((0#usize : Usize)).val = 0 := rfl
-        rw [h4]
-        omega
-      step with rr_push_loop kids stack 0#usize (by simp) hcap2 as ⟨stack1, hs1⟩
+      obtain ⟨f,flag,hf⟩ := rr_found_step hTy hin hAll hMembers hRoots hwx S
+        hxS hSN all (by simpa using hall)
+      obtain ⟨found1,finished,insert⟩ := finish_direct stack1 found f hcap
+      have inspection : Checks (inspectRank members roots rp ra wk stack1 stack.len) f := by
+        apply checkAll.thenCall flag
+        · intro M inst state mid h
+          simp [inspectRank,plan.ranking_reasons.ranked_children,h,uncurry]
+        · intro M inst state reason mid h
+          simp [inspectRank,plan.ranking_reasons.ranked_children,h,uncurry]
+      rw [visit_rank_eq SC.directReports () () found hwk read]
+      have direct : inspectRank members roots rp ra wk stack1 stack.len SC.directReports () = ok (.Ok f,()) := inspection.1
+      rw [direct]
+      simp only [bind_ok,uncurry_apply_pair,finished]
+      simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch,inc]
+      apply Spec'.of_ok
       have hnT : next.val < root.t.size := by
         have := rbinv_room hinv hx
         have h2 : next.val < L.length := (List.getElem?_eq_some_iff.mp hx).1
         omega
-      refine ⟨⟨L ++ rkKidList P x, ?_, ?_, ?_⟩, by omega⟩
+      obtain ⟨full1,contents,after⟩ := (unread.move (i := next) (released wk)).append hs1
+      have htake : (L ++ rkKidList P x).take (next.val + 1) = L.take next.val ++ [x] := by
+        rw [List.take_append_of_le_length (by have := (List.getElem?_eq_some_iff.mp hx).1; omega),
+          List.take_add_one, hx]; rfl
+      refine ⟨⟨L ++ rkKidList P x,full1,?_,?_,?_,?_,?_⟩,?_⟩
       · rw [hnext1v]; exact rbinv_step hinv hx
-      · rw [hs1]
+      · rw [hnext1v]; exact after
+      · rw [contents]
         simpa using List.rel_append hst hK
       · rw [hnext1v]
-        have htake : (L ++ rkKidList P x).take (next.val + 1) = L.take next.val ++ [x] := by
-          rw [List.take_append_of_le_length (by have := (List.getElem?_eq_some_iff.mp hx).1; omega),
-            List.take_add_one, hx]; rfl
         have hsing : List.filterMap (rkFound P A) [x] = (rkFound P A x).toList := by
           rcases h : rkFound P A x with _ | y <;> simp [h]
         rw [htake, List.filterMap_append, hsing]
-        exact hf1
+        unfold FoundRep at *
+        rw [insert,List.map_append,hfd,hf]
+      · intro M w physical width
+        obtain ⟨count,num⟩ := ranking_prefix_counts A hinv
+        have lengths := congrArg List.length hfd
+        simp only [List.length_map] at lengths
+        rw [hnext1v,htake,visit_writes hf,← List.cons_append]
+        obtain ⟨prior,original,reach⟩ := reached w physical width
+        have moved := moves w physical width
+        rw [depth] at moved
+        obtain ⟨steps,inserted,advance⟩ := finish_checked width hcap insert hwk moved inspection
+        exact ⟨_,original.append inserted,advance_rank reach hlt' inc
+          (hlen.trans (count.symm.trans original.pending.symm))
+          (lengths.trans (num.symm.trans original.failed.symm)) advance⟩
+      · show root.t.size - next1.val < root.t.size - next.val
+        omega
     · have hnl : next.val = L.length := by
         have := hinv.le
         have : ¬ next.val < stack.val.length := fun h => hlt h
         omega
       have hlt' : ¬ next < alloc.vec.Vec.len stack := fun h => hlt ((vec_len_lt stack next).mp h)
-      simp only [hlt', ↓reduceIte, spec_ok]
-      rw [hnl] at hinv hfd
-      refine ⟨L, hinv, ?_⟩
-      rw [List.take_length] at hfd
-      exact hfd
-  · exact ⟨L0, hinv0, hst0, hf0⟩
+      simp only [hlt',ite_false]
+      apply Spec'.of_ok
+      rw [hnl,List.take_length] at hfd
+      refine ⟨found,L,rfl,hnl ▸ hinv,hfd,?_⟩
+      intro M w physical width
+      obtain ⟨trace,related,reach⟩ := reached w physical width
+      rw [hnl,List.take_length] at related
+      exact ⟨_,related,finish_rank reach hlt'⟩
+  · refine ⟨[root],stack0,?_,UnreadPaths.initial _ _,?_,rfl,?_⟩
+    · exact rbinv_init P _ hr path
+    · rw [initial]; exact .cons rep .nil
+    · exact fun w _ width => ⟨_,Interleaves.queued,start_rank width initial⟩
 
 /-- The indices of the path of a position that is reached are below the size of the tree of the root. -/
 theorem RReach.path_lt {P : Program} {root q : RPos} (hr : RItemOk P root) (h : RReach P root q)
@@ -319,54 +329,84 @@ theorem RReach.path_lt {P : Program} {root q : RPos} (hr : RItemOk P root) (h : 
       subst hj
       omega
 
+
+open Lemma.Ir.Execution
+
+def RankDelivery (P : Program) (A : Annotations) (dl : Nat) (e : Expr) (x : Ann)
+    (members roots : eval.table.KeyTable) (rp : ir.program.Program) (ra : ir.annotations.Annotations)
+    (site : Usize × Usize × plan.AnnRef) (found : RankFailures) : Prop :=
+  let item : plan.ranking.Item :=
+    ⟨site.2.1,site.2.2,⟨site.1,alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _⟩
+  ∃ b, Checks (fun inst state => plan.ranking.ranked_from inst state members roots rp ra item) b ∧
+  ((b = true ∧ found = alloc.vec.Vec.new _) ∨
+  b = false ∧
+  (¬ Ranked P A ⟨dl,[]⟩ [] e x) ∧
+    ∀ {M : Type} (w : SC.DiscoveryWriter M), FreshHost Usize w.host w.machine w.live w.word → w.machine.bits = Usize.numBits →
+    ∃ steps,
+    (∀ s : DiscoveryStorage, s.word ≤ 8 → s.entry ≤ 128 → s.failure ≤ 128 →
+      Addressable 64 (DiscoveryWrite.events s 0 0 steps)) ∧
+    w.ReachedRank steps (fun state =>
+        discover_rank (plan.reports.ReportBuffer.Blanket w.host) state members roots rp ra ⟨item,alloc.vec.Vec.new _,true⟩)
+        (fun s => ok (.Ok found,s)))
+
 /-- `rank_paths` for the expression of a spot. -/
-theorem rr_rank_paths (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
+theorem rr_rank_paths (hTy : Decide.typedAs) {rp : ir.program.Program}
     {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) {d expr : Usize} {a : plan.AnnRef}
-    {dl : Nat} {e : Expr} {x t : Ann} (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e)
-    (hA : AnnRefRep ra a x) (hHE : P.HasExpr e) (ht : Ann.Fits t e) (hts : t.size < nodeLimit) :
-    plan.ranking_reasons.rank_paths rp ra d expr a ⦃ r => ∃ fs, FoundRep r.val fs ∧
-      RankOut P A dl e x fs ∧ (∀ f ∈ fs, ∀ i ∈ f.1, i < nodeLimit) ∧ r.val.length < nodeLimit ⦄ := by
+    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp)))
+    {roots : eval.table.KeyTable} (hRoots : KeyTableRep roots (onTwo (memberAnnAt ra)))
+    {d expr : Usize} {a : plan.AnnRef}
+    {dl : Nat} {e : Expr} {x : Ann} (hd : NatRep d dl) (hE : ExprRep rp.exprs.nodes.val expr.val e)
+    (hA : AnnRefRep ra a x) (ht : Ann.Fits x e) (hts : x.size < nodeLimit) :
+    ∃ r : RankFailures, rank_paths SC.directReports () members roots rp ra (d,expr,a) = ok (.Ok r,()) ∧
+      RankDelivery P A dl e x members roots rp ra (d,expr,a) r ∧
+      ∃ fs, FoundRep r.val fs ∧ RankOut P A dl e x fs ∧
+        (∀ f ∈ fs, ∀ i ∈ f.1, i < nodeLimit) ∧ r.val.length < nodeLimit := by
   have hbig := nodeLimit_room.1
-  unfold plan.ranking_reasons.rank_paths
-  obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A expr a e x hin hHE hE hA
-  rw [hfitc]
-  simp only [bind_ok]
-  rw [rk_copy_item]
-  simp only [bind_ok]
   have hwf : Scope.WF P ⟨dl, []⟩ := fun T hT => nomatch hT
-  have hroot : RItemOk P (rkRoot dl e x t) := ⟨hwf, ht⟩
+  have hroot : RItemOk P (rkRoot dl e x x) := ⟨hwf, ht⟩
   have hrep : RkItemRep P rp ra ⟨expr, a, ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩,
-      alloc.vec.Vec.new (Usize × Usize)⟩ ⟨e, ⟨dl, []⟩, [], x, t⟩ :=
+      alloc.vec.Vec.new (Usize × Usize)⟩ ⟨e, ⟨dl, []⟩, [], x, x⟩ :=
     ⟨hE, ⟨hd, by simp [alloc.vec.Vec.new]⟩, by simp [alloc.vec.Vec.new], hA, hwf, ht, hts⟩
-  have hrf := rr_ranked_from hL hTy hin hAll hrep (by simp; omega) (by simp; omega)
-  step with hrf as ⟨b1, hb1⟩
+  have hrf := rk_ranked_from hTy hin hAll hMembers hRoots hrep (by simp; omega) (by simp; omega)
+  obtain ⟨b1,checked,hb1⟩ := hrf
+  have ranked : plan.ranking.ranked_from SC.directReports () members roots rp ra
+      ⟨expr,a,⟨d,alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _⟩ = ok (.Ok b1,()) := checked.1
   have hb1' : b1 = true ↔ Ranked P A ⟨dl, []⟩ [] e x := hb1
   by_cases hb : b1 = true
-  · simp only [hb, ↓reduceIte, spec_ok]
+  · refine ⟨alloc.vec.Vec.new _,?_,⟨b1,checked,.inl ⟨hb,rfl⟩⟩,?_⟩
+    · simp [rank_paths,ranked,hb,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     have hR := hb1'.mp hb
     refine ⟨[], by simp [FoundRep, alloc.vec.Vec.new], ⟨List.Pairwise.nil, by simp, ?_⟩, by simp, by simp [alloc.vec.Vec.new]; omega⟩
     intro ns hns
     exact absurd hR hns.1
   · have hbf : b1 = false := by simpa using hb
     subst hbf
-    simp only [Bool.false_eq_true, ↓reduceIte]
     have hnR : ¬ Ranked P A ⟨dl, []⟩ [] e x := fun h => hb (hb1'.mpr h)
     have hcap : (alloc.vec.Vec.new plan.ranking_reasons.Walked).val.length < Usize.max := by
       simp [alloc.vec.Vec.new]; omega
-    step with alloc.vec.Vec.push_spec _ _ hcap as ⟨stack, hstack⟩
-    have hnamed : fit = decide (Ann.Fits x e) := by
-      cases fit <;> simp_all
+    let origin : Walked := ⟨⟨expr,a,⟨d,alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _⟩,alloc.vec.Vec.new _,true⟩
+    obtain ⟨stack,push,hstack⟩ := spec_imp_exists (alloc.vec.Vec.push_spec _ origin hcap)
     have hwrep : WRep P rp ra ⟨⟨expr, a, ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩,
-        alloc.vec.Vec.new (Usize × Usize)⟩, alloc.vec.Vec.new Usize, fit⟩ (rkRoot dl e x t) :=
-      ⟨hrep, by simp [alloc.vec.Vec.new, rkRoot], by simp [rkRoot, hnamed]⟩
-    have hSr : (rkRoot dl e x t).Within t.size := by
+        alloc.vec.Vec.new (Usize × Usize)⟩, alloc.vec.Vec.new Usize, true⟩ (rkRoot dl e x x) :=
+      ⟨hrep, by simp [alloc.vec.Vec.new, rkRoot], by simp [rkRoot, ht]⟩
+    have hSr : (rkRoot dl e x x).Within x.size := by
       simp [RPos.Within, rkRoot]
-    have hloop := rr_rank_loop hL hTy hin hAll hroot hSr (by have := hSr.1; simp only [rkRoot] at this; omega) (alloc.vec.Vec.new plan.ranking_reasons.Found) stack 0#usize [rkRoot dl e x t]
-      (by simpa using rbinv_init P _ hroot (by simp [rkRoot]))
-      (by rw [hstack]; simp [alloc.vec.Vec.new]; exact hwrep)
-      (by simp [FoundRep, alloc.vec.Vec.new])
-    step with hloop as ⟨found, L, hinv, hfr⟩
+    obtain ⟨_,loopRun,found,L,rfl,hinv,hfr,safe⟩ := rr_rank_loop hTy hin hAll hMembers hRoots
+      hroot hSr hts rfl origin stack (by rw [hstack]; rfl) hwrep
+    refine ⟨found,?_,⟨false,checked,.inr ⟨rfl,hnR,?_⟩⟩,?_⟩
+    unfold origin at push
+    · simp only [rank_paths,ranked,bind_ok,Bool.false_eq_true,ite_false,
+        discover_rank,SC.directReports,plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.rank_position,
+        push,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      exact loopRun
+    · intro M w physical width
+      obtain ⟨trace,related,run⟩ := safe w physical width
+      refine ⟨trace,?_,?_⟩
+      · intro s word entry failure
+        apply related.layout
+        simpa using ranking_layout64 A hinv hts hin.2.2.2.2.1.2.2.1 hroot hSr s word entry failure
+      exact run
     refine ⟨_, hfr, rankOut_of_queue hroot hnR hinv, ?_, ?_⟩
     swap
     · have h1 := congrArg List.length hfr

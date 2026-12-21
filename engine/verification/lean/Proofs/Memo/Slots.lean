@@ -38,48 +38,25 @@ theorem grow_slots_spec (m : eval.outcome.Memo) (hx : MemoIndexAgrees m)
       m1.slots.val.length = grownSlots m.slots.val.length ⦄ := by
   have hn := hx.1
   unfold eval.outcome.Memo.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len m.slots ≤ half then alloc.vec.Vec.len m.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧ size.val = grownSlots m.slots.val.length := by
-    have hlen : (alloc.vec.Vec.len m.slots).val = m.slots.val.length := alloc.vec.Vec.len_val _
-    have hhv' : half.val = Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-    split
-    · rename_i hle
-      have hle' : m.slots.val.length ≤ Usize.max / 2 := by
-        have : (alloc.vec.Vec.len m.slots).val ≤ half.val := hle
-        omega
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec (x := alloc.vec.Vec.len m.slots)
-        (y := 2#usize) (by scalar_tac))
-      refine ⟨z, hz, ?_⟩
-      rw [grownSlots_of_le hle']
-      simp at hv
-      omega
-    · rename_i hle
-      have hle' : ¬ m.slots.val.length ≤ Usize.max / 2 := by
-        intro h
-        apply hle
-        show (alloc.vec.Vec.len m.slots).val ≤ half.val
-        omega
-      refine ⟨_, rfl, ?_⟩
-      unfold grownSlots
-      simp [hle', core.num.Usize.MAX]
+  dsimp only
+  obtain ⟨size,hsize,hsv⟩ := spec_imp_exists (Lemma.Bytes.grown_count_spec m.slots.len)
   rw [hsize, bind_ok]
+  rw [alloc.vec.Vec.len_val, alloc.vec.Vec.length] at hsv
   have hgr : m.entries.val.length + 1 < size.val := by
     rw [hsv]
-    unfold grownSlots
+    unfold Lemma.Bytes.grownSlots
     split <;> omega
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
     (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
   rw [hsl, bind_ok]
+  unfold eval.outcome.Memo.reindex
   have hs0 : SlotsOf m.entries.val sl.val (0#usize : Usize).val := by
     rw [hslv]; exact slotsOf_replicate _ _
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec m.entries sl 0#usize (by simp)
+  obtain ⟨⟨_,s⟩, hs, rfl, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec m.entries m.slots sl 0#usize (by simp)
     (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
+  simp only [hs, bind_ok, uncurry, spec_ok]
   have hsl2 : s.val.length = size.val := by rw [hsl', hslv]; simp
-  exact ⟨rfl, by rw [hsl2]; exact hgr, (memoIndexAgrees_iff _).mpr ⟨by dsimp only; omega, hsf⟩,
+  exact ⟨trivial, by rw [hsl2]; exact hgr, (memoIndexAgrees_iff _).mpr ⟨by dsimp only; omega, hsf⟩,
     by rw [hsl2, hsv]⟩
 
 /-- `Memo::push` adds the entry of a place that no entry has, after the entries, keeps the index
@@ -128,6 +105,7 @@ theorem push_slots_spec (m : eval.outcome.Memo) (entry : eval.outcome.Entry)
       have := hx.1
       exact ⟨m, rfl, rfl, by omega, hx, Or.inl ⟨by omega, rfl⟩⟩
   rw [hm1, bind_ok]
+  unfold eval.outcome.Memo.insert_new
   obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec m1.entries entry
     (by rw [hm1e]; omega))
   rw [hv, bind_ok]

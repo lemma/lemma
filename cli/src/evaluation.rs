@@ -301,7 +301,7 @@ impl<'a> Evaluation<'a> {
         for &name in &self.rules {
             let outcome = &self.answer[name];
             let violations = outcome.violations();
-            let missing = outcome.missing_data();
+            let missing = outcome.needed().paths();
             let mut row = self.result_json(name, outcome, &mut rows);
             row["violations"] = json!(violations);
             row["missing_data"] = json!(missing);

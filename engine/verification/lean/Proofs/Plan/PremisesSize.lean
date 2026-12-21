@@ -63,13 +63,13 @@ theorem PremLiteralPositive_spec {rp : ir.program.Program} (e : Usize) (x : Expr
     simp at hr
 
 
-theorem PremReadsLoop_spec (rp : ir.program.Program) (occ : alloc.vec.Vec plan.occurrences.Occurrence)
+theorem PremReadsLoop_spec (rp : ir.program.Program) (occ : Slice plan.occurrences.Occurrence)
     (hocc : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
       ∃ n, rp.exprs.nodes.val[o.expr.val]? = some n) :
-    plan.premises.reads_no_given_loop rp.exprs rp.definitions rp.measures rp.root occ true 0#usize ⦃ r =>
+    plan.premises.no_given_loop rp occ true 0#usize ⦃ r =>
       r = true ↔ ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
         ¬ PremGivenAt rp o.expr.val ⦄ := by
-  unfold plan.premises.reads_no_given_loop plan.premises.reads_no_given_loop.body
+  unfold plan.premises.no_given_loop plan.premises.no_given_loop.body
   apply loop.spec_decr_nat
     (measure := fun (q : Bool × Usize) => occ.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ occ.val.length ∧ (q.1 = true ↔ ∀ (k : Nat)
@@ -79,7 +79,7 @@ theorem PremReadsLoop_spec (rp : ir.program.Program) (occ : alloc.vec.Vec plan.o
     simp only at hi h ⊢
     by_cases hok : ok1 = true
     · simp only [hok, ↓reduceIte]
-      by_cases hlt : i < alloc.vec.Vec.len occ
+      by_cases hlt : i < Slice.len occ
       · have hs : i.val < occ.val.length := hlt
         simp only [hlt, ↓reduceIte]
         step as ⟨o, ho⟩

@@ -1,5 +1,6 @@
 module
 public import Proofs.Heap.Copy
+public import Proofs.Heap.SourceSpan
 public import Proofs.Math.RationalsForms
 
 /-! Placing a draft: `put` adds two slices to an array as one range, at the end of its last chunk
@@ -272,6 +273,17 @@ end Fields
 theorem empty_slice_val {α : Type} : (Array.to_slice (Std.Array.empty α)).val = [] := rfl
 
 theorem lift_ok {α : Type} (x : α) : Std.lift x = ok x := rfl
+
+/-- Reusing an existing range has the same extension and content
+guarantees as adding the sources at the end of the array. -/
+theorem put_sources_spec (chunks : alloc.vec.Vec (alloc.vec.Vec Usize))
+    (ss : Slice Usize) (room : chunks.val.length < Usize.max) :
+    eval.heap.put_sources chunks ss ⦃ r => PutOk chunks.val ss.val [] r ⦄ := by
+  rcases put_sources_cases chunks ss with ⟨_,span,shared,inside,order,len⟩ | ⟨_,copied⟩
+  · rw [shared,spec_ok]
+    exact ⟨chunksExtend_refl _,Nat.le_succ _,inside,by simpa using order,by simpa using len⟩
+  · rw [copied]
+    exact put_spec _ _ _ _ (by simp) room
 
 /-! ## Placing a draft -/
 
@@ -553,14 +565,13 @@ theorem place_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hfit : DraftFi
     · rw [hof', empty_slice_val, List.append_nil]
   | Violation ss =>
     dsimp only
-    rw [lift_ok, bind_ok]
-    refine spec_bind (put_spec _ heap.ids ss _ (by simp) hids) ?_
+    refine spec_bind (put_sources_spec heap.ids ss hids) ?_
     rintro ⟨s, v⟩ ⟨hext, hl, hin, hof, -⟩
     dsimp only at hext hl hin hof
     show (ok _ : Result _) ⦃ _ ⦄
     rw [spec_ok]
     refine ⟨storeOk_ids hext hl, (view_eq_ok_iff _ _ _).mpr ⟨hin, ?_⟩⟩
-    rw [hof, empty_slice_val, List.append_nil]
+    rw [hof, List.append_nil]
   | Instance d p args =>
     dsimp only
     rw [lift_ok, bind_ok]

@@ -28,21 +28,21 @@ theorem reasonsTyping_of_pieces (hPr : ProgramPiece) (hMe : MeasurePiece) (hDe :
     | program =>
       obtain ⟨out', new, hf, hnew, hare, -⟩ := hPr dd P A hrep hP hA dataRoom out hroom
       obtain ⟨h1, h2, h3⟩ := tyAre_final P A .program _ hsx new _ hare (fun c => Iff.rfl)
-      exact ⟨out', by simpa [plan.typing_reasons.reasons] using hf, new, hnew, h1, h2, h3⟩
+      exact ⟨out', by simpa [plan.typing_reasons.reasons] using SC.delivered_ok.mp hf, new, hnew, h1, h2, h3⟩
     | _ => exact absurd hsx (by simp [SpotRep])
   | Measure i =>
     cases x with
     | measure n =>
       obtain ⟨out', new, hf, hnew, hare, -⟩ := hMe dd P A hrep hP hA i n hsx out hroom
       obtain ⟨h1, h2, h3⟩ := tyAre_final P A (.measure n) _ hsx new _ hare (fun c => Iff.rfl)
-      exact ⟨out', by simpa [plan.typing_reasons.reasons] using hf, new, hnew, h1, h2, h3⟩
+      exact ⟨out', by simpa [plan.typing_reasons.reasons] using SC.delivered_ok.mp hf, new, hnew, h1, h2, h3⟩
     | _ => exact absurd hsx (by simp [SpotRep])
   | Definition d =>
     cases x with
     | definition n =>
-      obtain ⟨out', new, hf, hnew, hare, -⟩ := hDe dd P A hrep hP hA d n hsx out hroom
+      obtain ⟨out', new, hf, hnew, hare, -⟩ := hDe dd P A hrep hP hA sh.members hshared.indexes.members d n hsx out hroom
       obtain ⟨h1, h2, h3⟩ := tyAre_final P A (.definition n) _ hsx new _ hare (fun c => Iff.rfl)
-      exact ⟨out', by simpa [plan.typing_reasons.reasons] using hf, new, hnew, h1, h2, h3⟩
+      exact ⟨out', by simpa [plan.typing_reasons.reasons] using SC.delivered_ok.mp hf, new, hnew, h1, h2, h3⟩
     | _ => exact absurd hsx (by simp [SpotRep])
   | Member d l =>
     cases x with
@@ -50,15 +50,15 @@ theorem reasonsTyping_of_pieces (hPr : ProgramPiece) (hMe : MeasurePiece) (hDe :
       obtain ⟨out', new, hf, hnew, hare, -⟩ :=
         hMb hNT dd P A hrep hP hA dataRoom sh hshared d l n k hsx.1 hsx.2 out hroom
       obtain ⟨h1, h2, h3⟩ := tyAre_final P A (.member n k) _ hsx new _ hare (fun c => Iff.rfl)
-      exact ⟨out', by simpa [plan.typing_reasons.reasons] using hf, new, hnew, h1, h2, h3⟩
+      exact ⟨out', by simpa [plan.typing_reasons.reasons] using SC.delivered_ok.mp hf, new, hnew, h1, h2, h3⟩
     | _ => exact absurd hsx (by simp [SpotRep])
   | Size d m u =>
     cases x with
     | size a b c =>
       obtain ⟨out', new, hf, hnew, hare, -⟩ :=
-        hSz hNT dd P A hrep hP hA dataRoom d m u a b c hsx.1 hsx.2.1 hsx.2.2 out hroom
+        hSz hNT dd P A hrep hP hA dataRoom sh hshared d m u a b c hsx.1 hsx.2.1 hsx.2.2 out hroom
       obtain ⟨h1, h2, h3⟩ := tyAre_final P A (.size a b c) _ hsx new _ hare (fun c => Iff.rfl)
-      exact ⟨out', by simpa [plan.typing_reasons.reasons] using hf, new, hnew, h1, h2, h3⟩
+      exact ⟨out', by simpa [plan.typing_reasons.reasons] using SC.delivered_ok.mp hf, new, hnew, h1, h2, h3⟩
     | _ => exact absurd hsx (by simp [SpotRep])
 
 end Lemma.Link

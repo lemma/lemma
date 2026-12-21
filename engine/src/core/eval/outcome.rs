@@ -1,6 +1,7 @@
 //! Places, outcomes, entries and the memo of an evaluation.
 
 use crate::eval::heap::{empty_slot, mix};
+use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 
 /// A place: an expression of the program in a frame of the heap.
 #[derive(Clone, Copy)]
@@ -54,6 +55,17 @@ impl Memo {
         }
     }
 
+    pub(crate) fn try_with_capacity<M: Storage>(count: usize, host: &mut M) -> Result<Self, Stop> {
+        let mut entries = Vec::new();
+        reserve(host, &mut entries, count)?;
+        let mut slots = Vec::new();
+        reserve(host, &mut slots, 16)?;
+        Ok(Self {
+            entries,
+            slots: clear_slots(slots, 16),
+        })
+    }
+
     /// The index of the entry of a place.
     #[inline]
     pub fn index_of(&self, place: Place) -> Option<usize> {
@@ -73,13 +85,10 @@ impl Memo {
 
     /// The index with twice the slots (or all that a `usize` counts), every entry in it again.
     fn grow(&mut self) {
-        let n = self.slots.len();
-        let size = if n <= usize::MAX / 2 {
-            n * 2
-        } else {
-            usize::MAX
-        };
-        let mut slots = vec![0; size];
+        self.reindex(vec![0; grown_count(self.slots.len())]);
+    }
+
+    fn reindex(&mut self, mut slots: Vec<usize>) {
         let mut i = 0;
         while i < self.entries.len() {
             let k = empty_slot(&slots, hash_place(self.entries[i].place));
@@ -97,6 +106,28 @@ impl Memo {
         if self.entries.len() + 1 > self.slots.len() / 2 {
             self.grow();
         }
+        self.insert_new(entry);
+    }
+
+    /// Publish an entry only after both buffers have room. A refused
+    /// replacement leaves all previously published positions intact.
+    pub(super) fn try_push<M: Storage>(&mut self, entry: Entry, host: &mut M) -> Result<(), Stop> {
+        if self.index_of(entry.place).is_some() {
+            panic!("BUG: a place has at most one entry");
+        }
+        let index = self.entries.len();
+        reserve_index(host, &mut self.entries, index)?;
+        if index + 1 > self.slots.len() / 2 {
+            let count = grown_count(self.slots.len());
+            let mut slots = Vec::new();
+            reserve(host, &mut slots, count)?;
+            self.reindex(clear_slots(slots, count));
+        }
+        self.insert_new(entry);
+        Ok(())
+    }
+
+    fn insert_new(&mut self, entry: Entry) {
         self.entries.push(entry);
         let k = empty_slot(&self.slots, hash_place(entry.place));
         self.slots[k] = self.entries.len();
@@ -153,6 +184,45 @@ pub enum Stepped {
 #[cfg(test)]
 mod tests {
     use super::{Entry, Memo, Outcome, Place};
+
+    #[test]
+    fn memo_refusal_preserves_published_entries_and_retry_uses_the_retained_capacity() {
+        use crate::eval::storage::{Reservations, Stop};
+
+        let entry = |expr| Entry {
+            place: Place { frame: 2, expr },
+            outcome: Outcome::Val(expr),
+        };
+        for grants in [0, 1] {
+            let mut memo = Memo::new();
+            for i in 0..8 {
+                memo.push(entry(i));
+            }
+            memo.entries = memo.entries.into_boxed_slice().into_vec();
+            let mut host = Reservations {
+                sizes: Vec::new(),
+                grants,
+            };
+            assert!(matches!(
+                memo.try_push(entry(8), &mut host),
+                Err(Stop::Refused)
+            ));
+            assert_eq!(host.sizes, [9, 32][..=grants]);
+            assert_eq!(memo.entries.len(), 8);
+            assert_eq!(memo.slots.len(), 16);
+            assert_eq!(memo.index_of(entry(8).place), None);
+            for i in 0..8 {
+                assert_eq!(memo.index_of(entry(i).place), Some(i));
+            }
+            host.grants = 3;
+            assert!(memo.try_push(entry(8), &mut host).is_ok());
+            assert_eq!(host.sizes, [9, if grants == 0 { 9 } else { 32 }, 32]);
+            assert_eq!(memo.slots.len(), 32);
+            for i in 0..9 {
+                assert_eq!(memo.index_of(entry(i).place), Some(i));
+            }
+        }
+    }
 
     #[test]
     fn pop_gives_back_the_memo_before_the_last_push() {

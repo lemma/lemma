@@ -33,6 +33,8 @@ use crate::eval::table::KeyTable;
 use crate::ir::program::Node;
 use crate::ir::syntax::{Elem, Meas, RangeOf, Ty};
 use crate::plan::measures::{dim_wide, wide_of, Wide, WideDim};
+use crate::plan::premises::TableBuffer;
+use crate::plan::scope::{reset, successor_rows};
 
 /// A part of a key that an edge of a key graph spells: a label, an application, a position in
 /// `[lo, hi]` (both at least 1), or every position of at least 1 (Lean `SegPat`).
@@ -506,6 +508,13 @@ pub(crate) fn site_edges(ctx: Ctx) -> Vec<Vec<(Seg, usize)>> {
         out.push(Vec::new());
         d += 1;
     }
+    fill_site_edges(ctx, out)
+}
+
+type SiteRows = Vec<Vec<(Seg, usize)>>;
+
+fn fill_site_edges(ctx: Ctx, mut out: SiteRows) -> SiteRows {
+    let n = ctx.program.definitions.len();
     let entries = &ctx.tables.application_of.entries;
     let mut i = 0;
     while i < entries.len() {
@@ -529,6 +538,49 @@ pub(crate) fn site_edges(ctx: Ctx) -> Vec<Vec<(Seg, usize)>> {
         d += 1;
     }
     out
+}
+
+/// Count the same named applications and first row declarations that
+/// fill_site_edges writes. Counts are by source, including repeated targets.
+fn site_counts(ctx: Ctx, mut counts: Vec<usize>) -> Vec<usize> {
+    let n = ctx.program.definitions.len();
+    let entries = &ctx.tables.application_of.entries;
+    let mut i = 0;
+    while i < entries.len() {
+        let (d, name) = (entries[i].key.0, entries[i].key.1);
+        if d < n && ctx.applied_definition(d, name).is_some() {
+            counts[d] += 1;
+        }
+        i += 1;
+    }
+    let mut d = 0;
+    while d < n {
+        let mut i = 0;
+        while i < ctx.program.definitions[d].members.len() {
+            if row_edge(ctx, d, i).is_some() {
+                counts[d] += 1;
+            }
+            i += 1;
+        }
+        d += 1;
+    }
+    counts
+}
+
+pub(crate) fn try_sites<M: storage::Storage>(
+    ctx: Ctx,
+    host: &mut M,
+) -> Result<(SiteRows, Vec<bool>), Stop> {
+    let n = ctx.program.definitions.len();
+    let slots = host.fresh(n)?;
+    let mut queue = site_counts(ctx, storage::clear_slots(slots, n));
+    let headers = host.fresh(n)?;
+    let rows = successor_rows(&queue, headers, host)?;
+    let edges = fill_site_edges(ctx, rows);
+    reset(&mut queue, 0);
+    let marks = host.fresh(n)?;
+    let sites = mark_sites(ctx, &edges, queue, marks);
+    Ok((edges, sites))
 }
 
 /// The part below a site of `d` that its member at the index `i` makes: its label, to the
@@ -741,24 +793,39 @@ pub(crate) fn amount_dimension(ty: &Ty) -> Option<&Vec<(usize, i64)>> {
 /// The definitions that are the site of some key (Lean `Site`): from the root, along the site
 /// edges.
 pub(crate) fn site_definitions(ctx: Ctx, edges: &[Vec<(Seg, usize)>]) -> Vec<bool> {
+    mark_sites(ctx, edges, Vec::new(), Vec::new())
+}
+
+/// Mark on insertion so the queue holds each definition at most once.
+fn mark_sites(
+    ctx: Ctx,
+    edges: &[Vec<(Seg, usize)>],
+    mut queue: Vec<usize>,
+    mut marks: Vec<bool>,
+) -> Vec<bool> {
     let n = ctx.program.definitions.len();
-    let mut is_site = vec![false; n];
-    let mut stack = Vec::new();
-    stack.push(ctx.program.root);
-    while !stack.is_empty() {
-        let k = stack.len();
-        let d = stack[k - 1];
-        stack.resize(k - 1, 0);
-        if d < n && !is_site[d] {
-            is_site[d] = true;
-            let mut i = 0;
-            while i < edges[d].len() {
-                stack.push(edges[d][i].1);
-                i += 1;
-            }
-        }
+    while marks.len() < n {
+        marks.push(false);
     }
-    is_site
+    if ctx.program.root < n {
+        marks[ctx.program.root] = true;
+        queue.push(ctx.program.root);
+    }
+    let mut next = 0;
+    while next < queue.len() {
+        let d = queue[next];
+        let mut i = 0;
+        while i < edges[d].len() {
+            let target = edges[d][i].1;
+            if target < n && !marks[target] {
+                marks[target] = true;
+                queue.push(target);
+            }
+            i += 1;
+        }
+        next += 1;
+    }
+    marks
 }
 
 /// The units that an amount of the shape of the member `l` of `d`, of the dimension `dim`, may

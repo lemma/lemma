@@ -1,7 +1,7 @@
 module
 public import Proofs.Machine.History
 public import Proofs.Plan.AcyclicBuild
-public import Proofs.Plan.ScopeBase
+public import Proofs.Plan.Queue
 
 /-! `reached` of `engine/src/core/plan/scope.rs`: the search from one definition. The stack holds a
 definition once, as it is marked when it is pushed; what is marked is what the search reached. -/
@@ -13,24 +13,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 namespace Lemma.Link
 
 open Lemma.Ir Lemma.Proofs
-
-/-- The marks and the stack: as long as `n`, the stack holds definitions below `n` once, and the
-marks are those of the stack. -/
-def AcInv (n : Nat) (seen : alloc.vec.Vec Bool) (stack : alloc.vec.Vec Usize) : Prop :=
-  seen.val.length = n ∧ (∀ y ∈ stack.val, y.val < n) ∧ (stack.val.map (·.val)).Nodup ∧
-    ∀ y, y < n → (seen.val[y]? = some true ↔ y ∈ stack.val.map (·.val))
-
-theorem ac_stack_len {n : Nat} {seen : alloc.vec.Vec Bool} {stack : alloc.vec.Vec Usize}
-    (h : AcInv n seen stack) : stack.val.length ≤ n := by
-  obtain ⟨-, hlt, hnd, -⟩ := h
-  have hsub : (stack.val.map (·.val)).toFinset ⊆ Finset.range n := by
-    intro y hy
-    simp only [List.mem_toFinset, List.mem_map] at hy
-    obtain ⟨z, hz, rfl⟩ := hy
-    exact Finset.mem_range.mpr (hlt z hz)
-  have := Finset.card_le_card hsub
-  rw [List.toFinset_card_of_nodup hnd] at this
-  simpa using this
 
 theorem ac_visit_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (alloc.vec.Vec Usize))
     (hs : successors.val.length = n)
@@ -99,46 +81,16 @@ theorem ac_visit_loop {n : Nat} {S : Nat → List Nat} (successors : Slice (allo
           · exact Or.inr (hmono z h)
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
-        have hyout : y.val ∉ stk.val.map (·.val) := fun h => by
-          have := (hmark y.val hyn).mpr h
-          rw [hb] at this; cases this
         rw [alloc.vec.Vec.index_mut_slice_index, vec_idx_mut y hb]
         simp only [bind_ok]
-        have hlenstk : stk.val.length < Usize.max := by
-          have hnd' : (y.val :: stk.val.map (·.val)).Nodup := List.nodup_cons.mpr ⟨hyout, hnd⟩
-          have hsub : (y.val :: stk.val.map (·.val)).toFinset ⊆ Finset.range n := by
-            intro z hz
-            simp only [List.mem_toFinset, List.mem_cons, List.mem_map] at hz
-            rcases hz with rfl | ⟨w, hw, rfl⟩
-            · exact Finset.mem_range.mpr hyn
-            · exact Finset.mem_range.mpr (hlt w hw)
-          have := Finset.card_le_card hsub
-          rw [List.toFinset_card_of_nodup hnd'] at this
-          have h4 := successors.property
-          simp at this
-          omega
+        have inv : AcInv n sn stk := ⟨hlen,hlt,hnd,hmark⟩
+        have hlenstk : stk.val.length < Usize.max :=
+          lt_of_lt_of_le (inv.room hyn hb) (hs ▸ successors.property)
         step as ⟨stk1, hstk1⟩
         step as ⟨k1, hk1⟩
         have hmapstk : stk1.val.map (·.val) = stk.val.map (·.val) ++ [y.val] := by simp [hstk1]
         simp only [hk1]
-        refine ⟨by omega, ⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, by omega⟩
-        · simp [hlen]
-        · intro z hz
-          rw [hstk1] at hz
-          rcases List.mem_append.mp hz with hz | hz
-          · exact hlt z hz
-          · simp at hz; subst hz; exact hyn
-        · rw [hmapstk]
-          exact List.nodup_append.mpr ⟨hnd, List.nodup_singleton _, by simpa using hyout⟩
-        · intro z hz
-          rw [hmapstk]
-          simp only [alloc.vec.Vec.set_val_eq]
-          by_cases hzy : z = y.val
-          · subst hzy
-            rw [List.getElem?_set_self (by omega)]
-            simp
-          · rw [List.getElem?_set_ne (by omega), hmark z hz]
-            simp [hzy]
+        refine ⟨by omega, inv.enqueue hyn hb hstk1, ?_, ?_, ?_, by omega⟩
         · intro z hz
           rw [htake] at hz
           rw [hmapstk]

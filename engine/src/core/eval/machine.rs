@@ -6,7 +6,7 @@
 //! (`run_total`) keeps them beside the memo while it runs.
 
 use crate::eval::cells::{frame_extend, list_len, make_frame, member_place};
-use crate::eval::context::{parts_outside_bodies, Ctx};
+use crate::eval::context::{outside_len, Ctx};
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
 use crate::eval::paths::NamedPaths;
@@ -15,7 +15,7 @@ use crate::eval::stacks::{IdStack, Pending, PlaceStack, WorkStack};
 use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
 use crate::ir::program::Node;
-use crate::plan::occurrences::body_op;
+use crate::plan::occurrences::{body_op, part};
 
 /// What the machine holds besides the heap, the memo and the stack.
 pub(crate) struct Trail {
@@ -159,7 +159,7 @@ fn run_on_stack<S: WorkStack>(
             .step(ctx, heap, memo, p, top.cursor, trail.keep)?
         {
             Stepped::Done(reads, outcome) => {
-                memo.push(Entry { place: p, outcome });
+                stack.record(memo, Entry { place: p, outcome })?;
                 if trail.keep {
                     trail.reads.push(reads);
                 }
@@ -627,12 +627,13 @@ fn rule_places(ctx: Ctx, memo: &Memo, trail: &Trail, p: Place) -> PlaceSet {
         places.add(reads[k]);
         k += 1;
     }
-    let parts = parts_outside_bodies(&ctx.program.exprs.nodes[p.expr]);
+    let node = &ctx.program.exprs.nodes[p.expr];
+    let count = outside_len(node);
     let mut k = 0;
-    while k < parts.len() {
+    while k < count {
         places.add(Place {
             frame: p.frame,
-            expr: parts[k],
+            expr: part(node, k),
         });
         k += 1;
     }

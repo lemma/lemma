@@ -83,7 +83,7 @@ and that has room. -/
 theorem intern_light_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : IndexAgrees heap)
     (hf : ChunksFew heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hfit : DraftFits d) :
     eval.heap.Heap.intern heap d ⦃ r => InternLight heap d r ⦄ := by
-  unfold eval.heap.Heap.intern
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
   refine spec_bind (find_spec heap d hx) ?_
   intro o ho
   cases o with

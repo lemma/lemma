@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypingMachineFrame
+public import Proofs.Plan.CombineCopies
 public import Proofs.CommonRust
 
 /-! One step of the machine (`Typer::step`): the next part to type for a frame, or the type of
@@ -43,15 +44,16 @@ theorem tm_scopeWF {rp : ir.program.Program} {P : Program} {D : Nat} {self : pla
 
 /-- The result of `combine` for the kids of a frame whose parts are all typed. -/
 theorem tm_combine (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) {D : Nat}
+    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) {D : Nat}
     (self : plan.typing.Typer) (f : plan.typing.Frame) {e : Expr} {bs ks : List Ty}
     (hT : TyperOk rp P D self) (hf : TMFrame rp P D self.scopes.val f e bs)
     (hk : List.Forall₂ TyRep f.kids.val ks) (hkt : Typing.KidTys P ⟨D, bs⟩ e ks)
     (hlen : ks.length = e.parts.length) :
-    ∃ o, plan.typing.forms.Typer.combine self rp f.expr f.scope (alloc.vec.Vec.deref f.kids) =
-        ok o ∧ TMRes P ⟨D, bs⟩ e o := by
+    ∃ o, directCombine self index rp f.expr f.scope (alloc.vec.Vec.deref f.kids) () =
+        ok (.Ok o,()) ∧ TMRes P ⟨D, bs⟩ e o := by
   obtain ⟨o, ho, hm⟩ := Nd.combine rp ra P A self f.expr f.scope e (alloc.vec.Vec.deref f.kids) ks D
-    bs hI hf.rep hT.1 hf.scope (by rw [Lemma.Proofs.deref_val]; exact hk) hlen
+    bs hI index hxidx hf.rep hT.1 hf.scope (by rw [Lemma.Proofs.deref_val]; exact hk) hlen
   refine ⟨o, ho, ?_⟩
   have hwf := tm_scopeWF hT hf.scope
   have hc := Typing.combCorrect_proof P ⟨D, bs⟩ e ks hwf hkt
@@ -80,20 +82,40 @@ theorem walk_step_of {P : Program} {D : Nat} {e0 : Expr} {bs0 : List Ty} {e e' :
   obtain ⟨p, hp⟩ := hr
   exact ⟨p ++ [j], by rw [walk_snoc, hp]; exact hs⟩
 
+theorem TMRes.cached_room {P : Program} {Γ : Scope} {e : Expr} {v : Option ir.syntax.Ty}
+    (result : TMRes P Γ e v) (small : P.Counted) (valid : Γ.WF P) : PlanRoom.CachedRoom v := by
+  intro s
+  apply s.cached
+  rintro t rfl
+  obtain ⟨T,rep,least⟩ := result
+  exact ⟨P,small,Γ.definition,T,rep,Typing.Typed.wf least.1 valid⟩
+
+theorem frame_operands {r : alloc.vec.Vec ir.syntax.Ty} {ks : List Ty}
+    (rel : List.Forall₂ TyRep r.val ks) : PlanRoom.CombineRoom.operands r.deref := by
+  intro t mem
+  rw [deref_val] at mem
+  obtain ⟨_,_,rep⟩ := QuerySearch.forall₂_mem_left rel mem
+  exact PlanRoom.CombineRoom.ty_rep rep
+
+open PlanRoom in
 theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
-    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A) {D : Nat} {e0 : Expr}
+    {P : Program} {A : Annotations} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) {D : Nat} {e0 : Expr}
     {bs0 : List Ty} (self : plan.typing.Typer) (f : plan.typing.Frame) {e : Expr} {bs : List Ty}
     (hT : TyperOk rp P D self) (hf : TMFrame rp P D self.scopes.val f e bs)
     (hcnt : TMScCnt P D e0 bs0 self.scopes.val) (hreach : ∃ p, walk P D e0 bs0 p = some (e, bs))
-    (hroom : self.scopes.val.length < Usize.max) :
-    Spec' (plan.typing.Typer.step self rp f)
-      (fun r => TMStepPost rp P D e0 bs0 self r.2 f e bs r.1) := by
+    (hroom : self.scopes.val.length < Usize.max) (cap : self.scopes.val.length ≤ 2 * nodeLimit)
+    (arity : e.parts.length ≤ nodeLimit) :
+    StepSpec (decideStep self index rp f)
+      (fun step out => TMStepPost rp P D e0 bs0 self out f e bs step) := by
   have hwf := tm_scopeWF hT hf.scope
+  have small : P.Counted := hI.2.2.2.2.1.2.2.1
+  have table := CombineRoom.program_rep hI.1 small
   have hwfE : WfExprs rp.exprs.nodes.val := hI.2.1.1
-  unfold plan.typing.Typer.step
+  unfold decideStep plan.typing.Typer.try_step
   by_cases hfail : f.failed = true
   · simp only [hfail, ↓reduceIte]
-    exact Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, hf.failed hfail⟩
+    exact step_ready ⟨TMGrow.refl _, rfl, hT, hcnt, hf.failed hfail⟩
   · have hnf : f.failed = false := by simpa using hfail
     simp only [hfail, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨n, hn⟩ := hf.node
@@ -139,7 +161,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
         rw [List.getElem?_eq_getElem hil] at item
         obtain ⟨id, rfl, eq⟩ := Option.map_eq_some_iff.mp item
         simp only [plan.occurrences.part, call, Std.bind_ok]
-        refine Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
+        refine step_ready ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
         refine ⟨e.parts[ks.length], bs, ?_, hf.scope, ⟨hnf, ks, hk, ?_⟩, ?_, ?_⟩
         · rw [eq]
           exact forall₂_getElem rel hil hlt
@@ -164,10 +186,9 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           refine Typing.KidTys.parts hb ?_
           rw [List.take_of_length_le (by omega)] at hpre'
           exact hpre'.2
-        obtain ⟨o1, ho1, hres⟩ := tm_combine Nd hI self f hT hf hk hkt hlen
-        rw [ho1]
-        simp only [Std.bind_ok]
-        exact Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, hres⟩
+        obtain ⟨o1, ho1, hres⟩ := tm_combine Nd hI hxidx self f hT hf hk hkt hlen
+        exact step_combined hI.1 hI.2.2.2.2.1 table (frame_operands (r := f.kids) hk)
+          (fun _ read => node_room hf.rep read arity) (hres.cached_room small hwf) ho1 ⟨TMGrow.refl _, rfl, hT, hcnt, hres⟩
     | some p =>
       obtain ⟨a, b⟩ := p
       obtain ⟨x, y, hb⟩ : ∃ x y, e.bodyOp? = some (x, y) := by
@@ -178,20 +199,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
       obtain ⟨hnp, hxa, hyb⟩ := hmatch
       have ha_lt : a.val < f.expr.val := hparts_lt _ (by rw [hnp]; simp)
       have hb_lt : b.val < f.expr.val := hparts_lt _ (by rw [hnp]; simp)
-      show Spec' (if f.kids.len = 0#usize then ok (plan.typing.Step.Eval a f.scope, self) else
-        if f.kids.len = 1#usize then (do
-          let t ← alloc.vec.Vec.index
-            (core.slice.index.SliceIndexUsizeSlice ir.syntax.Ty) f.kids 0#usize
-          let o1 ← plan.typing.Typer.list_base self rp t
-          match o1 with
-          | none => ok (plan.typing.Step.Done none, self)
-          | some el0 => do
-            let (inner, self1) ← plan.typing.Typer.push self f.scope (ir.syntax.Ty.Elem el0)
-            ok (plan.typing.Step.Eval b inner, self1))
-        else (do
-          let o1 ← plan.typing.forms.Typer.combine self rp f.expr f.scope
-            (alloc.vec.Vec.deref f.kids)
-          ok (plan.typing.Step.Done o1, self))) _
+      dsimp only
       have hpre' : ks = [] ∨ (∃ kl, ks = [kl] ∧ Typed.Least P ⟨D, bs⟩ x kl) ∨
           (∃ kl kb E0, ks = [kl, kb] ∧ Typed.Least P ⟨D, bs⟩ x kl ∧
             Typing.listBase P D kl = some E0 ∧ Typed.Least P (Scope.push ⟨D, bs⟩ (.elem E0)) y kb) := by
@@ -203,7 +211,7 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           apply UScalar.eq_of_val_eq
           simp [hstage]
         simp only [h0, ↓reduceIte]
-        refine Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, x, bs, hxa, hf.scope, ⟨hnf, [], hk, ?_⟩, ha_lt, ?_⟩
+        refine step_ready ⟨TMGrow.refl _, rfl, hT, hcnt, x, bs, hxa, hf.scope, ⟨hnf, [], hk, ?_⟩, ha_lt, ?_⟩
         · unfold TMReq
           rw [hb]
           exact Or.inl ⟨rfl, rfl, rfl⟩
@@ -224,15 +232,28 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
         have ht : f.kids.val[(0#usize).val] = t0 := by simp [hkv]
         rw [ht]
         obtain ⟨o1, ho1, hmo⟩ := Nd.listBase rp ra P A self t0 kl D hI hT.1 ht0
-        rw [ho1]
-        simp only [Std.bind_ok]
+        have hklwf : Ty.WF P D kl := Typing.Typed.wf hLx.1 hwf
+        have counted : P.Counted := hI.2.2.2.2.1.2.2.1
         cases o1 with
         | none =>
-          refine Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
+          have base := ho1
+          unfold directBase at base
+          refine ⟨.Done none,self,?_,?_,?_⟩
+          · simp [directStep,base,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+          · apply StepWrites.fixed
+            intro sizes
+            refine ⟨sizes.body t0 self.scopes.val.length none,fun h => h.body counted ht0 hklwf cap _,?_⟩
+            intro M host m live state prior physical here passed
+            simp only [InferenceLayout.body,List.append_nil]
+            obtain ⟨next,⟨read,alive⟩ | ⟨reason,read,deny⟩⟩ := base_checked physical here passed ho1
+            · exact ⟨next,.inl ⟨by simp [read,uncurry,core.result.Result.Insts.CoreOpsTry.branch],alive⟩⟩
+            · exact ⟨next,.inr ⟨reason,self,by simp [read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                core.convert.FromSame.from],deny⟩⟩
+          refine ⟨TMGrow.refl _, rfl, hT, hcnt, ?_⟩
           exact (Typing.partsFail_proof P ⟨D, bs⟩ e hwf).2 x y hb |>.2.1 kl hLx hmo
         | some el0 =>
           obtain ⟨E, hE0, hE⟩ := hmo
-          have hklwf : Ty.WF P D kl := Typing.Typed.wf hLx.1 hwf
           have hEwf : Ty.WF P D (.elem E) := listBase_wf hklwf hE
           have hty : TyRep (ir.syntax.Ty.Elem el0) (.elem E) := hE0
           have hfun : ∀ T', TyRep (ir.syntax.Ty.Elem el0) T' → T' = .elem E := by
@@ -248,11 +269,68 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
             rw [hb]
             simp [hbl]
           obtain ⟨pp, hpp⟩ := hreach'
-          refine Spec'.bind (tm_push Nd.types.sameTy self f.scope (ir.syntax.Ty.Elem el0) hT hf.scope
-            hty hEwf hfun hroom hcnt (.inr ⟨pp, y, hpp⟩)) ?_
-          rintro ⟨inner, self1⟩ ⟨hgrow, hmemo, hdef, hid, hT', hcnt', hlen'⟩
-          show Spec' (ok (plan.typing.Step.Eval b inner, self1)) _
-          refine Spec'.of_ok ⟨hgrow, hmemo, hT', hcnt', y, .elem E :: bs, hyb, hid,
+          obtain ⟨⟨same,found⟩,search,eq,_⟩ := spec_imp_exists
+            (push_loop_spec Nd.types.sameTy self f.scope _ hT.2.1 hty hf.scope)
+          change same = self at eq
+          subst same
+          obtain ⟨inner,self1,push,hgrow,hmemo,hdef,hid,hT',hcnt',hlen'⟩ :=
+            tm_push Nd.types.sameTy self f.scope _ hT hf.scope hty hEwf hfun hroom hcnt (.inr ⟨pp,y,hpp⟩)
+          have base := ho1
+          unfold directBase at base
+          refine ⟨.Eval b inner,self1,?_,?_,?_⟩
+          · unfold directPush at push
+            simp [directStep,base,push,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+          · constructor
+            · intro sizes
+              refine ⟨sizes.body t0 self.scopes.val.length (some (decide (found ≠ 0#usize))),
+                fun h => h.body counted ht0 hklwf cap _,?_⟩
+              intro M host m live state prior physical here passed
+              dsimp only [InferenceLayout.body]
+              rw [← List.append_assoc]
+              obtain ⟨next,⟨read,alive,pass⟩ | ⟨reason,read,deny⟩⟩ := base_checked physical.toReadHost here passed ho1
+              · obtain ⟨last,⟨write,valid,granted⟩ | ⟨reason,write,deny⟩⟩ :=
+                  checked_push (physical.scopes self alive) alive pass physical.table.index.width
+                    hroom search push
+                · exact ⟨last,.inl ⟨by simp [read,write,uncurry,core.result.Result.Insts.CoreOpsTry.branch],
+                    valid,granted⟩⟩
+                · exact ⟨last,.inr ⟨reason,self,by simp [read,write,uncurry,
+                    core.result.Result.Insts.CoreOpsTry.branch,
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                    core.convert.FromSame.from],deny⟩⟩
+              · exact ⟨next,.inr ⟨reason,self,by simp [read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                  core.convert.FromSame.from],SC.WriteStop.append deny _⟩⟩
+            · intro sizes M host m live state prior physical here passed
+              have fitBase := sizes.listBase_room counted ht0 hklwf
+              obtain ⟨next,⟨read,alive,pass⟩ | ⟨reason,read,deny⟩⟩ :=
+                base_checked physical.toReadHost here passed ho1
+              · obtain ⟨available,space⟩ := physical.scopes self alive
+                let writes := if found ≠ 0#usize then [] else
+                  Ir.Execution.appendEvents available sizes.scope.val self.scopes.val.length
+                refine ⟨sizes.listBase t0 ++ writes,?_,?_⟩
+                · intro fits
+                  apply fitBase.append
+                  have limit := InferenceLayout.buffer
+                    (show self.scopes.val.length + 1 ≤ 2 * nodeLimit + 2 by omega) fits.scopeSize
+                  unfold writes Ir.Execution.appendEvents
+                  split
+                  · simp [Ir.Execution.Addressable]
+                  split <;> simp [Ir.Execution.Addressable]
+                  exact limit
+                rw [← List.append_assoc]
+                obtain ⟨last,⟨write,valid,granted⟩ | ⟨reason,write,deny⟩⟩ :=
+                  checked_push_at space alive pass physical.width hroom search push
+                · exact ⟨last,.inl ⟨by simp [read,write,uncurry,core.result.Result.Insts.CoreOpsTry.branch],
+                    valid,granted⟩⟩
+                · exact ⟨last,.inr ⟨reason,self,by simp [read,write,uncurry,
+                    core.result.Result.Insts.CoreOpsTry.branch,
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                    core.convert.FromSame.from],deny⟩⟩
+              · exact ⟨sizes.listBase t0,fun _ => fitBase,next,.inr ⟨reason,self,
+                  by simp [read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                    core.convert.FromSame.from],deny⟩⟩
+          refine ⟨hgrow, hmemo, hT', hcnt', y, .elem E :: bs, hyb, hid,
             ⟨hnf, [kl], hk, ?_⟩, hb_lt, pp, hpp⟩
           unfold TMReq
           rw [hb]
@@ -270,9 +348,8 @@ theorem tm_step (Nd : TMNeeds) {rp : ir.program.Program} {ra : ir.annotations.An
           rw [Lemma.Ir.Expr.parts_of_bodyOp hb]; rfl
         have hkt : Typing.KidTys P ⟨D, bs⟩ e [kl, kb] :=
           Typing.KidTys.body hb hLx hE hLy
-        obtain ⟨o1, ho1, hres⟩ := tm_combine Nd hI self f hT hf hk hkt hlen
-        rw [ho1]
-        simp only [Std.bind_ok]
-        exact Spec'.of_ok ⟨TMGrow.refl _, rfl, hT, hcnt, hres⟩
+        obtain ⟨o1, ho1, hres⟩ := tm_combine Nd hI hxidx self f hT hf hk hkt hlen
+        exact step_combined hI.1 hI.2.2.2.2.1 table (frame_operands (r := f.kids) hk)
+          (fun _ read => node_room hf.rep read arity) (hres.cached_room small hwf) ho1 ⟨TMGrow.refl _, rfl, hT, hcnt, hres⟩
 
 end Lemma.Link

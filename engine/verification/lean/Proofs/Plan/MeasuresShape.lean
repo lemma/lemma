@@ -11,13 +11,6 @@ namespace Lemma.Link.Meas
 
 open Lemma.Ir
 
-theorem forall₂_map_eq {α β γ : Type} {R : α → β → Prop} {l : List α} {m : List β} (f : α → γ)
-    (g : β → γ) (h : List.Forall₂ R l m) (hfg : ∀ a b, R a b → f a = g b) :
-    l.map f = m.map g := by
-  induction h with
-  | nil => rfl
-  | cons hr _ ih => simp [hfg _ _ hr, ih]
-
 theorem forall₂_forall_iff {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
     (h : List.Forall₂ R l m) {Q : α → Prop} {Q' : β → Prop} (hQ : ∀ a b, R a b → (Q a ↔ Q' b)) :
     (∀ (i : Nat) (a : α), l[i]? = some a → Q a) ↔ ∀ b ∈ m, Q' b := by
@@ -30,8 +23,9 @@ theorem forall₂_forall_iff {α β : Type} {R : α → β → Prop} {l : List �
     obtain ⟨b, hb, hab⟩ := Lemma.Link.Tt_F2_get' h i a ha
     exact (hQ a b hab).mpr (H b (List.mem_of_getElem? hb))
 
-theorem shape_ok_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep rp P) (d : Usize) :
-    plan.measures.shape_ok rp d ⦃ b =>
+theorem shape_ok_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep rp P)
+    {members : eval.table.KeyTable} (ht : KeyTableRep members (onTwo (memberAt rp))) (d : Usize) :
+    plan.measures.shape_ok members rp d ⦃ b =>
       b = true ↔ ∀ D, P.definitions[d.val]? = some D → P.ShapeOk D ⦄ := by
   have hlen : rp.definitions.val.length = P.definitions.length := hrep.1.length_eq
   have hmlen : rp.measures.val.length = P.measures.length := hrep.2.1.length_eq
@@ -58,7 +52,7 @@ theorem shape_ok_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep
         forall₂_map_eq _ _ hab.2 (fun x y hxy => hxy.1.1)
       rw [hn, hab.1.1, hmlen]
       rfl
-    refine spec_bind (distinct_labels_spec dr) ?_
+    refine spec_bind (distinct_labels_spec ht d dr (by rw [List.getElem?_eq_getElem hlt2, hdr])) ?_
     intro b1 hb1
     have h2 : (if b1 = true then plan.measures.distinct_tables dr else ok false) ⦃ ok1 =>
         ok1 = true ↔ ((D.members.map (·.label)).Nodup ∧ (D.tables.map (·.measure)).Nodup) ⦄ := by
@@ -100,7 +94,7 @@ theorem shape_ok_spec (rp : ir.program.Program) (P : Program) (hrep : ProgramRep
         have := hok2'.mpr ⟨⟨hS.1, hS.2.1⟩, hS.2.2.1⟩
         simp [hk] at this
       · simp only [↓reduceIte]
-        refine spec_mono (key_ok_spec hDR) ?_
+        refine spec_mono (key_ok_spec ht d hlt2 hdr hDR) ?_
         intro b hb
         rw [hb]
         have hall := hok2'.mp (by rw [hk])

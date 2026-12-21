@@ -299,7 +299,7 @@ theorem encodeRequest_of_plan (hE : ∀ P A, P.Fits → Annotations.Fits P A →
       d.program.exprs.slots.val.length ≤ max 16 (4 * d.program.exprs.nodes.val.length))
     (c : Ctx) (hc : c.Fits) (hwork : 64 * c.requestWork < 2 ^ Usize.numBits) :
     ∃ d : CtxData, CtxDataRep d c ∧ InitialHeap c d.heap ∧
-      PlanSized d.program d.annotations c.prog c.ann := by
+      PlanSized d.program d.annotations c.prog c.ann ∧ d.heap.cells.val.length = c.requestPaths := by
   have hs : RequestSized c := requestSized_of hc.2.2 hwork
   obtain ⟨hP, hA, hR⟩ := hc
   obtain ⟨ps, hps, hpl'⟩ := hs.paths
@@ -325,19 +325,17 @@ theorem encodeRequest_of_plan (hE : ∀ P A, P.Fits → Annotations.Fits P A →
     omega
   obtain ⟨hr, hw⟩ := requestRep_of hT hV hEnd (fun k => hEm k) hk hv hl1 hl2 hl3
     (pathHeap_cells T hlT)
-  refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
-    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2, hr, hw, ?_, hn0, hs0⟩, ⟨?_, ?_⟩, hz0⟩
-  · exact wfHeap_pathHeap hT hlT _
-  · show (pathHeap T hlT).cells.val.length ≤ c.requestCost + c.requestPaths
-    rw [pathHeap_cells]
-    simp only [pathCells, List.length_map]
+  have count : (pathHeap T hlT).cells.val.length = c.requestPaths := by
     have hset : c.reqPaths = ((T.toFinset : Finset Key) : Set Key) := by
       ext k
       simpa using (hTm k).symm
-    have : c.requestPaths = T.length := by
-      unfold Ctx.requestPaths
-      rw [hset, Set.ncard_coe_finset, List.toFinset_card_of_nodup hT.nodup]
-    omega
+    rw [pathHeap_cells, Ctx.requestPaths, hset, Set.ncard_coe_finset,
+      List.toFinset_card_of_nodup hT.nodup]
+    simp [pathCells]
+  refine ⟨⟨d0.program, d0.annotations, ⟨mkVec (valTable T V) hl1, mkVec (Es.map (entryOf c T V)) hl2,
+    mkVec (firstSlots (Es.map (entryOf c T V)) T.length) hl3⟩, pathHeap T hlT⟩, ⟨hd0.1, hd0.2.1, hd0.2.2.1, hd0.2.2.2.1, hd0.2.2.2.2, hr, hw, ?_, hn0, hs0⟩, ⟨?_, ?_⟩, hz0, count⟩
+  · exact wfHeap_pathHeap hT hlT _
+  · exact count.le.trans (Nat.le_add_left _ _)
   · intro c' hc'
     change c' ∈ (pathHeap T hlT).cells.val at hc'
     rw [pathHeap_cells] at hc'

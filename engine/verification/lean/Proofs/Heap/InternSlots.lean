@@ -24,68 +24,8 @@ theorem heap_grow_slots_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
     eval.heap.Heap.grow heap ⦃ h' => ∃ s : alloc.vec.Vec Usize,
       h' = { heap with index := { slots := s } } ∧ heap.cells.val.length + 1 < s.val.length ∧
-      IndexAgrees h' ∧ s.val.length = grownSlots heap.index.slots.val.length ⦄ := by
-  have hn := hx.1
-  unfold eval.heap.Heap.grow
-  obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec core.num.Usize.MAX (y := 2#usize) (by simp)
-  rw [hhalf, bind_ok]
-  obtain ⟨size, hsize, hsv⟩ : ∃ size : Usize,
-      (if alloc.vec.Vec.len heap.index.slots ≤ half then alloc.vec.Vec.len heap.index.slots * 2#usize
-        else ok core.num.Usize.MAX) = ok size ∧
-        size.val = grownSlots heap.index.slots.val.length := by
-    have hlen : (alloc.vec.Vec.len heap.index.slots).val = heap.index.slots.val.length :=
-      alloc.vec.Vec.len_val _
-    have hhv' : half.val = Usize.max / 2 := by rw [hhv]; simp [core.num.Usize.MAX]
-    split
-    · rename_i hle
-      have hle' : heap.index.slots.val.length ≤ Usize.max / 2 := by
-        have : (alloc.vec.Vec.len heap.index.slots).val ≤ half.val := hle
-        omega
-      obtain ⟨z, hz, hv⟩ := spec_imp_exists (UScalar.mul_spec
-        (x := alloc.vec.Vec.len heap.index.slots) (y := 2#usize) (by scalar_tac))
-      refine ⟨z, hz, ?_⟩
-      rw [grownSlots_of_le hle']
-      simp at hv
-      omega
-    · rename_i hle
-      have hle' : ¬ heap.index.slots.val.length ≤ Usize.max / 2 := by
-        intro h
-        apply hle
-        show (alloc.vec.Vec.len heap.index.slots).val ≤ half.val
-        omega
-      refine ⟨_, rfl, ?_⟩
-      unfold grownSlots
-      simp [hle', core.num.Usize.MAX]
-  rw [hsize, bind_ok]
-  have hgr : heap.cells.val.length + 1 < size.val := by
-    rw [hsv]
-    unfold grownSlots
-    split <;> omega
-  obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
-    (alloc.vec.from_elem_spec core.clone.CloneUsize 0#usize size (by rfl))
-  rw [hsl, bind_ok]
-  have hs0 : SlotsFor heap sl.val (0#usize : Usize).val := by
-    refine ⟨?_, ?_, fun j hj => absurd hj (by simp)⟩
-    · intro k x hk
-      rw [hslv] at hk
-      simp only [List.getElem?_replicate] at hk
-      split at hk <;> simp at hk
-      subst hk; simp
-    · intro k k' x hk _ hx0
-      rw [hslv] at hk
-      simp only [List.getElem?_replicate] at hk
-      split at hk <;> simp at hk
-      subst hk; simp at hx0
-  obtain ⟨s, hs, hsl', hsf⟩ := spec_imp_exists (grow_loop_spec heap (fun j c hc => hx.view hc) sl
-    0#usize (by simp) (by rw [hslv]; simp; omega) hs0)
-  rw [hs, bind_ok, spec_ok]
-  have hsl2 : s.val.length = size.val := by rw [hsl', hslv]; simp
-  refine ⟨s, rfl, by rw [hsl2]; exact hgr, ⟨by dsimp only; omega, hsf.1, hsf.2.1, ?_⟩,
-    by rw [hsl2, hsv]⟩
-  intro i c hc
-  dsimp only
-  rw [hash_cell_index]
-  exact hsf.2.2 i (lt_of_cell hc) c hc
+      IndexAgrees h' ∧ s.val.length = grownSlots heap.index.slots.val.length ⦄ :=
+  grow_with_slots_spec heap hx hroom
 
 /-- `Heap::intern` as `intern_light_spec` says, and the heap is kept or gains a cell whose add to the
 slots is as `SlotsAdd` says. -/
@@ -94,7 +34,7 @@ theorem intern_slots_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : In
     eval.heap.Heap.intern heap d ⦃ r => InternLight heap d r ∧ (r.2 = heap ∨
       SlotsAdd heap.cells.val.length heap.index.slots.val.length r.2.index.slots.val.length) ∧
       (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧ ArraysStep heap r.2 c) ⦄ := by
-  unfold eval.heap.Heap.intern
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
   refine spec_bind (find_spec heap d hx) ?_
   intro o ho
   cases o with

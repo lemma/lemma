@@ -17,13 +17,14 @@ open Classical
 
 /-- `declared_type`: the declared type of the member, when it is well formed. -/
 theorem typ_declared_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {label : Usize}
-    {l D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (hl : NatRep label l) :
-    ∃ o, plan.typing.forms.Typer.declared_type self rp label = .ok o ∧
+    {l D : Nat} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) (hD : NatRep self.definition D) (hl : NatRep label l) :
+    ∃ o, plan.typing.forms.Typer.declared_type self index rp label = .ok o ∧
       OptRep TyRep o (match P.memberTy D l with
         | some T => if Ty.WF P D T then some T else none
         | none => none) := by
   unfold plan.typing.forms.Typer.declared_type
-  obtain ⟨r, hr, hrr⟩ := typ_member_ty_copy N hI.1 hD hl
+  obtain ⟨r, hr, hrr⟩ := typ_indexed_member_ty hI.1 hxidx hD hl
   rw [hr]
   simp only [bind_ok]
   cases hm : P.memberTy D l with
@@ -56,12 +57,13 @@ theorem typ_check (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {h w :
 /-- `given_type`. -/
 theorem typ_given_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {label : Usize}
     {l D : Nat} {bs : List Ty} {fb : Option Expr} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index)
     (hD : NatRep self.definition D) (hl : NatRep label l) {kids : Slice ir.syntax.Ty}
     {ks : List Ty} (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = fb.toList.length) :
-    ∃ o, plan.typing.forms.Typer.given_type self rp label fb.isSome kids = .ok o ∧
+    ∃ o, plan.typing.forms.Typer.given_type self index rp label fb.isSome kids = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.given l fb) ks) := by
   unfold plan.typing.forms.Typer.given_type
-  obtain ⟨o, ho, hor⟩ := typ_declared_type N self hI hD hl
+  obtain ⟨o, ho, hor⟩ := typ_declared_type N self hI hxidx hD hl
   rw [ho]
   simp only [bind_ok]
   cases hm : P.memberTy D l with
@@ -117,11 +119,12 @@ theorem typ_setrep_forall {v : alloc.vec.Vec Usize} {s : Finset Nat} (hs : SetRe
 
 theorem typ_member_below (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {d label : Usize}
     {dl l : Nat} {t : ir.syntax.Ty} {T : Ty} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index)
     (hd : NatRep d dl) (hl : NatRep label l) (ht : TyRep t T) :
-    Decides (plan.typing.forms.Typer.member_below self rp d label t)
+    Decides (plan.typing.forms.Typer.member_below self index rp d label t)
       (∃ T', P.memberTy dl l = some T' ∧ Ty.Sub T'.callee T) := by
   unfold plan.typing.forms.Typer.member_below
-  obtain ⟨r, hr, hrr⟩ := typ_member_ty_copy N hI.1 hd hl
+  obtain ⟨r, hr, hrr⟩ := typ_indexed_member_ty hI.1 hxidx hd hl
   rw [hr]
   simp only [bind_ok]
   cases hm : P.memberTy dl l with
@@ -134,17 +137,15 @@ theorem typ_member_below (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     rw [hm] at hrr
     obtain ⟨m, rfl, hmr⟩ := typ_optRep_some' hrr
     simp only
-    obtain ⟨c, hc, hcr⟩ := N.callee _ _ hmr
-    rw [hc]
-    simp only [bind_ok]
-    obtain ⟨b, hb, hbi⟩ := N.tySub _ _ _ _ hcr ht
+    obtain ⟨b, hb, hbi⟩ := N.calleeSub _ _ _ _ hmr ht
     exact ⟨b, hb, by simpa using hbi⟩
 
 theorem typ_project_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {label : Usize}
-    {l : Nat} {t : ir.syntax.Ty} {T : Ty} (hI : PlanInputs rp ra P A) (hl : NatRep label l)
+    {l : Nat} {t : ir.syntax.Ty} {T : Ty} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) (hl : NatRep label l)
     (ht : TyRep t T) {sv : alloc.vec.Vec Usize} {sl : Finset Nat} (hs : SetRep sv sl)
     (ok1 : Bool) :
-    plan.typing.forms.Typer.project_type_loop self rp label (alloc.vec.Vec.deref sv) t ok1 0#usize ⦃
+    plan.typing.forms.Typer.project_type_loop self index rp ok1 label (alloc.vec.Vec.deref sv) t 0#usize ⦃
       r => r = true ↔ (ok1 = true ∧ ∀ d ∈ sl, ∃ T', P.memberTy d l = some T' ∧ Ty.Sub T'.callee T) ⦄ := by
   unfold plan.typing.forms.Typer.project_type_loop
   have hn : (Slice.len (alloc.vec.Vec.deref sv)).val = sv.val.length := by
@@ -152,9 +153,9 @@ theorem typ_project_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
   have := typ_loop_all (n := sv.val.length) (ok1 := ok1) (Slice.len (alloc.vec.Vec.deref sv)) hn
     (fun i => do
       let i2 ← Slice.index_usize (alloc.vec.Vec.deref sv) i
-      plan.typing.forms.Typer.member_below self rp i2 label t)
+      plan.typing.forms.Typer.member_below self index rp i2 label t)
     (fun j => ∃ x, sv.val[j]? = some x ∧ ∃ T', P.memberTy x.val l = some T' ∧ Ty.Sub T'.callee T) ?_
-    (fun ok1 i => plan.typing.forms.Typer.project_type_loop.body self rp label
+    (fun ok1 i => plan.typing.forms.Typer.project_type_loop.body self index rp label
       (alloc.vec.Vec.deref sv) t ok1 i) ?_ 0#usize (by simp)
   · refine spec_mono this ?_
     intro r hr
@@ -174,7 +175,7 @@ theorem typ_project_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     simp only [bind_ok]
     have hx : NatRep sv.val[i.val] sv.val[i.val].val :=
       ⟨rfl, (hs.2.1 _ (by simp [ids]; exact ⟨_, List.getElem_mem hi, rfl⟩)).trans_le nodeLimit_room.2⟩
-    refine spec_mono (PremSpec_of_decides (typ_member_below N self hI hx hl ht)) ?_
+    refine spec_mono (PremSpec_of_decides (typ_member_below N self hI hxidx hx hl ht)) ?_
     intro b hb
     rw [hb]
     refine ⟨fun h => ⟨_, by simp, h⟩, ?_⟩
@@ -192,19 +193,18 @@ theorem typ_project_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
 /-- `project_type`. -/
 theorem typ_project_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {label : Usize}
     {l D : Nat} {bs : List Ty} {x : Expr} {e t : ir.syntax.Ty} {K T : Ty}
-    (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (hl : NatRep label l)
+    (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) (hD : NatRep self.definition D) (hl : NatRep label l)
     (he : TyRep e K) (ht : TyRep t T) {sv : alloc.vec.Vec Usize} {sl : Finset Nat}
     (hs : SetRep sv sl) :
-    ∃ o, plan.typing.forms.Typer.project_type self rp e label (alloc.vec.Vec.deref sv) t = .ok o ∧
-      OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.project x l sl T) [K]) := by
-  unfold plan.typing.forms.Typer.project_type
-  rw [typ_to_vec]
-  simp only [bind_ok]
+    ∃ b, plan.typing.Typer.check self rp e (.Elem (.Inst sv)) = ok b ∧
+      ∃ o, plan.typing.forms.Typer.project_type self index rp b label (alloc.vec.Vec.deref sv) t = .ok o ∧
+        OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.project x l sl T) [K]) := by
   obtain ⟨b1, hb1, hb1i⟩ := typ_check N self hI hD he (W := .elem (.inst sl))
     (w := .Elem (.Inst sv)) hs
-  rw [hb1]
-  simp only [bind_ok]
-  obtain ⟨b2, hb2, hb2i⟩ := Lemma.Proofs.spec_imp_exists (typ_project_loop N self hI hl ht hs b1)
+  refine ⟨b1,hb1,?_⟩
+  unfold plan.typing.forms.Typer.project_type
+  obtain ⟨b2, hb2, hb2i⟩ := Lemma.Proofs.spec_imp_exists (typ_project_loop N self hI hxidx hl ht hs b1)
   rw [hb2]
   simp only [bind_ok]
   obtain ⟨b3, hb3, hb3i⟩ := typ_wf N self t hI hD ht
@@ -216,13 +216,12 @@ theorem typ_project_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     rw [hb3]
     simp only [bind_ok]
     by_cases hb3t : b3 = true
-    · obtain ⟨c, hc, hcr⟩ := N.cloneTy _ _ ht
-      simp only [hb3t, ↓reduceIte, hc, bind_ok]
-      refine ⟨some c, rfl, ?_⟩
+    · simp only [hb3t, ↓reduceIte]
+      refine ⟨some t, rfl, ?_⟩
       have := hall.mp hb2t
       simp only [Typing.comb]
       split_ifs with hh
-      · exact hcr
+      · exact ht
       · exact absurd ⟨this.1, this.2, hb3i.mp hb3t⟩ hh
     · have : ¬ T.WF P D := fun h => hb3t (hb3i.mpr h)
       simp only [hb3t, Bool.false_eq_true, ↓reduceIte]
@@ -238,9 +237,10 @@ theorem typ_project_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer)
     · trivial
 
 /-- `is_given`: the first member with the label has a `given` as its expression. -/
-theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A) {f label : Usize} {fl l : Nat}
+theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) {f label : Usize} {fl l : Nat}
     (hf : NatRep f fl) (hl : NatRep label l) :
-    Decides (plan.typing.forms.is_given rp f label)
+    Decides (plan.typing.forms.is_given index rp f label)
       ((((P.definitions[fl]?).bind (·.member l)).any (·.expr.IsGiven)) = true) := by
   unfold plan.typing.forms.is_given
   obtain ⟨hD1, hD2⟩ := typ_def_of hI.1 hf
@@ -260,7 +260,7 @@ theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A) {f label : Usize} {
       have : f.val < rp.definitions.val.length := by
         by_contra hc; rw [List.getElem?_eq_none_iff.mpr (by omega)] at hrd; simp at hrd
       exact this
-    simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
+    simp only [hlt, ↓reduceIte, typ_declaration hxidx hrd, Lemma.Machine.scan_vec_index_ok _ _ _ hrd, bind_ok]
     obtain ⟨o, ho, hq⟩ := Lemma.Proofs.spec_imp_exists (typ_find_member rd label)
     rw [ho]
     simp only [bind_ok]
@@ -321,13 +321,14 @@ theorem typ_args_nth {nodes : List ir.program.Node} (rargs : List ir.program.Arg
 
 theorem typ_argument_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {f label : Usize}
     {fl l D : Nat} {kid : ir.syntax.Ty} {K : Ty} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index)
     (hD : NatRep self.definition D) (hf : NatRep f fl) (hl : NatRep label l) (hk : TyRep kid K) :
-    Decides (plan.typing.forms.Typer.argument_ok self rp f label kid)
+    Decides (plan.typing.forms.Typer.argument_ok self index rp f label kid)
       (∃ T, P.memberTy fl l = some T ∧
         ((((P.definitions[fl]?).bind (·.member l)).any (·.expr.IsGiven)) = true) ∧
         Typing.check P D K T) := by
   unfold plan.typing.forms.Typer.argument_ok
-  obtain ⟨r, hr, hrr⟩ := typ_member_ty_copy N hI.1 hf hl
+  obtain ⟨r, hr, hrr⟩ := typ_indexed_member_ty hI.1 hxidx hf hl
   rw [hr]
   simp only [bind_ok]
   cases hm : P.memberTy fl l with
@@ -345,7 +346,7 @@ theorem typ_argument_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) 
     simp only [bind_ok]
     by_cases hbt : b = true
     · simp only [hbt, ↓reduceIte]
-      obtain ⟨c, hc, hci⟩ := typ_is_given hI hf hl
+      obtain ⟨c, hc, hci⟩ := typ_is_given hI hxidx hf hl
       refine ⟨c, hc, ?_⟩
       rw [hci]
       constructor
@@ -360,11 +361,12 @@ theorem typ_argument_ok (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) 
 
 /-- The loop of `apply_type`. -/
 theorem typ_apply_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {f : Usize}
-    {fl D : Nat} (hI : PlanInputs rp ra P A) (hD : NatRep self.definition D) (hf : NatRep f fl)
+    {fl D : Nat} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index) (hD : NatRep self.definition D) (hf : NatRep f fl)
     {rargs : alloc.vec.Vec ir.program.Argument} {ars : List (Nat × Expr)}
     (hargs : ArgsRep rp.exprs.nodes.val rargs.val ars) {kids : Slice ir.syntax.Ty} {ks : List Ty}
     (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = rargs.val.length) :
-    plan.typing.forms.Typer.apply_type_loop self rp f (alloc.vec.Vec.deref rargs) kids true
+    plan.typing.forms.Typer.apply_type_loop self index rp f (alloc.vec.Vec.deref rargs) kids true
       0#usize ⦃ r => r = true ↔ ∀ p ∈ ars.zip ks, ∃ T, P.memberTy fl p.1.1 = some T ∧
         ((((P.definitions[fl]?).bind (·.member p.1.1)).any (·.expr.IsGiven)) = true) ∧
         Typing.check P D p.2 T ⦄ := by
@@ -376,12 +378,12 @@ theorem typ_apply_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
     (fun i => do
       let a ← Slice.index_usize (alloc.vec.Vec.deref rargs) i
       let t ← Slice.index_usize kids i
-      plan.typing.forms.Typer.argument_ok self rp f a.label t)
+      plan.typing.forms.Typer.argument_ok self index rp f a.label t)
     (fun j => ∃ a l K, rargs.val[j]? = some a ∧ NatRep a.label l ∧ ks[j]? = some K ∧
       ∃ T, P.memberTy fl l = some T ∧
         ((((P.definitions[fl]?).bind (·.member l)).any (·.expr.IsGiven)) = true) ∧
         Typing.check P D K T) ?_
-    (fun ok1 i => plan.typing.forms.Typer.apply_type_loop.body self rp f
+    (fun ok1 i => plan.typing.forms.Typer.apply_type_loop.body self index rp f
       (alloc.vec.Vec.deref rargs) kids ok1 i) (by typ_body plan.typing.forms.Typer.apply_type_loop.body)
     0#usize (by simp)
   · refine spec_mono this ?_
@@ -417,7 +419,7 @@ theorem typ_apply_loop (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {
     simp only [bind_ok]
     have hrg : rargs.val[i.val] = a := by
       rw [List.getElem?_eq_getElem hi] at h1; exact Option.some.inj h1
-    refine spec_mono (PremSpec_of_decides (typ_argument_ok N self hI hD hf
+    refine spec_mono (PremSpec_of_decides (typ_argument_ok N self hI hxidx hD hf
       (by rw [hrg]; exact h3) hkr)) ?_
     intro b hb
     rw [hb]
@@ -458,19 +460,21 @@ theorem typ_single_wf {rp ra P A} (self : plan.typing.Typer) {f : Usize} {fl D :
 
 theorem typ_apply_type (N : TypesNeeds) {rp ra P A} (self : plan.typing.Typer) {f : Usize}
     {fl D : Nat} {bs : List Ty} {nm : Nat} (hI : PlanInputs rp ra P A)
+    {index : Option eval.table.KeyTable} (hxidx : MemberSource rp index)
     (hD : NatRep self.definition D) (hf : NatRep f fl)
     {rargs : alloc.vec.Vec ir.program.Argument} {ars : List (Nat × Expr)}
     (hargs : ArgsRep rp.exprs.nodes.val rargs.val ars) {kids : Slice ir.syntax.Ty} {ks : List Ty}
     (hk : List.Forall₂ TyRep kids.val ks) (hlen : ks.length = ars.length) :
-    ∃ o, plan.typing.forms.Typer.apply_type self rp f (alloc.vec.Vec.deref rargs) kids = .ok o ∧
+    ∃ v, plan.types.single f = ok v ∧
+      ∃ o, plan.typing.forms.Typer.apply_type self index rp f (alloc.vec.Vec.deref rargs) kids
+        (.Elem (.Inst v)) = .ok o ∧
       OptRep TyRep o (Typing.comb P ⟨D, bs⟩ (.apply fl nm ars) ks) := by
+  obtain ⟨v, hv, hvr, b2, hb2, hb2i⟩ := typ_single_wf (D := D) self hI hf
+  refine ⟨v,hv,?_⟩
   unfold plan.typing.forms.Typer.apply_type
   have hlen' : ks.length = rargs.val.length := by rw [hlen, (typ_args_nth _ hargs).1]
-  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_apply_loop N self hI hD hf hargs hk hlen')
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (typ_apply_loop N self hI hxidx hD hf hargs hk hlen')
   rw [hb1]
-  simp only [bind_ok]
-  obtain ⟨v, hv, hvr, b2, hb2, hb2i⟩ := typ_single_wf (D := D) self hI hf
-  rw [hv]
   simp only [bind_ok]
   have hcond : (b1 = true ∧ b2 = true) ↔ (ars.length = ks.length ∧
       (∀ p ∈ ars.zip ks, ∃ T, P.memberTy fl p.1.1 = some T ∧

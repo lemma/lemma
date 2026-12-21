@@ -39,4 +39,15 @@ theorem rationals_parts_roundtrip {a : math.rationals.Rational} (ha : Rational.V
   have eq := (Rational.eq_iff hw ha.wf).mpr (he.trans hv)
   simp only [hp, bind_ok, hs, hn, hd, hr, eq]
 
+/-- The large-form tag is valid precisely when one of the two well-formed
+magnitudes does not fit the small form. This tests the borrowed magnitudes
+without rounding or allocating a new fraction. -/
+theorem large_form_iff {p : math.rationals.Parts} (hp : Parts.Wf p) :
+    ∃ n d, math.naturals.below_top p.numerator = ok n ∧
+      math.naturals.below_top p.denominator = ok d ∧
+      (Rational.Wf (.Large p) ↔ ¬ (n = true ∧ d = true)) := by
+  obtain ⟨n,hn,ns⟩ := spec_imp_exists (below_top_spec hp.numerator)
+  obtain ⟨d,hd,ds⟩ := spec_imp_exists (below_top_spec hp.denominator)
+  exact ⟨n,d,hn,hd,by rw [ns,ds,Rational.Wf,and_iff_right hp,smallBound]⟩
+
 end Lemma.Proofs

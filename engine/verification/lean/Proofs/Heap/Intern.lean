@@ -166,9 +166,44 @@ theorem intern_violation_spec {nodes : List ir.program.Node} (heap : eval.heap.H
 theorem exprRep_nil {i : Nat} {e : Expr} (h : ExprRep [] i e) : False := by
   cases h <;> simp_all
 
+/-- The only operation that can change the argument chunks during an
+insertion is placement of the draft. Rehashing and publishing its id
+preserve the chunks. -/
+theorem intern_args {h : eval.heap.Heap} {d : eval.heap.Draft} {r : Usize × eval.heap.Heap}
+    (agree : IndexAgrees h) (room : h.cells.val.length + 2 ≤ Usize.max)
+    (call : h.intern d = ok r) :
+    r.2 = h ∨ ∃ ix c out, eval.heap.Heap.place {h with index := ix} d = ok (c,out) ∧
+      r.2.args = out.args := by
+  unfold eval.heap.Heap.intern at call
+  obtain ⟨hit,_,call⟩ := (bind_eq_ok ..).mp call
+  cases hit with
+  | some id => exact Or.inl (congrArg Prod.snd (ok_injective call).symm)
+  | none =>
+    obtain ⟨n,_,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨half,_,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨before,allocated,put⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨ix,eq⟩ : ∃ ix, before = {h with index := ix} := by
+      split at allocated
+      · obtain ⟨w,okGrow,slots,eq,_⟩ := spec_imp_exists (grow_with_slots_spec h agree room)
+        exact ⟨_,(ok_injective (allocated.symm.trans okGrow)).trans eq⟩
+      · exact ⟨h.index,(ok_injective allocated).symm⟩
+    subst before
+    unfold eval.heap.Heap.insert_new at put
+    obtain ⟨⟨c,out⟩,place,put⟩ := (bind_eq_ok ..).mp put
+    refine Or.inr ⟨ix,c,out,place,?_⟩
+    simp only [uncurry] at put
+    obtain ⟨_,_,put⟩ := (bind_eq_ok ..).mp put
+    obtain ⟨_,_,put⟩ := (bind_eq_ok ..).mp put
+    obtain ⟨_,_,put⟩ := (bind_eq_ok ..).mp put
+    obtain ⟨_,_,put⟩ := (bind_eq_ok ..).mp put
+    obtain ⟨_,_,put⟩ := (bind_eq_ok ..).mp put
+    obtain ⟨⟨_,_⟩,_,put⟩ := (bind_eq_ok ..).mp put
+    rw [← ok_injective put]
+
 /-- `Heap::new` is the heap of the empty key alone, well formed for every table of the program. -/
 theorem heap_new_spec : ∃ heap : eval.heap.Heap, eval.heap.Heap.new = ok heap ∧
     heap.cells.val = [.PathEnd] ∧ PathRep heap 0 [] ∧
+    heap.args.val = [] ∧ heap.index.slots.val.length = 16 ∧
     ∀ nodes : List ir.program.Node, WfHeap nodes heap := by
   unfold eval.heap.Heap.new
   obtain ⟨sl, hsl, hslv, -⟩ := spec_imp_exists
@@ -178,6 +213,7 @@ theorem heap_new_spec : ∃ heap : eval.heap.Heap, eval.heap.Heap.new = ok heap 
   obtain ⟨kt2, hkt2, -, -, hkts⟩ := spec_imp_exists Lemma.Bytes.table_new_slots_spec
   obtain rfl := Result.ok_injective (hkt.symm.trans hkt2)
   rw [hkt, bind_ok]
+  unfold eval.heap.Heap.initial
   generalize he0 : ({ cells := alloc.vec.Vec.new eval.heap.Cell,
                        ids := alloc.vec.Vec.new (alloc.vec.Vec Usize),
                        words := alloc.vec.Vec.new (alloc.vec.Vec U32),
@@ -245,7 +281,27 @@ theorem heap_new_spec : ∃ heap : eval.heap.Heap, eval.heap.Heap.new = ok heap 
       have hd := (view_eq_ok_iff _ _ _).mp hv
       cases c' <;> simp only [CellDraft] at hd
       rfl
-  refine ⟨r.2, by rw [hr, bind_ok]; obtain ⟨_, _⟩ := r; rfl, hcells, PathRep.nil (by rw [hcells]; rfl), fun nodes => ?_⟩
+  have space : e0.cells.val.length + 2 ≤ Usize.max := by rw [hc0]; scalar_tac
+  have empty : r.2.args = e0.args := by
+    rcases intern_args hinv0.index space hr with same | ⟨ix,cell,out,place,eq⟩
+    · rw [same]
+    simp only [eval.heap.Heap.place,ok.injEq,Prod.mk.injEq] at place
+    rw [eq,← place.2]
+  have slots : e0.index.slots.val.length = 16 := by
+    rw [← he0]
+    change sl.val.length = 16
+    rw [hslv]
+    simp
+  have sized : r.2.index.slots.val.length = 16 := by
+    obtain ⟨q,call,_,growth,_⟩ := spec_imp_exists
+      (intern_slots_spec e0 .PathEnd hinv0.index hinv0.few space trivial)
+    obtain rfl := ok_injective (call.symm.trans hr)
+    rcases growth with same | ⟨_,keep⟩ | ⟨large,_⟩
+    · rw [same,slots]
+    · rw [keep,slots]
+    · simp [hc0,slots] at large
+  refine ⟨r.2, by rw [hr, bind_ok]; obtain ⟨_, _⟩ := r; rfl, hcells,
+    PathRep.nil (by rw [hcells]; rfl), by rw [empty,← he0]; rfl, sized, fun nodes => ?_⟩
   have h0 : ∀ i c, r.2.cells.val[i]? = some c → i = 0 ∧ c = .PathEnd := by
     intro i c h
     rw [hcells] at h

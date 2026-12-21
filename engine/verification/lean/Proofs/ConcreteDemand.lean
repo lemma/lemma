@@ -56,10 +56,10 @@ theorem match_site {P : Program} {ev : Evidence} {q : Key} {d : Nat} (site : Sit
     rw [ih matchA h.left.left, Segment.eq_of_matches pos matchT]
     simp
 
-/-- A legal key is needed exactly when a pending `given` of that very key is not supplied. -/
-theorem needed_at_site (hs : Setup c A) (ht : TotalLaw c es) (he : e ∈ es)
+/-- A legal key belongs to the explanation inputs exactly when a pending `given` of that very key is not supplied. -/
+theorem source_at_site (hs : Setup c A) (ht : TotalLaw c es) (he : e ∈ es)
     {k : Key} (key : c.evidence.KeyOf c.prog k) :
-    Needed c A e.place k ↔
+    SourceDemand c A e.place k ↔
       ∃ Φ l, Pending (c.widening A) e.place ⟨Φ, .given l none⟩ ∧
         Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none := by
   obtain ⟨p,r,d,D,m,rfl,site,_⟩ := key

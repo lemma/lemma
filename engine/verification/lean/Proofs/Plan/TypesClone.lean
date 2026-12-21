@@ -1,5 +1,6 @@
 module
 public import Proofs.Plan.TypesSame3
+public import Proofs.Plan.BinderKeys
 import all Aeneas.Std.Core.Core
 public import Aeneas.Std.Primitives
 public import Proofs.Plan.MeasuresBuiltin
@@ -28,84 +29,39 @@ theorem Tt_to_vec {α : Type} (inst : core.clone.Clone α) (h : ∀ x, inst.clon
   have := congrArg Slice.val hs
   simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using this.symm
 
+/-- The direct interpreter has no physical layout. Use one unit per element. -/
+def BinderStorage.elements : BinderStorage := ⟨1,1,1,1⟩
+
+open CopyTrace in
 theorem Tt_clone_meas (m : ir.syntax.Meas) : plan.types.clone_meas m = ok m := by
-  cases m with
-  | Ratio => simp [plan.types.clone_meas]
-  | Dimension d =>
-    simp only [plan.types.clone_meas]
-    rw [Tt_to_vec (BuiltinClone (Usize × I64)) (meas_builtin_clone _) d]
-    simp
-
-theorem Tt_clone_range_of (r : ir.syntax.RangeOf) : plan.types.clone_range_of r = ok r := by
-  cases r with
-  | Number => simp [plan.types.clone_range_of]
-  | Measure m => simp [plan.types.clone_range_of, Tt_clone_meas]
-
-theorem Tt_clone_part (p : ir.syntax.Part) : plan.types.clone_part p = ok p := by
-  cases p <;> simp [plan.types.clone_part, Tt_clone_meas]
-
-theorem Tt_clone_key_part (p : ir.syntax.KeyPart) : plan.types.clone_key_part p = ok p := by
-  cases p <;> simp [plan.types.clone_key_part, Tt_clone_part]
+  have call := direct_ok (measure (s := BinderStorage.elements) (prior := []) (state := ())
+    (direct_fresh _ _) trivial m)
+  simp [plan.types.clone_meas,call,plan.types.copied,uncurry]
 
 theorem Tt_eq_of_spec {α : Type} {r : Result α} {a : α} (h : r ⦃ y => y = a ⦄) : r = ok a := by
   obtain ⟨x, hx, rfl⟩ := Lemma.Proofs.spec_imp_exists h
   exact hx
 
+open CopyTrace in
 theorem TypesCloneKeyParts_proof : TypesCloneKeyParts := by
   intro ps
-  unfold plan.types.clone_key_parts plan.types.clone_key_parts_loop
-  apply Tt_eq_of_spec
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec ir.syntax.KeyPart × Usize) => ps.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ ps.val.length ∧ q.1.val = ps.val.take q.2.val)
-  · rintro ⟨out, i⟩ ⟨hi, ho⟩
-    unfold plan.types.clone_key_parts_loop.body
-    simp only at hi ho ⊢
-    split_ifs with h
-    · have hl : i.val < ps.val.length := by simpa [alloc.vec.Vec.deref] using h
-      step as ⟨kp, hkp⟩
-      rw [Tt_clone_key_part]
-      have hlen : out.val.length < Usize.max := by
-        rw [ho, List.length_take]; have := ps.property; omega
-      step as ⟨out', hout'⟩
-      step as ⟨i', hi'⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
-      rw [hout', ho, hi', List.take_succ_eq_append_getElem hl]
-      have : kp = ps.val[i.val] := by
-        rw [hkp]; simp [alloc.vec.Vec.deref]
-      simp [this]
-    · simp only [spec_ok]
-      have : i.val = ps.val.length := by
-        have : ¬ i.val < ps.val.length := by simpa [alloc.vec.Vec.deref] using h
-        omega
-      apply alloc.vec.Vec.ext
-      rw [ho, this]
-      simp
-  · simp [alloc.vec.Vec.new]
+  have call := direct_ok (keys (s := BinderStorage.elements) (prior := []) (state := ())
+    (direct_fresh _ _) (direct_fresh _ _) trivial ps)
+  simp [plan.types.clone_key_parts,call,plan.types.copied,uncurry]
 
+open CopyTrace in
 theorem TypesCloneElem_proof : TypesCloneElem := by
   intro e
-  cases e with
-  | Boolean => simp [plan.types.clone_elem]
-  | Number => simp [plan.types.clone_elem]
-  | Text => simp [plan.types.clone_elem]
-  | Measure m => simp [plan.types.clone_elem, Tt_clone_meas]
-  | Range r => simp [plan.types.clone_elem, Tt_clone_range_of]
-  | Inst s =>
-    simp only [plan.types.clone_elem]
-    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s]
-    simp
-  | Row d => simp [plan.types.clone_elem]
+  have call := direct_ok (element (s := BinderStorage.elements) (prior := []) (state := ())
+    (direct_fresh _ _) (direct_fresh _ _) trivial e)
+  simp [plan.types.clone_elem,call,plan.types.copied,uncurry]
 
+open CopyTrace in
 theorem TypesCloneTy_proof : TypesCloneTy := by
   intro t
-  cases t with
-  | Elem e => simp [plan.types.clone_ty, TypesCloneElem_proof e]
-  | List e => simp [plan.types.clone_ty, TypesCloneElem_proof e]
-  | Keyed s ps =>
-    simp only [plan.types.clone_ty]
-    rw [Tt_to_vec core.clone.CloneUsize clone_usize_ok s, TypesCloneKeyParts_proof ps]
-    simp
+  have call := direct_ok (typeCopy (s := BinderStorage.elements) (prior := []) (state := ())
+    (direct_fresh _ _) (direct_fresh _ _) (direct_fresh _ _) trivial t)
+  simp [plan.types.clone_ty,call,plan.types.copied,uncurry]
 
 theorem TypesSingle_proof : TypesSingle := by
   intro d n hd

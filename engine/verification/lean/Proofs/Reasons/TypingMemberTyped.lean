@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.ScopeShape
+public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Reasons.TypingNoTypePush
 public import Proofs.Reasons.TypingMemberInstance
 public import Proofs.Reasons.TypingMemberDeclared
@@ -45,13 +48,22 @@ theorem noTypeRep_tyAre (sp : plan.reports.Spot) (F : Reason → Prop)
       · exact Or.inl hc
       · exact Or.inr ⟨q', hq', hc⟩
 
+theorem MemEnv.fit_call {rp : ir.program.Program} {ra : ir.annotations.Annotations}
+    {P : Program} {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition}
+    {m : MemberDecl} {rd : ir.program.Definition} {rm : ir.program.Member}
+    (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
+    : ∃ fit, plan.scope.member_fits rp ra sh d mi = ok fit ∧
+        (fit = true ↔ Ann.Fits (A.member dl m.label) m.expr) :=
+  member_fits_spec E.hin indexes E.hd E.hD E.hm
+
 /-- `typed_reasons`. -/
 theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     {P : Program} {A : Annotations} {d mi : Usize} {dl ll : Nat} {D : Definition}
     {m : MemberDecl} {rd : ir.program.Definition} {rm : ir.program.Member}
-    (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sp : plan.reports.Spot)
-    (out : alloc.vec.Vec plan.reports.Report) (hroom : out.val.length + nodeLimit + 1 < Usize.max) :
-    Spec' (plan.typing_reasons.typed_reasons rp ra sp d mi out)
+    (E : MemEnv rp ra P A d mi dl ll D m rd rm) (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
+    (sp : plan.reports.Spot) (out : alloc.vec.Vec plan.reports.Report)
+    (hroom : out.val.length + nodeLimit + 1 < Usize.max) :
+    Spec' (SC.delivered (plan.typing_reasons.typed_reasons SC.directReports rp sh ra sp d mi ((),out)))
       (fun out' => Acc sp (TyF P A (.member dl ll)) out out'
         (fun c => (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∧
           TyQ P A (.member dl ll) c) (nodeLimit + 1)) := by
@@ -59,20 +71,12 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
       (false = true ↔ TyF P A (.member dl ll) c) := fun c h1 h2 =>
     ⟨fun h => absurd h (by simp), fun h => absurd h (tyf_member_not h1 h2)⟩
   have hmem := Lemma.Ir.member_mem_label E.hmem
-  have hHE : P.HasExpr m.expr :=
-    ⟨D, List.mem_of_getElem? E.hD, Or.inl ⟨m, hmem.1, Relation.ReflTransGen.refl⟩⟩
-  have hlbl : rm.label.val = m.label := E.hmr.1.1
   unfold plan.typing_reasons.typed_reasons
   rw [E.idx_def]
   simp only [Std.bind_ok]
   rw [E.idx_mem]
   simp only [Std.bind_ok]
-  obtain ⟨ann, hann1, hann⟩ := spec_imp_exists (Lemma.Link.member_ann_rep E.hin.2.2.1 E.hD hmem.1 d rm.label
-    E.hd.1 hlbl)
-  rw [hann1]
-  simp only [Std.bind_ok]
-  obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A rm.expr ann m.expr (A.member dl m.label)
-    E.hin hHE E.hmr.2.2.2 hann
+  obtain ⟨fit,hfitc,hfiti⟩ := E.fit_call sh indexes
   rw [hfitc]
   simp only [Std.bind_ok]
   have hfiti' : fit = true ↔ Ann.Fits (A.member dl ll) m.expr := by
@@ -95,25 +99,29 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
   have hnoRoom : ∀ n : Nat, n ≤ nodeLimit → out.val.length + n + 1 < Usize.max := by
     intro n hn; omega
   by_cases hfit : fit = true
-  · simp only [hfit, ↓reduceIte]
-    refine Spec'.bind (least_type_none E.hin _ _ hwf0 hs0 E.hmr.2.2.2
-      ⟨A.member dl ll, hfiti'.mp hfit, hszA⟩ (by have hnl := nodeLimit_large; simp; omega)) ?_
-    rintro o ⟨hnone, hsome⟩
+  · obtain ⟨o,call,hnone,hsome⟩ := least_type_none E.hin (index := some sh.members)
+      (by intro t eq; cases eq; exact indexes.members) _ _ hwf0 hs0 E.hmr.2.2.2
+      ⟨A.member dl ll, hfiti'.mp hfit, hszA⟩ (by have hnl := nodeLimit_large; simp; omega)
+    change plan.typing.least_in (some sh.members) rp _ none rm.expr = ok o at call
+    simp only [uncurry,hfit,↓reduceIte,SC.directReports,
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.infer,call,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch]
     cases o with
     | none =>
       have hHasNot : ¬ Typed.Has P ⟨dl, []⟩ m.expr := hnone.mp (by simp [core.option.Option.is_none])
       · dsimp only
         unfold plan.typing_reasons.push_no_type
         obtain ⟨found, hfound1, Ls, hforall, hLs1, hLs2, hLs3, hLs4, hLs5⟩ :=
-          hNT rp ra P A d rm.expr dl m.expr (A.member dl ll) E.hin E.hd hdl
+          hNT rp ra P A d rm.expr dl m.expr (A.member dl ll) E.hin sh.members indexes.members E.hd hdl
             E.hmr.2.2.2 (hfiti'.mp hfit) hszA hHasNot
-        rw [hfound1]
-        simp only [Std.bind_ok]
+        simp only [uncurry,hfound1,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
         have hroomL : out.val.length + Ls.length < Usize.max := by
           have : Ls.length ≤ nodeLimit := by omega
           omega
-        refine Spec'.mono (push_no_type_loop_spec sp found Ls hforall out hroomL) ?_
-        rintro out' ⟨new, hnew, hrep⟩
+        obtain ⟨out',call,new,hnew,hrep⟩ := push_no_type_loop_spec sp found Ls hforall out hroomL
+        rw [SC.delivered_ok.mp call]
+        simp only [bind_ok,uncurry,SC.delivered_value]
+        apply Spec'.of_ok
         have hflag : ∀ q ∈ Ls, q.2 = true ↔ TyF P A (.member dl ll) (.noType q.1) := by
           intro q hq
           obtain ⟨-, hq2⟩ := hLs1 q hq
@@ -148,7 +156,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
       have hcheck : Typing.check P dl T m.ty ↔ Typed P ⟨dl, []⟩ m.expr m.ty :=
         (Typing.typed_iff_check hwf0 hLeast).symm
       by_cases hb : b1 = true
-      · simp only [hb, ↓reduceIte]
+      · simp only [hb, SC.delivered_value, ↓reduceIte]
         refine Spec'.of_ok ⟨[], by simp, (TyAre.nil sp _).congr (fun c => ?_), by simp⟩
         constructor
         · intro h; exact h.elim
@@ -160,7 +168,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
       · obtain ⟨wf, hwf, hwfi⟩ := tyWf_proof rp ra P A d rm.ty dl m.ty E.hin E.hd E.hmr.2.1
         simp only [hb, Bool.false_eq_true, ↓reduceIte]
         rw [hwf]
-        simp only [Std.bind_ok, plan.typing_reasons.report]
+        simp only [Std.bind_ok, plan.typing_reasons.report, plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report, Std.bind_assoc,uncurry, SC.delivered_bind, SC.delivered_value,Std.bind_pure]
         have hroom1 : out.val.length < Usize.max := by omega
         refine Spec'.mono (Spec'.push out (⟨sp, plan.reports.Rejection.Typing,
           plan.reports.Reason.DeclaredTypeMismatch, decide (¬ wf = true)⟩ : plan.reports.Report) hroom1) ?_
@@ -190,7 +198,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
           · rfl
           · exact (hq'.1.1 ⟨T, hLeast.1⟩).elim
   · have hfF : fit = false := Bool.eq_false_iff.mpr hfit
-    simp only [hfF, Bool.false_eq_true, ↓reduceIte]
+    simp only [uncurry, hfF, Bool.false_eq_true, ↓reduceIte,SC.delivered_value]
     refine Spec'.of_ok ⟨[], by simp, (TyAre.nil sp _).congr (fun c => ?_), by simp⟩
     constructor
     · intro h; exact h.elim

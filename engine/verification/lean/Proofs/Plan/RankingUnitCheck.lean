@@ -9,7 +9,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Link
 
-open Lemma.Ir Lemma.Proofs
+open Lemma.Ir Lemma.Proofs SC.DiscoveryWriter
 
 theorem rk_zip_map_fst {α β γ : Type} (f : α → γ) (Q : γ × β → Prop) :
     ∀ (l1 : List α) (l2 : List β),
@@ -57,9 +57,12 @@ theorem rk_forall₂_map_mem {α β γ : Type} {R : γ → β → Prop} {f : α 
       · exact ⟨_, hr⟩
       · exact ih hrs hx
 
-theorem rk_check_unit (hL : Decide.leastType) {P : Program} {A : Annotations}
-    {rp : ir.program.Program} {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
-    (hAll : AnnRepAll ra A) {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
+theorem rk_check_unit {P : Program} {A : Annotations}
+    {rp : ir.program.Program}
+    {members : eval.table.KeyTable} (hMembers : KeyTableRep members (onTwo (memberAt rp))) {ra : ir.annotations.Annotations} (hin : PlanInputs rp ra P A)
+    (hAll : AnnRepAll ra A)
+    (roots : eval.table.KeyTable)
+    {item : plan.ranking.Item} {L : RkI} (hit : RkItemRep P rp ra item L)
     (fs : alloc.vec.Vec ir.program.Factor) (fl : List (Expr × Nat × Nat × Int))
     (hE : L.e = .unit fl) (hF : FactorsRep rp.exprs.nodes.val fs.val fl) (parts : Slice Usize)
     (view : parts.val.map (·.val) = nodeParts (ir.program.Node.Unit fs))
@@ -67,11 +70,11 @@ theorem rk_check_unit (hL : Decide.leastType) {P : Program} {A : Annotations}
       parts.val L.e.parts)
     (hlt : ∀ y ∈ parts.val, y.val < item.expr.val)
     (stack : alloc.vec.Vec plan.ranking.Item)
-    (hcap : stack.val.length + parts.val.length ≤ Usize.max)
+    (hcap : stack.val.length + parts.val.length ≤ nodeLimit) (copies : RankCopies item)
     (hbn : L.Γ.binders.length < nodeLimit) :
-    plan.ranking.check_other rp ra item (ir.program.Node.Unit fs) stack ⦃ r =>
-      RkStep P A rp ra item L stack r ⦄ := by
-  unfold plan.ranking.check_other
+    ∃ r, Checks (fun inst state => plan.ranking.check_other inst state (members,roots) rp ra item (ir.program.Node.Unit fs) stack) r ∧
+      RkStep P A rp ra item L stack r := by
+  simp only [plan.ranking.check_other,uncurry]
   obtain ⟨i, hi, hiv⟩ := hit.2.2.2.1.parts_len
   rw [hi]
   simp only [bind_ok]
@@ -100,16 +103,40 @@ theorem rk_check_unit (hL : Decide.leastType) {P : Program} {A : Annotations}
     rw [hep] at h
     obtain ⟨t, ht⟩ := rk_forall₂_map_mem h hf
     exact ⟨t, ht.1, ht.2⟩
-  have hpush := rk_push_parts_below TypesCloneTy_proof hin.2.2.2.1 item L.a hit.2.2.2.1 (ir.program.Node.Unit fs) parts view stack hcap
-  step with hpush as ⟨b, st1, hb1, hb2⟩
+  have hpush := rk_push_parts_below hin.2.2.2.1 item L.a hit.2.2.2.1 (ir.program.Node.Unit fs) parts view stack hcap copies
+  obtain ⟨⟨b,st1⟩,push,hb1,hb2⟩ := hpush
   by_cases hb : b = true
-  · simp only [hb, ↓reduceIte]
-    have hun := rk_unit_ranks_ok hL item ⟨hin, hit.2.2.2.2.1, hit.2.1⟩ hAll L.a hit.2.2.2.1
+  · subst b
+
+    have hun := rk_unit_ranks_ok hMembers item ⟨hin, hit.2.2.2.2.1, hit.2.1⟩ hAll L.a hit.2.2.2.1
       (alloc.vec.Vec.deref fs) fl (by simpa [alloc.vec.Vec.deref] using hF) hfe hbn
-    step with hun as ⟨b1, hb1'⟩
+    obtain ⟨b1,read,hb1'⟩ := hun
+    refine ⟨(b1,st1),?_,?_⟩
+    · apply push.thenCall
+      case success =>
+        intro M inst state mid h
+        simp only [h,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,ite_true]
+        rfl
+      case failure =>
+        intro M inst state reason mid h
+        simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      apply read.thenCall (Checks.pure _)
+      · intro M inst state mid h
+        simp [h,uncurry]
+      · intro M inst state reason mid h
+        simp [h,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     exact rk_step_core hit _ parts.val parts.property hparts hlt
-      ⟨⟨fun h => ⟨hb1.mp hb, hb1'.mp h⟩, fun h => hb1'.mpr h.2⟩, fun _ => hb2 hb⟩ hRk
-  · simp only [hb, Bool.false_eq_true, ↓reduceIte, spec_ok]
+      ⟨⟨fun h => ⟨hb1.mp rfl, hb1'.mp h⟩, fun h => hb1'.mpr h.2⟩, fun _ => hb2 rfl⟩ hRk
+  · have fail : b = false := by simpa using hb
+    subst b
+    refine ⟨(false,st1),push.thenCall (Checks.pure _) ?_ ?_,?_⟩
+    · intro M inst state mid h
+      simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M inst state reason mid h
+      simp [h,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     exact rk_step_core hit (X := ∀ f ∈ fl, rkUnitCond P L.Γ A L.a.rank f) parts.val parts.property
       hparts hlt
       ⟨⟨fun h => absurd h (by simp), fun h => absurd (hb1.mpr h.1) hb⟩, fun h => absurd h (by simp)⟩ hRk

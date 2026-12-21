@@ -1,4 +1,8 @@
 module
+public import Proofs.Plan.ScopeShape
+public import Proofs.Reasons.RankingScan
+public import Proofs.Plan.ReportsSpots
+public import Proofs.Plan.Pl2Roots
 public import Proofs.Reasons.RankingAddRust
 public import Proofs.Reasons.ScopeSpot
 public import Proofs.Reasons.ScopeRows
@@ -40,13 +44,15 @@ def RkFit (A : Annotations) (D : Definition) (dl ml ul : Nat) : Prop :=
   ∀ tb ∈ D.tables, tb.measure = ml → ∀ rw ∈ tb.rows, rw.name = ul → Ann.Fits (A.size dl ml ul) rw.size
 
 /-- `member_reasons`. -/
-theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
+theorem rr_member_reasons (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
     (d l : Usize) (dl ll : Nat) (hd : NatRep d dl) (hl : NatRep l ll) (D : Definition)
     (hDl : P.definitions[dl]? = some D)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length ≤ Usize.max / 2) :
-    plan.ranking_reasons.member_reasons rp ra d l out ⦃ out' =>
+    plan.ranking_reasons.member_reasons SC.directReports sh rp ra d l out () ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧ ∃ fs, RkOut (plan.reports.Spot.Member d l) new false fs ∧
         ((∃ m, D.member ll = some m ∧ Ann.Fits (A.member dl ll) m.expr ∧
           RankOut P A dl m.expr (A.member dl ll) fs) ∨
@@ -56,13 +62,12 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
   unfold plan.ranking_reasons.member_reasons
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
   have hrd' : rp.definitions.val[d.val]? = some rd := by rw [hd.1]; exact hrd
-  rw [alloc.vec.Vec.index_slice_index, vec_idx d hrd']
-  simp only [bind_ok]
+  rw [declaration_lookup_eq indexes.members d l hrd']
   step with scopeA_find_member hdr l as ⟨o, ho⟩
   cases o with
   | none =>
     simp only [spec_ok]
-    refine ⟨[], by simp, [], ⟨[], rfl, by simp, by simp⟩, Or.inr ⟨rfl, Or.inl ?_⟩⟩
+    refine ⟨out, rfl, [], by simp, [], ⟨[], rfl, by simp, by simp⟩, Or.inr ⟨rfl, Or.inl ?_⟩⟩
     rw [← hl.1]; exact ho
   | some mi =>
     simp only []
@@ -70,34 +75,34 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
     rw [hl.1] at hmem
     · obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have hmmem := Lemma.Ir.member_mem_label hmem
+      rw [root_annotation_eq indexes.roots]
       step with Lemma.Link.member_ann_rep hin.2.2.1 hDl hmmem.1 d l hd.1 (by rw [hl.1]; exact hmmem.2.symm)
         as ⟨ann, hann⟩
       rw [hmmem.2] at hann
+      simp only [vec_idx d hrd', bind_ok]
       rw [vec_idx mi hrm]
       simp only [bind_ok]
-      have hHE : P.HasExpr m.expr :=
-        ⟨D, List.mem_of_getElem? hDl, Or.inl ⟨m, hmmem.1, Relation.ReflTransGen.refl⟩⟩
-      obtain ⟨fit, hfitc, hfiti⟩ := Decide.fits_proof rp ra P A rm.expr ann m.expr
-        (A.member dl ll) hin hHE hmrep.2.2.2 hann
+      obtain ⟨fit, hfitc, hfiti⟩ := member_fits_spec hin indexes hd hDl hm'
+      rw [hmmem.2] at hfiti
       rw [hfitc]
       simp only [bind_ok]
       by_cases hfb : fit = true
       · have hFit : Ann.Fits (A.member dl ll) m.expr := hfiti.mp hfb
-        obtain ⟨t, ht, hts⟩ : ∃ t : Ann, Ann.Fits t m.expr ∧ t.size < nodeLimit :=
-          ⟨A.member dl ll, hFit, by
-            have := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hann
-            have h2 := ty_annSize_eq _ (A.member dl ll) le_rfl
-            omega⟩
+        have hts : (A.member dl ll).size < nodeLimit := by
+          have := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 hann
+          have eq := ty_annSize_eq _ (A.member dl ll) le_rfl
+          omega
         simp only [hfb, ↓reduceIte]
-        step with rr_rank_paths hL hTy hin hAll hd hmrep.2.2.2 hann hHE ht hts as
-          ⟨found, fs, hfs, hout', hidx, hflen⟩
+        obtain ⟨found,run,_,fs,hfs,hout',hidx,hflen⟩ :=
+          rr_rank_paths hTy hin hAll indexes.members indexes.roots hd hmrep.2.2.2 hann hFit hts
+        simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         have hcap : out.val.length + (found.deref.val.length - (0#usize).val) < Usize.max := by
           rw [Lemma.Proofs.deref_val]; simp
           omega
         unfold plan.ranking_reasons.push_found
         step with rr_push_found_loop (plan.reports.Spot.Member d l) found.deref out 0#usize (by simp) hcap
-          as ⟨out', hout''⟩
-        refine ⟨_, hout'', fs, ⟨found.val, hfs, ?_, ?_⟩, Or.inl ⟨m, hmem, hFit, hout'⟩⟩
+          as ⟨result, out', eq, hout''⟩
+        refine ⟨out', eq, _, hout'', fs, ⟨found.val, hfs, ?_, ?_⟩, Or.inl ⟨m, hmem, hFit, hout'⟩⟩
         · intro g hg i hi
           have hmem' : (g.path.val.map (·.val), g.secondary) ∈ fs := by
             rw [← hfs]; exact List.mem_map.mpr ⟨g, hg, rfl⟩
@@ -105,588 +110,8 @@ theorem rr_member_reasons (hL : Decide.leastType) (hTy : Decide.typedAs)
         · rw [Lemma.Proofs.deref_val]; simp [mkRankReport]
       · have hfb' : fit = false := by simpa using hfb
         simp only [hfb', Bool.false_eq_true, ↓reduceIte, spec_ok]
-        exact ⟨[], by simp, [], ⟨[], rfl, by simp, by simp⟩,
+        exact ⟨out, rfl, [], by simp, [], ⟨[], rfl, by simp, by simp⟩,
           Or.inr ⟨rfl, Or.inr ⟨m, hmem, fun h => by simp [hfiti.mpr h] at hfb'⟩⟩⟩
-
-end Lemma.Link
-
-namespace Lemma.Link
-
-open Lemma.Ir Lemma.Proofs Classical
-
-theorem Agg.congr {fs : List (List Nat × Bool)} {F S F' S' : List Nat → Prop} (h : Agg fs F S)
-    (hF : ∀ ns, F ns ↔ F' ns) (hS : ∀ ns, S ns ↔ S' ns) : Agg fs F' S' := by
-  obtain ⟨h1, h2, h3, h4⟩ := h
-  exact ⟨h1, fun g hg => ⟨(hF _).mp (h2 g hg).1, (h2 g hg).2.trans (hS _)⟩,
-    fun ns hns => h3 ns ((hF _).mpr hns), fun ns hns => (hF _).mp (h4 ns ((hS _).mpr hns))⟩
-
-theorem secondaryAt_failsAt {P : Program} {A : Annotations} {Γ : Scope} {e : Expr} {a : Ann}
-    {ns : List Nat} (h : Ranked.SecondaryAt P A Γ e a ns) : Ranked.FailsAt P A Γ e a ns := by
-  rcases h with ⟨h0, c, n, hw, hin, -⟩ | ⟨h, -⟩
-  · exact ⟨h0, c, n, hw, hin⟩
-  · exact h
-
-theorem length_addOne_le (fs : List (List Nat × Bool)) (f : List Nat × Bool) :
-    (addOne fs f).length ≤ fs.length + 1 := by
-  unfold addOne
-  simp only [List.length_append, List.length_map]
-  split <;> simp
-
-theorem length_addFound_le (more fs : List (List Nat × Bool)) :
-    (addFound fs more).length ≤ fs.length + more.length := by
-  induction more generalizing fs with
-  | nil => simp [addFound]
-  | cons g more ih =>
-    unfold addFound at ih ⊢
-    simp only [List.foldl_cons, List.length_cons]
-    have := ih (addOne fs g)
-    have := length_addOne_le fs g
-    omega
-
-/-- The row predicates of the failures, for a row of the unit. -/
-def RowF (P : Program) (A : Annotations) (dl ml ul : Nat) (paths : Bool) (rw : UnitRow)
-    (ns : List Nat) : Prop :=
-  paths = true ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns
-
-def RowS (P : Program) (A : Annotations) (dl ml ul : Nat) (paths : Bool) (rw : UnitRow)
-    (ns : List Nat) : Prop :=
-  paths = true ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns
-
-/-- One row joins the failures found. -/
-theorem rr_row_join {P : Program} {A : Annotations} {dl ml ul : Nat} {paths : Bool} {rw : UnitRow}
-    {fs fsr : List (List Nat × Bool)} {F S : List Nat → Prop} (h : Agg fs F S)
-    (hr : paths = true → RankOut P A dl rw.size (A.size dl ml ul) fsr) (hnr : paths = false → fsr = []) :
-    Agg (addFound fs fsr) (fun ns => F ns ∨ RowF P A dl ml ul paths rw ns)
-      (fun ns => S ns ∨ RowS P A dl ml ul paths rw ns) := by
-  have h1 := addFound_agg h fsr
-  refine h1.congr (fun ns => ?_) (fun ns => ?_)
-  · apply or_congr_right
-    unfold RowF
-    by_cases hp : paths = true
-    · obtain ⟨-, hm, hc⟩ := hr hp
-      simp only [hp, true_and]
-      constructor
-      · rintro ⟨g, hg, rfl⟩; exact (hm g hg).1
-      · intro hf; obtain ⟨b, hb⟩ := hc ns hf; exact ⟨_, hb, rfl⟩
-    · have : paths = false := by simpa using hp
-      simp [this, hnr this]
-  · apply or_congr_right
-    unfold RowS
-    by_cases hp : paths = true
-    · obtain ⟨-, hm, hc⟩ := hr hp
-      simp only [hp, true_and]
-      constructor
-      · rintro ⟨g, hg, rfl, hb⟩; exact ((hm g hg).2.mp hb)
-      · intro hs
-        obtain ⟨b, hb⟩ := hc ns (secondaryAt_failsAt hs)
-        exact ⟨_, hb, rfl, ((hm _ hb).2.mpr hs)⟩
-    · have : paths = false := by simpa using hp
-      simp [this, hnr this]
-
-/-- The path of a failure is a path of the evidence. -/
-theorem rr_walk_follow {P : Program} :
-    ∀ (ns : List Nat) (c : Scope × List (Nat × Nat)) (n : Expr × Ann) (c' : Scope × List (Nat × Nat))
-      (n' : Expr × Ann), Walk P.RankStep ns c n c' n' → SC.follow SC.annKids ns n.2 = some n'.2
-  | [], c, n, c', n', h => by obtain ⟨rfl, rfl⟩ := h; rfl
-  | i :: ns, c, n, c', n', h => by
-    obtain ⟨c1, n1, hs, hw⟩ := h
-    have := rr_walk_follow ns c1 n1 c' n' hw
-    simp only [SC.follow, SC.annKids, hs.2.1, Option.bind_some]
-    exact this
-
-theorem rr_failsAt_follow {P : Program} {A : Annotations} {Γ : Scope} {e : Expr} {a : Ann}
-    {ns : List Nat} (h : Ranked.FailsAt P A Γ e a ns) : (SC.follow SC.annKids ns a).isSome := by
-  obtain ⟨-, c, n, hw, -⟩ := h
-  rw [rr_walk_follow ns _ _ _ _ hw]
-  rfl
-
-/-- The loop over the rows of a table, for the size of a unit. -/
-theorem rr_size_rows (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
-    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (d u t : Usize) (dl ml ul : Nat)
-    (hd : NatRep d dl) (hu : NatRep u ul) (rd : ir.program.Definition)
-    (hrd : rp.definitions.val[d.val]? = some rd) (D : Definition)
-    (hDl : P.definitions[dl]? = some D) (tb : Table) (htb : tb ∈ D.tables)
-    (rt : ir.program.Table) (hrt : rd.tables.val[t.val]? = some rt)
-    (hrep : TableRep rp.exprs.nodes.val rt tb) (ann : plan.AnnRef)
-    (hA : (∃ rw ∈ tb.rows, rw.name = ul) → AnnRefRep ra ann (A.size dl ml ul))
-    (paths : Bool) (hTB : paths = true → ∀ rw ∈ tb.rows, rw.name = ul →
-      ∃ t : Ann, Ann.Fits t rw.size ∧ t.size < nodeLimit) (F0 S0 : List Nat → Prop) (Rb : Nat)
-    (r0 : Usize) (hr0 : r0.val ≤ tb.rows.length)
-    (found0 : alloc.vec.Vec plan.ranking_reasons.Found) (any0 : Bool)
-    (fs0 : List (List Nat × Bool)) (hf0 : FoundRep found0.val fs0) (hAgg0 : Agg fs0 F0 S0)
-    (prev : ∀ ns, F0 ns → (SC.follow SC.annKids ns (A.size dl ml ul)).isSome)
-    (hlen0 : found0.val.length ≤ (Rb + r0.val) * (nameLimit - 1)) :
-    plan.ranking_reasons.size_reasons_of_loop0_loop0 rp.exprs rp.definitions rp.measures rp.root ra
-      d u ann paths found0 any0 t r0 ⦃ r =>
-      ∃ fs, FoundRep r.1.val fs ∧
-        Agg fs (fun ns => F0 ns ∨ ∃ j, r0.val ≤ j ∧ ∃ rw, tb.rows[j]? = some rw ∧ rw.name = ul ∧
-            RowF P A dl ml ul paths rw ns)
-          (fun ns => S0 ns ∨ ∃ j, r0.val ≤ j ∧ ∃ rw, tb.rows[j]? = some rw ∧ rw.name = ul ∧
-            RowS P A dl ml ul paths rw ns) ∧
-        (r.2 = true ↔ any0 = true ∨ ∃ j, r0.val ≤ j ∧ ∃ rw, tb.rows[j]? = some rw ∧ rw.name = ul) ∧
-        r.1.val.length ≤ (Rb + tb.rows.length) * (nameLimit - 1) ⦄ := by
-  have hlen : rt.rows.val.length = tb.rows.length := hrep.2.length_eq
-  have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl
-  have hmax := nodeLimit_room
-  unfold plan.ranking_reasons.size_reasons_of_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.ranking_reasons.Found × Bool × Usize) =>
-      tb.rows.length - q.2.2.val)
-    (inv := fun q => r0.val ≤ q.2.2.val ∧ q.2.2.val ≤ tb.rows.length ∧
-      ∃ fs, FoundRep q.1.val fs ∧
-        Agg fs (fun ns => F0 ns ∨ ∃ j, r0.val ≤ j ∧ j < q.2.2.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-            rw.name = ul ∧ RowF P A dl ml ul paths rw ns)
-          (fun ns => S0 ns ∨ ∃ j, r0.val ≤ j ∧ j < q.2.2.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-            rw.name = ul ∧ RowS P A dl ml ul paths rw ns) ∧
-        (q.2.1 = true ↔ any0 = true ∨ ∃ j, r0.val ≤ j ∧ j < q.2.2.val ∧ ∃ rw, tb.rows[j]? = some rw ∧
-          rw.name = ul) ∧
-        q.1.val.length ≤ (Rb + q.2.2.val) * (nameLimit - 1))
-  · rintro ⟨found, any, r⟩ ⟨hr1, hr2, fs, hfs, hAgg, hany, hfl⟩
-    simp only at hr1 hr2 hfs hAgg hany hfl ⊢
-    unfold plan.ranking_reasons.size_reasons_of_loop0_loop0.body
-    simp only [alloc.vec.Vec.index_slice_index]
-    rw [vec_idx d hrd]
-    simp only [bind_ok]
-    rw [vec_idx t hrt]
-    simp only [bind_ok]
-    by_cases hlt : r.val < tb.rows.length
-    · have hlt' : r < alloc.vec.Vec.len rt.rows := (vec_len_lt rt.rows r).mpr (by omega)
-      simp only [hlt', ↓reduceIte]
-      obtain ⟨rw, hrw⟩ : ∃ rw, tb.rows[r.val]? = some rw :=
-        ⟨tb.rows[r.val], List.getElem?_eq_getElem hlt⟩
-      obtain ⟨rr, hrr, hrow⟩ := PremRow_of_rep hrep hrw
-      rw [vec_idx r hrr]
-      simp only [bind_ok]
-      have hrmem : rw ∈ tb.rows := List.mem_of_getElem? hrw
-      have hnm : rr.name = u ↔ rw.name = ul := by
-        constructor
-        · intro h; have := hrow.1.1; have := hu.1; rw [h] at *; omega
-        · intro h; apply UScalar.eq_of_val_eq; have := hrow.1.1; have := hu.1; omega
-      by_cases hname : rr.name = u
-      · simp only [hname, ↓reduceIte]
-        have hnmr : rw.name = ul := hnm.mp hname
-        have hr0r : r0.val ≤ r.val := hr1
-        have hsucc : ∀ (Q : UnitRow → Prop),
-            (∃ j, r0.val ≤ j ∧ j < r.val + 1 ∧ ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul ∧ Q rw') ↔
-            ((∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul ∧ Q rw') ∨
-              Q rw) := by
-          intro Q
-          constructor
-          · rintro ⟨j, hj1, hj2, rw', hrw', hn', hq⟩
-            by_cases hjr : j = r.val
-            · subst hjr
-              rw [hrw] at hrw'; cases hrw'
-              exact Or.inr hq
-            · exact Or.inl ⟨j, hj1, by omega, rw', hrw', hn', hq⟩
-          · rintro (⟨j, hj1, hj2, rw', hrw', hn', hq⟩ | hq)
-            · exact ⟨j, hj1, by omega, rw', hrw', hn', hq⟩
-            · exact ⟨r.val, hr0r, by omega, rw, hrw, hnmr, hq⟩
-        by_cases hp : paths = true
-        · subst hp
-          simp only [↓reduceIte]
-          obtain ⟨tt, htt, htts⟩ := hTB rfl rw hrmem hnmr
-          have hHE := SC.hasExpr_row hDmem htb hrmem
-          step with rr_rank_paths hL hTy hin hAll hd hrow.2 (hA ⟨rw, hrmem, hnmr⟩) hHE htt htts as
-            ⟨here, fsr, hfr, hRO, hidx, hl⟩
-          have hcap : found.val.length + (here.deref.val.length - (0#usize).val) < Usize.max := by
-            rw [Lemma.Proofs.deref_val]
-            have hsz := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 (hA ⟨rw, hrmem, hnmr⟩)
-            have hnd : (fs.map (·.1)).Nodup := by
-              rw [List.Nodup, List.pairwise_map]; exact hAgg.1
-            have count := SC.paths_le (A.size dl ml ul) (fs.map (·.1)) hnd (fun q hq => by
-              obtain ⟨g, hg, rfl⟩ := List.mem_map.mp hq
-              rcases (hAgg.2.1 g hg).1 with old | ⟨_, _, _, _, _, _, _, failed⟩
-              · exact prev _ old
-              · exact rr_failsAt_follow failed)
-            have len := congrArg List.length hfs
-            simp only [List.length_map] at count len
-            have := nodeLimit_large
-            omega
-          unfold plan.ranking_reasons.add_found
-          step with rr_add_found_loop here.deref found 0#usize (by simp) hcap as ⟨found1, hf1⟩
-          step as ⟨r1, hr1'⟩
-          have hfs1 := hf1 fs hfs
-          have hmapeq : (here.deref.val.drop (0#usize).val).map
-              (fun g => (g.path.val.map (·.val), g.secondary)) = fsr := by
-            have h4 : (0#usize).val = 0 := rfl
-            rw [h4, List.drop_zero, Lemma.Proofs.deref_val]
-            exact hfr
-          have hfs1' : FoundRep found1.val (addFound fs fsr) := by rw [← hmapeq]; exact hfs1
-          have hagg := rr_row_join (dl := dl) (ml := ml) (ul := ul) (paths := true) (rw := rw) hAgg
-            (fun _ => hRO) (fun h => absurd h (by decide))
-          have hF : ∀ ns, ((F0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowF P A dl ml ul true rw' ns) ∨ RowF P A dl ml ul true rw ns) ↔
-              (F0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowF P A dl ml ul true rw' ns) := by
-            intro ns
-            rw [hr1', or_assoc, ← hsucc (fun rw' => RowF P A dl ml ul true rw' ns)]
-          have hS : ∀ ns, ((S0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowS P A dl ml ul true rw' ns) ∨ RowS P A dl ml ul true rw ns) ↔
-              (S0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowS P A dl ml ul true rw' ns) := by
-            intro ns
-            rw [hr1', or_assoc, ← hsucc (fun rw' => RowS P A dl ml ul true rw' ns)]
-          have hAny : (true = true ↔ any0 = true ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧
-              ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul) :=
-            ⟨fun _ => Or.inr ⟨r.val, hr0r, by omega, rw, hrw, hnmr⟩, fun _ => rfl⟩
-          have hLen : found1.val.length ≤ (Rb + r1.val) * (nameLimit - 1) := by
-            have h1 := congrArg List.length hfs1'
-            simp only [List.length_map] at h1
-            have h2 := length_addFound_le fsr fs
-            have h3 := congrArg List.length hfs
-            have h4 := congrArg List.length hfr
-            simp only [List.length_map] at h3 h4
-            have h5 : (Rb + r1.val) * (nameLimit - 1) =
-                (Rb + r.val) * (nameLimit - 1) + (nameLimit - 1) := by
-              rw [hr1', ← Nat.succ_mul]; congr 1
-            have h6 : here.val.length < nameLimit := lt_of_lt_of_le hl nodeLimit_room.2
-            have h7 : (nameLimit - 1) ≥ fsr.length := by omega
-            omega
-          exact ⟨by omega, by omega, ⟨_, hfs1', hagg.congr hF hS, by simpa using hAny, hLen⟩, by omega⟩
-        · have hpf : paths = false := by simpa using hp
-          subst hpf
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          step as ⟨r1, hr1'⟩
-          have hRF : ∀ (rw' : UnitRow) (ns : List Nat), ¬ RowF P A dl ml ul false rw' ns :=
-            fun _ _ h => by cases h.1
-          have hRS : ∀ (rw' : UnitRow) (ns : List Nat), ¬ RowS P A dl ml ul false rw' ns :=
-            fun _ _ h => by cases h.1
-          have hF : ∀ ns, (F0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowF P A dl ml ul false rw' ns) ↔
-              (F0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowF P A dl ml ul false rw' ns) := by
-            intro ns
-            rw [hr1', hsucc (fun rw' => RowF P A dl ml ul false rw' ns), ← or_assoc]
-            exact ⟨fun h => Or.inl h, fun h => h.elim id (fun h => absurd h (hRF _ _))⟩
-          have hS : ∀ ns, (S0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowS P A dl ml ul false rw' ns) ↔
-              (S0 ns ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧ ∃ rw', tb.rows[j]? = some rw' ∧
-              rw'.name = ul ∧ RowS P A dl ml ul false rw' ns) := by
-            intro ns
-            rw [hr1', hsucc (fun rw' => RowS P A dl ml ul false rw' ns), ← or_assoc]
-            exact ⟨fun h => Or.inl h, fun h => h.elim id (fun h => absurd h (hRS _ _))⟩
-          have hAny : (true = true ↔ any0 = true ∨ ∃ j, r0.val ≤ j ∧ j < r1.val ∧
-              ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul) :=
-            ⟨fun _ => Or.inr ⟨r.val, hr0r, by omega, rw, hrw, hnmr⟩, fun _ => rfl⟩
-          have hLen : (Rb + r.val) * (nameLimit - 1) ≤ (Rb + r1.val) * (nameLimit - 1) :=
-            Nat.mul_le_mul_right _ (by omega)
-          exact ⟨by omega, by omega, ⟨fs, hfs, hAgg.congr hF hS, by simpa using hAny, by omega⟩, by omega⟩
-      · simp only [hname, ↓reduceIte]
-        step as ⟨r1, hr1'⟩
-        refine ⟨by omega, by omega, ⟨fs, hfs, hAgg.congr (fun ns => ?_) (fun ns => ?_), ?_, ?_⟩, by omega⟩
-        · constructor
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-            · exact Or.inl h
-            · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn', hE⟩
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-            · exact Or.inl h
-            · by_cases hjr : j = r.val
-              · subst hjr
-                rw [hrw] at hrw'; cases hrw'
-                exact absurd (hnm.mpr hn') hname
-              · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn', hE⟩
-        · constructor
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-            · exact Or.inl h
-            · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn', hE⟩
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-            · exact Or.inl h
-            · by_cases hjr : j = r.val
-              · subst hjr
-                rw [hrw] at hrw'; cases hrw'
-                exact absurd (hnm.mpr hn') hname
-              · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn', hE⟩
-        · rw [hany]
-          constructor
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn'⟩)
-            · exact Or.inl h
-            · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn'⟩
-          · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn'⟩)
-            · exact Or.inl h
-            · by_cases hjr : j = r.val
-              · subst hjr
-                rw [hrw] at hrw'; cases hrw'
-                exact absurd (hnm.mpr hn') hname
-              · exact Or.inr ⟨j, hj1, by omega, rw', hrw', hn'⟩
-        · have : (Rb + r.val) * (nameLimit - 1) ≤ (Rb + r1.val) * (nameLimit - 1) := by
-            apply Nat.mul_le_mul_right; omega
-          omega
-    · have hlt' : ¬ r < alloc.vec.Vec.len rt.rows := fun h => hlt (by
-        have := (vec_len_lt rt.rows r).mp h; omega)
-      simp only [hlt', ↓reduceIte, spec_ok]
-      have hrl : r.val = tb.rows.length := by omega
-      refine ⟨fs, hfs, hAgg.congr (fun ns => ?_) (fun ns => ?_), ?_, by rw [← hrl]; exact hfl⟩
-      · constructor
-        · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, rw', hrw', hn', hE⟩
-        · rintro (h | ⟨j, hj1, rw', hrw', hn', hE⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, by rw [hrl]; exact (List.getElem?_eq_some_iff.mp hrw').1, rw',
-              hrw', hn', hE⟩
-      · constructor
-        · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn', hE⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, rw', hrw', hn', hE⟩
-        · rintro (h | ⟨j, hj1, rw', hrw', hn', hE⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, by rw [hrl]; exact (List.getElem?_eq_some_iff.mp hrw').1, rw',
-              hrw', hn', hE⟩
-      · rw [hany]
-        constructor
-        · rintro (h | ⟨j, hj1, hj2, rw', hrw', hn'⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, rw', hrw', hn'⟩
-        · rintro (h | ⟨j, hj1, rw', hrw', hn'⟩)
-          · exact Or.inl h
-          · exact Or.inr ⟨j, hj1, by rw [hrl]; exact (List.getElem?_eq_some_iff.mp hrw').1, rw',
-              hrw', hn'⟩
-  · refine ⟨le_refl _, hr0, fs0, hf0, hAgg0.congr (fun ns => ?_) (fun ns => ?_), ?_, hlen0⟩
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨j, hj1, hj2, -⟩)
-        · exact h
-        · exact absurd hj2 (by dsimp only; omega)
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨j, hj1, hj2, -⟩)
-        · exact h
-        · exact absurd hj2 (by dsimp only; omega)
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨j, hj1, hj2, -⟩)
-        · exact h
-        · exact absurd hj2 (by dsimp only; omega)
-
-
-/-- The rows of the tables before `t`. -/
-def rowsBefore (D : Definition) (t : Nat) : Nat := ((D.tables.take t).map fun tb => tb.rows.length).sum
-
-theorem rowsBefore_succ {D : Definition} {t : Nat} {tb : Table} (h : D.tables[t]? = some tb) :
-    rowsBefore D (t + 1) = rowsBefore D t + tb.rows.length := by
-  unfold rowsBefore
-  rw [List.take_add_one, h]
-  simp
-
-/-- The loop over the tables of the definition, for the size of a unit. -/
-theorem rr_size_tables (hL : Decide.leastType) (hTy : Decide.typedAs) {rp : ir.program.Program}
-    {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
-    (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A) (d m u : Usize) (dl ml ul : Nat)
-    (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (rd : ir.program.Definition)
-    (hrd : rp.definitions.val[d.val]? = some rd) (D : Definition)
-    (hDl : P.definitions[dl]? = some D) (hdr : DefRep rp.exprs.nodes.val rd D) (ann : plan.AnnRef)
-    (hA : (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
-      AnnRefRep ra ann (A.size dl ml ul))
-    (paths : Bool) (hTB : paths = true → ∀ tb ∈ D.tables, tb.measure = ml → ∀ rw ∈ tb.rows,
-      rw.name = ul → ∃ t : Ann, Ann.Fits t rw.size ∧ t.size < nodeLimit) (F0 S0 : List Nat → Prop) (t0 : Usize) (ht0 : t0.val ≤ D.tables.length)
-    (found0 : alloc.vec.Vec plan.ranking_reasons.Found) (any0 : Bool)
-    (fs0 : List (List Nat × Bool)) (hf0 : FoundRep found0.val fs0) (hAgg0 : Agg fs0 F0 S0)
-    (prev : ∀ ns, F0 ns → (SC.follow SC.annKids ns (A.size dl ml ul)).isSome)
-    (hlen0 : found0.val.length ≤ rowsBefore D t0.val * (nameLimit - 1)) :
-    plan.ranking_reasons.size_reasons_of_loop0 rp ra d m u ann paths found0 any0 t0 ⦃ r =>
-      ∃ fs, FoundRep r.1.val fs ∧
-        Agg fs (fun ns => F0 ns ∨ ∃ i, t0.val ≤ i ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns)
-          (fun ns => S0 ns ∨ ∃ i, t0.val ≤ i ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns) ∧
-        (r.2 = true ↔ any0 = true ∨ ∃ i, t0.val ≤ i ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ⦄ := by
-  have hlen : rd.tables.val.length = D.tables.length := hdr.2.2.length_eq
-  have hDmem : D ∈ P.definitions := List.mem_of_getElem? hDl
-  unfold plan.ranking_reasons.size_reasons_of_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec plan.ranking_reasons.Found × Bool × Usize) =>
-      D.tables.length - q.2.2.val)
-    (inv := fun q => t0.val ≤ q.2.2.val ∧ q.2.2.val ≤ D.tables.length ∧
-      ∃ fs, FoundRep q.1.val fs ∧
-        Agg fs (fun ns => F0 ns ∨ ∃ i, t0.val ≤ i ∧ i < q.2.2.val ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns)
-          (fun ns => S0 ns ∨ ∃ i, t0.val ≤ i ∧ i < q.2.2.val ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns) ∧
-        (q.2.1 = true ↔ any0 = true ∨ ∃ i, t0.val ≤ i ∧ i < q.2.2.val ∧ ∃ tb, D.tables[i]? = some tb ∧
-            tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
-        q.1.val.length ≤ rowsBefore D q.2.2.val * (nameLimit - 1))
-  · rintro ⟨found, any, t⟩ ⟨ht1, ht2, fs, hfs, hAgg, hany, hfl⟩
-    simp only at ht1 ht2 hfs hAgg hany hfl ⊢
-    unfold plan.ranking_reasons.size_reasons_of_loop0.body
-    simp only [alloc.vec.Vec.index_slice_index]
-    rw [vec_idx d hrd]
-    simp only [bind_ok]
-    by_cases hlt : t.val < D.tables.length
-    · have hlt' : t < alloc.vec.Vec.len rd.tables := (vec_len_lt rd.tables t).mpr (by omega)
-      simp only [hlt', ↓reduceIte]
-      obtain ⟨tb, htb⟩ : ∃ tb, D.tables[t.val]? = some tb :=
-        ⟨D.tables[t.val], List.getElem?_eq_getElem hlt⟩
-      obtain ⟨rt, hrt, hrep⟩ := PremTable_of_rep hdr htb
-      rw [vec_idx t hrt]
-      simp only [bind_ok]
-      have htmem : tb ∈ D.tables := List.mem_of_getElem? htb
-      have hmeq : rt.measure = m ↔ tb.measure = ml := by
-        constructor
-        · intro h; have := hrep.1.1; have := hm.1; rw [h] at *; omega
-        · intro h; apply UScalar.eq_of_val_eq; have := hrep.1.1; have := hm.1; omega
-      have hrb := rowsBefore_succ htb
-      by_cases hmm : rt.measure = m
-      · simp only [hmm, ↓reduceIte]
-        have hmt := hmeq.mp hmm
-        have hrows := rr_size_rows hL hTy hin hAll d u t dl ml ul hd hu rd hrd D hDl tb htmem rt hrt
-          hrep ann (fun h => hA ⟨tb, htmem, hmt, h⟩)
-          paths (fun hp rw hrw hn => hTB hp tb htmem hmt rw hrw hn) _ _
-          (Rb := rowsBefore D t.val)
-          0#usize (by simp) found any fs hfs hAgg (by
-            intro ns h
-            rcases h with old | ⟨_, _, _, _, _, _, _, _, _, _, failed⟩
-            · exact prev _ old
-            · exact rr_failsAt_follow failed) (by simp; omega)
-        step with hrows as ⟨found1, any1, fs1, hfs1, hAgg1, hany1, hlen1⟩
-        step as ⟨t1, ht1'⟩
-        have hrowsEx : ∀ (Q : UnitRow → Prop),
-            (∃ j, (0#usize).val ≤ j ∧ ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul ∧ Q rw') ↔
-            ∃ rw ∈ tb.rows, rw.name = ul ∧ Q rw := by
-          intro Q
-          constructor
-          · rintro ⟨j, -, rw', hrw', hn', hq⟩
-            exact ⟨rw', List.mem_of_getElem? hrw', hn', hq⟩
-          · rintro ⟨rw', hrw', hn', hq⟩
-            obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hrw'
-            exact ⟨j, by simp, rw', hj, hn', hq⟩
-        have hsuccT : ∀ (Q : Table → Prop),
-            (∃ i, t0.val ≤ i ∧ i < t1.val ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧ Q tb') ↔
-            ((∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧
-              Q tb') ∨ Q tb) := by
-          intro Q
-          constructor
-          · rintro ⟨i, hi1, hi2, tb', htb', hm', hq⟩
-            by_cases hit : i = t.val
-            · subst hit
-              rw [htb] at htb'; cases htb'
-              exact Or.inr hq
-            · exact Or.inl ⟨i, hi1, by omega, tb', htb', hm', hq⟩
-          · rintro (⟨i, hi1, hi2, tb', htb', hm', hq⟩ | hq)
-            · exact ⟨i, hi1, by omega, tb', htb', hm', hq⟩
-            · exact ⟨t.val, ht1, by omega, tb, htb, hmt, hq⟩
-        have hF : ∀ ns, ((F0 ns ∨ ∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb', D.tables[i]? = some tb' ∧
-            tb'.measure = ml ∧ ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns) ∨
-            ∃ j, (0#usize).val ≤ j ∧ ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul ∧
-              RowF P A dl ml ul paths rw' ns) ↔
-            (F0 ns ∨ ∃ i, t0.val ≤ i ∧ i < t1.val ∧ ∃ tb', D.tables[i]? = some tb' ∧
-            tb'.measure = ml ∧ ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns) := by
-          intro ns
-          constructor
-          · rintro ((h | ⟨i, hi1, hi2, tb', htb', hm', rw', hrw', hn', hq⟩) | ⟨j, -, rw', hrw', hn', hq⟩)
-            · exact Or.inl h
-            · exact Or.inr ⟨i, hi1, by omega, tb', htb', hm', rw', hrw', hn', hq⟩
-            · exact Or.inr ⟨t.val, ht1, by omega, tb, htb, hmt, rw', List.mem_of_getElem? hrw', hn', hq⟩
-          · rintro (h | ⟨i, hi1, hi2, tb', htb', hm', rw', hrw', hn', hq⟩)
-            · exact Or.inl (Or.inl h)
-            · by_cases hit : i = t.val
-              · subst hit
-                rw [htb] at htb'; cases htb'
-                obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hrw'
-                exact Or.inr ⟨j, by simp, rw', hj, hn', hq⟩
-              · exact Or.inl (Or.inr ⟨i, hi1, by omega, tb', htb', hm', rw', hrw', hn', hq⟩)
-        have hS : ∀ ns, ((S0 ns ∨ ∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb', D.tables[i]? = some tb' ∧
-            tb'.measure = ml ∧ ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns) ∨
-            ∃ j, (0#usize).val ≤ j ∧ ∃ rw', tb.rows[j]? = some rw' ∧ rw'.name = ul ∧
-              RowS P A dl ml ul paths rw' ns) ↔
-            (S0 ns ∨ ∃ i, t0.val ≤ i ∧ i < t1.val ∧ ∃ tb', D.tables[i]? = some tb' ∧
-            tb'.measure = ml ∧ ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns) := by
-          intro ns
-          constructor
-          · rintro ((h | ⟨i, hi1, hi2, tb', htb', hm', rw', hrw', hn', hq⟩) | ⟨j, -, rw', hrw', hn', hq⟩)
-            · exact Or.inl h
-            · exact Or.inr ⟨i, hi1, by omega, tb', htb', hm', rw', hrw', hn', hq⟩
-            · exact Or.inr ⟨t.val, ht1, by omega, tb, htb, hmt, rw', List.mem_of_getElem? hrw', hn', hq⟩
-          · rintro (h | ⟨i, hi1, hi2, tb', htb', hm', rw', hrw', hn', hq⟩)
-            · exact Or.inl (Or.inl h)
-            · by_cases hit : i = t.val
-              · subst hit
-                rw [htb] at htb'; cases htb'
-                obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hrw'
-                exact Or.inr ⟨j, by simp, rw', hj, hn', hq⟩
-              · exact Or.inl (Or.inr ⟨i, hi1, by omega, tb', htb', hm', rw', hrw', hn', hq⟩)
-        have hAny : (any1 = true ↔ any0 = true ∨ ∃ i, t0.val ≤ i ∧ i < t1.val ∧ ∃ tb', D.tables[i]? = some tb' ∧
-            tb'.measure = ml ∧ ∃ rw ∈ tb'.rows, rw.name = ul) := by
-          constructor
-          · intro h
-            rcases hany1.mp h with h | ⟨j, -, rw', hrw', hn'⟩
-            · rcases hany.mp h with h | ⟨i, hi1, hi2, hi3⟩
-              · exact Or.inl h
-              · exact Or.inr ⟨i, hi1, by omega, hi3⟩
-            · exact Or.inr ⟨t.val, ht1, by omega, tb, htb, hmt, rw', List.mem_of_getElem? hrw', hn'⟩
-          · rintro (h | ⟨i, hi1, hi2, tb', htb', hm', rw', hrw', hn'⟩)
-            · exact hany1.mpr (Or.inl (hany.mpr (Or.inl h)))
-            · by_cases hit : i = t.val
-              · subst hit
-                rw [htb] at htb'; cases htb'
-                obtain ⟨j, hj⟩ := List.mem_iff_getElem?.mp hrw'
-                exact hany1.mpr (Or.inr ⟨j, by simp, rw', hj, hn'⟩)
-              · exact hany1.mpr (Or.inl (hany.mpr (Or.inr ⟨i, hi1, by omega, tb', htb', hm', rw', hrw', hn'⟩)))
-        refine ⟨by omega, by omega, ⟨fs1, hfs1, hAgg1.congr hF hS, hAny, ?_⟩, by omega⟩
-        have h1 : rowsBefore D t1.val = rowsBefore D t.val + tb.rows.length := by
-          rw [ht1']; exact hrb
-        rw [h1]
-        exact hlen1
-      · simp only [hmm, ↓reduceIte]
-        step as ⟨t1, ht1'⟩
-        have hnmt : tb.measure ≠ ml := fun h => hmm (hmeq.mpr h)
-        have hX : ∀ (Q : Table → Prop),
-            (∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧ Q tb') ↔
-            (∃ i, t0.val ≤ i ∧ i < t1.val ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧ Q tb') := by
-          intro Q
-          constructor
-          · rintro ⟨i, hi1, hi2, r⟩; exact ⟨i, hi1, by omega, r⟩
-          · rintro ⟨i, hi1, hi2, tb', htb', hm', hq⟩
-            by_cases hit : i = t.val
-            · subst hit
-              rw [htb] at htb'; cases htb'
-              exact absurd hm' hnmt
-            · exact ⟨i, hi1, by omega, tb', htb', hm', hq⟩
-        have h1 : rowsBefore D t1.val = rowsBefore D t.val + tb.rows.length := by
-          rw [ht1']; exact hrb
-        refine ⟨by omega, by omega, ⟨fs, hfs, hAgg.congr (fun ns => ?_) (fun ns => ?_), ?_, ?_⟩, by omega⟩
-        · rw [hX (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns)]
-        · rw [hX (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns)]
-        · rw [hany, hX (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul)]
-        · rw [h1]
-          have : rowsBefore D t.val * (nameLimit - 1) ≤
-              (rowsBefore D t.val + tb.rows.length) * (nameLimit - 1) :=
-            Nat.mul_le_mul_right _ (by omega)
-          omega
-    · have hlt' : ¬ t < alloc.vec.Vec.len rd.tables := fun h => hlt (by
-        have := (vec_len_lt rd.tables t).mp h; omega)
-      simp only [hlt', ↓reduceIte, spec_ok]
-      have htl : t.val = D.tables.length := by omega
-      have hY : ∀ (Q : Table → Prop),
-          (∃ i, t0.val ≤ i ∧ i < t.val ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧ Q tb') ↔
-          (∃ i, t0.val ≤ i ∧ ∃ tb', D.tables[i]? = some tb' ∧ tb'.measure = ml ∧ Q tb') := by
-        intro Q
-        constructor
-        · rintro ⟨i, hi1, -, r⟩; exact ⟨i, hi1, r⟩
-        · rintro ⟨i, hi1, tb', htb', hm', hq⟩
-          exact ⟨i, hi1, by rw [htl]; exact (List.getElem?_eq_some_iff.mp htb').1, tb', htb', hm', hq⟩
-      refine ⟨fs, hfs, hAgg.congr (fun ns => ?_) (fun ns => ?_), ?_⟩
-      · rw [hY (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowF P A dl ml ul paths rw ns)]
-      · rw [hY (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul ∧ RowS P A dl ml ul paths rw ns)]
-      · rw [hany, hY (fun tb' => ∃ rw ∈ tb'.rows, rw.name = ul)]
-  · refine ⟨le_refl _, ht0, fs0, hf0, hAgg0.congr (fun ns => ?_) (fun ns => ?_), ?_, hlen0⟩
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨i, hi1, hi2, -⟩)
-        · exact h
-        · exact absurd hi2 (by dsimp only; omega)
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨i, hi1, hi2, -⟩)
-        · exact h
-        · exact absurd hi2 (by dsimp only; omega)
-    · constructor
-      · intro h; exact Or.inl h
-      · rintro (h | ⟨i, hi1, hi2, -⟩)
-        · exact h
-        · exact absurd hi2 (by dsimp only; omega)
-
 
 /-- The report of the rank of a unit that is not below. -/
 theorem rr_unit_step {ra : ir.annotations.Annotations} {A : Annotations} (hAll : AnnRepAll ra A)
@@ -729,22 +154,6 @@ theorem rr_unit_step {ra : ir.annotations.Annotations} {A : Annotations} (hAll :
     exact ⟨false, by simp, by simp⟩
 
 
-/-- `size_ann`, at a spot that has a row. -/
-theorem rr_size_ann {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
-    {A : Annotations} (hin : PlanInputs rp ra P A) (d m u : Usize) (dl ml ul : Nat)
-    (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul) (D : Definition)
-    (hDl : P.definitions[dl]? = some D) :
-    plan.size_ann ra d m u ⦃ ann => (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows,
-      rw.name = ul) → AnnRefRep ra ann (A.size dl ml ul) ⦄ := by
-  by_cases hex : ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul
-  · obtain ⟨tb, htb, hmt, rw', hrw', hn⟩ := hex
-    refine spec_mono (Lemma.Link.size_ann_rep hin.2.2.1 hDl htb hrw' d m u hd.1 (by rw [hm.1, hmt])
-      (by rw [hu.1, hn])) ?_
-    intro ann hann _
-    rw [hmt, hn] at hann
-    exact hann
-  · exact spec_mono (PremSizeAnn_spec ra d m u) (fun r _ h => absurd h hex)
-
 theorem rr_follow_idx : ∀ (ns : List Nat) (a : Ann), (SC.follow SC.annKids ns a).isSome →
     ∀ i ∈ ns, i < annSize a
   | [], a, _, i, hi => by simp at hi
@@ -776,13 +185,15 @@ theorem rr_follow_idx : ∀ (ns : List Nat) (a : Ann), (SC.follow SC.annKids ns 
         omega
 
 /-- `size_reasons_of`. -/
-theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
+theorem rr_size_reasons_of (hTy : Decide.typedAs)
     {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program} {A : Annotations}
     (hin : PlanInputs rp ra P A) (hAll : AnnRepAll ra A)
+    (sh : plan.Shared) (indexes : ReportIndexes rp ra P A sh)
     (d m u : Usize) (dl ml ul : Nat) (hd : NatRep d dl) (hm : NatRep m ml) (hu : NatRep u ul)
     (D : Definition) (hDl : P.definitions[dl]? = some D)
     (out : alloc.vec.Vec plan.reports.Report) (hout : out.val.length ≤ Usize.max / 2) :
-    plan.ranking_reasons.size_reasons_of rp ra (d, m, u) out ⦃ out' =>
+    plan.ranking_reasons.size_reasons_of SC.directReports sh rp ra (d, m, u) ((),out) ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧ ∃ (U : Bool) (fs : List (List Nat × Bool)),
         RkOut (plan.reports.Spot.Size d m u) new U fs ∧
         (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
@@ -798,38 +209,18 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
   simp only
   obtain ⟨rd, hrd, hdr⟩ := forall₂_getElem?' hin.1.1 hDl
   have hrd' : rp.definitions.val[d.val]? = some rd := by rw [hd.1]; exact hrd
-  step with rr_size_ann hin d m u dl ml ul hd hm hu D hDl as ⟨ann, hann⟩
-  have hrcap : 64 * (rowPairsIn D ml ul).length ≤ Usize.max := by
-    have := rowPairsIn_length_le D ml ul
-    have hi := hin.2.2.2.2.1.items
-    have hrows : (D.tables.map fun tb => tb.rows.length).sum ≤ P.rowCount :=
-      List.le_sum_of_mem (List.mem_map.mpr ⟨D, List.mem_of_getElem? hDl, rfl⟩)
-    omega
-  obtain ⟨rows, hrowsE, hrows⟩ := Lemma.Proofs.spec_imp_exists (matching_rows_spec rp d m u rd D hrd' hdr
-    (by rw [hm.1, hu.1]; have large := nodeLimit_large; omega))
-  rw [hrowsE]
-  simp only [bind_ok]
-  rw [hm.1, hu.1] at hrows
-  have hdrow : (alloc.vec.Vec.deref rows).val.map (fun p => (p.1.val, p.2.val)) =
-      rowPairsIn D ml ul := by rw [Lemma.Proofs.deref_val]; exact hrows
+  step with SC.size_evidence hin d m u dl ml ul hd hm hu D hDl as ⟨ann, hann⟩
   have hann0 : (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) →
       AnnRefRep ra ann (A.size dl ml ul) := fun ⟨tb, htb, hmt, rw, hrw, hn⟩ => hann tb htb hmt rw hrw hn
   obtain ⟨pb, hpbE, hpaths⟩ : ∃ pb : Bool,
-      plan.typing_reasons.rows_fit rp ra d m u (alloc.vec.Vec.deref rows) = ok pb ∧
+      plan.scope_reasons.sizes_fit rp ra (d, m, u) sh = ok pb ∧
       (pb = true ↔ RkFit A D dl ml ul) :=
-    Lemma.Proofs.spec_imp_exists (rows_fit_spec hin d m u dl ml ul hd hm hu hDl hrd' hdr
-      (alloc.vec.Vec.deref rows) hdrow)
+    Lemma.Proofs.spec_imp_exists (SC.sizes_fit_spec hin d m u dl ml ul hd hm hu D hDl indexes)
   rw [hpbE]
   simp only [bind_ok]
-  step with rr_size_tables hL hTy hin hAll d m u dl ml ul hd hm hu rd hrd' D hDl hdr ann hann0
-    pb (fun hp tb htb hmt rw hrw hn => ⟨A.size dl ml ul, (hpaths.mp hp) tb htb hmt rw hrw hn, by
-      have := annSize_ref_lt hin.2.2.2.2.2.2 hin.2.2.2.1 (hann0 ⟨tb, htb, hmt, rw, hrw, hn⟩)
-      have h2 := ty_annSize_eq _ (A.size dl ml ul) le_rfl
-      omega⟩)
-    (fun _ => False) (fun _ => False) 0#usize (by simp)
-    (alloc.vec.Vec.new plan.ranking_reasons.Found) false [] (by simp [FoundRep, alloc.vec.Vec.new])
-    ⟨List.Pairwise.nil, by simp, fun _ h => h.elim, fun _ h => h⟩ (fun _ h => h.elim) (by simp [alloc.vec.Vec.new])
-    as ⟨found, any, fs, hfs, hAgg, hany⟩
+  obtain ⟨_,run,found,any,fs,rfl,hfs,hAgg,hanyx⟩ :=
+    rr_rank_rows hTy hin hAll indexes.members indexes.roots hd hm hu hDl hann0 (paths := pb) hpaths.mp
+  simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   have hAgg' : Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
       tb.measure = ml ∧
       ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
@@ -837,29 +228,12 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
       tb.measure = ml ∧
       ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) := by
     refine hAgg.congr (fun ns => ?_) (fun ns => ?_)
-    · constructor
-      · rintro (h | ⟨i, -, tb, htb, hmt, rw, hrw, hn, hp, hf⟩)
-        · exact h.elim
-        · exact ⟨hpaths.mp hp, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
-      · rintro ⟨hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
-        obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr hFit, hf⟩
-    · constructor
-      · rintro (h | ⟨i, -, tb, htb, hmt, rw, hrw, hn, hp, hf⟩)
-        · exact h.elim
-        · exact ⟨hpaths.mp hp, tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn, hf⟩
-      · rintro ⟨hFit, tb, htb, hmt, rw, hrw, hn, hf⟩
-        obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-        exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn, hpaths.mpr hFit, hf⟩
-  have hanyx : any = true ↔ ∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul := by
-    rw [hany]
-    constructor
-    · rintro (h | ⟨i, -, tb, htb, hmt, rw, hrw, hn⟩)
-      · exact absurd h (by simp)
-      · exact ⟨tb, List.mem_of_getElem? htb, hmt, rw, hrw, hn⟩
-    · rintro ⟨tb, htb, hmt, rw, hrw, hn⟩
-      obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp htb
-      exact Or.inr ⟨i, by simp, tb, hi, hmt, rw, hrw, hn⟩
+    all_goals
+      constructor
+      · rintro ⟨tb,htb,hmt,rw,hrw,hn,hp,hf⟩
+        exact ⟨hpaths.mp hp,tb,htb,hmt,rw,hrw,hn,hf⟩
+      · rintro ⟨valid,tb,htb,hmt,rw,hrw,hn,hf⟩
+        exact ⟨tb,htb,hmt,rw,hrw,hn,hpaths.mpr valid,hf⟩
   have hann' : any = true → AnnRefRep ra ann (A.size dl ml ul) := fun h => hann0 (hanyx.mp h)
   have hidx : ∀ g ∈ fs, ∀ i ∈ g.1, i < nodeLimit := by
     intro g hg i hi
@@ -893,8 +267,37 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
       simp only [List.length_nil] at hlen
       have := nodeLimit_large
       omega
-  step with rr_unit_step hAll d m u dl ml ul hd hm hu ann (A.size dl ml ul) any hann' out
-    (by have := nodeLimit_large; omega) as ⟨out1, U, hU1, hU2⟩
+  obtain ⟨out1,issued,U,hU1,hU2⟩ := spec_imp_exists
+    (rr_unit_step hAll d m u dl ml ul hd hm hu ann (A.size dl ml ul) any hann' out
+      (by have := nodeLimit_large; omega))
+  suffices next : plan.ranking_reasons.push_found SC.directReports (.Size d m u)
+      found.deref out1 () ⦃ result =>
+      ∃ out', result = (.Ok out',()) ∧
+      ∃ new, out'.val = out.val ++ new ∧ ∃ (U : Bool) (fs : List (List Nat × Bool)),
+        RkOut (plan.reports.Spot.Size d m u) new U fs ∧
+        (U = true ↔ (∃ tb ∈ D.tables, tb.measure = ml ∧ ∃ rw ∈ tb.rows, rw.name = ul) ∧
+          ¬ (A.size dl ml ul).rank < A.unitRank dl ml ul) ∧
+        Agg fs (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+            tb.measure = ml ∧
+            ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.FailsAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns)
+          (fun ns => RkFit A D dl ml ul ∧ ∃ tb ∈ D.tables,
+            tb.measure = ml ∧
+            ∃ rw ∈ tb.rows, rw.name = ul ∧ Ranked.SecondaryAt P A ⟨dl, []⟩ rw.size (A.size dl ml ul) ns) ⦄ by
+    by_cases present : any = true
+    · simp only [present,ite_true] at issued ⊢
+      obtain ⟨rank,ranked,more⟩ := (HeapSpec.bind_eq_ok ..).mp issued
+      obtain ⟨bound,bounded,select⟩ := (HeapSpec.bind_eq_ok ..).mp more
+      simp only [ranked,bounded,bind_ok]
+      by_cases fail : rank >= bound
+      · simp only [fail,ite_true] at select ⊢
+        simpa only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+          select,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch] using next
+      · simp only [fail,ite_false,ok.injEq] at select
+        subst out1
+        simpa only [fail,ite_false] using next
+    · simp only [present,Bool.false_eq_true,ite_false,ok.injEq] at issued
+      subst out1
+      simpa only [present,Bool.false_eq_true,ite_false] using next
   have hcap : out1.val.length + (found.deref.val.length - (0#usize).val) < Usize.max := by
     rw [hU1, Lemma.Proofs.deref_val]
     have h4 : (0#usize).val = 0 := rfl
@@ -905,12 +308,12 @@ theorem rr_size_reasons_of (hL : Decide.leastType) (hTy : Decide.typedAs)
     omega
   unfold plan.ranking_reasons.push_found
   step with rr_push_found_loop (plan.reports.Spot.Size d m u) found.deref out1 0#usize (by simp) hcap
-    as ⟨out', hout'⟩
+    as ⟨result, out', eq, hout'⟩
   have hout2 : out'.val = out.val ++ ((if U then [unitRankReport (plan.reports.Spot.Size d m u)]
       else []) ++ found.val.map (mkRankReport (plan.reports.Spot.Size d m u))) := by
     rw [hout', hU1, List.append_assoc, List.drop_zero, Lemma.Proofs.deref_val]
     rfl
-  refine ⟨_, hout2, U, fs, ⟨found.val, hfs, ?_, rfl⟩, ?_, hAgg'⟩
+  refine ⟨out', eq, _, hout2, U, fs, ⟨found.val, hfs, ?_, rfl⟩, ?_, hAgg'⟩
   · intro g hg i hi
     have hmem' : (g.path.val.map (·.val), g.secondary) ∈ fs := by
       rw [← hfs]; exact List.mem_map.mpr ⟨g, hg, rfl⟩

@@ -1,9 +1,10 @@
 module
 public import Proofs.ExecutionSchedule
-public import Proofs.Heap.Bind
+public import Proofs.Memo.Checked
+public import Proofs.Reasons.BinderHost
 
 /-! A checked work stack and a bounded work stack run the same machine. The
-checked stack can stop at the first push for which storage is unavailable. -/
+checked machine stops on a refused push or memo allocation. -/
 
 @[expose] public section
 
@@ -28,6 +29,21 @@ structure WorkModel {S : Type} (ops : stacks.WorkStack S) where
   view : S → stacks.PlaceStack
   live : S → Prop
   stopped : Nat → storage.Stop → Prop
+  startup : Nat → storage.Stop → Prop
+  places : ∀ s (n : Usize) B, live s → n.val ≤ B →
+    ops.places s n ⦃ r => match r.1 with
+      | .Err reason => startup B reason
+      | .Ok v => v = alloc.vec.Vec.new outcome.Place ∧ live r.2 ∧ view r.2 = view s ⦄
+  beginMemo : ∀ s (n : Usize) B memo, live s → n.val ≤ B → outcome.Memo.with_capacity n = ok memo →
+    ops.memo s n ⦃ r => match r.1 with
+      | .Err reason => startup B reason
+      | .Ok out => out = memo ∧ live r.2 ∧ view r.2 = view s ⦄
+  record : ∀ s (memo : outcome.Memo) (entry : outcome.Entry) B out,
+    live s → memo.entries.val.length < B → memo.index_of entry.place = ok none →
+    memo.push entry = ok out →
+    ops.record s memo entry ⦃ r => match r.1 with
+      | .Err reason => stopped B reason
+      | .Ok _ => live r.2.1 ∧ view r.2.1 = view s ∧ r.2.2 = out ⦄
   weaken : ∀ a b reason, a ≤ b → stopped a reason → stopped b reason
   idle : ∀ s, ops.is_idle s = stacks.PlaceStack.is_empty (view s)
   remove : ∀ s p t, live s → stacks.PlaceStack.pop (view s) = ok (p,t) →
@@ -81,6 +97,16 @@ def boundedWork : WorkModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack 
   view := id
   live := fun _ => True
   stopped := fun B reason => reason = .Index ∧ heapRoom < B
+  startup := fun _ _ => False
+  places := by
+    intro s n B active le
+    simp [stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack.places,alloc.vec.Vec.with_capacity]
+  beginMemo := by
+    intro s n B memo active lt call
+    simp [stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack.memo,call]
+  record := by
+    intro s memo entry B out active lt absent call
+    simp [stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack.record,call]
   weaken := by intro a b reason le stop; exact ⟨stop.1, lt_of_lt_of_le stop.2 le⟩
   idle := by intro s; rfl
   remove := by
@@ -105,13 +131,46 @@ def boundedWork : WorkModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack 
       simp [hroom, core.result.Result.Insts.CoreOpsTry.branch, run]
 
 def checkedWork {M : Type} (host : storage.Storage M) (m : Lemma.Ir.Execution.Machine)
-    (initial : M) (physical : StackHost host m initial) (width : m.bits = Usize.numBits) :
+    (initial : M) (physical : EvalHost host m initial) (width : m.bits = Usize.numBits) :
     WorkModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host) where
   view := fun s => s.stack
   live := fun s => ∃ events, StackHistory host m initial s.host s.stack events
-  stopped := StackStop host m initial
+  stopped := fun B reason => StackStop host m initial B reason ∨ MemoStop host m initial B reason
+  startup := MemoStop host m initial
+  places := by
+    rintro ⟨s,state⟩ n B ⟨events,hist⟩ le
+    obtain ⟨b⟩ := physical.start hist
+    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,bytes,failed⟩⟩ :=
+      Lemma.Link.CopyTrace.checked_fresh b.places width ⟨b.here,hist.passed⟩ n
+    · change Lemma.plan.premises.TableBuffer.Blanket.fresh outcome.Place host state n = _ at run
+      simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.places,run,bind_ok,uncurry,spec_ok]
+      exact ⟨trivial,⟨_,hist.memo (.places b run) pass⟩,trivial⟩
+    · change Lemma.plan.premises.TableBuffer.Blanket.fresh outcome.Place host state n = _ at run
+      simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.places,run,bind_ok,uncurry,spec_ok]
+      refine ⟨_,_,_,_,_,_,hist,le,.places b run,?_⟩
+      rcases failed with ⟨rfl,fail⟩ | ⟨rfl,fail⟩ <;> exact ⟨bytes,fail⟩
+  beginMemo := by
+    rintro ⟨s,state⟩ n B memo ⟨events,hist⟩ le call
+    obtain ⟨b⟩ := physical.start hist
+    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ :=
+      Lemma.Link.MemoSpec.checked_new width b.entries b.slots b.here hist.passed n call
+    · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.memo,run,bind_ok,uncurry,spec_ok]
+      exact ⟨trivial,⟨_,hist.memo (.start b run) pass⟩,trivial⟩
+    · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.memo,run,bind_ok,uncurry,spec_ok]
+      exact ⟨_,_,_,_,_,_,hist,le,.start b run,stop⟩
+  record := by
+    rintro ⟨s,state⟩ memo entry B out ⟨events,hist⟩ lt absent call
+    obtain ⟨b,capacity,observed⟩ := physical.write hist memo
+    obtain ⟨next,⟨run,_,pass⟩ | ⟨reason,run,stop⟩⟩ :=
+      Lemma.Link.MemoSpec.checked_push width b.slots observed b.here hist.passed absent call
+    · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.record,run,bind_ok,uncurry,spec_ok]
+      exact ⟨⟨_,hist.memo (.write b observed run) pass⟩,trivial,trivial⟩
+    · simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.record,run,bind_ok,uncurry,spec_ok]
+      exact .inr ⟨_,_,_,_,_,_,hist,lt,.write b observed run,stop⟩
   weaken := by
-    rintro a b reason le ⟨state,s,events,buf,hist,lt,observed,failed⟩
+    intro a b reason le stop
+    refine stop.imp ?_ (MemoStop.mono le)
+    rintro ⟨state,s,events,buf,hist,lt,observed,failed⟩
     exact ⟨state,s,events,buf,hist,lt.trans_le le,observed,failed⟩
   idle := by intro s; rfl
   remove := by
@@ -121,11 +180,11 @@ def checkedWork {M : Type} (host : storage.Storage M) (m : Lemma.Ir.Execution.Ma
   add := by
     rintro ⟨s,state⟩ p B ⟨events,hist⟩ valid lt
     simp only [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.schedule]
-    refine spec_bind (hist.schedule physical width valid lt p) ?_
+    refine spec_bind (hist.schedule physical.stack width valid lt p) ?_
     rintro ⟨result,t,next⟩ post
     apply (spec_ok _).mpr
     cases result with
-    | Err => exact post.2
+    | Err => exact .inl post.2
     | Ok => exact ⟨post.2,post.1⟩
 
 end Lemma.Machine

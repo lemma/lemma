@@ -201,3 +201,25 @@ fn a_unit_has_a_size() {
     assert!(!size_ok(&p, &ann, 0, 2, 2));
     assert!(!size_ok(&p, &ann, 0, 2, 3));
 }
+
+#[test]
+fn size_matches_factor_multiplicities_directly_and_through_a_product() {
+    let mut p = base();
+    let one = number(&mut p, 1);
+    let factor = |measure, exponent| Factor {
+        instance: one,
+        measure,
+        unit: 0,
+        exponent,
+    };
+    let unit = p
+        .exprs
+        .intern(Node::Unit(vec![factor(0, 1), factor(1, -2), factor(0, 1)]));
+    let product = p.exprs.intern(Node::Prim(Op::Mul, vec![one, unit]));
+    for index in [unit, product] {
+        assert!(factor_size(&p, &[(1, -2), (0, 1), (0, 1)], index));
+        assert!(!factor_size(&p, &[(1, -2), (1, -2), (0, 1)], index));
+        assert!(!factor_size(&p, &[(0, 1), (1, -2)], index));
+    }
+    assert!(!factor_size(&p, &[], one));
+}

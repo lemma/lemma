@@ -11,25 +11,14 @@ namespace Lemma.Link
 
 open Classical
 
-/-- A key of which every label is a member has its parts when its parts are found. -/
-theorem keyParts_members {D : Definition} {ps : List KeyPart} (h : D.keyParts = some ps) :
-    ∀ k ∈ D.key, (D.member k).isSome = true := by
-  intro k hk
-  by_contra hn
-  have hnone : D.member k = none := by simpa using hn
-  have : D.keyParts = none := by
-    unfold Definition.keyParts
-    exact Meas.mapM_none_of_mem _ _ k hk (by simp [hnone])
-  rw [this] at h
-  simp at h
-
 theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog : ProgramRep rp P)
+    {members : eval.table.KeyTable} (ht : KeyTableRep members (onTwo (memberAt rp)))
     (d : Usize) (D : Definition) (dr : ir.program.Definition)
     (hdlt : d.val < rp.definitions.val.length) (hdr : rp.definitions.val[d.val] = dr)
     (hDR : DefRep rp.exprs.nodes.val dr D) (F : Reason → Prop) (hF : ∀ c, ¬ F c)
     (hnl : D.tables.length < nameLimit) (out : alloc.vec.Vec plan.reports.Report)
     (hroom : out.val.length + 6 + 2 * D.tables.length < Usize.max) :
-    Spec' (plan.typing_reasons.definition_reasons rp d out) (fun r =>
+    Spec' (SC.delivered (plan.typing_reasons.definition_reasons SC.directReports members rp d ((),out))) (fun r =>
       ∃ new, r.val = out.val ++ new ∧
         TyAre (plan.reports.Spot.Definition d) F new (fun c => P.ShapeFails D c) ∧
         new.length ≤ 6 + 2 * D.tables.length) := by
@@ -40,12 +29,16 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   rw [Meas.vindex_eq _ _ hdlt, hdr]
   simp only [Aeneas.Std.bind_ok]
   -- distinct labels
-  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (Meas.distinct_labels_spec dr)
+  obtain ⟨b1, hb1, hb1i⟩ := Lemma.Proofs.spec_imp_exists (Meas.distinct_labels_spec ht d dr (by rw [List.getElem?_eq_getElem hdlt,hdr]))
   rw [hb1]
   simp only [Aeneas.Std.bind_ok]
   obtain ⟨o1, n1, h1, e1, a1, l1⟩ := push_unless (plan.reports.Spot.Definition d) F b1
     plan.reports.Reason.DuplicateMemberLabel .duplicateMemberLabel trivial (hF _) out
     (by omega)
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+    Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+    SC.delivered_bind,SC.delivered_if]
+  rw [← ite_not (b1 = true), SC.report_then, ite_not]
   rw [h1]
   simp only [Aeneas.Std.bind_ok]
   -- distinct tables
@@ -55,13 +48,14 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   obtain ⟨o2, n2, h2, e2, a2, l2⟩ := push_unless (plan.reports.Spot.Definition d) F b2
     plan.reports.Reason.DuplicateTableMeasure .duplicateTableMeasure trivial (hF _) o1
     (by rw [e1]; simp only [List.length_append]; omega)
+  rw [← ite_not (b2 = true), SC.report_then, ite_not]
   rw [h2]
   simp only [Aeneas.Std.bind_ok]
   -- the tables
   obtain ⟨o3, ho3, n3, e3, a3, l3⟩ := table_reasons_spec rp P hprog d D dr hdlt hdr hDR F hF hnl o2
     (by rw [e2, e1]; simp only [List.length_append]; omega)
-  rw [ho3]
-  simp only [Aeneas.Std.bind_ok]
+  rw [SC.delivered_ok.mp ho3]
+  simp only [bind_ok,SC.delivered_bind,SC.delivered_if,SC.delivered_value]
   -- the key
   have hkd := Meas.key_distinct_spec rp d hdlt
   obtain ⟨b4, hb4, hb4i⟩ := Lemma.Proofs.spec_imp_exists hkd
@@ -71,19 +65,21 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   obtain ⟨o4, n4, h4, e4, a4, l4⟩ := push_unless (plan.reports.Spot.Definition d) F b4
     plan.reports.Reason.DuplicateKeyLabel .duplicateKeyLabel trivial (hF _) o3
     (by rw [e3, e2, e1]; simp only [List.length_append]; omega)
+  rw [← ite_not (b4 = true), SC.report_then, ite_not]
   rw [h4]
   simp only [Aeneas.Std.bind_ok]
-  obtain ⟨me, hme, hmei⟩ : ∃ me, plan.typing_reasons.key_members_exist rp d = ok me ∧
+  obtain ⟨me, hme, hmei⟩ : ∃ me, plan.typing_reasons.key_members_exist members rp d = ok me ∧
       (me = true ↔ ∀ k ∈ D.key, (D.member k).isSome = true) := by
     unfold plan.typing_reasons.key_members_exist
     rw [Meas.vindex_eq _ _ hdlt, hdr]
     simp only [Aeneas.Std.bind_ok]
-    exact Lemma.Proofs.spec_imp_exists (Meas.key_members_exist_spec hDR)
+    exact Lemma.Proofs.spec_imp_exists (Meas.key_members_exist_spec ht d (by rw [List.getElem?_eq_getElem hdlt, hdr]) hDR)
   rw [hme]
   simp only [Aeneas.Std.bind_ok]
   obtain ⟨o5, n5, h5, e5, a5, l5⟩ := push_unless (plan.reports.Spot.Definition d) F me
     plan.reports.Reason.KeyMemberMissing .keyMemberMissing trivial (hF _) o4
     (by rw [e4, e3, e2, e1]; simp only [List.length_append]; omega)
+  rw [← ite_not (me = true), SC.report_then, ite_not]
   rw [h5]
   simp only [Aeneas.Std.bind_ok]
   have hkl : dr.key.val.length = D.key.length := hDR.2.1.length_eq
@@ -105,7 +101,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
     · simp only [hke, decide_false, Bool.false_eq_true, ↓reduceIte]
       by_cases hme' : me = true
       · simp only [hme', ↓reduceIte]
-        obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (Meas.key_parts_spec hDR)
+        obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (Meas.key_shape_spec ht d (by rw [List.getElem?_eq_getElem hdlt, hdr]) hDR)
         rw [ho]
         simp only [Aeneas.Std.bind_ok]
         cases o with
@@ -114,7 +110,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
             (⟨plan.reports.Spot.Definition d, plan.reports.Rejection.Typing,
               plan.reports.Reason.KeyNotPart, false⟩ : plan.reports.Report)
             (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
-          simp only [plan.typing_reasons.report, Aeneas.Std.bind_ok]
+          simp only [plan.typing_reasons.report, Aeneas.Std.bind_ok, SC.delivered_bind, SC.delivered_value, Std.bind_pure]
           rw [ha]
           refine Spec'.of_ok ⟨_, hq, ?_, by simp⟩
           refine (TyAre.single _ F (⟨plan.reports.Spot.Definition d,
@@ -126,16 +122,13 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
             · rintro (h | ⟨-, -, -, ps, hps, -⟩)
               · exact h.1
               · rw [hoi] at hps; exact absurd hps (by simp)
-        | some v =>
+        | some b4' =>
           obtain ⟨ps, hps, hR⟩ := hoi
-          obtain ⟨b4', hb4', hb4'i⟩ := Lemma.Proofs.spec_imp_exists
-            (Meas.only_last_range_spec (alloc.vec.Vec.deref v) ps (by simpa using hR))
-          dsimp only
-          rw [hb4']
-          simp only [Aeneas.Std.bind_ok]
+          have hb4'i : b4' = true ↔ ∀ p ∈ ps.dropLast, ¬p.IsRange := by simpa using hR
           obtain ⟨o6, n6, h6, e6, a6, l6⟩ := push_unless (plan.reports.Spot.Definition d) F b4'
             plan.reports.Reason.KeyPartRange .keyPartRange trivial (hF _) o5
             (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
+          simp only [SC.delivered_if, SC.delivered_bind, SC.delivered_value, Std.bind_pure]
           rw [h6]
           refine Spec'.of_ok ⟨n6, e6, ?_, l6⟩
           refine a6.congr (fun c => ?_)
@@ -236,7 +229,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
               ⟨h, -⟩ <;> cases h))
       refine hA.congr (fun c => ?_)
       have hkp : ∀ ps, D.keyParts = some ps → me = true :=
-        fun ps h => hmei.mpr (keyParts_members h)
+        fun ps h => hmei.mpr (Meas.keyParts_members h)
       cases c with
       | keyPartRange =>
         show _ ↔ (D.key ≠ [] ∧ ∃ ps, D.keyParts = some ps ∧ ¬ ∀ p ∈ ps.dropLast, ¬ p.IsRange)

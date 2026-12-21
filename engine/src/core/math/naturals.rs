@@ -1,8 +1,11 @@
 //! Natural numbers of any size, for the exact arithmetic of `Fits` and `exact` in
 //! `engine/verification/lean/Specification/Ir/Primitives.lean`.
 
+use crate::eval::storage::Stop;
 use crate::math::orders::{compare_words, Order};
 use crate::math::vectors::pushed;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
 
 /// A natural number in base 2^32: the least significant limb first, the last one not zero.
 #[derive(Clone)]
@@ -26,7 +29,10 @@ fn low(x: u64) -> u32 {
 
 /// A number of zero limbs.
 fn zeros(count: usize) -> Vec<u32> {
-    let mut limbs = Vec::new();
+    zeros_into(Vec::new(), count)
+}
+
+fn zeros_into(mut limbs: Vec<u32>, count: usize) -> Vec<u32> {
     let mut i = 0;
     while i < count {
         limbs.push(0);
@@ -37,7 +43,10 @@ fn zeros(count: usize) -> Vec<u32> {
 
 /// The first limbs of a number.
 fn first(limbs: &[u32], count: usize) -> Vec<u32> {
-    let mut copy = Vec::new();
+    first_into(Vec::new(), limbs, count)
+}
+
+fn first_into(mut copy: Vec<u32>, limbs: &[u32], count: usize) -> Vec<u32> {
     let mut i = 0;
     while i < count {
         copy.push(limbs[i]);
@@ -66,13 +75,25 @@ fn significant(limbs: &[u32]) -> usize {
 
 /// A natural number without the zeros at its end.
 fn normal(limbs: Vec<u32>) -> Natural {
+    direct(try_normal(&mut Direct, limbs))
+}
+
+fn direct(result: Result<Natural, Stop>) -> Natural {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct arithmetic requires representable limb counts"),
+    }
+}
+
+fn try_normal<M: TableBuffer<u32>>(host: &mut M, limbs: Vec<u32>) -> Result<Natural, Stop> {
     let count = significant(&limbs);
     if count == limbs.len() {
-        Natural { limbs }
+        Ok(Natural { limbs })
     } else {
-        Natural {
-            limbs: first(&limbs, count),
-        }
+        let copy = host.fresh(count)?;
+        Ok(Natural {
+            limbs: first_into(copy, &limbs, count),
+        })
     }
 }
 
@@ -93,7 +114,12 @@ pub fn one() -> Natural {
 
 /// A machine number as a natural number.
 pub fn from_u64(x: u64) -> Natural {
-    normal(pushed(pushed(Vec::new(), low(x)), low(x / 4294967296)))
+    direct(try_from_u64(&mut Direct, x))
+}
+
+pub(crate) fn try_from_u64<M: TableBuffer<u32>>(host: &mut M, x: u64) -> Result<Natural, Stop> {
+    let work = host.fresh(2)?;
+    try_normal(host, pushed(pushed(work, low(x)), low(x / 4294967296)))
 }
 
 /// Whether a number is zero.
@@ -218,18 +244,35 @@ fn scale(a: &[u32], factor: u32, more: u32) -> Natural {
 }
 
 /// The sum of two numbers, the first with at least as many limbs.
-fn add_shorter(a: &Natural, b: &Natural) -> Natural {
+fn add_shorter<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
     let count = a.limbs.len();
-    let (work, carry) = add_scaled(a.limbs.clone(), &b.limbs, 1, 0, count, 0);
-    normal(pushed(work, carry))
+    let capacity = match count.checked_add(1) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    let copy = first_into(host.fresh(capacity)?, &a.limbs, count);
+    let (work, carry) = add_scaled(copy, &b.limbs, 1, 0, count, 0);
+    try_normal(host, pushed(work, carry))
 }
 
 /// The sum of two natural numbers.
 pub fn add(a: &Natural, b: &Natural) -> Natural {
+    direct(try_add(&mut Direct, a, b))
+}
+
+pub(crate) fn try_add<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
     if a.limbs.len() < b.limbs.len() {
-        add_shorter(b, a)
+        add_shorter(host, b, a)
     } else {
-        add_shorter(a, b)
+        add_shorter(host, a, b)
     }
 }
 
@@ -240,18 +283,40 @@ pub fn double(a: &Natural) -> Natural {
 
 /// The difference of two natural numbers, the second not the greater.
 pub fn subtract(a: &Natural, b: &Natural) -> Natural {
+    direct(try_subtract(&mut Direct, a, b))
+}
+
+pub(crate) fn try_subtract<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
     let count = a.limbs.len();
-    normal(subtract_scaled(a.limbs.clone(), &b.limbs, 1, 0, count).0)
+    let copy = first_into(host.fresh(count)?, &a.limbs, count);
+    try_normal(host, subtract_scaled(copy, &b.limbs, 1, 0, count).0)
 }
 
 /// The product of two natural numbers.
 pub fn multiply(a: &Natural, b: &Natural) -> Natural {
-    normal(product(&a.limbs, &b.limbs))
+    direct(try_multiply(&mut Direct, a, b))
+}
+
+pub(crate) fn try_multiply<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
+    let capacity = match a.limbs.len().checked_add(b.limbs.len()) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    let work = host.fresh(capacity)?;
+    try_normal(host, product(work, &a.limbs, &b.limbs))
 }
 
 /// The limbs of a product.
-fn product(a: &[u32], b: &[u32]) -> Vec<u32> {
-    let mut sum = zeros(b.len());
+fn product(work: Vec<u32>, a: &[u32], b: &[u32]) -> Vec<u32> {
+    let mut sum = zeros_into(work, b.len());
     let mut i = 0;
     while i < a.len() {
         let (work, carry) = add_scaled(sum, b, a[i], i, b.len(), 0);
@@ -600,4 +665,50 @@ pub fn to_u128(a: &Natural) -> u128 {
         + limb(&a.limbs, 1) as u128 * 4294967296
         + limb(&a.limbs, 2) as u128 * 18446744073709551616
         + limb(&a.limbs, 3) as u128 * 79228162514264337593543950336
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::eval::storage::Reservations;
+
+    fn check(
+        requests: &[usize],
+        expected: &[u32],
+        run: impl Fn(&mut Reservations) -> Result<Natural, Stop>,
+    ) {
+        for grants in 0..=requests.len() {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants: grants + 1,
+            };
+            let result = run(&mut host);
+            assert_eq!(host.sizes[0], 13);
+            assert_eq!(
+                host.sizes[1..],
+                requests[..(grants + 1).min(requests.len())]
+            );
+            if grants < requests.len() {
+                assert!(matches!(result, Err(Stop::Refused)));
+            } else {
+                assert_eq!(result.unwrap().limbs, expected);
+            }
+        }
+    }
+
+    #[test]
+    fn arithmetic_checks_every_work_and_normalisation_buffer() {
+        let lo = small(u32::MAX);
+        let hi = from_u64(1 << 32);
+        let one = one();
+        check(&[2, 1], &[1], |h| try_from_u64(h, 1));
+        check(&[2], &[], |h| try_from_u64(h, 0));
+        check(&[2], &[0, 1], |h| try_add(h, &lo, &one));
+        check(&[3, 2], &[1, 1], |h| try_add(h, &one, &hi));
+        check(&[2, 1], &[u32::MAX], |h| try_subtract(h, &hi, &one));
+        check(&[2], &[], |h| try_subtract(h, &hi, &hi));
+        check(&[], &[], |h| try_subtract(h, &zero(), &zero()));
+        check(&[3, 2], &[0, u32::MAX], |h| try_multiply(h, &lo, &hi));
+        check(&[2], &[1, u32::MAX - 1], |h| try_multiply(h, &lo, &lo));
+    }
 }

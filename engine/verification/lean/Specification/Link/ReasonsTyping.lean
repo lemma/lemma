@@ -25,7 +25,9 @@ def Decide.reasonsTyping : Prop :=
     ∀ (sh : plan.Shared), plan.Shared.new d.program d.annotations = .ok sh →
     ∀ (s : plan.reports.Spot) (spot : Spot), SpotRep s spot →
     ∀ (out : alloc.vec.Vec plan.reports.Report), out.val.length ≤ Usize.max / 2 →
-    ∃ out', plan.reasons.typing_reasons d.program d.annotations sh s out = .ok out' ∧
+    ∃ out', plan.reasons.typing_reasons
+      plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer
+      d.program d.annotations sh s out () = .ok (.Ok out',()) ∧
       ∃ new, out'.val = out.val ++ new ∧
         (∀ r ∈ new, ∃ x ∈ Reports P A, x.kind = .typing ∧ x.spot = spot ∧ ReportRep r x) ∧
         (∀ x ∈ Reports P A, x.kind = .typing → x.spot = spot → ∃ r ∈ new, ReportRep r x) ∧

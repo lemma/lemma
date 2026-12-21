@@ -26,10 +26,11 @@ theorem idx_mut_eq {α : Type} (v : alloc.vec.Vec α) (i : Usize) (h : i.val < v
   simp only [alloc.vec.Vec.index_mut_usize, alloc.vec.Vec.index_usize]
   simp [h]
 
-theorem stack_push_spec (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
+theorem stack_push_storage (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
     (hb : s.top.val < Usize.max) :
     eval.stacks.IdStack.push s x ⦃ r => StackOk r ∧ stackItems r = stackItems s ++ [x] ∧
-      r.top.val = s.top.val + 1 ⦄ := by
+      r.top.val = s.top.val + 1 ∧
+      r.items.val.length = max s.items.val.length (s.top.val + 1) ⦄ := by
   have hs' : s.top.val ≤ s.items.val.length := hs
   unfold eval.stacks.IdStack.push
   by_cases hc : s.top < alloc.vec.Vec.len s.items
@@ -38,7 +39,7 @@ theorem stack_push_spec (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
     rw [idx_mut_eq _ _ hc']
     step as ⟨t, ht⟩
     simp only [StackOk, stackItems, ht, alloc.vec.Vec.set, alloc.vec.Vec.from_val]
-    refine ⟨by simp; omega, ?_, trivial⟩
+    refine ⟨by simp; omega, ?_, trivial, by simp; omega⟩
     rw [List.take_add_one, List.getElem?_set_self (by omega)]
     simp [List.take_set_of_le (le_refl _)]
   · have hc' : s.top.val = s.items.val.length := by
@@ -47,9 +48,16 @@ theorem stack_push_spec (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
     step as ⟨v, hv⟩
     step as ⟨t, ht⟩
     simp only [StackOk, stackItems, hv, ht]
-    refine ⟨?_, ?_, trivial⟩
+    refine ⟨?_, ?_, trivial, by simp; omega⟩
     · simp; omega
     · rw [hc']; simp
+
+theorem stack_push_spec (s : eval.stacks.IdStack) (x : Usize) (hs : StackOk s)
+    (hb : s.top.val < Usize.max) :
+    eval.stacks.IdStack.push s x ⦃ r => StackOk r ∧ stackItems r = stackItems s ++ [x] ∧
+      r.top.val = s.top.val + 1 ⦄ := by
+  refine spec_mono (stack_push_storage s x hs hb) ?_
+  exact fun _ h => ⟨h.1,h.2.1,h.2.2.1⟩
 
 theorem stack_pop_spec (s : eval.stacks.IdStack) (hs : StackOk s) (h0 : 0 < s.top.val) :
     eval.stacks.IdStack.pop s ⦃ r => StackOk r.2 ∧ r.2.items = s.items ∧
@@ -65,35 +73,41 @@ theorem stack_pop_spec (s : eval.stacks.IdStack) (hs : StackOk s) (h0 : 0 < s.to
   conv_lhs => rw [this, List.take_add_one, List.getElem?_eq_getElem (by omega)]
   simp [hi]
 
+abbrev directSearch := eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer
+
 /-- The loop that pushes the parts of a node, the last first. -/
-theorem push_parts_spec (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usize) (i : Usize)
-    (hs : StackOk stack) (hi : i.val ≤ parts.val.length)
+theorem push_parts_spec (node : ir.program.Node) (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usize) (i : Usize)
+    (view : ids parts = partsOutside node) (hs : StackOk stack) (hi : i.val ≤ parts.val.length)
     (hb : stack.top.val + i.val ≤ Usize.max) :
-    eval.context.ApplicationSearch.walk_loop0_loop0 stack parts i ⦃ r =>
+    eval.context.ApplicationSearch.push_parts directSearch stack node i () ⦃ q =>
+      q.1 = .Ok () ∧ let r := q.2.1;
       StackOk r ∧ stackItems r = stackItems stack ++ (parts.val.take i.val).reverse ∧
         r.top.val = stack.top.val + i.val ⦄ := by
-  unfold eval.context.ApplicationSearch.walk_loop0_loop0
+  unfold eval.context.ApplicationSearch.push_parts eval.context.ApplicationSearch.push_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.stacks.IdStack × Usize) => q.2.val)
-    (inv := fun q => StackOk q.1 ∧ q.2.val ≤ parts.val.length ∧
-      q.1.top.val + q.2.val ≤ Usize.max ∧
-      stackItems q.1 ++ (parts.val.take q.2.val).reverse =
+    (measure := fun (q : eval.stacks.IdStack × eval.context.DirectSearch × Usize) => q.2.2.val)
+    (inv := fun q => StackOk q.1 ∧ q.2.2.val ≤ parts.val.length ∧
+      q.1.top.val + q.2.2.val ≤ Usize.max ∧
+      stackItems q.1 ++ (parts.val.take q.2.2.val).reverse =
         stackItems stack ++ (parts.val.take i.val).reverse ∧
-      q.1.top.val + q.2.val = stack.top.val + i.val)
-  · rintro ⟨st, j⟩ ⟨hst, hj, hbj, he, ht⟩
+      q.1.top.val + q.2.2.val = stack.top.val + i.val)
+  · rintro ⟨st, ⟨⟩, j⟩ ⟨hst, hj, hbj, he, ht⟩
     simp only at hst hj hbj he ht ⊢
-    unfold eval.context.ApplicationSearch.walk_loop0_loop0.body
+    unfold eval.context.ApplicationSearch.push_parts_loop.body
     by_cases hc : j > 0#usize
     · have hj0 : 0 < j.val := by simpa using hc
       simp only [hc, ↓reduceIte]
       step as ⟨j1, hj1⟩
-      step as ⟨x, hx⟩
+      have bound : j1.val < parts.val.length := by omega
+      let x := parts.val[j1.val]
+      have hx : parts.val[j1.val]? = some x := List.getElem?_eq_getElem bound
+      rw [outside_read view j1 hx,bind_ok]
       have hpush := stack_push_spec st x hst (by omega)
-      refine spec_bind hpush ?_
-      intro st' ⟨hst', hitems, htop⟩
-      simp only [spec_ok]
+      simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push]
+      obtain ⟨st',run,hst',hitems,htop⟩ := spec_imp_exists hpush
+      simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
       have hl : (List.take (j1.val + 1) parts.val) = List.take j1.val parts.val ++ [x] := by
-        rw [List.take_add_one, List.getElem?_eq_getElem (by omega), hx]; simp
+        rw [List.take_add_one,hx]; simp
       have hjj : j.val = j1.val + 1 := by omega
       refine ⟨hst', by omega, by omega, ?_, by omega, by omega⟩
       rw [hitems]
@@ -103,7 +117,7 @@ theorem push_parts_spec (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usi
       rw [this, he]
     · simp only [hc, ↓reduceIte, spec_ok]
       have : j.val = 0 := by scalar_tac
-      refine ⟨hst, ?_, ?_⟩
+      refine ⟨trivial,hst, ?_, ?_⟩
       · rw [← he, this]; simp
       · omega
   · exact ⟨hs, hi, hb, rfl, rfl⟩

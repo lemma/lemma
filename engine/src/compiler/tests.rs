@@ -4468,6 +4468,12 @@ rule result: local_tax.due + federal_tax.due";
         Segment::Member("rate".into()),
     ];
     let key = plan.key(&path).expect("shared key");
+    let mixed = [
+        Segment::Application("Settings".into()),
+        Segment::Member("RATE".into()),
+    ];
+    let mixed_key = plan.key(&mixed).expect("mixed-case shared key");
+    assert_eq!(plan.caller_path(&mixed_key).unwrap(), path);
     assert_eq!(plan.caller_path(&key).unwrap(), path);
     let mut open = plan.evaluate(Input::default()).unwrap();
     let Some(Outcome::Violation(v)) = open.outcome(result) else {

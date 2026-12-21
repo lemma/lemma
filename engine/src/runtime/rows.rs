@@ -780,7 +780,7 @@ impl ExecutionPlan {
         let mut units = self.sources.definitions[d]
             .sizes
             .iter()
-            .filter(|(_, declaration)| declaration.name == name);
+            .filter(|(_, declaration)| declaration.name.eq_ignore_ascii_case(name));
         let (&unit, _) = units.next()?;
         units.next().is_none().then_some(unit)
     }

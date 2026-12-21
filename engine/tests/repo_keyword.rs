@@ -94,6 +94,30 @@ rule r: x"#,
     }
 }
 #[test]
+fn mixed_case_repository_lookups_preserve_temporal_and_repository_scope() {
+    let mut engine = Engine::new();
+    engine
+        .load("repo Accounting\nspec tax\nrule rate: 10\nspec tax 2026\nrule rate: 12")
+        .unwrap();
+    engine
+        .load_in("@acme/accounting", "spec tax\nrule rate: 20")
+        .unwrap();
+
+    assert_eq!(engine.specs_in("ACCOUNTING").count(), 2);
+    assert_eq!(engine.specs_in("@Acme/Accounting").count(), 1);
+    assert_eq!(engine.specs_in("Lemma").count(), 1);
+    let plan = engine.plan(("Accounting", "Tax"), "2025").unwrap();
+    assert_eq!(plan.evaluate(data! {}).unwrap()["rate"], 10);
+    assert_eq!(plan.evaluate_at("2026", data! {}).unwrap()["rate"], 12);
+    assert_eq!(
+        engine
+            .evaluate(("@ACME/Accounting", "Tax"), "2026", data! {})
+            .unwrap()["rate"],
+        20
+    );
+}
+
+#[test]
 fn engine_list_includes_specs_declared_under_named_repo() {
     let mut engine = Engine::new();
     engine

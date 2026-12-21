@@ -311,9 +311,11 @@ impl Engine {
 
     /// All versions in a named repository, including the built-in Lemma library.
     pub fn specs_in<'a>(&'a self, repository: &'a str) -> impl Iterator<Item = &'a Spec> {
+        let repository = repository.to_ascii_lowercase();
+        let standard = (repository == resolve::STANDARD_REPO).then(|| resolve::standard().as_ref());
         self.specs()
-            .filter(move |s| s.repository.as_deref() == Some(repository))
-            .chain((repository == resolve::STANDARD_REPO).then(|| resolve::standard().as_ref()))
+            .filter(move |s| s.repository.as_ref() == Some(&repository))
+            .chain(standard)
     }
 
     /// Look up a declaration without planning its dependencies.
@@ -370,6 +372,8 @@ impl Engine {
         effective: impl Into<Effective<'b>>,
     ) -> Result<Plan, Error> {
         let SpecName { repository, name } = spec.into();
+        let repository = repository.map(str::to_ascii_lowercase);
+        let repository = repository.as_deref();
         let (instant, at) = effective.into().resolve()?;
         let root = Selection {
             repository,

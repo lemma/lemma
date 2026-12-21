@@ -486,6 +486,36 @@ fn tax_sources() -> Sources {
 }
 
 #[test]
+fn runtime_names_ignore_ascii_case_and_reject_collisions() {
+    let plan = taxes().load().unwrap();
+    let root = [Segment::Member("SeCoNd_NeT".into())];
+    assert!(matches!(
+        plan.key_at(0, &root).unwrap().as_slice(),
+        [Seg::Label(SECOND_NET)]
+    ));
+    assert_eq!(
+        plan.sources().definitions[0].label("SECOND_NET"),
+        Some(SECOND_NET)
+    );
+    let path = [
+        Segment::Application("FiRsT".into()),
+        Segment::Member("INCOME".into()),
+    ];
+    let keys = plan.keys(&path);
+    assert_eq!(keys.len(), 1);
+    assert!(matches!(
+        keys[0].as_slice(),
+        [Seg::Application(FIRST), Seg::Label(INCOME)]
+    ));
+
+    let mut broken = taxes();
+    broken.sources.definitions[0]
+        .applications
+        .insert(FIRST, "SECOND".into());
+    assert!(matches!(broken.load(), Err(LoadError::Representation(_))));
+}
+
+#[test]
 fn shared_tax_definitions_keep_distinct_caller_paths() {
     let plan = taxes().load().expect("tax plan");
     for (name, label) in [("first", FIRST), ("second", SECOND)] {

@@ -107,6 +107,30 @@ pub(super) struct Names {
     repository_inputs: Vec<usize>,
 }
 
+// Compare without allocating normalized copies during checked input resolution.
+fn compare_names(left: &str, right: &str) -> std::cmp::Ordering {
+    let folded = |byte: u8| byte.to_ascii_lowercase();
+    left.bytes().map(folded).cmp(right.bytes().map(folded))
+}
+
+fn compare_path<'a>(name: &str, mut parts: impl Iterator<Item = &'a str>) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    for segment in name.split('.') {
+        let Some(part) = parts.next() else {
+            return Ordering::Greater;
+        };
+        let order = compare_names(segment, part);
+        if !order.is_eq() {
+            return order;
+        }
+    }
+    if parts.next().is_some() {
+        Ordering::Less
+    } else {
+        Ordering::Equal
+    }
+}
+
 fn qualified(name: &str) -> Option<(&str, &str)> {
     if name.starts_with('#') {
         return None;
@@ -284,21 +308,23 @@ impl Names {
         }
         let mut applications = host.fresh(src.applications.len())?;
         applications.extend(src.applications.keys().copied());
-        members.sort_unstable_by_key(|id| &src.members[id].name);
-        applications.sort_unstable_by_key(|id| &src.applications[id]);
+        members.sort_unstable_by(|a, b| compare_names(&src.members[a].name, &src.members[b].name));
+        applications
+            .sort_unstable_by(|a, b| compare_names(&src.applications[a], &src.applications[b]));
         repository_inputs.sort_unstable_by(|a, b| {
-            src.members[a]
-                .name
-                .split('.')
-                .cmp(src.members[b].name.split('.'))
+            compare_path(&src.members[a].name, src.members[b].name.split('.'))
         });
         if members
             .windows(2)
             .chain(repository_inputs.windows(2))
-            .any(|w| src.members[&w[0]].name == src.members[&w[1]].name)
+            .any(|w| {
+                src.members[&w[0]]
+                    .name
+                    .eq_ignore_ascii_case(&src.members[&w[1]].name)
+            })
             || applications
                 .windows(2)
-                .any(|w| src.applications[&w[0]] == src.applications[&w[1]])
+                .any(|w| src.applications[&w[0]].eq_ignore_ascii_case(&src.applications[&w[1]]))
         {
             return Err(LoadError::Representation("invalid source map"));
         }
@@ -312,7 +338,7 @@ impl Names {
     fn member(&self, src: &DefinitionSource, name: &str) -> Option<usize> {
         let i = self
             .members
-            .binary_search_by_key(&name, |id| src.members[id].name.as_str())
+            .binary_search_by(|id| compare_names(&src.members[id].name, name))
             .ok()?;
         Some(self.members[i])
     }
@@ -320,7 +346,7 @@ impl Names {
     fn application(&self, src: &DefinitionSource, name: &str) -> Option<usize> {
         let i = self
             .applications
-            .binary_search_by_key(&name, |id| src.applications[id].as_str())
+            .binary_search_by(|id| compare_names(&src.applications[id], name))
             .ok()?;
         Some(self.applications[i])
     }
@@ -344,7 +370,7 @@ impl Names {
             .chain([field.as_str()]);
         let i = self
             .repository_inputs
-            .binary_search_by(|id| src.members[id].name.split('.').cmp(parts.clone()))
+            .binary_search_by(|id| compare_path(&src.members[id].name, parts.clone()))
             .ok()?;
         Some(self.repository_inputs[i])
     }
@@ -354,7 +380,7 @@ impl DefinitionSource {
     pub fn label(&self, name: &str) -> Option<usize> {
         self.members
             .iter()
-            .find_map(|(&l, m)| (m.name == name).then_some(l))
+            .find_map(|(&l, m)| m.name.eq_ignore_ascii_case(name).then_some(l))
     }
 }
 
@@ -684,7 +710,7 @@ impl ExecutionPlan {
     }
 
     pub fn label_at(&self, instant: u64, name: &str) -> Option<usize> {
-        self.public_member(self.definition_at(instant)?, &name.to_ascii_lowercase())
+        self.public_member(self.definition_at(instant)?, name)
     }
 
     /// The public root definition selected at a covered instant.

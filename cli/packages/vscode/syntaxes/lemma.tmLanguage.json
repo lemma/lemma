@@ -43,7 +43,7 @@
           "name": "storage.type.lemma"
         },
         {
-          "match": "(?i)\\b(help|suggest|with|unit|trait|minimum|maximum|lower|upper|decimals|option|options|length)\\b",
+          "match": "(?i)\\b(help|suggest|with|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length)\\b",
           "name": "keyword.operator.constraint.lemma"
         },
         {

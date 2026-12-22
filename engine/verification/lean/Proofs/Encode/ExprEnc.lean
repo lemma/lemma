@@ -59,6 +59,7 @@ noncomputable def enc (f : Expr → Usize) : Expr → ir.program.Node
   | .prim o es => .Prim (opEnc o) (vecOf (es.map f))
   | .range a b => .Range (f a) (f b)
   | .lower a => .Lower (f a)
+  | .isVeto a => .IsVeto (f a)
   | .upper a => .Upper (f a)
   | .member a b => .Member (f a) (f b)
   | .and es => .And (vecOf (es.map f))

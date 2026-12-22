@@ -463,6 +463,10 @@ def Fam.unitSize : Expr → Prop
   | .unit _ | .sizeOf .. => True
   | _ => False
 
+def Fam.isVeto : Expr → Prop
+  | .isVeto _ => True
+  | _ => False
+
 def Fam.prim : Expr → Prop
   | .prim .. => True
   | _ => False
@@ -683,6 +687,7 @@ def StepRefines.top : Prop := StepAt Fam.top
 def StepRefines.firstLast : Prop := StepAt Fam.firstLast
 def StepRefines.keyed : Prop := StepAt Fam.keyed
 def StepRefines.lookup : Prop := StepAt Fam.lookup
+def StepRefines.isVeto : Prop := StepAt Fam.isVeto
 
 /-- The rule of every place. -/
 def StepRefines : Prop :=
@@ -691,7 +696,7 @@ def StepRefines : Prop :=
   StepRefines.junction ∧ StepRefines.choose ∧ StepRefines.violate ∧ StepRefines.listAppend ∧
   StepRefines.map ∧ StepRefines.filter ∧ StepRefines.sort ∧ StepRefines.find ∧
   StepRefines.anyAll ∧ StepRefines.sumProduct ∧ StepRefines.top ∧ StepRefines.firstLast ∧
-  StepRefines.keyed ∧ StepRefines.lookup
+  StepRefines.keyed ∧ StepRefines.lookup ∧ StepRefines.isVeto
 
 /-- The families of the rule cover every expression, so that `StepRefines` is the rule of every
 place (`Expr.sizeOf` is in `unitSize`). -/
@@ -699,14 +704,14 @@ def FamiliesCover : Prop :=
   ∀ e : Expr, Fam.leaf e ∨ Fam.nameBinder e ∨ Fam.project e ∨ Fam.apply e ∨ Fam.given e ∨
     Fam.unitSize e ∨ Fam.prim e ∨ Fam.strictOps e ∨ Fam.junction e ∨ Fam.choose e ∨
     Fam.violate e ∨ Fam.listAppend e ∨ Fam.map e ∨ Fam.filter e ∨ Fam.sort e ∨ Fam.find e ∨
-    Fam.anyAll e ∨ Fam.sumProduct e ∨ Fam.top e ∨ Fam.firstLast e ∨ Fam.keyed e ∨ Fam.lookup e
+    Fam.anyAll e ∨ Fam.sumProduct e ∨ Fam.top e ∨ Fam.firstLast e ∨ Fam.keyed e ∨ Fam.lookup e ∨ Fam.isVeto e
 
 theorem familiesCover : FamiliesCover := by
   intro e
   cases e <;> simp [Fam.leaf, Fam.nameBinder, Fam.project, Fam.apply, Fam.given, Fam.unitSize,
     Fam.prim, Fam.strictOps, Fam.junction, Fam.choose, Fam.violate, Fam.listAppend, Fam.map,
     Fam.filter, Fam.sort, Fam.find, Fam.anyAll, Fam.sumProduct, Fam.top, Fam.firstLast,
-    Fam.keyed, Fam.lookup]
+    Fam.keyed, Fam.lookup, Fam.isVeto]
 
 /-! ## The helpers of the rule that read the memo -/
 
@@ -1034,7 +1039,7 @@ def Pure.keep : Prop :=
     (ts' : List Thunk) (xs : List Value), PureEnv ctx heap c →
     List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ts.val.map (·.val)) ts' →
     ValuesRep ctx.program.exprs.nodes.val heap vs xs →
-    ∃ out, eval.lists.keep heap ts vs = .ok out ∧
+    ∃ out, eval.lists.keep heap ts vs (alloc.vec.Vec.new Usize) = .ok out ∧
       List.Forall₂ (ThunkRep ctx.program.exprs.nodes.val heap) (ids out) (Ir.keep ts' xs)
 
 /-- `sortThunks descending ts ks`: the stable sort by key. -/
@@ -1133,7 +1138,10 @@ def Pure.sizeOut : Prop :=
     (ml ul : Nat) (o : eval.outcome.Outcome) (o' : Outcome), PureEnv ctx heap c →
     FrameRep ctx.program.exprs.nodes.val heap frame.val Φ → NatRep m ml → NatRep u ul →
     OutcomeRep ctx.program.exprs.nodes.val heap o o' →
-    GivesOutcome ctx heap (eval.units.size_out ctx heap frame m u o) (Ir.sizeOut c Φ ml ul o')
+    ∃ r heap', eval.units.size_out plan.occurrences.Direct.Insts.Lemma_irEvalUnitsSizeBuffer
+      ctx heap frame m u o () = .ok (.Ok r, heap', ()) ∧ HeapExtends heap heap' ∧
+      WfHeap ctx.program.exprs.nodes.val heap' ∧
+      OptOutcomeRep ctx.program.exprs.nodes.val heap' r (Ir.sizeOut c Φ ml ul o')
 
 /-! ## `Pure.sizePlaces` for units that the table of the program has
 

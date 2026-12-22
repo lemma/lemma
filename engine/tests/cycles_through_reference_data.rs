@@ -9,9 +9,9 @@ fn load_and_evaluate(code: &str, spec: &str) -> Result<Answer, String> {
     let mut engine = Engine::new();
     let plan = engine
         .load(code)
-        .and_then(|()| engine.plan(spec, "2026"))
+        .and_then(|()| engine.plan(spec))
         .map_err(|e| e.to_string())?;
-    Ok(plan.evaluate(data! {}).expect("evaluate"))
+    Ok(plan.evaluate("2026", "2026", data! {}).expect("evaluate"))
 }
 
 #[test]

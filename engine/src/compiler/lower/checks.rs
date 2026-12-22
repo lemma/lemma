@@ -1,5 +1,5 @@
 //! Input checks keep the external key and violation subject on the raw member.
-use super::{error, span, Error, Form, Graph, Op, Scope};
+use super::{error, span, Error, Form, Graph, Op, ParsedValue, Scope};
 use crate::compiler::parsing::{
     CommandArg, DataValue, LogicalConnective, TypeConstraintCommand as Command,
 };
@@ -99,10 +99,35 @@ impl SelectionCase {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct Limit {
+    pub value: usize,
+    pub strict: bool,
+}
+
+impl Limit {
+    // All fixed magnitudes are interned in the same heap.
+    pub fn excludes(
+        self,
+        heap: &mut crate::runtime::eval::heap::Heap,
+        value: usize,
+        lower: bool,
+    ) -> bool {
+        if self.value == value {
+            return self.strict;
+        }
+        if lower {
+            super::keys::greater(heap, self.value, value)
+        } else {
+            super::keys::greater(heap, value, self.value)
+        }
+    }
+}
+
 pub(super) struct RangeChecks {
     pub field: super::MemberId,
     pub checked: usize,
-    pub checks: Vec<(Command, usize, usize)>,
+    pub checks: Vec<(Command, usize, usize, bool)>,
     pub samples: Vec<(usize, &'static str)>,
 }
 
@@ -177,20 +202,34 @@ impl Graph {
             else {
                 continue;
             };
-            match command {
-                Command::Length => lengths.push(limit),
-                Command::Minimum if lower.is_none_or(|(v, _)| greater(&mut heap, limit, v)) => {
-                    lower = Some((limit, label))
+            let is_lower = match command {
+                Command::Length => {
+                    lengths.push(limit);
+                    continue;
                 }
-                Command::Maximum if upper.is_none_or(|(v, _)| greater(&mut heap, v, limit)) => {
-                    upper = Some((limit, label))
-                }
-                Command::Minimum | Command::Maximum => continue,
+                Command::Minimum | Command::Above => true,
+                Command::Maximum | Command::Below => false,
                 _ => unreachable!("BUG: expected scalar bound"),
+            };
+            let next = Limit {
+                value: limit,
+                strict: matches!(command, Command::Above | Command::Below),
+            };
+            let side = if is_lower { &mut lower } else { &mut upper };
+            if side.is_none_or(|(prior, _, _): (Limit, Command, &CommandArg)| {
+                next.excludes(&mut heap, prior.value, is_lower)
+            }) {
+                *side = Some((next, command, label));
             }
-            if let (Some((a, min)), Some((b, max))) = (&lower, &upper) {
-                if greater(&mut heap, *a, *b) {
+            if let (Some((a, _, min)), Some((b, _, max))) = (lower, upper) {
+                if greater(&mut heap, a.value, b.value) {
                     return Err(error(&self.nodes[id].at, format!("Type '{name}' has invalid range: minimum {min} is greater than maximum {max}")));
+                }
+                if a.value == b.value && (a.strict || b.strict) {
+                    return Err(error(
+                        &self.nodes[id].at,
+                        format!("Type '{name}' has no values between its bounds"),
+                    ));
                 }
             }
         }
@@ -231,14 +270,11 @@ impl Graph {
             if num_of(&heap, value).is_none() {
                 continue;
             }
-            for (bound, command) in [(lower, Command::Minimum), (upper, Command::Maximum)] {
-                if bound.is_some_and(|(b, _)| {
-                    if command == Command::Minimum {
-                        greater(&mut heap, b, value)
-                    } else {
-                        greater(&mut heap, value, b)
-                    }
-                }) {
+            for (side, is_lower) in [(lower, true), (upper, false)] {
+                let Some((bound, command, _)) = side else {
+                    continue;
+                };
+                if bound.excludes(&mut heap, value, is_lower) {
                     return Err(error(
                         &self.nodes[id].at,
                         format!("{source} violates the {command} constraint"),
@@ -281,7 +317,9 @@ impl Graph {
                         command.command,
                         Command::Minimum
                             | Command::Maximum
-                            | Command::Decimals
+                            | Command::Above
+                            | Command::Below
+                            | Command::Precision
                             | Command::Length
                             | Command::Lower
                             | Command::Upper
@@ -320,7 +358,10 @@ impl Graph {
                 let commands = constraints.as_deref().unwrap_or_default();
                 if commands.iter().any(|c| {
                     if endpoint {
-                        return matches!(c.command, Command::Minimum | Command::Maximum);
+                        return matches!(
+                            c.command,
+                            Command::Minimum | Command::Maximum | Command::Above | Command::Below
+                        );
                     }
                     !matches!(
                         c.command,
@@ -398,10 +439,79 @@ impl Graph {
                         self.nodes[self.nodes[self.roots[&(d, l)]].parts[0]].form,
                         Form::Items(super::Elem::Range(_))
                     ));
-            let item = if list {
+            let supplied = if list {
                 self.push(at, Form::Binder(raw), vec![])
             } else {
                 raw
+            };
+            // Precision rounds the value. The other constraints check the
+            // rounded value, and the violation subject stays the raw member.
+            // A value has one precision: the nearest declaration leads. The
+            // versions of one selected parent are alternatives of that one.
+            let mut leading = Vec::new();
+            for &(owner, commands, selection, endpoint) in groups.iter().rev() {
+                if endpoint {
+                    continue;
+                }
+                let alternative = match (leading.first(), selection) {
+                    (None, _) => true,
+                    (Some(&(_, _, Some(SelectionCase { selector, .. }))), Some(case)) => {
+                        selector == case.selector
+                    }
+                    _ => false,
+                };
+                if let Some(c) = commands
+                    .iter()
+                    .find(|c| alternative && c.command == Command::Precision)
+                {
+                    leading.push((owner, c, selection));
+                }
+            }
+            let mut rounded = supplied;
+            for (owner, c, selection) in leading {
+                let site = span(&c.source_location);
+                let [CommandArg::Literal(
+                    literal @ (ParsedValue::Number(n) | ParsedValue::NumberWithUnit(n, _)),
+                )] = c.args.as_slice()
+                else {
+                    return Err(error(&site, "the precision step must be a number"));
+                };
+                if n.is_sign_negative() || n.is_zero() {
+                    return Err(error(&site, "the precision step must be greater than zero"));
+                }
+                let source = selection.map_or(d, |case| case.version(scopes));
+                let imported = self
+                    .import_receiver(scopes, source, owner, None, at)?
+                    .map(|id| (owner, id));
+                let step = self.literal_in(scopes, source, imported, literal, &site)?;
+                rounded = match selection {
+                    Some(case) => {
+                        let step = if matches!(self.nodes[step].form, Form::Number(_)) {
+                            step
+                        } else {
+                            case.project(self, scopes, d, step, &site)?
+                        };
+                        let stepped =
+                            self.push(&site, Form::Primitive(Op::Round), vec![supplied, step]);
+                        let active = case.in_force(self, scopes, d, at)?;
+                        self.push(at, Form::Choose, vec![rounded, active, stepped])
+                    }
+                    None => self.push(&site, Form::Primitive(Op::Round), vec![supplied, step]),
+                };
+            }
+            let precise = if rounded == supplied {
+                raw
+            } else if list {
+                self.push(at, Form::Map, vec![raw, rounded])
+            } else {
+                rounded
+            };
+            let item = if precise == raw {
+                supplied
+            } else if list {
+                self.push(at, Form::Binder(precise), vec![])
+            } else {
+                precise
             };
             if date {
                 let dates = if range {
@@ -449,9 +559,10 @@ impl Graph {
                 for c in commands {
                     // On a named element type the scalar limits constrain
                     // the endpoints. Only range declarations constrain width.
+                    let strict = matches!(c.command, Command::Above | Command::Below);
                     let command = match (endpoint, c.command) {
-                        (true, Command::Minimum) => Command::Lower,
-                        (true, Command::Maximum) => Command::Upper,
+                        (true, Command::Minimum | Command::Above) => Command::Lower,
+                        (true, Command::Maximum | Command::Below) => Command::Upper,
                         (true, _) => continue,
                         (false, command) => command,
                     };
@@ -492,7 +603,7 @@ impl Graph {
                         };
                         let value = self.push(&site, Form::Binder(offered), vec![]);
                         let target = if list {
-                            self.push(&site, Form::OuterBinder(raw, 1), vec![])
+                            self.push(&site, Form::OuterBinder(precise, 1), vec![])
                         } else {
                             item
                         };
@@ -550,21 +661,29 @@ impl Graph {
                             let (endpoint, op, goal) = if command == Command::Lower {
                                 (
                                     crate::compiler::parsing::RangeBound::Lower,
-                                    Op::Lt,
-                                    crate::runtime::goal::LOWER,
+                                    if strict { Op::Le } else { Op::Lt },
+                                    if strict {
+                                        crate::runtime::goal::LOWER_EXCLUSIVE
+                                    } else {
+                                        crate::runtime::goal::LOWER
+                                    },
                                 )
                             } else {
                                 (
                                     crate::compiler::parsing::RangeBound::Upper,
-                                    Op::Gt,
-                                    crate::runtime::goal::UPPER,
+                                    if strict { Op::Ge } else { Op::Gt },
+                                    if strict {
+                                        crate::runtime::goal::UPPER_EXCLUSIVE
+                                    } else {
+                                        crate::runtime::goal::UPPER
+                                    },
                                 )
                             };
                             let point = self.push(&site, Form::Endpoint(endpoint), vec![item]);
                             let invalid =
                                 self.push(&site, Form::Primitive(op), vec![point, *bound]);
                             if selection.is_none() {
-                                bounds.checks.push((command, *bound, invalid));
+                                bounds.checks.push((command, *bound, invalid, strict));
                             }
                             tests.push((
                                 invalid,
@@ -574,11 +693,17 @@ impl Graph {
                         (Command::Lower | Command::Upper, _) if !range => {
                             return Err(error(&site, "lower and upper require a range input"));
                         }
-                        (Command::Minimum | Command::Maximum, [bound]) => {
-                            let (op, goal) = if command == Command::Minimum {
-                                (Op::Lt, crate::runtime::goal::MINIMUM)
-                            } else {
-                                (Op::Gt, crate::runtime::goal::MAXIMUM)
+                        (
+                            Command::Minimum | Command::Maximum | Command::Above | Command::Below,
+                            [bound],
+                        ) => {
+                            use crate::runtime::goal;
+                            let (op, goal) = match command {
+                                Command::Minimum => (Op::Lt, goal::MINIMUM),
+                                Command::Maximum => (Op::Gt, goal::MAXIMUM),
+                                Command::Above => (Op::Le, goal::ABOVE),
+                                Command::Below => (Op::Ge, goal::BELOW),
+                                _ => unreachable!("BUG: expected magnitude bound"),
                             };
                             let comparison = if range {
                                 Form::WidthCheck(d, op)
@@ -587,7 +712,7 @@ impl Graph {
                             };
                             let condition = self.push(&site, comparison, vec![item, *bound]);
                             if range && selection.is_none() {
-                                bounds.checks.push((command, *bound, condition));
+                                bounds.checks.push((command, *bound, condition, strict));
                             } else if !range && selection.is_none() {
                                 scalar_bounds.push((command, *bound, &c.args[0]));
                             }
@@ -596,49 +721,34 @@ impl Graph {
                                 self.push(&site, Form::Violation(goal, raw), args),
                             ));
                         }
-                        (Command::Length | Command::Decimals, [bound]) => {
+                        (Command::Length, [bound]) => {
                             let Form::Number(ref q) = self.nodes[*bound].form else {
                                 return Err(error(&site, "expected a whole nonnegative number"));
                             };
-                            let n = crate::runtime::math::rationals::small_integer(q)
+                            crate::runtime::math::rationals::small_integer(q)
                                 .and_then(|n| u32::try_from(n).ok())
                                 .ok_or_else(|| {
                                     error(&site, "expected a whole nonnegative number")
                                 })?;
-                            let (value, target, goal) = if command == Command::Length {
-                                if selection.is_none() {
-                                    scalar_bounds.push((command, *bound, &c.args[0]));
-                                }
-                                (
-                                    self.push(&site, Form::Primitive(Op::TextLength), vec![item]),
-                                    *bound,
-                                    crate::runtime::goal::LENGTH,
-                                )
-                            } else {
-                                use crate::runtime::math::rationals::{from_i64, power, Exact};
-                                let Exact::Value(step) =
-                                    power(&from_i64(10), &from_i64(-i64::from(n)))
-                                else {
-                                    return Err(error(
-                                        &site,
-                                        "decimal step exceeds the exact limit",
-                                    ));
-                                };
-                                let step = self.push(&site, Form::Number(step), vec![]);
-                                (
-                                    self.push(&site, Form::Primitive(Op::Round), vec![item, step]),
-                                    item,
-                                    crate::runtime::goal::DECIMALS,
-                                )
-                            };
+                            if selection.is_none() {
+                                scalar_bounds.push((command, *bound, &c.args[0]));
+                            }
+                            let length =
+                                self.push(&site, Form::Primitive(Op::TextLength), vec![item]);
                             let equal =
-                                self.push(&site, Form::Primitive(Op::Is), vec![value, target]);
+                                self.push(&site, Form::Primitive(Op::Is), vec![length, *bound]);
                             let invalid = self.push(&site, Form::Primitive(Op::Not), vec![equal]);
                             tests.push((
                                 invalid,
-                                self.push(&site, Form::Violation(goal, raw), args),
+                                self.push(
+                                    &site,
+                                    Form::Violation(crate::runtime::goal::LENGTH, raw),
+                                    args,
+                                ),
                             ));
                         }
+                        // Rounded above. The step is published below.
+                        (Command::Precision, [_]) => {}
                         (Command::Option | Command::Options, [_, ..]) => {
                             position.get_or_insert(tests.len());
                             for &option in &args {
@@ -648,18 +758,23 @@ impl Graph {
                         }
                         _ => return Err(error(&site, "unsupported constraint or argument count")),
                     }
-                    if d == crate::compiler::resolve::public_root(scopes)
+                    if d == scopes[d].request_root
                         && matches!(
                             command,
                             Command::Lower
                                 | Command::Upper
                                 | Command::Minimum
                                 | Command::Maximum
-                                | Command::Decimals
+                                | Command::Above
+                                | Command::Below
+                                | Command::Precision
                                 | Command::Length
                         )
                     {
-                        let bounds = self.bounds.entry(l).or_insert_with(|| Some(Vec::new()));
+                        let bounds = self
+                            .bounds
+                            .entry((d, l))
+                            .or_insert_with(|| Some(Vec::new()));
                         if selection.is_some() {
                             *bounds = None;
                         } else if let Some(rows) = bounds {
@@ -667,6 +782,7 @@ impl Graph {
                                 unreachable!("BUG: validated bound requires one literal")
                             };
                             rows.push(crate::compiler::Bound {
+                                exclusive: strict,
                                 command,
                                 value: value.clone(),
                             });
@@ -706,7 +822,13 @@ impl Graph {
                     }
                 }
                 let choices = self.key_options.get(&(d, l)).map_or(&[][..], Vec::as_slice);
-                if !choices.is_empty() && !self.row_supplied.contains_key(&(d, l)) {
+                if (date
+                    || !choices.is_empty()
+                    || scalar_bounds
+                        .iter()
+                        .any(|(cmd, ..)| matches!(cmd, Command::Above | Command::Below)))
+                    && !self.row_supplied.contains_key(&(d, l))
+                {
                     let root = self.roots[&(d, l)];
                     if let Some(&fallback) = self.nodes[root].parts.first() {
                         if list && matches!(self.nodes[fallback].form, Form::Items(_)) {
@@ -756,17 +878,17 @@ impl Graph {
                 self.range_checks.push(bounds);
             }
             // Core chooses the last true branch. The first failing declaration wins.
-            let mut parts = vec![raw];
+            let mut parts = vec![precise];
             for (condition, failure) in tests.into_iter().rev() {
                 let invalid = if list {
-                    self.push(at, Form::Any, vec![raw, condition])
+                    self.push(at, Form::Any, vec![precise, condition])
                 } else {
                     condition
                 };
                 parts.extend([invalid, failure]);
             }
             let valid = if parts.len() == 1 {
-                raw
+                precise
             } else {
                 self.push(at, Form::Choose, parts)
             };

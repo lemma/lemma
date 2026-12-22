@@ -6,7 +6,7 @@ and the index checks of planning, preparation and execution. This includes the 3
 width used by WebAssembly. It assumes the host grants allocations. The [completion work](../../PLAN.md)
 addresses what happens when the allocator refuses a request.
 
-The counts cover the complete build after regenerating the Rust translation.
+The table below gives the last complete build after regenerating the Rust translation.
 The allocation proofs below state which operations also handle a refusal.
 
 ## Counts
@@ -31,6 +31,52 @@ and of the graph of symbolic numbers (317), which went with the code they were a
 were about exact roots, the graph of symbolic numbers, the planned room, the limits, byte counts and the
 size of key graphs. Some are stated again under another name, such as `evaluation_entries` as
 `Answering.evaluation_entries`. The others were steps of proofs that are written again.
+
+### Veto inspection
+
+The [outcome rule](lean/Proofs/Veto.lean) has a single read in the
+[translated evaluator](lean/Proofs/Steps/StepVeto.lean). A value gives false. A violation with only final
+sources gives true. Any missing source preserves the whole violation, in order.
+[Stability](lean/Proofs/QueryVeto.lean) holds for inspection of shared swept
+and total entries. The [guard proof](lean/Proofs/VetoRecovery.lean) locates
+the primary outcome and guard in order in evaluations and explanations.
+Only a settled guard reads the selected branch. A successful alternative
+can therefore retain the primary failure in its trace while returning a value.
+
+[Theorem 10](lean/Proofs/FinalIsFinal.lean) admits one additional case.
+An explicit inspection reads an entirely final violation and returns true.
+A mixed failure retains every source. The [provenance rule](lean/Specification/Ir/Theorems.lean)
+accounts for this decision without attaching an active failure to a Boolean.
+[Programs without inspection](lean/Proofs/VetoConservative.lean) satisfy
+the propagation rule with just the Boolean junction exceptions. No place
+in an evaluation, sweep or total answer can require inspection storage.
+
+[Semantic demand](lean/Proofs/VetoDemand.lean) includes keys that can settle
+a failure, even when they cannot produce an operand value. The proof uses
+stability across intermediate requests. [Abstract records](lean/Proofs/VetoWitnesses.lean)
+distinguish possible true, false and unresolved comparisons.
+
+The [Rust source loop](lean/Proofs/Steps/Veto.lean) visits at most one entry
+per source and makes one final check. An operand absent from the memo suspends
+without requesting storage. A hit can require one retained read, a Boolean
+cell and its index. [The allocation proof](lean/Proofs/ExecutionVeto.lean)
+assumes the observed capacities, layout and index room. It covers the first
+refused request and success with grants on both widths. An unresolved comparison
+reuses the original violation id. [Explanation replay](lean/Proofs/ExecutionVetoStep.lean)
+on a larger heap and an extended memo returns the same physical result id.
+It can request space for the read alone, even when no new cell would fit.
+
+[Checked dispatch](lean/Proofs/Machine/WorkStack.lean) agrees with ordinary
+execution on the result, retained read, cursor and heap. Its growth events
+extend the same host history as stack and memo writes. The inspection
+layout premise applies only to answers reaching an inspection.
+[Trace reachability](lean/Proofs/VetoTrace.lean) characterises the entries
+of an evaluation and of an explanation by actual read paths. A recovery
+branch adds its alternative only on a settled veto. A second requested
+root can independently reach that alternative. The public answering and
+runtime theorems build with inspection, including the 32-bit case. The
+existing query coverage law still includes sources of mixed violations.
+Compiler lowering awaits the replacement dependency laws.
 
 ## Theorem 0: `answering`
 
@@ -84,7 +130,7 @@ when the second fails.
 With root places of at most 16 bytes, pending frames of at most 24 bytes, entries of at most 32 bytes and words of
 at most eight bytes, a stop in those operations when evaluation work fits requires
 a denied growth. [The history proof](lean/Proofs/Machine/Eval.lean) carries prior
-allocation decisions through the checked run. It covers those three buffers.
+allocation decisions through the checked run, including inspection storage.
 
 [Heap creation](lean/Proofs/ExecutionHeap.lean) checks the empty path cell and
 the two initial indexes. For each [path insertion](lean/Proofs/ExecutionPath.lean)
@@ -112,16 +158,386 @@ requests when intake has space, the root layout and evaluation work fit and
 the host grants the requests. [The work charge](lean/Proofs/Machine/Work.lean)
 adds one per input cell beyond the initial request allowance. It includes
 unused paths. For encoded requests [the original bound](lean/Proofs/Machine/RootRoom.lean)
-implies both the layout and work conditions. The combined guarantee does
-not yet cover all writes during steps, the subsequent family run or the
-construction of the runtime input.
+implies both the layout and work conditions.
+
+[Delivery](lean/Proofs/ExecutionDeliveryCalls.lean) composes the extracted
+storage operations, path resolution and request binding calls. It proves
+the initial path and entry buffer checks, the first invalid path, ordered
+bindings, duplicate diagnostics and the first-entry table. Paths can refer
+to earlier paths, including aliases. `delivery_granted` rules out a storage
+stop when the layouts fit and every request is granted. `checkedInput`
+derives the heap and request invariants for `checkedEvaluation` and passes it
+the resulting history. The composition models the runtime adapter. The
+resolver of individual values, the mapping of public names to input indices
+and unchecked writes inside individual steps remain outside this result.
+
+For a root member known to return an instance in the total answer,
+[selection](lean/Proofs/Machine/FamilySelect.lean) reads that instance
+through both runtime indexes. [Member preparation](lean/Proofs/Machine/FamilyPlaces.lean)
+checks the capacity of the cleared root vector and each new frame and
+hash slot. It observes the actual capacity, including spare slots.
+[The second pass](lean/Proofs/Machine/FamilyResponse.lean) starts at
+the first pass's terminal host. With the stated physical observations,
+space and grants, it returns an [answer](lean/Specification/Ir/Family.lean)
+extending the original memo. Every new entry agrees with the total answer.
+Lookup and replay use the selected definition and its own instance.
+The selection premise concerns the root outcome and declaration.
+The proof does not establish that arbitrary wrapper metadata selects an instance.
+
+[Explanation replay](lean/Proofs/Machine/ExplainResume.lean) starts at
+the last root's host state. The proof follows the work stack, visited memo,
+inspection and retained indices and reads. It covers spare capacity in
+each vector and identifies a failed request in the combined history.
+[Output](lean/Proofs/Machine/ExplainChecked.lean) reserves one order
+vector, a second only for a merge, and one result vector. Each has one
+slot per reached entry. The [permutation proof](lean/Proofs/Machine/ExplainOutput.lean)
+allows moving each read list exactly once. Given the layout and work
+bounds in [VisitRoom](lean/Proofs/Machine/VisitRoom.lean), words of at
+most 8 bytes and entries of at most 56 bytes, granting these requests
+returns the entries and ordered reads specified by `ExplainLaw`.
+
+[Scalar literals](lean/Proofs/Machine/Literals.lean) use the same checked
+dispatch. [Payload writes](lean/Proofs/ExecutionWords.lean) reserve a
+word range for text or both magnitudes of a large rational. Existing hits
+reuse their id. A new range can reuse the tail of a chunk. A fresh range
+reserves its header and contents before growing the cell vector and
+index. [LiteralLayout](lean/Specification/Ir/LiteralStorage.lean) requires
+space below the signed byte limit for 96 bytes per work unit plus one
+cell, and for four bytes per word of the larger of 65,536 and the
+literal's word bound. This suffices for checked return with grants at
+reached literals. The logical answering theorem is unchanged.
+
+[ReferenceLayout](lean/Specification/Ir/ReferenceStorage.lean) bounds
+an instance or frame by one additional cell, and reads by 16 bytes each.
+A name or binder records at most one read. A choice records at most its
+condition count plus one, including on suspension. The
+[checked dispatch](lean/Proofs/Machine/ReferenceStep.lean) uses actual
+capacity on each append. A new named frame forces a memo miss, so
+refusal of a read cannot follow creation of a frame in the same step.
+A [projection](lean/Proofs/Machine/Projection.lean) keeps at most two
+reads. A list literal needs [room](lean/Specification/Ir/LazyStorage.lean)
+for a pending thunk per element, a list cell and the larger of 65,536
+and the element count in eight-byte slots. The
+[construction proof](lean/Proofs/ExecutionList.lean) covers temporary
+storage, duplicate elements, chunk selection and index growth. On
+refusal the heap still represents all earlier IDs. Both evaluation and
+explanation retain the partial heap and the exact refusal history.
+An [application](lean/Proofs/ExecutionApplication.lean) adds one path
+cell per enclosing binder, one thunk per argument and at most three
+more cells for its own path segment, instance and value. The
+[layout](lean/Specification/Ir/LazyStorage.lean) allows 16 bytes per
+argument slot. [Traversal](lean/Proofs/ExecutionArguments.lean) uses
+the original frame links. Failure and success each preserve prior IDs.
+Other operator internals have further storage obligations.
 
 [Source sharing](lean/Proofs/Heap/SourceSpan.lean) checks that the ordered
 violation sources match the end of the last ID chunk exactly. A hit leaves
 all chunks unchanged. [Placement](lean/Proofs/Heap/Place.lean) and
 [the chunk bound](lean/Proofs/Heap/PlaceChunks.lean) cover both reuse and
-copying. The proof does not bound temporary source merges or guarantee
-sharing across chunks.
+copying. [Boolean junctions](lean/Proofs/ExecutionJunctionStep.lean)
+check the growth of operand reads, outcomes and the temporary source
+index. Their [merge](lean/Proofs/ExecutionMergeSources.lean) keeps the
+first occurrence of each source and charges each distinct ID once.
+[Layout](lean/Specification/Ir/JunctionStorage.lean) allows 16 bytes per
+operand and eight bytes per ID. Sharing across chunks remains open.
+
+[Strict evaluation](lean/Proofs/ExecutionStrictStep.lean) covers a stated
+violation, unary Boolean negation, range construction, membership and
+endpoint selection. They check operand reads, outcomes and value IDs. When a violation propagates, the proof uses the same source
+merge. [Raising a stated cause](lean/Proofs/ExecutionStated.lean) checks
+the enclosing positions, subject, argument range, source and violation
+under one allocation history. A stop can preserve a newly interned prefix.
+The [layout bound](lean/Specification/Ir/StrictStorage.lean) allows up
+to three new cells and sixteen bytes per row position or operand.
+
+[Comparison storage](lean/Proofs/ExecutionInterval.lean) covers the exact
+order of range endpoints and the two comparisons for membership. Each
+cross-product can use up to 2,048 four-byte limbs, including work before
+normalisation. The host can independently refuse a magnitude copy,
+the product buffer or the shorter canonical copy. Success gives the
+same order as direct rational comparison. A selected endpoint needs
+no new value cell.
+
+[Binary comparisons](lean/Proofs/ExecutionComparisonStep.lean) check the same
+numeric buffers for equality and ordering. The two operands stay on the
+stack. A missing operand suspends before the result or trace is allocated.
+On two hits, replay reserves both read positions. The operation then checks
+the Boolean result cell or combines the ordered violation sources.
+
+[Appending lists and tables](lean/Proofs/ExecutionAppend.lean) checks one
+temporary ID vector for the combined length. Selection uses the original
+list thunk or interns a value and a ready thunk for a table row. If the
+second write fails, the intermediate heap still represents the value.
+The two inputs and the final list cell share one allocation history.
+The length estimate counts the same table twice if both operands read it.
+
+[Map](lean/Proofs/ExecutionMap.lean) suspends without a read buffer on a
+memo miss. On a hit it records one place. A list or table supplies the
+length for the pending bodies. Each row can intern a value and a ready
+thunk, then a distinct frame and a pending thunk. The loop preserves
+existing IDs after a refusal at any of these insertions. The final list
+and its index use the same host history.
+
+[First and last](lean/Proofs/ExecutionEnd.lean) charge only the selected
+element. A miss can leave its interned cells in the heap. For an empty
+list the [single-source proof](lean/Proofs/ExecutionStated.lean) covers
+the subject, the nonempty-list requirement and the violation. A successful
+call preserves the direct result and read order.
+
+[Top](lean/Proofs/ExecutionTop.lean) reads both exact magnitudes of a large
+count using checked buffers. A negative or fractional count raises one
+source retaining the supplied value. The [prefix proof](lean/Proofs/Steps/ListsATop.lean)
+bounds the selection by the input length, even when the count exceeds a
+machine word. Only selected rows can allocate new thunks or values.
+
+[A size read](lean/Proofs/ExecutionSize.lean) first waits for the selected
+measure. The [word storage proof](lean/Proofs/ExecutionWords.lean) covers
+large numbers in a nonpositive scale requirement as well as numeric literals.
+The result keeps the original magnitude, sign and measure. The step charges
+the retained read after any writes needed to create the violation.
+
+[Any and all](lean/Proofs/ExecutionQuantifier.lean) stop at a missing
+condition or the first deciding Boolean. The [scan](lean/Proofs/ExecutionQuantifierScan.lean)
+can retain a partially interned row on a miss or a refusal. Every row on
+the [completed read pass](lean/Proofs/ExecutionBodyReads.lean) already has
+a memo entry. Only the deciding prefix contributes outcomes and causes.
+The ordered reads also contain the list itself.
+
+[Filter](lean/Proofs/ExecutionFilter.lean) uses the same
+[row scan](lean/Proofs/ExecutionBodies.lean) without early Boolean termination.
+All its completed predicate reads have memo entries. A successful selection
+preserves the original thunks and their order. A failed predicate can
+contribute causes without forcing the selection buffer. The
+[cursor proof](lean/Proofs/Steps/CursorElemsRule.lean) applies to both
+kinds of scan under extension of the memo and heap.
+
+[Sort](lean/Proofs/Steps/ListsBMerge.lean) shares the predicate scan and
+[selection proof](lean/Proofs/ExecutionFilter.lean) with filter.
+[Merge operations](lean/Proofs/Steps/OrderCalls.lean) account for temporary
+storage and comparisons from the caller's allocation history. Granted calls
+preserve stable order and return the same thunk IDs as direct evaluation.
+
+[Find](lean/Proofs/ExecutionFindLoop.lean) stops at the first successful
+or failed predicate. The [prefix proof](lean/Proofs/ExecutionFindReads.lean)
+covers earlier rows even when the cursor has advanced. The list and the
+predicates are followed by at most one read for a selected pending element.
+[Exhaustion](lean/Proofs/ExecutionFindExit.lean) checks the subject, match
+requirement and violation in the same allocation history.
+
+[Input selection](lean/Proofs/ExecutionGiven.lean) checks a pending argument
+or fallback read only when the memo provides its answer. An unbound input
+can add one path cell before recording its absence. The proof covers the
+subject, presence requirement and violation separately, including refusal
+after the key has been stored. A supplied key reaches the same value walk
+without changing the heap or the allocation history. The
+[tree walk](lean/Proofs/ExecutionTreeWalk.lean) checks each push, reuses
+popped slots and preserves earlier grants on refusal. The
+[amount walk](lean/Proofs/ExecutionAmounts.lean) checks each ID before
+storing it. List items and both range endpoints retain their order and
+multiplicity. The same collection feeds path resolution and the read count.
+[Named paths](lean/Proofs/ExecutionPathCache.lean) check the ancestor stack,
+the persistent fact cache and the temporary table of distinct paths using
+the same grant history. A repeated path reuses its index. The checked
+walk agrees with direct resolution on success. A refusal preserves the
+heap and identifies the failed request after the granted prefix.
+[Shape checks](lean/Proofs/Steps/GivenShapeElem.lean) borrow the declared
+element and the measure of each range endpoint. A
+[local dimension read](lean/Proofs/Plan/CheckedStorage.lean) bounds its
+requests at the native pointer width when the term layout fits that width.
+[Dimension buffer proofs](lean/Proofs/F1/DimStorage.lean) carry each
+grant into the next measure calculation, widening, merge or narrowing.
+The [merge](lean/Proofs/F1/DimMerge.lean) writes at most one coefficient
+per consumed term. For a program with room for its measures, the checked
+calls return the same dimension as direct evaluation when all requests
+are granted. A refusal stops at the corresponding request.
+[Shape validation](lean/Proofs/Machine/KnownValue.lean) starts with
+the history of the temporary path table. The evaluator checks the
+factors of an amount, both endpoints of a matching range and each visited
+list item in order. A mismatch skips the remaining items. Refusal leaves
+the heap unchanged. These results cover the initial shape check in the
+checked evaluator.
+
+[Path reads](lean/Proofs/Machine/ReadsTo.lean) reserve a single buffer
+of exactly the length of the resolved path's reads. The
+[instance walk](lean/Proofs/Machine/FindKnown.lean) preserves their order
+on success and returns the same dependency when suspended. If the read
+reservation fails, the heap remains valid and extends the original heap.
+[Instance lookup](lean/Proofs/ExecutionPathCache.lean) checks root creation,
+frame creation, path traversal and both index and row growth. A denial can
+follow earlier successful writes. The stopped walk discards its private
+index and preserves the heap prefix. Each cache entry stores at most two
+places in order.
+
+[Scalar delivery](lean/Proofs/ExecutionSupplied.lean) checks supplied
+booleans, numbers and text. A heap hit reuses the identifier without
+copying limbs or text. The [shape violation](lean/Proofs/ExecutionShapeSource.lean)
+uses the expected type of the original member. On a miss it checks
+storage for the type, its keys, the subject and the cause. The checked
+evaluator and explanation replay preserve the direct result when all
+requests succeed.
+
+[Supplied row counts](lean/Proofs/ExecutionRows.lean) reserve a temporary
+array of thunk identifiers. Each position extends the member path, then
+interns an instance, a value and a ready thunk. A refusal preserves the
+well-formed heap prefix. The final list contains exactly the direct
+evaluator's identifiers in row order. This applies to both row types,
+including zero rows.
+
+[Numeric ranges](lean/Proofs/ExecutionRange.lean) check delivery of both
+endpoints and order them using the same operation as direct evaluation.
+[Supplied lists](lean/Proofs/ExecutionInputList.lean) of booleans, text,
+numbers and numeric ranges reuse the value buffer for the ready thunks.
+A retry can first visit the remaining suffix. The final pass preserves
+each item in its original position, including repeated values. Checked
+delivery of measured amounts, measured ranges and lists containing
+these values remains open.
+
+[Supplied percentages and permilles](lean/Proofs/ExecutionRatio.lean)
+use exact multiplication by 1/100 and 1/1,000. Each conversion starts
+from the caller's current grants. Only the resulting ratio enters the
+heap on success. A result outside the exact limit raises the original
+multiplication requirement. Both paths preserve the identifiers of
+every entry stored before a refusal.
+
+[Ratio ranges](lean/Proofs/ExecutionRatioRange.lean) check both endpoints
+in the order supplied before ordering values or merging violations.
+[Lists of ratios and ranges](lean/Proofs/ExecutionRatioList.lean) collect
+all outcomes before creating ready thunks. A nonzero cursor visits the
+remaining suffix first. The proof covers replay without changing the IDs
+or the order of causes.
+
+[Natural division](lean/Proofs/Math/Naturals.lean) checks each buffer
+under the host's preceding grants. The dividend reserves space for the
+carry and a leading zero. The quotient and remainder retain their
+canonical representations. A division takes at most seven allocation
+requests, with no buffer longer than the dividend plus two limbs. The
+greatest common divisor uses at most two initial copies and fourteen
+requests per bit of the second operand. These bounds cover the arithmetic
+helpers independently of their callers.
+
+[Fraction reduction](lean/Proofs/Math/RationalsMake.lean) preserves the
+host's grants through both exact divisions. [Multiplication and
+division](lean/Proofs/Math/RationalsArith.lean) borrow large operands
+and convert at most one compact operand to limbs. Each temporary
+buffer needs at most 2,050 limbs, including the space used by division.
+Successful arithmetic gives the exact result or identifies a result
+outside the numeric limit. A host refusal is separate from that result.
+
+[Addition and subtraction](lean/Proofs/Math/RationalsArith.lean) allow
+a carry beyond two crossed magnitudes. Each buffer uses at most 2,051
+limbs. [Remainder](lean/Proofs/Math/RationalsPower.lean) uses at most
+2,050, including adjustment for different signs. [Rounding to a step](lean/Proofs/Math/RationalsRound.lean)
+allows 3,075 for the incremented quotient multiplied by the step numerator
+and the subsequent reduction. An intermediate can exceed the inline
+representation even when both inputs fit it. These are bounds on the
+arithmetic calls with a host, independent of primitive dispatch.
+
+[Division and rounding](lean/Proofs/Primitives/Families.lean) separate the
+allocation history from the domain result. A zero divisor skips the
+arithmetic. An invalid step retains its dimension and exact magnitude.
+A refusal while copying either magnitude prevents publication of the
+cause. [Dimension merging](lean/Proofs/Primitives/DimensionsMerge.lean)
+reserves at most the sum of the input lengths. Scaling by zero requires
+no storage. These are helper guarantees.
+
+[Binary dispatch](lean/Proofs/Primitives/ApplyBinary.lean) preserves the
+specified result on every operand pair. For operators other than power,
+`binary_checked` proves that one host sees the optional dimension request
+and the arithmetic requests in order. The dimension needs at most the sum
+of the two widths. [The bounds](lean/Specification/Ir/CompareStorage.lean)
+include a rejected rounding step's copies. This theorem concerns dispatch
+after reading the operands and before interning the result.
+
+[Operand reads](lean/Proofs/F1/Operands.lean) preserve the starting host
+history. A measured operand reads its magnitude before its dimension.
+[Unary dispatch](lean/Proofs/Primitives/ApplyTop.lean) bounds requests
+for absolute value, rounding, conversion, Boolean negation and text length.
+The length counts Unicode scalars and fits a compact number on both widths.
+[The work stack](lean/Proofs/Machine/WorkStack.lean) connects both to
+[publication of results and causes](lean/Proofs/ExecutionArithmetic.lean)
+for exact unary and binary primitives other than powers. Comparisons
+and binary arithmetic use the same two ordered memo reads. A suspended
+pair needs no vector. Replay retains the reads after both hits.
+`ArithmeticLayout` allows four additional heap cells for a rejected
+step, its subject, source and violation. Negation keeps the strict
+operator allowance.
+
+[Sum and product](lean/Proofs/ExecutionAggregate.lean) share a
+[row loop](lean/Proofs/ExecutionFoldLoop.lean) after all operands have
+been read. Each arithmetic step consumes one row. A refusal preserves
+the requests already made. The first arithmetic failure stops the loop.
+`FoldLayout` allows five additional cells for the typed zero, a published
+accumulator and the three cells of a failure. The checked stack uses
+these bounds for evaluation and replay. Powers and approximate operations
+still need separate allocation proofs.
+
+[Enclosure arithmetic](lean/Proofs/Math/ApproximateStorage.lean)
+covers 18 kinds of arithmetic request. For operands satisfying
+`Request.Sized`, the checked call preserves the caller's prior events,
+requests at most `Request.count` buffers of at most 65,536 limbs each
+and agrees with the direct result when granted.
+
+[Roots](lean/Proofs/Math/ApproximateRootStorage.lean) compose these
+histories through Newton iteration and bisection. The square root is
+rounded down on natural inputs. Exact root checks return a root precisely
+when one exists on their stated domains. Every successful calculation
+has a single ordered list of requests valid for every incoming history.
+A refusal stops at that request, including in the final equality check.
+
+[Series evaluation](lean/Proofs/Math/ApproximateSeriesStorage.lean)
+retains the requests of every term through the first zero term.
+[Angle reduction](lean/Proofs/Math/ApproximateEnclosureStorage.lean)
+and [scale changes](lean/Proofs/Math/ApproximateScaleStorage.lean)
+compose those requests in evaluation order. For each of the nine checked
+enclosure functions, the numerical proof supplies a result and a sequence
+of requests for buffers of at most 65,536 limbs each. Granting the sequence
+returns the direct result. A refusal stops at the first denied request.
+The rounding and dispatch code in `math/approximate.rs` still calls the
+direct wrappers. These proofs cover the enclosure functions individually.
+
+[Integer powers](lean/Proofs/Math/RationalsPower.lean) need at most
+`8 + 2 × (1 + 4 × bits)` allocation requests for the bit length of the
+absolute exponent. The eight cover conversion of two compact operands.
+Each magnitude starts at one, then squares and optionally multiplies for
+each exponent bit. A limb buffer has at most 2,048 elements. A refusal
+preserves the history before that request. The direct evaluator uses
+the same arithmetic. This result covers the integer operation alone.
+
+[Unit products](lean/Proofs/F1/UnitOut.lean) compose those calls in factor
+order. A power beyond the limit stops before multiplication. A multiplication
+beyond the limit stops before any further factor. [Supplied amounts](lean/Proofs/Steps/GivenCloseSupplied.lean)
+scale the completed product once. These proofs cover the arithmetic with
+a host passed in, independently of collecting the operands or storing
+the result.
+
+[`sizes_of_checked`](lean/Proofs/F1/UnitOut.lean) covers the operand
+buffer and the two limb copies for each large number read. A count
+mismatch requests nothing. A value of the wrong kind or a nonpositive
+size ends the read before the next operand. This result is local to
+the reader.
+
+[`StrictHost.measured`](lean/Proofs/ExecutionMeasured.lean) covers a
+measured cell and both payload ranges. A hit makes no request. A miss
+can reuse or extend either buffer. The first refusal leaves every prior
+cell and its index intact. A successful insertion returns the same
+identifier and heap as ordinary interning. This covers storage of the
+result independently of evaluating the expression that supplies it.
+
+[`StrictHost.convert`](lean/Proofs/ExecutionConvert.lean) connects the
+read, calculation and storage histories, including an arithmetic
+violation. [`StrictHost.size_places`](lean/Proofs/ExecutionUnitPlaces.lean)
+covers the output vector and every intermediate frame lookup. Both
+results preserve the ordinary answer and heap on success and the
+allocation prefix and heap validity on refusal.
+[`StrictHost.unit_step`](lean/Proofs/ExecutionUnitStep.lean) composes
+these histories for a unit expression. Both evaluation and explanation
+replay retain the facts about dimension and size nodes at each step.
+For a supplied amount, [the input proof](lean/Proofs/ExecutionMeasuredInput.lean)
+connects path resolution to the checked reader. Its allowance covers every
+factor on both visits to a list. A range reads the left endpoint before
+the right. The first missing size suspends the enclosing item. A completed
+list retains every read in order, including duplicates. Evaluation and
+explanation replay use this proof in the checked work stack.
 
 After the initial count, the runtime requests one word per annotation node, space for one
 entry per member annotation and an index of twice the member count plus one word. An empty

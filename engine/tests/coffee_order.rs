@@ -100,6 +100,7 @@ fn test_coffee_order_espresso_small_no_loyalty() {
         .evaluate(
             "coffee_order",
             "2026",
+            "2026",
             data! {"coffee":"espresso","size":"small","number_of_cups":2,"has_loyalty_card":false},
         )
         .unwrap();
@@ -133,6 +134,7 @@ fn test_coffee_order_latte_large_with_loyalty() {
         .evaluate(
             "coffee_order",
             "2026",
+            "2026",
             data! {"coffee":"latte","size":"large","number_of_cups":3,"has_loyalty_card":true},
         )
         .unwrap();
@@ -164,7 +166,7 @@ fn test_coffee_order_ordered_priority() {
     let engine = load_coffee_order();
     for (priority, expected) in [("low", 1), ("medium", 2), ("high", 3)] {
         let answer = engine
-            .evaluate("coffee_order", "2026", data! {"priority":priority})
+            .evaluate("coffee_order", "2026", "2026", data! {"priority":priority})
             .unwrap();
         assert_eq!(answer["ordered_priority"], expected);
         assert_eq!(
@@ -180,6 +182,7 @@ fn test_coffee_order_invalid_size_veto() {
     let answer = engine
         .evaluate(
             "coffee_order",
+            "2026",
             "2026",
             data! {"coffee":"espresso","size":"extra large","number_of_cups":1},
         )

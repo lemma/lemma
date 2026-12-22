@@ -188,7 +188,9 @@ fn lemma_show(
     result(
         env,
         instant(effective.as_deref())
-            .and_then(|at| engine.plan(selected(repo.as_deref(), &spec), &at.to_string()))
+            .and_then(|at| {
+                evaluation::Target::new(&engine, selected(repo.as_deref(), &spec), &at.to_string())
+            })
             .map(|p| openapi::show_document(&p)),
     )
 }
@@ -585,9 +587,9 @@ fn lemma_run<'a>(env: Env<'a>, resource: Handle, target: Term<'a>, options: Term
         return failure(env, request("Invalid evaluation options"));
     };
     let engine = resource.snapshot();
-    let plan = match instant(effective.as_deref())
-        .and_then(|at| engine.plan(selected(repo.as_deref(), &spec), &at.to_string()))
-    {
+    let plan = match instant(effective.as_deref()).and_then(|at| {
+        evaluation::Target::new(&engine, selected(repo.as_deref(), &spec), &at.to_string())
+    }) {
         Ok(plan) => plan,
         Err(error) => return failure(env, json!(error)),
     };

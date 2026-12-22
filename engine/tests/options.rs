@@ -3,7 +3,7 @@
 //! `-> options` is a constraint on any type, not a text-only list of strings.
 //!
 //! Inline literals and a single list-valued rule are the two forms. A value
-//! must also satisfy minimum, maximum, decimals (number only), and length.
+//! must also satisfy minimum, maximum, precision, and length.
 
 use document::{load_ok, present_paths};
 use serde_json::{json, to_value};
@@ -15,7 +15,7 @@ use lemma_engine::{data, Data, InputValue, Requirement};
 
 fn eval_value(code: &str, spec: &str, input: Data) -> String {
     let answer = document::load_ok(code)
-        .evaluate(spec, "2026", input)
+        .evaluate(spec, "2026", "2026", input)
         .expect("evaluate");
     answer["picked"]
         .format()
@@ -25,7 +25,7 @@ fn eval_value(code: &str, spec: &str, input: Data) -> String {
 
 fn violation(code: &str, spec: &str, input: Data) -> Requirement {
     let answer = document::load_ok(code)
-        .evaluate(spec, "2026", input)
+        .evaluate(spec, "2026", "2026", input)
         .expect("evaluate");
     let mut violations = answer["picked"].violations();
     assert_eq!(violations.len(), 1, "{violations:?}");
@@ -1267,7 +1267,7 @@ rule picked:
 }
 
 fn evaluate(code: &str, spec: &str, data: Data) -> lemma_engine::Answer {
-    load_ok(code).evaluate(spec, "2026", data).unwrap()
+    load_ok(code).evaluate(spec, "2026", "2026", data).unwrap()
 }
 
 fn choices(answer: &lemma_engine::Answer, rule: &str, key: &str) -> serde_json::Value {
@@ -1284,12 +1284,12 @@ data drink: text
 rule picked:
   drink
 "#;
-    let plan = load_ok(code).plan("menu", "2026").unwrap();
+    let plan = load_ok(code).plan("menu").unwrap();
     assert_eq!(
-        to_value(plan.options("drink")).unwrap(),
+        to_value(plan.options("2026", "drink")).unwrap(),
         json!(["espresso", "latte"])
     );
-    assert_eq!(plan.help("drink"), Some("Which drink."));
+    assert_eq!(plan.help("2026", "drink"), Some("Which drink."));
 }
 
 #[test]
@@ -1303,10 +1303,13 @@ data tier: number
 rule picked:
   tier
 "#;
-    let plan = load_ok(code).plan("scale", "2026").unwrap();
-    assert_eq!(to_value(plan.options("tier")).unwrap(), json!(["5", "10"]));
+    let plan = load_ok(code).plan("scale").unwrap();
     assert_eq!(
-        plan.bounds("tier")
+        to_value(plan.options("2026", "tier")).unwrap(),
+        json!(["5", "10"])
+    );
+    assert_eq!(
+        plan.bounds("2026", "tier")
             .unwrap()
             .iter()
             .map(ToString::to_string)
@@ -1327,13 +1330,13 @@ data price: money
 rule picked:
   price
 "#;
-    let plan = load_ok(code).plan("price_list", "2026").unwrap();
+    let plan = load_ok(code).plan("price_list").unwrap();
     assert_eq!(
-        to_value(plan.options("price")).unwrap(),
+        to_value(plan.options("2026", "price")).unwrap(),
         json!(["10 eur", "20 eur"])
     );
-    assert_eq!(plan.units("price").unwrap(), ["eur", "cent"]);
-    assert!(plan.bounds("price").unwrap().is_empty());
+    assert_eq!(plan.units("2026", "price").unwrap(), ["eur", "cent"]);
+    assert!(plan.bounds("2026", "price").unwrap().is_empty());
 }
 
 #[test]
@@ -1345,8 +1348,11 @@ data order: number list
 rule picked:
   order -> count
 "#;
-    let plan = load_ok(code).plan("scale", "2026").unwrap();
-    assert_eq!(to_value(plan.options("order")).unwrap(), json!(["1", "2"]));
+    let plan = load_ok(code).plan("scale").unwrap();
+    assert_eq!(
+        to_value(plan.options("2026", "order")).unwrap(),
+        json!(["1", "2"])
+    );
 }
 
 #[test]
@@ -1363,10 +1369,10 @@ data tier: number
 rule picked:
   tier
 "#;
-    let plan = load_ok(code).plan("scale", "2026").unwrap();
-    assert_eq!(to_value(plan.options("tier")).unwrap(), json!(null));
+    let plan = load_ok(code).plan("scale").unwrap();
+    assert_eq!(to_value(plan.options("2026", "tier")).unwrap(), json!(null));
     assert_eq!(
-        plan.bounds("tier")
+        plan.bounds("2026", "tier")
             .unwrap()
             .iter()
             .map(ToString::to_string)
@@ -1548,9 +1554,9 @@ rule price:
 "#;
     assert_eq!(
         load_ok(code)
-            .plan("trip", "2026")
+            .plan("trip")
             .unwrap()
-            .needed_by("region")
+            .needed_by("2026", "region")
             .unwrap(),
         ["offered", "price"]
     );
@@ -1606,9 +1612,9 @@ rule offered:
 "#;
     assert_eq!(
         load_ok(code)
-            .plan("booking", "2026")
+            .plan("booking")
             .unwrap()
-            .needed_by("t.region")
+            .needed_by("2026", "t.region")
             .unwrap(),
         ["cost"]
     );
@@ -1757,7 +1763,12 @@ rule direct:
     let engine = load_ok(code);
     let cost = |rules: &[&str]| {
         let answer = engine
-            .evaluate("booking", "2026", data! {"t.region":[2],"t.extra":3})
+            .evaluate(
+                "booking",
+                "2026",
+                "2026",
+                data! {"t.region":[2],"t.extra":3},
+            )
             .unwrap();
         for &rule in rules {
             let _ = answer[rule].needed();

@@ -61,7 +61,7 @@ spec s
 rule root: sqrt 9
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let root = a["root"].explain().root().unwrap();
     assert!(root.value().unwrap() == Decimal::from(3));

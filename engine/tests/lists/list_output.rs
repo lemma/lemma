@@ -58,7 +58,7 @@ rule cheapest:
 "#,
     );
     let answer = engine
-        .evaluate("coffee_order", "2026", lemma_engine::data! {})
+        .evaluate("coffee_order", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["cheapest"].explain();
     let text = graph.to_string();
@@ -110,7 +110,7 @@ rule top_earner:
 "#,
     );
     let answer = engine
-        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .evaluate("payroll", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["top_earner"].explain();
     let text = graph.to_string();
@@ -150,7 +150,7 @@ rule high_bonus:
 "#,
     );
     let answer = engine
-        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .evaluate("payroll", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["high_bonus"].explain();
     let text = graph.to_string();
@@ -339,9 +339,10 @@ rule total:
   fares -> sum
 "#,
     );
-    let plan = engine.plan("fares_card", "2026").unwrap();
+    let plan = engine.plan("fares_card").unwrap();
     let fares = &plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -360,8 +361,8 @@ rule total:
 }
 
 fn written_rows(engine: &Engine, spec: &str) -> Vec<String> {
-    let plan = engine.plan(spec, "2026").unwrap();
-    lemma_engine::formatting::format_spec_refs(&[&plan.show().declaration])
+    let plan = engine.plan(spec).unwrap();
+    lemma_engine::formatting::format_spec_refs(&[&plan.show("2026").unwrap().declaration])
         .lines()
         .filter_map(|line| line.trim().strip_prefix("-> with ").map(str::to_owned))
         .collect()
@@ -502,9 +503,10 @@ uses right: item
 rule child_count: root.children -> count
 "#,
     );
-    let plan = engine.plan("catalog", "2026").unwrap();
+    let plan = engine.plan("catalog").unwrap();
     assert!(plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -531,9 +533,10 @@ rule total: weight + (components -> sum total)
 "#,
     );
     for (spec, name) in [("payroll", "staff"), ("part", "components")] {
-        let plan = engine.plan(spec, "2026").unwrap();
+        let plan = engine.plan(spec).unwrap();
         let data = plan
-            .show()
+            .show("2026")
+            .unwrap()
             .declaration
             .data
             .iter()
@@ -611,7 +614,7 @@ rule total_price:
   (items -> sum cost) as usd
 "#,
     );
-    let answer=engine.evaluate("calc", "2026",lemma_engine::data!{"items":[{"price":InputValue::Amount(14.into(),"eur_per_kg".into()),"weight":InputValue::Amount(50.into(),"kilogram".into()),"finish_a":false,"finish_b":true,"processing_price":InputValue::Amount(4.into(),"eur_per_kg".into())}]}).unwrap();
+    let answer=engine.evaluate("calc", "2026","2026", lemma_engine::data!{"items":[{"price":InputValue::Amount(14.into(),"eur_per_kg".into()),"weight":InputValue::Amount(50.into(),"kilogram".into()),"finish_a":false,"finish_b":true,"processing_price":InputValue::Amount(4.into(),"eur_per_kg".into())}]}).unwrap();
     let graph = answer["total_price"].explain();
     let text = graph.to_string();
     let json = serde_json::to_value(graph).unwrap();
@@ -687,13 +690,13 @@ rule answer:
 "#,
     );
     let answer = engine
-        .evaluate("consumer", "2026", lemma_engine::data! {})
+        .evaluate("consumer", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["answer"].explain();
     let text = graph.to_string();
     assert!(text.lines().any(|l| l.ends_with("aandeel: 6")), "{text}");
     let root_owned = engine
-        .evaluate("bag", "2026", lemma_engine::data! {})
+        .evaluate("bag", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     for g in [graph, root_owned["total"].explain()] {
         let total = g
@@ -733,7 +736,7 @@ rule total: items -> where enabled -> sum cost
 "#,
     );
     let answer = engine
-        .evaluate("bag", "2026", lemma_engine::data! {})
+        .evaluate("bag", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["total"].explain();
     let text = graph.to_string();
@@ -764,7 +767,7 @@ rule total:
 "#,
     );
     let answer = engine
-        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .evaluate("payroll", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["total"].explain();
     let text = graph.to_string();
@@ -790,7 +793,7 @@ rule high: fares -> where > 100 eur -> count
 "#,
     );
     let answer = engine
-        .evaluate("fares_card", "2026", lemma_engine::data! {})
+        .evaluate("fares_card", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["high"].explain();
     let json = serde_json::to_value(graph).unwrap();
@@ -818,7 +821,7 @@ rule total:
 "#,
     );
     let answer = engine
-        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .evaluate("payroll", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["total"].explain();
     let text = graph.to_string();
@@ -849,7 +852,7 @@ rule total: staff -> sum salary
 "#,
     );
     let answer = engine
-        .evaluate("payroll", "2026", lemma_engine::data! {})
+        .evaluate("payroll", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let graph = answer["total"].explain();
     let text = graph.to_string();

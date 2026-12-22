@@ -162,6 +162,7 @@ noncomputable def comb (P : Program) (Γ : Scope) (e : Expr) (kids : List Ty) : 
       | _ => none
     else none
   | .lower _, [.elem (.range r)] => some (.elem r.elem)
+  | .isVeto _, [_] => some (.elem .boolean)
   | .upper _, [.elem (.range r)] => some (.elem r.elem)
   | .member _ _, [.elem a, .elem (.range r)] => if a = r.elem then some (.elem .boolean) else none
   | .and _, kids => if ∀ k ∈ kids, k = .elem .boolean then some (.elem .boolean) else none

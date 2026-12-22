@@ -62,7 +62,7 @@ theorem exprFun {nodes : List ir.program.Node} {i : Nat} {x : Expr} (h : ExprRep
     (motive_3 := fun a b _ => ∀ b', FactorsRep nodes a b' → b = b')
     (motive_4 := fun a b _ => ∀ b', BranchesRep nodes a b' → b = b')
     (motive_5 := fun a b _ => ∀ b', List.Forall₂ (ExprRep nodes) a b' → b = b')
-    ?k_boolean ?k_number ?k_text ?k_givenNone ?k_givenSome ?k_self ?k_name ?k_binder ?k_project ?k_apply ?k_unit ?k_prim ?k_range ?k_lower ?k_upper ?k_member ?k_and ?k_or ?k_choose ?k_violate ?k_list ?k_append ?k_map ?k_filter ?k_sort ?k_find ?k_any ?k_all ?k_sum ?k_product ?k_top ?k_first ?k_last ?k_unique ?k_index ?k_lookup ?k_sizeOf ?k_argsNil ?k_argsCons ?k_factorsNil ?k_factorsCons ?k_branchesNil ?k_branchesCons ?k_forallNil ?k_forallCons h
+    ?k_boolean ?k_number ?k_text ?k_givenNone ?k_givenSome ?k_self ?k_name ?k_binder ?k_project ?k_apply ?k_unit ?k_prim ?k_range ?k_lower ?k_upper ?k_member ?k_and ?k_or ?k_choose ?k_violate ?k_list ?k_append ?k_map ?k_filter ?k_sort ?k_find ?k_any ?k_all ?k_sum ?k_product ?k_top ?k_first ?k_last ?k_unique ?k_index ?k_lookup ?k_sizeOf ?k_isVeto ?k_argsNil ?k_argsCons ?k_factorsNil ?k_factorsCons ?k_branchesNil ?k_branchesCons ?k_forallNil ?k_forallCons h
   case k_boolean =>
     intro i b h z hz
     cases hz <;> simp_all
@@ -202,6 +202,13 @@ theorem exprFun {nodes : List ir.program.Node} {i : Nat} {x : Expr} (h : ExprRep
     cases node_eq h h'
     rw [ihx _ hx', ihy _ hy']
   case k_lower =>
+    intro i a x h hx ih z hz
+    cases hz
+    all_goals try (simp_all; done)
+    rename_i x' hx' h'
+    cases node_eq h h'
+    rw [ih _ hx']
+  case k_isVeto =>
     intro i a x h hx ih z hz
     cases hz
     all_goals try (simp_all; done)

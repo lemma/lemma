@@ -48,19 +48,19 @@ theorem s1_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
   cases o with
   | none =>
     have : opCmp x y = none := by cases hh : opCmp x y <;> simp_all [KdOptOrd]
-    simpa [Ir.orderedRange, this] using key a b x y hx hy
+    simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key a b x y hx hy
   | some ord =>
     cases ord with
     | Less | Equal =>
       have : opCmp x y ≠ some .gt := by
         cases hh : opCmp x y <;> simp_all [KdOptOrd]
         rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using key a b x y hx hy
+      simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key a b x y hx hy
     | Greater =>
       have : opCmp x y = some .gt := by
         cases hh : opCmp x y <;> simp_all [KdOptOrd]
         rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using key b a y x hy hx
+      simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key b a y x hy hx
 
 /-- What a pure function of the rules gives, with the growth of the heap. -/
 def S1Gives (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
@@ -154,93 +154,23 @@ theorem s1_end_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [this]
     exact hfin none none trivial
 
-theorem s1_member_core {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap)
-    (hroom' : heap.cells.val.length + 2 ≤ Usize.max) (hsm : CellsSmall heap)
-    (a lo' hi' : Usize) (x lo hi : Value)
-    (ha : ValueRep ctx.program.exprs.nodes.val heap a.val x)
-    (hlo : ValueRep ctx.program.exprs.nodes.val heap lo'.val lo)
-    (hhi : ValueRep ctx.program.exprs.nodes.val heap hi'.val hi) :
-    S1Gives ctx heap (do
-      let o ← eval.orders.op_cmp heap lo' a
-      let o1 ← eval.orders.op_cmp heap a hi'
-      match o with
-      | none => ok (none, heap)
-      | some a =>
-        match o1 with
-        | none => ok (none, heap)
-        | some b => do
-          let b1 ←
-            match a with
-            | math.orders.Order.Less => ok false
-            | math.orders.Order.Equal => ok false
-            | math.orders.Order.Greater => ok true
-          let holds ←
-            if b1 = true then ok false
-            else
-              match b with
-              | math.orders.Order.Less => ok true
-              | math.orders.Order.Equal => ok false
-              | math.orders.Order.Greater => ok false
-          let (i3, heap1) ← eval.cells.value_bool heap holds
-          ok (some (eval.outcome.Outcome.Val i3), heap1)) (Ir.memberOut [x, .range lo hi]) := by
-  unfold S1Gives
-  have hnone : ∀ (l : Option Outcome), l = none →
-      spec (ok ((none : Option eval.outcome.Outcome), heap)) (uncurry' fun r heap' =>
-        HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
-        heap'.cells.val.length ≤ heap.cells.val.length + 16 ∧ CellsSmall heap' ∧
-        OptOutcomeRep ctx.program.exprs.nodes.val heap' r l) := by
-    intro l hl; subst hl
-    exact (spec_ok _).2 ⟨HeapSpec.heapExtends_refl _, hwf, by omega, hsm, trivial⟩
-  obtain ⟨o, ho, hoo⟩ := s1_spec_exists (s1_op_cmp_spec heap lo' a lo x _ hlo ha)
-  obtain ⟨o1, ho1, hoo1⟩ := s1_spec_exists (s1_op_cmp_spec heap a hi' x hi _ ha hhi)
-  rw [ho, ho1]
-  simp only [bind_ok]
-  cases o with
-  | none =>
-    have : opCmp lo x = none := by cases hh : opCmp lo x <;> simp_all [KdOptOrd]
-    simpa [Ir.memberOut, this] using hnone none rfl
-  | some pa =>
-    cases o1 with
-    | none =>
-      have : opCmp x hi = none := by cases hh : opCmp x hi <;> simp_all [KdOptOrd]
-      cases hh : opCmp lo x <;> simpa [Ir.memberOut, this, hh] using hnone none rfl
-    | some pb =>
-      obtain ⟨qa, hqa, hra⟩ : ∃ qa, opCmp lo x = some qa ∧ OrderingRep pa qa := by
-        cases hh : opCmp lo x <;> simp_all [KdOptOrd]
-      obtain ⟨qb, hqb, hrb⟩ : ∃ qb, opCmp x hi = some qb ∧ OrderingRep pb qb := by
-        cases hh : opCmp x hi <;> simp_all [KdOptOrd]
-      have hval : ∀ (hv : Bool), ∃ bv heap1, eval.cells.value_bool heap hv = ok (bv, heap1) ∧
-          HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧
-          heap1.cells.val.length ≤ heap.cells.val.length + 16 ∧ CellsSmall heap1 ∧
-          ValueRep ctx.program.exprs.nodes.val heap1 bv.val (.bool hv) := by
-        intro hv
-        obtain ⟨bv, heap1, h1, hint, hrep⟩ := s1_value_bool hwf hroom' hv
-        exact ⟨bv, heap1, h1, hint.1, hint.2.1, by have := hint.2.2.2.1; omega,
-          s1_small_of_interned hsm hint trivial, hrep⟩
-      obtain ⟨bvT, heapT, hT1, hT2, hT3, hT4, hT5, hT6⟩ := hval true
-      obtain ⟨bvF, heapF, hF1, hF2, hF3, hF4, hF5, hF6⟩ := hval false
-      cases pa <;> cases pb <;> cases qa <;> cases qb <;>
-        first
-        | (simp [OrderingRep] at hra; done)
-        | (simp [OrderingRep] at hrb; done)
-        | (simp [Ir.memberOut, hqa, hqb, hT1, hF1]
-           first
-           | exact ⟨hT2, hT3, hT4, hT5, OutcomeRep.val hT6⟩
-           | exact ⟨hF2, hF3, hF4, hF5, OutcomeRep.val hF6⟩)
+private theorem compared_as {o : Option math.orders.Order} {a : Option Ordering}
+    (h : KdOptOrd o a) : a = o.map kdToOrd := by
+  cases o <;> cases a <;> simp [KdOptOrd,kd_orderingRep_iff] at *
+  exact h.symm
 
-theorem s1_member_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    (henv : PureEnv ctx heap c) (vs : Slice Usize) (xs : List Value)
-    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
-    S1Gives ctx heap (eval.lists.member_out heap vs) (Ir.memberOut xs) := by
-  unfold eval.lists.member_out
+private def included : Option math.orders.Order → Option math.orders.Order → Option Bool
+  | some a, some b => some (kdToOrd a != .gt && kdToOrd b == .lt)
+  | _, _ => none
+
+/-- Membership reads both endpoints, even if comparison with the first
+endpoint was undefined. All arithmetic inherits the caller's prior events. -/
+theorem membership_checked {heap : eval.heap.Heap} {nodes : List ir.program.Node}
+    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs) :
+    ∃ holds events, ArithmeticCall (fun slot s => eval.lists.try_membership slot s heap vs) holds events ∧
+      Ir.memberOut xs = holds.map (fun b => .val (.bool b)) := by
   have hlen := hvs.length_eq
   simp only [List.length_map] at hlen
-  obtain ⟨_, _, hwf, _, hroom, hsm, -⟩ := henv
-  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
-  have hnone : ∀ (l : Option Outcome), l = none → S1Gives ctx heap (ok (none, heap)) l := by
-    intro l hl; subst hl
-    exact (spec_ok _).2 ⟨HeapSpec.heapExtends_refl _, hwf, by omega, hsm, trivial⟩
   by_cases h2 : Slice.len vs = 2#usize
   · have hl : vs.val.length = 2 := by
       have := congrArg UScalar.val h2
@@ -251,27 +181,57 @@ theorem s1_member_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     have i1 : Slice.index_usize vs 1#usize = ok b := by simp [Slice.index_usize, e1]
     have e0 : vs.val[0]? = some a := by simp [hab]
     have i0 : Slice.index_usize vs 0#usize = ok a := by simp [Slice.index_usize, e0]
-    simp only [h2, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte]
-    rw [i1]
-    simp only [bind_ok]
     cases hb with
     | @range _ lo' hi' lo hi hc hlo hhi =>
-      rw [given_index_cell heap b _ hc]
-      simp only [bind_ok]
-      rw [i0]
-      simp only [bind_ok]
-      exact s1_member_core hwf hroom' hsm a lo' hi' x lo hi ha hlo hhi
+      obtain ⟨o,_,first,left⟩ := s1_op_cmp_checked _ _ _ _ _ _ hlo ha
+      obtain ⟨p,_,second,right⟩ := s1_op_cmp_checked _ _ _ _ _ _ ha hhi
+      refine ⟨included o p,_,⟨first.writes.append second.writes,?_⟩,?_⟩
+      · intro M trace slot state prior fresh live
+        rw [← List.append_assoc]
+        simp only [eval.lists.try_membership,h2,bne_self_eq_false,Bool.false_eq_true,↓reduceIte,
+          i1,given_index_cell heap b _ hc,bind_ok,i0]
+        apply (first.call fresh live).thenCall
+        · intro t call here
+          simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+          apply (second.call fresh here).map
+          · intro u success
+            simp only [success,uncurry,bind_ok]
+            rcases o with _ | (_ | _ | _) <;> rcases p with _ | (_ | _ | _) <;> simp [included,kdToOrd]
+          · intro u reason failure
+            simp [failure,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from]
+        · intro t reason failure
+          simp [failure,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      · rw [Ir.memberOut,compared_as left,compared_as right]
+        cases o <;> cases p <;> rfl
     | _ =>
-      rw [given_index_cell heap b _ ‹_›]
-      simp only [bind_ok]
-      simpa [Ir.memberOut] using hnone none rfl
+      refine ⟨none,[],.pure ?_,rfl⟩
+      intros
+      simp only [eval.lists.try_membership,h2,bne_self_eq_false,Bool.false_eq_true,↓reduceIte,
+        i1,given_index_cell heap b _ ‹_›,bind_ok]
   · have hl : ¬ vs.val.length = 2 := by
       intro h; apply h2; apply UScalar.eq_of_val_eq; simpa [Slice.len_val] using h
-    simp only [h2, bne_iff_ne, ne_eq, not_false_eq_true, ↓reduceIte]
-    have : Ir.memberOut xs = none := by
-      rcases xs with _ | ⟨x, _ | ⟨y, _ | ⟨z, t⟩⟩⟩ <;> simp [Ir.memberOut] at hlen ⊢
-      omega
-    exact hnone _ this
+    refine ⟨none,[],.pure (by intros; simp [eval.lists.try_membership,h2]),?_⟩
+    rcases xs with _ | ⟨x, _ | ⟨y, _ | ⟨z, t⟩⟩⟩ <;> simp [Ir.memberOut] at hlen ⊢
+    omega
+
+theorem s1_member_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    (henv : PureEnv ctx heap c) (vs : Slice Usize) (xs : List Value)
+    (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
+    S1Gives ctx heap (eval.lists.member_out heap vs) (Ir.memberOut xs) := by
+  obtain ⟨holds,_,checked,meaning⟩ := membership_checked hvs
+  have call := checked.direct
+  obtain ⟨_, _, hwf, _, hroom, hsm, -⟩ := henv
+  have hroom' : heap.cells.val.length + 2 ≤ Usize.max := by have := hroom.slack; omega
+  simp only [eval.lists.member_out,call,uncurry,bind_ok,meaning]
+  cases holds with
+  | none => exact (spec_ok _).2 ⟨HeapSpec.heapExtends_refl _, hwf, by omega, hsm, trivial⟩
+  | some hv =>
+    obtain ⟨bv, heap1, h1, hint, hrep⟩ := s1_value_bool hwf hroom' hv
+    simp only [h1,uncurry,bind_ok,S1Gives,spec_ok,uncurry']
+    exact ⟨hint.1,hint.2.1,by have := hint.2.2.2.1; omega,
+      s1_small_of_interned hsm hint trivial, OutcomeRep.val hrep⟩
 
 /-- What the strict operators of ranges do with the values of their operands. -/
 def S1FinishK (heap : eval.heap.Heap) (kind : eval.steps.StrictKind) (vs : alloc.vec.Vec Usize) :

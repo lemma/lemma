@@ -30,8 +30,8 @@ rule separate: independent.recent
 rule past_result: historical.recent
 rule length: 1 kilometer as meter as number",
     )?;
-    let plan = engine.plan(("payroll", "salary"), "2026")?;
-    let a = plan.evaluate(data! {})?;
+    let plan = engine.plan(("payroll", "salary"))?;
+    let a = plan.evaluate("2026", "2026", data! {})?;
     assert!(a["today"].needed().contains("calendar.observed"));
     assert!(a["separate"].needed().contains("tax.calendar.observed"));
     assert!(!a["separate"].needed().contains("calendar.observed"));
@@ -41,7 +41,7 @@ rule length: 1 kilometer as meter as number",
     ));
     assert!(a["length"].needed().is_empty());
     assert_eq!(a["length"], 1000);
-    let b=plan.evaluate(data!{"calendar.observed":InputValue::Date("2025-05-01".into()),"tax.calendar.observed":InputValue::Date("2023-01-01".into())})?;
+    let b=plan.evaluate("2026", "2026", data!{"calendar.observed":InputValue::Date("2025-05-01".into()),"tax.calendar.observed":InputValue::Date("2023-01-01".into())})?;
     assert!(matches!(b["today"].value(), Some(Value::Boolean(true))));
     assert!(matches!(b["separate"].value(), Some(Value::Boolean(false))));
     Ok(())
@@ -61,10 +61,14 @@ spec payroll
 data staff: employee list
 rule total: staff -> sum tax",
     )?;
-    let plan = engine.plan("payroll", "2026")?;
-    let a = plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2})?;
+    let plan = engine.plan("payroll")?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2},
+    )?;
     assert_eq!(a["total"], 16);
-    let b = plan.evaluate(data! {"staff":[{"salary":3},{}]})?;
+    let b = plan.evaluate("2026", "2026", data! {"staff":[{"salary":3},{}]})?;
     assert!(b["total"].needed().contains("policy.rate"));
     assert!(b["total"].needed().contains("staff.2.salary"));
     assert!(!b["total"].needed().contains("staff.1.salary"));
@@ -85,11 +89,14 @@ uses first_bank: pricing -> with rate: 2
 uses second_bank: pricing -> with rate: 3
 rule total: first_bank.euros + second_bank.euros",
     )?;
-    let plan = engine.plan("bills", "2026")?;
-    assert_eq!(plan.evaluate(data! {})?["total"], 5);
+    let plan = engine.plan("bills")?;
+    assert_eq!(plan.evaluate("2026", "2026", data! {})?["total"], 5);
     assert_eq!(
-        plan.evaluate(data! {"pricing.fee":InputValue::Amount(4.into(),"first_bank.eur".into())})?
-            ["total"],
+        plan.evaluate(
+            "2026",
+            "2026",
+            data! {"pricing.fee":InputValue::Amount(4.into(),"first_bank.eur".into())}
+        )?["total"],
         8
     );
     Ok(())
@@ -121,8 +128,12 @@ uses banking policy
 uses tax income -> with policy.rate: policy.rate
 rule amount: income.amount",
     )?;
-    let plan = engine.plan(("payroll", "salary"), "2026")?;
-    let a = plan.evaluate(data! {"policy.rate":2,"savings.policy.rate":3})?;
+    let plan = engine.plan(("payroll", "salary"))?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"policy.rate":2,"savings.policy.rate":3},
+    )?;
     assert_eq!(a["amount"], 12);
     Ok(())
 }
@@ -138,12 +149,15 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
     }
     source.push_str(&format!("rule total: {}", charges.join(" + ")));
     engine.load(&source)?;
-    let plan = engine.plan("accounts", "2026")?;
-    assert_eq!(plan.evaluate(data! {"policy.rate":3})?["total"], 30);
-    assert!(plan.evaluate(data! {})?["total"]
+    let plan = engine.plan("accounts")?;
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"policy.rate":3})?["total"],
+        30
+    );
+    assert!(plan.evaluate("2026", "2026", data! {})?["total"]
         .needed()
         .contains("policy.rate"));
-    let missing = plan.evaluate(data! {})?;
+    let missing = plan.evaluate("2026", "2026", data! {})?;
     let causes = missing["total"].violations();
     assert_eq!(causes.len(), 1);
     assert_eq!(causes[0].path, "policy.rate");
@@ -155,7 +169,9 @@ fn ten_consumers_need_one_input_on_each_evaluation() -> Result<(), Error> {
         .explain()
         .iter()
         .any(|e| e.instance == "office_10.levy"));
-    assert!(plan.evaluate(data! {"office_1.levy.rate":3}).is_err());
+    assert!(plan
+        .evaluate("2026", "2026", data! {"office_1.levy.rate":3})
+        .is_err());
     Ok(())
 }
 
@@ -176,13 +192,21 @@ data filed: date
 uses band: tariff -> effective filed
 rule fee: band.fee",
     )?;
-    let plan = engine.plan("invoice", "2026")?;
+    let plan = engine.plan("invoice")?;
     assert_eq!(
-        plan.evaluate(data! {"filed":InputValue::Date("2025".into())})?["fee"],
+        plan.evaluate(
+            "2026",
+            "2026",
+            data! {"filed":InputValue::Date("2025".into())}
+        )?["fee"],
         9
     );
     assert_eq!(
-        plan.evaluate(data! {"filed":InputValue::Date("2024".into()),"policy.rate":4})?["fee"],
+        plan.evaluate(
+            "2026",
+            "2026",
+            data! {"filed":InputValue::Date("2024".into()),"policy.rate":4}
+        )?["fee"],
         4
     );
     Ok(())
@@ -204,10 +228,17 @@ uses consultant: employee -> with salary: 5 -> with policy.rate: 7
 data staff: employee list -> with salaried, consultant
 rule total: staff -> sum tax",
     )?;
-    let plan = engine.plan("payroll", "2026")?;
-    assert_eq!(plan.evaluate(data! {"policy.rate":2})?["total"], 41);
+    let plan = engine.plan("payroll")?;
     assert_eq!(
-        plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2})?["total"],
+        plan.evaluate("2026", "2026", data! {"policy.rate":2})?["total"],
+        41
+    );
+    assert_eq!(
+        plan.evaluate(
+            "2026",
+            "2026",
+            data! {"staff":[{"salary":3},{"salary":5}],"policy.rate":2}
+        )?["total"],
         16
     );
     Ok(())
@@ -228,9 +259,9 @@ uses salaried: employee -> with policy.rate: 5
 data staff: salaried list
 rule total: staff -> sum tax",
     )?;
-    let plan = engine.plan("payroll", "2026")?;
+    let plan = engine.plan("payroll")?;
     assert_eq!(
-        plan.evaluate(data! {"staff":[{"salary":3},{"salary":5}]})?["total"],
+        plan.evaluate("2026", "2026", data! {"staff":[{"salary":3},{"salary":5}]})?["total"],
         40
     );
     Ok(())
@@ -249,8 +280,8 @@ uses previous: policy 2024
 uses current: policy 2025
 rule total: previous.rate + current.rate",
     )?;
-    let plan = engine.plan("income", "2026")?;
-    let answer = plan.evaluate(data! {})?;
+    let plan = engine.plan("income")?;
+    let answer = plan.evaluate("2026", "2026", data! {})?;
     let violations = answer["total"].violations();
     assert_eq!(violations.len(), 2);
     let mut data = lemma_engine::Data::new();
@@ -258,7 +289,7 @@ rule total: previous.rate + current.rate",
         assert!(answer["total"].needed().contains(&cause.path));
         data.insert(cause.path, 3);
     }
-    assert_eq!(plan.evaluate(data)?["total"], 6);
+    assert_eq!(plan.evaluate("2026", "2026", data)?["total"], 6);
     Ok(())
 }
 
@@ -276,7 +307,7 @@ uses shared: policy
 rule total: policy.rate + shared.rate",
     )?;
     assert!(
-        matches!(engine.plan("payroll","2026"),Err(Error::Source{message,..}) if message.contains("ambiguous repository input"))
+        matches!(engine.plan("payroll"),Err(Error::Source{message,..}) if message.contains("ambiguous repository input"))
     );
     Ok(())
 }
@@ -298,8 +329,8 @@ fn global_declaration_survives_formatting_and_inspection() -> Result<(), Error> 
     assert!(global.declaration.global);
     assert_eq!(
         engine
-            .plan("invoice", "2026")?
-            .evaluate(data! {"settings.rate":4})?["amount"],
+            .plan("invoice")?
+            .evaluate("2026", "2026", data! {"settings.rate":4})?["amount"],
         4
     );
     Ok(())
@@ -314,23 +345,27 @@ data observed_at: date
 data active: boolean
 rule recent: observed_at >= 2025-01-01
 rule late: false unless active then now >= 2025-01-01
-spec missing_clock
+spec clock_only
 uses lemma std
 rule overdue: now >= 2025-01-01",
     )?;
-    let plan = engine.plan("invoice", "2026")?;
-    let a = plan.evaluate(data! {"active":false,"observed_at":InputValue::Date("2026".into())})?;
+    let plan = engine.plan("invoice")?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"active":false,"observed_at":InputValue::Date("2026".into())},
+    )?;
     assert!(matches!(a["late"].value(), Some(Value::Boolean(false))));
     assert!(a["late"].needed().is_empty());
     assert!(matches!(a["recent"].value(), Some(Value::Boolean(true))));
-    let b = plan.evaluate(data! {"active":true,"now":InputValue::Date("2024".into())})?;
+    let b = plan.evaluate("2026", "2024", data! {"active":true,})?;
     assert!(b["recent"].needed().contains("observed_at"));
     assert!(matches!(b["late"].value(), Some(Value::Boolean(false))));
-    assert!(
-        engine.plan("missing_clock", "2026")?.evaluate(data! {})?["overdue"]
-            .needed()
-            .contains("now")
-    );
+    assert!(!engine
+        .plan("clock_only")?
+        .evaluate("2026", "2026", data! {})?["overdue"]
+        .needed()
+        .contains("now"));
     Ok(())
 }
 
@@ -347,13 +382,13 @@ uses exception: policy -> with rate: custom
 rule original: independent.rate
 rule changed: exception.rate",
     )?;
-    let plan = engine.plan("payroll", "2026")?;
-    let a = plan.evaluate(data! {"policy.rate":3})?;
+    let plan = engine.plan("payroll")?;
+    let a = plan.evaluate("2026", "2026", data! {"policy.rate":3})?;
     assert_eq!(a["original"], 3);
     assert!(a["changed"].needed().contains("custom"));
     assert!(!a["changed"].needed().contains("policy.rate"));
     assert!(plan
-        .evaluate(data! {"policy.rate":3,"POLICY.RATE":5})
+        .evaluate("2026", "2026", data! {"policy.rate":3,"POLICY.RATE":5})
         .is_err());
     Ok(())
 }
@@ -371,16 +406,24 @@ data filed: date
 uses levy: policy -> effective filed
 rule total: levy.rate",
     )?;
-    let plan = engine.plan("income", "2026")?;
-    let old = plan.evaluate(data! {"filed":InputValue::Date("2024".into())})?;
-    let new = plan.evaluate(data! {"filed":InputValue::Date("2025".into())})?;
+    let plan = engine.plan("income")?;
+    let old = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"filed":InputValue::Date("2024".into())},
+    )?;
+    let new = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"filed":InputValue::Date("2025".into())},
+    )?;
     assert!(old["total"].needed().contains("policy.rate"));
     assert!(!new["total"].needed().contains("policy.rate"));
     let missing = new["total"].violations();
     assert_eq!(missing.len(), 1);
     let mut data = data! {"filed":InputValue::Date("2025".into())};
     data.insert(missing[0].path.clone(), 5);
-    assert_eq!(plan.evaluate(data)?["total"], 5);
+    assert_eq!(plan.evaluate("2026", "2026", data)?["total"], 5);
     Ok(())
 }
 
@@ -399,11 +442,17 @@ uses first_bank: policy
 uses second_bank: policy
 rule total: first_bank.charge + second_bank.charge",
     )?;
-    let plan = engine.plan("bills", "2026")?;
-    let a = plan.evaluate(data! {"policy.rate":2,"first_bank.exchange.spread":1})?;
+    let plan = engine.plan("bills")?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"policy.rate":2,"first_bank.exchange.spread":1},
+    )?;
     assert!(a["total"].needed().contains("second_bank.exchange.spread"));
     assert_eq!(
         plan.evaluate(
+            "2026",
+            "2026",
             data! {"policy.rate":2,"first_bank.exchange.spread":1,"second_bank.exchange.spread":3}
         )?["total"],
         8
@@ -415,7 +464,13 @@ rule total: first_bank.charge + second_bank.charge",
 fn use_site_cannot_make_an_ordinary_spec_global() {
     let mut engine = Engine::new();
     let result=engine.load("spec pricing\ndata rate: number\nspec invoice\nuses global pricing\nrule amount: pricing.rate");
-    assert!(result.is_err() || engine.plan("invoice", "2026").is_err());
+    assert!(
+        result.is_err()
+            || engine
+                .plan("invoice")
+                .and_then(|plan| plan.show("2026").map(drop))
+                .is_err()
+    );
 }
 
 #[test]
@@ -436,12 +491,15 @@ uses historical: tax income_tax 2021 -> with observed_at: 2021-06-01
 rule age_months: current.age as month as number
 rule previous_months: historical.age as month as number",
     )?;
-    let plan = engine.plan(("payroll", "salary"), "2026")?;
-    let a = plan.evaluate(data! {
-        "now":InputValue::Date("2025-08-01".into()),
-        "current.birth_date":InputValue::Date("2000-07-01".into()),
-        "historical.birth_date":InputValue::Date("2000-07-01".into())
-    })?;
+    let plan = engine.plan(("payroll", "salary"))?;
+    let a = plan.evaluate(
+        "2026",
+        "2025-08-01",
+        data! {
+            "current.birth_date":InputValue::Date("2000-07-01".into()),
+            "historical.birth_date":InputValue::Date("2000-07-01".into())
+        },
+    )?;
     assert_eq!(a["age_months"], 25 * 12 + 1);
     assert_eq!(a["previous_months"], 20 * 12 + 11);
     Ok(())
@@ -466,20 +524,22 @@ rule late: line.late
 rule count_late: lines -> where(lines.late) -> count",
     )?;
     for selection in ["2023", "2026"] {
-        let plan = engine.plan(("payroll", "invoice"), selection)?;
-        let schema = plan.input_schema();
-        assert_eq!(
-            schema["properties"]["now"]["x-lemma-type"]["kind"], "date",
-            "{schema}"
-        );
-        let missing = plan.evaluate(data! {})?;
-        assert!(missing["late"].needed().contains("now"));
+        let plan = engine.plan(("payroll", "invoice"))?;
+        let schema = plan.input_schema(selection).unwrap();
+        assert!(schema["properties"].get("now").is_none());
+        assert!(plan.input_kind(selection, "now").is_err());
+        let missing = plan.evaluate(selection, selection, data! {})?;
+        assert!(!missing["late"].needed().contains("now"));
         for (instant, count) in [
             ("2024-01-03T02:00:00+02:00", 1),
             ("2024-01-03T00:00:00Z", 1),
             ("2024-01-02", 0),
         ] {
-            let answer=plan.evaluate(data!{"now":InputValue::Date(instant.into()),"lines":InputValue::Rows(vec![data!{}])})?;
+            let answer = plan.evaluate(
+                selection,
+                instant,
+                data! {"lines":InputValue::Rows(vec![data!{}])},
+            )?;
             assert_eq!(answer["count_late"], count);
             assert!(matches!(answer["late"].value(),Some(Value::Boolean(v)) if v==(count==1)));
         }
@@ -500,12 +560,16 @@ fn clock_migration_diagnostics() -> Result<(), Error> {
     }
     let mut engine = Engine::new();
     engine.load("spec invoice\nrule current: now")?;
-    let plan = engine.plan("invoice", "2026")?;
+    let plan = engine.plan("invoice")?;
     let error = plan
-        .evaluate(data! {"std.now":InputValue::Date("2024".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"std.now":InputValue::Date("2024".into())},
+        )
         .err()
         .expect("obsolete path");
-    assert!(error.to_string().contains("supply now"), "{error}");
+    assert!(error.to_string().contains("evaluation_at"), "{error}");
     Ok(())
 }
 
@@ -528,14 +592,16 @@ uses line
 data lines: line list
 rule total: lines -> sum lines.charge",
     )?;
-    let plan = engine.plan("bills", "2026")?;
+    let plan = engine.plan("bills")?;
     let partial = plan.evaluate(
+        "2026",
+        "2026",
         data! {"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5}]},
     )?;
     assert!(partial["total"]
         .needed()
         .contains("lines.2.policy.exchange.spread"));
-    let complete=plan.evaluate(data!{"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5,"policy.exchange.spread":2}]})?;
+    let complete=plan.evaluate("2026", "2026", data!{"policy.rate":2,"lines":[{"amount":3,"policy.exchange.spread":1},{"amount":5,"policy.exchange.spread":2}]})?;
     assert_eq!(complete["total"], 29);
     Ok(())
 }
@@ -558,7 +624,7 @@ rule grouped: sqrt(9 + 7)";
     for text in [source, &formatted] {
         let mut engine = Engine::new();
         engine.load(text)?;
-        let answer = engine.evaluate("shift", "2026", data! {})?;
+        let answer = engine.evaluate("shift", "2026", "2026", data! {})?;
         assert_eq!(answer["elapsed"].format(), Some("150 minute"));
         assert!(matches!(
             answer["negated_left"].value(),
@@ -588,7 +654,7 @@ fn retired_import_and_subtraction_name_the_replacement() {
     ] {
         let mut engine = Engine::new();
         engine.load(&format!("spec shift\n{body}")).unwrap();
-        let problem = engine.plan("shift", "2026").err().expect("obsolete source");
+        let problem = engine.plan("shift").err().expect("obsolete source");
         assert!(problem.to_string().contains(replacement), "{problem}");
     }
 }

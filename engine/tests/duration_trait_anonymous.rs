@@ -23,7 +23,12 @@ fn anon_date_range_to_minutes() {
 uses lemma std
 rule value: (2024-01-01...2024-01-02) as minute"#;
     let answer = document::load_ok(code)
-        .evaluate("test", "2026-03-08T12:00:00Z", lemma_engine::data! {})
+        .evaluate(
+            "test",
+            "2026-03-08T12:00:00Z",
+            "2026-03-08T12:00:00Z",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     document::assert_amount(&answer["value"], "minute", 1440, 1);
 }

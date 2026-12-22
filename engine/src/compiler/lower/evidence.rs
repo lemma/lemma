@@ -176,7 +176,7 @@ pub(crate) struct References {
     pub inputs: BTreeMap<String, Vec<usize>>,
     pub numbered: BTreeMap<(usize, usize), (usize, usize)>,
     pub writable: std::collections::BTreeSet<(usize, usize)>,
-    pub rules: BTreeMap<String, usize>,
+    pub rules: BTreeMap<usize, BTreeMap<String, usize>>,
     pub edges: Vec<Vec<usize>>,
     pub users: std::sync::OnceLock<Vec<Vec<usize>>>,
 }
@@ -188,11 +188,13 @@ impl References {
             edges,
             ..Self::default()
         };
+        for (d, scope) in scopes.iter().enumerate() {
+            if scope.request_root == d {
+                refs.rules.entry(d).or_default();
+            }
+        }
         for (&(d, label), &id) in &g.roots {
-            if d == scopes[d].request_root && g.clocks.get(&d) == Some(&label) {
-                refs.writable.insert((d, label));
-                refs.inputs.entry("now".into()).or_default().push(id);
-            } else if label < scopes[d].spec.data.len() {
+            if label < scopes[d].spec.data.len() {
                 if g.numbered.fixed((d, label)) {
                     refs.numbered.insert(
                         (d, label),
@@ -212,9 +214,12 @@ impl References {
                 if let Some(path) = member_path(scopes, d, label) {
                     refs.inputs.entry(path).or_default().push(id);
                 }
-            } else if d == crate::compiler::resolve::public_root(scopes) {
+            } else if d == scopes[d].request_root {
                 if let Some(rule) = scopes[d].spec.rules.get(label - scopes[d].spec.data.len()) {
-                    refs.rules.insert(rule.name.clone(), id);
+                    refs.rules
+                        .entry(d)
+                        .or_default()
+                        .insert(rule.name.clone(), id);
                 }
             }
         }
@@ -382,14 +387,22 @@ fn member_path(scopes: &[Scope], mut definition: usize, label: usize) -> Option<
     let mut names = vec![name];
     while let Some(parent) = scopes[definition].parent {
         let owner = &scopes[parent];
-        let (&alias, _) = owner
+        if owner.spec.name == "#family" {
+            break;
+        }
+        let alias = owner
             .children
             .iter()
             .chain(&owner.rows)
-            .find(|&(_, &child)| child == definition)?;
-        if owner.spec.name != "#family" {
-            names.push(&owner.spec.data.get(alias)?.reference.name);
-        }
+            .find_map(|(&alias, &child)| (child == definition).then_some(alias))
+            .or_else(|| {
+                owner.alternatives.iter().find_map(|(&alias, versions)| {
+                    (owner.inherited(alias)
+                        && versions.iter().any(|&(_, child)| child == definition))
+                    .then_some(alias)
+                })
+            })?;
+        names.push(&owner.spec.data.get(alias)?.reference.name);
         definition = parent;
     }
     names.reverse();
@@ -2268,12 +2281,6 @@ pub(crate) fn build(
             .enumerate()
             .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
         {
-            if graph.clocks.contains_key(&public) {
-                out.primitives
-                    .entry(public)
-                    .or_default()
-                    .insert("now".into(), crate::compiler::parsing::PrimitiveKind::Date);
-            }
             for (&name, &label) in &scope.labels {
                 if graph.polymorphic.contains_key(&(public, label)) {
                     continue;
@@ -2293,13 +2300,16 @@ pub(crate) fn build(
     for (&key, &id) in &graph.roots {
         if let (Some(out), Some(kind)) = (
             formats.as_mut(),
-            results[id].as_ref().and_then(Emitted::primitive_kind),
+            results[id].as_ref().and_then(Emitted::element_kind),
         ) {
-            if matches!(
-                kind,
-                crate::compiler::parsing::PrimitiveKind::Ratio
-                    | crate::compiler::parsing::PrimitiveKind::Measure
-            ) {
+            use crate::compiler::parsing::PrimitiveKind as Kind;
+            let scalar = match kind {
+                Kind::Ratio | Kind::RatioRange => Some(Kind::Ratio),
+                Kind::Number | Kind::NumberRange => Some(Kind::Number),
+                Kind::Measure | Kind::MeasureRange => Some(Kind::Measure),
+                _ => None,
+            };
+            if let Some(kind) = scalar {
                 out.input_kinds.insert(key, kind);
             }
         }
@@ -2804,8 +2814,11 @@ fn check_ranges(
     results: &[Option<Emitted>],
     host: &mut impl crate::runtime::eval::storage::Storage,
 ) -> Result<(), Error> {
+    use super::checks::Limit;
     use super::keys::fixed;
-    use crate::compiler::parsing::TypeConstraintCommand::{Lower, Maximum, Minimum, Upper};
+    use crate::compiler::parsing::TypeConstraintCommand::{
+        Above, Below, Lower, Maximum, Minimum, Upper,
+    };
     use crate::runtime::eval::{
         cells::{is_bool_value, make_instance, num_of, thunk_ready, value_num},
         heap::{meas_draft, number_draft, Arg, Draft, Heap},
@@ -2832,31 +2845,34 @@ fn check_ranges(
         let mut endpoints = (None, None);
         let mut widths = (None, None);
         let mut conditions = vec![];
-        for &(command, bound, condition) in &group.checks {
+        for &(command, bound, condition, strict) in &group.checks {
             let Some(value) = fixed(graph, &mut heap, bound)? else {
                 continue;
             };
             let at = &graph.nodes[bound].at;
-            let width = matches!(command, Minimum | Maximum);
+            let width = matches!(command, Minimum | Maximum | Above | Below);
             let (lo, hi) = if width { &mut widths } else { &mut endpoints };
             if width && greater(&mut heap, zero, value) {
                 return Err(error(at, "range minimum and maximum cannot be negative"));
             }
-            match command {
-                Lower | Minimum => {
-                    if lo.is_none_or(|prior| greater(&mut heap, value, prior)) {
-                        *lo = Some(value);
-                    }
-                }
-                Upper | Maximum => {
-                    if hi.is_none_or(|prior| greater(&mut heap, prior, value)) {
-                        *hi = Some(value);
-                    }
-                }
+            if command == Below && value == zero {
+                return Err(error(at, "range width cannot be below zero"));
+            }
+            let lower = match command {
+                Lower | Minimum | Above => true,
+                Upper | Maximum | Below => false,
                 _ => unreachable!("BUG: expected a range constraint"),
+            };
+            let side = if lower { &mut *lo } else { &mut *hi };
+            let next = Limit { value, strict };
+            if side.is_none_or(|prior: Limit| next.excludes(&mut heap, prior.value, lower)) {
+                *side = Some(next);
             }
             if let (Some(a), Some(b)) = (*lo, *hi) {
-                if greater(&mut heap, a, b) {
+                if a.value == b.value && (a.strict || b.strict) {
+                    return Err(error(at, "range constraints exclude every value"));
+                }
+                if greater(&mut heap, a.value, b.value) {
                     return Err(error(
                         at,
                         if width {
@@ -2880,8 +2896,12 @@ fn check_ranges(
         if let ((Some(lo), Some(hi)), (Some(minimum), _), false) =
             (endpoints, widths, calendar_span)
         {
-            if let Primitive::Value(available) = apply_primitive(&mut heap, Op::Sub, &[hi, lo]) {
-                if greater(&mut heap, minimum, available) {
+            if let Primitive::Value(available) =
+                apply_primitive(&mut heap, Op::Sub, &[hi.value, lo.value])
+            {
+                if minimum.excludes(&mut heap, available, true)
+                    || (minimum.value == available && (lo.strict || hi.strict))
+                {
                     return Err(error(
                         &graph.nodes[root].at,
                         "range minimum exceeds the span from lower to upper",

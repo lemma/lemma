@@ -28,10 +28,6 @@ fn low(x: u64) -> u32 {
 }
 
 /// A number of zero limbs.
-fn zeros(count: usize) -> Vec<u32> {
-    zeros_into(Vec::new(), count)
-}
-
 fn zeros_into(mut limbs: Vec<u32>, count: usize) -> Vec<u32> {
     let mut i = 0;
     while i < count {
@@ -41,11 +37,7 @@ fn zeros_into(mut limbs: Vec<u32>, count: usize) -> Vec<u32> {
     limbs
 }
 
-/// The first limbs of a number.
-fn first(limbs: &[u32], count: usize) -> Vec<u32> {
-    first_into(Vec::new(), limbs, count)
-}
-
+/// Copy the first limbs into a buffer with space for the result.
 fn first_into(mut copy: Vec<u32>, limbs: &[u32], count: usize) -> Vec<u32> {
     let mut i = 0;
     while i < count {
@@ -73,11 +65,6 @@ fn significant(limbs: &[u32]) -> usize {
     count
 }
 
-/// A natural number without the zeros at its end.
-fn normal(limbs: Vec<u32>) -> Natural {
-    direct(try_normal(&mut Direct, limbs))
-}
-
 fn direct(result: Result<Natural, Stop>) -> Natural {
     match result {
         Ok(value) => value,
@@ -85,6 +72,7 @@ fn direct(result: Result<Natural, Stop>) -> Natural {
     }
 }
 
+/// A natural number without the zeros at its end.
 fn try_normal<M: TableBuffer<u32>>(host: &mut M, limbs: Vec<u32>) -> Result<Natural, Stop> {
     let count = significant(&limbs);
     if count == limbs.len() {
@@ -104,7 +92,16 @@ pub fn zero() -> Natural {
 
 /// The number of one limb.
 pub fn small(x: u32) -> Natural {
-    normal(pushed(Vec::new(), x))
+    direct(try_small(&mut Direct, x))
+}
+
+pub(crate) fn try_small<M: TableBuffer<u32>>(host: &mut M, x: u32) -> Result<Natural, Stop> {
+    if x == 0 {
+        return Ok(zero());
+    }
+    Ok(Natural {
+        limbs: pushed(host.fresh(1)?, x),
+    })
 }
 
 /// One.
@@ -120,6 +117,13 @@ pub fn from_u64(x: u64) -> Natural {
 pub(crate) fn try_from_u64<M: TableBuffer<u32>>(host: &mut M, x: u64) -> Result<Natural, Stop> {
     let work = host.fresh(2)?;
     try_normal(host, pushed(pushed(work, low(x)), low(x / 4294967296)))
+}
+
+/// Copy an already normalized magnitude from the heap.
+pub(crate) fn try_copy<M: TableBuffer<u32>>(host: &mut M, limbs: &[u32]) -> Result<Natural, Stop> {
+    Ok(Natural {
+        limbs: first_into(host.fresh(limbs.len())?, limbs, limbs.len()),
+    })
 }
 
 /// Whether a number is zero.
@@ -238,9 +242,30 @@ fn subtract_scaled(
 
 /// A multiple of a number and a limb more.
 fn scale(a: &[u32], factor: u32, more: u32) -> Natural {
+    direct(try_scale(&mut Direct, a, factor, more))
+}
+
+pub(crate) fn try_scale<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &[u32],
+    factor: u32,
+    more: u32,
+) -> Result<Natural, Stop> {
     let count = a.len();
-    let (work, carry) = add_scaled(zeros(count), a, factor, 0, count, more);
-    normal(pushed(work, carry))
+    let capacity = match count.checked_add(1) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    let work = scale_into(host.fresh(capacity)?, a, factor, more);
+    try_normal(host, work)
+}
+
+/// The complete product including the high carry limb.
+fn scale_into(buffer: Vec<u32>, a: &[u32], factor: u32, more: u32) -> Vec<u32> {
+    let count = a.len();
+    let work = zeros_into(buffer, count);
+    let (work, carry) = add_scaled(work, a, factor, 0, count, more);
+    pushed(work, carry)
 }
 
 /// The sum of two numbers, the first with at least as many limbs.
@@ -333,8 +358,12 @@ pub struct Division {
 }
 
 /// Divides a number by one limb.
-fn divide_small(a: &[u32], divisor: u32) -> (Natural, u32) {
-    let mut work = first(a, a.len());
+fn try_divide_small<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &[u32],
+    divisor: u32,
+) -> Result<(Natural, u32), Stop> {
+    let mut work = first_into(host.fresh(a.len())?, a, a.len());
     let mut rest = 0;
     let mut i = a.len();
     while i > 0 {
@@ -343,7 +372,7 @@ fn divide_small(a: &[u32], divisor: u32) -> (Natural, u32) {
         work[i] = quotient;
         rest = left;
     }
-    (normal(work), rest)
+    Ok((try_normal(host, work)?, rest))
 }
 
 /// A digit of a quotient, or a digit too large: the two highest limbs of what is divided, by
@@ -385,9 +414,13 @@ fn divide_digit(work: Vec<u32>, divisor: &[u32], offset: usize) -> (Vec<u32>, u3
 }
 
 /// The digits of a quotient, and the remainder.
-fn divide_digits(mut work: Vec<u32>, divisor: &[u32]) -> (Vec<u32>, Vec<u32>) {
-    let mut offset = work.len() - divisor.len();
-    let mut quotient = zeros(offset);
+fn divide_digits(
+    mut work: Vec<u32>,
+    divisor: &[u32],
+    buffer: Vec<u32>,
+    mut offset: usize,
+) -> (Vec<u32>, Vec<u32>) {
+    let mut quotient = zeros_into(buffer, offset);
     while offset > 0 {
         offset -= 1;
         let (left, digit) = divide_digit(work, divisor, offset);
@@ -403,50 +436,80 @@ fn normalizer(divisor: &[u32]) -> u32 {
 }
 
 /// Divides two numbers after scaling both, which keeps the quotient.
-fn divide_long(a: &Natural, b: &Natural) -> Division {
+fn try_divide_long<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Division, Stop> {
     let factor = normalizer(&b.limbs);
-    let dividend = scale(&a.limbs, factor, 0);
-    let divisor = scale(&b.limbs, factor, 0);
-    let (quotient, left) = divide_digits(pushed(dividend.limbs, 0), &divisor.limbs);
-    Division {
-        quotient: normal(quotient),
-        remainder: divide_small(&left, factor).0,
-    }
+    // Keep the carry and the leading zero in the same buffer as the dividend.
+    let capacity = match a.limbs.len().checked_add(2) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    let scaled = scale_into(host.fresh(capacity)?, &a.limbs, factor, 0);
+    let dividend = pushed(scaled, 0);
+    let divisor = try_scale(host, &b.limbs, factor, 0)?;
+    let offset = dividend.len() - divisor.limbs.len();
+    let (quotient, left) = divide_digits(dividend, &divisor.limbs, host.fresh(offset)?, offset);
+    Ok(Division {
+        quotient: try_normal(host, quotient)?,
+        remainder: try_divide_small(host, &left, factor)?.0,
+    })
 }
 
 /// The quotient and the remainder of two natural numbers, the second not zero.
 pub fn divide(a: &Natural, b: &Natural) -> Division {
+    match try_divide(&mut Direct, a, b) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct division requires representable limb counts"),
+    }
+}
+
+pub(crate) fn try_divide<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Division, Stop> {
     if b.limbs.len() == 1 {
-        let (quotient, rest) = divide_small(&a.limbs, b.limbs[0]);
-        Division {
+        let (quotient, rest) = try_divide_small(host, &a.limbs, b.limbs[0])?;
+        Ok(Division {
             quotient,
-            remainder: small(rest),
-        }
+            remainder: try_small(host, rest)?,
+        })
     } else {
         match compare(a, b) {
-            Order::Less => Division {
+            Order::Less => Ok(Division {
                 quotient: zero(),
-                remainder: a.clone(),
-            },
-            Order::Equal => Division {
-                quotient: one(),
+                remainder: try_copy(host, &a.limbs)?,
+            }),
+            Order::Equal => Ok(Division {
+                quotient: try_small(host, 1)?,
                 remainder: zero(),
-            },
-            Order::Greater => divide_long(a, b),
+            }),
+            Order::Greater => try_divide_long(host, a, b),
         }
     }
 }
 
 /// The greatest common divisor of two natural numbers.
 pub fn gcd(a: &Natural, b: &Natural) -> Natural {
-    let mut x = a.clone();
-    let mut y = b.clone();
+    direct(try_gcd(&mut Direct, a, b))
+}
+
+pub(crate) fn try_gcd<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
+    let mut x = try_copy(host, &a.limbs)?;
+    let mut y = try_copy(host, &b.limbs)?;
     while !is_zero(&y) {
-        let division = divide(&x, &y);
+        let division = try_divide(host, &x, &y)?;
         x = y;
         y = division.remainder;
     }
-    x
+    Ok(x)
 }
 
 /// The number of bits of a limb.
@@ -513,20 +576,18 @@ fn limited(a: Natural) -> Option<Natural> {
     }
 }
 
-/// A product within the limit when the exponent has the bit, or the number itself.
-fn multiply_when(a: Natural, base: &Natural, set: bool) -> Option<Natural> {
-    if set {
-        limited(multiply(&a, base))
-    } else {
-        Some(a)
-    }
-}
-
-/// The next partial power: the square, times the base when the exponent has the bit.
-fn power_step(a: &Natural, base: &Natural, set: bool) -> Option<Natural> {
-    match limited(multiply(a, a)) {
-        None => None,
-        Some(square) => multiply_when(square, base, set),
+/// Square the current power and multiply by the base for a set bit.
+/// Neither intermediate may exceed the exact magnitude limit.
+fn power_step<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    base: &Natural,
+    set: bool,
+) -> Result<Option<Natural>, Stop> {
+    let square = limited(try_multiply(host, a, a)?);
+    match square {
+        Some(q) if set => Ok(limited(try_multiply(host, &q, base)?)),
+        _ => Ok(square),
     }
 }
 
@@ -537,16 +598,29 @@ fn goes_on(so_far: &Option<Natural>, i: usize) -> bool {
 
 /// A power of natural numbers, or none when it has more than 32768 bits.
 pub fn power(base: &Natural, exponent: &Natural) -> Option<Natural> {
-    let mut so_far = Some(one());
+    match try_power(&mut Direct, base, exponent) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: a partial power fits the product of two exact magnitudes"),
+    }
+}
+
+pub(crate) fn try_power<M: TableBuffer<u32>>(
+    host: &mut M,
+    base: &Natural,
+    exponent: &Natural,
+) -> Result<Option<Natural>, Stop> {
+    let mut so_far = Some(try_small(host, 1)?);
     let mut i = bit_length(exponent);
-    while goes_on(&so_far, i) {
+    loop {
+        if !goes_on(&so_far, i) {
+            return Ok(so_far);
+        }
         i -= 1;
         so_far = match so_far {
             None => None,
-            Some(a) => power_step(&a, base, bit(exponent, i)),
+            Some(a) => power_step(host, &a, base, bit(exponent, i))?,
         };
     }
-    so_far
 }
 
 /// The number of limbs of a natural number.
@@ -564,20 +638,47 @@ pub fn low_u64(a: &Natural) -> u64 {
     limb(&a.limbs, 0) as u64 + limb(&a.limbs, 1) as u64 * 4294967296
 }
 
+/// Store a nonzero digit above exactly count low zero limbs.
+fn shifted_digit<M: TableBuffer<u32>>(
+    host: &mut M,
+    count: usize,
+    digit: u32,
+) -> Result<Natural, Stop> {
+    let capacity = match count.checked_add(1) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    let work = host.fresh(capacity)?;
+    Ok(Natural {
+        limbs: pushed(zeros_into(work, count), digit),
+    })
+}
+
 /// A power of 2^32.
 pub fn unit(count: usize) -> Natural {
-    normal(pushed(zeros(count), 1))
+    direct(try_unit(&mut Direct, count))
+}
+
+pub(crate) fn try_unit<M: TableBuffer<u32>>(host: &mut M, count: usize) -> Result<Natural, Stop> {
+    shifted_digit(host, count, 1)
 }
 
 /// A natural number without its lowest limbs.
 pub fn without(a: &Natural, count: usize) -> Natural {
-    let mut limbs = Vec::new();
-    let mut i = count;
-    while i < a.limbs.len() {
-        limbs.push(a.limbs[i]);
-        i += 1;
+    direct(try_without(&mut Direct, a, count))
+}
+
+pub(crate) fn try_without<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    count: usize,
+) -> Result<Natural, Stop> {
+    if count >= a.limbs.len() {
+        return Ok(zero());
     }
-    normal(limbs)
+    let remaining = a.limbs.len() - count;
+    let work = host.fresh(remaining)?;
+    try_normal(host, first_into(work, &a.limbs[count..], remaining))
 }
 
 /// A power of two of less than 32 bits.
@@ -593,15 +694,30 @@ fn two_to(exponent: usize) -> u32 {
 
 /// A power of two.
 pub fn power_of_two(exponent: usize) -> Natural {
-    multiply(&unit(exponent / 32), &small(two_to(exponent % 32)))
+    direct(try_power_of_two(&mut Direct, exponent))
+}
+
+pub(crate) fn try_power_of_two<M: TableBuffer<u32>>(
+    host: &mut M,
+    exponent: usize,
+) -> Result<Natural, Stop> {
+    shifted_digit(host, exponent / 32, two_to(exponent % 32))
 }
 
 /// The difference of two natural numbers, zero when the second is the greater.
 pub fn difference(a: &Natural, b: &Natural) -> Natural {
+    direct(try_difference(&mut Direct, a, b))
+}
+
+pub(crate) fn try_difference<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
     match compare(a, b) {
-        Order::Less => zero(),
-        Order::Equal => zero(),
-        Order::Greater => subtract(a, b),
+        Order::Less => Ok(zero()),
+        Order::Equal => Ok(zero()),
+        Order::Greater => try_subtract(host, a, b),
     }
 }
 
@@ -639,13 +755,32 @@ fn low_of(x: u128) -> u32 {
 
 /// A machine number of four limbs as a natural number.
 pub fn from_u128(x: u128) -> Natural {
-    normal(pushed(
+    direct(try_from_u128(&mut Direct, x))
+}
+
+pub(crate) fn try_from_u128<M: TableBuffer<u32>>(host: &mut M, x: u128) -> Result<Natural, Stop> {
+    let work = host.fresh(4)?;
+    try_normal(host, digits(work, x))
+}
+
+/// The low half occupies four limbs, even when its high digits are zero.
+pub(crate) fn try_from_halves<M: TableBuffer<u32>>(
+    host: &mut M,
+    low: u128,
+    high: u128,
+) -> Result<Natural, Stop> {
+    let work = digits(host.fresh(8)?, low);
+    try_normal(host, digits(work, high))
+}
+
+fn digits(work: Vec<u32>, x: u128) -> Vec<u32> {
+    pushed(
         pushed(
-            pushed(pushed(Vec::new(), low_of(x)), low_of(x / 4294967296)),
+            pushed(pushed(work, low_of(x)), low_of(x / 4294967296)),
             low_of(x / 18446744073709551616),
         ),
         low_of(x / 79228162514264337593543950336),
-    ))
+    )
 }
 
 /// Whether a natural number is below 2^127.
@@ -694,6 +829,87 @@ mod tests {
                 assert_eq!(result.unwrap().limbs, expected);
             }
         }
+    }
+
+    #[test]
+    fn shifted_digits_and_high_limbs_request_only_their_destination() {
+        check(&[1], &[1], |h| try_unit(h, 0));
+        check(&[3], &[0, 0, 1], |h| try_unit(h, 2));
+        check(&[1], &[1 << 31], |h| try_power_of_two(h, 31));
+        check(&[2], &[0, 1], |h| try_power_of_two(h, 32));
+        check(&[3], &[0, 0, 2], |h| try_power_of_two(h, 65));
+        let n = unit(3);
+        check(&[2], &[0, 1], |h| try_without(h, &n, 2));
+        check(&[], &[], |h| try_without(h, &n, 4));
+        check(&[], &[], |h| try_without(h, &n, usize::MAX));
+        let one = one();
+        check(&[], &[], |h| try_difference(h, &n, &n));
+        check(&[], &[], |h| try_difference(h, &one, &n));
+        check(&[4, 3], &[u32::MAX; 3], |h| try_difference(h, &n, &one));
+        let mut host = Reservations {
+            sizes: vec![13],
+            grants: 2,
+        };
+        assert!(matches!(try_unit(&mut host, usize::MAX), Err(Stop::Index)));
+        assert_eq!(host.sizes, [13]);
+    }
+
+    #[test]
+    fn digit_and_carry_buffers_preserve_the_callers_grants() {
+        check(&[], &[], |h| try_small(h, 0));
+        check(&[1], &[u32::MAX], |h| try_small(h, u32::MAX));
+        check(&[1], &[23], |h| try_scale(h, &[], 2, 23));
+        check(&[2, 1], &[29], |h| try_scale(h, &[13], 2, 3));
+        check(&[2], &[0, 1], |h| try_scale(h, &[u32::MAX], 1, 1));
+    }
+
+    #[test]
+    fn short_division_checks_the_copy_and_the_trimmed_quotient() {
+        for (input, divisor, expected, remainder, requests) in [
+            (&[][..], 3, &[][..], 0, &[][..]),
+            (&[2], 3, &[], 2, &[1]),
+            (&[0, 1], 3, &[1431655765], 1, &[2, 1]),
+            (&[7, 3], 2, &[2147483651, 1], 1, &[2]),
+        ] {
+            check(requests, expected, |h| {
+                let (quotient, rest) = try_divide_small(h, input, divisor)?;
+                assert_eq!(rest, remainder);
+                Ok(quotient)
+            });
+        }
+    }
+
+    #[test]
+    fn division_checks_the_carry_digit_and_both_normalizations() {
+        let dividend = from_u64((7 << 32) + 5);
+        let divisor = from_u64(1 << 32);
+        check(&[4, 3, 2, 2, 1, 4, 1], &[7], |host| {
+            let result = try_divide(host, &dividend, &divisor)?;
+            assert_eq!(result.remainder.limbs, [5]);
+            Ok(result.quotient)
+        });
+        check(&[2], &[0, 1], |host| {
+            let result = try_divide(host, &divisor, &dividend)?;
+            assert!(is_zero(&result.quotient));
+            Ok(result.remainder)
+        });
+        check(&[1], &[1], |host| {
+            let result = try_divide(host, &divisor, &divisor)?;
+            assert!(is_zero(&result.remainder));
+            Ok(result.quotient)
+        });
+    }
+
+    #[test]
+    fn reduction_keeps_the_grants_of_every_previous_division() {
+        let dividend = from_u64((7 << 32) + 5);
+        let divisor = from_u64(1 << 32);
+        check(&[2, 2, 4, 3, 2, 2, 1, 4, 1, 2, 1, 1, 1], &[1], |host| {
+            try_gcd(host, &dividend, &divisor)
+        });
+        check(&[2], &[7, 7], |host| {
+            try_gcd(host, &from_u64((7 << 32) + 7), &zero())
+        });
     }
 
     #[test]

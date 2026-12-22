@@ -73,7 +73,7 @@ theorem am_step_sound (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     (hst : AmState A h1 reads os i.val rjP osP) (hlt : i.val < A.fl.length)
     {r_ : ControlFlow (eval.heap.Heap × alloc.vec.Vec eval.outcome.Place ×
       alloc.vec.Vec eval.outcome.Outcome × Usize) (eval.outcome.Stepped × eval.heap.Heap)}
-    (hb : eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s A.n A.fs h1 reads os i = ok r_) :
+    (hb : eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s.frame A.s.instance A.s.definition A.s.label A.s.ty A.n A.fs h1 reads os i = ok r_) :
     (∀ h2 reads2 os2 i2, r_ = ControlFlow.cont (h2, reads2, os2, i2) →
       ∃ rjP' osP', AmState A h2 reads2 os2 (i.val + 1) rjP' osP' ∧ i2.val = i.val + 1) ∧
     (∀ y, r_ = ControlFlow.done y → (∃ p, y.1 = eval.outcome.Stepped.Need p 0#usize) ∧
@@ -166,12 +166,12 @@ theorem am_step_compl (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Hea
     (hM : ∀ x v, A.M x = some v → M' x = some v) (hRW : ReadW A.c M' A.w fli.1 o r) :
     ((∀ x ∈ r, A.M x ≠ none) →
       ∃ h2 reads2 os2 i2,
-        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s A.n A.fs h1 reads os i =
+        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s.frame A.s.instance A.s.definition A.s.label A.s.ty A.n A.fs h1 reads os i =
           ok (ControlFlow.cont (h2, reads2, os2, i2)) ∧
         AmState A h2 reads2 os2 (i.val + 1) (rjP ++ r) (osP ++ [o]) ∧ i2.val = i.val + 1) ∧
     ((¬ ∀ x ∈ r, A.M x ≠ none) →
       ∃ p heap2 πp,
-        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s A.n A.fs h1 reads os i =
+        eval.given.reads_amount_loop0.body A.ctx.program A.ctx.annotations A.ctx.tables A.ctx.request A.memo A.known A.s.frame A.s.instance A.s.definition A.s.label A.s.ty A.n A.fs h1 reads os i =
           ok (ControlFlow.done (eval.outcome.Stepped.Need p 0#usize, heap2)) ∧
         PlaceRep A.nodes heap2 p πp ∧
         ∃ pre post, r = pre ++ πp :: post ∧ A.M πp = none ∧ ∀ x ∈ pre, A.M x ≠ none) := by

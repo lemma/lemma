@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 fn load(code: &str) -> Plan {
     let mut engine = Engine::new();
     engine.load(code).unwrap();
-    engine.plan("main", "2026").unwrap()
+    engine.plan("main").unwrap()
 }
 type Inputs<'a> = &'a [(&'a str, &'a str)];
 
@@ -27,7 +27,7 @@ fn data(inputs: Inputs) -> Data {
 fn assert_missing(code: &str, inputs: Inputs, expected: &[&str]) {
     let plan = load(code);
     for explain in [false, true] {
-        let answer = plan.evaluate(data(inputs)).unwrap();
+        let answer = plan.evaluate("2026", "2026", data(inputs)).unwrap();
         let result = &answer["r"];
         if explain {
             result.explain();
@@ -45,7 +45,7 @@ fn assert_missing(code: &str, inputs: Inputs, expected: &[&str]) {
 }
 
 fn assert_result(code: &str, inputs: Inputs, expected: &str) {
-    let answer = load(code).evaluate(data(inputs)).unwrap();
+    let answer = load(code).evaluate("2026", "2026", data(inputs)).unwrap();
     assert_eq!(answer["r"].format(), Some(expected));
 }
 
@@ -202,7 +202,9 @@ fn a_numeric_sum_can_type_a_veto_without_hiding_operand_sources() {
     use lemma_engine::Requirement::{Present, Stated};
 
     let plan = load(&main_spec("rule r: 1\n  unless b then (x + y) * stop"));
-    let answer = plan.evaluate(data(&[("b", "true")])).unwrap();
+    let answer = plan
+        .evaluate("2026", "2026", data(&[("b", "true")]))
+        .unwrap();
     let causes = answer["r"].violations();
     assert_eq!(
         causes
@@ -356,7 +358,9 @@ fn a_request_row_misses_the_same() {
     let engine = load(&format!(
         "{ROW}spec main\nuses row\ndata rows: row list\nrule r: rows -> sum rows.q\n"
     ));
-    let response = engine.evaluate(one_row(&[("c", "true")])).unwrap();
+    let response = engine
+        .evaluate("2026", "2026", one_row(&[("c", "true")]))
+        .unwrap();
     assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
 }
 
@@ -365,7 +369,9 @@ fn a_member_read_of_a_request_row_misses_the_same() {
     let engine = load(&format!(
         "{ROW}spec main\nuses row\ndata rows: row list\nrule r: (rows -> first).q\n"
     ));
-    let response = engine.evaluate(one_row(&[("c", "true")])).unwrap();
+    let response = engine
+        .evaluate("2026", "2026", one_row(&[("c", "true")]))
+        .unwrap();
     assert_eq!(response["r"].needed().paths(), ["rows.1.b"]);
 }
 
@@ -509,16 +515,17 @@ fn assert_exact(rules: &str) {
             .filter(|(name, _)| !given.iter().any(|(other, _)| other == name))
             .collect();
         for inputs in choices(&given) {
-            let response = engine.evaluate(data(&inputs)).unwrap();
+            let response = engine.evaluate("2026", "2026", data(&inputs)).unwrap();
             let mut needed: IndexMap<String, BTreeSet<String>> = IndexMap::new();
             for (key, _) in &open {
                 let others: Vec<_> = open.iter().copied().filter(|(o, _)| o != key).collect();
                 for rest in choices(&others) {
                     let all: Vec<_> = inputs.iter().chain(&rest).copied().collect();
-                    let completed = engine.evaluate(data(&all)).unwrap();
+                    let completed = engine.evaluate("2026", "2026", data(&all)).unwrap();
                     for (name, result) in completed.iter().filter(|(name, _)| {
                         engine
-                            .show()
+                            .show("2026")
+                            .unwrap()
                             .declaration
                             .rules
                             .iter()
@@ -535,7 +542,8 @@ fn assert_exact(rules: &str) {
             }
             for (name, result) in response.iter().filter(|(name, _)| {
                 engine
-                    .show()
+                    .show("2026")
+                    .unwrap()
                     .declaration
                     .rules
                     .iter()

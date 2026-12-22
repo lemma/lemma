@@ -1,5 +1,7 @@
 module
 public import Proofs.Machine.StepUse
+public import Proofs.Paths.Facts
+public import Proofs.Machine.PathsFound
 
 /-! What the machine uses of `NamedPaths::step`, the rule of a place as the machine runs it: the
 rule of `eval.steps.step`, but for a `given` whose supplied value names paths, which it follows
@@ -48,6 +50,11 @@ def NamedStepPost (size : eval.paths.NamedPaths → Nat) (ctx : eval.context.Ctx
 structure NamedModel where
   /-- What is found of the paths that supplied values name is right, for a heap and a memo. -/
   Inv : eval.context.Ctx → Ctx → eval.heap.Heap → Memo → eval.paths.NamedPaths → Prop
+  /-- The cache records exactly the path IDs whose facts are available. -/
+  paths : ∀ {ctx c heap M n}, Inv ctx c heap M n →
+    ∃ ps, PathsSpec.PathsInv ctx heap c n.paths ps
+  found : ∀ {ctx c heap M n}, Inv ctx c heap M n →
+    ∃ qs As, FoundRep ctx.program.exprs.nodes.val heap c M n.index n.found.val qs As
   /-- What is found only grows. -/
   Ext : eval.paths.NamedPaths → eval.paths.NamedPaths → Prop
   /-- The cursors that a place may be stepped with. -/
@@ -55,6 +62,7 @@ structure NamedModel where
     eval.paths.NamedPaths → Usize → Prop
   /-- The paths found. -/
   size : eval.paths.NamedPaths → Nat
+  size_eq : ∀ n, size n = n.found.val.length
   ext_refl : ∀ n, Ext n n
   ext_trans : ∀ {a b d}, Ext a b → Ext b d → Ext a d
   size_mono : ∀ {a b}, Ext a b → size a ≤ size b

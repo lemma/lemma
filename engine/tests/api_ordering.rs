@@ -12,7 +12,7 @@ fn json_object_keys(value: &serde_json::Value) -> Vec<String> {
 }
 
 fn assert_serialized_names(plan: &lemma_engine::Plan, field: &str, expected: &[&str]) {
-    let json = serde_json::to_value(plan.show()).unwrap();
+    let json = serde_json::to_value(plan.show("2026").unwrap()).unwrap();
     let names = json[field]
         .as_array()
         .unwrap()
@@ -69,9 +69,10 @@ rule x:
 #[test]
 fn show_meta_iterates_in_declaration_order() {
     let engine = load(META_ORDER_SPEC, "ordered.lemma");
-    let plan = engine.plan("ordered", "2026").unwrap();
+    let plan = engine.plan("ordered").unwrap();
     let names = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .meta_fields
         .iter()
@@ -87,9 +88,10 @@ fn show_meta_iterates_in_declaration_order() {
 #[test]
 fn show_data_iterates_in_declaration_order() {
     let engine = load(DATA_ORDER_SPEC, "data_order.lemma");
-    let plan = engine.plan("data_order", "2026").unwrap();
+    let plan = engine.plan("data_order").unwrap();
     let names = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -97,7 +99,7 @@ fn show_data_iterates_in_declaration_order() {
         .collect::<Vec<_>>();
     assert_serialized_names(&plan, "data", &names);
     assert_eq!(names, ["zebra", "yankee", "alpha"]);
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     let json = serde_json::to_value(&answer).unwrap();
     assert_eq!(json_object_keys(&json), ["zebra", "yankee", "alpha", "r"]);
 }
@@ -105,9 +107,10 @@ fn show_data_iterates_in_declaration_order() {
 #[test]
 fn show_rules_follow_topological_not_alphabetical_order() {
     let engine = load(RULE_TOPO_SPEC, "topo.lemma");
-    let plan = engine.plan("topo", "2026").unwrap();
+    let plan = engine.plan("topo").unwrap();
     let names = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .rules
         .iter()
@@ -120,15 +123,16 @@ fn show_rules_follow_topological_not_alphabetical_order() {
 #[test]
 fn response_results_follow_same_order_as_local_show_rules() {
     let engine = load(RULE_TOPO_SPEC, "topo.lemma");
-    let plan = engine.plan("topo", "2026").unwrap();
+    let plan = engine.plan("topo").unwrap();
     let names = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .rules
         .iter()
         .map(|r| r.name.as_str())
         .collect::<Vec<_>>();
-    let answer = plan.evaluate(data! {"n":1}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {"n":1}).unwrap();
     let keys = answer.iter().map(|(name, _)| name).collect::<Vec<_>>();
     assert_eq!(keys, ["n", "z", "a"]);
     assert_eq!(keys[1..], names);
@@ -139,12 +143,12 @@ fn response_results_follow_same_order_as_local_show_rules() {
 #[test]
 fn response_row_data_and_rules_follow_plan_order() {
     let engine = load(ROW_MEMBER_ORDER_SPEC, "row_order.lemma");
-    let answer = engine.evaluate("test", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let (spec, path) = answer["x"].instance().unwrap();
     assert_eq!(path, "zz.2");
     assert_eq!(spec, "xx");
-    let row = engine.plan(spec.as_str(), "2026").unwrap();
-    let show = &row.show().declaration;
+    let row = engine.plan(spec.as_str()).unwrap();
+    let show = &row.show("2026").unwrap().declaration;
     assert_eq!(
         show.data
             .iter()
@@ -161,7 +165,9 @@ fn response_row_data_and_rules_follow_plan_order() {
     );
     assert_serialized_names(&row, "data", &["z", "type"]);
     assert_serialized_names(&row, "rules", &["late", "early"]);
-    let independent = row.evaluate(data! {"z":7,"type":"hi"}).unwrap();
+    let independent = row
+        .evaluate("2026", "2026", data! {"z":7,"type":"hi"})
+        .unwrap();
     let json = serde_json::to_value(&independent).unwrap();
     assert_eq!(json_object_keys(&json), ["z", "type", "late", "early"]);
     for (name, expected) in independent.iter() {
@@ -193,7 +199,7 @@ fn load_errors_preserve_source_order() {
         })
         .collect::<Vec<_>>();
     assert_eq!(failures, ["zebra.lemma", "xray.lemma"]);
-    let answer = engine.evaluate("ok", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("ok", "2026", "2026", data! {}).unwrap();
     assert_eq!(answer["r"], 1);
 }
 
@@ -214,7 +220,7 @@ rule r: a
         data! {"a":"bad","b":1,"c":"bad","d":2,"e":"bad"},
         data! {"e":"bad","d":2,"c":"bad","b":1,"a":"bad"},
     ] {
-        let answer = engine.evaluate("multi", "2026", inputs).unwrap();
+        let answer = engine.evaluate("multi", "2026", "2026", inputs).unwrap();
         for (name, input) in [("r", "a"), ("a", "a"), ("c", "c"), ("e", "e")] {
             let failures = answer[name].violations();
             assert_eq!(failures.len(), 1);

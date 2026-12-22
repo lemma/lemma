@@ -21,7 +21,7 @@ rule is_adult: user_age >= 18
 
     engine.load(("age.lemma", age_spec))?;
     engine.load(test_spec)?;
-    let answer = engine.evaluate("test", "2026", data! {"user_age":25})?;
+    let answer = engine.evaluate("test", "2026", "2026", data! {"user_age":25})?;
     assert!(matches!(
         answer["is_adult"].value(),
         Some(Value::Boolean(true))
@@ -49,7 +49,7 @@ rule is_senior: user_age >= 65
 
     engine.load(("age.lemma", age_spec))?;
     engine.load(test_spec)?;
-    let answer = engine.evaluate("test", "2026", data! {"user_age":70})?;
+    let answer = engine.evaluate("test", "2026", "2026", data! {"user_age":70})?;
     assert!(matches!(
         answer["is_senior"].value(),
         Some(Value::Boolean(true))

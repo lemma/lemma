@@ -104,6 +104,9 @@ theorem Step.keepGen {c : Ctx} {M₁ M : Memo} {π : Place} {rs₁ : List Place}
     (hk₁ : Keeps M₁ M rs₁) (hesc : Special c M₁ π → ∃ rs o, Step c M π rs o)
     (h₁ : Step c M₁ π rs₁ o₁) : ∃ rs o, Step c M π rs o := by
   cases h₁ with
+  | isVeto read =>
+    obtain ⟨_, kept⟩ := keep_some hk₁ (by simp) read
+    exact ⟨_, _, Step.isVeto kept⟩
   | boolean => exact ⟨_, _, Step.boolean⟩
   | number => exact ⟨_, _, Step.number⟩
   | text => exact ⟨_, _, Step.text⟩

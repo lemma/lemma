@@ -17,9 +17,9 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir
 theorem stepAny (hS : StepRefines) : StepAt (fun e => ¬ Link.Fam.given e) := by
   intro ctx heap c memo es place π henv hrep hng
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18, h19,
-    h20, h21, h22⟩ := hS
+    h20, h21, h22, h23⟩ := hS
   rcases familiesCover π.expr with h | h | h | h | h | h | h | h | h | h | h | h | h | h | h | h |
-    h | h | h | h | h | h
+    h | h | h | h | h | h | h
   · exact h1 ctx heap c memo es place π henv hrep h
   · exact h2 ctx heap c memo es place π henv hrep h
   · exact h3 ctx heap c memo es place π henv hrep h
@@ -42,6 +42,7 @@ theorem stepAny (hS : StepRefines) : StepAt (fun e => ¬ Link.Fam.given e) := by
   · exact h20 ctx heap c memo es place π henv hrep h
   · exact h21 ctx heap c memo es place π henv hrep h
   · exact h22 ctx heap c memo es place π henv hrep h
+  · exact h23 ctx heap c memo es place π henv hrep h
 
 /-- The context of the rule of a place is kept when the heap grows and the memo gets entries. -/
 theorem stepEnv_extend {ctx : eval.context.Ctx} {heap heap' : eval.heap.Heap} {c : Ctx}

@@ -40,7 +40,7 @@ theorem parts_typed {P : Program} {Γ : Scope} {e : Expr} {T : Ty} {p : Expr}
       simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp
       rcases hp with rfl | rfl
       exacts [⟨_, hlo⟩, ⟨_, hhi⟩]
-    | lower h => simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp; exact ⟨_, h⟩
+    | lower h | isVeto h => simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp; exact ⟨_, h⟩
     | upper h => simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp; subst hp; exact ⟨_, h⟩
     | member hx he =>
       simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp

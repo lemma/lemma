@@ -70,13 +70,13 @@ theorem s1_name_exec (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap)
   unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
-  unfold eval.steps.step_name
+  unfold eval.steps.step_name eval.steps.name_target
   rw [hfi]
   simp only [bind_ok]
   rw [hdef]
   simp only [bind_ok]
   rw [hmem]
-  simp only [bind_ok]
+  simp only [bind_ok,uncurry]
   unfold eval.cells.member_place
   rw [hmf]
   simp only [bind_ok]
@@ -185,7 +185,7 @@ theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         unfold eval.steps.step eval.steps.step_with_reads at h
         rw [s1_node_index ctx place _ hn] at h
         simp only [bind_ok] at h
-        unfold eval.steps.step_name at h
+        unfold eval.steps.step_name eval.steps.name_target at h
         rw [hfi] at h
         simp only [bind_ok] at h
         rw [hdef] at h

@@ -126,7 +126,7 @@ pub(super) struct Graph {
             crate::compiler::parsing::arena::ExprId,
         ),
     >,
-    pub(super) bounds: BTreeMap<usize, Option<Vec<crate::compiler::Bound>>>,
+    pub(super) bounds: BTreeMap<(usize, usize), Option<Vec<crate::compiler::Bound>>>,
     formats: BTreeMap<usize, std::sync::Arc<Format>>,
     durations: std::collections::BTreeSet<MemberId>,
     duration_items: std::collections::BTreeSet<usize>,
@@ -546,10 +546,7 @@ impl Graph {
     ) -> Result<usize, Error> {
         if r.name == "now" {
             if !r.segments.is_empty() {
-                return Err(error(
-                    at,
-                    "use bare now and supply the request field now instead of std.now",
-                ));
+                return Err(error(at, "use bare now instead of std.now"));
             }
             return Ok(self.clock(scopes, d, at));
         }

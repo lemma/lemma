@@ -45,7 +45,7 @@ rule total: l.out + r.out
             .count(),
         1
     );
-    let a = engine.evaluate("root", "2026", data! {}).unwrap();
+    let a = engine.evaluate("root", "2026", "2026", data! {}).unwrap();
     assert_eq!(a["total"], 6);
     assert_eq!(a.get("l.out").unwrap(), 2);
     assert_eq!(a.get("r.out").unwrap(), 4);
@@ -72,7 +72,9 @@ rule out: k.doubled
         BTreeSet::from(["knoop".to_owned()])
     );
     assert_eq!(
-        engine.evaluate("consumer", "2026", data! {}).unwrap()["out"],
+        engine
+            .evaluate("consumer", "2026", "2026", data! {})
+            .unwrap()["out"],
         8
     );
 }
@@ -98,7 +100,9 @@ rule out: rows -> sum doubled
         BTreeSet::from(["knoop".to_owned()])
     );
     assert_eq!(
-        engine.evaluate("consumer", "2026", data! {}).unwrap()["out"],
+        engine
+            .evaluate("consumer", "2026", "2026", data! {})
+            .unwrap()["out"],
         18
     );
 }

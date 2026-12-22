@@ -124,6 +124,12 @@ theorem rigidStepTS (H : Hyp w A) : RigidStepTS w A := by
   have hR : ∀ x : Value, ¬ x.Rigid → (fun _ => True) x := fun _ _ => trivial
   obtain ⟨Φ, e⟩ := π
   cases e with
+  | isVeto x =>
+    generalize hv : Outcome.val v = o at h
+    cases h with
+    | isVeto =>
+      obtain ⟨b,rfl⟩ := Outcome.inspectVeto_result hv.symm
+      exact outAll_bool fun _ _ hT => by cases hT; rfl
   | boolean b =>
     cases h
     exact outAll_bool fun _ _ hT => by cases hT; rfl

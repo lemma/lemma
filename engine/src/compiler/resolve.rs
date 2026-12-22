@@ -24,21 +24,14 @@ pub(super) fn instant(t: &DateTimeValue, at: &Span) -> Result<u64, Error> {
         .timezone
         .as_ref()
         .map_or(0, |z| i64::from(z.offset_minutes));
-    instant_at(date, offset, at)
+    instant_at(date, offset).map_err(|message| error(at, message))
 }
 
-pub(super) fn instant_at(
-    date: chrono::NaiveDateTime,
-    offset: i64,
-    at: &Span,
-) -> Result<u64, Error> {
+pub(super) fn instant_at(date: chrono::NaiveDateTime, offset: i64) -> Result<u64, &'static str> {
     if date.and_utc().timestamp_subsec_nanos() >= 1_000_000_000
         || !date.and_utc().timestamp_subsec_nanos().is_multiple_of(1000)
     {
-        return Err(error(
-            at,
-            "selection requires a date with microsecond precision",
-        ));
+        return Err("selection requires a date with microsecond precision");
     }
     let origin = NaiveDate::from_ymd_opt(1, 1, 1).expect("BUG: valid origin");
     let micros = (date - origin.and_time(chrono::NaiveTime::MIN))
@@ -46,7 +39,7 @@ pub(super) fn instant_at(
         .and_then(|n| n.checked_sub(offset * 60_000_000))
         .and_then(|n| u64::try_from(n).ok())
         .filter(|n| *n < END);
-    micros.ok_or_else(|| error(at, "selection date outside the supported range"))
+    micros.ok_or("selection date outside the supported range")
 }
 
 #[derive(Clone)]
@@ -408,7 +401,7 @@ fn slices<'a>(
     // period. A date read from data may select the entire dependency family.
     let mut start = match inherited {
         Some(owner) => owner.effective,
-        None => first_start(catalog, repo, name, at)?,
+        None => first_start(catalog, repo, name, Some(at))?,
     };
     let end = inherited.and_then(|owner| owner.next);
     let mut result = Vec::new();
@@ -1197,15 +1190,15 @@ fn catalog<'a>(
     Ok(catalog)
 }
 
-fn first_start(
+pub(super) fn first_start(
     catalog: &Catalog,
     repo: Option<&str>,
     name: &str,
-    at: &Span,
+    at: Option<&Span>,
 ) -> Result<Option<u64>, Error> {
     let versions = catalog
         .get(&(repo.map(str::to_owned), name.to_owned()))
-        .ok_or_else(|| unknown_spec(catalog, repo, name, Some(at), None))?;
+        .ok_or_else(|| unknown_spec(catalog, repo, name, at, None))?;
     Ok(*versions
         .first_key_value()
         .expect("BUG: a family has a declaration")
@@ -1235,7 +1228,7 @@ pub(super) fn first_covered(
         catalog,
         root.repository,
         &root.name.to_ascii_lowercase(),
-        program,
+        Some(program),
     )?;
     Ok(root.instant.max(first.unwrap_or(0)))
 }

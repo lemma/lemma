@@ -335,7 +335,7 @@ theorem pass_loop_spec (keys : Slice Usize) (n : Usize) (order : alloc.vec.Vec U
     (hal : start.val = n.val ∨ start.val % (2 * w.val) = 0)
     (hp : merged.val.Perm (seg order.val 0 start.val))
     (hbl : Blocks keys.val (2 * w.val) merged.val) (hlen : merged.val.length = start.val) :
-    eval.machine.order_by_keys_loop1_loop0 keys n order w merged start ⦃ r =>
+    eval.machine.order_by_keys_loop1_loop0 keys order merged n w start ⦃ r =>
       r.val.Perm order.val ∧ Blocks keys.val (2 * w.val) r.val ⦄ := by
   have hnmax : n.val ≤ Usize.max := by scalar_tac
   unfold eval.machine.order_by_keys_loop1_loop0
@@ -434,16 +434,18 @@ theorem pass_loop_spec (keys : Slice Usize) (n : Usize) (order : alloc.vec.Vec U
 theorem sort_loop_spec (keys : Slice Usize) (order : alloc.vec.Vec Usize) (w : Usize)
     (hperm : (order.val.map (·.val)).Perm (List.range keys.val.length)) (hw : 0 < w.val)
     (hB : Blocks keys.val w.val order.val) :
-    eval.machine.order_by_keys_loop1 keys (Slice.len keys) order w ⦃ r =>
+    eval.machine.order_by_keys_loop1 keys order (alloc.vec.Vec.new Usize) (Slice.len keys) w ⦃ r =>
       (r.val.map (·.val)).Perm (List.range keys.val.length) ∧
         r.val.Pairwise (KeyLe keys.val) ⦄ := by
   have hlen : (Slice.len keys).val = keys.val.length := Slice.len_val keys
   unfold eval.machine.order_by_keys_loop1
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Usize × Usize => keys.val.length - q.2.val)
-    (inv := fun q => (q.1.val.map (·.val)).Perm (List.range keys.val.length) ∧ 0 < q.2.val ∧
-      Blocks keys.val q.2.val q.1.val)
-  · rintro ⟨o, w⟩ ⟨hperm, hw, hB⟩
+    (measure := fun q : alloc.vec.Vec Usize × alloc.vec.Vec Usize × Usize =>
+      keys.val.length - q.2.2.val)
+    (inv := fun q => q.2.1 = alloc.vec.Vec.new Usize ∧
+      (q.1.val.map (·.val)).Perm (List.range keys.val.length) ∧ 0 < q.2.2.val ∧
+      Blocks keys.val q.2.2.val q.1.val)
+  · rintro ⟨o, _, w⟩ ⟨rfl, hperm, hw, hB⟩
     dsimp only at hperm hw hB ⊢
     have hol : o.val.length = keys.val.length := by
       have := hperm.length_eq; simpa using this
@@ -459,6 +461,13 @@ theorem sort_loop_spec (keys : Slice Usize) (order : alloc.vec.Vec Usize) (w : U
         (by rw [hlen, hol]) hw hkeys hB (alloc.vec.Vec.new Usize) 0#usize (by simp) (by simp)
         (by simp [seg]) (blocks_of_sorted List.Pairwise.nil _) (by simp))
       rw [hmg, bind_ok]
+      obtain ⟨empty,reset,eq⟩ := spec_imp_exists
+        (alloc.vec.Vec.resize_spec core.clone.CloneUsize o 0#usize 0#usize (by rfl))
+      have clear : empty = alloc.vec.Vec.new Usize := by
+        apply alloc.vec.Vec.ext
+        apply List.eq_nil_of_length_eq_zero
+        simp [eq,List.resize_length]
+      simp only [core.mem.swap, uncurry, plan.scope.reset, reset, clear, bind_ok]
       obtain ⟨half, hhalf, hhv⟩ := UScalar.div_spec (Slice.len keys) (y := 2#usize) (by simp)
       rw [hhalf, bind_ok]
       have hperm' : (mg.val.map (·.val)).Perm (List.range keys.val.length) :=
@@ -475,23 +484,23 @@ theorem sort_loop_spec (keys : Slice Usize) (order : alloc.vec.Vec Usize) (w : U
         rw [hw1, bind_ok, spec_ok]
         dsimp only
         have hw1' : w1.val = 2 * w.val := by simp at hw1v; omega
-        refine ⟨⟨hperm', by omega, by rw [hw1']; exact hmb⟩, by omega⟩
+        refine ⟨⟨rfl, hperm', by omega, by rw [hw1']; exact hmb⟩, by omega⟩
       · have hgt : keys.val.length < 2 * w.val := by
           have : ¬ w.val ≤ half.val := hle
           omega
         simp only [hle, ↓reduceIte, spec_ok]
-        refine ⟨⟨hperm', by omega, ?_⟩, by omega⟩
+        refine ⟨⟨trivial, hperm', by omega, ?_⟩, by omega⟩
         exact blocks_of_sorted (sorted_of_blocks hmb (by rw [hmp.length_eq, hol]; omega)) _
     · have hge : keys.val.length ≤ w.val := by
         have : ¬ w.val < (Slice.len keys).val := hlt
         omega
       simp only [hlt, ↓reduceIte, spec_ok]
       exact ⟨hperm, sorted_of_blocks hB (by omega)⟩
-  · exact ⟨hperm, hw, hB⟩
+  · exact ⟨rfl, hperm, hw, hB⟩
 
 theorem range_loop_spec (n : Usize) (order : alloc.vec.Vec Usize) (i : Usize)
     (hi : i.val ≤ n.val) (ho : order.val.map (·.val) = List.range i.val) :
-    eval.machine.order_by_keys_loop0 n order i ⦃ r => r.val.map (·.val) = List.range n.val ⦄ := by
+    eval.machine.order_by_keys_loop0 order n i ⦃ r => r.val.map (·.val) = List.range n.val ⦄ := by
   have hnmax : n.val ≤ Usize.max := by scalar_tac
   unfold eval.machine.order_by_keys_loop0
   apply loop.spec_decr_nat
@@ -523,7 +532,7 @@ theorem range_loop_spec (n : Usize) (order : alloc.vec.Vec Usize) (i : Usize)
 
 /-- `order_by_keys` gives the positions of the keys, each once, ordered by their keys. -/
 theorem order_by_keys_spec (keys : Slice Usize) :
-    eval.machine.order_by_keys keys ⦃ r =>
+    eval.machine.order_by_keys keys (alloc.vec.Vec.new Usize) (alloc.vec.Vec.new Usize) ⦃ r =>
       (r.val.map (·.val)).Perm (List.range keys.val.length) ∧
         r.val.Pairwise (KeyLe keys.val) ⦄ := by
   have hlen : (Slice.len keys).val = keys.val.length := Slice.len_val keys

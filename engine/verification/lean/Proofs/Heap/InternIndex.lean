@@ -25,26 +25,32 @@ theorem limbs_le_of_size {a : math.naturals.Natural} (hw : Natural.Wf a)
   have hlt : 32 * (a.limbs.val.length - 1) < Nat.size (Natural.value a) := Nat.lt_size.mpr hle
   omega
 
+/-- The two magnitudes of a large rational fit in a single range. -/
+theorem large_limbs {p : math.rationals.Parts} (hv : Rational.Valid (.Large p)) :
+    p.numerator.limbs.val.length + p.denominator.limbs.val.length ≤ 2048 := by
+  obtain ⟨hwf, hfit⟩ := hv
+  obtain ⟨hwf, -⟩ := hwf
+  obtain ⟨hn, hd⟩ := hfit
+  have hval : Rational.value (.Large p) = Parts.value p := rfl
+  rw [hval, hwf.num] at hn
+  rw [hval, hwf.den] at hd
+  have hn' : Nat.size (Natural.value p.numerator) ≤ 32768 := by
+    split at hn <;> simpa using hn
+  have h1 := limbs_le_of_size hwf.numerator hn'
+  have h2 := limbs_le_of_size hwf.denominator hd
+  omega
+
 /-- The limbs of a valid number have at most 1024 limbs each. -/
 theorem numberFits_numDraft {r : math.rationals.Rational} (hv : Rational.Valid r) :
     NumberFits (numDraft r) := by
   cases r with
   | Small s => trivial
   | Large p =>
-    obtain ⟨hwf, hfit⟩ := hv
-    obtain ⟨hwf, -⟩ := hwf
-    obtain ⟨hn, hd⟩ := hfit
-    have hval : Rational.value (.Large p) = Parts.value p := rfl
-    rw [hval, hwf.num] at hn
-    rw [hval, hwf.den] at hd
-    have hn' : Nat.size (Natural.value p.numerator) ≤ 32768 := by
-      split at hn <;> simpa using hn
-    have h1 := limbs_le_of_size hwf.numerator hn'
-    have h2 := limbs_le_of_size hwf.denominator hd
+    have := large_limbs hv
     show (alloc.vec.Vec.deref p.numerator.limbs).val.length +
       (alloc.vec.Vec.deref p.denominator.limbs).val.length ≤ Usize.max
     rw [deref_val, deref_val]
-    have := chunk_le_max
+    have floor := chunk_le_max
     omega
 
 /-! ## The index of slots -/
@@ -83,7 +89,7 @@ and that has room. -/
 theorem intern_light_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : IndexAgrees heap)
     (hf : ChunksFew heap) (hroom : heap.cells.val.length + 2 ≤ Usize.max) (hfit : DraftFits d) :
     eval.heap.Heap.intern heap d ⦃ r => InternLight heap d r ⦄ := by
-  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new eval.heap.Heap.publish
   refine spec_bind (find_spec heap d hx) ?_
   intro o ho
   cases o with

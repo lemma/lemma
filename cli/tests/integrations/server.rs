@@ -174,14 +174,15 @@ rule overdue: 2025-01-01 in past
         })
     };
 
-    let j2025 = post("2025-06-01", "{}");
+    let j2025 = post("2025-06-01", r#"{"now":"2025-01-02"}"#);
     let j2026 = post("2026-06-01", r#"{"now":"2024-01-01"}"#);
     stop_child(&mut child);
 
     assert_eq!(
         j2025["results"]["overdue"]["missing_data"],
-        serde_json::json!(["now"])
+        serde_json::json!([])
     );
+    assert_eq!(j2025["results"]["overdue"]["boolean"], true);
     assert_eq!(j2026["results"]["overdue"]["boolean"], false);
     assert_eq!(
         j2025["results"]["total"]["number"].as_str(),

@@ -17,7 +17,7 @@ rule to_hours: duration as hour
 "#,
         ))
         .unwrap();
-    let answer = engine.evaluate("test", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = &answer["to_hours"];
     let root = result.explain().root().unwrap();
     assert!(matches!(root.value(), Some(Value::Amount(..))));

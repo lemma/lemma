@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 public import Proofs.QueryWorldTSParts
 
 /-! The rules of `given`, of a unit and of the
@@ -511,6 +512,15 @@ theorem stepOK_prim (H : Hyp w A) {M : Memo} {Φ : Frame} {e : Expr} {rs : List 
               exact hrig (orderedRange_rigid
                 (hrg lo _ _ (rangeOf_instDefs _) (by simp [Expr.parts]) hlo h1 (by simp))
                 (hrg hi _ _ (rangeOf_instDefs _) (by simp [Expr.parts]) hhi h2 (by simp)))
+  | isVeto read =>
+    refine ⟨fun d Γ a hP r hrm => ?_, ?_⟩
+    · obtain rfl := List.mem_singleton.mp hrm
+      exact readConcl_part H hP (hb hf) (hg hf) (by simp [Expr.parts])
+        (fun hfl => by simp [Place.Flows] at hfl)
+    · apply outOK_rigid
+      intro v hv
+      obtain ⟨b, rfl⟩ := Outcome.inspectVeto_result hv
+      exact .scalar (by simp [view])
   | @lower _ x os o hgs ho =>
     refine ⟨fun d Γ a hP r hrm => ?_, ?_⟩
     · simp only [List.mem_singleton] at hrm

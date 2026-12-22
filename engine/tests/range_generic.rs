@@ -108,7 +108,12 @@ fn p13_addition_uses_range_size() {
 rule value: (0...100) + 50"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["value"],
         150
     );
@@ -120,7 +125,12 @@ fn p14_subtraction_uses_range_size() {
 rule value: (0...100) - 50"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["value"],
         50
     );
@@ -133,7 +143,12 @@ rule base: 0...100
 rule adjusted: base + 50 - 10"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["adjusted"],
         140
     );
@@ -145,7 +160,12 @@ fn p16_negative_addition_uses_range_size() {
 rule value: (0...100) + -20"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["value"],
         80
     );
@@ -170,6 +190,7 @@ rule check: value in bounds"#;
         .evaluate(
             "test",
             "2026-03-07T12:00:00Z",
+            "2026-03-07T12:00:00Z",
             lemma_engine::data! {"low":0,"high":100,"value":50},
         )
         .expect("evaluate");
@@ -189,7 +210,12 @@ rule bounds: low...high
 rule adjusted: bounds + adjustment"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["adjusted"],
         125
     );
@@ -203,6 +229,7 @@ rule check: 50 in bounds"#;
     let answer = document::load_ok(code)
         .evaluate(
             "test",
+            "2026-03-07T12:00:00Z",
             "2026-03-07T12:00:00Z",
             lemma_engine::data! {"bounds":0..100},
         )
@@ -221,6 +248,7 @@ rule check: 50 in bounds"#;
     let answer = document::load_ok(code)
         .evaluate(
             "test",
+            "2026-03-07T12:00:00Z",
             "2026-03-07T12:00:00Z",
             lemma_engine::data! {"bounds":0..100},
         )
@@ -362,7 +390,7 @@ fn q15_user_declared() {
 data weight: measure -> unit gram: 1 -> unit kilogram: 1000
 data acceptable: weight range -> suggest 30 kilogram...35 kilogram
 rule check: 32 kilogram in acceptable"#;
-    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z",lemma_engine::data!{"acceptable": InputValue::Amount(30.into(),"kilogram".into())..InputValue::Amount(35.into(),"kilogram".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z","2026-03-07T12:00:00Z", lemma_engine::data!{"acceptable": InputValue::Amount(30.into(),"kilogram".into())..InputValue::Amount(35.into(),"kilogram".into())}).expect("evaluate");
     assert!(matches!(
         answer["check"].value(),
         Some(lemma_engine::Value::Boolean(true))
@@ -391,7 +419,7 @@ data money: measure -> unit eur: 1.00
 data estimated: money range -> suggest 30 eur...50 eur
 rule inside: 40 eur in estimated
 rule span: (30 eur...50 eur) >= 20 eur"#;
-    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z",lemma_engine::data!{"estimated": InputValue::Amount(30.into(),"eur".into())..InputValue::Amount(50.into(),"eur".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z","2026-03-07T12:00:00Z", lemma_engine::data!{"estimated": InputValue::Amount(30.into(),"eur".into())..InputValue::Amount(50.into(),"eur".into())}).expect("evaluate");
     assert!(matches!(
         answer["inside"].value(),
         Some(lemma_engine::Value::Boolean(true))
@@ -598,10 +626,14 @@ fn named_range_does_not_inherit_element_scalar_suggestion_or_value() {
     for element_value in ["suggest", "with"] {
         let code = named_range_over_element(element_value);
         let engine = document::load_ok(&code);
-        let plan = engine
-            .plan("pricing", "2026-03-07T12:00:00Z")
-            .expect("pricing plan");
-        let unbound = plan.evaluate(lemma_engine::data! {}).expect("evaluate");
+        let plan = engine.plan("pricing").expect("pricing plan");
+        let unbound = plan
+            .evaluate(
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {},
+            )
+            .expect("evaluate");
         let hit = &unbound["hit"];
         assert!(
             hit.value().is_none(),
@@ -616,7 +648,7 @@ fn named_range_does_not_inherit_element_scalar_suggestion_or_value() {
             "{element_value}"
         );
         assert!(hit.needed().contains("band"));
-        let supplied = plan.evaluate(lemma_engine::data!{"band":InputValue::Amount(1.into(), "eur".into())..InputValue::Amount(3.into(), "eur".into())}).expect("evaluate supplied band");
+        let supplied = plan.evaluate("2026-03-07T12:00:00Z", "2026-03-07T12:00:00Z", lemma_engine::data!{"band":InputValue::Amount(1.into(), "eur".into())..InputValue::Amount(3.into(), "eur".into())}).expect("evaluate supplied band");
         assert!(
             matches!(
                 supplied["hit"].value(),

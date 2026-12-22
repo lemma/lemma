@@ -44,7 +44,7 @@ rule reject: accept
         )
         .expect("accept/reject as identifiers must load");
     let response = engine
-        .evaluate("test", "2026", lemma_engine::data! {"accept":1})
+        .evaluate("test", "2026", "2026", lemma_engine::data! {"accept":1})
         .expect("evaluate");
     assert!(response["reject"].violations().is_empty());
     assert_eq!(response["reject"], 1);

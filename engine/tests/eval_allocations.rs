@@ -11,12 +11,16 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 const SHIPPING: &str = include_str!("../benches/specs/shipping.lemma");
 
 const SHIPPING_EVAL_BUDGET: usize = 46;
-const SHIPPING_EVAL_ALLOCATIONS: usize = 43;
+const SHIPPING_EVAL_ALLOCATIONS: usize = 42;
 const _: () = assert!(SHIPPING_EVAL_ALLOCATIONS <= SHIPPING_EVAL_BUDGET);
 
-fn evaluate_once(plan: &Plan) {
+fn evaluate_once(plan: &Plan, instant: chrono::DateTime<chrono::Utc>) {
     let answer = plan
-        .evaluate(data! {"weight":3,"destination":"domestic","is_member":false})
+        .evaluate(
+            instant,
+            instant,
+            data! {"weight":3,"destination":"domestic","is_member":false},
+        )
         .unwrap();
     std::hint::black_box(answer["total"].value().expect("shipping total"));
 }
@@ -25,14 +29,15 @@ fn evaluate_once(plan: &Plan) {
 fn shipping_evaluate_allocation_count() {
     let mut engine = Engine::new();
     engine.load(("shipping.lemma", SHIPPING)).unwrap();
-    let plan = engine.plan("bench_shipping", "2026-01-01").unwrap();
+    let plan = engine.plan("bench_shipping").unwrap();
+    let instant = chrono::DateTime::try_from(lemma_engine::Effective::Literal("2026")).unwrap();
     for _ in 0..100 {
-        evaluate_once(&plan);
+        evaluate_once(&plan, instant);
     }
 
     for iteration in 1..=200 {
         let region = Region::new(GLOBAL);
-        evaluate_once(&plan);
+        evaluate_once(&plan, instant);
         assert_eq!(
             region.change().allocations,
             SHIPPING_EVAL_ALLOCATIONS,

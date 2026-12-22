@@ -133,6 +133,7 @@ end
 theorem Step.congr {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (h : Step c M π rs o) (hc : M.EqOn M' rs) : Step c M' π rs o := by
   cases h with
+  | isVeto h => exact .isVeto (hc.get (by simp) h)
   | boolean => exact Step.boolean
   | number => exact Step.number
   | text => exact Step.text

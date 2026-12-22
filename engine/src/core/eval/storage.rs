@@ -149,6 +149,28 @@ pub(crate) struct Reservations {
 }
 
 #[cfg(test)]
+impl Reservations {
+    /// Start with a prior request, then refuse each new reservation in turn.
+    pub(crate) fn check_prefixes<T>(run: impl Fn(&mut Self) -> Result<T, Stop>) -> T {
+        let mut granted = Reservations {
+            sizes: vec![13],
+            grants: usize::MAX,
+        };
+        let result = run(&mut granted).unwrap();
+        assert_eq!(granted.sizes[0], 13);
+        for grants in 1..granted.sizes.len() {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants,
+            };
+            assert!(matches!(run(&mut host), Err(Stop::Refused)));
+            assert_eq!(host.sizes, granted.sizes[..=grants]);
+        }
+        result
+    }
+}
+
+#[cfg(test)]
 impl Storage for Reservations {
     fn layout<T, const STACK: bool>(&self, values: &mut Vec<T>) -> (usize, usize) {
         (values.capacity(), size_of::<T>())

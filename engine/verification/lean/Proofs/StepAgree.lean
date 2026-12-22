@@ -167,6 +167,7 @@ theorem Step.ofAgree {c : Ctx} {r : Key → Option ReqVal} {M : Memo} {π : Plac
   | sizeOf hΦ hD he h ho => exact Step.sizeOf hΦ hD he h ho
   | prim h ho => exact Step.prim h ho
   | range h ho => exact Step.range h ho
+  | isVeto h => exact Step.isVeto h
   | lower h ho => exact Step.lower h ho
   | upper h ho => exact Step.upper h ho
   | member h ho => exact Step.member h ho

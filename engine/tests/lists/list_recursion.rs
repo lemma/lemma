@@ -1356,7 +1356,12 @@ rule last_name:
 "#,
     );
     let response = engine
-        .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(response["n"], 2);
     assert!(
@@ -1385,7 +1390,12 @@ rule out: o.total
     );
     assert_eq!(
         engine
-            .evaluate("wrapper", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "wrapper",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"],
         1
     );
@@ -1440,6 +1450,7 @@ rule unit_cost:
     let response = engine
         .evaluate(
             "part",
+            &crate::temporal::date(2025, 6, 1),
             &crate::temporal::date(2025, 6, 1),
             data([
                 ("own_cost", InputValue::Amount(1.into(), "eur".into())),
@@ -1543,6 +1554,7 @@ fn explanation_on_recursive_rule_uses_row_number_labels() {
         .evaluate(
             "part",
             "2026",
+            "2026",
             data! {
                 "quantity":1, "own_cost":Amount(1.into(), "eur".into()),
                 "components":[{"quantity":1, "own_cost":Amount(2.into(), "eur".into()),
@@ -1570,9 +1582,10 @@ fn explanation_on_recursive_rule_uses_row_number_labels() {
 #[test]
 fn show_on_self_list_spec_lists_components_once() {
     let engine = load_ok(part_spec());
-    let plan = engine.plan("part", "2026").unwrap();
+    let plan = engine.plan("part").unwrap();
     let keys = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -1613,8 +1626,8 @@ rule doubled: unit_cost * 2
     assert_eq!(value(&response, "unit_cost"), "6 eur");
     assert_eq!(value(&response, "doubled"), "12 eur");
 
-    let plan = engine.plan("part", "2026").unwrap();
-    assert_eq!(plan.measure_name("unit_cost"), Some("money"));
+    let plan = engine.plan("part").unwrap();
+    assert_eq!(plan.measure_name("2026", "unit_cost"), Some("money"));
 }
 
 #[test]

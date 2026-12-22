@@ -2,7 +2,7 @@
 
 use lemma_engine::core::math::{
     naturals::small,
-    rationals::{self, Parts},
+    rationals::{self, Rational},
 };
 use lemma_engine::core::{
     program::{Member, Node},
@@ -33,11 +33,11 @@ rule total:
 fn pricing() -> (Engine, Plan) {
     let mut engine = Engine::new();
     engine.load(("pricing.lemma", PRICING)).unwrap();
-    let plan = engine.plan("pricing", "2026-01-01").unwrap();
+    let plan = engine.plan("pricing").unwrap();
     (engine, plan)
 }
 
-fn exact(actual: &Parts, numerator: u32, denominator: u32) {
+fn exact(actual: &Rational, numerator: u32, denominator: u32) {
     let expected = rationals::parts(&rationals::ratio(
         false,
         small(numerator),
@@ -51,7 +51,7 @@ fn exact(actual: &Parts, numerator: u32, denominator: u32) {
 fn check_price(plan: &Plan, quantity: InputValue, percent: u32, cents: u32) {
     let mut data = Data::new();
     data.insert("quantity", quantity);
-    let answer = plan.evaluate(data).unwrap();
+    let answer = plan.evaluate("2026-01-01", "2026-01-01", data).unwrap();
     let Some(Value::Ratio(discount)) = answer["discount"].value() else {
         panic!("expected a discount ratio")
     };
@@ -76,14 +76,19 @@ fn pricing_thresholds_and_missing_quantity() {
     ] {
         check_price(&plan, quantity, percent, cents);
     }
-    let missing = plan.evaluate(Data::new()).unwrap();
+    let missing = plan
+        .evaluate("2026-01-01", "2026-01-01", Data::new())
+        .unwrap();
     let violations = missing["total"].violations();
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].path, "quantity");
     assert_eq!(violations[0].requirement, Requirement::Present);
-    assert_eq!(plan.depends_on("total").unwrap(), ["discount", "price"]);
     assert_eq!(
-        plan.needed_by("quantity").unwrap(),
+        plan.depends_on("2026-01-01", "total").unwrap(),
+        ["discount", "price"]
+    );
+    assert_eq!(
+        plan.needed_by("2026-01-01", "quantity").unwrap(),
         ["discount", "price", "total"]
     );
 }
@@ -91,14 +96,14 @@ fn pricing_thresholds_and_missing_quantity() {
 #[test]
 fn selection_survives_catalog_replacement() {
     let (mut engine, plan) = pricing();
-    let original = plan.analysis();
+    let original = plan.analysis("2026-01-01").unwrap();
     engine
         .replace("pricing.lemma", &PRICING.replace("* 20", "* 30"))
         .unwrap();
     check_price(&plan, 10.into(), 10, 18000);
-    let replacement = engine.plan("pricing", "2026-01-01").unwrap();
+    let replacement = engine.plan("pricing").unwrap();
     price_multiplier(original, 20);
-    price_multiplier(replacement.analysis(), 30);
+    price_multiplier(replacement.analysis("2026-01-01").unwrap(), 30);
     check_price(&replacement, 10.into(), 10, 27000);
 }
 
@@ -114,7 +119,7 @@ fn literal(a: Analysis<'_>, id: usize, n: u32, d: u32) {
     let Node::Number(value) = &a.program().exprs.nodes[id] else {
         panic!("expected a number")
     };
-    exact(&rationals::parts(value), n, d);
+    exact(value, n, d);
 }
 
 fn ratio(a: Analysis<'_>, id: usize, percent: u32) {
@@ -142,10 +147,16 @@ fn price_multiplier(a: Analysis<'_>, multiplier: u32) -> &Member {
 #[test]
 fn pricing_structure() {
     let (_, plan) = pricing();
-    let a = plan.analysis();
+    let a = plan.analysis("2026-01-01").unwrap();
     let p = a.program();
-    assert!(std::ptr::eq(p, plan.analysis().program()));
-    assert!(std::ptr::eq(a.sources(), plan.analysis().sources()));
+    assert!(std::ptr::eq(
+        p,
+        plan.analysis("2026-01-01").unwrap().program()
+    ));
+    assert!(std::ptr::eq(
+        a.sources(),
+        plan.analysis("2026-01-01").unwrap().sources()
+    ));
     let nodes = &p.exprs.nodes;
     let total = a.root_member("ToTal").unwrap();
     let source = &a.sources().definitions[p.root].members[&total.label];
@@ -185,11 +196,11 @@ fn pricing_structure() {
     let writable: Vec<_> = a.sources().definitions[p.root]
         .members
         .values()
-        .filter(|m| plan.input_kind(&m.name).is_ok())
+        .filter(|m| plan.input_kind("2026-01-01", &m.name).is_ok())
         .map(|m| m.name.as_str())
         .collect();
     assert_eq!(writable, ["quantity"]);
-    let bounds = plan.bounds("quantity").unwrap();
+    let bounds = plan.bounds("2026-01-01", "quantity").unwrap();
     assert_eq!(bounds.len(), 2);
     for (bound, (command, number)) in bounds.iter().zip([
         (TypeConstraintCommand::Minimum, 1),
@@ -235,7 +246,9 @@ rule result: primary.net + secondary.net + pinned.net
 fn select(source: &str, name: &str, date: &str) -> Plan {
     let mut engine = Engine::new();
     engine.load(source).unwrap();
-    engine.plan(name, date).unwrap()
+    let plan = engine.plan(name).unwrap();
+    plan.show(date).unwrap();
+    plan
 }
 
 fn violation(outcome: &lemma_engine::Outcome, path: &str, requirement: Requirement) {
@@ -250,7 +263,7 @@ fn violation(outcome: &lemma_engine::Outcome, path: &str, requirement: Requireme
 fn applications_keep_separate_bindings_and_selected_definitions() {
     use lemma_engine::core::program::Argument;
     let plan = select(ALIASES, "quote", "2026");
-    let a = plan.analysis();
+    let a = plan.analysis("2026-01-01").unwrap();
     let nodes = &a.program().exprs.nodes;
     let application = |name| {
         let member = a.root_member(name).unwrap();
@@ -280,7 +293,7 @@ fn applications_keep_separate_bindings_and_selected_definitions() {
             );
         }
         assert!(std::ptr::eq(
-            plan.identity_at(name).unwrap(),
+            plan.identity_at("2026-01-01", name).unwrap(),
             &source.identity
         ));
         assert_eq!(source.identity.name, "rate");
@@ -298,7 +311,9 @@ fn applications_keep_separate_bindings_and_selected_definitions() {
     assert_eq!(latest, same);
     assert!(old < latest);
     assert_eq!(
-        plan.identity_at("PRIMARY").unwrap().effective_from,
+        plan.identity_at("2026-01-01", "PRIMARY")
+            .unwrap()
+            .effective_from,
         Some(latest)
     );
     let &[Argument { label, expr }] = first else {
@@ -309,7 +324,7 @@ fn applications_keep_separate_bindings_and_selected_definitions() {
     assert!(std::ptr::eq(reference(a, expr), principal));
     assert!(matches!(nodes[principal.expr], Node::Given(_, None)));
     assert_eq!(
-        plan.suggestion("principal"),
+        plan.suggestion("2026-01-01", "principal"),
         Some(&ParsedValue::Number(7.into()))
     );
     assert!(second.is_empty() && third.is_empty());
@@ -322,32 +337,49 @@ fn applications_keep_separate_bindings_and_selected_definitions() {
     }
     for path in ["principal", "SeCoNdArY.Amount", "pinned.amount"] {
         assert!(matches!(
-            plan.input_kind(path),
+            plan.input_kind("2026-01-01", path),
             Ok(lemma_engine::InputKind::Scalar(
                 lemma_engine::parsing::PrimitiveKind::Number
             ))
         ));
-        assert_eq!(plan.static_options(path), Some([].as_slice()));
+        assert_eq!(plan.static_options("2026-01-01", path), Some([].as_slice()));
     }
     for path in ["primary.amount", "missing.amount", "secondary.net"] {
-        assert!(plan.input_kind(path).is_err());
-        assert_eq!(plan.static_options(path), None);
+        assert!(plan.input_kind("2026-01-01", path).is_err());
+        assert_eq!(plan.static_options("2026-01-01", path), None);
     }
-    let missing = plan.evaluate(Data::new()).unwrap();
+    let missing = plan
+        .evaluate("2026-01-01", "2026-01-01", Data::new())
+        .unwrap();
     violation(&missing["result"], "principal", Requirement::Present);
-    let supplied = plan.evaluate(lemma_engine::data! {"principal":5}).unwrap();
+    let supplied = plan
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {"principal":5},
+        )
+        .unwrap();
     assert_eq!(supplied["result"], 33);
     let override_amount = plan
-        .evaluate(lemma_engine::data! {"principal":5,"secondary.amount":2})
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {"principal":5,"secondary.amount":2},
+        )
         .unwrap();
     assert_eq!(override_amount["result"], 27);
     let prior = select(ALIASES, "quote", "2025-11");
     assert_eq!(
-        prior.identity_at("secondary").unwrap().effective_from,
+        prior
+            .identity_at("2025-11", "secondary")
+            .unwrap()
+            .effective_from,
         Some(old)
     );
     assert_eq!(
-        prior.evaluate(lemma_engine::data! {"principal":5}).unwrap()["result"],
+        prior
+            .evaluate("2025-11", "2025-11", lemma_engine::data! {"principal":5})
+            .unwrap()["result"],
         22
     );
 }
@@ -366,18 +398,25 @@ rule result: choice"#,
         "rates",
         "2026",
     );
-    assert_eq!(plan.static_options("free"), Some([].as_slice()));
     assert_eq!(
-        plan.static_options("offer").unwrap(),
+        plan.static_options("2026-01-01", "free"),
+        Some([].as_slice())
+    );
+    assert_eq!(
+        plan.static_options("2026-01-01", "offer").unwrap(),
         &[
             ParsedValue::Number(Decimal::new(125, 2).into()),
             ParsedValue::Number(Decimal::new(25, 1).into()),
         ]
     );
-    assert_eq!(plan.static_options("choice"), None);
-    assert_eq!(plan.static_options("available"), None);
+    assert_eq!(plan.static_options("2026-01-01", "choice"), None);
+    assert_eq!(plan.static_options("2026-01-01", "available"), None);
     let a = plan
-        .evaluate(lemma_engine::data! {"available":[3,7]})
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {"available":[3,7]},
+        )
         .unwrap();
     assert_eq!(
         a["result"].options("choice").unwrap(),
@@ -403,12 +442,16 @@ rule amount: sample"#,
         "annual_return",
         "2026",
     );
-    assert!(plan.identity_at("shop").is_none());
-    assert!(plan.bounds("sample").is_none());
-    assert!(plan.static_options("shop.units").is_none());
+    assert!(plan.identity_at("2026-01-01", "shop").is_none());
+    assert!(plan.bounds("2026-01-01", "sample").is_none());
+    assert!(plan.static_options("2026-01-01", "shop.units").is_none());
     let run = |date: &str| {
-        plan.evaluate(lemma_engine::data! {"filed":InputValue::Date(date.to_owned()),"sample":5})
-            .unwrap()
+        plan.evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {"filed":InputValue::Date(date.to_owned()),"sample":5},
+        )
+        .unwrap()
     };
     assert_eq!(run("2024")["amount"], 5);
     violation(&run("2025")["amount"], "sample", Requirement::Minimum);
@@ -426,29 +469,41 @@ rule total: payments -> sum amount"#,
         "invoice",
         "2026",
     );
-    let a = plan.analysis();
+    let a = plan.analysis("2026-01-01").unwrap();
     let total = a.root_member("total").unwrap();
     let Node::Sum(..) = a.program().exprs.nodes[total.expr] else {
         panic!("expected row aggregation")
     };
     assert_eq!(
-        plan.input_kind("payments").unwrap(),
+        plan.input_kind("2026-01-01", "payments").unwrap(),
         lemma_engine::InputKind::Rows
     );
-    assert!(plan.static_options("payments").is_none());
-    assert!(plan.static_options("payments.1.amount").is_none());
+    assert!(plan.static_options("2026-01-01", "payments").is_none());
+    assert!(plan
+        .static_options("2026-01-01", "payments.1.amount")
+        .is_none());
     for (count, value) in [(1, 2), (3, 6), (0, 0)] {
         let rows: Vec<_> = (0..count)
             .map(|_| lemma_engine::data! {"amount":2})
             .collect();
         let answer = plan
-            .evaluate(lemma_engine::data! {"payments":rows})
+            .evaluate(
+                "2026-01-01",
+                "2026-01-01",
+                lemma_engine::data! {"payments":rows},
+            )
             .unwrap();
         assert_eq!(answer["total"], value);
-        assert!(std::ptr::eq(a.program(), plan.analysis().program()));
+        assert!(std::ptr::eq(
+            a.program(),
+            plan.analysis("2026-01-01").unwrap().program()
+        ));
         assert!(std::ptr::eq(
             total,
-            plan.analysis().root_member("total").unwrap()
+            plan.analysis("2026-01-01")
+                .unwrap()
+                .root_member("total")
+                .unwrap()
         ));
     }
 }
@@ -466,7 +521,7 @@ data currency: measure
   -> minimum 0.01 eur
 data price: currency
   -> maximum 10 eur
-data rate: number -> decimals 2
+data rate: number -> precision 0.01
 data charge: rate
 rule due: price
 rule third: portion
@@ -475,8 +530,8 @@ rule payable: charge"#,
         "settlement",
         "2026",
     );
-    assert_eq!(plan.units("price").unwrap(), ["eur", "cent"]);
-    let bounds = plan.bounds("price").unwrap();
+    assert_eq!(plan.units("2026-01-01", "price").unwrap(), ["eur", "cent"]);
+    let bounds = plan.bounds("2026-01-01", "price").unwrap();
     assert_eq!(bounds.len(), 2);
     for (command, magnitude, converted) in [
         (TypeConstraintCommand::Minimum, Decimal::new(1, 2), "1"),
@@ -491,23 +546,30 @@ rule payable: charge"#,
             ParsedValue::NumberWithUnit(magnitude.into(), "eur".to_owned())
         );
         assert_eq!(
-            plan.constraint_magnitude("price", &bound.value, Some("cent"))
+            plan.constraint_magnitude("2026-01-01", "price", &bound.value, Some("cent"))
                 .as_deref(),
             Some(converted)
         );
     }
-    let decimals = plan.bounds("charge").unwrap();
-    assert_eq!(decimals.len(), 1);
-    assert_eq!(decimals[0].command, TypeConstraintCommand::Decimals);
-    assert_eq!(decimals[0].value, ParsedValue::Number(2.into()));
+    let precision = plan.bounds("2026-01-01", "charge").unwrap();
+    assert_eq!(precision.len(), 1);
+    assert_eq!(precision[0].command, TypeConstraintCommand::Precision);
+    assert_eq!(
+        precision[0].value,
+        ParsedValue::Number(Decimal::new(1, 2).into())
+    );
     let answer = plan
-        .evaluate(lemma_engine::data! {
-            "account":42,
-            "portion":InputValue::Fraction(1,3),
-            "share":InputValue::Percent(Decimal::new(125,1).into()),
-            "price":InputValue::Amount(125.into(),"cent".into()),
-            "charge":Decimal::new(123,2)
-        })
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {
+                "account":42,
+                "portion":InputValue::Fraction(1,3),
+                "share":InputValue::Percent(Decimal::new(125,1).into()),
+                "price":InputValue::Amount(125.into(),"cent".into()),
+                "charge":Decimal::new(123,2)
+            },
+        )
         .unwrap();
     for (name, n, d) in [("account", 42, 1), ("third", 1, 3), ("payable", 123, 100)] {
         let Some(Value::Number(number)) = answer[name].value() else {
@@ -528,12 +590,19 @@ rule payable: charge"#,
     exact(&answer["due"].amount_in("eur").unwrap(), 5, 4);
     exact(&answer["due"].amount_in("cent").unwrap(), 125, 1);
     let invalid = plan
-        .evaluate(lemma_engine::data! {
-            "charge":Decimal::new(1234,3),
-            "price":InputValue::Amount(1001.into(),"cent".into())
-        })
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {
+                "charge":Decimal::new(1234,3),
+                "price":InputValue::Amount(1001.into(),"cent".into())
+            },
+        )
         .unwrap();
-    violation(&invalid["payable"], "charge", Requirement::Decimals);
+    let Some(Value::Number(rounded)) = invalid["payable"].value() else {
+        panic!("expected a rounded number for payable")
+    };
+    exact(&rounded, 123, 100);
     violation(&invalid["due"], "price", Requirement::Maximum);
 }
 
@@ -541,10 +610,12 @@ rule payable: charge"#,
 fn request_errors_and_ordered_violations_remain_distinct() {
     let plan = select("spec split\ndata first_amount: number\ndata second_amount: number\nrule total: first_amount + second_amount","split","2026");
     assert!(
-        matches!(plan.evaluate(lemma_engine::data!{"first_amount":InputValue::Fraction(1,0)}),
+        matches!(plan.evaluate("2026","2026",lemma_engine::data!{"first_amount":InputValue::Fraction(1,0)}),
         Err(lemma_engine::Error::InvalidValue {path,..}) if path == "first_amount")
     );
-    let answer = plan.evaluate(Data::new()).unwrap();
+    let answer = plan
+        .evaluate("2026-01-01", "2026-01-01", Data::new())
+        .unwrap();
     assert!(answer["total"].value().is_none());
     let causes = answer["total"].violations();
     assert_eq!(
@@ -573,11 +644,15 @@ rule reduction:
         "2026",
     );
     let answer = plan
-        .evaluate(lemma_engine::data! {"eligible":false})
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            lemma_engine::data! {"eligible":false},
+        )
         .unwrap();
     assert_eq!(answer["reduction"], 0);
     assert!(answer["reduction"].needed().is_empty());
-    let a = plan.analysis();
+    let a = plan.analysis("2026-01-01").unwrap();
     let nodes = &a.program().exprs.nodes;
     let Node::Choose(default, arms, _) = &nodes[a.root_member("reduction").unwrap().expr] else {
         panic!("expected choice")

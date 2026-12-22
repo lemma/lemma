@@ -121,6 +121,14 @@ theorem same_node_Range (a : Usize) (b : Usize) (c : ir.program.Node) (hc : Node
     | (simp [spec_ok]; done)
     | (refine spec_mono (Lemma.Link.HeapSpec.and_step (lift_eq_usize _ _) fun _ => lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
 
+theorem same_node_IsVeto (x : Usize) (c : ir.program.Node) (hc : NodeValid c) :
+    ir.program.same_node (ir.program.Node.IsVeto x) c ⦃ r => r = true ↔ (ir.program.Node.IsVeto x) = c ⦄ := by
+  unfold ir.program.same_node
+  cases c <;> dsimp only
+  all_goals first
+    | (simp [spec_ok]; done)
+    | (refine spec_mono (lift_eq_usize _ _) ?_; intro r hr; rw [hr]; simp)
+
 theorem same_node_Lower (x : Usize) (c : ir.program.Node) (hc : NodeValid c) :
     ir.program.same_node (ir.program.Node.Lower x) c ⦃ r => r = true ↔ (ir.program.Node.Lower x) = c ⦄ := by
   unfold ir.program.same_node
@@ -333,6 +341,7 @@ theorem same_node_spec (a b : ir.program.Node) (ha : NodeValid a) (hb : NodeVali
   | Prim _ _ => exact same_node_Prim _ _ b hb
   | Range _ _ => exact same_node_Range _ _ b hb
   | Lower _ => exact same_node_Lower _ b hb
+  | IsVeto _ => exact same_node_IsVeto _ b hb
   | Upper _ => exact same_node_Upper _ b hb
   | Member _ _ => exact same_node_Member _ _ b hb
   | And _ => exact same_node_And _ b hb

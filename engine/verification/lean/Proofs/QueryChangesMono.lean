@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 
 public import Proofs.QueryAbsStep
 public import Proofs.QueryFix
@@ -315,6 +316,12 @@ theorem step_lose {c : Ctx} (hreq : ∀ k, c.req k = none) {M M' : Memo} {π : P
   have self : ∀ ρ ∈ rs, ρ ∈ rs := fun _ h => h
   have hd : ∀ {ρ : Place} {ps : List Place}, ρ ∈ ρ :: ps := List.mem_cons_self
   cases h with
+  | isVeto read =>
+    obtain ⟨x, found, rel⟩ := hL _ hd _ read
+    apply same (.isVeto found) self
+    rcases rel.kept with eq | lost
+    · exact .inl (congrArg Outcome.inspectVeto eq)
+    · exact .inr (x.inspectVeto_hasPresent.mpr lost)
   | boolean => exact same .boolean self (Or.inl rfl)
   | number => exact same .number self (Or.inl rfl)
   | text => exact same .text self (Or.inl rfl)

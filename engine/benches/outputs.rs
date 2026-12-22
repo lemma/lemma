@@ -17,9 +17,7 @@ fn outputs(fixture: &inputs::Fixture) -> serde_json::Value {
     engine
         .load((fixture.lemma_path, source.as_str()))
         .expect("load benchmark");
-    let plan = engine
-        .plan(fixture.spec_name, "2026")
-        .expect("plan benchmark");
+    let plan = engine.plan(fixture.spec_name).expect("plan benchmark");
     let mut data = Data::new();
     for &(key, raw) in fixture.inputs {
         match key {
@@ -31,9 +29,11 @@ fn outputs(fixture: &inputs::Fixture) -> serde_json::Value {
             _ => data.insert(key, raw.parse::<Decimal>().expect("benchmark decimal")),
         }
     }
-    let answer = plan.evaluate(data).expect("evaluate benchmark");
+    let answer = plan
+        .evaluate("2026", "2026", data)
+        .expect("evaluate benchmark");
     let mut outputs = serde_json::Map::new();
-    for rule in &plan.show().declaration.rules {
+    for rule in &plan.show("2026").unwrap().declaration.rules {
         let result = &answer[rule.name.as_str()];
         std::hint::black_box(result.explain());
         let (kind, value) = match result.value().expect("benchmark rule must return a value") {

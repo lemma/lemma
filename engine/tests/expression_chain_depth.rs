@@ -38,7 +38,7 @@ fn terms(operator: &str, first: &str, rest: &str, count: usize) -> String {
 
 fn rule_value(engine: &Engine) -> Outcome {
     engine
-        .evaluate("chain", "2026", data! {})
+        .evaluate("chain", "2026", "2026", data! {})
         .expect("evaluate")
         .get("r")
         .expect("rule r")
@@ -161,9 +161,8 @@ fn mixed_unit_chain_matches_parenthesized_left_fold() {
 fn chain_type_error_location_spans_from_chain_start_to_failing_operand() {
     let code = "spec chain\nrule r: 1 + 1 + 1 + true\n";
     let mut engine = Engine::new();
-    let Err(Error::Source { at: source, .. }) = engine
-        .load(code)
-        .and_then(|()| engine.plan("chain", "2026"))
+    let Err(Error::Source { at: source, .. }) =
+        engine.load(code).and_then(|()| engine.plan("chain"))
     else {
         panic!("expected a type error with a source location")
     };

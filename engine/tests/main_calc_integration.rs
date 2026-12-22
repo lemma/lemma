@@ -161,6 +161,7 @@ fn main_calc_cross_repo_operator_chain() {
         .evaluate(
             ("commerce", "invoice"),
             chrono::Utc::now().trunc_subsecs(6),
+            chrono::Utc::now().trunc_subsecs(6),
             lemma_engine::data! {},
         )
         .unwrap();

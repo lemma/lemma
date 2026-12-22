@@ -22,22 +22,30 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
     (hj : j.val ≤ es.val.length) (hg : Grew nodes heap0 heap j.val)
     (hth : List.Forall₂ (ThunkRep nodes heap) (ids thunks)
       ((xs.take j.val).map fun e => Ir.Thunk.pending e Φ)) :
-    eval.steps.step_list_loop heap place es thunks j ⦃ r =>
-      Grew nodes heap0 r.1 es.val.length ∧
-      List.Forall₂ (ThunkRep nodes r.1) (ids r.2) (xs.map fun e => Ir.Thunk.pending e Φ) ⦄ := by
-  unfold eval.steps.step_list_loop
+    eval.steps.list_thunks_loop plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer
+      heap place.frame es thunks () j ⦃ r => ∃ out ts, r = (.Ok ts, out, ()) ∧
+      Grew nodes heap0 out es.val.length ∧
+      List.Forall₂ (ThunkRep nodes out) (ids ts) (xs.map fun e => Ir.Thunk.pending e Φ) ⦄ := by
+  unfold eval.steps.list_thunks_loop
   have hlenT : xs.length = es.val.length := by simpa using hes.length_eq.symm
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × Usize) =>
-      es.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ es.val.length ∧ Grew nodes heap0 q.1 q.2.2.val ∧
+    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × plan.occurrences.Direct × Usize) =>
+      es.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ es.val.length ∧ Grew nodes heap0 q.1 q.2.2.2.val ∧
       List.Forall₂ (ThunkRep nodes q.1) (ids q.2.1)
-        ((xs.take q.2.2.val).map fun e => Ir.Thunk.pending e Φ))
-  · rintro ⟨hp, c, k⟩ ⟨hk, hgp, hc⟩
+        ((xs.take q.2.2.2.val).map fun e => Ir.Thunk.pending e Φ))
+  · rintro ⟨hp, c, host, k⟩ ⟨hk, hgp, hc⟩
     simp only at hk hgp hc ⊢
-    unfold eval.steps.step_list_loop.body
+    unfold eval.steps.list_thunks_loop.body
     dsimp only
     split_ifs with hlt
+    · simp only [spec_ok]
+      have : k.val = es.val.length := by
+        have := Slice.len_val es
+        scalar_tac
+      refine ⟨hp,c,rfl,by rw [← this]; exact hgp, ?_⟩
+      rw [this, ← hlenT, List.take_length] at hc
+      exact hc
     · have hlt' : k.val < es.val.length := by
         have := Slice.len_val es
         scalar_tac
@@ -50,7 +58,10 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
       have hΦ' := Lemma.Link.HeapSpec.heapExtends_frame hgp.1 hΦ
       have hbe : ExprRep nodes (es.val[k.val]).val xs[k.val] := by simpa using hes1
       have hpd := thunk_pending_spec hp es.val[k.val] place.frame xs[k.val] Φ hgp.2.1 hprog hl1 hbe hΦ'
-      step with hpd as ⟨i3, h2, hg2, hpt⟩
+      obtain ⟨⟨i3,h2⟩,hpending,hg2,hpt⟩ := spec_imp_exists hpd
+      simp only [
+        plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.pending,hpending,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
       have hl3 : c.val.length < Usize.max := by
         have := hc.length_eq
         simp only [ids, List.length_map, List.length_take] at this
@@ -68,13 +79,6 @@ theorem step_list_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.He
       rw [hids, hk', List.take_add_one, List.getElem?_eq_getElem hkx]
       simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil]
       exact hs
-    · simp only [spec_ok]
-      have : k.val = es.val.length := by
-        have := Slice.len_val es
-        scalar_tac
-      refine ⟨by rw [← this]; exact hgp, ?_⟩
-      rw [this, ← hlenT, List.take_length] at hc
-      exact hc
   · exact ⟨hj, hg, hth⟩
 
 theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -91,7 +95,7 @@ theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
   unfold eval.steps.step_list
   have hloop := step_list_loop_spec heap place es xs Φ hprog (by omega) hΦ hes heap
     (alloc.vec.Vec.new Usize) 0#usize (by simp) ((Grew.refl hwf).mono (by simp)) (by simp [ids])
-  step with hloop as ⟨heap1, thunks, hg1, hth⟩
+  obtain ⟨_,loopRun,heap1,thunks,rfl,hg1,hth⟩ := spec_imp_exists hloop
   have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by have := hg1.2.2.1; omega
   have hlt := hth.length_eq
   simp only [ids, List.length_map] at hlt
@@ -99,7 +103,13 @@ theorem step_list_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     have := hes.length_eq; simp only [List.length_map] at this; omega
   have hvl := value_list_spec heap1 thunks _ hg1.2.1 hl1 hl30 hth
   unfold eval.cells.value_list at hvl
-  step with hvl as ⟨v, heap2, hg2, hvr⟩
+  obtain ⟨⟨v,heap2⟩,value,hg2,hvr⟩ := spec_imp_exists hvl
+  simp only [eval.steps.try_step_list,eval.steps.list_thunks,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.list,loopRun,
+    core.result.Result.Insts.CoreOpsTry.branch,bind_ok,uncurry,value,spec_ok]
   have hg3 : Grew nodes heap heap2 (es.val.length + 1) := hg1.trans hg2
   refine ⟨hg3, _, _, rfl, ?_, .val hvr⟩
   simp [alloc.vec.Vec.new]

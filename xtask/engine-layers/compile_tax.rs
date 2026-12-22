@@ -5,11 +5,12 @@ fn main() {
     let source = "spec tax\ndata income: number\nrule net: income * 0.8";
     let mut engine = Engine::new();
     engine.load(("tax.lemma", source)).unwrap();
-    let plan = engine
-        .plan("tax", lemma_engine::runtime::date_at(0).unwrap())
-        .unwrap();
+    let plan = engine.plan("tax").unwrap();
     for (income, expected) in [(100, 80), (50, 40), (100, 80)] {
-        let answer = plan.evaluate(data! { "income": income }).unwrap();
+        let instant = lemma_engine::runtime::date_at(0).unwrap();
+        let answer = plan
+            .evaluate(instant, instant, data! { "income": income })
+            .unwrap();
         assert_eq!(answer["net"], expected);
         let Some(lemma_engine::Value::Number(net)) = answer["net"].value() else {
             panic!("expected numeric net income")

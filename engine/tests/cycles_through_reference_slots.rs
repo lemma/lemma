@@ -6,10 +6,7 @@
 use lemma_engine::{data, Engine};
 fn load_errors(code: &str) -> Result<(), String> {
     let mut engine = Engine::new();
-    match engine
-        .load(code)
-        .and_then(|()| engine.plan("outer", "2026"))
-    {
+    match engine.load(code).and_then(|()| engine.plan("outer")) {
         Ok(_) => Err("expected cycle in outer".into()),
         Err(error) if error.to_string().contains("Circular dependency") => Ok(()),
         Err(error) => Err(format!("expected a cycle error, got {error}")),
@@ -91,7 +88,7 @@ uses i: inner
     engine.load(code).expect("acyclic spec must load");
 
     let response = engine
-        .evaluate("outer", "2026", data! {})
+        .evaluate("outer", "2026", "2026", data! {})
         .expect("evaluate");
     let r = response.get("r").expect("rule r");
     assert_eq!(r, 9);

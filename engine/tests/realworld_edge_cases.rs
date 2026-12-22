@@ -14,14 +14,14 @@ rule result: base ^ exponent
 "#;
     engine.load(("big.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("big_math", "2026", data! {"base":2,"exponent":10})
+        .evaluate("big_math", "2026", "2026", data! {"base":2,"exponent":10})
         .unwrap();
     let display = resp["result"].format().unwrap();
     assert_eq!(display, "1024", "2^10 = 1024");
 
     // 10^0 = 1
     let resp = engine
-        .evaluate("big_math", "2026", data! {"base":10,"exponent":0})
+        .evaluate("big_math", "2026", "2026", data! {"base":10,"exponent":0})
         .unwrap();
     let display = resp["result"].format().unwrap();
     assert_eq!(display, "1", "10^0 = 1");
@@ -47,7 +47,7 @@ rule negated: 0 - a
 "#;
     engine.load(("neg.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("negatives", "2026", data! {"a":-5,"b":3})
+        .evaluate("negatives", "2026", "2026", data! {"a":-5,"b":3})
         .unwrap();
     let sum = resp["added"].format().unwrap();
     assert_eq!(sum, "-2", "-5 + 3 = -2");
@@ -82,7 +82,9 @@ uses m: middle
 rule final: m.doubled + 1
 "#;
     engine.load(("nested.lemma", code)).unwrap();
-    let resp = engine.evaluate("root_spec", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("root_spec", "2026", "2026", data! {})
+        .unwrap();
     let display = resp["final"].format().unwrap();
     assert_eq!(display, "7", "2 * 3 + 1 = 7");
 }
@@ -104,7 +106,9 @@ rule quarter: half - 50% * half
 rule eighth: quarter - 50% * quarter
 "#;
     engine.load(("chain.lemma", code)).unwrap();
-    let resp = engine.evaluate("chain_pct", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("chain_pct", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(resp["half"].format().unwrap(), "500");
     assert_eq!(resp["quarter"].format().unwrap(), "250");
     assert_eq!(resp["eighth"].format().unwrap(), "125");
@@ -133,6 +137,7 @@ rule result: 0
         .evaluate(
             "veto_override",
             "2026",
+            "2026",
             data! {"value":200,"override_flag":true},
         )
         .unwrap();
@@ -147,6 +152,7 @@ rule result: 0
     let resp = engine
         .evaluate(
             "veto_override",
+            "2026",
             "2026",
             data! {"value":200,"override_flag":false},
         )
@@ -175,7 +181,12 @@ rule zero_check: 0 * price
 "#;
     engine.load(("zero.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("zero_mult", "2026", data! {"quantity":0,"price":9999})
+        .evaluate(
+            "zero_mult",
+            "2026",
+            "2026",
+            data! {"quantity":0,"price":9999},
+        )
         .unwrap();
     assert_eq!(resp["total"].format().unwrap(), "0", "0 * anything = 0");
     assert_eq!(
@@ -205,13 +216,13 @@ rule is_not_pending: status is not "pending"
 "#;
     engine.load(("text.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("text_cmp", "2026", data! {"status":"active"})
+        .evaluate("text_cmp", "2026", "2026", data! {"status":"active"})
         .unwrap();
     assert_eq!(resp["is_active"].format().unwrap(), "true");
     assert_eq!(resp["is_not_pending"].format().unwrap(), "true");
 
     let resp = engine
-        .evaluate("text_cmp", "2026", data! {"status":"pending"})
+        .evaluate("text_cmp", "2026", "2026", data! {"status":"pending"})
         .unwrap();
     assert_eq!(resp["is_active"].format().unwrap(), "false");
     assert_eq!(resp["is_not_pending"].format().unwrap(), "false");
@@ -237,19 +248,34 @@ rule result: "none"
 "#;
     engine.load(("complex.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("complex_and", "2026", data! {"a":true,"b":true,"c":true})
+        .evaluate(
+            "complex_and",
+            "2026",
+            "2026",
+            data! {"a":true,"b":true,"c":true},
+        )
         .unwrap();
     assert_eq!(resp["result"].format().unwrap(), "all_three");
 
     // a=true, b=true, c=false → only "a_and_b" matches
     let resp = engine
-        .evaluate("complex_and", "2026", data! {"a":true,"b":true,"c":false})
+        .evaluate(
+            "complex_and",
+            "2026",
+            "2026",
+            data! {"a":true,"b":true,"c":false},
+        )
         .unwrap();
     assert_eq!(resp["result"].format().unwrap(), "a_and_b");
 
     // a=true, b=false, c=true → no unless matches → "none"
     let resp = engine
-        .evaluate("complex_and", "2026", data! {"a":true,"b":false,"c":true})
+        .evaluate(
+            "complex_and",
+            "2026",
+            "2026",
+            data! {"a":true,"b":false,"c":true},
+        )
         .unwrap();
     assert_eq!(resp["result"].format().unwrap(), "none");
 }
@@ -274,6 +300,7 @@ rule raw_mult: base * discount
         .evaluate(
             "ratio_math",
             "2026",
+            "2026",
             data! {"discount":lemma_engine::InputValue::Percent(25.into()),"base":400},
         )
         .unwrap();
@@ -290,7 +317,7 @@ data base: number
 rule bad: base - discount
 "#;
     engine.load(("ratio.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("ratio_math", "2026") else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("ratio_math") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "base - discount");
@@ -323,7 +350,7 @@ rule result: amount * r.rate
     engine.load(("temporal2.lemma", code)).unwrap();
     for (date, expected) in [("2024-06-01", 50), ("2025-06-01", 70)] {
         let answer = engine
-            .evaluate("calculator", date, data! {"amount":1000})
+            .evaluate("calculator", date, date, data! {"amount":1000})
             .unwrap();
         assert_eq!(answer["result"], expected);
     }
@@ -347,7 +374,7 @@ rule root_of_one: sqrt(1)
 "#;
     engine.load(("sqrt.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("sqrt_test", "2026", data! {"value":144})
+        .evaluate("sqrt_test", "2026", "2026", data! {"value":144})
         .unwrap();
     assert_eq!(resp["root"].format().unwrap(), "12", "sqrt(144) = 12");
     assert_eq!(resp["root_of_zero"].format().unwrap(), "0", "sqrt(0) = 0");
@@ -372,7 +399,7 @@ rule third: a / b
 "#;
     engine.load(("repeating.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("repeating", "2026", data! {"a":1,"b":3})
+        .evaluate("repeating", "2026", "2026", data! {"a":1,"b":3})
         .unwrap();
     // Should display with reasonable precision, not crash or produce infinite string
     let display = resp["third"].format().unwrap();
@@ -398,7 +425,7 @@ rule category: "default"
 "#;
     engine.load(("fallthrough.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("fallthrough", "2026", data! {"x":50})
+        .evaluate("fallthrough", "2026", "2026", data! {"x":50})
         .unwrap();
     assert_eq!(resp["category"].format().unwrap(), "default");
 }
@@ -423,7 +450,9 @@ rule step4: step3 / 2
 rule step5: step4 + 10
 "#;
     engine.load(("chain.lemma", code)).unwrap();
-    let resp = engine.evaluate("chain", "2026", data! {"input":5}).unwrap();
+    let resp = engine
+        .evaluate("chain", "2026", "2026", data! {"input":5})
+        .unwrap();
     assert_eq!(
         resp["step5"].format().unwrap(),
         "14.5",
@@ -448,7 +477,9 @@ rule kg_value: weight as kilogram as number
 rule gram_value: weight as gram as number
 "#;
     engine.load(("strip.lemma", code)).unwrap();
-    let resp = engine.evaluate("unit_strip", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("unit_strip", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(
         resp["kg_value"].format().unwrap(),
         "5",
@@ -479,7 +510,7 @@ rule below_threshold: not(score >= 70)
 "#;
     engine.load(("not.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("not_test", "2026", data! {"active":true,"score":80})
+        .evaluate("not_test", "2026", "2026", data! {"active":true,"score":80})
         .unwrap();
     assert_eq!(
         resp["is_inactive"].format().unwrap(),
@@ -493,7 +524,12 @@ rule below_threshold: not(score >= 70)
     );
 
     let resp = engine
-        .evaluate("not_test", "2026", data! {"active":false,"score":50})
+        .evaluate(
+            "not_test",
+            "2026",
+            "2026",
+            data! {"active":false,"score":50},
+        )
         .unwrap();
     assert_eq!(
         resp["is_inactive"].format().unwrap(),
@@ -527,7 +563,7 @@ uses c: config
 rule custom_total: c.total
 "#;
     engine.load(("with.lemma", code)).unwrap();
-    let resp = engine.evaluate("custom", "2026", data! {}).unwrap();
+    let resp = engine.evaluate("custom", "2026", "2026", data! {}).unwrap();
     // c.total should use overridden tax_rate of 25%
     // tax_amount = 100 * 0.25 = 25, total = 100 + 25 = 125
     assert_eq!(

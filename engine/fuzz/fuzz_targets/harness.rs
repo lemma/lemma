@@ -62,7 +62,7 @@ pub fn exercise_loaded(engine: &Engine, data: &Value, rules: Option<&[String]>) 
             if let Ok(source) = engine.declaration(target(), at) {
                 std::hint::black_box(formatting::format_spec_refs(&[&source.declaration]));
             }
-            let Ok(plan) = engine.plan(target(), &at.to_string()) else {
+            let Ok(plan) = evaluation::Target::new(engine, target(), &at.to_string()) else {
                 continue;
             };
             std::hint::black_box(openapi::show_document(&plan).to_string());

@@ -94,7 +94,8 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
     {S : Type} {ops : eval.stacks.WorkStack S} (model : WorkModel ops) (stack : S)
     (fresh : eval.stacks.PlaceStack.new = ok (model.view stack)) (active : model.live stack) :
     eval.evaluate_roots ops ctx heap stack ⦃ r => match r.1 with
-      | .Err reason => (model.stopped E.length reason ∨ model.startup (rootMembers c) reason) ∨
+      | .Err reason => (model.failed E (workFromCells c E heap.cells.val.length) reason ∨
+          model.startup (rootMembers c) reason) ∨
           Stopped (workFromCells c E heap.cells.val.length) reason
       | .Ok (m, roots) => ∃ (es : List Entry) (ps : List Place),
         model.live r.2.2 ∧ HeapExtends heap r.2.1 ∧
@@ -167,7 +168,8 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
     have hbud := workFromCells_budget c E (start := heap.cells.val.length)
       (cells := heap1.cells.val.length) hlen1
     have hrun := run_roots_spec (rustNamed hS hC) (hdet c) hE.1 hall hDB hNum hHas valid
-      ((machineWork_for c E).mono (Nat.le_add_right _ _)) henv0 hbud
+      ((machineWork_for c E).mono (Nat.le_add_right _ _)) henv0
+      (wanted := c.RootPlace) (fun _ _ h => by simp at h) (by simp) hbud
       (roots := alloc.vec.Vec.deref roots) (psR := psR)
       (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
       (fun π h => hasEntry_idx (hE.2.1 π ((hiff π).mpr h)))
@@ -180,7 +182,7 @@ theorem evaluate_roots_spec (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, 
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from] using post.imp_left Or.inl
     | Ok v =>
-      obtain ⟨⟨es, hext2, -, henv, -, hhas, hcl⟩, alive⟩ := post
+      obtain ⟨⟨es, hext2, -, henv, -, hhas, hcl, -⟩, alive⟩ := post
       simp only [bind_ok, spec_ok]
       exact ⟨es, psR, alive, HeapSpec.heapExtends_trans hext hext2, placesMono hext2 hpsR, order,
         hiff, henv, henv.2.2.2.2.2.2.1, fun π hπ => hhas π ((hiff π).mp hπ), hcl⟩
@@ -351,14 +353,19 @@ theorem total_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determin
     rw [memoRep_fun hes' henv.2.2.2.2.2.1]
     exact hlaw
 
-def RootStop {M : Type} (host : eval.storage.Storage M)
+def RootStopAt {M : Type} (host : eval.storage.Storage M)
     (machine : Execution.Machine) (initial : M) (c : Ctx) (E : List Entry)
-    (reason : eval.storage.Stop) : Prop :=
+    (work : Nat) (reason : eval.storage.Stop) : Prop :=
   Execution.StackStop host machine initial E.length reason ∨
-    Execution.MemoStop host machine initial (max E.length (rootMembers c)) reason
+    Execution.MemoStop host machine initial (max E.length (rootMembers c)) reason ∨
+    Execution.StepStop host machine initial E work reason
+
+abbrev RootStop {M : Type} (host : eval.storage.Storage M)
+    (machine : Execution.Machine) (initial : M) (c : Ctx) (E : List Entry) :=
+  RootStopAt host machine initial c E (machineWork c E)
 
 /-- For an accepted request the checked root loop gives the evaluation and the root places, or it
-stops for the work of the answer, or it reports a refused or unrepresentable growth of the memo or stack. -/
+stops for the work of the answer, or it reports a refused or unrepresentable growth of the memo, stack or expression buffers. -/
 def CheckedRoots {M : Type} (host : eval.storage.Storage M)
     (machine : Execution.Machine) (initial : M) : Prop :=
   ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry},
@@ -387,10 +394,11 @@ theorem checked_roots_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, D
     {stack : eval.stacks.PlaceStack} (fresh : eval.stacks.PlaceStack.new = ok stack) :
     eval.evaluate_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
       ctx heap ⟨stack, initial⟩ ⦃ r => match r.1 with
-      | .Err reason => RootStop host (machine.after prior) initial c E reason ∨
+      | .Err reason => RootStopAt host (machine.after prior) initial c E
+          (workFromCells c E heap.cells.val.length) reason ∨
           Stopped (workFromCells c E heap.cells.val.length) reason
       | .Ok (memo, roots) => (∃ events,
-          Execution.StackHistory host (machine.after prior) initial r.2.2.host r.2.2.stack events ∧
+          Execution.StackHistory host (machine.after prior) initial false r.2.2.host r.2.2.stack events ∧
           Execution.Passed machine (prior ++ events)) ∧ ∃ es ps,
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
           ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
@@ -404,10 +412,11 @@ theorem checked_roots_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, D
   cases result with
   | Err =>
     refine post.imp_left ?_
-    rintro ((stackStop | write) | start)
+    rintro ((stackStop | write | inspect) | start)
     · exact .inl stackStop
-    · exact .inr (write.mono (Nat.le_max_left ..))
-    · exact .inr (start.mono (Nat.le_max_right ..))
+    · exact .inr (.inl (write.mono (Nat.le_max_left ..)))
+    · exact .inr (.inr inspect)
+    · exact .inr (.inl (start.mono (Nat.le_max_right ..)))
   | Ok pair =>
     obtain ⟨memo, roots⟩ := pair
     obtain ⟨es, ps, ⟨events,hist⟩, ext, places, order, iff, env, law⟩ := post
@@ -418,7 +427,8 @@ abbrev RootRun {M : Type} (host : eval.storage.Storage M) (machine : Execution.M
     (initial : M) (prior : List Execution.Event) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (E : List Entry) : Prop :=
     eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
-      | .Err reason => (RootStop host (machine.after prior) initial c E reason ∧
+      | .Err reason => (RootStopAt host (machine.after prior) initial c E
+          (workFromCells c E heap.cells.val.length) reason ∧
           ∃ events cause, Execution.ResourceFailureAt machine (prior ++ events) cause ∧
             (match reason, cause with
             | .Refused, .refused _ | .Index, .index _ | .Layout, .layout _ => True
@@ -427,7 +437,7 @@ abbrev RootRun {M : Type} (host : eval.storage.Storage M) (machine : Execution.M
           eval.stacks.PlaceStack.new = ok start ∧
           eval.evaluate_roots (eval.stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
             ctx heap ⟨start,initial⟩ = ok (.Ok (memo,roots),r.2,final) ∧
-          Execution.StackHistory host (machine.after prior) initial final.host final.stack events ∧
+          Execution.StackHistory host (machine.after prior) initial false final.host final.stack events ∧
           Execution.Passed machine (prior ++ events)) ∧ ∃ es ps,
         (∃ D, c.prog.definitions[c.prog.root]? = some D ∧
           ps = memberPlaces (.mk c.prog.root [] []) D.members) ∧
@@ -456,12 +466,13 @@ theorem checked_roots_history (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c
   | Err reason =>
     rcases post with failed | indices
     · refine .inl ⟨failed,?_⟩
-      rcases failed with stackStop | memStop
+      rcases failed with stackStop | written | written
       · obtain ⟨_,s,events,b,_,_,_,_,cause⟩ := stackStop.from_prefix passed
         refine ⟨events ++ b.events s.top,Execution.stopAt (s.top.val+1) b.stride reason,
           by simpa only [List.append_nil,List.append_assoc] using cause [],?_⟩
         cases reason <;> trivial
-      · obtain ⟨_,_,events,_,_,writes,_,_,_,stop⟩ := memStop
+      all_goals
+        obtain ⟨_,_,events,_,_,writes,_,_,_,stop⟩ := written
         cases reason <;> simp only [PlanRoom.GrowthStop] at stop
         all_goals
           obtain ⟨bytes,cause⟩ := stop
@@ -515,9 +526,15 @@ theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
     (room : Execution.StackRoom host machine initial E.length)
     (width : machine.bits = Usize.numBits)
     (grant : ∀ {state s events next n writes result},
-      Execution.StackHistory host machine initial state s events →
+      Execution.StackHistory host machine initial false state s events →
       n ≤ max E.length (rootMembers c) →
       Execution.MemoAction host machine state events next n writes result →
+      Execution.Granted (machine.after events) writes)
+    (layout : Execution.StepLayout machine.bits E (machineWork c E))
+    (inspect : ∀ {state s events next n writes result},
+      Execution.StackHistory host machine initial false state s events →
+      n ≤ machineWork c E →
+      (∃ e ∈ E, Execution.StepAction host machine state events next e.place n writes result) →
       Execution.Granted (machine.after events) writes)
     (work : 64 * machineWork c E < 2 ^ Usize.numBits)
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
@@ -531,11 +548,15 @@ theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
   cases result with
   | Err reason =>
     rcases post with hst | hst
-    · rcases hst with stackStop | memStop
+    · rcases hst with stackStop | memStop | failed
       · exact False.elim (room.no_stop reason stackStop)
-      obtain ⟨fits,minRoom⟩ := memo_work_fits (c := c) (E := E) width (by rwa [width])
-      obtain ⟨_,_,_,_,_,_,_,hist,le,act,before,bytes,after,eq,no⟩ := memStop.refused fits minRoom
-      have yes := grant hist le act before bytes after eq
+      · obtain ⟨fits,minRoom⟩ := memo_work_fits (c := c) (E := E) width (by rwa [width])
+        obtain ⟨_,_,_,_,_,_,_,hist,le,act,before,bytes,after,eq,no⟩ := memStop.refused fits minRoom
+        have yes := grant hist le act before bytes after eq
+        unfold Execution.Machine.after at yes
+        simp [no] at yes
+      obtain ⟨_,_,_,_,_,_,_,hist,le,act,before,bytes,after,eq,no⟩ := failed.refused layout
+      have yes := inspect hist le act before bytes after eq
       unfold Execution.Machine.after at yes
       simp [no] at yes
     · exact absurd work (stopFor_of_stopped hst).2

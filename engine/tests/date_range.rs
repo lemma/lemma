@@ -583,7 +583,7 @@ data period: date range -> suggest 2024-01-01...2025-01-01
 rule month: period as month as number"#;
     let data = lemma_engine::data! {"period":InputValue::Date("2024-01-01".into())..InputValue::Date("2025-01-01".into())};
     let answer = document::load_ok(code)
-        .evaluate("test", "2026-03-07T12:00:00Z", data)
+        .evaluate("test", "2026-03-07T12:00:00Z", "2026-03-07T12:00:00Z", data)
         .expect("evaluate");
     assert_eq!(answer["month"].format(), Some("12"));
 }
@@ -819,7 +819,6 @@ fn premium_membership_outside_period() {
         "valid",
         instant,
         lemma_engine::data! {
-        "now": InputValue::Date(instant.into()),
         "start": InputValue::Date("2026-07-01".into()),
         "length": InputValue::Amount(10.into(), "day".into())},
     );
@@ -835,7 +834,6 @@ fn premium_membership_inside_period() {
         "valid",
         instant,
         lemma_engine::data! {
-        "now": InputValue::Date(instant.into()),
         "start": InputValue::Date("2026-07-01".into()),
         "length": InputValue::Amount(10.into(), "day".into())},
     );

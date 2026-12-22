@@ -12,7 +12,7 @@ rule sqrt_two: sqrt 2
 rule sqrt_product: sqrt_two * sqrt_two
 "#,
     )
-    .evaluate("test", "2026", lemma_engine::data! {})
+    .evaluate("test", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     // `sqrt 2` is the nearest multiple of 10^-28, and its product with itself is exact.
     assert_eq!(
@@ -34,7 +34,7 @@ rule a: exp 1
 rule b: log a
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["b"], 1);
 }
@@ -55,7 +55,7 @@ rule recovered: exp rate
         (data! {"factor": 0}, Requirement::InsideDomain),
         (data! {"factor": -5}, Requirement::InsideDomain),
     ] {
-        let answer = engine.evaluate("growth", "2026", input).unwrap();
+        let answer = engine.evaluate("growth", "2026", "2026", input).unwrap();
         for name in ["rate", "recovered"] {
             assert!(answer[name].value().is_none());
             let causes = answer[name].violations();
@@ -172,7 +172,9 @@ fn untaken_logarithm_branch_introduces_no_reads() {
         data! {"use_growth": false, "factor": 0},
         data! {"use_growth": false, "factor": -5},
     ] {
-        let answer = engine.evaluate("guarded_growth", "2026", input).unwrap();
+        let answer = engine
+            .evaluate("guarded_growth", "2026", "2026", input)
+            .unwrap();
         assert_eq!(answer["rate"], 0);
         assert_eq!(answer["recovered"], 1);
         for name in ["rate", "recovered"] {
@@ -207,7 +209,9 @@ fn taken_logarithm_branch_keeps_its_requirement_and_subject() {
             "rate",
         ),
     ] {
-        let answer = engine.evaluate("guarded_growth", "2026", input).unwrap();
+        let answer = engine
+            .evaluate("guarded_growth", "2026", "2026", input)
+            .unwrap();
         for name in ["rate", "recovered"] {
             assert!(answer[name].value().is_none());
             let causes = answer[name].violations();
@@ -249,7 +253,7 @@ rule doubled: base_value * 2
 rule quadruple: doubled * 2
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["quadruple"], 200);
 }
@@ -269,7 +273,7 @@ rule three_roots: (sqrt side) + (sqrt 3) + (sqrt 5)
 rule constant_roots: (sqrt 2) + (sqrt 3) + (sqrt 5)
 "#,
     )
-    .evaluate("diagonals", "2026", lemma_engine::data! {"side": 2})
+    .evaluate("diagonals", "2026", "2026", lemma_engine::data! {"side": 2})
     .unwrap();
     for (rule, numerator, denominator) in [
         (
@@ -333,7 +337,9 @@ rule eligible: z >= amount
         (data! {}, Requirement::Present),
         (data! {"amount": -2}, Requirement::InsideDomain),
     ] {
-        let answer = engine.evaluate("reconstruction", "2026", input).unwrap();
+        let answer = engine
+            .evaluate("reconstruction", "2026", "2026", input)
+            .unwrap();
         for name in ["z", "eligible"] {
             assert!(answer[name].value().is_none());
             let causes = answer[name].violations();
@@ -364,7 +370,7 @@ rule identity: distance * inverse
 rule same: distance is diagonal
 "#,
     )
-    .evaluate("geometry", "2026", lemma_engine::data! {"side": 2})
+    .evaluate("geometry", "2026", "2026", lemma_engine::data! {"side": 2})
     .unwrap();
     assert_eq!(answer["identity"], 1);
     assert!(matches!(
@@ -386,7 +392,7 @@ data length: measure
 rule distance: 1 offset_unit as meter as number
 "#,
     )
-    .evaluate("geometry", "2026", lemma_engine::data! {"side": 2})
+    .evaluate("geometry", "2026", "2026", lemma_engine::data! {"side": 2})
     .unwrap();
     let causes = answer["distance"].violations();
     assert_eq!(causes.len(), 1);

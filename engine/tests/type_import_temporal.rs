@@ -45,6 +45,7 @@ rule doubled: price * 2
             .evaluate(
                 "shop",
                 "2025-03-01",
+                "2025-03-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
             .unwrap()["doubled"],
@@ -58,6 +59,7 @@ rule doubled: price * 2
         &engine
             .evaluate(
                 "shop",
+                "2025-09-01",
                 "2025-09-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
@@ -106,6 +108,7 @@ rule doubled: price * 2
             .evaluate(
                 "shop",
                 "2025-03-01",
+                "2025-03-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
             .unwrap()["doubled"],
@@ -117,6 +120,7 @@ rule doubled: price * 2
     let error = engine
         .evaluate(
             "shop",
+            "2025-09-01",
             "2025-09-01",
             data! {"price":InputValue::Amount("10.00".parse().unwrap(),"usd".into())},
         )
@@ -167,7 +171,10 @@ rule heavy: item_weight > 100.0 kg
         "{errors:?}"
     );
     for at in ["2025-01-01", "2025-06-01"] {
-        assert!(engine.plan("warehouse", at).is_err());
+        assert!(engine
+            .plan("warehouse")
+            .and_then(|plan| plan.show(at).map(drop))
+            .is_err());
     }
 }
 
@@ -221,6 +228,7 @@ rule total: ref.base_price + price
             .evaluate(
                 "shop",
                 "2025-03-01",
+                "2025-03-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
             .unwrap()["total"],
@@ -234,6 +242,7 @@ rule total: ref.base_price + price
         &engine
             .evaluate(
                 "shop",
+                "2025-09-01",
                 "2025-09-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
@@ -250,6 +259,7 @@ rule total: ref.base_price + price
         &engine
             .evaluate(
                 "shop",
+                "2025-09-01",
                 "2025-09-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"usd".into())},
             )
@@ -302,7 +312,10 @@ rule doubled: price * 2
         "{errors:?}"
     );
     for at in ["2025-01-01", "2025-07-01"] {
-        assert!(engine.plan("shop", at).is_err());
+        assert!(engine
+            .plan("shop")
+            .and_then(|plan| plan.show(at).map(drop))
+            .is_err());
     }
 }
 
@@ -351,6 +364,7 @@ rule doubled: price * 2
             .evaluate(
                 "shop",
                 "2025-09-01",
+                "2025-09-01",
                 data! {"price":InputValue::Amount("10.00".parse().unwrap(),"eur".into())},
             )
             .unwrap()["doubled"],
@@ -398,6 +412,7 @@ rule doubled: price * 2
     let error = engine
         .evaluate(
             "shop",
+            "2025-09-01",
             "2025-09-01",
             data! {"price":InputValue::Amount("10.00".parse().unwrap(),"usd".into())},
         )

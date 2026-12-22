@@ -26,7 +26,7 @@ rule y: x + some_spec.value
     assert_eq!(name, "some_spec");
     assert_eq!(&code[at.start..at.end], "uses @missing/dep some_spec");
     assert_eq!(message, "unknown spec some_spec required by consumer");
-    let err = engine.plan("consumer", "2026").err().expect("invalid plan");
+    let err = engine.plan("consumer").err().expect("invalid plan");
     let lemma_engine::Error::MissingRepository {
         at: Some(site),
         repository: repo,

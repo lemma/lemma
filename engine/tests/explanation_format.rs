@@ -10,7 +10,9 @@ use rust_decimal::Decimal;
 fn evaluate(source: &str, spec: &str, inputs: Data) -> Answer {
     let mut engine = Engine::new();
     engine.load(source).unwrap();
-    engine.evaluate(spec, "2026-03-07", inputs).unwrap()
+    engine
+        .evaluate(spec, "2026-03-07", "2026-03-07", inputs)
+        .unwrap()
 }
 
 fn step<'a>(graph: &'a [Explanation], expression: &str) -> &'a Explanation {
@@ -1179,14 +1181,24 @@ uses bank: exchange
 rule price: bank.doubled",
         )
         .unwrap();
-    let plan = engine.plan("invoice", "2026").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     let pounds = plan
-        .evaluate(data! {"bank.rate":2,"bank.fee":Amount(3.into(),"bank.money.gbp".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"bank.rate":2,"bank.fee":Amount(3.into(),"bank.money.gbp".into())},
+        )
         .unwrap();
     let euros = plan
-        .evaluate(data! {"bank.rate":3,"bank.fee":Amount(8.into(),"eur".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"bank.rate":3,"bank.fee":Amount(8.into(),"eur".into())},
+        )
         .unwrap();
-    let defaults = plan.evaluate(data! {"bank.rate":4}).unwrap();
+    let defaults = plan
+        .evaluate("2026", "2026", data! {"bank.rate":4})
+        .unwrap();
     for (answer, display) in [
         (&pounds, "6 bank.money.gbp"),
         (&euros, "16 eur"),

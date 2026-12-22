@@ -188,7 +188,7 @@ theorem intern_args {h : eval.heap.Heap} {d : eval.heap.Draft} {r : Usize × eva
         exact ⟨_,(ok_injective (allocated.symm.trans okGrow)).trans eq⟩
       · exact ⟨h.index,(ok_injective allocated).symm⟩
     subst before
-    unfold eval.heap.Heap.insert_new at put
+    unfold eval.heap.Heap.insert_new eval.heap.Heap.publish at put
     obtain ⟨⟨c,out⟩,place,put⟩ := (bind_eq_ok ..).mp put
     refine Or.inr ⟨ix,c,out,place,?_⟩
     simp only [uncurry] at put

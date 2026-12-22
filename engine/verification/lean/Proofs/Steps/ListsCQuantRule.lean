@@ -151,7 +151,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   have hlo := list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hl hroom
-  unfold eval.steps_lists.step_quantifier
+  unfold eval.steps_lists.step_quantifier eval.steps_lists.try_step_quantifier eval.steps_lists.read_bodies
   rcases hlo with ⟨v, hv, hn, e, he⟩ | hlo
   · left
     exact ⟨by simp [quantStepScan, hv, hn], e, by simp [he]⟩
@@ -162,6 +162,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
     cases lr with
     | Need p =>
       right
+      simp only [Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none =>
         rw [hm] at hmatch
@@ -179,8 +180,8 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
         | val x => rw [hm] at hmatch; exact hmatch.elim
         | violation ss hs =>
           rw [hm] at hmatch
-          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
-          simp only [hrv, Std.bind_ok]
+          obtain ⟨rv, hrv, hrv'⟩ := direct_one_read p
+          simp only [hrv, Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
           refine (spec_ok _).mpr ?_
           show ScanPost _ heap [] _ (eval.outcome.Stepped.Done rv o, heap)
           simp only [quantStepScan, hm]
@@ -198,15 +199,16 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
           obtain ⟨hpp, hx, ts, hts, hn, h30⟩ := hmatch
           have hloop := quant_loop hE place { v, n } { l, expr := cond } b Φ op ce x ts hΦ hop hc
             hx hts hn h30 ts.length 0#usize (by simp) (by simp)
-          obtain ⟨⟨r, heap2⟩, hrj, hjp⟩ := spec_imp_exists hloop
-          simp only [hrj, Std.bind_ok, uncurry]
+          obtain ⟨_,hrj,r,heap2,rfl,hjp⟩ := spec_imp_exists hloop
+          simp only [eval.steps_lists.body_stop,hrj,Std.bind_ok,uncurry,
+            core.result.Result.Insts.CoreOpsTry.branch]
           have h0 : (0#usize).val = 0 := rfl
           simp only [h0, List.drop_zero, Nat.zero_add] at hjp
           right
           cases r with
           | Err qk =>
             obtain ⟨q, k⟩ := qk
-            simp only []
+            simp only [Std.bind_ok,uncurry]
             cases hsc : quantScan (Memo.ofEntries es) b op Φ ce 1 ts with
             | done rs os => rw [hsc] at hjp; exact hjp.elim
             | need q0 =>
@@ -217,7 +219,6 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
               simp only [quantStepScan, hm, hts, hsc]
               exact ⟨hg, hrep⟩
           | Ok stop =>
-            simp only []
             cases hsc : quantScan (Memo.ofEntries es) b op Φ ce 1 ts with
             | need q0 => rw [hsc] at hjp; exact hjp.elim
             | done rs os =>
@@ -241,52 +242,46 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 rw [List.getElem?_eq_getElem (by rw [lb_elementPlaces_length]; exact hj)] at hg
                 rw [Option.some.inj hg] at this
                 exact this
-              obtain ⟨⟨⟨tsr, rds, ods⟩, heap3⟩, hre, hpost⟩ := spec_imp_exists
-                (lb_element_reads_spec heap memo es place v stop cond Φ op ce x ts hmemo hwf hprog
-                  hroom hΦ hop hc hx hts (by omega) h30 hall)
-              obtain ⟨hh3, -, hrds, os', hods, hgets'⟩ := hpost
+              obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
+              unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
+              have start : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
+                  rv.val [⟨Φ, le⟩] := by
+                rw [hrv']; exact .cons hpp .nil
+              have prefixRead := lb_fill_elements_loop_spec heap memo es place v stop cond Φ op ce x ts
+                hmemo hwf hprog hroom hΦ hop hc hx hts (by omega) h30 hall false [⟨Φ,le⟩]
+                (by simp) (alloc.vec.Vec.new _) rv (alloc.vec.Vec.new _) 0#usize
+                (by simp) (by simp [ids]) (by simpa using start) ⟨[], by simp, .nil⟩
+              obtain ⟨⟨heap3,tsr,rds,ods⟩,hre,hh3,_,hrds,os',hods,hgets'⟩ := spec_imp_exists prefixRead
+              dsimp only at hh3 hrds hods hgets'
               subst heap3
               have hrs' : (elementPlaces op Φ ts ce).take stop.val = rs := by
-                rw [hstop, Nat.zero_add]; exact hrs.symm
+                rw [hstop,Nat.zero_add]; exact hrs.symm
               rw [hrs'] at hrds hgets'
               have hos : os' = os := s1_gets_fun hgets' hgets
               subst os'
-              simp only [hre, Std.bind_ok, uncurry]
-              obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
-              simp only [hrv, Std.bind_ok]
-              have hreadsP : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
-                  rv.val [(⟨Φ, le⟩ : Place)] := by
-                rw [hrv']; exact .cons hpp .nil
-              have hcap : rv.val.length + rds.val.length ≤ Usize.max := by
-                have h1 := hroom.slack
-                have h2 := hrds.length_eq
-                have h3 := quantScan_len ts 1 rs os hsc
-                have h4 := hreadsP.length_eq
-                simp only [List.length_singleton] at h2 h4
-                omega
-              have hloop2 : eval.steps_lists.step_quantifier_loop rds rv 0#usize ⦃ r =>
-                  r.val = rv.val ++ rds.val ⦄ := by
-                unfold eval.steps_lists.step_quantifier_loop
-                exact lcPushBody_loop_spec rds rv.val rv 0#usize (by simp) hcap (by simp)
-              obtain ⟨reads1, hl1, hr1'⟩ := spec_imp_exists hloop2
+              obtain ⟨capacity,inc,_⟩ := HeapSpec.usize_add_ok (x := stop) (y := 1#usize)
+                (by have := hroom.slack; show stop.val + 1 ≤ Usize.max; omega)
+              simp only [inc,plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+                uncurry,Std.bind_ok,hrv,core.option.Option.is_none,Option.isNone_some,
+                Bool.false_eq_true,ite_false,
+                eval.steps_lists.fill_elements,hre,
+                plan.occurrences.Direct.Insts.Lemma_irEvalSteps_listsQuantifierBuffer.decide]
               obtain ⟨o, heap3, hj, hext, hwf3, hlen3, hsm3, hrep⟩ := pure_junction_room ctx heap c b
                 (alloc.vec.Vec.deref ods) ([] ++ os) (pureEnv_self' hE) hE.2.2.2.2.2.2.2.1
                 (by rw [deref_val]; exact hods)
-              simp only [hl1, hj, Std.bind_ok]
+              simp only [hj,Std.bind_ok,uncurry]
               refine (spec_ok _).mpr ?_
               cases hjn : Ir.junction b ([] ++ os) with
               | none => rw [hjn] at hrep; exact hrep.elim
               | some o1 =>
                 rw [hjn] at hrep
                 have hjn' : junction b os = some o1 := by simpa using hjn
-                show ScanPost _ heap [] _ (eval.outcome.Stepped.Done reads1 o, heap3)
+                show ScanPost _ heap [] _ (eval.outcome.Stepped.Done rds o, heap3)
                 simp only [quantStepScan, hm, hts, hsc, hjn']
                 refine ⟨⟨hext, hwf3, ?_, fun _ => hsm3⟩, ?_, hrep⟩
                 · show heap3.cells.val.length ≤ heap.cells.val.length + 3
                   omega
-                rw [hr1']
-                have := placesMono hext (List.rel_append hreadsP hrds)
-                simpa using this
+                simpa using placesMono hext hrds
 
 /-- The rule of `any` and `all`. -/
 theorem stepAt_anyAll : StepRefines.anyAll := by

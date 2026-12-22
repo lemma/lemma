@@ -1,5 +1,6 @@
 module
 public import Proofs.Paths.Buffer
+public import Proofs.Steps.CursorBase
 public import Proofs.Encode.IntakePaths3
 public import Proofs.Steps.GivenAt
 
@@ -74,10 +75,12 @@ theorem take_pred_snoc {key kp : Key} {g : Segment} {m : Nat} (hmk : m ≤ key.l
   rw [List.getElem?_eq_getElem (by omega)]
   simpa using h2
 
+abbrev plainPaths := plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer
+
 /-- `known_above` gives what the index holds for the nearest path above that it holds (`H`), and the
 way up to it, on which the index holds no path (`S` are the paths it holds). The index holds the
 empty path. -/
-theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathModel ops)
+theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} {limit : Nat} (model : PathModel ops limit)
     {state : M} (active : model.live state)
     {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {ix : eval.paths.PathIndex} (S : Usize → Prop)
@@ -85,25 +88,31 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
     (hget : ∀ p, eval.paths.PathIndex.get ix p 0#usize ⦃ r => match r with
       | none => ¬ S p
       | some i => H p i ⦄)
-    (h0 : S 0#usize) (path : Usize) (key : Key) (hp : PathRep heap path.val key) :
+    (h0 : S 0#usize) (path : Usize) (key : Key) (hp : PathRep heap path.val key)
+    (bound : heap.cells.val.length ≤ limit) :
     eval.paths.ascend_to_known ops heap ix 0#usize path state ⦃ result =>
       match result.1 with
-      | .Err reason => model.stopped reason
-      | .Ok r => model.live result.2 ∧ WayRep heap key r.2.val ∧ (∀ st ∈ r.2.val, ¬ S st.1) ∧
+      | .Err reason => model.stopped result.2 reason
+      | .Ok r => model.live result.2 ∧
+        eval.paths.ascend_to_known plainPaths heap ix 0#usize path () = ok (.Ok r,()) ∧
+        WayRep heap key r.2.val ∧ (∀ st ∈ r.2.val, ¬ S st.1) ∧
         ∃ p0, H p0 r.1 ∧
         PathRep heap p0.val (key.take (key.length - r.2.val.length)) ∧
         match r.2.val.getLast? with
         | none => p0 = path
         | some st => st.2.1 = p0 ⦄ := by
   unfold eval.paths.ascend_to_known
-  refine spec_bind (hget path) ?_
-  intro found hfound
+  obtain ⟨found,look,hfound⟩ := spec_imp_exists (hget path)
+  rw [look,bind_ok]
+  let start := eval.paths.ascend_to_known_loop plainPaths (.Ok found) heap ix 0#usize ()
+    (alloc.vec.Vec.new _) path
   have hkl := pathRep_length_le hw hp
   have hloop : eval.paths.ascend_to_known_loop ops (.Ok found) heap ix 0#usize state
       (alloc.vec.Vec.new (Usize × Usize × eval.heap.Seg)) path ⦃ res =>
       match res.2.2 with
-      | .Err reason => model.stopped reason
+      | .Err reason => model.stopped res.1 reason
       | .Ok endAt => model.live res.1 ∧
+        start = ok ((),res.2.1,.Ok endAt) ∧
         WayRep heap key res.2.1.val ∧ (∀ st ∈ res.2.1.val, ¬ S st.1) ∧
         ∃ k p0, endAt = some k ∧ H p0 k ∧
           PathRep heap p0.val (key.take (key.length - res.2.1.val.length)) ∧
@@ -117,8 +126,11 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
         | .Err _ => 0
         | .Ok _ => key.length - q.2.2.1.val.length + 1)
       (inv := fun q => match q.1 with
-        | .Err reason => model.stopped reason
-        | .Ok pending => model.live q.2.1 ∧ WayRep heap key q.2.2.1.val ∧
+        | .Err reason => model.stopped q.2.1 reason
+        | .Ok pending => model.live q.2.1 ∧
+          start = eval.paths.ascend_to_known_loop plainPaths (.Ok pending) heap ix 0#usize ()
+            q.2.2.1 q.2.2.2 ∧
+          WayRep heap key q.2.2.1.val ∧
           (∀ st ∈ q.2.2.1.val, ¬ S st.1) ∧
           PathRep heap q.2.2.2.val (key.take (key.length - q.2.2.1.val.length)) ∧
           (match pending with
@@ -131,11 +143,13 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
       unfold eval.paths.ascend_to_known_loop.body
       rcases outcome with found | reason
       case Err => exact (spec_ok _).mpr inv
-      obtain ⟨alive,hway,hnot,hcur,hf,hlast⟩ := inv
-      simp only at hway hnot hcur hf hlast ⊢
+      obtain ⟨alive,run,hway,hnot,hcur,hf,hlast⟩ := inv
+      simp only at run hway hnot hcur hf hlast ⊢
       cases found with
       | some i =>
-        exact (spec_ok _).mpr ⟨alive,hway,hnot,i,current,rfl,hf,hcur,hlast⟩
+        refine (spec_ok _).mpr ⟨alive,?_,hway,hnot,i,current,rfl,hf,hcur,hlast⟩
+        rw [run,eval.paths.ascend_to_known_loop,Cursor.cursor_loop_eq]
+        simp only [eval.paths.ascend_to_known_loop.body,bind_ok]
       | none =>
         simp only
         simp only at hf
@@ -153,7 +167,7 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
           obtain ⟨above1, ha1, hav1⟩ := spec_imp_exists
             (alloc.vec.Vec.push_spec above (current, before, s) (by scalar_tac))
           refine spec_bind (model.ascend host above (current,before,s) above1 alive
-            (by scalar_tac) ha1) ?_
+            (by scalar_tac) (hlt.trans_le (hkl.trans ((PathRep.lt hp).le.trans bound))) ha1) ?_
           rintro ⟨checked,next,v⟩ status
           cases checked with
           | Err reason =>
@@ -161,13 +175,17 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
             exact ⟨status,by omega⟩
           | Ok =>
             obtain ⟨valid,rfl⟩ := status
-            refine spec_bind (hget before) ?_
-            intro found1 hf1
-            simp only [spec_ok]
+            obtain ⟨found1,get,hf1⟩ := spec_imp_exists (hget before)
+            simp only [get,uncurry,bind_ok,spec_ok]
             have hbl : before.val < current.val := hw.2.1 _ _ hc before.val (by simp [cellParts])
             have hkp' : key.take (key.length - (above.val.length + 1)) = kp := by
               rw [← hkp]; congr 1
-            refine ⟨⟨valid,⟨by rw [hav1]; simp; omega, ?_⟩, ?_, ?_, hf1, ?_⟩, by rw [hav1]; simp; omega⟩
+            refine ⟨⟨valid,?_,⟨by rw [hav1]; simp; omega, ?_⟩, ?_, ?_, hf1, ?_⟩, by rw [hav1]; simp; omega⟩
+            · rw [run,eval.paths.ascend_to_known_loop,Cursor.cursor_loop_eq]
+              simp only [eval.paths.ascend_to_known_loop.body, given_index_cell heap current _ hc,
+                plainPaths,plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.ascend,ha1,
+                get,bind_ok,uncurry]
+              rfl
             · intro i st hi
               rw [hav1] at hi
               by_cases hil : i < above.val.length
@@ -211,7 +229,7 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
               exact hpp
             · rw [hav1]
               simp
-    · refine ⟨active,⟨by simp, fun i st hi => by simp at hi⟩, by simp, by simpa using hp, ?_, by simp⟩
+    · refine ⟨active,rfl,⟨by simp, fun i st hi => by simp at hi⟩, by simp, by simpa using hp, ?_, by simp⟩
       cases found <;> exact hfound
   refine spec_bind hloop ?_
   rintro ⟨next,above,result⟩ post
@@ -221,10 +239,12 @@ theorem ascend_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathMode
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] using post
   | Ok found1 =>
-    obtain ⟨alive,hway,hnot,k,p0,hk,hp0,hpr,hlast⟩ := post
+    obtain ⟨alive,run,hway,hnot,k,p0,hk,hp0,hpr,hlast⟩ := post
     subst hk
     simp only [core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,spec_ok]
-    exact ⟨alive,hway,hnot,p0,hp0,hpr,hlast⟩
+    refine ⟨alive,?_,hway,hnot,p0,hp0,hpr,hlast⟩
+    unfold start at run
+    simp only [run,uncurry,bind_ok]
 
 theorem known_above_spec_of {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) {ix : eval.paths.PathIndex} (S : Usize → Prop)
@@ -241,11 +261,12 @@ theorem known_above_spec_of {nodes : List ir.program.Node} {heap : eval.heap.Hea
         | none => p0 = path
         | some st => st.2.1 = p0 ⦄ := by
   unfold eval.paths.known_above
-  refine spec_bind (ascend_spec directPaths (state := ()) trivial hw S H hget h0 path key hp) ?_
+  refine spec_bind (ascend_spec directPaths (state := ()) trivial hw S H hget h0 path key hp
+    heap.cells.property) ?_
   rintro ⟨result,next⟩ post
   cases result with
   | Err => exact False.elim post
-  | Ok pair => exact (spec_ok _).mpr post.2
+  | Ok pair => exact (spec_ok _).mpr post.2.2
 
 /-- `known_above` gives the position of the nearest path above that the index holds, and the way up
 to it, on which the index holds no path. The index holds the empty path. -/

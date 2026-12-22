@@ -63,8 +63,11 @@ data hyper: measure
 data hyper_cubed: measure
   -> unit hyper_meter_cubed: hyper_meter^3
 "#;
-    let plan = document::load_ok(code).plan("physics", "2026").unwrap();
-    assert_eq!(plan.units("hyper_cubed").unwrap(), ["hyper_meter_cubed"]);
+    let plan = document::load_ok(code).plan("physics").unwrap();
+    assert_eq!(
+        plan.units("2026", "hyper_cubed").unwrap(),
+        ["hyper_meter_cubed"]
+    );
     let product = format!("{code}rule volume: 2 hyper_meter * 2 hyper_meter * 2 hyper_meter\n");
     assert_eq!(
         document::formatted(&product, "physics", "volume"),

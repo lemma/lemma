@@ -185,5 +185,6 @@ theorem strictIds_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr} {n : i
   | violate h => rw [h] at hn; cases hn; exact .nil
   | list h => rw [h] at hn; cases hn; exact .nil
   | sizeOf h => rw [h] at hn; cases hn; exact .nil
+  | isVeto h _ => rw [h] at hn; cases hn; exact .nil
 
 end Lemma.Link.QueryMust

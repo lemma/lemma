@@ -177,9 +177,9 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
         OFFER.replace("options offered", "options missing"),
         OFFER.replace("number list -> options offered", "number list -> minimum 3"),
         OFFER.replace("number list -> options offered", "number list -> length 3"),
-        "spec annual_return\ndata discount: ratio -> decimals 2".into(),
+        "spec annual_return\ndata discount: ratio -> precision 0.01".into(),
         "spec annual_return\ndata length: number -> length 3".into(),
-        "spec annual_return\ndata rate: number -> decimals 10000".into(),
+        "spec annual_return\ndata rate: number -> precision 0".into(),
         "spec annual_return\ndata band: number range -> options 1...4 -> with 1...5".into(),
     ] {
         assert!(
@@ -190,11 +190,11 @@ fn scalar_constraint_validation_rejects_bad_types_and_option_sources() {
 }
 
 #[test]
-fn decimal_steps_follow_the_core_exact_limit() {
+fn a_small_precision_step_stays_exact() {
     let source = "spec annual_return
-data margin: number -> decimals 39 -> with 2.5
+data margin: number -> precision 0.000000000000000000000000000000000000001 -> with 2.5
 rule result: margin * 2";
-    let p = load(artifact(source).expect("exact decimal step"));
+    let p = load(artifact(source).expect("exact precision step"));
     let a = p.evaluate(Input::default()).expect("margin");
     assert_eq!(integer(&a, label(&p, "result")), 5);
 }
@@ -466,4 +466,124 @@ rule total: price as shop.eur as number";
             ));
         }
     }
+}
+
+#[test]
+fn strict_bounds_exclude_equality_and_preserve_inclusive_bounds() {
+    use crate::{data, Engine, Requirement};
+    let mut engine = Engine::new();
+    engine
+        .load(
+            "spec admission
+data age: number -> above 18 -> below 65
+data years: number -> minimum 18 -> maximum 65
+rule eligible_age: age
+rule service: years",
+        )
+        .unwrap();
+    let plan = engine.plan("admission").unwrap();
+    for (age, expected) in [
+        (17, Some(Requirement::Above)),
+        (18, Some(Requirement::Above)),
+        (19, None),
+        (64, None),
+        (65, Some(Requirement::Below)),
+        (66, Some(Requirement::Below)),
+    ] {
+        let answer = plan
+            .evaluate("2026", "2026", data! {"age":age,"years":age})
+            .unwrap();
+        assert_eq!(
+            answer["eligible_age"]
+                .violations()
+                .first()
+                .map(|v| &v.requirement),
+            expected.as_ref()
+        );
+        assert_eq!(
+            answer["service"].value().is_some(),
+            (18..=65).contains(&age)
+        );
+    }
+}
+
+#[test]
+fn strict_bounds_check_samples_and_empty_intersections() {
+    for declaration in [
+        "number -> above 4 -> maximum 4",
+        "number -> minimum 4 -> below 4",
+        "number -> above 4 -> below 4",
+        "number -> above 4 -> with 4",
+        "number -> below 4 -> option 4",
+        "number -> below 4 -> suggest 4",
+        "date -> above 2025-01-01 -> with 2025-01-01",
+        "number range -> below 0",
+        "number range -> lower 1 -> upper 5 -> above 4",
+        "number range -> above 4 -> maximum 4",
+        "number range -> below 4 -> with 1...5",
+    ] {
+        let source =
+            format!("spec annual_return\ndata payment: {declaration}\nrule result: payment");
+        assert!(
+            matches!(artifact(&source), Err(Error::Source { .. })),
+            "{declaration}"
+        );
+    }
+}
+
+#[test]
+fn saved_strict_ranges_check_width_independently_of_inherited_endpoints() {
+    use crate::runtime::goal;
+    let source = "spec annual_return
+data score: number -> above 0 -> below 100
+data band: score range -> above 5 -> below 10
+rule result: band as number";
+    let p = load_saved(&artifact(source).unwrap().into_bytes().unwrap());
+    for (lo, hi, expected) in [
+        (0, 7, Some(goal::LOWER_EXCLUSIVE)),
+        (93, 100, Some(goal::UPPER_EXCLUSIVE)),
+        (1, 6, Some(goal::ABOVE)),
+        (1, 11, Some(goal::BELOW)),
+        (1, 8, None),
+    ] {
+        let mut input = Input::default();
+        input
+            .values
+            .extend([ReqVal::Num(from_i64(lo)), ReqVal::Num(from_i64(hi))]);
+        input.supply(
+            p.key(&[Segment::Member("band".into())]).unwrap(),
+            ReqVal::Range(0, 1),
+        );
+        let answer = p.evaluate(input).unwrap();
+        let rule = label(&p, "result");
+        if let Some(goal) = expected {
+            assert!(
+                matches!(answer.violations(rule).unwrap()[0].requirement,Req::Stated(g,_) if *g == goal)
+            );
+        } else {
+            assert_eq!(integer(&answer, rule), 7);
+        }
+    }
+}
+
+#[test]
+fn format_two_message_ids_are_not_strict_bounds() {
+    let source = r#"spec annual_return
+rule result: veto "Return is closed""#;
+    let mut doc: serde_json::Value =
+        serde_json::from_slice(&artifact(source).unwrap().into_bytes().unwrap()).unwrap();
+    doc["format"] = 2.into();
+    for expr in doc["expressions"].as_array_mut().unwrap() {
+        if let Some(args) = expr.get_mut("Violate") {
+            if args[0] == crate::runtime::goal::FIRST_MESSAGE {
+                args[0] = 17.into();
+            }
+        }
+    }
+    let p = load_saved(&serde_json::to_vec(&doc).unwrap());
+    let a = p.evaluate(Input::default()).unwrap();
+    assert_eq!(
+        a.violations(label(&p, "result")).unwrap()[0].message,
+        Some("Return is closed")
+    );
 }

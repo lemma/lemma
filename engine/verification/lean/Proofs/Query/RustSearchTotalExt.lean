@@ -287,6 +287,7 @@ theorem ext_step (H : Hyp w A) {N : Memo} (hN : NodeOk w.ctx N)
   | unit => exact total_unit H htot hM hsize hP trivial
   | prim => exact total_prim H htot hM hlit hP trivial
   | range => exact total_prim H htot hM hlit hP trivial
+  | isVeto => exact total_prim H htot hM hlit hP trivial
   | lower => exact total_prim H htot hM hlit hP trivial
   | upper => exact total_prim H htot hM hlit hP trivial
   | member => exact total_prim H htot hM hlit hP trivial

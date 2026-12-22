@@ -77,8 +77,8 @@ theorem frame_extend_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       FrameRep nodes r.2 r.1.val (Φ.extend op t jl) ⦄ := by
   obtain ⟨I, bl, ol⟩ := Φ
   obtain ⟨i, o, hfi, hfo, hI, ho⟩ := frame_instance_owner hΦ
-  unfold eval.cells.frame_extend
-  rw [hfi, bind_ok, hfo, bind_ok]
+  unfold eval.cells.frame_extend eval.cells.frame_parts
+  simp only [hfi,hfo,bind_ok,uncurry]
   apply spec_mono (intern_grew heap (.Frame i o { thunk, position := j, operator } frame) hwf
     (fun _ => hprog) hroom
     (by

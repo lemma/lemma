@@ -7,11 +7,11 @@ pub mod document;
 use lemma_engine::parsing::{CommandArg, PrimitiveKind as Kind, TypeConstraintCommand as Bound};
 
 fn assert_bounds(code: &str, field: &str, kind: Kind, expected: &[(Bound, &str)]) {
-    let plan = document::load_ok(code)
-        .plan("s", "2026-03-07")
-        .expect("plan");
-    assert_eq!(plan.primitive(field), Some(kind));
-    let bounds = plan.bounds(field).expect("static input bounds");
+    let plan = document::load_ok(code).plan("s").expect("plan");
+    assert_eq!(plan.primitive("2026-03-07", field), Some(kind));
+    let bounds = plan
+        .bounds("2026-03-07", field)
+        .expect("static input bounds");
     assert_eq!(bounds.len(), expected.len());
     for (row, (command, value)) in bounds.iter().zip(expected) {
         assert_eq!(row.command, *command);
@@ -157,7 +157,7 @@ rule out: shipment
 fn custom_measure_range_overlay_vetoes_endpoint() {
     use lemma_engine::InputValue::Amount;
     let code = cargo_mass_shipment_ok();
-    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(50.into(),"kilogram".into())..Amount(1.into(),"tonne".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("s","2026-03-07","2026-03-07", lemma_engine::data!{"shipment":Amount(50.into(),"kilogram".into())..Amount(1.into(),"tonne".into())}).expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].path, "shipment");
@@ -172,7 +172,7 @@ fn custom_measure_range_overlay_vetoes_endpoint() {
 fn custom_measure_range_overlay_vetoes_width() {
     use lemma_engine::InputValue::Amount;
     let code = cargo_mass_shipment_ok();
-    let answer = document::load_ok(code).evaluate("s","2026-03-07",lemma_engine::data!{"shipment":Amount(1.into(),"tonne".into())..Amount(rust_decimal::Decimal::new(11,1).into(),"tonne".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("s","2026-03-07","2026-03-07", lemma_engine::data!{"shipment":Amount(1.into(),"tonne".into())..Amount(rust_decimal::Decimal::new(11,1).into(),"tonne".into())}).expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
     assert_eq!(violations[0].path, "shipment");
@@ -573,7 +573,12 @@ data tier: number range
 rule out: tier
 "#;
     let answer = document::load_ok(code)
-        .evaluate("s", "2026-03-07", lemma_engine::data! {"tier":0..5})
+        .evaluate(
+            "s",
+            "2026-03-07",
+            "2026-03-07",
+            lemma_engine::data! {"tier":0..5},
+        )
         .expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
@@ -642,10 +647,10 @@ rule out: band
 #[test]
 fn type_detail_lines_emit_range_bounds() {
     let plan = document::load_ok(cargo_mass_shipment_ok())
-        .plan("s", "2026")
+        .plan("s")
         .expect("plan");
     let lines = plan
-        .bounds("shipment")
+        .bounds("2026", "shipment")
         .expect("shipment bounds")
         .iter()
         .map(ToString::to_string)
@@ -665,13 +670,19 @@ fn type_detail_lines_emit_range_bounds() {
 fn measure_range_units_do_not_gain_lower_upper_fields() {
     use lemma_engine::parsing::{DataValue, UnitArg};
     let plan = document::load_ok(cargo_mass_shipment_ok())
-        .plan("s", "2026")
+        .plan("s")
         .expect("plan");
-    assert_eq!(plan.primitive("shipment"), Some(Kind::MeasureRange));
-    assert_eq!(plan.bounds("shipment").expect("shipment bounds").len(), 4);
-    assert_eq!(plan.bounds("cargo_mass"), Some([].as_slice()));
+    assert_eq!(plan.primitive("2026", "shipment"), Some(Kind::MeasureRange));
+    assert_eq!(
+        plan.bounds("2026", "shipment")
+            .expect("shipment bounds")
+            .len(),
+        4
+    );
+    assert_eq!(plan.bounds("2026", "cargo_mass"), Some([].as_slice()));
     let mass = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()

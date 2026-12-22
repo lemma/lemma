@@ -351,6 +351,9 @@ theorem Memo.Agree.noValue' {M M' : Memo} (hA : M.Agree M') {π : Place} {v : Va
 theorem Step.det {c : Ctx} {M M' : Memo} (hA : M.Agree M') {π : Place} {rs rs' : List Place}
     {o o' : Outcome} (h : Step c M π rs o) (h' : Step c M' π rs' o') : rs = rs' ∧ o = o' := by
   cases h with
+  | isVeto h =>
+    cases h' with
+    | isVeto h' => exact ⟨rfl, congrArg Outcome.inspectVeto (hA.eq h h')⟩
   | boolean => cases h'; exact ⟨rfl, rfl⟩
   | number => cases h'; exact ⟨rfl, rfl⟩
   | text => cases h'; exact ⟨rfl, rfl⟩

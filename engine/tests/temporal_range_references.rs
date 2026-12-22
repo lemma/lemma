@@ -25,7 +25,7 @@ rule v: 42
         at,
         message,
         suggestion,
-    }) = engine.plan("consumer", "2025-01-01")
+    }) = engine.plan("consumer")
     else {
         panic!("expected an uncovered dependency");
     };
@@ -57,7 +57,7 @@ rule v: 42
         at,
         message,
         suggestion,
-    }) = engine.plan("consumer", "0001-01-01")
+    }) = engine.plan("consumer")
     else {
         panic!("expected an uncovered dependency");
     };
@@ -87,7 +87,12 @@ rule v: 42
 
     assert_eq!(
         engine
-            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .evaluate(
+                "consumer",
+                "2025-03-01",
+                "2025-03-01",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"]
             .format(),
         Some("42")
@@ -127,7 +132,12 @@ rule x: 2
     // Consumer slice start is 2025-01-01; nested `child` must use T=2025-10-01 → x=2.
     assert_eq!(
         engine
-            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .evaluate(
+                "consumer",
+                "2025-03-01",
+                "2025-03-01",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"]
             .format(),
         Some("2")
@@ -164,7 +174,12 @@ rule x: 2
 
     assert_eq!(
         engine
-            .evaluate("consumer", "2025-11-01", lemma_engine::data! {})
+            .evaluate(
+                "consumer",
+                "2025-11-01",
+                "2025-11-01",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"]
             .format(),
         Some("2")
@@ -195,7 +210,12 @@ rule v: 20
 
     assert_eq!(
         engine
-            .evaluate("consumer", "2025-02-01", lemma_engine::data! {})
+            .evaluate(
+                "consumer",
+                "2025-02-01",
+                "2025-02-01",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"]
             .format(),
         Some("10")
@@ -234,14 +254,24 @@ rule v: 20
 
     // Slice 1: [2025-01-01, 2025-06-01) — dep_a Jan, dep_b pinned at T=2025-04-01 → Jan
     let r1 = engine
-        .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+        .evaluate(
+            "consumer",
+            "2025-03-01",
+            "2025-03-01",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(r1["out_a"].format(), Some("1"));
     assert_eq!(r1["out_b"].format(), Some("10"));
 
     // Slice 2: [2025-06-01, +inf) — dep_a June, dep_b still pinned at T=2025-04-01 → Jan
     let r2 = engine
-        .evaluate("consumer", "2025-09-01", lemma_engine::data! {})
+        .evaluate(
+            "consumer",
+            "2025-09-01",
+            "2025-09-01",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(r2["out_a"].format(), Some("2"));
     assert_eq!(r2["out_b"].format(), Some("10"));
@@ -276,7 +306,12 @@ data money: measure
 
     assert_eq!(
         engine
-            .evaluate("consumer", "2025-03-01", lemma_engine::data! {})
+            .evaluate(
+                "consumer",
+                "2025-03-01",
+                "2025-03-01",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["out"]
             .format(),
         Some("10 usd")

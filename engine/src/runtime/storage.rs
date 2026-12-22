@@ -777,6 +777,57 @@ rule due: order.total"#,
 
     #[cfg(feature = "compiler")]
     #[test]
+    fn selected_family_reuses_the_root_buffer_and_keeps_the_host_through_replay() {
+        use crate::runtime::{Input, Response, END_OF_DATES};
+        use crate::verified::eval::{
+            cells::num_of,
+            outcome::{same_place, Outcome},
+        };
+        use crate::verified::math::rationals::small_integer;
+
+        let plan = crate::compile_plan(
+            "duty.lemma",
+            "spec duty
+rule due: 80
+spec duty 2025
+rule net: 100
+rule rate: 2
+rule premium: 5
+rule tax: net * rate
+rule due: tax + premium",
+            crate::Selection {
+                repository: None,
+                name: "duty",
+                instant: 0,
+            },
+            &crate::ResourceLimits::representation(),
+        )
+        .unwrap();
+        assert!(plan.rows.family.is_some());
+        for (instant, expected, count) in [(0, 80, 1), (END_OF_DATES - 1, 205, 5)] {
+            let label = plan.label_at(instant, "due").unwrap();
+            every_refusal(|host| {
+                let mut answer = Response::evaluate_on(&plan, instant, Input::default(), host)?;
+                assert_eq!(answer.roots.len(), count);
+                let root = answer.root(label).unwrap();
+                let Some(Outcome::Val(value)) = answer.outcome(label) else {
+                    panic!("expected a duty amount");
+                };
+                assert_eq!(
+                    small_integer(&num_of(answer.heap(), value).unwrap()),
+                    Some(expected)
+                );
+                let trace = answer.explain_on(root, host)?;
+                let due = trace.last().unwrap();
+                assert!(same_place(due.place, root));
+                assert!(matches!(due.outcome, Outcome::Val(id) if id == value));
+                Ok(())
+            });
+        }
+    }
+
+    #[cfg(feature = "compiler")]
+    #[test]
     fn one_input_reaches_each_selected_version_or_stops_on_the_refused_buffer() {
         use crate::runtime::{Input, Segment, END_OF_DATES};
         use crate::verified::{eval::request::ReqVal, math::rationals::from_i64};
@@ -885,6 +936,87 @@ rule due: fee.tax",
                 Err(RequestError::AllocationRefused)
             ));
             assert_eq!(denied.requests, requests[..refuse]);
+        }
+    }
+
+    #[test]
+    fn replay_continues_the_root_allocation_history_and_preserves_the_inspected_cause() {
+        use super::super::{
+            tests::{inspected_taxes, invalid_income},
+            Input, Response,
+        };
+        use crate::verified::eval::{
+            cells::is_bool_value,
+            outcome::{same_place, Outcome},
+        };
+
+        let plan = inspected_taxes();
+        let label = plan.label("rejected").unwrap();
+        for (input, established) in [
+            (Input::default as fn() -> Input, false),
+            (invalid_income, true),
+        ] {
+            every_refusal(|host| {
+                let mut answer =
+                    Response::evaluate_on(&plan, plan.sources.selection, input(), host)?;
+                let root = answer.root(label).unwrap();
+                let before = host.requests.len();
+                let trace = answer.explain_on(root, host)?;
+                assert!(host.requests.len() > before);
+                let inspection = trace.last().unwrap();
+                assert!(same_place(inspection.place, root));
+                let [operand] = inspection.reads.as_slice() else {
+                    panic!("inspection reads exactly its operand");
+                };
+                let cause = trace
+                    .iter()
+                    .find(|e| same_place(e.place, *operand))
+                    .unwrap();
+                let Outcome::Violation(id) = cause.outcome else {
+                    panic!("expected the income violation");
+                };
+                assert_eq!(answer.heap.sources_of(id).len(), 1);
+                match inspection.outcome {
+                    Outcome::Val(value) => {
+                        assert!(established);
+                        assert!(is_bool_value(&answer.heap, value, true));
+                    }
+                    Outcome::Violation(pending) => {
+                        assert!(!established);
+                        assert_eq!(pending, id);
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+
+    #[test]
+    fn path_aliases_preserve_the_first_binding_and_stop_at_the_refused_growth() {
+        use super::super::Input;
+        use crate::verified::eval::{heap::Seg, request::ReqVal};
+
+        for count in [32, 33] {
+            every_refusal(|host| {
+                let mut input = Input::default();
+                input.paths.push(vec![Seg::Label(5)]);
+                for row in 1..count - 1 {
+                    let path = input.extend_path(0, vec![Seg::Position(row), Seg::Label(9)]);
+                    input.supply_at(path, ReqVal::Bool(true));
+                }
+                input
+                    .paths
+                    .push(vec![Seg::Label(5), Seg::Position(1), Seg::Label(9)]);
+                input.entries.push((count - 1, input.values.len()));
+                match input.finish_on(host) {
+                    Err(RequestError::DuplicateKey(i)) => assert_eq!(i, count - 1),
+                    Err(other) => return Err(other),
+                    Ok(_) => panic!("a second binding of the same key must be rejected"),
+                }
+                let scratch = (size_of::<usize>(), 0, count);
+                assert_eq!(host.requests[0] == scratch, count > 32);
+                Ok(())
+            });
         }
     }
 

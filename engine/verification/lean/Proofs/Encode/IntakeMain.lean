@@ -31,7 +31,7 @@ theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
       ctx.program.root ctx.annotations ctx.tables ctx.request.values ctx.request.entries
       ctx.request.first heap state ctx.request.entries paths 0#usize ⦃ r =>
         match r.1 with
-        | .Err reason => model.stopped reason
+        | .Err reason => model.stopped r.2 reason
         | .Ok b => model.live r.2 ∧ (b = true → AllGood c heap ctx.request) ∧
           (b = false → ¬ AllGood c heap ctx.request) ⦄ := by
   unfold eval.intake.check_loop
@@ -40,7 +40,7 @@ theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
       ctx.request.entries.val.length - q.2.2.2.val)
     (inv := fun q => q.2.2.2.val ≤ ctx.request.entries.val.length ∧
       match q.1 with
-      | .Err reason => model.stopped reason
+      | .Err reason => model.stopped q.2.1 reason
       | .Ok ok => model.live q.2.1 ∧ (∃ ps', PathsInv ctx heap c q.2.2.1 ps') ∧
         (ok = true → ∀ t < q.2.2.2.val, FirstEntry ctx.request.entries.val t →
           GoodEntry c heap ctx.request t) ∧
@@ -80,7 +80,7 @@ theorem intake_loop_spec {M : Type} {ops : eval.paths.PathBuffer M}
             exact ⟨fun h => UScalar.eq_of_val_eq h, fun h => by rw [h]⟩
           obtain ⟨k, x, hk, hx⟩ := E.req.1 (key, i2e) (List.mem_of_getElem? hei)
           refine spec_bind (Pₘ := fun r => match r.2.2 with
-            | .Err reason => model.stopped reason
+            | .Err reason => model.stopped r.1 reason
             | .Ok b => model.live r.1 ∧ (∃ ps2, PathsInv ctx heap c r.2.1 ps2) ∧
               (FirstEntry ctx.request.entries.val i.val →
                 (b = true ↔ c.evidence.KeyOf c.prog k ∧ c.PathMade k)) ∧

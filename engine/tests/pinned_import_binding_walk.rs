@@ -7,7 +7,7 @@ use lemma_engine::{Engine, Error};
 fn load(code: &str) -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(("pinned_walk.lemma", code))?;
-    engine.plan("app", "2026-06-01")?;
+    engine.plan("app")?;
     Ok(())
 }
 

@@ -234,14 +234,12 @@ rule is_past: past_point in past
 fn assert_event_violation(code: &str, rules: &[&str]) {
     let engine = document::load_ok(code);
     let at = "2026-03-08T12:00:00Z";
-    let plan = engine.plan("test", at).unwrap();
+    let plan = engine.plan("test").unwrap();
     assert_eq!(
-        plan.primitive("event_date"),
+        plan.primitive(at, "event_date"),
         Some(lemma_engine::parsing::PrimitiveKind::Date)
     );
-    let answer = plan
-        .evaluate(lemma_engine::data! {"now":lemma_engine::InputValue::Date(at.into())})
-        .unwrap();
+    let answer = plan.evaluate(at, at, lemma_engine::data! {}).unwrap();
     assert!(answer["event_date"].needed().is_empty());
     for &rule in rules {
         let sources = answer[rule].violations();

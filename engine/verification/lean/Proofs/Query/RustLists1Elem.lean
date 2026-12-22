@@ -133,9 +133,9 @@ theorem element_places_spec (hw : WfHeap nodes heap) (hprog : WfExprs nodes)
 
 /-- `thunk_read` of a ready thunk: its value. -/
 theorem thunk_read_ready {t : Usize} {u : Value} (ht : ThunkRep nodes heap t.val (.ready u)) :
-    eval.query.astep.lists.thunk_read heap t ⦃ r =>
+    eval.reads.thunk_read heap t ⦃ r =>
       ∃ v, r = .Ok v ∧ ValueRep nodes heap v.val u ⦄ := by
-  unfold eval.query.astep.lists.thunk_read
+  unfold eval.reads.thunk_read
   cases ht with
   | ready h hv =>
     rw [given_index_cell heap t _ h, bind_ok]
@@ -144,9 +144,9 @@ theorem thunk_read_ready {t : Usize} {u : Value} (ht : ThunkRep nodes heap t.val
 /-- `thunk_read` of a pending thunk: its place. -/
 theorem thunk_read_pending {t : Usize} {e : Expr} {Ψ : Ir.Frame}
     (ht : ThunkRep nodes heap t.val (.pending e Ψ)) :
-    eval.query.astep.lists.thunk_read heap t ⦃ r =>
+    eval.reads.thunk_read heap t ⦃ r =>
       ∃ p, r = .Err p ∧ PlaceRep nodes heap p ⟨Ψ, e⟩ ⦄ := by
-  unfold eval.query.astep.lists.thunk_read
+  unfold eval.reads.thunk_read
   cases ht with
   | pending h he hf =>
     rw [given_index_cell heap t _ h, bind_ok]

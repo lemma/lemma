@@ -125,6 +125,8 @@ structure WorkFor (c : Ctx) (E : List Entry) (W : Nat) : Prop where
   len : E.length ≤ W
   rows : ∀ e ∈ E, e.outcome.listLen * (c.prog.maxKey + 1) ≤ W
   reads : ∀ e ∈ E, e.reads.length + suppliedCost c e.place ≤ W
+  requestIndex : c.requestIndex ≤ W
+  program : planWork c.prog c.ann ≤ W
 
 /-- The machine stops for the indices, and the work is more than a 64th of them. -/
 def Stopped (W : Nat) (s : eval.storage.Stop) : Prop := s = .Index ∧ stepRoom < W

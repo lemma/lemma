@@ -197,7 +197,7 @@ fn round_supplied_data_to_a_step_writes_the_step_unit() {
     let data =
         lemma_engine::data! {"weight":lemma_engine::InputValue::Amount(2600.into(), "gram".into())};
     let answer = document::load_ok(code)
-        .evaluate("s", "2026-03-07", data)
+        .evaluate("s", "2026-03-07", "2026-03-07", data)
         .expect("evaluate");
     assert_eq!(answer["r"].format(), Some("3 kilogram"));
 }
@@ -207,7 +207,7 @@ fn round_supplied_data_to_a_gram_step() {
     let code = format!("spec s\n{MASS}\ndata weight: mass\nrule r: weight -> round 1 gram");
     let data = lemma_engine::data! {"weight":lemma_engine::InputValue::Amount(rust_decimal::Decimal::new(26,1).into(), "kilogram".into())};
     let answer = document::load_ok(code)
-        .evaluate("s", "2026-03-07", data)
+        .evaluate("s", "2026-03-07", "2026-03-07", data)
         .expect("evaluate");
     assert_eq!(answer["r"].format(), Some("2600 gram"));
 }

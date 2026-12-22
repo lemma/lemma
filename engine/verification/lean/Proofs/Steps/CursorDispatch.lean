@@ -59,7 +59,6 @@ theorem junction_cursor {ctx : eval.context.Ctx}
   | none =>
     change eval.steps.step_junction heap0 memo0 place b v.deref = _ at hres
     unfold eval.steps.step_junction at hres
-    obtain ⟨ps, _, hres⟩ := Lemma.Link.s1_bind_ok_inv hres
     obtain ⟨r, _, hres⟩ := Lemma.Link.s1_bind_ok_inv hres
     cases r with
     | Err p => simp at hres; rw [← hres.2.1]

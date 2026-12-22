@@ -207,10 +207,10 @@ pub fn workspace_names(engine: &Engine) -> std::collections::BTreeSet<&str> {
         .collect()
 }
 
-pub fn show_text(plan: &lemma_engine::Plan) -> String {
+pub fn show_text(plan: &crate::evaluation::Target) -> String {
     use std::fmt::Write;
     let mut output = String::new();
-    let selected = plan.show();
+    let selected = plan.spec();
     let spec = &selected.declaration;
     writeln!(output, "{}", spec.name).unwrap();
     if let Some(commentary) = &spec.commentary {

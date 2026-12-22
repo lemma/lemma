@@ -13,7 +13,7 @@ rule doubled: age * 2
 "#,
     );
     let a = engine
-        .evaluate("test", "2026", lemma_engine::data! {"age":"twenty"})
+        .evaluate("test", "2026", "2026", lemma_engine::data! {"age":"twenty"})
         .unwrap();
     let v = a["doubled"].violations();
     assert_eq!(v.len(), 1);
@@ -38,6 +38,7 @@ rule flagged: active
         .evaluate(
             "test",
             "2026",
+            "2026",
             lemma_engine::data! {"price":"expensive","quantity":5,"active":true},
         )
         .unwrap();
@@ -49,6 +50,7 @@ rule flagged: active
     let a = engine
         .evaluate(
             "test",
+            "2026",
             "2026",
             lemma_engine::data! {"price":100,"quantity":"five","active":true},
         )
@@ -62,6 +64,7 @@ rule flagged: active
         .evaluate(
             "test",
             "2026",
+            "2026",
             lemma_engine::data! {"price":100,"quantity":5,"active":"maybe"},
         )
         .unwrap();
@@ -73,6 +76,7 @@ rule flagged: active
     let a = engine
         .evaluate(
             "test",
+            "2026",
             "2026",
             lemma_engine::data! {"price":100,"quantity":5,"active":true},
         )
@@ -94,7 +98,12 @@ rule total: base_price * 1.2
 "#,
     );
     let a = engine
-        .evaluate("test", "2026", lemma_engine::data! {"base_price":"sixty"})
+        .evaluate(
+            "test",
+            "2026",
+            "2026",
+            lemma_engine::data! {"base_price":"sixty"},
+        )
         .unwrap();
     let v = a["total"].violations();
     assert_eq!(v.len(), 1);
@@ -102,7 +111,12 @@ rule total: base_price * 1.2
     assert_eq!(v[0].requirement, lemma_engine::Requirement::Shape);
     assert!(a["total"].value().is_none());
     let a = engine
-        .evaluate("test", "2026", lemma_engine::data! {"base_price":60})
+        .evaluate(
+            "test",
+            "2026",
+            "2026",
+            lemma_engine::data! {"base_price":60},
+        )
         .unwrap();
     assert_eq!(a["total"], 72);
 }
@@ -119,13 +133,14 @@ rule total: price * 1.1
     let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate(
         "test",
         "2026",
+        "2026",
         lemma_engine::data! {"price":100,"unknown_data":42},
     ) else {
         panic!("expected invalid path")
     };
     assert_eq!(path, "unknown_data");
     let a = engine
-        .evaluate("test", "2026", lemma_engine::data! {"price":100})
+        .evaluate("test", "2026", "2026", lemma_engine::data! {"price":100})
         .unwrap();
     assert_eq!(a["total"], 110);
 }
@@ -139,7 +154,7 @@ data p: ratio -> minimum 10%
 rule r: p
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"p":"5%"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"p":"5%"})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -163,7 +178,12 @@ rule r: p
         ))
         .unwrap();
     let answer = engine
-        .evaluate("s", "2026", data! {"p":InputValue::Percent(5.into())})
+        .evaluate(
+            "s",
+            "2026",
+            "2026",
+            data! {"p":InputValue::Percent(5.into())},
+        )
         .unwrap();
     assert!(answer["r"].violations().is_empty());
     let root = answer["r"].explain().root().unwrap();
@@ -183,7 +203,7 @@ data p: ratio -> maximum 50%
 rule r: p
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"p":"90%"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"p":"90%"})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -202,7 +222,7 @@ data d: std.duration -> minimum 1 day
 rule r: d
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"d":"12 hour"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"d":"12 hour"})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -223,6 +243,7 @@ rule r: when
     .evaluate(
         "s",
         "2026",
+        "2026",
         lemma_engine::data! {"when":lemma_engine::InputValue::Date("2023-06-15".into())},
     )
     .unwrap();
@@ -234,25 +255,23 @@ rule r: when
 }
 
 #[test]
-fn number_decimals_constraint_vetoes_excess_precision() {
+fn number_precision_constraint_rounds_a_value_between_steps() {
     let a = document::load_ok(
         r#"
 spec s
-data n: number -> decimals 2
+data n: number -> precision 0.01
 rule r: n
 "#,
     )
     .evaluate(
         "s",
         "2026",
+        "2026",
         lemma_engine::data! {"n":rust_decimal::Decimal::from_str_exact("3.14159").unwrap()},
     )
     .unwrap();
-    let v = a["r"].violations();
-    assert_eq!(v.len(), 1);
-    assert_eq!(v[0].path, "n");
-    assert_eq!(v[0].requirement, lemma_engine::Requirement::Decimals);
-    assert!(a["r"].value().is_none());
+    assert!(a["r"].violations().is_empty());
+    assert_eq!(a["r"].format(), Some("3.14"));
 }
 
 #[test]
@@ -264,7 +283,7 @@ data msg: text -> length 5
 rule r: msg
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"msg":"exact"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"msg":"exact"})
     .unwrap();
     assert_eq!(a["r"].format(), Some("exact"));
 }
@@ -307,9 +326,12 @@ data price: money
 rule r: price
 "#,
     );
-    let Err(lemma_engine::Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", lemma_engine::data! {"price":"100 meter"})
-    else {
+    let Err(lemma_engine::Error::InvalidValue { path, message }) = engine.evaluate(
+        "s",
+        "2026",
+        "2026",
+        lemma_engine::data! {"price":"100 meter"},
+    ) else {
         panic!("expected invalid value")
     };
     assert_eq!(path, "price");
@@ -327,6 +349,7 @@ rule span: bridge_height
     );
     let Err(lemma_engine::Error::InvalidValue { path, message }) = engine.evaluate(
         "bridge",
+        "2026",
         "2026",
         lemma_engine::data! {"bridge_height":"4 mete"},
     ) else {

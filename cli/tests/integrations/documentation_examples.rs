@@ -16,9 +16,12 @@ fn get_rule_value(
     rule: &str,
     data: IndexMap<String, String>,
 ) -> Outcome {
-    let plan = engine.plan(spec, "2026-06-01T12:00:00Z").unwrap();
-    let input = lemma_cli::evaluation::bind(&plan, serde_json::json!(data), &[]).unwrap();
-    let answer = plan.evaluate(input).unwrap();
+    let target = lemma_cli::evaluation::Target::new(engine, spec, "2026-06-01T12:00:00Z").unwrap();
+    let input = lemma_cli::evaluation::bind(&target, serde_json::json!(data), &[]).unwrap();
+    let answer = target
+        .plan
+        .evaluate(target.effective_at, &input.evaluation_at, input.data)
+        .unwrap();
     let outcome = answer.get(rule).expect("declared rule");
     let tree = outcome.explain();
     assert!(outcome.violations().is_empty(), "{tree}");

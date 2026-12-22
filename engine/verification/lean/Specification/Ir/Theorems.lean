@@ -41,13 +41,14 @@ def Explains (c : Ctx) : Prop :=
 
 /-! ## Provenance (theorem 4) -/
 
-/-- The value that decides an expression that a final violation does not decide: `false` for `and` and
-`all`, `true` for `or` and `any`. -/
+/-- The only Boolean that can replace a final violation read by this rule.
+A junction needs a deciding operand. An inspection needs all sources to be final. -/
 def Expr.Absorbing : Expr → Option Bool
   | .and _ => some false
   | .or _ => some true
   | .any .. => some true
   | .all .. => some false
+  | .isVeto _ => some true
   | _ => none
 
 /-- The requirement is one that a primitive raises, for some operator and operands (8). -/
@@ -305,7 +306,7 @@ first read (`ReadSources`):
 - **passed on:** every source of the violation that does not fail at the place is among `rd`, and
   the ones that do not fail come in the order of `rd`;
 - **exactly:** when no source fails at the place, the sources are exactly `rd`, but for `and`, `or`,
-  `any` and `all` that another operand decides, which are a value;
+  `any` and `all` decided by an operand, and `isVeto` inspecting an entirely final violation;
 - **supplied:** for a `given` that a request supplies, the sources that its parts contribute, in the
   order in which they are read (`SuppliedSources`), exist and are one list `L`, and the sources of the
   violation are exactly `L` without its repeats;
@@ -367,15 +368,17 @@ def RaisedOnce (c : Ctx) (es : List Entry) : Prop :=
 /-! ## A final violation is final (theorem 10) -/
 
 /-- If the rule of a place reads a violation with a final source, the place is a violation that holds
-that source, but for `and`, `or`, `any` and `all` when an operand read decides it: then the place is
-that value. -/
+that source except when an operand decides a Boolean junction or an explicit inspection
+observes a violation whose sources are all final. -/
 def FinalIsFinal (es : List Entry) : Prop :=
   ∀ i e, es[i]? = some e →
     let M := Memo.ofEntries (es.take i)
     ∀ r ∈ e.reads, ∀ o, M r = some o → ∀ s ∈ o.sources, s.IsFinal = true →
       s ∈ e.outcome.sources ∨
-        ∃ b, e.place.expr.Absorbing = some b ∧
-          (∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)
+        (∃ b, e.place.expr.Absorbing = some b ∧
+          (∃ r' ∈ e.reads, M r' = some (.val (.bool b))) ∧ e.outcome = .val (.bool b)) ∨
+        (∃ x, e.place.expr = .isVeto x ∧ r = ⟨e.place.frame, x⟩ ∧ o.AllFinal ∧
+          e.outcome = .val (.bool true))
 
 /-! ## Stability (theorem 7) -/
 

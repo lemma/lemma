@@ -4,7 +4,7 @@
 pub mod document;
 
 #[test]
-fn now_comes_from_supplied_data_independently_of_selection() {
+fn now_comes_from_evaluation_at_independently_of_selection() {
     let engine = document::load_ok(
         r#"
 spec test
@@ -13,18 +13,18 @@ rule current: now
 rule exact: current is 2026-03-07T14:30:00Z
 "#,
     );
-    let plan = engine.plan("test", "2024").unwrap();
-    let missing = plan.evaluate(lemma_engine::data! {}).unwrap();
-    let sources = missing["current"].violations();
-    let [source] = sources.as_slice() else {
-        panic!("missing clock")
-    };
-    assert_eq!(source.path, "now");
-    assert_eq!(source.requirement, lemma_engine::Requirement::Present);
+    let plan = engine.plan("test").unwrap();
+    let invalid = plan.evaluate("2024", "", lemma_engine::data! {});
+    assert!(matches!(invalid, Err(lemma_engine::Error::Parse(_))));
+    assert!(plan
+        .evaluate("2024", "2026", lemma_engine::data! {"now":"2024"})
+        .is_err());
     let supplied = plan
-        .evaluate(lemma_engine::data! {
-            "now": lemma_engine::InputValue::Date(document::instant(2026, 3, 7, 14, 30, 0))
-        })
+        .evaluate(
+            "2024",
+            &document::instant(2026, 3, 7, 14, 30, 0),
+            lemma_engine::data! {},
+        )
         .unwrap();
     assert!(matches!(
         supplied["exact"].value(),
@@ -768,8 +768,8 @@ rule was_recent: event_date in past 7 day
         .evaluate(
             "test",
             "2026",
+            "2026-03-07T12:00:00Z",
             lemma_engine::data! {
-                "now":lemma_engine::InputValue::Date("2026-03-07T12:00:00Z".into()),
                 "event_date":lemma_engine::InputValue::Date("2026-03-05".into())
             },
         )
@@ -793,8 +793,8 @@ rule was_recent: event_date in past 7 day
         .evaluate(
             "test",
             "2026",
+            "2026-03-07T12:00:00Z",
             lemma_engine::data! {
-                "now":lemma_engine::InputValue::Date("2026-03-07T12:00:00Z".into()),
                 "event_date":lemma_engine::InputValue::Date("2026-01-01".into())
             },
         )

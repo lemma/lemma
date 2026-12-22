@@ -24,7 +24,7 @@ fn load_deep(n: usize) -> lemma_engine::Engine {
 
 fn assert_tip(engine: &lemma_engine::Engine, tip: &str, expected: i64) {
     let answer = engine
-        .evaluate("bench_deep", "2026", lemma_engine::data! {"x0": 0})
+        .evaluate("bench_deep", "2026", "2026", lemma_engine::data! {"x0": 0})
         .expect("evaluate tip");
     assert_eq!(answer[tip], expected);
 }
@@ -51,7 +51,7 @@ fn deep_chain_tip_r56_and_r100_on_1mib_stack_succeeds() {
 
 fn assert_explained_tip(engine: &lemma_engine::Engine, tip: &str, expected: i64) {
     let answer = engine
-        .evaluate("bench_deep", "2026", lemma_engine::data! {"x0": 0})
+        .evaluate("bench_deep", "2026", "2026", lemma_engine::data! {"x0": 0})
         .expect("evaluate tip");
     assert_eq!(answer[tip], expected);
     let explanation = answer[tip].explain();

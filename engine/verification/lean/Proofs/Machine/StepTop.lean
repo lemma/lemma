@@ -33,6 +33,7 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p p')
     (hk : model.Cursor ctx c p heap memo named k) :
     ∃ ep, ep ∈ E ∧ ep.place = p' ∧
+    StepSide c (Memo.ofEntries es) p' ∧
     ∃ r named' heap1, eval.paths.NamedPaths.step named ctx heap memo p k keep =
         .ok (r, named', heap1) ∧
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
@@ -70,7 +71,7 @@ theorem step_on_top (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.h
   obtain ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', hpost⟩ :=
     model.step ctx heap c memo es named p p' k keep (Memo.ofEntries E) ep.reads ep.outcome
       henv hroom.1 hinv hp hfits hhas hans hk hle hstep hDBe
-  refine ⟨ep, hmem, hpp, r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
+  refine ⟨ep, hmem, hpp, hans, r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
   unfold NamedStepPost at hpost
   match r, hpost with
   | .Err s, hpost => exact ⟨hpost.1, hpost.2.2.imp_right fun h => ⟨h, hpost.2.1⟩⟩

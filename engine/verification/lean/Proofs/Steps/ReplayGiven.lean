@@ -23,6 +23,22 @@ def IsOk {α β : Type} (x : core.result.Result α β) : Prop := ∃ v, x = .Ok 
 
 section Memo
 
+theorem reads_pending_member (ctx : eval.context.Ctx) (i label : Usize) :
+    Reads nodes (fun h => eval.given.pending_member ctx h i label)
+      (fun h => eval.given.pending_member ctx h i label) (fun _ => True) (fun _ => True) := by
+  apply reads_of
+  intro h0 h r hx ran
+  unfold eval.given.pending_member at *
+  obtain ⟨d,hd,rest⟩ := s1_bind_ok_inv ran
+  obtain ⟨m,hm,last⟩ := s1_bind_ok_inv rest
+  rw [rx_instance_definition hx hd,bind_ok,hm,bind_ok]
+  cases m with
+  | none => exact last
+  | some member =>
+    obtain ⟨o,found,answer⟩ := s1_bind_ok_inv last
+    simp only [rx_instance_argument hx found,bind_ok]
+    exact answer
+
 variable {memo0 memo : eval.outcome.Memo} (hp : MemoExt memo0 memo)
 include hp
 
@@ -75,29 +91,21 @@ theorem runs_path_read (ctx : eval.context.Ctx) (kp : eval.given.KnownPath) :
     cases kp.class with
     | Made => exact runs_mbind_u (runs_value_inst _ _) (fun _ => runs_pair _ _)
     | Pending before label =>
-      dsimp only
-      refine runs_rbind_u (reads_instance_definition _ _) (fun d _ =>
-        runs_pbind (fun o ho => ?_))
-      clear ho
-      cases o with
-      | none => exact runs_fail _ _ _ _
-      | some m =>
-        dsimp only
-        refine runs_rbind_u (reads_instance_argument _ _ _) (fun o1 _ => runs_pbind (fun _ _ =>
-          runs_mbind_u (runs_member_place' _ _ _ _) (fun mp => ?_)))
-        refine runs_rbind (reads_get hp mp) (fun o2 _ => ?_) ?_
-        · cases o2 with
-          | none => exact runs_pair _ _
-          | some o3 =>
-            exact runs_pbind (fun _ _ => runs_pair _ _)
-        · intro o2 h r _ H hG
-          cases o2 with
-          | some _ => rfl
-          | none =>
-            simp only [ok.injEq] at H
-            subst H
-            obtain ⟨_, e⟩ := hG
-            cases e
+      refine runs_rbind_u (reads_pending_member ctx i label) (fun expr _ =>
+        runs_mbind_u (runs_member_place' _ _ _ _) (fun mp => ?_))
+      refine runs_rbind (reads_get hp mp) (fun o2 _ => ?_) ?_
+      · cases o2 with
+        | none => exact runs_pair _ _
+        | some o3 =>
+          exact runs_pbind (fun _ _ => runs_pair _ _)
+      · intro o2 h r _ H hG
+        cases o2 with
+        | some _ => rfl
+        | none =>
+          simp only [ok.injEq] at H
+          subst H
+          obtain ⟨_, e⟩ := hG
+          cases e
     | Wrong => exact runs_fail _ _ _ _
 
 theorem runs_read_factor (ctx : eval.context.Ctx) (known : eval.given.KnownPaths)
@@ -152,7 +160,7 @@ theorem runs_reads_amount (ctx : eval.context.Ctx) (known : eval.given.KnownPath
     exact hG
 
 theorem runs_reads_leaf (ctx : eval.context.Ctx) (known : eval.given.KnownPaths)
-    (s : eval.given.Sup) (e : ir.syntax.Elem) (id : Usize) :
+    (s : eval.given.Sup) (e : eval.given.Leaf) (id : Usize) :
     Runs nodes (fun h => eval.given.reads_leaf ctx h memo0 known s e id)
       (fun h => eval.given.reads_leaf ctx h memo known s e id) (fun r => IsDone r.1)
       (fun _ => True) := by
@@ -226,7 +234,7 @@ theorem runs_reads_elem (ctx : eval.context.Ctx) (known : eval.given.KnownPaths)
             obtain ⟨_, _, e⟩ := hG
             cases e
       all_goals exact runs_fail _ _ _ _
-  all_goals exact runs_reads_leaf hp ctx known s _ id
+  all_goals exact runs_pbind (fun kind _ => runs_reads_leaf hp ctx known s kind id)
 
 end Memo
 

@@ -1,5 +1,5 @@
 module
-public import Proofs.F1.Units
+public import Proofs.Apply.UnitCells
 public import Proofs.Steps.GivenAmountBase
 
 /-! `size_places` (`engine/src/core/eval/units.rs`) with the growth of the heap and the cells
@@ -35,11 +35,10 @@ theorem gvc_size_places (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ct
     obtain ⟨i, mU, uU, h, hm, hu⟩ := hex q hq
     exact ⟨i, .sizeOf h hm hu⟩
   obtain ⟨⟨r, heap'⟩, hr, hg, hrep⟩ := s1_spec_exists
-    (F1.size_places_loop_spec hwf hT names os nl os' hn hos hex' (by omega))
+    (F1.size_places_spec hwf hT names os nl os' hn hos
+      (fun _ q _ hq _ _ => hex' q (List.mem_of_getElem? hq)) (by omega))
   simp only at hg hrep
-  refine ⟨r, heap', ?_, hg, hrep⟩
-  unfold eval.units.size_places
-  exact hr
+  exact ⟨r, heap', hr, hg, hrep⟩
 
 theorem gvSizePlaces_proof : GvSizePlaces := by
   intro ctx heap c names os os' hp hos nl hn hex hroom

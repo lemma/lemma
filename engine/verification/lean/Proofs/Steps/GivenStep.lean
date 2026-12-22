@@ -239,11 +239,16 @@ theorem gv_concl_bind {α : Type} {ctx : eval.context.Ctx} {heap : eval.heap.Hea
     (h : StepConcl ctx heap c es π (k x)) : StepConcl ctx heap c es π (Std.bind m k) := by
   simp only [hm, bind_ok]; exact h
 
-theorem gv_units_cost (fs : List (Key × Nat × Nat × Int)) :
-    4 * fs.length ≤ (fs.map fun f => 8 * (f.1.length + 3)).sum := by
+theorem gv_units_storage (fs : List (Key × Nat × Nat × Int)) :
+    24 * fs.length ≤ (fs.map fun f => 8 * (f.1.length + 3)).sum := by
   induction fs with
   | nil => simp
   | cons f fs ih => simp only [List.map_cons, List.sum_cons, List.length_cons]; omega
+
+theorem gv_units_cost (fs : List (Key × Nat × Nat × Int)) :
+    4 * fs.length ≤ (fs.map fun f => 8 * (f.1.length + 3)).sum := by
+  have := gv_units_storage fs
+  omega
 
 theorem gv_leafCells_cost (v : ReqVal) : leafCells v ≤ v.cost := by
   cases v with
@@ -318,7 +323,6 @@ def GvFbRep (nodes : List ir.program.Node) : Option Usize → Option Expr → Pr
   | _, _ => False
 
 theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
-    (hCopy : GvCopyTy)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
     {l : Nat} {fb : Option Expr} {lU : Usize} {fbU : Option Usize}
@@ -341,8 +345,9 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
   have hroom := hRoom.slack
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
-  unfold eval.given.step_given
-  simp only [uncurry_apply_pair]
+  unfold eval.given.step_given eval.given.input
+  simp only [uncurry_apply_pair,
+    plan.occurrences.Direct.Insts.Lemma_irEvalGivenInputKey.member_key, Std.bind_assoc]
   obtain ⟨inst, hinstEq, hinst⟩ := s1_spec_exists (gv_frame_instance hΦ)
   rw [hinstEq]
   simp only [bind_ok]
@@ -351,7 +356,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
   simp only [bind_ok]
   cases o with
   | some tid =>
-    dsimp only
+    simp only [bind_ok, uncurry_apply_pair]
     obtain ⟨T, harg, hT⟩ := ho
     rw [hl.1] at harg
     obtain ⟨f, hfEq, hf⟩ := s1_spec_exists (gv_force hWH hWP.1 hMemo hAns.1 hT)
@@ -374,11 +379,12 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
       gv_path_push_small hI hWH hr1 hbase
         (show SegRep (eval.heap.Seg.Label lU) (Segment.label l) from hl) hcs
     rw [hpp]
-    simp only [bind_ok]
+    simp only [bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
     have hreq1 := gv_requestRep_ext hext1 hReq
     have hlk := given_request_lookup hwf1 hreq1 hkey
     obtain ⟨o1, hlkEq, hlk'⟩ := s1_spec_exists hlk
-    refine gv_concl_bind hlkEq ?_
+    rw [hlkEq]
+    simp only [bind_ok]
     have hΦ1 : FrameRep ctx.program.exprs.nodes.val heap1 place.frame.val Φ :=
       Lemma.Link.HeapSpec.heapExtends_frame hext1 hΦ
     have hMemo1 := gv_memoRep_ext hext1 hMemo
@@ -396,6 +402,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         obtain ⟨o2, heap2, hraise, hext2, hlen2, hcs2, hwf2, ho2⟩ :=
           hRaise ctx heap1 c place.frame Φ .Present .present ⟨hP, hWP, hwf1, hδ, hT⟩ hΦ1 trivial
             (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) (by omega) hcs1
+        simp only [bind_ok, uncurry_apply_pair]
         rw [hraise]
         simp only [bind_ok]
         exact gv_concl_of_post rfl (gv_post_present hwf2 harg0 hreqn ho2 (HeapSpec.heapExtends_trans hext1 hext2) hcs2 (by omega))
@@ -409,10 +416,11 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
         have hpl : PlaceRep ctx.program.exprs.nodes.val heap1
             ({ frame := place.frame, expr := e } : eval.outcome.Place) ⟨Φ, e'⟩ := ⟨hΦ1, hexpr⟩
         obtain ⟨s, hpassEq, hpass⟩ := s1_spec_exists (gv_pass hwf1 hWP.1 hMemo1 hAns.1 hpl)
+        simp only [bind_ok, uncurry_apply_pair]
         refine gv_concl_bind hpassEq ?_
         exact gv_concl_of_post rfl (gv_post_passed hwf1 hext1 hcs1 hlen1 harg0 hreqn hpass)
     | some v =>
-      dsimp only
+      simp only [bind_ok, uncurry_apply_pair]
       obtain ⟨rv, hreqrv, hrvrep⟩ : ∃ x, c.req (Φ.instance.path ++ [.label l]) = some x ∧
           ReqValRep ctx.request.values.val heap1 v.val x := by
         rcases hlk' with ⟨h, _⟩ | ⟨v', x, h, hrv, hx⟩
@@ -453,7 +461,6 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
               obtain ⟨m', hm', hmr⟩ := hm
               obtain rfl := Option.some.inj hm'
               exact ⟨D, md, rfl, hmem, hmr⟩
-        refine gv_concl_bind (hCopy mm.ty) ?_
         have hsup : SupRep ctx.program.exprs.nodes.val heap1
             { frame := place.frame, «instance» := inst, definition := d, label := lU, ty := mm.ty }
             Φ Φ.instance l md.ty := ⟨hΦ1, hinst1, rfl, hd, hl, hmr.2.1⟩
@@ -473,8 +480,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
 /-- `StepRefines.given`: the rule of `given` refines the Lean (`Step.givenBound`, `givenSupplied`,
 `givenFallback`, `givenPresent`), from the specifications of the functions that it uses and the room
 that the machine keeps in the heap. -/
-theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop)
-    (hCopy : GvCopyTy) :
+theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop) :
     StepRefines.given := by
   rintro ctx heap c memo es place ⟨Φ, e⟩ known l fb lu fbu ⟨hE, hπ, -, -, hSd⟩ he hnode hKnown
   simp only at he hKnown
@@ -490,7 +496,7 @@ theorem stepRefines_given (hRaise : GvRaise) (hTop : Helper.readsTop)
       rw [hnode] at h
       cases h
       exact ⟨hl, he⟩
-  exact gv_step_given hRaise hTop hCopy hE.core (hSd.pending l fb rfl)
+  exact gv_step_given hRaise hTop hE.core (hSd.pending l fb rfl)
     hE.2.2.2.2.2.2.2.1 hE.cellsSmall hΦ hrep.1 hrep.2 hKnown
 
 end Lemma.Link

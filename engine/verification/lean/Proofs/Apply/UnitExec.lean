@@ -19,7 +19,7 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
     (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.Unit factors))
     (exprs : alloc.vec.Vec Usize) (names : alloc.vec.Vec (Usize × Usize))
     (exps : alloc.vec.Vec I64) (mexps : alloc.vec.Vec (Usize × I64))
-    (hl0 : eval.steps.step_unit_loop0 (alloc.vec.Vec.deref factors) (alloc.vec.Vec.new Usize)
+    (hl0 : eval.steps.unit_columns_loop (alloc.vec.Vec.deref factors) (alloc.vec.Vec.new Usize)
       (alloc.vec.Vec.new (Usize × Usize)) (alloc.vec.Vec.new I64)
       (alloc.vec.Vec.new (Usize × I64)) 0#usize = ok (exprs, names, exps, mexps))
     (reads : alloc.vec.Vec eval.outcome.Place)
@@ -34,8 +34,8 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
           let g1 ← eval.reads.gather memo (alloc.vec.Vec.deref sizes)
           match g1 with
           | eval.reads.Gathered.Got x =>
-            let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
-            let all ← eval.steps.step_unit_loop2 x os 0#usize
+            let reads1 ← eval.steps.step_unit_loop0 reads sizes 0#usize
+            let all ← eval.steps.step_unit_loop1 x os 0#usize
             let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
             match s6 with
             | eval.outcomes.Strict.Values vs =>
@@ -55,7 +55,7 @@ theorem unit_exec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.
   unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
-  unfold eval.steps.step_unit
+  unfold eval.steps.step_unit eval.steps.unit_columns
   rw [hl0]
   simp only [bind_ok]
   show (do
@@ -83,8 +83,8 @@ theorem unit_exec2 (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval
         let g1 ← eval.reads.gather memo (alloc.vec.Vec.deref sizes)
         match g1 with
         | eval.reads.Gathered.Got x =>
-          let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
-          let all ← eval.steps.step_unit_loop2 x os 0#usize
+          let reads1 ← eval.steps.step_unit_loop0 reads sizes 0#usize
+          let all ← eval.steps.step_unit_loop1 x os 0#usize
           let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
           match s6 with
           | eval.outcomes.Strict.Values vs =>
@@ -104,8 +104,8 @@ theorem unit_exec2 (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval
         let g1 ← eval.reads.gather memo (alloc.vec.Vec.deref sizes)
         match g1 with
         | eval.reads.Gathered.Got x =>
-          let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
-          let all ← eval.steps.step_unit_loop2 x os 0#usize
+          let reads1 ← eval.steps.step_unit_loop0 reads sizes 0#usize
+          let all ← eval.steps.step_unit_loop1 x os 0#usize
           let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
           match s6 with
           | eval.outcomes.Strict.Values vs =>

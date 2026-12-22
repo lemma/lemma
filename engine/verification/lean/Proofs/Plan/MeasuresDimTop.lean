@@ -51,8 +51,8 @@ theorem dimension_from_proof {rp : ir.program.Program} {P : Program} (h : Progra
   obtain ⟨w,hw⟩ : ∃ w, cur1.val[pp.val]? = some w :=
     ⟨cur1.val[pp.val],List.getElem?_eq_getElem hpl⟩
   have hcv := hcf.2 pp.val m w hpp hw
-  have size : ids.len.val ≤ nameLimit := by
-    simpa using (nd_len hid2.1 hid2.2).trans (hp.2.2.trans measureLimit_le)
+  have size : ids.len.val ≤ nodeLimit := by
+    simpa using (nd_len hid2.1 hid2.2).trans (hp.2.2.trans measureLimit_le_nodeLimit)
   have fresh := Checks.dimensionTable ids.len size
   have last : LocalRead (fun inst state => do
       let (res,st) ← inst.premisesTableBufferSelfVecPairUsizeWideInst.fresh state ids.len

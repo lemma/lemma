@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.Replay
+public import Proofs.Heap.Frame
 public import Proofs.Steps.GivenAmountLoopEq
 public import Proofs.Steps.ListsMemo
 
@@ -75,14 +76,7 @@ theorem rx_args_of {s : eval.heap.Span} {r : Slice eval.heap.Arg} (H : h0.args_o
 
 theorem rx_rational {x : eval.heap.Number} {q : math.rationals.Rational}
     (H : h0.rational x = ok q) : h.rational x = ok q := by
-  unfold eval.heap.Heap.rational at H ⊢
-  cases x with
-  | Small _ => exact H
-  | Large neg s n =>
-    dsimp only at H ⊢
-    obtain ⟨w, hw, H⟩ := Lemma.Link.s1_bind_ok_inv H
-    rw [rx_range hx.2.2.1 hw, bind_ok]
-    exact H
+  exact (okTo_heap_Heap_rational hx x).run _ H
 
 theorem rx_frame_instance {f r : Usize} (H : eval.cells.frame_instance h0 f = ok r) :
     eval.cells.frame_instance h f = ok r := by
@@ -133,43 +127,21 @@ theorem rx_instance_argument {i l : Usize} {r : Option Usize}
 
 theorem rx_num_of {v : Usize} {r : Option math.rationals.Rational}
     (H : eval.cells.num_of h0 v = ok r) : eval.cells.num_of h v = ok r := by
-  unfold eval.cells.num_of at H ⊢
-  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok]
-  cases c <;> dsimp only at H ⊢
-  all_goals first
-    | exact H
-    | (obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-       rw [rx_rational hx ha, bind_ok]
-       exact H)
+  exact (okTo_num_of hx v).run _ H
+
+theorem okTo_try_operand {M} (limbs : plan.premises.TableBuffer M U32)
+    (dims : plan.premises.TableBuffer M (Usize × I64)) (v : Usize) (state : M) :
+    OkTo (eval.cells.try_operand_of limbs dims h0 v state)
+      (eval.cells.try_operand_of limbs dims h v state) := by
+  unfold eval.cells.try_operand_of eval.heap.Heap.dims_of
+  okto [okTo_cell hx,okTo_try_rational hx,okTo_dims hx,okTo_heap_Heap_words_of hx]
 
 theorem rx_operand_of {v : Usize} {r : Option primitives.Operand}
     (H : eval.cells.operand_of h0 v = ok r) : eval.cells.operand_of h v = ok r := by
-  unfold eval.cells.operand_of at H ⊢
-  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok]
-  cases c <;> dsimp only at H ⊢
-  case Num x =>
-    obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-    rw [rx_rational hx ha, bind_ok]
-    exact H
-  case Amount x m =>
-    cases m <;> dsimp only at H ⊢
-    case Ratio =>
-      obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-      rw [rx_rational hx ha, bind_ok]
-      exact H
-    case Dimension d =>
-      obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-      rw [rx_rational hx ha, bind_ok]
-      obtain ⟨b, hb, H⟩ := Lemma.Link.s1_bind_ok_inv H
-      rw [rx_dims_of hx hb, bind_ok]
-      exact H
-  case Text s =>
-    obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-    rw [rx_words_of hx ha, bind_ok]
-    exact H
-  all_goals exact H
+  have replay : OkTo (eval.cells.operand_of h0 v) (eval.cells.operand_of h v) := by
+    unfold eval.cells.operand_of
+    okto [okTo_try_operand hx]
+  exact replay.run _ H
 
 end Heap
 

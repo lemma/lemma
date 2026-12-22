@@ -309,7 +309,7 @@ theorem flows_spec (hwe : WfExprs nodes) {ctx : eval.context.Ctx}
     rw [hn _ h, bind_ok]
     dsimp only
     exact spec_decide_of_iff (flows_one_spec hwe hF hre hx) (by simp [Place.Flows])
-  | member h hx hy =>
+  | isVeto h _ | member h _ _ =>
     rw [hn _ h, bind_ok, spec_ok]
     exact (decide_eq_false (by simp [Place.Flows])).symm
   | and h he =>

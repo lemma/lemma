@@ -49,28 +49,31 @@ theorem s1_pool_lt {cells : List eval.heap.Cell} (h0 : cells[0]? = some .PathEnd
   rw [h0] at hx
   cases hx
 
+abbrev directSources := plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer
+
 theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .PathEnd)
     (hcl : cells.length + 2 ≤ Usize.max) (ss : Slice Usize) (hss : ∀ x ∈ ss.val, S1Pool cells x)
     (all : alloc.vec.Vec Usize) (seen : eval.table.KeyTable) (hs : S1Seen seen all.val)
     (hnd : all.val.Nodup) (hall : ∀ x ∈ all.val, S1Pool cells x)
     (j : Usize) (hj : j.val ≤ ss.val.length) :
-    eval.outcomes.all_sources_loop0_loop0 all seen ss j
-      ⦃ all' seen' => all'.val = (ss.val.drop j.val).foldl S1Keep all.val ∧
+    eval.outcomes.merge_sources_loop directSources all seen ss () j
+      ⦃ r => ∃ all' seen', r = (.Ok (),all',seen',()) ∧ all'.val = (ss.val.drop j.val).foldl S1Keep all.val ∧
         S1Seen seen' all'.val ⦄ := by
   have hpos : 0 < cells.length := by
     obtain ⟨c, hc⟩ : ∃ c, cells[0]? = some c := ⟨_, h0⟩
     exact Nat.lt_of_le_of_lt (Nat.zero_le _) (List.getElem?_eq_some_iff.mp hc).1
-  unfold eval.outcomes.all_sources_loop0_loop0
+  unfold eval.outcomes.merge_sources_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
-      ss.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ ss.val.length ∧ S1Seen q.2.1 q.1.val ∧ q.1.val.Nodup ∧
+    (measure := fun (q : alloc.vec.Vec Usize × eval.table.KeyTable × plan.occurrences.Direct × Usize) =>
+      ss.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ ss.val.length ∧ S1Seen q.2.1 q.1.val ∧ q.1.val.Nodup ∧
       (∀ x ∈ q.1.val, S1Pool cells x) ∧
-      (ss.val.drop q.2.2.val).foldl S1Keep q.1.val = (ss.val.drop j.val).foldl S1Keep all.val)
-  · rintro ⟨kp, sn, k⟩ ⟨hk, hsn, hnd', hpool, hq⟩
+      (ss.val.drop q.2.2.2.val).foldl S1Keep q.1.val = (ss.val.drop j.val).foldl S1Keep all.val)
+  · rintro ⟨kp, sn, token, k⟩ ⟨hk, hsn, hnd', hpool, hq⟩
+    cases token
     simp only at hk hsn hnd' hpool hq ⊢
-    unfold eval.outcomes.all_sources_loop0_loop0.body
-    by_cases hlt : k < Slice.len ss
+    unfold eval.outcomes.merge_sources_loop.body
+    by_cases hlt : ¬ k ≥ Slice.len ss
     · have hlt' : k.val < ss.val.length := by have := Slice.len_val ss; scalar_tac
       simp only [hlt, ↓reduceIte]
       step as ⟨x, hx⟩
@@ -80,7 +83,11 @@ theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .P
       have hlenk : kp.val.length < cells.length :=
         s1_nodup_len (kp.val) hnd' cells.length hpos
           (fun y hy => (s1_pool_lt h0 (hpool y hy)).1) (fun y hy => (s1_pool_lt h0 (hpool y hy)).2)
-      step with s1_seen_insert sn kp.val x hsn (by omega) as ⟨b, sn', hb, hsn'⟩
+      obtain ⟨⟨b,sn'⟩,ins,hb,hsn'⟩ := spec_imp_exists (s1_seen_insert sn kp.val x hsn (by omega))
+      simp only [
+        plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer.remember,
+        plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,ins,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       have hkeep : ∀ y ∈ S1Keep kp.val x, S1Pool cells y := fun y hy => by
         rcases s1_mem_keep hy with h | rfl
         · exact hpool y h
@@ -94,7 +101,7 @@ theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .P
         refine ⟨by scalar_tac, by rw [hk2]; exact hsn', by rw [hk2]; exact s1_keep_nodup hnd' x,
           by rw [hk2]; exact hkeep, ?_, by scalar_tac⟩
         rw [hk', ← hq, hd, List.foldl_cons, hk2]
-      · simp only [hbb, Bool.false_eq_true, ↓reduceIte, bind_ok]
+      · simp only [hbb, Bool.false_eq_true, ↓reduceIte]
         have hxin : x ∈ kp.val := by
           by_contra h
           exact hbb (hb.mpr h)
@@ -102,9 +109,10 @@ theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .P
         step as ⟨k', hk'⟩
         refine ⟨by scalar_tac, by rw [← hk2]; exact hsn', hnd', hpool, ?_, by scalar_tac⟩
         rw [hk', ← hq, hd, List.foldl_cons, hk2]
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · rw [not_not] at hlt
+      simp only [hlt, ↓reduceIte, spec_ok]
       have : k.val = ss.val.length := by have := Slice.len_val ss; scalar_tac
-      refine ⟨?_, hsn⟩
+      refine ⟨_,_,rfl,?_, hsn⟩
       rw [← hq, this]; simp
   · exact ⟨hj, hs, hnd, hall, rfl⟩
 
@@ -155,20 +163,21 @@ theorem s1_all_sources_loop {heap : eval.heap.Heap} (h0 : heap.cells.val[0]? = s
     (all : alloc.vec.Vec Usize) (seen : eval.table.KeyTable) (hs : S1Seen seen all.val)
     (hnd : all.val.Nodup) (hall : ∀ x ∈ all.val, S1Pool heap.cells.val x)
     (i : Usize) (hi : i.val ≤ os.val.length) :
-    eval.outcomes.all_sources_loop0 heap os all seen i
-      ⦃ r => r.val = ((os.val.drop i.val).flatMap (S1OutSrcs heap)).foldl S1Keep all.val ⦄ := by
-  unfold eval.outcomes.all_sources_loop0
+    eval.outcomes.try_sources_loop directSources heap os () all seen i
+      ⦃ out => ∃ r, out = (.Ok r,()) ∧ r.val = ((os.val.drop i.val).flatMap (S1OutSrcs heap)).foldl S1Keep all.val ⦄ := by
+  unfold eval.outcomes.try_sources_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
-      os.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ os.val.length ∧ S1Seen q.2.1 q.1.val ∧ q.1.val.Nodup ∧
-      (∀ x ∈ q.1.val, S1Pool heap.cells.val x) ∧
-      ((os.val.drop q.2.2.val).flatMap (S1OutSrcs heap)).foldl S1Keep q.1.val =
+    (measure := fun (q : plan.occurrences.Direct × alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
+      os.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ os.val.length ∧ S1Seen q.2.2.1 q.2.1.val ∧ q.2.1.val.Nodup ∧
+      (∀ x ∈ q.2.1.val, S1Pool heap.cells.val x) ∧
+      ((os.val.drop q.2.2.2.val).flatMap (S1OutSrcs heap)).foldl S1Keep q.2.1.val =
         ((os.val.drop i.val).flatMap (S1OutSrcs heap)).foldl S1Keep all.val)
-  · rintro ⟨kp, sn, k⟩ ⟨hk, hsn, hnd', hpool, hq⟩
+  · rintro ⟨token, kp, sn, k⟩ ⟨hk, hsn, hnd', hpool, hq⟩
+    cases token
     simp only at hk hsn hnd' hpool hq ⊢
-    unfold eval.outcomes.all_sources_loop0.body
-    by_cases hlt : k < Slice.len os
+    unfold eval.outcomes.try_sources_loop.body
+    by_cases hlt : ¬ k ≥ Slice.len os
     · have hlt' : k.val < os.val.length := by have := Slice.len_val os; scalar_tac
       simp only [hlt, ↓reduceIte]
       step as ⟨o, ho⟩
@@ -178,8 +187,10 @@ theorem s1_all_sources_loop {heap : eval.heap.Heap} (h0 : heap.cells.val[0]? = s
       step with s1_sources_of heap o (hok o hom) as ⟨ss, hss⟩
       have hssp : ∀ x ∈ ss.val, S1Pool heap.cells.val x := by
         rw [hss]; exact hos o hom
-      step with s1_all_src_inner h0 hcl ss hssp kp sn hsn hnd' hpool 0#usize (by simp) as
-        ⟨kp', sn', hkp', hsn'⟩
+      obtain ⟨_,merge,kp',sn',rfl,hkp',hsn'⟩ := spec_imp_exists
+        (s1_all_src_inner h0 hcl ss hssp kp sn hsn hnd' hpool 0#usize (by simp))
+      simp only [eval.outcomes.merge_sources,merge,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       step as ⟨k', hk'⟩
       have hfold : (S1OutSrcs heap o).foldl S1Keep kp.val = kp'.val := by
         rw [hkp', hss]; simp
@@ -191,8 +202,10 @@ theorem s1_all_sources_loop {heap : eval.heap.Heap} (h0 : heap.cells.val[0]? = s
         exact (s1_foldl_keep (S1Pool heap.cells.val) (S1OutSrcs heap o) kp.val hnd' hpool
           (hos o hom)).2
       · rw [hk', ← hq, hd, List.flatMap_cons, List.foldl_append, hfold]
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · rw [not_not] at hlt
+      simp only [hlt, ↓reduceIte, spec_ok]
       have : k.val = os.val.length := by have := Slice.len_val os; scalar_tac
+      refine ⟨_,rfl,?_⟩
       rw [← hq, this]; simp
   · exact ⟨hi, hs, hnd, hall, rfl⟩
 
@@ -267,12 +280,17 @@ theorem s1_all_sources {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (h : List.Forall₂ (OutcomeRep nodes heap) os.val os') :
     eval.outcomes.all_sources heap os ⦃ r =>
       S1Srcs nodes heap r.val (Sources.dedup (os'.flatMap Outcome.sources)) ∧ r.val.Nodup ⦄ := by
-  unfold eval.outcomes.all_sources
-  step with s1_seen_new as ⟨seen, hseen⟩
+  obtain ⟨seen,start,hseen⟩ := spec_imp_exists s1_seen_new
   have := s1_all_sources_loop hwf.1 hroom os (s1_outcomes_ok h) (s1_outcomes_pool h)
     (alloc.vec.Vec.new Usize) seen (by simpa [alloc.vec.Vec.new] using hseen)
     (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]) 0#usize (by simp)
-  refine spec_mono this (fun r hr => ⟨?_, ?_⟩)
+  obtain ⟨_,run,r,rfl,hr⟩ := spec_imp_exists this
+  simp only [eval.outcomes.all_sources,eval.outcomes.try_sources,
+    plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer.index,
+    start,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+    show eval.outcomes.try_sources_loop _ heap os () _ seen _ = _ from run,spec_ok]
+  constructor
   · rw [hr, s1_dedup_fold_eq]
     simpa [alloc.vec.Vec.new] using
       s1_dedup_rep (s1_wf_source_inj hwf) (s1_outcomes_srcs h) (accU := []) (accS := []) .nil
@@ -384,7 +402,7 @@ theorem s1_strict {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           List.Forall₂ (ValueRep nodes heap') (ids vs) xs
       | .Violation o => ¬ os'.all Outcome.IsVal ∧
           OptOutcomeRep nodes heap' (some o) (Outcome.combined os') ⦄ := by
-  unfold eval.outcomes.strict
+  unfold eval.outcomes.strict eval.outcomes.values_of
   obtain ⟨b, hbk, hb⟩ := s1_spec_exists (s1_all_val os)
   rw [hbk]
   simp only [bind_ok]

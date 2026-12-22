@@ -24,6 +24,13 @@ pub mod core {
     pub use crate::verified::{eval, ir::*, math, plan, primitives};
 }
 
+#[cfg(feature = "core")]
+mod rational;
+#[cfg(feature = "core")]
+pub use core::math::rationals::Rational;
+#[cfg(feature = "core")]
+pub use rational::RationalError;
+
 /// Checked loading and reusable execution of compiled artifacts.
 #[cfg(feature = "runtime")]
 pub mod runtime;

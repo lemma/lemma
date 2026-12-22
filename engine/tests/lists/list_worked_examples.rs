@@ -253,6 +253,7 @@ fn freight_rejects_a_second_range_key() {
         .evaluate(
             "freight",
             "2026",
+            "2026",
             data([
                 (
                     "parcel_weight",

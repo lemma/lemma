@@ -72,7 +72,7 @@ theorem exprRep_partsOutside {nodes : List ir.program.Node} {i : Nat} {e : Expr}
     refine ⟨_, hn, fun _ => ?_, fun l b hb => ?_⟩
     · simpa [partsOutside, Expr.parts] using List.Forall₂.cons hx (.cons hy .nil)
     · simp [Expr.bodyOp?] at hb
-  | lower hn hx | upper hn hx | first hn hx | last hn hx | unique hn hx | index hn hx =>
+  | isVeto hn hx | lower hn hx | upper hn hx | first hn hx | last hn hx | unique hn hx | index hn hx =>
     refine ⟨_, hn, fun _ => ?_, fun l b hb => ?_⟩
     · simpa [partsOutside, Expr.parts] using List.Forall₂.cons hx .nil
     · simp [Expr.bodyOp?] at hb

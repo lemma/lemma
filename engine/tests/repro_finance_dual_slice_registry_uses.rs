@@ -42,9 +42,10 @@ rule sentinel: false"#,
     );
     engine.load(("wasm-bundle-dep", code.as_str())).unwrap();
     for (repo, expected) in [("x", "x"), ("collide", "sentinel")] {
-        let plan = engine.plan((repo, "finance"), "2026-06-01").unwrap();
+        let plan = engine.plan((repo, "finance")).unwrap();
         let rules = plan
-            .show()
+            .show("2026-06-01")
+            .unwrap()
             .declaration
             .rules
             .iter()

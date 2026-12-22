@@ -14,8 +14,10 @@ use crate::eval::reads::copy_places;
 use crate::eval::stacks::{IdStack, Pending, PlaceStack, WorkStack};
 use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
-use crate::ir::program::Node;
+use crate::ir::program::{Member, Node};
 use crate::plan::occurrences::{body_op, part};
+use crate::plan::premises::TableBuffer;
+use crate::plan::typing::Slot;
 
 /// What the machine holds besides the heap, the memo and the stack.
 pub(crate) struct Trail {
@@ -154,10 +156,7 @@ fn run_on_stack<S: WorkStack>(
         place_room(ctx, heap, memo, trail.key, p)?;
         // Roots and dependencies are checked before push. A suspended parent
         // stays unfinished until its step returns Done, when Memo::push checks it.
-        match trail
-            .named
-            .step(ctx, heap, memo, p, top.cursor, trail.keep)?
-        {
+        match stack.step(ctx, heap, memo, &mut trail.named, top, trail.keep)? {
             Stepped::Done(reads, outcome) => {
                 stack.record(memo, Entry { place: p, outcome })?;
                 if trail.keep {
@@ -181,9 +180,8 @@ fn run_on_stack<S: WorkStack>(
 
 /// The positions of a list of keys, ordered by their keys (no two are equal): a merge sort from
 /// runs of one, without recursion.
-fn order_by_keys(keys: &[usize]) -> Vec<usize> {
+fn order_by_keys(keys: &[usize], mut order: Vec<usize>, mut merged: Vec<usize>) -> Vec<usize> {
     let n = keys.len();
-    let mut order = Vec::new();
     let mut i = 0;
     while i < n {
         order.push(i);
@@ -191,7 +189,6 @@ fn order_by_keys(keys: &[usize]) -> Vec<usize> {
     }
     let mut width = 1;
     while width < n {
-        let mut merged = Vec::new();
         let mut start = 0;
         while start < n {
             let mid = if n - start > width { start + width } else { n };
@@ -209,80 +206,145 @@ fn order_by_keys(keys: &[usize]) -> Vec<usize> {
             }
             start = end;
         }
-        order = merged;
+        core::mem::swap(&mut order, &mut merged);
+        crate::plan::scope::reset(&mut merged, 0);
         width = if width <= n / 2 { width * 2 } else { n };
     }
     order
 }
 
-/// The explanation of a place of a finished memo (Lean `ExplainLaw`): the entries of the places
-/// that the reads reach from it, each with the places its rule reads, which `step` gives again on
-/// the memo, in the order of the memo (so every place read has an earlier entry). A walk with a
-/// stack: its cost is the size of the explanation.
-pub fn explain_place(
+/// The memo holds the places and outcomes. Only each visited index and
+/// the reads produced by its replay need to survive the traversal.
+pub(super) struct Trace {
+    indices: Vec<usize>,
+    reads: Vec<Vec<Place>>,
+}
+
+/// Each newly reached place is recorded before it is scheduled. A second
+/// read of the same place keeps its original position.
+fn schedule_reads<S: WorkStack>(
+    memo: &Memo,
+    seen: &mut Memo,
+    stack: &mut S,
+    reads: &[Place],
+) -> Result<(), Stop> {
+    let mut k = 0;
+    while k < reads.len() {
+        let r = reads[k];
+        if seen.index_of(r).is_none() {
+            match memo.index_of(r) {
+                None => panic!("BUG: a place that a rule of the memo reads has an entry"),
+                Some(j) => stack.record(seen, memo.entries[j])?,
+            }
+            stack.schedule(Pending {
+                place: r,
+                cursor: 0,
+            })?;
+        }
+        k += 1;
+    }
+    Ok(())
+}
+
+pub(super) fn explain_place<S: WorkStack + Slot<usize> + Slot<Vec<Place>>>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     root: Place,
-) -> Result<Vec<Explained>, Stop> {
+    stack: &mut S,
+) -> Result<Trace, Stop> {
     crate::eval::run_room(ctx)?;
     let mut trail = Trail::new(ctx, true);
-    let mut seen = Memo::new();
-    let mut places: Vec<Place> = Vec::new();
+    let mut seen = stack.memo(0)?;
     let mut indices: Vec<usize> = Vec::new();
     let mut reads_of: Vec<Vec<Place>> = Vec::new();
-    let mut stack = PlaceStack::new();
     match memo.index_of(root) {
         None => panic!("BUG: an explained place has an entry"),
-        Some(i) => seen.push(memo.entries[i]),
+        Some(i) => stack.record(&mut seen, memo.entries[i])?,
     }
-    stack.push(Pending {
+    stack.schedule(Pending {
         place: root,
         cursor: 0,
-    });
-    while !stack.is_empty() {
-        let p = stack.pop().place;
+    })?;
+    loop {
+        if stack.is_idle() {
+            return Ok(Trace {
+                indices,
+                reads: reads_of,
+            });
+        }
+        let p = stack.take().place;
         let i = match memo.index_of(p) {
             None => panic!("BUG: a place that an explanation reaches has an entry"),
             Some(i) => i,
         };
         place_room(ctx, heap, memo, trail.key, p)?;
-        let reads = match trail.named.step(ctx, heap, memo, p, 0, true)? {
+        let reads = match stack.step(
+            ctx,
+            heap,
+            memo,
+            &mut trail.named,
+            Pending {
+                place: p,
+                cursor: 0,
+            },
+            true,
+        )? {
             Stepped::Done(reads, _) => reads,
             Stepped::Need(_, _) => panic!("BUG: a rule of a finished memo needs no place"),
         };
-        let mut k = 0;
-        while k < reads.len() {
-            let r = reads[k];
-            if seen.index_of(r).is_none() {
-                match memo.index_of(r) {
-                    None => panic!("BUG: a place that a rule of the memo reads has an entry"),
-                    Some(j) => seen.push(memo.entries[j]),
-                }
-                stack.push(Pending {
-                    place: r,
-                    cursor: 0,
-                });
-            }
-            k += 1;
-        }
-        places.push(p);
-        indices.push(i);
-        reads_of.push(reads);
+        schedule_reads(memo, &mut seen, stack, &reads)?;
+        stack.store(&mut indices, i)?;
+        stack.store(&mut reads_of, reads)?;
     }
-    let order = order_by_keys(&indices);
-    let mut explained = Vec::new();
+}
+
+/// Every index occurs once in the permutation. Transfer its reads to the
+/// result so the caller owns the original vector, including spare capacity.
+fn assemble(
+    memo: &Memo,
+    indices: &[usize],
+    mut reads_of: Vec<Vec<Place>>,
+    order: &[usize],
+    mut explained: Vec<Explained>,
+) -> Vec<Explained> {
     let mut k = 0;
     while k < order.len() {
         let at = order[k];
+        let entry = memo.entries[indices[at]];
+        let mut reads = Vec::new();
+        core::mem::swap(&mut reads, &mut reads_of[at]);
         explained.push(Explained {
-            place: places[at],
-            outcome: memo.entries[indices[at]].outcome,
-            reads: copy_places(&reads_of[at]),
+            place: entry.place,
+            outcome: entry.outcome,
+            reads,
         });
         k += 1;
     }
-    Ok(explained)
+    explained
+}
+
+impl Trace {
+    /// Restore memo order with two alternating buffers. A single entry
+    /// already has its final position and needs no merge scratch.
+    pub(super) fn finish<M: TableBuffer<usize> + TableBuffer<Explained>>(
+        self,
+        memo: &Memo,
+        host: &mut M,
+    ) -> Result<Vec<Explained>, Stop> {
+        let n = self.indices.len();
+        let order = host.fresh(n)?;
+        let scratch = if n > 1 { host.fresh(n)? } else { Vec::new() };
+        let permutation = order_by_keys(&self.indices, order, scratch);
+        let explained = host.fresh(n)?;
+        Ok(assemble(
+            memo,
+            &self.indices,
+            self.reads,
+            &permutation,
+            explained,
+        ))
+    }
 }
 
 /// Places in the order they were added, each once: a table on (frame, expression) says whether a
@@ -469,6 +531,34 @@ fn sweep_place(
     match value_of_place(memo, p) {
         Some(v) => swept_by_value(ctx, heap, v),
         None => Ok(Vec::new()),
+    }
+}
+
+/// Replace the cleared root vector with the members of the selected
+/// instance. Its existing allocation may already fit the entire definition.
+pub fn try_family_places<M: storage::Storage>(
+    heap: &mut Heap,
+    instance: usize,
+    members: &[Member],
+    roots: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<(), Stop> {
+    if !roots.is_empty() {
+        panic!("BUG: the family reuses an empty root vector");
+    }
+    storage::reserve(host, roots, members.len())?;
+    let mut i = 0;
+    loop {
+        if i >= members.len() {
+            return Ok(());
+        }
+        let member = &members[i];
+        let frame = heap.try_frame(instance, Some(member.label), host)?;
+        roots.push(Place {
+            frame,
+            expr: member.expr,
+        });
+        i += 1;
     }
 }
 

@@ -115,15 +115,13 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     engine
         .load(wide_source(N).as_str())
         .expect("wide N=200 must load");
-    let show = engine
-        .plan("bench_wide", "2026")
-        .expect("show must succeed");
+    let show = engine.plan("bench_wide").expect("show must succeed");
 
     let mut expected_d0: Vec<String> = vec!["p0".to_string()];
     expected_d0.extend((0..N).map(|i| format!("s{i}")));
     expected_d0.sort();
     assert_eq!(
-        show.needed_by("d0").expect("d0"),
+        show.needed_by("2026", "d0").expect("d0"),
         expected_d0,
         "d0 must list p0 and every s* in byte order"
     );
@@ -131,7 +129,7 @@ fn show_wide_200_needed_by_rules_alphabetical_transitive() {
     let mut expected_d199 = vec!["p199".to_string(), "s199".to_string()];
     expected_d199.sort();
     assert_eq!(
-        show.needed_by("d199").expect("d199"),
+        show.needed_by("2026", "d199").expect("d199"),
         expected_d199,
         "d199 must list only p199 and s199"
     );

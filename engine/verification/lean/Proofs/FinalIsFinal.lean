@@ -1,9 +1,10 @@
 module
 public import Proofs.Determinism
+public import Proofs.Veto
 
 /-! Theorem 10, a final source is final: if the rule of a place reads a violation with
-a final source, the place is a violation that holds that source, but for `and`, `or`, `any` and
-`all`, which another operand may decide (a boolean) or leave to a `present` source. -/
+a final source, the place retains that source unless another operand decides a junction
+or an explicit inspection observes an entirely final violation. -/
 
 @[expose] public section
 
@@ -400,10 +401,10 @@ theorem GetJunction.any_iff {M : Memo} {b : Bool} {ps rs : List Place} {os : Lis
     cases hm'
     exact List.any_eq_true.mpr ⟨_, ho', by simp [Outcome.IsBool]⟩
 
-/-- A source that a rule reads is a source of its outcome, but for a junction that an operand read
-decides. -/
+/-- Ordinary expressions propagate each source except at a decided junction. -/
 theorem Step.keeps {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
-    {s : Source} (h : Step c M π rs o) (hr : M.Reads rs s) :
+    {s : Source} (h : Step c M π rs o) (hr : M.Reads rs s)
+    (ordinary : ∀ x, π.expr ≠ .isVeto x) :
     s ∈ o.sources ∨ ∃ b, π.expr.Absorbing = some b ∧
       (∃ r' ∈ rs, M r' = some (.val (.bool b))) ∧ o = .val (.bool b) := by
   have nil : ∀ {P : Prop}, M.Reads [] s → P := fun h => (Memo.Reads.nil h).elim
@@ -426,6 +427,7 @@ theorem Step.keeps {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outc
     · exact Or.inl h1
     · exact Or.inr ⟨b', hb', ⟨r', List.mem_cons_of_mem _ hr', hm⟩, h3⟩
   cases h with
+  | isVeto _ => exact (ordinary _ rfl).elim
   | boolean => exact nil hr
   | number => exact nil hr
   | text => exact nil hr
@@ -485,9 +487,24 @@ theorem Step.keeps {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outc
   | indexNone hl hn => exact Or.inl ((Memo.Reads.single hl).mp hr)
   | lookup hg ho => exact Or.inl (strict_final (hg.reads hr) ho)
 
+theorem Step.inspection {c : Ctx} {M : Memo} {Φ : Frame} {x : Expr} {rs : List Place}
+    {o : Outcome} (step : Step c M ⟨Φ, .isVeto x⟩ rs o) :
+    InspectsVeto M ⟨Φ, x⟩ rs o := by
+  cases step with
+  | isVeto stored => exact ⟨rfl, _, stored, rfl⟩
+
 /-- Theorem 10: a final source is final. -/
 theorem finalIsFinal (c : Ctx) {es : List Entry} (h : IsAnswer c es) : FinalIsFinal es := by
   intro i e hi M r hr o hMo s hs _
-  exact (h.2 i e hi).keeps ⟨r, hr, o, hMo, hs⟩
+  have step : Step c M e.place e.reads e.outcome := h.2 i e hi
+  by_cases probe : ∃ x, e.place.expr = .isVeto x
+  · obtain ⟨x, hx⟩ := probe
+    have read : InspectsVeto M ⟨e.place.frame, x⟩ e.reads e.outcome := by
+      rw [show e.place = ⟨e.place.frame, .isVeto x⟩ from by rw [← hx]] at step
+      exact step.inspection
+    rcases read.final_source hr hMo hs with kept | caught
+    · exact .inl kept.2
+    · exact .inr (.inr ⟨x, hx, List.mem_singleton.mp (read.1 ▸ hr), caught⟩)
+  · exact (step.keeps ⟨r, hr, o, hMo, hs⟩ (not_exists.mp probe)).imp_right Or.inl
 
 end Lemma.Ir

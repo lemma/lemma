@@ -28,7 +28,7 @@ fn resource_limit_carries_structured_limit_fields() {
 #[test]
 fn request_error_carries_sub_kind() {
     let err = Engine::new()
-        .plan("no spec", "2026")
+        .plan("no spec")
         .err()
         .expect("unknown selection");
     assert!(matches!(&err, Error::SpecNotFound { name, repository: None } if name=="no spec"));
@@ -85,7 +85,7 @@ rule r: y
 #[test]
 fn evaluate_missing_spec_is_request_error_on_api() {
     let err = Engine::new()
-        .evaluate("absent", "2026", data! {})
+        .evaluate("absent", "2026", "2026", data! {})
         .err()
         .expect("missing spec");
     let json = to_value(err).unwrap();
@@ -160,14 +160,8 @@ fn all_six_error_kind_snake_case_spellings_appear() {
     consumer
         .load(("m.lemma", "spec sample\nuses @iso/countries country"))
         .unwrap();
-    let missing = consumer
-        .plan("sample", "2026")
-        .err()
-        .expect("unloaded dependency");
-    let request = Engine::new()
-        .plan("bad", "2026")
-        .err()
-        .expect("unknown selection");
+    let missing = consumer.plan("sample").err().expect("unloaded dependency");
+    let request = Engine::new().plan("bad").err().expect("unknown selection");
     let limits = ResourceLimits {
         max_source_size_bytes: 50,
         ..ResourceLimits::representation()
@@ -210,10 +204,7 @@ fn all_six_error_kind_snake_case_spellings_appear() {
 fn unloaded_repository_and_missing_spec_are_distinct() {
     let mut engine = Engine::new();
     let target = ("@iso/countries", "country");
-    let missing = engine
-        .plan(target, "2026")
-        .err()
-        .expect("unloaded repository");
+    let missing = engine.plan(target).err().expect("unloaded repository");
     assert_eq!(
         to_value(missing).unwrap(),
         serde_json::json!({
@@ -224,14 +215,14 @@ fn unloaded_repository_and_missing_spec_are_distinct() {
     engine
         .load_in(target.0, ("regions.lemma", "spec region\ndata code: text"))
         .unwrap();
-    let unknown = engine.plan(target, "2026").err().expect("unknown spec");
+    let unknown = engine.plan(target).err().expect("unknown spec");
     assert!(
         matches!(unknown,Error::SpecNotFound{repository:Some(repo),name} if repo==target.0 && name==target.1)
     );
     engine
         .load(("consumer.lemma", "spec sample\nuses @iso/countries country"))
         .unwrap();
-    let unknown = engine.plan("sample", "2026").err().expect("unknown import");
+    let unknown = engine.plan("sample").err().expect("unknown import");
     assert!(
         matches!(unknown,Error::Source{at,message} if at.file=="consumer.lemma" && at.start==12 && at.end==39 && message=="unknown spec country required by sample")
     );
@@ -251,7 +242,7 @@ fn missing_repository_is_reported_at_fixed_and_dynamic_imports() {
             repository,
             name,
             message,
-        }) = engine.plan("sample", "2026")
+        }) = engine.plan("sample")
         else {
             panic!("expected a missing repository at {import}")
         };

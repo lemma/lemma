@@ -144,6 +144,7 @@ theorem scopeA_name_checked {rp ra P A} {s : plan.typing.Scope} {Γ : Scope}
   | prim h' he => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
   | range h' hx hy => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
   | lower h' hx => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
+  | isVeto h' hx => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
   | upper h' hx => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
   | member h' hx hy => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩
   | and h' he => rw [h'] at hn; cases hn; exact ⟨true,Checks.pure _,by simp [Program.NameOk]⟩

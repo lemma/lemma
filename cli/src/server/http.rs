@@ -45,8 +45,8 @@ fn plan(
     engine: &Engine,
     name: &str,
     effective: &DateTimeValue,
-) -> Result<lemma_engine::Plan, HttpError> {
-    engine.plan(name, &effective.to_string()).map_err(|error| {
+) -> Result<crate::evaluation::Target, HttpError> {
+    crate::evaluation::Target::new(engine, name, &effective.to_string()).map_err(|error| {
         let status = match error {
             lemma_engine::Error::SpecNotFound { .. } => StatusCode::NOT_FOUND,
             _ => StatusCode::BAD_REQUEST,
@@ -500,7 +500,7 @@ async fn spec_get_show(
     let engine = engine_read(&state).await;
 
     let selected = plan(&engine, &spec_name, &effective)?;
-    let effective_from = selected.show().declaration.effective_from();
+    let effective_from = selected.spec().declaration.effective_from();
     let mut response = Json(crate::openapi::show_document(&selected)).into_response();
     let headers_mut = response.headers_mut();
     for (k, v) in spec_response_headers(effective_from) {
@@ -622,7 +622,7 @@ async fn spec_post_evaluate(
         let evaluation =
             Evaluation::run(&selected, data, parsed_rules.as_deref().unwrap_or_default())
                 .map_err(bad_request)?;
-        let effective_from = selected.show().declaration.effective_from().cloned();
+        let effective_from = selected.spec().declaration.effective_from().cloned();
         let payload = evaluation.json(include_explanations);
         Ok::<_, HttpError>((payload, effective_from))
     });
@@ -797,7 +797,7 @@ mod refresh_tests {
             "spec good\ndata v: 1\nrule r: v\n",
         );
         let mut engine = crate::workspace::compile_workspace(root.path()).expect("initial load");
-        assert!(engine.plan("good", "2026").is_ok());
+        assert!(engine.plan("good").is_ok());
 
         write_lemma(root.path(), "bad.lemma", "this is not valid lemma!!!\n");
 
@@ -808,7 +808,7 @@ mod refresh_tests {
             "got: {err}"
         );
         assert!(
-            engine.plan("good", "2026").is_ok(),
+            engine.plan("good").is_ok(),
             "previous good spec must still be served after failed refresh"
         );
     }
@@ -830,13 +830,13 @@ mod refresh_tests {
         );
         let result = crate::workspace::compile_workspace(root.path());
         assert!(result.is_err(), "broken dependency must fail refresh");
-        assert!(engine.plan("good", "2026").is_ok());
+        assert!(engine.plan("good").is_ok());
 
         let err = cold_load_into_live_or_keep(&mut engine, root.path())
             .expect_err("scratch cold load must also fail");
         assert!(err.to_string().contains("previous engine kept"));
         assert!(
-            engine.plan("good", "2026").is_ok(),
+            engine.plan("good").is_ok(),
             "must not wipe engine on scratch failure"
         );
     }
@@ -850,7 +850,7 @@ mod refresh_tests {
         fs::remove_file(root.path().join("a.lemma")).expect("remove a");
         write_lemma(root.path(), "b.lemma", "spec b\ndata v: 2\nrule r: v\n");
         cold_load_into_live_or_keep(&mut engine, root.path()).expect("scratch swap");
-        assert!(engine.plan("a", "2026").is_err());
-        assert!(engine.plan("b", "2026").is_ok());
+        assert!(engine.plan("a").is_err());
+        assert!(engine.plan("b").is_ok());
     }
 }

@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 public import Proofs.OccurrenceShape
 public import Proofs.Math.NumericView
 public import Proofs.TypeSound.Infra
@@ -328,6 +329,9 @@ theorem soundFamLit_prim : SoundFamLit Fam.prim := by
   · exact FPrim.sound_lower H hocc hT hs
   · exact FPrim.sound_upper H hocc hT hs
   · exact FPrim.sound_within H hocc hT hs
+  · cases hT
+    cases hs
+    exact Outcome.inspectVeto_typed ..
 
 /-- The local soundness of the primitives and the forms of ranges. -/
 theorem soundFam_prim : SoundFam Fam.prim := by

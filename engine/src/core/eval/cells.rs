@@ -2,12 +2,16 @@
 //! cell that is not of the form a function expects is a bug (the ids come from the evaluation
 //! itself), so it panics.
 
-use crate::eval::copies::{copy_dimension, copy_words};
 use crate::eval::heap::{
     number_draft, Arg, Bind, Cell, Draft, Enclosing, Heap, MeasDraft, Measure, Seg,
 };
 use crate::eval::outcome::Place;
+use crate::eval::storage::{Stop, Storage};
 use crate::math::rationals::Rational;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::types::{copied, copy_slice};
+use crate::plan::typing::Slot;
 use crate::primitives::{Operand, Sc};
 
 /// The key with one more part.
@@ -113,6 +117,37 @@ pub fn make_frame(heap: &mut Heap, instance: usize, owner: Option<usize>) -> usi
     heap.intern(Draft::FrameRoot(instance, owner))
 }
 
+pub(super) trait FrameBuffer {
+    fn frame(
+        &mut self,
+        heap: &mut Heap,
+        instance: usize,
+        owner: Option<usize>,
+    ) -> Result<usize, Stop>;
+}
+
+impl FrameBuffer for Direct {
+    fn frame(
+        &mut self,
+        heap: &mut Heap,
+        instance: usize,
+        owner: Option<usize>,
+    ) -> Result<usize, Stop> {
+        Ok(make_frame(heap, instance, owner))
+    }
+}
+
+impl<M: Storage> FrameBuffer for M {
+    fn frame(
+        &mut self,
+        heap: &mut Heap,
+        instance: usize,
+        owner: Option<usize>,
+    ) -> Result<usize, Stop> {
+        heap.try_frame(instance, owner, self)
+    }
+}
+
 /// The instance of a frame.
 pub fn frame_instance(heap: &Heap, frame: usize) -> usize {
     match &heap.cells[frame] {
@@ -196,17 +231,41 @@ pub fn frame_positions(heap: &Heap, frame: usize) -> Vec<usize> {
 
 /// The list elements that enclose a place: the operator that binds each, and the position.
 pub fn frame_enclosing(heap: &Heap, frame: usize) -> Vec<Enclosing> {
-    let binds = frame_binds(heap, frame);
-    let mut enclosing = Vec::new();
-    let mut i = 0;
-    while i < binds.len() {
-        enclosing.push(Enclosing {
-            operator: binds[i].operator,
-            position: binds[i].position,
-        });
-        i += 1;
+    match try_enclosing(heap, frame, Vec::new(), &mut Direct) {
+        Ok(rows) => rows,
+        Err(_) => panic!("BUG: direct row collection cannot be refused"),
     }
-    enclosing
+}
+
+fn enclosing_parent(heap: &Heap, frame: usize) -> Option<(Enclosing, usize)> {
+    match &heap.cells[frame] {
+        Cell::FrameRoot(_, _) => None,
+        Cell::Frame(_, _, binding, parent) => Some((
+            Enclosing {
+                operator: binding.operator,
+                position: binding.position,
+            },
+            *parent,
+        )),
+        _ => panic!("BUG: a frame id is a frame"),
+    }
+}
+
+pub(super) fn try_enclosing<M: Slot<Enclosing>>(
+    heap: &Heap,
+    mut frame: usize,
+    mut rows: Vec<Enclosing>,
+    host: &mut M,
+) -> Result<Vec<Enclosing>, Stop> {
+    loop {
+        match enclosing_parent(heap, frame) {
+            None => return Ok(rows),
+            Some((row, parent)) => {
+                host.store(&mut rows, row)?;
+                frame = parent;
+            }
+        }
+    }
 }
 
 /// The frame of an element: Lean `Frame.extend f op t j`.
@@ -217,14 +276,28 @@ pub fn frame_extend(
     thunk: usize,
     j: usize,
 ) -> usize {
+    let (instance, owner, bind) = frame_parts(heap, frame, operator, thunk, j);
+    heap.intern(Draft::Frame(instance, owner, bind, frame))
+}
+
+pub(super) fn frame_parts(
+    heap: &Heap,
+    frame: usize,
+    operator: usize,
+    thunk: usize,
+    position: usize,
+) -> (usize, Option<usize>, Bind) {
     let instance = frame_instance(heap, frame);
     let owner = frame_owner(heap, frame);
-    let bind = Bind {
-        thunk,
-        position: j,
-        operator,
-    };
-    heap.intern(Draft::Frame(instance, owner, bind, frame))
+    (
+        instance,
+        owner,
+        Bind {
+            thunk,
+            position,
+            operator,
+        },
+    )
 }
 
 /// The place of an expression in the frame of an instance for a member.
@@ -276,10 +349,40 @@ pub fn list_len(heap: &Heap, value: usize) -> Option<usize> {
 /// thunk of a list, or for a row of a table the ready thunk of its instance value. It adds no
 /// cell for a list, and at most two for a row.
 pub fn element(heap: &mut Heap, value: usize, k: usize) -> usize {
+    match try_element(heap, value, k, &mut Direct) {
+        Ok(id) => id,
+        Err(_) => panic!("BUG: direct row selection cannot stop"),
+    }
+}
+
+pub(super) trait RowBuffer {
+    fn table_element(&mut self, heap: &mut Heap, instance: usize) -> Result<usize, Stop>;
+}
+
+impl RowBuffer for Direct {
+    fn table_element(&mut self, heap: &mut Heap, instance: usize) -> Result<usize, Stop> {
+        let v = value_inst(heap, instance);
+        Ok(thunk_ready(heap, v))
+    }
+}
+
+impl<M: Storage> RowBuffer for M {
+    fn table_element(&mut self, heap: &mut Heap, instance: usize) -> Result<usize, Stop> {
+        let v = heap.try_inst(instance, self)?;
+        heap.try_ready(v, self)
+    }
+}
+
+pub(super) fn try_element<M: RowBuffer>(
+    heap: &mut Heap,
+    value: usize,
+    k: usize,
+    host: &mut M,
+) -> Result<usize, Stop> {
     let instance = match &heap.cells[value] {
         Cell::List(s) => {
             if k < s.len {
-                return heap.ids_of(*s)[k];
+                return Ok(heap.ids_of(*s)[k]);
             }
             panic!("BUG: the element position is below the length of the list")
         }
@@ -292,23 +395,7 @@ pub fn element(heap: &mut Heap, value: usize, k: usize) -> usize {
         }
         _ => panic!("BUG: the value of a list operand is a list or a table"),
     };
-    let v = value_inst(heap, instance);
-    thunk_ready(heap, v)
-}
-
-/// The first `count` thunks of a value that is a list or a table, or all when it has fewer.
-pub fn as_list_prefix(heap: &mut Heap, value: usize, count: usize) -> Vec<usize> {
-    let n = match list_len(heap, value) {
-        Some(n) => n,
-        None => panic!("BUG: the value of a list operand is a list or a table"),
-    };
-    let mut thunks = Vec::new();
-    let mut i = 0;
-    while i < n && i < count {
-        thunks.push(element(heap, value, i));
-        i += 1;
-    }
-    thunks
+    host.table_element(heap, instance)
 }
 
 /// The instance of a value that is one.
@@ -329,55 +416,112 @@ pub fn is_bool_value(heap: &Heap, value: usize, b: bool) -> bool {
 
 /// The number that a value is: Lean `numOf`.
 pub fn num_of(heap: &Heap, value: usize) -> Option<Rational> {
+    match try_num_of(heap, value, &mut Direct) {
+        Ok(q) => q,
+        Err(_) => panic!("BUG: a stored magnitude fits a vector"),
+    }
+}
+
+pub(super) fn try_num_of<M: TableBuffer<u32>>(
+    heap: &Heap,
+    value: usize,
+    host: &mut M,
+) -> Result<Option<Rational>, Stop> {
     match &heap.cells[value] {
-        Cell::Num(x) => Some(heap.rational(*x)),
-        Cell::Amount(x, _) => Some(heap.rational(*x)),
-        _ => None,
+        Cell::Num(x) | Cell::Amount(x, _) => Ok(Some(heap.try_rational(*x, host)?)),
+        _ => Ok(None),
     }
 }
 
 /// What a primitive reads of a value: Lean `view`.
 pub fn operand_of(heap: &Heap, value: usize) -> Option<Operand> {
-    match &heap.cells[value] {
+    copied(try_operand_of(heap, value, &mut Direct))
+}
+
+pub(super) fn try_operand_of<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    heap: &Heap,
+    value: usize,
+    host: &mut M,
+) -> Result<Option<Operand>, Stop> {
+    Ok(match &heap.cells[value] {
         Cell::Bool(b) => Some(Operand {
             sc: Sc::Bool(*b),
             dimension: Vec::new(),
         }),
         Cell::Num(x) => Some(Operand {
-            sc: Sc::Num(heap.rational(*x)),
+            sc: Sc::Num(heap.try_rational(*x, host)?),
             dimension: Vec::new(),
         }),
         Cell::Amount(x, Measure::Ratio) => Some(Operand {
-            sc: Sc::Ratio(heap.rational(*x)),
+            sc: Sc::Ratio(heap.try_rational(*x, host)?),
             dimension: Vec::new(),
         }),
         Cell::Amount(x, Measure::Dimension(d)) => Some(Operand {
-            sc: Sc::Num(heap.rational(*x)),
-            dimension: copy_dimension(heap.dims_of(*d)),
+            sc: Sc::Num(heap.try_rational(*x, host)?),
+            dimension: copy_slice(heap.dims_of(*d), host)?,
         }),
         Cell::Text(s) => Some(Operand {
-            sc: Sc::Text(copy_words(heap.words_of(*s))),
+            sc: Sc::Text(copy_slice(heap.words_of(*s), host)?),
             dimension: Vec::new(),
         }),
         _ => None,
+    })
+}
+
+pub(super) trait OperandBuffer: crate::eval::units::AmountBuffer {
+    fn boolean(&mut self, heap: &mut Heap, value: bool) -> Result<usize, Stop>;
+    fn number(&mut self, heap: &mut Heap, value: &Rational) -> Result<usize, Stop>;
+    fn text(&mut self, heap: &mut Heap, value: &[u32]) -> Result<usize, Stop>;
+}
+
+impl OperandBuffer for Direct {
+    fn boolean(&mut self, heap: &mut Heap, value: bool) -> Result<usize, Stop> {
+        Ok(value_bool(heap, value))
+    }
+
+    fn number(&mut self, heap: &mut Heap, value: &Rational) -> Result<usize, Stop> {
+        Ok(heap.intern(Draft::Num(number_draft(value))))
+    }
+
+    fn text(&mut self, heap: &mut Heap, value: &[u32]) -> Result<usize, Stop> {
+        Ok(heap.intern(Draft::Text(value)))
+    }
+}
+
+impl<M: Storage> OperandBuffer for M {
+    fn boolean(&mut self, heap: &mut Heap, value: bool) -> Result<usize, Stop> {
+        heap.try_bool(value, self)
+    }
+
+    fn number(&mut self, heap: &mut Heap, value: &Rational) -> Result<usize, Stop> {
+        heap.try_number(value, self)
+    }
+
+    fn text(&mut self, heap: &mut Heap, value: &[u32]) -> Result<usize, Stop> {
+        heap.try_text(value, self)
     }
 }
 
 /// A scalar and a dimension as a value: Lean `make`. A number of no dimension is a number.
 pub fn value_of_operand(heap: &mut Heap, operand: Operand) -> usize {
+    copied(try_value_of_operand(heap, operand, &mut Direct))
+}
+
+pub(super) fn try_value_of_operand<M: OperandBuffer>(
+    heap: &mut Heap,
+    operand: Operand,
+    host: &mut M,
+) -> Result<usize, Stop> {
     match operand.sc {
-        Sc::Bool(b) => value_bool(heap, b),
+        Sc::Bool(b) => host.boolean(heap, b),
         Sc::Num(q) => {
             if operand.dimension.is_empty() {
-                value_num(heap, q)
+                host.number(heap, &q)
             } else {
-                heap.intern(Draft::Amount(
-                    number_draft(&q),
-                    MeasDraft::Dimension(&operand.dimension),
-                ))
+                host.amount(heap, &q, MeasDraft::Dimension(&operand.dimension))
             }
         }
-        Sc::Ratio(q) => heap.intern(Draft::Amount(number_draft(&q), MeasDraft::Ratio)),
-        Sc::Text(s) => heap.intern(Draft::Text(&s)),
+        Sc::Ratio(q) => host.amount(heap, &q, MeasDraft::Ratio),
+        Sc::Text(s) => host.text(heap, &s),
     }
 }

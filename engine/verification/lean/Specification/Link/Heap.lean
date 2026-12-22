@@ -680,6 +680,7 @@ def partsOutside : ir.program.Node → List Nat
   | .Prim _ es => ids es
   | .Range a b => [a.val, b.val]
   | .Lower e => [e.val]
+  | .IsVeto e => [e.val]
   | .Upper e => [e.val]
   | .Member a b => [a.val, b.val]
   | .And es => ids es

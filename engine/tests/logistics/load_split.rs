@@ -9,12 +9,21 @@ fn logistics_load_and_plan_are_separate() {
         engine.load(&fixture.source).expect("load source");
         let count = engine.specs().count();
         let plan = engine
-            .plan(LogisticsFixture::SPEC_NAME, "2026")
+            .plan(LogisticsFixture::SPEC_NAME)
             .expect("plan rate shop");
-        assert_eq!(plan.show().declaration.name, LogisticsFixture::SPEC_NAME);
+        assert_eq!(
+            plan.show("2026").unwrap().declaration.name,
+            LogisticsFixture::SPEC_NAME
+        );
         assert_eq!(engine.specs().count(), count);
         assert_eq!(
-            plan.show().declaration.rules.last().unwrap().name,
+            plan.show("2026")
+                .unwrap()
+                .declaration
+                .rules
+                .last()
+                .unwrap()
+                .name,
             LogisticsFixture::TERMINAL_RULE
         );
     }

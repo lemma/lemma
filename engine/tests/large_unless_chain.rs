@@ -45,11 +45,15 @@ fn alpha2_analog_199_branches_compiles_and_evaluates() {
     engine
         .load(("alpha2_analog.lemma", src.as_str()))
         .expect("load alpha2");
-    let plan = engine.plan("lookup", "2025-01-01").expect("latest lookup");
-    assert_eq!(plan.show().declaration.name, "lookup");
+    let plan = engine.plan("lookup").expect("latest lookup");
+    assert_eq!(plan.show("2025-01-01").unwrap().declaration.name, "lookup");
     for (code, expected) in [("C042", "Name 042"), ("L17", "Layer 17")] {
         let response = plan
-            .evaluate(lemma_engine::data! {"code": code})
+            .evaluate(
+                "2025-01-01",
+                "2025-01-01",
+                lemma_engine::data! {"code": code},
+            )
             .expect("evaluate code");
         assert_eq!(response["name"].format(), Some(expected));
     }
@@ -62,9 +66,13 @@ fn alpha2_analog_explanation_states_evaluated_conditions() {
     engine
         .load(("alpha2_analog.lemma", src.as_str()))
         .expect("load alpha2");
-    let plan = engine.plan("lookup", "2025-01-01").expect("latest lookup");
+    let plan = engine.plan("lookup").expect("latest lookup");
     let layer = plan
-        .evaluate(lemma_engine::data! {"code": "L17"})
+        .evaluate(
+            "2025-01-01",
+            "2025-01-01",
+            lemma_engine::data! {"code": "L17"},
+        )
         .expect("evaluate layer code");
     let graph = layer["name"].explain();
     assert_eq!(layer["name"].format(), Some("Layer 17"));
@@ -76,7 +84,11 @@ fn alpha2_analog_explanation_states_evaluated_conditions() {
     assert_eq!(graph[*selected].format(), Some("Layer 17"));
 
     let base = plan
-        .evaluate(lemma_engine::data! {"code": "C042"})
+        .evaluate(
+            "2025-01-01",
+            "2025-01-01",
+            lemma_engine::data! {"code": "C042"},
+        )
         .expect("evaluate base code");
     let graph = base["name"].explain();
     let root = graph.root().expect("outer choice");

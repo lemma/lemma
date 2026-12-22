@@ -121,6 +121,13 @@ theorem fun_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
     simp only [enc, ir.program.Node.Range.injEq] at h2
     obtain ⟨rfl, rfl⟩ := h2
     rw [hp a (by simp [Expr.parts]) _ hx, hp b (by simp [Expr.parts]) _ hy]
+  | isVeto h hx =>
+    have h2 := key _ h
+    cases e <;> try (simp [enc] at h2; done)
+    rename_i a
+    simp only [enc, ir.program.Node.IsVeto.injEq] at h2
+    subst h2
+    rw [hp a (by simp [Expr.parts]) _ hx]
   | lower h hx =>
     have h2 := key _ h
     cases e <;> try (simp [enc] at h2; done)

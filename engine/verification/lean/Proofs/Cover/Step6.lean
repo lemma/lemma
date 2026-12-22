@@ -95,6 +95,13 @@ theorem step_cv (E : Env c A es Mi)
       · exact cv_part E hπ (by rfl) (by simp [Expr.parts])
       · exact cv_part E hπ (by rfl) (by simp [Expr.parts])
     exact ⟨hps, strict_oc (gets_cv hG h hps) ho (fun vs hv o' ho' => rangeOut_oc hv ho')⟩
+  | @isVeto Φ e o read =>
+    have child : CV c A es ⟨Φ, e⟩ := cv_part E hπ (by rfl) (by simp [Expr.parts])
+    refine ⟨by simpa using child, ?_⟩
+    unfold Outcome.inspectVeto
+    split
+    · exact VC.bool _
+    · exact hG _ _ read child
   | @lower Φ e' os o h ho =>
     have hps : ∀ p ∈ [(⟨Φ, e'⟩ : Place)], CV c A es p := by
       intro p hp

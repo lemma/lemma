@@ -25,8 +25,8 @@ fn inherited_selection_rejects_nested_member_drift() {
     engine.load(("nested_drift.lemma", SOURCE)).unwrap();
     for at in ["2025-01-01", "2025-07-01"] {
         let error = engine
-            .plan("app", at)
-            .map(drop)
+            .plan("app")
+            .and_then(|plan| plan.show(at).map(drop))
             .expect_err("incompatible nested member");
         assert!(
             error.to_string().contains("one common result type"),
@@ -44,7 +44,7 @@ fn nested_member_type_drift_across_dynamic_versions_is_rejected() {
     );
     let err = engine
         .load(("nested_drift.lemma", code.as_str()))
-        .and_then(|()| engine.plan("app", "2025-01-01").map(drop))
+        .and_then(|()| engine.plan("app").map(drop))
         .expect_err("nested r has incompatible types");
     assert_eq!(
         err.to_string(),

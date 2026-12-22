@@ -115,7 +115,7 @@ fn nested_reference_to_outer_instance_rule_is_not_a_cycle() {
 fn count_and_sum_over_nested_rows_touch_no_nested_references() {
     let engine = document::load_ok(blend_order_source("share"));
     let answer = engine
-        .evaluate("blend_order", "2026", lemma_engine::data! {})
+        .evaluate("blend_order", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     for (rule, expected) in [("result_proportion_sum", "4"), ("result_count", "2")] {
         assert_eq!(answer[rule].format(), Some(expected));
@@ -404,7 +404,12 @@ rule result:
         recipe_spec()
     ));
     let response = engine
-        .evaluate("deep_blend", "2026-10-05", lemma_engine::data! {})
+        .evaluate(
+            "deep_blend",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(response["result"], 120);
 }
@@ -476,8 +481,10 @@ rule result:
 #[test]
 fn deferred_nested_binding_in_explain_and_show() {
     let engine = document::load_ok(blend_order_source("share"));
-    let plan = engine.plan("blend_order", "2026").expect("plan");
-    let answer = plan.evaluate(lemma_engine::data! {}).expect("evaluate");
+    let plan = engine.plan("blend_order").expect("plan");
+    let answer = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .expect("evaluate");
     assert_eq!(answer["result_cost"].format(), Some("612"));
     let graph = answer["result_cost"].explain();
     let json = serde_json::to_value(graph).expect("explanation JSON");
@@ -514,7 +521,8 @@ fn deferred_nested_binding_in_explain_and_show() {
     assert_eq!(graph[share].path(), "share");
     assert_eq!(graph[share].format(), Some("76.5"));
     let imports = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()

@@ -97,7 +97,7 @@ theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     rename_i v x
     left
     refine ⟨alloc.vec.Vec.new eval.outcome.Place, .Val v, ?_⟩
-    unfold eval.reads.force
+    unfold eval.reads.force eval.reads.thunk_read
     rw [given_index_cell heap t _ hc]
     simp
   | pending hc he hf =>
@@ -111,14 +111,14 @@ theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have hM : Memo.ofEntries es ⟨Φ, x⟩ = none := by
         cases hh : Memo.ofEntries es ⟨Φ, x⟩ <;> simp_all [OptOutcomeRep]
       refine ⟨{ frame := f, expr := e }, x, Φ, ?_, rfl, hrep, hM⟩
-      unfold eval.reads.force
+      unfold eval.reads.force eval.reads.thunk_read
       rw [given_index_cell heap t _ hc]
       simp [hr]
     | some o1 =>
       left
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_place { frame := f, expr := e })
       refine ⟨v, o1, ?_⟩
-      unfold eval.reads.force
+      unfold eval.reads.force eval.reads.thunk_read
       rw [given_index_cell heap t _ hc]
       simp only [hr, bind_ok, hv]
 

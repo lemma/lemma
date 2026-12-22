@@ -1,5 +1,7 @@
 module
 public import Proofs.Primitives.ApplyTop
+public import Proofs.Primitives.ApplyRatios
+public import Proofs.Primitives.ApplyNumbers
 
 /-! `primitives::binary` and `primitives::apply`. -/
 
@@ -26,12 +28,14 @@ theorem apply_mismatch (op : Ir.Op) {v w : Ir.Value} {s t : Ir.Sc} {d e : Ir.Dim
     Ir.Op.apply δRust op [v, w] = none := by
   cases s <;> cases t <;> simp [Ir.Sc.Pair] at hm <;> cases op <;> simp [Ir.Op.apply, h1, h2]
 
-theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid)
+theorem binary_checked (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid)
     (hy : y.Valid)
     (hlen : x.dimension.val.length + y.dimension.val.length < Usize.max)
     (hv : ∀ v, Ir.Op.apply δRust op.toIr [x.toValue, y.toValue] = some (.ok v) →
       ValueBounded v) :
-    primitives.binary op x y ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr [x.toValue, y.toValue]) ⦄ := by
+    PrimitiveSpec (op ≠ .Pow) (x.dimension.val.length + y.dimension.val.length)
+      (fun limbs dims state => primitives.try_binary limbs dims state op x y)
+      (Ir.Op.apply δRust op.toIr [x.toValue, y.toValue]) := by
   have hvx := primitives.Operand.view_toValue hx.1
   have hvy := primitives.Operand.view_toValue hy.1
   obtain ⟨⟨hsc, hsh, hne⟩, hbd⟩ := hx
@@ -41,7 +45,7 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
   simp only at hsc hsh hne hbd hsc' hsh' hne' hbd' hlen hv hvx hvy
   have hder : ∀ v : alloc.vec.Vec (Usize × I64), dimOf (alloc.vec.Vec.deref v).val = dimOf v.val :=
     fun v => by rw [deref_val]
-  unfold primitives.binary
+  unfold primitives.try_binary
   cases sc with
   | Bool a => cases sc' with
     | Bool b =>
@@ -54,52 +58,56 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
           simp [ir.syntax.Op.toIr, Ir.Op.apply, hvx, hvy, primitives.Operand.view,
             primitives.Sc.toIr]
         rw [hL]
-        simpa [Ir.holds] using holds_spec (decide (a = b))
+        obtain ⟨out,finish,rep⟩ := spec_imp_exists (holds_spec (decide (a = b)))
+        exact PrimitiveSpec.immediate rep fun _ _ _ => by simp [finish]
       · cases op <;> first
           | exact absurd rfl hop
-          | simp [ir.syntax.Op.toIr, Ir.Op.apply, hvx, hvy, primitives.Operand.view, primitives.Sc.toIr, primitives.Applied.Rep]
+          | simp [ir.syntax.Op.toIr, Ir.Op.apply, hvx, hvy, primitives.Operand.view, primitives.Sc.toIr]
+            exact PrimitiveSpec.undefined
     | Num b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Ratio b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Text b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
   | Num a => cases sc' with
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Num b =>
       simp only
       have := numbers_spec op (a := a) (b := b) (alloc.vec.Vec.deref dim)
         (alloc.vec.Vec.deref dim') hsc hsc' (by simpa using hsh) (by simpa using hsh')
         (by simpa using hbd) (by simpa using hbd') (by simpa using hlen)
         (fun v h => hv v (by rw [hder, hder] at h; exact h))
-      rw [hder, hder] at this
+      rw [hder,hder,deref_val,deref_val] at this
       exact this
     | Ratio b =>
       simp only
       have := number_and_ratio_spec op (alloc.vec.Vec.deref dim) hsc hsc' (by simpa using hsh)
+        (width := dim.val.length + dim'.val.length) (by rw [deref_val]; omega)
       rw [hder] at this
       exact this
     | Text b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
   | Ratio a => cases sc' with
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Num b =>
       simp only
       have := ratio_and_number_spec op (alloc.vec.Vec.deref dim') hsc hsc' (by simpa using hsh')
+        (width := dim.val.length + dim'.val.length) (by rw [deref_val]; omega)
       rw [hder] at this
       exact this
     | Ratio b =>
@@ -108,20 +116,20 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
     | Text b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
   | Text a => cases sc' with
     | Bool b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Num b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Ratio b =>
       simp only
       rw [apply_mismatch _ hvx hvy rfl]
-      simp [primitives.Applied.Rep]
+      exact PrimitiveSpec.undefined
     | Text b =>
       by_cases hop : op = .Is
       · subst hop
@@ -132,14 +140,27 @@ theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid
             primitives.Sc.toIr]
         rw [hL]
         unfold primitives.texts
-        step with same_text_spec (alloc.vec.Vec.deref a) (alloc.vec.Vec.deref b) as ⟨b1, hb1⟩
+        obtain ⟨b1,same,hb1⟩ := spec_imp_exists (same_text_spec a.deref b.deref)
         have hd : decide (a.val.map (fun x => x.val) = b.val.map (fun x => x.val)) = b1 := by
           rw [Bool.eq_iff_iff]
           simpa using hb1.symm
         simp only [Ir.holds, hd]
-        exact holds_spec b1
+        obtain ⟨out,finish,rep⟩ := spec_imp_exists (holds_spec b1)
+        exact PrimitiveSpec.immediate rep fun _ _ _ => by simp [same,finish]
       · cases op <;> first
           | exact absurd rfl hop
-          | simp [primitives.texts, ir.syntax.Op.toIr, Ir.Op.apply, hvx, hvy, primitives.Operand.view, primitives.Sc.toIr, primitives.Applied.Rep]
+          | simp [primitives.texts, ir.syntax.Op.toIr, Ir.Op.apply, hvx, hvy, primitives.Operand.view, primitives.Sc.toIr]
+            exact PrimitiveSpec.undefined
+
+theorem binary_spec (op : ir.syntax.Op) (x y : primitives.Operand) (hx : x.Valid)
+    (hy : y.Valid)
+    (hlen : x.dimension.val.length + y.dimension.val.length < Usize.max)
+    (hv : ∀ v, Ir.Op.apply δRust op.toIr [x.toValue, y.toValue] = some (.ok v) →
+      ValueBounded v) :
+    primitives.binary op x y ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr [x.toValue, y.toValue]) ⦄ := by
+  obtain ⟨out,rep,call,_⟩ := binary_checked op x y hx hy hlen hv
+  unfold directPrimitive at call
+  simp only [primitives.binary,call,bind_ok,uncurry,plan.types.copied,spec_ok]
+  exact rep
 
 end Lemma.Proofs

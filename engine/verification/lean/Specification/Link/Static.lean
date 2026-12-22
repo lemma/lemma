@@ -157,6 +157,7 @@ def nodeParts : ir.program.Node → List Nat
   | .Prim _ es => ids es
   | .Range a b => [a.val, b.val]
   | .Lower e => [e.val]
+  | .IsVeto e => [e.val]
   | .Upper e => [e.val]
   | .Member a b => [a.val, b.val]
   | .And es => ids es
@@ -271,6 +272,8 @@ inductive ExprRep (nodes : List ir.program.Node) : Nat → Expr → Prop where
       (he : List.Forall₂ (ExprRep nodes) (ids v) es) : ExprRep nodes i (.lookup x es)
   | sizeOf {i : Nat} {m u : Usize} {ml ul : Nat} (h : nodes[i]? = some (.SizeOf m u))
       (hm : NatRep m ml) (hu : NatRep u ul) : ExprRep nodes i (.sizeOf ml ul)
+  | isVeto {i : Nat} {a : Usize} {x : Expr} (h : nodes[i]? = some (.IsVeto a))
+      (hx : ExprRep nodes a.val x) : ExprRep nodes i (.isVeto x)
 
 /-- The arguments of an application: the label of the member and the expression. -/
 inductive ArgsRep (nodes : List ir.program.Node) :

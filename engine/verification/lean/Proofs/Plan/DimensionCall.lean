@@ -45,7 +45,7 @@ theorem term_checked (out : Terms) (item : Usize × plan.measures.Wide)
     obtain ⟨other,call,same⟩ := Checks.enqueue (nested := false) out item room (by omega)
       (fun inst state => inst.MeasureBufferInst.term state out item)
       InferenceLayout.dimensionTerms InferenceLayout.term (fun _ fits => fits.termSize.trans (by decide))
-      rfl (by intros; rfl) (fun physical h => physical.dimensionTerms out h)
+      (fun _ _ fits => fits.narrowTerm) rfl (by intros; rfl) (fun physical h => physical.dimensionTerms out h)
       (fun physical h => physical.dimensionTerms out h)
     have id : other = row := alloc.vec.Vec.ext _ _ (same.trans eq.symm)
     exact id ▸ call

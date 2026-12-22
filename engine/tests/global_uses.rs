@@ -116,7 +116,7 @@ fn source(consumer: &str) -> String {
 #[test]
 fn one_evaluation_value_reaches_every_global_slot() {
     let engine = load(source(ARTICLE));
-    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    let response = engine.evaluate("article","2026","2026", data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
     assert_converted(&response["filling_per_pack"], "eur_per_pack", 78, 125);
     assert_converted(&response["box_per_pack"], "eur_per_pack", 13, 100);
 }
@@ -124,7 +124,7 @@ fn one_evaluation_value_reaches_every_global_slot() {
 #[test]
 fn bare_dynamic_unit_resolves_through_the_global() {
     let engine = load(source(ARTICLE));
-    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    let response = engine.evaluate("article","2026","2026", data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
     assert_converted(&response["pack_price"], "eur_per_pack", 4283, 5000);
     assert_converted(&response["pack_price"], "eur_per_kg", 4283, 1300);
 }
@@ -132,7 +132,9 @@ fn bare_dynamic_unit_resolves_through_the_global() {
 #[test]
 fn show_lists_global_inputs_once_under_the_global_key() {
     let engine = load(source(ARTICLE));
-    let answer = engine.evaluate("article", "2026", data! {}).unwrap();
+    let answer = engine
+        .evaluate("article", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(
         missing(&answer, "filling_per_pack"),
         ["scales.eur_usd_rate"]
@@ -147,6 +149,7 @@ fn missing_global_data_is_reported_under_the_global_key() {
         .evaluate(
             "article",
             "2026",
+            "2026",
             data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
         .unwrap();
@@ -158,19 +161,21 @@ fn missing_global_data_is_reported_under_the_global_key() {
 #[test]
 fn global_data_through_a_slot_path_is_rejected() {
     let engine = load(source(ARTICLE));
-    let plan = engine.plan("article", "2026").unwrap();
+    let plan = engine.plan("article").unwrap();
     for key in ["filling.scales.eur_usd_rate", "box.scales.eur_usd_rate"] {
         let mut inputs = lemma_engine::Data::new();
         inputs.insert(key, 2);
         assert!(
             matches!(
-                plan.evaluate(inputs),
+                plan.evaluate("2026", "2026", inputs),
                 Err(lemma_engine::Error::Input(_) | lemma_engine::Error::InvalidPath(_))
             ),
             "{key}"
         );
     }
-    let a = plan.evaluate(data! {"scales.eur_usd_rate":2}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", data! {"scales.eur_usd_rate":2})
+        .unwrap();
     assert!(!a["filling_per_pack"]
         .needed()
         .contains("scales.eur_usd_rate"));
@@ -183,7 +188,9 @@ fn binding_through_a_global_slot_is_local() {
         "  -> with price: 3 scales.mass_price.usd_per_kg\n  -> with scales.eur_usd_rate: 2",
     );
     let engine = load(source(&consumer));
-    let a = engine.evaluate("article", "2026", data! {}).unwrap();
+    let a = engine
+        .evaluate("article", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(a.get("filling.scales.eur_usd_rate").unwrap(), 2);
     assert!(a
         .get("box.scales.eur_usd_rate")
@@ -211,15 +218,18 @@ rule kilo_price:
         .evaluate(
             "article",
             "2026",
+            "2026",
             data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
         .unwrap();
     assert_eq!(response["kilo_weight"].format(), Some("1"));
     assert_converted(&response["kilo_price"], "eur_per_kg", 8, 5);
-    let open = engine.evaluate("article", "2026", data! {}).unwrap();
+    let open = engine
+        .evaluate("article", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(missing(&open, "kilo_price"), ["scales.eur_usd_rate"]);
     let error = engine
-        .evaluate("article", "2026", data! {"kilo.eur_usd_rate":2})
+        .evaluate("article", "2026", "2026", data! {"kilo.eur_usd_rate":2})
         .err()
         .expect("sealed input")
         .to_string();
@@ -261,7 +271,9 @@ fn article_test() -> Engine {
 #[test]
 fn a_provider_reaches_every_global_slot_below_it() {
     let engine = article_test();
-    let response = engine.evaluate("article_test", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("article_test", "2026", "2026", data! {})
+        .unwrap();
     assert_converted(&response["filling"], "eur_per_pack", 78, 125);
     assert_converted(&response["box"], "eur_per_pack", 13, 100);
     assert_converted(&response["pack_price"], "eur_per_kg", 4283, 1300);
@@ -275,6 +287,7 @@ fn global_data_through_a_slot_under_a_provider_is_sealed() {
         .evaluate(
             "article_test",
             "2026",
+            "2026",
             data! {"article.filling.scales.eur_usd_rate":2},
         )
         .err()
@@ -287,7 +300,12 @@ fn global_data_through_a_slot_under_a_provider_is_sealed() {
 fn global_key_of_a_field_every_route_has_provided_is_sealed() {
     let engine = article_test();
     let error = engine
-        .evaluate("article_test", "2026", data! {"scales.eur_usd_rate":2})
+        .evaluate(
+            "article_test",
+            "2026",
+            "2026",
+            data! {"scales.eur_usd_rate":2},
+        )
         .err()
         .expect("sealed input")
         .to_string();
@@ -329,11 +347,14 @@ rule box_per_ce:
 "#
     );
     let engine = load(&code);
-    let parent = engine.evaluate("bestelling", "2026", data! {}).unwrap();
+    let parent = engine
+        .evaluate("bestelling", "2026", "2026", data! {})
+        .unwrap();
     assert_converted(&parent["box_per_ce"], "eur_per_pack", 13, 100);
     let alone = engine
         .evaluate(
             "box_test",
+            "2026",
             "2026",
             data! {"piece_weight":InputValue::Amount(65.into(),"gram".into())},
         )
@@ -381,11 +402,11 @@ rule n:
 "#
     );
     let engine = load(&code);
-    let plan = engine.plan("feest", "2026").unwrap();
+    let plan = engine.plan("feest").unwrap();
     assert!(
-        matches!(plan.evaluate(data!{"porties.aantal":20}),Err(lemma_engine::Error::InvalidPath(path)) if path=="porties.aantal")
+        matches!(plan.evaluate("2026","2026",data!{"porties.aantal":20}),Err(lemma_engine::Error::InvalidPath(path)) if path=="porties.aantal")
     );
-    assert_eq!(plan.evaluate(data! {}).unwrap()["n"], 3);
+    assert_eq!(plan.evaluate("2026", "2026", data! {}).unwrap()["n"], 3);
 }
 
 #[test]
@@ -414,7 +435,7 @@ rule buiten:
     );
     let engine = load(&code);
     let answer = engine
-        .evaluate("order", "2026", data! {"porties.aantal":5})
+        .evaluate("order", "2026", "2026", data! {"porties.aantal":5})
         .unwrap();
     assert_eq!(answer["binnen"], 3);
     assert_eq!(answer["buiten"], 5);
@@ -453,7 +474,7 @@ rule box_per_ce:
 "#
     );
     let engine = load(&code);
-    let response = engine.evaluate("bestelling","2026",data!{"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap()),"scales.pack_weight":InputValue::Amount(260.into(),"gram".into())}).unwrap();
+    let response = engine.evaluate("bestelling","2026","2026", data!{"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap()),"scales.pack_weight":InputValue::Amount(260.into(),"gram".into())}).unwrap();
     assert_converted(&response["zwaar"], "eur_per_kg", 12, 5);
     assert_converted(&response["box_per_ce"], "eur_per_pack", 13, 100);
 }
@@ -518,7 +539,7 @@ rule own_weight:
 "#
     );
     let engine = load(&code);
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     assert_eq!(response["heavy_weight"].format(), Some("1"));
     assert_eq!(response["own_weight"].format(), Some("0.26"));
     assert_converted(&response["box_per_ce"], "eur_per_pack", 13, 100);
@@ -527,6 +548,7 @@ rule own_weight:
     let alone = engine
         .evaluate(
             "heavy_filling",
+            "2026",
             "2026",
             data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
@@ -541,7 +563,9 @@ fn an_override_next_to_another_global_slot_leaves_it_open() {
         "uses scales\n\nuses kilo: scales\n  -> with pack_weight: 1 scales.std.mass.kilogram\n\nrule fixed_weight: kilo.pack_in_kilogram\nrule shared_weight: scales.pack_in_kilogram\n",
     );
     let engine = load(source(&consumer));
-    let a = engine.evaluate("article", "2026", data! {}).unwrap();
+    let a = engine
+        .evaluate("article", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(a["fixed_weight"], 1);
     assert!(a["shared_weight"].needed().contains("scales.pack_weight"));
 }
@@ -563,7 +587,7 @@ rule own_weight:
   own.pack_in_kilogram
 "#;
     let engine = load(source(consumer));
-    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    let response = engine.evaluate("article","2026","2026", data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
     assert_converted(&response["filling_per_pack"], "eur_per_pack", 13, 25);
     assert_eq!(response["own_weight"].format(), Some("0.5"));
 }
@@ -588,7 +612,7 @@ rule total:
   lines -> sum lines.price_per_pack
 "#;
     let engine = load(source(consumer));
-    let response = engine.evaluate("article","2026",data!{"scales.pack_weight":InputValue::Amount(250.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    let response = engine.evaluate("article","2026","2026", data!{"scales.pack_weight":InputValue::Amount(250.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
     assert_converted(&response["total"], "eur_per_pack", 3, 2);
 }
 
@@ -625,12 +649,13 @@ rule source_weight:
         .evaluate(
             "article",
             "2026",
+            "2026",
             data! {"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())},
         )
         .unwrap();
     assert_eq!(response["own_weight"].format(), Some("1"));
     assert_eq!(response["source_weight"].format(), Some("1"));
-    let alone=engine.evaluate("bron","2026",data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
+    let alone=engine.evaluate("bron","2026","2026", data!{"scales.pack_weight":InputValue::Amount(260.into(),"gram".into()),"scales.eur_usd_rate":InputValue::Decimal("1.25".parse().unwrap())}).unwrap();
     assert!(matches!(alone["instantie"].value(), Some(Value::Instance)));
 }
 
@@ -685,6 +710,7 @@ rule total:
         .evaluate(
             "order",
             "2026",
+            "2026",
             data! {"scales.eur_usd_rate":rust_decimal::Decimal::new(125,2)},
         )
         .expect("evaluate");
@@ -737,10 +763,12 @@ rule amount_eur:
 #[test]
 fn a_library_repository_keeps_its_own_global() {
     let engine = load(LIBRARY);
-    let open = engine.evaluate("invoice", "2026", data! {}).unwrap();
+    let open = engine
+        .evaluate("invoice", "2026", "2026", data! {})
+        .unwrap();
     assert_eq!(missing(&open, "own"), ["rates.usd_per_eur"]);
     assert_eq!(missing(&open, "via_library"), ["library.rates.usd_per_eur"]);
-    let response = engine.evaluate("invoice","2026",data!{"rates.usd_per_eur":InputValue::Decimal("1.25".parse().unwrap()),"library.rates.usd_per_eur":2}).unwrap();
+    let response = engine.evaluate("invoice","2026","2026", data!{"rates.usd_per_eur":InputValue::Decimal("1.25".parse().unwrap()),"library.rates.usd_per_eur":2}).unwrap();
     assert_eq!(response["own"].format(), Some("80"));
     assert_eq!(response["via_library"].format(), Some("50"));
 }
@@ -805,6 +833,7 @@ fn globals_pinned_to_one_version_share_it() {
         .evaluate(
             "bon",
             "2026-07-01",
+            "2026-07-01",
             data! {"tarief.btw":InputValue::Percent(21.into())},
         )
         .unwrap();
@@ -815,8 +844,8 @@ fn globals_pinned_to_one_version_share_it() {
 #[test]
 fn globals_pinned_to_different_versions_request_distinct_inputs() {
     let engine = load(VERSIONED.replace("PIN_B", "2026-02-01"));
-    let plan = engine.plan("bon", "2026-07-01").unwrap();
-    let open = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("bon").unwrap();
+    let open = plan.evaluate("2026-07-01", "2026-07-01", data! {}).unwrap();
     let newer = &open["b"].violations()[0].path;
     assert!(open["a"].needed().contains("tarief.btw"));
     assert!(!open["a"].needed().contains(newer));
@@ -824,7 +853,7 @@ fn globals_pinned_to_different_versions_request_distinct_inputs() {
     assert!(!open["b"].needed().contains("tarief.btw"));
     let mut inputs = data! {"tarief.btw":InputValue::Percent(21.into())};
     inputs.insert(newer, InputValue::Percent(9.into()));
-    let a = plan.evaluate(inputs).unwrap();
+    let a = plan.evaluate("2026-07-01", "2026-07-01", inputs).unwrap();
     assert_eq!(a["a"], 21);
     assert_eq!(a["b"], 9);
 }
@@ -893,8 +922,8 @@ rule vast_bedrag:
 #[test]
 fn pinned_global_slots_read_the_version_their_pin_selects() {
     let engine = load(PINNED_GLOBAL);
-    let plan = engine.plan("bon", "2026-06-01").unwrap();
-    let open = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("bon").unwrap();
+    let open = plan.evaluate("2026-06-01", "2026-06-01", data! {}).unwrap();
     let earlier = &open["vroeg_bedrag"].violations()[0].path;
     let later = &open["laat_bedrag"].violations()[0].path;
     assert_eq!(earlier, "tarief@63713433600000000.btw");
@@ -902,7 +931,7 @@ fn pinned_global_slots_read_the_version_their_pin_selects() {
     let mut inputs = data! {"open.peildatum":InputValue::Date("2020-06-01".into())};
     inputs.insert(earlier, InputValue::Percent(21.into()));
     inputs.insert(later, InputValue::Percent(9.into()));
-    let response = plan.evaluate(inputs).unwrap();
+    let response = plan.evaluate("2026-06-01", "2026-06-01", inputs).unwrap();
     assert_eq!(response["vroeg_bedrag"], 21);
     assert_eq!(response["laat_bedrag"], 9);
     assert_eq!(response["vast_bedrag"], 9);
@@ -912,8 +941,8 @@ fn pinned_global_slots_read_the_version_their_pin_selects() {
 #[test]
 fn pinned_global_lists_every_version_and_each_unset_pin() {
     let engine = load(PINNED_GLOBAL);
-    let plan = engine.plan("bon", "2026-06-01").unwrap();
-    let open = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("bon").unwrap();
+    let open = plan.evaluate("2026-06-01", "2026-06-01", data! {}).unwrap();
     assert_eq!(
         missing(&open, "vroeg_bedrag"),
         ["tarief@63713433600000000.btw"]
@@ -924,7 +953,11 @@ fn pinned_global_lists_every_version_and_each_unset_pin() {
     );
     assert_eq!(missing(&open, "open_bedrag"), ["open.peildatum"]);
     let answer = plan
-        .evaluate(data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(9.into())})
+        .evaluate(
+            "2026-06-01",
+            "2026-06-01",
+            data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(9.into())},
+        )
         .unwrap();
     assert_eq!(
         missing(&answer, "vroeg_bedrag"),
@@ -954,7 +987,9 @@ fn a_fixed_override_leaves_dynamic_consumers_independent() {
         "uses vast: tarief 2024-01-01\n  -> with btw_laag: 9%\n",
     );
     let engine = load(code);
-    let a = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
+    let a = engine
+        .evaluate("bon", "2026-06-01", "2026-06-01", data! {})
+        .unwrap();
     assert_eq!(a["vast_bedrag"], 9);
     assert!(a["open_bedrag"].needed().contains("open.peildatum"));
     assert_eq!(
@@ -1018,18 +1053,30 @@ rule vast_bedrag:
   vast.bedrag
 "#;
     let engine = load(code);
-    let plan = engine.plan("bon", "2026-06-01").unwrap();
+    let plan = engine.plan("bon").unwrap();
     let response = plan
-        .evaluate(data! {"tarief@63713433600000000.btw":InputValue::Percent(21.into())})
+        .evaluate(
+            "2026-06-01",
+            "2026-06-01",
+            data! {"tarief@63713433600000000.btw":InputValue::Percent(21.into())},
+        )
         .unwrap();
     assert_eq!(response["vast_bedrag"], 9);
     let supplied = plan
-        .evaluate(data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into())})
+        .evaluate(
+            "2026-06-01",
+            "2026-06-01",
+            data! {"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into())},
+        )
         .unwrap();
     assert_eq!(supplied.get("laat.bedrag").unwrap(), 6);
     assert_eq!(supplied["vast_bedrag"], 9);
     let sealed = plan
-        .evaluate(data! {"vast.tarief.btw_laag":InputValue::Percent(6.into())})
+        .evaluate(
+            "2026-06-01",
+            "2026-06-01",
+            data! {"vast.tarief.btw_laag":InputValue::Percent(6.into())},
+        )
         .err()
         .expect("the local binding is sealed");
     assert_eq!(sealed.to_string(), "invalid request: Intake");
@@ -1132,7 +1179,7 @@ rule via_x:
       "x.peildatum": InputValue::Date("2021-01-01".into())
     };
     let response = engine
-        .evaluate("s", "2026-06-01", inputs)
+        .evaluate("s", "2026-06-01", "2026-06-01", inputs)
         .expect("evaluation must succeed");
     assert_eq!(response["own"], 9);
     assert_eq!(response["via_x"], 21);
@@ -1178,12 +1225,15 @@ rule direct:
   open.tarief.bedrag
 "#;
     let engine = load(code);
-    let plan = engine.plan("bon", "2026-06-01").unwrap();
+    let plan = engine.plan("bon").unwrap();
     assert_eq!(
-        missing(&plan.evaluate(data! {}).unwrap(), "direct"),
+        missing(
+            &plan.evaluate("2026-06-01", "2026-06-01", data! {}).unwrap(),
+            "direct"
+        ),
         ["open.peildatum"]
     );
-    let response=plan.evaluate(data!{"tarief@63713433600000000.btw":InputValue::Percent(21.into()),"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into()),"open.peildatum":InputValue::Date("2021-01-01".into())}).unwrap();
+    let response=plan.evaluate("2026-06-01", "2026-06-01", data!{"tarief@63713433600000000.btw":InputValue::Percent(21.into()),"tarief@63808128000000000.btw_laag":InputValue::Percent(6.into()),"open.peildatum":InputValue::Date("2021-01-01".into())}).unwrap();
     assert_eq!(response["direct"], 21);
 }
 
@@ -1256,11 +1306,11 @@ fn a_provider_wired_to_data_below_it_evaluates() {
     let (loaded_sender, loaded) = std::sync::mpsc::channel();
     let (result_sender, result) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let plan = engine.plan("test_article", "2026").unwrap();
+        let plan = engine.plan("test_article").unwrap();
         loaded_sender
             .send(())
             .expect("the test thread waits for the load");
-        let response = plan.evaluate(data! {}).unwrap();
+        let response = plan.evaluate("2026", "2026", data! {}).unwrap();
         result_sender
             .send(response["per_ce"].amount_in("eur_per_pack").unwrap())
             .expect("the test thread waits for the result");

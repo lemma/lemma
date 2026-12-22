@@ -16,7 +16,7 @@ rule is_above_20: savings_ratio > 20%
 rule is_above_30: savings_ratio > 30%
 "#,
     )
-    .evaluate("savings", "2026", lemma_engine::data! {})
+    .evaluate("savings", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["savings_ratio"], "25");
     assert!(matches!(
@@ -43,7 +43,7 @@ rule tier: "low"
     unless pct > 50% then "high"
 "#,
     )
-    .evaluate("summary", "2026", lemma_engine::data! {})
+    .evaluate("summary", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["tier"].format(), Some("mid"));
 }
@@ -59,7 +59,7 @@ rule as_permille: value as permille
 rule above_20_permille: as_permille > 20 permille
 "#,
     )
-    .evaluate("permille_spec", "2026", lemma_engine::data! {})
+    .evaluate("permille_spec", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["as_permille"], "2.5");
     assert!(matches!(
@@ -131,7 +131,7 @@ rule plus_five: pct + 5%
 rule compared: plus_five > 25%
 "#,
     )
-    .evaluate("chained", "2026", lemma_engine::data! {})
+    .evaluate("chained", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["pct"], "25");
     document::assert_percent(&a["plus_five"], "30");
@@ -157,7 +157,7 @@ rule share_pct: (part / amount) as percent
 rule share_above_20: share_pct > 20%
 "#,
     )
-    .evaluate("mixed", "2026", lemma_engine::data! {})
+    .evaluate("mixed", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["as_eur"], "eur", 200, 1);
     document::assert_percent(&a["share_pct"], "25");

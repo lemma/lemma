@@ -29,7 +29,8 @@ fn evaluate_omits_membership_dates_when_premium_member_true() {
         .evaluate(
             "film_access",
             "2027-02-14T12:00:00Z",
-            lemma_engine::data! {"type":"rental","views_consumed":6,"now":lemma_engine::InputValue::Date("2027-02-14T12:00:00Z".into()),"premium_member":true},
+            "2027-02-14T12:00:00Z",
+            lemma_engine::data! {"type":"rental","views_consumed":6,"premium_member":true},
         )
         .unwrap();
     assert!(matches!(
@@ -44,7 +45,8 @@ fn evaluate_includes_membership_dates_when_premium_member_false() {
         .evaluate(
             "film_access",
             "2027-02-14T12:00:00Z",
-            lemma_engine::data! {"type":"rental","views_consumed":6,"now":lemma_engine::InputValue::Date("2027-02-14T12:00:00Z".into()),"premium_member":false},
+            "2027-02-14T12:00:00Z",
+            lemma_engine::data! {"type":"rental","views_consumed":6,"premium_member":false},
         )
         .unwrap();
     assert_eq!(
@@ -59,7 +61,8 @@ fn evaluate_includes_membership_dates_when_premium_member_unknown() {
         .evaluate(
             "film_access",
             "2027-02-14T12:00:00Z",
-            lemma_engine::data! {"type":"rental","views_consumed":6,"now":lemma_engine::InputValue::Date("2027-02-14T12:00:00Z".into())},
+            "2027-02-14T12:00:00Z",
+            lemma_engine::data! {"type":"rental","views_consumed":6,},
         )
         .unwrap();
     assert_eq!(document::present_paths(&a, "can_view"), ["premium_member"]);
@@ -82,7 +85,7 @@ fn repeated_numeric_guards_retain_priority_and_lazy_results() {
         writeln!(source, "  unless code is {i} then {i}").unwrap();
     }
     source.push_str("  unless code is 49 then discount\n  unless code is 3 then 700\n  unless code is 49.0 then 120\n  unless code is 78 then discount\n");
-    let plan = document::load_ok(&source).plan("invoice", "2026").unwrap();
+    let plan = document::load_ok(&source).plan("invoice").unwrap();
     for (code, expected) in [
         (0, 0),
         (3, 700),
@@ -92,7 +95,7 @@ fn repeated_numeric_guards_retain_priority_and_lazy_results() {
         (99, 99),
         (101, 99),
     ] {
-        let answer = plan.evaluate(data! {"code":code}).unwrap();
+        let answer = plan.evaluate("2026", "2026", data! {"code":code}).unwrap();
         assert_eq!(answer["amount"], expected);
         let explanation = answer["amount"].explain();
         assert_eq!(explanation.body(), expected.to_string());
@@ -109,9 +112,9 @@ fn repeated_numeric_guards_retain_priority_and_lazy_results() {
             .to_string()
             .contains(&format!("code: {code}")));
     }
-    let missing = plan.evaluate(data! {"code":78}).unwrap();
+    let missing = plan.evaluate("2026", "2026", data! {"code":78}).unwrap();
     assert_eq!(missing["amount"].needed().paths(), ["discount"]);
-    let unknown = plan.evaluate(data! {}).unwrap();
+    let unknown = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(unknown["amount"].violations()[0].path, "code");
     assert!(unknown["amount"].needed().contains("discount"));
 }
@@ -127,19 +130,21 @@ fn mixed_guards_keep_written_priority_across_groups() {
         writeln!(source, "  unless code is {code} then {code}").unwrap();
     }
     source.push_str("  unless rush then 100\n  unless code > 40 then 200\n");
-    let plan = document::load_ok(&source).plan("invoice", "2026").unwrap();
+    let plan = document::load_ok(&source).plan("invoice").unwrap();
     for (code, rush, expected) in [
         (1, false, 1),
         (24, true, 100),
         (41, true, 200),
         (40, false, 0),
     ] {
-        let answer = plan.evaluate(data! {"code":code,"rush":rush}).unwrap();
+        let answer = plan
+            .evaluate("2026", "2026", data! {"code":code,"rush":rush})
+            .unwrap();
         assert_eq!(answer["amount"], expected);
         let trace = answer["amount"].explain();
         assert_eq!(trace.body(), expected.to_string());
         assert!(!trace.to_string().contains("choose"));
     }
-    let missing = plan.evaluate(data! {"code":1}).unwrap();
+    let missing = plan.evaluate("2026", "2026", data! {"code":1}).unwrap();
     assert_eq!(missing["amount"].violations()[0].path, "rush");
 }

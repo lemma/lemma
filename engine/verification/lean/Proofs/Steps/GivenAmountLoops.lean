@@ -13,9 +13,9 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem ga_loop3_eq : eval.given.amount_sizes_loop1 = eval.given.reads_amount_loop0_loop0 := by
-  unfold eval.given.reads_amount_loop0_loop0 eval.given.amount_sizes_loop1
-    eval.given.reads_amount_loop0_loop0.body eval.given.amount_sizes_loop1.body
+theorem ga_loop3_eq : eval.given.amount_sizes_loop0 = eval.given.reads_amount_loop0_loop0 := by
+  unfold eval.given.reads_amount_loop0_loop0 eval.given.amount_sizes_loop0
+    eval.given.reads_amount_loop0_loop0.body eval.given.amount_sizes_loop0.body
   rfl
 
 theorem ga_places_loop0 (reads r : alloc.vec.Vec eval.outcome.Place)
@@ -26,7 +26,7 @@ theorem ga_places_loop0 (reads r : alloc.vec.Vec eval.outcome.Place)
 
 theorem ga_places_loop3 (reads r : alloc.vec.Vec eval.outcome.Place)
     (hroom : reads.val.length + r.val.length ≤ Usize.max) :
-    eval.given.amount_sizes_loop1 reads r 0#usize ⦃ out => out.val = reads.val ++ r.val ⦄ := by
+    eval.given.amount_sizes_loop0 reads r 0#usize ⦃ out => out.val = reads.val ++ r.val ⦄ := by
   rw [ga_loop3_eq]
   have := gv_places_loop reads r 0#usize (by simp) (by simpa using hroom)
   simpa using this
@@ -37,10 +37,10 @@ theorem ga_names_loop (fs : Slice eval.request.ReqFactor)
     (hi : i.val ≤ fs.val.length)
     (hn : names.val = (fs.val.take i.val).map fun f => (f.measure, f.unit))
     (he : exps.val = (fs.val.take i.val).map fun f => f.exponent) :
-    eval.given.amount_sizes_loop0 fs names exps i ⦃ r =>
+    eval.given.amount_columns_loop fs names exps i ⦃ r =>
       r.1.val = fs.val.map (fun f => (f.measure, f.unit)) ∧
         r.2.val = fs.val.map (fun f => f.exponent) ⦄ := by
-  unfold eval.given.amount_sizes_loop0 eval.given.amount_sizes_loop0.body
+  unfold eval.given.amount_columns_loop eval.given.amount_columns_loop.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × Usize) × alloc.vec.Vec I64 × Usize) =>
       fs.val.length - q.2.2.val)
@@ -82,8 +82,8 @@ theorem ga_names_loop (fs : Slice eval.request.ReqFactor)
   · exact ⟨hi, hn, he⟩
 
 theorem ga_names (fs : Slice eval.request.ReqFactor) :
-    eval.given.amount_sizes_loop0 fs (alloc.vec.Vec.new (Usize × Usize))
-      (alloc.vec.Vec.new I64) 0#usize ⦃ r =>
+    eval.given.amount_columns fs (alloc.vec.Vec.new (Usize × Usize))
+      (alloc.vec.Vec.new I64) ⦃ r =>
       r.1.val = fs.val.map (fun f => (f.measure, f.unit)) ∧
         r.2.val = fs.val.map (fun f => f.exponent) ⦄ :=
   ga_names_loop fs _ _ 0#usize (by simp) (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new])
@@ -92,8 +92,8 @@ theorem ga_names (fs : Slice eval.request.ReqFactor) :
 theorem ga_all_loop (osz all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize)
     (hk : k.val ≤ osz.val.length)
     (hroom : all.val.length + (osz.val.length - k.val) ≤ Usize.max) :
-    eval.given.amount_sizes_loop2 osz all k ⦃ out => out.val = all.val ++ osz.val.drop k.val ⦄ := by
-  unfold eval.given.amount_sizes_loop2 eval.given.amount_sizes_loop2.body
+    eval.given.amount_sizes_loop1 osz all k ⦃ out => out.val = all.val ++ osz.val.drop k.val ⦄ := by
+  unfold eval.given.amount_sizes_loop1 eval.given.amount_sizes_loop1.body
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Outcome × Usize) => osz.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ osz.val.length ∧
@@ -124,7 +124,7 @@ theorem ga_all_loop (osz all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize)
 
 theorem ga_all (osz all : alloc.vec.Vec eval.outcome.Outcome)
     (hroom : all.val.length + osz.val.length ≤ Usize.max) :
-    eval.given.amount_sizes_loop2 osz all 0#usize ⦃ out => out.val = all.val ++ osz.val ⦄ := by
+    eval.given.amount_sizes_loop1 osz all 0#usize ⦃ out => out.val = all.val ++ osz.val ⦄ := by
   have := ga_all_loop osz all 0#usize (by simp) (by simpa using hroom)
   simpa using this
 

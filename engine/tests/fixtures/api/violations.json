@@ -114,12 +114,6 @@
     "message": null
   },
   {
-    "path": "price",
-    "positions": [],
-    "requirement": "Decimals",
-    "message": null
-  },
-  {
     "path": "size",
     "positions": [],
     "requirement": "Options",

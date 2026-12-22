@@ -329,7 +329,8 @@ theorem run_sweep_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       | .Ok _ => Loop1Post ctx c E heap0 r.2 ⦄ := by
   unfold eval.machine.run
   step with stack_new as ⟨stack, hs1, hs2, hs3⟩
-  have h0 := run_roots_spec named hdet hE hEall hDB hNum hHas valid hW henv0 (by omega) hroots
+  have h0 := run_roots_spec named hdet hE hEall hDB hNum hHas valid hW henv0
+    (wanted := c.RootPlace) (fun _ _ h => by simp at h) (by simp) (by omega) hroots
     hrootsP hrootsE boundedWork stack trivial
     (by change StackOk stack E.length; refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]) hs2
   obtain ⟨⟨result, heap1, memo1, st⟩, call, post⟩ := spec_imp_exists h0
@@ -344,7 +345,7 @@ theorem run_sweep_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] using hst
   | Ok u =>
-  obtain ⟨⟨es, hext, hgrow, henv, hsub, hhas, hcl⟩, -⟩ := post
+  obtain ⟨⟨es, hext, hgrow, henv, hsub, hhas, hcl, -⟩, -⟩ := post
   simp only at hext hgrow henv
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, ite_true]
   step with copy_places_spec roots as ⟨queue, hqueue⟩

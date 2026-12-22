@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.PureOrders
+public import Proofs.Steps.OrderCalls
 
 /-! The stable sort of `engine/src/core/eval/orders.rs` (`sorted_positions`, a bottom-up
 merge sort of positions) and `merge_sort_thunks`, against Lean `sortThunks`. Keys of one kind
@@ -591,14 +592,28 @@ theorem of_one_kind_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node)
         cases h0k
         exact ⟨rfl, fun y hy => hk' y (List.mem_of_mem_tail (by simpa using hy))⟩
 
+open Lemma.Ir.Execution
+
+variable {M : Type} {c : SortHost M} {prior : List Event} {state : M} {limit : Nat}
+
 theorem goes_after_spec (heap : eval.heap.Heap) (d : Bool) (a b : Usize) (x y : Value)
     (nodes : List ir.program.Node) (hx : ValueRep nodes heap a.val x)
-    (hy : ValueRep nodes heap b.val y) :
-    eval.orders.goes_after heap d a b ⦃ r => r = goesAfter d x y ⦄ := by
+    (hy : ValueRep nodes heap b.val y) (live : c.Live limit prior state) :
+    eval.orders.goes_after c.limbs heap d a b state ⦃ r =>
+      c.Post limit prior (· = goesAfter d x y) r ⦄ := by
+  obtain ⟨o,_,call,ho⟩ := s1_op_cmp_checked heap a b x y nodes hx hy
+  obtain ⟨⟨r,t⟩,run,post⟩ := spec_imp_exists (SortHost.comparison live call)
   unfold eval.orders.goes_after
-  step with s1_op_cmp_spec heap a b x y nodes hx hy as ⟨o, ho⟩
-  cases d <;> rcases o with _ | ⟨_ | _ | _⟩ <;> rcases hc : opCmp x y with _ | ⟨_ | _ | _⟩ <;>
-    rw [hc] at ho <;> simp_all [KdOptOrd, OrderingRep, goesAfter]
+  cases r with
+  | Err reason =>
+    simpa [run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using post
+  | Ok v =>
+  obtain ⟨next,rfl⟩ := post
+  simp only [run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases d <;> rcases v with _ | ⟨_ | _ | _⟩ <;> rcases hc : opCmp x y with _ | ⟨_ | _ | _⟩ <;>
+    rw [hc] at ho <;> simp_all [KdOptOrd, OrderingRep, goesAfter,SortHost.Post]
 
 /-! ## `sorted_positions` -/
 
@@ -606,40 +621,42 @@ theorem goes_after_spec (heap : eval.heap.Heap) (d : Bool) (a b : Usize) (x y : 
 (by `notAfter`), after `merged`. -/
 theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
-    (order : alloc.vec.Vec Usize) (hord : ∀ x ∈ order.val, x.val < vs.val.length)
+    (order : Slice Usize) (hord : ∀ x ∈ order.val, x.val < vs.val.length)
     (merged : alloc.vec.Vec Usize) (mid e a b : Usize)
     (ha : a.val ≤ mid.val) (hm : mid.val ≤ b.val) (hb : b.val ≤ e.val)
     (he : e.val ≤ order.val.length)
-    (hroom : merged.val.length + (mid.val - a.val) + (e.val - b.val) ≤ Usize.max) :
-    eval.orders.sorted_positions_loop1_loop0_loop0 heap d vs order merged mid e a b ⦃ r =>
+    (hroom : merged.val.length + (mid.val - a.val) + (e.val - b.val) ≤ Usize.max)
+    (live : c.Live limit prior state) :
+    eval.orders.merge_runs_loop c.limbs heap d vs order merged state a mid e b ⦃ res =>
+      c.Post limit prior (fun r =>
       r.val.map (·.val) = merged.val.map (·.val) ++
         List.merge ((order.val.map (·.val)).slice a.val mid.val)
-          ((order.val.map (·.val)).slice b.val e.val) (notAfter d xs) ⦄ := by
+          ((order.val.map (·.val)).slice b.val e.val) (notAfter d xs)) res ⦄ := by
   have hl : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
-  unfold eval.orders.sorted_positions_loop1_loop0_loop0
+  unfold eval.orders.merge_runs_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize × Usize) =>
-      (mid.val - q.2.1.val) + (e.val - q.2.2.val))
-    (inv := fun q => q.2.1.val ≤ mid.val ∧ mid.val ≤ q.2.2.val ∧ q.2.2.val ≤ e.val ∧
-      q.1.val.length + (mid.val - q.2.1.val) + (e.val - q.2.2.val) ≤ Usize.max ∧
-      q.1.val.map (·.val) ++ List.merge ((order.val.map (·.val)).slice q.2.1.val mid.val)
-          ((order.val.map (·.val)).slice q.2.2.val e.val) (notAfter d xs) =
+    (measure := fun (q : alloc.vec.Vec Usize × M × Usize × Usize) =>
+      (mid.val - q.2.2.1.val) + (e.val - q.2.2.2.val))
+    (inv := fun q => c.Live limit prior q.2.1 ∧ q.2.2.1.val ≤ mid.val ∧ mid.val ≤ q.2.2.2.val ∧ q.2.2.2.val ≤ e.val ∧
+      q.1.val.length + (mid.val - q.2.2.1.val) + (e.val - q.2.2.2.val) ≤ Usize.max ∧
+      q.1.val.map (·.val) ++ List.merge ((order.val.map (·.val)).slice q.2.2.1.val mid.val)
+          ((order.val.map (·.val)).slice q.2.2.2.val e.val) (notAfter d xs) =
         merged.val.map (·.val) ++ List.merge ((order.val.map (·.val)).slice a.val mid.val)
           ((order.val.map (·.val)).slice b.val e.val) (notAfter d xs))
-  · rintro ⟨mg, a', b'⟩ ⟨ha', hm', hb', hr', hq⟩
-    simp only at ha' hm' hb' hr' hq ⊢
-    unfold eval.orders.sorted_positions_loop1_loop0_loop0.body
+  · rintro ⟨mg, s, a', b'⟩ ⟨current, ha', hm', hb', hr', hq⟩
+    simp only at current ha' hm' hb' hr' hq ⊢
+    unfold eval.orders.merge_runs_loop.body
     by_cases hlt : a' < mid
     · have hlt' : a'.val < mid.val := by scalar_tac
       have hsa := slice_cons (order.val.map (·.val)) a'.val mid.val hlt' (by simp; omega)
-      rw [ite_eq_left hlt]
+      rw [ite_eq_right (show ¬ a' ≥ mid by scalar_tac)]
       by_cases hbe : b' = e
       · rw [ite_eq_left hbe]
         have hbe' : b'.val = e.val := by rw [hbe]
         step as ⟨i, hi⟩
         step as ⟨mg', hmg'⟩
         step as ⟨a'', ha''⟩
-        refine ⟨by scalar_tac, hm', hb', by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
+        refine ⟨current, by scalar_tac, hm', hb', by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
         rw [← hq, hmg', ha'', hsa, hbe', slice_self, List.merge_right, List.merge_right]
         simp [hi]
       · rw [ite_eq_right hbe, ite_eq_left hlt]
@@ -659,7 +676,16 @@ theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (
         obtain ⟨hxb, hrb⟩ := rep_get hvs hib
         rw [← hi1] at hra
         rw [← hi3] at hrb
-        step with goes_after_spec heap d i1 i3 _ _ nodes hra hrb as ⟨g, hg⟩
+        obtain ⟨⟨res,t⟩,check,post⟩ := spec_imp_exists
+          (goes_after_spec heap d i1 i3 _ _ nodes hra hrb current)
+        simp only [check,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+        cases res with
+        | Err reason =>
+          simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from,SortHost.Post] using post
+        | Ok g =>
+        obtain ⟨paid,hg⟩ := post
+        simp only [bind_ok]
         have hna : notAfter d xs i.val i2.val = !g := by
           rw [hg, notAfter, keyAt_eq hxa, keyAt_eq hxb]
         have hO1 : (order.val.map (·.val))[a'.val]'(by simp; omega) = i.val := by simp [hi]
@@ -670,7 +696,7 @@ theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (
         · rw [ite_eq_left hgg]
           step as ⟨mg', hmg'⟩
           step as ⟨b'', hb''⟩
-          refine ⟨ha', by omega, by omega, by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
+          refine ⟨paid, ha', by omega, by omega, by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
           rw [← hq, hmg', hb'', hsa, hsb, List.cons_merge_cons, hna, hgg]
           simp
         · rw [ite_eq_right hgg]
@@ -678,18 +704,18 @@ theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (
           step as ⟨mg', hmg'⟩
           step as ⟨a'', ha''⟩
           have ha3 : a''.val = a'.val + 1 := by simpa using ha''
-          refine ⟨by omega, hm', hb', by rw [hmg', List.length_append, List.length_singleton]; omega,
+          refine ⟨paid, by omega, hm', hb', by rw [hmg', List.length_append, List.length_singleton]; omega,
             ?_, by omega⟩
           rw [← hq, hmg', ha3, hsa, hsb, List.cons_merge_cons, hna, hgf]
           simp
     · have hae : a'.val = mid.val := by
         have : ¬ a'.val < mid.val := fun h => hlt (by scalar_tac)
         omega
-      rw [ite_eq_right hlt]
+      rw [ite_eq_left (show a' ≥ mid by scalar_tac)]
       have hsa : (order.val.map (·.val)).slice a'.val mid.val = [] := by
         rw [hae, slice_self]
       by_cases hbe : b' < e
-      · rw [ite_eq_left hbe]
+      · rw [ite_eq_right (show ¬ b' ≥ e by scalar_tac)]
         have hbe' : b'.val < e.val := by scalar_tac
         have hne : ¬ b' = e := fun h => by rw [h] at hbe'; omega
         rw [ite_eq_right hne, ite_eq_right hlt]
@@ -697,17 +723,18 @@ theorem merge_runs_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (
         step as ⟨i, hi⟩
         step as ⟨mg', hmg'⟩
         step as ⟨b'', hb''⟩
-        refine ⟨ha', by omega, by omega, by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
+        refine ⟨current, ha', by omega, by omega, by rw [hmg', List.length_append, List.length_singleton]; omega, ?_, by scalar_tac⟩
         rw [← hq, hmg', hb'', hsa, hsb, List.nil_merge, List.nil_merge]
         simp [hi]
-      · rw [ite_eq_right hbe]
+      · rw [ite_eq_left (show b' ≥ e by scalar_tac)]
         have hbe' : b'.val = e.val := by
           have : ¬ b'.val < e.val := fun h => hbe (by scalar_tac)
           omega
-        simp only [spec_ok]
+        simp only [spec_ok,SortHost.Post]
+        refine ⟨current,?_⟩
         rw [← hq, hsa, hbe', slice_self, List.nil_merge]
         simp
-  · exact ⟨ha, hm, hb, hroom, rfl⟩
+  · exact ⟨live, ha, hm, hb, hroom, rfl⟩
 
 /-- An `if` of `sorted_positions`: the end of a run of `w` from `st`, or `n`. -/
 theorem run_end_spec (st w n i : Usize) (hi : i.val = n.val - st.val) (hle : st.val ≤ n.val) :
@@ -731,30 +758,32 @@ after `merged`, give runs of `2 * w`. -/
 theorem pass_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (n : Usize)
     (hn : n.val = vs.val.length) (ht : TotalOn (notAfter d xs) n.val)
-    (order : alloc.vec.Vec Usize) (width : Usize) (hw1 : 1 ≤ width.val)
+    (order : Slice Usize) (width : Usize) (hw1 : 1 ≤ width.val)
     (hO : Blk (notAfter d xs) (order.val.map (·.val)) width.val n.val)
     (merged : alloc.vec.Vec Usize) (start : Usize) (hs : start.val ≤ n.val)
     (hsm : start.val % (2 * width.val) = 0 ∨ start.val = n.val)
     (hml : merged.val.length = start.val) (hmx : ∀ x ∈ merged.val, x.val < n.val)
     (hmb : ∀ s, s % (2 * width.val) = 0 → s < start.val →
-      BlockOK (notAfter d xs) (merged.val.map (·.val)) s (2 * width.val) n.val) :
-    eval.orders.sorted_positions_loop1_loop0 heap d vs n order width merged start ⦃ r =>
-      Blk (notAfter d xs) (r.val.map (·.val)) (2 * width.val) n.val ⦄ := by
+      BlockOK (notAfter d xs) (merged.val.map (·.val)) s (2 * width.val) n.val)
+    (live : c.Live limit prior state) :
+    eval.orders.merge_pass_loop c.limbs heap d vs order width merged state n start ⦃ res =>
+      c.Post limit prior (fun r =>
+      Blk (notAfter d xs) (r.val.map (·.val)) (2 * width.val) n.val) res ⦄ := by
   have hOl : order.val.length = n.val := by simpa using hO.1
   have hord : ∀ x ∈ order.val, x.val < vs.val.length := fun x hx => by
     rw [← hn]; exact hO.2.1 x.val (List.mem_map_of_mem hx)
-  unfold eval.orders.sorted_positions_loop1_loop0
+  unfold eval.orders.merge_pass_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => n.val - q.2.val)
-    (inv := fun q => q.2.val ≤ n.val ∧ (q.2.val % (2 * width.val) = 0 ∨ q.2.val = n.val) ∧
-      q.1.val.length = q.2.val ∧ (∀ x ∈ q.1.val, x.val < n.val) ∧
-      ∀ s, s % (2 * width.val) = 0 → s < q.2.val →
+    (measure := fun (q : alloc.vec.Vec Usize × M × Usize) => n.val - q.2.2.val)
+    (inv := fun q => c.Live limit prior q.2.1 ∧ q.2.2.val ≤ n.val ∧ (q.2.2.val % (2 * width.val) = 0 ∨ q.2.2.val = n.val) ∧
+      q.1.val.length = q.2.2.val ∧ (∀ x ∈ q.1.val, x.val < n.val) ∧
+      ∀ s, s % (2 * width.val) = 0 → s < q.2.2.val →
         BlockOK (notAfter d xs) (q.1.val.map (·.val)) s (2 * width.val) n.val)
-  · rintro ⟨mg, st⟩ ⟨hs', hsm', hml', hmx', hmb'⟩
-    simp only at hs' hsm' hml' hmx' hmb' ⊢
-    unfold eval.orders.sorted_positions_loop1_loop0.body
+  · rintro ⟨mg, s, st⟩ ⟨current, hs', hsm', hml', hmx', hmb'⟩
+    simp only at current hs' hsm' hml' hmx' hmb' ⊢
+    unfold eval.orders.merge_pass_loop.body
     by_cases hlt : st < n
-    · rw [ite_eq_left hlt]
+    · rw [ite_eq_right (show ¬ st ≥ n by scalar_tac)]
       have hlt' : st.val < n.val := by scalar_tac
       have hst : st.val % (2 * width.val) = 0 := by
         rcases hsm' with h | h
@@ -765,9 +794,18 @@ theorem pass_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bo
       step as ⟨i1, hi1⟩
       step with run_end_spec mid width n i1 hi1 (by omega) as ⟨en, hen⟩
       have hen' : en.val = min (st.val + 2 * width.val) n.val := by omega
-      step with merge_runs_spec heap nodes d vs xs hvs order hord mg mid en st mid (by omega)
+      obtain ⟨⟨res,t⟩,check,post⟩ := spec_imp_exists
+        (merge_runs_spec heap nodes d vs xs hvs order hord mg mid en st mid (by omega)
         (le_refl _) (by omega) (by omega)
-        (by have := n.hBounds; rw [hml']; scalar_tac) as ⟨mg', hmg'⟩
+        (by have := n.hBounds; rw [hml']; scalar_tac) current)
+      simp only [eval.orders.merge_runs,check,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      cases res with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using post
+      | Ok mg' =>
+      obtain ⟨paid,hmg'⟩ := post
+      simp only [bind_ok,spec_ok]
       -- the runs
       set O := order.val.map (·.val) with hOdef
       set L := O.slice st.val mid.val with hLdef
@@ -810,7 +848,7 @@ theorem pass_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bo
       have hRl : R.length = en.val - mid.val := length_slice _ _ _ (by omega)
       have hMl : (List.merge L R (notAfter d xs)).length = en.val - st.val := by
         rw [List.length_merge, hLl, hRl]; omega
-      refine ⟨by omega, ?_, ?_, ?_, ?_, by omega⟩
+      refine ⟨paid,by omega, ?_, ?_, ?_, ?_, by omega⟩
       · by_cases h : st.val + 2 * width.val ≤ n.val
         · left
           rw [hen', Nat.min_eq_left h, Nat.add_mod_right]
@@ -845,45 +883,65 @@ theorem pass_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bo
             slice_append_right _ _ _ (by rw [hMlen, hMl])]
           rw [hMlen]
           exact ⟨hMp, hMw⟩
-    · rw [ite_eq_right hlt]
+    · rw [ite_eq_left (show st ≥ n by scalar_tac)]
       simp only [spec_ok]
       have hse : st.val = n.val := by
         have : ¬ st.val < n.val := fun h => hlt (by scalar_tac)
         omega
-      refine ⟨by simp [hml', hse], fun x hx => ?_, fun s hs2 hsn => hmb' s hs2 (by omega)⟩
+      refine ⟨current,by simp [hml', hse], fun x hx => ?_, fun s hs2 hsn => hmb' s hs2 (by omega)⟩
       obtain ⟨y, hy, rfl⟩ := List.mem_map.mp hx
       exact hmx' y hy
-  · exact ⟨hs, hsm, hml, hmx, hmb⟩
+  · exact ⟨live,hs, hsm, hml, hmx, hmb⟩
 
 /-- The passes of `sorted_positions`, from runs of `width`: the positions below `n`, sorted. -/
 theorem widths_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs) (n : Usize)
     (hn : n.val = vs.val.length) (ht : TotalOn (notAfter d xs) n.val)
     (order : alloc.vec.Vec Usize) (width : Usize) (hw1 : 1 ≤ width.val)
-    (hO : Blk (notAfter d xs) (order.val.map (·.val)) width.val n.val) :
-    eval.orders.sorted_positions_loop1 heap d vs n order width ⦃ r =>
+    (hO : Blk (notAfter d xs) (order.val.map (·.val)) width.val n.val)
+    (small : n.val ≤ limit) (live : c.Live limit prior state) :
+    eval.orders.try_sorted_positions_loop1 c.limbs c.slots heap d vs state n order width ⦃ res =>
+      c.Post limit prior (fun r =>
       (r.val.map (·.val)).Perm (List.range n.val) ∧
-        (r.val.map (·.val)).Pairwise (SB (notAfter d xs)) ⦄ := by
-  unfold eval.orders.sorted_positions_loop1
+        (r.val.map (·.val)).Pairwise (SB (notAfter d xs))) res ⦄ := by
+  unfold eval.orders.try_sorted_positions_loop1
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => n.val - q.2.val)
-    (inv := fun q => 1 ≤ q.2.val ∧ Blk (notAfter d xs) (q.1.val.map (·.val)) q.2.val n.val)
-  · rintro ⟨o, w⟩ ⟨hw, hb⟩
-    simp only at hw hb ⊢
-    unfold eval.orders.sorted_positions_loop1.body
+    (measure := fun (q : M × alloc.vec.Vec Usize × Usize) => n.val - q.2.2.val)
+    (inv := fun q => c.Live limit prior q.1 ∧ 1 ≤ q.2.2.val ∧ Blk (notAfter d xs) (q.2.1.val.map (·.val)) q.2.2.val n.val)
+  · rintro ⟨s,o, w⟩ ⟨current,hw, hb⟩
+    simp only at current hw hb ⊢
+    unfold eval.orders.try_sorted_positions_loop1.body
     by_cases hlt : w < n
-    · rw [ite_eq_left hlt]
+    · rw [ite_eq_right (show ¬ w ≥ n by scalar_tac)]
       have hlt' : w.val < n.val := by scalar_tac
-      step with pass_spec heap nodes d vs xs hvs n hn ht o w hw hb (alloc.vec.Vec.new Usize)
+      obtain ⟨⟨r,t⟩,reserve,granted⟩ := spec_imp_exists (SortHost.fresh current n small)
+      simp only [reserve,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      cases r with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using granted
+      | Ok v =>
+      obtain ⟨afterReserve,rfl⟩ := granted
+      obtain ⟨⟨res,u⟩,check,post⟩ := spec_imp_exists
+        (pass_spec heap nodes d vs xs hvs n hn ht o.deref w hw (by rwa [deref_val]) (alloc.vec.Vec.new Usize)
         0#usize (by simp) (by simp) (by simp [alloc.vec.Vec.new])
-        (by simp [alloc.vec.Vec.new]) (by simp) as ⟨mg, hmg⟩
+        (by simp [alloc.vec.Vec.new]) (by simp) afterReserve)
+      have same : n = vs.len := UScalar.eq_of_val_eq (by simpa using hn)
+      rw [same] at check
+      simp only [eval.orders.merge_pass,check,uncurry,bind_ok]
+      cases res with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using post
+      | Ok mg =>
+      obtain ⟨paid,hmg⟩ := post
       step as ⟨i, hi⟩
       by_cases hle : w ≤ i
       · rw [ite_eq_left hle]
         have hle' : w.val ≤ n.val / 2 := by scalar_tac
         have : w.val * 2 ≤ Usize.max := by have := n.hBounds; scalar_tac
         step as ⟨w', hw'⟩
-        refine ⟨by omega, ?_, by omega⟩
+        refine ⟨paid,by omega, ?_, by omega⟩
         rw [hw', Nat.mul_comm]
         exact hmg
       · rw [ite_eq_right hle]
@@ -891,25 +949,25 @@ theorem widths_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : 
           have : ¬ w.val ≤ i.val := fun h => hle (by scalar_tac)
           omega
         simp only [spec_ok]
-        exact ⟨by omega, blk_wide hmg (by omega), by omega⟩
-    · rw [ite_eq_right hlt]
+        exact ⟨paid,by omega, blk_wide hmg (by omega), by omega⟩
+    · rw [ite_eq_left (show w ≥ n by scalar_tac)]
       simp only [spec_ok]
       have : n.val ≤ w.val := by
         have : ¬ w.val < n.val := fun h => hlt (by scalar_tac)
         omega
-      exact blk_whole hb this
-  · exact ⟨hw1, hO⟩
+      exact ⟨current,blk_whole hb this⟩
+  · exact ⟨live,hw1, hO⟩
 
 theorem range_loop_spec (n : Usize) (order : alloc.vec.Vec Usize) (i : Usize)
     (hi : i.val ≤ n.val) (ho : order.val.map (·.val) = List.range i.val) :
-    eval.orders.sorted_positions_loop0 n order i ⦃ r => r.val.map (·.val) = List.range n.val ⦄ := by
-  unfold eval.orders.sorted_positions_loop0
+    eval.orders.try_sorted_positions_loop0 n order i ⦃ r => r.val.map (·.val) = List.range n.val ⦄ := by
+  unfold eval.orders.try_sorted_positions_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Usize × Usize) => n.val - q.2.val)
     (inv := fun q => q.2.val ≤ n.val ∧ q.1.val.map (·.val) = List.range q.2.val)
   · rintro ⟨o, j⟩ ⟨hj, hq⟩
     simp only at hj hq ⊢
-    unfold eval.orders.sorted_positions_loop0.body
+    unfold eval.orders.try_sorted_positions_loop0.body
     by_cases hlt : j < n
     · rw [ite_eq_left hlt]
       have hlt' : j.val < n.val := by scalar_tac
@@ -930,21 +988,44 @@ theorem range_loop_spec (n : Usize) (order : alloc.vec.Vec Usize) (i : Usize)
 
 /-- `sorted_positions`: the positions of the values, sorted by `SB` of their keys, for keys that
 are a total preorder. -/
+theorem try_sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
+    (ht : TotalOn (notAfter d xs) xs.length) (small : xs.length ≤ limit)
+    (live : c.Live limit prior state) :
+    eval.orders.try_sorted_positions c.limbs c.slots heap d vs state ⦃ res =>
+      c.Post limit prior (fun r =>
+      (r.val.map (·.val)).Perm (List.range xs.length) ∧
+        (r.val.map (·.val)).Pairwise (SB (notAfter d xs))) res ⦄ := by
+  have hl : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
+  have hn : (Slice.len vs).val = vs.val.length := Slice.len_val vs
+  unfold eval.orders.try_sorted_positions
+  obtain ⟨⟨r,t⟩,reserve,granted⟩ := spec_imp_exists (SortHost.fresh live vs.len (by omega))
+  simp only [reserve,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases r with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using granted
+  | Ok v =>
+  obtain ⟨afterReserve,rfl⟩ := granted
+  step with range_loop_spec (Slice.len vs) (alloc.vec.Vec.new Usize) 0#usize (by simp)
+    (by simp [alloc.vec.Vec.new]) as ⟨o, ho⟩
+  have len := hn.trans hl.symm
+  have done := widths_spec heap nodes d vs xs hvs (Slice.len vs) hn (by rw [len]; exact ht)
+    o 1#usize (by simp) (by rw [ho]; exact blk_range _ _) (by omega) afterReserve
+  simpa only [len] using done
+
 theorem sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
     (ht : TotalOn (notAfter d xs) xs.length) :
     eval.orders.sorted_positions heap d vs ⦃ r =>
       (r.val.map (·.val)).Perm (List.range xs.length) ∧
         (r.val.map (·.val)).Pairwise (SB (notAfter d xs)) ⦄ := by
-  have hl : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
-  have hn : (Slice.len vs).val = vs.val.length := Slice.len_val vs
+  obtain ⟨order,run,ok⟩ := SortHost.result (try_sorted_positions_spec heap nodes d vs xs hvs ht
+    le_rfl (SortHost.begin_call (c := SortHost.direct) (prior := []) (s := ()) trivial))
   unfold eval.orders.sorted_positions
-  step with range_loop_spec (Slice.len vs) (alloc.vec.Vec.new Usize) 0#usize (by simp)
-    (by simp [alloc.vec.Vec.new]) as ⟨o, ho⟩
-  refine spec_mono (widths_spec heap nodes d vs xs hvs (Slice.len vs) hn (by rw [hn, ← hl]; exact ht)
-    o 1#usize (by simp) (by rw [ho]; exact blk_range _ _)) ?_
-  intro r hr
-  rwa [hn, ← hl] at hr
+  simp only [SortHost.direct] at run
+  simp only [run,uncurry,bind_ok,spec_ok]
+  exact ok
 
 /-- `sorted_positions` for keys of one kind: the positions of the values, sorted by `SB`. -/
 theorem sorted_positions_oneKind_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node)
@@ -1010,13 +1091,33 @@ theorem oneKind_take {xs : List Value} (h : OneKind xs) (n : Nat) : OneKind (xs.
 theorem keyAt_take {xs : List Value} {n i : Nat} (hi : i < n) : keyAt (xs.take n) i = keyAt xs i := by
   simp [keyAt, List.getD_eq_getElem?_getD, hi]
 
+/-- The order uniquely determines the IDs copied by the final pass.
+This is stronger than specifying just the values represented by those IDs. -/
+def Selected (nodes : List ir.program.Node) (heap : eval.heap.Heap) (d : Bool)
+    (ts : Slice Usize) (ts' : List Thunk) (xs : List Value) (r : alloc.vec.Vec Usize) : Prop :=
+  List.Forall₂ (ThunkRep nodes heap) (r.val.map (·.val)) (sortThunks d ts' xs) ∧
+  ∃ n : Usize, n.val = min ts'.length xs.length ∧ r.val.length = n.val ∧
+    ∃ order : alloc.vec.Vec Usize, order.val.map (·.val) = insSort (notAfter d xs) n.val ∧
+      eval.lists.merge_sort_thunks_loop ts n order (alloc.vec.Vec.new Usize) 0#usize = ok r
+
+theorem Selected.unique {nodes heap d ts ts' xs r s}
+    (a : Selected nodes heap d ts ts' xs r) (b : Selected nodes heap d ts ts' xs s) : r = s := by
+  obtain ⟨_,n,n1,_,o,order1,first⟩ := a
+  obtain ⟨_,k,n2,_,p,order2,second⟩ := b
+  have eq := UScalar.eq_of_val_eq (n1.trans n2.symm)
+  subst k
+  have same := alloc.vec.Vec.ext o p (rr_ids_inj (order1.trans order2.symm))
+  subst p
+  exact ok_injective (first.symm.trans second)
+
 /-- `merge_sort_thunks`: for keys of one kind, the thunks in the order of `sortThunks`. -/
 theorem merge_sort_thunks_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (ts ks : Slice Usize) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep nodes heap) (ts.val.map (·.val)) ts')
-    (hks : ValuesRep nodes heap ks xs) (hk : OneKind xs) :
-    eval.lists.merge_sort_thunks heap d ts ks ⦃ r =>
-      List.Forall₂ (ThunkRep nodes heap) (r.val.map (·.val)) (sortThunks d ts' xs) ⦄ := by
+    (hks : ValuesRep nodes heap ks xs) (hk : OneKind xs)
+    (small : ts'.length ≤ limit) (live : c.Live limit prior state) :
+    eval.lists.merge_sort_thunks c.limbs c.slots heap d ts ks state ⦃ r =>
+      c.Post limit prior (Selected nodes heap d ts ts' xs) r ⦄ := by
   have hlt : ts'.length = ts.val.length := by simpa using hts.length_eq.symm
   have hlk : xs.length = ks.val.length := by simpa using hks.length_eq.symm
   unfold eval.lists.merge_sort_thunks
@@ -1045,8 +1146,15 @@ theorem merge_sort_thunks_spec (heap : eval.heap.Heap) (nodes : List ir.program.
     rw [hsv, List.map_take]
     exact List.forall₂_take n.val hks
   have hxl : (xs.take n.val).length = n.val := by simp; omega
-  step with sorted_positions_oneKind_spec heap nodes d s (xs.take n.val) hss
-    (oneKind_take hk n.val) as ⟨order, hp, hw⟩
+  obtain ⟨⟨res,t⟩,check,post⟩ := spec_imp_exists (try_sorted_positions_spec heap nodes d s
+    (xs.take n.val) hss (oneKind_totalOn d _ (oneKind_take hk n.val)) (by omega) live)
+  simp only [check,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases res with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using post
+  | Ok order =>
+  obtain ⟨here,hp,hw⟩ := post
   rw [hxl] at hp
   -- the order is that of the fold of `insertStable`
   have htot : TotalOn (notAfter d xs) n.val :=
@@ -1065,11 +1173,23 @@ theorem merge_sort_thunks_spec (heap : eval.heap.Heap) (nodes : List ir.program.
     rw [sortThunks_eq]
     congr 2
     omega
-  rw [hsort, ← heq]
   have hol : order.val.length = n.val := by simpa using hp.length_eq
-  exact merge_sort_loop_spec ts ts' hts n order (alloc.vec.Vec.new Usize) 0#usize hol
+  obtain ⟨⟨r,u⟩,reserve,granted⟩ := spec_imp_exists (SortHost.fresh here n (by omega))
+  simp only [reserve,uncurry,bind_ok]
+  cases r with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using granted
+  | Ok v =>
+  obtain ⟨afterReserve,rfl⟩ := granted
+  obtain ⟨dst,copy,rep⟩ := spec_imp_exists (merge_sort_loop_spec ts ts' hts n order
+    (alloc.vec.Vec.new Usize) 0#usize hol
     (fun x hx => by have := hlt' x.val (List.mem_map_of_mem hx); omega) (by simp)
-    (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new])
+    (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]))
+  simp only [copy,bind_ok,spec_ok]
+  refine ⟨afterReserve,?_,n,by omega,?_,order,heq,copy⟩
+  · rwa [hsort,← heq]
+  · simpa [hol] using rep.length_eq
 
 /-- Values of an ordered type (`Elem.Ordered`) are of one kind. -/
 theorem oneKind_of_ordered {K : Elem} (hK : K.Ordered) {xs : List Value}
@@ -1092,17 +1212,32 @@ theorem oneKind_of_ordered {K : Elem} (hK : K.Ordered) {xs : List Value}
   | _ => simp [Elem.Ordered] at hK
 
 /-- `sort_thunks`: for the keys of a typed sort, the thunks in the order of `sortThunks`. -/
+theorem try_sort_thunks_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
+    (ts ks : Slice Usize) (ts' : List Thunk) (xs : List Value)
+    (hts : List.Forall₂ (ThunkRep nodes heap) (ts.val.map (·.val)) ts')
+    (hks : ValuesRep nodes heap ks xs) (hk : OneKind xs)
+    (small : ts'.length ≤ limit) (live : c.Live limit prior state) :
+    eval.lists.try_sort_thunks c.limbs c.slots heap d ts ks state ⦃ r =>
+      c.Post limit prior (Selected nodes heap d ts ts' xs) r ⦄ := by
+  unfold eval.lists.try_sort_thunks
+  step with of_one_kind_spec heap nodes ks xs hks as ⟨b, hb⟩
+  have hbt : b = true := hb.mpr hk
+  subst hbt
+  rw [massert, ite_eq_left rfl, bind_ok]
+  exact merge_sort_thunks_spec heap nodes d ts ks ts' xs hts hks hk small live
+
+/-- `sort_thunks`: for the keys of a typed sort, the thunks in the order of `sortThunks`. -/
 theorem sort_thunks_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
     (ts ks : Slice Usize) (ts' : List Thunk) (xs : List Value)
     (hts : List.Forall₂ (ThunkRep nodes heap) (ts.val.map (·.val)) ts')
     (hks : ValuesRep nodes heap ks xs) (hk : OneKind xs) :
     eval.lists.sort_thunks heap d ts ks ⦃ r =>
       List.Forall₂ (ThunkRep nodes heap) (r.val.map (·.val)) (sortThunks d ts' xs) ⦄ := by
+  obtain ⟨r,run,spec⟩ := SortHost.result (try_sort_thunks_spec heap nodes d ts ks ts' xs hts hks hk
+    le_rfl (SortHost.begin_call (c := SortHost.direct) (prior := []) (s := ()) trivial))
   unfold eval.lists.sort_thunks
-  step with of_one_kind_spec heap nodes ks xs hks as ⟨b, hb⟩
-  have hbt : b = true := hb.mpr hk
-  subst hbt
-  rw [massert, ite_eq_left rfl, bind_ok]
-  exact merge_sort_thunks_spec heap nodes d ts ks ts' xs hts hks hk
+  simp only [SortHost.direct] at run
+  simp only [run,uncurry,bind_ok,spec_ok]
+  exact spec.1
 
 end Lemma.Link.Merge

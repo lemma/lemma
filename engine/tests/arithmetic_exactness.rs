@@ -43,7 +43,7 @@ fn rationals_with_magnitude_at_two_pow_127_keep_their_sign() {
         rule data_all_ones_exponents: two ^ 255 > 0 and two ^ 1023 > 0 and two ^ 4095 > 0
     "#;
     let response = document::load_ok(code)
-        .evaluate("exactness", "2026", lemma_engine::data! {"two": 2})
+        .evaluate("exactness", "2026", "2026", lemma_engine::data! {"two": 2})
         .unwrap();
     for rule in [
         "constant_positive",
@@ -73,7 +73,7 @@ fn i128_min_intermediate_divides_without_out_of_memory() {
         rule data_reciprocal_negative: 1 / (0 - two ^ 126 * two) < 0
     "#;
     let response = document::load_ok(code)
-        .evaluate("exactness", "2026", lemma_engine::data! {"two": 2})
+        .evaluate("exactness", "2026", "2026", lemma_engine::data! {"two": 2})
         .unwrap();
     assert!(matches!(
         response["constant_reciprocal_negative"].value(),
@@ -158,6 +158,7 @@ fn data_power_beyond_magnitude_limit_violates() {
     .evaluate(
         "exactness",
         "2026",
+        "2026",
         lemma_engine::data! {"years":8589934592i64},
     )
     .unwrap();
@@ -179,7 +180,7 @@ fn power_at_magnitude_limit_is_exact_and_one_bit_more_violates() {
         rule product_beyond_limit: two ^ 32767 * two > 1
     "#,
     )
-    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .evaluate("exactness", "2026", "2026", lemma_engine::data! {"two":2})
     .unwrap();
     assert!(matches!(
         a["at_limit"].value(),
@@ -213,7 +214,7 @@ fn calendar_add_subtract_beyond_magnitude_limit_violates() {
         rule difference_beyond_limit: 0 month - big - big
     "#,
     )
-    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .evaluate("exactness", "2026", "2026", lemma_engine::data! {"two":2})
     .unwrap();
     assert!(matches!(
         a["at_limit"].value(),
@@ -235,7 +236,7 @@ fn measure_times_ratio_beyond_magnitude_limit_violates() {
         rule scaled_beyond_limit: big * 200%
     "#,
     )
-    .evaluate("exactness", "2026", lemma_engine::data! {"two":2})
+    .evaluate("exactness", "2026", "2026", lemma_engine::data! {"two":2})
     .unwrap();
     assert!(matches!(
         a["at_limit"].value(),
@@ -252,14 +253,14 @@ fn repeated_squaring_across_rules_violates_at_magnitude_limit() {
         code.push_str(&format!("rule r{index}: r{previous} * r{previous}\n"));
     }
     let a = document::load_ok(&code)
-        .evaluate("exactness", "2026", lemma_engine::data! {"x":3})
+        .evaluate("exactness", "2026", "2026", lemma_engine::data! {"x":3})
         .unwrap();
     let Some(lemma_engine::Value::Number(n)) = a["r14"].value() else {
         panic!("3^16384 is within the exact limit")
     };
     assert!(!n.is_negative());
     assert_eq!(
-        lemma_engine::core::math::naturals::bit_length(n.numerator()),
+        lemma_engine::core::math::naturals::bit_length(&n.numerator()),
         25969
     );
     assert_eq!(n.denominator().limbs, [1]);
@@ -336,7 +337,7 @@ data period_start: 2026-01-01
 data period_end: 2026-01-02
 rule pay: (hourly_rate * (period_start...period_end as hour))"#,
     )
-    .evaluate("wage", "2026", lemma_engine::data! {})
+    .evaluate("wage", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["pay"], "eur", 1200, 1);
 }

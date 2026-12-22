@@ -16,7 +16,9 @@ fn terminates(mut denominator: Natural) -> bool {
     true
 }
 
-pub(super) fn render(negative: bool, numerator: &Natural, denominator: &Natural) -> String {
+/// The text that every result shows: all decimals of a number that ends, and
+/// otherwise 28 decimals, rounded to the nearest.
+pub fn render(negative: bool, numerator: &Natural, denominator: &Natural) -> String {
     let split = nat::divide(numerator, denominator);
     let mut whole = split.quotient;
     let mut rest = split.remainder;

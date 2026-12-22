@@ -570,19 +570,23 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     ⟨K.read hC (h.read hy), fun u hu => .pass (h.read hy) h.flows hu⟩
   have one : ∀ {ρ : Place}, GoodP w A ρ → ∀ {x}, MayOut w ρ x →
       ∀ r, ∀ x', single ρ x r = some x' → MayOut w r x' := fun _ _ hx r x' h => single_valid hx r x' h
+  generalize result : Outcome.val v = out at hs
   cases hs with
-  | boolean => exact absurd (Decide.rigid_bool _) hrig
-  | number => exact absurd (.scalar (by simp [view])) hrig
-  | text => exact absurd (.scalar (by simp [view])) hrig
+  | boolean => cases result; exact absurd (Decide.rigid_bool _) hrig
+  | number => cases result; exact absurd (.scalar (by simp [view])) hrig
+  | text => cases result; exact absurd (.scalar (by simp [view])) hrig
   | self =>
+    cases result
     exact .elem R hg trivial hT fun j h => by
       cases h
       exact .step (M := fun _ => none) (.step .self he hc) (by simp)
   | «name» hD hm h =>
+    cases result
     obtain ⟨hCr, hel⟩ := pass (.name hD hm)
     exact (ih _ List.mem_cons_self _ h hCr).via (fun j hj => .step (.step (.name hD hm (single_eq _ _)) he hc)
       fun r _ x hx => single_valid hj r x hx) hel
   | binder ht hf =>
+    cases result
     refine .elem R hg trivial hT fun j h => ?_
     cases h
     cases hf with
@@ -593,29 +597,34 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
       exact .step (.step (.binder ht (.pending (single_eq _ _))) he hc) fun r _ x hx =>
         single_valid ((ih _ List.mem_cons_self _ h hCr).inst _ rfl) r x hx
   | project hj hD hm h =>
+    cases result
     exact L.project hC (hr _ (by simp) _ hj) (ih _ (by simp) _ hj) hD hm (hr _ (by simp) _ h)
       (ih _ (by simp) _ h)
-  | projectNone _ hn => exact absurd rfl (hn v)
+  | projectNone _ hn => cases result; exact absurd rfl (hn v)
   | apply =>
+    cases result
     exact .elem R hg trivial hT fun j h => by
       rw [← h]
       exact .step (M := fun _ => none) (.step .apply he hc) (by simp)
   | givenBound hb h =>
+    cases result
     obtain ⟨e, Ψ, rfl⟩ := good_argument hg hb
     cases h with
     | pending h =>
       obtain ⟨hCr, hel⟩ := pass (.given hb)
       exact (ih _ List.mem_cons_self _ h hCr).via (fun j hj => .step (.step (.givenBound hb (.pending
         (single_eq _ _))) he hc) fun r _ x hx => single_valid hj r x hx) hel
-  | givenSupplied _ _ _ hr' => rw [R.req] at hr'; cases hr'
+  | givenSupplied _ _ _ hr' => cases result; rw [R.req] at hr'; cases hr'
   | givenFallback hb hq h =>
+    cases result
     obtain ⟨z, hz⟩ := R.some (good_fallback R hg).1 (hr _ List.mem_cons_self _ h)
     have hCr := K.read hC (.step (.step (.givenFallback hb hq (single_eq _ z)) he hc)
       (fun r _ x hx => single_valid hz r x hx) List.mem_cons_self)
     exact (ih _ List.mem_cons_self _ h hCr).via (fun j hj => .step (.step (.givenFallback hb hq
       (single_eq _ _)) he hc) fun r _ x hx => single_valid hj r x hx) fun u hu => .fallback hb hq hz hu
-  | unit => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | unit => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | sizeOf _ _ _ _ ho =>
+    cases result
     obtain ⟨q, hq, -⟩ := Lemma.Ir.sizeOut_val ho
     refine ⟨fun j h => ?_, fun u ts h hl => ?_⟩
     · cases h
@@ -624,15 +633,18 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
       rw [sizeOut_noList ho] at hl
       cases hl
   | prim _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := strict_val_of ho
     exact absurd (TS.GivenP.primOut_rigid h) hrig
-  | range => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | lower => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
-  | upper => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
-  | member => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | and => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | or => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | range => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | lower => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
+  | upper => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
+  | isVeto => rw [← result]; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | member => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | and => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | or => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | choose h =>
+    cases result
     obtain ⟨pre, q, rfl, hM, hf, hx, hp⟩ := chooses_split h
     have hrd := read_at R hg (.choose h) he hc (by simp [Expr.through?]) hr (k := pre.length) (r := q) (by simp)
       fun i hi p hpi hgp x hx => by
@@ -656,10 +668,12 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
       rw [List.mem_singleton.mp hm']
       exact V.inst j rfl
   | violate _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := strict_val_of ho
     simp [Ctx.raise] at h
-  | list => exact absurd hpr list_not_top
+  | list => cases result; exact absurd hpr list_not_top
   | append hgt ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := strict_val_of ho
     obtain ⟨x, y', rfl, hMx, hMy⟩ := QueryDepthW.Family.gets_pair hgt
     obtain ⟨a, b, rfl, rfl, rfl⟩ := Lemma.Ir.mapM_value_two hvs
@@ -678,9 +692,10 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
       exact ((ih _ (by simp) _ hMx hCr).list _ _ rfl hxa _ hin).map hel
     · obtain ⟨hCr, hel⟩ := pass (.append (Or.inr rfl))
       exact ((ih _ (by simp) _ hMy hCr).list _ _ rfl hyb _ hin).map hel
-  | map => exact absurd hpr (map_not_top R.fam hg (hc _ _ rfl))
-  | mapNone _ hn => exact absurd rfl (hn v)
+  | map => cases result; exact absurd hpr (map_not_top R.fam hg (hc _ _ rfl))
+  | mapNone _ hn => cases result; exact absurd rfl (hn v)
   | filter hl hvl _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := strict_val_of ho
     cases h
     refine ⟨fun j h' => (by cases h'), fun u ts h' hl' t ht => ?_⟩
@@ -688,8 +703,9 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     cases hl'
     obtain ⟨hCr, hel⟩ := pass .filter
     exact ((ih _ List.mem_cons_self _ hl hCr).list _ _ rfl hvl _ (FIter.keep_mem ht)).map hel
-  | filterNone _ hn => exact absurd rfl (hn v)
+  | filterNone _ hn => cases result; exact absurd rfl (hn v)
   | sort hl hvl _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := strict_val_of ho
     cases h
     refine ⟨fun j h' => (by cases h'), fun u ts h' hl' t ht => ?_⟩
@@ -697,8 +713,9 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     cases hl'
     obtain ⟨hCr, hel⟩ := pass .sort
     exact ((ih _ List.mem_cons_self _ hl hCr).list _ _ rfl hvl _ (FIter.sortThunks_mem ht)).map hel
-  | sortNone _ hn => exact absurd rfl (hn v)
+  | sortNone _ hn => cases result; exact absurd rfl (hn v)
   | find hl hv h =>
+    cases result
     refine .elem R hg trivial hT fun j h' => ?_
     cases h'
     refine replay R K hC (.find hl hv h) he hc (by simp [Expr.through?]) hr fun r hm hCr x hx => ?_
@@ -707,22 +724,25 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     · rcases finds_split h rfl r hm' x hx with rfl | ⟨b, rfl⟩
       · exact (ih r hm _ hx hCr).inst j rfl
       · exact R.rigidOut (K.good hCr) (hr r hm _ hx) bool_rigid
-  | findNone _ hn => exact absurd rfl (hn v)
-  | any => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | anyNone _ hn => exact absurd rfl (hn v)
-  | all => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | allNone _ hn => exact absurd rfl (hn v)
+  | findNone _ hn => cases result; exact absurd rfl (hn v)
+  | any => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | anyNone _ hn => cases result; exact absurd rfl (hn v)
+  | all => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | allNone _ hn => cases result; exact absurd rfl (hn v)
   | sum =>
+    cases result
     refine rig (by simp [Expr.IsSizeOf]) fun Γ T h => ?_
     cases h with
     | sum _ _ hT _ => rcases hT with rfl | ⟨m, rfl⟩ <;> exact ⟨_, rfl, rfl⟩
-  | sumNone _ hn => exact absurd rfl (hn v)
+  | sumNone _ hn => cases result; exact absurd rfl (hn v)
   | product =>
+    cases result
     refine rig (by simp [Expr.IsSizeOf]) fun Γ T h => ?_
     cases h with
     | product _ _ hT => rcases hT with rfl | rfl <;> exact ⟨_, rfl, rfl⟩
-  | productNone _ hn => exact absurd rfl (hn v)
+  | productNone _ hn => cases result; exact absurd rfl (hn v)
   | top hgt ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := strict_val_of ho
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold topOut at h
@@ -741,26 +761,30 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
     obtain ⟨hCr, hel⟩ := pass .top
     exact ((ih _ (by simp) _ hMx hCr).list _ _ rfl ha _ (hmem _ ht)).map hel
   | first hl hv h =>
+    cases result
     refine .elem R hg trivial hT fun j h' => ?_
     cases h'
     exact L.head hC (hr _ List.mem_cons_self _ hl) (ih _ List.mem_cons_self _ hl) hv
       (.of_forces h (fun r => List.mem_cons_of_mem _) ih) (force_of h (fun r => List.mem_cons_of_mem _) hr)
-  | firstNone _ hn => exact absurd rfl (hn v)
+  | firstNone _ hn => cases result; exact absurd rfl (hn v)
   | last hl hv ht h =>
+    cases result
     refine .elem R hg trivial hT fun j h' => ?_
     cases h'
     exact L.tail hC (hr _ List.mem_cons_self _ hl) (ih _ List.mem_cons_self _ hl) hv ht
       (.of_forces h (fun r => List.mem_cons_of_mem _) ih) (force_of h (fun r => List.mem_cons_of_mem _) hr)
-  | lastNone _ hn => exact absurd rfl (hn v)
-  | unique => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | uniqueNone _ hn => exact absurd rfl (hn v)
+  | lastNone _ hn => cases result; exact absurd rfl (hn v)
+  | unique => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | uniqueNone _ hn => cases result; exact absurd rfl (hn v)
   | index hl hv hK ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := strict_val_of ho
     refine L.index hC hT (ih _ List.mem_cons_self _ hl) hv h fun rows hrows r hr' => ?_
     obtain ⟨t, ht, rt, hF, hsub⟩ := QuerySimStepList.keys_rows hK hvs _ hrows r hr'
     exact ⟨t, ht, .of_forces hF (fun r hr => List.mem_cons_of_mem _ (hsub r hr)) ih⟩
-  | indexNone _ hn => exact absurd rfl (hn v)
+  | indexNone _ hn => cases result; exact absurd rfl (hn v)
   | @lookup Φ t ks os _ hgt ho =>
+    cases result
     refine .elem R hg trivial hT fun j h' => ?_
     cases h'
     obtain ⟨vs, hvs, h⟩ := strict_val_of ho
@@ -791,6 +815,7 @@ theorem Last.step (L : Last w A Ch C) {M : Memo} {π : Place} {rs : List Place} 
               subst hu
               exact lookup_key hks hvs hks' hm' hx
       · cases h
+  | _ => cases result
 
 /-! ## Every outcome and every element -/
 

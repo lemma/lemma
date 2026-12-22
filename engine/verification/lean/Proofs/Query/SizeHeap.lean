@@ -2,6 +2,7 @@ module
 
 public import Proofs.Query.SizeSets
 public import Proofs.Heap.Index
+public import Proofs.Steps.ListsElement
 
 /-! The cells that a function of the heap adds (`heap.rs`, `cells.rs`): interning adds at most one
 cell, after those there are. -/
@@ -84,7 +85,7 @@ theorem eval_heap_Heap_grow (h : eval.heap.Heap) :
 
 theorem eval_heap_Heap_intern (h : eval.heap.Heap) (d : eval.heap.Draft) :
     Post (eval.heap.Heap.intern h d) fun r => Grew h 1 r.2 := by
-  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new eval.heap.Heap.publish
   size_walk
   · rename_i g hg c p hp _ _ _ v hv _ _ _ _ _ _ _ _ _
     rw [hp, hg] at hv
@@ -96,7 +97,7 @@ theorem eval_heap_Heap_intern (h : eval.heap.Heap) (d : eval.heap.Draft) :
 
 theorem eval_cells_frame_extend (h : eval.heap.Heap) (f o t j : Usize) :
     Post (eval.cells.frame_extend h f o t j) fun r => Grew h 1 r.2 := by
-  unfold eval.cells.frame_extend
+  unfold eval.cells.frame_extend eval.cells.frame_parts
   size_auto
 
 theorem eval_cells_thunk_pending (h : eval.heap.Heap) (e f : Usize) :
@@ -157,7 +158,7 @@ theorem eval_keyed_key_place (ctx : eval.context.Ctx) (h : eval.heap.Heap) (i m 
 
 theorem eval_cells_element (h : eval.heap.Heap) (v k : Usize) :
     Post (eval.cells.element h v k) fun r => Grew h 2 r.2 := by
-  unfold eval.cells.element
+  rw [Lemma.Link.Lists.element_eq]
   size_auto
 
 theorem eval_outcomes_subject (ctx : eval.context.Ctx) (h : eval.heap.Heap) (f : Usize) :

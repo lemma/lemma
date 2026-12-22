@@ -15,7 +15,7 @@ data window: time range -> suggest 09:00...17:00
 rule inside: 12:30 in window
 rule includes_start: 09:00 in window
 rule upper_excluded: 17:00 in window"#;
-    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z",lemma_engine::data!{"window":InputValue::Time("09:00".into())..InputValue::Time("17:00".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("test","2026-03-07T12:00:00Z","2026-03-07T12:00:00Z", lemma_engine::data!{"window":InputValue::Time("09:00".into())..InputValue::Time("17:00".into())}).expect("evaluate");
     assert!(matches!(
         answer["inside"].value(),
         Some(lemma_engine::Value::Boolean(true))

@@ -94,6 +94,7 @@ theorem rk_check_other (hTy : Decide.typedAs) {P : Program} {A : Annotations}
   | prim h' he => exact absurd (by simp [Expr.Plain]) hplain
   | range h' hx hy => exact absurd (by simp [Expr.Plain]) hplain
   | lower h' hx => exact absurd (by simp [Expr.Plain]) hplain
+  | isVeto h' hx => exact absurd (by simp [Expr.Plain]) hplain
   | upper h' hx => exact absurd (by simp [Expr.Plain]) hplain
   | member h' hx hy => exact absurd (by simp [Expr.Plain]) hplain
   | and h' he => exact absurd (by simp [Expr.Plain]) hplain

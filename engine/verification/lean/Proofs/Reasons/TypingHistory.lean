@@ -31,11 +31,11 @@ theorem ReadStorage.of_turn {M : Type} {host : eval.storage.Storage M} {m : Mach
 
 namespace DiscoveryWriter
 
-theorem ScheduledRead.requests {α : Type} {run : ReadCall α} {x : α}
+theorem ScheduledRead.requests {nested : Bool} {α : Type} {run : ReadCall α} {x : α}
     (schedule : ScheduledRead run x)
     (observe : ∀ {M : Type} {host : eval.storage.Storage M} {m : Machine}
       {live : M → List Event → Prop} {s : InferenceLayout},
-      PlanRoom.TurnHost host m live s → ObservedRead host m live s run x)
+      PlanRoom.TurnHost host m live s → ObservedRead host m live s run x nested)
     {M : Type} (host : eval.storage.Storage M) (m : Machine) (live : M → List Event → Prop) :
     ∃ req : InferenceLayout → List Event → List Event,
       (∀ s : InferenceLayout, s.Fits → ∀ prior, Addressable 64 (req s prior)) ∧
@@ -56,7 +56,7 @@ theorem ScheduledRead.requests {α : Type} {run : ReadCall α} {x : α}
     · obtain ⟨supports,chosen,h,p⟩ := active
       obtain ⟨physical,unique⟩ := Or.resolve_left supports fixed
       obtain ⟨events,fit,call⟩ := observe (physical.turn unique) h p
-      refine ⟨events,fit,?_⟩
+      refine ⟨events,fit.wide,?_⟩
       intro _ state here passed
       rw [unique here h]
       exact call

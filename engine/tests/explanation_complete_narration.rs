@@ -142,7 +142,7 @@ data x: boolean
 rule out: 1 unless false then 2 unless x then 3
 "#,
     )
-    .evaluate("partial_dead", "2026", data! {"x": true})
+    .evaluate("partial_dead", "2026", "2026", data! {"x": true})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "3");
     choice(graph, root, &[("x", "true")], "3");
@@ -178,7 +178,7 @@ rule out: "ok"
   unless a and b then "both"
 "#,
     )
-    .evaluate("bound_and", "2026", data! {"a": false, "b": true})
+    .evaluate("bound_and", "2026", "2026", data! {"a": false, "b": true})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a and b", "false")], "\"ok\"");
@@ -200,7 +200,7 @@ rule out: 0
   unless flag and model is "c" then 3
 "#,
     )
-    .evaluate("and_missing_sibling", "2026", data! {"model": "b"})
+    .evaluate("and_missing_sibling", "2026", "2026", data! {"model": "b"})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "0");
     let guard = choice(graph, root, &[("flag and model is \"c\"", "false")], "0");
@@ -230,7 +230,7 @@ data model: text
 rule r: flag and model is "c"
 "#,
     )
-    .evaluate("and_body_narration", "2026", data! {"model": "b"})
+    .evaluate("and_body_narration", "2026", "2026", data! {"model": "b"})
     .expect("evaluate");
     let (graph, _) = explained(&answer, "r", "false");
     assert_eq!(member(graph, "", "model").format(), Some("b"));
@@ -251,7 +251,7 @@ rule out: "ok"
   unless a and b then "both"
 "#,
     )
-    .evaluate("short_and", "2026", data! {"a": false})
+    .evaluate("short_and", "2026", "2026", data! {"a": false})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a and b", "false")], "\"ok\"");
@@ -273,7 +273,7 @@ rule out: "ok"
   unless a or b then "either"
 "#,
     )
-    .evaluate("short_or", "2026", data! {"a": false, "b": false})
+    .evaluate("short_or", "2026", "2026", data! {"a": false, "b": false})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "ok");
     let guard = choice(graph, root, &[("a or b", "false")], "\"ok\"");
@@ -297,6 +297,7 @@ rule can_view: false
     )
     .evaluate(
         "rental_view",
+        "2026",
         "2026",
         data! {"active": true, "views_consumed": 6, "max_views": 5},
     )
@@ -332,7 +333,7 @@ rule out: "no"
   unless code is "NL" and amount > 0 then "yes"
 "#,
     )
-    .evaluate("left_fail", "2026", data! {"code": "BE"})
+    .evaluate("left_fail", "2026", "2026", data! {"code": "BE"})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "no");
     let guard = choice(
@@ -582,6 +583,7 @@ rule out: mass as gram
     .evaluate(
         "measure_as",
         "2026",
+        "2026",
         data! {"mass": InputValue::Amount(2.into(), "kilogram".into())},
     )
     .expect("evaluate");
@@ -622,7 +624,7 @@ rule out: true unless 5 < 3 then false
     );
     let evaluate = || {
         engine
-            .evaluate("parity_static", "2026", data! {})
+            .evaluate("parity_static", "2026", "2026", data! {})
             .expect("evaluate")
     };
     let without = evaluate();
@@ -648,7 +650,7 @@ rule out: 1
     );
     let evaluate = || {
         engine
-            .evaluate("lower_veto", "2026", lemma_engine::data! {"x":0})
+            .evaluate("lower_veto", "2026", "2026", lemma_engine::data! {"x":0})
             .expect("evaluate")
     };
     let without = evaluate();
@@ -738,6 +740,7 @@ rule can_view: no
     .evaluate(
         "film_access",
         "2026",
+        "2026",
         data! {"type": "rental", "views_consumed": 3, "premium_member": true},
     )
     .expect("evaluate");
@@ -786,7 +789,7 @@ rule out: no
   unless type is "rental" then yes
 "#,
     )
-    .evaluate("rental_only", "2026", data! {"type": "rental"})
+    .evaluate("rental_only", "2026", "2026", data! {"type": "rental"})
     .expect("evaluate");
     let (graph, root) = explained(&answer, "out", "true");
     choice(graph, root, &[("type is \"rental\"", "true")], "yes");
@@ -810,6 +813,7 @@ rule can_view: no
     )
     .evaluate(
         "film_access",
+        "2026",
         "2026",
         data! {"type": "rental", "views_consumed": 6, "max_views": 5},
     )

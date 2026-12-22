@@ -72,6 +72,18 @@ theorem formOk_range (lo hi : Expr) (kids : List Ty)
         exact ⟨.measure m, h1.1, h2.1, rfl⟩
     · simp [comb, hab] at h
 
+theorem formOk_isVeto (e : Expr) (kids : List Ty)
+    (hk : List.Forall₂ (fun p k => Typed.Least P Γ p k) [e] kids) :
+    FormOk P Γ (.isVeto e) kids := by
+  obtain ⟨k, rfl, least⟩ := forall₂_one hk
+  constructor
+  · rintro T ⟨_, _, rfl⟩
+    exact ⟨_, rfl, Ty.Sub.refl _⟩
+  · intro L h
+    simp [comb] at h
+    subst h
+    exact ⟨k, least.1, rfl⟩
+
 theorem formOk_lower (e : Expr) (kids : List Ty)
     (hk : List.Forall₂ (fun p k => Typed.Least P Γ p k) [e] kids) :
     FormOk P Γ (.lower e) kids := by

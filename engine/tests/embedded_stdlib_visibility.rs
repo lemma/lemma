@@ -22,10 +22,10 @@ fn list_includes_embedded_lemma_repository_with_global_std() {
 fn source_lemma_repo_contains_std_duration() {
     let engine = Engine::new();
     let plan = engine
-        .plan(("lemma", "std"), "2026")
+        .plan(("lemma", "std"))
         .expect("embedded standard library");
     assert_eq!(
-        plan.show().source.as_ref(),
+        plan.show("2026").unwrap().source.as_ref(),
         include_str!("../src/compiler/std.lemma")
     );
 }
@@ -34,7 +34,7 @@ fn source_lemma_repo_contains_std_duration() {
 fn source_unknown_qualifier_errors() {
     let engine = Engine::new();
     let err = engine
-        .plan(("workspace", "std"), "2026")
+        .plan(("workspace", "std"))
         .err()
         .expect("unknown repository");
     assert!(

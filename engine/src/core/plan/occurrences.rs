@@ -50,6 +50,7 @@ fn part_at(node: &Node, i: usize) -> Option<usize> {
         Node::Given(_, fallback) if i == 0 => *fallback,
         Node::Project(e, _, _, _)
         | Node::Lower(e)
+        | Node::IsVeto(e)
         | Node::Upper(e)
         | Node::First(e)
         | Node::Last(e)

@@ -1,12 +1,12 @@
 module
 public import Proofs.Query.RustRecord
-public import Proofs.Steps.PureOutcomes
+public import Proofs.Steps.Veto
 import all Aeneas.Data.List.List
 public import Proofs.Query.RustSearchChoices
 
 /-! The closed set of one outcome in `engine/src/core/eval/query/table.rs`: `is_rigid`
-decides `Value.Rigid` of the value of a cell (`is_rigid_spec`), `has_present` decides
-`Outcome.HasPresent` of a violation (`has_present_spec`), `Rep::of_outcome` is `ARep.ofOutcome`
+decides `Value.Rigid` of the value of a cell (`is_rigid_spec`), `veto_status` classifies violations,
+`Rep::of_outcome` is `ARep.ofOutcome`
 (`rep_of_outcome_spec`) and `Rep::add` the join with it (`rep_add_spec`). All return `ok` on a
 heap that is well formed (`WfHeap`). -/
 
@@ -271,103 +271,6 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       · intro h
         exact h v rfl x hx
 
-/-! ## `has_present` -/
-
-/-- A requirement of the Rust is `Present` exactly when the requirement it stands for is
-`present`. -/
-theorem reqRep_present {nodes : List ir.program.Node} {heap : eval.heap.Heap} {r : eval.heap.Req}
-    {q : Requirement} (h : ReqRep nodes heap r q) : r = .Present ↔ q = .present := by
-  constructor
-  · rintro rfl
-    cases q <;> simp [ReqRep] at h ⊢
-  · rintro rfl
-    cases r <;> simp [ReqRep] at h ⊢
-
-/-- `has_present`: whether a violation has a `present` source (`Outcome.HasPresent`). -/
-theorem has_present_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
-    {ss : List Source} (h : SourcesRep nodes heap v.val ss) :
-    eval.query.table.has_present heap v ⦃ b => b = true ↔ ∃ s ∈ ss, s.requirement = .present ⦄ := by
-  obtain ⟨sp, hc, hin, hf⟩ := h
-  unfold eval.query.table.has_present
-  have hso : eval.heap.Heap.sources_of heap v ⦃ r => r.val = S1OutSrcs heap (.Violation v) ⦄ :=
-    s1_sources_of heap (.Violation v) ⟨sp, hc, hin⟩
-  obtain ⟨L, hL, hLv⟩ := spec_imp_exists hso
-  simp only [S1OutSrcs, hc] at hLv
-  rw [hL, bind_ok]
-  have hf' : List.Forall₂ (SourceRep nodes heap) (L.val.map (·.val)) ss := by
-    rw [hLv]; exact hf
-  have hlen : L.val.length = ss.length := by
-    have := hf'.length_eq; simpa using this
-  unfold eval.query.table.has_present_loop
-  apply loop.spec_decr_nat
-    (measure := fun q : Bool × Usize => (if q.1 then 0 else 1) + (L.val.length - q.2.val))
-    (inv := fun q => q.2.val ≤ L.val.length ∧
-      (q.1 = true ↔ ∃ s ∈ ss.take q.2.val, s.requirement = .present))
-  · rintro ⟨fd, k⟩ ⟨hk, hfd⟩
-    dsimp only at hk hfd ⊢
-    unfold eval.query.table.has_present_loop.body
-    cases fd with
-    | true =>
-      simp only [↓reduceIte, spec_ok, true_iff]
-      obtain ⟨s, hs, hsp⟩ := hfd.mp rfl
-      exact ⟨s, List.mem_of_mem_take hs, hsp⟩
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      have hnone : ¬ ∃ s ∈ ss.take k.val, s.requirement = .present := fun h => by
-        simpa using hfd.mpr h
-      by_cases hlt : k < Slice.len L
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : k.val < L.val.length := by
-          have e := Slice.len_val L
-          have : k.val < (Slice.len L).val := hlt
-          rw [e] at this; exact this
-        obtain ⟨u, hu⟩ : ∃ u, L.val[k.val]? = some u := ⟨_, List.getElem?_eq_getElem hlt'⟩
-        rw [slice_index_ok hu, bind_ok]
-        have hkss : k.val < ss.length := by omega
-        obtain ⟨src, hsrc⟩ : ∃ src, ss[k.val]? = some src := ⟨_, List.getElem?_eq_getElem hkss⟩
-        obtain ⟨uu, huu, hrep⟩ := Lemma.Link.forall₂_getElem?' hf' hsrc
-        have huu' : uu = u.val := by
-          rw [List.getElem?_map, hu] at huu; simp at huu; exact huu.symm
-        subst huu'
-        obtain ⟨j, r, subj, q, hcell, hsq, hr⟩ : ∃ j r subj q,
-            heap.cells.val[u.val]? = some (.Source j r) ∧ src = ⟨subj, q⟩ ∧
-              ReqRep nodes heap r q := by
-          cases hrep with
-          | mk h hs hr => exact ⟨_, _, _, _, h, rfl, hr⟩
-        rw [given_index_cell heap u _ hcell, bind_ok]
-        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by
-          have : L.val.length ≤ Usize.max := L.property
-          simp; omega)
-        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-        have htake : ss.take k1.val = ss.take k.val ++ [src] := by
-          rw [hk1', List.take_succ_eq_append_getElem hkss]
-          rw [List.getElem?_eq_getElem hkss] at hsrc
-          rw [Option.some.inj hsrc]
-        have hpre := reqRep_present hr
-        have hq : src.requirement = q := by rw [hsq]
-        simp only
-        have hk1l : k1.val ≤ L.val.length := by omega
-        split <;> (rw [bind_ok, hk1, bind_ok, spec_ok]; refine ⟨⟨hk1l, ?_⟩, ?_⟩) <;>
-          first
-          | (show (if _ then 0 else 1) + (L.val.length - k1.val) < 1 + (L.val.length - k.val)
-             simp only [↓reduceIte, Bool.false_eq_true]; omega)
-          | (simp only [htake, List.mem_append, List.mem_singleton, true_iff]
-             exact ⟨src, Or.inr rfl, by rw [hq]; exact hpre.mp rfl⟩)
-          | (simp only [htake, List.mem_append, List.mem_singleton, Bool.false_eq_true, false_iff]
-             rintro ⟨s, hs | rfl, hsp⟩
-             · exact hnone ⟨s, hs, hsp⟩
-             · rw [hq] at hsp; exact absurd (hpre.mpr hsp) (by simp))
-      · simp only [hlt, ↓reduceIte, spec_ok, Bool.false_eq_true, false_iff]
-        have hk' : k.val = ss.length := by
-          have e := Slice.len_val L
-          have : ¬ k.val < (Slice.len L).val := hlt
-          rw [e] at this
-          have : ¬ k.val < L.val.length := this
-          omega
-        rw [hk', List.take_length] at hnone
-        exact hnone
-  · exact ⟨by simp, by simp⟩
-
 /-! ## `Rep::of_outcome` and `Rep::add` -/
 
 theorem ofOutcome_size (O : Outcome) : (ARep.ofOutcome O).size ≤ 1 := by
@@ -396,25 +299,17 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
   unfold eval.query.table.Rep.of_outcome
   cases h with
   | @violation v ss hne hs =>
-    obtain ⟨b, hb, hbv⟩ := spec_imp_exists (has_present_spec hs)
+    have decision := veto_status_spec (OutcomeRep.violation hne hs)
     simp only
-    rw [hb, bind_ok]
+    rw [decision, bind_ok]
     obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
-    have hhp : (Outcome.violation ss hne).HasPresent ↔ ∃ s ∈ ss, s.requirement = .present := by
-      simp [Outcome.HasPresent, Outcome.sources]
-    cases b with
-    | true =>
-      simp only [↓reduceIte]
-      rw [hp, bind_ok, spec_ok]
-      have : (Outcome.violation ss hne).HasPresent := hhp.mpr (hbv.mp rfl)
-      simp only [ARep.ofOutcome, this, ↓reduceIte]
+    by_cases pending : (Outcome.violation ss hne).HasPresent
+    · rw [Outcome.vetoStatus_none.mpr pending]
+      simp only [hp, bind_ok, spec_ok, ARep.ofOutcome, pending, ↓reduceIte]
       exact hpr
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hp, bind_ok, spec_ok]
-      have : ¬ (Outcome.violation ss hne).HasPresent := fun h => by
-        simpa using hbv.mpr (hhp.mp h)
-      simp only [ARep.ofOutcome, this, ↓reduceIte]
+    · have final := Outcome.allFinal_of_not_hasPresent pending
+      rw [Outcome.vetoStatus_true.mpr ⟨(by intro v e; cases e), final⟩]
+      simp only [hp, bind_ok, spec_ok, ARep.ofOutcome, pending, ↓reduceIte]
       exact ⟨rfl, hpr⟩
   | @val v x hx =>
     obtain ⟨b, hb, hbv⟩ := spec_imp_exists (is_rigid_spec hw hx)

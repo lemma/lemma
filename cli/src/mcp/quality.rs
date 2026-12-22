@@ -123,12 +123,18 @@ fn analyze_data(
             TypeConstraintCommand::Option | TypeConstraintCommand::Options
         )
     });
-    let has_minimum = constraints
-        .iter()
-        .any(|row| matches!(row.command, TypeConstraintCommand::Minimum));
-    let has_maximum = constraints
-        .iter()
-        .any(|row| matches!(row.command, TypeConstraintCommand::Maximum));
+    let has_minimum = constraints.iter().any(|row| {
+        matches!(
+            row.command,
+            TypeConstraintCommand::Minimum | TypeConstraintCommand::Above
+        )
+    });
+    let has_maximum = constraints.iter().any(|row| {
+        matches!(
+            row.command,
+            TypeConstraintCommand::Maximum | TypeConstraintCommand::Below
+        )
+    });
 
     for row in constraints {
         if !row.deprecated_without_colon {

@@ -18,7 +18,7 @@ fn engine() -> Engine {
 }
 
 fn plan() -> Plan {
-    engine().plan("exact_values", "2026").unwrap()
+    engine().plan("exact_values").unwrap()
 }
 
 fn validate(def: &str, doc: &Json) {
@@ -35,7 +35,9 @@ fn validate(def: &str, doc: &Json) {
 
 #[test]
 fn exact_response_fixture_matches_engine_output_and_schema() {
-    let answer = plan().evaluate(data! {"area": 2, "offset": 0}).unwrap();
+    let answer = plan()
+        .evaluate("2026", "2026", data! {"area": 2, "offset": 0})
+        .unwrap();
     let document = to_value(&answer).unwrap();
     let fixture: Json = serde_json::from_str(include_str!("fixtures/api/response_exact.json"))
         .expect("response_exact.json");
@@ -52,7 +54,9 @@ fn exact_response_fixture_matches_engine_output_and_schema() {
 
 #[test]
 fn a_root_is_a_number_and_an_amount_keeps_its_dimension() {
-    let answer = plan().evaluate(data! {"area": 2, "offset": 0}).unwrap();
+    let answer = plan()
+        .evaluate("2026", "2026", data! {"area": 2, "offset": 0})
+        .unwrap();
     let document = to_value(&answer).unwrap();
     for (name, kind) in [
         ("third", "number"),
@@ -124,7 +128,7 @@ rule scaled_root: 0 - (3 * sqrt amount) / 5
         )
         .unwrap();
     let answer = engine
-        .evaluate("components", "2026", data! {"amount": 2})
+        .evaluate("components", "2026", "2026", data! {"amount": 2})
         .unwrap();
     let value = |name: &str| to_value(answer[name].value()).unwrap();
     let rational = |negative: bool, numerator: &str, denominator: &str| json!({"negative": negative, "numerator": numerator, "denominator": denominator});
@@ -177,7 +181,7 @@ fn doubling(rules: usize) -> Answer {
     let mut engine = Engine::new();
     engine.load(code.as_str()).unwrap();
     engine
-        .evaluate("doubling", "2026", data! {"amount": 2})
+        .evaluate("doubling", "2026", "2026", data! {"amount": 2})
         .unwrap()
 }
 
@@ -290,7 +294,7 @@ fn no_heap_identifier_reaches_the_structured_output() {
     let source = format!("{SOURCE}data padding: number list\nrule padded: padding -> sum\n");
     let mut engine = Engine::new();
     engine.load((FILE, source.as_str())).unwrap();
-    let plan = engine.plan("exact_values", "2026").unwrap();
+    let plan = engine.plan("exact_values").unwrap();
     let rules = [
         "third",
         "root",
@@ -304,13 +308,17 @@ fn no_heap_identifier_reaches_the_structured_output() {
     // More request data moves every later cell of the evaluation heap.
     let documents = [0_i64, 1, 500].map(|padding| {
         let answer = plan
-            .evaluate(data! {
-                "area": 2,
-                "offset": 0,
-                "padding": lemma_engine::InputValue::List(
-                    (0..padding).map(lemma_engine::InputValue::Integer).collect()
-                )
-            })
+            .evaluate(
+                "2026",
+                "2026",
+                data! {
+                    "area": 2,
+                    "offset": 0,
+                    "padding": lemma_engine::InputValue::List(
+                        (0..padding).map(lemma_engine::InputValue::Integer).collect()
+                    )
+                },
+            )
             .unwrap();
         rules.map(|rule| {
             json!({
@@ -393,7 +401,7 @@ fn source_and_portable_artifact_give_the_same_structured_results() {
                 input.supply(key, ReqVal::Num(from_i64(number)));
             }
         }
-        let expected = source.evaluate(direct).unwrap();
+        let expected = source.evaluate("2026", "2026", direct).unwrap();
         let mut actual = portable.evaluate(input).unwrap();
         for rule in rules {
             let context = format!("{rule} with area {area:?} and offset {offset:?}");

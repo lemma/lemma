@@ -528,17 +528,21 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
       TyAt w.ctx.prog A ⟨Φ, l⟩ T' := by
     rintro Φ e l b T T' rfl hb hT h ht
     exact tyAt_operand hT hb h ht
+  generalize result : Outcome.val v = out at h
   cases h with
-  | boolean => exact absurd (Decide.rigid_bool _) hr
-  | number => exact .rigid (.scalar (by simp [view]))
-  | text => exact .rigid (.scalar (by simp [view]))
+  | boolean => cases result; exact absurd (Decide.rigid_bool _) hr
+  | number => cases result; exact .rigid (.scalar (by simp [view]))
+  | text => cases result; exact .rigid (.scalar (by simp [view]))
   | self =>
+    cases result
     refine .self (noRow_of fun Γ T hT h => ?_)
     obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
   | «name» hD hm h =>
+    cases result
     exact .read ⟨List.mem_singleton_self _, h⟩ fun T hT ht => tyAt_member H hD hm hT ht
-  | binder ht hf => exact .binder rfl ht (forced_of hf fun _ h => h)
+  | binder ht hf => cases result; exact .binder rfl ht (forced_of hf fun _ h => h)
   | @project Φ e l ds ty j D m _ he hD hm h =>
+    cases result
     refine .read ⟨by simp, h⟩ fun T hT ht => ?_
     obtain ⟨Γ, ho, hF, ht⟩ := ht
     cases rowy_principal hT ht with
@@ -555,38 +559,45 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
       subst hS
       obtain ⟨T', -, hs⟩ := hmm _ hd
       exact (callee_not_row hT hs).elim
-  | projectNone _ hn => exact absurd rfl (hn v)
+  | projectNone _ hn => cases result; exact absurd rfl (hn v)
   | apply =>
+    cases result
     refine .apply rfl (noRow_of fun Γ T hT h => ?_)
     obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
   | givenBound hb h =>
+    cases result
     obtain ⟨e, Ψ, rfl, -, -⟩ := RKP.goodI_arg (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) hb
     cases h with
     | pending h =>
       exact .read ⟨List.mem_singleton_self _, h⟩ fun T hT ht => absurd ht (noRow_argument hb T hT)
-  | givenSupplied hb _ _ hr' => exact absurd ((hreq _ _ rfl hb).symm.trans hr') (by simp)
+  | givenSupplied hb _ _ hr' => cases result; exact absurd ((hreq _ _ rfl hb).symm.trans hr') (by simp)
   | givenFallback _ _ h =>
+    cases result
     exact .read ⟨List.mem_singleton_self _, h⟩ fun T hT ht => tyAt_fallback hT ht
-  | unit => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | unit => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | sizeOf _ _ _ h ho =>
+    cases result
     rcases sizeOut_cases ho with he | ⟨r, he⟩
     · exact .read ⟨List.mem_singleton_self _, he ▸ h⟩ fun T _ ⟨_, _, _, ht⟩ =>
         absurd ht.not_sizeOf (by simp [Expr.IsSizeOf])
     · simp [Ctx.raise] at he
   | prim _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     exact .rigid (TS.GivenP.primOut_rigid h)
-  | range => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | lower => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
+  | range => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | lower => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
                 cases h
                 exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
-  | upper => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
+  | upper => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by
                 cases h
                 exact ⟨_, rfl, Lemma.Ir.QueryDepthW.TS.GivenP.rangeOf_instDefs _⟩
-  | member => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | and => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | or => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | isVeto => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | member => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | and => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | or => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
   | @choose Φ d bs ty _ _ h =>
+    cases result
     rcases TS.chooses_out h with hn | ⟨x, hx, hM, hin⟩
     · exact absurd rfl (hn v)
     · refine .read ⟨hx, hM⟩ fun T hT ht => ?_
@@ -601,10 +612,12 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
           · exact hd
           · exact hb _ (List.mem_reverse.mp hc)
   | violate _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     simp [Ctx.raise] at h
-  | list => exact .list rfl
+  | list => cases result; exact .list rfl
   | @append Φ a b os _ hg' ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold appendOut at h
@@ -626,41 +639,47 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
     · refine ⟨⟨Φ, b⟩, y, ys, ⟨by simp, by rw [hMy, hoy]⟩, hy, h, fun dd hT => ?_⟩
       exact tyAt_part ⟨dd, Or.inr rfl⟩ (by simp [Expr.parts]) rfl (by simp [Expr.IsGiven]) hT
         fun Γ h => by cases h with | append _ h _ => exact h
-  | map hl hv => exact .map rfl ⟨List.mem_singleton_self _, hl⟩ hv
-  | mapNone _ hn => exact absurd rfl (hn v)
+  | map hl hv => cases result; exact .map rfl ⟨List.mem_singleton_self _, hl⟩ hv
+  | mapNone _ hn => cases result; exact absurd rfl (hn v)
   | filter hl hv _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     cases h
     exact .sub fun t ht => ⟨_, _, _, ⟨List.mem_cons_self, hl⟩, hv, FIter.keep_mem ht, fun dd hT =>
       tyAt_operand ⟨dd, Or.inr rfl⟩ rfl hT fun Γ h => by cases h with | filter h _ => exact h⟩
-  | filterNone _ hn => exact absurd rfl (hn v)
+  | filterNone _ hn => cases result; exact absurd rfl (hn v)
   | sort hl hv _ ho =>
+    cases result
     obtain ⟨vs, -, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     cases h
     exact .sub fun t ht => ⟨_, _, _, ⟨List.mem_cons_self, hl⟩, hv, FIter.sortThunks_mem ht, fun dd hT =>
       tyAt_operand ⟨dd, Or.inr rfl⟩ rfl hT fun Γ h => by cases h with | sort h _ _ => exact h⟩
-  | sortNone _ hn => exact absurd rfl (hn v)
+  | sortNone _ hn => cases result; exact absurd rfl (hn v)
   | find hl hv h =>
+    cases result
     obtain ⟨t, ht, rt, hf, hs⟩ := finds_forced h rfl
     exact .elem ⟨List.mem_cons_self, hl⟩ hv ht (forced_of hf fun r hr => List.mem_cons_of_mem _ (hs r hr))
       (fun dd hT => tyAt_operand ⟨dd, Or.inl rfl⟩ rfl hT fun Γ h => by cases h with | find h _ => exact h)
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-  | findNone _ hn => exact absurd rfl (hn v)
-  | any => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | anyNone _ hn => exact absurd rfl (hn v)
-  | all => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | allNone _ hn => exact absurd rfl (hn v)
+  | findNone _ hn => cases result; exact absurd rfl (hn v)
+  | any => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | anyNone _ hn => cases result; exact absurd rfl (hn v)
+  | all => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | allNone _ hn => cases result; exact absurd rfl (hn v)
   | sum =>
+    cases result
     refine rig (by simp [Expr.IsSizeOf]) fun Γ T h => ?_
     cases h with
     | sum _ _ hT _ => rcases hT with rfl | ⟨m, rfl⟩ <;> exact ⟨_, rfl, rfl⟩
-  | sumNone _ hn => exact absurd rfl (hn v)
+  | sumNone _ hn => cases result; exact absurd rfl (hn v)
   | product =>
+    cases result
     refine rig (by simp [Expr.IsSizeOf]) fun Γ T h => ?_
     cases h with
     | product _ _ hT => rcases hT with rfl | rfl <;> exact ⟨_, rfl, rfl⟩
-  | productNone _ hn => exact absurd rfl (hn v)
+  | productNone _ hn => cases result; exact absurd rfl (hn v)
   | @top Φ l n os _ hg' ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨us, rfl⟩ : ∃ us, v = .list us := by
       unfold topOut at h
@@ -678,22 +697,25 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
       tyAt_part ⟨dd, Or.inr rfl⟩ (by simp [Expr.parts]) rfl (by simp [Expr.IsGiven]) hT
         fun Γ h => by cases h with | top h _ => exact h⟩
   | first hl hv h =>
+    cases result
     exact .elem ⟨List.mem_cons_self, hl⟩ hv List.mem_cons_self
       (forced_of h fun r hr => List.mem_cons_of_mem _ hr)
       (fun dd hT => tyAt_part ⟨dd, Or.inl rfl⟩ (by simp [Expr.parts]) rfl (by simp [Expr.IsGiven]) hT
         fun Γ h => by cases h with | first h => exact h)
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-  | firstNone _ hn => exact absurd rfl (hn v)
+  | firstNone _ hn => cases result; exact absurd rfl (hn v)
   | last hl hv ht h =>
+    cases result
     exact .elem ⟨List.mem_cons_self, hl⟩ hv (List.mem_of_getLast? ht)
       (forced_of h fun r hr => List.mem_cons_of_mem _ hr)
       (fun dd hT => tyAt_part ⟨dd, Or.inl rfl⟩ (by simp [Expr.parts]) rfl (by simp [Expr.IsGiven]) hT
         fun Γ h => by cases h with | last h => exact h)
       fun dd ⟨Γ, _, _, hT⟩ => by cases rowy_principal ⟨dd, Or.inr rfl⟩ hT
-  | lastNone _ hn => exact absurd rfl (hn v)
-  | unique => exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
-  | uniqueNone _ hn => exact absurd rfl (hn v)
+  | lastNone _ hn => cases result; exact absurd rfl (hn v)
+  | unique => cases result; exact rig (by simp [Expr.IsSizeOf]) fun Γ T h => by cases h; exact ⟨_, rfl, rfl⟩
+  | uniqueNone _ hn => cases result; exact absurd rfl (hn v)
   | @index Φ l ts rk os _ u hl hv hK ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     obtain ⟨rows, hrows, hcase⟩ := keyedOut_index h
     subst hcase
@@ -706,8 +728,9 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
     have hm := Lemma.Ir.RankFamE.parseRows_mem _ _ _ _ hrows
     exact .keyed (noRow_of fun Γ T hT h => by obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h)
       (fun r hr => elt _ (hm r hr).1) fun r hr x hx => elt _ ((hm r hr).2 x hx)
-  | indexNone _ hn => exact absurd rfl (hn v)
+  | indexNone _ hn => cases result; exact absurd rfl (hn v)
   | @lookup Φ t ks os _ hg' ho =>
+    cases result
     obtain ⟨vs, hvs, h⟩ := (Lemma.Ir.FSeek.strict_cases ho).resolve_left (by rintro ⟨_, _, h⟩; cases h)
     have hno : NoRow w.ctx.prog A ⟨Φ, .lookup t ks⟩ :=
       noRow_of fun Γ T hT h => by obtain ⟨dd, rfl | rfl⟩ := hT <;> cases h
@@ -726,6 +749,7 @@ theorem step_origin {w : Ir.World} (H : TS.Hyp w A) {M : Memo} {π : Place} {rs 
             fun dd hT => hno _ ⟨dd, Or.inr rfl⟩ hT
         · simp [Ctx.raise] at h
       · cases h
+  | _ => cases result
 
 end Late
 

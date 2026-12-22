@@ -34,12 +34,12 @@ fn deep_map(depth: usize) -> InputValue {
 fn evaluate_amount_on_small_stack(engine: Engine, build: fn(usize) -> InputValue) -> Error {
     let handle = std::thread::Builder::new()
         .stack_size(ONE_MIB)
-        .spawn(
-            move || match engine.evaluate("pricing", "2026", data! {"amount":build(DEPTH)}) {
+        .spawn(move || {
+            match engine.evaluate("pricing", "2026", "2026", data! {"amount":build(DEPTH)}) {
                 Err(error) => error,
                 Ok(_) => panic!("deep amount must be a request error"),
-            },
-        )
+            }
+        })
         .unwrap_or_else(|e| panic!("spawn with stack_size={ONE_MIB} failed: {e}"));
     handle
         .join()

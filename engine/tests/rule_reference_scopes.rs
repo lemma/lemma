@@ -29,6 +29,7 @@ fn a_template_rule_reference_reads_the_template_rule() {
         .evaluate(
             "invoice",
             "2026-01-01",
+            "2026-01-01",
             data! {"base":100,"parcel.weight":4},
         )
         .expect("evaluate");

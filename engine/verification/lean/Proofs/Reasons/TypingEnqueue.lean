@@ -2,7 +2,7 @@ module
 public import Proofs.Plan.RankingBasics
 public import Proofs.Heap.Slots
 public import Proofs.Reasons.TypingHistory
-public import Proofs.Plan.InferenceBinder
+public import Proofs.Reasons.InferenceCalls
 public import Proofs.Reasons.ScopeAdd
 public import Proofs.Heap.Bind
 public import Proofs.Steps.Replay
@@ -159,7 +159,7 @@ theorem Pushes.inference {rp : ir.program.Program} {members : eval.table.KeyTabl
   have writes := walk o typed
   obtain ⟨req,room,run⟩ := ScheduledRead.requests
     (run := fun inst s => inst.infer s members rp env head expr) (x := o)
-    writes.scheduled (fun p => fun h okStart => writes.observed p h okStart) w.host w.machine w.live
+    writes.scheduled (observeInference writes) w.host w.machine w.live
   have scratch : Interleaves [.infer req] [] := by
     refine ⟨rfl,?_⟩
     intro f h

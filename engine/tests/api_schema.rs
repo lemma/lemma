@@ -103,12 +103,12 @@ fn api_schema_file_exists_and_is_object() {
 #[test]
 fn real_show_run_list_and_error_documents_validate_against_schema() {
     let mut engine = loaded("sample.lemma", SAMPLE);
-    let plan = engine.plan("sample", DATE).unwrap();
-    let show = plan.input_schema();
+    let plan = engine.plan("sample").unwrap();
+    let show = plan.input_schema(DATE).unwrap();
     let specs = to_value(engine.specs().collect::<Vec<_>>()).unwrap();
     assert_eq!(show["x-lemma-effective-from"], specs[0]["effective_from"]);
     assert!(specs[0]["effective_from"].is_string());
-    let answer = plan.evaluate(data! {"amount":2}).unwrap();
+    let answer = plan.evaluate(DATE, DATE, data! {"amount":2}).unwrap();
     let err = engine
         .load(("second.lemma", SAMPLE))
         .expect_err("duplicate spec");
@@ -152,7 +152,7 @@ fn real_show_run_list_and_error_documents_validate_against_schema() {
     for (def, doc) in documents {
         validate(def, &doc);
     }
-    let missing = to_value(plan.evaluate(data! {}).unwrap()).unwrap();
+    let missing = to_value(plan.evaluate(DATE, DATE, data! {}).unwrap()).unwrap();
     validate("Answer", &missing);
     let mut malformed = missing;
     malformed["amount"]["violations"] = json!([]);
@@ -171,13 +171,17 @@ fn show_documents_are_2020_12_schemas() {
     assert_is_2020_12_schema(
         "sample",
         &loaded("sample.lemma", SAMPLE)
-            .plan("sample", DATE)
+            .plan("sample")
             .unwrap()
-            .input_schema(),
+            .input_schema(DATE)
+            .unwrap(),
     );
     let engine = loaded("lists.lemma", LIST_SOURCE);
     for name in ["coffee_order", "part"] {
-        assert_is_2020_12_schema(name, &engine.plan(name, DATE).unwrap().input_schema());
+        assert_is_2020_12_schema(
+            name,
+            &engine.plan(name).unwrap().input_schema(DATE).unwrap(),
+        );
     }
 }
 
@@ -225,9 +229,9 @@ fn list_show_and_run_documents_validate_against_schema() {
     let eur = |n: i32| InputValue::Amount(n.into(), "eur".into());
     let nested = data! {"own_cost":eur(1),"components":[{"own_cost":eur(2),"components":[{"own_cost":eur(3)}]}]};
     for (name, data) in [("coffee_order", data! {}), ("part", nested)] {
-        let plan = engine.plan(name, DATE).unwrap();
-        validate("Show", &plan.input_schema());
-        let answer = plan.evaluate(data).unwrap();
+        let plan = engine.plan(name).unwrap();
+        validate("Show", &plan.input_schema(DATE).unwrap());
+        let answer = plan.evaluate(DATE, DATE, data).unwrap();
         validate("Answer", &to_value(&answer).unwrap());
         if name == "part" {
             assert_eq!(answer["unit_cost"].format(), Some("6 eur"))
@@ -240,18 +244,19 @@ fn list_fixtures_match_engine_output_and_schema() {
         "coffee_order_lists.lemma",
         include_str!("fixtures/explain/lists_explain.lemma"),
     );
-    let plan = engine.plan("coffee_order", DATE).unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("coffee_order").unwrap();
+    let answer = plan.evaluate(DATE, DATE, data! {}).unwrap();
     for (name, def, doc) in [
         (
             "show_minimal",
             "Show",
             loaded("sample.lemma", SAMPLE)
-                .plan("sample", DATE)
+                .plan("sample")
                 .unwrap()
-                .input_schema(),
+                .input_schema(DATE)
+                .unwrap(),
         ),
-        ("show_list", "Show", plan.input_schema()),
+        ("show_list", "Show", plan.input_schema(DATE).unwrap()),
         ("response_list", "Answer", to_value(&answer).unwrap()),
         (
             "explanation_list",
@@ -269,8 +274,8 @@ fn list_fixtures_match_engine_output_and_schema() {
 #[test]
 fn list_documents_carry_list_type_rows_and_structured_commands() {
     let engine = loaded("lists.lemma", LIST_SOURCE);
-    let plan = engine.plan("coffee_order", DATE).unwrap();
-    let show = plan.input_schema();
+    let plan = engine.plan("coffee_order").unwrap();
+    let show = plan.input_schema(DATE).unwrap();
     assert_eq!(
         show["properties"]["menu"]["x-lemma-type"]["key"],
         serde_json::json!({"fields": ["drink"]})
@@ -291,7 +296,7 @@ fn list_documents_carry_list_type_rows_and_structured_commands() {
     assert_eq!(by_price["list"]["command"], "sort");
     assert_eq!(by_price["list"]["direction"], "desc");
 
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate(DATE, DATE, data! {}).unwrap();
     assert_eq!(
         to_value(&answer["selected"]).unwrap(),
         json!({"value":{"type":"instance"},"violations":[]})

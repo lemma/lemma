@@ -10,14 +10,14 @@ namespace Lemma.Link.PathsSpec
 open eval.paths eval.storage eval.table PlanRoom
 
 variable {M : Type} {host : Storage M} {m : Machine} {live : M → List Event → Prop}
-  {initial state : M} {prior start : List Event} {b : IntakeHost host m live}
+  {limit : Nat} {initial state : M} {prior start : List Event} {b : IntakeHost host m live}
 
-theorem checked_ascend (hist : IntakeHistory b initial start state prior)
+theorem checked_ascend (hist : PathHistory limit b initial start state prior)
     (above : PathSteps) (step : Usize × Usize × eval.heap.Seg)
-    (small : above.val.length < Usize.max) {out : PathSteps} (pushed : above.push step = ok out) :
+    (small : above.val.length < Usize.max) (few : above.val.length < limit) {out : PathSteps} (pushed : above.push step = ok out) :
     PathBuffer.Blanket.ascend host state above step ⦃ r => match r.1 with
-      | .Err reason => IntakeStop b initial start reason
-      | .Ok _ => (∃ history, IntakeHistory b initial start r.2.1 history) ∧ r.2.2 = out ⦄ := by
+      | .Err reason => PathStop limit b initial start r.2.1 reason
+      | .Ok _ => (∃ history, PathHistory limit b initial start r.2.1 history) ∧ r.2.2 = out ⦄ := by
   obtain ⟨here,passed⟩ := hist.current
   obtain ⟨available,space⟩ := b.steps above here
   obtain ⟨⟨decision,next,v⟩,call,status⟩ := spec_imp_exists
@@ -30,21 +30,21 @@ theorem checked_ascend (hist : IntakeHistory b initial start state prior)
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
     rw [result,spec_ok]
-    exact ⟨_,_,_,_,hist,.climb space result,growthStop_of kind (by simpa using failure [])⟩
+    exact ⟨_,_,_,hist,.climb few space result,growthStop_of kind (by simpa using failure [])⟩
   | Ok k =>
     obtain ⟨_,write,alive,pass,_⟩ := status
     rw [pushed,ok.injEq] at write
     have result : PathBuffer.Blanket.ascend host state above step = ok (.Ok (),next,v) := by
       simp [PathBuffer.Blanket.ascend,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     rw [result,spec_ok]
-    exact ⟨⟨_,hist.write (.climb space result) alive pass⟩,write.symm⟩
+    exact ⟨⟨_,hist.write (.climb few space result) alive pass⟩,write.symm⟩
 
-private theorem index_input {ps : Paths} {p : Usize} {ix : PathIndex}
-    (direct : ps.index.insert p 0#usize ps.facts.len = ok (true,ix)) :
-    ∃ t out, cachedTable ps.index t ∧
-      t.insert (p,0#usize,0#usize) ps.facts.len = ok (true,out) ∧ ix.table = some out := by
+theorem index_input {base : PathIndex} {value : Usize} {added : Bool} {p : Usize} {ix : PathIndex}
+    (direct : base.insert p 0#usize value = ok (added,ix)) :
+    ∃ t out, cachedTable base t ∧
+      t.insert (p,0#usize,0#usize) value = ok (added,out) ∧ ix.table = some out := by
   unfold PathIndex.insert at direct
-  cases eq : ps.index.table with
+  cases eq : base.table with
   | none =>
     obtain ⟨t,created,_⟩ := spec_imp_exists TableSpec.new_spec
     simp only [eq,core.option.Option.is_none,Option.isNone_none,ite_true,created,bind_ok] at direct
@@ -57,13 +57,13 @@ private theorem index_input {ps : Paths} {p : Usize} {ix : PathIndex}
     obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective result)
     exact ⟨t,out,by simp [cachedTable,eq],write,rfl⟩
 
-private def getTable (host : Storage M) (ix : PathIndex) (state : M) :
+def getTable (host : Storage M) (ix : PathIndex) (state : M) :
     Result (core.result.Result KeyTable Stop × M) :=
   match ix.table with
   | none => KeyTable.try_new host state
   | some t => ok (.Ok t,state)
 
-private theorem get_table (b : IntakeHost host m live) {ix : PathIndex} {t : KeyTable}
+theorem get_table (b : IntakeHost host m live) {ix : PathIndex} {t : KeyTable}
     (same : cachedTable ix t) (here : live state prior) (pass : Passed m prior) :
     let events := prior ++ if ix.table.isNone then freshEvents 16 b.word.val else []
     ∃ next, (getTable host ix state = ok (.Ok t,next) ∧ live next events ∧ Passed m events) ∨
@@ -82,14 +82,16 @@ private theorem get_table (b : IntakeHost host m live) {ix : PathIndex} {t : Key
     · refine ⟨next,.inr ⟨reason,by simpa [getTable,eq] using call,?_⟩⟩
       rcases failure with ⟨rfl,fail⟩ | ⟨rfl,fail⟩ <;> exact ⟨bytes,fail⟩
 
-theorem checked_remember (hist : IntakeHistory b initial start state prior)
+theorem checked_remember (hist : PathHistory limit b initial start state prior)
     (ps : Paths) (p : Usize) (f : PathFacts)
-    (small : ps.facts.val.length < Usize.max) {index : PathIndex} {facts : alloc.vec.Vec PathFacts}
+    (small : ps.facts.val.length < Usize.max) (few : ps.facts.val.length < limit)
+    (sizes : ∃ keys, IxRep ps.index keys ∧ ps.facts.val.length = keys.length)
+    {index : PathIndex} {facts : alloc.vec.Vec PathFacts}
     (inserted : ps.index.insert p 0#usize ps.facts.len = ok (true,index))
     (pushed : ps.facts.push f = ok facts) :
     PathBuffer.Blanket.remember host state ps p f ⦃ r => match r.1 with
-      | .Err reason => IntakeStop b initial start reason
-      | .Ok _ => (∃ history, IntakeHistory b initial start r.2.1 history) ∧
+      | .Err reason => PathStop limit b initial start r.2.1 reason
+      | .Ok _ => (∃ history, PathHistory limit b initial start r.2.1 history) ∧
         r.2.2 = { ps with index, facts } ⦄ := by
   obtain ⟨here,passed⟩ := hist.current
   obtain ⟨available,space⟩ := b.facts ps.facts here
@@ -105,7 +107,7 @@ theorem checked_remember (hist : IntakeHistory b initial start state prior)
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
     rw [call,spec_ok]
-    refine ⟨_,_,_,_,hist,.store space table (.inl ⟨rfl,reason,rfl⟩) call,?_⟩
+    refine ⟨_,_,_,hist,.store few sizes space table (.inl ⟨rfl,reason,rfl⟩) call,?_⟩
     unfold pathFactEvents
     rw [← List.append_assoc]
     exact growthStop_of status.1 (status.2 _)
@@ -126,10 +128,10 @@ theorem checked_remember (hist : IntakeHistory b initial start state prior)
           cases ht : ps.index.table <;>
             simp [getTable,ht] at openCall <;>
             simp_all only <;>
-            simp [PathBuffer.Blanket.remember,reserve,ht,core.option.Option.is_none,
+            simp [PathBuffer.Blanket.remember,PathBuffer.Blanket.register,reserve,ht,core.option.Option.is_none,
               openCall,stored,pushed,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         rw [result,spec_ok]
-        refine ⟨⟨_,hist.write (.store space table (.inr ⟨g,u,observed,rfl⟩) result) ?_ ?_⟩,rfl⟩
+        refine ⟨⟨_,hist.write (.store few sizes space table (.inr ⟨g,u,observed,rfl⟩) result) ?_ ?_⟩,rfl⟩
         · simpa only [pathFactEvents,List.append_assoc] using good
         · simpa only [pathFactEvents,List.append_assoc] using accepted
       · have result : PathBuffer.Blanket.remember host state ps p f =
@@ -137,33 +139,33 @@ theorem checked_remember (hist : IntakeHistory b initial start state prior)
           cases ht : ps.index.table <;>
             simp [getTable,ht] at openCall <;>
             simp_all only <;>
-            simp [PathBuffer.Blanket.remember,reserve,ht,core.option.Option.is_none,
+            simp [PathBuffer.Blanket.remember,PathBuffer.Blanket.register,reserve,ht,core.option.Option.is_none,
               openCall,stored,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
               core.convert.FromSame.from]
         rw [result,spec_ok]
-        refine ⟨_,_,_,_,hist,.store space table (.inr ⟨g,u,observed,rfl⟩) result,?_⟩
+        refine ⟨_,_,_,hist,.store few sizes space table (.inr ⟨g,u,observed,rfl⟩) result,?_⟩
         simpa only [pathFactEvents,List.append_assoc] using failure
     · have result : PathBuffer.Blanket.remember host state ps p f =
           ok (.Err reason,u,ps) := by
         cases ht : ps.index.table <;> simp [getTable,ht] at openCall
-        simp [PathBuffer.Blanket.remember,reserve,ht,core.option.Option.is_none,
+        simp [PathBuffer.Blanket.remember,PathBuffer.Blanket.register,reserve,ht,core.option.Option.is_none,
           openCall,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
       rw [result,spec_ok]
-      refine ⟨_,_,_,_,hist,.store space table (.inl ⟨rfl,reason,rfl⟩) result,?_⟩
+      refine ⟨_,_,_,hist,.store few sizes space table (.inl ⟨rfl,reason,rfl⟩) result,?_⟩
       simpa only [pathFactEvents,List.append_assoc,List.append_nil] using stop
 
-def checkedPaths (b : IntakeHost host m live) (initial : M) (start : List Event) :
-    PathModel (PathBuffer.Blanket host) where
-  live s := ∃ prior, IntakeHistory b initial start s prior
-  stopped := IntakeStop b initial start
+def checkedPaths (b : IntakeHost host m live) (initial : M) (start : List Event)
+    (limit : Nat := Usize.max) : PathModel (PathBuffer.Blanket host) limit where
+  live s := ∃ prior, PathHistory limit b initial start s prior
+  stopped := PathStop limit b initial start
   ascend := by
-    rintro s above step next ⟨prior,hist⟩ small pushed
-    exact checked_ascend hist above step small pushed
+    rintro s above step next ⟨prior,hist⟩ small few pushed
+    exact checked_ascend hist above step small few pushed
   remember := by
-    rintro s ps p f index facts ⟨prior,hist⟩ small inserted pushed
-    exact checked_remember hist ps p f small inserted pushed
+    rintro s ps p f index facts ⟨prior,hist⟩ small few sizes inserted pushed
+    exact checked_remember hist ps p f small few sizes inserted pushed
 
 end Lemma.Link.PathsSpec

@@ -28,7 +28,12 @@ rule z_rate: 2
 "#;
     let engine = document::load_ok(code);
     let response = engine
-        .evaluate(("scale_repo", "outer"), "2026", lemma_engine::data! {})
+        .evaluate(
+            ("scale_repo", "outer"),
+            "2026",
+            "2026",
+            lemma_engine::data! {},
+        )
         .expect("evaluation must succeed");
     document::assert_amount(&response["a_total"], "eur", 200, 1);
     assert_eq!(response["a_total"].format(), Some("200 eur"));
@@ -74,7 +79,12 @@ rule a_rate: 2
 "#;
     let engine = document::load_ok(code);
     let response = engine
-        .evaluate(("scale_repo", "outer"), "2026", lemma_engine::data! {})
+        .evaluate(
+            ("scale_repo", "outer"),
+            "2026",
+            "2026",
+            lemma_engine::data! {},
+        )
         .expect("evaluation must succeed");
     document::assert_amount(&response["z_total"], "eur", 200, 1);
     assert_eq!(response["z_total"].format(), Some("200 eur"));

@@ -462,7 +462,7 @@ mod tests {
         assert_eq!(installed.len(), 2);
         let loaded = workspace::compile_workspace(dir.path()).unwrap();
         let answer = loaded
-            .evaluate("invoice", "2026", lemma_engine::Data::new())
+            .evaluate("invoice", "2026", "2026", lemma_engine::Data::new())
             .unwrap();
         assert!(answer["due"] == 12);
     }

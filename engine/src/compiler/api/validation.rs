@@ -181,10 +181,10 @@ rule quantity: 1",
         let invoices = starts("invoice");
         assert_eq!(invoices, tariffs);
         assert_eq!(visits.len(), 7);
-        let plan = engine.plan("invoice", "2025").unwrap();
+        let plan = engine.plan("invoice").unwrap();
         for (date, rate) in [("2025", "10%"), ("2026", "20%"), ("2027", "30%")] {
             assert_eq!(
-                plan.evaluate_at(date, crate::data! {}).unwrap()["rate"].format(),
+                plan.evaluate(date, date, crate::data! {}).unwrap()["rate"].format(),
                 Some(rate)
             );
         }
@@ -208,9 +208,9 @@ data lines: line list -> with quantity: 3
 rule total: lines -> sum fee",
             )
             .unwrap();
-        let plan = engine.plan("basket", "2025").unwrap();
+        let plan = engine.plan("basket").unwrap();
         for (date, total) in [("2025", 30), ("2026", 60), ("2025", 30)] {
-            let answer = plan.evaluate_at(date, crate::data! {}).unwrap();
+            let answer = plan.evaluate(date, date, crate::data! {}).unwrap();
             assert_eq!(answer["total"], total);
         }
     }
@@ -241,9 +241,10 @@ rule total: rows -> sum fee",
             .1
             .expect("valid invoice");
         assert!(invoices.next().is_none());
-        let plan = engine.plan("invoice", "2027").expect("pinned invoice");
+        let plan = engine.plan("invoice").expect("pinned invoice");
         assert_eq!(
-            plan.evaluate(crate::data! {}).expect("calculated invoice")["total"],
+            plan.evaluate("2027", "2027", crate::data! {})
+                .expect("calculated invoice")["total"],
             30
         );
     }

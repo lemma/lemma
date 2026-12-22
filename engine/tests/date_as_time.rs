@@ -11,10 +11,9 @@ fn effective_at(hour: u32, minute: u32) -> String {
 
 fn eval_bool(code: &str, rule: &str, clock: &str) -> bool {
     let data = lemma_engine::data! {
-    "now":lemma_engine::InputValue::Date(clock.into()),
     "shift":lemma_engine::InputValue::Range(Box::new((lemma_engine::InputValue::Time("09:00".into()),lemma_engine::InputValue::Time("17:00".into()))))
     };
-    document::boolean_with_data(&document::load_ok(code), "test", rule, "2026-03-07", data)
+    document::boolean_with_data(&document::load_ok(code), "test", rule, clock, data)
 }
 #[test]
 fn now_as_time_projects_clock() {
@@ -127,7 +126,7 @@ rule display: schedule.clock";
     let engine = document::load_ok(code);
     for (late, clock) in [(true, "23:15:00-05:00"), (false, "00:15:00+02:00")] {
         let answer = engine
-            .evaluate("test", "2024", lemma_engine::data! {"late":late})
+            .evaluate("test", "2024", "2024", lemma_engine::data! {"late":late})
             .unwrap();
         assert_eq!(answer["display"].format(), Some(clock));
         assert_eq!(
@@ -179,8 +178,10 @@ rule end_time: visit.closing
 "#,
         )
         .unwrap();
-    let plan = engine.plan("schedule", "2025").unwrap();
-    let answer = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("schedule").unwrap();
+    let answer = plan
+        .evaluate("2025", "2025", lemma_engine::data! {})
+        .unwrap();
     for (field, clock) in [
         ("start", "00:15:00+02:00"),
         ("visit.departure", "23:45:00-05:00"),
@@ -195,7 +196,7 @@ rule end_time: visit.closing
         "visit.stamps": InputValue::List(vec![arrival(), departure()]),
         "visit.window": InputValue::Range(Box::new((departure(), arrival())))
     };
-    let answer = plan.evaluate(inputs).unwrap();
+    let answer = plan.evaluate("2025", "2025", inputs).unwrap();
     for field in ["start", "end_time", "visit.window", "visit.departure"] {
         let outcome = answer.get(field).unwrap();
         assert_eq!(

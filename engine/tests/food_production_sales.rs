@@ -31,7 +31,7 @@ rule batch_ingredient_cost: flour_cost + sugar_cost
 "#;
     engine.load(("ingredient_costing.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("ingredient_costing", "2026", data! {})
+        .evaluate("ingredient_costing", "2026", "2026", data! {})
         .unwrap();
 
     // flour_price_per_kg = 18.75 eur / 25 kg = 0.75 eur/kg
@@ -76,7 +76,7 @@ rule leftover_cookies: good_cookies mod cookies_per_box
 "#;
     engine.load(("batch_packaging.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("batch_packaging", "2026", data! {})
+        .evaluate("batch_packaging", "2026", "2026", data! {})
         .unwrap();
 
     // good = 120 - 0.05*120 = 114
@@ -121,7 +121,7 @@ rule meets_daily_target: units_per_shift >= 1400
 "#;
     engine.load(("throughput.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("production_throughput", "2026", data! {})
+        .evaluate("production_throughput", "2026", "2026", data! {})
         .unwrap();
 
     // productive_time = 8h - 30min - 15min = 7h15m = 7.25h
@@ -164,7 +164,9 @@ rule days_remaining_at_arrival: (arrival_date...expiry_date) as day
 rule meets_shelf_requirement: days_remaining_at_arrival >= min_remaining_days
 "#;
     engine.load(("shelf_life.lemma", code)).unwrap();
-    let resp = engine.evaluate("shelf_life", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("shelf_life", "2026", "2026", data! {})
+        .unwrap();
 
     // expiry = 2025-06-01 + 90 day = 2025-08-30
     // QUIRK: date + duration displays as datetime with time component
@@ -221,7 +223,7 @@ rule surcharge_amount: base_freight * refrigeration_surcharge
 rule total_freight: base_freight + surcharge_amount
 "#;
     engine.load(("freight.lemma", code)).unwrap();
-    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
+    let resp = engine.evaluate("freight","2026","2026", data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
     let rate = resp["rate_per_100kg"].format().unwrap();
     assert_eq!(rate, "6", "750kg falls in 500-2000 tier");
     let base = resp["base_freight"].format().unwrap();
@@ -230,12 +232,12 @@ rule total_freight: base_freight + surcharge_amount
     assert_eq!(total, "45", "no refrigeration surcharge");
 
     // 750kg refrigerated: 45 + 45*0.4 = 63
-    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":true}).unwrap();
+    let resp = engine.evaluate("freight","2026","2026", data!{"shipment_weight":lemma_engine::InputValue::Amount(750.into(),"kilogram".into()),"is_refrigerated":true}).unwrap();
     let total = resp["total_freight"].format().unwrap();
     assert_eq!(total, "63", "45 + 45*40% = 63");
 
     // 300kg: rate = 8, freight = 3 * 8 = 24
-    let resp = engine.evaluate("freight","2026",data!{"shipment_weight":lemma_engine::InputValue::Amount(300.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
+    let resp = engine.evaluate("freight","2026","2026", data!{"shipment_weight":lemma_engine::InputValue::Amount(300.into(),"kilogram".into()),"is_refrigerated":false}).unwrap();
     let rate = resp["rate_per_100kg"].format().unwrap();
     assert_eq!(rate, "8", "300kg is under 500 tier");
     let base = resp["base_freight"].format().unwrap();
@@ -282,7 +284,12 @@ rule shipping_cost: 35
 "#;
     engine.load(("wholesale.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("wholesale_order", "2026", data! {"order_measure":750})
+        .evaluate(
+            "wholesale_order",
+            "2026",
+            "2026",
+            data! {"order_measure":750},
+        )
         .unwrap();
     let disc = resp["volume_discount"].format().unwrap();
     assert_eq!(disc, "12%", "750 units → 12% discount");
@@ -296,7 +303,12 @@ rule shipping_cost: 35
     // Order 1200 units: discount = 18%, effective = 2.40 * 0.82 = 1.968
     // order_value = 1200 * 1.968 = 2361.6
     let resp = engine
-        .evaluate("wholesale_order", "2026", data! {"order_measure":1200})
+        .evaluate(
+            "wholesale_order",
+            "2026",
+            "2026",
+            data! {"order_measure":1200},
+        )
         .unwrap();
     let disc = resp["volume_discount"].format().unwrap();
     assert_eq!(disc, "18%", "1200 → 18%");
@@ -309,7 +321,12 @@ rule shipping_cost: 35
 
     // Below MOQ: 30 units → veto
     let resp = engine
-        .evaluate("wholesale_order", "2026", data! {"order_measure":30})
+        .evaluate(
+            "wholesale_order",
+            "2026",
+            "2026",
+            data! {"order_measure":30},
+        )
         .unwrap();
     assert!(
         resp["measure_check"].value().is_none(),
@@ -352,7 +369,7 @@ rule uk_retail: price_gbp + uk_markup_amount
 "#;
     engine.load(("currency.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("currency_pricing", "2026", data! {})
+        .evaluate("currency_pricing", "2026", "2026", data! {})
         .unwrap();
 
     // EUR → USD: 24.50 / 0.91 = 26.923...  (eur=1.00, usd=0.91 → 1 eur = 1/0.91 usd)
@@ -420,6 +437,7 @@ rule expected_waste: total_production * r.reject_rate
         .evaluate(
             "production_order",
             "2026",
+            "2026",
             data! {"customer_order_quantity":1200},
         )
         .unwrap();
@@ -467,7 +485,7 @@ data rate: cost_rate -> suggest 1.85 eur_per_kg
 rule total_cost: (rate * shipment_weight) as eur
 "#;
     engine.load(("cost_per_weight.lemma", code)).unwrap();
-    let resp = engine.evaluate("cost_per_weight","2026",data!{"rate":lemma_engine::InputValue::Amount("1.85".parse().unwrap(),"eur_per_kg".into())}).unwrap();
+    let resp = engine.evaluate("cost_per_weight","2026","2026", data!{"rate":lemma_engine::InputValue::Amount("1.85".parse().unwrap(),"eur_per_kg".into())}).unwrap();
 
     // 1.85 eur/kg * 340 kg = 629 eur
     let cost = resp["total_cost"].format().unwrap();
@@ -498,7 +516,9 @@ rule sugar_per_100g: sugar_fraction * 100
 rule high_sugar_label: sugar_per_100g > 22.5
 "#;
     engine.load(("nutrition.lemma", code)).unwrap();
-    let resp = engine.evaluate("nutrition", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("nutrition", "2026", "2026", data! {})
+        .unwrap();
 
     // sugar_fraction = 0.45 / 2 = 0.225
     let frac = resp["sugar_fraction"].format().unwrap();
@@ -546,7 +566,9 @@ rule boxes_per_truck: boxes_per_pallet * pallets_per_truck
 rule weight_per_truck: boxes_per_truck * (box_weight as kilogram as number)
 "#;
     engine.load(("pallet_truck.lemma", code)).unwrap();
-    let resp = engine.evaluate("pallet_truck", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("pallet_truck", "2026", "2026", data! {})
+        .unwrap();
 
     // boxes_by_weight = floor(500 / 18) = floor(27.77) = 27
     let bw = resp["boxes_by_weight"].format().unwrap();
@@ -617,7 +639,12 @@ rule menu_line_total: dessert_cost * servings
 "#;
     engine.load(("seasonal.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("summer_menu", "2025-03-15", data! {"servings":100})
+        .evaluate(
+            "summer_menu",
+            "2025-03-15",
+            "2025-03-15",
+            data! {"servings":100},
+        )
         .unwrap();
     let cream = resp["cream_per_serving"].format().unwrap();
     assert_eq!(cream, "0.8", "winter cream: 3.20 / 4 = 0.80");
@@ -626,7 +653,12 @@ rule menu_line_total: dessert_cost * servings
 
     // Summer pricing (after June 1)
     let resp = engine
-        .evaluate("summer_menu", "2025-07-15", data! {"servings":100})
+        .evaluate(
+            "summer_menu",
+            "2025-07-15",
+            "2025-07-15",
+            data! {"servings":100},
+        )
         .unwrap();
     let cream = resp["cream_per_serving"].format().unwrap();
     assert_eq!(cream, "0.92", "summer cream: 3.68 / 4 = 0.92");
@@ -660,7 +692,9 @@ rule hold_exceeded: time_in_zone > max_hold_time
 rule is_safe: not hold_exceeded
 "#;
     engine.load(("food_safety.lemma", code)).unwrap();
-    let resp = engine.evaluate("food_safety", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("food_safety", "2026", "2026", data! {})
+        .unwrap();
 
     // 14:30 to 16:15 = 1h45m = 1.75 hour (signature hour → display uses hour)
     let tiz = resp["time_in_zone"].format().unwrap();
@@ -713,7 +747,7 @@ rule margin_check: margin_pct >= target_margin
 "#;
     engine.load(("order_pipeline.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("sales_order", "2026", data! {"order_quantity":500})
+        .evaluate("sales_order", "2026", "2026", data! {"order_quantity":500})
         .unwrap();
 
     // unit_cost = (12.50 + 8.00) / 200 = 20.50 / 200 = 0.1025
@@ -764,8 +798,7 @@ rule shipment_status: "Cleared for export"
   unless can_ship is veto then "BLOCKED"
 "#;
     engine.load(("allergen.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("allergen_check", "2026")
-    else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("allergen_check") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "can_ship");
@@ -806,7 +839,9 @@ rule utilization: total_tonnes / warehouse_capacity_tonnes
 rule is_near_capacity: utilization > 0.8
 "#;
     engine.load(("warehouse.lemma", code)).unwrap();
-    let resp = engine.evaluate("warehouse", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("warehouse", "2026", "2026", data! {})
+        .unwrap();
 
     // delivery_a = 2500 kg
     // delivery_b = 750000g = 750 kg
@@ -843,7 +878,9 @@ rule sugar_kg: sugar as kilogram
 rule sugar_chain: sugar as kilogram as number
 "#;
     engine.load(("mass_convert.lemma", code)).unwrap();
-    let resp = engine.evaluate("mass_convert", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("mass_convert", "2026", "2026", data! {})
+        .unwrap();
 
     let d = resp["sugar_kg"].format().unwrap();
     assert_eq!(

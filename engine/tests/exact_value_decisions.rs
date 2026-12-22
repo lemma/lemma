@@ -27,7 +27,7 @@ fn survey(rows: &[(&str, u32, u32)], rules: &str) -> Answer {
     }
     code.push_str(rules);
     document::load_ok(code)
-        .evaluate("survey", "2026", data! {})
+        .evaluate("survey", "2026", "2026", data! {})
         .expect("evaluate")
 }
 
@@ -83,7 +83,7 @@ rule single: (plots -> key side -> find (4 * wanted / 6)).label
 "#,
     );
     let answer = document::load_ok(code)
-        .evaluate("survey", "2026", data! {"wanted": 4})
+        .evaluate("survey", "2026", "2026", data! {"wanted": 4})
         .unwrap();
     assert_eq!(text(&answer, "doubled"), "north");
     assert_eq!(text(&answer, "single"), "north");
@@ -118,7 +118,7 @@ rule reversed_same: {decimal} is share
 "#
     ));
     let answer = engine
-        .evaluate("threshold", "2026", data! {"amount": 4})
+        .evaluate("threshold", "2026", "2026", data! {"amount": 4})
         .unwrap();
     assert!(!boolean(&answer, "same"));
     assert!(!boolean(&answer, "reversed_same"));
@@ -188,7 +188,7 @@ fn comparisons_agree_with_real_order_in_both_directions() {
         }
     }
     let answer = document::load_ok(code)
-        .evaluate("order", "2026", data! {"two": 2, "three": 3})
+        .evaluate("order", "2026", "2026", data! {"two": 2, "three": 3})
         .unwrap();
     let held = |op: &str, i: usize, j: usize| boolean(&answer, &format!("{op}_{i}_{j}"));
     for (i, (left, a)) in values.iter().enumerate() {
@@ -321,7 +321,7 @@ data plots: plot list
 rule band_count: plots -> key band -> count
 "#,
     )
-    .evaluate("survey", "2026", data! {})
+    .evaluate("survey", "2026", "2026", data! {})
     .unwrap();
     let conflict = |answer: &Answer| {
         let outcome = &answer["band_count"];
@@ -358,7 +358,7 @@ rule decimal_below: 1.3333333333333333333333333333 in band
 rule decimal_inside: 1.3333333333333333333333333334 in band
 "#,
     )
-    .evaluate("bounds", "2026", data! {"amount": 4})
+    .evaluate("bounds", "2026", "2026", data! {"amount": 4})
     .unwrap();
     for rule in [
         "same_lower",

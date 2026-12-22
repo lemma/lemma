@@ -103,7 +103,7 @@ Never `Number()` / `parseFloat()` / `float()`. Precision breaks above ~9×10¹�
 ## Spec authors
 
 - Money, units, ratios: exact by default; define unit factors as clean literals.
-- `decimals n` (number only): constrains decimal scale when validating Data inputs, suggestions, and value copies, not internal ℚ compute or intermediate Rule steps. A measure or ratio has no `decimals`, because its precision depends on the unit; round in a rule to a step instead (`price -> round 0.01 eur`).
+- `precision <step>` (number, measure, ratio): a Data value is rounded to the nearest whole multiple of the step before any rule reads it, like `-> round <step>`. `precision 0.01` keeps two decimals, `precision 0.05 eur` rounds to 5 cent from any unit of the measure, and `precision 0.1 percent` rounds to tenths of a percent. It does not round internal ℚ compute or intermediate Rule steps; round those in a rule (`price -> round 0.01 eur`).
 
 ## Related
 

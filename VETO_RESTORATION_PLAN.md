@@ -4,7 +4,10 @@
 
 For the stability counterexample, alternatives considered and implications for `query` and `must`, see [Core Work Beyond Lowering](t3-thread://v2/8ad182f9-45a8-4dec-9acd-1f138a066d31/7ba9a126-7505-4a8c-8bcf-51199bcee630) (T3 thread ID `7ba9a126-7505-4a8c-8bcf-51199bcee630`).
 
-This plan covers the 17 violation-inspection cases from the 0.11.5 engine fixtures. Keep the current planning rejection until verified Core admits the operation. Coordinate implementation with the [Core roadmap](PLAN.md).
+This plan covers the 17 violation-inspection cases from the 0.11.5 engine fixtures. Keep the current planning rejection until verified Core admits the operation. The sections below describe obligations within the [Core roadmap](PLAN.md).
+Start with the mathematical specification and audit, integrate evaluator work
+in phase 2 and dependency analysis and lowering in phase 3. Defer the CLI
+and its response format.
 
 ## 1. Design decision
 
@@ -36,15 +39,17 @@ The comparison applies equally to local expressions, imported specifications and
 | Rust Core | Implement the operation and prove correspondence |
 | Compiler | Restore lowering, typing and diagnostics |
 | Runtime | Preserve evaluation, dependency analysis, explanations and artifact behaviour |
-| CLI and SDKs | Verify public behaviour and compatibility |
+| SDKs | Verify public behaviour and compatibility |
 | Documentation | Explain the semantics and migration from 0.11.5 |
 
 The design requires no changes to registry resolution, `uses`, temporal selection or the public evaluation API.
 
 ## 3. Phase 1. Formal specification
 
-- [ ] Define one unary Core operation on [outcomes](engine/verification/lean/Specification/Ir/Values.lean). Reuse [source finality](engine/verification/lean/Specification/Ir/Rules.lean) and the [all-final predicate](engine/verification/lean/Proofs/Stability.lean). Move shared definitions into the specification layer if necessary.
-- [ ] Accept operands of every admitted type. The result type is Boolean. Preserve the existing outcome representation and record the operand as a read.
+- [x] Define [`Outcome.inspectVeto`](engine/verification/lean/Specification/Ir/Rules.lean) using source finality and [`InspectsVeto`](engine/verification/lean/Specification/Ir/Steps.lean) for its single operand read.
+- [x] Prove [Boolean typing and determinism](engine/verification/lean/Proofs/Veto.lean) for every operand outcome. An unresolved violation has every type.
+- [x] Prove [negation](engine/verification/lean/Proofs/QueryVeto.lean) flips just the Boolean and preserves a duplicate-free ordered violation.
+- [x] Add the expression to the Core grammar, connect its step to the evaluator and prove its admission and execution rules.
 - [ ] Lower `is not veto` through existing Boolean negation of the same operation. Negation propagates violations unchanged.
 
 For an outcome `o`, define the comparison by cases.
@@ -60,23 +65,38 @@ Check the outcome variant first. A value has no sources and therefore satisfies 
 
 **Acceptance.** The operation depends only on the current outcome. It neither searches possible completions nor consults an analyser to decide which violations to catch. Even when a strict calculation can never succeed, a mixed violation remains unresolved.
 
+- [x] Inspect the outer outcome only in the [memo step](engine/verification/lean/Proofs/ExecutionVetoStep.lean). A list or instance that is already a value
+  gives false even when evaluating an element or member would fail. The
+  step observes exactly the operand in its own frame.
+- [x] [Verify which entries are reached](engine/verification/lean/Proofs/VetoTrace.lean)
+  in complete evaluations and explanations. Members, sibling rows and
+  unselected alternatives are absent unless a requested place reaches them
+  through another read path.
+- [ ] Keep the distinction between an invalid constant and a valid expression
+  that fails at execution. A constant division by zero remains a planning
+  error. A supplied zero divisor can establish a veto.
+
 ## 4. Phase 2. Mathematical guarantees
 
 ### Stability
 
-- [ ] Extend the [stability proof](engine/verification/lean/Proofs/Stability.lean) and [total evaluation proof](engine/verification/lean/Proofs/StabilityTotal.lean). Preserve theorem 7 unchanged for swept and total evaluation.
-- [ ] Prove that the operation preserves the existing stability relation. An extension retains supplied inputs and only adds keys without fallbacks. An existing value stays equal, an entirely final violation stays exactly equal, and a pending probe has established no Boolean value.
-- [ ] Verify nested comparisons and conditional expressions using their results.
+- [x] Extend the [stability proof](engine/verification/lean/Proofs/Stability.lean) and [total evaluation proof](engine/verification/lean/Proofs/StabilityTotal.lean). Preserve theorem 7 unchanged for swept and total evaluation.
+- [x] Prove that the operation preserves the [existing stability relation](engine/verification/lean/Proofs/QueryVeto.lean) for swept and total entries. An extension retains supplied inputs and only adds keys without fallbacks. An existing value stays equal, an entirely final violation stays exactly equal, and a pending probe has established no Boolean value.
+- [x] Prove nested inspection, conditional selection and [recovery](engine/verification/lean/Proofs/VetoRecovery.lean) given the memoised inspection. Include the absorbing cases for all four Boolean junctions.
+- [x] Locate the operand and guard in [each evaluation and explanation](engine/verification/lean/Proofs/VetoRecovery.lean) with `IsAnswer.inspection` and `IsAnswer.recovery`.
 
 ### Final violation propagation
 
-- [ ] Revise [theorem 10, FinalIsFinal](engine/verification/lean/Specification/Ir/Theorems.lean) and its [proof](engine/verification/lean/Proofs/FinalIsFinal.lean). Preserve the existing absorbing cases for `and`, `or`, `any` and `all`. Add only the case where the explicit probe reads an entirely final violation and returns true.
-- [ ] Prove that no other expression gains permission to consume a final source. A mixed violation retains every source in its original order.
-- [ ] Prove that programs without the new operation retain their semantics. Document every necessary theorem change and its consequences.
+- [x] Revise [theorem 10, FinalIsFinal](engine/verification/lean/Specification/Ir/Theorems.lean) and its [proof](engine/verification/lean/Proofs/FinalIsFinal.lean). Preserve the existing absorbing cases for `and`, `or`, `any` and `all`. Add only the case where the explicit probe reads an entirely final violation and returns true.
+- [x] Prove the [local source rule](engine/verification/lean/Proofs/Veto.lean). A comparison either preserves the operand with all its sources or consumes an all-final violation and gives true.
+- [x] Prove that no other expression gains permission to consume a final source. A mixed violation retains every source in its original order.
+- [x] Prove that [programs without inspection](engine/verification/lean/Proofs/VetoConservative.lean)
+  cannot reach the new step or incur its storage obligation. All their read
+  sources still propagate unless the existing Boolean junctions absorb them.
 
 ### Remaining guarantees
 
-- [ ] Audit determinism, type soundness, existence of answers, explanation faithfulness, provenance, source order and deduplication.
+- [x] Audit determinism, type soundness, existence of answers, explanation faithfulness, provenance, source order and deduplication.
 - [ ] Prove termination, allocation refusal behaviour, work and storage bounds and correctness on 32-bit and 64-bit machines.
 
 ## 5. Phase 3. Integrate `query` and `must`
@@ -99,6 +119,18 @@ rule unavailable: total is veto
 
 Quantity cannot enable a successful total. Supplying it can establish a Boolean answer to the comparison. The probe therefore cannot simply inherit the operand's query.
 
+- [x] Prove the exact condition for each Boolean and for an unresolved inspection.
+- [x] Prove the [semantic query and must rules](engine/verification/lean/Proofs/VetoDemand.lean).
+  Inspection needs the union of keys that can enable a value and keys that
+  can establish an all-final failure. Each key needs a missing source and a
+  completion for which it is indispensable. Inspection requires the intersection
+  of the mandatory inputs for these two outcomes. Neither absence of a possible
+  value nor an empty Needed set establishes a veto.
+- [x] Prove the local simulation and [search witness rules](engine/verification/lean/Proofs/VetoWitnesses.lean).
+  A missing source in a representative does not establish that the original
+  outcome has one. Preserve both possible Boolean results when the evidence
+  permits both. Reuse the existing representation when its proof suffices.
+
 - [ ] Verify the table through the public query result. Distinguish values, all-final violations and violations containing missing sources in the analysis.
 - [ ] Reuse [source demand and semantic relevance](engine/verification/lean/Specification/Ir/Query.lean). Preserve the distinction between explanation inputs and inputs that can enable a value.
 - [ ] Cover reachable and unreachable branches, repeated conditions, shared references, imported instances, temporal versions, lists and recursive rows.
@@ -118,15 +150,19 @@ Quantity cannot enable a successful total. Supplying it can establish a Boolean 
 
 ## 6. Phase 4. Rust Core implementation
 
-- [ ] Implement the unary operation in the existing evaluator. Reuse the memoised operand, shared violation sources and finality classification.
-- [ ] Integrate typing, expression traversal, planning, admission and artifact validation.
+- [x] Share [the source scan](engine/src/core/eval/outcomes.rs) with the query record classifier. [Bound the extracted loop](engine/verification/lean/Proofs/Steps/Veto.lean) by one visit per source.
+- [x] Implement [the checked memo step](engine/src/core/eval/steps.rs). Prove suspension, the retained operand read, shared violation identity, Boolean interning and the first refused allocation.
+- [x] Dispatch the step for the new node in evaluation, explanation and abstract search.
+- [x] Integrate typing, expression traversal, planning, admission and artifact validation.
+  Check the encoded operation in [a runtime-only plan](engine/src/runtime/tests.rs)
+  with separate missing, final and successful outcomes.
 - [ ] Implement verified dependency analysis and explanation recording. Extend resource accounting and prove Rust correspondence with Lean.
 
 Target constant additional work for a value or single source and at most linear work in the number of sources for a violation. Check whether shared storage already provides the classification before adding metadata. Never evaluate speculative completions.
 
 ## 7. Phase 5. Restore language support
 
-- [ ] Replace the [lowering rejection](engine/src/compiler/lower.rs#L2614) with the verified operation. Keep existing precedence and Boolean typing.
+- [ ] Replace the [lowering rejection](engine/src/compiler/lower.rs#L2611) with the verified operation. Keep existing precedence and Boolean typing.
 - [ ] Recover the historical operand forms below. Verify parsing, formatting round trips, diagnostics and editor support.
 - [ ] Check compound expressions, imported rules, nested probes and type inference for standalone veto rules. Preserve planning errors where the operand itself is invalid.
 
@@ -150,6 +186,7 @@ shipping_price                           €18.50
 └── secondary.price                      €18.50
 ```
 
+- [x] Prove [explanation replay](engine/verification/lean/Proofs/ExecutionVetoStep.lean) for the memo step on a larger heap and memo. It returns the original result id and records one read without interning a cell.
 - [ ] Preserve the provider's original outcome, violation subjects and requirements, specification identity, effective version and source locations.
 - [ ] Retain recovered violations in the existing explanation graph. A recovered value has no active violation sources.
 - [ ] Preserve all ordered sources when recovery is unresolved. Verify nested recovery and replacement veto messages without a separate evaluator.
@@ -186,11 +223,13 @@ rule unavailable: decision is veto
 | True | Final prohibition | `true` |
 | False | `false` | `false` |
 
-- [ ] Keep this regression permanently. Catching any final source would return true before approval was supplied and false afterwards. Repeat with the appropriate absorbing values for `or`, `any` and `all`.
+- [x] Keep the [Core regression](engine/src/core/eval/outcomes.rs) for missing approval and both absorbing Booleans. Catching any final source would return true before approval was supplied and false afterwards.
+- [ ] Exercise the complete expressions through the compiler and evaluator, including `or`, `any` and `all`.
 - [ ] Test the strict multiplication in phase 3. With quantity missing, retain both sources. Supplying quantity establishes true for the probe.
 
 ### Composition and boundaries
 
+- [x] Check [provider selection and explanation replay](engine/src/core/eval/steps.rs) at the step boundary. An unresolved comparison ignores even a cached secondary. A secondary veto replaces the primary cause in the result and leaves the primary cause available in the memo.
 - [ ] Cover probes of successful and unresolved probes, recovery followed by another violation, several providers, repeated reads and shared dependencies.
 - [ ] Exercise local, cross-repository and registry-qualified imports, named global wrappers, pinned, unpinned and data-driven temporal selection, imported lists, recursive rows and provider-specific dynamic units. Verify identical semantics across origins.
 - [ ] Confirm that invalid specifications, missing repositories, incompatible temporal interfaces, type errors, dependency cycles and invalid artifacts still fail before evaluation. Allocation refusal and internal invariant failures remain outside the operation.
@@ -198,7 +237,7 @@ rule unavailable: decision is veto
 ## 10. Phase 8. Compatibility and release verification
 
 - [ ] Compare restored behaviour with 0.11.5 and record every intentional difference.
-- [ ] Verify direct compilation, serialized artifacts, runtime-only replay, native and WebAssembly execution, CLI, HTTP, MCP and SDK behaviour.
+- [ ] Verify direct compilation, serialized artifacts, runtime-only replay, native and WebAssembly execution and SDK behaviour. Defer CLI, HTTP and MCP checks.
 - [ ] Update the language reference, learning material and migration guidance.
 - [ ] Run the complete Lean build, axiom checks, kernel replay and repository precommit gate in the flake shell. Verify resource bounds and scaling.
 
@@ -221,9 +260,9 @@ Follow the [Core roadmap](PLAN.md) for implementation and verification order. Se
 
 | Existing work | Integration |
 |---|---|
-| P1/P2 planner safety | Continue current work uninterrupted |
-| P5 evaluation and sharing | Classify and evaluate vetoes using shared source storage |
-| P3/P4 conditional dependencies | Integrate probes into query, must and their proofs |
+| P1/P2 planner safety | Preserve checked admission, traversal and diagnostic order for the unary operation |
+| P5 evaluation and sharing | Prove the outcome rule first, then evaluate it using shared source storage |
+| P3/P4 conditional dependencies | Integrate inspection into query, must and their proofs before enabling compiler lowering |
 | Core list restoration | Verify recursive rows and multidimensional keys |
 | P6 catalog reuse | Verify composition and temporal integration |
 | P7 final resource bounds | Include the operation in final verification |

@@ -6,7 +6,7 @@ pub fn date(year: i32, month: u32, day: u32) -> String {
 
 pub fn eval(engine: &Engine, name: &str, effective: &str) -> Answer {
     engine
-        .evaluate(name, effective, data! {})
+        .evaluate(name, effective, effective, data! {})
         .expect("evaluate")
 }
 

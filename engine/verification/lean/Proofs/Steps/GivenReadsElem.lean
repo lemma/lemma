@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.GivenReadsLeaf
+public import Proofs.Steps.GivenShapeElem
 public import Proofs.Steps.GivenReadsSeq
 public import Proofs.Steps.GivenReadsDim
 public import Proofs.Steps.GivenAmountBase
@@ -51,9 +52,6 @@ theorem KnownRep.of_holds {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨q, i, kp, hq, hget, hkp, h1, h2, h3, h4⟩ := h k hk
   exact ⟨q, i, kp, hq, hget, hkp, h1, h2, h3, fun _ => h4 hF⟩
 
-theorem ReqStepRoom.sub {rv y : ReqVal} (h : ReqStepRoom rv) (hy : ReqVal.Sub y rv) :
-    ReqStepRoom y := fun z hz => h z (Relation.ReflTransGen.trans hz hy)
-
 theorem amountPaths_length (v : ReqVal) : (amountPaths v).length = amountUnits v := by
   cases v <;> simp [amountPaths, amountUnits]
 
@@ -63,29 +61,17 @@ theorem ReqStepRoom.amountUnits_le {rv : ReqVal} (h : ReqStepRoom rv) :
   cases rv <;> simp_all [amountUnits]
 
 theorem gvr_range_end {r : ir.syntax.RangeOf} {rr : RangeOf} (h : RangeOfRep r rr) :
-    ∃ en, eval.given.range_end_elem r = ok en ∧ ElemRep en rr.elem ∧ ∀ r', rr.elem ≠ .range r' := by
-  cases r with
-  | Number =>
-    cases rr with
-    | number => exact ⟨.Number, rfl, trivial, fun r' => by simp [RangeOf.elem]⟩
-    | measure m => simp [RangeOfRep] at h
-  | Measure m =>
-    cases rr with
-    | number => simp [RangeOfRep] at h
-    | measure m' =>
-      unfold eval.given.range_end_elem
-      dsimp only
-      rw [HeapSpec.copy_meas_ok]
-      simp only [bind_ok]
-      exact ⟨.Measure m, rfl, h, fun r' => by simp [RangeOf.elem]⟩
+    ∃ en, eval.given.range_end_elem r = ok (leafKind en) ∧ ElemRep en rr.elem ∧ ∀ r', rr.elem ≠ .range r' := by
+  obtain ⟨en,call,rep⟩ := gs_range_end r rr h
+  exact ⟨en,call,rep,fun r' => by cases rr <;> simp [RangeOf.elem]⟩
 
 theorem gvr_elem_leaf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {known : eval.given.KnownPaths}
     {s : eval.given.Sup} {e : ir.syntax.Elem} {id : Usize} (h : ∀ r, e ≠ .Range r) :
     eval.given.reads_elem ctx heap memo known s e id =
-      eval.given.reads_leaf ctx heap memo known s e id := by
+      eval.given.reads_leaf ctx heap memo known s (leafKind e) id := by
   cases e with
   | Range r => exact absurd rfl (h r)
-  | _ => rfl
+  | _ => simp [eval.given.reads_elem, leaf_type_spec]
 
 end Lemma.Link

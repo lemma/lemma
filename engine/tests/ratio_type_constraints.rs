@@ -14,9 +14,9 @@ rule out: r
 }
 #[test]
 fn ratio_minimum_custom_unit_loads_with_canonical_bounds() {
-    let plan = document::load_ok(bps_spec()).plan("s", "2026").unwrap();
+    let plan = document::load_ok(bps_spec()).plan("s").unwrap();
     assert_eq!(
-        plan.bounds("r")
+        plan.bounds("2026", "r")
             .unwrap()
             .iter()
             .map(ToString::to_string)
@@ -90,10 +90,11 @@ data r: ratio -> suggest 1.5%
 rule out: r
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
+            .to_string(),
         "ratio -> suggest 1.5 percent"
     );
 }
@@ -107,10 +108,10 @@ data r: ratio -> minimum 10% -> maximum 100%
 rule out: r
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
     assert_eq!(
-        plan.bounds("r")
+        plan.bounds("2026", "r")
             .unwrap()
             .iter()
             .map(ToString::to_string)
@@ -122,7 +123,12 @@ rule out: r
 #[test]
 fn ratio_minimum_custom_unit_override_enforced() {
     let a = document::load_ok(bps_spec())
-        .evaluate("s", "2026", lemma_engine::data! {"r":"400 basis_points"})
+        .evaluate(
+            "s",
+            "2026",
+            "2026",
+            lemma_engine::data! {"r":"400 basis_points"},
+        )
         .unwrap();
     let v = a["out"].violations();
     assert_eq!(v.len(), 1);
@@ -145,10 +151,11 @@ data r: ratio
 rule out: r
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
+            .to_string(),
         "ratio -> unit basis_points: 10000 -> suggest 500 basis_points"
     );
 }
@@ -161,7 +168,7 @@ fn ratio_minimum_custom_unit_override_accepts_at_bound() {
         .load(("ratio_constraints.lemma", bps_spec()))
         .unwrap();
     let answer = engine
-        .evaluate("s", "2026", data! {"r":"500 basis_points"})
+        .evaluate("s", "2026", "2026", data! {"r":"500 basis_points"})
         .expect("500 basis_points meets the minimum");
     let result = &answer["out"];
     assert!(result.violations().is_empty());

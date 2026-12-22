@@ -5,6 +5,9 @@ use crate::eval::cells::{frame_extend, make_frame};
 use crate::eval::copies::one_place;
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
+use crate::eval::storage::Stop;
+use crate::plan::occurrences::Direct;
+use crate::plan::typing::Slot;
 
 /// The outcome of a place, if the memo has one.
 #[inline]
@@ -21,16 +24,29 @@ pub enum Gathered {
 
 /// Read every place of a list, in order.
 pub fn gather(memo: &Memo, places: &[Place]) -> Gathered {
+    match try_gather(memo, places, &mut Direct) {
+        Ok(result) => result,
+        Err(_) => panic!("BUG: direct operand collection cannot be refused"),
+    }
+}
+
+pub(super) fn try_gather<M: Slot<Outcome>>(
+    memo: &Memo,
+    places: &[Place],
+    host: &mut M,
+) -> Result<Gathered, Stop> {
     let mut os = Vec::new();
     let mut i = 0;
-    while i < places.len() {
+    loop {
+        if i >= places.len() {
+            return Ok(Gathered::Got(os));
+        }
         match get(memo, places[i]) {
-            None => return Gathered::Need(places[i]),
-            Some(o) => os.push(o),
+            None => return Ok(Gathered::Need(places[i])),
+            Some(o) => host.store(&mut os, o)?,
         }
         i += 1;
     }
-    Gathered::Got(os)
 }
 
 /// The result of forcing a thunk (Lean `Forces`): the places read and the outcome, or the place
@@ -40,21 +56,26 @@ pub enum Forced {
     Need(Place),
 }
 
+/// What forcing a thunk reads: the value of a ready thunk, or the place of a pending one.
+pub(super) fn thunk_read(heap: &Heap, thunk: usize) -> Result<usize, Place> {
+    match &heap.cells[thunk] {
+        Cell::Ready(v) => Ok(*v),
+        Cell::Pending(expr, frame) => Err(Place {
+            frame: *frame,
+            expr: *expr,
+        }),
+        _ => panic!("BUG: a thunk id is a ready or a pending thunk"),
+    }
+}
+
 /// Force a thunk: a ready value reads nothing, and an expression is read at its place.
 pub fn force(heap: &Heap, memo: &Memo, thunk: usize) -> Forced {
-    match &heap.cells[thunk] {
-        Cell::Ready(v) => Forced::Got(Vec::new(), Outcome::Val(*v)),
-        Cell::Pending(expr, frame) => {
-            let place = Place {
-                frame: *frame,
-                expr: *expr,
-            };
-            match get(memo, place) {
-                None => Forced::Need(place),
-                Some(o) => Forced::Got(one_place(place), o),
-            }
-        }
-        _ => panic!("BUG: a thunk id is a ready or a pending thunk"),
+    match thunk_read(heap, thunk) {
+        Ok(v) => Forced::Got(Vec::new(), Outcome::Val(v)),
+        Err(place) => match get(memo, place) {
+            None => Forced::Need(place),
+            Some(o) => Forced::Got(one_place(place), o),
+        },
     }
 }
 
@@ -110,7 +131,10 @@ pub fn copy_places(places: &[Place]) -> Vec<Place> {
 
 /// The places of expressions in one frame.
 pub fn places_of(frame: usize, exprs: &[usize]) -> Vec<Place> {
-    let mut places = Vec::new();
+    fill_places(frame, exprs, Vec::new())
+}
+
+pub(super) fn fill_places(frame: usize, exprs: &[usize], mut places: Vec<Place>) -> Vec<Place> {
     let mut i = 0;
     while i < exprs.len() {
         places.push(Place {

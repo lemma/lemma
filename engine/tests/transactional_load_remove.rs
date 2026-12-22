@@ -38,7 +38,7 @@ rule y: x
 "#,
         )
         .unwrap();
-    let before = engine.plan("good", "2026").unwrap();
+    let before = engine.plan("good").unwrap();
     let mut draft = engine.clone();
     draft
         .load((
@@ -60,9 +60,14 @@ rule y: x + some_spec.value
             .collect::<Vec<_>>(),
         ["good"]
     );
-    assert!(engine.plan("consumer", "2026").is_err());
-    let saved = before.evaluate(Data::new()).unwrap();
-    let after = engine.evaluate("good", "2026", Data::new()).unwrap();
+    assert!(engine
+        .plan("consumer")
+        .and_then(|plan| plan.show("2026").map(drop))
+        .is_err());
+    let saved = before.evaluate("2026", "2026", Data::new()).unwrap();
+    let after = engine
+        .evaluate("good", "2026", "2026", Data::new())
+        .unwrap();
     assert_eq!(saved["y"].format(), Some("1"));
     assert_eq!(
         serde_json::to_value(saved).unwrap(),
@@ -73,18 +78,24 @@ rule y: x + some_spec.value
 #[test]
 fn remove_rolls_back_when_replan_fails() {
     let mut engine = loaded();
-    let before = engine.plan("consumer", "2026").unwrap();
+    let before = engine.plan("consumer").unwrap();
     engine
         .remove("dep.lemma")
         .expect_err("dependent must stay valid");
     assert_eq!(engine.specs().count(), 2);
     assert_eq!(
-        engine.plan("dep", "2026").unwrap().show().declaration.name,
+        engine
+            .plan("dep")
+            .unwrap()
+            .show("2026")
+            .unwrap()
+            .declaration
+            .name,
         "dep"
     );
-    for plan in [before, engine.plan("consumer", "2026").unwrap()] {
+    for plan in [before, engine.plan("consumer").unwrap()] {
         assert_eq!(
-            plan.evaluate(Data::new()).unwrap()["total"].format(),
+            plan.evaluate("2026", "2026", Data::new()).unwrap()["total"].format(),
             Some("10")
         );
     }
@@ -93,7 +104,7 @@ fn remove_rolls_back_when_replan_fails() {
 #[test]
 fn update_replaces_spec_with_dependents() {
     let mut engine = loaded();
-    let before = engine.plan("consumer", "2026").unwrap();
+    let before = engine.plan("consumer").unwrap();
     engine
         .replace(
             "dep.lemma",
@@ -105,11 +116,14 @@ rule out: value
         )
         .unwrap();
     assert_eq!(
-        engine.evaluate("consumer", "2026", Data::new()).unwrap()["total"].format(),
+        engine
+            .evaluate("consumer", "2026", "2026", Data::new())
+            .unwrap()["total"]
+            .format(),
         Some("20")
     );
     assert_eq!(
-        before.evaluate(Data::new()).unwrap()["total"].format(),
+        before.evaluate("2026", "2026", Data::new()).unwrap()["total"].format(),
         Some("10")
     );
 }
@@ -117,7 +131,9 @@ rule out: value
 #[test]
 fn update_rolls_back_when_new_source_invalid() {
     let mut engine = loaded();
-    let before = engine.evaluate("consumer", "2026", Data::new()).unwrap();
+    let before = engine
+        .evaluate("consumer", "2026", "2026", Data::new())
+        .unwrap();
     engine
         .replace(
             "dep.lemma",
@@ -129,7 +145,9 @@ rule out: value + missing.x
 "#,
         )
         .expect_err("invalid dependency");
-    let after = engine.evaluate("consumer", "2026", Data::new()).unwrap();
+    let after = engine
+        .evaluate("consumer", "2026", "2026", Data::new())
+        .unwrap();
     assert_eq!(engine.specs().count(), 2);
     assert_eq!(after["total"].format(), Some("10"));
     assert_eq!(

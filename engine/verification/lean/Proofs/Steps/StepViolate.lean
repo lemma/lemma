@@ -32,6 +32,42 @@ theorem s1_violate_node (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo :
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
 
+def statedFinish (ctx : eval.context.Ctx) (frame g : Usize)
+    (heap : eval.heap.Heap) (vs : alloc.vec.Vec Usize) :
+    Result (Option eval.outcome.Outcome × eval.heap.Heap) := do
+  let (o, h1) ← eval.outcomes.raise ctx heap frame (eval.heap.Requirement.Stated g vs)
+  ok (some o, h1)
+
+theorem stated_phase {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
+    {place : eval.outcome.Place} {g : Usize} {es : Slice Usize} {reads : alloc.vec.Vec eval.outcome.Place}
+    (hreads : eval.reads.places_of place.frame es = ok reads) :
+    eval.steps.step_violate ctx heap memo place g es =
+      S1Phase memo reads heap (statedFinish ctx place.frame g) := by
+  unfold eval.steps.step_violate S1Phase
+  rw [hreads]
+  simp only [bind_ok, statedFinish]
+  simp
+  congr 1
+  funext g'
+  cases g' with
+  | Got os =>
+    dsimp only
+    congr 1
+    funext s2
+    obtain ⟨s2, h0⟩ := s2
+    cases s2 with
+    | Values vs =>
+      show (do
+          let (o, heap2) ← eval.outcomes.raise ctx h0 place.frame
+            (eval.heap.Requirement.Stated g vs)
+          ok (eval.outcome.Stepped.Done reads o, heap2)) = _
+      congr 1
+      funext x
+      obtain ⟨o1, h1⟩ := x
+      simp
+    | Violation o => rfl
+  | Need p => rfl
+
 /-- The rule of `violate`. -/
 theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
@@ -54,38 +90,10 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     have hps := s1_places_rep hfr (l := v.val) (es := xs) (by
       simpa [ids, s1_forall₂_map_left] using he)
     rw [Lemma.Proofs.deref_val] at hrl
-    let finish : eval.heap.Heap → alloc.vec.Vec Usize →
-        Result (Option eval.outcome.Outcome × eval.heap.Heap) :=
-      fun h vs => do
-        let (o, h1) ← eval.outcomes.raise ctx h place.frame (eval.heap.Requirement.Stated g vs)
-        ok (some o, h1)
     refine s1_stepAt_phase henv reads (ps' := xs.map fun e => (⟨Φ, e⟩ : Place)) (by rw [hrl]; exact hps)
-      (fun vs => some (c.raise Φ (.stated gl vs))) finish ?_ ?_ ?_ ?_
+      (fun vs => some (c.raise Φ (.stated gl vs))) (statedFinish ctx place.frame g) ?_ ?_ ?_ ?_
     · rw [s1_violate_node ctx heap memo place g v t hn]
-      unfold eval.steps.step_violate S1Phase
-      rw [hreads]
-      simp only [bind_ok, finish]
-      simp
-      congr 1
-      funext g'
-      cases g' with
-      | Got os =>
-        dsimp only
-        congr 1
-        funext s2
-        obtain ⟨s2, h0⟩ := s2
-        cases s2 with
-        | Values vs =>
-          show (do
-              let (o, heap2) ← eval.outcomes.raise ctx h0 place.frame
-                (eval.heap.Requirement.Stated g vs)
-              ok (eval.outcome.Stepped.Done reads o, heap2)) = _
-          congr 1
-          funext x
-          obtain ⟨o1, h1⟩ := x
-          simp
-        | Violation o => rfl
-      | Need p => rfl
+      exact stated_phase hreads
     · intro vs xs' hvs hxl
       have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
           (eval.heap.Requirement.Stated g vs) (.stated gl xs') := ⟨hg, hvs⟩
@@ -98,7 +106,7 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         (s1_raise hp hT rfl hwf hwe hroom (Lemma.Link.StepEnv.cellsSmall henv) hfr hreq hrs)
       refine ⟨?_, ?_⟩
       · intro o2 heap2 h2
-        simp only [finish] at h2
+        simp only [statedFinish] at h2
         rw [hr] at h2
         simp only [bind_ok] at h2
         have h2' := s1_ok_inj h2
@@ -110,7 +118,7 @@ theorem s1_stepAt_violate {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       · intro o' ho'
         cases Option.some.inj ho'
         refine ⟨o, heap', ?_, hpost.2.2.2.2⟩
-        simp [finish, hr]
+        simp [statedFinish, hr]
     · intro M os o hgets ho
       exact Step.violate hgets ho
     · intro M rs' o' hs

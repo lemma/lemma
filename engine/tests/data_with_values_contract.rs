@@ -16,12 +16,13 @@ rule r: x
     data.insert("x", 1);
     data.insert("does_not_exist", 42);
 
-    let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate("s", "2026", data) else {
+    let Err(lemma_engine::Error::InvalidPath(path)) = engine.evaluate("s", "2026", "2026", data)
+    else {
         panic!("expected invalid path")
     };
     assert_eq!(path, "does_not_exist");
     let response = engine
-        .evaluate("s", "2026", lemma_engine::data! {"x":1})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"x":1})
         .unwrap();
     assert_eq!(response["r"], 1);
 }
@@ -39,13 +40,13 @@ rule r: i.x
 "#,
     );
     assert!(matches!(
-        engine.evaluate("outer", "2026", lemma_engine::data! {"i":42}),
+        engine.evaluate("outer", "2026", "2026", lemma_engine::data! {"i":42}),
         Err(lemma_engine::Error::Input(
             lemma_engine::runtime::RequestError::Intake
         ))
     ));
     let a = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -68,7 +69,7 @@ rule r: person
     data.insert("person", 30);
 
     let resp = engine
-        .evaluate("s", "2026", data)
+        .evaluate("s", "2026", "2026", data)
         .expect("typedef data x: y is an evaluate key");
     assert_eq!(resp["r"], 30);
 }
@@ -83,7 +84,7 @@ data person: age
 rule r: person
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"person":30})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"person":30})
     .unwrap();
     assert_eq!(a["r"], 30);
 }
@@ -110,7 +111,7 @@ rule r: i.slot
     data.insert("i.slot", 10);
 
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses wire is a request error");
     assert!(
@@ -142,7 +143,7 @@ rule r: i.slot
     let engine = document::load_ok(code);
 
     let resp = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("wire evaluates");
     assert_eq!(resp["r"], 10);
 }
@@ -159,7 +160,9 @@ rule r: x
     let mut data = lemma_engine::Data::new();
     data.insert("x", 42);
 
-    let resp = engine.evaluate("s", "2026", data).expect("evaluates");
+    let resp = engine
+        .evaluate("s", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(resp["r"], 42);
 }
 
@@ -175,7 +178,9 @@ rule r: x
     let mut data = lemma_engine::Data::new();
     data.insert("x", 99);
 
-    let resp = engine.evaluate("s", "2026", data).expect("evaluates");
+    let resp = engine
+        .evaluate("s", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(resp["r"], 99);
 }
 
@@ -189,7 +194,7 @@ rule r: age
 "#,
     );
     let a = engine
-        .evaluate("s", "2026", lemma_engine::data! {"age":"thirty"})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"age":"thirty"})
         .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -207,7 +212,7 @@ data n: number -> minimum 10
 rule r: n
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"n":5})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"n":5})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -225,7 +230,7 @@ data n: number -> maximum 5
 rule r: n
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"n":10})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"n":10})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -243,7 +248,12 @@ data msg: text -> length 3
 rule r: msg
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"msg":"way too long"})
+    .evaluate(
+        "s",
+        "2026",
+        "2026",
+        lemma_engine::data! {"msg":"way too long"},
+    )
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -261,7 +271,7 @@ data color: text -> options "red", "green", "blue"
 rule r: color
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"color":"purple"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"color":"purple"})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -280,7 +290,7 @@ rule r: x
     let engine = document::load_ok(code);
 
     let resp = engine
-        .evaluate("s", "2026", lemma_engine::data! {})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(resp["r"], 10);
 }
@@ -299,14 +309,14 @@ rule r: i.v
     let engine = document::load_ok(code);
 
     let without = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(without["r"], 42);
 
     let mut data = lemma_engine::Data::new();
     data.insert("i.v", 500);
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses literal is a request error");
     assert!(
@@ -336,7 +346,7 @@ rule r: i.n
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 4);
     let err = engine
-        .evaluate("outer", "2026", inputs)
+        .evaluate("outer", "2026", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
     assert!(
@@ -366,7 +376,7 @@ rule r: i.n
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 10);
     let err = engine
-        .evaluate("outer", "2026", inputs)
+        .evaluate("outer", "2026", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
     assert!(
@@ -393,7 +403,12 @@ rule r: i.n
 "#,
     );
     assert!(matches!(
-        engine.evaluate("outer", "2026", lemma_engine::data! {"i.v":3,"i.n":10}),
+        engine.evaluate(
+            "outer",
+            "2026",
+            "2026",
+            lemma_engine::data! {"i.v":3,"i.n":10}
+        ),
         Err(lemma_engine::Error::Input(
             lemma_engine::runtime::RequestError::Intake
         ))
@@ -414,7 +429,7 @@ uses i: inner
 rule r: i.n
 "#,
     )
-    .evaluate("outer", "2026", lemma_engine::data! {"i.v":10})
+    .evaluate("outer", "2026", "2026", lemma_engine::data! {"i.v":10})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -445,7 +460,7 @@ rule r: i.slot
     let mut inputs = lemma_engine::Data::new();
     inputs.insert(key, 10);
     let err = engine
-        .evaluate("outer", "2026", inputs)
+        .evaluate("outer", "2026", "2026", inputs)
         .err()
         .expect("sealed uses binding is a request error");
     assert!(
@@ -480,6 +495,7 @@ rule all_totals: lines -> sum total
     assert!(matches!(
         engine.evaluate(
             "order",
+            "2026",
             "2026",
             lemma_engine::data! {"lines":[{"price":4,"r.amount":9}]}
         ),

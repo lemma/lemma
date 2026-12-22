@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 fn cheapest(engine: &Engine, data: Data) -> String {
     let answer = engine
-        .evaluate(LogisticsFixture::SPEC_NAME, "2026", data)
+        .evaluate(LogisticsFixture::SPEC_NAME, "2026", "2026", data)
         .expect("evaluate rate shop");
     let result = &answer[LogisticsFixture::TERMINAL_RULE];
     assert!(

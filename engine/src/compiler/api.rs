@@ -7,7 +7,7 @@ mod rules;
 mod schema;
 mod validation;
 pub(crate) use data::path_string;
-mod decimal;
+pub mod decimal;
 mod dependencies;
 pub use answer::{
     Answer, Choice, Explanation, ExplanationGraph, ListPipeline, ListStage, Needed, Outcome,
@@ -49,31 +49,60 @@ impl<'a> From<(&'a str, &'a str)> for Document<'a> {
     }
 }
 
-/// The instant used to select declarations. A calculation that reads `now` receives it as data.
+/// A selection or calculation instant, supplied as a Lemma date or a timestamp.
+#[derive(Clone, Copy)]
 pub enum Effective<'a> {
     Literal(&'a str),
-    Instant(chrono::DateTime<chrono::Utc>),
+    Instant(chrono::DateTime<chrono::FixedOffset>),
 }
 
 impl Effective<'_> {
-    fn resolve(self) -> Result<(u64, Span), Error> {
-        let at = Span {
-            file: "selection".into(),
-            start: 0,
-            end: match &self {
-                Effective::Literal(text) => text.len(),
-                Effective::Instant(_) => 0,
-            },
-        };
-        let instant = match self {
-            Effective::Literal(text) => {
+    fn resolve(self) -> Result<(u64, lower::display::Format), Error> {
+        use super::literals::{DateGranularity, TimezoneValue};
+        let (instant, precision, zone) = match self {
+            Self::Literal(text) => {
+                let at = Span {
+                    file: "date".into(),
+                    start: 0,
+                    end: text.len(),
+                };
                 let date =
                     parsing::parser::selection_date(text).map_err(|e| Error::Parse(Box::new(e)))?;
-                resolve::instant(&date, &at)?
+                (
+                    resolve::instant(&date, &at)?,
+                    date.granularity,
+                    date.timezone,
+                )
             }
-            Effective::Instant(date) => resolve::instant_at(date.naive_utc(), 0, &at)?,
+            Self::Instant(date) => {
+                let offset = TimezoneValue::from_offset_seconds(date.offset().local_minus_utc())
+                    .ok_or_else(|| Error::InvalidValue {
+                        path: "date".into(),
+                        message: "expected a whole-minute UTC offset".into(),
+                    })?;
+                (
+                    resolve::instant_at(date.naive_utc(), 0).map_err(|message| {
+                        Error::InvalidValue {
+                            path: "date".into(),
+                            message: message.into(),
+                        }
+                    })?,
+                    DateGranularity::DateTime,
+                    Some(offset),
+                )
+            }
         };
-        Ok((instant, at))
+        Ok((instant, lower::display::Format::Date(precision, zone)))
+    }
+}
+
+impl TryFrom<Effective<'_>> for chrono::DateTime<chrono::Utc> {
+    type Error = Error;
+    fn try_from(date: Effective<'_>) -> Result<Self, Error> {
+        let instant = date.resolve()?.0;
+        Ok(crate::runtime::date_at(instant as i64)
+            .expect("BUG: checked instant must be in range")
+            .to_utc())
     }
 }
 
@@ -91,7 +120,7 @@ impl<'a> From<&'a String> for Effective<'a> {
 
 impl<T: chrono::TimeZone> From<chrono::DateTime<T>> for Effective<'_> {
     fn from(value: chrono::DateTime<T>) -> Self {
-        Self::Instant(value.to_utc())
+        Self::Instant(value.fixed_offset())
     }
 }
 
@@ -143,9 +172,9 @@ type Catalog = BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>;
 ///
 /// let mut engine = Engine::new();
 /// engine.load("spec tax\ndata income: number\nrule net: income * 80%")?;
-/// let plan = engine.plan("tax", "2026-01-01")?;
-/// assert_eq!(plan.evaluate(data! { "income": 100 })?["net"], 80);
-/// let incomplete = plan.evaluate(data! {})?;
+/// let plan = engine.plan("tax")?;
+/// assert_eq!(plan.evaluate("2026", "2026", data! { "income": 100 })?["net"], 80);
+/// let incomplete = plan.evaluate("2026", "2026", data! {})?;
 /// assert!(incomplete["net"].needed().contains("income"));
 /// # Ok::<(), Box<dyn std::error::Error>>(())
 /// ```
@@ -365,26 +394,24 @@ impl Engine {
         }))
     }
 
-    /// Select a root at an explicit Lemma date. Unpinned uses inherit that date.
-    pub fn plan<'a, 'b>(
-        &self,
-        spec: impl Into<SpecName<'a>>,
-        effective: impl Into<Effective<'b>>,
-    ) -> Result<Plan, Error> {
+    /// Prepare all versions of a root and its reachable dependencies once.
+    pub fn plan<'a>(&self, spec: impl Into<SpecName<'a>>) -> Result<Plan, Error> {
         let SpecName { repository, name } = spec.into();
         let repository = repository.map(str::to_ascii_lowercase);
         let repository = repository.as_deref();
-        let (instant, at) = effective.into().resolve()?;
+        let catalog = self.resolution_catalog();
+        let at = Span {
+            file: "selection".into(),
+            start: 0,
+            end: name.len(),
+        };
+        let start = resolve::first_start(&catalog, repository, &name.to_ascii_lowercase(), None)?;
         let root = Selection {
             repository,
             name,
-            instant,
+            instant: start.unwrap_or(0),
         };
-        self.plan_selected(root, &at)
-    }
-
-    fn plan_selected(&self, root: Selection<'_>, at: &Span) -> Result<Plan, Error> {
-        self.plan_in(&self.resolution_catalog(), root, at, true)
+        self.plan_in(&catalog, root, &at, true)
     }
 
     fn resolution_catalog(&self) -> resolve::Catalog<'_> {
@@ -431,14 +458,6 @@ impl Engine {
                 resolve::RootSelection::Declaration,
             )?
         };
-        let selected = &scopes[resolve::public_root(&scopes)];
-        let declaration = if selected.repo.as_deref() == Some(resolve::STANDARD_REPO) {
-            resolve::standard().clone()
-        } else {
-            self.specs[&(selected.repo.clone(), selected.spec.name.clone())][&selected.effective]
-                .clone()
-        };
-        let public = resolve::public_root(&scopes);
         let labels_for = |selected: &resolve::Scope| {
             let mut labels: indexmap::IndexMap<_, _> = selected
                 .labels
@@ -458,22 +477,20 @@ impl Engine {
             });
             Arc::new(labels)
         };
-        let labels = labels_for(selected);
-        let mut alternatives = BTreeMap::new();
-        if public != 0 {
-            for &(_, d) in &scopes[0].alternatives[&0] {
-                if d != public {
-                    alternatives.insert(d, labels_for(&scopes[d]));
-                }
-            }
-        }
+        let labels = scopes
+            .iter()
+            .enumerate()
+            .filter(|(d, scope)| *d == scope.request_root)
+            .map(|(d, scope)| (d, labels_for(scope)))
+            .collect();
+        let location = scopes[resolve::public_root(&scopes)].at.clone();
         let mut graph = lower::lower(&scopes)?;
         let bounds = std::mem::take(&mut graph.bounds);
         let mut formats = lower::display::Formats::default();
         let admitted = lower::emit(
             graph,
             scopes,
-            declaration.location.clone(),
+            location,
             &ResourceLimits::representation(),
             Some(&mut formats),
         )?;
@@ -483,34 +500,38 @@ impl Engine {
             formats: Arc::new(formats),
             bounds,
             labels,
-            public,
-            alternatives,
-            declaration,
             execution: Arc::new(execution),
         })
     }
 
     /// Plan and evaluate one request. For repeated evaluations, reuse [`Engine::plan`].
-    pub fn evaluate<'a, 'b>(
+    pub fn evaluate<'a, 'b, 'c>(
         &self,
         spec: impl Into<SpecName<'a>>,
-        effective: impl Into<Effective<'b>>,
+        effective_at: impl Into<Effective<'b>>,
+        evaluation_at: impl Into<Effective<'c>>,
         data: Data,
     ) -> Result<Answer, Error> {
-        self.plan(spec, effective)?.evaluate(data)
+        self.plan(spec)?.evaluate(effective_at, evaluation_at, data)
     }
 }
 
 /// An input limit after resolving inheritance. The literal keeps its declared unit.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Bound {
+    /// Equality fails, including for endpoint bounds inherited from the element type.
+    pub exclusive: bool,
     pub command: parsing::TypeConstraintCommand,
     pub value: parsing::ParsedValue,
 }
 
 impl std::fmt::Display for Bound {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.command, self.value)
+        match (self.command, self.exclusive) {
+            (parsing::TypeConstraintCommand::Lower, true) => write!(f, "lower: > {}", self.value),
+            (parsing::TypeConstraintCommand::Upper, true) => write!(f, "upper: < {}", self.value),
+            _ => write!(f, "{}: {}", self.command, self.value),
+        }
     }
 }
 
@@ -546,38 +567,53 @@ impl AnswerFormats {
 }
 
 type Labels = Arc<indexmap::IndexMap<String, usize>>;
-/// One prepared family. Metadata describes the default instant.
+/// One prepared family, shared across independent evaluations.
 pub struct Plan {
-    public: usize,
-    alternatives: BTreeMap<usize, Labels>,
     catalog: Engine,
     formats: Arc<lower::display::Formats>,
-    bounds: BTreeMap<usize, Option<Vec<Bound>>>,
-    labels: Labels,
-    declaration: Arc<Spec>,
+    bounds: BTreeMap<(usize, usize), Option<Vec<Bound>>>,
+    labels: BTreeMap<usize, Labels>,
     execution: Arc<ExecutionPlan>,
 }
 
 impl Plan {
-    /// Inspect the prepared base program for this selection, independent of request data.
-    pub fn analysis(&self) -> super::Analysis<'_> {
-        super::Analysis::new(&self.execution, &self.labels)
+    fn selection<'a>(&self, effective_at: impl Into<Effective<'a>>) -> Result<(u64, usize), Error> {
+        let instant = effective_at.into().resolve()?.0;
+        let public = self
+            .execution
+            .definition_at(instant)
+            .ok_or(Error::Input(crate::runtime::RequestError::Selection))?;
+        Ok((instant, public))
     }
 
-    /// The selection instant in UTC, independent of the declaration start.
-    pub fn effective(&self) -> chrono::DateTime<chrono::FixedOffset> {
-        crate::runtime::date_at(self.execution.sources().selection as i64)
-            .expect("BUG: planned selection outside date range")
+    /// Inspect the common program with root member names for the requested date.
+    pub fn analysis<'a>(
+        &self,
+        effective_at: impl Into<Effective<'a>>,
+    ) -> Result<super::Analysis<'_>, Error> {
+        let (_, public) = self.selection(effective_at)?;
+        Ok(super::Analysis::new(
+            &self.execution,
+            public,
+            &self.labels[&public],
+        ))
     }
 
-    pub fn show(&self) -> &Spec {
-        &self.declaration
+    /// The declaration in force at the requested instant.
+    pub fn show<'a>(&self, effective_at: impl Into<Effective<'a>>) -> Result<&Spec, Error> {
+        let (_, public) = self.selection(effective_at)?;
+        Ok(self.spec_at_site(public))
     }
 
     /// Exclusive upper boundary of this declaration in its repository.
-    pub fn effective_to(&self) -> Option<&parsing::DateTimeValue> {
+    pub fn effective_to<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+    ) -> Option<&parsing::DateTimeValue> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
         use std::ops::Bound::{Excluded, Unbounded};
-        let identity = &self.execution.sources().definitions[self.public].identity;
+        let identity = &self.execution.sources().definitions[public].identity;
         self.catalog
             .specs
             .get(&(identity.repository.clone(), identity.name.clone()))?
@@ -589,8 +625,12 @@ impl Plan {
     }
 
     /// The selected declaration at a concrete instance path, including a list row.
-    pub fn instance_spec(&self, path: &str) -> Option<&Spec> {
-        self.spec_for_identity(self.identity_at(path)?)
+    pub fn instance_spec<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        path: &str,
+    ) -> Option<&Spec> {
+        self.spec_for_identity(self.identity_at(effective_at, path)?)
     }
 
     /// The selected declaration and public path of an evaluated instance,
@@ -598,6 +638,12 @@ impl Plan {
     pub fn evaluated_instance(&self, outcome: &Outcome) -> Option<(&Spec, String)> {
         let (identity, path) = outcome.instance_details()?;
         Some((self.spec_for_identity(identity)?, path))
+    }
+
+    fn spec_at_site(&self, site: usize) -> &Spec {
+        let id = &self.execution.sources().definitions[site].identity;
+        self.spec_for_identity(id)
+            .expect("BUG: planned site belongs to the catalog")
     }
 
     fn spec_for_identity(&self, identity: &crate::runtime::Identity) -> Option<&Spec> {
@@ -612,22 +658,37 @@ impl Plan {
     }
 
     /// The resolved scalar or range type of a root member.
-    pub fn primitive(&self, member: &str) -> Option<parsing::PrimitiveKind> {
+    pub fn primitive<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        member: &str,
+    ) -> Option<parsing::PrimitiveKind> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
+        self.primitive_at(public, member)
+    }
+    fn primitive_at(&self, public: usize, member: &str) -> Option<parsing::PrimitiveKind> {
         self.formats
             .primitives
-            .get(&self.public)?
+            .get(&public)?
             .get(&member.to_ascii_lowercase())
             .copied()
     }
 
     /// The unambiguous measure name of a root member with a resolved amount unit.
-    pub fn measure_name(&self, member: &str) -> Option<&str> {
-        let label = *self.labels.get(&member.to_ascii_lowercase())?;
+    pub fn measure_name<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        member: &str,
+    ) -> Option<&str> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
+        let label = *self.labels[&public].get(&member.to_ascii_lowercase())?;
         let lower::display::Format::Amount {
             measure,
             declaration,
             ..
-        } = self.formats.styles.get(&(self.public, label))?.as_ref()
+        } = self.formats.styles.get(&(public, label))?.as_ref()
         else {
             return None;
         };
@@ -644,12 +705,18 @@ impl Plan {
     }
 
     /// Authored input guidance, or the description of its resolved primitive.
-    pub fn help(&self, input: &str) -> Option<&str> {
+    pub fn help<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        input: &str,
+    ) -> Option<&str> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
         use parsing::{
             CommandArg, DataValue, ParsedValue, PrimitiveKind::*, TypeConstraintCommand,
         };
-        let label = *self.labels.get(&input.to_ascii_lowercase())?;
-        let data = self.declaration.declaration.data.get(label)?;
+        let label = *self.labels[&public].get(&input.to_ascii_lowercase())?;
+        let data = self.spec_at_site(public).declaration.data.get(label)?;
         if let DataValue::Definition {
             constraints: Some(commands),
             ..
@@ -664,7 +731,7 @@ impl Plan {
                 }
             }
         }
-        Some(match self.primitive(input)? {
+        Some(match self.primitive_at(public, input)? {
             Boolean => "Whether this holds (true or false).",
             Number => "A dimensionless number.",
             NumberRange => "The lower and upper bound of the number range.",
@@ -682,36 +749,31 @@ impl Plan {
 
     /// Static limits of a root input, including inherited endpoint bounds.
     /// Returns None for unknown members, rules or version-dependent limits.
-    pub fn bounds(&self, input: &str) -> Option<&[Bound]> {
-        let label = *self.labels.get(&input.to_ascii_lowercase())?;
-        self.declaration.declaration.data.get(label)?;
-        match self.bounds.get(&label) {
+    pub fn bounds<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        input: &str,
+    ) -> Option<&[Bound]> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
+        let label = *self.labels[&public].get(&input.to_ascii_lowercase())?;
+        self.spec_at_site(public).declaration.data.get(label)?;
+        match self.bounds.get(&(public, label)) {
             Some(rows) => rows.as_deref(),
             None => Some(&[]),
         }
     }
 
-    /// A rejected input is an error. Missing data can produce a valid violation.
-    pub fn evaluate(&self, data: Data) -> Result<Answer, Error> {
-        self.evaluate_instant(self.execution.sources().selection, data)
-    }
-
-    /// Reuse the prepared program at another instant within its selection window.
-    /// This does not change the default instant used for plan metadata.
-    pub fn evaluate_at<'a>(
+    /// Select versions at `effective_at` and read `now` from `evaluation_at`.
+    pub fn evaluate<'a, 'b>(
         &self,
-        effective: impl Into<Effective<'a>>,
+        effective_at: impl Into<Effective<'a>>,
+        evaluation_at: impl Into<Effective<'b>>,
         data: Data,
     ) -> Result<Answer, Error> {
-        let (instant, _) = effective.into().resolve()?;
-        self.evaluate_instant(instant, data)
-    }
-
-    fn evaluate_instant(&self, instant: u64, data: Data) -> Result<Answer, Error> {
-        let Some(public) = self.execution.definition_at(instant) else {
-            return Err(Error::Input(crate::runtime::RequestError::Selection));
-        };
-        let (input, supplied) = data.into_input(self, instant)?;
+        let (instant, public) = self.selection(effective_at)?;
+        let clock = evaluation_at.into().resolve()?;
+        let (input, supplied) = data.into_input(self, instant, public, clock)?;
         let answer = self
             .execution
             .evaluate_shared_at(instant, input)
@@ -724,10 +786,7 @@ impl Plan {
                 supplied,
             }),
             answer,
-            self.alternatives
-                .get(&public)
-                .unwrap_or(&self.labels)
-                .clone(),
+            self.labels[&public].clone(),
         ))
     }
 }

@@ -26,6 +26,7 @@ rule total_pay: (hourly_rate * hours_worked) as eur
         .evaluate(
             "as_prec",
             "2026",
+            "2026",
             data! {"hourly_rate":lemma_engine::InputValue::Amount(50.into(),"eur_per_hour".into())},
         )
         .unwrap();
@@ -55,7 +56,7 @@ data burn_rate: 10000 eur_per_month
 rule runway: balance / burn_rate as month
 "#;
     engine.load(("as_div_prec.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("burn", "2026") else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("burn") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "burn_rate as month");
@@ -77,7 +78,7 @@ data burn_rate: 10000 eur_per_month
 rule runway: (balance / burn_rate) as month
 "#;
     engine.load(("as_div_ok.lemma", code)).unwrap();
-    let resp = engine.evaluate("burn", "2026", data! {}).unwrap();
+    let resp = engine.evaluate("burn", "2026", "2026", data! {}).unwrap();
     let display = resp["runway"].format().unwrap();
     assert_eq!(
         display, "12 month",
@@ -107,6 +108,7 @@ rule exact_ten: discount is 10%
         .evaluate(
             "ratio_cmp",
             "2026",
+            "2026",
             data! {"discount":lemma_engine::InputValue::Percent(25.into())},
         )
         .unwrap();
@@ -125,6 +127,7 @@ rule exact_ten: discount is 10%
     let resp = engine
         .evaluate(
             "ratio_cmp",
+            "2026",
             "2026",
             data! {"discount":lemma_engine::InputValue::Percent(10.into())},
         )
@@ -153,7 +156,7 @@ rule combined: validated > 10 and flag
 "#;
     engine.load(("veto_bool.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("veto_bool", "2026", data! {"value":-5,"flag":true})
+        .evaluate("veto_bool", "2026", "2026", data! {"value":-5,"flag":true})
         .unwrap();
     assert!(resp["validated"].value().is_none(), "negative value vetoes");
     assert!(
@@ -184,7 +187,7 @@ rule step3: step2 + 1
 rule check_step3: step3 is veto
 "#;
     engine.load(("deep_veto.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("deep_veto", "2026") else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("deep_veto") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "step3");
@@ -217,6 +220,7 @@ rule exactly_three: weight is 3 kilogram
         .evaluate(
             "quantity_cmp",
             "2026",
+            "2026",
             data! {"weight":lemma_engine::InputValue::Amount(3.into(),"kilogram".into())},
         )
         .unwrap();
@@ -227,6 +231,7 @@ rule exactly_three: weight is 3 kilogram
     let resp = engine
         .evaluate(
             "quantity_cmp",
+            "2026",
             "2026",
             data! {"weight":lemma_engine::InputValue::Amount(10.into(),"kilogram".into())},
         )
@@ -259,6 +264,7 @@ rule ten_items: price * 10
     let resp = engine
         .evaluate(
             "money_test",
+            "2026",
             "2026",
             data! {"price":lemma_engine::InputValue::Amount("19.99".parse().unwrap(),"eur".into())},
         )
@@ -293,8 +299,7 @@ rule result: 0
   unless validated is veto then 0
 "#;
     engine.load(("unless_veto.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_cond", "2026")
-    else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_cond") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "validated");
@@ -320,8 +325,7 @@ rule result: 0
   unless validated > 50 then 100
 "#;
     engine.load(("unless_veto_prop.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_prop", "2026")
-    else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("unless_veto_prop") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "validated");
@@ -352,7 +356,7 @@ rule mult_first: a * b + c
 "#;
     engine.load(("precedence.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("precedence", "2026", data! {"a":2,"b":3,"c":4})
+        .evaluate("precedence", "2026", "2026", data! {"a":2,"b":3,"c":4})
         .unwrap();
     let result = resp["add_then_mult"].format().unwrap();
     assert_eq!(
@@ -387,7 +391,7 @@ rule is_hello: label is "hello"
 "#;
     engine.load(("empty.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("empty_text", "2026", data! {"label":""})
+        .evaluate("empty_text", "2026", "2026", data! {"label":""})
         .unwrap();
     assert_eq!(resp["is_empty"].format().unwrap(), "true");
     assert_eq!(resp["is_hello"].format().unwrap(), "false");
@@ -411,7 +415,7 @@ rule multiplied: tiny * large
 rule added: tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny
 "#;
     engine.load(("precision.lemma", code)).unwrap();
-    let resp = engine.evaluate("precision","2026",data!{"tiny":rust_decimal::Decimal::from_str_exact("0.0000001").unwrap(),"large":10000000}).unwrap();
+    let resp = engine.evaluate("precision","2026","2026", data!{"tiny":rust_decimal::Decimal::from_str_exact("0.0000001").unwrap(),"large":10000000}).unwrap();
     assert_eq!(
         resp["multiplied"].format().unwrap(),
         "1",
@@ -422,6 +426,7 @@ rule added: tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny + tiny
     let resp = engine
         .evaluate(
             "precision",
+            "2026",
             "2026",
             data! {"tiny":rust_decimal::Decimal::from_str_exact("0.1").unwrap(),"large":3},
         )
@@ -494,6 +499,7 @@ rule category: "normal"
         .evaluate(
             "cross_unit",
             "2026",
+            "2026",
             data! {"weight":lemma_engine::InputValue::Amount(3.into(),"kilogram".into())},
         )
         .unwrap();
@@ -503,6 +509,7 @@ rule category: "normal"
     let resp = engine
         .evaluate(
             "cross_unit",
+            "2026",
             "2026",
             data! {"weight":lemma_engine::InputValue::Amount(50.into(),"gram".into())},
         )
@@ -514,6 +521,7 @@ rule category: "normal"
     let resp = engine
         .evaluate(
             "cross_unit",
+            "2026",
             "2026",
             data! {"weight":lemma_engine::InputValue::Amount(10.into(),"kilogram".into())},
         )

@@ -7,15 +7,9 @@ pub fn plan_all<'a>(
     engine.load(source)?;
     for spec in engine.specs() {
         let name = spec.declaration.name.as_str();
-        let start = spec
-            .declaration
-            .effective_from
-            .as_ref()
-            .map(ToString::to_string);
-        let date = start.as_deref().unwrap_or("0001-01-01");
         match &spec.repository {
-            Some(repo) => engine.plan((repo.as_str(), name), date)?,
-            None => engine.plan(name, date)?,
+            Some(repo) => engine.plan((repo.as_str(), name))?,
+            None => engine.plan(name)?,
         };
     }
     Ok(())
@@ -68,7 +62,12 @@ pub fn assert_contains(haystack: &str, needle: &str) {
 
 pub fn evaluate(code: &str, spec: &str) -> lemma_engine::Answer {
     load_ok(code)
-        .evaluate(spec, "2026-03-07T12:00:00Z", lemma_engine::data! {})
+        .evaluate(
+            spec,
+            "2026-03-07T12:00:00Z",
+            "2026-03-07T12:00:00Z",
+            lemma_engine::data! {},
+        )
         .expect("evaluate")
 }
 
@@ -93,13 +92,10 @@ pub fn boolean_at(engine: &Engine, spec: &str, rule: &str, date: &str) -> bool {
 }
 
 pub fn boolean_with_clock(engine: &Engine, spec: &str, rule: &str, now: &str) -> bool {
-    boolean_with_data(
-        engine,
-        spec,
-        rule,
-        "2026-03-07",
-        lemma_engine::data! {"now":lemma_engine::InputValue::Date(now.into())},
-    )
+    let answer = engine
+        .evaluate(spec, "2026-03-07", now, lemma_engine::data! {})
+        .expect("evaluate");
+    boolean_result(&answer, rule)
 }
 
 pub fn boolean_with_data(
@@ -109,7 +105,11 @@ pub fn boolean_with_data(
     date: &str,
     data: lemma_engine::Data,
 ) -> bool {
-    let answer = engine.evaluate(spec, date, data).expect("evaluate");
+    let answer = engine.evaluate(spec, date, date, data).expect("evaluate");
+    boolean_result(&answer, rule)
+}
+
+fn boolean_result(answer: &lemma_engine::Answer, rule: &str) -> bool {
     let Some(Value::Boolean(value)) = answer[rule].value() else {
         panic!("expected boolean for {rule}, got {:?}", answer[rule])
     };
@@ -169,7 +169,7 @@ pub fn formatted(code: impl AsRef<str>, spec: &str, rule: &str) -> String {
 
 pub fn formatted_at(code: impl AsRef<str>, spec: &str, rule: &str, effective: &str) -> String {
     let answer = load_ok(code)
-        .evaluate(spec, effective, lemma_engine::data! {})
+        .evaluate(spec, effective, effective, lemma_engine::data! {})
         .expect("evaluate");
     let result = &answer[rule];
     result
@@ -180,11 +180,7 @@ pub fn formatted_at(code: impl AsRef<str>, spec: &str, rule: &str, effective: &s
 
 pub fn with_clock(code: &str, instant: &str) -> lemma_engine::Answer {
     load_ok(code)
-        .evaluate(
-            "test",
-            instant,
-            lemma_engine::data! {"now":lemma_engine::InputValue::Date(instant.into())},
-        )
+        .evaluate("test", instant, instant, lemma_engine::data! {})
         .expect("evaluate with supplied clock")
 }
 
@@ -249,9 +245,9 @@ pub fn assert_close_decimal(actual: &lemma_engine::Outcome, expected: Decimal, t
     // Compare the exact fraction with each decimal bound by cross multiplication.
     let scaled = |bound: Decimal| {
         (
-            multiply(parts.numerator(), &from_u128(10u128.pow(bound.scale()))),
+            multiply(&parts.numerator(), &from_u128(10u128.pow(bound.scale()))),
             multiply(
-                parts.denominator(),
+                &parts.denominator(),
                 &from_u128(bound.mantissa().unsigned_abs()),
             ),
         )

@@ -128,39 +128,46 @@ def JRel (nodes : List ir.program.Node) (cells : eval.heap.Heap) :
   | .Err p, .err π => PlaceRep nodes cells p π
   | _, _ => False
 
-theorem s1_junction_loop_reads {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem s1_junction_read_prefix {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
     {es : List Entry} (hm : Lists.MemoReads nodes heap memo es)
-    (places : Slice eval.outcome.Place) {ps' : List Place}
-    (hps : List.Forall₂ (PlaceRep nodes heap) places.val ps') (b : Bool) :
-    eval.steps.junction_reads heap memo places b ⦃ r =>
+    (frame : Usize) (v : Slice Usize) {ps' : List Place}
+    (hps : List.Forall₂ (PlaceRep nodes heap)
+      (v.val.map fun e => ({frame, expr := e} : eval.outcome.Place)) ps') (b : Bool) :
+    eval.steps.try_junction_reads
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Outcome)
+      heap memo frame v b () ⦃ out => ∃ r, out = (.Ok r,()) ∧
       JRel nodes heap r (JFl (Memo.ofEntries es) b ps' [] [] false 0) ⦄ := by
-  unfold eval.steps.junction_reads eval.steps.junction_reads_loop
-  have hlen' : ps'.length = places.val.length := hps.length_eq.symm
+  unfold eval.steps.try_junction_reads eval.steps.try_junction_reads_loop
+  have hlen' : ps'.length = v.val.length := by simpa using hps.length_eq.symm
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec eval.outcome.Outcome ×
-        Bool × Usize) => places.val.length - q.2.2.2.val + (if q.2.2.1 then 0 else 1))
-    (inv := fun q => q.2.2.2.val ≤ places.val.length ∧ q.1.val.length ≤ q.2.2.2.val ∧
-      q.2.1.val.length ≤ q.2.2.2.val ∧
-      ∃ rs os', List.Forall₂ (PlaceRep nodes heap) q.1.val rs ∧
-        List.Forall₂ (OutcomeRep nodes heap) q.2.1.val os' ∧
-        JFl (Memo.ofEntries es) b ps' rs os' q.2.2.1 q.2.2.2.val =
+    (measure := fun (q : plan.occurrences.Direct × alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec eval.outcome.Outcome ×
+        Bool × Usize) => v.val.length - q.2.2.2.2.val + (if q.2.2.2.1 then 0 else 1))
+    (inv := fun q => q.2.2.2.2.val ≤ v.val.length ∧ q.2.1.val.length ≤ q.2.2.2.2.val ∧
+      q.2.2.1.val.length ≤ q.2.2.2.2.val ∧
+      ∃ rs os', List.Forall₂ (PlaceRep nodes heap) q.2.1.val rs ∧
+        List.Forall₂ (OutcomeRep nodes heap) q.2.2.1.val os' ∧
+        JFl (Memo.ofEntries es) b ps' rs os' q.2.2.2.1 q.2.2.2.2.val =
           JFl (Memo.ofEntries es) b ps' [] [] false 0)
-  · rintro ⟨reads, os, decided, i⟩ ⟨hi, hl1, hl2, rs, os', hr1, hr2, hJ⟩
+  · rintro ⟨token, reads, os, decided, i⟩ ⟨hi, hl1, hl2, rs, os', hr1, hr2, hJ⟩
+    cases token
     simp only at hi hl1 hl2 hJ ⊢
-    unfold eval.steps.junction_reads_loop.body
+    unfold eval.steps.try_junction_reads_loop.body
     cases decided
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      by_cases hlt : i < Slice.len places
-      · have hlt' : i.val < places.val.length := by have := Slice.len_val places; scalar_tac
+      by_cases hlt : ¬ i ≥ Slice.len v
+      · have hlt' : i.val < v.val.length := by have := Slice.len_val v; scalar_tac
         simp only [hlt, ↓reduceIte]
         step as ⟨p, hp⟩
-        obtain ⟨πi, hπi, hrep⟩ := s1_forall₂_getElem hps hlt'
-        have hrep' : PlaceRep nodes heap p πi := by rw [hp]; exact hrep
+        obtain ⟨πi, hπi, hrep⟩ := s1_forall₂_getElem hps (i := i.val) (by simpa using hlt')
+        have hrep' : PlaceRep nodes heap ⟨frame,p⟩ πi := by
+          rw [hp]; simpa only [List.getElem_map] using hrep
         step with s1_get_spec hwf hwe hm hrep' as ⟨o, ho⟩
         cases o with
         | none =>
           simp only [spec_ok]
+          refine ⟨_,rfl,?_⟩
           have hM : Memo.ofEntries es πi = none := by
             cases hh : Memo.ofEntries es πi <;> simp_all [OptOutcomeRep]
           have hd : ps'.drop i.val = πi :: ps'.drop (i.val + 1) := by
@@ -174,10 +181,13 @@ theorem s1_junction_loop_reads {nodes : List ir.program.Node} {heap : eval.heap.
           obtain ⟨o', hM, hor⟩ : ∃ o', Memo.ofEntries es πi = some o' ∧
               OutcomeRep nodes heap o1 o' := by
             cases hh : Memo.ofEntries es πi <;> simp_all [OptOutcomeRep]
-          have hplen : places.val.length ≤ Usize.max := places.property
+          have hplen : v.val.length ≤ Usize.max := v.property
           have hlenv : reads.val.length < Usize.max := by omega
           have hlenv2 : os.val.length < Usize.max := by omega
+          simp only [
+            plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store]
           step as ⟨reads1, hreads1⟩
+          simp only [bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
           rw [s1_is_bool heap hor b]
           simp only [bind_ok]
           step as ⟨os1, hos1⟩
@@ -198,17 +208,33 @@ theorem s1_junction_loop_reads {nodes : List ir.program.Node} {heap : eval.heap.
               cases e1 <;> simp
             · simp only [JFl, ↓reduceIte, Bool.false_eq_true, hd, JS, hM, hb]
           · cases hb : o'.IsBool b <;> simp [hi2] <;> omega
-      · have hi_eq : i.val = places.val.length := by
-          have := Slice.len_val places; scalar_tac
+      · have hi_eq : i.val = v.val.length := by
+          have := Slice.len_val v; scalar_tac
+        rw [not_not] at hlt
         simp only [hlt, ↓reduceIte, spec_ok]
+        refine ⟨_,rfl,?_⟩
         rw [← hJ]
         simp only [JFl, Bool.false_eq_true, ↓reduceIte, hi_eq, ← hlen', List.drop_length, JS]
         simpa [JRel] using ⟨hr1, hr2⟩
     · simp only [↓reduceIte, spec_ok]
+      refine ⟨_,rfl,?_⟩
       rw [← hJ]
       simp only [JFl, ↓reduceIte]
       exact ⟨hr1, hr2⟩
   · refine ⟨by simp, by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], [], [], .nil, .nil, rfl⟩
+
+theorem s1_junction_loop_reads {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) (hwe : WfExprs nodes) {memo : eval.outcome.Memo}
+    {es : List Entry} (hm : Lists.MemoReads nodes heap memo es)
+    (frame : Usize) (v : Slice Usize) {ps' : List Place}
+    (hps : List.Forall₂ (PlaceRep nodes heap)
+      (v.val.map fun e => ({frame, expr := e} : eval.outcome.Place)) ps') (b : Bool) :
+    eval.steps.junction_reads heap memo frame v b ⦃ r =>
+      JRel nodes heap r (JFl (Memo.ofEntries es) b ps' [] [] false 0) ⦄ := by
+  obtain ⟨_,run,result,rfl,post⟩ := spec_imp_exists
+    (s1_junction_read_prefix hwf hwe hm frame v hps b)
+  simp only [eval.steps.junction_reads,run,bind_ok,uncurry,spec_ok]
+  exact post
 
 theorem s1_gj_fun {M : Memo} {b : Bool} {ps rs rs' : List Place} {os os' : List Outcome}
     (h : GetJunction M b ps rs os) (h' : GetJunction M b ps rs' os') : rs = rs' ∧ os = os' := by
@@ -382,17 +408,13 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
     S1Body ctx heap c memo es place π := by
   obtain ⟨hwf, hwe, hm⟩ := s1_step_env_parts henv.core
   have penv := Lemma.Link.Lists.pureEnv_self' henv
-  obtain ⟨places, hplaces, hpl⟩ := s1_spec_exists (Lemma.Link.Lists.places_of_spec place.frame (alloc.vec.Vec.deref v))
-  rw [Lemma.Proofs.deref_val] at hpl
-  have hps : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) places.val
-      (xs.map fun e => (⟨Φ, e⟩ : Place)) := by rw [hpl]; exact s1_places_rep hfr hexp
   set ps' := xs.map fun e => (⟨Φ, e⟩ : Place) with hps'
   obtain ⟨r, hr, hrel⟩ := s1_spec_exists (s1_junction_loop_reads hwf hwe hm
-    (alloc.vec.Vec.deref places) (by simpa [Lemma.Proofs.deref_val] using hps) b)
+    place.frame v.deref (ps' := ps') (by rw [Lemma.Proofs.deref_val]; exact s1_places_rep hfr hexp) b)
   have scan := junction_scan hwf hwe hm place.frame b v.deref (ps := ps')
     (by rw [Lemma.Proofs.deref_val]; exact s1_places_rep hfr hexp) 0#usize (by simp)
   change JunctionScan _ _ _ _ _ _ _ (JS (Memo.ofEntries es) b ps').2.2 at scan
-  have hexec : ∀ r0, eval.steps.junction_reads heap memo (alloc.vec.Vec.deref places) b = ok r0 →
+  have hexec : ∀ r0, eval.steps.junction_reads heap memo place.frame v.deref b = ok r0 →
       eval.steps.step_junction heap memo place b v.deref = (do
         match r0 with
         | .Ok p =>
@@ -402,8 +424,6 @@ theorem s1_junction_rule {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
         | .Err p => ok (.Need p 0#usize, heap)) := by
     intro r0 h0
     unfold eval.steps.step_junction
-    rw [hplaces]
-    simp only [bind_ok]
     rw [h0]
     simp only [bind_ok]
     cases r0 with

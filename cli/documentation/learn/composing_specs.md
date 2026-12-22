@@ -302,7 +302,7 @@ When an import can select more than one row of the same dependency (an unpinned 
 - A name is used when the consumer writes it after the alias: in a rule (`f.total`), as a type (`data price: f.money`), or in `-> with` on the `uses` row. It must exist in every row, with a type of the same kind in each.
 - A unit is used when the consumer names it: in a literal (`12 usd`), in `as` or `in`, or through evaluation data given in that unit. It must exist in every row.
 
-Names and units the consumer does not use, `help` text, and constraints such as `minimum`, `maximum`, options and `decimals` may change freely between rows, and new names in a later row are fine. Constraints are checked against the row in force when data is bound.
+Names and units the consumer does not use, `help` text, and constraints such as `minimum`, `maximum`, options and `precision` may change freely between rows, and new names in a later row are fine. Constraints are checked against the row in force when data is bound.
 
 Measures from different rows meet at their shared units. A later row that adds a unit, as `finance 2025-07-01` above adds `usd` to `money`, is compatible with an unpinned `uses f: finance` and `data money: f.money`: through the import, `money` offers `eur`, the unit both rows declare, and the consumer can name `usd` only once every row in its range declares it. A shared unit must have the same value in every row, and a unit with a fixed value in one row cannot be sized by data or a rule in another. Rows that meet must share a unit with a fixed value: units sized by data or a rule alone do not tie the rows' measures to one base.
 

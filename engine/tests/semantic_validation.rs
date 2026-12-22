@@ -16,7 +16,7 @@ rule usage: nonexistent + 1
 
     let result = engine
         .load(lemma_code)
-        .and_then(|()| engine.plan("test_validation", "2026").map(drop));
+        .and_then(|()| engine.plan("test_validation").map(drop));
     assert!(
         result.is_err(),
         "Reference to non-existent name should fail"
@@ -47,7 +47,7 @@ rule usage: ambiguous + 1
 
     let result = engine
         .load(lemma_code)
-        .and_then(|()| engine.plan("test_validation", "2026").map(drop));
+        .and_then(|()| engine.plan("test_validation").map(drop));
     assert!(
         result.is_err(),
         "Reference that is both data and rule should fail"

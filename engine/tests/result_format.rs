@@ -20,7 +20,7 @@ rule valid: true
 rule label: "amount due"
 "#,
     )?;
-    let a = engine.evaluate("report", "2026", data! {})?;
+    let a = engine.evaluate("report", "2026", "2026", data! {})?;
     let fraction = &a["fraction"];
     let display = fraction.format().unwrap();
     assert_eq!(display, "0.6666666666666666666666666667");
@@ -64,7 +64,7 @@ rule elapsed: 2 hour
 rule start: 2026-03-01T00:15:00+02:00
 rule duration: 2 year",
     )?;
-    let a = engine.evaluate("freight", "2026", data! {})?;
+    let a = engine.evaluate("freight", "2026", "2026", data! {})?;
     assert!(a["start"].amount().is_none());
     for (name, expected) in [
         ("weight", "1.25 kilogram"),
@@ -95,12 +95,16 @@ uses first_bank: exchange
 uses second_bank: exchange
 rule first_fee: first_bank.pounds",
     )?;
-    let plan = engine.plan("order", "2026")?;
-    let a = plan.evaluate(data! {
-    "first_bank.rate":2,"second_bank.rate":3,
-    "first_bank.fee":InputValue::Amount(6.into(),"eur".into()),
-    "second_bank.fee":InputValue::Amount(6.into(),"eur".into())
-    })?;
+    let plan = engine.plan("order")?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {
+        "first_bank.rate":2,"second_bank.rate":3,
+        "first_bank.fee":InputValue::Amount(6.into(),"eur".into()),
+        "second_bank.fee":InputValue::Amount(6.into(),"eur".into())
+        },
+    )?;
     assert_eq!(a.get("first_bank.pounds").unwrap().format(), Some("3 gbp"));
     assert_eq!(a.get("second_bank.pounds").unwrap().format(), Some("2 gbp"));
     for (path, expected) in [
@@ -116,7 +120,11 @@ rule first_fee: first_bank.pounds",
     }
     assert_eq!(a["first_fee"].format(), Some("3 gbp"));
     assert!(a["first_fee"].needed().is_empty());
-    let b = plan.evaluate(data! {"first_bank.fee":InputValue::Amount(6.into(),"eur".into())})?;
+    let b = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"first_bank.fee":InputValue::Amount(6.into(),"eur".into())},
+    )?;
     assert!(b["first_fee"].amount().is_none());
     assert_eq!(b["first_fee"].format(), None);
     assert!(b["first_fee"].value().is_some());
@@ -144,9 +152,13 @@ data filed: date
 uses shop: pricing -> effective filed
 rule price: shop.billed as gbp",
     )?;
-    let plan = engine.plan("invoice", "2026")?;
+    let plan = engine.plan("invoice")?;
     for (date, expected) in [("2024", "6 gbp"), ("2026", "4 gbp")] {
-        let a = plan.evaluate(data! {"filed":InputValue::Date(date.into())})?;
+        let a = plan.evaluate(
+            "2026",
+            "2026",
+            data! {"filed":InputValue::Date(date.into())},
+        )?;
         assert_eq!(a["price"].format(), Some(expected));
     }
     Ok(())

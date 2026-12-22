@@ -93,7 +93,7 @@ def ewTail (ctx : eval.context.Ctx) (heap2 : eval.heap.Heap) (place : eval.outco
   | eval.steps_lists.Kind.Filter => do
     let s2 := alloc.vec.Vec.deref ts
     let s3 := alloc.vec.Vec.deref vs
-    let kept ← eval.lists.keep heap2 s2 s3
+    let kept ← eval.lists.keep heap2 s2 s3 (alloc.vec.Vec.new Usize)
     let (i, heap3) ← eval.cells.value_list heap2 kept
     ok (eval.outcome.Stepped.Done reads1 (eval.outcome.Outcome.Val i), heap3)
   | eval.steps_lists.Kind.Sort desc => do

@@ -276,11 +276,6 @@ theorem zeros_into_spec (count : Usize) :
   · simp
 
 @[step]
-theorem zeros_spec (count : Usize) :
-    math.naturals.zeros count ⦃ r => r.val = List.replicate count.val 0#u32 ⦄ := by
-  exact zeros_into_spec count
-
-@[step]
 theorem first_into_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.length) :
     math.naturals.first_into (alloc.vec.Vec.new U32) l count ⦃ r => r.val = l.val.take count.val ⦄ := by
   unfold math.naturals.first_into math.naturals.first_into_loop
@@ -303,11 +298,6 @@ theorem first_into_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val
       congr 1
       scalar_tac
   · simp
-
-@[step]
-theorem first_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.length) :
-    math.naturals.first l count ⦃ r => r.val = l.val.take count.val ⦄ := by
-  exact first_into_spec l count h
 
 @[step]
 theorem ends_in_zero_spec (l : Slice U32) (count : Usize) (h : count.val ≤ l.val.length) :
@@ -356,20 +346,62 @@ theorem significant_spec (l : Slice U32) :
 
 open Lemma.Link Lemma.Ir.Execution
 
-abbrev NaturalRun := ∀ {M : Type}, plan.premises.TableBuffer M U32 → M →
-    CopyTrace.Call math.naturals.Natural M
+abbrev ArithmeticRun (α : Type) := ∀ {M : Type}, plan.premises.TableBuffer M U32 → M →
+    CopyTrace.Call α M
 
 /-- All hosts see the same requests, prefixed by their caller's history.
 A host that grants them receives the very same natural as the direct calculation. -/
-def LimbCall (run : NaturalRun) (out : math.naturals.Natural) (events : List Event) : Prop :=
+def LimbResult {α : Type} (run : ArithmeticRun α) (out : α) (events : List Event) : Prop :=
   ∀ {M : Type} {trace : CopyTrace M} {slot : plan.premises.TableBuffer M U32}
     {state : M} {prior : List Event}, trace.Fresh slot 4 → trace.live state prior →
     trace.Returns (prior ++ events) (run slot state) out
 
-theorem LimbCall.direct {run : NaturalRun} {out events} (h : LimbCall run out events) :
+theorem LimbResult.direct {α : Type} {run : ArithmeticRun α} {out events} (h : LimbResult run out events) :
     run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) () =
       ok (.Ok out, ()) :=
   CopyTrace.direct_ok (h (prior := []) (CopyTrace.direct_fresh U32 4) trivial)
+
+section
+
+variable {T : Type} {run : ArithmeticRun T} {value : T} {events : List Event}
+
+theorem LimbResult.map {V : Type} {v : V} {whole : ArithmeticRun V}
+    (first : LimbResult run value events)
+    (granted : ∀ {M : Type} (slot : plan.premises.TableBuffer M U32) (s t : M),
+      run slot s = ok (.Ok value,t) → whole slot s = ok (.Ok v,t))
+    (refused : ∀ {M : Type} (slot : plan.premises.TableBuffer M U32) (s t : M) reason,
+      run slot s = ok (.Err reason,t) → whole slot s = ok (.Err reason,t)) :
+    LimbResult whole v events := by
+  intro M trace slot state prior fresh live
+  exact (first fresh live).map (granted slot state) (refused slot state)
+
+theorem LimbResult.next {V : Type} {continuation : ArithmeticRun V}
+    {v : V} {tail : List Event} {whole : ArithmeticRun V}
+    (first : LimbResult run value events)
+    (second : LimbResult continuation v tail)
+    (granted : ∀ {M : Type} (slot : plan.premises.TableBuffer M U32) (s t : M),
+      run slot s = ok (.Ok value,t) → whole slot s = continuation slot t)
+    (refused : ∀ {M : Type} (slot : plan.premises.TableBuffer M U32) (s t : M) reason,
+      run slot s = ok (.Err reason,t) → whole slot s = ok (.Err reason,t)) :
+    LimbResult whole v (events ++ tail) := by
+  intro M trace slot state prior fresh live
+  rw [← List.append_assoc]
+  apply (first fresh live).thenCall
+  · intro t call here
+    simp only [granted slot state t call]
+    exact second fresh here
+  · exact refused slot state
+
+end
+
+abbrev NaturalRun := ArithmeticRun math.naturals.Natural
+
+def LimbCall (run : NaturalRun) (out : math.naturals.Natural) (events : List Event) : Prop :=
+  LimbResult run out events
+
+theorem LimbCall.direct {run : NaturalRun} {out events} (h : LimbCall run out events) :
+    run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) () =
+      ok (.Ok out, ()) := LimbResult.direct h
 
 theorem normal_checked (l : alloc.vec.Vec U32) :
     ∃ r, Natural.Wf r ∧ Natural.value r = nat l.val ∧
@@ -402,16 +434,6 @@ theorem normal_checked (l : alloc.vec.Vec U32) :
       simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
-@[step]
-theorem normal_spec (l : alloc.vec.Vec U32) :
-    math.naturals.normal l ⦃ r => Natural.Wf r ∧ Natural.value r = nat l.val ⦄ := by
-  obtain ⟨r, wf, value, checked⟩ := normal_checked l
-  unfold math.naturals.normal
-  have call := checked.direct
-  rw [call]
-  simp only [bind_ok,uncurry,math.naturals.direct,spec_ok]
-  exact ⟨wf,value⟩
-
 /-- Cloning limbs gives the same limbs. -/
 @[step]
 theorem limbs_clone (l : alloc.vec.Vec U32) :
@@ -431,13 +453,36 @@ theorem zero_spec : math.naturals.zero ⦃ r => Natural.Wf r ∧ Natural.value r
   unfold math.naturals.zero
   simp [Natural.Wf, Natural.value, NoZero]
 
+theorem small_checked (x : U32) :
+    ∃ r, Natural.Wf r ∧ Natural.value r = x.val ∧
+      LimbCall (fun slot s => math.naturals.try_small slot s x) r (digitEvents x.val) := by
+  by_cases zero : x = 0#u32
+  · subst x
+    obtain ⟨r,call,wf,value⟩ := spec_imp_exists zero_spec
+    refine ⟨r,wf,value,?_⟩
+    intro M trace slot state prior fresh here
+    simp [math.naturals.try_small,call,digitEvents,freshEvents]
+    exact CopyTrace.done _ here
+  · have ne : x.val ≠ 0 := by scalar_tac
+    obtain ⟨l,push,hl⟩ := spec_imp_exists (with_spec (alloc.vec.Vec.new U32) x (by simp; scalar_tac))
+    refine ⟨⟨l⟩,by simp [Natural.Wf,NoZero,hl,ne],by simp [Natural.value,hl],?_⟩
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_small,zero,digitEvents,ne,↓reduceIte]
+    apply (fresh here 1#usize).map
+    · intro next success
+      simp only [success,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,push]
+    · intro next reason denied
+      rw [denied]
+      simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
 @[step]
 theorem small_spec (x : U32) :
     math.naturals.small x ⦃ r => Natural.Wf r ∧ Natural.value r = x.val ⦄ := by
-  unfold math.naturals.small
-  step as ⟨l, hl⟩
-  step as ⟨r, hr, hv⟩
-  exact ⟨hr, by simp [hv, hl]⟩
+  obtain ⟨r,wf,value,checked⟩ := small_checked x
+  have call := checked.direct
+  simp only [math.naturals.small,call,bind_ok,uncurry,math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
 
 @[step]
 theorem one_natural_spec : math.naturals.one ⦃ r => Natural.Wf r ∧ Natural.value r = 1 ⦄ := by
@@ -749,25 +794,70 @@ theorem subtract_scaled_spec (work : alloc.vec.Vec U32) (other : Slice U32) (fac
       exact ⟨hl, hd, hv⟩
   · simp
 
+theorem scale_into_spec (a : Slice U32) (factor more : U32) (h : a.val.length < Usize.max) :
+    math.naturals.scale_into (alloc.vec.Vec.new U32) a factor more ⦃ r =>
+      nat r.val = factor.val * nat a.val + more.val ∧ r.val.length = a.val.length + 1 ⦄ := by
+  obtain ⟨z,zeros,hz⟩ := spec_imp_exists (zeros_into_spec a.len)
+  have hzl : z.val.length = a.val.length := by simp [hz]
+  obtain ⟨⟨w,c⟩,sum,hl,_,hv⟩ := spec_imp_exists
+    (add_scaled_spec z a factor 0#usize a.len more (by simp [hz]))
+  obtain ⟨l,push,hl'⟩ := spec_imp_exists (with_spec w c (by simpa [hl,hzl] using h))
+  have val : nat l.val = factor.val * nat a.val + more.val := by
+    rw [hl',nat_concat,hl,hzl]
+    simpa [hz,nat_replicate] using hv
+  simp only [math.naturals.scale_into,zeros,bind_ok,sum,uncurry,push,spec_ok]
+  exact ⟨val,by simp [hl',hl,hzl]⟩
+
+theorem scale_checked (a : Slice U32) (factor more : U32) (h : a.val.length < Usize.max) :
+    ∃ r, Natural.Wf r ∧ Natural.value r = factor.val * nat a.val + more.val ∧
+      r.limbs.val.length ≤ a.val.length + 1 ∧
+      LimbCall (fun slot state => math.naturals.try_scale slot state a factor more) r
+        (scaleLimbEvents a.val.length r.limbs.val.length) := by
+  obtain ⟨capacity,inc,size⟩ := limb_capacity a.len 1#usize (by simp; omega)
+  simp at size
+  obtain ⟨l,scaled,val,len⟩ := spec_imp_exists (scale_into_spec a factor more h)
+  unfold scaleLimbEvents
+  rw [← val, ← size]
+  apply limb_work _ capacity l (by simp [len,size])
+  · intro M slot s next call
+    simp only [math.naturals.try_scale,inc,lift,call,bind_ok,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,scaled]
+  · intro M slot s next reason denied
+    simp only [math.naturals.try_scale,inc,lift,denied,bind_ok,uncurry]
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
 @[step]
 theorem scale_spec (a : Slice U32) (factor more : U32) (h : a.val.length < Usize.max) :
     math.naturals.scale a factor more ⦃ r => Natural.Wf r ∧
       Natural.value r = factor.val * nat a.val + more.val ⦄ := by
-  unfold math.naturals.scale
-  step as ⟨z, hz⟩
-  step as ⟨w, c, hl, _, hv⟩
-  have hzl : z.val.length = a.val.length := by simp [hz]
-  step as ⟨l, hl'⟩
-  step as ⟨r, hr, hrv⟩
-  refine ⟨hr, ?_⟩
-  rw [hrv, hl', nat_concat, hl, hzl]
-  simpa [hz, nat_replicate] using hv
+  obtain ⟨r,wf,value,_,checked⟩ := scale_checked a factor more h
+  have call := checked.direct
+  simp only [math.naturals.scale,call,bind_ok,uncurry,math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
 
 theorem copy_limbs (v : alloc.vec.Vec U32) :
     math.naturals.first_into (alloc.vec.Vec.new U32) v.deref v.len = ok v := by
   obtain ⟨copy,call,eq⟩ := spec_imp_exists (first_into_spec v.deref v.len (by simp [deref_val]))
   have h : copy = v := alloc.vec.Vec.ext _ _ (by simpa [deref_val] using eq)
   exact h ▸ call
+
+theorem copy_checked (a : math.naturals.Natural) :
+    LimbCall (fun slot state => math.naturals.try_copy slot state a.limbs.deref) a
+      (freshEvents a.limbs.val.length 4) := by
+  have copy := copy_limbs a.limbs
+  have length : a.limbs.deref.len = a.limbs.len := UScalar.eq_of_val_eq (by simp [deref_val])
+  rw [← length] at copy
+  intro M trace slot state prior fresh here
+  have ask := fresh here a.limbs.deref.len
+  rw [show a.limbs.deref.len.val = a.limbs.val.length by simp [deref_val]] at ask
+  apply ask.map
+  · intro next success
+    simp only [math.naturals.try_copy,success,bind_ok,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,copy]
+  · intro next reason denied
+    simp [math.naturals.try_copy,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 theorem add_shorter_checked {a b : math.naturals.Natural} (h : b.limbs.val.length ≤ a.limbs.val.length)
     (hm : a.limbs.val.length < Usize.max) :
@@ -938,22 +1028,23 @@ theorem multiply_natural_spec (a b : math.naturals.Natural)
 
 /-! ### Division -/
 
-theorem divide_small_spec (a : Slice U32) (d : U32) (hd : 0 < d.val) :
-    math.naturals.divide_small a d ⦃ q r => Natural.Wf q ∧
-      Natural.value q * d.val + r.val = nat a.val ∧ r.val < d.val ⦄ := by
-  unfold math.naturals.divide_small
-  step as ⟨z, hz⟩
+theorem divide_small_checked (a : Slice U32) (d : U32) (hd : 0 < d.val) :
+    ∃ q, ∃ r : U32, Natural.Wf q ∧ Natural.value q * d.val + r.val = nat a.val ∧ r.val < d.val ∧
+      q.limbs.val.length ≤ a.val.length ∧
+      LimbResult (fun slot s => math.naturals.try_divide_small slot s a d) (q,r)
+        (shortDivisionEvents a.val.length q.limbs.val.length) := by
+  obtain ⟨z,copy,hz⟩ := spec_imp_exists (first_into_spec a a.len (by simp))
   have hz : z.val = a.val := by simpa using hz
-  have hloop : math.naturals.divide_small_loop d z 0#u32 a.len ⦃ w r =>
-      nat w.val * d.val + r.val = nat a.val ∧ r.val < d.val ⦄ := by
-    unfold math.naturals.divide_small_loop
+  have hloop : math.naturals.try_divide_small_loop d z 0#u32 a.len ⦃ w r =>
+      nat w.val * d.val + r.val = nat a.val ∧ r.val < d.val ∧ w.val.length = a.val.length ⦄ := by
+    unfold math.naturals.try_divide_small_loop
     apply loop.spec_decr_nat
       (measure := fun (p : alloc.vec.Vec U32 × U32 × Usize) => p.2.2.val)
       (inv := fun p => p.2.2.val ≤ a.val.length ∧ p.1.val.length = a.val.length ∧
         p.1.val.take p.2.2.val = a.val.take p.2.2.val ∧ p.2.1.val < d.val ∧
         nat (p.1.val.drop p.2.2.val) * d.val + p.2.1.val = nat (a.val.drop p.2.2.val))
     · rintro ⟨w, r, i⟩ ⟨hi, hl, ht, hr, hv⟩
-      unfold math.naturals.divide_small_loop.body
+      unfold math.naturals.try_divide_small_loop.body
       simp only at hi hl ht hr hv ⊢
       split_ifs with hc
       · have hci : 0 < i.val := by scalar_tac
@@ -980,11 +1071,30 @@ theorem divide_small_spec (a : Slice U32) (d : U32) (hd : 0 < d.val) :
       · have hci : i.val = 0 := by scalar_tac
         rw [spec_ok]
         rw [hci] at hv
-        exact ⟨by simpa using hv, hr⟩
+        exact ⟨by simpa using hv, hr, hl⟩
     · simp [hz, hd]
-  step with hloop as ⟨w, r, hw, hr⟩
-  step as ⟨n, hn, hnv⟩
-  exact ⟨hn, by rw [hnv]; exact hw, hr⟩
+  obtain ⟨⟨w,r⟩,loop,hw,hr,len⟩ := spec_imp_exists hloop
+  obtain ⟨q,wf,value,normal⟩ := normal_checked w
+  rw [len] at normal
+  refine ⟨q,r,wf,by rw [value]; exact hw,hr,?_,?_⟩
+  · rw [Natural.length_iff wf,value,← len]
+    exact nat_lt _
+  intro M trace slot state prior fresh here
+  unfold shortDivisionEvents limbEvents
+  rw [← List.append_assoc]
+  apply (fresh here a.len).thenCall
+  · intro next success active
+    simp only [math.naturals.try_divide_small,success,bind_ok,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,copy,loop]
+    apply (normal fresh active).map
+    · intro final done
+      simp only [done,bind_ok,uncurry]
+    · intro final reason denied
+      simp [denied,uncurry,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · intro next reason denied
+    simp [math.naturals.try_divide_small,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 theorem estimate_spec (work : Slice U32) (top : U32) (position : Usize) (ht : 0 < top.val)
     (h0 : 0 < position.val) (h : position.val < work.val.length) :
@@ -1199,17 +1309,16 @@ theorem NoZero.top {l : List U32} (h : NoZero l) (hn : 0 < l.length) :
   rw [limbAt_of_lt (by omega)]
   omega
 
-theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) {m : ℕ}
+theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) (o : Usize) {m : ℕ}
+    (ho : o.val = m)
     (hn : 0 < divisor.val.length) (hl : work.val.length = m + divisor.val.length)
     (hw : nat work.val < base ^ m * nat divisor.val)
     (ht : 0 < limbAt divisor.val (divisor.val.length - 1)) :
-    math.naturals.divide_digits work divisor ⦃ q r =>
-      nat q.val * nat divisor.val + nat r.val = nat work.val ∧ nat r.val < nat divisor.val ⦄ := by
+    math.naturals.divide_digits work divisor (alloc.vec.Vec.new U32) o ⦃ q r =>
+      nat q.val * nat divisor.val + nat r.val = nat work.val ∧ nat r.val < nat divisor.val ∧
+      q.val.length = m ∧ r.val.length = work.val.length ⦄ := by
   unfold math.naturals.divide_digits
-  simp only
-  step as ⟨o, ho⟩
   step as ⟨z, hz⟩
-  have ho : o.val = m := by simp at ho; omega
   rw [ho] at hz
   unfold math.naturals.divide_digits_loop
   apply loop.spec_decr_nat
@@ -1243,7 +1352,7 @@ theorem divide_digits_spec (work : alloc.vec.Vec U32) (divisor : Slice U32) {m :
     · have h0 : o.val = 0 := by scalar_tac
       simp only [spec_ok]
       rw [h0] at hwv
-      exact ⟨he, by simpa using hwv⟩
+      exact ⟨he, by simpa using hwv, hql, hwl⟩
   · simp only [hz, ho, List.length_replicate, List.take_replicate, nat_replicate]
     simpa using hw
 
@@ -1273,72 +1382,209 @@ theorem normalizer_spec (divisor : Slice U32) (hn : 0 < divisor.val.length)
   rw [hr, base_eq, hdv, Nat.mod_eq_of_lt h2]
   omega
 
-theorem divide_long_spec {a b : math.naturals.Natural} (hb : Natural.Wf b)
+theorem fresh_length (n : Nat) : (freshEvents n 4).length ≤ 1 := by
+  unfold freshEvents
+  split <;> simp
+
+theorem limb_length (n m : Nat) : (limbEvents n m).length ≤ 2 := by
+  unfold limbEvents
+  rw [List.length_append]
+  have := fresh_length n
+  have := fresh_length m
+  split
+  · rw [List.length_nil]; omega
+  · omega
+
+/-- Both output numbers are canonical, with the same quotient and
+remainder for any host that grants the requests. -/
+def DivisionCall (a b : math.naturals.Natural) (run : ArithmeticRun math.naturals.Division) : Prop :=
+  ∃ (d : math.naturals.Division) (events : List Event), Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
+    Natural.value d.quotient = Natural.value a / Natural.value b ∧
+    Natural.value d.remainder = Natural.value a % Natural.value b ∧
+    DivisionWrites a.limbs.val.length events ∧
+    LimbResult run d events
+
+theorem divide_long_checked {a b : math.naturals.Natural} (hb : Natural.Wf b)
     (h0 : 0 < Natural.value b) (h : Natural.value b ≤ Natural.value a)
     (hm : a.limbs.val.length + 1 < Usize.max) :
-    math.naturals.divide_long a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
-      Natural.value d.quotient = Natural.value a / Natural.value b ∧
-      Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
-  unfold math.naturals.divide_long
+    DivisionCall a b (fun slot s => math.naturals.try_divide_long slot s a b) := by
   have hbl : b.limbs.val.length ≤ a.limbs.val.length := hb.length_le (lt_of_le_of_lt h (nat_lt _))
   have hbn : 0 < b.limbs.val.length := Natural.length_pos h0
-  have hns := normalizer_spec (alloc.vec.Vec.deref b.limbs) (by rw [deref_val]; exact hbn)
-    (by rw [deref_val]; exact hb.top hbn)
-  step with hns as ⟨f, hf⟩
-  step as ⟨u, hu, huv⟩
-  · rw [deref_val]; omega
-  step as ⟨v, hv, hvv⟩
-  · rw [deref_val]; omega
-  rw [deref_val] at huv hvv
-  have huv' : Natural.value u = f.val * nat a.limbs.val := by simpa using huv
-  have hvv' : Natural.value v = f.val * nat b.limbs.val := by simpa using hvv
-  have huv : Natural.value u = f.val * Natural.value a := huv'
-  have hvv : Natural.value v = f.val * Natural.value b := hvv'
-  have hfb := limb_lt f
-  have hul : u.limbs.val.length ≤ a.limbs.val.length + 1 := by
-    rw [Natural.length_iff hu, huv, Nat.pow_succ, Nat.mul_comm]
-    exact Nat.mul_lt_mul'' (nat_lt a.limbs.val) hfb
+  obtain ⟨f,norm,hf⟩ := spec_imp_exists (normalizer_spec b.limbs.deref
+    (by rw [deref_val]; exact hbn) (by rw [deref_val]; exact hb.top hbn))
+  obtain ⟨capacity,inc,size⟩ := limb_capacity a.limbs.len 2#usize (by simp; omega)
+  simp at size
+  obtain ⟨u,scaled,huv,hul⟩ := spec_imp_exists (scale_into_spec a.limbs.deref f 0#u32
+    (by rw [deref_val]; omega))
+  simp [deref_val] at huv hul
+  obtain ⟨w,push,hw⟩ := spec_imp_exists (with_spec u 0#u32 (by omega))
+  have hwl : w.val.length = a.limbs.val.length + 2 := by simp [hw,hul]
+  have hwv : nat w.val = f.val * Natural.value a := by
+    rw [hw,nat_concat]; simp [huv,Natural.value]
+  obtain ⟨v,hv,hvv,hvl,divisor⟩ := scale_checked b.limbs.deref f 0#u32
+    (by rw [deref_val]; omega)
+  rw [deref_val] at hvv hvl divisor
+  have hvv : Natural.value v = f.val * Natural.value b := by simpa [Natural.value] using hvv
   have hv0 : 0 < Natural.value v := by rw [hvv]; exact Nat.mul_pos hf h0
-  have hvu : Natural.value v ≤ Natural.value u := by
-    rw [hvv, huv]; exact Nat.mul_le_mul_left _ h
-  have hvl : v.limbs.val.length ≤ u.limbs.val.length :=
-    hv.length_le (lt_of_le_of_lt hvu (nat_lt _))
   have hvn : 0 < v.limbs.val.length := Natural.length_pos hv0
-  step as ⟨w, hw⟩
-  have hwv : nat w.val = Natural.value u := by rw [hw, nat_concat]; simp [Natural.value]
-  have hds := divide_digits_spec w (alloc.vec.Vec.deref v.limbs)
-    (m := u.limbs.val.length + 1 - v.limbs.val.length) (by rw [deref_val]; exact hvn)
-    (by rw [deref_val, hw]; simp; omega)
-    (by
-      rw [deref_val, hwv]
-      have h1 := nat_lt u.limbs.val
-      have h2 := hv.le (List.ne_nil_of_length_pos hvn)
-      calc Natural.value u < base ^ u.limbs.val.length := h1
-        _ = base ^ (u.limbs.val.length + 1 - v.limbs.val.length) *
-            base ^ (v.limbs.val.length - 1) := by rw [← Nat.pow_add]; congr 1; omega
-        _ ≤ _ := Nat.mul_le_mul_left _ h2)
-    (by rw [deref_val]; exact hv.top hvn)
-  step with hds as ⟨q, r, hqr, hr⟩
+  obtain ⟨o,sub,ho⟩ := spec_imp_exists
+    (UScalar.sub_spec (x := w.len) (y := v.limbs.len) (by scalar_tac))
+  simp at ho
+  have hlength : w.val.length = o.val + v.limbs.val.length := by omega
+  have bound : nat w.val < base ^ o.val * nat v.limbs.val := by
+    have significant := hv.le (List.ne_nil_of_length_pos hvn)
+    rw [hw,nat_concat]
+    simp
+    calc nat u.val < base ^ u.val.length := nat_lt _
+      _ = base ^ o.val * base ^ (v.limbs.val.length - 1) := by
+        rw [← Nat.pow_add]; congr 1; omega
+      _ ≤ _ := Nat.mul_le_mul_left _ significant
+  obtain ⟨⟨q,r⟩,digits,hqr,hr,ql,rl⟩ := spec_imp_exists
+    (divide_digits_spec w v.limbs.deref o rfl (by simpa using hvn)
+      (by simpa using hlength) (by simpa using bound) (by rw [deref_val]; exact hv.top hvn))
   rw [deref_val] at hqr hr
   rw [hwv] at hqr
-  change nat q.val * Natural.value v + nat r.val = Natural.value u at hqr
+  change nat q.val * Natural.value v + nat r.val = f.val * Natural.value a at hqr
   change nat r.val < Natural.value v at hr
-  step as ⟨n, hn, hnv⟩
-  have hss := divide_small_spec (alloc.vec.Vec.deref r) f hf
-  step with hss as ⟨n', s, hn', hns, hs⟩
-  rw [deref_val] at hns
+  obtain ⟨n,hn,hnv,finish⟩ := normal_checked q
+  have qsize : n.limbs.val.length ≤ o.val := by
+    rw [Natural.length_iff hn,hnv,← ql]
+    exact nat_lt _
+  rw [ql] at finish
+  obtain ⟨rem,s,hrw,hns,hs,rsize,unscale⟩ := divide_small_checked r.deref f hf
+  rw [deref_val] at hns rsize unscale
   have hq : nat q.val = Natural.value a / Natural.value b := by
-    have h1 : nat q.val = Natural.value u / Natural.value v := by
+    have h1 : nat q.val = f.val * Natural.value a / Natural.value v := by
       rw [← hqr, Nat.add_comm, Nat.add_mul_div_right _ _ hv0, Nat.div_eq_of_lt hr, Nat.zero_add]
-    rw [h1, huv, hvv, Nat.mul_div_mul_left _ _ hf]
+    rw [h1,hvv,Nat.mul_div_mul_left _ _ hf]
   have hrm : nat r.val = f.val * (Natural.value a % Natural.value b) := by
-    rw [← Nat.mul_mod_mul_left, ← huv, ← hvv, ← hqr, Nat.add_comm, Nat.add_mul_mod_self_right,
+    rw [← Nat.mul_mod_mul_left,← hvv,← hqr,Nat.add_comm,Nat.add_mul_mod_self_right,
       Nat.mod_eq_of_lt hr]
-  refine ⟨hn, hn', hnv.trans hq, ?_⟩
-  rw [hrm] at hns
-  have : Natural.value n' = f.val * (Natural.value a % Natural.value b) / f.val := by
-    rw [← hns, Nat.add_comm, Nat.add_mul_div_right _ _ hf, Nat.div_eq_of_lt hs, Nat.zero_add]
-  rw [this, Nat.mul_div_cancel_left _ hf]
+  let events := freshEvents capacity.val 4 ++ (scaleLimbEvents b.limbs.val.length v.limbs.val.length ++
+    (limbEvents o.val n.limbs.val.length ++ shortDivisionEvents r.val.length rem.limbs.val.length))
+  refine ⟨⟨n,rem⟩,events,hn,hrw,hnv.trans hq,?_,?_,?_⟩
+  · rw [hrm] at hns
+    have : Natural.value rem = f.val * (Natural.value a % Natural.value b) / f.val := by
+      rw [← hns,Nat.add_comm,Nat.add_mul_div_right _ _ hf,Nat.div_eq_of_lt hs,Nat.zero_add]
+    exact this.trans (Nat.mul_div_cancel_left _ hf)
+  · refine ⟨.append (.copy size.le) (.append (.work hvl (by omega))
+        (.append (.work qsize (by omega)) (.work rsize (by omega)))),?_⟩
+    simp only [events,scaleLimbEvents,shortDivisionEvents,List.length_append]
+    have := fresh_length capacity.val
+    have := limb_length (b.limbs.val.length + 1) v.limbs.val.length
+    have := limb_length o.val n.limbs.val.length
+    have := limb_length r.val.length rem.limbs.val.length
+    omega
+  intro M trace slot state prior fresh here
+  simp only [events,math.naturals.try_divide_long,norm,inc,lift,bind_ok]
+  rw [← List.append_assoc]
+  apply (fresh here capacity).thenCall
+  · intro t call live
+    simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,scaled,push]
+    rw [← List.append_assoc]
+    apply (divisor fresh live).thenCall
+    · intro u call live
+      simp only [call,bind_ok,uncurry,sub]
+      unfold limbEvents
+      rw [List.append_assoc (freshEvents o.val 4),← List.append_assoc]
+      apply (fresh live o).thenCall
+      · intro t call live
+        simp only [call,bind_ok,uncurry,digits]
+        rw [← List.append_assoc]
+        apply (finish fresh live).thenCall
+        · intro u call live
+          simp only [call,bind_ok,uncurry]
+          apply (unscale fresh live).map
+          · intro t call
+            simp only [call,bind_ok,uncurry]
+          · intro t reason denied
+            simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from]
+        · intro t reason denied
+          simp [denied,uncurry,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      · intro t reason denied
+        simp [denied,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro t reason denied
+      simp [denied,uncurry,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · intro t reason denied
+    simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
+theorem divide_checked {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+    (h0 : 0 < Natural.value b) (hm : a.limbs.val.length + 1 < Usize.max) :
+    DivisionCall a b (fun slot s => math.naturals.try_divide slot s a b) := by
+  by_cases h : b.limbs.len = 1#usize
+  · have h1 : b.limbs.val.length = 1 := by scalar_tac
+    obtain ⟨x,hx⟩ := List.length_eq_one_iff.mp h1
+    have hbv : Natural.value b = x.val := by simp [Natural.value,hx]
+    obtain ⟨y,index,hy⟩ := spec_imp_exists (alloc.vec.Vec.index_usize_spec b.limbs 0#usize
+      (by scalar_tac))
+    have hyx : y = x := by simpa [hx] using hy
+    rw [hyx] at index
+    change alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice U32) b.limbs 0#usize = ok x at index
+    obtain ⟨q,r,hq,hqr,hr,ql,short⟩ := divide_small_checked a.limbs.deref x (by omega)
+    rw [deref_val] at hqr ql short
+    obtain ⟨n,hn,hnv,small⟩ := small_checked r
+    change Natural.value q * x.val + r.val = Natural.value a at hqr
+    refine ⟨⟨q,n⟩,shortDivisionEvents a.limbs.val.length q.limbs.val.length ++ digitEvents r.val,
+      hq,hn,?_,?_,?_,?_⟩
+    · change Natural.value q = _
+      rw [hbv,← hqr,Nat.add_comm,Nat.add_mul_div_right _ _ (by omega),
+        Nat.div_eq_of_lt hr,Nat.zero_add]
+    · change Natural.value n = _
+      rw [hbv,hnv,← hqr,Nat.add_comm,Nat.add_mul_mod_self_right,Nat.mod_eq_of_lt hr]
+    · refine ⟨.append (.work ql (by omega)) (.copy (by split <;> omega)),?_⟩
+      rw [List.length_append]
+      exact le_trans (Nat.add_le_add (limb_length _ _) (fresh_length _)) (by decide)
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_divide,h,↓reduceIte,index,bind_ok]
+    rw [← List.append_assoc]
+    apply (short fresh here).thenCall
+    · intro t call live
+      simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      apply (small fresh live).map
+      · intro u done
+        simp only [done,bind_ok,uncurry]
+      · intro u reason denied
+        simp [denied,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro u reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  obtain ⟨o,cmp,ho⟩ := spec_imp_exists (compare_natural_spec ha hb)
+  obtain ⟨z,zero,wf,hz⟩ := spec_imp_exists zero_spec
+  cases o <;> simp only [OrderOf] at ho
+  · refine ⟨⟨z,a⟩,freshEvents a.limbs.val.length 4,wf,ha,hz.trans (Nat.div_eq_of_lt ho).symm,
+      (Nat.mod_eq_of_lt ho).symm,⟨.copy (by omega),le_trans (fresh_length _) (by decide)⟩,?_⟩
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_divide,h,↓reduceIte,cmp,bind_ok,zero]
+    apply (copy_checked a fresh here).map
+    · intro t call
+      simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · obtain ⟨n,hn,value,small⟩ := small_checked 1#u32
+    refine ⟨⟨n,z⟩,digitEvents 1,hn,wf,?_,?_,
+      ⟨.copy (by simp),le_trans (fresh_length _) (by decide)⟩,?_⟩
+    · rw [ho,Nat.div_self h0]; exact value
+    · rw [ho,Nat.mod_self]; exact hz
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_divide,h,↓reduceIte,cmp,bind_ok]
+    apply (small fresh here).map
+    · intro t call
+      simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,zero]
+    · intro t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · obtain ⟨d,events,hq,hr,q,r,writes,run⟩ := divide_long_checked hb h0 (Nat.le_of_lt ho) hm
+    refine ⟨d,events,hq,hr,q,r,writes,?_⟩
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_divide,h,↓reduceIte,cmp,bind_ok]
+    exact run fresh here
 
 @[step]
 theorem divide_natural_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
@@ -1346,75 +1592,10 @@ theorem divide_natural_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (h
     math.naturals.divide a b ⦃ d => Natural.Wf d.quotient ∧ Natural.Wf d.remainder ∧
       Natural.value d.quotient = Natural.value a / Natural.value b ∧
       Natural.value d.remainder = Natural.value a % Natural.value b ⦄ := by
-  unfold math.naturals.divide
-  simp only
-  split_ifs with h
-  · have h1 : b.limbs.val.length = 1 := by scalar_tac
-    obtain ⟨x, hx⟩ := List.length_eq_one_iff.mp h1
-    have hbv : Natural.value b = x.val := by simp [Natural.value, hx]
-    step as ⟨y, hy⟩
-    have hyx : y = x := by simpa [hx] using hy
-    rw [hyx]
-    have hds := divide_small_spec (alloc.vec.Vec.deref a.limbs) x (by omega)
-    step with hds as ⟨q, r, hq, hqr, hr⟩
-    step as ⟨n, hn, hnv⟩
-    rw [deref_val] at hqr
-    rw [hbv, hnv]
-    change Natural.value q * x.val + r.val = Natural.value a at hqr
-    refine ⟨hq, hn, ?_, ?_⟩
-    · rw [← hqr, Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt hr,
-        Nat.zero_add]
-    · rw [← hqr, Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hr]
-  · step as ⟨o, ho⟩
-    cases o with
-    | Less =>
-      simp only [OrderOf] at ho ⊢
-      step as ⟨z, hz, hzv⟩
-      step as ⟨c, hc⟩
-      rw [hc]
-      exact ⟨hz, ha, by rw [hzv, Nat.div_eq_of_lt ho], by rw [Nat.mod_eq_of_lt ho]⟩
-    | Equal =>
-      simp only [OrderOf] at ho ⊢
-      step as ⟨z, hz, hzv⟩
-      step as ⟨c, hc, hcv⟩
-      exact ⟨hz, hc, by rw [hzv, ho, Nat.div_self h0], by rw [hcv, ho, Nat.mod_self]⟩
-    | Greater => exact divide_long_spec hb h0 (Nat.le_of_lt ho) hm
-
-@[step]
-theorem gcd_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
-    (hma : a.limbs.val.length + 1 < Usize.max) (hmb : b.limbs.val.length + 1 < Usize.max) :
-    math.naturals.gcd a b ⦃ d => Natural.Wf d ∧
-      Natural.value d = Nat.gcd (Natural.value a) (Natural.value b) ⦄ := by
-  unfold math.naturals.gcd
-  step as ⟨x, hx⟩
-  step as ⟨y, hy⟩
-  subst hx hy
-  unfold math.naturals.gcd_loop
-  apply loop.spec_decr_nat
-    (measure := fun (p : math.naturals.Natural × math.naturals.Natural) => Natural.value p.2)
-    (inv := fun p => Natural.Wf p.1 ∧ Natural.Wf p.2 ∧
-      p.1.limbs.val.length + 1 < Usize.max ∧ p.2.limbs.val.length + 1 < Usize.max ∧
-      Nat.gcd (Natural.value p.1) (Natural.value p.2) =
-        Nat.gcd (Natural.value x) (Natural.value y))
-  · rintro ⟨u, v⟩ ⟨hu, hv, hul, hvl, hg⟩
-    unfold math.naturals.gcd_loop.body
-    simp only at hu hv hul hvl hg ⊢
-    step as ⟨z, hz⟩
-    split_ifs with hc
-    · simp only [spec_ok]
-      rw [hz.mp hc, Nat.gcd_zero_right] at hg
-      exact ⟨hu, hg⟩
-    · have hv0 : 0 < Natural.value v := Nat.pos_of_ne_zero fun h => hc (hz.mpr h)
-      step as ⟨d, _, hr, _, hrv⟩
-      have hlt : Natural.value d.remainder < Natural.value v := by
-        rw [hrv]; exact Nat.mod_lt _ hv0
-      refine ⟨hv, hr, hvl, ?_, ?_, hlt⟩
-      · have := hr.length_le (hlt.trans (nat_lt v.limbs.val))
-        omega
-      · rw [← hg, hrv, Nat.gcd_comm (Natural.value v), ← Nat.gcd_rec, Nat.gcd_comm]
-  · exact ⟨ha, hb, hma, hmb, rfl⟩
-
-/-! ### Bits -/
+  obtain ⟨d,events,hq,hr,q,r,_,checked⟩ := divide_checked ha hb h0 hm
+  have call := checked.direct
+  simp only [math.naturals.divide,call,bind_ok,uncurry,spec_ok]
+  exact ⟨hq,hr,q,r⟩
 
 theorem size_div_two {x : ℕ} (h : 0 < x) : Nat.size x = Nat.size (x / 2) + 1 := by
   have key : ∀ n, Nat.size x ≤ n + 1 ↔ Nat.size (x / 2) ≤ n := by
@@ -1424,6 +1605,136 @@ theorem size_div_two {x : ℕ} (h : 0 < x) : Nat.size x = Nat.size (x / 2) + 1 :
   have h2 : 0 < Nat.size x := Nat.size_pos.mpr h
   have h3 := (key (Nat.size x - 1)).mp (by omega)
   omega
+
+theorem wider_limbs {k n events} (le : k ≤ n) (h : LimbWrites k events) :
+    LimbWrites n events := by
+  induction h with
+  | empty => exact .empty
+  | copy fits => exact .copy (fits.trans le)
+  | work size fits => exact .work size (fits.trans le)
+  | append _ _ l r => exact .append l r
+
+private def divisions (x y : ℕ) :=
+  if y = 0 then 0 else Nat.size y + Nat.size (x % y)
+
+private theorem divisions_step (x y : ℕ) (pos : 0 < y) :
+    divisions y (x % y) < divisions x y := by
+  unfold divisions
+  rw [ite_eq_right pos.ne']
+  by_cases zero : x % y = 0
+  · rw [ite_eq_left zero]
+    have := Nat.size_pos.mpr pos
+    omega
+  rw [ite_eq_right zero]
+  have lt := Nat.mod_lt x pos
+  have pos' := Nat.pos_of_ne_zero zero
+  have bound := Nat.mod_add_div y (x % y)
+  have := Nat.le_mul_of_pos_right (x % y) (Nat.div_pos lt.le pos')
+  have := Nat.mod_lt y pos'
+  have := Nat.size_le_size (show y % (x % y) ≤ y / 2 by omega)
+  have := size_div_two pos
+  omega
+
+private theorem gcd_unroll {M : Type} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (x y : math.naturals.Natural) :
+    math.naturals.try_gcd_loop slot s x y = (do
+      let action ← math.naturals.try_gcd_loop.body slot s x y
+      match action with
+      | .cont q => math.naturals.try_gcd_loop slot q.1 q.2.1 q.2.2
+      | .done z => ok z) := by
+  unfold math.naturals.try_gcd_loop
+  rw [loop.eq_def]
+  congr 1
+  funext action
+  cases action <;> rfl
+
+private theorem gcd_loop_checked (limit : ℕ) (fits : limit + 1 < Usize.max)
+    (x y : math.naturals.Natural) (hx : Natural.Wf x) (hy : Natural.Wf y)
+    (lx : x.limbs.val.length ≤ limit) (ly : y.limbs.val.length ≤ limit) :
+    ∃ r events, Natural.Wf r ∧ Natural.value r = Nat.gcd (Natural.value x) (Natural.value y) ∧
+      LimbWrites (limit + 2) events ∧ events.length ≤ 7 * divisions (Natural.value x) (Natural.value y) ∧
+      LimbCall (fun slot s => math.naturals.try_gcd_loop slot s x y) r events := by
+  obtain ⟨z,iszero,hz⟩ := spec_imp_exists (is_zero_spec hy)
+  by_cases done : z = true
+  · refine ⟨x,[],hx,by rw [hz.mp done,Nat.gcd_zero_right],.empty,by simp,?_⟩
+    intro M trace slot state prior fresh here
+    simp only [gcd_unroll slot state x y]
+    simp only [math.naturals.try_gcd_loop.body,iszero,done,bind_ok,↓reduceIte,List.append_nil]
+    exact CopyTrace.done _ here
+  have pos : 0 < Natural.value y := Nat.pos_of_ne_zero fun eq => done (hz.mpr eq)
+  obtain ⟨d,writes,_,hr,_,val,space,divide⟩ := divide_checked hx hy pos (by omega)
+  have lt : Natural.value d.remainder < Natural.value y := by rw [val]; exact Nat.mod_lt _ pos
+  have length := hr.length_le (lt.trans (nat_lt y.limbs.val))
+  obtain ⟨r,events,wf,value,bounded,count,rest⟩ :=
+    gcd_loop_checked limit fits y d.remainder hy hr ly (length.trans ly)
+  refine ⟨r,writes ++ events,wf,?_,.append (wider_limbs (by omega) space.1) bounded,?_,?_⟩
+  · rw [value,val,Nat.gcd_comm (Natural.value y),← Nat.gcd_rec,Nat.gcd_comm]
+  · have := divisions_step (Natural.value x) (Natural.value y) pos
+    have := space.2
+    rw [val] at count
+    rw [List.length_append]
+    omega
+  intro M trace slot state prior fresh here
+  simp only [gcd_unroll slot state x y,← List.append_assoc]
+  simp only [math.naturals.try_gcd_loop.body,iszero,done,bind_ok,Bool.false_eq_true,↓reduceIte]
+  apply (divide fresh here).thenCall
+  · intro t call live
+    simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    exact rest fresh live
+  · intro t reason denied
+    simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+termination_by Natural.value y
+decreasing_by exact lt
+
+theorem gcd_checked {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+    (hma : a.limbs.val.length + 1 < Usize.max) (hmb : b.limbs.val.length + 1 < Usize.max) :
+    ∃ r events, Natural.Wf r ∧ Natural.value r = Nat.gcd (Natural.value a) (Natural.value b) ∧
+      GcdWrites (max a.limbs.val.length b.limbs.val.length) (Nat.size (Natural.value b)) events ∧
+      LimbCall (fun slot s => math.naturals.try_gcd slot s a b) r events := by
+  obtain ⟨r,events,wf,value,bounded,count,rest⟩ :=
+    gcd_loop_checked (max a.limbs.val.length b.limbs.val.length) (by omega)
+      a b ha hb (le_max_left _ _) (le_max_right _ _)
+  refine ⟨r,freshEvents a.limbs.val.length 4 ++ (freshEvents b.limbs.val.length 4 ++ events),
+    wf,value,⟨.append (.copy (by omega)) (.append (.copy (by omega)) bounded),?_⟩,?_⟩
+  · have := fresh_length a.limbs.val.length
+    have := fresh_length b.limbs.val.length
+    simp only [List.length_append]
+    unfold divisions at count
+    split at count
+    · omega
+    · rename_i h
+      have := Nat.size_le_size (Nat.mod_lt (Natural.value a) (Nat.pos_of_ne_zero h)).le
+      omega
+  intro M trace slot state prior fresh here
+  simp only [math.naturals.try_gcd]
+  rw [← List.append_assoc]
+  apply (copy_checked a fresh here).thenCall
+  · intro t call live
+    simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    rw [← List.append_assoc]
+    apply (copy_checked b fresh live).thenCall
+    · intro u call live
+      simp only [call,bind_ok,uncurry]
+      exact rest fresh live
+    · intro u reason denied
+      simp [denied,uncurry,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  · intro t reason denied
+    simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
+@[step]
+theorem gcd_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+    (hma : a.limbs.val.length + 1 < Usize.max) (hmb : b.limbs.val.length + 1 < Usize.max) :
+    math.naturals.gcd a b ⦃ d => Natural.Wf d ∧
+      Natural.value d = Nat.gcd (Natural.value a) (Natural.value b) ⦄ := by
+  obtain ⟨r,events,wf,value,_,checked⟩ := gcd_checked ha hb hma hmb
+  have call := checked.direct
+  simp only [math.naturals.gcd,call,bind_ok,uncurry,math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
+
+/-! ### Bits -/
 
 theorem size_add {x m t : ℕ} (hx : x < 2 ^ m) (ht : 0 < t) :
     Nat.size (x + 2 ^ m * t) = m + Nat.size t := by
@@ -1626,40 +1937,75 @@ theorem limit_le_pow {b k e : ℕ} (hk : k ≤ e) (h : limit ≤ b ^ k) : limit 
     · exact hb
   exact h.trans (Nat.pow_le_pow_right hb hk)
 
-theorem power_step_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
+/-- A square that already exceeds the limit ends the calculation before
+the conditional product. The loop invariant proves both exits too large. -/
+def PowerBit (a b : ℕ) (set : Bool) (out : Option math.naturals.Natural) : Prop :=
+  match out with
+  | some c => Limited (a * a * (if set then b else 1)) (some c)
+  | none => limit ≤ a * a ∨ limit ≤ a * a * (if set then b else 1)
+
+theorem power_step_checked {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
     (hal : Natural.value a < limit) (hbl : Natural.value b < limit) (set : Bool) :
-    math.naturals.power_step a b set ⦃ r =>
-      match r with
-      | some c => Limited (Natural.value a * Natural.value a *
-          (if set then Natural.value b else 1)) (some c)
-      | none => limit ≤ Natural.value a * Natural.value a ∨
-          limit ≤ Natural.value a * Natural.value a * (if set then Natural.value b else 1) ⦄ := by
-  unfold math.naturals.power_step
+    ∃ r events, PowerBit (Natural.value a) (Natural.value b) set r ∧
+      LimbWrites 2048 events ∧ events.length ≤ 4 ∧
+      LimbResult (fun slot s => math.naturals.power_step slot s a b set) r events := by
   have h1 := (Natural.lt_limit ha).mpr hal
   have h2 := (Natural.lt_limit hb).mpr hbl
-  step as ⟨s, hs, hsv⟩
-  step as ⟨o, ho⟩
-  rw [hsv] at ho
+  have platform : 4294967295 ≤ Usize.max := by scalar_tac
+  obtain ⟨s,wf,square,short,first⟩ := multiply_checked a a (by omega)
+  obtain ⟨o,test,ok⟩ := spec_imp_exists (limited_spec wf)
+  rw [square] at ok
+  have paid : LimbWrites 2048 (productLimbEvents a.limbs.val.length a.limbs.val.length
+      s.limbs.val.length) := .work short (by omega)
+  have length := limb_length (a.limbs.val.length + a.limbs.val.length) s.limbs.val.length
   cases o with
   | none =>
-    simp only [spec_ok]
-    exact Or.inl ho
+    refine ⟨none,_,.inl ok,paid,length.trans (by decide),?_⟩
+    apply LimbResult.map first
+    · intro M slot u v call
+      simp [math.naturals.power_step,call,uncurry,test,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot u v reason call
+      simp [math.naturals.power_step,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   | some q =>
-    obtain ⟨hq, hqv, hql⟩ := ho
-    unfold math.naturals.multiply_when
-    have h3 := (Natural.lt_limit hq).mpr (by rw [hqv]; exact hql)
+    obtain ⟨hq,hqv,hql⟩ := ok
     cases set with
-    | true =>
-      simp only [ite_true]
-      step as ⟨p, hp, hpv⟩
-      step as ⟨r, hr⟩
-      rw [hpv, hqv] at hr
-      cases r with
-      | some c => exact hr
-      | none => exact Or.inr hr
     | false =>
-      simp only [Bool.false_eq_true, ite_false, spec_ok, Nat.mul_one]
-      exact ⟨hq, hqv, hql⟩
+      refine ⟨some q,_,?_,paid,length.trans (by decide),?_⟩
+      · simpa only [PowerBit,Bool.false_eq_true,ite_false,Nat.mul_one,Limited] using And.intro hq (And.intro hqv hql)
+      apply LimbResult.map first
+      · intro M slot u v call
+        simp [math.naturals.power_step,call,uncurry,test,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M slot u v reason call
+        simp [math.naturals.power_step,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | true =>
+      have h3 := (Natural.lt_limit hq).mpr (by rw [hqv]; exact hql)
+      obtain ⟨p,hp,hpv,few,second⟩ := multiply_checked q b (by omega)
+      obtain ⟨r,finish,hr⟩ := spec_imp_exists (limited_spec hp)
+      rw [hpv,hqv] at hr
+      have tail : LimbWrites 2048 (productLimbEvents q.limbs.val.length b.limbs.val.length
+          p.limbs.val.length) := .work few (by omega)
+      refine ⟨r,_,?_,.append paid tail,?_,?_⟩
+      · cases r
+        · exact Or.inr hr
+        · exact hr
+      · rw [List.length_append]
+        exact Nat.add_le_add length (limb_length _ _)
+      intro M trace slot state prior fresh live
+      simp only [math.naturals.power_step,← List.append_assoc]
+      apply (first fresh live).thenCall
+      · intro mid call here
+        simp only [call,uncurry,test,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,ite_true]
+        apply (second fresh here).map
+        · intro t made
+          simp [made,finish,uncurry]
+        · intro t reason fail
+          simp [fail,uncurry,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+      · intro t reason fail
+        simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 @[step]
 theorem goes_on_spec (s : Option math.naturals.Natural) (i : Usize) :
@@ -1673,78 +2019,127 @@ theorem goes_on_spec (s : Option math.naturals.Natural) (i : Usize) :
     · intro h; scalar_tac
     · intro h; scalar_tac
 
+/-- The consumed high bits give the exponent of the current accumulator.
+A failed square or product rules out every completion of this prefix. -/
+private def PowerAt (b e i : ℕ) : Option math.naturals.Natural → Prop
+  | some a => Limited (b ^ (e / 2 ^ i)) (some a)
+  | none => limit ≤ b ^ e
+
+private theorem next_power {b e i j : ℕ} {a : math.naturals.Natural}
+    {t : Bool} {r : Option math.naturals.Natural}
+    (next : j + 1 = i) (ht : t = true ↔ e / 2 ^ j % 2 = 1)
+    (hav : Natural.value a = b ^ (e / 2 ^ i))
+    (hr : PowerBit (Natural.value a) b t r) : PowerAt b e j r := by
+  have hdiv : e / 2 ^ j = 2 * (e / 2 ^ i) + (if t then 1 else 0) := by
+    have h1 : e / 2 ^ i = e / 2 ^ j / 2 := by
+      rw [Nat.div_div_eq_div_mul, ← Nat.pow_succ, ← next]
+    have h3 : e / 2 ^ j % 2 = if t then 1 else 0 := by
+      split_ifs with h
+      · exact ht.mp h
+      · have : ¬ _ := fun hx => h (ht.mpr hx)
+        omega
+    rw [h1, ← h3]
+    omega
+  have hpow : b ^ (e / 2 ^ j) = Natural.value a * Natural.value a * (if t then b else 1) := by
+    rw [hdiv, hav, Nat.pow_add, Nat.two_mul, Nat.pow_add]
+    split_ifs <;> simp
+  have hle : e / 2 ^ j ≤ e := Nat.div_le_self _ _
+  have hle2 : 2 * (e / 2 ^ i) ≤ e := by omega
+  cases r with
+  | some c => simp only [PowerAt,hpow]; exact hr
+  | none =>
+    rcases hr with hr | hr
+    · refine limit_le_pow hle2 ?_
+      rw [Nat.two_mul, Nat.pow_add, ← hav]
+      exact hr
+    · refine limit_le_pow hle ?_
+      rw [hpow]
+      exact hr
+
+private theorem power_unroll {M : Type} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (b e : math.naturals.Natural) (sofar : Option math.naturals.Natural) (i : Usize) :
+    math.naturals.try_power_loop slot s b e sofar i = (do
+      let action ← math.naturals.try_power_loop.body slot b e s sofar i
+      match action with
+      | .cont q => math.naturals.try_power_loop slot q.1 b e q.2.1 q.2.2
+      | .done z => ok z) := by
+  unfold math.naturals.try_power_loop
+  rw [loop.eq_def]
+  congr 1
+  funext action
+  cases action <;> rfl
+
+private theorem power_loop_checked {b e : math.naturals.Natural} (hb : Natural.Wf b)
+    (hbl : Natural.value b < limit) (sofar : Option math.naturals.Natural) (i : Usize)
+    (inv : PowerAt (Natural.value b) (Natural.value e) i.val sofar) :
+    ∃ r events, Limited (Natural.value b ^ Natural.value e) r ∧
+      LimbWrites 2048 events ∧ events.length ≤ 4 * i.val ∧
+      LimbResult (fun slot s => math.naturals.try_power_loop slot s b e sofar i) r events := by
+  obtain ⟨more,test,iff⟩ := spec_imp_exists (goes_on_spec sofar i)
+  by_cases proceed : more = true
+  case neg =>
+    refine ⟨sofar,[],?_,.empty,Nat.zero_le _,?_⟩
+    · cases sofar with
+      | none => exact inv
+      | some a =>
+        have zero : i.val = 0 := by
+          by_contra nz
+          exact proceed (iff.mpr ⟨rfl,by omega⟩)
+        simpa [PowerAt,zero] using inv
+    intro M trace slot state prior fresh live
+    simp only [power_unroll slot state b e sofar i]
+    simp only [math.naturals.try_power_loop.body,test,proceed,Bool.false_eq_true,ite_false,bind_ok,List.append_nil]
+    exact CopyTrace.done _ live
+  have pos := (iff.mp proceed).2
+  obtain ⟨a,rfl⟩ := Option.isSome_iff_exists.mp (iff.mp proceed).1
+  obtain ⟨ha,hav,hal⟩ := inv
+  obtain ⟨j,dec,jval⟩ := spec_imp_exists (show (i - 1#usize) ⦃ j => j.val + 1 = i.val ⦄ by step*)
+  obtain ⟨t,read,bit⟩ := spec_imp_exists (bit_spec e j)
+  obtain ⟨u,first,part,wf,n,step⟩ :=
+    power_step_checked ha hb (by rw [hav]; exact hal) hbl t
+  obtain ⟨r,tail,value,wt,k,rest⟩ := power_loop_checked hb hbl u j (next_power jval bit hav part)
+  refine ⟨r,_,value,.append wf wt,by rw [List.length_append]; omega,?_⟩
+  intro M trace slot state prior fresh live
+  simp only [power_unroll slot state b e (some a) i,← List.append_assoc]
+  simp only [math.naturals.try_power_loop.body,test,proceed,ite_true,dec,read,bind_ok]
+  apply (step fresh live).thenCall
+  · intro mid call here
+    simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    exact rest fresh here
+  · intro t reason fail
+    simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+termination_by i.val
+decreasing_by omega
+
+theorem power_natural_checked {b e : math.naturals.Natural} (hb : Natural.Wf b) (he : Natural.Wf e)
+    (hbl : Natural.value b < limit) (hel : Natural.value e < limit) :
+    ∃ r events, Limited (Natural.value b ^ Natural.value e) r ∧
+      NaturalPowerWrites 1024 (Nat.size (Natural.value e)) events ∧
+      LimbResult (fun slot s => math.naturals.try_power slot s b e) r events := by
+  have h2 := (Natural.lt_limit he).mpr hel
+  obtain ⟨o,ho,hov,initial⟩ := small_checked 1#u32
+  obtain ⟨n,len,hn⟩ := spec_imp_exists (bit_length_spec he (by scalar_tac))
+  have start : PowerAt (Natural.value b) (Natural.value e) n.val (some o) := by
+    simp only [PowerAt,hn,Nat.div_eq_of_lt (Nat.lt_size_self _),Nat.pow_zero,Limited]
+    exact ⟨ho,hov,one_lt_limit⟩
+  obtain ⟨r,tail,value,wf,k,rest⟩ := power_loop_checked hb hbl (some o) n start
+  refine ⟨r,digitEvents (1#u32).val ++ tail,value,⟨.append (.copy (by decide)) wf,?_⟩,?_⟩
+  · rw [List.length_append,← hn]
+    exact Nat.add_le_add (fresh_length _) k
+  apply LimbResult.next initial rest
+  · intro M slot u v call
+    simp [math.naturals.try_power,call,len,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  · intro M slot u v reason fail
+    simp [math.naturals.try_power,fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
 @[step]
 theorem power_natural_spec {b e : math.naturals.Natural} (hb : Natural.Wf b) (he : Natural.Wf e)
     (hbl : Natural.value b < limit) (hel : Natural.value e < limit) :
     math.naturals.power b e ⦃ r => Limited (Natural.value b ^ Natural.value e) r ⦄ := by
-  unfold math.naturals.power
-  have h2 := (Natural.lt_limit he).mpr hel
-  step as ⟨o, ho, hov⟩
-  step as ⟨n, hn⟩
-  unfold math.naturals.power_loop
-  apply loop.spec_decr_nat
-    (measure := fun (p : Option math.naturals.Natural × Usize) => p.2.val)
-    (inv := fun p => match p.1 with
-      | some a => Limited (Natural.value b ^ (Natural.value e / 2 ^ p.2.val)) (some a)
-      | none => limit ≤ Natural.value b ^ Natural.value e)
-  · rintro ⟨s, i⟩ h
-    unfold math.naturals.power_loop.body
-    step as ⟨g, hg⟩
-    cases s with
-    | none =>
-      have : g = false := by simpa using hg
-      simpa [this, Limited] using h
-    | some a =>
-      obtain ⟨ha, hav, hal⟩ := h
-      simp only [Option.isSome_some, true_and] at ha hav hal hg ⊢
-      split_ifs with hc
-      · have hc := hg.mp hc
-        step as ⟨j, hj⟩
-        step as ⟨t, ht⟩
-        have hps := power_step_spec ha hb (by rw [hav]; exact hal) hbl t
-        step with hps as ⟨r, hr⟩
-        have hdiv : Natural.value e / 2 ^ j.val = 2 * (Natural.value e / 2 ^ i.val) +
-            (if t then 1 else 0) := by
-          have h1 : Natural.value e / 2 ^ i.val = Natural.value e / 2 ^ j.val / 2 := by
-            rw [Nat.div_div_eq_div_mul, ← Nat.pow_succ, show j.val.succ = i.val by omega]
-          have h3 : Natural.value e / 2 ^ j.val % 2 = if t then 1 else 0 := by
-            split_ifs with h
-            · exact ht.mp h
-            · have : ¬ _ := fun hx => h (ht.mpr hx)
-              omega
-          rw [h1, ← h3]
-          omega
-        have hpow : Natural.value b ^ (Natural.value e / 2 ^ j.val) =
-            Natural.value a * Natural.value a * (if t then Natural.value b else 1) := by
-          rw [hdiv, hav, Nat.pow_add, Nat.two_mul, Nat.pow_add]
-          split_ifs <;> simp
-        have hle : Natural.value e / 2 ^ j.val ≤ Natural.value e := Nat.div_le_self _ _
-        have hle2 : 2 * (Natural.value e / 2 ^ i.val) ≤ Natural.value e := by omega
-        cases r with
-        | some c =>
-          simp only
-          refine ⟨?_, by omega⟩
-          rw [hpow]
-          exact hr
-        | none =>
-          simp only
-          refine ⟨?_, by omega⟩
-          rcases hr with hr | hr
-          · refine limit_le_pow hle2 ?_
-            rw [Nat.two_mul, Nat.pow_add, ← hav]
-            exact hr
-          · refine limit_le_pow hle ?_
-            rw [hpow]
-            exact hr
-      · have hc : i.val = 0 := by
-          by_contra hn
-          exact hc (hg.mpr (by omega))
-        simp only [spec_ok]
-        rw [hc, Nat.pow_zero, Nat.div_one] at hav hal
-        exact ⟨ha, hav, hal⟩
-  · refine ⟨ho, ?_, ?_⟩ <;> simp only [hn]
-    · rw [hov, Nat.div_eq_of_lt (Nat.lt_size_self _), Nat.pow_zero]
-    · rw [Nat.div_eq_of_lt (Nat.lt_size_self _), Nat.pow_zero]
-      exact one_lt_limit
+  obtain ⟨r,events,hr,_,run⟩ := power_natural_checked hb he hbl hel
+  simp only [math.naturals.power,run.direct,bind_ok,uncurry,spec_ok]
+  exact hr
 
 end Lemma.Proofs

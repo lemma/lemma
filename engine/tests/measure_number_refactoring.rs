@@ -26,6 +26,7 @@ rule quotient: price1 / price2"#,
         .evaluate(
             "test",
             "2026",
+            "2026",
             data! {
                 "price1":Amount(10.into(),"eur".into()),
                 "price2":Amount(5.into(),"eur".into())
@@ -66,6 +67,7 @@ rule divided: price / multiplier"#,
     .evaluate(
         "test",
         "2026",
+        "2026",
         lemma_engine::data! {"price":"10 eur","multiplier":2},
     )
     .unwrap();
@@ -90,6 +92,7 @@ rule cancelled: (multiplier / price) * other"#,
     .evaluate(
         "test",
         "2026",
+        "2026",
         lemma_engine::data! {"multiplier":2,"price":"10 eur","other":"10 eur"},
     )
     .unwrap();
@@ -108,6 +111,7 @@ rule result: ratio_value * multiplier"#,
     )
     .evaluate(
         "test",
+        "2026",
         "2026",
         lemma_engine::data! {"ratio_value":"50%","multiplier":2},
     )
@@ -130,6 +134,7 @@ rule result: ratio_value * price"#,
     .evaluate(
         "test",
         "2026",
+        "2026",
         lemma_engine::data! {"ratio_value":"50%","price":"10 eur"},
     )
     .unwrap();
@@ -150,6 +155,7 @@ rule result: price * ratio_value"#,
     )
     .evaluate(
         "test",
+        "2026",
         "2026",
         lemma_engine::data! {"price":"10 eur","ratio_value":"50%"},
     )
@@ -172,6 +178,7 @@ rule is_equal: price1 is price2"#,
     )
     .evaluate(
         "test",
+        "2026",
         "2026",
         lemma_engine::data! {"price1":"10 eur","price2":"5 eur"},
     )
@@ -202,6 +209,7 @@ rule divide: a / b"#,
     )
     .evaluate(
         "test",
+        "2026",
         "2026",
         lemma_engine::data! {"a":"10 eur","b":"3 eur"},
     )
@@ -259,7 +267,7 @@ rule divide: a / b
 rule modulo: a mod b
 rule power: a ^ b"#,
     )
-    .evaluate("test", "2026", lemma_engine::data! {"a":10,"b":3})
+    .evaluate("test", "2026", "2026", lemma_engine::data! {"a":10,"b":3})
     .unwrap();
     assert_eq!(a["add"], 13);
     assert_eq!(a["subtract"], 7);
@@ -287,7 +295,7 @@ data quantity: number
 
 rule discounted: base_price * discount_ratio
 rule with_tax: discounted * tax_multiplier
-rule total: with_tax * quantity"#).evaluate("test","2026",lemma_engine::data!{"base_price":"100 eur","discount_ratio":"90%","tax_multiplier":rust_decimal::Decimal::from_str_exact("1.2").unwrap(),"quantity":5}).unwrap();
+rule total: with_tax * quantity"#).evaluate("test","2026","2026", lemma_engine::data!{"base_price":"100 eur","discount_ratio":"90%","tax_multiplier":rust_decimal::Decimal::from_str_exact("1.2").unwrap(),"quantity":5}).unwrap();
     document::assert_amount(&a["discounted"], "eur", 90, 1);
     document::assert_amount(&a["with_tax"], "eur", 108, 1);
     document::assert_amount(&a["total"], "eur", 540, 1);
@@ -308,6 +316,7 @@ rule result: measure_value * number_value"#,
     )
     .evaluate(
         "test",
+        "2026",
         "2026",
         lemma_engine::data! {"measure_value":"10 eur","number_value":2},
     )

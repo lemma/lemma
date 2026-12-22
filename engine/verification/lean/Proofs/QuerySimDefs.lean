@@ -251,6 +251,7 @@ inductive SimGroup where
 /-- The group of an expression. -/
 def Expr.simGroup : Expr → SimGroup
   | .boolean _ | .number _ | .text _ | .self | .name _ | .binder _ | .project .. | .apply ..
+  | .isVeto _
   | .sizeOf .. | .choose .. | .and _ | .or _ => .basic
   | .prim .. | .range .. | .lower _ | .upper _ | .member .. | .violate .. | .unit _ | .append ..
   | .top .. | .lookup .. => .strict

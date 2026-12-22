@@ -87,12 +87,10 @@ data money: measure
   -> unit eur: 1
 data band: money range
 rule start: lower band"#;
-    let plan = document::load_ok(code)
-        .plan("test", "2026-03-07")
-        .expect("plan");
-    assert_eq!(plan.measure_name("start"), Some("money"));
+    let plan = document::load_ok(code).plan("test").expect("plan");
+    assert_eq!(plan.measure_name("2026-03-07", "start"), Some("money"));
     use lemma_engine::InputValue::Amount;
-    let answer = plan.evaluate(lemma_engine::data!{"band":Amount(10.into(),"eur".into())..Amount(40.into(),"eur".into())}).expect("evaluate");
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", lemma_engine::data!{"band":Amount(10.into(),"eur".into())..Amount(40.into(),"eur".into())}).expect("evaluate");
     assert!(answer["start"].violations().is_empty());
     assert_eq!(answer["start"].format(), Some("10 eur"));
 }
@@ -160,7 +158,7 @@ data tier: number range
 rule lo: lower tier
 rule hi: upper tier"#;
     let values = document::load_ok(code)
-        .evaluate("test", "2026", lemma_engine::data! {"tier":3..9})
+        .evaluate("test", "2026", "2026", lemma_engine::data! {"tier":3..9})
         .expect("tier");
     assert_eq!(values["lo"].format().expect("endpoint"), "3");
     assert_eq!(values["hi"].format().expect("endpoint"), "9");
@@ -175,7 +173,12 @@ rule band:
   unless closed then veto "closed"
 rule start: lower band"#;
     let answer = document::load_ok(code)
-        .evaluate("test", "2026-03-07", lemma_engine::data! {"closed":true})
+        .evaluate(
+            "test",
+            "2026-03-07",
+            "2026-03-07",
+            lemma_engine::data! {"closed":true},
+        )
         .expect("evaluate");
     let violations = answer["start"].violations();
     assert_eq!(violations.len(), 1);

@@ -149,6 +149,12 @@ theorem Step.passed {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
   have hS : ∀ s ∈ o.sources, M.Reads rs s ∨ Fresh c M π rs s := fun s hs => Step.sources h hs
   obtain ⟨Φ, e⟩ := π
   cases h with
+  | isVeto read =>
+    apply passed_of_exact hS
+    unfold Outcome.inspectVeto
+    split
+    · exact .inr (.inr ⟨rfl, fun hn => hn _ rfl, by simp [Expr.Absorbing]⟩)
+    · exact .inl (ex_pass (hT _ _ read) (Memo.sourcesOf_single read))
   | boolean => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | number => exact passed_of_exact hS (Or.inr (Or.inl rfl))
   | text => exact passed_of_exact hS (Or.inr (Or.inl rfl))

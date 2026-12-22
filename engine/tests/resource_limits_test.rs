@@ -110,10 +110,10 @@ fn text_inputs_preserve_utf8_bytes() {
     engine
         .load("spec test\ndata name: text\nrule result: name")
         .unwrap();
-    let plan = engine.plan("test", "2026").unwrap();
+    let plan = engine.plan("test").unwrap();
     for exact in ["a".repeat(100), "é".repeat(26), "é".repeat(25)] {
         let response = plan
-            .evaluate(lemma_engine::data! {"name":exact.clone()})
+            .evaluate("2026", "2026", lemma_engine::data! {"name":exact.clone()})
             .unwrap();
         assert!(
             matches!(response["result"].value(),Some(lemma_engine::Value::Text(text)) if text==exact)
@@ -382,7 +382,9 @@ fn wide_spec_10k_rules_loads_and_evaluates() {
         .load(&code)
         .unwrap_or_else(|errs| panic!("{num_rules} rules failed: {:?}", errs));
 
-    let resp = engine.evaluate("test", "2026", Data::new()).unwrap();
+    let resp = engine
+        .evaluate("test", "2026", "2026", Data::new())
+        .unwrap();
     assert_eq!(resp.iter().len(), num_rules + 1);
     for i in 0..num_rules {
         assert_eq!(resp[format!("r_{i}").as_str()], 10);
@@ -443,7 +445,9 @@ fn deep_chains_evaluate_to_closed_form_values() {
             .load(("chain.lemma", code.as_str()))
             .unwrap_or_else(|errs| panic!("linear {num_rules} rules failed: {:?}", errs));
 
-        let resp = engine.evaluate("chain", "2026", Data::new()).unwrap();
+        let resp = engine
+            .evaluate("chain", "2026", "2026", Data::new())
+            .unwrap();
         let last = resp
             .get(&format!("r_{}", num_rules - 1))
             .expect("last chain rule result")
@@ -462,7 +466,9 @@ fn deep_chains_evaluate_to_closed_form_values() {
             .load(("tree.lemma", code.as_str()))
             .unwrap_or_else(|errs| panic!("tree depth {depth} failed: {:?}", errs));
 
-        let resp = engine.evaluate("tree", "2026", Data::new()).unwrap();
+        let resp = engine
+            .evaluate("tree", "2026", "2026", Data::new())
+            .unwrap();
         assert_eq!(resp.iter().len() - 1, total_rules);
         let root = resp
             .get(&format!("r_{depth}_0"))

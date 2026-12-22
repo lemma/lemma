@@ -64,7 +64,7 @@ struct TypeMemo {
 
 type TypeRow = Vec<(usize, Option<Ty>)>;
 
-trait Slot<T> {
+pub(crate) trait Slot<T> {
     fn store(&mut self, row: &mut Vec<T>, entry: T) -> Result<(), Stop>;
 }
 

@@ -10,7 +10,7 @@ use lemma_engine::data;
 fn or_asks_its_missing_operands_in_order() {
     let engine =
         load_ok("spec s\ndata a: boolean\ndata b: boolean\nrule r: a or b\nrule q: b or a\n");
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "r"), ["a", "b"]);
     assert_eq!(present_paths(&answer, "q"), ["b", "a"]);
     assert_eq!(
@@ -33,14 +33,16 @@ rule r: false
 "#,
     );
     for explain in [false, true] {
-        let answer = engine.evaluate("s", "2026", data! {"x":10}).unwrap();
+        let answer = engine
+            .evaluate("s", "2026", "2026", data! {"x":10})
+            .unwrap();
         if explain {
             assert!(answer["r"].explain().iter().all(|s| s.path() != "y"));
         }
         assert_eq!(present_paths(&answer, "r"), ["m"]);
         assert!(!answer["r"].needed().contains("y"));
     }
-    let answer = engine.evaluate("s", "2026", data! {"x":1}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {"x":1}).unwrap();
     assert_eq!(present_paths(&answer, "r"), ["m"]);
     assert!(answer["r"].needed().contains("y"));
 }
@@ -63,6 +65,7 @@ rule order_total: lines -> sum lines.total
     let answer = engine
         .evaluate(
             "order",
+            "2026",
             "2026",
             data! {"lines":[{"quantity":1},{"price":2}]},
         )
@@ -91,6 +94,7 @@ rule found: (items -> key code -> find "c").price
         let response = engine
             .evaluate(
                 "shop",
+                "2026",
                 "2026",
                 lemma_engine::data! {
                     "items":[{"code":"a","price":1},{"price":2},{"code":"c","price":3}]
@@ -134,13 +138,13 @@ rule result: 0
   unless mode is "use" then i.total
 "#,
     );
-    let answer = engine.evaluate("outer", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("outer", "2026", "2026", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "result"), ["mode"]);
     for key in ["base", "extra"] {
         assert!(answer["result"].needed().contains(key));
     }
     let answer = engine
-        .evaluate("outer", "2026", data! {"mode":"use"})
+        .evaluate("outer", "2026", "2026", data! {"mode":"use"})
         .unwrap();
     assert_eq!(present_paths(&answer, "result"), ["base", "extra"]);
 }
@@ -158,7 +162,7 @@ rule name: "none"
 "#,
     );
     let response = engine
-        .evaluate("lookup", "2026", lemma_engine::data! {})
+        .evaluate("lookup", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let name = &response["name"];
     assert_eq!(name.violations()[0].message.as_deref(), Some("no code"));
@@ -173,7 +177,7 @@ fn a_parent_read_by_two_children_is_explained_once_in_each() {
         "spec s\ndata x: number\nrule p: x * 2\nrule c1: p + 1\nrule c2: p + 2\n",
     );
     let response = engine
-        .evaluate("s", "2026", lemma_engine::data! {"x":3})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"x":3})
         .expect("evaluate");
     for child in ["c1", "c2"] {
         let graph = response[child].explain();

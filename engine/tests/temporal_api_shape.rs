@@ -1,6 +1,6 @@
 #![cfg(feature = "compiler")]
 
-//! Declarations preserve authored date precision. Selected plans expose an instant,
+//! Declarations preserve authored date precision. The caller selects the instant,
 //! and evaluated values keep exact numbers alongside a formatted explanation.
 use lemma_engine::{
     data,
@@ -66,8 +66,14 @@ fn show_effective_fields_are_json_strings() {
         ("2025-05-31T23:59:59.999999Z", "2024-01-01"),
         ("2025-06-01", "2025-06-01"),
     ] {
-        let plan = engine.plan("policy", instant).unwrap();
-        let start = plan.show().declaration.effective_from.as_ref().unwrap();
+        let plan = engine.plan("policy").unwrap();
+        let start = plan
+            .show(instant)
+            .unwrap()
+            .declaration
+            .effective_from
+            .as_ref()
+            .unwrap();
         assert_eq!(to_value(start).unwrap(), expected);
     }
 }
@@ -76,9 +82,9 @@ fn show_effective_fields_are_json_strings() {
 fn latest_version_has_no_end_boundary() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
     for instant in ["2025-07-01", "9999-12-31"] {
-        let plan = engine.plan("policy", instant).unwrap();
+        let plan = engine.plan("policy").unwrap();
         let last = engine.specs().last().unwrap();
-        assert_eq!(plan.show().location, last.location);
+        assert_eq!(plan.show(instant).unwrap().location, last.location);
         assert_eq!(
             to_value(last.declaration.effective_from.as_ref()).unwrap(),
             "2025-06-01"
@@ -107,13 +113,13 @@ fn specs_temporal_fields_are_json_strings() {
 #[test]
 fn rule_result_date_and_time_are_json_strings() {
     let engine = load(DATE_TIME_RULE_SPEC, "temporal_rules.lemma");
-    let plan = engine.plan("temporal_rules", "2025-03-04").unwrap();
-    let response = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("temporal_rules").unwrap();
+    let response = plan.evaluate("2025-03-04", "2025-03-04", data! {}).unwrap();
     for (name, kind, expected) in [
         ("the_date", PrimitiveKind::Date, "2025-03-04"),
         ("the_time", PrimitiveKind::Time, "12:30:45"),
     ] {
-        assert_eq!(plan.primitive(name), Some(kind));
+        assert_eq!(plan.primitive("2025-03-04", name), Some(kind));
         let graph = to_value(response[name].explain().root().unwrap()).unwrap();
         assert_eq!(graph["formatted"], expected);
         assert_eq!(graph["value"], to_value(&response[name]).unwrap()["value"]);
@@ -123,12 +129,12 @@ fn rule_result_date_and_time_are_json_strings() {
 #[test]
 fn date_and_time_type_bounds_are_json_strings() {
     let engine = load(TEMPORAL_BOUNDS_SPEC, "bounds.lemma");
-    let plan = engine.plan("bounds", "2026").unwrap();
+    let plan = engine.plan("bounds").unwrap();
     for (name, expected) in [
         ("start", ["2020-01-01", "2030-12-31"]),
         ("when", ["09:00:00", "17:00:00"]),
     ] {
-        let bounds = plan.bounds(name).unwrap();
+        let bounds = plan.bounds("2026", name).unwrap();
         assert_eq!(
             bounds.iter().map(|b| b.command).collect::<Vec<_>>(),
             [
@@ -151,8 +157,8 @@ fn date_and_time_type_bounds_are_json_strings() {
 #[test]
 fn date_range_and_time_range_values_have_string_endpoints() {
     let engine = load(DATE_RANGE_VALUE_SPEC, "ranges.lemma");
-    let plan = engine.plan("ranges", "2026").unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("ranges").unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     for (name, kind, expected) in [
         (
             "the_window",
@@ -161,7 +167,7 @@ fn date_range_and_time_range_values_have_string_endpoints() {
         ),
         ("the_shift", PrimitiveKind::TimeRange, "09:00:00...17:00:00"),
     ] {
-        assert_eq!(plan.primitive(name), Some(kind));
+        assert_eq!(plan.primitive("2026", name), Some(kind));
         let graph = to_value(answer[name].explain().root().unwrap()).unwrap();
         assert_eq!(graph["formatted"], expected);
         assert_eq!(graph["value"]["type"], "range");
@@ -170,28 +176,43 @@ fn date_range_and_time_range_values_have_string_endpoints() {
 }
 
 #[test]
-fn plan_effective_remains_the_selected_instant() {
+fn show_and_evaluate_select_the_same_declaration() {
     let engine = load(SINGLE_VERSION_SPEC, "solo.lemma");
     let effective = "2024-06-15T12:00:00Z";
-    let plan = engine.plan("solo", effective).unwrap();
-    let response = plan.evaluate(data! {"amount":1}).unwrap();
+    let plan = engine.plan("solo").unwrap();
+    let response = plan
+        .evaluate(effective, effective, data! {"amount":1})
+        .unwrap();
     assert_eq!(response["ok"], 1);
     assert_eq!(
-        plan.effective()
-            .to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
-        effective
+        plan.show(effective)
+            .unwrap()
+            .declaration
+            .effective_from()
+            .unwrap()
+            .to_string(),
+        "2024-01-01"
     );
 }
 
 #[test]
 fn date_granularity_absent_from_api() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
-    let plan = engine.plan("policy", "2024-06-01").unwrap();
+    let plan = engine.plan("policy").unwrap();
     assert_eq!(
-        to_value(plan.show().declaration.effective_from.as_ref()).unwrap(),
+        to_value(
+            plan.show("2024-06-01")
+                .unwrap()
+                .declaration
+                .effective_from
+                .as_ref()
+        )
+        .unwrap(),
         "2024-01-01"
     );
-    let answer = plan.evaluate(data! {"amount":1}).unwrap();
+    let answer = plan
+        .evaluate("2024-06-01", "2024-06-01", data! {"amount":1})
+        .unwrap();
     let json = to_value(&answer).unwrap();
     let exact = json!({"value":{"type":"number","value":{"negative":false,"numerator":"1","denominator":"1"}},"violations":[]});
     assert_eq!(json, json!({"amount":exact,"ok":exact}));
@@ -200,11 +221,106 @@ fn date_granularity_absent_from_api() {
 #[test]
 fn show_carries_only_the_shown_version_window() {
     let engine = load(TWO_VERSION_SPEC, "policy.lemma");
-    let first = engine.plan("policy", "2024-06-01").unwrap();
-    let last = engine.plan("policy", "2025-06-01").unwrap();
+    let plan = engine.plan("policy").unwrap();
     assert_eq!(engine.specs().count(), 2);
-    assert_eq!(first.show().declaration.start_line, 2);
-    assert_eq!(last.show().declaration.start_line, 6);
-    assert_eq!(first.evaluate(data! {"amount":1}).unwrap()["ok"], 1);
-    assert_eq!(last.evaluate(data! {"amount":1}).unwrap()["ok"], 2);
+    assert_eq!(plan.show("2024-06-01").unwrap().declaration.start_line, 2);
+    assert_eq!(plan.show("2025-06-01").unwrap().declaration.start_line, 6);
+    assert_eq!(
+        plan.evaluate("2024-06-01", "2024-06-01", data! {"amount":1})
+            .unwrap()["ok"],
+        1
+    );
+    assert_eq!(
+        plan.evaluate("2025-06-01", "2025-06-01", data! {"amount":1})
+            .unwrap()["ok"],
+        2
+    );
+}
+
+#[test]
+fn one_family_interleaves_inspection_and_evaluation_without_changing_the_clock() {
+    let engine = load(
+        r#"
+spec invoice 2025
+data amount: number -> minimum 5
+rule total: amount
+rule late: now > 2026-01-01
+
+spec invoice 2026
+data balance: number -> minimum 10
+rule due: balance
+rule late: now > 2026-01-01
+"#,
+        "invoice.lemma",
+    );
+    let plan = engine.plan("invoice").unwrap();
+    assert!(plan.show("2024").is_err());
+    assert!(plan.evaluate("2024", "2026", data! {}).is_err());
+    for (date, field, rule, minimum) in [
+        ("2026", "balance", "due", 10),
+        ("2025", "amount", "total", 5),
+        ("2026", "balance", "due", 10),
+    ] {
+        let schema = plan.input_schema(date).unwrap();
+        assert_eq!(schema["required"], json!([field]));
+        assert!(schema["properties"].get("now").is_none());
+        assert_eq!(plan.needed_by(date, "now"), None);
+        let inactive = if field == "balance" {
+            "amount"
+        } else {
+            "balance"
+        };
+        assert_eq!(plan.needed_by(date, inactive), None);
+        assert!(schema["x-lemma-rules"].get(rule).is_some());
+        assert_eq!(plan.needed_by(date, field).unwrap(), [rule]);
+        assert_eq!(
+            plan.bounds(date, field).unwrap()[0].value.to_string(),
+            minimum.to_string()
+        );
+        assert!(plan.show("2024").is_err());
+        let mut data = lemma_engine::Data::new();
+        data.insert(field, minimum);
+        let answer = plan.evaluate(date, "2025-12-31", data).unwrap();
+        assert_eq!(answer[rule], minimum);
+        assert!(matches!(
+            answer["late"].value(),
+            Some(lemma_engine::Value::Boolean(false))
+        ));
+        let next = plan.evaluate(date, "2026-01-02", data! {}).unwrap();
+        assert!(matches!(
+            next["late"].value(),
+            Some(lemma_engine::Value::Boolean(true))
+        ));
+    }
+}
+
+#[test]
+fn inherited_schema_follows_each_inspection_date() {
+    let engine = load(
+        r#"
+spec tariff 2025
+data rate: number
+rule price: rate
+spec tariff 2026
+data cost: number
+rule price: cost
+spec invoice 2025
+uses tariff
+rule total: tariff.price
+"#,
+        "invoice.lemma",
+    );
+    let plan = engine.plan("invoice").unwrap();
+    for (date, field) in [("2026", "tariff.cost"), ("2025", "tariff.rate")] {
+        let schema = plan.input_schema(date).unwrap();
+        assert_eq!(schema["required"], json!([field]));
+        assert!(plan.input_kind(date, field).is_ok());
+        let other = if field == "tariff.cost" {
+            "tariff.rate"
+        } else {
+            "tariff.cost"
+        };
+        assert_eq!(plan.needed_by(date, other), None);
+        assert_eq!(plan.needed_by(date, field).unwrap(), ["total"]);
+    }
 }

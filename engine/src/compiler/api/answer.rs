@@ -8,7 +8,7 @@ use super::data::{path_string, segments};
 use super::AnswerFormats;
 use crate::runtime::{
     eval::{heap::Cell, outcome::Outcome as CoreOutcome, query::graph::KeyGraph},
-    math::rationals::{parts, small_integer},
+    math::rationals::small_integer,
     Segment, Span,
 };
 use std::sync::Arc;
@@ -316,11 +316,16 @@ impl Requirement {
         );
         match self {
             Self::Length => Some("The text must have the specified length."),
-            Self::Decimals => Some("The number exceeds the permitted decimal places."),
             Self::Options => Some("The value must be one of the available options."),
             Self::EmptyAverage => Some("Cannot compute the average of an empty list."),
             Self::Lower => Some("The lower endpoint is below the minimum"),
             Self::Upper => Some("The upper endpoint is above the maximum"),
+            Self::Above if range => Some("The span width must be above the bound"),
+            Self::Below if range => Some("The span width must be below the bound"),
+            Self::Above => Some("The value must be above the bound"),
+            Self::Below => Some("The value must be below the bound"),
+            Self::LowerExclusive => Some("The lower endpoint must be above the bound"),
+            Self::UpperExclusive => Some("The upper endpoint must be below the bound"),
             Self::Minimum if range => Some("The span is below the minimum width"),
             Self::Maximum if range => Some("The span is above the maximum width"),
             Self::Minimum => Some("The value is below the minimum"),
@@ -341,14 +346,10 @@ fn decode_result(state: &State, result: CoreOutcome) -> Option<Value> {
 
 impl PartialEq<rust_decimal::Decimal> for Value {
     fn eq(&self, other: &rust_decimal::Decimal) -> bool {
-        use crate::runtime::math::naturals::same;
         let Self::Number(n) = self else {
             return false;
         };
-        let expected = parts(&crate::compiler::DecimalNumber::from(*other).rational());
-        n.is_negative() == expected.is_negative()
-            && same(n.numerator(), expected.numerator())
-            && same(n.denominator(), expected.denominator())
+        *n == crate::Rational::from(*other)
     }
 }
 

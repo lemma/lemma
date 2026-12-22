@@ -21,7 +21,7 @@ rule first_name:
 #[test]
 fn whole_list_replace() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Grace", "salary": lemma_engine::InputValue::Amount("9500".parse().unwrap(),"eur".into()),}]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05","2026-10-05", lemma_engine::data!{"staff": [{"name": "Grace", "salary": lemma_engine::InputValue::Amount("9500".parse().unwrap(),"eur".into()),}]}).expect("evaluate");
     assert_eq!(response["n"], 1);
     assert!(
         matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
@@ -32,7 +32,12 @@ fn whole_list_replace() {
 fn empty_list_replace() {
     let engine = crate::document::load_ok(payroll());
     let response = engine
-        .evaluate("payroll", "2026-10-05", lemma_engine::data! {"staff": []})
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"staff": []},
+        )
         .expect("evaluate");
     assert_eq!(response["n"], 0);
 }
@@ -78,6 +83,7 @@ fn misspelled_row_field_is_an_invalid_path() {
         .evaluate(
             "payroll",
             "2026-10-05",
+            "2026-10-05",
             lemma_engine::data! {"staff": [{"nme": "Grace"}]},
         )
         .err()
@@ -104,7 +110,12 @@ rule r: 1
 "#,
     );
     let err = engine
-        .evaluate("s", "2026-10-05", lemma_engine::data! {"lineage.1.x": 1})
+        .evaluate(
+            "s",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"lineage.1.x": 1},
+        )
         .err()
         .expect("unknown path");
     assert_eq!(err.to_string(), "unknown input path lineage.1.x");
@@ -116,6 +127,7 @@ fn literal_on_list_violates_shape() {
     let answer = engine
         .evaluate(
             "payroll",
+            "2026-10-05",
             "2026-10-05",
             lemma_engine::data! {"staff": "Ada"},
         )
@@ -134,7 +146,12 @@ rule r: salary
 "#,
     );
     let answer = engine
-        .evaluate("sample", "2026-10-05", lemma_engine::data! {"salary": [1]})
+        .evaluate(
+            "sample",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"salary": [1]},
+        )
         .unwrap();
     assert_requirement(&answer, "r", Requirement::Shape);
     assert_eq!(answer["r"].violations()[0].path, "salary");
@@ -196,7 +213,12 @@ rule r: name
 "#,
     );
     let answer = engine
-        .evaluate("sample", "2026-10-05", lemma_engine::data! {"name": true})
+        .evaluate(
+            "sample",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"name": true},
+        )
         .unwrap();
     assert_requirement(&answer, "r", Requirement::Shape);
     assert_eq!(answer["r"].violations()[0].path, "name");
@@ -230,6 +252,7 @@ fn unknown_row_field_is_an_invalid_path() {
     let err = engine
         .evaluate(
             "payroll",
+            "2026-10-05",
             "2026-10-05",
             lemma_engine::data! {"staff": [{"bonus": 1}]},
         )
@@ -551,7 +574,7 @@ rule n:
 #[test]
 fn rows_numbered_in_supplied_order() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [ {"name": "Grace", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}, {"name": "Ada", "salary": lemma_engine::InputValue::Amount("2".parse().unwrap(),"eur".into())}, ]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05","2026-10-05", lemma_engine::data!{"staff": [ {"name": "Grace", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}, {"name": "Ada", "salary": lemma_engine::InputValue::Amount("2".parse().unwrap(),"eur".into())}, ]}).expect("evaluate");
     assert!(
         matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
     );
@@ -617,7 +640,7 @@ rule cost:
 #[test]
 fn uses_list_alias_binds_as_input_key() {
     let engine = crate::document::load_ok(payroll());
-    let response = engine.evaluate("payroll","2026-10-05",lemma_engine::data!{"staff": [{"name": "Ada", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}]}).expect("evaluate");
+    let response = engine.evaluate("payroll","2026-10-05","2026-10-05", lemma_engine::data!{"staff": [{"name": "Ada", "salary": lemma_engine::InputValue::Amount("1".parse().unwrap(),"eur".into())}]}).expect("evaluate");
     assert_eq!(response["n"], 1);
 }
 #[test]
@@ -822,7 +845,9 @@ rule r: n
     );
     let mut inputs = lemma_engine::Data::new();
     inputs.insert("n", lemma_engine::InputValue::Integer(7));
-    let answer = engine.evaluate("sample", "2026-10-05", inputs).unwrap();
+    let answer = engine
+        .evaluate("sample", "2026-10-05", "2026-10-05", inputs)
+        .unwrap();
     assert_eq!(answer["r"], 7);
 }
 
@@ -904,6 +929,7 @@ rule out: c.first_qty
         .evaluate(
             "wrapper",
             "2026-10-05",
+            "2026-10-05",
             lemma_engine::data! {"c.items": [{"id": "a", "qty": 5}]},
         )
         .expect("evaluate");
@@ -944,7 +970,9 @@ fn evaluate_order_rule_with(rule: &str, import_rate: Option<&str>) -> lemma_engi
     if let Some(rate) = import_rate {
         inputs.insert("line.rate", Decimal::from_str_exact(rate).unwrap());
     }
-    engine.evaluate("order", "2026-10-05", inputs).unwrap()
+    engine
+        .evaluate("order", "2026-10-05", "2026-10-05", inputs)
+        .unwrap()
 }
 
 fn evaluate_order_rule(rule: &str) -> lemma_engine::Answer {

@@ -16,10 +16,15 @@ rule r: n
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("s", "2026").unwrap();
-    assert!(plan.show().repository.is_none());
-    assert_eq!(plan.show().declaration.data[0].reference.to_string(), "n");
-    assert_eq!(plan.show().declaration.rules[0].name, "r");
+    let plan = engine.plan("s").unwrap();
+    assert!(plan.show("2026").unwrap().repository.is_none());
+    assert_eq!(
+        plan.show("2026").unwrap().declaration.data[0]
+            .reference
+            .to_string(),
+        "n"
+    );
+    assert_eq!(plan.show("2026").unwrap().declaration.rules[0].name, "r");
 }
 
 #[test]
@@ -43,9 +48,16 @@ rule answer: 99
 "#,
         ))
         .unwrap();
-    let plan = engine.plan(("alpha", "duped"), "2026").unwrap();
-    assert_eq!(plan.show().repository.as_deref(), Some("alpha"));
-    assert_eq!(plan.evaluate(lemma_engine::data! {}).unwrap()["answer"], 1);
+    let plan = engine.plan(("alpha", "duped")).unwrap();
+    assert_eq!(
+        plan.show("2026").unwrap().repository.as_deref(),
+        Some("alpha")
+    );
+    assert_eq!(
+        plan.evaluate("2026", "2026", lemma_engine::data! {})
+            .unwrap()["answer"],
+        1
+    );
 }
 
 #[test]
@@ -64,11 +76,11 @@ rule total: calc.price
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("cashier", "2026").unwrap();
-    let id = plan.identity_at("calc").unwrap();
+    let plan = engine.plan("cashier").unwrap();
+    let id = plan.identity_at("2026", "calc").unwrap();
     assert_eq!(id.name, "pricing");
     assert_eq!(id.repository.as_deref(), None);
-    assert_eq!(plan.needed_by("calc.price"), Some(vec!["total"]));
+    assert_eq!(plan.needed_by("2026", "calc.price"), Some(vec!["total"]));
 }
 
 #[test]
@@ -90,14 +102,14 @@ rule r: a.b.x
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("outer", "2026").unwrap();
-    let id = plan.identity_at("a").unwrap();
+    let plan = engine.plan("outer").unwrap();
+    let id = plan.identity_at("2026", "a").unwrap();
     assert_eq!(id.name, "mid");
     assert_eq!(id.repository.as_deref(), None);
-    let id = plan.identity_at("a.b").unwrap();
+    let id = plan.identity_at("2026", "a.b").unwrap();
     assert_eq!(id.name, "leaf");
     assert_eq!(id.repository.as_deref(), None);
-    assert_eq!(plan.needed_by("a.b.x"), Some(vec!["r"]));
+    assert_eq!(plan.needed_by("2026", "a.b.x"), Some(vec!["r"]));
 }
 
 #[test]
@@ -133,15 +145,15 @@ rule right: b.n
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("consumer", "2026").unwrap();
-    let id = plan.identity_at("a").unwrap();
+    let plan = engine.plan("consumer").unwrap();
+    let id = plan.identity_at("2026", "a").unwrap();
     assert_eq!(id.name, "duped");
     assert_eq!(id.repository.as_deref(), Some("alpha"));
-    let id = plan.identity_at("b").unwrap();
+    let id = plan.identity_at("2026", "b").unwrap();
     assert_eq!(id.name, "duped");
     assert_eq!(id.repository.as_deref(), Some("beta"));
-    assert_eq!(plan.needed_by("a.n"), Some(vec!["left"]));
-    assert_eq!(plan.needed_by("b.n"), Some(vec!["right"]));
+    assert_eq!(plan.needed_by("2026", "a.n"), Some(vec!["left"]));
+    assert_eq!(plan.needed_by("2026", "b.n"), Some(vec!["right"]));
 }
 
 #[test]
@@ -158,14 +170,14 @@ rule r: elapsed
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("s", "2026").unwrap();
-    let id = plan.identity_at("u").unwrap();
+    let plan = engine.plan("s").unwrap();
+    let id = plan.identity_at("2026", "u").unwrap();
     assert_eq!(id.name, "std");
     assert_eq!(id.repository.as_deref(), Some("lemma"));
-    assert_eq!(plan.needed_by("elapsed"), Some(vec!["r"]));
+    assert_eq!(plan.needed_by("2026", "elapsed"), Some(vec!["r"]));
     let lemma_engine::parsing::DataValue::Definition {
         base: Some(base), ..
-    } = &plan.show().declaration.data[1].value
+    } = &plan.show("2026").unwrap().declaration.data[1].value
     else {
         panic!("elapsed type")
     };

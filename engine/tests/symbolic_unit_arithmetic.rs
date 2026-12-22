@@ -361,8 +361,8 @@ fn local_month_does_not_make_its_measure_a_calendar_period() {
     let code = r#"spec bad_unit
 data duration: measure
   -> unit month: 1"#;
-    let plan = document::load_ok(code).plan("bad_unit", "2026").unwrap();
-    assert_eq!(plan.units("duration").unwrap(), ["month"]);
+    let plan = document::load_ok(code).plan("bad_unit").unwrap();
+    assert_eq!(plan.units("2026", "duration").unwrap(), ["month"]);
 }
 
 #[test]
@@ -406,6 +406,7 @@ rule deadline: veto "Everything is fine: no deadline"
     let answer = document::load_ok(code)
         .evaluate(
             "burn_baby_burn",
+            "2026-03-07",
             "2026-03-07",
             data! {
                 "balance": InputValue::Amount(120000.into(), "eur".into()),

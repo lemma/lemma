@@ -14,7 +14,7 @@ fn invalid_number(literal: &str, code: &str) {
     let mut engine = Engine::new();
     engine.load(("fuzz_binding", code)).unwrap();
     let answer = engine
-        .evaluate("fuzz_test", FIXED_NOW, data! {"x":literal})
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":literal})
         .unwrap();
     let failures = answer["doubled"].violations();
     assert_eq!(failures.len(), 1);
@@ -42,7 +42,9 @@ fn fuzz_deeply_nested_completes_fast() {
         elapsed.as_millis()
     );
     assert_eq!(
-        engine.evaluate("fuzz_nested", FIXED_NOW, data! {}).unwrap()["deeply_nested"],
+        engine
+            .evaluate("fuzz_nested", FIXED_NOW, FIXED_NOW, data! {})
+            .unwrap()["deeply_nested"],
         6
     );
 }
@@ -113,7 +115,7 @@ rule band_out: band
         );
         let qualified;
         let code = if name == "veto_and_range" {
-            assert_eq!(engine.plan(name,FIXED_NOW).err().unwrap().to_string(),
+            assert_eq!(engine.plan(name).err().unwrap().to_string(),
            "veto_and_range.lemma:101..135: ambiguous unit kilogram, use mass.kilogram or std.mass.kilogram");
             qualified = code.replace(
                 "1 kilogram...5 kilogram",
@@ -126,14 +128,14 @@ rule band_out: band
         };
         let specs = serde_json::to_value(engine.specs().collect::<Vec<_>>()).unwrap();
         assert_eq!(specs.as_array().unwrap().len(), 1);
-        let plan = engine.plan(name, FIXED_NOW).unwrap();
-        assert_eq!(&*plan.show().source, code);
-        let show = serde_json::to_value(plan.show()).unwrap();
+        let plan = engine.plan(name).unwrap();
+        assert_eq!(&*plan.show(FIXED_NOW).unwrap().source, code);
+        let show = serde_json::to_value(plan.show(FIXED_NOW).unwrap()).unwrap();
         assert_eq!(show["name"], name);
         assert_eq!(show, specs[0]);
-        let response = plan.evaluate(data! {}).unwrap();
+        let response = plan.evaluate(FIXED_NOW, FIXED_NOW, data! {}).unwrap();
         let json = serde_json::to_value(&response).unwrap();
-        for rule in &plan.show().declaration.rules {
+        for rule in &plan.show(FIXED_NOW).unwrap().declaration.rules {
             let name = rule.name.as_str();
             assert_eq!(json[name], serde_json::to_value(&response[name]).unwrap());
             serde_json::to_string(response[name].explain()).unwrap();
@@ -151,7 +153,7 @@ fn data_binding_at_max_fractional_digits_evaluates() {
     engine.load(("fuzz_binding", code)).unwrap();
     let input = Decimal::from_str_exact(&literal).unwrap();
     let response = engine
-        .evaluate("fuzz_test", FIXED_NOW, data! {"x":input})
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"x":input})
         .unwrap();
     let expected = Decimal::from_str_exact(&format!("0.{}", "2".repeat(scale))).unwrap();
     assert!(response["doubled"].value().unwrap() == expected);
@@ -179,7 +181,7 @@ rule total: items -> sum price
     engine.load(("fuzz_binding_multi", code)).unwrap();
     let data = data! {"n":3,"b":true,"items.1.price":InputValue::Amount(9.into(),"eur".into()),"nosuch":[false]};
     let error = engine
-        .evaluate("fuzz_test", FIXED_NOW, data)
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data)
         .err()
         .expect("unknown input");
     assert!(
@@ -187,7 +189,7 @@ rule total: items -> sum price
         "{error:?}"
     );
     let answer = engine
-        .evaluate("fuzz_test", FIXED_NOW, data! {"n":true})
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {"n":true})
         .unwrap();
     let failures = answer["rn"].violations();
     assert_eq!(failures.len(), 1);
@@ -205,7 +207,7 @@ rule doubled: x * 2
     let mut engine = Engine::new();
     engine.load(("fuzz_explain", code)).unwrap();
     let answer = engine
-        .evaluate("fuzz_explain", FIXED_NOW, data! {})
+        .evaluate("fuzz_explain", FIXED_NOW, FIXED_NOW, data! {})
         .unwrap();
     let graph = answer["doubled"].explain();
     serde_json::to_string(&(&answer, graph)).unwrap();
@@ -231,17 +233,15 @@ rule test_expr: (x + y) * 2
     let mut engine = Engine::new();
     engine.load(("fuzz_expr", code)).unwrap();
     assert_eq!(
-        engine
-            .plan("fuzz_test", FIXED_NOW)
-            .err()
-            .unwrap()
-            .to_string(),
+        engine.plan("fuzz_test").err().unwrap().to_string(),
         "fuzz_expr:148..169: ambiguous unit kilogram, use m.kilogram or std.mass.kilogram"
     );
     engine
         .replace("fuzz_expr", &code.replace("1 kilogram", "1 m.kilogram"))
         .unwrap();
-    let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+    let answer = engine
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+        .unwrap();
     assert_eq!(answer["test_expr"], 300);
 }
 
@@ -263,7 +263,9 @@ fn fuzz_promoted_adversarial_literal_soup_no_panic() {
     let mut engine = Engine::new();
     engine.load(("fuzz_literal_soup", code.as_str())).unwrap();
     let run = || {
-        let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+        let answer = engine
+            .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+            .unwrap();
         assert!(matches!(answer["echo"].value(),Some(Value::Text(s)) if s==soup));
         let graph = answer["echo"].explain();
         assert_eq!(graph.root().unwrap().path(), "echo");
@@ -283,7 +285,9 @@ rule fractional: 2 ^ 50%
     let mut engine = Engine::new();
     engine.load(("fuzz_power", code)).unwrap();
     let start = std::time::Instant::now();
-    let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+    let answer = engine
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+        .unwrap();
     assert_eq!(answer["powered"], 1);
     assert!(matches!(
         answer["fractional"].value(),
@@ -328,7 +332,9 @@ rule composed:
 "#;
     let mut engine = Engine::new();
     engine.load(("fuzz_lists_uses", code)).unwrap();
-    let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+    let answer = engine
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+        .unwrap();
     assert_eq!(answer["listed"], 3);
     assert_eq!(answer["composed"], 3);
 }
@@ -350,7 +356,9 @@ fn fuzz_structured_literal_kinds_load() {
         let mut engine = Engine::new();
         let file = format!("fuzz_literal_{name}");
         engine.load((file.as_str(), code.as_str())).unwrap();
-        let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+        let answer = engine
+            .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+            .unwrap();
         assert!(answer["test_value"].value().is_some(), "{name}");
         serde_json::to_string(&answer).unwrap();
     }
@@ -381,7 +389,9 @@ rule with_list: items -> where qty > 0 -> count
 "#;
     let mut engine = Engine::new();
     engine.load(("fuzz_expr_grown", code)).unwrap();
-    let answer = engine.evaluate("fuzz_test", FIXED_NOW, data! {}).unwrap();
+    let answer = engine
+        .evaluate("fuzz_test", FIXED_NOW, FIXED_NOW, data! {})
+        .unwrap();
     assert_eq!(answer["with_unless"], 0);
     assert_eq!(answer["with_list"], 2);
 }

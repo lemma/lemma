@@ -16,8 +16,8 @@ data x: 1
 "#;
     let loaded = engine.load(("meta_test.lemma", code));
     loaded.unwrap();
-    let plan = engine.plan("meta_test", "2025-06-01").unwrap();
-    let meta = &plan.show().declaration.meta_fields;
+    let plan = engine.plan("meta_test").unwrap();
+    let meta = &plan.show("2025-06-01").unwrap().declaration.meta_fields;
     let expected = [
         ("title", "Test Spec"),
         ("version", "v1.2.3"),
@@ -42,8 +42,8 @@ data x: 1
 "#;
     let loaded = engine.load(("meta_numeric_title.lemma", code));
     loaded.unwrap();
-    let plan = engine.plan("meta_numeric_title", "2025-06-01").unwrap();
-    let meta = &plan.show().declaration.meta_fields;
+    let plan = engine.plan("meta_numeric_title").unwrap();
+    let meta = &plan.show("2025-06-01").unwrap().declaration.meta_fields;
     let expected = [("title", "123")];
     assert_eq!(meta.len(), expected.len());
     for (field, (name, value)) in meta.iter().zip(expected) {

@@ -9,40 +9,37 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-/-- The length of a text as a number. -/
+/-- Text length fits a compact rational even on a 64-bit machine. -/
 theorem text_length_spec (s : alloc.vec.Vec U32) :
-    (do
-      let i1 ← lift (UScalar.cast .U64 (alloc.vec.Vec.len s))
-      let n ← math.naturals.from_u64 i1
-      let r ← math.rationals.whole false n
-      primitives.plain r) ⦃ r => r.Rep (some (.ok (.num (s.val.length : ℚ)))) ⦄ := by
-  simp only [lift, bind_ok]
+    ∃ r : math.rationals.Rational,
+      math.rationals.small_of false (UScalar.cast .U128 (alloc.vec.Vec.len s)) 1#u128 = ok r ∧
+      Rational.Valid r ∧ Rational.toQ r = s.val.length := by
+  let n := UScalar.cast .U128 s.len
   have hb : s.val.length < 2 ^ 64 := by
     have h2 : s.val.length ≤ Usize.max := s.property
     rcases Usize.bounds_eq with h | h <;> rw [h] at h2 <;> simp [U32.max_eq, U64.max_eq] at h2 <;>
       omega
-  have hc : (UScalar.cast .U64 (alloc.vec.Vec.len s)).val = s.val.length := by
-    have : (alloc.vec.Vec.len s).val = s.val.length := rfl
-    rw [UScalar.cast_val_eq, this]
-    exact Nat.mod_eq_of_lt (by simpa using hb)
-  step as ⟨n, hnw, hnv⟩
-  have hlt : Natural.value n < limit := by
-    rw [hnv, hc]
-    exact lt_of_lt_of_le hb (Nat.pow_le_pow_right (n := 2) (by norm_num) (show 64 ≤ limitBits by unfold limitBits; norm_num))
-  step with whole_operand false hnw hlt as ⟨r, hr, hrv⟩
-  have hq : Rational.toQ r = (s.val.length : ℚ) := by
-    show Rational.value r = _
-    rw [hrv, hnv, hc]
-    simp [signed]
-  have := plain_spec hr
-  rwa [hq] at this
+  have hc : n.val = s.val.length := by
+    unfold n
+    rw [UScalar.cast_val_eq]
+    change s.val.length % 2 ^ 128 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  obtain ⟨r,call,valid,number⟩ := spec_imp_exists (small_of_operand false n 1#u128
+    (by rw [hc,smallBound_eq]; omega) (by rw [smallBound_eq]; decide) (by decide)
+    (by change Nat.Coprime _ 1; simp))
+  refine ⟨r,call,valid,?_⟩
+  show Rational.value r = _
+  rw [number,hc,signed_false]
+  simp
 
-theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Valid) :
-    primitives.unary op x ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr [x.toValue]) ⦄ := by
+theorem unary_checked (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Valid) :
+    PrimitiveSpec (exactUnary op) x.dimension.val.length
+      (fun limbs dims state => primitives.try_unary limbs dims state op x)
+      (Ir.Op.apply δRust op.toIr [x.toValue]) := by
   obtain ⟨⟨hsc, hsh, hne⟩, hbd⟩ := hx
   obtain ⟨sc, dim⟩ := x
   simp only at hsc hsh hne hbd
-  unfold primitives.unary
+  unfold primitives.try_unary
   cases sc with
   | Bool a =>
     have h0 := hne (by simp [primitives.Sc.IsNum])
@@ -53,11 +50,13 @@ theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Val
         simp [ir.syntax.Op.toIr, Ir.Op.apply, primitives.Operand.toValue, primitives.Sc.toIr,
           Ir.make, Ir.view, h0, dimOf]
       rw [hL]
-      simpa using holds_spec (!a)
+      obtain ⟨out,finish,rep⟩ := spec_imp_exists (holds_spec (!a))
+      exact PrimitiveSpec.immediate rep fun _ _ _ => by simp [finish]
     · cases op <;> first
         | exact absurd rfl hop
         | simp [ir.syntax.Op.toIr, Ir.Op.apply, primitives.Operand.toValue, primitives.Sc.toIr,
-            Ir.make, Ir.view, h0, dimOf, primitives.Applied.Rep]
+            Ir.make, Ir.view, h0, dimOf]
+          exact PrimitiveSpec.undefined
   | Num a =>
     simp only
     have := number_prim_spec op (a := a) (alloc.vec.Vec.deref dim) hsc (by simpa using hsh)
@@ -65,7 +64,7 @@ theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Val
     simpa [primitives.Operand.toValue, primitives.Sc.toIr] using this
   | Ratio a =>
     simp only
-    have := ratio_prim_spec op hsc
+    have := ratio_prim_spec op (width := dim.val.length) hsc
     have h0 := hne (by simp [primitives.Sc.IsNum])
     simpa [primitives.Operand.toValue, primitives.Sc.toIr, Ir.make, h0, dimOf] using this
   | Text s =>
@@ -78,10 +77,22 @@ theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Val
         simp [ir.syntax.Op.toIr, Ir.Op.apply, primitives.Operand.toValue, primitives.Sc.toIr,
           Ir.make, Ir.view, h0, dimOf]
       rw [hL]
-      exact text_length_spec s
+      obtain ⟨r,call,valid,number⟩ := text_length_spec s
+      obtain ⟨out,finish,rep⟩ := spec_imp_exists (plain_spec valid)
+      rw [number] at rep
+      have len : s.deref.len = s.len := by apply UScalar.eq_of_val_eq; simp [alloc.vec.Vec.deref]
+      exact PrimitiveSpec.immediate rep fun _ _ _ => by simp [len,primitives.text,lift,call,finish]
     · cases op <;> first
         | exact absurd rfl hop
         | simp [ir.syntax.Op.toIr, Ir.Op.apply, primitives.Operand.toValue, primitives.Sc.toIr,
-            Ir.make, Ir.view, h0, dimOf, primitives.Applied.Rep]
+            Ir.make, Ir.view, h0, dimOf, primitives.text]
+          exact PrimitiveSpec.undefined
+
+theorem unary_prim_spec (op : ir.syntax.Op) (x : primitives.Operand) (hx : x.Valid) :
+    primitives.unary op x ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr [x.toValue]) ⦄ := by
+  obtain ⟨out,rep,call,_⟩ := unary_checked op x hx
+  unfold directPrimitive at call
+  simp only [primitives.unary,call,bind_ok,uncurry,plan.types.copied,spec_ok]
+  exact rep
 
 end Lemma.Proofs

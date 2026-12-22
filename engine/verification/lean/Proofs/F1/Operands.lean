@@ -3,6 +3,7 @@ public import Proofs.Steps.GivenCells
 public import Proofs.Steps.PureHas
 public import Proofs.Steps.ListsCells
 public import Proofs.Steps.PureIntern
+public import Proofs.F1.PrimitiveCalls
 public import Proofs.F1.Support
 public import Proofs.Steps.ListsFrame
 public import Proofs.Steps.KeyedBasics
@@ -36,35 +37,89 @@ def OperandOf (x : Value) (o : primitives.Operand) : Prop :=
     o.dimension.val.length ≤ measureLimit ∧ (∀ q ∈ o.dimension.val, q.1.val < measureLimit) ∧
     (x.DimBounded → DimBound o.dimension.val)
 
-/-- What a primitive reads of the value of a cell. -/
-theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
+open Ir.Execution
+
+/-- The caller owns both kinds of storage. The payload sizes refer to
+the returned operand, including the dimension of a measured number. -/
+def OperandRead (heap : eval.heap.Heap) (v : Usize) (answer : Option primitives.Operand) : Prop :=
+  ∃ events : Nat → List Event,
+    (∀ stride, OperandReads stride
+      (match answer with | some ⟨.Text words,_⟩ => words.val.length | _ => 0)
+      (match answer with | some operand => operand.dimension.val.length | none => 0)
+      (events stride)) ∧
+    ∀ {M : Type} {trace : CopyTrace M} {limbs : plan.premises.TableBuffer M U32}
+      {dims : plan.premises.TableBuffer M (Usize × I64)} {state : M} {prior : List Event} {stride : Nat},
+      trace.Fresh limbs 4 → trace.Fresh dims stride → trace.live state prior →
+      trace.Returns (prior ++ events stride)
+        (eval.cells.try_operand_of limbs dims heap v state) answer
+
+theorem OperandRead.direct {heap : eval.heap.Heap} {v : Usize} {answer}
+    (checked : OperandRead heap v answer) : eval.cells.operand_of heap v = ok answer := by
+  obtain ⟨events,_,run⟩ := checked
+  have h := CopyTrace.direct_ok (run (prior := []) (state := ()) (CopyTrace.direct_fresh _ 4)
+    (CopyTrace.direct_fresh _ 1) trivial)
+  simp only [eval.cells.operand_of,h,bind_ok,uncurry,plan.types.copied]
+
+theorem OperandRead.immediate {heap : eval.heap.Heap} {v : Usize} {answer}
+    (same : ∀ {M : Type} (limbs : plan.premises.TableBuffer M U32)
+      (dims : plan.premises.TableBuffer M (Usize × I64)) (state : M),
+      eval.cells.try_operand_of limbs dims heap v state = ok (.Ok answer,state)) :
+    OperandRead heap v answer := by
+  refine ⟨fun _ => [],fun _ => .immediate,?_⟩
+  intro M trace limbs dims state prior stride numbers dimensions live
+  simp only [same,List.append_nil]
+  exact CopyTrace.done _ live
+
+/-- Primitive inputs retain the source value and follow the exact
+reads of the heap, including both large magnitudes before any dimension. -/
+theorem operand_of_checked {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
     {x : Value} (hv : ValueRep nodes heap v.val x) :
-    eval.cells.operand_of heap v ⦃ r =>
+    ∃ r, OperandRead heap v r ∧
       match Ir.view x with
       | none => r = none
-      | some _ => ∃ o, r = some o ∧ OperandOf x o ⦄ := by
-  unfold eval.cells.operand_of
+      | some _ => ∃ o, r = some o ∧ OperandOf x o := by
   cases hv with
-  | bool h =>
-    rw [given_index_cell heap v _ h]
+  | @bool _ b h =>
+    refine ⟨some ⟨.Bool b,alloc.vec.Vec.new _⟩,.immediate ?_,?_⟩
+    · intros; simp [eval.cells.try_operand_of,given_index_cell heap v _ h]
     simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum,
       DimShape, DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf]
-  | num h hr0 hv hq =>
-    rw [given_index_cell heap v _ h]
-    step with rational_spec heap hr0 as ⟨r, hr⟩
-    subst hr
-    simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
-      DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hv, hq]
+  | @num _ x r q h hr0 hv hq =>
+    refine ⟨some ⟨.Num r,alloc.vec.Vec.new _⟩,?_,?_⟩
+    · obtain ⟨writes,len⟩ := rational_writes hv
+      refine ⟨fun _ => rationalWrites r,fun stride => ?_,?_⟩
+      · simpa [freshEvents] using (OperandReads.numeric (stride := stride) (text := 0)
+          (width := 0) writes len)
+      intro M trace limbs dims state prior stride numbers dimensions live
+      simp only [eval.cells.try_operand_of,given_index_cell heap v _ h,bind_ok]
+      apply (rational_read heap hr0 numbers live).map
+      · intro t call
+        simp [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro t reason fail
+        simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    simp [Ir.view,OperandOf,primitives.Operand.Ok,primitives.Sc.Valid,primitives.Sc.IsNum,DimShape,
+      DimBound,alloc.vec.Vec.new,primitives.Operand.view,primitives.Sc.toIr,dimOf,hv,hq]
   | @amt _ x r m q n h hr0 hv hq hm =>
-    rw [given_index_cell heap v _ h]
+    obtain ⟨writes,len⟩ := rational_writes hv
     cases m with
     | Ratio =>
       cases n with
       | ratio =>
-        step with rational_spec heap hr0 as ⟨r', hr'⟩
-        subst hr'
-        simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
-          DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hv, hq]
+        refine ⟨some ⟨.Ratio r,alloc.vec.Vec.new _⟩,?_,?_⟩
+        · refine ⟨fun _ => rationalWrites r,fun stride => ?_,?_⟩
+          · simpa [freshEvents] using (OperandReads.numeric (stride := stride) (text := 0)
+              (width := 0) writes len)
+          intro M trace limbs dims state prior stride numbers dimensions live
+          simp only [eval.cells.try_operand_of,given_index_cell heap v _ h,bind_ok]
+          apply (rational_read heap hr0 numbers live).map
+          · intro t call
+            simp [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+          · intro t reason fail
+            simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+        simp [Ir.view,OperandOf,primitives.Operand.Ok,primitives.Sc.Valid,primitives.Sc.IsNum,DimShape,
+          DimBound,alloc.vec.Vec.new,primitives.Operand.view,primitives.Sc.toIr,dimOf,hv,hq]
       | dimension d => simp [CellMeasRep] at hm
     | Dimension dv =>
       cases n with
@@ -72,41 +127,66 @@ theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {
       | dimension d =>
         obtain ⟨hsp, hd⟩ : SpanIn heap.dims.val dv ∧ DimListRep (spanOf heap.dims.val dv) d := hm
         obtain ⟨hsh, hlt, rfl⟩ := Tt_dimRep_iff.mp hd
-        step with rational_spec heap hr0 as ⟨r', hr'⟩
-        subst hr'
-        have hds : eval.heap.Heap.dims_of heap dv ⦃ r => r.val = spanOf heap.dims.val dv ⦄ := by
-          unfold eval.heap.Heap.dims_of
-          exact range_of_deref_spec heap.dims dv hsp
-        step with hds as ⟨sl, hsl⟩
-        have hcopy := Lists.copy_dimension_spec sl
-        step with hcopy as ⟨c, hc⟩
+        obtain ⟨sl,read,hsl⟩ := spec_imp_exists (range_of_deref_spec heap.dims dv hsp)
+        obtain ⟨c,hc,copy⟩ := dimension_copy_checked sl
+        refine ⟨some ⟨.Num r,c⟩,?_,?_⟩
+        · refine ⟨fun stride => rationalWrites r ++ freshEvents sl.val.length stride,fun stride => ?_,?_⟩
+          · simp only [hc]
+            exact .numeric writes len
+          intro M trace limbs dims state prior stride numbers dimensions live
+          simp only [eval.cells.try_operand_of,given_index_cell heap v _ h,bind_ok,← List.append_assoc]
+          apply (rational_read heap hr0 numbers live).thenCall
+          · intro t grant here
+            simp only [grant,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+              eval.heap.Heap.dims_of,read]
+            apply (copy dimensions here).map
+            · intro u success
+              simp [success,uncurry]
+            · intro u reason failure
+              simp [failure,uncurry,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+          · intro t reason fail
+            simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
         rw [hsl] at hc
-        simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum,
-          primitives.Operand.view, primitives.Sc.toIr, hv, hq, hc, hsh,
-          HeapSpec.dimListRep_length hd]
-        refine ⟨fun a b hab => hlt (a, b) hab, ?_⟩
+        simp [Ir.view,OperandOf,primitives.Operand.Ok,primitives.Sc.Valid,primitives.Sc.IsNum,
+          primitives.Operand.view,primitives.Sc.toIr,hv,hq,hc,hsh,HeapSpec.dimListRep_length hd]
+        refine ⟨fun a b hab => hlt (a,b) hab,?_⟩
         intro hb
         exact dimBound_of_rep hd hb
   | @text _ s ps h hs hp =>
-    rw [given_index_cell heap v _ h]
-    step with words_of_spec heap s hs as ⟨sl, hsl⟩
-    have hcopy := kd_copy_words_spec sl
-    step with hcopy as ⟨c, hc⟩
+    obtain ⟨sl,read,hsl⟩ := spec_imp_exists (words_of_spec heap s hs)
+    obtain ⟨c,hc,copy⟩ := fresh_slice_checked core.marker.CopyU32 sl
+    refine ⟨some ⟨.Text c,alloc.vec.Vec.new _⟩,?_,?_⟩
+    · refine ⟨fun _ => freshEvents sl.val.length 4,fun stride => ?_,?_⟩
+      · simp only [hc]
+        exact .words
+      intro M trace limbs dims state prior stride numbers dimensions live
+      simp only [eval.cells.try_operand_of,given_index_cell heap v _ h,read,bind_ok]
+      apply (copy numbers live).map
+      · intro t grant
+        simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro t reason fail
+        simp [fail,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
     rw [hsl] at hc
-    simp [Ir.view, OperandOf, primitives.Operand.Ok, primitives.Sc.Valid, primitives.Sc.IsNum, DimShape,
-      DimBound, alloc.vec.Vec.new, primitives.Operand.view, primitives.Sc.toIr, dimOf, hc, hp]
-  | range h hx hy =>
-    rw [given_index_cell heap v _ h]
+    simp [Ir.view,OperandOf,primitives.Operand.Ok,primitives.Sc.Valid,primitives.Sc.IsNum,DimShape,
+      DimBound,alloc.vec.Vec.new,primitives.Operand.view,primitives.Sc.toIr,dimOf,hc,hp]
+  | range h _ _ | list h _ _ | inst h _ | keyed h _ _ _ =>
+    refine ⟨none,.immediate ?_,?_⟩
+    · intros; simp [eval.cells.try_operand_of,given_index_cell heap v _ h]
     simp [Ir.view]
-  | list h hs ht =>
-    rw [given_index_cell heap v _ h]
-    simp [Ir.view]
-  | inst h hj =>
-    rw [given_index_cell heap v _ h]
-    simp [Ir.view]
-  | keyed h hs hv hr =>
-    rw [given_index_cell heap v _ h]
-    simp [Ir.view]
+
+/-- What a primitive reads of the value of a cell. -/
+theorem operand_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize}
+    {x : Value} (hv : ValueRep nodes heap v.val x) :
+    eval.cells.operand_of heap v ⦃ r =>
+      match Ir.view x with
+      | none => r = none
+      | some _ => ∃ o, r = some o ∧ OperandOf x o ⦄ := by
+  obtain ⟨answer,read,meaning⟩ := operand_of_checked hv
+  rw [read.direct]
+  exact (by simpa only [spec_ok] using meaning)
 
 /-- The value that an operand stands for, as a cell: one cell at most. The measures of its
 dimension are below the limit of names. -/
@@ -117,7 +197,7 @@ theorem value_of_operand_spec {nodes : List ir.program.Node} {heap : eval.heap.H
     eval.cells.value_of_operand heap o ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       ValueRep nodes r.2 r.1.val o.toValue ⦄ := by
   obtain ⟨hsc, hsh, hnum⟩ := hok
-  unfold eval.cells.value_of_operand
+  rw [primitive_value]
   obtain ⟨sc, dim⟩ := o
   simp only at hsc hsh hnum hk ⊢
   cases sc with
@@ -174,83 +254,5 @@ theorem forall₂_getElem?' {α β : Type} {R : α → β → Prop} {l : List α
       subst ha hb
       exact hr
     | succ i => exact ih ha hb
-
-/-- What the loop of `operands_of` gives. -/
-theorem operands_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs)
-    (operands : alloc.vec.Vec primitives.Operand) (i : Usize) (hi : i.val ≤ xs.length)
-    (hops : List.Forall₂ OperandOf (xs.take i.val) operands.val) :
-    eval.outcomes.operands_of_loop heap vs operands i ⦃ r =>
-      (r = none ∧ ∃ x ∈ xs, Ir.view x = none) ∨
-        ∃ ops, r = some ops ∧ List.Forall₂ OperandOf xs ops.val ⦄ := by
-  have hlen := hvs.length_eq
-  simp only [List.length_map] at hlen
-  unfold eval.outcomes.operands_of_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec primitives.Operand × Usize) => xs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ xs.length ∧ List.Forall₂ OperandOf (xs.take q.2.val) q.1.val)
-  · rintro ⟨ops, j⟩ ⟨hj, hq⟩
-    simp only at hj hq ⊢
-    unfold eval.outcomes.operands_of_loop.body
-    by_cases hlt : j.val < xs.length
-    · have hvl : j.val < vs.val.length := by omega
-      have hlt' : j < Slice.len vs := by
-        have := Slice.len_val vs
-        scalar_tac
-      simp only [hlt', ↓reduceIte]
-      obtain ⟨a, ha⟩ : ∃ a, vs.val[j.val]? = some a := ⟨_, List.getElem?_eq_getElem hvl⟩
-      obtain ⟨y, hy⟩ : ∃ y, xs[j.val]? = some y := ⟨_, List.getElem?_eq_getElem hlt⟩
-      have hyrep : ValueRep nodes heap a.val y :=
-        forall₂_getElem?' hvs (by simp [ha]) hy
-      have i0 : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
-      rw [i0]
-      simp only [bind_ok]
-      have hop := operand_of_spec (heap := heap) hyrep
-      obtain ⟨o, ho, hop2⟩ := s1_spec_exists hop
-      simp only [ho, bind_ok]
-      cases hvw : Ir.view y with
-      | none =>
-        simp only [hvw] at hop2
-        subst hop2
-        simp only [spec_ok]
-        exact Or.inl ⟨by simp, y, List.mem_of_getElem? hy, hvw⟩
-      | some p =>
-        simp only [hvw] at hop2
-        obtain ⟨o', rfl, hop3⟩ := hop2
-        have hopl : ops.val.length = j.val := by
-          have := hq.length_eq
-          simpa [Nat.min_eq_left (le_of_lt hlt)] using this.symm
-        have hbd : ops.val.length < Usize.max := by
-          have := vs.property
-          scalar_tac
-        step as ⟨ops1, hops1⟩
-        step as ⟨j1, hj1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        have htake : xs.take (j.val + 1) = xs.take j.val ++ [y] := by
-          rw [List.take_add_one, hy]
-          simp
-        have hj1v : j1.val = j.val + 1 := by scalar_tac
-        rw [hj1v, htake, hops1]
-        exact Lemma.Ir.AbsStep.f2_append_one hq hop3
-    · have hj : j.val = xs.length := by omega
-      have hlt' : ¬ j < Slice.len vs := by
-        have := Slice.len_val vs
-        scalar_tac
-      simp only [hlt', ↓reduceIte, spec_ok]
-      right
-      refine ⟨ops, rfl, ?_⟩
-      rw [hj, List.take_length] at hq
-      exact hq
-  · exact ⟨hi, hops⟩
-
-/-- What `operands_of` gives for the values of the slice: no operands when a value is none of a
-number, a boolean, a text, and one operand for each value otherwise. -/
-theorem operands_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) :
-    eval.outcomes.operands_of heap vs ⦃ r =>
-      (r = none ∧ ∃ x ∈ xs, Ir.view x = none) ∨
-        ∃ ops, r = some ops ∧ List.Forall₂ OperandOf xs ops.val ⦄ := by
-  unfold eval.outcomes.operands_of
-  exact operands_of_loop_spec hvs _ 0#usize (by simp) (by simp [alloc.vec.Vec.new])
 
 end Lemma.Link.F1

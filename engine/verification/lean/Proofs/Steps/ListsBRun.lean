@@ -13,13 +13,6 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-theorem lb_ew_loop_spec (elements reads : alloc.vec.Vec eval.outcome.Place)
-    (hcap : reads.val.length + elements.val.length ≤ Usize.max) :
-    eval.steps_lists.step_elementwise_loop elements reads 0#usize ⦃ r =>
-      r.val = reads.val ++ elements.val ⦄ := by
-  unfold eval.steps_lists.step_elementwise_loop
-  exact pushBody_loop_spec elements reads.val reads 0#usize (by simp) hcap (by simp)
-
 /-- The rule of the four has no `Step` in any extension of the memo. -/
 def EWNoStep (memo : Memo) (Φ : Frame) (e l body : Expr)
     (F : List Thunk → List Value → Option Outcome) : Prop :=

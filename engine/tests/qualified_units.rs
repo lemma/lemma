@@ -87,7 +87,7 @@ fn typed_input_resolves_unit_against_its_own_type() {
     "load":lemma_engine::InputValue::Amount(3.into(),"kilogram".into()),
     "standard_mass":lemma_engine::InputValue::Amount(1.into(),"kilogram".into())};
     let answer = document::load_ok(BAG_BESIDE_STDLIB)
-        .evaluate("t", "2026-03-07", data)
+        .evaluate("t", "2026-03-07", "2026-03-07", data)
         .expect("evaluate");
     assert_eq!(answer["load_total"].format(), Some("4 kilogram"));
     assert_eq!(answer["std_total"].format(), Some("3 kilogram"));
@@ -99,7 +99,7 @@ fn qualified_as_target_converts_within_its_family() {
     "load":lemma_engine::InputValue::Amount(3.into(),"kilogram".into()),
     "standard_mass":lemma_engine::InputValue::Amount(1.into(),"kilogram".into())};
     let answer = document::load_ok(BAG_BESIDE_STDLIB)
-        .evaluate("t", "2026-03-07", data)
+        .evaluate("t", "2026-03-07", "2026-03-07", data)
         .expect("evaluate");
     assert_eq!(
         answer["gram_as_kilogram"].format(),
@@ -145,12 +145,10 @@ data bag_price: measure -> unit eur_per_bag_kilogram: eur/bag.kilogram
 data mass_price: measure -> unit eur_per_kilogram: eur/std.mass.kilogram
 rule bag_cost: 2 eur_per_bag_kilogram * 3 bag.kilogram
 rule mass_cost: 2 eur_per_kilogram * 3 std.mass.kilogram"#;
-    let plan = document::load_ok(code)
-        .plan("t", "2026-03-07")
-        .expect("plan");
+    let plan = document::load_ok(code).plan("t").expect("plan");
     assert_eq!(document::formatted(code, "t", "bag_cost"), "6 eur");
     assert_eq!(document::formatted(code, "t", "mass_cost"), "6 eur");
-    assert_eq!(plan.measure_name("bag_cost"), Some("money"));
+    assert_eq!(plan.measure_name("2026-03-07", "bag_cost"), Some("money"));
 }
 
 #[test]
@@ -218,10 +216,11 @@ uses area_mass
 data bag: measure -> unit kilogram: 999
 rule same: 1 std.mass.kilogram * 1 std.mass.kilogram"
     );
-    let plan = document::load_ok(&same)
-        .plan("t", "2026-03-07")
-        .expect("plan");
-    assert_eq!(plan.measure_name("same"), Some("squared_mass"));
+    let plan = document::load_ok(&same).plan("t").expect("plan");
+    assert_eq!(
+        plan.measure_name("2026-03-07", "same"),
+        Some("squared_mass")
+    );
 
     for rule in [
         "rule mixed: 1 bag.kilogram * 1 std.mass.kilogram",
@@ -245,11 +244,9 @@ uses lemma std
 data bag: measure -> unit kilogram: 999
 rule sugar: 1 std.kilogram
 rule local: 1 bag.kilogram"#;
-    let plan = document::load_ok(code)
-        .plan("t", "2026-03-07")
-        .expect("plan");
-    assert_eq!(plan.measure_name("sugar"), Some("mass"));
-    assert_eq!(plan.measure_name("local"), Some("bag"));
+    let plan = document::load_ok(code).plan("t").expect("plan");
+    assert_eq!(plan.measure_name("2026-03-07", "sugar"), Some("mass"));
+    assert_eq!(plan.measure_name("2026-03-07", "local"), Some("bag"));
 }
 
 #[test]
@@ -271,12 +268,13 @@ data tick: measure -> unit second: 1
 rule local: 5 tick.second
 rule stdlib: 5 std.duration.second
 rule alias_unit: 5 std.second"#;
-    let plan = document::load_ok(code)
-        .plan("t", "2026-03-07")
-        .expect("plan");
-    assert_eq!(plan.measure_name("local"), Some("tick"));
-    assert_eq!(plan.measure_name("stdlib"), Some("duration"));
-    assert_eq!(plan.measure_name("alias_unit"), Some("duration"));
+    let plan = document::load_ok(code).plan("t").expect("plan");
+    assert_eq!(plan.measure_name("2026-03-07", "local"), Some("tick"));
+    assert_eq!(plan.measure_name("2026-03-07", "stdlib"), Some("duration"));
+    assert_eq!(
+        plan.measure_name("2026-03-07", "alias_unit"),
+        Some("duration")
+    );
     let error = document::plan_all(
         &mut lemma_engine::Engine::new(),
         r#"spec t
@@ -314,8 +312,10 @@ rule packed: 5 bag.kilogram
 "#,
         ))
         .expect("load");
-    let plan = engine.plan("B", "2025-08-01").expect("plan");
-    assert_eq!(plan.measure_name("packed"), Some("bag"));
-    let answer = plan.evaluate(lemma_engine::data! {}).expect("evaluate");
+    let plan = engine.plan("B").expect("plan");
+    assert_eq!(plan.measure_name("2025-08-01", "packed"), Some("bag"));
+    let answer = plan
+        .evaluate("2025-08-01", "2025-08-01", lemma_engine::data! {})
+        .expect("evaluate");
     assert_eq!(answer["packed"].format(), Some("5 bag.kilogram"));
 }

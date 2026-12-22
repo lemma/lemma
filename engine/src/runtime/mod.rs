@@ -311,14 +311,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             definition = cells::instance_definition(&heap, instance);
             let members = &ctx.program.definitions[definition].members;
             roots.clear();
-            eval::storage::reserve(host, &mut roots, members.len())?;
-            for member in members {
-                let frame = heap.try_frame(instance, Some(member.label), host)?;
-                roots.push(Place {
-                    frame,
-                    expr: member.expr,
-                });
-            }
+            eval::machine::try_family_places(&mut heap, instance, members, &mut roots, host)?;
             eval::machine::run_roots(
                 ctx,
                 &mut heap,
@@ -521,8 +514,22 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     fn explain_place(&mut self, root: Place) -> Result<Vec<Explained>, RequestError> {
+        self.explain_on(root, &mut storage::Allocation::Growing)
+    }
+
+    fn explain_on(
+        &mut self,
+        root: Place,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Vec<Explained>, RequestError> {
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
-        Ok(eval::explain(ctx, &mut self.heap, &self.memo, root)?)
+        Ok(eval::try_explain(
+            ctx,
+            &mut self.heap,
+            &self.memo,
+            root,
+            host,
+        )?)
     }
 
     /// Returns the Needed and Known graphs, in that order.
@@ -652,7 +659,6 @@ pub mod goal {
     pub const MINIMUM: usize = 3;
     pub const MAXIMUM: usize = 4;
     pub const OPTIONS: usize = 5;
-    pub const DECIMALS: usize = 6;
     pub const LENGTH: usize = 7;
     pub const DUPLICATE_KEY: usize = 8;
     pub const LIST_EMPTY: usize = 9;
@@ -663,5 +669,9 @@ pub mod goal {
     pub const TIME_RANGE: usize = 14;
     pub const VERSIONS_DO_NOT_COVER: usize = 15;
     pub const NO_ROW: usize = 16;
-    pub const FIRST_MESSAGE: usize = 17;
+    pub const ABOVE: usize = 17;
+    pub const BELOW: usize = 18;
+    pub const LOWER_EXCLUSIVE: usize = 19;
+    pub const UPPER_EXCLUSIVE: usize = 20;
+    pub const FIRST_MESSAGE: usize = 21;
 }

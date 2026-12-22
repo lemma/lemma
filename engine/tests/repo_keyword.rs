@@ -7,11 +7,11 @@ fn engine_run_resolves_unambiguous_spec_from_any_repo() {
     let mut engine = Engine::new();
     engine.load("repo scoped\nspec tax\ndata rate: 21%\ndata price: 100\nrule tax_amount: price * rate\nrule total: price + tax_amount").unwrap();
     assert!(
-        matches!(engine.plan("tax","2026"),Err(Error::SpecNotFound{name, repository: None}) if name=="tax")
+        matches!(engine.plan("tax"),Err(Error::SpecNotFound{name, repository: None}) if name=="tax")
     );
     assert_eq!(
         engine
-            .evaluate(("scoped", "tax"), "2026", data! {})
+            .evaluate(("scoped", "tax"), "2026", "2026", data! {})
             .unwrap()["total"],
         121
     );
@@ -33,11 +33,13 @@ rule r: x"#,
         )
         .unwrap();
     assert!(
-        matches!(engine.plan("s","2026"),Err(Error::SpecNotFound{name, repository: None}) if name=="s")
+        matches!(engine.plan("s"),Err(Error::SpecNotFound{name, repository: None}) if name=="s")
     );
     for (repo, x) in [("a", 1), ("b", 2)] {
         assert_eq!(
-            engine.evaluate((repo, "s"), "2026", data! {}).unwrap()["r"],
+            engine
+                .evaluate((repo, "s"), "2026", "2026", data! {})
+                .unwrap()["r"],
             x
         );
     }
@@ -63,7 +65,9 @@ rule out: dep.val"#,
         ))
         .unwrap();
     assert_eq!(
-        engine.evaluate("consumer", "2026", data! {}).unwrap()["out"],
+        engine
+            .evaluate("consumer", "2026", "2026", data! {})
+            .unwrap()["out"],
         1
     );
 }
@@ -90,7 +94,10 @@ rule r: x"#,
         2
     );
     for (at, x) in [("2019", 1), ("2020", 2)] {
-        assert_eq!(engine.evaluate(("t", "v"), at, data! {}).unwrap()["r"], x);
+        assert_eq!(
+            engine.evaluate(("t", "v"), at, at, data! {}).unwrap()["r"],
+            x
+        );
     }
 }
 #[test]
@@ -106,12 +113,12 @@ fn mixed_case_repository_lookups_preserve_temporal_and_repository_scope() {
     assert_eq!(engine.specs_in("ACCOUNTING").count(), 2);
     assert_eq!(engine.specs_in("@Acme/Accounting").count(), 1);
     assert_eq!(engine.specs_in("Lemma").count(), 1);
-    let plan = engine.plan(("Accounting", "Tax"), "2025").unwrap();
-    assert_eq!(plan.evaluate(data! {}).unwrap()["rate"], 10);
-    assert_eq!(plan.evaluate_at("2026", data! {}).unwrap()["rate"], 12);
+    let plan = engine.plan(("Accounting", "Tax")).unwrap();
+    assert_eq!(plan.evaluate("2025", "2026", data! {}).unwrap()["rate"], 10);
+    assert_eq!(plan.evaluate("2026", "2026", data! {}).unwrap()["rate"], 12);
     assert_eq!(
         engine
-            .evaluate(("@ACME/Accounting", "Tax"), "2026", data! {})
+            .evaluate(("@ACME/Accounting", "Tax"), "2026", "2026", data! {})
             .unwrap()["rate"],
         20
     );
@@ -153,15 +160,16 @@ rule r: n"#,
         .unwrap();
     assert_eq!(
         engine
-            .plan(("z", "listed"), "2026")
+            .plan(("z", "listed"))
             .unwrap()
-            .show()
+            .show("2026")
+            .unwrap()
             .declaration
             .name,
         "listed"
     );
     assert!(
-        matches!(engine.plan("listed","2026"),Err(Error::SpecNotFound{name, repository: None}) if name=="listed")
+        matches!(engine.plan("listed"),Err(Error::SpecNotFound{name, repository: None}) if name=="listed")
     );
 }
 #[test]
@@ -175,7 +183,7 @@ fn engine_dependency_bundle_with_repo_keyword_loads() {
         .unwrap();
     assert_eq!(
         engine
-            .evaluate(("@pkg/lib", "s"), "2026", data! {})
+            .evaluate(("@pkg/lib", "s"), "2026", "2026", data! {})
             .unwrap()["r"],
         1
     );
@@ -194,16 +202,18 @@ fn anonymous_dependency_bundle_does_not_collide_with_workspace_main() {
         .unwrap();
     assert_eq!(
         engine
-            .evaluate(("@iso/countries", "dep_spec"), "2026", data! {})
+            .evaluate(("@iso/countries", "dep_spec"), "2026", "2026", data! {})
             .unwrap()["r"],
         2
     );
     assert_eq!(
-        engine.evaluate("workspace_only", "2026", data! {}).unwrap()["a"],
+        engine
+            .evaluate("workspace_only", "2026", "2026", data! {})
+            .unwrap()["a"],
         1
     );
     assert!(
-        matches!(engine.plan("dep_spec","2026"), Err(Error::SpecNotFound{name, repository: None}) if name=="dep_spec")
+        matches!(engine.plan("dep_spec"), Err(Error::SpecNotFound{name, repository: None}) if name=="dep_spec")
     );
 }
 #[test]
@@ -243,15 +253,17 @@ rule z: q"#,
         ))
         .unwrap();
     assert_eq!(
-        engine.evaluate("main_only", "2026", data! {}).unwrap()["z"],
+        engine
+            .evaluate("main_only", "2026", "2026", data! {})
+            .unwrap()["z"],
         1
     );
     assert!(
-        matches!(engine.plan("named_only","2026"),Err(Error::SpecNotFound{name, repository: None}) if name=="named_only")
+        matches!(engine.plan("named_only"),Err(Error::SpecNotFound{name, repository: None}) if name=="named_only")
     );
     assert_eq!(
         engine
-            .evaluate(("r", "named_only"), "2026", data! {})
+            .evaluate(("r", "named_only"), "2026", "2026", data! {})
             .unwrap()["z"],
         2
     );
@@ -280,7 +292,9 @@ rule m: x"#,
     assert_eq!(engine.specs().count(), 2);
     for (repo, n) in [("r1", 1), ("r2", 2)] {
         assert_eq!(
-            engine.evaluate((repo, "dup"), "2026", data! {}).unwrap()["m"],
+            engine
+                .evaluate((repo, "dup"), "2026", "2026", data! {})
+                .unwrap()["m"],
             n
         );
     }
@@ -333,7 +347,7 @@ rule w: u.v"#,
         ))
         .unwrap();
     let err = engine
-        .plan(("ext", "layered"), "2026")
+        .plan(("ext", "layered"))
         .err()
         .expect("bare use must stay in its repository");
     assert_eq!(
@@ -359,7 +373,7 @@ rule w: u.v"#,
         .unwrap();
     assert_eq!(
         engine
-            .evaluate(("ext", "layered"), "2026", data! {})
+            .evaluate(("ext", "layered"), "2026", "2026", data! {})
             .unwrap()["w"],
         10
     );
@@ -451,7 +465,7 @@ fn replacing_a_dependency_keeps_its_anonymous_repository() {
         .replace("country.lemma", "spec country\nrule code: \"BE\"")
         .unwrap();
     let answer = engine
-        .evaluate(("@iso/countries", "country"), "2026", data! {})
+        .evaluate(("@iso/countries", "country"), "2026", "2026", data! {})
         .unwrap();
     assert_eq!(answer["code"].format(), Some("BE"));
 }

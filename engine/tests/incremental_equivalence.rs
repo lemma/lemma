@@ -32,7 +32,7 @@ fn observe(engine: &Engine, specs: &[&str]) -> Vec<String> {
     for spec in specs {
         for date in ["2025-03-01", "2025-09-01", "2026-02-01"] {
             let response = engine
-                .evaluate(*spec, date, Data::new())
+                .evaluate(*spec, date, date, Data::new())
                 .expect("evaluate selected spec");
             lines.push(format!(
                 "{spec} {date} {}",

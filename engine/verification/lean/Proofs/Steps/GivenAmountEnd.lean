@@ -157,15 +157,15 @@ theorem ga_end (H : AmHyps) (A : AmIn) (hOk : AmOk A) {heap2 : eval.heap.Heap}
     have hnlen : (Slice.len A.fs).val = A.fl.length := by
       rw [Slice.len_val]
       exact hOk.len_eq
-    obtain ⟨v, hv, hvval⟩ := s1_spec_exists (gs_measure_exponents A.fs)
+    obtain ⟨v, hv, hvval⟩ := s1_spec_exists (gs_measure_exponents A.c.prog A.fs)
     rw [hv]
     simp only [bind_ok]
     have hfd : List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
         NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) (alloc.vec.Vec.deref v).val A.fl := by
       have := ga_fd_rep hOk.hF
       simpa [alloc.vec.Vec.deref, hvval] using this
-    obtain ⟨dimension, hdim, hdr⟩ := s1_spec_exists
-      (ga_factors_narrow H.factorsDim (alloc.vec.Vec.deref v) A.fl hE2 hfd (AmOk.fits A hOk))
+    obtain ⟨dimension, hdim, hdr⟩ := H.factorsDimNarrow _ _ _ _ _ (alloc.vec.Vec.deref v)
+      A.fl hE2 hfd (AmOk.fits A hOk)
     rw [hdim]
     simp only [bind_ok]
     have hvlen : (alloc.vec.Vec.deref vs).val.length = xs.length := by

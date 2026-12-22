@@ -90,6 +90,41 @@ theorem list_len_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
     rw [HeapSpec.spanOf_length hs] at this
     simp [List.length_map, this]
 
+theorem element_eq (heap : eval.heap.Heap) (value k : Usize) :
+    eval.cells.element heap value k = (do
+      let c ← alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Cell) heap.cells value
+      match c with
+      | .List span =>
+        massert (k < span.len)
+        let slice ← heap.ids_of span
+        let id ← Slice.index_usize slice k
+        ok (id,heap)
+      | .Keyed span _ =>
+        massert (k < span.len)
+        let slice ← heap.rows_of span
+        let row ← Slice.index_usize slice k
+        let (v,dst) ← eval.cells.value_inst heap row.instance
+        eval.cells.thunk_ready dst v
+      | _ => fail Error.panic) := by
+  simp only [eval.cells.element,eval.cells.try_element,Std.bind_assoc]
+  congr 1
+  funext cell
+  cases cell <;> try exact bind_fail ..
+  · simp only [Std.bind_assoc,uncurry,bind_ok]
+  · simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsRowBuffer.table_element,
+      Std.bind_assoc,uncurry,bind_ok]
+    congr 1
+    funext checked
+    congr 1
+    funext slice
+    congr 1
+    funext row
+    congr 1
+    funext pair
+    obtain ⟨v,dst⟩ := pair
+    dsimp only
+    exact Std.bind_pure (eval.cells.thunk_ready dst v)
+
 /-- The thunk of the element `k` of a list or a table: the thunk of the list, or the ready thunk of
 the instance of the row (at most two new cells). -/
 theorem element_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (value k : Usize)
@@ -110,7 +145,7 @@ theorem element_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (val
   case list s ts' hs ht h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element; rw [given_index_cell heap value _ h]
+    rw [element_eq]; rw [given_index_cell heap value _ h]
     simp only [Std.bind_ok]
     have hl := ht.length_eq
     rw [HeapSpec.spanIds_length hs] at hl
@@ -130,7 +165,7 @@ theorem element_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (val
   case keyed s v rl hs hv hr h =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element; rw [given_index_cell heap value _ h]
+    rw [element_eq]; rw [given_index_cell heap value _ h]
     simp only [Std.bind_ok]
     have hl := rowsRep_length _ rl hr
     rw [HeapSpec.spanOf_length hs] at hl
@@ -159,89 +194,6 @@ theorem element_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap) (val
         rw [← h2]
       rw [hget]
       exact ht3
-
-/-- The first `count` thunks of a list or a table, taken one at a time. -/
-theorem as_list_prefix_loop_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
-    (value count n : Usize) (x : Value) (ts : List Ir.Thunk)
-    (hlen : heap0.cells.val.length + 2 * ts.length + 2 < Usize.max)
-    (hx : ValueRep nodes heap0 value.val x) (hts : x.asList? = some ts)
-    (hn : n.val = ts.length)
-    (heap : eval.heap.Heap) (thunks : alloc.vec.Vec Usize) (i : Usize)
-    (hi : i.val ≤ min count.val ts.length) (hg : Grew nodes heap0 heap (2 * i.val))
-    (hth : List.Forall₂ (ThunkRep nodes heap) (ids thunks) (ts.take i.val)) :
-    eval.cells.as_list_prefix_loop heap value count n thunks i ⦃ r =>
-      Grew nodes heap0 r.2 (2 * (min count.val ts.length)) ∧
-      List.Forall₂ (ThunkRep nodes r.2) (ids r.1) (ts.take count.val) ⦄ := by
-  unfold eval.cells.as_list_prefix_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × Usize) => n.val - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ min count.val ts.length ∧ Grew nodes heap0 q.1 (2 * q.2.2.val) ∧
-      List.Forall₂ (ThunkRep nodes q.1) (ids q.2.1) (ts.take q.2.2.val))
-  · rintro ⟨hp, c, j⟩ ⟨hj, hgp, hc⟩
-    simp only at hj hgp hc ⊢
-    unfold eval.cells.as_list_prefix_loop.body
-    split_ifs with hlt hlt2
-    · have hjn : j.val < n.val := by scalar_tac
-      have hjc : j.val < count.val := by scalar_tac
-      have hjts : j.val < ts.length := by omega
-      have hxp : ValueRep nodes hp value.val x := Lemma.Link.HeapSpec.heapExtends_value hgp.1 hx
-      have hl1 : hp.cells.val.length + 2 < Usize.max := by have := hgp.2.2.1; omega
-      step with element_spec hp value j x ts hgp.2.1 hl1 hxp hts hjts as ⟨i1, h1, hg1, ht1⟩
-      have hl3 : c.val.length < Usize.max := by
-        have := hc.length_eq
-        simp only [ids, List.length_map, List.length_take] at this
-        have := c.property
-        omega
-      step as ⟨c', hc'⟩
-      step as ⟨j', hj'⟩
-      have hg3 : Grew nodes heap0 h1 (2 * j'.val) := by
-        have := (hgp.trans hg1).mono (k := 2 * j.val + 2) (l := 2 * j'.val) (by omega)
-        exact this
-      refine ⟨by omega, hg3, ?_, by omega⟩
-      have hmono := Lemma.Link.HeapSpec.heapExtends_thunks (h' := h1) hg1.1 hc
-      have hs := Lemma.Ir.AbsStep.f2_append_one hmono ht1
-      have hids : ids c' = ids c ++ [i1.val] := by simp [ids, hc']
-      rw [hids, hj', List.take_add_one, List.getElem?_eq_getElem hjts]
-      simpa using hs
-    · simp only [spec_ok]
-      have hjn : j.val < n.val := by scalar_tac
-      have hjc : ¬ j.val < count.val := by scalar_tac
-      have hjm : j.val = min count.val ts.length := by omega
-      refine ⟨?_, ?_⟩
-      · have := hgp.mono (k := 2 * j.val) (l := 2 * (min count.val ts.length)) (by omega)
-        exact this
-      · have : ts.take count.val = ts.take j.val := by
-          rw [hjm, take_min_length]
-        rw [this]; exact hc
-    · simp only [spec_ok]
-      have hjn : ¬ j.val < n.val := by scalar_tac
-      have hjm : j.val = min count.val ts.length := by omega
-      refine ⟨?_, ?_⟩
-      · have := hgp.mono (k := 2 * j.val) (l := 2 * (min count.val ts.length)) (by omega)
-        exact this
-      · have : ts.take count.val = ts.take j.val := by
-          rw [hjm, take_min_length]
-        rw [this]; exact hc
-  · exact ⟨hi, hg, hth⟩
-
-/-- The first `count` thunks of a list or a table, one cell for each at most two. -/
-theorem as_list_prefix_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (value count : Usize) (x : Value) (ts : List Ir.Thunk) (hwf : WfHeap nodes heap)
-    (hlen : heap.cells.val.length + 2 * ts.length + 2 < Usize.max)
-    (hx : ValueRep nodes heap value.val x) (hts : x.asList? = some ts) :
-    eval.cells.as_list_prefix heap value count ⦃ r =>
-      Grew nodes heap r.2 (2 * (min count.val ts.length)) ∧
-      List.Forall₂ (ThunkRep nodes r.2) (ids r.1) (ts.take count.val) ⦄ := by
-  unfold eval.cells.as_list_prefix
-  obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap value x hx)
-  rw [ho]
-  simp only [Std.bind_ok]
-  cases o with
-  | none => rw [hts] at hlm; exact hlm.elim
-  | some n =>
-    rw [hts] at hlm
-    exact as_list_prefix_loop_spec heap value count n x ts hlen hx hts hlm heap
-      (alloc.vec.Vec.new Usize) 0#usize (by simp) ((Grew.refl hwf).mono (by simp)) (by simp [ids])
 
 /-- The body of the loops that push the items of a `Vec` one by one. -/
 def pushBody {α : Type} (rt c : alloc.vec.Vec α) (j : Usize) :
@@ -284,5 +236,16 @@ theorem pushBody_loop_spec {α : Type} (rt : alloc.vec.Vec α) (pre : List α) (
       rw [hc, this]; simp
   · exact ⟨hj, h⟩
 
+
+abbrev directRows := plan.occurrences.Direct.Insts.Lemma_irEvalCellsRowBuffer
+
+theorem direct_element {heap out : eval.heap.Heap} {a i id : Usize}
+    (call : eval.cells.element heap a i = ok (id,out)) :
+    eval.cells.try_element directRows heap a i () = ok (.Ok id,out,()) := by
+  unfold eval.cells.element at call
+  obtain ⟨⟨result,dst,state⟩,run,eq⟩ := (HeapSpec.bind_eq_ok ..).mp call
+  cases result with
+  | Err => simp [uncurry] at eq
+  | Ok => cases ok_injective eq; exact run
 
 end Lemma.Link.Lists

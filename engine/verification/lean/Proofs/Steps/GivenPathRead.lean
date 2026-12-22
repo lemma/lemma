@@ -195,7 +195,7 @@ theorem helper_pathRead_proof : Helper.pathRead := by
             let reads1 ← alloc.vec.Vec.push cp { frame := frame, expr := mm.expr }
             ok (.Ok (reads1, o3), heap2)) := by
       unfold eval.given.path_read
-      simp only [hcpe, bind_ok, hd1, hmemE, ho1e, hms, hmp]
+      simp only [eval.given.pending_member, hcpe, bind_ok, hd1, hmemE, ho1e, hms, hmp]
       rfl
     rw [ho2e] at hrun
     simp only [bind_ok] at hrun

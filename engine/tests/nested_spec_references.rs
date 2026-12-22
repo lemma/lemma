@@ -27,7 +27,7 @@ rule line_total: pricing.final_price * quantity
     engine.load(("line_item.lemma", line_item_spec)).unwrap();
 
     let response = engine
-        .evaluate("line_item", "2026-01-01", data! {})
+        .evaluate("line_item", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
     let line_total = response.get("line_total").unwrap();
 
@@ -70,7 +70,7 @@ rule top_calc: middle_ref.middle_calc
     engine.load(top_spec).unwrap();
 
     let response = engine
-        .evaluate("root_spec", "2026-01-01", data! {})
+        .evaluate("root_spec", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
 
     let top_calc = response
@@ -130,7 +130,7 @@ rule final_value: settings.config.value * 2
     engine.load(top_spec).unwrap();
 
     let response = engine
-        .evaluate("root_spec", "2026-01-01", data! {})
+        .evaluate("root_spec", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
     let final_value = response.get("final_value").unwrap();
 
@@ -176,7 +176,9 @@ rule order_total: line.line_total
     engine.load(line_item_spec).unwrap();
     engine.load(order_spec).unwrap();
 
-    let response = engine.evaluate("order", "2026-01-01", data! {}).unwrap();
+    let response = engine
+        .evaluate("order", "2026-01-01", "2026-01-01", data! {})
+        .unwrap();
 
     let order_total = response
         .get("order_total")
@@ -225,7 +227,7 @@ rule difference: total2 - total1
     engine.load(comparison_spec).unwrap();
 
     let response = engine
-        .evaluate("comparison", "2026-01-01", data! {})
+        .evaluate("comparison", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
 
     let total1 = response.get("total1").unwrap();
@@ -285,7 +287,9 @@ rule multiplied: c1.value * c2.value
     engine.load(config2_spec).unwrap();
     engine.load(combined_spec).unwrap();
 
-    let response = engine.evaluate("combined", "2026-01-01", data! {}).unwrap();
+    let response = engine
+        .evaluate("combined", "2026-01-01", "2026-01-01", data! {})
+        .unwrap();
 
     let sum = response.get("added").unwrap();
     let product = response.get("multiplied").unwrap();
@@ -336,7 +340,7 @@ rule final_result: middle_config.x_squared_plus_ten * 2
     engine.load(top_spec).unwrap();
 
     let response = engine
-        .evaluate("root_spec", "2026-01-01", data! {})
+        .evaluate("root_spec", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
 
     let final_result = response.get("final_result").unwrap();
@@ -382,7 +386,7 @@ rule price_difference: retail_final - wholesale_final
     engine.load(scenario_spec).unwrap();
 
     let response = engine
-        .evaluate("scenarios", "2026-01-01", data! {})
+        .evaluate("scenarios", "2026-01-01", "2026-01-01", data! {})
         .unwrap();
 
     let retail_final = response.get("retail_final").unwrap();
@@ -459,10 +463,7 @@ rule direct: i.j.x
 rule via: i.mx
 "#;
     engine.load(specs).expect("load");
-    let error = engine
-        .plan("outer", "2026-01-01")
-        .err()
-        .expect("inner binding is sealed");
+    let error = engine.plan("outer").err().expect("inner binding is sealed");
     assert_eq!(
         error.to_string(),
         "source-1.lemma:54..63: duplicate binding for x"
@@ -472,7 +473,7 @@ rule via: i.mx
     let open = specs.replace("  -> with x: 1\n", "");
     engine.load(open.as_str()).expect("open leaf input");
     let response = engine
-        .evaluate("outer", "2026-01-01", data! {})
+        .evaluate("outer", "2026-01-01", "2026-01-01", data! {})
         .expect("evaluate");
     for rule in ["direct", "via"] {
         assert_eq!(
@@ -499,7 +500,7 @@ rule r: s.y
 "#;
     engine.load(specs).expect("valid declarations");
     let msg = engine
-        .plan("outer", "2026-01-01")
+        .plan("outer")
         .err()
         .expect("cycle must be rejected")
         .to_string();

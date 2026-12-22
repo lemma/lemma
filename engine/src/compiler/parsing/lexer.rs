@@ -1540,7 +1540,7 @@ mod tests {
 
     #[test]
     fn lex_arrow_chain() {
-        let kinds = lex_kinds("-> unit eur: 1.00 -> decimals 2").unwrap();
+        let kinds = lex_kinds("-> unit eur: 1.00 -> precision 0.01").unwrap();
         assert_eq!(kinds[0], TokenKind::Arrow);
         assert_eq!(kinds[1], TokenKind::Identifier);
         assert_eq!(kinds[2], TokenKind::Identifier);

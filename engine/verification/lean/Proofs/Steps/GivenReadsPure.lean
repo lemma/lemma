@@ -48,19 +48,19 @@ theorem gv_ordered_range {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : C
   cases o with
   | none =>
     have : opCmp x y = none := by cases hh : opCmp x y <;> simp_all [KdOptOrd]
-    simpa [Ir.orderedRange, this] using key a b x y hx hy
+    simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key a b x y hx hy
   | some ord =>
     cases ord with
     | Less | Equal =>
       have : opCmp x y ≠ some .gt := by
         cases hh : opCmp x y <;> simp_all [KdOptOrd]
         rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using key a b x y hx hy
+      simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key a b x y hx hy
     | Greater =>
       have : opCmp x y = some .gt := by
         cases hh : opCmp x y <;> simp_all [KdOptOrd]
         rename_i p; cases p <;> simp_all [OrderingRep]
-      simpa [Ir.orderedRange, this] using key b a y x hy hx
+      simpa [Ir.orderedRange, eval.orders.endpoints, uncurry, this] using key b a y x hy hx
 
 theorem gvRangeOut_proof : GvRangeOut := by
   intro ctx heap c vs xs henv hvs hroom

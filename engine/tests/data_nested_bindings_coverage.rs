@@ -17,7 +17,7 @@ rule r: i.x
 "#;
     let engine = document::load_ok(code);
     let resp = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(resp["r"], 42);
 }
@@ -38,7 +38,7 @@ rule r: m.l.v
 "#;
     let engine = document::load_ok(code);
     let resp = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(resp["r"], 7);
 }
@@ -70,15 +70,17 @@ data dest_zip3: text
 rule answer: r.zone
 "#,
     )
-    .plan("wrap", "2026")
+    .plan("wrap")
     .unwrap();
-    let missing = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let missing = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&missing, "answer"), ["dest_zip3"]);
     let a = plan
-        .evaluate(lemma_engine::data! {"dest_zip3":"100"})
+        .evaluate("2026", "2026", lemma_engine::data! {"dest_zip3":"100"})
         .unwrap();
     assert_eq!(a["answer"].format(), Some("100"));
-    assert_eq!(plan.needed_by("dest_zip3"), Some(vec!["answer"]));
+    assert_eq!(plan.needed_by("2026", "dest_zip3"), Some(vec!["answer"]));
 }
 
 #[test]
@@ -102,7 +104,7 @@ rule answer: s.through
 "#;
     let engine = document::load_ok(code);
     let resp = engine
-        .evaluate("wrap", "2026", lemma_engine::data! {})
+        .evaluate("wrap", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert!(matches!(resp["answer"].value(),Some(lemma_engine::Value::Text(s)) if s=="ok"));
 }
@@ -233,13 +235,13 @@ rule r: i.x
 "#;
     let engine = document::load_ok(code);
     let sealed = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(sealed["r"], 42);
 
     let data = lemma_engine::data! {"i.x":99};
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
     assert!(
@@ -267,13 +269,13 @@ rule r: m.l.v
 "#;
     let engine = document::load_ok(code);
     let sealed = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(sealed["r"], 5);
 
     let data = lemma_engine::data! {"m.l.v":123};
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
     assert!(
@@ -295,6 +297,8 @@ rule r: x
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"X":99};
 
-    let resp = engine.evaluate("s", "2026", data).expect("evaluates");
+    let resp = engine
+        .evaluate("s", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(resp["r"], 99);
 }

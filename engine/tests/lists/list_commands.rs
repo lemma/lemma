@@ -136,7 +136,7 @@ rule nonempty:
     );
     assert!(matches!(
         engine
-            .evaluate("items", "2026-10-05", lemma_engine::data! {})
+            .evaluate("items", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["nonempty"]
             .value(),
         Some(lemma_engine::Value::Boolean(true))
@@ -208,7 +208,12 @@ rule highest:
 "#,
     );
     let response = engine
-        .evaluate("fares_card", "2026-10-05", lemma_engine::data! {})
+        .evaluate(
+            "fares_card",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(response["lowest"], 1);
     assert_eq!(response["highest"], 3);
@@ -234,7 +239,7 @@ rule mid_n:
 "#,
     );
     let response = engine
-        .evaluate("codes", "2026-10-05", lemma_engine::data! {})
+        .evaluate("codes", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(matches!(
         response["has_a"].value(),
@@ -387,7 +392,7 @@ rule all_person: people -> all(adult or guardian)
 "#,
     );
     let response = engine
-        .evaluate("sample", "2026-10-05", lemma_engine::data! {})
+        .evaluate("sample", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(matches!(
         response["any_fare"].value(),
@@ -512,7 +517,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "payroll",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         1
     );
@@ -548,7 +558,12 @@ rule more_n:
 "#,
     );
     let response = engine
-        .evaluate("fares_card", "2026-10-05", lemma_engine::data! {})
+        .evaluate(
+            "fares_card",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert_eq!(response["two_n"], 2);
     assert_eq!(response["by_ref_n"], 2);
@@ -648,7 +663,12 @@ rule second_name:
 "#,
     );
     let response = engine
-        .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+        .evaluate(
+            "payroll",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {},
+        )
         .expect("evaluate");
     assert!(
         matches!(response["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Grace")
@@ -677,7 +697,7 @@ rule name:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("payroll","2026-10-05",lemma_engine::data!{}).expect("evaluate")["name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
+        matches!(engine.evaluate("payroll","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
     );
 }
 
@@ -720,7 +740,7 @@ rule total:
     );
     assert_eq!(
         engine
-            .evaluate("order", "2026-10-05", lemma_engine::data! {})
+            .evaluate("order", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["total"],
         6
     );
@@ -743,7 +763,12 @@ rule total:
     );
     assert_eq!(
         engine
-            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "payroll",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["total"],
         30
     );

@@ -30,7 +30,7 @@ use crate::eval::query::decide::{
     find_reads, found_at, junction_reads, lookup_row, may_bool, may_not, may_violation,
 };
 use crate::eval::query::table::{room, step_room, Halt, Parts, Rep};
-use crate::eval::reads::element_place;
+use crate::eval::reads::{element_place, thunk_read};
 use crate::ir::program::Node;
 
 /// A list operator at its place, with the place of its list.
@@ -95,18 +95,6 @@ fn reps_in_order(look: Look, ps: &[Place]) -> Result<Vec<Rep>, Halt> {
         k += 1;
     }
     Ok(out)
-}
-
-/// What forcing a thunk reads: the value of a ready thunk, or the place of a pending one.
-fn thunk_read(heap: &Heap, thunk: usize) -> Result<usize, Place> {
-    match &heap.cells[thunk] {
-        Cell::Ready(v) => Ok(*v),
-        Cell::Pending(expr, frame) => Err(Place {
-            frame: *frame,
-            expr: *expr,
-        }),
-        _ => panic!("BUG: a thunk id is a ready or a pending thunk"),
-    }
 }
 
 /// The lists of a set that is not `Top`.

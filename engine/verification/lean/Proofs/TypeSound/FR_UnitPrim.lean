@@ -87,6 +87,19 @@ theorem framedFam_prim : FramedFam Fam.prim := by
             (by simp [Expr.parts])
         · exact part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) hpt hi
             (by simp [Expr.parts])
+  | isVeto e1 =>
+    cases hP with
+    | isVeto h1 =>
+      cases hstep with
+      | isVeto _ =>
+        simp only [List.mem_singleton] at hr
+        subst hr
+        refine part_framed hyp hocc (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven]) ?_ e1
+          (by simp [Expr.parts])
+        intro x hx
+        simp only [Expr.parts, List.mem_singleton] at hx
+        subst hx
+        exact ⟨_, h1⟩
   | lower e1 =>
     cases hP with
     | lower h1 =>

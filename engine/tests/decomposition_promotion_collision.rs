@@ -29,7 +29,7 @@ rule area_calc: l * w
     )
     .unwrap();
     let answer = engine
-        .evaluate(("alpha", "worker"), "2026", lemma_engine::data! {})
+        .evaluate(("alpha", "worker"), "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(answer["area_calc"].format(), Some("12 sqwidget"));
 }

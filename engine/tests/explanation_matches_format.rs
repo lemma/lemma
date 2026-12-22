@@ -90,7 +90,12 @@ fn formatted_out(code: &str) -> (String, Vec<String>) {
 
 fn evaluate_out(code: &str, data: Data) -> Outcome {
     document::load_ok(code)
-        .evaluate("order", "2026-03-07T12:00:00Z", data)
+        .evaluate(
+            "order",
+            "2026-03-07T12:00:00Z",
+            "2026-03-07T12:00:00Z",
+            data,
+        )
         .expect("evaluation must succeed")
         .get("out")
         .expect("out in answer")

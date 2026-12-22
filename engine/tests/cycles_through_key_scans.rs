@@ -8,7 +8,7 @@ use lemma_engine::{data, Engine, Error, Outcome, Plan};
 fn plan(code: &str, spec: &str) -> Result<Plan, Error> {
     let mut engine = Engine::new();
     engine.load(code)?;
-    engine.plan(spec, "2026")
+    engine.plan(spec)
 }
 
 fn assert_cycle(code: &str) {
@@ -83,7 +83,7 @@ rule r: "a"
 fn value(code: &str, spec: &str, rule: &str) -> Outcome {
     let answer = plan(code, spec)
         .expect("valid plan")
-        .evaluate(data! {})
+        .evaluate("2026", "2026", data! {})
         .expect("evaluate");
     let result = answer.get(rule).expect("rule");
     assert!(result.violations().is_empty());
@@ -183,20 +183,30 @@ data tiers: tier list
 rule s: (tiers -> find 5 eur).fee
 "#;
     let plan = plan(code, "shop").unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(answer["s"], 2);
     assert_eq!(answer.get("tiers.1.gbp_rate").unwrap(), 2);
     assert_eq!(answer.get("tiers.2.gbp_rate").unwrap(), 2);
     assert_eq!(answer.get("tiers.2.fee").unwrap(), 3);
-    assert!(plan.evaluate(data! {"tiers.1.gbp_rate":99}).is_err());
+    assert!(plan
+        .evaluate("2026", "2026", data! {"tiers.1.gbp_rate":99})
+        .is_err());
     let eur = |n: i64| lemma_engine::InputValue::Amount(n.into(), "eur".into());
     let replacement = plan
-        .evaluate(data! {"tiers":[{"band": (eur(0)..eur(10)), "fee": 7, "gbp_rate": 11}]})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"tiers":[{"band": (eur(0)..eur(10)), "fee": 7, "gbp_rate": 11}]},
+        )
         .unwrap();
     assert_eq!(replacement["s"], 7);
     assert_eq!(replacement.get("tiers.1.gbp_rate").unwrap(), 11);
     let empty = plan
-        .evaluate(data! {"tiers": Vec::<lemma_engine::Data>::new()})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"tiers": Vec::<lemma_engine::Data>::new()},
+        )
         .unwrap();
     assert_eq!(empty["s"].violations().len(), 1);
     assert_eq!(
@@ -204,10 +214,14 @@ rule s: (tiers -> find 5 eur).fee
         lemma_engine::Requirement::Match
     );
     let overlapping = plan
-        .evaluate(data! {"tiers":[
-            {"band": (eur(0)..eur(10)), "fee": 7},
-            {"band": (eur(4)..eur(12)), "fee": 8}
-        ]})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"tiers":[
+                {"band": (eur(0)..eur(10)), "fee": 7},
+                {"band": (eur(4)..eur(12)), "fee": 8}
+            ]},
+        )
         .unwrap();
     assert_eq!(overlapping["s"].violations().len(), 1);
     assert_eq!(
@@ -270,7 +284,7 @@ rule first_price: (mine -> find 1).price
 "#;
     let answer = plan(code, "shop")
         .expect("forwarded rows")
-        .evaluate(data! {})
+        .evaluate("2026", "2026", data! {})
         .expect("shop");
     assert_eq!(answer["quoted"], 7);
     assert_eq!(answer["first_price"], 4);
@@ -295,10 +309,12 @@ rule selected: (tiers -> find "gold").fee
 rule due: (tiers -> first).net
 "#;
     let plan = plan(code, "shop").unwrap();
-    let open = plan.evaluate(data! {}).unwrap();
+    let open = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(open["selected"], 6);
     assert_eq!(open["due"].violations()[0].path, "tiers.1.rebate");
-    let supplied = plan.evaluate(data! {"tiers.1.rebate": 2}).unwrap();
+    let supplied = plan
+        .evaluate("2026", "2026", data! {"tiers.1.rebate": 2})
+        .unwrap();
     assert_eq!(supplied["due"], 4);
     assert_eq!(supplied.get("tiers.1.minimum").unwrap(), 6);
 }

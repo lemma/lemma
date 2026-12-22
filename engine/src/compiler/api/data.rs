@@ -5,12 +5,9 @@ use crate::compiler::{
     parsing::{parser::selection_date, TimeValue},
     Error,
 };
-use crate::runtime::{
-    eval::request::RatioUnit,
-    math::{naturals::from_u64, rationals::ratio},
-    Span,
-};
+use crate::runtime::{eval::heap::Seg, eval::request::RatioUnit, Span};
 use crate::runtime::{eval::request::ReqVal, math::rationals::from_i64, Input, Segment};
+use crate::Rational;
 use std::{borrow::Cow, collections::BTreeMap, sync::Arc};
 
 pub(super) struct SuppliedStyle {
@@ -29,17 +26,23 @@ impl SuppliedStyle {
 pub(super) type InputStyles = BTreeMap<Vec<Segment>, SuppliedStyle>;
 
 /// Input entries stay ordered until intake, including duplicate keys.
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Data {
     entries: Vec<(Cow<'static, str>, InputValue)>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
 pub enum InputValue {
     Rows(Vec<Data>),
     List(Vec<InputValue>),
     Range(Box<(InputValue, InputValue)>),
     Fraction(i64, u64),
-    Amount(DecimalNumber, String),
+    /// An exact number, also accepted directly through `Into<InputValue>`.
+    Number(Rational),
+    /// Magnitude in the named measure unit.
+    Amount(Rational, String),
+    /// Magnitude in percent, permille or a declared ratio unit.
+    Ratio(Rational, String),
     Percent(DecimalNumber),
     Permille(DecimalNumber),
     Date(String),
@@ -275,10 +278,10 @@ impl super::Plan {
 }
 
 pub(super) fn check_clock_path(path: &str) -> Result<(), Error> {
-    if path.eq_ignore_ascii_case("std.now") {
+    if path.eq_ignore_ascii_case("now") || path.eq_ignore_ascii_case("std.now") {
         return Err(Error::InvalidValue {
             path: path.into(),
-            message: "supply now at the root of the request instead of std.now".into(),
+            message: "supply evaluation_at to evaluate instead of passing now in data".into(),
         });
     }
     Ok(())
@@ -291,6 +294,7 @@ impl InputValue {
         input: &mut Input,
         instant: u64,
         path: &str,
+        key: &[Seg],
     ) -> Result<(ReqVal, Option<SuppliedStyle>), Error> {
         let invalid = |message: &str| Error::InvalidValue {
             path: path.into(),
@@ -298,13 +302,22 @@ impl InputValue {
         };
         let mut spelling = None;
         let mut temporal = None;
-        let value = match self {
+        let parsed = match self {
+            Self::Text(text) => plan.numeric_input(key, path, text)?,
+            _ => None,
+        };
+        let value = match parsed.as_ref().unwrap_or(self) {
+            Self::Amount(q, _) | Self::Number(q) | Self::Ratio(q, _)
+                if !crate::math::rationals::fits(q) =>
+            {
+                return Err(invalid("number exceeds the exact limit"))
+            }
             Self::Amount(q, unit) => {
                 use crate::runtime::eval::request::ReqFactor;
                 let (prefix, measure, label) =
                     plan.input_unit(path, unit, instant).map_err(invalid)?;
                 spelling = Some(unit.clone());
-                let value = q.rational();
+                let value = q.clone();
                 let id = input.paths.len();
                 input.paths.push(prefix);
                 ReqVal::Amount(
@@ -317,11 +330,15 @@ impl InputValue {
                     }],
                 )
             }
-            Self::Fraction(_, 0) => {
-                return Err(invalid("a fraction requires a nonzero denominator"))
-            }
             Self::Fraction(n, d) => {
-                ReqVal::Num(ratio(*n < 0, from_u64(n.unsigned_abs()), from_u64(*d)))
+                ReqVal::Num(Rational::fraction(*n, *d).map_err(|e| invalid(&e.to_string()))?)
+            }
+            Self::Number(q) => ReqVal::Num(q.clone()),
+            Self::Ratio(q, unit) => {
+                let (site, _) = plan
+                    .input_target(key)
+                    .ok_or_else(|| invalid("expected a ratio field"))?;
+                return plan.request_ratio(input, site, path, q, unit);
             }
             Self::Percent(q) => ReqVal::Ratio(q.rational(), RatioUnit::Percent),
             Self::Permille(q) => ReqVal::Ratio(q.rational(), RatioUnit::Permille),
@@ -366,13 +383,14 @@ impl InputValue {
         input: &mut Input,
         instant: u64,
         path: &str,
+        key: &[Seg],
     ) -> Result<(ReqVal, Option<SuppliedStyle>), Error> {
         let Self::Range(pair) = self else {
-            return self.scalar(plan, input, instant, path);
+            return self.scalar(plan, input, instant, path, key);
         };
         let (lo, hi) = pair.as_ref();
-        let (lo, first) = lo.scalar(plan, input, instant, path)?;
-        let (hi, last) = hi.scalar(plan, input, instant, path)?;
+        let (lo, first) = lo.scalar(plan, input, instant, path, key)?;
+        let (hi, last) = hi.scalar(plan, input, instant, path, key)?;
         let start = input.values.len();
         SuppliedStyle::record_offset(first.as_ref(), input, start);
         SuppliedStyle::record_offset(last.as_ref(), input, start + 1);
@@ -387,6 +405,11 @@ impl From<Vec<Data>> for InputValue {
     }
 }
 
+impl From<Rational> for InputValue {
+    fn from(value: Rational) -> Self {
+        Self::Number(value)
+    }
+}
 impl From<i64> for InputValue {
     fn from(value: i64) -> Self {
         Self::Integer(value)
@@ -468,6 +491,11 @@ impl Data {
         self.push(Cow::Owned(path.into()), value.into());
     }
 
+    /// The entries in the order in which they were given.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &InputValue)> {
+        self.entries.iter().map(|(path, value)| (&**path, value))
+    }
+
     fn push(&mut self, path: Cow<'static, str>, value: InputValue) {
         self.entries.push((path, value));
     }
@@ -476,6 +504,8 @@ impl Data {
         mut self,
         plan: &super::Plan,
         instant: u64,
+        public: usize,
+        clock: (u64, Format),
     ) -> Result<(Input, InputStyles), Error> {
         let mut styles = InputStyles::new();
         let mut input = Input::default();
@@ -486,10 +516,9 @@ impl Data {
             check_clock_path(name)?;
             // The root declaration already indexes its public labels. Only
             // qualified paths and spelling changes need path translation.
-            let (path, parts) = if let Some(&label) = plan
-                .labels
+            let (path, parts) = if let Some(&label) = plan.labels[&public]
                 .get(name.as_ref())
-                .filter(|_| plan.execution.definition_at(instant) == Some(0))
+                .filter(|_| public == 0)
             {
                 (vec![crate::runtime::eval::heap::Seg::Label(label)], None)
             } else {
@@ -510,7 +539,7 @@ impl Data {
                 InputValue::List(items) => {
                     let mut indices = Vec::with_capacity(items.len());
                     for item in items {
-                        let (value, style) = item.item(plan, &mut input, instant, name)?;
+                        let (value, style) = item.item(plan, &mut input, instant, name, &path)?;
                         let index = input.values.len();
                         SuppliedStyle::record_offset(style.as_ref(), &mut input, index);
                         indices.push(input.values.len());
@@ -518,10 +547,7 @@ impl Data {
                     }
                     (ReqVal::List(indices), None)
                 }
-                InputValue::Text(text) => {
-                    plan.request_text(&mut input, instant, &path, name, std::mem::take(text))?
-                }
-                other => other.item(plan, &mut input, instant, name)?,
+                other => other.item(plan, &mut input, instant, name, &path)?,
             };
             if let Some(style) = style {
                 let key = parts
@@ -539,6 +565,21 @@ impl Data {
                     }
                 }
             }
+        }
+        if plan.execution.public_member(public, "now").is_some() {
+            let path = vec![Segment::Member("now".into())];
+            let key = plan
+                .execution
+                .key_at(instant, &path)
+                .expect("BUG: clock input must be addressable");
+            let style = SuppliedStyle {
+                owner: Vec::new(),
+                style: Arc::new(clock.1),
+            };
+            let index = input.values.len();
+            SuppliedStyle::record_offset(Some(&style), &mut input, index);
+            styles.insert(path, style);
+            input.supply_instant(key, clock.0);
         }
         Ok((input, styles))
     }

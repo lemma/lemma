@@ -4,31 +4,110 @@
 
 use crate::eval::cells::{
     frame_instance, instance_argument, instance_definition, instance_of_value, instance_path,
-    make_frame, make_instance, member_place, path_push, thunk_ready, value_inst, value_list,
-    value_num,
+    member_place, path_push, thunk_ready, value_inst, value_list, value_num, FrameBuffer,
 };
-use crate::eval::context::{same_wide_dimension, Ctx};
-use crate::eval::copies::{copy_elem, copy_tail, copy_ty, two_ids};
-use crate::eval::heap::{number_draft, Cell, Draft, Heap, MeasDraft, Requirement, Seg};
+use crate::eval::context::{same_wide_dimension, Ctx, DimensionBuffer};
+use crate::eval::copies::{copy_tail, copy_ty};
+use crate::eval::heap::{Cell, Draft, Heap, MeasDraft, Requirement, Seg};
 use crate::eval::lists::range_out;
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
-use crate::eval::outcomes::{prim_out, raise, strict, Strict};
-use crate::eval::paths::PathIndex;
-use crate::eval::reads::{copy_places, force, gather, get, pass, Forced, Gathered};
-use crate::eval::request::{ratio_unit_size, ReqFactor, ReqVal};
-use crate::eval::units::size_places;
+use crate::eval::outcomes::{raise, strict, try_combined, try_raise_shape, Strict};
+use crate::eval::paths::{PathIndex, SegmentReads};
+use crate::eval::reads::{copy_places, force, gather, get, pass, thunk_read, Forced, Gathered};
+use crate::eval::request::{ratio_unit_size, RatioUnit, ReqFactor, ReqVal};
+use crate::eval::steps::ApplicationBuffer;
+use crate::eval::storage::{Stop, Storage};
+use crate::eval::units::{append_operands, size_places, try_finish_unit, AmountBuffer, UnitTerms};
 use crate::ir::program::Node;
 use crate::ir::syntax::{Elem, Meas, Op, RangeOf, Ty};
-use crate::math::rationals::{self, Rational};
+use crate::math::rationals::{self, Exact, Rational};
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::typing::Slot;
 
 /// What a supplied value is read for: the frame of the `given`, its instance and definition, the
 /// label of the member, and the type of the member.
-struct Sup {
+#[derive(Clone, Copy)]
+pub(super) struct Sup<'a> {
     frame: usize,
     instance: usize,
     definition: usize,
     label: usize,
-    ty: Ty,
+    ty: &'a Ty,
+}
+
+impl Sup<'_> {
+    pub(super) fn ratio_range(self) -> bool {
+        matches!(
+            self.ty,
+            Ty::Elem(Elem::Range(RangeOf::Measure(Meas::Ratio)))
+        )
+    }
+
+    pub(super) fn ratio_list(self) -> bool {
+        matches!(
+            self.ty,
+            Ty::List(Elem::Measure(Meas::Ratio) | Elem::Range(RangeOf::Measure(Meas::Ratio)))
+        )
+    }
+
+    /// Items of these types never suspend to read a unit or another member.
+    pub(super) fn independent_list(self) -> bool {
+        matches!(
+            self.ty,
+            Ty::List(Elem::Boolean | Elem::Number | Elem::Text | Elem::Range(RangeOf::Number))
+        )
+    }
+}
+
+pub(super) trait InputKey {
+    fn member_key(&mut self, heap: &mut Heap, base: usize, label: usize) -> Result<usize, Stop>;
+}
+
+impl InputKey for Direct {
+    fn member_key(&mut self, heap: &mut Heap, base: usize, label: usize) -> Result<usize, Stop> {
+        Ok(path_push(heap, base, Seg::Label(label)))
+    }
+}
+
+impl<M: Storage> InputKey for M {
+    fn member_key(&mut self, heap: &mut Heap, base: usize, label: usize) -> Result<usize, Stop> {
+        heap.try_path_push(base, Seg::Label(label), self)
+    }
+}
+
+pub(super) enum Input {
+    Argument(usize),
+    Supplied(usize, usize),
+    Fallback(Place),
+    Missing,
+}
+
+/// An argument shadows the request, so only an unbound member needs a key.
+pub(super) fn input<M: InputKey>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    place: Place,
+    declared: (usize, Option<usize>),
+    host: &mut M,
+) -> Result<Input, Stop> {
+    let (label, fallback) = declared;
+    let instance = frame_instance(heap, place.frame);
+    if let Some(t) = instance_argument(heap, instance, label) {
+        return Ok(Input::Argument(t));
+    }
+    let base = instance_path(heap, instance);
+    let key = host.member_key(heap, base, label)?;
+    Ok(match ctx.request.lookup(key) {
+        Some(rv) => Input::Supplied(instance, rv),
+        None => match fallback {
+            Some(expr) => Input::Fallback(Place {
+                frame: place.frame,
+                expr,
+            }),
+            None => Input::Missing,
+        },
+    })
 }
 
 /// `given` of a label with its fallback: an argument, a supplied value, the fallback or `present`
@@ -43,50 +122,36 @@ pub fn step_given(
     cursor: usize,
     known: &KnownPaths,
 ) -> Stepped {
-    let (l, fallback) = declared;
-    let instance = frame_instance(heap, place.frame);
-    match instance_argument(heap, instance, l) {
-        Some(t) => match force(heap, memo, t) {
+    let input = match input(ctx, heap, place, declared, &mut Direct) {
+        Ok(input) => input,
+        Err(_) => panic!("BUG: direct key storage cannot refuse an input path"),
+    };
+    match input {
+        Input::Argument(t) => match force(heap, memo, t) {
             Forced::Need(p) => Stepped::Need(p, 0),
             Forced::Got(reads, o) => Stepped::Done(reads, o),
         },
-        None => {
-            let base = instance_path(heap, instance);
-            let key = path_push(heap, base, Seg::Label(l));
-            match ctx.request.lookup(key) {
-                Some(rv) => {
-                    let definition = instance_definition(heap, instance);
-                    match ctx.member(definition, l) {
-                        None => {
-                            panic!("BUG: no rule applies: a given is of a member of its definition")
-                        }
-                        Some(m) => {
-                            let sup = Sup {
-                                frame: place.frame,
-                                instance,
-                                definition,
-                                label: l,
-                                ty: copy_ty(&m.ty),
-                            };
-                            reads_top(ctx, heap, memo, known, &sup, rv, cursor)
-                        }
-                    }
+        Input::Supplied(instance, rv) => {
+            let definition = instance_definition(heap, instance);
+            match ctx.member(definition, declared.0) {
+                None => panic!("BUG: a given is a member of its definition"),
+                Some(m) => {
+                    let sup = Sup {
+                        frame: place.frame,
+                        instance,
+                        definition,
+                        label: declared.0,
+                        ty: &m.ty,
+                    };
+                    reads_top(ctx, heap, memo, known, sup, rv, cursor)
                 }
-                None => match fallback {
-                    Some(e) => pass(
-                        memo,
-                        Place {
-                            frame: place.frame,
-                            expr: e,
-                        },
-                    ),
-                    None => Stepped::Done(
-                        Vec::new(),
-                        raise(ctx, heap, place.frame, Requirement::Present),
-                    ),
-                },
             }
         }
+        Input::Fallback(p) => pass(memo, p),
+        Input::Missing => Stepped::Done(
+            Vec::new(),
+            raise(ctx, heap, place.frame, Requirement::Present),
+        ),
     }
 }
 
@@ -103,18 +168,28 @@ fn valid_text(s: &[u32]) -> bool {
 
 /// The measures and exponents of the units of an amount.
 fn measure_exponents(fs: &[ReqFactor]) -> Vec<(usize, i64)> {
-    let mut v = Vec::new();
+    match try_measure_exponents(fs, &mut Direct) {
+        Ok(v) => v,
+        Err(_) => panic!("BUG: direct factor collection cannot refuse storage"),
+    }
+}
+
+fn try_measure_exponents<M: DimensionBuffer>(
+    fs: &[ReqFactor],
+    host: &mut M,
+) -> Result<Vec<(usize, i64)>, Stop> {
+    let mut v = host.fresh(fs.len())?;
     let mut i = 0;
     while i < fs.len() {
         v.push((fs[i].measure, fs[i].exponent));
         i += 1;
     }
-    v
+    Ok(v)
 }
 
 /// Whether every unit that an amount names exists, at an instance site, and ranks lower than the
 /// member (the units clause of Lean `Shape.amount`).
-fn units_ok(ctx: Ctx, known: &KnownPaths, s: &Sup, fs: &[ReqFactor]) -> bool {
+fn units_ok(ctx: Ctx, known: &KnownPaths, s: Sup, fs: &[ReqFactor]) -> bool {
     let mut ok = true;
     let mut i = 0;
     while ok && i < fs.len() {
@@ -131,42 +206,94 @@ fn units_ok(ctx: Ctx, known: &KnownPaths, s: &Sup, fs: &[ReqFactor]) -> bool {
     ok
 }
 
-/// The shape of a request value of an element type that is no range (Lean `Shape`).
-fn shape_leaf(ctx: Ctx, known: &KnownPaths, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
-    match (e, rv) {
-        (Elem::Boolean, ReqVal::Bool(_)) => true,
-        (Elem::Number, ReqVal::Num(q)) => rationals::fits(q),
-        (Elem::Text, ReqVal::Text(t)) => valid_text(t),
-        (Elem::Measure(Meas::Dimension(dim)), ReqVal::Amount(n, fs)) => {
-            rationals::fits(n)
-                && !fs.is_empty()
-                && units_ok(ctx, known, s, fs)
-                && same_wide_dimension(&ctx.factors_dimension(&measure_exponents(fs)), dim)
-        }
-        (Elem::Measure(Meas::Ratio), ReqVal::Ratio(n, _)) => rationals::fits(n),
-        _ => false,
+/// The scalar part of a declaration. Both endpoints borrow the same measure.
+#[derive(Clone, Copy)]
+enum Leaf<'a> {
+    Boolean,
+    Number,
+    Text,
+    Measure(&'a Meas),
+    Other,
+}
+
+fn leaf_type(e: &Elem) -> Leaf<'_> {
+    match e {
+        Elem::Boolean => Leaf::Boolean,
+        Elem::Number => Leaf::Number,
+        Elem::Text => Leaf::Text,
+        Elem::Measure(m) => Leaf::Measure(m),
+        Elem::Inst(_) | Elem::Row(_) | Elem::Range(_) => Leaf::Other,
     }
 }
 
+fn direct_shape(result: Result<bool, Stop>) -> bool {
+    match result {
+        Ok(valid) => valid,
+        Err(_) => panic!("BUG: direct shape validation cannot refuse storage"),
+    }
+}
+
+/// The shape of a request value of an element type that is no range (Lean `Shape`).
+fn shape_leaf(ctx: Ctx, known: &KnownPaths, s: Sup, e: Leaf, rv: &ReqVal) -> bool {
+    direct_shape(try_shape_leaf(ctx, known, s, e, rv, &mut Direct))
+}
+
+fn try_shape_leaf<M: DimensionBuffer>(
+    ctx: Ctx,
+    known: &KnownPaths,
+    s: Sup,
+    e: Leaf,
+    rv: &ReqVal,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    Ok(match (e, rv) {
+        (Leaf::Boolean, ReqVal::Bool(_)) => true,
+        (Leaf::Number, ReqVal::Num(q)) => rationals::fits(q),
+        (Leaf::Text, ReqVal::Text(t)) => valid_text(t),
+        (Leaf::Measure(Meas::Dimension(dim)), ReqVal::Amount(n, fs)) => {
+            rationals::fits(n)
+                && !fs.is_empty()
+                && units_ok(ctx, known, s, fs)
+                && same_wide_dimension(
+                    &ctx.try_factors_dimension(&try_measure_exponents(fs, host)?, host)?,
+                    dim,
+                )
+        }
+        (Leaf::Measure(Meas::Ratio), ReqVal::Ratio(n, _)) => rationals::fits(n),
+        _ => false,
+    })
+}
+
 /// The element type of an end of a range.
-fn range_end_elem(r: &RangeOf) -> Elem {
+fn range_end_elem(r: &RangeOf) -> Leaf<'_> {
     match r {
-        RangeOf::Number => Elem::Number,
-        RangeOf::Measure(m) => Elem::Measure(crate::eval::copies::copy_meas(m)),
+        RangeOf::Number => Leaf::Number,
+        RangeOf::Measure(m) => Leaf::Measure(m),
     }
 }
 
 /// The shape of a request value of an element type (Lean `Shape`).
-fn shape_elem(ctx: Ctx, known: &KnownPaths, s: &Sup, e: &Elem, rv: &ReqVal) -> bool {
-    match (e, rv) {
+fn shape_elem(ctx: Ctx, known: &KnownPaths, s: Sup, e: &Elem, rv: &ReqVal) -> bool {
+    direct_shape(try_shape_elem(ctx, known, s, e, rv, &mut Direct))
+}
+
+fn try_shape_elem<M: DimensionBuffer>(
+    ctx: Ctx,
+    known: &KnownPaths,
+    s: Sup,
+    e: &Elem,
+    rv: &ReqVal,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    Ok(match (e, rv) {
         (Elem::Range(r), ReqVal::Range(a, b)) => {
             let end = range_end_elem(r);
-            shape_leaf(ctx, known, s, &end, &ctx.request.values[*a])
-                && shape_leaf(ctx, known, s, &end, &ctx.request.values[*b])
+            try_shape_leaf(ctx, known, s, end, &ctx.request.values[*a], host)?
+                && try_shape_leaf(ctx, known, s, end, &ctx.request.values[*b], host)?
         }
         (Elem::Range(_), _) => false,
-        _ => shape_leaf(ctx, known, s, e, rv),
-    }
+        _ => try_shape_leaf(ctx, known, s, leaf_type(e), rv, host)?,
+    })
 }
 
 /// Whether an element type holds no instance: Lean `Elem.NoInstance`.
@@ -175,21 +302,40 @@ pub fn no_instance(e: &Elem) -> bool {
 }
 
 /// The shape of a request value of the type of a member (Lean `Shape`).
-fn shape_top(ctx: Ctx, known: &KnownPaths, s: &Sup, rv: &ReqVal) -> bool {
-    match (&s.ty, rv) {
-        (Ty::Elem(e), _) => shape_elem(ctx, known, s, e, rv),
-        (Ty::List(e), ReqVal::List(items)) => {
-            let mut ok = no_instance(e);
-            let mut i = 0;
-            while ok && i < items.len() {
-                ok = shape_elem(ctx, known, s, e, &ctx.request.values[items[i]]);
-                i += 1;
-            }
-            ok
-        }
-        (Ty::List(Elem::Inst(ds)), ReqVal::Rows(_)) => ds.len() == 1,
-        (Ty::List(Elem::Row(_)), ReqVal::Rows(_)) => true,
-        _ => false,
+fn shape_top(ctx: Ctx, known: &KnownPaths, s: Sup, rv: &ReqVal) -> bool {
+    direct_shape(try_shape_top(ctx, known, s, rv, &mut Direct))
+}
+
+fn try_shape_list<M: DimensionBuffer>(
+    ctx: Ctx,
+    known: &KnownPaths,
+    s: Sup,
+    e: &Elem,
+    items: &[usize],
+    host: &mut M,
+) -> Result<bool, Stop> {
+    let mut ok = no_instance(e);
+    let mut i = 0;
+    while ok && i < items.len() {
+        ok = try_shape_elem(ctx, known, s, e, &ctx.request.values[items[i]], host)?;
+        i += 1;
+    }
+    Ok(ok)
+}
+
+pub(super) fn try_shape_top<M: DimensionBuffer>(
+    ctx: Ctx,
+    known: &KnownPaths,
+    s: Sup,
+    rv: &ReqVal,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    match (s.ty, rv) {
+        (Ty::Elem(e), _) => try_shape_elem(ctx, known, s, e, rv, host),
+        (Ty::List(e), ReqVal::List(items)) => try_shape_list(ctx, known, s, e, items, host),
+        (Ty::List(Elem::Inst(ds)), ReqVal::Rows(_)) => Ok(ds.len() == 1),
+        (Ty::List(Elem::Row(_)), ReqVal::Rows(_)) => Ok(true),
+        _ => Ok(false),
     }
 }
 
@@ -203,25 +349,44 @@ pub fn shape_of_member(
     rv: usize,
     known: &KnownPaths,
 ) -> bool {
+    let s = supplied_member(ctx, heap, frame, label);
+    shape_top(ctx, known, s, &ctx.request.values[rv])
+}
+
+pub(super) fn supplied_member<'a>(
+    ctx: Ctx<'a>,
+    heap: &Heap,
+    frame: usize,
+    label: usize,
+) -> Sup<'a> {
     let instance = frame_instance(heap, frame);
     let definition = instance_definition(heap, instance);
     let ty = match ctx.member(definition, label) {
-        Some(m) => copy_ty(&m.ty),
+        Some(m) => &m.ty,
         None => panic!("BUG: a given is of a member of the definition of its frame"),
     };
-    let s = Sup {
+    Sup {
         frame,
         instance,
         definition,
         label,
         ty,
-    };
-    shape_top(ctx, known, &s, &ctx.request.values[rv])
+    }
+}
+
+pub(super) fn try_wrong<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    s: Sup,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    let out = try_raise_shape(ctx, heap, s.frame, s.ty, host)?;
+    Ok(Stepped::Done(Vec::new(), out))
 }
 
 /// A value of the wrong shape is the violation `shape` (Lean `ReadsSup.wrong`).
-fn wrong(ctx: Ctx, heap: &mut Heap, s: &Sup) -> Stepped {
-    let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(&s.ty)));
+fn wrong(ctx: Ctx, heap: &mut Heap, s: Sup) -> Stepped {
+    let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(s.ty)));
     Stepped::Done(Vec::new(), o)
 }
 
@@ -239,8 +404,8 @@ fn reads_leaf(
     heap: &mut Heap,
     memo: &Memo,
     known: &KnownPaths,
-    s: &Sup,
-    e: &Elem,
+    s: Sup,
+    e: Leaf,
     id: usize,
 ) -> Stepped {
     let rv = &ctx.request.values[id];
@@ -263,28 +428,61 @@ fn reads_leaf(
     }
 }
 
-/// A ratio is supplied as an amount of one of its units: the number times the size, by `mul`
-/// (Lean `ReadsSup.ratio`).
-fn reads_ratio(
+/// A ratio reads no other places. Only the converted amount or the
+/// violation of the exact limit is observable by its caller.
+pub(super) fn try_supplied_ratio<M: AmountBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
-    s: &Sup,
+    s: Sup,
     n: &Rational,
-    u: crate::eval::request::RatioUnit,
-) -> Stepped {
-    let number = value_num(heap, n.clone());
-    let size = value_num(heap, ratio_unit_size(u));
-    match prim_out(ctx, heap, s.frame, Op::Mul, &two_ids(number, size)) {
-        None => panic!("BUG: no rule applies: the product of two numbers"),
-        Some(Outcome::Val(v)) => {
-            let q = match &heap.cells[v] {
-                Cell::Num(x) => heap.rational(*x),
-                _ => panic!("BUG: the product of two numbers is a number"),
-            };
-            let a = heap.intern(Draft::Amount(number_draft(&q), MeasDraft::Ratio));
-            Stepped::Done(Vec::new(), Outcome::Val(a))
-        }
-        Some(o) => Stepped::Done(Vec::new(), o),
+    u: RatioUnit,
+    host: &mut M,
+) -> Result<Outcome, Stop> {
+    let size = ratio_unit_size(u);
+    match rationals::try_product(host, n, &size, false)? {
+        Exact::Value(value) => Ok(Outcome::Val(host.amount(heap, &value, MeasDraft::Ratio)?)),
+        Exact::TooLarge => host.limit(ctx, heap, s.frame, Op::Mul),
+    }
+}
+
+fn reads_ratio(ctx: Ctx, heap: &mut Heap, s: Sup, n: &Rational, u: RatioUnit) -> Stepped {
+    match try_supplied_ratio(ctx, heap, s, n, u, &mut Direct) {
+        Ok(outcome) => Stepped::Done(Vec::new(), outcome),
+        Err(_) => panic!("BUG: a direct ratio conversion fits its operands"),
+    }
+}
+
+/// Read both ends in request order. They can report the same source
+/// even when their units or magnitudes are different.
+pub(super) fn try_ratio_range<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    s: Sup,
+    a: usize,
+    b: usize,
+    host: &mut M,
+) -> Result<Outcome, Stop> {
+    let (ReqVal::Ratio(x, u), ReqVal::Ratio(y, v)) =
+        (&ctx.request.values[a], &ctx.request.values[b])
+    else {
+        panic!("BUG: a validated ratio range must have two ratio endpoints");
+    };
+    let left = try_supplied_ratio(ctx, heap, s, x, *u, host)?;
+    let right = try_supplied_ratio(ctx, heap, s, y, *v, host)?;
+    try_range_result(heap, left, right, host)
+}
+
+pub(super) fn try_range_result<M: Storage>(
+    heap: &mut Heap,
+    left: Outcome,
+    right: Outcome,
+    host: &mut M,
+) -> Result<Outcome, Stop> {
+    match (left, right) {
+        (Outcome::Val(i), Outcome::Val(j)) => Ok(Outcome::Val(
+            crate::eval::orders::try_ordered_range(host, heap, i, j)?,
+        )),
+        _ => try_combined(heap, &[left, right], host),
     }
 }
 
@@ -294,7 +492,7 @@ fn reads_elem(
     heap: &mut Heap,
     memo: &Memo,
     known: &KnownPaths,
-    s: &Sup,
+    s: Sup,
     e: &Elem,
     id: usize,
 ) -> Stepped {
@@ -307,11 +505,11 @@ fn reads_elem(
             match rv {
                 ReqVal::Range(a, b) => {
                     let end = range_end_elem(r);
-                    let (ra, oa) = match split(reads_leaf(ctx, heap, memo, known, s, &end, *a)) {
+                    let (ra, oa) = match split(reads_leaf(ctx, heap, memo, known, s, end, *a)) {
                         Ok(x) => x,
                         Err(p) => return Stepped::Need(p, 0),
                     };
-                    let (rb, ob) = match split(reads_leaf(ctx, heap, memo, known, s, &end, *b)) {
+                    let (rb, ob) = match split(reads_leaf(ctx, heap, memo, known, s, end, *b)) {
                         Ok(x) => x,
                         Err(p) => return Stepped::Need(p, 0),
                     };
@@ -335,7 +533,7 @@ fn reads_elem(
                 _ => panic!("BUG: no rule applies: a value of the shape of a range is a range"),
             }
         }
-        _ => reads_leaf(ctx, heap, memo, known, s, e, id),
+        _ => reads_leaf(ctx, heap, memo, known, s, leaf_type(e), id),
     }
 }
 
@@ -347,7 +545,7 @@ fn reads_top(
     heap: &mut Heap,
     memo: &Memo,
     known: &KnownPaths,
-    s: &Sup,
+    s: Sup,
     id: usize,
     cursor: usize,
 ) -> Stepped {
@@ -355,13 +553,12 @@ fn reads_top(
     if !shape_top(ctx, known, s, rv) {
         return wrong(ctx, heap, s);
     }
-    match (&s.ty, rv) {
-        (Ty::Elem(e), _) => reads_elem(ctx, heap, memo, known, s, &copy_elem(e), id),
+    match (s.ty, rv) {
+        (Ty::Elem(e), _) => reads_elem(ctx, heap, memo, known, s, e, id),
         (Ty::List(e), ReqVal::List(items)) => {
-            let e = copy_elem(e);
             let mut i = cursor;
             while i < items.len() {
-                if let Err(p) = split(reads_elem(ctx, heap, memo, known, s, &e, items[i])) {
+                if let Err(p) = split(reads_elem(ctx, heap, memo, known, s, e, items[i])) {
                     return Stepped::Need(p, i);
                 }
                 i += 1;
@@ -370,7 +567,7 @@ fn reads_top(
             let mut os = Vec::new();
             let mut i = 0;
             while i < items.len() {
-                let (r, o) = match split(reads_elem(ctx, heap, memo, known, s, &e, items[i])) {
+                let (r, o) = match split(reads_elem(ctx, heap, memo, known, s, e, items[i])) {
                     Ok(x) => x,
                     Err(_) => panic!("BUG: an item before the cursor needs a place"),
                 };
@@ -403,19 +600,64 @@ fn reads_top(
 
 /// The rows a request makes: `n` instances of a definition, each at a position of the list
 /// (Lean `ReadsSup.rowsInst`, `rowsRow`).
-fn rows_list(heap: &mut Heap, s: &Sup, definition: usize, n: usize) -> Stepped {
-    let base = instance_path(heap, s.instance);
-    let list_path = path_push(heap, base, Seg::Label(s.label));
-    let mut thunks = Vec::new();
-    let mut j = 0;
-    while j < n {
-        let path = path_push(heap, list_path, Seg::Position(j + 1));
-        let row = make_instance(heap, definition, path, Vec::new());
-        let v = value_inst(heap, row);
-        thunks.push(thunk_ready(heap, v));
-        j += 1;
+fn rows_list(heap: &mut Heap, s: Sup, definition: usize, n: usize) -> Stepped {
+    match try_rows_list(heap, s, definition, n, &mut Direct) {
+        Ok(list) => Stepped::Done(Vec::new(), Outcome::Val(list)),
+        Err(_) => panic!("BUG: direct row construction cannot refuse storage"),
     }
-    Stepped::Done(Vec::new(), Outcome::Val(value_list(heap, thunks)))
+}
+
+pub(super) fn try_supplied_rows<M: Storage>(
+    heap: &mut Heap,
+    s: Sup,
+    n: usize,
+    host: &mut M,
+) -> Result<usize, Stop> {
+    let definition = match Ctx::row_definition(s.ty) {
+        Some(d) => d,
+        None => panic!("BUG: a matching row count requires a row definition"),
+    };
+    try_rows_list(heap, s, definition, n, host)
+}
+
+fn try_rows_list<M: ApplicationBuffer>(
+    heap: &mut Heap,
+    s: Sup,
+    definition: usize,
+    n: usize,
+    host: &mut M,
+) -> Result<usize, Stop> {
+    let base = instance_path(heap, s.instance);
+    let list_path = host.extend(heap, base, Seg::Label(s.label))?;
+    let mut thunks = host.fresh(n)?;
+    let mut j = 0;
+    let mut stopped = None;
+    while j < n && stopped.is_none() {
+        match try_row(heap, definition, list_path, j + 1, host) {
+            Ok(id) => {
+                thunks.push(id);
+                j += 1;
+            }
+            Err(reason) => stopped = Some(reason),
+        }
+    }
+    match stopped {
+        Some(reason) => Err(reason),
+        None => host.list(heap, &thunks),
+    }
+}
+
+fn try_row<M: ApplicationBuffer>(
+    heap: &mut Heap,
+    definition: usize,
+    list_path: usize,
+    position: usize,
+    host: &mut M,
+) -> Result<usize, Stop> {
+    let path = host.extend(heap, list_path, Seg::Position(position))?;
+    let row = host.instance(heap, definition, path, Vec::new())?;
+    let value = host.value(heap, row)?;
+    host.ready(heap, value)
 }
 
 /// How a path that an amount names is read (Lean `PathMade`, `PathPending`): the request makes
@@ -514,21 +756,22 @@ impl Default for KnownPaths {
 
 /// The instance that the application `n` makes in an instance at a site, and the place read, or the
 /// place that is needed.
-pub fn application_at(
+pub(super) fn application_at<M: FrameBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     instance: usize,
     n: usize,
-) -> Result<(usize, Place), Place> {
+    host: &mut M,
+) -> Result<Result<(usize, Place), Place>, Stop> {
     let d = instance_definition(heap, instance);
     let (owner, e) = match ctx.application(d, n) {
         Some(x) => x,
         None => panic!("BUG: no rule applies: a site path names an application"),
     };
-    let frame = make_frame(heap, instance, owner);
+    let frame = host.frame(heap, instance, owner)?;
     let p = Place { frame, expr: e };
-    match get(memo, p) {
+    Ok(match get(memo, p) {
         None => Err(p),
         Some(Outcome::Val(v)) => match instance_of_value(heap, v) {
             Some(j) => Ok((j, p)),
@@ -537,19 +780,20 @@ pub fn application_at(
         Some(Outcome::Violation(_)) => {
             panic!("BUG: no rule applies: an application is an instance")
         }
-    }
+    })
 }
 
 /// The row at the position `k` of the list of the member `l` of an instance at a site, and the
 /// places read, or the place that is needed.
-pub fn row_of(
+pub(super) fn row_of<M: FrameBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
     instance: usize,
     l: usize,
     k: usize,
-) -> Result<(usize, Vec<Place>), Place> {
+    host: &mut M,
+) -> Result<Result<(usize, SegmentReads), Place>, Stop> {
     if k == 0 {
         panic!("BUG: no rule applies: the position of a row on a site path is at least 1");
     }
@@ -558,9 +802,10 @@ pub fn row_of(
         Some(m) => m.expr,
         None => panic!("BUG: no rule applies: a row is of a member"),
     };
-    let mp = member_place(heap, instance, l, expr);
+    let frame = host.frame(heap, instance, Some(l))?;
+    let mp = Place { frame, expr };
     let rows = match get(memo, mp) {
-        None => return Err(mp),
+        None => return Ok(Err(mp)),
         Some(Outcome::Val(v)) => match &heap.cells[v] {
             Cell::List(s) => *s,
             _ => panic!("BUG: no rule applies: the list of rows is a list"),
@@ -573,9 +818,12 @@ pub fn row_of(
         panic!("BUG: no rule applies: the request makes the row");
     }
     let thunk = heap.ids_of(rows)[k - 1];
-    let (rt, o) = match force(heap, memo, thunk) {
-        Forced::Need(p) => return Err(p),
-        Forced::Got(rt, o) => (rt, o),
+    let (reads, o) = match thunk_read(heap, thunk) {
+        Ok(v) => (SegmentReads::One(mp), Outcome::Val(v)),
+        Err(p) => match get(memo, p) {
+            None => return Ok(Err(p)),
+            Some(o) => (SegmentReads::Two(mp, p), o),
+        },
     };
     let next = match o {
         Outcome::Val(v) => match instance_of_value(heap, v) {
@@ -584,10 +832,33 @@ pub fn row_of(
         },
         Outcome::Violation(_) => panic!("BUG: no rule applies: a row is an instance"),
     };
-    let mut reads = Vec::new();
-    reads.push(mp);
-    reads.extend_from_slice(&rt);
-    Ok((next, reads))
+    Ok(Ok((next, reads)))
+}
+
+fn amount_columns(
+    fs: &[ReqFactor],
+    mut names: Vec<(usize, usize)>,
+    mut exps: Vec<i64>,
+) -> (Vec<(usize, usize)>, Vec<i64>) {
+    let mut k = 0;
+    while k < fs.len() {
+        names.push((fs[k].measure, fs[k].unit));
+        exps.push(fs[k].exponent);
+        k += 1;
+    }
+    (names, exps)
+}
+
+fn pending_member(ctx: Ctx, heap: &Heap, i: usize, label: usize) -> usize {
+    let d = instance_definition(heap, i);
+    let expr = match ctx.member(d, label) {
+        Some(m) => m.expr,
+        None => panic!("BUG: no rule applies: a pending list is a member"),
+    };
+    if instance_argument(heap, i, label).is_some() {
+        panic!("BUG: no rule applies: no argument binds a list that is not sealed");
+    }
+    expr
 }
 
 /// What a path gives when an amount names it (Lean `PathRead`): the instance, or the violation
@@ -606,14 +877,7 @@ fn path_read(
     match to.class {
         PathClass::Made => Ok((reads, Outcome::Val(value_inst(heap, i)))),
         PathClass::Pending(_, label) => {
-            let d = instance_definition(heap, i);
-            let expr = match ctx.member(d, label) {
-                Some(m) => m.expr,
-                None => panic!("BUG: no rule applies: a pending list is a member"),
-            };
-            if instance_argument(heap, i, label).is_some() {
-                panic!("BUG: no rule applies: no argument binds a list that is not sealed");
-            }
+            let expr = pending_member(ctx, heap, i, label);
             let mp = member_place(heap, i, label, expr);
             match get(memo, mp) {
                 None => Err(mp),
@@ -642,13 +906,13 @@ fn read_factor(
     heap: &mut Heap,
     memo: &Memo,
     known: &KnownPaths,
-    s: &Sup,
+    s: Sup,
     q: usize,
 ) -> Result<(Vec<Place>, Outcome), Place> {
     let to = known.of(q);
     match to.class {
         PathClass::Wrong => {
-            let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(&s.ty)));
+            let o = raise(ctx, heap, s.frame, Requirement::Shape(copy_ty(s.ty)));
             Ok((Vec::new(), o))
         }
         _ => path_read(ctx, heap, memo, to),
@@ -662,7 +926,7 @@ fn reads_amount(
     heap: &mut Heap,
     memo: &Memo,
     known: &KnownPaths,
-    s: &Sup,
+    s: Sup,
     n: &Rational,
     fs: &[ReqFactor],
 ) -> Stepped {
@@ -703,21 +967,14 @@ fn amount_sizes(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
-    s: &Sup,
+    s: Sup,
     n: &Rational,
     fs: &[ReqFactor],
     gave: PathsGave,
 ) -> Stepped {
     let mut reads = gave.reads;
     let os = gave.outcomes;
-    let mut names = Vec::new();
-    let mut exps = Vec::new();
-    let mut k = 0;
-    while k < fs.len() {
-        names.push((fs[k].measure, fs[k].unit));
-        exps.push(fs[k].exponent);
-        k += 1;
-    }
+    let (names, exps) = amount_columns(fs, Vec::new(), Vec::new());
     let sizes = size_places(ctx, heap, &names, &os);
     let os_sizes = match gather(memo, &sizes) {
         Gathered::Need(p) => return Stepped::Need(p, 0),
@@ -750,5 +1007,130 @@ fn amount_sizes(
             );
             done_or_bug!(reads, out, "a supplied amount has the sizes of its units")
         }
+    }
+}
+
+/// Only measured inputs remain after the shape check and the independent reads.
+/// All endpoints and items consult the same named paths and memo.
+#[derive(Clone, Copy)]
+pub(super) struct MeasuredInput<'a> {
+    pub ctx: Ctx<'a>,
+    pub memo: &'a Memo,
+    pub known: &'a KnownPaths,
+    pub member: Sup<'a>,
+}
+
+impl MeasuredInput<'_> {
+    pub(super) fn element<M: Storage>(
+        self,
+        heap: &mut Heap,
+        input: &ReqVal,
+        host: &mut M,
+    ) -> Result<Stepped, Stop> {
+        if let ReqVal::Range(a, b) = input {
+            let left = self.amount(heap, &self.ctx.request.values[*a], host)?;
+            let (ra, oa) = match left {
+                Stepped::Need(p, k) => return Ok(Stepped::Need(p, k)),
+                Stepped::Done(r, o) => (r, o),
+            };
+            let right = self.amount(heap, &self.ctx.request.values[*b], host)?;
+            let (rb, ob) = match right {
+                Stepped::Need(p, k) => return Ok(Stepped::Need(p, k)),
+                Stepped::Done(r, o) => (r, o),
+            };
+            let reads = append_operands(host, ra, &rb)?;
+            let result = try_range_result(heap, oa, ob, host)?;
+            return Ok(Stepped::Done(reads, result));
+        }
+        self.amount(heap, input, host)
+    }
+
+    fn amount<M: Storage>(
+        self,
+        heap: &mut Heap,
+        input: &ReqVal,
+        host: &mut M,
+    ) -> Result<Stepped, Stop> {
+        let ReqVal::Amount(n, fs) = input else {
+            panic!("BUG: a validated dimensioned scalar must be an amount");
+        };
+        let mut reads = Vec::new();
+        let mut outcomes = host.fresh(fs.len())?;
+        let mut i = 0;
+        loop {
+            if i >= fs.len() {
+                return self.sizes(heap, n, fs, PathsGave { reads, outcomes }, host);
+            }
+            match self.factor(heap, reads, fs[i].path, host)? {
+                Stepped::Need(p, k) => return Ok(Stepped::Need(p, k)),
+                Stepped::Done(r, o) => {
+                    reads = r;
+                    outcomes.push(o);
+                }
+            }
+            i += 1;
+        }
+    }
+
+    fn sizes<M: Storage>(
+        self,
+        heap: &mut Heap,
+        n: &Rational,
+        fs: &[ReqFactor],
+        gave: PathsGave,
+        host: &mut M,
+    ) -> Result<Stepped, Stop> {
+        let names = host.fresh(fs.len())?;
+        let exps = host.fresh(fs.len())?;
+        let (names, exponents) = amount_columns(fs, names, exps);
+        let measures = try_measure_exponents(fs, host)?;
+        let terms = UnitTerms {
+            frame: self.member.frame,
+            supplied: Some(n),
+            names: &names,
+            exponents: &exponents,
+            measures: &measures,
+        };
+        try_finish_unit(
+            self.ctx,
+            heap,
+            self.memo,
+            terms,
+            gave.reads,
+            gave.outcomes,
+            host,
+        )
+    }
+
+    /// The caller owns the accumulated reads. Append each path in factor
+    /// order, including a pending member only when its answer is available.
+    fn factor<M: Storage>(
+        self,
+        heap: &mut Heap,
+        reads: Vec<Place>,
+        path: usize,
+        host: &mut M,
+    ) -> Result<Stepped, Stop> {
+        let to = self.known.of(path);
+        if let PathClass::Wrong = to.class {
+            let o = try_raise_shape(self.ctx, heap, self.member.frame, self.member.ty, host)?;
+            return Ok(Stepped::Done(reads, o));
+        }
+        let Some(i) = to.instance else {
+            panic!("BUG: the instance on a path that is read is known");
+        };
+        let mut reads = append_operands(host, reads, &to.reads)?;
+        if let PathClass::Pending(_, label) = to.class {
+            let expr = pending_member(self.ctx, heap, i, label);
+            let frame = heap.try_frame(i, Some(label), host)?;
+            let p = Place { frame, expr };
+            let Some(o) = get(self.memo, p) else {
+                return Ok(Stepped::Need(p, 0));
+            };
+            host.store(&mut reads, p)?;
+            return Ok(Stepped::Done(reads, o));
+        }
+        let value = heap.try_inst(i, host)?;
+        Ok(Stepped::Done(reads, Outcome::Val(value)))
     }
 }

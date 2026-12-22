@@ -17,6 +17,15 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
+/-- A merge has room for both inputs even if no measures coincide.
+Widening and narrowing retain one coefficient per measure. -/
+inductive DimensionWrite (measures : Nat) : Nat → Nat → Prop where
+  | widen {count} : count ≤ measures → DimensionWrite measures count 32
+  | merge {left right} : left ≤ measures → right ≤ measures →
+      DimensionWrite measures (left + right) 32
+  | narrow {count} : count ≤ measures → DimensionWrite measures count 16
+  | factors {count} : count ≤ stepRoom → DimensionWrite measures count 16
+
 /-- The dimension that a list of measures and exponents in `i128` stands for: sorted by measure,
 no exponent zero. -/
 def DimWide (v : List (Usize × Int)) (d : Dimension) : Prop :=
@@ -28,7 +37,8 @@ def Helper.dimOfMeasure : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry) (m : Usize),
     StepEnvCore ctx heap c memo es →
-    ∃ r, eval.context.Ctx.dimension_of_measure ctx m = .ok r ∧
+    ∃ r, eval.context.Ctx.dimension_of_measure
+      plan.occurrences.Direct.Insts.Lemma_irEvalContextDimensionBuffer ctx m () = .ok (.Ok r,()) ∧
       DimWide (r.val.map fun p => (p.1, p.2.val)) (c.prog.dim m.val)
 
 /-- `Ctx::factors_dimension` is `Program.factorsDim`, for any number of factors: the sum of the

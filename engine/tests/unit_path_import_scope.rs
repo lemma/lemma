@@ -14,7 +14,7 @@ rule alias_unit: 5 lu.kilogram
 rule alias_type: 5 lu.mass.kilogram
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["bare"].format(), Some("5 kilogram"));
     assert_eq!(a["alias_unit"].format(), Some("5 kilogram"));
@@ -32,7 +32,7 @@ rule bare: 5 kilogram
 rule typed: 5 weight.kilogram
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["bare"].format(), Some("5 kilogram"));
     assert_eq!(a["typed"].format(), Some("5 kilogram"));
@@ -80,11 +80,14 @@ data qty: number
 rule mass: weight
 "#,
     )
-    .plan("line_item", "2026")
+    .plan("line_item")
     .unwrap();
     use lemma_engine::parsing::PrimitiveKind;
-    assert_eq!(plan.primitive("weight"), Some(PrimitiveKind::Measure));
-    assert_eq!(plan.primitive("qty"), Some(PrimitiveKind::Number));
-    assert_eq!(plan.needed_by("weight"), Some(vec!["mass"]));
-    assert_eq!(plan.needed_by("qty"), Some(vec![]));
+    assert_eq!(
+        plan.primitive("2026", "weight"),
+        Some(PrimitiveKind::Measure)
+    );
+    assert_eq!(plan.primitive("2026", "qty"), Some(PrimitiveKind::Number));
+    assert_eq!(plan.needed_by("2026", "weight"), Some(vec!["mass"]));
+    assert_eq!(plan.needed_by("2026", "qty"), Some(vec![]));
 }

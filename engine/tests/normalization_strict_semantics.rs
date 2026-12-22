@@ -24,7 +24,7 @@ rule r: x * 0
     );
 
     let missing = engine
-        .evaluate("strict_multiply", "2026", data! {})
+        .evaluate("strict_multiply", "2026", "2026", data! {})
         .unwrap();
     let result = &missing["r"];
     assert!(
@@ -33,7 +33,7 @@ rule r: x * 0
     );
 
     let supplied = engine
-        .evaluate("strict_multiply", "2026", data! {"x": 7})
+        .evaluate("strict_multiply", "2026", "2026", data! {"x": 7})
         .unwrap();
     let result = &supplied["r"];
     assert!(result.violations().is_empty());
@@ -61,6 +61,7 @@ rule r: price * 0
         .evaluate(
             "strict_measure_multiply",
             "2026",
+            "2026",
             lemma_engine::data! {"price":lemma_engine::InputValue::Amount(5.into(),"eur".into())},
         )
         .unwrap();
@@ -80,7 +81,12 @@ data rate: 5 eur
 rule r: rate * 0
 "#,
     )
-    .evaluate("folded_measure_multiply", "2026", lemma_engine::data! {})
+    .evaluate(
+        "folded_measure_multiply",
+        "2026",
+        "2026",
+        lemma_engine::data! {},
+    )
     .unwrap();
     assert_eq!(a["r"].format(), Some("0 eur"));
     assert_zero_eur(&a["r"]);
@@ -97,7 +103,7 @@ rule r: blocked * 0
     );
 
     let response = engine
-        .evaluate("strict_veto_multiply", "2026", data! {})
+        .evaluate("strict_veto_multiply", "2026", "2026", data! {})
         .unwrap();
     let result = &response["r"];
     assert!(
@@ -122,7 +128,9 @@ rule r: flag and (1 > 2)
 
     // `1 > 2` constant-folds to `false`, which decides the conjunction whatever
     // `flag` is, so a missing `flag` does not veto.
-    let missing = engine.evaluate("strict_and", "2026", data! {}).unwrap();
+    let missing = engine
+        .evaluate("strict_and", "2026", "2026", data! {})
+        .unwrap();
     let result = &missing["r"];
     assert!(
         result.violations().is_empty(),
@@ -131,7 +139,7 @@ rule r: flag and (1 > 2)
     assert!(matches!(result.value(), Some(Value::Boolean(false))));
 
     let supplied = engine
-        .evaluate("strict_and", "2026", data! {"flag": true})
+        .evaluate("strict_and", "2026", "2026", data! {"flag": true})
         .unwrap();
     let result = &supplied["r"];
     assert!(result.violations().is_empty());
@@ -149,7 +157,7 @@ rule r: exp (log offset)
     );
 
     let negative = engine
-        .evaluate("strict_exp_log", "2026", data! {"offset": -5})
+        .evaluate("strict_exp_log", "2026", "2026", data! {"offset": -5})
         .unwrap();
     let result = &negative["r"];
     assert!(
@@ -162,7 +170,7 @@ rule r: exp (log offset)
     assert_eq!(causes[0].path, "r");
 
     let positive = engine
-        .evaluate("strict_exp_log", "2026", data! {"offset": 5})
+        .evaluate("strict_exp_log", "2026", "2026", data! {"offset": 5})
         .unwrap();
     let result = &positive["r"];
     assert!(result.violations().is_empty());
@@ -179,7 +187,7 @@ rule r: x ^ 0
     );
 
     let missing = engine
-        .evaluate("strict_power_zero", "2026", data! {})
+        .evaluate("strict_power_zero", "2026", "2026", data! {})
         .unwrap();
     let result = &missing["r"];
     assert!(
@@ -188,7 +196,7 @@ rule r: x ^ 0
     );
 
     let supplied = engine
-        .evaluate("strict_power_zero", "2026", data! {"x": 9})
+        .evaluate("strict_power_zero", "2026", "2026", data! {"x": 9})
         .unwrap();
     let result = &supplied["r"];
     assert!(result.violations().is_empty());
@@ -213,7 +221,7 @@ fn self_doubling_rule_chain_shares_graph_cells() {
     let started = std::time::Instant::now();
     let engine = document::load_ok(code);
     let response = engine
-        .evaluate("doubling", "2026", data! {"input":1})
+        .evaluate("doubling", "2026", "2026", data! {"input":1})
         .unwrap();
     let result = response.get(&format!("r{n}")).unwrap();
     assert!(result.violations().is_empty());
@@ -353,7 +361,7 @@ fn residual_first_conjunction_folded_and_unfolded_agree() {
                     _ => unreachable!("BUG: unknown fixture input"),
                 }
             }
-            let response = engine.evaluate("order", "2026", data).unwrap();
+            let response = engine.evaluate("order", "2026", "2026", data).unwrap();
             let result = &response["r"];
             let context = format!("{form} {inputs:?}");
             match (form, expected) {
@@ -461,7 +469,7 @@ rule backward: {} and {}
                 OperandKind::False => inputs.insert("b", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
-            let response = engine.evaluate("matrix", "2026", inputs).unwrap();
+            let response = engine.evaluate("matrix", "2026", "2026", inputs).unwrap();
             assert_outcome(
                 &response["forward"],
                 &expected_junction(first, second, OperandKind::False),
@@ -514,7 +522,7 @@ rule backward: {} or {}
                 OperandKind::False => inputs.insert("b", false),
                 OperandKind::Missing | OperandKind::Veto => {}
             }
-            let response = engine.evaluate("matrix", "2026", inputs).unwrap();
+            let response = engine.evaluate("matrix", "2026", "2026", inputs).unwrap();
             assert_outcome(
                 &response["forward"],
                 &expected_junction(first, second, OperandKind::True),
@@ -535,9 +543,9 @@ rule backward: {} or {}
 fn standalone_violation_has_no_declared_primitive() {
     let engine =
         document::load_ok("spec underwriting\nrule blocked: veto \"credit check failed\"\n");
-    let plan = engine.plan("underwriting", "2026").unwrap();
-    assert_eq!(plan.primitive("blocked"), None);
-    let response = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("underwriting").unwrap();
+    assert_eq!(plan.primitive("2026", "blocked"), None);
+    let response = plan.evaluate("2026", "2026", data! {}).unwrap();
     let result = &response["blocked"];
     assert!(result.value().is_none());
     assert_eq!(result.violations().len(), 1);

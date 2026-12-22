@@ -1836,48 +1836,40 @@ impl Graph {
                         TypeConstraintCommand::Length if !matches!(elem, Elem::Text) => {
                             return Err(error(&site, "length requires text"));
                         }
-                        TypeConstraintCommand::Decimals if !matches!(elem, Elem::Number) => {
-                            let name = &scopes[d].spec.data[l].reference.name;
-                            let declaration =
-                                &scopes[path.owner].spec.data[path.member.unwrap_or(l)];
-                            let unit = match path.base {
+                        TypeConstraintCommand::Precision => {
+                            let kind = match path.base {
                                 ParentType::Primitive {
-                                    primitive: PrimitiveKind::Ratio,
-                                } => Some(("ratio", "percent")),
-                                ParentType::Primitive {
-                                    primitive: PrimitiveKind::Measure,
-                                } => {
-                                    let DataValue::Definition { constraints, .. } =
-                                        &declaration.value
-                                    else {
-                                        unreachable!(
-                                            "BUG: a measure base must be a data definition"
-                                        )
-                                    };
-                                    constraints.iter().flatten().find_map(|constraint| {
-                                        match constraint.args.as_slice() {
-                                            [CommandArg::Label(unit), CommandArg::UnitExpr(_)] => {
-                                                Some(("measure", unit.as_str()))
-                                            }
-                                            _ => None,
-                                        }
-                                    })
+                                    primitive:
+                                        kind @ (PrimitiveKind::Number
+                                        | PrimitiveKind::Measure
+                                        | PrimitiveKind::Ratio),
+                                } if !path.range => kind,
+                                _ => {
+                                    return Err(error(
+                                        &site,
+                                        "precision requires a number, a measure or a ratio",
+                                    ))
                                 }
-                                _ => None,
                             };
-                            if let (
-                                Some((kind, unit)),
-                                [CommandArg::Literal(ParsedValue::Number(n))],
-                            ) = (unit, command.args.as_slice())
-                            {
-                                if let Some(scale) = n.to_u32() {
-                                    if let Some(step) = DecimalNumber::step(scale as usize) {
-                                        let ty = &declaration.reference.name;
-                                        return Err(error(&site, format!("'decimals' is not valid on {kind} type '{ty}': precision depends on the unit. Round in a unit, for example '{name} -> round {step} {unit}'.")));
-                                    }
+                            let message = match (kind, command.args.as_slice()) {
+                                (
+                                    PrimitiveKind::Number,
+                                    [CommandArg::Literal(ParsedValue::Number(_))],
+                                )
+                                | (
+                                    PrimitiveKind::Measure | PrimitiveKind::Ratio,
+                                    [CommandArg::Literal(ParsedValue::NumberWithUnit(..))],
+                                ) => continue,
+                                (
+                                    PrimitiveKind::Number,
+                                    [CommandArg::Literal(ParsedValue::NumberWithUnit(..))],
+                                ) => "the precision step of a number has no unit".to_owned(),
+                                (_, [CommandArg::Literal(ParsedValue::Number(_))]) => {
+                                    format!("the precision step of a {kind} needs a unit")
                                 }
-                            }
-                            return Err(error(&site, "decimals requires a dimensionless number"));
+                                _ => "the precision step must be a number".to_owned(),
+                            };
+                            return Err(error(&site, message));
                         }
                         TypeConstraintCommand::Suggest => {}
                         _ => continue,

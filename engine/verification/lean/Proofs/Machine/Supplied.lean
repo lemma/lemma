@@ -19,7 +19,7 @@ open Lemma.Link Lemma.Link.Lists Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.Encode
 /-- `supplied_value`: none when an application binds the member or the request has no key for it;
 or the value of the request at the key of the member. -/
 theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
+    (env : CtxRep ctx heap c) (hw : WfHeap ctx.program.exprs.nodes.val heap)
     {place : eval.outcome.Place} {π : Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap place π) {lu : Usize} {l : Nat}
     (hl : NatRep lu l) :
@@ -32,8 +32,7 @@ theorem supplied_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           ReqValRep ctx.request.values.val heap rvu.val rv ∧
           PathRep heap key.val (π.frame.instance.path ++ [.label l]) ∧
           eval.request.Request.lookup ctx.request key = ok (some rvu) := by
-  have hw : WfHeap ctx.program.exprs.nodes.val heap := hE.2.1.2.2.1
-  have hreq : RequestRep heap ctx.request c.req := hE.1.2.2
+  have hreq := env.2.2
   obtain ⟨inst, hie, hinst⟩ := Lemma.Link.s1_spec_exists (gv_frame_instance hp.1)
   obtain ⟨o, hoe, ho⟩ := Lemma.Link.s1_spec_exists (gv_instance_argument hinst lu)
   rw [hl.1] at ho

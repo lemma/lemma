@@ -155,19 +155,6 @@ def WideDimRep (v : List (Usize × Int)) (d : Dimension) : Prop :=
   (v.map (·.1.val)).Pairwise (· < ·) ∧ (∀ p ∈ v, p.1.val < measureLimit ∧ p.2 ≠ 0) ∧
     ∀ m, d m = ((v.find? fun p => p.1.val == m).map fun p => p.2).getD 0
 
-/-- `Ctx::factors_dimension`: the dimension of the units of the factors of an amount
-(`Program.factorsDim`), in `i128` (no overflow for any number of factors, of exponents below
-2^31 and dimensions of at most 1024). -/
-def GvFactorsDim : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
-    (memo : eval.outcome.Memo) (es : List Entry) (fs : Slice (Usize × I64))
-    (fl : List (Key × Nat × Nat × Int)),
-    StepEnvCore ctx heap c memo es →
-    List.Forall₂ (fun (p : Usize × I64) (f : Key × Nat × Nat × Int) =>
-      NatRep p.1 f.2.1 ∧ IntRep p.2 f.2.2.2) fs.val fl →
-    eval.context.Ctx.factors_dimension ctx fs ⦃ r =>
-      WideDimRep (r.val.map fun p => (p.1, (p.2 : Int))) (c.prog.factorsDim fl) ⦄
-
 /-- `copy_ty` copies a type. See `copies.rs`. -/
 def GvCopyTy : Prop := ∀ t : ir.syntax.Ty, eval.copies.copy_ty t = .ok t
 

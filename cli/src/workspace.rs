@@ -652,8 +652,8 @@ mod tests {
         );
 
         let engine = compile_workspace(root.path()).expect("load");
-        let plan = engine.plan("app", "2026").unwrap();
-        let shown = &plan.show().declaration;
+        let plan = engine.plan("app").unwrap();
+        let shown = &plan.show("2026").unwrap().declaration;
         assert_eq!(
             shown.source_type,
             Some(SourceType::Path(std::sync::Arc::new(PathBuf::from(
@@ -676,8 +676,8 @@ mod tests {
         );
 
         let engine = compile_workspace(root.path()).unwrap();
-        assert!(engine.plan("person", "2026").is_ok());
-        assert!(engine.plan("company", "2026").is_ok());
+        assert!(engine.plan("person").is_ok());
+        assert!(engine.plan("company").is_ok());
     }
 
     #[test]

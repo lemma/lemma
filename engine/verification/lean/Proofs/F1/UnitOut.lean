@@ -2,7 +2,7 @@ module
 public import Proofs.F1.Units
 public import Proofs.Steps.ListsCells
 
-/-! `unit_product`, `sizes_of` and `unit_out` of `engine/src/core/eval/units.rs`
+/-! `try_unit_product`, `try_sizes_of` and `unit_out` of `engine/src/core/eval/units.rs`
 (`Ir.unitProduct`, `Ir.unitOut`). -/
 
 @[expose] public section
@@ -123,111 +123,149 @@ theorem qsOf_eq_some {xs : List Value} {count : Nat} {qs : List ℚ} :
     split_ifs
     rfl
 
-/-- The loop of `unit_product`. -/
-theorem unit_product_loop_spec (sizes : Slice math.rationals.Rational) (exps : Slice I64)
+open Lemma.Ir.Execution
+
+/-- Each prefix represents the partial product, or the first arithmetic
+failure in the original sequence of factors. -/
+def ProductRep (target : Except (Op × Cause) ℚ) : eval.units.Product → Prop
+  | .Done r => Rational.Valid r ∧ target = .ok (Rational.toQ r)
+  | .Fails op => target = .error (opIr op, .beyondExact)
+
+private theorem unit_unroll {M : Type} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (acc : math.rationals.Rational) (sizes : Slice math.rationals.Rational) (exps : Slice I64)
+    (i : Usize) :
+    eval.units.try_unit_product_loop slot s acc sizes exps i = (do
+      let action ← eval.units.try_unit_product_loop.body slot sizes exps s acc i
+      match action with
+      | .cont t => eval.units.try_unit_product_loop slot t.1 t.2.1 sizes exps t.2.2
+      | .done z => ok z) := by
+  unfold eval.units.try_unit_product_loop
+  rw [loop.eq_def]
+  congr 1
+  funext action
+  cases action <;> rfl
+
+private theorem unit_product_loop_checked (sizes : Slice math.rationals.Rational) (exps : Slice I64)
     (qs : List ℚ) (ks : List Int)
     (hs : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
       Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) sizes.val qs)
     (he : exps.val.map (·.val) = ks) (hlen : qs.length = ks.length)
-    (target : Except (Op × Cause) ℚ) (acc : math.rationals.Rational)
-    (failed : Option ir.syntax.Op) (i : Usize) (hi : i.val ≤ qs.length)
-    (hacc : Rational.Valid acc)
-    (hinv : match failed with
-      | none => unitProduct (Rational.toQ acc) ((qs.zip ks).drop i.val) = target
-      | some op => target = .error (opIr op, .beyondExact)) :
-    eval.units.unit_product_loop sizes exps acc failed i ⦃ r =>
-      match r.2 with
-      | none => Rational.Valid r.1 ∧ target = .ok (Rational.toQ r.1)
-      | some op => target = .error (opIr op, .beyondExact) ⦄ := by
+    (a : math.rationals.Rational) (ha : Rational.Valid a) (j : Usize) :
+    ∃ r events, ProductRep (unitProduct (Rational.toQ a) ((qs.zip ks).drop j.val)) r ∧
+      UnitProductWrites (ks.drop j.val) events ∧
+      LimbResult (fun slot s => eval.units.try_unit_product_loop slot s a sizes exps j) r events := by
   have hsl := hs.length_eq
   have hel : exps.val.length = ks.length := by simpa using congrArg List.length he
-  unfold eval.units.unit_product_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : math.rationals.Rational × Option ir.syntax.Op × Usize) =>
-      qs.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ qs.length ∧ Rational.Valid q.1 ∧
-      match q.2.1 with
-      | none => unitProduct (Rational.toQ q.1) ((qs.zip ks).drop q.2.2.val) = target
-      | some op => target = .error (opIr op, .beyondExact))
-  · rintro ⟨a, f, j⟩ ⟨hj, ha, hf⟩
-    simp only at hj ha hf ⊢
-    unfold eval.units.unit_product_loop.body
-    rcases f with _ | op
-    · simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      have hl1 := Slice.len_val sizes
-      by_cases hlt : j.val < qs.length
-      · have hjl : j < Slice.len sizes := by scalar_tac
-        simp only [hjl, ↓reduceIte]
-        have hjs : j.val < sizes.val.length := by omega
-        have hjk : j.val < ks.length := by omega
-        obtain ⟨rj, hrj⟩ : ∃ x, sizes.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjs⟩
-        obtain ⟨qj, hqj⟩ : ∃ x, qs[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt⟩
-        obtain ⟨kj, hkj⟩ : ∃ x, exps.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-        have hrep := forall₂_getElem?' hs hrj hqj
-        have hk : ks[j.val]? = some kj.val := by
-          rw [← he]; simp [hkj]
-        have ixs : Slice.index_usize sizes j = ok rj := by simp [Slice.index_usize, hrj]
-        have ixe : Slice.index_usize exps j = ok kj := by simp [Slice.index_usize, hkj]
-        simp only [ixs, ixe, bind_ok]
-        obtain ⟨r1, hr1, hr1v, hr1q⟩ := rationals_from_i64_ok kj
-        rw [hr1]
-        simp only [bind_ok]
-        have hz : Rational.toQ rj ≠ 0 ∨ 0 ≤ kj.val := Or.inl (by rw [hrep.2.1]; exact hrep.2.2)
-        obtain ⟨x, hx, hxi⟩ := rationals_power_ok hrep.1 hr1v hr1q hz
-        rw [hx]
-        simp only [bind_ok]
-        have hz : (qs.zip ks)[j.val]? = some (qj, kj.val) := by
-          simp [List.getElem?_zip_eq_some, hqj, hk]
-        have hdrop : (qs.zip ks).drop j.val = (qj, kj.val) :: (qs.zip ks).drop (j.val + 1) := by
-          obtain ⟨hlt', hget⟩ := List.getElem?_eq_some_iff.mp hz
-          rw [List.drop_eq_getElem_cons hlt', hget]
-        rw [hdrop] at hf
-        simp only [unitProduct] at hf
-        have hq0 : qj = Rational.toQ rj := hrep.2.1.symm
-        subst hq0
-        cases x with
-        | TooLarge =>
-          have hnf : ¬ Fits (Rational.toQ rj ^ kj.val) := hxi
-          simp only [hnf, ↓reduceIte] at hf
-          simp only [bind_ok]
-          step as ⟨j1, hj1⟩
-          have hj1v : j1.val = j.val + 1 := by scalar_tac
-          refine ⟨by omega, ha, ?_, by omega⟩
-          simpa [opIr] using hf.symm
-        | Value p =>
-          obtain ⟨hpv, hpq, hpf⟩ := hxi
-          obtain ⟨e1, he1, he1i⟩ := rationals_multiply_ok ha hpv
-          simp only [he1, bind_ok]
-          have hf1 : Fits (Rational.toQ rj ^ kj.val) := hpf
-          simp only [hf1, ↓reduceIte] at hf
-          cases e1 with
-          | TooLarge =>
-            have hnf : ¬ Fits (Rational.toQ a * Rational.toQ p) := he1i
-            rw [hpq] at hnf
-            simp only [hnf, ↓reduceIte] at hf
-            step as ⟨j1, hj1⟩
-            have hj1v : j1.val = j.val + 1 := by scalar_tac
-            refine ⟨by omega, ha, ?_, by omega⟩
-            simpa [opIr] using hf.symm
-          | Value nx =>
-            obtain ⟨hnv, hnq, hnf⟩ := he1i
-            rw [hpq] at hnf hnq
-            simp only [hnf, ↓reduceIte] at hf
-            step as ⟨j1, hj1⟩
-            have hj1v : j1.val = j.val + 1 := by scalar_tac
-            refine ⟨by omega, hnv, ?_, by omega⟩
-            rw [hj1v, hnq]
-            exact hf
-      · have hjl : ¬ j < Slice.len sizes := by scalar_tac
-        simp only [hjl, ↓reduceIte, spec_ok]
-        have hd : (qs.zip ks).drop j.val = [] := List.drop_of_length_le (by simp; omega)
-        rw [hd] at hf
-        refine ⟨ha, ?_⟩
-        rw [← hf]
-        simp [unitProduct]
-    · simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact hf
-  · exact ⟨hi, hacc, hinv⟩
+  have hl1 := Slice.len_val sizes
+  by_cases hlt : j.val < qs.length
+  case neg =>
+    have hjl : j ≥ Slice.len sizes := by scalar_tac
+    rw [List.drop_of_length_le (l := qs.zip ks) (by simp; omega),
+      List.drop_of_length_le (l := ks) (by omega)]
+    refine ⟨.Done a,[],⟨ha,rfl⟩,.empty,?_⟩
+    intro M trace slot state prior fresh live
+    dsimp only
+    rw [unit_unroll]
+    simp only [eval.units.try_unit_product_loop.body,hjl,ite_true,bind_ok,List.append_nil]
+    exact CopyTrace.done _ live
+  have hjl : ¬ j ≥ Slice.len sizes := by scalar_tac
+  have hjs : j.val < sizes.val.length := by omega
+  have hjk : j.val < ks.length := by omega
+  obtain ⟨rj, hrj⟩ : ∃ x, sizes.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjs⟩
+  obtain ⟨qj, hqj⟩ : ∃ x, qs[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt⟩
+  obtain ⟨kj, hkj⟩ : ∃ x, exps.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+  have hrep := forall₂_getElem?' hs hrj hqj
+  have hk : ks[j.val]? = some kj.val := by
+    rw [← he]; simp [hkj]
+  have ixs : Slice.index_usize sizes j = ok rj := by simp [Slice.index_usize, hrj]
+  have ixe : Slice.index_usize exps j = ok kj := by simp [Slice.index_usize, hkj]
+  obtain ⟨r1, hr1, hr1v, hr1q⟩ := rationals_from_i64_ok kj
+  have hz : Rational.toQ rj ≠ 0 ∨ 0 ≤ kj.val := Or.inl (by rw [hrep.2.1]; exact hrep.2.2)
+  obtain ⟨x,powers,exactPower,wp,first⟩ := power_checked hrep.1 hr1v hr1q hz
+  have hxi : Exact.Is (Rational.toQ rj ^ kj.val) x := exactly_is exactPower
+  have atFactor : (qs.zip ks)[j.val]? = some (qj, kj.val) := by
+    simp [List.getElem?_zip_eq_some, hqj, hk]
+  obtain ⟨lt,atPair⟩ := List.getElem?_eq_some_iff.mp atFactor
+  rw [List.drop_eq_getElem_cons lt,atPair, List.drop_eq_getElem_cons hjk,
+    (List.getElem?_eq_some_iff.mp hk).choose_spec, ← hrep.2.1, unitProduct]
+  cases x with
+  | TooLarge =>
+    have fail : ¬ Fits (Rational.toQ rj ^ kj.val) := hxi
+    refine ⟨.Fails .Pow,powers,by simp [ProductRep,fail,opIr],.power wp,?_⟩
+    apply LimbResult.map first
+    · intro M slot u v call
+      rw [unit_unroll]
+      simp [eval.units.try_unit_product_loop.body,hjl,ixe,ixs,hr1,call,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot u v reason stop
+      rw [unit_unroll]
+      simp [eval.units.try_unit_product_loop.body,hjl,ixe,ixs,hr1,stop,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  | Value p =>
+    obtain ⟨hpv, hpq, hpf⟩ := hxi
+    obtain ⟨y,products,exactMul,wm,second⟩ := product_checked ha hpv false (by simp)
+    have mul : Exact.Is (Rational.toQ a * Rational.toQ p) y := exactly_is exactMul
+    rw [ite_eq_left hpf,← hpq]
+    cases y with
+    | TooLarge =>
+      have fail : ¬ Fits (Rational.toQ a * Rational.toQ p) := mul
+      refine ⟨.Fails .Mul,powers ++ products,by rw [ite_eq_right fail]; rfl,.product wp wm,?_⟩
+      intro M trace slot state prior fresh live
+      dsimp only
+      rw [unit_unroll,← List.append_assoc]
+      simp only [eval.units.try_unit_product_loop.body,hjl,ite_false,ixe,ixs,hr1,bind_ok]
+      apply (first fresh live).thenCall
+      · intro t call here
+        simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+        apply (second fresh here).map
+        · intro u success
+          simp [success,uncurry]
+        · intro u reason denied
+          simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+      · intro t reason stop
+        simp [stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | Value next =>
+      obtain ⟨valid,eq,fits⟩ := mul
+      obtain ⟨j1,inc,idx⟩ := spec_imp_exists (show (j + 1#usize) ⦃ v => v.val = j.val + 1 ⦄ by step*)
+      obtain ⟨r,rest,result,writes,last⟩ :=
+        unit_product_loop_checked sizes exps qs ks hs he hlen next valid j1
+      rw [idx,eq] at result
+      rw [idx] at writes
+      refine ⟨r,powers ++ (products ++ rest),by rw [ite_eq_left fits]; exact result,
+        .next wp wm writes,?_⟩
+      intro M trace slot state prior fresh live
+      dsimp only
+      rw [unit_unroll,← List.append_assoc]
+      simp only [eval.units.try_unit_product_loop.body,hjl,ite_false,ixe,ixs,hr1,bind_ok]
+      apply (first fresh live).thenCall
+      · intro t call here
+        simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,← List.append_assoc]
+        apply (second fresh here).thenCall
+        · intro u success granted
+          simp only [success,uncurry,bind_ok,inc]
+          exact last fresh granted
+        · intro u reason denied
+          simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+      · intro t reason stop
+        simp [stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+termination_by qs.length - j.val
+decreasing_by omega
+
+theorem unit_product_checked (sizes : Slice math.rationals.Rational) (exps : Slice I64)
+    (qs : List ℚ) (ks : List Int)
+    (hs : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
+      Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) sizes.val qs)
+    (he : exps.val.map (·.val) = ks) (hlen : qs.length = ks.length)
+    (acc : math.rationals.Rational) (hacc : Rational.Valid acc) :
+    ∃ r events, ProductRep (unitProduct (Rational.toQ acc) (qs.zip ks)) r ∧
+      UnitProductWrites ks events ∧
+      LimbResult (fun slot s => eval.units.try_unit_product slot s acc sizes exps) r events :=
+  unit_product_loop_checked sizes exps qs ks hs he hlen acc hacc 0#usize
 
 theorem qsOf_none_of_bad {xs : List Value} {count : Nat} {j : Nat} {x : Value}
     (hx : xs[j]? = some x) (hbad : numOf x = none ∨ ∃ q, numOf x = some q ∧ ¬ 0 < q) :
@@ -247,179 +285,173 @@ theorem qsOf_none_of_bad {xs : List Value} {count : Nat} {j : Nat} {x : Value}
       have : q' = q := Option.some.inj hn
       exact hnp (this ▸ hp)
 
-theorem unit_product_spec (sizes : Slice math.rationals.Rational) (exps : Slice I64)
-    (qs : List ℚ) (ks : List Int)
-    (hs : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
-      Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) sizes.val qs)
-    (he : exps.val.map (·.val) = ks) (hlen : qs.length = ks.length)
-    (acc : math.rationals.Rational) (hacc : Rational.Valid acc) :
-    eval.units.unit_product acc sizes exps ⦃ p =>
-      match p with
-      | .Done r => Rational.Valid r ∧ unitProduct (Rational.toQ acc) (qs.zip ks) = .ok (Rational.toQ r)
-      | .Fails op => unitProduct (Rational.toQ acc) (qs.zip ks) = .error (opIr op, .beyondExact) ⦄ := by
-  unfold eval.units.unit_product
-  step with unit_product_loop_spec sizes exps qs ks hs he hlen (unitProduct (Rational.toQ acc) (qs.zip ks))
-    acc none 0#usize (by simp) hacc (by simp) as ⟨acc1, failed, hr⟩
-  cases failed with
-  | none =>
-    simp only [spec_ok]
-    exact ⟨hr.1, hr.2⟩
-  | some op =>
-    simp only [spec_ok]
-    exact hr
+/-- A successful pass preserves the exact magnitudes in operand order.
+The first nonnumeric or nonpositive operand invalidates the whole pass. -/
+def SizesRep (xs : List Value) (count : Nat)
+    (r : Option (alloc.vec.Vec math.rationals.Rational)) : Prop :=
+  match qsOf xs count, r with
+  | none, none => True
+  | some qs, some sizes => List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
+      Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) sizes.val qs
+  | _, _ => False
 
-/-- The loop of `sizes_of`; in every state the sizes are at most the values read (a size is pushed
-only with the read of its value). -/
-theorem sizes_of_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize)
-    (sizes : alloc.vec.Vec math.rationals.Rational) (ok1 : Bool) (i : Usize)
-    (hi : i.val ≤ xs.length) (hsz : sizes.val.length ≤ i.val)
-    (hok : ok1 = true → vs.val.length = count.val ∧ ∃ qs,
-      List.Forall₂ (fun x q => numOf x = some q ∧ 0 < q) (xs.take i.val) qs ∧
-      List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
-        Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) sizes.val qs)
-    (hbad : ok1 = false → qsOf xs count.val = none) :
-    eval.units.sizes_of_loop heap vs sizes ok1 i ⦃ r =>
-      (r.2 = true → ∃ qs, qsOf xs count.val = some qs ∧
-        List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
-          Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) r.1.val qs) ∧
-      (r.2 = false → qsOf xs count.val = none) ∧ r.1.val.length ≤ xs.length ⦄ := by
+private theorem sizes_unroll {M : Type} (slot : plan.premises.TableBuffer M U32)
+    (heap : eval.heap.Heap) (vs : Slice Usize) (s : M)
+    (w : alloc.vec.Vec math.rationals.Rational) (j : Usize) :
+    eval.units.try_sizes_of_loop slot heap vs s w j = (do
+      let action ← eval.units.try_sizes_of_loop.body slot heap vs s w j
+      match action with
+      | .cont t => eval.units.try_sizes_of_loop slot heap vs t.1 t.2.1 t.2.2
+      | .done z => ok z) := by
+  unfold eval.units.try_sizes_of_loop
+  rw [loop.eq_def]
+  congr 1
+  funext action
+  cases action <;> rfl
+
+private theorem sizes_loop_checked {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {vs : Slice Usize} {xs : List Value} (hvs : ValuesRep nodes heap vs xs)
+    (w : alloc.vec.Vec math.rationals.Rational) (j : Usize)
+    (hj : j.val ≤ xs.length) (qs : List ℚ)
+    (hq1 : List.Forall₂ (fun x q => numOf x = some q ∧ 0 < q) (xs.take j.val) qs)
+    (hq2 : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
+      Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) w.val qs) :
+    ∃ r events, SizesRep xs xs.length r ∧
+      ArithmeticCall (fun slot s => eval.units.try_sizes_of_loop slot heap vs s w j) r events := by
   have hlen := hvs.length_eq
   simp only [List.length_map] at hlen
-  unfold eval.units.sizes_of_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec math.rationals.Rational × Bool × Usize) =>
-      xs.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ xs.length ∧ q.1.val.length ≤ q.2.2.val ∧
-      (q.2.1 = true → vs.val.length = count.val ∧ ∃ qs,
-        List.Forall₂ (fun x q => numOf x = some q ∧ 0 < q) (xs.take q.2.2.val) qs ∧
-        List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
-          Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) q.1.val qs) ∧
-      (q.2.1 = false → qsOf xs count.val = none))
-  · rintro ⟨w, o, j⟩ ⟨hj, hwj, hok', hbad'⟩
-    simp only at hj hwj hok' hbad' ⊢
-    unfold eval.units.sizes_of_loop.body
-    have hl1 := Slice.len_val vs
-    cases o with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact ⟨(fun h => absurd h (by simp)), fun _ => hbad' rfl, by omega⟩
-    | true =>
-      simp only [↓reduceIte]
-      obtain ⟨hcount, qs, hq1, hq2⟩ := hok' rfl
-      by_cases hlt : j.val < xs.length
-      · have hjl : j < Slice.len vs := by scalar_tac
-        simp only [hjl, ↓reduceIte]
-        have hjv : j.val < vs.val.length := by omega
-        obtain ⟨a, ha⟩ : ∃ a, vs.val[j.val]? = some a := ⟨_, List.getElem?_eq_getElem hjv⟩
-        obtain ⟨x, hx⟩ : ∃ x, xs[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt⟩
-        have hrep : ValueRep nodes heap a.val x :=
-          forall₂_getElem?' hvs (by simp [ha]) hx
-        have ixa : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
-        simp only [ixa, bind_ok]
-        have hqlen := hq1.length_eq
-        have htake : xs.take (j.val + 1) = xs.take j.val ++ [x] := by
-          rw [List.take_add_one, hx]; simp
-        step with num_of_spec hrep as ⟨o1, ho1⟩
-        cases hn : numOf x with
-        | none =>
-          rw [hn] at ho1
-          subst ho1
-          simp only [bind_ok]
-          step as ⟨j1, hj1⟩
-          have hj1v : j1.val = j.val + 1 := by scalar_tac
-          refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inl hn), by omega⟩
-        | some q =>
-          rw [hn] at ho1
-          obtain ⟨r', rfl, hrv, hrq⟩ := ho1
-          obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hrv.wf
-          obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
-          simp only [hz, bind_ok]
-          by_cases hz' : z = true
-          · simp only [hz', ↓reduceIte]
-            have hq0 : ¬ 0 < q := by
-              have := hzb.mp hz'; rw [hrq] at this; rw [this]; exact lt_irrefl 0
-            step as ⟨j1, hj1⟩
-            have hj1v : j1.val = j.val + 1 := by scalar_tac
-            refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
-          · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
-            by_cases hng' : ng = true
-            · simp only [hng', ↓reduceIte]
-              have hq0 : ¬ 0 < q := by
-                have := hngb.mp hng'; rw [hrq] at this; exact not_lt.mpr this.le
-              step as ⟨j1, hj1⟩
-              have hj1v : j1.val = j.val + 1 := by scalar_tac
-              refine ⟨by omega, by omega, (fun h => absurd h (by simp)), fun _ => qsOf_none_of_bad hx (Or.inr ⟨q, hn, hq0⟩), by omega⟩
-            · simp only [hng', Bool.false_eq_true, ↓reduceIte]
-              have hqpos : 0 < q := by
-                rcases lt_trichotomy 0 q with h | h | h
-                · exact h
-                · exact absurd (hzb.mpr (by rw [hrq]; exact h.symm)) hz'
-                · exact absurd (hngb.mpr (by rw [hrq]; exact h)) hng'
-              have hwl : w.val.length = qs.length := by
-                have := hq2.length_eq; exact this
-              have hql : qs.length = j.val := by
-                have := hq1.length_eq
-                simp only [List.length_take] at this
-                omega
-              have hbd : w.val.length < Usize.max := by
-                have := vs.property; omega
-              step as ⟨w1, hw1⟩
-              step as ⟨j1, hj1⟩
-              have hj1v : j1.val = j.val + 1 := by scalar_tac
-              refine ⟨by omega, by simp [hw1]; omega, fun _ => ⟨hcount, qs ++ [q], ?_, ?_⟩,
-                (fun h => absurd h (by simp)), by omega⟩
-              · rw [hj1v, htake]
-                exact Lemma.Ir.AbsStep.f2_append_one hq1 ⟨hn, hqpos⟩
-              · rw [hw1]
-                exact Lemma.Ir.AbsStep.f2_append_one hq2 ⟨hrv, hrq, hqpos⟩
-      · have hjl : ¬ j < Slice.len vs := by scalar_tac
-        simp only [hjl, ↓reduceIte, spec_ok]
-        have hjn : j.val = xs.length := by omega
-        refine ⟨fun _ => ⟨qs, ?_, hq2⟩, (fun h => absurd h (by simp)), by omega⟩
-        rw [qsOf_eq_some]
-        rw [hjn, List.take_length] at hq1
-        have hql := hq1.length_eq
-        exact ⟨hq1, by omega⟩
-  · exact ⟨hi, hsz, hok, hbad⟩
-
-theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
-    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize) :
-    eval.units.sizes_of heap vs count ⦃ r =>
-      match qsOf xs count.val, r with
-      | none, none => True
-      | some qs, some sizes => List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
-          Rational.Valid r ∧ Rational.toQ r = q ∧ 0 < q) sizes.val qs
-      | _, _ => False ⦄ := by
-  have hlen := hvs.length_eq
-  simp only [List.length_map] at hlen
-  unfold eval.units.sizes_of
   have hl1 := Slice.len_val vs
-  step with sizes_of_loop_spec hvs count (alloc.vec.Vec.new math.rationals.Rational)
-    (decide (Slice.len vs = count)) 0#usize (by simp) (by simp [alloc.vec.Vec.new]) (by
-      intro h
-      have : Slice.len vs = count := by simpa using h
-      refine ⟨by have := congrArg UScalar.val this; simpa [Slice.len_val] using this, [], by simp, by simp [alloc.vec.Vec.new]⟩) (by
-      intro h
-      have hne : ¬ Slice.len vs = count := by simpa using h
+  have hql : qs.length = j.val := by
+    have := hq1.length_eq
+    simp only [List.length_take] at this
+    omega
+  by_cases hlt : j.val < xs.length
+  case neg =>
+    have finish : j ≥ Slice.len vs := by scalar_tac
+    have done : j.val = xs.length := by omega
+    rw [done,List.take_length] at hq1
+    have good := qsOf_eq_some.mpr ⟨hq1,hql.trans done⟩
+    refine ⟨some w,[],?_,.pure ?_⟩
+    · simpa only [SizesRep,good] using hq2
+    intro M slot s
+    rw [sizes_unroll]
+    simp [eval.units.try_sizes_of_loop.body,finish]
+  have more : ¬ j ≥ Slice.len vs := by scalar_tac
+  obtain ⟨a, ha⟩ : ∃ a, vs.val[j.val]? = some a := ⟨_, List.getElem?_eq_getElem (by omega)⟩
+  obtain ⟨x, hx⟩ : ∃ x, xs[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt⟩
+  have rep : ValueRep nodes heap a.val x := forall₂_getElem?' hvs (by simp [ha]) hx
+  have index : Slice.index_usize vs j = ok a := by simp [Slice.index_usize, ha]
+  obtain ⟨o,events,read,value⟩ := magnitude_call rep
+  have denied : ∀ {M : Type} (slot : plan.premises.TableBuffer M U32) (s t : M) reason,
+      eval.cells.try_num_of slot heap a s = ok (.Err reason,t) →
+      eval.units.try_sizes_of_loop slot heap vs s w j = ok (.Err reason,t) := by
+    intro M slot s t reason stop
+    rw [sizes_unroll]
+    simp [eval.units.try_sizes_of_loop.body,more,index,stop,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  cases hn : numOf x with
+  | none =>
+    rw [hn] at value
+    subst o
+    refine ⟨none,events,?_,read.map ?_ denied⟩
+    · simp [SizesRep,qsOf_none_of_bad (count := xs.length) hx (Or.inl hn)]
+    intro M slot s t call
+    rw [sizes_unroll]
+    simp [eval.units.try_sizes_of_loop.body,more,index,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  | some q =>
+    rw [hn] at value
+    obtain ⟨r,rfl,hrv,hrq⟩ := value
+    obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hrv.wf
+    obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hrv.wf
+    rw [hrq] at hzb hngb
+    by_cases positive : 0 < q
+    case neg =>
+      refine ⟨none,events,?_,read.map ?_ denied⟩
+      · simp [SizesRep,qsOf_none_of_bad (count := xs.length) hx (Or.inr ⟨q,hn,positive⟩)]
+      intro M slot s t call
+      rw [sizes_unroll]
+      rcases lt_or_eq_of_le (le_of_not_gt positive) with lt | eq
+      · have zero : z = false := Bool.eq_false_iff.mpr (fun h => lt.ne (hzb.mp h))
+        simp [eval.units.try_sizes_of_loop.body,more,index,call,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,hz,zero,hng,hngb.mpr lt]
+      · simp [eval.units.try_sizes_of_loop.body,more,index,call,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,hz,hzb.mpr eq]
+    have zero : z = false := Bool.eq_false_iff.mpr (fun h => positive.ne' (hzb.mp h))
+    have neg : ng = false := Bool.eq_false_iff.mpr (fun h => positive.not_gt (hngb.mp h))
+    have room : w.val.length < vs.val.length := by have := hq2.length_eq; omega
+    obtain ⟨w1,push,hw⟩ := spec_imp_exists (alloc.vec.Vec.push_spec w r (room.trans_le vs.property))
+    obtain ⟨j1,inc,idx⟩ := spec_imp_exists (show (j + 1#usize) ⦃ v => v.val = j.val + 1 ⦄ by step*)
+    have htake : xs.take j1.val = xs.take j.val ++ [x] := by
+      rw [idx,List.take_add_one,hx]; simp
+    obtain ⟨out,tail,meaning,rest⟩ :=
+      sizes_loop_checked hvs w1 j1 (by omega) (qs ++ [q])
+        (by rw [htake]; exact Lemma.Ir.AbsStep.f2_append_one hq1 ⟨hn,positive⟩)
+        (by rw [hw]; exact Lemma.Ir.AbsStep.f2_append_one hq2 ⟨hrv,hrq,positive⟩)
+    refine ⟨out,events ++ tail,meaning,read.next rest ?_ denied⟩
+    intro M slot s t call
+    rw [sizes_unroll]
+    simp [eval.units.try_sizes_of_loop.body,more,index,call,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,hz,zero,hng,neg,push,inc]
+termination_by xs.length - j.val
+decreasing_by omega
+
+theorem sizes_of_checked {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize) (stride : Nat) :
+    ∃ r events, SizesRep xs count.val r ∧ UnitSizeWrites stride vs.val.length count.val events ∧
+      ∀ {M : Type} {trace : CopyTrace M} {slot : plan.premises.TableBuffer M U32}
+        {buf : plan.premises.TableBuffer M math.rationals.Rational} {state : M} {prior : List Event},
+        trace.Fresh buf stride → trace.Fresh slot 4 → trace.live state prior →
+        trace.Returns (prior ++ events) (eval.units.try_sizes_of buf slot heap vs count state) r := by
+  have hlen := hvs.length_eq
+  simp only [List.length_map] at hlen
+  have hl1 := Slice.len_val vs
+  by_cases same : Slice.len vs = count
+  have hsl : vs.length = vs.val.length := rfl
+  case neg =>
+    have diff : vs.val.length ≠ count.val := by
+      intro eq
+      apply same
+      apply UScalar.eq_of_val_eq
+      exact hl1.trans eq
+    have bad : qsOf xs count.val = none := by
       cases hq : qsOf xs count.val with
       | none => rfl
       | some qs =>
-        exfalso
-        obtain ⟨h1, h2⟩ := qsOf_eq_some.mp hq
-        have := h1.length_eq
-        have hsl : vs.length = vs.val.length := rfl
-        apply hne
-        apply UScalar.eq_of_val_eq
-        omega) as ⟨sizes, ok1, hr1, hr2, _⟩
-  cases ok1 with
-  | true =>
-    obtain ⟨qs, hq, hrep⟩ := hr1 rfl
-    simp only [↓reduceIte, spec_ok, hq]
-    exact hrep
-  | false =>
-    have := hr2 rfl
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, this]
+        obtain ⟨rep,length⟩ := qsOf_eq_some.mp hq
+        have := rep.length_eq
+        omega
+    refine ⟨none,[],by simp [SizesRep,bad],.mismatch diff,?_⟩
+    intro M trace slot buf state prior storage fresh live
+    simp [eval.units.try_sizes_of,same]
+    exact CopyTrace.done _ live
+  have eq := congrArg UScalar.val same
+  obtain ⟨out,events,meaning,read⟩ :=
+    sizes_loop_checked hvs (alloc.vec.Vec.new math.rationals.Rational) 0#usize
+      (by simp) [] (by simp) (by simp [alloc.vec.Vec.new])
+  have length : xs.length = count.val := by omega
+  rw [length] at meaning
+  refine ⟨out,_,meaning,.read (by omega) read.writes,?_⟩
+  intro M trace slot buf state prior storage fresh live
+  rw [← List.append_assoc]
+  apply (storage live count).thenCall
+  · intro t call here
+    simp [eval.units.try_sizes_of,same,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    simpa only [List.append_assoc] using read.call fresh here
+  · intro t reason stop
+    simp [eval.units.try_sizes_of,same,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
+theorem sizes_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {vs : Slice Usize}
+    {xs : List Value} (hvs : ValuesRep nodes heap vs xs) (count : Usize) :
+    ∃ r, eval.units.try_sizes_of
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer math.rationals.Rational)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) heap vs count () =
+        ok (.Ok r,()) ∧ SizesRep xs count.val r := by
+  obtain ⟨r,events,meaning,_,run⟩ := sizes_of_checked hvs count 64
+  have call := CopyTrace.direct_ok (run (prior := []) (state := ())
+    (CopyTrace.direct_fresh math.rationals.Rational 64) (CopyTrace.direct_fresh U32 4) trivial)
+  exact ⟨r,call,meaning⟩
 
 theorem unitOut_eq (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (es : List Int) (d : Dimension)
     (xs : List Value) :
@@ -453,7 +485,10 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   unfold eval.units.unit_out
   rw [unitOut_eq]
   have hl := Slice.len_val exps
-  step with sizes_of_spec hvs (Slice.len exps) as ⟨o, ho⟩
+  obtain ⟨o,read,ho⟩ := sizes_of_spec hvs (Slice.len exps)
+  simp only [eval.units.try_convert,eval.units.try_calculate,
+    read, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
+  unfold SizesRep at ho
   have hcount : (Slice.len exps).val = names.length := by
     have := Slice.len_val exps
     have hsl : exps.length = exps.val.length := rfl
@@ -463,7 +498,7 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   | none =>
     rw [hq] at ho
     cases o with
-    | none => simp only [spec_ok]; exact ⟨(Lists.Grew.refl hwf).mono (by omega), trivial⟩
+    | none => simp only [eval.units.direct_conversion,bind_ok,uncurry,spec_ok]; exact ⟨(Lists.Grew.refl hwf).mono (by omega), trivial⟩
     | some _ => exact ho.elim
   | some qs =>
     rw [hq] at ho
@@ -481,29 +516,37 @@ theorem unit_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         rw [Lemma.Proofs.deref_val]
         exact ho.imp (fun r q h => ⟨h.1, h.2.1, ne_of_gt h.2.2⟩)
       have hqe : qs.length = es.length := by omega
-      step with unit_product_spec (alloc.vec.Vec.deref sizes) exps qs es hsz hexps hqe r1 hr1v as ⟨pr, hpr⟩
+      obtain ⟨pr,events,hpr,_,run⟩ :=
+        unit_product_checked (alloc.vec.Vec.deref sizes) exps qs es hsz hexps hqe r1 hr1v
+      have product := run.direct
+      simp only [product,bind_ok,uncurry]
       cases pr with
       | Done p1 =>
+        simp only [core.option.Option.is_some, Option.isSome, Bool.false_eq_true, ↓reduceIte,
+          plan.occurrences.Direct.Insts.Lemma_irEvalUnitsAmountBuffer.amount, Std.bind_assoc]
         obtain ⟨hp1v, hp1e⟩ := hpr
         rw [hr1q] at hp1e
         have hmeas : HeapSpec.MeasDraftRep (.Dimension dim) (.dimension d) := hdim
         obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
           (.Dimension dim) _ (.dimension d) hwf (by omega) hp1v rfl hmeas)
         simp only at hg hrv
-        simp only
-        rw [HeapSpec.number_draft_eq, bind_ok, hint, hp1e]
-        simp only [bind_ok]
+        rw [hp1e]
+        simp only [HeapSpec.number_draft_eq,bind_ok,uncurry,hint,
+          eval.units.direct_conversion]
         refine (spec_ok _).2 ?_
         exact ⟨hg.mono (by omega), OutcomeRep.val hrv⟩
       | Fails op =>
         rw [hr1q] at hpr
         rw [hpr]
+        simp only [plan.occurrences.Direct.Insts.Lemma_irEvalUnitsAmountBuffer.limit,Std.bind_assoc]
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.WithinExactLimit op)
             (Cause.beyondExact.requirement (opIr op) xs) := rfl
         step with s1_raise hp hT rfl hwf hW.1 (by omega) hsm hfr hreq
           (by simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens])
-          as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+          as ⟨o2, h1, h2, h3, h4, h5⟩
+        simp only [bind_ok,uncurry,
+          eval.units.direct_conversion,spec_ok]
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
 
 end Lemma.Link.F1

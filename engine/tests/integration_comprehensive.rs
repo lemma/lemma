@@ -38,7 +38,7 @@ rule contract_valid: is_salary_valid and vacation_days_ok and is_adult
     engine.load(base_contract).unwrap();
     engine.load(employment_terms).unwrap();
     let answer = engine
-        .evaluate("employment_terms", "2026", data! {})
+        .evaluate("employment_terms", "2026", "2026", data! {})
         .unwrap();
     assert!(
         answer["total_compensation"]
@@ -85,7 +85,7 @@ rule effective_rate: (tax_amount / income) * 100%
 
     engine.load(tax_spec).unwrap();
     let answer = engine
-        .evaluate("tax_calculation", "2026", data! {})
+        .evaluate("tax_calculation", "2026", "2026", data! {})
         .unwrap();
     assert!(
         answer["taxable_income"]
@@ -130,6 +130,7 @@ rule status: "LOW"
             .evaluate(
                 "dynamic_config",
                 "2026",
+                "2026",
                 data! {"threshold":threshold,"multiplier":2},
             )
             .unwrap();
@@ -170,7 +171,7 @@ rule is_on_schedule: elapsed_time <= phase1_duration + phase2_duration
         .load(("project_timeline.lemma", timeline_spec))
         .unwrap();
     let a = engine
-        .evaluate("project_timeline", "2026", data! {})
+        .evaluate("project_timeline", "2026", "2026", data! {})
         .unwrap();
     assert_eq!(a["is_phase1_complete"].format(), Some("true"));
     assert!(matches!(
@@ -201,7 +202,7 @@ rule is_valid: salary >= base_contract.min_salary and salary <= base_contract.ma
 
     engine.load(("base.lemma", base_spec)).unwrap();
     engine.load(("child.lemma", child_spec)).unwrap();
-    let a = engine.evaluate("child", "2026", data! {}).unwrap();
+    let a = engine.evaluate("child", "2026", "2026", data! {}).unwrap();
     assert!(matches!(a["is_valid"].value(), Some(Value::Boolean(true))));
 }
 
@@ -226,6 +227,6 @@ rule probation_end: base_contract.project_start + base_contract.probation_period
 
     engine.load(("base.lemma", base_spec)).unwrap();
     engine.load(("child.lemma", child_spec)).unwrap();
-    let a = engine.evaluate("child", "2026", data! {}).unwrap();
+    let a = engine.evaluate("child", "2026", "2026", data! {}).unwrap();
     assert_eq!(a["probation_end"].format(), Some("2024-04-14"));
 }

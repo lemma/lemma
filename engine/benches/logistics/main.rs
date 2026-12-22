@@ -40,12 +40,14 @@ fn prepare(source: &str) -> Plan {
     let mut engine = Engine::new();
     engine.load(source).expect("logistics fixture must load");
     engine
-        .plan(LogisticsFixture::SPEC_NAME, "2026")
+        .plan(LogisticsFixture::SPEC_NAME)
         .expect("logistics fixture must plan")
 }
 
 fn cheapest(plan: &Plan, data: lemma_engine::Data) -> String {
-    let response = plan.evaluate(data).expect("logistics must evaluate");
+    let response = plan
+        .evaluate("2026", "2026", data)
+        .expect("logistics must evaluate");
     response[LogisticsFixture::TERMINAL_RULE]
         .format()
         .expect("cheapest shipment must have a value")

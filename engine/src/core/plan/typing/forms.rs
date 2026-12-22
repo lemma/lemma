@@ -242,6 +242,7 @@ impl Typer {
                 }
             }
             Node::SizeOf(_, _) => None,
+            Node::IsVeto(_) => Some(Ty::Elem(Elem::Boolean)),
         })
     }
 

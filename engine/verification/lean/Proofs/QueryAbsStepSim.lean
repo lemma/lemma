@@ -1,6 +1,7 @@
 module
 
 public import Proofs.QueryAbsStep
+public import Proofs.Veto
 
 /-! The witnesses of the reads suffice for the
 rules that the abstract step searches (`search` of `astep.rs`, the rules that are not list
@@ -24,6 +25,26 @@ open Classical
 open QueryDepthW Family Decide
 
 variable {w : Late.World}
+
+/-- The current witness classes suffice for inspection. In particular a
+pending witness covers either Boolean, since these are rigid values. -/
+theorem WCov.inspectVeto {o z : Outcome} (witness : WCov o z) :
+    WCov o.inspectVeto z.inspectVeto := by
+  cases witness with
+  | same => exact .same
+  | present _ pending =>
+    apply WCov.present _ ((Outcome.inspectVeto_hasPresent _).mpr pending)
+    by_cases h : o.AllFinal
+    · obtain ⟨b, hb⟩ := o.vetoStatus_decided.mpr h
+      exact .inr ⟨_, Outcome.inspectVeto_bool.mpr hb, .inl (rigid_bool b)⟩
+    · rw [Outcome.inspectVeto_unresolved h]
+      exact .inl fun v eq => h (eq.symm ▸ Outcome.allFinal_val v)
+  | final no absent no' absent' =>
+    rw [Outcome.inspectVeto_bool.mpr (Outcome.vetoStatus_true.mpr
+      ⟨no, Outcome.allFinal_of_not_hasPresent absent⟩)]
+    rw [Outcome.inspectVeto_bool.mpr (Outcome.vetoStatus_true.mpr
+      ⟨no', Outcome.allFinal_of_not_hasPresent absent'⟩)]
+    exact .same
 
 /-! ## Memos of witnesses -/
 
@@ -360,7 +381,7 @@ theorem chooses_cov {M M' : Memo} {rs : List Place} (hC : MCov .cond M M' rs) :
 operator, not a folded strict maker, not `lookup`. -/
 def Searched : Expr → Prop
   | .boolean _ | .number _ | .text _ | .self | .name _ | .binder _ | .project .. | .apply ..
-  | .given .. | .unit _ | .choose .. | .and _ | .or _ | .list .. | .append .. | .top .. => True
+  | .given .. | .unit _ | .isVeto _ | .choose .. | .and _ | .or _ | .list .. | .append .. | .top .. => True
   | _ => False
 
 /-- The mode in which a searched rule reads its places (`abstract_step`). -/
@@ -416,6 +437,9 @@ theorem step_cov {c : Ctx} {M M' : Memo} {π : Place} {rs : List Place} {o : Out
   | number => exact ⟨_, Step.number, WCov.same⟩
   | text => exact ⟨_, Step.text, WCov.same⟩
   | self => exact ⟨_, Step.self, WCov.same⟩
+  | isVeto read =>
+    obtain ⟨_,hit,witness,-⟩ := hC _ List.mem_cons_self _ read
+    exact ⟨_,.isVeto hit,witness.inspectVeto⟩
   | «name» hD hm hM =>
     obtain ⟨x', hx', hc, -⟩ := hC _ List.mem_cons_self _ hM
     exact ⟨x', Step.name hD hm hx', hc⟩

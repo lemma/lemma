@@ -36,13 +36,18 @@ rule total: subtotal + vat
 
 fn pricing(quantity: i64) -> Answer {
     document::load_ok(PRICING_SPEC)
-        .evaluate("pricing", "2026", data! {"quantity":quantity})
+        .evaluate("pricing", "2026", "2026", data! {"quantity":quantity})
         .unwrap()
 }
 
 fn calculate(rush: bool) -> Answer {
     document::load_ok(CALC_SPEC)
-        .evaluate("calc", "2026", data! {"is_rush":rush,"is_super_rush":false})
+        .evaluate(
+            "calc",
+            "2026",
+            "2026",
+            data! {"is_rush":rush,"is_super_rush":false},
+        )
         .unwrap()
 }
 
@@ -83,7 +88,7 @@ rule offset: 1
 rule total: base + offset
 "#,
     )
-    .evaluate("chain", "2026", data! {"x":3})
+    .evaluate("chain", "2026", "2026", data! {"x":3})
     .unwrap();
     assert_eq!(answer["total"], 7);
 }
@@ -110,7 +115,7 @@ rule check_step3: step3 is veto
     document::assert_uncatchable(code, "step3 is veto", "step3");
     let engine = document::load_ok(code.split_once("rule check_step3").unwrap().0);
     let bad = engine
-        .evaluate("deep_veto", "2026", data! {"input":-1})
+        .evaluate("deep_veto", "2026", "2026", data! {"input":-1})
         .unwrap();
     let failures = bad["step3"].violations();
     assert_eq!(failures.len(), 1);
@@ -118,7 +123,7 @@ rule check_step3: step3 is veto
     assert_eq!(failures[0].requirement, Requirement::Stated);
     assert_eq!(failures[0].message.as_deref(), Some("bad input"));
     let good = engine
-        .evaluate("deep_veto", "2026", data! {"input":5})
+        .evaluate("deep_veto", "2026", "2026", data! {"input":5})
         .unwrap();
     assert_eq!(good["step3"], 11);
 }
@@ -138,11 +143,11 @@ rule result: 0
     let guarded = code.replace("validated is veto", "input > 1000");
     let engine = document::load_ok(guarded);
     let large = engine
-        .evaluate("unless_veto_cond", "2026", data! {"input":2000})
+        .evaluate("unless_veto_cond", "2026", "2026", data! {"input":2000})
         .unwrap();
     assert_eq!(large["result"], 0);
     let ok = engine
-        .evaluate("unless_veto_cond", "2026", data! {"input":100})
+        .evaluate("unless_veto_cond", "2026", "2026", data! {"input":100})
         .unwrap();
     assert_eq!(ok["result"], 100);
 }
@@ -162,7 +167,7 @@ rule result: 0
     let guarded = code.replace("validated is veto", "input > 1000");
     let engine = document::load_ok(guarded);
     let large = engine
-        .evaluate("unless_veto_prop", "2026", data! {"input":2000})
+        .evaluate("unless_veto_prop", "2026", "2026", data! {"input":2000})
         .unwrap();
     let failures = large["result"].violations();
     assert_eq!(failures.len(), 1);

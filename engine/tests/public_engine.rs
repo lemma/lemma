@@ -19,6 +19,7 @@ fn direct_answer_keeps_the_selected_program() -> Result<(), Error> {
         engine.evaluate(
             "annual_return",
             "2026-01-01",
+            "2026-01-01",
             data! {"local_tax.income":100},
         )?
     };
@@ -37,12 +38,15 @@ fn plan_requests_are_independent_and_missing_data_is_an_outcome() -> Result<(), 
     let mut engine = Engine::new();
     engine.load(TAX)?;
     engine.load(RETURN)?;
-    let plan = engine.plan("annual_return", "2026-01-01")?;
+    let plan = engine.plan("annual_return")?;
     drop(engine);
-    assert_eq!(plan.show().declaration.name, "annual_return");
-    let a = plan.evaluate(data! {"local_tax.income":100})?;
-    let b = plan.evaluate(data! {"local_tax.income":50})?;
-    let incomplete = plan.evaluate(data! {})?;
+    assert_eq!(
+        plan.show("2026-01-01").unwrap().declaration.name,
+        "annual_return"
+    );
+    let a = plan.evaluate("2026-01-01", "2026-01-01", data! {"local_tax.income":100})?;
+    let b = plan.evaluate("2026-01-01", "2026-01-01", data! {"local_tax.income":50})?;
+    let incomplete = plan.evaluate("2026-01-01", "2026-01-01", data! {})?;
     let outcome = &incomplete["result"];
     assert!(outcome.needed().contains("local_tax.income"));
     assert!(!outcome.needed().contains("federal_tax.income"));
@@ -53,12 +57,23 @@ fn plan_requests_are_independent_and_missing_data_is_an_outcome() -> Result<(), 
     assert_eq!(sources[0].requirement, Requirement::Present);
     assert_eq!(b["result"], 32);
     assert_eq!(a["result"], 64);
-    assert_eq!(plan.evaluate(data! {"local_tax.income":100})?["result"], 64);
-    assert!(plan.evaluate(data! {"federal_tax.income":50}).is_err());
+    assert_eq!(
+        plan.evaluate("2026-01-01", "2026-01-01", data! {"local_tax.income":100})?["result"],
+        64
+    );
     assert!(plan
-        .evaluate(data! {"local_tax.income":50,"local_tax.income":100})
+        .evaluate("2026-01-01", "2026-01-01", data! {"federal_tax.income":50})
         .is_err());
-    assert!(plan.evaluate(data! {"other":50}).is_err());
+    assert!(plan
+        .evaluate(
+            "2026-01-01",
+            "2026-01-01",
+            data! {"local_tax.income":50,"local_tax.income":100}
+        )
+        .is_err());
+    assert!(plan
+        .evaluate("2026-01-01", "2026-01-01", data! {"other":50})
+        .is_err());
     Ok(())
 }
 
@@ -68,15 +83,32 @@ fn selection_uses_explicit_boundaries_and_load_is_atomic() -> Result<(), Error> 
     engine
         .load("repo regional\nspec tax 2026\nrule rate: 10\nspec tax 2027+02:00\nrule rate: 15")?;
     let name = ("regional", "tax");
-    let plan = engine.plan(name, "2026-12-31T21:59:59Z")?;
-    assert_eq!(plan.evaluate(data! {})?["rate"], 10);
+    let plan = engine.plan(name)?;
     assert_eq!(
-        engine.evaluate(name, "2026-12-31T22:00:00Z", data! {})?["rate"],
+        plan.evaluate("2026-12-31T21:59:59Z", "2026-12-31T21:59:59Z", data! {})?["rate"],
+        10
+    );
+    assert_eq!(
+        engine.evaluate(
+            name,
+            "2026-12-31T22:00:00Z",
+            "2026-12-31T22:00:00Z",
+            data! {}
+        )?["rate"],
         15
     );
-    assert!(engine.plan(name, "2025").is_err());
-    assert!(engine.plan(name, "2026 2027").is_err());
-    assert!(engine.plan("tax", "2026").is_err());
+    assert!(engine
+        .plan(name)
+        .and_then(|plan| plan.show("2025").map(drop))
+        .is_err());
+    assert!(engine
+        .plan(name)
+        .and_then(|plan| plan.show("2026 2027").map(drop))
+        .is_err());
+    assert!(engine
+        .plan("tax")
+        .and_then(|plan| plan.show("2026").map(drop))
+        .is_err());
     assert!(matches!(
         engine.load("repo regional\nspec benefit\nrule amount: 20\nspec tax 2026\nrule rate: 30"),
         Err(Error::DuplicateSpec { .. })
@@ -97,14 +129,14 @@ fn selection_uses_explicit_boundaries_and_load_is_atomic() -> Result<(), Error> 
 fn exact_numbers_and_final_violations_are_distinct() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load("spec payment\ndata shares: number\nrule share: 1 / shares")?;
-    let plan = engine.plan("payment", "2026")?;
-    let one_third = plan.evaluate(data! {"shares":3})?;
+    let plan = engine.plan("payment")?;
+    let one_third = plan.evaluate("2026", "2026", data! {"shares":3})?;
     let Some(Value::Number(parts)) = one_third["share"].value() else {
         panic!("expected a number")
     };
     assert_eq!(parts.numerator().limbs, [1]);
     assert_eq!(parts.denominator().limbs, [3]);
-    let zero = plan.evaluate(data! {"shares":0})?;
+    let zero = plan.evaluate("2026", "2026", data! {"shares":0})?;
     assert_eq!(
         zero["share"].violations()[0].requirement,
         Requirement::DivisorNotZero
@@ -117,14 +149,21 @@ fn exact_numbers_and_final_violations_are_distinct() -> Result<(), Error> {
 fn independent_rows_ask_for_their_own_data() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load("spec employee\ndata salary: number\nspec payroll\ndata staff: employee list\nrule payroll_total: staff -> sum salary")?;
-    let plan = engine.plan("payroll", "2026")?;
-    let complete = plan.evaluate(data! {"staff":[{"salary":4000},{"salary":3500}]})?;
+    let plan = engine.plan("payroll")?;
+    let complete = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"staff":[{"salary":4000},{"salary":3500}]},
+    )?;
     assert_eq!(complete["payroll_total"], 7500);
-    let partial = plan.evaluate(data! {"staff":[{"salary":4000},{}]})?;
+    let partial = plan.evaluate("2026", "2026", data! {"staff":[{"salary":4000},{}]})?;
     let needed = partial["payroll_total"].needed();
     assert!(needed.contains("staff.2.salary"));
     assert!(!needed.contains("staff.1.salary"));
-    assert_eq!(plan.evaluate(data! {"staff":[]})?["payroll_total"], 0);
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"staff":[]})?["payroll_total"],
+        0
+    );
     Ok(())
 }
 
@@ -132,7 +171,12 @@ fn independent_rows_ask_for_their_own_data() -> Result<(), Error> {
 fn nested_results_keep_their_own_reads_and_sources() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load("spec employee\ndata salary: number\nrule net: salary * 80%\nspec payroll\ndata staff: employee list")?;
-    let answer = engine.evaluate("payroll", "2026", data! {"staff":[{"salary":100},{}]})?;
+    let answer = engine.evaluate(
+        "payroll",
+        "2026",
+        "2026",
+        data! {"staff":[{"salary":100},{}]},
+    )?;
     let first = answer.get("staff.1.net").expect("first row");
     let second = answer.get("staff.2.net").expect("second row");
     assert_eq!(first, 80);
@@ -167,11 +211,15 @@ data payments: payment list
 spec payroll
 data staff: employee list",
     )?;
-    let plan = engine.plan("payroll", "2026")?;
-    let answer = plan.evaluate(data! {
-        "staff": [{}, {"payments": [{}, {}]}],
-        "staff.2.payments.1.amount": 42
-    })?;
+    let plan = engine.plan("payroll")?;
+    let answer = plan.evaluate(
+        "2026",
+        "2026",
+        data! {
+            "staff": [{}, {"payments": [{}, {}]}],
+            "staff.2.payments.1.amount": 42
+        },
+    )?;
     assert_eq!(answer.get("staff.2.payments.1.amount").unwrap(), 42);
     let path = "staff.2.payments.2.amount";
     let missing = answer.get(path).unwrap();
@@ -185,7 +233,9 @@ data staff: employee list",
     for key in ["staff.0.payments", "staff[2].payments"] {
         let mut inputs = lemma_engine::Data::new();
         inputs.insert(key, 1);
-        assert!(matches!(plan.evaluate(inputs), Err(Error::InvalidPath(name)) if name == key));
+        assert!(
+            matches!(plan.evaluate("2026","2026",inputs), Err(Error::InvalidPath(name)) if name == key)
+        );
     }
     Ok(())
 }
@@ -205,13 +255,17 @@ rule refund: paid * rate
 rule portion: paid * share
 rule width: band as number",
     )?;
-    let plan = engine.plan("payment", "2026")?;
-    let answer = plan.evaluate(data! {
-        "payments":[100, 50, 30],
-        "rate":InputValue::Percent(10.into()),
-        "share":InputValue::Fraction(1,3),
-        "band":10..22,
-    })?;
+    let plan = engine.plan("payment")?;
+    let answer = plan.evaluate(
+        "2026",
+        "2026",
+        data! {
+            "payments":[100, 50, 30],
+            "rate":InputValue::Percent(10.into()),
+            "share":InputValue::Fraction(1,3),
+            "band":10..22,
+        },
+    )?;
     assert_eq!(answer["paid"], 180);
     assert_eq!(answer["refund"], 18);
     assert_eq!(answer["portion"], 60);
@@ -221,7 +275,7 @@ rule width: band as number",
     assert!(item.needed().is_empty());
     assert!(item.explain().is_empty());
     assert!(plan
-        .evaluate(data! {"share":InputValue::Fraction(1,0)})
+        .evaluate("2026", "2026", data! {"share":InputValue::Fraction(1,0)})
         .is_err());
     Ok(())
 }
@@ -239,8 +293,8 @@ rule surcharge: 0 unless clock > 09:00 then 10",
     let answer = engine.evaluate(
         "payment",
         "2026",
+        "2021-01-03T02:00:00+02:00",
         data! {
-            "now":InputValue::Date("2021-01-03T02:00:00+02:00".into()),
             "clock":InputValue::Time("11:30+02:00".into())
         },
     )?;
@@ -253,13 +307,19 @@ rule surcharge: 0 unless clock > 09:00 then 10",
 fn reusable_plan_admits_each_request_at_its_actual_size() -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load("spec payment\ndata payments: number list\nrule paid: payments -> sum")?;
-    let plan = engine.plan("payment", "2026")?;
-    assert_eq!(plan.evaluate(data! {"payments":[10,20]})?["paid"], 30);
-    assert_eq!(plan.evaluate(data! {"payments":[10]})?["paid"], 10);
+    let plan = engine.plan("payment")?;
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"payments":[10,20]})?["paid"],
+        30
+    );
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"payments":[10]})?["paid"],
+        10
+    );
     for n in [0, 6, 42, 6, 1, 1, 0] {
         let items =
             lemma_engine::InputValue::List((0..n).map(lemma_engine::InputValue::Integer).collect());
-        let answer = plan.evaluate(data! {"payments":items})?;
+        let answer = plan.evaluate("2026", "2026", data! {"payments":items})?;
         assert_eq!(answer["paid"], n * (n - 1) / 2);
     }
     Ok(())
@@ -276,17 +336,23 @@ fn labelled_sources_and_typed_selection_preserve_identity_and_order() -> Result<
     assert_eq!(first.file, "payment.lemma");
     assert_eq!(second.file, "fees.lemma");
     let date = chrono::DateTime::parse_from_rfc3339("2026-03-16T12:15:00+02:00").unwrap();
-    let plan = engine.plan("payment", date)?;
-    assert_eq!(plan.effective(), date);
-    assert_eq!(plan.show().location.file, "payment.lemma");
-    let answer = plan.evaluate(data! {"fee":10,"gross":100})?;
+    let plan = engine.plan("payment")?;
+    assert!(std::ptr::eq(
+        plan.show(date)?,
+        plan.show("2026-03-16T10:15:00Z")?
+    ));
+    assert_eq!(plan.show(date).unwrap().location.file, "payment.lemma");
+    let answer = plan.evaluate(date, date, data! {"fee":10,"gross":100})?;
     assert_eq!(
         answer.iter().map(|(name, _)| name).collect::<Vec<_>>(),
         ["gross", "net", "fee"]
     );
     assert_eq!(answer["net"], 90);
     assert!(engine
-        .plan("payment", date + chrono::TimeDelta::nanoseconds(1))
+        .plan("payment")
+        .and_then(|plan| plan
+            .show(date + chrono::TimeDelta::nanoseconds(1))
+            .map(drop))
         .is_err());
     Ok(())
 }
@@ -307,17 +373,25 @@ spec order
 uses first_bank: exchange
 uses second_bank: exchange",
     )?;
-    let plan = engine.plan("order", "2026")?;
-    let answer = plan.evaluate(data! {
-        "first_bank.rate":2,
-        "second_bank.rate":3,
-        "first_bank.fee":InputValue::Amount(5.into(),"gbp".into()),
-        "second_bank.fee":InputValue::Amount(5.into(),"second_bank.gbp".into())
-    })?;
+    let plan = engine.plan("order")?;
+    let answer = plan.evaluate(
+        "2026",
+        "2026",
+        data! {
+            "first_bank.rate":2,
+            "second_bank.rate":3,
+            "first_bank.fee":InputValue::Amount(5.into(),"gbp".into()),
+            "second_bank.fee":InputValue::Amount(5.into(),"second_bank.gbp".into())
+        },
+    )?;
     assert_eq!(answer.get("first_bank.euros").unwrap(), 10);
     assert_eq!(answer.get("second_bank.euros").unwrap(), 15);
     assert!(plan
-        .evaluate(data! {"first_bank.fee":InputValue::Amount(5.into(),"unknown".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"first_bank.fee":InputValue::Amount(5.into(),"unknown".into())}
+        )
         .is_err());
     Ok(())
 }
@@ -335,12 +409,16 @@ rule same: band is (2...12)
 rule exceeds: 9 < band
 rule includes: 12 in band",
     )?;
-    let plan = engine.plan("tariff", "2026")?;
-    let empty = plan.evaluate(data! {})?;
+    let plan = engine.plan("tariff")?;
+    let empty = plan.evaluate("2026", "2026", data! {})?;
     for name in ["fee", "half", "remaining", "same", "exceeds", "includes"] {
         assert!(empty[name].needed().contains("band"), "{name}");
     }
-    let a = plan.evaluate(data! {"band":std::ops::Range {start:13,end:3}})?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"band":std::ops::Range {start:13,end:3}},
+    )?;
     assert_eq!(a["fee"], 30);
     assert_eq!(a["half"], 5);
     assert_eq!(a["remaining"], 5);
@@ -365,7 +443,13 @@ fn explicit_range_conversion_precedes_products_and_quotients() -> Result<(), Err
         let mut engine = Engine::new();
         let code = format!("spec tariff\nuses lemma std\nrule fee: {expression}");
         engine.load(code.as_str())?;
-        assert!(engine.plan("tariff", "2026").is_err(), "{expression}");
+        assert!(
+            engine
+                .plan("tariff")
+                .and_then(|plan| plan.show("2026").map(drop))
+                .is_err(),
+            "{expression}"
+        );
     }
     Ok(())
 }
@@ -384,13 +468,14 @@ rule short: stay < 30 day
 rule open: visit in 09:00...17:00
 rule next_month: (stay + 1 month) as day as number",
     )?;
-    let plan = engine.plan("booking", "2026")?;
-    let visit = |date: &str| {
-        plan.evaluate(data! {
+    let plan = engine.plan("booking")?;
+    let visit =
+        |date: &str| {
+            plan.evaluate("2026", "2026", data! {
             "stay":InputValue::Date("2024-01-31".into())..InputValue::Date("2024-02-29".into()),
             "visit":InputValue::Date(date.into())
         })
-    };
+        };
     let a = visit("2024-02-23T09:00:00Z")?;
     for name in ["long_enough", "short", "open"] {
         assert!(
@@ -415,11 +500,11 @@ data band: number range
   -> suggest 10...20
 rule width: band as number",
     )?;
-    let plan = engine.plan("tariff", "2026")?;
-    let missing = plan.evaluate(data! {})?;
+    let plan = engine.plan("tariff")?;
+    let missing = plan.evaluate("2026", "2026", data! {})?;
     assert!(missing["width"].value().is_none());
     assert!(missing["width"].needed().contains("band"));
-    let supplied = plan.evaluate(data! {"band": 7..11})?;
+    let supplied = plan.evaluate("2026", "2026", data! {"band": 7..11})?;
     assert_eq!(supplied["width"], 4);
     Ok(())
 }
@@ -452,7 +537,7 @@ fn suggestions_require_the_declared_range_type() -> Result<(), Error> {
         let mut engine = Engine::new();
         let code = format!("spec delivery\ndata mass: measure -> unit kilogram: 1\ndata band: {kind} range\n  -> suggest {suggestion}\nrule out: band");
         engine.load(code.as_str())?;
-        let Err(Error::Source { at, message }) = engine.plan("delivery", "2026") else {
+        let Err(Error::Source { at, message }) = engine.plan("delivery") else {
             panic!("expected a planning diagnostic for {kind} range with {suggestion}");
         };
         assert_eq!(message, format!("suggestion type mismatch: {reason}"));
@@ -477,8 +562,8 @@ data fees: money range
 rule width: fees as eur as number"
         );
         engine.load(code.as_str())?;
-        let plan = engine.plan("exchange", "2026")?;
-        let missing = plan.evaluate(data! {})?;
+        let plan = engine.plan("exchange")?;
+        let missing = plan.evaluate("2026", "2026", data! {})?;
         let width = &missing["width"];
         assert!(width.value().is_none());
         assert!(width.needed().contains("fees"));
@@ -491,7 +576,7 @@ rule width: fees as eur as number"
                 .collect::<Vec<_>>(),
             ["fees"]
         );
-        let supplied = plan.evaluate(data! {"fees": InputValue::Amount(3.into(),"eur".into())..InputValue::Amount(10.into(),"eur".into())})?;
+        let supplied = plan.evaluate("2026", "2026", data! {"fees": InputValue::Amount(3.into(),"eur".into())..InputValue::Amount(10.into(),"eur".into())})?;
         assert_eq!(supplied["width"], 7);
         assert!(supplied["width"].needed().is_empty());
     }
@@ -506,7 +591,7 @@ data hours: time range
   -> suggest 09:00Z...17:00+01:00
 rule open: 11:00 in hours";
     engine.load(code)?;
-    let Err(Error::Source { at, message }) = engine.plan("opening", "2026") else {
+    let Err(Error::Source { at, message }) = engine.plan("opening") else {
         panic!("expected an offset mismatch on the suggested hours");
     };
     assert_eq!(
@@ -563,7 +648,7 @@ fn range_limits_are_checked_in_their_declared_units() -> Result<(), Error> {
         engine.load(code.as_str())?;
         let Err(Error::Source {
             message: actual, ..
-        }) = engine.plan("delivery", "2026")
+        }) = engine.plan("delivery")
         else {
             panic!("expected invalid range constraint for {declaration}");
         };
@@ -584,7 +669,7 @@ data dates: date range
   -> suggest 2024-02-29...2024-01-31
 rule confirmed: dates as month as number",
     )?;
-    let a = engine.evaluate("booking", "2026", data! {})?;
+    let a = engine.evaluate("booking", "2026", "2026", data! {})?;
     assert!(a["confirmed"].value().is_none());
     assert!(a["confirmed"].needed().contains("dates"));
     Ok(())
@@ -603,12 +688,12 @@ data fees: money range
   -> suggest 1 eur...9 eur
 rule width: fees as eur as number",
     )?;
-    let plan = engine.plan("exchange", "2026")?;
+    let plan = engine.plan("exchange")?;
     let fees =
         || InputValue::Amount(1.into(), "eur".into())..InputValue::Amount(9.into(), "eur".into());
-    let accepted = plan.evaluate(data! {"fees": fees(), "rate": 2})?;
+    let accepted = plan.evaluate("2026", "2026", data! {"fees": fees(), "rate": 2})?;
     assert_eq!(accepted["width"], 8);
-    let rejected = plan.evaluate(data! {"fees": fees(), "rate": 1})?;
+    let rejected = plan.evaluate("2026", "2026", data! {"fees": fees(), "rate": 1})?;
     assert!(rejected["width"].value().is_none());
     assert_eq!(
         rejected["width"]
@@ -630,9 +715,9 @@ data score: number -> minimum 20 -> maximum 100
 data band: score range -> minimum 5 -> maximum 10
 rule points: band as number",
     )?;
-    let plan = engine.plan("grading", "2026")?;
+    let plan = engine.plan("grading")?;
     for (band, width) in [(20..25, 5), (90..100, 10)] {
-        let answer = plan.evaluate(data! {"band":band})?;
+        let answer = plan.evaluate("2026", "2026", data! {"band":band})?;
         assert_eq!(answer["points"], width);
     }
     for (band, cause) in [
@@ -641,7 +726,7 @@ rule points: band as number",
         (50..54, Requirement::Minimum),
         (40..51, Requirement::Maximum),
     ] {
-        let answer = plan.evaluate(data! {"band":band})?;
+        let answer = plan.evaluate("2026", "2026", data! {"band":band})?;
         assert!(answer["points"].value().is_none());
         assert_eq!(answer["points"].violations()[0].requirement, cause);
         assert_eq!(

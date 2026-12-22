@@ -417,10 +417,11 @@ variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {place : eval.outcome.
 
 /-- **`NamedPaths::follow_round`**: what is known of the paths, or one entry more. -/
 theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu rvu Φ fb D m rv)
-    (hsr : ReqStepRoom rv) {self : eval.paths.NamedPaths} {memo : eval.outcome.Memo}
+    (hsr : ReqStepRoom rv) {am : alloc.vec.Vec Usize} (collected : ctx.request.amounts rvu = ok am)
+    {self : eval.paths.NamedPaths} {memo : eval.outcome.Memo}
     {es : List Entry} (hM : MetMemo w A ctx.program.exprs.nodes.val heap memo es)
     (hN : NInv ctx w.ctx heap (Memo.ofEntries es) self) (known : eval.given.KnownPaths) :
-    eval.paths.NamedPaths.follow_round self ctx heap memo known place (lu, rvu) ⦃ r =>
+    eval.paths.NamedPaths.follow_round self ctx heap memo known place ((lu, rvu),alloc.vec.Vec.deref am) ⦃ r =>
       (HeapExtends heap r.2.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.2.1 ∧
         CellsSmall r.2.2.1) ∧
       (match r.1 with
@@ -469,16 +470,15 @@ theorem follow_round_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu 
   -- the rule of the `given` over the extension of the entries met
   obtain ⟨rs0, o0, hst⟩ := given_total E.fam.hyp hM.met V.good
   obtain ⟨⟨pps, hI⟩, ⟨qs, As, hF⟩, hfl⟩ := hN
-  obtain ⟨r2, self1, heap1, hkv, hext1, hw1, hsm1, ⟨ps1, hI1⟩, qs1, As1, hF1, -, -, -, hmatch⟩ :=
-    known_value_ok (E.core hM) hroom hI hF V.rep.1 rfl V.free V.definition V.member V.req V.val hsr
+  obtain ⟨empty,cache,initial,hnew,hknown,shaped,hshape,r2, self1, heap1, hkv, _, hext1, hw1, hsm1, ⟨ps1, hI1⟩, qs1, As1, hF1, -, -, -, hmatch⟩ :=
+    known_value_ok (E.core hM) hroom hI hF V.rep.1 rfl V.free V.definition V.member V.req V.val hsr collected
       (extend_le _ _) hst
   have hcs1 := hsm1 E.small
   have E1 := E.mono hext1 hw1 hcs1
   have hM1 := hM.mono hext1
   have hN1 : NInv ctx w.ctx heap1 (Memo.ofEntries es) self1 :=
     ⟨⟨ps1, hI1⟩, ⟨qs1, As1, hF1⟩, hF1.length_le hw1 (StepInput.of_fits E.rep).2.2.1⟩
-  rw [hkv, bind_ok]
-  simp only [uncurry_apply_pair]
+  simp only [hnew,hknown,hshape,hkv,bind_ok,uncurry_apply_pair]
   cases r2 with
   | Ok found =>
     simp only [spec_ok]
@@ -902,7 +902,8 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
   obtain ⟨es0, hM0, hN0⟩ := hNO
   have hlen0 := hM0.rep.1.length_eq
   obtain ⟨k0, hk0, -⟩ := KnownBase.new (c := w.ctx) (heap := heap)
-  rw [hk0, bind_ok]
+  obtain ⟨am,hame,_⟩ := spec_imp_exists (amounts_spec V.val hsr)
+  simp only [hk0, bind_ok, uncurry, hame]
   unfold eval.paths.follow_rounds_loop
   apply loop.spec_decr_nat
     (measure := fun s : eval.heap.Heap × eval.paths.NamedPaths × eval.outcome.Memo ×
@@ -929,7 +930,7 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
   cases following with
   | true =>
     simp only [↓reduceIte]
-    refine spec_bind (follow_round_spec E1 V1 hsr hM hN known) ?_
+    refine spec_bind (follow_round_spec E1 V1 hsr hame hM hN known) ?_
     rintro ⟨r, named2, heap2, memo2, known2⟩ ⟨⟨hext2, hw2, hcs2⟩, hr, hg⟩
     simp only at hext2 hw2 hcs2 hr hg
     simp only [↓reduceIte, Nat.add_zero] at hG
@@ -993,8 +994,8 @@ theorem follow_rounds_spec (E : Env w A ctx heap) (V : Sup w A ctx heap place lu
         have : heapRoom < heap1.cells.val.length := by simpa using hr.2
         omega, hr.1⟩
     | Ok u =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair]
-    obtain ⟨r2, hr2e, hr2⟩ := reads_room_ok hw1 V1.val hsr hKF (fun _ _ h => h)
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    obtain ⟨r2, hr2e, hr2⟩ := reads_room_ok hw1 V1.val hsr hame hKF (fun _ _ h => h)
       (refReads := List.replicate rv.cost ⟨Φ, .given lu.val fb⟩)
       (fun _ ns h => by
         rw [List.length_replicate]

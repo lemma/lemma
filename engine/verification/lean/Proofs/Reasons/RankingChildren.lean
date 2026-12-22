@@ -100,7 +100,7 @@ theorem Selects.inference {rp : ir.program.Program} {members : eval.table.KeyTab
     w.Selects value action := by
   obtain ⟨req,room,run⟩ := ScheduledRead.requests
     (run := fun inst s => inst.infer s members rp env head expr) (x := o)
-    walk.scheduled (fun p => fun h okStart => walk.observed p h okStart) w.host w.machine w.live
+    walk.scheduled (observeInference walk) w.host w.machine w.live
   refine ⟨[.infer req],⟨rfl,?_⟩,?_⟩
   · intro f h
     obtain rfl : f = req := by simpa using h

@@ -98,7 +98,8 @@ theorem growth_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {e
       magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
         Natural.value r + 1 ⦄ := by
   unfold Watch.approximate.growth
-  step with mantissa_spec_monitored watch ha hb h0 h as ⟨m, hm⟩
+  step with Watch.enclosure_spec watch (Watch.enclosures.mantissa_call _ _)
+    (mantissa_spec_monitored certified ha hb h0 h) as ⟨m, hm⟩
   step as ⟨i, hi⟩
   have hie : i.val = m.exponent.val := by
     rw [hi, UScalar.cast_val_eq]
@@ -159,7 +160,8 @@ theorem exponent_of_spec_monitored (watch : Monitor) {a b : math.naturals.Natura
   step as ⟨p, hp⟩
   step with more_limbs_spec he as ⟨j, hj, hjm⟩
   step as ⟨i, hi⟩
-  step with logarithm_spec_monitored watch (precision := i) ha hb h0 (by omega) h as ⟨L, hL, hLn⟩
+  step with Watch.enclosure_spec watch (Watch.enclosures.logarithm_call _ _ _)
+    (logarithm_spec_monitored certified (precision := i) ha hb h0 (by omega) h) as ⟨L, hL, hLn⟩
   step with Watch.multiply_spec watch hL he.numerator (by omega) as ⟨n, hn, hnv⟩
   step with Watch.divide_spec watch hn he.wf.denominator he.wf.pos (by omega) as ⟨d, hd, _, hdv, _⟩
   step with Watch.without_spec watch d.quotient j (hd.length.trans (by omega)) as ⟨T, hT, hTv⟩

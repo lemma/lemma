@@ -17,9 +17,9 @@ data zz: xx list
 rule x: zz -> sum z
 "#,
     );
-    let plan = engine.plan("consumer", "2026").unwrap();
-    assert_eq!(plan.needed_by("zz.z"), Some(vec!["x"]));
-    assert_eq!(plan.needed_by("zz.type"), Some(vec![]));
+    let plan = engine.plan("consumer").unwrap();
+    assert_eq!(plan.needed_by("2026", "zz.z"), Some(vec!["x"]));
+    assert_eq!(plan.needed_by("2026", "zz.type"), Some(vec![]));
 }
 
 #[test]
@@ -36,9 +36,9 @@ data zz: xx list
 rule y: zz -> where type is "a" -> sum z
 "#,
     );
-    let plan = engine.plan("consumer", "2026").unwrap();
-    assert_eq!(plan.needed_by("zz.z"), Some(vec!["y"]));
-    assert_eq!(plan.needed_by("zz.type"), Some(vec!["y"]));
+    let plan = engine.plan("consumer").unwrap();
+    assert_eq!(plan.needed_by("2026", "zz.z"), Some(vec!["y"]));
+    assert_eq!(plan.needed_by("2026", "zz.type"), Some(vec!["y"]));
 }
 
 #[test]
@@ -56,9 +56,12 @@ rule a_sum: zz -> sum z
 rule b_where: zz -> where type is "a" -> sum z
 "#,
     );
-    let plan = engine.plan("consumer", "2026").unwrap();
-    assert_eq!(plan.needed_by("zz.z"), Some(vec!["a_sum", "b_where"]));
-    assert_eq!(plan.needed_by("zz.type"), Some(vec!["b_where"]));
+    let plan = engine.plan("consumer").unwrap();
+    assert_eq!(
+        plan.needed_by("2026", "zz.z"),
+        Some(vec!["a_sum", "b_where"])
+    );
+    assert_eq!(plan.needed_by("2026", "zz.type"), Some(vec!["b_where"]));
 }
 
 #[test]
@@ -79,13 +82,16 @@ rule selected: menu -> find ordered
 rule selected_price: (menu -> find ordered).price
 "#,
     );
-    let plan = engine.plan("coffee", "2026").unwrap();
+    let plan = engine.plan("coffee").unwrap();
     assert_eq!(
-        plan.needed_by("menu.drink"),
+        plan.needed_by("2026", "menu.drink"),
         Some(vec!["selected", "selected_price"])
     );
-    assert_eq!(plan.needed_by("menu.price"), Some(vec!["selected_price"]));
-    assert_eq!(plan.needed_by("menu.size"), Some(vec![]));
+    assert_eq!(
+        plan.needed_by("2026", "menu.price"),
+        Some(vec!["selected_price"])
+    );
+    assert_eq!(plan.needed_by("2026", "menu.size"), Some(vec![]));
 }
 
 #[test]
@@ -106,9 +112,12 @@ data lines: line list
 rule total: lines -> sum cost
 "#,
     );
-    let plan = engine.plan("order", "2026").unwrap();
-    assert_eq!(plan.needed_by("lines.qty"), Some(vec!["total"]));
-    assert_eq!(plan.needed_by("lines.article.price"), Some(vec!["total"]));
+    let plan = engine.plan("order").unwrap();
+    assert_eq!(plan.needed_by("2026", "lines.qty"), Some(vec!["total"]));
+    assert_eq!(
+        plan.needed_by("2026", "lines.article.price"),
+        Some(vec!["total"])
+    );
 }
 
 #[test]
@@ -134,10 +143,13 @@ data lines: line list
 rule subtotal: lines -> sum qty
 "#,
     );
-    let plan = engine.plan("order", "2026").unwrap();
-    assert_eq!(plan.needed_by("lines.qty"), Some(vec!["total"]));
-    assert_eq!(plan.needed_by("lines.article.price"), Some(vec!["total"]));
-    let other = engine.plan("cart", "2026").unwrap();
-    assert_eq!(other.needed_by("lines.qty"), Some(vec!["subtotal"]));
-    assert_eq!(other.needed_by("lines.article.price"), Some(vec![]));
+    let plan = engine.plan("order").unwrap();
+    assert_eq!(plan.needed_by("2026", "lines.qty"), Some(vec!["total"]));
+    assert_eq!(
+        plan.needed_by("2026", "lines.article.price"),
+        Some(vec!["total"])
+    );
+    let other = engine.plan("cart").unwrap();
+    assert_eq!(other.needed_by("2026", "lines.qty"), Some(vec!["subtotal"]));
+    assert_eq!(other.needed_by("2026", "lines.article.price"), Some(vec![]));
 }

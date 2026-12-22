@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 public import Proofs.QuerySimDefs
 public import Proofs.CommonRust
 public import Proofs.QueryTwoPin
@@ -188,6 +189,37 @@ theorem ORel.refl (w : World) (o : Outcome) : ORel w o o := by
   cases o with
   | val v => exact .val .same
   | violation S hS => exact .violation id
+
+/-- If the representative has a missing source it admits every violation.
+Select the original violation in that case, since a final violation on the
+left and an unresolved one on the right would give different decisions. -/
+theorem ORel.inspectVeto {w : World} {a b : Outcome} {π : Place}
+    (rel : ORel w a b) (target : MayOut w π b) :
+    ∃ z, MayOut w π z ∧ ORel w a.inspectVeto z.inspectVeto := by
+  cases rel with
+  | val _ => exact ⟨_, target, .val .same⟩
+  | @violation ss tt hs ht keep =>
+    by_cases h : (Outcome.violation tt ht).HasPresent
+    · have hself : MayOut w π (.violation ss hs) := .free target h (by intro v eq; cases eq)
+      exact ⟨_, hself, .refl _ _⟩
+    · have ha := Outcome.allFinal_of_not_hasPresent (mt keep h)
+      have hb := Outcome.allFinal_of_not_hasPresent h
+      refine ⟨_, target, ?_⟩
+      rw [Outcome.inspectVeto_bool.mpr (Outcome.vetoStatus_true.mpr ⟨Outcome.NoValue.violation, ha⟩),
+        Outcome.inspectVeto_bool.mpr (Outcome.vetoStatus_true.mpr ⟨Outcome.NoValue.violation, hb⟩)]
+      exact .val .same
+
+/-- The outer tag of a value suffices even where a supplied list is
+represented only by its elements. A missing target permits a rigid value. -/
+theorem Covered.inspectVeto {w : World} {π : Place} {o : Outcome} (h : Covered w π o) :
+    ∃ z, MayOut w π z ∧ ORel w o.inspectVeto z.inspectVeto := by
+  rcases h with ⟨_, target, rel⟩ | ⟨⟨_, target, pending⟩, _, _, rfl, _⟩ |
+      ⟨⟨_, target, pending⟩, _, _, rfl, _⟩
+  · exact rel.inspectVeto target
+  all_goals
+    refine ⟨.val (.bool false), .free target pending ?_, .val .same⟩
+    rintro v ⟨⟩
+    exact .scalar (by simp [view])
 
 theorem ORel.hasPresent {w : World} {o o' : Outcome} (h : ORel w o o') (hp : o.HasPresent) :
     o'.HasPresent := by

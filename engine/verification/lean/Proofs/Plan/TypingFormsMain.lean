@@ -32,6 +32,7 @@ theorem formOk_of_kids {e : Expr} {kids : List Ty} (hΓ : Scope.WF P Γ)
     | prim op es => exact formOk_prim op es kids h
     | range lo hi => exact formOk_range lo hi kids h
     | lower e => exact formOk_lower e kids h
+    | isVeto e => exact formOk_isVeto e kids h
     | upper e => exact formOk_upper e kids h
     | member x r => exact formOk_member x r kids h
     | and es => exact formOk_and es kids h

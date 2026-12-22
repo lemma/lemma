@@ -1,4 +1,5 @@
 module
+public import Proofs.Encode.IntakeStack
 public import Proofs.Machine.PlaceRoom
 public import Proofs.Machine.IdStacks
 public import Proofs.CommonRust
@@ -364,18 +365,20 @@ theorem idsOf_length {w : eval.stacks.IdStack} {B : Nat} (h : IdStackOk w B) :
   simp only [idsOf, List.length_take]
   omega
 
+open Lemma.Link.Encode (directSearch)
+
 theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
     (hok : IdStackOk w (heapRoom + 2)) :
-    eval.request.push_items w items ⦃ r => match r.1 with
-      | .Ok _ => IdStackOk r.2 (heapRoom + 2) ∧ idsOf r.2 = idsOf w ++ items.val
+    eval.request.push_items directSearch w items () ⦃ r => match r.1 with
+      | .Ok _ => IdStackOk r.2.1 (heapRoom + 2) ∧ idsOf r.2.1 = idsOf w ++ items.val
       | .Err s => s = .Index ∧ heapRoom < w.top.val + items.val.length ⦄ := by
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.request.push_items eval.request.push_items_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.stacks.IdStack × Usize) => items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ items.val.length ∧ IdStackOk q.1 (heapRoom + 2) ∧
-      idsOf q.1 = idsOf w ++ items.val.take q.2.val ∧ q.1.top.val = w.top.val + q.2.val)
-  · rintro ⟨w1, i⟩ ⟨hi, hok1, hids, htop⟩
+    (measure := fun (q : eval.stacks.IdStack × Unit × Usize) => items.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ items.val.length ∧ IdStackOk q.1 (heapRoom + 2) ∧
+      idsOf q.1 = idsOf w ++ items.val.take q.2.2.val ∧ q.1.top.val = w.top.val + q.2.2.val)
+  · rintro ⟨w1, u, i⟩ ⟨hi, hok1, hids, htop⟩
     simp only at hi hok1 hids htop ⊢
     unfold eval.request.push_items_loop.body
     by_cases hlt : i < Slice.len items
@@ -394,8 +397,10 @@ theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
         have h8 : w1.top.val ≤ heapRoom := hr1
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         step as ⟨x, hx⟩
-        step with idstack_push_fits w1 (heapRoom + 2) x hok1 (by omega) (by omega)
-          as ⟨w2, hok2, htop2, hids2⟩
+        obtain ⟨w2,push,hok2, htop2, hids2⟩ := spec_imp_exists
+          (idstack_push_fits w1 (heapRoom + 2) x hok1 (by omega) (by omega))
+        simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+          push,uncurry,bind_ok]
         step as ⟨i2, hi2⟩
         refine ⟨by omega, hok2, ?_, by omega, by omega⟩
         rw [hids2, hids, hi2, List.take_add_one, List.getElem?_eq_getElem hi', hx]
@@ -410,23 +415,26 @@ theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
 value, or the value costs more than a 64th of the indices. -/
 theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
     {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
-    eval.request.Request.nested_room rq v ⦃ r => match r with
+    eval.request.Request.nested_room directSearch rq v () ⦃ r => match r.1 with
       | .Ok _ => ReqStepRoom rv
       | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
   have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   unfold eval.request.Request.nested_room
   step with idstack_new as ⟨w0, h01, h02, h03⟩
   have hok0 : IdStackOk w0 (heapRoom + 2) := ⟨by rw [h02, h03]; simp, by rw [h03]; simp⟩
+  simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push, Std.bind_assoc]
   step with idstack_push_fits w0 (heapRoom + 2) v hok0 (by omega) (by omega)
     as ⟨w1, hok1, htop1, hids1⟩
-  unfold eval.request.Request.nested_room_loop
+  simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+  unfold eval.request.Request.walk_values eval.request.Request.walk_values_loop
   apply loop.spec_decr_nat
-    (measure := fun w => stackCost rq.values.val heap w)
-    (inv := fun w => ∃ ys, StackVals rq.values.val heap w ys ∧
-      IdStackOk w (heapRoom + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
+    (measure := fun w => stackCost rq.values.val heap w.1)
+    (inv := fun w => ∃ ys, StackVals rq.values.val heap w.1 ys ∧
+      IdStackOk w.1 (heapRoom + 2) ∧ ReqVal.costs ys ≤ rv.cost ∧
       ∀ y, ReqVal.Sub y rv → OwnRoom y ∨ ∃ z ∈ ys, ReqVal.Sub y z)
-  · rintro w ⟨ys, hys, hok, hcost, hcov⟩
-    unfold eval.request.Request.nested_room_loop.body
+  · rintro ⟨w,u⟩ ⟨ys, hys, hok, hcost, hcov⟩
+    simp only at hys hok hcost hcov
+    unfold eval.request.Request.walk_values_loop.body
     step with idstack_is_empty w as ⟨b, hb⟩
     have hlenw := idsOf_length hok
     have hlys : ys.length = w.top.val := by
@@ -505,10 +513,12 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
         | Ok u2 =>
           have h8 : w1'.top.val ≤ heapRoom := hr2
           simp only [bind_ok]
-          step with idstack_push_fits w1' (heapRoom + 2) a hok1' (by omega) (by omega)
-            as ⟨w2, hok2, htop2, hids2⟩
-          step with idstack_push_fits w2 (heapRoom + 2) b hok2 (by omega) (by omega)
-            as ⟨w3, hok3, htop3, hids3⟩
+          obtain ⟨w2,push,hok2, htop2, hids2⟩ := spec_imp_exists
+            (idstack_push_fits w1' (heapRoom + 2) a hok1' (by omega) (by omega))
+          obtain ⟨w3,push',hok3,htop3,hids3⟩ := spec_imp_exists
+            (idstack_push_fits w2 (heapRoom + 2) b hok2 (by omega) (by omega))
+          simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+            push,push',uncurry,bind_ok,spec_ok]
           have hnew : StackVals rq.values.val heap w3 (yb :: ya :: ys') := by
             unfold StackVals
             rw [hids3, hids2, List.reverse_append, List.reverse_append]
@@ -526,7 +536,7 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
         simp only []
         have hder : (alloc.vec.Vec.deref vi).val = vi.val := by simp [alloc.vec.Vec.deref]
         refine spec_bind (push_items_spec w1' (alloc.vec.Vec.deref vi) hok1') ?_
-        rintro ⟨r2, w2⟩ hr2
+        rintro ⟨r2, w2, u⟩ hr2
         cases r2 with
         | Err s =>
           simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -577,16 +587,13 @@ theorem sub_leaf {y rv : ReqVal} (hp : rv.parts = []) (h : ReqVal.Sub y rv) : y 
   · exact heq.symm
   · rw [hp] at hw; cases hw
 
-/-- `Request::tree_room`: one step can read the value, or the value costs more than a 64th of the
-indices. A value with no value inside it is checked by itself (`value_room`), a range or a list by
-the walk (`nested_room`). -/
-theorem tree_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
+private theorem tree_walk_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
     {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
-    eval.request.Request.tree_room rq v ⦃ r => match r with
+    eval.request.Request.try_tree_room directSearch rq v () ⦃ r => match r.1 with
       | .Ok _ => ReqStepRoom rv
       | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
   obtain ⟨val, hval⟩ := reqValRep_node hrep
-  unfold eval.request.Request.tree_room
+  unfold eval.request.Request.try_tree_room
   rw [show alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.request.ReqVal)
       rq.values v = ok val by
     simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hval]]
@@ -604,11 +611,24 @@ theorem tree_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : 
   cases hrep with
   | range h hx hy => rw [h] at hval; cases hval; exact nested_room_spec (.range h hx hy)
   | list h hi => rw [h] at hval; cases hval; exact nested_room_spec (.list h hi)
-  | bool h => rw [h] at hval; cases hval; exact leaf rfl
-  | num h hv hq => rw [h] at hval; cases hval; exact leaf rfl
-  | text h hp => rw [h] at hval; cases hval; exact leaf rfl
-  | amount h hv hq hf => rw [h] at hval; cases hval; exact leaf rfl
-  | ratio h hv hq => rw [h] at hval; cases hval; exact leaf rfl
-  | rows h hn => rw [h] at hval; cases hval; exact leaf rfl
+  | bool h => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+  | num h hv hq => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+  | text h hp => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+  | amount h hv hq hf => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+  | ratio h hv hq => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+  | rows h hn => rw [h] at hval; cases hval; refine spec_bind (leaf rfl) ?_; intro r hr; simpa
+
+/-- `Request::tree_room`: one step can read the value, or the value costs more than a 64th of the
+indices. A value with no value inside it is checked by itself (`value_room`), a range or a list by
+the walk (`nested_room`). -/
+theorem tree_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
+    {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
+    eval.request.Request.tree_room rq v ⦃ r => match r with
+      | .Ok _ => ReqStepRoom rv
+      | .Err s => s = .Index ∧ stepRoom < rv.cost ⦄ := by
+  unfold eval.request.Request.tree_room
+  refine spec_bind (tree_walk_spec hrep) ?_
+  rintro ⟨r,u⟩ hr
+  simpa
 
 end Lemma.Machine

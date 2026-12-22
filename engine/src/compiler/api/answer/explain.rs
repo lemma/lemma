@@ -373,6 +373,7 @@ fn operation(node: &Node) -> &'static str {
         },
         Node::Range(..) => "range",
         Node::Lower(..) => "lower",
+        Node::IsVeto(..) => "is_veto",
         Node::Upper(..) => "upper",
         Node::Member(..) => "member",
         Node::And(..) => "and",

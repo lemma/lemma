@@ -18,7 +18,7 @@ rule total: p.amount
 "#,
     );
     let err = engine
-        .evaluate("outer", "2026", data! {"p":42})
+        .evaluate("outer", "2026", "2026", data! {"p":42})
         .err()
         .expect("invalid request");
     assert!(
@@ -28,7 +28,7 @@ rule total: p.amount
         ),
         "{err:?}"
     );
-    let answer = engine.evaluate("outer", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("outer", "2026", "2026", data! {}).unwrap();
     assert_eq!(document::present_paths(&answer, "total"), ["p.amount"]);
     assert!(answer["total"].value().is_none());
 }
@@ -43,14 +43,14 @@ rule r: age
 "#,
     );
     let err = engine
-        .evaluate("s", "2026", data! {"agge":1})
+        .evaluate("s", "2026", "2026", data! {"agge":1})
         .err()
         .expect("invalid request");
     assert!(
         matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="agge"),
         "{err:?}"
     );
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     assert_eq!(document::present_paths(&answer, "r"), ["age"]);
     assert!(answer["r"].value().is_none());
 }
@@ -65,14 +65,16 @@ rule r: age
 "#,
     );
     let err = engine
-        .evaluate("s", "2026", data! {"age":1,"agge":2})
+        .evaluate("s", "2026", "2026", data! {"age":1,"agge":2})
         .err()
         .expect("invalid request");
     assert!(
         matches!(&err,Error::InvalidPath(path) if path=="agge"),
         "{err:?}"
     );
-    let answer = engine.evaluate("s", "2026", data! {"age":1}).unwrap();
+    let answer = engine
+        .evaluate("s", "2026", "2026", data! {"age":1})
+        .unwrap();
     assert_eq!(answer["r"], 1);
 }
 
@@ -86,7 +88,7 @@ rule r: age
 "#,
     );
     let err = engine
-        .evaluate("s", "2026", data! {"Age":1,"age":2})
+        .evaluate("s", "2026", "2026", data! {"Age":1,"age":2})
         .err()
         .expect("invalid request");
     assert!(
@@ -109,7 +111,9 @@ rule uses_x: x * 2
 rule uses_y: y * 2
 "#,
     );
-    let answer = engine.evaluate("s", "2026", data! {"x":42,"y":3}).unwrap();
+    let answer = engine
+        .evaluate("s", "2026", "2026", data! {"x":42,"y":3})
+        .unwrap();
     assert!(answer["uses_x"].value().is_none());
     let failures = answer["uses_x"].violations();
     assert_eq!(failures.len(), 1);
@@ -128,7 +132,7 @@ rule r: age
 "#,
     );
     let answer = engine
-        .evaluate("s", "2026", data! {"age":"thirty"})
+        .evaluate("s", "2026", "2026", data! {"age":"thirty"})
         .unwrap();
     assert!(answer["r"].value().is_none());
     let failures = answer["r"].violations();
@@ -146,7 +150,7 @@ data age: number -> suggest 18
 rule r: age
 "#,
     );
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     assert_eq!(document::present_paths(&answer, "r"), ["age"]);
     assert!(answer["r"].value().is_none());
 }
@@ -161,14 +165,14 @@ rule r: age
 "#,
     );
     let err = engine
-        .evaluate("s", "2026", data! {"agge":99})
+        .evaluate("s", "2026", "2026", data! {"agge":99})
         .err()
         .expect("invalid request");
     assert!(
         matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="agge"),
         "{err:?}"
     );
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     assert_eq!(document::present_paths(&answer, "r"), ["age"]);
     assert!(answer["r"].value().is_none());
 }
@@ -183,14 +187,14 @@ rule r: age
 "#,
     );
     let err = engine
-        .evaluate("s", "2026", data! {"Agge":1})
+        .evaluate("s", "2026", "2026", data! {"Agge":1})
         .err()
         .expect("invalid request");
     assert!(
         matches!(&err,Error::UnknownMember{path,suggestion} if suggestion=="age" && path=="Agge"),
         "{err:?}"
     );
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     assert_eq!(document::present_paths(&answer, "r"), ["age"]);
     assert!(answer["r"].value().is_none());
 }

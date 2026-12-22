@@ -47,6 +47,7 @@ rule test_passes: result is expected
     .evaluate(
         "test_number_times_percentage",
         "2026",
+        "2026",
         lemma_engine::data! {},
     )
     .unwrap();
@@ -70,7 +71,12 @@ rule expected: 150
 rule test_passes: final_price is expected
 "#,
     )
-    .evaluate("test_with_rule_reference", "2026", lemma_engine::data! {})
+    .evaluate(
+        "test_with_rule_reference",
+        "2026",
+        "2026",
+        lemma_engine::data! {},
+    )
     .unwrap();
     assert_eq!(a["discount_amount"].format(), Some("50"));
     assert_eq!(a["final_price"].format(), Some("150"));
@@ -122,9 +128,9 @@ data f: fee
 rule total: d + f
 "#,
     )
-    .plan("cash", "2026")
+    .plan("cash")
     .unwrap();
-    assert_eq!(plan.measure_name("total"), Some("money"));
-    let a=plan.evaluate(lemma_engine::data!{"d":lemma_engine::InputValue::Amount(100.into(),"eur".into()),"f":lemma_engine::InputValue::Amount(5.into(),"eur".into())}).unwrap();
+    assert_eq!(plan.measure_name("2026", "total"), Some("money"));
+    let a=plan.evaluate("2026", "2026", lemma_engine::data!{"d":lemma_engine::InputValue::Amount(100.into(),"eur".into()),"f":lemma_engine::InputValue::Amount(5.into(),"eur".into())}).unwrap();
     document::assert_amount(&a["total"], "eur", 105, 1);
 }

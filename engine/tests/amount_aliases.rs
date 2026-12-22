@@ -20,7 +20,7 @@ rule second_fee: 12 broker.eur
 rule first_price: broker.fee as bank.gbp
 rule second_price: broker.fee as gbp",
     )?;
-    let answer = engine.evaluate("order", "2026", data! {})?;
+    let answer = engine.evaluate("order", "2026", "2026", data! {})?;
     for (rule, expected) in [
         ("first_fee", "12 bank.money.eur"),
         ("second_fee", "12 broker.money.eur"),
@@ -52,7 +52,7 @@ uses domestic: account
 uses foreign: account
 rule fee: 5 foreign.bank.eur",
     )?;
-    let answer = engine.evaluate("payments", "2026", data! {})?;
+    let answer = engine.evaluate("payments", "2026", "2026", data! {})?;
     let (unit, magnitude) = answer["fee"].amount().expect("displayed fee");
     assert_eq!(unit, "foreign.bank.money.eur");
     assert_eq!(magnitude.numerator().limbs, [5]);
@@ -72,7 +72,7 @@ uses broker: exchange
 rule fee: 2.5 broker.eur
 rule total: fee -> round",
     )?;
-    let Err(Error::Source { message, .. }) = engine.plan("order", "2026") else {
+    let Err(Error::Source { message, .. }) = engine.plan("order") else {
         panic!("an amount requires a rounding step");
     };
     assert_eq!(message, "Cannot use 'round' on measure 'fee'. Round to a step instead, for example 'fee -> round 1 broker.money.eur'.");
@@ -88,7 +88,7 @@ rule trial: 1 month
 rule renewal: 2 year
 rule notice: 3 week",
     )?;
-    let answer = engine.evaluate("subscription", "2026", data! {})?;
+    let answer = engine.evaluate("subscription", "2026", "2026", data! {})?;
     assert_eq!(answer["trial"].format(), Some("1 month"));
     assert_eq!(answer["renewal"].format(), Some("2 year"));
     assert_eq!(answer["notice"].format(), Some("3 week"));
@@ -128,20 +128,24 @@ data filed: date
 uses shop: pricing -> effective filed
 rule price: shop.billed as eur",
     )?;
-    let plan = engine.plan("invoice", "2026")?;
+    let plan = engine.plan("invoice")?;
     for (date, divisor) in [("2024", 2), ("2026", 3)] {
         let mut inputs = data! {"filed":InputValue::Date(date.into())};
         if date == "2026" {
             inputs = data! {"filed":InputValue::Date(date.into()), "shop.rate":3};
         }
-        let answer = plan.evaluate(inputs)?;
+        let answer = plan.evaluate("2026", "2026", inputs)?;
         let price = &answer["price"];
         let pounds = price.amount_in("gbp").expect("selected price");
         assert_eq!(pounds.numerator().limbs, [11]);
         assert_eq!(pounds.denominator().limbs, [divisor]);
         assert_eq!(price.format(), Some("11 eur"));
     }
-    let missing = plan.evaluate(data! {"filed":InputValue::Date("2026".into())})?;
+    let missing = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"filed":InputValue::Date("2026".into())},
+    )?;
     assert!(missing["price"].amount_in("gbp").is_none());
     assert_eq!(missing["price"].format(), Some("11 eur"));
     assert!(missing["price"].needed().is_empty());
@@ -165,7 +169,7 @@ rule bank_fee: 12 bank.money.eur
 rule broker_fee: 12 broker.money.eur
 rule closed_fee: 12 closed.money.eur",
     )?;
-    let answer = engine.evaluate("order", "2026", data! {})?;
+    let answer = engine.evaluate("order", "2026", "2026", data! {})?;
     for (name, expected) in [("bank_fee", 6), ("broker_fee", 4)] {
         let fee = &answer[name];
         let pounds = fee.amount_in("gbp").expect("settled rate");
@@ -202,8 +206,8 @@ rule total: lines -> sum amount
 rule first_amount: (lines -> first).amount
 rule expensive: lines -> where(amount > 5 lines.money.gbp) -> count",
     )?;
-    let plan = engine.plan("order", "2026")?;
-    let answer = plan.evaluate(data! {})?;
+    let plan = engine.plan("order")?;
+    let answer = plan.evaluate("2026", "2026", data! {})?;
     assert_eq!(answer["total"].format(), Some("32 eur"));
     assert_eq!(answer["expensive"], 1);
     assert_eq!(answer["first_amount"].format(), Some("10 gbp"));
@@ -216,6 +220,8 @@ rule expensive: lines -> where(amount > 5 lines.money.gbp) -> count",
         Some("0 gbp")
     );
     let replaced = plan.evaluate(
+        "2026",
+        "2026",
         data! {"lines": Rows(vec![data! {"rate": 7, "amount": Amount(9.into(),"eur".into())}])},
     )?;
     assert_eq!(replaced["first_amount"].format(), Some("9 eur"));
@@ -238,7 +244,7 @@ spec invoice
 uses bank: exchange -> with base: 3, price: 5 bank.money.gbp
 rule due: bank.price as eur",
     )?;
-    let answer = engine.evaluate("invoice", "2026", data! {})?;
+    let answer = engine.evaluate("invoice", "2026", "2026", data! {})?;
     assert_eq!(answer["due"].format(), Some("30 eur"));
     assert!(answer["due"].needed().is_empty());
     Ok(())
@@ -259,7 +265,7 @@ uses bank: exchange -> with price: 5 gbp
 rule due: bank.price",
     );
     assert!(matches!(
-        result.and_then(|_| engine.plan("invoice", "2026").map(|_| ())),
+        result.and_then(|_| engine.plan("invoice").map(|_| ())),
         Err(Error::Cycle(_))
     ));
 }
@@ -280,12 +286,17 @@ uses broker: exchange -> with rate: 2, price: 4 broker.gbp
 rule high: bank.price
 rule low: broker.price as broker.money.eur",
     )?;
-    let answer = engine.evaluate("invoice", "2026", data! {})?;
+    let answer = engine.evaluate("invoice", "2026", "2026", data! {})?;
     assert_eq!(answer["high"].violations()[0].path, "bank.price");
     assert_eq!(answer["low"].format(), Some("8 broker.money.eur"));
     let override_price = lemma_engine::InputValue::Amount(1.into(), "eur".into());
     let err = engine
-        .evaluate("invoice", "2026", data! {"broker.price": override_price})
+        .evaluate(
+            "invoice",
+            "2026",
+            "2026",
+            data! {"broker.price": override_price},
+        )
         .err()
         .expect("a bound price cannot be supplied");
     assert!(
@@ -320,9 +331,9 @@ rule selected: lines -> find wanted
 rule price: selected.amount as gbp
 rule total: lines -> sum amount",
     )?;
-    let plan = engine.plan("order", "2026")?;
+    let plan = engine.plan("order")?;
     for (code, price) in [("A", "6 gbp"), ("B", "4 gbp")] {
-        let answer = plan.evaluate(data! {"wanted": code})?;
+        let answer = plan.evaluate("2026", "2026", data! {"wanted": code})?;
         assert_eq!(answer["price"].format(), Some(price));
         assert_eq!(answer["total"].format(), Some("24 eur"));
         assert!(answer["total"].amount_in("gbp").is_none());

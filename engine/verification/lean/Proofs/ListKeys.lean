@@ -907,6 +907,12 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {π : Place} {rs 
   obtain ⟨Φ, e⟩ := π
   change CleanF c.prog Φ at hF
   cases h with
+  | isVeto read =>
+    refine ⟨?_, by simpa using hF⟩
+    unfold Outcome.inspectVeto
+    split
+    · exact CleanV.bool _
+    · exact hM _ _ read hF
   | boolean => exact ⟨CleanV.bool _, by simp⟩
   | number => exact ⟨CleanV.num _, by simp⟩
   | text => exact ⟨CleanV.text _, by simp⟩

@@ -130,7 +130,7 @@ theorem astep_element (hel : π.IsElement) (hie : eval.query.astep.is_element ct
 /-- The nodes whose rule in `abstract_step` is the search alone, and its mode. -/
 def searchNode : ir.program.Node → Option eval.query.astep.Mode
   | .Boolean _ | .Number _ | .Text _ | .SelfInstance | .Name _ | .Binder _
-  | .Apply _ _ _ | .Unit _ | .List _ _ | .Append _ _ | .Top _ _ => some .Pass
+  | .Apply _ _ _ | .Unit _ | .List _ _ | .Append _ _ | .Top _ _ | .IsVeto _ => some .Pass
   | .Choose _ _ _ => some .Cond
   | _ => none
 
@@ -338,7 +338,7 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
         dsimp only at hx; subst hx; simp [Expr.bodyOp?] at hb) h
   dsimp only at hx
   cases hx with
-  | boolean h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
+  | isVeto h _ | boolean h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
   | number h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
   | text h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
   | «self» h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore

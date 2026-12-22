@@ -199,7 +199,7 @@ theorem primitives.Operand.view_toValue {o : primitives.Operand} (h : Operand.Ok
     simp [primitives.Sc.toIr, Ir.make, Ir.view, this, dimOf]
 
 /-- How a rounding rounds a quotient (`Ir.nearest`, `Int.floor`, `Int.ceil`). -/
-def primitives.Rounding.toFn : primitives.Rounding → ℚ → ℤ
+def math.rationals.Rounding.toFn : math.rationals.Rounding → ℚ → ℤ
   | .Nearest => Ir.nearest
   | .Down => Int.floor
   | .Up => Int.ceil

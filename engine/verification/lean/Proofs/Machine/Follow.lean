@@ -19,6 +19,32 @@ namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.Encode
 
+abbrev directFrames : eval.cells.FrameBuffer plan.occurrences.Direct :=
+  plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer
+
+/-- A position reads the list before it can read a pending element. -/
+def _root_.Lemma.eval.paths.SegmentReads.val : eval.paths.SegmentReads → List eval.outcome.Place
+  | .Empty => []
+  | .One p => [p]
+  | .Two p q => [p,q]
+
+variable {S : Type} {frames : eval.cells.FrameBuffer S}
+    {live : S → Prop} {stopped : S → eval.storage.Stop → Prop} {state : S}
+
+/-- A refused frame insertion leaves the heap as it was. A cache hit
+can return the frame without requesting any storage. -/
+def FrameAt (frames : eval.cells.FrameBuffer S) (live : S → Prop)
+    (stopped : S → eval.storage.Stop → Prop) (state : S) (heap : eval.heap.Heap) : Prop :=
+  ∀ inst owner f out, eval.cells.make_frame heap inst owner = ok (f,out) →
+    ∃ t, (frames.frame state heap inst owner = ok (.Ok f,t,out) ∧ live t) ∨
+      ∃ reason, frames.frame state heap inst owner = ok (.Err reason,t,heap) ∧ stopped t reason
+
+def FrameReturn {T : Type} (live : S → Prop) (stopped : S → eval.storage.Stop → Prop)
+    (heap : eval.heap.Heap) (call : Result (core.result.Result T eval.storage.Stop × eval.heap.Heap × S))
+    (result : T) (out : eval.heap.Heap) : Prop :=
+  ∃ t, (call = ok (.Ok result,out,t) ∧ live t) ∨
+    ∃ reason, call = ok (.Err reason,heap,t) ∧ stopped t reason
+
 /-- `application_at`: the instance that an application makes in an instance, when the memo has its
 place, and the place when it has not. What the memo has at the place is an instance (`href`). -/
 theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -28,7 +54,9 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) {ol : Option Nat} {x : Expr}
     (hev : c.evidence.application I.definition n.val = some (ol, x))
     (href : ∀ o, Memo.ofEntries es ⟨I.frameOf ol, x⟩ = some o → ∃ J, o = .val (.inst J)) :
-    ∃ r heap', eval.given.application_at ctx heap memo inst n = ok (r, heap') ∧
+    FrameAt frames live stopped state heap →
+    ∃ r heap', eval.given.application_at directFrames ctx heap memo inst n () = ok (.Ok r, heap', ()) ∧
+      FrameReturn live stopped heap (eval.given.application_at frames ctx heap memo inst n state) r heap' ∧
       HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧ (CellsSmall heap → CellsSmall heap') ∧
       match r with
@@ -37,6 +65,7 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           Memo.ofEntries es ⟨I.frameOf ol, x⟩ = some (.val (.inst J))
       | .Err p => PlaceRep ctx.program.exprs.nodes.val heap' p ⟨I.frameOf ol, x⟩ ∧
           Memo.ofEntries es ⟨I.frameOf ol, x⟩ = none := by
+  intro replay
   have hE' := hE
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
@@ -61,10 +90,19 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     have hMemo2 := gv_memoRep_ext hext2 hMemo
     obtain ⟨o1, ho1e, ho1'⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
     unfold eval.given.application_at
-    simp only [hd1, bind_ok, ho1, hmk, uncurry_apply_pair, ho1e]
+    simp only [hd1, bind_ok, ho1,
+      plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,hmk,uncurry_apply_pair,
+      core.result.Result.Insts.CoreOpsTry.branch,ho1e]
     cases o1 with
     | none =>
-      exact ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, hpl, ho1'⟩
+      refine ⟨_, _, rfl, ?_, hext2, hlen2, hwf2, hsm2, hpl, ho1'⟩
+      obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+      · refine ⟨step,.inl ⟨?_,alive⟩⟩
+        simp only [grant,uncurry,bind_ok,ho1e]
+      · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+        simp [deny,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
     | some o2 =>
       obtain ⟨o', hor, hmo⟩ := ho1'
       obtain ⟨J, rfl⟩ := href _ hmo
@@ -73,7 +111,14 @@ theorem application_at_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         obtain ⟨j, hje, jj, hjj, hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value hv)
         subst hjj
         simp only [hje, bind_ok]
-        exact ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, J, hj, hpl, hmo⟩
+        refine ⟨_, _, rfl, ?_, hext2, hlen2, hwf2, hsm2, J, hj, hpl, hmo⟩
+        obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+        · refine ⟨step,.inl ⟨?_,alive⟩⟩
+          simp only [grant,uncurry,bind_ok,ho1e,hje]
+        · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+          simp [deny,uncurry,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
 
 /-- `row_of`: the row at a position of the list of a member of an instance, when the memo has the
 list and what the row reads, and the place that it has not otherwise. A memo that has more
@@ -88,7 +133,9 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {ts : List Thunk} {t : Thunk} {rt : List Place} {R : Instance} {j : Nat}
     (hk : k.val = j + 1) (hm' : M' ⟨I.frame ln, m.expr⟩ = some (.val (.list ts)))
     (ht : ts[j]? = some t) (hF : Forces M' t rt (.val (.inst R))) :
-    ∃ r heap', eval.given.row_of ctx heap memo inst l k = ok (r, heap') ∧
+    FrameAt frames live stopped state heap →
+    ∃ r heap', eval.given.row_of directFrames ctx heap memo inst l k () = ok (.Ok r, heap', ()) ∧
+      FrameReturn live stopped heap (eval.given.row_of frames ctx heap memo inst l k state) r heap' ∧
       HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧ (CellsSmall heap → CellsSmall heap') ∧
       match r with
@@ -104,6 +151,7 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               ∃ e Φ, t = .pending e Φ ∧ πp = ⟨Φ, e⟩)) := by
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, hRepr, hδ, hSet, hMemo, hAns⟩ := hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
+  intro replay
   have hlv : l.val = ln := hl.1
   have hms : massert (¬ k = 0#usize) = ok () := (massert_ok _).mpr (by
     intro h; rw [h] at hk; simp at hk)
@@ -115,19 +163,25 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hol : OptNatRep (some l) (some ln) := hl
   obtain ⟨frame, heap2, hmk, hext2, hlen2, hwf2, hfr, hsm2⟩ :=
     gv_make_frame_small hI hWH hroom hinst hol
-  have hmp : eval.cells.member_place heap inst l mm.expr =
-      ok ({ frame := frame, expr := mm.expr }, heap2) := by
-    simp [eval.cells.member_place, hmk]
   have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
       ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame ln, m.expr⟩ :=
     ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
   have hMemo2 := gv_memoRep_ext hext2 hMemo
   obtain ⟨o1, ho1e, ho1⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
   unfold eval.given.row_of
-  simp only [hms, bind_ok, hd1, hmemE, hmp, uncurry_apply_pair, ho1e]
+  simp only [hms, bind_ok, hd1, hmemE,
+    plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,hmk,uncurry_apply_pair,
+    core.result.Result.Insts.CoreOpsTry.branch,ho1e]
   cases o1 with
   | none =>
-    exact ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, _, hpl, ho1, .inl rfl⟩
+    refine ⟨_, _, rfl, ?_, hext2, hlen2, hwf2, hsm2, _, hpl, ho1, .inl rfl⟩
+    obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+    · refine ⟨step,.inl ⟨?_,alive⟩⟩
+      simp only [grant,uncurry,bind_ok,ho1e]
+    · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+      simp [deny,uncurry,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
   | some o2 =>
     obtain ⟨o', hor, hmo⟩ := ho1
     have hoo : o' = .val (.list ts) := by
@@ -169,34 +223,52 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           simp [List.getElem?_map, List.getElem?_eq_getElem hk0]
         rw [hids] at hxk
         simp only at hxk
-        obtain ⟨f, hfe, hf⟩ := Lemma.Link.s1_spec_exists (gv_force hwf2 hWP.1 hMemo2 hAns.1 hxk)
-        simp only [hms2, bind_ok, hs3e, hi6e, hidx7, hfe]
-        cases f with
-        | Need p =>
-          obtain ⟨e', Φ', πq, hteq, hpq, hπ, hnone⟩ := hf
-          exact ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, πq, hpq, hnone,
-            .inr ⟨hmo, e', Φ', hteq, hπ⟩⟩
-        | Got rt' o3 =>
-          obtain ⟨rs', o'', ⟨hrt, hoc⟩, hF'⟩ := hf
-          obtain ⟨rfl, rfl⟩ := Forces.fun (Lemma.Ir.Forces.lift hle hF') hF
-          cases hoc with
-          | val hv3 =>
-            obtain ⟨jo, hje, jj, hjj, hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value hv3)
-            subst hjj
-            have hrl : rt'.val.length ≤ 1 := by
-              have := hrt.length_eq; have := hF.length_le; omega
-            obtain ⟨reads1, hreads1e, hreads1⟩ := gv_push_ok
-              (alloc.vec.Vec.new eval.outcome.Place)
-              ({ frame := frame, expr := mm.expr } : eval.outcome.Place) (by simp; scalar_tac)
-            obtain ⟨reads2, hreads2e, hreads2⟩ := Lemma.Link.s1_spec_exists
-              (extend_places_spec reads1 (alloc.vec.Vec.deref rt') (by
-                rw [hreads1]; simp; scalar_tac))
-            simp only [hje, bind_ok, hreads1e, hreads2e]
-            refine ⟨_, _, rfl, hext2, hlen2, hwf2, hsm2, hj, ?_, hmo, hF'⟩
-            rw [hreads2, hreads1]
-            simpa using List.Forall₂.cons hpl hrt
+        simp only [hms2,bind_ok,hs3e,hi6e,hidx7,eval.reads.thunk_read]
+        cases hxk with
+        | ready cell value =>
+          cases hF
+          obtain ⟨jo,hje,jj,rfl,hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value value)
+          simp only [Lemma.Link.HeapSpec.vec_index_ok cell,bind_ok,hje]
+          refine ⟨_,_,rfl,?_,hext2,hlen2,hwf2,hsm2,hj,.cons hpl .nil,hmo,.ready⟩
+          obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+          · refine ⟨step,.inl ⟨?_,alive⟩⟩
+            simp only [grant,uncurry,bind_ok,ho1e,Lemma.Link.HeapSpec.vec_index_ok hcell,hms2,hs3e,hidx7,Lemma.Link.HeapSpec.vec_index_ok cell,hje]
+          · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+            simp [deny,uncurry,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from]
+        | @pending _ expr fr x Φ cell code frameRep =>
+          let p : eval.outcome.Place := {frame := fr,expr := expr}
+          have item : PlaceRep ctx.program.exprs.nodes.val heap2 p ⟨Φ,x⟩ := ⟨frameRep,code⟩
+          obtain ⟨read,call,post⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 item)
+          unfold p at call
+          simp only [Lemma.Link.HeapSpec.vec_index_ok cell,bind_ok,call]
+          cases read with
+          | none =>
+            refine ⟨_,_,rfl,?_,hext2,hlen2,hwf2,hsm2,_,item,post,.inr ⟨hmo,x,Φ,rfl,rfl⟩⟩
+            obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+            · refine ⟨step,.inl ⟨?_,alive⟩⟩
+              simp only [grant,uncurry,bind_ok,ho1e,Lemma.Link.HeapSpec.vec_index_ok hcell,hms2,hs3e,hidx7,Lemma.Link.HeapSpec.vec_index_ok cell,call]
+            · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+              simp [deny,uncurry,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                core.convert.FromSame.from]
+          | some o =>
+            obtain ⟨answer,rep,present⟩ := post
+            obtain ⟨rfl,rfl⟩ := Forces.fun (Forces.pending (hle _ _ present)) hF
+            cases rep with
+            | val value =>
+              obtain ⟨jo,hje,jj,rfl,hj⟩ := Lemma.Link.s1_spec_exists (gv_instance_of_value value)
+              simp only [hje,bind_ok]
+              refine ⟨_,_,rfl,?_,hext2,hlen2,hwf2,hsm2,hj,.cons hpl (.cons item .nil),hmo,.pending present⟩
+              obtain ⟨step,⟨grant,alive⟩ | ⟨reason,deny,stop⟩⟩ := replay _ _ _ _ hmk
+              · refine ⟨step,.inl ⟨?_,alive⟩⟩
+                simp only [grant,uncurry,bind_ok,ho1e,Lemma.Link.HeapSpec.vec_index_ok hcell,hms2,hs3e,hidx7,Lemma.Link.HeapSpec.vec_index_ok cell,call,hje]
+              · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+                simp [deny,uncurry,
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                  core.convert.FromSame.from]
 
-/-- A path of an instance that ends in a position is a row of a list of a member. -/
 theorem _root_.Lemma.Ir.InstanceAt.inv_pos {c : Ctx} {M : Memo} {P : Key} {j : Nat} {r : Instance}
     {rs : List Place} (h : InstanceAt c M (P ++ [.position j]) r rs) :
     ∃ p l, P = p ++ [.label l] := by
@@ -227,8 +299,11 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hbefore : PathRep heap before.val P) (hs : SegRep s g) {M' : Memo}
     (hle : (Memo.ofEntries es).Le M') {K : Key} {Iref : Instance} {Rref : List Place}
     (href : InstanceAt c M' K Iref Rref) (hpre : P ++ [g] <+: K) :
-    ∃ r heap', eval.paths.NamedPaths.follow self ctx heap memo k (path, before, s) =
-        ok (r, heap') ∧
+    live state → FrameAt frames live stopped state heap →
+    ∃ r heap', eval.paths.NamedPaths.follow directFrames self ctx heap memo k (path, before, s) () =
+        ok (.Ok r, heap', ()) ∧
+      FrameReturn live stopped heap (eval.paths.NamedPaths.follow frames self ctx heap memo k
+        (path,before,s) state) r heap' ∧
       HeapExtends heap heap' ∧ heap'.cells.val.length ≤ heap.cells.val.length + 1 ∧
       WfHeap ctx.program.exprs.nodes.val heap' ∧ (CellsSmall heap → CellsSmall heap') ∧
       match r with
@@ -239,6 +314,7 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       | .Err p => ∃ πp, PlaceRep ctx.program.exprs.nodes.val heap' p πp ∧
           Memo.ofEntries es πp = none ∧
           ∀ M2, (Memo.ofEntries es).Le M2 → ∀ i2 r2, InstanceAt c M2 K i2 r2 → πp ∈ r2 := by
+  intro active replay
   have hWH : WfHeap ctx.program.exprs.nodes.val heap := hE.2.1.2.2.1
   obtain ⟨i', rs', hab, -⟩ := href.above _ hpre
   unfold eval.paths.NamedPaths.follow
@@ -252,7 +328,7 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       rw [instKey_label] at hab
       have hPi : instKey P = P := instKey_of_instanceAt hab
       rw [hPi] at hat
-      exact ⟨_, _, rfl, heapExtends_refl _, by omega, hWH, id, rfl, I, [],
+      exact ⟨_, _, rfl, ⟨state,.inl ⟨rfl,active⟩⟩, heapExtends_refl _, by omega, hWH, id, rfl, I, [],
         by simpa using hat, hinst, .nil⟩
   | application n =>
     cases s with
@@ -266,19 +342,24 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       have hPi : instKey P = P := instKey_of_instanceAt hi0
       rw [hPi] at hat
       obtain ⟨rfl, rfl⟩ := InstanceAt.fun (hat.mono hle) hi0
-      obtain ⟨r, heap', hrun, hext, hlen, hwf, hsm, hres⟩ := application_at_ok hE hinst hroom hev
+      obtain ⟨r, heap', hrun, delivered, hext, hlen, hwf, hsm, hres⟩ := application_at_ok hE hinst hroom hev
         (fun o ho => ⟨i', by
           have := hle _ _ ho
           rw [hm0] at this
-          exact (Option.some.inj this).symm⟩)
-      simp only [hrun, bind_ok, uncurry_apply_pair]
+          exact (Option.some.inj this).symm⟩) replay
+      simp only [hrun, bind_ok, uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch]
       cases r with
       | Err p =>
         obtain ⟨hpl, hnone⟩ := hres
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
-        refine ⟨.Err p, heap', by simp, hext, hlen, hwf, hsm, _, hpl, hnone, ?_⟩
+        refine ⟨.Err p, heap', rfl, ?_, hext, hlen, hwf, hsm, _, hpl, hnone, ?_⟩
+        ·
+            obtain ⟨step,grant | ⟨reason,deny,stop⟩⟩ := delivered
+            · refine ⟨step,.inl ⟨?_,grant.2⟩⟩
+              simp only [grant.1,uncurry,bind_ok]
+            · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+              simp [deny,uncurry,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                core.convert.FromSame.from]
         intro M2 hM2 i2 r2 h2
         obtain ⟨i3, rs3, h3, hpre3⟩ := h2.above _ hpre
         rw [instKey_application] at h3
@@ -302,14 +383,19 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           (given_pathRep_inj hwf hip (gv_pathRep_ext hext hpath))
         subst hipp
         have hms : massert (¬ (ip != ip) = true) = ok () := (massert_ok _).mpr (by simp)
-        obtain ⟨v, hve, hv⟩ := Lemma.Link.s1_spec_exists (Lemma.Link.s1_one_place p)
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair, hipe, hms,
-          hve]
-        refine ⟨_, _, rfl, hext, hlen, hwf, hsm, rfl, J, [⟨I.frameOf ol, e⟩], ?_, hj, ?_⟩
+        simp only [uncurry,bind_ok,hipe,hms]
+        refine ⟨_, _, rfl, ?_, hext, hlen, hwf, hsm, rfl, J, [⟨I.frameOf ol, e⟩], ?_, hj, ?_⟩
+        ·
+            obtain ⟨step,grant | ⟨reason,deny,stop⟩⟩ := delivered
+            · refine ⟨step,.inl ⟨?_,grant.2⟩⟩
+              simp only [grant.1,uncurry,bind_ok,hipe,hms]
+            · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+              simp [deny,uncurry,
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                core.convert.FromSame.from]
         · rw [instKey_application]
           exact InstanceAt.app hat hev hmo hjp rfl
-        · rw [hv]
-          exact .cons hpl .nil
+        · exact .cons hpl .nil
   | position jn =>
     cases s with
     | Label _ => exact hs.elim
@@ -330,16 +416,21 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           hab2.inv_row
         rw [instKey_label] at hat
         obtain ⟨rfl, rfl⟩ := InstanceAt.fun (hat.mono hle) hi0
-        obtain ⟨r, heap', hrun, hext, hlen, hwf, hsm, hres⟩ :=
-          row_of_ok hE hinst hroom hbs hD hmm hle hjk hm0 ht hF
-        simp only [Lemma.Link.HeapSpec.vec_index_ok hbc, bind_ok, hrun, uncurry_apply_pair]
+        obtain ⟨r, heap', hrun, delivered, hext, hlen, hwf, hsm, hres⟩ :=
+          row_of_ok hE hinst hroom hbs hD hmm hle hjk hm0 ht hF replay
+        simp only [Lemma.Link.HeapSpec.vec_index_ok hbc, bind_ok, hrun, uncurry_apply_pair,core.result.Result.Insts.CoreOpsTry.branch]
         cases r with
         | Err p =>
           obtain ⟨πp, hpl, hnone, hwhich⟩ := hres
-          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from]
-          refine ⟨.Err p, heap', by simp, hext, hlen, hwf, hsm, πp, hpl, hnone, ?_⟩
+          refine ⟨.Err p, heap', rfl, ?_, hext, hlen, hwf, hsm, πp, hpl, hnone, ?_⟩
+          ·
+              obtain ⟨step,grant | ⟨reason,deny,stop⟩⟩ := delivered
+              · refine ⟨step,.inl ⟨?_,grant.2⟩⟩
+                simp only [grant.1,uncurry,bind_ok]
+              · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+                simp [deny,uncurry,
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                  core.convert.FromSame.from]
           intro M2 hM2 i2 r2 h2
           obtain ⟨i3, rs3, h3, hpre3⟩ := h2.above _ hpre
           rw [instKey_position] at h3
@@ -375,10 +466,17 @@ theorem follow_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             (given_pathRep_inj hwf hip (by simpa using gv_pathRep_ext hext hpath))
           subst hipp
           have hms : massert (¬ (ip != ip) = true) = ok () := (massert_ok _).mpr (by simp)
-          simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry_apply_pair, hipe,
-            hms]
-          refine ⟨_, _, rfl, hext, hlen, hwf, hsm, rfl, i', ⟨I.frame l, m.expr⟩ :: rt, ?_, hj,
+          simp only [uncurry,bind_ok,hipe,hms]
+          refine ⟨_, _, rfl, ?_, hext, hlen, hwf, hsm, rfl, i', ⟨I.frame l, m.expr⟩ :: rt, ?_, hj,
             hreads⟩
+          ·
+              obtain ⟨step,grant | ⟨reason,deny,stop⟩⟩ := delivered
+              · refine ⟨step,.inl ⟨?_,grant.2⟩⟩
+                simp only [grant.1,uncurry,bind_ok,hipe,hms]
+              · refine ⟨step,.inr ⟨reason,?_,stop⟩⟩
+                simp [deny,uncurry,
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+                  core.convert.FromSame.from]
           rw [instKey_position]
           have hk : ju.val = k0 + 1 := hjk
           have := InstanceAt.row hat hD hmm hml ht hFm (by rw [hrp, hk]) rfl

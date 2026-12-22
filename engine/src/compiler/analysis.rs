@@ -27,8 +27,8 @@ use crate::runtime::{ExecutionPlan, Sources};
 ///
 /// let mut engine = Engine::new();
 /// engine.load("spec invoice\ndata amount: number\nrule due: amount")?;
-/// let plan = engine.plan("invoice", "2026")?;
-/// let view = plan.analysis();
+/// let plan = engine.plan("invoice")?;
+/// let view = plan.analysis("2026")?;
 /// let program = view.program();
 /// let due = view.root_member("due").unwrap();
 /// let Node::Name(label) = program.exprs.nodes[due.expr] else {
@@ -41,15 +41,21 @@ use crate::runtime::{ExecutionPlan, Sources};
 #[derive(Clone, Copy)]
 pub struct Analysis<'a> {
     execution: &'a ExecutionPlan,
+    public: usize,
     labels: &'a indexmap::IndexMap<String, usize>,
 }
 
 impl<'a> Analysis<'a> {
     pub(super) fn new(
         execution: &'a ExecutionPlan,
+        public: usize,
         labels: &'a indexmap::IndexMap<String, usize>,
     ) -> Self {
-        Self { execution, labels }
+        Self {
+            execution,
+            public,
+            labels,
+        }
     }
 
     /// The program used by the base execution plan.
@@ -71,10 +77,7 @@ impl<'a> Analysis<'a> {
             .labels
             .get(name)
             .or_else(|| self.labels.get(&name.to_ascii_lowercase()))?;
-        self.member(
-            self.execution.definition_at(self.sources().selection)?,
-            label,
-        )
+        self.member(self.public, label)
     }
 
     /// Follow a Core name in its definition. A label can differ from its

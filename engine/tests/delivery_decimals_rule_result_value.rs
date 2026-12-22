@@ -20,7 +20,7 @@ data rate: measure
   -> unit eur_per_km: eur/kilometer
 
 rule delivery_cost: 0.26 eur_per_km * distance
-"#).evaluate("delivery","2026-01-01",lemma_engine::data!{"distance":lemma_engine::InputValue::Amount(12.into(),"kilometer".into())}).unwrap();
+"#).evaluate("delivery","2026-01-01","2026-01-01", lemma_engine::data!{"distance":lemma_engine::InputValue::Amount(12.into(),"kilometer".into())}).unwrap();
     for (unit, n, d) in [("eur", 78, 25), ("usd", 26, 7)] {
         let v = a["delivery_cost"].amount_in(unit).unwrap();
         assert!(!v.is_negative());

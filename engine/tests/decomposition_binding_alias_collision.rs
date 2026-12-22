@@ -35,7 +35,7 @@ rule base_cost_per_kg: total_eur / weight
     )
     .unwrap();
     let answer = engine
-        .evaluate("purchase_cost", "2026", lemma_engine::data! {})
+        .evaluate("purchase_cost", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(answer["base_cost_per_kg"].format(), Some("10 eur_per_kg"));
 }

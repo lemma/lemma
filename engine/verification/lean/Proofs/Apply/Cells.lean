@@ -139,63 +139,45 @@ theorem frame_positions_spec {nodes : List ir.program.Node} {heap : eval.heap.He
   simpa [alloc.vec.Vec.new, Frame.positions] using binds_positions hbs
 
 
-theorem apply_loop0_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes)
-    (heap0 : eval.heap.Heap) (positions : alloc.vec.Vec Usize) (pl : List Nat)
-    (hpl : List.Forall₂ WordRep positions.val pl) (k0 : Key)
-    (hlen : heap0.cells.val.length + pl.length < Usize.max)
-    (heap : eval.heap.Heap) (path : Usize) (j : Usize) (hj : j.val ≤ pl.length)
-    (hg : Grew nodes heap0 heap j.val)
-    (hp : PathRep heap path.val (k0 ++ (pl.take j.val).map Segment.position)) :
-    eval.steps.step_apply_loop0 heap path positions j ⦃ r => Grew nodes heap0 r.1 pl.length ∧
-      PathRep r.1 r.2.val (k0 ++ pl.map Segment.position) ⦄ := by
-  have hlp : positions.val.length = pl.length := hpl.length_eq
-  unfold eval.steps.step_apply_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × Usize × Usize) => pl.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ pl.length ∧ Grew nodes heap0 q.1 q.2.2.val ∧
-      PathRep q.1 q.2.1.val (k0 ++ (pl.take q.2.2.val).map Segment.position))
-  · rintro ⟨h1, p1, k⟩ ⟨hk, hgp, hpp⟩
-    simp only at hk hgp hpp ⊢
-    unfold eval.steps.step_apply_loop0.body
-    by_cases hlt : k < alloc.vec.Vec.len positions
-    · have hlt' : k.val < pl.length := by
-        have := alloc.vec.Vec.len_val positions
-        scalar_tac
-      simp only [hlt, ↓reduceIte]
-      have hkp : k.val < positions.val.length := by omega
-      have hx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice Usize) positions k
-          = ok positions.val[k.val] := by
-        simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize,
-          List.getElem?_eq_getElem hkp]
-      rw [hx]
-      simp only [bind_ok]
-      have hrep : WordRep positions.val[k.val] pl[k.val] := by
-        have := List.forall₂_iff_get.mp hpl
-        exact this.2 k.val hkp hlt'
-      have hl1 : h1.cells.val.length + 2 ≤ Usize.max := by
-        have := hgp.2.2.1
-        omega
-      step with path_push_grew hI hgp.2.1 hl1 hpp (s := .Position positions.val[k.val])
-        (g := .position pl[k.val]) (by simpa [SegRep] using hrep) as ⟨p2, h2, hg2, hp2⟩
-      step as ⟨k', hk'⟩
-      have hg3 : Grew nodes heap0 h2 k'.val := by
-        have := (hgp.trans hg2).mono (k := k.val + 1) (l := k'.val) (by omega)
-        exact this
-      refine ⟨by omega, hg3, ?_, by omega⟩
-      have hmap : (pl.take (k.val + 1)).map Segment.position =
-          (pl.take k.val).map Segment.position ++ [Segment.position pl[k.val]] := by
-        rw [List.take_add_one, List.getElem?_eq_getElem hlt', List.map_append]
-        simp
-      rw [hk', hmap, ← List.append_assoc]
-      exact hp2
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : k.val = pl.length := by
-        have := alloc.vec.Vec.len_val positions
-        scalar_tac
-      rw [this, List.take_length] at hpp
-      rw [this] at hgp
-      exact ⟨hgp, hpp⟩
-  · exact ⟨hj, hg, hp⟩
+abbrev directApplication := plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer
+
+/-- Each frame links to its enclosing frame. Appending a position preserves
+that link, so the remaining path follows the original binders in order. -/
+theorem apply_positions_spec {nodes : List ir.program.Node} (hI : GvInternAt nodes)
+    {h : eval.heap.Heap} {f p : Usize} {Φ : Frame} {k : Key}
+    (valid : WfHeap nodes h) (frame : FrameRep nodes h f.val Φ) (path : PathRep h p.val k)
+    (room : h.cells.val.length + Φ.positions.length < Usize.max) :
+    eval.steps.apply_positions_loop directApplication f h p () ⦃ r =>
+      ∃ dst last, r = (.Ok last,dst,()) ∧ Grew nodes h dst Φ.positions.length ∧
+        PathRep dst last.val (k ++ Φ.positions.map Segment.position) ⦄ := by
+  unfold eval.steps.apply_positions_loop
+  rw [loop.eq_1]
+  cases frame with
+  | root hc _ _ =>
+    simp only [eval.steps.apply_positions_loop.body,given_index_cell h f _ hc,bind_ok,spec_ok]
+    exact ⟨h,p,rfl,by simpa [Frame.positions,Frame.bound] using Grew.refl valid,
+      by simpa [Frame.positions,Frame.bound] using path⟩
+  | @cons _ _ parent _ b I bl ol t n e hc _ _ _ hn _ hp =>
+    simp only [Frame.positions,Frame.bound,List.length_map,List.length_cons] at room
+    have smaller : parent.val < f.val := valid.2.1 _ _ hc parent.val (by simp [cellParts])
+    obtain ⟨⟨q,h'⟩,push,grew,repr⟩ := spec_imp_exists
+      (path_push_grew hI valid (by omega) path (s := .Position b.position)
+        (g := .position n) (by simpa [SegRep] using hn))
+    have next := HeapSpec.heapExtends_frame grew.1 hp
+    have tail := apply_positions_spec hI grew.2.1 next repr (by
+      simp only [Frame.positions,Frame.bound,List.length_map]
+      have := grew.2.2.1; dsimp only at this
+      omega)
+    simp only [eval.steps.apply_positions_loop.body,given_index_cell h f _ hc,bind_ok,
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,push,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch]
+    refine spec_mono tail (fun r hr => ?_)
+    obtain ⟨dst,last,eq,more,positions⟩ := hr
+    refine ⟨dst,last,eq,(grew.trans more).mono ?_,?_⟩
+    · simp [Frame.positions,Frame.bound,Nat.add_comm]
+    · simpa [Frame.positions,Frame.bound] using positions
+termination_by f.val
+decreasing_by assumption
 
 
 theorem instArgs_snoc {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -236,27 +218,33 @@ theorem apply_loop1_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
     (ha : a.val ≤ args.val.length) (hg : Grew nodes heap0 heap a.val)
     (hth : InstArgsRep nodes heap arguments.val
       ((ars.take a.val).map fun x => (x.1, Thunk.pending x.2 Φ))) :
-    eval.steps.step_apply_loop1 heap frame args arguments a ⦃ r =>
-      Grew nodes heap0 r.1 args.val.length ∧
-      InstArgsRep nodes r.1 r.2.val (ars.map fun x => (x.1, Thunk.pending x.2 Φ)) ⦄ := by
+    eval.steps.application_args_loop directApplication heap frame args arguments () a ⦃ r =>
+      ∃ out packedArgs, r = (.Ok packedArgs, out, ()) ∧ Grew nodes heap0 out args.val.length ∧
+      InstArgsRep nodes out packedArgs.val (ars.map fun x => (x.1, Thunk.pending x.2 Φ)) ⦄ := by
   have hfa := List.forall₂_iff_get.mp (argsRep_forall₂ hars)
   have hlen' : args.val.length = ars.length := hfa.1
-  unfold eval.steps.step_apply_loop1
+  unfold eval.steps.application_args_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec eval.heap.Arg × Usize) =>
-      args.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ args.val.length ∧ Grew nodes heap0 q.1 q.2.2.val ∧
+    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec eval.heap.Arg × plan.occurrences.Direct × Usize) =>
+      args.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ args.val.length ∧ Grew nodes heap0 q.1 q.2.2.2.val ∧
       InstArgsRep nodes q.1 q.2.1.val
-        ((ars.take q.2.2.val).map fun x => (x.1, Thunk.pending x.2 Φ)))
-  · rintro ⟨hp, c, k⟩ ⟨hk, hgp, hc⟩
+        ((ars.take q.2.2.2.val).map fun x => (x.1, Thunk.pending x.2 Φ)))
+  · rintro ⟨hp, c, host, k⟩ ⟨hk, hgp, hc⟩
     simp only at hk hgp hc ⊢
-    unfold eval.steps.step_apply_loop1.body
+    unfold eval.steps.application_args_loop.body
     dsimp only
-    by_cases hlt : k < Slice.len args
+    split_ifs with hlt
+    · simp only [spec_ok]
+      have : k.val = args.val.length := by
+        have := Slice.len_val args
+        scalar_tac
+      rw [this, hlen', List.take_length] at hc
+      rw [this] at hgp
+      exact ⟨hp,c,rfl,hgp,hc⟩
     · have hlt' : k.val < args.val.length := by
         have := Slice.len_val args
         scalar_tac
-      simp only [hlt, ↓reduceIte]
       rw [Lemma.Link.typ_slice_index args k _ (List.getElem?_eq_getElem hlt')]
       simp only [bind_ok]
       have hkx : k.val < ars.length := by omega
@@ -265,7 +253,10 @@ theorem apply_loop1_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
       have hΦ' := Lemma.Link.HeapSpec.heapExtends_frame hgp.1 hΦ
       have hpd := Lists.thunk_pending_spec hp args.val[k.val].expr frame ars[k.val].2 Φ hgp.2.1
         hprog hl1 hrel.2 hΦ'
-      step with hpd as ⟨i3, h2, hg2, hpt⟩
+      obtain ⟨⟨i3,h2⟩,pending,hg2,hpt⟩ := spec_imp_exists hpd
+      simp only [
+        plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.pending,pending,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
       have hl3 : c.val.length < Usize.max := by
         have := instArgs_length hc
         simp only [List.length_map, List.length_take] at this
@@ -286,15 +277,78 @@ theorem apply_loop1_spec {nodes : List ir.program.Node} (heap0 : eval.heap.Heap)
         simp
       rw [hk', hmap, hc']
       exact hs
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : k.val = args.val.length := by
-        have := Slice.len_val args
-        scalar_tac
-      rw [this, hlen', List.take_length] at hc
-      rw [this] at hgp
-      exact ⟨hgp, hc⟩
   · exact ⟨ha, hg, hth⟩
 
+
+/-- Actual intermediate heaps of a successful application. The checked
+path can stop between any two of these operations. -/
+theorem application_run {nodes : List ir.program.Node} (hI : GvInternAt nodes)
+    (heap : eval.heap.Heap) (place : eval.outcome.Place) (f n : Usize)
+    (args : Slice ir.program.Argument) (fl nl : Nat) (ars : List (Nat × Expr)) (Φ : Frame)
+    (hwf : WfHeap nodes heap) (hprog : WfExprs nodes)
+    (hlen : heap.cells.val.length + args.val.length + Φ.positions.length + 4 < Usize.max)
+    (hΦ : FrameRep nodes heap place.frame.val Φ)
+    (hf : NatRep f fl) (hn : NatRep n nl) (hars : ArgsRep nodes args.val ars)
+    (hal : args.val.length ≤ partRoom) :
+    ∃ inst p0 p1 h1 p2 h2 arguments h3 made h4 v h5,
+      eval.steps.step_apply heap place f n args =
+        ok (.Done (alloc.vec.Vec.new eval.outcome.Place) (.Val v),h5) ∧
+      eval.cells.frame_instance heap place.frame = ok inst ∧
+      eval.cells.instance_path heap inst = ok p0 ∧
+      eval.cells.path_push heap p0 (.Application n) = ok (p1,h1) ∧
+      Grew nodes heap h1 1 ∧ PathRep h1 p1.val (Φ.instance.path ++ [.application nl]) ∧
+      eval.steps.apply_positions_loop directApplication place.frame h1 p1 () =
+        ok (.Ok p2,h2,()) ∧ Grew nodes h1 h2 Φ.positions.length ∧
+      eval.steps.application_args_loop directApplication h2 place.frame args
+        (alloc.vec.Vec.new eval.heap.Arg) () 0#usize = ok (.Ok arguments,h3,()) ∧
+      Grew nodes h2 h3 args.val.length ∧ arguments.val.length = args.val.length ∧
+      eval.cells.make_instance h3 f p2 arguments = ok (made,h4) ∧ Grew nodes h3 h4 1 ∧
+      eval.cells.value_inst h4 made = ok (v,h5) ∧ Grew nodes h4 h5 1 ∧
+      ValueRep nodes h5 v.val (.inst (.mk fl (Φ.instance.path ++ [.application nl] ++
+        Φ.positions.map Segment.position) (ars.map fun a => (a.1, Thunk.pending a.2 Φ)))) := by
+  obtain ⟨inst,readFrame,hinst⟩ := spec_imp_exists (gv_frame_instance hΦ)
+  obtain ⟨p0,readPath,hp0⟩ := spec_imp_exists (gv_instance_path hinst)
+  obtain ⟨⟨p1,h1⟩,push,hg1,hp1⟩ := spec_imp_exists
+    (path_push_grew hI hwf (by omega) hp0 (s := .Application n) (g := .application nl)
+      (by simpa [SegRep] using hn))
+  dsimp only at hg1 hp1
+  have hΦ1 := Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ
+  have hl1 : h1.cells.val.length ≤ heap.cells.val.length + 1 := hg1.2.2.1
+  obtain ⟨_,positions,h2,p2,rfl,hg2,hp2⟩ := spec_imp_exists
+    (apply_positions_spec hI hg1.2.1 hΦ1 hp1 (by omega))
+  have hΦ2 := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hg1.1 hg2.1) hΦ
+  have hl2 : h2.cells.val.length ≤ h1.cells.val.length + Φ.positions.length := hg2.2.2.1
+  obtain ⟨_,packed,h3,arguments,rfl,hg3,hargs⟩ := spec_imp_exists
+    (apply_loop1_spec h2 place.frame args ars Φ hprog (by omega) hΦ2 hars h2
+      (alloc.vec.Vec.new eval.heap.Arg) 0#usize (by simp) ((Grew.refl hg2.2.1).mono (by simp))
+      (by simpa [alloc.vec.Vec.new] using InstArgsRep.nil))
+  have hl3 : h3.cells.val.length ≤ h2.cells.val.length + args.val.length := hg3.2.2.1
+  have hinst3 := Lemma.Link.HeapSpec.heapExtends_instance
+    (HeapSpec.heapExtends_trans hg1.1 (HeapSpec.heapExtends_trans hg2.1 hg3.1)) hinst
+  have hp3 := Lemma.Link.HeapSpec.pathRep_mono hg3.1 hp2
+  have hal3 : arguments.val.length ≤ partRoom := by
+    rw [instArgs_length hargs, List.length_map, ← (argsRep_forall₂ hars).length_eq]
+    exact hal
+  obtain ⟨⟨made,h4⟩,make,hg4,hmade⟩ := spec_imp_exists
+    (make_instance_grew hI hg3.2.1 (by omega) hf hp3 hargs hal3)
+  dsimp only at hg4 hmade
+  have hl4 : h4.cells.val.length ≤ h3.cells.val.length + 1 := hg4.2.2.1
+  obtain ⟨⟨v,h5⟩,value,hg5,hv⟩ := spec_imp_exists
+    (Lists.value_inst_spec h4 made _ hg4.2.1 (by omega) hmade)
+  refine ⟨_,_,_,_,_,_,_,_,_,_,_,_,?_,readFrame,readPath,push,hg1,hp1,positions,hg2,packed,
+    hg3,?_,make,hg4,value,hg5,hv⟩
+  rotate_left
+  · rw [instArgs_length hargs,List.length_map,← (argsRep_forall₂ hars).length_eq]
+  simp only [directApplication,plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer] at positions packed
+  simp only [eval.steps.step_apply,eval.steps.try_step_apply,eval.steps.apply_positions,
+    eval.steps.application_args,readFrame,readPath,bind_ok,uncurry,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.instance,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.value,
+    plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+    push,positions,packed,make,value,core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- The rule of `apply`: what it makes and what it gives. -/
 theorem step_apply_char {nodes : List ir.program.Node} (hI : GvInternAt nodes)
@@ -311,38 +365,15 @@ theorem step_apply_char {nodes : List ir.program.Node} (hI : GvInternAt nodes)
         (.val (.inst (.mk fl (Φ.instance.path ++ [.application nl] ++
           Φ.positions.map Segment.position)
           (ars.map fun a => (a.1, Thunk.pending a.2 Φ))))) ⦄ := by
-  unfold eval.steps.step_apply
-  step with gv_frame_instance hΦ as ⟨inst, hinst⟩
-  step with gv_instance_path hinst as ⟨p0, hp0⟩
-  step with path_push_grew hI hwf (by omega) hp0 (s := .Application n) (g := .application nl)
-    (by simpa [SegRep] using hn) as ⟨p1, h1, hg1, hp1⟩
-  have hΦ1 := Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ
-  step with frame_positions_spec hg1.2.1 (by have := hg1.2.2.1; omega) hΦ1 as ⟨ps, hps⟩
-  have hpl := hps.length_eq
-  have hl1 : h1.cells.val.length ≤ heap.cells.val.length + 1 := hg1.2.2.1
-  have hloop0 := apply_loop0_spec hI h1 ps Φ.positions hps (Φ.instance.path ++ [.application nl])
-    (by omega) h1 p1 0#usize (by simp) ((Grew.refl hg1.2.1).mono (by simp)) (by simpa using hp1)
-  step with hloop0 as ⟨h2, p2, hg2, hp2⟩
-  have hΦ2 := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hg1.1 hg2.1) hΦ
-  have hl2 : h2.cells.val.length ≤ h1.cells.val.length + Φ.positions.length := hg2.2.2.1
-  have hloop1 := apply_loop1_spec h2 place.frame args ars Φ hprog (by omega) hΦ2 hars h2
-    (alloc.vec.Vec.new eval.heap.Arg) 0#usize (by simp) ((Grew.refl hg2.2.1).mono (by simp))
-    (by simpa [alloc.vec.Vec.new] using InstArgsRep.nil)
-  step with hloop1 as ⟨h3, arguments, hg3, hargs⟩
-  have hl3 : h3.cells.val.length ≤ h2.cells.val.length + args.val.length := hg3.2.2.1
-  have hinst3 := Lemma.Link.HeapSpec.heapExtends_instance
-    (HeapSpec.heapExtends_trans hg1.1 (HeapSpec.heapExtends_trans hg2.1 hg3.1)) hinst
-  have hp3 := Lemma.Link.HeapSpec.pathRep_mono hg3.1 hp2
-  have hal3 : arguments.val.length ≤ partRoom := by
-    rw [instArgs_length hargs, List.length_map, ← (argsRep_forall₂ hars).length_eq]
-    exact hal
-  step with make_instance_grew hI hg3.2.1 (by omega) hf hp3 hargs hal3 as ⟨made, h4, hg4, hmade⟩
-  have hl4 : h4.cells.val.length ≤ h3.cells.val.length + 1 := hg4.2.2.1
-  step with Lists.value_inst_spec h4 made _ hg4.2.1 (by omega) hmade as ⟨v, h5, hg5, hv⟩
+  obtain ⟨inst,p0,p1,h1,p2,h2,arguments,h3,made,h4,v,h5,run,readFrame,readPath,push,hg1,_,
+    positions,hg2,packed,hg3,_,make,hg4,value,hg5,hv⟩ :=
+    application_run hI heap place f n args fl nl ars Φ hwf hprog hlen hΦ hf hn hars hal
   have hl5 : h5.cells.val.length ≤ h4.cells.val.length + 1 := hg5.2.2.1
   have hgall : Grew nodes heap h5 (3 + args.val.length + Φ.positions.length) := by
     have := (((hg1.trans hg2).trans hg3).trans hg4).trans hg5
     exact this.mono (by omega)
+  rw [run]
+  simp only [spec_ok]
   refine ⟨hgall, _, _, rfl, ?_, .val hv⟩
   simp [alloc.vec.Vec.new]
 

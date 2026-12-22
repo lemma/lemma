@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.Explain
+public import Proofs.Machine.ExplainChecked
 
 /-! `total` and `explain` on a heap that is not the one that holds only the request: the heap that an
 evaluation leaves, which the runtime keeps (`engine/src/runtime/mod.rs`). Each returns what its law
@@ -71,20 +72,18 @@ theorem total_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
       exact ⟨.Ok m2, h2, by simp, es, HeapSpec.heapExtends_trans hext hext2, henv,
         totalLaw_of_cover henv.2.2.2.2.2.2.1 hcl hcover⟩
 
-/-- `explain` on the memo of an evaluation of the roots, in the heap that holds it: it returns the
-explanation of a place of the evaluation, in a heap that extends that heap, or it stops for the
-cells of that heap and the work of the evaluation. -/
-theorem explain_eval (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+theorem explain_answer (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
     {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo}
-    {es : List Entry} (env : AnswerEnv ctx heap c memo es) (law : EvalLaw c es)
+    {es : List Entry} (env : AnswerEnv ctx heap c memo es)
+    (hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i)
     {place : eval.outcome.Place} {π : Place}
     (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hentry : HasEntry es π) :
     eval.explain ctx heap memo place ⦃ r =>
-      WalkOut ctx c heap π (heap.cells.val.length + machineWork c es) r ⦄ := by
+      WalkOut ctx c heap π (heap.cells.val.length + machineWork c es) r ∧
+      outputCount r.1 ≤ es.length ∧ CheckedExplanation ctx heap c memo es place π
+        (heap.cells.val.length + machineWork c es) ⦄ := by
   have hset : Setup c c.ann := env.2.2.2.2.1
   have hA : IsAnswer c es := env.2.2.2.2.2.2.1
-  have hall : ∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i :=
-    fun i e he => (law.2.2 i e he).imp PlacedIn.root id
   have valid := ratesOf_valid (hdet c) hA
   have hcost : (es.map (explCost c)).sum ≤ entryRate c es * es.length + supSum c es := by
     refine sum_le_rate (g := fun e => suppliedCost c e.place) fun e he => ?_
@@ -99,7 +98,24 @@ theorem explain_eval (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determi
       has := placesInProgram_answer hset hA hall, env := env,
       work := (machineWork_for c es).mono (Nat.le_add_left _ _),
       room := by omega }
-  unfold eval.explain
-  exact explain_place_spec (rustNamed hS hC) F place hpl hentry
+  obtain ⟨⟨r,replay⟩,call,post,count⟩ := spec_imp_exists
+    (explain_place_spec (rustNamed hS hC) F place hpl hentry)
+  rw [call, spec_ok]
+  exact ⟨post,count,checked_explanation F hpl hentry⟩
+
+/-- `explain` on the memo of an evaluation of the roots, in the heap that holds it: it returns the
+explanation of a place of the evaluation, in a heap that extends that heap, or it stops for the
+cells of that heap and the work of the evaluation. -/
+theorem explain_eval (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinism c)
+    {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {memo : eval.outcome.Memo}
+    {es : List Entry} (env : AnswerEnv ctx heap c memo es) (law : EvalLaw c es)
+    {place : eval.outcome.Place} {π : Place}
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place π) (hentry : HasEntry es π) :
+    eval.explain ctx heap memo place ⦃ r =>
+      WalkOut ctx c heap π (heap.cells.val.length + machineWork c es) r ∧
+      outputCount r.1 ≤ es.length ∧ CheckedExplanation ctx heap c memo es place π
+        (heap.cells.val.length + machineWork c es) ⦄ :=
+  explain_answer hS hC hdet env
+    (fun i e he => (law.2.2 i e he).imp_left PlacedIn.root) hpl hentry
 
 end Lemma.Machine

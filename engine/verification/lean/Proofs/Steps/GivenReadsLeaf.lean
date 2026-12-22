@@ -47,7 +47,7 @@ theorem gvr_cost_ge (rv : ReqVal) : 4 ≤ leafCells rv := by
 
 
 theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
-    (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
+    (hAmount : Helper.readsAmountNamed) (hRU : GvRatioUnitSize) :
     Helper.readsLeaf := by
   intro ctx heap c memo es known s e id Φ I l Tm E rv ns hE hPd hSz hMem hS hEl hnr hrv hstep hnm hkn
     hns hnsum hhelper hcs
@@ -149,7 +149,7 @@ theorem helper_readsLeaf_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       | ratio hfit =>
         dsimp only
         obtain ⟨o, heap', o0, hrun, hext, hlen', hcs', hwf', hrep, hmap⟩ :=
-          gvr_ratio hPrim hRU hE hS (Rational.valid_iff.mpr ⟨hv, by rw [hq]; exact hfit⟩) hq
+          gvr_ratio hRU hE hS (Rational.valid_iff.mpr ⟨hv, by rw [hq]; exact hfit⟩) hq
             (by omega) hcs
         rw [hrun]
         refine rsf_const rfl hext hwf' hcs' (by simp [leafCells]; omega) hrep

@@ -11,14 +11,14 @@ fn show_rule_default_only_has_one_branch_without_condition() {
         rule r: 1
         "#,
     )
-    .plan("g", "2026")
+    .plan("g")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert!(rules[0].unless_clauses.is_empty());
     assert!(matches!(
         rules[0].expression.root_kind(),
@@ -41,15 +41,15 @@ fn show_rule_unless_order_and_rule_leaf_in_depends_on_rules() {
           unless quantity >= 50 then bulk_rate
         "#,
     )
-    .plan("g", "2026")
+    .plan("g")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["vip_rate", "bulk_rate", "discount"]
     );
     assert_eq!(
-        plan.depends_on("discount"),
+        plan.depends_on("2026", "discount"),
         Some(vec!["bulk_rate", "vip_rate"])
     );
     let discount = &rules[2];
@@ -81,18 +81,18 @@ fn show_local_rule_target_via_with_binding_in_depends_on_rules() {
         rule r: i.slot
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["computed", "r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec!["computed"]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec!["computed"]));
     assert_eq!(rules[1].expression.to_string(), "i.slot");
     for name in ["computed", "r"] {
         assert_eq!(
-            plan.primitive(name),
+            plan.primitive("2026", name),
             Some(lemma_engine::parsing::PrimitiveKind::Number)
         );
     }
@@ -108,17 +108,17 @@ fn identity_elim_plus_zero_then_bare_rule_passthrough_plans() {
         rule out: helper
         "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["helper", "out"]
     );
-    assert_eq!(plan.depends_on("out"), Some(vec!["helper"]));
+    assert_eq!(plan.depends_on("2026", "out"), Some(vec!["helper"]));
     for name in ["helper", "out"] {
         assert_eq!(
-            plan.primitive(name),
+            plan.primitive("2026", name),
             Some(lemma_engine::parsing::PrimitiveKind::Number)
         );
     }
@@ -137,14 +137,14 @@ fn show_catalog_omits_imported_rules_keeps_branch_leaf() {
         rule r: i.helper
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "i.helper");
 }
 
@@ -165,14 +165,14 @@ fn show_two_level_import_not_in_parent_catalog() {
         rule r: a.pass
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "a.pass");
 }
 
@@ -190,15 +190,15 @@ fn show_two_aliases_not_catalog_keys() {
         rule right: b.x
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["left", "right"]
     );
-    assert_eq!(plan.depends_on("right"), Some(vec![]));
-    assert_eq!(plan.depends_on("left"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "right"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "left"), Some(vec![]));
 }
 
 #[test]
@@ -220,14 +220,14 @@ fn show_with_binding_to_imported_rule_omits_import_from_catalog() {
         rule r: i.slot
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "i.slot");
 }
 
@@ -245,14 +245,14 @@ fn public_depends_on_rules_are_show_keys_rule_leaves_may_name_imports() {
           unless true then i.helper
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["vip", "r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[1].expression.to_string(), "vip");
     assert_eq!(rules[1].unless_clauses[0].result.to_string(), "i.helper");
 }
@@ -270,26 +270,28 @@ fn imported_rules_are_not_selectable_as_root_rules() {
         rule r: i.helper
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "i.helper");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["r"], 7);
     assert_eq!(
         a.iter()
-            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .filter(|(name, _)| plan.depends_on("2026", name).is_some())
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["r"]
     );
     for imported in ["i.helper", "i.unused"] {
-        assert!(plan.depends_on(imported).is_none());
+        assert!(plan.depends_on("2026", imported).is_none());
     }
 }
 
@@ -305,26 +307,28 @@ fn default_run_returns_only_local_outputs() {
         rule r: i.helper
         "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["r"]
     );
-    assert_eq!(plan.depends_on("r"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "r"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "i.helper");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["r"], 1);
     assert_eq!(
         a.iter()
-            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .filter(|(name, _)| plan.depends_on("2026", name).is_some())
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["r"]
     );
     for imported in ["i.helper", "i.unused"] {
-        assert!(plan.depends_on(imported).is_none());
+        assert!(plan.depends_on("2026", imported).is_none());
     }
 }
 
@@ -341,26 +345,28 @@ fn parent_pass_through_catalog_and_selection_contract() {
         rule x: child.y
         "#,
     )
-    .plan("parent", "2026")
+    .plan("parent")
     .unwrap();
-    let rules = &plan.show().declaration.rules;
+    let rules = &plan.show("2026").unwrap().declaration.rules;
     assert_eq!(
         rules.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(),
         ["x"]
     );
-    assert_eq!(plan.depends_on("x"), Some(vec![]));
+    assert_eq!(plan.depends_on("2026", "x"), Some(vec![]));
     assert_eq!(rules[0].expression.to_string(), "child.y");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["x"], 1);
     assert_eq!(
         a.iter()
-            .filter(|(name, _)| plan.depends_on(name).is_some())
+            .filter(|(name, _)| plan.depends_on("2026", name).is_some())
             .map(|(name, _)| name)
             .collect::<Vec<_>>(),
         ["x"]
     );
     for imported in ["child.y", "child.hidden"] {
-        assert!(plan.depends_on(imported).is_none());
+        assert!(plan.depends_on("2026", imported).is_none());
     }
 }
 
@@ -381,7 +387,7 @@ fn explain_imported_rule_name_is_input_key() {
         ))
         .expect("load");
     let answer = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let graph = answer["r"].explain();
     let json = serde_json::to_value(graph).expect("explanation JSON");

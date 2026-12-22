@@ -40,6 +40,7 @@ rule evaluate_bonus:
         .evaluate(
             "payroll",
             &crate::temporal::date(2026, 1, 1),
+            &crate::temporal::date(2026, 1, 1),
             data([(
                 "staff",
                 InputValue::Rows(vec![
@@ -91,7 +92,12 @@ rule source_bonus:
         ),
     ]);
     let response = engine
-        .evaluate("payroll", &crate::temporal::date(2025, 6, 1), Data::new())
+        .evaluate(
+            "payroll",
+            &crate::temporal::date(2025, 6, 1),
+            &crate::temporal::date(2025, 6, 1),
+            Data::new(),
+        )
         .unwrap();
     assert_eq!(value(&response, "source_bonus"), "20");
 }
@@ -120,10 +126,20 @@ rule first_name:
 "#,
     )]);
     let in_2024 = engine
-        .evaluate("payroll", &crate::temporal::date(2024, 6, 1), Data::new())
+        .evaluate(
+            "payroll",
+            &crate::temporal::date(2024, 6, 1),
+            &crate::temporal::date(2024, 6, 1),
+            Data::new(),
+        )
         .unwrap();
     let in_2025 = engine
-        .evaluate("payroll", &crate::temporal::date(2025, 6, 1), Data::new())
+        .evaluate(
+            "payroll",
+            &crate::temporal::date(2025, 6, 1),
+            &crate::temporal::date(2025, 6, 1),
+            Data::new(),
+        )
         .unwrap();
     assert_eq!(value(&in_2024, "first_name"), "Ada");
     assert_eq!(value(&in_2025, "first_name"), "Grace");

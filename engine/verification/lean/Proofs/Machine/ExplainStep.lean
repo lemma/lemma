@@ -36,6 +36,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
     (hroom : PlaceRoomOk c es e.place heap)
     (hinv : model.Inv ctx c heap (Memo.ofEntries es) named) {p : eval.outcome.Place}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p e.place) :
+    StepSide c (Memo.ofEntries es) e.place ∧
     ∃ r named' heap1, eval.paths.NamedPaths.step named ctx heap memo p 0#usize true =
         .ok (r, named', heap1) ∧
       HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
@@ -62,7 +63,7 @@ theorem explain_step (model : NamedModel) {ctx : eval.context.Ctx} {heap : eval.
     model.step ctx heap c memo es named p e.place 0#usize true (Memo.ofEntries es) e.reads
       e.outcome henv hroom.1 hinv hp hfits hhas hans (model.cursor_start ctx c p heap memo named)
       (fun _ _ h => h) hstep (hDB e he)
-  refine ⟨r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
+  refine ⟨hans, r, named', heap1, hrun, hext, hwf, hcs, hx, hinv', ?_⟩
   unfold NamedStepPost at hpost
   match r, hpost with
   | .Err s, hpost => exact ⟨hpost.1, hpost.2.2.imp_right fun h => ⟨h, hpost.2.1⟩⟩

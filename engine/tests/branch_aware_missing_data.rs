@@ -5,7 +5,7 @@ fn evaluate(code: &str, spec: &str, inputs: lemma_engine::Data) -> Answer {
     let mut engine = Engine::new();
     engine.load(code).unwrap();
     engine
-        .evaluate(spec, "2026-06-01T12:00:00Z", inputs)
+        .evaluate(spec, "2026-06-01T12:00:00Z", "2026-06-01T12:00:00Z", inputs)
         .unwrap()
 }
 fn assert_missing(answer: &Answer, rule: &str, path: &str) {
@@ -33,9 +33,10 @@ fn missing_data_empty_when_all_datas_provided() {
     let mut engine = Engine::new();
     engine.load(COFFEE).unwrap();
     for rule in &engine
-        .plan("coffee_order", "2026")
+        .plan("coffee_order")
         .unwrap()
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .rules
     {
@@ -135,7 +136,12 @@ fn shipping() -> lemma_engine::Answer {
     let mut engine = lemma_engine::Engine::new();
     engine.load(SHIPPING).expect("shipping spec");
     engine
-        .evaluate("shipping", "2026", lemma_engine::data! {"weight": 10})
+        .evaluate(
+            "shipping",
+            "2026",
+            "2026",
+            lemma_engine::data! {"weight": 10},
+        )
         .expect("evaluate")
 }
 

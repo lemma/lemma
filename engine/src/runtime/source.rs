@@ -243,10 +243,9 @@ impl KeyResolution<'_> {
                             .member(&plan.sources.definitions[d], name)
                             .and_then(|l| plan.rows.alternatives.get(&(d, l)).map(|apps| (l, apps)))
                         {
-                            if let Some(starts) = plan.rows.inherited.get(&(d, label)) {
-                                Seg::Application(
-                                    apps[starts.partition_point(|&start| start <= self.instant)],
-                                )
+                            if let Some(app) = plan.inherited_application((d, label), self.instant)
+                            {
+                                Seg::Application(app)
                             } else {
                                 if apps.is_empty() {
                                     return Err(PathError::Invalid);
@@ -729,12 +728,27 @@ impl ExecutionPlan {
         let d = self.prepared.program.root;
         let label = self.rows.family?;
         Some(
-            self.rows.alternatives[&(d, label)]
-                [self.rows.inherited[&(d, label)].partition_point(|&start| start <= instant)],
+            self.inherited_application((d, label), instant)
+                .expect("BUG: family root inherits the effective instant"),
         )
     }
 
-    pub(super) fn public_member(&self, d: usize, name: &str) -> Option<usize> {
+    fn inherited_application(&self, key: (usize, usize), instant: u64) -> Option<usize> {
+        let starts = self.rows.inherited.get(&key)?;
+        Some(self.rows.alternatives[&key][starts.partition_point(|&start| start <= instant)])
+    }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn inherited_definition(&self, key: (usize, usize), instant: u64) -> Option<usize> {
+        let app = self.inherited_application(key, instant)?;
+        Some(
+            Ctx::new(&self.prepared, &Request::new())
+                .applied_definition(key.0, app)
+                .expect("BUG: admitted import has a target"),
+        )
+    }
+
+    pub(crate) fn public_member(&self, d: usize, name: &str) -> Option<usize> {
         let l = self.names[d].member(&self.sources.definitions[d], name)?;
         (!self.rows.private_inputs.contains_key(&(d, l))).then_some(l)
     }

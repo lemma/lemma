@@ -12,10 +12,18 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
+theorem AmOk.initial {A : AmIn} (okA : AmOk A) :
+    AmState A A.heap0 (alloc.vec.Vec.new eval.outcome.Place)
+      (alloc.vec.Vec.new eval.outcome.Outcome) (0#usize).val [] [] := by
+  refine ⟨by simp, HeapSpec.heapExtends_refl _, okA.hE.2.1.2.2.1, okA.hcs, ?_, .nil, .nil, ?_, ?_⟩
+  · simp [AmIn.growth]
+  · simpa [AmIn.ks] using PathsReadW.nil
+  · simp
+
 theorem helper_readsAmountNamed_proof (hPathRead : Helper.pathRead)
     (hPathReadGrow : GvPathReadGrow)
     (hSizePlaces : GvSizePlaces) (hSizeSmall : GvSizeSmall) (hSupplied : GvSuppliedOut)
-    (hFD : GvFactorsDim) (hRaise : GvRaise) :
+    (hFD : Helper.factorsDimNarrow) (hRaise : GvRaise) :
     Helper.readsAmountNamed := by
   intro ctx heap c memo es known s n fs Φ I l Tm M' nq fl ns hE hPd hsz _ hS hn hq hF hShape hNamed
     hNamedV hK hns hsum room hlen hcs
@@ -24,13 +32,7 @@ theorem helper_readsAmountNamed_proof (hPathRead : Helper.pathRead)
   have hRaw' : List.Forall₂ (AmKnown A) A.ks A.ns ∧ A.ns.sum ≤ pathsRoom := ⟨hns, hsum⟩
   have hOk : AmOk A := ⟨hE, hPd, hsz, hS, hn, hq, hF, hShape, hNamed, hNamedV, hK, hRaw', room, hlen,
     hcs⟩
-  have hst : AmState A heap (alloc.vec.Vec.new eval.outcome.Place)
-      (alloc.vec.Vec.new eval.outcome.Outcome) (0#usize).val [] [] := by
-    refine ⟨by simp, HeapSpec.heapExtends_refl _, hE.2.1.2.2.1, hcs, ?_, .nil, .nil, ?_, ?_⟩
-    · simp [AmIn.growth]
-      exact Nat.le_refl _
-    · simpa [AmIn.ks] using PathsReadW.nil
-    · simp
+  have hst := AmOk.initial hOk
   obtain ⟨hS1, hC1⟩ := am_loop H A hOk A.fl.length (0#usize) (by simp) hst
   refine ⟨?_, ?_⟩
   · intro st heap' hrun

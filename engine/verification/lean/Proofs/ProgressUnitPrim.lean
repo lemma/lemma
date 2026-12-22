@@ -144,6 +144,11 @@ theorem stepG_prim {Rd : Place → Prop} {Φ : Frame} {e : Expr} {Γ : Scope}
       obtain ⟨va, vb, -, -, rfl⟩ := mapM_value_two hvs
       exact ⟨_, rfl⟩
     exact ⟨_, o, Step.range hG hso, hR⟩
+  | isVeto x =>
+    obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
+      (fun f n args h => by simp at h)
+    obtain ⟨rd, found, _⟩ := hout x (by simp [Expr.parts])
+    exact ⟨_, _, Step.isVeto found, by simpa using rd⟩
   | lower e' =>
     obtain ⟨out, hout⟩ := hparts (by simp [Expr.bodyOp?]) (by simp [Expr.IsGiven])
       (fun f n args h => by simp at h)

@@ -268,6 +268,12 @@ theorem ReadsSup.tidy {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
 
 end
 
+theorem Outcome.inspectVeto_tidy {o : Outcome} (h : o.Tidy) : o.inspectVeto.Tidy := by
+  unfold inspectVeto
+  split
+  · simp [Tidy, sources]
+  · exact h
+
 theorem Step.tidy {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hP : M.Tidy) (h : Step c M π rs o) : o.Tidy := by
   cases h with
@@ -277,6 +283,7 @@ theorem Step.tidy {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | self => exact Outcome.Tidy.of_val _
   | apply => exact Outcome.Tidy.of_val _
   | list => exact Outcome.Tidy.of_val _
+  | isVeto read => exact Outcome.inspectVeto_tidy (hP _ _ read)
   | name hD hm hh => exact hP _ _ hh
   | binder ht hf => exact hf.tidy hP
   | project he hD hm hh => exact hP _ _ hh

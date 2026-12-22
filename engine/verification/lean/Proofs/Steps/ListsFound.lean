@@ -103,8 +103,8 @@ theorem frame_extend_found {nodes : List ir.program.Node} (heap : eval.heap.Heap
     have e := (hwf.inv.uniqBelow (heapExtends_refl heap)).frame_draft
       (fun _ => hprog.2.1) hp0 hp hd0 hdr
     exact ⟨f0, c0, hc0, by rw [hv0, e]⟩
-  unfold eval.cells.frame_extend
-  rw [hfi, bind_ok, hfo, bind_ok]
+  unfold eval.cells.frame_extend eval.cells.frame_parts
+  simp only [hfi,hfo,bind_ok,uncurry]
   apply spec_mono (intern_found heap d hwf hmem)
   rintro r ⟨hr2, c, hc, hv⟩
   exact ⟨hr2, (frameRep_iff_view hc hv).mpr hdr⟩
@@ -159,7 +159,7 @@ theorem element_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
   | @list _ s ts' h hs ht =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element
+    rw [element_eq]
     rw [given_index_cell heap value _ h, bind_ok]
     have hl := ht.length_eq
     simp only [spanIds, List.length_map, spanOf_length hs] at hl
@@ -178,7 +178,7 @@ theorem element_found {nodes : List ir.program.Node} (heap : eval.heap.Heap) (va
   | @keyed _ s v rl h hs hv hr =>
     simp only [Value.asList?, Option.some.injEq] at hts
     subst hts
-    unfold eval.cells.element
+    rw [element_eq]
     rw [given_index_cell heap value _ h, bind_ok]
     have hl := rowsRep_length _ rl hr
     have hk' : k.val < rl.length := by simpa using hk

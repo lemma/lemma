@@ -53,6 +53,18 @@ structure InferenceLayout.Fits (s : InferenceLayout) : Prop where
   pairSize : s.rankPair.val ≤ 16
   termSize : s.term.val ≤ 48
 
+/-- A dimension term holds a measure ID, a sign and a vector of limbs.
+On a narrow target the ID and the vector fields each occupy one word. -/
+structure InferenceLayout.Native (s : InferenceLayout) : Prop extends s.Fits where
+  narrowTerm : System.Platform.numBits = 32 → s.term.val ≤ 24
+
+/-- All schedules preserve the 64-bit bound. Local dimension reads also
+fit the executing target, including a 32-bit evaluator. -/
+structure InferenceLayout.ReadSize (s : InferenceLayout) (nested : Bool)
+    (events : List Event) : Prop where
+  wide : s.Fits → Addressable 64 events
+  native : nested = false → s.Native → Addressable System.Platform.numBits events
+
 /-- Checking a child copies its operands before transferring the complete
 entry into the queue. An empty operand list needs no reservation. -/
 def InferenceLayout.rankOperands (s : InferenceLayout) (count : Nat) : List Event :=

@@ -81,8 +81,8 @@ pub fn try_generate_openapi_effective(
         .active_specs(effective)?
         .filter(|s| s.repository.is_none() && s.dependency.is_none())
     {
-        let plan = engine.plan(&spec.declaration.name[..], &instant)?;
-        let declaration = &plan.show().declaration;
+        let target = crate::evaluation::Target::new(engine, &spec.declaration.name[..], &instant)?;
+        let declaration = &target.spec().declaration;
         let start = declaration.effective_from();
         interfaces.push(document::Interface {
             name: declaration.name.clone(),
@@ -92,9 +92,9 @@ pub fn try_generate_openapi_effective(
                 .iter()
                 .map(|rule| rule.name.clone())
                 .collect(),
-            schema: show_document(&plan),
+            schema: show_document(&target),
             start: start.cloned(),
-            end: plan.effective_to().cloned(),
+            end: target.plan.effective_to(target.effective_at).cloned(),
         });
     }
     Ok(document::render(
@@ -106,16 +106,19 @@ pub fn try_generate_openapi_effective(
 }
 
 /// Add HTTP input spellings and the selected version window to the plan schema.
-pub fn show_document(plan: &lemma_engine::Plan) -> Value {
+pub fn show_document(target: &crate::evaluation::Target) -> Value {
     use lemma_engine::parsing::{DataValue, InstanceListRow, WithRhs};
     use serde_json::json;
-    let mut schema = plan.input_schema();
-    schema["x-lemma-effective-to"] = json!(plan.effective_to());
+    let mut schema = target
+        .plan
+        .input_schema(target.effective_at)
+        .expect("BUG: validated target has a schema");
+    schema["x-lemma-effective-to"] = json!(target.plan.effective_to(target.effective_at));
     for (name, property) in schema["properties"]
         .as_object_mut()
         .expect("BUG: input properties")
     {
-        if let Some(help) = plan.help(name) {
+        if let Some(help) = target.plan.help(target.effective_at, name) {
             property["description"] = json!(help);
         }
         match property["x-lemma-type"]["kind"].as_str() {
@@ -135,7 +138,7 @@ pub fn show_document(plan: &lemma_engine::Plan) -> Value {
             _ => {}
         }
     }
-    for field in &plan.show().declaration.data {
+    for field in &target.spec().declaration.data {
         let DataValue::Definition {
             list: Some(list), ..
         } = &field.value
@@ -1135,19 +1138,14 @@ rule applicable: brackets -> where applies -> count
     }
 
     #[test]
-    fn imported_clock_is_one_root_input() {
+    fn imported_clock_is_outside_business_inputs() {
         let engine = create_engine_with_code(
             "spec period\nrule overdue: 2025-01-01 in past\nspec invoice\nuses period\nrule late: period.overdue",
         );
         let document = generate_openapi(&engine, false);
         for name in ["invoice_request", "invoice_form_request"] {
             let properties = &document["components"]["schemas"][name]["properties"];
-            assert_eq!(
-                properties["now"]["oneOf"],
-                json!([{"type":"string","format":"date"},{"type":"string","format":"date-time"}]),
-                "{name}: {properties}"
-            );
-            assert_eq!(properties.as_object().unwrap().len(), 1);
+            assert_eq!(properties, &json!({}), "{name}: {properties}");
         }
     }
 

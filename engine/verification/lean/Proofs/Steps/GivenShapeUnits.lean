@@ -2,6 +2,7 @@ module
 public import Proofs.Steps.GivenShapeDim
 public import Proofs.Steps.GivenContext
 public import Proofs.CommonRust
+public import Proofs.F1.Dims
 
 /-! `measure_exponents` and `units_ok`, the loops over the factors of an amount. -/
 
@@ -13,11 +14,29 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-theorem gs_measure_exponents (fs : Slice eval.request.ReqFactor) :
+open F1
+
+theorem gs_measure_exponents_checked (P : Program) (fs : Slice eval.request.ReqFactor) :
+    ∃ r, DimCall P (fun inst state => eval.given.try_measure_exponents inst fs state) r
+      (fs.val.length ≤ stepRoom) ∧ r.val = fs.val.map fun f => (f.measure, f.exponent) := by
+  obtain ⟨v,loopRun,hv⟩ := s1_spec_exists (gs_measure_exponents_loop fs
+    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [alloc.vec.Vec.new]))
+  refine ⟨v,(DimCall.coefficients (Slice.len fs) (fun limit => .factors (by
+    rw [Slice.len_val]; exact limit))).thenCall (DimCall.pure v) ?_ ?_,hv⟩
+  · intro M inst state mid call
+    simp [eval.given.try_measure_exponents,call,loopRun,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch]
+  · intro M inst state reason mid call
+    simp [eval.given.try_measure_exponents,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+
+theorem gs_measure_exponents (P : Program) (fs : Slice eval.request.ReqFactor) :
     eval.given.measure_exponents fs
       ⦃ r => r.val = fs.val.map fun f => (f.measure, f.exponent) ⦄ := by
-  unfold eval.given.measure_exponents
-  exact gs_measure_exponents_loop fs _ 0#usize (by simp) (by simp [alloc.vec.Vec.new])
+  obtain ⟨r,check,result⟩ := gs_measure_exponents_checked P fs
+  simp only [eval.given.measure_exponents,check.direct,bind_ok,uncurry]
+  exact (spec_ok _).mpr result
 
 /-- A unit of an amount exists, is at an instance site and ranks lower than the member
 (the units clause of `Shape.amount`). -/
@@ -39,15 +58,15 @@ theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hnames : ∀ f ∈ fl, rv.NamesPath f.1) (ok1 : Bool) (i : Usize)
     (hi : i.val ≤ fs.val.length)
     (hok : ok1 = true ↔ ∀ k f, k < i.val → fl[k]? = some f → UnitOk c d l f) :
-    eval.given.units_ok_loop ctx.program ctx.annotations ctx.tables ctx.request known s fs ok1 i
+    eval.given.units_ok_loop ctx.program ctx.annotations ctx.tables ctx.request known s.definition s.label fs ok1 i
       ⦃ b => b = true ↔ ∀ f ∈ fl, UnitOk c d l f ⦄ := by
   have hlen := hfs.length_eq
   unfold eval.given.units_ok_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.given.Sup × Bool × Usize) => fs.val.length - q.2.2.val)
-    (inv := fun q => q.1 = s ∧ q.2.2.val ≤ fs.val.length ∧
-      (q.2.1 = true ↔ ∀ k f, k < q.2.2.val → fl[k]? = some f → UnitOk c d l f))
-  · rintro ⟨s0, o, j⟩ ⟨rfl, hj, ho⟩
+    (measure := fun (q : Bool × Usize) => fs.val.length - q.2.val)
+    (inv := fun q => q.2.val ≤ fs.val.length ∧
+      (q.1 = true ↔ ∀ k f, k < q.2.val → fl[k]? = some f → UnitOk c d l f))
+  · rintro ⟨o, j⟩ ⟨hj, ho⟩
     simp only at hj ho ⊢
     unfold eval.given.units_ok_loop.body
     by_cases h1 : o = true
@@ -69,11 +88,11 @@ theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
             (by scalar_tac))
           exact ⟨i3, hi3, by simpa using hv⟩
         have fin : ∀ ok2 : Bool, (ok2 = true ↔ UnitOk c d l f) →
-            s0 = s0 ∧ i3.val ≤ fs.val.length ∧
+            i3.val ≤ fs.val.length ∧
               (ok2 = true ↔ ∀ k f', k < i3.val → fl[k]? = some f' → UnitOk c d l f') ∧
               fs.val.length - i3.val < fs.val.length - j.val := by
           intro ok2 hok2
-          refine ⟨rfl, by omega, ?_, by omega⟩
+          refine ⟨by omega, ?_, by omega⟩
           rw [hok2]
           constructor
           · intro h k y hk hky
@@ -103,7 +122,6 @@ theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
           have ho : c.evidence.site f.1 = some dd.val := by rw [ho0] at hsite; exact hsite
           have hsz := hSizeRow ctx heap c memo es dd rf.measure rf.unit hE
           step with hsz as ⟨o1, ho1⟩
-          simp only at hd hl
           have hm1 : rf.measure.val = f.2.1 := hrfr.2.1.1
           have hu1 : rf.unit.val = f.2.2.1 := hrfr.2.2.1.1
           have ho' : c.evidence.site f.1 = some dd.val := ho
@@ -112,7 +130,7 @@ theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
             obtain ⟨e, he⟩ := ho1.mp hs
             have hur := hUnitRank ctx heap c memo es dd rf.measure rf.unit hE ⟨e, he⟩
             step with hur as ⟨i2, hi2⟩
-            have hmr := hMemberRank ctx heap c memo es s0.definition s0.label hE
+            have hmr := hMemberRank ctx heap c memo es s.definition s.label hE
               (by rw [hd, hl]; exact hm)
             step with hmr as ⟨i4, hi4⟩
             simp only [bind_ok, hi3]
@@ -150,7 +168,7 @@ theorem gs_units_ok_loop (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
         rw [ho]
         intro k f _ hkf
         exact h f (List.mem_iff_getElem?.mpr ⟨k, hkf⟩)
-  · exact ⟨rfl, hi, hok⟩
+  · exact ⟨hi, hok⟩
 
 theorem gs_units_ok (hSizeRow : GvSizeRow) (hUnitRank : GvUnitRank)
     (hMemberRank : GvMemberRank)

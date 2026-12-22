@@ -205,8 +205,9 @@ theorem sin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_sin_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp) as ⟨t, q, ht⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
+      (turns_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp)) as ⟨t, q, ht⟩
     have hs := sin_of_spec_monitored watch (s := p.negative) ht hi
     have he : (if p.negative then -Real.sin (magnitude p) else Real.sin (magnitude p)) =
         Real.sin (Parts.value p) := by
@@ -232,8 +233,9 @@ theorem cos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_cos_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp) as ⟨t, q, ht⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
+      (turns_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp)) as ⟨t, q, ht⟩
     have hs := cos_of_spec_monitored watch ht hi
     have he : Real.cos (magnitude p) = Real.cos (Parts.value p) := by
       rw [value_real]
@@ -332,7 +334,8 @@ theorem tangent_spec_monitored (watch : Monitor) {s : Bool} {n m : math.naturals
     have h1 : base ^ 23 ≤ Natural.value m :=
       (Nat.pow_le_pow_right base_pos (by omega)).trans (hc2 hm0).2
     have h2 : (base : ℝ) ^ 23 ≤ Natural.value m := by exact_mod_cast h1
-    step with scaled_spec_monitored watch (precision := 15#usize) hn hm.wf hm0 (by simp) as ⟨q, hq, hqv⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.scaled_call _ _ _)
+      (scaled_spec_monitored certified (precision := 15#usize) hn hm.wf hm0 (by simp)) as ⟨q, hq, hqv⟩
     have hund := scaled_under (Natural.value n) (Natural.value m) 15 hm0
     have hqv : Natural.value q = Natural.value n * base ^ 15 / Natural.value m := hqv
     rw [← hqv] at hund
@@ -426,8 +429,9 @@ theorem tan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_tan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with turns_spec_monitored watch (precision := 31#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp) as ⟨t, q, ht⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
+      (turns_spec_monitored certified (precision := 31#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp)) as ⟨t, q, ht⟩
     have hs := tan_of_spec_monitored watch (s := p.negative) ht hi
     have he : (if p.negative then -Real.tan (magnitude p) else Real.tan (magnitude p)) =
         Real.tan (Parts.value p) := by
@@ -461,8 +465,9 @@ theorem atan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     rw [← hpv] at hne ⊢
     have hi := irrational_arctan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with arctangent_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp) (by simp) as ⟨m, hm, hmn⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.arctangent_call _ _ _)
+      (arctangent_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp) (by simp)) as ⟨m, hm, hmn⟩
     have hs := decided_spec_monitored watch p.negative hm (by simp) hi
       (small_error (by norm_num : 22 ≤ 32) hmn)
     have he : (if p.negative then -Real.arctan (magnitude p) else Real.arctan (magnitude p)) =
@@ -507,9 +512,11 @@ theorem asin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
         (magnitude_ne_zero hne)
       rw [magnitude_rat] at hi
       unfold Watch.approximate.asin_of
-      step with arccosine_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
-      step with half_pi_spec_monitored watch (precision := 15#usize) (by simp) (by simp) as ⟨w, hw, hwn⟩
+      step with Watch.enclosure_spec watch (Watch.enclosures.arccosine_call _ _ _)
+        (arccosine_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd)) as ⟨n, hn, hnn⟩
+      step with Watch.enclosure_spec watch (Watch.enclosures.half_pi_call _)
+        (half_pi_spec_monitored certified (precision := 15#usize) (by simp) (by simp)) as ⟨w, hw, hwn⟩
       step with Watch.difference_spec watch hw.wf hn.wf (hw.length.trans (by omega)) as ⟨m, hm, hmv⟩
       change |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos (magnitude p)| ≤ _ at hnn
       change |(Natural.value w : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hwn
@@ -569,7 +576,8 @@ theorem reflected_spec_monitored (watch : Monitor) {s : Bool} {n : math.naturals
     exact ⟨hn.mono (by omega), hnn.trans (by norm_num)⟩
   | true =>
     simp only [ite_true]
-    step with half_pi_spec_monitored watch (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
+    step with Watch.enclosure_spec watch (Watch.enclosures.half_pi_call _)
+      (half_pi_spec_monitored certified (precision := 15#usize) (by simp) (by simp)) as ⟨p, hp, hpn⟩
     step with Watch.double_spec watch hp (by simp) as ⟨d, hd, hdv⟩
     step with Watch.difference_spec watch hd.wf hn.wf (hd.length.trans (by omega)) as ⟨m, hm, hmv⟩
     change |(Natural.value p : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hpn
@@ -610,8 +618,9 @@ theorem acos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     · have hne : Parts.value p ≠ 1 := fun hz => h (hb.mpr hz)
       have hi := irrational_arccos_rat _ (abs_le.mp hd).1 (abs_le.mp hd).2 hne
       unfold Watch.approximate.acos_of
-      step with arccosine_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
+      step with Watch.enclosure_spec watch (Watch.enclosures.arccosine_call _ _ _)
+        (arccosine_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd)) as ⟨n, hn, hnn⟩
       step with reflected_spec_monitored watch (s := p.negative) (x := magnitude p) hn hnn
         as ⟨m, hm, hmn⟩
       rw [← value_real] at hmn

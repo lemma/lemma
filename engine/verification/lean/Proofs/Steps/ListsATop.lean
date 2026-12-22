@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.ListsStepEnd
+public import Proofs.Steps.ListsAAppend
 public import Proofs.Primitives.Dimensions
 public import Proofs.Steps.PureProofs
 
@@ -92,6 +93,30 @@ theorem rat_natCast_take {q : ℚ} {n : ℕ} (h : (n : ℚ) = q) (ts : List Ir.T
   subst h
   simp
 
+/-- A whole count larger than the input or the machine word selects
+exactly the complete input. No conversion of such a count is needed. -/
+theorem prefix_length_spec (q : math.rationals.Rational) (hq : Rational.Valid q)
+    (len : Usize) (ts : List Ir.Thunk) (hl : len.val = ts.length) :
+    ∃ count result, eval.lists.count_of q = ok count ∧
+      eval.lists.prefix_length count len = ok result ∧
+      match result with
+      | none => ¬ ∃ n : ℕ, (n : ℚ) = Rational.toQ q
+      | some n => n.val ≤ ts.length ∧
+        ∃ N : ℕ, (N : ℚ) = Rational.toQ q ∧ ts.take n.val = ts.take N := by
+  obtain ⟨count,run,ok⟩ := spec_imp_exists (count_of_spec q hq)
+  cases count with
+  | Not => exact ⟨_,none,run,rfl,ok⟩
+  | Some k =>
+    by_cases small : k < len
+    · exact ⟨_,some k,run,by simp [eval.lists.prefix_length,small],
+        by scalar_tac,k.val,ok,rfl⟩
+    · exact ⟨_,some len,run,by simp [eval.lists.prefix_length,small],
+        hl.le,k.val,ok,by rw [hl,List.take_length,List.take_of_length_le (by scalar_tac)]⟩
+  | More =>
+    obtain ⟨N,eq,large⟩ := ok
+    exact ⟨_,some len,run,rfl,hl.le,N,eq,by
+      rw [hl,List.take_length,List.take_of_length_le (by scalar_tac)]⟩
+
 theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     (frame : Usize) (Φ : Frame) (vs : Slice Usize) (xs : List Value) (henv : PureEnv ctx heap c)
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
@@ -104,7 +129,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
   obtain ⟨hP, hWP, hwf, hδ, hroom, hsm, hT⟩ := henv
   have hRoom := ListRoom.of_stepRoom hroom hsm
   have hroom' := hRoom.slack
-  unfold eval.lists.top_out
+  unfold eval.lists.top_out eval.lists.try_top_out
   by_cases h2 : vs.val.length = 2
   · obtain ⟨a, b, x, y, hvab, rfl, hx, hy⟩ := valuesRep_two hvs h2
     have hc : (Slice.len vs = 2#usize) := (slice_len_eq vs 2#usize).mpr (by simpa using h2)
@@ -115,46 +140,46 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
     cases hy with
     | bool h =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | amt h hv hq hm =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | text h _ hp =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | inst h hj =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | list h _ ht =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | keyed h _ _ hr =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | range h hl hh =>
       rw [given_index_cell heap b _ h]
-      simp only [Std.bind_ok, spec_ok]
+      simp only [Std.bind_ok, uncurry, spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut], by
         intro o' h; simp [Ir.topOut] at h⟩
     | @num _ xn r q h hr hv hq =>
       rw [given_index_cell heap b _ h]
       simp only [Std.bind_ok]
-      obtain ⟨r', hr', hrr⟩ := spec_imp_exists (rational_spec heap hr)
-      rw [hr']
-      simp only [Std.bind_ok]
-      subst r'
+      obtain ⟨_,read⟩ := rational_checked heap hr hv
+      have compute := read.direct
+      simp only [compute,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
       rw [Lemma.Link.typ_slice_index vs 0#usize a (by simp [hvab])]
       simp only [Std.bind_ok]
       obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap a x hx)
@@ -162,7 +187,7 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
       simp only [Std.bind_ok]
       cases o with
       | none =>
-        simp only [spec_ok]
+        simp only [uncurry,bind_ok,spec_ok]
         cases hxa : x.asList? with
         | none =>
           exact ⟨HeapSpec.heapExtends_refl _, hwf, by simp [OptOutcomeRep, Ir.topOut, hxa], by
@@ -174,20 +199,22 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
         | some ts =>
           rw [hxa] at hlm
           have hlts : ts.length ≤ stepRoom := hRoom.asList_len hx hxa
-          obtain ⟨cnt, hcnt, hcm⟩ := spec_imp_exists (count_of_spec r hv)
-          rw [hcnt]
-          simp only [Std.bind_ok]
+          obtain ⟨cnt,result,count,portion,selected⟩ := prefix_length_spec r hv len ts hlm
+          simp only [count,portion,bind_ok]
           have hqx : Rational.toQ r = q := hq
-          have hyr : ValueRep ctx.program.exprs.nodes.val heap b.val (.num q) :=
-            .num h hr hv hq
-          cases cnt with
-          | Not =>
-            have hnex : ¬ ∃ n : ℕ, (n : ℚ) = q := by rw [← hqx]; exact hcm
+          rw [hqx] at selected
+          cases result with
+          | none =>
+            have hnex : ¬ ∃ n : ℕ, (n : ℚ) = q := selected
+            have hyr : ValueRep ctx.program.exprs.nodes.val heap b.val (.num q) :=
+              .num h hr hv hq
             have hreq : RequirementRep ctx.program.exprs.nodes.val heap
                 (eval.heap.Requirement.CountWhole b) (.countWhole (.num q)) := hyr
-            step with s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq
-                (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) as
-              ⟨o1, heap1, hext1, hw1, hlen1, hcs1, hor⟩
+            obtain ⟨o1,heap1,raised,hext1,hw1,hlen1,hcs1,hor⟩ := s1_spec_exists_pair
+              (s1_raise hP hT rfl hwf hWP.1 (by omega) hsm hΦ hreq
+                (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]))
+            simp only [plan.occurrences.Direct.Insts.Lemma_irEvalListsTopBuffer.count_whole,
+              raised,uncurry,bind_ok,spec_ok]
             have hout : Ir.topOut c Φ [x, .num q] = some (c.raise Φ (.countWhole (.num q))) := by
               simp [Ir.topOut, hxa, hnex]
             refine ⟨hext1, hw1, ?_, ?_⟩
@@ -199,69 +226,42 @@ theorem top_out_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
               have : (c.raise Φ (.countWhole (.num q))).listLen = 0 := by
                 unfold Ctx.raise; simp [Outcome.listLen]
               omega
-          | Some n =>
-            have hnq : (n.val : ℚ) = q := by rw [← hqx]; exact hcm
-            have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨n.val, hnq⟩
-            have hpre := as_list_prefix_spec heap a n x ts hwf (by
-              have := hRoom.len (2 * stepRoom + 2) (by omega); omega) hx hxa
-            step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ stepRoom := by
-              have := hth1.length_eq
-              simp only [ids, List.length_map, List.length_take] at this
+          | some n =>
+            obtain ⟨fits,N,hnq,take⟩ := selected
+            have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨N,hnq⟩
+            have room := hRoom.len (2 * stepRoom + 2) (by omega)
+            obtain ⟨_,readItems,heap1,items,rfl,hg1,ht⟩ := spec_imp_exists
+              (prefix_items_spec heap n a x ts [] (by omega) (by simp; omega) hx hxa fits
+                hwf (alloc.vec.Vec.new _) .nil)
+            rw [List.nil_append] at ht
+            have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by have := hg1.2.2.1; omega
+            have size : items.val.length ≤ stepRoom := by
+              have := ht.length_eq
+              simp only [ids,List.length_map,List.length_take] at this
               omega
-            have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * stepRoom + 2) (by omega); omega
-            have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
-            unfold eval.cells.value_list at hvl
-            step with hvl as ⟨v, heap2, hg2, hvr⟩
+            obtain ⟨⟨id,dst⟩,make,hg2,hvr⟩ := spec_imp_exists
+              (value_list_spec heap1 items _ hg1.2.1 hl1 size ht)
+            unfold eval.cells.value_list at make
+            simp only [directRows] at readItems
+            simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+              plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.list,readItems,make,
+              uncurry,bind_ok,spec_ok]
             have hout : Ir.topOut c Φ [x, .num q] = some (.val (.list (ts.take n.val))) := by
-              simp [Ir.topOut, hxa, hex, rat_natCast_take hnq]
-            have hfl : (ts.take n.val).length = min n.val ts.length := by simp
-            refine ⟨HeapSpec.heapExtends_trans hg1.1 hg2.1, hg2.2.1, ?_, ?_⟩
+              simp [Ir.topOut,hxa,hex,rat_natCast_take hnq,take]
+            refine ⟨HeapSpec.heapExtends_trans hg1.1 hg2.1,hg2.2.1,?_,?_⟩
             · rw [hout]; exact .val hvr
             · intro o' h
               rw [hout] at h
               cases h
-              refine ⟨?_, hg2.2.2.2 (hg1.2.2.2 hsm)⟩
+              refine ⟨?_,hg2.2.2.2 (hg1.2.2.2 hsm)⟩
               have e1 := hg1.2.2.1
               have e2 := hg2.2.2.1
-              simp only [Outcome.listLen, hfl]
-              omega
-          | More =>
-            obtain ⟨N, hNq, hN⟩ := hcm
-            have hNq' : (N : ℚ) = q := by rw [← hqx]; exact hNq
-            have hex : ∃ m : ℕ, (m : ℚ) = q := ⟨N, hNq'⟩
-            have hlenv : len.val = ts.length := hlm
-            have hpre := as_list_prefix_spec heap a len x ts hwf (by
-              have := hRoom.len (2 * stepRoom + 2) (by omega); omega) hx hxa
-            step with hpre as ⟨first, heap1, hg1, hth1⟩
-            have hl30 : first.val.length ≤ stepRoom := by
-              have := hth1.length_eq
-              simp only [ids, List.length_map, List.length_take] at this
-              omega
-            have hl1 : heap1.cells.val.length + 2 ≤ Usize.max := by
-              have := hg1.2.2.1; have := hRoom.len (2 * stepRoom + 2) (by omega); omega
-            have hvl := value_list_spec heap1 first _ hg1.2.1 hl1 hl30 hth1
-            unfold eval.cells.value_list at hvl
-            step with hvl as ⟨v, heap2, hg2, hvr⟩
-            have htake : ts.take len.val = ts := List.take_of_length_le (by omega)
-            have htake2 : ts.take N = ts := List.take_of_length_le (by omega)
-            have hout : Ir.topOut c Φ [x, .num q] = some (.val (.list ts)) := by
-              simp [Ir.topOut, hxa, hex, rat_natCast_take hNq', htake2]
-            refine ⟨HeapSpec.heapExtends_trans hg1.1 hg2.1, hg2.2.1, ?_, ?_⟩
-            · rw [hout]; exact .val (by rw [htake] at hvr; exact hvr)
-            · intro o' h
-              rw [hout] at h
-              cases h
-              refine ⟨?_, hg2.2.2.2 (hg1.2.2.2 hsm)⟩
-              have e1 := hg1.2.2.1
-              have e2 := hg2.2.2.1
-              simp only [Outcome.listLen]
-              have : min len.val ts.length = ts.length := by omega
+              dsimp only at e2
+              simp only [Outcome.listLen,List.length_take]
               omega
   · have hc : ¬ (Slice.len vs = 2#usize) := fun h => h2 (by simpa using (slice_len_eq vs 2#usize).mp h)
     have hb : (Slice.len vs != 2#usize) = true := by simpa using hc
-    simp only [hb, ↓reduceIte, spec_ok]
+    simp only [hb, ↓reduceIte, uncurry, bind_ok, spec_ok]
     have hlen := valuesRep_length hvs
     refine ⟨HeapSpec.heapExtends_refl _, hwf, ?_, ?_⟩
     · have : xs.length ≠ 2 := by omega

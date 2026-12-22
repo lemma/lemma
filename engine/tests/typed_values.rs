@@ -52,9 +52,9 @@ data start: 2024-01-15
 rule end: start + 7 day
 "#,
     );
-    let plan = engine.plan("dates", "2026").unwrap();
-    assert_eq!(plan.primitive("end"), Some(PrimitiveKind::Date));
-    let answer = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("dates").unwrap();
+    assert_eq!(plan.primitive("2026", "end"), Some(PrimitiveKind::Date));
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     let root = answer["end"].explain().root().unwrap();
     assert_eq!(root.format(), Some("2024-01-22"));
 }

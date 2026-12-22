@@ -1,5 +1,6 @@
 module
 public import Proofs.Apply.Size
+public import Proofs.Steps.ListsStepMap
 public import Proofs.Steps.StepName
 
 /-! The rule of `sizeOf` (`StepRefines.unitSize`, the size half). -/
@@ -13,35 +14,18 @@ namespace Lemma.Link.Apply
 open Lemma.Ir Lemma.Link Lemma.Link.Lists Lemma.Link.F1
 
 theorem size_exec_prefix (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
-    (place : eval.outcome.Place) (m u j d : Usize)
-    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.SizeOf m u))
-    (hb : eval.units.is_size_frame heap place.frame = ok true)
-    (hfi : eval.cells.frame_instance heap place.frame = ok j)
-    (hdef : eval.cells.instance_definition heap j = ok d) :
+    (place : eval.outcome.Place) (m u : Usize)
+    (hn : ctx.program.exprs.nodes.val[place.expr.val]? = some (.SizeOf m u)) :
     eval.steps.step ctx heap memo place 0#usize =
       (do
-        let o ← eval.context.Ctx.size_row ctx d m u
-        match o with
-        | none => fail Error.panic
-        | some e =>
-          let o1 ← eval.reads.get memo { place with expr := e }
-          match o1 with
-          | none => ok (eval.outcome.Stepped.Need { place with expr := e } 0#usize, heap)
-          | some oe =>
-            let (out, heap1) ← eval.units.size_out ctx heap place.frame m u oe
-            match out with
-            | none => fail Error.panic
-            | some o2 =>
-              let v ← eval.copies.one_place { place with expr := e }
-              ok (eval.outcome.Stepped.Done v o2, heap1)) := by
+        let (r,heap1,_) ← eval.steps.try_step_size_of directSize ctx heap memo place m u ()
+        match r with
+        | .Ok step => ok (step,heap1)
+        | .Err _ => fail Error.panic) := by
   unfold eval.steps.step eval.steps.step_with_reads
   rw [s1_node_index ctx place _ hn]
   simp only [bind_ok]
-  unfold eval.steps.step_size_of
-  rw [hb]
-  simp only [bind_ok, massert, ite_true, hfi, hdef]
   rfl
-
 
 theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}
@@ -69,12 +53,11 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     by_cases hbt : b = true
     · subst hbt
       have hΦ0 : Φ = Φ.instance.sizeFrame := hbs.mp rfl
-      have hpre := size_exec_prefix ctx heap memo place m u j d hn hb hfi hdef
+      have hpre := size_exec_prefix ctx heap memo place m u hn
       cases r with
       | none =>
         have hexec : eval.steps.step ctx heap memo place 0#usize = fail Error.panic := by
-          rw [hpre, hr]
-          simp only [bind_ok]
+          simp [hpre,eval.steps.try_step_size_of,hb,massert,hfi,hdef,hr]
         refine ⟨fun s heap' h => absurd h (hfail _ _ hexec s heap'), ?_⟩
         intro M' rs' o' _ hs _
         cases hs with
@@ -103,10 +86,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             | some oo => rw [hh] at hr2r; exact absurd hr2r (by simp [OptOutcomeRep])
           have hexec : eval.steps.step ctx heap memo place 0#usize =
               ok (.Need { place with expr := e' } 0#usize, heap) := by
-            rw [hpre, hr]
-            simp only [bind_ok]
-            rw [hr2g]
-            simp only [bind_ok]
+            simp [hpre,eval.steps.try_step_size_of,hb,massert,hfi,hdef,hr,hr2g,uncurry]
           refine ⟨?_, ?_⟩
           · intro s' heap' h
             rw [hexec] at h
@@ -126,25 +106,15 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             cases hh : Memo.ofEntries es ⟨Φ, e⟩ with
             | none => rw [hh] at hr2r; exact absurd hr2r (by simp [OptOutcomeRep])
             | some oo => rw [hh] at hr2r; exact ⟨oo, rfl, hr2r⟩
-          obtain ⟨⟨out, heap1⟩, hsr, hg, hrep⟩ := s1_spec_exists
+          obtain ⟨⟨r,heap1,⟨⟩⟩,hsr,out,success,hg,hrep⟩ := s1_spec_exists
             (size_out_spec hp hT hW hwf hsm (by omega) hfr hm' hu' hor)
-          have hexecG : eval.steps.step ctx heap memo place 0#usize =
-              (do
-                let (out, heap1) ← eval.units.size_out ctx heap place.frame m u o1
-                match out with
-                | none => fail Error.panic
-                | some o2 =>
-                  let v ← eval.copies.one_place { place with expr := e' }
-                  ok (eval.outcome.Stepped.Done v o2, heap1)) := by
-            rw [hpre, hr]
-            simp only [bind_ok]
-            rw [hr2g]
-            simp only [bind_ok]
-          rw [hsr] at hexecG
-          simp only [bind_ok] at hexecG
+          change r = .Ok out at success
+          subst r
           cases out with
           | none =>
-            have hexec : eval.steps.step ctx heap memo place 0#usize = fail Error.panic := hexecG
+            have hexec : eval.steps.step ctx heap memo place 0#usize = fail Error.panic := by
+              simp [hpre,eval.steps.try_step_size_of,hb,massert,hfi,hdef,hr,hr2g,hsr,uncurry,
+                core.result.Result.Insts.CoreOpsTry.branch]
             refine ⟨fun s heap' h => absurd h (hfail _ _ hexec s heap'), ?_⟩
             intro M' rs' o' hext hs _
             cases hs with
@@ -167,13 +137,11 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               cases hh : sizeOut c Φ ml ul oe with
               | none => rw [hh] at hrep; exact absurd hrep (by simp [OptOutcomeRep])
               | some oo => rw [hh] at hrep; exact ⟨oo, rfl, hrep⟩
-            obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_place { place with expr := e' })
+            obtain ⟨v,hv,hvl⟩ := direct_one_read { place with expr := e' }
             have hexec : eval.steps.step ctx heap memo place 0#usize =
-                ok (.Done v o2, heap1) := by
-              rw [hexecG]
-              rw [hv]
-              simp only [bind_ok]
-              rfl
+                ok (.Done v o2,heap1) := by
+              simp [hpre,eval.steps.try_step_size_of,hb,massert,hfi,hdef,hr,hr2g,hsr,hv,uncurry,
+                core.result.Result.Insts.CoreOpsTry.branch]
             have hplace1 : PlaceRep ctx.program.exprs.nodes.val heap1
                 ({ frame := place.frame, expr := e' } : eval.outcome.Place) ⟨Φ, e⟩ :=
               Lemma.Link.HeapSpec.heapExtends_place hg.1 hplace
@@ -210,7 +178,7 @@ theorem rule_sizeOf {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         unfold eval.steps.step eval.steps.step_with_reads
         rw [s1_node_index ctx place _ hn]
         simp only [bind_ok]
-        unfold eval.steps.step_size_of
+        unfold eval.steps.step_size_of eval.steps.try_step_size_of
         rw [hb]
         simp [massert]
       refine ⟨fun s heap' h => absurd h (hfail _ _ hexec s heap'), ?_⟩

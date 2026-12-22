@@ -612,9 +612,9 @@ impl ExecutionPlan {
     /// Test the concrete application, since two positions of the same
     /// row definition can bind different fields.
     #[cfg(feature = "compiler")]
-    pub(crate) fn written_input(&self, path: &[Segment]) -> bool {
+    pub(crate) fn written_input(&self, instant: u64, path: &[Segment]) -> bool {
         let Some(key) = self
-            .key(path)
+            .key_at(instant, path)
             .and_then(|key| self.replace_rows(key, path, &Replacements::default()))
         else {
             return false;

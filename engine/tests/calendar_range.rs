@@ -37,7 +37,7 @@ fn data_default_calendar_range() {
 uses lemma std
 data band: std.calendar range -> suggest 18 year...67 year
 rule span: 30 year in band"#;
-    let answer = document::load_ok(code).evaluate("band","2026-03-07T12:00:00Z",lemma_engine::data!{"band":InputValue::Amount(18.into(),"year".into())..InputValue::Amount(67.into(),"year".into())}).expect("evaluate");
+    let answer = document::load_ok(code).evaluate("band","2026-03-07T12:00:00Z","2026-03-07T12:00:00Z", lemma_engine::data!{"band":InputValue::Amount(18.into(),"year".into())..InputValue::Amount(67.into(),"year".into())}).expect("evaluate");
     assert!(matches!(
         answer["span"].value(),
         Some(lemma_engine::Value::Boolean(true))

@@ -17,8 +17,8 @@ fn assert_incompatible(engine: &Engine, root: &str, message: &str) {
     );
     for date in ["2025-01-01", "2025-07-01"] {
         let error = engine
-            .plan(root, date)
-            .map(drop)
+            .plan(root)
+            .and_then(|plan| plan.show(date).map(drop))
             .expect_err("incompatible selection");
         assert!(error.to_string().contains(message), "{error}");
     }
@@ -34,7 +34,7 @@ fn eval_with(
     for &(key, value) in data {
         inputs.insert(key, value);
     }
-    engine.evaluate(name, effective, inputs).unwrap()
+    engine.evaluate(name, effective, effective, inputs).unwrap()
 }
 
 #[test]
@@ -2027,10 +2027,10 @@ rule previous: amount * original.rate
 "#,
         )
         .unwrap();
-    let plan = engine.plan("invoice", "2025").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     for (at, tax) in [("2026-02-28", 10), ("2026-03-01", 20), ("2025-01-01", 10)] {
         let answer = plan
-            .evaluate_at(at, lemma_engine::data! {"amount":100})
+            .evaluate(at, at, lemma_engine::data! {"amount":100})
             .unwrap();
         assert_eq!(answer["tax"], tax);
         assert_eq!(answer["previous"], 10);
@@ -2056,15 +2056,15 @@ rule quantity: f.net
 "#,
         )
         .unwrap();
-    let plan = engine.plan("invoice", "2025").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     let discounted = || lemma_engine::data! {"f.units":10,"f.discount":2};
-    assert!(plan.evaluate(discounted()).is_err());
+    assert!(plan.evaluate("2025", "2025", discounted()).is_err());
     assert_eq!(
-        plan.evaluate_at("2026", discounted()).unwrap()["quantity"],
+        plan.evaluate("2026", "2026", discounted()).unwrap()["quantity"],
         8
     );
     assert_eq!(
-        plan.evaluate_at("2025", lemma_engine::data! {"f.units":10})
+        plan.evaluate("2025", "2025", lemma_engine::data! {"f.units":10})
             .unwrap()["quantity"],
         10
     );
@@ -2091,10 +2091,10 @@ rule total: staff -> sum tax
 "#,
         )
         .unwrap();
-    let plan = engine.plan("invoice", "2025").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     for (at, want) in [("2025", 20), ("2026", 30), ("2025", 20)] {
         let data = lemma_engine::data! {"staff":[{"income":60,"deduction":10},{"income":70,"deduction":20}]};
-        assert_eq!(plan.evaluate_at(at, data).unwrap()["total"], want);
+        assert_eq!(plan.evaluate(at, at, data).unwrap()["total"], want);
     }
 }
 
@@ -2122,16 +2122,25 @@ rule net: gross - tax
 "#,
         )
         .unwrap();
-    let plan = engine.plan("invoice", "2027").unwrap();
-    assert!(plan.analysis().root_member("gross").is_some());
-    assert!(plan.analysis().root_member("rate").is_none());
+    let plan = engine.plan("invoice").unwrap();
+    assert!(plan
+        .analysis("2027")
+        .unwrap()
+        .root_member("gross")
+        .is_some());
+    assert!(plan.analysis("2027").unwrap().root_member("rate").is_none());
     assert_eq!(
-        plan.evaluate(lemma_engine::data! {"gross":120}).unwrap()["net"],
+        plan.evaluate("2027", "2027", lemma_engine::data! {"gross":120})
+            .unwrap()["net"],
         100
     );
     for (date, expected) in [("2026", 21), ("2025", 20), ("2026", 21)] {
         let answer = plan
-            .evaluate_at(date, lemma_engine::data! {"rate.percent":20,"net":100})
+            .evaluate(
+                date,
+                date,
+                lemma_engine::data! {"rate.percent":20,"net":100},
+            )
             .unwrap();
         assert_eq!(answer["tax"], expected);
         let trace = answer["tax"].explain();
@@ -2147,15 +2156,16 @@ rule net: gross - tax
         assert!(answer.get("gross").is_none());
         assert_eq!(answer.get("rate.percent").unwrap(), 20);
         let missing = plan
-            .evaluate_at(date, lemma_engine::data! {"net":100})
+            .evaluate(date, date, lemma_engine::data! {"net":100})
             .unwrap();
         assert_eq!(missing["tax"].needed().paths(), ["rate.percent"]);
         assert!(plan
-            .evaluate_at(date, lemma_engine::data! {"gross":120})
+            .evaluate(date, date, lemma_engine::data! {"gross":120})
             .is_err());
     }
     assert_eq!(
-        plan.evaluate(lemma_engine::data! {"gross":60}).unwrap()["tax"],
+        plan.evaluate("2027", "2027", lemma_engine::data! {"gross":60})
+            .unwrap()["tax"],
         10
     );
 }
@@ -2164,10 +2174,10 @@ rule net: gross - tax
 fn global_inputs_stay_in_the_selected_root() {
     let mut engine = Engine::new();
     engine.load("global spec rates\ndata vat: number\nspec invoice 2025\nuses current: rates\nrule tax: current.vat\nspec invoice 2026\nuses current: rates\nrule tax: current.vat * 2").unwrap();
-    let plan = engine.plan("invoice", "2025").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     for (date, tax) in [("2026", 40), ("2025", 20)] {
         assert_eq!(
-            plan.evaluate_at(date, lemma_engine::data! {"rates.vat":20})
+            plan.evaluate(date, date, lemma_engine::data! {"rates.vat":20})
                 .unwrap()["tax"],
             tax
         );
@@ -2200,15 +2210,17 @@ rule total: items -> sum amount
                 )
                 .unwrap();
             engine.validate().unwrap();
-            for prepared in ["2025", "2025-07-01", "2026"] {
-                let plan = engine.plan("shop", prepared).unwrap();
+            let plan = engine.plan("shop").unwrap();
+            for evaluation_at in ["2025", "2025-07-01", "2026"] {
                 for (day, total) in [
                     ("2025-05-31", 10),
                     ("2025-06-01", 15),
                     ("2026", if later.is_empty() { 15 } else { 25 }),
                 ] {
-                    let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
-                    assert_eq!(answer["total"], total, "{prepared} at {day}");
+                    let answer = plan
+                        .evaluate(day, evaluation_at, lemma_engine::data! {})
+                        .unwrap();
+                    assert_eq!(answer["total"], total, "{evaluation_at} at {day}");
                 }
             }
         }
@@ -2274,9 +2286,9 @@ rule first_amount: (items -> first).amount
 "#
             ))
             .unwrap();
-        let plan = engine.plan("shop", "2025").unwrap();
+        let plan = engine.plan("shop").unwrap();
         for (day, total) in [("2025", 10), ("2025-06-01", 9)] {
-            let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+            let answer = plan.evaluate(day, day, lemma_engine::data! {}).unwrap();
             for rule in ["total", "found", "first_amount"] {
                 assert_eq!(answer[rule], total, "{rows} {day} {rule}");
             }
@@ -2307,9 +2319,9 @@ rule previous: original_items -> sum amount
 "#,
         )
         .unwrap();
-    let plan = engine.plan("shop", "2025").unwrap();
+    let plan = engine.plan("shop").unwrap();
     let answer = plan
-        .evaluate_at("2025-06-01", lemma_engine::data! {})
+        .evaluate("2025-06-01", "2025-06-01", lemma_engine::data! {})
         .unwrap();
     assert_eq!(answer["total"], 15);
     assert_eq!(answer["previous"], 10);
@@ -2355,9 +2367,9 @@ rule total: baskets -> sum amount
 "#,
         )
         .unwrap();
-    let plan = engine.plan("shop", "2025").unwrap();
+    let plan = engine.plan("shop").unwrap();
     for (day, total) in [("2025", 5), ("2025-06-01", 10)] {
-        let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+        let answer = plan.evaluate(day, day, lemma_engine::data! {}).unwrap();
         assert_eq!(answer["total"], total);
     }
 }
@@ -2385,9 +2397,9 @@ rule total: 25
         )
         .unwrap();
     engine.validate().unwrap();
-    let plan = engine.plan("shop", "2025").unwrap();
+    let plan = engine.plan("shop").unwrap();
     for (day, total) in [("2025", 10), ("2025-06-01", 15), ("2026", 25)] {
-        let answer = plan.evaluate_at(day, lemma_engine::data! {}).unwrap();
+        let answer = plan.evaluate(day, day, lemma_engine::data! {}).unwrap();
         assert_eq!(answer["total"], total);
     }
 }

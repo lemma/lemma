@@ -1,5 +1,5 @@
 //! Authored rule branches with their planned dependencies and result types.
-use super::Plan;
+use super::schema::Schema;
 use crate::compiler::lower::display::Format;
 use crate::compiler::parsing::{
     ConversionTarget, ExprId, Expression, ExpressionKind as Kind, ListCommand, ListWithRows,
@@ -8,22 +8,22 @@ use crate::compiler::parsing::{
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
 
-pub(super) fn rules(plan: &Plan) -> Value {
+pub(super) fn rules(plan: &Schema) -> Value {
     // The same spelling can occur in an imported ratio or measure table.
     // Reuse the unit resolution of the written occurrence.
     let ratios = plan
         .formats
         .step_styles
-        .get(&plan.show().location.file)
+        .get(&plan.spec_at_site(plan.public).location.file)
         .into_iter()
         .flatten()
         .filter_map(|(&(_, start, end), style)| {
             matches!(style.format.as_deref(), Some(Format::Ratio(..))).then_some((start, end))
         })
         .collect::<BTreeSet<_>>();
-    let mut index = plan.direct_dependencies();
+    let mut index = plan.direct_dependencies(plan.public);
     let mut rules = serde_json::Map::new();
-    for rule in &plan.show().declaration.rules {
+    for rule in &plan.spec_at_site(plan.public).declaration.rules {
         let name = &rule.name;
         let mut branches = Vec::with_capacity(rule.unless_clauses.len() + 1);
         let mut default = json!({});
@@ -64,7 +64,7 @@ fn scalar(ratio: bool, value: &ParsedValue) -> Value {
     out
 }
 
-fn reference(plan: &Plan, r: &Reference, qualifier: Option<usize>) -> Value {
+fn reference(plan: &Schema, r: &Reference, qualifier: Option<usize>) -> Value {
     if let Some(len) = qualifier {
         let path = r.full_path();
         let mut field = json!({"type":"row_field","field":path[len..].join(".")});
@@ -74,7 +74,7 @@ fn reference(plan: &Plan, r: &Reference, qualifier: Option<usize>) -> Value {
         return field;
     }
     let is_rule = if let Some(head) = r.segments.first() {
-        if plan.formats.references.rules.contains_key(head) {
+        if plan.formats.references.rules[&plan.public].contains_key(head) {
             let path = r.full_path();
             return json!({"type":"spec_member","base":head,"member":path[1..].join(".")});
         }
@@ -86,7 +86,7 @@ fn reference(plan: &Plan, r: &Reference, qualifier: Option<usize>) -> Value {
             .collect::<Vec<_>>();
         let execution = &plan.execution;
         execution
-            .key(&path)
+            .key_at(plan.instant, &path)
             .and_then(|key| execution.site_at(&key))
             .is_some_and(|d| {
                 execution.sources().definitions[d]
@@ -94,7 +94,7 @@ fn reference(plan: &Plan, r: &Reference, qualifier: Option<usize>) -> Value {
                     .is_some_and(|l| plan.formats.formulas.is_rule(d, l))
             })
     } else {
-        plan.formats.references.rules.contains_key(&r.name)
+        plan.formats.references.rules[&plan.public].contains_key(&r.name)
     };
     json!({"type":if is_rule {"rule"} else {"data"},"name":r.to_string()})
 }
@@ -131,7 +131,7 @@ fn command(list: Value, command: &ListCommand, mut take: impl FnMut(ExprId) -> V
 
 // The parser stores one tree in postorder. Move children into each new JSON
 // object. Passing a whole subtree to json! would serialize it again per level.
-fn expression(plan: &Plan, ratios: &BTreeSet<(usize, usize)>, expr: &Expression) -> Value {
+fn expression(plan: &Schema, ratios: &BTreeSet<(usize, usize)>, expr: &Expression) -> Value {
     let mut nodes: Vec<Option<Value>> = Vec::with_capacity(expr.table.len());
     for id in expr.table.ids() {
         let mut take = |i: ExprId| {

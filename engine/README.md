@@ -17,7 +17,7 @@ For the shorter import `use lemma::Engine;`, install with `cargo add lemma-engin
 
 ## Load and select a specification
 
-Load one or more documents with `Engine::load`. Use `Engine::validate` to check each root declaration and its reachable dependencies, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair and a selection date. Unpinned imports inherit that date. A literal pin selects the imported subtree at its own date. A calculation that uses `now` receives it as data.
+Load one or more documents with `Engine::load`. Use `Engine::validate` to check each root declaration and its reachable dependencies, or `Engine::plan` to prepare a particular root. Pass a name or a `(repository, name)` pair. Unpinned imports inherit the effective date supplied to each call. A literal pin selects the imported subtree at its own date. Each evaluation supplies its own calculation clock.
 
 Save this document as `return.lemma` beside `main.rs`.
 
@@ -48,7 +48,7 @@ Select `annual_return`. Supplying `local_tax.income` as 100 gives `intermediate`
 
 ## Evaluate with lemma-engine
 
-Pass the source above to `load`. Select the spec at an explicit date. The prepared plan uses that date by default. Within its covered interval, call `plan.evaluate_at("2026-03-01", data)` to select inherited dependencies again without recompiling. The default date and plan metadata stay unchanged. A change of root declaration currently requires a new plan.
+Pass the source above to `load`. Prepare the whole family once. For every evaluation, `effective_at` selects the root and unpinned imports. `evaluation_at` supplies the clock for `now`, including relative and calendar expressions. Calls can alternate dates in any order.
 
 ```rust
 use lemma_engine::{data, Engine};
@@ -56,14 +56,16 @@ use lemma_engine::{data, Engine};
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut engine = Engine::new();
     engine.load(("return.lemma", include_str!("return.lemma")))?;
-    let plan = engine.plan("annual_return", "2026-01-01")?;
+    let plan = engine.plan("annual_return")?;
+    let effective_at = "2026-01-01";
+    let evaluation_at = "2026-03-15T12:00:00Z";
 
-    let answer = plan.evaluate(data! { "local_tax.income": 100 })?;
+    let answer = plan.evaluate(effective_at, evaluation_at, data! { "local_tax.income": 100 })?;
     assert_eq!(answer["result"], 64);
     assert_eq!(answer["result"].format(), Some("64"));
     assert!(!answer["result"].explain().steps().is_empty());
 
-    let incomplete = plan.evaluate(data! {})?;
+    let incomplete = plan.evaluate(effective_at, evaluation_at, data! {})?;
     assert!(incomplete["result"].needed().contains("local_tax.income"));
     Ok(())
 }
@@ -73,11 +75,11 @@ Use `outcome.value()` for the typed value. For a scalar or range, `outcome.forma
 
 Use `outcome.amount()` to read a measurement in its display unit as a unit name and exact rational parts. For instance, 90 minutes expressed in hours returns `hour` with numerator 3 and denominator 2. A missing exchange rate can leave the underlying value available while `amount()` and `format()` return `None`. Use `outcome.amount_in("minute")` to read the exact magnitude in another unit of the same measure and instance. It returns `None` if that unit or its size is unavailable. Use `as` in the rule to select the display unit.
 
-Inspect a plan before supplying data. `plan.primitive("band")` reports a scalar or range kind. `plan.measure_name("fee")` reports the unambiguous measure name for a result with an amount unit. `plan.bounds("band")` lists the static input limits in their declared units. For a range, inherited scalar limits become `lower` and `upper` endpoint checks. The range’s own `minimum` and `maximum` limit its width. An empty slice means there are no static limits. Unknown names, rules and limits that depend on a version selected by input return `None`.
+Inspect a plan before supplying data. `plan.primitive(effective_at, "band")` reports a scalar or range kind. `plan.measure_name(effective_at, "fee")` reports the unambiguous measure name for a result with an amount unit. `plan.bounds(effective_at, "band")` lists the static input limits in their declared units. For a range, inherited scalar limits become `lower` and `upper` endpoint checks. The range’s own `minimum` and `maximum` limit its width. An empty slice means there are no static limits. Unknown names, rules and limits that depend on a version selected by input return `None`.
 
-For a single request, use `engine.evaluate("annual_return", "2026-01-01", data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show()` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one repository or `engine.specs_in("lemma")` for the embedded standard library.
+For a single request, use `engine.evaluate("annual_return", effective_at, evaluation_at, data! { "local_tax.income": 100 })?`. A named repository uses a pair such as `("regional", "annual_return")`. Use `engine.specs()` to list loaded declarations and `plan.show(effective_at)?` to inspect the selected declaration. Use `engine.specs_in("regional")` for all versions in one repository or `engine.specs_in("lemma")` for the embedded standard library.
 
-Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Selection accepts a Lemma date literal or a Chrono date and time with microsecond precision. `plan.effective()` returns the selection instant in UTC. `plan.show()` identifies the declaration in force at that instant.
+Use `engine.load(("tax.lemma", source))?` to identify a document in diagnostics. Both timestamps accept a Lemma date literal or a Chrono date and time with microsecond precision. `plan.show(effective_at)?` identifies the declaration in force at the requested instant.
 
 Use `answer.iter()` to visit root outcomes in declaration order. Use `answer.get(path)` for a dynamic name, an imported member such as `local_tax.net`, or a one-based row path such as `staff.2.net`. An unknown name or row returns `None`. A known member has an outcome. Its `value()` returns the typed value when present and `violations()` returns ordered sources. Both `needed()` and `explain()` compute their results on first use.
 
@@ -87,15 +89,15 @@ For typed inputs, supply a fraction as `InputValue::Fraction(1, 3)`, a percentag
 
 ## Describe inputs and results
 
-Use `plan.analysis()` to inspect the compiled program and its source locations without evaluating a request. Start at `root_member` and use `member` for references within a definition. Keep the instance path and caller arguments when following an application. Two instances can share an expression while receiving different inputs.
+Use `plan.analysis(effective_at)?` to inspect the compiled program and its source locations without evaluating a request. Start at `root_member` and use `member` for references within a definition. Keep the instance path and caller arguments when following an application. Two instances can share an expression while receiving different inputs.
 
-For a writable scalar, `plan.static_options(path)` returns literal options when the caller path and choices are fixed. An empty slice means unrestricted choices. A missing result means the path needs further inspection. For choices that depend on data, use `Outcome::options` on an evaluated answer.
+For a writable scalar, `plan.static_options(effective_at, path)` returns literal options when the caller path and choices are fixed. An empty slice means unrestricted choices. A missing result means the path needs further inspection. For choices that depend on data, use `Outcome::options` on an evaluated answer.
 
-Call `plan.input_schema()` to generate a Draft 2020-12 JSON Schema for the selected declaration. The document includes authored branches and direct rule dependencies in `x-lemma-rules`. Its `x-lemma-effective-from` identifies the declaration's start, which can be earlier than the selection instant.
+Call `plan.input_schema(effective_at)?` to generate a Draft 2020-12 JSON Schema for the selected declaration. The document includes authored branches and direct rule dependencies in `x-lemma-rules`. Its `x-lemma-effective-from` identifies the declaration's start, which can be earlier than the selection instant.
 
 For the annual return above, the input object is `{"local_tax.income":"100"}`. The bound field `federal_tax.income` is absent. Write decimals as strings, amounts as strings such as `"4.50 eur"`, booleans as JSON booleans and lists as arrays. Row fields use paths relative to their row. Recursive lists refer to reusable row definitions in `$defs`. Suggestions appear in `examples` and literal fallbacks in `default`.
 
-The schema describes a form for the selected plan. Use `outcome.needed().paths()` to list concrete input paths in query order. Use `outcome.needed().contains("staff.2.salary")` to check a path, including a possible future row without a concrete position yet. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(7)` to apply that limit to every list in its document.
+The schema describes a form for the selected plan. Use `outcome.needed().paths()` to list concrete input paths in query order. Use `outcome.needed().contains("staff.2.salary")` to check a path, including a possible future row without a concrete position yet. A partial request can be evaluated even when it omits a field marked required in the form. Unit resolution, constraints and admission still run in the engine. A host that limits array sizes can use `plan.input_schema_with_max_items(effective_at, 7)` to apply that limit to every list in its document.
 
 Use `engine.load_in(repository, document)` to load a dependency bundle. Planning reports `Error::MissingRepository` when a named repository is absent. A caller that fetches bundles can report a failed fetch with `Error::Registry`, its `RegistryErrorKind` and the import location. The engine does no network I/O.
 
@@ -181,7 +183,7 @@ A definition is identified by its repository, name and effective start. A use cr
 
 An unpinned use follows the selection instant. A dated use pins its whole subtree. A use with `-> effective filed` selects from the date read at `filed`. The chosen version and its unpinned descendants apply at that exact instant. A data-driven pin before the first version gives a `NO_VERSION_IN_FORCE` requirement. Missing coverage for a literal pin or an inherited use fails planning. Each member read through an inherited use needs a common type for the consumer declaration’s lifetime. For a selectable instance the same public path can correspond to several internal keys. Supply it once with `ExecutionPlan::key`. Use `Answer::keys` to find which keys a dependency graph spells.
 
-Write `now` directly when a rule needs the calculation clock. Every import and row reads the same root input `now`. Supply it independently of the selection date. Use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
+Write `now` directly when a rule needs the calculation clock. Every import and row reads the same `evaluation_at`. The Rust compiler API rejects `now` and `std.now` in business data. In the lower-level runtime, use `Input::supply_instant` for UTC microseconds since 0001-01-01. Dates written without an offset use UTC. `Answer::date` returns the instant at a fixed offset of +00:00 and preserves microseconds. An invalid date returns a violation. Reading a duration as a date returns `ExpectedDate`.
 
 A datum with minimum, maximum, decimal, text length or option constraints keeps its own request key. Rules and responses read the checked value. A closed numeric expression such as `1 / (2 - 2)` fails compilation. So does `data age: number -> minimum 18 -> with 17`. Supplying 17 to an open age input produces a violation when read. The first failing check supplies the stated requirement and its arguments. The labels are available in `lemma_engine::runtime::goal`. Options can come from literals or a rule in the declaring instance. A suggestion does not provide missing data. A rule can use `veto` or `veto "Amount exceeds the authorised limit"` in a branch. It needs a value branch to establish the result type. Only the chosen branch is evaluated. Read the authored text from `ViolationSource::message`.
 

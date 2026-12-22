@@ -36,7 +36,7 @@ rule ok: production.heavy"#,
         ))
         .unwrap();
     let error = engine
-        .plan("manufacturing", "2026")
+        .plan("manufacturing")
         .err()
         .expect("bare imported type");
     assert_eq!(
@@ -53,7 +53,7 @@ data age: std.calendar -> minimum 1 year
 rule value: age as year"#;
     let engine = load_ok(code);
     let data = data! {"age":InputValue::Amount("36".parse().unwrap(),"month".into())};
-    let result = engine.evaluate("test", "2026", data).unwrap()["value"]
+    let result = engine.evaluate("test", "2026", "2026", data).unwrap()["value"]
         .format()
         .unwrap()
         .to_owned();
@@ -88,10 +88,7 @@ rule value: elapsed"#;
     engine.load(("lib_a.lemma", lib_a)).unwrap();
     engine.load(("lib_b.lemma", lib_b)).unwrap();
     engine.load(("consumer.lemma", consumer)).unwrap();
-    let error = engine
-        .plan("consumer", "2026")
-        .err()
-        .expect("bare imported type");
+    let error = engine.plan("consumer").err().expect("bare imported type");
     assert_eq!(
         error.to_string(),
         "consumer.lemma:36..58: unknown type duration"
@@ -112,7 +109,7 @@ data height: length
 rule value: height as rod"#;
     let engine = load_ok(code);
     let data = data! {"height":InputValue::Amount("33".parse().unwrap(),"span".into())};
-    let result = engine.evaluate("test", "2026", data).unwrap()["value"]
+    let result = engine.evaluate("test", "2026", "2026", data).unwrap()["value"]
         .format()
         .unwrap()
         .to_owned();
@@ -156,7 +153,7 @@ data age: std.calendar
 rule value: age as year"#;
     let engine = load_ok(code);
     let data = data! {"age":InputValue::Amount("36".parse().unwrap(),"month".into())};
-    let result = engine.evaluate("test", "2026", data).unwrap()["value"]
+    let result = engine.evaluate("test", "2026", "2026", data).unwrap()["value"]
         .format()
         .unwrap()
         .to_owned();
@@ -183,7 +180,7 @@ data money: measure
 fn imported_unit_stays_in_scope_beside_same_named_local_type() {
     let engine = load_ok(format!("{PRICING_AND_SHOP}rule fee: 5 eur\n"));
     assert_eq!(
-        engine.evaluate("shop", "2026", data! {}).unwrap()["fee"]
+        engine.evaluate("shop", "2026", "2026", data! {}).unwrap()["fee"]
             .format()
             .unwrap()
             .to_owned(),
@@ -197,7 +194,7 @@ fn qualified_imported_type_beside_same_named_local_type_binds_its_units() {
         "{PRICING_AND_SHOP}data fee: pricing.money\n  -> with 5 eur\nrule out: fee\n"
     ));
     assert_eq!(
-        engine.evaluate("shop", "2026", data! {}).unwrap()["out"]
+        engine.evaluate("shop", "2026", "2026", data! {}).unwrap()["out"]
             .format()
             .unwrap()
             .to_owned(),
@@ -220,7 +217,7 @@ fn same_named_local_and_imported_types_are_distinct_families() {
 fn local_unit_conversion_ignores_same_named_imported_family() {
     let engine = load_ok(format!("{PRICING_AND_SHOP}rule c: 250 cent as usd\n"));
     assert_eq!(
-        engine.evaluate("shop", "2026", data! {}).unwrap()["c"]
+        engine.evaluate("shop", "2026", "2026", data! {}).unwrap()["c"]
             .format()
             .unwrap()
             .to_owned(),
@@ -263,7 +260,7 @@ rule z: zz
     );
     let data = data! {"zz":5};
     assert_eq!(
-        engine.evaluate("c", "2026", data).unwrap()["z"]
+        engine.evaluate("c", "2026", "2026", data).unwrap()["z"]
             .format()
             .unwrap()
             .to_owned(),
@@ -286,7 +283,7 @@ rule z: zz
     );
     let data = data! {"zz":5};
     assert_eq!(
-        engine.evaluate("c", "2026", data).unwrap()["z"]
+        engine.evaluate("c", "2026", "2026", data).unwrap()["z"]
             .format()
             .unwrap()
             .to_owned(),

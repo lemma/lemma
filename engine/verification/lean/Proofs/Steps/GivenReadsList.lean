@@ -13,6 +13,15 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Machine
 
+/-- Each ID from a strict list result is interned as a ready thunk
+before the list cell is made. The same trace can be checked in place. -/
+inductive ReadyRun (nodes : List ir.program.Node) :
+    eval.heap.Heap → List Usize → eval.heap.Heap → List Usize → Prop where
+  | finish {h} : ReadyRun nodes h [] h []
+  | next {h h' out v vs i ids} :
+      eval.cells.thunk_ready h v = ok (i,h') → Lists.Grew nodes h h' 1 →
+      ReadyRun nodes h' vs out ids → ReadyRun nodes h (v :: vs) out (i :: ids)
+
 /-- The loop of the thunks of the values of a list: a ready thunk for each, in order. -/
 theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize)
     (xs : List Value) (heap0 : eval.heap.Heap) (hvs : List.Forall₂ (ValueRep nodes heap0) (ids vs) xs)
@@ -23,16 +32,19 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
       ((xs.take k.val).map Thunk.ready)) :
     eval.given.reads_top_loop0_loop1 heap vs thunks k ⦃ r =>
       Lists.Grew nodes heap0 r.1 vs.val.length ∧
-      List.Forall₂ (ThunkRep nodes r.1) (ids r.2) (xs.map Thunk.ready) ⦄ := by
+      List.Forall₂ (ThunkRep nodes r.1) (ids r.2) (xs.map Thunk.ready) ∧
+      ReadyRun nodes heap (vs.val.drop k.val) r.1 (r.2.val.drop k.val) ⦄ := by
   have hxl : xs.length = vs.val.length := by
     have := hvs.length_eq; simpa [ids] using this.symm
   unfold eval.given.reads_top_loop0_loop1 eval.given.reads_top_loop0_loop1.body
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × Usize) => vs.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ vs.val.length ∧ Lists.Grew nodes heap0 q.1 q.2.2.val ∧
-      List.Forall₂ (ThunkRep nodes q.1) (ids q.2.1) ((xs.take q.2.2.val).map Thunk.ready))
-  · rintro ⟨h1, th, j⟩ ⟨hj, hgj, hthj⟩
-    simp only at hj hgj hthj ⊢
+      List.Forall₂ (ThunkRep nodes q.1) (ids q.2.1) ((xs.take q.2.2.val).map Thunk.ready) ∧
+      k.val ≤ q.2.2.val ∧ ∀ out tail, ReadyRun nodes q.1 (vs.val.drop q.2.2.val) out tail →
+        ReadyRun nodes heap (vs.val.drop k.val) out (q.2.1.val.drop k.val ++ tail))
+  · rintro ⟨h1, th, j⟩ ⟨hj, hgj, hthj, start, earlier⟩
+    simp only at hj hgj hthj start earlier ⊢
     by_cases hlt : j.val < vs.val.length
     · have hcmp : j < alloc.vec.Vec.len vs := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte]
@@ -58,7 +70,7 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
       have hpush : th.val.length < Usize.max := by omega
       step as ⟨th1, hth1⟩
       step as ⟨j1, hj1⟩
-      refine ⟨by omega, ?_, ?_, by omega⟩
+      refine ⟨by omega, ?_, ?_, by omega, ?_, by omega⟩
       · have := hgj.trans hg2
         rw [hj1]; exact this
       · rw [hj1]
@@ -68,15 +80,28 @@ theorem gvr_thunks_loop {nodes : List ir.program.Node} (vs : alloc.vec.Vec Usize
         have : ids th1 = ids th ++ [i2.val] := by simp [ids, hth1]
         rw [this]
         exact List.rel_append (hthj.imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_thunk hg2.1 h) (.cons hth2 .nil)
+      · intro out tail more
+        rw [hj1] at more
+        rw [hth1, List.drop_append_of_le_length (by omega), List.append_assoc]
+        apply earlier
+        rw [List.drop_eq_getElem_cons hlt]
+        exact .next h2 hg2 more
     · have hcmp : ¬ (j < alloc.vec.Vec.len vs) := by simp [alloc.vec.Vec.len]; scalar_tac
       simp only [hcmp, ↓reduceIte, spec_ok]
       have : j.val = vs.val.length := by omega
-      refine ⟨by rw [← this]; exact hgj, ?_⟩
+      refine ⟨by rw [← this]; exact hgj, ?_, ?_⟩
+      case refine_2 =>
+        simpa using earlier h1 [] (by rw [this,List.drop_length]; exact .finish)
       have hxl' : xs.take j.val = xs := by
         rw [List.take_of_length_le]; omega
       rw [hxl'] at hthj
       exact hthj
-  · exact ⟨hk, hg, hth⟩
+  · have len : thunks.val.length = k.val := by
+      have := hth.length_eq
+      simpa [ids,List.length_take, hxl, hk] using this
+    refine ⟨hk,hg,hth,le_rfl,?_⟩
+    intro out tail more
+    simpa [len] using more
 
 
 /-- The end of the reading of a list, as the Rust has it. -/
@@ -120,7 +145,7 @@ theorem gvr_list_fin {γ : Type} {ctx : eval.context.Ctx} {c : Ctx} {heap : eval
       have := hvs.length_eq; simpa [ids] using this
     have hloop := gvr_thunks_loop vs xs heap hvs (by omega) heap (alloc.vec.Vec.new Usize) 0#usize
       (by simp) ⟨HeapSpec.heapExtends_refl _, hwf, by omega, id⟩ (by simp [ids, alloc.vec.Vec.new])
-    obtain ⟨⟨heap1, thunks⟩, h1, hg1, hth⟩ := s1_spec_exists hloop
+    obtain ⟨⟨heap1, thunks⟩, h1, hg1, hth, -⟩ := s1_spec_exists hloop
     simp only at hg1 hth
     dsimp only
     rw [h1]

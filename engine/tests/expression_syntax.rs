@@ -52,7 +52,7 @@ rule r: flag
     let engine = document::load_ok(code);
     for invalid in ["accept", "reject"] {
         let a = engine
-            .evaluate("test", "2026", data! {"flag":invalid})
+            .evaluate("test", "2026", "2026", data! {"flag":invalid})
             .unwrap();
         let failures = a["r"].violations();
         assert_eq!(failures.len(), 1);
@@ -71,9 +71,13 @@ This spec determines graduation.
 data score: number
 rule graduates: score > 5
 "#;
-    let plan = document::load_ok(code).plan("exam", "2026-01-01").unwrap();
+    let plan = document::load_ok(code).plan("exam").unwrap();
     assert_eq!(
-        plan.show().declaration.commentary.as_deref(),
+        plan.show("2026-01-01")
+            .unwrap()
+            .declaration
+            .commentary
+            .as_deref(),
         Some("This spec determines graduation.")
     );
 }
@@ -133,10 +137,10 @@ data n: 2
 uses lemma std
 "#;
     for source in [ordered, reordered] {
-        let plan = document::load_ok(source).plan("s", "2026").unwrap();
-        let a = plan.evaluate(data! {}).unwrap();
+        let plan = document::load_ok(source).plan("s").unwrap();
+        let a = plan.evaluate("2026", "2026", data! {}).unwrap();
         assert_eq!(a["doubled"], 4);
-        let meta = &plan.show().declaration.meta_fields;
+        let meta = &plan.show("2026").unwrap().declaration.meta_fields;
         assert_eq!(meta.len(), 1);
         assert_eq!(meta[0].key, "title");
         assert_eq!(meta[0].value.to_string(), "Order");

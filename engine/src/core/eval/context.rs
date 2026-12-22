@@ -17,7 +17,8 @@ use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Definition, Exprs, Member, Node, Program, Table};
 use crate::ir::syntax::{Elem, Ty};
-use crate::plan::occurrences::{body_op, part, part_len};
+use crate::plan::occurrences::{body_op, part, part_len, Direct};
+use crate::plan::premises::TableBuffer;
 use crate::plan::room::{room, try_index};
 
 /// The application with a name in a definition: the label of the member whose expression holds
@@ -254,7 +255,7 @@ struct ApplicationSearch {
     stack: IdStack,
 }
 
-trait SearchBuffer {
+pub(super) trait SearchBuffer {
     fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop>;
     fn record(
         &mut self,
@@ -265,7 +266,7 @@ trait SearchBuffer {
     ) -> Result<(), Stop>;
 }
 
-struct DirectSearch;
+pub(super) struct DirectSearch;
 
 impl SearchBuffer for DirectSearch {
     fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop> {
@@ -789,8 +790,8 @@ pub fn dimension_plus_multiple(
     a: &[(usize, i128)],
     b: &[(usize, i128)],
     k: i64,
+    mut out: Vec<(usize, i128)>,
 ) -> Vec<(usize, i128)> {
-    let mut out = Vec::new();
     let mut i = 0;
     let mut j = 0;
     while unmerged(a, i, b, j) {
@@ -817,8 +818,7 @@ pub fn dimension_plus_multiple(
 
 /// A dimension in `i128` as one of `i64`: the dimension of a unit that a program or a request of
 /// the shape of a member names fits.
-fn narrow_dimension(d: &[(usize, i128)]) -> Vec<(usize, i64)> {
-    let mut out = Vec::new();
+fn narrow_dimension(d: &[(usize, i128)], mut out: Vec<(usize, i64)>) -> Vec<(usize, i64)> {
     let mut i = 0;
     while i < d.len() {
         if d[i].1 < (i64::MIN as i128) || d[i].1 > (i64::MAX as i128) {
@@ -841,20 +841,44 @@ pub fn same_wide_dimension(wide: &[(usize, i128)], d: &[(usize, i64)]) -> bool {
     same
 }
 
+/// The planner derives each measure. Evaluation uses the same storage decision
+/// for that derivation and the buffers holding the running sum.
+pub(super) trait DimensionBuffer:
+    TableBuffer<(usize, i128)> + TableBuffer<(usize, i64)>
+{
+    fn measure(&mut self, program: &Program, id: usize) -> Result<Option<Vec<(usize, i64)>>, Stop>;
+}
+
+impl DimensionBuffer for Direct {
+    fn measure(&mut self, program: &Program, id: usize) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+        Ok(crate::plan::measures::dim(program, id))
+    }
+}
+
+impl<M: Storage> DimensionBuffer for M {
+    fn measure(&mut self, program: &Program, id: usize) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+        crate::plan::measures::try_dim(self, program, id)
+    }
+}
+
 impl<'a> Ctx<'a> {
     /// The dimension of a measure of the program: Lean `Program.dim`, which the plan decides
     /// (`plan::measures::dim`, exponents of any size, narrowed): the exponents of a measure of a
     /// representable program are of an `i64`.
-    fn dimension_of_measure(self, measure: usize) -> Vec<(usize, i128)> {
-        match crate::plan::measures::dim(self.program, measure) {
+    fn dimension_of_measure<M: DimensionBuffer>(
+        self,
+        measure: usize,
+        host: &mut M,
+    ) -> Result<Vec<(usize, i128)>, Stop> {
+        match host.measure(self.program, measure)? {
             Some(d) => {
-                let mut wide = Vec::new();
+                let mut wide = host.fresh(d.len())?;
                 let mut i = 0;
                 while i < d.len() {
                     wide.push((d[i].0, d[i].1 as i128));
                     i += 1;
                 }
-                wide
+                Ok(wide)
             }
             None => {
                 panic!("BUG: the dimension of a measure of the program has exponents of an i64")
@@ -865,19 +889,44 @@ impl<'a> Ctx<'a> {
     /// The dimension of the units of factors, each a measure and an exponent: Lean
     /// `Program.factorsDim`, in `i128`.
     pub fn factors_dimension(self, factors: &[(usize, i64)]) -> Vec<(usize, i128)> {
+        match self.try_factors_dimension(factors, &mut Direct) {
+            Ok(d) => d,
+            Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+        }
+    }
+
+    pub(super) fn try_factors_dimension<M: DimensionBuffer>(
+        self,
+        factors: &[(usize, i64)],
+        host: &mut M,
+    ) -> Result<Vec<(usize, i128)>, Stop> {
         let mut sum: Vec<(usize, i128)> = Vec::new();
         let mut i = 0;
         while i < factors.len() {
-            let d = self.dimension_of_measure(factors[i].0);
-            sum = dimension_plus_multiple(&sum, &d, factors[i].1);
+            let d = self.dimension_of_measure(factors[i].0, host)?;
+            let out = host.fresh(sum.len() + d.len())?;
+            sum = dimension_plus_multiple(&sum, &d, factors[i].1, out);
             i += 1;
         }
-        sum
+        Ok(sum)
     }
 
     /// The dimension of the units of factors that a dimension of a type is (it fits an `i64`).
     pub fn factors_dimension_narrow(self, factors: &[(usize, i64)]) -> Vec<(usize, i64)> {
-        narrow_dimension(&self.factors_dimension(factors))
+        match self.try_factors_dimension_narrow(factors, &mut Direct) {
+            Ok(d) => d,
+            Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
+        }
+    }
+
+    pub(super) fn try_factors_dimension_narrow<M: DimensionBuffer>(
+        self,
+        factors: &[(usize, i64)],
+        host: &mut M,
+    ) -> Result<Vec<(usize, i64)>, Stop> {
+        let wide = self.try_factors_dimension(factors, host)?;
+        let out = host.fresh(wide.len())?;
+        Ok(narrow_dimension(&wide, out))
     }
 }
 

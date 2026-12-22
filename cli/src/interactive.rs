@@ -1,4 +1,4 @@
-use crate::evaluation::{bind, Evaluation};
+use crate::evaluation::{bind, Evaluation, Target};
 use anyhow::{Context, Result};
 use chrono::NaiveDate;
 use inquire::{validator::Validation, Confirm, DateSelect, MultiSelect, Select, Text};
@@ -7,7 +7,7 @@ use lemma_engine::{
     parsing::{
         DataValue, ParentType, ParsedValue, PrimitiveKind, TimezoneValue, TypeConstraintCommand,
     },
-    Choice, Engine, InputKind, Plan, Spec, SpecName,
+    Choice, Engine, InputKind, Spec, SpecName,
 };
 use serde_json::{json, Value};
 use std::str::FromStr;
@@ -25,7 +25,7 @@ fn spec_picker_label(spec: &Spec) -> String {
     )
 }
 
-pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>) -> Result<Plan> {
+pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>) -> Result<Target> {
     let date = match effective {
         Some(raw) => lemma_engine::parsing::parser::selection_date(raw)?,
         None => crate::openapi::now(),
@@ -77,12 +77,12 @@ pub fn select_plan(engine: &Engine, args: &[String], effective: Option<&String>)
         Some(repo) => (repo, name).into(),
         None => name.into(),
     };
-    Ok(engine.plan(target, &date.to_string())?)
+    Ok(Target::new(engine, target, &date.to_string())?)
 }
 
-pub fn select_rules(plan: &Plan) -> Result<Vec<String>> {
-    let names: Vec<_> = plan
-        .show()
+pub fn select_rules(target: &Target) -> Result<Vec<String>> {
+    let names: Vec<_> = target
+        .spec()
         .declaration
         .rules
         .iter()
@@ -166,7 +166,7 @@ fn row_schema<'a>(schema: &'a Value, property: &'a Value) -> Option<&'a Value> {
 }
 
 fn list_prompts(
-    plan: &Plan,
+    target: &Target,
     schema: &Value,
     object: &Value,
     rules: &[String],
@@ -184,12 +184,16 @@ fn list_prompts(
                 return None;
             }
             if prefix.is_empty()
-                && !plan.needed_by(name)?.into_iter().any(|rule| {
-                    rules.is_empty()
-                        || rules
-                            .iter()
-                            .any(|selected| selected.eq_ignore_ascii_case(rule))
-                })
+                && !target
+                    .plan
+                    .needed_by(target.effective_at, name)?
+                    .into_iter()
+                    .any(|rule| {
+                        rules.is_empty()
+                            || rules
+                                .iter()
+                                .any(|selected| selected.eq_ignore_ascii_case(rule))
+                    })
             {
                 return None;
             }
@@ -252,9 +256,12 @@ enum Task {
     Again(String),
 }
 
-pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<()> {
-    let schema = plan.input_schema();
-    let mut tasks = list_prompts(plan, &schema, &schema, rules, input, "")
+pub fn prompt_data(target: &Target, rules: &[String], input: &mut Value) -> Result<()> {
+    let schema = target
+        .plan
+        .input_schema(target.effective_at)
+        .expect("BUG: validated target has a schema");
+    let mut tasks = list_prompts(target, &schema, &schema, rules, input, "")
         .into_iter()
         .rev()
         .map(Task::Offer)
@@ -263,7 +270,7 @@ pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<(
     while let Some(task) = tasks.pop() {
         match task {
             Task::Fill => {
-                let evaluation = Evaluation::run(plan, bind(plan, input.clone(), &[])?, rules)?;
+                let evaluation = Evaluation::run(target, bind(target, input.clone(), &[])?, rules)?;
                 let Some(key) = next_prompt(&evaluation, input) else {
                     continue;
                 };
@@ -282,11 +289,11 @@ pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<(
                 }
                 let choices = evaluation.choices(&key);
                 loop {
-                    let value = prompt_value(plan, &schema, &key, choices.as_deref())?;
+                    let value = prompt_value(target, &schema, &key, choices.as_deref())?;
                     let mut candidate = input.clone();
                     write_at(&mut candidate, &key, value);
-                    match bind(plan, candidate.clone(), &[])
-                        .and_then(|data| Evaluation::run(plan, data, rules))
+                    match bind(target, candidate.clone(), &[])
+                        .and_then(|data| Evaluation::run(target, data, rules))
                     {
                         Ok(_) => {
                             *input = candidate;
@@ -341,7 +348,7 @@ pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<(
                 .expect("BUG: row schema");
                 tasks.push(Task::Again(key));
                 tasks.extend(
-                    list_prompts(plan, &schema, row, rules, input, &prefix)
+                    list_prompts(target, &schema, row, rules, input, &prefix)
                         .into_iter()
                         .rev()
                         .map(Task::Offer),
@@ -363,38 +370,51 @@ pub fn prompt_data(plan: &Plan, rules: &[String], input: &mut Value) -> Result<(
     }
     Ok(())
 }
-fn constraints(plan: &Plan, key: &str, unit: Option<&str>) -> Result<NumericConstraints> {
-    let mut limits = NumericConstraints {
-        minimum: None,
-        maximum: None,
-        decimals: None,
-        help: plan.help(key).unwrap_or_default().into(),
-    };
-    for bound in plan.bounds(key).into_iter().flatten() {
+fn constraints(target: &Target, key: &str, unit: Option<&str>) -> Result<NumericConstraints> {
+    let mut limits = crate::unit_value_prompt::MagnitudeConstraints::default();
+    for bound in target
+        .plan
+        .bounds(target.effective_at, key)
+        .into_iter()
+        .flatten()
+    {
         let value = match &bound.value {
             ParsedValue::Number(n) => Some(n.clone()),
-            ParsedValue::NumberWithUnit(..) => plan
-                .constraint_magnitude(key, &bound.value, unit)
+            ParsedValue::NumberWithUnit(..) => target
+                .plan
+                .constraint_magnitude(target.effective_at, key, &bound.value, unit)
                 .map(|s| s.parse::<DecimalNumber>())
                 .transpose()?,
             _ => None,
         };
         match bound.command {
+            TypeConstraintCommand::Above => limits.above = limits.above.max(value),
+            TypeConstraintCommand::Below => {
+                if let Some(v) = value {
+                    limits.below = Some(match limits.below {
+                        Some(prior) => prior.min(v),
+                        None => v,
+                    });
+                }
+            }
             TypeConstraintCommand::Minimum => limits.minimum = value,
             TypeConstraintCommand::Maximum => limits.maximum = value,
-            TypeConstraintCommand::Decimals => {
-                limits.decimals =
-                    value.map(|n| n.to_u32().expect("BUG: a checked decimals bound is a u32"))
-            }
             _ => {}
         }
     }
-    Ok(limits)
+    Ok(NumericConstraints {
+        magnitude: limits,
+        help: target
+            .plan
+            .help(target.effective_at, key)
+            .unwrap_or_default()
+            .into(),
+    })
 }
 
-fn input_label(plan: &Plan, key: &str, kind: PrimitiveKind) -> String {
-    let base = plan
-        .show()
+fn input_label(target: &Target, key: &str, kind: PrimitiveKind) -> String {
+    let base = target
+        .spec()
         .declaration
         .data
         .iter()
@@ -414,15 +434,15 @@ fn input_label(plan: &Plan, key: &str, kind: PrimitiveKind) -> String {
 }
 
 fn prompt_value(
-    plan: &Plan,
+    target: &Target,
     schema: &Value,
     key: &str,
     choices: Option<&[Choice]>,
 ) -> Result<Value> {
-    let InputKind::Scalar(kind) = plan.input_kind(key)? else {
+    let InputKind::Scalar(kind) = target.plan.input_kind(target.effective_at, key)? else {
         anyhow::bail!("Expected a scalar input at {key}")
     };
-    let label = input_label(plan, key, kind);
+    let label = input_label(target, key, kind);
     if let Some(options) = choices.filter(|choices| !choices.is_empty()) {
         let names = options
             .iter()
@@ -434,21 +454,25 @@ fn prompt_value(
         let index = Select::new(&label, names).raw_prompt()?.index;
         return Ok(serde_json::to_value(&options[index])?);
     }
-    let suggested = plan.suggestion(key);
+    let suggested = target.plan.suggestion(target.effective_at, key);
     let default = suggested.map(ToString::to_string);
-    let help = plan.help(key).unwrap_or_default();
+    let help = target
+        .plan
+        .help(target.effective_at, key)
+        .unwrap_or_default();
     let text = match kind {
         PrimitiveKind::Boolean => prompt_boolean_data(&label, key, suggested)?,
         PrimitiveKind::Date => prompt_date_data(&label, key, suggested)?,
         PrimitiveKind::Number => prompt_decimal_input(
             &label,
             default.as_deref(),
-            &constraints(plan, key, None)?,
+            &constraints(target, key, None)?,
             "10",
         )?,
         PrimitiveKind::Text => {
-            let length = plan
-                .bounds(key)
+            let length = target
+                .plan
+                .bounds(target.effective_at, key)
                 .into_iter()
                 .flatten()
                 .find(|b| b.command == TypeConstraintCommand::Length)
@@ -465,23 +489,24 @@ fn prompt_value(
         }
         PrimitiveKind::Time => prompt_simple_text(&label, default.as_deref(), help, "12:34:56")?,
         PrimitiveKind::Measure | PrimitiveKind::Ratio => {
-            let units: Vec<String> = if let Some(names) = plan.units(key) {
-                names.into_iter().map(str::to_owned).collect()
-            } else if kind == PrimitiveKind::Ratio {
-                vec!["percent".into(), "permille".into()]
-            } else {
-                field_schema(schema, key)
-                    .and_then(|field| field["x-lemma-type"]["units"].as_array())
-                    .into_iter()
-                    .flatten()
-                    .map(|unit| {
-                        unit["name"]
-                            .as_str()
-                            .expect("BUG: planned unit name")
-                            .to_owned()
-                    })
-                    .collect()
-            };
+            let units: Vec<String> =
+                if let Some(names) = target.plan.units(target.effective_at, key) {
+                    names.into_iter().map(str::to_owned).collect()
+                } else if kind == PrimitiveKind::Ratio {
+                    vec!["percent".into(), "permille".into()]
+                } else {
+                    field_schema(schema, key)
+                        .and_then(|field| field["x-lemma-type"]["units"].as_array())
+                        .into_iter()
+                        .flatten()
+                        .map(|unit| {
+                            unit["name"]
+                                .as_str()
+                                .expect("BUG: planned unit name")
+                                .to_owned()
+                        })
+                        .collect()
+                };
             if units.is_empty() {
                 return Ok(Value::String(prompt_simple_text(
                     &label,
@@ -496,18 +521,17 @@ fn prompt_value(
                 }
                 _ => 0,
             };
-            let default_magnitude = suggested
-                .and_then(|v| plan.constraint_magnitude(key, v, Some(&units[default_unit_index])));
+            let default_magnitude = suggested.and_then(|v| {
+                target.plan.constraint_magnitude(
+                    target.effective_at,
+                    key,
+                    v,
+                    Some(&units[default_unit_index]),
+                )
+            });
             let per_unit_constraints = units
                 .iter()
-                .map(|unit| {
-                    let limits = constraints(plan, key, Some(unit))?;
-                    Ok(crate::unit_value_prompt::MagnitudeConstraints {
-                        minimum: limits.minimum,
-                        maximum: limits.maximum,
-                        decimals: limits.decimals,
-                    })
-                })
+                .map(|unit| Ok(constraints(target, key, Some(unit))?.magnitude))
                 .collect::<Result<Vec<_>>>()?;
             let answer = crate::unit_value_prompt::prompt_unit_value(
                 crate::unit_value_prompt::UnitValuePrompt {
@@ -604,9 +628,7 @@ struct TextConstraints {
 
 #[derive(Clone, Debug)]
 struct NumericConstraints {
-    minimum: Option<DecimalNumber>,
-    maximum: Option<DecimalNumber>,
-    decimals: Option<u32>,
+    magnitude: crate::unit_value_prompt::MagnitudeConstraints,
     help: String,
 }
 
@@ -784,37 +806,13 @@ fn prompt_simple_text(
 }
 
 fn validate_decimal_input(input: &str, constraints: &NumericConstraints) -> Validation {
-    let raw = input.trim();
-    if raw.is_empty() {
-        return Validation::Invalid("Value is required".into());
+    use crate::unit_value_prompt::{normalize_magnitude, validate_magnitude};
+    match normalize_magnitude(input)
+        .and_then(|clean| validate_magnitude(&clean, &constraints.magnitude))
+    {
+        Ok(()) => Validation::Valid,
+        Err(message) => Validation::Invalid(message.into()),
     }
-    let clean = raw.replace('_', "");
-    let provided_decimals = clean
-        .split_once('.')
-        .map(|(_, frac)| frac.len())
-        .unwrap_or(0);
-    if let Some(d) = constraints.decimals {
-        if provided_decimals > d as usize {
-            return Validation::Invalid(format!("Too many decimals (max {})", d).into());
-        }
-    }
-    let value = match clean.parse::<DecimalNumber>() {
-        Ok(v) => v,
-        Err(_) => {
-            return Validation::Invalid(format!("Invalid number: '{}'", raw).into());
-        }
-    };
-    if let Some(min) = &constraints.minimum {
-        if value < *min {
-            return Validation::Invalid(format!("Must be >= {}", min).into());
-        }
-    }
-    if let Some(max) = &constraints.maximum {
-        if value > *max {
-            return Validation::Invalid(format!("Must be <= {}", max).into());
-        }
-    }
-    Validation::Valid
 }
 
 fn prompt_decimal_input(
@@ -851,12 +849,12 @@ mod tests {
     use super::*;
     use lemma_engine::{parsing::DateTimeValue, Requirement};
 
-    fn plan(source: &str, name: &str) -> Plan {
+    fn plan(source: &str, name: &str) -> Target {
         let mut engine = Engine::new();
         engine.load(source).unwrap();
-        engine.plan(name, "2026").unwrap()
+        Target::new(&engine, name, "2026").unwrap()
     }
-    fn eval<'a>(plan: &'a Plan, input: Value, selected: &[&str]) -> Evaluation<'a> {
+    fn eval<'a>(plan: &'a Target, input: Value, selected: &[&str]) -> Evaluation<'a> {
         Evaluation::run(
             plan,
             bind(plan, input, &[]).unwrap(),
@@ -913,20 +911,45 @@ rule out: p
             "s",
         );
         assert_eq!(
-            constraints(&p, "p", None).unwrap().maximum,
+            constraints(&p, "p", None).unwrap().magnitude.maximum,
             Some(decimal_lit("1"))
         );
         let limits = constraints(&p, "p", Some("percent")).unwrap();
-        assert_eq!(limits.minimum, Some(decimal_lit("0")));
-        assert_eq!(limits.maximum, Some(decimal_lit("100")));
+        assert_eq!(limits.magnitude.minimum, Some(decimal_lit("0")));
+        assert_eq!(limits.magnitude.maximum, Some(decimal_lit("100")));
         assert!(matches!(
             validate_decimal_input("100", &limits),
             Validation::Valid
         ));
         assert_eq!(
             validation_message(validate_decimal_input("101", &limits)),
-            format!("Must be <= {}", limits.maximum.unwrap())
+            format!("Must be <= {}", limits.magnitude.maximum.unwrap())
         );
+    }
+
+    #[test]
+    fn strict_prompt_bounds_reject_equal_magnitudes_in_the_selected_unit() {
+        let p = plan(
+            "spec shipping
+data mass: measure
+  -> unit kilogram: 1
+  -> unit gram: 0.001
+  -> above 1 kilogram
+  -> below 2 kilogram
+rule weight: mass",
+            "shipping",
+        );
+        let limits = constraints(&p, "mass", Some("gram")).unwrap();
+        for (input, message) in [
+            ("1000", "Must be > 1000"),
+            ("1500", ""),
+            ("2000", "Must be < 2000"),
+        ] {
+            assert_eq!(
+                validation_message(validate_decimal_input(input, &limits)),
+                message
+            );
+        }
     }
 
     #[test]
@@ -943,19 +966,19 @@ rule out: mass
             "s",
         );
         assert_eq!(
-            constraints(&p, "mass", None).unwrap().maximum,
+            constraints(&p, "mass", None).unwrap().magnitude.maximum,
             Some(decimal_lit("10"))
         );
         let limits = constraints(&p, "mass", Some("gram")).unwrap();
 
-        assert_eq!(limits.maximum, Some(decimal_lit("10000")));
+        assert_eq!(limits.magnitude.maximum, Some(decimal_lit("10000")));
         assert!(matches!(
             validate_decimal_input("10000", &limits),
             Validation::Valid
         ));
         assert_eq!(
             validation_message(validate_decimal_input("10001", &limits)),
-            format!("Must be <= {}", limits.maximum.unwrap())
+            format!("Must be <= {}", limits.magnitude.maximum.unwrap())
         );
     }
 
@@ -963,7 +986,7 @@ rule out: mass
     fn picker_label_omits_repo_for_default_when_dep_shares_spec_name() {
         let e = colliding_alpha2_engine();
         let p = select_plan(&e, &["alpha2".into()], Some(&"2026".into())).unwrap();
-        assert_eq!(spec_picker_label(p.show()), "alpha2 (1 data, 1 rules)");
+        assert_eq!(spec_picker_label(p.spec()), "alpha2 (1 data, 1 rules)");
     }
 
     #[test]
@@ -989,7 +1012,7 @@ rule out: mass
     #[test]
     fn empty_spec_is_selectable_and_runnable() {
         let p = plan("spec empty_lib", "empty_lib");
-        assert_eq!(spec_picker_label(p.show()), "empty_lib (0 data, 0 rules)");
+        assert_eq!(spec_picker_label(p.spec()), "empty_lib (0 data, 0 rules)");
         assert!(select_rules(&p).unwrap().is_empty());
         let mut input = json!({});
         prompt_data(&p, &[], &mut input).unwrap();
@@ -1016,9 +1039,9 @@ rule r: a + b
     #[test]
     fn library_spec_with_data_and_no_rules_skips_rule_prompt() {
         let e = colliding_alpha2_engine();
-        let p = e.plan(("@iso/countries", "alpha2"), "2026").unwrap();
+        let p = Target::new(&e, ("@iso/countries", "alpha2"), "2026").unwrap();
         assert_eq!(
-            spec_picker_label(p.show()),
+            spec_picker_label(p.spec()),
             "@iso/countries alpha2 (1 data, 0 rules)"
         );
         assert!(select_rules(&p).unwrap().is_empty());
@@ -1066,7 +1089,10 @@ rule other: extra
 "#,
             "order",
         );
-        let schema = p.input_schema();
+        let schema = p
+            .plan
+            .input_schema(p.effective_at)
+            .expect("BUG: validated target has a schema");
         assert_eq!(
             list_prompts(&p, &schema, &schema, &[], &json!({}), ""),
             ["lines"]
@@ -1097,7 +1123,10 @@ rule total: lines -> sum qty
 "#,
             "order",
         );
-        let schema = p.input_schema();
+        let schema = p
+            .plan
+            .input_schema(p.effective_at)
+            .expect("BUG: validated target has a schema");
         assert_eq!(
             declared_row_count(field_schema(&schema, "lines").unwrap()),
             Some(1)
@@ -1123,7 +1152,10 @@ rule average: items -> avg score
 "#,
             "cart",
         );
-        let schema = p.input_schema();
+        let schema = p
+            .plan
+            .input_schema(p.effective_at)
+            .expect("BUG: validated target has a schema");
         assert_eq!(
             declared_row_count(field_schema(&schema, "items").unwrap()),
             Some(2)
@@ -1212,7 +1244,13 @@ rule premium: base * extra
         );
         let high = json!({"age":"80"});
         assert_eq!(
-            p.evaluate(bind(&p, high.clone(), &[]).unwrap()).unwrap()["base"].violations()[0]
+            {
+                let inputs = bind(&p, high.clone(), &[]).unwrap();
+                p.plan
+                    .evaluate(p.effective_at, &inputs.evaluation_at, inputs.data)
+            }
+            .unwrap()["base"]
+                .violations()[0]
                 .requirement,
             Requirement::Stated
         );
@@ -1230,9 +1268,13 @@ rule premium: (1 / denom) * extra
             .missing()
             .is_empty());
         assert_eq!(
-            second
-                .evaluate(bind(&second, json!({"denom":"0"}), &[]).unwrap())
-                .unwrap()["premium"]
+            {
+                let inputs = bind(&second, json!({"denom":"0"}), &[]).unwrap();
+                second
+                    .plan
+                    .evaluate(second.effective_at, &inputs.evaluation_at, inputs.data)
+            }
+            .unwrap()["premium"]
                 .violations()[0]
                 .requirement,
             Requirement::DivisorNotZero
@@ -1256,7 +1298,12 @@ rule premium: (1 / denom) * loading
             "demo",
         );
         let input = json!({"denom":"0"});
-        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        let result = {
+            let inputs = bind(&p, input.clone(), &[]).unwrap();
+            p.plan
+                .evaluate(p.effective_at, &inputs.evaluation_at, inputs.data)
+        }
+        .unwrap();
         assert!(result["premium"]
             .violations()
             .iter()
@@ -1285,7 +1332,12 @@ rule other: need
             "demo",
         );
         let input = json!({"denom":"0"});
-        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        let result = {
+            let inputs = bind(&p, input.clone(), &[]).unwrap();
+            p.plan
+                .evaluate(p.effective_at, &inputs.evaluation_at, inputs.data)
+        }
+        .unwrap();
         assert!(result["premium"]
             .violations()
             .iter()
@@ -1294,9 +1346,12 @@ rule other: need
         assert_eq!(ev.missing().into_iter().collect::<Vec<_>>(), ["need"]);
         assert_eq!(next_prompt(&ev, &input).as_deref(), Some("need"));
         let supplied = json!({"denom":"0","need":"12"});
-        let after = p
-            .evaluate(bind(&p, supplied.clone(), &[]).unwrap())
-            .unwrap();
+        let after = {
+            let inputs = bind(&p, supplied.clone(), &[]).unwrap();
+            p.plan
+                .evaluate(p.effective_at, &inputs.evaluation_at, inputs.data)
+        }
+        .unwrap();
         assert!(after["premium"]
             .violations()
             .iter()
@@ -1326,7 +1381,12 @@ rule premium: loading / denom
         let ev = eval(&p, input.clone(), &["premium"]);
         assert_eq!(next_prompt(&ev, &input).as_deref(), Some("loading"));
         let input = json!({"denom":"0","loading":"1"});
-        let result = p.evaluate(bind(&p, input.clone(), &[]).unwrap()).unwrap();
+        let result = {
+            let inputs = bind(&p, input.clone(), &[]).unwrap();
+            p.plan
+                .evaluate(p.effective_at, &inputs.evaluation_at, inputs.data)
+        }
+        .unwrap();
         assert!(result["premium"]
             .violations()
             .iter()

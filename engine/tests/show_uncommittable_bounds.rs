@@ -24,19 +24,24 @@ fn bounds_and_suggestions_at_the_range_load() {
     let largest = power_of_ten(LARGEST_POWER);
     for command in ["minimum", "maximum"] {
         let plan = document::load_ok(measure_spec(&format!("{command} {largest} eur")))
-            .plan("t", "2026")
+            .plan("t")
             .unwrap();
-        let bound = &plan.bounds("money").unwrap()[0];
+        let bound = &plan.bounds("2026", "money").unwrap()[0];
         assert_eq!(
-            plan.constraint_magnitude("money", &bound.value, Some("eur")),
+            plan.constraint_magnitude("2026", "money", &bound.value, Some("eur")),
             Some(largest.clone())
         );
     }
     let plan = document::load_ok(measure_spec(&format!("suggest {largest} eur")))
-        .plan("t", "2026")
+        .plan("t")
         .unwrap();
     assert_eq!(
-        plan.constraint_magnitude("money", plan.suggestion("money").unwrap(), Some("eur")),
+        plan.constraint_magnitude(
+            "2026",
+            "money",
+            plan.suggestion("2026", "money").unwrap(),
+            Some("eur")
+        ),
         Some(largest)
     );
 }
@@ -67,18 +72,18 @@ rule r: money
 #[test]
 fn committable_minimum_at_10_pow_28_loads() {
     let plan = document::load_ok(measure_spec(&format!("minimum {COMMITTABLE_BOUND} eur")))
-        .plan("t", "2026")
+        .plan("t")
         .unwrap();
-    let bound = &plan.bounds("money").unwrap()[0];
+    let bound = &plan.bounds("2026", "money").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_BOUND)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("eur"))
+        .constraint_magnitude("2026", "money", value, Some("eur"))
         .unwrap();
     assert_eq!(serde_json::to_value(shown).unwrap(), COMMITTABLE_BOUND);
 }
@@ -95,18 +100,18 @@ fn minimum_with_milli_unit_loads_and_show_converts() {
     let plan = document::load_ok(measure_spec_with_milli(&format!(
         "minimum {COMMITTABLE_EUR_MINIMUM_FOR_MILLI} eur"
     )))
-    .plan("t", "2026")
+    .plan("t")
     .unwrap();
-    let bound = &plan.bounds("money").unwrap()[0];
+    let bound = &plan.bounds("2026", "money").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_EUR_MINIMUM_FOR_MILLI)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("milli"))
+        .constraint_magnitude("2026", "money", value, Some("milli"))
         .unwrap();
     assert_eq!(
         serde_json::to_value(shown).unwrap(),
@@ -119,18 +124,18 @@ fn maximum_with_milli_unit_loads_and_show_converts() {
     let plan = document::load_ok(measure_spec_with_milli(&format!(
         "maximum {COMMITTABLE_EUR_MINIMUM_FOR_MILLI} eur"
     )))
-    .plan("t", "2026")
+    .plan("t")
     .unwrap();
-    let bound = &plan.bounds("money").unwrap()[0];
+    let bound = &plan.bounds("2026", "money").unwrap()[0];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_EUR_MINIMUM_FOR_MILLI)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("milli"))
+        .constraint_magnitude("2026", "money", value, Some("milli"))
         .unwrap();
     assert_eq!(
         serde_json::to_value(shown).unwrap(),
@@ -143,16 +148,16 @@ fn suggest_with_milli_unit_loads_and_show_converts() {
     let plan = document::load_ok(measure_spec_with_milli(&format!(
         "suggest {COMMITTABLE_EUR_MINIMUM_FOR_MILLI} eur"
     )))
-    .plan("t", "2026")
+    .plan("t")
     .unwrap();
-    let value = plan.suggestion("money").unwrap();
+    let value = plan.suggestion("2026", "money").unwrap();
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_EUR_MINIMUM_FOR_MILLI)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("milli"))
+        .constraint_magnitude("2026", "money", value, Some("milli"))
         .unwrap();
     assert_eq!(
         serde_json::to_value(shown).unwrap(),
@@ -163,18 +168,18 @@ fn suggest_with_milli_unit_loads_and_show_converts() {
 #[test]
 fn committable_maximum_at_10_pow_28_loads() {
     let plan = document::load_ok(measure_spec(&format!("maximum {COMMITTABLE_BOUND} eur")))
-        .plan("t", "2026")
+        .plan("t")
         .unwrap();
-    let bound = &plan.bounds("money").unwrap()[0];
+    let bound = &plan.bounds("2026", "money").unwrap()[0];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_BOUND)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("eur"))
+        .constraint_magnitude("2026", "money", value, Some("eur"))
         .unwrap();
     assert_eq!(serde_json::to_value(shown).unwrap(), COMMITTABLE_BOUND);
 }
@@ -189,16 +194,16 @@ fn oversize_maximum_literal_rejected_at_parse() {
 #[test]
 fn committable_suggest_at_10_pow_28_loads() {
     let plan = document::load_ok(measure_spec(&format!("suggest {COMMITTABLE_BOUND} eur")))
-        .plan("t", "2026")
+        .plan("t")
         .unwrap();
-    let value = plan.suggestion("money").unwrap();
+    let value = plan.suggestion("2026", "money").unwrap();
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some(COMMITTABLE_BOUND)
     );
     let shown = plan
-        .constraint_magnitude("money", value, Some("eur"))
+        .constraint_magnitude("2026", "money", value, Some("eur"))
         .unwrap();
     assert_eq!(serde_json::to_value(shown).unwrap(), COMMITTABLE_BOUND);
 }

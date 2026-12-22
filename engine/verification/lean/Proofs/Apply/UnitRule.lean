@@ -175,13 +175,12 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         have := hnamesRep.length_eq
         simpa using this
       obtain ⟨⟨sizes, heap1⟩, hsz, hgrew, hsizesRep⟩ := s1_spec_exists
-        (size_places_loop_spec' hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
+        (size_places_spec hwf henv.2.1.2.2.2.2 (alloc.vec.Vec.deref names) (alloc.vec.Vec.deref os)
           (fl.map fun f => (f.2.1, f.2.2.1)) os' hnamesRep (by simpa [Lemma.Proofs.deref_val] using hosrep)
           (unit_size_nodes hp (hE.unitSizes fl _ rfl hgets)) (by omega))
       simp only at hgrew hsizesRep
       have hszp : eval.units.size_places ctx heap (alloc.vec.Vec.deref names)
           (alloc.vec.Vec.deref os) = ok (sizes, heap1) := by
-        unfold eval.units.size_places
         exact hsz
       rw [hzl] at hgrew
       have hE1 := ga_stepEnv_ext henv.core hgrew.1 hgrew.2.1
@@ -265,8 +264,8 @@ theorem rule_unit {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           (hgrew.trans hgS).mono (by omega)
         have hhead : eval.steps.step ctx heap memo place 0#usize =
             (do
-              let reads1 ← eval.steps.step_unit_loop1 reads sizes 0#usize
-              let all ← eval.steps.step_unit_loop2 x os 0#usize
+              let reads1 ← eval.steps.step_unit_loop0 reads sizes 0#usize
+              let all ← eval.steps.step_unit_loop1 x os 0#usize
               let (s6, heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref all)
               match s6 with
               | eval.outcomes.Strict.Values vs =>

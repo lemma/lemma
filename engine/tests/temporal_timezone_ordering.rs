@@ -22,7 +22,12 @@ rule out: v
         .expect("parse specs with offset on effective_from");
 
     let r = engine
-        .evaluate("rate", "2026-01-01T12:00:00Z", data! {})
+        .evaluate(
+            "rate",
+            "2026-01-01T12:00:00Z",
+            "2026-01-01T12:00:00Z",
+            data! {},
+        )
         .expect("evaluate");
     assert_eq!(r["out"], 1);
 }
@@ -44,7 +49,12 @@ rule out: 20
         .unwrap();
 
     let r = engine
-        .evaluate("rate", "2026-01-01T12:00:00Z", data! {})
+        .evaluate(
+            "rate",
+            "2026-01-01T12:00:00Z",
+            "2026-01-01T12:00:00Z",
+            data! {},
+        )
         .unwrap();
     assert_eq!(r["out"], 10);
 }

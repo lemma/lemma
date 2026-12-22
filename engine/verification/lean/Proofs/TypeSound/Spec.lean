@@ -164,6 +164,7 @@ def Fam.unit : Expr → Prop
 def Fam.prim : Expr → Prop
   | .prim .. => True
   | .range .. => True
+  | .isVeto _ => True
   | .lower _ => True
   | .upper _ => True
   | .member .. => True

@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 public import Proofs.TypeSound.Main5
 public import Proofs.Determinism
 public import Proofs.FinalIsFinal
@@ -18,9 +19,6 @@ open Classical
 
 /-! ## What a later outcome owes an earlier one -/
 
-/-- Every source of the outcome is final. -/
-def Outcome.AllFinal (o : Outcome) : Prop := ∀ s ∈ o.sources, s.IsFinal = true
-
 /-- The outcome `o'` keeps what `o` has to keep: a value stays the same value, and when every
 source of `o` is final (a value included), `o'` is `o` itself. -/
 def Ob (o o' : Outcome) : Prop :=
@@ -36,6 +34,9 @@ theorem Outcome.allFinal_val (v : Value) : (Outcome.val v).AllFinal := by
 /-- An outcome that is kept when all its sources are final keeps what it owes. -/
 theorem Ob.of_eq {o o' : Outcome} (h : o.AllFinal → o' = o) : Ob o o' :=
   ⟨fun v hv => by subst hv; exact h (Outcome.allFinal_val v), h⟩
+
+theorem Ob.inspectVeto {o o' : Outcome} (h : Ob o o') : Ob o.inspectVeto o'.inspectVeto :=
+  Ob.of_eq fun final => congrArg Outcome.inspectVeto (h.2 (o.inspectVeto_allFinal.mp final))
 
 theorem Ob.val_left {v : Value} {o' : Outcome} (h : Ob (.val v) o') : o' = .val v := h.1 v rfl
 
@@ -61,12 +62,6 @@ def Memo.Rel (M M' : Memo) : Prop := ∀ π o o', M π = some o → M' π = some
 theorem Memo.Rel.val {M M' : Memo} (hR : M.Rel M') {π : Place} {v : Value} {o' : Outcome}
     (hm : M π = some (.val v)) (hm' : M' π = some o') : o' = .val v :=
   (hR π _ _ hm hm').val_left
-
-theorem Source.isFinal_of_ne {s : Source} (h : s.requirement ≠ .present) : s.IsFinal = true := by
-  unfold Source.IsFinal
-  cases hr : s.requirement with
-  | present => exact (h hr).elim
-  | _ => rfl
 
 /-! ## Operators that read all their operands -/
 
@@ -622,6 +617,9 @@ theorem Step.ob {c : Ctx} {r' : Key → Option ReqVal} {M M' : Memo} (hR : M.Rel
     {rs rs' : List Place} {o o' : Outcome} (h : Step c M π rs o)
     (h' : Step (c.withReq r') M' π rs' o') : Ob o o' := by
   cases h with
+  | isVeto read =>
+    cases h' with
+    | isVeto later => exact (hR _ _ _ read later).inspectVeto
   | boolean => cases h'; exact Ob.refl _
   | number => cases h'; exact Ob.refl _
   | text => cases h'; exact Ob.refl _

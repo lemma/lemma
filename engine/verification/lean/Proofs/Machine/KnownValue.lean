@@ -5,7 +5,6 @@ public import Proofs.Steps.GivenShapeTop
 public import Proofs.Steps.GivenPathRead
 public import Proofs.Steps.ListsCIter
 public import Proofs.Steps.StepKeyedElement
-public import Proofs.Steps.GivenCloseDims
 public import Proofs.Steps.GivenCtxRanks
 public import Proofs.CommonRust
 
@@ -176,7 +175,7 @@ theorem KnownNamed.rep {nodes : List ir.program.Node} {c : Ctx} {heap : eval.hea
 /-! ## The shape of the value -/
 
 /-- `shape_of_member`: whether the value has the shape of the member. -/
-theorem shape_of_member_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+theorem shape_of_member_checked {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
     {frame l rv : Usize} {Φ : Frame} {D : Definition} {m : MemberDecl} {ln : Nat}
     (hf : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hl : l.val = ln)
@@ -184,7 +183,10 @@ theorem shape_of_member_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
     {RV : ReqVal} (hRV : ReqValRep ctx.request.values.val heap rv.val RV) (hnamed : RV.Named)
     {known : eval.given.KnownPaths} {F : Prop}
     (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known RV) :
-    ∃ b, eval.given.shape_of_member ctx heap frame l rv known = ok b ∧
+    ∃ src raw b, eval.given.supplied_member ctx heap frame l = ok src ∧
+      ctx.request.values.val[rv.val]? = some raw ∧ src.frame = frame ∧ TyRep src.ty m.ty ∧
+      F1.DimCall c.prog (fun buffer state =>
+      eval.given.try_shape_top buffer ctx known src raw state) b (ReqStepRoom RV) ∧
       (b = true ↔ Shape c Φ.instance.definition ln m.ty RV) := by
   have hP : ProgramRep ctx.program c.prog := hE.1.1
   have hT : TablesRep ctx.program ctx.annotations ctx.tables := hE.2.1.2.2.2.2
@@ -196,12 +198,26 @@ theorem shape_of_member_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c :
   simp only [hl, hm] at ho
   obtain ⟨mm, rfl, hmm⟩ := ho
   obtain ⟨b, hbe, hiff⟩ := gs_shape_top gvSizeRow_proof gvUnitRank_proof gvMemberRank_proof
-    gvFactorsDim_proof hE
+    hE
     { frame := frame, «instance» := i2, definition := d2, label := l, ty := mm.ty }
     Φ.instance ln m.ty hd2.1 hl ⟨D, m, hD, hm⟩ hmm.2.1 rv.val rvR RV hRV hid hnamed hK
-  refine ⟨b, ?_, hiff⟩
-  unfold eval.given.shape_of_member
-  simp only [hi2e, hd2e, hoe, bind_ok, HeapSpec.copy_ty_ok, Lemma.Link.HeapSpec.vec_index_ok hid, hbe]
+  refine ⟨⟨frame,i2,d2,l,mm.ty⟩,rvR,b,?_,hid,rfl,hmm.2.1,hbe,hiff⟩
+  simp only [eval.given.supplied_member,hi2e,hd2e,hoe,bind_ok]
+
+theorem shape_of_member_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnvCore ctx heap c memo es)
+    {frame l rv : Usize} {Φ : Frame} {D : Definition} {m : MemberDecl} {ln : Nat}
+    (hf : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hl : l.val = ln)
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member ln = some m)
+    {RV : ReqVal} (hRV : ReqValRep ctx.request.values.val heap rv.val RV) (hnamed : RV.Named)
+    {known : eval.given.KnownPaths} {F : Prop}
+    (hK : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known RV) :
+    ∃ b, eval.given.shape_of_member ctx heap frame l rv known = ok b ∧
+      (b = true ↔ Shape c Φ.instance.definition ln m.ty RV) := by
+  obtain ⟨src,raw,b,member,atIndex,_,_,call,result⟩ := shape_of_member_checked hE hf hl hD hm hRV hnamed hK
+  refine ⟨b,?_,result⟩
+  simp [eval.given.shape_of_member,member,HeapSpec.vec_index_ok atIndex,
+    eval.given.shape_top,call.direct,eval.given.direct_shape,uncurry]
 
 /-! ## The paths that are followed -/
 
@@ -413,10 +429,16 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
     (hrv : ReqValRep ctx.request.values.val heap rvu.val rv) (hsr : ReqStepRoom rv)
+    {supplied : alloc.vec.Vec Usize} (collected : ctx.request.amounts rvu = ok supplied)
     {M' : Memo} {rs' : List Place} {o' : Outcome} (hle : (Memo.ofEntries es).Le M')
     (hst : Step c M' ⟨Φ, .given l fb⟩ rs' o') :
-    ∃ r self' heap', eval.paths.NamedPaths.known_value self ctx heap memo place (lu, rvu) =
+    ∃ empty cache initial, eval.given.KnownPaths.new = ok empty ∧
+      self.paths.know_amounts ctx heap empty (alloc.vec.Vec.deref supplied) = ok (cache,initial) ∧
+      ∃ valid, eval.given.shape_of_member ctx heap place.frame lu rvu initial = ok valid ∧
+      ∃ r self' heap', eval.paths.NamedPaths.known_value {self with paths := cache}
+        ctx heap memo valid initial =
         ok (r, self', heap') ∧
+      Routed c heap.cells.val.length ctx heap memo {self with paths := cache} valid initial r self' heap' ∧
       HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧
       (CellsSmall heap → CellsSmall heap') ∧ (∃ ps', PathsInv ctx heap' c self'.paths ps') ∧
       ∃ qs' As', FoundRep ctx.program.exprs.nodes.val heap' c (Memo.ofEntries es) self'.index
@@ -466,8 +488,11 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     | givenPresent _ hr' => rw [hr] at hr'; cases hr'
   obtain ⟨kn0, hnew, B0⟩ := KnownBase.new (c := c) (heap := heap)
   obtain ⟨am, hame, ys, ham, hys⟩ := Lemma.Link.s1_spec_exists (amounts_spec hrv hsr)
+  rw [hame] at collected
+  have same := ok_injective collected
+  subst supplied
   obtain ⟨⟨p, kn1⟩, hkve, ps', hI', hps, hkn⟩ :=
-    Lemma.Link.s1_spec_exists (know_value_loop_spec E hI B0 hcells am ys ham)
+    Lemma.Link.s1_spec_exists (know_amounts_loop_spec E hI B0 hcells am ys ham)
   simp only at hI' hkn
   obtain ⟨qk, B1, -, hin, hof⟩ := hkn.base hcells B0
   have hids := amountIds_flat ham
@@ -498,16 +523,19 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
     exact hf.site_rep
   obtain ⟨b, hbe, hiff⟩ := shape_of_member_ok hE hfr hl hD hm hrv hnamed
     (hN.rep (nodes := ctx.program.exprs.nodes.val) (M := Memo.ofEntries es) (F := False) id)
-  unfold eval.paths.NamedPaths.known_value
-  simp only [hnew, bind_ok, eval.paths.Paths.know_value, hame, hkve, uncurry_apply_pair, hbe]
+  refine ⟨kn0,p,kn1,hnew,hkve,b,hbe,?_⟩
   cases b with
   | false =>
     have hns : ¬ Shape c Φ.instance.definition l m.ty rv := fun h => by
       have := hiff.mpr h
       cases this
-    refine ⟨.Ok kn1, { self with paths := p }, heap, by simp, heapExtends_refl heap, hw, id,
+    refine ⟨.Ok kn1, { self with paths := p }, heap, by
+      simp [eval.paths.NamedPaths.known_value,eval.paths.NamedPaths.try_known_value,uncurry],
+      ?_, heapExtends_refl heap, hw, id,
       ⟨ps', hI'⟩, qs, As, hF, List.prefix_refl _, List.prefix_refl _, List.prefix_refl _,
       Nat.le_refl _, hN.full hns, ?_, fun kp hmem => ?_⟩
+    · intro S ops model walk slot app frames limit state storage fits budget live
+      exact ⟨state,.inl ⟨by simp [eval.paths.NamedPaths.try_known_value],live⟩⟩
     · exact ⟨kn0, am, kn1, hnew, hame, hkn, fun h => (hns h).elim, fun _ => rfl⟩
     · obtain ⟨-, -, -, -, h0, -⟩ := hkp kp hmem
       exact ⟨[], by rw [h0]; exact .nil, .inl rfl⟩
@@ -528,17 +556,15 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       obtain ⟨k, hk, hp, hc, -, -⟩ := hkp kp0 hmem
       obtain ⟨K, I, R, hK, hpre, hat, -⟩ := named_followed (hsup M' rs' o' hst) hS hk hc hp ht
       exact ⟨K, hK, Lemma.Link.PathRep.lt hK, reqPaths_prefix (pathsRead_reqPaths hr hk) hpre, I, R, hat⟩
-    obtain ⟨⟨r, self1, heap1, known2⟩, hfe, hext, hw1, hsmall, hpaths, hidx, qs', As', hF', hq,
-      hA, hfd, -, hmatch⟩ := Lemma.Link.s1_spec_exists (find_known_ok hE (self := { self with paths := p }) hF hB
-        (by unfold HeapStepRoom at hroom; omega) hle kn1 href)
+    obtain ⟨r,self1,heap1,known2,hfe,routed,hext,hw1,hsmall,hpaths,hidx,qs',As',hF',hq,
+      hA,hfd,_,hmatch⟩ := find_known_ok hE (self := {self with paths := p}) hF hB
+        (by unfold HeapStepRoom at hroom; omega) hle kn1 href
     simp only at hext hw1 hsmall hpaths hidx hF' hfd hmatch
-    simp only [↓reduceIte, hfe, bind_ok, uncurry_apply_pair]
     have hI1 : PathsInv ctx heap1 c self1.paths ps' := by rw [hpaths]; exact hI'.mono hext
     cases r with
-    | Ok u =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    | none =>
       obtain ⟨hcl, hfill⟩ := hmatch
-      refine ⟨.Ok known2, self1, heap1, rfl, hext, hw1, hsmall, ⟨ps', hI1⟩, qs', As', hF', hq,
+      refine ⟨.Ok known2, self1, heap1, hfe, routed, hext, hw1, hsmall, ⟨ps', hI1⟩, qs', As', hF', hq,
         hA, hfd, hcl, ?_, ?_, fun kp hmem => ?_⟩
       rotate_right
       · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
@@ -561,13 +587,10 @@ theorem known_value_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
           fun h => (h hS).elim⟩
       · exact ⟨kn0, am, kn1, hnew, hame, hkn.mono hext, fun _ => ⟨hidx, hfill⟩,
           fun h => (h hS).elim⟩
-    | Err pl =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from]
+    | some pl =>
       obtain ⟨hcl, πp, K, hpl, hnone, ⟨kp0, hmem, t, ht, hK⟩, hall⟩ := hmatch
       obtain ⟨k0, hk0, hp0, hc0, -, -⟩ := hkp kp0 hmem
-      refine ⟨.Err pl, self1, heap1, by simp, hext, hw1, hsmall, ⟨ps', hI1⟩, qs', As', hF', hq,
+      refine ⟨.Err pl, self1, heap1, hfe, routed, hext, hw1, hsmall, ⟨ps', hI1⟩, qs', As', hF', hq,
         hA, hfd, hcl, πp, hpl, hnone, ?_, hS, kp0, k0, t, K, hk0, hp0, hc0, ht, hK, hall⟩
       intro M2 hM2 rs o hstep
       obtain ⟨K', I, R, hK', -, hat, hsub⟩ := named_followed (hsup M2 rs o hstep) hS hk0 hc0 hp0 ht

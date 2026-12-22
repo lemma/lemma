@@ -290,6 +290,7 @@ rule in_usd_ce: 1.6 eur_per_kg as usd_per_ce
         .evaluate(
             "bedragen",
             "2026",
+            "2026",
             data! {"usd_rate":Decimal::new(8,1), "pack_in_kilogram":Decimal::new(5,1)},
         )
         .unwrap();
@@ -329,12 +330,18 @@ rule x: 1 usd_per_ce
         .evaluate(
             "bedragen",
             "2026",
+            "2026",
             data! {"pack_in_kilogram":Decimal::new(5,1)},
         )
         .unwrap();
     assert_missing_scale(&missing_usd, "x", "usd_rate");
     let missing_ce = engine
-        .evaluate("bedragen", "2026", data! {"usd_rate":Decimal::new(8,1)})
+        .evaluate(
+            "bedragen",
+            "2026",
+            "2026",
+            data! {"usd_rate":Decimal::new(8,1)},
+        )
         .unwrap();
     assert_missing_scale(&missing_ce, "x", "pack_in_kilogram");
 }
@@ -364,6 +371,7 @@ rule x: 1 usd_per_ce
         .evaluate(
             "bedragen",
             "2026",
+            "2026",
             data! {"usd_rate":Decimal::new(0,0), "pack_in_kilogram":Decimal::new(5,1)},
         )
         .unwrap();
@@ -381,6 +389,7 @@ rule x: 1 usd_per_ce
     let zero_ce = engine
         .evaluate(
             "bedragen",
+            "2026",
             "2026",
             data! {"usd_rate":Decimal::new(8,1), "pack_in_kilogram":Decimal::new(0,0)},
         )
@@ -433,7 +442,9 @@ rule right: 1 b.mass_price.usd_per_ce as b.mass_price.eur_per_kg
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "quote"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "quote"), "2026", "2026", data! {})
+        .unwrap();
     // a: eur_per_usd = 0.8; ce = 0.5 → 0.8/0.5 = 1.6
     let left = response["left"]
         .amount_in("eur_per_kg")
@@ -553,7 +564,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"gbp".into())},
         )
         .unwrap();
     assert!(
@@ -564,7 +575,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(5,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(5,0).into(),"gbp".into())},
         )
         .unwrap();
     let bad_rule = &bad["out"];
@@ -596,7 +607,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(86,1).into(),"eur".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(86,1).into(),"eur".into())},
         )
         .unwrap();
     assert!(
@@ -625,6 +636,7 @@ rule out: amount
     let response = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(10,0).into(),"gbp".into())},
         )
@@ -671,7 +683,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("t", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("t", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     assert!(Value::Number(response["total"].amount_in("eur").expect("eur")) == Decimal::new(86, 0));
 }
@@ -732,7 +744,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     // 100 gbp * 0.86 = 86 eur canonical.
     let eur = response["total"].amount_in("eur").expect("eur");
@@ -760,7 +772,12 @@ rule in_eur: 1 gbp_per_kg as eur_per_kg
         )
         .unwrap();
     let response = engine
-        .evaluate("amounts", "2026", data! {"gbp_rate":Decimal::new(86,2)})
+        .evaluate(
+            "amounts",
+            "2026",
+            "2026",
+            data! {"gbp_rate":Decimal::new(86,2)},
+        )
         .unwrap();
     document::assert_amount(&response["in_gbp"], "gbp_per_kg", 100, 43);
     assert_eq!(
@@ -794,7 +811,12 @@ rule tiny: 1000 milli_gbp_per_kg as gbp_per_kg
         )
         .unwrap();
     let response = engine
-        .evaluate("amounts", "2026", data! {"gbp_rate":Decimal::new(86,2)})
+        .evaluate(
+            "amounts",
+            "2026",
+            "2026",
+            data! {"gbp_rate":Decimal::new(86,2)},
+        )
         .unwrap();
     let gbp = response["tiny"]
         .amount_in("gbp_per_kg")
@@ -821,7 +843,9 @@ rule x: 1 gbp_per_kg
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("amounts", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("amounts", "2026", "2026", data! {})
+        .unwrap();
     assert_missing_scale(&response, "x", "gbp_rate");
 }
 
@@ -845,7 +869,12 @@ rule x: 1 gbp_per_kg
         )
         .unwrap();
     let response = engine
-        .evaluate("amounts", "2026", data! {"gbp_rate":Decimal::new(0,0)})
+        .evaluate(
+            "amounts",
+            "2026",
+            "2026",
+            data! {"gbp_rate":Decimal::new(0,0)},
+        )
         .unwrap();
     let r = &response["x"];
     assert!(!r.violations().is_empty(), "zero scale must veto");
@@ -878,7 +907,7 @@ rule out: price
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("amounts","2026",data! {"gbp_rate":Decimal::new(86,2), "price":Amount(Decimal::new(1,0).into(),"eur_per_kg".into())}).unwrap();
+    let response = engine.evaluate("amounts","2026","2026", data! {"gbp_rate":Decimal::new(86,2), "price":Amount(Decimal::new(1,0).into(),"eur_per_kg".into())}).unwrap();
     let r = &response["out"];
     assert!(!r.violations().is_empty(), "below minimum must veto");
     assert_eq!(r.violations()[0].requirement, Requirement::Minimum);
@@ -905,7 +934,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(5,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(5,0).into(),"gbp".into())},
         )
         .unwrap();
     let below_rule = &below["out"];
@@ -917,7 +946,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"gbp".into())},
         )
         .unwrap();
     assert!(
@@ -942,7 +971,7 @@ rule band: 10 gbp ... 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let Some(Value::Range(range)) = response["band"].value() else {
         panic!("expected range")
@@ -971,7 +1000,7 @@ rule total: amount
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(43, 0));
@@ -999,10 +1028,12 @@ rule total: p.amount
 "#,
         )
         .unwrap();
-    let plan = engine.plan(("fx_repo", "fx"), "2026").unwrap();
-    let missing = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan(("fx_repo", "fx")).unwrap();
+    let missing = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(missing["total"].violations()[0].path, "p.rate");
-    let response = plan.evaluate(data! {"p.rate": Decimal::new(86,2)}).unwrap();
+    let response = plan
+        .evaluate("2026", "2026", data! {"p.rate": Decimal::new(86,2)})
+        .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur column");
     assert!(Value::Number(eur) == Decimal::from(43));
 }
@@ -1027,7 +1058,7 @@ rule total: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
         )
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
@@ -1054,7 +1085,7 @@ rule total: 100 eur as gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     document::assert_amount(&response["total"], "gbp", 5000, 43);
     assert_eq!(
@@ -1083,7 +1114,7 @@ rule total: amount as gbp as number
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(86,0).into(),"eur".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(86,0).into(),"eur".into())},
         )
         .unwrap();
     assert_eq!(response["total"], 100);
@@ -1105,7 +1136,7 @@ rule total: abs(-50 gbp)
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(43, 0));
@@ -1130,7 +1161,7 @@ rule total: 100 gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", data! {}).unwrap();
     assert_missing_scale(&response, "total", "rate");
 }
 
@@ -1150,7 +1181,7 @@ rule total: 100 gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx2", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx2", "2026", "2026", data! {}).unwrap();
     let r = &response["total"];
     assert!(!r.violations().is_empty(), "vetoed scale must propagate");
     assert_eq!(
@@ -1176,7 +1207,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(0,0)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(0,0)})
         .unwrap();
     let r = &response["total"];
     assert!(!r.violations().is_empty(), "zero scale must veto");
@@ -1206,7 +1237,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(-5,1)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(-5,1)})
         .unwrap();
     let r = &response["total"];
     assert!(!r.violations().is_empty(), "negative scale must veto");
@@ -1239,7 +1270,7 @@ rule flat_fee: 10 eur
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", data! {}).unwrap();
     let m = &response["flat_fee"];
     // eur is the binding unit and always present; gbp is dynamic and omitted when
     // its scale is missing (the rule's own value still succeeds).
@@ -1266,7 +1297,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let m = &response["total"];
     assert!(
@@ -1298,7 +1329,7 @@ rule total: 100 gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", data! {}).unwrap();
     assert_missing_scale(&response, "total", "rate");
 }
 
@@ -1318,7 +1349,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let r = &response["total"];
     assert!(r.violations().is_empty(), "must succeed when scale bound");
@@ -1350,7 +1381,7 @@ rule total: 100 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"gbp_rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"gbp_rate":Decimal::new(86,2)})
         .unwrap();
     let r = &response["total"];
     assert!(
@@ -1415,6 +1446,7 @@ rule total: 100 gbp
     let response = engine
         .evaluate(
             ("fx_repo", "consumer"),
+            "2026",
             "2026",
             data! {"rs.rate":Decimal::new(86,2)},
         )
@@ -1496,7 +1528,7 @@ rule total: 100 eur as gbp
         )
         .unwrap();
     let answer = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let explanation = answer["total"].explain().to_string();
     assert!(
@@ -1526,7 +1558,7 @@ rule total: amount as gbp as number
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(100,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(100,0).into(),"gbp".into())},
         )
         .unwrap();
     assert_eq!(response["total"], 100);
@@ -1568,7 +1600,7 @@ rule total: 100 eur -> round 1 gbp
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let gbp = response["total"].amount_in("gbp").expect("gbp");
     assert!(Value::Number(gbp) == Decimal::new(116, 0));
@@ -1596,7 +1628,12 @@ rule total: s.amount
         )
         .unwrap();
     let response = engine
-        .evaluate(("r", "fx"), "2026", data! {"s.rate":Decimal::new(86,2)})
+        .evaluate(
+            ("r", "fx"),
+            "2026",
+            "2026",
+            data! {"s.rate":Decimal::new(86,2)},
+        )
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(86, 0));
@@ -1620,7 +1657,7 @@ rule total: items -> sum
         )
         .unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"rate":Decimal::new(86,2)})
+        .evaluate("fx", "2026", "2026", data! {"rate":Decimal::new(86,2)})
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(86, 0));
@@ -1642,7 +1679,7 @@ rule width: upper(band) - lower(band)
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx","2026",data! {"rate":Decimal::new(86,2), "band":InputValue::Range(Box::new((Amount(Decimal::new(10,0).into(),"gbp".into()),Amount(Decimal::new(100,0).into(),"gbp".into()))))}).unwrap();
+    let response = engine.evaluate("fx","2026","2026", data! {"rate":Decimal::new(86,2), "band":InputValue::Range(Box::new((Amount(Decimal::new(10,0).into(),"gbp".into()),Amount(Decimal::new(100,0).into(),"gbp".into()))))}).unwrap();
     let eur = response["width"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(774, 1));
 }
@@ -1671,7 +1708,7 @@ rule total: items -> sum
             Amount(Decimal::new(50, 0).into(), "gbp".into()),
         ]),
     );
-    let response = engine.evaluate("fx", "2026", request).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", request).unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
     assert!(Value::Number(eur) == Decimal::new(86, 0));
 }
@@ -1704,7 +1741,7 @@ rule total: items -> sum
             Amount(Decimal::new(50, 0).into(), "gbp".into()),
         ]),
     );
-    let response = engine.evaluate("fx", "2026", request).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", request).unwrap();
     assert!(
         Value::Number(response["scalar"].amount_in("eur").expect("eur")) == Decimal::new(86, 0)
     );
@@ -1758,7 +1795,7 @@ rule total: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"eur".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(10,0).into(),"eur".into())},
         )
         .unwrap();
     let eur = response["total"].amount_in("eur").expect("eur");
@@ -1816,17 +1853,19 @@ data price: fx.price_per_mass
 rule total: price
 "#,
     );
-    let plan = engine.plan(("r", "priced"), "2026").unwrap();
+    let plan = engine.plan(("r", "priced")).unwrap();
     let lemma_engine::parsing::DataValue::Import { bindings, .. } =
-        &plan.show().declaration.data[0].value
+        &plan.show("2026").unwrap().declaration.data[0].value
     else {
         panic!("expected import")
     };
     assert_eq!(bindings.len(), 1);
     assert_eq!(bindings[0].path.name, "usd_rate");
-    let missing = plan.evaluate(data! {"price":"2 gbp_per_kg"}).unwrap();
+    let missing = plan
+        .evaluate("2026", "2026", data! {"price":"2 gbp_per_kg"})
+        .unwrap();
     assert_missing_scale(&missing, "total", "fx.gbp_rate");
-    let ok=plan.evaluate(data!{"price":"2 gbp_per_kg","fx.gbp_rate":Decimal::new(86,2),"usd_rate":Decimal::new(92,2)}).unwrap();
+    let ok=plan.evaluate("2026", "2026", data!{"price":"2 gbp_per_kg","fx.gbp_rate":Decimal::new(86,2),"usd_rate":Decimal::new(92,2)}).unwrap();
     document::assert_amount(&ok["total"], "gbp_per_kg", 2, 1);
 }
 
@@ -1853,15 +1892,17 @@ data fee: fx.money
 rule total: fee
 "#,
     );
-    let plan = engine.plan(("r", "quote"), "2026").unwrap();
+    let plan = engine.plan(("r", "quote")).unwrap();
     let lemma_engine::parsing::DataValue::Import { bindings, .. } =
-        &plan.show().declaration.data[0].value
+        &plan.show("2026").unwrap().declaration.data[0].value
     else {
         panic!("expected import")
     };
     assert_eq!(bindings.len(), 1);
     assert_eq!(bindings[0].path.name, "gbp_rate");
-    let a = plan.evaluate(data! {"fee":"10 eur"}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", data! {"fee":"10 eur"})
+        .unwrap();
     document::assert_amount(&a["total"], "eur", 10, 1);
 }
 
@@ -1882,14 +1923,16 @@ uses p: priced
 rule out: p.amount
 "#,
     );
-    let plan = engine.plan("consumer", "2026").unwrap();
+    let plan = engine.plan("consumer").unwrap();
     let lemma_engine::parsing::DataValue::Import { bindings, .. } =
-        &plan.show().declaration.data[0].value
+        &plan.show("2026").unwrap().declaration.data[0].value
     else {
         panic!("expected import")
     };
     assert!(bindings.is_empty());
-    let a = plan.evaluate(data! {"p.amount":"1 gbp"}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", data! {"p.amount":"1 gbp"})
+        .unwrap();
     assert_missing_scale(&a, "out", "p.rate");
 }
 
@@ -1906,10 +1949,11 @@ data amount: 100 gbp
 rule total: amount
 "#,
     )
-    .plan("fx", "2026")
+    .plan("fx")
     .unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[2].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[2].value)
+            .to_string(),
         "100 gbp"
     );
 }
@@ -1930,6 +1974,7 @@ fn explain_unused_rule_scale_reads_settled_scale() {
     let answer = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"blocked":false,"amount":Amount(10.into(),"eur".into())},
         )
@@ -1955,6 +2000,7 @@ fn explain_vetoed_unused_rule_scale_omits_its_column() {
     let answer = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"blocked":true,"amount":Amount(10.into(),"eur".into())},
         )
@@ -1995,7 +2041,7 @@ rule converted: c.price_eur
         )
         .unwrap();
     let answer = engine
-        .evaluate(("fx_repo", "fx"), "2026", data! {})
+        .evaluate(("fx_repo", "fx"), "2026", "2026", data! {})
         .unwrap();
     for name in ["total", "converted"] {
         let result = &answer[name];
@@ -2051,7 +2097,7 @@ rule total: fee
         .evaluate(
             ("r", "quote"),
             "2026",
-            data! {"fee":Amount(Decimal::new(10,0).into(),"eur".into()), "fx.usd_rate":Decimal::new(92,2)},
+            "2026", data! {"fee":Amount(Decimal::new(10,0).into(),"eur".into()), "fx.usd_rate":Decimal::new(92,2)},
         )
         .unwrap();
     let m = &response["total"];
@@ -2092,6 +2138,7 @@ rule total: lines -> sum line_total
     let response = engine
         .evaluate(
             ("r", "order"),
+            "2026",
             "2026",
             data! {"lines.1.fx.usd_rate":Decimal::new(5,1)},
         )
@@ -2138,7 +2185,7 @@ rule local: 10 fx.usd
         )
         .unwrap();
     let response = engine
-        .evaluate(("r", "assembly"), "2026", data! {})
+        .evaluate(("r", "assembly"), "2026", "2026", data! {})
         .unwrap();
     let read = &response["read"];
     assert!(Value::Number(read.amount_in("eur").expect("eur")) == Decimal::new(10, 0));
@@ -2185,7 +2232,7 @@ rule above_ninety: lines -> where(amount > 90 gbp) -> count
         )
         .unwrap();
     let answer = engine
-        .evaluate(("fx_repo", "order"), "2026", data! {})
+        .evaluate(("fx_repo", "order"), "2026", "2026", data! {})
         .unwrap();
     let total = &answer["total"];
     assert!(
@@ -2227,7 +2274,7 @@ rule total: 100 gbp
 "#;
     engine.load(code).unwrap();
     let a = engine
-        .evaluate("t", "2026", data! {"eur_quote":"2 eur"})
+        .evaluate("t", "2026", "2026", data! {"eur_quote":"2 eur"})
         .unwrap();
     assert!(Value::Number(a["total"].amount_in("eur").unwrap()) == Decimal::from(200));
 }
@@ -2253,7 +2300,9 @@ rule total: 10 gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "fx"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
+        .unwrap();
     let m = &response["total"];
     assert!(
         Value::Number(m.amount_in("eur").expect("eur")) == Decimal::new(86, 1),
@@ -2286,7 +2335,9 @@ rule total: p.amount as gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "fx"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
+        .unwrap();
     let m = &response["total"];
     assert!(Value::Number(m.amount_in("eur").expect("eur")) == Decimal::new(10, 0));
     document::assert_amount(m, "gbp", 500, 43);
@@ -2326,7 +2377,7 @@ rule line_count: lines -> count
     let mut engine = Engine::new();
     engine.load(code).unwrap();
     let error = engine
-        .plan(("r", "fx"), "2026")
+        .plan(("r", "fx"))
         .map(drop)
         .expect_err("both fields are already bound");
     let lemma_engine::Error::Multiple(errors) = error else {
@@ -2367,7 +2418,9 @@ rule big: p.amount > p.doubled
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "fx"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
+        .unwrap();
     document::assert_amount(&response["total"], "gbp", 5, 1);
     assert!(Value::Number(response["total"].amount_in("usd").unwrap()) == Decimal::from(5));
     assert_eq!(response["total"].format(), Some("5 gbp"));
@@ -2401,7 +2454,7 @@ rule first_amount: (lines -> first).amount
 rule line_count: lines -> count
 "#;
     let response = document::load_ok(code)
-        .evaluate(("r", "fx"), "2026", data! {})
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
         .unwrap();
     let m = &response["first_amount"];
     document::assert_amount(m, "gbp", 5, 1);
@@ -2434,7 +2487,9 @@ rule right: 10 b.money.gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "fx"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
+        .unwrap();
     let left = &response["left"];
     assert!(
         Value::Number(left.amount_in("eur").expect("eur")) == Decimal::new(8, 0),
@@ -2508,7 +2563,9 @@ rule matches: off_1.price is 7.308 off_1.amounts.gbp_per_kg
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "quote"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "quote"), "2026", "2026", data! {})
+        .unwrap();
     assert!(matches!(
         response["matches"].value(),
         Some(Value::Boolean(true))
@@ -2532,6 +2589,7 @@ fn all_dynamic_empty_sum_with_scale() {
         .evaluate(
             "fx",
             "2026",
+            "2026",
             data! {"rate":Decimal::new(86,2),"items":List(Vec::new())},
         )
         .unwrap();
@@ -2551,7 +2609,7 @@ fn all_dynamic_empty_sum_without_scale_is_zero() {
     let mut engine = Engine::new();
     engine.load(ALL_DYNAMIC_EMPTY_SUM).unwrap();
     let response = engine
-        .evaluate("fx", "2026", data! {"items":List(vec![])})
+        .evaluate("fx", "2026", "2026", data! {"items":List(vec![])})
         .unwrap();
     let Some(Value::Amount(n, _)) = response["total"].value() else {
         panic!("expected empty sum")
@@ -2594,7 +2652,7 @@ rule total: l.out + r.out
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("bundle","2026",data! {"l.amount":Amount(Decimal::new(1,0).into(),"gbp".into()), "r.amount":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
+    let response = engine.evaluate("bundle","2026","2026", data! {"l.amount":Amount(Decimal::new(1,0).into(),"gbp".into()), "r.amount":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
     assert_missing_scale(&response, "total", "l.amounts.gbp_rate");
 }
 
@@ -2618,6 +2676,7 @@ rule in_eur: amount as eur
     let response = engine
         .evaluate(
             "amounts",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(12,1).into(),"gbp".into())},
         )
@@ -2646,7 +2705,7 @@ rule half: a / 2
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx","2026",data! {"a":Amount(Decimal::new(1,0).into(),"gbp".into()), "b":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
+    let response = engine.evaluate("fx","2026","2026", data! {"a":Amount(Decimal::new(1,0).into(),"gbp".into()), "b":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
     for name in ["added", "diff", "twice", "half"] {
         assert_missing_scale(&response, name, "rate");
     }
@@ -2674,6 +2733,7 @@ rule as_num: amount as gbp as number
     let response = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(12,1).into(),"gbp".into())},
         )
@@ -2707,6 +2767,7 @@ rule in_eur: price as eur_per_kg
         .evaluate(
             "amounts",
             "2026",
+            "2026",
             data! {"price":Amount(Decimal::new(1,0).into(),"gbp_per_kg".into())},
         )
         .unwrap();
@@ -2737,6 +2798,7 @@ rule out: p.amount
         .evaluate(
             "consumer",
             "2026",
+            "2026",
             data! {"p.amount":Amount(Decimal::new(1,0).into(),"gbp".into())},
         )
         .unwrap();
@@ -2765,7 +2827,9 @@ rule total: s.amount
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "fx"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "fx"), "2026", "2026", data! {})
+        .unwrap();
     assert_missing_scale(&response, "total", "s.rate");
 }
 
@@ -2789,6 +2853,7 @@ rule cmp: amount > 1 eur
     let response = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(1,0).into(),"gbp".into())},
         )
@@ -2818,7 +2883,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(200,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(200,0).into(),"gbp".into())},
         )
         .unwrap();
     let r = &over["out"];
@@ -2837,7 +2902,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
-            data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
+            "2026", data! {"rate":Decimal::new(86,2), "amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
         )
         .unwrap();
     let eur = ok["out"].amount_in("eur").expect("eur");
@@ -2865,6 +2930,7 @@ rule out: amount
     let response = engine
         .evaluate(
             "fx",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
         )
@@ -2894,6 +2960,7 @@ rule out: amount
         .evaluate(
             "fx",
             "2026",
+            "2026",
             data! {"amount":Amount(Decimal::new(50,0).into(),"gbp".into())},
         )
         .unwrap();
@@ -2916,7 +2983,7 @@ rule total: abs(-50 gbp)
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", data! {}).unwrap();
     assert_missing_scale(&response, "total", "rate");
 }
 
@@ -2936,7 +3003,7 @@ rule total: 100 eur -> round 1 gbp
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("fx", "2026", data! {}).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", data! {}).unwrap();
     assert_missing_scale(&response, "total", "rate");
 }
 
@@ -2965,7 +3032,7 @@ rule total: items -> sum
             Amount(Decimal::new(50, 0).into(), "gbp".into()),
         ]),
     );
-    let response = engine.evaluate("fx", "2026", request).unwrap();
+    let response = engine.evaluate("fx", "2026", "2026", request).unwrap();
     assert_missing_scale(&response, "total", "rate");
 }
 
@@ -2996,7 +3063,7 @@ rule total: lines -> sum in_eur
         )
         .unwrap();
     let response = engine
-        .evaluate(("fx_repo", "order"), "2026", data! {})
+        .evaluate(("fx_repo", "order"), "2026", "2026", data! {})
         .unwrap();
     assert_missing_scale(&response, "total", "lines.2.rate");
 }
@@ -3021,7 +3088,9 @@ rule tiny: 1000 milli_gbp_per_kg
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("amounts", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("amounts", "2026", "2026", data! {})
+        .unwrap();
     assert_missing_scale(&response, "tiny", "gbp_rate");
 }
 
@@ -3046,6 +3115,7 @@ rule in_eur: amount as eur
     let response = engine
         .evaluate(
             "amounts",
+            "2026",
             "2026",
             data! {"amount":Amount(Decimal::new(12,1).into(),"gbp".into())},
         )
@@ -3097,7 +3167,7 @@ rule total: l.out + r.out
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("bundle","2026",data! {"l.amount":Amount(Decimal::new(1,0).into(),"gbp".into()), "r.amount":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
+    let response = engine.evaluate("bundle","2026","2026", data! {"l.amount":Amount(Decimal::new(1,0).into(),"gbp".into()), "r.amount":Amount(Decimal::new(2,0).into(),"gbp".into())}).unwrap();
     let r = &response["total"];
     assert!(
         !r.violations().is_empty(),
@@ -3136,9 +3206,9 @@ data lines: line list
 data y: lines.money
 "#,
     );
-    let plan = engine.plan(("r", "order"), "2026").unwrap();
+    let plan = engine.plan(("r", "order")).unwrap();
     assert_eq!(
-        plan.primitive("y"),
+        plan.primitive("2026", "y"),
         Some(lemma_engine::parsing::PrimitiveKind::Measure)
     );
 }
@@ -3173,7 +3243,9 @@ rule in_usd: (lines -> first).amount as lines.fx.usd
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "order"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "order"), "2026", "2026", data! {})
+        .unwrap();
     let r = &response["in_usd"];
     assert!(
         r.violations().is_empty(),
@@ -3219,7 +3291,9 @@ rule combined: (lines -> first).amount + (lines -> last).amount
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "order"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "order"), "2026", "2026", data! {})
+        .unwrap();
     let value = &response["combined"];
     let m = &response["combined"];
     assert!(Value::Number(m.amount_in("eur").expect("eur")) == Decimal::new(136, 0));
@@ -3271,7 +3345,9 @@ rule mixed: (lines -> first).amount + 10 eur
 "#,
         )
         .unwrap();
-    let response = engine.evaluate(("r", "order"), "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate(("r", "order"), "2026", "2026", data! {})
+        .unwrap();
     let m = &response["mixed"];
     assert!(Value::Number(m.amount_in("eur").expect("eur")) == Decimal::new(96, 0));
     assert!(
@@ -3341,7 +3417,9 @@ rule component_price_per_piece:
 "#,
         )
         .unwrap();
-    let response = engine.evaluate("assembly", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("assembly", "2026", "2026", data! {})
+        .unwrap();
     let result = &response["component_price_per_piece"];
     assert!(
         result.violations().is_empty(),

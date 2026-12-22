@@ -34,8 +34,8 @@ rule r: late.price
         engine
             .load(("same_version_two_dates.lemma", code.as_str()))
             .unwrap();
-        let plan = engine.plan("app", "2026-06-01").unwrap();
-        let answer=plan.evaluate(data!{"late.price": InputValue::Amount(3.into(),"usd".into()),"early.price": InputValue::Amount(3.into(),"eur".into())}).unwrap();
+        let plan = engine.plan("app").unwrap();
+        let answer=plan.evaluate("2026-06-01", "2026-06-01", data!{"late.price": InputValue::Amount(3.into(),"usd".into()),"early.price": InputValue::Amount(3.into(),"eur".into())}).unwrap();
         assert!(
             Value::Number(answer["r"].amount_in("eur").unwrap()) == rust_decimal::Decimal::from(6)
         );
@@ -44,7 +44,11 @@ rule r: late.price
                 == rust_decimal::Decimal::from(3)
         );
         let err = plan
-            .evaluate(data! {"early.price":InputValue::Amount(3.into(),"usd".into())})
+            .evaluate(
+                "2026-06-01",
+                "2026-06-01",
+                data! {"early.price":InputValue::Amount(3.into(),"usd".into())},
+            )
             .err()
             .expect("early leaf has no usd");
         assert_eq!(

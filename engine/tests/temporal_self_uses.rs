@@ -11,7 +11,7 @@ use temporal::{assert_rule_value, date, eval};
 fn assert_rejected(engine: &mut Engine, code: &str) -> String {
     engine
         .load(code)
-        .and_then(|()| engine.plan("finance", "2026-05-20"))
+        .and_then(|()| engine.plan("finance"))
         .err()
         .expect("expected rejection")
         .to_string()
@@ -116,7 +116,7 @@ spec finance 2026-05-20
 uses fin: finance 2027
 "#,
     )
-    .and_then(|()| engine.plan("finance", "2026-05-20"))
+    .and_then(|()| engine.plan("finance"))
     .err()
     .expect("expected rejection")
     .to_string();
@@ -133,7 +133,7 @@ spec finance 2026-05-20
 uses finance 2027
 "#,
     )
-    .and_then(|()| engine.plan("finance", "2026-05-20"))
+    .and_then(|()| engine.plan("finance"))
     .err()
     .expect("expected rejection")
     .to_string();
@@ -257,5 +257,5 @@ uses f26: finance 2026-01-01
 rule b: 1
 "#,
     );
-    assert_eq!(joined,"Spec dependency cycle: finance effective 2026-01-01T00:00:00Z depends on finance effective 2027-01-01T00:00:00Z at source-1.lemma:65..88 at source-1.lemma:25..53");
+    assert_eq!(joined,"Spec dependency cycle: finance effective 2027-01-01T00:00:00Z depends on finance effective 2026-01-01T00:00:00Z at source-1.lemma:1..24 at source-1.lemma:89..117");
 }

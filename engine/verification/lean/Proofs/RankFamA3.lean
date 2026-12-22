@@ -65,6 +65,7 @@ theorem prim_val_ofElem {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame}
       cases r <;> cases hv' with | scalar h => exact ⟨_, h⟩
     · cases hP with
       | member hx he => cases hv' with | scalar h => exact ⟨_, h⟩
+    · cases hP; cases hv' with | scalar h => exact ⟨_, h⟩
   · simp only [Place.mk.injEq] at hp
     obtain ⟨-, rfl⟩ := hp
     exact hF.elim

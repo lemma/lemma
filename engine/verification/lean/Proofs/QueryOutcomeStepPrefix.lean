@@ -502,7 +502,7 @@ theorem step_readVia {π : Place} {rs : List Place} {o : Outcome} (h : Step c M 
     have hσ := List.mem_of_getElem? hk
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hσ
     rcases hσ with rfl | rfl <;> exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
-  | lower _ _ =>
+  | isVeto _ | lower _ _ =>
     rw [single_get hk]
     exact .part (by simp [Expr.parts]) (by simp [Expr.bodyOp?])
   | upper _ _ =>

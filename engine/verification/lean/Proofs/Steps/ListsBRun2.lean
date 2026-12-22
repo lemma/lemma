@@ -99,7 +99,8 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   have hP := pureEnv_self' hE
   have hsm : CellsSmall heap := hE.2.2.2.2.2.2.2.2
   have hg0 : Grew ctx.program.exprs.nodes.val heap heap 0 := Grew.refl hwf
-  unfold eval.steps_lists.step_elementwise
+  unfold eval.steps_lists.step_elementwise eval.steps_lists.read_bodies
+  rw [Std.bind_assoc]
   have hlo := list_operand_spec heap memo es place.frame xl Φ l hmemo hwf hprog hΦ hl hroom
   rcases hlo with ⟨v, hv, hn, e', he⟩ | hlo
   · refine out_bind_fail ?_ he
@@ -123,6 +124,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       cases hm : Memo.ofEntries es ⟨Φ, l⟩ with
       | none =>
         rw [hm] at hmatch
+        simp only [uncurry,Std.bind_ok]
         refine out_ok (ewPost_need hg0.1 hwf hsm ⟨⟨_, hmatch⟩, by omega, ?_⟩)
         intro πq hπq M' rs' o' hext hrule
         have := Lists.placeFun hπq hmatch
@@ -138,8 +140,8 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         | val x => rw [hm] at hmatch; exact hmatch.elim
         | violation ss hs =>
           rw [hm] at hmatch
-          refine out_bind (lb_one_read p) ?_
-          intro rs hrs
+          obtain ⟨rs,read,hrs⟩ := direct_one_read p
+          simp only [read,uncurry,Std.bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
           refine out_ok (ewPost_done hg0.1 hwf hsm ⟨[⟨Φ, l⟩], .violation ss hs, ?_, ?_, ?_⟩)
           · refine ⟨?_, hmatch.2⟩
             have hrs' : rs.val = [p] := hrs
@@ -156,13 +158,16 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         | val x =>
           rw [hm] at hmatch
           obtain ⟨hpp, hvx, ts', hts, hn', hn30⟩ := hmatch
-          refine out_bind (lb_first_missing_loop_spec heap memo es place { v, n } xb Φ e body x ts'
-            hmemo hwf hprog hroom hΦ hop hb hvx hts hn' hn30 0#usize) ?_
-          rintro ⟨fm, heap2⟩ hpost
+          obtain ⟨_,scan,fm,heap2,rfl,hpost⟩ := spec_imp_exists (lb_first_missing_loop_spec
+            heap memo es place { v, n } { l := xl, expr := xb } Φ e body x ts'
+            hmemo hwf hprog hroom hΦ hop hb hvx hts hn' hn30 0#usize)
+          simp only [eval.steps_lists.body_stop,scan,Std.bind_ok,uncurry,
+            core.result.Result.Insts.CoreOpsTry.branch]
           cases fm with
-          | some qk =>
+          | Err qk =>
             obtain ⟨q, j⟩ := qk
             obtain ⟨hgrew, -, hj, hqr, hnone, hpre⟩ := hpost
+            simp only [uncurry,Std.bind_ok]
             refine out_ok (ewPost_need hgrew.1 hgrew.2.1 (hgrew.2.2.2 hsm)
               ⟨⟨_, hqr⟩, by have := hgrew.2.2.1; omega, ?_⟩)
             intro πq hπq M' rs' o' hext hrule
@@ -186,37 +191,30 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
                   exact Option.some.inj this
                 rw [this]
                 exact hpre i hil (Nat.zero_le _) hi'
-          | none =>
-            obtain ⟨hh2, hall⟩ := hpost
-            have hh2' : heap = heap2 := hh2.symm
-            subst hh2'
-            refine out_bind (lb_element_reads_spec heap memo es place v n xb Φ e body x ts' hmemo
-              hwf hprog hroom hΦ hop hb hvx hts (by omega) hn30
-              (fun j hj _ => hall j hj (Nat.zero_le _))) ?_
-            rintro ⟨⟨ts, elements, os⟩, heap3⟩ hpost
-            obtain ⟨hh3, hts2, hel2, os', hos', hgets⟩ := hpost
-            have hh3' : heap = heap3 := hh3.symm
-            subst hh3'
-            rw [hn', List.take_length] at hts2
-            rw [hn', List.take_of_length_le (by rw [lb_elementPlaces_length])] at hel2 hgets
-            refine out_bind (lb_one_read p) ?_
-            intro reads hreads
-            have hreads' : reads.val = [p] := hreads
-            have hell : elements.val.length = ts'.length := by
-              have := hel2.length_eq
-              simpa [lb_elementPlaces_length] using this
-            have hcap : reads.val.length + elements.val.length ≤ Usize.max := by
-              rw [hreads', hell]
-              have : Usize.max ≥ 2 ^ 31 := by scalar_tac
-              simp
-              omega
-            refine out_bind (lb_ew_loop_spec elements reads hcap) ?_
-            intro reads1 hreads1
-            have hreads1' : reads1.val = [p] ++ elements.val := by rw [hreads1, hreads']
-            have hplaces : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
-                reads1.val (⟨Φ, l⟩ :: elementPlaces e Φ ts' body) := by
-              rw [hreads1']
-              exact .cons hpp hel2
+          | Ok stop =>
+            obtain ⟨eq,hh2,hall⟩ := hpost
+            subst stop heap2
+            obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
+            unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
+            have start : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
+                rv.val [⟨Φ, l⟩] := by
+              rw [hrv']; exact .cons hpp .nil
+            have readAll := lb_fill_elements_loop_spec heap memo es place v n xb Φ e body x ts'
+              hmemo hwf hprog hroom hΦ hop hb hvx hts (by omega) hn30
+              (fun j hj _ => hall j hj (Nat.zero_le _)) true [⟨Φ,l⟩] (by simp)
+              (alloc.vec.Vec.new _) rv (alloc.vec.Vec.new _) 0#usize
+              (by simp) (by simp [ids]) (by simpa using start) ⟨[], by simp, .nil⟩
+            obtain ⟨⟨heap3,ts,reads1,os⟩,hre,hh3,hts2,hplaces,os',hos',hgets⟩ :=
+              spec_imp_exists readAll
+            dsimp only at hh3 hts2 hplaces hos' hgets
+            subst heap3
+            simp only [hn',List.take_length,ite_true] at hts2
+            rw [hn', List.take_of_length_le (by rw [lb_elementPlaces_length])] at hplaces hgets
+            obtain ⟨capacity,inc,_⟩ := HeapSpec.usize_add_ok (x := n) (y := 1#usize)
+              (by have := hroom.slack; show n.val + 1 ≤ Usize.max; omega)
+            simp only [inc,plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
+              Std.bind_ok,uncurry,hrv,eval.steps_lists.fill_elements,hre,core.option.Option.is_none,
+              Option.isNone_none,ite_true]
             have hosl : os'.length = ts'.length := by
               have := Lemma.Ir.Gets.length_eq hgets
               simpa [lb_elementPlaces_length] using this

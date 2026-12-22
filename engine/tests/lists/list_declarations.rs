@@ -76,7 +76,7 @@ rule first_code:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("codes","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
+        matches!(engine.evaluate("codes","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A1")
     );
 }
 
@@ -121,7 +121,7 @@ rule first_code:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("shop","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A")
+        matches!(engine.evaluate("shop","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_code"].value(), Some(lemma_engine::Value::Text(s)) if s == "A")
     );
 }
 
@@ -193,7 +193,7 @@ rule first_name:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("payroll","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
+        matches!(engine.evaluate("payroll","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_name"].value(), Some(lemma_engine::Value::Text(s)) if s == "Ada")
     );
 }
 
@@ -249,7 +249,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "payroll",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         1
     );
@@ -270,7 +275,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "payroll",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         0
     );
@@ -298,7 +308,7 @@ rule chosen:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["chosen"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
+        matches!(engine.evaluate("coffee_order","2026-10-05","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["chosen"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
@@ -361,7 +371,12 @@ rule first_code:
 "#,
     );
     let err = engine
-        .evaluate("codes", "2026-10-05", lemma_engine::data! {"codes": ["Z9"]})
+        .evaluate(
+            "codes",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"codes": ["Z9"]},
+        )
         .err()
         .expect("override rejected");
     assert_eq!(err.to_string(), "invalid request: Intake");
@@ -387,7 +402,7 @@ rule first_drink:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
+        matches!(engine.evaluate("coffee_order","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 

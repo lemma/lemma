@@ -154,6 +154,8 @@ inductive Expr where
   greater than zero. It is no part of a program: only the places of the sizes that `unit` and
   a supplied amount read have it, in the size frame of an instance. -/
   | sizeOf (measure unit : Nat)
+  /-- Inspect the outer outcome. A pending source prevents a decision. -/
+  | isVeto (operand : Expr)
 
 /-! ## Programs -/
 

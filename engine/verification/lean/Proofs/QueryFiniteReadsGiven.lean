@@ -144,6 +144,11 @@ theorem finB_stepReads (hR : RankedWorld w A) (hC : finChains w A) : finStepRead
   | list => exact finB_reads_simple (by simp)
   | prim => exact finB_reads_simple (by simp)
   | range => exact finB_reads_simple (by simp)
+  | isVeto x =>
+    refine finB_partsOnly fun M rs o h ρ hρ => ?_
+    have hs := finB_step_or h (by simp) (by simp) (by simp) (by simp) (by simp) (by simp) (by simp)
+    cases hs
+    exact ⟨x, by simp [Expr.parts], List.mem_singleton.mp hρ⟩
   | lower => exact finB_reads_simple (by simp)
   | upper => exact finB_reads_simple (by simp)
   | member => exact finB_reads_simple (by simp)

@@ -80,6 +80,8 @@ pub enum Node {
     Lookup(usize, Vec<usize>),
     /// The size of a unit of a measure in the instance of the frame.
     SizeOf(usize, usize),
+    /// Whether the operand has a violation made up entirely of final sources.
+    IsVeto(usize),
 }
 
 fn same_words(a: &[u32], b: &[u32]) -> bool {
@@ -156,6 +158,7 @@ pub fn same_node(a: &Node, b: &Node) -> bool {
         (Node::Prim(o, x), Node::Prim(p, y)) => same_op(*o, *p) && same_ids(x, y),
         (Node::Range(a1, b1), Node::Range(a2, b2)) => a1 == a2 && b1 == b2,
         (Node::Lower(x), Node::Lower(y)) => x == y,
+        (Node::IsVeto(x), Node::IsVeto(y)) => x == y,
         (Node::Upper(x), Node::Upper(y)) => x == y,
         (Node::Member(a1, b1), Node::Member(a2, b2)) => a1 == a2 && b1 == b2,
         (Node::And(x), Node::And(y)) => same_ids(x, y),
@@ -267,6 +270,7 @@ pub fn hash_node(node: &Node) -> usize {
         Node::Index(x) => mix(mix(h, 34), *x),
         Node::Lookup(t, x) => mix_ids(mix(mix(h, 35), *t), x),
         Node::SizeOf(a, b) => mix(mix(mix(h, 36), *a), *b),
+        Node::IsVeto(x) => mix(mix(h, 37), *x),
     }
 }
 

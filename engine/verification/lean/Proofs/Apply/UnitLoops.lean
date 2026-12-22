@@ -38,12 +38,12 @@ theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.V
     (h2 : names.val = (factors.val.take i.val).map fun f => (f.measure, f.unit))
     (h3 : exps.val = (factors.val.take i.val).map (·.exponent))
     (h4 : mexps.val = (factors.val.take i.val).map fun f => (f.measure, f.exponent)) :
-    eval.steps.step_unit_loop0 factors exprs names exps mexps i ⦃ r =>
+    eval.steps.unit_columns_loop factors exprs names exps mexps i ⦃ r =>
       r.1.val = factors.val.map (·.instance) ∧
       r.2.1.val = factors.val.map (fun f => (f.measure, f.unit)) ∧
       r.2.2.1.val = factors.val.map (·.exponent) ∧
       r.2.2.2.val = factors.val.map (fun f => (f.measure, f.exponent)) ⦄ := by
-  unfold eval.steps.step_unit_loop0
+  unfold eval.steps.unit_columns_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec Usize × alloc.vec.Vec (Usize × Usize) × alloc.vec.Vec I64 ×
       alloc.vec.Vec (Usize × I64) × Usize) => factors.val.length - q.2.2.2.2.val)
@@ -54,7 +54,7 @@ theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.V
       q.2.2.2.1.val = (factors.val.take q.2.2.2.2.val).map (fun f => (f.measure, f.exponent)))
   · rintro ⟨e, n, x, m, k⟩ ⟨hk, g1, g2, g3, g4⟩
     simp only at hk g1 g2 g3 g4 ⊢
-    unfold eval.steps.step_unit_loop0.body
+    unfold eval.steps.unit_columns_loop.body
     dsimp only
     by_cases hlt : k < Slice.len factors
     · have hlt' : k.val < factors.val.length := by
@@ -90,9 +90,9 @@ theorem unit_loop0_spec (factors : Slice ir.program.Factor) (exprs : alloc.vec.V
 theorem unit_loop1_spec (reads sizes : alloc.vec.Vec eval.outcome.Place) (k : Usize)
     (hk : k.val ≤ sizes.val.length)
     (hroom : reads.val.length + sizes.val.length < Usize.max) :
-    eval.steps.step_unit_loop1 reads sizes k ⦃ r =>
+    eval.steps.step_unit_loop0 reads sizes k ⦃ r =>
       r.val = reads.val ++ sizes.val.drop k.val ⦄ := by
-  unfold eval.steps.step_unit_loop1
+  unfold eval.steps.step_unit_loop0
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => sizes.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ sizes.val.length ∧
@@ -100,7 +100,7 @@ theorem unit_loop1_spec (reads sizes : alloc.vec.Vec eval.outcome.Place) (k : Us
       q.1.val.length ≤ reads.val.length + q.2.val)
   · rintro ⟨r, j⟩ ⟨hj, hq, hl⟩
     simp only at hj hq hl ⊢
-    unfold eval.steps.step_unit_loop1.body
+    unfold eval.steps.step_unit_loop0.body
     by_cases hlt : j < alloc.vec.Vec.len sizes
     · have hlt' : j.val < sizes.val.length := by
         have := alloc.vec.Vec.len_val sizes
@@ -127,8 +127,8 @@ theorem unit_loop1_spec (reads sizes : alloc.vec.Vec eval.outcome.Place) (k : Us
 
 theorem unit_loop2_spec (os all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize)
     (hk : k.val ≤ os.val.length) (hroom : all.val.length + os.val.length < Usize.max) :
-    eval.steps.step_unit_loop2 os all k ⦃ r => r.val = all.val ++ os.val.drop k.val ⦄ := by
-  unfold eval.steps.step_unit_loop2
+    eval.steps.step_unit_loop1 os all k ⦃ r => r.val = all.val ++ os.val.drop k.val ⦄ := by
+  unfold eval.steps.step_unit_loop1
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Outcome × Usize) => os.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ os.val.length ∧
@@ -136,7 +136,7 @@ theorem unit_loop2_spec (os all : alloc.vec.Vec eval.outcome.Outcome) (k : Usize
       q.1.val.length ≤ all.val.length + q.2.val)
   · rintro ⟨r, j⟩ ⟨hj, hq, hl⟩
     simp only at hj hq hl ⊢
-    unfold eval.steps.step_unit_loop2.body
+    unfold eval.steps.step_unit_loop1.body
     by_cases hlt : j < alloc.vec.Vec.len os
     · have hlt' : j.val < os.val.length := by
         have := alloc.vec.Vec.len_val os

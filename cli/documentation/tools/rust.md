@@ -25,14 +25,16 @@ data bonus_rate: 10%
 rule bonus: base_salary * bonus_rate
 rule total: base_salary + bonus
 "#))?;
-    let plan = engine.plan("compensation", "2026-01-01")?;
+    let plan = engine.plan("compensation")?;
+    let effective_at = "2026-01-01";
+    let evaluation_at = "2026-03-15T12:00:00Z";
 
-    let answer = plan.evaluate(data! { "base_salary": 60000 })?;
+    let answer = plan.evaluate(effective_at, evaluation_at, data! { "base_salary": 60000 })?;
     assert_eq!(answer["bonus"], 6000);
     assert_eq!(answer["total"], 66000);
     assert!(!answer["total"].explain().steps().is_empty());
 
-    let incomplete = plan.evaluate(data! {})?;
+    let incomplete = plan.evaluate(effective_at, evaluation_at, data! {})?;
     assert!(incomplete["total"].needed().contains("base_salary"));
     Ok(())
 }
@@ -42,10 +44,11 @@ rule total: base_salary + bonus
 or `engine.plan` to resolve imports and check a selected root. A rejected input returns
 an error. A valid request with missing data can return a violation, as in the second call.
 
-The selection date picks the applicable declaration. A calculation that reads
-`now` receives it as input. Each call starts with its own data.
+The plan covers the whole spec family. Each call supplies two dates. `effective_at`
+selects the root and unpinned imports. `evaluation_at` supplies the shared clock for
+`now` and relative date expressions. Pass only business inputs in `data!`.
 
-Use `plan.show()` for the selected declaration and `plan.input_schema()` for
+Use `plan.show(effective_at)?` for the selected declaration and `plan.input_schema(effective_at)?` for
 a JSON Schema describing the inputs. Pass a list of objects for rows, as in
 `data! { "staff": [{"salary": 60000}, {"salary": 45000}] }`. An explicit
 empty list replaces all default rows. Use `answer.get("staff.2.salary")` for

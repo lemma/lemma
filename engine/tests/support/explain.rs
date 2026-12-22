@@ -4,7 +4,7 @@ pub fn evaluate(source: &str, spec: &str, rule: &str, data: Data, effective: &st
     let mut engine = Engine::new();
     engine.load(source).expect("load explanation fixture");
     engine
-        .evaluate(spec, effective, data)
+        .evaluate(spec, effective, effective, data)
         .expect("evaluate explanation fixture")[rule]
         .clone()
 }

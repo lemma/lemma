@@ -63,7 +63,7 @@ data amount: measure
   -> unit usd: 0.91
 ```
 
-Constraints chain with `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> decimals` (number only), `-> suggest`, `-> help`, and more, depending on the primitive. To inspect the declared data catalog and rules (empty `x-lemma-needed-by-rules` = reuse-only):
+Constraints chain with `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> precision`, `-> suggest`, `-> help`, and more, depending on the primitive. To inspect the declared data catalog and rules (empty `x-lemma-needed-by-rules` = reuse-only):
 
 ```bash
 lemma show loan_application

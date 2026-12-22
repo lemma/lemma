@@ -76,6 +76,11 @@ theorem Step.sources {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Ou
     M.Reads rs s ∨ Fresh c M π rs s := by
   obtain ⟨Φ, e⟩ := π
   cases h with
+  | isVeto read =>
+    simp only [Outcome.inspectVeto] at hs
+    split at hs
+    · simp [Outcome.sources] at hs
+    · exact .inl (Memo.Reads.at read hs (by simp))
   | boolean => simp [Outcome.sources] at hs
   | number => simp [Outcome.sources] at hs
   | text => simp [Outcome.sources] at hs
@@ -419,6 +424,7 @@ theorem Step.defd {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   | sizeOf hΦ hD he hh ho => exact Memo.Defd.single hh
   | prim hg ho => exact hg.defd
   | range hg ho => exact hg.defd
+  | isVeto read => exact Memo.Defd.single read
   | lower hg ho => exact hg.defd
   | upper hg ho => exact hg.defd
   | member hg ho => exact hg.defd

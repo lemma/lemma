@@ -39,9 +39,8 @@ pub fn resolve_effective(args: &Value) -> Result<DateTimeValue, ToolError> {
     }
 }
 
-fn plan(engine: &Engine, args: &Value) -> Result<lemma_engine::Plan, ToolError> {
-    engine
-        .plan(target(args)?, &resolve_effective(args)?.to_string())
+fn plan(engine: &Engine, args: &Value) -> Result<crate::evaluation::Target, ToolError> {
+    crate::evaluation::Target::new(engine, target(args)?, &resolve_effective(args)?.to_string())
         .map_err(|error| ToolError::diagnostics(error, &[]))
 }
 

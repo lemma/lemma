@@ -67,47 +67,12 @@ theorem reads_operand_of (v : Usize) (P : Option primitives.Operand → Prop) :
       (fun _ => True) :=
   reads_of (fun _ _ _ hx H => rx_operand_of hx H) P
 
-theorem rx_number_of {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {v : Usize} {ratio : Bool}
-    {r : Option math.rationals.Rational} (H : eval.orders.number_of h0 v ratio = ok r) :
-    eval.orders.number_of h v ratio = ok r := by
-  unfold eval.orders.number_of at H ⊢
-  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok]
-  cases c <;> dsimp only at H ⊢
-  case Num x =>
-    cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢
-    · obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-      rw [rx_rational hx ha, bind_ok]
-      exact H
-    · exact H
-  case Amount x m =>
-    cases m <;> cases ratio <;> simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢ <;>
-    first
-    | exact H
-    | (obtain ⟨a, ha, H⟩ := Lemma.Link.s1_bind_ok_inv H
-       rw [rx_rational hx ha, bind_ok]
-       exact H)
-  all_goals exact H
-
 /-- `op_cmp` reads cells, numbers and words in place: what it gives on a heap it gives on an
 extension. -/
 theorem rx_op_cmp {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) {a b : Usize}
     {r : Option math.orders.Order} (H : eval.orders.op_cmp h0 a b = ok r) :
     eval.orders.op_cmp h a b = ok r := by
-  unfold eval.orders.op_cmp at H ⊢
-  obtain ⟨c, hc, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  obtain ⟨c1, hc1, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  rw [rx_cell hx hc, bind_ok, rx_cell hx hc1, bind_ok]
-  cases c
-  all_goals (try cases ‹eval.heap.Measure›)
-  all_goals cases c1
-  all_goals simp only [bind_ok] at H ⊢
-  all_goals repeat (first
-    | exact H
-    | (obtain ⟨_, ho, H⟩ := Lemma.Link.s1_bind_ok_inv H
-       first
-       | rw [rx_number_of hx ho, bind_ok]
-       | rw [rx_words_of hx ho, bind_ok]))
+  exact (okTo_orders_op_cmp hx a b).run _ H
 
 theorem reads_op_cmp (a b : Usize) (P : Option math.orders.Order → Prop) :
     Reads nodes (fun h => eval.orders.op_cmp h a b) (fun h => eval.orders.op_cmp h a b) P
@@ -162,11 +127,34 @@ theorem reads_frame_enclosing (f : Usize) (P : alloc.vec.Vec eval.heap.Enclosing
       P (fun _ => True) := by
   intro h0 r H
   refine ⟨trivial, fun _ h hx hw => ?_⟩
-  unfold eval.cells.frame_enclosing at H ⊢
+  unfold eval.cells.frame_enclosing eval.cells.try_enclosing at H ⊢
   dsimp only at H ⊢
   obtain ⟨b, hb, H⟩ := Lemma.Link.s1_bind_ok_inv H
-  rw [rx_frame_binds hx hw hb, bind_ok]
-  exact H
+  suffices same : eval.cells.try_enclosing_loop
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) f h
+        (alloc.vec.Vec.new eval.heap.Enclosing) () = ok b by
+    rw [same, bind_ok]
+    exact H
+  unfold eval.cells.try_enclosing_loop at hb ⊢
+  refine loop_ext (fun x : Usize × alloc.vec.Vec eval.heap.Enclosing × plan.occurrences.Direct =>
+    x.1.val) ?_ _ _ hb
+  rintro ⟨cur, rows, ⟨⟩⟩ r H
+  dsimp only at H ⊢
+  simp only [eval.cells.try_enclosing_loop.body,eval.cells.enclosing_parent,Std.bind_assoc] at H ⊢
+  obtain ⟨c,hcell,H⟩ := Lemma.Link.s1_bind_ok_inv H
+  have hcell' := rx_cell hx hcell
+  rw [hcell', bind_ok]
+  refine ⟨H, ?_⟩
+  rintro x' rfl
+  cases c <;> simp only [bind_ok,bind_fail] at H
+  case Frame j o b parent =>
+    obtain ⟨⟨decision,st,dst⟩,_,H⟩ := Lemma.Link.s1_bind_ok_inv H
+    cases decision <;> simp [core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,uncurry] at H
+    subst x'
+    exact cell_part_lt hw hcell' (j := parent.val) (by simp [cellParts])
+  all_goals simp at H
 
 /-! ## Outcomes -/
 
@@ -208,23 +196,35 @@ theorem reads_sources_of (o : eval.outcome.Outcome) (P : Slice Usize → Prop) :
 theorem reads_all_sources (os : Slice eval.outcome.Outcome) (P : alloc.vec.Vec Usize → Prop) :
     Reads nodes (fun h => eval.outcomes.all_sources h os) (fun h => eval.outcomes.all_sources h os)
       P (fun _ => True) := by
-  unfold eval.outcomes.all_sources eval.outcomes.all_sources_loop0
-  refine reads_pbind (fun seen _ => ?_)
-  refine reads_loop
-    (fun x : alloc.vec.Vec Usize × eval.table.KeyTable × Usize => os.val.length + 0 - x.2.2.val)
-    (fun x => ?_) _
-  obtain ⟨all, seen1, i⟩ := x
-  dsimp only
-  unfold eval.outcomes.all_sources_loop0.body
-  by_cases hi : i < Slice.len os
-  · simp only [hi, ↓reduceIte]
-    refine reads_pbind (fun o _ => reads_bind (reads_sources_of o (fun _ => True))
-      (fun ss _ => reads_pbind (fun p2 _ => reads_pbind (fun i3 hi3 =>
-        reads_end _ (fun r e => ?_)))) (fun _ _ _ _ _ _ => trivial))
-    rw [← Result.ok_injective e]
-    exact slice_step_lt hi hi3
-  · simp only [hi, ↓reduceIte]
-    rleaf
+  unfold eval.outcomes.all_sources
+  refine reads_bind (Pg := fun _ => True) (Qg := fun _ => True) ?_
+    (fun p _ => ?_) (fun _ _ _ _ _ _ => trivial)
+  · unfold eval.outcomes.try_sources eval.outcomes.try_sources_loop
+    refine reads_pbind (fun init _ => reads_pbind (fun cf _ => ?_))
+    cases cf
+    · refine reads_loop
+        (fun x : plan.occurrences.Direct × alloc.vec.Vec Usize × eval.table.KeyTable × Usize =>
+          os.val.length + 0 - x.2.2.2.val)
+        (fun x => ?_) _
+      obtain ⟨token, all, seen, i⟩ := x
+      dsimp only
+      unfold eval.outcomes.try_sources_loop.body
+      by_cases hi : i ≥ Slice.len os
+      · simp only [hi, ↓reduceIte]
+        rleaf
+      · simp only [hi, ↓reduceIte]
+        refine reads_pbind (fun o _ => reads_bind (reads_sources_of o (fun _ => True))
+          (fun ss _ => reads_pbind (fun pair _ => reads_pbind (fun decide _ => ?_)))
+          (fun _ _ _ _ _ _ => trivial))
+        cases decide
+        · refine reads_pbind (fun i3 hi3 => reads_end _ (fun r e => ?_))
+          rw [← Result.ok_injective e]
+          exact slice_step_lt (lt_of_not_ge hi) hi3
+        · refine reads_pbind (fun r _ => ?_)
+          rleaf
+    · refine reads_pbind (fun r _ => ?_)
+      rleaf
+  · rleaf
 
 theorem runs_violation_of (sources : Slice Usize)
     (G : Option eval.outcome.Outcome × eval.heap.Heap → Prop) :
@@ -262,72 +262,25 @@ theorem runs_strict (os : Slice eval.outcome.Outcome)
       runs_ok (fun h => (_, h)) (fun _ _ => ⟨rfl, rfl⟩) G _ (fun _ => trivial))
 
 theorem reads_sizes_of (vs : Slice Usize) (count : Usize)
-    (P : Option (alloc.vec.Vec math.rationals.Rational) → Prop) :
-    Reads nodes (fun h => eval.units.sizes_of h vs count) (fun h => eval.units.sizes_of h vs count)
-      P (fun _ => True) := by
-  unfold eval.units.sizes_of eval.units.sizes_of_loop
-  refine reads_bind (Qg := fun _ => True)
-    (reads_loop (fun x : alloc.vec.Vec math.rationals.Rational × Bool × Usize =>
-      if x.2.1 then vs.val.length + 1 - x.2.2.val else 0) (fun x => ?_) _)
-    (fun _ _ => reads_end _ (fun _ _ => trivial)) (fun _ _ _ _ _ _ => trivial)
-  obtain ⟨sizes, ok1, i⟩ := x
-  dsimp only
-  unfold eval.units.sizes_of_loop.body
-  cases ok1
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    rleaf
-  · simp only [↓reduceIte]
-    by_cases hi : i < Slice.len vs
-    · simp only [hi, ↓reduceIte]
-      refine reads_pbind (fun i2 _ => reads_bind (reads_num_of i2 (fun _ => True))
-        (fun o _ => reads_pbind (fun p _ => reads_pbind (fun i3 hi3 =>
-          reads_end _ (fun r e => ?_)))) (fun _ _ _ _ _ _ => trivial))
-      rw [← Result.ok_injective e]
-      have := slice_step_lt (k := 1) hi hi3
-      dsimp only [ContLt]
-      split <;> omega
-    · simp only [hi, ↓reduceIte]
-      rleaf
-
-theorem reads_operands_of (vs : Slice Usize) (P : Option (alloc.vec.Vec primitives.Operand) → Prop) :
-    Reads nodes (fun h => eval.outcomes.operands_of h vs) (fun h => eval.outcomes.operands_of h vs)
-      P (fun _ => True) := by
-  unfold eval.outcomes.operands_of eval.outcomes.operands_of_loop
-  refine reads_loop (fun x : alloc.vec.Vec primitives.Operand × Usize =>
-    vs.val.length + 0 - x.2.val) (fun x => ?_) _
-  obtain ⟨operands, i⟩ := x
-  dsimp only
-  unfold eval.outcomes.operands_of_loop.body
-  by_cases hi : i < Slice.len vs
-  · simp only [hi, ↓reduceIte]
-    refine reads_pbind (fun i2 _ => reads_bind (reads_operand_of i2 (fun _ => True))
-      (fun o _ => ?_) (fun _ _ _ _ _ _ => trivial))
-    cases o <;> dsimp only
-    · rleaf
-    · exact reads_pbind (fun _ _ => reads_pbind (fun i3 hi3 => reads_end _ (fun r e => by
-        rw [← Result.ok_injective e]
-        exact slice_step_lt hi hi3)))
-  · simp only [hi, ↓reduceIte]
-    rleaf
+    (P : core.result.Result (Option (alloc.vec.Vec math.rationals.Rational)) eval.storage.Stop × Unit → Prop) :
+    Reads nodes (fun h => eval.units.try_sizes_of
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer math.rationals.Rational)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) h vs count ()) (fun h => eval.units.try_sizes_of
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer math.rationals.Rational)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) h vs count ())
+      P (fun _ => True) :=
+  reads_of (fun _ _ _ hx H => (okTo_sizes_of hx vs count).run _ H) P
 
 theorem reads_applied_to (op : ir.syntax.Op) (vs : Slice Usize) (P : primitives.Applied → Prop) :
     Reads nodes (fun h => eval.outcomes.applied_to h op vs)
       (fun h => eval.outcomes.applied_to h op vs) P (fun _ => True) := by
-  intro h0 r call
-  refine ⟨trivial, fun _ h ext wf => ?_⟩
-  dsimp only at call ⊢
-  have slots := pair_slots_of_call call
-  have later : PairSlots h vs := by
-    intro x y xy
-    obtain ⟨a,b,ha,hb⟩ := slots x y xy
-    exact ⟨a,b,rx_cell ext ha,rx_cell ext hb⟩
-  rw [applied_to_eq h0 op vs slots] at call
-  rw [applied_to_eq h op vs later]
-  obtain ⟨o,read,run⟩ := Lemma.Link.s1_bind_ok_inv call
-  have replay := (reads_operands_of (nodes := nodes) vs (fun _ => True) h0 o read).2 trivial h ext wf
-  dsimp only at replay
-  rw [replay,bind_ok]
-  exact run
+  apply reads_of
+  intro h0 h r hx H
+  have replay : OkTo (eval.outcomes.applied_to h0 op vs)
+      (eval.outcomes.applied_to h op vs) := by
+    unfold eval.outcomes.applied_to eval.outcomes.try_applied_to eval.outcomes.try_read_pair
+    okto [okTo_try_operand hx,okTo_cell hx,okTo_heap_Heap_words_of hx]
+  exact replay.run _ H
 
 /-! ## The memo -/
 
@@ -348,32 +301,39 @@ theorem reads_get (p : eval.outcome.Place) :
 theorem reads_gather (places : Slice eval.outcome.Place) :
     Reads nodes (fun _ => eval.reads.gather memo0 places) (fun _ => eval.reads.gather memo places)
       (fun g => ∃ x, g = .Got x) (fun _ => True) := by
-  unfold eval.reads.gather eval.reads.gather_loop
-  refine reads_loop (fun x : alloc.vec.Vec eval.outcome.Outcome × Usize => places.val.length + 0 - x.2.val)
-    (fun x => ?_) _
-  obtain ⟨os, i⟩ := x
-  dsimp only
-  unfold eval.reads.gather_loop.body
-  by_cases hi : i < Slice.len places
-  · simp only [hi, ↓reduceIte]
-    refine reads_pbind (fun p _ => reads_bind (reads_get hp p) (fun o _ => ?_) ?_)
-    · cases o with
-      | none => rleaf
-      | some o1 =>
-        exact reads_pbind (fun _ _ => reads_pbind (fun i3 hi3 =>
-          reads_end _ (fun r e => by
-            rw [← Result.ok_injective e]
-            exact slice_step_lt hi hi3)))
-    · intro o h r _ H hP
-      cases o with
-      | some _ => rfl
-      | none =>
-        simp only [ok.injEq] at H
-        subst H
-        obtain ⟨x, hx⟩ := hP
-        cases hx
-  · simp only [hi, ↓reduceIte]
-    rleaf
+  unfold eval.reads.gather eval.reads.try_gather eval.reads.try_gather_loop
+  refine reads_bind (Pg := fun r => ∃ x, r = (.Ok (.Got x), ())) (reads_loop
+    (fun x : plan.occurrences.Direct × alloc.vec.Vec eval.outcome.Outcome × Usize =>
+      places.val.length - x.2.2.val) (fun x => ?_) _) (fun _ _ => fun _ _ H => ⟨trivial,fun _ _ _ _ => H⟩) ?_
+  · obtain ⟨⟨⟩,os,i⟩ := x
+    dsimp only
+    unfold eval.reads.try_gather_loop.body
+    by_cases hd : i ≥ Slice.len places
+    · simp only [hd, ↓reduceIte]
+      rleaf
+    · have hi : i < Slice.len places := lt_of_not_ge hd
+      simp only [hd, ↓reduceIte]
+      refine reads_pbind (fun p _ => reads_bind (reads_get hp p) (fun o _ => ?_) ?_)
+      · cases o with
+        | none => rleaf
+        | some o1 =>
+          simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,bind_ok,
+            core.result.Result.Insts.CoreOpsTry.branch,uncurry]
+          exact reads_pbind (fun _ _ => reads_pbind (fun i3 hi3 =>
+            reads_end _ (fun r e => by
+              rw [← Result.ok_injective e]
+              exact slice_step_lt (k := 0) hi hi3)))
+      · intro o h r _ H hP
+        cases o with
+        | some _ => rfl
+        | none =>
+          simp only [ok.injEq] at H
+          subst H
+          obtain ⟨x, hx⟩ := hP
+          cases hx
+  · rintro ⟨a,⟨⟩⟩ h r _ eq ⟨x,rfl⟩
+    cases a <;> simp [uncurry] at eq
+    exact ⟨x,by rw [eq]⟩
 
 end Memo
 

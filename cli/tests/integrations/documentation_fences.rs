@@ -65,8 +65,8 @@ fn evaluate_fence(path: &Path, fence: &LemmaFence) -> anyhow::Result<()> {
             .effective_from()
             .cloned()
             .unwrap_or_else(lemma_cli::openapi::now);
-        let plan = engine.plan(target, &date.to_string())?;
-        plan.evaluate(Data::new())?;
+        let plan = engine.plan(target)?;
+        plan.evaluate(&date.to_string(), &date.to_string(), Data::new())?;
     }
     Ok(())
 }

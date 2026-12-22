@@ -103,7 +103,7 @@ fn answer(defs: &mut Value) {
         "requirement":{"enum":["Present","Shape","DivisorNotZero","StepPositive","InsideDomain",
             "WithinExactLimit","PrecisionEnough","ScalePositive","ListNotEmpty","EmptyAverage",
             "CountWhole","Match","KeyContainsValue","KeysDistinct","Lower","Upper","Minimum",
-            "Maximum","Length","Decimals","Options","Stated"]}
+            "Maximum","Length","Options","Stated"]}
     }));
     defs["Outcome"] = json!({"oneOf":[
         object(json!({"value":reference("Value"),"violations":{"type":"array","maxItems":0}})),

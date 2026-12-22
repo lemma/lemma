@@ -27,7 +27,7 @@ theorem check_spec {M : Type} {ops : eval.paths.PathBuffer M} (model : PathModel
     {nodes : List ir.program.Node} (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     {c : Ctx} (E : PEnv nodes ctx heap c) :
     eval.intake.check ops ctx heap state ⦃ r => match r.1 with
-      | .Err reason => model.stopped reason
+      | .Err reason => model.stopped r.2 reason
       | .Ok accepted => model.live r.2 ∧ (accepted = true ↔ c.Intake) ⦄ := by
   unfold eval.intake.check
   refine spec_bind (paths_new_spec (heap := heap) (c := c)) ?_

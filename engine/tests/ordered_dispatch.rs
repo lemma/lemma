@@ -112,7 +112,7 @@ fn conjunctive_rate_card_selects_by_zone_and_weight() {
         (9, 100, 0),
     ] {
         let answer = engine
-            .evaluate("rates", "2026", data! {"zone":zone,"weight":weight})
+            .evaluate("rates", "2026", "2026", data! {"zone":zone,"weight":weight})
             .unwrap();
         assert_eq!(answer["rate"], expected, "zone={zone} weight={weight}");
     }
@@ -123,7 +123,7 @@ fn conjunctive_rate_card_explain_matches_value_mode() {
     let engine = document::load_ok(RATE_CARD);
     for (zone, weight, expected) in [(2, 5, 20), (3, 1, 30), (1, 10, 0)] {
         let answer = engine
-            .evaluate("rates", "2026", data! {"zone":zone,"weight":weight})
+            .evaluate("rates", "2026", "2026", data! {"zone":zone,"weight":weight})
             .unwrap();
         assert_explained_number(&answer["rate"], expected);
     }
@@ -132,7 +132,9 @@ fn conjunctive_rate_card_explain_matches_value_mode() {
 #[test]
 fn conjunctive_rate_card_releases_weight_when_zone_misses() {
     let engine = document::load_ok(RATE_CARD);
-    let response = engine.evaluate("rates", "2026", data! {"zone":9}).unwrap();
+    let response = engine
+        .evaluate("rates", "2026", "2026", data! {"zone":9})
+        .unwrap();
     assert!(
         response["rate"].needed().is_empty(),
         "no zone matches, so weight is not needed"
@@ -142,7 +144,9 @@ fn conjunctive_rate_card_releases_weight_when_zone_misses() {
 #[test]
 fn conjunctive_rate_card_still_needs_weight_when_zone_hits() {
     let engine = document::load_ok(RATE_CARD);
-    let response = engine.evaluate("rates", "2026", data! {"zone":2}).unwrap();
+    let response = engine
+        .evaluate("rates", "2026", "2026", data! {"zone":2})
+        .unwrap();
     assert_eq!(
         present_paths(&response, "rate"),
         vec!["weight".to_string()],
@@ -155,7 +159,7 @@ fn equality_lookup_selects_the_matching_arm() {
     let engine = document::load_ok(LOOKUP);
     for (code, expected) in [("NL", "Netherlands"), ("BE", "Belgium"), ("DE", "Germany")] {
         let answer = engine
-            .evaluate("lookup", "2026", data! {"code":code})
+            .evaluate("lookup", "2026", "2026", data! {"code":code})
             .unwrap();
         assert!(matches!(answer["name"].value(), Some(Value::Text(s)) if s == expected));
     }
@@ -177,7 +181,7 @@ fn ordering_chain_holds_at_below_and_above_every_boundary() {
         (1000, 10),
     ] {
         let answer = engine
-            .evaluate("tiers", "2026", data! {"quantity":quantity})
+            .evaluate("tiers", "2026", "2026", data! {"quantity":quantity})
             .unwrap();
         assert_eq!(answer["discount"], expected, "quantity {quantity}");
     }
@@ -187,7 +191,7 @@ fn ordering_chain_holds_at_below_and_above_every_boundary() {
 fn a_negative_scrutinee_lands_below_every_boundary() {
     let engine = document::load_ok(TIERS);
     let answer = engine
-        .evaluate("tiers", "2026", data! {"quantity":-1000})
+        .evaluate("tiers", "2026", "2026", data! {"quantity":-1000})
         .unwrap();
     assert_eq!(answer["discount"], 0);
 }
@@ -203,7 +207,7 @@ rule name: veto "unknown code"
 "#,
     );
     let answer = engine
-        .evaluate("lookup", "2026", data! {"code":"ZZ"})
+        .evaluate("lookup", "2026", "2026", data! {"code":"ZZ"})
         .unwrap();
     assert!(answer["name"].value().is_none());
     assert_eq!(
@@ -215,7 +219,7 @@ rule name: veto "unknown code"
 #[test]
 fn an_unbound_scrutinee_propagates_as_missing_data() {
     let engine = document::load_ok(LOOKUP);
-    let response = engine.evaluate("lookup", "2026", data! {}).unwrap();
+    let response = engine.evaluate("lookup", "2026", "2026", data! {}).unwrap();
     let result = &response["name"];
     assert!(
         result.value().is_none(),
@@ -234,7 +238,7 @@ fn an_unbound_scrutinee_propagates_as_missing_data() {
 #[test]
 fn missing_data_travels_through_a_chain_of_references_to_a_dispatch_rule() {
     let engine = document::load_ok(REFERENCE_CHAIN);
-    let response = engine.evaluate("chain", "2026", data! {}).unwrap();
+    let response = engine.evaluate("chain", "2026", "2026", data! {}).unwrap();
     for name in ["country", "alias", "tip"] {
         let result = &response[name];
         assert!(
@@ -253,7 +257,7 @@ fn missing_data_travels_through_a_chain_of_references_to_a_dispatch_rule() {
 fn a_reference_chain_carries_the_value_it_borrows() {
     let engine = document::load_ok(REFERENCE_CHAIN);
     let answer = engine
-        .evaluate("chain", "2026", data! {"code":"BE"})
+        .evaluate("chain", "2026", "2026", data! {"code":"BE"})
         .unwrap();
     for name in ["country", "alias", "tip"] {
         assert!(
@@ -268,7 +272,7 @@ fn a_bound_rule_scrutinee_reports_the_data_behind_it() {
     let engine = document::load_ok(BOUND_SCRUTINEE);
 
     let response = engine
-        .evaluate("quote", "2026", data! {"weight":1})
+        .evaluate("quote", "2026", "2026", data! {"weight":1})
         .unwrap();
     let result = &response["total"];
     assert!(
@@ -278,7 +282,7 @@ fn a_bound_rule_scrutinee_reports_the_data_behind_it() {
     assert_eq!(present_paths(&response, "total"), vec!["dest".to_string()]);
 
     let response = engine
-        .evaluate("quote", "2026", data! {"dest":"100","weight":1})
+        .evaluate("quote", "2026", "2026", data! {"dest":"100","weight":1})
         .unwrap();
     assert_eq!(response["total"].format(), Some("14.2"));
 }
@@ -299,7 +303,7 @@ rule rate: 0
 "#,
     );
     let response = engine
-        .evaluate("routing", "2026", data! {"code":"NL"})
+        .evaluate("routing", "2026", "2026", data! {"code":"NL"})
         .unwrap();
     assert!(!response["rate"].needed().contains("belgian_rate"));
     let missing = present_paths(&response, "rate");
@@ -324,7 +328,7 @@ rule rate: 0
 "#,
     );
     let response = engine
-        .evaluate("routing", "2026", data! {"code":"ZZ"})
+        .evaluate("routing", "2026", "2026", data! {"code":"ZZ"})
         .unwrap();
     assert!(
         response["rate"].needed().is_empty(),
@@ -347,7 +351,7 @@ rule rate: 0
 "#,
     );
     let response = engine
-        .evaluate("shared", "2026", data! {"code":"BE"})
+        .evaluate("shared", "2026", "2026", data! {"code":"BE"})
         .unwrap();
     assert_eq!(
         present_paths(&response, "rate"),
@@ -371,7 +375,7 @@ fn explain_and_value_modes_agree_at_every_tier_region() {
         (1000, 10),
     ] {
         let answer = engine
-            .evaluate("tiers", "2026", data! {"quantity":quantity})
+            .evaluate("tiers", "2026", "2026", data! {"quantity":quantity})
             .unwrap();
         assert_explained_number(&answer["discount"], expected);
     }
@@ -379,7 +383,7 @@ fn explain_and_value_modes_agree_at_every_tier_region() {
 
 fn tier(quantity: i64) -> lemma_engine::Outcome {
     document::load_ok(TIERS)
-        .evaluate("tiers", "2026", data! {"quantity": quantity})
+        .evaluate("tiers", "2026", "2026", data! {"quantity": quantity})
         .expect("evaluate")["discount"]
         .clone()
 }
@@ -419,7 +423,7 @@ fn explanation_states_untaken_conditions_as_the_flipped_fact() {
 #[test]
 fn exclusive_point_lookup_mid_hit_states_only_the_winner() {
     let answer = document::load_ok(LOOKUP)
-        .evaluate("lookup", "2026", data! {"code":"DE"})
+        .evaluate("lookup", "2026", "2026", data! {"code":"DE"})
         .expect("evaluate");
     let graph = answer["name"].explain();
     let [guard, result] = graph.root().expect("lookup").reads.as_slice() else {
@@ -447,7 +451,7 @@ fn inequality_matched_cause_still_expands_data_in_ascii() {
 #[test]
 fn exclusive_point_lookup_default_attaches_scrutinee_without_is_not_dump() {
     let answer = document::load_ok(LOOKUP_OPEN)
-        .evaluate("lookup", "2026", data! {"code":"FR"})
+        .evaluate("lookup", "2026", "2026", data! {"code":"FR"})
         .expect("evaluate");
     let result = &answer["name"];
     assert!(result.value().is_none());
@@ -502,6 +506,7 @@ fn issue_92_negated_matrix_agrees_in_value_and_explain_modes() {
                     .evaluate(
                         "repro",
                         "2026",
+                        "2026",
                         data! {
                             "model": model,
                             "quantity": 1,
@@ -540,7 +545,12 @@ fn issue_92_negated_matrix_agrees_in_value_and_explain_modes() {
 fn issue_92_missing_residual_reports_only_the_selected_flag() {
     let engine = document::load_ok(ISSUE_NEGATED);
     let response = engine
-        .evaluate("repro", "2026", data! {"model":"remote","quantity":1})
+        .evaluate(
+            "repro",
+            "2026",
+            "2026",
+            data! {"model":"remote","quantity":1},
+        )
         .unwrap();
     let negated = &response["negated"];
     assert!(
@@ -574,7 +584,12 @@ fn issue_92_two_data_residual_agrees_in_both_modes() {
         ("c", 5, 3, 0),
     ] {
         let answer = engine
-            .evaluate("residual", "2026", data! {"model":model,"n":n,"m":m})
+            .evaluate(
+                "residual",
+                "2026",
+                "2026",
+                data! {"model":model,"n":n,"m":m},
+            )
             .unwrap();
         assert_explained_number(&answer["r"], expected);
     }
@@ -603,6 +618,7 @@ fn issue_92_boolean_residual_with_numeric_bodies_agrees_in_both_modes() {
             .evaluate(
                 "flags",
                 "2026",
+                "2026",
                 data! {"model":model,"flag":flag,"flag2":flag2},
             )
             .unwrap();
@@ -625,7 +641,7 @@ rule r: 0
 fn issue_92_missing_data_ignores_residuals_of_regions_the_evaluator_does_not_read() {
     let engine = document::load_ok(RESIDUAL_ABOVE_WINNER);
     let response = engine
-        .evaluate("above", "2026", data! {"model":"b","extra":true})
+        .evaluate("above", "2026", "2026", data! {"model":"b","extra":true})
         .unwrap();
     let result = &response["r"];
     assert!(result.value().is_none(), "amount is needed: {result:?}");

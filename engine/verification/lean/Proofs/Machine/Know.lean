@@ -208,189 +208,289 @@ theorem Knows.base {c : Ctx} {heap : eval.heap.Heap} (hroom : heap.cells.val.len
 variable {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   {c : Ctx}
 
-/-- `Paths::know`: a path is added to what is known, with its facts. -/
-theorem know_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Paths} {ps : List Usize}
-    (I : PathsInv ctx heap c paths ps) {known : eval.given.KnownPaths} {qs : List Usize}
-    (B : KnownBase c heap known qs) (hroom : heap.cells.val.length < Usize.max)
-    (path : Usize) (key : Key) (hp : PathRep heap path.val key) :
-    eval.paths.Paths.know paths ctx heap known path ⦃ r => ∃ ps' f,
-      PathsInv ctx heap c r.1 ps' ∧ ps ⊆ ps' ∧ FactsRep c heap f key ∧
-      knowStep known path f = ok r.2 ⦄ := by
-  have hlen := B.length_le
-  unfold eval.paths.Paths.know
-  by_cases hmem : path ∈ qs
-  · obtain ⟨⟨b, pi⟩, hins, hb, hpi⟩ := spec_imp_exists
-      (ix_insert_held B.ix path (alloc.vec.Vec.len known.paths) hmem)
-    simp only at hb hpi
-    subst hb hpi
-    obtain ⟨⟨f, p1⟩, -, hf, -⟩ := spec_imp_exists (at_spec E I path key hp)
-    dsimp only
-    rw [hins]
-    simp only [bind_ok]
-    show (ok (paths, _)) ⦃ _ ⦄
-    simp only [spec_ok]
-    refine ⟨ps, f, I, fun x hx => hx, hf, ?_⟩
-    unfold knowStep
-    rw [hins]
-    simp
-  · obtain ⟨⟨b, pi⟩, hins, hb, hpi⟩ := spec_imp_exists
-      (ix_insert B.ix path (alloc.vec.Vec.len known.paths) hmem (by omega)
-        (by rw [alloc.vec.Vec.len_val]; exact B.len))
-    simp only at hb hpi
-    subst hb
-    dsimp only
-    rw [hins]
-    simp only [bind_ok]
-    show (Aeneas.Std.bind _ _) ⦃ _ ⦄
-    refine spec_bind (at_spec E I path key hp) ?_
-    rintro ⟨f, p1⟩ ⟨hf, ps', I', hsub, -⟩
-    simp only at hf I'
-    show (if f.zero = true then _ else _) ⦃ _ ⦄
-    have step : knowStep known path f = (do
-        if f.zero then
-          let v ← alloc.vec.Vec.push known.paths
-            ({ path, site := none, «class» := f.class, «instance» := none,
-               reads := alloc.vec.Vec.new eval.outcome.Place } : eval.given.KnownPath)
-          ok { index := pi, paths := v }
-        else
-          let v ← alloc.vec.Vec.push known.paths
-            ({ path, site := f.site, «class» := f.class, «instance» := none,
-               reads := alloc.vec.Vec.new eval.outcome.Place } : eval.given.KnownPath)
-          ok { index := pi, paths := v }) := by
-      unfold knowStep
-      rw [hins]
-      simp
-    cases hz : f.zero with
-    | true =>
-      simp only [hz, ite_true] at step ⊢
-      obtain ⟨v, he, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec known.paths
-        ({ path, site := none, «class» := f.class, «instance» := none,
-           reads := alloc.vec.Vec.new eval.outcome.Place } : eval.given.KnownPath)
-        (by have := B.len; scalar_tac))
-      rw [he] at step ⊢
-      simp only [bind_ok] at step
-      simp only [bind_ok, spec_ok]
-      exact ⟨ps', f, I', hsub, hf, step⟩
-    | false =>
-      simp only [hz, Bool.false_eq_true, ite_false] at step ⊢
-      obtain ⟨v, he, hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec known.paths
-        ({ path, site := f.site, «class» := f.class, «instance» := none,
-           reads := alloc.vec.Vec.new eval.outcome.Place } : eval.given.KnownPath)
-        (by have := B.len; scalar_tac))
-      rw [he] at step ⊢
-      simp only [bind_ok] at step
-      simp only [bind_ok, spec_ok]
-      exact ⟨ps', f, I', hsub, hf, step⟩
-
 /-- The paths of the units of an amount of the table of a request. -/
 def amountIds (vals : List eval.request.ReqVal) (a : Usize) : List Usize :=
   match vals[a.val]? with
   | some (.Amount _ fs) => fs.val.map (·.path)
   | _ => []
 
-/-- `Paths::know_amount`: the paths of the units of an amount are added to what is known. -/
-theorem know_amount_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Paths}
-    {ps : List Usize} (I : PathsInv ctx heap c paths ps) {known : eval.given.KnownPaths}
-    {qs : List Usize} (B : KnownBase c heap known qs)
-    (hroom : heap.cells.val.length < Usize.max) (a : Usize) (y : ReqVal)
+open eval.paths eval.given
+
+abbrev knownSlot := plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot KnownPath
+
+/-- Distinct named paths have their own dense index for this value. The
+fact cache outlives that index and can be shared by subsequent values. -/
+structure KnownModel {M T : Type} {limit : Nat} {ops : PathBuffer M}
+    (model : PathModel ops limit) (slot : plan.typing.Slot M T) : Prop where
+  register : ∀ s (base : PathIndex) (keys : List Usize) path value added ix,
+    model.live s → IxRep base keys → keys.length < limit →
+    base.insert path 0#usize value = ok (added,ix) →
+    ops.register s base path value ⦃ r => match r.1 with
+      | .Err reason => model.stopped r.2.1 reason
+      | .Ok yes => model.live r.2.1 ∧ yes = added ∧ r.2.2 = ix ⦄
+  store : ∀ s (v : alloc.vec.Vec T) path out, model.live s →
+    v.val.length < Usize.max → v.val.length < limit → v.push path = ok out →
+    slot.store s v path ⦃ r => match r.1 with
+      | .Err reason => model.stopped r.2.1 reason
+      | .Ok _ => model.live r.2.1 ∧ r.2.2 = out ⦄
+
+theorem directIndex (T : Type) (limit : Nat) :
+    KnownModel (directPathsAt limit) (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot T) where
+  register := by
+    intro s base keys path value added ix _ _ _ inserted
+    simp [plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.register,inserted,uncurry,
+      directPathsAt]
+  store := by
+    intro s v path out _ _ _ pushed
+    simp [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,pushed,directPathsAt]
+
+theorem plainKnown : KnownModel directPaths knownSlot :=
+  directIndex _ _
+
+variable {M : Type} {limit : Nat} {ops : PathBuffer M} {slot : plan.typing.Slot M KnownPath}
+    {model : PathModel ops limit} {state : M}
+
+abbrev KnownResult (M : Type) := core.result.Result Unit eval.storage.Stop × Paths × KnownPaths × M
+
+def KnownPost (model : PathModel ops limit) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
+    (c : Ctx) (ps : List Usize) (known : KnownPaths) (ids : List Usize)
+    (direct : Result (KnownResult plan.occurrences.Direct)) (r : KnownResult M) : Prop :=
+  match r.1 with
+  | .Err reason => model.stopped r.2.2.2 reason
+  | .Ok _ => model.live r.2.2.2 ∧ direct = ok (.Ok (),r.2.1,r.2.2.1,()) ∧
+      ∃ ps', PathsInv ctx heap c r.2.1 ps' ∧ ps ⊆ ps' ∧ Knows c heap known ids r.2.2.1
+
+/-- An index hit leaves both tables untouched. A miss first resolves
+the path and then stores one entry without an instance or reads. -/
+theorem know_spec (b : KnownModel model slot) (active : model.live state)
+    (E : PEnv nodes ctx heap c) {paths : Paths} {ps : List Usize}
+    (I : PathsInv ctx heap c paths ps) {known : KnownPaths} {qs : List Usize}
+    (B : KnownBase c heap known qs) (hroom : heap.cells.val.length < Usize.max)
+    (bound : heap.cells.val.length < limit) (path : Usize) (key : Key)
+    (hp : PathRep heap path.val key) :
+    eval.paths.Paths.know ops slot paths ctx heap known path state ⦃ r =>
+      KnownPost model ctx heap c ps known [path]
+        (eval.paths.Paths.know plainPaths knownSlot paths ctx heap known path ()) r ⦄ := by
+  have few := B.length_le
+  have len := B.len
+  have input : ∃ yes ix, known.index.insert path 0#usize known.paths.len = ok (yes,ix) := by
+    by_cases mem : path ∈ qs
+    · obtain ⟨⟨yes,ix⟩,call,_⟩ := spec_imp_exists (ix_insert_held B.ix path known.paths.len mem)
+      exact ⟨yes,ix,call⟩
+    obtain ⟨⟨yes,ix⟩,call,_⟩ := spec_imp_exists (ix_insert B.ix path known.paths.len mem
+      (by omega) (by rw [alloc.vec.Vec.len_val]; exact len))
+    exact ⟨yes,ix,call⟩
+  obtain ⟨yes,ix,input⟩ := input
+  obtain ⟨⟨result,next,idx⟩,call,post⟩ := spec_imp_exists
+    (b.register state _ _ _ _ _ _ active B.ix (few.trans_lt bound) input)
+  unfold eval.paths.Paths.know
+  cases result with
+  | Err reason =>
+    simpa [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KnownPost] using post
+  | Ok added =>
+  obtain ⟨alive,hy,hix⟩ := post
+  change idx = ix at hix
+  subst added idx
+  cases yes
+  case false =>
+    obtain ⟨⟨f,p1⟩,_,hf,_⟩ := spec_imp_exists (at_spec E I path key hp)
+    simp only [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
+      Bool.false_eq_true,ite_false,spec_ok,KnownPost]
+    refine ⟨alive,?_,ps,I,fun _ h => h,.cons hp hf ?_ .nil⟩
+    · simp [plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.register,input,uncurry]
+    · simp [knowStep,input,uncurry]
+  obtain ⟨⟨result,cache,t⟩,read,post⟩ := spec_imp_exists
+    (read_path_spec model bound.le alive E I path key hp)
+  cases result with
+  | Err reason =>
+    simpa [call,read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KnownPost] using post
+  | Ok f =>
+  obtain ⟨valid,raw,hf,ps',I',sub,_⟩ := post
+  let entry : KnownPath :=
+    { path, site := if f.zero then none else f.site,
+      «class» := f.class, «instance» := none, reads := alloc.vec.Vec.new _ }
+  obtain ⟨v,push,_⟩ := spec_imp_exists
+    (alloc.vec.Vec.push_spec known.paths entry (by scalar_tac))
+  obtain ⟨⟨decision,u,out⟩,save,post⟩ := spec_imp_exists
+    (b.store t known.paths entry v valid (by omega) (by omega) push)
+  have changeKnown : knowStep known path f = ok ⟨ix,v⟩ := by
+    cases z : f.zero <;> simp [entry,z] at push <;> simp [knowStep,input,z,push,uncurry]
+  cases decision with
+  | Err reason =>
+    cases z : f.zero <;> simp only [entry,z,ite_true,Bool.false_eq_true,ite_false] at save <;>
+      simpa [call,read,save,z,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,KnownPost] using post
+  | Ok =>
+    obtain ⟨valid',heq⟩ := post
+    change out = v at heq
+    subst out
+    have result : KnownPost model ctx heap c ps known [path]
+        (Paths.know plainPaths knownSlot paths ctx heap known path ())
+        (.Ok (),cache,⟨ix,v⟩,u) := by
+      refine ⟨valid',?_,ps',I',sub,.cons hp hf changeKnown .nil⟩
+      cases z : f.zero <;> simp [entry,z] at push <;>
+        simp [Paths.know,plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.register,
+          input,raw,z,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+          push,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    unfold Paths.know at result
+    cases z : f.zero <;> simp [entry,z] at save <;>
+      simpa only [call,read,save,z,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        ite_true,Bool.false_eq_true,ite_false,spec_ok] using result
+
+/-- Both loops walk a slice in order. A failure returns both partial
+tables. On success each prefix exactly reproduces the direct loop. -/
+abbrev scanNamed {α T : Type} (xs : Slice α)
+    (visit : Paths → KnownPaths → α → T → Result (KnownResult T))
+    (p : Paths) (kn : KnownPaths) (s : T) (atIndex : Usize) :=
+  loop (fun (cache,known,host,i) => do
+    if i < xs.len then
+      let x ← Slice.index_usize xs i
+      let (r,out,more,next) ← visit cache known x host
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | .Continue _ =>
+        let j ← i + 1#usize
+        ok (cont (out,more,next,j))
+      | .Break residual =>
+        let result ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame eval.storage.Stop) residual
+        ok (done (result,out,more,next))
+    else ok (done (core.result.Result.Ok (),cache,known,host))) (p,kn,s,atIndex)
+
+theorem scan_named {α β : Type} {xs : Slice α} {ys : List β} {rel : α → β → Prop}
+    (ids : α → List Usize)
+    (visit : Paths → KnownPaths → α → M → Result (KnownResult M))
+    (direct : Paths → KnownPaths → α → plan.occurrences.Direct →
+      Result (KnownResult plan.occurrences.Direct))
+    {paths : Paths} {ps : List Usize} {known : KnownPaths} {qs : List Usize}
+    (active : model.live state) (I : PathsInv ctx heap c paths ps)
+    (B : KnownBase c heap known qs) (hroom : heap.cells.val.length < Usize.max)
+    (input : List.Forall₂ rel xs.val ys)
+    (one : ∀ {p kn s ps' qs' x y}, model.live s → PathsInv ctx heap c p ps' →
+      KnownBase c heap kn qs' → rel x y →
+      visit p kn x s ⦃ r => KnownPost model ctx heap c ps' kn (ids x) (direct p kn x ()) r ⦄) :
+    scanNamed xs visit paths known state 0#usize ⦃ r =>
+      KnownPost model ctx heap c ps known (xs.val.flatMap ids)
+        (scanNamed xs direct paths known () 0#usize) r ⦄ := by
+  let start := scanNamed xs direct paths known () 0#usize
+  apply loop.spec_decr_nat
+    (measure := fun (q : Paths × KnownPaths × M × Usize) => xs.val.length - q.2.2.2.val)
+    (inv := fun q => model.live q.2.2.1 ∧ q.2.2.2.val ≤ xs.val.length ∧
+      start = scanNamed xs direct q.1 q.2.1 () q.2.2.2 ∧
+      ∃ ps', PathsInv ctx heap c q.1 ps' ∧ ps ⊆ ps' ∧
+      Knows c heap known ((xs.val.take q.2.2.2.val).flatMap ids) q.2.1)
+  · rintro ⟨cache,items,s,i⟩ ⟨alive,le,run,ps',I',sub,hk⟩
+    simp only at le run I' hk ⊢
+    by_cases inside : i < xs.len
+    case neg =>
+      have hie : i.val = xs.val.length := by
+        have lo : xs.val.length ≤ i.val := by simpa using inside
+        omega
+      rw [hie,List.take_length] at hk
+      simp only [inside,ite_false,spec_ok,KnownPost]
+      refine ⟨alive,?_,ps',I',sub,hk⟩
+      change start = _
+      rw [run,scanNamed,Cursor.cursor_loop_eq]
+      simp only [inside,ite_false,bind_ok]
+    have lt : i.val < xs.val.length := by simpa using inside
+    have yl : i.val < ys.length := by rw [← List.Forall₂.length_eq input]; exact lt
+    have hx : rel xs.val[i.val] ys[i.val] := by
+      have := given_forall₂_getElem? input i.val
+      simpa only [List.getElem?_eq_getElem lt,List.getElem?_eq_getElem yl] using this
+    have get : Slice.index_usize xs i = ok xs.val[i.val] :=
+      HeapSpec.slice_index_ok (List.getElem?_eq_getElem lt)
+    obtain ⟨qs',B',_⟩ := hk.base hroom B
+    obtain ⟨⟨decision,out,more,t⟩,call,post⟩ := spec_imp_exists (one alive I' B' hx)
+    cases decision with
+    | Err reason =>
+      simpa [inside,get,call,uncurry,KnownPost,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from] using post
+    | Ok =>
+    obtain ⟨next,plain,ps1,I1,sub1,hw⟩ := post
+    obtain ⟨j,inc,eq⟩ := spec_imp_exists
+      (UScalar.add_spec (x := i) (y := 1#usize) (by scalar_tac))
+    simp only [inside,ite_true,get,call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+      inc,spec_ok]
+    have hj : j.val = i.val + 1 := by scalar_tac
+    refine ⟨⟨next,by omega,?_,ps1,I1,fun _ h => sub1 (sub h),?_⟩,by omega⟩
+    · rw [run]
+      conv => lhs; rw [scanNamed,Cursor.cursor_loop_eq]
+      simp only [inside,ite_true,get,plain,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,inc]
+      rfl
+    · rw [hj,flatMap_take_succ _ _ lt]
+      exact hk.append hw
+  · exact ⟨active,by simp,rfl,ps,I,fun _ h => h,by simpa using Knows.nil⟩
+
+theorem know_amount_spec (b : KnownModel model slot) (active : model.live state)
+    (E : PEnv nodes ctx heap c) {paths : Paths} {ps : List Usize}
+    (I : PathsInv ctx heap c paths ps) {known : KnownPaths} {qs : List Usize}
+    (B : KnownBase c heap known qs) (hroom : heap.cells.val.length < Usize.max)
+    (bound : heap.cells.val.length < limit) (a : Usize) (y : ReqVal)
     (ha : AmRep ctx.request.values.val heap a y) :
-    eval.paths.Paths.know_amount paths ctx heap known a ⦃ r => ∃ ps',
-      PathsInv ctx heap c r.1 ps' ∧ ps ⊆ ps' ∧
-      Knows c heap known (amountIds ctx.request.values.val a) r.2 ⦄ := by
-  obtain ⟨hrep, n, fs, rfl⟩ := ha
-  unfold eval.paths.Paths.know_amount
+    Paths.know_amount ops slot paths ctx heap known a state ⦃ r =>
+      KnownPost model ctx heap c ps known (amountIds ctx.request.values.val a)
+        (Paths.know_amount plainPaths knownSlot paths ctx heap known a ()) r ⦄ := by
+  obtain ⟨hrep,n,fs,rfl⟩ := ha
   cases hrep with
   | amount h hv hq hf =>
     rename_i q fv
-    rw [scan_vec_index_ok _ _ _ h]
-    simp only [bind_ok]
-    have hids : amountIds ctx.request.values.val a = fv.val.map (·.path) := by
-      simp [amountIds, h]
-    rw [hids]
-    have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables
-        (eval.request.Request.mk ctx.request.values ctx.request.entries ctx.request.first) =
-        ctx := rfl
-    unfold eval.paths.Paths.know_amount_loop
-    apply loop.spec_decr_nat
-      (measure := fun (q : eval.paths.Paths × eval.given.KnownPaths × Usize) =>
-        fv.val.length - q.2.2.val)
-      (inv := fun q => q.2.2.val ≤ fv.val.length ∧ ∃ ps', PathsInv ctx heap c q.1 ps' ∧
-        ps ⊆ ps' ∧ Knows c heap known ((fv.val.take q.2.2.val).map (·.path)) q.2.1)
-    · rintro ⟨self, kn, i⟩ ⟨hi, ps', I', hsub, hk⟩
-      simp only at hi I' hk ⊢
-      unfold eval.paths.Paths.know_amount_loop.body
-      by_cases hlt : i < alloc.vec.Vec.len fv
-      · have hil : i.val < fv.val.length := by simpa using hlt
-        simp only [hlt, ite_true, hctx]
-        have hidx : fv.val[i.val]? = some fv.val[i.val] := List.getElem?_eq_getElem hil
-        rw [scan_vec_index_ok _ _ _ hidx]
-        simp only [bind_ok]
-        have hfi : i.val < fs.length := by rw [← List.Forall₂.length_eq hf]; exact hil
-        have hR : ReqFactorRep heap fv.val[i.val] fs[i.val] := by
-          have := given_forall₂_getElem? hf i.val
-          simp only [hidx, List.getElem?_eq_getElem hfi] at this
-          exact this
-        obtain ⟨qs1, B1, -, -⟩ := hk.base hroom B
-        refine spec_bind (know_spec E I' B1 hroom _ _ hR.1) ?_
-        rintro ⟨self1, kn1⟩ ⟨ps1, f, I1, hsub1, hf1, hs1⟩
-        simp only at I1 hs1 ⊢
-        step as ⟨i1, hi1⟩
-        refine ⟨by omega, ⟨ps1, I1, fun x hx => hsub1 (hsub hx), ?_⟩, by omega⟩
-        rw [hi1, List.take_succ_eq_append_getElem hil, List.map_append]
-        exact hk.append (.cons hR.1 hf1 hs1 .nil)
-      · simp only [hlt, ite_false, spec_ok]
-        have hil : fv.val.length ≤ i.val := by simpa using hlt
-        have hie : i.val = fv.val.length := by omega
-        rw [hie, List.take_length] at hk
-        exact ⟨ps', I', hsub, hk⟩
-    · exact ⟨by simp, ps, I, fun x hx => hx, by simpa using Knows.nil⟩
+    simp only [Paths.know_amount,scan_vec_index_ok _ _ _ h,bind_ok,amountIds,h]
+    have reps : List.Forall₂ (ReqFactorRep heap) (alloc.vec.Vec.deref fv).val fs := by
+      simpa [alloc.vec.Vec.deref] using hf
+    have result := scan_named (fun f : eval.request.ReqFactor => [f.path])
+      (fun p kn f s => Paths.know ops slot p ctx heap kn f.path s)
+      (fun p kn f s => Paths.know plainPaths knownSlot p ctx heap kn f.path s)
+      active I B hroom reps (fun alive ip base rep => know_spec b alive E ip base hroom bound _ _ rep.1)
+    have same : (alloc.vec.Vec.deref fv).val.flatMap (fun f => [f.path]) =
+        fv.val.map (·.path) := by
+      have single (xs : List eval.request.ReqFactor) :
+          xs.flatMap (fun f => [f.path]) = xs.map (·.path) := by
+        induction xs with
+        | nil => rfl
+        | cons a xs ih => simp [ih]
+      simpa [alloc.vec.Vec.deref] using single fv.val
+    rw [same] at result
+    exact result
 
-/-- `Paths::know_value`: the paths of the amounts of a value are added to what is known. -/
-theorem know_value_loop_spec (E : PEnv nodes ctx heap c) {paths : eval.paths.Paths}
-    {ps : List Usize} (I : PathsInv ctx heap c paths ps) {known : eval.given.KnownPaths}
+theorem try_know_amounts_spec (b : KnownModel model slot) (active : model.live state)
+    (E : PEnv nodes ctx heap c) {paths : Paths} {ps : List Usize}
+    (I : PathsInv ctx heap c paths ps) {known : KnownPaths} {qs : List Usize}
+    (B : KnownBase c heap known qs) (hroom : heap.cells.val.length < Usize.max)
+    (bound : heap.cells.val.length < limit) (am : alloc.vec.Vec Usize) (ys : List ReqVal)
+    (ham : List.Forall₂ (AmRep ctx.request.values.val heap) am.val ys) :
+    Paths.try_know_amounts ops slot paths ctx heap known (alloc.vec.Vec.deref am) state ⦃ r =>
+      KnownPost model ctx heap c ps known (am.val.flatMap (amountIds ctx.request.values.val))
+        (Paths.try_know_amounts plainPaths knownSlot paths ctx heap known (alloc.vec.Vec.deref am) ()) r ⦄ := by
+  have reps : List.Forall₂ (AmRep ctx.request.values.val heap) (alloc.vec.Vec.deref am).val ys := by
+    simpa [alloc.vec.Vec.deref] using ham
+  have result := scan_named (amountIds ctx.request.values.val)
+    (fun p kn a s => Paths.know_amount ops slot p ctx heap kn a s)
+    (fun p kn a s => Paths.know_amount plainPaths knownSlot p ctx heap kn a s)
+    active I B hroom reps (fun alive ip base rep => know_amount_spec b alive E ip base hroom bound _ _ rep)
+  rw [show (alloc.vec.Vec.deref am).val = am.val by simp [alloc.vec.Vec.deref]] at result
+  exact result
+
+/-- The direct caller cannot refuse a reservation. The same ordered
+sequence of known paths is used in evaluation and both query worlds. -/
+theorem know_amounts_loop_spec (E : PEnv nodes ctx heap c) {paths : Paths}
+    {ps : List Usize} (I : PathsInv ctx heap c paths ps) {known : KnownPaths}
     {qs : List Usize} (B : KnownBase c heap known qs)
     (hroom : heap.cells.val.length < Usize.max) (am : alloc.vec.Vec Usize) (ys : List ReqVal)
     (ham : List.Forall₂ (AmRep ctx.request.values.val heap) am.val ys) :
-    eval.paths.Paths.know_value_loop paths ctx.program ctx.annotations ctx.tables ctx.request
-      heap known am 0#usize ⦃ r => ∃ ps',
+    paths.know_amounts ctx heap known (alloc.vec.Vec.deref am) ⦃ r => ∃ ps',
       PathsInv ctx heap c r.1 ps' ∧ ps ⊆ ps' ∧
       Knows c heap known (am.val.flatMap (amountIds ctx.request.values.val)) r.2 ⦄ := by
-  have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables ctx.request = ctx :=
-    rfl
-  unfold eval.paths.Paths.know_value_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.paths.Paths × eval.given.KnownPaths × Usize) =>
-      am.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ am.val.length ∧ ∃ ps', PathsInv ctx heap c q.1 ps' ∧
-      ps ⊆ ps' ∧ Knows c heap known
-        ((am.val.take q.2.2.val).flatMap (amountIds ctx.request.values.val)) q.2.1)
-  · rintro ⟨self, kn, i⟩ ⟨hi, ps', I', hsub, hk⟩
-    simp only at hi I' hk ⊢
-    unfold eval.paths.Paths.know_value_loop.body
-    by_cases hlt : i < alloc.vec.Vec.len am
-    · have hil : i.val < am.val.length := by simpa using hlt
-      simp only [hlt, ite_true, hctx]
-      have hidx : am.val[i.val]? = some am.val[i.val] := List.getElem?_eq_getElem hil
-      rw [scan_vec_index_ok _ _ _ hidx]
-      simp only [bind_ok]
-      have hyi : i.val < ys.length := by rw [← List.Forall₂.length_eq ham]; exact hil
-      have hR : AmRep ctx.request.values.val heap am.val[i.val] ys[i.val] := by
-        have := given_forall₂_getElem? ham i.val
-        simp only [hidx, List.getElem?_eq_getElem hyi] at this
-        exact this
-      obtain ⟨qs1, B1, -, -⟩ := hk.base hroom B
-      refine spec_bind (know_amount_spec E I' B1 hroom _ _ hR) ?_
-      rintro ⟨self1, kn1⟩ ⟨ps1, I1, hsub1, hk1⟩
-      simp only at I1 hk1 ⊢
-      step as ⟨i1, hi1⟩
-      refine ⟨by omega, ⟨ps1, I1, fun x hx => hsub1 (hsub hx), ?_⟩, by omega⟩
-      rw [hi1, flatMap_take_succ _ _ hil]
-      exact hk.append hk1
-    · simp only [hlt, ite_false, spec_ok]
-      have hil : am.val.length ≤ i.val := by simpa using hlt
-      have hie : i.val = am.val.length := by omega
-      rw [hie, List.take_length] at hk
-      exact ⟨ps', I', hsub, hk⟩
-  · exact ⟨by simp, ps, I, fun x hx => hx, by simpa using Knows.nil⟩
+  unfold Paths.know_amounts
+  refine spec_bind (try_know_amounts_spec plainKnown (state := ()) trivial E I B hroom hroom am ys ham) ?_
+  rintro ⟨decision,cache,out,s⟩ post
+  cases decision with
+  | Err => exact False.elim post
+  | Ok => exact (spec_ok _).mpr post.2.2
 
 end Lemma.Machine

@@ -20,11 +20,13 @@ uses i: inner
 uses src: source_spec
 rule r: i.slot
 "#;
-    let plan = document::load_ok(code).plan("outer", "2026").unwrap();
-    let answer = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = document::load_ok(code).plan("outer").unwrap();
+    let answer = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(answer["r"], 10);
     assert_eq!(
-        plan.primitive("r"),
+        plan.primitive("2026", "r"),
         Some(lemma_engine::parsing::PrimitiveKind::Number)
     );
     assert!(answer["r"].explain().iter().any(|s| s.path() == "i.slot"));

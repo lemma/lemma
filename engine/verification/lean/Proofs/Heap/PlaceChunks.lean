@@ -1,5 +1,5 @@
 module
-public import Proofs.Heap.ChunksPut
+public import Proofs.Heap.Place
 
 /-! The chunks that `Heap::place` changes (`eval/heap.rs`): every array of the heap after `place`
 has the chunks it had, each at its index, but for one that has at most `CHUNK = 65536` elements or

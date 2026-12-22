@@ -13,7 +13,7 @@ fn invalid_text_option_override_reports_a_violation() {
         "age": 30
     };
     let a = document::load_ok(include_str!("fixtures/coffee_order.lemma"))
-        .evaluate("coffee_order", "2026", data)
+        .evaluate("coffee_order", "2026", "2026", data)
         .unwrap();
     let v = a["base_price"].violations();
     assert_eq!(v.len(), 1);
@@ -32,7 +32,7 @@ fn below_minimum_number_override_reports_a_violation() {
         "age": -5
     };
     let a = document::load_ok(include_str!("fixtures/coffee_order.lemma"))
-        .evaluate("coffee_order", "2026", data)
+        .evaluate("coffee_order", "2026", "2026", data)
         .unwrap();
     let v = a["age_discount"].violations();
     assert_eq!(v.len(), 1);
@@ -54,6 +54,7 @@ rule opens_late: opens > 09:00
         let Err(lemma_engine::Error::InvalidValue { path, message }) = engine.evaluate(
             "s",
             "2026",
+            "2026",
             lemma_engine::data! {"opens":lemma_engine::InputValue::Time(value.into())},
         ) else {
             panic!("expected invalid value")
@@ -73,7 +74,7 @@ rule doubled: age * 2
 "#,
     );
     let a = engine
-        .evaluate("s", "2026", lemma_engine::data! {"age":"twenty"})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"age":"twenty"})
         .unwrap();
     let v = a["doubled"].violations();
     assert_eq!(v.len(), 1);
@@ -96,7 +97,7 @@ rule total: price
     );
     for empty in ["", "   "] {
         let Err(lemma_engine::Error::InvalidValue { path, message }) =
-            engine.evaluate("s", "2026", lemma_engine::data! {"price":empty})
+            engine.evaluate("s", "2026", "2026", lemma_engine::data! {"price":empty})
         else {
             panic!("expected invalid value")
         };
@@ -115,7 +116,7 @@ rule doubled: age * 2
 "#,
     );
     let a = engine
-        .evaluate("s", "2026", lemma_engine::data! {"age":"   "})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"age":"   "})
         .unwrap();
     let v = a["doubled"].violations();
     assert_eq!(v.len(), 1);
@@ -132,7 +133,7 @@ fn below_minimum_typedecl_override_reports_a_violation() {
         "recipe_name": "chocolate_cake"
     };
     let a = document::load_ok(include_str!("fixtures/recipe_scaling.lemma"))
-        .evaluate("recipe_scaling", "2026", data)
+        .evaluate("recipe_scaling", "2026", "2026", data)
         .unwrap();
     let v = a["scaling_factor"].violations();
     assert_eq!(v.len(), 1);
@@ -151,7 +152,7 @@ rule flag: active
 "#,
     );
     let a = engine
-        .evaluate("s", "2026", lemma_engine::data! {"active":"maybe"})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {"active":"maybe"})
         .unwrap();
     let v = a["flag"].violations();
     assert_eq!(v.len(), 1);

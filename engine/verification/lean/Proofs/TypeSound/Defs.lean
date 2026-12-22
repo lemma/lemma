@@ -136,6 +136,8 @@ inductive TypedP (P : Program) : Scope → Expr → Ty → Prop where
       (hk : ∀ p ∈ ks.zip ps, Typed P Γ p.1 (.elem p.2.elem))
       (hw : Ty.WF P Γ.definition (.elem (.inst s))) :
       TypedP P Γ (.lookup t ks) (.elem (.inst s))
+  | isVeto {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ e T) :
+      TypedP P Γ (.isVeto e) (.elem .boolean)
 
 theorem Ty.Sub.trans {a b c : Ty} (h : Ty.Sub a b) (h' : Ty.Sub b c) : Ty.Sub a c := by
   cases h with
@@ -187,6 +189,7 @@ theorem Typed.principal {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Type
   | sub h hs hw ih =>
     obtain ⟨T', h1, h2⟩ := ih
     exact ⟨T', h1.trans hs, h2⟩
+  | isVeto h => exact ⟨_, Ty.Sub.refl _, .isVeto h⟩
   | _ => first | exact ⟨_, Ty.Sub.refl _, by constructor <;> assumption⟩
 
 /-- The places of sizes are in the size frames of the instances among the outcomes. -/

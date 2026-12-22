@@ -7,7 +7,7 @@ use lemma_engine::{Engine, Error};
 fn plan(spec: &str, code: &str) -> Result<(), Error> {
     let mut engine = Engine::new();
     engine.load(("unless_dims.lemma", code))?;
-    engine.plan(spec, "2026")?;
+    engine.plan(spec)?;
     Ok(())
 }
 

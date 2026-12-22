@@ -29,6 +29,14 @@ theorem operandLen_eq (es : List Entry) (x : Place) :
     | val v => simp [listLen_val]
     | violation => simp [Outcome.listLen]
 
+theorem WorkFor.operand {c E limit es} (work : WorkFor c E limit)
+    (sub : (Memo.ofEntries es).Le (Memo.ofEntries E)) {p : Place} {o : Outcome}
+    (read : Memo.ofEntries es p = some o) : o.listLen ≤ limit := by
+  obtain ⟨entry,mem,_,value⟩ := kd_ofEntries_exists (sub p o read)
+  have size := work.rows entry mem
+  rw [value,Nat.mul_add,Nat.mul_one] at size
+  omega
+
 /-- The length of an operand in a memo below the memo of the answer of reference is the length of
 an outcome of it. -/
 theorem operandLen_mul_le {es E : List Entry}

@@ -62,6 +62,7 @@ theorem rep_case (nodes : List ir.program.Node) (f : Expr → Usize) (i : ℕ) (
   | range a b =>
     exact .range hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))
   | lower a => exact .lower hn (hp a (by simp [Expr.parts]))
+  | isVeto a => exact .isVeto hn (hp a (by simp [Expr.parts]))
   | upper a => exact .upper hn (hp a (by simp [Expr.parts]))
   | member a b =>
     exact .member hn (hp a (by simp [Expr.parts])) (hp b (by simp [Expr.parts]))

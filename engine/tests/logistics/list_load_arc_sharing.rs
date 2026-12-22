@@ -163,7 +163,9 @@ rule out: c.first_qty
 "#,
         )
         .unwrap();
-    let answer = engine.evaluate("wrapper", "2026", data! {"qty":7}).unwrap();
+    let answer = engine
+        .evaluate("wrapper", "2026", "2026", data! {"qty":7})
+        .unwrap();
     assert_eq!(answer["out"], 7);
     assert_eq!(rows_at(&row_counts(&engine, "catalog"), "items"), 1);
     assert!(row_counts(&engine, "wrapper").is_empty());

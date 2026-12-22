@@ -20,7 +20,7 @@ use crate::eval::keyed::KeyedIndex;
 use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::syntax::{same_dimension, same_ids, same_op, same_ty, Meas, Op, Ty};
-use crate::math::naturals::Natural;
+use crate::math::naturals;
 use crate::math::rationals::{Parts, Rational, Small};
 
 /// A part of a key.
@@ -230,14 +230,6 @@ pub fn number_draft(q: &Rational) -> NumberDraft<'_> {
         Rational::Large(p) => {
             NumberDraft::Large(p.negative, &p.numerator.limbs, &p.denominator.limbs)
         }
-    }
-}
-
-/// The draft of a measure.
-pub fn meas_draft(m: &Meas) -> MeasDraft<'_> {
-    match m {
-        Meas::Ratio => MeasDraft::Ratio,
-        Meas::Dimension(d) => MeasDraft::Dimension(d),
     }
 }
 
@@ -644,15 +636,41 @@ pub fn view<'a>(heap: &'a Heap, c: &Cell) -> Draft<'a> {
 /// The most elements that a range goes into the last chunk with.
 const CHUNK: usize = 65536;
 
+/// A range larger than CHUNK must occupy a chunk of its own.
+fn fits_tail<T>(chunks: &[Vec<T>], count: usize) -> bool {
+    let n = chunks.len();
+    if n == 0 {
+        return false;
+    }
+    let used = chunks[n - 1].len();
+    used == 0 || (count <= CHUNK && used <= CHUNK - count)
+}
+
+/// Reserve the entire range before writing its first element. A new
+/// header becomes visible only after its payload has space.
+fn try_chunk<T, M: Storage>(
+    chunks: &mut Vec<Vec<T>>,
+    count: usize,
+    host: &mut M,
+) -> Result<Option<Vec<T>>, Stop> {
+    let n = chunks.len();
+    if fits_tail(chunks, count) {
+        let last = &mut chunks[n - 1];
+        let size = last.len() + count;
+        reserve(host, last, size)?;
+        return Ok(None);
+    }
+    reserve_index(host, chunks, n)?;
+    let mut buffer = Vec::new();
+    reserve(host, &mut buffer, count)?;
+    Ok(Some(buffer))
+}
+
 /// Puts two slices, one after the other, into one range of an array of chunks: at the end of the
 /// last chunk when they fit there, or else into a new chunk.
 fn put<T: Copy>(chunks: &mut Vec<Vec<T>>, a: &[T], b: &[T]) -> Span {
-    let n = chunks.len();
-    let fits = n > 0
-        && a.len() <= CHUNK
-        && b.len() <= CHUNK - a.len()
-        && chunks[n - 1].len() <= CHUNK - a.len() - b.len();
-    if !fits {
+    let count = a.len() + b.len();
+    if !fits_tail(chunks, count) {
         chunks.push(Vec::new());
     }
     let c = chunks.len() - 1;
@@ -670,7 +688,7 @@ fn put<T: Copy>(chunks: &mut Vec<Vec<T>>, a: &[T], b: &[T]) -> Span {
     Span {
         chunk: c,
         start,
-        len: a.len() + b.len(),
+        len: count,
     }
 }
 
@@ -738,6 +756,74 @@ pub struct Heap {
     /// position in `lookups` of the index of the cell of a table, (id, 0, 0).
     pub lookups: Vec<KeyedIndex>,
     pub lookup_of: KeyTable,
+}
+
+/// A single contiguous payload. Only publish a new chunk once the cell
+/// and its index are also reserved.
+trait Payload: Sized {
+    fn prepare<M: Storage>(
+        heap: &mut Heap,
+        count: usize,
+        host: &mut M,
+    ) -> Result<Option<Vec<Self>>, Stop>;
+
+    fn publish(heap: &mut Heap, row: Vec<Self>);
+}
+
+impl Payload for u32 {
+    fn prepare<M: Storage>(
+        heap: &mut Heap,
+        count: usize,
+        host: &mut M,
+    ) -> Result<Option<Vec<Self>>, Stop> {
+        try_chunk(&mut heap.words, count, host)
+    }
+
+    fn publish(heap: &mut Heap, row: Vec<Self>) {
+        heap.words.push(row);
+    }
+}
+
+impl Payload for usize {
+    fn prepare<M: Storage>(
+        heap: &mut Heap,
+        count: usize,
+        host: &mut M,
+    ) -> Result<Option<Vec<Self>>, Stop> {
+        try_chunk(&mut heap.ids, count, host)
+    }
+
+    fn publish(heap: &mut Heap, row: Vec<Self>) {
+        heap.ids.push(row);
+    }
+}
+
+impl Payload for Arg {
+    fn prepare<M: Storage>(
+        heap: &mut Heap,
+        count: usize,
+        host: &mut M,
+    ) -> Result<Option<Vec<Self>>, Stop> {
+        try_chunk(&mut heap.args, count, host)
+    }
+
+    fn publish(heap: &mut Heap, row: Vec<Self>) {
+        heap.args.push(row);
+    }
+}
+
+impl Payload for Enclosing {
+    fn prepare<M: Storage>(
+        heap: &mut Heap,
+        count: usize,
+        host: &mut M,
+    ) -> Result<Option<Vec<Self>>, Stop> {
+        try_chunk(&mut heap.enclosings, count, host)
+    }
+
+    fn publish(heap: &mut Heap, row: Vec<Self>) {
+        heap.enclosings.push(row);
+    }
 }
 
 impl Heap {
@@ -813,27 +899,24 @@ impl Heap {
 
     /// The number of a cell, as a representation.
     pub fn rational(&self, x: Number) -> Rational {
-        match x {
-            Number::Small(s) => Rational::Small(s),
-            Number::Large(neg, s, n) => {
-                let w = range_of(&self.words, s);
-                let mut numerator = Vec::new();
-                let mut denominator = Vec::new();
-                let mut i = 0;
-                while i < w.len() {
-                    if i < n {
-                        numerator.push(w[i]);
-                    } else {
-                        denominator.push(w[i]);
-                    }
-                    i += 1;
-                }
-                Rational::Large(Parts {
-                    negative: neg,
-                    numerator: Natural { limbs: numerator },
-                    denominator: Natural { limbs: denominator },
-                })
-            }
+        match self.try_rational(x, &mut crate::plan::occurrences::Direct) {
+            Ok(q) => q,
+            Err(_) => panic!("BUG: a stored magnitude fits a vector"),
+        }
+    }
+
+    pub(super) fn try_rational<M: crate::plan::premises::TableBuffer<u32>>(
+        &self,
+        x: Number,
+        host: &mut M,
+    ) -> Result<Rational, Stop> {
+        match number_view(self, x) {
+            NumberDraft::Small(s) => Ok(Rational::Small(s)),
+            NumberDraft::Large(negative, numerator, denominator) => Ok(Rational::Large(Parts {
+                negative,
+                numerator: naturals::try_copy(host, numerator)?,
+                denominator: naturals::try_copy(host, denominator)?,
+            })),
         }
     }
 
@@ -977,7 +1060,10 @@ impl Heap {
 
     fn insert_new(&mut self, d: Draft) -> usize {
         let c = self.place(d);
-        let h = hash_draft(d);
+        self.publish(c, hash_draft(d))
+    }
+
+    fn publish(&mut self, c: Cell, h: usize) -> usize {
         self.cells.push(c);
         let id = self.cells.len() - 1;
         let k = empty_slot(&self.index.slots, h);
@@ -1008,6 +1094,23 @@ impl Heap {
         self.try_bare(Draft::PathPush(path, segment), host)
     }
 
+    pub fn try_range<M: Storage>(
+        &mut self,
+        a: usize,
+        b: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Range(a, b), host)
+    }
+
+    pub fn try_bool<M: Storage>(&mut self, value: bool, host: &mut M) -> Result<usize, Stop> {
+        self.try_bare(Draft::Bool(value), host)
+    }
+
+    pub fn try_inst<M: Storage>(&mut self, instance: usize, host: &mut M) -> Result<usize, Stop> {
+        self.try_bare(Draft::Inst(instance), host)
+    }
+
     pub fn try_frame<M: Storage>(
         &mut self,
         instance: usize,
@@ -1017,11 +1120,22 @@ impl Heap {
         self.try_bare(Draft::FrameRoot(instance, owner), host)
     }
 
+    pub fn try_extended<M: Storage>(
+        &mut self,
+        instance: usize,
+        owner: Option<usize>,
+        bind: Bind,
+        parent: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Frame(instance, owner, bind, parent), host)
+    }
+
     pub fn try_root<M: Storage>(&mut self, definition: usize, host: &mut M) -> Result<usize, Stop> {
         self.try_bare(Draft::Instance(definition, 0, &[]), host)
     }
 
-    /// The caller passes a draft without variable-length data. A hit
+    /// The draft needs no new variable-length storage. A hit
     /// reuses its id even when neither the cells nor the index have room.
     fn try_bare<M: Storage>(&mut self, d: Draft, host: &mut M) -> Result<usize, Stop> {
         if let Some(id) = self.find(d) {
@@ -1039,6 +1153,11 @@ impl Heap {
     /// All payload storage must already be reserved. Refusal preserves
     /// the cells and the old index, including every previously issued id.
     fn try_insert_new<M: Storage>(&mut self, d: Draft, host: &mut M) -> Result<usize, Stop> {
+        self.try_cell_space(host)?;
+        Ok(self.insert_new(d))
+    }
+
+    fn try_cell_space<M: Storage>(&mut self, host: &mut M) -> Result<(), Stop> {
         let index = self.cells.len();
         reserve_index(host, &mut self.cells, index)?;
         if index + 1 > self.index.slots.len() / 2 {
@@ -1046,7 +1165,253 @@ impl Heap {
             reserve(host, &mut self.index.slots, count)?;
             self.grow();
         }
+        Ok(())
+    }
+
+    fn try_payload<T: Payload, M: Storage>(
+        &mut self,
+        d: Draft,
+        count: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        if let Some(id) = self.find(d) {
+            return Ok(id);
+        }
+        let buffer = T::prepare(self, count, host)?;
+        self.try_cell_space(host)?;
+        if let Some(row) = buffer {
+            T::publish(self, row);
+        }
         Ok(self.insert_new(d))
+    }
+
+    pub fn try_ready<M: Storage>(&mut self, value: usize, host: &mut M) -> Result<usize, Stop> {
+        self.try_bare(Draft::Ready(value), host)
+    }
+
+    pub fn try_pending<M: Storage>(
+        &mut self,
+        expr: usize,
+        frame: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Pending(expr, frame), host)
+    }
+
+    pub fn try_instance<M: Storage>(
+        &mut self,
+        definition: usize,
+        path: usize,
+        args: &[Arg],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_payload::<Arg, M>(Draft::Instance(definition, path, args), args.len(), host)
+    }
+
+    /// Reusing a complete source range needs no payload reservation.
+    pub fn try_subject<M: Storage>(
+        &mut self,
+        path: usize,
+        member: Option<usize>,
+        enclosing: &[Enclosing],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_payload::<Enclosing, M>(
+            Draft::Subject(path, member, enclosing),
+            enclosing.len(),
+            host,
+        )
+    }
+
+    pub(super) fn try_primitive_source<M: Storage>(
+        &mut self,
+        owner: usize,
+        cause: &Requirement,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Source(owner, req_draft(cause));
+        match cause {
+            Requirement::DivisorNotZero
+            | Requirement::StepPositive(_)
+            | Requirement::WithinExactLimit(_) => self.try_bare(draft, host),
+            Requirement::InsideDomain(_, ids) | Requirement::PrecisionEnough(_, ids) => {
+                self.try_payload::<usize, M>(draft, ids.len(), host)
+            }
+            _ => panic!("BUG: a primitive can only raise an arithmetic requirement"),
+        }
+    }
+
+    pub(super) fn try_exact_limit<M: Storage>(
+        &mut self,
+        subject: usize,
+        op: Op,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Source(subject, ReqDraft::WithinExactLimit(op)), host)
+    }
+
+    pub fn try_count_whole<M: Storage>(
+        &mut self,
+        subject: usize,
+        value: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Source(subject, ReqDraft::CountWhole(value)), host)
+    }
+
+    /// Compare the borrowed declaration before reserving any storage.
+    /// The copied type and its source become visible together.
+    pub(super) fn try_shape<M: Storage>(
+        &mut self,
+        owner: usize,
+        expected: &Ty,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let d = Draft::Source(owner, ReqDraft::Shape(expected));
+        if let Some(id) = self.find(d) {
+            return Ok(id);
+        }
+        let stored = crate::plan::types::try_ty(expected, host)?;
+        let slot = self.types.len();
+        reserve_index(host, &mut self.types, slot)?;
+        self.try_cell_space(host)?;
+        self.types.push(stored);
+        Ok(self.publish(Cell::Source(owner, Req::Shape(slot)), hash_draft(d)))
+    }
+
+    pub fn try_present<M: Storage>(&mut self, subject: usize, host: &mut M) -> Result<usize, Stop> {
+        self.try_bare(Draft::Source(subject, ReqDraft::Present), host)
+    }
+
+    pub fn try_list_not_empty<M: Storage>(
+        &mut self,
+        subject: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(Draft::Source(subject, ReqDraft::ListNotEmpty), host)
+    }
+
+    pub fn try_match<M: Storage>(
+        &mut self,
+        subject: usize,
+        keys: &[usize],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Source(subject, ReqDraft::Match(keys));
+        self.try_payload::<usize, M>(draft, keys.len(), host)
+    }
+
+    pub fn try_stated<M: Storage>(
+        &mut self,
+        subject: usize,
+        goal: usize,
+        values: &[usize],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Source(subject, ReqDraft::Stated(goal, values));
+        self.try_payload::<usize, M>(draft, values.len(), host)
+    }
+
+    pub fn try_violation<M: Storage>(
+        &mut self,
+        sources: &[usize],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Violation(sources);
+        if shared_sources(&self.ids, sources).is_some() {
+            self.try_bare(draft, host)
+        } else {
+            self.try_payload::<usize, M>(draft, sources.len(), host)
+        }
+    }
+
+    pub fn try_list<M: Storage>(&mut self, ids: &[usize], host: &mut M) -> Result<usize, Stop> {
+        self.try_payload::<usize, M>(Draft::List(ids), ids.len(), host)
+    }
+
+    pub fn try_text<M: Storage>(&mut self, text: &[u32], host: &mut M) -> Result<usize, Stop> {
+        self.try_payload::<u32, M>(Draft::Text(text), text.len(), host)
+    }
+
+    pub fn try_number<M: Storage>(
+        &mut self,
+        value: &Rational,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let number = number_draft(value);
+        self.try_numeric(Draft::Num(number), number, host)
+    }
+
+    pub(super) fn try_amount<M: Storage>(
+        &mut self,
+        value: &Rational,
+        measure: MeasDraft,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let number = number_draft(value);
+        let draft = Draft::Amount(number, measure);
+        match measure {
+            MeasDraft::Ratio => self.try_numeric(draft, number, host),
+            MeasDraft::Dimension(d) => self.try_measured(draft, number, d.len(), host),
+        }
+    }
+
+    /// The dimension and the two magnitudes occupy independent ranges.
+    /// Neither new chunk is visible until the cell and index have room too.
+    fn try_measured<M: Storage>(
+        &mut self,
+        draft: Draft,
+        number: NumberDraft,
+        count: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        if let Some(id) = self.find(draft) {
+            return Ok(id);
+        }
+        let dimension = try_chunk(&mut self.dims, count, host)?;
+        let words = match number {
+            NumberDraft::Small(_) => None,
+            NumberDraft::Large(_, n, d) => match n.len().checked_add(d.len()) {
+                Some(length) => try_chunk(&mut self.words, length, host)?,
+                None => return Err(Stop::Index),
+            },
+        };
+        self.try_cell_space(host)?;
+        if let Some(row) = dimension {
+            self.dims.push(row);
+        }
+        if let Some(row) = words {
+            self.words.push(row);
+        }
+        Ok(self.insert_new(draft))
+    }
+
+    pub(super) fn try_scale_positive<M: Storage>(
+        &mut self,
+        owner: usize,
+        measure: usize,
+        unit: usize,
+        value: &Rational,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let number = number_draft(value);
+        let draft = Draft::Source(owner, ReqDraft::ScalePositive(measure, unit, number));
+        self.try_numeric(draft, number, host)
+    }
+
+    fn try_numeric<M: Storage>(
+        &mut self,
+        draft: Draft,
+        number: NumberDraft,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        match number {
+            NumberDraft::Small(_) => self.try_bare(draft, host),
+            NumberDraft::Large(_, n, d) => match n.len().checked_add(d.len()) {
+                Some(count) => self.try_payload::<u32, M>(draft, count, host),
+                None => Err(Stop::Index),
+            },
+        }
     }
 }
 
@@ -1077,6 +1442,188 @@ mod tests {
     use crate::ir::syntax::Ty;
     use crate::math::rationals::Rational;
     use std::mem::size_of;
+
+    #[test]
+    fn measured_values_publish_both_ranges_and_the_id_together() {
+        use super::{number_draft, Draft, Heap, MeasDraft};
+        use crate::eval::storage::{Reservations, Stop};
+        use crate::math::{naturals, rationals};
+
+        for value in [
+            rationals::one(),
+            rationals::whole(true, naturals::power_of_two(160)),
+        ] {
+            let measure = MeasDraft::Dimension(&[(3, 1), (7, -2)]);
+            let draft = Draft::Amount(number_draft(&value), measure);
+            let prepare = || {
+                let mut heap = Heap::new();
+                for label in 1..=7 {
+                    assert_eq!(heap.intern(Draft::PathPush(0, Seg::Label(label))), label);
+                }
+                heap
+            };
+            let mut observed = Reservations {
+                sizes: vec![11],
+                grants: usize::MAX,
+            };
+            let mut reference = prepare();
+            let id = reference
+                .try_amount(&value, measure, &mut observed)
+                .unwrap();
+            assert_eq!(id, 8);
+            assert_eq!(observed.sizes.last(), Some(&32));
+            assert_eq!(reference.dims, [vec![(3, 1), (7, -2)]]);
+            for grants in 1..observed.sizes.len() {
+                let mut heap = prepare();
+                let slots = heap.index.slots.clone();
+                let mut host = Reservations {
+                    sizes: vec![11],
+                    grants,
+                };
+                assert!(matches!(
+                    heap.try_amount(&value, measure, &mut host),
+                    Err(Stop::Refused)
+                ));
+                assert_eq!(host.sizes, observed.sizes[..=grants]);
+                assert!(heap.dims.is_empty());
+                assert!(heap.words.is_empty());
+                assert_eq!(heap.index.slots, slots);
+                assert_eq!(heap.cells.len(), id);
+                assert_eq!(heap.find(draft), None);
+                host.grants = usize::MAX;
+                assert_eq!(heap.try_amount(&value, measure, &mut host).unwrap(), id);
+                assert_eq!(heap.dims, reference.dims);
+                assert_eq!(heap.words, reference.words);
+                assert_eq!(heap.find(draft), Some(id));
+                let requests = host.sizes.len();
+                host.grants = requests;
+                assert_eq!(heap.try_amount(&value, measure, &mut host).unwrap(), id);
+                assert_eq!(host.sizes.len(), requests);
+            }
+        }
+    }
+
+    #[test]
+    fn refusal_at_the_index_boundary_publishes_neither_words_nor_slots() {
+        use super::{Draft, Heap, Seg};
+        use crate::eval::storage::{Reservations, Stop};
+
+        for grants in 0..3 {
+            let mut heap = Heap::new();
+            for label in 1..=7 {
+                assert_eq!(heap.intern(Draft::PathPush(0, Seg::Label(label))), label);
+            }
+            heap.cells.reserve(1);
+            let old = heap.index.slots.clone();
+            let mut host = Reservations {
+                sizes: Vec::new(),
+                grants,
+            };
+            assert!(matches!(
+                heap.try_text(&[65, 66], &mut host),
+                Err(Stop::Refused)
+            ));
+            assert_eq!(host.sizes, [1, 2, 32][..=grants]);
+            assert_eq!(heap.index.slots, old);
+            assert!(heap.words.is_empty());
+            assert_eq!(heap.cells.len(), 8);
+            for label in 1..=7 {
+                assert_eq!(
+                    heap.find(Draft::PathPush(0, Seg::Label(label))),
+                    Some(label)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn word_ranges_commit_only_after_their_header_and_contents_fit() {
+        use super::{Draft, Heap, CHUNK};
+        use crate::eval::storage::{Reservations, Stop};
+
+        let text = vec![65; CHUNK + 1];
+        for grants in 0..=2 {
+            let mut heap = Heap::new();
+            heap.cells.reserve(1);
+            let mut host = Reservations {
+                sizes: Vec::new(),
+                grants,
+            };
+            let result = heap.try_text(&text, &mut host);
+            assert_eq!(host.sizes, [1, text.len()][..(grants + 1).min(2)]);
+            if grants < 2 {
+                assert!(matches!(result, Err(Stop::Refused)));
+                assert_eq!(heap.find(Draft::Text(&text)), None);
+                assert!(heap.words.is_empty());
+                assert_eq!(heap.cells.len(), 1);
+            } else {
+                let id = result.unwrap();
+                assert_eq!(heap.find(Draft::Text(&text)), Some(id));
+                assert_eq!(heap.words, [text.as_slice()]);
+                assert_eq!(heap.try_text(&text, &mut host).unwrap(), id);
+                assert_eq!(host.sizes, [1, text.len()]);
+            }
+        }
+    }
+
+    #[test]
+    fn an_empty_text_keeps_its_span_when_a_large_range_uses_its_chunk() {
+        use super::{Draft, Heap, CHUNK};
+        use crate::eval::storage::{Reservations, Stop};
+
+        let mut heap = Heap::new();
+        heap.cells.reserve(2);
+        let mut host = Reservations {
+            sizes: Vec::new(),
+            grants: 1,
+        };
+        let empty = heap.try_text(&[], &mut host).unwrap();
+        let text = vec![42; CHUNK + 1];
+        assert!(matches!(
+            heap.try_text(&text, &mut host),
+            Err(Stop::Refused)
+        ));
+        assert_eq!(heap.words, [Vec::<u32>::new()]);
+        host.grants = 3;
+        let written = heap.try_text(&text, &mut host).unwrap();
+        assert_eq!(host.sizes, [1, text.len(), text.len()]);
+        assert_eq!(heap.words, [text.as_slice()]);
+        assert_eq!(heap.find(Draft::Text(&[])), Some(empty));
+        assert_eq!(heap.find(Draft::Text(&text)), Some(written));
+    }
+
+    #[test]
+    fn a_large_number_reserves_both_magnitudes_in_the_existing_chunk() {
+        use super::{number_draft, Draft, Heap};
+        use crate::eval::storage::{Reservations, Stop};
+        use crate::math::{naturals::Natural, rationals::whole};
+
+        let mut heap = Heap::new();
+        heap.cells.reserve(2);
+        let mut host = Reservations {
+            sizes: Vec::new(),
+            grants: 2,
+        };
+        let text = heap.try_text(&[65, 66], &mut host).unwrap();
+        let value = whole(
+            true,
+            Natural {
+                limbs: vec![0, 0, 0, 0, 1],
+            },
+        );
+        assert!(matches!(
+            heap.try_number(&value, &mut host),
+            Err(Stop::Refused)
+        ));
+        assert_eq!(heap.words, [vec![65, 66]]);
+        assert_eq!(heap.find(Draft::Text(&[65, 66])), Some(text));
+        host.grants = 4;
+        let id = heap.try_number(&value, &mut host).unwrap();
+        assert_eq!(heap.words, [vec![65, 66, 0, 0, 0, 0, 1, 1]]);
+        assert_eq!(heap.find(Draft::Num(number_draft(&value))), Some(id));
+        assert_eq!(heap.try_number(&value, &mut host).unwrap(), id);
+        assert_eq!(host.sizes, [1, 2, 8, 8]);
+    }
 
     #[test]
     fn only_a_matching_ordered_suffix_can_share_an_id_range() {

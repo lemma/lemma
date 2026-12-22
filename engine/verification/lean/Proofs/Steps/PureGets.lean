@@ -74,22 +74,28 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (os : alloc.vec.Vec eval.outcome.Outcome) (i : Usize) (hi : i.val ≤ places.val.length)
     (oacc : List Outcome) (hacc : List.Forall₂ (OutcomeRep nodes heap) os.val oacc)
     (hg : Gets (Memo.ofEntries es) (ps'.take i.val) oacc) (hlen : os.val.length ≤ i.val) :
-    eval.reads.gather_loop memo places os i ⦃ r =>
-      GatherPost nodes heap (Memo.ofEntries es) ps' r ∧
-      ((∃ os'', Gets (Memo.ofEntries es) ps' os'') → ∃ o, r = .Got o) ⦄ := by
+    eval.reads.try_gather_loop (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+      memo places () os i ⦃ r => ∃ out, r = (.Ok out, ()) ∧
+      GatherPost nodes heap (Memo.ofEntries es) ps' out ∧
+      ((∃ os'', Gets (Memo.ofEntries es) ps' os'') → ∃ o, out = .Got o) ⦄ := by
   have hlen' : ps'.length = places.val.length := hps.length_eq.symm
-  unfold eval.reads.gather_loop
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec eval.outcome.Outcome × Usize) =>
-      places.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ places.val.length ∧ q.1.val.length ≤ q.2.val ∧
-      ∃ oacc, List.Forall₂ (OutcomeRep nodes heap) q.1.val oacc ∧
-        Gets (Memo.ofEntries es) (ps'.take q.2.val) oacc)
-  · rintro ⟨os, j⟩ ⟨hj, hl, oa, hoa, hga⟩
+  unfold eval.reads.try_gather_loop
+  apply loop.spec_decr_nat (measure := fun (q : plan.occurrences.Direct × alloc.vec.Vec eval.outcome.Outcome × Usize) =>
+      places.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ places.val.length ∧ q.2.1.val.length ≤ q.2.2.val ∧
+      ∃ oacc, List.Forall₂ (OutcomeRep nodes heap) q.2.1.val oacc ∧
+        Gets (Memo.ofEntries es) (ps'.take q.2.2.val) oacc)
+  · rintro ⟨⟨⟩, os, j⟩ ⟨hj, hl, oa, hoa, hga⟩
     simp only at hj hl ⊢
-    unfold eval.reads.gather_loop.body
-    by_cases hlt : j < Slice.len places
-    · have hlt' : j.val < places.val.length := by have := Slice.len_val places; scalar_tac
-      simp only [hlt, ↓reduceIte]
+    unfold eval.reads.try_gather_loop.body
+    by_cases hd : j ≥ Slice.len places
+    · simp only [hd, ↓reduceIte, spec_ok]
+      have : j.val = places.val.length := by have := Slice.len_val places; scalar_tac
+      rw [this, ← hlen', List.take_length] at hga
+      exact ⟨_,rfl,⟨oa,hoa,hga⟩,fun _ => ⟨os,rfl⟩⟩
+    · have hlt : j < Slice.len places := lt_of_not_ge hd
+      have hlt' : j.val < places.val.length := by have := Slice.len_val places; scalar_tac
+      simp only [hd, ↓reduceIte]
       step as ⟨p, hp⟩
       obtain ⟨πi, hπi, hrep⟩ := s1_forall₂_getElem hps hlt'
       have hrep' : PlaceRep nodes heap p πi := by rw [hp]; exact hrep
@@ -101,7 +107,7 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         have hM : Memo.ofEntries es πi = none := by
           cases hh : Memo.ofEntries es πi <;> simp_all [OptOutcomeRep]
         simp only [spec_ok]
-        refine ⟨⟨⟨πi, hrep'⟩, fun πq hπq => ?_⟩, ?_⟩
+        refine ⟨_,rfl,⟨⟨πi, hrep'⟩, fun πq hπq => ?_⟩, ?_⟩
         · have : πq = πi := Lists.placeFun hπq hrep'
           subst this
           refine ⟨ps'.take j.val, ps'.drop (j.val + 1), ?_, hM, fun r hr => s1_gets_mem hga hr⟩
@@ -120,6 +126,9 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           have := Slice.len_val places
           have : places.val.length ≤ Usize.max := by scalar_tac
           omega
+        simp only [
+          plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,bind_ok,
+          core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨os2, hos2⟩
         step as ⟨j', hj'⟩
         refine ⟨by scalar_tac, by rw [hos2]; simp; omega, ⟨oa ++ [o'], ?_, ?_⟩, by scalar_tac⟩
@@ -127,10 +136,6 @@ theorem s1_gather_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           exact List.rel_append hoa (.cons hor .nil)
         · rw [hj', htake]
           exact s1_gets_snoc hga hM
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = places.val.length := by have := Slice.len_val places; scalar_tac
-      rw [this, ← hlen', List.take_length] at hga
-      refine ⟨⟨oa, hoa, hga⟩, fun _ => ⟨os, rfl⟩⟩
   · exact ⟨hi, hlen, oacc, hacc, hg⟩
 
 theorem s1_step_env_parts {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -145,8 +150,9 @@ theorem helper_gather : Helper.gather := by
   have hl := s1_gather_loop hwf hwe hm ps hps (alloc.vec.Vec.new eval.outcome.Outcome) 0#usize
     (by simp) [] (by simp [alloc.vec.Vec.new]) (by simp [Gets.nil, List.take_zero])
     (by simp [alloc.vec.Vec.new])
-  obtain ⟨r, hr, hpost, hcomp⟩ := s1_spec_exists hl
-  have hg : eval.reads.gather memo ps = ok r := hr
+  obtain ⟨_, hr, r, rfl, hpost, hcomp⟩ := s1_spec_exists hl
+  have hg : eval.reads.gather memo ps = ok r := by
+    simp [eval.reads.gather,eval.reads.try_gather,hr,uncurry]
   refine ⟨?_, ?_, ?_, ⟨r, hg⟩, ?_⟩
   · intro os hos
     rw [hg] at hos
@@ -180,7 +186,7 @@ theorem helper_force : Helper.force := by
     rename_i v x
     have hF : eval.reads.force heap memo t = ok (.Got (alloc.vec.Vec.new eval.outcome.Place)
         (.Val v)) := by
-      unfold eval.reads.force
+      unfold eval.reads.force eval.reads.thunk_read
       rw [given_index_cell heap t _ hc]
       simp
     refine ⟨?_, ?_, ?_, ⟨_, hF⟩, ?_⟩
@@ -216,7 +222,7 @@ theorem helper_force : Helper.force := by
       have hM : Memo.ofEntries es ⟨Φ, x⟩ = none := by
         cases hh : Memo.ofEntries es ⟨Φ, x⟩ <;> simp_all [OptOutcomeRep]
       have hF : eval.reads.force heap memo t = ok (.Need { frame := f, expr := e }) := by
-        unfold eval.reads.force
+        unfold eval.reads.force eval.reads.thunk_read
         rw [given_index_cell heap t _ hc]
         simp [hr]
       refine ⟨?_, ?_, ?_, ⟨_, hF⟩, ?_⟩
@@ -248,7 +254,7 @@ theorem helper_force : Helper.force := by
         cases hh : Memo.ofEntries es ⟨Φ, x⟩ <;> simp_all [OptOutcomeRep]
       obtain ⟨v, hv, hvl⟩ := s1_spec_exists (s1_one_place { frame := f, expr := e })
       have hF : eval.reads.force heap memo t = ok (.Got v o1) := by
-        unfold eval.reads.force
+        unfold eval.reads.force eval.reads.thunk_read
         rw [given_index_cell heap t _ hc]
         simp only [hr, bind_ok]
         simp only [hv, bind_ok]

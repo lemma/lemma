@@ -68,7 +68,7 @@ theorem cause_requirement_spec {nodes : List ir.program.Node} {heap : eval.heap.
     (hk : ∀ o, cause = .StepNotPositive o → ∀ p ∈ o.dimension.val, p.1.val < measureLimit) :
     eval.outcomes.cause_requirement heap op vs cause ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       Lists.RequirementRep nodes r.2 r.1 (cause'.requirement (opIr op) xs) ⦄ := by
-  unfold eval.outcomes.cause_requirement
+  rw [primitive_requirement]
   cases cause with
   | BeyondExact =>
     cases cause' with
@@ -250,26 +250,101 @@ theorem apply_operands_spec (op : ir.syntax.Op)
           exact keys_of_out hov.1 ((apply_out δRust op.toIr xs _ hmv _ hR).2 _ rfl) hkeys
         | _ => exact ha.elim
 
+/-- A primitive is defined for at most two operands. -/
+theorem op_apply_length {δ : Precision} {op : Op} {vs : List Value} {r : Res}
+    (h : Op.apply δ op vs = some r) : vs.length ≤ 2 := by
+  by_contra hc
+  cases hm : vs.mapM view with
+  | none => cases op <;> simp [Op.apply, hm] at h
+  | some l =>
+    have hl := Lemma.Ir.FKeyed.mapM_length hm
+    match l, hl with
+    | _ :: _ :: _ :: _, _ => cases op <;> simp [Op.apply, hm] at h
+    | [], hl => simp only [List.length_nil] at hl; omega
+    | [_], hl => simp only [List.length_nil, List.length_cons] at hl; omega
+    | [_, _], hl => simp only [List.length_nil, List.length_cons] at hl; omega
+
 /-- `applied_to`: a primitive applied to the values of the slice. -/
 theorem applied_to_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (op : ir.syntax.Op) (vs : Slice Usize) (xs : List Value) (h2 : ∀ x ∈ xs, DimensionRoom x)
     (hvs : ValuesRep nodes heap vs xs) (hxb : ∀ x ∈ xs, x.DimBounded)
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.applied_to heap op vs ⦃ a => AppliedOk a (Op.apply δRust op.toIr xs) ⦄ := by
-  have slots : PairSlots heap vs := by
-    intro x y hxy
-    have ax := s1_values_lt hvs x.val (by simp [hxy])
-    have ay := s1_values_lt hvs y.val (by simp [hxy])
-    exact ⟨_,_,HeapSpec.vec_index_ok (List.getElem?_eq_getElem ax),HeapSpec.vec_index_ok (List.getElem?_eq_getElem ay)⟩
-  rw [Lemma.Link.applied_to_eq heap op vs slots]
-  step with operands_of_spec hvs as ⟨o, ho⟩
-  rcases ho with ⟨rfl, hnone⟩ | ⟨ops, rfl, hops⟩
-  · simp only [spec_ok]
+  have slots := pair_slots hvs
+  have absent : ∀ (hnone : ∃ x ∈ xs, Ir.view x = none),
+      AppliedOk .Undefined (Op.apply δRust op.toIr xs) := by
+    intro hnone
     rw [apply_none_of_view_none (mapM_view_none hnone)]
     exact ⟨trivial, (fun x hx => by cases hx), (fun o ho => by cases ho)⟩
-  · simp only
-    exact apply_operands_spec op (alloc.vec.Vec.deref ops) xs h2
-      (by simpa [Lemma.Proofs.deref_val] using hops) hxb hrb
+  match h : vs.val with
+  | [i] =>
+    rw [applied_one heap op h (s1_values_lt hvs i.val (by simp [h]))]
+    simp only [ValuesRep,h,List.map_cons,List.map_nil] at hvs
+    cases hvs with
+    | cons val tail =>
+    cases tail
+    rename_i x
+    obtain ⟨r,read,meaning⟩ := operand_of_checked (v := i) val
+    rw [read.direct,bind_ok]
+    cases view : Ir.view x with
+    | none =>
+      simp only [view] at meaning
+      simp only [meaning,spec_ok]
+      exact absent ⟨_,List.mem_cons_self,view⟩
+    | some a =>
+      simp only [view] at meaning
+      obtain ⟨arg,rfl,rep⟩ := meaning
+      exact apply_operands_spec op (Array.to_slice (Array.make 1#usize [arg])) [x] h2
+        (by simp only [Array.to_slice,Array.make]; exact .cons rep .nil) hxb hrb
+  | [i,j] =>
+    rw [pair_at heap op h slots]
+    unfold operandPair
+    simp only [ValuesRep,h,List.map_cons,List.map_nil] at hvs
+    cases hvs with
+    | cons left tail =>
+    cases tail with
+    | cons right tail =>
+    cases tail
+    rename_i x y
+    obtain ⟨r,read,meaning⟩ := operand_of_checked (v := i) left
+    rw [read.direct,bind_ok]
+    cases view : Ir.view x with
+    | none =>
+      simp only [view] at meaning
+      simp only [meaning,spec_ok]
+      exact absent ⟨_,List.mem_cons_self,view⟩
+    | some a =>
+      simp only [view] at meaning
+      obtain ⟨arg,rfl,rep⟩ := meaning
+      obtain ⟨r',read',meaning'⟩ := operand_of_checked (v := j) right
+      simp only [read'.direct,bind_ok]
+      cases view' : Ir.view y with
+      | none =>
+        simp only [view'] at meaning'
+        simp only [meaning',spec_ok]
+        exact absent ⟨y,by simp,view'⟩
+      | some b =>
+        simp only [view'] at meaning'
+        obtain ⟨arg',rfl,rep'⟩ := meaning'
+        exact apply_operands_spec op (Array.to_slice (Array.make 2#usize [arg,arg'])) [x,y] h2
+          (by simp only [Array.to_slice,Array.make]; exact .cons rep (.cons rep' .nil)) hxb hrb
+  | [] =>
+    rw [applied_other heap op (vs := vs) (by simp [h]) (by simp [h])]
+    simp only [ValuesRep,h,List.map_nil] at hvs
+    cases hvs
+    have eq : Op.apply δRust op.toIr [] = none := by cases op <;> simp [ir.syntax.Op.toIr,Op.apply]
+    rw [eq]
+    exact (by simp only [spec_ok]; exact ⟨trivial,(fun _ e => by cases e),(fun _ e => by cases e)⟩)
+  | _ :: _ :: _ :: _ =>
+    rw [applied_other heap op (vs := vs) (by simp [h]) (by simp [h])]
+    have len := hvs.length_eq
+    simp only [h,List.length_map,List.length_cons] at len
+    have eq : Op.apply δRust op.toIr xs = none := by
+      cases eq : Op.apply δRust op.toIr xs with
+      | none => rfl
+      | some r => have := op_apply_length eq; omega
+    rw [eq]
+    exact (by simp only [spec_ok]; exact ⟨trivial,(fun _ e => by cases e),(fun _ e => by cases e)⟩)
 
 theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap)
@@ -280,7 +355,7 @@ theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.He
     (hrb : ∀ v, Op.apply δRust op.toIr xs = some (.ok v) → v.DimBounded) :
     eval.outcomes.apply_primitive heap op vs ⦃ r => Lists.Grew nodes heap r.2 1 ∧
       PrimitiveRep nodes r.2 op xs r.1 (Op.apply δRust op.toIr xs) ⦄ := by
-  unfold eval.outcomes.apply_primitive
+  rw [primitive_call]
   step with applied_to_spec op vs xs h2 hvs hxb hrb as ⟨a, ha⟩
   obtain ⟨ha, hka, hkf⟩ := ha
   cases a with
@@ -313,20 +388,6 @@ theorem apply_primitive_spec {nodes : List ir.program.Node} {heap : eval.heap.He
       simp only [spec_ok]
       exact ⟨(Lists.Grew.refl hwf).mono (by omega), rfl⟩
     | some r => rw [hR] at ha; cases r <;> exact ha.elim
-
-/-- A primitive is defined for at most two operands. -/
-theorem op_apply_length {δ : Precision} {op : Op} {vs : List Value} {r : Res}
-    (h : Op.apply δ op vs = some r) : vs.length ≤ 2 := by
-  by_contra hc
-  cases hm : vs.mapM view with
-  | none => cases op <;> simp [Op.apply, hm] at h
-  | some l =>
-    have hl := Lemma.Ir.FKeyed.mapM_length hm
-    match l, hl with
-    | _ :: _ :: _ :: _, _ => cases op <;> simp [Op.apply, hm] at h
-    | [], hl => simp only [List.length_nil] at hl; omega
-    | [_], hl => simp only [List.length_nil, List.length_cons] at hl; omega
-    | [_, _], hl => simp only [List.length_nil, List.length_cons] at hl; omega
 
 theorem two_le_eighth : 2 ≤ heapRoom := by
   have : 4294967295 ≤ Usize.max := by scalar_tac

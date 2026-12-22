@@ -34,7 +34,7 @@ uses lemma std
 data duration: std.duration
 data elapsed: duration -> suggest 2 hour
 rule value: elapsed as minute"#;
-    let answer=document::load_ok(code).evaluate("test","2026-03-07",lemma_engine::data!{"elapsed":lemma_engine::InputValue::Amount(2.into(),"hour".into())}).expect("evaluate");
+    let answer=document::load_ok(code).evaluate("test","2026-03-07","2026-03-07", lemma_engine::data!{"elapsed":lemma_engine::InputValue::Amount(2.into(),"hour".into())}).expect("evaluate");
     document::assert_amount(&answer["value"], "minute", 120, 1);
 }
 

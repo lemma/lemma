@@ -34,7 +34,7 @@ theorem intern_slots_spec (heap : eval.heap.Heap) (d : eval.heap.Draft) (hx : In
     eval.heap.Heap.intern heap d ⦃ r => InternLight heap d r ∧ (r.2 = heap ∨
       SlotsAdd heap.cells.val.length heap.index.slots.val.length r.2.index.slots.val.length) ∧
       (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧ ArraysStep heap r.2 c) ⦄ := by
-  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new eval.heap.Heap.publish
   refine spec_bind (find_spec heap d hx) ?_
   intro o ho
   cases o with

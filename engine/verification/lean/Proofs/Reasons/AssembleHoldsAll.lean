@@ -38,7 +38,10 @@ theorem holds_spec {rp : ir.program.Program} {ra : ir.annotations.Annotations}
       obtain ⟨b,hb,hbi⟩ := Meas.measure_ok_spec E.hin.1 E.hin.2.2.2.2.1 i
       rw [hS.1] at hbi
       have checked : Checks (fun inst state => plan.measures.try_measure_ok inst state rp i) b :=
-        ⟨hb.direct,hb.scheduled,fun physical _ => LocalRead.execute hb physical⟩
+        ⟨hb.direct,hb.scheduled,fun physical _ => by
+          intro state prior here paid
+          obtain ⟨events,size,reply⟩ := LocalRead.execute hb physical here paid
+          exact ⟨events,⟨size,by simp⟩,reply⟩⟩
       refine ⟨b,checked.thenCall (Checks.pure _) ?_ ?_,hbi⟩
       · intro M inst state mid call
         simp [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]

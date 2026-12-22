@@ -1,5 +1,5 @@
 module
-public import Proofs.Math.ApproximateMonitor
+public import Proofs.Math.ApproximateScaleStorage
 
 /-! Derive the observed expression from the generated definition, replacing
 only named calls. This preserves bind order, branch tests, loop bodies and
@@ -10,6 +10,48 @@ return values. With the plain monitor the expression reduces to the original. -/
 open Aeneas Aeneas.Std Result ControlFlow
 namespace Lemma.Proofs.Approximate.Watch
 
+/-- A direct call unwraps the checked return. Its numerical postcondition
+comes from the same execution that certifies every host's allocation trace. -/
+noncomputable def checkedEnclosure {α : Type} (watch : Monitor) (run : ArithmeticRun α) : Result α :=
+  watch.seal (do
+    let (r, _) ← run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) ()
+    plan.types.copied r) run
+
+theorem enclosure_spec {α : Type} (watch : Monitor) {view : Result α} {run : ArithmeticRun α}
+    {P : α → Prop} (calls : Corresponds view run) (arithmetic : WP.spec view P) :
+    WP.spec (checkedEnclosure watch run) P := by
+  refine Stored.spec (Corresponds.store calls arithmetic ?_) watch
+  intro x direct
+  simp only [direct, bind_ok, plan.types.copied]
+  rfl
+
+noncomputable abbrev published.scaled (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_scaled slot s a b p)
+
+noncomputable abbrev published.shortened (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_shortened slot s a b p)
+
+noncomputable abbrev published.arctangent (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_arctangent slot s a b p)
+
+noncomputable abbrev published.arccosine (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_arccosine slot s a b p)
+
+noncomputable abbrev published.turns (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_turns slot s a b p)
+
+noncomputable abbrev published.logarithm (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_logarithm slot s a b p)
+
+noncomputable abbrev published.mantissa (watch : Monitor) (a b : math.naturals.Natural) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_mantissa slot s a b)
+
+noncomputable abbrev published.exponential (watch : Monitor) (x : math.enclosures.Fraction) (size : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_exponential slot s x size)
+
+noncomputable abbrev published.half_pi (watch : Monitor) (p : Usize) :=
+  checkedEnclosure watch (fun slot s => math.enclosures.try_half_pi slot s p)
+
 open Lean Meta Elab Term in
 elab "observe% " fn:ident " with " observer:term : term => do
   let declName ← realizeGlobalConstNoOverloadWithInfo fn
@@ -17,6 +59,15 @@ elab "observe% " fn:ident " with " observer:term : term => do
   let mon ← elabTerm observer (some (mkConst ``Monitor))
   let env ← getEnv
   let calls : List (Name × Name) := [
+    (``math.enclosures.scaled, ``published.scaled),
+    (``math.enclosures.shortened, ``published.shortened),
+    (``math.enclosures.arctangent, ``published.arctangent),
+    (``math.enclosures.arccosine, ``published.arccosine),
+    (``math.enclosures.turns, ``published.turns),
+    (``math.enclosures.logarithm, ``published.logarithm),
+    (``math.enclosures.mantissa, ``published.mantissa),
+    (``math.enclosures.exponential, ``published.exponential),
+    (``math.enclosures.half_pi, ``published.half_pi),
     (``math.naturals.multiply, ``multiply),
     (``math.naturals.add, ``add),
     (``math.naturals.divide, ``divide),
@@ -58,72 +109,6 @@ elab "observe% " fn:ident " with " observer:term : term => do
         pending := pending ++ body.getUsedConstants
   return observed
 
-noncomputable def roots.half (watch : Monitor) :=
-  observe% math.roots.half with watch
-
-noncomputable def roots.nearer (watch : Monitor) :=
-  observe% math.roots.nearer with watch
-
-noncomputable def roots.guess (watch : Monitor) :=
-  observe% math.roots.guess with watch
-
-noncomputable def naturals.power_of_two (watch : Monitor) :=
-  observe% math.naturals.power_of_two with watch
-
-noncomputable def roots.positive_square_root_loop.body (watch : Monitor) :=
-  observe% math.roots.positive_square_root_loop.body with watch
-
-noncomputable def roots.positive_square_root_loop (watch : Monitor) :=
-  observe% math.roots.positive_square_root_loop with watch
-
-noncomputable def roots.positive_square_root (watch : Monitor) :=
-  observe% math.roots.positive_square_root with watch
-
-noncomputable def roots.square_root (watch : Monitor) :=
-  observe% math.roots.square_root with watch
-
-noncomputable def enclosures.inverse (watch : Monitor) :=
-  observe% math.enclosures.inverse with watch
-
-noncomputable def enclosures.over (watch : Monitor) :=
-  observe% math.enclosures.over with watch
-
-noncomputable def enclosures.times (watch : Monitor) :=
-  observe% math.enclosures.times with watch
-
-noncomputable def enclosures.powers_round (watch : Monitor) :=
-  observe% math.enclosures.powers_round with watch
-
-noncomputable def enclosures.powers_loop.body (watch : Monitor) :=
-  observe% math.enclosures.powers_loop.body with watch
-
-noncomputable def enclosures.powers_loop (watch : Monitor) :=
-  observe% math.enclosures.powers_loop with watch
-
-noncomputable def enclosures.powers (watch : Monitor) :=
-  observe% math.enclosures.powers with watch
-
-noncomputable def enclosures.arctangent_series (watch : Monitor) :=
-  observe% math.enclosures.arctangent_series with watch
-
-noncomputable def enclosures.scaled (watch : Monitor) :=
-  observe% math.enclosures.scaled with watch
-
-noncomputable def enclosures.shortened (watch : Monitor) :=
-  observe% math.enclosures.shortened with watch
-
-noncomputable def enclosures.arctangent_upper (watch : Monitor) :=
-  observe% math.enclosures.arctangent_upper with watch
-
-noncomputable def enclosures.arctangent_unit (watch : Monitor) :=
-  observe% math.enclosures.arctangent_unit with watch
-
-noncomputable def enclosures.arccosine (watch : Monitor) :=
-  observe% math.enclosures.arccosine with watch
-
-noncomputable def enclosures.half_pi (watch : Monitor) :=
-  observe% math.enclosures.half_pi with watch
-
 noncomputable def approximate.reflected (watch : Monitor) :=
   observe% math.approximate.reflected with watch
 
@@ -154,32 +139,8 @@ noncomputable def approximate.asin_of (watch : Monitor) :=
 noncomputable def approximate.asin (watch : Monitor) :=
   observe% math.approximate.asin with watch
 
-noncomputable def enclosures.arctangent (watch : Monitor) :=
-  observe% math.enclosures.arctangent with watch
-
 noncomputable def approximate.atan (watch : Monitor) :=
   observe% math.approximate.atan with watch
-
-noncomputable def enclosures.next_term (watch : Monitor) :=
-  observe% math.enclosures.next_term with watch
-
-noncomputable def enclosures.taylor_round (watch : Monitor) :=
-  observe% math.enclosures.taylor_round with watch
-
-noncomputable def enclosures.taylor_loop.body (watch : Monitor) :=
-  observe% math.enclosures.taylor_loop.body with watch
-
-noncomputable def enclosures.taylor_loop (watch : Monitor) :=
-  observe% math.enclosures.taylor_loop with watch
-
-noncomputable def enclosures.taylor (watch : Monitor) :=
-  observe% math.enclosures.taylor with watch
-
-noncomputable def enclosures.angle (watch : Monitor) :=
-  observe% math.enclosures.angle with watch
-
-noncomputable def enclosures.turns (watch : Monitor) :=
-  observe% math.enclosures.turns with watch
 
 noncomputable def approximate.tangent (watch : Monitor) :=
   observe% math.approximate.tangent with watch
@@ -205,21 +166,6 @@ noncomputable def approximate.sin_of (watch : Monitor) :=
 noncomputable def approximate.sin (watch : Monitor) :=
   observe% math.approximate.sin with watch
 
-noncomputable def enclosures.area_tangent_series (watch : Monitor) :=
-  observe% math.enclosures.area_tangent_series with watch
-
-noncomputable def enclosures.half_log_of_power (watch : Monitor) :=
-  observe% math.enclosures.half_log_of_power with watch
-
-noncomputable def enclosures.mantissa_of (watch : Monitor) :=
-  observe% math.enclosures.mantissa_of with watch
-
-noncomputable def enclosures.mantissa (watch : Monitor) :=
-  observe% math.enclosures.mantissa with watch
-
-noncomputable def enclosures.logarithm (watch : Monitor) :=
-  observe% math.enclosures.logarithm with watch
-
 noncomputable def approximate.log_of (watch : Monitor) :=
   observe% math.approximate.log_of with watch
 
@@ -228,21 +174,6 @@ noncomputable def approximate.log_positive (watch : Monitor) :=
 
 noncomputable def approximate.log (watch : Monitor) :=
   observe% math.approximate.log with watch
-
-noncomputable def enclosures.exponential_series (watch : Monitor) :=
-  observe% math.enclosures.exponential_series with watch
-
-noncomputable def enclosures.squared_loop.body (watch : Monitor) :=
-  observe% math.enclosures.squared_loop.body with watch
-
-noncomputable def enclosures.squared_loop (watch : Monitor) :=
-  observe% math.enclosures.squared_loop with watch
-
-noncomputable def enclosures.squared (watch : Monitor) :=
-  observe% math.enclosures.squared with watch
-
-noncomputable def enclosures.exponential (watch : Monitor) :=
-  observe% math.enclosures.exponential with watch
 
 noncomputable def approximate.decay (watch : Monitor) :=
   observe% math.approximate.decay with watch
@@ -259,9 +190,6 @@ noncomputable def approximate.exp_of (watch : Monitor) :=
 noncomputable def approximate.exp (watch : Monitor) :=
   observe% math.approximate.exp with watch
 
-noncomputable def roots.exact_square_root (watch : Monitor) :=
-  observe% math.roots.exact_square_root with watch
-
 noncomputable def approximate.rounded_square_root (watch : Monitor) :=
   observe% math.approximate.rounded_square_root with watch
 
@@ -276,30 +204,6 @@ noncomputable def approximate.integer_power (watch : Monitor) :=
 
 noncomputable def approximate.is_half (watch : Monitor) :=
   observe% math.approximate.is_half with watch
-
-noncomputable def roots.when_power (watch : Monitor) :=
-  observe% math.roots.when_power with watch
-
-noncomputable def roots.is_wide (watch : Monitor) :=
-  observe% math.roots.is_wide with watch
-
-noncomputable def roots.power_at_most (watch : Monitor) :=
-  observe% math.roots.power_at_most with watch
-
-noncomputable def roots.halved (watch : Monitor) :=
-  observe% math.roots.halved with watch
-
-noncomputable def roots.bisected_loop.body (watch : Monitor) :=
-  observe% math.roots.bisected_loop.body with watch
-
-noncomputable def roots.bisected_loop (watch : Monitor) :=
-  observe% math.roots.bisected_loop with watch
-
-noncomputable def roots.bisected (watch : Monitor) :=
-  observe% math.roots.bisected with watch
-
-noncomputable def roots.exact_root (watch : Monitor) :=
-  observe% math.roots.exact_root with watch
 
 noncomputable def approximate.power_of_root (watch : Monitor) :=
   observe% math.approximate.power_of_root with watch

@@ -1,5 +1,5 @@
 module
-public import Proofs.Math.ApproximateObserved
+public import Proofs.Math.ApproximateRootCalls
 public import Proofs.Math.ApproximateReals
 
 /-! Roots of natural numbers (`engine/src/core/math/roots.rs`). -/
@@ -13,20 +13,13 @@ namespace Lemma.Proofs.Approximate
 theorem power_of_two_spec_monitored (watch : Monitor) (exponent : Usize) (h : exponent.val < 65536) :
     Watch.naturals.power_of_two watch exponent ⦃ r => Natural.Wf r ∧
       Natural.value r = 2 ^ exponent.val ⦄ := by
-  have := usize_large
   unfold Watch.naturals.power_of_two
-  step as ⟨i, hi⟩
-  step as ⟨u, hu, huv⟩
-  step as ⟨j, hj⟩
-  step as ⟨t, ht⟩
-  step as ⟨s, hs, hsv⟩
-  have h1 : LimbsWithin (i.val + 1) u := LimbsWithin.of_lt hu (by
-    rw [huv]; exact Nat.pow_lt_pow_right (by decide) (by omega))
-  have h2 : LimbsWithin 1 s := LimbsWithin.of_lt hs (by
-    rw [hsv, pow_one]; exact limb_lt t)
-  step with Watch.multiply_spec watch h1 h2 (by omega) as ⟨r, hr, hrv⟩
-  refine ⟨hr.wf, ?_⟩
-  rw [hrv, huv, hsv, ht, base_pow, ← Nat.pow_add, hi, hj, Nat.div_add_mod]
+  rw [watch.pass (.powerOfTwo exponent) h]
+  obtain ⟨r,wf,value,checked⟩ := power_of_two_checked exponent h
+  have call := checked.direct
+  simp only [Request.run,math.naturals.power_of_two,call,bind_ok,uncurry,
+    math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
 
 theorem two_pow_lt {e k : ℕ} (h : e < 32 * k) : 2 ^ e < base ^ k := by
   rw [base_pow]
@@ -137,10 +130,10 @@ theorem positive_square_root_spec_monitored (watch : Monitor) {a : math.naturals
   rw [hr.mean] at hle
   exact eq_sqrt_of_mean hr.pos hr.enough hle
 
-theorem square_root_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
-    Watch.roots.square_root watch a ⦃ r => Natural.Wf r ∧
+theorem floorRoot_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
+    Watch.roots.floorRoot watch a ⦃ r => Natural.Wf r ∧
       Natural.value r = Nat.sqrt (Natural.value a) ⦄ := by
-  unfold Watch.roots.square_root
+  unfold Watch.roots.floorRoot
   step with is_zero_spec ha.wf as ⟨b, hb⟩
   split_ifs with h
   · step as ⟨z, hz, hzv⟩
@@ -152,10 +145,10 @@ def IsRoot (n q : ℕ) : Option math.naturals.Natural → Prop
   | some r => Natural.Wf r ∧ Natural.value r ^ q = n
   | none => ¬ ∃ m, m ^ q = n
 
-theorem exact_square_root_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
-    Watch.roots.exact_square_root watch a ⦃ r => IsRoot (Natural.value a) 2 r ⦄ := by
-  unfold Watch.roots.exact_square_root
-  step with square_root_spec_monitored watch ha as ⟨r, hr, hrv⟩
+theorem perfectSquare_spec_monitored (watch : Monitor) {a : math.naturals.Natural} (ha : LimbsWithin 4000 a) :
+    Watch.roots.perfectSquare watch a ⦃ r => IsRoot (Natural.value a) 2 r ⦄ := by
+  unfold Watch.roots.perfectSquare
+  step with floorRoot_spec_monitored watch ha as ⟨r, hr, hrv⟩
   have hrl : LimbsWithin 4000 r := ha.le hr (by rw [hrv]; exact Nat.sqrt_le_self _)
   step with Watch.multiply_spec watch hrl hrl (by omega) as ⟨s, hs, hsv⟩
   step with same_spec hs.wf ha.wf as ⟨b, hb⟩
@@ -282,27 +275,38 @@ theorem bisected_spec_monitored (watch : Monitor) {a q : math.naturals.Natural} 
       refine lt_of_lt_of_le (Nat.lt_size_self _) (Nat.pow_le_pow_right (by decide) ?_)
       rw [he, hi, hlq, hn, Nat.mul_comm]
       exact (Nat.lt_mul_div_succ _ (by omega)).le
-  have hloop : Watch.roots.bisected_loop watch a q ⟨o, u⟩ ⦃ r =>
-      BracketOk (Natural.value a) (Natural.value q) r ∧
-        ¬ Natural.value r.lower + 1 < Natural.value r.upper ⦄ := by
+  let P := fun (x : math.roots.Bracket × Bool) =>
+    BracketOk (Natural.value a) (Natural.value q) x.1 ∧
+      (x.2 = true ↔ Natural.value x.1.lower + 1 < Natural.value x.1.upper)
+  have test : ∀ x, BracketOk (Natural.value a) (Natural.value q) x →
+      Watch.roots.tested watch x ⦃ r => P r ∧ r.1 = x ⦄ := by
+    intro x h
+    unfold Watch.roots.tested
+    step with is_wide_spec_monitored watch h as ⟨b,hb⟩
+    exact ⟨h,hb⟩
+  step with test _ hinit as ⟨start,hs,hb0,_⟩
+  have hloop : Watch.roots.bisected_loop watch a q start ⦃ r =>
+      BracketOk (Natural.value a) (Natural.value q) r.1 ∧
+        ¬ Natural.value r.1.lower + 1 < Natural.value r.1.upper ⦄ := by
     unfold Watch.roots.bisected_loop
     apply loop.spec_decr_nat
-      (measure := fun (x : math.roots.Bracket) => Natural.value x.upper - Natural.value x.lower)
-      (inv := fun x => BracketOk (Natural.value a) (Natural.value q) x)
-    · intro x hx
+      (measure := fun x => Natural.value x.1.upper - Natural.value x.1.lower)
+      (inv := P)
+    · rintro x ⟨hx,hb⟩
       unfold Watch.roots.bisected_loop.body
-      step with is_wide_spec_monitored watch hx as ⟨b, hb⟩
       split_ifs with h
-      · step with halved_spec_monitored watch ha hq hal hql hx (hb.mp h) as ⟨r, hr, hlt⟩
-        exact ⟨hr, hlt⟩
+      · unfold Watch.roots.bisectStep
+        step with halved_spec_monitored watch ha hq hal hql hx (hb.mp h) as ⟨r, hr, hlt⟩
+        step with test r hr as ⟨y,hy,hw,eq⟩
+        exact ⟨⟨hy,hw⟩, by rw [eq]; exact hlt⟩
       · simp only [spec_ok]
         exact ⟨hx, fun hw => h (hb.mpr hw)⟩
-    · exact hinit
+    · exact ⟨hs,hb0⟩
   step with hloop as ⟨r, hr, hw⟩
   have h1 := hr.order
   have h3 := hr.upper_lt
   refine ⟨hr.lower, by omega, hr.below, ?_⟩
-  have : Natural.value r.upper = Natural.value r.lower + 1 := by omega
+  have : Natural.value r.1.upper = Natural.value r.1.lower + 1 := by omega
   rw [← this]
   exact hr.above
 
@@ -362,11 +366,11 @@ theorem is_below_bits_spec {q a : math.naturals.Natural} (hq : Natural.Wf q) (ha
     apply h
     scalar_tac
 
-theorem exact_root_spec_monitored (watch : Monitor) {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
+theorem exactRoot_spec_monitored (watch : Monitor) {a q : math.naturals.Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
     (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
     (hql : Natural.value q < limit) :
-    Watch.roots.exact_root watch a q ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
-  unfold Watch.roots.exact_root
+    Watch.roots.exactRoot watch a q ⦃ o => IsRoot (Natural.value a) (Natural.value q) o ⦄ := by
+  unfold Watch.roots.exactRoot
   step with is_one_spec ha as ⟨b, hb⟩
   split_ifs with h
   · step as ⟨o, ho, hov⟩

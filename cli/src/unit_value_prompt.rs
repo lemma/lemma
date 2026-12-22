@@ -17,11 +17,12 @@ pub enum Focus {
     Unit,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct MagnitudeConstraints {
     pub minimum: Option<DecimalNumber>,
     pub maximum: Option<DecimalNumber>,
-    pub decimals: Option<u32>,
+    pub above: Option<DecimalNumber>,
+    pub below: Option<DecimalNumber>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,18 +191,19 @@ pub fn normalize_magnitude(raw: &str) -> Result<String, String> {
 }
 
 pub fn validate_magnitude(clean: &str, constraints: &MagnitudeConstraints) -> Result<(), String> {
-    let provided_decimals = clean
-        .split_once('.')
-        .map(|(_, frac)| frac.len())
-        .unwrap_or(0);
-    if let Some(d) = constraints.decimals {
-        if provided_decimals > d as usize {
-            return Err(format!("Too many decimals (max {d})"));
-        }
-    }
     let value = clean
         .parse::<DecimalNumber>()
         .map_err(|_| format!("Invalid number: '{clean}'"))?;
+    if let Some(min) = &constraints.above {
+        if value <= *min {
+            return Err(format!("Must be > {min}"));
+        }
+    }
+    if let Some(max) = &constraints.below {
+        if value >= *max {
+            return Err(format!("Must be < {max}"));
+        }
+    }
     if let Some(min) = &constraints.minimum {
         if value < *min {
             return Err(format!("Must be >= {min}"));
@@ -482,7 +484,7 @@ mod tests {
         MagnitudeConstraints {
             minimum: min.map(decimal),
             maximum: max.map(decimal),
-            decimals: None,
+            ..Default::default()
         }
     }
 

@@ -45,7 +45,7 @@ theorem pure_junction_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c :
     (s1_junction_loop heap os b P hPall false 0#usize (by simp))
   have hany : (os.val.any P) = os'.any (Outcome.IsBool b) :=
     Lemma.Ir.QuerySimStepBasic.forall₂_any hP h
-  unfold eval.outcomes.junction
+  unfold eval.outcomes.junction eval.outcomes.junction_value
   rw [hab]
   simp only [bind_ok]
   by_cases hA : absorbed = true
@@ -86,7 +86,7 @@ theorem pure_junction_room (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c :
         simpa using hcon
       obtain ⟨o1', ho1'⟩ := s1_combined_some os' hex
       obtain ⟨r, heap1, hr, hg, hrr⟩ := s1_spec_exists_pair (s1_combined hwf hroom' os h)
-      simp only [hbb, Bool.false_eq_true, ↓reduceIte]
+      simp only [hbb, Bool.false_eq_true, ↓reduceIte, bind_ok]
       rw [hr, bind_ok]
       cases r with
       | none => simp [OptOutcomeRep, ho1'] at hrr

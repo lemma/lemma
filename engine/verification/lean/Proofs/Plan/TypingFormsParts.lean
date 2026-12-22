@@ -62,6 +62,9 @@ theorem hd_parts {e : Expr} {T0 : Ty} (h : Hd P Γ e T0) (hn : e.bodyOp? = none)
     simp only [Expr.parts, List.mem_cons, List.not_mem_nil, or_false] at hp
     rcases hp with rfl | rfl
     exacts [⟨_, h1⟩, ⟨_, h2⟩]
+  | isVeto e =>
+    obtain ⟨r, h1, _⟩ := h
+    simp only [Expr.parts, List.mem_singleton] at hp; subst hp; exact ⟨_, h1⟩
   | lower e =>
     obtain ⟨r, h1, _⟩ := h
     simp only [Expr.parts, List.mem_singleton] at hp; subst hp; exact ⟨_, h1⟩

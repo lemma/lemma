@@ -46,6 +46,9 @@ rule sy: b.y
         })
     );
     for at in ["2025-01-01", "2025-06-01"] {
-        assert!(engine.plan("consumer", at).is_err());
+        assert!(engine
+            .plan("consumer")
+            .and_then(|plan| plan.show(at).map(drop))
+            .is_err());
     }
 }

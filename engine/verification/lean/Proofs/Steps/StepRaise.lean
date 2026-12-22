@@ -147,68 +147,57 @@ theorem s1_frame_binds {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f
   obtain ⟨bs, hbs, hf⟩ := hr
   simpa [hbs, alloc.vec.Vec.new] using hf
 
-theorem s1_enclosing_loop (binds : alloc.vec.Vec eval.heap.Bind)
-    (acc : alloc.vec.Vec eval.heap.Enclosing) (i : Usize) (hi : i.val ≤ binds.val.length)
-    (hk : acc.val.length ≤ i.val) :
-    eval.cells.frame_enclosing_loop binds acc i
-      ⦃ r => r.val = acc.val ++ (binds.val.drop i.val).map S1Encl ⦄ := by
-  unfold eval.cells.frame_enclosing_loop
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec eval.heap.Enclosing × Usize) =>
-      binds.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ binds.val.length ∧ q.1.val.length ≤ q.2.val ∧
-      q.1.val ++ (binds.val.drop q.2.val).map S1Encl =
-        acc.val ++ (binds.val.drop i.val).map S1Encl)
-  · rintro ⟨kp, j⟩ ⟨hj, hl, hq⟩
-    simp only at hj hl hq ⊢
-    unfold eval.cells.frame_enclosing_loop.body
-    by_cases hlt : j < alloc.vec.Vec.len binds
-    · have hlt' : j.val < binds.val.length := by
-        have := alloc.vec.Vec.len_val binds
-        scalar_tac
-      simp only [hlt, ↓reduceIte]
-      have hix : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Bind)
-          binds j = ok (binds.val[j.val]) := by
-        simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hlt']
-      rw [hix]
-      simp only [bind_ok]
-      have hlen : kp.val.length < Usize.max := by
-        have : binds.val.length ≤ Usize.max := binds.property
-        omega
-      step as ⟨kp', hkp'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by scalar_tac, by rw [hkp']; simp; omega, ?_, by scalar_tac⟩
-      rw [hj', hkp', ← hq, List.drop_eq_getElem_cons hlt']
-      simp only [List.map_cons, List.append_assoc, List.singleton_append, S1Encl]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = binds.val.length := by
-        have := alloc.vec.Vec.len_val binds
-        scalar_tac
-      rw [← hq, this]; simp
-  · exact ⟨hi, hk, rfl⟩
-
-theorem s1_binds_encl {nodes : List ir.program.Node} {heap : eval.heap.Heap} :
-    ∀ {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)},
-    List.Forall₂ (S1BindRep nodes heap) bs bl →
-      List.Forall₂ (EnclosingRep nodes) (bs.map S1Encl) (bl.map fun x => (x.2, x.1.2))
-  | [], bl, h => by cases h; exact .nil
-  | b :: xs, bl, h => by
+theorem s1_enclosing_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) (i : Nat) :
+    ∀ {Φ : Frame}, FrameRep nodes heap i Φ →
+    ∀ (f : Usize) (acc : alloc.vec.Vec eval.heap.Enclosing), f.val = i →
+      acc.val.length + Φ.bound.length < Usize.max →
+      ∃ (out : alloc.vec.Vec eval.heap.Enclosing) (rows : List eval.heap.Enclosing),
+        eval.cells.try_enclosing_loop (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+          f heap acc () = ok (.Ok out,()) ∧
+        out.val = acc.val ++ rows ∧ List.Forall₂ (EnclosingRep nodes) rows Φ.enclosing := by
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro Φ h
     cases h with
-    | cons hx hr => exact .cons ⟨hx.2.2, hx.2.1⟩ (s1_binds_encl hr)
+    | @root _ j o I ol hc hj ho =>
+      intro f acc hf _
+      subst hf
+      refine ⟨acc,[],?_,by simp,?_⟩
+      · unfold eval.cells.try_enclosing_loop
+        rw [loop.eq_1]
+        simp only [eval.cells.try_enclosing_loop.body,eval.cells.enclosing_parent,
+          given_index_cell heap f _ hc,bind_ok]
+      · exact .nil
+    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+      intro f acc hf hlen
+      subst hf
+      simp only [Frame.bound, List.length_cons] at hlen
+      obtain ⟨next,push,grown⟩ := spec_imp_exists
+        (alloc.vec.Vec.push_spec acc (S1Encl b) (by omega))
+      have lt := hwf.2.1 _ _ hc p.val (by simp [cellParts])
+      obtain ⟨out,rows,run,eq,rep⟩ := ih p.val lt hp p next rfl
+        (by rw [grown]; simp [Frame.bound]; omega)
+      refine ⟨out,S1Encl b :: rows,?_,by simp [eq,grown],.cons ⟨he,hn⟩ rep⟩
+      unfold eval.cells.try_enclosing_loop at run ⊢
+      rw [loop.eq_1]
+      simp only [eval.cells.try_enclosing_loop.body,eval.cells.enclosing_parent,
+        given_index_cell heap f _ hc,bind_ok,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot,
+        plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,core.result.Result.Insts.CoreOpsTry.branch,
+        uncurry,S1Encl] at *
+      simpa only [push,bind_ok,uncurry] using run
 
 theorem s1_frame_enclosing {nodes : List ir.program.Node} (heap : eval.heap.Heap) {f : Usize}
     {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
     (h : FrameRep nodes heap f.val Φ) :
     eval.cells.frame_enclosing heap f ⦃ r =>
       List.Forall₂ (EnclosingRep nodes) r.val Φ.enclosing ⦄ := by
-  unfold eval.cells.frame_enclosing
-  step with s1_frame_binds hwf hroom h as ⟨bs, hbs⟩
-  have := s1_enclosing_loop bs (alloc.vec.Vec.new eval.heap.Enclosing) 0#usize (by simp)
-    (by simp [alloc.vec.Vec.new])
-  refine spec_mono this (fun r hr => ?_)
-  have h2 := s1_binds_encl hbs
-  simp only [alloc.vec.Vec.new] at hr
-  rw [hr]
-  simpa [Frame.enclosing, Frame.operators, Frame.positions, Frame.bound, List.zip_map'] using h2
+  have hle := s1_frame_bound_le hwf.2.1 f.val h
+  have hlt := Lemma.Link.FrameRep.lt h
+  obtain ⟨out,rows,run,eq,rep⟩ := s1_enclosing_loop hwf f.val h f (alloc.vec.Vec.new _) rfl
+    (by simp [alloc.vec.Vec.new]; omega)
+  simp only [eval.cells.frame_enclosing,eval.cells.try_enclosing,run,uncurry,bind_ok,spec_ok]
+  simpa [eq,alloc.vec.Vec.new] using rep
 
 theorem s1_encl_range {nodes : List ir.program.Node} {en : List eval.heap.Enclosing}
     {bl : List (Expr × Nat)} (h : List.Forall₂ (EnclosingRep nodes) en bl) :
@@ -229,7 +218,7 @@ theorem s1_subject {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       ∃ d, S1Interned nodes heap d s heap' ∧ DraftSmall heap.cells.val.length d ∧
         SubjectRep nodes heap' s.val (c.subject Φ) ⦄ := by
   subst hnodes
-  unfold eval.outcomes.subject
+  simp only [eval.outcomes.subject,eval.outcomes.subject_owner,Std.bind_assoc]
   step with gv_frame_instance hfr as ⟨j, hj⟩
   step with gv_instance_path hj as ⟨path, hpath⟩
   step with gv_instance_definition hj as ⟨d, hd⟩

@@ -81,14 +81,14 @@ fn test_compound_day_fraction_power_approximates() {
     rule exact_cube: 8 ^ (1 / 3)
     "#,
     )
-    .evaluate("test", "2026", lemma_engine::data! {})
+    .evaluate("test", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let Some(Value::Number(interest)) = a["interest"].value() else {
         panic!("expected positive interest")
     };
     assert!(!interest.is_negative());
     assert!(!lemma_engine::core::math::naturals::is_zero(
-        interest.numerator()
+        &interest.numerator()
     ));
     let display = a["interest"].format().unwrap();
     let (whole, digits) = display.split_once('.').expect("decimal interest");
@@ -115,8 +115,8 @@ fn test_general_irrational_powers_approximate() {
         assert!(
             !parts.is_negative()
                 && !lemma_engine::core::math::naturals::at_most(
-                    parts.numerator(),
-                    parts.denominator()
+                    &parts.numerator(),
+                    &parts.denominator()
                 ),
             "{rule} must exceed one"
         );
@@ -262,7 +262,7 @@ fn signed_sqrt_operand_preserves_domain_checks() {
     );
     let engine = document::load_ok("spec roots\ndata amount: number\nrule undefined: sqrt -amount");
     let answer = engine
-        .evaluate("roots", "2026", lemma_engine::data! {"amount": 1})
+        .evaluate("roots", "2026", "2026", lemma_engine::data! {"amount": 1})
         .expect("evaluate");
     assert!(answer["undefined"].value().is_none());
     let causes = answer["undefined"].violations();

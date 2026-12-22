@@ -145,7 +145,7 @@ fn slot_bound_to_sibling_rule_reports_its_missing_data() {
 fn slot_bound_to_sibling_rule_evaluates_with_its_data() {
     let engine = document::load_ok(SIBLING_RULE);
     let response = engine
-        .evaluate("outer", "2026", data! {"src.x": 5})
+        .evaluate("outer", "2026", "2026", data! {"src.x": 5})
         .unwrap();
     assert!(response["r"].violations().is_empty());
     assert_eq!(response["r"], 10);

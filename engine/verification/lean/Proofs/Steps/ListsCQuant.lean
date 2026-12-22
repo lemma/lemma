@@ -1,7 +1,8 @@
 module
 public import Proofs.Steps.ListsCFind
+public import Proofs.Steps.ListsStepMap
 
-/-! The loop of `any` and `all` (`junction_stop_loop`) is `quantScan` of the
+/-! The loop of `any` and `all` (`body_stop_loop`) is `quantScan` of the
 memo of the entries: from the element `k` on, the number of elements it reads up to the first that
 decides, or the first place that the memo has none of, and the index of its element. The heap is not
 changed when it ends with a number. -/
@@ -13,6 +14,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Lists
 
 open Lemma.Ir
+
+abbrev directQuant := plan.occurrences.Direct.Insts.Lemma_irEvalSteps_listsQuantifierBuffer
 
 /-- What the loop of `any` and `all` gives from the element `k0`, for the result `sc` of reading the
 conditions from there: the place needed (the condition of the element `k`, from `k0` on), or the
@@ -63,9 +66,10 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hx : ValueRep ctx.program.exprs.nodes.val heap list.v.val x) (hts : x.asList? = some ts)
     (hn : list.n.val = ts.length) (h30 : ts.length ≤ stepRoom) :
     ∀ (m : Nat) (k : Usize), ts.length - k.val = m → k.val ≤ ts.length →
-      eval.steps_lists.junction_stop_loop heap memo place list body absorbing k ⦃ r =>
-        JStopPost ctx.program.exprs.nodes.val heap op Φ ce ts k.val
-          (quantScan (Memo.ofEntries es) absorbing op Φ ce (k.val + 1) (ts.drop k.val)) r ⦄ := by
+      eval.steps_lists.body_stop_loop directMap heap memo place list () body (some absorbing) k ⦃ r =>
+        ∃ result finalHeap, r = (.Ok result,finalHeap,()) ∧
+          JStopPost ctx.program.exprs.nodes.val heap op Φ ce ts k.val
+            (quantScan (Memo.ofEntries es) absorbing op Φ ce (k.val + 1) (ts.drop k.val)) (result,finalHeap) ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   intro m
@@ -73,38 +77,40 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   | zero =>
     intro k hm hkle
     have hk : k.val = ts.length := by omega
-    have hnk : ¬ k < list.n := by scalar_tac
-    have hl : eval.steps_lists.junction_stop_loop heap memo place list body absorbing k =
-        ok (.Ok list.n, heap) := by
-      unfold eval.steps_lists.junction_stop_loop
+    have hnk : k ≥ list.n := by scalar_tac
+    have hl : eval.steps_lists.body_stop_loop directMap heap memo place list () body (some absorbing) k =
+        ok (.Ok (.Ok list.n), heap, ()) := by
+      unfold eval.steps_lists.body_stop_loop
       apply lc_loop_done
-      unfold eval.steps_lists.junction_stop_loop.body
+      unfold eval.steps_lists.body_stop_loop.body
       simp only [hnk, ↓reduceIte]
     rw [hl]
     refine (spec_ok _).mpr ?_
     have hd : ts.drop k.val = [] := List.drop_eq_nil_of_le (by omega)
+    refine ⟨_,_,rfl,?_⟩
     rw [hd]
     simp only [JStopPost, quantScan, List.length_nil, Nat.add_zero]
     exact ⟨trivial, by omega⟩
   | succ m ih =>
     intro k hm hkle
     have hk : k.val < ts.length := by omega
-    have hkn : k < list.n := by scalar_tac
+    have hkn : ¬ k ≥ list.n := by scalar_tac
     have hdrop : ts.drop k.val = ts[k.val] :: ts.drop (k.val + 1) := List.drop_eq_getElem_cons hk
     obtain ⟨t, heap1, i, q, heap2, he1, hri, hi, he2, hg, hqr, hm2, hsame⟩ :=
       lb_elem_place heap memo es place list.v k body.expr Φ op ce x ts hmemo hwf hprog hroom hΦ
         hop hce hx hts h30 hk
     obtain ⟨og, hrg, hog⟩ := spec_imp_exists (s1_get_spec hg.2.1 hprog hm2 hqr)
-    have hbody : eval.steps_lists.junction_stop_loop.body memo place list body absorbing heap k =
+    have hbody : eval.steps_lists.body_stop_loop.body directMap memo place list body heap () (some absorbing) k =
         (do
           let o ← eval.reads.get memo q
           match o with
-          | none => ok (done (core.result.Result.Err (q, k), heap2))
+          | none => ok (done (core.result.Result.Ok (.Err (q, k)), heap2, ()))
           | some o1 =>
             let b ← eval.outcomes.is_bool heap2 absorbing o1
-            if b then ok (done (core.result.Result.Ok i, heap2)) else ok (cont (heap2, i))) := by
-      unfold eval.steps_lists.junction_stop_loop.body
-      simp only [hkn, ↓reduceIte, he1, hri, he2, Std.bind_ok, uncurry]
+            if b then ok (done (core.result.Result.Ok (.Ok i), heap2, ())) else ok (cont (heap2, (), some absorbing, i))) := by
+      unfold eval.steps_lists.body_stop_loop.body
+      simp only [hkn, ↓reduceIte, direct_body (p := place) he1 hri he2, Std.bind_ok, uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       rfl
     rw [hrg, Std.bind_ok] at hbody
     cases hM : Memo.ofEntries es ⟨Φ.extend op ts[k.val] (k.val + 1), ce⟩ with
@@ -113,9 +119,9 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       cases og with
       | some o1 => exact hog.elim
       | none =>
-        have hl : eval.steps_lists.junction_stop_loop heap memo place list body absorbing k =
-            ok (.Err (q, k), heap2) := by
-          unfold eval.steps_lists.junction_stop_loop
+        have hl : eval.steps_lists.body_stop_loop directMap heap memo place list () body (some absorbing) k =
+            ok (.Ok (.Err (q, k)), heap2, ()) := by
+          unfold eval.steps_lists.body_stop_loop
           exact lc_loop_done hbody
         rw [hl]
         refine (spec_ok _).mpr ?_
@@ -123,7 +129,7 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             .need ⟨Φ.extend op ts[k.val] (k.val + 1), ce⟩ := by
           rw [hdrop]; simp [quantScan, hM]
         rw [hsc]
-        exact ⟨hg, hqr, le_refl _, hk, rfl⟩
+        exact ⟨_,_,rfl,hg, hqr, le_refl _, hk, rfl⟩
     | some o0 =>
       rw [hM] at hog
       obtain ⟨-, hh2, -⟩ := hsame (by rw [hM]; simp)
@@ -135,9 +141,9 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         simp only [hb, Std.bind_ok] at hbody
         by_cases hd : o0.IsBool absorbing = true
         · simp only [hd, ↓reduceIte] at hbody
-          have hl : eval.steps_lists.junction_stop_loop heap2 memo place list body absorbing k =
-              ok (.Ok i, heap2) := by
-            unfold eval.steps_lists.junction_stop_loop
+          have hl : eval.steps_lists.body_stop_loop directMap heap2 memo place list () body (some absorbing) k =
+              ok (.Ok (.Ok i), heap2, ()) := by
+            unfold eval.steps_lists.body_stop_loop
             exact lc_loop_done hbody
           rw [hl]
           refine (spec_ok _).mpr ?_
@@ -145,11 +151,11 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
               .done [⟨Φ.extend op ts[k.val] (k.val + 1), ce⟩] [o0] := by
             rw [hdrop]; simp [quantScan, hM, hd]
           rw [hsc]
-          exact ⟨rfl, by simp [hi]⟩
+          exact ⟨_,_,rfl,rfl, by simp [hi]⟩
         · simp only [hd] at hbody
-          have hl : eval.steps_lists.junction_stop_loop heap2 memo place list body absorbing k =
-              eval.steps_lists.junction_stop_loop heap2 memo place list body absorbing i := by
-            unfold eval.steps_lists.junction_stop_loop
+          have hl : eval.steps_lists.body_stop_loop directMap heap2 memo place list () body (some absorbing) k =
+              eval.steps_lists.body_stop_loop directMap heap2 memo place list () body (some absorbing) i := by
+            unfold eval.steps_lists.body_stop_loop
             exact lc_loop_cont hbody
           rw [hl]
           have hsc : quantScan (Memo.ofEntries es) absorbing op Φ ce (k.val + 1) (ts.drop k.val) =
@@ -159,7 +165,9 @@ theorem quant_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           rw [hsc]
           have hih := ih i (by omega) (by omega)
           rw [hi] at hih
-          exact spec_mono hih (fun r hr => jstopPost_prepend hr)
+          refine spec_mono hih ?_
+          rintro r ⟨result,finalHeap,rfl,hr⟩
+          exact ⟨_,_,rfl,jstopPost_prepend hr⟩
 
 /-- The places that `quantScan` reads are the first places of the elements, from `k`, and they
 have the outcomes it gives. -/

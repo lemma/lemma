@@ -54,6 +54,13 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
   obtain ⟨Φ, e⟩ := π
   change HoldF C Φ at hF
   cases h with
+  | isVeto read =>
+    apply full
+    refine ⟨?_, by simpa using hF⟩
+    unfold Outcome.inspectVeto
+    split
+    · exact HoldV.bool _
+    · exact hM _ _ read hF
   | boolean => exact full ⟨HoldV.bool _, by simp⟩
   | number => exact full ⟨HoldV.num _, by simp⟩
   | text => exact full ⟨HoldV.text _, by simp⟩

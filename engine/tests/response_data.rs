@@ -32,10 +32,10 @@ rule main: expensive * 2
 rule other: unrelated * 2
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
     let answer = plan
-        .evaluate(data! {"now":lemma_engine::InputValue::Date("2026-03-07".into()),"threshold":4})
+        .evaluate("2026-03-07", "2026-03-07", data! {"threshold":4})
         .unwrap();
     assert_eq!(answer["main"], 5);
     assert!(present_paths(&answer, "main").is_empty());
@@ -55,9 +55,11 @@ data missing: number
 rule main: supplied + missing
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
-    let answer = plan.evaluate(data! {"supplied":4}).unwrap();
+    let answer = plan
+        .evaluate("2026-03-07", "2026-03-07", data! {"supplied":4})
+        .unwrap();
     assert_eq!(present_paths(&answer, "main"), ["missing"]);
 }
 
@@ -72,9 +74,9 @@ data c: number
 rule main: a + b + c
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
     assert!(answer["main"].value().is_none());
     assert_eq!(present_paths(&answer, "main"), ["a", "b", "c"]);
 }
@@ -97,9 +99,9 @@ uses src: source_spec
 rule r: i.slot
 "#,
     )
-    .plan("outer", "2026-03-07")
+    .plan("outer")
     .unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
     assert!(present_paths(&answer, "r").is_empty());
     assert_eq!(answer["r"], 10);
 }
@@ -115,11 +117,16 @@ data required: number
 rule main: prefilled + suggested + required
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "main"), ["suggested", "required"]);
-    assert_eq!(plan.suggestion("suggested").unwrap().to_string(), "5");
+    assert_eq!(
+        plan.suggestion("2026-03-07", "suggested")
+            .unwrap()
+            .to_string(),
+        "5"
+    );
     assert!(answer["suggested"].value().is_none());
     assert_eq!(answer["prefilled"], 10);
     assert!(answer["main"].value().is_none());
@@ -134,9 +141,11 @@ data amount: number -> minimum 0
 rule main: amount * 2
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
-    let answer = plan.evaluate(data! {"amount":-5}).unwrap();
+    let answer = plan
+        .evaluate("2026-03-07", "2026-03-07", data! {"amount":-5})
+        .unwrap();
     let v = answer["main"].violations();
     assert_eq!(v.len(), 1);
     assert_eq!(v[0].path, "amount");
@@ -147,10 +156,10 @@ rule main: amount * 2
 
 #[test]
 fn missing_data_prunes_dead_branch_after_unless_discriminator() {
-    let plan = load_ok(CHOOSER_LEMMA)
-        .plan("chooser", "2026-03-07")
+    let plan = load_ok(CHOOSER_LEMMA).plan("chooser").unwrap();
+    let answer = plan
+        .evaluate("2026-03-07", "2026-03-07", data! {"mode":"simple"})
         .unwrap();
-    let answer = plan.evaluate(data! {"mode":"simple"}).unwrap();
     assert_eq!(present_paths(&answer, "result"), ["simple_input"]);
     for key in ["complex_input_a", "complex_input_b"] {
         assert!(!answer["result"].needed().contains(key));
@@ -159,10 +168,10 @@ fn missing_data_prunes_dead_branch_after_unless_discriminator() {
 
 #[test]
 fn missing_data_prunes_simple_branch_when_mode_is_complex() {
-    let plan = load_ok(CHOOSER_LEMMA)
-        .plan("chooser", "2026-03-07")
+    let plan = load_ok(CHOOSER_LEMMA).plan("chooser").unwrap();
+    let answer = plan
+        .evaluate("2026-03-07", "2026-03-07", data! {"mode":"complex"})
         .unwrap();
-    let answer = plan.evaluate(data! {"mode":"complex"}).unwrap();
     assert_eq!(
         present_paths(&answer, "result"),
         ["complex_input_a", "complex_input_b"]
@@ -172,10 +181,8 @@ fn missing_data_prunes_simple_branch_when_mode_is_complex() {
 
 #[test]
 fn missing_data_order_follows_evaluation_order() {
-    let plan = load_ok(CHOOSER_LEMMA)
-        .plan("chooser", "2026-03-07")
-        .unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let plan = load_ok(CHOOSER_LEMMA).plan("chooser").unwrap();
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
     assert_eq!(present_paths(&answer, "result"), ["mode"]);
     for key in ["complex_input_a", "complex_input_b", "simple_input"] {
         assert!(answer["result"].needed().contains(key));
@@ -195,9 +202,12 @@ data n: number -> suggest 42
 rule main: n
 "#,
     )
-    .plan("demo", "2026-03-07")
+    .plan("demo")
     .unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
-    assert_eq!(plan.suggestion("n").unwrap().to_string(), "42");
+    let answer = plan.evaluate("2026-03-07", "2026-03-07", data! {}).unwrap();
+    assert_eq!(
+        plan.suggestion("2026-03-07", "n").unwrap().to_string(),
+        "42"
+    );
     assert_eq!(present_paths(&answer, "main"), ["n"]);
 }

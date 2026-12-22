@@ -28,23 +28,42 @@ impl crate::compiler::lower::display::Choices {
 
 impl Plan {
     /// The complete set of literal choices, when independent of the request.
-    pub fn options(&self, input: &str) -> Option<Vec<Choice>> {
-        self.literal_choices(self.input_member(input)?)
+    pub fn options<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        input: &str,
+    ) -> Option<Vec<Choice>> {
+        let (instant, _) = self.selection(effective_at).ok()?;
+
+        self.literal_choices(self.input_member(instant, input)?)
     }
 
     /// Exact option literals for a writable scalar with a single static caller path.
     /// An empty slice means there is no option constraint. Unknown, bound, row,
     /// request-selected and rule-constrained inputs return `None`. Use
     /// [`Outcome::options`] for choices that depend on the evaluation.
-    pub fn static_options(&self, input: &str) -> Option<&[ParsedValue]> {
-        if !matches!(self.input_kind(input), Ok(crate::InputKind::Scalar(_))) {
+    pub fn static_options<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        input: &str,
+    ) -> Option<&[ParsedValue]> {
+        let effective_at = effective_at.into();
+        let (instant, _) = self.selection(effective_at).ok()?;
+
+        if !matches!(
+            self.input_kind(effective_at, input),
+            Ok(crate::InputKind::Scalar(_))
+        ) {
             return None;
         }
         let path = segments(input)?;
         if path.iter().any(|part| matches!(part, Segment::Position(_))) {
             return None;
         }
-        let keys = self.execution.keys(&path);
+        let keys = self
+            .execution
+            .resolve_keys(&path, instant)
+            .collect::<Vec<_>>();
         let [key] = keys.as_slice() else { return None };
         let (Seg::Label(label), prefix) = key.split_last()? else {
             return None;

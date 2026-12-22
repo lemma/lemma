@@ -9,7 +9,7 @@ assert.equal(engine.version, JSON.parse(readFileSync(new URL('./dist/package.jso
 const clock = new Engine();
 clock.load('spec invoice\nrule overdue: 2025-01-01 in past');
 const invoice = { spec: 'invoice', effective: '2026-01-01' };
-assert.deepEqual(clock.evaluate(invoice).results.overdue.missing_data, ['now']);
+assert.deepEqual(clock.evaluate(invoice).results.overdue.missing_data, []);
 for (const [now, overdue] of [['2024-01-01', false], ['2025-01-02', true]]) {
   assert.equal(clock.evaluate({ ...invoice, data: { now } }).results.overdue.boolean, overdue);
 }

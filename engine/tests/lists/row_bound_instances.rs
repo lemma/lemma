@@ -42,7 +42,7 @@ fn two_lines() -> lemma_engine::Data {
 fn row_field_on_a_row_bound_instance_reads_in_its_row() {
     let engine = document::load_ok(ORDER);
     let response = engine
-        .evaluate("order", "2026-10-05", two_lines())
+        .evaluate("order", "2026-10-05", "2026-10-05", two_lines())
         .expect("evaluate");
     assert_eq!(response["last_total"], 20);
     assert_eq!(response["totals"], 30);
@@ -52,7 +52,7 @@ fn row_field_on_a_row_bound_instance_reads_in_its_row() {
 fn member_of_a_row_bound_instance_reads_in_its_row() {
     let engine = document::load_ok(ORDER);
     let response = engine
-        .evaluate("order", "2026-10-05", two_lines())
+        .evaluate("order", "2026-10-05", "2026-10-05", two_lines())
         .expect("evaluate");
     assert_eq!(response["first_target"], 10);
 }
@@ -101,7 +101,7 @@ fn where_over_row_bound_instances_keeps_the_matching_rows() {
 fn explanation_names_the_row_of_a_row_bound_read() {
     let engine = document::load_ok(ORDER);
     let answer = engine
-        .evaluate("order", "2026-10-05", two_lines())
+        .evaluate("order", "2026-10-05", "2026-10-05", two_lines())
         .expect("evaluate");
     assert_eq!(answer["last_total"].format(), Some("20"));
     assert_eq!(answer["totals"].format(), Some("30"));
@@ -206,7 +206,7 @@ rule c_all_parts: a.all_parts
 fn filtered_sum_reads_rule_bound_field_after_a_pass_that_skipped_it() {
     let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["b_kind_b"], 17);
@@ -216,7 +216,7 @@ fn filtered_sum_reads_rule_bound_field_after_a_pass_that_skipped_it() {
 fn sum_reads_rule_bound_field_after_a_pass_that_skipped_it() {
     let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["c_all_parts"], 17);
@@ -269,7 +269,7 @@ rule c_guarded: a.guarded
 fn filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
     let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["b_kind_b"], 7);
@@ -279,7 +279,7 @@ fn filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
 fn guarded_filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
     let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["c_guarded"], 7);
@@ -289,7 +289,7 @@ fn guarded_filtered_sum_of_only_rule_bound_row_after_a_pass_that_skipped_it() {
 fn filtered_sum_of_only_rule_bound_row_alone() {
     let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["b_kind_b"], 7);
 }
@@ -298,7 +298,7 @@ fn filtered_sum_of_only_rule_bound_row_alone() {
 fn only_rule_bound_row_is_order_independent_across_all_rules() {
     let engine = document::load_ok(FILTER_EXCLUDES_FIRST_ROW);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["b_kind_b"], 7);
@@ -309,7 +309,7 @@ fn only_rule_bound_row_is_order_independent_across_all_rules() {
 fn rule_bound_field_is_order_independent_across_all_rules() {
     let engine = document::load_ok(DEFAULTED_FIELD_FROM_RULE);
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["a_fixed_total"], 500);
     assert_eq!(response["b_kind_b"], 17);
@@ -431,7 +431,7 @@ fn divided_sum_show_edge() {
 fn divided_sum_with_caller_rule_loads() {
     let engine = document::load_ok(DIVIDED_SUM_WITH_CALLER_RULE);
     let response = engine
-        .evaluate("calc", "2026-10-05", lemma_engine::data! {})
+        .evaluate("calc", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["total"], 2);
 }

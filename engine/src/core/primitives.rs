@@ -9,13 +9,16 @@
 //! exponents leaves `i64`, the Lean exponent is outside plus or minus 2^40 and the result is
 //! `Undefined`. A cause never needs a dimension, so an overflow never hides a cause.
 
+use crate::eval::storage::Stop;
 use crate::ir::syntax::{same_dimension, Op};
 use crate::math::approximate;
 use crate::math::approximate::Approximation;
-use crate::math::naturals;
 use crate::math::orders::{is_greater, is_less, Order};
 use crate::math::rationals;
-use crate::math::rationals::{Exact, Rational};
+use crate::math::rationals::{Exact, Rational, Rounding};
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::types::{copied as direct, copy_slice};
 
 /// What a primitive reads (Lean `Sc`).
 pub enum Sc {
@@ -56,25 +59,6 @@ enum Kind {
     Ratio,
 }
 
-/// How a quotient is rounded to a whole multiple of a step.
-#[derive(Clone, Copy)]
-enum Rounding {
-    Nearest,
-    Down,
-    Up,
-}
-
-/// A copy of a dimension.
-fn copied(d: &[(usize, i64)]) -> Vec<(usize, i64)> {
-    let mut copy = Vec::new();
-    let mut i = 0;
-    while i < d.len() {
-        copy.push(d[i]);
-        i += 1;
-    }
-    copy
-}
-
 /// The exponent, or its opposite, or none when that leaves `i64`.
 fn signed(exponent: i64, negate: bool) -> Option<i64> {
     if negate {
@@ -110,8 +94,12 @@ fn scale_exponent(a: i64, n: i64) -> Option<i64> {
 
 /// The dimension of the first with that of the second added, or subtracted, or none when an
 /// exponent leaves `i64`.
-fn combined(a: &[(usize, i64)], b: &[(usize, i64)], subtract: bool) -> Option<Vec<(usize, i64)>> {
-    let mut out = Vec::new();
+fn combined_into(
+    a: &[(usize, i64)],
+    b: &[(usize, i64)],
+    subtract: bool,
+    mut out: Vec<(usize, i64)>,
+) -> Option<Vec<(usize, i64)>> {
     let mut fits = true;
     let mut i = 0;
     let mut j = 0;
@@ -146,19 +134,25 @@ fn combined(a: &[(usize, i64)], b: &[(usize, i64)], subtract: bool) -> Option<Ve
     }
 }
 
-/// The sum of two dimensions.
-fn dimension_sum(a: &[(usize, i64)], b: &[(usize, i64)]) -> Option<Vec<(usize, i64)>> {
-    combined(a, b, false)
-}
-
-/// The difference of two dimensions.
-fn dimension_difference(a: &[(usize, i64)], b: &[(usize, i64)]) -> Option<Vec<(usize, i64)>> {
-    combined(a, b, true)
+fn try_combined<M: TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    a: &[(usize, i64)],
+    b: &[(usize, i64)],
+    subtract: bool,
+) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+    let count = match a.len().checked_add(b.len()) {
+        Some(n) => n,
+        None => return Err(Stop::Index),
+    };
+    Ok(combined_into(a, b, subtract, host.fresh(count)?))
 }
 
 /// A dimension multiplied by a whole number, or none when an exponent leaves `i64`.
-fn dimension_scaled(d: &[(usize, i64)], n: i64) -> Option<Vec<(usize, i64)>> {
-    let mut out = Vec::new();
+fn scaled_into(
+    d: &[(usize, i64)],
+    n: i64,
+    mut out: Vec<(usize, i64)>,
+) -> Option<Vec<(usize, i64)>> {
     let mut fits = true;
     let mut i = 0;
     if n != 0 {
@@ -175,6 +169,19 @@ fn dimension_scaled(d: &[(usize, i64)], n: i64) -> Option<Vec<(usize, i64)>> {
     } else {
         None
     }
+}
+
+fn try_scaled<M: TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    d: &[(usize, i64)],
+    n: i64,
+) -> Result<Option<Vec<(usize, i64)>>, Stop> {
+    let count = if n == 0 { 0 } else { d.len() };
+    Ok(scaled_into(d, n, host.fresh(count)?))
+}
+
+fn dimension_scaled(d: &[(usize, i64)], n: i64) -> Option<Vec<(usize, i64)>> {
+    direct(try_scaled(&mut Direct, d, n))
 }
 
 /// A whole number as an `i64`, none when it does not fit.
@@ -257,48 +264,56 @@ fn by_zero() -> Applied {
 }
 
 /// A quotient, or the cause of a divisor that is zero (Lean `divided` of `a / b`).
-fn quotient(k: Kind, d: Option<Vec<(usize, i64)>>, a: &Rational, b: &Rational) -> Applied {
+fn try_quotient<M: TableBuffer<u32>>(
+    host: &mut M,
+    k: Kind,
+    d: Option<Vec<(usize, i64)>>,
+    a: &Rational,
+    b: &Rational,
+) -> Result<Applied, Stop> {
     if rationals::is_zero(b) {
-        by_zero()
+        Ok(by_zero())
     } else {
-        exact(k, d, rationals::divide(a, b))
+        Ok(exact(k, d, rationals::try_product(host, a, b, true)?))
     }
 }
 
-/// A remainder, or the cause of a divisor that is zero (Lean `divided` of `a - b * floor(a / b)`).
-fn remainder(a: &Rational, b: &Rational) -> Applied {
+/// A remainder with the sign of the divisor.
+fn try_remainder<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+    b: &Rational,
+) -> Result<Applied, Stop> {
     if rationals::is_zero(b) {
-        by_zero()
+        Ok(by_zero())
     } else {
-        exact(Kind::Num, Some(Vec::new()), rationals::modulo(a, b))
+        Ok(exact(
+            Kind::Num,
+            Some(Vec::new()),
+            rationals::try_modulo(host, a, b)?,
+        ))
     }
 }
 
 /// A whole multiple of a step, or the cause of a step that is not greater than zero (Lean
 /// `stepped`): the cause carries the step as the operand `make (k step) d`.
-fn stepped(
+fn try_stepped<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
     k: Kind,
     d: &[(usize, i64)],
     rounding: Rounding,
     a: &Rational,
     step: &Rational,
-) -> Applied {
+) -> Result<Applied, Stop> {
+    let dimension = copy_slice(d, host)?;
     if rationals::is_zero(step) || rationals::is_negative(step) {
-        let dimension = match k {
-            Kind::Num => copied(d),
-            Kind::Ratio => Vec::new(),
-        };
-        Applied::Fault(Cause::StepNotPositive(Operand {
-            sc: scalar(k, step.clone()),
+        Ok(Applied::Fault(Cause::StepNotPositive(Operand {
+            sc: scalar(k, rationals::try_copy(host, step)?),
             dimension,
-        }))
+        })))
     } else {
-        let x = match rounding {
-            Rounding::Nearest => rationals::round(a, step),
-            Rounding::Down => rationals::floor(a, step),
-            Rounding::Up => rationals::ceiling(a, step),
-        };
-        exact(k, Some(copied(d)), x)
+        let x = rationals::try_round_to(host, rounding, a, step)?;
+        Ok(exact(k, Some(dimension), x))
     }
 }
 
@@ -337,7 +352,7 @@ fn is_equal(order: Order) -> bool {
 }
 
 /// The comparison of two numbers or of two ratios.
-fn compared(op: Op, order: Order) -> Applied {
+pub(crate) fn compared(op: Op, order: Order) -> Applied {
     match op {
         Op::Lt => holds(is_less(order)),
         Op::Le => holds(is_less(order) || is_equal(order)),
@@ -349,100 +364,165 @@ fn compared(op: Op, order: Order) -> Applied {
 }
 
 /// A primitive of two numbers that have dimensions.
-fn numbers(op: Op, a: &Rational, d: &[(usize, i64)], b: &Rational, e: &[(usize, i64)]) -> Applied {
+fn try_numbers<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+    d: &[(usize, i64)],
+    b: &Rational,
+    e: &[(usize, i64)],
+) -> Result<Applied, Stop> {
     match op {
         Op::Add => {
             if same_dimension(d, e) {
-                exact(Kind::Num, Some(copied(d)), rationals::add(a, b))
+                Ok(exact(
+                    Kind::Num,
+                    Some(copy_slice(d, host)?),
+                    rationals::try_sum_signed(host, a, b, false)?,
+                ))
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
         Op::Sub => {
             if same_dimension(d, e) {
-                exact(Kind::Num, Some(copied(d)), rationals::subtract(a, b))
+                Ok(exact(
+                    Kind::Num,
+                    Some(copy_slice(d, host)?),
+                    rationals::try_sum_signed(host, a, b, true)?,
+                ))
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
-        Op::Mod => remainder(a, b),
-        Op::Mul => exact(Kind::Num, dimension_sum(d, e), rationals::multiply(a, b)),
-        Op::Div => quotient(Kind::Num, dimension_difference(d, e), a, b),
-        Op::Round => stepped_numbers(Rounding::Nearest, a, d, b, e),
-        Op::Floor => stepped_numbers(Rounding::Down, a, d, b, e),
-        Op::Ceil => stepped_numbers(Rounding::Up, a, d, b, e),
+        Op::Mod => try_remainder(host, a, b),
+        Op::Mul => Ok(exact(
+            Kind::Num,
+            try_combined(host, d, e, false)?,
+            rationals::try_product(host, a, b, false)?,
+        )),
+        Op::Div => {
+            let result = try_combined(host, d, e, true)?;
+            try_quotient(host, Kind::Num, result, a, b)
+        }
+        Op::Round => try_stepped_numbers(host, Rounding::Nearest, a, d, b, e),
+        Op::Floor => try_stepped_numbers(host, Rounding::Down, a, d, b, e),
+        Op::Ceil => try_stepped_numbers(host, Rounding::Up, a, d, b, e),
         Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is => {
             if same_dimension(d, e) {
-                compared(op, rationals::compare(a, b))
+                Ok(compared(op, rationals::try_compare(host, a, b)?))
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
         Op::Pow => {
             if e.is_empty() {
-                powered(a, d, b)
+                Ok(powered(a, d, b))
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
-        _ => Applied::Undefined,
+        _ => Ok(Applied::Undefined),
     }
 }
 
 /// A number rounded to a step of the same dimension.
-fn stepped_numbers(
+fn try_stepped_numbers<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
     rounding: Rounding,
     a: &Rational,
     d: &[(usize, i64)],
     step: &Rational,
     e: &[(usize, i64)],
-) -> Applied {
+) -> Result<Applied, Stop> {
     if same_dimension(d, e) {
-        stepped(Kind::Num, d, rounding, a, step)
+        try_stepped(host, Kind::Num, d, rounding, a, step)
     } else {
-        Applied::Undefined
+        Ok(Applied::Undefined)
     }
 }
 
 /// A primitive of a number with a dimension and a ratio.
-fn number_and_ratio(op: Op, a: &Rational, d: &[(usize, i64)], b: &Rational) -> Applied {
+fn try_number_and_ratio<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+    d: &[(usize, i64)],
+    b: &Rational,
+) -> Result<Applied, Stop> {
     match op {
-        Op::Mul => exact(Kind::Num, Some(copied(d)), rationals::multiply(a, b)),
-        Op::Div => quotient(Kind::Num, Some(copied(d)), a, b),
-        Op::Pow => approximated(Kind::Num, approximate::power(a, b)),
-        _ => Applied::Undefined,
+        Op::Mul => Ok(exact(
+            Kind::Num,
+            Some(copy_slice(d, host)?),
+            rationals::try_product(host, a, b, false)?,
+        )),
+        Op::Div => {
+            let result = Some(copy_slice(d, host)?);
+            try_quotient(host, Kind::Num, result, a, b)
+        }
+        Op::Pow => Ok(approximated(Kind::Num, approximate::power(a, b))),
+        _ => Ok(Applied::Undefined),
     }
 }
 
 /// A primitive of a ratio and a number that has a dimension.
-fn ratio_and_number(op: Op, a: &Rational, b: &Rational, e: &[(usize, i64)]) -> Applied {
+fn try_ratio_and_number<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+    b: &Rational,
+    e: &[(usize, i64)],
+) -> Result<Applied, Stop> {
     match op {
-        Op::Mul => exact(Kind::Num, Some(copied(e)), rationals::multiply(a, b)),
+        Op::Mul => Ok(exact(
+            Kind::Num,
+            Some(copy_slice(e, host)?),
+            rationals::try_product(host, a, b, false)?,
+        )),
         Op::Div => {
             if e.is_empty() {
-                quotient(Kind::Ratio, Some(Vec::new()), a, b)
+                try_quotient(host, Kind::Ratio, Some(Vec::new()), a, b)
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
-        Op::Pow => approximated(Kind::Ratio, approximate::power(a, b)),
-        _ => Applied::Undefined,
+        Op::Pow => Ok(approximated(Kind::Ratio, approximate::power(a, b))),
+        _ => Ok(Applied::Undefined),
     }
 }
 
 /// A primitive of two ratios.
-fn ratios(op: Op, a: &Rational, b: &Rational) -> Applied {
+fn try_ratios<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+    b: &Rational,
+) -> Result<Applied, Stop> {
     match op {
-        Op::Add => exact(Kind::Ratio, Some(Vec::new()), rationals::add(a, b)),
-        Op::Sub => exact(Kind::Ratio, Some(Vec::new()), rationals::subtract(a, b)),
-        Op::Mul => exact(Kind::Ratio, Some(Vec::new()), rationals::multiply(a, b)),
-        Op::Div => quotient(Kind::Ratio, Some(Vec::new()), a, b),
-        Op::Round => stepped(Kind::Ratio, &[], Rounding::Nearest, a, b),
-        Op::Floor => stepped(Kind::Ratio, &[], Rounding::Down, a, b),
-        Op::Ceil => stepped(Kind::Ratio, &[], Rounding::Up, a, b),
-        Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is => compared(op, rationals::compare(a, b)),
-        Op::Pow => approximated(Kind::Ratio, approximate::power(a, b)),
-        _ => Applied::Undefined,
+        Op::Add => Ok(exact(
+            Kind::Ratio,
+            Some(Vec::new()),
+            rationals::try_sum_signed(host, a, b, false)?,
+        )),
+        Op::Sub => Ok(exact(
+            Kind::Ratio,
+            Some(Vec::new()),
+            rationals::try_sum_signed(host, a, b, true)?,
+        )),
+        Op::Mul => Ok(exact(
+            Kind::Ratio,
+            Some(Vec::new()),
+            rationals::try_product(host, a, b, false)?,
+        )),
+        Op::Div => try_quotient(host, Kind::Ratio, Some(Vec::new()), a, b),
+        Op::Round => try_stepped(host, Kind::Ratio, &[], Rounding::Nearest, a, b),
+        Op::Floor => try_stepped(host, Kind::Ratio, &[], Rounding::Down, a, b),
+        Op::Ceil => try_stepped(host, Kind::Ratio, &[], Rounding::Up, a, b),
+        Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is => {
+            Ok(compared(op, rationals::try_compare(host, a, b)?))
+        }
+        Op::Pow => Ok(approximated(Kind::Ratio, approximate::power(a, b))),
+        _ => Ok(Applied::Undefined),
     }
 }
 
@@ -455,17 +535,26 @@ pub(crate) fn texts(op: Op, a: &[u32], b: &[u32]) -> Applied {
 
 /// A primitive of two operands.
 fn binary(op: Op, x: &Operand, y: &Operand) -> Applied {
+    direct(try_binary(&mut Direct, op, x, y))
+}
+
+pub(crate) fn try_binary<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    x: &Operand,
+    y: &Operand,
+) -> Result<Applied, Stop> {
     match (&x.sc, &y.sc) {
-        (Sc::Num(a), Sc::Num(b)) => numbers(op, a, &x.dimension, b, &y.dimension),
-        (Sc::Num(a), Sc::Ratio(b)) => number_and_ratio(op, a, &x.dimension, b),
-        (Sc::Ratio(a), Sc::Num(b)) => ratio_and_number(op, a, b, &y.dimension),
-        (Sc::Ratio(a), Sc::Ratio(b)) => ratios(op, a, b),
+        (Sc::Num(a), Sc::Num(b)) => try_numbers(host, op, a, &x.dimension, b, &y.dimension),
+        (Sc::Num(a), Sc::Ratio(b)) => try_number_and_ratio(host, op, a, &x.dimension, b),
+        (Sc::Ratio(a), Sc::Num(b)) => try_ratio_and_number(host, op, a, b, &y.dimension),
+        (Sc::Ratio(a), Sc::Ratio(b)) => try_ratios(host, op, a, b),
         (Sc::Bool(a), Sc::Bool(b)) => match op {
-            Op::Is => holds(*a == *b),
-            _ => Applied::Undefined,
+            Op::Is => Ok(holds(*a == *b)),
+            _ => Ok(Applied::Undefined),
         },
-        (Sc::Text(a), Sc::Text(b)) => texts(op, a, b),
-        _ => Applied::Undefined,
+        (Sc::Text(a), Sc::Text(b)) => Ok(texts(op, a, b)),
+        _ => Ok(Applied::Undefined),
     }
 }
 
@@ -486,50 +575,83 @@ fn function(op: Op, a: &Rational) -> Applied {
 }
 
 /// A primitive of one number that has a dimension.
-fn number(op: Op, a: &Rational, d: &[(usize, i64)]) -> Applied {
+fn try_number<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+    d: &[(usize, i64)],
+) -> Result<Applied, Stop> {
     let one = rationals::one();
     match op {
-        Op::Abs => made(Kind::Num, rationals::absolute(a), copied(d)),
-        Op::Round => stepped(Kind::Num, d, Rounding::Nearest, a, &one),
-        Op::Floor => stepped(Kind::Num, d, Rounding::Down, a, &one),
-        Op::Ceil => stepped(Kind::Num, d, Rounding::Up, a, &one),
+        Op::Abs => {
+            let dimension = copy_slice(d, host)?;
+            Ok(made(
+                Kind::Num,
+                rationals::try_absolute(host, a)?,
+                dimension,
+            ))
+        }
+        Op::Round => try_stepped(host, Kind::Num, d, Rounding::Nearest, a, &one),
+        Op::Floor => try_stepped(host, Kind::Num, d, Rounding::Down, a, &one),
+        Op::Ceil => try_stepped(host, Kind::Num, d, Rounding::Up, a, &one),
         Op::ToRatio => {
             if d.is_empty() {
-                made(Kind::Ratio, a.clone(), Vec::new())
+                Ok(made(Kind::Ratio, rationals::try_copy(host, a)?, Vec::new()))
             } else {
-                Applied::Undefined
+                Ok(Applied::Undefined)
             }
         }
-        _ => function(op, a),
+        _ => Ok(function(op, a)),
     }
 }
 
 /// A primitive of one ratio.
-fn ratio(op: Op, a: &Rational) -> Applied {
+fn try_ratio<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    a: &Rational,
+) -> Result<Applied, Stop> {
     let one = rationals::one();
     match op {
-        Op::Abs => made(Kind::Ratio, rationals::absolute(a), Vec::new()),
-        Op::Round => stepped(Kind::Ratio, &[], Rounding::Nearest, a, &one),
-        Op::Floor => stepped(Kind::Ratio, &[], Rounding::Down, a, &one),
-        Op::Ceil => stepped(Kind::Ratio, &[], Rounding::Up, a, &one),
-        Op::ToNumber => plain(a.clone()),
+        Op::Abs => Ok(made(
+            Kind::Ratio,
+            rationals::try_absolute(host, a)?,
+            Vec::new(),
+        )),
+        Op::Round => try_stepped(host, Kind::Ratio, &[], Rounding::Nearest, a, &one),
+        Op::Floor => try_stepped(host, Kind::Ratio, &[], Rounding::Down, a, &one),
+        Op::Ceil => try_stepped(host, Kind::Ratio, &[], Rounding::Up, a, &one),
+        Op::ToNumber => Ok(plain(rationals::try_copy(host, a)?)),
+        _ => Ok(Applied::Undefined),
+    }
+}
+
+/// Text operators read Unicode scalar values in place.
+pub(crate) fn text(op: Op, words: &[u32]) -> Applied {
+    match op {
+        Op::TextLength => plain(rationals::small_of(false, words.len() as u128, 1)),
         _ => Applied::Undefined,
     }
 }
 
 /// A primitive of one operand.
 fn unary(op: Op, x: &Operand) -> Applied {
+    direct(try_unary(&mut Direct, op, x))
+}
+
+pub(crate) fn try_unary<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    op: Op,
+    x: &Operand,
+) -> Result<Applied, Stop> {
     match &x.sc {
-        Sc::Num(a) => number(op, a, &x.dimension),
-        Sc::Ratio(a) => ratio(op, a),
+        Sc::Num(a) => try_number(host, op, a, &x.dimension),
+        Sc::Ratio(a) => try_ratio(host, op, a),
         Sc::Bool(a) => match op {
-            Op::Not => holds(!*a),
-            _ => Applied::Undefined,
+            Op::Not => Ok(holds(!*a)),
+            _ => Ok(Applied::Undefined),
         },
-        Sc::Text(s) => match op {
-            Op::TextLength => plain(rationals::whole(false, naturals::from_u64(s.len() as u64))),
-            _ => Applied::Undefined,
-        },
+        Sc::Text(s) => Ok(text(op, s)),
     }
 }
 
@@ -548,7 +670,7 @@ pub fn apply(op: Op, operands: &[Operand]) -> Applied {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::math::naturals::Natural;
+    use crate::math::naturals::{self, Natural};
 
     fn q(n: i64, d: u64) -> Rational {
         rationals::ratio(
@@ -561,7 +683,7 @@ mod tests {
     fn num(n: i64, d: u64, dimension: &[(usize, i64)]) -> Operand {
         Operand {
             sc: Sc::Num(q(n, d)),
-            dimension: copied(dimension),
+            dimension: dimension.to_vec(),
         }
     }
 
@@ -783,9 +905,9 @@ mod tests {
             by_zero_cause
         ));
         let mut a = huge(false);
-        a.dimension = copied(top);
+        a.dimension = top.to_vec();
         let mut b = huge(false);
-        b.dimension = copied(M);
+        b.dimension = M.to_vec();
         assert!(is_fault(&apply(Op::Mul, &[a, b]), beyond));
     }
 
@@ -870,6 +992,143 @@ mod tests {
     }
 
     #[test]
+    fn dimension_merge_and_scaling_prepare_one_output_before_writing() {
+        use crate::eval::storage::Reservations;
+
+        let mut host = Reservations {
+            sizes: vec![11],
+            grants: 3,
+        };
+        assert_eq!(
+            try_combined(&mut host, MS, M, true).unwrap(),
+            Some(vec![(2, -1)])
+        );
+        assert_eq!(
+            try_scaled(&mut host, MS, -2).unwrap(),
+            Some(vec![(1, -2), (2, 2)])
+        );
+        assert_eq!(try_scaled(&mut host, MS, 0).unwrap(), Some(vec![]));
+        assert_eq!(host.sizes, [11, 3, 2]);
+        assert!(matches!(
+            try_combined(&mut host, M, SQ, false),
+            Err(Stop::Refused)
+        ));
+        assert_eq!(host.sizes, [11, 3, 2, 2]);
+    }
+
+    #[test]
+    fn nonpositive_step_retains_the_original_dimension_and_both_magnitudes() {
+        use crate::eval::storage::Reservations;
+
+        let step = rationals::ratio(true, naturals::unit(4), naturals::from_u64(3));
+        let input = q(7, 1);
+        let mut host = Reservations {
+            sizes: vec![9],
+            grants: 4,
+        };
+        let calculate = |host: &mut Reservations| {
+            try_stepped(host, Kind::Num, MS, Rounding::Down, &input, &step)
+        };
+        let Applied::Fault(Cause::StepNotPositive(Operand {
+            sc: Sc::Num(value),
+            dimension,
+        })) = calculate(&mut host).unwrap()
+        else {
+            panic!("expected the nonpositive step as cause");
+        };
+        assert!(rationals::same(&value, &step));
+        assert_eq!(dimension, MS);
+        assert_eq!(host.sizes, [9, 2, 5, 1]);
+        for grants in 1..host.sizes.len() {
+            let mut denied = Reservations {
+                sizes: vec![9],
+                grants,
+            };
+            assert!(matches!(calculate(&mut denied), Err(Stop::Refused)));
+            assert_eq!(denied.sizes, host.sizes[..=grants]);
+        }
+    }
+
+    #[test]
+    fn binary_arithmetic_extends_one_history_through_dimensions_and_magnitudes() {
+        use crate::eval::storage::Reservations;
+
+        let quantity = Operand {
+            sc: Sc::Num(rationals::whole(false, naturals::unit(4))),
+            dimension: M.to_vec(),
+        };
+        let factor = Operand {
+            sc: Sc::Ratio(rationals::whole(false, naturals::unit(4))),
+            dimension: Vec::new(),
+        };
+        let one = rat(1, 1);
+        for (op, left, right) in [
+            (Op::Sub, &quantity, &quantity),
+            (Op::Mul, &quantity, &one),
+            (Op::Div, &quantity, &quantity),
+            (Op::Mul, &one, &quantity),
+            (Op::Div, &factor, &factor),
+            (Op::Round, &quantity, &quantity),
+            (Op::Is, &factor, &factor),
+        ] {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants: usize::MAX,
+            };
+            let answer = try_binary(&mut host, op, left, right).unwrap();
+            match op {
+                Op::Sub => assert!(is_num(&answer, 0, 1, M)),
+                Op::Div if matches!(left.sc, Sc::Ratio(_)) => assert!(is_ratio(&answer, 1, 1)),
+                Op::Div => assert!(is_num(&answer, 1, 1, &[])),
+                Op::Is => assert!(is_bool(&answer, true)),
+                _ => {
+                    let Applied::Done(Operand {
+                        sc: Sc::Num(value),
+                        dimension,
+                    }) = answer
+                    else {
+                        panic!("expected the original quantity")
+                    };
+                    assert!(rationals::same(
+                        &value,
+                        &rationals::whole(false, naturals::unit(4))
+                    ));
+                    assert_eq!(dimension, M);
+                }
+            }
+            assert!(host.sizes.len() > 1);
+            for grants in 1..host.sizes.len() {
+                let mut denied = Reservations {
+                    sizes: vec![13],
+                    grants,
+                };
+                assert!(matches!(
+                    try_binary(&mut denied, op, left, right),
+                    Err(Stop::Refused)
+                ));
+                assert_eq!(denied.sizes, host.sizes[..=grants]);
+            }
+        }
+    }
+
+    #[test]
+    fn zero_divisor_requires_no_arithmetic_storage() {
+        use crate::eval::storage::Reservations;
+
+        let mut host = Reservations {
+            sizes: vec![13],
+            grants: 1,
+        };
+        let x = rationals::whole(false, naturals::unit(4));
+        let zero = rationals::zero();
+        let division = try_quotient(&mut host, Kind::Num, Some(vec![]), &x, &zero).unwrap();
+        let modulo = try_remainder(&mut host, &x, &zero).unwrap();
+        assert!(matches!(division, Applied::Fault(Cause::DivisionByZero)));
+        assert!(matches!(modulo, Applied::Fault(Cause::DivisionByZero)));
+        assert_eq!(host.sizes, [13]);
+    }
+
+    #[test]
     fn a_step_that_is_not_positive() {
         match apply(Op::Round, &[num(7, 1, M), num(0, 1, M)]) {
             Applied::Fault(Cause::StepNotPositive(Operand {
@@ -891,6 +1150,54 @@ mod tests {
                 dimension,
             })) => assert!(same(&s, -1, 3) && dimension.is_empty()),
             _ => panic!("expected a step that is not positive"),
+        }
+    }
+
+    #[test]
+    fn unary_operations_copy_only_the_selected_payload() {
+        use crate::eval::storage::Reservations;
+
+        let mut host = Reservations {
+            sizes: vec![6],
+            grants: 1,
+        };
+        let text = Operand {
+            sc: Sc::Text(vec![0x1f6b2, 0x2764, 0xfe0f]),
+            dimension: Vec::new(),
+        };
+        assert!(is_num(
+            &try_unary(&mut host, Op::TextLength, &text).unwrap(),
+            3,
+            1,
+            &[]
+        ));
+        assert_eq!(host.sizes, [6]);
+        let magnitude = rationals::whole(false, naturals::unit(4));
+        let input = Operand {
+            sc: Sc::Num(rationals::negate(&magnitude)),
+            dimension: MS.to_vec(),
+        };
+        host.grants = usize::MAX;
+        let Applied::Done(Operand {
+            sc: Sc::Num(q),
+            dimension,
+        }) = try_unary(&mut host, Op::Abs, &input).unwrap()
+        else {
+            panic!("expected an absolute magnitude")
+        };
+        assert!(rationals::same(&q, &magnitude));
+        assert_eq!(dimension, MS);
+        assert_eq!(host.sizes, [6, 2, 5, 1]);
+        for grants in 1..host.sizes.len() {
+            let mut denied = Reservations {
+                sizes: vec![6],
+                grants,
+            };
+            assert!(matches!(
+                try_unary(&mut denied, Op::Abs, &input),
+                Err(Stop::Refused)
+            ));
+            assert_eq!(denied.sizes, host.sizes[..=grants]);
         }
     }
 

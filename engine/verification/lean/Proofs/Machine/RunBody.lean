@@ -37,6 +37,7 @@ theorem index_of_none {c : Ctx} {nodes : List ir.program.Node} {heap : eval.heap
   intro r hr
   exact hr.1.mpr (ofEntries_none hdup hnone)
 
+set_option maxHeartbeats 400000 in
 theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     {E es0 : List Entry} {π0 : Place} {heap0 : eval.heap.Heap} (hdet : Determinism c)
     (hE : IsAnswer c E)
@@ -55,7 +56,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       heap memo trail raw ⦃ r =>
       match r with
       | .done (result,h,m,t,s) => match result with
-        | .Err reason => model.stopped E.length reason ∨ Stopped W reason
+        | .Err reason => model.failed E W reason ∨ Stopped W reason
         | .Ok _ => RunPost named ctx c E heap0 es0 π0 trail0 rates (h,m,t) ∧ model.live s ∧
           StackOk (model.view s) E.length ∧ (model.view s).top.val = 0
       | .cont (h,m,t,s) => (model.live s ∧
@@ -130,10 +131,20 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       le_trans (supSum_le_ref hA.ans.1 hA.sub) valid.values
     have hlt_es : es.length < E.length := Abs.length_lt hA
     have hle := ofEntries_le_ref hdet hA.ans hE hA.sub
-    have hcellsW : heap.cells.val.length ≤ W := by
-      have h1 := named.size_le hninv
-      have h2 := Nat.mul_le_mul_left rates.entry (Nat.sub_le_sub_right hlt_es.le es0.length)
+    have budget : heap.cells.val.length + suppliedCost c p' + c.requestPaths ≤
+        W + trail.named.found.val.length := by
+      rw [← named.size_eq]
+      obtain ⟨new,ext⟩ := hA.ext
+      have already : es0.length ≤ es.length := by simp [ext]
+      have hold := valid.done E hE (fun e he => ⟨e,he,rfl⟩) ep0 (List.mem_of_getElem? hep0)
+      have h2 := Nat.mul_le_mul_left rates.entry
+        (show es.length - es0.length + 1 ≤ E.length - es0.length by omega)
+      rw [Nat.mul_add,Nat.mul_one] at h2
       have h3 := Nat.mul_le_mul_left rates.push hA.height
+      omega
+    have hcellsW : heap.cells.val.length ≤ W := by
+      rw [← named.size_eq] at budget
+      have := named.size_le hninv
       omega
     have hkey' : trail.key.val = c.prog.maxKey := by rw [htk.2.1]; exact hkey
     have word : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
@@ -149,10 +160,24 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     have hpr' : PlaceRoomOk c es p' heap := hpr
-    obtain ⟨ep, hmem, hpp, r, np, heap1, hrun, hext1, hwf1, hcs1, hx, hinv1, hpost⟩ :=
+    obtain ⟨ep, hmem, hpp, side, r, np, heap1, hrun, hext1, hwf1, hcs1, hx, hinv1, hpost⟩ :=
       step_on_top named trail.keep hdet hE hEall hDB hNum hHas henv hpr' hninv hA hprep' hcur'
-    rw [hrun]
-    simp only [bind_ok]
+    rcases model.advance raw1 ctx heap memo trail.named p trail.keep es E p' W r np heap1
+      active1 (henv.step hpr'.1).core side hE
+      (gvCtxAgree (henv.step hpr'.1).core) (named.paths hninv) hle (named.found hninv)
+      ⟨memoEntriesRep_of_memoRep hm,hA.ans.1⟩ hprep' hpr'.1
+      henv.2.2.2.2.2.2.2.1 (fun _ _ => hW.operand hle)
+      (by have := hW.reads ep hmem; rw [hpp] at this; omega)
+      (parts_room henv.2.2.1 (hpp0 ▸ hHas ep0 (List.mem_of_getElem? hep0))) hcellsW budget hW.requestIndex hW.program hNum
+      ⟨ep,hmem,hpp⟩ hrun with ⟨advanced,ran,alive,unchanged⟩ | ⟨reason,next,partialHeap,cache,ran,_,_,stop⟩
+    case inr =>
+      simp [ran,uncurry,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact Or.inl stop
+    rw [ran]
+    simp only [bind_ok,uncurry]
+    rw [← unchanged] at hsi1' hrTop
     have hext01 : HeapExtends heap0 heap1 := HeapSpec.heapExtends_trans hext0 hext1
     have hmlen : memo.entries.val.length = es.length := List.Forall₂.length_eq hm.1
     have hm1 := memoRep_mono' hext1 hm
@@ -161,7 +186,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       simp only [stackOf, List.length_reverse, List.length_take, List.length_cons] at hl
       have := hok.1
       omega
-    have hbase : (model.view raw1).top.val = ps'.length := by omega
+    have hbase : (model.view advanced).top.val = ps'.length := by omega
     have htk1 : TrailKept named trail0 { trail with named := np } :=
       ⟨htk.1, htk.2.1, named.ext_trans htk.2.2 hx⟩
     match r, hpost with
@@ -192,15 +217,15 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         ({ place := p.place, outcome := o } : eval.outcome.Entry) hm.2.2 hnew
         (by rw [hmlen]; omega))
       obtain ⟨_,absent,rfl⟩ := spec_imp_exists (index_of_none hn hw hm hprep' hA.ans.1 hnone)
-      simp only [bind_ok,uncurry]
-      refine spec_bind (model.record raw1 memo { place := p.place, outcome := o } E.length m'
-        active1 (by rw [hmlen]; omega) absent published) ?_
+      simp only [bind_ok]
+      refine spec_bind (model.record advanced memo { place := p.place, outcome := o } E.length m'
+        alive (by rw [hmlen]; omega) absent published) ?_
       rintro ⟨result2,raw2,m2⟩ saved
       cases result2
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl saved
+        exact Or.inl (model.failed_of_stop saved)
       dsimp only at saved ⊢
       obtain ⟨active2,same,eqMemo⟩ := saved
       subst m2
@@ -239,7 +264,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
           (Memo.ofEntries (es ++ [(⟨p', o', rs'⟩ : Entry)])) np :=
         named.inv_mono hinv1 (HeapSpec.heapExtends_refl _) hwf1 (ofEntries_le_append es _)
       have hmeas : (E.length - (memo.entries.val ++ [({ place := p.place, outcome := o } :
-            eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - (model.view raw1).top.val) <
+            eval.outcome.Entry)]).length) * (E.length + 1) + (E.length - (model.view advanced).top.val) <
           (E.length - memo.entries.val.length) * (E.length + 1) + (E.length - (model.view raw).top.val) := by
         simp only [List.length_append, List.length_singleton, hmlen]
         have hk : (E.length - es.length) * (E.length + 1) =
@@ -274,7 +299,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       subst ho1
       simp only [Option.isSome_none, Bool.false_eq_true,
         not_false_eq_true, massert_True, bind_ok]
-      have hsi1h : StackInv named ctx c heap1 memo np (model.view raw1) ps' E.length :=
+      have hsi1h : StackInv named ctx c heap1 memo np (model.view advanced) ps' E.length :=
         stackInv_mono hsi1' hext1 (List.prefix_refl _) hx
       have hsp := same_place_spec hn hwf1 (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep') hq
       step with hsp as ⟨b3, hb3⟩
@@ -286,14 +311,14 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       simp only [Bool.false_eq_true, not_false_eq_true, massert_True, bind_ok]
       have hhgt := hA'.height
       simp only [List.length_cons] at hhgt
-      refine spec_bind (model.schedule raw1 E.length { p with cursor := k' } active1 hsi1h.1
+      refine spec_bind (model.schedule advanced E.length { p with cursor := k' } alive hsi1h.1
         (by omega)) ?_
       rintro ⟨result2,raw2⟩ scheduled2
       cases result2
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl scheduled2
+        exact Or.inl (model.failed_of_stop scheduled2)
       dsimp only at scheduled2 ⊢
       obtain ⟨active2,hs2ok,hs2top,hs2⟩ := scheduled2
       simp [uncurry]
@@ -304,7 +329,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl scheduled3
+        exact Or.inl (model.failed_of_stop scheduled3)
       dsimp only at scheduled3 ⊢
       obtain ⟨active3,hs3ok,hs3top,hs3⟩ := scheduled3
       simp [uncurry]

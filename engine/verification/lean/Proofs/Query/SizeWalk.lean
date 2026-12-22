@@ -16,7 +16,7 @@ theorem eval_paths_known_above (h : eval.heap.Heap) (index : eval.paths.PathInde
     {n : Nat} (hp : PathIn h.cells.val n p.val) :
     Post (eval.paths.known_above h index o p) fun r => r.2.val.length ≤ n := by
   have loop : ∀ found, Post (eval.paths.ascend_to_known_loop
-      eval.paths.DirectPaths.Insts.Lemma_irEvalPathsPathBuffer found h index o ()
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer found h index o ()
       (alloc.vec.Vec.new _) p) fun r => r.2.1.val.length ≤ n := by
     intro found
     unfold eval.paths.ascend_to_known_loop
@@ -24,7 +24,7 @@ theorem eval_paths_known_above (h : eval.heap.Heap) (index : eval.paths.PathInde
       ⟨n, hp, by simp⟩ ?_
     rintro ⟨found, host, above, current⟩ ⟨m, h1, h2⟩
     simp only [eval.paths.ascend_to_known_loop.body,
-      eval.paths.DirectPaths.Insts.Lemma_irEvalPathsPathBuffer.ascend]
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.ascend]
     size_walk
     · rename_i hc _ _ _ _
       cases h1 with

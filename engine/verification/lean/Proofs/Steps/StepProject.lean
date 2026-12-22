@@ -145,7 +145,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                 have hexec : eval.steps.step ctx heap memo place 0#usize =
                     ok (.Need { frame := f, expr := m.expr } 0#usize, heap1) := by
                   rw [hnode]; unfold eval.steps.step_project; rw [hr]
-                  simp only [bind_ok, hio, hdef, hr']
+                  simp only [bind_ok, eval.steps.project_target, uncurry, hio, hdef, hr']
                   unfold eval.cells.member_place
                   simp [hmf, hr4]
                 refine ⟨?_, ?_⟩
@@ -183,7 +183,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                   { frame := f, expr := m.expr })
                 have hexec : eval.steps.step ctx heap memo place 0#usize = ok (.Done v2 o5, heap1) := by
                   rw [hnode]; unfold eval.steps.step_project; rw [hr]
-                  simp only [bind_ok, hio, hdef, hr']
+                  simp only [bind_ok, eval.steps.project_target, uncurry, hio, hdef, hr']
                   unfold eval.cells.member_place
                   simp [hmf, hr4, hv2]
                 have hdone : DoneRep ctx.program.exprs.nodes.val heap1 v2 o5
@@ -244,7 +244,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                 rw [hnode] at h
                 unfold eval.steps.step_project at h
                 rw [hr] at h
-                simp only [bind_ok, hio, hdef, hr'] at h
+                simp only [bind_ok, eval.steps.project_target, hio, hdef, hr'] at h
                 exact absurd h (by simp)
               · intro M' rs'' o'' hext' hs' _
                 have hM'o := hext' _ _ hMo
@@ -276,7 +276,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
             rw [hnode] at h
             unfold eval.steps.step_project at h
             rw [hr] at h
-            simp only [bind_ok, hio] at h
+            simp only [bind_ok, eval.steps.project_target, hio] at h
             exact absurd h (by simp)
           · intro M' rs'' o'' hext' hs' _
             have hM'o := hext' _ _ hMo

@@ -23,7 +23,7 @@ rule total: p.doubled
 "#,
     );
     let error = engine
-        .evaluate("outer", "2026", data! {"p.amountt":5})
+        .evaluate("outer", "2026", "2026", data! {"p.amountt":5})
         .err()
         .expect("misspelled key must not supply amount");
     assert!(
@@ -39,7 +39,7 @@ rule total: p.doubled
     assert_eq!(payload["path"], "p.amountt");
     assert_eq!(payload["suggestion"], "p.amount");
     let response = engine
-        .evaluate("outer", "2026", data! {"p.amount":5})
+        .evaluate("outer", "2026", "2026", data! {"p.amount":5})
         .unwrap();
     assert_eq!(response["total"], 10);
 }
@@ -64,7 +64,7 @@ rule total: p.price + p.prize + p.tax
         let mut data = lemma_engine::Data::new();
         data.insert(name, 5);
         assert!(
-            matches!(engine.evaluate("outer","2026",data),Err(Error::InvalidPath(path)) if path==name)
+            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::InvalidPath(path)) if path==name)
         );
     }
 }
@@ -83,7 +83,12 @@ data staff: employee list
 "#,
     );
     let error = engine
-        .evaluate("team", "2026", data! {"staff":[{"salary":15},{"salry":10}]})
+        .evaluate(
+            "team",
+            "2026",
+            "2026",
+            data! {"staff":[{"salary":15},{"salry":10}]},
+        )
         .err()
         .expect("misspelled row field");
     assert!(
@@ -104,7 +109,7 @@ fn already_supplied_leaf_is_not_suggested_in_either_order() {
         data! {"p.amountt":6,"p.amount":5},
     ] {
         assert!(
-            matches!(engine.evaluate("outer","2026",data),Err(Error::InvalidPath(path)) if path=="p.amountt")
+            matches!(engine.evaluate("outer","2026","2026",data),Err(Error::InvalidPath(path)) if path=="p.amountt")
         );
     }
 }

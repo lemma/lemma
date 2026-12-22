@@ -9,22 +9,53 @@ use std::collections::BTreeMap;
 
 type Member = (usize, usize);
 
+pub(super) struct Schema<'a> {
+    plan: &'a Plan,
+    pub(super) instant: u64,
+    pub(super) public: usize,
+}
+impl std::ops::Deref for Schema<'_> {
+    type Target = Plan;
+    fn deref(&self) -> &Plan {
+        self.plan
+    }
+}
 impl Plan {
-    /// Draft 2020-12 schema for the selected spec's data, including row definitions.
-    pub fn input_schema(&self) -> Value {
-        self.schema(None)
+    /// Draft 2020-12 schema for the business inputs at the requested instant.
+    pub fn input_schema<'a>(
+        &self,
+        effective_at: impl Into<crate::Effective<'a>>,
+    ) -> Result<Value, super::Error> {
+        self.schema(effective_at.into(), None)
     }
-
     /// Apply a caller's list limit to every array in the input document.
-    /// This affects only the schema supplied to the caller's validator.
-    pub fn input_schema_with_max_items(&self, limit: usize) -> Value {
-        self.schema(Some(limit))
+    pub fn input_schema_with_max_items<'a>(
+        &self,
+        effective_at: impl Into<crate::Effective<'a>>,
+        limit: usize,
+    ) -> Result<Value, super::Error> {
+        self.schema(effective_at.into(), Some(limit))
     }
+    fn schema(
+        &self,
+        effective_at: crate::Effective<'_>,
+        limit: Option<usize>,
+    ) -> Result<Value, super::Error> {
+        let (instant, public) = self.selection(effective_at)?;
+        Ok(Schema {
+            plan: self,
+            instant,
+            public,
+        }
+        .document(limit))
+    }
+}
 
-    fn schema(&self, limit: Option<usize>) -> Value {
+impl Schema<'_> {
+    fn document(&self, limit: Option<usize>) -> Value {
         let refs = &self.formats.references;
         let mut needed = vec![false; refs.edges.len()];
-        let mut pending: Vec<_> = refs.rules.values().copied().collect();
+        let mut pending: Vec<_> = refs.rules[&self.public].values().copied().collect();
         while let Some(node) = pending.pop() {
             if !std::mem::replace(&mut needed[node], true) {
                 pending.extend_from_slice(&refs.edges[node]);
@@ -48,7 +79,7 @@ impl Plan {
         document["$schema"] = json!("https://json-schema.org/draft/2020-12/schema");
         document["$defs"] = Value::Object(defs.into_iter().collect());
         document["x-lemma-effective-from"] = json!(self
-            .show()
+            .spec_at_site(self.public)
             .declaration
             .effective_from
             .as_ref()
@@ -56,14 +87,7 @@ impl Plan {
         document["x-lemma-rules"] = rules::rules(self);
         document
     }
-
-    fn schema_spec(&self, site: usize) -> &Spec {
-        let id = &self.execution.sources().definitions[site].identity;
-        self.spec_for_identity(id)
-            .expect("BUG: planned site belongs to the catalog")
-    }
 }
-
 fn title(spec: &Spec) -> String {
     let name = &spec.declaration.name;
     match &spec.repository {
@@ -72,8 +96,8 @@ fn title(spec: &Spec) -> String {
     }
 }
 
-pub(super) fn member_type(plan: &Plan, member: &str) -> Value {
-    let key = (plan.public, plan.labels[member]);
+pub(super) fn member_type(plan: &Schema, member: &str) -> Value {
+    let key = (plan.public, plan.labels[&plan.public][member]);
     if plan.formats.member_types.contains_key(&key) {
         resolved_type(plan, key)
     } else {
@@ -81,7 +105,7 @@ pub(super) fn member_type(plan: &Plan, member: &str) -> Value {
     }
 }
 
-fn resolved_type(plan: &Plan, key: Member) -> Value {
+fn resolved_type(plan: &Schema, key: Member) -> Value {
     let ty = &plan.formats.member_types[&key];
     let mut result =
         json!({"kind":ty.kind.map_or_else(||"instance".to_owned(),|kind|kind.to_string())});
@@ -106,7 +130,7 @@ fn resolved_type(plan: &Plan, key: Member) -> Value {
                 Some(key.0)
             } else {
                 plan.execution
-                    .key(receiver)
+                    .key_at(plan.instant, receiver)
                     .and_then(|path| plan.execution.site_at(&path))
             };
             if let Some(table) = owner.and_then(|site| plan.formats.units.get(&(site, measure))) {
@@ -123,7 +147,7 @@ fn resolved_type(plan: &Plan, key: Member) -> Value {
     }
     if ty.list {
         result = json!({"kind":"list","element":result});
-        if let Some(field) = plan.schema_spec(key.0).declaration.data.get(key.1) {
+        if let Some(field) = plan.spec_at_site(key.0).declaration.data.get(key.1) {
             if let DataValue::Definition {
                 list: Some(body), ..
             } = &field.value
@@ -237,7 +261,7 @@ fn share_rows(document: &mut Value, defs: &mut BTreeMap<String, Value>) {
 }
 
 struct Builder<'a> {
-    plan: &'a Plan,
+    plan: &'a Schema<'a>,
     needed: Vec<bool>,
     limit: Option<usize>,
     names: BTreeMap<usize, String>,
@@ -248,7 +272,7 @@ struct Builder<'a> {
 impl Builder<'_> {
     fn reference(&mut self, site: usize) -> Value {
         if !self.names.contains_key(&site) {
-            let title = title(self.plan.schema_spec(site));
+            let title = title(self.plan.spec_at_site(site));
             let base = format!("LemmaRow_{}", title.replace(['@', '/', ' '], "_"));
             let mut name = base.clone();
             while self.allocated.contains_key(&name) {
@@ -268,7 +292,7 @@ impl Builder<'_> {
 
     fn object(&mut self, site: usize, row: bool) -> Value {
         let plan = self.plan;
-        let mut name = title(plan.schema_spec(site));
+        let mut name = title(plan.spec_at_site(site));
         if row {
             name.push_str(" row")
         }
@@ -276,15 +300,19 @@ impl Builder<'_> {
         let mut required = Vec::new();
         let mut stack = vec![(site, String::new(), Vec::new(), false)];
         while let Some((d, prefix, path, numbered)) = stack.pop() {
-            let spec = plan.schema_spec(d);
+            let spec = plan.spec_at_site(d);
             for (label, data) in spec.declaration.data.iter().enumerate() {
                 let key = (d, label);
                 let field = &data.reference.name;
                 let full = format!("{prefix}{field}");
-                if let Some(&child) = plan.formats.children.get(&key) {
+                if let Some(child) = plan
+                    .execution
+                    .inherited_definition(key, plan.instant)
+                    .or_else(|| plan.formats.children.get(&key).copied())
+                {
                     let mut nested = path.clone();
                     nested.push(
-                        json!({"uses":field,"spec":plan.schema_spec(child).declaration.name}),
+                        json!({"uses":field,"spec":plan.spec_at_site(child).declaration.name}),
                     );
                     stack.push((child, format!("{full}."), nested, numbered));
                 }
@@ -295,8 +323,9 @@ impl Builder<'_> {
                     continue;
                 }
                 if numbered
-                    && !super::data::segments(&full)
-                        .is_some_and(|segments| plan.execution.written_input(&segments))
+                    && !super::data::segments(&full).is_some_and(|segments| {
+                        plan.execution.written_input(plan.instant, &segments)
+                    })
                 {
                     if let Some(&child) = plan.formats.rows.get(&key) {
                         if let DataValue::Definition {
@@ -369,24 +398,6 @@ impl Builder<'_> {
                     property["examples"] = json!([literal(suggestion)]);
                 }
                 properties.insert(full, property);
-            }
-        }
-        if !row {
-            if let Some(key) = plan
-                .input_member("now")
-                .filter(|k| plan.formats.references.writable.contains(k))
-            {
-                let info = resolved_type(plan, key);
-                let mut property = scalar(Some(PrimitiveKind::Date), &info);
-                property["x-lemma-type"] = info;
-                property["x-lemma-path"] = json!([]);
-                properties.insert("now".into(), property);
-                if plan.formats.references.inputs["now"]
-                    .iter()
-                    .any(|&id| self.needed[id])
-                {
-                    required.push("now".into());
-                }
             }
         }
         required.sort();

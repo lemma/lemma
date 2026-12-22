@@ -20,6 +20,7 @@ inductive Request : Type → Type where
   | difference (a : Natural) (b : Natural) : Request Natural
   | without (a : Natural) (count : Usize) : Request Natural
   | unit (count : Usize) : Request Natural
+  | powerOfTwo (bits : Usize) : Request Natural
   | clone (a : Natural) : Request Natural
   | power (b : Natural) (e : Natural) : Request (Option Natural)
   | zero : Request Natural
@@ -39,6 +40,7 @@ def Request.run {α} : Request α → Result α
   | .difference a b => math.naturals.difference a b
   | .without a count => math.naturals.without a count
   | .unit count => math.naturals.unit count
+  | .powerOfTwo bits => math.naturals.power_of_two bits
   | .clone a => math.naturals.Natural.Insts.CoreCloneClone.clone a
   | .power b e => math.naturals.power b e
   | .zero => math.naturals.zero
@@ -57,27 +59,31 @@ def Request.Sized {α} : Request α → Prop
   | .add a b => a.limbs.val.length < 65536 ∧ b.limbs.val.length < 65536
   | .divide a b => LimbsWithin 65000 a ∧ Natural.Wf b ∧ 0 < Natural.value b
   | .double a => a.limbs.val.length < 65536
-  | .difference a _ => a.limbs.val.length ≤ 65536
+  | .difference a b => Natural.Wf a ∧ Natural.Wf b ∧ a.limbs.val.length ≤ 65536
   | .without a _ => a.limbs.val.length ≤ 65536
   | .unit count => count.val < 65536
+  | .powerOfTwo bits => bits.val < 65536
   | .clone a => LimbsWithin 65000 a
-  | .power b _ => LimbsWithin 1024 b
+  | .power b e => LimbsWithin 1024 b ∧ LimbsWithin 1024 e
   | .zero => True
   | .one => True
   | .small _ => True
   | .from_u64 _ => True
   | .ratio _ n d => LimbsWithin 65000 n ∧ LimbsWithin 65000 d ∧ 0 < Natural.value d
   | .parts a => Operand a
-  | .ratPower a e => Operand a ∧ Operand e
-  | .whole _ _ => True
+  | .ratPower a e => Operand a ∧ Operand e ∧
+      ∃ k : ℤ, Rational.value e = k ∧ (Rational.value a ≠ 0 ∨ 0 ≤ k)
+  | .whole _ n => Natural.Wf n
 
 /-- Any observation must preserve calls whose inputs meet the bounds. Choosing
 the identity interpretation recovers the original numerical results. -/
 structure Monitor where
   visit : {α : Type} → Request α → Result α
   pass : ∀ {α} (e : Request α), e.Sized → visit e = e.run
+  guard : {α : Type} → Prop → Result α → Result α
+  checked : ∀ {α : Type} {P : Prop} (x : Result α), P → guard P x = x
 
-def plain : Monitor := ⟨Request.run, fun _ _ => rfl⟩
+def plain : Monitor := ⟨Request.run, fun _ _ => rfl, fun _ x => x, fun _ _ => rfl⟩
 
 namespace Watch
 
@@ -133,7 +139,7 @@ theorem difference_spec {a b : Natural} (ha : Natural.Wf a) (hb : Natural.Wf b)
     difference watch a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a - Natural.value b ⦄ := by
   unfold difference
-  rw [watch.pass (.difference a b) bound]
+  rw [watch.pass (.difference a b) ⟨ha,hb,bound⟩]
   exact Approximate.difference_spec ha hb
 
 def without (a : Natural) (count : Usize) : Result Natural :=
@@ -157,6 +163,9 @@ theorem unit_spec (count : Usize) (h : count.val < 65536) :
   rw [watch.pass (.unit count) h]
   exact Lemma.Proofs.unit_spec count h
 
+def naturals.power_of_two (e : Usize) : Result Natural :=
+  watch.visit (.powerOfTwo e)
+
 def clone (a : Natural) : Result Natural :=
   watch.visit (.clone a)
 
@@ -173,7 +182,7 @@ theorem power_spec {b e : Natural} (hb : Natural.Wf b) (he : Natural.Wf e)
     (hbl : Natural.value b < limit) (hel : Natural.value e < limit) :
     power watch b e ⦃ r => Limited (Natural.value b ^ Natural.value e) r ⦄ := by
   unfold power
-  rw [watch.pass (.power b e) ⟨hb,(Natural.lt_limit hb).mpr hbl⟩]
+  rw [watch.pass (.power b e) ⟨⟨hb,(Natural.lt_limit hb).mpr hbl⟩,he,(Natural.lt_limit he).mpr hel⟩]
   exact Lemma.Proofs.power_natural_spec hb he hbl hel
 
 def zero : Result Natural :=
@@ -242,7 +251,7 @@ theorem ratPower_spec {a e : math.rationals.Rational} (ha : Operand a) (he : Ope
     (hk : Rational.value e = k) (hz : Rational.value a ≠ 0 ∨ 0 ≤ k) :
     ratPower watch a e ⦃ x => Exactly (Rational.value a ^ k) x ⦄ := by
   unfold ratPower
-  rw [watch.pass (.ratPower a e) ⟨ha,he⟩]
+  rw [watch.pass (.ratPower a e) ⟨ha,he,k,hk,hz⟩]
   exact Lemma.Proofs.power_spec ha he hk hz
 
 def whole (s : Bool) (n : Natural) : Result math.rationals.Rational :=
@@ -252,7 +261,7 @@ theorem whole_spec (s : Bool) {n : Natural} (hn : Natural.Wf n)
     (hl : Natural.value n < limit) : whole watch s n ⦃ r => Operand r ∧
       Rational.value r = signed s (Natural.value n : ℚ) ⦄ := by
   unfold whole
-  rw [watch.pass (.whole s n) trivial]
+  rw [watch.pass (.whole s n) hn]
   exact Lemma.Proofs.whole_operand s hn hl
 
 theorem sum_spec (a b : Natural) (ha : a.limbs.val.length < 65536)

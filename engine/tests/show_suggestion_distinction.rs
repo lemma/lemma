@@ -12,12 +12,16 @@ fn evaluate_plan_does_not_commit_typedecl_suggestion() {
         rule r: n
     "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    assert_eq!(plan.suggestion("n").unwrap().to_string(), "42");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.suggestion("2026", "n").unwrap().to_string(), "42");
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "r"), ["n"]);
-    let a = plan.evaluate(lemma_engine::data! {"n":42}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {"n":42})
+        .unwrap();
     assert_eq!(a["r"], 42);
 }
 
@@ -30,10 +34,12 @@ fn show_shows_suggestion_not_prefilled_without_overlay() {
         rule r: n
     "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    assert_eq!(plan.suggestion("n").unwrap().to_string(), "42");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.suggestion("2026", "n").unwrap().to_string(), "42");
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "r"), ["n"]);
 }
 
@@ -51,13 +57,17 @@ uses a
 rule r: a.r
 "#,
     );
-    let base = engine.plan("a", "2026").unwrap();
-    assert_eq!(base.suggestion("x").unwrap().to_string(), "1");
-    let a = base.evaluate(lemma_engine::data! {}).unwrap();
+    let base = engine.plan("a").unwrap();
+    assert_eq!(base.suggestion("2026", "x").unwrap().to_string(), "1");
+    let a = base
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "r"), ["x"]);
-    let plan = engine.plan("a/template", "2026").unwrap();
-    assert_eq!(plan.needed_by("a.x"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("a/template").unwrap();
+    assert_eq!(plan.needed_by("2026", "a.x"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["r"], 2);
 }
 
@@ -78,9 +88,11 @@ uses b
 rule z: b.a.x
 "#,
     );
-    let plan = engine.plan("c", "2026").unwrap();
-    assert_eq!(plan.needed_by("b.a.x"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("c").unwrap();
+    assert_eq!(plan.needed_by("2026", "b.a.x"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["z"], 6);
 }
 
@@ -100,9 +112,11 @@ uses b
 rule z: b.a.x
 "#,
     );
-    let plan = engine.plan("c", "2026").unwrap();
-    assert_eq!(plan.needed_by("b.a.x"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("c").unwrap();
+    assert_eq!(plan.needed_by("2026", "b.a.x"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["z"], 2);
 }
 
@@ -126,9 +140,11 @@ uses c
 rule z: c.b.a.x
 "#,
     );
-    let plan = engine.plan("d", "2026").unwrap();
-    assert_eq!(plan.needed_by("c.b.a.x"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("d").unwrap();
+    assert_eq!(plan.needed_by("2026", "c.b.a.x"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["z"], 6);
 }
 
@@ -153,9 +169,13 @@ rule z: b.a.x
     );
     let open = source.replace("  -> with x: 6\n", "");
     let engine = document::load_ok(open);
-    let plan = engine.plan("c", "2026").unwrap();
-    assert_eq!(plan.needed_by("b.a.x"), None);
-    assert_eq!(plan.evaluate(lemma_engine::data! {}).unwrap()["z"], 9);
+    let plan = engine.plan("c").unwrap();
+    assert_eq!(plan.needed_by("2026", "b.a.x"), None);
+    assert_eq!(
+        plan.evaluate("2026", "2026", lemma_engine::data! {})
+            .unwrap()["z"],
+        9
+    );
 }
 
 #[test]
@@ -175,12 +195,14 @@ uses b
 rule z: b.a.x
 "#,
     );
-    let plan = engine.plan("c", "2026").unwrap();
-    assert_eq!(plan.needed_by("b.a.x"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let plan = engine.plan("c").unwrap();
+    assert_eq!(plan.needed_by("2026", "b.a.x"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["z"], 6);
     assert!(matches!(
-        plan.evaluate(lemma_engine::data! {"b.a.x":8}),
+        plan.evaluate("2026", "2026", lemma_engine::data! {"b.a.x":8}),
         Err(lemma_engine::Error::Input(
             lemma_engine::runtime::RequestError::Intake
         ))

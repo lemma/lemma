@@ -13,14 +13,16 @@ open Lemma.Ir Lemma.Machine
 
 /-- What the reading of each of the items of a sequence needs: one step can read the item, its
 texts are named, its paths are known, and the places read on them are `bs` at most. -/
-def SeqKnown (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry)
+def SeqKnownWithin (cap : Nat) (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (es : List Entry)
     (I : Instance) (l : Nat) (E : Elem) (known : eval.given.KnownPaths) (bs : List Nat)
     (xs : List ReqVal) : Prop :=
   ∀ (k : Nat) (x : ReqVal), xs[k]? = some x → ReqStepRoom x ∧ x.Named ∧
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.elem E) x) known x ∧
-    ∃ n, List.Forall₂ (KnownReads heap known) x.pathsRead n ∧ n.sum ≤ pathsRoom ∧
+    ∃ n, List.Forall₂ (KnownReads heap known) x.pathsRead n ∧ n.sum ≤ cap ∧
       bs[k]? = some (n.sum + n.length)
+
+abbrev SeqKnown := SeqKnownWithin pathsRoom
 
 /-- The readings of the ends of a range, from `reads_leaf` at every heap. -/
 theorem gvr_range_call (hLeaf : Helper.readsLeaf)
@@ -36,7 +38,7 @@ theorem gvr_range_call (hLeaf : Helper.readsLeaf)
     (hel : ElemRep en E) (hnr : ∀ r, E ≠ .range r) (ids : List Usize) (xs : List ReqVal)
     (bs : List Nat) (hK : SeqKnown ctx heap c es I l E known bs xs) :
     SeqCall ctx heap c es Φ I l Tm E leafCells bs
-      (fun u hk => eval.given.reads_leaf ctx hk memo known s en u) ids xs := by
+      (fun u hk => eval.given.reads_leaf ctx hk memo known s (leafKind en) u) ids xs := by
   intro k u x hk hu hx hreq hext hwf hcs hroom
   obtain ⟨hstep, hnm, hkn, n, hn, hnsum, hb⟩ := hK k x hx
   have hE' := ga_stepEnv_ext hE hext hwf
@@ -340,7 +342,7 @@ theorem gvr_reads_range (hRaise : GvRaise) (hLeaf : Helper.readsLeaf)
 
 
 theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
-    (hShapeElem : GvShapeElem) (hAmount : Helper.readsAmountNamed) (hPrim : GvPrimOutSBounded)
+    (hShapeElem : GvShapeElem) (hAmount : Helper.readsAmountNamed)
     (hRU : GvRatioUnitSize) : Helper.readsElem := by
   intro ctx heap c memo es known s e id Φ I l Tm E rv ns hE hPd hSz hMem hS hEl hrv hdim hstep hnm
     hkn hns hnsum hroom hcs
@@ -348,7 +350,7 @@ theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
   · obtain ⟨rr, rfl⟩ := hr
     cases e with
     | Range r =>
-      exact gvr_reads_range hRaise (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU)
+      exact gvr_reads_range hRaise (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hRU)
         hShapeElem gvRangeOut_proof hE hPd hSz hMem hS hEl hrv hdim hstep hnm hkn hns hnsum hroom
         hcs
     | _ => simp [ElemRep] at hEl
@@ -363,7 +365,7 @@ theorem helper_readsElem_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       cases rv with
       | range a b => have := gvr_cost_ge a; show 4 ≤ 2 + leafCells a + leafCells b; omega
       | _ => simp [elemCells]
-    exact rsf_mono_cells hec (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hPrim hRU ctx heap c
+    exact rsf_mono_cells hec (helper_readsLeaf_proof hRaise hShapeLeaf hAmount hRU ctx heap c
       memo es known s e id Φ I l Tm E rv ns hE hPd hSz hMem hS hEl hnr hrv hstep hnm hkn hns hnsum
       (by unfold ReadRoom at hroom ⊢; omega) hcs)
 

@@ -7,7 +7,7 @@ use crate::core::{
     },
     math::{
         naturals::{self as nat, Natural},
-        rationals::{parts, Parts},
+        rationals::Rational,
     },
 };
 use serde::{ser::SerializeStruct, Serializer};
@@ -29,11 +29,11 @@ pub(crate) fn integer(mut n: Natural) -> String {
     result
 }
 
-fn rational<S: Serializer>(x: &Parts, serializer: S) -> Result<S::Ok, S::Error> {
+fn rational<S: Serializer>(x: &Rational, serializer: S) -> Result<S::Ok, S::Error> {
     let mut s = serializer.serialize_struct("Rational", 3)?;
     s.serialize_field("negative", &x.is_negative())?;
-    s.serialize_field("numerator", &integer(x.numerator().clone()))?;
-    s.serialize_field("denominator", &integer(x.denominator().clone()))?;
+    s.serialize_field("numerator", &integer(x.numerator()))?;
+    s.serialize_field("denominator", &integer(x.denominator()))?;
     s.end()
 }
 
@@ -41,11 +41,11 @@ fn rational<S: Serializer>(x: &Parts, serializer: S) -> Result<S::Ok, S::Error> 
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum Value {
     Boolean(bool),
-    Number(#[serde(serialize_with = "rational")] Parts),
+    Number(#[serde(serialize_with = "rational")] Rational),
     Text(String),
-    Ratio(#[serde(serialize_with = "rational")] Parts),
+    Ratio(#[serde(serialize_with = "rational")] Rational),
     Amount(
-        #[serde(serialize_with = "rational")] Parts,
+        #[serde(serialize_with = "rational")] Rational,
         Vec<(Span, i64)>,
     ),
     Range(Box<(Value, Value)>),
@@ -94,10 +94,10 @@ impl<P: Deref<Target = ExecutionPlan>> Response<P> {
         let heap = self.heap();
         match heap.cells[id] {
             Cell::Bool(b) => Value::Boolean(b),
-            Cell::Num(n) => Value::Number(parts(&heap.rational(n))),
-            Cell::Amount(n, Measure::Ratio) => Value::Ratio(parts(&heap.rational(n))),
+            Cell::Num(n) => Value::Number(heap.rational(n)),
+            Cell::Amount(n, Measure::Ratio) => Value::Ratio(heap.rational(n)),
             Cell::Amount(n, Measure::Dimension(d)) => Value::Amount(
-                parts(&heap.rational(n)),
+                heap.rational(n),
                 heap.dims_of(d)
                     .iter()
                     .map(|&(measure, power)| (self.sources().measures[measure].clone(), power))
@@ -117,7 +117,7 @@ impl<P: Deref<Target = ExecutionPlan>> Response<P> {
     }
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Violation {
     pub path: String,
     pub positions: Vec<usize>,
@@ -125,7 +125,7 @@ pub struct Violation {
     pub message: Option<String>,
 }
 
-#[derive(Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub enum Requirement {
     Present,
     Shape,
@@ -145,8 +145,11 @@ pub enum Requirement {
     Upper,
     Minimum,
     Maximum,
+    Above,
+    Below,
+    LowerExclusive,
+    UpperExclusive,
     Length,
-    Decimals,
     Options,
     Stated,
 }
@@ -170,10 +173,13 @@ impl From<&Req> for Requirement {
             Req::Stated(crate::runtime::goal::LIST_EMPTY, _) => Self::EmptyAverage,
             Req::Stated(crate::runtime::goal::LOWER, _) => Self::Lower,
             Req::Stated(crate::runtime::goal::UPPER, _) => Self::Upper,
+            Req::Stated(crate::runtime::goal::ABOVE, _) => Self::Above,
+            Req::Stated(crate::runtime::goal::BELOW, _) => Self::Below,
+            Req::Stated(crate::runtime::goal::LOWER_EXCLUSIVE, _) => Self::LowerExclusive,
+            Req::Stated(crate::runtime::goal::UPPER_EXCLUSIVE, _) => Self::UpperExclusive,
             Req::Stated(crate::runtime::goal::MINIMUM, _) => Self::Minimum,
             Req::Stated(crate::runtime::goal::MAXIMUM, _) => Self::Maximum,
             Req::Stated(crate::runtime::goal::LENGTH, _) => Self::Length,
-            Req::Stated(crate::runtime::goal::DECIMALS, _) => Self::Decimals,
             Req::Stated(crate::runtime::goal::OPTIONS, _) => Self::Options,
             Req::Stated(..) => Self::Stated,
         }

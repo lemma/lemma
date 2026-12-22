@@ -1,7 +1,7 @@
 module
-public import Proofs.Primitives.ApplyRatios
+public import Proofs.Primitives.PrimitiveStorage
 
-/-! The primitives of two numbers that have dimensions (`primitives::numbers`). -/
+/-! The primitives of two numbers that have dimensions (`primitives::try_numbers`). -/
 
 @[expose] public section
 
@@ -9,24 +9,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-/-- A primitive that needs the same dimension of its operands. -/
-theorem dim_branch {d e : Slice (Usize × I64)} (hd : DimShape d.val) (he : DimShape e.val)
-    {X : Result primitives.Applied} {Y : Option Ir.Res}
-    (hX : dimOf d.val = dimOf e.val → X ⦃ r => r.Rep Y ⦄) :
-    (do
-      let b1 ← ir.syntax.same_dimension d e
-      if b1 = true then X else ok primitives.Applied.Undefined) ⦃ r =>
-        r.Rep (if dimOf d.val = dimOf e.val then Y else none) ⦄ := by
-  step with same_dimension_spec hd he as ⟨b1, hb1⟩
-  by_cases h : dimOf d.val = dimOf e.val
-  · have hb1' : b1 = true := hb1.mpr h
-    simp only [hb1', ite_true]
-    rw [ite_eq_left h]
-    exact hX h
-  · have hb1' : b1 = false := by simpa using mt hb1.mp h
-    simp only [hb1', Bool.false_eq_true, ite_false]
-    rw [ite_eq_right h]
-    simp [primitives.Applied.Rep]
+open Lemma.Link Lemma.Ir.Execution
 
 theorem numbers_spec (op : ir.syntax.Op) {a b : math.rationals.Rational}
     (d e : Slice (Usize × I64)) (ha : Rational.Valid a) (hb : Rational.Valid b)
@@ -34,109 +17,120 @@ theorem numbers_spec (op : ir.syntax.Op) {a b : math.rationals.Rational}
     (hlen : d.val.length + e.val.length < Usize.max)
     (hv : ∀ v, Ir.Op.apply δRust op.toIr [Ir.make (.num (Rational.toQ a)) (dimOf d.val),
       Ir.make (.num (Rational.toQ b)) (dimOf e.val)] = some (.ok v) → ValueBounded v) :
-    primitives.numbers op a d b e ⦃ r => r.Rep (Ir.Op.apply δRust op.toIr
+    PrimitiveSpec (op ≠ .Pow) (d.val.length + e.val.length) (fun limbs dims state => primitives.try_numbers limbs dims state op a d b e)
+      (Ir.Op.apply δRust op.toIr
       [Ir.make (.num (Rational.toQ a)) (dimOf d.val),
-        Ir.make (.num (Rational.toQ b)) (dimOf e.val)]) ⦄ := by
-  unfold primitives.numbers primitives.stepped_numbers
-  have hdv : ∀ v : alloc.vec.Vec (Usize × I64), v.val = d.val →
-      ∀ dv, some v = some dv → DimShape dv.val ∧ dimOf dv.val = dimOf d.val := fun v hv dv h => by
-    cases h; rw [hv]; exact ⟨hd, rfl⟩
-  have hcmp : ∀ (o : math.orders.Order) (hO : OrderOf (Rational.toQ a) (Rational.toQ b) o)
-      (op' : ir.syntax.Op), (primitives.compared op' o) ⦃ r => r.Rep
-        (match op' with
-        | .Lt => some (Ir.holds (Rational.toQ a < Rational.toQ b))
-        | .Le => some (Ir.holds (Rational.toQ a ≤ Rational.toQ b))
-        | .Gt => some (Ir.holds (Rational.toQ b < Rational.toQ a))
-        | .Ge => some (Ir.holds (Rational.toQ b ≤ Rational.toQ a))
-        | .Is => some (Ir.holds (Rational.toQ a = Rational.toQ b))
-        | _ => none) ⦄ := fun o hO op' => compared_spec op' hO
+        Ir.make (.num (Rational.toQ b)) (dimOf e.val)]) := by
+  obtain ⟨o,events,call,ord⟩ := compare_checked ha hb
+  obtain ⟨out,finish,rep⟩ := spec_imp_exists (compared_spec op ord)
   cases op
   case Add =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    step with copied_spec d as ⟨v, hv⟩
-    obtain ⟨x, hx, hX⟩ := rationals_add_ok ha hb
-    rw [hx]
-    simp only [bind_ok]
-    exact exact_spec .Num _ x hX _ (hdv v hv) (by simp)
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    obtain ⟨v,vd,copy⟩ := dimension_copy_checked d
+    obtain ⟨x,events,valueOf,writes,call⟩ := sum_signed_checked ha hb false
+    rw [signed_false] at valueOf
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (exact_spec .Num (some v) x (exactly_is valueOf)
+      _ (fun dv h => by cases h; rw [vd]; exact ⟨hd,rfl⟩) (by simp))
+    apply PrimitiveSpec.dimension copy call (fun _ => .sum (Nat.le_add_right _ _) writes) rep
+    · intro M limbs dims state t u copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t u reason copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro M limbs dims state t reason copy
+      simp [copy,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Sub =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    step with copied_spec d as ⟨v, hv⟩
-    obtain ⟨x, hx, hX⟩ := rationals_subtract_ok ha hb
-    rw [hx]
-    simp only [bind_ok]
-    exact exact_spec .Num _ x hX _ (hdv v hv) (by simp)
-  case Mod =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    exact remainder_spec ha hb
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    obtain ⟨v,vd,copy⟩ := dimension_copy_checked d
+    obtain ⟨x,events,valueOf,writes,call⟩ := sum_signed_checked ha hb true
+    rw [signed_true,← sub_eq_add_neg] at valueOf
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (exact_spec .Num (some v) x (exactly_is valueOf)
+      _ (fun dv h => by cases h; rw [vd]; exact ⟨hd,rfl⟩) (by simp))
+    apply PrimitiveSpec.dimension copy call (fun _ => .sum (Nat.le_add_right _ _) writes) rep
+    · intro M limbs dims state t u copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t u reason copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro M limbs dims state t reason copy
+      simp [copy,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Mul =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    step with dimension_sum_spec hd he hbd hbe hlen as ⟨o, out, ho, hs, hdo⟩
-    subst ho
-    obtain ⟨x, hx, hX⟩ := rationals_multiply_ok ha hb
-    rw [hx]
-    simp only [bind_ok]
-    exact exact_spec .Num _ x hX _ (fun dv h => by cases h; exact ⟨hs, hdo⟩) (by simp)
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    obtain ⟨v,shape,value,_,copy⟩ := dim_combined_checked hd he hbd hbe hlen false
+    have dim : dimOf v.val = dimOf d.val + dimOf e.val := by
+      simpa [sgn] using value
+    change DimensionResult _ _ (freshEvents (d.val.length + e.val.length)) at copy
+    obtain ⟨x,events,valueOf,writes,call⟩ := product_checked ha hb false (by simp)
+    simp only [Bool.false_eq_true,↓reduceIte] at valueOf
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (exact_spec .Num (some v) x (exactly_is valueOf)
+      _ (fun dv h => by cases h; exact ⟨shape,dim⟩) (by simp))
+    apply PrimitiveSpec.dimension copy call (fun _ => .product (le_refl _) writes) rep
+    · intro M limbs dims state t u copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t u reason copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro M limbs dims state t reason copy
+      simp [copy,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Div =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    step with dimension_difference_spec hd he hbd hbe hlen as ⟨o, out, ho, hs, hdo⟩
-    subst ho
-    exact quotient_spec .Num _ ha hb _ (fun dv h => by cases h; exact ⟨hs, hdo⟩) (by simp)
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    obtain ⟨v,shape,value,_,copy⟩ := dim_combined_checked hd he hbd hbe hlen true
+    have dim : dimOf v.val = dimOf d.val - dimOf e.val := by
+      simpa [sgn,sub_eq_add_neg] using value
+    change DimensionResult _ _ (freshEvents (d.val.length + e.val.length)) at copy
+    obtain ⟨out,events,rep,writes,call⟩ := quotient_checked .Num (some v) ha hb
+      _ (fun dv h => by cases h; exact ⟨shape,dim⟩) (by simp)
+    apply PrimitiveSpec.dimension copy call (fun _ => .quotient (le_refl _) writes) rep
+    · intro M limbs dims state t u copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M limbs dims state t u reason copy grant
+      simp [copy,grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M limbs dims state t reason copy
+      simp [copy,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  case Mod =>
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    obtain ⟨r,events,rep,writes,call⟩ := remainder_checked ha hb
+    apply PrimitiveSpec.arithmetic call (fun _ => .remainder writes) rep
+    · exact fun _ _ _ _ h => h
+    · exact fun _ _ _ _ _ h => h
   case Round =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    exact stepped_spec .Num d .Nearest ha hb hd hbd (by simp)
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers,primitives.try_stepped_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    exact PrimitiveSpec.stepped .Num d .Nearest ha hb hd hbd (by simp) (Nat.le_add_right _ _)
   case Floor =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    exact stepped_spec .Num d .Down ha hb hd hbd (by simp)
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers,primitives.try_stepped_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    exact PrimitiveSpec.stepped .Num d .Down ha hb hd hbd (by simp) (Nat.le_add_right _ _)
   case Ceil =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    exact stepped_spec .Num d .Up ha hb hd hbd (by simp)
-  case Lt =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    obtain ⟨o, ho, hO⟩ := rationals_compare_ok ha hb
-    rw [ho]
-    simp only [bind_ok]
-    exact hcmp o hO .Lt
-  case Le =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    obtain ⟨o, ho, hO⟩ := rationals_compare_ok ha hb
-    rw [ho]
-    simp only [bind_ok]
-    exact hcmp o hO .Le
-  case Gt =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    obtain ⟨o, ho, hO⟩ := rationals_compare_ok ha hb
-    rw [ho]
-    simp only [bind_ok]
-    exact hcmp o hO .Gt
-  case Ge =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    obtain ⟨o, ho, hO⟩ := rationals_compare_ok ha hb
-    rw [ho]
-    simp only [bind_ok]
-    exact hcmp o hO .Ge
-  case Is =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num]
-    refine dim_branch hd he fun _ => ?_
-    obtain ⟨o, ho, hO⟩ := rationals_compare_ok ha hb
-    rw [ho]
-    simp only [bind_ok]
-    exact hcmp o hO .Is
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers,primitives.try_stepped_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    exact PrimitiveSpec.stepped .Num d .Up ha hb hd hbd (by simp) (Nat.le_add_right _ _)
+  case Lt | Le | Gt | Ge | Is =>
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    refine PrimitiveSpec.sameDimension hd he fun _ => ?_
+    apply PrimitiveSpec.arithmetic call.call (fun _ => .compare call.writes) rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Pow =>
-    simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num] at hv ⊢
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers] at hv ⊢
     by_cases h : e.val = []
     · simp only [h, ite_true, dimOf] at hv ⊢
-      exact powered_spec ha hb d hd (fun v h' => hv v trivial h')
+      obtain ⟨out,finish,rep⟩ := spec_imp_exists (powered_spec ha hb d hd (fun v h' => hv v trivial h'))
+      exact PrimitiveSpec.power rep (by simp [directPrimitive,finish])
     · have h0 : dimOf e.val ≠ 0 := fun h0 => h ((dimOf_eq_zero_iff he).mp h0)
-      simp [h, h0, primitives.Applied.Rep]
-  all_goals simp [ir.syntax.Op.toIr, Ir.Op.apply, Lemma.Ir.view_make_num, primitives.Applied.Rep]
+      simp [h, h0]
+      exact PrimitiveSpec.undefined
+  all_goals
+    simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers]
+    exact PrimitiveSpec.undefined
 
 end Lemma.Proofs

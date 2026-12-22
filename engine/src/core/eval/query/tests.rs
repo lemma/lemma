@@ -2004,6 +2004,189 @@ fn junction_keys(
     }
 }
 
+#[test]
+fn inspection_of_a_mixed_failure_needs_the_missing_operand_and_preserves_its_sources() {
+    use crate::eval::outcomes::is_bool;
+    use crate::eval::storage::Reservations;
+    use crate::eval::{explain, try_eval_with_roots};
+
+    let mut e = Exprs::new();
+    let quantity = e.intern(Node::Given(0, None));
+    let input = e.intern(Node::Name(0));
+    let price = e.intern(Node::Violate(1, vec![], num_ty()));
+    let total = e.intern(Node::Prim(Op::Mul, vec![input, price]));
+    let unavailable = e.intern(Node::IsVeto(total));
+    let available = e.intern(Node::Prim(Op::Not, vec![unavailable]));
+    let root = def(vec![
+        member(0, num_ty(), quantity),
+        member(1, bool_ty(), unavailable),
+        member(2, bool_ty(), available),
+    ]);
+    let prepared = planned(program(e, vec![root], vec![]), &[]);
+    for supplied in [false, true] {
+        let mut heap = Heap::new();
+        let data = if supplied {
+            request(&mut heap, &[(vec![l(0)], V::Num(2))])
+        } else {
+            Request::new()
+        };
+        let ctx = Ctx::new(&prepared, &data);
+        assert!(intake(ctx, &heap));
+        let host = Reservations {
+            sizes: vec![],
+            grants: usize::MAX,
+        };
+        let (memo, roots) = try_eval_with_roots(ctx, &mut heap, host).unwrap();
+        let trace = explain(ctx, &mut heap, &memo, roots[1]).unwrap();
+        let observed = trace.last().unwrap();
+        assert_eq!(observed.reads.len(), 1);
+        assert_eq!(observed.reads[0].expr, total);
+        assert_eq!(observed.reads[0].frame, roots[1].frame);
+        let Outcome::Violation(id) = *outcome_at(&memo, observed.reads[0]) else {
+            panic!("a discontinued product has no price");
+        };
+        assert_eq!(heap.sources_of(id).len(), if supplied { 1 } else { 2 });
+        if supplied {
+            assert!(is_bool(&heap, true, observed.outcome));
+            assert!(is_bool(&heap, false, *outcome_at(&memo, roots[2])));
+            junction_keys(&prepared, &mut heap, &data, 1, 1, &[], &[0]);
+        } else {
+            assert!(matches!(observed.outcome, Outcome::Violation(v) if v == id));
+            let other = Place {
+                frame: roots[2].frame,
+                expr: total,
+            };
+            let Outcome::Violation(other_id) = *outcome_at(&memo, other) else {
+                panic!("both members read a mixed failure");
+            };
+            assert_ne!(id, other_id);
+            assert_eq!(heap.sources_of(id)[0], heap.sources_of(other_id)[0]);
+            assert_ne!(heap.sources_of(id)[1], heap.sources_of(other_id)[1]);
+            assert!(same_outcome(
+                outcome_at(&memo, roots[2]),
+                outcome_at(&memo, other)
+            ));
+            junction_keys(&prepared, &mut heap, &data, 1, 1, &[0], &[]);
+        }
+    }
+}
+
+#[test]
+fn inspection_selects_only_the_decided_provider_and_keeps_the_primary_in_the_explanation() {
+    use crate::eval::outcomes::is_bool;
+    use crate::eval::storage::Reservations;
+    use crate::eval::{explain, try_eval_with_roots};
+
+    let mut e = Exprs::new();
+    let units = e.intern(Node::Given(0, None));
+    let count = e.intern(Node::Name(0));
+    let fee = num(&mut e, 40);
+    let primary = e.intern(Node::Prim(Op::Div, vec![fee, count]));
+    let guard = e.intern(Node::IsVeto(primary));
+    let backup = num(&mut e, 18);
+    let declined = e.intern(Node::Violate(1, vec![], num_ty()));
+    let mut members = vec![member(0, num_ty(), units)];
+    for (label, alternative) in [(1, backup), (2, declined)] {
+        let price = e.intern(Node::Choose(
+            primary,
+            vec![Branch {
+                condition: guard,
+                value: alternative,
+            }],
+            num_ty(),
+        ));
+        members.push(member(label, num_ty(), price));
+    }
+    let prepared = planned(program(e, vec![def(members)], vec![]), &[]);
+    for supplied in [None, Some(0), Some(2)] {
+        let mut heap = Heap::new();
+        let data = match supplied {
+            None => Request::new(),
+            Some(n) => request(&mut heap, &[(vec![l(0)], V::Num(n))]),
+        };
+        let ctx = Ctx::new(&prepared, &data);
+        assert!(intake(ctx, &heap));
+        let host = Reservations {
+            sizes: vec![],
+            grants: usize::MAX,
+        };
+        let (memo, roots) = try_eval_with_roots(ctx, &mut heap, host).unwrap();
+        for (root, alternative) in [(roots[1], backup), (roots[2], declined)] {
+            let at = |expr| Place {
+                frame: root.frame,
+                expr,
+            };
+            let first = outcome_at(&memo, at(primary));
+            let decision = outcome_at(&memo, at(guard));
+            let result = outcome_at(&memo, root);
+            let trace = explain(ctx, &mut heap, &memo, root).unwrap();
+            let guard_entry = trace.iter().find(|row| row.place.expr == guard).unwrap();
+            assert_eq!(guard_entry.reads.len(), 1);
+            assert_eq!(guard_entry.reads[0].expr, primary);
+            let cause = trace.iter().find(|row| row.place.expr == primary).unwrap();
+            assert!(same_outcome(first, &cause.outcome));
+            let last = trace.last().unwrap();
+            assert_eq!(last.reads[0].expr, guard);
+            assert!(same_outcome(&last.outcome, result));
+            match supplied {
+                None => {
+                    assert!(matches!(first, Outcome::Violation(_)));
+                    assert!(same_outcome(first, decision));
+                    assert!(same_outcome(first, result));
+                    assert_eq!(last.reads.len(), 1);
+                    assert!(memo.index_of(at(alternative)).is_none());
+                }
+                Some(0) => {
+                    assert!(matches!(first, Outcome::Violation(_)));
+                    assert!(is_bool(&heap, true, *decision));
+                    assert_eq!(last.reads.len(), 2);
+                    assert_eq!(last.reads[1].expr, alternative);
+                    assert!(same_outcome(result, outcome_at(&memo, at(alternative))));
+                    if alternative == declined {
+                        assert!(matches!(result, Outcome::Violation(_)));
+                        assert!(!same_outcome(result, first));
+                    } else {
+                        assert!(matches!(result, Outcome::Val(_)));
+                    }
+                }
+                Some(_) => {
+                    assert!(matches!(first, Outcome::Val(_)));
+                    assert!(is_bool(&heap, false, *decision));
+                    assert!(same_outcome(first, result));
+                    assert_eq!(last.reads.len(), 2);
+                    assert_eq!(last.reads[1].expr, primary);
+                    assert!(memo.index_of(at(alternative)).is_none());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn inspecting_a_list_reads_the_list_without_forcing_its_elements() {
+    let mut e = Exprs::new();
+    let item = e.intern(Node::Violate(0, vec![], num_ty()));
+    let items = e.intern(Node::List(vec![item], Elem::Number));
+    let inspected = e.intern(Node::IsVeto(items));
+    let root = def(vec![member(0, bool_ty(), inspected)]);
+    let prepared = planned(program(e, vec![root], vec![]), &[]);
+    let data = Request::new();
+    let ctx = Ctx::new(&prepared, &data);
+    let mut heap = Heap::new();
+    let (memo, roots) = crate::eval::eval_with_roots(ctx, &mut heap).unwrap();
+    let trace = crate::eval::explain(ctx, &mut heap, &memo, roots[0]).unwrap();
+    assert_eq!(trace.len(), 2);
+    assert_eq!(trace[0].place.expr, items);
+    assert!(trace[0].reads.is_empty());
+    assert_eq!(trace[1].place.expr, inspected);
+    assert!(crate::eval::outcomes::is_bool(
+        &heap,
+        false,
+        trace[1].outcome
+    ));
+    assert_eq!(memo.entries.len(), 2);
+}
+
 /// The first operand is read even though the second decides the outcome. Its key enters
 /// `known` under a genuine extension, from outside both graphs of the empty query.
 #[test]

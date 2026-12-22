@@ -13,7 +13,7 @@ fn nested_boolean_item_violates_list_shape() {
         InputValue::Boolean(true),
     ]);
     let a = engine
-        .evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        .evaluate("fares", "2026", "2026", lemma_engine::data! {"fares":fares})
         .unwrap();
     let v = a["total"].violations();
     assert_eq!(v.len(), 1);
@@ -30,7 +30,7 @@ fn nested_list_item_is_request_error() {
         "eur".into(),
     )])]);
     let Err(lemma_engine::Error::InvalidValue { path, message }) =
-        engine.evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        engine.evaluate("fares", "2026", "2026", lemma_engine::data! {"fares":fares})
     else {
         panic!("expected invalid value")
     };
@@ -45,7 +45,7 @@ fn nested_multi_unit_map_item_is_request_error() {
         lemma_engine::data! {"eur":1,"usd":2},
     ])]);
     let Err(lemma_engine::Error::InvalidValue { path, message }) =
-        engine.evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        engine.evaluate("fares", "2026", "2026", lemma_engine::data! {"fares":fares})
     else {
         panic!("expected invalid value")
     };
@@ -58,7 +58,7 @@ fn nested_item_in_instance_list_row_violates_shape() {
     let engine = document::load_ok(ORDER_SPEC);
     let prices = InputValue::List(vec![InputValue::Boolean(true)]);
     let data = lemma_engine::data! {"lines":[{"qty":1,"prices":prices}]};
-    let a = engine.evaluate("order", "2026", data).unwrap();
+    let a = engine.evaluate("order", "2026", "2026", data).unwrap();
     let outcome = a.get("lines.1.prices").unwrap();
     let v = outcome.violations();
     assert_eq!(v.len(), 1);
@@ -75,7 +75,7 @@ fn valid_nested_items_still_evaluate() {
         InputValue::Amount(2.into(), "eur".into()),
     ]);
     let a = engine
-        .evaluate("fares", "2026", lemma_engine::data! {"fares":fares})
+        .evaluate("fares", "2026", "2026", lemma_engine::data! {"fares":fares})
         .unwrap();
     document::assert_amount(&a["total"], "eur", 3, 1);
 }

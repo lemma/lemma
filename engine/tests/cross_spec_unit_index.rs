@@ -110,8 +110,10 @@ fn warehousing_default_inputs(prefix: &str) -> Data {
 }
 #[test]
 fn warehousing_plans_alone() {
-    let plan = load_specs().plan("warehousing", "2026").unwrap();
-    let a = plan.evaluate(warehousing_default_inputs("")).unwrap();
+    let plan = load_specs().plan("warehousing").unwrap();
+    let a = plan
+        .evaluate("2026", "2026", warehousing_default_inputs(""))
+        .unwrap();
     assert_eq!(a["storage_cost_per_pallet"].format(), Some("20 eur"));
 }
 
@@ -120,7 +122,12 @@ fn quotation_evaluates_cross_spec_duration_conversion() {
     let mut engine = load_specs();
     engine.load(QUOTATION_SPEC).unwrap();
     let a = engine
-        .evaluate("quotation", "2026", warehousing_default_inputs("wh"))
+        .evaluate(
+            "quotation",
+            "2026",
+            "2026",
+            warehousing_default_inputs("wh"),
+        )
         .unwrap();
     assert_eq!(a["total"].format(), Some("20 eur"));
 }
@@ -130,7 +137,7 @@ fn quotation_local_rule_can_use_minutes_via_import_scope() {
     let mut engine = load_specs();
     engine.load(QUOTATION_MINUTE_SPEC).unwrap();
     let a = engine
-        .evaluate("quotation_minute", "2026", Data::new())
+        .evaluate("quotation_minute", "2026", "2026", Data::new())
         .unwrap();
     assert_eq!(a["via_alias"].format(), Some("5 minute"));
     assert_eq!(a["bare"].format(), Some("5 minute"));

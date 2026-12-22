@@ -13,7 +13,8 @@ use serde_json::{json, Value as Json};
 
 fn suggestion<'a>(plan: &'a Plan, name: &str) -> &'a ParsedValue {
     let field = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -37,17 +38,15 @@ fn suggestion<'a>(plan: &'a Plan, name: &str) -> &'a ParsedValue {
 }
 
 fn policy() -> Answer {
-    let plan = document::load_ok(POLICY_RATIO_SPEC)
-        .plan("policy", "2026")
-        .unwrap();
-    plan.evaluate(data!{"margin":suggestion(&plan,"margin").to_string(),"bps":suggestion(&plan,"bps").to_string(),"permille_rate":suggestion(&plan,"permille_rate").to_string()}).unwrap()
+    let plan = document::load_ok(POLICY_RATIO_SPEC).plan("policy").unwrap();
+    plan.evaluate("2026", "2026", data!{"margin":suggestion(&plan,"margin").to_string(),"bps":suggestion(&plan,"bps").to_string(),"permille_rate":suggestion(&plan,"permille_rate").to_string()}).unwrap()
 }
 
 fn cost() -> Answer {
     let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
+        .plan("cost_price")
         .unwrap();
-    plan.evaluate(data!{"labor_cost":suggestion(&plan,"labor_cost").to_string(),"throughput":suggestion(&plan,"throughput").to_string(),"product_cost":suggestion(&plan,"product_cost").to_string()}).unwrap()
+    plan.evaluate("2026", "2026", data!{"labor_cost":suggestion(&plan,"labor_cost").to_string(),"throughput":suggestion(&plan,"throughput").to_string(),"product_cost":suggestion(&plan,"product_cost").to_string()}).unwrap()
 }
 
 fn ratio(n: &str, d: &str) -> Json {
@@ -68,10 +67,12 @@ fn half() -> Answer {
 
 fn band() -> Answer {
     let plan = document::load_ok(RATIO_RANGE_PERCENT_SPEC)
-        .plan("policy", "2026")
+        .plan("policy")
         .unwrap();
     assert_eq!(suggestion(&plan, "allowed_band").to_string(), "10%...50%");
     plan.evaluate(
+        "2026",
+        "2026",
         data! {"allowed_band":InputValue::Percent(10.into())..InputValue::Percent(50.into())},
     )
     .unwrap()
@@ -82,10 +83,8 @@ fn cost_in(field: &str, unit: &str) -> String {
     let q = quote[field]
         .amount_in(unit)
         .expect("unit in selected table");
-    let ([n], [d]) = (
-        q.numerator().limbs.as_slice(),
-        q.denominator().limbs.as_slice(),
-    ) else {
+    let (numerator, denominator) = (q.numerator(), q.denominator());
+    let ([n], [d]) = (numerator.limbs.as_slice(), denominator.limbs.as_slice()) else {
         panic!("expected small positive price")
     };
     assert!(!q.is_negative());
@@ -176,9 +175,7 @@ fn in_memory_ratio_percent_default_is_canonical() {
     document::assert_percent(&a["m"], "15");
     assert_eq!(a["m"].format(), Some("15%"));
     assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
-    let plan = document::load_ok(POLICY_RATIO_SPEC)
-        .plan("policy", "2026")
-        .unwrap();
+    let plan = document::load_ok(POLICY_RATIO_SPEC).plan("policy").unwrap();
     assert_eq!(
         suggestion(&plan, "margin"),
         &ParsedValue::NumberWithUnit(15.into(), "percent".into())
@@ -191,9 +188,7 @@ fn in_memory_ratio_basis_points_default_is_canonical() {
     document::assert_percent(&a["bps_val"], "5");
     assert_eq!(a["bps_val"].format(), Some("500 basis_points"));
     assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
-    let plan = document::load_ok(POLICY_RATIO_SPEC)
-        .plan("policy", "2026")
-        .unwrap();
+    let plan = document::load_ok(POLICY_RATIO_SPEC).plan("policy").unwrap();
     assert_eq!(
         suggestion(&plan, "bps"),
         &ParsedValue::NumberWithUnit(500.into(), "basis_points".into())
@@ -239,7 +234,7 @@ fn ratio_api_bare_0_5() {
 fn ratio_api_bare_0_15() {
     let a =
         document::load_ok("spec rates\nrule pct: 0.15 as percent\nrule thousand: pct as permille")
-            .evaluate("rates", "2026", lemma_engine::data! {})
+            .evaluate("rates", "2026", "2026", lemma_engine::data! {})
             .unwrap();
     assert_eq!(wire(&a["pct"])["value"], ratio("3", "20"));
     assert_eq!(a["pct"].format(), Some("15%"));
@@ -281,6 +276,7 @@ fn ratio_api_bare_0_5_accepted() {
         .evaluate(
             "policy",
             "2026",
+            "2026",
             data! {"margin":a["half"].format().unwrap()},
         )
         .unwrap();
@@ -298,12 +294,13 @@ fn ratio_api_bare_0_5_roundtrip() {
         .evaluate(
             "policy",
             "2026",
+            "2026",
             data! {"margin":a["half"].format().unwrap()},
         )
         .unwrap();
     assert_eq!(wire(&a["m"])["value"], ratio("1", "2"));
     let replay = document::load_ok(POLICY_RATIO_SPEC)
-        .evaluate("policy", "2026", data! {"margin":"500%%"})
+        .evaluate("policy", "2026", "2026", data! {"margin":"500%%"})
         .unwrap();
     assert_eq!(wire(&replay["m"]), wire(&a["m"]));
 }
@@ -315,7 +312,12 @@ fn ratio_api_percent_roundtrip() {
     assert_eq!(a["m"].format(), Some("15%"));
     assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
     let replay = document::load_ok(POLICY_RATIO_SPEC)
-        .evaluate("policy", "2026", data! {"margin":a["m"].format().unwrap()})
+        .evaluate(
+            "policy",
+            "2026",
+            "2026",
+            data! {"margin":a["m"].format().unwrap()},
+        )
         .unwrap();
     assert_eq!(wire(&replay["m"]), wire(&a["m"]));
 }
@@ -329,6 +331,7 @@ fn ratio_api_basis_points_roundtrip() {
     let replay = document::load_ok(POLICY_RATIO_SPEC)
         .evaluate(
             "policy",
+            "2026",
             "2026",
             data! {"bps":a["bps_val"].format().unwrap()},
         )
@@ -344,10 +347,14 @@ fn ratio_prompt_bare_0_5() {
     document::assert_percent(&a["half"], "50");
     assert_eq!(wire(&a["half"])["value"], ratio("1", "2"));
     let plan = document::load_ok("spec rates\ndata rate: ratio -> suggest 50%\nrule out: rate")
-        .plan("rates", "2026")
+        .plan("rates")
         .unwrap();
     let replay = plan
-        .evaluate(data! {"rate":suggestion(&plan,"rate").to_string()})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"rate":suggestion(&plan,"rate").to_string()},
+        )
         .unwrap();
     assert_eq!(wire(&replay["out"]), wire(&a["half"]));
 }
@@ -357,7 +364,7 @@ fn measure_prompt_eur_per_hour_25() {
     let a = cost();
     document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
     let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
+        .plan("cost_price")
         .unwrap();
     assert_eq!(
         suggestion(&plan, "labor_cost"),
@@ -394,7 +401,7 @@ fn ratio_show_default_includes_all_declared_units() {
     assert_eq!(wire(&a["bps_val"])["value"], ratio("1", "20"));
     for input in ["5%", "50%%", "500 basis_points"] {
         let a = document::load_ok(POLICY_RATIO_SPEC)
-            .evaluate("policy", "2026", data! {"bps":input})
+            .evaluate("policy", "2026", "2026", data! {"bps":input})
             .unwrap();
         document::assert_percent(&a["bps_val"], "5");
     }
@@ -414,6 +421,7 @@ fn measure_api_roundtrip_canonical() {
         .evaluate(
             "cost_price",
             "2026",
+            "2026",
             data! {"labor_cost":a["labor_cost"].format().unwrap()},
         )
         .unwrap();
@@ -425,7 +433,7 @@ fn measure_prompt_matches_api() {
     let a = cost();
     document::assert_amount(&a["labor_cost"], "eur_per_hour", 25, 1);
     let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
+        .plan("cost_price")
         .unwrap();
     for (k, v) in [
         ("labor_cost", "25 eur_per_hour"),
@@ -453,7 +461,7 @@ fn measure_eval_per_unit_inputs_ok() {
 #[test]
 fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
     let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
+        .plan("cost_price")
         .unwrap();
     for (field, unit) in [("labor_cost", "inr_per_hour")] {
         let mut inputs = lemma_engine::Data::new();
@@ -467,7 +475,7 @@ fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
                 },
             );
         }
-        let a = plan.evaluate(inputs).unwrap();
+        let a = plan.evaluate("2026", "2026", inputs).unwrap();
         assert!(matches!(a["cost_price"].value(), Some(Value::Amount(..))));
         assert_eq!(a[field].amount().unwrap().0, unit);
     }
@@ -476,7 +484,7 @@ fn measure_show_default_inr_per_hour_convenience_input_evaluates() {
 #[test]
 fn measure_show_default_each_declared_unit_convenience_input_evaluates() {
     let plan = document::load_ok(COST_PRICE_SPEC)
-        .plan("cost_price", "2026")
+        .plan("cost_price")
         .unwrap();
     for (field, unit) in [
         ("labor_cost", "eur_per_hour"),
@@ -496,7 +504,7 @@ fn measure_show_default_each_declared_unit_convenience_input_evaluates() {
                 },
             );
         }
-        let a = plan.evaluate(inputs).unwrap();
+        let a = plan.evaluate("2026", "2026", inputs).unwrap();
         assert!(matches!(a["cost_price"].value(), Some(Value::Amount(..))));
         assert_eq!(a[field].amount().unwrap().0, unit);
     }
@@ -533,6 +541,7 @@ fn ratio_eval_15_percent_ok() {
         .evaluate(
             "policy",
             "2026",
+            "2026",
             data! {"margin":InputValue::Percent(15.into())},
         )
         .unwrap();
@@ -553,9 +562,7 @@ fn ratio_show_suggestion_api_percent() {
     document::assert_percent(&a["m"], "15");
     assert_eq!(a["m"].format(), Some("15%"));
     assert_eq!(wire(&a["m"])["value"], ratio("3", "20"));
-    let plan = document::load_ok(POLICY_RATIO_SPEC)
-        .plan("policy", "2026")
-        .unwrap();
+    let plan = document::load_ok(POLICY_RATIO_SPEC).plan("policy").unwrap();
     assert_eq!(
         suggestion(&plan, "margin").to_string(),
         a["m"].format().unwrap()
@@ -572,6 +579,7 @@ fn ratio_rule_result_bare_0_5_api() {
     let a = document::load_ok(POLICY_RATIO_SPEC)
         .evaluate(
             "policy",
+            "2026",
             "2026",
             data! {"margin":a["half"].format().unwrap()},
         )
@@ -595,7 +603,7 @@ fn ratio_range_api_percent_endpoints() {
 #[test]
 fn ratio_range_api_basis_points_endpoints() {
     let plan = document::load_ok(RATIO_RANGE_BPS_SPEC)
-        .plan("policy", "2026")
+        .plan("policy")
         .unwrap();
     assert_eq!(
         suggestion(&plan, "allowed_band").to_string(),
@@ -603,6 +611,8 @@ fn ratio_range_api_basis_points_endpoints() {
     );
     let a = plan
         .evaluate(
+            "2026",
+            "2026",
             data! {"allowed_band":InputValue::Percent(2.into())..InputValue::Percent(35.into())},
         )
         .unwrap();
@@ -619,18 +629,22 @@ fn ratio_range_api_roundtrip_canonical() {
         wire(&a["band"])["value"],
         json!({"type":"range","value":[ratio("1","10"),ratio("1","2")]})
     );
-    let replay=document::load_ok(RATIO_RANGE_PERCENT_SPEC).evaluate("policy","2026",data!{"allowed_band":InputValue::Permille(100.into())..InputValue::Permille(500.into())}).unwrap();
+    let replay=document::load_ok(RATIO_RANGE_PERCENT_SPEC).evaluate("policy","2026","2026", data!{"allowed_band":InputValue::Permille(100.into())..InputValue::Permille(500.into())}).unwrap();
     assert_eq!(wire(&replay["band"]), wire(&a["band"]));
 }
 
 #[test]
 fn show_suggestion_carries_per_unit_magnitude() {
     let plan = document::load_ok(NON_BASE_MEASURE_SPEC)
-        .plan("pricing", "2026")
+        .plan("pricing")
         .unwrap();
     assert_eq!(suggestion(&plan, "money").to_string(), "100 inr");
     let a = plan
-        .evaluate(data! {"money":suggestion(&plan,"money").to_string()})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"money":suggestion(&plan,"money").to_string()},
+        )
         .unwrap();
     document::assert_amount(&a["out"], "inr", 100, 1);
 }
@@ -638,14 +652,15 @@ fn show_suggestion_carries_per_unit_magnitude() {
 #[test]
 fn show_omits_slot_sealed_by_uses() {
     let plan = document::load_ok(PREFILLED_INR_SPEC)
-        .plan("priced", "2026")
+        .plan("priced")
         .unwrap();
-    let DataValue::Import { bindings, .. } = &plan.show().declaration.data[0].value else {
+    let DataValue::Import { bindings, .. } = &plan.show("2026").unwrap().declaration.data[0].value
+    else {
         panic!("expected import")
     };
     assert_eq!(bindings.len(), 1);
     assert_eq!(bindings[0].path.name, "money");
-    let a = plan.evaluate(data! {}).unwrap();
+    let a = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert!(a["out"].needed().is_empty());
 }
 
@@ -654,7 +669,7 @@ fn execution_plan_constant_keeps_canonical_magnitude() {
     use lemma_engine::{data, Engine, Value};
     let mut engine = Engine::new();
     engine.load(("priced.lemma", PREFILLED_INR_SPEC)).unwrap();
-    let answer = engine.evaluate("priced", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("priced", "2026", "2026", data! {}).unwrap();
     let root = answer["out"].explain().root().unwrap();
     let Some(Value::Amount(magnitude, _)) = root.value() else {
         panic!("expected a measure")
@@ -682,7 +697,7 @@ fn range_endpoints_carry_own_value_maps() {
 #[test]
 fn unit_scoped_measure_range_endpoint_keeps_unit() {
     let plan = document::load_ok(UNIT_SCOPED_RANGE_SPEC)
-        .plan("band", "2026")
+        .plan("band")
         .unwrap();
     let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
         panic!("expected measure range")
@@ -704,7 +719,7 @@ data window: money range -> suggest 10 eur...20 usd
 rule band: window
 "#,
     )
-    .plan("band", "2026")
+    .plan("band")
     .unwrap();
     let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
         panic!("expected measure range")
@@ -726,7 +741,7 @@ data window: money range -> suggest 10 money.eur...20 money.usd
 rule band: window
 "#,
     )
-    .plan("band", "2026")
+    .plan("band")
     .unwrap();
     let ParsedValue::Range(lo, hi) = suggestion(&plan, "window") else {
         panic!("expected measure range")
@@ -782,9 +797,9 @@ data money: measure
 rule r: money
 "#,
     )
-    .plan("t", "2026")
+    .plan("t")
     .unwrap();
-    let bounds = plan.bounds("money").unwrap();
+    let bounds = plan.bounds("2026", "money").unwrap();
     assert_eq!(bounds.len(), 2);
     for (bound, command, n) in [
         (&bounds[0], TypeConstraintCommand::Minimum, 10),
@@ -808,10 +823,14 @@ data x: number -> suggest {many}
 rule out: x
 "#
     ))
-    .plan("exact", "2026")
+    .plan("exact")
     .unwrap();
     let a = plan
-        .evaluate(data! {"x":Decimal::from_str_exact(many).unwrap()})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"x":Decimal::from_str_exact(many).unwrap()},
+        )
         .unwrap();
     assert_eq!(suggestion(&plan, "x").to_string(), many);
     assert_eq!(

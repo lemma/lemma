@@ -40,6 +40,7 @@ theorem stepSound (I : Infra) (F : Families) {c : Ctx} {A : Annotations} {Mi : M
   case prim => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
   case range => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
   case lower => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
+  case isVeto => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
   case upper => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
   case member => exact F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
   case and => exact F.logic c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep
@@ -85,6 +86,7 @@ theorem stepFramed (F : FramedFamilies) {c : Ctx} {A : Annotations} {Mi : Memo}
   case prim => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case range => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case lower => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
+  case isVeto => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case upper => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case member => exact fun r hr => FramedG.of_typed (F.prim c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)
   case and => exact fun r hr => FramedG.of_typed (F.logic c A Mi Φ Γ d _ a T' rs o (by trivial) hl hocc hP hstep r hr)

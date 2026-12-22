@@ -258,7 +258,7 @@ data f: 1 local_kilonewton
 rule converted: f as gram_kmh2
 "#,
     )
-    .evaluate("force_conv", "2026", lemma_engine::data! {})
+    .evaluate("force_conv", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["converted"].format(), Some("12960000000 gram_kmh2"));
 }
@@ -311,6 +311,7 @@ rule shift_pay:
     .evaluate(
         "remuneration",
         "2026",
+        "2026",
         lemma_engine::data! {"rate":"14.80 eur_per_hour"},
     )
     .unwrap();
@@ -346,6 +347,7 @@ rule converted: 2 kilogram_per_kilogram as gram_per_kilogram
         .evaluate(
             "consumer",
             "2026",
+            "2026",
             lemma_engine::data! {"mass_fraction":"0.5 kilogram_per_kilogram"},
         )
         .unwrap();
@@ -380,6 +382,7 @@ rule shift_pay:
     )
     .evaluate(
         "remuneration",
+        "2026",
         "2026",
         lemma_engine::data! {"rate":"0.25 eur_per_minute"},
     )
@@ -419,7 +422,7 @@ rule distance:
   speed * hours_worked
 "#,
     )
-    .evaluate("travel", "2026", lemma_engine::data! {})
+    .evaluate("travel", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["distance"], "km", 200, 1);
 }
@@ -443,7 +446,7 @@ rule shift_pay:
   rate * hours_worked
 "#,
     )
-    .evaluate("remuneration", "2026", lemma_engine::data! {})
+    .evaluate("remuneration", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["shift_pay"], "eur", 592, 5);
 }
@@ -561,7 +564,7 @@ rule as_hour:
   one as hour
 "#,
     )
-    .evaluate("deel_spec", "2026", lemma_engine::data! {})
+    .evaluate("deel_spec", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["as_hour"], "hour", 1, 100);
 }
@@ -588,7 +591,7 @@ rule shift_pay:
   rate * days
 "#,
     )
-    .evaluate("pay", "2026", lemma_engine::data! {})
+    .evaluate("pay", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["shift_pay"], "eur", 400, 1);
 }
@@ -629,10 +632,12 @@ rule days: eight_hours as workday
 rule bare_hour: 5 hour
 "#,
     )
-    .plan("shift_conv", "2026")
+    .plan("shift_conv")
     .unwrap();
-    assert_eq!(plan.measure_name("bare_hour"), Some("duration"));
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.measure_name("2026", "bare_hour"), Some("duration"));
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     document::assert_amount(&a["hours"], "hour", 8, 1);
     document::assert_amount(&a["days"], "workday", 1, 1);
     document::assert_amount(&a["bare_hour"], "hour", 5, 1);
@@ -687,7 +692,7 @@ rule distance:
   speed * elapsed
 "#,
     )
-    .evaluate("mixed", "2026", lemma_engine::data! {})
+    .evaluate("mixed", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["hours_from_day"], "hour", 8, 1);
     document::assert_amount(&a["distance"], "km", 200, 1);

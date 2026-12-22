@@ -572,6 +572,14 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
   have hcovΦ : ∀ x o', (⟨Φ, x⟩ : Place) ∈ rs → M ⟨Φ, x⟩ = some o' → Covered w₂ ⟨Ψ, x⟩ o' :=
     fun x o' hm hM => (ih _ hm o' hM).2 _ ⟨rfl, hΦ⟩
   cases h with
+  | @isVeto _ x operand read =>
+    obtain ⟨z, target, rel⟩ := (hcovΦ x operand (by simp) read).inspectVeto
+    have observed : AStep w₂ (memo1 ⟨Ψ, x⟩ z) ⟨Ψ, .isVeto x⟩ [⟨Ψ, x⟩] z.inspectVeto :=
+      .step (.isVeto (memo1_self _ _)) (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
+    refine ⟨.inl ⟨_, .step observed (memo1_hr target _), rel⟩, ?_⟩
+    intro r hr
+    obtain rfl := List.mem_singleton.mp hr
+    exact ⟨⟨Ψ, x⟩, ⟨rfl, hΦ⟩, .step observed (memo1_hr target _) List.mem_cons_self⟩
   | boolean =>
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
       (AStep.step Step.boolean (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩

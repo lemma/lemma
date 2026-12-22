@@ -1002,10 +1002,13 @@ fn push_show(
     let Ok(show) = engine.selected_plan(repo.as_deref(), name, effective.as_ref()) else {
         return;
     };
-    for data in &show.show().declaration.data {
+    for data in &show.spec().declaration.data {
         let key = &data.reference.name;
-        let detail = show.primitive(key).map(|p| p.to_string());
-        let docs = show.help(key).map(str::to_owned);
+        let detail = show
+            .plan
+            .primitive(show.effective_at, key)
+            .map(|p| p.to_string());
+        let docs = show.plan.help(show.effective_at, key).map(str::to_owned);
         push_item(
             items,
             key.clone(),
@@ -1015,7 +1018,7 @@ fn push_show(
             docs,
         );
     }
-    for key in show.show().declaration.rules.iter().map(|r| &r.name) {
+    for key in show.spec().declaration.rules.iter().map(|r| &r.name) {
         push_item(
             items,
             key.clone(),
@@ -1236,7 +1239,7 @@ fn push_units(
         (engine, classified.spec.as_ref(), data_name)
     {
         if let Ok(show) = engine.selected_plan(repo.as_deref(), spec, effective.as_ref()) {
-            if let Some(units) = show.units(data_name) {
+            if let Some(units) = show.plan.units(show.effective_at, data_name) {
                 for name in units.into_iter().map(str::to_owned) {
                     push_item(
                         items,
@@ -1417,6 +1420,8 @@ mod tests {
         ));
         let labels = labels_at("spec pricing\ndata qty: number\n  -> |", "|");
         assert!(labels.contains(&"minimum".to_string()));
+        assert!(labels.contains(&"above".to_string()));
+        assert!(labels.contains(&"below".to_string()));
         assert!(labels.contains(&"unit".to_string()));
         assert!(!labels.contains(&"where".to_string()));
         assert!(!labels.contains(&"sum".to_string()));
@@ -1516,7 +1521,7 @@ mod tests {
             );
         }
         let listed = TypeConstraintCommand::ALL.len();
-        assert_eq!(listed, 13, "expected every TypeConstraintCommand variant");
+        assert_eq!(listed, 15, "expected every TypeConstraintCommand variant");
     }
 
     #[test]

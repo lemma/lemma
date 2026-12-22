@@ -19,7 +19,7 @@ theorem Checks.rankItem (queue : RankItems) (item : plan.ranking.Item)
     ∃ out, Checks (fun inst state => inst.rank_item state queue item) out ∧
       out.val = queue.val ++ [item] := by
   exact Checks.enqueue queue item room bound _ InferenceLayout.rankingQueue InferenceLayout.rankingItem
-    (fun _ fits => fits.rankingSize) rfl (by intros; rfl) (fun physical h => physical.rankingQueue queue h)
+    (fun _ fits => fits.rankingSize) (by simp) rfl (by intros; rfl) (fun physical h => physical.rankingQueue queue h)
     (fun physical h => physical.rankingQueue queue h)
 
 /-- The child inherits its parent's operand ranks. The body of a list
@@ -31,7 +31,8 @@ theorem Checks.rankOps (source target : RankPairs) (head : Option (Usize × Usiz
     Checks (fun inst state => inst.rank_ops state source.deref head) target := by
   refine Checks.fixed ?_ (fun layout => ⟨layout.rankOperands target.val.length,?_,?_⟩)
   · simp [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.rank_ops,copied]
-  · intro fits
+  · refine ⟨?_,by simp⟩
+    intro fits
     exact BinderLayout.fresh (bound.trans (min_le_left _ _)) (fits.pairSize.trans (by decide))
   · intro M host m live state prior physical here passed
     exact checked_rank_ops (storage := host) (bytes := layout.rankPair.val) source target head

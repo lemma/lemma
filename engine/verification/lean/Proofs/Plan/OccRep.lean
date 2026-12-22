@@ -53,6 +53,7 @@ theorem ExprRep.parts_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   | prim h' he => rw [h'] at hn; cases hn; exact he
   | range h' hx hy => rw [h'] at hn; cases hn; exact .cons hx (.cons hy .nil)
   | lower h' hx => rw [h'] at hn; cases hn; exact .cons hx .nil
+  | isVeto h' hx => rw [h'] at hn; cases hn; exact .cons hx .nil
   | upper h' hx => rw [h'] at hn; cases hn; exact .cons hx .nil
   | member h' hx hy => rw [h'] at hn; cases hn; exact .cons hx (.cons hy .nil)
   | and h' he => rw [h'] at hn; cases hn; exact he
@@ -101,6 +102,7 @@ theorem ExprRep.body_op_rep {nodes : List ir.program.Node} {i : Nat} {e : Expr}
   | prim h' he => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
   | range h' hx hy => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
   | lower h' hx => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
+  | isVeto h' hx => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
   | upper h' hx => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
   | member h' hx hy => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩
   | and h' he => rw [h'] at hn; cases hn; exact ⟨none, by simp [plan.occurrences.body_op], by simp [Expr.bodyOp?]⟩

@@ -42,32 +42,32 @@ data cost_per_unit: measure
 rule out: cost_per_unit
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let bound = &plan.bounds("cost_per_unit").unwrap()[0];
+    let bound = &plan.bounds("2026", "cost_per_unit").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, Some("eur_per_kilo"))
+        plan.constraint_magnitude("2026", "cost_per_unit", value, Some("eur_per_kilo"))
             .as_deref(),
         Some("1.2")
     );
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, None)
+        plan.constraint_magnitude("2026", "cost_per_unit", value, None)
             .as_deref(),
         Some("1.2")
     );
     assert_eq!(value.to_string(), "1.2 eur_per_kilo");
-    let bound = &plan.bounds("cost_per_unit").unwrap()[1];
+    let bound = &plan.bounds("2026", "cost_per_unit").unwrap()[1];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, Some("eur_per_kilo"))
+        plan.constraint_magnitude("2026", "cost_per_unit", value, Some("eur_per_kilo"))
             .as_deref(),
         Some("2")
     );
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, None)
+        plan.constraint_magnitude("2026", "cost_per_unit", value, None)
             .as_deref(),
         Some("2")
     );
@@ -86,18 +86,18 @@ data mass: measure
 rule out: mass
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let bound = &plan.bounds("mass").unwrap()[0];
+    let bound = &plan.bounds("2026", "mass").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("mass", value, Some("gram"))
+        plan.constraint_magnitude("2026", "mass", value, Some("gram"))
             .as_deref(),
         Some("1000")
     );
     assert_eq!(
-        plan.constraint_magnitude("mass", value, Some("kilogram"))
+        plan.constraint_magnitude("2026", "mass", value, Some("kilogram"))
             .as_deref(),
         Some("1")
     );
@@ -114,7 +114,7 @@ data price: 10 eur
 rule out: price
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["out"].format(), Some("10 eur"));
 }
@@ -130,22 +130,24 @@ data r: ratio
 rule out: r
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let bound = &plan.bounds("r").unwrap()[0];
+    let bound = &plan.bounds("2026", "r").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("r", value, Some("basis_points"))
+        plan.constraint_magnitude("2026", "r", value, Some("basis_points"))
             .as_deref(),
         Some("500")
     );
     assert_eq!(
-        plan.constraint_magnitude("r", value, None).as_deref(),
+        plan.constraint_magnitude("2026", "r", value, None)
+            .as_deref(),
         Some("0.05")
     );
     assert_eq!(
-        serde_json::to_value(plan.constraint_magnitude("r", value, Some("basis_points"))).unwrap(),
+        serde_json::to_value(plan.constraint_magnitude("2026", "r", value, Some("basis_points")))
+            .unwrap(),
         "500"
     );
 }
@@ -162,16 +164,16 @@ data money: measure
 rule out: money
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let value = plan.suggestion("money").unwrap();
+    let value = plan.suggestion("2026", "money").unwrap();
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("eur"))
+        plan.constraint_magnitude("2026", "money", value, Some("eur"))
             .as_deref(),
         Some("4")
     );
     assert_eq!(
-        plan.constraint_magnitude("money", value, Some("usd"))
+        plan.constraint_magnitude("2026", "money", value, Some("usd"))
             .as_deref(),
         Some("2")
     );
@@ -192,28 +194,28 @@ data here: i.base -> suggest 10 usd
 rule r: here
 "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    let value = plan.suggestion("here").unwrap();
+    let value = plan.suggestion("2026", "here").unwrap();
     assert_eq!(
-        plan.constraint_magnitude("here", value, Some("eur"))
+        plan.constraint_magnitude("2026", "here", value, Some("eur"))
             .as_deref(),
         Some("20")
     );
     assert_eq!(
-        plan.constraint_magnitude("here", value, Some("usd"))
+        plan.constraint_magnitude("2026", "here", value, Some("usd"))
             .as_deref(),
         Some("10")
     );
 }
 
 #[test]
-fn precision_constraint_rejected_on_measure_and_number() {
+fn decimals_constraint_rejected_on_measure_and_number() {
     for (snippet, label) in [
         (
             r#"
 spec s
-data x: measure -> precision 1
+data x: measure -> decimals 1
 rule r: x
 "#,
             "measure",
@@ -221,7 +223,7 @@ rule r: x
         (
             r#"
 spec s
-data x: number -> precision 1
+data x: number -> decimals 1
 rule r: x
 "#,
             "number",
@@ -229,7 +231,7 @@ rule r: x
     ] {
         let msg = document::load_parse_err(snippet);
         let column = 13 + label.len();
-        assert_eq!(msg,format!("source-1.lemma:3:{column}: Unknown constraint command 'precision'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, lower, upper, decimals, option, options, length"));
+        assert_eq!(msg,format!("source-1.lemma:3:{column}: Unknown constraint command 'decimals'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length"));
     }
 }
 
@@ -245,23 +247,24 @@ data mass: measure
 rule r: mass
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let bound = &plan.bounds("mass").unwrap()[0];
+    let bound = &plan.bounds("2026", "mass").unwrap()[0];
     assert_eq!(bound.command, Command::Minimum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("mass", value, Some("gram"))
+        plan.constraint_magnitude("2026", "mass", value, Some("gram"))
             .as_deref(),
         Some("1000")
     );
     assert_eq!(
-        plan.constraint_magnitude("mass", value, Some("kilogram"))
+        plan.constraint_magnitude("2026", "mass", value, Some("kilogram"))
             .as_deref(),
         Some("1")
     );
     let json =
-        serde_json::to_string(&plan.constraint_magnitude("mass", value, Some("gram"))).unwrap();
+        serde_json::to_string(&plan.constraint_magnitude("2026", "mass", value, Some("gram")))
+            .unwrap();
     assert_eq!(serde_json::from_str::<String>(&json).unwrap(), "1000");
 }
 
@@ -281,23 +284,23 @@ rule r: 1 eur
 #[test]
 fn compound_measure_maximum_converts_per_unit_across_units() {
     let plan = document::load_ok(COMPOUND_COST_PER_UNIT_SPEC)
-        .plan("s", "2026")
+        .plan("s")
         .unwrap();
-    let bound = &plan.bounds("cost_per_unit").unwrap()[0];
+    let bound = &plan.bounds("2026", "cost_per_unit").unwrap()[0];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, Some("eur_per_kilo"))
+        plan.constraint_magnitude("2026", "cost_per_unit", value, Some("eur_per_kilo"))
             .as_deref(),
         Some("2")
     );
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, Some("usd_per_tonne"))
+        plan.constraint_magnitude("2026", "cost_per_unit", value, Some("usd_per_tonne"))
             .as_deref(),
         Some("2197.8021978021978021978021978022")
     );
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, None)
+        plan.constraint_magnitude("2026", "cost_per_unit", value, None)
             .as_deref(),
         Some("2")
     );
@@ -317,18 +320,18 @@ data cost_per_unit: measure
 rule out: cost_per_unit
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
-    let bound = &plan.bounds("cost_per_unit").unwrap()[0];
+    let bound = &plan.bounds("2026", "cost_per_unit").unwrap()[0];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, Some("usd_per_tonne"))
+        plan.constraint_magnitude("2026", "cost_per_unit", value, Some("usd_per_tonne"))
             .as_deref(),
         Some("2")
     );
     assert_eq!(
-        plan.constraint_magnitude("cost_per_unit", value, None)
+        plan.constraint_magnitude("2026", "cost_per_unit", value, None)
             .as_deref(),
         Some("0.00182")
     );
@@ -336,24 +339,22 @@ rule out: cost_per_unit
 
 #[test]
 fn tri_compound_measure_maximum_converts_per_unit_across_units() {
-    let plan = document::load_ok(TRI_COMPOUND_COST_SPEC)
-        .plan("s", "2026")
-        .unwrap();
-    let bound = &plan.bounds("storage_cost").unwrap()[0];
+    let plan = document::load_ok(TRI_COMPOUND_COST_SPEC).plan("s").unwrap();
+    let bound = &plan.bounds("2026", "storage_cost").unwrap()[0];
     assert_eq!(bound.command, Command::Maximum);
     let value = &bound.value;
     assert_eq!(
-        plan.constraint_magnitude("storage_cost", value, Some("eur_per_kilo_hour"))
+        plan.constraint_magnitude("2026", "storage_cost", value, Some("eur_per_kilo_hour"))
             .as_deref(),
         Some("2")
     );
     assert_eq!(
-        plan.constraint_magnitude("storage_cost", value, Some("usd_per_ton_hour"))
+        plan.constraint_magnitude("2026", "storage_cost", value, Some("usd_per_ton_hour"))
             .as_deref(),
         Some("2197.8021978021978021978021978022")
     );
     assert_eq!(
-        plan.constraint_magnitude("storage_cost", value, None)
+        plan.constraint_magnitude("2026", "storage_cost", value, None)
             .as_deref(),
         Some("0.0005555555555555555555555556")
     );

@@ -118,7 +118,7 @@ def narrowRow (w : Terms) : ReadCall (Option (alloc.vec.Vec (Usize × I64))) :=
       ok (.Ok narrow,next)
     | .Err reason => ok (.Err reason,next)
 
-theorem narrow_checked {w : Terms} {n B : Nat} (hn : n < nameLimit)
+theorem narrow_checked {w : Terms} {n B : Nat} (hn : n ≤ nodeLimit)
     (hw1 : WDimOk n B w.val)
     (small : ∀ p ∈ w.val, Small (Natural.value p.2.magnitude)) :
     ∃ o, LocalRead (narrowRow w) o ∧
@@ -130,9 +130,9 @@ theorem narrow_checked {w : Terms} {n B : Nat} (hn : n < nameLimit)
     (by intro p hpm; exact small p (by simpa using hpm))
   obtain ⟨o,converted,ho⟩ := spec_imp_exists hnar
   unfold plan.measures.narrow_dim at converted
-  have short : w.len.val ≤ nameLimit := by
+  have short : w.len.val ≤ nodeLimit := by
     rw [alloc.vec.Vec.len_val]
-    exact (Srt.length_le hw1.1 (fun p hp => (hw1.2 p hp).1)).trans hn.le
+    exact (Srt.length_le hw1.1 (fun p hp => (hw1.2 p hp).1)).trans hn
   refine ⟨o,?_,by cases o <;> simpa only [deref_val] using ho⟩
   refine (Checks.coefficients w.len short).thenCall (Checks.pure o) ?_ ?_
   · intro M inst st next call
@@ -151,7 +151,7 @@ theorem dim_checked {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P
   have hn := hP.2.1.2.1
   have hC := hP.2.1.2.2.1
   obtain ⟨w,wide,hw1,hw2⟩ := dim_wide_checked h hp hn hC m
-  obtain ⟨o,last,ho⟩ := narrow_checked hn hw1 (small_wide hp hw1)
+  obtain ⟨o,last,ho⟩ := narrow_checked (hp.2.2.trans measureLimit_le_nodeLimit) hw1 (small_wide hp hw1)
   refine ⟨o,wide.thenCall last ?_ ?_,?_⟩
   · intro M inst st next call
     simp only [plan.measures.try_dim,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,narrowRow]
@@ -358,7 +358,7 @@ theorem comb_dim_checked {rp : ir.program.Program} {P : Program} (h : ProgramRep
     calc fs.val.length * (2 ^ 31 * 2 ^ (63 * P.measures.length))
         ≤ 2 ^ 64 * (2 ^ 31 * 2 ^ (63 * P.measures.length)) := Nat.mul_le_mul_right _ (by omega)
       _ = 2 ^ (64 + 31 + 63 * P.measures.length) := by rw [← pow_add, ← pow_add, Nat.add_assoc]
-  obtain ⟨o,last,ho⟩ := narrow_checked hn hw1 hsm
+  obtain ⟨o,last,ho⟩ := narrow_checked (space.2.2.trans measureLimit_le_nodeLimit) hw1 hsm
   refine ⟨o,wide.thenCall last ?_ ?_,?_⟩
   · intro M inst st next call
     simp only [plan.measures.try_comb_dim,plan.measures.try_comb_dim_wide,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,narrowRow]

@@ -156,7 +156,7 @@ fn check(workload: &Workload, answer: &Answer) {
 fn plan(source: &str) -> Plan {
     let mut engine = Engine::new();
     engine.load(source).expect("load workload");
-    engine.plan("workload", "2026").expect("plan workload")
+    engine.plan("workload").expect("plan workload")
 }
 
 fn main() {
@@ -166,7 +166,7 @@ fn main() {
         let plan = plan(&workload.source);
         let terminal = workload.terminal.as_str();
         let evaluate = || {
-            plan.evaluate((workload.input)())
+            plan.evaluate("2026", "2026", (workload.input)())
                 .expect("evaluate workload")
         };
         check(&workload, &evaluate());

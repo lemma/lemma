@@ -55,7 +55,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     (hcs : CellsSmall heap) :
     RsfCompleteC ctx c es Φ I l (.list E) (.list E) (.list xs)
       (eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
-        ctx.request.entries ctx.request.first heap memo known f i d lb e items e 0#usize) := by
+        ctx.request.entries ctx.request.first heap memo known f i d lb e items 0#usize) := by
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
   have htot2' : heap.cells.val.length + (16 + 2 * xs.length + seqCells elemCells xs) + 64 ≤
       Usize.max := htot2
@@ -79,7 +79,7 @@ theorem gvr_list_loop_complete (hElem : Helper.readsElem)
     have hosl := gvr_items_length_eq hitems
     have hdb2 := gvr_dim_items hdimE hosl hper
     have hloop : eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
-        ctx.request.entries ctx.request.first heap memo known f i d lb e items e 0#usize ⦃ y =>
+        ctx.request.entries ctx.request.first heap memo known f i d lb e items 0#usize ⦃ y =>
         ((∀ r ∈ rl.flatten, Memo.ofEntries es r ≠ none) →
           ∃ rs o, y.1 = .Done rs o ∧
             DoneRep ctx.program.exprs.nodes.val y.2 rs o rl.flatten o') ∧

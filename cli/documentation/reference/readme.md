@@ -840,7 +840,7 @@ data amount: measure
 
 A literal on the right-hand side fills the slot. A type alone leaves it open. `-> with <value>` fills a typed slot. `-> suggest` is only a suggestion for callers or UIs; it does not fill and so the engine still requires the value to be provided.
 
-Constraints such as `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> decimals` (number only), `-> with`, `-> suggest`, and `-> help` depend on the primitive: see [Data commands](#data-commands). At evaluation, an open input with no supplied value yields a missing-data veto when the rule needs it; a bad value (wrong type, failed constraint, disallowed option, excess decimals on a number) vetoes that data. Duplicate names that canonicalize to the same identifier (for example `Age` and `age`) are a request error.
+Constraints such as `-> minimum`, `-> maximum`, `-> option`, `-> unit`, `-> precision`, `-> with`, `-> suggest`, and `-> help` depend on the primitive: see [Data commands](#data-commands). At evaluation, an open input with no supplied value yields a missing-data veto when the rule needs it; a bad value (wrong type, failed constraint, disallowed option) vetoes that data. Duplicate names that canonicalize to the same identifier (for example `Age` and `age`) are a request error.
 
 ### Named types
 
@@ -910,33 +910,54 @@ Each `->` row on a `data` declaration is a **data command**. Built-in primitives
 | `time range`    | The start time and end time of the time range.                   |
 
 
-`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `decimals` (number only), and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `missing_data_options` is the closed list of values for this run. A missing input with no entry is not constrained. An empty array means nothing is valid.
+Use `minimum` and `maximum` to include a boundary, and `above` and `below` to exclude it. You can combine them. Here an 18-year-old qualifies, a 65-year-old does not, and the price must be positive.
+
+```lemma
+spec admission
+data age: number
+  -> minimum 18
+  -> below 65
+data price: number
+  -> above 0
+rule ticket_age: age
+rule amount: price
+```
+
+`option` and `options` constrain any type, including each element of a list. `-> option` adds one literal of that type. `-> options` adds literals of that type, or names exactly one rule whose result is a list of that type. A later `-> option` or `-> options` adds to the set. A list of spec instances takes no `-> option` or `-> options`; that is a planning error. A quoted string is text. A bare name that is both a legal value and a rule is a planning error. A value outside the set vetoes. No `options` leaves the value unconstrained by a set. On a list, `minimum`, `maximum`, `above`, `below`, `precision`, and `length` belong on the element type. Text keeps those static displays on the type as `options`, and `show` also publishes them as `enum`. A rule result's `missing_data_options` is the closed list of values for this run. A missing input with no entry is not constrained. An empty array means nothing is valid.
 
 **For** `number`**:**
 
-- `decimals <n>` - Set decimal precision (0-28)
-- `minimum <value>` - Set minimum value
-- `maximum <value>` - Set maximum value
+- `precision <step>` - Round the value to the nearest whole multiple of the step: `precision 0.01` keeps two decimals, `precision 0.25` rounds to quarters, `precision 50` rounds to fifties. The step is a positive number literal
+- `minimum <value>` - Set minimum value (inclusive)
+- `maximum <value>` - Set maximum value (inclusive)
+- `above <value>` - Require a value strictly greater than the bound
+- `below <value>` - Require a value strictly less than the bound
 - `help "<text>"` - Add help text
 - `with <value>` - Fill the slot with a value (committed; callers may override). Cannot combine with `suggest` on the same declaration
 - `suggest <value>` - Set suggestion value (UI hint; does not commit)
 
 **For** `measure`**:**
 
-- `unit <name> <value>` - Define a unit (see [Compound units](#compound-units) for derived forms). The value is a number, a compound expression, or a reference to a `data` or `rule` of type `number` (the scale is evaluated before every rule that holds a value of that measure). Literals and `as` targets that use the unit follow [Qualifying units](#qualifying-units). Dynamic units may appear in compound expressions (including two distinct dynamic bases) and in `minimum`, `maximum`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. A unit factor is set per instance (`uses` alias or list row), never shared: write, convert, read, and display a dynamic unit through `uses` the same way as a literal one; a value from a row keeps that row's factors.
-- `minimum <value>` - Set minimum value
-- `maximum <value>` - Set maximum value
+- `unit <name> <value>` - Define a unit (see [Compound units](#compound-units) for derived forms). The value is a number, a compound expression, or a reference to a `data` or `rule` of type `number` (the scale is evaluated before every rule that holds a value of that measure). Literals and `as` targets that use the unit follow [Qualifying units](#qualifying-units). Dynamic units may appear in compound expressions (including two distinct dynamic bases) and in `minimum`, `maximum`, `above`, `below`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. A unit factor is set per instance (`uses` alias or list row), never shared: write, convert, read, and display a dynamic unit through `uses` the same way as a literal one; a value from a row keeps that row's factors.
+- `precision <step>` - Round the value to the nearest whole multiple of the step, which carries a unit of the measure: `precision 0.05 eur` rounds to 5 cent, also for a value in cent, and `precision 15 minute` turns `1.4 hour` into `1.5 hour`
+- `minimum <value>` - Set minimum value (inclusive)
+- `maximum <value>` - Set maximum value (inclusive)
+- `above <value>` - Require a value strictly greater than the bound
+- `below <value>` - Require a value strictly less than the bound
 - `help "<text>"` - Add help text
 - `with <value>` - Fill the slot with a value (committed; callers may override). Cannot combine with `suggest` on the same declaration
 - `suggest <value>` - Set suggestion value (UI hint; does not commit)
 
-A measure or ratio has no `decimals`: its precision depends on the unit. Round in a rule instead, for example `price -> round 0.01 eur`.
+`precision` rounds like `-> round <step>`: an exact half goes away from zero. It never rejects a value. A value has one precision: a `precision` on the type itself leads over the one of its parent type. `minimum`, `maximum` and options check the rounded value, and an explanation shows the supplied value below the rounded one.
 
 **For** `ratio`**:**
 
 - `unit <name> <value>` - Define custom ratio units
-- `minimum <value>` - Set minimum value
-- `maximum <value>` - Set maximum value
+- `precision <step>` - Round the value to the nearest whole multiple of the step, which carries a ratio unit: `precision 0.1 percent` rounds to tenths of a percent
+- `minimum <value>` - Set minimum value (inclusive)
+- `maximum <value>` - Set maximum value (inclusive)
+- `above <value>` - Require a value strictly greater than the bound
+- `below <value>` - Require a value strictly less than the bound
 - `help "<text>"` - Add help text
 - `with <value>` - Fill the slot with a value (committed; callers may override). Cannot combine with `suggest` on the same declaration
 - `suggest <value>` - Set suggestion value (UI hint; does not commit)
@@ -954,6 +975,8 @@ In the **show JSON**, `measure` and `ratio` types expose type-level `minimum` / 
 
 - `minimum <value>` - Minimum date/time
 - `maximum <value>` - Maximum date/time
+- `above <value>` - Require a later date/time
+- `below <value>` - Require an earlier date/time
 - `help "<text>"` - Add help text
 - `with <value>` - Fill the slot with a value (committed; callers may override). Cannot combine with `suggest` on the same declaration
 - `suggest <value>` - Set suggestion value (UI hint; does not commit)
@@ -964,11 +987,13 @@ In the **show JSON**, `measure` and `ratio` types expose type-level `minimum` / 
 - `upper <value>` - Maximum right endpoint (element type)
 - `minimum <value>` - Minimum span width (see span table; not an endpoint envelope)
 - `maximum <value>` - Maximum span width
+- `above <value>` - Require a wider span
+- `below <value>` - Require a narrower span
 - `help "<text>"` - Add help text
 - `with <lo>...<hi>` - Fill the slot with an interval (half-open; committed). Cannot combine with `suggest` on the same declaration
 - `suggest <lo>...<hi>` - Suggested interval (half-open; UI hint)
 
-On ranges, `minimum` / `maximum` always mean **width**. Endpoint limits use `lower` / `upper`. Measure and ratio range bounds may use any declaring unit of the type (same mixed-unit model as scalar measure min/max). Date range width may be duration or calendar, but not both on one type; time range width is duration only.
+On ranges, `minimum`, `maximum`, `above` and `below` constrain **width**. Endpoint limits use `lower` / `upper`. Measure and ratio range bounds may use any declaring unit of the type (same mixed-unit model as scalar measure min/max). Date range width may be duration or calendar, but not both on one type; time range width is duration only.
 
 Ranges take no `unit` rows. Endpoints of a `measure range` share one unit family, the family of its element type.
 
@@ -1114,9 +1139,9 @@ data can_decline: false
 
 ### `now`
 
-The same clock applies to all imports, global specs and list rows. Use bare `now` without an import or declaration. For older specs, remove `rule now: std.now`, replace `std.now` with `now` in expressions and request data, and rename unrelated fields called `now` to a name such as `observed_at`. Import `uses lemma std` for duration units.
+The same clock applies to all imports, global specs and list rows. Use bare `now` without an import or declaration. For older specs, remove `rule now: std.now`, replace `std.now` with `now` in expressions, and rename unrelated fields called `now` to a name such as `observed_at`. Import `uses lemma std` for duration units.
 
-Supply `now` as a date when a calculation needs it. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
+Rust callers pass `evaluation_at` to `evaluate`. The CLI and HTTP server use the host clock unless a request supplies a `now` override. The CLI `--effective` and HTTP `Accept-Datetime` select a spec version independently. Use `now as time` for the time of day.
 
 ### Date predicates and windows
 

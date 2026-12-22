@@ -291,7 +291,9 @@ theorem grow_loop_spec (heap : eval.heap.Heap)
 /-- Rebuilding a hash index cannot change the cell array, even if the
 caller only knows that the rebuild returned. -/
 private theorem reindex_cells (heap : eval.heap.Heap) (slots : alloc.vec.Vec Usize) (i : Usize)
-    {r} (call : heap.reindex_loop slots i = ok r) : r.1 = heap.cells := by
+    {r} (call : heap.reindex_loop slots i = ok r) : ∃ slots',
+      r = (heap.cells,heap.ids,heap.words,heap.dims,heap.rows,heap.args,heap.enclosings,
+        heap.types,heap.lookups,heap.lookup_of,slots') := by
   unfold eval.heap.Heap.reindex_loop at call
   rw [loop.eq_def] at call
   by_cases active : i < heap.cells.len
@@ -306,7 +308,8 @@ private theorem reindex_cells (heap : eval.heap.Heap) (slots : alloc.vec.Vec Usi
     subst result
     exact reindex_cells heap (back next) next rest
   · simp only [eval.heap.Heap.reindex_loop.body,active,ite_false,bind_ok,ok.injEq] at call
-    exact congrArg Prod.fst call.symm
+    rw [← call]
+    exact ⟨_,rfl⟩
 termination_by heap.cells.val.length - i.val
 decreasing_by
   have hn : next.val = i.val + 1 := (usize_add_eq_ok.mp inc).2
@@ -332,14 +335,23 @@ theorem grow_reindex (heap : eval.heap.Heap) :
       plan.scope.reset,reset,fill]
     rfl
 
-theorem grow_cells {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
-    out.cells = heap.cells := by
+theorem grow_index_only {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
+    ∃ idx, out = {heap with index := idx} := by
   obtain ⟨_,slots,_,_,rebuild⟩ := grow_reindex heap
   rw [rebuild] at call
   unfold eval.heap.Heap.reindex at call
   obtain ⟨r,reindexed,last⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨_,rfl⟩ := reindex_cells heap slots 0#usize reindexed
   rw [← ok_injective last]
-  exact reindex_cells heap slots 0#usize reindexed
+  exact ⟨_,rfl⟩
+
+theorem grow_storage {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
+    out.cells = heap.cells ∧ out.words = heap.words := by
+  obtain ⟨_,rfl⟩ := grow_index_only call
+  exact ⟨rfl,rfl⟩
+
+theorem grow_cells {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
+    out.cells = heap.cells := (grow_storage call).1
 
 /-- Rebuild the index in empty storage without moving any cell. -/
 theorem reindex_spec (heap : eval.heap.Heap) (hx : IndexAgrees heap)

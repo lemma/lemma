@@ -32,11 +32,15 @@ rule from_current: current.v
 "
     ));
     assert_eq!(
-        engine.evaluate("app", "2026-06-01", data! {}).unwrap()["from_old"],
+        engine
+            .evaluate("app", "2026-06-01", "2026-06-01", data! {})
+            .unwrap()["from_old"],
         1
     );
     assert_eq!(
-        engine.evaluate("app", "2026-06-01", data! {}).unwrap()["from_current"],
+        engine
+            .evaluate("app", "2026-06-01", "2026-06-01", data! {})
+            .unwrap()["from_current"],
         2
     );
 }
@@ -51,8 +55,10 @@ data rows: current list
 rule total: rows -> sum v
 "
     ));
-    let plan = engine.plan("app", "2026-06-01").unwrap();
-    let answer = plan.evaluate(data! {"rows":[{},{}]}).unwrap();
+    let plan = engine.plan("app").unwrap();
+    let answer = plan
+        .evaluate("2026-06-01", "2026-06-01", data! {"rows":[{},{}]})
+        .unwrap();
     assert_eq!(answer["total"], 4);
     let leaves = answer["total"]
         .explain()
@@ -75,11 +81,15 @@ rule from_old: old.v
 "
     ));
     assert_eq!(
-        engine.evaluate("app", "2026-06-01", data! {}).unwrap()["from_current"],
+        engine
+            .evaluate("app", "2026-06-01", "2026-06-01", data! {})
+            .unwrap()["from_current"],
         2
     );
     assert_eq!(
-        engine.evaluate("app", "2026-06-01", data! {}).unwrap()["from_old"],
+        engine
+            .evaluate("app", "2026-06-01", "2026-06-01", data! {})
+            .unwrap()["from_old"],
         1
     );
 }

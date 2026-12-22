@@ -25,6 +25,8 @@ const _: () = assert!(size_of::<crate::verified::eval::heap::Cell>() <= 96);
 const _: () = assert!(size_of::<Vec<crate::verified::eval::heap::Arg>>() <= 24);
 const _: () = assert!(size_of::<crate::verified::eval::outcome::Place>() <= 16);
 const _: () = assert!(size_of::<crate::verified::eval::outcome::Entry>() <= 32);
+const _: () = assert!(size_of::<crate::verified::eval::outcome::Explained>() <= 56);
+const _: () = assert!(size_of::<Vec<crate::verified::eval::outcome::Place>>() <= 24);
 const _: () = assert!(size_of::<crate::verified::eval::stacks::Pending>() <= 24);
 const _: () = assert!(size_of::<usize>() <= 8);
 

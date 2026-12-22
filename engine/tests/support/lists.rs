@@ -18,12 +18,14 @@ pub fn load_files(files: &[(&str, &str)]) -> Engine {
 }
 
 pub fn evaluate(engine: &Engine, spec: &str, data: Data) -> Answer {
-    engine.evaluate(spec, "2026-10-05", data).expect("evaluate")
+    engine
+        .evaluate(spec, "2026-10-05", "2026-10-05", data)
+        .expect("evaluate")
 }
 
 pub fn evaluate_err(engine: &Engine, spec: &str, data: Data) -> lemma_engine::Error {
     engine
-        .evaluate(spec, "2026-10-05", data)
+        .evaluate(spec, "2026-10-05", "2026-10-05", data)
         .err()
         .expect("expected input error")
 }

@@ -13,24 +13,32 @@ namespace Lemma.Proofs
 
 /-! ### Modulo -/
 
-theorem floored_spec (same : Bool) {r d : math.naturals.Natural} {k : ℕ} (hr : LimbsWithin k r)
+open Lemma.Link Lemma.Ir.Execution
+
+private theorem floored_checked (same : Bool) {r d : math.naturals.Natural} {k : ℕ} (hr : LimbsWithin k r)
     (hd : LimbsWithin k d) (hlt : Natural.value r < Natural.value d) :
-    math.rationals.floored same r d ⦃ x => LimbsWithin k x ∧ Natural.value x =
-      if same = true ∨ Natural.value r = 0 then Natural.value r
-        else Natural.value d - Natural.value r ⦄ := by
-  unfold math.rationals.floored
-  split_ifs with h1 h2 h2
-  · simp only [spec_ok, and_true]; exact hr
-  · exact absurd (.inl h1) h2
-  · step with is_zero_spec hr.wf as ⟨z, hz⟩
-    have hz' : z = true := hz.mpr (by tauto)
-    rw [hz']
-    simp only [ite_true, spec_ok, and_true]
-    exact hr
-  · step with is_zero_spec hr.wf as ⟨z, hz⟩
-    have hz' : ¬ z = true := fun hx => h2 (.inr (hz.mp hx))
-    simp only [hz']
-    exact subtract_sized hd hr.wf (by omega)
+    ∃ x events, LimbsWithin k x ∧
+      (Natural.value x = if same = true ∨ Natural.value r = 0 then Natural.value r
+        else Natural.value d - Natural.value r) ∧ LimbWrites k events ∧ events.length ≤ 2 ∧
+      LimbCall (fun slot state => math.rationals.try_floored slot state same r d) x events := by
+  obtain ⟨z,test,hz⟩ := spec_imp_exists (is_zero_spec hr.wf)
+  by_cases keep : same = true ∨ Natural.value r = 0
+  · refine ⟨r,[],hr,by simp only [keep,↓reduceIte],.empty,by decide,?_⟩
+    intro M trace slot state prior fresh live
+    rw [List.append_nil]
+    rcases keep with h | h
+    · simp [math.rationals.try_floored,h]
+      exact CopyTrace.done _ live
+    · rw [hz.mpr h] at test
+      simp [math.rationals.try_floored,test]
+      exact CopyTrace.done _ live
+  have hs : ¬ same = true := fun h => keep (.inl h)
+  have hr0 : ¬ z = true := fun h => keep (.inr (hz.mp h))
+  obtain ⟨x,wf,value,len,call⟩ := subtract_checked (a := d) hr.wf hlt.le
+  refine ⟨x,subtractLimbEvents d.limbs.val.length x.limbs.val.length,⟨wf,len.trans hd.length⟩,
+    by simp only [keep,↓reduceIte,value],.work len hd.length,limb_length _ _,?_⟩
+  simp only [math.rationals.try_floored,hs,test,bind_ok,hr0]
+  exact call
 
 theorem floored_wide_spec (same : Bool) (r d : math.wide.Wide)
     (hlt : Wide.value r < Wide.value d) :
@@ -90,24 +98,34 @@ theorem modulo_value (sa sb : Bool) {N D C X : ℕ} (hd0 : 0 < D) (hc0 : 0 < C)
       cases sb <;> simp only [Bool.not_true, Bool.not_false, signed_true, signed_false,
         Nat.cast_add, Nat.cast_one] <;> field_simp <;> ring
 
-theorem modulo_parts_spec {a b : math.rationals.Parts} (ha : Parts.Operand a)
+private def remainderWrites (events : List Event) : Prop :=
+  LimbWrites (2 * magnitudeLimbs + 2) events ∧
+  events.length ≤ 6 + 7 + 2 + 16 + 14 * (32 * (2 * magnitudeLimbs))
+
+private theorem modulo_parts_checked {a b : math.rationals.Parts} (ha : Parts.Operand a)
     (hb : Parts.Operand b) (hz : Parts.value b ≠ 0) :
-    math.rationals.modulo_parts a b ⦃ e => Exactly
-      (Parts.value a - Parts.value b * ⌊Parts.value a / Parts.value b⌋) e ⦄ := by
-  unfold math.rationals.modulo_parts
+    ExactCall (fun slot state => math.rationals.try_modulo_parts slot state a b)
+      (Parts.value a - Parts.value b * ⌊Parts.value a / Parts.value b⌋) remainderWrites := by
   have hbn : 0 < Natural.value b.numerator :=
     Nat.pos_of_ne_zero fun h => hz (hb.wf.zero_iff.mpr h)
-  step with multiply_sized hb.numerator ha.denominator (by omega) as ⟨d, hd, hdv⟩
+  have := usize_large
+  have an := ha.numerator.length
+  have ad := ha.denominator.length
+  have bn := hb.numerator.length
+  have bd := hb.denominator.length
+  obtain ⟨d,hd,hdv,dl,den⟩ := multiply_checked b.numerator a.denominator (by omega)
+  obtain ⟨n,hn,hnv,nl,num⟩ := multiply_checked a.numerator b.denominator (by omega)
   have hd0 : 0 < Natural.value d := by rw [hdv]; exact Nat.mul_pos hbn ha.wf.pos
-  step with multiply_sized ha.numerator hb.denominator (by omega) as ⟨n, hn, hnv⟩
-  step with divide_sized hn hd.wf hd0 (by omega) as ⟨q, _, hr, _, hrv⟩
+  obtain ⟨q,work,_,hr,_,hrv,divWrites,divide⟩ := divide_checked hn hd hd0 (by omega)
   have hlt : Natural.value q.remainder < Natural.value d := by
     rw [hrv]; exact Nat.mod_lt _ hd0
-  step with floored_spec (decide (a.negative = b.negative)) hr hd hlt as ⟨x, hx, hxv⟩
-  step with multiply_sized ha.denominator hb.denominator (by omega) as ⟨c, hc, hcv⟩
+  have hds : LimbsWithin 2048 d := ⟨hd,by omega⟩
+  obtain ⟨x,adj,hx,hxv,aw,ac,adjusted⟩ := floored_checked (decide (a.negative = b.negative))
+    (.of_lt hr (hlt.trans hds.lt)) hds hlt
+  obtain ⟨c,hc,hcv,cl,common⟩ := multiply_checked a.denominator b.denominator (by omega)
   have hc0 : 0 < Natural.value c := by rw [hcv]; exact Nat.mul_pos ha.wf.pos hb.wf.pos
-  step with ratio_spec b.negative hx hc hc0 (by omega) as ⟨r, hrw, hrvv⟩
-  apply within_exactly hrw
+  obtain ⟨r,events,hrw,hrvv,writes,reduced⟩ :=
+    ratio_checked b.negative hx (d := c) ⟨hc,by omega⟩ hc0 (by decide)
   have hav : Parts.value a = signed a.negative ((Natural.value n : ℚ) / Natural.value c) := by
     have h2 : (Natural.value b.denominator : ℚ) ≠ 0 := by exact_mod_cast hb.wf.pos.ne'
     rw [Parts.value, hnv, hcv]
@@ -119,8 +137,69 @@ theorem modulo_parts_spec {a b : math.rationals.Parts} (ha : Parts.Operand a)
     push_cast
     rw [mul_comm (Natural.value a.denominator : ℚ), mul_div_mul_right _ _ h2]
   rw [hrv] at hxv
-  rw [hrvv, hav, hbv]
-  exact modulo_value a.negative b.negative hd0 hc0 (by simpa using hxv)
+  have eq : Rational.value r = Parts.value a - Parts.value b * ⌊Parts.value a / Parts.value b⌋ := by
+    rw [hrvv, hav, hbv]
+    exact modulo_value a.negative b.negative hd0 hc0 (by simpa using hxv)
+  obtain ⟨out,finish,result⟩ := spec_imp_exists (within_exactly hrw eq)
+  refine ⟨out,productLimbEvents b.numerator.limbs.val.length a.denominator.limbs.val.length d.limbs.val.length ++
+    (productLimbEvents a.numerator.limbs.val.length b.denominator.limbs.val.length n.limbs.val.length ++
+    (work ++ (adj ++ (productLimbEvents a.denominator.limbs.val.length b.denominator.limbs.val.length
+      c.limbs.val.length ++ events)))),result,?_,?_⟩
+  · change LimbWrites 2050 _ ∧ _ ≤ 6 + 7 + 2 + 16 + 14 * (32 * 2048)
+    refine ⟨.append (.work dl (by omega)) (.append (.work nl (by omega))
+      (.append (wider_limbs (by omega) divWrites.1)
+        (.append (wider_limbs (by decide) aw) (.append (.work cl (by omega)) writes.1)))),?_⟩
+    simp only [List.length_append]
+    exact le_trans (Nat.add_le_add (limb_length _ _) (Nat.add_le_add (limb_length _ _)
+      (Nat.add_le_add divWrites.2 (Nat.add_le_add ac (Nat.add_le_add (limb_length _ _) writes.2))))) (by decide)
+  intro M trace slot state prior fresh live
+  simp only [math.rationals.try_modulo_parts]
+  rw [← List.append_assoc]
+  apply (den fresh live).thenCall
+  case stop =>
+    intro t reason denied
+    simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call live
+  simp only [call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  rw [← List.append_assoc]
+  apply (num fresh live).thenCall
+  case stop =>
+    intro t reason denied
+    simp [denied,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call live
+  simp only [call,bind_ok,uncurry]
+  rw [← List.append_assoc]
+  apply (divide fresh live).thenCall
+  case stop =>
+    intro t reason denied
+    simp [denied,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call live
+  simp only [call,bind_ok,uncurry]
+  rw [← List.append_assoc]
+  apply (adjusted fresh live).thenCall
+  case stop =>
+    intro t reason denied
+    simp [denied,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call live
+  simp only [call,bind_ok,uncurry]
+  rw [← List.append_assoc]
+  apply (common fresh live).thenCall
+  case stop =>
+    intro t reason denied
+    simp [denied,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call live
+  simp only [call,bind_ok,uncurry]
+  apply (reduced fresh live).map
+  · intro t call
+    simp only [call,uncurry,bind_ok,finish]
+  · intro t reason denied
+    simp [denied,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 theorem i128_same (x y : I128) :
     decide ((x < 0#i128) = (y < 0#i128)) = decide (decide (x.val < 0) = decide (y.val < 0)) := by
@@ -129,22 +208,10 @@ theorem i128_same (x y : I128) :
   simp only [hx, hy]
   by_cases a : x.val < 0 <;> by_cases b : y.val < 0 <;> simp [a, b]
 
-/-- `modulo` gives exactly `a - b * ⌊a / b⌋`, or that it is beyond the limit. -/
-@[step]
-theorem modulo_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b)
-    (hz : Rational.value b ≠ 0) : math.rationals.modulo a b ⦃ e => Exactly
-      (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋) e ⦄ := by
-  have general : (do
-      let p ← math.rationals.parts a
-      let p1 ← math.rationals.parts b
-      math.rationals.modulo_parts p p1) ⦃ e => Exactly
-        (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋) e ⦄ := by
-    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
-    step with parts_operand hb as ⟨q, hq, hqo, hqv⟩
-    rw [← hpv, ← hqv]
-    rw [← hqv] at hz
-    exact modulo_parts_spec hp hq hz
-  unfold math.rationals.modulo
+theorem modulo_checked {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b)
+    (hz : Rational.value b ≠ 0) :
+    ExactCall (fun slot state => math.rationals.try_modulo slot state a b)
+      (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋) ModuloWrites := by
   cases a with
   | Small x =>
     cases b with
@@ -155,22 +222,22 @@ theorem modulo_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Opera
         have := hb.wf.zero_iff
         simp only [Rational.numeratorOf] at this
         exact Nat.pos_of_ne_zero fun h => hz (this.mpr h)
-      simp only
-      step with cross_spec hy hx as ⟨dv, hdv⟩
-      step with cross_spec hx hy as ⟨w, hw⟩
+      obtain ⟨dv,ymul,hdv⟩ := spec_imp_exists (cross_spec hy hx)
+      obtain ⟨w,xmul,hw⟩ := spec_imp_exists (cross_spec hx hy)
       have hd0 : 0 < Wide.value dv := by rw [hdv]; exact Nat.mul_pos hyn hx.den_pos
       have hdl : Wide.value dv < 2 ^ 255 := by
         have := lt_254 hy.num_lt hx.den_lt; rw [hdv]; omega
-      step with wide_divide_spec w dv hd0 hdl as ⟨q, _, hrv⟩
+      obtain ⟨q,div,_,hrv⟩ := spec_imp_exists (wide_divide_spec w dv hd0 hdl)
       have hlt : Wide.value q.remainder < Wide.value dv := by
         rw [hrv]; exact Nat.mod_lt _ hd0
-      step with floored_wide_spec _ q.remainder dv hlt as ⟨x1, hx1⟩
-      step with denominators_spec hx hy as ⟨w2, hw2⟩
+      obtain ⟨x1,adj,hx1⟩ := spec_imp_exists
+        (floored_wide_spec (decide ((x.numerator < 0#i128) = (y.numerator < 0#i128))) q.remainder dv hlt)
+      obtain ⟨w2,den,hw2⟩ := spec_imp_exists (denominators_spec hx hy)
       have hc0 : 0 < Wide.value w2 := by rw [hw2]; exact Nat.mul_pos hx.den_pos hy.den_pos
       have hcl : Wide.value w2 < 2 ^ 255 := by
         have := lt_254 hx.den_lt hy.den_lt; rw [hw2]; omega
-      step with ratio_wide_spec _ x1 w2 hc0 hcl as ⟨r, hr, hrvv⟩
-      apply within_exactly hr
+      obtain ⟨r,events,hr,hrvv,writes,reduced⟩ :=
+        ratio_wide_checked (y.numerator < 0#i128) x1 w2 hc0 hcl
       have hdx : (Small.den x : ℚ) ≠ 0 := by exact_mod_cast hx.den_pos.ne'
       have hdy : (Small.den y : ℚ) ≠ 0 := by exact_mod_cast hy.den_pos.ne'
       have hav : Small.value x = signed (Small.sign x)
@@ -187,10 +254,55 @@ theorem modulo_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Opera
       have hrv' : Rational.value r = signed (Small.sign y)
           ((Wide.value x1 : ℚ) / Wide.value w2) := by
         unfold Small.sign; rw [← i128_negative]; exact hrvv
-      rw [hrv', Rational.value, Rational.value, hav, hbv]
-      exact modulo_value (Small.sign x) (Small.sign y) hd0 hc0 (by simpa [Small.sign] using hx1)
-    | Large y => exact general
-  | Large x => exact general
+      have eq : Rational.value r = Small.value x - Small.value y * ⌊Small.value x / Small.value y⌋ := by
+        rw [hrv', hav, hbv]
+        exact modulo_value (Small.sign x) (Small.sign y) hd0 hc0 (by simpa [Small.sign] using hx1)
+      obtain ⟨out,finish,result⟩ := spec_imp_exists (within_exactly hr eq)
+      refine ⟨out,events,result,⟨wider_limbs (by decide) writes.1,le_trans writes.2 (by decide)⟩,?_⟩
+      apply LimbResult.map reduced
+      · intro M slot u v call
+        simp only [math.rationals.try_modulo,ymul,xmul,div,adj,den,call,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,finish]
+      · intro M slot u v reason denied
+        simp only [math.rationals.try_modulo,ymul,xmul,div,adj,den,denied,bind_ok,uncurry]
+        simp [core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | Large y =>
+      obtain ⟨p,left,rep,count,first⟩ := small_parts_checked (x := x) ha.wf
+      have second := modulo_parts_checked (b := y) (rep.operand ha) ⟨hb.wf.1,hb.fits⟩ hz
+      rw [rep.value ha.wf] at second
+      apply ExactCall.prepend first count second (by decide) (by decide)
+      · intro M slot s t run
+        simp [math.rationals.try_modulo,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M slot s t reason stop
+        simp [math.rationals.try_modulo,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  | Large x =>
+    have left : Parts.Operand x := ⟨ha.wf.1,ha.fits⟩
+    cases b with
+    | Small y =>
+      obtain ⟨p,ev,rep,count,first⟩ := small_parts_checked (x := y) hb.wf
+      have second := modulo_parts_checked left (rep.operand hb) (by rw [rep.value hb.wf]; exact hz)
+      rw [rep.value hb.wf] at second
+      apply ExactCall.prepend first count second (by decide) (by decide)
+      · intro M slot s t run
+        simp [math.rationals.try_modulo,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M slot s t reason stop
+        simp [math.rationals.try_modulo,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | Large y =>
+      obtain ⟨out,ev,result,writes,checked⟩ := modulo_parts_checked (b := y) left ⟨hb.wf.1,hb.fits⟩ hz
+      exact ⟨out,ev,result,⟨writes.1,le_trans writes.2 (by decide)⟩,checked⟩
+
+/-- `modulo` gives exactly `a - b * ⌊a / b⌋`, or that it is beyond the limit. -/
+@[step]
+theorem modulo_spec {a b : math.rationals.Rational} (ha : Operand a) (hb : Operand b)
+    (hz : Rational.value b ≠ 0) : math.rationals.modulo a b ⦃ e => Exactly
+      (Rational.value a - Rational.value b * ⌊Rational.value a / Rational.value b⌋) e ⦄ := by
+  obtain ⟨out,events,value,_,checked⟩ := modulo_checked ha hb hz
+  have call := checked.direct
+  simp only [math.rationals.modulo,call,bind_ok,uncurry,math.rationals.direct_exact,spec_ok]
+  exact value
 
 /-! ### Power -/
 
@@ -239,16 +351,14 @@ theorem power_of_spec (s : Bool) {n d : ℕ} {a b : Option math.naturals.Natural
       rw [hxv, hyv] at hrv
       exact ⟨hr, hrv, hf.mpr ⟨hxl, hyl⟩⟩
 
-/-- The power of parts to parts that are an integer. -/
-theorem power_parts_spec {a e : math.rationals.Parts} (ha : Parts.Operand a)
-    (he : Parts.Operand e) {k : ℤ} (hk : Parts.value e = k) (hz : Parts.value a ≠ 0 ∨ 0 ≤ k) :
-    math.rationals.power_parts a e ⦃ x => Exactly (Parts.value a ^ k) x ⦄ := by
-  unfold math.rationals.power_parts
-  have haf := ha.wf.fits_iff.mp ha.fits
-  have hef := he.wf.fits_iff.mp he.fits
-  step with power_natural_spec ha.wf.numerator he.wf.numerator haf.1 hef.1 as ⟨u, hu⟩
-  step with power_natural_spec ha.wf.denominator he.wf.numerator haf.2 hef.1 as ⟨v, hv⟩
-  step with power_is_negative_spec a e as ⟨s, hs⟩
+private theorem powered_parts {a e : math.rationals.Parts} (ha : Parts.Operand a)
+    (he : Parts.Operand e) {k : ℤ} (hk : Parts.value e = k) (hz : Parts.value a ≠ 0 ∨ 0 ≤ k)
+    {u v : Option math.naturals.Natural}
+    (hu : Limited (Natural.value a.numerator ^ Natural.value e.numerator) u)
+    (hv : Limited (Natural.value a.denominator ^ Natural.value e.numerator) v)
+    {s : Bool} (hs : s = (a.negative && decide (Natural.value e.numerator % 2 = 1))) :
+    (if e.negative then math.rationals.power_of s v u else math.rationals.power_of s u v)
+      ⦃ x => Exactly (Parts.value a ^ k) x ⦄ := by
   have hkn : k = if e.negative then -(Natural.value e.numerator : ℤ)
       else Natural.value e.numerator := by
     rw [← he.wf.num, hk, Rat.num_intCast]
@@ -281,6 +391,62 @@ theorem power_parts_spec {a e : math.rationals.Parts} (ha : Parts.Operand a)
   · rw [ite_eq_right h] at hkn
     rw [hkn, zpow_natCast, hpow]
     exact power_of_spec s hu hv (Nat.pow_pos ha.wf.pos) hcop
+
+private def poweredWrites (bits : Nat) (events : List Event) : Prop :=
+  ComparisonWrites events ∧ events.length ≤ 2 * (1 + 4 * bits)
+
+/-- If the first magnitude overflows, the other power is never requested. -/
+private theorem power_parts_checked {a e : math.rationals.Parts} (ha : Parts.Operand a)
+    (he : Parts.Operand e) {k : ℤ} (hk : Parts.value e = k) (hz : Parts.value a ≠ 0 ∨ 0 ≤ k) :
+    ExactCall (fun slot s => math.rationals.power_parts slot s a e) (Parts.value a ^ k)
+      (poweredWrites k.natAbs.size) := by
+  have haf := ha.wf.fits_iff.mp ha.fits
+  have hef := he.wf.fits_iff.mp he.fits
+  have magnitude : Natural.value e.numerator = k.natAbs := by
+    have hkn : k = if e.negative then -(Natural.value e.numerator : ℤ)
+        else Natural.value e.numerator := by
+      rw [← he.wf.num, hk, Rat.num_intCast]
+    split at hkn <;> simp [hkn]
+  obtain ⟨u,left,hu,wl,first⟩ :=
+    power_natural_checked ha.wf.numerator he.wf.numerator haf.1 hef.1
+  obtain ⟨v,right,hv,wr,second⟩ :=
+    power_natural_checked ha.wf.denominator he.wf.numerator haf.2 hef.1
+  obtain ⟨s,sign,hs⟩ := spec_imp_exists (power_is_negative_spec a e)
+  obtain ⟨out,finish,value⟩ := spec_imp_exists (powered_parts ha he hk hz hu hv hs)
+  rw [magnitude] at wl wr
+  cases u with
+  | none =>
+    have large : out = .TooLarge := by
+      cases v <;> cases b : e.negative <;> simpa [b,math.rationals.power_of] using finish.symm
+    subst out
+    refine ⟨_,left,value,⟨wl.1,by have := wl.2; omega⟩,?_⟩
+    apply LimbResult.map first
+    · intro M slot a b call
+      simp [math.rationals.power_parts,call,uncurry,core.option.Option.is_none,
+        core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot a b reason stop
+      simp [math.rationals.power_parts,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  | some n =>
+    refine ⟨out,left ++ right,value,⟨.append wl.1 wr.1,?_⟩,?_⟩
+    · rw [List.length_append,two_mul]
+      exact Nat.add_le_add wl.2 wr.2
+    intro M trace slot state prior fresh live
+    rw [← List.append_assoc]
+    apply (first fresh live).thenCall
+    · intro t call here
+      simp only [math.rationals.power_parts,call,bind_ok,uncurry,core.option.Option.is_none,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      apply (second fresh here).map
+      · intro w complete
+        cases branch : e.negative <;> simp [branch] at finish <;>
+          simp [complete,uncurry,sign,finish]
+      · intro w reason denied
+        simp [denied,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro t reason stop
+      simp [math.rationals.power_parts,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 theorem times_spec (a b : Option U128) :
     math.rationals.times a b ⦃ o => ∀ v, o = some v →
@@ -457,35 +623,95 @@ theorem power_small_spec {x y : math.rationals.Small} (hx : Small.Wf x) (hy : Sm
         refine ⟨hr, ?_⟩
         rw [hrv, hw, hw1, hkn, zpow_natCast, hpow]
 
+private theorem converted_power {bits : Nat} {left right : List Event}
+    (conv : ComparisonWrites left) (count : left.length ≤ 8) (rest : poweredWrites bits right) :
+    PowerWrites bits (left ++ right) :=
+  ⟨.append conv rest.1,by rw [List.length_append]; exact Nat.add_le_add count rest.2⟩
+
+/-- Power takes the machine path when its products fit. Otherwise only
+compact operands are converted, before either natural power is attempted. -/
+theorem power_checked {a e : math.rationals.Rational} (ha : Operand a) (he : Operand e) {k : ℤ}
+    (hk : Rational.value e = k) (hz : Rational.value a ≠ 0 ∨ 0 ≤ k) :
+    ExactCall (fun slot s => math.rationals.try_power slot s a e) (Rational.value a ^ k)
+      (PowerWrites k.natAbs.size) := by
+  cases a with
+  | Small x =>
+    obtain ⟨p,left,rep,count,first⟩ := small_parts_checked (x := x) ha.wf
+    cases e with
+    | Small y =>
+      obtain ⟨o,fast,ho⟩ := spec_imp_exists (power_small_spec
+        (show Small.Wf x from ha.wf) (show Small.Wf y from he.wf) hk hz)
+      cases o with
+      | some r =>
+        obtain ⟨hr,hrv⟩ := ho r rfl
+        obtain ⟨out,finish,result⟩ := spec_imp_exists (within_exactly hr hrv)
+        refine ⟨out,[],result,⟨.empty,Nat.zero_le _⟩,?_⟩
+        intro M trace slot state prior fresh live
+        simp only [math.rationals.try_power,fast,bind_ok,finish,List.append_nil]
+        exact CopyTrace.done _ live
+      | none =>
+        obtain ⟨q,middle,rep',count',second⟩ := small_parts_checked (x := y) he.wf
+        obtain ⟨out,right,result,writes,last⟩ := power_parts_checked
+          (rep.operand ha) (rep'.operand he) ((rep'.value he.wf).trans hk)
+          (by rw [rep.value ha.wf]; exact hz)
+        rw [rep.value ha.wf] at result
+        refine ⟨out,(left ++ middle) ++ right,result,converted_power
+          (.append first.writes second.writes) (by rw [List.length_append]; omega) writes,?_⟩
+        intro M trace slot state prior fresh live
+        rw [← List.append_assoc,← List.append_assoc,List.append_assoc _ middle]
+        apply (first.call fresh live).thenCall
+        · intro t call here
+          simp only [math.rationals.try_power,fast,bind_ok,call,uncurry,
+            core.result.Result.Insts.CoreOpsTry.branch]
+          rw [← List.append_assoc]
+          apply (second.call fresh here).thenCall
+          · intro u converted ready
+            simp only [converted,uncurry,bind_ok]
+            exact last fresh ready
+          · intro u reason stop
+            simp [stop,uncurry,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+        · intro t reason stop
+          simp [math.rationals.try_power,fast,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | Large y =>
+      obtain ⟨out,right,result,writes,second⟩ := power_parts_checked (e := y)
+        (rep.operand ha) ⟨he.wf.1,he.fits⟩ hk (by rw [rep.value ha.wf]; exact hz)
+      rw [rep.value ha.wf] at result
+      refine ⟨out,left ++ right,result,converted_power first.writes (by omega) writes,?_⟩
+      apply LimbResult.next first.call second
+      · intro M slot s t run
+        simp only [math.rationals.try_power,run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M slot s t reason stop
+        simp [math.rationals.try_power,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  | Large x =>
+    have base : Parts.Operand x := ⟨ha.wf.1,ha.fits⟩
+    cases e with
+    | Small y =>
+      obtain ⟨q,left,rep,count,first⟩ := small_parts_checked (x := y) he.wf
+      obtain ⟨out,right,result,writes,second⟩ := power_parts_checked base
+        (rep.operand he) ((rep.value he.wf).trans hk) hz
+      refine ⟨out,left ++ right,result,converted_power first.writes (by omega) writes,?_⟩
+      apply LimbResult.next first.call second
+      · intro M slot s t run
+        simp only [math.rationals.try_power,run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      · intro M slot s t reason stop
+        simp [math.rationals.try_power,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    | Large y =>
+      obtain ⟨out,ev,result,writes,checked⟩ :=
+        power_parts_checked (e := y) base ⟨he.wf.1,he.fits⟩ hk hz
+      exact ⟨out,ev,result,⟨writes.1,le_trans writes.2 (by omega)⟩,checked⟩
+
 /-- `power` gives the exact power, or that it is beyond the limit. -/
 @[step]
 theorem power_spec {a e : math.rationals.Rational} (ha : Operand a) (he : Operand e) {k : ℤ}
     (hk : Rational.value e = k) (hz : Rational.value a ≠ 0 ∨ 0 ≤ k) :
     math.rationals.power a e ⦃ x => Exactly (Rational.value a ^ k) x ⦄ := by
-  have general : (do
-      let p ← math.rationals.parts a
-      let p1 ← math.rationals.parts e
-      math.rationals.power_parts p p1) ⦃ x => Exactly (Rational.value a ^ k) x ⦄ := by
-    step with parts_operand ha as ⟨p, hp, hpo, hpv⟩
-    step with parts_operand he as ⟨q, hq, hqo, hqv⟩
-    rw [← hpv]
-    rw [← hpv] at hz
-    rw [← hqv] at hk
-    exact power_parts_spec hp hq hk hz
-  unfold math.rationals.power
-  cases a with
-  | Small x =>
-    cases e with
-    | Small y =>
-      simp only
-      step with power_small_spec (show Small.Wf x from ha.wf) (show Small.Wf y from he.wf) hk hz
-        as ⟨o, ho⟩
-      cases o with
-      | none => exact general
-      | some r =>
-        obtain ⟨hr, hrv⟩ := ho r rfl
-        exact within_exactly hr hrv
-    | Large y => exact general
-  | Large x => exact general
+  obtain ⟨out,events,value,_,checked⟩ := power_checked ha he hk hz
+  have call := checked.direct
+  simp only [math.rationals.power,call,bind_ok,uncurry,math.rationals.direct_exact,spec_ok]
+  exact value
 
 end Lemma.Proofs

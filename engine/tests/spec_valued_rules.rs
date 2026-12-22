@@ -84,7 +84,7 @@ rule via: h.lookup
 rule out: h
 "#;
 fn tax(income: i64) -> lemma_engine::Answer {
-    document::load_ok(BRACKETS).evaluate("income_tax","2026",lemma_engine::data!{"income":lemma_engine::InputValue::Amount(income.into(),"eur".into())}).unwrap()
+    document::load_ok(BRACKETS).evaluate("income_tax","2026","2026", lemma_engine::data!{"income":lemma_engine::InputValue::Amount(income.into(),"eur".into())}).unwrap()
 }
 #[test]
 fn bare_alias_returns_the_basic_instance() {
@@ -176,7 +176,12 @@ rule label:
     );
     for (pick, path, label) in [(false, "rack.low", "latte"), (true, "rack.high", "mocha")] {
         let a = engine
-            .evaluate("order", "2026", lemma_engine::data! {"pick_high":pick})
+            .evaluate(
+                "order",
+                "2026",
+                "2026",
+                lemma_engine::data! {"pick_high":pick},
+            )
             .unwrap();
         assert_eq!(a["label"].format(), Some(label));
         assert_eq!(
@@ -192,7 +197,7 @@ rule label:
         );
     }
     let a = engine
-        .evaluate("order", "2026", lemma_engine::data! {})
+        .evaluate("order", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(document::present_paths(&a, "label"), ["pick_high"]);
 }
@@ -226,7 +231,7 @@ rule label:
   picked.item.name
 "#,
     )
-    .evaluate("order", "2026", lemma_engine::data! {})
+    .evaluate("order", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["label"].format(), Some("latte"));
 }
@@ -264,11 +269,11 @@ fn spec_value_is_veto_when_the_rule_vetoes() {
 #[test]
 fn round_trip_runs_the_spec_with_emitted_data() {
     let engine = document::load_ok(BRACKETS);
-    let plan = engine.plan("tax_bracket", "2026").unwrap();
+    let plan = engine.plan("tax_bracket").unwrap();
     for amount in [30000, 50000] {
         let a = tax(amount);
         let (spec, path) = a["top_bracket"].instance().unwrap();
-        assert_eq!(spec, plan.show().declaration.name);
+        assert_eq!(spec, plan.show("2026").unwrap().declaration.name);
         let mut data = lemma_engine::Data::new();
         for name in ["income", "band", "rate", "extra"] {
             let item = a.get(&format!("{path}.{name}")).unwrap();
@@ -282,7 +287,7 @@ fn round_trip_runs_the_spec_with_emitted_data() {
             match name {
                 "band" => {
                     let (lo, hi) = item.amount_range_in("eur").unwrap();
-                    let endpoint = |q: lemma_engine::core::math::rationals::Parts| {
+                    let endpoint = |q: lemma_engine::Rational| {
                         assert!(!q.is_negative());
                         assert_eq!(q.denominator().limbs, [1]);
                         let n = match q.numerator().limbs.as_slice() {
@@ -298,8 +303,8 @@ fn round_trip_runs_the_spec_with_emitted_data() {
                 _ => data.insert(name, text),
             }
         }
-        let again = plan.evaluate(data).unwrap();
-        for rule in &plan.show().declaration.rules {
+        let again = plan.evaluate("2026", "2026", data).unwrap();
+        for rule in &plan.show("2026").unwrap().declaration.rules {
             let name = rule.name.as_str();
             let original = a.get(&format!("{path}.{name}")).unwrap();
             assert_eq!(again[name].format(), original.format());
@@ -343,7 +348,12 @@ rule total:
   deal.cost
 "#,
     )
-    .evaluate("cart", "2026", lemma_engine::data! {"budget":"0 eur"})
+    .evaluate(
+        "cart",
+        "2026",
+        "2026",
+        lemma_engine::data! {"budget":"0 eur"},
+    )
     .unwrap();
     assert_eq!(a["chosen"].instance(), Some(("item".into(), "deal".into())));
     for key in ["deal.price", "deal.cost"] {
@@ -497,6 +507,7 @@ fn explanation_names_the_chosen_instance_and_its_rule() {
         .evaluate(
             "income_tax",
             "2026-01-01",
+            "2026-01-01",
             lemma_engine::data! {
                 "income":lemma_engine::InputValue::Amount(50000.into(),"eur".into())
             },
@@ -647,7 +658,7 @@ rule lead_via: (items -> first).via
 rule lead: items -> first
 "#,
     )
-    .evaluate("cart", "2026", lemma_engine::data! {"items":[{}]})
+    .evaluate("cart", "2026", "2026", lemma_engine::data! {"items":[{}]})
     .unwrap();
     assert_eq!(document::present_paths(&a, "lead_via"), ["items.1.h.code"]);
     assert_eq!(
@@ -686,7 +697,7 @@ rule chosen_weight:
   chosen.weight
 "#,
     )
-    .evaluate("order", "2026", lemma_engine::data! {})
+    .evaluate("order", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(
         a["chosen"].instance(),

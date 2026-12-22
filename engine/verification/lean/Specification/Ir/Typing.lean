@@ -407,6 +407,9 @@ inductive Typed (P : Program) : Scope → Expr → Ty → Prop where
       (hw : Ty.WF P Γ.definition (.elem (.inst s))) :
       Typed P Γ (.lookup t ks) (.elem (.inst s))
 
+  | isVeto {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ e T) :
+      Typed P Γ (.isVeto e) (.elem .boolean)
+
 /-- `T` is the least type of `e` in `Γ`: a typing of `e` that is below every typing of `e`.
 An expression may have no least type. -/
 def Typed.Least (P : Program) (Γ : Scope) (e : Expr) (T : Ty) : Prop :=

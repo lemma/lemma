@@ -59,10 +59,14 @@ rule total: age + adult_age + twenties
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("test_types", "2026").unwrap();
-    assert_eq!(plan.show().declaration.name, "test_types");
+    let plan = engine.plan("test_types").unwrap();
+    assert_eq!(plan.show("2026").unwrap().declaration.name, "test_types");
     let a = plan
-        .evaluate(lemma_engine::data! {"age":25,"adult_age":30,"twenties":25})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"age":25,"adult_age":30,"twenties":25},
+        )
         .unwrap();
     assert_eq!(a["total"], 80);
 }
@@ -83,6 +87,7 @@ rule x: pi
     .evaluate(
         "finance",
         "2026",
+        "2026",
         lemma_engine::data! {"pi":rust_decimal::Decimal::new(314,2)},
     )
     .unwrap();
@@ -102,16 +107,21 @@ fn test_measure_type_default_before_unit_declarations() {
         rule doubled: price * 2
     "#,
     )
-    .plan("pricing", "2026")
+    .plan("pricing")
     .unwrap();
     assert_eq!(
-        plan.primitive("price"),
+        plan.primitive("2026", "price"),
         Some(lemma_engine::parsing::PrimitiveKind::Measure)
     );
-    assert_eq!(plan.measure_name("price"), Some("money"));
-    assert_eq!(plan.units("price").unwrap(), ["eur", "usd"]);
-    assert_eq!(plan.suggestion("price").unwrap().to_string(), "4 eur");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.measure_name("2026", "price"), Some("money"));
+    assert_eq!(plan.units("2026", "price").unwrap(), ["eur", "usd"]);
+    assert_eq!(
+        plan.suggestion("2026", "price").unwrap().to_string(),
+        "4 eur"
+    );
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "doubled"), ["price"]);
 }
 
@@ -127,16 +137,21 @@ fn test_measure_type_default_after_unit_declarations() {
         rule doubled: money * 2
     "#,
     )
-    .plan("pricing", "2026")
+    .plan("pricing")
     .unwrap();
     assert_eq!(
-        plan.primitive("money"),
+        plan.primitive("2026", "money"),
         Some(lemma_engine::parsing::PrimitiveKind::Measure)
     );
-    assert_eq!(plan.measure_name("money"), Some("money"));
-    assert_eq!(plan.units("money").unwrap(), ["eur", "usd"]);
-    assert_eq!(plan.suggestion("money").unwrap().to_string(), "4 eur");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.measure_name("2026", "money"), Some("money"));
+    assert_eq!(plan.units("2026", "money").unwrap(), ["eur", "usd"]);
+    assert_eq!(
+        plan.suggestion("2026", "money").unwrap().to_string(),
+        "4 eur"
+    );
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "doubled"), ["money"]);
 }
 
@@ -151,10 +166,11 @@ fn test_show_returns_data_in_definition_order() {
         rule total: zebra + alpha + middle
     "#,
     )
-    .plan("ordering", "2026")
+    .plan("ordering")
     .unwrap();
     assert_eq!(
-        plan.show()
+        plan.show("2026")
+            .unwrap()
             .declaration
             .data
             .iter()
@@ -175,7 +191,7 @@ fn test_run_returns_data_in_definition_order() {
         rule total: zebra + alpha + middle
     "#,
     )
-    .evaluate("ordering", "2026", lemma_engine::data! {})
+    .evaluate("ordering", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(
         document::present_paths(&a, "total"),
@@ -195,12 +211,17 @@ fn test_show_splits_prefilled_literal_and_suggestion() {
         rule label: name
     "#,
     )
-    .plan("defaults", "2026")
+    .plan("defaults")
     .unwrap();
-    assert_eq!(plan.suggestion("quantity").unwrap().to_string(), "10");
-    assert!(plan.suggestion("price").is_none());
-    assert!(plan.suggestion("name").is_none());
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(
+        plan.suggestion("2026", "quantity").unwrap().to_string(),
+        "10"
+    );
+    assert!(plan.suggestion("2026", "price").is_none());
+    assert!(plan.suggestion("2026", "name").is_none());
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["price"], 99);
     assert_eq!(document::present_paths(&a, "total"), ["quantity"]);
     assert_eq!(document::present_paths(&a, "label"), ["name"]);
@@ -219,15 +240,20 @@ fn test_show_measure_default_is_value() {
         rule doubled: salary * 2
     "#,
     )
-    .plan("salary", "2026")
+    .plan("salary")
     .unwrap();
     assert_eq!(
-        plan.primitive("salary"),
+        plan.primitive("2026", "salary"),
         Some(lemma_engine::parsing::PrimitiveKind::Measure)
     );
-    assert_eq!(plan.units("salary").unwrap(), ["eur", "usd"]);
-    assert_eq!(plan.suggestion("salary").unwrap().to_string(), "3000 eur");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.units("2026", "salary").unwrap(), ["eur", "usd"]);
+    assert_eq!(
+        plan.suggestion("2026", "salary").unwrap().to_string(),
+        "3000 eur"
+    );
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "doubled"), ["salary"]);
 }
 
@@ -244,15 +270,20 @@ fn test_typedef_default_inherits_through_extension_chain() {
             rule doubled: final_price * 2
             "#,
     )
-    .plan("chain", "2026")
+    .plan("chain")
     .unwrap();
     assert_eq!(
-        plan.primitive("final_price"),
+        plan.primitive("2026", "final_price"),
         Some(lemma_engine::parsing::PrimitiveKind::Measure)
     );
-    assert_eq!(plan.units("final_price").unwrap(), ["eur"]);
-    assert_eq!(plan.suggestion("final_price").unwrap().to_string(), "4 eur");
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.units("2026", "final_price").unwrap(), ["eur"]);
+    assert_eq!(
+        plan.suggestion("2026", "final_price").unwrap().to_string(),
+        "4 eur"
+    );
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(document::present_paths(&a, "doubled"), ["final_price"]);
 }
 
@@ -287,7 +318,7 @@ fn child_measure_may_add_new_unit() {
             rule r: amount as eur
             "#,
     )
-    .evaluate("money_type", "2026", lemma_engine::data! {})
+    .evaluate("money_type", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["r"].format(), Some("91 eur"));
 }

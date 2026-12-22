@@ -375,7 +375,7 @@ pub fn select_plan(
     repository_qualifier: Option<&str>,
     specification_name: Option<&str>,
     effective: Option<&str>,
-) -> Result<lemma_engine::Plan> {
+) -> Result<crate::evaluation::Target> {
     let engine = crate::workspace::compile_workspace(source_path)?;
     let names = crate::catalog::workspace_names(&engine);
     let target: lemma_engine::SpecName = match (repository_qualifier, specification_name) {
@@ -394,8 +394,9 @@ pub fn select_plan(
         },
     };
     let plan = match effective {
-        Some(instant) => engine.plan(target, instant),
-        None => engine.plan(
+        Some(instant) => crate::evaluation::Target::new(&engine, target, instant),
+        None => crate::evaluation::Target::new(
+            &engine,
             target,
             chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6),
         ),
@@ -414,7 +415,7 @@ pub fn select_request(
     source: &Path,
     arguments: &[String],
     effective: Option<&str>,
-) -> Result<(lemma_engine::Plan, serde_json::Value)> {
+) -> Result<(crate::evaluation::Target, serde_json::Value)> {
     let args = parse_evaluate_args(arguments)?;
     let payload = request_payload(args.stdin_data, &args.data)?;
     let plan = positional_plan(source, &args.positionals, effective)?;
@@ -425,7 +426,7 @@ fn positional_plan(
     source: &Path,
     positionals: &[String],
     effective: Option<&str>,
-) -> Result<lemma_engine::Plan> {
+) -> Result<crate::evaluation::Target> {
     let (repo, name) = match positionals {
         [] => (None, None),
         [spec] => (Some(spec.as_str()), None),
@@ -503,16 +504,24 @@ fn show_command(
     effective: Option<&str>,
     json: bool,
 ) -> Result<()> {
-    let plan = select_plan(
+    let target = select_plan(
         source_path,
         repository_qualifier,
         specification_name,
         effective,
     )?;
     if json {
-        println!("{}", serde_json::to_string_pretty(&plan.input_schema())?);
+        println!(
+            "{}",
+            serde_json::to_string_pretty(
+                &target
+                    .plan
+                    .input_schema(target.effective_at)
+                    .expect("BUG: validated target has a schema")
+            )?
+        );
     } else {
-        print!("{}", crate::catalog::show_text(&plan));
+        print!("{}", crate::catalog::show_text(&target));
     }
     Ok(())
 }

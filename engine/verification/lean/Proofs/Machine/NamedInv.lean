@@ -38,50 +38,6 @@ theorem IxRep.unique {ix : eval.paths.PathIndex} {a b : List Usize} (ha : IxRep 
       fun x y hxy => (Prod.mk.inj hxy).1
     exact List.map_injective_iff.mpr hinj h
 
-/-- Distinct keys that a request names are at most the paths of the request. -/
-theorem nodup_reqPaths_le {c : Ctx} (hR : c.RequestRepresentable) {ks : List Key}
-    (hn : ks.Nodup) (hs : ∀ k ∈ ks, k ∈ c.reqPaths) : ks.length ≤ c.requestPaths := by
-  have hfin : c.reqPaths.Finite := Encode.reqPaths_finite hR
-  have hsub : (↑ks.toFinset : Set Key) ⊆ c.reqPaths := fun k hk => hs k (by simpa using hk)
-  have := Set.ncard_le_ncard hsub hfin
-  rw [Set.ncard_coe_finset, List.toFinset_card_of_nodup hn] at this
-  exact this
-
-/-- The paths found are paths of the request, each found once. -/
-theorem FoundRep.length_le {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx}
-    {M : Memo} {ix : eval.paths.PathIndex} {found : List eval.paths.Found} {qs : List Usize}
-    {As : List FAbs} (h : FoundRep nodes heap c M ix found qs As) (hw : WfHeap nodes heap)
-    (hR : c.RequestRepresentable) : found.length ≤ c.requestPaths := by
-  have key : ∀ (i : Nat) (A : FAbs), As[i]? = some A → ∃ q : Usize, qs[i]? = some q ∧
-      PathRep heap q.val A.1 ∧
-      A.1 ∈ c.reqPaths := by
-    intro i A hA
-    have hi : i < As.length := (List.getElem?_eq_some_iff.mp hA).1
-    have hif : i < found.length := by rw [← h.lenA]; exact hi
-    have hiq : i < qs.length := by rw [h.lenq]; exact hif
-    obtain ⟨hp, hr, -⟩ := h.ent i _ _ A (List.getElem?_eq_getElem hiq)
-      (List.getElem?_eq_getElem hif) hA
-    exact ⟨_, List.getElem?_eq_getElem hiq, hp, hr⟩
-  have hn : (As.map (·.1)).Nodup := by
-    rw [List.nodup_iff_injective_getElem]
-    rintro ⟨i, hi⟩ ⟨j, hj⟩ hij
-    simp only [List.length_map] at hi hj
-    simp only [List.getElem_map] at hij
-    obtain ⟨q, hq, hp, -⟩ := key i _ (List.getElem?_eq_getElem hi)
-    obtain ⟨q', hq', hp', -⟩ := key j _ (List.getElem?_eq_getElem hj)
-    rw [hij] at hp
-    have e : q = q' := UScalar.eq_of_val_eq (given_pathRep_inj hw hp hp')
-    subst e
-    have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp hq).1 h.ix.nodup).mp
-      (hq.trans hq'.symm)
-    exact Fin.ext this
-  have := nodup_reqPaths_le hR hn (fun k hk => by
-    obtain ⟨A, hA, rfl⟩ := List.mem_map.mp hk
-    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hA
-    exact (key i A hi).choose_spec.2.2)
-  rw [List.length_map, h.lenA] at this
-  exact this
-
 /-- What is found of the paths that supplied values name is right, for a heap and a memo: the
 facts of the paths, the instances found, and no more paths than the request names. -/
 def NInv (ctx : eval.context.Ctx) (c : Ctx) (heap : eval.heap.Heap) (M : Memo)

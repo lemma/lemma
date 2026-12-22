@@ -12,7 +12,7 @@ data surcharge: number
 rule net: charge * 2
 rule total: net + net unless rush then surcharge";
     e.load(source)?;
-    let a = e.evaluate("fees", "2026", data! {"charge":12,"rush":false})?;
+    let a = e.evaluate("fees", "2026", "2026", data! {"charge":12,"rush":false})?;
     let g = a["total"].explain();
     assert_eq!(a["total"], 48);
     assert!(std::ptr::eq(g, a["total"].explain()));
@@ -56,6 +56,7 @@ rule in_grams: bag.weight as gram",
     let a = e.evaluate(
         "calc",
         "2026",
+        "2026",
         data! {"bag.weight":InputValue::Amount(12.into(),"kg".into())},
     )?;
     let g = a["in_grams"].explain();
@@ -74,8 +75,11 @@ fn exact_values_survive_presentation_and_serialization() -> Result<(), Error> {
 data participants: number
 rule share: -1 / participants",
     )?;
-    let plan = e.plan("shares", "2026")?;
-    let responses = [3, 0, 3].map(|n| plan.evaluate(data! {"participants":n}).unwrap());
+    let plan = e.plan("shares")?;
+    let responses = [3, 0, 3].map(|n| {
+        plan.evaluate("2026", "2026", data! {"participants":n})
+            .unwrap()
+    });
     let graph = responses[0]["share"].explain();
     let json = serde_json::to_value(graph.root().unwrap()).unwrap();
     assert_eq!(

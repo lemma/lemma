@@ -211,18 +211,29 @@ theorem s1_choose_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     eval.steps.step_choose heap memo place default branches true ⦃ r =>
       CRel nodes heap r (CFl (Memo.ofEntries es) Φ d [] bl.reverse) ⦄ := by
   have hblen := s1_branches_length hbr
-  unfold eval.steps.step_choose eval.steps.step_choose_loop
+  unfold eval.steps.step_choose eval.steps.try_choose eval.steps.try_choose_loop
+  refine spec_bind (Pₘ := fun result =>
+    match result.1 with
+    | .Ok r => CRel nodes heap r (CFl (Memo.ofEntries es) Φ d [] bl.reverse)
+    | .Err _ => False) ?_ ?_
+  case refine_2 =>
+    rintro ⟨r,st⟩ h
+    cases r with
+    | Err => contradiction
+    | Ok => exact (spec_ok _).mpr h
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => q.2.val)
-    (inv := fun q => q.2.val ≤ branches.val.length ∧
-      q.1.val.length + q.2.val ≤ branches.val.length ∧
-      ∃ rs, List.Forall₂ (PlaceRep nodes heap) q.1.val rs ∧
-        CFl (Memo.ofEntries es) Φ d rs (bl.take q.2.val).reverse =
+    (measure := fun (q : plan.occurrences.Direct × alloc.vec.Vec eval.outcome.Place × Usize) => q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ branches.val.length ∧
+      q.2.1.val.length + q.2.2.val ≤ branches.val.length ∧
+      ∃ rs, List.Forall₂ (PlaceRep nodes heap) q.2.1.val rs ∧
+        CFl (Memo.ofEntries es) Φ d rs (bl.take q.2.2.val).reverse =
           CFl (Memo.ofEntries es) Φ d [] bl.reverse)
-  · rintro ⟨reads, i⟩ ⟨hi, hl, rs, hr1, hJ⟩
+  · rintro ⟨st, reads, i⟩ ⟨hi, hl, rs, hr1, hJ⟩
     simp only at hi hl hJ ⊢
-    unfold eval.steps.step_choose_loop.body
-    simp only [ite_true]
+    unfold eval.steps.try_choose_loop.body
+    simp only [ite_true,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
     have hplen : branches.val.length < Usize.max := hlenb
     by_cases hi0 : i > 0#usize
     · simp only [hi0, ↓reduceIte]
@@ -374,16 +385,19 @@ theorem s1_choose_stuck {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hst : CFl (Memo.ofEntries es) Φ d [] bl.reverse = .stuck) :
     ∀ r, eval.steps.step_choose heap memo place default branches true = ok r → False := by
   have hblen := s1_branches_length hbr
-  unfold eval.steps.step_choose eval.steps.step_choose_loop
+  unfold eval.steps.step_choose eval.steps.try_choose eval.steps.try_choose_loop
   intro r hr
-  refine s1_loop_partial (fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => q.2.val)
-    (fun q => q.2.val ≤ branches.val.length ∧
-      ∃ rs, CFl (Memo.ofEntries es) Φ d rs (bl.take q.2.val).reverse =
-          CFl (Memo.ofEntries es) Φ d [] bl.reverse) (fun _ => False) _ ?_ _ _ rfl ?_ r hr
-  · rintro ⟨reads, i⟩ ⟨hi, rs, hJ⟩ y hy
+  obtain ⟨result,run,_⟩ := s1_bind_ok_inv hr
+  refine s1_loop_partial (fun (q : plan.occurrences.Direct × alloc.vec.Vec eval.outcome.Place × Usize) => q.2.2.val)
+    (fun q => q.2.2.val ≤ branches.val.length ∧
+      ∃ rs, CFl (Memo.ofEntries es) Φ d rs (bl.take q.2.2.val).reverse =
+          CFl (Memo.ofEntries es) Φ d [] bl.reverse) (fun _ => False) _ ?_ _ _ rfl ?_ result run
+  · rintro ⟨st, reads, i⟩ ⟨hi, rs, hJ⟩ y hy
     simp only at hi hJ ⊢
-    unfold eval.steps.step_choose_loop.body at hy
-    simp only [ite_true] at hy
+    unfold eval.steps.try_choose_loop.body at hy
+    simp only [ite_true,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at hy
     rw [hst] at hJ
     by_cases hi0 : i > 0#usize
     · simp only [hi0, ↓reduceIte] at hy

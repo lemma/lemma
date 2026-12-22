@@ -1,5 +1,8 @@
 module
 public import Specification.Link.Steps
+public import Proofs.Math.NaturalsMachine
+public import Proofs.Math.RationalsMake
+public import Proofs.Heap.Draft
 
 /-! The readers of the arrays of the heap (`engine/src/core/eval/heap.rs`): `range_of` gives the elements
 of a range (`spanOf`), and `Heap::rational` gives the representation of a number of a cell
@@ -48,85 +51,60 @@ theorem range_of_deref_spec {α : Type} (v : alloc.vec.Vec (alloc.vec.Vec α)) (
   rw [hv] at this
   exact this
 
-/-- The limbs of a large number, read one by one: the first `n` go to the numerator, the others to
-the denominator. -/
-theorem rational_loop_spec (n : Usize) (w : Slice U32) (num den : alloc.vec.Vec U32) (i : Usize)
-    (hi : i.val ≤ w.val.length)
-    (hnum : num.val = w.val.take (min i.val n.val))
-    (hden : den.val = (w.val.take i.val).drop n.val) :
-    eval.heap.Heap.rational_loop n w num den i ⦃ r =>
-      r.1.val = w.val.take n.val ∧ r.2.val = w.val.drop n.val ⦄ := by
-  unfold eval.heap.Heap.rational_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec U32 × alloc.vec.Vec U32 × Usize) => w.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ w.val.length ∧ q.1.val = w.val.take (min q.2.2.val n.val) ∧
-      q.2.1.val = (w.val.take q.2.2.val).drop n.val)
-  · rintro ⟨nu, de, j⟩ ⟨hj, hnu, hde⟩
-    simp only at hj hnu hde ⊢
-    unfold eval.heap.Heap.rational_loop.body
-    have hwm : w.val.length ≤ Usize.max := w.property
-    by_cases hlt : j < Slice.len w
-    · simp only [hlt, ↓reduceIte]
-      have hj' : j.val < w.val.length := by scalar_tac
-      have hta : w.val.take (j.val + 1) = w.val.take j.val ++ [w.val[j.val]] := by
-        rw [List.take_add_one]; simp [hj']
-      by_cases hn : j < n
-      · simp only [hn, ↓reduceIte]
-        have hn' : j.val < n.val := by scalar_tac
-        step as ⟨x, hx⟩
-        have hnul : nu.val.length < Usize.max := by
-          rw [hnu, List.length_take]; omega
-        step with alloc.vec.Vec.push_spec nu x hnul as ⟨nu', hnu'⟩
-        step as ⟨j', hj''⟩
-        refine ⟨by omega, ?_, ?_, by omega⟩
-        · rw [hnu', hnu, hj'', show min j.val n.val = j.val by omega,
-            show min (j.val + 1) n.val = j.val + 1 by omega, hta, hx]
-        · rw [hde, hj'', hta, List.drop_append, List.drop_eq_nil_of_le (by simp; omega)]
-          simp
-          omega
-      · simp only [hn, ↓reduceIte]
-        have hn' : n.val ≤ j.val := by scalar_tac
-        step as ⟨x, hx⟩
-        have hdel : de.val.length < Usize.max := by
-          rw [hde, List.length_drop, List.length_take]; omega
-        step with alloc.vec.Vec.push_spec de x hdel as ⟨de', hde'⟩
-        step as ⟨j', hj''⟩
-        refine ⟨by omega, ?_, ?_, by omega⟩
-        · rw [hnu, hj'', show min j.val n.val = n.val by omega,
-            show min (j.val + 1) n.val = n.val by omega]
-        · rw [hde', hde, hj'', hta, List.drop_append_of_le_length (by simp; omega), hx]
-    · simp only [hlt, ↓reduceIte]
-      have hj' : j.val = w.val.length := by scalar_tac
-      simp only [spec_ok]
-      rw [hj'] at hnu hde
-      rw [List.take_of_length_le (by omega)] at hde
-      refine ⟨?_, hde⟩
-      rw [hnu]
-      rcases Nat.le_total n.val w.val.length with h | h
-      · rw [Nat.min_eq_right h]
-      · rw [Nat.min_eq_left h, List.take_of_length_le (by omega), List.take_of_length_le h]
-  · exact ⟨hi, hnum, hden⟩
+open HeapSpec Lemma.Ir.Execution
 
-/-- `Heap::rational`: the representation that the number of a cell stands for. -/
+theorem read_draft {heap : eval.heap.Heap} {x : eval.heap.Number}
+    {r : math.rationals.Rational} (h : NumberRep heap x r) :
+    eval.heap.number_view heap x = ok (numDraft r) :=
+  (number_view_eq_ok_iff ..).mpr ((numberRep_iff ..).mp h)
+
+/-- The two large magnitudes are read in storage order, with a separate
+decision for each allocation. Small values require neither copy. -/
+theorem rational_read (heap : eval.heap.Heap) {x : eval.heap.Number}
+    {r : math.rationals.Rational} (h : NumberRep heap x r) :
+    LimbResult (fun slot s => eval.heap.Heap.try_rational slot heap x s) r (rationalWrites r) := by
+  have view := read_draft h
+  cases r with
+  | Small s =>
+    intro M trace slot state prior fresh live
+    simp [eval.heap.Heap.try_rational,view,numDraft,rationalWrites]
+    exact CopyTrace.done _ live
+  | Large p =>
+    intro M trace slot state prior fresh live
+    rw [rationalWrites,Execution.magnitudeCopy,← List.append_assoc]
+    simp only [eval.heap.Heap.try_rational,view,numDraft,bind_ok]
+    apply (copy_checked p.numerator fresh live).thenCall
+    · intro t call here
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      apply (copy_checked p.denominator fresh here).map
+      · intro u success
+        simp only [success,bind_ok,uncurry]
+      · intro u reason failure
+        simp [failure,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro t reason failure
+      simp [failure,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
+theorem rational_checked (heap : eval.heap.Heap) {x : eval.heap.Number}
+    {r : math.rationals.Rational} (h : NumberRep heap x r) (valid : Rational.Valid r) :
+    ∃ events, ArithmeticCall (fun slot s => eval.heap.Heap.try_rational slot heap x s) r events := by
+  exact ⟨_,wider_limbs (by decide) (rational_writes valid).1, rational_read heap h⟩
+
+/-- Every stored number, including a number not used as a comparison operand,
+can be read in its original representation. -/
 theorem rational_spec (heap : eval.heap.Heap) {x : eval.heap.Number}
     {r : math.rationals.Rational} (h : NumberRep heap x r) :
     eval.heap.Heap.rational heap x ⦃ q => q = r ⦄ := by
-  cases x with
+  have view := read_draft h
+  cases r with
   | Small s =>
-    simp only [NumberRep] at h
-    subst h
-    simp [eval.heap.Heap.rational]
-  | Large neg s n =>
-    obtain ⟨p, rfl, hneg, hs, hn, hnum, hden⟩ := h
-    unfold eval.heap.Heap.rational
-    step with range_of_deref_spec heap.words s hs as ⟨w, hw⟩
-    step with rational_loop_spec n w (alloc.vec.Vec.new U32) (alloc.vec.Vec.new U32) 0#usize
-      (by simp) (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]) as ⟨n1, d1, hn1, hd1⟩
-    obtain ⟨a, ⟨na⟩, ⟨da⟩⟩ := p
-    simp only at hneg hnum hden ⊢
-    subst hneg
-    rw [(alloc.vec.Vec.eq_iff n1 na).mpr (by rw [hn1, hnum, hw]),
-      (alloc.vec.Vec.eq_iff d1 da).mpr (by rw [hd1, hden, hw])]
+    simp [eval.heap.Heap.rational,eval.heap.Heap.try_rational,view,numDraft]
+  | Large p =>
+    have a := LimbCall.direct (copy_checked p.numerator)
+    have b := LimbCall.direct (copy_checked p.denominator)
+    simp [eval.heap.Heap.rational,eval.heap.Heap.try_rational,view,numDraft,a,b,
+      core.result.Result.Insts.CoreOpsTry.branch,uncurry]
 
 /-- `Heap::words_of`: the words of a range that lies within a chunk. -/
 theorem words_of_spec (heap : eval.heap.Heap) (s : eval.heap.Span) (h : SpanIn heap.words.val s) :

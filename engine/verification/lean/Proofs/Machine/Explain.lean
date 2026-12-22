@@ -1,6 +1,6 @@
 module
 public import Proofs.Machine.Eval
-public import Proofs.Machine.ExplainWalk
+public import Proofs.Machine.ExplainFinish
 public import Proofs.TotalExists
 
 /-! `explain` refines its law or stops for the work of the answer, and the machine meets the laws
@@ -87,9 +87,9 @@ theorem explain_proof (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determ
     { allE := hall, db := Lemma.F1.f1_dimBounded_answer hset hA hall, num := numsFit_answer hset hA hall,
       has := placesInProgram_answer hset hA hall, env := henv, work := machineWork_for c es,
       room := by omega }
-  obtain ⟨⟨r, heap2⟩, hr, -, hwf2, hpost⟩ :=
+  obtain ⟨⟨r, heap2⟩, hr, ⟨-, hwf2, hpost⟩, -⟩ :=
     spec_imp_exists (explain_place_spec (rustNamed hS hC) F place hpl hentry)
-  refine ⟨r, heap2, by unfold eval.explain; exact hr, returns_of_stopped ?_⟩
+  refine ⟨r, heap2, hr, returns_of_stopped ?_⟩
   cases r with
   | Err s => exact hpost
   | Ok xs =>

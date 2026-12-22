@@ -12,7 +12,7 @@ rule result: 5 and true
     let mut engine = Engine::new();
     let result = engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026").map(drop));
+        .and_then(|()| engine.plan("test").map(drop));
     assert!(result.is_err(), "Should reject non-boolean in 'and'");
     let errs = result.unwrap_err();
     let lemma_engine::Error::Source { message, .. } = errs else {
@@ -32,7 +32,7 @@ rule result: flag and 5
     let mut engine = Engine::new();
     let result = engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026").map(drop));
+        .and_then(|()| engine.plan("test").map(drop));
     assert!(
         result.is_err(),
         "Should reject non-boolean right operand of 'and'"
@@ -56,7 +56,7 @@ rule value: "default"
     let mut engine = Engine::new();
     let result = engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026").map(drop));
+        .and_then(|()| engine.plan("test").map(drop));
     assert!(
         result.is_err(),
         "Should reject mixing text and number types"
@@ -80,7 +80,7 @@ rule result: time1 and time2
     let mut engine = Engine::new();
     let result = engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026").map(drop));
+        .and_then(|()| engine.plan("test").map(drop));
     assert!(
         result.is_err(),
         "Should reject time values in logical operators"
@@ -104,7 +104,7 @@ rule bad: sqrt price
     let mut engine = Engine::new();
     let result = engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026").map(drop));
+        .and_then(|()| engine.plan("test").map(drop));
     assert!(
         result.is_err(),
         "sqrt(measure) should be rejected at planning"

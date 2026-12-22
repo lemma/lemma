@@ -102,15 +102,15 @@ theorem gvr_item_paths {c : Ctx} {d l : Nat} {E : Elem} {x : ReqVal}
 
 /-- What the readings of the items of a list need (`SeqKnown`), from what the reading of the list
 has. -/
-theorem gvr_list_known {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {es : List Entry}
+theorem gvr_list_known {cap : Nat} {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {es : List Entry}
     {I : Instance} {l : Nat} {E : Elem} {known : eval.given.KnownPaths} {xs : List ReqVal}
     {ns : List Nat} (hshape : Shape c I.definition l (.list E) (.list xs))
     (hstep : ReqStepRoom (.list xs)) (hnm : (ReqVal.list xs).Named)
     (hkn : KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es)
       (Shape c I.definition l (.list E) (.list xs)) known (.list xs))
     (hns : List.Forall₂ (KnownReads heap known) (ReqVal.list xs).pathsRead ns)
-    (hnsum : ns.sum ≤ pathsRoom) :
-    ∃ bs, SeqKnown ctx heap c es I l E known bs xs ∧ bs.sum = ns.sum + ns.length := by
+    (hnsum : ns.sum ≤ cap) :
+    ∃ bs, SeqKnownWithin cap ctx heap c es I l E known bs xs ∧ bs.sum = ns.sum + ns.length := by
   obtain ⟨nsl, hall, hsum⟩ := gvr_paths_split (show List.Forall₂ _ (xs.flatMap itemPaths) ns from hns)
   refine ⟨nsl.map fun n => n.sum + n.length, ?_, hsum⟩
   intro k x hx
@@ -137,12 +137,12 @@ theorem gvr_list_known {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
 
 theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     (hShapeElem : GvShapeElem) (hShapeTop : GvShapeTop) (hAmount : Helper.readsAmountNamed)
-    (hPrim : GvPrimOutSBounded) (hRU : GvRatioUnitSize) :
+    (hRU : GvRatioUnitSize) :
     Helper.readsTop := by
   intro ctx heap c memo es known s id Φ I l T rv ns hE hPd hSz hMem hS hrv hdim hstep hnm hkn hns
     hnsum hroom hcs
   obtain ⟨hP, hWP, hwf, hδ, hT⟩ := gvr_env_parts hE
-  have hElem := helper_readsElem_proof hRaise hShapeLeaf hShapeElem hAmount hPrim hRU
+  have hElem := helper_readsElem_proof hRaise hShapeLeaf hShapeElem hAmount hRU
   obtain ⟨rvR, hget⟩ := Lemma.Machine.reqValRep_node hrv
   unfold eval.given.reads_top
   rw [Lemma.Link.HeapSpec.vec_index_ok hget]
@@ -161,8 +161,6 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       cases T with
       | elem E =>
         dsimp only
-        rw [HeapSpec.copy_elem_ok]
-        simp only [bind_ok]
         have hte : topCells rv = elemCells rv := by
           cases hshape <;> rfl
         rw [hte] at hroom ⊢
@@ -185,8 +183,6 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             rw [hget] at h
             obtain rfl := Option.some.inj h
             dsimp only
-            rw [HeapSpec.copy_elem_ok]
-            simp only [bind_ok]
             have hself := hstep (.list xs) .refl
             obtain ⟨bs, hK, hbsum⟩ := gvr_list_known (ctx := ctx) (es := es) hshape0 hstep hnm hkn
               hns hnsum

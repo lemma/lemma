@@ -383,7 +383,7 @@ fn assert_ratio_literal(code: &str, expected: rust_decimal::Decimal, display: &s
     use lemma_engine::{data, Value};
     let mut engine = lemma_engine::Engine::new();
     engine.load(("literals.lemma", code)).unwrap();
-    let answer = engine.evaluate("s", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("s", "2026", "2026", data! {}).unwrap();
     let result = &answer["out"];
     assert!(result.violations().is_empty());
     let root = result.explain().root().unwrap();
@@ -474,7 +474,7 @@ rule out: r
         ))
         .unwrap();
     let answer = engine
-        .evaluate("s", "2026", lemma_engine::data! {})
+        .evaluate("s", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     let result = &answer["out"];
     assert!(result.violations().is_empty());

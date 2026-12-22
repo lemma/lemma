@@ -24,13 +24,51 @@ pub fn merge_arguments(payload: &mut Value, arguments: &[String]) -> Result<()> 
     Ok(())
 }
 
-pub fn bind(plan: &Plan, mut payload: Value, arguments: &[String]) -> Result<Data> {
+/// The host request selects a date. The compiled plan itself is reusable.
+pub struct Target {
+    pub plan: Plan,
+    pub effective_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl Target {
+    pub fn new<'a, 'b>(
+        engine: &lemma_engine::Engine,
+        spec: impl Into<lemma_engine::SpecName<'a>>,
+        effective_at: impl Into<lemma_engine::Effective<'b>>,
+    ) -> Result<Self, lemma_engine::Error> {
+        let effective_at = chrono::DateTime::try_from(effective_at.into())?;
+        let plan = engine.plan(spec)?;
+        plan.show(effective_at)?;
+        Ok(Self { plan, effective_at })
+    }
+    pub fn spec(&self) -> &lemma_engine::Spec {
+        self.plan
+            .show(self.effective_at)
+            .expect("BUG: validated target must have a declaration")
+    }
+}
+
+pub struct Inputs {
+    pub data: Data,
+    pub evaluation_at: String,
+}
+
+pub fn bind(target: &Target, mut payload: Value, arguments: &[String]) -> Result<Inputs> {
     merge_arguments(&mut payload, arguments)?;
-    let Value::Object(fields) = payload else {
+    let Value::Object(mut fields) = payload else {
         unreachable!("BUG: merge_arguments requires an object")
     };
+    // The host payload can override the host clock. It never becomes a business field.
+    let evaluation_at = match fields.remove("now") {
+        Some(Value::String(date)) => date,
+        Some(_) => bail!("now requires a date"),
+        None => crate::openapi::now().to_string(),
+    };
     if fields.is_empty() {
-        return Ok(Data::new());
+        return Ok(Inputs {
+            data: Data::new(),
+            evaluation_at,
+        });
     }
     let mut pending = vec![(fields, String::new(), 0usize)];
     let mut objects = vec![Data::new()];
@@ -45,7 +83,7 @@ pub fn bind(plan: &Plan, mut payload: Value, arguments: &[String]) -> Result<Dat
             let name = field.to_ascii_lowercase();
             ensure!(names.insert(name.clone()), "Duplicate data key '{name}'");
             let path = format!("{prefix}{name}");
-            match plan.input_kind(&path)? {
+            match target.plan.input_kind(target.effective_at, &path)? {
                 InputKind::Rows => {
                     let Value::Array(rows) = value else {
                         bail!("{path}: expected an array of rows");
@@ -89,7 +127,10 @@ pub fn bind(plan: &Plan, mut payload: Value, arguments: &[String]) -> Result<Dat
             .collect();
         objects[parent].insert(name, InputValue::Rows(rows));
     }
-    Ok(objects.swap_remove(0))
+    Ok(Inputs {
+        data: objects.swap_remove(0),
+        evaluation_at,
+    })
 }
 
 fn literal(kind: PrimitiveKind, value: Value, direct: bool) -> Result<InputValue> {
@@ -141,7 +182,7 @@ fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
             let (magnitude, unit) = raw
                 .split_once(char::is_whitespace)
                 .ok_or_else(|| anyhow!("expected a measure unit"))?;
-            InputValue::Amount(magnitude.parse::<DecimalNumber>()?, unit.trim().into())
+            InputValue::Amount(magnitude.parse::<DecimalNumber>()?.into(), unit.trim().into())
         }
         PrimitiveKind::Ratio => {
             if let Some(value) = raw.strip_suffix("%%") {
@@ -163,14 +204,14 @@ use super_table::{presets, Table};
 type Rows<'a> = indexmap::IndexMap<String, (&'a lemma_engine::Spec, String)>;
 
 pub struct Evaluation<'a> {
-    plan: &'a Plan,
+    target: &'a Target,
     answer: Answer,
     rules: Vec<&'a str>,
 }
 
 impl<'a> Evaluation<'a> {
-    pub fn run(plan: &'a Plan, data: Data, selected: &[String]) -> Result<Self> {
-        let declared = &plan.show().declaration.rules;
+    pub fn run(target: &'a Target, inputs: Inputs, selected: &[String]) -> Result<Self> {
+        let declared = &target.spec().declaration.rules;
         let rules = if selected.is_empty() {
             declared.iter().map(|rule| rule.name.as_str()).collect()
         } else {
@@ -187,8 +228,12 @@ impl<'a> Evaluation<'a> {
             rules
         };
         Ok(Self {
-            plan,
-            answer: plan.evaluate(data)?,
+            target,
+            answer: target.plan.evaluate(
+                target.effective_at,
+                &inputs.evaluation_at,
+                inputs.data,
+            )?,
             rules,
         })
     }
@@ -210,7 +255,7 @@ impl<'a> Evaluation<'a> {
             Evaluated::Boolean(b) => result["boolean"] = json!(b),
             Evaluated::Text(text) => result["text"] = json!(text),
             Evaluated::Number(_) => {
-                let field = match self.plan.primitive(name) {
+                let field = match self.target.plan.primitive(self.target.effective_at, name) {
                     Some(PrimitiveKind::Date) => "date",
                     Some(PrimitiveKind::Time) => "time",
                     _ => "number",
@@ -219,6 +264,7 @@ impl<'a> Evaluation<'a> {
             }
             Evaluated::Instance => {
                 let (declaration, instance) = self
+                    .target
                     .plan
                     .evaluated_instance(outcome)
                     .expect("BUG: an instance has a definition");
@@ -273,7 +319,7 @@ impl<'a> Evaluation<'a> {
         let mut table = Vec::new();
         while table.len() < paths.len() {
             let (spec, path) = paths[table.len()].clone();
-            let mut row = json!({"spec":spec.declaration.name,"effective":self.plan.effective(),"data":{},"rules":{}});
+            let mut row = json!({"spec":spec.declaration.name,"effective":self.target.effective_at,"data":{},"rules":{}});
             if let Some(repository) = &spec.repository {
                 row["repository"] = json!(repository);
             }
@@ -306,7 +352,7 @@ impl<'a> Evaluation<'a> {
             row["violations"] = json!(violations);
             row["missing_data"] = json!(missing);
             row["vetoed"] = json!(!violations.is_empty());
-            if let Some(primitive) = self.plan.primitive(name) {
+            if let Some(primitive) = self.target.plan.primitive(self.target.effective_at, name) {
                 row["rule_type"] = json!(primitive.to_string());
             } else if let Some(kind) = row["value"]["type"].as_str() {
                 row["rule_type"] = json!(kind);
@@ -322,7 +368,7 @@ impl<'a> Evaluation<'a> {
             if !choices.is_empty() {
                 row["missing_data_options"] = choices.into();
             }
-            if let Some(units) = self.plan.units(name) {
+            if let Some(units) = self.target.plan.units(self.target.effective_at, name) {
                 let amounts = units
                     .into_iter()
                     .filter_map(|unit| {
@@ -359,13 +405,13 @@ impl<'a> Evaluation<'a> {
             }
             results.insert(name.to_owned(), row);
         }
-        let spec = &self.plan.show().declaration;
+        let spec = &self.target.spec().declaration;
         let mut response =
-            json!({"spec":spec.name,"effective":self.plan.effective(),"results":results});
+            json!({"spec":spec.name,"effective":self.target.effective_at,"results":results});
         if let Some(start) = spec.effective_from() {
             response["spec_effective_from"] = json!(start);
         }
-        if let Some(end) = self.plan.effective_to() {
+        if let Some(end) = self.target.plan.effective_to(self.target.effective_at) {
             response["spec_effective_to"] = json!(end);
         }
         if !rows.is_empty() {
@@ -392,7 +438,7 @@ impl<'a> Evaluation<'a> {
         self.rules
             .iter()
             .find_map(|&rule| self.answer[rule].options(path))
-            .or_else(|| self.plan.options(path))
+            .or_else(|| self.target.plan.options(self.target.effective_at, path))
     }
 
     pub fn explanations(&self) -> String {
@@ -455,8 +501,8 @@ rule charge: quantity * 10
   unless waived then 0",
             )
             .unwrap();
-        let plan = engine.plan("pricing", "2026").unwrap();
-        let evaluation = Evaluation::run(&plan, Data::new(), &[]).unwrap();
+        let plan = Target::new(&engine, "pricing", "2026").unwrap();
+        let evaluation = Evaluation::run(&plan, bind(&plan, json!({}), &[]).unwrap(), &[]).unwrap();
         assert_eq!(
             evaluation.missing().into_iter().collect::<Vec<_>>(),
             ["waived"]

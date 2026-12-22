@@ -80,7 +80,12 @@ rule check:
 "
     ));
     let err = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {"item.ath": 1})
+        .evaluate(
+            "cart",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"item.ath": 1},
+        )
         .err()
         .expect("expected input error");
     assert_eq!(err.to_string(), "invalid request: Intake");
@@ -155,6 +160,7 @@ rule check:
         .evaluate(
             "cart",
             "2026-10-05",
+            "2026-10-05",
             lemma_engine::data! {"extra": 5, "item.bonus": 9},
         )
         .err()
@@ -210,7 +216,7 @@ rule check:
 "
     ));
     let response = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
         response["check"].needed().is_empty(),
@@ -237,14 +243,15 @@ rule r: i.v
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let plan = engine.plan("outer", "2026").unwrap();
+    let plan = engine.plan("outer").unwrap();
     assert!(plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
         .all(|d| d.reference.to_string() != "i.v"));
-    assert!(!plan.evaluate(Data::new()).unwrap()["r"]
+    assert!(!plan.evaluate("2026", "2026", Data::new()).unwrap()["r"]
         .needed()
         .contains("i.v"));
 }
@@ -273,14 +280,15 @@ rule r: i.a + input
         vec!["i.b".to_string(), "input".to_string()],
         "open inputs are wire target and local data, not sealed i.a"
     );
-    let plan = engine.plan("outer", "2026").unwrap();
+    let plan = engine.plan("outer").unwrap();
     assert!(plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
         .all(|d| d.reference.to_string() != "i.a"));
-    assert!(!plan.evaluate(Data::new()).unwrap()["r"]
+    assert!(!plan.evaluate("2026", "2026", Data::new()).unwrap()["r"]
         .needed()
         .contains("i.a"));
 }
@@ -306,7 +314,7 @@ rule z: b.a.x
     let mut data = Data::new();
     data.insert("b.a.x", 8);
     let err = engine
-        .evaluate("c", "2026", data)
+        .evaluate("c", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
     assert_eq!(err.to_string(), "invalid request: Intake");
@@ -334,7 +342,7 @@ rule r: i.slot
     data.insert("i.slot", 10);
 
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses wire is a request error");
     assert_eq!(err.to_string(), "invalid request: Intake");
@@ -358,7 +366,7 @@ rule direct_read: i.slot
     let mut data = Data::new();
     data.insert("i.slot", 50);
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
     assert_eq!(err.to_string(), "invalid request: Intake");
@@ -377,7 +385,7 @@ uses i: inner
 rule direct_read: i.slot
 "#;
     let result = document::load_ok(code)
-        .evaluate("outer", "2026-10-05", lemma_engine::data! {})
+        .evaluate("outer", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(result["direct_read"], 42);
 }
@@ -421,7 +429,7 @@ rule winners:
 "
     ));
     let response = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
         response["winners"].needed().is_empty(),
@@ -476,6 +484,7 @@ rule winners:
     let response = engine
         .evaluate(
             "cart",
+            "2026-10-05",
             "2026-10-05",
             lemma_engine::data! {"items.1.bonus":50},
         )
@@ -536,6 +545,7 @@ rule winners:
         .evaluate(
             "cart",
             "2026-10-05",
+            "2026-10-05",
             lemma_engine::data! {"items.9.bonus": 50},
         )
         .err()
@@ -559,7 +569,12 @@ rule winners:
     let mut engine = Engine::new();
     engine.load(&code).unwrap();
     let err = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {"items.1.ath": 1})
+        .evaluate(
+            "cart",
+            "2026-10-05",
+            "2026-10-05",
+            lemma_engine::data! {"items.1.ath": 1},
+        )
         .err()
         .expect("sealed assignment in written row");
     assert_eq!(
@@ -671,7 +686,7 @@ rule picked:
     ));
     assert_eq!(
         engine
-            .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+            .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["picked"],
         1500
     );
@@ -693,7 +708,7 @@ rule winners:
 "
     ));
     let response = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
         response["winners"].needed().is_empty(),
@@ -796,7 +811,7 @@ rule average_full:
 "
     ));
     let response = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
         response["average_full"].needed().is_empty(),
@@ -872,7 +887,7 @@ rule winners:
             .replace("with score: 1600", "with name: \"Grace\", score: 1600"),
     );
     let response = engine
-        .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+        .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert!(
         response["winners"].needed().is_empty(),
@@ -957,7 +972,7 @@ rule selected_drink:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["selected_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
+        matches!(engine.evaluate("coffee_order","2026-10-05","2026-10-05",lemma_engine::data!{"ordered": "espresso"}).expect("evaluate")["selected_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
@@ -1028,7 +1043,12 @@ rule cost:
     );
     assert_eq!(
         engine
-            .evaluate("shipping", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "shipping",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["cost"],
         5
     );
@@ -1155,7 +1175,7 @@ rule total:
     ));
     assert_eq!(
         engine
-            .evaluate("cart", "2026-10-05", lemma_engine::data! {})
+            .evaluate("cart", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["total"],
         3100
     );
@@ -1209,7 +1229,7 @@ rule out: c.total
     );
     assert_eq!(
         engine
-            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .evaluate("root", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["out"],
         5
     );
@@ -1243,7 +1263,7 @@ rule out: c.total
     );
     assert_eq!(
         engine
-            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .evaluate("root", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["out"],
         7
     );
@@ -1302,6 +1322,7 @@ rule out: c.total
     let err = engine
         .evaluate(
             "root",
+            "2026-10-05",
             "2026-10-05",
             lemma_engine::data! {"c.rows": [{"n": 1}]},
         )
@@ -1450,7 +1471,7 @@ rule out: c.total
     );
     assert_eq!(
         engine
-            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .evaluate("root", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["out"],
         0
     );
@@ -1484,7 +1505,7 @@ rule out: c.total
     );
     assert_eq!(
         engine
-            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .evaluate("root", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["out"],
         5
     );
@@ -1516,7 +1537,7 @@ rule out: c.total
     );
     assert_eq!(
         engine
-            .evaluate("root", "2026-10-05", lemma_engine::data! {})
+            .evaluate("root", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["out"],
         7
     );
@@ -1545,7 +1566,7 @@ rule out: c.total
 "#,
     );
     let answer = engine
-        .evaluate("root", "2026", lemma_engine::data! {})
+        .evaluate("root", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(answer["out"].format(), Some("7"));
     assert_eq!(answer["out"].explain().root().unwrap().format(), Some("7"));

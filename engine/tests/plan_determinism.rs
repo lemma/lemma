@@ -24,13 +24,18 @@ fn repeated_load_produces_identical_json_responses() {
     for _ in 0..5 {
         let mut engine = Engine::new();
         engine.load(SPEC).unwrap();
-        let plan = engine.plan("determinism_test", EFFECTIVE).unwrap();
+        let plan = engine.plan("determinism_test").unwrap();
         let answer = plan
-            .evaluate(data! {"alpha":30,"bravo":40,"charlie":"hello","delta":50,"echo":true})
+            .evaluate(
+                EFFECTIVE,
+                EFFECTIVE,
+                data! {"alpha":30,"bravo":40,"charlie":"hello","delta":50,"echo":true},
+            )
             .unwrap();
         assert_eq!(answer["added"], 120);
         let traces = plan
-            .show()
+            .show(EFFECTIVE)
+            .unwrap()
             .declaration
             .rules
             .iter()
@@ -49,8 +54,8 @@ fn repeated_show_is_identical() {
     for _ in 0..5 {
         let mut engine = Engine::new();
         engine.load(SPEC).unwrap();
-        let plan = engine.plan("determinism_test", EFFECTIVE).unwrap();
-        let show = plan.show();
+        let plan = engine.plan("determinism_test").unwrap();
+        let show = plan.show(EFFECTIVE).unwrap();
         assert_eq!(&*show.source, SPEC);
         runs.push((
             serde_json::to_string_pretty(show).unwrap(),

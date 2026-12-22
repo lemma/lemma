@@ -48,7 +48,7 @@ fn test_unit_multiply_percentage() {
         ))
         .unwrap();
     let answer = engine
-        .evaluate("unit_percentage_ops", "2026", data! {})
+        .evaluate("unit_percentage_ops", "2026", "2026", data! {})
         .unwrap();
     let root = answer["scaled"].explain().root().unwrap();
     assert!(root.value().unwrap() == Decimal::TEN);
@@ -89,7 +89,9 @@ fn test_percentage_arithmetic() {
         "#,
         ))
         .unwrap();
-    let answer = engine.evaluate("percentage_ops", "2026", data! {}).unwrap();
+    let answer = engine
+        .evaluate("percentage_ops", "2026", "2026", data! {})
+        .unwrap();
     for (name, expected) in [
         ("combined_discount", Decimal::new(15, 2)),
         ("net_rate", Decimal::new(10, 2)),

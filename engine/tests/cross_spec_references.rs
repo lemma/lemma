@@ -21,7 +21,9 @@ rule total: base_data.price * base_data.quantity
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let total = response.get("total").unwrap();
 
     assert_eq!(total, 500);
@@ -47,7 +49,9 @@ rule derived_value: base_data.doubled + 10
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let derived_value = response.get("derived_value").unwrap();
 
     assert_eq!(derived_value, 110);
@@ -74,7 +78,9 @@ rule manager_bonus: employee.annual_salary * 0.15
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("manager", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("manager", "2026", "2026", data! {})
+        .unwrap();
     let bonus = response.get("manager_bonus").unwrap();
 
     assert_eq!(bonus, 9000);
@@ -103,7 +109,9 @@ rule derived_total: config.total
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let total = response.get("derived_total").unwrap();
 
     assert_eq!(total, 600);
@@ -138,7 +146,9 @@ rule total_days: settings.standard_processing_days + order_info.processing_days
     engine.load(order_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let total = response.get("total_days").unwrap();
 
     assert_eq!(total, 8);
@@ -166,7 +176,9 @@ rule status: "invalid"
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let status = response.get("status").unwrap();
 
     assert!(matches!(status.value(), Some(Value::Text(text)) if text=="valid"));
@@ -192,7 +204,9 @@ rule combined: base_data.input + base_data.calculated
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let combined = response.get("combined").unwrap();
 
     assert_eq!(combined, 150);
@@ -221,7 +235,9 @@ rule added: b.x + b.y + b.z
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let sum = response.get("added").unwrap();
 
     // x=100 (overridden), y=200 (overridden), z=30 (original)
@@ -251,7 +267,9 @@ rule total: config.price * config.quantity
     engine.load(base_spec).unwrap();
     engine.load(derived_spec).unwrap();
 
-    let response = engine.evaluate("derived", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("derived", "2026", "2026", data! {})
+        .unwrap();
     let total = response.get("total").unwrap();
 
     // Should be 200 * 3 = 600 (using overridden data values)
@@ -289,7 +307,9 @@ rule total2: base2.base.total
     engine.load(example2_spec).unwrap();
     engine.load(example3_spec).unwrap();
 
-    let response = engine.evaluate("example3", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("example3", "2026", "2026", data! {})
+        .unwrap();
 
     let total1 = response.get("total1").unwrap();
 
@@ -321,7 +341,7 @@ rule total: p.base_price
 
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("order", "2026", data! {}).unwrap();
+    let response = engine.evaluate("order", "2026", "2026", data! {}).unwrap();
     let total = response.get("total").unwrap();
 
     assert_eq!(
@@ -356,7 +376,7 @@ rule employee_summary: employee.monthly_salary
     engine.load(derived_spec).unwrap();
 
     let response = engine
-        .evaluate("specific_employee", "2026", data! {})
+        .evaluate("specific_employee", "2026", "2026", data! {})
         .unwrap();
 
     let mut result_names: Vec<&str> = response.iter().map(|(name, _)| name).collect();
@@ -386,7 +406,7 @@ rule total: p.base_price
 
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("order", "2026", data! {}).unwrap();
+    let response = engine.evaluate("order", "2026", "2026", data! {}).unwrap();
     let total = response.get("total").unwrap();
 
     assert_eq!(
@@ -410,6 +430,7 @@ rule short: yes
         .evaluate(
             "t",
             "2026",
+            "2026",
             data! {"std.duration":InputValue::Amount(1.into(),"hour".into())},
         )
         .expect("evaluation must run");
@@ -431,6 +452,7 @@ rule short: yes
     let resp = engine
         .evaluate(
             "t",
+            "2026",
             "2026",
             data! {"std.duration":InputValue::Amount(3.into(),"hour".into())},
         )

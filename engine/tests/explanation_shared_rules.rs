@@ -13,7 +13,7 @@ fn load(code: &str) -> Engine {
 
 fn evaluate_explain(engine: &Engine, spec: &str, tip: &str) -> Outcome {
     engine
-        .evaluate(spec, "2026", data! {"x": 1})
+        .evaluate(spec, "2026", "2026", data! {"x": 1})
         .expect("evaluate")[tip]
         .clone()
 }
@@ -94,7 +94,9 @@ rule unit_cost:
     for _ in 0..DEPTH {
         data = data! {"quantity": 1, "components": vec![data]};
     }
-    let response = engine.evaluate("part", "2026", data).expect("evaluate");
+    let response = engine
+        .evaluate("part", "2026", "2026", data)
+        .expect("evaluate");
     let graph = response["unit_cost"].explain();
     let rows = graph
         .iter()

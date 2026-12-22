@@ -12,7 +12,8 @@ rule out: r
 #[test]
 fn rejects_bare_zero() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":"0"})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":"0"})
     else {
         panic!("expected a data error")
     };
@@ -24,7 +25,7 @@ fn rejects_bare_zero() {
 fn rejects_bare_decimal() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"0.5"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"0.5"})
     else {
         panic!("expected a data error")
     };
@@ -36,7 +37,7 @@ fn rejects_bare_decimal() {
 fn rejects_bare_negative() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"-0.25"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"-0.25"})
     else {
         panic!("expected a data error")
     };
@@ -49,7 +50,9 @@ fn rejects_bare_negative() {
 #[test]
 fn accepts_percent_sigil_integer() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"50%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"50%"})
+        .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
 }
@@ -57,7 +60,9 @@ fn accepts_percent_sigil_integer() {
 #[test]
 fn accepts_percent_sigil_decimal() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"50.5%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"50.5%"})
+        .unwrap();
     document::assert_percent(&result["out"], "50.5");
     assert_eq!(result["out"].format(), Some("50.5%"));
 }
@@ -65,7 +70,9 @@ fn accepts_percent_sigil_decimal() {
 #[test]
 fn accepts_percent_sigil_negative() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"-50%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"-50%"})
+        .unwrap();
     document::assert_percent(&result["out"], "-50");
     assert_eq!(result["out"].format(), Some("-50%"));
 }
@@ -74,7 +81,7 @@ fn accepts_percent_sigil_negative() {
 fn comma_thousands_separator_in_percent_vetoes() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5,000%"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5,000%"})
     else {
         panic!("expected a data error")
     };
@@ -87,7 +94,9 @@ fn comma_thousands_separator_in_percent_vetoes() {
 #[test]
 fn accepts_permille_sigil() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"25%%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"25%%"})
+        .unwrap();
     document::assert_percent(&result["out"], "2.5");
     assert_eq!(result["out"].format(), Some("25%%"));
 }
@@ -95,7 +104,9 @@ fn accepts_permille_sigil() {
 #[test]
 fn accepts_permille_sigil_negative() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"-25%%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"-25%%"})
+        .unwrap();
     document::assert_percent(&result["out"], "-2.5");
     assert_eq!(result["out"].format(), Some("-25%%"));
 }
@@ -106,7 +117,7 @@ fn accepts_permille_sigil_negative() {
 fn accepts_percent_keyword_single_space() {
     let engine = document::load_ok(PERCENT_SPEC);
     let result = engine
-        .evaluate("s", "2026", data! {"r":"50 percent"})
+        .evaluate("s", "2026", "2026", data! {"r":"50 percent"})
         .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
@@ -116,7 +127,7 @@ fn accepts_percent_keyword_single_space() {
 fn accepts_percent_keyword_multi_space() {
     let engine = document::load_ok(PERCENT_SPEC);
     let result = engine
-        .evaluate("s", "2026", data! {"r":"50    percent"})
+        .evaluate("s", "2026", "2026", data! {"r":"50    percent"})
         .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
@@ -126,7 +137,7 @@ fn accepts_percent_keyword_multi_space() {
 fn accepts_percent_keyword_tab() {
     let engine = document::load_ok(PERCENT_SPEC);
     let result = engine
-        .evaluate("s", "2026", data! {"r":"50\tpercent"})
+        .evaluate("s", "2026", "2026", data! {"r":"50\tpercent"})
         .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
@@ -136,7 +147,7 @@ fn accepts_percent_keyword_tab() {
 fn accepts_permille_keyword() {
     let engine = document::load_ok(PERCENT_SPEC);
     let result = engine
-        .evaluate("s", "2026", data! {"r":"25 permille"})
+        .evaluate("s", "2026", "2026", data! {"r":"25 permille"})
         .unwrap();
     document::assert_percent(&result["out"], "2.5");
     assert_eq!(result["out"].format(), Some("25%%"));
@@ -154,7 +165,7 @@ rule out: r
 "#,
     );
     let result = engine
-        .evaluate("s", "2026", data! {"r":"500 basis_points"})
+        .evaluate("s", "2026", "2026", data! {"r":"500 basis_points"})
         .unwrap();
     document::assert_percent(&result["out"], "5");
     assert_eq!(result["out"].format(), Some("500 basis_points"));
@@ -165,11 +176,13 @@ rule out: r
 #[test]
 fn sigil_and_keyword_produce_same_value() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"50%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"50%"})
+        .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
     let result = engine
-        .evaluate("s", "2026", data! {"r":"50 percent"})
+        .evaluate("s", "2026", "2026", data! {"r":"50 percent"})
         .unwrap();
     document::assert_percent(&result["out"], "50");
     assert_eq!(result["out"].format(), Some("50%"));
@@ -178,11 +191,13 @@ fn sigil_and_keyword_produce_same_value() {
 #[test]
 fn permille_sigil_and_keyword_produce_same_value() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let result = engine.evaluate("s", "2026", data! {"r":"25%%"}).unwrap();
+    let result = engine
+        .evaluate("s", "2026", "2026", data! {"r":"25%%"})
+        .unwrap();
     document::assert_percent(&result["out"], "2.5");
     assert_eq!(result["out"].format(), Some("25%%"));
     let result = engine
-        .evaluate("s", "2026", data! {"r":"25 permille"})
+        .evaluate("s", "2026", "2026", data! {"r":"25 permille"})
         .unwrap();
     document::assert_percent(&result["out"], "2.5");
     assert_eq!(result["out"].format(), Some("25%%"));
@@ -193,7 +208,8 @@ fn permille_sigil_and_keyword_produce_same_value() {
 #[test]
 fn rejects_empty() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":""})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":""})
     else {
         panic!("expected a data error")
     };
@@ -205,7 +221,7 @@ fn rejects_empty() {
 fn rejects_whitespace_only() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"   "})
+        engine.evaluate("s", "2026", "2026", data! {"r":"   "})
     else {
         panic!("expected a data error")
     };
@@ -218,7 +234,8 @@ fn rejects_whitespace_only() {
 #[test]
 fn rejects_bare_percent_sigil() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":"%"})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":"%"})
     else {
         panic!("expected a data error")
     };
@@ -229,7 +246,8 @@ fn rejects_bare_percent_sigil() {
 #[test]
 fn rejects_bare_permille_sigil() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":"%%"})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":"%%"})
     else {
         panic!("expected a data error")
     };
@@ -240,14 +258,15 @@ fn rejects_bare_permille_sigil() {
 #[test]
 fn rejects_sigil_before_number() {
     let engine = document::load_ok(PERCENT_SPEC);
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":"%5"})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":"%5"})
     else {
         panic!("expected a data error")
     };
     assert_eq!(path, "r");
     assert_eq!(message, "invalid ratio literal");
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"%%5"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"%%5"})
     else {
         panic!("expected a data error")
     };
@@ -261,7 +280,7 @@ fn rejects_sigil_before_number() {
 fn rejects_percent_sigil_with_space() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5 %"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5 %"})
     else {
         panic!("expected a data error")
     };
@@ -273,7 +292,7 @@ fn rejects_percent_sigil_with_space() {
 fn rejects_permille_sigil_with_space() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5  %%"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5  %%"})
     else {
         panic!("expected a data error")
     };
@@ -287,7 +306,7 @@ fn rejects_permille_sigil_with_space() {
 fn rejects_digit_after_percent_sigil() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5%5"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5%5"})
     else {
         panic!("expected a data error")
     };
@@ -299,7 +318,7 @@ fn rejects_digit_after_percent_sigil() {
 fn rejects_digit_after_permille_sigil() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5%%5"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5%%5"})
     else {
         panic!("expected a data error")
     };
@@ -311,7 +330,7 @@ fn rejects_digit_after_permille_sigil() {
 fn rejects_sigil_glued_to_keyword() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5%percent"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5%percent"})
     else {
         panic!("expected a data error")
     };
@@ -325,7 +344,7 @@ fn rejects_sigil_glued_to_keyword() {
 fn rejects_trailing_token_after_keyword() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"50 percent extra"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"50 percent extra"})
     else {
         panic!("expected a data error")
     };
@@ -339,7 +358,7 @@ fn rejects_trailing_token_after_keyword() {
 fn rejects_unknown_unit_name() {
     let engine = document::load_ok(PERCENT_SPEC);
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"50 fictional"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"50 fictional"})
     else {
         panic!("expected a data error")
     };
@@ -358,7 +377,8 @@ data r: measure -> unit eur: 1
 rule out: r
 "#,
     );
-    let Err(Error::InvalidValue { path, message }) = engine.evaluate("s", "2026", data! {"r":"5%"})
+    let Err(Error::InvalidValue { path, message }) =
+        engine.evaluate("s", "2026", "2026", data! {"r":"5%"})
     else {
         panic!("expected a data error")
     };
@@ -376,7 +396,7 @@ rule out: r
 "#,
     );
     let Err(Error::InvalidValue { path, message }) =
-        engine.evaluate("s", "2026", data! {"r":"5%%"})
+        engine.evaluate("s", "2026", "2026", data! {"r":"5%%"})
     else {
         panic!("expected a data error")
     };
@@ -389,7 +409,7 @@ fn custom_ratio_unit_result_displays_magnitude_in_that_unit() {
     let engine =
         document::load_ok("spec bps\ndata r: ratio -> unit basis_points: 10000\nrule out: r");
     let result = engine
-        .evaluate("bps", "2026", data! {"r":"500 basis_points"})
+        .evaluate("bps", "2026", "2026", data! {"r":"500 basis_points"})
         .unwrap();
     document::assert_percent(&result["out"], "5");
     assert_eq!(result["out"].format(), Some("500 basis_points"));
@@ -408,6 +428,7 @@ rule description: label
         .evaluate(
             "spread",
             "2026",
+            "2026",
             data! {"rate":"500 basis_points","label":"  500 basis_points  "},
         )
         .unwrap();
@@ -423,14 +444,14 @@ data first_rate: ratio -> unit basis_points: 10000
 data second_rate: ratio -> unit basis_points: 100
 rule spread: first_rate + second_rate
 "#;
-    let plan = document::load_ok(source).plan("spreads", "2026").unwrap();
+    let plan = document::load_ok(source).plan("spreads").unwrap();
     let Err(Error::InvalidValue { path, message }) =
-        plan.evaluate(data! {"first_rate":"5 basis_points"})
+        plan.evaluate("2026", "2026", data! {"first_rate":"5 basis_points"})
     else {
         panic!("expected ambiguity")
     };
     assert_eq!(path, "first_rate");
     assert_eq!(message, "ambiguous ratio unit 'basis_points'");
-    let a=plan.evaluate(data!{"first_rate":"5 first_rate.basis_points","second_rate":"5 second_rate.basis_points"}).unwrap();
+    let a=plan.evaluate("2026", "2026", data!{"first_rate":"5 first_rate.basis_points","second_rate":"5 second_rate.basis_points"}).unwrap();
     document::assert_percent(&a["spread"], "5.05");
 }

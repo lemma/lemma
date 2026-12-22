@@ -11,7 +11,6 @@ const SPEC: &str = include_str!("fixtures/explain/dates_explain.lemma");
 
 fn explain(rule: &str, effective: &str, current_date: &str) -> Outcome {
     let data = data! {
-        "now": InputValue::Date(effective.into()),
         "current_date": InputValue::Date(current_date.into()),
         "membership_start": InputValue::Date("2024-01-01".into()),
         "membership_length": InputValue::Amount(1.into(), "year".into()),

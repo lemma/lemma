@@ -47,137 +47,157 @@ theorem exact_spec (k : primitives.Kind) (d : Option (alloc.vec.Vec (Usize × I6
       simp only [primitives.exact, Ir.exact, hf, ite_true]
       exact h
 
-theorem quotient_spec (k : primitives.Kind) (d : Option (alloc.vec.Vec (Usize × I64)))
+open Lemma.Link Lemma.Ir.Execution
+
+theorem quotient_checked (k : primitives.Kind) (d : Option (alloc.vec.Vec (Usize × I64)))
     {a b : math.rationals.Rational} (ha : Rational.Valid a) (hb : Rational.Valid b)
     (D : Ir.Dimension) (hd : ∀ dv, d = some dv → DimShape dv.val ∧ dimOf dv.val = D)
     (hn : d = none → ¬ Ir.Fits (Rational.toQ a / Rational.toQ b)) :
-    primitives.quotient k d a b ⦃ r =>
-      r.Rep (some (Ir.divided k.toSc D (Rational.toQ a / Rational.toQ b) (Rational.toQ b))) ⦄ := by
-  obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hb.wf
-  simp only [primitives.quotient, hz]
+    ∃ r : primitives.Applied, ∃ events, r.Rep (some (Ir.divided k.toSc D (Rational.toQ a / Rational.toQ b) (Rational.toQ b))) ∧
+      DivisorWrites (Rational.toQ b = 0) ProductWrites events ∧
+      LimbResult (fun slot state => primitives.try_quotient slot state k d a b) r events := by
+  obtain ⟨z,hz,hzb⟩ := rationals_is_zero_ok hb.wf
   by_cases h0 : Rational.toQ b = 0
-  · have : z = true := hzb.mpr h0
-    subst this
-    simp [primitives.by_zero, Ir.divided, h0, primitives.Applied.Rep, primitives.Cause.Rep]
-  · have : z = false := by
-      cases z
-      · rfl
-      · exact absurd (hzb.mp rfl) h0
-    subst this
-    obtain ⟨e, he, hx⟩ := rationals_divide_ok ha hb h0
-    simp only [he, Bool.false_eq_true, ite_false, bind_ok]
-    rw [divided_eq _ _ h0]
-    exact exact_spec k d e hx D hd hn
+  · have zero := hzb.mpr h0
+    refine ⟨.Fault .DivisionByZero,[],?_,.zeroValue h0,?_⟩
+    · simp [Ir.divided,h0,primitives.Applied.Rep,primitives.Cause.Rep]
+    intro M trace slot state prior fresh live
+    simp [primitives.try_quotient,hz,zero,primitives.by_zero]
+    exact CopyTrace.done _ live
+  have nz : ¬ z = true := fun h => h0 (hzb.mp h)
+  obtain ⟨e,events,hx,writes,checked⟩ := product_checked ha hb true (fun _ => h0)
+  obtain ⟨out,finish,result⟩ := spec_imp_exists
+    (exact_spec k d e (exactly_is hx) D hd hn)
+  refine ⟨out,events,?_,.compute h0 writes,?_⟩
+  · rw [divided_eq _ _ h0]
+    exact result
+  apply LimbResult.map checked
+  · intro M slot u v call
+    simp only [primitives.try_quotient,hz,nz,Bool.false_eq_true,↓reduceIte,call,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,finish]
+  · intro M slot u v reason denied
+    simp [primitives.try_quotient,hz,nz,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
-theorem remainder_spec {a b : math.rationals.Rational} (ha : Rational.Valid a)
+theorem remainder_checked {a b : math.rationals.Rational} (ha : Rational.Valid a)
     (hb : Rational.Valid b) :
-    primitives.remainder a b ⦃ r =>
-      r.Rep (some (Ir.divided .num 0 (Rational.toQ a - Rational.toQ b *
-        ⌊Rational.toQ a / Rational.toQ b⌋) (Rational.toQ b))) ⦄ := by
-  obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hb.wf
-  simp only [primitives.remainder, hz, bind_ok]
+    ∃ r : primitives.Applied, ∃ events, r.Rep (some (Ir.divided .num 0 (Rational.toQ a - Rational.toQ b *
+        ⌊Rational.toQ a / Rational.toQ b⌋) (Rational.toQ b))) ∧
+      DivisorWrites (Rational.toQ b = 0) ModuloWrites events ∧
+      LimbResult (fun slot state => primitives.try_remainder slot state a b) r events := by
+  obtain ⟨z,hz,hzb⟩ := rationals_is_zero_ok hb.wf
   by_cases h0 : Rational.toQ b = 0
-  · have : z = true := hzb.mpr h0
-    subst this
-    simp [primitives.by_zero, Ir.divided, h0, primitives.Applied.Rep, primitives.Cause.Rep]
-  · have : z = false := by
-      cases z
-      · rfl
-      · exact absurd (hzb.mp rfl) h0
-    subst this
-    obtain ⟨e, he, hx⟩ := rationals_modulo_ok ha hb h0
-    simp only [he, Bool.false_eq_true, ite_false, bind_ok]
-    rw [divided_eq _ _ h0]
-    exact exact_spec .Num (some (alloc.vec.Vec.new (Usize × I64))) e hx 0
-      (fun dv h => by cases h; exact ⟨DimShape.nil, rfl⟩) (fun h => by cases h)
+  · have zero := hzb.mpr h0
+    refine ⟨.Fault .DivisionByZero,[],?_,.zeroValue h0,?_⟩
+    · simp [Ir.divided,h0,primitives.Applied.Rep,primitives.Cause.Rep]
+    intro M trace slot state prior fresh live
+    simp [primitives.try_remainder,hz,zero,primitives.by_zero]
+    exact CopyTrace.done _ live
+  have nz : ¬ z = true := fun h => h0 (hzb.mp h)
+  obtain ⟨e,events,hx,writes,checked⟩ := modulo_checked ha hb h0
+  obtain ⟨out,finish,result⟩ := spec_imp_exists
+    (exact_spec .Num (some (alloc.vec.Vec.new (Usize × I64))) e
+        (exactly_is hx) 0 (fun dv h => by cases h; exact ⟨DimShape.nil,rfl⟩) (fun h => by cases h))
+  refine ⟨out,events,?_,.compute h0 writes,?_⟩
+  · rw [divided_eq _ _ h0]
+    exact result
+  apply LimbResult.map checked
+  · intro M slot u v call
+    simp only [primitives.try_remainder,hz,nz,Bool.false_eq_true,↓reduceIte,call,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,finish]
+  · intro M slot u v reason denied
+    simp [primitives.try_remainder,hz,nz,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
-/-- The cause of a step that is not greater than zero carries the step. -/
-theorem step_fault_spec (k : primitives.Kind) (d : Slice (Usize × I64)) {step : math.rationals.Rational}
+abbrev PrimitiveRun := ∀ {M : Type}, plan.premises.TableBuffer M U32 →
+  plan.premises.TableBuffer M (Usize × I64) → M → CopyTrace.Call primitives.Applied M
+
+/-- Arithmetic and dimension buffers belong to the same host and see
+the effects of each other's earlier requests. -/
+def PrimitiveResult (run : PrimitiveRun) (out : primitives.Applied)
+    (events : Nat → List Event) : Prop :=
+  ∀ {M : Type} {trace : CopyTrace M} {limbs : plan.premises.TableBuffer M U32}
+    {dims : plan.premises.TableBuffer M (Usize × I64)} {state : M} {prior : List Event} {stride : Nat},
+    trace.Fresh limbs 4 → trace.Fresh dims stride → trace.live state prior →
+    trace.Returns (prior ++ events stride) (run limbs dims state) out
+
+theorem PrimitiveResult.direct {run : PrimitiveRun} {out events} (h : PrimitiveResult run out events) :
+    run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer (Usize × I64)) () =
+      ok (.Ok out, ()) :=
+  CopyTrace.direct_ok (h (prior := []) (CopyTrace.direct_fresh _ 4) (CopyTrace.direct_fresh _ 1) trivial)
+
+theorem stepped_checked (k : primitives.Kind) (d : Slice (Usize × I64))
+    (rounding : math.rationals.Rounding) {a step : math.rationals.Rational} (ha : Rational.Valid a)
     (hs : Rational.Valid step) (hd : DimShape d.val) (hbd : DimBound d.val)
     (hk : k = .Ratio → d.val = []) :
-    (do
-      let dimension ←
-        match k with
-        | primitives.Kind.Num => primitives.copied d
-        | primitives.Kind.Ratio => ok (alloc.vec.Vec.new (Usize × I64))
-      let r ← math.rationals.Rational.Insts.CoreCloneClone.clone step
-      let s ← primitives.scalar k r
-      ok (primitives.Applied.Fault (primitives.Cause.StepNotPositive { sc := s, dimension })))
-    ⦃ r => r.Rep (some (.error (.stepNotPositive (Ir.make (k.toSc (Rational.toQ step))
-      (dimOf d.val))))) ⦄ := by
-  cases k with
-  | Num =>
-    obtain ⟨v, hv, hvv⟩ := spec_imp_exists (copied_spec d)
-    simp only [hv, rational_clone_eq, bind_ok, primitives.scalar]
-    simp [primitives.Applied.Rep, primitives.Cause.Rep, primitives.Operand.Valid,
-      primitives.Operand.Ok, primitives.Operand.toValue, primitives.Sc.Valid, primitives.Sc.IsNum,
-      primitives.Sc.toIr, primitives.Kind.toSc, hs, hvv, hd, hbd]
-  | Ratio =>
-    have h0 := hk rfl
-    simp only [rational_clone_eq, bind_ok, primitives.scalar]
-    simp [primitives.Applied.Rep, primitives.Cause.Rep, primitives.Operand.Valid,
-      primitives.Operand.Ok, primitives.Operand.toValue, primitives.Sc.Valid, primitives.Sc.IsNum,
-      primitives.Sc.toIr, primitives.Kind.toSc, hs, h0, DimShape.nil, DimBound.nil, Ir.make]
-
-/-- A multiple of a step. The dimension of a ratio is empty, and that of a number is bounded for
-the cause to carry it. -/
-theorem stepped_spec (k : primitives.Kind) (d : Slice (Usize × I64))
-    (rounding : primitives.Rounding) {a step : math.rationals.Rational} (ha : Rational.Valid a)
-    (hs : Rational.Valid step) (hd : DimShape d.val) (hbd : DimBound d.val)
-    (hk : k = .Ratio → d.val = []) :
-    primitives.stepped k d rounding a step ⦃ r =>
-      r.Rep (some (Ir.stepped k.toSc (dimOf d.val) rounding.toFn (Rational.toQ a)
-        (Rational.toQ step))) ⦄ := by
-  obtain ⟨z, hz, hzb⟩ := rationals_is_zero_ok hs.wf
-  obtain ⟨ng, hng, hngb⟩ := rationals_is_negative_ok hs.wf
-  simp only [primitives.stepped, hz, hng, bind_ok]
+    ∃ r : primitives.Applied, ∃ events : Nat → List Event,
+      r.Rep (some (Ir.stepped k.toSc (dimOf d.val) rounding.toFn (Rational.toQ a) (Rational.toQ step))) ∧
+      (∀ stride, SteppedWrites stride d.val.length (0 < Rational.toQ step)
+        (rationalWrites step) (events stride)) ∧
+      PrimitiveResult (fun limbs dims state => primitives.try_stepped limbs dims state k d rounding a step)
+        r events := by
+  obtain ⟨v,hvv,copy⟩ := dimension_copy_checked d
+  obtain ⟨z,hz,hzb⟩ := rationals_is_zero_ok hs.wf
+  obtain ⟨ng,hng,hngb⟩ := rationals_is_negative_ok hs.wf
   by_cases h0 : 0 < Rational.toQ step
-  · have hz' : z = false := by
-      cases z
-      · rfl
-      · exact absurd (hzb.mp rfl) h0.ne'
-    have hng' : ng = false := by
-      cases ng
-      · rfl
-      · exact absurd (hngb.mp rfl) h0.not_gt
-    subst hz' hng'
-    obtain ⟨v, hv, hvv⟩ := spec_imp_exists (copied_spec d)
-    rw [stepped_eq _ _ _ h0]
-    have key : ∀ e, Exact.Is (rounding.toFn (Rational.toQ a / Rational.toQ step) *
-        Rational.toQ step) e → (do primitives.exact k (some v) e : Result _) ⦃ r =>
-        r.Rep (some (Ir.exact k.toSc (dimOf d.val) (rounding.toFn
-          (Rational.toQ a / Rational.toQ step) * Rational.toQ step))) ⦄ := by
-      intro e he
-      simpa using exact_spec k (some v) e he (dimOf d.val)
-        (fun dv h => by cases h; rw [hvv]; exact ⟨hd, rfl⟩) (fun h => by cases h)
-    cases rounding with
-    | Nearest =>
-      obtain ⟨e, he, hx⟩ := rationals_round_ok ha hs h0
-      simp only [he, hv, Bool.false_eq_true, ite_false, bind_ok]
-      exact key e hx
-    | Down =>
-      obtain ⟨e, he, hx⟩ := rationals_floor_ok ha hs h0
-      simp only [he, hv, Bool.false_eq_true, ite_false, bind_ok]
-      exact key e hx
-    | Up =>
-      obtain ⟨e, he, hx⟩ := rationals_ceiling_ok ha hs h0
-      simp only [he, hv, Bool.false_eq_true, ite_false, bind_ok]
-      exact key e hx
-  · have hle : Rational.toQ step ≤ 0 := not_lt.mp h0
-    have hf : Ir.stepped k.toSc (dimOf d.val) rounding.toFn (Rational.toQ a) (Rational.toQ step) =
-        .error (.stepNotPositive (Ir.make (k.toSc (Rational.toQ step)) (dimOf d.val))) := by
-      unfold Ir.stepped
-      rw [ite_eq_right h0]
-    rw [hf]
-    by_cases hz0 : z = true
-    · simp only [hz0, ite_true]
-      exact step_fault_spec k d hs hd hbd hk
-    · have hng0 : ng = true := by
-        have : Rational.toQ step ≠ 0 := fun h => hz0 (hzb.mpr h)
-        exact hngb.mpr (lt_of_le_of_ne hle this)
-      subst hng0
-      simp only [hz0, ite_true]
-      exact step_fault_spec k d hs hd hbd hk
+  · have nz : ¬ z = true := fun h => h0.ne' (hzb.mp h)
+    have nn : ¬ ng = true := fun h => h0.not_gt (hngb.mp h)
+    obtain ⟨e,ev,hx,writes,rounded⟩ := round_to_checked rounding ha hs h0
+    have result : Exact.Is (rounding.toFn (Rational.toQ a / Rational.toQ step) * Rational.toQ step) e := by
+      cases rounding <;> exact exactly_is hx
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (exact_spec k (some v) e result (dimOf d.val)
+      (fun dv h => by cases h; rw [hvv]; exact ⟨hd,rfl⟩) (fun h => by cases h))
+    refine ⟨out,fun stride => freshEvents d.val.length stride ++ ev,?_,fun _ => .result h0 writes,?_⟩
+    · rw [stepped_eq _ _ _ h0]
+      exact rep
+    intro M trace limbs dims state prior stride numbers dimensions live
+    rw [← List.append_assoc]
+    apply (copy dimensions live).thenCall
+    · intro t call here
+      simp only [primitives.try_stepped,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        hz,nz,Bool.false_eq_true,↓reduceIte,hng,nn]
+      apply (rounded numbers here).map
+      · intro u call
+        simp only [call,uncurry,bind_ok,finish]
+      · intro u reason stop
+        simp [stop,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+    · intro t reason stop
+      simp [primitives.try_stepped,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  have cause : ∃ sc, primitives.scalar k step = ok sc := by cases k <;> exact ⟨_,rfl⟩
+  obtain ⟨sc,scalar⟩ := cause
+  refine ⟨.Fault (.StepNotPositive ⟨sc,v⟩),fun stride => freshEvents d.val.length stride ++ rationalWrites step,
+    ?_,fun _ => .invalid h0,?_⟩
+  · unfold Ir.stepped
+    rw [ite_eq_right h0]
+    cases k <;> simp only [primitives.scalar,ok.injEq] at scalar <;> subst sc
+    · simp [primitives.Applied.Rep,primitives.Cause.Rep,primitives.Operand.Valid,primitives.Operand.Ok,
+        primitives.Operand.toValue,primitives.Sc.Valid,primitives.Sc.IsNum,primitives.Sc.toIr,
+        primitives.Kind.toSc,hs,hvv,hd,hbd]
+    · have empty := hk rfl
+      simp [primitives.Applied.Rep,primitives.Cause.Rep,primitives.Operand.Valid,primitives.Operand.Ok,
+        primitives.Operand.toValue,primitives.Sc.Valid,primitives.Sc.IsNum,primitives.Sc.toIr,
+        primitives.Kind.toSc,hs,hvv,empty,DimShape.nil,DimBound.nil,Ir.make]
+  intro M trace limbs dims state prior stride numbers dimensions live
+  rw [← List.append_assoc]
+  apply (copy dimensions live).thenCall
+  case stop =>
+    intro t reason stop
+    simp [primitives.try_stepped,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  intro t call here
+  simp only [primitives.try_stepped,call,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,hz,hng]
+  have invalid : z = true ∨ ng = true :=
+    (le_iff_eq_or_lt.mp (not_lt.mp h0)).imp hzb.mpr hngb.mpr
+  apply (rational_copy_checked step numbers here).map
+  · intro u grant
+    rcases invalid with bad | bad <;> simp [bad,grant,uncurry,scalar]
+  · intro u reason stop
+    rcases invalid with bad | bad <;>
+      simp [bad,stop,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
 
 theorem approximated_spec (k : primitives.Kind) (x : math.approximate.Approximation)
     (hx : ∀ v, x = .Value v → Rational.Valid v) :

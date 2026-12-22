@@ -203,7 +203,8 @@ theorem log_of_spec_monitored (watch : Monitor) {s : Bool} {a b : math.naturals.
       (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
         else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ := by
   unfold Watch.approximate.log_of
-  step with logarithm_spec_monitored watch (precision := 17#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
+  step with Watch.enclosure_spec watch (Watch.enclosures.logarithm_call _ _ _)
+    (logarithm_spec_monitored certified (precision := 17#usize) ha hb h0 (by simp) h) as ⟨f, hf, hfn⟩
   step with Watch.without_spec watch f 2#usize (hf.length.trans (by omega)) as ⟨m, hm, hmv⟩
   have hmv : Natural.value m = Natural.value f / base ^ 2 := hmv
   have hfn : |(Natural.value f : ℝ) - (base : ℝ) ^ 17 *

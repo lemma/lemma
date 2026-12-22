@@ -180,7 +180,7 @@ theorem gvr_second_pass {ctx : eval.context.Ctx} {memo : eval.outcome.Memo}
     (j : Usize) (rd : alloc.vec.Vec eval.outcome.Place) (os : alloc.vec.Vec eval.outcome.Outcome)
     (hj : j.val ≤ items.val.length) (hI : Inv j.val rd os) :
     eval.given.reads_top_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
-      ctx.request.entries ctx.request.first hmid memo known f i d lb e items e rd os j ⦃ r =>
+      ctx.request.entries ctx.request.first hmid memo known f i d lb e items rd os j ⦃ r =>
       r.1 = hmid ∧ Inv items.val.length r.2.1 r.2.2 ⦄ := by
   unfold eval.given.reads_top_loop0_loop0
   apply loop.spec_decr_nat (measure := fun q => items.val.length - q.2.2.2.val)
@@ -259,7 +259,7 @@ theorem gvr_second_pass_all (hElem : Helper.readsElem)
     {hk : eval.heap.Heap} (hext1 : HeapExtends heap hk) (hwf1 : WfHeap ctx.program.exprs.nodes.val hk)
     (hH : ∀ t < items.val.length, FirstHist ctx heap memo known (gvrSup f i d lb e) e items xs t hk) :
     eval.given.reads_top_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
-      ctx.request.entries ctx.request.first hk memo known f i d lb e items e
+      ctx.request.entries ctx.request.first hk memo known f i d lb e items
       (alloc.vec.Vec.new eval.outcome.Place) (alloc.vec.Vec.new eval.outcome.Outcome) 0#usize ⦃ r =>
       r.1 = hk ∧ items.val.length ≤ xs.length ∧
         SecondSt ctx hk c es Φ I l (.list E) E bs xs items.val.length r.2.1 r.2.2 ⦄ := by
@@ -360,7 +360,7 @@ theorem gvr_list_loop_sound (hElem : Helper.readsElem)
     (hn : xs.length ≤ stepRoom)
     (hcs : CellsSmall heap) (st : eval.outcome.Stepped) (heap' : eval.heap.Heap)
     (hrun : eval.given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
-      ctx.request.entries ctx.request.first heap memo known f i d lb e items e 0#usize = .ok (st, heap')) :
+      ctx.request.entries ctx.request.first heap memo known f i d lb e items 0#usize = .ok (st, heap')) :
     RsfSoundC ctx heap c es Φ I l (.list E) (.list E) (.list xs) (topCells (.list xs)) bs.sum st
         heap' ∧
       ∀ q k, st = .Need q k → k.val < xs.length ∧ ∀ t < k.val,

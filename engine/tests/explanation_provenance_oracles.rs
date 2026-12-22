@@ -22,8 +22,11 @@ rule total: line
 "#,
         )
         .unwrap();
-    let plan = engine.plan("parity_oracle", "2026").unwrap();
-    let run = || plan.evaluate(data! {"price":100,"qty":3}).unwrap();
+    let plan = engine.plan("parity_oracle").unwrap();
+    let run = || {
+        plan.evaluate("2026", "2026", data! {"price":100,"qty":3})
+            .unwrap()
+    };
     let without = run();
     let with = run();
     assert_eq!(without.iter().len(), with.iter().len());
@@ -280,6 +283,7 @@ fn operand_order_and_rule_references_hold_across_spec_instances() {
         .evaluate(
             "route",
             "2026",
+            "2026",
             data! {"outbound.area": 8, "inbound.area": 2},
         )
         .unwrap();
@@ -381,7 +385,7 @@ fn survey(areas: &[i64]) -> lemma_engine::Answer {
                 .collect(),
         ),
     );
-    engine.evaluate("survey", "2026", input).unwrap()
+    engine.evaluate("survey", "2026", "2026", input).unwrap()
 }
 
 #[test]
@@ -501,7 +505,7 @@ fn inspect(answer: &lemma_engine::Answer) {
 fn explanations_and_texts_change_no_result_violation_or_dependency() {
     let mut engine = Engine::new();
     engine.load(ROUTE).unwrap();
-    let plan = engine.plan("route", "2026").unwrap();
+    let plan = engine.plan("route").unwrap();
     let paths = ["outbound.area", "inbound.area", "outbound.length"];
     for input in [
         || data! {"outbound.area": 8, "inbound.area": 2},
@@ -510,13 +514,13 @@ fn explanations_and_texts_change_no_result_violation_or_dependency() {
         || data! {"outbound.area": -8, "inbound.area": -2},
         || data! {"outbound.area": 8, "inbound.area": 0},
     ] {
-        let plain = observed(&plan.evaluate(input()).unwrap(), &paths);
+        let plain = observed(&plan.evaluate("2026", "2026", input()).unwrap(), &paths);
 
-        let inspected_first = plan.evaluate(input()).unwrap();
+        let inspected_first = plan.evaluate("2026", "2026", input()).unwrap();
         inspect(&inspected_first);
         assert_eq!(observed(&inspected_first, &paths), plain);
 
-        let both = plan.evaluate(input()).unwrap();
+        let both = plan.evaluate("2026", "2026", input()).unwrap();
         assert_eq!(observed(&both, &paths), plain);
         inspect(&both);
         assert_eq!(observed(&both, &paths), plain);

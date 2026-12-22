@@ -6,11 +6,14 @@
 //! representations. Arithmetic on small numbers works on machine numbers below 2^256
 //! (`math::wide`) and allocates only when its result is large.
 
+use crate::eval::storage::Stop;
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::orders::{is_less, Order};
 use crate::math::wide;
 use crate::math::wide::Wide;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
 
 /// A number in the small form: in lowest terms, the denominator above zero, the numerator and the
 /// denominator below 2^127 in magnitude.
@@ -61,7 +64,7 @@ pub enum Exact {
 
 /// How a number is rounded to a whole multiple.
 #[derive(Clone, Copy)]
-enum Rounding {
+pub(crate) enum Rounding {
     Down,
     Up,
     Nearest,
@@ -78,7 +81,7 @@ fn magnitude_of(n: i128) -> u128 {
 
 /// A small number from a sign and two magnitudes below 2^127 in lowest terms; zero is not
 /// negative.
-fn small_of(negative: bool, numerator: u128, denominator: u128) -> Rational {
+pub(crate) fn small_of(negative: bool, numerator: u128, denominator: u128) -> Rational {
     let n = numerator as i128;
     Rational::Small(Small {
         numerator: if negative { -n } else { n },
@@ -103,51 +106,79 @@ fn lowest(negative: bool, numerator: Natural, denominator: Natural) -> Rational 
     }
 }
 
-/// A natural number below 2^256.
-fn natural_of(a: Wide) -> Natural {
-    naturals::add(
-        &naturals::from_u128(a.low),
-        &naturals::multiply(&naturals::from_u128(a.high), &naturals::unit(4)),
-    )
+fn direct_ratio(value: Result<Rational, Stop>) -> Rational {
+    match value {
+        Ok(number) => number,
+        Err(_) => panic!("BUG: direct fraction reduction requires representable limb counts"),
+    }
 }
 
 /// A number from parts below 2^256 in lowest terms, the denominator not zero.
 fn lowest_wide(negative: bool, numerator: Wide, denominator: Wide) -> Rational {
+    direct_ratio(try_lowest_wide(
+        &mut Direct,
+        negative,
+        numerator,
+        denominator,
+    ))
+}
+
+fn try_lowest_wide<M: TableBuffer<u32>>(
+    host: &mut M,
+    negative: bool,
+    numerator: Wide,
+    denominator: Wide,
+) -> Result<Rational, Stop> {
     if wide::below_top(numerator) && wide::below_top(denominator) {
-        small_of(negative, numerator.low, denominator.low)
+        Ok(small_of(negative, numerator.low, denominator.low))
     } else {
-        Rational::Large(Parts {
+        Ok(Rational::Large(Parts {
             negative,
-            numerator: natural_of(numerator),
-            denominator: natural_of(denominator),
-        })
+            numerator: naturals::try_from_halves(host, numerator.low, numerator.high)?,
+            denominator: naturals::try_from_halves(host, denominator.low, denominator.high)?,
+        }))
     }
 }
 
 /// The quotient of two natural numbers with a sign, the second not zero.
 pub fn ratio(negative: bool, numerator: Natural, denominator: Natural) -> Rational {
-    let divisor = naturals::gcd(&numerator, &denominator);
+    direct_ratio(try_ratio(&mut Direct, negative, numerator, denominator))
+}
+
+pub(crate) fn try_ratio<M: TableBuffer<u32>>(
+    host: &mut M,
+    negative: bool,
+    numerator: Natural,
+    denominator: Natural,
+) -> Result<Rational, Stop> {
+    let divisor = naturals::try_gcd(host, &numerator, &denominator)?;
     if naturals::is_one(&divisor) {
-        lowest(negative, numerator, denominator)
+        Ok(lowest(negative, numerator, denominator))
     } else {
-        lowest(
+        Ok(lowest(
             negative,
-            naturals::divide(&numerator, &divisor).quotient,
-            naturals::divide(&denominator, &divisor).quotient,
-        )
+            naturals::try_divide(host, &numerator, &divisor)?.quotient,
+            naturals::try_divide(host, &denominator, &divisor)?.quotient,
+        ))
     }
 }
 
 /// The quotient of two numbers below 2^256 with a sign, the second not zero and below 2^255.
-fn ratio_wide(negative: bool, numerator: Wide, denominator: Wide) -> Rational {
+fn try_ratio_wide<M: TableBuffer<u32>>(
+    host: &mut M,
+    negative: bool,
+    numerator: Wide,
+    denominator: Wide,
+) -> Result<Rational, Stop> {
     if wide::is_one(denominator) {
-        return lowest_wide(negative, numerator, denominator);
+        return try_lowest_wide(host, negative, numerator, denominator);
     }
     let divisor = wide::gcd(numerator, denominator);
     if wide::is_one(divisor) {
-        lowest_wide(negative, numerator, denominator)
+        try_lowest_wide(host, negative, numerator, denominator)
     } else {
-        lowest_wide(
+        try_lowest_wide(
+            host,
             negative,
             wide::divide(numerator, divisor).quotient,
             wide::divide(denominator, divisor).quotient,
@@ -157,7 +188,15 @@ fn ratio_wide(negative: bool, numerator: Wide, denominator: Wide) -> Rational {
 
 /// A natural number with a sign.
 pub fn whole(negative: bool, magnitude: Natural) -> Rational {
-    lowest(negative, magnitude, naturals::one())
+    direct_ratio(try_whole(&mut Direct, negative, magnitude))
+}
+
+pub(crate) fn try_whole<M: TableBuffer<u32>>(
+    host: &mut M,
+    negative: bool,
+    magnitude: Natural,
+) -> Result<Rational, Stop> {
+    Ok(lowest(negative, magnitude, naturals::try_small(host, 1)?))
 }
 
 /// Zero.
@@ -192,14 +231,44 @@ pub fn from_i64(x: i64) -> Rational {
 /// Zero has no limbs. This converts a small number or clones the parts of a large one.
 /// The accessors borrow the magnitudes without further copies.
 pub fn parts(a: &Rational) -> Parts {
-    match a {
-        Rational::Small(x) => Parts {
-            negative: x.numerator < 0,
-            numerator: naturals::from_u128(magnitude_of(x.numerator)),
-            denominator: naturals::from_u128(x.denominator as u128),
-        },
-        Rational::Large(x) => x.clone(),
+    match try_parts(&mut Direct, a) {
+        Ok(p) => p,
+        Err(_) => panic!("BUG: direct access to an existing fraction cannot be refused"),
     }
+}
+
+pub(crate) fn try_parts<M: TableBuffer<u32>>(host: &mut M, a: &Rational) -> Result<Parts, Stop> {
+    match a {
+        Rational::Small(x) => try_small_parts(host, x),
+        Rational::Large(x) => try_large_parts(host, x, x.negative),
+    }
+}
+
+fn try_large_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    x: &Parts,
+    negative: bool,
+) -> Result<Parts, Stop> {
+    Ok(Parts {
+        negative,
+        numerator: naturals::try_copy(host, &x.numerator.limbs)?,
+        denominator: naturals::try_copy(host, &x.denominator.limbs)?,
+    })
+}
+
+pub(crate) fn try_copy<M: TableBuffer<u32>>(host: &mut M, a: &Rational) -> Result<Rational, Stop> {
+    match a {
+        Rational::Small(x) => Ok(Rational::Small(*x)),
+        Rational::Large(x) => Ok(Rational::Large(try_large_parts(host, x, x.negative)?)),
+    }
+}
+
+fn try_small_parts<M: TableBuffer<u32>>(host: &mut M, x: &Small) -> Result<Parts, Stop> {
+    Ok(Parts {
+        negative: x.numerator < 0,
+        numerator: naturals::try_from_u128(host, magnitude_of(x.numerator))?,
+        denominator: naturals::try_from_u128(host, x.denominator as u128)?,
+    })
 }
 
 /// An integer in the small form, or none.
@@ -281,31 +350,37 @@ pub fn is_integer(a: &Rational) -> bool {
 
 /// A number with the other sign.
 pub fn negate(a: &Rational) -> Rational {
+    direct_ratio(try_negate(&mut Direct, a))
+}
+
+pub(crate) fn try_negate<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+) -> Result<Rational, Stop> {
     match a {
-        Rational::Small(x) => Rational::Small(Small {
+        Rational::Small(x) => Ok(Rational::Small(Small {
             numerator: -x.numerator,
             denominator: x.denominator,
-        }),
-        Rational::Large(x) => Rational::Large(Parts {
-            negative: !x.negative,
-            numerator: x.numerator.clone(),
-            denominator: x.denominator.clone(),
-        }),
+        })),
+        Rational::Large(x) => Ok(Rational::Large(try_large_parts(host, x, !x.negative)?)),
     }
 }
 
 /// The distance to zero, `abs`.
 pub fn absolute(a: &Rational) -> Rational {
+    direct_ratio(try_absolute(&mut Direct, a))
+}
+
+pub(crate) fn try_absolute<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+) -> Result<Rational, Stop> {
     match a {
-        Rational::Small(x) => Rational::Small(Small {
+        Rational::Small(x) => Ok(Rational::Small(Small {
             numerator: magnitude_of(x.numerator) as i128,
             denominator: x.denominator,
-        }),
-        Rational::Large(x) => Rational::Large(Parts {
-            negative: false,
-            numerator: x.numerator.clone(),
-            denominator: x.denominator.clone(),
-        }),
+        })),
+        Rational::Large(x) => Ok(Rational::Large(try_large_parts(host, x, false)?)),
     }
 }
 
@@ -335,155 +410,257 @@ fn compare_small(x: &Small, y: &Small) -> Order {
 }
 
 /// The order of the distances of two numbers to zero.
-fn compare_magnitudes(a: &Parts, b: &Parts) -> Order {
-    naturals::compare(
-        &naturals::multiply(&a.numerator, &b.denominator),
-        &naturals::multiply(&b.numerator, &a.denominator),
-    )
+fn try_compare_magnitudes<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    b: &Parts,
+) -> Result<Order, Stop> {
+    let x = naturals::try_multiply(host, &a.numerator, &b.denominator)?;
+    let y = naturals::try_multiply(host, &b.numerator, &a.denominator)?;
+    Ok(naturals::compare(&x, &y))
 }
 
-/// The order of two numbers as parts.
-fn compare_parts(a: &Parts, b: &Parts) -> Order {
+fn try_compare_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    b: &Parts,
+) -> Result<Order, Stop> {
     if a.negative {
         if b.negative {
-            compare_magnitudes(b, a)
+            try_compare_magnitudes(host, b, a)
         } else {
-            Order::Less
+            Ok(Order::Less)
         }
     } else if b.negative {
-        Order::Greater
+        Ok(Order::Greater)
     } else {
-        compare_magnitudes(a, b)
+        try_compare_magnitudes(host, a, b)
     }
 }
 
 /// The order of two rational numbers.
 pub fn compare(a: &Rational, b: &Rational) -> Order {
+    match try_compare(&mut Direct, a, b) {
+        Ok(order) => order,
+        Err(_) => panic!("BUG: direct comparison requires representable products"),
+    }
+}
+
+pub(crate) fn try_compare<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+    b: &Rational,
+) -> Result<Order, Stop> {
     match (a, b) {
-        (Rational::Small(x), Rational::Small(y)) => compare_small(x, y),
-        _ => compare_parts(&parts(a), &parts(b)),
+        (Rational::Small(x), Rational::Small(y)) => Ok(compare_small(x, y)),
+        (Rational::Large(x), Rational::Large(y)) => try_compare_parts(host, x, y),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let p = try_small_parts(host, x)?;
+            try_compare_parts(host, &p, y)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let p = try_small_parts(host, y)?;
+            try_compare_parts(host, x, &p)
+        }
     }
 }
 
 /// The sum of two natural numbers with signs, over a denominator.
-fn sum(
+fn try_sum<M: TableBuffer<u32>>(
+    host: &mut M,
     a_negative: bool,
     a: &Natural,
     b_negative: bool,
     b: &Natural,
     denominator: Natural,
-) -> Rational {
+) -> Result<Rational, Stop> {
     if a_negative == b_negative {
-        ratio(a_negative, naturals::add(a, b), denominator)
+        let n = naturals::try_add(host, a, b)?;
+        try_ratio(host, a_negative, n, denominator)
     } else {
         match naturals::compare(a, b) {
-            Order::Less => ratio(b_negative, naturals::subtract(b, a), denominator),
-            Order::Equal => zero(),
-            Order::Greater => ratio(a_negative, naturals::subtract(a, b), denominator),
+            Order::Less => {
+                let n = naturals::try_subtract(host, b, a)?;
+                try_ratio(host, b_negative, n, denominator)
+            }
+            Order::Equal => Ok(zero()),
+            Order::Greater => {
+                let n = naturals::try_subtract(host, a, b)?;
+                try_ratio(host, a_negative, n, denominator)
+            }
         }
     }
 }
 
 /// The sum of two numbers below 2^254 with signs, over a denominator below 2^254.
-fn sum_wide(a_negative: bool, a: Wide, b_negative: bool, b: Wide, denominator: Wide) -> Rational {
+fn try_sum_wide<M: TableBuffer<u32>>(
+    host: &mut M,
+    a_negative: bool,
+    a: Wide,
+    b_negative: bool,
+    b: Wide,
+    denominator: Wide,
+) -> Result<Rational, Stop> {
     if a_negative == b_negative {
-        ratio_wide(a_negative, wide::add(a, b), denominator)
+        try_ratio_wide(host, a_negative, wide::add(a, b), denominator)
     } else {
         match wide::compare(a, b) {
-            Order::Less => ratio_wide(b_negative, wide::subtract(b, a), denominator),
-            Order::Equal => zero(),
-            Order::Greater => ratio_wide(a_negative, wide::subtract(a, b), denominator),
+            Order::Less => try_ratio_wide(host, b_negative, wide::subtract(b, a), denominator),
+            Order::Equal => Ok(zero()),
+            Order::Greater => try_ratio_wide(host, a_negative, wide::subtract(a, b), denominator),
         }
     }
 }
 
-/// The sum of two numbers as parts, the second with the sign that is given.
-fn sum_parts(a: &Parts, b: &Parts, b_negative: bool) -> Exact {
-    within(sum(
+fn try_sum_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    b: &Parts,
+    flip: bool,
+) -> Result<Exact, Stop> {
+    let n = naturals::try_multiply(host, &a.numerator, &b.denominator)?;
+    let m = naturals::try_multiply(host, &b.numerator, &a.denominator)?;
+    let d = naturals::try_multiply(host, &a.denominator, &b.denominator)?;
+    Ok(within(try_sum(
+        host,
         a.negative,
-        &naturals::multiply(&a.numerator, &b.denominator),
-        b_negative,
-        &naturals::multiply(&b.numerator, &a.denominator),
-        naturals::multiply(&a.denominator, &b.denominator),
-    ))
+        &n,
+        b.negative != flip,
+        &m,
+        d,
+    )?))
 }
 
-/// The sum of two numbers, the second with the other sign when `flip`.
-fn sum_signed(a: &Rational, b: &Rational, flip: bool) -> Exact {
+/// A sum or difference. Opposite signs can cancel before reduction.
+pub(crate) fn try_sum_signed<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+    b: &Rational,
+    flip: bool,
+) -> Result<Exact, Stop> {
     match (a, b) {
-        (Rational::Small(x), Rational::Small(y)) => within(sum_wide(
+        (Rational::Small(x), Rational::Small(y)) => Ok(within(try_sum_wide(
+            host,
             x.numerator < 0,
             cross(x, y),
             (y.numerator < 0) != flip,
             cross(y, x),
             denominators(x, y),
-        )),
-        _ => {
-            let p = parts(b);
-            let b_negative = p.negative != flip;
-            sum_parts(&parts(a), &p, b_negative)
+        )?)),
+        (Rational::Large(x), Rational::Large(y)) => try_sum_parts(host, x, y, flip),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let p = try_small_parts(host, x)?;
+            try_sum_parts(host, &p, y, flip)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let p = try_small_parts(host, y)?;
+            try_sum_parts(host, x, &p, flip)
         }
     }
 }
 
 /// `add`.
 pub fn add(a: &Rational, b: &Rational) -> Exact {
-    sum_signed(a, b, false)
+    direct_exact(try_sum_signed(&mut Direct, a, b, false))
 }
 
 /// `sub`.
 pub fn subtract(a: &Rational, b: &Rational) -> Exact {
-    sum_signed(a, b, true)
+    direct_exact(try_sum_signed(&mut Direct, a, b, true))
 }
 
-/// `mul` of two numbers as parts.
-fn multiply_parts(a: &Parts, b: &Parts) -> Exact {
-    within(ratio(
-        a.negative != b.negative,
-        naturals::multiply(&a.numerator, &b.numerator),
-        naturals::multiply(&a.denominator, &b.denominator),
-    ))
+/// Form both products at full width. Only the reduced fraction is
+/// subject to the limit on an arithmetic result.
+fn try_factors<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    negative: bool,
+    numerator: &Natural,
+    denominator: &Natural,
+) -> Result<Exact, Stop> {
+    let n = naturals::try_multiply(host, &a.numerator, numerator)?;
+    let d = naturals::try_multiply(host, &a.denominator, denominator)?;
+    Ok(within(try_ratio(host, a.negative != negative, n, d)?))
 }
 
-/// `div` of two numbers as parts, with a divisor that is not zero.
-fn divide_parts(a: &Parts, b: &Parts) -> Exact {
-    within(ratio(
-        a.negative != b.negative,
-        naturals::multiply(&a.numerator, &b.denominator),
-        naturals::multiply(&a.denominator, &b.numerator),
-    ))
+fn try_product_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    b: &Parts,
+    divide: bool,
+) -> Result<Exact, Stop> {
+    if divide {
+        try_factors(host, a, b.negative, &b.denominator, &b.numerator)
+    } else {
+        try_factors(host, a, b.negative, &b.numerator, &b.denominator)
+    }
+}
+
+/// A quotient uses the reciprocal of the second factor. The caller
+/// establishes that the divisor is nonzero.
+pub(crate) fn try_product<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+    b: &Rational,
+    divide: bool,
+) -> Result<Exact, Stop> {
+    match (a, b) {
+        (Rational::Small(x), Rational::Small(y)) => {
+            let (n, d) = if divide {
+                (cross(x, y), cross(y, x))
+            } else {
+                (
+                    wide::product(magnitude_of(x.numerator), magnitude_of(y.numerator)),
+                    denominators(x, y),
+                )
+            };
+            Ok(within(try_ratio_wide(
+                host,
+                (x.numerator < 0) != (y.numerator < 0),
+                n,
+                d,
+            )?))
+        }
+        (Rational::Large(x), Rational::Large(y)) => try_product_parts(host, x, y, divide),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let p = try_small_parts(host, x)?;
+            try_product_parts(host, &p, y, divide)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let p = try_small_parts(host, y)?;
+            try_product_parts(host, x, &p, divide)
+        }
+    }
+}
+
+fn direct_exact(result: Result<Exact, Stop>) -> Exact {
+    match result {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct arithmetic requires representable limb counts"),
+    }
 }
 
 /// `mul`.
 pub fn multiply(a: &Rational, b: &Rational) -> Exact {
-    match (a, b) {
-        (Rational::Small(x), Rational::Small(y)) => within(ratio_wide(
-            (x.numerator < 0) != (y.numerator < 0),
-            wide::product(magnitude_of(x.numerator), magnitude_of(y.numerator)),
-            denominators(x, y),
-        )),
-        _ => multiply_parts(&parts(a), &parts(b)),
-    }
+    direct_exact(try_product(&mut Direct, a, b, false))
 }
 
 /// `div`, with a divisor that is not zero.
 pub fn divide(a: &Rational, b: &Rational) -> Exact {
-    match (a, b) {
-        (Rational::Small(x), Rational::Small(y)) => within(ratio_wide(
-            (x.numerator < 0) != (y.numerator < 0),
-            cross(x, y),
-            cross(y, x),
-        )),
-        _ => divide_parts(&parts(a), &parts(b)),
-    }
+    direct_exact(try_product(&mut Direct, a, b, true))
 }
 
 /// The remainder that goes with a quotient rounded down, for operands of the same sign or not.
-fn floored(same: bool, rest: Natural, divisor: &Natural) -> Natural {
+fn try_floored<M: TableBuffer<u32>>(
+    host: &mut M,
+    same: bool,
+    rest: Natural,
+    divisor: &Natural,
+) -> Result<Natural, Stop> {
     if same || naturals::is_zero(&rest) {
-        rest
+        Ok(rest)
     } else {
-        naturals::subtract(divisor, &rest)
+        naturals::try_subtract(host, divisor, &rest)
     }
 }
 
@@ -497,48 +674,67 @@ fn floored_wide(same: bool, rest: Wide, divisor: Wide) -> Wide {
 }
 
 /// `mod` of two numbers as parts, with a divisor that is not zero.
-fn modulo_parts(a: &Parts, b: &Parts) -> Exact {
-    let divisor = naturals::multiply(&b.numerator, &a.denominator);
-    let rest =
-        naturals::divide(&naturals::multiply(&a.numerator, &b.denominator), &divisor).remainder;
-    within(ratio(
-        b.negative,
-        floored(a.negative == b.negative, rest, &divisor),
-        naturals::multiply(&a.denominator, &b.denominator),
-    ))
+fn try_modulo_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Parts,
+    b: &Parts,
+) -> Result<Exact, Stop> {
+    let divisor = naturals::try_multiply(host, &b.numerator, &a.denominator)?;
+    let dividend = naturals::try_multiply(host, &a.numerator, &b.denominator)?;
+    let rest = naturals::try_divide(host, &dividend, &divisor)?.remainder;
+    let n = try_floored(host, a.negative == b.negative, rest, &divisor)?;
+    let d = naturals::try_multiply(host, &a.denominator, &b.denominator)?;
+    Ok(within(try_ratio(host, b.negative, n, d)?))
 }
 
-/// `mod`, with a divisor that is not zero: `a - b * floor(a / b)`.
-pub fn modulo(a: &Rational, b: &Rational) -> Exact {
+pub(crate) fn try_modulo<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Rational,
+    b: &Rational,
+) -> Result<Exact, Stop> {
     match (a, b) {
         (Rational::Small(x), Rational::Small(y)) => {
             let divisor = cross(y, x);
             let rest = wide::divide(cross(x, y), divisor).remainder;
-            within(ratio_wide(
+            Ok(within(try_ratio_wide(
+                host,
                 y.numerator < 0,
                 floored_wide((x.numerator < 0) == (y.numerator < 0), rest, divisor),
                 denominators(x, y),
-            ))
+            )?))
         }
-        _ => modulo_parts(&parts(a), &parts(b)),
+        (Rational::Large(x), Rational::Large(y)) => try_modulo_parts(host, x, y),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let p = try_small_parts(host, x)?;
+            try_modulo_parts(host, &p, y)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let p = try_small_parts(host, y)?;
+            try_modulo_parts(host, x, &p)
+        }
     }
 }
 
-/// Whether twice a remainder is at least the divisor.
-fn at_least_half(rest: &Natural, divisor: &Natural) -> bool {
-    match naturals::compare(&naturals::double(rest), divisor) {
-        Order::Less => false,
-        Order::Equal => true,
-        Order::Greater => true,
-    }
+/// `mod`, with a divisor that is not zero: `a - b * floor(a / b)`.
+pub fn modulo(a: &Rational, b: &Rational) -> Exact {
+    direct_exact(try_modulo(&mut Direct, a, b))
 }
 
 /// Whether a quotient is rounded away from zero.
-fn goes_away(rounding: Rounding, negative: bool, rest: &Natural, divisor: &Natural) -> bool {
+fn try_goes_away<M: TableBuffer<u32>>(
+    host: &mut M,
+    rounding: Rounding,
+    negative: bool,
+    rest: &Natural,
+    divisor: &Natural,
+) -> Result<bool, Stop> {
     match rounding {
-        Rounding::Down => negative && !naturals::is_zero(rest),
-        Rounding::Up => !negative && !naturals::is_zero(rest),
-        Rounding::Nearest => at_least_half(rest, divisor),
+        Rounding::Down => Ok(negative && !naturals::is_zero(rest)),
+        Rounding::Up => Ok(!negative && !naturals::is_zero(rest)),
+        Rounding::Nearest => {
+            let doubled = naturals::try_scale(host, &rest.limbs, 2, 0)?;
+            Ok(!is_less(naturals::compare(&doubled, divisor)))
+        }
     }
 }
 
@@ -551,20 +747,28 @@ fn goes_away_wide(rounding: Rounding, negative: bool, rest: Wide, divisor: Wide)
     }
 }
 
-/// A quotient, or one more.
-fn away(quotient: Natural, one_more: bool) -> Natural {
-    if one_more {
-        naturals::add(&quotient, &naturals::one())
+/// Round a signed quotient to a whole number. An increment can carry
+/// into one extra limb.
+fn try_rounded<M: TableBuffer<u32>>(
+    host: &mut M,
+    rounding: Rounding,
+    negative: bool,
+    a: &Natural,
+    b: &Natural,
+) -> Result<Natural, Stop> {
+    let division = naturals::try_divide(host, a, b)?;
+    if try_goes_away(host, rounding, negative, &division.remainder, b)? {
+        naturals::try_scale(host, &division.quotient.limbs, 1, 1)
     } else {
-        quotient
+        Ok(division.quotient)
     }
 }
 
-/// A quotient of natural numbers, with a sign, rounded to a whole number.
 fn rounded(rounding: Rounding, negative: bool, a: &Natural, b: &Natural) -> Natural {
-    let division = naturals::divide(a, b);
-    let one_more = goes_away(rounding, negative, &division.remainder, b);
-    away(division.quotient, one_more)
+    match try_rounded(&mut Direct, rounding, negative, a, b) {
+        Ok(n) => n,
+        Err(_) => panic!("BUG: direct arithmetic requires representable limb counts"),
+    }
 }
 
 /// `rounded` of numbers below 2^255, the second not zero.
@@ -578,48 +782,75 @@ fn rounded_wide(rounding: Rounding, negative: bool, a: Wide, b: Wide) -> Wide {
 }
 
 /// A number as parts rounded to a whole multiple of a step that is greater than zero.
-fn round_parts(rounding: Rounding, a: &Parts, step: &Parts) -> Exact {
-    let quotient = rounded(
-        rounding,
-        a.negative,
-        &naturals::multiply(&a.numerator, &step.denominator),
-        &naturals::multiply(&a.denominator, &step.numerator),
-    );
-    within(ratio(
-        a.negative,
-        naturals::multiply(&quotient, &step.numerator),
-        step.denominator.clone(),
-    ))
+fn try_round_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    rounding: Rounding,
+    a: &Parts,
+    step: &Parts,
+) -> Result<Exact, Stop> {
+    let n = naturals::try_multiply(host, &a.numerator, &step.denominator)?;
+    let d = naturals::try_multiply(host, &a.denominator, &step.numerator)?;
+    let quotient = try_rounded(host, rounding, a.negative, &n, &d)?;
+    let top = naturals::try_multiply(host, &quotient, &step.numerator)?;
+    let bottom = naturals::try_copy(host, &step.denominator.limbs)?;
+    Ok(within(try_ratio(host, a.negative, top, bottom)?))
 }
 
 /// A small number rounded to a whole multiple of a small step that is greater than zero, or none
 /// when the result is large. The quotient is divided by its common divisor with the denominator
 /// of the step first, so that it is below 2^128 when the result is small.
-fn round_small(rounding: Rounding, x: &Small, step: &Small) -> Option<Rational> {
+fn try_round_small<M: TableBuffer<u32>>(
+    host: &mut M,
+    rounding: Rounding,
+    x: &Small,
+    step: &Small,
+) -> Result<Option<Rational>, Stop> {
     let quotient = rounded_wide(rounding, x.numerator < 0, cross(x, step), cross(step, x));
     let below = wide::from_u128(step.denominator as u128);
     let divisor = wide::gcd(quotient, below);
     let count = wide::divide(quotient, divisor).quotient;
     if count.high == 0 {
-        Some(ratio_wide(
+        Ok(Some(try_ratio_wide(
+            host,
             x.numerator < 0,
             wide::product(count.low, step.numerator as u128),
             wide::divide(below, divisor).quotient,
-        ))
+        )?))
     } else {
-        None
+        Ok(None)
     }
 }
 
 /// A number rounded to a whole multiple of a step that is greater than zero.
-fn round_to(rounding: Rounding, a: &Rational, step: &Rational) -> Exact {
+pub(crate) fn try_round_to<M: TableBuffer<u32>>(
+    host: &mut M,
+    rounding: Rounding,
+    a: &Rational,
+    step: &Rational,
+) -> Result<Exact, Stop> {
     match (a, step) {
-        (Rational::Small(x), Rational::Small(y)) => match round_small(rounding, x, y) {
-            Some(r) => within(r),
-            None => round_parts(rounding, &parts(a), &parts(step)),
+        (Rational::Small(x), Rational::Small(y)) => match try_round_small(host, rounding, x, y)? {
+            Some(r) => Ok(within(r)),
+            None => {
+                let p = try_small_parts(host, x)?;
+                let q = try_small_parts(host, y)?;
+                try_round_parts(host, rounding, &p, &q)
+            }
         },
-        _ => round_parts(rounding, &parts(a), &parts(step)),
+        (Rational::Large(x), Rational::Large(y)) => try_round_parts(host, rounding, x, y),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let p = try_small_parts(host, x)?;
+            try_round_parts(host, rounding, &p, y)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let p = try_small_parts(host, y)?;
+            try_round_parts(host, rounding, x, &p)
+        }
     }
+}
+
+fn round_to(rounding: Rounding, a: &Rational, step: &Rational) -> Exact {
+    direct_exact(try_round_to(&mut Direct, rounding, a, step))
 }
 
 /// `round` to a multiple of a step that is greater than zero, an exact half away from zero.
@@ -729,26 +960,54 @@ fn power_small(base: &Small, exponent: &Small) -> Option<Rational> {
     }
 }
 
-/// `pow` of numbers as parts.
-fn power_parts(base: &Parts, exponent: &Parts) -> Exact {
-    let above = naturals::power(&base.numerator, &exponent.numerator);
-    let below = naturals::power(&base.denominator, &exponent.numerator);
+/// Both powers use the exponent magnitude. A negative exponent
+/// exchanges the numerator and denominator after exponentiation.
+fn power_parts<M: TableBuffer<u32>>(
+    host: &mut M,
+    base: &Parts,
+    exponent: &Parts,
+) -> Result<Exact, Stop> {
+    let above = naturals::try_power(host, &base.numerator, &exponent.numerator)?;
+    if above.is_none() {
+        return Ok(Exact::TooLarge);
+    }
+    let below = naturals::try_power(host, &base.denominator, &exponent.numerator)?;
     let negative = power_is_negative(base, exponent);
     if exponent.negative {
-        power_of(negative, below, above)
+        Ok(power_of(negative, below, above))
     } else {
-        power_of(negative, above, below)
+        Ok(power_of(negative, above, below))
     }
 }
 
 /// `pow` with an exponent that is an integer; not zero to a negative one.
 pub fn power(base: &Rational, exponent: &Rational) -> Exact {
+    direct_exact(try_power(&mut Direct, base, exponent))
+}
+
+pub(crate) fn try_power<M: TableBuffer<u32>>(
+    host: &mut M,
+    base: &Rational,
+    exponent: &Rational,
+) -> Result<Exact, Stop> {
     match (base, exponent) {
         (Rational::Small(x), Rational::Small(y)) => match power_small(x, y) {
-            Some(r) => within(r),
-            None => power_parts(&parts(base), &parts(exponent)),
+            Some(r) => Ok(within(r)),
+            None => {
+                let b = try_small_parts(host, x)?;
+                let e = try_small_parts(host, y)?;
+                power_parts(host, &b, &e)
+            }
         },
-        _ => power_parts(&parts(base), &parts(exponent)),
+        (Rational::Large(x), Rational::Large(y)) => power_parts(host, x, y),
+        (Rational::Small(x), Rational::Large(y)) => {
+            let b = try_small_parts(host, x)?;
+            power_parts(host, &b, y)
+        }
+        (Rational::Large(x), Rational::Small(y)) => {
+            let e = try_small_parts(host, y)?;
+            power_parts(host, x, &e)
+        }
     }
 }
 
@@ -857,6 +1116,136 @@ mod tests {
     }
 
     #[test]
+    fn fraction_reduction_stops_at_the_first_refused_limb_buffer() {
+        use crate::eval::storage::Reservations;
+
+        let check = |trace: &[usize],
+                     expected: Rational,
+                     run: fn(&mut Reservations) -> Result<Rational, Stop>| {
+            for grants in 0..=trace.len() {
+                let mut host = Reservations {
+                    sizes: vec![13],
+                    grants: grants + 1,
+                };
+                let result = run(&mut host);
+                assert_eq!(host.sizes[0], 13);
+                assert_eq!(host.sizes[1..], trace[..(grants + 1).min(trace.len())]);
+                if grants == trace.len() {
+                    let r = result.unwrap();
+                    assert!(is_exact(&r));
+                    assert!(same(&r, &expected));
+                } else {
+                    assert!(matches!(result, Err(Stop::Refused)));
+                }
+            }
+        };
+        check(&[1], q(true, 7, 1), |host| {
+            try_whole(host, true, natural(7))
+        });
+        check(&[1; 7], q(true, 3, 2), |host| {
+            try_ratio(host, true, natural(6), natural(4))
+        });
+        check(&[], q(false, 3, 2), |host| {
+            try_ratio_wide(host, false, wide::from_u128(6), wide::from_u128(4))
+        });
+        check(&[8, 5, 8, 1], whole(false, naturals::unit(4)), |host| {
+            try_ratio_wide(
+                host,
+                false,
+                wide::product(1 << 64, 1 << 64),
+                wide::from_u128(1),
+            )
+        });
+    }
+
+    #[test]
+    fn sums_remainders_and_rounding_preserve_each_allocation_prefix() {
+        use crate::eval::storage::Reservations;
+
+        fn check(expected: Rational, run: impl Fn(&mut Reservations) -> Result<Exact, Stop>) {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants: usize::MAX,
+            };
+            let result = run(&mut host).unwrap();
+            assert!(same_exact(&result, &Exact::Value(expected)));
+            assert!(host.sizes.len() > 1);
+            for grants in 1..host.sizes.len() {
+                let mut stopped = Reservations {
+                    sizes: vec![13],
+                    grants,
+                };
+                assert!(matches!(run(&mut stopped), Err(Stop::Refused)));
+                assert_eq!(stopped.sizes, host.sizes[..=grants]);
+            }
+        }
+
+        let magnitude = naturals::unit(4);
+        let big = whole(false, magnitude.clone());
+        let negative = whole(true, magnitude.clone());
+        let above = whole(false, naturals::add(&magnitude, &natural(1)));
+        let below = whole(false, natural(u128::MAX));
+        let three = q(false, 3, 1);
+        check(above, |host| try_sum_signed(host, &one(), &big, false));
+        check(below.clone(), |host| {
+            try_sum_signed(host, &big, &one(), true)
+        });
+        check(zero(), |host| try_sum_signed(host, &big, &negative, false));
+        check(q(false, 2, 1), |host| try_modulo(host, &negative, &three));
+        check(below, |host| {
+            try_round_to(host, Rounding::Nearest, &big, &three)
+        });
+        let step = q(false, 3, 1 << 126);
+        let x = q(false, 1 << 126, 1);
+        let numerator = naturals::subtract(
+            &naturals::multiply(&natural(1 << 126), &natural(1 << 126)),
+            &natural(1),
+        );
+        check(ratio(false, numerator, natural(1 << 126)), |host| {
+            try_round_to(host, Rounding::Down, &x, &step)
+        });
+    }
+
+    #[test]
+    fn products_borrow_the_large_magnitudes_and_check_reduction() {
+        use crate::eval::storage::Reservations;
+
+        let big = whole(false, naturals::unit(4));
+        let half = q(true, 1, 2);
+        let twice = naturals::double(&naturals::unit(4));
+        for (x, y, divide, expected) in [
+            (&big, &big, true, one()),
+            (&big, &half, false, whole(true, natural(1 << 127))),
+            (&half, &big, false, whole(true, natural(1 << 127))),
+            (&big, &half, true, whole(true, twice.clone())),
+            (&half, &big, true, ratio(true, natural(1), twice)),
+        ] {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants: usize::MAX,
+            };
+            let result = try_product(&mut host, x, y, divide).unwrap();
+            assert!(same_exact(&result, &Exact::Value(expected)));
+            if matches!((x, y), (Rational::Large(_), Rational::Large(_))) {
+                assert_eq!(&host.sizes[..3], &[13, 6, 5]);
+            } else {
+                assert_eq!(&host.sizes[..5], &[13, 4, 1, 4, 1]);
+            }
+            for grants in 1..host.sizes.len() {
+                let mut stopped = Reservations {
+                    sizes: vec![13],
+                    grants,
+                };
+                assert!(matches!(
+                    try_product(&mut stopped, x, y, divide),
+                    Err(Stop::Refused)
+                ));
+                assert_eq!(stopped.sizes, host.sizes[..=grants]);
+            }
+        }
+    }
+
+    #[test]
     fn every_sample_is_its_one_representation() {
         for a in samples() {
             assert!(is_exact(&a));
@@ -872,10 +1261,25 @@ mod tests {
         for a in &all {
             for b in &all {
                 let (p, r) = (parts(a), parts(b));
-                assert!(same_exact(&add(a, b), &sum_parts(&p, &r, r.negative)));
-                assert!(same_exact(&subtract(a, b), &sum_parts(&p, &r, !r.negative)));
-                assert!(same_order(compare(a, b), compare_parts(&p, &r)));
-                assert_eq!(same(a, b), same_order(compare_parts(&p, &r), Order::Equal));
+                assert!(same_exact(
+                    &add(a, b),
+                    &direct_exact(try_sum_parts(&mut Direct, &p, &r, false))
+                ));
+                assert!(same_exact(
+                    &subtract(a, b),
+                    &direct_exact(try_sum_parts(&mut Direct, &p, &r, true))
+                ));
+                assert!(same_order(
+                    compare(a, b),
+                    try_compare_parts(&mut Direct, &p, &r).expect("small operand products fit")
+                ));
+                assert_eq!(
+                    same(a, b),
+                    same_order(
+                        try_compare_parts(&mut Direct, &p, &r).expect("small operand products fit"),
+                        Order::Equal
+                    )
+                );
                 let product = within(ratio(
                     p.negative != r.negative,
                     naturals::multiply(&p.numerator, &r.numerator),
@@ -889,13 +1293,16 @@ mod tests {
                         naturals::multiply(&p.denominator, &r.numerator),
                     ));
                     assert!(same_exact(&divide(a, b), &quotient));
-                    assert!(same_exact(&modulo(a, b), &modulo_parts(&p, &r)));
+                    assert!(same_exact(
+                        &modulo(a, b),
+                        &direct_exact(try_modulo_parts(&mut Direct, &p, &r))
+                    ));
                 }
                 if !is_zero(b) && !is_negative(b) {
                     for rounding in [Rounding::Down, Rounding::Up, Rounding::Nearest] {
                         assert!(same_exact(
                             &round_to(rounding, a, b),
-                            &round_parts(rounding, &p, &r)
+                            &direct_exact(try_round_parts(&mut Direct, rounding, &p, &r))
                         ));
                     }
                 }
@@ -910,6 +1317,53 @@ mod tests {
     }
 
     #[test]
+    fn integer_powers_stop_at_the_first_denied_product_or_conversion() {
+        use crate::eval::storage::Reservations;
+
+        let base = whole(true, naturals::power_of_two(130));
+        let big = whole(false, naturals::power_of_two(128));
+        let two = from_i64(2);
+        let cube = from_i64(-3);
+        for (x, e, expected) in [
+            (&two, &cube, Exact::Value(q(false, 1, 8))),
+            (
+                &two,
+                &from_i64(130),
+                Exact::Value(whole(false, naturals::power_of_two(130))),
+            ),
+            (
+                &base,
+                &cube,
+                Exact::Value(ratio(true, natural(1), naturals::power_of_two(390))),
+            ),
+            (&base, &zero(), Exact::Value(one())),
+            (&two, &big, Exact::TooLarge),
+            (&base, &big, Exact::TooLarge),
+            (&q(false, 1, 2), &from_i64(32768), Exact::TooLarge),
+        ] {
+            let mut host = Reservations {
+                sizes: vec![13],
+                grants: usize::MAX,
+            };
+            let result = try_power(&mut host, x, e).unwrap();
+            assert!(same_exact(&result, &expected));
+            if is_negative(e) && matches!(x, Rational::Small(_)) {
+                assert_eq!(host.sizes, [13]);
+            } else {
+                assert!(host.sizes.len() > 1);
+            }
+            for grants in 1..host.sizes.len() {
+                let mut stopped = Reservations {
+                    sizes: vec![13],
+                    grants,
+                };
+                assert!(matches!(try_power(&mut stopped, x, e), Err(Stop::Refused)));
+                assert_eq!(stopped.sizes, host.sizes[..=grants]);
+            }
+        }
+    }
+
+    #[test]
     fn small_powers_are_the_powers_of_parts() {
         let exponents = [0, 1, 2, 3, 5, 64];
         for a in samples() {
@@ -919,7 +1373,7 @@ mod tests {
                         let e = q(negative, k, 1);
                         assert!(same_exact(
                             &power(&a, &e),
-                            &power_parts(&parts(&a), &parts(&e))
+                            &direct_exact(power_parts(&mut Direct, &parts(&a), &parts(&e)))
                         ));
                     }
                 }

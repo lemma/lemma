@@ -8,8 +8,9 @@ The finished plans are in `archive/`.
 - Specification first, then the Rust, then the proofs. A missing proof is `sorry`, and the axiom check
   stays red on it.
 - Preserve all guarantees and tests except for the explicitly approved replacement of query
-  coverage and directly conflicting contracts in phase 3. Preserve evaluation semantics and
-  complete ordered explanations. Report any further discrepancy, its impact and status immediately.
+  coverage and directly conflicting contracts in phase 3, and the explicit all-final
+  inspection case of theorem 10. Preserve ordinary propagation, theorem 7 and complete
+  ordered explanations. Report any further discrepancy, its impact and status immediately.
 - Proofs only. A test case does not stand in for a proof, in Lean or elsewhere.
 - [`VERIFIED.md`](engine/verification/VERIFIED.md) says what is proven, at every commit.
 - Design one public Rust interface for each capability. Change callers directly when that
@@ -22,6 +23,18 @@ Complete theorem 2 across these phases. For any host decisions, each required gr
 the caller's allocation history forward. Before using a denied slot, stop cleanly. Only actual refusal
 of required storage or justified index or layout exhaustion permits a stop. With grants and room,
 return the specified result, including ordered diagnostics. Keep existing bounds valid throughout.
+
+Follow the [veto design](VETO_RESTORATION_PLAN.md) within phases 2 and 3.
+Begin with the outcome specification and proof audit. Finish evaluation safety
+and sharing with inspection, then implement the dependency algorithms once
+for the full language. Keep the compiler rejection until the Core operation
+and dependency rules are verified. CLI work is deferred.
+
+Batch related Rust changes for a single Charon and Aeneas translation.
+Use focused Lean checks and targeted Rust tests during development.
+Reserve full builds, suites, native and wasm32 Clippy, comprehensive
+axiom checks and kernel replay for integration milestones and final
+verification. Run an earlier check when a dependency or failure calls for it.
 
 ### 1. Planner safety and performance (P1/P2)
 
@@ -126,11 +139,470 @@ Cover intake, shared storage, runtime, evaluation and explanation allocations. S
 violation sources. Prove preservation of every cause, first occurrence order, deduplication and the
 distinction between missing and final requirements.
 
+#### Veto inspection
+
+1. Specify one unary inspection of the operand outcome. A value gives false.
+   A violation with only final sources gives true. Any missing source preserves
+   the complete violation. Boolean negation gives the other spelling.
+2. Prove stability for both polarities under request extension. Limit the
+   additional exception in final-source propagation to the direct read of
+   an all-final violation by this operator. Preserve the reason for recovery
+   in explanations. Check source order, typing, determinism and termination.
+3. Reuse the checked source storage and the existing search for a present
+   requirement. Inspect only the outer outcome. Do not force list elements,
+   instance members, sibling rows or unselected branches. Account for the read,
+   Boolean result, work, layout and allocation requests on both widths.
+   Preserve planning errors, resource stops and invariant failures.
+
+The Core expression has one operand in its own frame. Lean proves
+[the evaluator rule](engine/verification/lean/Proofs/Steps/StepVeto.lean)
+and [the checked dispatch](engine/verification/lean/Proofs/Machine/WorkStack.lean).
+A memo miss suspends without allocating. A decision can intern one Boolean.
+An unresolved inspection reuses the operand's violation id. Replay on an
+extended heap and memo can require space for one read.
+
+[The recovery proof](engine/verification/lean/Proofs/VetoRecovery.lean)
+locates both the original operand and its guard earlier in the actual answer.
+A guard with any missing source returns every source in order and reads no
+alternative. Theorem 10 permits an inspection to consume only a direct,
+all-final violation. Theorem 7 is unchanged.
+
+[Reachability](engine/verification/lean/Proofs/VetoTrace.lean) equates the
+entries of root evaluation, selected family evaluation and explanation with
+the paths from their respective requested places. A recovery reaches its
+alternative through the choice only on a settled veto. A separate root can
+still read that place. An application or list literal adds no child reads.
+
+[Programs without inspection](engine/verification/lean/Proofs/VetoConservative.lean)
+cannot reach its step in root, swept or total evaluation. Every read
+source still propagates unless a Boolean junction absorbs it. The storage
+premise for inspection is vacuous for these programs. The runtime can load
+the new expression from an artifact and preserves a pending request, a
+final rejection or a successful result on separate calls to the same plan.
+Keep compiler lowering disabled until the dependency rules are proved.
+
+The Core inspection change passed the public answering, runtime and full
+Lean build. Kernel replay checked the affected modules. The 1,138 axiom
+reports used only the permitted axioms. The query theorems at this point
+still establish the source coverage law. They do not yet establish the
+phase 3 relevance law.
+
+#### Evaluation storage
+
 The checked evaluator reserves the ordered root places, memo entries and initial
 index before the first pending place. For each completed place it reserves the next
 entry and any replacement index before publishing the entry. The proof follows
-the prior events through the root array, pending stack and memo. The compiler's
-constant and range checks use the checked heap, memo and pending stack.
+the prior events through the root array, pending stack, memo, inspection and
+Boolean, text and number literals. A heap hit needs no space. A miss can
+grow a cell vector and its index. Text and large numbers reserve their
+entire payload before publishing the entry. They can reuse spare space in
+the last chunk, including an empty chunk shared with empty text. The
+[physical layout bounds](engine/verification/lean/Specification/Ir/LiteralStorage.lean)
+apply only at reached literals. The compiler's constant and range checks
+use the checked heap, memo and pending stack.
+
+[References and choices](engine/verification/lean/Proofs/Machine/ReferenceStep.lean)
+use the same host during evaluation and explanation. Self can intern an
+instance. A name can create a frame or record a read. A newly created frame
+cannot already have a memo entry. A ready binder has no read. A pending
+binder forwards its operand. A choice records the conditions it inspected
+and at most one selected branch, including when a later read suspends.
+The focused checks covered 37 kernel replays, 1,224 axiom reports, 294
+Core tests and 349 runtime tests.
+
+[List construction](engine/verification/lean/Proofs/ExecutionList.lean)
+reserves one temporary ID per lazy element. It checks the permanent
+range on a miss. A refusal during construction leaves the heap valid
+and preserves every earlier ID. A [projection](engine/verification/lean/Proofs/Machine/Projection.lean)
+can retain the operand and member, including when its frame is new.
+Both paths use the evaluation host during replay. The focused checks
+covered 39 kernel replays, 1,235 axiom reports, 296 Core tests and
+351 runtime tests.
+
+[Applications](engine/verification/lean/Proofs/ExecutionApplication.lean)
+extend the path with the application and the enclosing rows, nearest
+first. They walk the original frame links without temporary position
+vectors. Each argument keeps its label and a pending thunk in the
+caller's frame. The allocation history covers every path segment, the
+temporary arguments, their permanent range, the instance and its value.
+The focused checks covered 35 kernel replays, 1,244 axiom reports, 297
+Core tests and 352 runtime tests.
+
+[Boolean junctions](engine/verification/lean/Proofs/ExecutionJunctionStep.lean)
+check each read and outcome as they visit the operands. An absorbing value
+ends the walk. Otherwise the [merge](engine/verification/lean/Proofs/ExecutionMergeSources.lean)
+keeps the first occurrence of every cause and checks temporary IDs, hash
+slots and the final range. The focused checks covered 42 kernel replays,
+1,258 axiom reports, 299 Core tests and 354 runtime tests.
+
+[Negation and stated violations](engine/verification/lean/Proofs/ExecutionStrictStep.lean)
+check each operand, including reads before a suspension. A mixed violation
+keeps every cause through negation. A [stated requirement](engine/verification/lean/Proofs/ExecutionStated.lean)
+retains the enclosing rows and argument IDs. Refusal after storing its subject
+or its source preserves the earlier heap. The focused checks covered 44
+kernel replays, 1,268 axiom reports, 301 Core tests and 357 runtime tests.
+
+[Range construction and membership](engine/verification/lean/Proofs/ExecutionInterval.lean)
+use the exact order of the stored scalar values. Bound checks use the
+same arithmetic in evaluation and explanation replay. Each large operand
+checks two magnitude copies. Computing a cross-product uses at most
+2,048 limbs. A refused write stops before the next comparison or output
+cell. Endpoint selection reuses the value ID. The focused checks covered
+48 kernel replays, 1,281 axiom reports, 302 Core tests and 358 runtime tests.
+
+[Two-operand comparisons](engine/verification/lean/Proofs/ExecutionComparisonStep.lean)
+read from the memo without constructing a dependency vector during ordinary
+evaluation. Replay retains the two places after both reads succeed. Comparisons
+of numbers use the same checked order as ranges. Boolean and text comparisons
+read their operands in place. A failed operand takes the ordered source merge.
+The focused checks covered 25 kernel replays, 1,287 axiom reports, 303 Core
+tests and 359 runtime tests.
+
+[Append](engine/verification/lean/Proofs/ExecutionAppend.lean) reserves one
+temporary vector for the two input lengths. List elements keep their thunk
+IDs. Each table row may need an instance value and a ready thunk. A refused
+write can leave the first of these interned. Both input lengths are bounded
+by the work of the reference answer, including a table read twice. The
+focused checks covered 34 kernel replays, 1,296 axiom reports, 304 Core tests
+and 360 runtime tests.
+
+[Map](engine/verification/lean/Proofs/ExecutionMap.lean) reserves the
+body vector for the length of the list in the memo. It keeps the original
+operand read, then binds each element at its own one-based position.
+[The row proof](engine/verification/lean/Proofs/ExecutionMapItems.lean)
+covers partial table selection, binding and thunk creation. The focused
+checks covered 37 kernel replays, 1,303 axiom reports, 305 Core tests and
+361 runtime tests.
+
+[First and last](engine/verification/lean/Proofs/ExecutionEnd.lean) select
+one row. A suspended thunk needs no temporary reads. Success records the
+list and, for a pending element, its place. An empty list produces the
+same final cause after any successful retry. The focused checks covered
+31 kernel replays, 1,309 axiom reports, 306 Core tests and 362 runtime tests.
+
+[Top](engine/verification/lean/Proofs/ExecutionTop.lean) checks an exact
+count before allocating result IDs. It reuses the verified prefix of the
+append traversal. A whole count larger than the word selects the entire
+input. An invalid count records the original value ID. The focused run
+checked 41 modules by kernel replay, 1,315 axiom reports, 307 Core tests
+and 363 runtime tests.
+
+[Unit sizes](engine/verification/lean/Proofs/ExecutionSize.lean) check the
+scale without rounding it. Nonpositive scales store the exact value and the
+measure in the cause. The last operand read uses the host state returned
+by the cause insertion. Verification covered 49 kernel replays, 1,322 axiom
+reports, 308 Core tests and 364 runtime tests.
+
+[Any and all](engine/verification/lean/Proofs/ExecutionQuantifier.lean)
+resume at the first missing row. They reserve reads and outcomes only for
+the prefix through the deciding row. A refusal preserves IDs already issued,
+including those for a partially constructed row. The focused run checked
+32 modules by kernel replay, 1,331 axiom reports, 309 Core tests and
+365 runtime tests.
+
+[Filter](engine/verification/lean/Proofs/ExecutionFilter.lean) checks every
+condition before choosing rows. It retains duplicates and row order. A failure
+propagates the ordered causes without constructing a selection. The
+[shared row scan](engine/verification/lean/Proofs/ExecutionBodies.lean)
+also supports the stopping condition of any and all. The focused run checked
+40 modules by kernel replay, 1,339 axiom reports, 310 Core tests and
+366 runtime tests.
+
+[Sort](engine/verification/lean/Proofs/Steps/ListsBMerge.lean) reads the same
+body prefix as filter. The merge passes keep equal keys in the original order
+and reuse the selected thunk IDs. Both directions check each temporary buffer
+and comparison. The focused run checked 35 modules by kernel replay, 1,341
+axiom reports, 311 Core tests and 367 runtime tests.
+
+[Find](engine/verification/lean/Proofs/ExecutionFind.lean) checks predicate
+frames through the first true or failed predicate. A pending selected element
+can add one more read. A search with no match checks the storage for its
+final cause after reserving the reads. The focused run checked 37 modules by
+kernel replay, 1,353 axiom reports, 312 Core tests and 368 runtime tests.
+
+[Input selection](engine/verification/lean/Proofs/ExecutionGiven.lean)
+checks a bound argument before looking up a request key. It checks every
+new key, forwarded read and single presence cause. A supplied key reuses its
+path ID and reaches the value walk with the caller's heap and host unchanged.
+The focused run checked 35 modules by kernel replay, 1,355 axiom reports,
+314 Core tests and 370 runtime tests.
+
+The supplied-value walk checks its stack before each push, including the
+first, and reuses space after a pop. An ill-shaped value still needs the
+walk before its shape violation can be returned. Each evaluation step
+collects amount IDs once, in item and endpoint order, retaining duplicates.
+Both the named-path walk and the read count use those same IDs. The two
+increments passed 40 and 37 kernel replays respectively. The second checked
+1,367 axiom reports, 316 Core tests, 372 runtime tests, formatting and native
+and wasm32 Clippy.
+
+[Path resolution](engine/verification/lean/Proofs/ExecutionPathCache.lean)
+now checks the shared path cache and each value's table of named units.
+Both use the grants from the amount walk. A duplicate reuses its index.
+A miss checks ancestor, slot, entry and row storage before each write.
+On failure the private cache may have grown, but the heap is unchanged.
+The proof reaches evaluation and explanation replay. All 52 focused modules
+passed kernel replay, with 1,383 axiom reports restricted to the permitted
+axioms. All 317 Core and 373 runtime tests, formatting and native and wasm32
+Clippy passed.
+
+Shape validation borrows the declared type, list element and range endpoint
+measure across reads and retries. The evaluator reserves a type copy only
+when an owned diagnostic needs it. The planner's dimension checks now also
+bound the requests of a local read at the executing machine's pointer width.
+The shape change passed 31 kernel replays, 1,394 axiom checks, 317 Core and
+373 runtime tests, formatting and native and wasm32 Clippy. The planner
+bound passed 16 separate kernel replays.
+[Dimension construction](engine/verification/lean/Proofs/F1/Dims.lean)
+now uses the planner's checked measure derivation. It reserves a wide
+coefficient for each input term of a merge, then narrows only the terms
+that survive cancellation. Lean connects both operations to the same
+mathematical dimension, including on 32-bit machines. All 57 focused
+modules passed kernel replay, with 1,406 axiom reports restricted to the
+permitted axioms. All 318 Core and 374 runtime tests, formatting and native
+and wasm32 Clippy passed.
+
+[Supplied shape checks](engine/verification/lean/Proofs/ExecutionGiven.lean)
+now take the grant history of the named path table. A range checks its
+second endpoint only if the first matches. A list stops at its first
+mismatch. The proof covers every earlier dimension buffer on either exit
+and carries the history into evaluation and explanation replay. All 40
+focused modules passed kernel replay. The 1,413 axiom reports used only
+the permitted axioms. All 319 Core and 375 runtime tests passed, including
+the refusal of each of the 38 requests in the range fixture. Formatting
+and native and wasm32 Clippy passed.
+
+[Path reads](engine/verification/lean/Proofs/Machine/ReadsTo.lean) count
+the places in a resolved path, reserve one buffer and reverse it in place.
+Lean proves the count and the order, including a list followed by its
+pending element. A granted walk yields the same resolved table or the same
+dependency as direct evaluation. A refusal keeps a valid extension of the
+starting heap. The focused run passed 30 kernel replays, 1,421 axiom
+checks, 320 Core tests and 376 runtime tests. The [lookup proof](engine/verification/lean/Proofs/Machine/FindStorage.lean)
+now covers root instances, frames, the path index and its retained rows.
+Each path segment stores zero, one or two places inline. The final read
+buffer preserves the list before the selected pending element. A refusal
+between index growth and row insertion ends the walk without consulting
+that index again. The checked paths passed 36 kernel replays and 1,427
+axiom checks. The full Lean build passed 9,751 jobs.
+
+Supplied booleans, numbers and text now check storage before publishing
+their values. A shape mismatch checks the expected type and the source of
+the violation, including any copied keys. Replaying a hit reuses the
+existing value or cause. The two changes passed 29 and 41 focused kernel
+replays respectively. All 1,439 axiom checks for the second change used
+only the three permitted axioms.
+
+The [row count proof](engine/verification/lean/Proofs/ExecutionRows.lean)
+follows both kinds of row list through the same construction. The host
+sees each path, instance, value and ready thunk in order. A refusal keeps
+all earlier heap entries. The retry test checks every denial in an
+18-request trace for each row type. All 28 focused kernel replays and
+1,451 axiom checks passed, along with 324 Core and 380 runtime tests.
+The full Lean build passed 9,765 jobs.
+
+The [range proof](engine/verification/lean/Proofs/ExecutionRange.lean)
+covers numeric endpoints in either order. The
+[list proof](engine/verification/lean/Proofs/ExecutionInputList.lean)
+covers supplied booleans, text, numbers and numeric ranges. One vector
+holds the values and then the ready thunks. The proof covers suspension
+and retry from a saved position. The range and list checks passed 29
+and 36 kernel replays, respectively. All 1,471 axiom checks for the list
+change used only permitted axioms. The 326 Core and 382 runtime tests,
+formatting and native and WebAssembly Clippy checks passed.
+
+The [arithmetic proofs](engine/verification/lean/Proofs/Math/Naturals.lean)
+cover single digits, multiplication by a digit with a carry and division
+by a digit. Each call inherits prior grants. Trimming a quotient requests
+only its significant limbs. All 18 kernel replays, 1,476 axiom checks,
+328 Core tests, 384 runtime tests, formatting and native and WebAssembly
+Clippy checks passed.
+
+[Long division and reduction](engine/verification/lean/Proofs/Math/Naturals.lean)
+now preserve the host trace through all quotient and remainder buffers.
+Division needs at most seven requests. The greatest common divisor needs
+at most two initial copies plus fourteen requests per bit of the second
+argument. The 19 kernel replays, 1,481 axiom checks, 330 Core tests,
+386 runtime tests, formatting and native and WebAssembly Clippy checks
+passed.
+
+[Fraction reduction](engine/verification/lean/Proofs/Math/RationalsMake.lean)
+checks both divisions when the common divisor exceeds one. Compact
+fractions reduce in registers. Larger results from that path write
+each 256-bit magnitude into a single buffer before trimming. All 16
+kernel replays, 1,486 axiom checks, 331 Core tests, 387 runtime tests,
+formatting and native and WebAssembly Clippy checks passed.
+
+[Exact multiplication and division](engine/verification/lean/Proofs/Math/RationalsArith.lean)
+borrow both large operands. When only one operand is compact, conversion
+needs at most four requests. Both products and reduction preserve the
+host's earlier grants and stop at the first refusal. The result remains
+exact when it fits. The 14 kernel replays, 1,487 axiom checks, 332 Core
+tests, 388 runtime tests, formatting and native and WebAssembly Clippy
+checks passed.
+
+[Supplied percentages and permilles](engine/verification/lean/Proofs/ExecutionRatio.lean)
+use a compact unit factor. Conversion stores just the amount on success.
+An over-limit result records the subject, the multiplication requirement
+and the violation. Refusal preserves the complete prefix for retry.
+The focused verification checked 30 modules by kernel replay, 1,493
+axiom reports, 333 Core tests, 389 runtime tests, formatting and native
+and WebAssembly Clippy.
+
+[Ratio intervals](engine/verification/lean/Proofs/ExecutionRatioRange.lean)
+read both endpoints in request order, including a second endpoint after
+a first conversion failure. Successful endpoints use the checked order.
+Failures retain the ordered, deduplicated sources. The focused run checked
+28 modules by kernel replay, 1,504 axiom reports, 334 Core tests and 390
+runtime tests.
+
+[Ratio lists](engine/verification/lean/Proofs/ExecutionRatioList.lean)
+and lists of ratio intervals share the traversal used for plain inputs.
+After a resumed suffix, the full pass reuses the same IDs. Only a
+successful strict merge needs ready thunks. The focused run checked 27
+modules by kernel replay, 1,509 axiom reports, 335 Core tests and 391
+runtime tests. Both runs passed formatting and native and WebAssembly
+Clippy. The full Lean build through exact multiplication and division
+passed 9,781 jobs. The full build including ratio paths passed 9,793 jobs. Measured
+amounts, their ranges and lists still require checked delivery.
+
+[Integer powers](engine/verification/lean/Proofs/Math/RationalsPower.lean)
+borrow large operands and convert compact operands only on the path that
+needs limbs. A square beyond the exact limit ends the natural power
+immediately. A failed numerator skips the denominator. The proof covers
+negative exponents and preserves the caller's prior allocation decisions.
+The focused run passed 13 kernel replays, 1,514 axiom checks, 336 Core
+tests, 392 runtime tests, formatting and native and WebAssembly Clippy.
+
+[Unit factors](engine/verification/lean/Proofs/F1/UnitOut.lean) and
+[supplied scaling](engine/verification/lean/Proofs/Steps/GivenCloseSupplied.lean)
+now carry the host history through every power and multiplication. The
+first arithmetic failure stops the fold with the operator that failed.
+Only a complete product can scale the supplied amount. The focused run
+passed ten kernel replays, 1,516 axiom checks, 337 Core tests, 393 runtime
+tests, formatting and native and WebAssembly Clippy.
+
+The [unit-size reader](engine/verification/lean/Proofs/F1/UnitOut.lean)
+checks the number of operands before reserving a rational buffer. It
+copies large magnitudes in order and stops at the first missing numeric
+value or nonpositive size. The proof covers the exact sequence of
+requests through both evaluation and replay. The focused run passed 14
+kernel replays, 1,518 axiom checks, 338 Core tests, 394 runtime tests,
+formatting and native and WebAssembly Clippy.
+
+[Measured storage](engine/verification/lean/Proofs/ExecutionMeasured.lean)
+looks for an existing value before requesting space. For a new value,
+the host prepares the dimension, any large magnitude, the cell and its
+index before publishing either range. A refusal preserves the old heap
+and the complete request history. The focused run passed 18 kernel
+replays, 1,524 axiom checks, 339 Core tests, 395 runtime tests, formatting
+and native and WebAssembly Clippy.
+
+[Conversion](engine/verification/lean/Proofs/ExecutionConvert.lean)
+carries the same history through the size reads, power and product
+calculations, and storage of either the amount or the cause of failure.
+A missing or invalid size stops before arithmetic. The focused run
+passed 21 kernel replays, 1,529 axiom checks, 340 Core tests and 396
+runtime tests.
+
+[Size places](engine/verification/lean/Proofs/ExecutionUnitPlaces.lean)
+reserve one output buffer. Only an instance needs a frame. Repeated
+instances retain each read and can reuse the same frame. The proof covers
+arbitrary prior writes and a refusal on the first or a later frame.
+The focused run passed 16 kernel replays, 1,532 axiom checks, 341 Core
+tests and 397 runtime tests. Both runs passed formatting and native and
+WebAssembly Clippy.
+
+[Unit expressions](engine/verification/lean/Proofs/ExecutionUnitStep.lean)
+now carry the host history through four factor columns, the read vector,
+both gathers, frame interning, strict merge, dimension calculation and
+conversion. A missing instance suspends before the size walk. A missing
+size suspends before the gathered operands are combined. The evaluator
+and explanation replay use the same proof. Focused Lean checks passed
+through both callers. The duplicate factor test retained all four reads
+and stopped at each refused reservation.
+
+[Supplied amounts, ranges and lists](engine/verification/lean/Proofs/ExecutionMeasuredInput.lean)
+use the allocation history left by the named paths. A list resumes at
+the first unfinished item. Its collecting pass starts at zero and keeps
+each read in order, including repeated unit sizes. Each factor pays for
+both visits. A refusal preserves the heap through the last successful
+write. The combined translation and focused Lean checks passed through
+evaluation and explanation replay. All 40 selected Core tests passed.
+
+[Sums and differences](engine/verification/lean/Proofs/Math/RationalsArith.lean),
+[remainders](engine/verification/lean/Proofs/Math/RationalsPower.lean) and
+[rounding](engine/verification/lean/Proofs/Math/RationalsRound.lean) preserve
+the caller's grant history during conversion, arithmetic and reduction.
+The combined translation and focused Lean checks passed through
+`LinkExact`. All 13 selected Core tests passed, including denial at each
+request of a calculation that starts with compact operands and needs
+a wider intermediate.
+
+[Primitive arithmetic](engine/verification/lean/Proofs/Primitives/Families.lean)
+now carries one history through division, remainder and rounding. Each
+[dimension operation](engine/verification/lean/Proofs/Primitives/Dimensions.lean)
+checks its output buffer before the first write. The combined translation
+and focused checks passed through `PrimitiveSound`. All 22 selected tests
+passed.
+
+[Binary dispatch](engine/verification/lean/Proofs/Primitives/ApplyBinary.lean)
+preserves the meaning of every binary operation. Except for powers, Lean
+also bounds the dimension and limb requests on one host. A dimension
+mismatch or incompatible pair returns undefined without a request. The
+focused translation and proofs passed through `PrimitiveSound`, the operand
+pair fast path and the stored comparison. All 24 selected Core tests passed,
+including refusal after an existing host prefix.
+
+[Operand reads](engine/verification/lean/Proofs/F1/Operands.lean) check the
+numerator and denominator before the dimension. Text needs one word buffer.
+[Unary dispatch](engine/verification/lean/Proofs/Primitives/ApplyTop.lean)
+keeps the existing meaning for every operation. The storage proof covers
+absolute value, rounding, numeric conversions, negation and text length.
+The last two use no temporary buffers in dispatch. The combined translation,
+focused proofs through `PrimitiveSound`, comparison and replay, and 21 selected
+Core tests passed.
+
+The [checked evaluator](engine/verification/lean/Proofs/Machine/WorkStack.lean)
+now uses the same host for both operand reads, the calculation and publication
+of an exact primitive. A failed rounding step can leave one interned value
+before the subject, cause and violation. A miss returns before the pair read
+vector is allocated. Text length borrows the stored text. The focused Lean
+checks passed through evaluation and explanation replay. All 29 selected
+tests passed.
+
+[Sum and product](engine/verification/lean/Proofs/ExecutionAggregate.lean)
+now carry the host from the body scan through the accumulator and final
+publication. A sum starts with the zero of its declared type. An empty
+product raises the list requirement. On failure the heap can retain a
+published partial result. The first failing row stops arithmetic before
+the remaining rows. The focused Lean checks passed through evaluation
+and explanation replay. All 31 selected tests passed, including denial
+and retry at each allocation.
+
+The [arithmetic request proof](engine/verification/lean/Proofs/Math/ApproximateStorage.lean)
+covers the 18 operations used to construct numerical enclosures. A power
+of two reserves its final digit vector once. Dropping low limbs reserves
+only the suffix. Each operation has a bound on the number of requests and
+the largest buffer. The numerical proofs passed through `LinkApproximate`
+and all 30 focused tests passed.
+
+[Root calculations](engine/verification/lean/Proofs/Math/ApproximateRootStorage.lean)
+now preserve the incoming history through Newton iteration, bisection and
+the final square or power check. Every bracket carries its width test.
+A refused reservation stops the calculation, including when a successful
+calculation would have returned no exact root. The numerical proofs passed
+through `LinkApproximate` and all 19 selected tests passed.
+
+[Series evaluation](engine/verification/lean/Proofs/Math/ApproximateSeriesStorage.lean),
+[angle reduction](engine/verification/lean/Proofs/Math/ApproximateEnclosureStorage.lean)
+and [logarithmic and exponential scaling](engine/verification/lean/Proofs/Math/ApproximateScaleStorage.lean)
+now preserve the incoming history through all nine enclosure entry points.
+A refused request stops the series or scale change before the next operation.
+The focused Lean checks passed through `LinkApproximate`. All 22 focused
+Rust tests passed, including denial at each reservation in both series
+and repeated squaring. The next step is to pass the caller's host through
+the rounding decisions and dispatch in `math/approximate.rs`.
 
 The runtime passes one host through selection, input delivery, intake and the
 root and family runs. The input path covers temporary name and version choices,
@@ -157,14 +629,42 @@ contents of the result for both sharing and copying. In the regression, a
 chain of 256 missing and final causes stored 256 IDs across all intermediate
 sums. Reading a cause again preserved the order in the explanation.
 
-The focused Lean checks passed against the new extraction. All 1,071 axiom
-reports used only the permitted axioms. The full verification gate for this
-revision is pending.
+The explanation walk keeps each memo index and the reads obtained by replay.
+The output stage sorts indices in two reusable buffers and moves each read
+list once. Only a permutation of two or more entries requires a second
+sorting buffer. Lean proves the first refusal of each output buffer and
+that every unvisited read list survives each move. [Checked traversal](engine/verification/lean/Proofs/Machine/ExplainResume.lean)
+starts from the host state of the last evaluated root. Stack slots, the
+visited memo, inspection and the two retained vectors use one history.
+Each retained vector grows at its own observed capacity. On success the
+trace follows the same explanation law. A refusal during traversal or
+output identifies a failed event after the successful prefix. The bounds
+apply to the checked buffers. Replay inside other operators remains open.
 
-Still open are the history from runtime input delivery to intake, family
-selection, shared heap writes, operands, reads, explanation buffers, temporary
-source merges and sharing beyond contiguous ranges. Check number conversion
-and remaining runtime temporaries separately.
+For a selected root, [the family proof](engine/verification/lean/Proofs/Machine/FamilyResponse.lean)
+starts at the host returned by the first root pass. The member index and
+memo identify the selected instance. The cleared root buffer can have
+spare capacity. A frame hit keeps its id. A miss checks the cell and
+the index before publishing the id. The member pass extends the original
+memo in place. Its answers agree with total evaluation, and explanation
+replay continues from its terminal state. The proof assumes the selected
+root denotes an instance and its definition is present. The compiler
+and artifact metadata must establish that property.
+
+[Input delivery](engine/verification/lean/Proofs/ExecutionDeliveryCalls.lean)
+starts with the caller's history. Up to 32 path IDs fit on the stack. Larger
+tables require a buffer before heap creation. The proof follows every suffix
+from its parent, including unused paths, aliases and the first invalid index.
+Binding order and the first-entry index agree. A duplicate reports the supplied
+index. The accepted request and the resulting host state reach intake through
+`checkedInput`. The runtime's nonallocating value resolver must supply values
+with the stated meaning. Both widths have a return proof when layouts fit and
+requests are granted. The focused run checked 32 modules by kernel replay
+and 1,190 axiom reports, 288 Core tests and 343 runtime tests.
+
+Continue with shared heap writes, operands, reads, temporary source merges and
+sharing beyond contiguous ranges. Check number conversion and remaining runtime
+temporaries separately.
 
 ### 3. Conditional dependencies and storage (P3/P4, theorems 3 and 4)
 
@@ -173,7 +673,23 @@ Must identifies inputs required by every successful evaluation. A missing input 
 possible effect is to change the explanation of an unavoidable final failure is excluded from
 Needed. Evaluation and explanation retain all sources, including missing sources alongside
 final causes, in their original order. This replaces the requirement to cover every present
-source in every extension. Keep the planner allocation work in progress.
+source in every extension.
+
+[The semantic distinction](engine/verification/lean/Proofs/VetoDemand.lean)
+is proved for observations of existing places. Inspection takes the union
+of keys enabling a value and keys enabling an established failure. The
+corresponding mandatory sets intersect. A settled intermediate answer
+cannot change to the other decision under extension. The [witness proofs](engine/verification/lean/Proofs/VetoWitnesses.lean)
+cover the two possible Booleans and unresolved outcomes in the abstract
+record. The public dependency algorithms still need this case.
+
+Keep explanation inputs available in both analyses. Carry the local
+simulation, branch selection and mandatory input proofs through the public
+algorithms, with their work bounds and Rust correspondence. Check the
+same failed total both directly and under inspection. Only the comparison
+needs the missing quantity. Prove that a secondary price is mandatory
+when the primary always gives an established veto and the secondary is
+the only way to obtain a price.
 
 Before any further query or must implementation or verification, change the semantic
 specification in Lean. Define relevance independently of either analysis. A missing key has a witness when some extension reports it as missing and a further
@@ -274,6 +790,14 @@ rows, and viable alternatives. With no inputs, `x unless b then y` needs b, x an
 only b mandatory. For `1 unless b then x + stop` with a final stop, only b is needed.
 For `x - x`, x is required even though every successful evaluation gives zero.
 
+#### Compiler and explanation integration
+
+After Core verification, restore all four comparison spellings and the
+historical inspection cases. Check type inference for a standalone veto,
+typed and lazy operands, diagnostics, expression formatting, direct and
+serialized execution and recovered causes in explanations. Keep query and
+must consistent across the compiler and runtime. Revisit the CLI separately.
+
 #### Core list restoration
 
 Keep the current planner work in progress. For each task, recover the positive and negative
@@ -355,15 +879,15 @@ regressions and runtime-only replay, WebAssembly, Clippy, formatting and scaling
 - Repeat CLI JSON evaluation of the 0.11.5 engine fixtures without supplied data
   after each migration. Retain the source identities, migration steps and outcomes.
   Reconcile the original 200 rejections by cause, including the one-source difference
-  between baseline runs. Keep invalid currency-to-mass conversions rejected. Track the
-  17 violation-inspection cases under the separate veto design.
+  between baseline runs. Keep invalid currency-to-mass conversions rejected. Include the
+  17 violation-inspection cases from the veto design.
 - Compare successful answers too. Check units, defaults, required paths, row identity,
   serialized results and the eight changes in violation status. Verify query and must
   for the shared clock, inherited inputs and recursive paths, including both strict
   failure regressions in [missing_data_exact](engine/tests/missing_data_exact.rs).
 - Exercise source compilation, repeated and out-of-order dates on one plan, saved
   artifacts without the compiler, native and WebAssembly execution. Check Show,
-  explanations and diagnostics through CLI, HTTP, MCP and SDKs. Update documentation
+  explanations and diagnostics through HTTP, MCP and SDKs. Defer CLI work. Update documentation
   and the changelog for changed behavior.
 - Run `nix develop -c cargo nextest run --workspace` and `nix develop -c cargo precommit`
   alongside the P7 Lean build, axiom checks and independent kernel replay. Record the

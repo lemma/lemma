@@ -166,12 +166,6 @@ section KeyedIndex
 variable {hp hp' : eval.heap.Heap} (he : HeapExtends hp hp')
 include he
 
-theorem okTo_heap_Heap_rational (x : eval.heap.Number) :
-    OkTo (eval.heap.Heap.rational hp x)
-      (eval.heap.Heap.rational hp' x) := by
-  unfold eval.heap.Heap.rational
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he]
-
 theorem okTo_heap_Heap_words_of (s : eval.heap.Span) :
     OkTo (eval.heap.Heap.words_of hp s)
       (eval.heap.Heap.words_of hp' s) := by
@@ -183,6 +177,39 @@ theorem okTo_heap_number_view (x : eval.heap.Number) :
       (eval.heap.number_view hp' x) := by
   unfold eval.heap.number_view
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he]
+
+theorem okTo_try_rational {M} (slot : plan.premises.TableBuffer M U32)
+    (x : eval.heap.Number) (s : M) :
+    OkTo (eval.heap.Heap.try_rational slot hp x s)
+      (eval.heap.Heap.try_rational slot hp' x s) := by
+  unfold eval.heap.Heap.try_rational
+  okto [okTo_heap_number_view he]
+
+theorem okTo_heap_Heap_rational (x : eval.heap.Number) :
+    OkTo (eval.heap.Heap.rational hp x)
+      (eval.heap.Heap.rational hp' x) := by
+  unfold eval.heap.Heap.rational
+  okto [okTo_try_rational he]
+
+theorem okTo_try_num_of {M} (slot : plan.premises.TableBuffer M U32) (v : Usize) (s : M) :
+    OkTo (eval.cells.try_num_of slot hp v s) (eval.cells.try_num_of slot hp' v s) := by
+  unfold eval.cells.try_num_of
+  okto [okTo_cell he, okTo_try_rational he]
+
+theorem okTo_num_of (v : Usize) :
+    OkTo (eval.cells.num_of hp v) (eval.cells.num_of hp' v) := by
+  unfold eval.cells.num_of
+  okto [okTo_try_num_of he]
+
+theorem okTo_sizes_of (vs : Slice Usize) (count : Usize) :
+    OkTo (eval.units.try_sizes_of
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer math.rationals.Rational)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) hp vs count ()) (eval.units.try_sizes_of
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer math.rationals.Rational)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) hp' vs count ()) := by
+  unfold eval.units.try_sizes_of eval.units.try_sizes_of_loop
+    eval.units.try_sizes_of_loop.body
+  okto [okTo_try_num_of he]
 
 theorem okTo_keyed_check_range_last_loop_body (key : Slice Std.Usize) (k : Std.Usize) :
     OkTo (eval.keyed.check_range_last_loop.body hp key k)
@@ -211,8 +238,8 @@ theorem okTo_orders_number_of (value : Std.Usize) (ratio : Bool) :
 theorem okTo_orders_op_cmp (a : Std.Usize) (b : Std.Usize) :
     OkTo (eval.orders.op_cmp hp a b)
       (eval.orders.op_cmp hp' a b) := by
-  unfold eval.orders.op_cmp
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_number_of he, okTo_heap_Heap_words_of he]
+  unfold eval.orders.op_cmp eval.orders.try_op_cmp
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_number_of he, okTo_heap_Heap_words_of he, okTo_try_rational he]
 
 theorem okTo_keyed_same_points_loop_body (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
     OkTo (eval.keyed.same_points_loop.body hp a b ranges same r k)
@@ -328,53 +355,103 @@ theorem okTo_keyed_keyed_index_loop1_loop0 (rows : Slice eval.heap.Row) (vs : Sl
   unfold eval.keyed.keyed_index_loop1_loop0
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop1_loop0_body he]
 
-theorem okTo_orders_goes_after (descending : Bool) (a : Std.Usize) (b : Std.Usize) :
-    OkTo (eval.orders.goes_after hp descending a b)
-      (eval.orders.goes_after hp' descending a b) := by
-  unfold eval.orders.goes_after
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_op_cmp he]
+theorem okTo_orders_goes_after {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (a : Std.Usize) (b : Std.Usize) (s : M) :
+    OkTo (eval.orders.goes_after limbs hp descending a b s)
+      (eval.orders.goes_after limbs hp' descending a b s) := by
+  unfold eval.orders.goes_after eval.orders.try_op_cmp
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he,
+    okTo_orders_number_of he, okTo_heap_Heap_words_of he, okTo_try_rational he]
 
-theorem okTo_orders_sorted_positions_loop1_loop0_loop0_body (descending : Bool) (vs : Slice Std.Usize) (order : alloc.vec.Vec Std.Usize) (mid : Std.Usize) («end» : Std.Usize) (merged : alloc.vec.Vec Std.Usize) (a : Std.Usize) (b : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1_loop0_loop0.body hp descending vs order mid «end» merged a b)
-      (eval.orders.sorted_positions_loop1_loop0_loop0.body hp' descending vs order mid «end» merged a b) := by
-  unfold eval.orders.sorted_positions_loop1_loop0_loop0.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_goes_after he]
+theorem okTo_orders_merge_runs_loop_body {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize) (mid : Std.Usize)
+    (last : Std.Usize) (dst : alloc.vec.Vec Std.Usize) (s : M) (a : Std.Usize)
+    (b : Std.Usize) :
+    OkTo (eval.orders.merge_runs_loop.body limbs hp descending vs order mid last dst s a b)
+      (eval.orders.merge_runs_loop.body limbs hp' descending vs order mid last dst s a b) := by
+  unfold eval.orders.merge_runs_loop.body
+  okto [okTo_orders_goes_after he]
 
-theorem okTo_orders_sorted_positions_loop1_loop0_loop0 (descending : Bool) (vs : Slice Std.Usize) (order : alloc.vec.Vec Std.Usize) (merged : alloc.vec.Vec Std.Usize) (mid : Std.Usize) («end» : Std.Usize) (a : Std.Usize) (b : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1_loop0_loop0 hp descending vs order merged mid «end» a b)
-      (eval.orders.sorted_positions_loop1_loop0_loop0 hp' descending vs order merged mid «end» a b) := by
-  unfold eval.orders.sorted_positions_loop1_loop0_loop0
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1_loop0_loop0_body he]
+theorem okTo_orders_merge_runs_loop {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize) (dst : alloc.vec.Vec Std.Usize)
+    (s : M) (a : Std.Usize) (mid : Std.Usize) (last : Std.Usize) (b : Std.Usize) :
+    OkTo (eval.orders.merge_runs_loop limbs hp descending vs order dst s a mid last b)
+      (eval.orders.merge_runs_loop limbs hp' descending vs order dst s a mid last b) := by
+  unfold eval.orders.merge_runs_loop
+  okto [okTo_orders_merge_runs_loop_body he]
 
-theorem okTo_orders_sorted_positions_loop1_loop0_body (descending : Bool) (vs : Slice Std.Usize) (n : Std.Usize) (order : alloc.vec.Vec Std.Usize) (width : Std.Usize) (merged : alloc.vec.Vec Std.Usize) (start : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1_loop0.body hp descending vs n order width merged start)
-      (eval.orders.sorted_positions_loop1_loop0.body hp' descending vs n order width merged start) := by
-  unfold eval.orders.sorted_positions_loop1_loop0.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1_loop0_loop0 he]
+theorem okTo_orders_merge_runs {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize)
+    (runs : Std.Usize × Std.Usize × Std.Usize) (dst : alloc.vec.Vec Std.Usize)
+    (s : M) :
+    OkTo (eval.orders.merge_runs limbs hp descending vs order runs dst s)
+      (eval.orders.merge_runs limbs hp' descending vs order runs dst s) := by
+  unfold eval.orders.merge_runs
+  okto [okTo_orders_merge_runs_loop he]
 
-theorem okTo_orders_sorted_positions_loop1_loop0 (descending : Bool) (vs : Slice Std.Usize) (n : Std.Usize) (order : alloc.vec.Vec Std.Usize) (width : Std.Usize) (merged : alloc.vec.Vec Std.Usize) (start : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1_loop0 hp descending vs n order width merged start)
-      (eval.orders.sorted_positions_loop1_loop0 hp' descending vs n order width merged start) := by
-  unfold eval.orders.sorted_positions_loop1_loop0
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1_loop0_body he]
+theorem okTo_orders_merge_pass_loop_body {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize) (width : Std.Usize)
+    (n : Std.Usize) (dst : alloc.vec.Vec Std.Usize) (s : M) (start : Std.Usize) :
+    OkTo (eval.orders.merge_pass_loop.body limbs hp descending vs order width n dst s start)
+      (eval.orders.merge_pass_loop.body limbs hp' descending vs order width n dst s start) := by
+  unfold eval.orders.merge_pass_loop.body
+  okto [okTo_orders_merge_runs he]
 
-theorem okTo_orders_sorted_positions_loop1_body (descending : Bool) (vs : Slice Std.Usize) (n : Std.Usize) (order : alloc.vec.Vec Std.Usize) (width : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1.body hp descending vs n order width)
-      (eval.orders.sorted_positions_loop1.body hp' descending vs n order width) := by
-  unfold eval.orders.sorted_positions_loop1.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1_loop0 he]
+theorem okTo_orders_merge_pass_loop {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize) (width : Std.Usize)
+    (dst : alloc.vec.Vec Std.Usize) (s : M) (n : Std.Usize) (start : Std.Usize) :
+    OkTo (eval.orders.merge_pass_loop limbs hp descending vs order width dst s n start)
+      (eval.orders.merge_pass_loop limbs hp' descending vs order width dst s n start) := by
+  unfold eval.orders.merge_pass_loop
+  okto [okTo_orders_merge_pass_loop_body he]
 
-theorem okTo_orders_sorted_positions_loop1 (descending : Bool) (vs : Slice Std.Usize) (n : Std.Usize) (order : alloc.vec.Vec Std.Usize) (width : Std.Usize) :
-    OkTo (eval.orders.sorted_positions_loop1 hp descending vs n order width)
-      (eval.orders.sorted_positions_loop1 hp' descending vs n order width) := by
-  unfold eval.orders.sorted_positions_loop1
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1_body he]
+theorem okTo_orders_merge_pass {M} (limbs : plan.premises.TableBuffer M U32)
+    (descending : Bool)
+    (vs : Slice Std.Usize) (order : Slice Std.Usize) (width : Std.Usize)
+    (dst : alloc.vec.Vec Std.Usize) (s : M) :
+    OkTo (eval.orders.merge_pass limbs hp descending vs order width dst s)
+      (eval.orders.merge_pass limbs hp' descending vs order width dst s) := by
+  unfold eval.orders.merge_pass
+  okto [okTo_orders_merge_pass_loop he]
 
-theorem okTo_orders_sorted_positions (descending : Bool) (vs : Slice Std.Usize) :
+theorem okTo_orders_try_sorted_positions_loop1_body {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (descending : Bool)
+    (vs : Slice Std.Usize) (n : Std.Usize) (s : M) (order : alloc.vec.Vec Std.Usize)
+    (width : Std.Usize) :
+    OkTo (eval.orders.try_sorted_positions_loop1.body limbs slots hp descending vs n s order width)
+      (eval.orders.try_sorted_positions_loop1.body limbs slots hp' descending vs n s order width) := by
+  unfold eval.orders.try_sorted_positions_loop1.body
+  okto [okTo_orders_merge_pass he]
+
+theorem okTo_orders_try_sorted_positions_loop1 {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (descending : Bool)
+    (vs : Slice Std.Usize) (s : M) (n : Std.Usize) (order : alloc.vec.Vec Std.Usize)
+    (width : Std.Usize) :
+    OkTo (eval.orders.try_sorted_positions_loop1 limbs slots hp descending vs s n order width)
+      (eval.orders.try_sorted_positions_loop1 limbs slots hp' descending vs s n order width) := by
+  unfold eval.orders.try_sorted_positions_loop1
+  okto [okTo_orders_try_sorted_positions_loop1_body he]
+
+theorem okTo_orders_try_sorted_positions {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (descending : Bool)
+    (vs : Slice Std.Usize) (s : M) :
+    OkTo (eval.orders.try_sorted_positions limbs slots hp descending vs s)
+      (eval.orders.try_sorted_positions limbs slots hp' descending vs s) := by
+  unfold eval.orders.try_sorted_positions
+  okto [okTo_orders_try_sorted_positions_loop1 he]
+
+theorem okTo_orders_sorted_positions(descending : Bool)
+    (vs : Slice Std.Usize) :
     OkTo (eval.orders.sorted_positions hp descending vs)
       (eval.orders.sorted_positions hp' descending vs) := by
   unfold eval.orders.sorted_positions
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_sorted_positions_loop1 he]
+  okto [okTo_orders_try_sorted_positions he]
 
 theorem okTo_keyed_keyed_index_loop1_body (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (spans : alloc.vec.Vec (Option Std.Usize)) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (g : Std.Usize) :
     OkTo (eval.keyed.keyed_index_loop1.body hp rows vs spans v g)

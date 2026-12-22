@@ -33,8 +33,8 @@ rule country: C.code
         .unwrap();
     for instant in wasm_style_instants() {
         for name in ["cashier", "alpha2"] {
-            let plan = engine.plan(("@iso/countries", name), instant).unwrap();
-            let show = plan.show();
+            let plan = engine.plan(("@iso/countries", name)).unwrap();
+            let show = plan.show(instant).unwrap();
             assert_eq!(show.declaration.name, name);
             assert_eq!(show.dependency.as_deref(), Some("@iso/countries"));
             assert_eq!(show.repository.as_deref(), Some("@iso/countries"));
@@ -66,12 +66,14 @@ rule tally: country
         ))
         .unwrap();
     for instant in wasm_style_instants() {
-        let plan = engine.plan("kiosk", instant).unwrap();
+        let plan = engine.plan("kiosk").unwrap();
         assert_eq!(
-            plan.primitive("country"),
+            plan.primitive(instant, "country"),
             Some(lemma_engine::parsing::PrimitiveKind::Text)
         );
-        let answer = plan.evaluate(lemma_engine::data! {"country":"BE"}).unwrap();
+        let answer = plan
+            .evaluate(instant, instant, lemma_engine::data! {"country":"BE"})
+            .unwrap();
         assert!(matches!(answer["tally"].value(), Some(lemma_engine::Value::Text(s)) if s=="BE"));
     }
 }
@@ -120,7 +122,10 @@ rule gross: y
     );
     let now = Utc::now().trunc_subsecs(6);
     for (repo, input) in [("tier_a", "x"), ("tier_b", "y")] {
-        let plan = engine.plan((repo, "finance"), now).unwrap();
-        assert_eq!(plan.show().declaration.data[0].reference.name, input);
+        let plan = engine.plan((repo, "finance")).unwrap();
+        assert_eq!(
+            plan.show(now).unwrap().declaration.data[0].reference.name,
+            input
+        );
     }
 }

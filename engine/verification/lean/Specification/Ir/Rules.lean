@@ -195,6 +195,25 @@ def Outcome.sources : Outcome → List Source
   | .val _ => []
   | .violation S _ => S
 
+/-- A violation holds a `present` source. -/
+def Outcome.HasPresent (o : Outcome) : Prop := ∃ s ∈ o.sources, s.requirement = .present
+
+/-- Every source of the outcome is final. -/
+def Outcome.AllFinal (o : Outcome) : Prop := ∀ s ∈ o.sources, s.IsFinal = true
+
+/-- The Boolean decision at the outer outcome. A missing requirement leaves
+the comparison unresolved, even when another requirement is final. -/
+def Outcome.vetoStatus : Outcome → Option Bool
+  | .val _ => some false
+  | .violation ss _ => if ss.all Source.IsFinal then some true else none
+
+/-- A resolved comparison returns a Boolean. Otherwise the operand carries
+its original subjects and requirements through the comparison in order. -/
+def Outcome.inspectVeto (o : Outcome) : Outcome :=
+  match o.vetoStatus with
+  | some b => .val (.bool b)
+  | none => o
+
 open Classical in
 /-- The sources, in the order of first read, without duplicates. -/
 noncomputable def Sources.dedup (ss : List Source) : List Source :=

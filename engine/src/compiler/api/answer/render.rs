@@ -123,13 +123,16 @@ impl fmt::Display for super::Violation {
                     write!(f, "The requirement for '{}' was not met.", self.path)?
                 }
                 Requirement::Length
-                | Requirement::Decimals
                 | Requirement::Options
                 | Requirement::EmptyAverage
                 | Requirement::Lower
                 | Requirement::Upper
                 | Requirement::Minimum
-                | Requirement::Maximum => {
+                | Requirement::Maximum
+                | Requirement::Above
+                | Requirement::Below
+                | Requirement::LowerExclusive
+                | Requirement::UpperExclusive => {
                     unreachable!("BUG: a bound or empty average has a message")
                 }
             }
@@ -472,7 +475,7 @@ impl<'a> Tree<'a> {
             return None;
         };
         let seconds =
-            crate::compiler::api::decimal::render(x.is_negative(), x.numerator(), x.denominator());
+            crate::compiler::api::decimal::render(x.is_negative(), &x.numerator(), &x.denominator());
         Some((
             self.children(range),
             format!(

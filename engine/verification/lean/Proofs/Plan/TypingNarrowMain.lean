@@ -67,6 +67,7 @@ theorem Typed.narrow {P : Program} {Γb : Scope} {e : Expr} {T : Ty} (h : Typed 
     exact Typed.prim hl (fun p hp => ih p hp Γs hle hΓ) ho (by rw [hle.1]; exact hw)
   | range _ _ ih1 ih2 => intro Γs hle hΓ; exact Typed.range (ih1 Γs hle hΓ) (ih2 Γs hle hΓ)
   | lower _ ih => intro Γs hle hΓ; exact Typed.lower (ih Γs hle hΓ)
+  | isVeto _ ih => intro Γs hle hΓ; exact Typed.isVeto (ih Γs hle hΓ)
   | upper _ ih => intro Γs hle hΓ; exact Typed.upper (ih Γs hle hΓ)
   | member _ _ ih1 ih2 => intro Γs hle hΓ; exact Typed.member (ih1 Γs hle hΓ) (ih2 Γs hle hΓ)
   | and _ ih => intro Γs hle hΓ; exact Typed.and fun e he => ih e he Γs hle hΓ

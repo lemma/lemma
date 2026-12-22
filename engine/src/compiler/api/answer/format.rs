@@ -156,7 +156,7 @@ impl Outcome {
 
     /// The displayed unit and exact magnitude, before decimal formatting.
     /// Returns None for other result types or an unavailable unit size.
-    pub fn amount(&self) -> Option<(&str, Parts)> {
+    pub fn amount(&self) -> Option<(&str, q::Rational)> {
         self.present(|answer, path, style, temporal, value| {
             let Value::Amount(x, _) = value else {
                 return None;
@@ -164,14 +164,14 @@ impl Outcome {
             if temporal != Temporal::Plain {
                 return None;
             }
-            let (name, above, below) = magnitude(answer, path, style, &x)?;
-            Some((name, q::parts(&q::ratio(x.is_negative(), above, below))))
+            let (name, above, below) = magnitude(answer, path, style, &q::parts(&x))?;
+            Some((name, q::ratio(x.is_negative(), above, below)))
         })
     }
 
     /// Exact magnitude in a unit of the result's own measure and instance.
     /// Use the local unit name. Unknown units and unavailable sizes return None.
-    pub fn amount_in(&self, unit: &str) -> Option<Parts> {
+    pub fn amount_in(&self, unit: &str) -> Option<q::Rational> {
         self.present(|answer, path, style, temporal, value| {
             if temporal != Temporal::Plain {
                 return None;
@@ -179,6 +179,7 @@ impl Outcome {
             let Value::Amount(x, _) = value else {
                 return None;
             };
+            let x = q::parts(&x);
             self.convert_amount(answer, path, style, unit, &x)
                 .or_else(|| {
                     let Target::Root(label) = self.0.target else {
@@ -202,7 +203,7 @@ impl Outcome {
         input: &[Segment],
         unit: &str,
         x: &Parts,
-    ) -> Option<Parts> {
+    ) -> Option<q::Rational> {
         let position = input.len() - 2;
         let CoreOutcome::Val(list) = on_demand(answer.outcome_at(&input[..position]))? else {
             return None;
@@ -213,31 +214,29 @@ impl Outcome {
         }
         let mut row = input.to_vec();
         let one = q::parts(&q::from_i64(1));
-        let mut scale: Option<Parts> = None;
+        let mut scale: Option<q::Rational> = None;
         for i in 1..=len {
             row[position] = Segment::Position(i);
             let (owner, style, _) = self.0.formats.row_unit(answer, &[], &row)?;
             let next = self.convert_amount(answer, &owner, Some(style), unit, &one)?;
             if let Some(first) = &scale {
-                if !n::same(first.numerator(), next.numerator())
-                    || !n::same(first.denominator(), next.denominator())
-                {
+                if first != &next {
                     return None;
                 }
             } else {
                 scale = Some(next);
             }
         }
-        let scale = scale?;
-        Some(q::parts(&q::ratio(
+        let scale = q::parts(&scale?);
+        Some(q::ratio(
             x.is_negative(),
             n::multiply(x.numerator(), scale.numerator()),
             n::multiply(x.denominator(), scale.denominator()),
-        )))
+        ))
     }
 
     /// Convert both endpoints using each endpoint's own instance.
-    pub fn amount_range_in(&self, unit: &str) -> Option<(Parts, Parts)> {
+    pub fn amount_range_in(&self, unit: &str) -> Option<(q::Rational, q::Rational)> {
         self.present(|answer, path, style, temporal, value| {
             if temporal != Temporal::Plain {
                 return None;
@@ -252,8 +251,8 @@ impl Outcome {
                 return None;
             };
             Some((
-                self.convert_amount(answer, path, left.as_deref(), unit, &low)?,
-                self.convert_amount(answer, path, right.as_deref(), unit, &high)?,
+                self.convert_amount(answer, path, left.as_deref(), unit, &q::parts(&low))?,
+                self.convert_amount(answer, path, right.as_deref(), unit, &q::parts(&high))?,
             ))
         })
     }
@@ -265,7 +264,7 @@ impl Outcome {
         style: Option<&Format>,
         unit: &str,
         x: &Parts,
-    ) -> Option<Parts> {
+    ) -> Option<q::Rational> {
         let Format::Amount {
             measure,
             receiver,
@@ -277,7 +276,7 @@ impl Outcome {
         };
         if name.rsplit('.').next()?.eq_ignore_ascii_case(unit) {
             let (_, above, below) = magnitude(answer, path, style, x)?;
-            return Some(q::parts(&q::ratio(x.is_negative(), above, below)));
+            return Some(q::ratio(x.is_negative(), above, below));
         }
         let mut owner = path.to_vec();
         owner.extend_from_slice(receiver);
@@ -292,11 +291,11 @@ impl Outcome {
         };
         let size = self.0.formats.unit_size(definition, *measure, unit)?;
         let (above, below) = scaled_parts(answer, &owner, &size, x)?;
-        Some(q::parts(&q::ratio(x.is_negative(), above, below)))
+        Some(q::ratio(x.is_negative(), above, below))
     }
 
     /// Exact magnitude in a built-in ratio unit or an unambiguous local unit.
-    pub fn ratio_in(&self, unit: &str) -> Option<Parts> {
+    pub fn ratio_in(&self, unit: &str) -> Option<q::Rational> {
         let Value::Ratio(value) = self.value()? else {
             return None;
         };
@@ -312,12 +311,13 @@ impl Outcome {
             };
             self.0.formats.ratio_factor(d, unit)
         })?;
+        let value = q::parts(&value);
         let factor = q::parts(&factor);
-        Some(q::parts(&q::ratio(
+        Some(q::ratio(
             value.is_negative(),
             n::multiply(value.numerator(), factor.numerator()),
             n::multiply(value.denominator(), factor.denominator()),
-        )))
+        ))
     }
 
     fn selected_style(
@@ -556,8 +556,9 @@ fn format_endpoint(
     match value {
         Value::Text(s) => Some(s),
         Value::Boolean(b) => Some(b.to_string()),
-        Value::Number(x) => Some(render(x.is_negative(), x.numerator(), x.denominator())),
+        Value::Number(x) => Some(render(x.is_negative(), &x.numerator(), &x.denominator())),
         Value::Ratio(x) => {
+            let x = q::parts(&x);
             let (name, factor) = match style {
                 Some(Format::Ratio(name, factor)) => (name.as_str(), q::parts(factor)),
                 _ => ("percent", q::parts(&q::from_i64(100))),
@@ -582,7 +583,7 @@ fn format_endpoint(
             clock(x, temporal, style)
         }
         Value::Amount(x, _) => {
-            let (name, above, below) = magnitude(answer, path, style, &x)?;
+            let (name, above, below) = magnitude(answer, path, style, &q::parts(&x))?;
             Some(format!(
                 "{} {name}",
                 render(x.is_negative(), &above, &below)
@@ -592,15 +593,8 @@ fn format_endpoint(
     }
 }
 
-fn clock(x: Parts, kind: Temporal, style: Option<&Format>) -> Option<String> {
-    let q::Exact::Value(micros) = q::multiply(
-        &q::ratio(
-            x.is_negative(),
-            x.numerator().clone(),
-            x.denominator().clone(),
-        ),
-        &q::from_i64(1_000_000),
-    ) else {
+fn clock(x: q::Rational, kind: Temporal, style: Option<&Format>) -> Option<String> {
+    let q::Exact::Value(micros) = q::multiply(&x, &q::from_i64(1_000_000)) else {
         return None;
     };
     let instant = i64::try_from(q::small_integer(&micros)?).ok()?;

@@ -42,6 +42,7 @@ rule coverage_check: yes
         .evaluate(
             "insurance_premium",
             "2026",
+            "2026",
             data! {"age":25,"smoker":false,"coverage_amount":100000,"pre_existing_condition":false},
         )
         .unwrap();
@@ -96,6 +97,7 @@ rule coverage_check: yes
         .evaluate(
             "insurance_premium",
             "2026",
+            "2026",
             data! {"age":75,"smoker":false,"coverage_amount":600000,"pre_existing_condition":false},
         )
         .unwrap();
@@ -128,7 +130,7 @@ rule future_value: principal * growth_factor
 rule total_interest: future_value - principal
 "#;
     engine.load(("interest.lemma", code)).unwrap();
-    let resp = engine.evaluate("compound_interest","2026",data!{"principal":1000,"annual_rate":lemma_engine::InputValue::Percent(10.into()),"year":3}).unwrap();
+    let resp = engine.evaluate("compound_interest","2026","2026", data!{"principal":1000,"annual_rate":lemma_engine::InputValue::Percent(10.into()),"year":3}).unwrap();
 
     let display = resp["future_value"].format().unwrap();
     assert_eq!(display, "1331", "1000 * 1.1^3 = 1331");
@@ -170,7 +172,9 @@ rule tax_amount: net_total * tax.effective_tax
 rule gross_total: net_total + tax_amount
 "#;
     engine.load(("invoice.lemma", code)).unwrap();
-    let resp = engine.evaluate("invoice", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("invoice", "2026", "2026", data! {})
+        .unwrap();
 
     // items.subtotal = 50 * 10 = 500
     // tax = 500 * 21% = 105
@@ -207,7 +211,7 @@ rule vat_rate: veto "Unknown country for VAT"
 rule has_vat: vat_rate is not veto
 "#;
     engine.load(("tax.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("tax_lookup", "2026") else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("tax_lookup") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "vat_rate");
@@ -239,7 +243,7 @@ rule final_price: after_seasonal - coupon_discount * after_seasonal
 "#;
     engine.load(("discounts.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("stacked_discounts", "2026", data! {"price":1000})
+        .evaluate("stacked_discounts", "2026", "2026", data! {"price":1000})
         .unwrap();
     let display = resp["final_price"].format().unwrap();
     assert_eq!(display, "684", "1000 * 0.9 * 0.8 * 0.95 = 684");
@@ -266,7 +270,9 @@ rule is_heavy: package_weight > 20 kilogram
 rule is_light: package_weight < 1 kilogram
 "#;
     engine.load(("logistics.lemma", code)).unwrap();
-    let resp = engine.evaluate("logistics", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("logistics", "2026", "2026", data! {})
+        .unwrap();
     let display = resp["weight_kg"].format().unwrap();
     assert_eq!(display, "2.5 kilogram", "2500g = 2.5kg");
 
@@ -297,7 +303,9 @@ rule in_first_year: hire_date in 2023-01-01...2024-01-01
 rule in_q1_2023: hire_date in 2023-01-01...2023-04-01
 "#;
     engine.load(("employment.lemma", code)).unwrap();
-    let resp = engine.evaluate("employment", "2026", data! {}).unwrap();
+    let resp = engine
+        .evaluate("employment", "2026", "2026", data! {})
+        .unwrap();
 
     // 2023-03-15 is in Q1 2023 (Jan 1 - Apr 1)
     let in_q1 = resp["in_q1_2023"].format().unwrap();
@@ -347,6 +355,7 @@ rule access_level: 0
         .evaluate(
             "access_control",
             "2026",
+            "2026",
             data! {"is_admin":false,"is_verified":true,"account_age_days":60,"has_2fa":true},
         )
         .unwrap();
@@ -379,6 +388,7 @@ rule double_ratio: division_ratio * 2
     let resp = engine
         .evaluate(
             "division_test",
+            "2026",
             "2026",
             data! {"numerator":100,"denominator":0},
         )
@@ -415,7 +425,7 @@ rule absolute: abs(0 - value)
 "#;
     engine.load(("math.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("math_ops", "2026", data! {"value":20})
+        .evaluate("math_ops", "2026", "2026", data! {"value":20})
         .unwrap();
 
     let rem = resp["remainder"].format().unwrap();
@@ -457,28 +467,28 @@ rule is_passing: score >= 60
 "#;
     engine.load(("grading.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("grading", "2026", data! {"score":85})
+        .evaluate("grading", "2026", "2026", data! {"score":85})
         .unwrap();
     let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "B", "score 85 is in [80,90) = B");
 
     // Score of 90 should be "A" (90 is inclusive lower bound of 90...101)
     let resp = engine
-        .evaluate("grading", "2026", data! {"score":90})
+        .evaluate("grading", "2026", "2026", data! {"score":90})
         .unwrap();
     let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "A", "score 90 is in [90,101) = A");
 
     // Score of 59 should be "F" (below all bands)
     let resp = engine
-        .evaluate("grading", "2026", data! {"score":59})
+        .evaluate("grading", "2026", "2026", data! {"score":59})
         .unwrap();
     let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "F", "score 59 is below all bands = F");
 
     // Boundary: score of 70 is in [70,80) = "C", not "D"
     let resp = engine
-        .evaluate("grading", "2026", data! {"score":70})
+        .evaluate("grading", "2026", "2026", data! {"score":70})
         .unwrap();
     let grade = resp["grade"].format().unwrap();
     assert_eq!(grade, "C", "score 70 is at boundary [70,80) = C");
@@ -515,7 +525,7 @@ rule total: amount + tax
     engine.load(("temporal.lemma", code)).unwrap();
     for (date, expected) in [("2024-06-15", 210), ("2023-06-15", 190)] {
         let answer = engine
-            .evaluate("invoice_calc", date, data! {"amount":1000})
+            .evaluate("invoice_calc", date, date, data! {"amount":1000})
             .unwrap();
         assert_eq!(answer["tax"], expected);
     }
@@ -545,7 +555,7 @@ rule safe_value: validated
   unless is_invalid then 0
 "#;
     engine.load(("validation.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("validation", "2026") else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("validation") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "validated");
@@ -569,8 +579,7 @@ data amount: number
 rule bad: amount - 10%
 "#;
     engine.load(("pct_ops.lemma", code)).unwrap();
-    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("percent_ops", "2026")
-    else {
+    let Err(lemma_engine::Error::Source { at, message }) = engine.plan("percent_ops") else {
         panic!("expected a planning diagnostic")
     };
     assert_eq!(&code[at.start..at.end], "amount - 10%");
@@ -590,7 +599,7 @@ rule times_fifty_pct: amount * 50%
 "#;
     engine.load(("pct_ops.lemma", code)).unwrap();
     let resp = engine
-        .evaluate("percent_ops", "2026", data! {"amount":200})
+        .evaluate("percent_ops", "2026", "2026", data! {"amount":200})
         .unwrap();
     let times = resp["times_fifty_pct"].format().unwrap();
     assert_eq!(times, "100", "200 * 50% = 100");
@@ -623,6 +632,7 @@ rule priority: "low"
         .evaluate(
             "priority_rules",
             "2026",
+            "2026",
             data! {"urgency":9,"is_vip":true,"is_internal":true},
         )
         .unwrap();
@@ -633,6 +643,7 @@ rule priority: "low"
     let resp = engine
         .evaluate(
             "priority_rules",
+            "2026",
             "2026",
             data! {"urgency":9,"is_vip":true,"is_internal":false},
         )
@@ -647,6 +658,7 @@ rule priority: "low"
     let resp = engine
         .evaluate(
             "priority_rules",
+            "2026",
             "2026",
             data! {"urgency":2,"is_vip":false,"is_internal":false},
         )

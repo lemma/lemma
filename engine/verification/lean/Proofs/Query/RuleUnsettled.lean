@@ -177,7 +177,7 @@ theorem known_paths_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
   unfold eval.paths.Paths.know_value
   obtain ⟨am, hame, ys, ham, hys⟩ := spec_imp_exists (Machine.amounts_spec hRV hr)
   rw [hame, bind_ok]
-  refine spec_bind (Machine.know_value_loop_spec E I B0 hcells am ys ham) ?_
+  refine spec_bind (Machine.know_amounts_loop_spec E I B0 hcells am ys ham) ?_
   rintro ⟨p, kn1⟩ ⟨ps', hI', -, hkn⟩
   show (ok (core.result.Result.Ok kn1, { W with paths := p }) : Result _) ⦃ _ ⦄
   rw [spec_ok]

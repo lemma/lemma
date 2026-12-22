@@ -120,7 +120,24 @@ pub fn explain(
     memo: &Memo,
     place: Place,
 ) -> Result<Vec<Explained>, Stop> {
-    machine::explain_place(ctx, heap, memo, place)
+    machine::explain_place(ctx, heap, memo, place, &mut stacks::PlaceStack::new())?
+        .finish(memo, &mut crate::plan::occurrences::Direct)
+}
+
+/// Check storage for the traversal, retained reads and ordered result
+/// using one allocation history.
+pub fn try_explain<M: storage::Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    host: M,
+) -> Result<Vec<Explained>, Stop> {
+    let mut stack = stacks::CheckedStack {
+        stack: stacks::PlaceStack::new(),
+        host,
+    };
+    machine::explain_place(ctx, heap, memo, place, &mut stack)?.finish(memo, &mut stack.host)
 }
 
 /// `query`: the keys that the answer for a place of the memo of `total` may still need, and those

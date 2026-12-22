@@ -155,7 +155,7 @@ export interface Violation {
   requirement: 'Present' | 'Shape' | 'DivisorNotZero' | 'StepPositive' | 'InsideDomain'
     | 'WithinExactLimit' | 'PrecisionEnough' | 'ScalePositive' | 'ListNotEmpty'
     | 'EmptyAverage' | 'CountWhole' | 'Match' | 'KeyContainsValue' | 'KeysDistinct'
-    | 'Lower' | 'Upper' | 'Minimum' | 'Maximum' | 'Length' | 'Decimals' | 'Options' | 'Stated';
+    | 'Lower' | 'Upper' | 'Minimum' | 'Maximum' | 'Length' | 'Options' | 'Stated';
   message: string | null;
 }
 

@@ -1,4 +1,5 @@
 module
+public import Proofs.Veto
 public import Proofs.QueryFiniteSkelBase
 public import Proofs.CommonRust
 
@@ -245,6 +246,9 @@ theorem finA_step_cover {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {v :
     exact inG x ⟨hl.trans ((hN ts hK).trans hn1), fun t ht => ⟨ts, hK, hm t ht⟩⟩
   generalize ho : Outcome.val v = o at h
   cases h with
+  | isVeto read =>
+    obtain ⟨_, rfl⟩ := Outcome.inspectVeto_result ho.symm
+    cases hx
   | boolean => cases ho; cases hx
   | number => cases ho; cases hx
   | text => cases ho; cases hx

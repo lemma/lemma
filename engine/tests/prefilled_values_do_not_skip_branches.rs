@@ -5,11 +5,12 @@ use lemma_engine::{data, parsing::DataValue, Engine, Plan};
 fn plan(code: &str, spec: &str) -> Plan {
     let mut engine = Engine::new();
     engine.load(code).unwrap();
-    engine.plan(spec, "2026").unwrap()
+    engine.plan(spec).unwrap()
 }
 fn assert_literal(plan: &Plan, name: &str) {
     let entry = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -40,7 +41,7 @@ fn show_includes_prefilled_value_in_live_unless() {
     let plan = plan(PRICING_SPEC, "pricing");
     assert_literal(&plan, "is_member");
     assert_eq!(
-        plan.evaluate(data! {}).unwrap()["is_member"].format(),
+        plan.evaluate("2026", "2026", data! {}).unwrap()["is_member"].format(),
         Some("false")
     );
 }
@@ -58,9 +59,14 @@ rule total: quantity
 
     let plan = plan(code, "t");
     assert_literal(&plan, "base_price");
-    assert_eq!(plan.evaluate(data! {}).unwrap()["base_price"], 100);
     assert_eq!(
-        plan.evaluate(data! {"base_price":90}).unwrap()["discount"].format(),
+        plan.evaluate("2026", "2026", data! {}).unwrap()["base_price"],
+        100
+    );
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"base_price":90})
+            .unwrap()["discount"]
+            .format(),
         Some("10%")
     );
 }
@@ -79,12 +85,13 @@ rule total: 1
 
     let plan = plan(code, "t");
     assert!(plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
         .any(|d| d.reference.name == "flag"));
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     for rule in ["discount", "total"] {
         assert!(answer[rule].needed().is_empty());
     }
@@ -95,7 +102,7 @@ rule total: 1
 fn prefilled_is_member_bound_not_in_missing_data() {
     let plan = plan(PRICING_SPEC, "pricing");
     assert_literal(&plan, "is_member");
-    let answer = plan.evaluate(data! {"quantity":5}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {"quantity":5}).unwrap();
     assert!(answer["discount"].needed().is_empty());
     assert_eq!(answer["discount"].format(), Some("0%"));
 }
@@ -105,7 +112,7 @@ fn eval_honors_supplied_override_for_unless_arm() {
     let plan = plan(PRICING_SPEC, "pricing");
     assert_literal(&plan, "is_member");
     let answer = plan
-        .evaluate(data! {"quantity":5,"is_member":true})
+        .evaluate("2026", "2026", data! {"quantity":5,"is_member":true})
         .unwrap();
     assert_eq!(answer["discount"].format(), Some("20%"));
 }

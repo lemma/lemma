@@ -18,11 +18,7 @@ pub mod document;
 
 const USES_UNITS: &str = "uses lemma std";
 
-fn assert_fraction(
-    parts: &lemma_engine::core::math::rationals::Parts,
-    numerator: u32,
-    denominator: u32,
-) {
+fn assert_fraction(parts: &lemma_engine::Rational, numerator: u32, denominator: u32) {
     assert!(!parts.is_negative());
     assert_eq!(parts.numerator().limbs, [numerator]);
     assert_eq!(parts.denominator().limbs, [denominator]);

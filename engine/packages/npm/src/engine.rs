@@ -1,7 +1,7 @@
 use crate::{catalog, evaluation, openapi};
 use js_sys::{Array, BigInt, Object, Reflect, JSON};
 use lemma_engine::{
-    formatting, parsing::source::SourceType, Effective, Engine as Catalog, Error, Plan, SpecName,
+    formatting, parsing::source::SourceType, Effective, Engine as Catalog, Error, SpecName,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -210,14 +210,12 @@ impl Engine {
         repo: Option<&str>,
         spec: &str,
         effective: Option<&str>,
-    ) -> Result<Plan, JsValue> {
+    ) -> Result<evaluation::Target, JsValue> {
         let instant = match effective {
             Some(date) => Effective::Literal(date),
-            None => Effective::Instant(chrono::Utc::now()),
+            None => Effective::from(chrono::SubsecRound::trunc_subsecs(chrono::Utc::now(), 6)),
         };
-        self.inner
-            .plan(selected(repo, spec), instant)
-            .map_err(engine_error)
+        evaluation::Target::new(&self.inner, selected(repo, spec), instant).map_err(engine_error)
     }
 }
 

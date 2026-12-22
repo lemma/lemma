@@ -35,7 +35,7 @@ rule r:
         knoop_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     let Some(Value::Number(exact)) = response["r"].value() else {
         panic!("expected a number")
@@ -64,7 +64,7 @@ rule r:
         knoop_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 100);
 }
@@ -100,7 +100,7 @@ rule r:
         knoop_count_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     let Some(Value::Number(exact)) = response["r"].value() else {
         panic!("expected a number")
@@ -128,7 +128,7 @@ rule r:
         knoop_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 1);
 }
@@ -153,7 +153,7 @@ rule n:
         knoop_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     let Some(Value::Number(exact)) = response["r"].value() else {
         panic!("expected a number")
@@ -233,7 +233,7 @@ rule ingredient_cost:
         recipe_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["ingredient_cost"], 600);
 }
@@ -293,7 +293,7 @@ rule total:
     ));
 
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["sum_share"], 1);
     assert_eq!(response["total"], 0);
@@ -336,7 +336,7 @@ rule r:
     );
 
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 5);
 }
@@ -372,7 +372,7 @@ rule out:
     ));
 
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["cost"], 0);
     assert_eq!(response["out"], 100);
@@ -416,7 +416,7 @@ rule ingredient_cost:
         recipe_spec()
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["out_component_1"], 50);
     assert_eq!(response["out_component_2"], 50);
@@ -471,7 +471,7 @@ rule cost:
 "#,
     );
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     let Some(Value::Number(exact)) = response["required"].value() else {
         panic!("expected a number")
@@ -506,7 +506,7 @@ rule som:
 "#,
     );
     let response = engine
-        .evaluate("order", "2026-10-05", lemma_engine::data! {})
+        .evaluate("order", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["prijs_eerste"], 3);
     assert_eq!(response["som"], 8);
@@ -573,7 +573,7 @@ fn deferred_import_rule_source_via_transitive_row_rule() {
         "root.children -> sum (children -> sum children.out)",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 10);
 }
@@ -585,7 +585,7 @@ fn deferred_import_rule_source_direct_field_sum() {
         "root.children -> sum amount",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 10);
 }
@@ -596,7 +596,7 @@ fn deferred_import_rule_source_nested_direct_field() {
         "root.children -> sum (children -> sum children.amount)",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 10);
 }
@@ -636,7 +636,7 @@ fn deferred_import_rule_source_via_transitive_row_rule_explain() {
         "root.children -> sum (children -> sum children.out)",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(
         response["r"].explain().root().expect("root").format(),
@@ -675,7 +675,7 @@ rule r:
 "#,
     );
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 10);
 }
@@ -738,7 +738,7 @@ rule r:
 "#,
     );
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 10);
 }
@@ -773,7 +773,7 @@ rule r:
 "#,
     );
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 15);
 }
@@ -844,7 +844,7 @@ fn row_import_rule_on_sealed_field() {
         "holder.items -> sum holder.items.sub.doubled",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["r"], 14);
 }
@@ -855,7 +855,7 @@ fn row_import_rule_on_sealed_field_explain() {
         "holder.items -> sum holder.items.sub.doubled",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(
         response["r"].explain().root().expect("root").format(),
@@ -870,7 +870,7 @@ fn row_import_rule_on_literal_field_explain() {
             .replace("-> with sub.x: src.seven", "-> with sub.x: 7"),
     );
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(
         response["r"].explain().root().expect("root").format(),
@@ -884,7 +884,7 @@ fn row_rule_through_row_import_on_sealed_field_explain() {
         "holder.items -> sum holder.items.total",
     ));
     let response = engine
-        .evaluate("test", "2026-10-05", lemma_engine::data! {})
+        .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(
         response["r"].explain().root().expect("root").format(),
@@ -1031,7 +1031,7 @@ fn self_list_children() -> lemma_engine::Data {
 fn self_list_row_rule_yields_rows_sealed_in_the_row() {
     let engine = document::load_ok(self_list_rule_yielding_sealed_rows());
     let response = engine
-        .evaluate("node", "2026-10-05", self_list_children())
+        .evaluate("node", "2026-10-05", "2026-10-05", self_list_children())
         .expect("evaluate");
     assert_eq!(response["amounts"], 30);
 }
@@ -1040,7 +1040,7 @@ fn self_list_row_rule_yields_rows_sealed_in_the_row() {
 fn self_list_row_rule_yields_rows_sealed_in_the_row_explain() {
     let engine = document::load_ok(self_list_rule_yielding_sealed_rows());
     let response = engine
-        .evaluate("node", "2026-10-05", self_list_children())
+        .evaluate("node", "2026-10-05", "2026-10-05", self_list_children())
         .expect("evaluate");
     assert_eq!(
         response["amounts"].explain().root().expect("root").format(),
@@ -1079,7 +1079,7 @@ rule a_total:
 fn self_list_member_rows_from_row_rule() {
     let engine = document::load_ok(self_list_member_rows());
     let response = engine
-        .evaluate("node", "2026-10-05", self_list_children())
+        .evaluate("node", "2026-10-05", "2026-10-05", self_list_children())
         .expect("evaluate");
     assert_eq!(response["a_total"], 10);
 }
@@ -1088,7 +1088,7 @@ fn self_list_member_rows_from_row_rule() {
 fn self_list_member_rows_from_row_rule_explain() {
     let engine = document::load_ok(self_list_member_rows());
     let response = engine
-        .evaluate("node", "2026-10-05", self_list_children())
+        .evaluate("node", "2026-10-05", "2026-10-05", self_list_children())
         .expect("evaluate");
     assert_eq!(
         response["a_total"].explain().root().expect("root").format(),
@@ -1139,7 +1139,7 @@ fn appended_row_field_holds_sealed_rows() {
         source.replace("uses item\ndata items: item list", "data items: item list"),
     );
     let response = engine
-        .evaluate("owner", "2026-10-05", no_crates())
+        .evaluate("owner", "2026-10-05", "2026-10-05", no_crates())
         .expect("evaluate");
     assert_eq!(response["a_total"], 7);
 }
@@ -1158,7 +1158,7 @@ fn appended_row_field_holds_sealed_rows_explain() {
         source.replace("uses item\ndata items: item list", "data items: item list"),
     );
     let response = engine
-        .evaluate("owner", "2026-10-05", no_crates())
+        .evaluate("owner", "2026-10-05", "2026-10-05", no_crates())
         .expect("evaluate");
     assert_eq!(
         response["a_total"].explain().root().expect("root").format(),
@@ -1330,7 +1330,7 @@ rule matched:
 fn where_or_skipping_sealed_field() {
     let engine = document::load_ok(where_or_skips_sealed_field());
     let response = engine
-        .evaluate("owner", "2026-10-05", lemma_engine::data! {})
+        .evaluate("owner", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["matched"], 1);
 }
@@ -1339,7 +1339,7 @@ fn where_or_skipping_sealed_field() {
 fn where_or_skipping_sealed_field_explain() {
     let engine = document::load_ok(where_or_skips_sealed_field());
     let response = engine
-        .evaluate("owner", "2026-10-05", lemma_engine::data! {})
+        .evaluate("owner", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(
         response["matched"].explain().root().expect("root").format(),

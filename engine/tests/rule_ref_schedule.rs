@@ -17,7 +17,7 @@ rule pw: 0
 
 fn evaluate_gate(data: Data) -> Answer {
     document::load_ok(AND_LEFT_RULE_REF)
-        .evaluate("gate", "2026", data)
+        .evaluate("gate", "2026", "2026", data)
         .unwrap()
 }
 
@@ -33,7 +33,7 @@ rule total: 0
   unless flag then dep
 "#,
     )
-    .evaluate("gated", "2026", data! {"flag":false})
+    .evaluate("gated", "2026", "2026", data! {"flag":false})
     .unwrap();
     assert_eq!(answer["total"], 0);
     assert!(present_paths(&answer, "total").is_empty());
@@ -55,7 +55,7 @@ rule total: 0
   unless flag then dep
 "#,
     )
-    .evaluate("gated", "2026", data! {"flag":true})
+    .evaluate("gated", "2026", "2026", data! {"flag":true})
     .unwrap();
     assert_eq!(present_paths(&answer, "total"), ["amount"]);
     assert!(answer["total"].value().is_none());
@@ -74,7 +74,7 @@ uses a: a
 rule y: a.x + 1
 "#,
     )
-    .evaluate("b", "2026", data! {})
+    .evaluate("b", "2026", "2026", data! {})
     .unwrap();
     assert_eq!(answer["y"], 8);
     let graph = answer["y"].explain();
@@ -138,7 +138,7 @@ rule total: 0
   unless flag then dep
 "#,
     )
-    .evaluate("gated", "2026", data! {"flag":false})
+    .evaluate("gated", "2026", "2026", data! {"flag":false})
     .unwrap();
     assert_eq!(answer["total"], 0);
     assert!(present_paths(&answer, "total").is_empty());

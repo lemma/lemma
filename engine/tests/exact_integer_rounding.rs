@@ -5,7 +5,9 @@ use lemma_engine::{data, Engine, Value};
 fn run(code: &str, rule: &str) -> String {
     let mut engine = Engine::new();
     engine.load(code).expect("load");
-    let answer = engine.evaluate("test", "2026", data! {}).expect("evaluate");
+    let answer = engine
+        .evaluate("test", "2026", "2026", data! {})
+        .expect("evaluate");
     let Some(Value::Boolean(result)) = answer[rule].value() else {
         panic!("expected a Boolean for {rule}, got {:?}", answer[rule])
     };

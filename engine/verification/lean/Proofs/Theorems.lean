@@ -72,6 +72,8 @@ public import Proofs.ListsRefines
 public import Proofs.Plan.Room64
 public import Proofs.Plan.Room
 public import Proofs.ConcreteDemand
+public import Proofs.VetoTrace
+public import Proofs.VetoWitnesses
 
 /-! The theorems of the core. The final theorem, theorem 0, is `answering`: the functions of the
 Rust meet `Answering`, by the refinements of every function. No size is a limit: a run stops only

@@ -28,6 +28,18 @@ theorem ga_sizePlaces_fl (A : AmIn) (os : List Outcome) :
   have h2 : A.names.length = A.fl.length := by simp [AmIn.names]
   omega
 
+theorem AmOk.sizeNodes (A : AmIn) (hOk : AmOk A) : ∀ q ∈ A.names, ∃ (i : Nat) (mU uU : Usize),
+    A.nodes[i]? = some (ir.program.Node.SizeOf mU uU) ∧ NatRep mU q.1 ∧ NatRep uU q.2 := by
+  intro q hq
+  obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hq
+  obtain ⟨dim, -, -, hu, -⟩ := ga_shape_amount_inv hOk.hShape
+  obtain ⟨dd, e, -, he, -⟩ := hu f hf
+  obtain ⟨D, hD, hDs⟩ : ∃ D, A.c.prog.definitions[dd]? = some D ∧ D.size f.2.1 f.2.2.1 = some e := by
+    cases hd : A.c.prog.definitions[dd]? with
+    | none => simp [hd] at he
+    | some D => exact ⟨D, rfl, by simpa [hd] using he⟩
+  exact hOk.hsz dd D f.2.1 f.2.2.1 e hD hDs
+
 /-- What the tail of the rule gives, from the state after all the factors. -/
 theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
     {reads : alloc.vec.Vec eval.outcome.Place} {os : alloc.vec.Vec eval.outcome.Outcome}
@@ -65,17 +77,7 @@ theorem am_tail (H : AmHyps) (A : AmIn) (hOk : AmOk A) {h1 : eval.heap.Heap}
       NatRep p.1 q.1 ∧ NatRep p.2 q.2) (alloc.vec.Vec.deref names).val A.names := by
     rw [Lemma.Proofs.deref_val, hn1]
     exact ga_names_rep hOk.hF
-  have hnodes : ∀ q ∈ A.names, ∃ (i : Nat) (mU uU : Usize),
-      A.nodes[i]? = some (ir.program.Node.SizeOf mU uU) ∧ NatRep mU q.1 ∧ NatRep uU q.2 := by
-    intro q hq
-    obtain ⟨f, hf, rfl⟩ := List.mem_map.mp hq
-    obtain ⟨dim, -, -, hu, -⟩ := ga_shape_amount_inv hOk.hShape
-    obtain ⟨dd, e, -, he, -⟩ := hu f hf
-    obtain ⟨D, hD, hDs⟩ : ∃ D, A.c.prog.definitions[dd]? = some D ∧ D.size f.2.1 f.2.2.1 = some e := by
-      cases hd : A.c.prog.definitions[dd]? with
-      | none => simp [hd] at he
-      | some D => exact ⟨D, rfl, by simpa [hd] using he⟩
-    exact hOk.hsz dd D f.2.1 f.2.2.1 e hD hDs
+  have hnodes := hOk.sizeNodes A
   have hgl := A.growth_len_le
   have hroomS : h1.cells.val.length + (alloc.vec.Vec.deref names).val.length < Usize.max := by
     have := hst.len

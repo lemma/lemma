@@ -2,7 +2,7 @@ use super::storage::Allocation;
 use crate::runtime::representation::{exponent, named, number};
 use crate::verified::eval::{
     heap::{Heap, Seg},
-    request::{ReqVal, Request},
+    request::{try_paths, BindingError, ReqVal, Request},
     storage,
 };
 use crate::verified::plan::{premises::TableBuffer, types::copy_slice};
@@ -254,24 +254,8 @@ impl Input {
     ) -> Result<(Heap, Request), RequestError> {
         let paths = &mut paths[..self.paths.len()];
         let mut heap = Heap::try_new(host)?;
-        if self.prefixes.len() > self.paths.len() {
-            return Err(RequestError::InvalidPath(self.paths.len()));
-        }
-        for (i, key) in self.paths.iter().enumerate() {
-            let mut path = match self.prefixes.get(i).copied().flatten() {
-                Some(parent) => *paths[..i].get(parent).ok_or(RequestError::InvalidPath(i))?,
-                None => 0,
-            };
-            if key.iter().any(|s| match s {
-                Seg::Application(n) | Seg::Label(n) => !named(*n),
-                Seg::Position(_) => false,
-            }) {
-                return Err(RequestError::InvalidPath(i));
-            }
-            for &segment in key {
-                path = heap.try_path_push(path, segment, host)?;
-            }
-            paths[i] = path;
+        if let Some(index) = try_paths(&mut heap, &self.paths, &self.prefixes, paths, host)? {
+            return Err(RequestError::InvalidPath(index));
         }
         let mut request = Request::new();
         request.values = self.values;
@@ -282,15 +266,12 @@ impl Input {
                 return Err(RequestError::InvalidValue(i));
             }
         }
-        for (path, value) in self.entries {
-            let key = *paths.get(path).ok_or(RequestError::InvalidPath(path))?;
-            if request.first_entry(key).is_some() {
-                return Err(RequestError::DuplicateKey(path));
-            }
-            if value >= request.values.len() {
-                return Err(RequestError::InvalidValue(value));
-            }
-            request.try_supply(host, key, value)?;
+        if let Some(error) = request.try_bindings(paths, &self.entries, host)? {
+            return Err(match error {
+                BindingError::Path(i) => RequestError::InvalidPath(i),
+                BindingError::Duplicate(i) => RequestError::DuplicateKey(i),
+                BindingError::Value(i) => RequestError::InvalidValue(i),
+            });
         }
         Ok((heap, request))
     }

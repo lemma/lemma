@@ -48,6 +48,7 @@ theorem step_ok (H : Hyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Out
   | unit => exact stepOK_unit H h trivial
   | prim => exact stepOK_prim H h trivial
   | range => exact stepOK_prim H h trivial
+  | isVeto => exact stepOK_prim H h trivial
   | lower => exact stepOK_prim H h trivial
   | upper => exact stepOK_prim H h trivial
   | member => exact stepOK_prim H h trivial

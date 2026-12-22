@@ -17,7 +17,7 @@ rule storage: 1 kibibyte as bit as number
 rule energy: (2 kilowatt * 1 hour) as joule as number
 rule mass: 3 kilogram as gram as number",
     )?;
-    let a = engine.evaluate("trip", "2026", data! {})?;
+    let a = engine.evaluate("trip", "2026", "2026", data! {})?;
     assert_eq!(a["velocity"], 5);
     assert_eq!(a["length"], 1000);
     assert_eq!(a["storage"], 8192);
@@ -37,7 +37,7 @@ data period: std.calendar -> with 2 year
 rule minutes: elapsed as minute as number
 rule months: period as month as number",
     )?;
-    let a = engine.evaluate("trip", "2026", data! {})?;
+    let a = engine.evaluate("trip", "2026", "2026", data! {})?;
     assert_eq!(a["minutes"], 120);
     assert_eq!(a["months"], 24);
     Ok(())
@@ -52,13 +52,21 @@ uses lemma std
 data distance: std.length
 rule meters: distance as meter as number",
     )?;
-    let plan = engine.plan("trip", "2026")?;
+    let plan = engine.plan("trip")?;
     for unit in ["kilometer", "std.kilometer", "std.length.kilometer"] {
-        let a = plan.evaluate(data! {"distance":InputValue::Amount(2.into(),unit.into())})?;
+        let a = plan.evaluate(
+            "2026",
+            "2026",
+            data! {"distance":InputValue::Amount(2.into(),unit.into())},
+        )?;
         assert_eq!(a["meters"], 2000);
     }
     assert!(plan
-        .evaluate(data! {"distance":InputValue::Amount(2.into(),"std.mass.kilometer".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"distance":InputValue::Amount(2.into(),"std.mass.kilometer".into())}
+        )
         .is_err());
     Ok(())
 }
@@ -75,7 +83,7 @@ rule shifts: 16 si.duration.hour as workday as number
 rule volume: 2 si.liter as milliliter as number
 rule power: 3 si.power.kilowatt as si.power.watt as number",
     )?;
-    let a = engine.evaluate("payroll", "2026", data! {})?;
+    let a = engine.evaluate("payroll", "2026", "2026", data! {})?;
     assert_eq!(a["shifts"], 2);
     assert_eq!(a["volume"], 2000);
     assert_eq!(a["power"], 3000);
@@ -85,14 +93,24 @@ rule power: 3 si.power.kilowatt as si.power.watt as number",
 #[test]
 fn embedded_source_has_a_reserved_identity() -> Result<(), Error> {
     let mut engine = Engine::new();
-    let standard = engine.plan(("lemma", "std"), "2026")?;
-    assert_eq!(standard.show().repository.as_deref(), Some("lemma"));
-    assert!(standard.show().source.contains("trait duration"));
+    let standard = engine.plan(("lemma", "std"))?;
+    assert_eq!(
+        standard.show("2026").unwrap().repository.as_deref(),
+        Some("lemma")
+    );
+    assert!(standard
+        .show("2026")
+        .unwrap()
+        .source
+        .contains("trait duration"));
     assert!(engine
         .load("repo lemma\nspec std\ndata weight: number")
         .is_err());
     engine.load("spec trip\nrule distance: 1 kilometer")?;
-    assert!(engine.plan("trip", "2026").is_err());
+    assert!(engine
+        .plan("trip")
+        .and_then(|plan| plan.show("2026").map(drop))
+        .is_err());
     Ok(())
 }
 
@@ -110,6 +128,7 @@ rule seconds: worked as second as number",
     )?;
     let a = engine.evaluate(
         "timesheet",
+        "2026",
         "2026",
         data! {"worked":InputValue::Amount(2.into(),"shift".into())},
     )?;
@@ -129,14 +148,21 @@ uses day_shift: shift
 uses night_shift: shift
 rule total: (day_shift.duration + night_shift.duration) as day_shift.std.duration.hour as number",
     )?;
-    let plan = engine.plan("shifts", "2026")?;
-    let a = plan.evaluate(data! {
-        "day_shift.duration":InputValue::Amount(6.into(),"hour".into()),
-        "night_shift.duration":InputValue::Amount(120.into(),"minute".into())
-    })?;
+    let plan = engine.plan("shifts")?;
+    let a = plan.evaluate(
+        "2026",
+        "2026",
+        data! {
+            "day_shift.duration":InputValue::Amount(6.into(),"hour".into()),
+            "night_shift.duration":InputValue::Amount(120.into(),"minute".into())
+        },
+    )?;
     assert_eq!(a["total"], 8);
-    let b =
-        plan.evaluate(data! {"day_shift.duration":InputValue::Amount(6.into(),"hour".into())})?;
+    let b = plan.evaluate(
+        "2026",
+        "2026",
+        data! {"day_shift.duration":InputValue::Amount(6.into(),"hour".into())},
+    )?;
     assert!(b["total"].needed().contains("night_shift.duration"));
     Ok(())
 }

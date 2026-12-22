@@ -653,7 +653,7 @@ impl Parser {
 
     fn check_clock_name(&self, name: &str, token: &Token) -> Result<(), Error> {
         if name.eq_ignore_ascii_case("now") {
-            return Err(self.error_at_token(token, "now is the calculation clock. Remove this declaration and supply now as request data, or rename the business field to observed_at"));
+            return Err(self.error_at_token(token, "now is the calculation clock. Remove this declaration to use the evaluation clock, or rename the business field to observed_at"));
         }
         Ok(())
     }
@@ -1678,7 +1678,7 @@ impl Parser {
             self.error_at_token(
                 &name_tok,
                 format!(
-                    "Unknown constraint command '{}'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, lower, upper, decimals, option, options, length",
+                    "Unknown constraint command '{}'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length",
                     name_tok.text.of(&self.source)
                 ),
             )
@@ -1691,6 +1691,8 @@ impl Parser {
                 TypeConstraintCommand::With
                     | TypeConstraintCommand::Minimum
                     | TypeConstraintCommand::Maximum
+                    | TypeConstraintCommand::Above
+                    | TypeConstraintCommand::Below
                     | TypeConstraintCommand::Option
                     | TypeConstraintCommand::Options
                     | TypeConstraintCommand::Suggest

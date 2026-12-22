@@ -36,6 +36,7 @@ fn targets_spec_two_ratio_fields_load_and_run_defaults() {
         .evaluate(
             "targets",
             "2026",
+            "2026",
             lemma_engine::data! {"standard_margin_pct":"15%","default_credit_insurance_pct":"1.5%"},
         )
         .unwrap();
@@ -47,15 +48,13 @@ fn targets_spec_two_ratio_fields_load_and_run_defaults() {
 
 #[test]
 fn targets_spec_show_both_ratio_types_have_builtin_units() {
-    let plan = document::load_ok(TARGETS_SPEC)
-        .plan("targets", "2026")
-        .unwrap();
+    let plan = document::load_ok(TARGETS_SPEC).plan("targets").unwrap();
     assert_eq!(
-        plan.bounds("standard_margin_pct").unwrap()[0].to_string(),
+        plan.bounds("2026", "standard_margin_pct").unwrap()[0].to_string(),
         "minimum: 0%"
     );
     for input in ["15%", "150%%"] {
-        let a=plan.evaluate(lemma_engine::data!{"standard_margin_pct":input,"default_credit_insurance_pct":input}).unwrap();
+        let a=plan.evaluate("2026", "2026", lemma_engine::data!{"standard_margin_pct":input,"default_credit_insurance_pct":input}).unwrap();
         document::assert_percent(&a["margin"], "15");
         document::assert_percent(&a["insurance"], "15");
     }
@@ -75,6 +74,7 @@ rule added: margin_pct + fee_pct + tax_pct
     .evaluate(
         "rates",
         "2026",
+        "2026",
         lemma_engine::data! {"margin_pct":"10%","fee_pct":"2%","tax_pct":"1%"},
     )
     .unwrap();
@@ -87,6 +87,7 @@ fn cross_type_add_preserves_canonical_sum() {
     let a = document::load_ok(FINANCE_SPEC)
         .evaluate(
             "finance",
+            "2026",
             "2026",
             lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
         )
@@ -101,6 +102,7 @@ fn cross_type_add_result_carries_left_operand_type() {
         .evaluate(
             "finance",
             "2026",
+            "2026",
             lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
         )
         .unwrap();
@@ -114,7 +116,7 @@ fn cross_type_compare_with_defaults() {
         "insurance_pct": InputValue::Percent(rust_decimal::Decimal::new(15, 1).into())
     };
     let response = document::load_ok(FINANCE_SPEC)
-        .evaluate("finance", "2026", inputs)
+        .evaluate("finance", "2026", "2026", inputs)
         .expect("evaluate");
     assert!(matches!(
         response["margin_higher"].value(),
@@ -128,6 +130,7 @@ fn cross_type_multiply_canonical() {
         .evaluate(
             "finance",
             "2026",
+            "2026",
             lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
         )
         .unwrap();
@@ -140,6 +143,7 @@ fn cross_type_unless_branches() {
     let a = document::load_ok(FINANCE_SPEC)
         .evaluate(
             "finance",
+            "2026",
             "2026",
             lemma_engine::data! {"margin_pct":"15%","insurance_pct":"1.5%"},
         )
@@ -160,7 +164,7 @@ rule margin_higher: margin_pct > insurance_pct
         "insurance_pct": InputValue::Percent(2.into())
     };
     let response = document::load_ok(code)
-        .evaluate("finance", "2026", inputs)
+        .evaluate("finance", "2026", "2026", inputs)
         .expect("evaluate");
     assert!(matches!(
         response["margin_higher"].value(),
@@ -179,7 +183,7 @@ data spread: ratio
 rule margin_as_pct: margin as percent
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"margin":"20%"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"margin":"20%"})
     .unwrap();
     document::assert_percent(&a["margin_as_pct"], "20");
     assert_eq!(a["margin_as_pct"].format(), Some("20%"));
@@ -196,7 +200,7 @@ data spread: ratio
 rule margin_as_bps: margin as basis_points
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {"margin":"20%"})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {"margin":"20%"})
     .unwrap();
     document::assert_percent(&a["margin_as_bps"], "20");
     assert_eq!(a["margin_as_bps"].format(), Some("2000 basis_points"));
@@ -215,7 +219,7 @@ rule from_a: 5 spread_a.basis_points
 rule from_b: 5 spread_b.basis_points
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["from_a"], "0.05");
     assert_eq!(a["from_a"].format(), Some("5 spread_a.basis_points"));
@@ -271,7 +275,7 @@ rule from_a: 3 a.thirds
 rule from_c: 3 c.thirds
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["from_a"], "100");
     assert_eq!(a["from_a"].format(), Some("3 a.thirds"));
@@ -308,7 +312,7 @@ data whole: 300
 rule savings_ratio: (part / whole) as percent
 "#,
     )
-    .evaluate("calc", "2026", lemma_engine::data! {})
+    .evaluate("calc", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["savings_ratio"], "25");
     assert_eq!(a["savings_ratio"].format(), Some("25%"));
@@ -322,7 +326,7 @@ spec s
 rule r: 15%
 "#,
     )
-    .evaluate("s", "2026", lemma_engine::data! {})
+    .evaluate("s", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["r"], "15");
     assert_eq!(a["r"].format(), Some("15%"));
@@ -343,7 +347,7 @@ rule plus_five: pct + 5%
 rule compared: plus_five > 25%
 "#,
     )
-    .evaluate("finance", "2026", lemma_engine::data! {})
+    .evaluate("finance", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["pct"], "25");
     assert_eq!(a["pct"].format(), Some("25%"));
@@ -365,7 +369,7 @@ data insurance_pct: ratio -> suggest 1.5%
 rule anon: 0.25 as percent
 "#,
     )
-    .evaluate("finance", "2026", lemma_engine::data! {})
+    .evaluate("finance", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_percent(&a["anon"], "25");
     assert_eq!(a["anon"].format(), Some("25%"));
@@ -374,7 +378,7 @@ rule anon: 0.25 as percent
 #[test]
 fn ratio_display_none_vs_percent_unit() {
     let a = document::load_ok("spec rates\nrule tagged: 50%\nrule magnitude: tagged as number")
-        .evaluate("rates", "2026", lemma_engine::data! {})
+        .evaluate("rates", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     document::assert_percent(&a["tagged"], "50");
     assert_eq!(a["tagged"].format(), Some("50%"));
@@ -390,10 +394,11 @@ data allowed_band: ratio range -> suggest 10%...50%
 rule band: allowed_band
 "#,
     )
-    .plan("policy", "2026")
+    .plan("policy")
     .unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
+            .to_string(),
         "ratio range -> suggest 10%...50%"
     );
 }
@@ -410,10 +415,11 @@ data allowed_band: bps range
 rule band: allowed_band
 "#,
     )
-    .plan("policy", "2026")
+    .plan("policy")
     .unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[1].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[1].value)
+            .to_string(),
         "bps range -> suggest 200 basis_points...3_500 basis_points"
     );
 }
@@ -432,7 +438,7 @@ rule out_of_band: 5% in allowed_band
         "candidate": InputValue::Percent(25.into())
     };
     let response = document::load_ok(code)
-        .evaluate("policy", "2026", inputs)
+        .evaluate("policy", "2026", "2026", inputs)
         .expect("evaluate");
     assert!(matches!(
         response["in_default_band"].value(),
@@ -457,7 +463,7 @@ rule below: margin_pct in 0%...10%
         "margin_pct": InputValue::Percent(15.into())
     };
     let response = document::load_ok(code)
-        .evaluate("policy", "2026", inputs)
+        .evaluate("policy", "2026", "2026", inputs)
         .expect("evaluate");
     assert!(matches!(
         response["in_band"].value(),
@@ -475,6 +481,7 @@ fn runtime_input_each_ratio_field_independent() {
         .evaluate(
             "targets",
             "2026",
+            "2026",
             lemma_engine::data! {"standard_margin_pct":"20%","default_credit_insurance_pct":"2%"},
         )
         .unwrap();
@@ -486,15 +493,15 @@ fn runtime_input_each_ratio_field_independent() {
 
 #[test]
 fn show_declared_suggestions_canonical_for_targets() {
-    let plan = document::load_ok(TARGETS_SPEC)
-        .plan("targets", "2026")
-        .unwrap();
+    let plan = document::load_ok(TARGETS_SPEC).plan("targets").unwrap();
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[0].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[0].value)
+            .to_string(),
         "ratio -> minimum 0 percent -> suggest 15 percent"
     );
     assert_eq!(
-        lemma_engine::parsing::AsLemmaSource(&plan.show().declaration.data[1].value).to_string(),
+        lemma_engine::parsing::AsLemmaSource(&plan.show("2026").unwrap().declaration.data[1].value)
+            .to_string(),
         "ratio -> suggest 1.5 percent"
     );
 }
@@ -515,7 +522,7 @@ rule after_surcharge: base * (100% + surcharge)
         "surcharge": InputValue::Percent(5.into())
     };
     let response = document::load_ok(code)
-        .evaluate("pricing", "2026", inputs)
+        .evaluate("pricing", "2026", "2026", inputs)
         .expect("evaluate");
     assert_eq!(response["after_discount"], 90);
     assert_eq!(response["after_surcharge"], 105);

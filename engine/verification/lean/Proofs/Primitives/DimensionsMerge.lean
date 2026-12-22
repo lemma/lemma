@@ -1,7 +1,7 @@
 module
 public import Proofs.Primitives.Decode
 
-/-! The merge of two dimensions that `primitives::combined` makes: what keeps true at every step
+/-! The merge of two dimensions that `primitives::combined_into` makes: what keeps true at every step
 of its loop, as statements about lists. -/
 
 @[expose] public section
@@ -219,19 +219,20 @@ theorem dim_sum_exponents_spec (a b : I64) (ha : a.val.natAbs ≤ 2 ^ 40)
     apply Int.bmod_eq_of_le <;> omega
   scalar_tac
 
-/-- What the loop of `combined` leaves. -/
+/-- What the loop of `combined_into` leaves. -/
 theorem dim_combined_loop_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val)
     (hb : DimShape b.val) (hba : DimBound a.val) (hbb : DimBound b.val)
     (hlen : a.val.length + b.val.length < Usize.max) (s : Bool) :
-    primitives.combined_loop a b s (alloc.vec.Vec.new (Usize × I64)) true 0#usize 0#usize ⦃ r =>
-      r.2 = true ∧ DimShape r.1.val ∧ dimOf r.1.val = dimOf a.val + sgn s • dimOf b.val ⦄ := by
-  unfold primitives.combined_loop
+    primitives.combined_into_loop a b s (alloc.vec.Vec.new (Usize × I64)) true 0#usize 0#usize ⦃ r =>
+      r.2 = true ∧ DimShape r.1.val ∧ dimOf r.1.val = dimOf a.val + sgn s • dimOf b.val ∧
+      r.1.val.length ≤ a.val.length + b.val.length ⦄ := by
+  unfold primitives.combined_into_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec (Usize × I64) × Bool × Usize × Usize) =>
       (a.val.length - p.2.2.1.val) + (b.val.length - p.2.2.2.val))
     (inv := fun p => p.2.1 = true ∧ MergeInv s a.val b.val p.1.val p.2.2.1.val p.2.2.2.val)
   · rintro ⟨out, fits, i, j⟩ ⟨hf, hI⟩
-    unfold primitives.combined_loop.body
+    unfold primitives.combined_into_loop.body
     simp only at hf hI ⊢
     subst hf
     simp only [↓reduceIte]
@@ -349,20 +350,60 @@ theorem dim_combined_loop_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val
     · have hii : i.val = a.val.length := by scalar_tac
       have hjj : j.val = b.val.length := by scalar_tac
       simp only [ha', hb', ↓reduceIte, spec_ok]
-      obtain ⟨-, -, h3, h4, -⟩ := hI
-      refine ⟨trivial, h3, ?_⟩
+      obtain ⟨-, -, h3, h4, -, -, len⟩ := hI
+      refine ⟨trivial, h3, ?_, by simpa [hii,hjj] using len⟩
       rw [h4, hii, hjj, List.take_length, List.take_length]
   · exact ⟨rfl, MergeInv.start _ _ _⟩
 
-theorem dim_combined_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val) (hb : DimShape b.val)
+open Lemma.Link Lemma.Ir.Execution
+
+abbrev DimensionRun (T : Type) := ∀ {M : Type},
+  plan.premises.TableBuffer M (Usize × I64) → M → CopyTrace.Call T M
+
+def DimensionResult {T : Type} (run : DimensionRun T) (out : T)
+    (events : Nat → List Event) : Prop :=
+  ∀ {M : Type} {trace : CopyTrace M} {slot : plan.premises.TableBuffer M (Usize × I64)}
+    {state : M} {prior : List Event} {stride : Nat}, trace.Fresh slot stride → trace.live state prior →
+    trace.Returns (prior ++ events stride) (run slot state) out
+
+theorem DimensionResult.direct {T : Type} {run : DimensionRun T} {out events}
+    (h : DimensionResult run out events) :
+    run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer (Usize × I64)) () =
+      ok (.Ok out, ()) :=
+  CopyTrace.direct_ok (h (prior := []) (CopyTrace.direct_fresh _ 1) trivial)
+
+theorem dim_combined_checked {a b : Slice (Usize × I64)} (ha : DimShape a.val) (hb : DimShape b.val)
     (hba : DimBound a.val) (hbb : DimBound b.val)
     (hlen : a.val.length + b.val.length < Usize.max) (s : Bool) :
-    primitives.combined a b s ⦃ r =>
-      ∃ out, r = some out ∧ DimShape out.val ∧
-        dimOf out.val = dimOf a.val + sgn s • dimOf b.val ⦄ := by
-  unfold primitives.combined
-  step with dim_combined_loop_spec ha hb hba hbb hlen s as ⟨out, fits, hf, hs, hd⟩
-  simp only [hf, ↓reduceIte, spec_ok]
-  exact ⟨out, rfl, hs, hd⟩
+    ∃ out : alloc.vec.Vec (Usize × I64), DimShape out.val ∧
+      dimOf out.val = dimOf a.val + sgn s • dimOf b.val ∧
+      out.val.length ≤ a.val.length + b.val.length ∧
+      DimensionResult (fun slot state => primitives.try_combined slot state a b s) (some out)
+        (fun stride => mergeDimension stride a.val.length b.val.length) := by
+  obtain ⟨⟨out,fits⟩,loopCall,hf,hs,eq,le⟩ := spec_imp_exists
+    (dim_combined_loop_spec ha hb hba hbb hlen s)
+  refine ⟨out,hs,eq,le,?_⟩
+  have add := Usize.checked_add_bv_spec a.len b.len
+  cases h : a.len.checked_add b.len with
+  | none =>
+    rw [h] at add
+    change Usize.max < a.len.val + b.len.val at add
+    simp at add
+    omega
+  | some n =>
+    rw [h] at add
+    have size : n.val = a.val.length + b.val.length := by simpa using add.2.1
+    change fits = true at hf
+    have filled : primitives.combined_into a b s (alloc.vec.Vec.new (Usize × I64)) = ok (some out) := by
+      simp only [primitives.combined_into,loopCall,bind_ok,uncurry,hf,↓reduceIte]
+    intro M trace slot state prior stride fresh live
+    have alloc := fresh live n
+    rw [size] at alloc
+    apply alloc.map
+    · intro t call
+      simp [primitives.try_combined,h,lift,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,filled]
+    · intro t reason stop
+      simp [primitives.try_combined,h,lift,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 end Lemma.Proofs

@@ -25,13 +25,23 @@ rule left: (3...5) + 2
 rule right: 2 + (3...5)"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["left"],
         4
     );
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["right"],
         4
     );
@@ -44,13 +54,23 @@ rule left: (3...5) - 2
 rule right: 10 - (3...5)"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["left"],
         0
     );
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["right"],
         8
     );
@@ -78,13 +98,23 @@ rule reversed_add: (5...3) + 2
 rule reversed_cmp: (5...3) >= 0"#;
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["added"],
         3
     );
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["diff"],
         1
     );
@@ -92,7 +122,12 @@ rule reversed_cmp: (5...3) >= 0"#;
     assert!(!document::eval_bool(code, "test", "gt"));
     assert_eq!(
         document::load_ok(code)
-            .evaluate("test", "2026-03-07T12:00:00Z", lemma_engine::data! {})
+            .evaluate(
+                "test",
+                "2026-03-07T12:00:00Z",
+                "2026-03-07T12:00:00Z",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["reversed_add"],
         4
     );

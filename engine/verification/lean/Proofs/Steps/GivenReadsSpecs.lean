@@ -59,6 +59,9 @@ def Helper.readsAmountNamed : Prop :=
 
 /-! ## `Shape` -/
 
+theorem leaf_type_spec (e : ir.syntax.Elem) : eval.given.leaf_type e = ok (leafKind e) := by
+  cases e <;> rfl
+
 /-- `shape_leaf` decides `Shape` for an element type that is no range. -/
 def GvShapeLeaf : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
@@ -73,7 +76,7 @@ def GvShapeLeaf : Prop :=
     ctx.request.values.val[id.val]? = some rvR →
     ReqValRep ctx.request.values.val heap id.val rv → rv.Named →
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) F known rv →
-    ∃ b, eval.given.shape_leaf ctx known s e rvR = .ok b ∧
+    ∃ b, eval.given.shape_leaf ctx known s (leafKind e) rvR = .ok b ∧
       (b = true ↔ Shape c I.definition l (.elem E) rv)
 
 /-- `shape_elem` decides `Shape` for an element type, a range included. -/

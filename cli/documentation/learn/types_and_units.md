@@ -67,7 +67,7 @@ rule total:
   100 gbp
 ```
 
-Scales are evaluated before every rule that holds a value of that measure. A value written in a dynamic unit takes that unit's scale: unbound scale data is missing data, a vetoing scale passes its veto through, and a scale of zero or less is a computation veto. A scale the value does not need leaves the rule's result alone; only that unit's column is left out. A scale rule that itself holds a value of its measure is a circular dependency. A unit factor is set per instance: each `uses` alias and each list row has its own factor, never shared. Through a `uses` alias you write, convert, read, and display a dynamic unit the same way as a literal one; a value read from a row keeps that row's factors, and values combined across rows keep only factors the rows agree on. Dynamic units may appear in compound unit expressions (`gbp/kilogram`, `0.001 gbp/kilogram`, `usd/pack` with two distinct dynamic bases) and in `minimum`, `maximum`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. `ratio` units stay literal-only.
+Scales are evaluated before every rule that holds a value of that measure. A value written in a dynamic unit takes that unit's scale: unbound scale data is missing data, a vetoing scale passes its veto through, and a scale of zero or less is a computation veto. A scale the value does not need leaves the rule's result alone; only that unit's column is left out. A scale rule that itself holds a value of its measure is a circular dependency. A unit factor is set per instance: each `uses` alias and each list row has its own factor, never shared. Through a `uses` alias you write, convert, read, and display a dynamic unit the same way as a literal one; a value read from a row keeps that row's factors, and values combined across rows keep only factors the rows agree on. Dynamic units may appear in compound unit expressions (`gbp/kilogram`, `0.001 gbp/kilogram`, `usd/pack` with two distinct dynamic bases) and in `minimum`, `maximum`, `above`, `below`, `suggest`, and `option`. A compound that inherits dynamics uses `coefficient * Π settled(t_i)^e_i`. `ratio` units stay literal-only.
 
 ```lemma
 spec packing
@@ -267,7 +267,7 @@ Strip to a bare number with a chained cast: `amount as eur as number`. See [Type
 
 ## Ranges
 
-Intervals use `lo...hi` (lower inclusive, upper exclusive). Test membership with `in`; project width with `(lo...hi) as <unit>`. Read an endpoint with `lower` / `upper`: `lower` is the included end, `upper` is the excluded end (`upper(5...10)` is `10`, and `10` is not `in` the range). `...` binds tighter, so `lower 5...10` is the lower end of that range. Range slots use `number range`, `date range`, `time range`, `measure range`, `ratio range`, or a named `<type> range`. Constrain endpoints with `-> lower` / `-> upper` and span width with `-> minimum` / `-> maximum`. Those commands are not the operators, and `lower` / `upper` cannot be data or rule names:
+Intervals use `lo...hi` (lower inclusive, upper exclusive). Test membership with `in`; project width with `(lo...hi) as <unit>`. Read an endpoint with `lower` / `upper`: `lower` is the included end, `upper` is the excluded end (`upper(5...10)` is `10`, and `10` is not `in` the range). `...` binds tighter, so `lower 5...10` is the lower end of that range. Range slots use `number range`, `date range`, `time range`, `measure range`, `ratio range`, or a named `<type> range`. Constrain endpoints with `-> lower` / `-> upper` and span width with `-> minimum`, `-> maximum`, `-> above` or `-> below`. Those commands are not the operators, and `lower` / `upper` cannot be data or rule names:
 
 ```lemma
 spec eligibility
@@ -327,7 +327,7 @@ Calendar units (`year`, `month`) use calendar-aware arithmetic; duration units (
 
 ### Relative to `now`
 
-Supply `now` as data. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
+`now` reads the shared calculation clock. Compare dates to it, or to a sliding window / calendar period (duration units from `uses lemma std`):
 
 ```lemma
 spec recency

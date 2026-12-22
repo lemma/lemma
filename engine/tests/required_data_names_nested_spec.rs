@@ -30,17 +30,21 @@ rule total: calc.total
 
     let mut engine = Engine::new();
     engine.load(code).unwrap();
-    let plan = engine.plan("cashier", "2026").unwrap();
-    let pricing = engine.plan("pricing", "2026").unwrap();
+    let plan = engine.plan("cashier").unwrap();
+    let pricing = engine.plan("pricing").unwrap();
     assert!(pricing
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .data
         .iter()
         .any(|entry| entry.reference.name == "price"));
-    assert_eq!(pricing.primitive("price"), Some(PrimitiveKind::Measure));
-    assert_eq!(pricing.measure_name("price"), Some("money"));
-    let answer = plan.evaluate(data! {}).unwrap();
+    assert_eq!(
+        pricing.primitive("2026", "price"),
+        Some(PrimitiveKind::Measure)
+    );
+    assert_eq!(pricing.measure_name("2026", "price"), Some("money"));
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     let total = &answer["total"];
     assert!(total.needed().contains("calc.price"));
     assert!(!total.needed().contains("calc.quantity"));
@@ -50,7 +54,11 @@ rule total: calc.total
     assert_eq!(sources[0].path, "calc.price");
     assert_eq!(sources[0].requirement, Requirement::Present);
     let supplied = plan
-        .evaluate(data! {"calc.price":lemma_engine::InputValue::Amount(100.into(),"eur".into())})
+        .evaluate(
+            "2026",
+            "2026",
+            data! {"calc.price":lemma_engine::InputValue::Amount(100.into(),"eur".into())},
+        )
         .unwrap();
     assert_eq!(supplied["total"].format(), Some("90 eur"));
 }
@@ -59,7 +67,7 @@ rule total: calc.total
 fn lookup_returns_none_for_unknown_rule() {
     let mut engine = Engine::new();
     engine.load("spec test\ndata x: 1\nrule y: x").unwrap();
-    let answer = engine.evaluate("test", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     assert!(answer.get("nonexistent").is_none());
     assert_eq!(answer["y"], 1);
 }

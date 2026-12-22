@@ -88,9 +88,9 @@ Primitives: `boolean`, `number`, `text`, `measure`, `ratio`, `date`, `time`, and
 | Type | `->` commands |
 |------|----------------|
 | `boolean` | `help`, `with`, `suggest` |
-| `number` | `decimals`, `minimum`, `maximum`, `help`, `with`, `suggest` |
-| `measure` | `unit`, `minimum`, `maximum`, `help`, `with`, `suggest` (see **Measure**, **Units**) |
-| `ratio` | `unit`, `minimum`, `maximum`, `help`, `with`, `suggest` |
+| `number` | `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` |
+| `measure` | `unit`, `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` (see **Measure**, **Units**) |
+| `ratio` | `unit`, `precision`, `minimum`, `maximum`, `help`, `with`, `suggest` |
 | `text` | `option`, `options`, `length`, `help`, `with`, `suggest` |
 | `date`, `time` | `minimum`, `maximum`, `help`, `with`, `suggest` |
 | `number range`, `date range`, `time range`, `ratio range` | `lower`, `upper`, `minimum`, `maximum`, `help`, `with`, `suggest` |

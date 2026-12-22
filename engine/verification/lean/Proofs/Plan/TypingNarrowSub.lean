@@ -85,6 +85,7 @@ theorem Typed.wf {P : Program} {Γ : Scope} {e : Expr} {T : Ty}
   | range _ _ ihl _ =>
     intro hΓ
     exact (elemWf_range _).mp (ihl hΓ)
+  | isVeto => intro; trivial
   | lower _ ih => intro hΓ; exact (elemWf_range _).mpr (ih hΓ)
   | upper _ ih => intro hΓ; exact (elemWf_range _).mpr (ih hΓ)
   | member => intro _; trivial

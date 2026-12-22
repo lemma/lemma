@@ -28,16 +28,16 @@ theorem get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 theorem places_of_loop_spec (frame : Usize) (exprs : Slice Usize)
     (places : alloc.vec.Vec eval.outcome.Place) (i : Usize) (hi : i.val ≤ exprs.val.length)
     (h : places.val = (exprs.val.take i.val).map fun e => ⟨frame, e⟩) :
-    eval.reads.places_of_loop frame exprs places i ⦃ r =>
+    eval.reads.fill_places_loop frame exprs places i ⦃ r =>
       r.val = exprs.val.map fun e => ⟨frame, e⟩ ⦄ := by
-  unfold eval.reads.places_of_loop
+  unfold eval.reads.fill_places_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => exprs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ exprs.val.length ∧
       q.1.val = (exprs.val.take q.2.val).map fun e => ⟨frame, e⟩)
   · rintro ⟨c, j⟩ ⟨hj, hc⟩
     simp only at hj hc ⊢
-    unfold eval.reads.places_of_loop.body
+    unfold eval.reads.fill_places_loop.body
     dsimp only
     split_ifs with hlt
     · have hlt' : j.val < exprs.val.length := by

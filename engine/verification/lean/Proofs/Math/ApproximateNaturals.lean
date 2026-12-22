@@ -42,39 +42,59 @@ theorem lowest_limb_value {a : math.naturals.Natural} (h : Natural.value a < bas
   rw [hr, limbAt_zero_mod]
   exact Nat.mod_eq_of_lt h
 
+open Lemma.Link Lemma.Ir.Execution
+
+theorem without_checked (a : math.naturals.Natural) (count : Usize) :
+    ∃ r, Natural.Wf r ∧ Natural.value r = Natural.value a / base ^ count.val ∧
+      r.limbs.val.length ≤ a.limbs.val.length - count.val ∧
+      LimbCall (fun slot state => math.naturals.try_without slot state a count) r
+        (highLimbEvents a.limbs.val.length count.val r.limbs.val.length) := by
+  by_cases empty : count ≥ a.limbs.len
+  · have le : a.limbs.val.length ≤ count.val := by scalar_tac
+    obtain ⟨z,call,wf,value⟩ := spec_imp_exists zero_spec
+    have length : z.limbs.val = [] := (NoZero.eq_nil wf).mpr value
+    refine ⟨z,wf,?_,by simp [length],?_⟩
+    · rw [value,Natural.value,← nat_drop_eq_div,List.drop_eq_nil_of_le le,nat_nil]
+    intro M trace slot state prior fresh here
+    simp [math.naturals.try_without,empty,call,highLimbEvents,limbEvents,length,
+      Nat.sub_eq_zero_of_le le,freshEvents]
+    exact CopyTrace.done _ here
+  obtain ⟨n,sub,hn⟩ := spec_imp_exists
+    (UScalar.sub_spec (x := a.limbs.len) (y := count) (by scalar_tac))
+  have size : n.val = a.limbs.val.length - count.val := by scalar_tac
+  have slice : alloc.vec.Vec.index (core.slice.index.SliceIndexRangeFromUsizeSlice U32)
+      a.limbs {start := count} = ok (Slice.drop a.limbs.slice count) := by
+    simp only [alloc.vec.Vec.index,core.slice.index.SliceIndexRangeFromUsizeSlice.index]
+    split
+    · rfl
+    · rename_i no
+      exact False.elim (no (show count.val ≤ a.limbs.val.length by scalar_tac))
+  have len : (Slice.drop a.limbs.slice count).val.length = n.val := by simp [Slice.drop,size,alloc.vec.Vec.val]
+  obtain ⟨w,copy,contents⟩ := spec_imp_exists
+    (first_into_spec (Slice.drop a.limbs.slice count) n len.ge)
+  rw [List.take_of_length_le len.le] at contents
+  obtain ⟨r,wf,value,few,run⟩ := limb_work
+    (fun slot s => math.naturals.try_without slot s a count) n w (by rw [contents,len])
+    (by
+      intro M slot s next granted
+      simp [math.naturals.try_without,empty,sub,granted,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,slice,copy])
+    (by
+      intro M slot s next reason denied
+      simp [math.naturals.try_without,empty,sub,denied,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,core.convert.FromSame.from,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual])
+  rw [size] at few run
+  exact ⟨r,wf,by rw [value,contents]; simp [Slice.drop,Natural.value,alloc.vec.Vec.val,nat_drop_eq_div],few,run⟩
+
 @[step]
 theorem without_spec (a : math.naturals.Natural) (count : Usize) :
     math.naturals.without a count ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a / base ^ count.val ⦄ := by
-  unfold math.naturals.without
-  have hloop : math.naturals.without_loop a (alloc.vec.Vec.new U32) count ⦃ l =>
-      l.val = a.limbs.val.drop count.val ⦄ := by
-    unfold math.naturals.without_loop
-    apply loop.spec_decr_nat
-      (measure := fun (p : alloc.vec.Vec U32 × Usize) => a.limbs.val.length - p.2.val)
-      (inv := fun p => count.val ≤ p.2.val ∧ p.1.val.length = p.2.val - count.val ∧
-        p.1.val ++ a.limbs.val.drop p.2.val = a.limbs.val.drop count.val)
-    · rintro ⟨c, i⟩ ⟨hi, hl, he⟩
-      unfold math.naturals.without_loop.body
-      simp only at hi hl he ⊢
-      split_ifs with hc
-      · have hlt : i.val < a.limbs.val.length := by scalar_tac
-        step as ⟨x, hx⟩
-        step as ⟨c', hc'⟩
-        step as ⟨i', hi'⟩
-        refine ⟨by omega, ?_, ?_, by omega⟩
-        · rw [hc', List.length_append, hl, hi']
-          simp
-          omega
-        · rw [hc', hi', ← he, hx, List.append_assoc, List.drop_eq_getElem_cons hlt]
-          rfl
-      · have hge : a.limbs.val.length ≤ i.val := by scalar_tac
-        rw [List.drop_eq_nil_of_le hge, List.append_nil] at he
-        simpa using he
-    · simp
-  step with hloop as ⟨l, hl⟩
-  step as ⟨r, hr, hv⟩
-  exact ⟨hr, by rw [hv, hl, nat_drop_eq_div]; rfl⟩
+  obtain ⟨r,wf,value,_,checked⟩ := without_checked a count
+  have call := checked.direct
+  simp only [math.naturals.without,call,bind_ok,uncurry,math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
 
 @[step]
 theorem two_to_spec (exponent : Usize) (h : exponent.val < 32) :
@@ -98,24 +118,55 @@ theorem two_to_spec (exponent : Usize) (h : exponent.val < 32) :
       scalar_tac
   · simp
 
+theorem power_of_two_checked (exponent : Usize) (h : exponent.val < 65536) :
+    ∃ r, Natural.Wf r ∧ Natural.value r = 2 ^ exponent.val ∧
+      LimbCall (fun slot state => math.naturals.try_power_of_two slot state exponent) r
+        (shiftedDigitEvents (exponent.val / 32)) := by
+  obtain ⟨i,div,hi⟩ := UScalar.div_spec exponent (y := 32#usize) (by decide)
+  obtain ⟨j,mod,hj⟩ := spec_imp_exists
+    (UScalar.rem_spec (x := exponent) (y := 32#usize) (by decide))
+  change i.val = exponent.val / 32 at hi
+  change j.val = exponent.val % 32 at hj
+  obtain ⟨t,two,ht⟩ := spec_imp_exists (two_to_spec j (by omega))
+  obtain ⟨r,wf,value,_,call⟩ := shifted_digit_checked i t
+    (by scalar_tac) (by rw [ht]; exact pow_ne_zero _ (by decide))
+  rw [hi] at call
+  refine ⟨r,wf,?_,?_⟩
+  · rw [value,ht,base_pow,← Nat.pow_add,hi,hj,Nat.div_add_mod]
+  intro M trace slot state prior fresh here
+  simp only [math.naturals.try_power_of_two,div,mod,two,bind_ok]
+  exact call fresh here
+
+theorem difference_checked {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
+    ∃ r events, Natural.Wf r ∧ Natural.value r = Natural.value a - Natural.value b ∧
+      LimbWrites a.limbs.val.length events ∧ events.length ≤ 2 ∧
+      LimbCall (fun slot state => math.naturals.try_difference slot state a b) r events := by
+  obtain ⟨o,cmp,ho⟩ := spec_imp_exists (compare_natural_spec ha hb)
+  cases o with
+  | Greater =>
+    have lt : Natural.value b < Natural.value a := ho
+    obtain ⟨r,wf,value,few,run⟩ := subtract_checked hb lt.le
+    refine ⟨r,_,wf,value,.work few le_rfl,limb_length _ _,?_⟩
+    intro M trace slot state prior fresh here
+    simp only [math.naturals.try_difference,cmp,bind_ok]
+    exact run fresh here
+  | Less | Equal =>
+    obtain ⟨z,call,wf,value⟩ := spec_imp_exists zero_spec
+    refine ⟨z,[],wf,?_,.empty,by simp,?_⟩
+    · first | (change Natural.value a < Natural.value b at ho; omega)
+            | (change Natural.value a = Natural.value b at ho; omega)
+    intro M trace slot state prior fresh here
+    simp [math.naturals.try_difference,cmp,call]
+    exact CopyTrace.done _ here
+
 @[step]
 theorem difference_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :
     math.naturals.difference a b ⦃ r => Natural.Wf r ∧
       Natural.value r = Natural.value a - Natural.value b ⦄ := by
-  unfold math.naturals.difference
-  step with compare_natural_spec ha hb as ⟨o, ho⟩
-  cases o with
-  | Less =>
-    have ho : Natural.value a < Natural.value b := ho
-    step as ⟨z, hz, hzv⟩
-    exact ⟨hz, by omega⟩
-  | Equal =>
-    have ho : Natural.value a = Natural.value b := ho
-    step as ⟨z, hz, hzv⟩
-    exact ⟨hz, by omega⟩
-  | Greater =>
-    have ho : Natural.value b < Natural.value a := ho
-    exact subtract_natural_spec hb (by omega)
+  obtain ⟨r,_,wf,value,_,_,checked⟩ := difference_checked ha hb
+  have call := checked.direct
+  simp only [math.naturals.difference,call,bind_ok,uncurry,math.naturals.direct,spec_ok]
+  exact ⟨wf,value⟩
 
 @[step]
 theorem at_most_spec {a b : math.naturals.Natural} (ha : Natural.Wf a) (hb : Natural.Wf b) :

@@ -40,6 +40,7 @@ fn test_02_rules_and_unless() {
         .evaluate(
             "rules_and_unless",
             "2026",
+            "2026",
             data! {"base_price":100,"quantity":10,"is_premium":true,"customer_age":17},
         )
         .unwrap();
@@ -57,7 +58,7 @@ fn test_02_rules_and_unless() {
 #[test]
 fn test_03_spec_references() {
     let response = load_examples()
-        .evaluate("specific_employee", "2026", data! {})
+        .evaluate("specific_employee", "2026", "2026", data! {})
         .unwrap();
     let root = response["salary_with_bonus"].explain().root().unwrap();
     assert_eq!(root.spec, "specific_employee");
@@ -71,7 +72,7 @@ fn test_03_spec_references() {
 fn test_04_unit_conversions() {
     let engine = load_examples();
     let a = engine
-        .evaluate("unit_conversions", "2026", data! {})
+        .evaluate("unit_conversions", "2026", "2026", data! {})
         .unwrap();
     assert_eq!(
         a["duration_hours"].explain().root().unwrap().spec,
@@ -92,6 +93,7 @@ fn test_05_date_handling() {
         .evaluate(
             "date_handling",
             "2026",
+            "2026",
             data! {"current_date":lemma_engine::InputValue::Date("2024-06-15".into())},
         )
         .unwrap();
@@ -110,7 +112,7 @@ fn test_05_date_handling() {
 fn test_08_rule_references() {
     let engine = load_examples();
     let rules = engine
-        .evaluate("rule_references", "2026", data! {})
+        .evaluate("rule_references", "2026", "2026", data! {})
         .unwrap();
     assert_eq!(
         rules["driving_status"].explain().root().unwrap().spec,
@@ -124,7 +126,7 @@ fn test_08_rule_references() {
         matches!(rules["driving_status"].value(),Some(Value::Text(s)) if s=="Can drive legally")
     );
     let a = engine
-        .evaluate("eligibility_check", "2026", data! {})
+        .evaluate("eligibility_check", "2026", "2026", data! {})
         .unwrap();
     for name in ["can_travel_internationally", "eligibility_message"] {
         assert_eq!(a[name].explain().root().unwrap().spec, "eligibility_check");

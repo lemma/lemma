@@ -36,12 +36,6 @@ theorem put_ok_fits {T : Type} (inst : core.marker.Copy T) (chunks : alloc.vec.V
     (a b : Slice T) {r : eval.heap.Span × alloc.vec.Vec (alloc.vec.Vec T)}
     (H : eval.heap.put inst chunks a b = ok r) : a.val.length + b.val.length ≤ Usize.max := by
   unfold eval.heap.put at H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
-  obtain ⟨_, H⟩ := bind_ok_tail H
   obtain ⟨z, hz, -⟩ := Lemma.Link.s1_bind_ok_inv H
   have := (usize_add_eq_ok.mp hz).1
   rw [Slice.len_val, Slice.len_val] at this
@@ -200,7 +194,7 @@ theorem intern_ok_shape {h0 h1 : eval.heap.Heap} {d : eval.heap.Draft} {i : Usiz
     (eval.heap.Heap.find h0 d = ok (some i) ∧ h1 = h0) ∨
       (eval.heap.Heap.find h0 d = ok none ∧ h1.cells.val.length = h0.cells.val.length + 1 ∧
         DraftFits d) := by
-  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new at H
+  unfold eval.heap.Heap.intern eval.heap.Heap.insert_new eval.heap.Heap.publish at H
   obtain ⟨o, ho, H⟩ := Lemma.Link.s1_bind_ok_inv H
   cases o with
   | some id =>
@@ -267,6 +261,19 @@ theorem wf_room {nodes : List ir.program.Node} {h : eval.heap.Heap} (hw : WfHeap
   have h2 : h.index.slots.val.length ≤ Usize.max := h.index.slots.property
   omega
 
+/-- The hash index recovers the original id for a stored draft. -/
+theorem find_existing {nodes : List ir.program.Node} {h : eval.heap.Heap}
+    {d : eval.heap.Draft} {i : Usize} {cell : eval.heap.Cell}
+    (hw : WfHeap nodes h) (stored : h.cells.val[i.val]? = some cell)
+    (view : eval.heap.view h cell = ok d) : h.find d = ok (some i) := by
+  obtain ⟨o, ho, hok⟩ := s1_spec_exists (find_spec h d hw.inv.index)
+  cases o with
+  | none => exact (hok _ _ stored view).elim
+  | some j =>
+    obtain ⟨c', hc, hv⟩ := hok
+    have e : i.val = j.val := hw.inv.views _ _ _ _ stored hc (by rw [view,hv])
+    rw [ho,UScalar.eq_of_val_eq e]
+
 /-- THE REPLAY OF `Heap::intern`: in a well formed heap that extends the heap that a successful
 `Heap::intern` left, `Heap::intern` of the same draft finds the same cell and leaves the heap. -/
 theorem intern_replay {nodes : List ir.program.Node} {h0 h1 h : eval.heap.Heap}
@@ -280,15 +287,6 @@ theorem intern_replay {nodes : List ir.program.Node} {h0 h1 h : eval.heap.Heap}
   obtain ⟨-, -, -, -, ⟨c, hc, hv⟩, -⟩ := intern_ok_light hl H hb
   have hc' := Lemma.Link.HeapExtends.cell hx hc
   have hv' := view_extend hx hv
-  obtain ⟨o, ho, hok⟩ := s1_spec_exists (find_spec h d hw.inv.index)
-  unfold eval.heap.Heap.intern
-  rw [ho, bind_ok]
-  cases o with
-  | none => exact (hok _ _ hc' hv').elim
-  | some j =>
-    obtain ⟨c', hc'', hv''⟩ := hok
-    have e : i.val = j.val := hw.inv.views _ _ _ _ hc' hc'' (by rw [hv', hv''])
-    have e' : j = i := UScalar.eq_of_val_eq e.symm
-    rw [e']
+  rw [eval.heap.Heap.intern, find_existing (i := i) hw hc' hv', bind_ok]
 
 end Lemma.Link.Replay

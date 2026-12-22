@@ -241,7 +241,7 @@ rule out: band
         hours = hours_type_block()
     ));
     let data = lemma_engine::data! {"band":InputValue::Amount(8.into(),"hour".into())..InputValue::Integer(12)};
-    let result = engine.evaluate("s", "2026-03-07", data);
+    let result = engine.evaluate("s", "2026-03-07", "2026-03-07", data);
     let answer = result.expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
@@ -260,7 +260,7 @@ rule out: band
         hours = hours_type_block()
     ));
     let data = lemma_engine::data! {"band":InputValue::Amount(8.into(),"hour".into())..InputValue::Amount(12.into(),"hour".into())};
-    let result = engine.evaluate("s", "2026-03-07", data);
+    let result = engine.evaluate("s", "2026-03-07", "2026-03-07", data);
     let answer = result.expect("evaluate");
     assert!(
         matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),
@@ -417,7 +417,7 @@ rule out: band
     );
     let data =
         lemma_engine::data! {"band":InputValue::Percent(10.into())..InputValue::Percent(50.into())};
-    let result = engine.evaluate("s", "2026-03-07", data);
+    let result = engine.evaluate("s", "2026-03-07", "2026-03-07", data);
     let answer = result.expect("evaluate");
     assert!(
         matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),
@@ -437,7 +437,7 @@ rule out: band
     );
     let data =
         lemma_engine::data! {"band":InputValue::Percent(10.into())..InputValue::Fraction(1,2)};
-    let result = engine.evaluate("s", "2026-03-07", data);
+    let result = engine.evaluate("s", "2026-03-07", "2026-03-07", data);
     let answer = result.expect("evaluate");
     let violations = answer["out"].violations();
     assert_eq!(violations.len(), 1);
@@ -536,7 +536,7 @@ rule out: band
 "#,
     );
     let data = lemma_engine::data! {"band":10..100};
-    let result = engine.evaluate("s", "2026-03-07", data);
+    let result = engine.evaluate("s", "2026-03-07", "2026-03-07", data);
     let answer = result.expect("evaluate");
     assert!(
         matches!(answer["out"].value(), Some(lemma_engine::Value::Range(_))),

@@ -144,6 +144,7 @@ rule in_gram: weight -> round 1 gram
         .evaluate(
             "gewicht",
             "2026",
+            "2026",
             lemma_engine::data! {"weight":"2600.4 gram"},
         )
         .unwrap();

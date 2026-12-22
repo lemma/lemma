@@ -248,11 +248,22 @@ abbrev CanValue (c : Ctx) (A : Annotations) := CanValueFor c (c.MayInst A)
 def Source.keyOf (s : Source) : Option Key :=
   s.subject.member.map fun l => s.subject.path ++ [.label l]
 
+/-- An accepted request where the outcome at the place meets a given
+criterion, for example yielding a value or establishing a veto. -/
+def InputFor (accept : Outcome → Prop) (c : Ctx) (A : Annotations)
+    (π : Place) (w : Ctx) : Prop :=
+  Setup w A ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
+  ∃ es, TotalLaw w es ∧ ∃ e ∈ es, e.place = π ∧ accept e.outcome
+
+/-- The outcome observed at a place has a value. Ordinary evaluation
+observes the outcome itself. Inspection observes whether a veto is established. -/
+def SuccessfulAfter (observe : Outcome → Outcome) (c : Ctx) (A : Annotations)
+    (π : Place) (w : Ctx) : Prop :=
+  InputFor (fun o => ∃ v, observe o = .val v) c A π w
+
 /-- An input gives the specified place a value in the admitted program. -/
 def SuccessfulInput (c : Ctx) (A : Annotations) (π : Place) (w : Ctx) : Prop :=
-  Setup w A ∧ w.prog = c.prog ∧ w.δ = c.δ ∧ w.ann = c.ann ∧
-  ∃ es, TotalLaw w es ∧
-    ∃ e ∈ es, e.place = π ∧ ∃ v, e.outcome = .val v
+  SuccessfulAfter id c A π w
 
 /-- A semantic requirement relative to any family of successful inputs. -/
 def RequiredInput (success : Ctx → Prop) (k : Key) : Prop :=
@@ -265,17 +276,29 @@ abbrev SemanticMust (c : Ctx) (A : Annotations) (π : Place) :=
 /-- A completion succeeds and the key is indispensable to that success.
 Quantifying over valid intermediate requests allows a row count and its
 dependent inputs to be supplied together. -/
+def EnablesFor (accept : Outcome → Prop) (r : Ctx) (A : Annotations)
+    (π : Place) (k : Key) : Prop :=
+  ∃ t, Extends r t ∧ InputFor accept r A π t ∧
+    ∀ u, Extends r u → Extends u t → InputFor accept r A π u → u.req k ≠ none
+
 def EnablesValue (r : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
-  ∃ t, Extends r t ∧ SuccessfulInput r A π t ∧
-    ∀ u, Extends r u → Extends u t → SuccessfulInput r A π u → u.req k ≠ none
+  EnablesFor (fun o => ∃ v, o = .val v) r A π k
+
+/-- Use the same observation both for the missing source and for success
+on an extension. A source may enable inspection of a failed calculation
+even when it cannot enable the calculation itself. -/
+def NeededAfter (observe : Outcome → Outcome) (c : Ctx) (A : Annotations)
+    (π : Place) (k : Key) : Prop :=
+  ∃ r es, Extends c r ∧ Setup r A ∧ TotalLaw r es ∧ r.req k = none ∧
+    (∃ e ∈ es, e.place = π ∧ ∃ s ∈ (observe e.outcome).sources,
+      s.requirement = .present ∧ s.keyOf = some k) ∧
+    EnablesFor (fun o => ∃ v, observe o = .val v) r A π k
 
 /-- Some extension exposes the missing input on a path to a value.
 An operand of x - x qualifies even though its value cancels. An operand
 which can only explain an unavoidable final failure does not. -/
 def SemanticNeeded (c : Ctx) (A : Annotations) (π : Place) (k : Key) : Prop :=
-  ∃ r es, Extends c r ∧ Setup r A ∧ TotalLaw r es ∧ r.req k = none ∧
-    (∃ e ∈ es, e.place = π ∧ ∃ s ∈ e.outcome.sources,
-      s.requirement = .present ∧ s.keyOf = some k) ∧ EnablesValue r A π k
+  NeededAfter id c A π k
 
 /-- The query covers every missing key that can enable a value. -/
 def Covering (c : Ctx) (A : Annotations) : Prop :=

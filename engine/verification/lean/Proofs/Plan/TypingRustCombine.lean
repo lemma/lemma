@@ -176,6 +176,11 @@ theorem combine_cases (N : TypesNeeds) (hR : NeedRatFits) {rp ra P A} (self : pl
     | some e =>
       cases e <;>
         simp [inferredRange,direct_measure,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+  | isVeto hn _ =>
+    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
+    simp only [bind_ok]
+    obtain ⟨K, rfl⟩ := typ_len1 (by simpa [Expr.parts] using hlen)
+    exact ⟨_, rfl, by simp [Typing.comb, OptRep, TyRep, ElemRep]⟩
   | @lower i a x hn hx =>
     rw [Lemma.Machine.scan_vec_index_ok _ _ _ hn]
     simp only [bind_ok]

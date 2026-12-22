@@ -31,7 +31,7 @@ rule over_limit: max_val * two
     );
 
     let a = document::load_ok(&code)
-        .evaluate("decimal_limit", "2026", lemma_engine::data! {})
+        .evaluate("decimal_limit", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(
         a["over_limit"].format(),
@@ -45,7 +45,7 @@ fn magnitude_overflow_intermediate_stored_exactly_explain_result_not_vetoed() {
     let mut engine = Engine::new();
     engine.load(&magnitude_overflow_boundary_spec()).unwrap();
     let answer = engine
-        .evaluate("magnitude_overflow_boundary", "2026", data! {})
+        .evaluate("magnitude_overflow_boundary", "2026", "2026", data! {})
         .unwrap();
     let huge = &answer["huge"];
     let root = huge.explain().root().unwrap();
@@ -61,9 +61,11 @@ fn magnitude_overflow_intermediate_stored_exactly_explain_result_not_vetoed() {
 #[test]
 fn magnitude_overflow_boundary_full_eval_huge_and_safe_succeed() {
     let plan = document::load_ok(magnitude_overflow_boundary_spec())
-        .plan("magnitude_overflow_boundary", "2026")
+        .plan("magnitude_overflow_boundary")
         .unwrap();
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["huge"].format(), Some("158456325028528675187087900670"));
     assert!(a["safe"].value().unwrap() == Decimal::MAX);
 }
@@ -71,10 +73,12 @@ fn magnitude_overflow_boundary_full_eval_huge_and_safe_succeed() {
 #[test]
 fn magnitude_overflow_boundary_targeted_safe_succeeds() {
     let plan = document::load_ok(magnitude_overflow_boundary_spec())
-        .plan("magnitude_overflow_boundary", "2026")
+        .plan("magnitude_overflow_boundary")
         .unwrap();
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
-    assert_eq!(plan.depends_on("safe"), Some(vec!["huge"]));
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(plan.depends_on("2026", "safe"), Some(vec!["huge"]));
     let safe = a.get("safe").unwrap();
     assert!(safe.value().unwrap() == Decimal::MAX);
 }

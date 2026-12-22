@@ -31,7 +31,7 @@ data price: 100 eur
 data discount: 10%
 rule result: price * (100% - discount)"#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["result"], "eur", 90, 1);
 }
@@ -60,7 +60,9 @@ rule future_value: principal * growth"#;
         "annual_rate": lemma_engine::InputValue::Percent(10.into()),
         "year": 3,
     };
-    let answer = engine.evaluate("t", "2026", inputs).expect("evaluate");
+    let answer = engine
+        .evaluate("t", "2026", "2026", inputs)
+        .expect("evaluate");
     assert_eq!(answer["future_value"], 1331);
 }
 

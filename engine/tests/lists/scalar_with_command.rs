@@ -15,7 +15,7 @@ rule r: n
     );
     assert_eq!(
         engine
-            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["r"],
         42
     );
@@ -71,7 +71,7 @@ rule r: active
     );
     assert!(matches!(
         engine
-            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["r"]
             .value(),
         Some(lemma_engine::Value::Boolean(true))
@@ -91,7 +91,7 @@ rule r: status
 "#,
     );
     assert!(
-        matches!(engine.evaluate("test","2026-10-05",lemma_engine::data!{}).expect("evaluate")["r"].value(), Some(lemma_engine::Value::Text(s)) if s == "a")
+        matches!(engine.evaluate("test","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["r"].value(), Some(lemma_engine::Value::Text(s)) if s == "a")
     );
 }
 
@@ -146,7 +146,7 @@ spec test
 data n: number -> fill 42
 "#,
     );
-    assert_eq!(&joined, "source-1.lemma:3:19: Unknown constraint command 'fill'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, lower, upper, decimals, option, options, length");
+    assert_eq!(&joined, "source-1.lemma:3:19: Unknown constraint command 'fill'. Valid commands: help, suggest, with, unit, trait, minimum, maximum, above, below, lower, upper, precision, option, options, length");
 }
 
 #[test]
@@ -217,7 +217,7 @@ rule ordered:
     );
     assert_eq!(
         engine
-            .evaluate("order", "2026-10-05", lemma_engine::data! {})
+            .evaluate("order", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["ordered"],
         3
     );
@@ -246,7 +246,7 @@ rule code:
 "#,
     );
     let response = engine
-        .evaluate("order", "2026-10-05", lemma_engine::data! {})
+        .evaluate("order", "2026-10-05", "2026-10-05", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(response["ordered"], 3);
     assert!(matches!(response["code"].value(), Some(lemma_engine::Value::Text(s)) if s == "latte"));
@@ -327,8 +327,9 @@ data n: number -> with 42
 rule r: n
 "#,
     );
-    let plan = engine.plan("test", "2026").unwrap();
-    let shown = lemma_engine::formatting::format_spec_refs(&[&plan.show().declaration]);
+    let plan = engine.plan("test").unwrap();
+    let shown =
+        lemma_engine::formatting::format_spec_refs(&[&plan.show("2026").unwrap().declaration]);
     assert_eq!(
         shown
             .lines()
@@ -337,7 +338,7 @@ rule r: n
             .collect::<Vec<_>>(),
         ["-> with 42"]
     );
-    assert_eq!(plan.evaluate(Data::new()).unwrap()["r"], 42);
+    assert_eq!(plan.evaluate("2026", "2026", Data::new()).unwrap()["r"], 42);
 }
 
 #[test]

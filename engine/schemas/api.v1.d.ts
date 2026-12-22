@@ -64,7 +64,7 @@ export interface Violation {
   "path": string;
   "positions": Array<number>;
   "message": string | null;
-  "requirement": "Present" | "Shape" | "DivisorNotZero" | "StepPositive" | "InsideDomain" | "WithinExactLimit" | "PrecisionEnough" | "ScalePositive" | "ListNotEmpty" | "EmptyAverage" | "CountWhole" | "Match" | "KeyContainsValue" | "KeysDistinct" | "Lower" | "Upper" | "Minimum" | "Maximum" | "Length" | "Decimals" | "Options" | "Stated";
+  "requirement": "Present" | "Shape" | "DivisorNotZero" | "StepPositive" | "InsideDomain" | "WithinExactLimit" | "PrecisionEnough" | "ScalePositive" | "ListNotEmpty" | "EmptyAverage" | "CountWhole" | "Match" | "KeyContainsValue" | "KeysDistinct" | "Lower" | "Upper" | "Minimum" | "Maximum" | "Length" | "Options" | "Stated";
 }
 
 export type Outcome = {   "value": Value;   "violations": []; }

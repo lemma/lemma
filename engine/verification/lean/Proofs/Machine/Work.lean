@@ -90,7 +90,8 @@ theorem requestWork_le (c : Ctx) (E : List Entry) : c.requestWork ≤ machineWor
 
 theorem WorkFor.mono {c : Ctx} {E : List Entry} {W W' : Nat} (h : WorkFor c E W) (le : W ≤ W') :
     WorkFor c E W' :=
-  ⟨h.len.trans le, fun e he => (h.rows e he).trans le, fun e he => (h.reads e he).trans le⟩
+  ⟨h.len.trans le, fun e he => (h.rows e he).trans le, fun e he => (h.reads e he).trans le,
+    h.requestIndex.trans le, h.program.trans le⟩
 
 /-- The runtime can intern paths before it knows which keys a request
 uses. Only the cells beyond the initial allowance consume extra work. -/
@@ -103,7 +104,7 @@ theorem workFromCells_initial {c : Ctx} {heap : eval.heap.Heap} (E : List Entry)
   simp [workFromCells, Nat.sub_eq_zero_of_le init.1]
 
 theorem machineWork_for (c : Ctx) (E : List Entry) : WorkFor c E (machineWork c E) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, le_max_left _ _⟩
   · have h : 1 ≤ pushRate c E := by unfold pushRate; omega
     have := Nat.mul_le_mul_right E.length (h.trans (Nat.le_add_left _ (entryRate c E)))
     unfold machineWork answerWork
@@ -116,6 +117,8 @@ theorem machineWork_for (c : Ctx) (E : List Entry) : WorkFor c E (machineWork c 
     have := le_maxOf_map (f := fun e : Entry => e.reads.length + suppliedCost c e.place) he
     unfold machineWork answerWork
     omega
+
+  · exact (Nat.le_add_left _ _).trans (requestWork_le c E)
 
 /-- The cells that a run from the root places may hold are within the work. -/
 theorem machineWork_budget (c : Ctx) (E : List Entry) {cells : Nat}

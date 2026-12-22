@@ -21,7 +21,7 @@ pub mod stdio;
 
 use lemma_engine::{
     parsing::{DateTimeValue, LemmaSpec},
-    Engine, Error, Plan, SpecName,
+    Engine, Error, SpecName,
 };
 
 fn lookup_name<'a>(repository: Option<&'a str>, name: &'a str) -> SpecName<'a> {
@@ -52,7 +52,7 @@ trait Lookup {
         repo: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
-    ) -> Result<Plan, Error>;
+    ) -> Result<crate::evaluation::Target, Error>;
 }
 impl Lookup for Engine {
     fn spec_declaration(
@@ -70,7 +70,7 @@ impl Lookup for Engine {
         repo: Option<&str>,
         name: &str,
         date: Option<&DateTimeValue>,
-    ) -> Result<Plan, Error> {
-        self.plan(lookup_name(repo, name), &at(date).to_string())
+    ) -> Result<crate::evaluation::Target, Error> {
+        crate::evaluation::Target::new(self, lookup_name(repo, name), &at(date).to_string())
     }
 }

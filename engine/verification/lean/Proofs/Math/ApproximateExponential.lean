@@ -110,7 +110,7 @@ theorem squared_spec_monitored (watch : Monitor) {a : math.naturals.Natural} {co
       S * Real.exp (x * 2 ^ p.2.val) * (1 - (2 ^ p.2.val * 2 ^ 20 - 1) / S) ≤
         Natural.value p.1)
   · rintro ⟨b, i⟩ ⟨hi, hb, hle, hge⟩
-    unfold Watch.enclosures.squared_loop.body
+    unfold Watch.enclosures.squared_loop.body Watch.enclosures.square_at
     simp only at hi hb hle hge ⊢
     have hmono : Real.exp (x * 2 ^ i.val) ≤ (base : ℝ) ^ size := by
       refine le_trans (Real.exp_le_exp.mpr ?_) hexp

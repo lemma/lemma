@@ -21,35 +21,45 @@ private theorem name_without_reads {ctx h m p l s h'}
     (call : eval.steps.step_name ctx h m p l true = ok (s,h')) :
     eval.steps.step_name ctx h m p l false = ok (withoutReads s,h') := by
   unfold eval.steps.step_name at *
-  obtain ⟨a,ha,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨b,hb,call⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨c,hc,call⟩ := (bind_eq_ok ..).mp call
-  rw [ha,bind_ok,hb,bind_ok,hc,bind_ok]
-  cases c with
-  | none => exact (fail_not_ok call).elim
-  | some member =>
-    obtain ⟨⟨q,hq⟩,eq,call⟩ := (bind_eq_ok ..).mp call
-    simp only [eq,bind_ok]
-    change (do let s ← eval.reads.pass_with_reads m q false; ok (s,hq)) = _
-    simp only [eval.reads.pass_with_reads, ite_true, Bool.false_eq_true, ite_false] at call ⊢
-    obtain ⟨r,hr,call⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨o,ho,hr⟩ := (bind_eq_ok ..).mp hr
-    rw [ho,bind_ok]
-    cases o with
-    | none => cases Result.ok_injective hr; cases Result.ok_injective call; exact bind_ok ..
-    | some o =>
-      obtain ⟨v,_,hr⟩ := (bind_eq_ok ..).mp hr
-      cases Result.ok_injective hr; cases Result.ok_injective call; exact bind_ok ..
+  obtain ⟨⟨_,_⟩,ha,call⟩ := (bind_eq_ok ..).mp call
+  simp only [ha,bind_ok,uncurry] at call ⊢
+  obtain ⟨⟨q,hq⟩,eq,call⟩ := (bind_eq_ok ..).mp call
+  simp only [eq,bind_ok]
+  change (do let s ← eval.reads.pass_with_reads m q false; ok (s,hq)) = _
+  simp only [eval.reads.pass_with_reads, ite_true, Bool.false_eq_true, ite_false] at call ⊢
+  obtain ⟨r,hr,call⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨o,ho,hr⟩ := (bind_eq_ok ..).mp hr
+  rw [ho,bind_ok]
+  cases o with
+  | none => cases Result.ok_injective hr; cases Result.ok_injective call; exact bind_ok ..
+  | some o =>
+    obtain ⟨v,_,hr⟩ := (bind_eq_ok ..).mp hr
+    cases Result.ok_injective hr; cases Result.ok_injective call; exact bind_ok ..
+
+abbrev directChoices := plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place
+
+theorem choice_direct {h m p d bs keep s}
+    (call : eval.steps.step_choose h m p d bs keep = ok s) :
+    eval.steps.try_choose_loop directChoices h m p d bs keep () (alloc.vec.Vec.new _) bs.len =
+      ok (.Ok s,()) := by
+  unfold eval.steps.step_choose eval.steps.try_choose at call
+  obtain ⟨⟨r,t⟩,run,call⟩ := (bind_eq_ok ..).mp call
+  cases r with
+  | Err => exact (fail_not_ok call).elim
+  | Ok => cases Result.ok_injective call; exact run
 
 private theorem choice_without_reads {h m p d bs v i s}
-    (call : eval.steps.step_choose_loop h m p d bs true v i = ok s) :
-    eval.steps.step_choose_loop h m p d bs false (alloc.vec.Vec.new _) i =
-      ok (withoutReads s) := by
-  unfold eval.steps.step_choose_loop at call ⊢
+    (call : eval.steps.try_choose_loop directChoices h m p d bs true () v i = ok (.Ok s,())) :
+    eval.steps.try_choose_loop directChoices h m p d bs false () (alloc.vec.Vec.new _) i =
+      ok (.Ok (withoutReads s),()) := by
+  unfold eval.steps.try_choose_loop at call ⊢
   rw [loop.eq_1] at call ⊢
   dsimp only at call ⊢
-  rw [eval.steps.step_choose_loop.body] at call ⊢
-  simp only [ite_true, Bool.false_eq_true, ite_false] at call ⊢
+  rw [eval.steps.try_choose_loop.body] at call ⊢
+  simp only [ite_true, Bool.false_eq_true, ite_false,directChoices,
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot,
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,
+    core.result.Result.Insts.CoreOpsTry.branch,bind_ok] at call ⊢
   obtain ⟨r,body,rest⟩ := (bind_eq_ok ..).mp call
   split at body
   · rename_i pos
@@ -182,14 +192,37 @@ private theorem step_without_reads {ctx h m p k s h'}
     cases s with
     | Need => exact eq
     | Done => exact ⟨_,eq⟩
+  case IsVeto =>
+    simp only [eval.reads.pass_with_reads, ite_true, Bool.false_eq_true, ite_false] at call ⊢
+    obtain ⟨step,hs,call⟩ := (bind_eq_ok ..).mp call
+    obtain ⟨o,ho,hs⟩ := (bind_eq_ok ..).mp hs
+    rw [ho,bind_ok]
+    cases o with
+    | none =>
+      cases Result.ok_injective hs
+      cases Result.ok_injective call
+      exact bind_ok ..
+    | some o =>
+      obtain ⟨v,_,hs⟩ := (bind_eq_ok ..).mp hs
+      cases Result.ok_injective hs
+      simp only [bind_ok] at call ⊢
+      obtain ⟨status,hstatus,call⟩ := (bind_eq_ok ..).mp call
+      rw [hstatus,bind_ok]
+      cases status with
+      | none => cases Result.ok_injective call; exact ⟨_,rfl⟩
+      | some b =>
+        obtain ⟨⟨i,h1⟩,hi,call⟩ := (bind_eq_ok ..).mp call
+        cases Result.ok_injective call
+        exact ⟨_,(bind_eq_ok ..).mpr ⟨_,hi,rfl⟩⟩
   case Prim => exact prim_without_reads call
   case Choose =>
     obtain ⟨r,hr,call⟩ := (bind_eq_ok ..).mp call
     cases Result.ok_injective call
-    have eq := choice_without_reads (v := alloc.vec.Vec.new _) hr
-    cases s with
-    | Need => exact (bind_eq_ok ..).mpr ⟨_,eq,rfl⟩
-    | Done => exact ⟨_,(bind_eq_ok ..).mpr ⟨_,eq,rfl⟩⟩
+    have eq := choice_without_reads (choice_direct hr)
+    unfold eval.steps.step_choose eval.steps.try_choose
+    dsimp only
+    rw [eq]
+    cases s <;> simp [Corresponds,uncurry,withoutReads]
 
 theorem step_kept_outcome {ctx h m p k rs o h'} (keep : Bool)
     (call : eval.steps.step ctx h m p k = ok (.Done rs o,h')) :

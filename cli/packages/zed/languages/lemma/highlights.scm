@@ -45,4 +45,4 @@
   (#match? @function.builtin "^(?i)(sqrt|sin|cos|tan|asin|acos|atan|log|exp|abs|floor|ceil|round)$"))
 
 ((identifier) @keyword.operator
-  (#match? @keyword.operator "^(?i)(help|suggest|unit|trait|minimum|maximum|lower|upper|decimals|option|options|length|key|find|first|last|sum|avg|product|count|min|max|any|all|where|sort|top|asc|desc)$"))
+  (#match? @keyword.operator "^(?i)(help|suggest|unit|trait|minimum|maximum|above|below|lower|upper|precision|option|options|length|key|find|first|last|sum|avg|product|count|min|max|any|all|where|sort|top|asc|desc)$"))

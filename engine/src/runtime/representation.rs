@@ -2,6 +2,7 @@
 //! Core decides scope, typing, and ranks after these checks.
 
 use super::{Artifact, LoadError};
+pub(super) use crate::verified::eval::request::named;
 use crate::verified::eval::storage::Storage;
 use crate::verified::ir::{
     annotations::Annotations,
@@ -19,10 +20,6 @@ type Checked = Result<(), LoadError>;
 /// The most expressions of a program, and the most parts of one: the numbers of the data format
 /// (`Program.Counted`).
 const EXPRESSION_LIMIT: usize = u32::MAX as usize;
-
-pub(super) fn named(n: usize) -> bool {
-    u32::try_from(n).is_ok()
-}
 
 pub(super) fn exponent(n: i64) -> bool {
     n.unsigned_abs() < (1 << 31)

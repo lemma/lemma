@@ -62,7 +62,11 @@ fn engine() -> Engine {
 }
 
 fn document(engine: &Engine, spec: &str) -> Value {
-    engine.plan(spec, "2026").expect("plan").input_schema()
+    engine
+        .plan(spec)
+        .expect("plan")
+        .input_schema("2026")
+        .unwrap()
 }
 
 fn payload() -> Value {
@@ -105,9 +109,11 @@ fn real_payload_validates_and_run_accepts_it() {
     assert!(errors.is_empty(), "{}", errors.join("\n"));
 
     let data = input_json::input_data(&document, payload).expect("evaluation data");
-    let plan = engine.plan("order", "2026").unwrap();
-    let response = plan.evaluate(data).expect("evaluate accepts the payload");
-    for rule in &plan.show().declaration.rules {
+    let plan = engine.plan("order").unwrap();
+    let response = plan
+        .evaluate("2026", "2026", data)
+        .expect("evaluate accepts the payload");
+    for rule in &plan.show("2026").unwrap().declaration.rules {
         let name = rule.name.as_str();
         assert_eq!(response[name].violations().len(), 0, "{name}");
     }
@@ -239,17 +245,20 @@ fn keyed_instance_list_keeps_key_in_x_lemma_type() {
 
 #[test]
 fn max_items_is_max_list_rows() {
-    let plan = engine().plan("order", "2026").unwrap();
-    let document = plan.input_schema_with_max_items(7);
+    let plan = engine().plan("order").unwrap();
+    let document = plan.input_schema_with_max_items("2026", 7).unwrap();
     let mut input = payload();
     input["discounts"] = json!(["1", "2", "3", "4", "5", "6", "7"]);
     assert_eq!(schema_errors(&document, &input), Vec::<String>::new());
     input["discounts"].as_array_mut().unwrap().push(json!("8"));
     assert_eq!(schema_errors(&document, &input).len(), 1);
-    let unrestricted = plan.input_schema();
+    let unrestricted = plan.input_schema("2026").unwrap();
     assert_eq!(schema_errors(&unrestricted, &input), Vec::<String>::new());
     let data = input_json::input_data(&unrestricted, input).unwrap();
-    assert_eq!(plan.evaluate(data).unwrap()["discount_total"], 36);
+    assert_eq!(
+        plan.evaluate("2026", "2026", data).unwrap()["discount_total"],
+        36
+    );
     assert_eq!(document["properties"]["discounts"]["maxItems"], 7);
     assert_eq!(document["properties"]["lines"]["maxItems"], 7);
     assert_eq!(
@@ -477,8 +486,8 @@ rule result: federal_tax.net
 "#,
         )
         .unwrap();
-    let plan = engine.plan("annual_return", "2026").unwrap();
-    let schema = plan.input_schema();
+    let plan = engine.plan("annual_return").unwrap();
+    let schema = plan.input_schema("2026").unwrap();
     assert_eq!(schema["required"], json!(["local_tax.income"]));
     assert_eq!(
         schema["properties"]
@@ -491,7 +500,11 @@ rule result: federal_tax.net
     let valid = json!({"local_tax.income":"100"});
     assert_eq!(schema_errors(&schema, &valid), Vec::<String>::new());
     let answer = plan
-        .evaluate(input_json::input_data(&schema, valid).unwrap())
+        .evaluate(
+            "2026",
+            "2026",
+            input_json::input_data(&schema, valid).unwrap(),
+        )
         .unwrap();
     assert_eq!(answer["result"], 64);
     let invalid = json!({"local_tax.income":"100","federal_tax.income":"200"});
@@ -535,19 +548,23 @@ fn calendar_trait_has_one_family_in_inputs_and_rule_results() {
 #[test]
 fn input_kinds_follow_writable_members_through_rows_and_applications() {
     use lemma_engine::{parsing::PrimitiveKind::*, InputKind::*};
-    let plan = engine().plan("order", "2026").unwrap();
-    assert_eq!(plan.input_kind("discounts").unwrap(), List(Number));
-    assert_eq!(plan.input_kind("lines").unwrap(), Rows);
+    let plan = engine().plan("order").unwrap();
+    assert_eq!(plan.input_kind("2026", "discounts").unwrap(), List(Number));
+    assert_eq!(plan.input_kind("2026", "lines").unwrap(), Rows);
     assert_eq!(
-        plan.input_kind("lines.1.article.price").unwrap(),
+        plan.input_kind("2026", "lines.1.article.price").unwrap(),
         Scalar(Number)
     );
     assert_eq!(
-        plan.input_kind("parts.1.components.2.own_cost").unwrap(),
+        plan.input_kind("2026", "parts.1.components.2.own_cost")
+            .unwrap(),
         Scalar(Number)
     );
-    assert_eq!(plan.input_kind("shipping").unwrap(), Scalar(Measure));
-    assert!(plan.input_kind("lines.0.qty").is_err());
-    assert!(plan.input_kind("total").is_err());
-    assert!(plan.input_kind("unknown").is_err());
+    assert_eq!(
+        plan.input_kind("2026", "shipping").unwrap(),
+        Scalar(Measure)
+    );
+    assert!(plan.input_kind("2026", "lines.0.qty").is_err());
+    assert!(plan.input_kind("2026", "total").is_err());
+    assert!(plan.input_kind("2026", "unknown").is_err());
 }

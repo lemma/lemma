@@ -768,16 +768,16 @@ theorem given_segRep_functional {s : eval.heap.Seg} {g g' : Segment} (h : SegRep
 theorem gs_measure_exponents_loop (fs : Slice eval.request.ReqFactor)
     (v : alloc.vec.Vec (Usize × I64)) (i : Usize) (hi : i.val ≤ fs.val.length)
     (hv : v.val = (fs.val.take i.val).map fun f => (f.measure, f.exponent)) :
-    eval.given.measure_exponents_loop fs v i
+    eval.given.try_measure_exponents_loop fs v i
       ⦃ r => r.val = fs.val.map fun f => (f.measure, f.exponent) ⦄ := by
-  unfold eval.given.measure_exponents_loop
+  unfold eval.given.try_measure_exponents_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec (Usize × I64) × Usize) => fs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ fs.val.length ∧
       q.1.val = (fs.val.take q.2.val).map fun f => (f.measure, f.exponent))
   · rintro ⟨w, j⟩ ⟨hj, hw⟩
     simp only at hj hw ⊢
-    unfold eval.given.measure_exponents_loop.body
+    unfold eval.given.try_measure_exponents_loop.body
     by_cases h2 : j.val < fs.val.length
     · have h3 : j < Slice.len fs := by simp [Slice.len]; scalar_tac
       simp only [h3, ↓reduceIte]

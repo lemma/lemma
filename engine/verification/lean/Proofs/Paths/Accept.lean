@@ -21,7 +21,7 @@ theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
     (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths ps)
     (key : Usize) (k : Key) (hk : PathRep heap key.val k) :
     eval.intake.key_accepted ops ctx heap paths key state ⦃ r => match r.1 with
-      | .Err reason => model.stopped reason
+      | .Err reason => model.stopped r.2.2 reason
       | .Ok b => model.live r.2.2 ∧ (b = true ↔ c.evidence.KeyOf c.prog k ∧ c.PathMade k) ∧
         ∃ ps', PathsInv ctx heap c r.2.1 ps' ⦄ := by
   unfold eval.intake.key_accepted
@@ -52,7 +52,7 @@ theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
       rename_i l'
       obtain rfl : l.val = l' := hs.1
       simp only
-      refine spec_bind (read_path_spec model active E I before kp hpp) ?_
+      refine spec_bind (read_path_spec model heap.cells.property active E I before kp hpp) ?_
       rintro ⟨result, paths1, next⟩ checked
       cases result with
       | Err reason =>
@@ -61,7 +61,7 @@ theorem key_accepted_spec {M : Type} {ops : eval.paths.PathBuffer M}
           core.convert.FromSame.from] using checked
       | Ok fa =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch, uncurry, bind_ok]
-        obtain ⟨alive,hfa, ps', I', hsub, hin⟩ := checked
+        obtain ⟨alive,_,hfa, ps', I', hsub, hin⟩ := checked
         obtain ⟨fz, fp, fsite, fcls⟩ := fa
         have hfa : FactsRep c heap ⟨fz, fp, fsite, fcls⟩ kp := hfa
         have I' : PathsInv ctx heap c paths1 ps' := I'

@@ -20,7 +20,8 @@ use crate::verified::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
+const FORMAT_2_FIRST_MESSAGE: usize = 17;
 const CORE: &str = env!("CARGO_PKG_VERSION");
 
 #[derive(Debug)]
@@ -288,6 +289,7 @@ enum Expression {
     Project(usize, usize, Vec<usize>, Kind),
     Apply(usize, usize, Vec<(usize, usize)>),
     Prim(Operation, Vec<usize>),
+    IsVeto(usize),
 }
 
 impl Expression {
@@ -320,6 +322,7 @@ impl Expression {
             Node::Or(v) => Self::Or(v),
             Node::Append(a, b) => Self::Append(a, b),
             Node::Lower(v) => Self::Lower(v),
+            Node::IsVeto(v) => Self::IsVeto(v),
             Node::Upper(v) => Self::Upper(v),
             Node::Range(a, b) => Self::Range(a, b),
             Node::Member(a, b) => Self::Member(a, b),
@@ -424,6 +427,7 @@ impl Expression {
             Self::Or(v) => Node::Or(v),
             Self::Append(a, b) => Node::Append(a, b),
             Self::Lower(v) => Node::Lower(v),
+            Self::IsVeto(v) => Node::IsVeto(v),
             Self::Upper(v) => Node::Upper(v),
             Self::Range(a, b) => Node::Range(a, b),
             Self::Member(a, b) => Node::Member(a, b),
@@ -616,7 +620,7 @@ impl ExecutionPlan {
             return Err(CodecError::TooLarge);
         }
         let doc: Document = serde_json::from_slice(bytes).map_err(CodecError::Encoding)?;
-        if doc.format != FORMAT || doc.core != CORE {
+        if !matches!(doc.format, 2 | FORMAT) || doc.core != CORE {
             return Err(CodecError::Compatibility);
         }
         let mut definitions = Vec::new();
@@ -683,7 +687,19 @@ impl ExecutionPlan {
                 nodes: doc
                     .expressions
                     .into_iter()
-                    .map(Expression::decode)
+                    .map(|mut expression| {
+                        // Format 2 assigned authored messages the IDs now used by strict bounds.
+                        if doc.format == 2 {
+                            if let Expression::Violate(label, ..) = &mut expression {
+                                if let Some(index) = label.checked_sub(FORMAT_2_FIRST_MESSAGE) {
+                                    *label = super::goal::FIRST_MESSAGE
+                                        .checked_add(index)
+                                        .ok_or(CodecError::Unsupported)?;
+                                }
+                            }
+                        }
+                        expression.decode()
+                    })
                     .collect::<Result<_, _>>()?,
                 slots: vec![],
             },

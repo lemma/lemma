@@ -19,7 +19,7 @@ rule multiplied: max_val * two
     engine.load(&code).unwrap();
 
     let response = engine
-        .evaluate("bigint_exact", "2026", data! {})
+        .evaluate("bigint_exact", "2026", "2026", data! {})
         .expect("evaluation must complete");
 
     let rule = response

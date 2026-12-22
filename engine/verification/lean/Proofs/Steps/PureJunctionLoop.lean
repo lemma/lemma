@@ -14,16 +14,16 @@ open Lemma.Ir
 theorem s1_junction_loop (heap : eval.heap.Heap) (os : Slice eval.outcome.Outcome) (b : Bool)
     (P : eval.outcome.Outcome → Bool) (hP : ∀ x ∈ os.val, eval.outcomes.is_bool heap b x = ok (P x))
     (found : Bool) (i : Usize) (hi : i.val ≤ os.val.length) :
-    eval.outcomes.junction_loop heap b os found i
+    eval.outcomes.junction_value_loop heap b os found i
       ⦃ r => (r = true ↔ found = true ∨ ∃ x ∈ os.val.drop i.val, P x = true) ⦄ := by
-  unfold eval.outcomes.junction_loop
+  unfold eval.outcomes.junction_value_loop
   apply loop.spec_decr_nat (measure := fun (q : Bool × Usize) => os.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ os.val.length ∧
       ((q.1 = true ∨ ∃ x ∈ os.val.drop q.2.val, P x = true) ↔
         (found = true ∨ ∃ x ∈ os.val.drop i.val, P x = true)))
   · rintro ⟨f, j⟩ ⟨hj, hq⟩
     simp only at hj hq ⊢
-    unfold eval.outcomes.junction_loop.body
+    unfold eval.outcomes.junction_value_loop.body
     cases f
     · simp only [Bool.false_eq_true, ↓reduceIte]
       by_cases hlt : j < Slice.len os

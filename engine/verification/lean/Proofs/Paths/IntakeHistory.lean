@@ -39,13 +39,16 @@ def cachedTable (ix : PathIndex) (t : KeyTable) : Prop :=
 
 /-- Each action names the actual translated call and its storage requests.
 A failed action can stop at an earlier reservation than the table write. -/
-inductive IntakeAction (b : IntakeHost host m live) (s : M) (before : List Event) :
+inductive PathAction (limit : Nat) (b : IntakeHost host m live) (s : M) (before : List Event) :
     M → List Event → core.result.Result Unit Stop → Prop where
   | climb {v : PathSteps} {step result next out available}
+      (few : v.val.length < limit)
       (space : AtCapacity available host m live b.step s before v)
       (call : PathBuffer.Blanket.ascend host s v step = ok (result,next,out)) :
-      IntakeAction b s before next (appendEvents available b.step.val v.val.length) result
+      PathAction limit b s before next (appendEvents available b.step.val v.val.length) result
   | store {ps : Paths} {p f result next out available t}
+      (few : ps.facts.val.length < limit)
+      (sizes : ∃ keys, IxRep ps.index keys ∧ ps.facts.val.length = keys.length)
       (space : AtCapacity available host m live b.fact s before ps.facts)
       (table : cachedTable ps.index t)
       {insert : List Event}
@@ -55,29 +58,37 @@ inductive IntakeAction (b : IntakeHost host m live) (s : M) (before : List Event
             b.word.val ps.index.table.isNone []) t.entries ∧
           insert = keyInsertEvents g b.entry b.word t (p,0#usize,0#usize))
       (call : PathBuffer.Blanket.remember host s ps p f = ok (result,next,out)) :
-      IntakeAction b s before next (pathFactEvents available b.fact.val ps.facts.val.length
+      PathAction limit b s before next (pathFactEvents available b.fact.val ps.facts.val.length
         b.word.val ps.index.table.isNone insert) result
 
-inductive IntakeHistory (b : IntakeHost host m live) (initial : M) (start : List Event) :
+inductive PathHistory (limit : Nat) (b : IntakeHost host m live) (initial : M) (start : List Event) :
     M → List Event → Prop where
   | startAt (active : live initial start) (passed : Passed m start) :
-      IntakeHistory b initial start initial start
+      PathHistory limit b initial start initial start
   | write {s prior next events}
-      (earlier : IntakeHistory b initial start s prior)
-      (act : IntakeAction b s prior next events (.Ok ()))
+      (earlier : PathHistory limit b initial start s prior)
+      (act : PathAction limit b s prior next events (.Ok ()))
       (active : live next (prior ++ events)) (pass : Passed m (prior ++ events)) :
-      IntakeHistory b initial start next (prior ++ events)
+      PathHistory limit b initial start next (prior ++ events)
 
 variable {initial : M} {start : List Event} {b : IntakeHost host m live}
 
-theorem IntakeHistory.current (hist : IntakeHistory b initial start state prior) :
+abbrev IntakeAction := @PathAction M host m live Usize.max
+abbrev IntakeHistory := @PathHistory M host m live Usize.max
+
+variable {limit : Nat}
+
+theorem PathHistory.current (hist : PathHistory limit b initial start state prior) :
     live state prior ∧ Passed m prior := by
   cases hist with
   | startAt alive pass => exact ⟨alive,pass⟩
   | write _ _ alive pass => exact ⟨alive,pass⟩
 
-def IntakeStop (b : IntakeHost host m live) (initial : M) (start : List Event) (reason : Stop) : Prop :=
-  ∃ s prior next events, IntakeHistory b initial start s prior ∧
-    IntakeAction b s prior next events (.Err reason) ∧ GrowthStop m (prior ++ events) reason
+def PathStop (limit : Nat) (b : IntakeHost host m live) (initial : M) (start : List Event)
+    (next : M) (reason : Stop) : Prop :=
+  ∃ s prior events, PathHistory limit b initial start s prior ∧
+    PathAction limit b s prior next events (.Err reason) ∧ GrowthStop m (prior ++ events) reason
+
+abbrev IntakeStop := @PathStop M host m live Usize.max
 
 end Lemma.Link.PathsSpec

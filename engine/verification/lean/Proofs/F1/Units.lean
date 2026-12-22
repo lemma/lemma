@@ -19,6 +19,30 @@ namespace Lemma.Link.F1
 
 open Lemma.Ir
 
+open Lemma.Ir.Execution
+
+/-- Each magnitude read has the same value as the stored rational and
+extends the existing allocation history. Other cells have no magnitude. -/
+theorem magnitude_call {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize} {x : Value}
+    (hv : ValueRep nodes heap v.val x) :
+    ∃ r events, ArithmeticCall (fun slot => eval.cells.try_num_of slot heap v) r events ∧
+      match numOf x with
+      | none => r = none
+      | some q => ∃ r', r = some r' ∧ Rational.Valid r' ∧ Rational.toQ r' = q := by
+  cases hv with
+  | num h hr hv hq | amt h hr hv hq _ =>
+    obtain ⟨_,read⟩ := rational_checked heap hr hv
+    refine ⟨_,_,read.map ?_ ?_,_,rfl,hv,hq⟩
+    · intro M slot s t run
+      simp [eval.cells.try_num_of,given_index_cell heap v _ h,run,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot s t reason run
+      simp [eval.cells.try_num_of,given_index_cell heap v _ h,run,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,core.convert.FromSame.from,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual]
+  | bool h | text h _ _ | range h _ _ | list h _ _ | inst h _ | keyed h _ _ _ =>
+    exact ⟨none,[],.pure (by intros; simp [eval.cells.try_num_of,given_index_cell heap v _ h]),rfl⟩
+
 /-- The number that a value is. -/
 theorem num_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : Usize} {x : Value}
     (hv : ValueRep nodes heap v.val x) :
@@ -26,26 +50,11 @@ theorem num_of_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {v : 
       match numOf x with
       | none => r = none
       | some q => ∃ r', r = some r' ∧ Rational.Valid r' ∧ Rational.toQ r' = q ⦄ := by
-  unfold eval.cells.num_of
-  cases hv with
-  | num h hr hv hq =>
-    rw [given_index_cell heap v _ h]
-    step with rational_spec heap hr as ⟨r', hr'⟩
-    subst hr'
-    simp only [numOf]
-    exact ⟨_, rfl, hv, hq⟩
-  | amt h hr hv hq hm =>
-    rw [given_index_cell heap v _ h]
-    step with rational_spec heap hr as ⟨r', hr'⟩
-    subst hr'
-    simp only [numOf]
-    exact ⟨_, rfl, hv, hq⟩
-  | bool h => rw [given_index_cell heap v _ h]; simp [numOf]
-  | text h hs hp => rw [given_index_cell heap v _ h]; simp [numOf]
-  | range h hx hy => rw [given_index_cell heap v _ h]; simp [numOf]
-  | list h hs ht => rw [given_index_cell heap v _ h]; simp [numOf]
-  | inst h hj => rw [given_index_cell heap v _ h]; simp [numOf]
-  | keyed h hs hv hr => rw [given_index_cell heap v _ h]; simp [numOf]
+  obtain ⟨r,events,read,meaning⟩ := magnitude_call hv
+  simp only [eval.cells.num_of,read.direct,uncurry,bind_ok,spec_ok]
+  exact meaning
+
+abbrev directSize := plan.occurrences.Direct.Insts.Lemma_irEvalUnitsSizeBuffer
 
 /-- The size of a unit from the outcome of its row: at most three cells (the violation). -/
 theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -56,19 +65,20 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     (hfr : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ) (hm : NatRep m ml)
     (hu : NatRep u ul) {o : eval.outcome.Outcome} {o' : Outcome}
     (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o') :
-    eval.units.size_out ctx heap frame m u o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 3 ∧
-      OptOutcomeRep ctx.program.exprs.nodes.val r.2 r.1 (sizeOut c Φ ml ul o') ⦄ := by
+    eval.units.size_out directSize ctx heap frame m u o () ⦃ r =>
+      ∃ out, r.1 = .Ok out ∧ Lists.Grew ctx.program.exprs.nodes.val heap r.2.1 3 ∧
+      OptOutcomeRep ctx.program.exprs.nodes.val r.2.1 out (sizeOut c Φ ml ul o') ⦄ := by
   unfold eval.units.size_out
   cases ho with
   | @val v x hv =>
-    simp only
-    step with num_of_spec hv as ⟨r, hr⟩
+    obtain ⟨r,_,read,hr⟩ := magnitude_call hv
+    simp only [read.direct,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     cases hn : numOf x with
     | none =>
       rw [hn] at hr
       subst hr
       simp only [sizeOut, hn, spec_ok]
-      exact ⟨(Lists.Grew.refl hwf).mono (by omega), trivial⟩
+      exact ⟨_,rfl,(Lists.Grew.refl hwf).mono (by omega), trivial⟩
     | some q =>
       rw [hn] at hr
       obtain ⟨r', rfl, hrv, hrq⟩ := hr
@@ -86,19 +96,22 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
         refine spec_mono this ?_
         intro ⟨o2, heap2⟩ ⟨h1, h2, h3, h4, h5⟩
         exact ⟨⟨h1, h2, h3, fun _ => h4⟩, h5⟩
+      simp only [plan.occurrences.Direct.Insts.Lemma_irEvalUnitsSizeBuffer.raise_scale]
       by_cases hz' : z = true
       · simp only [hz', ↓reduceIte]
         have hq0 : q ≤ 0 := by have := hzb.mp hz'; rw [← hrq]; exact le_of_eq this
-        step with hraise (q ≤ 0) Iff.rfl hq0 as ⟨o2, heap2, hg, hrep⟩
+        obtain ⟨⟨o2,heap2⟩,raise,hg,hrep⟩ := spec_imp_exists (hraise (q ≤ 0) Iff.rfl hq0)
+        simp only [raise,uncurry,bind_ok,spec_ok]
         simp only [sizeOut, hn, hq0, ↓reduceIte]
-        exact ⟨hg, hrep⟩
+        exact ⟨_,rfl,hg, hrep⟩
       · simp only [hz', Bool.false_eq_true, ↓reduceIte, hng, bind_ok]
         by_cases hng' : ng = true
         · simp only [hng', ↓reduceIte]
           have hq0 : q ≤ 0 := by have := hngb.mp hng'; rw [← hrq]; exact le_of_lt this
-          step with hraise (q ≤ 0) Iff.rfl hq0 as ⟨o2, heap2, hg, hrep⟩
+          obtain ⟨⟨o2,heap2⟩,raise,hg,hrep⟩ := spec_imp_exists (hraise (q ≤ 0) Iff.rfl hq0)
+          simp only [raise,uncurry,bind_ok,spec_ok]
           simp only [sizeOut, hn, hq0, ↓reduceIte]
-          exact ⟨hg, hrep⟩
+          exact ⟨_,rfl,hg, hrep⟩
         · simp only [hng', Bool.false_eq_true, ↓reduceIte]
           simp only [spec_ok]
           have hq0 : ¬ q ≤ 0 := by
@@ -107,10 +120,10 @@ theorem size_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             · exact hng' (hngb.mpr (by rw [hrq]; exact h))
             · exact hz' (hzb.mpr (by rw [hrq]; exact h))
           simp only [sizeOut, hn, hq0, ↓reduceIte]
-          exact ⟨(Lists.Grew.refl hwf).mono (by omega), OutcomeRep.val hv⟩
+          exact ⟨_,rfl,(Lists.Grew.refl hwf).mono (by omega), OutcomeRep.val hv⟩
   | @violation vv ss hne hss =>
     simp only [sizeOut, spec_ok]
-    exact ⟨(Lists.Grew.refl hwf).mono (by omega), .violation hne hss⟩
+    exact ⟨_,rfl,(Lists.Grew.refl hwf).mono (by omega), .violation hne hss⟩
 
 /-- The place that the Lean reads for the size of a unit in the instance that an outcome is. -/
 def sizePlaceOf (n : Nat × Nat) (o : Outcome) : Option Place :=
@@ -149,11 +162,12 @@ theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hT : TablesRep ctx.program ctx.annotations ctx.tables)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) {nm : Usize × Usize} {nl : Nat × Nat}
     (hn : NatRep nm.1 nl.1 ∧ NatRep nm.2 nl.2)
-    (hex : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nl.1 nl.2))
     {o : eval.outcome.Outcome} {o' : Outcome}
-    (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o') :
-    eval.units.size_place ctx heap nm o ⦃ r => Lists.Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
-      OptPlaceRep ctx.program.exprs.nodes.val r.2 r.1 (sizePlaceOf nl o') ⦄ := by
+    (ho : OutcomeRep ctx.program.exprs.nodes.val heap o o')
+    (hex : (∃ I, o' = .val (.inst I)) → ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nl.1 nl.2)) :
+    ∃ place dst, eval.units.size_place plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer
+      ctx heap nm o () = ok (.Ok place,dst,()) ∧ Lists.Grew ctx.program.exprs.nodes.val heap dst 1 ∧
+      OptPlaceRep ctx.program.exprs.nodes.val dst place (sizePlaceOf nl o') := by
   obtain ⟨n1, n2⟩ := nm
   unfold eval.units.size_place
   cases ho with
@@ -166,23 +180,23 @@ theorem size_place_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         rw [given_instance_of_value heap v _ hc]
         simp only [bind_ok]
         obtain ⟨fr, heap1, hfr, hint, hrep⟩ := s1_make_frame hwf hroom _ I hj none none trivial
-        rw [hfr]
-        simp only [bind_ok]
+        simp only [
+          plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,hfr,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch]
         have hg : Lists.Grew ctx.program.exprs.nodes.val heap heap1 1 :=
           ⟨hint.1, hint.2.1, hint.2.2.2.1, fun hs => s1_small_of_interned hs hint trivial⟩
-        have hex' := Lemma.Link.TableSpec.size_of_expr_rep hT hn.1 hn.2 hex
-        step with hex' as ⟨e, he⟩
-        simp only [sizePlaceOf, OptPlaceRep, Instance.sizeFrame]
-        exact ⟨hg, hrep, he⟩
+        have hex' := Lemma.Link.TableSpec.size_of_expr_rep hT hn.1 hn.2 (hex ⟨I, rfl⟩)
+        obtain ⟨e,lookup,he⟩ := s1_spec_exists hex'
+        rw [lookup,bind_ok]
+        exact ⟨_,_,rfl,hg,hrep,he⟩
     | bool _ | num _ | amt _ _ | text _ | range _ _ | list _ | keyed _ =>
       obtain ⟨cc, hc, hnot⟩ := value_not_inst (by intro I h; cases h) hv
-      rw [given_instance_of_value_other heap v cc hc hnot]
-      simp only [bind_ok, spec_ok]
-      exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [sizePlaceOf, OptPlaceRep]⟩
+      rw [given_instance_of_value_other heap v cc hc hnot, bind_ok]
+      exact ⟨none,heap,rfl,(Lists.Grew.refl hwf).mono (by omega), by simp [sizePlaceOf, OptPlaceRep]⟩
   | violation hne hss =>
-    simp only [spec_ok]
-    exact ⟨(Lists.Grew.refl hwf).mono (by omega), by simp [sizePlaceOf, OptPlaceRep]⟩
+    exact ⟨none,heap,rfl,(Lists.Grew.refl hwf).mono (by omega), trivial⟩
 
+/-- The loop of `size_places`. -/
 theorem sizePlaces_prefix (nl : List (Nat × Nat)) (os : List Outcome) (i : Nat)
     (hi : i < (nl.zip os).length) :
     ((nl.zip os).take (i + 1)).filterMap (fun p => sizePlaceOf p.1 p.2) =
@@ -192,109 +206,19 @@ theorem sizePlaces_prefix (nl : List (Nat × Nat)) (os : List Outcome) (i : Nat)
   generalize (nl.zip os)[i] = e
   cases h : sizePlaceOf e.1 e.2 <;> simp [h]
 
-/-- The loop of `size_places`. -/
-theorem size_places_loop_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap)
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
-    (names : Slice (Usize × Usize)) (os : Slice eval.outcome.Outcome) (nl : List (Nat × Nat))
-    (os' : List Outcome)
-    (hn : List.Forall₂ (fun (p : Usize × Usize) (q : Nat × Nat) => NatRep p.1 q.1 ∧ NatRep p.2 q.2)
-      names.val nl)
-    (hos : List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os')
-    (hex : ∀ q ∈ nl, ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf q.1 q.2))
-    (hroom : heap.cells.val.length + names.val.length + 1 ≤ Usize.max) :
-    eval.units.size_places_loop ctx.program ctx.annotations ctx.tables ctx.request heap names os
-      (alloc.vec.Vec.new eval.outcome.Place) 0#usize ⦃ r =>
-      Lists.Grew ctx.program.exprs.nodes.val heap r.2 (nl.zip os').length ∧
-        List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2) r.1.val (sizePlaces nl os') ⦄ := by
-  have hnl := hn.length_eq
-  have hosl := hos.length_eq
-  have hzl : (nl.zip os').length = min nl.length os'.length := List.length_zip
-  unfold eval.units.size_places_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Usize) =>
-      (nl.zip os').length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ (nl.zip os').length ∧
-      Lists.Grew ctx.program.exprs.nodes.val heap q.1 q.2.2.val ∧
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val q.1) q.2.1.val
-        (((nl.zip os').take q.2.2.val).filterMap fun p => sizePlaceOf p.1 p.2))
-  · rintro ⟨h, pl, j⟩ ⟨hj, hg, hpl⟩
-    simp only at hj hg hpl ⊢
-    unfold eval.units.size_places_loop.body
-    have hl1 := Slice.len_val names
-    have hl2 := Slice.len_val os
-    by_cases hlt : j.val < (nl.zip os').length
-    · have hjn : j < Slice.len names := by scalar_tac
-      have hjo : j < Slice.len os := by scalar_tac
-      simp only [hjn, hjo, ↓reduceIte]
-      have hjnl : j.val < names.val.length := by omega
-      have hjol : j.val < os.val.length := by omega
-      obtain ⟨nj, hnj⟩ : ∃ x, names.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjnl⟩
-      obtain ⟨oj, hoj⟩ : ∃ x, os.val[j.val]? = some x := ⟨_, List.getElem?_eq_getElem hjol⟩
-      obtain ⟨nlj, hnlj⟩ : ∃ x, nl[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨osj, hosj⟩ : ∃ x, os'[j.val]? = some x := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-      have hrn := forall₂_getElem?' hn hnj hnlj
-      have hro := forall₂_getElem?' hos hoj hosj
-      have ixn : Slice.index_usize names j = ok nj := by simp [Slice.index_usize, hnj]
-      have ixo : Slice.index_usize os j = ok oj := by simp [Slice.index_usize, hoj]
-      simp only [ixn, ixo, bind_ok]
-      have hroomj : h.cells.val.length + 2 ≤ Usize.max := by
-        have := hg.2.2.1; omega
-      have hro' := Lemma.Link.HeapSpec.heapExtends_outcome hg.1 hro
-      have hexj := hex nlj (List.mem_of_getElem? hnlj)
-      have hexj' : ∃ i, ExprRep ctx.program.exprs.nodes.val i (.sizeOf nlj.1 nlj.2) := hexj
-      step with size_place_spec hg.2.1 hT hroomj hrn hexj' hro' as ⟨o1, h1, hg1, hrep1⟩
-      have hzj : (nl.zip os')[j.val]? = some (nlj, osj) := by simp [List.getElem?_zip_eq_some, hnlj, hosj]
-      have hpre := sizePlaces_prefix nl os' j.val hlt
-      have hz : (nl.zip os')[j.val] = (nlj, osj) := by
-        have := List.getElem?_eq_getElem hlt
-        rw [hzj] at this; exact (Option.some.inj this).symm
-      rw [hz] at hpre
-      simp only at hpre
-      cases hso : sizePlaceOf nlj osj with
-      | none =>
-        cases o1 with
-        | some _ => simp [hso, OptPlaceRep] at hrep1
-        | none =>
-          simp only
-          step as ⟨j1, hj1⟩
-          have hj1v : j1.val = j.val + 1 := by scalar_tac
-          refine ⟨by omega, ?_, ?_, by omega⟩
-          · rw [hj1v]; exact hg.trans hg1
-          · rw [hj1v, hpre, hso]
-            simpa using Lists.placesMono hg1.1 hpl
-      | some p2 =>
-        cases o1 with
-        | none => simp [hso, OptPlaceRep] at hrep1
-        | some p1 =>
-          simp only [hso, OptPlaceRep] at hrep1
-          simp only
-          have hplen : pl.val.length < Usize.max := by
-            have := hpl.length_eq
-            have h3 : (List.filterMap (fun p => sizePlaceOf p.1 p.2) (List.take j.val (nl.zip os'))).length
-              ≤ (List.take j.val (nl.zip os')).length := List.length_filterMap_le _ _
-            have h4 : (List.take j.val (nl.zip os')).length ≤ j.val := by simp
-            omega
-          step as ⟨pl1, hpl1⟩
-          step as ⟨j1, hj1⟩
-          have hj1v : j1.val = j.val + 1 := by scalar_tac
-          refine ⟨by omega, ?_, ?_, by omega⟩
-          · rw [hj1v]; exact hg.trans hg1
-          · rw [hj1v, hpre, hso, hpl1]
-            simp only [Option.toList_some]
-            exact Lemma.Ir.AbsStep.f2_append_one (Lists.placesMono hg1.1 hpl) hrep1
-    · have hjv : j.val = (nl.zip os').length := by omega
-      by_cases hjn : j < Slice.len names
-      · have hjo : ¬ j < Slice.len os := by scalar_tac
-        simp only [hjn, hjo, ↓reduceIte, spec_ok]
-        rw [hjv, List.take_length] at hpl
-        rw [hjv] at hg
-        exact ⟨hg, hpl⟩
-      · simp only [hjn, ↓reduceIte, spec_ok]
-        rw [hjv, List.take_length] at hpl
-        rw [hjv] at hg
-        exact ⟨hg, hpl⟩
-  · refine ⟨by simp, (Lists.Grew.refl hwf).mono (by simp), ?_⟩
-    simp [alloc.vec.Vec.new]
+theorem size_places_unroll {M : Type} (buf : eval.cells.FrameBuffer M)
+    (p : ir.program.Program) (a : ir.annotations.Annotations) (t : eval.context.Tables)
+    (r : eval.request.Request) (h : eval.heap.Heap) (names : Slice (Usize × Usize))
+    (os : Slice eval.outcome.Outcome) (s : M) (pl : alloc.vec.Vec eval.outcome.Place) (i : Usize) :
+    eval.units.try_size_places_loop buf p a t r h names os s pl i = (do
+      let action ← eval.units.try_size_places_loop.body buf p a t r names os h s pl i
+      match action with
+      | .cont next => eval.units.try_size_places_loop buf p a t r next.1 names os next.2.1 next.2.2.1 next.2.2.2
+      | .done z => ok z) := by
+  unfold eval.units.try_size_places_loop
+  rw [loop.eq_def]
+  congr 1
+  funext action
+  cases action <;> rfl
 
 end Lemma.Link.F1

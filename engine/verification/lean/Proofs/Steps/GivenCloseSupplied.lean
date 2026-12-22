@@ -2,7 +2,7 @@ module
 public import Proofs.F1.UnitOut
 public import Proofs.Steps.GivenReadsPure
 
-/-! `supplied_product` and `supplied_out` of `engine/src/core/eval/units.rs`
+/-! `try_supplied_product` and `supplied_out` of `engine/src/core/eval/units.rs`
 (`Ir.suppliedProduct`, `Ir.suppliedOut`), like `unit_out` of F1. -/
 
 @[expose] public section
@@ -13,51 +13,63 @@ namespace Lemma.Link
 
 open Lemma.Ir Lemma.Link.F1
 
+open Lemma.Ir.Execution
+
 open Classical in
-theorem gvc_supplied_product (n : math.rationals.Rational) (sizes : Slice math.rationals.Rational)
+theorem supplied_product_checked (n : math.rationals.Rational) (sizes : Slice math.rationals.Rational)
     (exps : Slice I64) (qs : List ℚ) (ks : List Int) (hn : Rational.Valid n)
     (hs : List.Forall₂ (fun (r : math.rationals.Rational) (q : ℚ) =>
       Rational.Valid r ∧ Rational.toQ r = q ∧ q ≠ 0) sizes.val qs)
     (he : exps.val.map (·.val) = ks) (hlen : qs.length = ks.length) :
-    eval.units.supplied_product n sizes exps ⦃ p =>
-      match p with
-      | .Done r => Rational.Valid r ∧ suppliedProduct (Rational.toQ n) (qs.zip ks) = .ok (Rational.toQ r)
-      | .Fails op => suppliedProduct (Rational.toQ n) (qs.zip ks) = .error (opIr op, .beyondExact) ⦄ := by
-  unfold eval.units.supplied_product
-  obtain ⟨r1, hr1, hr1v, hr1q⟩ := rationals_one_ok
-  rw [hr1]
-  simp only [bind_ok]
-  step with unit_product_spec sizes exps qs ks hs he hlen r1 hr1v as ⟨pr, hpr⟩
-  cases pr with
-  | Done p1 =>
-    obtain ⟨hp1v, hp1e⟩ := hpr
-    rw [hr1q] at hp1e
-    obtain ⟨e, he1, hex⟩ := rationals_multiply_ok hn hp1v
-    dsimp only
-    rw [he1]
-    simp only [bind_ok]
-    cases e with
-    | Value x =>
-      simp only [spec_ok]
-      obtain ⟨hxv, hxq, hxf⟩ := hex
-      refine ⟨hxv, ?_⟩
-      unfold suppliedProduct
-      rw [hp1e]
-      simp only [hxf, ↓reduceIte]
-      rw [hxq]
-    | TooLarge =>
-      simp only [spec_ok]
-      unfold suppliedProduct
-      rw [hp1e]
-      have hex' : ¬ Fits (Rational.toQ n * Rational.toQ p1) := hex
-      dsimp only
-      simp only [hex', ↓reduceIte]
-      rfl
+    ∃ r events, ProductRep (suppliedProduct (Rational.toQ n) (qs.zip ks)) r ∧
+      SuppliedProductWrites ks events ∧
+      LimbResult (fun slot s => eval.units.try_supplied_product slot s n sizes exps) r events := by
+  obtain ⟨one,init,valid,value⟩ := rationals_one_ok
+  obtain ⟨r,left,result,wl,first⟩ := unit_product_checked sizes exps qs ks hs he hlen one valid
+  rw [value] at result
+  cases r with
   | Fails op =>
-    rw [hr1q] at hpr
-    simp only [spec_ok]
-    unfold suppliedProduct
-    rw [hpr]
+    refine ⟨.Fails op,left,?_,.failed wl,?_⟩
+    · simp only [ProductRep] at result ⊢
+      rw [suppliedProduct,result]
+    apply LimbResult.map first
+    · intro M slot u v call
+      simp [eval.units.try_supplied_product,init,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot u v reason stop
+      simp [eval.units.try_supplied_product,init,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  | Done p =>
+    obtain ⟨hp,eq⟩ := result
+    obtain ⟨x,right,exactMul,wr,second⟩ := product_checked hn hp false (by simp)
+    have mul : Exact.Is (Rational.toQ n * Rational.toQ p) x := exactly_is exactMul
+    let out := match x with
+      | .TooLarge => eval.units.Product.Fails .Mul
+      | .Value v => eval.units.Product.Done v
+    refine ⟨out,left ++ right,?_,.scale wl wr,?_⟩
+    · rw [suppliedProduct,eq]
+      cases x with
+      | TooLarge =>
+        have fail : ¬ Fits (Rational.toQ n * Rational.toQ p) := mul
+        simp [out,ProductRep,fail,opIr]
+      | Value v =>
+        obtain ⟨hv,hq,fit⟩ := mul
+        simp only [out,ProductRep,fit,ite_true]
+        exact ⟨hv,by rw [hq]⟩
+    intro M trace slot state prior fresh live
+    rw [← List.append_assoc]
+    apply (first fresh live).thenCall
+    · intro mid call here
+      simp only [eval.units.try_supplied_product,init,call,uncurry,bind_ok,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      apply (second fresh here).map
+      · intro t success
+        cases x <;> simp [success,uncurry,out]
+      · intro t reason stop
+        simp [stop,uncurry,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+    · intro t reason stop
+      simp [eval.units.try_supplied_product,init,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 theorem suppliedOut_eq (c : Ctx) (Φ : Frame) (names : List (Nat × Nat)) (n : ℚ) (es : List Int)
     (d : Dimension) (xs : List Value) :
@@ -92,7 +104,10 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
   unfold eval.units.supplied_out
   rw [suppliedOut_eq]
   have hl := Slice.len_val exps
-  step with sizes_of_spec hvs (Slice.len exps) as ⟨o, ho⟩
+  obtain ⟨o,read,ho⟩ := sizes_of_spec hvs (Slice.len exps)
+  simp only [eval.units.try_convert,eval.units.try_calculate,
+    read, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
+  unfold SizesRep at ho
   have hcount : (Slice.len exps).val = names.length := by
     have := Slice.len_val exps
     have hsl : exps.length = exps.val.length := rfl
@@ -103,7 +118,7 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     rw [hq'] at ho
     cases o with
     | none =>
-      simp only [spec_ok]
+      simp only [eval.units.direct_conversion,bind_ok,uncurry,spec_ok]
       exact ⟨HeapSpec.heapExtends_refl _, by omega, hsm, hwf, trivial⟩
     | some _ => exact ho.elim
   | some qs =>
@@ -118,13 +133,17 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
         rw [Lemma.Proofs.deref_val]
         exact ho.imp (fun r q h => ⟨h.1, h.2.1, ne_of_gt h.2.2⟩)
       have hqe : qs.length = es.length := by omega
-      step with gvc_supplied_product n (alloc.vec.Vec.deref sizes) exps qs es hn hsz hexps hqe as ⟨pr, hpr⟩
+      obtain ⟨pr,events,hpr,_,run⟩ :=
+        supplied_product_checked n (alloc.vec.Vec.deref sizes) exps qs es hn hsz hexps hqe
+      have product := run.direct
+      simp only [product,bind_ok,uncurry]
       cases pr with
       | Done p1 =>
+        simp only [core.option.Option.is_some, Option.isSome, ↓reduceIte,
+          plan.occurrences.Direct.Insts.Lemma_irEvalUnitsAmountBuffer.amount, Std.bind_assoc]
         obtain ⟨hp1v, hp1e⟩ := hpr
         rw [hq] at hp1e
         rw [hp1e]
-        simp only
         by_cases hes : es = []
         · have hemp : exps.val = [] := by
             apply List.eq_nil_of_length_eq_zero
@@ -135,12 +154,12 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
           rw [hb]
           simp only [bind_ok, ↓reduceIte, hes]
           rw [HeapSpec.number_draft_eq]
-          simp only [bind_ok, eval.heap.meas_draft]
+          simp only [bind_ok, uncurry]
           obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
             eval.heap.MeasDraft.Ratio _ .ratio hwf (by omega) hp1v rfl trivial)
           simp only at hg hrv
-          rw [hint]
-          simp only [bind_ok, uncurry]
+          simp only [hint,bind_ok,uncurry,
+            eval.units.direct_conversion]
           refine (spec_ok _).2 ?_
           exact ⟨hg.1, by have := hg.2.2.1; simp only at this ⊢; omega, hg.2.2.2 hsm, hg.2.1, OutcomeRep.val hrv⟩
         · have hne : ¬ exps.val = [] := by
@@ -152,29 +171,28 @@ theorem gvc_supplied_out_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
             simp [core.slice.Slice.is_empty, hne]
           rw [hb]
           simp only [bind_ok, Bool.false_eq_true, ↓reduceIte, hes]
-          step with Lists.copy_dimension_spec dim as ⟨v, hv⟩
-          have hmeas : HeapSpec.MeasDraftRep (eval.heap.MeasDraft.Dimension (alloc.vec.Vec.deref v))
-              (.dimension d) := by
-            show DimListRep (alloc.vec.Vec.deref v).val d
-            rw [Lemma.Proofs.deref_val, hv]; exact hdim
+          have hmeas : HeapSpec.MeasDraftRep (.Dimension dim) (.dimension d) := hdim
           rw [HeapSpec.number_draft_eq]
-          simp only [bind_ok, eval.heap.meas_draft]
+          simp only [bind_ok, uncurry]
           obtain ⟨⟨i, heap1⟩, hint, hg, hrv⟩ := s1_spec_exists (Lists.amount_spec heap p1
-            (eval.heap.MeasDraft.Dimension (alloc.vec.Vec.deref v)) _ (.dimension d) hwf (by omega)
+            (eval.heap.MeasDraft.Dimension dim) _ (.dimension d) hwf (by omega)
             hp1v rfl hmeas)
           simp only at hg hrv
-          rw [hint]
-          simp only [bind_ok, uncurry]
+          simp only [hint,bind_ok,uncurry,
+            eval.units.direct_conversion]
           refine (spec_ok _).2 ?_
           exact ⟨hg.1, by have := hg.2.2.1; simp only at this ⊢; omega, hg.2.2.2 hsm, hg.2.1, OutcomeRep.val hrv⟩
       | Fails op =>
         rw [hq] at hpr
         rw [hpr]
+        simp only [plan.occurrences.Direct.Insts.Lemma_irEvalUnitsAmountBuffer.limit,Std.bind_assoc]
         have hreq : Lists.RequirementRep ctx.program.exprs.nodes.val heap
             (eval.heap.Requirement.WithinExactLimit op) (Cause.beyondExact.requirement (opIr op) xs) := rfl
         step with s1_raise hP hT rfl hwf hW.1 (by omega) hsm hfr hreq
           (by simp [Cause.requirement, HeapSpec.ReqSmall, HeapSpec.reqValueLens])
-          as ⟨o2, heap2, h1, h2, h3, h4, h5⟩
+          as ⟨o2, h1, h2, h3, h4, h5⟩
+        simp only [bind_ok,uncurry,
+          eval.units.direct_conversion,spec_ok]
         exact ⟨h1, by omega, h4, h2, h5⟩
 
 theorem gvSuppliedOut_proof : GvSuppliedOut := by

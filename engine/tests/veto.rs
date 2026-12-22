@@ -25,7 +25,9 @@ rule is_adult: age >= 18
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("age_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("age_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("is_adult").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -47,7 +49,9 @@ rule is_valid: value > 0
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("validation", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("is_valid").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -67,7 +71,9 @@ rule is_adult: age >= 18
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("age_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("age_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("is_adult").unwrap();
 
     assert!(rule_result.violations().is_empty());
@@ -88,7 +94,9 @@ rule eligible: age >= 18 and score >= 80
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("validation", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("eligible").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -112,7 +120,9 @@ rule eligible: age >= 18 and score >= 80
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("validation", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("validation", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("eligible").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -135,7 +145,9 @@ rule valid_compensation: salary >= 40000
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("salary_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("salary_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("valid_compensation").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -162,7 +174,7 @@ rule can_drive: age >= 16
     engine.load(code).unwrap();
 
     let response = engine
-        .evaluate("mixed_validation", "2026", data! {})
+        .evaluate("mixed_validation", "2026", "2026", data! {})
         .unwrap();
     let rule_result = response.get("can_drive").unwrap();
 
@@ -182,7 +194,9 @@ rule can_ship: package_weight <= 50
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("weight_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("weight_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("can_ship").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -204,7 +218,9 @@ rule is_affordable: price <= 1000
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("pricing_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("pricing_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("is_affordable").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -228,7 +244,7 @@ rule is_valid_date: event_date >= min_date
     engine.load(code).unwrap();
 
     let response = engine
-        .evaluate("date_validation", "2026", data! {})
+        .evaluate("date_validation", "2026", "2026", data! {})
         .unwrap();
     let rule_result = response.get("is_valid_date").unwrap();
 
@@ -252,7 +268,7 @@ rule is_complete: completion >= 95%
     engine.load(code).unwrap();
 
     let response = engine
-        .evaluate("completion_check", "2026", data! {})
+        .evaluate("completion_check", "2026", "2026", data! {})
         .unwrap();
     let rule_result = response.get("is_complete").unwrap();
 
@@ -277,7 +293,9 @@ rule eligible: has_permission
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("eligibility", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("eligibility", "2026", "2026", data! {})
+        .unwrap();
     let eligible_result = response.get("eligible").unwrap();
 
     assert!(!eligible_result.violations().is_empty());
@@ -300,7 +318,9 @@ rule within_budget: expenses < income
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("budget_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("budget_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("within_budget").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -322,7 +342,9 @@ rule is_active: status is "active"
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("status_check", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("status_check", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("is_active").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -346,7 +368,9 @@ rule double_value: value * 2
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("multi_rule", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("multi_rule", "2026", "2026", data! {})
+        .unwrap();
 
     let check_positive = response.get("check_positive").unwrap();
     assert!(!check_positive.violations().is_empty());
@@ -375,7 +399,9 @@ rule valid: age >= 18
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("special_chars", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("special_chars", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("valid").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -402,7 +428,9 @@ rule valid: value > 0
     let mut engine = Engine::new();
     engine.load(&code).unwrap();
 
-    let response = engine.evaluate("long_message", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("long_message", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("valid").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -425,7 +453,9 @@ rule check: value > 10
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("priority_test", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("priority_test", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("check").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -449,7 +479,9 @@ rule eligible: age >= 18
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("multi_unless", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("multi_unless", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("eligible").unwrap();
 
     assert!(!rule_result.violations().is_empty());
@@ -471,7 +503,9 @@ rule can_proceed: true
     let mut engine = Engine::new();
     engine.load(code).unwrap();
 
-    let response = engine.evaluate("negation_test", "2026", data! {}).unwrap();
+    let response = engine
+        .evaluate("negation_test", "2026", "2026", data! {})
+        .unwrap();
     let rule_result = response.get("can_proceed").unwrap();
 
     assert!(!rule_result.violations().is_empty());

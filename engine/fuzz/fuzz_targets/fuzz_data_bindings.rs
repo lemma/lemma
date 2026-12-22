@@ -184,7 +184,7 @@ fuzz_target!(|data: &[u8]| {
         .load(("fuzz_binding", SPEC))
         .expect("BUG: static fuzz spec must load");
     engine
-        .plan("fuzz_test", "2024-06-15")
+        .plan("fuzz_test")
         .expect("BUG: binding fixture must plan");
     let mut cursor = Cursor::new(data);
     let entry_count = (cursor.next_u8().unwrap_or(0) as usize) % (MAX_ENTRIES + 1);

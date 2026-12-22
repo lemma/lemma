@@ -18,7 +18,9 @@ fn check_violation(
 ) {
     let mut input = lemma_engine::Data::new();
     input.insert(key, value);
-    let response = plan.evaluate(input).expect("evaluate constrained input");
+    let response = plan
+        .evaluate("2026", "2026", input)
+        .expect("evaluate constrained input");
     let violations = response["r"].violations();
     let [source] = violations.as_slice() else {
         panic!("expected one violation, got {violations:?}")
@@ -122,7 +124,7 @@ spec s
 data n: number -> minimum 10
 rule r: n
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "n", 5, Requirement::Minimum);
 }
 
@@ -133,7 +135,7 @@ spec s
 data n: number -> maximum 5
 rule r: n
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "n", 10, Requirement::Maximum);
 }
 
@@ -155,126 +157,67 @@ rule r: x
     );
 }
 
-// `decimals` on boolean: INCOMPATIBLE
-#[test]
-fn boolean_decimals_constraint_is_rejected() {
-    let code = r#"
-spec s
-data b: boolean -> decimals 2
-rule r: b
-"#;
+fn assert_precision_rejected(declarations: &str, message: &str) {
+    let code = format!("\nspec s\n{declarations}\nrule r: x\n");
     let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
+    let joined = document::plan_all(&mut engine, &code)
         .expect_err("expected failure")
         .to_string();
     assert!(
-        !joined.is_empty() && (joined.contains("decimals") || joined.contains("boolean")),
-        "boolean does not support `decimals`; must be rejected, got: {joined}"
+        joined.contains(message),
+        "expected '{message}', got: {joined}"
     );
 }
 
-fn assert_decimals_needs_a_unit(joined: &str, kind: &str, type_name: &str, suggestion: &str) {
-    assert!(
-        joined.contains(&format!(
-            "'decimals' is not valid on {kind} type '{type_name}': precision depends on the unit."
-        )),
-        "`decimals` on a {kind} must be rejected, got: {joined}"
-    );
-    assert!(
-        joined.contains(&format!("for example '{suggestion}'")),
-        "error must suggest '{suggestion}', got: {joined}"
+// `precision` on boolean: INCOMPATIBLE
+#[test]
+fn boolean_precision_constraint_is_rejected() {
+    assert_precision_rejected(
+        "data x: boolean -> precision 1",
+        "precision requires a number, a measure or a ratio",
     );
 }
 
-// `decimals` on measure: INCOMPATIBLE (precision depends on the unit)
+// `precision` on text: INCOMPATIBLE
 #[test]
-fn measure_decimals_constraint_is_rejected() {
-    let code = r#"
-spec s
-data money: measure -> unit eur: 1 -> unit cent: 0.01 -> decimals 2
-rule r: money
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert_decimals_needs_a_unit(&joined, "measure", "money", "money -> round 0.01 eur");
+fn text_precision_constraint_is_rejected() {
+    assert_precision_rejected(
+        "data x: text -> precision 1",
+        "precision requires a number, a measure or a ratio",
+    );
+}
+
+// `precision` on measure: the step needs a unit
+#[test]
+fn measure_precision_without_a_unit_is_rejected() {
+    assert_precision_rejected(
+        "data x: measure -> unit eur: 1 -> unit cent: 0.01 -> precision 0.01",
+        "the precision step of a measure needs a unit",
+    );
 }
 
 #[test]
-fn zero_decimals_on_a_measure_suggests_a_whole_unit_step() {
-    let code = r#"
-spec s
-data money: measure -> unit eur: 1 -> unit cent: 0.01 -> decimals 0
-rule r: money
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert_decimals_needs_a_unit(&joined, "measure", "money", "money -> round 1 eur");
+fn precision_without_a_unit_on_a_type_extending_a_measure_is_rejected() {
+    assert_precision_rejected(
+        "data money: measure -> unit eur: 1 -> unit cent: 0.01\ndata x: money -> precision 0.01",
+        "the precision step of a measure needs a unit",
+    );
+}
+
+// `precision` on ratio: the step needs a unit
+#[test]
+fn ratio_precision_without_a_unit_is_rejected() {
+    assert_precision_rejected(
+        "data x: ratio -> precision 0.01",
+        "the precision step of a ratio needs a unit",
+    );
 }
 
 #[test]
-fn decimals_on_a_type_extending_a_measure_is_rejected() {
-    let code = r#"
-spec s
-data money: measure -> unit eur: 1 -> unit cent: 0.01
-data price: money -> decimals 2
-rule r: price
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert_decimals_needs_a_unit(&joined, "measure", "money", "price -> round 0.01 eur");
-}
-
-// `decimals` on ratio: INCOMPATIBLE (precision depends on the unit)
-#[test]
-fn ratio_decimals_constraint_is_rejected() {
-    let code = r#"
-spec s
-data rate: ratio -> decimals 2
-rule r: rate
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert_decimals_needs_a_unit(&joined, "ratio", "rate", "rate -> round 0.01 percent");
-}
-
-#[test]
-fn decimals_on_a_type_extending_a_ratio_is_rejected() {
-    let code = r#"
-spec s
-data share: ratio -> maximum 100 percent
-data discount: share -> decimals 1
-rule r: discount
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert_decimals_needs_a_unit(&joined, "ratio", "share", "discount -> round 0.1 percent");
-}
-
-// `decimals` on text: INCOMPATIBLE
-#[test]
-fn text_decimals_constraint_is_rejected() {
-    let code = r#"
-spec s
-data x: text -> decimals 2
-rule r: x
-"#;
-    let mut engine = lemma_engine::Engine::new();
-    let joined = document::plan_all(&mut engine, code)
-        .expect_err("expected failure")
-        .to_string();
-    assert!(
-        !joined.is_empty() && (joined.contains("decimals") || joined.contains("text")),
-        "text does not support `decimals`; must be rejected, got: {joined}"
+fn precision_without_a_unit_on_a_type_extending_a_ratio_is_rejected() {
+    assert_precision_rejected(
+        "data share: ratio -> maximum 100 percent\ndata x: share -> precision 0.1",
+        "the precision step of a ratio needs a unit",
     );
 }
 
@@ -304,7 +247,7 @@ spec s
 data msg: text -> length 5
 rule r: msg
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "msg", "way too long", Requirement::Length);
 }
 
@@ -347,7 +290,7 @@ data n: number -> suggest 42
 rule r: n
 "#;
     let response = document::load_ok(code)
-        .evaluate("s", "2026", data! {"n":99})
+        .evaluate("s", "2026", "2026", data! {"n":99})
         .unwrap();
     assert_eq!(response["r"].format(), Some("99"));
 }
@@ -421,17 +364,17 @@ data n: number -> maximum 10 -> maximum 5
 }
 
 #[test]
-fn chained_duplicate_decimals_is_planning_error() {
+fn chained_duplicate_precision_is_planning_error() {
     let code = r#"
 spec s
-data n: number -> decimals 2 -> decimals 4
+data n: number -> precision 0.01 -> precision 0.0001
 "#;
     let mut engine = lemma_engine::Engine::new();
     assert_duplicate_constraint_error(
         &document::plan_all(&mut engine, code)
             .expect_err("expected failure")
             .to_string(),
-        "decimals",
+        "precision",
     );
 }
 
@@ -458,9 +401,12 @@ data y: number -> minimum 5 -> maximum 10
 data z: y -> minimum 3
 rule r: z
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "z", 4, Requirement::Minimum);
-    assert_eq!(plan.evaluate(data! {"z":5}).unwrap()["r"], 5);
+    assert_eq!(
+        plan.evaluate("2026", "2026", data! {"z":5}).unwrap()["r"],
+        5
+    );
     check_violation(&plan, "z", 2, Requirement::Minimum);
     check_violation(&plan, "z", 11, Requirement::Maximum);
 }
@@ -473,7 +419,7 @@ data big_number: number -> minimum 0 -> maximum 1000
 data small_number: big_number -> maximum 100
 rule r: small_number
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "small_number", 200, Requirement::Maximum);
 }
 
@@ -559,7 +505,7 @@ data person_age: age
 rule r: person_age
 "#;
     let response = document::load_ok(code)
-        .evaluate("s", "2026", data! {"person_age":30})
+        .evaluate("s", "2026", "2026", data! {"person_age":30})
         .unwrap();
     assert_eq!(response["r"].format(), Some("30"));
 }
@@ -572,7 +518,7 @@ data age: number -> minimum 0 -> maximum 150
 data person_age: age
 rule r: person_age
 "#;
-    let plan = document::load_ok(code).plan("s", "2026").unwrap();
+    let plan = document::load_ok(code).plan("s").unwrap();
     check_violation(&plan, "person_age", 200, Requirement::Maximum);
 }
 
@@ -650,7 +596,7 @@ data price: lib.money
 rule r: price
 "#;
     let response = document::load_ok(code)
-        .evaluate("app", "2026", data! {"price":"100 eur"})
+        .evaluate("app", "2026", "2026", data! {"price":"100 eur"})
         .unwrap();
     assert_eq!(response["r"].format(), Some("100 eur"));
 }
@@ -706,7 +652,12 @@ data incoterm: logistics/terms.incoterm_type
 rule label: incoterm
 "#;
     let response = document::load_ok(code)
-        .evaluate("logistics/shipping", "2026", data! {"incoterm":"FOB"})
+        .evaluate(
+            "logistics/shipping",
+            "2026",
+            "2026",
+            data! {"incoterm":"FOB"},
+        )
         .unwrap();
     assert_eq!(response["label"].format(), Some("FOB"));
 }
@@ -762,9 +713,7 @@ rule use_period: period
 rule use_clock: clock
 rule use_shift: shift
 "#;
-    let plan = document::load_ok(code)
-        .plan("help_defaults", "2026")
-        .unwrap();
+    let plan = document::load_ok(code).plan("help_defaults").unwrap();
     let expected = [
         ("flag", "Whether this holds (true or false)."),
         ("n", "A dimensionless number."),
@@ -783,7 +732,11 @@ rule use_shift: shift
         ("shift", "The start time and end time of the time range."),
     ];
     for (name, help) in expected {
-        assert_eq!(plan.help(name), Some(help), "default help for {name}");
+        assert_eq!(
+            plan.help("2026", name),
+            Some(help),
+            "default help for {name}"
+        );
     }
 }
 
@@ -822,18 +775,18 @@ rule r: n
 }
 
 #[test]
-fn extra_item_after_decimals_is_parse_error() {
+fn extra_item_after_precision_is_parse_error() {
     let mut engine = lemma_engine::Engine::new();
     let joined = document::error_in(
         &mut engine,
         r#"
 spec s
-data n: number -> decimals 2 3
+data n: number -> precision 0.01 3
 rule r: n
 "#,
     );
     assert!(
         joined.contains("one value") || joined.contains("comma"),
-        "extra item after decimals must be a parse error, got: {joined}"
+        "extra item after precision must be a parse error, got: {joined}"
     );
 }

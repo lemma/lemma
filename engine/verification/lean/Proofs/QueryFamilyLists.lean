@@ -45,7 +45,7 @@ theorem primOut_flat {c : Ctx} {Φ : Frame} {op : Op} {vs : List Value} {v : Val
 /-- The expressions whose types are all those of an element (`TypedP`): their places have no list. -/
 def ElemExpr : Expr → Prop
   | .boolean _ | .number _ | .text _ | .self | .binder _ | .apply _ _ _ | .unit _ | .prim _ _
-  | .range _ _ | .lower _ | .upper _ | .member _ _ | .and _ | .or _ | .find _ _ | .any _ _
+  | .isVeto _ | .range _ _ | .lower _ | .upper _ | .member _ _ | .and _ | .or _ | .find _ _ | .any _ _
   | .all _ _ | .sum _ _ _ | .product _ _ | .first _ | .last _ | .unique _ | .lookup _ _ => True
   | _ => False
 
@@ -625,6 +625,7 @@ theorem fam_elem_list (F : FamWorld w A) (hc : ¬ w.cut) {ρ : Place} (hg : Late
         exact absurd (sizeOut_noList hso) hv'
       | prim => exact absurd trivial hE
       | range => exact absurd trivial hE
+      | isVeto => exact absurd trivial hE
       | lower => exact absurd trivial hE
       | upper => exact absurd trivial hE
       | member => exact absurd trivial hE

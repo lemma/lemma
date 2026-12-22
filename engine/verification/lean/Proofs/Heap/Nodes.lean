@@ -28,7 +28,7 @@ theorem exprRep_trunc {nodes nodes' : List ir.program.Node} (hext : nodes <+: no
         (motive_2 := fun a b _ => (∀ x ∈ a, x.expr.val < nodes.length) → ArgsRep nodes a b)
         (motive_3 := fun a b _ => (∀ x ∈ a, x.instance.val < nodes.length) → FactorsRep nodes a b)
         (motive_4 := fun a b _ => (∀ x ∈ a, x.condition.val < nodes.length ∧ x.value.val < nodes.length) → BranchesRep nodes a b)
-        (motive_5 := fun a b _ => (∀ x ∈ a, x < nodes.length) → List.Forall₂ (ExprRep nodes) a b) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;> intros
+        (motive_5 := fun a b _ => (∀ x ∈ a, x < nodes.length) → List.Forall₂ (ExprRep nodes) a b) ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ h <;> intros
 
   all_goals first
     | (have hp := hw _ _ ‹nodes'[_]? = some _›

@@ -17,6 +17,11 @@ abbrev Memo := Place → Option Outcome
 
 /-! ## Reading places -/
 
+/-- A veto comparison reads only the operand, even for an instance
+or a lazy list. Its read stays in the explanation when it recovers. -/
+def InspectsVeto (M : Memo) (operand : Place) (reads : List Place) (result : Outcome) : Prop :=
+  reads = [operand] ∧ ∃ o, M operand = some o ∧ result = o.inspectVeto
+
 /-- Forcing a thunk: a ready value reads nothing, and an expression is read at its place. -/
 inductive Forces (M : Memo) : Thunk → List Place → Outcome → Prop where
   | ready {v : Value} : Forces M (.ready v) [] (.val v)
@@ -394,5 +399,8 @@ positions of the elements that enclose it; nothing is read. -/
       (h : Gets M ((⟨Φ, t⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) os)
       (ho : strict os (lookupOut c Φ) = some o) :
       Step c M ⟨Φ, .lookup t ks⟩ ((⟨Φ, t⟩ : Place) :: ks.map fun e => ⟨Φ, e⟩) o
+
+  | isVeto {Φ : Frame} {e : Expr} {o : Outcome} (h : M ⟨Φ, e⟩ = some o) :
+      Step c M ⟨Φ, .isVeto e⟩ [⟨Φ, e⟩] o.inspectVeto
 
 end Lemma.Ir

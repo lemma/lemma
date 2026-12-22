@@ -34,38 +34,54 @@ private theorem flat {α : Type} {xs : List α} {f : α → List Event}
     obtain ⟨x,hx,atx⟩ := List.mem_flatMap.mp mem
     exact (h x hx).2 n atx
 
-theorem measure (small : P.Counted) {m : Meas} (valid : m.WF P) :
-    Addressable 64 (s.sizes.measureEvents m) := by
+/-- The same type copy is used by planning and by a shape violation.
+Each caller can account for its own storage using these three lengths. -/
+structure BufferRule (P : Program) (s : BinderLayout) (Q : List Event → Prop) : Prop where
+  empty : Q []
+  append : ∀ {xs ys}, Q xs → Q ys → Q (xs ++ ys)
+  ids : ∀ {n}, n ≤ P.definitions.length → Q (freshEvents n s.sizes.word)
+  dimensions : ∀ {n}, n ≤ P.measures.length → Q (freshEvents n s.sizes.dimension)
+  keys : ∀ {d : Nat} {D : Definition} {n : Nat}, P.definitions[d]? = some D → n = D.key.length →
+    Q (freshEvents n s.sizes.key)
+
+namespace BufferRule
+
+variable {s : BinderLayout} {Q : List Event → Prop} (rule : BufferRule P s Q)
+
+include rule
+
+theorem measure {m : Meas} (valid : m.WF P) :
+    Q (s.sizes.measureEvents m) := by
   cases m with
-  | ratio => simp [BinderStorage.measureEvents,Addressable]
+  | ratio => exact rule.empty
   | dimension d =>
     have le : d.support.card ≤ P.measures.length :=
       bounded fun i hi => List.getElem?_eq_some_iff.mp (valid.2 i hi).1 |>.choose
-    exact fresh (le.trans small.2.1.le) (s.dimension.trans (by decide))
+    exact rule.dimensions le
 
-theorem element (small : P.Counted) {d : Nat} {e : Elem} (valid : e.WF P d) :
-    Addressable 64 (s.sizes.elemEvents e) := by
+theorem element {d : Nat} {e : Elem} (valid : e.WF P d) :
+    Q (s.sizes.elemEvents e) := by
   cases e with
-  | inst ds => exact fresh ((bounded valid.2).trans small.1.le) (s.word.trans (by decide))
-  | measure m => exact s.measure small valid
+  | inst ds => exact rule.ids (bounded valid.2)
+  | measure m => exact rule.measure valid
   | range r =>
     cases r with
-    | number => simp [BinderStorage.elemEvents,Addressable]
-    | measure m => exact s.measure small valid
-  | _ => simp [BinderStorage.elemEvents,Addressable]
+    | number => exact rule.empty
+    | measure m => exact rule.measure valid
+  | _ => exact rule.empty
 
-theorem keyPart (small : P.Counted) {k : KeyPart} (valid : k.WF P) :
-    Addressable 64 (s.sizes.keyEvents k) := by
+theorem keyPart {k : KeyPart} (valid : k.WF P) :
+    Q (s.sizes.keyEvents k) := by
   cases k with
   | plain p | range p =>
     cases p with
-    | measure m => exact s.measure small valid
-    | _ => simp [BinderStorage.keyEvents,BinderStorage.partEvents,Addressable]
+    | measure m => exact rule.measure valid
+    | _ => exact rule.empty
 
-theorem typeCopy (small : P.Counted) {d : Nat} {t : Ty} (valid : t.WF P d) :
-    Addressable 64 (s.sizes.tyEvents t) := by
+theorem typeCopy {d : Nat} {t : Ty} (valid : t.WF P d) :
+    Q (s.sizes.tyEvents t) := by
   cases t with
-  | elem e | list e => exact s.element small (d := d) valid
+  | elem e | list e => exact rule.element (d := d) valid
   | keyed ds parts =>
     obtain ⟨⟨⟨i,hi⟩,members⟩,hw,_⟩ := valid
     obtain ⟨D,atD,_,spec⟩ := members i hi
@@ -75,9 +91,27 @@ theorem typeCopy (small : P.Counted) {d : Nat} {t : Ty} (valid : t.WF P d) :
       intro j hj
       obtain ⟨_,atJ,_⟩ := members j hj
       exact (List.getElem?_eq_some_iff.mp atJ).choose
-    exact Addressable.append (Addressable.append (fresh (ids.trans small.1.le) (s.word.trans (by decide)))
-      (fresh (length ▸ (small.2.2.2.1 D (List.mem_of_getElem? atD)).2.1.le) s.key))
-      (flat fun k hk => s.keyPart small (hw k hk))
+    refine rule.append (rule.append (rule.ids ids) (rule.keys atD length)) ?_
+    have each := fun k hk => rule.keyPart (hw k hk)
+    suffices ∀ ps : List KeyPart, (∀ k ∈ ps, Q (s.sizes.keyEvents k)) → Q (ps.flatMap s.sizes.keyEvents) from this parts each
+    intro ps
+    induction ps with
+    | nil => exact fun _ => rule.empty
+    | cons x xs ih =>
+      intro allKeys
+      exact rule.append (allKeys x (by simp)) (ih fun y hy => allKeys y (List.mem_cons_of_mem _ hy))
+
+end BufferRule
+
+theorem counted (small : P.Counted) : BufferRule P s (Addressable 64) where
+  empty := by simp [Addressable]
+  append := Addressable.append
+  ids h := fresh (h.trans small.1.le) (s.word.trans (by decide))
+  dimensions h := fresh (h.trans small.2.1.le) (s.dimension.trans (by decide))
+  keys atD length := fresh (length ▸ (small.2.2.2.1 _ (List.mem_of_getElem? atD)).2.1.le) s.key
+
+theorem typeCopy (small : P.Counted) {d : Nat} {t : Ty} (valid : t.WF P d) :
+    Addressable 64 (s.sizes.tyEvents t) := (s.counted small).typeCopy valid
 
 theorem scope (small : P.Counted) {Γ : Scope} (valid : Γ.WF P)
     {count : Nat} (bound : count ≤ nameLimit) :

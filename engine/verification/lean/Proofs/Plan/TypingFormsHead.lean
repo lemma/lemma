@@ -53,6 +53,7 @@ open Classical
   | .range lo hi, T0 =>
     ∃ r : RangeOf, Typed P Γ lo (.elem r.elem) ∧ Typed P Γ hi (.elem r.elem) ∧
       T0 = .elem (.range r)
+  | .isVeto e, T0 => ∃ T, Typed P Γ e T ∧ T0 = .elem .boolean
   | .lower e, T0 => ∃ r : RangeOf, Typed P Γ e (.elem (.range r)) ∧ T0 = .elem r.elem
   | .upper e, T0 => ∃ r : RangeOf, Typed P Γ e (.elem (.range r)) ∧ T0 = .elem r.elem
   | .member x e, T0 =>
@@ -133,6 +134,7 @@ theorem Typed.hd {P : Program} {Γ : Scope} {e : Expr} {T : Ty} (h : Typed P Γ 
   | prim hl hts ho hw _ => exact ⟨_, ⟨_, _, hl, hts, ho, hw, rfl⟩, Ty.Sub.refl _⟩
   | range hlo hhi _ _ => exact ⟨_, ⟨_, hlo, hhi, rfl⟩, Ty.Sub.refl _⟩
   | lower h _ => exact ⟨_, ⟨_, h, rfl⟩, Ty.Sub.refl _⟩
+  | isVeto h _ => exact ⟨_, ⟨_, h, rfl⟩, Ty.Sub.refl _⟩
   | upper h _ => exact ⟨_, ⟨_, h, rfl⟩, Ty.Sub.refl _⟩
   | member hx he _ _ => exact ⟨_, ⟨_, hx, he, rfl⟩, Ty.Sub.refl _⟩
   | and h _ => exact ⟨_, ⟨h, rfl⟩, Ty.Sub.refl _⟩
@@ -177,6 +179,7 @@ theorem Hd.typed {P : Program} {Γ : Scope} {e : Expr} {T0 : Ty} (h : Hd P Γ e 
     exact Typed.prim h1 h2 h3 h4
   | range lo hi => obtain ⟨r, h1, h2, rfl⟩ := h; exact Typed.range h1 h2
   | lower e => obtain ⟨r, h1, rfl⟩ := h; exact Typed.lower h1
+  | isVeto e => obtain ⟨r, h1, rfl⟩ := h; exact Typed.isVeto h1
   | upper e => obtain ⟨r, h1, rfl⟩ := h; exact Typed.upper h1
   | member x e => obtain ⟨r, h1, h2, rfl⟩ := h; exact Typed.member h1 h2
   | and es => obtain ⟨h1, rfl⟩ := h; exact Typed.and h1

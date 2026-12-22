@@ -1,5 +1,6 @@
 module
-public import Proofs.Machine.Follow
+public import Proofs.Machine.FindStorage
+public import Proofs.Encode.Request
 public import Proofs.Machine.Env
 public import Proofs.Paths.At
 public import Proofs.Steps.GivenAmountBase
@@ -36,6 +37,50 @@ structure FoundRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (c : C
     InstanceRep nodes heap f.instance.val A.2.1 ∧ (t = 0 → A.1 = [] ∧ A.2.2 = []) ∧
     (0 < t → f.above.val < t ∧ ∃ A0 s rr, As[f.above.val]? = some A0 ∧ A.1 = A0.1 ++ [s] ∧
       A.2.2 = A0.2.2 ++ rr ∧ List.Forall₂ (PlaceRep nodes heap) f.reads.val rr)
+
+/-- Distinct keys that a request names are at most the paths of the request. -/
+theorem nodup_reqPaths_le {c : Ctx} (hR : c.RequestRepresentable) {ks : List Key}
+    (hn : ks.Nodup) (hs : ∀ k ∈ ks, k ∈ c.reqPaths) : ks.length ≤ c.requestPaths := by
+  have hfin : c.reqPaths.Finite := Encode.reqPaths_finite hR
+  have hsub : (↑ks.toFinset : Set Key) ⊆ c.reqPaths := fun k hk => hs k (by simpa using hk)
+  have := Set.ncard_le_ncard hsub hfin
+  rw [Set.ncard_coe_finset, List.toFinset_card_of_nodup hn] at this
+  exact this
+
+/-- The paths found are paths of the request, each found once. -/
+theorem FoundRep.length_le {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c : Ctx}
+    {M : Memo} {ix : eval.paths.PathIndex} {found : List eval.paths.Found} {qs : List Usize}
+    {As : List FAbs} (h : FoundRep nodes heap c M ix found qs As) (hw : WfHeap nodes heap)
+    (hR : c.RequestRepresentable) : found.length ≤ c.requestPaths := by
+  have key : ∀ (i : Nat) (A : FAbs), As[i]? = some A → ∃ q : Usize, qs[i]? = some q ∧
+      PathRep heap q.val A.1 ∧
+      A.1 ∈ c.reqPaths := by
+    intro i A hA
+    have hi : i < As.length := (List.getElem?_eq_some_iff.mp hA).1
+    have hif : i < found.length := by rw [← h.lenA]; exact hi
+    have hiq : i < qs.length := by rw [h.lenq]; exact hif
+    obtain ⟨hp, hr, -⟩ := h.ent i _ _ A (List.getElem?_eq_getElem hiq)
+      (List.getElem?_eq_getElem hif) hA
+    exact ⟨_, List.getElem?_eq_getElem hiq, hp, hr⟩
+  have hn : (As.map (·.1)).Nodup := by
+    rw [List.nodup_iff_injective_getElem]
+    rintro ⟨i, hi⟩ ⟨j, hj⟩ hij
+    simp only [List.length_map] at hi hj
+    simp only [List.getElem_map] at hij
+    obtain ⟨q, hq, hp, -⟩ := key i _ (List.getElem?_eq_getElem hi)
+    obtain ⟨q', hq', hp', -⟩ := key j _ (List.getElem?_eq_getElem hj)
+    rw [hij] at hp
+    have e : q = q' := UScalar.eq_of_val_eq (given_pathRep_inj hw hp hp')
+    subst e
+    have := (List.Nodup.getElem?_inj (List.getElem?_eq_some_iff.mp hq).1 h.ix.nodup).mp
+      (hq.trans hq'.symm)
+    exact Fin.ext this
+  have := nodup_reqPaths_le hR hn (fun k hk => by
+    obtain ⟨A, hA, rfl⟩ := List.mem_map.mp hk
+    obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hA
+    exact (key i A hi).choose_spec.2.2)
+  rw [List.length_map, h.lenA] at this
+  exact this
 
 variable {nodes : List ir.program.Node} {heap heap' : eval.heap.Heap} {c : Ctx} {M M' : Memo}
   {ix : eval.paths.PathIndex} {found : List eval.paths.Found} {qs : List Usize} {As : List FAbs}
@@ -178,22 +223,44 @@ theorem find_loop_ok {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
     (href : InstanceAt c M' K Iref Rref)
     {steps : alloc.vec.Vec (Usize × Usize × eval.heap.Seg)} (hway : WayRep heap1 K steps.val)
     (hnew : ∀ st ∈ steps.val, st.1 ∉ qs) (hsB : ∀ st ∈ steps.val, st.1.val < B) {k : Usize}
-    {A : FAbs} (hk : As[k.val]? = some A) (hAk : A.1 = K.take (K.length - steps.val.length)) :
-    eval.paths.NamedPaths.find_loop paths pi v ctx.program ctx.annotations ctx.tables ctx.request
-      heap1 memo k steps (alloc.vec.Vec.len steps) ⦃ r =>
-      FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs As r ⦄ := by
+    {A : FAbs} (hk : As[k.val]? = some A) (hAk : A.1 = K.take (K.length - steps.val.length))
+    {S : Type} {walk : eval.paths.PathBuffer S} {slot : plan.typing.Slot S eval.paths.Found}
+    {app : eval.steps.ApplicationBuffer S} {frames : eval.cells.FrameBuffer S}
+    {live : S → Prop} {stopped : S → eval.storage.Stop → Prop} {limit : Nat}
+    (model : FindStorage walk slot app frames limit live stopped) {state : S} (active : live state) (fits : B ≤ limit)
+    (budget : heap1.cells.val.length + c.requestPaths ≤ limit + v.val.length) :
+    eval.paths.NamedPaths.find_loop1 walk slot frames paths pi v ctx.program ctx.annotations
+      ctx.tables ctx.request heap1 memo state k steps steps.len ⦃ r =>
+      match r.1 with
+      | .Err reason => stopped r.2.2.2.2 reason ∧ HeapExtends heap1 r.2.2.2.1 ∧
+          WfHeap ctx.program.exprs.nodes.val r.2.2.2.1
+      | .Ok answer => live r.2.2.2.2 ∧
+          eval.paths.NamedPaths.find_loop1 plainPaths foundSlot directFrames paths pi v
+            ctx.program ctx.annotations ctx.tables ctx.request heap1 memo () k steps steps.len =
+            ok (.Ok answer,r.2.1,r.2.2.1,r.2.2.2.1,()) ∧
+          FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs As
+            (answer,r.2.1,r.2.2.1,r.2.2.2.1) ⦄ := by
   have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables ctx.request = ctx := rfl
   have hKl : steps.val.length ≤ K.length := hway.1
-  unfold eval.paths.NamedPaths.find_loop
+  let start := eval.paths.NamedPaths.find_loop1 plainPaths foundSlot directFrames paths pi v
+    ctx.program ctx.annotations ctx.tables ctx.request heap1 memo () k steps steps.len
+  unfold eval.paths.NamedPaths.find_loop1
   apply loop.spec_decr_nat
     (measure := fun (q : eval.paths.PathIndex × alloc.vec.Vec eval.paths.Found ×
-      eval.heap.Heap × Usize × Usize) => q.2.2.2.2.val)
-    (inv := FindInv ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs As
-      steps.val)
-  · rintro ⟨pi1, v1, heap2, k1, i⟩ ⟨hi, hext, hwf, hsm, hcells, qs', As', hF', hq, hA, hv, hB',
+      eval.heap.Heap × S × Usize × Usize) => q.2.2.2.2.2.val)
+    (inv := fun q => live q.2.2.2.1 ∧
+      start = eval.paths.NamedPaths.find_loop1 plainPaths foundSlot directFrames paths q.1 q.2.1
+        ctx.program ctx.annotations ctx.tables ctx.request q.2.2.1 memo () q.2.2.2.2.1 steps q.2.2.2.2.2 ∧
+      FindInv ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs As
+        steps.val (q.1,q.2.1,q.2.2.1,q.2.2.2.2.1,q.2.2.2.2.2))
+  · rintro ⟨pi1, v1, heap2, s0, k1, i⟩ ⟨here,replay,hi, hext, hwf, hsm, hcells, qs', As', hF', hq, hA, hv, hB',
       hnew', A1, hk1, hA1⟩
-    simp only at hi hext hwf hsm hcells hF' hv hnew' hk1 hA1 ⊢
-    unfold eval.paths.NamedPaths.find_loop.body
+    simp only at here replay hi hext hwf hsm hcells hF' hv hnew' hk1 hA1 ⊢
+    unfold eval.paths.NamedPaths.find_loop1.body
+    unfold eval.paths.NamedPaths.find_loop1 at replay
+    rw [loop.eq_def] at replay
+    simp only at replay
+    rw [eval.paths.NamedPaths.find_loop1.body] at replay
     by_cases hpos : i > 0#usize
     · simp only [hpos, ite_true, hctx]
       have hip : 0 < i.val := by scalar_tac
@@ -224,22 +291,34 @@ theorem find_loop_ok {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
       have hlenq : qs'.length ≤ B := held_length_le hF'.ix.nodup hB'
       have hvl : v1.val.length ≤ B := by rw [← hF'.lenq]; exact hlenq
       have hroom2 : heap2.cells.val.length + 2 ≤ Usize.max := by omega
-      obtain ⟨r, heap3, hrun, hext3, hlen3, hwf3, hsm3, hres⟩ :=
+      have roomNow : heap2.cells.val.length ≤ limit := by
+        have := hF'.length_le hwf hE.2.2.1.2.2.1
+        omega
+      have frame : FrameAt frames live stopped s0 heap2 :=
+        fun inst owner f out made => model.frame here _ _ _ _ _ hroom2 roomNow made
+      obtain ⟨r, heap3, hrun, delivery, hext3, hlen3, hwf3, hsm3, hres⟩ :=
         follow_ok hE2 hroom2 (self := { paths := paths, index := pi1, found := v1 }) hfk e3 e4
-          (gv_pathRep_ext hext hw1) (gv_pathRep_ext hext hw2) hsg hle href hpre
-      simp only [hi1e, bind_ok, Lemma.Link.HeapSpec.vec_index_ok hidx, hrun, uncurry_apply_pair]
+          (gv_pathRep_ext hext hw1) (gv_pathRep_ext hext hw2) hsg hle href hpre here frame
+      simp only [hpos,ite_true,hctx,hi1e,bind_ok,Lemma.Link.HeapSpec.vec_index_ok hidx,hrun,
+        uncurry,core.result.Result.Insts.CoreOpsTry.branch] at replay
+      simp only [hi1e,bind_ok,Lemma.Link.HeapSpec.vec_index_ok hidx]
+      obtain ⟨s1,⟨call,grant⟩ | ⟨reason,call,deny⟩⟩ := delivery
+      case inr =>
+        simp [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,spec_ok]
+        exact ⟨deny,hext,hwf⟩
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       cases r with
       | Err p =>
         obtain ⟨πp, hpl, hnone, hall⟩ := hres
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
         have hpost : FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs
             As (core.result.Result.Err p, pi1, v1, heap3) :=
           ⟨heapExtends_trans hext hext3, hwf3, fun h => hsm3 (hsm h), qs', As',
             hF'.mono hext3 (fun _ _ h => h), hq, hA, hv, hB', by dsimp only; omega, πp, hpl,
             hnone, hall⟩
-        simpa using hpost
+        simp only [bind_ok] at replay
+        exact (spec_ok _).mpr ⟨grant,replay,hpost⟩
       | Ok fn =>
         obtain ⟨hab, J, rr, hatJ, hiJ, hrrJ⟩ := hres
         have hnotin : pth ∉ qs' := hnew' i1.val _ (by omega) hidx
@@ -248,10 +327,26 @@ theorem find_loop_ok {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
             (by rw [alloc.vec.Vec.len_val]; exact hF'.lenq.symm))
         simp only at hpi2
         obtain ⟨v2, hv2e, hv2⟩ := gv_push_ok v1 fn (by omega)
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hins,
-          uncurry_apply_pair, hv2e, spec_ok]
+        have len := hvl.trans fits
+        rcases model.insert grant hF'.ix hF'.lenq len (by omega) hins hv2e with
+          ⟨s2,s3,registered,stored,alive⟩ | ⟨why,s2,held,registered,stop⟩ |
+          ⟨why,s2,s3,held,registered,stored,stop⟩
+        case inr.inl =>
+          simp [registered,uncurry,bind_ok,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from,spec_ok]
+          exact ⟨stop,heapExtends_trans hext hext3,hwf3⟩
+        case inr.inr =>
+          simp [registered,stored,uncurry,bind_ok,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from,spec_ok]
+          exact ⟨stop,heapExtends_trans hext hext3,hwf3⟩
+        simp only [registered,stored,uncurry,bind_ok,spec_ok]
+        simp only [plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.register,
+          plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,uncurry,bind_ok,
+          hins,hv2e] at replay
         have hpthB : pth.val < B := hsB _ (List.mem_of_getElem? hidx)
-        refine ⟨⟨by dsimp only; omega, heapExtends_trans hext hext3, hwf3,
+        refine ⟨⟨alive,replay,by dsimp only; omega, heapExtends_trans hext hext3, hwf3,
           fun h => hsm3 (hsm h), ?_, qs' ++ [pth],
           As' ++ [(K.take (K.length - i.val) ++ [g], J, A1.2.2 ++ rr)], ?_,
           hq.trans (List.prefix_append _ _), hA.trans (List.prefix_append _ _), ?_, ?_, ?_,
@@ -287,10 +382,11 @@ theorem find_loop_ok {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
           exact hP.symm
     · simp only [hpos, ite_false, spec_ok]
       have hi0 : i.val = 0 := by scalar_tac
-      refine ⟨hext, hwf, hsm, qs', As', hF', hq, hA, hv, hB', hcells, A1, hk1, ?_⟩
+      simp only [hpos,ite_false,bind_ok] at replay
+      refine ⟨here,replay,hext, hwf, hsm, qs', As', hF', hq, hA, hv, hB', hcells, A1, hk1, ?_⟩
       rw [hA1, hi0]
       simp
-  · exact ⟨by simp, heapExtends_refl _, hE.2.1.2.2.1, id, le_refl _, qs, As, hF,
+  · exact ⟨active,rfl,by simp, heapExtends_refl _, hE.2.1.2.2.1, id, le_refl _, qs, As, hF,
       List.prefix_refl _, List.prefix_refl _, List.prefix_refl _, hB,
       fun j stp _ h => hnew _ (List.mem_of_getElem? h), A, hk, by simpa using hAk⟩
 
@@ -323,32 +419,69 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {B : Nat} (hB : ∀ q ∈ qs, q.val < B) (hroom : heap.cells.val.length + B + 4 ≤ Usize.max)
     {path : Usize} {K : Key} (hp : PathRep heap path.val K) (hpB : path.val < B)
     (hK : K ∈ c.reqPaths) {M' : Memo} (hle : (Memo.ofEntries es).Le M') {Iref : Instance}
-    {Rref : List Place} (href : InstanceAt c M' K Iref Rref) :
-    eval.paths.NamedPaths.find self ctx heap memo path ⦃ r =>
-      r.2.1.paths = self.paths ∧
-      FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap self.found.val qs As
-        (r.1, r.2.1.index, r.2.1.found, r.2.2) ⦄ := by
+    {Rref : List Place} (href : InstanceAt c M' K Iref Rref)
+    {S : Type} {walk : eval.paths.PathBuffer S} {slot : plan.typing.Slot S eval.paths.Found}
+    {app : eval.steps.ApplicationBuffer S} {frames : eval.cells.FrameBuffer S}
+    {live : S → Prop} {stopped : S → eval.storage.Stop → Prop} {limit : Nat}
+    (model : FindStorage walk slot app frames limit live stopped) {state : S} (active : live state) (fits : B ≤ limit)
+    (budget : heap.cells.val.length + c.requestPaths ≤ limit + self.found.val.length) :
+    eval.paths.NamedPaths.find walk slot app frames self ctx heap memo path state ⦃ r =>
+      match r.1 with
+      | .Err reason => stopped r.2.2.2 reason ∧ HeapExtends heap r.2.2.1 ∧
+          WfHeap ctx.program.exprs.nodes.val r.2.2.1
+      | .Ok answer => live r.2.2.2 ∧
+          eval.paths.NamedPaths.find plainPaths foundSlot foundInstances directFrames
+            self ctx heap memo path () = ok (.Ok answer,r.2.1,r.2.2.1,()) ∧
+          r.2.1.paths = self.paths ∧
+          FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap self.found.val qs As
+            (answer,r.2.1.index,r.2.1.found,r.2.2.1) ⦄ := by
+  let resume := fun {T : Type} (paths : eval.paths.PathBuffer T) (store : plan.typing.Slot T eval.paths.Found)
+      (frame : eval.cells.FrameBuffer T) (h : eval.heap.Heap) (base : eval.paths.NamedPaths) (s : T) => do
+    let (answer,next) ← eval.paths.ascend_to_known paths h base.index 0#usize path s
+    let step ← core.result.Result.Insts.CoreOpsTry.branch answer
+    match step with
+    | core.ops.control_flow.ControlFlow.Continue pair =>
+      let (k,steps) := pair
+      let (r,pi,v,h1,t) ← eval.paths.NamedPaths.find_loop1 paths store frame base.paths base.index
+        base.found ctx.program ctx.annotations ctx.tables ctx.request h memo next k steps steps.len
+      ok (r,{base with index := pi, found := v},h1,t)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let fail ← core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        (core.result.Result Usize eval.outcome.Place) (core.convert.FromSame eval.storage.Stop) residual
+      ok (fail,base,h,next)
   have rest : ∀ (heap1 : eval.heap.Heap) (pi : eval.paths.PathIndex)
-      (v : alloc.vec.Vec eval.paths.Found) (qs1 : List Usize) (As1 : List FAbs),
+      (v : alloc.vec.Vec eval.paths.Found) (qs1 : List Usize) (As1 : List FAbs) (s : S),
       StepEnvCore ctx heap1 c memo es →
       FoundRep ctx.program.exprs.nodes.val heap1 c (Memo.ofEntries es) pi v.val qs1 As1 →
       v.val ≠ [] → (∀ q ∈ qs1, q.val < B) → heap1.cells.val.length + B + 3 ≤ Usize.max →
-      PathRep heap1 path.val K →
-      (do
-        let (k, steps) ← eval.paths.known_above heap1 pi 0#usize path
-        let i := alloc.vec.Vec.len steps
-        let (r, pi1, v1, heap2) ←
-          eval.paths.NamedPaths.find_loop self.paths pi v ctx.program ctx.annotations
-            ctx.tables ctx.request heap1 memo k steps i
-        ok (r, ({ self with index := pi1, found := v1 } : eval.paths.NamedPaths), heap2)) ⦃ r =>
-        r.2.1.paths = self.paths ∧
-        FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs1 As1
-          (r.1, r.2.1.index, r.2.1.found, r.2.2) ⦄ := by
-    intro heap1 pi v qs1 As1 hE1 hF1 hne hB1 hroom1 hp1
+      PathRep heap1 path.val K → live s → heap1.cells.val.length + c.requestPaths ≤ limit + v.val.length →
+      resume walk slot frames heap1 {self with index := pi,found := v} s ⦃ r =>
+        match r.1 with
+        | .Err reason => stopped r.2.2.2 reason ∧ HeapExtends heap1 r.2.2.1 ∧
+            WfHeap ctx.program.exprs.nodes.val r.2.2.1
+        | .Ok answer => live r.2.2.2 ∧
+            resume plainPaths foundSlot directFrames heap1 {self with index := pi,found := v} () =
+              ok (.Ok answer,r.2.1,r.2.2.1,()) ∧
+            r.2.1.paths = self.paths ∧
+            FindPost ctx.program.exprs.nodes.val c (Memo.ofEntries es) K B heap1 v.val qs1 As1
+              (answer,r.2.1.index,r.2.1.found,r.2.2.1) ⦄ := by
+    intro heap1 pi v qs1 As1 s hE1 hF1 hne hB1 hroom1 hp1 here cap
     have hwf1 : WfHeap ctx.program.exprs.nodes.val heap1 := hE1.2.1.2.2.1
-    refine spec_bind (known_above_spec hwf1 hF1.ix (hF1.zero_mem hwf1 hne) path K hp1) ?_
-    rintro ⟨k, steps⟩ ⟨hway, hnew, p0, hp0, hp0r, -⟩
-    simp only at hway hnew hp0 hp0r ⊢
+    have few := hF1.length_le hwf1 hE1.2.2.1.2.2.1
+    obtain ⟨index,_,granted,alive,deny⟩ := model.cache here
+    obtain ⟨⟨route,t⟩,call,post⟩ := Lemma.Link.s1_spec_exists
+      (ascend_spec index granted hwf1 (· ∈ qs1) (fun p i => qs1[i.val]? = some p)
+        (ix_get hF1.ix) (hF1.zero_mem hwf1 hne) path K hp1 (by omega))
+    simp [resume,call,core.result.Result.Insts.CoreOpsTry.branch]
+    cases route with
+    | Err reason =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,spec_ok]
+      exact ⟨deny t reason post,heapExtends_refl _,hwf1⟩
+    | Ok val =>
+    obtain ⟨k,steps⟩ := val
+    obtain ⟨ready,plain,hway,hnew,p0,hp0,hp0r,_⟩ := post
+    simp only at hway hnew hp0 hp0r
     have hkl : k.val < qs1.length := (List.getElem?_eq_some_iff.mp hp0).1
     have hklA : k.val < As1.length := by rw [hF1.lenA, ← hF1.lenq]; exact hkl
     have hklf : k.val < v.val.length := by rw [← hF1.lenq]; exact hkl
@@ -356,12 +489,18 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     have hkf : v.val[k.val]? = some v.val[k.val] := List.getElem?_eq_getElem hklf
     obtain ⟨e1, -⟩ := hF1.ent _ _ _ _ hp0 hkf hkA
     have hAk := Lists.pathFun e1 _ hp0r
-    refine spec_bind (find_loop_ok hE1 self.paths hF1 hB1 hroom1 hK hle href hway hnew
-      (fun st hst => lt_of_le_of_lt (WayRep.le_path hwf1 hway hp1 st hst) hpB) hkA hAk) ?_
-    rintro ⟨r, pi1, v1, heap2⟩ hpost
-    show (ok _) ⦃ _ ⦄
-    simp only [spec_ok]
-    exact ⟨trivial, hpost⟩
+    obtain ⟨⟨decision,ix,dst,out,u⟩,ran,done⟩ := Lemma.Link.s1_spec_exists
+      (find_loop_ok hE1 self.paths hF1 hB1 hroom1 hK hle href hway hnew
+        (fun st hst => lt_of_le_of_lt (WayRep.le_path hwf1 hway hp1 st hst) hpB) hkA hAk
+        model (alive _ ready) fits cap)
+    simp [ran,plain,spec_ok]
+    cases decision with
+    | Err reason => exact done
+    | Ok answer =>
+      obtain ⟨paid,run,holds⟩ := done
+      simp only at run
+      simp [run]
+      exact ⟨paid,holds⟩
   obtain ⟨⟨hP, hAnn, hReq⟩, ⟨hWP, hWA, hWH, hWR, hT⟩, -⟩ := id hE
   have hI : GvInternAt ctx.program.exprs.nodes.val := gvInternAt_of hWP.1
   have hemp : alloc.vec.Vec.is_empty self.found = ok (decide (self.found.length = 0)) := rfl
@@ -380,7 +519,7 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       (ix_insert hF.ix 0#usize 0#usize (by simp) (by simp; scalar_tac) rfl)
     simp only at hpi1
     obtain ⟨v1, hv1e, hv1⟩ := gv_push_ok self.found
-      ({ «instance» := inst, reads := alloc.vec.Vec.new eval.outcome.Place, above := 0#usize } :
+      ({ «instance» := inst, reads := .Empty, above := 0#usize } :
         eval.paths.Found) (by rw [hz']; simp; scalar_tac)
     rw [hz'] at hv1
     simp only [List.nil_append] at hv1 hpi1
@@ -397,21 +536,54 @@ theorem find_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
       subst hq hf hA
       exact ⟨PathRep.nil hwf2.1, .inl rfl, by simpa using InstanceAt.root rfl, hinst,
         fun _ => ⟨rfl, rfl⟩, fun h => absurd h (by omega)⟩
-    simp only [hz, decide_true, ite_true, hmk, bind_ok, uncurry_apply_pair, hins, hv1e]
-    refine spec_mono (rest heap2 pi1 v1 _ _ (Lemma.Link.ga_stepEnv_ext hE hext2 hwf2) hF1
+    have few : self.found.val.length = 0 := by rw [hz']; rfl
+    obtain ⟨s1,⟨made,grant⟩ | ⟨reason,made,deny⟩⟩ :=
+      model.root active _ _ _ _ (by omega) (by omega) hWH.inv.few.2.2.2.2.1 hmk
+    case inr =>
+      simp [hz,decide_true,made,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,spec_ok]
+      exact ⟨deny,heapExtends_refl _,hWH⟩
+    rcases model.insert grant hF.ix hF.lenq (by omega) (by omega) hins hv1e with
+      ⟨s2,s3,registered,stored,alive⟩ | ⟨why,s2,held,registered,stop⟩ |
+      ⟨why,s2,s3,held,registered,stored,stop⟩
+    case inr.inl =>
+      simp [hz,decide_true,made,registered,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,spec_ok]
+      exact ⟨stop,hext2,hwf2⟩
+    case inr.inr =>
+      simp [hz,decide_true,made,registered,stored,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,spec_ok]
+      exact ⟨stop,hext2,hwf2⟩
+    simp only [hz,decide_true,ite_true,made,registered,stored,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.instance,
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer.register,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,hmk,hins,hv1e]
+    refine spec_mono (rest heap2 pi1 v1 _ _ s3 (Lemma.Link.ga_stepEnv_ext hE hext2 hwf2) hF1
       (by rw [hv1]; simp) (by
         intro q hq
         rw [List.mem_singleton.mp hq]
         show 0 < B
-        omega) (by omega) (gv_pathRep_ext hext2 hp)) ?_
-    rintro ⟨r, self', heap'⟩ ⟨h1, h2⟩
-    refine ⟨h1, FindPost.trans hext2 hsm2 (List.nil_prefix) (List.nil_prefix) ?_ ?_ h2⟩
+        omega) (by omega) (gv_pathRep_ext hext2 hp) alive
+        (by rw [hv1]; simp; omega)) ?_
+    rintro ⟨decision,self',heap',t⟩ post
+    cases decision with
+    | Err reason =>
+      obtain ⟨stop,ext,wf⟩ := post
+      exact ⟨stop,heapExtends_trans hext2 ext,wf⟩
+    | Ok answer =>
+    obtain ⟨live',plain,h1,h2⟩ := post
+    refine ⟨live',plain,h1, FindPost.trans hext2 hsm2 (List.nil_prefix) (List.nil_prefix) ?_ ?_ h2⟩
     · rw [hz']; exact List.nil_prefix
     · rw [hz', hv1]; simp; omega
   · have hne : self.found.val ≠ [] := fun h => hz (by
       have := congrArg List.length h
       simpa using this)
-    simp only [hz, decide_false, Bool.false_eq_true, ite_false, bind_ok, uncurry_apply_pair]
-    exact rest heap self.index self.found qs As hE hF hne hB (by omega) hp
+    simp only [hz, decide_false, Bool.false_eq_true, ite_false]
+    exact rest heap self.index self.found qs As state hE hF hne hB (by omega) hp active budget
+
 
 end Lemma.Machine

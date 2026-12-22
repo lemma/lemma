@@ -45,7 +45,12 @@ rule child_count: root.children -> count
     );
     assert_eq!(
         engine
-            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "catalog",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["child_count"],
         2
     );
@@ -70,7 +75,7 @@ rule found: (root.children -> find "right").name
 "#,
     );
     assert!(
-        matches!(engine.evaluate("catalog","2026-10-05",lemma_engine::data!{}).expect("evaluate")["found"].value(), Some(lemma_engine::Value::Text(s)) if s == "right")
+        matches!(engine.evaluate("catalog","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["found"].value(), Some(lemma_engine::Value::Text(s)) if s == "right")
     );
 }
 
@@ -93,7 +98,12 @@ rule found: (menu -> where price > 3 -> find "mocha").price
     );
     assert_eq!(
         engine
-            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "coffee_order",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["found"],
         5
     );
@@ -138,6 +148,7 @@ rule found: (items -> key code -> find "c").price
         let response = engine
             .evaluate(
                 "shop",
+                "2026",
                 "2026",
                 lemma_engine::data! {
                     "items":[{"code":"a","price":1},{"price":2},{"code":"c","price":3}]
@@ -298,7 +309,12 @@ rule latte: (menu -> key drink -> find "latte").price
     );
     assert_eq!(
         engine
-            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "coffee_order",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["latte"],
         4
     );
@@ -368,7 +384,12 @@ rule child_count: root.children -> count
     );
     assert_eq!(
         engine
-            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "catalog",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["child_count"],
         2
     );
@@ -447,7 +468,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "coffee_order",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         0
     );
@@ -967,7 +993,9 @@ data menu: menu_item list
         ),
     ]);
     for year in ["2024", "2025"] {
-        let response = engine.evaluate("coffee_order", year, Data::new()).unwrap();
+        let response = engine
+            .evaluate("coffee_order", year, year, Data::new())
+            .unwrap();
         assert_eq!(value(&response, "menu.1.drink"), "espresso");
         assert_eq!(value(&response, "menu.2.drink"), "latte");
     }
@@ -991,7 +1019,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("catalog", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "catalog",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         1
     );
@@ -1152,6 +1185,7 @@ rule n:
         .evaluate(
             "coffee_order",
             &crate::temporal::date(2026, 1, 1),
+            &crate::temporal::date(2026, 1, 1),
             Data::new(),
         )
         .unwrap();
@@ -1181,7 +1215,7 @@ rule listed: items -> find wanted
 "#,
     );
     let answer = engine
-        .evaluate("order", "2026", lemma_engine::data! {})
+        .evaluate("order", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     let graph = answer["listed"].explain();
     assert!(matches!(

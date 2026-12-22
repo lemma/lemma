@@ -6,7 +6,7 @@ use lemma_engine::{data, Engine, Error, Plan};
 fn load(code: &str) -> Result<Plan, Error> {
     let mut engine = Engine::new();
     engine.load(("local_names.lemma", code))?;
-    engine.plan("team", "2026")
+    engine.plan("team")
 }
 
 #[test]
@@ -25,7 +25,10 @@ rule headcount: staff -> count
 "#,
     )
     .expect("`e` is the local name of `employee`");
-    assert_eq!(engine.evaluate(data! {}).expect("team")["headcount"], 2);
+    assert_eq!(
+        engine.evaluate("2026", "2026", data! {}).expect("team")["headcount"],
+        2
+    );
 }
 
 #[test]
@@ -42,7 +45,7 @@ data staff: employee list
 "#,
     )
     .expect("direct row spec");
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(answer.get("staff.1.salary").unwrap(), 10);
 }
 
@@ -59,7 +62,7 @@ data staff: employee list
 "#,
     )
     .expect("direct row spec");
-    let answer = plan.evaluate(data! {}).unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert_eq!(answer.get("staff.1.salary").unwrap(), 10);
 }
 
@@ -86,7 +89,7 @@ rule from_b: b.r
         .expect("`a` is spec `b`, `b` is spec `c`");
 
     let response = engine
-        .evaluate("app", "2026", data! {})
+        .evaluate("app", "2026", "2026", data! {})
         .expect("app evaluates");
     assert_eq!(response["from_a"], 2);
     assert_eq!(response["from_b"], 3);

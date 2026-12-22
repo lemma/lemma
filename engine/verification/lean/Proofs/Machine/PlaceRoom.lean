@@ -163,6 +163,20 @@ theorem operand_len_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       | none => rw [hl] at ho1; exact ho1.elim
       | some ts => rw [hl] at ho1; simpa using ho1
 
+theorem key_count {P : Program} {A : Annotations} (typed : WellTyped P A)
+    {i : Nat} {D : Definition} (hi : P.definitions[i]? = some D) :
+    D.key.length ≤ P.memberCount := by
+  have valid := (typed.2.2 i D hi).1.2.2.2
+  have keys : D.key ⊆ D.members.map (·.label) := by
+    intro k hk
+    obtain ⟨m,hm⟩ := Option.isSome_iff_exists.mp (valid.2.1 k hk)
+    exact List.mem_map.mpr ⟨m,member_mem_label hm⟩
+  have len := List.Nodup.length_le_of_subset valid.1 keys
+  rw [List.length_map] at len
+  have members : D.members.length ≤ P.memberCount :=
+    List.le_sum_of_mem (List.mem_map.mpr ⟨D,List.mem_of_getElem? hi,rfl⟩)
+  exact len.trans members
+
 /-- A valid key names distinct members, each counted in the program. -/
 theorem maxKey_lt {c : Ctx} (fit : c.prog.Fits) (setup : Setup c c.ann) :
     c.prog.maxKey < Usize.max := by
@@ -179,15 +193,7 @@ theorem maxKey_lt {c : Ctx} (fit : c.prog.Fits) (setup : Setup c c.ann) :
     intro sub
     have mem := sub (List.mem_cons_self (a := D) (l := ds))
     obtain ⟨i,hi⟩ := List.mem_iff_getElem?.mp mem
-    have valid := (setup.planned.htyped.2.2 i D hi).1.2.2.2
-    have keys : D.key ⊆ D.members.map (·.label) := by
-      intro k hk
-      obtain ⟨m,hm⟩ := Option.isSome_iff_exists.mp (valid.2.1 k hk)
-      exact List.mem_map.mpr ⟨m,member_mem_label hm⟩
-    have len := List.Nodup.length_le_of_subset valid.1 keys
-    rw [List.length_map] at len
-    have members : D.members.length ≤ c.prog.memberCount :=
-      List.le_sum_of_mem (List.mem_map.mpr ⟨D,mem,rfl⟩)
+    have len := key_count setup.planned.htyped hi
     exact max_lt (show D.key.length < Usize.max by omega) (ih (fun _ hx => sub (List.mem_cons_of_mem _ hx)))
 
 /-- What `rule_room` has checked when it returns. -/

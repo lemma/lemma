@@ -1,5 +1,5 @@
 module
-public import Proofs.Math.ApproximateObserved
+public import Proofs.Math.ApproximateEnclosures
 public import Proofs.Math.ApproximateReals
 
 /-! The series of `engine/src/core/math/enclosures.rs`: how far their sums are from the real values. -/
@@ -331,9 +331,8 @@ theorem taylor_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
   unfold Watch.enclosures.taylor
   step as ⟨z, hz, hzv⟩
   step as ⟨u, hu, huv⟩
-  have hloop : Watch.enclosures.taylor_loop watch x ⟨z, z, z, z, u, 0#u32⟩ ⦃ p => ∃ j, 0 < j ∧ TaylorInv precision.val (Fraction.value x) j
-        ⟨p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2.1, p.2.2.2.2.2⟩ ∧ j ≤ 40000 ∧
-        Natural.value p.2.2.2.2.1 = 0 ⦄ := by
+  have hloop : Watch.enclosures.taylor_loop watch x ⟨z, z, z, z, u, 0#u32⟩ ⦃ p => ∃ j, 0 < j ∧ TaylorInv precision.val (Fraction.value x) j p ∧ j ≤ 40000 ∧
+        Natural.value p.term = 0 ⦄ := by
     unfold Watch.enclosures.taylor_loop
     apply loop.spec_decr_nat
       (measure := fun (s : math.enclosures.Taylor) => Natural.value s.term)
@@ -362,7 +361,8 @@ theorem taylor_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
       · rw [huv, ite_eq_left rfl, Nat.mul_zero, expTerm_zero, mul_one]
         constructor <;> simp
       · simp
-  step with hloop as ⟨p0, p1, p2, p3, p4, p5, j, hj, h, hj4, ht⟩
+  obtain ⟨p,eq,j,hj,h,hj4,ht⟩ := spec_imp_exists hloop
+  rw [eq,spec_ok]
   refine ⟨h.zeroth, h.first, h.second, h.third, j, hj, hj4, h.zeroth_under, h.first_under,
     h.second_under, h.third_under, ?_⟩
   have := h.term_under.near

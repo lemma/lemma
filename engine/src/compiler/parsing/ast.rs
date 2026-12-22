@@ -1187,9 +1187,11 @@ pub enum TypeConstraintCommand {
     Trait,
     Minimum,
     Maximum,
+    Above,
+    Below,
     Lower,
     Upper,
-    Decimals,
+    Precision,
     Option,
     Options,
     Length,
@@ -1205,9 +1207,11 @@ impl fmt::Display for TypeConstraintCommand {
             TypeConstraintCommand::Trait => "trait",
             TypeConstraintCommand::Minimum => "minimum",
             TypeConstraintCommand::Maximum => "maximum",
+            TypeConstraintCommand::Above => "above",
+            TypeConstraintCommand::Below => "below",
             TypeConstraintCommand::Lower => "lower",
             TypeConstraintCommand::Upper => "upper",
-            TypeConstraintCommand::Decimals => "decimals",
+            TypeConstraintCommand::Precision => "precision",
             TypeConstraintCommand::Option => "option",
             TypeConstraintCommand::Options => "options",
             TypeConstraintCommand::Length => "length",
@@ -1227,10 +1231,12 @@ pub fn try_parse_type_constraint_command(s: &str) -> Option<TypeConstraintComman
         s if s.eq_ignore_ascii_case("unit") => Some(TypeConstraintCommand::Unit),
         s if s.eq_ignore_ascii_case("trait") => Some(TypeConstraintCommand::Trait),
         s if s.eq_ignore_ascii_case("minimum") => Some(TypeConstraintCommand::Minimum),
+        s if s.eq_ignore_ascii_case("above") => Some(TypeConstraintCommand::Above),
+        s if s.eq_ignore_ascii_case("below") => Some(TypeConstraintCommand::Below),
         s if s.eq_ignore_ascii_case("maximum") => Some(TypeConstraintCommand::Maximum),
         s if s.eq_ignore_ascii_case("lower") => Some(TypeConstraintCommand::Lower),
         s if s.eq_ignore_ascii_case("upper") => Some(TypeConstraintCommand::Upper),
-        s if s.eq_ignore_ascii_case("decimals") => Some(TypeConstraintCommand::Decimals),
+        s if s.eq_ignore_ascii_case("precision") => Some(TypeConstraintCommand::Precision),
         s if s.eq_ignore_ascii_case("option") => Some(TypeConstraintCommand::Option),
         s if s.eq_ignore_ascii_case("options") => Some(TypeConstraintCommand::Options),
         s if s.eq_ignore_ascii_case("length") => Some(TypeConstraintCommand::Length),
@@ -1259,9 +1265,11 @@ impl TypeConstraintCommand {
             | TypeConstraintCommand::Trait
             | TypeConstraintCommand::Minimum
             | TypeConstraintCommand::Maximum
+            | TypeConstraintCommand::Above
+            | TypeConstraintCommand::Below
             | TypeConstraintCommand::Lower
             | TypeConstraintCommand::Upper
-            | TypeConstraintCommand::Decimals
+            | TypeConstraintCommand::Precision
             | TypeConstraintCommand::Option
             | TypeConstraintCommand::Length => ContinuationShape::Single,
         }
@@ -1275,9 +1283,11 @@ impl TypeConstraintCommand {
         Self::Trait,
         Self::Minimum,
         Self::Maximum,
+        Self::Above,
+        Self::Below,
         Self::Lower,
         Self::Upper,
-        Self::Decimals,
+        Self::Precision,
         Self::Option,
         Self::Options,
         Self::Length,

@@ -1,7 +1,8 @@
 module
 public import Proofs.Primitives.DimensionsMerge
+public import Proofs.Plan.BinderSlice
 
-/-! The helpers of `engine/src/core/primitives.rs` on dimensions and texts: `copied`, `same_dimension`,
+/-! The helpers of `engine/src/core/primitives.rs` on dimensions and texts: `copy_slice`, `same_dimension`,
 `same_text`, the sum, the difference and the multiple of dimensions, and `small_integer`. -/
 
 @[expose] public section
@@ -10,27 +11,28 @@ open Aeneas Aeneas.Std Result ControlFlow WP
 
 namespace Lemma.Proofs
 
-theorem copied_spec (d : Slice (Usize × I64)) : primitives.copied d ⦃ r => r.val = d.val ⦄ := by
-  unfold primitives.copied primitives.copied_loop
-  apply loop.spec_decr_nat
-    (measure := fun (p : alloc.vec.Vec (Usize × I64) × Usize) => d.val.length - p.2.val)
-    (inv := fun p => p.2.val ≤ d.val.length ∧ p.1.val = d.val.take p.2.val)
-  · rintro ⟨c, i⟩ ⟨hi, hl⟩
-    unfold primitives.copied_loop.body
-    simp only at hi hl ⊢
-    split_ifs with h
-    · have hlen : c.val.length = i.val := by rw [hl, List.length_take]; scalar_tac
-      step as ⟨x, hx⟩
-      step as ⟨c', hc'⟩
-      step as ⟨i', hi'⟩
-      have : i.val < d.val.length := by scalar_tac
-      rw [hc', hl, hi', List.take_succ_eq_append_getElem this, hx]
-      simp only [true_and]
-      scalar_tac
-    · simp only [spec_ok, hl]
-      have : i.val = d.val.length := by scalar_tac
-      simp [this]
-  · simp
+open Lemma.Link Lemma.Ir.Execution
+
+theorem fresh_slice_checked {T : Type} (inst : core.marker.Copy T) (d : Slice T) :
+    ∃ r : alloc.vec.Vec T, r.val = d.val ∧ ∀ {M : Type} {trace : CopyTrace M}
+        {slot : plan.premises.TableBuffer M T} {state : M} {prior : List Event} {stride : Nat},
+      trace.Fresh slot stride → trace.live state prior →
+      trace.Returns (prior ++ freshEvents d.val.length stride)
+        (plan.types.copy_slice inst slot d state) r := by
+  obtain ⟨r,_,contents⟩ := spec_imp_exists
+    (CopyTrace.slice_loop d (alloc.vec.Vec.new T) 0#usize (by simp) (by simp))
+  refine ⟨r,contents,?_⟩
+  have slice : r.deref = d := Slice.ext _ _ (by simpa using contents)
+  intro M trace slot state prior stride fresh live
+  have copied := CopyTrace.slice inst fresh live r
+  rw [slice,contents] at copied
+  exact copied
+
+theorem dimension_copy_checked (d : Slice (Usize × I64)) :
+    ∃ r : alloc.vec.Vec (Usize × I64), r.val = d.val ∧
+      DimensionResult (fun slot state => plan.types.copy_slice (BuiltinCopy (Usize × I64)) slot d state)
+        r (freshEvents d.val.length) :=
+  fresh_slice_checked (BuiltinCopy (Usize × I64)) d
 
 theorem list_eq_iff_getElem? {α : Type} (a b : List α) :
     a = b ↔ a.length = b.length ∧ ∀ k, k < a.length → a[k]? = b[k]? :=
@@ -150,28 +152,6 @@ theorem same_text_spec (a b : Slice U32) :
     · intro e; exact ⟨by scalar_tac, by simp⟩
     · intro ⟨e, _⟩; apply UScalar.eq_of_val_eq; scalar_tac
 
-/-- The sum of two dimensions within the bound: never leaves `i64`. -/
-theorem dimension_sum_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val) (hb : DimShape b.val)
-    (hba : DimBound a.val) (hbb : DimBound b.val)
-    (hlen : a.val.length + b.val.length < Usize.max) :
-    primitives.dimension_sum a b ⦃ r =>
-      ∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = dimOf a.val + dimOf b.val ⦄ := by
-  unfold primitives.dimension_sum
-  step with dim_combined_spec ha hb hba hbb hlen false as ⟨r, out, ho, hs, hd⟩
-  refine ⟨out, ho, hs, ?_⟩
-  simpa [sgn] using hd
-
-theorem dimension_difference_spec {a b : Slice (Usize × I64)} (ha : DimShape a.val)
-    (hb : DimShape b.val) (hba : DimBound a.val) (hbb : DimBound b.val)
-    (hlen : a.val.length + b.val.length < Usize.max) :
-    primitives.dimension_difference a b ⦃ r =>
-      ∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = dimOf a.val - dimOf b.val ⦄ := by
-  unfold primitives.dimension_difference
-  step with dim_combined_spec ha hb hba hbb hlen true as ⟨r, out, ho, hs, hd⟩
-  refine ⟨out, ho, hs, ?_⟩
-  rw [hd, sgn]
-  simp [sub_eq_add_neg]
-
 /-- A product of exponents: the product, or none when it leaves `i64`. -/
 theorem dim_scale_exponent_spec (a n : I64) :
     primitives.scale_exponent a n ⦃ r =>
@@ -253,10 +233,10 @@ theorem ScaleRel.shape {n : ℤ} (hn : n ≠ 0) {out l : List (Usize × I64)}
 
 /-- What the loop of `dimension_scaled` leaves. -/
 theorem dim_scaled_loop_spec (d : Slice (Usize × I64)) (n : I64) :
-    primitives.dimension_scaled_loop d n (alloc.vec.Vec.new (Usize × I64)) true 0#usize ⦃ r =>
+    primitives.scaled_into_loop d n (alloc.vec.Vec.new (Usize × I64)) true 0#usize ⦃ r =>
       (r.2 = true → List.Forall₂ (ScaleRel n.val) r.1.val d.val) ∧
       (r.2 = false → ∃ p ∈ d.val, p.2.val * n.val < -2 ^ 63 ∨ 2 ^ 63 ≤ p.2.val * n.val) ⦄ := by
-  unfold primitives.dimension_scaled_loop
+  unfold primitives.scaled_into_loop
   apply loop.spec_decr_nat
     (measure := fun (p : alloc.vec.Vec (Usize × I64) × Bool × Usize) =>
       d.val.length - p.2.2.val)
@@ -264,7 +244,7 @@ theorem dim_scaled_loop_spec (d : Slice (Usize × I64)) (n : I64) :
       (p.2.1 = true → List.Forall₂ (ScaleRel n.val) p.1.val (d.val.take p.2.2.val)) ∧
       (p.2.1 = false → ∃ p ∈ d.val, p.2.val * n.val < -2 ^ 63 ∨ 2 ^ 63 ≤ p.2.val * n.val))
   · rintro ⟨out, fits, i⟩ ⟨hi, hf, hb⟩
-    unfold primitives.dimension_scaled_loop.body
+    unfold primitives.scaled_into_loop.body
     simp only at hi hf hb ⊢
     split_ifs with h1 h2
     · have hia : i.val < d.val.length := by scalar_tac
@@ -300,11 +280,12 @@ theorem dim_scaled_loop_spec (d : Slice (Usize × I64)) (n : I64) :
 
 /-- A dimension multiplied by a whole number: the multiple, or none when an exponent of it leaves
 `i64`, in which case an exponent of the multiple is beyond plus or minus 2^40. -/
-theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (n : I64) :
-    primitives.dimension_scaled d n ⦃ r =>
-      (∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = n.val • dimOf d.val) ∨
+private theorem scaled_into_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (n : I64) :
+    primitives.scaled_into d n (alloc.vec.Vec.new (Usize × I64)) ⦃ r =>
+      (∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = n.val • dimOf d.val ∧
+        out.val.length ≤ d.val.length) ∨
       (r = none ∧ ∃ p ∈ d.val, 2 ^ 40 < (n.val * p.2.val).natAbs) ⦄ := by
-  unfold primitives.dimension_scaled
+  unfold primitives.scaled_into
   split_ifs with hn
   · have hn0 : n.val ≠ 0 := by
       intro h; apply bne_iff_ne.mp hn; apply IScalar.eq_of_val_eq; simpa using h
@@ -313,7 +294,7 @@ theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (
     · simp only [spec_ok]
       left
       obtain ⟨hs, hd⟩ := ScaleRel.shape hn0 (hfit hf) hd
-      exact ⟨out, by simp, hs, hd⟩
+      exact ⟨out, by simp, hs, hd,(hfit hf).length_eq.le⟩
     · simp only [spec_ok]
       right
       refine ⟨by simp, ?_⟩
@@ -326,7 +307,44 @@ theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (
     have hn0 : n.val = 0 := by
       simp only [ne_eq, not_not, bne_iff_ne] at hn
       rw [hn]; rfl
-    exact ⟨alloc.vec.Vec.new _, by simp, by simpa using DimShape.nil, by simp [hn0, dimOf]⟩
+    exact ⟨alloc.vec.Vec.new _, by simp, by simpa using DimShape.nil, by simp [hn0, dimOf],by simp⟩
+
+theorem dimension_scaled_checked {d : Slice (Usize × I64)} (hd : DimShape d.val) (n : I64) :
+    ∃ r, ((∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = n.val • dimOf d.val ∧
+        out.val.length ≤ d.val.length) ∨
+      (r = none ∧ ∃ p ∈ d.val, 2 ^ 40 < (n.val * p.2.val).natAbs)) ∧
+      DimensionResult (fun slot state => primitives.try_scaled slot state d n)
+        (r : Option (alloc.vec.Vec (Usize × I64))) (fun stride => scaleDimension stride d.val.length n.val) := by
+  obtain ⟨r,run,spec⟩ := spec_imp_exists (scaled_into_spec hd n)
+  refine ⟨r,spec,?_⟩
+  intro M trace slot state prior stride fresh live
+  let size := if n = 0#i64 then 0#usize else d.len
+  have count : size.val = if n.val = 0 then 0 else d.val.length := by
+    unfold size
+    split_ifs <;> scalar_tac
+  have alloc := fresh live size
+  rw [count] at alloc
+  apply alloc.map
+  · intro t call
+    unfold size at call
+    by_cases h : n = 0#i64 <;> simp only [h,↓reduceIte] at call run <;>
+      simp [primitives.try_scaled,h,call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,run]
+  · intro t reason stop
+    unfold size at stop
+    by_cases h : n = 0#i64 <;> simp only [h,↓reduceIte] at stop <;>
+      simp [primitives.try_scaled,h,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+
+theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (n : I64) :
+    primitives.dimension_scaled d n ⦃ r =>
+      (∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = n.val • dimOf d.val) ∨
+      (r = none ∧ ∃ p ∈ d.val, 2 ^ 40 < (n.val * p.2.val).natAbs) ⦄ := by
+  obtain ⟨r,meaning,checked⟩ := dimension_scaled_checked hd n
+  have call := checked.direct
+  simp only [primitives.dimension_scaled,call,bind_ok,uncurry,plan.types.copied,spec_ok]
+  rcases meaning with ⟨out,h,shape,value,_⟩ | overflow
+  · exact .inl ⟨out,h,shape,value⟩
+  · exact .inr overflow
 
 /-- A whole number as an `i64`: none only outside the range. -/
 theorem small_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) {m : ℤ}

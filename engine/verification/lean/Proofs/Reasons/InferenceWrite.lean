@@ -31,7 +31,7 @@ theorem Tracks.check {nested : Bool} {α : Type} {run : ReadCall α} {value : α
   obtain ⟨final,eq,rest⟩ := tail result direct
   refine ⟨final,eq,?_⟩
   intro base
-  obtain ⟨req,room,run⟩ := calls.scheduled.requests
+  obtain ⟨req,room,run⟩ := calls.scheduled.requests (nested := nested)
     (fun p => calls.observed p.toObservedHost (fun _ => p)) w.host w.machine w.live
   let requests := req (w.inference base).val base
   let seen := base ++ requests

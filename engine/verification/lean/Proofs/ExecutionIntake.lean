@@ -20,7 +20,7 @@ theorem checked_intake (b : IntakeHost host m live)
     (here : live state prior) (passed : Passed m prior)
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hplan : Planned c.prog c.ann) :
     eval.try_intake host ctx heap state ⦃ r => match r.1 with
-      | .Err reason => IntakeStop b state prior reason
+      | .Err reason => IntakeStop b state prior r.2 reason
       | .Ok accepted => (∃ history, IntakeHistory b state prior r.2 history) ∧
         (accepted = true ↔ c.Intake) ⦄ := by
   obtain ⟨hprog, _, hreq⟩ := hrep
@@ -45,7 +45,7 @@ theorem intake_completes (b : IntakeHost host m live)
     obtain ⟨⟨history,steps⟩,valid⟩ := post
     exact ⟨accepted,next,history,call,valid,steps,steps.current⟩
   | Err reason =>
-    obtain ⟨s,events,t,writes,steps,action,failed⟩ := post
+    obtain ⟨s,events,writes,steps,action,failed⟩ := post
     obtain ⟨_,before,bytes,_,_,deny⟩ := failed.denied steps.current.2 (space steps action)
     simp [grants] at deny
 

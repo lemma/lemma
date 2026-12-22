@@ -1,5 +1,6 @@
 module
 public import Proofs.Math.Notions
+public import Proofs.Math.ApproximateObserved
 public import Proofs.Math.ApproximateAngles
 public import Proofs.Math.Irrational
 

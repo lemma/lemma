@@ -2,9 +2,13 @@
 //! Lean `Sc.cmp`, `scOf`, `opCmp`, `orderedRange`, `partMatches`, `Conflict`, `EmptyPart`.
 
 use crate::eval::copies::copy_words;
+use crate::eval::heap::Number;
 use crate::eval::heap::{mix, mix_number, mix_words, number_view, Cell, Draft, Heap, Measure};
+use crate::eval::storage::{Stop, Storage};
 use crate::math::orders::{compare_words, Order};
-use crate::math::rationals::{self, Rational};
+use crate::math::rationals;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
 use crate::primitives::Sc;
 
 /// The order of two texts by code points, a prefix before what it is a prefix of.
@@ -76,63 +80,76 @@ pub fn sc_kind(heap: &Heap, value: usize) -> Option<usize> {
 
 /// The number of a value that is a number or an amount of a dimension (`Sc.num`), or of an
 /// amount of the ratio (`Sc.ratio`).
-fn number_of(heap: &Heap, value: usize, ratio: bool) -> Option<Rational> {
+fn number_of(heap: &Heap, value: usize, ratio: bool) -> Option<Number> {
     match &heap.cells[value] {
-        Cell::Num(x) => {
-            if ratio {
-                None
-            } else {
-                Some(heap.rational(*x))
-            }
-        }
-        Cell::Amount(x, Measure::Dimension(_)) => {
-            if ratio {
-                None
-            } else {
-                Some(heap.rational(*x))
-            }
-        }
-        Cell::Amount(x, Measure::Ratio) => {
-            if ratio {
-                Some(heap.rational(*x))
-            } else {
-                None
-            }
-        }
+        Cell::Num(x) | Cell::Amount(x, Measure::Dimension(_)) if !ratio => Some(*x),
+        Cell::Amount(x, Measure::Ratio) if ratio => Some(*x),
         _ => None,
     }
 }
 
-/// The order of the operand values of two values, read in place (a text is not copied): Lean
-/// `opCmp`.
+/// The order of the scalar values. A text is compared in place.
 pub fn op_cmp(heap: &Heap, a: usize, b: usize) -> Option<Order> {
+    match try_op_cmp(&mut Direct, heap, a, b) {
+        Ok(order) => order,
+        Err(_) => panic!("BUG: direct comparison requires representable products"),
+    }
+}
+
+pub(super) fn try_op_cmp<M: TableBuffer<u32>>(
+    host: &mut M,
+    heap: &Heap,
+    a: usize,
+    b: usize,
+) -> Result<Option<Order>, Stop> {
     match (&heap.cells[a], &heap.cells[b]) {
         (Cell::Bool(x), Cell::Bool(y)) => {
             if *x == *y {
-                Some(Order::Equal)
+                Ok(Some(Order::Equal))
             } else if !*x {
-                Some(Order::Less)
+                Ok(Some(Order::Less))
             } else {
-                Some(Order::Greater)
+                Ok(Some(Order::Greater))
             }
         }
-        (Cell::Text(s), Cell::Text(t)) => Some(compare_texts(heap.words_of(*s), heap.words_of(*t))),
+        (Cell::Text(s), Cell::Text(t)) => {
+            Ok(Some(compare_texts(heap.words_of(*s), heap.words_of(*t))))
+        }
         _ => {
             let ratio = matches!(&heap.cells[a], Cell::Amount(_, Measure::Ratio));
             match (number_of(heap, a, ratio), number_of(heap, b, ratio)) {
-                (Some(x), Some(y)) => Some(rationals::compare(&x, &y)),
-                _ => None,
+                (Some(x), Some(y)) => {
+                    let lhs = heap.try_rational(x, host)?;
+                    let rhs = heap.try_rational(y, host)?;
+                    Ok(Some(rationals::try_compare(host, &lhs, &rhs)?))
+                }
+                _ => Ok(None),
             }
         }
+    }
+}
+
+pub(super) fn endpoints(a: usize, b: usize, order: Option<Order>) -> (usize, usize) {
+    match order {
+        Some(Order::Greater) => (b, a),
+        _ => (a, b),
     }
 }
 
 /// A range with its ends in order: Lean `orderedRange`.
 pub fn ordered_range(heap: &mut Heap, a: usize, b: usize) -> usize {
-    match op_cmp(heap, a, b) {
-        Some(Order::Greater) => heap.intern(Draft::Range(b, a)),
-        _ => heap.intern(Draft::Range(a, b)),
-    }
+    let (lo, hi) = endpoints(a, b, op_cmp(heap, a, b));
+    heap.intern(Draft::Range(lo, hi))
+}
+
+pub(super) fn try_ordered_range<M: Storage>(
+    host: &mut M,
+    heap: &mut Heap,
+    a: usize,
+    b: usize,
+) -> Result<usize, Stop> {
+    let (lo, hi) = endpoints(a, b, try_op_cmp(host, heap, a, b)?);
+    heap.try_range(lo, hi, host)
 }
 
 /// Whether the order is `some lt`.
@@ -264,53 +281,101 @@ pub fn of_one_kind(heap: &Heap, vs: &[usize]) -> bool {
 
 /// Whether the value `a` goes after the value `b` in an order ascending or descending by their
 /// scalars.
-fn goes_after(heap: &Heap, descending: bool, a: usize, b: usize) -> bool {
-    let order = op_cmp(heap, a, b);
-    if descending {
+fn goes_after<M: TableBuffer<u32>>(
+    heap: &Heap,
+    descending: bool,
+    a: usize,
+    b: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    let order = try_op_cmp(host, heap, a, b)?;
+    Ok(if descending {
         matches!(order, Some(Order::Less))
     } else {
         matches!(order, Some(Order::Greater))
+    })
+}
+
+/// The positions of values of one kind in stable scalar order.
+pub fn sorted_positions(heap: &Heap, descending: bool, vs: &[usize]) -> Vec<usize> {
+    match try_sorted_positions(heap, descending, vs, &mut Direct) {
+        Ok(order) => order,
+        Err(_) => panic!("BUG: direct position sorting cannot stop"),
     }
 }
 
-/// The positions of values of one kind (`of_one_kind`), ordered ascending or descending by their
-/// scalars, equal ones keeping their order: a stable merge sort from runs of one, without
-/// recursion. A run is merged with the run after it by taking the position of the later run only
-/// when the value of the earlier one goes after it.
-pub fn sorted_positions(heap: &Heap, descending: bool, vs: &[usize]) -> Vec<usize> {
+/// Each pass starts with room for exactly one position per key.
+pub(super) fn try_sorted_positions<M: TableBuffer<u32> + TableBuffer<usize>>(
+    heap: &Heap,
+    descending: bool,
+    vs: &[usize],
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     let n = vs.len();
-    let mut order = Vec::new();
+    let mut order = host.fresh(n)?;
     let mut i = 0;
     while i < n {
         order.push(i);
         i += 1;
     }
     let mut width = 1;
-    while width < n {
-        let mut merged = Vec::new();
-        let mut start = 0;
-        while start < n {
-            let mid = if n - start > width { start + width } else { n };
-            let end = if n - mid > width { mid + width } else { n };
-            let mut a = start;
-            let mut b = mid;
-            while a < mid || b < end {
-                if b == end
-                    || (a < mid && !goes_after(heap, descending, vs[order[a]], vs[order[b]]))
-                {
-                    merged.push(order[a]);
-                    a += 1;
-                } else {
-                    merged.push(order[b]);
-                    b += 1;
-                }
-            }
-            start = end;
+    loop {
+        if width >= n {
+            return Ok(order);
         }
-        order = merged;
+        let merged = host.fresh(n)?;
+        order = merge_pass(heap, descending, vs, &order, width, merged, host)?;
         width = if width <= n / 2 { width * 2 } else { n };
     }
-    order
+}
+
+fn merge_pass<M: TableBuffer<u32>>(
+    heap: &Heap,
+    descending: bool,
+    vs: &[usize],
+    order: &[usize],
+    width: usize,
+    mut merged: Vec<usize>,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
+    let n = vs.len();
+    let mut start = 0;
+    loop {
+        if start >= n {
+            return Ok(merged);
+        }
+        let mid = if n - start > width { start + width } else { n };
+        let end = if n - mid > width { mid + width } else { n };
+        merged = merge_runs(heap, descending, vs, order, (start, mid, end), merged, host)?;
+        start = end;
+    }
+}
+
+/// Equal keys always take the left position first.
+fn merge_runs<M: TableBuffer<u32>>(
+    heap: &Heap,
+    descending: bool,
+    vs: &[usize],
+    order: &[usize],
+    runs: (usize, usize, usize),
+    mut merged: Vec<usize>,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
+    let (mut a, mid, end) = runs;
+    let mut b = mid;
+    loop {
+        if a >= mid && b >= end {
+            return Ok(merged);
+        }
+        if b == end || (a < mid && !goes_after(heap, descending, vs[order[a]], vs[order[b]], host)?)
+        {
+            merged.push(order[a]);
+            a += 1;
+        } else {
+            merged.push(order[b]);
+            b += 1;
+        }
+    }
 }
 
 /// The hash of the scalar of a value that has one, read in place: values whose scalars are equal

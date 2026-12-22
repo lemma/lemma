@@ -94,16 +94,20 @@ uses fx
   -> effective booking_date
 rule weight: 5 kg";
     let engine = document::load_ok(source);
-    let plan = engine.plan("invoice", "2026").unwrap();
+    let plan = engine.plan("invoice").unwrap();
     for date in ["2025-03-01", "2026-03-01"] {
         let result = plan
             .evaluate(
+                "2026",
+                "2026",
                 lemma_engine::data! {"booking_date":lemma_engine::InputValue::Date(date.into())},
             )
             .unwrap();
         document::assert_amount(&result["weight"], "kg", 5, 1);
     }
-    let result = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let result = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert!(result["weight"].needed().is_empty());
     let invalid = source.replace("5 kg", "5 eur");
     assert!(document::load_err(&invalid).contains("different measures"));
@@ -127,13 +131,21 @@ rule literal:
   lines -> sum((1 lines.money.usd) as eur)
 rule out:
   lines -> sum(total as lines.money.usd as number)";
-    let plan = document::load_ok(source).plan("probe", "2026").unwrap();
+    let plan = document::load_ok(source).plan("probe").unwrap();
     let a = plan
-        .evaluate(lemma_engine::data! {"total":"4 eur","lines":[{"base":5}]})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"total":"4 eur","lines":[{"base":5}]},
+        )
         .unwrap();
     assert_eq!(a["out"], 8);
     let b = plan
-        .evaluate(lemma_engine::data! {"total":"10 eur","lines":[{"base":20},{"base":50}]})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"total":"10 eur","lines":[{"base":20},{"base":50}]},
+        )
         .unwrap();
     assert_eq!(b["out"], 7);
     document::assert_amount(&b["literal"], "eur", 7, 1);
@@ -174,13 +186,21 @@ data stappen: stap list
 
 rule totaal:
   stappen -> sum stappen.kosten";
-    let plan = document::load_ok(source).plan("houder", "2026").unwrap();
+    let plan = document::load_ok(source).plan("houder").unwrap();
     let a = plan
-        .evaluate(lemma_engine::data! {"gewicht":2,"stappen":[{"tarief":"2 eur_per_stuk"}]})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"gewicht":2,"stappen":[{"tarief":"2 eur_per_stuk"}]},
+        )
         .unwrap();
     assert_eq!(a["totaal"], 1);
     let missing = plan
-        .evaluate(lemma_engine::data! {"stappen":[{"tarief":"2 eur_per_stuk"}]})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"stappen":[{"tarief":"2 eur_per_stuk"}]},
+        )
         .unwrap();
     assert!(missing["totaal"].needed().contains("gewicht"));
 }
@@ -214,11 +234,18 @@ rule per_meter: total as kcal_per_meter
 rule per_lap: total as kcal_per_lap";
     for imports in ["uses base\nuses tracks", "uses tracks\nuses base"] {
         let text = source.replace("uses base\nuses tracks", imports);
-        let plan = document::load_ok(&text).plan("node", "2026").unwrap();
+        let plan = document::load_ok(&text).plan("node").unwrap();
         let a = plan
-            .evaluate(lemma_engine::data! {"rate":"3 kcal_per_lap"})
+            .evaluate(
+                "2026",
+                "2026",
+                lemma_engine::data! {"rate":"3 kcal_per_lap"},
+            )
             .unwrap();
-        assert!(plan.units("plain").unwrap().contains(&"kcal_per_lap"));
+        assert!(plan
+            .units("2026", "plain")
+            .unwrap()
+            .contains(&"kcal_per_lap"));
         let laps = a["plain"]
             .amount_in("kcal_per_lap")
             .expect("fixed conversion");
@@ -267,7 +294,7 @@ rule pallet_in_kilogram:
 
 rule storage_cost:
     term * weekly";
-    let a=document::load_ok(source).evaluate("storage","2026",lemma_engine::data!{"pallet_weight":"100 kilogram","term":"2 week","weekly":"1 eur_per_pallet_per_week"}).unwrap();
+    let a=document::load_ok(source).evaluate("storage","2026","2026", lemma_engine::data!{"pallet_weight":"100 kilogram","term":"2 week","weekly":"1 eur_per_pallet_per_week"}).unwrap();
     document::assert_amount(&a["storage_cost"], "eur_per_kg", 1, 50);
 }
 
@@ -333,6 +360,7 @@ rule total:
         .evaluate(
             "node",
             "2026",
+            "2026",
             lemma_engine::data! {"segments":5,"part.burn":"100 kcal_per_lap","part.tracks.rate":2},
         )
         .unwrap();
@@ -359,9 +387,9 @@ data lines: line list
   -> with article.price: 12 eur, article.rate: 2
   -> with article.price: 20 eur, article.rate: 4
 rule total: lines -> sum cost";
-    let p = document::load_ok(source).plan("basket", "2026").unwrap();
-    let a = p.evaluate(lemma_engine::data! {}).unwrap();
-    assert_eq!(p.units("total").unwrap(), ["eur"]);
+    let p = document::load_ok(source).plan("basket").unwrap();
+    let a = p.evaluate("2026", "2026", lemma_engine::data! {}).unwrap();
+    assert_eq!(p.units("2026", "total").unwrap(), ["eur"]);
     document::assert_amount(&a["total"], "eur", 32, 1);
     assert!(a["total"].amount_in("usd").is_none());
 }
@@ -381,8 +409,8 @@ uses line
 data lines: line list -> with quantity: 1
 rule first_holder: (lines -> first).wrapper.holder
 rule first_amount: first_holder.amount";
-    let p = document::load_ok(source).plan("order", "2026").unwrap();
-    assert_eq!(p.units("first_amount").unwrap(), ["eur"]);
-    let a = p.evaluate(lemma_engine::data! {}).unwrap();
+    let p = document::load_ok(source).plan("order").unwrap();
+    assert_eq!(p.units("2026", "first_amount").unwrap(), ["eur"]);
+    let a = p.evaluate("2026", "2026", lemma_engine::data! {}).unwrap();
     document::assert_amount(&a["first_amount"], "eur", 5, 1);
 }

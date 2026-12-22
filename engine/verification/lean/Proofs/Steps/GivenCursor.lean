@@ -26,17 +26,17 @@ theorem gvc_body_done {p : ir.program.Program} {a : ir.annotations.Annotations}
     {tb : eval.context.Tables} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {v2 : alloc.vec.Vec Usize}
     {memo : eval.outcome.Memo} {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize} {e : ir.syntax.Elem}
-    {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem} {heap : eval.heap.Heap} {t : Usize}
+    {items : alloc.vec.Vec Usize} {heap : eval.heap.Heap} {t : Usize}
     (ht : t.val < items.val.length)
     {u : Usize} (hu : items.val[t.val]? = some u)
     (hd : ∃ (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
       eval.given.reads_elem
         { program := p, annotations := a, tables := tb,
           request := { values := v, entries := v1, first := v2 } } heap memo known
-        { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e1
+        { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e
         u = ok (.Done rs o, heap)) :
     ∃ t' : Usize, t'.val = t.val + 1 ∧
-      eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items e1 heap t =
+      eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items heap t =
         ok (ControlFlow.cont (heap, t')) := by
   obtain ⟨rs, o, hrun⟩ := hd
   have hcmp : t < alloc.vec.Vec.len items := by simp [alloc.vec.Vec.len]; scalar_tac
@@ -59,10 +59,10 @@ theorem gvc_body_end {p : ir.program.Program} {a : ir.annotations.Annotations}
     {tb : eval.context.Tables} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {v2 : alloc.vec.Vec Usize}
     {memo : eval.outcome.Memo} {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize} {e : ir.syntax.Elem}
-    {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem} {heap : eval.heap.Heap} {t t' : Usize}
+    {items : alloc.vec.Vec Usize} {heap : eval.heap.Heap} {t t' : Usize}
     (ht : items.val.length ≤ t.val) (ht' : items.val.length ≤ t'.val) :
-    eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items e1 heap t =
-      eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items e1 heap t' := by
+    eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items heap t =
+      eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items heap t' := by
   have h1 : ¬ (t < alloc.vec.Vec.len items) := by simp [alloc.vec.Vec.len]; scalar_tac
   have h2 : ¬ (t' < alloc.vec.Vec.len items) := by simp [alloc.vec.Vec.len]; scalar_tac
   unfold eval.given.reads_top_loop0.body
@@ -74,19 +74,19 @@ theorem gvc_loop_skip {p : ir.program.Program} {a : ir.annotations.Annotations}
     {tb : eval.context.Tables} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {v2 : alloc.vec.Vec Usize}
     {memo : eval.outcome.Memo} {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize} {e : ir.syntax.Elem}
-    {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem} {heap : eval.heap.Heap} {m : Nat}
+    {items : alloc.vec.Vec Usize} {heap : eval.heap.Heap} {m : Nat}
     (hm : m ≤ items.val.length)
     (hdone : ∀ (j : Nat) (u : Usize), items.val[j]? = some u → j < m →
       ∃ (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
         eval.given.reads_elem
           { program := p, annotations := a, tables := tb,
             request := { values := v, entries := v1, first := v2 } } heap memo known
-          { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e1 u =
+          { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e u =
           ok (.Done rs o, heap)) :
     ∀ (n : Nat) (j : Usize), j.val + n = m →
       ∃ t : Usize, t.val = m ∧
-        eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items e1 j =
-          eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items e1 t := by
+        eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items j =
+          eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items t := by
   intro n
   induction n with
   | zero => intro j hj; exact ⟨j, by omega, rfl⟩
@@ -94,7 +94,7 @@ theorem gvc_loop_skip {p : ir.program.Program} {a : ir.annotations.Annotations}
     intro j hj
     have hjl : j.val < items.val.length := by omega
     obtain ⟨t', ht', hb⟩ := gvc_body_done (p := p) (a := a) (v := v) (v1 := v1) (memo := memo)
-      (i := i) (i1 := i1) (i2 := i2) (i3 := i3) (e := e) (e1 := e1) (heap := heap) hjl
+      (i := i) (i1 := i1) (i2 := i2) (i3 := i3) (e := e) (heap := heap) hjl
       (List.getElem?_eq_getElem hjl) (hdone j.val _ (List.getElem?_eq_getElem hjl) (by omega))
     obtain ⟨t, htm, heq⟩ := ih t' (by omega)
     refine ⟨t, htm, ?_⟩
@@ -109,16 +109,16 @@ theorem gvc_top_loop_cursor {p : ir.program.Program} {a : ir.annotations.Annotat
     {tb : eval.context.Tables} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {v2 : alloc.vec.Vec Usize}
     {memo : eval.outcome.Memo} {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize} {e : ir.syntax.Elem}
-    {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem} {heap : eval.heap.Heap} (k : Usize)
+    {items : alloc.vec.Vec Usize} {heap : eval.heap.Heap} (k : Usize)
     (hdone : ∀ (j : Nat) (u : Usize), items.val[j]? = some u → j < k.val →
       ∃ (rs : alloc.vec.Vec eval.outcome.Place) (o : eval.outcome.Outcome),
         eval.given.reads_elem
           { program := p, annotations := a, tables := tb,
             request := { values := v, entries := v1, first := v2 } } heap memo known
-          { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e1 u =
+          { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e } e u =
           ok (.Done rs o, heap)) :
-    eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items e1 k =
-      eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items e1 0#usize := by
+    eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items k =
+      eval.given.reads_top_loop0 p a tb v v1 v2 heap memo known i i1 i2 i3 e items 0#usize := by
   by_cases hk : k.val ≤ items.val.length
   · obtain ⟨t, ht, heq⟩ := gvc_loop_skip (m := k.val) hk hdone k.val 0#usize (by simp)
     have : t = k := UScalar.eq_of_val_eq ht
@@ -163,8 +163,6 @@ theorem gvc_reads_top_cursor (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         cases rv with
         | List items =>
           dsimp only
-          rw [HeapSpec.copy_elem_ok]
-          simp only [bind_ok]
           exact gvc_top_loop_cursor k (fun j u hu hj => hdone e items j u rfl hget hu hj)
         | _ => rfl
       | _ => rfl
@@ -184,23 +182,18 @@ theorem gvc_rows_done {heap h1 : eval.heap.Heap} {s : eval.given.Sup} {d n : Usi
     {q : eval.outcome.Place} {k : Usize}
     (H : eval.given.rows_list heap s d n = ok (.Need q k, h1)) : False := by
   unfold eval.given.rows_list at H
-  obtain ⟨_, -, H⟩ := s1_bind_ok_inv H
-  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
-  simp only [uncurry_apply_pair] at H
-  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
-  simp only [uncurry_apply_pair] at H
-  obtain ⟨⟨_, _⟩, -, H⟩ := s1_bind_ok_inv H
-  simp at H
+  obtain ⟨⟨decision, _, _⟩, -, H⟩ := s1_bind_ok_inv H
+  cases decision <;> simp [uncurry] at H
 
 /-- The body of the first pass after the last item ends with `Done`. -/
 theorem gvc_body_end_done {p : ir.program.Program} {a : ir.annotations.Annotations}
     {tb : eval.context.Tables} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {v2 : alloc.vec.Vec Usize}
     {memo : eval.outcome.Memo} {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize} {e : ir.syntax.Elem}
-    {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem} {heap : eval.heap.Heap} {t : Usize}
+    {items : alloc.vec.Vec Usize} {heap : eval.heap.Heap} {t : Usize}
     {c : ControlFlow (eval.heap.Heap × Usize) (eval.outcome.Stepped × eval.heap.Heap)}
     (ht : ¬ t < alloc.vec.Vec.len items)
-    (H : eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items e1 heap t = ok c) :
+    (H : eval.given.reads_top_loop0.body p a tb v v1 v2 memo known i i1 i2 i3 e items heap t = ok c) :
     ∃ rs o h, c = .done (.Done rs o, h) := by
   unfold eval.given.reads_top_loop0.body at H
   simp only [ht, ↓reduceIte] at H
@@ -227,11 +220,11 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
     {a : ir.annotations.Annotations} {v : alloc.vec.Vec eval.request.ReqVal}
     {v1 : alloc.vec.Vec (Usize × Usize)} {memo0 : eval.outcome.Memo}
     {known : eval.given.KnownPaths} {i i1 i2 i3 : Usize}
-    {e : ir.syntax.Elem} {items : alloc.vec.Vec Usize} {e1 : ir.syntax.Elem}
+    {e : ir.syntax.Elem} {items : alloc.vec.Vec Usize}
     {q : eval.outcome.Place} {k : Usize} {heap1 : eval.heap.Heap}
     (hm0 : Replay.MemoExt memo0 memo0) :
     ∀ (n : Nat) (t : Usize) (H : eval.heap.Heap), items.val.length - t.val = n →
-      eval.given.reads_top_loop0 p a tb v v1 v2 H memo0 known i i1 i2 i3 e items e1 t = ok (.Need q k, heap1) →
+      eval.given.reads_top_loop0 p a tb v v1 v2 H memo0 known i i1 i2 i3 e items t = ok (.Need q k, heap1) →
       H.cells.val.length ≤ heap1.cells.val.length ∧
       (Replay.LightInv H → heap1.cells.val.length < Usize.max →
         Replay.LightInv heap1 ∧ HeapExtends H heap1 ∧
@@ -243,7 +236,7 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
                 { program := p, annotations := a, tables := tb,
                   request := { values := v, entries := v1, first := v2 } } heap
                 memo known { frame := i, «instance» := i1, definition := i2, label := i3, ty := .List e }
-                e1 u = ok (.Done rs o, heap)) := by
+                e u = ok (.Done rs o, heap)) := by
   intro n
   induction n with
   | zero =>
@@ -271,7 +264,7 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
     simp only [uncurry_apply_pair] at hc'
     have hu' : items.val[t.val]? = some u := Replay.index_ok_get hu
     obtain ⟨-, hlenE, hrunE⟩ := Replay.runs_reads_elem (nodes := nodes) (memo0 := memo0)
-      (memo := memo0) hm0 _ known _ e1 u H (st, H') hrun
+      (memo := memo0) hm0 _ known _ e u H (st, H') hrun
     simp only [Replay.get_pair] at hlenE hrunE
     cases st with
     | Need p1 k1 =>
@@ -306,7 +299,7 @@ theorem gvc_pass_need {nodes : List ir.program.Node} {p : ir.program.Program}
           rw [hu'] at hju
           cases hju
           obtain ⟨-, -, hrunR⟩ := Replay.runs_reads_elem (nodes := nodes) (memo0 := memo0)
-            (memo := memo) hp _ known _ e1 u H (.Done rs o, H') hrun
+            (memo := memo) hp _ known _ e u H (.Done rs o, H') hrun
           exact ⟨rs, o, (hrunR hl (lt_of_le_of_lt hlen' hroom)).2.2 ⟨rs, o, rfl⟩ heap
             (HeapSpec.heapExtends_trans hx1 hx) hw⟩
         · exact hd1 heap memo hp hx hw j u' (by omega) hjk hju
@@ -345,7 +338,6 @@ theorem gvc_top_need {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
   | Keyed _ _ => simp at H
   | Elem e =>
     dsimp only at H
-    rw [HeapSpec.copy_elem_ok, bind_ok] at H
     obtain ⟨-, hlenE, hrunE⟩ := Replay.runs_reads_elem (nodes := nodes) (memo0 := memo0)
       (memo := memo0) hm0 _ known _ e id ha _ H
     simp only [Replay.get_pair] at hlenE hrunE
@@ -357,7 +349,6 @@ theorem gvc_top_need {nodes : List ir.program.Node} {ctx : eval.context.Ctx}
     cases rv with
     | List items =>
       dsimp only at H
-      rw [HeapSpec.copy_elem_ok, bind_ok] at H
       obtain ⟨hlen, hrun⟩ := gvc_pass_need (nodes := nodes) hm0 _ 0#usize ha rfl H
       refine ⟨hlen, fun hl hroom => ?_⟩
       obtain ⟨hl1, hx1, hd⟩ := hrun hl hroom
@@ -401,14 +392,15 @@ theorem givenCursorAt_proof : GivenCursorAt := by
   by_cases hk : k = 0#usize
   · subst hk
     rfl
-  unfold eval.given.step_given at H1 ⊢
-  simp only [uncurry_apply_pair] at H1 ⊢
+  unfold eval.given.step_given eval.given.input at H1 ⊢
+  simp only [uncurry_apply_pair,
+    plan.occurrences.Direct.Insts.Lemma_irEvalGivenInputKey.member_key, Std.bind_assoc] at H1 ⊢
   obtain ⟨inst, hinst, H1⟩ := s1_bind_ok_inv H1
   obtain ⟨o, ho, H1⟩ := s1_bind_ok_inv H1
   cases o with
   | some t =>
     exfalso
-    dsimp only at H1
+    simp only [bind_ok, uncurry_apply_pair] at H1
     obtain ⟨fc, -, H1⟩ := s1_bind_ok_inv H1
     cases fc with
     | Got _ _ => simp at H1
@@ -416,10 +408,10 @@ theorem givenCursorAt_proof : GivenCursorAt := by
       simp only [ok.injEq, Prod.mk.injEq, eval.outcome.Stepped.Need.injEq] at H1
       exact hk H1.1.2.symm
   | none =>
-    dsimp only at H1
+    simp only [Std.bind_assoc] at H1
     obtain ⟨base, hbase, H1⟩ := s1_bind_ok_inv H1
     obtain ⟨⟨key, ha⟩, hpush, H1⟩ := s1_bind_ok_inv H1
-    simp only [uncurry_apply_pair] at H1
+    simp only [uncurry_apply_pair, Std.bind_assoc, bind_ok, core.result.Result.Insts.CoreOpsTry.branch] at H1
     obtain ⟨o1, ho1, H1⟩ := s1_bind_ok_inv H1
     cases o1 with
     | none =>
@@ -427,11 +419,11 @@ theorem givenCursorAt_proof : GivenCursorAt := by
       dsimp only at H1
       cases fallback with
       | none =>
-        dsimp only at H1
+        simp only [bind_ok, uncurry_apply_pair] at H1
         obtain ⟨⟨_, _⟩, -, H1⟩ := s1_bind_ok_inv H1
         simp at H1
       | some e =>
-        dsimp only at H1
+        simp only [bind_ok, uncurry_apply_pair] at H1
         obtain ⟨st, hst, H1⟩ := s1_bind_ok_inv H1
         simp only [ok.injEq, Prod.mk.injEq] at H1
         obtain ⟨rfl, -⟩ := H1
@@ -447,14 +439,13 @@ theorem givenCursorAt_proof : GivenCursorAt := by
           obtain ⟨_, -, hst⟩ := s1_bind_ok_inv hst
           simp at hst
     | some rv =>
-      dsimp only at H1
+      simp only [bind_ok, uncurry_apply_pair] at H1
       obtain ⟨d, hd, H1⟩ := s1_bind_ok_inv H1
       obtain ⟨om, hom, H1⟩ := s1_bind_ok_inv H1
       cases om with
       | none => simp at H1
       | some m =>
         dsimp only at H1
-        obtain ⟨t, ht, H1⟩ := s1_bind_ok_inv H1
         have hm00 : Replay.MemoExt memo0 memo0 :=
           gv_memoExt hE0.core hE0.core (List.prefix_refl _)
         obtain ⟨hlen, hfacts⟩ := gvc_top_need (nodes := ctx.program.exprs.nodes.val) hm00 H1
@@ -469,7 +460,7 @@ theorem givenCursorAt_proof : GivenCursorAt := by
         simp only [Replay.set_pair] at hpush'
         simp only [Replay.rx_frame_instance hx0 hinst, Replay.rx_instance_argument hx0 ho,
           Replay.rx_instance_path hx0 hbase, hpush', ho1, Replay.rx_instance_definition hxa' hd,
-          hom, ht, bind_ok, uncurry_apply_pair]
+          hom, bind_ok, uncurry_apply_pair, core.result.Result.Insts.CoreOpsTry.branch]
         exact gvc_reads_top_cursor ctx heap memo known _ rv k
           (hdone heap memo (gv_memoExt hE0.core hE.core hp) hx hw)
 

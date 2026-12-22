@@ -21,7 +21,7 @@ uses a
 data x: a.x
 "#,
         ))
-        .and_then(|()| engine.plan("a", "2025-01-01").map(drop))
+        .and_then(|()| engine.plan("a").map(drop))
         .expect_err("cross-spec data cycle must fail load");
 
     let joined = err.to_string();
@@ -52,7 +52,7 @@ data y: b.x
 rule r: y
 "#,
         ))
-        .and_then(|()| engine.plan("c", "2025-01-01").map(drop))
+        .and_then(|()| engine.plan("c").map(drop))
         .expect_err("must fail");
 
     let joined = err.to_string();
@@ -74,7 +74,7 @@ rule x: y
 rule y: x
 "#,
         ))
-        .and_then(|()| engine.plan("t", "2025-01-01").map(drop))
+        .and_then(|()| engine.plan("t").map(drop))
         .expect_err("rule cycle");
 
     assert!(matches!(err, Error::Cycle(_)));

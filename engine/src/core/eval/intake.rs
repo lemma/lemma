@@ -4,9 +4,10 @@
 use crate::eval::context::Ctx;
 use crate::eval::given::{no_instance, PathClass};
 use crate::eval::heap::{Cell, Heap, Seg};
-use crate::eval::paths::{DirectPaths, PathBuffer, Paths};
+use crate::eval::paths::{PathBuffer, Paths};
 use crate::eval::storage::Stop;
 use crate::ir::syntax::{Elem, Ty};
+use crate::plan::occurrences::Direct;
 
 /// What a request can supply: Lean `Ty.Suppliable`.
 pub(crate) fn suppliable(ty: &Ty) -> bool {
@@ -59,7 +60,7 @@ fn key_accepted<M: PathBuffer>(
 
 /// Whether the request is accepted: Lean `Ctx.Intake`. A key given twice has its first value.
 pub fn intake(ctx: Ctx, heap: &Heap) -> bool {
-    match check(ctx, heap, &mut DirectPaths) {
+    match check(ctx, heap, &mut Direct) {
         Ok(accepted) => accepted,
         Err(_) => panic!("BUG: direct path storage cannot refuse a write"),
     }

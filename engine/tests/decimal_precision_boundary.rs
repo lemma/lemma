@@ -11,7 +11,7 @@ spec precision
 rule third: 1 / 3
 "#,
     )
-    .evaluate("precision", "2026", lemma_engine::data! {})
+    .evaluate("precision", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["third"].format(), Some("0.3333333333333333333333333333"));
     let Some(lemma_engine::Value::Number(v)) = a["third"].value() else {
@@ -29,7 +29,7 @@ spec tiny
 rule dust: 1 / (10 ^ 30)
 "#,
     )
-    .evaluate("tiny", "2026", lemma_engine::data! {})
+    .evaluate("tiny", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(a["dust"].format(), Some("0.000000000000000000000000000001"));
 }
@@ -46,7 +46,7 @@ rule multiplied: max_val * two
 "#
     );
     let a = document::load_ok(&code)
-        .evaluate("overflow", "2026", lemma_engine::data! {})
+        .evaluate("overflow", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(
         a["multiplied"].format(),
@@ -70,13 +70,13 @@ rule safe: huge / two
     );
     let mut engine = Engine::new();
     engine.load(&code).unwrap();
-    let plan = engine.plan("magnitude_overflow_boundary", "2026").unwrap();
-    let answer = plan.evaluate(data! {}).unwrap();
+    let plan = engine.plan("magnitude_overflow_boundary").unwrap();
+    let answer = plan.evaluate("2026", "2026", data! {}).unwrap();
     let huge = &answer["huge"];
     let root = huge.explain().root().unwrap();
     assert!(matches!(root.value(), Some(Value::Number(_))));
     assert!(root.violations().is_empty());
-    let plain = plan.evaluate(data! {}).unwrap();
+    let plain = plan.evaluate("2026", "2026", data! {}).unwrap();
     assert!(plain["safe"].violations().is_empty());
     assert!(plain["safe"].value().unwrap() == Decimal::MAX);
     assert!(huge.violations().is_empty());
@@ -98,6 +98,7 @@ rule r: money
     .evaluate(
         "weight",
         "2026",
+        "2026",
         lemma_engine::data! {"money":lemma_engine::InputValue::Amount(1000.into(),"eur".into())},
     )
     .unwrap();
@@ -105,32 +106,37 @@ rule r: money
 }
 
 #[test]
-fn overlay_decimals_constraint_rejects_excess_precision_at_input() {
+fn overlay_precision_constraint_rounds_excess_precision_at_input() {
     let plan = document::load_ok(
         r#"
 spec price_check
-data price: number -> decimals 2
+data price: number -> precision 0.01
 rule r: price
 "#,
     )
-    .plan("price_check", "2026")
+    .plan("price_check")
     .unwrap();
-    let bounds = plan.bounds("price").unwrap();
+    let bounds = plan.bounds("2026", "price").unwrap();
     assert_eq!(bounds.len(), 1);
     assert_eq!(
         bounds[0].command,
-        lemma_engine::parsing::TypeConstraintCommand::Decimals
+        lemma_engine::parsing::TypeConstraintCommand::Precision
     );
-    assert_eq!(bounds[0].value.to_string(), "2");
-    let rejected = plan
-        .evaluate(lemma_engine::data! {"price":rust_decimal::Decimal::new(1234,3)})
+    assert_eq!(bounds[0].value.to_string(), "0.01");
+    let rounded = plan
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"price":rust_decimal::Decimal::new(1234,3)},
+        )
         .unwrap();
-    let causes = rejected["r"].violations();
-    assert_eq!(causes.len(), 1);
-    assert_eq!(causes[0].path, "price");
-    assert_eq!(causes[0].requirement, lemma_engine::Requirement::Decimals);
+    assert_eq!(rounded["r"].format(), Some("1.23"));
     let a = plan
-        .evaluate(lemma_engine::data! {"price":rust_decimal::Decimal::new(123,2)})
+        .evaluate(
+            "2026",
+            "2026",
+            lemma_engine::data! {"price":rust_decimal::Decimal::new(123,2)},
+        )
         .unwrap();
     assert_eq!(a["r"].format(), Some("1.23"));
 }
@@ -141,7 +147,7 @@ fn measure_input_keeps_supplied_precision() {
 spec delivery
 data cost: measure -> unit eur: 1 -> unit cent: 0.01
 rule r: cost
-"#).evaluate("delivery","2026",lemma_engine::data!{"cost":lemma_engine::InputValue::Amount("1.234".parse().unwrap(),"eur".into())}).unwrap();
+"#).evaluate("delivery","2026","2026", lemma_engine::data!{"cost":lemma_engine::InputValue::Amount("1.234".parse().unwrap(),"eur".into())}).unwrap();
     for (unit, n, d) in [("eur", 617, 500), ("cent", 617, 5)] {
         let v = a["r"].amount_in(unit).unwrap();
         assert!(!v.is_negative());

@@ -4,18 +4,26 @@
 //! which the Lean definition is `none` (a typed program never reaches it).
 
 use crate::eval::cells::{
-    as_list_prefix, element, is_bool_value, list_len, operand_of, value_bool, value_of_operand,
+    is_bool_value, list_len, try_element, try_operand_of, try_value_of_operand, value_bool,
+    value_of_operand, OperandBuffer, RowBuffer,
 };
 use crate::eval::context::Ctx;
-use crate::eval::copies::{copy_dimension, copy_words, two_ids};
-use crate::eval::heap::{number_draft, Cell, Draft, Heap, MeasDraft, Requirement};
-use crate::eval::orders::{of_one_kind, op_cmp, ordered_range, sorted_positions};
+use crate::eval::heap::{Cell, Heap, MeasDraft, Requirement};
+use crate::eval::orders::{of_one_kind, ordered_range, try_op_cmp, try_sorted_positions};
 use crate::eval::outcome::Outcome;
-use crate::eval::outcomes::{applied_to, cause_requirement, raise};
+use crate::eval::outcomes::{
+    applied_to, cause_requirement, raise, try_applied_to, try_cause_requirement, try_raise_empty,
+    try_raise_primitive,
+};
+use crate::eval::steps::ListBuffer;
+use crate::eval::storage::{Stop, Storage};
 use crate::ir::syntax::{Elem, Meas, Op};
 use crate::math::orders::Order;
 use crate::math::rationals::{self, Rational};
-use crate::primitives::{apply, Applied, Operand, Sc};
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::types::copied;
+use crate::primitives::{try_binary, Applied, Cause, Operand};
 
 /// A range of two values: Lean `rangeOut`.
 pub fn range_out(heap: &mut Heap, vs: &[usize]) -> Option<Outcome> {
@@ -40,21 +48,35 @@ pub fn end_out(heap: &Heap, upper: bool, vs: &[usize]) -> Option<Outcome> {
 
 /// Whether a value of an operand is in a range: Lean `memberOut`.
 pub fn member_out(heap: &mut Heap, vs: &[usize]) -> Option<Outcome> {
+    match try_membership(&mut Direct, heap, vs) {
+        Ok(Some(holds)) => Some(Outcome::Val(value_bool(heap, holds))),
+        Ok(None) => None,
+        Err(_) => panic!("BUG: direct membership requires representable products"),
+    }
+}
+
+pub(super) fn try_membership<M: TableBuffer<u32>>(
+    host: &mut M,
+    heap: &Heap,
+    vs: &[usize],
+) -> Result<Option<bool>, Stop> {
     if vs.len() != 2 {
-        return None;
+        return Ok(None);
     }
     let ends = match &heap.cells[vs[1]] {
         Cell::Range(lo, hi) => Some((*lo, *hi)),
         _ => None,
     };
     match ends {
-        None => None,
-        Some((lo, hi)) => match (op_cmp(heap, lo, vs[0]), op_cmp(heap, vs[0], hi)) {
-            (Some(a), Some(b)) => {
-                let holds = !matches!(a, Order::Greater) && matches!(b, Order::Less);
-                Some(Outcome::Val(value_bool(heap, holds)))
-            }
-            _ => None,
+        None => Ok(None),
+        Some((lo, hi)) => match (
+            try_op_cmp(host, heap, lo, vs[0])?,
+            try_op_cmp(host, heap, vs[0], hi)?,
+        ) {
+            (Some(a), Some(b)) => Ok(Some(
+                !matches!(a, Order::Greater) && matches!(b, Order::Less),
+            )),
+            _ => Ok(None),
         },
     }
 }
@@ -62,31 +84,58 @@ pub fn member_out(heap: &mut Heap, vs: &[usize]) -> Option<Outcome> {
 /// Two lists, one after the other, each read in place (a table as the list of its rows): Lean
 /// `appendOut`.
 pub fn append_out(heap: &mut Heap, vs: &[usize]) -> Option<Outcome> {
-    if vs.len() != 2 {
-        return None;
+    match try_append_out(heap, vs, &mut Direct) {
+        Ok(out) => out,
+        Err(_) => panic!("BUG: direct append must fit its two lists"),
     }
-    match (list_len(heap, vs[0]), list_len(heap, vs[1])) {
+}
+
+pub(super) fn try_append_out<M: RowBuffer + ListBuffer>(
+    heap: &mut Heap,
+    vs: &[usize],
+    host: &mut M,
+) -> Result<Option<Outcome>, Stop> {
+    if vs.len() != 2 {
+        return Ok(None);
+    }
+    let a = vs[0];
+    let b = vs[1];
+    match (list_len(heap, a), list_len(heap, b)) {
         (Some(m), Some(n)) => {
-            let mut thunks = Vec::new();
-            let mut i = 0;
-            while i < m {
-                thunks.push(element(heap, vs[0], i));
-                i += 1;
-            }
-            let mut j = 0;
-            while j < n {
-                thunks.push(element(heap, vs[1], j));
-                j += 1;
-            }
-            Some(Outcome::Val(heap.intern(Draft::List(&thunks))))
+            let count = match m.checked_add(n) {
+                Some(length) => length,
+                None => return Err(Stop::Index),
+            };
+            let empty = host.fresh(count)?;
+            let left = append_items(heap, a, m, empty, host)?;
+            let all = append_items(heap, b, n, left, host)?;
+            Ok(Some(Outcome::Val(host.list(heap, &all)?)))
         }
-        _ => None,
+        _ => Ok(None),
+    }
+}
+
+/// The destination already has room for both inputs. A table contributes
+/// a ready thunk for each row, and a list retains the original thunk IDs.
+fn append_items<M: RowBuffer>(
+    heap: &mut Heap,
+    operand: usize,
+    count: usize,
+    mut items: Vec<usize>,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
+    let mut i = 0;
+    loop {
+        if i >= count {
+            return Ok(items);
+        }
+        items.push(try_element(heap, operand, i, host)?);
+        i += 1;
     }
 }
 
 /// The elements whose condition is true: Lean `keep`.
-pub fn keep(heap: &Heap, ts: &[usize], vs: &[usize]) -> Vec<usize> {
-    let mut kept = Vec::new();
+pub fn keep(heap: &Heap, ts: &[usize], vs: &[usize], mut kept: Vec<usize>) -> Vec<usize> {
     let mut i = 0;
     while i < ts.len() && i < vs.len() {
         if is_bool_value(heap, vs[i], true) {
@@ -104,104 +153,198 @@ pub fn keep(heap: &Heap, ts: &[usize], vs: &[usize]) -> Vec<usize> {
 /// key of the earlier one goes after it. The keys of a typed sort are values of one ordered type
 /// (Lean `Typed.sort`, `Elem.Ordered`), so they are of one kind.
 pub fn sort_thunks(heap: &Heap, descending: bool, ts: &[usize], ks: &[usize]) -> Vec<usize> {
+    match try_sort_thunks(heap, descending, ts, ks, &mut Direct) {
+        Ok(sorted) => sorted,
+        Err(_) => panic!("BUG: direct sorting cannot stop"),
+    }
+}
+
+pub(super) fn try_sort_thunks<M: TableBuffer<u32> + TableBuffer<usize>>(
+    heap: &Heap,
+    descending: bool,
+    ts: &[usize],
+    ks: &[usize],
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     if of_one_kind(heap, ks) {
-        merge_sort_thunks(heap, descending, ts, ks)
+        merge_sort_thunks(heap, descending, ts, ks, host)
     } else {
         panic!("BUG: the keys of a sort are of one ordered type")
     }
 }
 
 /// The stable merge sort of `sort_thunks`, for keys of one kind.
-fn merge_sort_thunks(heap: &Heap, descending: bool, ts: &[usize], ks: &[usize]) -> Vec<usize> {
+fn merge_sort_thunks<M: TableBuffer<u32> + TableBuffer<usize>>(
+    heap: &Heap,
+    descending: bool,
+    ts: &[usize],
+    ks: &[usize],
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     let n = if ts.len() < ks.len() {
         ts.len()
     } else {
         ks.len()
     };
-    let order = sorted_positions(heap, descending, &ks[0..n]);
-    let mut sorted = Vec::new();
+    let order = try_sorted_positions(heap, descending, &ks[0..n], host)?;
+    let mut sorted = host.fresh(n)?;
     let mut k = 0;
     while k < n {
         sorted.push(ts[order[k]]);
         k += 1;
     }
-    sorted
+    Ok(sorted)
 }
 
-/// A copy of what a primitive made, to read it again: Lean `view (make sc d)` is `(sc, d)`.
-fn copy_operand(x: &Operand) -> Operand {
-    let sc = match &x.sc {
-        Sc::Bool(b) => Sc::Bool(*b),
-        Sc::Num(q) => Sc::Num(q.clone()),
-        Sc::Ratio(q) => Sc::Ratio(q.clone()),
-        Sc::Text(w) => Sc::Text(copy_words(w)),
-    };
-    Operand {
-        sc,
-        dimension: copy_dimension(&x.dimension),
+pub(super) trait FoldBuffer: OperandBuffer + TableBuffer<(usize, i64)> {
+    fn first(&mut self, heap: &Heap, op: Op, ids: &[usize]) -> Result<Applied, Stop>;
+    fn publish(&mut self, heap: &mut Heap, value: Operand) -> Result<usize, Stop>;
+    fn fault(
+        &mut self,
+        heap: &mut Heap,
+        op: Op,
+        ids: &[usize],
+        cause: Cause,
+    ) -> Result<Requirement, Stop>;
+    fn reject(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        req: Requirement,
+    ) -> Result<Outcome, Stop>;
+}
+
+impl FoldBuffer for Direct {
+    fn first(&mut self, heap: &Heap, op: Op, ids: &[usize]) -> Result<Applied, Stop> {
+        Ok(applied_to(heap, op, ids))
+    }
+
+    fn publish(&mut self, heap: &mut Heap, value: Operand) -> Result<usize, Stop> {
+        Ok(value_of_operand(heap, value))
+    }
+
+    fn fault(
+        &mut self,
+        heap: &mut Heap,
+        op: Op,
+        ids: &[usize],
+        cause: Cause,
+    ) -> Result<Requirement, Stop> {
+        Ok(cause_requirement(heap, op, ids, cause))
+    }
+
+    fn reject(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        req: Requirement,
+    ) -> Result<Outcome, Stop> {
+        Ok(raise(ctx, heap, frame, req))
     }
 }
 
-/// The step of a fold from what the steps before made and a value of the heap.
-fn fold_step(heap: &Heap, op: Op, acc: &Operand, v: usize) -> Applied {
-    match operand_of(heap, v) {
-        None => Applied::Undefined,
-        Some(y) => apply(op, &[copy_operand(acc), y]),
+impl<M: Storage> FoldBuffer for M {
+    fn first(&mut self, heap: &Heap, op: Op, ids: &[usize]) -> Result<Applied, Stop> {
+        try_applied_to(heap, op, ids, self)
+    }
+
+    fn publish(&mut self, heap: &mut Heap, value: Operand) -> Result<usize, Stop> {
+        try_value_of_operand(heap, value, self)
+    }
+
+    fn fault(
+        &mut self,
+        heap: &mut Heap,
+        op: Op,
+        ids: &[usize],
+        cause: Cause,
+    ) -> Result<Requirement, Stop> {
+        try_cause_requirement(heap, op, ids, cause, self)
+    }
+
+    fn reject(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        req: Requirement,
+    ) -> Result<Outcome, Stop> {
+        match req {
+            Requirement::ListNotEmpty => try_raise_empty(ctx, heap, frame, self),
+            _ => try_raise_primitive(ctx, heap, frame, &req, self),
+        }
+    }
+}
+
+/// Keep the accumulator in place while reading the next value.
+fn try_fold_step<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    heap: &Heap,
+    op: Op,
+    acc: &Operand,
+    v: usize,
+    host: &mut M,
+) -> Result<Applied, Stop> {
+    match try_operand_of(heap, v, host)? {
+        None => Ok(Applied::Undefined),
+        Some(y) => try_binary(host, op, acc, &y),
     }
 }
 
 /// A left fold of a primitive, the first failing step being the outcome: Lean `foldOut`. The
 /// accumulator stays what the primitive made and only the result is a value of the heap; it is
 /// one only when a step fails, for the requirement that names it.
-pub fn fold_out(
+fn try_fold_out<M: FoldBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     frame: usize,
     op: Op,
     acc: usize,
     vs: &[usize],
-) -> Option<Outcome> {
+    host: &mut M,
+) -> Result<Option<Outcome>, Stop> {
     let mut made: Option<Operand> = None;
     let mut i = 0;
     while i < vs.len() {
         let applied = match &made {
-            None => applied_to(heap, op, &two_ids(acc, vs[i])),
-            Some(m) => fold_step(heap, op, m, vs[i]),
+            None => host.first(heap, op, &[acc, vs[i]])?,
+            Some(m) => try_fold_step(heap, op, m, vs[i], host)?,
         };
         match applied {
             Applied::Done(r) => made = Some(r),
             Applied::Fault(cause) => {
                 let a = match made {
                     None => acc,
-                    Some(m) => value_of_operand(heap, m),
+                    Some(m) => host.publish(heap, m)?,
                 };
-                let req = cause_requirement(heap, op, &two_ids(a, vs[i]), cause);
-                return Some(raise(ctx, heap, frame, req));
+                let req = host.fault(heap, op, &[a, vs[i]], cause)?;
+                return Ok(Some(host.reject(ctx, heap, frame, req)?));
             }
-            Applied::Undefined => return None,
+            Applied::Undefined => return Ok(None),
         }
         i += 1;
     }
-    match made {
-        None => Some(Outcome::Val(acc)),
-        Some(m) => Some(Outcome::Val(value_of_operand(heap, m))),
-    }
+    Ok(Some(Outcome::Val(match made {
+        None => acc,
+        Some(m) => host.publish(heap, m)?,
+    })))
 }
 
 /// The zero of the type of a sum: Lean `zeroOf`.
-fn zero_of(heap: &mut Heap, ty: &Elem) -> Option<usize> {
-    match ty {
-        Elem::Number => Some(heap.intern(Draft::Num(number_draft(&rationals::zero())))),
-        Elem::Measure(Meas::Ratio) => Some(heap.intern(Draft::Amount(
-            number_draft(&rationals::zero()),
-            MeasDraft::Ratio,
-        ))),
-        Elem::Measure(Meas::Dimension(d)) => Some(heap.intern(Draft::Amount(
-            number_draft(&rationals::zero()),
-            MeasDraft::Dimension(d),
-        ))),
-        _ => None,
-    }
+fn zero_of<M: OperandBuffer>(
+    heap: &mut Heap,
+    ty: &Elem,
+    host: &mut M,
+) -> Result<Option<usize>, Stop> {
+    Ok(Some(match ty {
+        Elem::Number => host.number(heap, &rationals::zero())?,
+        Elem::Measure(Meas::Ratio) => host.amount(heap, &rationals::zero(), MeasDraft::Ratio)?,
+        Elem::Measure(Meas::Dimension(d)) => {
+            host.amount(heap, &rationals::zero(), MeasDraft::Dimension(d))?
+        }
+        _ => return Ok(None),
+    }))
 }
 
 /// A sum: the fold of `add` from the zero of its type: Lean `sumOut`.
@@ -212,18 +355,44 @@ pub fn sum_out(
     ty: &Elem,
     vs: &[usize],
 ) -> Option<Outcome> {
-    match zero_of(heap, ty) {
-        None => None,
-        Some(z) => fold_out(ctx, heap, frame, Op::Add, z, vs),
+    copied(try_sum_out(ctx, heap, frame, ty, vs, &mut Direct))
+}
+
+pub(super) fn try_sum_out<M: FoldBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    frame: usize,
+    ty: &Elem,
+    vs: &[usize],
+    host: &mut M,
+) -> Result<Option<Outcome>, Stop> {
+    match zero_of(heap, ty, host)? {
+        None => Ok(None),
+        Some(z) => try_fold_out(ctx, heap, frame, Op::Add, z, vs, host),
     }
 }
 
 /// A product: the fold of `mul`, a violation for an empty list: Lean `productOut`.
 pub fn product_out(ctx: Ctx, heap: &mut Heap, frame: usize, vs: &[usize]) -> Option<Outcome> {
+    copied(try_product_out(ctx, heap, frame, vs, &mut Direct))
+}
+
+pub(super) fn try_product_out<M: FoldBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    frame: usize,
+    vs: &[usize],
+    host: &mut M,
+) -> Result<Option<Outcome>, Stop> {
     if vs.is_empty() {
-        Some(raise(ctx, heap, frame, Requirement::ListNotEmpty))
+        Ok(Some(host.reject(
+            ctx,
+            heap,
+            frame,
+            Requirement::ListNotEmpty,
+        )?))
     } else {
-        fold_out(ctx, heap, frame, Op::Mul, vs[0], &vs[1..vs.len()])
+        try_fold_out(ctx, heap, frame, Op::Mul, vs[0], &vs[1..vs.len()], host)
     }
 }
 
@@ -255,33 +424,90 @@ fn count_of(q: &Rational) -> Count {
 /// The first elements, so many as a whole number of at least zero says: Lean `topOut`.
 /// The count is read first, and only the thunks that are kept are taken from the list.
 pub fn top_out(ctx: Ctx, heap: &mut Heap, frame: usize, vs: &[usize]) -> Option<Outcome> {
-    if vs.len() != 2 {
-        return None;
+    match try_top_out(ctx, heap, frame, vs, &mut Direct) {
+        Ok(out) => out,
+        Err(_) => panic!("BUG: a direct prefix fits its input list"),
     }
-    let q = match &heap.cells[vs[1]] {
-        Cell::Num(x) => heap.rational(*x),
-        _ => return None,
+}
+
+pub(super) trait TopBuffer: RowBuffer + ListBuffer + TableBuffer<u32> {
+    fn count_whole(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        value: usize,
+    ) -> Result<Outcome, Stop>;
+}
+
+impl TopBuffer for Direct {
+    fn count_whole(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        value: usize,
+    ) -> Result<Outcome, Stop> {
+        Ok(raise(ctx, heap, frame, Requirement::CountWhole(value)))
+    }
+}
+
+impl<M: Storage> TopBuffer for M {
+    fn count_whole(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        value: usize,
+    ) -> Result<Outcome, Stop> {
+        crate::eval::outcomes::try_raise_count(ctx, heap, frame, value, self)
+    }
+}
+
+/// A count larger than the index range still selects just the original list.
+fn prefix_length(count: Count, len: usize) -> Option<usize> {
+    match count {
+        Count::Not => None,
+        Count::Some(n) => Some(if n < len { n } else { len }),
+        Count::More => Some(len),
+    }
+}
+
+pub(super) fn try_top_out<M: TopBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    frame: usize,
+    vs: &[usize],
+    host: &mut M,
+) -> Result<Option<Outcome>, Stop> {
+    if vs.len() != 2 {
+        return Ok(None);
+    }
+    let count = vs[1];
+    let q = match &heap.cells[count] {
+        Cell::Num(x) => heap.try_rational(*x, host)?,
+        _ => return Ok(None),
     };
-    match list_len(heap, vs[0]) {
-        None => None,
-        Some(len) => {
-            let wanted = match count_of(&q) {
-                Count::Not => return Some(raise(ctx, heap, frame, Requirement::CountWhole(vs[1]))),
-                Count::Some(n) => n,
-                Count::More => len,
-            };
-            let first = as_list_prefix(heap, vs[0], wanted);
-            Some(Outcome::Val(heap.intern(Draft::List(&first))))
+    let list = vs[0];
+    let len = match list_len(heap, list) {
+        Some(n) => n,
+        None => return Ok(None),
+    };
+    match prefix_length(count_of(&q), len) {
+        None => Ok(Some(host.count_whole(ctx, heap, frame, count)?)),
+        Some(n) => {
+            let empty = host.fresh(n)?;
+            let items = append_items(heap, list, n, empty, host)?;
+            Ok(Some(Outcome::Val(host.list(heap, &items)?)))
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{append_out, fold_out, merge_sort_thunks, sort_thunks};
+    use super::{append_out, merge_sort_thunks, sort_thunks, try_fold_out, Direct};
     use crate::eval::cells::{make_frame, make_instance, thunk_pending, thunk_ready, value_inst};
     use crate::eval::context::{Ctx, Prepared};
-    use crate::eval::copies::two_ids;
     use crate::eval::heap::{number_draft, Draft, Heap, MeasDraft, Row};
     use crate::eval::orders::op_cmp;
     use crate::eval::outcome::Outcome;
@@ -413,7 +639,7 @@ mod tests {
             }
             let descending = s.next(2) == 0;
             assert_eq!(
-                merge_sort_thunks(&heap, descending, &ts, &ks),
+                merge_sort_thunks(&heap, descending, &ts, &ks, &mut super::Direct).unwrap(),
                 insertion_sort_thunks(&heap, descending, &ts, &ks)
             );
             assert_eq!(
@@ -465,7 +691,7 @@ mod tests {
         let mut acc = acc;
         let mut i = 0;
         while i < vs.len() {
-            match apply_primitive(heap, op, &two_ids(acc, vs[i])) {
+            match apply_primitive(heap, op, &[acc, vs[i]]) {
                 Primitive::Value(r) => acc = r,
                 Primitive::Fails(req) => return Some(raise(ctx, heap, frame, req)),
                 Primitive::Undefined => return None,
@@ -516,10 +742,78 @@ mod tests {
                 _ => Op::Div,
             };
             let acc = number(&mut heap, s.next(5) as i64, 1);
-            let new = fold_out(ctx, &mut heap, frame, op, acc, &vs);
+            let new = try_fold_out(ctx, &mut heap, frame, op, acc, &vs, &mut Direct).unwrap();
             let old = fold_by_values(ctx, &mut heap, frame, op, acc, &vs);
             assert!(same_outcome(new, old));
             trial += 1;
+        }
+    }
+
+    #[test]
+    fn appending_a_table_twice_resumes_after_each_refused_row_or_result_write() {
+        use crate::eval::cells::{element, list_len, path_push};
+        use crate::eval::heap::Seg;
+        use crate::eval::storage::{Reservations, Stop};
+
+        let setup = || {
+            let mut heap = Heap::new();
+            let mut rows = Vec::new();
+            let mut keys = Vec::new();
+            for position in 1..=19 {
+                let path = path_push(&mut heap, 0, Seg::Position(position));
+                let instance = make_instance(&mut heap, 0, path, Vec::new());
+                rows.push(Row {
+                    instance,
+                    key_start: keys.len(),
+                    key_len: 1,
+                });
+                keys.push(number(&mut heap, position as i64, 1));
+            }
+            let table = heap.intern(Draft::Keyed(&rows, &keys));
+            (heap, table)
+        };
+        let (mut reference, table) = setup();
+        let Some(Outcome::Val(expected)) = append_out(&mut reference, &[table, table]) else {
+            panic!("two tables must give a list")
+        };
+        let (mut heap, table) = setup();
+        let mut host = Reservations {
+            grants: usize::MAX,
+            sizes: Vec::new(),
+        };
+        let Ok(Some(Outcome::Val(actual))) =
+            super::try_append_out(&mut heap, &[table, table], &mut host)
+        else {
+            panic!("both inputs fit the initial grant")
+        };
+        assert_eq!(actual, expected);
+        assert_eq!(list_len(&heap, actual), Some(38));
+        assert_eq!(host.sizes[0], 38);
+        assert!(host.sizes.len() > 2);
+        for grants in 0..host.sizes.len() {
+            let (mut heap, table) = setup();
+            let mut partial = Reservations {
+                grants,
+                sizes: Vec::new(),
+            };
+            assert!(matches!(
+                super::try_append_out(&mut heap, &[table, table], &mut partial),
+                Err(Stop::Refused)
+            ));
+            assert_eq!(partial.sizes, host.sizes[..=grants]);
+            partial.grants = usize::MAX;
+            let Ok(Some(Outcome::Val(retried))) =
+                super::try_append_out(&mut heap, &[table, table], &mut partial)
+            else {
+                panic!("retry must finish when all allocations are granted")
+            };
+            assert_eq!(retried, expected);
+            for k in 0..38 {
+                assert_eq!(
+                    element(&mut heap, retried, k),
+                    element(&mut reference, table, k % 19)
+                );
+            }
         }
     }
 

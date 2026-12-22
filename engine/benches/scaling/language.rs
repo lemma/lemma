@@ -6,13 +6,15 @@ use std::fmt::Write;
 fn prepare(source: &str) -> Plan {
     let mut e = Engine::new();
     e.load(source).expect("load");
-    e.plan("invoice", "2026").expect("plan")
+    e.plan("invoice").expect("plan")
 }
 
 fn measure(c: &mut Criterion, name: &str, size: i64, source: &str, expected: impl Fn(i64) -> i64) {
     let plan = prepare(source);
     for x in [1, 2] {
-        let result = plan.evaluate(data! {"x":x}).expect("check invoice");
+        let result = plan
+            .evaluate("2026", "2026", data! {"x":x})
+            .expect("check invoice");
         assert_eq!(result["total"], expected(x), "{name} with {size} rows");
     }
     let mut group = c.benchmark_group(format!("language/{name}"));
@@ -23,20 +25,26 @@ fn measure(c: &mut Criterion, name: &str, size: i64, source: &str, expected: imp
         let mut x = 1;
         b.iter(|| {
             x = 3 - x;
-            let result = plan.evaluate(data! {"x":x}).expect("invoice");
+            let result = plan
+                .evaluate("2026", "2026", data! {"x":x})
+                .expect("invoice");
             std::hint::black_box(result["total"].format());
         });
     });
     if matches!(name, "chain" | "independent") {
         group.bench_function(BenchmarkId::new("all", size), |b| {
             b.iter(|| {
-                let result = plan.evaluate(data! {"x":1}).expect("invoice");
+                let result = plan
+                    .evaluate("2026", "2026", data! {"x":1})
+                    .expect("invoice");
                 for (_, outcome) in result.iter() {
                     std::hint::black_box(outcome.format());
                 }
             })
         });
-        let result = plan.evaluate(data! {"x":1}).expect("invoice");
+        let result = plan
+            .evaluate("2026", "2026", data! {"x":1})
+            .expect("invoice");
         group.bench_function(BenchmarkId::new("serialize", size), |b| {
             b.iter(|| serde_json::to_vec(&result).expect("results"))
         });
@@ -72,7 +80,7 @@ pub fn language(c: &mut Criterion) {
         b.iter(|| {
             year = if year == "2026" { "2012" } else { "2026" };
             let a = plan
-                .evaluate_at(year, data! {"x":1})
+                .evaluate(year, year, data! {"x":1})
                 .expect("select tariff");
             assert_eq!(a["total"], if year == "2026" { 26 } else { 12 });
         })
@@ -120,13 +128,17 @@ pub fn language(c: &mut Criterion) {
         let mut group = c.benchmark_group("language/list");
         group.bench_function(BenchmarkId::new("cell", size), |b| {
             b.iter(|| {
-                let a = cells.evaluate(data! {"prices.2":7}).unwrap();
+                let a = cells
+                    .evaluate("2026", "2026", data! {"prices.2":7})
+                    .unwrap();
                 assert_eq!(a["total"], sum + 5);
             })
         });
         group.bench_function(BenchmarkId::new("replace", size), |b| {
             b.iter(|| {
-                let a = plan.evaluate(data! {"lines":[{"price":45}],"x":2}).unwrap();
+                let a = plan
+                    .evaluate("2026", "2026", data! {"lines":[{"price":45}],"x":2})
+                    .unwrap();
                 assert_eq!(a["total"], 47);
             })
         });

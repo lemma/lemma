@@ -145,7 +145,11 @@ theorem linked_proof {rp : ir.program.Program} {P : Program} (h : ProgramRep rp 
     have ne : 0 < hs.val.length := Nat.pos_of_ne_zero (fun eq => by cases he.mpr eq)
     have nonempty : (P.holders m.val).Nonempty :=
       ⟨hs.val[0].val,(hs2 _).mp (List.mem_map.mpr ⟨_,List.getElem_mem ne,rfl⟩)⟩
-    have reserve := Checks.words hs.len (by simpa using size.trans (Nat.le_of_lt fit.2.2.1.1))
+    have reserve := Checks.words hs.len (by
+      rw [alloc.vec.Vec.len_val]
+      have sizeP := fit.1
+      unfold Program.size at sizeP
+      exact size.trans (le_min (Nat.le_of_lt fit.2.2.1.1) (by omega)))
     obtain ⟨b,search,connected⟩ := spec_imp_exists (connected_proof h m hs.deref
       (by simpa using ne) (by simpa using hhs) (by simpa using hs2))
     obtain ⟨c,constant,shared⟩ := spec_imp_exists (mo_has_constant_spec h m)

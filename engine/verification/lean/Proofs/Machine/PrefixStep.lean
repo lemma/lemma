@@ -120,6 +120,7 @@ theorem Step.div {c : Ctx} {M1 M2 : Memo} {π : Place} {rs1 rs2 : List Place} {o
       exact ReadsDiv.refl
   | prim hg ho => cases h2; exact ReadsDiv.refl
   | range hg ho => cases h2; exact ReadsDiv.refl
+  | isVeto => cases h2; exact ReadsDiv.refl
   | lower hg ho => cases h2; exact ReadsDiv.refl
   | upper hg ho => cases h2; exact ReadsDiv.refl
   | member hg ho => cases h2; exact ReadsDiv.refl

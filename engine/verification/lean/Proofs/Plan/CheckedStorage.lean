@@ -164,9 +164,9 @@ def ScheduledRead (run : ReadCall α) (x : α) : Prop :=
 A refusal ends the suffix before any continuation runs. -/
 def ObservedRead {M : Type} (host : eval.storage.Storage M) (m : Machine)
     (live : M → List Event → Prop) (layout : InferenceLayout)
-    (run : ReadCall α) (x : α) : Prop :=
+    (run : ReadCall α) (x : α) (nested : Bool := true) : Prop :=
   ∀ {state prior}, live state prior → Passed m prior →
-    ∃ requests : List Event, (layout.Fits → Addressable 64 requests) ∧
+    ∃ requests : List Event, layout.ReadSize nested requests ∧
       (checked m live).Returns (prior ++ requests) (run (ReportBuffer.Blanket host) state) x
 
 structure Checks (run : ReadCall α) (x : α) (nested : Bool := true) : Prop where
@@ -175,7 +175,7 @@ structure Checks (run : ReadCall α) (x : α) (nested : Bool := true) : Prop whe
   observed : ∀ {M : Type} {host : eval.storage.Storage M} {m : Machine}
       {live : M → List Event → Prop} {layout : InferenceLayout},
     PlanRoom.ObservedHost host m live layout → (nested = true → PlanRoom.TurnHost host m live layout) →
-      ObservedRead host m live layout run x
+      ObservedRead host m live layout run x nested
 
 /-- No recursive call to the type machine is needed to compute a dimension. -/
 abbrev LocalRead (run : ReadCall α) (x : α) := Checks run x false
@@ -183,8 +183,12 @@ abbrev LocalRead (run : ReadCall α) (x : α) := Checks run x false
 theorem LocalRead.execute {run : ReadCall α} {x : α} (call : LocalRead run x)
     {M : Type} {host : eval.storage.Storage M} {m : Machine} {live : M → List Event → Prop}
     {layout : InferenceLayout} (physical : PlanRoom.ObservedHost host m live layout) :
-    ObservedRead host m live layout run x :=
-  call.observed physical (by simp)
+    ∀ {state prior}, live state prior → Passed m prior →
+      ∃ requests : List Event, (layout.Fits → Addressable 64 requests) ∧
+        (checked m live).Returns (prior ++ requests) (run (ReportBuffer.Blanket host) state) x := by
+  intro state prior here paid
+  obtain ⟨requests,size,reply⟩ := call.observed physical (by simp) here paid
+  exact ⟨requests,size.wide,reply⟩
 
 variable {nested : Bool}
 
@@ -192,7 +196,7 @@ variable {nested : Bool}
 theorem Checks.fixed {run : ReadCall α} {x : α}
     (direct : run directReports () = ok (.Ok x,()))
     (reserve : ∀ layout : InferenceLayout, ∃ requests : List Event,
-      (layout.Fits → Addressable 64 requests) ∧
+      layout.ReadSize nested requests ∧
       ∀ {M : Type} {host : eval.storage.Storage M} {m : Machine}
         {live : M → List Event → Prop} {state : M} {prior : List Event},
       PlanRoom.ReadHost host m live layout → live state prior → Passed m prior →
@@ -201,13 +205,13 @@ theorem Checks.fixed {run : ReadCall α} {x : α}
   refine ⟨direct,?_,?_⟩
   · intro layout
     obtain ⟨events,fit,call⟩ := reserve layout
-    exact ⟨events,fit,fun physical => call physical.toReadHost⟩
+    exact ⟨events,fit.wide,fun physical => call physical.toReadHost⟩
   · intro M host m live layout physical _ state prior here passed
     obtain ⟨events,fit,call⟩ := reserve layout
     exact ⟨events,fit,call physical.toReadHost here passed⟩
 
 theorem Checks.pure (x : α) : Checks (fun _ s => ok (.Ok x,s)) x nested := by
-  refine Checks.fixed rfl (fun _ => ⟨[],by simp [Addressable],?_⟩)
+  refine Checks.fixed rfl (fun _ => ⟨[],by constructor <;> simp [Addressable],?_⟩)
   intro M host m live state prior _ here passed
   rw [List.append_nil]
   exact CopyTrace.done _ ⟨here,passed⟩
@@ -242,7 +246,8 @@ theorem Checks.thenCall {x : α} {y : β} {first : ReadCall α} {second run : Re
     obtain ⟨xs,small,mid,⟨call,alive,okMid⟩ | ⟨reason,call,stop⟩⟩ :=
       read.observed physical infer here passed
     · obtain ⟨ys,room,result⟩ := tail.observed physical infer alive okMid
-      refine ⟨xs ++ ys,fun fits => (small fits).append (room fits),?_⟩
+      refine ⟨xs ++ ys,⟨fun h => (small.wide h).append (room.wide h),
+        fun localCall h => (small.native localCall h).append (room.native localCall h)⟩,?_⟩
       simp only [← List.append_assoc,success _ _ _ call]
       exact result
     · exact ⟨xs,small,mid,.inr ⟨reason,failure _ _ _ _ call,stop⟩⟩
@@ -295,6 +300,8 @@ theorem Checks.enqueue {α : Type} (queue : alloc.vec.Vec α) (item : α)
     (run : ReadCall (alloc.vec.Vec α)) (growth : InferenceLayout → Growth)
     (stride : InferenceLayout → Usize)
     (fits : ∀ s, InferenceLayout.Fits s → (stride s).val ≤ 128)
+    (narrow : nested = false → ∀ s, InferenceLayout.Native s →
+      System.Platform.numBits = 32 → (stride s).val ≤ 24)
     (direct : run directReports () = (do
       let out ← alloc.vec.Vec.push queue item
       ok (.Ok out,())))
@@ -318,11 +325,25 @@ theorem Checks.enqueue {α : Type} (queue : alloc.vec.Vec α) (item : α)
   · intro M host m live layout physical _ state prior here passed
     obtain ⟨cap,atCap⟩ := observed physical here
     refine ⟨appendEvents cap (stride layout).val queue.val.length,?_,?_⟩
-    · intro valid
-      have room := InferenceLayout.buffer (show queue.val.length + 1 ≤ 2 * nodeLimit + 2 by omega) (fits layout valid)
-      unfold appendEvents
-      split <;> simp [Addressable]
-      exact room
+    · have wide : layout.Fits → Addressable 64 (appendEvents cap (stride layout).val queue.val.length) := by
+        intro valid
+        unfold appendEvents
+        split <;> simp [Addressable]
+        exact InferenceLayout.buffer (by omega) (fits layout valid)
+      refine ⟨wide,fun localCall valid => ?_⟩
+      rcases System.Platform.numBits_eq with bits | bits
+      · have strideBound := narrow localCall layout valid bits
+        have count : queue.val.length + 1 ≤ 2 ^ 26 := by
+          have := lt_of_lt_of_le bound (min_le_right _ _)
+          unfold wordLimit at this
+          rw [bits] at this
+          omega
+        rw [bits]
+        unfold appendEvents
+        split <;> simp [Addressable]
+        exact lt_of_le_of_lt (Nat.mul_le_mul count strideBound) (by decide)
+      · rw [bits]
+        exact wide valid.toFits
     · simp only [calls]
       exact enqueueAt atCap here passed physical.width room push
 

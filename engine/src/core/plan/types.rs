@@ -22,10 +22,10 @@ use crate::eval::storage::Stop;
 use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
 
-pub(super) fn copied<T>(result: Result<T, Stop>) -> T {
+pub(crate) fn copied<T>(result: Result<T, Stop>) -> T {
     match result {
         Ok(value) => value,
-        Err(_) => panic!("BUG: direct type copying cannot refuse storage"),
+        Err(_) => panic!("BUG: direct storage cannot refuse an allocation"),
     }
 }
 
@@ -133,7 +133,7 @@ pub fn clone_elem(e: &Elem) -> Elem {
     copied(try_elem(e, &mut Direct))
 }
 
-pub(super) fn try_ty<M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>>(
+pub(crate) fn try_ty<M: TableBuffer<usize> + TableBuffer<(usize, i64)> + TableBuffer<KeyPart>>(
     t: &Ty,
     host: &mut M,
 ) -> Result<Ty, Stop> {

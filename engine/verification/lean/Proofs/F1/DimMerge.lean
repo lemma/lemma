@@ -436,7 +436,8 @@ theorem plus_multiple_loop_spec (a b : Slice (Usize × I128)) (k : I64) (A B : N
     (hinv : conv out.val ++ mergeD k.val ((conv a.val).drop i.val) ((conv b.val).drop j.val) =
       mergeD k.val (conv a.val) (conv b.val)) :
     eval.context.dimension_plus_multiple_loop a b k out i j ⦃ r =>
-      conv r.val = mergeD k.val (conv a.val) (conv b.val) ⦄ := by
+      conv r.val = mergeD k.val (conv a.val) (conv b.val) ∧
+        r.val.length ≤ a.val.length + b.val.length ⦄ := by
   have hla := Slice.len_val a
   have hlb := Slice.len_val b
   unfold eval.context.dimension_plus_multiple_loop
@@ -553,14 +554,15 @@ theorem plus_multiple_loop_spec (a b : Slice (Usize × I128)) (k : I64) (A B : N
       have e1 : (conv a.val).drop i'.val = [] := drop_conv_nil (by omega)
       have e2 : (conv b.val).drop j'.val = [] := drop_conv_nil (by omega)
       rw [e1, e2] at hinv'
-      simpa [mergeD] using hinv'
+      exact ⟨by simpa [mergeD] using hinv',by omega⟩
   · exact ⟨hi, hj, hout, hinv⟩
 
 theorem dimension_plus_multiple_spec (a b : Slice (Usize × I128)) (k : I64) (A B : Nat)
     (hA : ∀ p ∈ a.val, p.2.val.natAbs ≤ A) (hB : ∀ p ∈ b.val, p.2.val.natAbs ≤ B)
     (hov : A + k.val.natAbs * B < 2 ^ 127) (hlen : a.val.length + b.val.length < Usize.max) :
-    eval.context.dimension_plus_multiple a b k ⦃ r =>
-      conv r.val = mergeD k.val (conv a.val) (conv b.val) ⦄ := by
+    eval.context.dimension_plus_multiple a b k (alloc.vec.Vec.new _) ⦃ r =>
+      conv r.val = mergeD k.val (conv a.val) (conv b.val) ∧
+        r.val.length ≤ a.val.length + b.val.length ⦄ := by
   unfold eval.context.dimension_plus_multiple
   exact plus_multiple_loop_spec a b k A B hA hB hov hlen _ 0#usize 0#usize (by simp) (by simp)
     (by simp [alloc.vec.Vec.new]) (by simp [conv, alloc.vec.Vec.new])

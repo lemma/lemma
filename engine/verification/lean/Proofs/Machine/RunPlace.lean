@@ -53,7 +53,7 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
     (hok0 : StackOk (model.view raw) E.length) (hs2 : (model.view raw).top.val = 0) :
     eval.machine.run_on_stack ops ctx heap memo trail root raw ⦃ r =>
       match r.1 with
-      | .Err reason => model.stopped E.length reason ∨ Stopped W reason
+      | .Err reason => model.failed E W reason ∨ Stopped W reason
       | .Ok _ => RunPost named ctx c E heap es0 π0 trail rates (r.2.1, r.2.2.1, r.2.2.2.1) ∧
         model.live r.2.2.2.2 ∧ StackOk (model.view r.2.2.2.2) E.length ∧
         (model.view r.2.2.2.2).top.val = 0 ⦄ := by
@@ -91,7 +91,7 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact Or.inl post
+      exact Or.inl (model.failed_of_stop post)
     dsimp only at post ⊢
     obtain ⟨active1,hok1,htop1,hstk1⟩ := post
     simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch]

@@ -30,8 +30,8 @@ rule out: M.m
     for root in ["middle", "app"] {
         for at in ["2025-01-01", "2025-07-01"] {
             let error = engine
-                .plan(root, at)
-                .map(drop)
+                .plan(root)
+                .and_then(|plan| plan.show(at).map(drop))
                 .expect_err("incompatible leaf");
             assert!(
                 error.to_string().contains("one common result type"),

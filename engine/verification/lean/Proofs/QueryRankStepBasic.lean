@@ -124,6 +124,22 @@ theorem RKB.stepR_range (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {lo hi : Expr}
     exact ⟨hrd, RKB.strict_out hgs (RKB.memo_out hm hrd) ho
       (fun _ hvs _ hv => RKB.rangeOut_good hvs hv)⟩
 
+theorem RKB.stepR_isVeto (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {e : Expr}
+    {rs : List Place} {o : Outcome}
+    (h : Step w.ctx M ⟨Φ, .isVeto e⟩ rs o) : RKStep w A M ⟨Φ, .isVeto e⟩ rs o := by
+  intro hG _
+  cases h with
+  | @isVeto _ _ operand _ =>
+    have hrd := RKB.reads_parts H hG rfl (by simp [Expr.IsGiven])
+      (fun _ _ h => Expr.noConfusion h) (fun _ _ _ h => Expr.noConfusion h) (RKB.one_part rfl)
+    refine ⟨hrd, fun v hv => ?_⟩
+    cases operand with
+    | val => cases hv; exact .bool
+    | violation =>
+      simp only [Outcome.inspectVeto, Outcome.vetoStatus] at hv
+      split at hv <;> cases hv
+      exact .bool
+
 theorem RKB.stepR_lower (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {e : Expr}
     {rs : List Place} {o : Outcome}
     (h : Step w.ctx M ⟨Φ, .lower e⟩ rs o) : RKStep w A M ⟨Φ, .lower e⟩ rs o := by

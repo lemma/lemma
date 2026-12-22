@@ -41,7 +41,7 @@ theorem gv_force {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hw : WfHeap nodes heap) (hwe : WfExprs nodes) (hm : MemoEntriesRep nodes heap memo es)
     (hd : (es.map (·.place)).Nodup) (hT : ThunkRep nodes heap t.val T) :
     eval.reads.force heap memo t ⦃ r => GvForced nodes heap es T r ⦄ := by
-  unfold eval.reads.force
+  unfold eval.reads.force eval.reads.thunk_read
   cases hT with
   | @ready i v x h hv =>
     have hc : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Cell)

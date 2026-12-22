@@ -20,7 +20,7 @@ rule x:
 "#;
 fn evaluate(engine: &Engine, spec: &str, rule: &str) -> lemma_engine::Outcome {
     engine
-        .evaluate(spec, "2026", lemma_engine::data! {})
+        .evaluate(spec, "2026", "2026", lemma_engine::data! {})
         .unwrap()
         .get(rule)
         .unwrap()
@@ -150,12 +150,22 @@ fn edit_of_unrelated_consumer_preserves_existing_and_new_list_results() {
     let source = format!("{BASE}spec report\nuses t: test\nrule y: t.x\n");
     let mut engine = Engine::new();
     engine.load(("order.lemma", source.as_str())).unwrap();
-    let before = engine.plan("test", "2026").unwrap();
+    let before = engine.plan("test").unwrap();
     assert_eq!(evaluate(&engine, "report", "y"), 6);
     let consumer_edited = source.replace("rule y: t.x", "rule y: t.x + 1");
     engine.replace("order.lemma", &consumer_edited).unwrap();
-    let after = engine.plan("test", "2026").unwrap();
-    assert_eq!(before.evaluate(lemma_engine::data! {}).unwrap()["x"], 6);
-    assert_eq!(after.evaluate(lemma_engine::data! {}).unwrap()["x"], 6);
+    let after = engine.plan("test").unwrap();
+    assert_eq!(
+        before
+            .evaluate("2026", "2026", lemma_engine::data! {})
+            .unwrap()["x"],
+        6
+    );
+    assert_eq!(
+        after
+            .evaluate("2026", "2026", lemma_engine::data! {})
+            .unwrap()["x"],
+        6
+    );
     assert_eq!(evaluate(&engine, "report", "y"), 7);
 }

@@ -13,6 +13,7 @@ rule hour: age as hour"#;
         .evaluate(
             "consumer",
             "2026-03-07",
+            "2026-03-07",
             lemma_engine::data! {"age":lemma_engine::InputValue::Amount(90.into(),"minute".into())},
         )
         .expect("evaluate");
@@ -181,9 +182,9 @@ rule x: 1 mebibyte as byte"#,
 #[test]
 fn show_lists_stdlib_typedefs_in_types() {
     let plan = lemma_engine::Engine::new()
-        .plan(("lemma", "std"), "2026")
+        .plan(("lemma", "std"))
         .expect("show lemma std");
-    let spec = plan.show();
+    let spec = plan.show("2026").unwrap();
     assert!(spec.declaration.global);
     assert!(spec.declaration.rules.is_empty());
     let fields = spec

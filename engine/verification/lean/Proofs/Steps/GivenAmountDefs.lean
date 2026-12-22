@@ -1,5 +1,6 @@
 module
-public import Proofs.Steps.GivenAmountNarrow
+public import Proofs.Steps.GivenAmountLoops
+public import Specification.Link.Dimensions
 public import Proofs.Steps.PureGets
 public import Proofs.Steps.PureHas
 public import Proofs.Steps.PureOutcomes
@@ -103,7 +104,7 @@ structure AmHyps : Prop where
   pathReadGrow : GvPathReadGrow
   sizePlaces : GvSizePlaces
   supplied : GvSuppliedOut
-  factorsDim : GvFactorsDim
+  factorsDimNarrow : Helper.factorsDimNarrow
   raise : GvRaise
   sizeSmall : GvSizeSmall
 

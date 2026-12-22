@@ -53,7 +53,7 @@ fn ratio_veto_invalid_ascii() {
     let mut engine = lemma_engine::Engine::new();
     engine.load(original).unwrap();
     let error = engine
-        .plan("validation", "2026")
+        .plan("validation")
         .err()
         .expect("checking a veto is a planning error");
     assert_eq!(error.to_string(),"source-1.lemma:221..230: state the condition that prevents the value and guard the read with unless");

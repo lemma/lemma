@@ -3,9 +3,10 @@
 //! and every set keeps the order its ids were added in.
 
 use crate::eval::context::Ctx;
-use crate::eval::heap::{Cell, Heap, Req};
+use crate::eval::heap::{Cell, Heap};
 use crate::eval::machine;
 use crate::eval::outcome::{Memo, Outcome, Place};
+use crate::eval::outcomes::veto_status;
 use crate::eval::storage::{self, Stop};
 use crate::eval::table::KeyTable;
 
@@ -277,13 +278,10 @@ impl Rep {
     /// other violation `Plain(true)`.
     pub fn of_outcome(heap: &Heap, o: Outcome) -> Rep {
         match o {
-            Outcome::Violation(v) => {
-                if has_present(heap, v) {
-                    Rep::Top(Parts::empty())
-                } else {
-                    Rep::Plain(true, Parts::empty())
-                }
-            }
+            Outcome::Violation(_) => match veto_status(heap, o) {
+                None => Rep::Top(Parts::empty()),
+                Some(_) => Rep::Plain(true, Parts::empty()),
+            },
             Outcome::Val(v) => {
                 if is_rigid(heap, v) {
                     Rep::Single(v)
@@ -341,21 +339,6 @@ pub fn is_rigid(heap: &Heap, value: usize) -> bool {
         }
     }
     rigid
-}
-
-/// A violation has a `present` source (`Outcome.HasPresent`).
-pub fn has_present(heap: &Heap, violation: usize) -> bool {
-    let sources = heap.sources_of(violation);
-    let mut found = false;
-    let mut i = 0;
-    while !found && i < sources.len() {
-        match &heap.cells[sources[i]] {
-            Cell::Source(_, r) => found = matches!(r, Req::Present),
-            _ => panic!("BUG: a source id is a source cell"),
-        }
-        i += 1;
-    }
-    found
 }
 
 /// The record of a place: its outcomes, the elements of its lists
@@ -501,7 +484,7 @@ impl Default for PlaceTable {
 
 #[cfg(test)]
 mod tests {
-    use super::{has_present, is_rigid, IdSet, Parts, PlaceTable, Record, Rep};
+    use super::{is_rigid, veto_status, IdSet, Parts, PlaceTable, Record, Rep};
     use crate::eval::cells::{
         make_instance, thunk_ready, value_bool, value_inst, value_list, value_num,
     };
@@ -575,8 +558,8 @@ mod tests {
         let mut heap = Heap::new();
         let p = violation(&mut heap, true);
         let f = violation(&mut heap, false);
-        assert!(has_present(&heap, p));
-        assert!(!has_present(&heap, f));
+        assert_eq!(veto_status(&heap, Outcome::Violation(p)), None);
+        assert_eq!(veto_status(&heap, Outcome::Violation(f)), Some(true));
     }
 
     /// Reps of every kind, for the laws.

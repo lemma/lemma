@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.ListsStepAppend
 public import Proofs.Steps.ListsFound
+public import Proofs.Steps.StepProject
 public import Proofs.Steps.GivenSpecs
 public import Proofs.Steps.GivenStep
 
@@ -16,20 +17,6 @@ namespace Lemma.Link.Lists
 open Lemma.Ir
 open Classical
 
-theorem step_end_loop0_spec (reads rt : alloc.vec.Vec eval.outcome.Place)
-    (pre : List eval.outcome.Place) (hcap : pre.length + rt.val.length ≤ Usize.max)
-    (h : reads.val = pre) :
-    eval.steps_lists.step_end_loop0 reads rt 0#usize ⦃ r => r.val = pre ++ rt.val ⦄ := by
-  unfold eval.steps_lists.step_end_loop0
-  exact pushBody_loop_spec rt pre reads 0#usize (by simp) hcap (by simp [h])
-
-theorem step_end_loop1_spec (reads rt : alloc.vec.Vec eval.outcome.Place)
-    (pre : List eval.outcome.Place) (hcap : pre.length + rt.val.length ≤ Usize.max)
-    (h : reads.val = pre) :
-    eval.steps_lists.step_end_loop1 reads rt 0#usize ⦃ r => r.val = pre ++ rt.val ⦄ := by
-  unfold eval.steps_lists.step_end_loop1
-  exact pushBody_loop_spec rt pre reads 0#usize (by simp) hcap (by simp [h])
-
 /-- The thunk of a list that `first` and `last` take. -/
 def pickEnd (first : Bool) (ts : List Ir.Thunk) : Option Ir.Thunk :=
   if first then ts.head? else ts.getLast?
@@ -43,55 +30,76 @@ theorem pickEnd_eq (first : Bool) (ts : List Ir.Thunk) :
   · simp [pickEnd, endIndex, List.getLast?_eq_getElem?]
   · simp [pickEnd, endIndex, List.head?_eq_getElem?]
 
-/-- What `first` and `last` do once they have the thunk: force it, and read the places it reads after
-the list. -/
-def endForce (heap2 : eval.heap.Heap) (memo : eval.outcome.Memo) (t : Usize)
-    (reads : alloc.vec.Vec eval.outcome.Place)
-    (loop : alloc.vec.Vec eval.outcome.Place → alloc.vec.Vec eval.outcome.Place → Usize →
-      Result (alloc.vec.Vec eval.outcome.Place)) :
-    Result (eval.outcome.Stepped × eval.heap.Heap) := do
-  let f ← eval.reads.force heap2 memo t
-  match f with
-  | eval.reads.Forced.Got rt o =>
-    let reads1 ← loop reads rt 0#usize
-    ok (eval.outcome.Stepped.Done reads1 o, heap2)
-  | eval.reads.Forced.Need q => ok (eval.outcome.Stepped.Need q 0#usize, heap2)
+
+/-- The selected thunk has the same outcome and reads as forcing it
+independently. The list operand precedes any pending read. -/
+theorem end_force_eq {h : eval.heap.Heap} {memo : eval.outcome.Memo}
+    {t : Usize} {g : eval.reads.Forced} (p : eval.outcome.Place)
+    (read : eval.reads.force h memo t = ok g) :
+    ∃ s, eval.steps_lists.end_force directMap.planpremisesTableBufferSelfPlaceInst
+      h memo p t () = ok (.Ok s,()) ∧
+      match g with
+      | .Need q => s = .Need q 0#usize
+      | .Got rt o => ∃ rs : alloc.vec.Vec eval.outcome.Place, s = .Done rs o ∧
+          rs.val = p :: rt.val := by
+  unfold eval.reads.force at read
+  obtain ⟨pick,run,rest⟩ := (HeapSpec.bind_eq_ok ..).mp read
+  unfold eval.steps_lists.end_force
+  simp only [run,bind_ok]
+  cases pick with
+  | Ok v =>
+    cases ok_injective rest
+    obtain ⟨rs,one,val⟩ := direct_one_read p
+    exact ⟨.Done rs (.Val v),by simp [one,uncurry,core.result.Result.Insts.CoreOpsTry.branch],rs,rfl,val⟩
+  | Err q =>
+    dsimp only at rest
+    obtain ⟨hit,get,rest⟩ := (HeapSpec.bind_eq_ok ..).mp rest
+    simp only [get,bind_ok]
+    cases hit with
+    | none =>
+      cases ok_injective rest
+      exact ⟨_,rfl,rfl⟩
+    | some o =>
+      dsimp only at rest
+      obtain ⟨rt,single,rest⟩ := (HeapSpec.bind_eq_ok ..).mp rest
+      cases ok_injective rest
+      obtain ⟨rs,two,entries⟩ := spec_imp_exists (s1_two_places p q)
+      obtain ⟨one,oneRun,entries1⟩ := spec_imp_exists (lb_one_read q)
+      unfold eval.steps_lists.one_read at oneRun
+      rw [single] at oneRun
+      cases ok_injective oneRun
+      refine ⟨.Done rs o,?_,rs,rfl,by rw [entries,entries1]⟩
+      unfold eval.copies.two_places alloc.vec.Vec.with_capacity at two
+      obtain ⟨rr,push,rest⟩ := (HeapSpec.bind_eq_ok ..).mp two
+      simp [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,push,rest,
+        uncurry,core.result.Result.Insts.CoreOpsTry.branch]
 
 theorem end_force_char (hF : Helper.force) {ctx : eval.context.Ctx} {heap2 : eval.heap.Heap}
     {c : Ctx} {memo : eval.outcome.Memo} {es : List Entry}
     (hE2 : StepEnvCore ctx heap2 c memo es)
     (t : Usize) (T : Ir.Thunk) (hT : ThunkRep ctx.program.exprs.nodes.val heap2 t.val T)
-    (reads : alloc.vec.Vec eval.outcome.Place) (p : eval.outcome.Place) (π : Place)
-    (hreads : reads.val = [p]) (hpp : PlaceRep ctx.program.exprs.nodes.val heap2 p π)
-    (loop : alloc.vec.Vec eval.outcome.Place → alloc.vec.Vec eval.outcome.Place → Usize →
-      Result (alloc.vec.Vec eval.outcome.Place))
-    (hloop : ∀ rd rt : alloc.vec.Vec eval.outcome.Place, rd.val = [p] → rt.val.length ≤ 1 →
-      loop rd rt 0#usize ⦃ r => r.val = [p] ++ rt.val ⦄) :
-    endForce heap2 memo t reads loop ⦃ r =>
-      r.2 = heap2 ∧
-      match r.1 with
+    (p : eval.outcome.Place) (π : Place)
+    (hpp : PlaceRep ctx.program.exprs.nodes.val heap2 p π) :
+    ∃ s, eval.steps_lists.end_force directMap.planpremisesTableBufferSelfPlaceInst
+        heap2 memo p t () = ok (.Ok s,()) ∧
+      match s with
       | .Need q _ => (∃ πq, PlaceRep ctx.program.exprs.nodes.val heap2 q πq) ∧
           ∀ πq, PlaceRep ctx.program.exprs.nodes.val heap2 q πq →
             ∃ e Φ', T = .pending e Φ' ∧ πq = ⟨Φ', e⟩ ∧ Memo.ofEntries es πq = none
       | .Done rs o => ∃ rt o', Forces (Memo.ofEntries es) T rt o' ∧
-          DoneRep ctx.program.exprs.nodes.val heap2 rs o (π :: rt) o' ⦄ := by
-  obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ := hF ctx heap2 c memo es t T hE2 hT
-  unfold endForce
-  rw [hgr]
-  simp only [Std.bind_ok]
+          DoneRep ctx.program.exprs.nodes.val heap2 rs o (π :: rt) o' := by
+  obtain ⟨hgot,_,hneed,⟨g,hgr⟩,hgn⟩ := hF ctx heap2 c memo es t T hE2 hT
+  obtain ⟨s,run,rel⟩ := end_force_eq p hgr
+  refine ⟨s,run,?_⟩
   cases g with
   | Need q =>
-    exact (spec_ok _).mpr ⟨rfl, hgn q hgr, hneed q hgr⟩
+    subst s
+    exact ⟨hgn q hgr,hneed q hgr⟩
   | Got rt o =>
-    obtain ⟨rs', o', hdr, hfor⟩ := hgot rt o hgr
-    have hrt : rt.val.length ≤ 1 := by
-      have := hdr.1.length_eq
-      have := Lemma.Ir.Forces.length_le hfor
-      omega
-    step with hloop reads rt hreads hrt as ⟨reads1, hreads1⟩
-    refine ⟨rs', o', hfor, ?_⟩
-    refine ⟨?_, hdr.2⟩
-    rw [hreads1]
+    obtain ⟨rs,rfl,hreads⟩ := rel
+    obtain ⟨rs',o',hdr,hfor⟩ := hgot rt o hgr
+    refine ⟨rs',o',hfor,?_,hdr.2⟩
+    rw [hreads]
     exact .cons hpp hdr.1
 
 theorem end_post {nodes : List ir.program.Node} {heap heap2 : eval.heap.Heap} {c : Ctx}
@@ -154,7 +162,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
       | _, _ => False ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hlo := list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hle hroom
-  unfold eval.steps_lists.step_end
+  unfold eval.steps_lists.step_end eval.steps_lists.try_step_end
   rcases hlo with ⟨v, hv, hn, e, he⟩ | hlo
   · left
     exact ⟨v, hv, hn, e, by simp [he]⟩
@@ -162,16 +170,18 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
     obtain ⟨⟨lr, heap1⟩, hr, hh1, hmatch⟩ := spec_imp_exists hlo
     have hh1' : heap1 = heap := hh1
     subst hh1'
-    simp only [hr, Std.bind_ok]
+    simp only [hr, Std.bind_ok,uncurry]
     have hg0 : Grew ctx.program.exprs.nodes.val heap1 heap1 3 := (Grew.refl hwf).mono (by omega)
     cases lr with
     | Need p =>
-      refine (spec_ok _).mpr ⟨hg0, ?_⟩
+      simp only [bind_ok,uncurry,spec_ok]
+      refine ⟨hg0, ?_⟩
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none => rw [hm] at hmatch; exact hmatch
       | some om => rw [hm] at hmatch; cases om <;> exact hmatch.elim
     | Pass p o =>
-      step with lb_one_read p as ⟨v, hv⟩
+      obtain ⟨v,run,hv⟩ := direct_one_read p
+      simp only [run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
       refine ⟨hg0, ?_⟩
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none => rw [hm] at hmatch; exact hmatch.elim
@@ -191,12 +201,7 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
         | val x =>
           rw [hm] at hmatch
           obtain ⟨hpp, hvx, ts', hx', hn, hlts⟩ := hmatch
-          step with lb_one_read p as ⟨reads, hreads⟩
-          have hreads' : reads.val = [p] := hreads
           have hlen2 : heap1.cells.val.length + 3 < Usize.max := by have := hroom.slack; omega
-          have hcap : ∀ rt : alloc.vec.Vec eval.outcome.Place, rt.val.length ≤ 1 →
-              [p].length + rt.val.length ≤ Usize.max := by
-            intro rt h; simp only [List.length_singleton]; have := hroom.slack; omega
           by_cases hn0 : n = 0#usize
           · have hts' : ts' = [] := by
               apply List.eq_nil_of_length_eq_zero
@@ -206,9 +211,10 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               hR ctx heap1 c place.frame Φ eval.heap.Requirement.ListNotEmpty .listNotEmpty
                 ⟨hE.1.1, hE.2.1.1, hwf, hE.2.2.2.1, hE.2.1.2.2.2.2⟩ hΦ trivial
                 (by simp [HeapSpec.ReqSmall, HeapSpec.reqValueLens]) hlen2 hroom.2
-            rw [hr2]
-            simp only [Std.bind_ok]
-            refine (spec_ok _).mpr ⟨⟨hext2, hw2, by omega, fun _ => hcs2⟩, ts', hx',
+            obtain ⟨reads,run,hreads'⟩ := direct_one_read p
+            simp only [run,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+              plan.occurrences.Direct.Insts.Lemma_irEvalSteps_listsEndBuffer.empty_list,hr2,spec_ok]
+            refine ⟨⟨hext2, hw2, by omega, fun _ => hcs2⟩, ts', hx',
               fun _ => ⟨reads, o2, rfl, ?_⟩, fun t ht => ?_⟩
             · exact ⟨by rw [hreads']; exact .cons (Lemma.Link.HeapSpec.heapExtends_place hext2 hpp) .nil, hor⟩
             · subst hts'; simp [pickEnd] at ht
@@ -219,37 +225,28 @@ theorem step_end_char (hF : Helper.force) (hR : GvRaise)
               rw [hn, h]; rfl
             have hlpos : 0 < ts'.length := List.length_pos_of_ne_nil hne
             simp only [hn0, ↓reduceIte]
-            cases first
-            · -- last
-              simp only [Bool.false_eq_true, ↓reduceIte]
-              step as ⟨i, hi⟩
-              have hidx : i.val = ts'.length - 1 := by omega
-              step with element_spec heap1 v i x ts' hwf (by omega) hvx hx' (by omega) as
-                ⟨t, heap2, hg2, hT⟩
-              have hE2 := Lemma.Link.ga_stepEnv_ext hE.core hg2.1 hg2.2.1
-              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (Lemma.Link.HeapSpec.heapExtends_place hg2.1 hpp)
-                eval.steps_lists.step_end_loop1
-                (fun rd rt hrd hrt => step_end_loop1_spec rd rt [p] (hcap rt hrt) hrd)
-              refine spec_mono hEF ?_
-              intro r hr
-              have hpick : pickEnd false ts' = some ts'[i.val] := by
-                rw [pickEnd_eq]
-                simp [endIndex, hidx, List.getElem?_eq_getElem (show ts'.length - 1 < ts'.length by omega)]
-              exact end_post (hg2.mono (by omega)) hx' hne hpick r hr
-            · -- first
-              simp only [↓reduceIte]
-              step with element_spec heap1 v 0#usize x ts' hwf (by omega) hvx hx' (by simpa using hlpos) as
-                ⟨t, heap2, hg2, hT⟩
-              have hE2 := Lemma.Link.ga_stepEnv_ext hE.core hg2.1 hg2.2.1
-              have hEF := end_force_char hF hE2 t _ hT reads p ⟨Φ, le⟩ hreads' (Lemma.Link.HeapSpec.heapExtends_place hg2.1 hpp)
-                eval.steps_lists.step_end_loop0
-                (fun rd rt hrd hrt => step_end_loop0_spec rd rt [p] (hcap rt hrt) hrd)
-              refine spec_mono hEF ?_
-              intro r hr
-              have hpick : pickEnd true ts' = some ts'[0] := by
-                rw [pickEnd_eq]
-                simp [endIndex, List.getElem?_eq_getElem hlpos]
-              exact end_post (hg2.mono (by omega)) hx' hne hpick r hr
+            obtain ⟨i,index,hi⟩ : ∃ i : Usize,
+                (if first then ok 0#usize else n - 1#usize) = ok i ∧
+                i.val = endIndex first ts'.length := by
+              cases first
+              · obtain ⟨i,sub,hi⟩ := spec_imp_exists (Usize.sub_spec (x := n) (y := 1#usize) (by scalar_tac))
+                exact ⟨i,sub,by simp [endIndex,hi,hn]⟩
+              · exact ⟨_,rfl,rfl⟩
+            have below : i.val < ts'.length := by
+              rw [hi]
+              unfold endIndex
+              split <;> omega
+            obtain ⟨⟨t,heap2⟩,read,hg2,hT⟩ := spec_imp_exists
+              (element_spec heap1 v i x ts' hwf (by omega) hvx hx' below)
+            have hE2 := Lemma.Link.ga_stepEnv_ext hE.core hg2.1 hg2.2.1
+            obtain ⟨s,run,post⟩ := end_force_char hF hE2 t _ hT p ⟨Φ, le⟩
+              (Lemma.Link.HeapSpec.heapExtends_place hg2.1 hpp)
+            have hpick : pickEnd first ts' = some ts'[i.val] := by
+              rw [pickEnd_eq,← hi,List.getElem?_eq_getElem below]
+            simp only [index,direct_element read,run,uncurry,bind_ok,
+              core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+            exact end_post (c := c) (es := es) (Φ := Φ) (le := le)
+              (hg2.mono (by omega)) hx' hne hpick (s,heap2) ⟨rfl,post⟩
 
 /-- The expression of `first` or of `last`. -/
 def endExpr (first : Bool) (x : Expr) : Expr := if first then .first x else .last x

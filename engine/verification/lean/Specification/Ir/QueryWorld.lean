@@ -33,9 +33,6 @@ namespace Lemma.Ir
 
 open Classical
 
-/-- A violation holds a `present` source. -/
-def Outcome.HasPresent (o : Outcome) : Prop := ∃ s ∈ o.sources, s.requirement = .present
-
 /-- The key of the member that a `given` in the frame `Φ` reads: the path of the instance, then the
 label. -/
 def Frame.keyOf (Φ : Frame) (l : Nat) : Key := Φ.instance.path ++ [.label l]

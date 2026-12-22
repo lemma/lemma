@@ -103,7 +103,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
   have hlo := list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hl hroom
-  unfold eval.steps_lists.step_find
+  unfold eval.steps_lists.step_find eval.steps_lists.try_step_find
   rcases hlo with ⟨v, hv, hn, e, he⟩ | hlo
   · left
     exact ⟨by simp [findStepScan, hv, hn], e, by simp [he]⟩
@@ -117,6 +117,7 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none =>
         rw [hm] at hmatch
+        simp only [Std.bind_ok,uncurry]
         refine (spec_ok _).mpr ?_
         show ScanPost _ heap [] _ (eval.outcome.Stepped.Need p 0#usize, heap)
         simp only [findStepScan, hm]
@@ -131,8 +132,8 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         | val x => rw [hm] at hmatch; exact hmatch.elim
         | violation ss hs =>
           rw [hm] at hmatch
-          obtain ⟨rv, hrv, hrv'⟩ := spec_imp_exists (lb_one_read p)
-          simp only [hrv, Std.bind_ok]
+          obtain ⟨rv, hrv, hrv'⟩ := direct_one_read p
+          simp only [hrv, Std.bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
           refine (spec_ok _).mpr ?_
           show ScanPost _ heap [] _ (eval.outcome.Stepped.Done rv o, heap)
           simp only [findStepScan, hm]
@@ -157,14 +158,20 @@ theorem step_find_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
             simp [findStepScan, hm, hts]
           rcases hloop with ⟨hst, e, he⟩ | hloop
           · left
-            refine ⟨?_, e, he⟩
+            refine ⟨?_, e, by simp [he]⟩
             have h0 : (0#usize).val = 0 := rfl
             rw [h0] at hst
             rw [hsc, hst]
             rfl
           · right
             rw [hsc]
-            exact spec_mono hloop (fun r hr => scanPost_prepend (π := ⟨Φ, le⟩) (pre := []) (by simpa using hr))
+            obtain ⟨⟨step,out,⟨⟩⟩,call,post⟩ := spec_imp_exists hloop
+            cases step with
+            | Err _ => exact False.elim post
+            | Ok st =>
+              simp only [call,uncurry,bind_ok,spec_ok]
+              apply scanPost_prepend (π := ⟨Φ, le⟩) (pre := [])
+              simpa [FindPost] using post
 
 /-- The rule of `find`. -/
 theorem stepAt_find : StepRefines.find := by

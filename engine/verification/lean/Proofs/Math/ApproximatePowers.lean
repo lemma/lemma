@@ -174,8 +174,8 @@ theorem powers_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
     push_cast
     rw [div_pow]
     ring
-  step as ⟨z, hz, hzv⟩
   step as ⟨u, hu, huv⟩
+  step as ⟨z, hz, hzv⟩
   step with times_spec_monitored watch (LimbsWithin.unit hu huv) hx (by omega) as ⟨p, hp, hpv⟩
   have hpu : Under 1 (Natural.value p) ((base : ℝ) ^ precision.val * Fraction.value x) := by
     have := (Under.mk (e := 0) (t := base ^ precision.val) (x := (base ^ precision.val : ℕ))
@@ -184,8 +184,8 @@ theorem powers_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
     push_cast at this
     simpa [Fraction.value] using this
   have hloop : Watch.enclosures.powers_loop watch n d ⟨z, z, p, 1#u32⟩ ⦃ p => ∃ j,
-      PowersInv precision.val (Fraction.value x) j ⟨p.1, p.2.1, p.2.2.1, p.2.2.2⟩ ∧
-        j ≤ 8 * precision.val + 1 ∧ Natural.value p.2.2.1 = 0 ⦄ := by
+      PowersInv precision.val (Fraction.value x) j p ∧
+        j ≤ 8 * precision.val + 1 ∧ Natural.value p.power = 0 ⦄ := by
     unfold Watch.enclosures.powers_loop
     apply loop.spec_decr_nat
       (measure := fun (s : math.enclosures.Powers) => Natural.value s.power)
@@ -207,7 +207,8 @@ theorem powers_spec_monitored (watch : Monitor) {x : math.enclosures.Fraction} {
       · simpa using hpu.mono one_le_two
       · simp
       · simp
-  step with hloop as ⟨p0, p1, p2, p3, j, h, hj, ht⟩
+  obtain ⟨p,eq,j,h,hj,ht⟩ := spec_imp_exists hloop
+  rw [eq,spec_ok]
   refine ⟨h.even, h.odd, h.order, j, hj, h.even_under, h.odd_under, ?_⟩
   have := h.power_under.near
   simp only [ht, Nat.cast_zero, zero_add] at this

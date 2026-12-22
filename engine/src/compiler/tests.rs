@@ -1839,7 +1839,7 @@ rule total: staff -> sum contribution";
 fn explicit_rounding_and_constraints_preserve_exact_results() {
     let source = "spec annual_return
 data code: text -> length 2
-data rate: number -> decimals 2
+data rate: number -> precision 0.01
 rule exact: sqrt(81)
 rule charge: (1.25 -> round 0.1) * 10
 rule days: 2.7 -> floor
@@ -1862,21 +1862,23 @@ rule batches: 2.1 -> ceil";
             ReqVal::Num(ratio(false, from_u128(1), from_u128(den))),
         );
         let a = p.evaluate(input).expect("request");
-        for name in ["code", "rate"] {
-            assert_eq!(
-                matches!(a.outcome(label(&p, name)), Some(Outcome::Val(_))),
-                valid,
-                "{name}"
-            );
-        }
+        assert_eq!(
+            matches!(a.outcome(label(&p, "code")), Some(Outcome::Val(_))),
+            valid
+        );
+        // A rate between two steps is rounded, never rejected.
+        assert!(matches!(
+            a.outcome(label(&p, "rate")),
+            Some(Outcome::Val(_))
+        ));
         for (name, want) in [("exact", 9), ("charge", 13), ("days", 2), ("batches", 3)] {
             assert_eq!(integer(&a, label(&p, name)), want);
         }
     }
     for invalid in [
-        "data rate: ratio -> decimals 2",
+        "data rate: ratio -> precision 0.01",
         "rule rate: 10 -> round 0",
-        "data rate: number -> decimals 1.1",
+        "data rate: number -> precision 0",
     ] {
         assert!(artifact(&format!("spec annual_return\n{invalid}")).is_err());
     }

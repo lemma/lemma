@@ -21,7 +21,7 @@ fn planning(c: &mut Criterion) {
         ("nested_imports", "subscription"),
     ] {
         group.bench_function(name, |b| {
-            b.iter(|| engine.plan(root, "2026").expect("plan network spec"))
+            b.iter(|| engine.plan(root).expect("plan network spec"))
         });
     }
     group.bench_function("workspace", |b| {

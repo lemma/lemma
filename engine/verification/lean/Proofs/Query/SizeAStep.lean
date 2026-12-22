@@ -14,11 +14,11 @@ variable {C : Caps} {cells : List eval.heap.Cell}
 
 theorem eval_reads_places_of (f : Usize) (es : Slice Usize) :
     Post (eval.reads.places_of f es) fun r => r.val.length = es.val.length := by
-  unfold eval.reads.places_of eval.reads.places_of_loop
+  unfold eval.reads.places_of eval.reads.fill_places eval.reads.fill_places_loop
   refine post_loop (fun x => x.2.val ≤ es.val.length ∧ x.1.val.length = x.2.val)
     ⟨by simp, by simp⟩ ?_
   rintro ⟨v, k⟩ ⟨a1, a2⟩
-  simp only [eval.reads.places_of_loop.body]
+  simp only [eval.reads.fill_places_loop.body]
   size_auto
 
 /-! ## The folds -/
@@ -181,7 +181,7 @@ theorem eval_query_astep_abstract_member {c : eval.context.Ctx} {rs : eval.query
 
 /-- The operators whose rule is a search with nothing fixed. -/
 def passNode : ir.program.Node → Bool
-  | .Boolean _ | .Number _ | .Text _ | .SelfInstance | .Name _ | .Binder _ | .Project _ _ _ _
+  | .IsVeto _ | .Boolean _ | .Number _ | .Text _ | .SelfInstance | .Name _ | .Binder _ | .Project _ _ _ _
   | .Apply _ _ _ | .Unit _ | .List _ _ | .Append _ _ | .Top _ _ | .Map _ _ | .First _ | .Last _
   | .Lookup _ _ => true
   | _ => false

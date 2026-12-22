@@ -45,7 +45,7 @@ rule chosen:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("drink_menu","2026-10-05",lemma_engine::data!{"drink": "espresso"}).expect("evaluate")["chosen"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
+        matches!(engine.evaluate("drink_menu","2026-10-05","2026-10-05",lemma_engine::data!{"drink": "espresso"}).expect("evaluate")["chosen"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
@@ -80,6 +80,7 @@ rule shipping_cost:
     let err = engine
         .evaluate(
             "freight",
+            "2026",
             "2026",
             data([
                 (
@@ -190,7 +191,12 @@ rule paid:
     );
     assert_eq!(
         engine
-            .evaluate("payroll", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "payroll",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["paid"],
         1000
     );
@@ -210,7 +216,7 @@ rule total:
     );
     assert_eq!(
         engine
-            .evaluate("deltas", "2026-10-05", lemma_engine::data! {})
+            .evaluate("deltas", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["total"],
         8
     );
@@ -351,7 +357,7 @@ rule first_qty:
     );
     assert_eq!(
         engine
-            .evaluate("order", "2026-10-05", lemma_engine::data! {})
+            .evaluate("order", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["first_qty"],
         3
     );

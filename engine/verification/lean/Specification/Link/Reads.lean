@@ -112,6 +112,15 @@ def Helper.readsElem : Prop :=
     ReadRoom heap (elemCells rv) → CellsSmall heap →
     ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (elemCells rv) (ns.sum + ns.length) (eval.given.reads_elem ctx heap memo known s e id)
 
+/-- A request leaf borrows only the measure of its declaration. Row,
+instance and range types have no direct leaf representation. -/
+def leafKind : ir.syntax.Elem → eval.given.Leaf
+  | .Boolean => .Boolean
+  | .Number => .Number
+  | .Text => .Text
+  | .Measure m => .Measure m
+  | .Range _ | .Inst _ | .Row _ => .Other
+
 /-- `reads_leaf`: a supplied value of an element type that is no range. -/
 def Helper.readsLeaf : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
@@ -129,6 +138,6 @@ def Helper.readsLeaf : Prop :=
       (Shape c I.definition l (.elem E) rv) known rv →
     List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ pathsRoom →
     ReadRoom heap (leafCells rv) → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (leafCells rv) (ns.sum + ns.length) (eval.given.reads_leaf ctx heap memo known s e id)
+    ReadsSupAtF ctx heap c es Φ I l Tm (.elem E) rv (leafCells rv) (ns.sum + ns.length) (eval.given.reads_leaf ctx heap memo known s (leafKind e) id)
 
 end Lemma.Link

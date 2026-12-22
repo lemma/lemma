@@ -25,7 +25,7 @@ rule remainder: a mod b
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("remainder").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::ONE);
 }
@@ -44,7 +44,7 @@ rule result: base ^ exponent
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("result").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::from(8));
 }
@@ -63,7 +63,7 @@ rule is_odd: (value mod 2) is 1
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
 
     let is_even = response.get("is_even").unwrap();
     assert!(matches!(is_even.value(), Some(Value::Boolean(false))));
@@ -85,7 +85,7 @@ rule square_root: base ^ 0.5
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("square_root").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::from(2));
 }
@@ -104,7 +104,7 @@ rule calculation: (x mod y) + (2 ^ 3)
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("calculation").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::from(9));
 }
@@ -123,7 +123,7 @@ rule remainder: a mod b
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("remainder").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::from(2));
 }
@@ -142,7 +142,7 @@ rule remainder: a mod b
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     let result = response.get("remainder").unwrap();
     assert_rule_number(result, rust_decimal::Decimal::from(-2));
 }
@@ -165,7 +165,7 @@ rule rem_neg_divisor: c mod d
 "#,
         ))
         .unwrap();
-    let response = engine.evaluate("test", "2026", data! {}).unwrap();
+    let response = engine.evaluate("test", "2026", "2026", data! {}).unwrap();
     assert_rule_number(
         response.get("rem_neg_dividend").unwrap(),
         rust_decimal::Decimal::from(2),

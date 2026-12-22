@@ -78,33 +78,34 @@ theorem gather_two (memo : eval.outcome.Memo) (ps : Slice eval.outcome.Place)
   have hlen : Slice.len ps = 2#usize := by apply usize_ext; simp [hp]
   have h0 := slice_index_ok (v := ps) (u := 0#usize) (x := p) (by simp [hp])
   have h1 := slice_index_ok (v := ps) (u := 1#usize) (x := q) (by simp [hp])
-  unfold eval.reads.gather eval.reads.gather_loop
+  unfold eval.reads.gather eval.reads.try_gather eval.reads.try_gather_loop
   rw [loop.eq_1]
-  have ha : (0#usize : Usize) < 2#usize := by scalar_tac
-  have hb : (1#usize : Usize) < 2#usize := by scalar_tac
+  have ha : ¬ (0#usize : Usize) ≥ 2#usize := by scalar_tac
+  have hb : ¬ (1#usize : Usize) ≥ 2#usize := by scalar_tac
   have hi : (0#usize : Usize) + 1#usize = ok (1#usize : Usize) := by
     obtain ⟨z, hz, hv⟩ := usize_add_ok (x := 0#usize) (y := 1#usize) (by scalar_tac)
     rw [hz, usize_ext (a := z) (b := 1#usize) (by scalar_tac)]
   have hj : (1#usize : Usize) + 1#usize = ok (2#usize : Usize) := by
     obtain ⟨z, hz, hv⟩ := usize_add_ok (x := 1#usize) (y := 1#usize) (by scalar_tac)
     rw [hz, usize_ext (a := z) (b := 2#usize) (by scalar_tac)]
-  simp only [eval.reads.gather_loop.body, hlen, ha, ↓reduceIte, h0, hi, bind_ok, Std.bind_assoc]
+  simp only [eval.reads.try_gather_loop.body, hlen, ha, ↓reduceIte, h0, hi, bind_ok, Std.bind_assoc]
   congr 1; funext o
   cases o with
-  | none => simp only [bind_ok]
+  | none => simp only [bind_ok,uncurry]
   | some x =>
     obtain ⟨os, hos, hval⟩ := spec_imp_exists (alloc.vec.Vec.push_spec
       (alloc.vec.Vec.new eval.outcome.Outcome) x (by simp [alloc.vec.Vec.new]; scalar_tac))
-    simp only [hos, bind_ok]
+    simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,hos,bind_ok,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch]
     rw [loop.eq_1]
     simp only [hb, ↓reduceIte, h1, hj, bind_ok, Std.bind_assoc]
     congr 1; funext o'
     cases o' with
-    | none => simp only [bind_ok]
+    | none => simp only [bind_ok,uncurry]
     | some y =>
       obtain ⟨os', hos', -⟩ := spec_imp_exists (alloc.vec.Vec.push_spec os y
         (by simp [hval, alloc.vec.Vec.new]; scalar_tac))
-      simp only [hos', bind_ok]
+      simp only [hos',bind_ok,uncurry]
       rw [loop.eq_1]
       simp
 
@@ -117,7 +118,7 @@ theorem strict_pair_values (heap : eval.heap.Heap) (a b : Usize)
   obtain ⟨r, hr, h⟩ := spec_imp_exists (s1_all_val os)
   obtain ⟨vs, hv, hvs⟩ := spec_imp_exists (s1_strict_loop os (alloc.vec.Vec.new Usize) 0#usize
     (by simp) (by simp [alloc.vec.Vec.new]) (by simpa using hall))
-  refine ⟨vs, by simp only [eval.outcomes.strict, hr, h.mpr hall, bind_ok, ↓reduceIte, hv], ?_⟩
+  refine ⟨vs, by simp only [eval.outcomes.strict, eval.outcomes.values_of, hr, h.mpr hall, bind_ok, ↓reduceIte, hv], ?_⟩
   apply Slice.ext
   simpa [alloc.vec.Vec.deref, Array.make, Array.to_slice, hos, alloc.vec.Vec.new, S1ValOf] using hvs
 

@@ -14,7 +14,9 @@ rule r: price
 "#;
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"price":10};
-    let resp = engine.evaluate("s", "2026", data).expect("evaluates");
+    let resp = engine
+        .evaluate("s", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(resp["r"], 10);
 }
 
@@ -36,8 +38,8 @@ spec myspec
 data x: number -> suggest 7
 rule r: x
 "#;
-    let plan = document::load_ok(code).plan("MySpec", "2026").unwrap();
-    assert_eq!(plan.show().declaration.name, "myspec");
+    let plan = document::load_ok(code).plan("MySpec").unwrap();
+    assert_eq!(plan.show("2026").unwrap().declaration.name, "myspec");
 }
 
 #[test]

@@ -32,7 +32,12 @@ fn explanation_conjunctive_nest_follows_last_matching_unless() {
     ];
     for (s, x, expected) in cases {
         let response = engine
-            .evaluate("t", "2026-10-05", lemma_engine::data! {"s":s,"x":x})
+            .evaluate(
+                "t",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {"s":s,"x":x},
+            )
             .expect("evaluate");
         let rule = &response["r"];
         assert_eq!(*rule, expected, "s={s} x={x}");

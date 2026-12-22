@@ -7,7 +7,9 @@ use lemma_engine::{
 fn run(code: &str, rule: &str) -> Outcome {
     let mut engine = Engine::new();
     engine.load(code).expect("load");
-    let answer = engine.evaluate("test", "2026", data! {}).expect("evaluate");
+    let answer = engine
+        .evaluate("test", "2026", "2026", data! {})
+        .expect("evaluate");
     let result = answer.get(rule).expect("rule result");
     assert!(result.violations().is_empty());
     result
@@ -17,7 +19,7 @@ fn load_error(code: &str) -> String {
     let mut engine = Engine::new();
     engine
         .load(code)
-        .and_then(|()| engine.plan("test", "2026"))
+        .and_then(|()| engine.plan("test"))
         .err()
         .expect("expected an error")
         .to_string()
@@ -66,7 +68,7 @@ fn literal_is_and_is_veto_parse_as_comparisons() {
     let mut engine = Engine::new();
     engine.load("spec test\nrule r: 2 is veto\n").unwrap();
     let err = engine
-        .plan("test", "2026")
+        .plan("test")
         .err()
         .expect("violation probes must be rejected");
     assert_eq!(err.to_string(),"source-1.lemma:18..19: state the condition that prevents the value and guard the read with unless");

@@ -791,6 +791,12 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} (hroot : C.inst (.mk c.prog.
   obtain ⟨Φ, e⟩ := π
   change HoldF C Φ at hF
   cases h with
+  | isVeto read =>
+    refine ⟨?_, by simpa using hF⟩
+    unfold Outcome.inspectVeto
+    split
+    · exact HoldV.bool _
+    · exact hM _ _ read hF
   | boolean => exact ⟨HoldV.bool _, by simp⟩
   | number => exact ⟨HoldV.num _, by simp⟩
   | text => exact ⟨HoldV.text _, by simp⟩

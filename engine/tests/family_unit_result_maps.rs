@@ -17,7 +17,7 @@ data price: money
 rule total: 5 eur
 "#,
     )
-    .evaluate("family_units_eval", "2026", lemma_engine::data! {})
+    .evaluate("family_units_eval", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     for (unit, n, d) in [("eur", 5, 1), ("usd", 500, 91), ("gbp", 500, 117)] {
         let value = a["total"].amount_in(unit).unwrap();
@@ -44,9 +44,9 @@ data price: money
 rule total: amount
 "#,
     )
-    .plan("family_units", "2026")
+    .plan("family_units")
     .unwrap();
-    assert_eq!(plan.units("total").unwrap(), ["eur", "usd", "gbp"]);
+    assert_eq!(plan.units("2026", "total").unwrap(), ["eur", "usd", "gbp"]);
 }
 
 #[test]
@@ -66,9 +66,9 @@ data price: money
 rule total: amount
 "#,
     )
-    .plan("family_units", "2026")
+    .plan("family_units")
     .unwrap();
-    assert_eq!(plan.units("amount").unwrap(), ["eur", "usd"]);
+    assert_eq!(plan.units("2026", "amount").unwrap(), ["eur", "usd"]);
 }
 
 #[test]
@@ -91,6 +91,7 @@ rule rate_out: rate_slot
     )
     .evaluate(
         ("dual_alias", "consumer"),
+        "2026",
         "2026",
         lemma_engine::data! {"rate_slot":"50%"},
     )
@@ -118,14 +119,19 @@ rule out: 10 basis_points
 rule need_parent: base_rate
 "#,
     )
-    .plan("ratio_family", "2026")
+    .plan("ratio_family")
     .unwrap();
     assert_eq!(
-        plan.units("out").unwrap(),
+        plan.units("2026", "out").unwrap(),
         ["percent", "permille", "basis_points"]
     );
-    assert_eq!(plan.units("base_rate").unwrap(), ["percent", "permille"]);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(
+        plan.units("2026", "base_rate").unwrap(),
+        ["percent", "permille"]
+    );
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     for (unit, n, d) in [("percent", 1, 10), ("basis_points", 10, 1)] {
         let value = a["out"].ratio_in(unit).unwrap();
         assert!(!value.is_negative());
@@ -149,7 +155,7 @@ data price: money
 rule band: (1 eur...10 eur)
 "#,
     )
-    .evaluate("money_range", "2026", lemma_engine::data! {})
+    .evaluate("money_range", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     for (unit, n, d) in [("eur", 1, 1), ("usd", 100, 91), ("gbp", 100, 117)] {
         let (lo, hi) = a["band"].amount_range_in(unit).unwrap();
@@ -180,7 +186,10 @@ data wholesale: price
 rule total: 0 eur
 "#,
     )
-    .plan("grandchild_units", "2026")
+    .plan("grandchild_units")
     .unwrap();
-    assert_eq!(plan.units("total").unwrap(), ["eur", "usd", "gbp", "chf"]);
+    assert_eq!(
+        plan.units("2026", "total").unwrap(),
+        ["eur", "usd", "gbp", "chf"]
+    );
 }

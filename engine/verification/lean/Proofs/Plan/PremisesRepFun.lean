@@ -88,6 +88,18 @@ theorem PremFun_GivenNone {nodes : List ir.program.Node} {i : Nat} {e e' : Expr}
     (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.Given u none)) : e = e' := by
   rw [PremGiven_none_inv h hn, PremGiven_none_inv h' hn]
 
+theorem PremInv_IsVeto {nodes : List ir.program.Node} {i : Nat} {e : Expr} {a : Usize}
+    (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.IsVeto a)) :
+    ∃ x, ExprRep nodes a.val x ∧ e = .isVeto x := by
+  cases h <;> simp_all
+
+theorem PremFun_IsVeto {nodes : List ir.program.Node} {i : Nat} {e e' : Expr} {a : Usize}
+    (ih : PremIH nodes i) (hlt : ∀ j ∈ nodeParts (ir.program.Node.IsVeto a), j < i)
+    (h : ExprRep nodes i e) (h' : ExprRep nodes i e') (hn : nodes[i]? = some (ir.program.Node.IsVeto a)) : e = e' := by
+  obtain ⟨x, hx, rfl⟩ := PremInv_IsVeto h hn
+  obtain ⟨x', hx', rfl⟩ := PremInv_IsVeto h' hn
+  rw [ih _ (hlt a.val (by simp [nodeParts])) x x' hx hx']
+
 theorem PremInv_Lower {nodes : List ir.program.Node} {i : Nat} {e : Expr} {a : Usize}
     (h : ExprRep nodes i e) (hn : nodes[i]? = some (ir.program.Node.Lower a)) :
     ∃ x, ExprRep nodes a.val x ∧ e = .lower x := by
@@ -522,6 +534,7 @@ theorem PremRep_functional {nodes : List ir.program.Node}
   | Product _ _ => exact PremFun_Product ih' hlt h h' hn
   | Top _ _ => exact PremFun_Top ih' hlt h h' hn
   | Lower _ => exact PremFun_Lower ih' hlt h h' hn
+  | IsVeto _ => exact PremFun_IsVeto ih' hlt h h' hn
   | Upper _ => exact PremFun_Upper ih' hlt h h' hn
   | And _ => exact PremFun_And ih' hlt h h' hn
   | Or _ => exact PremFun_Or ih' hlt h h' hn

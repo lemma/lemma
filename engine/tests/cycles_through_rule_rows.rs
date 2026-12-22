@@ -9,7 +9,7 @@ fn load(code: &str) -> Result<Plan, String> {
     let mut engine = Engine::new();
     engine
         .load(code)
-        .and_then(|()| engine.plan("shop", "2026"))
+        .and_then(|()| engine.plan("shop"))
         .map_err(|e| e.to_string())
 }
 
@@ -59,7 +59,9 @@ rule total: selected.price
 "#,
     )
     .unwrap_or_else(|msg| panic!("planning rejected a valid spec: {msg}"));
-    let response = engine.evaluate(data! {"wanted":"a"}).expect("evaluate");
+    let response = engine
+        .evaluate("2026", "2026", data! {"wanted":"a"})
+        .expect("evaluate");
     assert!(response["total"].violations().is_empty());
     assert_eq!(response["total"], 4);
 }

@@ -20,7 +20,7 @@ rule first_drink:
 "#,
     );
     assert!(
-        matches!(engine.evaluate("coffee_order","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
+        matches!(engine.evaluate("coffee_order","2026-10-05","2026-10-05",lemma_engine::data!{}).expect("evaluate")["first_drink"].value(), Some(lemma_engine::Value::Text(s)) if s == "espresso")
     );
 }
 
@@ -41,7 +41,7 @@ rule x:
     );
     assert_eq!(
         engine
-            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["x"],
         46
     );
@@ -65,7 +65,7 @@ rule x:
     );
     assert_eq!(
         engine
-            .evaluate("test", "2026-10-05", lemma_engine::data! {})
+            .evaluate("test", "2026-10-05", "2026-10-05", lemma_engine::data! {})
             .expect("evaluate")["x"],
         46
     );
@@ -88,7 +88,7 @@ rule x:
     );
     for explain in [false, true] {
         let answer = engine
-            .evaluate("test", "2026", lemma_engine::data! {})
+            .evaluate("test", "2026", "2026", lemma_engine::data! {})
             .expect("evaluate");
         let x = &answer["x"];
         if explain {
@@ -412,7 +412,12 @@ rule n:
     );
     assert_eq!(
         engine
-            .evaluate("coffee_order", "2026-10-05", lemma_engine::data! {})
+            .evaluate(
+                "coffee_order",
+                "2026-10-05",
+                "2026-10-05",
+                lemma_engine::data! {}
+            )
             .expect("evaluate")["n"],
         2
     );

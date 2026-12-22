@@ -1,4 +1,5 @@
 module
+public import Proofs.Steps.StepVeto
 public import Proofs.Apply.Rule
 public import Proofs.Apply.UnitRule
 public import Proofs.F1.StepPrim
@@ -15,7 +16,7 @@ public import Proofs.Steps.StepLookup
 public import Proofs.Steps.StepStrict
 public import Proofs.Steps.StepViolate
 
-/-! `stepRefines`: the rule of every place refines the Lean, from the proofs of the 22 families. Its
+/-! `stepRefines`: the rule of every place refines the Lean, from the proofs of the 23 families. Its
 own module, so that a user of it (the query's `abstract_step`, Proofs/Query/RustAStep.lean) does not
 depend on all of Proofs/Theorems.lean. -/
 
@@ -25,7 +26,7 @@ open Lemma.Link Lemma.Ir
 
 namespace Lemma.Proofs
 
-/-- The rule of every place refines the Lean: the 22 families, each proven. -/
+/-- The rule of every place refines the Lean: the 23 families, each proven. -/
 theorem stepRefines : StepRefines :=
   ⟨StepRefines.leaf_proof, StepRefines.nameBinder_proof, StepRefines.project_proof,
     stepRefines_apply_proof, StepRefines.given_proof, stepRefines_unitSize_proof,
@@ -34,6 +35,6 @@ theorem stepRefines : StepRefines :=
     Lemma.Link.Lists.stepAt_map, Lemma.Link.Lists.stepAt_filter, Lemma.Link.Lists.stepAt_sort,
     Lemma.Link.Lists.stepAt_find, Lemma.Link.Lists.stepAt_anyAll,
     Lemma.Link.Lists.stepAt_sumProduct, StepRefines.top_proof,
-    StepRefines.firstLast_proof, Lists.stepRefines_keyed_proof, Lists.stepAt_lookup⟩
+    StepRefines.firstLast_proof, Lists.stepRefines_keyed_proof, Lists.stepAt_lookup, StepRefines.isVeto_proof⟩
 
 end Lemma.Proofs

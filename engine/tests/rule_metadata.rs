@@ -7,8 +7,8 @@ use serde_json::{json, Value};
 fn rules(source: &str, spec: &str) -> Value {
     let mut engine = Engine::new();
     engine.load(source).unwrap();
-    let plan = engine.plan(spec, "2026").unwrap();
-    plan.input_schema()["x-lemma-rules"].take()
+    let plan = engine.plan(spec).unwrap();
+    plan.input_schema("2026").unwrap()["x-lemma-rules"].take()
 }
 
 #[test]

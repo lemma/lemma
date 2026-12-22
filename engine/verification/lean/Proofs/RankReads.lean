@@ -149,6 +149,7 @@ theorem step_inMemo {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Out
   | sizeOf _ _ _ h _ => exact InMemo.single h
   | prim h _ => exact gets_inMemo h
   | range h _ => exact gets_inMemo h
+  | isVeto h => exact InMemo.single h
   | lower h _ => exact gets_inMemo h
   | upper h _ => exact gets_inMemo h
   | member h _ => exact gets_inMemo h

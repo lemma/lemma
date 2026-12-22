@@ -81,7 +81,12 @@ rule check: true
     unless price > 100 usd then veto "This price is too high."
 "#,
     )
-    .evaluate("pricing", "2026", lemma_engine::data! {"price":"150 eur"})
+    .evaluate(
+        "pricing",
+        "2026",
+        "2026",
+        lemma_engine::data! {"price":"150 eur"},
+    )
     .unwrap();
     let v = a["check"].violations();
     assert_eq!(v.len(), 1);
@@ -104,7 +109,7 @@ data price: money
 rule check: price
 "#,
     )
-    .evaluate("pricing", "2026", data! {"price":"100 btc"}) else {
+    .evaluate("pricing", "2026", "2026", data! {"price":"100 btc"}) else {
         panic!("expected invalid unit")
     };
     assert_eq!(path, "price");
@@ -146,7 +151,7 @@ data pension: 0 eur
 rule taxable: gross - pension
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let magnitude = a["taxable"].amount_in("eur").unwrap();
     assert!(!magnitude.is_negative());
@@ -310,7 +315,7 @@ data b: 500 gram
 rule total: a + b
 "#,
     )
-    .evaluate("physics", "2026", lemma_engine::data! {})
+    .evaluate("physics", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let magnitude = a["total"].amount_in("kilogram").unwrap();
     assert!(!magnitude.is_negative());
@@ -335,7 +340,7 @@ data package: 1500 gram
 rule heavy: package > 1 kilogram
 "#,
     )
-    .evaluate("physics", "2026", lemma_engine::data! {})
+    .evaluate("physics", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert!(matches!(
         a["heavy"].value(),
@@ -361,6 +366,7 @@ rule result: weight
     .evaluate(
         "physics",
         "2026",
+        "2026",
         lemma_engine::data! {"weight":"1500 gram"},
     )
     .unwrap();
@@ -384,6 +390,7 @@ rule result: weight
     )
     .evaluate(
         "physics",
+        "2026",
         "2026",
         lemma_engine::data! {"weight":"1500 gram"},
     )
@@ -409,6 +416,7 @@ rule result: weight
     .evaluate(
         "physics",
         "2026",
+        "2026",
         lemma_engine::data! {"weight":"3000 gram"},
     )
     .unwrap();
@@ -429,10 +437,10 @@ data weight: mass
 rule result: weight
 "#,
     )
-    .plan("physics", "2026")
+    .plan("physics")
     .unwrap();
     assert_eq!(
-        plan.bounds("weight").unwrap()[0].to_string(),
+        plan.bounds("2026", "weight").unwrap()[0].to_string(),
         "maximum: 2 kilogram"
     );
 }
@@ -453,6 +461,7 @@ rule out: cost_per_unit
     .evaluate(
         "s",
         "2026",
+        "2026",
         lemma_engine::data! {"cost_per_unit":"1 eur_per_kilo"},
     )
     .unwrap();
@@ -471,10 +480,10 @@ data cost_per_unit: measure
 rule out: cost_per_unit
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
     assert_eq!(
-        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        plan.bounds("2026", "cost_per_unit").unwrap()[0].to_string(),
         "minimum: 1.2 eur_per_kilo"
     );
 }
@@ -496,6 +505,7 @@ rule out: cost_per_unit
     .evaluate(
         "s",
         "2026",
+        "2026",
         lemma_engine::data! {"cost_per_unit":"2.01 usd_per_tonne"},
     )
     .unwrap();
@@ -515,10 +525,10 @@ data cost_per_unit: measure
 rule out: cost_per_unit
 "#,
     )
-    .plan("s", "2026")
+    .plan("s")
     .unwrap();
     assert_eq!(
-        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        plan.bounds("2026", "cost_per_unit").unwrap()[0].to_string(),
         "minimum: 1.2 eur_per_kilo"
     );
 }
@@ -528,6 +538,7 @@ fn compound_measure_below_maximum_in_other_unit_passes() {
     let a = document::load_ok(COMPOUND_COST_VALIDATION_SPEC)
         .evaluate(
             "s",
+            "2026",
             "2026",
             lemma_engine::data! {"cost_per_unit":"2.01 usd_per_tonne"},
         )
@@ -541,6 +552,7 @@ fn compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
         .evaluate(
             "s",
             "2026",
+            "2026",
             lemma_engine::data! {"cost_per_unit":"5000 usd_per_tonne"},
         )
         .unwrap();
@@ -549,10 +561,10 @@ fn compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
     assert_eq!(v[0].path, "cost_per_unit");
     assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
     let plan = document::load_ok(COMPOUND_COST_VALIDATION_SPEC)
-        .plan("s", "2026")
+        .plan("s")
         .unwrap();
     assert_eq!(
-        plan.bounds("cost_per_unit").unwrap()[0].to_string(),
+        plan.bounds("2026", "cost_per_unit").unwrap()[0].to_string(),
         "maximum: 2 eur_per_kilo"
     );
 }
@@ -562,6 +574,7 @@ fn tri_compound_measure_below_maximum_in_other_unit_passes() {
     let a = document::load_ok(TRI_COMPOUND_COST_VALIDATION_SPEC)
         .evaluate(
             "s",
+            "2026",
             "2026",
             lemma_engine::data! {"storage_cost":"2.01 usd_per_ton_hour"},
         )
@@ -575,6 +588,7 @@ fn tri_compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
         .evaluate(
             "s",
             "2026",
+            "2026",
             lemma_engine::data! {"storage_cost":"5000 usd_per_ton_hour"},
         )
         .unwrap();
@@ -583,10 +597,10 @@ fn tri_compound_measure_above_maximum_shows_converted_bound_in_user_unit() {
     assert_eq!(v[0].path, "storage_cost");
     assert_eq!(v[0].requirement, lemma_engine::Requirement::Maximum);
     let plan = document::load_ok(TRI_COMPOUND_COST_VALIDATION_SPEC)
-        .plan("s", "2026")
+        .plan("s")
         .unwrap();
     assert_eq!(
-        plan.bounds("storage_cost").unwrap()[0].to_string(),
+        plan.bounds("2026", "storage_cost").unwrap()[0].to_string(),
         "maximum: 2 eur_per_kilo_hour"
     );
 }
@@ -606,7 +620,12 @@ data weight: mass
 rule result: weight
 "#,
     )
-    .evaluate("physics", "2026", lemma_engine::data! {"weight":"500 gram"})
+    .evaluate(
+        "physics",
+        "2026",
+        "2026",
+        lemma_engine::data! {"weight":"500 gram"},
+    )
     .unwrap();
     let v = a["result"].violations();
     assert_eq!(v.len(), 1);
@@ -625,10 +644,10 @@ data weight: mass
 rule result: weight
 "#,
     )
-    .plan("physics", "2026")
+    .plan("physics")
     .unwrap();
     assert_eq!(
-        plan.bounds("weight").unwrap()[0].to_string(),
+        plan.bounds("2026", "weight").unwrap()[0].to_string(),
         "minimum: 1 kilogram"
     );
 }
@@ -647,7 +666,7 @@ rule step1: step0 as p2
 rule step2: step1 as base
 "#,
     )
-    .evaluate("prime_precision", "2026", lemma_engine::data! {})
+    .evaluate("prime_precision", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["step2"], "base", 37, 1);
 }
@@ -718,7 +737,9 @@ fn precision_many_prime_cycles_deterministic() {
 
     let engine = document::load_ok(code);
     for _ in 0..2 {
-        let a = engine.evaluate("prime_cycles", "2026", data! {}).unwrap();
+        let a = engine
+            .evaluate("prime_cycles", "2026", "2026", data! {})
+            .unwrap();
         document::assert_amount(&a["final_step"], "base", 37, 1);
     }
 }
@@ -727,9 +748,11 @@ fn precision_many_prime_cycles_deterministic() {
 fn precision_many_prime_cycles_explain_tip_only() {
     let code = prime_cycles_lemma(20);
     let engine = document::load_ok(&code);
-    let plan = engine.plan("prime_cycles", "2026").unwrap();
+    let plan = engine.plan("prime_cycles").unwrap();
     let tip = || {
-        let answer = plan.evaluate(data! {}).expect("evaluate 100-hop chain");
+        let answer = plan
+            .evaluate("2026", "2026", data! {})
+            .expect("evaluate 100-hop chain");
         let result = &answer["final_step"];
         assert!(result.violations().is_empty());
         let graph = result.explain();
@@ -783,7 +806,7 @@ rule step4: step3 / two
 rule step5: step4 as base
 "#,
     )
-    .evaluate("mixed_arith", "2026", lemma_engine::data! {})
+    .evaluate("mixed_arith", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     document::assert_amount(&a["step5"], "base", 185, 2);
 }
@@ -824,7 +847,7 @@ data zero: 0
 rule quotient: ten / zero
 "#,
     )
-    .evaluate("div0_control", "2026", lemma_engine::data! {})
+    .evaluate("div0_control", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let v = a["quotient"].violations();
     assert_eq!(v.len(), 1);
@@ -863,7 +886,7 @@ data x: number -> suggest 5
 rule r: x as minute
 "#,
     )
-    .evaluate("t", "2026", lemma_engine::data! {"x":5})
+    .evaluate("t", "2026", "2026", lemma_engine::data! {"x":5})
     .unwrap();
     assert_eq!(a["r"].format(), Some("5 minute"));
     document::assert_amount(&a["r"], "minute", 5, 1);

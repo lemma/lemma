@@ -60,7 +60,7 @@ rule finish_a: veto "No finish_a"
 rule total_price: bag.total_price
 "#,
     )
-    .evaluate("calc", "2026", lemma_engine::data! {})
+    .evaluate("calc", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     assert_eq!(
         document::present_paths(&a, "total_price"),
@@ -81,10 +81,12 @@ uses i: inner
 rule r: i.v
 "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    assert_eq!(plan.needed_by("i.v"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.needed_by("2026", "i.v"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["r"], 42);
 }
 
@@ -103,11 +105,13 @@ data input: number
 rule r: i.a + input
 "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    assert_eq!(plan.needed_by("i.a"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
-    assert_eq!(plan.needed_by("i.b"), Some(vec!["r"]));
+    assert_eq!(plan.needed_by("2026", "i.a"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
+    assert_eq!(plan.needed_by("2026", "i.b"), Some(vec!["r"]));
     assert_eq!(document::present_paths(&a, "r"), ["i.b", "input"]);
 }
 
@@ -124,17 +128,19 @@ uses i: inner
 rule r: i.v
 "#,
     )
-    .plan("outer", "2026")
+    .plan("outer")
     .unwrap();
-    assert_eq!(plan.needed_by("i.v"), None);
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.needed_by("2026", "i.v"), None);
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["r"], 10);
 }
 
 #[test]
 fn evaluate_returns_all_data_on_fresh_plan() {
     let a = document::load_ok(CHOOSER_LEMMA)
-        .evaluate("chooser", "2026", lemma_engine::data! {})
+        .evaluate("chooser", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(document::present_paths(&a, "result"), ["mode"]);
     for key in ["mode", "complex_input_a", "complex_input_b", "simple_input"] {
@@ -145,7 +151,12 @@ fn evaluate_returns_all_data_on_fresh_plan() {
 #[test]
 fn evaluate_prunes_simple_branch_when_mode_is_complex() {
     let a = document::load_ok(CHOOSER_LEMMA)
-        .evaluate("chooser", "2026", lemma_engine::data! {"mode":"complex"})
+        .evaluate(
+            "chooser",
+            "2026",
+            "2026",
+            lemma_engine::data! {"mode":"complex"},
+        )
         .unwrap();
     assert_eq!(
         document::present_paths(&a, "result"),
@@ -199,7 +210,7 @@ rule finish_a: veto "No finish_a"
 rule total_price: bag.total_price
 "#,
     )
-    .evaluate("calc", "2026", lemma_engine::data! {"kind":"red"})
+    .evaluate("calc", "2026", "2026", lemma_engine::data! {"kind":"red"})
     .unwrap();
     assert_eq!(
         document::present_paths(&a, "total_price"),

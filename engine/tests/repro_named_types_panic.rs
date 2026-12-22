@@ -1,7 +1,6 @@
 #![cfg(feature = "compiler")]
 
 //! Named dependency types resolve during planning with or without a subsequent dangling import.
-use chrono::SubsecRound;
 use lemma_engine::Engine;
 
 #[test]
@@ -32,7 +31,7 @@ uses b: @benrogmans/test constants
 uses f
 "#;
     engine.load(("workspace.lemma", source)).unwrap();
-    let result = engine.plan("d23d23", chrono::Utc::now().trunc_subsecs(6));
+    let result = engine.plan("d23d23");
     let err = result.err().expect("dangling uses must fail");
     let lemma_engine::Error::Source { at, message } = err else {
         panic!("{err:?}")
@@ -68,9 +67,11 @@ data y: number
 uses b: @benrogmans/test constants
 "#;
     engine.load(("workspace.lemma", source)).unwrap();
-    let result = engine.plan("d23d23", chrono::Utc::now().trunc_subsecs(6));
+    let result = engine.plan("d23d23");
     let plan = result.unwrap();
-    assert_eq!(plan.show().declaration.name, "d23d23");
-    let answer = plan.evaluate(lemma_engine::data! {}).unwrap();
+    assert_eq!(plan.show("2026").unwrap().declaration.name, "d23d23");
+    let answer = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(answer.get("b.pi").unwrap().format(), Some("3.14"));
 }

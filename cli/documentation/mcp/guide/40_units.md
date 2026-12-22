@@ -96,7 +96,7 @@ Scales are evaluated before every rule that holds a value of that measure. A val
 
 **Date predicates relative to `now`**
 
-`now` is a date supplied as data. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
+`now` reads the calculation clock. The effective date selects a spec version independently. Import `uses lemma std` for duration windows.
 
 | Form | Meaning |
 |------|---------|

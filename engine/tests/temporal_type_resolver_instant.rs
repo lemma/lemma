@@ -38,7 +38,7 @@ rule out: d.val
         .expect("planning must resolve money type with usd when dep is pinned to 2025-07");
 
     let answer = engine
-        .evaluate("app", "2025-03-01", lemma_engine::data! {})
+        .evaluate("app", "2025-03-01", "2025-03-01", lemma_engine::data! {})
         .unwrap();
     assert_eq!(answer["out"].format(), Some("1 usd"));
 }

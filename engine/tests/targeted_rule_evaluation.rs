@@ -11,24 +11,28 @@ fn pipeline() -> (lemma_engine::Plan, Answer) {
             include_str!("../benches/specs/order_pipeline.lemma"),
         ))
         .unwrap();
-    let plan = engine.plan("bench_order_pipeline", "2026").unwrap();
+    let plan = engine.plan("bench_order_pipeline").unwrap();
     let answer = plan
-        .evaluate(data! {
-        "customer_tier":"gold",
-        "payment_method":"credit",
-        "shipping_zone":"national",
-        "quantity":12,
-        "unit_price":85,
-        "package_weight":rust_decimal::Decimal::new(35,1),
-        "delivery_distance":180,
-        "loyalty_points":6500,
-        "coupon_percent":10,
-        "is_fragile":true,
-        "is_express":true,
-        "is_hazardous":false,
-        "is_gift":false,
-        "is_first_time":false
-        })
+        .evaluate(
+            "2026",
+            "2026",
+            data! {
+            "customer_tier":"gold",
+            "payment_method":"credit",
+            "shipping_zone":"national",
+            "quantity":12,
+            "unit_price":85,
+            "package_weight":rust_decimal::Decimal::new(35,1),
+            "delivery_distance":180,
+            "loyalty_points":6500,
+            "coupon_percent":10,
+            "is_fragile":true,
+            "is_express":true,
+            "is_hazardous":false,
+            "is_gift":false,
+            "is_first_time":false
+            },
+        )
         .unwrap();
     (plan, answer)
 }
@@ -74,7 +78,8 @@ fn unknown_rule_has_no_outcome() {
 fn all_local_rules_explain_false() {
     let (plan, answer) = pipeline();
     let names = plan
-        .show()
+        .show("2026")
+        .unwrap()
         .declaration
         .rules
         .iter()
@@ -107,7 +112,12 @@ fn invoice() -> Answer {
     let mut engine = Engine::new();
     engine.load(SHOW_ORDER_SOURCE).unwrap();
     engine
-        .evaluate("invoice", "2026", data! {"base":100,"parcel.weight":4})
+        .evaluate(
+            "invoice",
+            "2026",
+            "2026",
+            data! {"base":100,"parcel.weight":4},
+        )
         .unwrap()
 }
 
@@ -159,7 +169,7 @@ rule rate: 23 percent
         )
         .unwrap();
     let answer = engine
-        .evaluate("ratio_canonical", "2026", data! {})
+        .evaluate("ratio_canonical", "2026", "2026", data! {})
         .unwrap();
     let rate = &answer["rate"];
     assert_eq!(

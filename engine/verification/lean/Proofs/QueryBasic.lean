@@ -84,25 +84,6 @@ theorem Pending.reaches {w : World} {π ρ : Place} (h : Pending w π ρ) : Reac
   | here => exact .here
   | read _ hr _ ih => exact .read ih hr
 
-/-! ## `present` and final sources -/
-
-theorem Outcome.hasPresent_iff_not_allFinal (o : Outcome) : o.HasPresent ↔ ¬ o.AllFinal := by
-  unfold Outcome.HasPresent Outcome.AllFinal
-  constructor
-  · rintro ⟨s, hs, hp⟩ hA
-    have := hA s hs
-    simp [Source.IsFinal, hp] at this
-  · intro h
-    push Not at h
-    obtain ⟨s, hs, hf⟩ := h
-    refine ⟨s, hs, ?_⟩
-    by_contra hne
-    exact hf (Source.isFinal_of_ne hne)
-
-theorem Outcome.allFinal_of_not_hasPresent {o : Outcome} (h : ¬ o.HasPresent) : o.AllFinal := by
-  by_contra hA
-  exact h ((Outcome.hasPresent_iff_not_allFinal o).mpr hA)
-
 /-! ## The answer is a derivation in its world (L1) -/
 
 /-- The world in which the answer of `c` is a derivation: the requests that widen `c`, with no place

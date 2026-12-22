@@ -73,7 +73,7 @@ rule ok: finance.rate
     let mut engine = Engine::new();
     let joined = engine
         .load(("scenario_02.lemma", code))
-        .and_then(|()| engine.plan("finance", "2027"))
+        .and_then(|()| engine.plan("finance"))
         .err()
         .expect("expected rejection")
         .to_string();
@@ -121,7 +121,7 @@ rule c: parent.p
     let mut engine = Engine::new();
     let joined = engine
         .load(("scenario_13.lemma", code))
-        .and_then(|()| engine.plan("child", "2026"))
+        .and_then(|()| engine.plan("child"))
         .err()
         .expect("expected rejection")
         .to_string();
@@ -196,7 +196,7 @@ rule r: i.x
 
     assert_rule_value(
         &engine
-            .evaluate("outer", "2026", data! {"i.x":1})
+            .evaluate("outer", "2026", "2026", data! {"i.x":1})
             .expect("scenario 27b: eval outer"),
         "r",
         "1",
@@ -219,7 +219,7 @@ rule x: 5
     let mut engine = Engine::new();
     let joined = engine
         .load(("scenario_30.lemma", code))
-        .and_then(|()| engine.plan("some", "2026"))
+        .and_then(|()| engine.plan("some"))
         .err()
         .expect("expected rejection")
         .to_string();

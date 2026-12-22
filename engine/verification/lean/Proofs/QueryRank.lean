@@ -48,6 +48,7 @@ theorem stepR (H : RHyp w A) {M : Memo} {π : Place} {rs : List Place} {o : Outc
   | unit => exact RKB.stepR_unit H h
   | prim => exact RKB.stepR_prim H h
   | range => exact RKB.stepR_range H h
+  | isVeto => exact RKB.stepR_isVeto H h
   | lower => exact RKB.stepR_lower H h
   | upper => exact RKB.stepR_upper H h
   | member => exact RKB.stepR_member H h

@@ -905,3 +905,71 @@ fn deployed_plan_maps_names_to_exact_results_and_missing_sources() {
     assert_eq!(sources[0].path, "first.income");
     assert!(matches!(sources[0].requirement, Requirement::Present));
 }
+
+pub(super) fn inspected_taxes() -> ExecutionPlan {
+    const REJECTED: usize = 32;
+    let mut art = taxes();
+    let result = art.program.exprs.intern(Node::Name(SECOND_NET));
+    let check = art.program.exprs.intern(Node::IsVeto(result));
+    art.program.definitions[0].members.push(Member {
+        label: REJECTED,
+        about: REJECTED,
+        ty: Ty::Elem(Elem::Boolean),
+        expr: check,
+    });
+    let read = art.annotations.nodes.len();
+    art.annotations.nodes.push(annotation(9, &[]));
+    art.annotations.nodes.push(annotation(10, &[read]));
+    art.annotations.members.push(MemberAnn {
+        definition: 0,
+        label: REJECTED,
+        root: read + 1,
+    });
+    let text = format!("{RETURN}\nrule rejected: second_net is veto");
+    let source = |part| location("annual_return.lemma", &text, part);
+    art.sources.program = source(&text);
+    let definition = &mut art.sources.definitions[0];
+    definition.span = art.sources.program.clone();
+    definition.members.insert(
+        REJECTED,
+        Declaration {
+            response: None,
+            temporal: Temporal::Plain,
+            name: "rejected".into(),
+            occurrences: vec![source("second_net is veto"), source("second_net")],
+        },
+    );
+
+    let bytes = art.into_bytes().unwrap();
+    ExecutionPlan::from_bytes(&bytes, bytes.len()).unwrap()
+}
+
+pub(super) fn invalid_income() -> Input {
+    let mut invalid = Input::default();
+    invalid.supply(key(FIRST), ReqVal::Bool(false));
+    invalid
+}
+
+#[test]
+fn deployed_inspection_preserves_pending_income_and_decides_only_on_value_or_final_failure() {
+    let plan = inspected_taxes();
+    let mut missing = plan.evaluate(Input::default()).unwrap();
+    let Some(ResultValue::Violation(sources)) = missing.get("rejected").unwrap() else {
+        panic!("the missing income is still required")
+    };
+    assert_eq!(sources.len(), 1);
+    assert_eq!(sources[0].path, "first.income");
+    assert!(matches!(sources[0].requirement, Requirement::Present));
+    for (input, expected) in [
+        (earned(100), false),
+        (invalid_income(), true),
+        (earned(0), false),
+    ] {
+        let mut answer = plan.evaluate(input).unwrap();
+        let Some(ResultValue::Value(Value::Boolean(rejected))) = answer.get("rejected").unwrap()
+        else {
+            panic!("expected a verdict on the second income")
+        };
+        assert_eq!(rejected, expected);
+    }
+}

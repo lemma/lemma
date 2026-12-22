@@ -142,7 +142,7 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
     (hid : ∀ a ∈ am.val, ∃ rvR, ctx.request.values.val[a.val]? = some rvR)
     (hof : ∀ q ∈ am.val.flatMap (amountIds ctx.request.values.val), ∃ kp,
       eval.given.KnownPaths.of known q = ok kp) :
-    eval.paths.reads_room_loop ctx.program ctx.annotations ctx.tables ctx.request known am
+    eval.paths.reads_room_loop ctx.program ctx.annotations ctx.tables ctx.request known (alloc.vec.Vec.deref am)
       0#usize 0#usize ⦃ r => match r with
       | .Ok _ => readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) ≤
           stepRoom
@@ -159,11 +159,13 @@ theorem reads_room_loop_spec (ctx : eval.context.Ctx) (known : eval.given.KnownP
   · rintro ⟨total, i⟩ ⟨hi, ht, hsum⟩
     simp only at hi ht hsum ⊢
     unfold eval.paths.reads_room_loop.body
-    by_cases hlt : i < alloc.vec.Vec.len am
+    by_cases hlt : i < Slice.len (alloc.vec.Vec.deref am)
     · have hil : i.val < am.val.length := by simpa using hlt
       simp only [hlt, ite_true, hctx]
       have hidx : am.val[i.val]? = some am.val[i.val] := List.getElem?_eq_getElem hil
-      rw [scan_vec_index_ok _ _ _ hidx]
+      have get : Slice.index_usize (alloc.vec.Vec.deref am) i = ok am.val[i.val] :=
+        Lemma.Link.HeapSpec.slice_index_ok (by simp [alloc.vec.Vec.deref])
+      rw [get]
       simp only [bind_ok]
       obtain ⟨rvR, hrv⟩ := hid _ (List.getElem_mem hil)
       have hsplit : am.val.flatMap (amountIds ctx.request.values.val) =
@@ -254,17 +256,21 @@ theorem KnownFull.of {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c :
 /-- `reads_room` for the supplied value of a `given`: one step can hold the places read on the
 paths that the value names (`KnownReadsRoom`), or the rule of the `given` reads more places than a
 64th of the indices, with what the value costs. -/
-theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {M M' : Memo}
+theorem reads_room_budget {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {M M' : Memo}
     (hw : WfHeap ctx.program.exprs.nodes.val heap) {rvu : Usize} {rv : ReqVal}
     (hrv : ReqValRep ctx.request.values.val heap rvu.val rv) (hsr : ReqStepRoom rv)
+    {supplied : alloc.vec.Vec Usize} (collected : ctx.request.amounts rvu = ok supplied)
     {F : Prop} {known : eval.given.KnownPaths}
     (hK : KnownFull ctx.program.exprs.nodes.val heap c M F known rv) (hle : M.Le M')
     {refReads : List Place}
     (href : F → ∀ ns, List.Forall₂ (KnownLen c M') rv.pathsRead ns → ns.sum ≤ refReads.length) :
-    ∃ r, eval.paths.reads_room ctx known rvu = ok r ∧ match r with
-      | .Ok _ => KnownReadsRoom heap known rv
+    ∃ r, eval.paths.reads_room ctx known (alloc.vec.Vec.deref supplied) = ok r ∧ match r with
+      | .Ok _ => ∃ ns, List.Forall₂ (KnownReads heap known) rv.pathsRead ns ∧ ns.sum ≤ stepRoom
       | .Err s => s = .Index ∧ stepRoom < refReads.length + rv.cost := by
   obtain ⟨am, hame, ys, ham, hys⟩ := Lemma.Link.s1_spec_exists (amounts_spec hrv hsr)
+  rw [hame] at collected
+  have same := ok_injective collected
+  subst supplied
   have hids := amountIds_flat ham
   rw [hys] at hids
   have hboth := forall₂_mem_both hids
@@ -280,7 +286,7 @@ theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     obtain ⟨r, hr, -⟩ := rep_isAmount hy.1
     exact ⟨r, hr⟩
   obtain ⟨r, hre, hr⟩ := Lemma.Link.s1_spec_exists (reads_room_loop_spec ctx known am hid hof)
-  refine ⟨r, by unfold eval.paths.reads_room; simp only [hame, bind_ok]; exact hre, ?_⟩
+  refine ⟨r, hre, ?_⟩
   -- the places counted are those read on the paths, and one more for each
   have hcost : readsCost known (am.val.flatMap (amountIds ctx.request.values.val)) =
       ((am.val.flatMap (amountIds ctx.request.values.val)).map (readsLen known)).sum +
@@ -338,5 +344,24 @@ theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
           exact hz q hq
         omega
     omega
+
+theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {M M' : Memo}
+    (hw : WfHeap ctx.program.exprs.nodes.val heap) {rvu : Usize} {rv : ReqVal}
+    (hrv : ReqValRep ctx.request.values.val heap rvu.val rv) (hsr : ReqStepRoom rv)
+    {supplied : alloc.vec.Vec Usize} (collected : ctx.request.amounts rvu = ok supplied)
+    {F : Prop} {known : eval.given.KnownPaths}
+    (hK : KnownFull ctx.program.exprs.nodes.val heap c M F known rv) (hle : M.Le M')
+    {refReads : List Place}
+    (href : F → ∀ ns, List.Forall₂ (KnownLen c M') rv.pathsRead ns → ns.sum ≤ refReads.length) :
+    ∃ r, eval.paths.reads_room ctx known (alloc.vec.Vec.deref supplied) = ok r ∧ match r with
+      | .Ok _ => KnownReadsRoom heap known rv
+      | .Err s => s = .Index ∧ stepRoom < refReads.length + rv.cost := by
+  obtain ⟨r,call,post⟩ := reads_room_budget hw hrv hsr collected hK hle href
+  refine ⟨r,call,?_⟩
+  cases r with
+  | Err reason => exact post
+  | Ok u =>
+    obtain ⟨ns,knownPaths,fits⟩ := post
+    exact ⟨ns,knownPaths,by omega⟩
 
 end Lemma.Machine

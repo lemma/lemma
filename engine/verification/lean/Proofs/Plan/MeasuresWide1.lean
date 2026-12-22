@@ -28,15 +28,20 @@ open SC.DiscoveryWriter Lemma.Ir.Execution
 
 private theorem from_limbs {run : NaturalRun} {n : math.naturals.Natural} {capacity : Nat}
     (call : LimbCall run n (limbEvents capacity n.limbs.val.length))
-    (short : n.limbs.val.length ≤ capacity) (room : capacity ≤ 2 ^ 35) :
+    (short : n.limbs.val.length ≤ capacity) (room : capacity ≤ 2 * wideLimbs) :
     LocalRead (fun inst state => run inst.MeasureBufferInst.premisesTableBufferSelfU32Inst state) n := by
-  refine Checks.fixed call.direct (fun _ => ⟨_,fun _ => limb_addressable short (by omega),?_⟩)
-  intro M host m live state prior physical here passed
-  exact call.host physical.limbs physical.width here passed
+  have wide := wideLimbs_bounds
+  refine Checks.fixed call.direct (fun _ => ⟨_,⟨fun _ => limb_addressable short (by omega),?_⟩,?_⟩)
+  · intro _ _
+    apply limb_addressable short
+    unfold wideLimbs at room
+    rcases System.Platform.numBits_eq with bits | bits <;> rw [bits] at room ⊢ <;> norm_num at room ⊢ <;> omega
+  · intro M host m live state prior physical here passed
+    exact call.host physical.limbs physical.width here passed
 
 private theorem signed_result {run : NaturalRun} {n : math.naturals.Natural} {capacity : Nat}
     (call : LimbCall run n (limbEvents capacity n.limbs.val.length))
-    (short : n.limbs.val.length ≤ capacity) (room : capacity ≤ 2 ^ 35)
+    (short : n.limbs.val.length ≤ capacity) (room : capacity ≤ 2 * wideLimbs)
     (target : ReadCall plan.measures.Wide) (negative : Bool)
     (success : ∀ {M : Type} (inst : plan.reports.ReportBuffer M) (s next : M),
       run inst.MeasureBufferInst.premisesTableBufferSelfU32Inst s = ok (.Ok n,next) →
@@ -53,7 +58,7 @@ theorem wide_of_checked (x : I64) :
   obtain ⟨i,mag,hi⟩ := spec_imp_exists (magnitude_spec x)
   obtain ⟨n,hn,hv,len,call⟩ := from_u64_checked i
   refine ⟨⟨decide (x < 0#i64),n⟩,?_,hn,?_⟩
-  · apply signed_result call len (by decide)
+  · apply signed_result call len (by have := wideLimbs_bounds; omega)
     · intro M inst s next done
       simp [plan.measures.try_wide_of,mag,done,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     · intro M inst s reason next denied

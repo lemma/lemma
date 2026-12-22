@@ -35,7 +35,7 @@ rule total: rules.final_total
     engine.load(("private.lemma", private_spec)).unwrap();
     engine.load(("main.lemma", main_spec)).unwrap();
     let answer = engine
-        .evaluate("rules_and_unless", "2026", data! {})
+        .evaluate("rules_and_unless", "2026", "2026", data! {})
         .unwrap();
     assert_source(&answer["total"], Requirement::Present, "rules.quantity");
     assert!(!answer["total"].needed().contains("rules.base_price"));
@@ -56,7 +56,7 @@ rule message: "Order processed"
 
     engine.load(spec).unwrap();
     let answer = engine
-        .evaluate("test_spec", "2026", data! {"price":10})
+        .evaluate("test_spec", "2026", "2026", data! {"price":10})
         .unwrap();
     assert_source(&answer["subtotal"], Requirement::Present, "quantity");
     assert_eq!(answer["message"].format(), Some("Order processed"));
@@ -77,7 +77,7 @@ rule r: i.slot
 "#;
     let mut engine = Engine::new();
     engine.load(("missing.lemma", code)).unwrap();
-    let answer = engine.evaluate("outer", "2026", data! {}).unwrap();
+    let answer = engine.evaluate("outer", "2026", "2026", data! {}).unwrap();
     assert_source(&answer["r"], Requirement::Present, "i.slot");
 }
 
@@ -96,7 +96,9 @@ rule out: i.divided
 "#;
     let mut engine = Engine::new();
     engine.load(("missing.lemma", code)).unwrap();
-    let answer = engine.evaluate("root_spec", "2026", data! {}).unwrap();
+    let answer = engine
+        .evaluate("root_spec", "2026", "2026", data! {})
+        .unwrap();
     assert_source(&answer["out"], Requirement::DivisorNotZero, "i.divided");
 }
 
@@ -113,7 +115,7 @@ rule negated_explained: -b
     engine.load(("unary.lemma", code)).expect("load");
     for explain in [false, true] {
         let response = engine
-            .evaluate("unary", "2026", lemma_engine::data! {})
+            .evaluate("unary", "2026", "2026", lemma_engine::data! {})
             .expect("evaluate");
         for rule in ["negated", "inverted", "negated_explained"] {
             let result = &response[rule];

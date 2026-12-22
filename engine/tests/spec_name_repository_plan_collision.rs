@@ -27,7 +27,7 @@ rule answer: 99
         .expect("beta repository loads");
     for (repository, expected) in [("alpha", Decimal::ONE), ("beta", Decimal::from(99))] {
         let answer = engine
-            .evaluate((repository, "duped"), "2026-01-01", data! {})
+            .evaluate((repository, "duped"), "2026-01-01", "2026-01-01", data! {})
             .expect("evaluate");
         let result = answer.get("answer").expect("spec defines rule answer");
         let step = result.explain().last().expect("explanation");

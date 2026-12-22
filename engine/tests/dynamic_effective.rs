@@ -22,9 +22,10 @@ fn assert_violation(outcome: &Outcome, path: &str, requirement: Requirement) {
 }
 
 fn code_options(engine: &Engine, name: &str, selection: &str) -> Vec<String> {
-    let plan = engine.plan(name, selection).unwrap();
+    let plan = engine.plan(name).unwrap();
     let code = plan
-        .show()
+        .show(selection)
+        .unwrap()
         .declaration
         .data
         .iter()
@@ -69,6 +70,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-01-01",
+            "2024-01-01",
             data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"NL"},
         )
         .unwrap();
@@ -112,6 +114,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"},
         )
         .unwrap();
@@ -124,6 +127,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
         )
         .unwrap();
@@ -132,6 +136,7 @@ rule birth_country_name: iso.name
     let wrong_code = engine
         .evaluate(
             "intake",
+            "2024-06-01",
             "2024-06-01",
             data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"CS"},
         )
@@ -145,6 +150,7 @@ rule birth_country_name: iso.name
     let before = engine
         .evaluate(
             "intake",
+            "2024-06-01",
             "2024-06-01",
             data! {"birth_date":InputValue::Date("2019-01-01".into()),"birth_country":"NL"},
         )
@@ -231,8 +237,12 @@ rule birth_country_name: iso.name
 "#;
     let engine = load(source);
     let inputs = || data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"};
-    let before_boundary = engine.evaluate("intake", "2021-06-01", inputs()).unwrap();
-    let after_boundary = engine.evaluate("intake", "2024-06-01", inputs()).unwrap();
+    let before_boundary = engine
+        .evaluate("intake", "2021-06-01", "2021-06-01", inputs())
+        .unwrap();
+    let after_boundary = engine
+        .evaluate("intake", "2024-06-01", "2024-06-01", inputs())
+        .unwrap();
     assert_eq!(
         before_boundary["birth_country_name"].format().unwrap(),
         "Serbia and Montenegro"
@@ -368,6 +378,7 @@ rule name:
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
         )
         .unwrap();
@@ -399,6 +410,7 @@ rule label: iso.code
         let response = engine
             .evaluate(
                 "intake",
+                "2024-06-01",
                 "2024-06-01",
                 data! {"birth_date":InputValue::Date(pin.into()),"iso.code":"NL"},
             )
@@ -443,6 +455,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2021-06-01".into())},
         )
         .unwrap();
@@ -460,6 +473,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2021-06-01".into()),"birth_country":"CS"},
         )
         .unwrap();
@@ -472,6 +486,7 @@ rule birth_country_name: iso.name
         .evaluate(
             "intake",
             "2024-06-01",
+            "2024-06-01",
             data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"RS"},
         )
         .unwrap();
@@ -480,6 +495,7 @@ rule birth_country_name: iso.name
     let wrong_for_selected = engine
         .evaluate(
             "intake",
+            "2024-06-01",
             "2024-06-01",
             data! {"birth_date":InputValue::Date("2023-06-01".into()),"birth_country":"CS"},
         )
@@ -516,11 +532,11 @@ uses iso: alpha2
 data birth_country: iso.code
 "#,
     );
-    let plan = engine.plan("intake", "2024-06-01").unwrap();
+    let plan = engine.plan("intake").unwrap();
     for pin in ["2021-01-01", "2024-01-01"] {
-        let response=plan.evaluate(data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"NL","iso.codes":["NL"]}).unwrap();
+        let response=plan.evaluate("2024-06-01", "2024-06-01", data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"NL","iso.codes":["NL"]}).unwrap();
         assert_eq!(response["birth_country"].format(), Some("NL"));
-        let wrong=plan.evaluate(data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"RS","iso.codes":["NL"]}).unwrap();
+        let wrong=plan.evaluate("2024-06-01", "2024-06-01", data!{"birth_date":InputValue::Date(pin.into()),"birth_country":"RS","iso.codes":["NL"]}).unwrap();
         assert_violation(
             &wrong["birth_country"],
             "birth_country",
@@ -561,7 +577,7 @@ rule bedrag:
 #[test]
 fn show_lists_data_of_every_selectable_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
-    let plan = engine.plan("bon", "2024-06-01").unwrap();
+    let plan = engine.plan("bon").unwrap();
     let mut inputs = lemma_engine::Data::new();
     for input in ["peildatum", "t.btw", "t.btw_laag"] {
         inputs.insert(
@@ -574,7 +590,7 @@ fn show_lists_data_of_every_selectable_body() {
         );
     }
     let answer = plan
-        .evaluate(inputs)
+        .evaluate("2024-06-01", "2024-06-01", inputs)
         .expect("all selectable inputs are admitted");
     assert_eq!(answer["bedrag"], 10);
 }
@@ -584,13 +600,14 @@ fn show_lists_data_of_every_selectable_body() {
 #[test]
 fn dotted_data_reaches_the_selected_body() {
     let engine = load(TARIEF_FIELDS_DIFFER);
-    let early = engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date("2021-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
+    let early = engine.evaluate("bon","2024-06-01","2024-06-01", data!{"peildatum":InputValue::Date("2021-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
     assert_eq!(early["bedrag"].format().unwrap(), "21");
-    let late = engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date("2024-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
+    let late = engine.evaluate("bon","2024-06-01","2024-06-01", data!{"peildatum":InputValue::Date("2024-01-01".into()),"t.btw":InputValue::Percent(21.into()),"t.btw_laag":InputValue::Percent(9.into())}).unwrap();
     assert_eq!(late["bedrag"].format().unwrap(), "9");
     let missing = engine
         .evaluate(
             "bon",
+            "2024-06-01",
             "2024-06-01",
             data! {"peildatum":InputValue::Date("2024-01-01".into())},
         )
@@ -652,7 +669,7 @@ rule open_bedrag:
 #[test]
 fn nested_pin_selects_per_instance() {
     let engine = load(NESTED_PIN);
-    let response = engine.evaluate("bon","2024-06-01",data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into()),"open.t.btw":InputValue::Percent(10.into()),"open.peildatum":InputValue::Date("2024-01-01".into())}).unwrap();
+    let response = engine.evaluate("bon","2024-06-01","2024-06-01", data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into()),"open.t.btw":InputValue::Percent(10.into()),"open.peildatum":InputValue::Date("2024-01-01".into())}).unwrap();
     assert_eq!(response["vroeg_bedrag"].format().unwrap(), "10");
     assert_eq!(response["laat_bedrag"].format().unwrap(), "20");
     assert_eq!(response["open_bedrag"].format().unwrap(), "20");
@@ -662,7 +679,7 @@ fn nested_pin_selects_per_instance() {
 #[test]
 fn nested_unset_pin_is_missing_data() {
     let engine = load(NESTED_PIN);
-    let response = engine.evaluate("bon","2024-06-01",data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into())}).unwrap();
+    let response = engine.evaluate("bon","2024-06-01","2024-06-01", data!{"vroeg.t.btw":InputValue::Percent(10.into()),"laat.t.btw":InputValue::Percent(10.into())}).unwrap();
     assert_violation(
         &response["open_bedrag"],
         "open.peildatum",
@@ -679,7 +696,7 @@ fn show_lists_nested_pin_and_every_body() {
             "spec regel\n\ndata peildatum: date\n\nuses t: tarief\n  -> effective peildatum\n\nrule bedrag:\n  t.bedrag\n\n\nspec bon\n\nuses r: regel\n\nrule bedrag:\n  r.bedrag\n",
         ),
     );
-    let plan = engine.plan("bon", "2024-06-01").unwrap();
+    let plan = engine.plan("bon").unwrap();
     let mut inputs = lemma_engine::Data::new();
     for input in ["r.peildatum", "r.t.btw", "r.t.btw_laag"] {
         inputs.insert(
@@ -692,7 +709,7 @@ fn show_lists_nested_pin_and_every_body() {
         );
     }
     let answer = plan
-        .evaluate(inputs)
+        .evaluate("2024-06-01", "2024-06-01", inputs)
         .expect("all selectable inputs are admitted");
     assert_eq!(answer["bedrag"], 10);
 }
@@ -742,7 +759,7 @@ rule totaal:
 "#,
     );
     for peildatum in ["2021-01-01", "2024-01-01"] {
-        let response=engine.evaluate("bon","2024-06-01",data!{"peildatum":InputValue::Date(peildatum.into()),"t.regels":[{"bedrag":3},{"bedrag":4}]}).unwrap();
+        let response=engine.evaluate("bon","2024-06-01","2024-06-01", data!{"peildatum":InputValue::Date(peildatum.into()),"t.regels":[{"bedrag":3},{"bedrag":4}]}).unwrap();
         assert_eq!(
             response["totaal"].format().unwrap(),
             "7",
@@ -794,7 +811,9 @@ fn missing_field_under_a_nested_effective_slot_offers_its_options() {
     let engine = load(format!(
         "{NESTED_OPTIONS}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2024-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
-    let response = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
+    let response = engine
+        .evaluate("bon", "2026-06-01", "2026-06-01", data! {})
+        .unwrap();
     assert_violation(&response["bedrag"], "open.t.code", Requirement::Present);
     assert_eq!(
         code_options(&engine, "tarief", "2024"),
@@ -810,7 +829,9 @@ fn missing_field_of_a_global_with_several_bodies_offers_the_read_body_options() 
     let engine = load(format!(
         "{source}\n\nspec bon 2026-01-01\n\nuses open: regel\n  -> with peildatum: 2021-01-01\n\nrule bedrag:\n  open.bedrag\n"
     ));
-    let response = engine.evaluate("bon", "2026-06-01", data! {}).unwrap();
+    let response = engine
+        .evaluate("bon", "2026-06-01", "2026-06-01", data! {})
+        .unwrap();
     assert_violation(
         &response["bedrag"],
         "tarief@63713433600000000.code",
@@ -841,7 +862,9 @@ uses by_rule: rate
 rule from_rule: by_rule.amount
 "#;
     let engine = load(source);
-    let answer = engine.evaluate("holder", "2024-06-01", data! {}).unwrap();
+    let answer = engine
+        .evaluate("holder", "2024-06-01", "2024-06-01", data! {})
+        .unwrap();
     assert_violation(&answer["from_rule"], "when", Requirement::Present);
     let sources = answer["from_rule"].explain().root().unwrap().violations();
     assert_eq!(sources.len(), 1);
@@ -886,6 +909,7 @@ fn effective_pin_outside_its_options_rule_vetoes() {
         .evaluate(
             "holder",
             "2024-06-01",
+            "2024-06-01",
             data! {"when":InputValue::Date("2022-06-01".into())},
         )
         .unwrap();
@@ -893,6 +917,7 @@ fn effective_pin_outside_its_options_rule_vetoes() {
     let listed = engine
         .evaluate(
             "holder",
+            "2024-06-01",
             "2024-06-01",
             data! {"when":InputValue::Date("2023-01-01".into())},
         )
@@ -904,6 +929,8 @@ fn effective_pin_outside_its_options_rule_vetoes() {
 #[test]
 fn nested_effective_pin_outside_its_options_rule_vetoes() {
     let engine = load(PIN_WITH_OPTIONS_RULE);
-    let response = engine.evaluate("outer", "2024-06-01", data! {}).unwrap();
+    let response = engine
+        .evaluate("outer", "2024-06-01", "2024-06-01", data! {})
+        .unwrap();
     assert_violation(&response["through"], "h.when", Requirement::Options);
 }

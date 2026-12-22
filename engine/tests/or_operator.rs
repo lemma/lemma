@@ -25,7 +25,7 @@ rule grouped_or: (false or true) and false
 "#,
     );
     let response = engine
-        .evaluate("logical_or", "2026", lemma_engine::data! {})
+        .evaluate("logical_or", "2026", "2026", lemma_engine::data! {})
         .unwrap();
 
     assert!(matches!(
@@ -128,7 +128,7 @@ rule any_qualifying:
 "#,
     );
     let response = engine
-        .evaluate("value_predicates", "2026", lemma_engine::data! {})
+        .evaluate("value_predicates", "2026", "2026", lemma_engine::data! {})
         .unwrap();
 
     assert_eq!(response["selected"], 24);
@@ -161,7 +161,12 @@ rule selected:
 "#,
     );
     let response = engine
-        .evaluate("value_predicate_missing", "2026", lemma_engine::data! {})
+        .evaluate(
+            "value_predicate_missing",
+            "2026",
+            "2026",
+            lemma_engine::data! {},
+        )
         .unwrap();
     assert_eq!(response["selected"], 1);
     assert!(response["selected"].needed().is_empty());
@@ -187,7 +192,7 @@ rule accepted:
 "#,
     );
     let response = engine
-        .evaluate("applications", "2026", lemma_engine::data! {})
+        .evaluate("applications", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     // A successful any is decisive even if a later row has no value.
     assert!(matches!(
@@ -224,7 +229,7 @@ rule admitted_count:
 "#,
     );
     let response = engine
-        .evaluate("household", "2026", lemma_engine::data! {})
+        .evaluate("household", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(response["admitted_count"], 2);
 }
@@ -342,7 +347,7 @@ rule kept_count:
 "#,
     );
     let response = engine
-        .evaluate("shipping", "2026", lemma_engine::data! {})
+        .evaluate("shipping", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(response["kept_count"], 1);
 }
@@ -402,7 +407,7 @@ fn or_chain_of_many_terms_plans_and_evaluates_on_a_small_stack() {
                 .join(" or ");
             let engine = document::load_ok(format!("spec chain\nrule r: {body}\n"));
             let response = engine
-                .evaluate("chain", "2026", lemma_engine::data! {})
+                .evaluate("chain", "2026", "2026", lemma_engine::data! {})
                 .unwrap();
             assert_eq!(response["r"].format(), Some("false"));
         })
@@ -422,7 +427,7 @@ rule r: a or b
 "#,
     );
     let response = engine
-        .evaluate("explain_or", "2026", lemma_engine::data! {"a":true})
+        .evaluate("explain_or", "2026", "2026", lemma_engine::data! {"a":true})
         .expect("evaluate");
     assert_eq!(response["r"].format(), Some("true"));
     let graph = response["r"].explain();
@@ -443,6 +448,7 @@ rule r: a or b
     let response = engine
         .evaluate(
             "explain_or_false",
+            "2026",
             "2026",
             lemma_engine::data! {"a":false,"b":false},
         )
@@ -482,7 +488,14 @@ data x: boolean
 rule r: now in past 3 day or x
 "#,
     );
-    let response = engine.evaluate("dates", "2026", lemma_engine::data!{"x": true, "now":lemma_engine::InputValue::Date("2026-03-07".into())}).unwrap();
+    let response = engine
+        .evaluate(
+            "dates",
+            "2026",
+            "2026-03-07",
+            lemma_engine::data! {"x": true, },
+        )
+        .unwrap();
     assert!(matches!(
         response["r"].value(),
         Some(lemma_engine::Value::Boolean(true))
@@ -501,7 +514,12 @@ rule r: 0
 "#,
     );
     let response = engine
-        .evaluate("grant", "2026", lemma_engine::data! {"a": false, "b": true})
+        .evaluate(
+            "grant",
+            "2026",
+            "2026",
+            lemma_engine::data! {"a": false, "b": true},
+        )
         .unwrap();
     assert_eq!(response["r"], 1);
 }
@@ -518,7 +536,12 @@ rule r: 0
 "#,
     );
     let response = engine
-        .evaluate("grant", "2026", lemma_engine::data! {"x": 0, "y": 2})
+        .evaluate(
+            "grant",
+            "2026",
+            "2026",
+            lemma_engine::data! {"x": 0, "y": 2},
+        )
         .unwrap();
     assert_eq!(response["r"], 1);
 }
@@ -564,7 +587,7 @@ rule r: 0
 "#,
     );
     let missing = engine
-        .evaluate("unless_and", "2026", lemma_engine::data! {})
+        .evaluate("unless_and", "2026", "2026", lemma_engine::data! {})
         .unwrap();
     assert_eq!(missing["r"], 0);
 }
@@ -581,9 +604,9 @@ data c: boolean
 rule decision: a or b and c
 "#,
     )
-    .plan("show_or", "2026")
+    .plan("show_or")
     .unwrap();
-    let expr = &plan.show().declaration.rules[0].expression;
+    let expr = &plan.show("2026").unwrap().declaration.rules[0].expression;
     let ExpressionKind::Logical {
         connective: LogicalConnective::Or,
         steps,

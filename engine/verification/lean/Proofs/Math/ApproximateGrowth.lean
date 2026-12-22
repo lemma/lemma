@@ -132,7 +132,7 @@ theorem exponent_error {w B d : ℝ} {n : ℕ} (hw : w = 2 ^ 32) (hB : B = w ^ n
 /-- The exponential near an exponent. -/
 theorem exponential_near_monitored (watch : Monitor) {x : math.enclosures.Fraction} {size : Usize} {w : ℕ} {t : ℝ}
     (h : Exponent x size w t) :
-    Watch.enclosures.exponential watch x size ⦃ r => LimbsWithin (size.val + 16) r ∧
+    Watch.published.exponential watch x size ⦃ r => LimbsWithin (size.val + 16) r ∧
       |(Natural.value r : ℝ) - (base : ℝ) ^ 15 * Real.exp t| ≤ 2 ^ 26 ⦄ := by
   have hd0 := abs_nonneg (Fraction.value x - t)
   have hd := tiny_exponent base_real (by omega) hd0 h.near
@@ -146,8 +146,9 @@ theorem exponential_near_monitored (watch : Monitor) {x : math.enclosures.Fracti
   have hxe : Real.exp (Fraction.value x) ≤ (base : ℝ) ^ size.val :=
     h.exp_le (by linarith [h.le, hd'.2])
   have hte : Real.exp t ≤ (base : ℝ) ^ size.val := h.exp_le (by linarith [h.le])
-  refine spec_mono (exponential_spec_monitored watch h.ok (by omega) h.size_le
-    (by norm_num at hbits ⊢; linarith [h.le, hd'.2]) hxe) fun r hr => ⟨hr.1, ?_⟩
+  refine spec_mono (Watch.enclosure_spec watch (Watch.enclosures.exponential_call _ _)
+    (exponential_spec_monitored certified h.ok (by omega) h.size_le
+    (by norm_num at hbits ⊢; linarith [h.le, hd'.2]) hxe)) fun r hr => ⟨hr.1, ?_⟩
   have hpos := base_pow_pos 15
   have hmove : |Real.exp (Fraction.value x) - Real.exp t| ≤
       (base : ℝ) ^ size.val * (2 * |Fraction.value x - t|) := by
@@ -316,8 +317,8 @@ theorem exp_of_spec_monitored (watch : Monitor) {a : math.rationals.Parts} (ha :
       have hw15 : Natural.value d.quotient < 2 ^ 15 := by omega
       step with size_of_spec hw15 as ⟨size, hsize⟩
       step as ⟨i, hip⟩
-      step with shortened_spec_monitored watch (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
-        as ⟨x, hx, hxle, hxn⟩
+      step with Watch.enclosure_spec watch (Watch.enclosures.shortened_call _ _ _)
+        (shortened_spec_monitored certified (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)) as ⟨x, hx, hxle, hxn⟩
       have hs := shrinking_spec_monitored watch (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
       simpa only [Bool.false_eq_true, ite_false] using hs
     · have hw : ¬ Natural.value d.quotient < 2 ^ 8 := fun h => hw (hb.mpr h)
@@ -335,8 +336,8 @@ theorem exp_of_spec_monitored (watch : Monitor) {a : math.rationals.Parts} (ha :
     · have hw15 := hb.mp hw
       step with size_of_spec hw15 as ⟨size, hsize⟩
       step as ⟨i, hip⟩
-      step with shortened_spec_monitored watch (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)
-        as ⟨x, hx, hxle, hxn⟩
+      step with Watch.enclosure_spec watch (Watch.enclosures.shortened_call _ _ _)
+        (shortened_spec_monitored certified (precision := i) ha.numerator ha.denominator ha.wf.pos (by omega)) as ⟨x, hx, hxle, hxn⟩
       have hs := growing_spec_monitored watch (s := false) (hexp size hw15 hsize i hip x hx hxle hxn) hi
       simpa only [Bool.false_eq_true, ite_false] using hs
     · have hw : ¬ Natural.value d.quotient < 2 ^ 15 := fun h => hw (hb.mpr h)

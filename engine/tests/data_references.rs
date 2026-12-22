@@ -39,7 +39,7 @@ rule answer: lic.slot
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"lw.other":99};
     let result = engine
-        .evaluate("root_spec", "2026", data)
+        .evaluate("root_spec", "2026", "2026", data)
         .expect("should run");
 
     assert_eq!(result["answer"], 99);
@@ -151,7 +151,7 @@ uses src: source_spec
 rule r: i.limited
 "#,
     )
-    .evaluate("outer", "2026", lemma_engine::data! {"src.v":10})
+    .evaluate("outer", "2026", "2026", lemma_engine::data! {"src.v":10})
     .unwrap();
     let v = a["r"].violations();
     assert_eq!(v.len(), 1);
@@ -176,7 +176,7 @@ rule via_inner: i.doubled
 rule direct_read: i.slot
 "#,
     )
-    .evaluate("outer", "2026", lemma_engine::data! {})
+    .evaluate("outer", "2026", "2026", lemma_engine::data! {})
     .unwrap();
     let v = a["via_inner"].violations();
     assert_eq!(v.len(), 1);
@@ -205,13 +205,13 @@ rule direct_read: i.slot
 
     let engine = document::load_ok(code);
     let without = engine
-        .evaluate("outer", "2026", lemma_engine::data! {})
+        .evaluate("outer", "2026", "2026", lemma_engine::data! {})
         .expect("evaluate");
     assert_eq!(without["direct_read"], 42);
 
     let data = lemma_engine::data! {"i.slot":50};
     let err = engine
-        .evaluate("outer", "2026", data)
+        .evaluate("outer", "2026", "2026", data)
         .err()
         .expect("sealed uses key is a request error");
     assert!(
@@ -235,7 +235,7 @@ rule r: person
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"person":30};
     let result = engine
-        .evaluate("s", "2026", data)
+        .evaluate("s", "2026", "2026", data)
         .expect("evaluates; `person` is typed 'age' and uses supplied value");
 
     assert_eq!(result["r"], 30);
@@ -256,7 +256,9 @@ rule r: i.slot
 
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"src":123};
-    let result = engine.evaluate("outer", "2026", data).expect("evaluates");
+    let result = engine
+        .evaluate("outer", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(result["r"], 123);
 }
 
@@ -275,7 +277,9 @@ rule total: fee + discount
 
     let engine = document::load_ok(code);
     let data = lemma_engine::data! {"discount":5};
-    let result = engine.evaluate("shop", "2026", data).expect("evaluates");
+    let result = engine
+        .evaluate("shop", "2026", "2026", data)
+        .expect("evaluates");
     assert_eq!(result["total"], 12);
 }
 
@@ -302,7 +306,7 @@ rule defaulted_total: defaulted.total
 
     let engine = document::load_ok(code);
     let result = engine
-        .evaluate("till", "2026", lemma_engine::data! {})
+        .evaluate("till", "2026", "2026", lemma_engine::data! {})
         .expect("evaluates");
     assert_eq!(result["bound_total"], 20);
     assert_eq!(result["defaulted_total"], 6);

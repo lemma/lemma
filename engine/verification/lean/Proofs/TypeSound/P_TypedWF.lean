@@ -30,6 +30,7 @@ theorem WellTyped.expression_wf {P : Program} {A : Annotations} (typed : WellTyp
     (h : Typed P Γ e T) : T.WF P Γ.definition := by
   induction h with
   | sub _ _ hw _ => exact hw
+  | isVeto => trivial
   | boolean => trivial
   | number => trivial
   | text => trivial

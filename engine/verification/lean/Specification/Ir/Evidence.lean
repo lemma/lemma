@@ -24,6 +24,7 @@ def Expr.parts : Expr → List Expr
   | .violate _ es _ => es
   | .range lo hi => [lo, hi]
   | .lower e => [e]
+  | .isVeto e => [e]
   | .upper e => [e]
   | .member x r => [x, r]
   | .and es => es

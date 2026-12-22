@@ -28,7 +28,7 @@ rule out: s.v
 
     for month in 1..=12 {
         let d = format!("2025-{month:02}-05");
-        let r = engine.evaluate("consumer", &d, data! {});
+        let r = engine.evaluate("consumer", &d, &d, data! {});
         assert!(r.is_ok(), "month {month}: {:?}", r.err());
         let resp = r.unwrap();
         assert_eq!(resp["out"], 1, "month {month}");

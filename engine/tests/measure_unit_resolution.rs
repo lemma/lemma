@@ -13,15 +13,17 @@ rule bare: 5 eur
 rule qualified: 5 price.eur
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("bare"), Some("money"));
-    assert_eq!(plan.measure_name("qualified"), Some("price"));
+    assert_eq!(plan.measure_name("2026", "bare"), Some("money"));
+    assert_eq!(plan.measure_name("2026", "qualified"), Some("price"));
     assert_eq!(
-        plan.bounds("price").unwrap()[0].to_string(),
+        plan.bounds("2026", "price").unwrap()[0].to_string(),
         "minimum: 1 eur"
     );
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["qualified"].format(), Some("5 eur"));
 }
 
@@ -35,11 +37,11 @@ data x: 10 eur
 rule r: x as price.eur
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("r"), Some("price"));
+    assert_eq!(plan.measure_name("2026", "r"), Some("price"));
     assert_eq!(
-        plan.bounds("price").unwrap()[0].to_string(),
+        plan.bounds("2026", "price").unwrap()[0].to_string(),
         "minimum: 1 eur"
     );
 }
@@ -53,11 +55,11 @@ data money_b: money_a -> minimum 1 eur
 rule r: 5 eur as money_b.eur
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("r"), Some("money_b"));
+    assert_eq!(plan.measure_name("2026", "r"), Some("money_b"));
     assert_eq!(
-        plan.bounds("money_b").unwrap()[0].to_string(),
+        plan.bounds("2026", "money_b").unwrap()[0].to_string(),
         "minimum: 1 eur"
     );
 }
@@ -72,15 +74,17 @@ rule bare: 5 kilogram
 rule qualified: 5 weight.kilogram
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("bare"), Some("mass"));
-    assert_eq!(plan.measure_name("qualified"), Some("weight"));
+    assert_eq!(plan.measure_name("2026", "bare"), Some("mass"));
+    assert_eq!(plan.measure_name("2026", "qualified"), Some("weight"));
     assert_eq!(
-        plan.bounds("weight").unwrap()[0].to_string(),
+        plan.bounds("2026", "weight").unwrap()[0].to_string(),
         "minimum: 1 kilogram"
     );
-    let a = plan.evaluate(lemma_engine::data! {}).unwrap();
+    let a = plan
+        .evaluate("2026", "2026", lemma_engine::data! {})
+        .unwrap();
     assert_eq!(a["qualified"].format(), Some("5 kilogram"));
 }
 
@@ -95,11 +99,14 @@ rule inherited_bare: 5 kilogram
 rule inherited_qualified: 5 weight.kilogram
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("new_unit"), Some("weight"));
-    assert_eq!(plan.measure_name("inherited_bare"), Some("mass"));
-    assert_eq!(plan.measure_name("inherited_qualified"), Some("weight"));
+    assert_eq!(plan.measure_name("2026", "new_unit"), Some("weight"));
+    assert_eq!(plan.measure_name("2026", "inherited_bare"), Some("mass"));
+    assert_eq!(
+        plan.measure_name("2026", "inherited_qualified"),
+        Some("weight")
+    );
 }
 
 #[test]
@@ -111,9 +118,9 @@ data weight: std.mass -> minimum 1 kilogram
 rule r: 5 std.mass.kilogram
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("r"), Some("mass"));
+    assert_eq!(plan.measure_name("2026", "r"), Some("mass"));
 }
 
 #[test]
@@ -126,10 +133,10 @@ rule a: 5 money_a.eur
 rule b: 5 money_b.eur
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("a"), Some("money_a"));
-    assert_eq!(plan.measure_name("b"), Some("money_b"));
+    assert_eq!(plan.measure_name("2026", "a"), Some("money_a"));
+    assert_eq!(plan.measure_name("2026", "b"), Some("money_b"));
 }
 
 #[test]
@@ -157,11 +164,11 @@ rule stdlib: 5 std.kilogram
 rule stdlib_alias: 5 std.mass.kilogram
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("local"), Some("bag"));
-    assert_eq!(plan.measure_name("stdlib"), Some("mass"));
-    assert_eq!(plan.measure_name("stdlib_alias"), Some("mass"));
+    assert_eq!(plan.measure_name("2026", "local"), Some("bag"));
+    assert_eq!(plan.measure_name("2026", "stdlib"), Some("mass"));
+    assert_eq!(plan.measure_name("2026", "stdlib_alias"), Some("mass"));
 }
 
 #[test]
@@ -190,11 +197,11 @@ rule inherited: 5 weight.kilogram
 rule independent: 5 other.kilogram
 "#,
     )
-    .plan("test", "2026")
+    .plan("test")
     .unwrap();
-    assert_eq!(plan.measure_name("new_unit"), Some("weight"));
-    assert_eq!(plan.measure_name("inherited"), Some("weight"));
-    assert_eq!(plan.measure_name("independent"), Some("other"));
+    assert_eq!(plan.measure_name("2026", "new_unit"), Some("weight"));
+    assert_eq!(plan.measure_name("2026", "inherited"), Some("weight"));
+    assert_eq!(plan.measure_name("2026", "independent"), Some("other"));
     assert_eq!(
         document::load_err(
             r#"spec test
@@ -229,9 +236,9 @@ rule from_right: 5 right.bag.kilogram
 "#,
         ))
         .unwrap();
-    let plan = engine.plan("consumer", "2026").unwrap();
-    assert_eq!(plan.measure_name("from_left"), Some("mass"));
-    assert_eq!(plan.measure_name("from_right"), Some("bag"));
+    let plan = engine.plan("consumer").unwrap();
+    assert_eq!(plan.measure_name("2026", "from_left"), Some("mass"));
+    assert_eq!(plan.measure_name("2026", "from_right"), Some("bag"));
     engine
         .load((
             "bare.lemma",
@@ -242,7 +249,7 @@ rule r: 5 kilogram
 "#,
         ))
         .unwrap();
-    let Err(err) = engine.plan("bare_consumer", "2026") else {
+    let Err(err) = engine.plan("bare_consumer") else {
         panic!("expected ambiguous unit")
     };
     assert_eq!(

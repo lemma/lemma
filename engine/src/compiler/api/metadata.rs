@@ -14,12 +14,16 @@ pub enum InputKind {
 }
 
 impl Plan {
-    pub(super) fn input_member(&self, input: &str) -> Option<(usize, usize)> {
-        self.member_at(&super::data::segments(input)?)
+    pub(super) fn input_member(&self, instant: u64, input: &str) -> Option<(usize, usize)> {
+        self.member_at(instant, &super::data::segments(input)?)
     }
 
-    fn member_at(&self, segments: &[crate::runtime::Segment]) -> Option<(usize, usize)> {
-        let path = self.execution.key(segments)?;
+    fn member_at(
+        &self,
+        instant: u64,
+        segments: &[crate::runtime::Segment],
+    ) -> Option<(usize, usize)> {
+        let path = self.execution.key_at(instant, segments)?;
         let (crate::runtime::eval::heap::Seg::Label(label), prefix) = path.split_last()? else {
             return None;
         };
@@ -27,12 +31,18 @@ impl Plan {
     }
 
     /// Resolve a caller path, including one-based positions in nested row lists.
-    pub fn input_kind(&self, path: &str) -> Result<InputKind, Error> {
+    pub fn input_kind<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        path: &str,
+    ) -> Result<InputKind, Error> {
+        let (instant, public) = self.selection(effective_at)?;
+
         super::data::check_clock_path(path)?;
         let path = path.to_ascii_lowercase();
         let invalid = || Error::InvalidPath(path.clone());
         let segments = super::data::segments(&path).ok_or_else(invalid)?;
-        let mut key = self.member_at(&segments).ok_or_else(invalid)?;
+        let mut key = self.member_at(instant, &segments).ok_or_else(invalid)?;
         let numbered = &self.formats.references.numbered;
         if !numbered.is_empty() {
             if let Some(position) = segments
@@ -40,9 +50,9 @@ impl Plan {
                 .position(|s| matches!(s, crate::runtime::Segment::Position(_)))
             {
                 if self
-                    .member_at(&segments[..position])
+                    .member_at(instant, &segments[..position])
                     .is_some_and(|list| numbered.contains_key(&list))
-                    && !self.execution.written_input(&segments)
+                    && !self.execution.written_input(instant, &segments)
                 {
                     return Err(invalid());
                 }
@@ -57,7 +67,7 @@ impl Plan {
             && !self
                 .formats
                 .repository_declarations
-                .contains_key(&(self.public, path.clone()))
+                .contains_key(&(public, path.clone()))
         {
             return Err(Error::InvalidValue {
                 path,
@@ -78,35 +88,56 @@ impl Plan {
 
     /// Resolve a static chain of uses aliases to its declaring spec.
     /// A runtime selection has no unique declaration before evaluation.
-    pub fn identity_at(&self, alias: &str) -> Option<&crate::runtime::Identity> {
+    pub fn identity_at<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        alias: &str,
+    ) -> Option<&crate::runtime::Identity> {
+        let (instant, _) = self.selection(effective_at).ok()?;
+
         let mut path = super::data::segments(alias)?;
         let last = path.last_mut()?;
         if let crate::runtime::Segment::Member(name) = last {
             *last = crate::runtime::Segment::Application(std::mem::take(name));
         }
-        let keys = self.execution.keys(&path);
+        let keys = self
+            .execution
+            .resolve_keys(&path, instant)
+            .collect::<Vec<_>>();
         let [key] = keys.as_slice() else { return None };
         let d = self.execution.site_at(key)?;
         Some(&self.execution.sources().definitions[d].identity)
     }
 
     /// A suggested value is guidance only. It never supplies the input.
-    pub fn suggestion(&self, input: &str) -> Option<&ParsedValue> {
-        let label = self.labels.get(&input.to_ascii_lowercase())?;
-        self.formats.suggestions.get(&(self.public, *label))
+    pub fn suggestion<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        input: &str,
+    ) -> Option<&ParsedValue> {
+        let (_, public) = self.selection(effective_at).ok()?;
+
+        let label = self.labels[&public].get(&input.to_ascii_lowercase())?;
+        self.formats.suggestions.get(&(public, *label))
     }
 
     /// Data expose units declared by their type and its ancestors. A computed
     /// value can use all units of its resolved family in the owning instance.
-    pub fn units(&self, member: &str) -> Option<Vec<&str>> {
-        let label = *self.labels.get(&member.to_ascii_lowercase())?;
-        let mut names = match self.primitive(member)? {
+    pub fn units<'date>(
+        &self,
+        effective_at: impl Into<crate::Effective<'date>>,
+        member: &str,
+    ) -> Option<Vec<&str>> {
+        let (instant, public) = self.selection(effective_at).ok()?;
+
+        let label = *self.labels[&public].get(&member.to_ascii_lowercase())?;
+        let mut names = match self.primitive_at(public, member)? {
             PrimitiveKind::Ratio | PrimitiveKind::RatioRange => vec!["percent", "permille"],
             PrimitiveKind::Measure | PrimitiveKind::MeasureRange => Vec::new(),
             _ => return None,
         };
-        if label < self.declaration.declaration.data.len() {
-            if let Some(units) = self.formats.declared_units.get(&(self.public, label)) {
+        if label < self.spec_at_site(public).declaration.data.len() {
+            if let Some(units) = self.formats.declared_units.get(&(public, label)) {
                 for name in units {
                     if !names.contains(&name.as_str()) {
                         names.push(name);
@@ -115,13 +146,7 @@ impl Plan {
                 return Some(names);
             }
         } else if !names.is_empty() {
-            for (_, name, _) in self
-                .formats
-                .ratio_units
-                .get(&self.public)
-                .into_iter()
-                .flatten()
-            {
+            for (_, name, _) in self.formats.ratio_units.get(&public).into_iter().flatten() {
                 if !names.contains(&name.as_str()) {
                     names.push(name);
                 }
@@ -131,7 +156,7 @@ impl Plan {
             return Some(names);
         }
         if let Some(table) = self
-            .measure_table(label)
+            .measure_table(instant, public, label)
             .and_then(|key| self.formats.units.get(&key))
         {
             return Some(table.keys().map(String::as_str).collect());
@@ -139,7 +164,7 @@ impl Plan {
         // A rule can return a computed instance, such as the holder of
         // the first row. Its path is available only on the answer, but
         // the resolved display unit is already known to the plan.
-        let Format::Amount { name, .. } = self.formats.styles.get(&(self.public, label))?.as_ref()
+        let Format::Amount { name, .. } = self.formats.styles.get(&(public, label))?.as_ref()
         else {
             return None;
         };
@@ -149,9 +174,11 @@ impl Plan {
             .expect("BUG: resolved unit name")])
     }
 
-    fn measure_table(&self, label: usize) -> Option<(usize, usize)> {
-        let (receiver, measure) = self.measure_receiver(self.public, label)?;
-        let owner = self.execution.site_at(&self.execution.key(receiver)?)?;
+    fn measure_table(&self, instant: u64, public: usize, label: usize) -> Option<(usize, usize)> {
+        let (receiver, measure) = self.measure_receiver(public, label)?;
+        let owner = self
+            .execution
+            .site_at(&self.execution.key_at(instant, receiver)?)?;
         Some((owner, measure))
     }
 
@@ -177,28 +204,31 @@ impl Plan {
     /// Decimal magnitude of a literal bound or suggestion in a static unit.
     /// Without a target unit this returns the canonical magnitude. Dynamic
     /// scales require an actual request and have no plan-time magnitude.
-    pub fn constraint_magnitude(
+    pub fn constraint_magnitude<'date>(
         &self,
+        effective_at: impl Into<crate::Effective<'date>>,
         member: &str,
         value: &ParsedValue,
         target: Option<&str>,
     ) -> Option<String> {
+        let (instant, public) = self.selection(effective_at).ok()?;
+
         use crate::runtime::math::rationals::{divide, multiply, parts, Exact};
         let ParsedValue::NumberWithUnit(number, unit) = value else {
             return None;
         };
         let literal = number.rational();
         let unit = unit.rsplit('.').next()?;
-        let amount = match self.primitive(member)? {
+        let amount = match self.primitive_at(public, member)? {
             PrimitiveKind::Ratio | PrimitiveKind::RatioRange => {
                 let Exact::Value(canonical) =
-                    divide(&literal, &self.formats.ratio_factor(self.public, unit)?)
+                    divide(&literal, &self.formats.ratio_factor(public, unit)?)
                 else {
                     return None;
                 };
                 if let Some(target) = target {
                     let Exact::Value(amount) =
-                        multiply(&canonical, &self.formats.ratio_factor(self.public, target)?)
+                        multiply(&canonical, &self.formats.ratio_factor(public, target)?)
                     else {
                         return None;
                     };
@@ -208,8 +238,8 @@ impl Plan {
                 }
             }
             PrimitiveKind::Measure | PrimitiveKind::MeasureRange => {
-                let label = *self.labels.get(&member.to_ascii_lowercase())?;
-                let (owner, measure) = self.measure_table(label)?;
+                let label = *self.labels[&public].get(&member.to_ascii_lowercase())?;
+                let (owner, measure) = self.measure_table(instant, public, label)?;
                 let size = |name| self.formats.unit_size(owner, measure, name)?.constant();
                 let Exact::Value(canonical) = multiply(&literal, &size(unit)?) else {
                     return None;

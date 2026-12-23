@@ -20,6 +20,7 @@ open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
 open Lemma.Link.WorldId (from_err)
+open plan.occurrences.Direct.Insts
 
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize}
   {π : Place} {pi : eval.outcome.Place} {W : eval.query.world.World} {heap : eval.heap.Heap}
@@ -28,30 +29,33 @@ variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place 
 /-! ## The places of some ways -/
 
 /-- **`Ways::places`**: the places that some ways read, added to a set of places. -/
-theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
+theorem try_ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
     (hn : n ≤ heapRoom + 1) (hwl : ws.ways.val.length ≤ heapRoom + 1)
     {of into : eval.query.table.IdSet} {xs ys : List Nat} (hy : IdSetRep of ys)
     (hyl : ∀ k ∈ ys, k < ws.ways.val.length) (hx : IdSetRep into xs) (hxl : ∀ i ∈ xs, i < n) :
-    eval.query.ways.Ways.places ws of into ⦃ r => ∃ zs, IdSetRep r zs ∧ (∀ i ∈ zs, i < n) ∧
+    eval.query.ways.Ways.try_places directIds ws of into () ⦃ r =>
+      r.1 = .Ok () ∧ ∃ zs, IdSetRep r.2.1 zs ∧ (∀ i ∈ zs, i < n) ∧
       ∀ i, i ∈ zs ↔ i ∈ xs ∨ ∃ k ∈ ys, WayReads ws k i ⦄ := by
   have hbig := usize_big
-  unfold eval.query.ways.Ways.places
+  unfold eval.query.ways.Ways.try_places
+  simp only [WorldStorage.try_copy_eq,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
   have hyn := nodup_lt_length hy.2.1 hyl
   refine spec_bind (idSet_copy_spec hy (by omega)) ?_
   intro met hmet
-  unfold eval.query.ways.Ways.places_loop
+  unfold eval.query.ways.Ways.try_places_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.table.IdSet × eval.query.table.IdSet × Usize =>
-      ws.ways.val.length - x.2.2.val)
-    (inv := fun x => ∃ zs ms, IdSetRep x.1 zs ∧ IdSetRep x.2.1 ms ∧ (∀ i ∈ zs, i < n) ∧
+    (measure := fun x : eval.query.table.IdSet × Unit × eval.query.table.IdSet × Usize =>
+      ws.ways.val.length - x.2.2.2.val)
+    (inv := fun x => ∃ zs ms, IdSetRep x.1 zs ∧ IdSetRep x.2.2.1 ms ∧ (∀ i ∈ zs, i < n) ∧
       (∀ k ∈ ms, k < ws.ways.val.length ∧ ∀ i, WayReads ws k i → ∃ k' ∈ ys, WayReads ws k' i) ∧
       (∀ i ∈ zs, i ∈ xs ∨ ∃ k ∈ ys, WayReads ws k i) ∧ (∀ i ∈ xs, i ∈ zs) ∧ (∀ k ∈ ys, k ∈ ms) ∧
-      ∀ (j k : Nat) (wy : eval.query.ways.Way), j < x.2.2.val → ms[j]? = some k →
+      ∀ (j k : Nat) (wy : eval.query.ways.Way), j < x.2.2.2.val → ms[j]? = some k →
         ws.ways.val[k]? = some wy → (∀ i ∈ wy.own.items.val.map (·.val), i ∈ zs) ∧
           ∀ k' ∈ wy.before.items.val.map (·.val), k' ∈ ms)
-  · rintro ⟨into1, met1, i⟩ ⟨zs, ms, hzs, hms, hzl, hmw, hsnd, hxz, hym, hdone⟩
+  · rintro ⟨into1, ⟨⟩, met1, i⟩ ⟨zs, ms, hzs, hms, hzl, hmw, hsnd, hxz, hym, hdone⟩
     dsimp only at hzs hms hzl hmw hsnd hdone ⊢
-    unfold eval.query.ways.Ways.places_loop.body
+    unfold eval.query.ways.Ways.try_places_loop.body
     have hlen : met1.items.val.length = ms.length := by rw [← hms.1]; simp
     have hmn := nodup_lt_length hms.2.1 fun k hk => (hmw k hk).1
     have hzn := nodup_lt_length hzs.2.1 hzl
@@ -59,7 +63,7 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
     · have hlt : i < alloc.vec.Vec.len met1.items := by
         show i.val < met1.items.val.length
         omega
-      simp only [hlt, ↓reduceIte]
+      simp only [not_le_of_gt hlt, ↓reduceIte]
       have him : i.val < met1.items.val.length := by omega
       rw [vec_index_ok (List.getElem?_eq_getElem him), bind_ok]
       have hki : ms[i.val]? = some met1.items.val[i.val].val := by
@@ -71,12 +75,17 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
       obtain ⟨⟨os, hos, hol⟩, bs, hbs, hbl⟩ := hw _ _ hwy
       have hon := nodup_lt_length hos.2.1 hol
       have hbn := nodup_lt_length hbs.2.1 fun j hj => (hbl j hj).trans hkl
-      refine spec_bind (idSet_insert_all_spec hzs hos (by omega)) ?_
-      rintro ⟨b1, into2⟩ ⟨-, h1⟩
-      dsimp only at h1 ⊢
-      refine spec_bind (idSet_insert_all_spec hms hbs (by omega)) ?_
-      rintro ⟨b2, met2⟩ ⟨-, h2⟩
-      dsimp only at h2 ⊢
+      unfold eval.query.table.IdSet.try_insert_all
+      refine spec_bind (idSet_insert_all_loop_spec (xs := zs) (i := 0#usize)
+        (by simpa [idUnion] using hzs) hos (by omega) (by simp) false (by simp)) ?_
+      rintro ⟨b1, into2, ⟨⟩⟩ ⟨hb1, h1⟩
+      dsimp only at h1 hb1
+      simp only [uncurry,hb1,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+      refine spec_bind (idSet_insert_all_loop_spec (xs := ms) (i := 0#usize)
+        (by simpa [idUnion] using hms) hbs (by omega) (by simp) false (by simp)) ?_
+      rintro ⟨b2, met2, ⟨⟩⟩ ⟨hb2, h2⟩
+      dsimp only at h2 hb2
+      simp only [uncurry,hb2,bind_ok]
       step as ⟨i3, hi3⟩
       refine ⟨⟨idUnion zs os, idUnion ms bs, h1, h2, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_⟩
       · intro j hj
@@ -116,8 +125,8 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
     · have hlt : ¬ i < alloc.vec.Vec.len met1.items := by
         show ¬ i.val < met1.items.val.length
         omega
-      simp only [hlt, ↓reduceIte, spec_ok]
-      refine ⟨zs, hzs, hzl, fun j => ⟨hsnd j, ?_⟩⟩
+      simp only [le_of_not_gt hlt, ↓reduceIte, spec_ok]
+      refine ⟨trivial,zs, hzs, hzl, fun j => ⟨hsnd j, ?_⟩⟩
       have hall : ∀ k j, WayReads ws k j → k ∈ ms → j ∈ zs := by
         intro k j h
         induction h with
@@ -137,6 +146,20 @@ theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n
   · exact ⟨xs, ys, hx, hmet, hxl, fun k hk => ⟨hyl k hk, fun i hi => ⟨k, hk, hi⟩⟩,
       fun i hi => Or.inl hi, fun _ h => h, fun _ h => h, fun j k wy hj => by simp at hj⟩
 
+/-- **`Ways::places`**: the places that some ways read, added to a set of places. -/
+theorem ways_places_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
+    (hn : n ≤ heapRoom + 1) (hwl : ws.ways.val.length ≤ heapRoom + 1)
+    {of into : eval.query.table.IdSet} {xs ys : List Nat} (hy : IdSetRep of ys)
+    (hyl : ∀ k ∈ ys, k < ws.ways.val.length) (hx : IdSetRep into xs) (hxl : ∀ i ∈ xs, i < n) :
+    eval.query.ways.Ways.places ws of into ⦃ r => ∃ zs, IdSetRep r zs ∧ (∀ i ∈ zs, i < n) ∧
+      ∀ i, i ∈ zs ↔ i ∈ xs ∨ ∃ k ∈ ys, WayReads ws k i ⦄ := by
+  unfold eval.query.ways.Ways.places
+  refine spec_bind (try_ways_places_spec hw hn hwl hy hyl hx hxl) ?_
+  rintro ⟨r,t,⟨⟩⟩ ⟨hr,ht⟩
+  change r = _ at hr
+  subst r
+  simpa only [uncurry,plan.types.copied,bind_ok,spec_ok] using ht
+
 /-! ## The list of a place -/
 
 /-- The list whose elements a place takes without reading it: the list of a pick, or the pending list
@@ -153,11 +176,11 @@ def OptPlace (nodes : List ir.program.Node) (heap : eval.heap.Heap) (o : Option 
 
 /-- **`element_list`**. -/
 theorem element_list_spec {ctx : eval.context.Ctx} (hN : ctx.program.exprs.nodes.val = nodes)
-    (hw : WfHeap nodes heap) (hfit : heap.cells.val.length < Usize.max) (hp : PlaceRep nodes heap pi π) :
+    (hw : WfHeap nodes heap) (hp : PlaceRep nodes heap pi π) :
     eval.query.world.element_list ctx heap pi ⦃ o => OptPlace nodes heap o (elemList? π) ⦄ := by
   obtain ⟨Φ, x⟩ := π
   unfold eval.query.world.element_list
-  refine spec_bind (is_element_spec hN hw hfit hp) ?_
+  refine spec_bind (is_element_spec hN hw hp) ?_
   intro b hbi
   cases b with
   | false =>
@@ -194,7 +217,7 @@ theorem element_list_spec {ctx : eval.context.Ctx} (hN : ctx.program.exprs.nodes
 
 /-- **`late_list`**. -/
 theorem late_list_spec {ctx : eval.context.Ctx} (hN : ctx.program.exprs.nodes.val = nodes)
-    (hw : WfHeap nodes heap) (hfit : heap.cells.val.length < Usize.max) (hp : PlaceRep nodes heap pi π) :
+    (hw : WfHeap nodes heap) (hp : PlaceRep nodes heap pi π) :
     eval.query.world.late_list ctx heap pi ⦃ o => OptPlace nodes heap o (lateList? π) ⦄ := by
   obtain ⟨n, hn, hpk⟩ := picks_from_spec hp.2
   unfold eval.query.world.late_list
@@ -203,7 +226,7 @@ theorem late_list_spec {ctx : eval.context.Ctx} (hN : ctx.program.exprs.nodes.va
   intro o ho
   rcases ho with ⟨rfl, hnone⟩ | ⟨u, l, rfl, hsome, hl⟩
   · simp only [lateList?, hnone]
-    exact element_list_spec hN hw hfit hp
+    exact element_list_spec hN hw hp
   · simp only [spec_ok, lateList?, hsome]
     exact Or.inr ⟨_, _, rfl, rfl, hp.1, hl⟩
 
@@ -339,17 +362,16 @@ def Judged (w : Late.World) (π : Place) (changed : Bool) (W' : eval.query.world
 
 /-- **`World::compare`** of the exact record of a place: only the places read late, the places of the
 table and the flag `changed` are others after it. -/
-theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0)
+theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hpost : w.cut → (∀ o, w.out π o → Late.MayOut w π o) ∧ ∀ t, w.elem π t → Late.ElemFrom w π t)
     {r : eval.query.table.Record} (hr : ExactRec nodes heap ps W.ways w π r) :
-    eval.query.world.World.compare W heap id r ⦃ x => match x.1 with
-      | .Ok _ => ∃ ps' n, Move nodes c w id.val W heap ps { x.2 with changed := W.changed } heap ps' n ∧
-          Known nodes c w R E id.val { x.2 with changed := W.changed } heap ps' ∧
-          Judged w π W.changed x.2 ps'
-      | .Err h => Post nodes c w R E id.val π W heap ps (T := Unit) (.Err h) x.2 heap
+    eval.query.world.World.compare Lemma_irEvalQueryWorldRoundBuffer W heap id r () ⦃ x => match x.1 with
+      | .Ok _ => ∃ ps' n, Move nodes c w id.val W heap ps { x.2.1 with changed := W.changed } heap ps' n ∧
+          Known nodes c w R E id.val { x.2.1 with changed := W.changed } heap ps' ∧
+          Judged w π W.changed x.2.1 ps'
+      | .Err h => Post nodes c w R E id.val π W heap ps (T := Unit) (.Err h) x.2.1 heap
           fun _ _ => True ⦄ := by
   have hbig := usize_big
-  have hcells : heap.cells.val.length < Usize.max := by unfold Fit at hfit; omega
   have hC := A.known.core
   have hroom := hC.placesRoom
   unfold eval.query.world.World.compare
@@ -364,19 +386,28 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
   have hcut : w.cut := hC.kind.mp (by cases h : W.kind <;> simp_all)
   obtain ⟨a, ⟨-, -, -, ⟨rs, ys, hrs, hys, hrl, hrd⟩, -⟩, hex, hwl, hsz⟩ := _root_.id hr
   have hrn := nodup_lt_length hrs.2.1 hrl
+  rw [WorldStorage.try_copy_eq,Std.bind_assoc]
   refine spec_bind (idSet_copy_spec hrs (by omega)) ?_
   intro reads hreads
-  refine spec_bind (ways_places_spec hC.ways hroom hC.waysRoom hys
+  simp only [uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+  refine spec_bind (try_ways_places_spec hC.ways hroom hC.waysRoom hys
     (fun k hk => hwl k (by rw [hys.1]; exact hk)) hreads hrl) ?_
-  rintro reads1 ⟨zs, hzs, hzl, hzm⟩
+  rintro ⟨result,reads1,⟨⟩⟩ ⟨hr1,zs,hzs,hzl,hzm⟩
+  dsimp only at hr1 hzs hzl ⊢
+  subst result
+  simp only [uncurry,bind_ok]
   obtain ⟨ls, hls, hll⟩ := hC.later
   have hzn := nodup_lt_length hzs.2.1 hzl
   have hln := nodup_lt_length hls.2.1 fun i hi => by
     obtain ⟨_, h, -⟩ := hll i hi
     exact (List.getElem?_eq_some_iff.mp h).1
-  refine spec_bind (idSet_insert_all_spec hls hzs (by omega)) ?_
-  rintro ⟨b, is⟩ ⟨-, his⟩
-  dsimp only at his ⊢
+  unfold eval.query.table.IdSet.try_insert_all
+  refine spec_bind (idSet_insert_all_loop_spec (xs := ls) (i := 0#usize)
+    (by simpa [idUnion] using hls) hzs (by omega) (by simp) false (by simp)) ?_
+  rintro ⟨r2,is,⟨⟩⟩ ⟨hr2,his⟩
+  dsimp only at hr2 his ⊢
+  subst r2
+  simp only [uncurry,bind_ok]
   have hisl : ∀ i ∈ idUnion ls zs, ∃ ρ, ps[i]? = some ρ ∧ Late.GoodP w c.ann ρ := fun i hi => by
     rcases mem_idUnion.mp hi with hi | hi
     · exact hll i hi
@@ -398,7 +429,7 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
     exact mem_idUnion.mpr (Or.inr ((hzm i).mpr h))
   refine spec_bind (placeTable_place_spec hC.table A.at_) ?_
   rintro pi' ⟨hpi', -⟩
-  refine spec_bind (late_list_spec hC.nodesEq A.known.wf hcells hpi') ?_
+  refine spec_bind (late_list_spec hC.nodesEq A.known.wf hpi') ?_
   intro o ho
   rcases ho with ⟨rfl, hnone⟩ | ⟨lp, ρl, rfl, hsome, hlp⟩
   · simp only
@@ -416,15 +447,16 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
       exact ⟨ps, 0, M1, A1.known, fun h => absurd hcut h, fun _ => ⟨hcov, by simp [hnone],
         Or.inr ⟨rfl, hb2 rfl⟩⟩⟩
   · simp only
+    rw [WorldStorage.try_rule_eq,Std.bind_assoc]
     refine spec_bind (rule_id_spec A1 hlp) ?_
     rintro ⟨r1, W1⟩ hr1
-    simp only [uncurry]
+    simp only [uncurry,bind_ok]
     cases r1 with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact (hr1.err (Q' := fun _ _ => True)).after M1
     | Ok val =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      simp only [bind_ok]
       obtain ⟨ps1, n, M2, K2, hval⟩ := hr1
       dsimp only at M2 K2 hval
       have A2 := A1.next M2 K2
@@ -433,9 +465,11 @@ theorem compare_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap 
         obtain ⟨_, h, -⟩ := hll1 i hi
         exact (List.getElem?_eq_some_iff.mp h).1
       have hroom1 := K2.core.placesRoom
+      simp only [Lemma_irEvalQueryWorldRecordBuffer.schedule, Std.bind_assoc]
       refine spec_bind (idSet_insert_spec hls1 val (by omega)) ?_
       rintro ⟨b', is1⟩ ⟨-, his1⟩
       dsimp only at his1 ⊢
+      simp only [uncurry,bind_ok]
       have hmem : ∀ x, x ∈ (if val.val ∈ ls1 then ls1 else ls1 ++ [val.val]) ↔
           x ∈ ls1 ∨ x = val.val := by
         intro x

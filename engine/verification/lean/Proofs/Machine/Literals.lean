@@ -40,6 +40,7 @@ theorem literal_step {M : Type} (host : storage.Storage M) (state : M) (s : stac
     · intro result out next run
       change h.try_bare host (.Bool b) state = _ at run
       cases result <;> simp [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,heap.Heap.try_bool,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
@@ -53,6 +54,7 @@ theorem literal_step {M : Type} (host : storage.Storage M) (state : M) (s : stac
     · intro result out next run
       change h.try_payload U32.Insts.Lemma_irEvalHeapPayload host (.Text v.deref) v.deref.len state = _ at run
       cases result <;> simp [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,heap.Heap.try_text,run,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
@@ -71,6 +73,7 @@ theorem literal_step {M : Type} (host : storage.Storage M) (state : M) (s : stac
       intro result out next run
       change h.try_bare host (.Num (.Small x)) state = _ at run
       cases result <;> simp [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,heap.Heap.try_number,heap.Heap.try_numeric,number_draft_eq,numDraft,run,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -82,6 +85,7 @@ theorem literal_step {M : Type} (host : storage.Storage M) (state : M) (s : stac
       change h.try_payload U32.Insts.Lemma_irEvalHeapPayload host (.Num (.Large parts.negative parts.numerator.limbs.deref
         parts.denominator.limbs.deref)) count state = _ at run
       cases result <;> simp [stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,heap.Heap.try_number,heap.Heap.try_numeric,number_draft_eq,numDraft,sum,lift,run,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

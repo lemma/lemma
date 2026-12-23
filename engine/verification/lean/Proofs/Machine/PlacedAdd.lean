@@ -1,4 +1,6 @@
 module
+public import Proofs.Machine.BodyWriter
+public import Proofs.Machine.PlaceWriter
 public import Proofs.Encode.IntakeParts
 public import Proofs.Machine.PlacedSize
 public import Proofs.Steps.ListsElement
@@ -24,7 +26,7 @@ theorem add_one_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hs : PlaceSetRep nodes heap s psk) (hnd : psk.Nodup) {p : eval.outcome.Place} {q : Place}
     (hp : PlaceRep nodes heap p q) {B : Nat} (hB : B < Usize.max)
     (hcard : q ∉ psk → psk.length + 1 ≤ B) :
-    eval.machine.PlaceSet.add s p ⦃ r =>
+    directAdd s p ⦃ r =>
       ∃ ps', PlaceSetRep nodes heap r.2 ps' ∧ ps'.Nodup ∧ ∀ π, π ∈ ps' ↔ π ∈ psk ∨ π = q ⦄ := by
   refine spec_mono (placeSet_add_spec hn hw hs hp (fun h => by have := hcard h; omega)) ?_
   rintro r (⟨rfl, hin⟩ | ⟨-, hout, hr⟩)
@@ -35,36 +37,41 @@ theorem add_one_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   · refine ⟨psk ++ [q], hr, scan_nodup_snoc hnd hout, fun π => ?_⟩
     simp
 
+variable {M : Type} {bound : Nat}
+
 /-- The loop of `rule_places` over the reads kept for the entry of a place: each place of `new`
 that the set does not have, after its places. -/
 theorem reads_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (writer : PlaceWriter M bound) (state : M) (live : writer.live state)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (places : eval.machine.PlaceSet)
     (new : alloc.vec.Vec eval.outcome.Place) {ps0 qs : List Place}
     (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
     (hqs : List.Forall₂ (PlaceRep nodes heap) new.val qs) {B : Nat} (hB : B < Usize.max)
+    (budget : B ≤ bound)
     (hcard : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps0 ∨ π ∈ qs) → l.length ≤ B) :
-    eval.machine.rule_places_loop0 new places 0#usize ⦃ r =>
-      ∃ ps', PlaceSetRep nodes heap r ps' ∧ ps'.Nodup ∧ ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ π ∈ qs ⦄ := by
+    eval.machine.add_reads writer.table writer.slot places (alloc.vec.Vec.deref new) state ⦃ r =>
+      writer.ResultOf r fun out => ∃ ps', PlaceSetRep nodes heap out ps' ∧ ps'.Nodup ∧ ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ π ∈ qs ⦄ := by
   have hql : new.val.length = qs.length := List.Forall₂.length_eq hqs
-  unfold eval.machine.rule_places_loop0
+  unfold eval.machine.add_reads eval.machine.add_reads_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.machine.PlaceSet × Usize) => qs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ qs.length ∧ ∃ psk, PlaceSetRep nodes heap q.1 psk ∧ psk.Nodup ∧
-        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ π ∈ qs.take q.2.val)
-  · rintro ⟨pl1, k⟩ ⟨hk, psk, hpsk, hndk, hmem⟩
+    (measure := fun (q : eval.machine.PlaceSet × M × Usize) => qs.length - q.2.2.val)
+    (inv := fun q => writer.live q.2.1 ∧ q.2.2.val ≤ qs.length ∧ ∃ psk, PlaceSetRep nodes heap q.1 psk ∧ psk.Nodup ∧
+        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ π ∈ qs.take q.2.2.val)
+  · rintro ⟨pl1, st, k⟩ ⟨active, hk, psk, hpsk, hndk, hmem⟩
     simp only at hk hpsk hndk hmem ⊢
-    unfold eval.machine.rule_places_loop0.body
+    unfold eval.machine.add_reads_loop.body
     have hsubk : ∀ π ∈ psk, π ∈ ps0 ∨ π ∈ qs := by
       intro π hπ
       rcases (hmem π).mp hπ with h | h
       · exact Or.inl h
       · exact Or.inr (List.mem_of_mem_take h)
     by_cases hlt : k.val < qs.length
-    · have hkl : k < alloc.vec.Vec.len new := by simpa [hql] using hlt
-      simp only [hkl, ite_true]
+    · have hkl : k < Slice.len (alloc.vec.Vec.deref new) := by simpa [hql, deref_val] using hlt
+      simp only [show ¬ _ ≤ k from not_le.mpr hkl, ite_false]
       obtain ⟨q, hq⟩ : ∃ q, qs[k.val]? = some q := ⟨qs[k.val], List.getElem?_eq_getElem hlt⟩
       obtain ⟨p, hp, hpq⟩ := scan_forall₂_get? hqs k.val q hq
-      simp only [scan_vec_index_ok _ _ _ hp, bind_ok]
+      have hi : (alloc.vec.Vec.deref new).val[k.val]? = some p := by rwa [deref_val]
+      simp only [HeapSpec.slice_index_ok hi, bind_ok]
       have hcq : q ∉ psk → psk.length + 1 ≤ B := by
         intro hout
         have := hcard (psk ++ [q]) (scan_nodup_snoc hndk hout) (by
@@ -75,76 +82,35 @@ theorem reads_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
             subst hπ
             exact Or.inr (List.mem_of_getElem? hq))
         simpa using this
-      step with add_one_spec hn hw hpsk hndk hpq hB hcq as ⟨added, pl2, ps', hps', hnd', hmem'⟩
+      obtain ⟨⟨added,pl2⟩,call,ps',hps',hnd',hmem'⟩ :=
+        spec_imp_exists (add_one_spec hn hw hpsk hndk hpq hB hcq)
+      have small := (hcard psk hndk hsubk).trans budget
+      refine spec_bind (writer.add active (by rwa [hpsk.1.length_eq])
+        (by rw [tableHolds_length hpsk.2.1,List.length_map]) call) ?_
+      rintro ⟨result,out,next⟩ post
+      cases result
+      case Err reason =>
+        simp [PlaceWriter.ResultOf, core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact post
+      obtain ⟨alive,rfl,rfl⟩ := post
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       step as ⟨k1, hk1⟩
       have htake : qs.take k1.val = qs.take k.val ++ [q] := by
         rw [hk1, List.take_add_one, hq]; simp
-      refine ⟨by omega, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
+      refine ⟨alive, by omega, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
       rw [hmem' π, hmem π, htake, List.mem_append, List.mem_singleton]
       tauto
-    · have hkl : ¬ k < alloc.vec.Vec.len new := by simpa [hql] using hlt
-      simp only [hkl, ite_false, spec_ok]
+    · have hkl : ¬ k < Slice.len (alloc.vec.Vec.deref new) := by simpa [hql, deref_val] using hlt
+      simp only [le_of_not_gt hkl, ite_true, spec_ok, PlaceWriter.ResultOf]
       have hkn : k.val = qs.length := by omega
-      refine ⟨psk, hpsk, hndk, fun π => ?_⟩
+      refine ⟨active, psk, hpsk, hndk, fun π => ?_⟩
       rw [hmem π, hkn, List.take_length]
-  · exact ⟨by simp, ps0, hps, hnd, fun π => by simp⟩
-
-/-- The loop of `add_value_places` over the swept places that a value gives: each that the set does
-not have, after its places. -/
-theorem swept_add_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hn : WfExprs nodes) (hw : WfHeap nodes heap) (places : eval.machine.PlaceSet)
-    (new : alloc.vec.Vec eval.outcome.Place) {ps0 qs : List Place}
-    (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
-    (hqs : List.Forall₂ (PlaceRep nodes heap) new.val qs) {B : Nat} (hB : B < Usize.max)
-    (hcard : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps0 ∨ π ∈ qs) → l.length ≤ B) :
-    eval.machine.add_value_places_loop0 places new 0#usize ⦃ r =>
-      ∃ ps', PlaceSetRep nodes heap r ps' ∧ ps'.Nodup ∧ ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ π ∈ qs ⦄ := by
-  have hql : new.val.length = qs.length := List.Forall₂.length_eq hqs
-  unfold eval.machine.add_value_places_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.machine.PlaceSet × Usize) => qs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ qs.length ∧ ∃ psk, PlaceSetRep nodes heap q.1 psk ∧ psk.Nodup ∧
-        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ π ∈ qs.take q.2.val)
-  · rintro ⟨pl1, k⟩ ⟨hk, psk, hpsk, hndk, hmem⟩
-    simp only at hk hpsk hndk hmem ⊢
-    unfold eval.machine.add_value_places_loop0.body
-    have hsubk : ∀ π ∈ psk, π ∈ ps0 ∨ π ∈ qs := by
-      intro π hπ
-      rcases (hmem π).mp hπ with h | h
-      · exact Or.inl h
-      · exact Or.inr (List.mem_of_mem_take h)
-    by_cases hlt : k.val < qs.length
-    · have hkl : k < alloc.vec.Vec.len new := by simpa [hql] using hlt
-      simp only [hkl, ite_true]
-      obtain ⟨q, hq⟩ : ∃ q, qs[k.val]? = some q := ⟨qs[k.val], List.getElem?_eq_getElem hlt⟩
-      obtain ⟨p, hp, hpq⟩ := scan_forall₂_get? hqs k.val q hq
-      simp only [scan_vec_index_ok _ _ _ hp, bind_ok]
-      have hcq : q ∉ psk → psk.length + 1 ≤ B := by
-        intro hout
-        have := hcard (psk ++ [q]) (scan_nodup_snoc hndk hout) (by
-          intro π hπ
-          rcases List.mem_append.mp hπ with hπ | hπ
-          · exact hsubk π hπ
-          · simp only [List.mem_singleton] at hπ
-            subst hπ
-            exact Or.inr (List.mem_of_getElem? hq))
-        simpa using this
-      step with add_one_spec hn hw hpsk hndk hpq hB hcq as ⟨added, pl2, ps', hps', hnd', hmem'⟩
-      step as ⟨k1, hk1⟩
-      have htake : qs.take k1.val = qs.take k.val ++ [q] := by
-        rw [hk1, List.take_add_one, hq]; simp
-      refine ⟨by omega, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
-      rw [hmem' π, hmem π, htake, List.mem_append, List.mem_singleton]
-      tauto
-    · have hkl : ¬ k < alloc.vec.Vec.len new := by simpa [hql] using hlt
-      simp only [hkl, ite_false, spec_ok]
-      have hkn : k.val = qs.length := by omega
-      refine ⟨psk, hpsk, hndk, fun π => ?_⟩
-      rw [hmem π, hkn, List.take_length]
-  · exact ⟨by simp, ps0, hps, hnd, fun π => by simp⟩
+  · exact ⟨live, by simp, ps0, hps, hnd, fun π => by simp⟩
 
 /-- The loop over the parts of an expression in its frame, of `rule_places`. -/
 theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (writer : PlaceWriter M bound) (state : M) (live : writer.live state)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) (frame : Usize) {Φ : Frame}
     (hΦ : FrameRep nodes heap frame.val Φ) (places : eval.machine.PlaceSet)
     (node : ir.program.Node) (parts : alloc.vec.Vec Usize) (view : ids parts = partsOutside node)
@@ -152,20 +118,21 @@ theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
     (hxs : List.Forall₂ (fun (j : Usize) x => ExprRep nodes j.val x) parts.val xs) {B : Nat}
     (hB : B < Usize.max)
+    (budget : B ≤ bound)
     (hcard : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps0 ∨ ∃ x ∈ xs, π = ⟨Φ, x⟩) →
       l.length ≤ B) :
-    eval.machine.rule_places_loop1 frame places node parts.len 0#usize ⦃ r =>
-      ∃ ps', PlaceSetRep nodes heap r ps' ∧ ps'.Nodup ∧
+    eval.machine.add_parts writer.table writer.slot places node frame parts.len state ⦃ r =>
+      writer.ResultOf r fun out => ∃ ps', PlaceSetRep nodes heap out ps' ∧ ps'.Nodup ∧
         ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ ∃ x ∈ xs, π = ⟨Φ, x⟩ ⦄ := by
   have hql : parts.val.length = xs.length := List.Forall₂.length_eq hxs
-  unfold eval.machine.rule_places_loop1
+  unfold eval.machine.add_parts eval.machine.add_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.machine.PlaceSet × Usize) => xs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ xs.length ∧ ∃ psk, PlaceSetRep nodes heap q.1 psk ∧ psk.Nodup ∧
-        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ∃ x ∈ xs.take q.2.val, π = ⟨Φ, x⟩)
-  · rintro ⟨pl1, k⟩ ⟨hk, psk, hpsk, hndk, hmem⟩
+    (measure := fun (q : eval.machine.PlaceSet × M × Usize) => xs.length - q.2.2.val)
+    (inv := fun q => writer.live q.2.1 ∧ q.2.2.val ≤ xs.length ∧ ∃ psk, PlaceSetRep nodes heap q.1 psk ∧ psk.Nodup ∧
+        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ∃ x ∈ xs.take q.2.2.val, π = ⟨Φ, x⟩)
+  · rintro ⟨pl1, st, k⟩ ⟨active, hk, psk, hpsk, hndk, hmem⟩
     simp only at hk hpsk hndk hmem ⊢
-    unfold eval.machine.rule_places_loop1.body
+    unfold eval.machine.add_parts_loop.body
     have hsubk : ∀ π ∈ psk, π ∈ ps0 ∨ ∃ x ∈ xs, π = ⟨Φ, x⟩ := by
       intro π hπ
       rcases (hmem π).mp hπ with h | ⟨x, hx, h⟩
@@ -173,7 +140,7 @@ theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       · exact Or.inr ⟨x, List.mem_of_mem_take hx, h⟩
     by_cases hlt : k.val < xs.length
     · have hkl : k < alloc.vec.Vec.len parts := by simpa [hql] using hlt
-      simp only [hkl, ite_true]
+      simp only [show ¬ _ ≤ k from not_le.mpr hkl, ite_false]
       obtain ⟨x, hx⟩ : ∃ x, xs[k.val]? = some x := ⟨xs[k.val], List.getElem?_eq_getElem hlt⟩
       obtain ⟨j, hj, hjx⟩ := scan_forall₂_get? hxs k.val x hx
       simp only [Encode.outside_read view k hj, bind_ok]
@@ -187,11 +154,23 @@ theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           · simp only [List.mem_singleton] at hπ
             exact Or.inr ⟨x, List.mem_of_getElem? hx, hπ⟩)
         simpa using this
-      step with add_one_spec hn hw hpsk hndk hpq hB hcq as ⟨added, pl2, ps', hps', hnd', hmem'⟩
+      obtain ⟨⟨added,pl2⟩,call,ps',hps',hnd',hmem'⟩ :=
+        spec_imp_exists (add_one_spec hn hw hpsk hndk hpq hB hcq)
+      have small := (hcard psk hndk hsubk).trans budget
+      refine spec_bind (writer.add active (by rwa [hpsk.1.length_eq])
+        (by rw [tableHolds_length hpsk.2.1,List.length_map]) call) ?_
+      rintro ⟨result,out,next⟩ post
+      cases result
+      case Err reason =>
+        simp [PlaceWriter.ResultOf, core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact post
+      obtain ⟨alive,rfl,rfl⟩ := post
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       step as ⟨k1, hk1⟩
       have htake : xs.take k1.val = xs.take k.val ++ [x] := by
         rw [hk1, List.take_add_one, hx]; simp
-      refine ⟨by omega, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
+      refine ⟨alive, by omega, ⟨ps', hps', hnd', fun π => ?_⟩, by omega⟩
       rw [hmem' π, hmem π, htake]
       constructor
       · rintro ((h | ⟨y, hy, h⟩) | h)
@@ -206,11 +185,11 @@ theorem parts_loop_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
             subst hy
             exact Or.inr h
     · have hkl : ¬ k < alloc.vec.Vec.len parts := by simpa [hql] using hlt
-      simp only [hkl, ite_false, spec_ok]
+      simp only [le_of_not_gt hkl, ite_true, spec_ok, PlaceWriter.ResultOf]
       have hkn : k.val = xs.length := by omega
-      refine ⟨psk, hpsk, hndk, fun π => ?_⟩
+      refine ⟨active, psk, hpsk, hndk, fun π => ?_⟩
       rw [hmem π, hkn, List.take_length]
-  · exact ⟨by simp, ps0, hps, hnd, fun π => by simp⟩
+  · exact ⟨live, by simp, ps0, hps, hnd, fun π => by simp⟩
 
 /-- The places of the body of a list operator in the frame of each element of its list, before the
 `j`-th element. -/
@@ -228,21 +207,24 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
     (hts : w.asList? = some ts) (hnl : n.val = ts.length)
     (hroom : heap.cells.val.length + 3 * ts.length + 3 < Usize.max)
     (hps : PlaceSetRep nodes heap places ps0) (hnd : ps0.Nodup)
-    (hpsroom : ps0.length + ts.length < Usize.max) :
-    eval.machine.add_element_places_loop heap places frame op b v n 0#usize ⦃ r =>
+    (hpsroom : ps0.length + ts.length < Usize.max)
+    (writer : BodyWriter M (heap.cells.val.length + 3 * ts.length) (ps0.length + ts.length))
+    (state : M) (live : writer.live state) :
+    eval.machine.add_bodies_loop writer.rows writer.table writer.slot heap places
+        ⟨frame,op⟩ b v n state 0#usize ⦃ z => writer.Returns z fun r =>
       Grew nodes heap r.1 (3 * ts.length) ∧
       ∃ ps', PlaceSetRep nodes r.1 r.2 ps' ∧ ps'.Nodup ∧ ps'.length ≤ ps0.length + ts.length ∧
         ∀ π, π ∈ ps' ↔ π ∈ ps0 ∨ ElemPlaces Φ e B ts ts.length π ⦄ := by
-  unfold eval.machine.add_element_places_loop
+  unfold eval.machine.add_bodies_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × eval.machine.PlaceSet × Usize) =>
-      ts.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ ts.length ∧ Grew nodes heap q.1 (3 * q.2.2.val) ∧
-      ∃ psk, PlaceSetRep nodes q.1 q.2.1 psk ∧ psk.Nodup ∧ psk.length ≤ ps0.length + q.2.2.val ∧
-        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ElemPlaces Φ e B ts q.2.2.val π)
-  · rintro ⟨h1, pl1, k⟩ ⟨hk, hg1, psk, hpsk, hndk, hpskl, hmem⟩
-    simp only at hk hg1 hpsk hndk hpskl hmem ⊢
-    unfold eval.machine.add_element_places_loop.body
+    (measure := fun (q : eval.heap.Heap × eval.machine.PlaceSet × M × Usize) =>
+      ts.length - q.2.2.2.val)
+    (inv := fun q => writer.live q.2.2.1 ∧ q.2.2.2.val ≤ ts.length ∧ Grew nodes heap q.1 (3 * q.2.2.2.val) ∧
+      ∃ psk, PlaceSetRep nodes q.1 q.2.1 psk ∧ psk.Nodup ∧ psk.length ≤ ps0.length + q.2.2.2.val ∧
+        ∀ π, π ∈ psk ↔ π ∈ ps0 ∨ ElemPlaces Φ e B ts q.2.2.2.val π)
+  · rintro ⟨h1, pl1, host, k⟩ ⟨active,hk, hg1, psk, hpsk, hndk, hpskl, hmem⟩
+    simp only at active hk hg1 hpsk hndk hpskl hmem ⊢
+    unfold eval.machine.add_bodies_loop.body
     have hext1 := hg1.1
     have hw1 := hg1.2.1
     have hl1 : h1.cells.val.length ≤ heap.cells.val.length + 3 * k.val := hg1.2.2.1
@@ -250,16 +232,37 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
     · have hkl : k < n := by
         have : k.val < n.val := by omega
         exact this
-      simp only [hkl, ite_true]
+      simp only [not_le.mpr hkl, ite_false]
       have hv1 := Lemma.Link.HeapSpec.heapExtends_value hext1 hv
-      step with element_spec h1 v k w ts hw1 (by omega) hv1 hts hlt as ⟨t, h2, hg2, ht2⟩
-      step as ⟨k1, hk1⟩
+      obtain ⟨⟨t,h2⟩,pick,hg2,ht2⟩ := spec_imp_exists (element_spec h1 v k w ts hw1 (by omega) hv1 hts hlt)
+      dsimp only at hg2 ht2
+      obtain ⟨k1,inc,eq⟩ := HeapSpec.usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
+      have hk1 : k1.val = k.val + 1 := by rw [eq]; simp
       have hext2 := hg2.1
       have hl2 : h2.cells.val.length ≤ h1.cells.val.length + 2 := hg2.2.2.1
       have hΦ2 := Lemma.Link.HeapSpec.heapExtends_frame (HeapSpec.heapExtends_trans hext1 hext2) hΦ
       have hk1n : WordRep k1 (k.val + 1) := hk1 ▸ WordRep.of_val k1
-      step with frame_extend_spec h2 frame op t k1 Φ e ts[k.val] (k.val + 1) hg2.2.1 hn (by omega)
-        hΦ2 hop ht2 hk1n as ⟨f, h3, hg3, hf3⟩
+      obtain ⟨⟨f,h3⟩,made,hg3,hf3⟩ := spec_imp_exists
+        (frame_extend_spec h2 frame op t k1 Φ e ts[k.val] (k.val + 1) hg2.2.1 hn (by omega)
+          hΦ2 hop ht2 hk1n)
+      dsimp only at hg3 hf3
+      have bound : eval.reads.element_place h2 op frame t k1 b = ok (⟨f,b⟩,h3) := by
+        simp [eval.reads.element_place,made]
+      refine spec_bind (writer.body (p := ⟨frame,op⟩) active hw1 (by omega) (by omega)
+        (HeapSpec.heapExtends_frame hext1 hΦ) hv1 hts hlt pick inc bound) ?_
+      rintro ⟨result,dst,mid⟩ post
+      cases result
+      case Err =>
+        simp [SweepWriter.Returns,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact post
+      rename_i pair
+      obtain ⟨granted,eq,same⟩ := post
+      dsimp only at same granted
+      subst pair dst
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+
       have hext3 := hg3.1
       have hw3 := hg3.2.1
       have hl3 : h3.cells.val.length ≤ h2.cells.val.length + 1 := hg3.2.2.1
@@ -269,8 +272,24 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
           ⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ := ⟨hf3, hb⟩
       have hcq : (⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ : Place) ∉ psk →
           psk.length + 1 ≤ ps0.length + ts.length := fun _ => by omega
-      step with add_one_spec hn hw3 hpsk3 hndk hp3 hpsroom hcq as
-        ⟨added, pl2, ps', hps', hnd', hmem'⟩
+      obtain ⟨⟨added,pl2⟩,call,ps',hps',hnd',hmem'⟩ :=
+        spec_imp_exists (add_one_spec hn hw3 hpsk3 hndk hp3 hpsroom hcq)
+      dsimp only at hps'
+      have few : pl1.places.val.length ≤ ps0.length + ts.length := by
+        rw [List.Forall₂.length_eq hpsk.1]; omega
+      refine spec_bind (writer.add granted few (by rw [tableHolds_length hpsk.2.1,List.length_map]) call) ?_
+      rintro ⟨result,found,next⟩ post
+      cases result
+      case Err =>
+        simp [SweepWriter.Returns,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+        exact post
+      obtain ⟨alive,_,same⟩ := post
+      dsimp only at same alive
+      subst found
+      simp only [uncurry,bind_ok,spec_ok]
+
       have hps'l : ps'.length ≤ psk.length + 1 := by
         have := nodup_length_le_add (a := psk)
           (b := [(⟨Φ.extend e ts[k.val] (k.val + 1), B⟩ : Place)]) hnd'
@@ -296,18 +315,18 @@ theorem element_loop_spec {nodes : List ir.program.Node} (hn : WfExprs nodes)
         · rintro (⟨k', t', hk', ht', rfl⟩ | rfl)
           · exact ⟨k', t', by omega, ht', rfl⟩
           · exact ⟨k.val, ts[k.val], by omega, List.getElem?_eq_getElem hlt, rfl⟩
-      refine ⟨by omega, hg13, ⟨ps', hps', hnd', by omega, fun π => ?_⟩, by omega⟩
+      refine ⟨⟨alive, by omega, hg13, ⟨ps', hps', hnd', by omega, fun π => ?_⟩⟩, by omega⟩
       rw [hmem' π, hmem π, hnew π]
-      tauto
+      exact or_assoc
     · have hkl : ¬ k < n := by
         intro h
         have : k.val < n.val := h
         omega
-      simp only [hkl, ite_false, spec_ok]
+      simp only [le_of_not_gt hkl, ite_true, spec_ok, SweepWriter.Returns]
       have hkn : k.val = ts.length := by omega
       rw [hkn] at hg1 hmem hpskl
-      exact ⟨hg1, psk, hpsk, hndk, hpskl, hmem⟩
-  · refine ⟨by simp, (Grew.refl hw).mono (by simp), ps0, hps, hnd, by simp, fun π => ?_⟩
+      exact ⟨active,hg1, psk, hpsk, hndk, hpskl, hmem⟩
+  · refine ⟨live,by simp, (Grew.refl hw).mono (by simp), ps0, hps, hnd, by simp, fun π => ?_⟩
     simp only [ElemPlaces]
     constructor
     · intro h; exact Or.inl h

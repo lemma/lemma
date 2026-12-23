@@ -182,7 +182,10 @@ fn scalar(kind: PrimitiveKind, text: &str) -> Result<InputValue> {
             let (magnitude, unit) = raw
                 .split_once(char::is_whitespace)
                 .ok_or_else(|| anyhow!("expected a measure unit"))?;
-            InputValue::Amount(magnitude.parse::<DecimalNumber>()?.into(), unit.trim().into())
+            InputValue::Amount(
+                magnitude.parse::<DecimalNumber>()?.into(),
+                unit.trim().into(),
+            )
         }
         PrimitiveKind::Ratio => {
             if let Some(value) = raw.strip_suffix("%%") {

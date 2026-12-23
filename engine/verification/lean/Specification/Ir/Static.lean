@@ -161,6 +161,36 @@ request is a list of its instances. -/
 def Program.RequestMakes (P : Program) (A : Annotations) (d : Nat) : Prop :=
   d = P.root ∨ P.RequestRows A d
 
+namespace RecursiveRows
+
+/-- A rank inherited from the owner may not also project down a row at
+the same rank. This is checked over all occurrences of the definition. -/
+def InheritedRank (D : Definition) (A : Annotations) (d k : Nat) : Prop :=
+  ∀ e l S T b a, (Expr.project e l S T,b,a) ∈ D.occs A d → a.rank = k →
+    ∀ r ∈ S, (A.member r l).rank ≠ k
+
+/-- Only ordinary data can cross a row edge. In particular no row value
+of one owner can become a row of another. -/
+def Transferable : Ty → Prop
+  | .elem e | .list e => e.NoInstance
+  | .keyed .. => False
+
+def Assignments (D R : Definition) (A : Annotations) (d r : Nat)
+    (list : MemberDecl) (args : List (Nat × Nat)) : Prop :=
+  (args.map Prod.fst).Nodup ∧ ∀ a ∈ args, a.1 ∉ R.key ∧
+    ∃ t m, R.member a.1 = some t ∧ t.expr.IsGiven ∧ D.member a.2 = some m ∧
+      m.ty = t.ty ∧ Transferable t.ty ∧
+      ((A.member d a.2).rank < (A.member r a.1).rank ∨
+        (d = r ∧ list.ty = .list (.row r) ∧ (A.member d a.2).rank = (A.member r a.1).rank ∧
+          InheritedRank D A d (A.member d a.2).rank))
+
+end RecursiveRows
+
+def Program.RowArgumentsOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Prop :=
+  m.rowArguments ≠ [] → m.expr.IsGiven ∧ ∃ r D R, P.definitions[d]? = some D ∧
+    P.definitions[r]? = some R ∧ (m.ty = .list (.inst {r}) ∨ m.ty = .list (.row r)) ∧
+    RecursiveRows.Assignments D R A d r m m.rowArguments
+
 /-- A member of the definition `d` is well formed. Clause 1 includes that a row
 member is a `given` of the definition itself, and that its fallback, if it has one, is the empty list. -/
 def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Prop :=
@@ -178,7 +208,8 @@ def Program.MemberOk (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) 
     (∀ a ∈ P.applications A, a.2.1 = d → m.label ∈ a.2.2.1.map Prod.fst) ∧
     ¬ P.RequestMakes A d) ∧
   -- 7. the member it is about is a member of the definition, and a `given` is about itself
-  (∃ D, P.definitions[d]? = some D ∧ (D.member m.about).isSome) ∧ (m.expr.IsGiven → m.about = m.label)
+  (∃ D, P.definitions[d]? = some D ∧ (D.member m.about).isSome) ∧ (m.expr.IsGiven → m.about = m.label) ∧
+  P.RowArgumentsOk A d m
 
 /-- The size of a unit of a derived measure with the factors `fs` is an amount of a combination of
 units of those factors: the combination `unit fs'` itself, or a number times it, where
@@ -205,7 +236,7 @@ def Program.TableOk (P : Program) (t : Table) : Prop :=
 /-- The key of a definition is well formed. -/
 def Program.KeyOk (D : Definition) : Prop :=
   D.key.Nodup ∧ (∀ k ∈ D.key, (D.member k).isSome) ∧
-  (D.key ≠ [] → ∃ ps, D.keyParts = some ps ∧ ∀ p ∈ ps.dropLast, ¬ p.IsRange)
+  (D.key ≠ [] → ∃ ps, D.keyParts = some ps)
 
 /-- The labels and tables of a definition are distinct, its tables and key well formed. -/
 def Program.ShapeOk (P : Program) (D : Definition) : Prop :=

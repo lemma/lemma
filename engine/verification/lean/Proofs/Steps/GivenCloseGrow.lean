@@ -90,7 +90,7 @@ theorem gvPathReadGrow_proof : GvPathReadGrow := by
       simp [eval.cells.member_place, hmk]
     have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
         ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame l, m.expr⟩ :=
-      ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
+      ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2.1⟩
     have hMemo2 := gv_memoRep_ext hext2 hMemo
     obtain ⟨o2, ho2e, ho2⟩ := s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
     have hrs' : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap2) cp.val rs := by

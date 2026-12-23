@@ -1,6 +1,9 @@
 module
 
 public import Proofs.Query.WorldHeap
+public import Proofs.Query.DirectLate
+public import Proofs.Query.WalkCalls
+public import Proofs.Query.RuleKey
 public import Proofs.Query.WorldStage
 
 /-! **A list operator whose list may be present**: `body_rules` of `world.rs`. It reads the list
@@ -19,6 +22,7 @@ open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
 open Lemma.Link.Lists
+open plan.occurrences.Direct.Insts Lemma.Link.WorldStorage
 
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize} {π : Place}
   {pi : eval.outcome.Place} {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
@@ -45,106 +49,269 @@ theorem bodyNode2_of_expr {i : Nat} {x : Expr} (hx : ExprRep nodes i x) :
     | exact Or.inl ⟨rfl, rfl⟩
     | exact Or.inr ⟨_, _, _, _, _, _, rfl, rfl, by assumption, by assumption, by simp, by simp⟩
 
+/-- The body frame and both read IDs are known. A product recalls the
+body, and a map registers its pending thunk after the outcome join. -/
+def bodyTail {M : Type} (records : eval.query.world.RecordBuffer M)
+    (ids : eval.table.IndexBuffer M) (maps : eval.steps_lists.MapBuffer M) (host5 : M)
+    (self3 : eval.query.world.World) (heap2 : eval.heap.Heap)
+    (rep : eval.query.table.Rep) (reads2 : eval.query.table.IdSet) (el : eval.query.world.Elems)
+    (val2 b : Usize) (product map : Bool) :
+    Result ((core.result.Result Unit eval.query.table.Halt) ×
+      eval.query.world.World × eval.heap.Heap × eval.query.table.Rep ×
+      eval.query.table.IdSet × eval.query.world.Elems × M) := do
+  if product
+  then
+    let (r7, self4, host6) ←
+      eval.query.world.World.try_recall records self3
+        { frame := val2, expr := b } host5
+    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r7
+    match cf5 with
+    | core.ops.control_flow.ControlFlow.Continue val3 =>
+      let (r8, host7) ←
+        eval.query.table.Rep.try_join ids rep
+          val3.rep host6
+      let r9 ← eval.query.astep.lists.allocated r8
+      let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r9
+      match cf6 with
+      | core.ops.control_flow.ControlFlow.Continue val4 =>
+        let (r10, host8) ←
+          eval.query.table.Parts.try_empty ids
+            host7
+        let r11 ← eval.query.astep.lists.allocated r10
+        let cf7 ←
+          core.result.Result.Insts.CoreOpsTry.branch r11
+        match cf7 with
+        | core.ops.control_flow.ControlFlow.Continue val5 =>
+          let (r12, host9) ←
+            eval.query.table.Rep.try_join ids
+              val4 (eval.query.table.Rep.Top val5) host8
+          let r13 ← eval.query.astep.lists.allocated r12
+          let cf8 ←
+            core.result.Result.Insts.CoreOpsTry.branch r13
+          match cf8 with
+          | core.ops.control_flow.ControlFlow.Continue val6 =>
+            if map
+            then
+              let (r14, host10, heap3) ←
+                maps.stepsListBufferInst.pending
+                  host9 heap2 b val2
+              let r15 ← eval.query.astep.lists.allocated r14
+              let cf9 ←
+                core.result.Result.Insts.CoreOpsTry.branch r15
+              match cf9 with
+              | core.ops.control_flow.ControlFlow.Continue val7
+                =>
+                let (r16, is, host11) ←
+                  eval.query.table.IdSet.try_insert
+                    ids el.elems val7 host10
+                let r17 ← eval.query.astep.lists.allocated r16
+                let cf10 ←
+                  core.result.Result.Insts.CoreOpsTry.branch r17
+                match cf10 with
+                | core.ops.control_flow.ControlFlow.Continue _ =>
+                  ok (core.result.Result.Ok (), self4, heap3,
+                    val6, reads2, { el with elems := is },
+                    host11)
+                | core.ops.control_flow.ControlFlow.Break
+                  residual =>
+                  let r18 ←
+                    core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                      Unit (core.convert.FromSame
+                      eval.query.table.Halt) residual
+                  ok (r18, self4, heap3, val6, reads2,
+                    { el with elems := is }, host11)
+              | core.ops.control_flow.ControlFlow.Break residual
+                =>
+                let r16 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Unit (core.convert.FromSame
+                    eval.query.table.Halt) residual
+                ok (r16, self4, heap3, val6, reads2, el, host10)
+            else
+              ok (core.result.Result.Ok (), self4, heap2, val6,
+                reads2, el, host9)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r14 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame
+                eval.query.table.Halt) residual
+            ok (r14, self4, heap2, val4, reads2, el, host9)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r12 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Unit (core.convert.FromSame eval.query.table.Halt)
+              residual
+          ok (r12, self4, heap2, val4, reads2, el, host8)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r10 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame eval.query.table.Halt)
+            residual
+        ok (r10, self4, heap2, rep, reads2, el, host7)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r8 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame eval.query.table.Halt)
+          residual
+      ok (r8, self4, heap2, rep, reads2, el, host6)
+  else
+    let (r7, host6) ←
+      eval.query.table.Parts.try_empty ids host5
+    let r8 ← eval.query.astep.lists.allocated r7
+    let cf5 ← core.result.Result.Insts.CoreOpsTry.branch r8
+    match cf5 with
+    | core.ops.control_flow.ControlFlow.Continue val3 =>
+      let (r9, host7) ←
+        eval.query.table.Rep.try_join ids rep
+          (eval.query.table.Rep.Top val3) host6
+      let r10 ← eval.query.astep.lists.allocated r9
+      let cf6 ← core.result.Result.Insts.CoreOpsTry.branch r10
+      match cf6 with
+      | core.ops.control_flow.ControlFlow.Continue val4 =>
+        if map
+        then
+          let (r11, host8, heap3) ←
+            maps.stepsListBufferInst.pending
+              host7 heap2 b val2
+          let r12 ← eval.query.astep.lists.allocated r11
+          let cf7 ←
+            core.result.Result.Insts.CoreOpsTry.branch r12
+          match cf7 with
+          | core.ops.control_flow.ControlFlow.Continue val5 =>
+            let (r13, is, host9) ←
+              eval.query.table.IdSet.try_insert
+                ids el.elems val5 host8
+            let r14 ← eval.query.astep.lists.allocated r13
+            let cf8 ←
+              core.result.Result.Insts.CoreOpsTry.branch r14
+            match cf8 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              ok (core.result.Result.Ok (), self3, heap3, val4,
+                reads2, { el with elems := is }, host9)
+            | core.ops.control_flow.ControlFlow.Break residual =>
+              let r15 ←
+                core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                  Unit (core.convert.FromSame
+                  eval.query.table.Halt) residual
+              ok (r15, self3, heap3, val4, reads2,
+                { el with elems := is }, host9)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r13 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame
+                eval.query.table.Halt) residual
+            ok (r13, self3, heap3, val4, reads2, el, host8)
+        else
+          ok (core.result.Result.Ok (), self3, heap2, val4,
+            reads2, el, host7)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r11 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame eval.query.table.Halt)
+            residual
+        ok (r11, self3, heap2, rep, reads2, el, host7)
+    | core.ops.control_flow.ControlFlow.Break residual =>
+      let r9 ←
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+          Unit (core.convert.FromSame eval.query.table.Halt)
+          residual
+      ok (r9, self3, heap2, rep, reads2, el, host6)
+
 /-- The rest of `body_rules` once the node is known: the list `l`, the body `b`, whether it is
 `product`, whether it is `map` (the text of the translation). -/
-def bodyCore (self : eval.query.world.World) (heap : eval.heap.Heap) (pi : eval.outcome.Place)
+def bodyCore {M : Type} (records : eval.query.world.RecordBuffer M)
+    (ids : eval.table.IndexBuffer M) (maps : eval.steps_lists.MapBuffer M) (state : M)
+    (self : eval.query.world.World) (heap : eval.heap.Heap) (pi : eval.outcome.Place)
     (rep : eval.query.table.Rep) (reads : eval.query.table.IdSet) (el : eval.query.world.Elems)
     (l b : Usize) (product map : Bool) :
     Result ((core.result.Result Unit eval.query.table.Halt) ×
       eval.query.world.World × eval.heap.Heap × eval.query.table.Rep ×
-      eval.query.table.IdSet × eval.query.world.Elems) := do
-  let (r, self1) ← eval.query.world.World.rep self { pi with expr := l }
+      eval.query.table.IdSet × eval.query.world.Elems × M) := do
+  let (r, self1, host1) ←
+    eval.query.world.World.try_recall records self
+      { pi with expr := l } state
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
-    let b1 ← eval.query.table.Rep.is_top val
+    let b1 ← eval.query.table.Rep.is_top val.rep
     if b1
     then
-      let (r1, self2) ←
-        eval.query.world.World.rule_id self1 { pi with expr := l }
+      let (r1, self2, reads1, host2) ←
+        eval.query.world.World.try_insert_id records self1
+          { pi with expr := l } reads host1
       let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
       match cf1 with
-      | core.ops.control_flow.ControlFlow.Continue val1 =>
-        let (_, reads1) ← eval.query.table.IdSet.insert reads val1
-        let (lt, heap1) ← eval.cells.thunk_pending heap l pi.frame
-        let (bf, heap2) ←
-          eval.cells.frame_extend heap1 pi.frame pi.expr lt 0#usize
-        let (r2, self3) ←
-          eval.query.world.World.rule_id self2 { frame := bf, expr := b }
-        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r2
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        let (r2, host3, heap1) ←
+          maps.stepsListBufferInst.pending host2 heap l
+            pi.frame
+        let r3 ← eval.query.astep.lists.allocated r2
+        let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r3
         match cf2 with
-        | core.ops.control_flow.ControlFlow.Continue val2 =>
-          let (_, reads2) ← eval.query.table.IdSet.insert reads1 val2
-          if product
-          then
-            let (r3, self4) ←
-              eval.query.world.World.rep self3 { frame := bf, expr := b }
-            let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r3
-            match cf3 with
-            | core.ops.control_flow.ControlFlow.Continue val3 =>
-              let rep1 ← eval.query.table.Rep.join rep val3
-              let p ← eval.query.table.Parts.empty
-              let rep2 ←
-                eval.query.table.Rep.join rep1 (eval.query.table.Rep.Top p)
-              if map
-              then
-                let (i, heap3) ← eval.cells.thunk_pending heap2 b bf
-                let (_, is) ← eval.query.table.IdSet.insert el.elems i
-                ok (core.result.Result.Ok (), self4, heap3, rep2, reads2,
-                  { el with elems := is })
-              else
-                ok (core.result.Result.Ok (), self4, heap2, rep2, reads2, el)
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let (r4, host4, heap2) ←
+            maps.bind host3 heap1 pi val1 0#usize
+          let r5 ← eval.query.astep.lists.allocated r4
+          let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r5
+          match cf3 with
+          | core.ops.control_flow.ControlFlow.Continue val2 =>
+            let (r6, self3, reads2, host5) ←
+              eval.query.world.World.try_insert_id records self2
+                { frame := val2, expr := b } reads1 host4
+            let cf4 ← core.result.Result.Insts.CoreOpsTry.branch r6
+            match cf4 with
+            | core.ops.control_flow.ControlFlow.Continue _ =>
+              bodyTail records ids maps host5 self3 heap2 rep reads2 el val2 b product map
             | core.ops.control_flow.ControlFlow.Break residual =>
-              let r4 ←
+              let r7 ←
                 core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
                   Unit (core.convert.FromSame eval.query.table.Halt) residual
-              ok (r4, self4, heap2, rep, reads2, el)
-          else
-            let p ← eval.query.table.Parts.empty
-            let rep1 ←
-              eval.query.table.Rep.join rep (eval.query.table.Rep.Top p)
-            if map
-            then
-              let (i, heap3) ← eval.cells.thunk_pending heap2 b bf
-              let (_, is) ← eval.query.table.IdSet.insert el.elems i
-              ok (core.result.Result.Ok (), self3, heap3, rep1, reads2,
-                { el with elems := is })
-            else
-              ok (core.result.Result.Ok (), self3, heap2, rep1, reads2, el)
+              ok (r7, self3, heap2, rep, reads2, el, host5)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r6 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Unit (core.convert.FromSame eval.query.table.Halt) residual
+            ok (r6, self2, heap2, rep, reads1, el, host4)
         | core.ops.control_flow.ControlFlow.Break residual =>
-          let r3 ←
+          let r4 ←
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
               Unit (core.convert.FromSame eval.query.table.Halt) residual
-          ok (r3, self3, heap2, rep, reads1, el)
+          ok (r4, self2, heap1, rep, reads1, el, host3)
       | core.ops.control_flow.ControlFlow.Break residual =>
         let r2 ←
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
             Unit (core.convert.FromSame eval.query.table.Halt) residual
-        ok (r2, self2, heap, rep, reads, el)
-    else ok (core.result.Result.Ok (), self1, heap, rep, reads, el)
+        ok (r2, self2, heap, rep, reads1, el, host2)
+    else ok (core.result.Result.Ok (), self1, heap, rep, reads, el, host1)
   | core.ops.control_flow.ControlFlow.Break residual =>
     let r1 ←
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
         Unit (core.convert.FromSame eval.query.table.Halt) residual
-    ok (r1, self1, heap, rep, reads, el)
+    ok (r1, self1, heap, rep, reads, el, host1)
 
-theorem body_rules_none {self : eval.query.world.World} {heap : eval.heap.Heap}
+theorem body_rules_none {M : Type} (records : eval.query.world.RecordBuffer M)
+    (ids : eval.table.IndexBuffer M) (maps : eval.steps_lists.MapBuffer M) (state : M)
+    {self : eval.query.world.World} {heap : eval.heap.Heap}
     {pi : eval.outcome.Place} {rep : eval.query.table.Rep} {reads : eval.query.table.IdSet}
     {el : eval.query.world.Elems} {n : ir.program.Node}
     (hn : self.ctx.program.exprs.nodes.val[pi.expr.val]? = some n) (hb : bodyNode2 n = none) :
-    eval.query.world.World.body_rules self heap pi rep reads el =
-      ok (core.result.Result.Ok (), self, heap, rep, reads, el) := by
+    eval.query.world.World.body_rules records ids
+      maps self heap pi rep reads el state =
+      ok (core.result.Result.Ok (), self, heap, rep, reads, el, state) := by
   unfold eval.query.world.World.body_rules
   rw [s1_node_index self.ctx pi n hn, bind_ok]
-  cases n <;> simp_all [bodyNode2, eval.query.world.body_op]
+  cases n <;> simp only [bodyNode2, reduceCtorEq] at hb <;> simp only [eval.query.world.body_op, bind_ok]
 
-theorem body_rules_some {self : eval.query.world.World} {heap : eval.heap.Heap}
+theorem body_rules_some {M : Type} (records : eval.query.world.RecordBuffer M)
+    (ids : eval.table.IndexBuffer M) (maps : eval.steps_lists.MapBuffer M) (state : M)
+    {self : eval.query.world.World} {heap : eval.heap.Heap}
     {pi : eval.outcome.Place} {rep : eval.query.table.Rep} {reads : eval.query.table.IdSet}
     {el : eval.query.world.Elems} {n : ir.program.Node} {l b : Usize} {pb mb : Bool}
     (hn : self.ctx.program.exprs.nodes.val[pi.expr.val]? = some n)
     (hb : bodyNode2 n = some (l, b, pb, mb)) :
-    eval.query.world.World.body_rules self heap pi rep reads el =
-      bodyCore self heap pi rep reads el l b pb mb := by
+    eval.query.world.World.body_rules records ids
+      maps self heap pi rep reads el state =
+      bodyCore records ids maps state self heap pi rep reads el l b pb mb := by
   unfold eval.query.world.World.body_rules
   rw [s1_node_index self.ctx pi n hn, bind_ok]
   cases n <;> simp only [bodyNode2, reduceCtorEq, Option.some.injEq, Prod.mk.injEq] at hb <;>
@@ -186,11 +353,11 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    bodyCore W heap pi rep reads el ul ub pb mb ⦃ r =>
+    bodyCore Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer () W heap pi rep reads el ul ub pb mb ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' => Fit r.2.2.1 16 ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 (bodyRep R ⟨Φ, x⟩ B) ∧
         PlacesOf ps' r.2.2.2.2.1 (fun σ => S σ ∨ σ ∈ bodyReads R ⟨Φ, x⟩) ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.2 (fun t => T0 t ∨ t ∈ mapEls R ⟨Φ, x⟩) F ∧
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.2.1 (fun t => T0 t ∨ t ∈ mapEls R ⟨Φ, x⟩) F ∧
         Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩) ∧
         (x = .product l b → Late.MayBePresent w ⟨Φ, l⟩ →
           Late.ARec.Rep w (bodyPlace ⟨Φ, x⟩ l b) (R (bodyPlace ⟨Φ, x⟩ l b))) ⦄ := by
@@ -199,17 +366,21 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   have hp := A.rep
   have hlp : PlaceRep nodes heap { pi with expr := ul } ⟨Φ, l⟩ := ⟨hp.1, hul⟩
   have hbl := below_operand H A.good (Or.inl (by simp [hbo] : x.bodyOp?.map (·.1) = some l))
-  unfold bodyCore
-  refine spec_bind (rep_spec A hlp hbl) ?_
+  unfold bodyCore bodyTail
+  simp only [try_recall_eq,try_insert_eq,Lemma_irEvalSteps_listsMapBuffer.bind,
+    Lemma_irEvalStepsListBuffer.pending,direct_insert_id,join_eq,direct_empty_parts,
+    eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,
+    Std.bind_assoc,uncurry,bind_ok]
+  refine spec_bind (recall_spec A hlp hbl) ?_
   rintro ⟨r, W1⟩ hr1
-  simp only [uncurry]
+  simp only
   cases r with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [bind_ok, from_halt, spec_ok]
     exact hr1.err
   | Ok lr =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  obtain ⟨ps1, n1, M1, K1, hlr, hrec⟩ := hr1
+  simp only [bind_ok]
+  obtain ⟨ps1, n1, M1, K1, ⟨⟨hlr, -⟩, hrec, -⟩⟩ := hr1
   dsimp only at M1 K1
   have A1 := A.next M1 K1
   refine spec_bind (rep_is_top_spec hlr) ?_
@@ -235,9 +406,9 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   have hbb : Below w c.ann ⟨Φ, x⟩ (bodyPlace ⟨Φ, x⟩ l b) :=
     below_body H A.good hbo ((Lemma.Ir.AbsStep.rep_isTop hrec).mp htop)
   simp only [↓reduceIte]
-  refine spec_bind (rule_id_spec A1 hlp) ?_
-  rintro ⟨r, W2⟩ hr2
-  simp only [uncurry]
+  refine spec_bind (insert_id_spec A1 hlp (hr.mono M1.step.places)) ?_
+  rintro ⟨r, W2, reads1⟩ hr2
+  simp only
   cases r with
   | Err h =>
     simp only [bind_ok, from_halt, spec_ok]
@@ -248,28 +419,26 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   dsimp only at M2 K2 hi
   have A2 := A1.next M2 K2
   have M02 := M1.trans M2
-  refine spec_bind ((hr.mono M02.step.places).insert K2.core.placesRoom hi) ?_
-  rintro ⟨_, reads1⟩ hrd1
-  simp only [uncurry]
+  have hrd1 := hi
   refine spec_bind (thunk_pending_spec heap ul pi.frame l Φ A2.known.wf hwe
     (hfit.room (by omega)) hul hp.1) ?_
   rintro ⟨lt, heap1⟩ ⟨hg1, hlt⟩
-  simp only [uncurry]
+  simp only
   have hfit1 := hfit.grew hg1
   have hp1 := heapExtends_place hg1.1 hp
   refine spec_bind (frame_extend_spec heap1 pi.frame pi.expr lt 0#usize Φ x _ 0 hg1.2.1 hwe
     (hfit1.room (by omega)) hp1.1 hp1.2 hlt ⟨rfl, by unfold wordLimit; norm_num⟩) ?_
   rintro ⟨bf, heap2⟩ ⟨hg2, hbf⟩
-  simp only [uncurry]
+  simp only
   have hg := hg1.trans hg2
   have hfit2 := hfit.grew hg
   obtain ⟨M3, A3⟩ := A2.grew hg
   have M03 := M02.trans M3
   have hbp : PlaceRep nodes heap2 { frame := bf, expr := ub } (bodyPlace ⟨Φ, x⟩ l b) :=
     ⟨hbf, hub⟩
-  refine spec_bind (rule_id_spec A3 hbp) ?_
-  rintro ⟨r, W3⟩ hr3
-  simp only [uncurry]
+  refine spec_bind (insert_id_spec A3 hbp (hrd1.mono M3.step.places)) ?_
+  rintro ⟨r, W3, reads2⟩ hr3
+  simp only
   cases r with
   | Err h =>
     simp only [bind_ok, from_halt, spec_ok]
@@ -280,9 +449,7 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
   dsimp only at M4 K4 hj
   have A4 := A3.next M4 K4
   have M04 := M03.trans M4
-  refine spec_bind ((hrd1.mono (M3.trans M4).step.places).insert K4.core.placesRoom hj) ?_
-  rintro ⟨_, reads2⟩ hrd2
-  simp only [uncurry]
+  have hrd2 := hj
   have hrd : PlacesOf ps3 reads2 fun σ => S σ ∨ σ ∈ bodyReads R ⟨Φ, x⟩ := by
     refine hrd2.congr fun σ => ?_
     simp only [bodyReads, hbo, htop, ↓reduceIte, List.mem_cons, List.not_mem_nil, or_false,
@@ -296,16 +463,16 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
       · rfl
       · have := hmb.mp e; rw [hxp] at this; cases this
     simp only [↓reduceIte, hmbf, Bool.false_eq_true]
-    refine spec_bind (rep_spec A4 hbp hbb) ?_
+    refine spec_bind (recall_spec A4 hbp hbb) ?_
     rintro ⟨r, W4⟩ hr4
-    simp only [uncurry]
+    simp only
     cases r with
     | Err h =>
       simp only [bind_ok, from_halt, spec_ok]
       exact hr4.err.after M04
     | Ok br =>
     simp only [bind_ok]
-    obtain ⟨ps4, n4, M5, K5, hbr, hbrec⟩ := hr4
+    obtain ⟨ps4, n4, M5, K5, ⟨⟨hbr, -⟩, hbrec, -⟩⟩ := hr4
     dsimp only at M5 K5
     refine spec_bind (hB2.join A4.known.wf (hfit2.mono (by omega)) hbr) ?_
     intro rep1 hrep1
@@ -349,7 +516,7 @@ theorem body_core_spec (hS : Stage c w) {Φ : Frame} {x l b : Expr}
       refine spec_bind (thunk_pending_spec heap2 ub bf b _ A4.known.wf hwe
         (hfit2.room (by omega)) hub hbf) ?_
       rintro ⟨i2, heap3⟩ ⟨hg3, hi2⟩
-      simp only [uncurry]
+      simp only
       have hfit3 := hfit2.grew hg3
       obtain ⟨M5, A5⟩ := A4.grew hg3
       have M05 := M04.trans M5
@@ -369,11 +536,12 @@ theorem body_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.body_rules W heap pi rep reads el ⦃ r =>
+    eval.query.world.World.body_rules Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalSteps_listsMapBuffer W heap pi rep reads el () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' => Fit r.2.2.1 16 ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 (bodyRep R π B) ∧
         PlacesOf ps' r.2.2.2.2.1 (fun σ => S σ ∨ σ ∈ bodyReads R π) ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.2 (fun t => T0 t ∨ t ∈ mapEls R π) F ∧
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.2.1 (fun t => T0 t ∨ t ∈ mapEls R π) F ∧
         (∀ l b, π.expr.bodyOp? = some (l, b) →
           Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)) ∧
         ∀ l b, π.expr = .product l b → Late.MayBePresent w ⟨π.frame, l⟩ →
@@ -382,7 +550,7 @@ theorem body_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
   have hN := A.known.core.nodesEq
   obtain ⟨n, hn, hcase⟩ := bodyNode2_of_expr A.rep.2
   rcases hcase with ⟨hbo, hb⟩ | ⟨l, b, ul, ub, pb, mb, hbo, hb, hul, hub, hpb, hmb⟩
-  · rw [body_rules_none (hN ▸ hn) hb, spec_ok]
+  · rw [body_rules_none Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer () (hN ▸ hn) hb, spec_ok]
     refine A.ok ⟨hfit.mono (by omega), ?_, hr.congr fun σ => ?_,
       ⟨hel.1.congr fun t => ?_, hel.2⟩, ?_, ?_⟩
     · simp only [bodyRep, hbo]; exact hB
@@ -391,7 +559,7 @@ theorem body_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
     · simp [hbo]
     · rintro l b (rfl : x = _)
       simp [Expr.bodyOp?] at hbo
-  · rw [body_rules_some (hN ▸ hn) hb]
+  · rw [body_rules_some Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer () (hN ▸ hn) hb]
     refine spec_mono (body_core_spec hS A hfit hbo hul hub hpb hmb hB hr hel) ?_
     rintro r h
     refine h.mono ?_

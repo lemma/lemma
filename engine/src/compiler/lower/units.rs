@@ -4,11 +4,25 @@
 use super::*;
 use crate::compiler::parsing::{CommandArg, TypeConstraintCommand, UnitArg};
 use crate::compiler::DecimalNumber;
-use crate::runtime::eval::units::{supplied_product, unit_product, Product};
+use crate::runtime::eval::units::{try_calculate, Product};
 use crate::runtime::ir::program::{Exprs, MeasureDecl, Program};
 use crate::runtime::math::rationals::{divide, from_i64, multiply, one, same, Exact};
 use crate::runtime::plan::measures::{comb_dim, dim, measure_ok};
 use std::collections::BTreeSet;
+
+pub(super) fn constant_product(
+    coefficient: Option<&Rational>,
+    sizes: &[Rational],
+    powers: &[i64],
+) -> Product {
+    try_calculate(
+        &mut crate::runtime::plan::occurrences::Direct,
+        coefficient,
+        sizes,
+        powers,
+    )
+    .unwrap_or_else(|_| unreachable!("BUG: direct unit calculation cannot stop"))
+}
 
 struct TypePath<'a> {
     owner: usize,
@@ -1001,7 +1015,7 @@ impl Graph {
                 if let Some((values, powers)) = Self::constant_terms(&product.terms, &constants) {
                     if product.terms.iter().all(|&t| self.local_term(d, t)) {
                         if let Product::Done(value) =
-                            supplied_product(&product.coefficient, &values, &powers)
+                            constant_product(Some(&product.coefficient), &values, &powers)
                         {
                             constants.insert(size, value);
                         }
@@ -1062,7 +1076,8 @@ impl Graph {
                 }
                 let (values, powers) = Self::constant_terms(&scales, &constants)
                     .ok_or_else(|| error(&site, "a dimensionless unit requires constant scales"))?;
-                let Product::Done(scale) = supplied_product(&product.coefficient, &values, &powers)
+                let Product::Done(scale) =
+                    constant_product(Some(&product.coefficient), &values, &powers)
                 else {
                     return Err(error(
                         &site,
@@ -1661,13 +1676,13 @@ impl Graph {
             );
             let (values, powers) = Self::constant_terms(&terms, constants)
                 .expect("BUG: constant expansion contains constant units");
-            let Product::Done(product) = unit_product(one(), &values, &powers) else {
+            let Product::Done(product) = constant_product(None, &values, &powers) else {
                 return original.clone();
             };
             let Exact::Value(scale) = divide(value, &product) else {
                 return original.clone();
             };
-            if !matches!(supplied_product(&scale,&values,&powers),Product::Done(n) if same(&n,value))
+            if !matches!(constant_product(Some(&scale), &values, &powers),Product::Done(n) if same(&n,value))
             {
                 return original.clone();
             }

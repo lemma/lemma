@@ -153,7 +153,9 @@ theorem eval_query_astep_row_path (h : eval.heap.Heap) :
 
 theorem eval_keyed_key_place (ctx : eval.context.Ctx) (h : eval.heap.Heap) (i m : Usize) :
     Post (eval.keyed.key_place ctx h i m) fun r => Grew h 1 r.2 := by
-  unfold eval.keyed.key_place
+  unfold eval.keyed.key_place eval.keyed.try_key_place
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   size_auto
 
 theorem eval_cells_element (h : eval.heap.Heap) (v k : Usize) :

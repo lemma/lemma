@@ -35,6 +35,7 @@ pub fn number(p: &mut Program, n: i64) -> usize {
 
 pub fn member(label: usize, ty: Ty, about: usize, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about,

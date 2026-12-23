@@ -1,5 +1,6 @@
 module
 
+public import Proofs.Query.BodyDirect
 public import Proofs.Query.RustLists1Ew
 public import Proofs.Query.RustLists1Join
 
@@ -89,12 +90,12 @@ theorem ew_reads_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : 
     (k : eval.query.astep.Gathered → Result β) {Q : β → Prop}
     (hk : ∀ g', GatheredRep nodes heap g' C (readsAdd rs (ρl :: πs)) any → k g' ⦃ Q ⦄) :
     (do
-      let g2 ← eval.query.astep.Gathered.read g rho
-      let g3 ← eval.query.astep.strict_fold_loop1 pv g2 0#usize
+      let g2 ← Lemma.Link.QueryLists.directRead g rho
+      let g3 ← Lemma.Link.QueryLists.directReadPlaces g2 (alloc.vec.Vec.deref pv)
       k g3) ⦃ Q ⦄ := by
   refine spec_bind (gathered_read_spec hn hw hg hl (by omega)) ?_
   rintro g2 ⟨hg2, -⟩
-  refine spec_bind (strict_fold_loop1_spec hn hw hg2 hpv ?_) ?_
+  refine spec_bind (elementwise_reads_spec hn hw hg2 hpv ?_) ?_
   · have : (if ρl ∈ rs then rs else rs ++ [ρl]).length ≤ rs.length + 1 := by
       split <;> simp
     have := length_readsAdd (if ρl ∈ rs then rs else rs ++ [ρl]) πs
@@ -103,16 +104,43 @@ theorem ew_reads_spec {nodes : List ir.program.Node} (hn : WfExprs nodes) (hw : 
   exact hk g3 hg3
 
 open Classical in
+theorem ew_search_after (P : ListAt w A «at» heap gv R Φ x l vI v ts) (hX : EwX x l e)
+    (hnt : ∀ ρ ∈ elementPlaces x Φ ts e, ∀ q, (R ρ).rep ≠ .top q)
+    {heap1 : eval.heap.Heap} (hk1 : Kept «at».look.ctx.program.exprs.nodes.val heap heap1) :
+    SearchAt w A «at».look heap1 gv R «at».place ⟨Φ, x⟩ .Values
+      [{ place := «at».rho, outcome := .Val vI }] (ewF ⟨Φ, l⟩ v) := by
+  have hx1 := hk1.1
+  have hrho1 := placeRep_mono (nodesMono_refl _) hx1 P.rho
+  have S0 := ew_searchAt P hX hnt
+  exact
+    { toRepsAt := S0.toRepsAt.mono hk1
+      toPlaceAt := S0.toPlaceAt.mono hx1
+      fam := S0.fam
+      step := S0.step
+      keyed := S0.keyed
+      fix := S0.fix
+      fixRep := .cons ⟨hrho1, .val (heapExtends_value hx1 P.val)⟩ .nil
+      fixLen := S0.fixLen
+      known := S0.known.mono hx1 (fun _ _ h => h)
+      values := S0.values }
+
 /-- **`elementwise`** of `astep/lists.rs` over the one list `v` (at `vI`) of its list place, for an
 operator `x` of `EwX` with the body `e` (at `eI`). -/
-theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : Usize}
+theorem elementwise_after (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : Usize}
     (hX : EwX x l e) (he : ExprRep «at».look.ctx.program.exprs.nodes.val eI.val e)
     {g : eval.query.astep.Gathered} {Ag : ARep} {rs : List Place} {any : Bool}
     {T : Outcome → Prop} (hg : GatheredRep «at».look.ctx.program.exprs.nodes.val heap g Ag rs any)
     (hAg : Exact (Clo T) Ag)
     {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length + ts.length ≤ Usize.max)
-    (hroomR : rs.length + ts.length + 3 ≤ Usize.max) :
-    eval.query.astep.lists.elementwise heap «at» vI eI g more ⦃ r =>
+    (hroomR : rs.length + ts.length + 3 ≤ Usize.max)
+    (run : BodySearch)
+    (valid : ∀ tv pv h1, directElements heap «at».place vI eI = ok ((tv,pv),h1) →
+      (∀ ρ ∈ elementPlaces x Φ ts e, ∀ q, (R ρ).rep ≠ .top q) →
+      ∀ S : SearchAt w A «at».look h1 gv R «at».place ⟨Φ, x⟩ .Values
+        [{ place := «at».rho, outcome := .Val vI }] (ewF ⟨Φ, l⟩ v),
+      ∀ fixed : Slice eval.outcome.Entry, fixed.val = [{ place := «at».rho, outcome := .Val vI }] →
+        run h1 fixed ⦃ SearchPost S.loop (alloc.vec.Vec.new eval.outcome.Place) ⦄) :
+    bodyAfter heap «at» vI eI g more run ⦃ r =>
       OverPost «at».look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ rs T more r ⦄ := by
   classical
   set nodes := «at».look.ctx.program.exprs.nodes.val with hnodes
@@ -142,7 +170,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
     intro ρ
     rw [hRd ρ]
     exact and_congr_left fun _ => exists_congr fun o => (hO o).symm
-  unfold eval.query.astep.lists.elementwise
+  unfold bodyAfter
   obtain ⟨⟨⟨tv, pv⟩, heap1⟩, hep, hG1, -, hpv⟩ := spec_imp_exists
     (element_places_spec hw hn P.room «at».place vI eI P.val hv P.place.rep.1 P.place.rep.2 he)
   rw [hep, bind_ok]
@@ -158,13 +186,11 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
     exact hpv
   obtain ⟨⟨r1, more1⟩, hne, miss, hmiss, herr, hstop, herrk, hok1, hok0, hmore1⟩ := spec_imp_exists
     (need_in_order_spec hn hw1 hrr1 hpv' more (by omega))
-  simp only [hne, bind_ok, Std.uncurry_apply_pair]
+  simp only [uncurry,hne,bind_ok]
   dsimp only at herr hstop herrk hok1 hok0 hmore1
   cases r1 with
   | Err h =>
-    rw [QueryWorld.branch_err', bind_ok]
-    simp only
-    rw [QueryWorld.from_residual_err', bind_ok, spec_ok]
+    simp only [spec_ok]
     refine ⟨hk1, fun h' hh' => ?_, fun u hu => by cases hu⟩
     cases hh'
     cases h with
@@ -183,8 +209,6 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
         exact ⟨of_decide_eq_true hρ.2, wanted_element F hgπ (ewX_bodyOp hX) (fun h => P.fix h)
           ((hpin _).mpr rfl) hv ((readPrefix_sublist _ _ _).subset hρ.1)⟩
   | Ok b =>
-    rw [QueryWorld.branch_ok', bind_ok]
-    simp only
     have hmnil : miss = [] := by
       cases hm : miss with
       | nil => rfl
@@ -217,14 +241,13 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
       simp [hsome, mem_readsAdd]
     cases b with
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+      simp only [spec_ok]
       obtain ⟨ρ, hρ, hs⟩ := hok0 rfl
       have hnone : ∀ o, ¬ StepOut w ⟨Φ, x⟩ o := fun o ho =>
         fold_empty hρ (fun y hy => (Decide.rep_isEmpty (hEx ρ hs.1)).mp hs.2 ⟨y, hy⟩) o
           ((hO o).mp ho)
       exact hnoOut heap1 g Ag hk1 ⟨hg1.1, hg1.2.1, rfl⟩ (hsame hnone) hnone
     | true =>
-      simp only [↓reduceIte]
       have hall' := hok1 rfl
       have hall : ∀ ρ ∈ elementPlaces x Φ ts e, ρ ∈ gv := fun ρ h => (hall' ρ h).1
       have hA' : ∀ ρ ∈ elementPlaces x Φ ts e, Late.ARec.Rep w ρ (R ρ) := fun ρ h => hEx ρ (hall ρ h)
@@ -232,7 +255,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
       rintro ⟨e0, t0, f0, v0⟩ hfl
       simp only [foldFlags, Prod.mk.injEq] at hfl
       obtain ⟨rfl, rfl, rfl, rfl⟩ := hfl
-      simp only [Std.uncurry_apply_pair, ew_loop1_eq, ew_loop2_eq, ew_loop3_eq]
+      simp only [Std.uncurry_apply_pair]
       have hrho1 : PlaceRep nodes heap1 «at».rho ⟨Φ, l⟩ :=
         placeRep_mono (nodesMono_refl _) hx1 P.rho
       have hszAg : Ag.size ≤ 3 * heap1.cells.val.length := repRep_size hg1.1
@@ -308,19 +331,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
               have := fold_notTop htop ρ hρ
               rw [hq] at this
               cases this
-            have S0 := ew_searchAt P hX hnt
-            have S1 : SearchAt w A «at».look heap1 gv R «at».place ⟨Φ, x⟩ .Values
-                [{ place := «at».rho, outcome := .Val vI }] (ewF ⟨Φ, l⟩ v) :=
-              { toRepsAt := S0.toRepsAt.mono hk1
-                toPlaceAt := S0.toPlaceAt.mono hx1
-                fam := S0.fam
-                step := S0.step
-                keyed := S0.keyed
-                fix := S0.fix
-                fixRep := .cons ⟨hrho1, .val (heapExtends_value hx1 P.val)⟩ .nil
-                fixLen := S0.fixLen
-                known := S0.known.mono hx1 (fun _ _ h => h)
-                values := S0.values }
+            have S1 := ew_search_after P hX hnt hk1
             have hreads : ∀ M rs o, ExtOf (ewF ⟨Φ, l⟩ v) M → Step w.ctx M ⟨Φ, x⟩ rs o →
                 ∀ ρ ∈ rs, Memo.ofEntries (ewF ⟨Φ, l⟩ v) ρ = none → ρ ∈ gv := by
               intro M rs o hF hs ρ hρ hn0
@@ -329,8 +340,7 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
               · rw [ofEntries_ewF] at hn0
                 simp at hn0
               · exact hall ρ h
-            refine spec_bind (S1.search _ rfl (alloc.vec.Vec.new eval.outcome.Place)
-              (by simp)) ?_
+            refine spec_bind (valid tv pv heap1 hep hnt S1 _ rfl) ?_
             rintro ⟨res, heap3, more3⟩ hpost
             simp only [Std.uncurry_apply_pair]
             cases res with
@@ -397,5 +407,18 @@ theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : 
                   ⟨o3, (hU o3).mpr (Or.inr ((hWV o3).mp ho3))⟩)
                 simp only [RecordJoin.Union, hU o, or_assoc]
                 exact or_congr_right (or_congr_right (hWV o))
+
+theorem elementwise_spec (P : ListAt w A «at» heap gv R Φ x l vI v ts) {eI : Usize}
+    (hX : EwX x l e) (he : ExprRep «at».look.ctx.program.exprs.nodes.val eI.val e)
+    {g : eval.query.astep.Gathered} {Ag : ARep} {rs : List Place} {any : Bool}
+    {T : Outcome → Prop} (hg : GatheredRep «at».look.ctx.program.exprs.nodes.val heap g Ag rs any)
+    (hAg : Exact (Clo T) Ag)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length + ts.length ≤ Usize.max)
+    (hroomR : rs.length + ts.length + 3 ≤ Usize.max) :
+    Lemma.Size.directEw heap «at» vI eI g more ⦃ r =>
+      OverPost «at».look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ rs T more r ⦄ := by
+  rw [body_direct]
+  exact elementwise_after P hX he hg hAg hmore hroomR _
+    (fun _ _ _ _ _ S fixed eq => S.search fixed eq _ (by simp))
 
 end Lemma.Link.QueryLists

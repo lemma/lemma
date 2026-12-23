@@ -4,8 +4,8 @@ public import Proofs.Query.GlobalChildren
 public import Proofs.Query.GlobalCalm
 public import Proofs.Query.WorldWide
 
-/-! **The global walk** (`World::global_walk`, `world.rs`): `global_step` runs `global_children`
-again until every record it needs is finished, `global_steps` adds the children of an instance to the
+/-! **The global walk** (`World::try_global_walk`, `world.rs`): `global_step` runs `try_global_children`
+again until every record it needs is finished, `try_global_steps` adds the children of an instance to the
 walk, and the walk meets every instance that `AInstanceAt` reaches through definitions that lead to a
 unit (`WalkInv`). -/
 
@@ -16,6 +16,11 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.Globals
+
+open Lemma.plan.occurrences.Direct.Insts
+
+private theorem use_step {α : Type} {P : α → Prop} {x : Result α} (y : Result α)
+    (h : x = y) (hy : y ⦃ r => P r ⦄) : x ⦃ r => P r ⦄ := h.symm ▸ hy
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.Closure Lemma.Ir.Hnf
@@ -113,19 +118,21 @@ theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     (hI : InstanceRep nodes heap i.val I) {d l : Nat}
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) :
-    eval.query.world.World.global_step W heap i units leads ⦃ r => match r.1 with
-      | .Ok t => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
-          Stepped nodes c d l r.2.2 ps' I t.1.val t.2
+    eval.query.world.World.global_step Lemma_irEvalQueryWorldRoundBuffer W heap i units leads () ⦃ r => match r.1 with
+      | .Ok t => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2.1 ps' ∧ HStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧
+          Stepped nodes c d l r.2.2.1 ps' I t.1.val t.2
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.global_step eval.query.world.World.global_step_loop
   apply loop.spec_decr_nat
-    (measure := fun x => left x.1 + if x.2.2.isNone then 1 else 0)
+    (measure := fun x => left x.1 + if x.2.2.2.isNone then 1 else 0)
     (inv := fun x => ∃ ps', WorldRep nodes c (wide c) x.1 x.2.1 ps' ∧
       HStep nodes W heap ps x.1 x.2.1 ps' ∧
-      ∀ t, x.2.2 = some t → Stepped nodes c d l x.2.1 ps' I t.1.val t.2)
-  · rintro ⟨W1, heap1, out⟩ ⟨ps1, hW1, hst, ho⟩
+      ∀ t, x.2.2.2 = some t → Stepped nodes c d l x.2.1 ps' I t.1.val t.2)
+  · rintro ⟨W1, heap1, ⟨⟩, out⟩ ⟨ps1, hW1, hst, ho⟩
     dsimp only at hW1 hst ho ⊢
     unfold eval.query.world.World.global_step_loop.body
+    simp only [direct_new_ids, Std.bind_assoc, uncurry, bind_ok,
+      Lemma.Link.QueryWorld.branch_ok']
     cases out with
     | some t =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
@@ -145,7 +152,7 @@ theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
       have hcalm := global_children_calm W1 heap1 i units leads s0 ⟨hW1.idle.2.2.1, hW1.idle.2.2.2⟩
       refine spec_bind (hcalm.spec (global_children_spec hS hrep A hnl hi
         (heapExtends_instance hst.heap hI) hu hL (PlacesOf.empty hs0))) ?_
-      rintro ⟨r, W2, heap2, mine⟩ ⟨hr, hc⟩
+      rintro ⟨r, W2, heap2, mine, ⟨⟩⟩ ⟨hr, hc⟩
       dsimp only at hc
       simp only [uncurry]
       cases r with
@@ -172,9 +179,10 @@ theorem global_step_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
         obtain ⟨hW2, hst2⟩ := idle_after hW1 M hc
         obtain ⟨ρ, hp, hgρ, -, hunf, -⟩ := hneed q List.mem_cons_self
         simp only
+        simp only [try_ensure_direct, Std.bind_assoc,uncurry,bind_ok]
         refine spec_bind (ensure_wide_spec hS hrep hδ hW2 hst2.wf hp hgρ) ?_
         rintro ⟨r, W3, heap3⟩ hr
-        simp only [uncurry]
+        simp only
         cases r with
         | Err s =>
           simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err,
@@ -235,30 +243,31 @@ def StepTo (ps : List Place) (k : Usize) (insts : List Usize) (e : StepE)
     (a : eval.query.world.Reached) : Prop :=
   e.1 = k ∧ insts[e.2.1.val]? = some a.«instance» ∧ PlacesOf ps e.2.2 (Reads ps a.reads)
 
-/-- **`global_steps`**: a step to every child, and the children not met before. -/
+/-- **`try_global_steps`**: a step to every child, and the children not met before. -/
 theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
     (children : Slice eval.query.world.Reached) (gw : eval.query.world.GlobalWalk) {N : Nat}
     (hN : N ≤ Usize.max) (hix : Indexed gw.index gw.insts.val)
     (h1 : ∀ x ∈ gw.insts.val, x.val < N)
     (h2 : ∀ a ∈ children.val, a.«instance».val < N ∧ ReadsOk ps a.reads)
     (hroom : gw.steps.val.length + children.val.length ≤ Usize.max) :
-    eval.query.world.global_steps k children gw ⦃ g => g.own = gw.own ∧
-      Indexed g.index g.insts.val ∧ gw.insts.val <+: g.insts.val ∧
-      (∀ x ∈ g.insts.val, x ∈ gw.insts.val ∨ ∃ a ∈ children.val, x = a.«instance») ∧
-      ∃ new, g.steps.val = gw.steps.val ++ new ∧
-        List.Forall₂ (StepTo ps k g.insts.val) new children.val ⦄ := by
+    eval.query.world.try_global_steps Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _)
+      k children gw () ⦃ res => res.1 = .Ok () ∧ res.2.1.own = gw.own ∧
+      Indexed res.2.1.index res.2.1.insts.val ∧ gw.insts.val <+: res.2.1.insts.val ∧
+      (∀ x ∈ res.2.1.insts.val, x ∈ gw.insts.val ∨ ∃ a ∈ children.val, x = a.«instance») ∧
+      ∃ new, res.2.1.steps.val = gw.steps.val ++ new ∧
+        List.Forall₂ (StepTo ps k res.2.1.insts.val) new children.val ⦄ := by
   have hcmax := children.property
-  unfold eval.query.world.global_steps eval.query.world.global_steps_loop
+  unfold eval.query.world.try_global_steps eval.query.world.try_global_steps_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.GlobalWalk × Usize => children.val.length - x.2.val)
-    (inv := fun x => x.2.val ≤ children.val.length ∧ x.1.own = gw.own ∧
+    (measure := fun x : eval.query.world.GlobalWalk × Unit × Usize => children.val.length - x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ children.val.length ∧ x.1.own = gw.own ∧
       Indexed x.1.index x.1.insts.val ∧ gw.insts.val <+: x.1.insts.val ∧
       (∀ y ∈ x.1.insts.val, y ∈ gw.insts.val ∨ ∃ a ∈ children.val, y = a.«instance») ∧
       ∃ new, x.1.steps.val = gw.steps.val ++ new ∧
-        List.Forall₂ (StepTo ps k x.1.insts.val) new (children.val.take x.2.val))
-  · rintro ⟨g, j⟩ ⟨hj, hown, hig, hpre, hfrom, new, hsteps, hnew⟩
+        List.Forall₂ (StepTo ps k x.1.insts.val) new (children.val.take x.2.2.val))
+  · rintro ⟨g, ⟨⟩, j⟩ ⟨hj, hown, hig, hpre, hfrom, new, hsteps, hnew⟩
     dsimp only at hj hown hig hpre hfrom hsteps hnew ⊢
-    unfold eval.query.world.global_steps_loop.body
+    unfold eval.query.world.try_global_steps_loop.body
     by_cases hlt : j < Slice.len children
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < children.val.length := by simpa using hlt
@@ -267,10 +276,32 @@ theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
       rw [slice_index_usize_ok _ _ ha, bind_ok]
       refine spec_bind (hig.get a.«instance») ?_
       intro o ho
+      let index : Result (alloc.vec.Vec Usize × eval.table.KeyTable × Usize) :=
+        match o with
+        | some x => ok (g.insts,g.index,x)
+        | none =>
+          let x := alloc.vec.Vec.len g.insts
+          Std.bind (g.index.insert (a.«instance»,0#usize,0#usize) x) fun pair =>
+            Std.bind (alloc.vec.Vec.push g.insts a.«instance») fun instances =>
+              ok (instances,pair.2,x)
+      let finish := fun (q : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
+        Std.bind a.reads.copy fun reads =>
+          Std.bind (alloc.vec.Vec.push g.steps (k,q.2.2,reads)) fun steps =>
+            Std.bind (j + 1#usize) fun j' =>
+              ok (cont ({g with insts := q.1, index := q.2.1, steps}, (), j') :
+                ControlFlow (eval.query.world.GlobalWalk × Unit × Usize)
+                  (core.result.Result Unit eval.storage.Stop × eval.query.world.GlobalWalk × Unit))
+      refine use_step (Std.bind index finish) ?_ ?_
+      · have cp := WorldStorage.try_copy_eq a.reads
+        unfold QueryTable.directIds at cp
+        cases o <;> simp only [index, finish, cp, Lemma_irEvalTableIndexBuffer.remember,
+          Lemma_irEvalTableIndexBuffer, Lemma_irPlanTypingSlot.store, Lemma_irPlanTypingSlot,
+          Std.bind_assoc, uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
       refine spec_bind (Pₘ := fun q => Indexed q.2.1 q.1.val ∧ g.insts.val <+: q.1.val ∧
         (∀ y ∈ q.1.val, y ∈ gw.insts.val ∨ ∃ a ∈ children.val, y = a.«instance») ∧
         q.1.val[q.2.2.val]? = some a.«instance») ?_ ?_
-      · cases o with
+      · unfold index
+        cases o with
         | some x => rw [spec_ok]; exact ⟨hig, List.prefix_refl _, hfrom, ho⟩
         | none =>
           dsimp only at ho ⊢
@@ -294,7 +325,7 @@ theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
           refine spec_bind (hig.insert _ _ ho (by omega) (by simp)) ?_
           rintro ⟨_, t1⟩ ht1
           obtain ⟨v1, hv1, hv1v⟩ := Lemma.Link.gv_push_ok g.insts a.«instance» (by omega)
-          simp only [uncurry]
+          simp only
           rw [hv1, bind_ok, spec_ok]
           dsimp only at ht1 ⊢
           rw [hv1v]
@@ -303,8 +334,7 @@ theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
           · exact hfrom y hy
           · exact Or.inr ⟨a, hamem, List.mem_singleton.mp hy⟩
       · rintro ⟨v, kt, x⟩ ⟨q1, q2, q3, q4⟩
-        dsimp only at q1 q2 q3 q4
-        simp only [uncurry]
+        dsimp only [finish] at q1 q2 q3 q4 ⊢
         refine spec_bind ((h2 a hamem).2.places.copy hps) ?_
         intro rd hrd
         have hnl := hnew.length_eq
@@ -312,7 +342,7 @@ theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
         have hsl := congrArg List.length hsteps
         rw [List.length_append] at hsl
         obtain ⟨v2, hv2, hv2v⟩ := Lemma.Link.gv_push_ok g.steps (k, x, rd) (by omega)
-        rw [hv2, bind_ok]
+        rw [hv2,bind_ok]
         obtain ⟨j2, hj2, hj2v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
         have hj2' : j2.val = j.val + 1 := by simpa using hj2v
         rw [hj2, bind_ok, spec_ok]
@@ -325,7 +355,7 @@ theorem global_steps_spec (hps : ps.length ≤ heapRoom + 1) (k : Usize)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hge : children.val.length ≤ j.val := by simpa using hlt
       rw [List.take_of_length_le hge] at hnew
-      exact ⟨hown, hig, hpre, hfrom, new, hsteps, hnew⟩
+      exact ⟨trivial,hown, hig, hpre, hfrom, new, hsteps, hnew⟩
   · exact ⟨by simp, rfl, hix, List.prefix_refl _, fun y hy => Or.inl hy, [], by simp, by simp⟩
 
 /-! ## The walk -/
@@ -380,7 +410,7 @@ structure WalkInv (nodes : List ir.program.Node) (c : Ctx) (d l : Nat) (heap : e
     ∃ e ∈ gw.steps.val, e.1.val = j ∧ PlacesOf ps e.2.2 (· = ρ) ∧
       ∃ y, gw.insts.val[e.2.1.val]? = some y ∧ InstanceRep nodes heap y.val J
 
-/-- **`World::global_walk`**: a walk with every instance done, or a stop for the indices. -/
+/-- **`World::try_global_walk`**: a walk with every instance done, or a stop for the indices. -/
 theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {id : Usize} {π : Place} {pi : eval.outcome.Place} (hπ : ps[id.val]? = some π)
@@ -389,31 +419,23 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) {gw : eval.query.world.GlobalWalk}
     (hgw : WalkInv nodes c d l heap ps gw 0) :
-    eval.query.world.World.global_walk W heap units leads gw ⦃ r => match r.1 with
+    eval.query.world.World.try_global_walk Lemma_irEvalQueryWorldRoundBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W heap units leads gw () ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WorldRep nodes c (wide c) r.2.1 r.2.2.1 ps' ∧
           HStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧
-          WalkInv nodes c d l r.2.2.1 ps' r.2.2.2 r.2.2.2.insts.val.length
+          WalkInv nodes c d l r.2.2.1 ps' r.2.2.2.1 r.2.2.2.1.insts.val.length
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
-  unfold eval.query.world.World.global_walk eval.query.world.World.global_walk_loop
-  refine spec_bind (Pₘ := fun x => match x.1 with
-      | .Ok _ => ∃ ps', WorldRep nodes c (wide c) x.2.1 x.2.2.1 ps' ∧
-          HStep nodes W heap ps x.2.1 x.2.2.1 ps' ∧
-          WalkInv nodes c d l x.2.2.1 ps' (.mk x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2.1 x.2.2.2.2.2.2)
-            x.2.2.2.1.val.length
-      | .Err s => s = .Index) ?_ fun x hx => by
-    obtain ⟨r, W1, heap1, v, kt, v1, v2⟩ := x
-    simp only [uncurry, spec_ok]
-    exact hx
+  unfold eval.query.world.World.try_global_walk eval.query.world.World.try_global_walk_loop
   apply loop.spec_decr_nat
-    (measure := fun x => Usize.max - x.2.2.2.val)
+    (measure := fun x => Usize.max - x.2.2.2.2.val)
     (inv := fun x => ∃ ps', WorldRep nodes c (wide c) x.1 x.2.1 ps' ∧
       HStep nodes W heap ps x.1 x.2.1 ps' ∧
-      WalkInv nodes c d l x.2.1 ps' x.2.2.1 x.2.2.2.val ∧
-      x.2.2.2.val ≤ x.2.2.1.insts.val.length)
-  · rintro ⟨W1, heap1, g, k⟩ ⟨ps1, hW1, hst, V, hkl⟩
+      WalkInv nodes c d l x.2.1 ps' x.2.2.1 x.2.2.2.2.val ∧
+      x.2.2.2.2.val ≤ x.2.2.1.insts.val.length)
+  · rintro ⟨W1, heap1, g, ⟨⟩, k⟩ ⟨ps1, hW1, hst, V, hkl⟩
     dsimp only at hW1 hst V hkl ⊢
-    unfold eval.query.world.World.global_walk_loop.body
+    unfold eval.query.world.World.try_global_walk_loop.body
     have himax := alloc.vec.Vec.len_ineq g.insts
     by_cases hlt : k < alloc.vec.Vec.len g.insts
     · simp only [hlt, ↓reduceIte]
@@ -432,7 +454,7 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
       obtain ⟨κ, I, rs, hi, hI⟩ := V.insts x (List.mem_of_getElem? hx)
       refine spec_bind (global_step_spec hS hrep hδ hW1 (hst.kind.trans hkind) hst.wf
         (QueryWays.pre_get hst.places hπ) (heapExtends_place hst.heap hpi) hg hnl hi hI hu hL) ?_
-      rintro ⟨r, W2, heap2⟩ hr
+      rintro ⟨r, W2, heap2, ⟨⟩⟩ hr
       simp only [uncurry]
       cases r with
       | Err s =>
@@ -444,6 +466,8 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
       obtain ⟨ps2, hW2, hst2, hown, hkids, hcl⟩ := hr
       dsimp only at hW2 hst2 hown hkids hcl
       obtain ⟨o1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok g.own mine (by rw [V.done]; omega)
+      simp only [Lemma_irPlanTypingSlot, Lemma_irPlanTypingSlot.store, Std.bind_assoc,
+        uncurry, bind_ok]
       rw [ho1, bind_ok]
       have hdv : (alloc.vec.Vec.deref children).val = children.val := by
         simp [alloc.vec.Vec.deref]
@@ -461,7 +485,10 @@ theorem global_walk_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
           exact ⟨hcell h2, _, h3⟩) (by rw [hdv]; dsimp only; omega)) ?_
       · obtain ⟨_, J, _, -, hJ⟩ := V.insts y hy
         exact hcell (heapExtends_instance hst2.heap hJ)
-      rintro g1 ⟨e1, hix1, hpre, hfrom, new, hsteps, hnew⟩
+      rintro ⟨res, g1, ⟨⟩⟩ ⟨hs, e1, hix1, hpre, hfrom, new, hsteps, hnew⟩
+      dsimp only at hs
+      subst res
+      simp only [uncurry, bind_ok]
       rw [hdv] at hfrom hnew
       dsimp only at e1 hpre hfrom hsteps
       obtain ⟨k2, hk2, hk2v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)

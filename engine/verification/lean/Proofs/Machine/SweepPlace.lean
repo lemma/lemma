@@ -114,19 +114,23 @@ theorem sweep_place_spec (named : NamedModel) {ctx : eval.context.Ctx}
     have hfound : ∀ π, FoundBy c w π → ∃ e ∈ E, e.place = π := by
       intro π hπ
       exact hEL π (Swept.mono hlesE (swept_of_found hsw hw1 hπ))
-    obtain ⟨⟨res2, heap2⟩, call2, post2⟩ := spec_imp_exists
+    obtain ⟨⟨res2, heap2, ⟨⟩⟩, call2, post2⟩ := spec_imp_exists
       (swept_by_value_spec henv1.2.1 henv1.1 henv1.2.2.2.2.2.2.2.1 hmem hvr (hid es hdone w hw1))
-    simp only [call2, bind_ok, uncurry, spec_ok]
+    simp only [directReader, directReaderFor, directSweep, directWriter, directScan] at call2
+    simp only [call2, bind_ok, uncurry]
     obtain ⟨hext2, hwf2, hcs2, psk, hndk, hfk, hlen2, hbig, hres⟩ := post2
     simp only at hext2 hwf2 hcs2 hlen2 hres
     have hpsk : psk.length ≤ E.length :=
       nodup_places_length_le hndk (fun π hπ => hfound π (hfk π hπ))
     cases res2 with
     | Err s =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
       refine ⟨hres.1, ?_⟩
       have := hres.2
       omega
     | Ok out =>
+      simp only [bind_ok, spec_ok]
       refine ⟨es, hdone, HeapSpec.heapExtends_trans hext hext2, by omega,
         stepEnv_extend henv1 hext2 hwf2 (memoRep_mono' hext2 hm) hA hcs2 henv1.doubled,
         keptOk_mono hext2 hkept1, htk, named.inv_mono hinv1 hext2 hwf2 (fun _ _ h => h),

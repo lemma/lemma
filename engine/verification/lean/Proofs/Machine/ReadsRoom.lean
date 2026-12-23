@@ -253,6 +253,15 @@ theorem KnownFull.of {nodes : List ir.program.Node} {heap : eval.heap.Heap} {c :
   simp only [bind_ok]
   exact HeapSpec.vec_index_ok hkp
 
+/-- The measured path lengths accepted by the machine room check. -/
+def ReadBudget (h : eval.heap.Heap) (kn : eval.given.KnownPaths) (value : ReqVal) : Prop :=
+  ∃ ns, List.Forall₂ (KnownReads h kn) value.pathsRead ns ∧ ns.sum ≤ stepRoom
+
+theorem ReadBudget.room {h : eval.heap.Heap} {kn : eval.given.KnownPaths} {value : ReqVal}
+    (b : ReadBudget h kn value) : KnownReadsRoom h kn value := by
+  obtain ⟨ns,paths,cost⟩ := b
+  exact ⟨ns,paths,by omega⟩
+
 /-- `reads_room` for the supplied value of a `given`: one step can hold the places read on the
 paths that the value names (`KnownReadsRoom`), or the rule of the `given` reads more places than a
 64th of the indices, with what the value costs. -/
@@ -265,7 +274,7 @@ theorem reads_room_budget {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     {refReads : List Place}
     (href : F → ∀ ns, List.Forall₂ (KnownLen c M') rv.pathsRead ns → ns.sum ≤ refReads.length) :
     ∃ r, eval.paths.reads_room ctx known (alloc.vec.Vec.deref supplied) = ok r ∧ match r with
-      | .Ok _ => ∃ ns, List.Forall₂ (KnownReads heap known) rv.pathsRead ns ∧ ns.sum ≤ stepRoom
+      | .Ok _ => ReadBudget heap known rv
       | .Err s => s = .Index ∧ stepRoom < refReads.length + rv.cost := by
   obtain ⟨am, hame, ys, ham, hys⟩ := Lemma.Link.s1_spec_exists (amounts_spec hrv hsr)
   rw [hame] at collected
@@ -361,7 +370,6 @@ theorem reads_room_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
   cases r with
   | Err reason => exact post
   | Ok u =>
-    obtain ⟨ns,knownPaths,fits⟩ := post
-    exact ⟨ns,knownPaths,by omega⟩
+    exact ReadBudget.room post
 
 end Lemma.Machine

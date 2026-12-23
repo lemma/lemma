@@ -1,5 +1,6 @@
 module
 public import Proofs.Paths.Run
+public import Proofs.Plan.RowArguments
 public import Proofs.Paths.Above
 public import Proofs.Encode.IntakeSealed
 public import Specification.Link.Steps
@@ -114,7 +115,7 @@ theorem may_yet_be_given_agree {ctx : eval.context.Ctx} {P : Program} {A : Annot
           · intro he
             exact ⟨d, D, md, rfl, hDl, hmm, he⟩
         rw [hiff]
-        obtain ⟨_, _, _, hex⟩ := hmr
+        obtain ⟨_, _, _, hex, _⟩ := hmr
         generalize md.expr = ex at hex ⊢
         simp only
         have hlt : m.expr.val < ctx.program.exprs.nodes.val.length := by
@@ -271,12 +272,45 @@ theorem known_spec (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths ps
 
 /-! ## Sealed members -/
 
-/-- The member `l` of the instance at a key is bound by the application that makes it, read at the
-key with every position `0` made `1`. -/
+/-- A member bound by an application or by the owner of a recursive row.
+The site check treats every unknown position as the first row. -/
 def SealedOne (c : Ctx) (k : Key) (l : Nat) : Prop :=
-  ∃ q d n o f args, k = q ++ [Segment.application n] ∧
+  (∃ q d n o f args, k = q ++ [Segment.application n] ∧
     Run c.prog c.evidence c.prog.root (Key.one q) d ∧
-    c.evidence.application d n = some (o, .apply f n args) ∧ l ∈ args.map Prod.fst
+    c.evidence.application d n = some (o, .apply f n args) ∧ l ∈ args.map Prod.fst) ∨
+  (∃ q d list j, k = (q ++ [.label list]) ++ [.position j] ∧
+    Run c.prog c.evidence c.prog.root (Key.one q) d ∧
+    l ∈ (c.prog.rowArguments d list).map Prod.fst)
+
+theorem row_binds_agree (self : eval.context.Ctx) (d list label : Usize)
+    {P : Program} {A : Annotations} (h : CtxAgree self P A) :
+    self.row_binds d list label ⦃ r => r = true ↔
+      label.val ∈ (P.rowArguments d.val list.val).map Prod.fst ⦄ := by
+  unfold eval.context.Ctx.row_binds Program.rowArguments
+  refine spec_bind (given_member h.prog h.tables d list) ?_
+  intro o ho
+  cases hd : P.definitions[d.val]? with
+  | none => simp [hd] at ho ⊢; subst o; simp
+  | some D =>
+    cases hm : D.member list.val with
+    | none => simp [hd,hm] at ho ⊢; subst o; simp
+    | some m =>
+      rw [hd] at ho
+      simp only [hm] at ho
+      obtain ⟨rm,rfl,rep⟩ := ho
+      have len : rm.row_arguments.len.val = m.rowArguments.length := by
+        simpa using rep.2.2.2.2.length_eq
+      refine spec_mono (binds_before_spec rep.2.2.2.2 label rm.row_arguments.len len.le) ?_
+      intro r hr
+      simpa [len,hm] using hr
+
+private theorem snoc_eq {p q : Key} {a b : Segment} :
+    p ++ [a] = q ++ [b] ↔ p = q ∧ a = b := by
+  constructor
+  · intro h
+    obtain ⟨rfl,he⟩ := List.append_inj' h rfl
+    exact ⟨rfl,by simpa using he⟩
+  · rintro ⟨rfl,rfl⟩; rfl
 
 theorem site_eq_run (c : Ctx) (q : Key) (d : Nat) :
     c.evidence.site q = some d ↔ Run c.prog c.evidence c.prog.root q d :=
@@ -286,15 +320,20 @@ theorem site_eq_run (c : Ctx) (q : Key) (d : Nat) :
 theorem sealedOne_iff {k : Key} {l : Nat} (hz : Segment.position 0 ∉ k) :
     SealedOne c k l ↔ c.evidence.Sealed k l := by
   constructor
-  · rintro ⟨q, d, n, o, f, args, rfl, hrun, hap, hl⟩
-    have hq : Segment.position 0 ∉ q := fun h => hz (List.mem_append_left _ h)
-    rw [Key.one_of_not_mem hq] at hrun
-    exact ⟨q, d, n, f, args, rfl, (site_eq_run c q d).mpr hrun, ⟨o, hap⟩, hl⟩
-  · rintro ⟨q, d, n, f, args, rfl, hsite, ⟨o, hap⟩, hl⟩
-    have hq : Segment.position 0 ∉ q := fun h => hz (List.mem_append_left _ h)
-    refine ⟨q, d, n, o, f, args, rfl, ?_, hap, hl⟩
-    rw [Key.one_of_not_mem hq]
-    exact (site_eq_run c q d).mp hsite
+  · rintro (⟨q,d,n,o,f,args,rfl,hrun,hap,hl⟩ | ⟨q,d,list,j,rfl,hrun,hl⟩)
+    · rw [Key.one_of_not_mem (fun h => hz (List.mem_append_left _ h))] at hrun
+      exact .inl ⟨q,d,n,f,args,rfl,(site_eq_run c q d).mpr hrun,⟨o,hap⟩,hl⟩
+    · have hq : Segment.position 0 ∉ q := fun h =>
+        hz (List.mem_append_left _ (List.mem_append_left _ h))
+      rw [Key.one_of_not_mem hq] at hrun
+      exact .inr ⟨q,d,list,j,by simp,(site_eq_run c q d).mpr hrun,hl⟩
+  · rintro (⟨q,d,n,f,args,rfl,hsite,⟨o,hap⟩,hl⟩ | ⟨q,d,list,j,rfl,hsite,hl⟩)
+    · refine .inl ⟨q,d,n,o,f,args,rfl,?_,hap,hl⟩
+      rw [Key.one_of_not_mem (fun h => hz (List.mem_append_left _ h))]
+      exact (site_eq_run c q d).mp hsite
+    · refine .inr ⟨q,d,list,j,by simp,?_,hl⟩
+      rw [Key.one_of_not_mem (fun h => hz (List.mem_append_left _ h))]
+      exact (site_eq_run c q d).mp hsite
 
 /-- `Paths::sealed` of a path whose path above is held. -/
 theorem sealed_spec (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths ps)
@@ -306,34 +345,62 @@ theorem sealed_spec (E : PEnv nodes ctx heap c) (I : PathsInv ctx heap c paths p
   cases hk with
   | nil hn =>
     rw [given_index_cell heap path _ hn, bind_ok]
-    simp only [spec_ok]
-    refine ⟨fun h => by simp at h, ?_⟩
-    rintro ⟨q, d, n, o, f, args, h, _⟩
-    simp at h
+    simp [SealedOne]
   | @push _ before s kp g hn hpp hs =>
     rw [given_index_cell heap path _ hn, bind_ok]
+    have held := hpar before _ hn
     cases s with
     | Label l' =>
-      simp only [spec_ok]
-      refine ⟨fun h => by simp at h, ?_⟩
-      rintro ⟨q, d, n, o, f, args, h, _⟩
-      have := (List.append_inj' h rfl).2
-      simp only [List.cons.injEq, and_true] at this
-      subst this
-      simp [SegRep] at hs
+      cases g <;> simp [SegRep] at hs
+      simp only [spec_ok,SealedOne,snoc_eq]
+      simp
     | Position j =>
-      simp only [spec_ok]
-      refine ⟨fun h => by simp at h, ?_⟩
-      rintro ⟨q, d, n, o, f, args, h, _⟩
-      have := (List.append_inj' h rfl).2
-      simp only [List.cons.injEq, and_true] at this
-      subst this
-      simp [SegRep] at hs
+      cases g <;> simp [SegRep] at hs
+      simp only
+      cases hpp with
+      | nil hz =>
+        rw [given_index_cell heap before _ hz,bind_ok]
+        simp only [spec_ok,SealedOne,snoc_eq]
+        simp
+      | @push _ owner u q tag cell pathrep link =>
+        rw [given_index_cell heap before _ cell,bind_ok]
+        cases u with
+        | Label list =>
+          have he : tag = Segment.label list.val := by
+            cases tag <;> simp [SegRep,NatRep] at link ⊢; exact link.1.symm
+          subst tag
+          simp only
+          refine spec_bind (known_spec E I owner q pathrep (parent_held E I held _ _ cell)) ?_
+          intro f hf
+          have site := hf.site
+          rcases eq : f.site with _ | d
+          · rw [eq] at site
+            simp only [spec_ok,SealedOne,snoc_eq]
+            simp [site]
+          · rw [eq] at site
+            simp only
+            refine spec_mono (row_binds_agree ctx d list l E.agree) ?_
+            intro r hr
+            simp only [hr,SealedOne,snoc_eq]
+            simp
+            constructor
+            · exact fun h => ⟨d.val,site,h⟩
+            · rintro ⟨k,run,h⟩
+              obtain rfl := run.det site
+              exact h
+        | Position _ | Application _ =>
+          cases tag <;> simp [SegRep] at link
+          simp only [spec_ok,SealedOne,snoc_eq]; simp
     | Application n =>
       have hg : g = Segment.application n.val := by
         revert hs; cases g <;> simp [SegRep, NatRep]; intro h _; exact h.symm
       subst hg
-      simp only
+      have noRow : ¬ ∃ q d list j, kp ++ [Segment.application n.val] =
+          (q ++ [.label list]) ++ [.position j] ∧
+          Run c.prog c.evidence c.prog.root (Key.one q) d ∧
+          l.val ∈ (c.prog.rowArguments d list).map Prod.fst := by
+        simp only [snoc_eq]; simp
+      simp only [SealedOne,noRow,or_false]
       refine spec_bind (known_spec E I before kp hpp (hpar before _ hn)) ?_
       intro fb hfb
       have hsite := hfb.site

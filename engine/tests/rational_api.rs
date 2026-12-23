@@ -75,7 +75,7 @@ fn thirds_in_lists_ranges_and_named_units() {
         panic!("expected interval")
     };
     assert!(
-        matches!(*pair,(Value::Amount(a,_),Value::Amount(b,_)) if a == Rational::fraction(1,3).unwrap() && b == Rational::fraction(2,3).unwrap())
+        matches!(pair.into_pair(),(Value::Amount(a,_),Value::Amount(b,_)) if a == Rational::fraction(1,3).unwrap() && b == Rational::fraction(2,3).unwrap())
     );
 }
 

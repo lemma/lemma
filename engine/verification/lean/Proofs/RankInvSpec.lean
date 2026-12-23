@@ -88,7 +88,7 @@ def FrameClosed (c : Ctx) (A : Annotations) (S : Frame → Prop) (Ψ : Frame) : 
       op.bodyOp? = some (l, b) → c.Lower A ⟨Φ', e'⟩ ⟨Ψ.outside k, l⟩) ∧
   (∀ (l : Nat) (e' : Expr) (Φ' : Frame), Ψ.instance.argument l = some (.pending e' Φ') →
     PlaceRk c A S ⟨Φ', e'⟩ ∧ ∃ r' l'', c.Tied A ⟨Φ', e'⟩ r' l'' ∧
-      r' < (A.member Ψ.instance.definition l).rank) ∧
+      c.ArgumentBelow A Φ'.instance Ψ.instance r' (A.member Ψ.instance.definition l).rank) ∧
   (∀ (k : Nat) (v : Value), Ψ.binders[k]? = some (.ready v) →
     ∀ (op l b : Expr), Ψ.operators[k]? = some op → op.bodyOp? = some (l, b) →
       ValRk c A S ⟨Ψ.outside k, l⟩ v) ∧

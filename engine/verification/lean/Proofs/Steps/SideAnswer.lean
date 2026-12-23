@@ -63,9 +63,9 @@ theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
       sort := ?_
       keyedTable := ?_
       keyedRaw := raw
-      keyedRangeLast := ?_
+      keyedParts := ?_
       lookupDistinct := ?_
-      lookupRangeLast := ?_
+      lookupParts := ?_
       pending := fun _ _ _ => pendingOk_of_answer hA }
   · intro f n args hx
     simp only at hx
@@ -117,7 +117,7 @@ theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
       · exact ⟨false, by simp [keyedExpr, hx]⟩
       · exact ⟨true, by simp [keyedExpr, hx]⟩
     subst hk'
-    exact keyedRangeLast_proof c es Φ le index v ts rs os xs hS hA ⟨E, hE, hall, hent⟩ hm hts
+    exact keyedParts_proof c es Φ le index v ts rs os xs hS hA ⟨E, hE, hall, hent⟩ hm hts
       ((listScan_done_iff c _ ts rs os).mpr hk) hxs rl hp
   · intro xt xks hx π' hπ' rows hm
     simp only at hx hπ'
@@ -126,6 +126,6 @@ theorem stepSide_of_answer {c : Ctx} {es E : List Entry} {π : Place}
   · intro xt xks hx rows hm
     simp only at hx hm
     subst hx
-    exact lookup_tables_rangeLast hS hA hE hall hent hm
+    exact lookup_tables_parts hS hA hE hall hent hm
 
 end Lemma.Link

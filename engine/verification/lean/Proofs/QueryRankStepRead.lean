@@ -93,7 +93,7 @@ theorem RKR.binder_below (H : TS.Hyp w A) {Φ : Frame} {k : Nat} {t : Thunk} {jj
   · exact (g1.operand_not_sizeOf H.setup.structural hbo).1
   · subst h1 h2
     simp only at hrk
-    have hrows : rowsL w ⟨outside i bs ow k, l⟩ = rowsL w ⟨Frame.mk i bs ow, .binder k⟩ := rfl
+    have hrows : rowsL w A a.rank ⟨outside i bs ow k, l⟩ = rowsL w A a.rank ⟨Frame.mk i bs ow, .binder k⟩ := rfl
     have hlen : (outside i bs ow k).bound.length < (Frame.mk i bs ow).bound.length := by
       simp [outside, Frame.bound]; omega
     rcases Nat.lt_or_ge al.rank a.rank with h | h

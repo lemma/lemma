@@ -43,6 +43,8 @@ struct Document {
     root: usize,
     source: Span,
     messages: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    calendar_subjects: Vec<(String, (usize, String))>,
     selection: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selection_window: Option<(u64, u64)>,
@@ -65,6 +67,8 @@ struct DefinitionData {
     identity: Identity,
     span: Span,
     members: Vec<(usize, usize, Kind, usize)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    row_arguments: Vec<(usize, Vec<(usize, usize)>)>,
     declarations: Vec<(usize, Declaration)>,
     applications: Vec<(usize, String)>,
     tables: Vec<UnitTable>,
@@ -536,11 +540,16 @@ impl Artifact {
         let mut definitions = Vec::new();
         for (def, src) in p.definitions.into_iter().zip(s.definitions) {
             let mut members = Vec::new();
+            let mut row_arguments = Vec::new();
             for m in def.members {
+                if !m.row_arguments.is_empty() {
+                    row_arguments.push((m.label, m.row_arguments));
+                }
                 members.push((m.label, m.about, Kind::encode(m.ty)?, m.expr));
             }
             definitions.push(DefinitionData {
                 key: def.key,
+                row_arguments,
                 tables: def
                     .tables
                     .into_iter()
@@ -563,6 +572,7 @@ impl Artifact {
             root: p.root,
             source: s.program,
             messages: s.messages,
+            calendar_subjects: s.calendar_subjects.into_iter().collect(),
             selection: s.selection,
             selection_window: s.selection_window,
             inherited: s.inherited.into_iter().collect(),
@@ -635,6 +645,7 @@ impl ExecutionPlan {
         let mut sources = Sources {
             program: doc.source,
             messages: doc.messages,
+            calendar_subjects: indexed(doc.calendar_subjects)?,
             selection: doc.selection,
             selection_window: doc.selection_window,
             inherited,
@@ -642,11 +653,13 @@ impl ExecutionPlan {
             measures: doc.measures,
         };
         for def in doc.definitions {
+            let mut arguments = indexed(def.row_arguments)?;
             definitions.push(Definition {
                 members: def
                     .members
                     .into_iter()
                     .map(|(label, about, t, expr)| Member {
+                        row_arguments: arguments.remove(&label).unwrap_or_default(),
                         label,
                         about,
                         ty: t.decode(),
@@ -667,6 +680,9 @@ impl ExecutionPlan {
                     })
                     .collect(),
             });
+            if !arguments.is_empty() {
+                return Err(CodecError::Unsupported);
+            }
             sources.definitions.push(DefinitionSource {
                 identity: def.identity,
                 span: def.span,

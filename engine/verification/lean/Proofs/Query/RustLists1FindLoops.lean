@@ -1,12 +1,6 @@
 module
 
-public import Proofs.Query.RustLists1Elem
-
-/-! Item 2: the loops of `find` of `astep/lists.rs`.
-
-- `fScan_drop`: one step of the conditions that `find` looks at.
-- `find_loop0_spec` (lines 407 to 415): the conditions looked at (`fScan`): the first one not given
-  is the error; when all are given, their reps. -/
+public import Proofs.Query.FindConditions
 
 @[expose] public section
 
@@ -18,155 +12,6 @@ open Lemma.Link Lemma.Link.HeapSpec Lemma.Ir Lemma.Ir.AbsStep Lemma.Ir.RecordJoi
 open Lemma.Link.QueryTable Lemma.Link.QuerySearch Lemma.Link.Lists Lemma.Link.QueryDecide
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-
-theorem fScan_drop {R : Place → ARec} {πs : List Place} {L : Nat} {π : Place}
-    (h : πs[L]? = some π) : fScan R (πs.drop L) =
-      π :: (if (R π).rep.mayBool false then fScan R (πs.drop (L + 1)) else []) := by
-  obtain ⟨hlt, rfl⟩ := List.getElem?_eq_some_iff.mp h
-  rw [List.drop_eq_getElem_cons hlt]
-  rfl
-
-/-- What the scan of `find` gives: the error at the first condition looked at that is not given,
-or the reps of all the conditions looked at. -/
-def FScanPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
-    (R : Place → ARec) (ps : alloc.vec.Vec eval.outcome.Place) (πs : List Place)
-    (x : alloc.vec.Vec eval.query.table.Rep × Option eval.query.table.Halt) : Prop :=
-  (∀ e, x.2 = some e → ∃ q k π, e = .Need q ∧ (fScan R πs)[k]? = some π ∧ π ∉ gv ∧
-    (∀ ρ ∈ (fScan R πs).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
-  (x.2 = none → (∀ ρ ∈ fScan R πs, ρ ∈ gv) ∧
-    List.Forall₂ (RepRep nodes heap) x.1.val ((fScan R πs).map fun ρ => (R ρ).rep))
-
-/-- **The scan of `find`** (lines 407 to 415). -/
-theorem find_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
-    {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
-    (hrr : ReadRepsRep nodes heap look.reps gv R)
-    (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
-    {ps : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
-    (hp : List.Forall₂ (PlaceRep nodes heap) ps.val πs) :
-    eval.query.astep.lists.find_loop0 heap look.ctx.program look.ctx.annotations look.ctx.tables
-      look.ctx.request look.reps ps (alloc.vec.Vec.len ps)
-      (alloc.vec.Vec.new eval.query.table.Rep) none true ⦃ x =>
-      FScanPost nodes heap gv R ps πs x ⦄ := by
-  have hlen : ps.val.length = πs.length := hp.length_eq
-  unfold eval.query.astep.lists.find_loop0
-  apply loop.spec_decr_nat
-    (measure := fun x : alloc.vec.Vec eval.query.table.Rep × Option eval.query.table.Halt × Bool =>
-      2 * (πs.length - x.1.val.length) + x.2.1.isNone.toNat)
-    (inv := fun x => x.1.val.length ≤ πs.length ∧
-      List.Forall₂ (RepRep nodes heap) x.1.val ((πs.take x.1.val.length).map fun ρ => (R ρ).rep) ∧
-      (∀ ρ ∈ πs.take x.1.val.length, ρ ∈ gv) ∧
-      (x.2.1 = none → fScan R πs = πs.take x.1.val.length ++
-        (if x.2.2 then fScan R (πs.drop x.1.val.length) else [])) ∧
-      (∀ e, x.2.1 = some e → ∃ q π, e = .Need q ∧ (fScan R πs)[x.1.val.length]? = some π ∧ π ∉ gv ∧
-        (fScan R πs).take x.1.val.length = πs.take x.1.val.length ∧
-        ps.val[x.1.val.length]? = some q))
-  · rintro ⟨reps, need, go⟩ ⟨hL, hrs, hgv, hsc, hneed⟩
-    dsimp only at hL hrs hgv hsc hneed ⊢
-    unfold eval.query.astep.lists.find_loop0.body
-    cases need with
-    | some q =>
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
-        spec_ok]
-      obtain ⟨p, π, rfl, hπ, hπg, htk, hq⟩ := hneed q rfl
-      refine ⟨fun q' hq' => ?_, fun h => by cases h⟩
-      cases hq'
-      refine ⟨p, reps.val.length, π, rfl, hπ, hπg, ?_, hq⟩
-      rw [htk]
-      exact hgv
-    | none =>
-      have hsc := hsc rfl
-      by_cases hstep : go = true ∧ reps.val.length < πs.length
-      · obtain ⟨rfl, hlt⟩ := hstep
-        have hlt' : alloc.vec.Vec.len reps < alloc.vec.Vec.len ps := by
-          have := alloc.vec.Vec.len_val reps
-          have := alloc.vec.Vec.len_val ps
-          scalar_tac
-        obtain ⟨π, hπ⟩ : ∃ π, πs[reps.val.length]? = some π :=
-          ⟨_, List.getElem?_eq_getElem hlt⟩
-        obtain ⟨q, hq, hqr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
-        have hq' : ps.val[(alloc.vec.Vec.len reps).val]? = some q := by
-          rw [alloc.vec.Vec.len_val]; exact hq
-        simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, hlt',
-          Lemma.Machine.scan_vec_index_ok _ _ _ hq', bind_ok]
-        have hlook : ({ ctx := { program := look.ctx.program, annotations := look.ctx.annotations,
-                                 tables := look.ctx.tables, request := look.ctx.request },
-                        reps := look.reps } : eval.query.astep.Look) = look :=
-          rfl
-        rw [hlook]
-        obtain ⟨r1, hr1, hr1e, hr1o⟩ := spec_imp_exists (rep_of_spec hn hw hrr hqr)
-        rw [hr1, bind_ok]
-        have hsc1 : fScan R πs = πs.take reps.val.length ++
-            (π :: (if (R π).rep.mayBool false then fScan R (πs.drop (reps.val.length + 1))
-              else [])) := by
-          rw [hsc]
-          simp only [↓reduceIte]
-          rw [fScan_drop hπ]
-        cases r1 with
-        | Err q' =>
-          obtain ⟨hqq, hπg⟩ := (hr1e q').mp rfl
-          simp only [spec_ok]
-          refine ⟨⟨hL, hrs, hgv, (fun h => by cases h), fun q'' hq'' => ?_⟩, ?_⟩
-          · cases hq''
-            refine ⟨q, π, hqq, ?_, hπg, ?_, hq⟩
-            · rw [hsc1, List.getElem?_append_right (by simp)]
-              simp [List.length_take, Nat.min_eq_left hL]
-            · rw [hsc1, List.take_left' (by simp; omega)]
-          · simp
-        | Ok val =>
-          obtain ⟨hπg, hvr⟩ := hr1o val rfl
-          simp only
-          obtain ⟨go1, hgo1, hgo1v⟩ := spec_imp_exists (may_bool_spec hvr false)
-          rw [hgo1, bind_ok]
-          obtain ⟨r2, hr2, hr2v⟩ := spec_imp_exists (rep_copy_spec hvr (hsz π hπg))
-          rw [hr2, bind_ok]
-          obtain ⟨reps1, hp1, hp1v⟩ := Lemma.Link.gv_push_ok reps r2 (by
-            have := alloc.vec.Vec.len_val ps
-            scalar_tac)
-          rw [hp1, bind_ok, spec_ok]
-          dsimp only
-          have htake : πs.take (reps.val.length + 1) = πs.take reps.val.length ++ [π] := by
-            rw [List.take_add_one, hπ]; rfl
-          rw [hp1v, List.length_append, List.length_singleton]
-          refine ⟨⟨by omega, ?_, ?_, fun _ => ?_, fun q h => by cases h⟩, ?_⟩
-          · rw [htake, List.map_append]
-            exact List.rel_append hrs (List.Forall₂.cons hr2v .nil)
-          · rw [htake]
-            intro ρ hρ
-            rcases List.mem_append.mp hρ with h | h
-            · exact hgv ρ h
-            · rw [List.mem_singleton.mp h]; exact hπg
-          · rw [hsc1, htake, hgo1v, List.append_assoc]
-            rfl
-          · simp only [Option.isNone_none, Bool.toNat_true]
-            omega
-      · have hsc' : fScan R πs = πs.take reps.val.length := by
-          cases go
-          · simpa using hsc
-          · have hge : πs.length ≤ reps.val.length := by
-              by_contra h
-              exact hstep ⟨rfl, by omega⟩
-            rw [List.drop_of_length_le hge] at hsc
-            simpa [fScan] using hsc
-        have hdone : eval.query.astep.lists.find_loop0.body heap look.ctx.program
-            look.ctx.annotations look.ctx.tables look.ctx.request look.reps ps
-            (alloc.vec.Vec.len ps) reps none go = ok (done (reps, none)) := by
-          unfold eval.query.astep.lists.find_loop0.body
-          cases go
-          · simp
-          · have hge : ¬ alloc.vec.Vec.len reps < alloc.vec.Vec.len ps := by
-              intro h
-              have := alloc.vec.Vec.len_val reps
-              have := alloc.vec.Vec.len_val ps
-              exact hstep ⟨rfl, by scalar_tac⟩
-            simp [hge]
-        unfold eval.query.astep.lists.find_loop0.body at hdone
-        rw [hdone, spec_ok]
-        refine ⟨(fun q h => by cases h), fun _ => ⟨?_, ?_⟩⟩
-        · rw [hsc']; exact hgv
-        · rw [hsc']; exact hrs
-  · refine ⟨by simp, by simp, by simp, fun _ => by simp, fun q h => by cases h⟩
-
-/-! ## The loop of the forced elements (lines 423 to 437) -/
 
 theorem findForced_snoc (r : ARep) : ∀ (rs : List ARep) (fs : List Bool) (f : Bool),
     fs[rs.length]? = some f → findForced (rs ++ [r]) fs = findForced rs fs ++ [r.mayBool true && f]
@@ -196,220 +41,201 @@ def FoundRel (nodes : List ir.program.Node) (heap : eval.heap.Heap) (R : Place �
 def PendAt (As : List ARep) (ts : List Thunk) (j : Nat) (ρ : Place) : Prop :=
   ∃ a e Ψ, As[j]? = some a ∧ a.mayBool true = true ∧ ts[j]? = some (.pending e Ψ) ∧ ρ = ⟨Ψ, e⟩
 
-/-- What the loop of the forced elements gives. -/
-def FForcePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
+abbrev Candidate := Option (eval.query.table.Rep × Option eval.outcome.Place)
+
+/-- What is known after forcing the candidates in a prefix of predicates. -/
+def Candidates (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
     (R : Place → ARec) (As : List ARep) (ts : List Thunk)
-    (x : eval.heap.Heap × Option eval.query.table.Halt × alloc.vec.Vec Bool ×
-      alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place))) : Prop :=
-  x.1 = heap ∧
-  (∀ e, x.2.1 = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
-    PlaceRep nodes heap q ρ ∧ ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
-  (x.2.1 = none → (∀ j ρ, j < As.length → PendAt As ts j ρ → ρ ∈ gv) ∧
-    x.2.2.1.val = findForced As (ts.map (forcesB R)) ∧ x.2.2.2.val.length = As.length ∧
-    ∀ (j : Nat) a t o, As[j]? = some a → ts[j]? = some t → x.2.2.2.val[j]? = some o →
-      FoundRel nodes heap R a t o)
+    (flags : List Bool) (out : List Candidate) : Prop :=
+  out.length ≤ As.length ∧
+  (∀ j ρ, j < out.length → PendAt As ts j ρ → ρ ∈ gv) ∧
+  flags = findForced (As.take out.length) (ts.map (forcesB R)) ∧
+  ∀ (j : Nat) a t o, As[j]? = some a → ts[j]? = some t → out[j]? = some o →
+    FoundRel nodes heap R a t o
+
+theorem Candidates.push {gv : List Place} {R : Place → ARec}
+    {As : List ARep} {ts : List Thunk} {flags : List Bool} {out : List Candidate}
+    (c : Candidates nodes heap gv R As ts flags out)
+    {a : ARep} {t : Thunk} {o : Candidate}
+    (ha : As[out.length]? = some a) (ht : ts[out.length]? = some t)
+    (ready : ∀ ρ, PendAt As ts out.length ρ → ρ ∈ gv)
+    (flag : o.isSome = (a.mayBool true && forcesB R t)) (rep : FoundRel nodes heap R a t o) :
+    Candidates nodes heap gv R As ts (flags ++ [o.isSome]) (out ++ [o]) := by
+  obtain ⟨le,known,eq,held⟩ := c
+  have lt := (List.getElem?_eq_some_iff.mp ha).1
+  have next : As.take (out.length + 1) = As.take out.length ++ [a] := by
+    rw [List.take_add_one,ha]; rfl
+  have atFlag : (ts.map (forcesB R))[(As.take out.length).length]? = some (forcesB R t) := by
+    simp [List.length_take,Nat.min_eq_left le,ht]
+  unfold Candidates
+  simp only [List.length_append,List.length_singleton]
+  refine ⟨lt,?_,?_,?_⟩
+  · intro j ρ hj hp
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hj with earlier | rfl
+    · exact known j ρ earlier hp
+    · exact ready ρ hp
+  · rw [next,findForced_snoc a _ _ _ atFlag,flag,eq]
+  · intro j a' t' o' h1 h2 h3
+    by_cases earlier : j < out.length
+    · rw [List.getElem?_append_left earlier] at h3
+      exact held j a' t' o' h1 h2 h3
+    have := (List.getElem?_eq_some_iff.mp h3).1
+    simp only [List.length_append,List.length_singleton] at this
+    obtain rfl : j = out.length := by omega
+    rw [ha] at h1
+    rw [ht] at h2
+    simp at h3
+    cases h1; cases h2; cases h3
+    exact rep
+
+def CandidatePost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (gv : List Place)
+    (R : Place → ARec) (As : List ARep) (ts : List Thunk) :
+    core.result.Result (alloc.vec.Vec Bool × alloc.vec.Vec Candidate) eval.query.table.Halt → Prop
+  | .Err e => ∃ q k ρ, e = .Need q ∧ k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
+      PlaceRep nodes heap q ρ ∧ ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv
+  | .Ok (flags,out) => out.val.length = As.length ∧ Candidates nodes heap gv R As ts flags.val out.val
+
+theorem direct_force_call {look : eval.query.astep.Look} {i : Usize} {r}
+    (run : directForce heap look i = ok (r,heap)) :
+    eval.query.astep.lists.try_forced_of directIds heap look i () = ok (r,()) := by
+  unfold directForce at run
+  obtain ⟨⟨o,⟨⟩⟩,call,eq⟩ := (bind_eq_ok ..).mp run
+  cases ok_injective eq
+  exact call
 
 theorem forcesB_pending (R : Place → ARec) (e : Expr) (Ψ : Ir.Frame) :
     forcesB R (.pending e Ψ) = !(R ⟨Ψ, e⟩).rep.isEmptyB := rfl
 
-/-- **The loop of the forced elements** (lines 423 to 437): over the conditions looked at, with
-reps `As`, each that may be `true` has its element forced; the first pending one whose place is not
-given is the error; else the flags `forced` are `findForced` and `found` is what `forced_of` gave.
-The heap does not change. -/
-theorem find_loop1_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem candidate_force (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {look : eval.query.astep.Look} {gv : List Place} {R : Place → ARec}
     (hrr : ReadRepsRep nodes heap look.reps gv R)
     (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
-    {tv : alloc.vec.Vec Usize} {ts : List Thunk}
+    {As : List ARep} {ts : List Thunk} {k : Nat} {a : ARep} {t : Thunk} {i : Usize}
+    (ha : As[k]? = some a) (ht : ts[k]? = some t)
+    (possible : a.mayBool true = true) (rep : ThunkRep nodes heap i.val t) :
+    eval.query.astep.lists.try_forced_of directIds heap look i () ⦃ r =>
+      (∀ e, r.1 = .Err e → ∃ q ρ, e = .Need q ∧ PendAt As ts k ρ ∧
+        ρ ∉ gv ∧ PlaceRep nodes heap q ρ) ∧
+      (∀ o, r.1 = .Ok o → (∀ ρ, PendAt As ts k ρ → ρ ∈ gv) ∧
+        o.isSome = (a.mayBool true && forcesB R t) ∧ FoundRel nodes heap R a t o) ⦄ := by
+  cases t with
+  | ready u =>
+    obtain ⟨⟨result,h⟩,call,rfl,ar,rfl,har⟩ := spec_imp_exists (forced_of_ready hw (look := look) rep)
+    rw [direct_force_call call,spec_ok]
+    refine ⟨fun _ h => (by cases h),?_⟩
+    rintro o eq
+    cases eq
+    refine ⟨?_,by simp [possible,forcesB],by simp [FoundRel,possible,har]⟩
+    rintro ρ ⟨_,_,_,_,_,ht',_⟩
+    rw [ht] at ht'
+    cases ht'
+  | pending e Ψ =>
+    obtain ⟨⟨result,h⟩,call,rfl,err,ok⟩ := spec_imp_exists (forced_of_pending hn hw (look := look) hrr hsz rep)
+    rw [direct_force_call call,spec_ok]
+    constructor
+    · intro reason eq
+      obtain ⟨q,hq,hit,miss⟩ := err _ eq
+      exact ⟨q,⟨Ψ,e⟩,hq,⟨a,e,Ψ,ha,possible,ht,rfl⟩,miss,hit⟩
+    intro o eq
+    obtain ⟨given,empty,result⟩ := ok o eq
+    refine ⟨?_,?_,?_⟩
+    · rintro ρ ⟨_,e',Ψ',_,_,ht',rfl⟩
+      rw [ht] at ht'
+      cases ht'
+      exact given
+    · rw [possible,forcesB_pending,Bool.true_and]
+      cases o with
+      | none => simp [empty.mp rfl]
+      | some x =>
+        have ne := mt empty.mpr (by simp)
+        simp [Bool.eq_false_iff.mpr ne]
+    · refine ⟨by simp [possible],fun _ => ⟨by simp,?_⟩⟩
+      intro e' Ψ' eq
+      cases eq
+      exact ⟨empty,result⟩
+
+open Lemma.eval.query.astep Lemma.plan.occurrences.Direct.Insts
+
+theorem find_candidates_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+    {look : Look} {gv : List Place} {R : Place → ARec}
+    (hrr : ReadRepsRep nodes heap look.reps gv R)
+    (hsz : ∀ ρ ∈ gv, (R ρ).rep.size + 2 ≤ Usize.max)
+    {tv : Slice Usize} {ts : List Thunk}
     (ht : List.Forall₂ (fun (i : Usize) t => ThunkRep nodes heap i.val t) tv.val ts)
-    {reps : alloc.vec.Vec eval.query.table.Rep} {As : List ARep}
+    {reps : Slice eval.query.table.Rep} {As : List ARep}
     (hr : List.Forall₂ (RepRep nodes heap) reps.val As) (hAt : As.length ≤ ts.length) :
-    eval.query.astep.lists.find_loop1 heap look.ctx.program look.ctx.annotations look.ctx.tables
-      look.ctx.request look.reps tv reps none (alloc.vec.Vec.new Bool)
-      (alloc.vec.Vec.new (Option (eval.query.table.Rep × Option eval.outcome.Place))) 0#usize
-      ⦃ x => FForcePost nodes heap gv R As ts x ⦄ := by
-  have hlA : reps.val.length = As.length := hr.length_eq
-  have hlt : tv.val.length = ts.length := ht.length_eq
-  unfold eval.query.astep.lists.find_loop1
+    lists.find_candidates directIds (Lemma_irPlanTypingSlot Bool) (Lemma_irPlanTypingSlot Candidate)
+      heap look tv reps () ⦃ r => CandidatePost nodes heap gv R As ts r.1 ⦄ := by
+  have hlA := hr.length_eq
+  have hlim := (Slice.len reps).hmax
+  have len : (Slice.len reps).val = reps.val.length := Slice.len_val reps
+  unfold lists.find_candidates lists.find_candidates_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.heap.Heap × Option eval.query.table.Halt × alloc.vec.Vec Bool ×
-      alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place)) × Usize =>
-      2 * (As.length - x.2.2.2.2.val) + x.2.1.isNone.toNat)
-    (inv := fun x => heap = x.1 ∧ x.2.2.2.2.val ≤ As.length ∧
-      (∀ e, x.2.1 = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧ PendAt As ts k ρ ∧ ρ ∉ gv ∧
-        PlaceRep nodes heap q ρ ∧ ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
-      (x.2.1 = none → (∀ j ρ, j < x.2.2.2.2.val → PendAt As ts j ρ → ρ ∈ gv) ∧
-        x.2.2.1.val = findForced (As.take x.2.2.2.2.val) (ts.map (forcesB R)) ∧
-        x.2.2.2.1.val.length = x.2.2.2.2.val ∧
-        ∀ (j : Nat) a t o, As[j]? = some a → ts[j]? = some t → x.2.2.2.1.val[j]? = some o →
-          FoundRel nodes heap R a t o))
-  · rintro ⟨h, need, fv, dv, k⟩ ⟨rfl, hk, hneed, hnone⟩
-    dsimp only at hk hneed hnone ⊢
-    unfold eval.query.astep.lists.find_loop1.body
-    cases need with
-    | some q =>
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
-      refine (spec_ok _).mpr ?_
-      exact ⟨rfl, hneed, fun h => by cases h⟩
-    | none =>
-      obtain ⟨hpg, hfv, hdl, hdr⟩ := hnone rfl
-      by_cases hkA : k.val < As.length
-      · have hk' : k < alloc.vec.Vec.len reps := by
-          have := alloc.vec.Vec.len_val reps
-          scalar_tac
-        obtain ⟨a, ha⟩ : ∃ a, As[k.val]? = some a := ⟨_, List.getElem?_eq_getElem hkA⟩
-        obtain ⟨t, htk⟩ : ∃ t, ts[k.val]? = some t := ⟨_, List.getElem?_eq_getElem (by omega)⟩
-        obtain ⟨r, hrk, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
-        obtain ⟨i2, hi2, hi2t⟩ := Lemma.Link.forall₂_getElem?' ht htk
-        obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (may_bool_spec hra true)
-        obtain ⟨k1, hk1, hk1v⟩ := Cursor.usize_succ (k := k) (by scalar_tac)
-        have hfl : fv.val.length = k.val := by
-          rw [hfv, findForced_length_min]; simp; omega
-        have hff : (ts.map (forcesB R))[(As.take k.val).length]? = some (forcesB R t) := by
-          simp [List.length_take, Nat.min_eq_left (Nat.le_of_lt hkA), htk]
-        have htk1 : As.take (k.val + 1) = As.take k.val ++ [a] := by
-          rw [List.take_add_one, ha]; rfl
-        have hlook : ({ ctx := { program := look.ctx.program,
-                                 annotations := look.ctx.annotations,
-                                 tables := look.ctx.tables, request := look.ctx.request },
-                        reps := look.reps } : eval.query.astep.Look) = look :=
-          rfl
-        -- the next state when the element gave `out` (no need)
-        have hnext : ∀ (out : Option (eval.query.table.Rep × Option eval.outcome.Place))
-            (fb : Bool) (fv1 : alloc.vec.Vec Bool)
-            (dv1 : alloc.vec.Vec (Option (eval.query.table.Rep × Option eval.outcome.Place))),
-            fv1.val = fv.val ++ [fb] → dv1.val = dv.val ++ [out] →
-            fb = (a.mayBool true && forcesB R t) → FoundRel nodes heap R a t out →
-            (∀ ρ, PendAt As ts k.val ρ → ρ ∈ gv) →
-            ((∀ e, (none : Option eval.query.table.Halt) = some e → ∃ q k ρ, e = .Need q ∧ k < As.length ∧
-              PendAt As ts k ρ ∧ ρ ∉ gv ∧ PlaceRep nodes heap q ρ ∧
-              ∀ j ρ', j < k → PendAt As ts j ρ' → ρ' ∈ gv) ∧
-            ((none : Option eval.query.table.Halt) = none →
-              (∀ j ρ, j < k1.val → PendAt As ts j ρ → ρ ∈ gv) ∧
-              fv1.val = findForced (As.take k1.val) (ts.map (forcesB R)) ∧
-              dv1.val.length = k1.val ∧
-              ∀ (j : Nat) a t o, As[j]? = some a → ts[j]? = some t → dv1.val[j]? = some o →
-                FoundRel nodes heap R a t o)) := by
-          intro out fb fv1 dv1 hfv1 hdv1 hfb hfr hpk
-          refine ⟨(fun q h => by cases h), fun _ => ⟨?_, ?_, ?_, ?_⟩⟩
-          · intro j ρ hj hp
-            rw [hk1v] at hj
-            rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj | rfl
-            · exact hpg j ρ hj hp
-            · exact hpk ρ hp
-          · rw [hk1v, htk1, findForced_snoc a _ _ _ hff, hfv1, hfv, hfb]
-          · rw [hdv1, hk1v, List.length_append, hdl]; rfl
-          · intro j a' t' o ha' ht' ho
-            rw [hdv1] at ho
-            by_cases hj : j < dv.val.length
-            · rw [List.getElem?_append_left hj] at ho
-              exact hdr j a' t' o ha' ht' ho
-            · have hj' : j = k.val := by
-                have := (List.getElem?_eq_some_iff.mp ho).1
-                simp only [List.length_append, List.length_singleton] at this
-                omega
-              subst hj'
-              rw [List.getElem?_append_right (by omega), hdl, Nat.sub_self] at ho
-              simp only [List.getElem?_cons_zero, Option.some.injEq] at ho
-              rw [ha] at ha'
-              rw [htk] at ht'
-              cases ha'
-              cases ht'
-              subst ho
-              exact hfr
-        simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, hk',
-          Lemma.Machine.scan_vec_index_ok _ _ _ hrk, bind_ok, hb1]
-        cases hb1t : b1 with
-        | false =>
-          have hab : a.mayBool true = false := by rw [← hb1v, hb1t]
-          simp only [Bool.false_eq_true, ↓reduceIte]
-          obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv false (by scalar_tac)
-          obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv none (by scalar_tac)
-          simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
-          refine (spec_ok _).mpr ?_
-          refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), hnext none false fv1 dv1 hfv1 hdv1 (by simp [hab])
-            ⟨fun _ => rfl, fun h => by rw [hab] at h; cases h⟩
-            (fun ρ ⟨a', e, Ψ, ha', hb', _, _⟩ => by
-              rw [ha] at ha'; cases ha'; rw [hab] at hb'; cases hb')⟩, ?_⟩
-          simp only [Option.isNone_none, Bool.toNat_true]
-          omega
-        | true =>
-          have hab : a.mayBool true = true := by rw [← hb1v, hb1t]
-          simp only [↓reduceIte]
-          rw [Lemma.Machine.scan_vec_index_ok _ _ _ hi2, bind_ok, hlook]
-          cases t with
-          | ready u =>
-            obtain ⟨⟨r2, h2⟩, hf2, rfl, ar, rfl, har⟩ :=
-              spec_imp_exists (forced_of_ready hw (look := look) hi2t)
-            rw [hf2, bind_ok]
-            simp only [Std.uncurry_apply_pair, core.option.Option.is_some, Option.isSome_some]
-            obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv true (by scalar_tac)
-            obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv (some (ar, none)) (by scalar_tac)
-            simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
-            refine (spec_ok _).mpr ?_
-            refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), hnext (some (ar, none)) true fv1 dv1 hfv1 hdv1
-              (by simp [hab, forcesB]) ⟨(fun h => by rw [hab] at h; cases h),
-                fun _ => ⟨(fun u' hu' => by cases hu'; exact ⟨ar, rfl, har⟩),
-                  fun e Ψ h => by cases h⟩⟩
-              (fun ρ ⟨a', e, Ψ, _, _, ht', _⟩ => by rw [htk] at ht'; cases ht')⟩, ?_⟩
-            simp only [Option.isNone_none, Bool.toNat_true]
-            omega
-          | pending e Ψ =>
-            obtain ⟨⟨r2, h2⟩, hf2, hpost⟩ :=
-              spec_imp_exists (forced_of_pending hn hw (look := look) hrr hsz hi2t)
-            obtain ⟨rfl, herr, hok⟩ := hpost
-            rw [hf2, bind_ok]
-            simp only [Std.uncurry_apply_pair]
-            have hPk : PendAt As ts k.val ⟨Ψ, e⟩ := ⟨a, e, Ψ, ha, hab, htk, rfl⟩
-            cases r2 with
-            | Err q =>
-              obtain ⟨q0, hq0, hq, hqg⟩ := herr q rfl
-              simp only [bind_ok, Std.uncurry_apply_pair, hk1]
-              refine (spec_ok _).mpr ?_
-              refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), fun q' hq' => ?_, fun h => by cases h⟩, ?_⟩
-              · cases hq'
-                exact ⟨q0, k.val, ⟨Ψ, e⟩, hq0, hkA, hPk, hqg, hq, fun j ρ' hj hp => hpg j ρ' hj hp⟩
-              · simp only [Option.isNone_some, Bool.toNat_false, Bool.toNat_true]
-                omega
-            | Ok out =>
-              obtain ⟨hg, hnone', hsome⟩ := hok out rfl
-              simp only [core.option.Option.is_some]
-              obtain ⟨fv1, hfp, hfv1⟩ := Lemma.Link.gv_push_ok fv out.isSome (by scalar_tac)
-              obtain ⟨dv1, hdp, hdv1⟩ := Lemma.Link.gv_push_ok dv out (by scalar_tac)
-              simp only [hfp, hdp, bind_ok, Std.uncurry_apply_pair, hk1]
-              refine (spec_ok _).mpr ?_
-              have hfb : out.isSome = (a.mayBool true && forcesB R (.pending e Ψ)) := by
-                rw [hab, forcesB_pending, Bool.true_and]
-                cases ho : out with
-                | none => simp [(hnone'.mp ho)]
-                | some y =>
-                  have : (R ⟨Ψ, e⟩).rep.isEmptyB ≠ true := fun h => by
-                    rw [← hnone', ho] at h; cases h
-                  simp only [Option.isSome_some]
-                  cases hE : (R ⟨Ψ, e⟩).rep.isEmptyB
-                  · rfl
-                  · exact absurd hE this
-              refine ⟨⟨rfl, (by show k1.val ≤ As.length; omega), hnext out out.isSome fv1 dv1 hfv1 hdv1 hfb
-                ⟨(fun h => by rw [hab] at h; cases h),
-                  fun _ => ⟨(fun u h => by cases h), fun e' Ψ' h => by
-                    cases h; exact ⟨hnone', hsome⟩⟩⟩
-                (fun ρ ⟨a', e', Ψ', _, _, ht', hρ⟩ => by
-                  rw [htk] at ht'; cases ht'; rw [hρ]; exact hg)⟩, ?_⟩
-              simp only [Option.isNone_none, Bool.toNat_true]
-              omega
-      · have hk' : ¬ k < alloc.vec.Vec.len reps := by
-          intro h'
-          have := alloc.vec.Vec.len_val reps
-          have : k.val < reps.val.length := by scalar_tac
-          omega
-        simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, hk']
-        refine (spec_ok _).mpr ?_
-        have hke : k.val = As.length := by omega
-        rw [hke, List.take_length] at hfv
-        rw [hke] at hpg hdl
-        exact ⟨rfl, (fun q h => by cases h), fun _ => ⟨hpg, hfv, hdl, hdr⟩⟩
-  · refine ⟨rfl, by simp, (fun q h => by cases h), fun _ => ⟨(fun j ρ hj => by simp at hj), ?_, by simp,
-      fun j a t o _ _ ho => by simp at ho⟩⟩
-    simp [findForced]
+    (measure := fun x : Unit × alloc.vec.Vec Bool × alloc.vec.Vec Candidate =>
+      As.length - x.2.2.val.length)
+    (inv := fun x => Candidates nodes heap gv R As ts x.2.1.val x.2.2.val)
+  · rintro ⟨⟨⟩,fv,dv⟩ c
+    dsimp only at c ⊢
+    unfold lists.find_candidates_loop.body
+    have le := c.1
+    have kd : (alloc.vec.Vec.len dv).val = dv.val.length := alloc.vec.Vec.len_val dv
+    by_cases finished : alloc.vec.Vec.len dv ≥ Slice.len reps
+    · simp only [finished,↓reduceIte,spec_ok,CandidatePost]
+      change (Slice.len reps).val ≤ (alloc.vec.Vec.len dv).val at finished
+      exact ⟨by omega,c⟩
+    have lt : dv.val.length < As.length := by
+      change ¬ (Slice.len reps).val ≤ (alloc.vec.Vec.len dv).val at finished
+      omega
+    obtain ⟨a,ha⟩ : ∃ a, As[dv.val.length]? = some a := ⟨_,List.getElem?_eq_getElem lt⟩
+    obtain ⟨t,htt⟩ : ∃ t, ts[dv.val.length]? = some t :=
+      ⟨_,List.getElem?_eq_getElem (by omega)⟩
+    obtain ⟨r,hrk,hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
+    obtain ⟨i,hik,hit⟩ := Lemma.Link.forall₂_getElem?' ht htt
+    obtain ⟨b,hb,hbv⟩ := spec_imp_exists (may_bool_spec hra true)
+    have hfl : fv.val.length = dv.val.length := by
+      rw [c.2.2.1,findForced_length_min]; simp; omega
+    have store : ∀ o : Candidate, (∀ ρ, PendAt As ts dv.val.length ρ → ρ ∈ gv) →
+        o.isSome = (a.mayBool true && forcesB R t) → FoundRel nodes heap R a t o →
+        ∃ fv1 dv1, alloc.vec.Vec.push fv o.isSome = ok fv1 ∧ alloc.vec.Vec.push dv o = ok dv1 ∧
+          Candidates nodes heap gv R As ts fv1.val dv1.val ∧
+          As.length - dv1.val.length < As.length - dv.val.length := by
+      intro o known flag rel
+      obtain ⟨fv1,hf,ef⟩ := Lemma.Link.gv_push_ok fv o.isSome (by scalar_tac)
+      obtain ⟨dv1,hd,ed⟩ := Lemma.Link.gv_push_ok dv o (by scalar_tac)
+      refine ⟨fv1,dv1,hf,hd,?_,?_⟩
+      · rw [ef,ed]; exact c.push ha htt known flag rel
+      · rw [ed,List.length_append,List.length_singleton]; omega
+    rw [← kd] at hrk hik
+    simp only [finished,↓reduceIte,typ_slice_index _ _ _ hrk,bind_ok,hb]
+    cases hbv' : b with
+    | false =>
+      have no : a.mayBool true = false := hbv.symm.trans hbv'
+      obtain ⟨fv1,dv1,hf,hd,post⟩ := store none (by
+        rintro ρ ⟨a',_,_,ha',hy,_,_⟩
+        rw [ha] at ha'
+        cases ha'
+        simp [no] at hy) (by simp [no]) (by simp [FoundRel,no])
+      change alloc.vec.Vec.push fv false = ok fv1 at hf
+      simp only [Bool.false_eq_true,↓reduceIte,Lemma_irPlanTypingSlot.store,
+        hf,hd,bind_ok,uncurry,lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+      exact post
+    | true =>
+      have yes : a.mayBool true = true := hbv.symm.trans hbv'
+      have hlook : (⟨⟨look.ctx.program,look.ctx.annotations,look.ctx.tables,look.ctx.request⟩,look.reps⟩ : Look) = look := rfl
+      obtain ⟨⟨res,⟨⟩⟩,run,err,ok⟩ := spec_imp_exists
+        (candidate_force hn hw (look := look) hrr hsz ha htt yes (i := i) hit)
+      simp only [↓reduceIte,typ_slice_index _ _ _ hik,bind_ok,hlook,run,uncurry]
+      cases res with
+      | Err e =>
+        obtain ⟨q,ρ,miss,pend,ng,p⟩ := err e rfl
+        simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,WorldEnsure.from_halt,spec_ok]
+        exact ⟨q,dv.val.length,ρ,miss,lt,pend,ng,p,c.2.1⟩
+      | Ok o =>
+        obtain ⟨known,flag,rel⟩ := ok o rfl
+        obtain ⟨fv1,dv1,hf,hd,post⟩ := store o known flag rel
+        simp only [Lemma_irPlanTypingSlot.store,core.option.Option.is_some,
+          hf,hd,bind_ok,uncurry,lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
+        exact post
+  · simp [Candidates,findForced]
 
 end Lemma.Link.QueryLists

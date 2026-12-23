@@ -143,7 +143,10 @@ structure Held (C : Caps) (ctx : eval.context.Ctx) (w : eval.query.world.World)
   records : ∀ r ∈ w.table.records.val, RecCap C h.cells.val r
   prev : ∀ r ∈ w.prev.val, RecCap C h.cells.val r
   finished : w.finished.val.count true ≤ C.places
-  named : ∀ v, Supplied ctx.request v → Post (eval.query.world.named ctx v) fun fs => fs.val.length ≤ C.units ∧
+  named : ∀ v, Supplied ctx.request v → Post
+    (eval.query.world.try_named (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) ctx v ()) fun r =>
+    ∃ fs, r = (.Ok fs,()) ∧ fs.val.length ≤ C.units ∧
     ∀ f ∈ fs.val, PathIn h.cells.val C.path f.1.val
 
 theorem Held.cap {C : Caps} {ctx : eval.context.Ctx} {w : eval.query.world.World}
@@ -191,7 +194,8 @@ theorem Held.mono {C : Caps} {ctx : eval.context.Ctx} {w : eval.query.world.Worl
     {h h' : eval.heap.Heap} (hp : h.cells.val <+: h'.cells.val) (hh : Held C ctx w h) :
     Held C ctx w h' :=
   ⟨hh.same, hh.prog, fun r hr => (hh.records r hr).mono hp, fun r hr => (hh.prev r hr).mono hp, hh.finished,
-    fun v hv => post_mono (hh.named v hv) fun _ h => ⟨h.1, fun f hf => (h.2 f hf).mono hp⟩⟩
+    fun v hv => post_mono (hh.named v hv) fun _ ⟨fs,eq,len,paths⟩ =>
+      ⟨fs,eq,len,fun f hf => (paths f hf).mono hp⟩⟩
 
 section
 variable {T E : Type} {P Q : Prop}

@@ -1,16 +1,13 @@
 module
 public import Proofs.WorksStart
-public import Proofs.Machine.TypedFacts
 public import Proofs.TypeSound.F_Apply
-public import Proofs.RankOcc
-public import Proofs.Encode.ExprTable
+public import Proofs.RankKey
 
 /-! There are finitely many places that a query may make (`MadeP`).
 
 The frames of one instance have no more binders than its program nests list operators, and a binder is
 bound to an element of a list that may not change, which has one value. An application makes an instance
-of a definition with a smaller number (`Program.dnum`), so instances nest no deeper than there are
-definitions. -/
+of a definition with a smaller number (`Program.dnum`), and every row consumes a supplied list key. -/
 
 @[expose] public section
 
@@ -252,21 +249,23 @@ theorem places_finite (hL : ListsFinite w A S) (hS : StartFinite w S) {I : Set I
 /-- An instance that no application makes, or of the start. -/
 def Based (w : World) (S : Start) (i : Instance) : Prop :=
   S.inst i ∨ i = .mk w.ctx.prog.root [] [] ∨
-    (∃ d, w.ctx.prog.RowOf d ∧ i = .mk d rowPath []) ∨
-    ∃ p l n j d, w.ctx.req (p ++ [.label l]) = some (.rows n) ∧ j ≤ n ∧
-      w.ctx.prog.RowOf d ∧ i = .mk d (p ++ [.label l, .position j]) []
+    ∃ d, w.ctx.prog.RowOf d ∧ i = .mk d rowPath []
 
-/-- A made instance is based, or what an application in a made frame makes. -/
+/-- Concrete rows and applications both depend on an already made owner. -/
 theorem made_cases {i : Instance} (h : MadeI w A S i) : Based w S i ∨
+    (∃ (p : Instance) (l n j d : Nat), MadeI w A S p ∧
+      w.ctx.req (p.path ++ [.label l]) = some (.rows n) ∧ j ≤ n ∧ w.ctx.prog.RowOf d ∧
+      i = w.ctx.prog.rowInstance p l d j) ∨
     ∃ (Φ : Frame) (f n : Nat) (args : List (Nat × Expr)), MadeP w A S ⟨Φ, .apply f n args⟩ ∧
       i = .mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
         (args.map fun a => (a.1, .pending a.2 Φ)) := by
   cases h with
   | start h => exact Or.inl (Or.inl h)
   | root => exact Or.inl (Or.inr (Or.inl rfl))
-  | pending hd => exact Or.inl (Or.inr (Or.inr (Or.inl ⟨_, hd, rfl⟩)))
-  | row hr h1 hj hd => exact Or.inl (Or.inr (Or.inr (Or.inr ⟨_, _, _, _, _, hr, hj, hd, rfl⟩)))
-  | apply hf hg => exact Or.inr ⟨_, _, _, _, ⟨hg, hf⟩, rfl⟩
+  | pending hd => exact .inl (.inr (.inr ⟨_,hd,rfl⟩))
+  | row hi hr _ hj hd => exact .inr (.inl ⟨_,_,_,_,_,hi,hr,hj,hd,rfl⟩)
+  | apply hf hg => exact .inr (.inr ⟨_,_,_,_,⟨hg,hf⟩,rfl⟩)
+
 
 /-- The instance of a made frame is made. -/
 theorem made_instance (hS : ∀ {Φ}, S.frame Φ → S.inst Φ.instance) {Φ : Frame} (h : MadeF w A S Φ) :
@@ -302,29 +301,30 @@ theorem rowOf_finite (P : Program) : {d | P.RowOf d}.Finite := by
       (Set.mem_biUnion (show m ∈ {m | m ∈ D.members} from hm) h)
 
 /-- The made instances that no application makes are finitely many. -/
-theorem based_finite (hS : StartFinite w S) (hr : {k | w.ctx.req k ≠ none}.Finite) :
-    {i | Based w S i}.Finite := by
-  have hD := rowOf_finite w.ctx.prog
-  have hrows : (⋃ k ∈ {k | w.ctx.req k ≠ none}, ⋃ n ∈ {n | w.ctx.req k = some (.rows n)},
-      (fun x : Nat × Nat => Instance.mk x.2 (k ++ [.position x.1]) []) ''
-        ({j | j ≤ n} ×ˢ {d | w.ctx.prog.RowOf d})).Finite := by
-    refine hr.biUnion fun k _ => ?_
-    refine Set.Finite.biUnion ?_ fun n _ => ((Set.finite_le_nat n).prod hD).image _
-    refine Set.Subsingleton.finite fun a ha b hb => ?_
-    have h1 : w.ctx.req k = some (.rows a) := ha
-    have h2 : w.ctx.req k = some (.rows b) := hb
-    rw [h1] at h2
-    cases h2
-    rfl
-  refine (hS.inst.union (((Set.finite_singleton (Instance.mk w.ctx.prog.root [] [])).union
-    (hD.image fun d => Instance.mk d rowPath [])).union hrows)).subset ?_
-  rintro i (hi | rfl | ⟨d, hd, rfl⟩ | ⟨p, l, n, j, d, hr', hj, hd, rfl⟩)
-  · exact Or.inl hi
-  · exact Or.inr (Or.inl (Or.inl rfl))
-  · exact Or.inr (Or.inl (Or.inr ⟨_, hd, rfl⟩))
-  · refine Or.inr (Or.inr (Set.mem_biUnion (x := p ++ [.label l]) (by simp [hr']) ?_))
-    refine Set.mem_biUnion (show n ∈ {n | w.ctx.req (p ++ [.label l]) = some (.rows n)} from hr')
-      ⟨(j, d), ⟨hj, hd⟩, by simp⟩
+theorem based_finite (hS : StartFinite w S) : {i | Based w S i}.Finite := by
+  refine (hS.inst.union ((Set.finite_singleton (Instance.mk w.ctx.prog.root [] [])).union
+    ((rowOf_finite w.ctx.prog).image fun d => Instance.mk d rowPath []))).subset ?_
+  rintro i (hi | rfl | ⟨d,hd,rfl⟩)
+  · exact .inl hi
+  · exact .inr (.inl rfl)
+  · exact .inr (.inr ⟨_,hd,rfl⟩)
+
+def rowChildren (w : World) (i : Instance) : Set Instance :=
+  ⋃ l ∈ {l | w.ctx.req (i.path ++ [.label l]) ≠ none},
+    ⋃ n ∈ {n | w.ctx.req (i.path ++ [.label l]) = some (.rows n)},
+      (fun x : Nat × Nat => w.ctx.prog.rowInstance i l x.2 x.1) ''
+        ({j | j ≤ n} ×ˢ {d | w.ctx.prog.RowOf d})
+
+theorem children_finite (hr : {k | w.ctx.req k ≠ none}.Finite) (i : Instance) :
+    (rowChildren w i).Finite := by
+  have inj : Function.Injective (fun l => i.path ++ [Segment.label l]) := by
+    intro x y he
+    simpa using he
+  refine (hr.preimage inj.injOn).biUnion fun l _ => ?_
+  refine Set.Finite.biUnion ?_ fun n _ =>
+    ((Set.finite_le_nat n).prod (rowOf_finite w.ctx.prog)).image _
+  refine Set.Subsingleton.finite fun a ha b hb => ?_
+  exact by simpa using (Eq.trans (Eq.symm ha) hb : some (ReqVal.rows a) = some (.rows b))
 
 /-- An application is of a definition with a smaller number, in a definition of the program. -/
 def Acyclic (w : World) (A : Annotations) : Prop :=
@@ -332,18 +332,15 @@ def Acyclic (w : World) (A : Annotations) : Prop :=
     w.ctx.prog.dnum A f < w.ctx.prog.dnum A Φ.instance.definition ∧
       w.ctx.prog.dnum A Φ.instance.definition < w.ctx.prog.definitions.length
 
-/-- The made instances with a number at most `n` below that of the definitions are finitely many. -/
+/-- The extra slot between successive row depths covers a reset to any definition. -/
+noncomputable def instanceDepth (w : World) (A : Annotations) (i : Instance) : Nat :=
+  (w.ctx.keysBelow [] - w.ctx.keysBelow i.path) * (w.ctx.prog.definitions.length + 1) +
+    (w.ctx.prog.definitions.length - w.ctx.prog.dnum A i.definition)
+
 theorem insts_finite (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFinite w S)
     (hr : {k | w.ctx.req k ≠ none}.Finite) : ∀ n : Nat,
-    {i | MadeI w A S i ∧ w.ctx.prog.definitions.length ≤ w.ctx.prog.dnum A i.definition + n}.Finite
-  | 0 => by
-    refine (based_finite hS hr).subset ?_
-    rintro i ⟨hi, hd⟩
-    rcases made_cases hi with hb | ⟨Φ, f, n, args, hp, rfl⟩
-    · exact hb
-    · have h1 := ha hp.1
-      simp only [Instance.definition] at hd h1
-      omega
+    {i | MadeI w A S i ∧ instanceDepth w A i < n}.Finite
+  | 0 => Set.finite_empty.subset fun _ hi => (Nat.not_lt_zero _ hi.2).elim
   | n + 1 => by
     have hI := insts_finite hL ha hS hr n
     have hA := (places_finite hL hS hI).image fun π => match π.expr with
@@ -352,20 +349,45 @@ theorem insts_finite (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFini
             π.frame.positions.map Segment.position)
           (args.map fun a : Nat × Expr => (a.1, Thunk.pending a.2 π.frame))
       | _ => π.frame.instance
-    refine ((based_finite hS hr).union hA).subset ?_
-    rintro i ⟨hi, hd⟩
-    rcases made_cases hi with hb | ⟨Φ, f, n', args, hp, rfl⟩
-    · exact Or.inl hb
+    have hR := hI.biUnion fun i _ => children_finite (w := w) hr i
+    refine ((based_finite hS).union (hR.union hA)).subset ?_
+    rintro i ⟨hi,hd⟩
+    rcases made_cases hi with hb | ⟨p,l,r,j,d,hp,hk,hj,hd',rfl⟩ | ⟨Φ,f,n',args,hp,rfl⟩
+    · exact .inl hb
+    · have hkey : w.ctx.req (p.path ++ [.label l]) ≠ none := by simp [hk]
+      have drop := Ctx.keysBelow_row_lt hr (j := j) hkey
+      have top : w.ctx.keysBelow p.path ≤ w.ctx.keysBelow [] := by
+        simpa using Ctx.keysBelow_append hr [] p.path
+      have gap := Nat.mul_le_mul_right (w.ctx.prog.definitions.length + 1)
+        (show w.ctx.keysBelow [] - w.ctx.keysBelow p.path + 1 ≤
+          w.ctx.keysBelow [] - w.ctx.keysBelow (p.path ++ [.label l,.position j]) by omega)
+      rw [Nat.add_mul,one_mul] at gap
+      refine .inr (.inl (Set.mem_biUnion (x := p) ⟨hp,?_⟩
+        (Set.mem_biUnion (x := l) hkey (Set.mem_biUnion (x := r) hk ⟨(j,d),⟨hj,hd'⟩,rfl⟩))))
+      simp only [instanceDepth,Program.rowInstance,Instance.path,Instance.definition] at hd gap ⊢
+      omega
     · have h1 := ha hp.1
-      refine Or.inr ⟨⟨Φ, .apply f n' args⟩, ⟨hp, made_instance hS.closed hp.2, ?_⟩, rfl⟩
-      simp only [Instance.definition] at hd h1 ⊢
+      refine .inr (.inr ⟨⟨Φ,.apply f n' args⟩,⟨hp,made_instance hS.closed hp.2,?_⟩,rfl⟩)
+      have le := Ctx.keysBelow_append hr Φ.instance.path
+        ([.application n'] ++ Φ.positions.map .position)
+      rw [← List.append_assoc] at le
+      have gap := Nat.mul_le_mul_right (w.ctx.prog.definitions.length + 1)
+        (Nat.sub_le_sub_left le (w.ctx.keysBelow []))
+      simp only [instanceDepth,Instance.definition,Instance.path] at hd h1 gap ⊢
       omega
 
 /-- The made instances are finitely many. -/
 theorem insts_all (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFinite w S)
-    (hr : {k | w.ctx.req k ≠ none}.Finite) : {i | MadeI w A S i}.Finite :=
-  (insts_finite hL ha hS hr w.ctx.prog.definitions.length).subset
-    fun _ h => ⟨h, Nat.le_add_left _ _⟩
+    (hr : {k | w.ctx.req k ≠ none}.Finite) : {i | MadeI w A S i}.Finite := by
+  refine (insts_finite hL ha hS hr ((w.ctx.keysBelow [] + 1) *
+    (w.ctx.prog.definitions.length + 1))).subset ?_
+  intro i hi
+  refine ⟨hi,?_⟩
+  have := Nat.mul_le_mul_right (w.ctx.prog.definitions.length + 1)
+    (Nat.sub_le (w.ctx.keysBelow []) (w.ctx.keysBelow i.path))
+  unfold instanceDepth
+  rw [Nat.add_mul,one_mul]
+  omega
 
 /-- **The places that a query may make are finitely many.** -/
 theorem made_finite (hL : ListsFinite w A S) (ha : Acyclic w A) (hS : StartFinite w S)

@@ -187,11 +187,19 @@ theorem sqrt_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
       exact hr
     · exact absurd hl (not_lt.mpr h0)
 
+theorem sqrt_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.sqrt a) (fun slot s => math.approximate.try_sqrt slot s a)
+      (fun r => (0 ≤ Rational.value a →
+        Approximates √(Rational.value a : ℝ) r ∧ r ≠ .NotDecided) ∧
+      (Rational.value a < 0 → r = .OutsideDomain)) :=
+  Corresponds.granted_spec (Watch.approximate.sqrt_call a)
+    (@sqrt_spec_monitored certified a ha)
+
 theorem sqrt_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →
+    Approximate.sqrt a ⦃ r => (0 ≤ Rational.value a →
         Approximates √(Rational.value a : ℝ) r ∧ r ≠ .NotDecided) ∧
       (Rational.value a < 0 → r = .OutsideDomain) ⦄ :=
-  @sqrt_spec_monitored plain a ha
+  (sqrt_checked ha).result
 
 /-! ### Logarithms -/
 
@@ -203,8 +211,7 @@ theorem log_of_spec_monitored (watch : Monitor) {s : Bool} {a b : math.naturals.
       (if s then -Real.log ((Natural.value a : ℝ) / Natural.value b)
         else Real.log ((Natural.value a : ℝ) / Natural.value b)) r ⦄ := by
   unfold Watch.approximate.log_of
-  step with Watch.enclosure_spec watch (Watch.enclosures.logarithm_call _ _ _)
-    (logarithm_spec_monitored certified (precision := 17#usize) ha hb h0 (by simp) h) as ⟨f, hf, hfn⟩
+  step with logarithm_spec_monitored watch (precision := 17#usize) ha hb h0 (by simp) h as ⟨f, hf, hfn⟩
   step with Watch.without_spec watch f 2#usize (hf.length.trans (by omega)) as ⟨m, hm, hmv⟩
   have hmv : Natural.value m = Natural.value f / base ^ 2 := hmv
   have hfn : |(Natural.value f : ℝ) - (base : ℝ) ^ 17 *
@@ -298,10 +305,18 @@ theorem log_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
         rw [← magnitude, ← e] at hl
         exact spec_mono hl fun r hr => hgoal r hr
 
+theorem log_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.log a) (fun slot s => math.approximate.try_log slot s a)
+      (fun r => (0 < Rational.value a →
+        Approximates (Real.log (Rational.value a)) r) ∧
+      (Rational.value a ≤ 0 → r = .OutsideDomain)) :=
+  Corresponds.granted_spec (Watch.approximate.log_call a)
+    (@log_spec_monitored certified a ha)
+
 theorem log_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.log a ⦃ r => (0 < Rational.value a →
+    Approximate.log a ⦃ r => (0 < Rational.value a →
         Approximates (Real.log (Rational.value a)) r) ∧
       (Rational.value a ≤ 0 → r = .OutsideDomain) ⦄ :=
-  @log_spec_monitored plain a ha
+  (log_checked ha).result
 
 end Lemma.Proofs.Approximate

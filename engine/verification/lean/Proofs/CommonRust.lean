@@ -846,8 +846,8 @@ theorem lb_gets_of_ext {M M' : Memo} (hext : ∀ x v, M x = some v → M' x = so
     exact .cons hv (ih (fun r hr' => hall r (by simp [hr'])))
 
 theorem lb_one_read (p : eval.outcome.Place) :
-    eval.steps_lists.one_read p ⦃ r => r.val = [p] ⦄ := by
-  unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity
+    eval.copies.one_place p ⦃ r => r.val = [p] ⦄ := by
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity
   step*
 
 end Lemma.Link.Lists

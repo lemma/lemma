@@ -91,7 +91,7 @@ theorem made_cleanI (hS : Setup c c.ann) (hi : ∀ i, S.inst i → CleanI c.prog
   | .start h => hi _ h
   | .root => .mk (by simp)
   | .pending _ => .mk (by simp)
-  | .row _ _ _ _ => .mk (by simp)
+  | .row parent _ _ _ _ => clean_row (made_cleanI hS hi hf parent) _ _ _
   | .apply h _ => .mk fun x hx => by
     obtain ⟨a, -, rfl⟩ := List.mem_map.mp hx
     exact .pending (made_cleanF hS hi hf h)

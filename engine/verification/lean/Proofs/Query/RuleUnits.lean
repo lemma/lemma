@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.DirectChildren
+public import Proofs.Query.WalkCalls
+public import Proofs.Query.CollectionStore
 
 public import Proofs.Query.WalkAlong
 public import Proofs.Query.RuleUnsettled
@@ -11,6 +14,7 @@ ways of what reading them reads (`UnitReads`), by a walk along the path of each.
 @[expose] public section
 
 open Classical
+open Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
@@ -113,60 +117,73 @@ theorem factorsRead_length {rv : ReqVal} (h : ReqStepRoom rv) :
 def NamedRep (heap : eval.heap.Heap) (e : Usize × Usize × Usize) (f : Key × Nat × Nat × Int) :
     Prop := PathRep heap e.1.val f.1 ∧ NatRep e.2.1 f.2.1 ∧ NatRep e.2.2 f.2.2.1
 
-/-- The loop that copies the units of an amount. -/
-theorem named_factors_spec (fs : alloc.vec.Vec eval.request.ReqFactor)
-    (out : alloc.vec.Vec (Usize × Usize × Usize))
-    (hroom : out.val.length + fs.val.length ≤ Usize.max) :
-    eval.query.world.named_loop0_loop0 out fs 0#usize ⦃ r =>
-      r.val = out.val ++ fs.val.map fun rf => (rf.path, rf.measure, rf.unit) ⦄ := by
-  unfold eval.query.world.named_loop0_loop0
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × Usize => fs.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fs.val.length ∧
-      q.1.val = out.val ++ (fs.val.take q.2.val).map fun rf => (rf.path, rf.measure, rf.unit))
-  · rintro ⟨o, j⟩ ⟨hj, he⟩
-    dsimp only at hj he ⊢
-    unfold eval.query.world.named_loop0_loop0.body
-    by_cases hlt : j < alloc.vec.Vec.len fs
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < fs.val.length := by simpa using hlt
-      rw [HeapSpec.vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      have hol : o.val.length = out.val.length + j.val := by rw [he]; simp; omega
-      refine spec_bind (alloc.vec.Vec.push_spec o _ (by omega)) ?_
-      intro o1 ho1
-      obtain ⟨j1, hj1e, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      rw [hj1e, bind_ok, spec_ok]
-      refine ⟨⟨by dsimp only; omega, ?_⟩, by dsimp only; omega⟩
-      dsimp only
-      rw [ho1, he, hj1', List.take_succ_eq_append_getElem hlt', List.map_append, List.append_assoc]
-      rfl
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hje : fs.val.length ≤ j.val := by simpa using hlt
-      rw [he, List.take_of_length_le hje]
-  · exact ⟨by simp, by simp⟩
+abbrev NamedUnit := Usize × Usize × Usize
 
-/-- **`named`**: the units that reading the value reads, in order. -/
-theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
-    (hRV : ReqValRep ctx.request.values.val heap rv.val RV) (hroom : ReqStepRoom RV) :
-    eval.query.world.named ctx rv ⦃ out =>
-      List.Forall₂ (NamedRep heap) out.val RV.factorsRead ⦄ := by
-  have hbig := usize_big
-  have hlen := factorsRead_length hroom
-  unfold eval.query.world.named
-  refine spec_bind (Machine.amounts_factors_spec hRV hroom) ?_
-  rintro am ⟨ys, ham, hys⟩
-  rw [← hys] at hlen ⊢
+/-- Each named unit is a separate occurrence, even for repeated amounts. -/
+theorem named_factors_spec {M : Type} {slots : plan.typing.Slot M NamedUnit}
+    {active : M → Prop} {denied : M → eval.storage.Stop → Prop} {bound : Nat}
+    (write : QueryLists.KeyStore slots active denied bound) (room : bound ≤ Usize.max)
+    (fs : alloc.vec.Vec eval.request.ReqFactor) (out : alloc.vec.Vec NamedUnit)
+    (t : M) (live : active t) (hroom : out.val.length + fs.val.length ≤ bound) :
+    eval.query.world.append_named slots (alloc.vec.Vec.deref fs) out t ⦃ z =>
+      (z.1 = .Ok () ∧ active z.2.2 ∧
+        z.2.1.val = out.val ++ fs.val.map fun rf => (rf.path,rf.measure,rf.unit)) ∨
+      ∃ reason, z.1 = .Err reason ∧ denied z.2.2 reason ⦄ := by
+  unfold eval.query.world.append_named eval.query.world.append_named_loop
+  apply loop.spec_decr_nat
+    (measure := fun q : alloc.vec.Vec NamedUnit × M × Usize => fs.val.length - q.2.2.val)
+    (inv := fun q => active q.2.1 ∧ q.2.2.val ≤ fs.val.length ∧
+      q.1.val = out.val ++ (fs.val.take q.2.2.val).map fun rf => (rf.path,rf.measure,rf.unit))
+  · rintro ⟨o,s,j⟩ ⟨valid,hj,he⟩
+    dsimp only at valid hj he ⊢
+    unfold eval.query.world.append_named_loop.body
+    have length := Slice.len_val (alloc.vec.Vec.deref fs)
+    simp only [Slice.length,deref_val] at length
+    by_cases hlt : j < Slice.len (alloc.vec.Vec.deref fs)
+    · have hlt' : j.val < fs.val.length := by scalar_tac
+      have get : (alloc.vec.Vec.deref fs).val[j.val]? = some fs.val[j.val] := by
+        rw [deref_val,List.getElem?_eq_getElem hlt']
+      simp only [hlt, ↓reduceIte,Lemma.Link.typ_slice_index _ _ _ get,bind_ok]
+      have hol : o.val.length = out.val.length + j.val := by rw [he]; simp; omega
+      refine spec_bind (write.append room s o _ valid (by omega)) ?_
+      rintro ⟨res,s1,o1⟩ (⟨rfl,ho1,valid1⟩ | ⟨reason,rfl,stop⟩)
+      · simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
+        obtain ⟨j1,hj1e,hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by scalar_tac)
+        have hj1' : j1.val = j.val + 1 := by simpa using hj1v
+        rw [hj1e,bind_ok,spec_ok]
+        refine ⟨⟨valid1,by dsimp only; omega,?_⟩,by dsimp only; omega⟩
+        dsimp only
+        rw [ho1,he,hj1',List.take_succ_eq_append_getElem hlt',List.map_append,List.append_assoc]
+        rfl
+      ·
+        simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,spec_ok]
+        exact .inr ⟨reason,rfl,stop⟩
+    · simp only [hlt, ↓reduceIte,spec_ok]
+      have hje : fs.val.length ≤ j.val := by scalar_tac
+      rw [he,List.take_of_length_le hje]
+      exact .inl ⟨trivial,valid,rfl⟩
+  · exact ⟨live,by simp,by simp⟩
+
+theorem named_loop_spec {M : Type} {slots : plan.typing.Slot M NamedUnit}
+    {active : M → Prop} {denied : M → eval.storage.Stop → Prop} {bound : Nat}
+    (write : QueryLists.KeyStore slots active denied bound) (room : bound ≤ Usize.max)
+    (rq : eval.request.Request) (am : alloc.vec.Vec Usize) (ys : List ReqVal)
+    (ham : List.Forall₂ (Machine.AmRep rq.values.val heap) am.val ys)
+    (hlen : (ys.flatMap Machine.amountFactors).length ≤ bound) (s : M) (live : active s) :
+    eval.query.world.try_named_loop slots rq s am (alloc.vec.Vec.new NamedUnit) 0#usize ⦃ r =>
+      (∃ out, r.1 = .Ok out ∧ active r.2 ∧
+        List.Forall₂ (NamedRep heap) out.val (ys.flatMap Machine.amountFactors)) ∨
+      ∃ reason, r.1 = .Err reason ∧ denied r.2 reason ⦄ := by
   have hal := ham.length_eq
   have hamax := alloc.vec.Vec.len_ineq am
-  unfold eval.query.world.named_loop0
+  unfold eval.query.world.try_named_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × Usize => am.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ am.val.length ∧
-      List.Forall₂ (NamedRep heap) q.1.val ((ys.take q.2.val).flatMap Machine.amountFactors))
-  · rintro ⟨o, k⟩ ⟨hk, hf⟩
+    (measure := fun q : M × alloc.vec.Vec NamedUnit × Usize => am.val.length - q.2.2.val)
+    (inv := fun q => active q.1 ∧ q.2.2.val ≤ am.val.length ∧
+      List.Forall₂ (NamedRep heap) q.2.1.val ((ys.take q.2.2.val).flatMap Machine.amountFactors))
+  · rintro ⟨t, o, k⟩ ⟨valid, hk, hf⟩
     dsimp only at hk hf ⊢
-    unfold eval.query.world.named_loop0.body
+    unfold eval.query.world.try_named_loop.body
     by_cases hlt : k < alloc.vec.Vec.len am
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < am.val.length := by simpa using hlt
@@ -181,7 +198,7 @@ theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
           (ys.take k.val).flatMap Machine.amountFactors ++ fl := by
         rw [List.take_add_one, hy, List.flatMap_append]
         simp [Machine.amountFactors]
-      have hle : ((ys.take (k.val + 1)).flatMap Machine.amountFactors).length ≤ Usize.max / 32 := by
+      have hle : ((ys.take (k.val + 1)).flatMap Machine.amountFactors).length ≤ bound := by
         refine le_trans ?_ hlen
         conv_rhs => rw [← List.take_append_drop (k.val + 1) ys, List.flatMap_append,
           List.length_append]
@@ -189,12 +206,16 @@ theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
       have hol := hf.length_eq
       have hvl := h3.length_eq
       rw [htake, List.length_append] at hle
-      refine spec_bind (named_factors_spec v o (by omega)) ?_
-      intro o1 ho1
+      refine spec_bind (named_factors_spec write room v o t valid (by omega)) ?_
+      rintro ⟨res,o1,s1⟩ (⟨rfl,valid1,ho1⟩ | ⟨reason,rfl,stop⟩)
+      case inr =>
+        simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,WorldId.from_err,spec_ok]
+        exact .inr ⟨reason,rfl,stop⟩
+      simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
       obtain ⟨k1, hk1e, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
       have hk1' : k1.val = k.val + 1 := by simpa using hk1v
       rw [hk1e, bind_ok, spec_ok]
-      refine ⟨⟨by dsimp only; omega, ?_⟩, by dsimp only; omega⟩
+      refine ⟨⟨valid1,by dsimp only; omega, ?_⟩, by dsimp only; omega⟩
       dsimp only
       rw [ho1, hk1', htake]
       refine List.rel_append hf ?_
@@ -204,8 +225,26 @@ theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
       have hke : ys.length ≤ k.val := by
         have : am.val.length ≤ k.val := by simpa using hlt
         omega
-      rwa [List.take_of_length_le hke] at hf
-  · exact ⟨by simp, by simp [alloc.vec.Vec.new]⟩
+      rw [List.take_of_length_le hke] at hf
+      exact .inl ⟨o,rfl,valid,hf⟩
+  · exact ⟨live,by simp,by simp [alloc.vec.Vec.new]⟩
+
+/-- **`named`**: the units that reading the value reads, in order. -/
+theorem named_spec (ctx : eval.context.Ctx) {rv : Usize} {RV : ReqVal}
+    (hRV : ReqValRep ctx.request.values.val heap rv.val RV) (hroom : ReqStepRoom RV) :
+    eval.query.world.try_named (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) ctx rv ()
+      ⦃ r => ∃ out, r = (.Ok out,()) ∧
+      List.Forall₂ (NamedRep heap) out.val RV.factorsRead ⦄ := by
+  have hlen := factorsRead_length hroom
+  obtain ⟨am,ys,call,ham,hys⟩ := Machine.try_amounts_ok hRV hroom
+  rw [← hys] at hlen ⊢
+  unfold eval.query.world.try_named
+  simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  refine spec_mono (named_loop_spec (QueryLists.direct_store _) (by omega)
+    ctx.request am ys ham hlen () trivial) ?_
+  rintro ⟨res,⟨⟩⟩ (⟨out,rfl,-,rep⟩ | ⟨reason,-,bad⟩)
+  · exact ⟨out,rfl,rep⟩
+  · contradiction
 
 /-! ## What reading a unit reads -/
 
@@ -233,31 +272,32 @@ theorem unitOk_of_shape (hS : Setup c c.ann) (A : At nodes c (wide c) R E id.val
 theorem size_read_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {i e : Usize} {I : Instance}
     (hI : InstanceRep nodes heap i.val I) {m u : Nat} (he : ExprRep nodes e.val (.sizeOf m u))
     {own : eval.query.table.IdSet} {T : Place → Prop} (ho : PlacesOf ps own T) :
-    eval.query.world.World.size_read W heap i e own ⦃ r =>
+    Lemma.Link.WorldStorage.directSize W heap i e own ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
         Grew nodes heap r.2.2.1 1 ∧
         PlacesOf ps' r.2.2.2 fun σ => T σ ∨ σ = ⟨I.sizeFrame, .sizeOf m u⟩ ⦄ := by
   have hbig := usize_big
-  unfold eval.query.world.World.size_read
+  unfold Lemma.Link.WorldStorage.directSize eval.query.world.World.try_size_read
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,
+    Link.WorldStorage.try_insert_eq,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated]
   refine spec_bind (table_room_spec _) ?_
   intro r hr
   cases r with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, uncurry,spec_ok]
     subst hr
     rfl
   | Ok _ =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,Std.bind_assoc,uncurry]
   have hlen : heap.cells.val.length ≤ heapRoom := by simpa using hr
   refine spec_bind (kd_make_frame_spec heap i none I none A.known.wf (by omega) hI trivial) ?_
   rintro ⟨f, heap1⟩ ⟨hg1, hf⟩
   dsimp only at hg1 hf
-  simp only [uncurry]
   obtain ⟨M1, A1⟩ := A.grew hg1
   refine spec_bind (insert_id_spec A1 (q := { frame := f, expr := e })
     (ρ := ⟨I.sizeFrame, .sizeOf m u⟩) ⟨hf, he⟩ ho) ?_
   rintro ⟨r, W1, own1⟩ hr1
-  simp only [uncurry, spec_ok]
+  simp only [spec_ok]
   refine (hr1.after M1).mono fun _ ps' h => ⟨hg1, h⟩
 
 /-- **`World::unit_reads_of`**: the way of what reading a unit along a path reads. -/
@@ -265,7 +305,7 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (wide c) π)
     {f : Key × Nat × Nat × Int} (hok : UnitOk nodes c f) {p m u : Usize}
     (hf : NamedRep heap (p, m, u) f) :
-    eval.query.world.World.unit_reads_of W heap p m u ⦃ r =>
+    Link.WorldStorage.directUnit W heap p m u ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun k ps' =>
         WayOf ps' r.2.1.ways k.val (UnitRead (wide c) f) ⦄ := by
   obtain ⟨⟨d, hsite⟩, hnode⟩ := hok
@@ -276,16 +316,23 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
   have hiff : ∀ ρ, (∃ rs, Late.UnitReads (wide c) f rs ∧ ρ ∈ rs) ↔ _ := fun ρ => by
     simp only [wide, Late.unitReads_whole]
     exact Walk.unitReads_iff (w := c.widening c.ann) hPl hIn (f := f) (ρ := ρ)
-  unfold eval.query.world.World.unit_reads_of
+  unfold Link.WorldStorage.directUnit eval.query.world.World.try_unit_reads_of
+  simp only [Link.WorldStorage.try_walk_eq,Link.WorldStorage.try_size_eq,
+    Link.QueryTable.direct_new_ids,Link.QueryTable.direct_insert_id,Std.bind_assoc,
+    uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+  refine spec_bind (Pₘ := fun r => Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun k ps' =>
+    WayOf ps' r.2.1.ways k.val (UnitRead (wide c) f)) ?_ ?_
+  case refine_2 =>
+    rintro ⟨r,t,g,⟨⟩⟩ post
+    exact (spec_ok _).mpr post
   refine spec_bind (walk_spec hS hrep A hnl (rowsTyped_of_site hS hsite) hp) ?_
   rintro ⟨r, W1, heap1⟩ hr1
-  simp only [uncurry]
   cases r with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [bind_ok, from_halt, spec_ok]
     exact hr1.err
   | Ok k =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  simp only [bind_ok]
   obtain ⟨ps1, n1, M1, K1, -, wk, hk, hwk⟩ := hr1
   dsimp only at M1 K1 hk hwk
   have A1 := A.next M1 K1
@@ -295,16 +342,17 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
   rw [hN] at he
   refine spec_bind idSet_new_spec ?_
   intro s0 hs0
+  refine spec_bind idSet_new_spec ?_
+  intro s1 hs1
   rw [HeapSpec.vec_index_ok hk, bind_ok]
-  refine spec_bind ((WaysOf.empty hs0).insert K1.core.waysRoom hwk.2) ?_
+  refine spec_bind ((WaysOf.empty hs1).insert K1.core.waysRoom hwk.2) ?_
   rintro ⟨_, before⟩ hb
   dsimp only at hb
-  simp only [uncurry]
   rcases hwk.1 with ⟨hst, hno⟩ | ⟨⟨i, way⟩, I, rs, hst, hi, hI, hway⟩
   · rw [hst]
     simp only
     refine spec_bind (add_way_spec A1 (PlacesOf.empty hs0) hb) ?_
-    rintro ⟨r, W2⟩ hr
+    rintro ⟨r, W2, ⟨⟩⟩ hr
     simp only [uncurry, spec_ok]
     refine (hr.after M1).mono fun _ ps' ⟨_, h⟩ => h.congr fun σ => ?_
     unfold UnitRead
@@ -321,7 +369,6 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
     dsimp only at hI hway ⊢
     refine spec_bind (size_read_spec A1 hI he (PlacesOf.empty hs0)) ?_
     rintro ⟨r, W2, heap2, own1⟩ hr
-    simp only [uncurry]
     cases r with
     | Err h =>
       simp only [bind_ok, from_halt, spec_ok]
@@ -335,9 +382,8 @@ theorem unit_reads_of_spec (hS : Setup c c.ann) (hrep : c.Fits)
     refine spec_bind (hb2.insert K2.core.waysRoom (WayOf.move K1.core M2 hway)) ?_
     rintro ⟨_, before1⟩ hb1
     dsimp only at hb1
-    simp only [uncurry]
     refine spec_bind (add_way_spec A2 hown hb1) ?_
-    rintro ⟨r, W3⟩ hr
+    rintro ⟨r, W3, ⟨⟩⟩ hr
     simp only [uncurry, spec_ok]
     refine (hr.after (M1.trans M2)).mono fun _ ps' ⟨_, h⟩ => h.congr fun σ => ?_
     unfold UnitRead
@@ -367,34 +413,38 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
       k.val ≤ us.length → At nodes c (wide c) R E id.val π pi W heap ps →
       List.Forall₂ (NamedRep heap) fs.val us →
       WaysOf ps W.ways ways (fun ρ => ∃ f ∈ us.take k.val, UnitRead (wide c) f ρ) →
-      eval.query.world.World.unit_ways_loop W heap fs ways k ⦃ r =>
-        Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun s ps' =>
+      eval.query.world.World.try_unit_ways_loop Lemma_irEvalQueryWorldRecordBuffer
+        Lemma_irEvalTableIndexBuffer Lemma_irEvalStepsApplicationBuffer Lemma_irEvalCellsFrameBuffer
+        (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+        (Lemma_irPlanTypingSlot _) Lemma_irEvalPathsPathBuffer W heap fs () ways k ⦃ r =>
+        Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun s ps' =>
           WaysOf ps' r.2.1.ways s fun ρ => ∃ f ∈ us, UnitRead (wide c) f ρ ⦄ := by
   intro n
   induction n with
   | zero =>
     intro W heap ps ways k hn hk A hfs hw
-    unfold eval.query.world.World.unit_ways_loop
+    unfold eval.query.world.World.try_unit_ways_loop
     rw [loop.eq_def]
     refine spec_bind ?_ (fun _ h => h)
     dsimp only
-    unfold eval.query.world.World.unit_ways_loop.body
+    unfold eval.query.world.World.try_unit_ways_loop.body
     have hl := hfs.length_eq
-    have hlt : ¬ (k < Slice.len fs) := by simp; omega
+    have hlt : k ≥ Slice.len fs := by simp; omega
     simp only [hlt, ↓reduceIte, spec_ok]
     rw [List.take_of_length_le (by omega)] at hw
     exact A.ok hw
   | succ n ih =>
     intro W heap ps ways k hn hk A hfs hw
-    unfold eval.query.world.World.unit_ways_loop
+    unfold eval.query.world.World.try_unit_ways_loop
     rw [loop.eq_def]
     refine spec_bind ?_ (fun _ h => h)
     dsimp only
-    unfold eval.query.world.World.unit_ways_loop.body
+    unfold eval.query.world.World.try_unit_ways_loop.body
     have hl := hfs.length_eq
     have hlt' : k.val < fs.val.length := by omega
-    have hlt : k < Slice.len fs := by simpa using hlt'
-    simp only [hlt, ↓reduceIte]
+    have hlt : ¬ k ≥ Slice.len fs := by simp; omega
+    simp only [hlt, ↓reduceIte, Link.WorldStorage.try_unit_eq, direct_insert_id,
+      Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated]
     refine spec_bind (world_room_spec A.known.core) ?_
     intro r hr
     cases r with
@@ -411,7 +461,6 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
     simp only [uncurry]
     refine spec_bind (unit_reads_of_spec hS hrep A hnl (hok f (List.mem_of_getElem? hf)) hnamed) ?_
     rintro ⟨r, W1, heap1⟩ hr1
-    simp only [uncurry]
     cases r with
     | Err h =>
       simp only [bind_ok, from_halt, spec_ok]
@@ -425,7 +474,6 @@ theorem unit_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
     refine spec_bind (hw1.insert K1.core.waysRoom hway) ?_
     rintro ⟨_, ways1⟩ hw2
     dsimp only at hw2
-    simp only [uncurry]
     have hfmax := fs.property
     obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
     have hk1' : k1.val = k.val + 1 := by simpa using hk1v
@@ -449,13 +497,17 @@ theorem unit_ways_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hnl : ¬ LeafW (wide c) π) {fs : Slice (Usize × Usize × Usize)}
     {us : List (Key × Nat × Nat × Int)} (hok : ∀ f ∈ us, UnitOk nodes c f)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hfs : List.Forall₂ (NamedRep heap) fs.val us) :
-    eval.query.world.World.unit_ways W heap fs ⦃ r =>
+    Link.WorldStorage.directUnitWays W heap fs ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun s ps' =>
         WaysOf ps' r.2.1.ways s fun ρ => ∃ f ∈ us, UnitRead (wide c) f ρ ⦄ := by
-  unfold eval.query.world.World.unit_ways
+  unfold Link.WorldStorage.directUnitWays eval.query.world.World.try_unit_ways
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,
+    eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
   refine spec_bind idSet_new_spec ?_
   intro s0 hs0
-  exact unit_loop_spec hS hrep hnl hok _ W heap ps s0 0#usize rfl (by simp) A hfs
-    (WaysOf.congr (WaysOf.empty hs0) fun σ => by simp)
+  refine spec_bind (unit_loop_spec hS hrep hnl hok _ W heap ps s0 0#usize rfl (by simp) A hfs
+    (WaysOf.congr (WaysOf.empty hs0) fun σ => by simp)) ?_
+  rintro ⟨r,t,g,⟨⟩⟩ h
+  exact (spec_ok _).mpr h
 
 end Lemma.Link.WorldEnsure

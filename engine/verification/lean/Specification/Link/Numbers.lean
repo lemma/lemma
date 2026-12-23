@@ -133,18 +133,60 @@ def Rational.Valid (a : math.rationals.Rational) : Prop := Operand a
 
 /-! ### The working precision -/
 
+/-- Precision observes the checked computation with all its requests granted. -/
+abbrev ArithmeticRun (α : Type) := ∀ {M : Type}, plan.premises.TableBuffer M U32 → M →
+  Result (core.result.Result α eval.storage.Stop × M)
+
+namespace Approximate
+
+def granted {α : Type} (run : ArithmeticRun α) : Result α := do
+  let (r, _) ← run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) ()
+  plan.types.copied r
+
+def sqrt (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_sqrt slot s a)
+
+def exp (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_exp slot s a)
+
+def log (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_log slot s a)
+
+def sin (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_sin slot s a)
+
+def cos (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_cos slot s a)
+
+def tan (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_tan slot s a)
+
+def asin (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_asin slot s a)
+
+def acos (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_acos slot s a)
+
+def atan (a : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_atan slot s a)
+
+def power (a b : math.rationals.Rational) : Result math.approximate.Approximation :=
+  granted (fun slot s => math.approximate.try_power slot s a b)
+
+end Approximate
+
 /-- The Rust functions of the approximate functions of one operand. -/
 def approximateUnary : Ir.Op →
     Option (math.rationals.Rational → Result math.approximate.Approximation)
-  | .sqrt => some math.approximate.sqrt
-  | .exp => some math.approximate.exp
-  | .log => some math.approximate.log
-  | .sin => some math.approximate.sin
-  | .cos => some math.approximate.cos
-  | .tan => some math.approximate.tan
-  | .atan => some math.approximate.atan
-  | .asin => some math.approximate.asin
-  | .acos => some math.approximate.acos
+  | .sqrt => some Approximate.sqrt
+  | .exp => some Approximate.exp
+  | .log => some Approximate.log
+  | .sin => some Approximate.sin
+  | .cos => some Approximate.cos
+  | .tan => some Approximate.tan
+  | .atan => some Approximate.atan
+  | .asin => some Approximate.asin
+  | .acos => some Approximate.acos
   | _ => none
 
 /-- What the working precision of the Rust decides: the Rust function on the
@@ -153,7 +195,7 @@ approximate function, nothing is undecided. -/
 def δRust : Ir.Precision := fun op x y =>
   match op with
   | .pow => ¬ ∃ a b, Rational.Valid a ∧ Rational.Valid b ∧ Rational.toQ a = x ∧
-      Rational.toQ b = y ∧ math.approximate.power a b = ok .NotDecided
+      Rational.toQ b = y ∧ Approximate.power a b = ok .NotDecided
   | op => ∀ f, approximateUnary op = some f →
       ¬ ∃ a, Rational.Valid a ∧ Rational.toQ a = x ∧ f a = ok .NotDecided
 

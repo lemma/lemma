@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.WorldStep
 public import Proofs.Query.WorldDemand
@@ -63,15 +64,23 @@ theorem At.ok (A : At nodes c w R E id π pi W heap ps) {T : Type} {t : T} {Q : 
 /-! ## Room -/
 
 /-- `table::room`. -/
-theorem table_room_spec (i : Usize) : eval.query.table.room i ⦃ r => match r with
+theorem table_room_exact (i : Usize) : eval.query.table.room i ⦃ r => match r with
       | .Ok _ => i.val ≤ heapRoom
-      | .Err h => h = .Stop .Index ⦄ := by
+      | .Err h => h = .Stop .Index ∧ heapRoom < i.val ⦄ := by
   unfold eval.query.table.room
   refine spec_bind (Machine.room_spec i) ?_
   intro r hr
   cases r with
   | Ok _ => simpa using hr
-  | Err s => simp only [spec_ok]; rw [hr.1]
+  | Err s => exact (spec_ok _).mpr ⟨congrArg _ hr.1, hr.2⟩
+
+theorem table_room_spec (i : Usize) : eval.query.table.room i ⦃ r => match r with
+      | .Ok _ => i.val ≤ heapRoom
+      | .Err h => h = .Stop .Index ⦄ := by
+  refine spec_mono (table_room_exact i) ?_
+  rintro (ok | stop) h
+  · exact h
+  · exact h.1
 
 /-- **`World::room`**: the cells, the places and the ways are within an 8th of the indices, or a
 stop for the indices. -/
@@ -115,7 +124,7 @@ theorem rule_id_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome
     (hp : PlaceRep nodes heap p ρ) :
     eval.query.world.World.rule_id W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
       fun i ps' => ps'[i.val]? = some ρ ⦄ := by
-  unfold eval.query.world.World.rule_id
+  rw [Lemma.Link.WorldStorage.rule_eq]
   refine spec_bind (world_id_core A.known.core hp) ?_
   rintro ⟨r, W1⟩ ⟨ps1, n, hpre, hlen, hW1, he, hf, hwt, hpv, hask, hrec, hr⟩
   dsimp only at hW1 he hf hwt hpv hask hrec hr ⊢
@@ -206,9 +215,9 @@ theorem NeedOf.move {q : eval.outcome.Place} (h : NeedOf nodes c w W heap ps π 
 place itself is needed first. -/
 theorem recall_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) (hb : Below w c.ann π ρ) :
-    eval.query.world.World.recall W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
+    Lemma.Link.WorldStorage.directRecall W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
       fun t ps' => RecAt nodes heap ps' r.2.ways w ρ t (R ρ) ⦄ := by
-  unfold eval.query.world.World.recall
+  rw [Lemma.Link.WorldStorage.recall_eq]
   refine spec_bind (rule_id_spec A hp) ?_
   rintro ⟨r, W1⟩ hr
   simp only [uncurry]
@@ -257,9 +266,9 @@ theorem recall_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.
 rounds read late. -/
 theorem late_spec (A : At nodes c w R E id π pi W heap ps) (hc : w.cut) {p : eval.outcome.Place}
     {ρ : Place} (hp : PlaceRep nodes heap p ρ) (hg : Near w c.ann π ρ) :
-    eval.query.world.World.late W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
+    Lemma.Link.WorldStorage.directLate W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
       fun t ps' => LateAt nodes heap ps' r.2.ways t (E ρ) ∧ InLater r.2 ps' ρ ⦄ := by
-  unfold eval.query.world.World.late
+  rw [Lemma.Link.WorldStorage.late_eq]
   refine spec_bind (rule_id_spec A hp) ?_
   rintro ⟨r, W1⟩ hr
   simp only [uncurry]
@@ -324,9 +333,9 @@ theorem late_spec (A : At nodes c w R E id π pi W heap ps) (hc : w.cut) {p : ev
 /-- **`World::rep`** of a place below `π`: the rep of its record. -/
 theorem rep_spec (A : At nodes c w R E id π pi W heap ps) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) (hb : Below w c.ann π ρ) :
-    eval.query.world.World.rep W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
+    Lemma.Link.WorldStorage.directRep W p ⦃ r => Post nodes c w R E id π W heap ps r.1 r.2 heap
       fun t _ => RepRep nodes heap t (R ρ).rep ∧ Late.ARec.Rep w ρ (R ρ) ⦄ := by
-  unfold eval.query.world.World.rep
+  unfold Lemma.Link.WorldStorage.directRep
   refine spec_bind (recall_spec A hp hb) ?_
   rintro ⟨r, W1⟩ hr
   simp only [uncurry]

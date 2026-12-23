@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectKeyOps
 
 public import Proofs.Query.RustSearch
 public import Proofs.Query.RustRep
@@ -24,146 +25,67 @@ open Lemma.Link Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Ir Lemma.Ir.AbsS
 
 /-! ## The values of the parts -/
 
-theorem push_values_loop0_spec (parts : eval.query.table.Parts)
-    (ws : alloc.vec.Vec eval.outcome.Outcome)
-    (hroom : ws.val.length + parts.insts.items.val.length ≤ Usize.max) :
-    eval.query.astep.push_values_loop0 ws parts 0#usize ⦃ r =>
-      r.1.val = ws.val ++ parts.insts.items.val.map eval.outcome.Outcome.Val ∧
-        r.2.1 = parts.lists ∧ r.2.2 = parts.other ⦄ := by
-  unfold eval.query.astep.push_values_loop0
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Outcome × Usize =>
-      parts.insts.items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ parts.insts.items.val.length ∧
-      q.1.val = ws.val ++ (parts.insts.items.val.take q.2.val).map eval.outcome.Outcome.Val)
-  · rintro ⟨v, j⟩ ⟨hj, hv⟩
-    dsimp only at hj hv ⊢
-    unfold eval.query.astep.push_values_loop0.body
-    by_cases hlt : j < alloc.vec.Vec.len parts.insts.items
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < parts.insts.items.val.length := by scalar_tac
-      rw [vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
-        (eval.outcome.Outcome.Val parts.insts.items.val[j.val]) (by
-          rw [hv]; simp [List.length_take]; omega))
-      rw [hv1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨?_, ?_⟩, ?_⟩
-      · show j1.val ≤ _
-        omega
-      · show v1.val = _
-        rw [hv1v, hv, hj1', List.take_succ_eq_append_getElem hlt']
-        simp only [List.map_append, List.map_cons, List.map_nil, List.append_assoc]
-      · show _ - j1.val < _ - j.val
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok, and_true]
-      have hge : parts.insts.items.val.length ≤ j.val := by scalar_tac
-      rw [hv, List.take_of_length_le hge]
-  · exact ⟨by simp, by simp⟩
 
-theorem push_values_loop1_spec (is : eval.query.table.IdSet)
-    (ws : alloc.vec.Vec eval.outcome.Outcome)
-    (hroom : ws.val.length + is.items.val.length ≤ Usize.max) :
-    eval.query.astep.push_values_loop1 ws is 0#usize ⦃ r =>
-      r.val = ws.val ++ is.items.val.map eval.outcome.Outcome.Val ⦄ := by
-  unfold eval.query.astep.push_values_loop1
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Outcome × Usize => is.items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ is.items.val.length ∧
-      q.1.val = ws.val ++ (is.items.val.take q.2.val).map eval.outcome.Outcome.Val)
-  · rintro ⟨v, j⟩ ⟨hj, hv⟩
-    dsimp only at hj hv ⊢
-    unfold eval.query.astep.push_values_loop1.body
-    by_cases hlt : j < alloc.vec.Vec.len is.items
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < is.items.val.length := by scalar_tac
-      rw [vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
-        (eval.outcome.Outcome.Val is.items.val[j.val]) (by
-          rw [hv]; simp [List.length_take]; omega))
-      rw [hv1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨?_, ?_⟩, ?_⟩
-      · show j1.val ≤ _
-        omega
-      · show v1.val = _
-        rw [hv1v, hv, hj1', List.take_succ_eq_append_getElem hlt']
-        simp only [List.map_append, List.map_cons, List.map_nil, List.append_assoc]
-      · show _ - j1.val < _ - j.val
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : is.items.val.length ≤ j.val := by scalar_tac
-      rw [hv, List.take_of_length_le hge]
-  · exact ⟨by simp, by simp⟩
+open Lemma.plan.occurrences.Direct.Insts
 
-theorem push_values_loop2_spec (is : eval.query.table.IdSet)
-    (ws : alloc.vec.Vec eval.outcome.Outcome)
-    (hroom : ws.val.length + is.items.val.length ≤ Usize.max) :
-    eval.query.astep.push_values_loop2 ws is 0#usize ⦃ r =>
-      r.val = ws.val ++ is.items.val.map eval.outcome.Outcome.Val ⦄ := by
-  unfold eval.query.astep.push_values_loop2
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Outcome × Usize => is.items.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ is.items.val.length ∧
-      q.1.val = ws.val ++ (is.items.val.take q.2.val).map eval.outcome.Outcome.Val)
-  · rintro ⟨v, j⟩ ⟨hj, hv⟩
-    dsimp only at hj hv ⊢
-    unfold eval.query.astep.push_values_loop2.body
-    by_cases hlt : j < alloc.vec.Vec.len is.items
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < is.items.val.length := by scalar_tac
-      rw [vec_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
-        (eval.outcome.Outcome.Val is.items.val[j.val]) (by
-          rw [hv]; simp [List.length_take]; omega))
-      rw [hv1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨?_, ?_⟩, ?_⟩
-      · show j1.val ≤ _
-        omega
-      · show v1.val = _
-        rw [hv1v, hv, hj1', List.take_succ_eq_append_getElem hlt']
-        simp only [List.map_append, List.map_cons, List.map_nil, List.append_assoc]
-      · show _ - j1.val < _ - j.val
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : is.items.val.length ≤ j.val := by scalar_tac
-      rw [hv, List.take_of_length_le hge]
-  · exact ⟨by simp, by simp⟩
+abbrev witnessSlot := Lemma_irPlanTypingSlot eval.outcome.Outcome
+abbrev witnessBuffer := Lemma_irEvalQueryAstepWitnessBuffer
 
-/-- The number of ids of the parts. -/
+theorem push_items_spec (ws : alloc.vec.Vec eval.outcome.Outcome) (items : Slice Usize)
+    (hroom : ws.val.length + items.val.length ≤ Usize.max) :
+    ∃ dst, eval.query.astep.push_items witnessSlot ws items () = ok (.Ok (),dst,()) ∧
+      dst.val = ws.val ++ items.val.map eval.outcome.Outcome.Val := by
+  suffices ∀ (v : alloc.vec.Vec eval.outcome.Outcome) (i : Usize),
+      v.val.length = ws.val.length + i.val →
+      ∃ dst, eval.query.astep.push_items_loop witnessSlot v items () i = ok (.Ok (),dst,()) ∧
+        dst.val = v.val ++ (items.val.drop i.val).map eval.outcome.Outcome.Val by
+    simpa [eval.query.astep.push_items] using this ws 0#usize (by simp)
+  intro v i len
+  induction i using WellFounded.induction (measure (fun i : Usize => items.val.length - i.val)).wf
+    generalizing v with
+  | h i ih =>
+    unfold eval.query.astep.push_items_loop
+    rw [loop.eq_1]
+    dsimp only
+    rw [eval.query.astep.push_items_loop.body]
+    by_cases done : i ≥ Slice.len items
+    · have ge : items.val.length ≤ i.val := by scalar_tac
+      exact ⟨v,by simp [done],by simp [List.drop_eq_nil_of_le ge]⟩
+    have lt : i.val < items.val.length := by scalar_tac
+    obtain ⟨dst,push,eq⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v
+      (eval.outcome.Outcome.Val items.val[i.val]) (by omega))
+    obtain ⟨j,inc,step⟩ := usize_add_ok (x := i) (y := 1#usize) (by scalar_tac)
+    have succ : j.val = i.val + 1 := by simpa using step
+    obtain ⟨out,run,final⟩ := ih j (by change items.val.length - j.val < items.val.length - i.val; omega) dst
+      (by rw [eq]; simp; omega)
+    refine ⟨out,?_,?_⟩
+    · simp only [done,ite_false,slice_index_ok (List.getElem?_eq_getElem lt),bind_ok,
+        witnessSlot,Lemma_irPlanTypingSlot.store,push,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,inc]
+      exact run
+    · rw [final,eq,succ,List.append_assoc,List.singleton_append,List.drop_eq_getElem_cons lt,
+        List.map_cons]
+
 def partsLen (p : eval.query.table.Parts) : Nat :=
   p.insts.items.val.length + p.lists.items.val.length + p.other.items.val.length
 
 /-- `push_values`: the instances, then the lists, then the other values of the parts. -/
 theorem push_values_spec (ws : alloc.vec.Vec eval.outcome.Outcome) (parts : eval.query.table.Parts)
     (hroom : ws.val.length + partsLen parts ≤ Usize.max) :
-    eval.query.astep.push_values ws parts ⦃ r =>
-      r.val = ws.val ++ (parts.insts.items.val ++ parts.lists.items.val ++ parts.other.items.val).map
-        eval.outcome.Outcome.Val ⦄ := by
-  unfold eval.query.astep.push_values
+    ∃ dst, eval.query.astep.push_values witnessSlot ws parts () = ok (.Ok (),dst,()) ∧
+      dst.val = ws.val ++ (parts.insts.items.val ++ parts.lists.items.val ++
+        parts.other.items.val).map eval.outcome.Outcome.Val := by
   unfold partsLen at hroom
-  obtain ⟨⟨w0, l0, o0⟩, h0, hw0, hl0, ho0⟩ :=
-    spec_imp_exists (push_values_loop0_spec parts ws (by omega))
-  dsimp only at hw0 hl0 ho0
-  subst hl0 ho0
-  rw [h0, bind_ok]
-  show (do
-    let ws2 ← eval.query.astep.push_values_loop1 w0 parts.lists 0#usize
-    eval.query.astep.push_values_loop2 ws2 parts.other 0#usize) ⦃ _ ⦄
-  obtain ⟨w1, h1, hw1⟩ := spec_imp_exists (push_values_loop1_spec parts.lists w0 (by
-    rw [hw0]; simp; omega))
-  rw [h1, bind_ok]
-  apply spec_mono (push_values_loop2_spec parts.other w1 (by rw [hw1, hw0]; simp; omega))
-  intro r hr
-  rw [hr, hw1, hw0]
-  simp
+  obtain ⟨w0,h0,hw0⟩ := push_items_spec ws (alloc.vec.Vec.deref parts.insts.items)
+    (by rw [deref_val]; omega)
+  obtain ⟨w1,h1,hw1⟩ := push_items_spec w0 (alloc.vec.Vec.deref parts.lists.items)
+    (by rw [hw0]; simp [deref_val]; omega)
+  obtain ⟨w2,h2,hw2⟩ := push_items_spec w1 (alloc.vec.Vec.deref parts.other.items)
+    (by rw [hw1,hw0]; simp [deref_val]; omega)
+  refine ⟨w2,?_,?_⟩
+  · simp only [eval.query.astep.push_values,h0,h1,h2,bind_ok,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch]
+  · simp [hw2,hw1,hw0,deref_val]
 
 /-- The values of parts that stand for `q`, as outcomes, stand for `partOuts q`. -/
 theorem parts_outcomes {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -263,11 +185,12 @@ theorem push_after {nodes : List ir.program.Node} {heap heap1 : eval.heap.Heap}
     {parts : eval.query.table.Parts} {q : AParts} (hp : PartsRep nodes heap parts q)
     (hroom : ws1.val.length + partsLen parts ≤ Usize.max) :
     (do
-      let ws2 ← eval.query.astep.push_values ws1 parts
-      ok (heap1, ws2)) ⦃ WitPost nodes heap ws (W ++ partOuts q) ⦄ := by
-  obtain ⟨ws2, h2, hv2⟩ := spec_imp_exists (push_values_spec ws1 parts hroom)
-  rw [h2, bind_ok, spec_ok]
-  refine ⟨hx, hwf1, hsm1, hlen, pre ++ _, by rw [hv2, hws1, List.append_assoc], ?_⟩
+      let (r,ws2,next) ← eval.query.astep.push_values witnessSlot ws1 parts ()
+      ok (r,heap1,ws2,next)) ⦃ r => r.1 = .Ok () ∧
+        WitPost nodes heap ws (W ++ partOuts q) (r.2.1,r.2.2.1) ⦄ := by
+  obtain ⟨ws2,h2,hv2⟩ := push_values_spec ws1 parts hroom
+  simp only [h2,bind_ok,uncurry,spec_ok]
+  refine ⟨trivial,hx, hwf1, hsm1, hlen, pre ++ _, by rw [hv2, hws1, List.append_assoc], ?_⟩
   exact List.rel_append hpre ((parts_outcomes hp).imp fun _ _ h => Lemma.Link.HeapSpec.heapExtends_outcome hx h)
 
 /-- **`push_witnesses`**: the witnesses of a rep in a mode, exactly `AbsStep.witnesses`, in order. -/
@@ -278,8 +201,9 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
     {rep : eval.query.table.Rep} {a : ARep} (hr : RepRep ctx.program.exprs.nodes.val heap rep a)
     (mode : eval.query.astep.Mode) (hv : mode = .Values → ∀ q, a ≠ .top q)
     (ws : alloc.vec.Vec eval.outcome.Outcome) (hwr : ws.val.length + 3 + repLen rep ≤ Usize.max) :
-    eval.query.astep.push_witnesses ctx heap p rep mode ws ⦃
-      WitPost ctx.program.exprs.nodes.val heap ws (witnesses c ρ a (modeOf' mode)) ⦄ := by
+    eval.query.astep.push_witnesses witnessBuffer ctx heap p rep mode ws () ⦃ r =>
+      r.1 = .Ok () ∧ WitPost ctx.program.exprs.nodes.val heap ws
+        (witnesses c ρ a (modeOf' mode)) (r.2.1,r.2.2.1) ⦄ := by
   unfold WitRoom at hroom
   rcases rep with parts | r | ⟨f, parts⟩ <;> rcases a with q | r' | ⟨f', q⟩ <;>
     simp only [RepRep] at hr
@@ -289,15 +213,12 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
     | Pass =>
       obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ := present_witness_spec hE hwf hsm (by omega) hΦ
       obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
-      simp only [eval.query.astep.push_witnesses, ho, bind_ok]
-      show (do
-        let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))
-        let ws3 ← eval.query.astep.push_values ws1 parts
-        ok (heap1, ws3)) ⦃ _ ⦄
-      rw [h2, bind_ok, bind_ok]
+      simp only [eval.query.astep.push_witnesses,Lemma_irPlanTypingSlot.store,
+        Lemma_irEvalQueryAstepWitnessBuffer.missing,ho,h2,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       have := push_after hx hwf2 (fun _ => hsm2) (by omega) hv2 (.cons hor .nil) hr
         (by rw [hv2]; simp; omega)
-      simpa [witnesses, modeOf'] using this
+      simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
     | Cond =>
       obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ := present_witness_spec hE hwf hsm (by omega) hΦ
       obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
@@ -311,44 +232,21 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       dsimp only at hg4 hi4
       obtain ⟨ws4, h4', hv4⟩ := Lemma.Link.gv_push_ok ws3 (eval.outcome.Outcome.Val i1)
         (by rw [hv3, hv2]; simp; omega)
-      simp only [eval.query.astep.push_witnesses, ho, bind_ok]
-      show (do
-        let (heap1, ws1) ← (do
-          let ws2 ← ws.push o
-          let (i, heap3) ← eval.cells.value_bool heap2 true
-          let ws3 ← ws2.push (eval.outcome.Outcome.Val i)
-          let (i1, heap4) ← eval.cells.value_bool heap3 false
-          let ws4 ← ws3.push (eval.outcome.Outcome.Val i1)
-          ok (heap4, ws4))
-        let ws5 ← eval.query.astep.push_values ws1 parts
-        ok (heap1, ws5)) ⦃ _ ⦄
-      rw [h2, bind_ok, h3, bind_ok]
-      show (do
-        let (heap1, ws1) ← (do
-          let ws3 ← ws2.push (eval.outcome.Outcome.Val i)
-          let (i1, heap4) ← eval.cells.value_bool heap3 false
-          let ws4 ← ws3.push (eval.outcome.Outcome.Val i1)
-          ok (heap4, ws4))
-        let ws5 ← eval.query.astep.push_values ws1 parts
-        ok (heap1, ws5)) ⦃ _ ⦄
-      rw [h3', bind_ok, h4, bind_ok]
-      show (do
-        let (heap1, ws1) ← (do
-          let ws4 ← ws3.push (eval.outcome.Outcome.Val i1)
-          ok (heap4, ws4))
-        let ws5 ← eval.query.astep.push_values ws1 parts
-        ok (heap1, ws5)) ⦃ _ ⦄
-      rw [h4', bind_ok, bind_ok]
+      simp only [eval.query.astep.push_witnesses,Lemma_irPlanTypingSlot.store,
+        Lemma_irEvalQueryAstepWitnessBuffer.missing,ho,h2,
+        Lemma_irEvalCellsOperandBuffer.boolean,h3,h3',h4,h4',bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
       have hx34 := heapExtends_trans hg3.1 hg4.1
       have := push_after (heapExtends_trans hx hx34) hg4.2.1
         (fun _ => hg4.2.2.2 (hg3.2.2.2 hsm2)) (by have := hg3.2.2.1; have := hg4.2.2.1; omega)
         (ws := ws) (ws1 := ws4) (pre := [o, .Val i, .Val i1]) (by rw [hv4, hv3, hv2]; simp)
         (.cons (Lemma.Link.HeapSpec.heapExtends_outcome hx34 hor) (.cons (.val (Lemma.Link.HeapSpec.heapExtends_value hg4.1 hi3)) (.cons (.val hi4) .nil)))
         hr (by rw [hv4, hv3, hv2]; simp; omega)
-      simpa [witnesses, modeOf'] using this
+      simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
   · obtain ⟨ws1, h1, hv1⟩ := Lemma.Link.gv_push_ok ws (eval.outcome.Outcome.Val r) (by omega)
-    simp only [eval.query.astep.push_witnesses, h1, bind_ok, spec_ok]
-    refine ⟨heapExtends_refl heap, hwf, id, Nat.le_add_right _ _, [.Val r], hv1, ?_⟩
+    simp only [eval.query.astep.push_witnesses,Lemma_irPlanTypingSlot.store,
+      h1,spec_ok,bind_ok,uncurry]
+    refine ⟨trivial,heapExtends_refl heap, hwf, id, Nat.le_add_right _ _, [.Val r], hv1, ?_⟩
     cases mode <;> exact .cons (.val hr) .nil
   · obtain ⟨rfl, hp⟩ := hr
     simp only [repLen] at hwr
@@ -357,47 +255,41 @@ theorem push_witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap
       simp only [eval.query.astep.push_witnesses, bind_ok]
       have := push_after (heapExtends_refl heap) hwf id (by omega) (ws := ws) (ws1 := ws) (pre := []) (W := [])
         (by simp) .nil hp (by omega)
-      cases f <;> simpa [witnesses, modeOf'] using this
+      cases f <;> simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
     | Pass =>
       cases f with
       | false =>
         simp only [eval.query.astep.push_witnesses, bind_ok, Bool.false_eq_true, ↓reduceIte]
         have := push_after (heapExtends_refl heap) hwf id (by omega) (ws := ws) (ws1 := ws) (pre := []) (W := [])
           (by simp) .nil hp (by omega)
-        simpa [witnesses, modeOf'] using this
+        simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
       | true =>
         obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ :=
           final_witness_spec hE hwf hsm (by omega) hΦ
         obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
-        simp only [eval.query.astep.push_witnesses, ↓reduceIte, ho, bind_ok]
-        show (do
-          let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))
-          let ws3 ← eval.query.astep.push_values ws1 parts
-          ok (heap1, ws3)) ⦃ _ ⦄
-        rw [h2, bind_ok, bind_ok]
+        simp only [eval.query.astep.push_witnesses,Lemma_irPlanTypingSlot.store,
+          Lemma_irEvalQueryAstepWitnessBuffer.failure,ho,h2,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,↓reduceIte]
         have := push_after hx hwf2 (fun _ => hsm2) (by omega) hv2 (.cons hor .nil) hp
           (by rw [hv2]; simp; omega)
-        simpa [witnesses, modeOf'] using this
+        simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
     | Cond =>
       cases f with
       | false =>
         simp only [eval.query.astep.push_witnesses, bind_ok, Bool.false_eq_true, ↓reduceIte]
         have := push_after (heapExtends_refl heap) hwf id (by omega) (ws := ws) (ws1 := ws) (pre := []) (W := [])
           (by simp) .nil hp (by omega)
-        simpa [witnesses, modeOf'] using this
+        simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
       | true =>
         obtain ⟨o, heap2, ho, hx, hl, hsm2, hwf2, hor⟩ :=
           final_witness_spec hE hwf hsm (by omega) hΦ
         obtain ⟨ws2, h2, hv2⟩ := Lemma.Link.gv_push_ok ws o (by omega)
-        simp only [eval.query.astep.push_witnesses, ↓reduceIte, ho, bind_ok]
-        show (do
-          let (heap1, ws1) ← (do let ws2 ← ws.push o; ok (heap2, ws2))
-          let ws3 ← eval.query.astep.push_values ws1 parts
-          ok (heap1, ws3)) ⦃ _ ⦄
-        rw [h2, bind_ok, bind_ok]
+        simp only [eval.query.astep.push_witnesses,Lemma_irPlanTypingSlot.store,
+          Lemma_irEvalQueryAstepWitnessBuffer.failure,ho,h2,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,↓reduceIte]
         have := push_after hx hwf2 (fun _ => hsm2) (by omega) hv2 (.cons hor .nil) hp
           (by rw [hv2]; simp; omega)
-        simpa [witnesses, modeOf'] using this
+        simpa [witnesses, modeOf',witnessBuffer,witnessSlot] using this
 
 /-- **`witnesses`**: the witnesses of a rep in a mode, exactly `AbsStep.witnesses`, in order. -/
 theorem witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap}
@@ -407,16 +299,18 @@ theorem witnesses_spec {ctx : eval.context.Ctx} {c : Ctx} {heap : eval.heap.Heap
     {rep : eval.query.table.Rep} {a : ARep} (hr : RepRep ctx.program.exprs.nodes.val heap rep a)
     (mode : eval.query.astep.Mode) (hv : mode = .Values → ∀ q, a ≠ .top q)
     (hwr : 3 + repLen rep ≤ Usize.max) :
-    ∃ ws heap', eval.query.astep.witnesses ctx heap p rep mode = .ok (ws, heap') ∧
+    ∃ ws heap', Lemma.Link.QueryLists.directWitnesses ctx heap p rep mode = .ok (ws, heap') ∧
       HeapExtends heap heap' ∧ WfHeap ctx.program.exprs.nodes.val heap' ∧ CellsSmall heap' ∧
       heap'.cells.val.length ≤ heap.cells.val.length + 5 ∧
       List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap') ws.val
         (witnesses c ρ a (modeOf' mode)) := by
-  unfold eval.query.astep.witnesses
-  obtain ⟨⟨heap1, ws⟩, h, hx, hwf1, hsm1, hl, xs, hxs, hf⟩ := spec_imp_exists
+  unfold Lemma.Link.QueryLists.directWitnesses eval.query.astep.try_witnesses
+  obtain ⟨⟨r,heap1,ws,⟨⟩⟩, h, eq, hx, hwf1, hsm1, hl, xs, hxs, hf⟩ := spec_imp_exists
     (push_witnesses_spec hE hwf hsm hroom hΦ hr mode hv (alloc.vec.Vec.new _) (by simp; omega))
-  rw [h, bind_ok]
-  refine ⟨ws, heap1, rfl, hx, hwf1, hsm1 hsm, hl, ?_⟩
+  dsimp only at eq
+  subst r
+  refine ⟨ws, heap1, by simp [h,uncurry,plan.types.copied,
+    core.result.Result.Insts.CoreOpsTry.branch], hx, hwf1, hsm1 hsm, hl, ?_⟩
   simpa [hxs] using hf
 
 end Lemma.Link.QuerySearch

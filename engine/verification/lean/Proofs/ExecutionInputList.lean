@@ -123,7 +123,7 @@ theorem StrictHost.input_list (b : StrictHost host m live)
       (∃ id out, call = ok (.Ok (some id),out,next) ∧
         given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
           ctx.request.entries ctx.request.first h memo known f i d l e items cursor =
-          ok (.Done (alloc.vec.Vec.new _) (.Val id),out) ∧ Passed m (prior ++ writes)) ∨
+          ok (.Done (alloc.vec.Vec.new _) (.Val id),out) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason part, call = ok (.Err reason,part,next) ∧
         HeapExtends h part ∧ WfHeap ctx.program.exprs.nodes.val part ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -163,8 +163,8 @@ theorem StrictHost.input_list (b : StrictHost host m live)
     growth.2.1 (by omega) (by omega) trace g length make
   refine ⟨_,c3.append (.ids cost4),s4,?_⟩
   rw [← List.append_assoc]
-  rcases done with ⟨mid',call4,call5,_,pass⟩ | ⟨reason,part,fail,ext,wf,stop⟩
-  · refine .inl ⟨id,final,?_,direct,pass⟩
+  rcases done with ⟨mid',call4,call5,current,pass⟩ | ⟨reason,part,fail,ext,wf,stop⟩
+  · refine .inl ⟨id,final,?_,direct,current,pass⟩
     rcases resumed with ⟨rfl,rfl,rfl⟩ | ⟨nz,call2⟩
     · simp [call3,call4,call5,uncurry]
     · simp [nz,call2,call3,call4,call5,uncurry]

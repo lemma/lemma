@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchRule
 public import Proofs.Query.RustSearchMember
@@ -33,53 +34,18 @@ theorem gathered_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
     {o : eval.query.astep.AResult} {B : ARep} {qs : List Place} (hb : RepRep nodes heap o.rep B)
     (hq : List.Forall₂ (PlaceRep nodes heap) o.reads.val qs)
     (hroom : a.size + B.size + 2 ≤ Usize.max) (hroomr : rs.length + qs.length + 2 ≤ Usize.max) :
-    eval.query.astep.Gathered.join g o ⦃ g' => ∃ C,
+    Lemma.Link.QueryLists.directMerge g o ⦃ g' => ∃ C,
       GatheredRep nodes heap g' C (readsAdd rs qs) any ∧
       ARep.Same C (ARep.join (fun x y => @decide (x = y) (Classical.propDecidable _)) a B) ⦄ := by
-  have hlen : o.reads.val.length = qs.length := hq.length_eq
-  unfold eval.query.astep.Gathered.join
   obtain ⟨r, hrr, C, hC, hCs⟩ := spec_imp_exists (rep_join_spec_wf hw h.1 hb hroom)
-  rw [hrr, bind_ok]
+  have call := direct_copy_result (call := eval.query.table.Rep.try_join directIds g.rep o.rep ()) hrr
   have h0 : GatheredRep nodes heap { g with rep := r } C rs any := ⟨hC, h.2.1, h.2.2⟩
-  have key : eval.query.astep.Gathered.join_loop { g with rep := r } o.reads 0#usize ⦃ g1 =>
-      GatheredRep nodes heap g1 C (readsAdd rs qs) any ⦄ := ?_
-  · exact spec_mono key (fun g1 hg1 => ⟨C, hg1, hCs⟩)
-  unfold eval.query.astep.Gathered.join_loop
-  apply loop.spec_decr_nat
-    (measure := fun x : eval.query.astep.Gathered × Usize => qs.length - x.2.val)
-    (inv := fun x => x.2.val ≤ qs.length ∧
-      GatheredRep nodes heap x.1 C (readsAdd rs (qs.take x.2.val)) any)
-  · rintro ⟨g1, k⟩ ⟨hk, hg1⟩
-    dsimp only at hk hg1 ⊢
-    unfold eval.query.astep.Gathered.join_loop.body
-    by_cases hlt : k < alloc.vec.Vec.len o.reads
-    · have hlt' : k.val < qs.length := by
-        have := alloc.vec.Vec.len_val o.reads
-        rw [← hlen]; scalar_tac
-      obtain ⟨ρ, hρ⟩ : ∃ ρ, qs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hq hρ
-      have htake : qs.take (k.val + 1) = qs.take k.val ++ [ρ] := by
-        rw [List.take_add_one, hρ]; rfl
-      have hrl : (readsAdd rs (qs.take k.val)).length + 2 ≤ Usize.max := by
-        have := length_readsAdd rs (qs.take k.val)
-        simp only [List.length_take] at this
-        omega
-      simp only [hlt, ↓reduceIte, vec_index_ok hpe, bind_ok]
-      obtain ⟨g2, hg2, hg2r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr hrl)
-      rw [hg2, bind_ok]
-      obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
-      rw [hk1, bind_ok, spec_ok]
-      have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-      dsimp only
-      rw [hk1', htake, readsAdd_append]
-      exact ⟨⟨by omega, hg2r⟩, by omega⟩
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : qs.length ≤ k.val := by
-        have := alloc.vec.Vec.len_val o.reads
-        rw [← hlen]; scalar_tac
-      rw [List.take_of_length_le hge] at hg1
-      exact hg1
-  · exact ⟨by simp, by simpa [readsAdd] using h0⟩
+  obtain ⟨_,read,g1,rfl,hg1,-⟩ := spec_imp_exists (try_read_places_exact
+    (v := alloc.vec.Vec.deref o.reads) hn hw (by simpa using hq) h0
+    (by have := length_readsAdd rs qs; omega))
+  simp only [Lemma.Link.QueryLists.directMerge,eval.query.astep.Gathered.try_join,call,read,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+  exact ⟨C,hg1,hCs⟩
 
 /-- The places of a member of the instances of a rep of the Rust: each once. -/
 theorem memberPlaces_nodup {nodes : List ir.program.Node} {heap : eval.heap.Heap}
@@ -197,17 +163,17 @@ theorem project_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap ps R)
     (do
       let s ← lift (Array.to_slice (Std.Array.empty eval.outcome.Entry))
       let (r, heap1, more1) ←
-        eval.query.astep.search heap { ctx, reps := rr } place
+        Lemma.Link.QueryLists.directSearch heap { ctx, reps := rr } place
           eval.query.astep.Mode.Pass s more
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
         let (r1, heap2, more2) ←
-          eval.query.astep.abstract_member ctx heap1 rr place more1
+          Lemma.Link.QueryLists.directMember ctx heap1 rr place more1
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue val1 =>
-          let val2 ← eval.query.astep.Gathered.join val val1
+          let val2 ← Lemma.Link.QueryLists.directMerge val val1
           let a ← eval.query.astep.Gathered.into_result val2
           ok (core.result.Result.Ok a, heap2, more2)
         | core.ops.control_flow.ControlFlow.Break residual =>

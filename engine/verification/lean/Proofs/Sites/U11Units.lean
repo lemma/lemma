@@ -11,6 +11,7 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link Lemma.Pro
 
 namespace Lemma.Link.RoomUnit
 
+open eval.query.graph plan.occurrences.Direct.Insts
 open Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Ir.Hnf
 
 /-- The values of a unit of the Rust, (definition, measure, unit). -/
@@ -144,27 +145,26 @@ theorem step_tail {α β γ : Type} {Q : ControlFlow (α × β × Usize) γ → 
 /-- The loop over the rows of a table. -/
 theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} {d l : Nat}
     {rank : Usize} (E : UEnv ctx P A d l rank) (dd : Usize)
-    (tables : alloc.vec.Vec ir.program.Table) (t1 : Usize) {tb : ir.program.Table}
-    (htb : tables.val[t1.val]? = some tb)
+    (tb : ir.program.Table)
     (out : alloc.vec.Vec (Usize × Usize × Usize)) (seen : eval.table.KeyTable)
     (S : List (Nat × Nat × Nat)) (r1 : Usize) (hr : r1.val ≤ tb.rows.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
     (hroom : S.length + (tb.rows.val.length - r1.val) < Usize.max) :
-    eval.query.graph.unit_candidates_loop0_loop0_loop0 ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request out rank seen
-      dd tables t1 r1 ⦃ p =>
-      UInv (nq P A d l) (S ++ (rowUnits dd.val tb).drop r1.val) p.1.val p.2 ⦄ := by
-  unfold eval.query.graph.unit_candidates_loop0_loop0_loop0
+    UnitScan.candidate_rows_loop Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _)
+      ⟨seen,out⟩ ctx.program.exprs ctx.program.definitions ctx.program.measures ctx.program.root
+      ctx.annotations ctx.tables ctx.request rank dd () tb r1 ⦃ p =>
+      p.1 = .Ok () ∧ UInv (nq P A d l) (S ++ (rowUnits dd.val tb).drop r1.val)
+        p.2.1.units.val p.2.1.seen ⦄ := by
+  unfold UnitScan.candidate_rows_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
+    (measure := fun q : UnitScan × plan.occurrences.Direct × Usize =>
       tb.rows.val.length - q.2.2.val)
     (inv := fun q => ∃ S', r1.val ≤ q.2.2.val ∧ q.2.2.val ≤ tb.rows.val.length ∧
       S' ++ (rowUnits dd.val tb).drop q.2.2.val = S ++ (rowUnits dd.val tb).drop r1.val ∧
-      UInv (nq P A d l) S' q.1.val q.2.1 ∧ S'.length + (tb.rows.val.length - q.2.2.val) < Usize.max)
-  · rintro ⟨o, sn, j⟩ ⟨S', hj1, hj2, hS', hI', hr'⟩
+      UInv (nq P A d l) S' q.1.units.val q.1.seen ∧ S'.length + (tb.rows.val.length - q.2.2.val) < Usize.max)
+  · rintro ⟨⟨sn,o⟩, ⟨⟩, j⟩ ⟨S', hj1, hj2, hS', hI', hr'⟩
     dsimp only at hj1 hj2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_candidates_loop0_loop0_loop0.body
-    rw [vec_index_ok htb, bind_ok]
+    unfold UnitScan.candidate_rows_loop.body
     by_cases hlt : j < alloc.vec.Vec.len tb.rows
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < tb.rows.val.length := (vec_len_lt tb.rows j).mp hlt
@@ -220,34 +220,34 @@ theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
             omega
           obtain ⟨⟨b1, seen2⟩, hins, hinsI, hw2⟩ := spec_imp_exists
             (insert_spec' sn (dd, tb.measure, ur.name) 0#usize hI'.2.2.1 hroom')
-          rw [hins, bind_ok]
+          simp only [Lemma_irEvalTableIndexBuffer.remember, hins, uncurry, bind_ok,
+            core.result.Result.Insts.CoreOpsTry.branch]
           have hU := uinv_add (x := (dd, tb.measure, ur.name)) hq hI' hins hinsI hw2
           cases b1 with
           | true =>
-            simp only [uncurry_apply_pair, ↓reduceIte]
+            simp only [↓reduceIte]
             have hol : o.val.length < Usize.max := by have := hI'.2.2.2.1; omega
             obtain ⟨o2, ho2, ho2v⟩ := spec_imp_exists
               (alloc.vec.Vec.push_spec o (dd, tb.measure, ur.name) hol)
-            rw [ho2, bind_ok, bind_ok]
-            simp only [uncurry_apply_pair]
-            refine step_tail j hj1 o2 seen2 (fun j1 hj1v => hcont o2 seen2 j1 hj1v ?_)
+            simp only [Lemma_irPlanTypingSlot.store,ho2,uncurry,bind_ok]
+            refine step_tail (α := UnitScan) (β := plan.occurrences.Direct) j hj1 ⟨seen2,o2⟩ () (fun j1 hj1v => hcont o2 seen2 j1 hj1v ?_)
             simp only [↓reduceIte] at hU
             show UInv _ _ o2.val seen2
             rw [ho2v]; exact hU
           | false =>
-            simp only [uncurry_apply_pair, Bool.false_eq_true, ↓reduceIte, bind_ok]
-            refine step_tail j hj1 o seen2 (fun j1 hj1v => hcont o seen2 j1 hj1v ?_)
+            simp only [Bool.false_eq_true, ↓reduceIte]
+            refine step_tail (α := UnitScan) (β := plan.occurrences.Direct) j hj1 ⟨seen2,o⟩ () (fun j1 hj1v => hcont o seen2 j1 hj1v ?_)
             simp only [Bool.false_eq_true, ↓reduceIte] at hU
             exact hU
-        · simp only [hlt2, ↓reduceIte, bind_ok, uncurry_apply_pair]
-          refine step_tail j hj1 o sn (fun j1 hj1v => hcont o sn j1 hj1v (uinv_skip _ ?_ hI'))
+        · simp only [hlt2, ↓reduceIte]
+          refine step_tail (α := UnitScan) (β := plan.occurrences.Direct) j hj1 ⟨sn,o⟩ () (fun j1 hj1v => hcont o sn j1 hj1v (uinv_skip _ ?_ hI'))
           unfold nq
           simp only [decide_eq_false_iff_not, UnitNameable, not_and]
           intro _ h
           rw [← hi2v, ← E.rank] at h
           exact hlt2 h
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte, bind_ok, uncurry_apply_pair]
-        refine step_tail j hj1 o sn (fun j1 hj1v => hcont o sn j1 hj1v (uinv_skip _ ?_ hI'))
+      · simp only [hb, Bool.false_eq_true, ↓reduceIte]
+        refine step_tail (α := UnitScan) (β := plan.occurrences.Direct) j hj1 ⟨sn,o⟩ () (fun j1 hj1v => hcont o sn j1 hj1v (uinv_skip _ ?_ hI'))
         unfold nq
         simp only [decide_eq_false_iff_not, UnitNameable, not_and]
         intro hs
@@ -259,7 +259,7 @@ theorem rows_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
         unfold rowUnits; rw [this]; simp
       rw [hdn, List.append_nil] at hS'
       rw [← hS']
-      exact hI'
+      exact ⟨trivial,hI'⟩
   · exact ⟨S, le_refl _, hr, rfl, hI, hroom⟩
 
 /-- The rows of the tables from `t`, those of a site only. -/
@@ -277,76 +277,71 @@ theorem rowUnits_length (dd : Nat) (t : ir.program.Table) :
 
 /-- The loop over the tables of a definition, those of a site only. -/
 theorem tables_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} {d l : Nat}
-    {rank : Usize} (E : UEnv ctx P A d l rank) (is_site : alloc.vec.Vec Bool) (dd : Usize)
-    (b0 : Bool) (hb0 : is_site.val[dd.val]? = some b0) (tables : alloc.vec.Vec ir.program.Table)
+    {rank : Usize} (E : UEnv ctx P A d l rank) (dd : Usize)
+    (D : ir.program.Definition) (hD : ctx.program.definitions.val[dd.val]? = some D)
     (out : alloc.vec.Vec (Usize × Usize × Usize)) (seen : eval.table.KeyTable)
-    (S : List (Nat × Nat × Nat)) (t1 : Usize) (ht1 : t1.val ≤ tables.val.length)
+    (S : List (Nat × Nat × Nat)) (t1 : Usize) (ht1 : t1.val ≤ D.tables.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
-    (hroom : S.length + tabRows b0 tables.val t1.val < Usize.max) :
-    eval.query.graph.unit_candidates_loop0_loop0 ctx.program.exprs ctx.program.definitions
-      ctx.program.measures ctx.program.root ctx.annotations ctx.tables ctx.request out rank is_site
-      seen dd tables t1 ⦃ p =>
-      UInv (nq P A d l) (S ++ tabUnits b0 dd.val tables.val t1.val) p.1.val p.2 ⦄ := by
-  unfold eval.query.graph.unit_candidates_loop0_loop0
+    (hroom : S.length + tabRows true D.tables.val t1.val < Usize.max) :
+    UnitScan.candidate_tables_loop Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _)
+      ⟨seen,out⟩ ctx.program ctx.annotations ctx.tables ctx.request rank dd () t1 ⦃ p =>
+      p.1 = .Ok () ∧ UInv (nq P A d l) (S ++ tabUnits true dd.val D.tables.val t1.val)
+        p.2.1.units.val p.2.1.seen ⦄ := by
+  unfold UnitScan.candidate_tables_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
-      tables.val.length - q.2.2.val)
-    (inv := fun q => ∃ S', t1.val ≤ q.2.2.val ∧ q.2.2.val ≤ tables.val.length ∧
-      S' ++ tabUnits b0 dd.val tables.val q.2.2.val = S ++ tabUnits b0 dd.val tables.val t1.val ∧
-      UInv (nq P A d l) S' q.1.val q.2.1 ∧ S'.length + tabRows b0 tables.val q.2.2.val < Usize.max)
-  · rintro ⟨o, sn, t⟩ ⟨S', ht1', ht2, hS', hI', hr'⟩
+    (measure := fun q : UnitScan × plan.occurrences.Direct × Usize =>
+      D.tables.val.length - q.2.2.val)
+    (inv := fun q => ∃ S', t1.val ≤ q.2.2.val ∧ q.2.2.val ≤ D.tables.val.length ∧
+      S' ++ tabUnits true dd.val D.tables.val q.2.2.val = S ++ tabUnits true dd.val D.tables.val t1.val ∧
+      UInv (nq P A d l) S' q.1.units.val q.1.seen ∧ S'.length + tabRows true D.tables.val q.2.2.val < Usize.max)
+  · rintro ⟨⟨sn,o⟩, ⟨⟩, t⟩ ⟨S', ht1', ht2, hS', hI', hr'⟩
     dsimp only at ht1' ht2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_candidates_loop0_loop0.body
-    rw [vec_index_ok hb0, bind_ok]
-    cases b0 with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      simp only [tabUnits, Bool.false_eq_true, ↓reduceIte, List.append_nil] at hS' ⊢
+    unfold UnitScan.candidate_tables_loop.body
+    rw [vec_index_ok hD, bind_ok]
+    by_cases hlt : t < alloc.vec.Vec.len D.tables
+    · simp only [hlt, ↓reduceIte]
+      have hlt' : t.val < D.tables.val.length := (vec_len_lt D.tables t).mp hlt
+      obtain ⟨tb, htb⟩ : ∃ tb, D.tables.val[t.val]? = some tb :=
+        ⟨_, List.getElem?_eq_getElem hlt'⟩
+      have htbv : D.tables.val[t.val] = tb := (List.getElem?_eq_some_iff.mp htb).2
+      have hdrop : D.tables.val.drop t.val = tb :: D.tables.val.drop (t.val + 1) := by
+        rw [List.drop_eq_getElem_cons hlt', htbv]
+      have hrows : tabRows true D.tables.val t.val =
+          tb.rows.val.length + tabRows true D.tables.val (t.val + 1) := by
+        simp only [tabRows, ↓reduceIte, hdrop, List.map_cons, List.sum_cons]
+      have hunits : tabUnits true dd.val D.tables.val t.val =
+          rowUnits dd.val tb ++ tabUnits true dd.val D.tables.val (t.val + 1) := by
+        simp only [tabUnits, ↓reduceIte, hdrop, List.flatMap_cons]
+      obtain ⟨⟨res, ⟨s1,o1⟩, ⟨⟩⟩, hr, ok, hrI⟩ := spec_imp_exists (rows_loop_spec E dd tb o sn S'
+        0#usize (by simp) hI' (by rw [hrows] at hr'; simp; omega))
+      dsimp only at ok hrI
+      subst res
+      unfold UnitScan.candidate_rows
+      simp only [vec_index_ok hD,vec_index_ok htb,bind_ok,hr,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      have htl : D.tables.val.length ≤ Usize.max := D.tables.property
+      refine step_tail (α := UnitScan) (β := plan.occurrences.Direct) t (by omega) ⟨s1,o1⟩ () (fun t2 ht2v => ?_)
+      have hfin : (∃ S'', t1.val ≤ t2.val ∧ t2.val ≤ D.tables.val.length ∧
+          S'' ++ tabUnits true dd.val D.tables.val t2.val =
+            S ++ tabUnits true dd.val D.tables.val t1.val ∧
+          UInv (nq P A d l) S'' o1.val s1 ∧
+          S''.length + tabRows true D.tables.val t2.val < Usize.max) ∧
+          D.tables.val.length - t2.val < D.tables.val.length - t.val := by
+        refine ⟨⟨S' ++ rowUnits dd.val tb, by omega, by omega, ?_, ?_, ?_⟩, by omega⟩
+        · rw [ht2v, List.append_assoc, ← hunits, hS']
+        · simpa using hrI
+        · rw [hrows] at hr'
+          rw [ht2v, List.length_append, rowUnits_length]
+          omega
+      exact hfin
+    · simp only [hlt, ↓reduceIte, spec_ok]
+      have : t.val = D.tables.val.length := by
+        have := (vec_len_lt D.tables t).not.mp hlt; omega
+      have hdn : tabUnits true dd.val D.tables.val t.val = [] := by
+        simp [tabUnits, this]
+      rw [hdn, List.append_nil] at hS'
       rw [← hS']
-      exact hI'
-    | true =>
-      simp only [↓reduceIte]
-      by_cases hlt : t < alloc.vec.Vec.len tables
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : t.val < tables.val.length := (vec_len_lt tables t).mp hlt
-        obtain ⟨tb, htb⟩ : ∃ tb, tables.val[t.val]? = some tb :=
-          ⟨_, List.getElem?_eq_getElem hlt'⟩
-        have htbv : tables.val[t.val] = tb := (List.getElem?_eq_some_iff.mp htb).2
-        have hdrop : tables.val.drop t.val = tb :: tables.val.drop (t.val + 1) := by
-          rw [List.drop_eq_getElem_cons hlt', htbv]
-        have hrows : tabRows true tables.val t.val =
-            tb.rows.val.length + tabRows true tables.val (t.val + 1) := by
-          simp only [tabRows, ↓reduceIte, hdrop, List.map_cons, List.sum_cons]
-        have hunits : tabUnits true dd.val tables.val t.val =
-            rowUnits dd.val tb ++ tabUnits true dd.val tables.val (t.val + 1) := by
-          simp only [tabUnits, ↓reduceIte, hdrop, List.flatMap_cons]
-        obtain ⟨⟨o1, s1⟩, hr, hrI⟩ := spec_imp_exists (rows_loop_spec E dd tables t htb o sn S'
-          0#usize (by simp) hI' (by rw [hrows] at hr'; simp; omega))
-        rw [hr, bind_ok]
-        simp only [uncurry_apply_pair]
-        have htl : tables.val.length ≤ Usize.max := tables.property
-        refine step_tail t (by omega) o1 s1 (fun t2 ht2v => ?_)
-        have hfin : (∃ S'', t1.val ≤ t2.val ∧ t2.val ≤ tables.val.length ∧
-            S'' ++ tabUnits true dd.val tables.val t2.val =
-              S ++ tabUnits true dd.val tables.val t1.val ∧
-            UInv (nq P A d l) S'' o1.val s1 ∧
-            S''.length + tabRows true tables.val t2.val < Usize.max) ∧
-            tables.val.length - t2.val < tables.val.length - t.val := by
-          refine ⟨⟨S' ++ rowUnits dd.val tb, by omega, by omega, ?_, ?_, ?_⟩, by omega⟩
-          · rw [ht2v, List.append_assoc, ← hunits, hS']
-          · simpa using hrI
-          · rw [hrows] at hr'
-            rw [ht2v, List.length_append, rowUnits_length]
-            omega
-        exact hfin
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have : t.val = tables.val.length := by
-          have := (vec_len_lt tables t).not.mp hlt; omega
-        have hdn : tabUnits true dd.val tables.val t.val = [] := by
-          simp [tabUnits, this]
-        rw [hdn, List.append_nil] at hS'
-        rw [← hS']
-        exact hI'
+      exact ⟨trivial,hI'⟩
   · exact ⟨S, le_refl _, ht1, rfl, hI, hroom⟩
 
 /-- The units of the definitions from `dd`, of the site definitions only. -/
@@ -377,24 +372,25 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
     (S : List (Nat × Nat × Nat)) (dd : Usize) (hdd : dd.val ≤ ctx.program.definitions.val.length)
     (hI : UInv (nq P A d l) S out.val seen)
     (hroom : S.length + defRowsFrom ctx.program.definitions.val dd.val < Usize.max) :
-    eval.query.graph.unit_candidates_loop0 ctx.program ctx.annotations ctx.tables ctx.request out rank
-      is_site seen dd ⦃ r =>
+    scan_units_loop Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _)
+      ctx.program ctx.annotations ctx.tables ctx.request rank is_site.deref () ⟨seen,out⟩ dd ⦃ r =>
+      ∃ units, r.1 = .Ok units ∧
       (∃ seen', UInv (nq P A d l) (S ++ siteRest is_site.val ctx.program.definitions.val dd.val)
-        r.val seen') ∧
+        units.val seen') ∧
       (S ++ siteRest is_site.val ctx.program.definitions.val dd.val).length < Usize.max ⦄ := by
-  unfold eval.query.graph.unit_candidates_loop0
+  unfold scan_units_loop
   have hn : ctx.program.definitions.val.length ≤ Usize.max := ctx.program.definitions.property
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec (Usize × Usize × Usize) × eval.table.KeyTable × Usize =>
+    (measure := fun q : plan.occurrences.Direct × UnitScan × Usize =>
       ctx.program.definitions.val.length - q.2.2.val)
     (inv := fun q => ∃ S', dd.val ≤ q.2.2.val ∧ q.2.2.val ≤ ctx.program.definitions.val.length ∧
       S' ++ siteRest is_site.val ctx.program.definitions.val q.2.2.val =
         S ++ siteRest is_site.val ctx.program.definitions.val dd.val ∧
-      UInv (nq P A d l) S' q.1.val q.2.1 ∧
+      UInv (nq P A d l) S' q.2.1.units.val q.2.1.seen ∧
       S'.length + defRowsFrom ctx.program.definitions.val q.2.2.val < Usize.max)
-  · rintro ⟨o, sn, k⟩ ⟨S', hk1, hk2, hS', hI', hr'⟩
+  · rintro ⟨⟨⟩, ⟨sn,o⟩, k⟩ ⟨S', hk1, hk2, hS', hI', hr'⟩
     dsimp only at hk1 hk2 hS' hI' hr' ⊢
-    unfold eval.query.graph.unit_candidates_loop0.body
+    unfold scan_units_loop.body
     by_cases hlt : k < alloc.vec.Vec.len ctx.program.definitions
     · simp only [hlt, ↓reduceIte]
       have hlt' : k.val < ctx.program.definitions.val.length :=
@@ -402,7 +398,6 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
       obtain ⟨D, hD⟩ : ∃ D, ctx.program.definitions.val[k.val]? = some D :=
         ⟨_, List.getElem?_eq_getElem hlt'⟩
       have hDv : ctx.program.definitions.val[k.val] = D := (List.getElem?_eq_some_iff.mp hD).2
-      rw [vec_index_ok hD, bind_ok]
       obtain ⟨b0, hb0⟩ : ∃ b, is_site.val[k.val]? = some b :=
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
       have hdrop : ctx.program.definitions.val.drop k.val =
@@ -422,12 +417,10 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
         cases b0 <;> simp [tabUnits]
       have htr : tabRows b0 D.tables.val 0 ≤ rowsOf D := by
         cases b0 <;> simp [tabRows, rowsOf]
-      obtain ⟨⟨o1, s1⟩, hr, hrI⟩ := spec_imp_exists (tables_loop_spec E is_site k b0 hb0 D.tables
-        o sn S' 0#usize (by simp) hI' (by rw [hrows] at hr'; simp; omega))
-      rw [hr, bind_ok]
-      simp only [uncurry_apply_pair]
-      refine step_tail k (by omega) o1 s1 (fun k2 hk2v => ?_)
-      have hfin : (∃ S'', dd.val ≤ k2.val ∧ k2.val ≤ ctx.program.definitions.val.length ∧
+      have next (o1 : alloc.vec.Vec (Usize × Usize × Usize)) (s1 : eval.table.KeyTable)
+          (hrI : UInv (nq P A d l) (S' ++ tabUnits b0 k.val D.tables.val 0) o1.val s1)
+          (k2 : Usize) (hk2v : k2.val = k.val + 1) :
+          (∃ S'', dd.val ≤ k2.val ∧ k2.val ≤ ctx.program.definitions.val.length ∧
           S'' ++ siteRest is_site.val ctx.program.definitions.val k2.val =
             S ++ siteRest is_site.val ctx.program.definitions.val dd.val ∧
           UInv (nq P A d l) S'' o1.val s1 ∧
@@ -445,14 +438,27 @@ theorem defs_loop_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations} 
         · rw [hrows] at hr'
           rw [hk2v, List.length_append]
           omega
-      exact hfin
+      have hb : is_site.deref.val[k.val]? = some b0 := by rw [deref_val]; exact hb0
+      rw [slice_index_ok hb, bind_ok]
+      cases b0 with
+      | false =>
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        exact step_tail (α := plan.occurrences.Direct) (β := UnitScan) k (by omega) () ⟨sn,o⟩ (next o sn (by simpa [tabUnits] using hI'))
+      | true =>
+        obtain ⟨⟨res,⟨s1,o1⟩,⟨⟩⟩, hr, ok, hrI⟩ := spec_imp_exists (tables_loop_spec E k D hD
+          o sn S' 0#usize (by simp) hI' (by rw [hrows] at hr'; simp; omega))
+        dsimp only at ok hrI
+        subst res
+        simp only [↓reduceIte,UnitScan.candidate_tables,hr,uncurry,bind_ok,
+          core.result.Result.Insts.CoreOpsTry.branch]
+        exact step_tail (α := plan.occurrences.Direct) (β := UnitScan) k (by omega) () ⟨s1,o1⟩ (next o1 s1 hrI)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : k.val = ctx.program.definitions.val.length := by
         have := (vec_len_lt ctx.program.definitions k).not.mp hlt; omega
       have hdn : siteRest is_site.val ctx.program.definitions.val k.val = [] := by
         simp [siteRest, this]
       rw [hdn, List.append_nil] at hS'
-      refine ⟨⟨sn, ?_⟩, ?_⟩
+      refine ⟨o, rfl, ⟨sn, ?_⟩, ?_⟩
       · rw [← hS']
         exact hI'
       · rw [← hS']

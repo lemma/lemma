@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.PlacedAdd
+public import Proofs.Machine.TotalModel
 public import Proofs.Machine.PlacedSem
 public import Proofs.Machine.TypedFacts
 public import Proofs.Machine.SweepPlace
@@ -65,19 +66,23 @@ theorem room_len_spec {T : Type} (v : alloc.vec.Vec T) :
 /-- `rule_places`: the places that the entry of a place reads, kept beside the memo, and the parts
 of its expression in its frame. The places that an entry reads are entries of the memo, so the
 distinct ones are at most half of the indices. -/
-theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+theorem try_rule_places_spec {M : Type} {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {es : List Entry} {memo : eval.outcome.Memo} {trail : eval.machine.Trail}
     {p : eval.outcome.Place} {π0 : Place}
+    (writer : PlaceWriter M (es.length + π0.expr.framedParts.length))
+    (state : M) (live : writer.live state)
     (hn : WfExprs ctx.program.exprs.nodes.val) (hw : WfHeap ctx.program.exprs.nodes.val heap)
     (hm : MemoRep c ctx.program.exprs.nodes.val heap memo es) (hA : IsAnswer c es)
     (hd : Lemma.Bytes.MemoDoubled memo)
     (hk : KeptRep ctx.program.exprs.nodes.val heap trail.reads es)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0) (he : HasEntry es π0)
     (hparts : π0.expr.parts.length ≤ stepRoom) (hmax : 2 ^ 32 - 1 ≤ Usize.max) :
-    eval.machine.rule_places ctx memo trail p ⦃ r =>
-      ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val heap r ps ∧ ps.Nodup ∧
+    eval.machine.try_rule_places writer.table writer.slot ctx memo trail p state ⦃ r =>
+      writer.ResultOf r fun out =>
+      ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val heap out ps ∧ ps.Nodup ∧
+        ps.length ≤ es.length + π0.expr.framedParts.length ∧
         ps.length ≤ Usize.max / 2 + stepRoom ∧ ∀ π, π ∈ ps ↔ RulePlaces es π0 π ⦄ := by
-  unfold eval.machine.rule_places
+  unfold eval.machine.try_rule_places
   step with index_of_spec hn hw hm hp as ⟨o, ho⟩
   cases o with
   | none =>
@@ -105,19 +110,40 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
         subst this
         exact hr'
     have hreadsE : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ e.reads) →
-        l.length ≤ Usize.max / 2 := fun l hl hsub =>
+        l.length ≤ es.length := fun l hl hsub =>
       (nodup_places_length_le hl (fun π hπ => by
         obtain ⟨e', he', hp'⟩ := reads_have_entries hA hek π (hsub π hπ)
-        exact ⟨e', List.mem_of_mem_take he', hp'⟩)).trans hesl
-    step with placeSet_new_spec ctx.program.exprs.nodes.val heap as ⟨s0, hs0, hs0e⟩
-    have hadd := reads_loop_spec hn hw s0 rs (ps0 := []) (qs := e.reads) hs0 List.nodup_nil hrse
-      (B := Usize.max / 2) (by omega)
+        exact ⟨e', List.mem_of_mem_take he', hp'⟩))
+    obtain ⟨t,first,hs0⟩ := spec_imp_exists (placeSet_new_spec ctx.program.exprs.nodes.val heap)
+    let s0 : eval.machine.PlaceSet := ⟨alloc.vec.Vec.new eval.outcome.Place,t⟩
+    refine spec_bind (writer.start live first) ?_
+    rintro ⟨start,st⟩ initial
+    cases start
+    case Err reason =>
+      simp [PlaceWriter.ResultOf, core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact initial
+    rename_i initialSet
+    obtain ⟨active,eq⟩ := initial
+    subst initialSet
+    simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+    have hadd := reads_loop_spec writer st active hn hw s0 rs (ps0 := []) (qs := e.reads) hs0 List.nodup_nil hrse
+      (B := es.length) (by omega) (by omega)
       (fun l hl hsub => hreadsE l hl (fun π hπ => by
         rcases hsub π hπ with h | h
         · simp at h
         · exact h))
-    step with hadd as ⟨pl, ps1, hps1, hnd1, hmem1⟩
-    have hps1l : ps1.length ≤ Usize.max / 2 := hreadsE ps1 hnd1 (fun π hπ => by
+    refine spec_bind hadd ?_
+    rintro ⟨result,next⟩ post
+    cases result
+    case Err reason =>
+      simp [PlaceWriter.ResultOf, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact post
+    rename_i pl
+    obtain ⟨alive,ps1,hps1,hnd1,hmem1⟩ := post
+    simp only [uncurry, bind_ok]
+    have hps1l : ps1.length ≤ es.length := hreadsE ps1 hnd1 (fun π hπ => by
       rcases (hmem1 π).mp hπ with h | h
       · simp at h
       · exact h)
@@ -139,7 +165,7 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
       exact List.forall₂_map_left_iff.mp hfr
     have hboth : ∀ l : List Place, l.Nodup →
         (∀ π ∈ l, π ∈ ps1 ∨ ∃ x ∈ π0.expr.framedParts, π = ⟨π0.frame, x⟩) →
-        l.length ≤ Usize.max / 2 + stepRoom := by
+        l.length ≤ es.length + π0.expr.framedParts.length := by
       intro l hl hsub
       have := nodup_length_le_add (a := ps1)
         (b := π0.expr.framedParts.map fun x => (⟨π0.frame, x⟩ : Place)) hl (fun π hπ => by
@@ -148,10 +174,14 @@ theorem rule_places_spec {c : Ctx} {ctx : eval.context.Ctx} {heap : eval.heap.He
           · exact Or.inr (List.mem_map.mpr ⟨x, hx, rfl⟩))
       rw [List.length_map] at this
       omega
-    refine spec_mono (parts_loop_spec hn hw p.frame hp.1 pl n parts hparts' hps1 hnd1 hxs
-      (B := Usize.max / 2 + stepRoom) (by omega) hboth) ?_
-    rintro r ⟨ps, hps, hnd, hmem⟩
-    refine ⟨ps, hps, hnd, hboth ps hnd (fun π hπ => (hmem π).mp hπ), fun π => ?_⟩
+    refine spec_mono (parts_loop_spec writer next alive hn hw p.frame hp.1 pl n parts hparts' hps1 hnd1 hxs
+      (B := es.length + π0.expr.framedParts.length) (by omega) le_rfl hboth) ?_
+    rintro ⟨res,last⟩ status
+    cases res
+    case Err => exact status
+    obtain ⟨current,ps,hps,hnd,hmem⟩ := status
+    have := hboth ps hnd (fun π hπ => (hmem π).mp hπ)
+    refine ⟨current,ps,hps,hnd,this,by omega, fun π => ?_⟩
     rw [hmem π, hmem1 π, RulePlaces, ← hrd π]
     simp
 
@@ -213,11 +243,13 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0)
     (hps : PlaceSetRep ctx.program.exprs.nodes.val heap places ps0)
     (hnd : ps0.Nodup) (hps0E : ∀ π ∈ ps0, ∃ e ∈ E, e.place = π)
-    (hninv : named.Inv ctx c heap (Memo.ofEntries es0) trail.named) :
-    eval.machine.add_element_places ctx heap memo trail places p ⦃ r =>
+    (hninv : named.Inv ctx c heap (Memo.ofEntries es0) trail.named)
+    {M : Type} {ops : eval.machine.TotalHost M} (model : TotalModel ops E W)
+    (state : M) (live : model.live state) :
+    eval.machine.add_element_places ops ctx heap memo trail places p state ⦃ r =>
       match r.1 with
-      | .Err s => Stopped W s
-      | .Ok _ => ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.2.1 ∧
+      | .Err s => model.blocked s
+      | .Ok next => model.live next ∧ ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.2.1 ∧
         (∃ el : List Place, el.Nodup ∧ (∀ x ∈ el, ∃ e ∈ E, e.place = x) ∧
           (∀ x ∈ el, ElemOf π0 x) ∧
           r.2.1.cells.val.length + named.size trail.named ≤ heap.cells.val.length +
@@ -251,7 +283,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
       | none => rfl
       | some _ => rw [h] at hmatch; simp at hmatch
     simp only [spec_ok]
-    refine ⟨es0, ⟨[], by simp⟩, HeapSpec.heapExtends_refl _,
+    refine ⟨live,es0, ⟨[], by simp⟩, HeapSpec.heapExtends_refl _,
       ⟨[], List.nodup_nil, by simp, by simp, by simp⟩, henv, hk,
       ⟨rfl, rfl, named.ext_refl _⟩, hninv, hsub, hcl,
       fun l b h => by simp [hb] at h, ps0, hps, hnd, le_max_left _ _, fun π => ?_⟩
@@ -277,7 +309,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
       obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
       exact ⟨i, e, hi, hep⟩
     obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists
-      (run_place_on_spec named hdet hE hEall hDB hNum hHas valid hW trail hkey (by omega) henv
+      (model.visit live named hdet hE hEall hDB hNum hHas valid hW trail hkey (by omega) henv
         hsub hpl hlE (fun _ => hk) hninv)
     simp only [call, bind_ok, uncurry]
     cases res with
@@ -286,7 +318,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from] using post
     | Ok u =>
-    obtain ⟨es1, hext1, hlen1, henv1, hdone, hkept1, htk, hinv1⟩ := post
+    obtain ⟨current,es1, hext1, hlen1, henv1, hdone, hkept1, htk, hinv1⟩ := post
     simp only at hext1 hlen1 henv1 hkept1 htk hinv1
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     have hk1 : KeptRep ctx.program.exprs.nodes.val heap1 trail1.reads es1 := hkept1.1 hkeep
@@ -325,7 +357,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
     cases ov with
     | none =>
       simp only [spec_ok]
-      refine ⟨es1, ⟨new1, hnew1⟩, hext1, ⟨[], List.nodup_nil, by simp, by simp, by simpa using hlen1⟩,
+      refine ⟨current,es1, ⟨new1, hnew1⟩, hext1, ⟨[], List.nodup_nil, by simp, by simp, by simpa using hlen1⟩,
         henv1, hk1, htk, hinv1, hsub1, hcl1, hopl, ps0, hps1, hnd, le_max_left _ _, fun π => ?_⟩
       constructor
       · exact Or.inl
@@ -346,7 +378,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
           | none => rfl
           | some _ => rw [h] at hon; simp at hon
         simp only [spec_ok]
-        refine ⟨es1, ⟨new1, hnew1⟩, hext1,
+        refine ⟨current,es1, ⟨new1, hnew1⟩, hext1,
           ⟨[], List.nodup_nil, by simp, by simp, by simpa using hlen1⟩,
           henv1, hk1, htk, hinv1, hsub1, hcl1, hopl, ps0, hps1, hnd, le_max_left _ _, fun π => ?_⟩
         constructor
@@ -372,7 +404,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
           have hst : Stopped W s1 := ⟨hpost1.1, by have := hpost1.2; omega⟩
           simpa [core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from] using hst
+            core.convert.FromSame.from] using model.limit hst
         | Ok u1 =>
         have hroom1 : heap1.cells.val.length ≤ heapRoom := hpost1
         simp only [bind_ok]
@@ -383,7 +415,7 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
           have hst : Stopped W s2 := ⟨hpost2.1, by have := hpost2.2; omega⟩
           simpa [core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-            core.convert.FromSame.from] using hst
+            core.convert.FromSame.from] using model.limit hst
         | Ok u2 =>
         have hroom2 : places.places.val.length ≤ heapRoom := hpost2
         have hElemE : ∀ π, ElemPlaces Φ e0 B ts ts.length π → ∃ e ∈ E, e.place = π := by
@@ -396,15 +428,24 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
           rw [← hell]
           exact nodup_places_length_le helnd (fun x hx => hElemE x (helm x hx))
         have htsmall : ts.length ≤ stepRoom := asList_len_of_small hcs1 hxw hts
+        obtain ⟨writer,conn,rows⟩ := model.bodies current (heap1.cells.val.length + 3 * ts.length)
+          (places := ps0.length + ts.length) (by omega) (by omega) (by omega)
         have hloop := element_loop_spec hn heap1 p.frame p.expr b x n1 (Φ := Φ) (e := e0) (B := B)
           (w := w) (ts := ts) places hw1 (Lemma.Link.HeapSpec.heapExtends_place hext1 hp).1 hp.2 hbB hxw
-          hts hnl (by omega) hps1 hnd (by omega)
-        obtain ⟨⟨heap2, places1⟩, call3, hgrew, ps, hps', hnd', hpsl, hmem⟩ :=
-          spec_imp_exists hloop
-        simp only [call3, bind_ok, uncurry, spec_ok]
+          hts hnl (by omega) hps1 hnd (by omega) writer u conn.start
+        obtain ⟨⟨result, heap2, places1, next⟩, call3, post⟩ := spec_imp_exists hloop
+        rw [rows,conn.table,conn.slot] at call3
+        simp only [eval.machine.add_bodies, call3, bind_ok, uncurry]
+        cases result
+        case Err reason =>
+          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+          exact conn.stop post
+        obtain ⟨alive, hgrew, ps, hps', hnd', hpsl, hmem⟩ := post
+        simp only [bind_ok, spec_ok]
         obtain ⟨hext2, hw2, hlen2, hcs2⟩ := hgrew
         simp only at hext2 hw2 hlen2 hcs2 hps' hpsl
-        refine ⟨es1, ⟨new1, hnew1⟩, HeapSpec.heapExtends_trans hext1 hext2,
+        refine ⟨conn.next alive,es1, ⟨new1, hnew1⟩, HeapSpec.heapExtends_trans hext1 hext2,
           ⟨el, helnd, fun x hx => hElemE x (helm x hx), fun x hx => ?_, by omega⟩,
           stepEnv_extend henv1 hext2 hw2 (memoRep_mono' hext2 hm1) hA1 (hcs2 hcs1)
             henv1.doubled,
@@ -432,21 +473,22 @@ theorem add_element_places_spec (named : NamedModel) {ctx : eval.context.Ctx}
 sizes of the instances that a scan of the value finds. -/
 theorem sizedBy_iff {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {x : Usize}
     {w : Value} (hx : ValueRep ctx.program.exprs.nodes.val heap x.val w)
-    {scan : eval.machine.Scan}
-    (himemI : ∀ j, j ∈ scan.instances.val ↔
+    {heap1 : eval.heap.Heap} (hext : HeapExtends heap heap1)
+    {instances : alloc.vec.Vec Usize}
+    (himemI : ∀ j, j ∈ instances.val ↔
       ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y) (π : Place) :
-    SizedBy c w π ↔ ∃ y ∈ scan.instances.val,
-      InstSizes ctx.program.exprs.nodes.val heap c.prog y π := by
+    SizedBy c w π ↔ ∃ y ∈ instances.val,
+      InstSizes ctx.program.exprs.nodes.val heap1 c.prog y π := by
   constructor
   · rintro ⟨J, D, t, r, hin, hD, ht, hr, rfl⟩
     obtain ⟨y, j, hry, hj, hJ⟩ := inside_inst_found hx hin
-    refine ⟨j, (himemI j).mpr ⟨y, hry, hj⟩, J, D, hJ, hD, ?_⟩
+    refine ⟨j, (himemI j).mpr ⟨y, hry, hj⟩, J, D, HeapSpec.heapExtends_instance hext hJ, hD, ?_⟩
     unfold sizePlacesS rowPlacesS
     exact List.mem_flatMap.mpr ⟨t, ht, List.mem_map.mpr ⟨r, hr, rfl⟩⟩
   · rintro ⟨y, hy, J, D, hJ, hD, hm⟩
     obtain ⟨y', hr, hj⟩ := (himemI y).mp hy
     obtain ⟨J', hJ', -⟩ := insts_rep (reach_inside hx hr).choose_spec.1 hj
-    have hJJ : J' = J := instanceFun hJ' J hJ
+    have hJJ : J' = J := instanceFun (HeapSpec.heapExtends_instance hext hJ') J hJ
     subst hJJ
     have hins : Inside w (.inst J') := reach_inst_inside hx hr hj hJ'
     unfold sizePlacesS rowPlacesS at hm
@@ -481,9 +523,24 @@ theorem has_value_places_eq {nodes : List ir.program.Node} {heap : eval.heap.Hea
   | bool hc | num hc | amt hc | text hc | range hc | list hc | inst hc | keyed hc =>
     rw [scan_vec_index_ok _ _ _ hc, bind_ok]
     rfl
-/-- `add_value_places`: the places that the value of a place gives, and the sizes of the units of
-the instances inside it. It stops only for the work. -/
-theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
+
+
+def ValuePlacesPost (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
+    (E es : List Entry) (π0 : Place) (ps0 : List Place) (W : Nat)
+    (result : core.result.Result eval.machine.PlaceSet eval.storage.Stop) (heap1 : eval.heap.Heap) : Prop :=
+      HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧ CellsSmall heap1 ∧
+      match result with
+      | .Err s => Stopped W s
+      | .Ok out => heap1.cells.val.length ≤ heap.cells.val.length + 2 * E.length ∧
+        ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val heap1 out ps ∧ ps.Nodup ∧
+          ps.length ≤ max ps0.length (3 * (Usize.max / 4)) ∧
+          ∀ π, π ∈ ps ↔ π ∈ ps0 ∨
+            ∃ w, Memo.ofEntries es π0 = some (.val w) ∧ (FoundBy c w π ∨ SizedBy c w π)
+
+/-- The scan, merge and size expansion share one allocation history.
+Only a failure of a writer may interrupt their normal work contract. -/
+theorem add_value_places_spec {M : Type} {limit : Nat} (writer : SweepReader M limit) (state : M)
+    (live : writer.live state) {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {E es : List Entry} {memo : eval.outcome.Memo} {places : eval.machine.PlaceSet}
     {p : eval.outcome.Place} {π0 : Place} {ps0 : List Place} {W : Nat}
     (hwf : WfCtx ctx heap) (hrep : CtxRep ctx heap c) (hcs : CellsSmall heap)
@@ -499,16 +556,14 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     (hid : ∀ w, Memo.ofEntries es π0 = some (.val w) → InstDefinedIn c w)
     (hin : ∀ w π, Memo.ofEntries es π0 = some (.val w) → (FoundBy c w π ∨ SizedBy c w π) →
       ∃ e ∈ E, e.place = π)
+    (budget : W ≤ limit)
+    (members : ∀ D ∈ c.prog.definitions, D.members.length ≤ limit)
+    (sizes : ∀ J D, D ∈ c.prog.definitions → (sizePlacesS J D).length ≤ limit)
     (hroom : heap.cells.val.length + 2 * E.length ≤ W) :
-    eval.machine.add_value_places ctx heap memo places p ⦃ r =>
-      HeapExtends heap r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧ CellsSmall r.2.1 ∧
-      match r.1 with
-      | .Err s => Stopped W s
-      | .Ok _ => r.2.1.cells.val.length ≤ heap.cells.val.length + 2 * E.length ∧
-        ∃ ps, PlaceSetRep ctx.program.exprs.nodes.val r.2.1 r.2.2 ps ∧ ps.Nodup ∧
-          ps.length ≤ max ps0.length (3 * (Usize.max / 4)) ∧
-          ∀ π, π ∈ ps ↔ π ∈ ps0 ∨
-            ∃ w, Memo.ofEntries es π0 = some (.val w) ∧ (FoundBy c w π ∨ SizedBy c w π) ⦄ := by
+    eval.machine.add_value_places writer.frames writer.table writer.slot writer.search
+      ctx heap memo places p state ⦃ r =>
+        (writer.live r.2.2 ∧ ValuePlacesPost ctx heap c E es π0 ps0 W r.1 r.2.1) ∨
+          ∃ reason, r.1 = .Err reason ∧ writer.failed reason ⦄ := by
   have hn : WfExprs ctx.program.exprs.nodes.val := hwf.1.1
   have hw : WfHeap ctx.program.exprs.nodes.val heap := hwf.2.2.1
   have hTs : TablesRep ctx.program ctx.annotations ctx.tables := hwf.2.2.2.2
@@ -519,7 +574,7 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
   cases ov with
   | none =>
     simp only [spec_ok]
-    refine ⟨HeapSpec.heapExtends_refl _, hw, hcs, Nat.le_add_right _ _, ps0, hps, hnd,
+    refine .inl ⟨live, HeapSpec.heapExtends_refl _, hw, hcs, Nat.le_add_right _ _, ps0, hps, hnd,
       le_max_left _ _, fun π => ?_⟩
     constructor
     · exact Or.inl
@@ -532,7 +587,7 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     rw [has_value_places_eq hxw, bind_ok]
     cases hmay : mayHoldPlaces w
     · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      refine ⟨HeapSpec.heapExtends_refl _, hw, hcs, Nat.le_add_right _ _, ps0, hps, hnd,
+      refine .inl ⟨live, HeapSpec.heapExtends_refl _, hw, hcs, Nat.le_add_right _ _, ps0, hps, hnd,
         le_max_left _ _, fun π => ?_⟩
       constructor
       · exact Or.inl
@@ -544,9 +599,18 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
     simp only [↓reduceIte]
     have hfound : ∀ π, FoundBy c w π → ∃ e ∈ E, e.place = π :=
       fun π h => hin w π hw1 (Or.inl h)
-    obtain ⟨⟨res1, heap1⟩, call1, post1⟩ := spec_imp_exists
-      (swept_by_value_spec hwf hrep hcs hmemD hxw (hid w hw1))
-    simp only [call1, bind_ok, uncurry]
+    refine spec_bind (swept_by_value_using writer state live hwf hrep hcs hmemD
+      (by omega) members (fun l nd _ sub =>
+        (nodup_places_length_le nd (fun π h => hfound π (sub π h))).trans (by omega))
+      hxw (hid w hw1)) ?_
+    rintro ⟨res1,heap1,mid⟩ (⟨active,post1⟩ | ⟨reason,eq,denial⟩)
+    case inr =>
+      dsimp only at eq
+      subst res1
+      simp [core.result.Result.Insts.CoreOpsTry.branch, core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inr denial
+    simp only [uncurry]
     obtain ⟨hext1, hw1', hcs1, psk, hndk, hfk, hlen1, hbig, hres⟩ := post1
     simp only at hext1 hw1' hcs1 hlen1 hres
     have hpskE : psk.length ≤ E.length :=
@@ -556,11 +620,13 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
       have hpost : HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧
           CellsSmall heap1 ∧ Stopped W s :=
         ⟨hext1, hw1', hcs1, hres.1, by have := hres.2; omega⟩
-      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+      simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] using hpost
-    | Ok swept =>
-    obtain ⟨hqs, hcomplete, hroom0⟩ := hres
+        core.convert.FromSame.from]
+      exact .inl ⟨active,hpost⟩
+    | Ok pair =>
+    obtain ⟨swept, instances⟩ := pair
+    obtain ⟨hqs, hcomplete, hroom0, himemI⟩ := hres
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     obtain ⟨r2, hr2, hpost2⟩ := room_len_spec places.places
     simp only [hr2, bind_ok]
@@ -569,32 +635,39 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
       have hpost : HeapExtends heap heap1 ∧ WfHeap ctx.program.exprs.nodes.val heap1 ∧
           CellsSmall heap1 ∧ Stopped W s2 :=
         ⟨hext1, hw1', hcs1, hpost2.1, by have := hpost2.2; omega⟩
-      simpa [core.result.Result.Insts.CoreOpsTry.branch,
+      simp [
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from] using hpost
+        core.convert.FromSame.from]
+      exact .inl ⟨active,hpost⟩
     | Ok u2 =>
     have hroom2 : places.places.val.length ≤ heapRoom := hpost2
     simp only [bind_ok]
     have hps1 := placeSetRep_mono hext1 hps
-    step with swept_add_loop_spec hn hw1' places swept hps1 hnd hqs
-      (B := heapRoom + (heapRoom + Usize.max / 2)) (by omega)
-      (fun l hl hsub => (nodup_length_le_add hl hsub).trans (by omega)) as
-      ⟨places1, ps1, hps1', hnd1, hmem1⟩
+    refine spec_bind (reads_loop_spec writer.toPlaceWriter mid active hn hw1' places swept hps1 hnd hqs
+      (B := sweepPlaces limit) (by unfold sweepPlaces mergedPlaceRoom; omega) le_rfl
+      (fun l hl hsub => (nodup_length_le_add hl hsub).trans (by unfold sweepPlaces mergedPlaceRoom; omega))) ?_
+    rintro ⟨merged,afterMerge⟩ merge
+    cases merged with
+    | Err reason =>
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inr merge
+    | Ok places1 =>
+    obtain ⟨mergedLive,ps1,hps1',hnd1,hmem1⟩ := merge
+    simp only [uncurry,bind_ok]
     have hps1l : ps1.length ≤ ps0.length + psk.length :=
       nodup_length_le_add hnd1 (fun π hπ => (hmem1 π).mp hπ)
-    have hx1 : ValueRep ctx.program.exprs.nodes.val heap1 x.val w := Lemma.Link.HeapSpec.heapExtends_value hext1 hxw
-    step with scan_value_spec heap1 hn hw1' (by omega) hx1 as ⟨scan, _, _, _, _, _, himemI⟩
-    have hinst : ∀ y ∈ scan.instances.val, ∃ (J : Instance) (D : Definition),
+    have hinst : ∀ y ∈ instances.val, ∃ (J : Instance) (D : Definition),
         InstanceRep ctx.program.exprs.nodes.val heap1 y.val J ∧
         c.prog.definitions[J.definition]? = some D := by
       intro y hy
       obtain ⟨y', hr, hj⟩ := (himemI y).mp hy
-      obtain ⟨w', hv, -⟩ := reach_inside hx1 hr
+      obtain ⟨w', hv, -⟩ := reach_inside hxw hr
       obtain ⟨J, hJ, -⟩ := insts_rep hv hj
-      obtain ⟨D, hD⟩ := hid w hw1 J (reach_inst_inside hx1 hr hj hJ)
-      exact ⟨J, D, hJ, hD⟩
-    have hsz := sizedBy_iff (c := c) hx1 himemI
-    have hallE : ∀ π, (π ∈ ps1 ∨ ∃ y ∈ scan.instances.val,
+      obtain ⟨D, hD⟩ := hid w hw1 J (reach_inst_inside hxw hr hj hJ)
+      exact ⟨J, D, HeapSpec.heapExtends_instance hext1 hJ, hD⟩
+    have hsz := sizedBy_iff (c := c) hxw hext1 himemI
+    have hallE : ∀ π, (π ∈ ps1 ∨ ∃ y ∈ instances.val,
         InstSizes ctx.program.exprs.nodes.val heap1 c.prog y π) →
         ∃ e ∈ E, e.place = π := by
       rintro π (h | h)
@@ -602,21 +675,33 @@ theorem add_value_places_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {
         · exact hps0E π h
         · exact hfound π (hfk π h)
       · exact hin w π hw1 (Or.inr ((hsz π).mpr h))
-    refine spec_mono (sizes_loop_spec hrep.1 hn hTs hszD heap1 scan places1 hw1' hcs1 hinst
-      hps1' hnd1) ?_
-    rintro ⟨res4, heap2, places2⟩
-      ⟨hext2, hw2, hcs2, psk2, hps2, hnd2, hsub2, hps1sub, hlen2, hbig2, hres2⟩
+    refine spec_bind (sizes_loop_spec hrep.1 hn hTs hszD heap1 instances places1 hw1' hcs1 hinst
+      hps1' hnd1 (by omega) sizes
+      (fun l nd sub => (nodup_places_length_le nd (fun π h => hallE π (sub π h))).trans (by omega))
+      writer.toSweepWriter afterMerge mergedLive) ?_
+    rintro ⟨res4, heap2, places2, last⟩
+      (⟨alive,hext2, hw2, hcs2, psk2, hps2, hnd2, hsub2, hps1sub, hlen2, hbig2, hres2⟩ |
+        ⟨reason,eq,denial⟩)
+    case inr =>
+      dsimp only at eq
+      subst res4
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inr denial
     simp only at hext2 hw2 hcs2 hps2 hlen2 hres2
     have hpsk2E : psk2.length ≤ E.length :=
       nodup_places_length_le hnd2 (fun π hπ => hallE π (hsub2 π hπ))
     cases res4 with
     | Err s =>
-      exact ⟨HeapSpec.heapExtends_trans hext1 hext2, hw2, hcs2, hres2.1,
+      simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+      exact .inl ⟨alive,HeapSpec.heapExtends_trans hext1 hext2, hw2, hcs2, hres2.1,
         by have := hres2.2; omega⟩
     | Ok u4 =>
-      refine ⟨HeapSpec.heapExtends_trans hext1 hext2, hw2, hcs2, ?_, psk2, hps2, hnd2, ?_,
+      simp only [uncurry,bind_ok,spec_ok]
+      refine .inl ⟨alive,HeapSpec.heapExtends_trans hext1 hext2, hw2, hcs2, ?_, psk2, hps2, hnd2, ?_,
         fun π => ?_⟩
-      · dsimp only; omega
+      · omega
       · have div : 2 * heapRoom + Usize.max / 2 ≤ 3 * (Usize.max / 4) := by
           rcases System.Platform.numBits_eq with bits | bits <;>
             simp [Usize.max, UScalarTy.numBits, Usize.numBits, bits]
@@ -689,11 +774,13 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     (hcl : ClaimedPlaced c es0) (hπ0 : PlacedIn c es0 π0)
     (hk : KeptRep ctx.program.exprs.nodes.val heap trail.reads es0)
     (hp : PlaceRep ctx.program.exprs.nodes.val heap p π0)
-    (hninv : named.Inv ctx c heap (Memo.ofEntries es0) trail.named) :
-    eval.machine.placed_from ctx heap memo trail p ⦃ r =>
+    (hninv : named.Inv ctx c heap (Memo.ofEntries es0) trail.named)
+    {M : Type} {ops : eval.machine.TotalHost M} (model : TotalModel ops E W)
+    (state : M) (live : model.live state) :
+    eval.machine.placed_from ops ctx heap memo trail p state ⦃ r =>
       match r.1 with
-      | .Err s => Stopped W s
-      | .Ok found => ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.2.1 ∧
+      | .Err s => model.blocked s
+      | .Ok pair => model.live pair.2 ∧ ∃ es, (∃ new, es = es0 ++ new) ∧ HeapExtends heap r.2.1 ∧
         (∃ el : List Place, el.Nodup ∧ (∀ x ∈ el, ∃ e ∈ E, e.place = x) ∧
           (∀ x ∈ el, ElemOf π0 x) ∧
           r.2.1.cells.val.length + named.size trail.named ≤ heap.cells.val.length +
@@ -706,7 +793,7 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         (∀ e ∈ es, ∃ e' ∈ E, e'.place = e.place) ∧
         ClaimedPlaced c es ∧ HasEntry es π0 ∧
         (∀ l b, π0.expr.bodyOp? = some (l, b) → HasEntry es ⟨π0.frame, l⟩) ∧
-        ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) found.val ps ∧
+        ∃ ps, List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val r.2.1) pair.1.val ps ∧
           ps.Nodup ∧ (∀ π ∈ ps, ∃ e ∈ E, e.place = π) ∧ ps.length ≤ 3 * (Usize.max / 4) ∧
           ∀ π, π ∈ ps ↔ PlacedStep c es π0 π ⦄ := by
   have hA0 : IsAnswer c es0 := henv.2.2.2.2.2.2.1
@@ -722,26 +809,26 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     apply parts_room henv.2.2.1
     rw [← hep]
     exact hHas e (List.mem_of_getElem? hi)
-  have hmemD : ∀ D ∈ c.prog.definitions, D.members.length + 2 ≤ Usize.max / 2 := by
+  have planned := hW.program
+  unfold planWork at planned
+  have hmemD : ∀ D ∈ c.prog.definitions,
+      D.members.length + 2 ≤ Usize.max / 2 ∧ D.members.length ≤ W := by
     intro D hD
     have members : D.members.length ≤ c.prog.memberCount :=
       List.le_sum_of_mem (List.mem_map.mpr ⟨D, hD, rfl⟩)
     omega
   have hszD : ∀ (J : Instance) (D : Definition), D ∈ c.prog.definitions →
-      (sizePlacesS J D).length + 2 ≤ Usize.max / 2 := by
+      (sizePlacesS J D).length + 2 ≤ Usize.max / 2 ∧ (sizePlacesS J D).length ≤ W := by
     intro J D hD
-    have h1 : (sizePlacesS J D).length = (D.tables.map fun t => t.rows.length).sum := by
-      simp [sizePlacesS, rowPlacesS, List.length_flatMap]
-    have h2 : (D.tables.map fun t => t.rows.length).sum ≤
-        (c.prog.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum :=
+    have rows : (D.tables.map fun t => t.rows.length).sum ≤ c.prog.rowCount :=
       List.le_sum_of_mem (List.mem_map.mpr ⟨D, hD, rfl⟩)
-    unfold Program.rowCount at space
+    simp only [sizePlacesS, rowPlacesS, List.length_flatMap, List.length_map]
     omega
   have hWlen := hW.len
   unfold eval.machine.placed_from
   -- the run from the place
   obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists
-    (run_place_on_spec named hdet hE hEall hDB hNum hHas valid hW trail hkey (by omega) henv hsub
+    (model.visit live named hdet hE hEall hDB hNum hHas valid hW trail hkey (by omega) henv hsub
       hp hπE (fun _ => hk) hninv)
   simp only [call, bind_ok, uncurry]
   cases res with
@@ -750,7 +837,7 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] using post
   | Ok u =>
-  obtain ⟨es1, hext1, hlen1, henv1, hdone1, hkept1, htk1, hinv1⟩ := post
+  obtain ⟨current,es1, hext1, hlen1, henv1, hdone1, hkept1, htk1, hinv1⟩ := post
   simp only at hext1 hlen1 henv1 hkept1 htk1 hinv1
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   have hk1 : KeptRep ctx.program.exprs.nodes.val heap1 trail1.reads es1 := hkept1.1 hkeep
@@ -778,8 +865,44 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     have hmr : MayRead c (Memo.ofEntries es1) π0 π :=
       (mayRead_iff hA1 ⟨[], by simp⟩ he1).mpr (Or.inl h)
     exact hEP _ ((PlacedIn.read hπ01 he1 hmr).mono (fun π o h => hle1 π o h))
-  step with rule_places_spec hn hw1 hm1 hA1 henv1.doubled hk1 hp1 he1 hparts hmax as
-    ⟨places, ps1, hps1, hnd1, hps1l, hmem1⟩
+  have room : es1.length + π0.expr.framedParts.length < Usize.max := by
+    have eLen := List.Forall₂.length_eq hm1.1
+    have slots : 2 * memo1.entries.val.length ≤ memo1.slots.val.length := henv1.doubled.1
+    have cap : memo1.slots.val.length ≤ Usize.max := memo1.slots.property
+    have few : π0.expr.framedParts.length ≤ stepRoom := by
+      unfold Expr.framedParts
+      split <;> simp_all; omega
+    omega
+  have framed : π0.expr.framedParts.length ≤ W := by
+    have parts : π0.expr.parts.length ≤ W := by
+      obtain ⟨i,e,hi,hep⟩ := hπE
+      rw [← hep]
+      rcases hHas e (List.mem_of_getElem? hi) with actual | ⟨m,u,synthetic⟩
+      · have maxPart := ((Program.largest_spec henv.2.2.1.1.2.2.1).2.2 _ actual).1
+        unfold Program.size at planned
+        omega
+      · simp [synthetic,Expr.parts]
+    unfold Expr.framedParts
+    split
+    · obtain ⟨i,e,hi,_⟩ := hπE
+      obtain ⟨positive,_⟩ := List.getElem?_eq_some_iff.mp hi
+      have := hW.len
+      simp only [List.length_singleton]
+      omega
+    · exact parts
+  obtain ⟨writer,conn⟩ := model.rules current room (by have := hW.len; omega)
+  obtain ⟨⟨built,mid⟩,ruleCall,rulePost⟩ := spec_imp_exists
+    (try_rule_places_spec writer u conn.start hn hw1 hm1 hA1 henv1.doubled hk1 hp1 he1 hparts hmax)
+  rw [conn.table,conn.slot] at ruleCall
+  simp only [ruleCall,bind_ok,uncurry]
+  cases built
+  case Err reason =>
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact conn.stop rulePost
+  rename_i places
+  obtain ⟨ready,ps1,hps1,hnd1,_,hps1l,hmem1⟩ := rulePost
+  simp only [bind_ok]
   -- the body of a list operator in the frame of each element of its list
   have hK1 : rates.entry * (es1.length - es0.length) +
       rates.entry * (E.length - es1.length) =
@@ -788,7 +911,7 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
   obtain ⟨⟨res2, heap2, memo2, trail2, places1⟩, call2, post2⟩ := spec_imp_exists
     (add_element_places_spec named hdet hE hEall hEP hDB hNum hHas valid hW trail1 hkey1 hkeep1
       (by omega) henv1 hsub1 hcl1 hπ01 he1 hk1 hp1 hps1 hnd1
-      (fun π hπ => hin1 π ((hmem1 π).mp hπ)) hinv1)
+      (fun π hπ => hin1 π ((hmem1 π).mp hπ)) hinv1 model mid (conn.next ready))
   simp only [call2, bind_ok, uncurry]
   cases res2 with
   | Err s =>
@@ -796,7 +919,7 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from] using post2
   | Ok u2 =>
-  obtain ⟨es2, ⟨new2, hnew2⟩, hext2, ⟨el, helnd, helE, helO, hlen2⟩, henv2, hk2, htk2, hinv2,
+  obtain ⟨alive,es2, ⟨new2, hnew2⟩, hext2, ⟨el, helnd, helE, helO, hlen2⟩, henv2, hk2, htk2, hinv2,
     hsub2, hcl2, hop2, ps2, hps2, hnd2, hps2l, hmem2⟩ := post2
   simp only at hext2 hlen2 henv2 hk2 htk2 hinv2 hps2
   simp only [bind_ok]
@@ -838,20 +961,31 @@ theorem placed_from_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       (FoundBy c w π ∨ SizedBy c w π) → ∃ e ∈ E, e.place = π :=
     fun w π hw h => hstep π (Or.inr ⟨w, hw, h⟩)
   have hp2 := Lemma.Link.HeapSpec.heapExtends_place hext2 hp1
-  obtain ⟨⟨res3, heap3, places2⟩, call3, hext3, hw3, hcs3, post3⟩ := spec_imp_exists
-    (add_value_places_spec (W := W) henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.1 hmemD hszD hmax hm2
-      hA2.1 hp2 hps2 hnd2 hps2E hid hin2 (by omega))
+  obtain ⟨reader,link,frames,search⟩ := model.values alive
+  obtain ⟨⟨res3, heap3, last⟩, call3, post⟩ := spec_imp_exists
+    (add_value_places_spec reader u2 link.start (W := W) henv2.2.1 henv2.1 henv2.2.2.2.2.2.2.2.1
+      (fun D hD => (hmemD D hD).1) (fun J D hD => (hszD J D hD).1)
+      hmax hm2 hA2.1 hp2 hps2 hnd2 hps2E hid hin2 le_rfl
+      (fun D hD => (hmemD D hD).2) (fun J D hD => (hszD J D hD).2) (by omega))
+  rw [frames,link.table,link.slot,search] at call3
+  rcases post with ⟨done,hext3,hw3,hcs3,post3⟩ | ⟨reason,eq,denial⟩
+  case inr =>
+    dsimp only at eq
+    subst res3
+    simp [call3,core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact link.stop denial
   simp only at hext3 hw3 hcs3 post3
   simp only [call3, bind_ok, uncurry]
   cases res3 with
   | Err s =>
     simpa [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from] using post3
+      core.convert.FromSame.from] using model.limit post3
   | Ok u3 =>
   obtain ⟨hlen3, ps, hps, hnd, hpsl, hmem⟩ := post3
   simp only [bind_ok, spec_ok]
-  refine ⟨es2, ⟨new1 ++ new2, by rw [hnew2, hnew1, List.append_assoc]⟩,
+  refine ⟨link.next done, es2, ⟨new1 ++ new2, by rw [hnew2, hnew1, List.append_assoc]⟩,
     HeapSpec.heapExtends_trans hext1 (HeapSpec.heapExtends_trans hext2 hext3),
     ⟨el, helnd, helE, helO, by omega⟩,
     stepEnv_extend henv2 hext3 hw3 (memoRep_mono' hext3 hm2) hA2 hcs3 henv2.doubled,

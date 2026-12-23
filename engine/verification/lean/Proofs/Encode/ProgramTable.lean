@@ -20,7 +20,8 @@ theorem vecOf_forall₂ {α β : Type} {R : α → β → Prop} {g : β → α} 
   exact forall₂_enc h
 
 noncomputable def encMember (f : Expr → Usize) (m : MemberDecl) : ir.program.Member :=
-  ⟨uz m.label, encTy m.ty, uz m.about, f m.expr⟩
+  ⟨vecOf (m.rowArguments.map fun a => (uz a.1, uz a.2)),
+    uz m.label, encTy m.ty, uz m.about, f m.expr⟩
 
 noncomputable def encRow (f : Expr → Usize) (r : UnitRow) : ir.program.UnitRow :=
   ⟨uz r.name, f r.size⟩
@@ -88,9 +89,12 @@ theorem exists_program (P : Program) (hN : P.Named) (hC : P.Counted)
     obtain ⟨cm, ck, ct, cty, crow⟩ := cdefsC D hD
     refine ⟨?_, ?_, ?_⟩
     · refine vecOf_forall₂ (hle _ cm) fun m hm => ?_
-      obtain ⟨h1, h2, h3⟩ := hmem m hm
-      exact ⟨uz_natRep h1, tyRep_enc h3 (cty m hm) (hbelow D hD m hm) hw, uz_natRep h2,
-        hrep' m.expr ⟨D, hD, Or.inl ⟨m, hm, Relation.ReflTransGen.refl⟩⟩⟩
+      obtain ⟨h1, h2, h3, named⟩ := hmem m hm
+      obtain ⟨ty, count⟩ := cty m hm
+      refine ⟨uz_natRep h1, tyRep_enc h3 ty (hbelow D hD m hm) hw, uz_natRep h2,
+        hrep' m.expr ⟨D, hD, Or.inl ⟨m, hm, Relation.ReflTransGen.refl⟩⟩, ?_⟩
+      refine vecOf_forall₂ (g := fun a => (uz a.1, uz a.2)) (hle _ count) fun a ha => ?_
+      exact ⟨uz_natRep (named a ha).1, uz_natRep (named a ha).2⟩
     · refine vecOf_forall₂ (R := NatRep) (hle _ ck) fun l hl => ?_
       exact uz_natRep (hkey l hl)
     · refine vecOf_forall₂ (hle _ ct) fun t ht => ?_

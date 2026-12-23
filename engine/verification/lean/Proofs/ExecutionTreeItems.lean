@@ -53,7 +53,7 @@ theorem StrictHost.tree_items {state : M} {prior : List Event} {i : Usize} {w : 
     obtain ⟨after,push,active',top,_⟩ := spec_imp_exists
       (idstack_push_fits w (heapRoom + 2) id active (by omega) (by omega))
     obtain ⟨j,inc,step⟩ := usize_succ (k := i) (by scalar_tac)
-    simp only [row,bind_ok,context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+    simp only [row,bind_ok,Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,
       push,uncurry,inc] at ordinary
     obtain ⟨writes,charge,t,run⟩ :=
       b.tree_push (limit := limit) width here paid active (by omega) push

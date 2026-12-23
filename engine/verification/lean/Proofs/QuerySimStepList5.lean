@@ -1,4 +1,5 @@
 module
+public import Proofs.QuerySimInherited
 public import Proofs.QuerySimStepList4
 
 /-! The rules of list operators followed in a target world, continued: `any` and `all`; a pick of one element (`first`, `last`); an empty list; and
@@ -67,6 +68,7 @@ theorem pick_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Value
     (hxb : x.bodyOp? = none)
     (hl : M ⟨Φ, l⟩ = some (.val v)) (hv : v.asList? = some ts) (htm : t ∈ ts)
     (hF : Forces M t rt o) (hcov : HCov w M (⟨Φ, l⟩ :: rt))
+    (data : DataMemo w M (⟨Φ, l⟩ :: rt))
     (hsel : ∀ ts', List.Forall₂ (TRel w) ts ts' → ∃ t', TRel w t t' ∧ t' ∈ ts' ∧
       ∀ v', MayOut w ⟨Ψ, l⟩ (.val v') →
         v'.asList? = some ts' → (∀ M' rt' o', Forces M' t' rt' o' →
@@ -74,7 +76,7 @@ theorem pick_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Value
         ∀ e Ψt, t' = .pending e Ψt → ∀ o', MayOut w ⟨Ψt, e⟩ o' →
           ∀ t₀, ElemFrom w ⟨Ψt, e⟩ t₀ → ElemFrom w ⟨Ψ, x⟩ t₀)
     (hN : ∀ M' o', M' ⟨Ψ, l⟩ = some o' → o'.NoValue → Step w.ctx M' ⟨Ψ, x⟩ [⟨Ψ, l⟩] o') :
-    StepCov w ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rt) o := by
+    StepCovData w ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rt) o := by
   have hcL := hcov _ (by simp) _ hl ⟨Ψ, l⟩ ⟨rfl, hΦ⟩
   obtain ⟨hcase, hel⟩ := Covered.list hcL hv
   have hcrt : HCov w M rt := hcov.sub fun r hr => List.mem_cons_of_mem _ hr
@@ -84,17 +86,18 @@ theorem pick_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Value
     have hEF : ElemFrom w ⟨Ψ, l⟩ t' := ElemFrom.list hm' hv' htm'
     obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcrt
       (hA v' hm' hv').2 (hA v' hm' hv').1
-    refine ⟨hcv, fun r hr' => ?_⟩
+    refine ⟨hcv, fun r hr' _ => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre _ (by simp)⟩
     · exact hrds r hr'
   · obtain ⟨-, hrd⟩ := pres_setup hp (x := x)
       (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨hcv, hrds⟩ := pick_forced hx hp (hel t htm) hF hcrt
-    refine ⟨hcv, fun r hr' => ?_⟩
+      (data.sub fun r hr => List.mem_cons_of_mem _ hr)
+    refine ⟨hcv, fun r hr' hn => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
-    · exact hrds r hr'
+    · exact hrds r hr' hn
 
 end QuerySimStepList
 

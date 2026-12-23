@@ -57,6 +57,28 @@ macro "compute_err" g:term:max hg:term:max d:term:max hd:term:max z:term:max y:t
   exact post_residual (post_ok.mpr ⟨$g, $d, $hg, $hd, ⟨StopOf.mono $z fun h => h.mono (by omega),
     Fit.mono $y (by omega)⟩, $m, $a⟩))
 
+open plan.occurrences.Direct.Insts in
+theorem family_growth (w : eval.query.world.World) (h : eval.heap.Heap)
+    (i : Usize) (p : eval.outcome.Place) (r : eval.query.table.Rep) (el : eval.query.world.Elems) :
+    Post (eval.query.world.World.add_family Lemma_irEvalStepsApplicationBuffer directIds
+      w h i p r el ()) fun x => x.1 = .Ok () ∧ Grew h 1 x.2.1 := by
+  unfold eval.query.world.World.add_family
+  refine post_bind (post_true _) fun top _ => ?_
+  split
+  · refine post_bind (eval_query_world_World_rows_given w h p) ?_
+    rintro ⟨res,t,⟨⟩⟩ ⟨g,b,eq⟩
+    change res = _ at eq
+    subst res
+    simp only [uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+    split
+    · exact post_ok.mpr ⟨rfl,g⟩
+    rw [direct_insert_id,Std.bind_assoc]
+    refine post_bind (post_true _) ?_
+    rintro ⟨_,_⟩ _
+    simp only [uncurry,bind_ok]
+    exact post_ok.mpr ⟨rfl,g⟩
+  · exact post_ok.mpr ⟨rfl,(Grew.refl h).mono (by decide)⟩
+
 set_option maxHeartbeats 8000000 in
 /-- **`World::compute`** at a made place whose finished places are made. -/
 theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
@@ -65,7 +87,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
     (K0 : Known nodes c w R E id.val wd heap ps) (hπ : ps[id.val]? = some π)
     (hm : Late.MadeP w c.ann S π) (hM : MadeAll w c.ann S wd ps) (hw : Held C ctx wd heap) :
-    Post (eval.query.world.World.compute wd heap id) fun r =>
+    Post (WorldStorage.directCompute wd heap id) fun r =>
       Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) (runLen C e P N) id.val wd heap
         (computeLen C e c.requestPaths t P N W K) r.1 r.2.1 r.2.2 := by
   have hg := hm.1
@@ -74,7 +96,14 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   unfold computeLen at hlen
   have hrule : ruleLen C = 7 * C.elems + keyRules C + 10 := rfl
   have hq := asked_le hs B hW K0.wf hπ hm fun v hv => (K0.asked v hv).1
-  unfold eval.query.world.World.compute
+  unfold WorldStorage.directCompute
+  refine post_bind (P := fun r =>
+    Spends C ctx P (w₀.asked c.ann S π).ncard (metLen W K) (runLen C e P N) id.val wd heap
+      len r.1 r.2.1 r.2.2.1) ?_ ?_
+  swap
+  · rintro ⟨r,t,g,⟨⟩⟩ h
+    exact post_ok.mpr h
+  unfold eval.query.world.World.try_compute
   refine post_bind (post_and (post_spec (world_room_spec hW))
     (eval_query_world_World_room wd heap)) fun r0 hr0 => ?_
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
@@ -85,10 +114,12 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   rintro pi ⟨hpi, -⟩
   have A : At nodes c w R E id.val π pi wd heap ps := ⟨K0, hπ, hg, hpi⟩
   -- `named_by`
+  rw [try_named_eq,Std.bind_assoc]
   refine post_bind (post_and (post_spec (named_by_spec hS hrep hδ A hr0.1))
     (named_by_size hS hrep hδ hs B ht A hr0.1 hw)) ?_
   rintro ⟨r1, W1, heap1⟩ ⟨hr1, g, hg0, ⟨e1, z1⟩, m1⟩
   dsimp only [uncurry] at hr1 e1 z1 m1 ⊢
+  simp only [bind_ok,uncurry]
   have a1 := post_askedAt hr1
   refine post_branch (fun t1 hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -107,11 +138,13 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   · compute_err g hg0 0 hq hr2.2 z1 m1 (fun _ => a1)
   replace hr2 := hr2.1
   -- `step_of`
+  rw [WorldStorage.try_step_eq,Std.bind_assoc]
   refine post_bind (post_and (post_spec (step_of_spec hS hrep hδ A1 hr2.1 hknown))
     (step_of_size hS hrep hδ hs B hC he A1 hm (hM.move hW M1) hr2.1 hknown
       (known_met hS hs B hg hknown) z1.caps)) ?_
   rintro ⟨r3, W2, heap2⟩ ⟨hr3, ⟨d, d1, ⟨e2, z2⟩, d2⟩, l2⟩
   dsimp only [uncurry] at hr3 e2 z2 l2 d2 ⊢
+  simp only [bind_ok,uncurry]
   have m2 := m1.trans z2.met
   have hd : askedAt wd id.val + d ≤ (w₀.asked c.ann S π).ncard := by omega
   have a2 := fun h => (Nat.add_le_add_right a1 d).trans (d2 h)
@@ -137,20 +170,22 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     have h3 := usize_big
     unfold WorldEnsure.Fit at h2
     omega
-  refine post_bind (post_spec (rep_copy_spec hD hCsize)) fun rep hrep0 => ?_
-  refine post_bind (post_and (post_spec idSet_new_spec) eval_query_table_IdSet_new) ?_
-  rintro reads ⟨hreads0, l0⟩
+  obtain ⟨rep,cp,hrep0⟩ := spec_imp_exists (rep_copy_spec hD hCsize)
+  obtain ⟨reads,ns,hreads0⟩ := spec_imp_exists idSet_new_spec
+  rw [Lemma.Link.WorldStorage.inputs_eq _ _ cp ns, Std.bind_assoc]
+  have l0 := eval_query_table_IdSet_new
+  rw [ns, post_ok] at l0
   refine post_bind (post_and (post_spec (insert_ids_spec A2 (qs := alloc.vec.Vec.deref a.reads)
     (by simpa [alloc.vec.Vec.deref] using hsr) (PlacesOf.empty hreads0)))
     (eval_query_world_World_insert_ids z2.caps (alloc.vec.Vec.deref a.reads) reads)) ?_
-  rintro ⟨r5, W3, reads1⟩ ⟨hr5, ⟨e3, z3⟩, l3⟩
+  rintro ⟨r5, W3, reads1, ⟨⟩⟩ ⟨hr5, ⟨e3, z3⟩, l3⟩
   dsimp only [uncurry] at hr5 e3 z3 l3 ⊢
   rw [Lemma.Proofs.deref_val] at e3 z3 l3
   rw [l0, List.length_nil] at l3
   have m3 := m2.trans z3.met
   have a3 := fun h => a2.trans (post_askedAt hr5 h)
   have z3 := z2.trans z3
-  refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
+  cases r5 <;> simp only [bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
   swap
   · compute_err g hg0 d hd e3 z3 m3 (passes a3)
   clear e3
@@ -166,7 +201,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (given_rules_size hS hrep hδ hs B hC A3 hm hr4.1 hD hst ⟨D, hrep0, ARep.Same.refl _⟩
     (el := { elems := reads, families := reads }) (T0 := fun _ => False) (F := fun _ => False)
     ⟨ThunksOf.empty hreads0, PlacesOf.empty hreads0⟩ z3.caps)) ?_
-  rintro ⟨r6, W4, heap3, rep1, el⟩ ⟨hr6, e4, z4⟩
+  rintro ⟨r6, W4, heap3, rep1, el, ⟨⟩⟩ ⟨hr6, e4, z4⟩
   dsimp only [uncurry] at hr6 e4 z4 ⊢
   have m4 := m3.trans z4.met
   have a4 := fun h => a3.trans (post_askedAt hr6 h)
@@ -189,7 +224,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `element_rules`
   refine post_bind (post_and (post_spec (element_rules_spec hS A4 hr7.1 hrep1 hreads4))
     (eval_query_world_World_element_rules z4.caps pi rep1 reads1)) ?_
-  rintro ⟨r8, W5, heap4, rep2, reads2⟩ ⟨⟨hh4, hr8⟩, ⟨e5, z5⟩, l5⟩
+  rintro ⟨r8, W5, heap4, rep2, reads2, ⟨⟩⟩ ⟨⟨hh4, hr8⟩, ⟨e5, z5⟩, l5⟩
   dsimp only [uncurry] at hh4 hr8 e5 z5 l5 ⊢
   subst hh4
   have m5 := m4.trans z5.met
@@ -206,7 +241,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `pick_rules`
   refine post_bind (post_and (post_spec (pick_rules_spec hS A5 hr7.1 hrep2 hreads2))
     (eval_query_world_World_pick_rules z5.caps pi rep2 reads2)) ?_
-  rintro ⟨r9, W6, heap5, rep3, reads3⟩ ⟨⟨hh5, hr9⟩, ⟨e6, z6⟩, l6⟩
+  rintro ⟨r9, W6, heap5, rep3, reads3, ⟨⟩⟩ ⟨⟨hh5, hr9⟩, ⟨e6, z6⟩, l6⟩
   dsimp only [uncurry] at hh5 hr9 e6 z6 l6 ⊢
   subst hh5
   have m6 := m5.trans z6.met
@@ -224,7 +259,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine post_bind (post_and (post_spec (body_rules_spec hS A6 hr7.1 hrep3 hreads3
     (hel.mono (heapExtends_refl _) (M5'.step.places.trans M6'.step.places))))
     (eval_query_world_World_body_rules z6.caps pi rep3 reads3 el)) ?_
-  rintro ⟨r10, W7, heap6, rep4, reads4, el1⟩ ⟨hr10, ⟨e7, z7⟩, l7⟩
+  rintro ⟨r10, W7, heap6, rep4, reads4, el1, ⟨⟩⟩ ⟨hr10, ⟨e7, z7⟩, l7⟩
   dsimp only [uncurry] at hr10 e7 z7 l7 ⊢
   have m7 := m6.trans z7.met
   have a7 := fun h => a6.trans (post_askedAt hr10 h)
@@ -240,7 +275,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `key_rules`
   refine post_bind (post_and (post_spec (key_rules_spec hS A7 hfit7 hreads5))
     (eval_query_world_World_key_rules z7.caps pi reads4)) ?_
-  rintro ⟨r11, W8, heap7, reads6⟩ ⟨hr11, ⟨e8, z8⟩, l8⟩
+  rintro ⟨r11, W8, heap7, reads6, ⟨⟩⟩ ⟨hr11, ⟨e8, z8⟩, l8⟩
   dsimp only [uncurry] at hr11 e8 z8 l8 ⊢
   have m8 := m7.trans z8.met
   have a8 := fun h => a7.trans (post_askedAt hr11 h)
@@ -278,7 +313,7 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine post_bind (post_and (post_spec (elements_spec hS A8 hr12.1 (hrep4.mono M8'.step.heap) hex hrdR
       (fun ρ hρ => stepReads_may hS hg hst hU hρ) hu4 (hel1.mono M8'.step.heap M8'.step.places)))
     (eval_query_world_World_elements z8.caps pi rep4 hcap reads6 el1)) ?_
-  rintro ⟨r13, W9, heap8, el2⟩ ⟨hr13, e9, z9⟩
+  rintro ⟨r13, W9, heap8, el2, ⟨⟩⟩ ⟨hr13, e9, z9⟩
   dsimp only [uncurry] at hr13 e9 z9 ⊢
   have m9 := m8.trans z9.met
   have a9 := fun h => a8.trans (post_askedAt hr13 h)
@@ -286,15 +321,28 @@ theorem compute_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · compute_err g hg0 d hd e9 z9 m9 (passes a9)
-  clear e9 l9 l8 l7 l6 l5 l3 l2 K8 K7 K6 K5 K4 K3 K2 K1 M1 M2' M3' M4' M5' M6' M7' M8' A A1 A2 A3 A4 A5 A6 A7 A8
+  clear e9 l9 l8 l7 l6 l5 l3 K8 K7 K6 K5 K4 K3 K2 K1 M1 M2' M3' M4' M5' M6' M7' M8' A A1 A2 A3 A4 A5 A6 A7 A8
   have y9 := z9.size
   have z10 := z9.caps
   replace a9 := a9 fun s h => by cases h
-  refine post_mono (P := fun r => Adds C ctx wd heap (len + g * metLen W K + d * runLen C e P N) r.1 r.2.1 r.2.2 ∧
+  refine post_mono (P := fun r => Adds C ctx wd heap (len + g * metLen W K + d * runLen C e P N) r.1 r.2.1 r.2.2.1 ∧
     r.2.1 = W9) ?_ fun r h => ⟨g, d, hg0, hd, h.1, h.2 ▸ m9, fun _ => h.2 ▸ a9⟩
   generalize g * metLen W K = G at *
   generalize d * runLen C e P N = D at *
-  size_walk
-  all_goals size_end
+  refine post_bind (family_growth W9 heap8 id pi rep4 el2) ?_
+  rintro ⟨res,h,el,⟨⟩⟩ ⟨eq,growth⟩
+  change res = _ at eq
+  subst res
+  change Grew heap8 1 h at growth
+  have final : Fit C ctx wd heap (len + G + D) W9 h :=
+    ⟨Held.mono growth.cells z10, z9.cells.trans growth.cells, by
+      have hh := growth.size
+      unfold held at y9 ⊢
+      omega, z9.met, z9.globals⟩
+  simp only [uncurry,bind_ok]
+  refine post_bind (eval_query_world_World_room W9 h) fun result cap => ?_
+  refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
+  · exact post_ok.mpr ⟨⟨trivial,final⟩,rfl⟩
+  · exact post_residual (post_ok.mpr ⟨⟨StopOf.mono cap fun h => h.mono final.size,final⟩,rfl⟩)
 
 end Lemma.Size

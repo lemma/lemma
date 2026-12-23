@@ -47,13 +47,13 @@ theorem facts_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →
   have hFO : PremFactsOk rp ra P A F := ⟨hF1, hF2, hF3, hF4, hF5⟩
   obtain ⟨hseal, cycle⟩ := PremFacts_sealed hApps hI F hF
   refine ⟨F, hF, hF1, hseal, cycle, fun d dl hd hdl => ?_,
-    fun index source d mi dl D m hd hD hm hfit => ?_⟩
+    fun index source d mi dl D m hd hD hm hfit rows => ?_⟩
   · have hs := PremRequestRows_spec rp F hF4 d
     refine PremDecides_of_spec (spec_mono hs ?_)
     intro b hb
     rw [hb, hd.1, PremRequestRows_lean hI.1 hFO dl]
   · exact PremDecides_of_spec
-      (PremMemberOkWith_spec hTyWf hTyped hOcc hI source hFO d mi dl D m hfit hd hD hm)
+      (PremMemberOkWith_spec hTyWf hTyped hOcc hI source hFO d mi dl D m hfit hd hD hm rows)
 
 /-- Every decision of the Rust. -/
 theorem decisions : Decisions :=

@@ -104,9 +104,13 @@ theorem worldCheck_rows {c : Ctx} {A : Annotations} (hS : Setup c A) (Ch : Place
   list _ _ _ _ _ := trivial
   pend _ := trivial
 
-/-- The frames of the places of an answer keep the check. -/
-theorem answer_rows {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
-    (hT : TotalLaw c es) : ∀ e ∈ es, HoldF (rowsCheck c) e.place.frame := by
+/-- A check preserved by the widening rules with fixed lists holds
+on all answer frames when it imposes no extra binder constraints. -/
+theorem answer_check {c : Ctx} {A : Annotations} {es : List Entry} {C : Check}
+    (hS : Setup c A) (hT : TotalLaw c es)
+    (check : WorldCheck (c.wideningCh (fun _ => False)) A C)
+    (binds : ∀ i t, C.bind i t) :
+    ∀ e ∈ es, HoldF C e.place.frame := by
   have hA := hT.1
   let w := c.wideningCh (fun _ => False)
   have hR : RankedWorld w A := ranked_widening hS (fun _ => False)
@@ -115,9 +119,9 @@ theorem answer_rows {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c 
   have hmay := answer_mayOut (w := w) hA rfl (fun _ h => h) hel
   have hgood : ∀ e ∈ es, GoodP w A e.place := answer_good_widening hS (fun _ => False) hT
   have hstep : ∀ (i : Nat) (e : Entry), es[i]? = some e →
-      SoundHold (rowsCheck c) (Memo.ofEntries (es.take i)) →
-      HoldF (rowsCheck c) e.place.frame →
-      HoldO (rowsCheck c) e.outcome ∧ ∀ r ∈ e.reads, HoldF (rowsCheck c) r.frame := by
+      SoundHold C (Memo.ofEntries (es.take i)) →
+      HoldF C e.place.frame →
+      HoldO C e.outcome ∧ ∀ r ∈ e.reads, HoldF C r.frame := by
     intro i e he hM hF
     have hmem := List.mem_of_getElem? he
     have hs : AStep w (Memo.ofEntries (es.take i)) e.place e.reads e.outcome :=
@@ -129,13 +133,18 @@ theorem answer_rows {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c 
       rw [hap, hao] at this
       exact this
     have hg := hgood e hmem
-    exact hold_aStep (worldCheck_rows hS _) hR hs hg hF (fun r h => (hR.step hg hs hr r h).1)
-      (fun _ _ _ _ _ _ _ _ _ => trivial) (fun r _ hFr o' hm => hM r o' hm hFr)
+    exact hold_aStep check hR hs hg hF (fun r h => (hR.step hg hs hr r h).1)
+      (fun _ _ _ _ _ _ _ _ _ => binds _ _) (fun r _ hFr o' hm => hM r o' hm hFr)
   intro e he
   obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp he
   exact hold_all' hA hT.placedIn
-    (HoldI.mk (C := rowsCheck c) (show (rowsCheck c).inst _ from ⟨ms_root c, rowsSited_nil c⟩) (by simp)) hstep
-    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => trivial) i e hi
+    (HoldI.mk (C := C) (show C.inst _ from check.root) (by simp)) hstep
+    (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ => binds _ _) i e hi
+
+/-- The frames of the places of an answer keep the check. -/
+theorem answer_rows {c : Ctx} {A : Annotations} {es : List Entry} (hS : Setup c A)
+    (hT : TotalLaw c es) : ∀ e ∈ es, HoldF (rowsCheck c) e.place.frame :=
+  answer_check hS hT (worldCheck_rows hS _) (fun _ _ => trivial)
 
 /-- **The rows on every key that the key of a `given` reached from the place of an entry stands for
 are rows of sites.** -/

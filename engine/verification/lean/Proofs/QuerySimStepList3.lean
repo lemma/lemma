@@ -1,4 +1,5 @@
 module
+public import Proofs.QuerySimInherited
 public import Proofs.QuerySimStepList2
 public import Proofs.CommonRust
 
@@ -119,8 +120,8 @@ theorem body_reads {w : World} {Φ Ψ : Frame} {x l b : Expr} (hΦ : FRel w Φ �
 reads relate to reads of the pick. -/
 theorem pick_forced {w : World} {Ψ : Frame} {x l : Expr} {M : Memo} {t : Thunk}
     {rt : List Place} {o : Outcome} (hx : x.picksFrom? = some l) (hp : MayBePresent w ⟨Ψ, l⟩)
-    (hel : ElemCov w ⟨Ψ, l⟩ t) (hF : Forces M t rt o) (hcov : HCov w M rt) :
-    Covered w ⟨Ψ, x⟩ o ∧ ∀ r ∈ rt, ∃ r', PRel w r r' ∧ MayRead' w ⟨Ψ, x⟩ r' := by
+    (hel : ElemCov w ⟨Ψ, l⟩ t) (hF : Forces M t rt o) (hcov : HCov w M rt) (data : DataMemo w M rt) :
+    StepCovData w ⟨Ψ, x⟩ rt o := by
   obtain ⟨o₁, h₁, hp₁⟩ := hp
   have hpx : MayBePresent w ⟨Ψ, x⟩ :=
     ⟨o₁, MayOut.pickFree hx h₁ hp₁ (fun v hv => absurd hv (hasPresent_noValue hp₁ v)), hp₁⟩
@@ -132,10 +133,19 @@ theorem pick_forced {w : World} {Ψ : Frame} {x l : Expr} {M : Memo} {t : Thunk}
       obtain ⟨hcv, hrd⟩ := cov_lift (π := ⟨Ψ, x⟩)
         (fun o' ho' => MayOut.pick hx h₁ hp₁ hEF (.pending ho'))
         (fun _ _ => MayRead'.pick hx h₁ hp₁ hEF) (fun _ _ ht => ElemFrom.picked hx h₁ hp₁ hEF ht) hc
-      refine ⟨hcv, fun r hr => ?_⟩
+      refine ⟨hcv, fun r hr _ => ?_⟩
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨⟨Ψt, e⟩, ⟨rfl, hΦt⟩, hrd⟩
+  | ordinary hw he dataTy =>
+    cases hF with
+    | pending hm =>
+      refine ⟨Covered.free hpx ?_, ?_⟩
+      · rintro v rfl
+        exact data _ (by simp) _ _ he dataTy v hm
+      · intro r hr hn
+        obtain rfl := List.mem_singleton.mp hr
+        exact absurd ⟨_, .elem _, he, dataTy⟩ (hn hw)
   | scalar hv =>
     cases hF with
     | ready => exact ⟨Covered.free hpx (fun v' h' => by cases h'; exact hv), by simp⟩
@@ -211,12 +221,12 @@ theorem keyed_cov {w : World} {π L : Place} {c : Ctx} {M : Memo} {ts : List Thu
     (hvs : os.mapM Outcome.value? = some vs) {rows : List (Instance × List Value)}
     (hrows : c.prog.parseRows vs.length vs = some rows) (hp : MayBePresent w π)
     (hr : MayRead' w π L) (hf : Place.Flows π L) (hel : ∀ t ∈ ts, ElemCov w L t)
-    (hcov : HCov w M rs) :
+    (hcov : HCov w M rs) (data : DataMemo w M rs) :
     Covered w π (.val (.keyed rows)) := by
   refine Covered.of_present_list hp rfl fun t ht => ?_
   obtain ⟨r, hrm, rfl⟩ := List.mem_map.mp ht
   obtain ⟨t₀, ht₀, rt, hF, hsub⟩ := keys_rows hK hvs _ hrows r hrm
-  obtain ⟨t'', j', hEF, hFo, hIj⟩ := forced_inst (hel t₀ ht₀) hF (hcov.sub hsub)
+  obtain ⟨t'', j', hEF, hFo, hIj⟩ := forced_inst (hel t₀ ht₀) hF (data.sub hsub) (hcov.sub hsub)
   exact ElemCov.ready (ElemFrom.pass hr hf hEF) hFo (.val (.inst hIj))
 
 /-- Outcomes of the elements of related lists, read in a target memo. -/

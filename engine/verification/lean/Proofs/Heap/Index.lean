@@ -293,23 +293,36 @@ caller only knows that the rebuild returned. -/
 private theorem reindex_cells (heap : eval.heap.Heap) (slots : alloc.vec.Vec Usize) (i : Usize)
     {r} (call : heap.reindex_loop slots i = ok r) : ∃ slots',
       r = (heap.cells,heap.ids,heap.words,heap.dims,heap.rows,heap.args,heap.enclosings,
-        heap.types,heap.lookups,heap.lookup_of,slots') := by
+        heap.types,heap.lookups,heap.lookup_of,slots') ∧
+      ∀ registry, eval.heap.Heap.reindex_loop {heap with lookup_of := registry} slots i =
+        ok (heap.cells,heap.ids,heap.words,heap.dims,heap.rows,heap.args,heap.enclosings,
+          heap.types,heap.lookups,registry,slots') := by
   unfold eval.heap.Heap.reindex_loop at call
   rw [loop.eq_def] at call
   by_cases active : i < heap.cells.len
   · simp only [eval.heap.Heap.reindex_loop.body,active,ite_true] at call
     obtain ⟨result,step,rest⟩ := (bind_eq_ok ..).mp call
-    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
-    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
-    obtain ⟨_,_,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨cell,get,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨hash,hashed,step⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨k,empty,step⟩ := (bind_eq_ok ..).mp step
     obtain ⟨next,inc,step⟩ := (bind_eq_ok ..).mp step
-    obtain ⟨⟨_,back⟩,_,eq⟩ := (bind_eq_ok ..).mp step
+    obtain ⟨⟨old,back⟩,atSlot,eq⟩ := (bind_eq_ok ..).mp step
     have := ok_injective eq
     subst result
-    exact reindex_cells heap (back next) next rest
+    obtain ⟨dst,same,follow⟩ := reindex_cells heap (back next) next rest
+    refine ⟨dst,same,fun registry => ?_⟩
+    have hashEq : eval.heap.hash_cell {heap with lookup_of := registry} cell = ok hash := hashed
+    unfold eval.heap.Heap.reindex_loop
+    rw [loop.eq_def]
+    simp only [eval.heap.Heap.reindex_loop.body,active,ite_true,get,bind_ok,hashEq,
+      empty,inc,atSlot,uncurry]
+    exact follow registry
   · simp only [eval.heap.Heap.reindex_loop.body,active,ite_false,bind_ok,ok.injEq] at call
     rw [← call]
-    exact ⟨_,rfl⟩
+    refine ⟨_,rfl,fun registry => ?_⟩
+    unfold eval.heap.Heap.reindex_loop
+    rw [loop.eq_def]
+    simp only [eval.heap.Heap.reindex_loop.body,active,ite_false,bind_ok]
 termination_by heap.cells.val.length - i.val
 decreasing_by
   have hn : next.val = i.val + 1 := (usize_add_eq_ok.mp inc).2
@@ -331,8 +344,9 @@ theorem grow_reindex (heap : eval.heap.Heap) :
     (alloc.vec.Vec.resize_spec core.clone.CloneUsize empty size 0#usize (by rfl))
   refine ⟨size,slots,eq,?_,?_⟩
   · simp [values,contents,List.resize]
-  · simp only [eval.heap.Heap.grow,compute,bind_ok,core.mem.swap,uncurry,
-      plan.scope.reset,reset,fill]
+  · change plan.scope.reset core.clone.CloneUsize heap.index.slots 0#usize = ok empty at reset
+    simp only [eval.heap.Heap.grow,compute,bind_ok,core.mem.swap,uncurry,
+          reset,fill]
     rfl
 
 theorem grow_index_only {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
@@ -341,9 +355,28 @@ theorem grow_index_only {heap out : eval.heap.Heap} (call : heap.grow = ok out) 
   rw [rebuild] at call
   unfold eval.heap.Heap.reindex at call
   obtain ⟨r,reindexed,last⟩ := (bind_eq_ok ..).mp call
-  obtain ⟨_,rfl⟩ := reindex_cells heap slots 0#usize reindexed
+  obtain ⟨_,rfl,-⟩ := reindex_cells heap slots 0#usize reindexed
   rw [← ok_injective last]
   exact ⟨_,rfl⟩
+
+/-- Rebuilding the cell index only reads drafts. Recording a new table
+position first has no effect on any slot chosen by the rebuild. -/
+theorem grow_lookup_of {heap out : eval.heap.Heap} (call : heap.grow = ok out)
+    (registry : eval.table.KeyTable) :
+    eval.heap.Heap.grow {heap with lookup_of := registry} = ok {out with lookup_of := registry} := by
+  obtain ⟨n,slots,size,values,rebuild⟩ := grow_reindex heap
+  obtain ⟨m,other,size',values',rebuild'⟩ := grow_reindex {heap with lookup_of := registry}
+  have eq : slots = other := by
+    apply alloc.vec.Vec.ext
+    simp only [values,values',size,size']
+  subst other
+  rw [rebuild] at call
+  rw [rebuild']
+  unfold eval.heap.Heap.reindex at call ⊢
+  obtain ⟨r,reindexed,last⟩ := (bind_eq_ok ..).mp call
+  obtain ⟨_,rfl,follow⟩ := reindex_cells heap slots 0#usize reindexed
+  rw [← ok_injective last,follow,bind_ok]
+  rfl
 
 theorem grow_storage {heap out : eval.heap.Heap} (call : heap.grow = ok out) :
     out.cells = heap.cells ∧ out.words = heap.words := by

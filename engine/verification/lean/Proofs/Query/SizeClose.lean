@@ -406,7 +406,7 @@ theorem visit_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
   · exact post_residual (post_ok.mpr ⟨OnErr.mono h1 fun f => f.mono
       ((Nat.le_add_right _ _).trans (Nat.le_add_right _ _)), fun _ h => by cases h⟩)
   obtain ⟨ps1, R1, hsz1, hst1⟩ := h2 rc rfl
-  obtain ⟨ps1', a, hW1, -, hrr, ha, hwl⟩ := h0
+  obtain ⟨ps1', a, hW1, -, -, hrr, ha, hwl⟩ := h0
   obtain rfl := places_unique R1.rep.table hW1.table
   have g1 : Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) 0 wd heap ps W1 heap1 ps1' :=
     hst1.goes R1 hsz1
@@ -530,41 +530,23 @@ theorem id_goes (R : Rest C ctx nodes c S wd heap ps) (hp : PlaceRep nodes heap 
 /-- What `close` adds. -/
 def closeAdds (P : Nat) : Nat := 1 + P * 2
 
-/-- **`close`** of a made place. -/
-theorem close_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S P rt b)
-    (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind = .Widening) (K : Keyed c wd)
-    (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP (wide c) c.ann S π) (closure : eval.query.machine.Closure) :
-    Post (eval.query.machine.close wd heap pi closure) fun r =>
-      OnErr r.1 (Full (owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps + closeAdds P)) ∧
-      ∀ u, r.1 = .Ok u → u.givens.val.length ≤ P ∧ ∃ ps', Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U)
-        (closeAdds P) wd heap ps r.2.1 r.2.2 ps' := by
-  have V' := V.mono (Nat.le_add_right b (walkAdds C U))
-  unfold eval.query.machine.close closeAdds
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_spec idSet_new_spec) fun is his => post_bind (post_true _) fun kt _ => ?_
-  refine post_bind (id_goes (gl := readsAdds C U) (c := c) (S := S) (P := P) (rt := rt) (b := b + walkAdds C U) R hp) ?_
-  rintro ⟨r, W1⟩ ⟨h1, h2⟩
-  dsimp only at h1 h2 ⊢
-  refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
-  swap
-  · exact post_residual (post_ok.mpr ⟨OnErr.mono h1 fun f => f.mono (by omega), fun _ h => by cases h⟩)
-  obtain ⟨ps1, g1, hi⟩ := h2 id rfl
-  have s1 := g1.size
-  refine post_bind (meet_goes (v := 0) (gl := readsAdds C U) V' g1.rest ⟨⟨[], his, fun _ h => by cases h⟩,
-    fun _ h => by simp [alloc.vec.Vec.new] at h, by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new]⟩ hi hm) ?_
-  rintro ⟨r, M1, W2, heap2⟩ ⟨h3, h4⟩
-  dsimp only at h3 h4 ⊢
-  refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
-  swap
-  · exact post_residual (post_ok.mpr ⟨OnErr.mono h3 fun f => f.mono (by omega), fun _ h => by cases h⟩)
-  obtain ⟨ps2, g2, hM2⟩ := h4 _ rfl
-  unfold eval.query.machine.close_loop
-  refine post_loop (fun x => ∃ ps' v, Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) (1 + v * 2)
-    wd heap ps x.1 x.2.1 ps' ∧ Met c S ps' v x.2.2) ⟨ps2, 0, (g1.trans g2).mono (by omega), hM2⟩ ?_
-  rintro ⟨W3, heap3, M3⟩ ⟨ps3, v, g3, hM3⟩
+/-- Finishing a closure charges only its visits, independently of how the
+first work items were selected. -/
+theorem finish_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S P rt b)
+    (hkind : wd.kind = .Widening) (K : Keyed c wd)
+    (start : Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) k wd heap ps wd' heap' ps')
+    (initial : Met c S ps' 0 M) :
+    Post (eval.query.machine.Machine.finish M wd' heap') fun r =>
+    OnErr r.1 (Full (owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps + (k + P * 2))) ∧
+    ∀ u, r.1 = .Ok u → r.2.1.out.givens.val.length ≤ P ∧ ∃ ps', Goes C ctx nodes c S P rt
+      (b + walkAdds C U) (readsAdds C U) ((k + P * 2)) wd heap ps r.2.2.1 r.2.2.2 ps' := by
+  unfold eval.query.machine.Machine.finish eval.query.machine.Machine.finish_loop
+  refine post_loop (fun x => ∃ ps' v, Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U) (k + v * 2)
+    wd heap ps x.2.1 x.2.2 ps' ∧ Met c S ps' v x.1) ⟨ps', 0, start.mono (by omega), initial⟩ ?_
+  rintro ⟨M3, W3, heap3⟩ ⟨ps3, v, g3, hM3⟩
   dsimp only at g3 hM3 ⊢
   have hv := hM3.visits V g3.rest
-  unfold eval.query.machine.close_loop.body
+  unfold eval.query.machine.Machine.finish_loop.body
   by_cases hemp : M3.work.val = []
   · have he : alloc.vec.Vec.is_empty M3.work = ok true := by simp [alloc.vec.Vec.is_empty, hemp]
     rw [he, bind_ok, ite_eq_left rfl]
@@ -607,4 +589,39 @@ theorem close_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S 
     exact post_ok.mpr ⟨ps4, v + 1, (g3.trans g4).mono (by rw [Nat.succ_mul]; omega), hM4⟩
   · exact post_residual (post_ok.mpr ⟨OnErr.mono h5 fun f => f.mono (by omega), fun _ h => by cases h⟩)
 
+/-- **`close`** of a made place. -/
+theorem close_goes {U : Nat} (hU : UnitsCap ctx U) (V : WideEnv C ctx nodes c S P rt b)
+    (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind = .Widening) (K : Keyed c wd)
+    (hp : PlaceRep nodes heap pi π) (hm : Late.MadeP (wide c) c.ann S π) (closure : eval.query.machine.Closure) :
+    Post (eval.query.machine.close wd heap pi closure) fun r =>
+      OnErr r.1 (Full (owes c S P rt (b + walkAdds C U) (readsAdds C U) wd heap ps + closeAdds P)) ∧
+      ∀ u, r.1 = .Ok u → u.givens.val.length ≤ P ∧ ∃ ps', Goes C ctx nodes c S P rt (b + walkAdds C U) (readsAdds C U)
+        (closeAdds P) wd heap ps r.2.1 r.2.2 ps' := by
+  have V' := V.mono (Nat.le_add_right b (walkAdds C U))
+  unfold eval.query.machine.close closeAdds
+  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
+  simp only [eval.query.machine.Machine.new, Std.bind_assoc, bind_ok]
+  refine post_bind (post_spec idSet_new_spec) fun is his => post_bind (post_true _) fun kt _ => ?_
+  refine post_bind (id_goes (gl := readsAdds C U) (c := c) (S := S) (P := P) (rt := rt) (b := b + walkAdds C U) R hp) ?_
+  rintro ⟨r, W1⟩ ⟨h1, h2⟩
+  dsimp only at h1 h2 ⊢
+  refine post_branch (fun id hr => ?_) (fun e hr => ?_) <;> subst hr
+  swap
+  · exact post_residual (post_ok.mpr ⟨OnErr.mono h1 fun f => f.mono (by omega), fun _ h => by cases h⟩)
+  obtain ⟨ps1, g1, hi⟩ := h2 id rfl
+  have s1 := g1.size
+  refine post_bind (meet_goes (v := 0) (gl := readsAdds C U) V' g1.rest ⟨⟨[], his, fun _ h => by cases h⟩,
+    fun _ h => by simp [alloc.vec.Vec.new] at h, by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new]⟩ hi hm) ?_
+  rintro ⟨r, M1, W2, heap2⟩ ⟨h3, h4⟩
+  dsimp only at h3 h4 ⊢
+  refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
+  swap
+  · exact post_residual (post_ok.mpr ⟨OnErr.mono h3 fun f => f.mono (by omega), fun _ h => by cases h⟩)
+  obtain ⟨ps2, g2, hM2⟩ := h4 _ rfl
+  refine post_bind (finish_goes hU V hkind K ((g1.trans g2).mono (k' := 1) (by omega)) hM2) ?_
+  rintro ⟨r, M2, W3, heap3⟩ ⟨h5, h6⟩
+  dsimp only at h5 h6 ⊢
+  refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
+  · exact post_ok.mpr ⟨trivial, fun _ h => by cases h; exact h6 _ rfl⟩
+  · exact post_residual (post_ok.mpr ⟨h5, fun _ h => by cases h⟩)
 end Lemma.Size

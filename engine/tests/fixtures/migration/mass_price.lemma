@@ -1,0 +1,11 @@
+spec amounts
+uses units: lemma std
+data gbp_rate: number
+data money: measure
+    -> unit eur: 1
+    -> unit gbp: gbp_rate
+data price_per_mass: measure
+    -> unit eur_per_kg: eur/kilogram
+    -> unit gbp_per_kg: gbp/kilogram
+rule in_gbp: 2 eur_per_kg as gbp_per_kg
+rule in_eur: 1 gbp_per_kg as eur_per_kg

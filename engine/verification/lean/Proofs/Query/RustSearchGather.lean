@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.DirectOperators
+public import Proofs.Query.DirectKeyOps
 
 public import Proofs.Query.RustSearchWit
 public import Proofs.Query.RustPlaceTable
@@ -277,8 +279,8 @@ theorem gatheredRep_mono {nodes : List ir.program.Node} {heap heap' : eval.heap.
 
 /-- **`Gathered::new`**: no outcome, no read. -/
 theorem gathered_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
-    eval.query.astep.Gathered.new ⦃ g => GatheredRep nodes heap g ARep.empty [] false ⦄ := by
-  unfold eval.query.astep.Gathered.new
+    Lemma.Link.QueryLists.directNew ⦃ g => GatheredRep nodes heap g ARep.empty [] false ⦄ := by
+  rw [Lemma.Link.QueryTable.new_gathered]
   obtain ⟨r, hr, hrr⟩ := spec_imp_exists (rep_empty_spec nodes heap)
   rw [hr, bind_ok]
   obtain ⟨k, hk, hke, hkw⟩ := spec_imp_exists new_spec
@@ -292,11 +294,11 @@ theorem gathered_read_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
     {rs : List Place} {any : Bool} (h : GatheredRep nodes heap g a rs any)
     {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π)
     (hroom : rs.length + 2 ≤ Usize.max) :
-    eval.query.astep.Gathered.read g p ⦃ g' =>
+    Lemma.Link.QueryLists.directRead g p ⦃ g' =>
       GatheredRep nodes heap g' a (if π ∈ rs then rs else rs ++ [π]) any ∧ g'.rep = g.rep ⦄ := by
   obtain ⟨hr, hs, hany⟩ := h
   have hl : g.reads.val.length = rs.length := hs.1.length_eq
-  unfold eval.query.astep.Gathered.read
+  rw [Lemma.Link.QueryTable.gathered_read]
   obtain ⟨⟨b, kt⟩, hkt, hin, hnin⟩ := spec_imp_exists (seen_insert_spec hn hw hs hp
     (alloc.vec.Vec.len g.reads) (alloc.vec.Vec.len_val _) hroom)
   simp only [hkt, bind_ok]

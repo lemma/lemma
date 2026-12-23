@@ -54,7 +54,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
   rw [plan.typing_reasons.given_whole,hocc1,Std.bind_ok,given_loop_eq,hwhole1]
   simp only [Std.bind_ok]
   have hwhole' : whole = true ↔ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr,
-      x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1.1 E.hmr.2.2.2 hocc)
+      x.1.IsGiven → x.1 = m.expr := hwhole.trans (PremOcc_iff E.hin.2.1.1 E.hmr.2.2.2.1 hocc)
   simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
     Std.bind_assoc,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,
     SC.delivered_bind,SC.delivered_if,SC.delivered_value,Std.bind_pure]
@@ -68,13 +68,13 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     (by simp) (by omega)) ?_
   intro out1 hacc1
   have hl1 := hacc1.length
-  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2.1
   have hnl : rm.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
   have hn' : rp.exprs.nodes.val[rm.expr.val] = n0 := (List.getElem?_eq_some_iff.mp hn0).2
   rw [Lemma.Link.Meas.vindex_eq rp.exprs.nodes rm.expr hnl, hn']
   simp only [Std.bind_ok]
   have hgv : (∃ u f, rp.exprs.nodes.val[rm.expr.val]? = some (ir.program.Node.Given u f)) ↔
-      m.expr.IsGiven := PremGiven_of_rep E.hmr.2.2.2
+      m.expr.IsGiven := PremGiven_of_rep E.hmr.2.2.2.1
   have hfinal : ∀ (mm : Bool), (mm = true ↔ P.MemberFails A dl m .givenLabelMismatch) →
       Spec' (if mm = true then (do
           let r ← plan.typing_reasons.report sp plan.reports.Reason.GivenLabelMismatch false
@@ -98,7 +98,7 @@ theorem given_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
         · exact Or.inr ⟨rfl, h⟩
   by_cases hgiv : ∃ u f, n0 = ir.program.Node.Given u f
   · obtain ⟨u, f, rfl⟩ := hgiv
-    obtain ⟨l, fb, hmx, hl⟩ := PremGiven_inv E.hmr.2.2.2 hn0
+    obtain ⟨l, fb, hmx, hl⟩ := PremGiven_inv E.hmr.2.2.2.1 hn0
     simp only [Std.bind_ok]
     refine hfinal _ ?_
     show _ ↔ ¬ ∀ l fb, m.expr = Expr.given l fb → l = m.label

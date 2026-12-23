@@ -24,6 +24,7 @@ const SECOND_NET: usize = 31;
 
 fn money(label: usize, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         about: label,
         ty: Ty::Elem(Elem::Number),
@@ -293,6 +294,27 @@ fn core_admission_is_required() {
 }
 
 #[test]
+fn exact_microseconds_cover_signed_endpoints_and_reject_fractional_ticks() {
+    use crate::verified::eval::heap::Number;
+    use crate::verified::math::rationals::Small;
+
+    let convert = |numerator, denominator| {
+        exact_micros(Number::Small(Small {
+            numerator,
+            denominator,
+        }))
+    };
+    assert_eq!(convert(-1, 1_000_000), Ok(-1));
+    assert_eq!(convert(7, 8), Ok(875_000));
+    assert_eq!(convert(i128::from(i64::MAX), 1_000_000), Ok(i64::MAX));
+    assert_eq!(convert(i128::from(i64::MIN) / 64, 15_625), Ok(i64::MIN));
+    assert_eq!(convert(1, 3), Err(DateError::InvalidInstant));
+    assert_eq!(convert(1, 2_000_000), Err(DateError::InvalidInstant));
+    assert_eq!(convert(i128::MAX, 1), Err(DateError::InvalidInstant));
+    assert_eq!(convert(1 << 58, 15_625), Err(DateError::InvalidInstant));
+}
+
+#[test]
 fn admission_and_intake_require_canonical_number_storage() {
     use crate::verified::math::{
         naturals::from_u128,
@@ -477,6 +499,7 @@ fn tax_sources() -> Sources {
     Sources {
         program: annual(RETURN),
         messages: vec![],
+        calendar_subjects: Default::default(),
         selection: 0,
         selection_window: None,
         inherited: Default::default(),
@@ -574,6 +597,7 @@ pub(super) fn payroll(fallback: bool) -> Artifact {
     artifact.program.exprs = exprs;
     artifact.program.definitions = vec![
         definition(vec![Member {
+            row_arguments: Vec::new(),
             label: STAFF,
             about: STAFF,
             ty: Ty::List(Elem::Inst(vec![1])),
@@ -662,7 +686,29 @@ fn a_shared_definition_keeps_each_rows_income_separate() {
     assert!(plan
         .caller_path(&[Seg::Label(STAFF), Seg::Position(0)])
         .is_none());
-    plan.evaluate(input).expect("two independent incomes");
+    let mut answer = plan.evaluate(input).expect("two independent incomes");
+    for (position, income) in [(2, 50), (1, 100), (2, 50)] {
+        let path = [
+            Segment::Member("staff".into()),
+            Segment::Position(position),
+            Segment::Member("income".into()),
+        ];
+        let Some((Some(place), Outcome::Val(id))) = answer.resolve_outcome(&path).unwrap() else {
+            panic!("expected income at position {position}");
+        };
+        assert_eq!(
+            small_integer(&num_of(answer.heap(), id).unwrap()),
+            Some(income)
+        );
+        let before = answer.heap.cells.len();
+        let Some((Some(again), Outcome::Val(repeated))) = answer.resolve_outcome(&path).unwrap()
+        else {
+            panic!("expected the same income on a second read");
+        };
+        assert!(eval::outcome::same_place(place, again));
+        assert_eq!(repeated, id);
+        assert_eq!(answer.heap.cells.len(), before);
+    }
 }
 
 #[test]
@@ -912,6 +958,7 @@ pub(super) fn inspected_taxes() -> ExecutionPlan {
     let result = art.program.exprs.intern(Node::Name(SECOND_NET));
     let check = art.program.exprs.intern(Node::IsVeto(result));
     art.program.definitions[0].members.push(Member {
+        row_arguments: Vec::new(),
         label: REJECTED,
         about: REJECTED,
         ty: Ty::Elem(Elem::Boolean),

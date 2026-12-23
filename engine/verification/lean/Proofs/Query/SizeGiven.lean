@@ -1,6 +1,8 @@
 module
 
 public import Proofs.Query.SizeWorld
+public import Proofs.Query.SizeListRows
+public import Proofs.Query.DirectLate
 public import Proofs.Encode.Tys
 public import Proofs.Heap.Same
 public import Proofs.Heap.Mono
@@ -13,6 +15,8 @@ supplies, the rows that it gives and the elements of the fallback. -/
 open Aeneas Aeneas.Std Lemma.Proofs Lemma.Link.HeapSpec Lemma.Link
 
 namespace Lemma.Size
+
+open plan.occurrences.Direct.Insts Lemma.Link.WorldStorage Lemma.Link.QueryTable
 
 variable {C : Caps} {ctx : eval.context.Ctx}
 
@@ -75,21 +79,23 @@ theorem eval_cells_value_list (h : eval.heap.Heap) (ts : alloc.vec.Vec Usize) :
       refine ⟨by rw [hv] at e; simp [hv, e], ?_⟩
       simp [listLen, e, hv, hl _ rfl]
 
-theorem eval_copies_one_id (t : Usize) :
-    Post (eval.copies.one_id t) fun v => v.val = [t] := by
-  unfold eval.copies.one_id
-  size_walk
-  rename_i h
-  rw [h]
-  rfl
+private theorem single_list (h : eval.heap.Heap) (t : Usize) :
+    eval.heap.Heap.intern h (.List (Array.to_slice (Array.make 1#usize [t]))) =
+      eval.cells.value_list h (.from [t] (by simp; scalar_tac)) := rfl
 
 /-- The outcomes that a request may supply: one violation, and a list of one row. -/
 theorem eval_query_astep_supplied_outcomes (c : eval.context.Ctx) (h : eval.heap.Heap)
     (p : eval.outcome.Place) (b : Bool) :
-    Post (eval.query.astep.supplied_outcomes c h p b) fun r => Grew h 8 r.2 ∧
-      r.1.val.length ≤ 2 ∧ OutsIn 1 r.2.cells.val r.1.val := by
+    Post (eval.query.astep.supplied_outcomes Lemma_irEvalQueryAstepSupplyBuffer c h p b ()) fun r =>
+      ∃ os, r.1 = .Ok os ∧ Grew h 8 r.2.1 ∧ os.val.length ≤ 2 ∧ OutsIn 1 r.2.1.cells.val os.val := by
   unfold eval.query.astep.supplied_outcomes
+  simp only [eval.given.try_row,Lemma_irEvalQueryAstepSupplyBuffer.shape_failure, HeapSpec.copy_ty_ok,
+    Lemma_irEvalStepsApplicationBuffer.extend, Lemma_irEvalStepsApplicationBuffer.«instance»,
+    Lemma_irEvalStepsApplicationBuffer.value, Lemma_irEvalStepsListBuffer.ready,
+    Lemma_irEvalStepsListBuffer.list, Lemma_irPlanTypingSlot.store, lift, single_list,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   size_walk
+  all_goals refine ⟨_,rfl,?_⟩
   · simp [OutsIn, (Grew.refl h).mono]
   all_goals
     refine ⟨by size_done, by simp [*], fun v hv => ?_⟩
@@ -105,14 +111,18 @@ theorem eval_query_world_World_facts {w : eval.query.world.World} {h : eval.heap
 
 theorem eval_query_world_World_key_open {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (i l : Usize) :
-    Post (eval.query.world.World.key_open w h i l) fun r => Fit C ctx w h 1 r.2.1 r.2.2 := by
+    Post (eval.query.world.World.key_open Lemma_irEvalPathsPathBuffer
+      Lemma_irEvalStepsApplicationBuffer w h i l ()) fun r => Fit C ctx w h 1 r.2.1 r.2.2.1 := by
   unfold eval.query.world.World.key_open
+  simp only [Lemma_irEvalStepsApplicationBuffer.extend,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
 
 theorem eval_query_world_World_supplies {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (f l : Usize) :
     Post (eval.query.world.World.supplies w h f l) fun r => Fit C ctx w h 1 r.2.1 r.2.2 := by
-  unfold eval.query.world.World.supplies
+  unfold eval.query.world.World.supplies eval.query.world.World.try_supplies
+  simp only [Std.bind_assoc]
   world_auto
 
 theorem eval_request_Request_lookup (rq : eval.request.Request) (key : Usize) :
@@ -121,56 +131,24 @@ theorem eval_request_Request_lookup (rq : eval.request.Request) (key : Usize) :
   | none => trivial
   | some v => exact ⟨key, h⟩
 
-theorem eval_query_world_World_known_paths {w : eval.query.world.World} {h : eval.heap.Heap}
-    (hw : Held C ctx w h) (v : Usize) (hv : Supplied w.ctx.request v) :
-    Post (eval.query.world.World.known_paths w h v) fun r =>
-      OnErr r.1 (Full C.tree) ∧ Fit C ctx w h 0 r.2 h := by
-  unfold eval.query.world.World.known_paths
-  refine post_bind (hw.cap.tree v hv) ?_
-  intro r hr
-  world_auto
-
-theorem eval_query_world_World_unsettled_loop (w : eval.query.world.World)
-    (k : eval.given.KnownPaths) (b : Bool) (i : Usize) :
-    Post (eval.query.world.World.unsettled_loop w k b i)
-      fun (p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, m, ws, pi, v6, kt, v7,
-        _) =>
-        ({ ctx := { program := p, annotations := a, tables := t, request := r }, kind := k,
-           table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is,
-           made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1,
-           named := np, met := m, ways := ws, walk_index := pi, walks := v6, globals := kt,
-           global_sets := v7 } : eval.query.world.World) = w := by
-  unfold eval.query.world.World.unsettled_loop
-  refine post_loop (fun _ => True) trivial ?_
-  rintro ⟨v, j⟩ -
-  simp only [eval.query.world.World.unsettled_loop.body]
-  world_auto
-
-theorem eval_query_world_World_unsettled {w : eval.query.world.World} {h : eval.heap.Heap}
-    (hw : Held C ctx w h) (f l : Usize) :
-    Post (eval.query.world.World.unsettled w h f l) fun r =>
-      OnErr r.1 (Full C.tree) ∧ Fit C ctx w h 2 r.2.1 r.2.2 := by
-  unfold eval.query.world.World.unsettled
-  size_walk
-  all_goals subst_vars
-  all_goals size_end
-
 /-! ## Elements -/
 
 theorem eval_query_world_add_elements_loop {m : Nat} (h : eval.heap.Heap) (v : Usize)
     (e : eval.query.world.Elems) (n : Usize) (hn : n.val ≤ m) :
-    Post (eval.query.world.add_elements_loop h v e n 0#usize) fun r =>
+    Post (eval.query.world.add_elements_loop Lemma_irEvalCellsRowBuffer directIds h v e () n 0#usize) fun r =>
       OnStop r.1 (Full (h.cells.val.length + 2 * m)) ∧ Grew h (2 * m) r.2.1 := by
   unfold eval.query.world.add_elements_loop
-  refine post_loop (fun x => x.2.2.val ≤ n.val ∧ Grew h (x.2.2.val * 2) x.1)
+  refine post_loop (fun x => x.2.2.2.val ≤ n.val ∧ Grew h (x.2.2.2.val * 2) x.1)
     ⟨Nat.zero_le _, (Grew.refl h).mono (Nat.zero_le _)⟩ ?_
-  rintro ⟨h1, e1, j⟩ ⟨hj, hg⟩
-  simp only [eval.query.world.add_elements_loop.body]
+  rintro ⟨h1, e1, ⟨⟩, j⟩ ⟨hj, hg⟩
+  simp only [eval.query.world.add_elements_loop.body,Lists.direct_row,
+    direct_insert_id,eval.query.astep.lists.allocated,Std.bind_assoc,uncurry,
+    bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
 
 theorem eval_query_world_add_elements {m : Nat} (h : eval.heap.Heap) (v : Usize)
     (e : eval.query.world.Elems) (hn : listLen h.cells.val v.val ≤ m) :
-    Post (eval.query.world.add_elements h v e) fun r =>
+    Post (eval.query.world.add_elements Lemma_irEvalCellsRowBuffer directIds h v e ()) fun r =>
       OnStop r.1 (Full (h.cells.val.length + 2 * m)) ∧ Grew h (2 * m) r.2.1 := by
   unfold eval.query.world.add_elements
   refine post_bind (eval_cells_list_len h v) fun o ho => ?_
@@ -180,52 +158,81 @@ theorem eval_query_world_add_elements {m : Nat} (h : eval.heap.Heap) (v : Usize)
   | some n => simpa [ho n rfl] using hn
 
 theorem eval_query_world_add_list_elements_loop {m n : Nat} (h : eval.heap.Heap)
-    (e : eval.query.world.Elems) (ls : alloc.vec.Vec Usize) (hl : ls.val.length ≤ m)
+    (e : eval.query.world.Elems) (ls : Slice Usize) (hl : ls.val.length ≤ m)
     (hn : ListsIn n h.cells.val ls.val) :
-    Post (eval.query.world.add_list_elements_loop h e ls 0#usize) fun r =>
+    Post (eval.query.world.add_list_elements_loop Lemma_irEvalCellsRowBuffer directIds h e () ls 0#usize) fun r =>
       OnStop r.1 (Full (h.cells.val.length + m * (2 * n))) ∧ Grew h (m * (2 * n)) r.2.1 := by
   unfold eval.query.world.add_list_elements_loop
-  refine post_loop (fun x => x.2.2.val ≤ ls.val.length ∧ Grew h (x.2.2.val * (2 * n)) x.1)
+  refine post_loop (fun x => x.2.2.2.val ≤ ls.val.length ∧ Grew h (x.2.2.2.val * (2 * n)) x.1)
     ⟨Nat.zero_le _, (Grew.refl h).mono (Nat.zero_le _)⟩ ?_
-  rintro ⟨h1, e1, j⟩ ⟨hj, hg⟩
+  rintro ⟨h1, e1, ⟨⟩, j⟩ ⟨hj, hg⟩
   simp only [eval.query.world.add_list_elements_loop.body]
   world_auto
 
 theorem eval_query_world_add_list_elements {m n i : Nat} (h : eval.heap.Heap)
     (r : eval.query.table.Rep) (e : eval.query.world.Elems) (hr : RepIn n h.cells.val i m r) :
-    Post (eval.query.world.add_list_elements h r e) fun r =>
+    Post (eval.query.world.add_list_elements Lemma_irEvalCellsRowBuffer directIds h r e ()) fun r =>
       OnStop r.1 (Full (h.cells.val.length + m * (2 * n))) ∧ Grew h (m * (2 * n)) r.2.1 := by
   unfold eval.query.world.add_list_elements
   world_auto
 
 /-! ## The rules of a `given` -/
 
+theorem no_insert_stop {a b dst : eval.query.table.IdSet}
+    {m s : plan.occurrences.Direct} {reason : eval.storage.Stop}
+    (call : eval.query.table.IdSet.try_insert_all directIds a b m = Result.ok (.Err reason,dst,s)) :
+    False := by
+  cases m
+  obtain ⟨_,eq⟩ := (direct_insert_writes a b).out call
+  cases eq
+
 theorem eval_query_world_World_fallback_elements {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (f : Usize) (b : Option Usize) (e : eval.query.world.Elems) :
-    Post (eval.query.world.World.fallback_elements w f b e) fun r => Adds C ctx w h 1 r.1 r.2.1 h := by
+    Post (eval.query.world.World.fallback_elements Lemma_irEvalQueryWorldRecordBuffer directIds w f b e ()) fun r => Adds C ctx w h 1 r.1 r.2.1 h := by
   unfold eval.query.world.World.fallback_elements
+  simp only [try_recall_eq,eval.query.world.Elems.try_add,eval.query.astep.lists.allocated,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
+  all_goals exact (no_insert_stop (by assumption)).elim
 
 theorem eval_query_world_World_supplied_rules_loop (h : eval.heap.Heap)
     (r : eval.query.table.Rep) (e : eval.query.world.Elems)
     (os : alloc.vec.Vec eval.outcome.Outcome) (ho : os.val.length ≤ 2)
     (hv : OutsIn 1 h.cells.val os.val) :
-    Post (eval.query.world.World.supplied_rules_loop h r e os 0#usize) fun r =>
+    Post (eval.query.world.World.supplied_rules_loop Lemma_irEvalCellsRowBuffer directIds h r e () os 0#usize) fun r =>
       OnStop r.1 (Full (h.cells.val.length + 4)) ∧ Grew h 4 r.2.1 := by
   unfold eval.query.world.World.supplied_rules_loop
-  refine post_loop (fun x => x.2.2.2.val ≤ os.val.length ∧ Grew h (x.2.2.2.val * 2) x.1)
+  refine post_loop (fun x => x.2.2.2.2.val ≤ os.val.length ∧ Grew h (x.2.2.2.2.val * 2) x.1)
     ⟨Nat.zero_le _, (Grew.refl h).mono (Nat.zero_le _)⟩ ?_
-  rintro ⟨h1, r1, e1, j⟩ ⟨hj, hg⟩
-  simp only [eval.query.world.World.supplied_rules_loop.body]
+  rintro ⟨h1, r1, e1, ⟨⟩, j⟩ ⟨hj, hg⟩
+  simp only [eval.query.world.World.supplied_rules_loop.body,eval.query.table.Rep.try_add,
+    direct_empty_parts,join_eq,eval.query.astep.lists.allocated,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
+  rename_i call
+  obtain ⟨_,eq⟩ := (direct_join_writes _ _).out call
+  cases eq
 
 theorem eval_query_world_World_supplied_rules {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (p : eval.outcome.Place) (r : eval.query.table.Rep)
     (e : eval.query.world.Elems) :
-    Post (eval.query.world.World.supplied_rules w h p r e) fun r =>
+    Post (eval.query.world.World.supplied_rules Lemma_irEvalQueryAstepSupplyBuffer
+      Lemma_irEvalCellsRowBuffer directIds w h p r e ()) fun r =>
       Adds C ctx w h 12 r.1 r.2.1 r.2.2.1 := by
   unfold eval.query.world.World.supplied_rules
-  world_auto
+  refine post_bind (post_iff.mpr fun _ _ => True.intro) ?_
+  intro b _
+  refine post_bind (eval_query_astep_supplied_outcomes w.ctx h p b) ?_
+  rintro ⟨res, heap1, ⟨⟩⟩ ⟨os,eq,hg,ho,hv⟩
+  dsimp only at eq hg ho hv
+  subst res
+  simp only [uncurry,eval.query.astep.lists.allocated,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  refine post_bind (eval_query_world_World_supplied_rules_loop heap1 r e os ho hv) ?_
+  rintro ⟨res,heap2,rep2,el2,⟨⟩⟩ ⟨stop,more⟩
+  dsimp only at stop more
+  refine post_ok.mpr ⟨stop.mono (fun h => h.mono ?_), hw.mono (hg.cells.trans more.cells),
+    hg.cells.trans more.cells, ?_, Nat.le_refl _, rfl⟩ <;>
+    (have := hg.size; have := more.size; simp only [held]; omega)
 
 /-- What the rules of a `given` add, for a set of outcomes with `m` lists of `n` elements. -/
 def givenRules (C : Caps) : Nat := C.lists * (2 * C.len) + C.tree + 17

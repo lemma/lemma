@@ -97,11 +97,18 @@ def _root_.Lemma.Ir.Expr.GivesRows : Expr → Prop
   | .list _ _ | .append _ _ | .unique _ | .index _ => True
   | _ => False
 
+/-- Each inherited argument interns an owner frame and a pending thunk. These
+are shared by all siblings. The empty list also fits this upper bound. -/
+def captureCells (P : Program) (i : Instance) (l : Nat) : ReqVal → Nat
+  | .rows _ => 2 * (P.rowArguments i.definition l).length
+  | _ => 0
+
 /-- The cells that reading the supplied value of a `given` makes: its items are interned one by one,
 so a place that reads a request value pays the size of the value; no other place does. -/
 noncomputable def suppliedCost (c : Ctx) (π : Place) : Nat :=
   match π.expr with
-  | .given l _ => ((c.req (π.frame.instance.path ++ [.label l])).map ReqVal.cost).getD 0
+  | .given l _ => ((c.req (π.frame.instance.path ++ [.label l])).map fun v =>
+      v.cost + captureCells c.prog π.frame.instance l v).getD 0
   | _ => 0
 
 /-- The cells that making an application or a unit costs by its shape: a path for each position of
@@ -144,9 +151,10 @@ def PendingOk (c : Ctx) (M : Memo) : Prop :=
     Φ.instance.argument l = none → c.req (Φ.instance.path ++ [.label l]) = none →
     o = c.raise Φ .present
 
-/-- A key has a range at most at its last part. -/
-def KeyRangeLast (key : List Value) : Prop :=
-  ∀ k v, key[k]? = some v → k + 1 < key.length → ∀ a b, v ≠ .range a b
+/-- Each row carries the same declared sequence of exact and interval
+components. Empty tables satisfy this for any sequence of parts. -/
+def RowsKeyParts (rows : List (Instance × List Value)) : Prop :=
+  ∃ ps, ∀ r ∈ rows, List.Forall₂ KeyPartOk r.2 ps
 
 /-- What a fold of the values `xs` of the type `T` with `op` has: `op` keeps `T`, every value of `T`
 is of bounded dimension, and the values are of `T` (the partial results of a `sum` or a `product`
@@ -163,8 +171,8 @@ def _root_.Lemma.Ir.Program.maxKey (P : Program) : Nat :=
 
 /-- What the rule of the place `π` needs of the memo `M` and of the place, besides what `StepEnv`
 says: the room of what it reads and gives, the sizes of an application and of a unit, the types of
-the values that a primitive, a fold and a sort read, distinct tables with keys of the right length
-whose ranges are at their last part, and the violation `present` of a pending `given`. For the
+the values that a primitive, a fold and a sort read, tables with distinct keys whose exact and
+range parts share a declared shape, and the violation `present` of a pending `given`. For the
 memo of an answer and a place of a reachable answer, these follow from the plan
 (`Proofs/Steps/SideAnswer.lean`). -/
 structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
@@ -211,18 +219,18 @@ structure StepSide (c : Ctx) (M : Memo) (π : Place) : Prop where
   keyedRaw : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ v ts rs os,
     M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts → Keys c M ts rs os →
     os.length ≤ heapRoom
-  /-- The keys of the rows that `unique` and `index` make have a range at most at their last part. -/
-  keyedRangeLast : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ (v : Value)
+  /-- The keys of the rows that `unique` and `index` make share a sequence of typed parts. -/
+  keyedParts : ∀ le, (π.expr = .unique le ∨ π.expr = .index le) → ∀ (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
     M ⟨π.frame, le⟩ = some (.val v) → v.asList? = some ts → Keys c M ts rs os →
     os.mapM Outcome.value? = some xs →
-    ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, KeyRangeLast r.2
+    ∀ rl, c.prog.parseRows xs.length xs = some rl → RowsKeyParts rl
   /-- The tables that a `lookup` reads have distinct rows. -/
   lookupDistinct : ∀ xt xks, π.expr = .lookup xt xks → ∀ π' ∈ (⟨π.frame, xt⟩ :: xks.map fun e =>
     (⟨π.frame, e⟩ : Place)), ∀ rows, M π' = some (.val (.keyed rows)) → Distinct rows
-  /-- The keys of the table of a `lookup` have a range at most at their last part. -/
-  lookupRangeLast : ∀ xt xks, π.expr = .lookup xt xks → ∀ rows,
-    M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → ∀ r ∈ rows, KeyRangeLast r.2
+  /-- The keys of the table of a `lookup` share a sequence of typed parts. -/
+  lookupParts : ∀ xt xks, π.expr = .lookup xt xks → ∀ rows,
+    M ⟨π.frame, xt⟩ = some (.val (.keyed rows)) → RowsKeyParts rows
   /-- A `given` reads pending paths only through the violation `present`. -/
   pending : ∀ l fb, π.expr = .given l fb → PendingOk c M
 
@@ -235,7 +243,22 @@ def MeasureRoom (P : Program) : Prop := P.measures.length ≤ measuresRoom
 (`machine::rule_room`, which a run checks before a rule). -/
 def ExprRoom (P : Program) : Prop :=
   (∀ e, P.HasExpr e → e.parts.length ≤ partRoom) ∧
-    ∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom
+    (∃ es : List Expr, (∀ e, P.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom) ∧
+    P.rowArgumentCount ≤ stepRoom
+
+theorem ExprRoom.bindings {P : Program} (h : ExprRoom P) (d l : Nat) :
+    (P.rowArguments d l).length ≤ stepRoom := by
+  unfold Program.rowArguments
+  cases hD : P.definitions[d]? with
+  | none => simp
+  | some D =>
+    cases hm : D.member l with
+    | none => simp [hm]
+    | some m =>
+      have hd := List.mem_of_getElem? hD
+      have hmem : m ∈ D.members := List.mem_of_find?_eq_some hm
+      simp [hm]
+      exact Program.rowArgumentCount_le.mp h.2.2 D hd m hmem
 
 /-- The room of an expression is a sixteenth of the indices. -/
 theorem partRoom_eq : 16 * partRoom = Usize.max + 1 := by
@@ -583,6 +606,9 @@ def topCells : ReqVal → Nat
   | .rows n => 16 + 8 * n
   | v => elemCells v
 
+def readCells (P : Program) (i : Instance) (l : Nat) (v : ReqVal) : Nat :=
+  topCells v + captureCells P i l v
+
 /-- A function that reads a supplied value has room in the heap for the `cells` that it adds, and
 64 more. -/
 def ReadRoom (heap : eval.heap.Heap) (cells : Nat) : Prop :=
@@ -648,6 +674,19 @@ theorem ReadRoom.of_step {heap heap' : eval.heap.Heap} {rv : ReqVal} (h : HeapSt
   have := hs.topCells_le
   unfold HeapStepRoom at h
   unfold ReadRoom
+  have : 4294967295 ≤ Usize.max := by scalar_tac
+  omega
+
+theorem ReadRoom.of_member {heap heap' : eval.heap.Heap} {rv : ReqVal}
+    {P : Program} {i : Instance} {l : Nat} (h : HeapStepRoom heap)
+    (hs : ReqStepRoom rv) (grow : heap'.cells.val.length ≤ heap.cells.val.length + 1)
+    (fit : ExprRoom P) : ReadRoom heap' (readCells P i l rv) := by
+  have cap : captureCells P i l rv ≤ 2 * stepRoom := by
+    have := fit.bindings i.definition l
+    cases rv <;> simp only [captureCells] <;> omega
+  have := hs.topCells_le
+  unfold HeapStepRoom at h
+  unfold ReadRoom readCells
   have : 4294967295 ≤ Usize.max := by scalar_tac
   omega
 
@@ -887,14 +926,14 @@ def GivesOutcome (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     WfHeap ctx.program.exprs.nodes.val heap' ∧
     OptOutcomeRep ctx.program.exprs.nodes.val heap' r l
 
-/-- The sources of a violation, deduplicated (`Sources.dedup`). -/
+/-- The ordered sources of the operands, deduplicated at first occurrence. -/
 def Pure.dedup : Prop :=
-  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (vs : Slice Usize) (ss : List Source),
-    PureEnv ctx heap c →
-    List.Forall₂ (SourceRep ctx.program.exprs.nodes.val heap) (vs.val.map (·.val)) ss →
-    ∃ out, eval.outcomes.dedup vs = .ok out ∧
+  ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (os : Slice eval.outcome.Outcome)
+    (os' : List Outcome), PureEnv ctx heap c →
+    List.Forall₂ (OutcomeRep ctx.program.exprs.nodes.val heap) os.val os' →
+    ∃ out, eval.outcomes.all_sources heap os = .ok out ∧
       List.Forall₂ (SourceRep ctx.program.exprs.nodes.val heap) (ids out)
-        (Sources.dedup ss)
+        (Sources.dedup (os'.flatMap Outcome.sources)) ∧ out.val.Nodup
 
 /-- `Outcome.combined`: the violation of the operands. -/
 def Pure.combined : Prop :=
@@ -1080,7 +1119,9 @@ def Pure.topOut : Prop :=
 def Pure.parseRows : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (vs : Slice Usize) (xs : List Value),
     PureEnv ctx heap c → ValuesRep ctx.program.exprs.nodes.val heap vs xs →
-    ∃ r, eval.keyed.parse_rows ctx heap vs = .ok r ∧
+    ∃ r, eval.keyed.try_parse_rows
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.heap.Row)
+      ctx heap vs () = .ok (.Ok r, ()) ∧
       match r, c.prog.parseRows xs.length xs with
       | none, none => True
       | some rows, some rows' => RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val

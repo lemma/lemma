@@ -31,7 +31,7 @@ const _: () = assert!(size_of::<crate::verified::eval::stacks::Pending>() <= 24)
 const _: () = assert!(size_of::<usize>() <= 8);
 
 pub(crate) enum Allocation {
-    #[cfg(feature = "runtime")]
+    #[cfg(all(test, feature = "runtime"))]
     Exact,
     Growing,
 }

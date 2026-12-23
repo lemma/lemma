@@ -86,26 +86,44 @@ theorem pow3_two {a b j : Nat} (ha : a < j) (hb : b < j) : 3 ^ a + 3 ^ b < 3 ^ j
   have h4 : 0 < 3 ^ (j - 1) := Nat.pow_pos (by omega)
   omega
 
-/-- `is_rigid` on a well formed heap: whether the value of the cell is rigid. -/
-theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hw : WfHeap nodes heap) {v : Usize} {x : Value} (hx : ValueRep nodes heap v.val x) :
-    eval.query.table.is_rigid heap v ⦃ b => b = true ↔ x.Rigid ⦄ := by
+/-- The range traversal only writes ids at a depth below the heap length.
+A refusal ends the traversal at that write. -/
+theorem rigid_traversal {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {v : Usize} {x : Value} (hx : ValueRep nodes heap v.val x)
+    {M : Type} (ix : eval.table.IndexBuffer M)
+    (active : M → Prop) (denied : M → eval.storage.Stop → Prop)
+    (write : ∀ (s : M) (stack : alloc.vec.Vec Usize) (id : Usize),
+      active s → stack.val.length < heap.cells.val.length →
+      ∃ next, (∃ dst, ix.plantypingSlotSelfUsizeInst.store s stack id = ok (.Ok (),next,dst) ∧
+        dst.val = stack.val ++ [id] ∧ active next) ∨
+      ∃ reason dst, ix.plantypingSlotSelfUsizeInst.store s stack id = ok (.Err reason,next,dst) ∧
+        denied next reason)
+    (state : M) (start : active state) :
+    eval.query.table.try_is_rigid ix heap v state ⦃ r => match r.1 with
+      | .Ok b => active r.2 ∧ (b = true ↔ x.Rigid)
+      | .Err reason => denied r.2 reason ⦄ := by
   have hcl : heap.cells.val.length ≤ Usize.max := heap.cells.property
   have hvl := Lemma.Link.ValueRep.lt hx
-  unfold eval.query.table.is_rigid
-  obtain ⟨s0, hs0, hs0v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec (alloc.vec.Vec.new Usize) v
-    (by simp; scalar_tac))
-  rw [hs0, bind_ok]
+  unfold eval.query.table.try_is_rigid
+  obtain ⟨mid,⟨s0,hs0,hs0v,live⟩ | ⟨reason,dst,hs0,stop⟩⟩ :=
+    write state (alloc.vec.Vec.new Usize) v start (by simpa using Nat.lt_of_le_of_lt (Nat.zero_le _) hvl)
+  case inr =>
+    simp [hs0,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,spec_ok,stop]
+  simp only [hs0,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   have hs0' : s0.val = [v] := by rw [hs0v]; rfl
-  unfold eval.query.table.is_rigid_loop
-  apply loop.spec_decr_nat (measure := rigidMeasure)
-    (inv := fun q => RigidInv nodes heap v.val x q.1.val q.2)
-  · rintro ⟨st, rg⟩ ⟨hpos, htrue, hfalse⟩
-    dsimp only at hpos htrue hfalse ⊢
-    unfold eval.query.table.is_rigid_loop.body
+  unfold eval.query.table.try_is_rigid_loop
+  apply loop.spec_decr_nat (measure := fun q => rigidMeasure q.2)
+    (inv := fun q => active q.1 ∧ RigidInv nodes heap v.val x q.2.1.val q.2.2)
+  · rintro ⟨s, st, rg⟩ ⟨ready,hpos, htrue, hfalse⟩
+    dsimp only at ready hpos htrue hfalse ⊢
+    unfold eval.query.table.try_is_rigid_loop.body
     cases rg with
     | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, false_iff]
+      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+      refine ⟨ready,?_⟩
+      simp only [false_iff]
       exact hfalse rfl
     | true =>
       have hiff := htrue rfl
@@ -113,7 +131,9 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       unfold alloc.vec.Vec.is_empty
       rw [bind_ok]
       by_cases hemp : st.length = 0
-      · simp only [hemp, decide_true, ↓reduceIte, spec_ok, true_iff]
+      · simp only [hemp, decide_true, ↓reduceIte, spec_ok]
+        refine ⟨ready,?_⟩
+        simp only [true_iff]
         have : st.val = [] := List.eq_nil_of_length_eq_zero hemp
         rw [hiff, this]
         simp
@@ -166,7 +186,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | bool hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
+          refine ⟨⟨ready,hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
             by simp⟩, ?_⟩
           simp only [rigidMeasure, ↓reduceIte, hsum]
           have : 0 < 3 ^ j.val := Nat.pow_pos (by omega)
@@ -174,7 +194,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | num hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
+          refine ⟨⟨ready,hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
             by simp⟩, ?_⟩
           simp only [rigidMeasure, ↓reduceIte, hsum]
           have : 0 < 3 ^ j.val := Nat.pow_pos (by omega)
@@ -182,7 +202,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | @amt _ _ _ _ _ n hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar ?_⟩⟩,
+          refine ⟨⟨ready,hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar ?_⟩⟩,
             by simp⟩, ?_⟩
           · cases n <;> simp [view]
           simp only [rigidMeasure, ↓reduceIte, hsum]
@@ -191,7 +211,7 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | text hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
+          refine ⟨⟨ready,hpos1, fun _ => hiff1.trans ⟨fun h => h.1, fun h => ⟨h, .scalar (by simp [view])⟩⟩,
             by simp⟩, ?_⟩
           simp only [rigidMeasure, ↓reduceIte, hsum]
           have : 0 < 3 ^ j.val := Nat.pow_pos (by omega)
@@ -204,14 +224,21 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
           have hab : a.val < j.val ∧ b.val < j.val :=
             ⟨hparts a.val (by simp [cellParts]), hparts b.val (by simp [cellParts])⟩
           have hst1l : st1.val.length = i.val := by rw [hst1v]; simp; omega
-          obtain ⟨st2, hst2, hst2v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec st1 a
-            (by rw [hst1l]; omega))
-          rw [hst2, bind_ok]
-          obtain ⟨st3, hst3, hst3v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec st2 b
-            (by rw [hst2v]; simp; omega))
-          rw [hst3, bind_ok, spec_ok]
+          obtain ⟨t,⟨st2,hst2,hst2v,ready2⟩ | ⟨reason,dst,hst2,stop⟩⟩ :=
+            write s st1 a ready (by omega)
+          case inr =>
+            simp [hst2,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from,spec_ok,stop]
+          obtain ⟨u,⟨st3,hst3,hst3v,ready3⟩ | ⟨reason,dst,hst3,stop⟩⟩ :=
+            write t st2 b ready2 (by rw [hst2v]; simp; omega)
+          case inr =>
+            simp [hst2,hst3,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+              core.convert.FromSame.from,spec_ok,stop]
+          simp only [hst2,hst3,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
           have hst3' : st3.val = st1.val ++ [a, b] := by rw [hst3v, hst2v]; simp
-          refine ⟨⟨?_, ?_, by simp⟩, ?_⟩
+          refine ⟨⟨ready3,?_, ?_, by simp⟩, ?_⟩
           · intro k u hu
             rw [hst3'] at hu
             by_cases hk : k < i.val
@@ -245,19 +272,19 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         | list hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
+          refine ⟨⟨ready,hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
           exact not_rigid (by simp [view]) (by simp) (hiff1.mp h).2
         | inst hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
+          refine ⟨⟨ready,hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
           exact not_rigid (by simp [view]) (by simp) (hiff1.mp h).2
         | keyed hc =>
           rw [← hjn] at hc
           rw [given_index_cell heap j _ hc, bind_ok, spec_ok]
-          refine ⟨⟨hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
+          refine ⟨⟨ready,hpos1, by simp, fun _ h => ?_⟩, by simp [rigidMeasure]⟩
           exact not_rigid (by simp [view]) (by simp) (hiff1.mp h).2
-  · refine ⟨?_, fun _ => ?_, by simp⟩
+  · refine ⟨live,?_, fun _ => ?_, by simp⟩
     · intro k u hu
       rw [hs0'] at hu
       cases k with
@@ -270,6 +297,24 @@ theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         exact Lists.valueFun hx z hz ▸ h
       · intro h
         exact h v rfl x hx
+
+theorem is_rigid_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hw : WfHeap nodes heap) {v : Usize} {x : Value} (hx : ValueRep nodes heap v.val x) :
+    eval.query.table.try_is_rigid directIds heap v () ⦃ r =>
+      ∃ b, r = (.Ok b,()) ∧ (b = true ↔ x.Rigid) ⦄ := by
+  refine spec_mono (rigid_traversal hw hx directIds (fun _ => True) (fun _ _ => False)
+    ?_ () trivial) ?_
+  · intro s stack id _ small
+    obtain ⟨v,push,eq⟩ := spec_imp_exists (alloc.vec.Vec.push_spec stack id
+      (lt_of_lt_of_le small heap.cells.property))
+    refine ⟨s,.inl ⟨v,?_,eq,trivial⟩⟩
+    simp only [
+
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,push,bind_ok]
+  · rintro ⟨b,⟨⟩⟩ h
+    cases b with
+    | Ok value => exact ⟨value,rfl,h.2⟩
+    | Err reason => exact False.elim h
 
 /-! ## `Rep::of_outcome` and `Rep::add` -/
 
@@ -296,7 +341,7 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
     (hw : WfHeap nodes heap) {o : eval.outcome.Outcome} {O : Outcome}
     (h : OutcomeRep nodes heap o O) :
     eval.query.table.Rep.of_outcome heap o ⦃ r => RepRep nodes heap r (ARep.ofOutcome O) ⦄ := by
-  unfold eval.query.table.Rep.of_outcome
+  unfold eval.query.table.Rep.of_outcome eval.query.table.Rep.try_of_outcome
   cases h with
   | @violation v ss hne hs =>
     have decision := veto_status_spec (OutcomeRep.violation hne hs)
@@ -305,19 +350,21 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
     obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
     by_cases pending : (Outcome.violation ss hne).HasPresent
     · rw [Outcome.vetoStatus_none.mpr pending]
-      simp only [hp, bind_ok, spec_ok, ARep.ofOutcome, pending, ↓reduceIte]
+      simp only [direct_empty_parts,hp,bind_ok,uncurry,plan.types.copied,
+        core.result.Result.Insts.CoreOpsTry.branch,spec_ok,ARep.ofOutcome, pending, ↓reduceIte]
       exact hpr
     · have final := Outcome.allFinal_of_not_hasPresent pending
       rw [Outcome.vetoStatus_true.mpr ⟨(by intro v e; cases e), final⟩]
-      simp only [hp, bind_ok, spec_ok, ARep.ofOutcome, pending, ↓reduceIte]
+      simp only [direct_empty_parts,hp,bind_ok,uncurry,plan.types.copied,
+        core.result.Result.Insts.CoreOpsTry.branch,spec_ok,ARep.ofOutcome, pending, ↓reduceIte]
       exact ⟨rfl, hpr⟩
   | @val v x hx =>
-    obtain ⟨b, hb, hbv⟩ := spec_imp_exists (is_rigid_spec hw hx)
+    obtain ⟨_, hb, b, rfl, hbv⟩ := spec_imp_exists (is_rigid_spec hw hx)
     simp only
-    rw [hb, bind_ok]
+    simp only [hb,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     cases b with
     | true =>
-      simp only [↓reduceIte, spec_ok]
+      simp only [↓reduceIte,bind_ok,uncurry,plan.types.copied,spec_ok]
       have : x.Rigid := hbv.mp rfl
       simp only [ARep.ofOutcome, this, ↓reduceIte]
       exact hx
@@ -325,7 +372,7 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
       simp only [Bool.false_eq_true, ↓reduceIte]
       have hnr : ¬ x.Rigid := fun h => by simpa using hbv.mpr h
       obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
-      rw [hp, bind_ok]
+      simp only [direct_empty_parts,hp,bind_ok,uncurry]
       obtain ⟨⟨ls, hl, hlf⟩, ⟨is, hi, hif⟩, ⟨os, ho, hof⟩⟩ := hpr
       cases hlf; cases hif; cases hof
       have hx' := hx
@@ -340,10 +387,8 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         rw [given_index_cell heap v _ hc, bind_ok]
         simp only
         obtain ⟨⟨_, s1⟩, hs1, hs1r⟩ := spec_imp_exists (idSet_insert_one ho v)
-        rw [hs1, bind_ok]
-        show (ok (eval.query.table.Rep.Plain false
-          ({ lists := p.lists, insts := p.insts, other := s1 } : eval.query.table.Parts)) : Result _) ⦃ _ ⦄
-        rw [spec_ok]
+        simp only [direct_insert_id,hs1,bind_ok,uncurry,
+          plan.types.copied,spec_ok]
         simp only [ARep.ofOutcome, hnr, ↓reduceIte]
         exact ⟨rfl, ⟨[], hl, .nil⟩, ⟨[], hi, .nil⟩, ⟨[v.val], hs1r, .cons hx .nil⟩⟩
       | list hc =>
@@ -351,10 +396,8 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         rw [given_index_cell heap v _ hc, bind_ok]
         simp only
         obtain ⟨⟨_, s1⟩, hs1, hs1r⟩ := spec_imp_exists (idSet_insert_one hl v)
-        rw [hs1, bind_ok]
-        show (ok (eval.query.table.Rep.Plain false
-          ({ lists := s1, insts := p.insts, other := p.other } : eval.query.table.Parts)) : Result _) ⦃ _ ⦄
-        rw [spec_ok]
+        simp only [direct_insert_id,hs1,bind_ok,uncurry,
+          plan.types.copied,spec_ok]
         simp only [ARep.ofOutcome, hnr, ↓reduceIte]
         exact ⟨rfl, ⟨[v.val], hs1r, .cons hx .nil⟩, ⟨[], hi, .nil⟩, ⟨[], ho, .nil⟩⟩
       | inst hc =>
@@ -362,10 +405,8 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         rw [given_index_cell heap v _ hc, bind_ok]
         simp only
         obtain ⟨⟨_, s1⟩, hs1, hs1r⟩ := spec_imp_exists (idSet_insert_one hi v)
-        rw [hs1, bind_ok]
-        show (ok (eval.query.table.Rep.Plain false
-          ({ lists := p.lists, insts := s1, other := p.other } : eval.query.table.Parts)) : Result _) ⦃ _ ⦄
-        rw [spec_ok]
+        simp only [direct_insert_id,hs1,bind_ok,uncurry,
+          plan.types.copied,spec_ok]
         simp only [ARep.ofOutcome, hnr, ↓reduceIte]
         exact ⟨rfl, ⟨[], hl, .nil⟩, ⟨[v.val], hs1r, .cons hx .nil⟩, ⟨[], ho, .nil⟩⟩
       | keyed hc =>
@@ -373,10 +414,8 @@ theorem rep_of_outcome_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
         rw [given_index_cell heap v _ hc, bind_ok]
         simp only
         obtain ⟨⟨_, s1⟩, hs1, hs1r⟩ := spec_imp_exists (idSet_insert_one hl v)
-        rw [hs1, bind_ok]
-        show (ok (eval.query.table.Rep.Plain false
-          ({ lists := s1, insts := p.insts, other := p.other } : eval.query.table.Parts)) : Result _) ⦃ _ ⦄
-        rw [spec_ok]
+        simp only [direct_insert_id,hs1,bind_ok,uncurry,
+          plan.types.copied,spec_ok]
         simp only [ARep.ofOutcome, hnr, ↓reduceIte]
         exact ⟨rfl, ⟨[v.val], hs1r, .cons hx .nil⟩, ⟨[], hi, .nil⟩, ⟨[], ho, .nil⟩⟩
 
@@ -390,9 +429,10 @@ theorem rep_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hroom : A.size + 3 ≤ Usize.max) :
     eval.query.table.Rep.add heap rep o ⦃ r => ∃ C, RepRep nodes heap r C ∧
       ARep.Same C (ARep.join eqv A (ARep.ofOutcome O)) ⦄ := by
-  unfold eval.query.table.Rep.add
+  unfold eval.query.table.Rep.add eval.query.table.Rep.try_add
   obtain ⟨one, h1, h1r⟩ := spec_imp_exists (rep_of_outcome_spec hw ho)
-  rw [h1, bind_ok]
+  have c := direct_copy_result (call := eval.query.table.Rep.try_of_outcome directIds heap o ()) h1
+  simp only [c,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   have := ofOutcome_size O
   exact rep_join_spec eqv heqv ha h1r (by omega)
 

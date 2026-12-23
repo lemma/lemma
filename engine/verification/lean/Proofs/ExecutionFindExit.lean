@@ -28,24 +28,23 @@ theorem StrictHost.no_match {o : outcome.Outcome} (b : StrictHost host m live)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
     (env : CtxRep ctx h c) (wf : WfCtx ctx h)
     (frame : FrameRep ctx.program.exprs.nodes.val h place.frame.val Φ)
-    (room : ListRoom h)
+    (room : h.cells.val.length + 4 ≤ Usize.max)
     (run : outcomes.raise ctx h place.frame (.Match (alloc.vec.Vec.new Usize)) = ok (o,out)) :
     ∃ writes, FindWrites h.cells.val.length limit writes ∧ ∃ next,
       (steps_lists.FindBuffer.Blanket.no_match host state ctx h place.frame = ok (.Ok o,next,out) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason partialHeap, steps_lists.FindBuffer.Blanket.no_match host state ctx h place.frame =
         ok (.Err reason,next,partialHeap) ∧ HeapExtends h partialHeap ∧
         WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
-  have slack := room.slack
   obtain ⟨_,cost,next,checked⟩ := b.raise_single width here paid env wf frame (by omega)
-    (.noMatch (xs := []) (vs := alloc.vec.Vec.new Usize) .nil) run
+    (.noMatch (xs := []) (vs := alloc.vec.Vec.new Usize) .nil le_rfl) run
   refine ⟨_,.matchFailure cost,next,?_⟩
   have empty : (alloc.vec.Vec.new Usize).deref = Array.to_slice (Std.Array.empty Usize) := by
     apply Slice.ext
     simp [deref_val,alloc.vec.Vec.new,Std.Array.empty]
   rw [empty] at checked
-  rcases checked with ⟨call,_,pass⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
-  · exact .inl ⟨by simp [steps_lists.FindBuffer.Blanket.no_match,lift,call,uncurry],pass⟩
+  rcases checked with ⟨call,active,pass⟩ | ⟨reason,partialHeap,call,ext,wf',stop⟩
+  · exact .inl ⟨by simp [steps_lists.FindBuffer.Blanket.no_match,lift,call,uncurry],active,pass⟩
   · exact .inr ⟨reason,partialHeap,by simp [steps_lists.FindBuffer.Blanket.no_match,lift,call,uncurry],
       ext,wf',stop⟩
 
@@ -106,10 +105,10 @@ theorem StrictHost.find_exit (b : StrictHost host m live)
     · cases bad
     cases eq
     obtain ⟨_,cost',next,result⟩ := b.no_match (place := place) (limit := limit) width active
-      pass env wf frame room raise
+      pass env wf frame (by have := room.slack; omega) raise
     refine ⟨_,.append cost cost',next,?_⟩
     rw [← List.append_assoc]
-    rcases result with ⟨call,passed⟩ | ⟨reason,partialHeap,call,ext,wf',denied⟩
+    rcases result with ⟨call,_,passed⟩ | ⟨reason,partialHeap,call,ext,wf',denied⟩
     · refine .inl ⟨?_,passed⟩
       apply lc_loop_done
       simp [steps_lists.try_step_find_loop.body,done,read,uncurry,

@@ -127,11 +127,12 @@ theorem idsRep_keys {t : eval.table.KeyTable} {l : List Usize} (h : IdsRep t l) 
 theorem seenOf_eq {s : eval.machine.Scan} {N : Nat} {S : List Usize} (h : SeenOk s N S) :
     seenOf s = S := idsRep_keys h.1
 
-theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+theorem scan_value_loop_spec {M : Type} {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (writer : ScanWriter M heap.cells.val.length) (state : M) (live : writer.live state)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (hN : heap.cells.val.length < Usize.max) {x : Usize} (scan : eval.machine.Scan)
     {ps : List Place} (hPr : PlaceSetRep nodes heap scan.places ps) (hpnd : ps.Nodup)
-    (hProom : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps) → l.length < Usize.max)
+    (hProom : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ps) → l.length ≤ heap.cells.val.length)
     (hS : SeenOk scan heap.cells.val.length (seenOf scan))
     (hSr : ∀ y ∈ seenOf scan, ReadyReach heap x y ∧ ∃ w', ValueRep nodes heap y.val w')
     (hxS : x ∈ seenOf scan)
@@ -141,14 +142,14 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
     (hcl : ∀ y ∈ seenOf scan, y ∉ idsOf scan.work →
       (∀ k ∈ readyKidsOf heap y, k ∈ seenOf scan) ∧
       ∀ j ∈ heldInstsOf heap y, j ∈ scan.instances.val) :
-    eval.machine.scan_value_loop heap scan ⦃ r =>
-      r.1 = scan.places ∧ r.2.1.val.Nodup ∧
-      ∀ j, j ∈ r.2.1.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
-  unfold eval.machine.scan_value_loop
+    eval.machine.try_scan_value_loop writer.table writer.slot writer.search heap state scan ⦃ z => writer.Finishes z fun r =>
+      r.places = scan.places ∧ r.instances.val.Nodup ∧
+      ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
+  unfold eval.machine.try_scan_value_loop
   apply loop.spec_decr_nat
-    (measure := fun (s : eval.machine.Scan) =>
-      (heap.cells.val.length - (seenOf s).length) + s.work.top.val)
-    (inv := fun s => s.places = scan.places ∧ SeenOk s heap.cells.val.length (seenOf s) ∧
+    (measure := fun (q : M × eval.machine.Scan) =>
+      (heap.cells.val.length - (seenOf q.2).length) + q.2.work.top.val)
+    (inv := fun q => writer.live q.1 ∧ let s := q.2; s.places = scan.places ∧ SeenOk s heap.cells.val.length (seenOf s) ∧
       (∀ y ∈ seenOf s, ReadyReach heap x y ∧ ∃ w', ValueRep nodes heap y.val w') ∧
       x ∈ seenOf s ∧ (∀ y ∈ idsOf s.work, y ∈ seenOf s) ∧
       InstsOk s heap.cells.val.length ∧
@@ -156,9 +157,10 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
       (∀ y ∈ seenOf s, y ∉ idsOf s.work →
         (∀ k ∈ readyKidsOf heap y, k ∈ seenOf s) ∧
         ∀ j ∈ heldInstsOf heap y, j ∈ s.instances.val))
-  · intro s ⟨hP, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
+  · rintro ⟨host,s⟩ ⟨alive,hP, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
+    dsimp only at hP hS hSr hxS hWS hI hIs hcl ⊢
     obtain ⟨hSrep, hSnd, hSlt, hok, hW⟩ := hS
-    unfold eval.machine.scan_value_loop.body
+    unfold eval.machine.try_scan_value_loop.body
     obtain ⟨b, hbe, hb⟩ := spec_imp_exists (idstack_is_empty s.work)
     rw [hbe, bind_ok]
     by_cases hbt : b = true
@@ -173,7 +175,7 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
           simpa using h1.symm
         rw [hb'] at this
         exact List.length_eq_zero_iff.mp this
-      refine ⟨hP, hI.2.1, fun j => ⟨fun hj => ?_, fun ⟨y, hy, hj⟩ => ?_⟩⟩
+      refine ⟨alive,hP, hI.2.1, fun j => ⟨fun hj => ?_, fun ⟨y, hy, hj⟩ => ?_⟩⟩
       · obtain ⟨y, hy, hjy⟩ := hIs j hj
         exact ⟨y, (hSr y hy).1, hjy⟩
       · have hreach : ∀ y, ReadyReach heap x y → y ∈ seenOf s := by
@@ -211,15 +213,24 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
         exact kids_lt hxpV hk
       have hw2 := scan_idsOf_length W' _ hokW'
       have hw3 := scan_idsOf_length s.work _ hok
-      have habs := absorb_spec hn hw heap.cells.val.length hN
+      have habs := absorb_spec hn hw heap.cells.val.length hN writer host alive
         { s with work := W' } xp false cell hcell (spansIn_of_wf hw _ _ hcell) hth
         (ps := ps) (pl := []) (by rw [hP]; exact hPr) hpnd
         (by rw [scan_partsOf_places_false]; exact List.Forall₂.nil)
         (fun l hl hsub => hProom l hl (fun π hπ => by simpa using hsub π hπ)) hI hpI
         (S := seenOf s) ⟨hSrep, hSnd, hSlt, hokW', by dsimp only; omega⟩ hpv
-      obtain ⟨scan1, habse, -, hpn, hI1, himem, new, hsS1, hnew, hall, hwork⟩ :=
-        spec_imp_exists habs
-      rw [habse, bind_ok, spec_ok]
+      refine spec_bind (habs) ?_
+      rintro ⟨result,scan1,next⟩ post
+      cases result
+      case Err reason =>
+        simp [ScanWriter.Finishes, core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+        exact post
+      obtain ⟨active,-,hpn,hI1,himem,new,hsS1,hnew,hall,hwork⟩ := post
+      dsimp only at hsS1 hwork hpn hI1 himem active
+      simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+
+      rw [spec_ok]
       dsimp only
       have hseen1 : seenOf scan1 = seenOf s ++ new := seenOf_eq hsS1
       have hsS1c := hsS1
@@ -236,7 +247,7 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
         fun y hy => (himem y).mpr (Or.inl hy)
       have hlenW : (idsOf scan1.work).length = (idsOf W').length + new.length := by
         rw [hwork]; simp
-      refine ⟨by rw [hpn rfl, hP], by rw [hseen1]; exact hsS1c, ?_, hS1 _ hxS, ?_, hI1, ?_, ?_, ?_⟩
+      refine ⟨active, by rw [hpn rfl, hP], by rw [hseen1]; exact hsS1c, ?_, hS1 _ hxS, ?_, hI1, ?_, ?_, ?_⟩
       · intro y hy
         rw [hseen1] at hy
         rcases List.mem_append.mp hy with hy | hy
@@ -276,7 +287,7 @@ theorem scan_value_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.He
       · have hidsl : (idsOf s.work).length = (idsOf W').length + 1 := by rw [hids]; simp
         rw [hseen1, List.length_append]
         omega
-  · exact ⟨rfl, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
+  · exact ⟨live,rfl, hS, hSr, hxS, hWS, hI, hIs, hcl⟩
 
 open Classical in
 /-- Distinct items, each with a number below `N` that no other item has, are at most `N`. -/
@@ -338,22 +349,73 @@ theorem pending_places_length_le {nodes : List ir.program.Node} {heap : eval.hea
     subst hqq
     exact placeFun hqa hqb
 
-theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+/-- The scan relation records the original heap, so the caller may use
+the same instances after extending that heap with member frames. -/
+def ScanResult (nodes : List ir.program.Node) (heap : eval.heap.Heap) (x : Usize)
+    (w : Value) (r : eval.machine.Scan) : Prop :=
+  (∃ ps, PlaceSetRep nodes heap r.places ps ∧ ps.Nodup ∧
+    ∀ π, π ∈ ps ↔ ∃ (ts : List Thunk) (t : Thunk) (e : Expr) (Φ : Frame),
+      w = .list ts ∧ t ∈ ts ∧ t = .pending e Φ ∧ π = ⟨Φ, e⟩) ∧
+  r.instances.val.Nodup ∧
+  ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y
+
+theorem try_scan_value_spec {M : Type} {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (writer : ScanWriter M heap.cells.val.length) (state : M) (live : writer.live state)
     (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (hN : heap.cells.val.length < Usize.max) {x : Usize} {w : Value}
     (hx : ValueRep nodes heap x.val w) :
-    eval.machine.scan_value heap x ⦃ r =>
-      (∃ ps, PlaceSetRep nodes heap r.places ps ∧ ps.Nodup ∧
-        ∀ π, π ∈ ps ↔ ∃ (ts : List Thunk) (t : Thunk) (e : Expr) (Φ : Frame),
-          w = .list ts ∧ t ∈ ts ∧ t = .pending e Φ ∧ π = ⟨Φ, e⟩) ∧
-      r.instances.val.Nodup ∧
-      ∀ j, j ∈ r.instances.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y ⦄ := by
-  unfold eval.machine.scan_value
-  step with placeSet_new_spec nodes heap as ⟨ps0, hps0, hps0n⟩
-  step with idsRep_new as ⟨kt, hkt, hkts⟩
+    eval.machine.try_scan_value writer.table writer.slot writer.search heap x state ⦃ z => writer.Finishes z (ScanResult nodes heap x w) ⦄ := by
+  unfold eval.machine.try_scan_value
+  obtain ⟨t,first,hps0⟩ := spec_imp_exists (placeSet_new_spec nodes heap)
+  let ps0 : eval.machine.PlaceSet := ⟨alloc.vec.Vec.new eval.outcome.Place,t⟩
+  refine spec_bind (writer.start live first) ?_
+  rintro ⟨result,a⟩ post
+  cases result
+  case Err reason =>
+    simp [ScanWriter.Finishes, core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    exact post
+  obtain ⟨ha,rfl⟩ := post
+  simp only [uncurry, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨kt,init,hkt,hkts⟩ := spec_imp_exists idsRep_new
+  refine spec_bind (writer.index ha init) ?_
+  rintro ⟨result,b⟩ post
+  cases result
+  case Err reason =>
+    simp [ScanWriter.Finishes,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    exact post
+  rename_i index1
+  obtain ⟨hb,eq⟩ := post
+  subst index1
+  simp only [uncurry, bind_ok]
+  refine spec_bind (writer.index hb init) ?_
+  rintro ⟨result,c⟩ post
+  cases result
+  case Err reason =>
+    simp [ScanWriter.Finishes,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    exact post
+  rename_i index2
+  obtain ⟨hc,eq⟩ := post
+  subst index2
+  simp only [uncurry, bind_ok]
   step with idstack_new as ⟨is, his, htop, hitems⟩
   have hxN : x.val < heap.cells.val.length := Lemma.Link.ValueRep.lt hx
-  step with idsRep_insert kt [] x hkt (fun _ => by simp; omega) as ⟨b, kt1, hins⟩
+  obtain ⟨⟨added,kt1⟩,call,hins⟩ := spec_imp_exists (idsRep_insert kt [] x hkt (fun _ => by simp; omega))
+  have few : kt.entries.val.length ≤ heap.cells.val.length := by
+    rw [tableHolds_length hkt,List.length_map]; simp
+  refine spec_bind (writer.remember hc few call) ?_
+  rintro ⟨result,d,tab⟩ post
+  cases result
+  case Err reason =>
+    simp [ScanWriter.Finishes,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    exact post
+  obtain ⟨hd,rfl,eq⟩ := post
+  dsimp only at eq
+  subst tab
+  simp only [uncurry, bind_ok]
   rcases hins with ⟨-, -, hkt1, hsa1⟩ | ⟨-, hin, -⟩
   swap
   · simp at hin
@@ -377,11 +439,11 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     exact kids_lt hx hk
   have hokis : IdStackOk is heap.cells.val.length := ⟨by simp [htop, hitems], by simp [hitems]⟩
   have hProom : ∀ l : List Place, l.Nodup → (∀ π ∈ l, π ∈ ([] : List Place) ∨ π ∈ pl) →
-      l.length < Usize.max := by
+      l.length ≤ heap.cells.val.length := by
     intro l hl hsub
     have := pending_places_length_le hpl l hl (fun π hπ => by simpa using hsub π hπ)
     omega
-  have habs := absorb_spec hn hw heap.cells.val.length hN
+  have habs := absorb_spec hn hw heap.cells.val.length hN writer d hd
     ({ places := ps0, instances := alloc.vec.Vec.new Usize, instance_index := kt,
        seen := kt1, work := is } : eval.machine.Scan) x true cell hcell
     (spansIn_of_wf hw _ _ hcell) hth (ps := []) (pl := pl) hps0 List.nodup_nil hpl hProom
@@ -394,9 +456,17 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
         have h0 : kt.entries.val.length = 0 := by rw [tableHolds_length hkt]; rfl
         dsimp only
         omega⟩ hpv
-  obtain ⟨scan0, he0, ⟨ps1, hps1, hnd1, hmem1⟩, -, hI0, himem, new, hsS0, hnew, hall, hwork⟩ :=
-    spec_imp_exists habs
-  rw [he0, bind_ok]
+  refine spec_bind (habs) ?_
+  rintro ⟨result,scan0,next⟩ post
+  cases result
+  case Err reason =>
+    simp [ScanWriter.Finishes,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual, core.convert.FromSame.from]
+    exact post
+  obtain ⟨active,⟨ps1,hps1,hnd1,hmem1⟩,-,hI0,himem,new,hsS0,hnew,hall,hwork⟩ := post
+  simp only [uncurry, bind_ok]
+
+
   have hseen0 : seenOf scan0 = x :: new := seenOf_eq hsS0
   have hnewK : ∀ y ∈ new, y ∈ readyKidsOf heap x := fun y hy => hvals ▸ (hnew y hy).1
   have hxS : x ∈ seenOf scan0 := by rw [hseen0]; simp
@@ -405,7 +475,7 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     rw [himem y, ← hinsts]
     simp [alloc.vec.Vec.new]
   have hwork0 : idsOf scan0.work = new := by rw [hwork, his]; simp
-  have hloop := scan_value_loop_spec heap hn hw hN scan0 hps1 hnd1
+  have hloop := scan_value_loop_spec heap writer next active hn hw hN scan0 hps1 hnd1
     (fun l hl hsub => hProom l hl (fun π hπ => (hmem1 π).mp (hsub π hπ)))
     (by rw [hseen0]; exact hsS0)
     (by
@@ -437,8 +507,12 @@ theorem scan_value_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       refine ⟨fun k hk => ?_, fun j hj => (hinstmem j).mpr hj⟩
       rw [hseen0]
       exact hall k (by rw [hvals]; exact hk))
-  step with hloop as ⟨v1, v2, v3, v4, is1, hpl1, hnd2, hmem2⟩
-  refine ⟨⟨ps1, by rw [hpl1]; exact hps1, hnd1, fun π => ?_⟩, hnd2, fun j => hmem2 j⟩
+  refine spec_mono hloop ?_
+  rintro ⟨result,final⟩ done
+  cases result
+  case Err => exact done
+  obtain ⟨alive,hpl1,hnd2,hmem2⟩ := done
+  refine ⟨alive,⟨ps1, by rw [hpl1]; exact hps1, hnd1, fun π => ?_⟩, hnd2, fun j => hmem2 j⟩
   rw [hmem1 π]
   simp only [List.not_mem_nil, false_or]
   exact hplmem π

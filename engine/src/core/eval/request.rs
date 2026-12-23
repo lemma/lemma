@@ -6,7 +6,7 @@
 //! the first is the value of the key (the Lean request is a function of keys). Path ids are small
 //! and dense, so the first entry of a key is found in a table indexed by the key.
 
-use crate::eval::context::{DirectSearch, SearchBuffer};
+use crate::eval::context::SearchBuffer;
 use crate::eval::heap::{Heap, Seg};
 use crate::eval::stacks::IdStack;
 use crate::eval::storage::{self, Stop, Storage};
@@ -248,7 +248,7 @@ impl Request {
     /// adds at most eight cells for each row, item and unit of the value it reads, and sixteen for
     /// each number. A value with no value inside it needs no walk.
     pub fn tree_room(&self, value: usize) -> Result<(), Stop> {
-        self.try_tree_room(value, &mut DirectSearch)
+        self.try_tree_room(value, &mut Direct)
     }
 
     pub(super) fn try_tree_room<M: SearchBuffer>(

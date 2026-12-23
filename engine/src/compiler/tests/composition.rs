@@ -87,7 +87,7 @@ rule total: staff -> sum charge";
                     let (_, known) = a.query(total).unwrap().expect("deduction demand");
                     assert!(known.spells(&p.key(&deduction).expect("deduction")));
                 } else {
-                    let violations = a.violations(total).expect("missing amount");
+                    let violations = a.violations(total).unwrap().expect("missing amount");
                     assert_eq!(violations.len(), 1);
                     assert_eq!(violations[0].path, missing);
                     let (needed, _) = a.query(total).unwrap().expect("amount demand");
@@ -518,7 +518,7 @@ fn selectable_rows_report_the_missing_leaf_below_the_individual_contract() {
         }
         input.supply(p.key(&path(1)).expect("hours"), ReqVal::Num(from_i64(3)));
         let mut a = p.evaluate(input).expect("intake");
-        let violations = a.violations(total).expect("missing hours");
+        let violations = a.violations(total).unwrap().expect("missing hours");
         assert_eq!(violations.len(), 1);
         assert_eq!(violations[0].path, path(2));
         let (needed, known) = a.query(total).unwrap().expect("staff inputs");
@@ -549,7 +549,7 @@ rule total: staff -> sum charge";
     );
     let mut a = p.evaluate(Input::default()).expect("intake");
     let total = label(&p, "total");
-    let violations = a.violations(total).expect("minimum levy");
+    let violations = a.violations(total).unwrap().expect("minimum levy");
     assert_eq!(violations.len(), 1);
     assert_eq!(
         violations[0].path,
@@ -624,7 +624,7 @@ uses tariff
 rule rate: tariff.rate";
     let (program, parsed) =
         parse("tariffs.lemma", source, &ResourceLimits::representation()).expect("parse tariffs");
-    let catalog = resolve::source_catalog(&parsed, source, &program).expect("tariff catalog");
+    let catalog = resolve::user_catalog(parsed, source, &program, None).expect("tariff catalog");
     for (name, start, expected) in [
         ("Tariff", 1, 3),
         ("tariff", 3, 3),
@@ -695,7 +695,7 @@ spec employee 2023",
         if year == 2024 {
             assert_eq!(integer(&a, total), 120);
         } else {
-            let violations = a.violations(total).expect("minimum hours");
+            let violations = a.violations(total).unwrap().expect("minimum hours");
             assert_eq!(violations.len(), 1);
             assert_eq!(violations[0].path, path);
             assert!(matches!(
@@ -964,6 +964,7 @@ rule total: staff -> sum (staff.payments -> sum (amount * rate))";
         } else {
             let paths: Vec<_> = a
                 .violations(total)
+                .unwrap()
                 .expect("payroll requirements")
                 .into_iter()
                 .map(|s| s.path)
@@ -1022,7 +1023,7 @@ rule total: rates -> sum charge";
             if year == 2024 {
                 assert_eq!(integer(&a, total), if replace { 55 } else { 50 });
             } else {
-                let v = a.violations(total).expect("missing charge");
+                let v = a.violations(total).unwrap().expect("missing charge");
                 assert_eq!(v.len(), 1);
                 assert_eq!(v[0].path, path(2));
             }
@@ -1093,7 +1094,7 @@ rule total: staff -> sum net";
         } else if complete {
             assert_eq!(integer(&a, total), 85);
         } else {
-            let missing = a.violations(total).expect("missing hours");
+            let missing = a.violations(total).unwrap().expect("missing hours");
             assert_eq!(missing.len(), 1);
             assert_eq!(missing[0].path, path("hours"));
         }
@@ -1161,7 +1162,7 @@ spec employee 2023",
         } else if complete {
             assert_eq!(integer(&a, total), 150);
         } else {
-            let violations = a.violations(total).expect("minimum");
+            let violations = a.violations(total).unwrap().expect("minimum");
             assert_eq!(violations.len(), 1);
             assert_eq!(violations[0].path, path(2));
             assert!(matches!(
@@ -1433,7 +1434,7 @@ rule first_adjustment: (adjustments -> find 1).cost";
         assert_eq!(integer(&a, label(&p, "first_adjustment")), 8);
         if duplicate {
             for name in ["total", "selected"] {
-                let failures = a.violations(label(&p, name)).expect("duplicate");
+                let failures = a.violations(label(&p, name)).unwrap().expect("duplicate");
                 assert_eq!(failures.len(), 1);
                 assert_eq!(failures[0].path, std::slice::from_ref(&rows));
                 assert!(matches!(
@@ -1569,7 +1570,7 @@ rule children: components -> sum components.total";
         .iter()
         .any(|step| step.instance == path && step.origins.iter().any(|o| o.declaration == "cost")));
     path.push(cost);
-    let failures = a.violations(total).expect("leaf");
+    let failures = a.violations(total).unwrap().expect("leaf");
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].path, path);
     assert!(matches!(failures[0].requirement, Req::Present));
@@ -1708,7 +1709,7 @@ rule total: rates -> sum charge";
                 if complete {
                     assert_eq!(integer(&a, total), expected);
                 } else {
-                    let missing = a.violations(total).expect("amount");
+                    let missing = a.violations(total).unwrap().expect("amount");
                     assert_eq!(missing.len(), 1);
                     assert_eq!(missing[0].path, costs[1]);
                 }
@@ -1788,7 +1789,7 @@ rule total: rates -> sum charge";
                 } else if year == 2024 {
                     assert_eq!(integer(&a, total), 5);
                 } else {
-                    let errors = a.violations(total).expect("minimum");
+                    let errors = a.violations(total).unwrap().expect("minimum");
                     assert_eq!(errors.len(), 1);
                     assert!(matches!(
                         errors[0].requirement,

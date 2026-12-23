@@ -57,7 +57,7 @@ theorem simOkS_good {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {A : Annotati
 /-- The target world of the pairs may yet supply only keys of members with no fallback. -/
 theorem simNoFallback_widening (c : Ctx) (A : Annotations) :
     SimNoFallback (c.widening A) c.openW :=
-  fun _ h => h.2.1
+  ⟨id, fun _ h => h.2.1⟩
 
 /-- The two worlds of Shrinking agree on what every place may be: the requests of the target give
 no rows. -/

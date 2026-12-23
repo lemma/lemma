@@ -229,15 +229,27 @@ rule next_depth: depth + 1
 rule deepest: depth unless folders -> count > 0 then folders -> max folders.deepest",
     )
     .unwrap();
-    let err = e
-        .plan("folder")
-        .err()
-        .expect("recursive row arguments are not implemented");
-    assert!(
-        err.to_string()
-            .contains("receive bindings from their parent"),
-        "{err}"
-    );
+    let answer = e
+        .evaluate(
+            "folder",
+            "2026",
+            "2026",
+            data! {"depth":1,"folders":[{"folders":[{}]}]},
+        )
+        .unwrap();
+    assert_eq!(answer["deepest"], 3);
+
+    let mut cyclic = Engine::new();
+    cyclic
+        .load(
+            "spec folder
+uses folder -> with depth: next_depth
+data depth: number
+rule next_depth: depth + 1",
+        )
+        .unwrap();
+    let err = cyclic.plan("folder").err().expect("ordinary import cycle");
+    assert!(err.to_string().contains("cannot reference itself"), "{err}");
 }
 
 #[test]

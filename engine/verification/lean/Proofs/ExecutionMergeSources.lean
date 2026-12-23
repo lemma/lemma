@@ -50,11 +50,11 @@ theorem MergeHost.row {state : M} {prior : List Event} {v : alloc.vec.Vec Usize}
     (ss : Slice Usize) (source : ∀ x ∈ ss.val, S1Pool cells x)
     (kept : Recorded cells v t) (i : Usize) :
     ∃ writes, MergeWrites cells.length writes ∧ ∃ next,
-      (∃ dst index, outcomes.merge_sources_loop (outcomes.SourceBuffer.Blanket host)
+      (∃ dst index, outcomes.merge_sources_loop (table.IndexBuffer.Blanket host)
         v t ss state i = ok (.Ok (),dst,index,next) ∧ live next (prior ++ writes) ∧
         Passed m (prior ++ writes) ∧ Recorded cells dst index ∧
         dst.val = (ss.val.drop i.val).foldl S1Keep v.val) ∨
-      ∃ reason dst index, outcomes.merge_sources_loop (outcomes.SourceBuffer.Blanket host)
+      ∃ reason dst index, outcomes.merge_sources_loop (table.IndexBuffer.Blanket host)
         v t ss state i = ok (.Err reason,dst,index,next) ∧ GrowthStop m (prior ++ writes) reason := by
   unfold outcomes.merge_sources_loop
   rw [loop.eq_1]
@@ -75,7 +75,7 @@ theorem MergeHost.row {state : M} {prior : List Event} {v : alloc.vec.Vec Usize}
     b.mark (bound := cells.length) width here paid (kept.seen.2.1.trans_lt few) ins
   case inr =>
     refine ⟨_,charge,mid,.inr ⟨reason,v,t,?_,stop⟩⟩
-    simp [done,pick,outcomes.SourceBuffer.Blanket.remember,call,uncurry,
+    simp [done,pick,table.IndexBuffer.Blanket.remember,call,uncurry,
       core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from]
@@ -83,7 +83,7 @@ theorem MergeHost.row {state : M} {prior : List Event} {v : alloc.vec.Vec Usize}
   have hj : j.val = i.val + 1 := by scalar_tac
   have drop : ss.val.drop i.val = x :: ss.val.drop j.val := by
     rw [hj,List.drop_eq_getElem_cons lt]
-  simp only [done,ite_false,pick,bind_ok,uncurry,outcomes.SourceBuffer.Blanket.remember,call,
+  simp only [done,ite_false,pick,bind_ok,uncurry,table.IndexBuffer.Blanket.remember,call,
     core.result.Result.Insts.CoreOpsTry.branch,drop,List.foldl_cons]
   cases added
   · have same : v.val = S1Keep v.val x := by
@@ -94,7 +94,7 @@ theorem MergeHost.row {state : M} {prior : List Event} {v : alloc.vec.Vec Usize}
     refine ⟨_,.append charge bill,next,?_⟩
     rw [← List.append_assoc,← same]
     simpa only [outcomes.merge_sources_loop,outcomes.merge_sources_loop.body,
-      outcomes.SourceBuffer.Blanket.remember,core.result.Result.Insts.CoreOpsTry.branch,
+      table.IndexBuffer.Blanket.remember,core.result.Result.Insts.CoreOpsTry.branch,
       uncurry,Bool.false_eq_true,ite_false,inc,bind_ok] using run
   · obtain ⟨g,u,⟨dst,store,push,ready,passed⟩ | ⟨reason,store,stop⟩⟩ :=
       SlotsAt.write b.ids (v := v) width active pass x (by omega)
@@ -111,7 +111,7 @@ theorem MergeHost.row {state : M} {prior : List Event} {v : alloc.vec.Vec Usize}
     refine ⟨_,.append (.append charge (.push (g := g) b.wordSize few)) bill,next,?_⟩
     rw [← List.append_assoc,← List.append_assoc,← same]
     simpa only [outcomes.merge_sources_loop,outcomes.merge_sources_loop.body,
-      outcomes.SourceBuffer.Blanket.remember,ite_true,store,uncurry,
+      table.IndexBuffer.Blanket.remember,ite_true,store,uncurry,
       core.result.Result.Insts.CoreOpsTry.branch,inc,bind_ok] using run
 termination_by ss.val.length - i.val
 decreasing_by all_goals omega

@@ -43,29 +43,6 @@ theorem lookup_tables_distinct {c : Ctx} {es E : List Entry} (hA : IsAnswer c es
     exact (hlk.1 rows (by rw [ho2, hk])).1
 
 
-/-- A key whose parts have the types of parts of which only the last is a range has a range at most
-at its last place: a part of a plain type is no range. -/
-theorem kd_rangeLast_of_parts {key : List Value} {ps : List KeyPart}
-    (hk : List.Forall₂ KeyPartOk key ps) (hl : ∀ p ∈ ps.dropLast, ¬ p.IsRange) :
-    Lemma.Link.KeyRangeLast key := by
-  intro k v hv hk1 a b hab
-  subst hab
-  have hlen : key.length = ps.length := hk.length_eq
-  have hkl : k < key.length := (List.getElem?_eq_some_iff.mp hv).1
-  have hkv : key[k] = .range a b := by
-    rw [List.getElem?_eq_getElem hkl] at hv; exact Option.some.inj hv
-  obtain ⟨hkp, hok⟩ := Lemma.Proofs.kd_forall₂_getElem hk hkl
-  rw [hkv] at hok
-  have hdrop : ps[k] ∈ ps.dropLast := by
-    rw [List.mem_iff_getElem]
-    exact ⟨k, by simp; omega, by simp⟩
-  have hnr := hl _ hdrop
-  cases hp : ps[k] with
-  | range h => rw [hp] at hnr; exact hnr trivial
-  | plain h =>
-    rw [hp] at hok
-    cases h <;> simp [KeyPartOk, Part.elem, Value.OfElem] at hok
-
 /-- The table of a typed `lookup` is typed at a table type. -/
 theorem typed_lookup_table {P : Program} {Γ : Scope} {x : Expr} {T : Ty} (h : Typed P Γ x T) :
     ∀ t ks, x = .lookup t ks → ∃ s ps, Typed P Γ t (.keyed s ps) := by
@@ -77,26 +54,20 @@ theorem typed_lookup_table {P : Program} {Γ : Scope} {x : Expr} {T : Ty} (h : T
     exact ⟨_, _, ht⟩
   | _ => intro t ks hx; cases hx
 
-/-- A table that the table place of a `lookup` of a reachable answer `E` has in the answer `es` has
-keys with a range at most at their last place: the place is typed at a table type, whose parts
-have a range at most at the last place (`Ty.WF`), and its outcome has that type (`SoundIn`). -/
-theorem lookup_tables_rangeLast {c : Ctx} {es E : List Entry} (hS : Setup c c.ann)
+/-- All rows of a typed lookup table have its declared key parts. -/
+theorem lookup_tables_parts {c : Ctx} {es E : List Entry} (hS : Setup c c.ann)
     (hA : IsAnswer c es) (hE : IsAnswer c E)
     (hR : ∀ (i : Nat) (e : Entry), E[i]? = some e →
       PlacedIn c E e.place ∨ ReadLater E i)
     {Φ : Frame} {xt : Expr} {xks : List Expr} (hh : HasEntry E ⟨Φ, .lookup xt xks⟩)
     {rows : List (Instance × List Value)} (hm : Memo.ofEntries es ⟨Φ, xt⟩ = some (.val (.keyed rows))) :
-    ∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2 := by
+    Lemma.Link.RowsKeyParts rows := by
   obtain ⟨e, he, hpe⟩ := hh
   have hfr := framed_all' hS hE hR e he
   rw [hpe] at hfr
   rcases hfr with ⟨d, Γ, a, hF, hOcc, T', hT⟩ | ⟨m, u, j, heq, -⟩
   · -- the table is typed at a table type
     obtain ⟨s, ps, ht⟩ := typed_lookup_table hT xt xks rfl
-    have hbw : ∀ T ∈ Γ.binders, T.WF c.prog Γ.definition := by
-      cases hF with
-      | mk hw _ _ _ _ => exact hw
-    have hw := typedWF c c.ann Γ xt (.keyed s ps) hS hbw ht
     have hlen := hOcc.arity hS.planned.hshaped
     have hlen' : 0 < a.parts.length := by simp [Expr.parts] at hlen; omega
     have hp : (xt, a.parts[0]) ∈ (Expr.lookup xt xks).parts.zip a.parts := by
@@ -110,8 +81,7 @@ theorem lookup_tables_rangeLast {c : Ctx} {es E : List Entry} (hS : Setup c c.an
     have hv : ValTy c.prog c.ann Φ (.keyed rows) (.keyed s ps) := hty
     cases hv with
     | keyed _ _ _ _ hk =>
-      intro r hr
-      exact kd_rangeLast_of_parts (hk r hr) hw.2.2
+      exact ⟨ps, hk⟩
   · cases heq
 
 end Lemma.Link.Lists

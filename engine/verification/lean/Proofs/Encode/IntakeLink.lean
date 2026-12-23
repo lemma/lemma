@@ -42,7 +42,7 @@ theorem defRoots_rep {nodes : List ir.program.Node} {d : Nat} {A : Annotations}
   simp only [defRoots, List.mem_append, List.mem_map, List.mem_flatMap] at hr
   rcases hr with ⟨m, hm, rfl⟩ | ⟨t, ht, row, hrow, rfl⟩
   · obtain ⟨dm, hdm, hmr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hD.1 hm
-    obtain ⟨hlab, _, _, hex⟩ := hmr
+    obtain ⟨hlab, _, _, hex, _⟩ := hmr
     refine ⟨(some dm.label, dm.expr, A.member d dm.label), ?_, hex, by simp [hlab.1]⟩
     simp only [Definition.rootsOf, List.mem_append, List.mem_map]
     exact Or.inl ⟨dm, hdm, rfl⟩
@@ -61,7 +61,7 @@ theorem rootsOf_rep {nodes : List ir.program.Node} {d : Nat} {A : Annotations}
   simp only [Definition.rootsOf, List.mem_append, List.mem_map, List.mem_flatMap] at hr
   rcases hr with ⟨dm, hdm, rfl⟩ | ⟨tl, htl, rl', hrl', rfl⟩
   · obtain ⟨m, hmm, hmr⟩ := Lemma.Ir.FFold.forall₂_right_mem hD.1 hdm
-    obtain ⟨_, _, _, hex⟩ := hmr
+    obtain ⟨_, _, _, hex, _⟩ := hmr
     refine ⟨(some m.label, m.expr), ?_, hex⟩
     simp only [defRoots, List.mem_append, List.mem_map]
     exact Or.inl ⟨m, hmm, rfl⟩

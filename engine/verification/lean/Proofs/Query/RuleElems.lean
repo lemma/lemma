@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.RepLists
+public import Proofs.Query.DecisionSet
 
 public import Proofs.Query.WorldHeap
 public import Proofs.Query.ComputeDefs
@@ -18,6 +20,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
@@ -62,42 +65,46 @@ theorem elemsOfVals_take_succ {vs : List Value} {k : Nat} (hk : k < vs.length) :
   rw [List.take_add_one, List.getElem?_eq_getElem hk, Option.toList_some, List.flatMap_append,
     List.flatMap_singleton]
 
+theorem element_count {v : Usize} {x : Value} (hx : ValueRep nodes heap v.val x) :
+    ∃ o, ∃ n : Usize, eval.cells.list_len heap v = ok o ∧ core.option.Option.unwrap_or o 0#usize = n ∧
+      n.val = (valEls x).length ∧ (0 < n.val → x.asList? = some (valEls x)) := by
+  obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap v x hx)
+  refine ⟨o,?_⟩
+  cases o with
+  | none =>
+    cases h : x.asList? with
+    | none => exact ⟨0#usize, ho, rfl, by simp [valEls, h], by simp⟩
+    | some _ => rw [h] at hlm; exact hlm.elim
+  | some m =>
+    cases h : x.asList? with
+    | none => rw [h] at hlm; exact hlm.elim
+    | some ts =>
+      rw [h] at hlm
+      exact ⟨m, ho, rfl, by simpa [valEls, h] using hlm, fun _ => by simp [valEls, h]⟩
+
 /-- **`add_elements`**: the elements of the value `x`. -/
 theorem add_elements_spec (hw : WfHeap nodes heap) {v : Usize} {x : Value}
     (hx : ValueRep nodes heap v.val x) {el : eval.query.world.Elems} {E : Thunk → Prop}
     (hE : ThunksOf nodes heap el.elems E) :
-    eval.query.world.add_elements heap v el ⦃ r =>
-      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ valEls x) r ⦄ := by
+    eval.query.world.add_elements Lemma_irEvalCellsRowBuffer directIds heap v el () ⦃ r =>
+      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ valEls x) (r.1,r.2.1,r.2.2.1) ⦄ := by
   have hbig := usize_big
   unfold eval.query.world.add_elements
-  obtain ⟨o, ho, hlm⟩ := spec_imp_exists (list_len_spec heap v x hx)
-  rw [ho, bind_ok]
-  simp only [lift, bind_ok]
-  obtain ⟨n, hn, hnl, hts⟩ : ∃ n : Usize, core.option.Option.unwrap_or o 0#usize = n ∧
-      n.val = (valEls x).length ∧ (0 < n.val → x.asList? = some (valEls x)) := by
-    cases o with
-    | none =>
-      cases h : x.asList? with
-      | none => exact ⟨0#usize, rfl, by simp [valEls, h], by simp⟩
-      | some _ => rw [h] at hlm; exact hlm.elim
-    | some m =>
-      cases h : x.asList? with
-      | none => rw [h] at hlm; exact hlm.elim
-      | some ts =>
-        rw [h] at hlm
-        exact ⟨m, rfl, by simpa [valEls, h] using hlm, fun _ => by simp [valEls, h]⟩
+  obtain ⟨o,n,ho,hn,hnl,hts⟩ := element_count hx
+  rw [ho,bind_ok]
+  simp only [lift,bind_ok]
   rw [hn]
   unfold eval.query.world.add_elements_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × eval.query.world.Elems × Usize) => n.val - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ n.val ∧
-      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ (valEls x).take q.2.2.val) (.Ok (), q.1, q.2.1))
-  · rintro ⟨h1, e, i⟩ ⟨hi, hext, hw1, hsm, hfit, hfam, hT⟩
+    (measure := fun (q : eval.heap.Heap × eval.query.world.Elems × Unit × Usize) => n.val - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ n.val ∧
+      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ (valEls x).take q.2.2.2.val) (.Ok (), q.1, q.2.1))
+  · rintro ⟨h1, e, ⟨⟩, i⟩ ⟨hi, hext, hw1, hsm, hfit, hfam, hT⟩
     dsimp only at hi hext hw1 hsm hfit hfam hT ⊢
     unfold eval.query.world.add_elements_loop.body
     by_cases hlt : i < n
     · have hin : i.val < n.val := hlt
-      simp only [hlt, ↓reduceIte]
+      simp only [ge_iff_le,not_le.mpr hlt, ↓reduceIte]
       refine spec_bind (Pₘ := fun r => match r with
         | .Ok _ => h1.cells.val.length ≤ heapRoom
         | .Err h => h = .Stop .Index) ?_ ?_
@@ -116,23 +123,25 @@ theorem add_elements_spec (hw : WfHeap nodes heap) {v : Usize} {x : Value}
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
         dsimp only at hr
         have hil : i.val < (valEls x).length := by omega
-        refine spec_bind (element_spec h1 v i x (valEls x) hw1 (by omega)
-          (heapExtends_value hext hx) (hts (by omega)) hil) ?_
-        rintro ⟨t1, h2⟩ ⟨hg2, ht1⟩
+        obtain ⟨⟨t1,h2⟩,direct,hg2,ht1⟩ := spec_imp_exists (element_spec h1 v i x
+          (valEls x) hw1 (by omega) (heapExtends_value hext hx) (hts (by omega)) hil)
         dsimp only at hg2 ht1
-        simp only [uncurry]
+        have step := Lists.direct_element direct
+        unfold Lists.directRows at step
+        simp only [step,uncurry,bind_ok,eval.query.astep.lists.allocated,
+          direct_insert_id,Std.bind_assoc]
         have hl2 := hg2.2.2.1
         refine spec_bind ((hT.mono hg2.1).insert ht1 (by omega)) ?_
         rintro ⟨b, is⟩ his
         dsimp only at his ⊢
         obtain ⟨i', hi', hi'v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
         have hi'' : i'.val = i.val + 1 := by simpa using hi'v
-        simp only [uncurry, hi', bind_ok, spec_ok]
+        simp only [hi', bind_ok, spec_ok]
         refine ⟨⟨by omega, heapExtends_trans hext hg2.1, hg2.2.1, fun h => hg2.2.2.2 (hsm h),
           fun k hk _ => by unfold Fit; dsimp only; omega, hfam, his.congr fun t => ?_⟩, by omega⟩
         rw [hi'', List.take_succ_eq_append_getElem hil, List.mem_append, List.mem_singleton,
           or_assoc]
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · simp only [ge_iff_le,le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hie : i.val = (valEls x).length := by
         have : ¬ i.val < n.val := hlt
         omega
@@ -140,44 +149,12 @@ theorem add_elements_spec (hw : WfHeap nodes heap) {v : Usize} {x : Value}
       exact ⟨hext, hw1, hsm, hfit, hfam, hT⟩
   · exact ⟨by simp, heapExtends_refl _, hw, id, fun _ _ h => h, rfl, hE.congr fun t => by simp⟩
 
-/-- `lists_of`: the lists of a `Plain` rep, none otherwise. -/
-theorem lists_of_spec {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes heap r A) :
-    eval.query.world.lists_of r ⦃ v =>
-      List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap i.val x) v.val (listsOf A) ⦄ := by
-  unfold eval.query.world.lists_of
-  cases r with
-  | Top p =>
-    cases A with
-    | top q => simp [listsOf]
-    | single _ => exact h.elim
-    | plain _ _ => exact h.elim
-  | Single v =>
-    cases A with
-    | top q => exact h.elim
-    | single _ => simp [listsOf]
-    | plain _ _ => exact h.elim
-  | Plain f p =>
-    cases A with
-    | top q => exact h.elim
-    | single _ => exact h.elim
-    | plain g q =>
-      obtain ⟨-, ⟨ls, ⟨hls, -⟩, hl⟩, -⟩ := h
-      refine spec_mono (alloc.slice.Slice.to_vec_spec _ _ (fun x _ => rfl)) ?_
-      intro v hv
-      simp only [listsOf]
-      have hv' : v.val = p.lists.items.val := by
-        have h2 := congrArg Slice.val hv
-        simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using h2.symm
-      rw [hv']
-      subst hls
-      exact List.forall₂_map_left_iff.mp hl
-
 /-- **`add_list_elements`**: the elements of every list of a set of outcomes. -/
 theorem add_list_elements_spec (hw : WfHeap nodes heap) {rep : eval.query.table.Rep} {A : ARep}
     (hA : RepRep nodes heap rep A) {el : eval.query.world.Elems} {E : Thunk → Prop}
     (hE : ThunksOf nodes heap el.elems E) :
-    eval.query.world.add_list_elements heap rep el ⦃ r =>
-      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ elemsOfVals (listsOf A)) r ⦄ := by
+    eval.query.world.add_list_elements Lemma_irEvalCellsRowBuffer directIds heap rep el () ⦃ r =>
+      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ elemsOfVals (listsOf A)) (r.1,r.2.1,r.2.2.1) ⦄ := by
   unfold eval.query.world.add_list_elements
   refine spec_bind (lists_of_spec (nodes := nodes) hA) ?_
   intro ls hls
@@ -185,22 +162,23 @@ theorem add_list_elements_spec (hw : WfHeap nodes heap) {rep : eval.query.table.
   have hlen : ls.val.length = vs.length := hls.length_eq
   unfold eval.query.world.add_list_elements_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × eval.query.world.Elems × Usize) => vs.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ vs.length ∧
-      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ elemsOfVals (vs.take q.2.2.val))
+    (measure := fun (q : eval.heap.Heap × eval.query.world.Elems × Unit × Usize) => vs.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ vs.length ∧
+      ElemsGrew nodes heap el (fun t => E t ∨ t ∈ elemsOfVals (vs.take q.2.2.2.val))
         (.Ok (), q.1, q.2.1))
-  · rintro ⟨h1, e, i⟩ ⟨hi, hext, hw1, hsm, hfit, hfam, hT⟩
+  · rintro ⟨h1, e, ⟨⟩, i⟩ ⟨hi, hext, hw1, hsm, hfit, hfam, hT⟩
     dsimp only at hi hext hw1 hsm hfit hfam hT ⊢
     unfold eval.query.world.add_list_elements_loop.body
     dsimp only
-    by_cases hlt : i < alloc.vec.Vec.len ls
+    by_cases hlt : i < Slice.len ls
     · have hil : i.val < ls.val.length := hlt
       have hiv : i.val < vs.length := by omega
-      simp only [hlt, ↓reduceIte]
-      rw [vec_index_ok (List.getElem?_eq_getElem hil), bind_ok]
+      simp only [ge_iff_le,not_le.mpr hlt, ↓reduceIte]
+      rw [show Slice.index_usize ls i = ok ls.val[i.val] by
+        simp [Slice.index_usize,List.getElem?_eq_getElem hil], bind_ok]
       have hx := (List.forall₂_iff_get.mp hls).2 i.val hil hiv
       refine spec_bind (add_elements_spec hw1 (heapExtends_value hext hx) hT) ?_
-      rintro ⟨r, h2, e2⟩ hr
+      rintro ⟨r, h2, e2, ⟨⟩⟩ hr
       simp only [uncurry]
       cases r with
       | Err h =>
@@ -218,7 +196,7 @@ theorem add_list_elements_spec (hw : WfHeap nodes heap) {rep : eval.query.table.
           by dsimp only; omega⟩
         rw [hi'', elemsOfVals_take_succ hiv, List.mem_append, or_assoc]
         rfl
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · simp only [ge_iff_le,le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hie : i.val = vs.length := by
         have : ¬ i.val < ls.val.length := hlt
         omega
@@ -228,12 +206,13 @@ theorem add_list_elements_spec (hw : WfHeap nodes heap) {rep : eval.query.table.
       hE.congr fun t => by simp [elemsOfVals]⟩
 
 /-- **`Elems::add`** of a record: its elements and its families. -/
-theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
+theorem elems_try_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
     {E : Thunk → Prop} {F : Place → Prop} (hel : ElemsOf nodes heap ps el E F)
     {r : eval.query.table.Record} {a : ARec} (hr : RecordRep nodes heap ps ws r a)
     (hheap : Fit heap 1024) (hps : ps.length ≤ heapRoom + 1) :
-    eval.query.world.Elems.add el r ⦃ e =>
-      ElemsOf nodes heap ps e (fun t => E t ∨ t ∈ a.elems) (fun σ => F σ ∨ σ ∈ a.families) ⦄ := by
+    eval.query.world.Elems.try_add directIds el r () ⦃ t =>
+      t.1 = .Ok () ∧
+      ElemsOf nodes heap ps t.2.1 (fun t => E t ∨ t ∈ a.elems) (fun σ => F σ ∨ σ ∈ a.families) ⦄ := by
   have hbig := usize_big
   unfold Fit at hheap
   have hl1 := hel.1.length
@@ -253,14 +232,17 @@ theorem elems_add_spec {ws : eval.query.ways.Ways} {el : eval.query.world.Elems}
   have hl4 := nodup_lt_length hfs.2.1 hfl
   rw [idSetRep_length hts] at hl1
   rw [idSetRep_length hxs] at hl2
-  unfold eval.query.world.Elems.add
-  refine spec_bind (idSet_insert_all_spec hts hus (by omega)) ?_
-  rintro ⟨b1, is⟩ ⟨-, his⟩
-  simp only [uncurry]
-  refine spec_bind (idSet_insert_all_spec hxs hfs (by omega)) ?_
-  rintro ⟨b2, is1⟩ ⟨-, his1⟩
-  simp only [uncurry, spec_ok]
-  dsimp only at his his1
+  obtain ⟨⟨r1,is,⟨⟩⟩,call1,eq1,his⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+    (self := el.elems) (xs := ts) (i := 0#usize) (by simpa [idUnion] using hts) hus
+    (by omega) (by simp) false (by simp))
+  obtain ⟨⟨r2,is1,⟨⟩⟩,call2,eq2,his1⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+    (self := el.families) (xs := xs) (i := 0#usize) (by simpa [idUnion] using hxs) hfs
+    (by omega) (by simp) false (by simp))
+  dsimp only at eq1 eq2 his his1
+  subst r1 r2
+  simp only [eval.query.world.Elems.try_add,eval.query.table.IdSet.try_insert_all,
+    call1,call2,uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok,spec_ok]
+  refine ⟨trivial,?_⟩
   refine ⟨⟨_, his, fun i hi => ?_, fun t => ?_⟩, ⟨_, his1, fun i hi => ?_, fun σ => ?_⟩⟩
   · rcases mem_idUnion.mp hi with hi | hi
     · exact htt i hi

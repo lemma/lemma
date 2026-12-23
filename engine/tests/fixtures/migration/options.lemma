@@ -1,0 +1,11 @@
+spec scale
+data low: number
+data high: number
+data base: number list
+rule offered:
+  base -> with low -> with high
+data tier: number
+  -> options 1, 2
+  -> options offered
+rule picked:
+  tier

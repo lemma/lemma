@@ -149,7 +149,8 @@ def MeasureDecl.Counted : MeasureDecl → Prop
 and measures are below 2,147,483,648. -/
 def Program.Named (P : Program) : Prop :=
   P.root < nameLimit ∧ (∀ m ∈ P.measures, m.Named) ∧
-    (∀ D ∈ P.definitions, (∀ m ∈ D.members, m.label < nameLimit ∧ m.about < nameLimit ∧ m.ty.Named) ∧
+    (∀ D ∈ P.definitions, (∀ m ∈ D.members, m.label < nameLimit ∧ m.about < nameLimit ∧ m.ty.Named ∧
+      ∀ a ∈ m.rowArguments, a.1 < nameLimit ∧ a.2 < nameLimit) ∧
       (∀ l ∈ D.key, l < nameLimit) ∧
       ∀ t ∈ D.tables, t.measure < nameLimit ∧ ∀ r ∈ t.rows, r.name < nameLimit) ∧
     ∀ e, P.HasExpr e → e.Named
@@ -160,7 +161,7 @@ expressions, on every machine. A machine without the indices for a program stops
 def Program.Counted (P : Program) : Prop :=
   P.definitions.length < nameLimit ∧ P.measures.length < nameLimit ∧ (∀ m ∈ P.measures, m.Counted) ∧
     (∀ D ∈ P.definitions, D.members.length < nameLimit ∧ D.key.length < nameLimit ∧
-      D.tables.length < nameLimit ∧ (∀ m ∈ D.members, m.ty.Counted) ∧
+      D.tables.length < nameLimit ∧ (∀ m ∈ D.members, m.ty.Counted ∧ m.rowArguments.length < nameLimit) ∧
       ∀ t ∈ D.tables, t.rows.length < nameLimit) ∧
     (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum < nameLimit ∧
     -- and so is the number of tables of all its definitions together: the reports of `plan` are
@@ -394,11 +395,24 @@ def Program.tableCount (P : Program) : Nat := (P.definitions.map fun D => D.tabl
 def Program.rowCount (P : Program) : Nat :=
   (P.definitions.map fun D => (D.tables.map fun t => t.rows.length).sum).sum
 
+/-- The largest row binding vector. A row captures only the bindings on its own
+list member. No planner or evaluation buffer concatenates different members' vectors. -/
+def Program.rowArgumentCount (P : Program) : Nat :=
+  (P.definitions.flatMap fun D => D.members.map fun m => m.rowArguments.length).toFinset.sup id
+
+theorem Program.rowArgumentCount_le {P : Program} {n : Nat} :
+    P.rowArgumentCount ≤ n ↔ ∀ D ∈ P.definitions, ∀ m ∈ D.members, m.rowArguments.length ≤ n := by
+  simp [Program.rowArgumentCount, Finset.sup_le_iff]
+  constructor
+  · exact fun h D hd m hm => h _ D hd m hm rfl
+  · rintro h _ D hd m hm rfl
+    exact h D hd m hm
+
 /-- The items of a program. Two dimensions or two sets merge in one vector, so the measures and
 `Program.largest` count twice. -/
 noncomputable def Program.size (P : Program) : Nat :=
   P.definitions.length + 2 * P.measures.length + P.memberCount + P.tableCount +
-    P.rowCount + P.expressions + 2 * P.largest
+    P.rowCount + P.expressions + 2 * P.largest + P.rowArgumentCount
 
 /-- The work of planning a program with its evidence: its items, an entry of the evidence for each
 member, two for each row (its tree and its rank), and twice the nodes of the trees at its spots, which

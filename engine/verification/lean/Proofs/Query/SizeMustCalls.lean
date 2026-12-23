@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.SizeWide
 public import Proofs.Query.RustMustParts
@@ -144,29 +145,6 @@ theorem eval_query_machine_Musts_lacking (hw : Held C ctx w h) (ms : eval.query.
   simp only [eval.query.machine.Musts.lacking_loop.body]
   world_auto
 
-theorem eval_query_machine_insts_of {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
-    (hr : RepIn n h.cells.val i l r) :
-    Post (eval.query.machine.insts_of h r) fun v => v.val.length ≤ i := by
-  unfold eval.query.machine.insts_of
-  cases r with
-  | Top p =>
-    unfold eval.query.machine.insts_of_loop0
-    refine post_loop (fun x => x.1.val.length ≤ x.2.val ∧ x.2.val ≤ p.insts.items.val.length)
-      ⟨by simp, by simp⟩ ?_
-    rintro ⟨v, k⟩ ⟨h1, h2⟩
-    have hr : p.insts.items.val.length ≤ i := hr
-    simp only [eval.query.machine.insts_of_loop0.body]
-    size_auto
-  | Single v => exact post_ok.mpr (by simp)
-  | Plain f p =>
-    unfold eval.query.machine.insts_of_loop1
-    refine post_loop (fun x => x.1.val.length ≤ x.2.val ∧ x.2.val ≤ p.insts.items.val.length)
-      ⟨by simp, by simp⟩ ?_
-    rintro ⟨v, k⟩ ⟨h1, h2⟩
-    have hr : p.insts.items.val.length ≤ i := hr.1
-    simp only [eval.query.machine.insts_of_loop1.body]
-    size_auto
-
 /-- `member_places` -/
 theorem eval_query_machine_member_places (c : eval.context.Ctx) (h : eval.heap.Heap) (js : Slice Usize)
     (l : Usize) :
@@ -204,29 +182,26 @@ theorem form_set_size (hw : Held C ctx w h) (ms : eval.query.machine.Musts) (p :
 
 theorem id_count (w : eval.query.world.World) (p : eval.outcome.Place) :
     Post (eval.query.world.World.id w p) fun r => r.2.finished.val.count true = w.finished.val.count true := by
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun r0 _ => ?_
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · exact post_residual (post_ok.mpr rfl)
   refine post_bind (post_true _) ?_
   rintro ⟨id, pt⟩ -
-  unfold eval.query.world.World.id_loop
+  unfold Lemma.Link.WorldStorage.pad
   refine post_bind (P := fun x => x.1.val.count true = w.finished.val.count true) ?_
     fun ⟨v, v1, v2, v3⟩ h => post_ok.mpr h
-  refine post_loop (fun x => x.1.val.count true = w.finished.val.count true) rfl ?_
-  rintro ⟨v, v1, v2, v3⟩ h
-  simp only [eval.query.world.World.id_loop.body]
   size_walk
-  · rename_i _ _ _ _ a ha _ _ _ _ _ _ _ _
+  · rename_i a ha _ _ _ _ _ _ _ _
     simp only [ha, List.count_append]
-    simpa using h
-  · exact h
+    simp
 
 theorem get_count (w : eval.query.world.World) (ms : eval.query.machine.Musts) (q : eval.outcome.Place) :
     Post (eval.query.machine.Musts.get ms w q) fun r =>
       r.2.2.finished.val.count true = w.finished.val.count true := by
-  unfold eval.query.machine.Musts.get eval.query.world.World.rule_id
+  unfold eval.query.machine.Musts.get
+  simp only [Lemma.Link.WorldStorage.rule_eq]
   refine post_bind (P := fun r => r.2.finished.val.count true = w.finished.val.count true)
     (post_bind (id_count w q) ?_) ?_
   · rintro ⟨r, W1⟩ h

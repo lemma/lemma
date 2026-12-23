@@ -1,0 +1,4 @@
+spec dates
+uses units: lemma std
+data x: boolean
+rule r: now in past 3 day or x

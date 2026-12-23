@@ -66,13 +66,14 @@ theorem At.paths (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps) 
 theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) {frame : Usize} {Φ : Frame}
     (hf : FrameRep nodes heap frame.val Φ) {l : Usize} (hl : NatRep l l.val) :
-    eval.query.world.World.supplies W heap frame l ⦃ r =>
-      (r.1 = true ↔ w.Supplies Φ l.val) ∧ Grew nodes heap r.2.2 1 ∧
+    eval.query.world.World.try_supplies plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer W heap frame l () ⦃ r =>
+      (∃ b, r.1 = .Ok b ∧ (b = true ↔ w.Supplies Φ l.val)) ∧ Grew nodes heap r.2.2.1 1 ∧
       ∃ p1, r.2.1 = { W with paths := p1 } ∧ ∃ pps, PathsInv W.ctx heap c p1 pps ⦄ := by
   have E := A.penv hS
   obtain ⟨pps, I⟩ := A.facts hS
   have hfin := Lemma.Link.Encode.req_finite E.req
-  unfold eval.query.world.World.supplies
+  unfold eval.query.world.World.try_supplies
   refine spec_bind (gv_frame_instance hf) ?_
   intro inst hinst
   by_cases hc : w.cut
@@ -85,9 +86,8 @@ theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap p
     cases o with
     | some t =>
       obtain ⟨T, hT, -⟩ := ho
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok,
-        false_iff]
-      refine ⟨fun h => ?_, (Grew.refl A.known.wf).mono (by omega), W.paths, rfl, pps, I⟩
+      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, spec_ok,core.result.Result.Ok.injEq]
+      refine ⟨⟨false,rfl,iff_of_false Bool.false_ne_true (fun h => ?_)⟩, (Grew.refl A.known.wf).mono (by omega), W.paths, rfl, pps, I⟩
       rw [(hiff.mp h).1] at hT
       cases hT
     | none =>
@@ -97,7 +97,7 @@ theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap p
       refine spec_bind (PathsSpec.may_supply_agree E.agree d l) ?_
       intro b hb
       rw [spec_ok]
-      refine ⟨hb.trans (Iff.trans ?_ hiff.symm), (Grew.refl A.known.wf).mono (by omega), W.paths,
+      refine ⟨⟨b, rfl, hb.trans (Iff.trans ?_ hiff.symm)⟩, (Grew.refl A.known.wf).mono (by omega), W.paths,
         rfl, pps, I⟩
       rw [hd.1]
       exact ⟨fun h => ⟨ho, h⟩, fun h => h.2⟩
@@ -108,8 +108,8 @@ theorem supplies_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap p
     split
     case h_2 h => rw [hk] at h; cases h
     refine spec_mono (WorldSupplies.key_open_spec E A.exprs I hinst hl hroom) ?_
-    rintro ⟨b, W', heap'⟩ ⟨hb, hg, p1, pps', hW', I'⟩
-    refine ⟨hb.trans ?_, hg, p1, hW', pps', I'⟩
+    rintro ⟨r, W', heap', ⟨⟩⟩ ⟨⟨b,eq,hb⟩, hg, p1, pps', hW', I'⟩
+    refine ⟨⟨b,eq,hb.trans ?_⟩, hg, p1, hW', pps', I'⟩
     rw [hS.wide hc]
     exact (WorldSupplies.supplies_iff hfin Φ l.val).symm
 
@@ -150,55 +150,7 @@ theorem names_read {d l : Nat} {T : Ty} {rv : ReqVal} (hs : Shape c d l T rv)
   | amount h1 h2 h3 h4 => exact names_item (.amount h1 h2 h3 h4) hf
   | range ha hb => exact names_item (.range ha hb) hf
 
-/-- **`World::known_paths`**: every path that the value names and only those, each with its facts,
-or a stop for the indices; the world gets path facts only. -/
-theorem known_paths_at (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
-    (hcells : heap.cells.val.length < Usize.max) {rv : Usize} {RV : ReqVal}
-    (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV) :
-    eval.query.world.World.known_paths W heap rv ⦃ r =>
-      (match r.1 with
-        | .Ok kn => Machine.KnownNamed c heap kn RV ∧
-            (∀ kp ∈ kn.paths.val, ∃ k ∈ RV.pathsRead, PathRep heap kp.path.val k ∧
-              ClassRep c heap kp.class k) ∧ ReqStepRoom RV
-        | .Err s => s = .Index) ∧
-      ∃ p1, r.2 = { W with paths := p1 } ∧ ∃ pps, PathsInv W.ctx heap c p1 pps ⦄ := by
-  have E := A.penv hS
-  obtain ⟨pps, I⟩ := A.facts hS
-  unfold eval.query.world.World.known_paths
-  refine spec_bind (Machine.tree_room_spec hRV) ?_
-  rintro (u | s) hr
-  swap
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      Lemma.Link.WorldId.from_err, spec_ok]
-    exact ⟨hr.1, W.paths, rfl, pps, I⟩
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
-  rw [hnew, bind_ok]
-  unfold eval.paths.Paths.know_value
-  obtain ⟨am, hame, ys, ham, hys⟩ := spec_imp_exists (Machine.amounts_spec hRV hr)
-  rw [hame, bind_ok]
-  refine spec_bind (Machine.know_amounts_loop_spec E I B0 hcells am ys ham) ?_
-  rintro ⟨p, kn1⟩ ⟨ps', hI', -, hkn⟩
-  show (ok (core.result.Result.Ok kn1, { W with paths := p }) : Result _) ⦃ _ ⦄
-  rw [spec_ok]
-  obtain ⟨qk, B1, -, hin, hof⟩ := hkn.base hcells B0
-  have hids := Machine.amountIds_flat ham
-  rw [hys] at hids
-  refine ⟨⟨B1.named fun k hk => ?_, fun kp hmem => ?_, hr⟩, p, rfl, ps', hI'⟩
-  · obtain ⟨q, hq, hp⟩ := Lemma.Ir.FFold.forall₂_right_mem hids hk
-    exact ⟨q, hin q hq, hp⟩
-  · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
-    have hlt : i < qk.length := by
-      rw [← B1.len]; exact (List.getElem?_eq_some_iff.mp hi).1
-    obtain ⟨hpath, -, -, key, f, hkey, hf, hc, -⟩ :=
-      B1.ent i _ kp (List.getElem?_eq_getElem hlt) hi
-    have hq : qk[i] ∈ am.val.flatMap (Machine.amountIds W.ctx.request.values.val) := by
-      rcases hof _ (List.getElem_mem hlt) with h | h
-      · cases h
-      · exact h
-    obtain ⟨k, hk, hp⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hids hq
-    obtain rfl := Lists.pathFun hkey _ hp
-    exact ⟨key, hk, by rw [hpath]; exact hkey, by rw [hc]; exact hf.cls⟩
+open plan.occurrences.Direct.Insts
 
 /-! ## `unsettled` -/
 
@@ -289,24 +241,30 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hf : FrameRep nodes heap frame.val Φ) {l : Usize} (hl : NatRep l l.val) {D : Definition}
     {m : MemberDecl} (hD : c.prog.definitions[Φ.instance.definition]? = some D)
     (hm : D.member l.val = some m) :
-    eval.query.world.World.unsettled W heap frame l ⦃ r =>
+    eval.query.world.World.unsettled Lemma_irEvalPathsPathBuffer Machine.knownSlot
+      Machine.amountDirect Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalStepsApplicationBuffer W heap frame l () ⦃ r =>
       (match r.1 with
         | .Ok b => (b = true ↔ w.Unsettled Φ l.val m.ty)
-        | .Err s => s = .Index) ∧
-      Grew nodes heap r.2.2 2 ∧ Move nodes c w id.val W heap ps r.2.1 r.2.2 ps 0 ∧
-        At nodes c w R E id.val π pi r.2.1 r.2.2 ps ⦄ := by
+        | .Err s => s = .Index ∧ ∃ k v, W.ctx.request.lookup k = ok (some v) ∧
+            W.ctx.request.tree_room v = ok (.Err s)) ∧
+      Grew nodes heap r.2.2.1 2 ∧ Move nodes c w id.val W heap ps r.2.1 r.2.2.1 ps 0 ∧
+        At nodes c w R E id.val π pi r.2.1 r.2.2.1 ps ∧
+      ∃ p, r.2.1 = { W with paths := p } ⦄ := by
   have hbig := usize_big
   unfold eval.query.world.World.unsettled
   refine spec_bind (supplies_at hS A (hfit.room (by omega)) hf hl) ?_
-  rintro ⟨b, W1, heap1⟩ ⟨hb, hg1, p1, hW1, hI1⟩
+  rintro ⟨r, W1, heap1, ⟨⟩⟩ ⟨⟨b, eq, hb⟩, hg1, p1, hW1, hI1⟩
+  dsimp only at eq
+  subst r
   dsimp only at hb hg1 hW1
   subst hW1
   obtain ⟨M1, A1⟩ := A.paths hS hI1 hg1
-  simp only [uncurry]
+  simp only [uncurry, core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   cases b with
   | true =>
     simp only [↓reduceIte, spec_ok]
-    exact ⟨iff_of_true trivial (Or.inl (hb.mp rfl)), hg1.mono (by omega), M1, A1⟩
+    exact ⟨iff_of_true trivial (Or.inl (hb.mp rfl)), hg1.mono (by omega), M1, A1, p1, rfl⟩
   | false =>
     have hns : ¬ w.Supplies Φ l.val := fun h => by simpa using hb.mpr h
     simp only [Bool.false_eq_true, ↓reduceIte]
@@ -316,31 +274,34 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     intro i hi
     refine spec_bind (gv_instance_path hi) ?_
     intro path hpath
+    simp only [Lemma_irEvalStepsApplicationBuffer.extend,Std.bind_assoc]
     refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of A1.exprs) (s := .Label l)
       (g := .label l.val) hg1.2.1 (hfit1.room (by omega)) hpath hl) ?_
     rintro ⟨key, heap2⟩ ⟨hg2, hkey⟩
     dsimp only at hg2 hkey
-    simp only [uncurry]
+    simp only [uncurry,bind_ok]
     obtain ⟨M2, A2⟩ := A1.grew hg2
     have M := M1.trans M2
     have hg : Grew nodes heap heap2 2 := hg1.trans hg2
     have hfit2 : Fit heap2 2 := (hfit.grew hg).mono (by omega)
-    refine spec_bind (given_request_lookup hg2.2.1 (A2.penv hS).req hkey) ?_
+    obtain ⟨o, lookup, property⟩ := spec_imp_exists (given_request_lookup hg2.2.1 (A2.penv hS).req hkey)
+    rw [lookup, bind_ok]
     have hun : w.Unsettled Φ l.val m.ty ↔ ∃ rv f, c.req (Φ.keyOf l.val) = some rv ∧
         Shape c Φ.instance.definition l.val m.ty rv ∧ rv.Names f ∧ c.PathPending f.1 :=
       ⟨fun h => by have := h.resolve_left hns; rwa [hS.ctx] at this,
         fun h => Or.inr (by rwa [hS.ctx])⟩
-    rintro o (⟨rfl, hnone⟩ | ⟨v, rv, rfl, hrv, hsome⟩)
+    rcases property with ⟨rfl, hnone⟩ | ⟨v, rv, rfl, hrv, hsome⟩
     · simp only [spec_ok]
-      refine ⟨?_, hg, M, A2⟩
+      refine ⟨?_, hg, M, A2, p1, rfl⟩
       rw [hun]
       simp only [Bool.false_eq_true, false_iff]
       rintro ⟨rv, f, h, -⟩
       rw [show Φ.keyOf l.val = Φ.instance.path ++ [.label l.val] from rfl, hnone] at h
       cases h
     · simp only
-      refine spec_bind (known_paths_at hS A2 (by unfold Fit at hfit2; omega) hrv) ?_
-      rintro ⟨r, W2⟩ ⟨hr, p2, hW2, hI2⟩
+      obtain ⟨pps,I⟩ := A2.facts hS
+      refine spec_bind (QueryGraph.known_paths_direct (A2.penv hS) I (by unfold Fit at hfit2; omega) hrv) ?_
+      rintro ⟨r, W2, ⟨⟩⟩ ⟨hr, p2, hW2, hI2⟩
       dsimp only at hr hW2
       obtain ⟨M3, A3⟩ := A2.paths hS hI2 ((Grew.refl hg2.2.1 : Grew nodes heap2 heap2 0))
       rw [← hW2] at M3 A3
@@ -348,28 +309,28 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       simp only [uncurry]
       cases r with
       | Err s =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
-        exact ⟨hr, hg, M', A3⟩
+        simp only [bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
+        exact ⟨⟨hr.1, key, v, lookup, hr.2.2⟩, hg, M', A3, p2, hW2⟩
       | Ok kn =>
         obtain ⟨hkn, hof, -⟩ := hr
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        simp only [bind_ok]
         obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
         have hE : StepEnvCore ({ W with paths := p1 } : eval.query.world.World).ctx heap2 c memo [] :=
           ⟨A2.ctxRep hS, A2.known.core.wfCtx, .of_fits hrep, hδ, hS.setup,
             ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
         have hN : ({ W with paths := p1 } : eval.query.world.World).ctx.program.exprs.nodes.val =
             nodes := A2.known.core.nodesEq
-        obtain ⟨b, hbe, hiff⟩ := Machine.shape_of_member_ok hE
+        obtain ⟨src, raw, b, hbe, atValue, -, -, inspect, hiff⟩ := Machine.shape_of_member_checked hE
           (by rw [hN]; exact heapExtends_frame hg2.1 hf1) rfl hD hm hrv
           (hrep.2.2.2 _ rv hsome).2
           (hkn.rep (nodes := ({ W with paths := p1 } : eval.query.world.World).ctx.program.exprs.nodes.val)
             (M := Memo.ofEntries []) (F := False) _root_.id)
-        rw [hbe, bind_ok]
+        simp only [hbe, HeapSpec.vec_index_ok atValue, inspect.direct, bind_ok, uncurry]
         have hsome' : c.req (Φ.keyOf l.val) = some rv := hsome
         cases b with
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-          refine ⟨?_, hg, M', A3⟩
+          refine ⟨?_, hg, M', A3, p2, hW2⟩
           rw [hun]
           simp only [false_iff]
           rintro ⟨rv', f, h, hsh, -⟩
@@ -382,7 +343,7 @@ theorem unsettled_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
           refine spec_bind (unsettled_loop_spec W2 kn) ?_
           rintro _ ⟨b, rfl, hb⟩
           simp only [uncurry, spec_ok]
-          refine ⟨?_, hg, M', A3⟩
+          refine ⟨?_, hg, M', A3, p2, hW2⟩
           rw [hun, hb]
           constructor
           · rintro ⟨kp, hk, hp⟩

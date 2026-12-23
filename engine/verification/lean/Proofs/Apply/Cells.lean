@@ -78,66 +78,56 @@ theorem make_instance_grew {nodes : List ir.program.Node} (hI : GvInternAt nodes
         HeapSpec.instArgsRep_mono (HeapSpec.nodesMono_refl nodes) hext ha⟩⟩
 
 
-theorem binds_positions {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {bs : List eval.heap.Bind} {bl : List ((Thunk × Nat) × Expr)}
-    (h : List.Forall₂ (S1BindRep nodes heap) bs bl) :
-    List.Forall₂ WordRep (bs.map (·.position)) (bl.map (·.1.2)) := by
-  induction h with
-  | nil => exact .nil
-  | cons hx _ ih => exact .cons hx.2.1 ih
-
-theorem frame_positions_loop_spec (binds : alloc.vec.Vec eval.heap.Bind)
-    (positions : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ binds.val.length)
-    (hk : positions.val.length ≤ i.val) :
-    eval.cells.frame_positions_loop binds positions i ⦃ r =>
-      r.val = positions.val ++ (binds.val.drop i.val).map (·.position) ⦄ := by
-  unfold eval.cells.frame_positions_loop
-  apply loop.spec_decr_nat (measure := fun (q : alloc.vec.Vec Usize × Usize) =>
-      binds.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ binds.val.length ∧ q.1.val.length ≤ q.2.val ∧
-      q.1.val ++ (binds.val.drop q.2.val).map (·.position) =
-        positions.val ++ (binds.val.drop i.val).map (·.position))
-  · rintro ⟨kp, j⟩ ⟨hj, hl, hq⟩
-    simp only at hj hl hq ⊢
-    unfold eval.cells.frame_positions_loop.body
-    by_cases hlt : j < alloc.vec.Vec.len binds
-    · have hlt' : j.val < binds.val.length := by
-        have := alloc.vec.Vec.len_val binds
-        scalar_tac
-      simp only [hlt, ↓reduceIte]
-      have hx : alloc.vec.Vec.index (core.slice.index.SliceIndexUsizeSlice eval.heap.Bind) binds j
-          = ok binds.val[j.val] := by
-        simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize,
-          List.getElem?_eq_getElem hlt']
-      rw [hx]
-      simp only [bind_ok]
-      have hlen : kp.val.length < Usize.max := by
-        have : binds.val.length ≤ Usize.max := binds.property
-        omega
-      step as ⟨kp', hkp'⟩
-      step as ⟨j', hj'⟩
-      refine ⟨by scalar_tac, by rw [hkp']; simp; omega, ?_, by scalar_tac⟩
-      rw [hj', hkp', ← hq, List.drop_eq_getElem_cons hlt']
-      simp only [List.map_cons, List.append_assoc, List.singleton_append]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = binds.val.length := by
-        have := alloc.vec.Vec.len_val binds
-        scalar_tac
-      rw [← hq, this]; simp
-  · exact ⟨hi, hk, rfl⟩
+theorem positions_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hwf : WfHeap nodes heap) (i : Nat) :
+    ∀ {Φ : Frame}, FrameRep nodes heap i Φ →
+    ∀ (f : Usize) (acc : alloc.vec.Vec Usize), f.val = i →
+      acc.val.length + Φ.bound.length < Usize.max →
+      ∃ (out : alloc.vec.Vec Usize) (rows : List Usize),
+        eval.cells.try_positions_loop (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+          f heap () acc = ok (.Ok out,()) ∧
+        out.val = acc.val ++ rows ∧ List.Forall₂ WordRep rows Φ.positions := by
+  induction i using Nat.strong_induction_on with
+  | _ i ih =>
+    intro Φ h
+    cases h with
+    | @root _ j o I ol hc hj ho =>
+      intro f acc hf _
+      subst hf
+      refine ⟨acc,[],?_,by simp,?_⟩
+      · unfold eval.cells.try_positions_loop
+        rw [loop.eq_1]
+        simp only [eval.cells.try_positions_loop.body,eval.cells.enclosing_parent,
+          given_index_cell heap f _ hc,bind_ok]
+      · exact .nil
+    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
+      intro f acc hf hlen
+      subst hf
+      simp only [Frame.bound, List.length_cons] at hlen
+      obtain ⟨next,push,grown⟩ := spec_imp_exists
+        (alloc.vec.Vec.push_spec acc b.position (by omega))
+      have lt := hwf.2.1 _ _ hc p.val (by simp [cellParts])
+      obtain ⟨out,rows,run,eq,rep⟩ := ih p.val lt hp p next rfl
+        (by rw [grown]; simp [Frame.bound]; omega)
+      refine ⟨out,b.position :: rows,?_,by simp [eq,grown],.cons hn rep⟩
+      unfold eval.cells.try_positions_loop at run ⊢
+      rw [loop.eq_1]
+      simp only [eval.cells.try_positions_loop.body,eval.cells.enclosing_parent,
+        given_index_cell heap f _ hc,bind_ok,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot,
+        plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,core.result.Result.Insts.CoreOpsTry.branch,
+        uncurry] at *
+      simpa only [push,bind_ok,uncurry] using run
 
 theorem frame_positions_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Usize}
     {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
     (h : FrameRep nodes heap f.val Φ) :
     eval.cells.frame_positions heap f ⦃ r => List.Forall₂ WordRep r.val Φ.positions ⦄ := by
-  unfold eval.cells.frame_positions
-  step with s1_frame_binds hwf hroom h as ⟨bs, hbs⟩
-  have := frame_positions_loop_spec bs (alloc.vec.Vec.new Usize) 0#usize (by simp)
-    (by simp [alloc.vec.Vec.new])
-  refine spec_mono this (fun r hr => ?_)
-  rw [hr]
-  simpa [alloc.vec.Vec.new, Frame.positions] using binds_positions hbs
-
+  have hle := s1_frame_bound_le hwf.2.1 f.val h
+  have hlt := Lemma.Link.FrameRep.lt h
+  obtain ⟨out,rows,run,eq,rep⟩ := positions_loop hwf f.val h f (alloc.vec.Vec.new _) rfl
+    (by simp [alloc.vec.Vec.new]; omega)
+  simp only [eval.cells.frame_positions,eval.cells.try_positions,run,uncurry,bind_ok,spec_ok]
+  simpa [eq,alloc.vec.Vec.new] using rep
 
 abbrev directApplication := plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer
 

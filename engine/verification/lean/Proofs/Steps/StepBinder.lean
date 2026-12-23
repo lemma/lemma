@@ -12,14 +12,14 @@ namespace Lemma.Link
 
 open Lemma.Ir
 
-/-- `frame_binder` walks the chain of the frame cells from the binder `i`: the thunk of the binder
+/-- `frame_binding` walks the chain of the frame cells from the binder `i`: the thunk and position of binder
 `k`, none when the frame has fewer binders. -/
-theorem s1_frame_binder_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem s1_frame_binding_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (f : Nat) :
     ∀ {Ψ : Frame}, FrameRep nodes heap f Ψ → ∀ (cur i k : Usize), cur.val = f → i.val ≤ k.val →
-      eval.cells.frame_binder_loop heap k cur i none false ⦃ r =>
-        match Ψ.binders[k.val - i.val]? with
-        | some x => ∃ t, r = some t ∧ ThunkRep nodes heap t.val x
+      eval.cells.frame_binding_loop heap k cur i none false ⦃ r =>
+        match Ψ.bound[k.val - i.val]? with
+        | some x => ∃ b, r = some b ∧ ThunkRep nodes heap b.thunk.val x.1.1 ∧ WordRep b.position x.1.2
         | none => r = none ⦄ := by
   induction f using Nat.strong_induction_on with
   | _ f ih =>
@@ -28,24 +28,24 @@ theorem s1_frame_binder_loop {nodes : List ir.program.Node} {heap : eval.heap.He
     | @root _ j o I ol hc hj ho =>
       intro cur i k hf hik
       subst hf
-      unfold eval.cells.frame_binder_loop
+      unfold eval.cells.frame_binding_loop
       unfold loop
-      simp only [eval.cells.frame_binder_loop.body, Bool.false_eq_true, ↓reduceIte,
+      simp only [eval.cells.frame_binding_loop.body, Bool.false_eq_true, ↓reduceIte,
         given_index_cell heap cur _ hc, bind_ok]
       unfold loop
-      simp [Frame.binders, Frame.bound]
+      simp [Frame.bound]
     | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
       intro cur i k hf hik
       subst hf
-      unfold eval.cells.frame_binder_loop
+      unfold eval.cells.frame_binding_loop
       unfold loop
-      simp only [eval.cells.frame_binder_loop.body, Bool.false_eq_true, ↓reduceIte,
+      simp only [eval.cells.frame_binding_loop.body, Bool.false_eq_true, ↓reduceIte,
         given_index_cell heap cur _ hc, bind_ok]
       by_cases hik' : i = k
       · subst hik'
         simp only [↓reduceIte]
         unfold loop
-        simp [Frame.binders, Frame.bound, ht]
+        simp [Frame.bound, ht, hn]
       · simp only [hik', ↓reduceIte]
         have hlt : i.val < k.val := by
           have : i.val ≠ k.val := fun h => hik' (UScalar.eq_of_val_eq h)
@@ -57,10 +57,10 @@ theorem s1_frame_binder_loop {nodes : List ir.program.Node} {heap : eval.heap.He
         simp only [bind_ok]
         have hplt : p.val < cur.val := hb _ _ hc p.val (by simp [cellParts])
         have := ih p.val hplt hp p i1 k rfl (by omega)
-        unfold eval.cells.frame_binder_loop at this
+        unfold eval.cells.frame_binding_loop at this
         refine spec_mono this (fun r hr => ?_)
         have hidx : k.val - i.val = (k.val - i1.val) + 1 := by omega
-        simpa [Frame.binders, Frame.bound, hidx] using hr
+        simpa [Frame.bound, hidx] using hr
 
 theorem s1_frame_binder_some (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (hwf : WfHeap nodes heap) {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap frame.val Φ)
@@ -68,21 +68,28 @@ theorem s1_frame_binder_some (heap : eval.heap.Heap) {nodes : List ir.program.No
     ∃ t, eval.cells.frame_binder heap frame k = ok (some t) ∧
       ∃ x, Φ.binders[k.val]? = some x ∧ ThunkRep nodes heap t.val x := by
   obtain ⟨r, hr, hpost⟩ := spec_imp_exists
-    (s1_frame_binder_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
-  have hx := List.getElem?_eq_getElem hk
+    (s1_frame_binding_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
+  have hk' : k.val < Φ.bound.length := by simpa [Frame.binders] using hk
+  have hx := List.getElem?_eq_getElem hk'
   simp only [show (0#usize : Usize).val = 0 from rfl, Nat.sub_zero, hx] at hpost
-  obtain ⟨t, rfl, ht⟩ := hpost
-  exact ⟨t, hr, _, hx, ht⟩
+  obtain ⟨b, rfl, ht, _⟩ := hpost
+  refine ⟨b.thunk, ?_, _, ?_, ht⟩
+  · rw [eval.cells.frame_binder,eval.cells.frame_binding,hr,bind_ok]
+    simp only [core.option.Option.map, eval.cells.frame_binder.closure.Insts.CoreOpsFunctionFnOnceTupleBindUsize.call_once]
+    simp only [Bind.bind,bind_ok]
+  · simp [Frame.binders,List.getElem?_map,hx]
 
 theorem s1_frame_binder_none (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (hwf : WfHeap nodes heap) {frame : Usize} {Φ : Frame} (hf : FrameRep nodes heap frame.val Φ)
     (k : Usize) (hk : Φ.binders[k.val]? = none) :
     eval.cells.frame_binder heap frame k = ok none := by
   obtain ⟨r, hr, hpost⟩ := spec_imp_exists
-    (s1_frame_binder_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
-  simp only [show (0#usize : Usize).val = 0 from rfl, Nat.sub_zero, hk] at hpost
+    (s1_frame_binding_loop hwf.2.1 frame.val hf frame 0#usize k rfl (by simp))
+  have hnone : Φ.bound[k.val]? = none := by simpa [Frame.binders,List.getElem?_map] using hk
+  simp only [show (0#usize : Usize).val = 0 from rfl, Nat.sub_zero, hnone] at hpost
   subst hpost
-  exact hr
+  rw [eval.cells.frame_binder,eval.cells.frame_binding,hr,bind_ok]
+  rfl
 
 /-- The rule of a thunk: it ends, and a place that it needs is the place of the thunk. -/
 theorem s1_force_full {nodes : List ir.program.Node} {heap : eval.heap.Heap}

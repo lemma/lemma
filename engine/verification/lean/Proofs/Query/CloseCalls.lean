@@ -76,6 +76,7 @@ theorem record_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} {
     (hρ : Reaches (c.widening c.ann) e.place ρ) :
     eval.query.world.World.record W heap p ⦃ r => match r.1 with
       | .Ok rc => ∃ ps' a, WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
+          WorldEnsure.Done r.2.1 ps' ρ ∧
           RecordRep nodes r.2.2 ps' r.2.1.ways rc a ∧
           ARec.Rep (c.widening c.ann) ρ a ∧
           ∀ j ∈ rc.ways.items.val.map (·.val), j < r.2.1.ways.ways.val.length
@@ -106,14 +107,17 @@ theorem supplies_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.w
   obtain ⟨pps, I⟩ := QueryGraph.worldRep_pathsInv hW
   have hwe : WfExprs nodes := by rw [← hW.nodesEq]; exact hW.wfCtx.1.1
   have hfin := Lemma.Link.Encode.req_finite E.req
-  unfold eval.query.world.World.supplies
+  unfold eval.query.world.World.supplies eval.query.world.World.try_supplies
+  simp only [Std.bind_assoc]
   refine spec_bind (gv_frame_instance hf) ?_
   intro inst hinst
   split
-  · refine spec_mono (WorldSupplies.key_open_spec E hwe I hinst hl hroom) ?_
-    rintro ⟨b, W', heap'⟩ ⟨hb, ⟨hext, hwf', -, hsm⟩, p1, pps', hW', I'⟩
-    dsimp only at hb hext hwf' hW' ⊢
+  · refine spec_bind (WorldSupplies.key_open_spec E hwe I hinst hl hroom) ?_
+    rintro ⟨r, W', heap', ⟨⟩⟩ ⟨⟨b,eq,hb⟩, ⟨hext, hwf', -, hsm⟩, p1, pps', hW', I'⟩
+    dsimp only at eq hb hext hwf' hW' ⊢
     subst hW'
+    subst r
+    simp only [uncurry,plan.types.copied,bind_ok,spec_ok]
     refine ⟨hb.trans (WorldSupplies.supplies_iff hfin Φ l.val).symm, ?_, p1, rfl⟩
     exact ⟨hext, hwf', rfl, rfl, List.prefix_refl _, List.prefix_refl _,
       WorldMono.worldRep_mono (QueryGraph.worldRep_paths hW ⟨pps', I'⟩) hext hwf'
@@ -162,7 +166,8 @@ theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} 
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ)
     (hρ : Reaches (c.widening c.ann) e.place ρ) :
     eval.query.world.World.changes W heap p ⦃ r => match r.1 with
-      | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧ (b = true ↔ MayBePresent (c.widening c.ann) ρ)
+      | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧ WorldEnsure.Done r.2.1 ps' ρ ∧
+          (b = true ↔ MayBePresent (c.widening c.ann) ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.changes
   refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hρ) ?_
@@ -176,11 +181,11 @@ theorem changes_spec {nodes : List ir.program.Node} {c : Ctx} {es : List Entry} 
     exact hr
   | Ok rc =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨ps1, a, hst, ha, har, -⟩ := hr
+    obtain ⟨ps1, a, hst, hd, ha, har, -⟩ := hr
     refine spec_bind (rep_is_top_spec ha.1) ?_
     intro b hb
     rw [spec_ok]
-    exact ⟨ps1, hst, hb.trans har.top⟩
+    exact ⟨ps1, hst, hd, hb.trans har.top⟩
 
 /-- At a `given` that reads its global reads, the reads of `AStep.openReads` are the global reads
 of its member. -/

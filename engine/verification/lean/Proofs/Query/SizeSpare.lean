@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.StackSize
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.SizeCompute
 public import Proofs.Query.WorldEnsure
@@ -13,6 +15,8 @@ what it asked for and what it finished pays for each of these once (`spare`). -/
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Size
+
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Ir.AbsStep Classical
 open Lemma.Link.QueryTable Lemma.Link.HeapSpec Lemma.Link.WorldEnsure Lemma.Ir.Record
@@ -245,45 +249,42 @@ theorem askedAt_prefix (h : wd.asked.val <+: wd'.asked.val) (i : Nat) : askedAt 
   | none => exact Nat.zero_le _
   | some v => rw [QueryWays.pre_get h hv]
 
-theorem id_loop_keeps (t : eval.query.table.PlaceTable) (f v1 : alloc.vec.Vec Bool)
+theorem pad_keeps (t : eval.query.table.PlaceTable) (f v1 : alloc.vec.Vec Bool)
     (v2 : alloc.vec.Vec eval.query.table.Record) (v3 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) :
-    Post (eval.query.world.World.id_loop t f v1 v2 v3) fun r =>
+    Post (Lemma.Link.WorldStorage.pad t f v1 v2 v3) fun r =>
       f.val <+: r.1.val ∧ v3.val <+: r.2.2.2.val := by
-  unfold eval.query.world.World.id_loop
-  refine post_loop (fun x => f.val <+: x.1.val ∧ v3.val <+: x.2.2.2.val)
-    ⟨List.prefix_rfl, List.prefix_rfl⟩ ?_
-  rintro ⟨v, v1, v2, v3⟩ ⟨h1, h2⟩
-  unfold eval.query.world.World.id_loop.body
-  dsimp only at h1 h2 ⊢
+  unfold Lemma.Link.WorldStorage.pad
   refine post_bind (post_true _) fun i1 _ => ?_
   split
   · refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v4 h4 => post_bind (post_true _) fun v5 _ =>
       post_bind (post_true _) fun x _ => post_bind (post_true _) fun v6 _ =>
       post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v7 h7 => post_ok.mpr ⟨?_, ?_⟩
-    · dsimp only; rw [h4]; exact h1.trans (List.prefix_append _ _)
-    · dsimp only; rw [h7]; exact h2.trans (List.prefix_append _ _)
-  · exact post_ok.mpr ⟨h1, h2⟩
+    · dsimp only; rw [h4]; exact List.prefix_append _ _
+    · dsimp only; rw [h7]; exact List.prefix_append _ _
+  · exact post_ok.mpr ⟨List.prefix_rfl, List.prefix_rfl⟩
 
 theorem id_keeps (wd : eval.query.world.World) (p : eval.outcome.Place) :
     Post (eval.query.world.World.id wd p) fun r => Keeps wd r.2 := by
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun r0 _ => ?_
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · exact post_residual (post_ok.mpr (.refl _))
   refine post_bind (post_true _) ?_
   rintro ⟨id, pt⟩ -
-  refine post_bind (id_loop_keeps _ _ _ _ _) ?_
+  refine post_bind (pad_keeps _ _ _ _ _) ?_
   rintro ⟨v, v1, v2, v3⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢
   exact post_ok.mpr ⟨askedAt_prefix h2, fun i h => QueryWays.pre_get h1 h⟩
 
 theorem push_need_keeps (wd : eval.query.world.World) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.push_need wd p) fun r => Keeps wd r.2 := by
+    Post (eval.query.world.World.push_need Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r => Keeps wd r.2.1 := by
   unfold eval.query.world.World.push_need
+  rw [WorldStorage.try_id_eq,Std.bind_assoc]
   refine post_bind (id_keeps wd p) ?_
   rintro ⟨r, W1⟩ h1
   dsimp only at h1 ⊢
+  simp only [uncurry,bind_ok]
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · exact post_residual (post_ok.mpr h1)
@@ -291,21 +292,28 @@ theorem push_need_keeps (wd : eval.query.world.World) (p : eval.outcome.Place) :
   split
   · exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => post_bind (post_true _)
       fun _ _ => post_fail
-  · exact post_bind (post_true _) fun _ _ => post_ok.mpr ⟨h1.asked, h1.finished⟩
+  · refine post_bind (eval_query_ways_NeedStack_try_push _ _) ?_
+    rintro ⟨r,ns,⟨⟩⟩ hr
+    change r = _ at hr
+    subst r
+    simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    exact post_ok.mpr ⟨h1.asked, h1.finished⟩
 
 theorem push_needs_keeps (wd : eval.query.world.World) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.push_needs wd p) fun r => Keeps wd r.2 := by
+    Post (eval.query.world.World.push_needs Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r => Keeps wd r.2.1 := by
   unfold eval.query.world.World.push_needs
+  simp only [Lemma_irPlanTypingSlot.store,Lemma_irEvalQueryWorldRunBuffer.extend_places,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun all _ => ?_
   unfold eval.query.world.World.push_needs_loop
   refine post_loop (fun x => Keeps wd x.1) ⟨fun _ => Nat.le_refl _, fun _ h => h⟩ ?_
-  rintro ⟨W1, k⟩ h1
+  rintro ⟨W1, ⟨⟩, k⟩ h1
   unfold eval.query.world.World.push_needs_loop.body
   dsimp only at h1 ⊢
   split
   · refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun q _ => ?_
     refine post_bind (push_need_keeps W1 q) ?_
-    rintro ⟨r, W2⟩ h2
+    rintro ⟨r, W2, ⟨⟩⟩ h2
     dsimp only at h2 ⊢
     refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
     · exact post_ok.mpr (h1.trans h2)

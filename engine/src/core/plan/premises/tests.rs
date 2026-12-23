@@ -223,3 +223,34 @@ fn size_matches_factor_multiplicities_directly_and_through_a_product() {
     }
     assert!(!factor_size(&p, &[], one));
 }
+
+#[test]
+fn supplied_row_arguments_require_single_typed_given_targets_and_owner_names() {
+    let mut p = base();
+    let rate = given(&mut p, 0);
+    let next = number(&mut p, 2);
+    let children = given(&mut p, 2);
+    let name = given(&mut p, 3);
+    p.definitions.push(definition(vec![
+        member(0, Ty::Elem(Elem::Number), 0, rate),
+        member(1, Ty::Elem(Elem::Number), 1, next),
+        member(2, Ty::List(Elem::Row(0)), 2, children),
+        member(3, Ty::Elem(Elem::Text), 3, name),
+    ]));
+    p.definitions[0].members[2].row_arguments = vec![(0, 1)];
+    assert!(member_ok(&p, &none(), 0, 2));
+    for args in [
+        vec![(0, 1), (0, 1)],
+        vec![(1, 0)],
+        vec![(0, 4)],
+        vec![(4, 0)],
+        vec![(3, 1)],
+        vec![(2, 2)],
+    ] {
+        p.definitions[0].members[2].row_arguments = args;
+        assert!(!member_ok(&p, &none(), 0, 2));
+    }
+    p.definitions[0].members[2].row_arguments = vec![(0, 1)];
+    p.definitions[0].key.push(0);
+    assert!(!member_ok(&p, &none(), 0, 2));
+}

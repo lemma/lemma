@@ -112,11 +112,8 @@ theorem typed_keyed_operand {P : Program} {Γ : Scope} {x : Expr} {T : Ty} (h : 
     intro index l hx
     cases index <;> simp only [keyedExpr, Bool.false_eq_true, ↓reduceIte] at hx <;> cases hx
 
-/-- The keys of the rows that `unique` and `index` make have a range at most at their last place:
-the elements are instances of definitions whose key parts are `ps` (`Typed`), the keys have the
-types of `ps` (`keys_typed`), and a well formed key has a range at most at its last part
-(`Program.KeyOk`). -/
-theorem keyedRangeLast_proof : KeyedRangeLast := by
+/-- All rows of a typed index share the key parts of its operand. -/
+theorem keyedParts_proof : KeyedParts := by
   intro c es Φ le index v ts rs os xs hS hA hEx hm hts hscan hxs rl hp
   obtain ⟨E, hE', hR, e, he, hpe⟩ := hEx
   have hfr := framed_all' hS hE' hR e he
@@ -148,14 +145,7 @@ theorem keyedRangeLast_proof : KeyedRangeLast := by
         (fun r hr => (hall r hr).2.2.2)
     rw [hp] at hp'
     cases hp'
-    intro r hr
-    obtain ⟨-, hdef, hparts, -⟩ := hall r hr
-    obtain ⟨D, hD, hne, hkD⟩ := hkp.2 _ hdef
-    have hok : Program.KeyOk D := (hS.planned.htyped.2.2 _ D hD).1.2.2.2
-    obtain ⟨ps', hps', hlast⟩ := hok.2.2 hne
-    rw [hkD] at hps'
-    cases hps'
-    exact kd_rangeLast_of_parts hparts hlast
+    exact ⟨ps, fun r hr => (hall r hr).2.2.1⟩
   · cases index <;> cases heq
 
 theorem stepRefines_keyed_proof : StepRefines.keyed :=

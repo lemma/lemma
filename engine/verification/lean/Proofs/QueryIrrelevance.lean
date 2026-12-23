@@ -219,7 +219,7 @@ theorem reach_key {c : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place}
     Reach c A π (Φ.keyOf l) := by
   obtain ⟨Ψ, hΦ, hreach₂⟩ := reach_sim hS hr hρ
   exact ⟨_, Ψ.keyOf l, hreach₂,
-    ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg, Or.inl rfl⟩,
+    ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l) harg, Or.inl rfl⟩,
     Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) hks⟩
 
 /-- A row key with no position `0` of a value of its shape that a
@@ -236,7 +236,7 @@ theorem reach_row {c c' : Ctx} {A : Annotations} (hS : Setup c A) {π ρ : Place
   have hdef := IRel.definition (FRel.instance hΦ)
   have hks : c.RowsSited (Φ.keyOf l) :=
     (hW.2 _ (by rw [hrv]; simp)).rowsSited.congr (Ctx.evidence_eq hW.1.1 hW.1.2.2.1)
-  refine ⟨_, k, hreach₂, ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
+  refine ⟨_, k, hreach₂, ⟨Ψ, l, fb, rfl, (IRel.argument_none (FRel.instance hΦ) l) harg,
     Or.inr ⟨c', Φ.keyOf l, rv, D, m, hW,
       Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) hks,
       hrv, ?_, hm, ?_, hrk⟩⟩, Lemma.Ir.QueryFinitePattern.finP_matches_self hk0⟩
@@ -253,7 +253,7 @@ theorem needed_of_pending {c : Ctx} {A : Annotations} (hS : Setup c A) {π : Pla
     Needed c A π k := by
   obtain ⟨ρ₂, hρ, hpend₂⟩ := sim_pending_answer hS hS (Widens.refl hS).1 hp (PRel.refl _ π)
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ
-  exact ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
+  exact ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l) harg,
     Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) hm hks, hk, hks⟩
 
 /-- The key of a `given` of an entry of an answer has no position `0`. -/

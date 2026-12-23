@@ -126,7 +126,9 @@ theorem rankFam_apply : RankFam Fam.apply := by
         obtain ⟨-, x, hx, ht⟩ := argument_mem hl
         cases ht
         obtain ⟨hTp, hr⟩ := apply_arg_tied hS hT hx
-        exact ⟨⟨hTp, Lemma.Ir.FrameRk.tiedTy ⟨S, hSΦ, hcl⟩ _, Or.inl hSΦ⟩, hr⟩
+        obtain ⟨r,k,tied,below⟩ := hr
+        exact ⟨⟨hTp, Lemma.Ir.FrameRk.tiedTy ⟨S, hSΦ, hcl⟩ _, Or.inl hSΦ⟩,
+          r,k,tied,Or.inl below⟩
       · intro l fb v hl
         obtain ⟨-, x, hx, ht⟩ := argument_mem hl
         cases ht

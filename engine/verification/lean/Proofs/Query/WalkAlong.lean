@@ -9,7 +9,7 @@ them. -/
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
@@ -127,32 +127,38 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
       (∃ p0 wk, wps[k.val]? = some p0 ∧ W.walks.val[k.val]? = some wk ∧
         PathRep heap p0.val (K.take (K.length - n)) ∧
         WalkRep nodes heap ps W.ways (c.widening c.ann) (K.take (K.length - n)) wk) →
-      eval.query.world.World.walk_loop W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request
+      eval.query.world.try_walk_loop0
+      Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) Lemma_irEvalPathsPathBuffer
+      W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request
         W.kind W.table W.finished W.waiting W.prev W.changed W.later W.made W.asked W.wanted W.runs
-        W.gives W.stack W.paths W.named W.met W.ways W.walk_index W.walks W.globals W.global_sets heap k steps i
-        ⦃ r => Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun k' ps' =>
-          Walked nodes c r.2.1 r.2.2 K k' ps' ⦄ := by
+        W.gives W.stack W.paths W.named W.met W.ways W.walk_index W.walks W.globals W.global_sets heap () k steps i
+        ⦃ r => Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun k' ps' =>
+          Walked nodes c r.2.1 r.2.2.1 K k' ps' ⦄ := by
   have hbig := usize_big
   intro n
   induction n with
   | zero =>
     intro W heap ps k i wps hi A hfit hway hle hix hnot ⟨p0, wk, hp0, hk, hpath, hwk⟩
-    unfold eval.query.world.World.walk_loop
+    unfold eval.query.world.try_walk_loop0
     rw [loop.eq_def]
     refine spec_bind ?_ (fun _ h => h)
     dsimp only
-    unfold eval.query.world.World.walk_loop.body
+    unfold eval.query.world.try_walk_loop0.body
     have hlt : ¬ (i > 0#usize) := by rw [usize_pos_iff]; omega
     simp only [hlt, ↓reduceIte, spec_ok]
     simp only [Nat.sub_zero, List.take_length] at hwk
     exact A.ok ⟨hfit, wk, hk, hwk⟩
   | succ n ih =>
     intro W heap ps k i wps hi A hfit hway hle hix hnot ⟨p0, wk, hp0, hk, hpath, hwk⟩
-    unfold eval.query.world.World.walk_loop
+    unfold eval.query.world.try_walk_loop0
     rw [loop.eq_def]
     refine spec_bind ?_ (fun _ h => h)
     dsimp only
-    unfold eval.query.world.World.walk_loop.body
+    unfold eval.query.world.try_walk_loop0.body
     have hgt : i > 0#usize := by rw [usize_pos_iff]; omega
     simp only [hgt, ↓reduceIte]
     obtain ⟨i3, hi3, hi3v⟩ := usize_sub_ok (x := i) (y := 1#usize) (by simp; omega)
@@ -184,14 +190,15 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
     have HW := A.walks_same (.refl W) hix
     refine spec_bind (walk_step_spec hS hrep A (hfit0.mono (by omega)) hnl HW hpath
       (List.mem_of_getElem? hp0) hsg (by rw [htake]; exact hT _) hk hwk) ?_
-    rintro ⟨r, W1, heap1⟩ hr1
+    rintro ⟨r, W1, heap1, ⟨⟩⟩ hr1
     simp only [uncurry]
     cases r with
     | Err x =>
       simp only [bind_ok, from_halt, spec_ok]
       exact hr1.err
     | Ok wk1 =>
-    simp only [bind_ok]
+    conv => lhs; simp only [bind_ok,Lemma_irEvalPathsPathBuffer.register,Lemma_irPlanTypingSlot.store,
+                        Std.bind_assoc,uncurry,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
     obtain ⟨ps1, n1, M1, K1, hg1, hsame, hwk1⟩ := hr1
     dsimp only at M1 K1 hg1 hsame hwk1
     rw [htake] at hwk1
@@ -205,7 +212,6 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
       (by simpa using HW1.2.1)) ?_
     rintro ⟨_, ix'⟩ ⟨-, hix'⟩
     dsimp only at hix'
-    simp only [uncurry]
     have hwl : W1.walks.val.length = wps.length := HW1.2.1
     refine spec_bind (alloc.vec.Vec.push_spec W1.walks wk1 (by omega)) ?_
     intro v hv
@@ -237,12 +243,18 @@ theorem walk_loop_spec (hS : Setup c c.ann) (hrep : c.Fits)
 theorem walk_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {K : Key}
     (hT : ∀ n, RowsTyped c (K.take n)) {path : Usize} (hpath : PathRep heap path.val K) :
-    eval.query.world.World.walk W heap path ⦃ r =>
+    Link.WorldStorage.directWalk W heap path ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun k ps' =>
         Walked nodes c r.2.1 r.2.2 K k ps' ⦄ := by
   have hbig := usize_big
   have hca := (A.env (stage_wide hS)).agree
-  unfold eval.query.world.World.walk
+  unfold Link.WorldStorage.directWalk
+  refine spec_bind (Pₘ := fun r => Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun k ps' =>
+        Walked nodes c r.2.1 r.2.2.1 K k ps') ?_ ?_
+  case refine_2 =>
+    rintro ⟨v,u,g,⟨⟩⟩ post
+    exact (spec_ok _).mpr post
+  unfold eval.query.world.try_walk
   refine spec_bind (world_room_spec A.known.core) ?_
   intro r hr
   cases r with
@@ -256,54 +268,30 @@ theorem walk_spec (hS : Setup c c.ann) (hrep : c.Fits)
   obtain ⟨wps, HW⟩ := A.walks
   refine spec_bind (ix_get HW.1 0#usize) ?_
   intro o ho
-  -- the walks with that along the empty path
-  refine spec_bind (Pₘ := fun q => ∃ wps', q.1 = W.ctx.program ∧ Grew nodes heap q.2.2.2 1 ∧
-    0#usize ∈ wps' ∧ WalksRep nodes q.2.2.2 ps W.ways (c.widening c.ann) q.2.1 q.2.2.1.val wps') ?_ ?_
-  · cases o with
-    | some i =>
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
-        spec_ok]
-      exact ⟨wps, trivial, (Grew.refl A.known.wf).mono (by omega), List.mem_of_getElem? ho, HW⟩
-    | none =>
-      simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
-      have h0 : PathRep heap (0#usize).val [] := .nil A.known.wf.1
-      obtain ⟨root, heap1, hmk, hext, hlen, hwf, hroot, hsm⟩ := Machine.make_instance_small
-        (Machine.gvInternAt_of A.exprs) A.known.wf (by unfold Fit at hfit; omega)
-        A.known.core.small hca.prog.2.2.1 h0
-      rw [hmk, bind_ok]
-      have hg : Grew nodes heap heap1 1 := ⟨hext, hwf, hlen, fun _ => hsm⟩
-      have HW1 := WorldMono.walksRep_mono hext HW
-      have hwl := walks_length HW
-      unfold Fit at hfit
-      simp only [uncurry]
-      refine spec_bind (ix_insert HW.1 0#usize (alloc.vec.Vec.len W.walks) ho (by omega)
-        (by simpa using HW.2.1)) ?_
-      rintro ⟨_, ix'⟩ ⟨-, hix'⟩
-      dsimp only at hix'
-      simp only [uncurry]
-      have hl := HW.2.1
-      refine spec_bind (alloc.vec.Vec.push_spec W.walks _ (by omega)) ?_
-      intro v hv
-      rw [spec_ok]
-      refine ⟨wps ++ [0#usize], rfl, hg, by simp, ?_⟩
-      dsimp only
-      rw [hv]
-      have hz := A.known.core.wayZero
-      refine walks_push HW1 hix' (Lemma.Link.HeapSpec.pathRep_mono hext h0)
-        ⟨Or.inr ⟨_, _, [], rfl, .root, hroot, hz.congr (by simp)⟩,
-          hz.congr fun σ => ⟨False.elim, Walk.listsOnWay_nil⟩⟩ fun o s hc => ?_
-      have h00 : heap1.cells.val[(0#usize).val]? = some .PathEnd := hext.cell A.known.wf.1
-      rw [h00] at hc
-      cases hc
-  · rintro ⟨p, ix, v, heap1⟩ ⟨wps', hp, hg, h0, HW'⟩
-    dsimp only at hp hg h0 HW'
-    subst hp
-    simp only [uncurry]
+  have follow : ∀ (ix : eval.paths.PathIndex) (v : alloc.vec.Vec eval.query.world.Walk)
+      (heap1 : eval.heap.Heap) (wps' : List Usize), Grew nodes heap heap1 1 →
+      0#usize ∈ wps' → WalksRep nodes heap1 ps W.ways (c.widening c.ann) ix v.val wps' →
+      ∃ k steps, eval.paths.ascend_to_known Lemma_irEvalPathsPathBuffer heap1 ix 0#usize path () =
+        ok (.Ok (k,steps),()) ∧ (eval.query.world.try_walk_loop0
+      Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) Lemma_irEvalPathsPathBuffer
+      W.ctx.program W.ctx.annotations W.ctx.tables W.ctx.request
+      W.kind W.table W.finished W.waiting W.prev W.changed W.later W.made W.asked W.wanted W.runs
+      W.gives W.stack W.paths W.named W.met W.ways ix v W.globals W.global_sets heap1 () k steps steps.len) ⦃ r => Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun k ps' =>
+        Walked nodes c r.2.1 r.2.2.1 K k ps' ⦄ := by
+    intro ix v heap1 wps' hg h0 HW'
     obtain ⟨M1, A1⟩ := A.grew hg
     obtain ⟨M2, A2⟩ := A1.with_walks HW'
-    refine spec_bind (known_above_spec hg.2.1 HW'.1 h0 path K (Lemma.Link.HeapSpec.pathRep_mono hg.1 hpath)) ?_
-    rintro ⟨k, steps⟩ ⟨hway, hnot, p0, hp0, hpr, -⟩
-    dsimp only at hway hnot hp0 hpr ⊢
+    obtain ⟨⟨res,⟨⟩⟩,run,ok⟩ := spec_imp_exists (ascend_spec directPaths (state := ()) trivial
+      hg.2.1 (· ∈ wps') (fun p i => wps'[i.val]? = some p) (ix_get HW'.1) h0 path K
+      (Lemma.Link.HeapSpec.pathRep_mono hg.1 hpath) heap1.cells.property)
+    rcases res with ⟨⟨k,steps⟩⟩ | err
+    case Err => exact False.elim ok
+    obtain ⟨-, -, hway, hnot, p0, hp0, hpr, -⟩ := ok
+    refine ⟨k,steps,run,?_⟩
     have hkl : k.val < v.val.length := by
       rw [HW'.2.1]; exact (List.getElem?_eq_some_iff.mp hp0).1
     have hk := List.getElem?_eq_getElem hkl
@@ -315,6 +303,47 @@ theorem walk_spec (hS : Setup c c.ann) (hrep : c.Fits)
       (fun m st _ hm => hnot st (List.mem_of_getElem? hm)) ⟨p0, _, hp0, hk, hpr, hwk⟩) ?_
     intro r hr
     exact hr.after (M1.trans M2)
+
+  cases o with
+  | some i =>
+      obtain ⟨k,steps,run,result⟩ := follow W.walk_index W.walks heap wps
+        ((Grew.refl A.known.wf).mono (by omega)) (List.mem_of_getElem? ho) HW
+      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
+        run,uncurry,bind_ok,eval.query.astep.lists.allocated]
+      exact result
+  | none =>
+      simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte,
+        Lemma_irEvalStepsApplicationBuffer.instance,Lemma_irEvalPathsPathBuffer.register,
+        Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated]
+      have h0 : PathRep heap (0#usize).val [] := .nil A.known.wf.1
+      obtain ⟨root, heap1, hmk, hext, hlen, hwf, hroot, hsm⟩ := Machine.make_instance_small
+        (Machine.gvInternAt_of A.exprs) A.known.wf (by unfold Fit at hfit; omega)
+        A.known.core.small hca.prog.2.2.1 h0
+      rw [hmk, bind_ok]
+      have hg : Grew nodes heap heap1 1 := ⟨hext, hwf, hlen, fun _ => hsm⟩
+      have HW1 := WorldMono.walksRep_mono hext HW
+      have hwl := walks_length HW
+      unfold Fit at hfit
+      refine spec_bind (ix_insert HW.1 0#usize (alloc.vec.Vec.len W.walks) ho (by omega)
+        (by simpa using HW.2.1)) ?_
+      rintro ⟨_, ix'⟩ ⟨-, hix'⟩
+      dsimp only at hix'
+      have hl := HW.2.1
+      refine spec_bind (alloc.vec.Vec.push_spec W.walks _ (by omega)) ?_
+      intro v hv
+      have ready : WalksRep nodes heap1 ps W.ways (c.widening c.ann) ix' v.val
+          (wps ++ [0#usize]) := by
+        rw [hv]
+        have hz := A.known.core.wayZero
+        refine walks_push HW1 hix' (Lemma.Link.HeapSpec.pathRep_mono hext h0)
+          ⟨Or.inr ⟨_, _, [], rfl, .root, hroot, hz.congr (by simp)⟩,
+            hz.congr fun σ => ⟨False.elim, Walk.listsOnWay_nil⟩⟩ fun o s hc => ?_
+        have h00 : heap1.cells.val[(0#usize).val]? = some .PathEnd := hext.cell A.known.wf.1
+        rw [h00] at hc
+        cases hc
+      obtain ⟨k,steps,run,result⟩ := follow ix' v heap1 _ hg (by simp) ready
+      simp only [run,uncurry,bind_ok]
+      exact result
 
 /-- The lists of rows on the way along a key with a site are typed. -/
 theorem rowsTyped_of_site (hS : Setup c c.ann) {K : Key} {d : Nat}

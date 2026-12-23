@@ -1,6 +1,8 @@
 module
+public import Proofs.Query.SelectedGraph
 
 public import Proofs.Query.Contract
+public import Proofs.Query.SelectEntry
 public import Proofs.Query.WorldRep
 public import Proofs.Query.EmptyRequest
 public import Proofs.Query.RustWorldNew
@@ -23,7 +25,7 @@ the Rust as the Lean (`WorldRep`, `ClosedRep`), and `QueryCorrect` and `MustCorr
 - `world_new_proof`: `World::new` is the empty world of its kind.
 - `close_spec`: `close` gives the places of `Pending` or `Reaches` from the place, and the `given`s
   among them, or stops for the indices.
-- `needed_graph_spec`, `known_graph_spec`: the graphs of the two closures spell `Needed` and `Known`.
+- `viable_graph_spec` and `known_graph_spec` identify `SelectedDemand` and `Known`.
 - `must_spec`: `must` gives the keys of `Must`, or stops for the indices. -/
 
 @[expose] public section
@@ -85,68 +87,6 @@ theorem close_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
   | Ok cl =>
     obtain ⟨ps', hst, hc⟩ := hr
     exact ⟨hst.heap, hst.wf, hst.ctx, hst.kind, ps', hst.places, hst.rep, hc⟩
-
-/-- **`needed_graph`** of the closure `Pending` from the place of an entry spells `Needed`. -/
-theorem needed_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {π : Place}
-    (hin : QueryInputs ctx heap1 c memo es place π) {heap : eval.heap.Heap}
-    {ps : List Place} (hwf : WfHeap ctx.program.exprs.nodes.val heap)
-    {cl : eval.query.machine.Closed} (hcl : ClosedRep c ctx.request.values.val heap ps .Pending π cl) :
-    eval.query.graph.needed_graph heap cl ⦃ r => match r with
-      | .Ok g => ∀ k, Needed c c.ann π k ↔ (decodeGraph g).Spells k
-      | .Err s => s = .Index ∧ heapRoom < max heap.cells.val.length cl.givens.val.length ⦄ := by
-  obtain ⟨hk, xs, -, -, hcl, hgs, hall⟩ := hcl
-  have hT := hin.total
-  have hS : Setup c c.ann := hin.setup
-  obtain ⟨e, he, hep⟩ := hin.entry
-  subst hep
-  refine spec_mono (QueryGraph.needed_graph_trie hwf cl hk (fun g hg => ?_)) ?_
-  · obtain ⟨-, Φ, l, fb, -, -, hp, -⟩ := hgs g hg
-    exact ⟨_, hp⟩
-  intro r hr
-  cases r with
-  | Err s => exact hr
-  | Ok kg =>
-    intro k
-    rw [hr k]
-    constructor
-    · rintro ⟨Φ, l, hp, harg, hm, hreq, -⟩
-      obtain ⟨g, hg, hgp⟩ := hall Φ l none hp harg
-      obtain ⟨-, Φ', l', fb', hps, -, hpath, -, hlab, hfb, hsup, -⟩ := hgs g hg
-      rw [hgp] at hps
-      simp only [Option.some.injEq, Place.mk.injEq, Expr.given.injEq] at hps
-      obtain ⟨rfl, rfl, rfl⟩ := hps
-      refine ⟨g, hg, by simp [hfb], ?_, Φ.instance.path, hpath, by rw [hlab]; exact hm⟩
-      cases hsv : g.supplied with
-      | none => rfl
-      | some v =>
-        exfalso
-        rw [hsv] at hsup
-        obtain ⟨rv, hrv, -⟩ := hsup
-        have hne : c.req (Φ.keyOf l) ≠ none := by rw [hrv]; simp
-        rw [Key.eq_of_matches (QuerySimGiven.no_zero_of_req hS.intake hne) hm] at hreq
-        exact hne hreq
-    · rintro ⟨g, hg, hfb, hsup, κ, hκ, hm⟩
-      obtain ⟨hxs, Φ, l, fb, hps, harg, hpath, -, hlab, hfb', hsup', -⟩ := hgs g hg
-      have hκe : κ = Φ.instance.path := given_pathRep_functional hκ hpath
-      subst hκe
-      have hfb0 : fb = none := by
-        cases fb with
-        | none => rfl
-        | some _ => simp [hfb] at hfb'
-      subst hfb0
-      have hp : Pending (c.widening c.ann) e.place ⟨Φ, .given l none⟩ :=
-        (hcl _).mp ⟨_, hxs, hps⟩
-      rw [hlab] at hm
-      rw [hsup] at hsup'
-      refine ⟨Φ, l, hp, harg, hm, ?_, NeededSited.reached_rowsSited hS hT he
-        (Lemma.Ir.Pending.reaches hp) l hm⟩
-      by_cases hz : Segment.position 0 ∈ Φ.instance.path
-      · exact QueryFinitePattern.finP_unsupplied hS.intake
-          (QueryFiniteNeeded.finN_reaches hT he
-            (Lemma.Ir.Pending.reaches hp)).instance'.holds hz hm
-      · rw [Key.eq_of_matches (Frame.keyOf_no_zero hz) hm]
-        exact hsup'
 
 /-- **`known_graph`** of the closure `Reaches` from the place of an entry spells `Known`. -/
 theorem known_graph_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
@@ -211,8 +151,14 @@ theorem must_spec {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {c : Ctx}
   exact MustLoop.must_entry_spec hin.setup hT he hin.representable hin.precision hW hkind
     hin.wf.2.2.1 hin.place
 
-/-- **`query` is correct** (`QueryCorrect`), from the contracts of the functions it calls. -/
-theorem queryCorrect_holds : QueryCorrect := by
+/-- A successful query of a pending entry has also completed the accepting search. -/
+theorem query_with_solution :
+    ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →
+      ∃ r heap2, eval.query ctx heap memo place = .ok (r, heap2) ∧
+        match r with
+        | .Ok g => QueryGood c π g ∧
+            (MayBePresent (c.widening c.ann) π → CloseLoop.Solved ctx.program.exprs.nodes.val c π)
+        | .Err s => s = .Index := by
   intro ctx heap1 c memo es place π hin
   obtain ⟨hrep1, hwf1c, hsm1, -⟩ := _root_.id hin
   have hn : WfExprs ctx.program.exprs.nodes.val := hwf1c.1.1
@@ -234,17 +180,23 @@ theorem queryCorrect_holds : QueryCorrect := by
   unfold eval.query
   simp only [ho, core.option.Option.is_none, hnone, hroom, hWn, bind_ok, massert,
     Bool.false_eq_true, not_false_eq_true, ite_true, core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨entry, hentry, hep⟩ := hin.entry
+  have hp : PlaceRep ctx.program.exprs.nodes.val heap1 place entry.place := by
+    rw [hep]
+    exact hin.place
   obtain ⟨⟨r2, W1, heap2⟩, hc2, hres2⟩ :=
-    spec_imp_exists (close_spec hin hW hWctx hWk (heapExtends_refl heap1) hwf1
-      (place := place) .Pending)
+    spec_imp_exists (CloseLoop.viable_pending_with_solution hin.setup hin.total hentry hin.representable
+      hin.precision hW hWk hwf1 (vals := ctx.request.values.val) (by rw [hWctx]) hp)
   simp only [hc2, bind_ok, uncurry]
   cases r2 with
   | Err s =>
     exact ⟨.Err s, heap2, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
       core.convert.FromSame.from], hres2⟩
   | Ok cl =>
-    obtain ⟨hext2, hwf2, hctx2, hkind2, ps2, -, hW2, hres2⟩ := hres2
-    obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (needed_graph_spec (heap := heap2) hin hwf2 hres2)
+    obtain ⟨ps2, step2, closed, solved⟩ := hres2
+    rw [hep] at closed solved
+    obtain ⟨hext2, hwf2, hctx2, hkind2, -, -, hW2⟩ := step2
+    obtain ⟨r1', hg1, hgood1⟩ := spec_imp_exists (viable_graph_spec (heap := heap2) hin hwf2 closed)
     simp only [hg1, bind_ok]
     cases r1' with
     | Err s =>
@@ -270,7 +222,16 @@ theorem queryCorrect_holds : QueryCorrect := by
         exact ⟨.Err s, heap3, by simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from], hgood2.1⟩
       | Ok g2 =>
-        exact ⟨.Ok (g1, g2), heap3, by simp, hgood1, hgood2⟩
+        exact ⟨.Ok (g1, g2), heap3, by simp, ⟨hgood1, hgood2⟩, solved⟩
+
+/-- **`query` is correct** (`QueryCorrect`), from the contracts of the functions it calls. -/
+theorem queryCorrect_holds : QueryCorrect := by
+  intro ctx heap c memo es place π hin
+  obtain ⟨r,h,run,post⟩ := query_with_solution ctx heap c memo es place π hin
+  refine ⟨r,h,run,?_⟩
+  cases r with
+  | Ok _ => exact post.1
+  | Err _ => exact post
 
 /-- **`must` is correct** (`MustCorrect`), from the contracts of the functions it calls. -/
 theorem mustCorrect_holds : MustCorrect := by
@@ -297,7 +258,7 @@ theorem mustCorrect_holds : MustCorrect := by
       (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new]))
   obtain ⟨⟨r, W1, heap2⟩, hm, hgood⟩ := spec_imp_exists
     (must_spec (W := W) hin hW hWk)
-  unfold eval.must
+  unfold eval.must eval.accepting
   simp only [ho, core.option.Option.is_none, hnone, request_new_eq, bind_ok, massert,
     Bool.false_eq_true, not_false_eq_true, ite_true]
   have hnew : eval.query.world.World.new { ctx with request := emptyRequest }

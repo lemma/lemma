@@ -33,7 +33,8 @@ request may yet give (`rowPath`), whatever list the row is of and however deep, 
 whose requests give no rows (`World.Rows`) only when the path of the row stands for the path of no
 site; and a position after an application or a position of the source (the position of an element
 in the path of an application) becomes `0`, whatever the part before it becomes, so that the
-positions of nested elements may all become `0`. -/
+positions of nested elements may all become `0`. A row outside a site can keep its
+owner path with position `0` only if the list has no supplied rows. -/
 inductive Key.Gen (w : World) : Key → Key → Prop where
   | nil : Key.Gen w [] []
   | same {p p' : Key} {s : Segment} (h : Key.Gen w p p') : Key.Gen w (p ++ [s]) (p' ++ [s])
@@ -43,8 +44,20 @@ inductive Key.Gen (w : World) : Key → Key → Prop where
       (hn : w.ctx.req (p ++ [.label l]) = none) :
       Key.Gen w (p ++ [.label l, .position j]) rowPath
   | elem {p p' : Key} {s s' : Segment} {j : Nat} (h : Key.Gen w (p ++ [s]) (p' ++ [s']))
-      (hs : (∃ n : Nat, s = .application n) ∨ ∃ k : Nat, s = .position k) (hj : 1 ≤ j) :
+      (hs : ((∃ n : Nat, s = .application n) ∨ ∃ k : Nat, s = .position k) ∨
+        (∃ l, s = .label l ∧ w.ctx.req (p ++ [.label l]) = none)) (hj : 1 ≤ j) :
       Key.Gen w (p ++ [s, .position j]) (p' ++ [s', .position 0])
+
+/-- A read of ordinary data. A list is allowed, but none of its elements can
+produce an instance. Only accepting worlds hide these reads at possible rows. -/
+def DataRead (w : World) (ρ : Place) : Prop :=
+  ∃ Φ T, RecursiveRows.Transferable T ∧
+    ThunkTyW w.ctx.prog w.ctx.ann Φ (.pending ρ.expr ρ.frame) T
+
+/-- An inherited argument read through the shared possible row. -/
+def Inherited (w : World) (d l : Nat) (t : Thunk) : Prop :=
+  ∃ D m e Ψ, w.ctx.prog.definitions[d]? = some D ∧ D.member l = some m ∧
+    m.expr.IsGiven ∧ m.ty.Suppliable ∧ t = .pending e Ψ ∧ DataRead w ⟨Ψ, e⟩
 
 /-! ## Values, thunks, instances, frames and outcomes -/
 
@@ -76,9 +89,15 @@ inductive TRel (w : World) : Thunk → Thunk → Prop where
   | pending {e : Expr} {Φ Φ' : Frame} (h : FRel w Φ Φ') : TRel w (.pending e Φ) (.pending e Φ')
 
 /-- An instance of the source and an instance it may become in the target world: the same
-definition, a path it may become, and related arguments for the same members. -/
+definition and a path it may become, with related arguments for the same members.
+At the shared row of an accepting world, every argument instead has a proof of
+ordinary data and a member that can be supplied. -/
 inductive IRel (w : World) : Instance → Instance → Prop where
   | same {i : Instance} : IRel w i i
+  | possible {d : Nat} {p : Key} {args : List (Nat × Thunk)} (hr : w.Rows)
+      (hp : Key.Gen w p rowPath)
+      (ha : ∀ l t, (Instance.mk d p args).argument l = some t → Inherited w d l t) :
+      IRel w (.mk d p args) (.mk d rowPath [])
   | mk {d : Nat} {p p' : Key} {args args' : List (Nat × Thunk)} (hp : Key.Gen w p p')
       (hl : args.length = args'.length)
       (hm : ∀ (k : Nat) a a', args[k]? = some a → args'[k]? = some a' → a.1 = a'.1)
@@ -109,10 +128,15 @@ inductive ORel (w : World) : Outcome → Outcome → Prop where
       ORel w (.violation S hS) (.violation S' hS')
 
 /-- An element of a list of the source is covered at a target place: an expression by an element
-that the lists of the place may hold, in a related frame; a rigid value by the unknown element; any value by an element that may be a related outcome. -/
+that the lists of the place may hold in a related frame, a rigid value by the unknown
+element, or any value by an element that may be a related outcome. In the accepting
+world a suspended scalar also uses the unknown element. -/
 inductive ElemCov (w : World) : Place → Thunk → Prop where
   | pending {π : Place} {e : Expr} {Φ Ψ : Frame} (ht : ElemFrom w π (.pending e Ψ))
       (h : FRel w Φ Ψ) : ElemCov w π (.pending e Φ)
+  | ordinary {π : Place} {e : Expr} {Φ Ψ : Frame} {E : Elem} (hr : w.Rows) (he : E.NoInstance)
+      (ht : ThunkTyW w.ctx.prog w.ctx.ann Φ (.pending e Ψ) (.elem E)) :
+      ElemCov w π (.pending e Ψ)
   | scalar {π : Place} {v : Value} (hv : v.Rigid) :
       ElemCov w π (.ready v)
   | ready {π : Place} {v : Value} {t : Thunk} {o : Outcome} (ht : ElemFrom w π t)
@@ -159,6 +183,18 @@ read. -/
 def StepCov (w : World) (π : Place) (rs : List Place) (o : Outcome) : Prop :=
   Covered w π o ∧ ∀ r ∈ rs, ∃ r', PRel w r r' ∧ MayRead' w π r'
 
+/-- The unrestricted simulation follows every read. For the accepting query,
+only reads whose elements can carry instances need to be followed. -/
+def StepCovData (w : World) (π : Place) (rs : List Place) (o : Outcome) : Prop :=
+  Covered w π o ∧ ∀ r ∈ rs, (w.Rows → ¬ DataRead w r) → ∃ r', PRel w r r' ∧ MayRead' w π r'
+
+theorem StepCov.data {w : World} {π : Place} {rs : List Place} {o : Outcome}
+    (h : StepCov w π rs o) : StepCovData w π rs o := ⟨h.1, fun r hr _ => h.2 r hr⟩
+
+theorem StepCovData.all {w : World} {π : Place} {rs : List Place} {o : Outcome}
+    (h : StepCovData w π rs o) (hn : ¬ w.Rows) : StepCov w π rs o :=
+  ⟨h.1, fun r hr => h.2 r hr (fun hr => absurd hr hn)⟩
+
 /-- The places that a source rule reads have, in `M`, outcomes of the source world, covered at every
 related target place. -/
 def ReadsCov (w₁ w₂ : World) (M : Memo) (rs : List Place) : Prop :=
@@ -188,9 +224,13 @@ structure SimWorlds (w₁ w₂ : World) (O₁ O₂ : Key → Prop) : Prop where
   pend₂ : ∀ k k' rv, O₂ k → w₂.ctx.req k' = some rv →
     w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k
   sup₁ : ∀ Φ l, w₁.Supplies Φ l → ∃ k, Key.Matches (Φ.keyOf l) k ∧ O₁ k
+  noRows : ∀ {Φ l}, w₁.Supplies Φ l → ¬ w₁.Rows ∧ ¬ w₂.Rows
   sup₂ : ∀ {Φ₁ Φ₂ : Frame} {l : Nat} {K : Key}, FRel w₂ Φ₁ Φ₂ →
     (w₂.Rows → Ren.MS w₁.ctx.evidence Φ₁.instance.definition Φ₁.instance.path) →
     Φ₂.instance.argument l = none → Key.Matches (Φ₁.keyOf l) K → O₂ K → w₂.Supplies Φ₂ l
+  inherited : ∀ {Φ : Frame} {l D m}, w₂.Rows → Φ.instance.argument l = none →
+    w₂.ctx.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
+    m.expr.IsGiven → m.ty.Suppliable → w₂.Supplies Φ l
   nolist₂ : ¬ w₂.Rows → ∀ {K p : Key} {l d : Nat} {D : Definition} {m : MemberDecl} {E : Elem},
     O₂ K → K = p ++ [.label l] → w₂.ctx.evidence.site p = some d →
     w₂.ctx.prog.definitions[d]? = some D → D.member l = some m → m.ty ≠ .list E
@@ -232,6 +272,7 @@ requests of the target may give rows, the frame of the place is at the site of i
 that the path of its instance stands for has the definition of the instance (`Ren.MS`). -/
 structure LocalAgree (w₁ w₂ : World) (O₁ O₂ : Key → Prop) (π : Place) : Prop where
   keys : ∀ K, w₁.Consults π K → KeyAgree w₁ w₂ O₁ O₂ K
+  good : w₂.Rows → GoodP w₁ w₁.ctx.ann π
   sited : w₂.Rows → Ren.MS w₁.ctx.evidence π.frame.instance.definition π.frame.instance.path
 
 /-- The two worlds agree on the keys that the source consults for what a place may be, at places in

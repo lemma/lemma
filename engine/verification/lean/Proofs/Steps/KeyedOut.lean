@@ -3,7 +3,7 @@ public import Proofs.Steps.KeyedReqs
 public import Proofs.Steps.KeyedRaiseAll
 
 /-! `keyed_rows` and `keyed_out` of `engine/src/core/eval/keyed.rs` against `keyedOut`. The raising of
-violations (`raise_all`) is in `KeyedRaiseAll`. -/
+violations uses the ordered sources of `KeyedRaiseAll`. -/
 
 @[expose] public section
 

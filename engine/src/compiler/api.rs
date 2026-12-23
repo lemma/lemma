@@ -17,7 +17,11 @@ pub use data::{Data, InputValue};
 
 use crate::compiler::{lower, parsing, resolve, Error, ResourceLimits, Selection};
 use crate::runtime::{ExecutionPlan, Span};
-use std::{collections::BTreeMap, sync::Arc};
+use resolve::{Catalog, Family};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, RwLock},
+};
 
 /// Source text with an optional label for diagnostics. Pass the text or a `(label, text)` pair.
 pub struct Document<'a> {
@@ -159,10 +163,6 @@ pub struct Spec {
     pub location: Span,
 }
 
-type Family = (Option<String>, String);
-
-type Catalog = BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>;
-
 #[derive(Clone, Default)]
 /// A catalog of source declarations. Load documents in any order, then
 /// select a root with [`Engine::plan`]. Use [`Engine::validate`] to check the entire catalog.
@@ -180,7 +180,17 @@ type Catalog = BTreeMap<Family, BTreeMap<Option<u64>, Arc<Spec>>>;
 /// ```
 pub struct Engine {
     specs: Arc<Catalog>,
+    prepared: Arc<RwLock<Prepared>>,
     documents: usize,
+}
+
+// Shared by clones of one immutable catalog. A family may have been
+// requested independently (including the standard library), so the number
+// of plans cannot tell us whether the entire workspace passed validation.
+#[derive(Default)]
+struct Prepared {
+    families: BTreeMap<Family, Plan>,
+    validated: bool,
 }
 
 impl Engine {
@@ -191,6 +201,14 @@ impl Engine {
     /// Check every loaded root at every boundary of its reachable composition.
     /// Independent field and binding errors are returned in source order.
     pub fn validate(&self) -> Result<(), Vec<Error>> {
+        if self
+            .prepared
+            .read()
+            .expect("BUG: poisoned plan cache")
+            .validated
+        {
+            return Ok(());
+        }
         let errors: Vec<_> = self
             .validation_errors()
             .flat_map(|error| match error {
@@ -199,10 +217,18 @@ impl Engine {
             })
             .collect();
         if errors.is_empty() {
+            self.mark_validated();
             Ok(())
         } else {
             Err(errors)
         }
+    }
+
+    fn mark_validated(&self) {
+        self.prepared
+            .write()
+            .expect("BUG: poisoned plan cache")
+            .validated = true;
     }
 
     /// Replace a named document atomically. Previously prepared plans remain independent.
@@ -217,20 +243,20 @@ impl Engine {
 
     fn edit(&mut self, label: &str, source: Option<&str>) -> Result<(), Error> {
         let mut next = self.clone();
-        let mut found = false;
+        let mut changed = BTreeSet::new();
         let mut dependency = None;
-        Arc::make_mut(&mut next.specs).retain(|_, versions| {
+        Arc::make_mut(&mut next.specs).retain(|family, versions| {
             versions.retain(|_, spec| {
                 let matches = spec.location.file == label;
                 if matches {
-                    found = true;
+                    changed.insert(family.clone());
                     dependency = spec.dependency.clone();
                 }
                 !matches
             });
             !versions.is_empty()
         });
-        if !found {
+        if changed.is_empty() {
             return Err(crate::compiler::error(
                 &Span {
                     file: label.into(),
@@ -241,18 +267,21 @@ impl Engine {
             ));
         }
         if let Some(text) = source {
-            next.load_document(dependency, (label, text).into())?;
+            next.load_document(dependency, (label, text).into(), changed)?;
+        } else {
+            next.invalidate(&changed);
         }
         if let Some(error) = next.validation_errors().next() {
             return Err(error);
         }
+        next.mark_validated();
         *self = next;
         Ok(())
     }
 
     /// Add all declarations atomically. Imports resolve when selecting a plan.
     pub fn load<'a>(&mut self, document: impl Into<Document<'a>>) -> Result<(), Error> {
-        self.load_document(None, document.into())
+        self.load_document(None, document.into(), BTreeSet::new())
     }
 
     /// Load a dependency bundle. Its identifier supplies the repository for
@@ -264,13 +293,18 @@ impl Engine {
     ) -> Result<(), Error> {
         let qualifier = parsing::parse_repository_qualifier_str(repository)
             .map_err(|error| Error::Parse(Box::new(error)))?;
-        self.load_document(Some(qualifier.name.to_ascii_lowercase()), document.into())
+        self.load_document(
+            Some(qualifier.name.to_ascii_lowercase()),
+            document.into(),
+            BTreeSet::new(),
+        )
     }
 
     fn load_document(
         &mut self,
         dependency: Option<String>,
         Document { label, source }: Document<'_>,
+        mut changed: BTreeSet<Family>,
     ) -> Result<(), Error> {
         let file = format!("source-{}.lemma", self.documents + 1);
         let label = label.unwrap_or(&file);
@@ -280,7 +314,7 @@ impl Engine {
         };
         let (program, parsed) =
             super::parse_document(label, source, &ResourceLimits::representation(), origin)?;
-        let additions = resolve::user_catalog(&parsed, source, &program, dependency.as_deref())?;
+        let additions = resolve::user_catalog(parsed, source, &program, dependency.as_deref())?;
         for (family, versions) in &additions {
             if let Some(repo) = &family.0 {
                 let first = self
@@ -291,44 +325,54 @@ impl Engine {
                     let spec = loaded.values().next().expect("BUG: empty spec family");
                     if owner == &family.0 && spec.dependency != dependency {
                         let existing = spec.dependency.as_deref().unwrap_or("the workspace");
-                        let (_, at) = versions.values().next().expect("BUG: empty spec family");
+                        let added = versions.values().next().expect("BUG: empty spec family");
                         return Err(crate::compiler::error(
-                            at,
+                            &added.location,
                             format!("repository {repo} already belongs to {existing}"),
                         ));
                     }
                 }
             }
             if let Some(existing) = self.specs.get(family) {
-                for (start, (_, at)) in versions {
+                for (start, added) in versions {
                     if let Some(first) = existing.get(start) {
                         return Err(Error::DuplicateSpec {
                             first: first.location.clone(),
-                            second: at.clone(),
+                            second: added.location.clone(),
                         });
                     }
                 }
             }
         }
-        let source: Arc<str> = source.into();
+        changed.extend(additions.keys().cloned());
+        let specs = Arc::make_mut(&mut self.specs);
         for (family, versions) in additions {
-            let repository = family.0.clone();
-            let entries = Arc::make_mut(&mut self.specs).entry(family).or_default();
-            for (start, (spec, location)) in versions {
-                entries.insert(
-                    start,
-                    Arc::new(Spec {
-                        dependency: dependency.clone(),
-                        repository: repository.clone(),
-                        declaration: spec.clone(),
-                        source: source.clone(),
-                        location,
-                    }),
-                );
-            }
+            specs.entry(family).or_default().extend(versions);
         }
+        self.invalidate(&changed);
         self.documents += 1;
         Ok(())
+    }
+
+    // A changed boundary can affect a consumer even if it never selected
+    // the edited declaration itself. Invalidate the entire consulted family.
+    fn invalidate(&mut self, changed: &BTreeSet<Family>) {
+        let prepared = self.prepared.read().expect("BUG: poisoned plan cache");
+        let families = prepared
+            .families
+            .iter()
+            .filter(|(_, plan)| plan.dependencies.is_disjoint(changed))
+            .map(|(family, plan)| {
+                let mut retained = plan.clone();
+                retained.catalog = self.specs.clone();
+                (family.clone(), retained)
+            })
+            .collect();
+        drop(prepared);
+        self.prepared = Arc::new(RwLock::new(Prepared {
+            families,
+            validated: false,
+        }));
     }
 
     /// Declarations loaded into this catalog, without version selection.
@@ -397,53 +441,52 @@ impl Engine {
     /// Prepare all versions of a root and its reachable dependencies once.
     pub fn plan<'a>(&self, spec: impl Into<SpecName<'a>>) -> Result<Plan, Error> {
         let SpecName { repository, name } = spec.into();
-        let repository = repository.map(str::to_ascii_lowercase);
-        let repository = repository.as_deref();
-        let catalog = self.resolution_catalog();
+        let family = (
+            repository.map(str::to_ascii_lowercase),
+            name.to_ascii_lowercase(),
+        );
         let at = Span {
             file: "selection".into(),
             start: 0,
             end: name.len(),
         };
-        let start = resolve::first_start(&catalog, repository, &name.to_ascii_lowercase(), None)?;
+        self.family_plan(&family, &at)
+    }
+
+    fn family_plan(&self, family: &Family, at: &Span) -> Result<Plan, Error> {
+        if let Some(plan) = self
+            .prepared
+            .read()
+            .expect("BUG: poisoned plan cache")
+            .families
+            .get(family)
+        {
+            return Ok(plan.clone());
+        }
+        let repository = family.0.as_deref();
+        let name = &family.1;
+        let start = resolve::first_start(&self.specs, repository, name, None)?;
         let root = Selection {
             repository,
             name,
             instant: start.unwrap_or(0),
         };
-        self.plan_in(&catalog, root, &at, true)
-    }
-
-    fn resolution_catalog(&self) -> resolve::Catalog<'_> {
-        let mut catalog = self
-            .specs
-            .iter()
-            .map(|(family, versions)| {
-                (
-                    family.clone(),
-                    versions
-                        .iter()
-                        .map(|(start, spec)| (*start, (&spec.declaration, spec.location.clone())))
-                        .collect(),
-                )
-            })
-            .collect();
-        resolve::include_standard(&mut catalog);
-        catalog
+        let plan = self.plan_in(root, at, true)?;
+        let mut prepared = self.prepared.write().expect("BUG: poisoned plan cache");
+        Ok(prepared
+            .families
+            .entry(family.clone())
+            .or_insert(plan)
+            .clone())
     }
 
     /// Isolate one declaration only when recovering validation diagnostics.
-    fn plan_in(
-        &self,
-        catalog: &resolve::Catalog,
-        root: Selection<'_>,
-        at: &Span,
-        family: bool,
-    ) -> Result<Plan, Error> {
+    fn plan_in(&self, root: Selection<'_>, at: &Span, family: bool) -> Result<Plan, Error> {
         let mut wrapper = parsing::LemmaSpec::new("#family".into());
+        let mut resolution = resolve::Resolution::new(&self.specs);
         let scopes = if family {
             resolve::family(
-                catalog,
+                &mut resolution,
                 at,
                 root,
                 &ResourceLimits::representation(),
@@ -451,7 +494,7 @@ impl Engine {
             )?
         } else {
             resolve::resolve_catalog(
-                catalog,
+                &mut resolution,
                 at,
                 root,
                 &ResourceLimits::representation(),
@@ -462,6 +505,8 @@ impl Engine {
             let mut labels: indexmap::IndexMap<_, _> = selected
                 .labels
                 .iter()
+                // Recursive self bindings supply row arguments and have no root outcome.
+                .filter(|&(_, &label)| selected.recursive_template != Some(label))
                 .map(|(&name, &label)| (name.to_owned(), label))
                 .collect();
             let spec = &selected.spec;
@@ -496,10 +541,11 @@ impl Engine {
         )?;
         let execution = admitted.prepare().map_err(Error::Admission)?;
         Ok(Plan {
-            catalog: self.clone(),
+            catalog: self.specs.clone(),
+            dependencies: Arc::new(resolution.dependencies()),
             formats: Arc::new(formats),
-            bounds,
-            labels,
+            bounds: Arc::new(bounds),
+            labels: Arc::new(labels),
             execution: Arc::new(execution),
         })
     }
@@ -568,11 +614,13 @@ impl AnswerFormats {
 
 type Labels = Arc<indexmap::IndexMap<String, usize>>;
 /// One prepared family, shared across independent evaluations.
+#[derive(Clone)]
 pub struct Plan {
-    catalog: Engine,
+    catalog: Arc<Catalog>,
+    dependencies: Arc<BTreeSet<Family>>,
     formats: Arc<lower::display::Formats>,
-    bounds: BTreeMap<(usize, usize), Option<Vec<Bound>>>,
-    labels: BTreeMap<usize, Labels>,
+    bounds: Arc<lower::Bounds>,
+    labels: Arc<BTreeMap<usize, Labels>>,
     execution: Arc<ExecutionPlan>,
 }
 
@@ -615,7 +663,6 @@ impl Plan {
         use std::ops::Bound::{Excluded, Unbounded};
         let identity = &self.execution.sources().definitions[public].identity;
         self.catalog
-            .specs
             .get(&(identity.repository.clone(), identity.name.clone()))?
             .range((Excluded(identity.effective_from), Unbounded))
             .next()?
@@ -651,7 +698,6 @@ impl Plan {
             return Some(resolve::standard());
         }
         self.catalog
-            .specs
             .get(&(identity.repository.clone(), identity.name.clone()))?
             .get(&identity.effective_from)
             .map(AsRef::as_ref)
@@ -776,7 +822,7 @@ impl Plan {
         let (input, supplied) = data.into_input(self, instant, public, clock)?;
         let answer = self
             .execution
-            .evaluate_shared_at(instant, input)
+            .deferred_at(instant, input)
             .map_err(Error::Input)?;
         Ok(Answer::new(
             Arc::new(AnswerFormats {
@@ -788,5 +834,261 @@ impl Plan {
             answer,
             self.labels[&public].clone(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Arc, Data, Engine};
+
+    #[test]
+    fn temporal_answers_preserve_values_violations_and_explanations_in_any_read_order() {
+        let mut engine = Engine::new();
+        engine
+            .load(
+                "spec tariff
+data quantity: number
+rule fee: quantity * 2
+spec bill 2025
+uses tariff
+rule total: tariff.fee
+rule discount: 10
+spec bill 2026
+uses tariff
+rule discount: 15
+rule total: tariff.fee + 1",
+            )
+            .unwrap();
+        let plan = engine.plan("bill").unwrap();
+        for (year, discount, total) in [("2025", 10, 6), ("2026", 15, 7)] {
+            for complete in [true, false] {
+                let evaluate = || {
+                    let data = if complete {
+                        crate::data! {"tariff.quantity": 3}
+                    } else {
+                        Data::new()
+                    };
+                    plan.evaluate(year, year, data).unwrap()
+                };
+                let selected = evaluate();
+                let result = &selected["total"];
+                if complete {
+                    assert_eq!(*result, total);
+                } else {
+                    assert_eq!(result.violations().len(), 1);
+                }
+                let trace = serde_json::to_vec(result.explain()).unwrap();
+                assert_eq!(selected["discount"], discount);
+                let reversed = evaluate();
+                assert_eq!(reversed["discount"], discount);
+                let nested = reversed.get("tariff.fee").unwrap();
+                if complete {
+                    assert_eq!(nested, 6);
+                } else {
+                    assert_eq!(nested.violations().len(), 1);
+                }
+                assert_eq!(
+                    serde_json::to_vec(reversed["total"].explain()).unwrap(),
+                    trace
+                );
+                assert_eq!(
+                    serde_json::to_vec(&selected).unwrap(),
+                    serde_json::to_vec(&reversed).unwrap()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn failed_validation_rechecks_diagnostics_after_a_new_dependency_boundary() {
+        let invoice = "spec invoice 2025\nuses tariff\nrule fee: tariff.rate";
+        let rates = "spec tariff 2025\nrule rate: 3";
+        let revision = "spec tariff 2026\nrule levy: 4";
+        let mut engine = Engine::new();
+        engine.load(("rates.lemma", rates)).unwrap();
+        engine.load(("invoice.lemma", invoice)).unwrap();
+        engine.validate().unwrap();
+        let original = engine.clone();
+        let saved = engine.plan("invoice").unwrap();
+
+        engine.load(("revision.lemma", revision)).unwrap();
+        // An explicitly prepared standard family cannot stand in for the
+        // invoice that the new boundary invalidated.
+        engine.plan(("lemma", "std")).unwrap();
+        engine.plan("tariff").unwrap();
+        let mut fresh = Engine::new();
+        fresh.load(("rates.lemma", rates)).unwrap();
+        fresh.load(("invoice.lemma", invoice)).unwrap();
+        fresh.load(("revision.lemma", revision)).unwrap();
+        let diagnostics = fresh.validate().unwrap_err();
+        let [super::Error::Source { at, message }] = diagnostics.as_slice() else {
+            panic!("expected a missing rate at the new boundary, got {diagnostics:?}");
+        };
+        assert_eq!(at.file, "invoice.lemma");
+        assert!(message.contains("rate"));
+        for _ in 0..2 {
+            let errors = engine.validate().unwrap_err();
+            let [super::Error::Source {
+                at: site,
+                message: detail,
+            }] = errors.as_slice()
+            else {
+                panic!("expected the same missing rate, got {errors:?}");
+            };
+            assert_eq!((site, detail), (at, message));
+        }
+        original.validate().unwrap();
+        assert!(Arc::ptr_eq(
+            &saved.execution,
+            &original.plan("invoice").unwrap().execution
+        ));
+        engine.remove("revision.lemma").unwrap();
+        engine.validate().unwrap();
+        assert_eq!(
+            engine
+                .evaluate("invoice", "2027", "2027", Data::new())
+                .unwrap()["fee"],
+            3
+        );
+    }
+
+    #[test]
+    fn unrelated_edits_reuse_plans_and_failed_edits_preserve_the_snapshot() {
+        let mut engine = Engine::new();
+        engine
+            .load(("rates.lemma", "spec tariff\nrule rate: 3"))
+            .unwrap();
+        engine
+            .load((
+                "invoice.lemma",
+                "spec invoice\nuses tariff\nrule fee: tariff.rate",
+            ))
+            .unwrap();
+        let invoice = engine.plan("invoice").unwrap();
+        let mut edited = engine.clone();
+        edited
+            .load(("stock.lemma", "spec stock\nrule quantity: 20"))
+            .unwrap();
+        edited
+            .replace("stock.lemma", "spec stock\nrule quantity: 15")
+            .unwrap();
+        let retained = edited.plan("invoice").unwrap();
+        assert!(Arc::ptr_eq(&retained.execution, &invoice.execution));
+        assert!(Arc::ptr_eq(&retained.catalog, &edited.specs));
+        edited.remove("stock.lemma").unwrap();
+        assert!(edited.remove("rates.lemma").is_err());
+        assert!(edited
+            .replace("rates.lemma", "spec tariff\nrule levy: 4")
+            .is_err());
+        let plan = edited.plan("invoice").unwrap();
+        assert!(Arc::ptr_eq(&plan.execution, &invoice.execution));
+        assert_eq!(
+            plan.evaluate("2026", "2026", Data::new()).unwrap()["fee"],
+            3
+        );
+    }
+
+    #[test]
+    fn removal_rechecks_the_predecessor_of_a_pinned_selection() {
+        let mut engine = Engine::new();
+        engine
+            .load(("base.lemma", "spec tariff 2025\nrule levy: 2"))
+            .unwrap();
+        engine
+            .load(("revision.lemma", "spec tariff 2026\nrule rate: 3"))
+            .unwrap();
+        engine
+            .load((
+                "bill.lemma",
+                "spec bill 2025\nuses tariff 2026-01-01\nrule fee: tariff.rate",
+            ))
+            .unwrap();
+        engine.validate().unwrap();
+        let original = engine.plan("bill").unwrap();
+        let error = engine.remove("revision.lemma").unwrap_err();
+        let super::Error::Source { at, .. } = error else {
+            panic!("expected an invalid rate reference, got {error:?}");
+        };
+        assert_eq!(at.file, "bill.lemma");
+        assert!(Arc::ptr_eq(
+            &original.execution,
+            &engine.plan("bill").unwrap().execution
+        ));
+        engine
+            .replace("base.lemma", "spec tariff 2025\nrule rate: 2")
+            .unwrap();
+        engine.remove("revision.lemma").unwrap();
+        assert_eq!(
+            engine
+                .evaluate("bill", "2027", "2027", Data::new())
+                .unwrap()["fee"],
+            2
+        );
+        assert_eq!(
+            original.evaluate("2027", "2027", Data::new()).unwrap()["fee"],
+            3
+        );
+    }
+
+    #[test]
+    fn validated_family_is_shared_only_with_its_catalog_snapshot() {
+        let mut engine = Engine::new();
+        engine
+            .load(
+                "spec tariff
+rule rate: 3
+spec line
+uses tariff
+rule price: tariff.rate * 2
+spec bill
+uses line
+rule total: line.price",
+            )
+            .unwrap();
+        engine.validate().unwrap();
+        let validated = engine.prepared.read().unwrap().families[&(None, "bill".into())]
+            .execution
+            .clone();
+        let original = engine.plan("BILL").unwrap();
+        assert!(Arc::ptr_eq(&validated, &original.execution));
+
+        let mut updated = engine.clone();
+        updated
+            .load(("tariff.lemma", "spec tariff 2027\nrule rate: 5"))
+            .unwrap();
+        let revised = updated.plan("bill").unwrap();
+        assert_eq!(
+            revised.evaluate("2026", "2027", Data::new()).unwrap()["total"],
+            6
+        );
+        assert_eq!(
+            revised.evaluate("2027", "2027", Data::new()).unwrap()["total"],
+            10
+        );
+        assert_eq!(
+            original.evaluate("2027", "2027", Data::new()).unwrap()["total"],
+            6
+        );
+        assert!(Arc::ptr_eq(
+            &validated,
+            &engine.plan("bill").unwrap().execution
+        ));
+
+        updated
+            .replace("tariff.lemma", "spec tariff 2027\nrule rate: 7")
+            .unwrap();
+        assert_eq!(
+            updated
+                .evaluate("bill", "2027", "2027", Data::new())
+                .unwrap()["total"],
+            14
+        );
+        updated.remove("tariff.lemma").unwrap();
+        assert_eq!(
+            updated
+                .evaluate("bill", "2027", "2027", Data::new())
+                .unwrap()["total"],
+            6
+        );
     }
 }

@@ -95,10 +95,7 @@ theorem key_ok_spec {rp : ir.program.Program} {members : eval.table.KeyTable}
     simp only [↓reduceIte]
     step as ⟨dr1, h1⟩
     rw [h1, hdr]
-    step with (key_shape_spec ht d (by rw [List.getElem?_eq_getElem hd, hdr]) hD) as ⟨o, ho⟩
-    have valid := KeyShape.valid_iff hn ho
-    cases o with
-    | none => simpa [spec_ok] using valid
-    | some b => cases b <;> simpa [spec_ok] using valid
+    refine spec_mono (key_shape_spec ht d (by rw [List.getElem?_eq_getElem hd, hdr]) hD) ?_
+    exact fun _ ho => KeyShape.valid_iff hn ho
 
 end Lemma.Link.Meas

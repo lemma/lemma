@@ -335,17 +335,6 @@ theorem dimension_scaled_checked {d : Slice (Usize × I64)} (hd : DimShape d.val
       simp [primitives.try_scaled,h,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
-theorem dimension_scaled_spec {d : Slice (Usize × I64)} (hd : DimShape d.val) (n : I64) :
-    primitives.dimension_scaled d n ⦃ r =>
-      (∃ out, r = some out ∧ DimShape out.val ∧ dimOf out.val = n.val • dimOf d.val) ∨
-      (r = none ∧ ∃ p ∈ d.val, 2 ^ 40 < (n.val * p.2.val).natAbs) ⦄ := by
-  obtain ⟨r,meaning,checked⟩ := dimension_scaled_checked hd n
-  have call := checked.direct
-  simp only [primitives.dimension_scaled,call,bind_ok,uncurry,plan.types.copied,spec_ok]
-  rcases meaning with ⟨out,h,shape,value,_⟩ | overflow
-  · exact .inl ⟨out,h,shape,value⟩
-  · exact .inr overflow
-
 /-- A whole number as an `i64`: none only outside the range. -/
 theorem small_integer_spec {a : math.rationals.Rational} (ha : Rational.Wf a) {m : ℤ}
     (hm : Rational.toQ a = m) :

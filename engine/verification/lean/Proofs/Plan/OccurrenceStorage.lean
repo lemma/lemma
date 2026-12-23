@@ -215,9 +215,7 @@ theorem counted_roots {d : Usize} {dl : Nat} {D : Definition}
       plan.room.count_rows (alloc.vec.Vec.len rd.members) (alloc.vec.Vec.deref rd.tables) =
         ok (.Ok n) ∧ n.val = (D.rootsOf A dl).length ∧ n.val = rootCount rd := by
   obtain ⟨rd,get,rep⟩ := PremDef_of_rep prog hd hD
-  have total := PlanRoom.definition_sum (List.Forall₂.cons rep List.Forall₂.nil)
-  simp only [List.map_cons,List.map_nil,List.sum_cons,List.sum_nil,Nat.add_zero,
-    PlanRoom.definitionItems,rep.1.length_eq,rep.2.2.length_eq] at total
+  have total := PlanRoom.table_rows_sum rep.2.2
   have size : (D.rootsOf A dl).length =
       rd.members.val.length + (rd.tables.val.map PlanRoom.rows).sum := by
     rw [rootsOf_eq,List.length_append,List.length_flatMap,rep.1.length_eq]

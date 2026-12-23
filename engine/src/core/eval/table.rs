@@ -5,6 +5,50 @@
 use crate::eval::heap::{empty_slot, mix};
 use crate::eval::storage::{clear_slots, grown_count, reserve, reserve_index, Stop, Storage};
 
+use crate::plan::occurrences::Direct;
+use crate::plan::typing::Slot;
+
+/// Index entries and their ordered positions share the caller's storage.
+pub(super) trait IndexBuffer: Slot<usize> {
+    fn index(&mut self) -> Result<KeyTable, Stop>;
+    fn remember(
+        &mut self,
+        seen: &mut KeyTable,
+        key: (usize, usize, usize),
+        value: usize,
+    ) -> Result<bool, Stop>;
+}
+
+impl IndexBuffer for Direct {
+    fn index(&mut self) -> Result<KeyTable, Stop> {
+        Ok(KeyTable::new())
+    }
+
+    fn remember(
+        &mut self,
+        seen: &mut KeyTable,
+        key: (usize, usize, usize),
+        value: usize,
+    ) -> Result<bool, Stop> {
+        Ok(seen.insert(key, value))
+    }
+}
+
+impl<M: Storage> IndexBuffer for M {
+    fn index(&mut self) -> Result<KeyTable, Stop> {
+        KeyTable::try_new(self)
+    }
+
+    fn remember(
+        &mut self,
+        seen: &mut KeyTable,
+        key: (usize, usize, usize),
+        value: usize,
+    ) -> Result<bool, Stop> {
+        seen.try_insert(key, value, self)
+    }
+}
+
 /// An entry: a key and its value.
 #[derive(Clone, Copy)]
 pub struct KeyEntry {

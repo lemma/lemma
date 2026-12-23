@@ -101,7 +101,7 @@ theorem applied_definition_agree (self : eval.context.Ctx) (d nm : Usize) {P : P
 theorem is_given_agree (self : eval.context.Ctx) (m : ir.program.Member) (dm : MemberDecl)
     (hm : MemberRep self.program.exprs.nodes.val m dm) :
     eval.context.Ctx.is_given self m ⦃ r => r = true ↔ dm.expr.IsGiven ⦄ := by
-  obtain ⟨_, _, _, hex⟩ := hm
+  obtain ⟨_, _, _, hex, _⟩ := hm
   generalize dm.expr = ex at hex ⊢
   unfold eval.context.Ctx.is_given
   have hlt : m.expr.val < self.program.exprs.nodes.val.length := by

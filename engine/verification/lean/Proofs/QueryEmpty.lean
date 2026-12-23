@@ -318,3 +318,23 @@ theorem static_union (c : Ctx) (A : Annotations) (π : Place) (k : Key) :
 
 end EmptyQuery
 end Lemma.Ir
+
+namespace Lemma.Proofs
+
+open Lemma.Ir
+
+/-- The request that supplies nothing names the empty key only. -/
+theorem requestWork_empty (c : Ctx) : c.empty.requestWork = 1 := by
+  have hv : c.empty.reqVals = ∅ := by
+    ext y; simp [Ctx.reqVals, Ctx.empty]
+  have hp : c.empty.reqPaths = {[]} := by
+    ext k
+    simp only [Ctx.reqPaths, hv]
+    simp [Ctx.empty]
+  have hi : c.empty.requestIndex = 0 := by
+    unfold Ctx.requestIndex
+    rw [hp, hv]
+    exact Nat.sInf_eq_zero.mpr (Or.inl (by simp))
+  simp [Ctx.requestWork, Ctx.requestPaths, hv, hp, hi]
+
+end Lemma.Proofs

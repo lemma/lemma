@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.DirectOperators
+public import Proofs.Machine.ReadsRoom
 
 public import Proofs.Query.RustSearchLeavesF
 public import Proofs.Query.RustSearchModes
@@ -110,7 +112,7 @@ def GivenKnown (nodes : List ir.program.Node) (heap : eval.heap.Heap) (c : Ctx) 
     c.req (π.frame.instance.path ++ [.label l]) = some rv → ReqStepRoom rv ∧
     ∀ D m, c.prog.definitions[π.frame.instance.definition]? = some D → D.member l = some m →
       KnownRep nodes heap c (Memo.ofEntries F) (Shape c π.frame.instance.definition l m.ty rv)
-        known rv ∧ KnownReadsRoom heap known rv
+        known rv ∧ ReadBudget heap known rv
 
 /-- **The world of a set of outcomes given**: the context and the heap, and the sets given, each
 the rep of the exact record of a good place. -/
@@ -189,7 +191,7 @@ theorem knownRep_mono {nodes : List ir.program.Node} {h h' : eval.heap.Heap} {c 
   | Wrong => trivial
 
 theorem knownReadsRoom_mono {h h' : eval.heap.Heap} {known : eval.given.KnownPaths} {rv : ReqVal}
-    (hk : KnownReadsRoom h known rv) (he : HeapExtends h h') : KnownReadsRoom h' known rv := by
+    (hk : ReadBudget h known rv) (he : HeapExtends h h') : ReadBudget h' known rv := by
   obtain ⟨ns, h8, h9⟩ := hk
   refine ⟨ns, h8.imp fun _ _ hx => ?_, h9⟩
   obtain ⟨q, kp, a1, a2, a3⟩ := hx
@@ -307,7 +309,11 @@ theorem nodeBody (P : SearchAt w A look heap ps R place π mode fixedR F) {fs : 
     rw [hgn]
     exact stepRefines.2.2.2.2.1 look.ctx heap' w.ctx memo _ place π look.reps.followed.known l fb lu
       fbu ⟨hEnv, hp', hfits, hhas, hSide⟩ hl hgn
-      fun rv h1 h2 => (P.known.mono hk.1 (nodeLe fs)) l fb rv hl h1 h2
+      fun rv h1 h2 => by
+        obtain ⟨fit,known⟩ := (P.known.mono hk.1 (nodeLe fs)) l fb rv hl h1 h2
+        refine ⟨fit,fun D m hD hm => ?_⟩
+        obtain ⟨paths,budget⟩ := known D m hD hm
+        exact ⟨paths,budget.room⟩
   · have hrun : nodeRun look heap' memo place =
         eval.steps.step look.ctx heap' memo place 0#usize := by
       unfold nodeRun
@@ -409,7 +415,7 @@ theorem hyp (P : SearchAt w A look heap ps R place π mode fixedR F) :
 theorem search (P : SearchAt w A look heap ps R place π mode fixedR F)
     (fixed : Slice eval.outcome.Entry) (hfx : fixed.val = fixedR)
     (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
-    eval.query.astep.search heap look place mode fixed more ⦃ SearchPost P.loop more ⦄ :=
+    Lemma.Link.QueryLists.directSearch heap look place mode fixed more ⦃ SearchPost P.loop more ⦄ :=
   search_spec P.hyp fixed more hfx P.env.wf.2.2.1 P.env.small P.fixRep P.fix.nodup hmore
 
 /-- **An `Ok` of the search**: no leaf misses a place, and the outcomes and the reads gathered are

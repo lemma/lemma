@@ -228,18 +228,18 @@ theorem tail_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
     unfold eval.context.ApplicationSearch.visit
     rw [slice_index_ok (v := s) (by rw [hs]; exact hnode),bind_ok]
     have recordOk : ∀ label, appName node = some label →
-        eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record () kt v (du,label,0#usize) ⟨owner,id⟩ = ok (.Ok (),(),kt1,v3) := by
+        Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record () kt v (du,label,0#usize) ⟨owner,id⟩ = ok (.Ok (),(),kt1,v3) := by
       intro label named
       rw [named] at record
       obtain ⟨⟨added,t⟩,insert,rest⟩ := (bind_eq_ok ..).mp record
       cases added <;> simp only [uncurry,Bool.false_eq_true,ite_false,ite_true,bind_ok] at rest
       · obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective rest)
         simp [
-          eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record,insert]
+          Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record,insert]
       · obtain ⟨apps,write,endEq⟩ := (bind_eq_ok ..).mp rest
         obtain ⟨rfl,rfl⟩ := Prod.mk.inj (ok_injective endEq)
         simp [
-          eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record,insert,write]
+          Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record,insert,write]
     have noName : appName node = none → kt = kt1 ∧ v = v3 := by
       intro absent
       rw [absent] at record

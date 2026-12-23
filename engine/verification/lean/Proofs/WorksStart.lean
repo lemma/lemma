@@ -3,6 +3,7 @@ module
 public import Specification.Link.Works
 public import Proofs.QueryCleanEntry
 public import Proofs.QueryOutcomeFrameHold
+public import Proofs.RecursiveRowAdmission
 
 /-! **What is in the frames of an answer** (`answer_hold`): the instances and the binders in the frame of
 the place of an entry are those that the rules make: the root, the rows of the request, what an entry
@@ -25,7 +26,7 @@ structure Makes (c : Ctx) (es : List Entry) (C : Check) : Prop where
   app : ∀ {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)}, HasEntry es ⟨Φ, .apply f n args⟩ →
     HoldF C Φ → C.inst (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
       (args.map fun a => (a.1, .pending a.2 Φ)))
-  row : ∀ d p, C.inst (.mk d p [])
+  row : ∀ i l d j, C.inst i → C.inst (c.prog.rowInstance i l d j)
   bind : ∀ {Φ : Frame} {e l b : Expr} {v : Value} {ts : List Thunk} {t : Thunk} {j : Nat},
     HasEntry es ⟨Φ, e⟩ → HoldF C Φ → e.bodyOp? = some (l, b) →
     Memo.ofEntries es ⟨Φ, l⟩ = some (.val v) → v.asList? = some ts → ts[j]? = some t →
@@ -38,7 +39,8 @@ theorem entry_hold (hA : IsAnswer c es) (H : Makes c es C) : ∀ (i : Nat) (e : 
   | _ i ih =>
     intro e he hF
     have hm : HasEntry es e.place := ⟨e, List.mem_of_getElem? he, rfl⟩
-    refine step_hold H.root (fun f n args hx => ?_) (fun l fb D m dd n _ _ _ _ _ _ j _ => H.row _ _)
+    refine step_hold H.root (fun f n args hx => ?_) (fun l fb D m dd n _ _ _ _ _ _ j _ =>
+      H.row _ l dd (j+1) hF.instance'.holds)
       (fun l b v ts hb hl hv j t ht => ?_) (fun r o hm hFr => ?_) hF (hA.2 i e he)
     · exact H.app (by rw [← hx]; exact hm) hF
     · exact H.bind hm hF hb (ofEntries_take_some hl) hv ht
@@ -94,12 +96,20 @@ theorem clean_of_hold {P : Program} : ∀ {Φ : Frame}, HoldF (cleanCheck P A) �
   | .mk _ [] ow, h => (show CleanI P A _ from h.instance'.holds).frameOf ow
   | .mk _ (b :: _) _, h => h.binds 0 b rfl
 
+theorem clean_row {P : Program} {A : Annotations} {i : Instance} (hi : CleanI P A i)
+    (l d j : Nat) : CleanI P A (P.rowInstance i l d j) := by
+  refine .mk ?_
+  intro a ha
+  obtain ⟨_,y,_,_,_,eq⟩ := RecursiveRows.captured_origin (P := P) (i := i) (l := l) ha
+  rw [eq]
+  exact .pending (hi.frameOf (some y))
+
 theorem makes_clean (hS : Setup c A) (hT : TotalLaw c es) : Makes c es (cleanCheck c.prog A) where
   root := .mk (by simp)
   app h hF := .mk fun x hx => by
     obtain ⟨a, -, rfl⟩ := List.mem_map.mp hx
     exact .pending (clean_of_hold hF)
-  row _ _ := .mk (by simp)
+  row i l d j hi := clean_row hi l d j
   bind {Φ e l b v ts t j} he hF hb hl hv ht := by
     have good := RKA.answer_good_w0 hS hT (stepHyp hS)
     obtain ⟨k, a, hka, hap, hao⟩ := RKA.entry_of_memo hl

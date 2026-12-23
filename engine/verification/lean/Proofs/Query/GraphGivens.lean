@@ -244,6 +244,73 @@ theorem own_end_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.wo
 
 /-! ## The shape of a supplied value -/
 
+open plan.occurrences.Direct.Insts
+open Lemma.Link.PathsSpec (PEnv PathsInv)
+
+/-- **`World::known_paths`**: every path that the value names and only those, each with its facts,
+or a stop for the indices; the world gets path facts only. -/
+theorem known_paths_direct {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {pps : List Usize} (E : PEnv nodes W.ctx heap c)
+    (I : PathsInv W.ctx heap c W.paths pps)
+    (hcells : heap.cells.val.length < Usize.max) {rv : Usize} {RV : ReqVal}
+    (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV) :
+    eval.query.world.World.known_paths Lemma_irEvalPathsPathBuffer Machine.knownSlot
+      Machine.amountDirect Lemma_irEvalContextSearchBuffer W heap rv () ⦃ r =>
+      (match r.1 with
+        | .Ok kn => Machine.KnownNamed c heap kn RV ∧
+            (∀ kp ∈ kn.paths.val, ∃ k ∈ RV.pathsRead, PathRep heap kp.path.val k ∧
+              ClassRep c heap kp.class k) ∧ ReqStepRoom RV
+        | .Err s => s = .Index ∧ stepRoom < RV.cost ∧
+            W.ctx.request.tree_room rv = ok (.Err s)) ∧
+      ∃ p1, r.2.1 = { W with paths := p1 } ∧ ∃ pps, PathsInv W.ctx heap c p1 pps ⦄ := by
+  unfold eval.query.world.World.known_paths
+  obtain ⟨⟨decision, ⟨⟩⟩,run,hr⟩ := spec_imp_exists (Machine.tree_walk_spec hRV)
+  rw [run,bind_ok]
+  cases decision
+  all_goals simp only [uncurry]
+  swap
+  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
+      Lemma.Link.WorldId.from_err, spec_ok]
+    refine ⟨⟨hr.1, hr.2, ?_⟩, W.paths, rfl, pps, I⟩
+    unfold eval.request.Request.tree_room
+    rw [run, bind_ok]
+    rfl
+  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
+  rw [hnew, bind_ok]
+  unfold eval.paths.Paths.know_value
+  obtain ⟨am, ys, hame, ham, hys⟩ := Machine.try_amounts_ok hRV hr
+  simp only [hame, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
+  refine spec_bind (Machine.try_know_amounts_spec Machine.plainKnown (state := ()) trivial
+    E I B0 hcells hcells am ys ham) ?_
+  rintro ⟨r, p, kn1, ⟨⟩⟩ post
+  cases r with
+  | Err => exact False.elim post
+  | Ok =>
+    obtain ⟨ps', hI', -, hkn⟩ := post.2.2
+    simp only [uncurry, bind_ok, spec_ok]
+    obtain ⟨qk, B1, -, hin, hof⟩ := hkn.base hcells B0
+    have hids := Machine.amountIds_flat ham
+    have paths : ys.flatMap amountPaths = RV.pathsRead := by
+      rw [← Machine.factorsRead_paths, ← hys, List.map_flatMap]
+      simp only [Machine.amountFactors_paths]
+    rw [paths] at hids
+    refine ⟨⟨B1.named fun k hk => ?_, fun kp hmem => ?_, hr⟩, p, rfl, ps', hI'⟩
+    · obtain ⟨q, hq, hp⟩ := Lemma.Ir.FFold.forall₂_right_mem hids hk
+      exact ⟨q, hin q hq, hp⟩
+    · obtain ⟨i, hi⟩ := List.mem_iff_getElem?.mp hmem
+      have hlt : i < qk.length := by
+        rw [← B1.len]; exact (List.getElem?_eq_some_iff.mp hi).1
+      obtain ⟨hpath, -, -, key, f, hkey, hf, hc, -⟩ :=
+        B1.ent i _ kp (List.getElem?_eq_getElem hlt) hi
+      have hq : qk[i] ∈ am.val.flatMap (Machine.amountIds W.ctx.request.values.val) := by
+        rcases hof _ (List.getElem_mem hlt) with h | h
+        · cases h
+        · exact h
+      obtain ⟨k, hk, hp⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hids hq
+      obtain rfl := Lists.pathFun hkey _ hp
+      exact ⟨key, hk, by rw [hpath]; exact hkey, by rw [hc]; exact hf.cls⟩
+
 /-- **`World::known_paths`**: the paths that a value names that the request makes, each with its
 facts, or it stops for the indices when the value has no room to be walked; the world gets path
 facts only. -/
@@ -252,36 +319,20 @@ theorem known_paths_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
     (hwf : WfHeap nodes heap) (hS : Setup c c.ann)
     (hcells : heap.cells.val.length < Usize.max) {rv : Usize} {RV : ReqVal}
     (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV) :
-    eval.query.world.World.known_paths W heap rv ⦃ r =>
+    eval.query.world.World.known_paths Lemma_irEvalPathsPathBuffer Machine.knownSlot
+      Machine.amountDirect Lemma_irEvalContextSearchBuffer W heap rv () ⦃ r =>
       (match r.1 with
         | .Ok kn => Machine.KnownNamed c heap kn RV
         | .Err s => s = .Index ∧ stepRoom < RV.cost) ∧
-      ∃ p1, r.2 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
+      ∃ p1, r.2.1 = { W with paths := p1 } ∧ WorldRep nodes c (wide c) { W with paths := p1 } heap ps ⦄ := by
   have E := pEnv_of hwf (worldRep_ctx hW) hW.wfCtx hS
   obtain ⟨pps, I⟩ := worldRep_pathsInv hW
-  unfold eval.query.world.World.known_paths
-  refine spec_bind (Machine.tree_room_spec hRV) ?_
-  rintro (u | s) hr
-  swap
-  · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,
-      Lemma.Link.WorldId.from_err, spec_ok]
-    exact ⟨hr, W.paths, rfl, hW⟩
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  obtain ⟨kn0, hnew, B0⟩ := Machine.KnownBase.new (c := c) (heap := heap)
-  rw [hnew, bind_ok]
-  unfold eval.paths.Paths.know_value
-  obtain ⟨am, hame, ys, ham, hys⟩ := spec_imp_exists (Machine.amounts_spec hRV hr)
-  rw [hame, bind_ok]
-  refine spec_bind (Machine.know_amounts_loop_spec E I B0 hcells am ys ham) ?_
-  rintro ⟨p, kn1⟩ ⟨ps', hI', -, hkn⟩
-  show (ok (core.result.Result.Ok kn1, { W with paths := p }) : Result _) ⦃ _ ⦄
-  rw [spec_ok]
-  obtain ⟨qk, B1, -, hin, -⟩ := hkn.base hcells B0
-  have hids := Machine.amountIds_flat ham
-  rw [hys] at hids
-  refine ⟨B1.named fun k hk => ?_, p, rfl, worldRep_paths hW ⟨ps', hI'⟩⟩
-  obtain ⟨q, hq, hp⟩ := Lemma.Ir.FFold.forall₂_right_mem hids hk
-  exact ⟨q, hin q hq, hp⟩
+  refine spec_mono (known_paths_direct E I hcells hRV) ?_
+  rintro ⟨r, W1, ⟨⟩⟩ ⟨hr, p1, eq, hp⟩
+  refine ⟨?_, p1, eq, worldRep_paths hW hp⟩
+  cases r with
+  | Ok => exact hr.1
+  | Err => exact ⟨hr.1, hr.2.1⟩
 
 /-- What a rule of the machine reads of the context (`StepEnvCore`), with the empty memo, of a
 world that stands for `c`. -/
@@ -312,7 +363,7 @@ theorem world_shape_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
   obtain ⟨memo, hE⟩ := stepEnvCore_world hW hS hin hδ
   unfold eval.query.world.World.shape
   refine spec_bind (known_paths_spec hW hwf hS hcells hRV) ?_
-  rintro ⟨r, W1⟩ ⟨hr, p1, hW1e, hW1⟩
+  rintro ⟨r, W1, ⟨⟩⟩ ⟨hr, p1, hW1e, hW1⟩
   simp only at hW1e
   subst hW1e
   simp only [uncurry]

@@ -94,7 +94,7 @@ theorem rr_member_reasons (hTy : Decide.typedAs)
           omega
         simp only [hfb, ↓reduceIte]
         obtain ⟨found,run,_,fs,hfs,hout',hidx,hflen⟩ :=
-          rr_rank_paths hTy hin hAll indexes.members indexes.roots hd hmrep.2.2.2 hann hFit hts
+          rr_rank_paths hTy hin hAll indexes.members indexes.roots hd hmrep.2.2.2.1 hann hFit hts
         simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         have hcap : out.val.length + (found.deref.val.length - (0#usize).val) < Usize.max := by
           rw [Lemma.Proofs.deref_val]; simp

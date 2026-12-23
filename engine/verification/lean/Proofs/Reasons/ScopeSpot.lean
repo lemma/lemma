@@ -146,7 +146,7 @@ theorem scope_failures_member (hL : Decide.leastType)
       rw [hfitc]
       simp only [bind_ok]
       step with expression_reasons_spec hL hin sh indexes hSe m.expr (A.member dl ll) hHE fit
-        (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2 ann hann (plan.reports.Spot.Member d l)
+        (fun h => hfiti.mp h) d rm.expr dl hd hmrep.2.2.2.1 ann hann (plan.reports.Spot.Member d l)
         out.len out out.val [] (by simp) (by simp) (fun _ => False)
         (by simpa using ScAre.nil (plan.reports.Spot.Member d l)) (by simp; omega) as ⟨result, out', same, new, hq, hl', hS⟩
       subst result

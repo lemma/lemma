@@ -5,22 +5,21 @@ public import Proofs.QueryAbsStepKeys
 
 /-! In a world of a plan
 (`Hyp`: the widening world and the accepting world), a table of a good place that may have no
-`present` source has keys with a range at most at their last part.
+`present` source has keys with a common sequence of typed parts.
 
-The proof is the induction of `pinned_typed_of`, on `μ`, with the property `KeyedLast` of a value:
+The proof is the induction of `pinned_typed_of`, on `μ`, with the property `KeyedFit` of a value:
 
 - Only `index` makes a table (`keyedOut`); its rows are an instance per element and a value per
   member of its key, each one that the place of the member may have (`KeysW`, `keysW_vals`; a run
   of `Keys` from a memo of the world is one, `keysW_of_keys`). A place of a member of a key that
   may have a `present` source makes the place of `index` `present` (`keysW_noValue_iff`), so its
-  values are typed (`pinned_typed`): of the parts of the key of the definition, of which only the
-  last is a range (`Ty.WF` of the table type of `index`).
-- The rules that pass a table on read it from a place, which has `KeyedLast` by induction or makes
+  values are typed (`pinned_typed`): each value has the type of the corresponding part of the key.
+- The rules that pass a table on read it from a place, which has `KeyedFit` by induction or makes
   the place `present` (`step_kept`, `member`); an argument of a good instance is pending
   (`good_argument`).
 - No other rule gives a table: a place of an expression whose types are those of an element has no
   table (`elemExpr_noList`), a supplied value of a list type is a list (`readsSup_keyed`), and the
-  other rules give lists, violations or the outcome of a place (`keyedLast_step`). -/
+  other rules give lists, violations or the outcome of a place (`keyedFit_step`). -/
 
 @[expose] public section
 
@@ -30,14 +29,14 @@ open Classical QueryTwo GivenP Family AbsStep
 
 variable {w : Late.World} {A : Annotations}
 
-/-- The rows of a table: their keys have a range at most at their last part, no two of them
+/-- The rows of a table: their keys have a common sequence of typed parts, no two of them
 conflict, and each key has the parts of its definition. -/
 def RowsFit (P : Program) (rows : List (Instance × List Value)) : Prop :=
-  (∀ r ∈ rows, Lemma.Link.KeyRangeLast r.2) ∧ Distinct rows ∧
+  (Lemma.Link.RowsKeyParts rows) ∧ Distinct rows ∧
     ∀ r ∈ rows, P.keyLen r.1.definition = some r.2.length
 
 /-- A value that is a table has fitting rows. -/
-def KeyedLast (P : Program) (v : Value) : Prop := ∀ rows, v = .keyed rows → RowsFit P rows
+def KeyedFit (P : Program) (v : Value) : Prop := ∀ rows, v = .keyed rows → RowsFit P rows
 
 /-! ## The rules that give no table -/
 
@@ -120,12 +119,12 @@ theorem topOut_keyed {c : Ctx} {Φ : Frame} {vs : List Value} {rows : List (Inst
   · cases h
 
 /-- **A table that a rule other than `index` gives**, from a memo whose tables have keys with a
-range at most at their last part, at a good place that may have it: one of a place the rule reads,
-so its keys have a range at most at their last part. -/
-theorem keyedLast_step (F : FamWorld w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+common sequence of typed parts, at a good place that may have it: one of a place the rule reads,
+so its keys have a common sequence of typed parts. -/
+theorem keyedFit_step (F : FamWorld w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hs : Step w.ctx M π rs o) (hg : Late.GoodP w A π) {rows : List (Instance × List Value)}
     (ho : o = .val (.keyed rows)) (hv : Late.MayOut w π (.val (.keyed rows)))
-    (hix : ∀ l, π.expr ≠ .index l) (hM : ∀ ρ x, M ρ = some (.val x) → KeyedLast w.ctx.prog x) :
+    (hix : ∀ l, π.expr ≠ .index l) (hM : ∀ ρ x, M ρ = some (.val x) → KeyedFit w.ctx.prog x) :
     RowsFit w.ctx.prog rows := by
   have hel : ElemExpr π.expr → False := fun hE => keyed_elemExpr F hg hE hv
   have hmem : ∀ ρ, M ρ = some o → RowsFit w.ctx.prog rows :=
@@ -182,7 +181,7 @@ theorem keyedLast_step (F : FamWorld w A) {M : Memo} {π : Place} {rs : List Pla
 
 /-- The rules that `Step.keep` leaves out give no table at a good place: a junction gives a
 boolean, and a supplied value that is a table is of a type of an element. -/
-theorem keyedLast_special (F : FamWorld w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
+theorem keyedFit_special (F : FamWorld w A) {M : Memo} {π : Place} {rs : List Place} {o : Outcome}
     (hs : Step w.ctx M π rs o) (hsp : Special w.ctx M π) (hg : Late.GoodP w A π)
     {rows : List (Instance × List Value)} (ho : o = .val (.keyed rows))
     (hv : Late.MayOut w π (.val (.keyed rows))) : False := by
@@ -228,8 +227,8 @@ theorem keyMember_partOk {w : World} (H : Hyp w A) {j : Instance} (hj : InstTyW 
 
 /-- **The rows that `index` makes** at a good place that may have no `present` source, from the
 elements of a list its list place may have and outcomes that the members of their keys may have
-(`KeysW`): their keys have a range at most at their last part. -/
-theorem keyedLast_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {ts : List Thunk}
+(`KeysW`): their keys have a common sequence of typed parts. -/
+theorem keyedFit_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {ts : List Thunk}
     {rs : List Place} {os : List Outcome} {rows : List (Instance × List Value)}
     (hg : Late.GoodP w A ⟨Φ, .index l⟩) (hnp : ¬ Late.MayBePresent w ⟨Φ, .index l⟩)
     (hl : Late.MayOut w ⟨Φ, l⟩ (.val v)) (hv : v.asList? = some ts) (hK : Late.KeysW w ts rs os)
@@ -265,7 +264,7 @@ theorem keyedLast_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {t
   · cases hvio
   · cases hbb
   cases hvk
-  refine ⟨?_, hdist, hlen⟩
+  refine ⟨⟨ps, ?_⟩, hdist, hlen⟩
   intro r hr
   obtain ⟨n, hn⟩ := List.mem_iff_getElem?.mp hr
   have hlt : n < ts.length := by
@@ -305,14 +304,14 @@ theorem keyedLast_keys (F : FamWorld w A) {Φ : Frame} {l : Expr} {v : Value} {t
   have hok : List.Forall₂ KeyPartOk r.2 ps :=
     forall₂_comb (fun p hp x kp hx hkx => hkx x (pinned_typed F p (hgk p hp) x hx (hnpk p hp)))
       hF hX
-  exact Lemma.Link.Lists.kd_rangeLast_of_parts hok hw.2.2
+  exact hok
 
 /-! ## The induction -/
 
 /-- **`pinned_keyed`**: in a world of a plan, a table of a good place that may have no `present`
 source has fitting rows. -/
 theorem pinned_keyed (F : FamWorld w A) :
-    ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → KeyedLast w.ctx.prog v := by
+    ∀ π, Late.GoodP w A π → ∀ v, Late.MayOut w π (.val v) → ¬ Late.MayBePresent w π → KeyedFit w.ctx.prog v := by
   have hR := F.ranked
   intro π
   induction π using (InvImage.wf (μ w A) wellFounded_lt).induction with
@@ -321,7 +320,7 @@ theorem pinned_keyed (F : FamWorld w A) :
   subst hvr
   rcases classify F.tops hv with hp | ⟨M, rs, hA, hr⟩
   · exact absurd hp hnp
-  have hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ Late.MayBePresent w r → KeyedLast w.ctx.prog v' :=
+  have hT : ∀ r ∈ rs, ∀ v', M r = some (.val v') → ¬ Late.MayBePresent w r → KeyedFit w.ctx.prog v' :=
     fun r hm v' hM hn =>
       have h := hR.step hg hA hr r hm
       IH r h.2 h.1 v' (hr r hm _ hM) hn
@@ -334,13 +333,13 @@ theorem pinned_keyed (F : FamWorld w A) :
       subst hl
       cases hs with
       | index hm hva hk ho =>
-        exact keyedLast_keys F hg hnp (hr _ List.mem_cons_self _ hm) hva
+        exact keyedFit_keys F hg hnp (hr _ List.mem_cons_self _ hm) hva
           (keysW_of_keys hk (fun r h o' hM => hr r (List.mem_cons_of_mem _ h) o' hM)) ho
       | indexNone _ hn => exact absurd rfl (hn _)
     · have hix' : ∀ l, π.expr ≠ .index l := fun l h => hix ⟨l, h⟩
-      exact step_kept (fun _ x => KeyedLast w.ctx.prog x) (fun _ _ _ h => by cases h)
-        (fun M' rs' h' hM _ rows' hr' => by cases hr'; exact keyedLast_step F h' hg rfl hv hix' hM)
-        (fun M' rs' h' hspc => (keyedLast_special F h' hspc hg rfl hv).elim)
+      exact step_kept (fun _ x => KeyedFit w.ctx.prog x) (fun _ _ _ h => by cases h)
+        (fun M' rs' h' hM _ rows' hr' => by cases hr'; exact keyedFit_step F h' hg rfl hv hix' hM)
+        (fun M' rs' h' hspc => (keyedFit_special F h' hspc hg rfl hv).elim)
         hs he hc (through_lookup F.tops hnp) hr hnp hT rows rfl
   | supplied hb hD hm hs _ =>
     exact absurd (present_of fun _ hv => Late.MayOut.opened hb hD hm hs hv) hnp
@@ -355,6 +354,6 @@ theorem pinned_keyed (F : FamWorld w A) :
   | keys hx hl hvl hK ho =>
     rcases hx with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · exact (keyed_elemExpr F hg trivial hv).elim
-    · exact keyedLast_keys F hg hnp hl hvl hK ho
+    · exact keyedFit_keys F hg hnp hl hvl hK ho
 
 end Lemma.Ir.QueryDepthW.TS

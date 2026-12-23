@@ -173,11 +173,13 @@ theorem shared_occs (rp : ir.program.Program) (ra : ir.annotations.Annotations)
 theorem shared_new_spec (rp : ir.program.Program) (ra : ir.annotations.Annotations)
     (P : Program) (A : Annotations)
     (hin : PlanInputs rp ra P A)
-    (hocc : Produce.definitionOccurrences) (hfacts : Decide.facts) :
+    (hAll : AnnRepAll ra A) (hocc : Produce.definitionOccurrences) (hfacts : Decide.facts) :
     ∃ sh, plan.Shared.new rp ra = .ok sh ∧ SharedRep rp ra P A sh := by
   obtain ⟨F, hF1, hF2, hFs, hCycle, hF3, hF4⟩ := hfacts rp ra P A hin
   obtain ⟨sh, hr, hF, indexes, hocr⟩ := shared_occs rp ra P A hin hocc F hF1
   subst F
-  exact ⟨sh, hr, ⟨indexes, hocr, hF2, hF4 (some sh.members) (by intro t h; cases h; exact indexes.members), hFs, hCycle⟩⟩
+  have rows : ∀ m, RowEvidence ra A m := fun _ _ => hAll
+  exact ⟨sh, hr, ⟨indexes, hocr, hF2, fun d mi dl D m hd hD hm fit =>
+    hF4 (some sh.members) (by intro t h; cases h; exact indexes.members) d mi dl D m hd hD hm fit (rows m), hFs, hCycle⟩⟩
 
 end Lemma.Link

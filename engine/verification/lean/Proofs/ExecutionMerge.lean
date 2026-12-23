@@ -98,13 +98,13 @@ theorem MergeWrites.layout {bits bound events}
 
 theorem MergeHost.mark {word entry : Usize} (b : MergeHost host m live word entry)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
-    {t out : table.KeyTable} {key : Usize × Usize × Usize} {added : Bool} {bound : Nat}
+    {t out : table.KeyTable} {key : Usize × Usize × Usize} {value : Usize} {added : Bool} {bound : Nat}
     (few : t.entries.val.length < bound)
-    (ordinary : t.insert key 0#usize = ok (added,out)) :
+    (ordinary : t.insert key value = ok (added,out)) :
     ∃ writes, MergeWrites bound writes ∧ ∃ next,
-      (table.KeyTable.try_insert host t key 0#usize state = ok (.Ok added,out,next) ∧
+      (table.KeyTable.try_insert host t key value state = ok (.Ok added,out,next) ∧
         live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
-      ∃ reason, table.KeyTable.try_insert host t key 0#usize state = ok (.Err reason,t,next) ∧
+      ∃ reason, table.KeyTable.try_insert host t key value state = ok (.Err reason,t,next) ∧
         GrowthStop m (prior ++ writes) reason := by
   obtain ⟨g,observed⟩ := b.entries t.entries here
   exact ⟨_,.mark (g := g) (key := key) b.wordSize b.entrySize few,

@@ -142,7 +142,7 @@ pub fn ordered_range(heap: &mut Heap, a: usize, b: usize) -> usize {
     heap.intern(Draft::Range(lo, hi))
 }
 
-pub(super) fn try_ordered_range<M: Storage>(
+pub(crate) fn try_ordered_range<M: Storage>(
     host: &mut M,
     heap: &mut Heap,
     a: usize,
@@ -245,13 +245,24 @@ pub fn conflict(heap: &Heap, a: &[usize], b: &[usize]) -> bool {
 
 /// A part that is a range contains no value: Lean `EmptyPart`.
 pub fn empty_part(heap: &Heap, part: usize) -> bool {
-    match range_ends(heap, part) {
-        Some((lo, hi)) => match (sc_of(heap, lo), sc_of(heap, hi)) {
-            (Some(l), Some(h)) => !is_lt(sc_cmp(&l, &h)),
+    match try_empty_part(heap, part, &mut Direct) {
+        Ok(empty) => empty,
+        Err(_) => panic!("BUG: direct comparison of range bounds must complete"),
+    }
+}
+
+pub(super) fn try_empty_part<M: TableBuffer<u32>>(
+    heap: &Heap,
+    part: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    Ok(match range_ends(heap, part) {
+        Some((lo, hi)) => match (sc_kind(heap, lo), sc_kind(heap, hi)) {
+            (Some(_), Some(_)) => !is_lt(try_op_cmp(host, heap, lo, hi)?),
             _ => false,
         },
         None => false,
-    }
+    })
 }
 
 /// Whether the values are all of one kind of scalar (`sc_kind`), so that any two are ordered by
@@ -294,14 +305,6 @@ fn goes_after<M: TableBuffer<u32>>(
     } else {
         matches!(order, Some(Order::Greater))
     })
-}
-
-/// The positions of values of one kind in stable scalar order.
-pub fn sorted_positions(heap: &Heap, descending: bool, vs: &[usize]) -> Vec<usize> {
-    match try_sorted_positions(heap, descending, vs, &mut Direct) {
-        Ok(order) => order,
-        Err(_) => panic!("BUG: direct position sorting cannot stop"),
-    }
 }
 
 /// Each pass starts with room for exactly one position per key.

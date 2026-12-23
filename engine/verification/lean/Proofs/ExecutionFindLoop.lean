@@ -51,7 +51,7 @@ theorem StrictHost.find_loop {state : M} {prior : List Event} {k : Usize} (b : S
       oper code hx hts (room.asList_len hx hts) inside
   have row := direct_body (p := place) pick inc bound
   obtain ⟨result,read,meaning⟩ := spec_imp_exists (s1_get_spec added.2.1 program stored₂ rep)
-  obtain ⟨_,cost,mid,actual⟩ := b.collect.body_place width here paid valid room frame
+  obtain ⟨_,cost,mid,actual⟩ := b.collect.body_place width here paid valid (by have := room.slack; omega) frame
     hx hts inside pick inc bound
   rcases actual with ⟨call,active,pass⟩ | ⟨reason,partialHeap,call,ext,wf',denied⟩
   case inr =>

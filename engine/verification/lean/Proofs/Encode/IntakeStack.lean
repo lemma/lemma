@@ -73,7 +73,7 @@ theorem stack_pop_spec (s : eval.stacks.IdStack) (hs : StackOk s) (h0 : 0 < s.to
   conv_lhs => rw [this, List.take_add_one, List.getElem?_eq_getElem (by omega)]
   simp [hi]
 
-abbrev directSearch := eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer
+abbrev directSearch := Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer
 
 /-- The loop that pushes the parts of a node, the last first. -/
 theorem push_parts_spec (node : ir.program.Node) (stack : eval.stacks.IdStack) (parts : alloc.vec.Vec Usize) (i : Usize)
@@ -85,7 +85,7 @@ theorem push_parts_spec (node : ir.program.Node) (stack : eval.stacks.IdStack) (
         r.top.val = stack.top.val + i.val ⦄ := by
   unfold eval.context.ApplicationSearch.push_parts eval.context.ApplicationSearch.push_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.stacks.IdStack × eval.context.DirectSearch × Usize) => q.2.2.val)
+    (measure := fun (q : eval.stacks.IdStack × Lemma.plan.occurrences.Direct × Usize) => q.2.2.val)
     (inv := fun q => StackOk q.1 ∧ q.2.2.val ≤ parts.val.length ∧
       q.1.top.val + q.2.2.val ≤ Usize.max ∧
       stackItems q.1 ++ (parts.val.take q.2.2.val).reverse =
@@ -103,7 +103,7 @@ theorem push_parts_spec (node : ir.program.Node) (stack : eval.stacks.IdStack) (
       have hx : parts.val[j1.val]? = some x := List.getElem?_eq_getElem bound
       rw [outside_read view j1 hx,bind_ok]
       have hpush := stack_push_spec st x hst (by omega)
-      simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push]
+      simp only [Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push]
       obtain ⟨st',run,hst',hitems,htop⟩ := spec_imp_exists hpush
       simp only [run,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
       have hl : (List.take (j1.val + 1) parts.val) = List.take j1.val parts.val ++ [x] := by

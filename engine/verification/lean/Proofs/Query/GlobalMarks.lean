@@ -1,11 +1,13 @@
 module
+public import Proofs.Query.DirectChildren
 
 public import Proofs.Query.GlobalWalkReads
+public import Proofs.Query.WaySize
 
 /-! **The loops of the global walk that read no record** (`world.rs`): whether an application or a
 member of a definition leads to a unit (`applies_lead`, `member_at`), copies of the instances reached
-(`push_reached`), and the marks of the instances on a way to one with an own place (`own_reads`,
-`want_parents`) with the places that the steps to them read (`step_reads`). -/
+(`push_reached`), and the marks of the instances on a way to one with an own place (`try_own_reads`,
+`want_parents`) with the places that the steps to them read (`try_step_reads`). -/
 
 @[expose] public section
 
@@ -14,6 +16,8 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.Globals
+
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Link.QueryWorld (slice_index_usize_ok count_set_true count_set_true_le
@@ -251,28 +255,39 @@ theorem push_reached_spec {ps : List Place} (into : alloc.vec.Vec eval.query.wor
     (add : Slice eval.query.world.Reached) (hadd : ∀ a ∈ add.val, ReadsOk ps a.reads)
     (hps : ps.length ≤ heapRoom + 1)
     (hroom : into.val.length + add.val.length + 1 ≤ Usize.max) :
-    eval.query.world.push_reached into add ⦃ r => ∃ ys, r.val = into.val ++ ys ∧
+    Lemma.Link.WorldStorage.directPush into add ⦃ r => ∃ ys, r.val = into.val ++ ys ∧
       List.Forall₂ (SameReached ps) ys add.val ⦄ := by
-  unfold eval.query.world.push_reached eval.query.world.push_reached_loop
+  unfold Lemma.Link.WorldStorage.directPush eval.query.world.try_push_reached eval.query.world.try_push_reached_loop
+  refine spec_bind (Pₘ := fun res => res.1 = .Ok () ∧ ∃ ys, res.2.1.val = into.val ++ ys ∧
+      List.Forall₂ (SameReached ps) ys add.val) ?_ ?_
+  swap
+  ·
+    rintro ⟨_,out1,⟨⟩⟩ ⟨hv,h⟩
+    dsimp only at hv h
+    subst_vars
+    simpa only [uncurry,plan.types.copied,bind_ok,spec_ok] using h
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.query.world.Reached × Usize =>
-      add.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ add.val.length ∧ ∃ ys, q.1.val = into.val ++ ys ∧
-      List.Forall₂ (SameReached ps) ys (add.val.take q.2.val))
-  · rintro ⟨out, i⟩ ⟨hi, ys, hout, hys⟩
+    (measure := fun q : alloc.vec.Vec eval.query.world.Reached × Unit × Usize =>
+      add.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ add.val.length ∧ ∃ ys, q.1.val = into.val ++ ys ∧
+      List.Forall₂ (SameReached ps) ys (add.val.take q.2.2.val))
+  · rintro ⟨out, ⟨⟩, i⟩ ⟨hi, ys, hout, hys⟩
     dsimp only at hi hout hys ⊢
-    unfold eval.query.world.push_reached_loop.body
+    unfold eval.query.world.try_push_reached_loop.body
     by_cases hlt : i < Slice.len add
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < add.val.length := by simpa using hlt
       obtain ⟨a, ha⟩ : ∃ a, add.val[i.val]? = some a := ⟨_, List.getElem?_eq_getElem hlt'⟩
       rw [slice_index_usize_ok _ _ ha, bind_ok]
+      rw [WorldStorage.try_copy_eq,Std.bind_assoc]
       refine spec_bind ((hadd a (List.mem_of_getElem? ha)).places.copy hps) ?_
       intro rd hrd
       have hysl : ys.length = i.val := by
         rw [hys.length_eq, List.length_take]; omega
       have hol : out.val.length < Usize.max := by rw [hout]; simp; omega
       obtain ⟨out1, ho1, ho1v⟩ := Lemma.Link.gv_push_ok out { a with reads := rd } hol
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+        Lemma_irPlanTypingSlot.store,Std.bind_assoc]
       rw [ho1, bind_ok]
       obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       rw [hi2, bind_ok, spec_ok]
@@ -286,7 +301,7 @@ theorem push_reached_spec {ps : List Place} (into : alloc.vec.Vec eval.query.wor
         have : ¬ i.val < add.val.length := by simpa using hlt
         omega
       rw [hie, List.take_length] at hys
-      exact ⟨ys, hout, hys⟩
+      exact ⟨trivial, ys, hout, hys⟩
   · exact ⟨by simp, [], by simp, by simp⟩
 
 /-! ## The marks -/
@@ -295,24 +310,25 @@ theorem push_reached_spec {ps : List Place} (into : alloc.vec.Vec eval.query.wor
 reads. -/
 abbrev StepE := Usize × Usize × eval.query.table.IdSet
 
-/-- **`own_reads`**: the own places of every instance in `out`, and whether each has one. -/
+/-- **`try_own_reads`**: the own places of every instance in `out`, and whether each has one. -/
 theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
     (own : Slice eval.query.table.IdSet) (hown : ∀ s ∈ own.val, ReadsOk ps s)
     {out : eval.query.table.IdSet} {S : Place → Prop} (ho : PlacesOf ps out S) :
-    eval.query.world.own_reads own out ⦃ r => r.1.val.length = own.val.length ∧
-      (∀ (k : Nat) s, own.val[k]? = some s → (r.1.val[k]? = some true ↔ ∃ σ, Reads ps s σ)) ∧
-      PlacesOf ps r.2 fun σ => S σ ∨ ∃ s ∈ own.val, Reads ps s σ ⦄ := by
-  unfold eval.query.world.own_reads eval.query.world.own_reads_loop
+    eval.query.world.try_own_reads Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _) own out () ⦃ res =>
+      ∃ v, res.1 = .Ok v ∧ v.val.length = own.val.length ∧
+      (∀ (k : Nat) s, own.val[k]? = some s → (v.val[k]? = some true ↔ ∃ σ, Reads ps s σ)) ∧
+      PlacesOf ps res.2.1 fun σ => S σ ∨ ∃ s ∈ own.val, Reads ps s σ ⦄ := by
+  unfold eval.query.world.try_own_reads eval.query.world.try_own_reads_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.query.table.IdSet × alloc.vec.Vec Bool × Usize =>
-      own.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ own.val.length ∧ q.2.1.val.length = q.2.2.val ∧
-      (∀ (k : Nat) s, k < q.2.2.val → own.val[k]? = some s →
-        (q.2.1.val[k]? = some true ↔ ∃ σ, Reads ps s σ)) ∧
-      PlacesOf ps q.1 fun σ => S σ ∨ ∃ s ∈ own.val.take q.2.2.val, Reads ps s σ)
-  · rintro ⟨out1, wanted, k⟩ ⟨hk, hlen, hw, hout⟩
+    (measure := fun q : eval.query.table.IdSet × Unit × alloc.vec.Vec Bool × Usize =>
+      own.val.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ own.val.length ∧ q.2.2.1.val.length = q.2.2.2.val ∧
+      (∀ (k : Nat) s, k < q.2.2.2.val → own.val[k]? = some s →
+        (q.2.2.1.val[k]? = some true ↔ ∃ σ, Reads ps s σ)) ∧
+      PlacesOf ps q.1 fun σ => S σ ∨ ∃ s ∈ own.val.take q.2.2.2.val, Reads ps s σ)
+  · rintro ⟨out1, ⟨⟩, wanted, k⟩ ⟨hk, hlen, hw, hout⟩
     dsimp only at hk hlen hw hout ⊢
-    unfold eval.query.world.own_reads_loop.body
+    unfold eval.query.world.try_own_reads_loop.body
     have hmax := own.property
     by_cases hlt : k < Slice.len own
     · simp only [hlt, ↓reduceIte]
@@ -323,12 +339,15 @@ theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
       refine spec_bind hsp.is_empty ?_
       intro b hb
       obtain ⟨wanted1, hw1, hw1v⟩ := Lemma.Link.gv_push_ok wanted (¬ b) (by rw [hlen]; omega)
-      rw [hw1, bind_ok]
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+        Lemma_irPlanTypingSlot.store,Std.bind_assoc]
+      rw [hw1,bind_ok]
+      rw [Lemma.Size.try_insert_all_eq,Std.bind_assoc]
       refine spec_bind (hout.insert_all hsp hps) ?_
       rintro ⟨_, out2⟩ hout2
       dsimp only at hout2
       obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; omega)
-      simp only [uncurry]
+      simp only [uncurry,bind_ok]
       rw [hk1, bind_ok, spec_ok]
       have hk1' : k1.val = k.val + 1 := by simpa using hk1v
       dsimp only
@@ -360,7 +379,7 @@ theorem own_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
         omega
       rw [hie] at hw hout hlen
       rw [List.take_length] at hout
-      exact ⟨hlen, fun j s hs => hw j s (List.getElem?_eq_some_iff.mp hs).1 hs, hout⟩
+      exact ⟨wanted,rfl,hlen, fun j s hs => hw j s (List.getElem?_eq_some_iff.mp hs).1 hs, hout⟩
   · exact ⟨by simp, by simp [alloc.vec.Vec.new], by simp, ho.congr (by simp)⟩
 
 /-- An instance that is marked, or with steps on a way to one that is. -/
@@ -516,23 +535,24 @@ theorem want_parents_spec (steps : Slice StepE) (w0 : Slice Bool)
         | true => have := h5 rfl; simp only [↓reduceIte]; omega
   · exact ⟨rfl, fun _ h => h, fun _ h => .own h, fun h => by cases h⟩
 
-/-- **`step_reads`**: the places that the steps to a marked instance read, in `out`. -/
+/-- **`try_step_reads`**: the places that the steps to a marked instance read, in `out`. -/
 theorem step_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
     (steps : Slice StepE) (hsteps : ∀ e ∈ steps.val, ReadsOk ps e.2.2) (wanted : Slice Bool)
     (hE : ∀ e ∈ steps.val, e.2.1.val < wanted.val.length)
     {out : eval.query.table.IdSet} {S : Place → Prop} (ho : PlacesOf ps out S) :
-    eval.query.world.step_reads steps wanted out ⦃ r =>
-      PlacesOf ps r fun σ => S σ ∨ ∃ e ∈ steps.val, wanted.val[e.2.1.val]? = some true ∧
+    eval.query.world.try_step_reads Lemma_irEvalTableIndexBuffer steps wanted out () ⦃ res =>
+      res.1 = .Ok () ∧
+      PlacesOf ps res.2.1 fun σ => S σ ∨ ∃ e ∈ steps.val, wanted.val[e.2.1.val]? = some true ∧
         Reads ps e.2.2 σ ⦄ := by
-  unfold eval.query.world.step_reads eval.query.world.step_reads_loop
+  unfold eval.query.world.try_step_reads eval.query.world.try_step_reads_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.query.table.IdSet × Usize => steps.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ steps.val.length ∧
-      PlacesOf ps q.1 fun σ => S σ ∨ ∃ e ∈ steps.val.take q.2.val,
+    (measure := fun q : eval.query.table.IdSet × Unit × Usize => steps.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ steps.val.length ∧
+      PlacesOf ps q.1 fun σ => S σ ∨ ∃ e ∈ steps.val.take q.2.2.val,
         wanted.val[e.2.1.val]? = some true ∧ Reads ps e.2.2 σ)
-  · rintro ⟨out1, s⟩ ⟨hs, hout⟩
+  · rintro ⟨out1, ⟨⟩, s⟩ ⟨hs, hout⟩
     dsimp only at hs hout ⊢
-    unfold eval.query.world.step_reads_loop.body
+    unfold eval.query.world.try_step_reads_loop.body
     have hmax := steps.property
     by_cases hlt : s < Slice.len steps
     · simp only [hlt, ↓reduceIte]
@@ -553,7 +573,7 @@ theorem step_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
         rw [hs1', List.take_add_one, he]; rfl
       cases vb with
       | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok]
+        simp only [Bool.false_eq_true, ↓reduceIte]
         rw [hs1, bind_ok, spec_ok]
         refine ⟨⟨by dsimp only; omega, hout.congr fun σ => ?_⟩, by dsimp only; omega⟩
         dsimp only
@@ -561,22 +581,19 @@ theorem step_reads_spec {ps : List Place} (hps : ps.length ≤ heapRoom + 1)
         simp [or_and_right, exists_or, hvb]
       | true =>
         simp only [↓reduceIte]
-        refine spec_bind (Pₘ := fun o => PlacesOf ps o fun σ =>
-          (S σ ∨ ∃ e ∈ steps.val.take s.val, wanted.val[e.2.1.val]? = some true ∧
-            Reads ps e.2.2 σ) ∨ Reads ps is σ) (spec_bind (hout.insert_all hsp hps) ?_) ?_
-        · rintro ⟨_, out2⟩ h
-          simp only [uncurry, spec_ok]
-          exact h
-        · intro out2 hout2
-          rw [hs1, bind_ok, spec_ok]
-          refine ⟨⟨by dsimp only; omega, hout2.congr fun σ => ?_⟩, by dsimp only; omega⟩
-          dsimp only
-          rw [htake]
-          simp [or_and_right, exists_or, hvb, or_assoc]
+        rw [Lemma.Size.try_insert_all_eq,Std.bind_assoc]
+        refine spec_bind (hout.insert_all hsp hps) ?_
+        rintro ⟨_, out2⟩ hout2
+        simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+        rw [hs1, bind_ok, spec_ok]
+        refine ⟨⟨by dsimp only; omega, hout2.congr fun σ => ?_⟩, by dsimp only; omega⟩
+        dsimp only
+        rw [htake]
+        simp [or_and_right, exists_or, hvb, or_assoc]
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hie : steps.val.length ≤ s.val := by simpa using hlt
       rw [List.take_of_length_le hie] at hout
-      exact hout
+      exact ⟨trivial,hout⟩
   · exact ⟨by simp, ho.congr (by simp)⟩
 
 end Lemma.Link.Globals

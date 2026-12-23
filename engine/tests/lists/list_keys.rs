@@ -739,7 +739,7 @@ rule shipping:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:266..290: second range key volume_band"
+        "source-1.lemma:437..466: find requires one argument per declared key field"
     );
 }
 
@@ -769,13 +769,13 @@ rule shipping:
     );
     assert_eq!(
         &err,
-        "source-1.lemma:266..290: second range key volume_band"
+        "source-1.lemma:484..489: find argument differs from key type"
     );
 }
 
 #[test]
-fn composite_key_rejects_second_range_even_when_disjoint() {
-    let err = document::load_planning_err(
+fn composite_uniqueness_allows_disjoint_ranges() {
+    let engine = load_ok(
         r#"
 spec freight_rate
 data weight: measure
@@ -798,7 +798,28 @@ rule shipping:
   (rates -> find parcel_weight, parcel_volume).price
 "#,
     );
-    assert_eq!(err, "source-1.lemma:266..290: second range key volume_band");
+    for (volume, price) in [
+        (0, "6.95 eur"),
+        (1, "6.95 eur"),
+        (2, "9.95 eur"),
+        (19, "9.95 eur"),
+    ] {
+        let response = evaluate(
+            &engine,
+            "freight",
+            data([
+                (
+                    "parcel_weight",
+                    InputValue::Amount(4.into(), "kilogram".into()),
+                ),
+                (
+                    "parcel_volume",
+                    InputValue::Amount(volume.into(), "liter".into()),
+                ),
+            ]),
+        );
+        assert_eq!(value(&response, "shipping"), price);
+    }
 }
 
 #[test]
@@ -1227,4 +1248,150 @@ rule listed: items -> find wanted
         .expect("quantity of the selected row");
     assert_eq!(qty, 1);
     assert_eq!(qty.explain().root().unwrap().instance, "items.1");
+}
+
+#[test]
+fn composite_permuted_keys_match_three_half_open_ranges_and_exact_service() {
+    let source = r#"
+spec rate
+data mass: measure
+  -> unit kilogram: 1.00
+  -> unit gram: 0.001
+data weight: mass range
+data service: text
+data width: number range
+data height: number range
+data code: text
+spec courier
+uses rate
+data rates: rate list
+  -> key weight, service, width, height
+  -> with weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 0...20, code: "letter"
+  -> with weight: 0 kilogram...5 kilogram, service: "air", width: 0...40, height: 20...60, code: "box"
+  -> with weight: 0 kilogram...5 kilogram, service: "rail", width: 0...40, height: 0...60, code: "standard"
+data parcel_weight: rate.mass
+data parcel_height: number
+rule selected: (rates -> find parcel_weight, "air", 10, parcel_height).code
+"#;
+    let permuted = source
+        .replace(
+            "key weight, service, width, height",
+            "key height, width, weight, service",
+        )
+        .replace(
+            r#"find parcel_weight, "air", 10, parcel_height"#,
+            r#"find parcel_height, 10, parcel_weight, "air""#,
+        );
+    for code in [source, &permuted] {
+        let engine = load_ok(code);
+        let shipment = |weight: i64, height: i64| {
+            evaluate(
+                &engine,
+                "courier",
+                data([
+                    (
+                        "parcel_weight",
+                        InputValue::Amount(weight.into(), "gram".into()),
+                    ),
+                    ("parcel_height", InputValue::Number(height.into())),
+                ]),
+            )
+        };
+        assert_eq!(value(&shipment(4000, 0), "selected"), "letter");
+        assert_eq!(value(&shipment(4999, 20), "selected"), "box");
+        assert_requirement(&shipment(5000, 20), "selected", Requirement::Match);
+        assert_requirement(&shipment(4000, 60), "selected", Requirement::Match);
+        let missing = evaluate(&engine, "courier", Data::new());
+        let expected = if code == source {
+            ["parcel_weight", "parcel_height"]
+        } else {
+            ["parcel_height", "parcel_weight"]
+        };
+        assert_eq!(present_paths(&missing, "selected"), expected);
+        let overlap = code.replace("20...60", "19...60");
+        let err = load_planning_err(&overlap);
+        assert!(
+            err.ends_with(": duplicate or overlapping literal key"),
+            "{err}"
+        );
+    }
+}
+
+#[test]
+fn composite_supplied_rows_overlap_only_when_all_coordinates_intersect() {
+    let engine = load_ok(
+        r#"
+spec cell
+data width: number range
+data height: number range
+data code: text
+spec sizes
+uses cell
+data cells: cell list
+  -> key width, height
+rule selected: (cells -> find 10, 20).code
+"#,
+    );
+    let band = |lo: i64, hi: i64| {
+        InputValue::Range(Box::new((
+            InputValue::Number(lo.into()),
+            InputValue::Number(hi.into()),
+        )))
+    };
+    let probe = |start, end| {
+        evaluate(
+            &engine,
+            "sizes",
+            data([(
+                "cells",
+                InputValue::Rows(vec![
+                    data([
+                        ("width", band(0, 40)),
+                        ("height", band(0, 20)),
+                        ("code", InputValue::Text("small".into())),
+                    ]),
+                    data([
+                        ("width", band(5, 30)),
+                        ("height", band(start, end)),
+                        ("code", InputValue::Text("large".into())),
+                    ]),
+                ]),
+            )]),
+        )
+    };
+    assert_eq!(value(&probe(20, 40), "selected"), "large");
+    let overlap = probe(19, 40);
+    // The compiler checks uniqueness before constructing the table and
+    // reports a duplicate as the declared failure of the entire list.
+    assert_requirement(&overlap, "selected", Requirement::Stated);
+    assert_eq!(overlap["selected"].violations()[0].path, "cells");
+    assert_requirement(&probe(20, 20), "selected", Requirement::KeyContainsValue);
+}
+
+#[test]
+fn computed_range_keys_check_every_dimension_before_matching() {
+    let source = r#"
+spec carton
+data width: number range
+data height: number range
+data code: text
+rule inner_width: width
+rule inner_height: height
+
+spec packing
+uses carton
+data cartons: carton list
+  -> with width: 0...40, height: 0...20, code: "flat"
+  -> with width: 5...30, height: 20...40, code: "tall"
+rule sizes: cartons -> key inner_height, inner_width
+rule selected: (sizes -> find 20, 10).code
+"#;
+    let engine = load_ok(source);
+    let response = evaluate(&engine, "packing", Data::new());
+    assert_eq!(value(&response, "selected"), "tall");
+
+    let overlapping = load_ok(&source.replace("20...40", "19...40"));
+    let response = evaluate(&overlapping, "packing", Data::new());
+    assert_requirement(&response, "selected", Requirement::Stated);
+    assert_eq!(response["selected"].violations()[0].path, "sizes");
 }

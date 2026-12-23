@@ -1,4 +1,5 @@
 module
+public import Proofs.RecursiveRowAdmission
 public import Proofs.Cover.Step5
 
 @[expose] public section
@@ -57,7 +58,14 @@ theorem step_cv (E : Env c A es Mi)
     intro dd n j hj hty hrv
     subst hrv
     obtain ⟨e', he', hp⟩ := he
-    exact Made.row hπ.2.1.made he' hp hb hD hm hty hr hj
+    refine IC.mk (Made.row hπ.2.1.made he' hp hb hD hm hty hr hj) ?_
+    intro a ha
+    obtain ⟨G,y,n,hd,hy,eq⟩ := RecursiveRows.captured_origin ha
+    rw [eq]
+    have owner : Φ.instance ∈ answerInstances es Φ.instance.definition :=
+      mem_answerInstances.mpr ⟨rfl,e',he',by rw [hp]⟩
+    exact TC.pending (Or.inl (rootPlaces_member owner hd hy)) hπ.2.1
+      (by simp [Instance.frame, Frame.bound])
   | @givenFallback Φ l e o hb hr h =>
     have h1 : CV c A es ⟨Φ, e⟩ := cv_part E hπ (by rfl) (by simp [Expr.parts])
     exact ⟨by simpa using h1, hG _ _ h h1⟩

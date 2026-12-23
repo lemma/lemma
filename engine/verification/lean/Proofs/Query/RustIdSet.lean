@@ -1,6 +1,7 @@
 module
 public import Specification.Link.QueryReps
 public import Proofs.Table.Insert
+public import Proofs.Query.DecisionSet
 
 /-! The sets of ids of `engine/src/core/eval/query/table.rs`: every function of `IdSet`
 returns `ok` and refines `IdSetRep`. A set stands for the list of its ids in the
@@ -79,7 +80,7 @@ theorem idSetRep_length {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetR
 
 /-- `IdSet::new` is the empty set. -/
 theorem idSet_new_spec : eval.query.table.IdSet.new ⦃ s => IdSetRep s [] ⦄ := by
-  unfold eval.query.table.IdSet.new
+  rw [new_ids]
   obtain ⟨t, ht, he, hw⟩ := spec_imp_exists new_spec
   rw [ht, bind_ok, spec_ok]
   refine ⟨rfl, List.nodup_nil, hw, fun a b c => ?_⟩
@@ -106,8 +107,7 @@ theorem idSet_insert_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSe
   obtain ⟨hitems, hnd, hw, hk⟩ := h
   have hent := idSetRep_entries ⟨hitems, hnd, hw, hk⟩
   have hlen : s.items.val.length = xs.length := by rw [← hitems, List.length_map]
-  unfold eval.query.table.IdSet.insert
-  dsimp only
+  rw [insert_id]
   obtain ⟨p, hp, hins, hw'⟩ := spec_imp_exists (insert_spec s.index (id, 0#usize, 0#usize)
     (alloc.vec.Vec.len s.items) hw (fun _ => by omega))
   rw [hp, bind_ok]
@@ -198,19 +198,19 @@ theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys 
     (hs : IdSetRep self (idUnion xs (ys.take i.val))) (ho : IdSetRep other ys)
     (hroom : xs.length + ys.length + 2 ≤ Usize.max) (hi : i.val ≤ ys.length) (added : Bool)
     (hadded : added = decide (∃ y ∈ ys.take i.val, y ∉ xs)) :
-    eval.query.table.IdSet.insert_all_loop self other added i ⦃ r =>
-      r.1 = decide (∃ y ∈ ys, y ∉ xs) ∧ IdSetRep r.2 (idUnion xs ys) ⦄ := by
+    eval.query.table.IdSet.try_insert_all_loop directIds self other () added i ⦃ r =>
+      r.1 = .Ok (decide (∃ y ∈ ys, y ∉ xs)) ∧ IdSetRep r.2.1 (idUnion xs ys) ⦄ := by
   have hylen := idSetRep_length ho
-  unfold eval.query.table.IdSet.insert_all_loop
+  unfold eval.query.table.IdSet.try_insert_all_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.query.table.IdSet × Bool × Usize => ys.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ ys.length ∧ IdSetRep q.1 (idUnion xs (ys.take q.2.2.val)) ∧
-      q.2.1 = decide (∃ y ∈ ys.take q.2.2.val, y ∉ xs))
-  · rintro ⟨s, a, j⟩ ⟨hj, hsj, ha⟩
+    (measure := fun q : eval.query.table.IdSet × Unit × Bool × Usize => ys.length - q.2.2.2.val)
+    (inv := fun q => q.2.2.2.val ≤ ys.length ∧ IdSetRep q.1 (idUnion xs (ys.take q.2.2.2.val)) ∧
+      q.2.2.1 = decide (∃ y ∈ ys.take q.2.2.2.val, y ∉ xs))
+  · rintro ⟨s, ⟨⟩, a, j⟩ ⟨hj, hsj, ha⟩
     dsimp only at hj hsj ha ⊢
-    unfold eval.query.table.IdSet.insert_all_loop.body
+    unfold eval.query.table.IdSet.try_insert_all_loop.body
     by_cases hlt : j < alloc.vec.Vec.len other.items
-    · simp only [hlt, ↓reduceIte]
+    · simp only [not_le.mpr hlt, ↓reduceIte]
       have hlt' : j.val < ys.length := by scalar_tac
       have hjy : j.val < other.items.val.length := by omega
       obtain ⟨y, hy⟩ : ∃ y, other.items.val[j.val]? = some y := ⟨_, List.getElem?_eq_getElem hjy⟩
@@ -225,14 +225,14 @@ theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys 
       have htl : (ys.take j.val).length ≤ ys.length := by rw [List.length_take]; omega
       obtain ⟨⟨b, s1⟩, hp, hb, hs1⟩ := spec_imp_exists (idSet_insert_spec hsj y (by omega))
       dsimp only at hb hs1
-      rw [hp, bind_ok]
+      simp only [direct_insert_id, hp, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
       have hcond : (if b = true then (ok true : Result Bool) else ok a) = ok (b || a) := by
         cases b <;> rfl
       show (do
         let added1 ← if b = true then ok true else ok a
         let i3 ← j + 1#usize
-        ok (cont (s1, added1, i3))) ⦃ _ ⦄
+        ok (cont (s1, (), added1, i3))) ⦃ _ ⦄
       rw [hcond, bind_ok, hj1, bind_ok, spec_ok]
       have hj1' : j1.val = j.val + 1 := by simpa using hj1v
       refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
@@ -261,10 +261,10 @@ theorem idSet_insert_all_loop_spec {self other : eval.query.table.IdSet} {xs ys 
           · exact Or.inl (fun h => h.elim hzx hyt)
       · show ys.length - j1.val < ys.length - j.val
         omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · simp only [le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hj' : j.val = ys.length := by scalar_tac
       rw [hj', List.take_length] at hsj ha
-      exact ⟨ha, hsj⟩
+      exact ⟨congrArg _ ha, hsj⟩
   · exact ⟨hi, hs, hadded⟩
 
 /-- `IdSet::insert_all` adds the ids of another set that the set lacks, in their order, and says
@@ -274,35 +274,56 @@ theorem idSet_insert_all_spec {self other : eval.query.table.IdSet} {xs ys : Lis
     (hroom : xs.length + ys.length + 2 ≤ Usize.max) :
     eval.query.table.IdSet.insert_all self other ⦃ r =>
       r.1 = decide (∃ y ∈ ys, y ∉ xs) ∧ IdSetRep r.2 (idUnion xs ys) ⦄ := by
-  unfold eval.query.table.IdSet.insert_all
-  exact idSet_insert_all_loop_spec (i := 0#usize) (by simpa [idUnion] using hs) ho hroom
-    (by simp) false (by simp)
+  obtain ⟨⟨r,t,⟨⟩⟩,call,eq,rep⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+    (self := self) (xs := xs) (i := 0#usize) (by simpa [idUnion] using hs) ho hroom
+    (by simp) false (by simp))
+  change r = _ at eq
+  subst r
+  unfold eval.query.table.IdSet.insert_all eval.query.table.IdSet.try_insert_all
+  rw [call, bind_ok]
+  simp only [uncurry,plan.types.copied,bind_ok,spec_ok]
+  exact ⟨trivial, rep⟩
 
 /-- `IdSet::copy` is a set of the same ids in the same order. -/
 theorem idSet_copy_spec {s : eval.query.table.IdSet} {xs : List Nat} (h : IdSetRep s xs)
     (hroom : xs.length + 2 ≤ Usize.max) :
     eval.query.table.IdSet.copy s ⦃ r => IdSetRep r xs ⦄ := by
-  unfold eval.query.table.IdSet.copy
   obtain ⟨e, he, hre⟩ := spec_imp_exists idSet_new_spec
-  rw [he, bind_ok]
-  obtain ⟨⟨b, r⟩, hr, -, hrr⟩ := spec_imp_exists (idSet_insert_all_spec hre h (by simpa using hroom))
-  rw [hr, bind_ok]
-  show (ok r : Result _) ⦃ _ ⦄
-  rw [spec_ok]
+  obtain ⟨⟨b, r,⟨⟩⟩, hr, eq, hrr⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+    (self := e) (xs := []) (i := 0#usize) (by simpa [idUnion] using hre) h
+    (by simpa using hroom) (by simp) false (by simp))
+  change b = _ at eq
+  subst b
+  simp only [eval.query.table.IdSet.copy,eval.query.table.IdSet.try_copy,direct_new_ids,he,
+    eval.query.table.IdSet.try_insert_all,hr,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+    plan.types.copied,spec_ok]
   rw [idUnion_nil] at hrr
   exact hrr
+
+theorem direct_copy_result {T : Type}
+    {call : Result (core.result.Result T eval.storage.Stop × Unit)} {x : T}
+    (h : (do let (r,_) ← call; plan.types.copied r) = ok x) :
+    call = ok (.Ok x, ()) := by
+  obtain ⟨⟨r,⟨⟩⟩,run,eq⟩ := (bind_eq_ok ..).mp h
+  cases r <;> simp [uncurry,plan.types.copied] at eq
+  subst_vars
+  rfl
 
 /-- `IdSet::union`: the ids of the first set, then those of the second that it lacks. -/
 theorem idSet_union_spec {a b : eval.query.table.IdSet} {xs ys : List Nat} (ha : IdSetRep a xs)
     (hb : IdSetRep b ys) (hroom : xs.length + ys.length + 2 ≤ Usize.max) :
     eval.query.table.IdSet.union a b ⦃ r => IdSetRep r (idUnion xs ys) ⦄ := by
-  unfold eval.query.table.IdSet.union
   obtain ⟨c, hc, hcr⟩ := spec_imp_exists (idSet_copy_spec ha (by omega))
-  rw [hc, bind_ok]
-  obtain ⟨⟨_, r⟩, hr, -, hrr⟩ := spec_imp_exists (idSet_insert_all_spec hcr hb hroom)
-  rw [hr, bind_ok]
-  show (ok r : Result _) ⦃ _ ⦄
-  rw [spec_ok]
+  have cp : eval.query.table.IdSet.try_copy directIds a () = ok (.Ok c, ()) := by
+    exact direct_copy_result (call := eval.query.table.IdSet.try_copy directIds a ()) hc
+  obtain ⟨⟨b1, r,⟨⟩⟩, hr, eq, hrr⟩ := spec_imp_exists (idSet_insert_all_loop_spec
+    (self := c) (xs := xs) (i := 0#usize) (by simpa [idUnion] using hcr) hb
+    hroom (by simp) false (by simp))
+  change b1 = _ at eq
+  subst b1
+  simp only [eval.query.table.IdSet.union,eval.query.table.IdSet.try_union,cp,
+    eval.query.table.IdSet.try_insert_all,hr,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+    plan.types.copied,spec_ok]
   exact hrr
 
 /-- Two lists of ids without repeats have the same ids exactly when they have the same length and

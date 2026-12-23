@@ -22,7 +22,7 @@ private theorem finite_cover_space (shape : Shaped c.prog A) (scope : Scoped c.p
     ∃ space : Finset Place, ∀ es : List Entry, IsAnswer c es →
       (∀ i e, es[i]? = some e → PlacedIn c es e.place ∨ ReadLater es i) →
       (∀ e ∈ es, G e.place = some e.outcome) → ∀ e ∈ es, e.place ∈ space := by
-  let I := instanceSpace intake A G c.prog.definitions.length
+  let I := instanceSpace intake A G ((c.keysBelow [] + 1) * c.prog.definitions.length)
   refine ⟨(rootPlaces c.prog A G I ++ sizeOfPlaces c.prog I).toFinset,?_⟩
   intro es ok reachable consistent
   have facts : CoverFacts c A := ⟨shape,by
@@ -33,9 +33,11 @@ private theorem finite_cover_space (shape : Shaped c.prog A) (scope : Scoped c.p
   have agree : ∀ π o, Memo.ofEntries es π = some o → G π = some o :=
     fun _ _ h => G_ofEntries ok.1 consistent h
   have sub : ∀ d D, c.prog.definitions[d]? = some D → answerInstances es d ⊆ I d := by
-    intro d D hd
-    exact instanceSpace_covers intake scope agree (fun e he => (cv e he).2.1.made)
-      (fun e he => (cv e he).1) _ d D hd (by omega)
+    intro d D hd i hi
+    refine instanceSpace_covers intake scope agree (fun e he => (cv e he).2.1.made)
+      (fun e he => (cv e he).1) _ d D hd i hi ?_
+    exact le_trans (Nat.mul_le_mul_right _ (Nat.add_le_add_right (Nat.sub_le _ _) 1))
+      (Nat.le_add_left _ _)
   intro e he
   rw [List.mem_toFinset,List.mem_append]
   exact (cv e he).1.imp (fun h => rootPlaces_mono agree sub h) (fun h => sizeOfPlaces_mono sub h)

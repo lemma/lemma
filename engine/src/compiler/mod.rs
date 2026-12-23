@@ -244,9 +244,15 @@ fn admitted(
     resources: &ResourceLimits,
 ) -> Result<crate::runtime::Admitted, Error> {
     let (program, parsed) = parse(file, text, resources)?;
-    let catalog = resolve::source_catalog(&parsed, text, &program)?;
+    let catalog = resolve::user_catalog(parsed, text, &program, None)?;
     let mut wrapper = parsing::LemmaSpec::new("#family".into());
-    let scopes = resolve::family(&catalog, &program, root, resources, &mut wrapper)?;
+    let scopes = resolve::family(
+        &mut resolve::Resolution::new(&catalog),
+        &program,
+        root,
+        resources,
+        &mut wrapper,
+    )?;
     let graph = lower::lower(&scopes)?;
     lower::emit(graph, scopes, program, resources, None)
 }
@@ -291,7 +297,7 @@ pub fn compile_histories(
     resources: &ResourceLimits,
 ) -> Result<Artifact, Error> {
     let (program, parsed) = parse(file, text, resources)?;
-    lower::history::compile(&parsed, text, program, history, additional, resources)
+    lower::history::compile(parsed, text, program, history, additional, resources)
 }
 
 fn parse(

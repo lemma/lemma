@@ -58,6 +58,12 @@ theorem Corresponds.done (a : α) : Corresponds (ok a) (fun _ s => ok (.Ok a,s))
   rw [List.append_nil]
   exact CopyTrace.done _ live
 
+theorem Corresponds.pureReturn {α : Type} (x : Result α) :
+    Corresponds x (fun _ s => do let a ← x; ok (.Ok a, s)) := by
+  intro a raw
+  simp only [raw, bind_ok]
+  exact Corresponds.done a a rfl
+
 theorem Corresponds.bind {first : Result α} {run : ArithmeticRun α}
     {k : α → Result β}
     {rest : ∀ {M : Type}, plan.premises.TableBuffer M U32 →

@@ -80,12 +80,12 @@ def KeyOrdered (a b : List Value) : Prop :=
 
 /-- The row of an instance: exactly the instance of the row definition that a row member of the
 instance of the frame makes at a position: the definition, the path of the instance, the
-label of the member and the position, and no arguments. -/
+label of the member, the position and the captured arguments. -/
 def RowOf (P : Program) (Φ : Frame) (i : Instance) : Prop :=
   ∃ (D : Definition) (m : MemberDecl) (j : Nat),
     P.definitions[Φ.instance.definition]? = some D ∧ m ∈ D.members ∧
     m.ty = .list (.row Φ.instance.definition) ∧ 1 ≤ j ∧
-    i = .mk Φ.instance.definition (Φ.instance.path ++ [.label m.label, .position j]) []
+    i = P.rowInstance Φ.instance m.label Φ.instance.definition j
 
 /-- A type at a frame transports to another: it is smaller, and `row(D)` moves only between frames of
 one instance. -/

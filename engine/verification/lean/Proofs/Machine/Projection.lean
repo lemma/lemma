@@ -64,6 +64,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
     cases ok_injective run
     refine ⟨_,.reads (limit := 2) (count := 0) rfl buf (by decide),state,.inl ⟨?_,?_⟩⟩
     · simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,steps.try_step_project,get]
     · exact (buf.start paid).2
   | some o =>
@@ -80,6 +81,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
         ⟨count,lo,by omega,next,charge⟩ ?_
       intro r t run
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,steps.try_step_project,get,run,uncurry]
     | Val v =>
       obtain ⟨⟨j,expr⟩,target,run⟩ := (bind_eq_ok ..).mp run
@@ -95,6 +97,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
           cases ok_injective run
           refine ⟨_,.reads (limit := 2) (count := 0) rfl buf (by decide),state,.inl ⟨?_,?_⟩⟩
           · simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
               vec_index_ok node,steps.try_step_project,get,target,reuse,lookup,uncurry,
               core.result.Result.Insts.CoreOpsTry.branch]
           · exact (buf.start paid).2
@@ -104,6 +107,7 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
           refine forwarded_reads buf (limit := 2) rfl (projected_pair buf width paid answer pair) ?_
           intro r t call
           simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
             vec_index_ok node,steps.try_step_project,get,target,reuse,lookup,uncurry,
             core.result.Result.Insts.CoreOpsTry.branch,call]
       · simp only [empty,bind_ok] at readRun
@@ -114,10 +118,12 @@ theorem forwarded_project (b : ReferenceHost host m state prior h)
           cell.checked width paid (.inr ⟨_,_,rfl⟩) made
         · exact ⟨next,.inl ⟨by
             simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
               vec_index_ok node,steps.try_step_project,get,target,heap.Heap.try_frame,checked,
               uncurry,core.result.Result.Insts.CoreOpsTry.branch,empty],pass⟩⟩
         · exact ⟨next,.inr ⟨reason,by
             simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
               vec_index_ok node,steps.try_step_project,get,target,heap.Heap.try_frame,checked,uncurry,
               core.result.Result.Insts.CoreOpsTry.branch,
               core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

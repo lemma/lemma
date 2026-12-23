@@ -4,7 +4,6 @@
 use crate::eval::storage::Stop;
 use crate::math::naturals;
 use crate::math::naturals::Natural;
-use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
 
 /// The mean of a number and a quotient by it, rounded down.
@@ -48,13 +47,6 @@ fn positive_square_root<M: TableBuffer<u32>>(host: &mut M, a: &Natural) -> Resul
 }
 
 /// The square root of a natural number, rounded down.
-pub fn square_root(a: &Natural) -> Natural {
-    match try_square_root(&mut Direct, a) {
-        Ok(root) => root,
-        Err(_) => panic!("BUG: root calculation requires representable limb counts"),
-    }
-}
-
 pub(crate) fn try_square_root<M: TableBuffer<u32>>(
     host: &mut M,
     a: &Natural,
@@ -67,13 +59,6 @@ pub(crate) fn try_square_root<M: TableBuffer<u32>>(
 }
 
 /// The square root of a natural number, when it is one.
-pub fn exact_square_root(a: &Natural) -> Option<Natural> {
-    match try_exact_square_root(&mut Direct, a) {
-        Ok(root) => root,
-        Err(_) => panic!("BUG: root calculation requires representable limb counts"),
-    }
-}
-
 pub(crate) fn try_exact_square_root<M: TableBuffer<u32>>(
     host: &mut M,
     a: &Natural,
@@ -200,13 +185,6 @@ fn is_below_bits(exponent: &Natural, a: &Natural) -> bool {
 }
 
 /// The root of a natural number that is not zero, when it is a natural number.
-pub fn exact_root(a: &Natural, exponent: &Natural) -> Option<Natural> {
-    match try_exact_root(&mut Direct, a, exponent) {
-        Ok(root) => root,
-        Err(_) => panic!("BUG: root calculation requires representable limb counts"),
-    }
-}
-
 pub(crate) fn try_exact_root<M: TableBuffer<u32>>(
     host: &mut M,
     a: &Natural,

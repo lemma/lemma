@@ -57,11 +57,13 @@ theorem gen_eq_aux {w : World} {κ κ' : Key} (h : Key.Gen w κ κ') :
     intro hrow _
     exact absurd hn (hrow p l j [] (by simp))
   | @elem p p' s s' j _ hs' _ _ =>
-    intro _ hs
+    intro hrow hs
     obtain ⟨l, rfl⟩ := hs p s j [] (by simp)
-    rcases hs' with ⟨n, hn⟩ | ⟨k, hk⟩
+    rcases hs' with (⟨n, hn⟩ | ⟨k, hk⟩) | ⟨l', he, hn⟩
     · cases hn
     · cases hk
+    · cases he
+      exact absurd hn (hrow p l j [] (by simp))
 
 end QuerySimBasic
 
@@ -287,6 +289,7 @@ theorem IRel.path {w : World} {i i' : Instance} (h : IRel w i i') :
   cases h with
   | same => exact Key.Gen.refl _ _
   | mk hp _ _ _ => exact hp
+  | possible _ hp _ => exact hp
 
 namespace QuerySimBasic
 
@@ -314,19 +317,23 @@ theorem find_rel {w : World} (l : Nat) : ∀ {args args' : List (Nat × Thunk)},
 end QuerySimBasic
 
 theorem IRel.argument_none {w : World} {i i' : Instance} (h : IRel w i i') (l : Nat) :
-    i.argument l = none ↔ i'.argument l = none := by
+    i.argument l = none → i'.argument l = none := by
   cases h with
-  | same => exact Iff.rfl
+  | same => exact id
+  | possible => simp [Instance.argument, Instance.arguments]
   | mk _ hl hm ht =>
     simp only [Instance.argument, Instance.arguments, Option.map_eq_none_iff]
     rcases QuerySimBasic.find_rel l hl hm ht with ⟨h1, h2⟩ | ⟨a, a', h1, h2, -⟩
     · simp [h1, h2]
     · simp [h1, h2]
 
-theorem IRel.argument_some {w : World} {i i' : Instance} (h : IRel w i i') {l : Nat}
-    {t : Thunk} (ht : i.argument l = some t) : ∃ t', i'.argument l = some t' ∧ TRel w t t' := by
+theorem IRel.argument_cases {w : World} {i i' : Instance} (h : IRel w i i') {l : Nat}
+    {t : Thunk} (ht : i.argument l = some t) :
+    (∃ t', i'.argument l = some t' ∧ TRel w t t') ∨
+    (w.Rows ∧ i'.path = rowPath ∧ i'.argument l = none ∧ Inherited w i'.definition l t) := by
   cases h with
-  | same => exact ⟨t, ht, .same⟩
+  | same => exact Or.inl ⟨t, ht, .same⟩
+  | possible hr _ ha => exact Or.inr ⟨hr, rfl, by simp [Instance.argument, Instance.arguments], ha l t ht⟩
   | mk _ hl hm hr =>
     simp only [Instance.argument, Instance.arguments] at ht ⊢
     rcases QuerySimBasic.find_rel l hl hm hr with ⟨h1, -⟩ | ⟨a, a', h1, h2, hta⟩
@@ -334,7 +341,7 @@ theorem IRel.argument_some {w : World} {i i' : Instance} (h : IRel w i i') {l : 
     · rw [h1] at ht
       simp only [Option.map_some, Option.some.injEq] at ht
       subst ht
-      exact ⟨a'.2, by rw [h2]; rfl, hta⟩
+      exact Or.inl ⟨a'.2, by rw [h2]; rfl, hta⟩
 
 theorem FRel.instance {w : World} : ∀ {Φ Ψ : Frame}, FRel w Φ Ψ → IRel w Φ.instance Ψ.instance
   | _, _, .same => .same
@@ -375,7 +382,7 @@ theorem gen_positions {w : World} {ps ps' : List Nat}
       rcases hj with rfl | ⟨hj0, rfl⟩
       · exact .same hg
       · obtain ⟨p, s, p', s', rfl, rfl, hs⟩ := hK
-        have := Key.Gen.elem (j := j) hg hs (by omega)
+        have := Key.Gen.elem (j := j) hg (Or.inl hs) (by omega)
         simpa using this
     have := ih hg' ⟨K, .position j, K', .position j', rfl, rfl, Or.inr ⟨j, rfl⟩⟩
     simpa using this
@@ -558,6 +565,7 @@ theorem ElemCov.pass {w : World} {π ρ : Place} {t : Thunk} (hr : MayRead' w π
   cases h with
   | pending ht hΦ => exact .pending (.pass hr hf ht) hΦ
   | scalar hv => exact .scalar hv
+  | ordinary hr he ht => exact .ordinary hr he ht
   | ready ht ho hor => exact .ready (.pass hr hf ht) ho hor
 
 /-- A target place passes on the holes of a place it may read along which its value flows. -/
@@ -575,6 +583,7 @@ theorem ElemCov.lift {w : World} {π ρ : Place} {t : Thunk}
   cases h with
   | pending ht hΦ => exact .pending (hf _ ht) hΦ
   | scalar hv => exact .scalar hv
+  | ordinary hr he ht => exact .ordinary hr he ht
   | ready ht ho hor => exact .ready (hf _ ht) ho hor
 
 /-- A target place passes on the holes of a place whose elements it passes on. -/
@@ -714,7 +723,9 @@ theorem SimWorlds.widening {c c' : Ctx} {A : Annotations} (hS : Setup c A)
   open₂ := fun _ h => ⟨h.1, h.2.2⟩
   pend₂ := fun _ _ _ h _ => h.2.1
   sup₁ := fun _ _ h => h
+  noRows := fun _ => ⟨id, id⟩
   sup₂ := fun hΦ _ _ hm ho => widening_sup₂ hΦ hm ho
+  inherited := fun h => h.elim
   nolist₂ := fun _ => openW_no_list hS
   fix₁ := widening_fix hS'
   fix₂ := widening_fix hS
@@ -734,7 +745,9 @@ theorem SimWorlds.answer {c c' : Ctx} {A : Annotations} (hS : Setup c A)
   open₂ := fun _ h => ⟨h.1, h.2.2⟩
   pend₂ := fun _ _ _ h _ => h.2.1
   sup₁ := fun _ _ h => h
+  noRows := fun _ => ⟨id, id⟩
   sup₂ := fun hΦ _ _ hm ho => widening_sup₂ hΦ hm ho
+  inherited := fun h => h.elim
   nolist₂ := fun _ => openW_no_list hS
   fix₁ := fun _ h => h.elim
   fix₂ := widening_fix hS
@@ -758,6 +771,7 @@ theorem SimWorlds.accepting {c τ : Ctx} {A : Annotations} (hS : Setup c A)
   open₂ := fun _ h => ⟨rfl, h⟩
   pend₂ := fun _ _ _ _ h => by cases h
   sup₁ := fun _ _ h => h.elim
+  noRows := fun h => h.elim
   sup₂ := fun {Φ₁ Φ₂ l K} hΦ hF' hb hm ho => by
     have hF := hF' trivial
     have hk : τ.evidence.KeyOf τ.prog K := by
@@ -767,6 +781,7 @@ theorem SimWorlds.accepting {c τ : Ctx} {A : Annotations} (hS : Setup c A)
     refine ⟨hb, D, m, ?_, hmm, hg, hsu⟩
     rw [IRel.definition (FRel.instance hΦ), ← hacc.1]
     exact hD
+  inherited := fun _ hb hd hm hg ht => ⟨hb, _, _, hd, hm, hg, ht⟩
   nolist₂ := fun h => (h trivial).elim
   fix₁ := fun _ h => h.elim
   fix₂ := hfix

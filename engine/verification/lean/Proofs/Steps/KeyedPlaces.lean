@@ -82,7 +82,7 @@ theorem kd_member_expr_spec (ctx : eval.context.Ctx) (P : Program) (hp : Program
       rw [hD] at hm
       obtain ⟨mm, rfl, hmm⟩ := hm
       simp only [Option.map_some, spec_ok]
-      exact ⟨_, rfl, hmm.2.2.2⟩
+      exact ⟨_, rfl, hmm.2.2.2.1⟩
 
 /-- The place of a member of the key of an instance. -/
 def KdKeyPlace (D : Definition) (I : Instance) (l : Nat) : Option Place :=
@@ -162,7 +162,7 @@ theorem key_place_grew {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {P : Pro
     (hps : keyPlaces P I = some ps) (hm : m.val < ps.length) :
     eval.keyed.key_place ctx heap i m ⦃ r => Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
       PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ps[m.val] ⦄ := by
-  unfold eval.keyed.key_place
+  unfold eval.keyed.key_place eval.keyed.try_key_place
   cases hI with
   | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap i ⦃ r => r = dd ⦄ := by
@@ -213,16 +213,17 @@ theorem key_place_grew {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {P : Pro
         rw [hmem] at ho
         obtain ⟨e, rfl, he⟩ := ho
         simp only
-        obtain ⟨⟨p, h2⟩, hr2, hg, hpp⟩ := spec_imp_exists
-          (kd_member_place_spec heap i rd.key.val[m.val] e (.mk dl kk al) D.key[m.val] md.expr hwf hroom hI'
-            hlabr he)
-        rw [hr2]
+        obtain ⟨⟨fr, h2⟩, hr2, hg, hpp⟩ := spec_imp_exists
+          (kd_make_frame_spec heap i (some rd.key.val[m.val]) (.mk dl kk al) (some D.key[m.val])
+            hwf hroom hI' hlabr)
+        simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame, hr2,
+          Std.bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
         have : ps[m.val] = ⟨(Instance.mk dl kk al).frame D.key[m.val], md.expr⟩ := by
           have := hkp
           simp only [KdKeyPlace, hmem, Option.map_some, Option.some.injEq] at this
           exact this.symm
         rw [this]
-        exact (spec_ok _).mpr ⟨hg, hpp⟩
+        exact (spec_ok _).mpr ⟨hg, hpp, he⟩
 
 /-- A key member needs room for its frame at the current heap position. -/
 theorem keyPlace_at {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {i m : Usize}

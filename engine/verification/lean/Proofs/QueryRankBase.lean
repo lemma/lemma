@@ -52,17 +52,17 @@ theorem rankW_le {π : Place} {r l : Nat} (h : TiedW w A π r l) : rankW w A π 
 theorem layerW_le {π : Place} {l : Nat} (h : TiedW w A π (rankW w A π) l) : layerW w A π ≤ l :=
   Nat.sInf_le h
 
-/-- The rows left on the path of the instance of a place. -/
-noncomputable def rowsL (w : World) (π : Place) : Nat :=
-  w.rowDepth - Key.rows π.frame.instance.path
+/-- The row measure of a place at rank `k`. -/
+noncomputable def rowsL (w : World) (A : Annotations) (k : Nat) (π : Place) : Nat :=
+  w.rowsAt A k π.frame.instance.definition π.frame.instance.path
 
 /-- A place is below another that reads something, when it has a tied occurrence below each tied
 occurrence of the other: of a lower rank; or of its rank with fewer rows left; or with as many and a
 lower layer; or with that layer and fewer binders. -/
 theorem mu_lt {π ρ : Place} (hne : ∃ r l, TiedW w A π r l) (hnl : ¬ LeafW w π)
     (hb : ∀ r l, TiedW w A π r l → ∃ r' l', TiedW w A ρ r' l' ∧
-      (r' < r ∨ (r' = r ∧ rowsL w ρ < rowsL w π) ∨ (r' = r ∧ rowsL w ρ = rowsL w π ∧ l' < l) ∨
-        (r' = r ∧ rowsL w ρ = rowsL w π ∧ l' = l ∧ ρ.frame.bound.length < π.frame.bound.length))) :
+      (r' < r ∨ (r' = r ∧ rowsL w A r ρ < rowsL w A r π) ∨ (r' = r ∧ rowsL w A r ρ = rowsL w A r π ∧ l' < l) ∨
+        (r' = r ∧ rowsL w A r ρ = rowsL w A r π ∧ l' = l ∧ ρ.frame.bound.length < π.frame.bound.length))) :
     μ w A ρ < μ w A π := by
   have h0 := tiedW_least hne
   obtain ⟨r', l', ht', hlt⟩ := hb _ _ h0
@@ -80,6 +80,7 @@ theorem mu_lt {π ρ : Place} (hne : ∃ r l, TiedW w A π r l) (hnl : ¬ LeafW 
   have hl : TiedW w A ρ (rankW w A ρ) l' := by rw [hre, ← hrr]; exact ht'
   have hll := layerW_le hl
   refine Or.inr ⟨hre, ?_⟩
+  rw [hre]
   rcases hlt with h1 | ⟨-, h2⟩ | ⟨-, h2, h3⟩ | ⟨-, h2, h3, h4⟩
   · omega
   · exact Or.inl h2

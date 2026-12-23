@@ -18,9 +18,9 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {xs : List Value} {answer : outcome.Outcome}
 
 inductive ArithmeticCost (op : Op) (bound : Nat) : List Event → Prop where
-  | evaluated {events} : ArithmeticCharge bound events → ArithmeticCost op bound events
-  | failed {n before after} : op ≠ .not → n ≤ bound + 1 →
-      ArithmeticCharge bound before → StrictWrites n 0 after → ArithmeticCost op bound (before ++ after)
+  | evaluated {events} : ArithmeticCharge op bound events → ArithmeticCost op bound events
+  | failed {n k before after} : op ≠ .not → n ≤ bound + 1 → DiagnosticWidth op k →
+      ArithmeticCharge op bound before → StrictWrites n k after → ArithmeticCost op bound (before ++ after)
 
 theorem ArithmeticCost.layout {bits work bound events op} (cost : ArithmeticCost op bound events)
     (width : bits = Usize.numBits) (le : bound ≤ work)
@@ -28,7 +28,8 @@ theorem ArithmeticCost.layout {bits work bound events op} (cost : ArithmeticCost
     (fault : op ≠ .not → (work + 4) * 96 < 2 ^ (bits - 1)) : Addressable bits events := by
   cases cost with
   | evaluated charge => exact charge.layout width le cells
-  | failed active n charge tail =>
+  | failed active n small charge tail =>
+    have := small.1
     have := fault active
     have := arithmetic_dimensions width
     exact (charge.layout width le cells).append (tail.layout (work := work + 1)
@@ -57,7 +58,7 @@ theorem StrictHost.primitive (b : StrictHost host m live)
     (env : CtxRep ctx h c) (wf : WfCtx ctx h)
     (frame : FrameRep ctx.program.exprs.nodes.val h f.val Φ)
     (room : h.cells.val.length + 5 ≤ Usize.max)
-    (active : steps.exact_step op vs.len = ok true)
+    (active : steps.arithmetic_step op vs.len = ok true)
     (rep : ValuesRep ctx.program.exprs.nodes.val h vs xs) (data : ArithmeticInputs op xs)
     (ordinary : outcomes.prim_out ctx h f op vs = ok (some answer,out)) :
     ∃ writes, ArithmeticCost op.toIr h.cells.val.length writes ∧ ∃ next,
@@ -87,12 +88,12 @@ theorem StrictHost.primitive (b : StrictHost host m live)
     simp only [uncurry] at finish
     obtain ⟨⟨o,d⟩,raise,eq⟩ := (bind_eq_ok ..).mp finish
     cases ok_injective eq
-    obtain ⟨opNe,_,cause⟩ := ready
+    obtain ⟨opNe,_,_,small,cause⟩ := ready
     have size := grow.2.2.1
     obtain ⟨_,tail,next,attempt⟩ := b.raise_single width alive pass
       (Lemma.Machine.ctxRep_mono grow.1 wf env) (Lemma.Machine.wfCtx_mono grow.1 grow.2.1 wf)
       (heapExtends_frame grow.1 frame) (by omega) cause raise
-    refine ⟨_,.failed opNe size charge tail,next,?_⟩
+    refine ⟨_,.failed opNe size small charge tail,next,?_⟩
     rw [← List.append_assoc]
     rcases attempt with ⟨okCall,_,grants⟩ | ⟨reason,partialHeap,fail,ext,valid,stop⟩
     · exact .inl ⟨okCall,grants⟩

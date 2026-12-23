@@ -7,16 +7,14 @@ use crate::eval::cells::{
     is_bool_value, try_enclosing, try_operand_of, try_value_of_operand, value_bool, OperandBuffer,
 };
 use crate::eval::context::Ctx;
-use crate::eval::copies::copy_req;
 use crate::eval::heap::{req_draft, Cell, Draft, Heap, Req, Requirement};
 use crate::eval::outcome::Outcome;
 use crate::eval::storage::{Stop, Storage};
-use crate::eval::table::KeyTable;
+use crate::eval::table::{IndexBuffer, KeyTable};
 use crate::ir::syntax::{Op, Ty};
 use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
 use crate::plan::types::{copied, copy_slice};
-use crate::plan::typing::Slot;
 use crate::primitives::{text, texts, try_binary, try_unary, Applied, Cause};
 
 /// The sources of an outcome: none for a value.
@@ -27,48 +25,8 @@ fn sources_of(heap: &Heap, o: Outcome) -> &[usize] {
     }
 }
 
-/// The sources in the order of first read, without duplicates: Lean `Sources.dedup`. Whether a
-/// source is already kept is asked of a table on the source ids.
-pub fn dedup(sources: &[usize]) -> Vec<usize> {
-    let mut kept = Vec::new();
-    let mut seen = KeyTable::new();
-    let mut i = 0;
-    while i < sources.len() {
-        if seen.insert((sources[i], 0, 0), 0) {
-            kept.push(sources[i]);
-        }
-        i += 1;
-    }
-    kept
-}
-
-trait SourceBuffer: Slot<usize> {
-    fn index(&mut self) -> Result<KeyTable, Stop>;
-    fn remember(&mut self, seen: &mut KeyTable, id: usize) -> Result<bool, Stop>;
-}
-
-impl SourceBuffer for Direct {
-    fn index(&mut self) -> Result<KeyTable, Stop> {
-        Ok(KeyTable::new())
-    }
-
-    fn remember(&mut self, seen: &mut KeyTable, id: usize) -> Result<bool, Stop> {
-        Ok(seen.insert((id, 0, 0), 0))
-    }
-}
-
-impl<M: Storage> SourceBuffer for M {
-    fn index(&mut self) -> Result<KeyTable, Stop> {
-        KeyTable::try_new(self)
-    }
-
-    fn remember(&mut self, seen: &mut KeyTable, id: usize) -> Result<bool, Stop> {
-        seen.try_insert((id, 0, 0), 0, self)
-    }
-}
-
 /// Keep each source at its first occurrence, across all operands.
-fn merge_sources<M: SourceBuffer>(
+pub(super) fn merge_sources<M: IndexBuffer>(
     all: &mut Vec<usize>,
     seen: &mut KeyTable,
     sources: &[usize],
@@ -80,14 +38,14 @@ fn merge_sources<M: SourceBuffer>(
             return Ok(());
         }
         let id = sources[i];
-        if host.remember(seen, id)? {
+        if host.remember(seen, (id, 0, 0), 0)? {
             host.store(all, id)?;
         }
         i += 1;
     }
 }
 
-fn try_sources<M: SourceBuffer>(
+fn try_sources<M: IndexBuffer>(
     heap: &Heap,
     os: &[Outcome],
     host: &mut M,
@@ -279,11 +237,46 @@ pub(super) fn try_junction<M: Storage>(
     }
 }
 
+fn sole_violation(os: &[Outcome]) -> Option<usize> {
+    let mut found = None;
+    let mut multiple = false;
+    let mut i = 0;
+    while !multiple && i < os.len() {
+        if let Outcome::Violation(id) = &os[i] {
+            multiple = found.is_some();
+            found = Some(*id);
+        }
+        i += 1;
+    }
+    if multiple {
+        None
+    } else {
+        found
+    }
+}
+
+/// Increasing IDs certify uniqueness without a scratch index. Other
+/// orders still use the first-occurrence merge, never a reorder.
+fn increasing_sources(ids: &[usize]) -> bool {
+    let mut ordered = !ids.is_empty();
+    let mut i = 1;
+    while ordered && i < ids.len() {
+        ordered = ids[i - 1] < ids[i];
+        i += 1;
+    }
+    ordered
+}
+
 pub(super) fn try_combined<M: Storage>(
     heap: &mut Heap,
     os: &[Outcome],
     host: &mut M,
 ) -> Result<Outcome, Stop> {
+    if let Some(id) = sole_violation(os) {
+        if increasing_sources(heap.sources_of(id)) {
+            return Ok(Outcome::Violation(id));
+        }
+    }
     let sources = try_sources(heap, os, host)?;
     if sources.is_empty() {
         panic!("BUG: an operand that is no value has a source");
@@ -302,7 +295,7 @@ fn subject_owner(ctx: Ctx, heap: &Heap, frame: usize) -> (usize, Option<usize>) 
     (path, member)
 }
 
-fn try_subject<M: Storage>(
+pub(super) fn try_subject<M: Storage>(
     ctx: Ctx,
     heap: &mut Heap,
     frame: usize,
@@ -428,24 +421,6 @@ pub fn source(ctx: Ctx, heap: &mut Heap, frame: usize, requirement: Requirement)
 pub fn raise(ctx: Ctx, heap: &mut Heap, frame: usize, requirement: Requirement) -> Outcome {
     let s = source(ctx, heap, frame, requirement);
     Outcome::Violation(heap.intern(Draft::Violation(&[s])))
-}
-
-/// The violation of a list of requirements raised in a frame, when there is one: Lean
-/// `Ctx.raiseAll`.
-pub fn raise_all(
-    ctx: Ctx,
-    heap: &mut Heap,
-    frame: usize,
-    requirements: &[Requirement],
-) -> Option<Outcome> {
-    let mut sources = Vec::new();
-    let mut i = 0;
-    while i < requirements.len() {
-        sources.push(source(ctx, heap, frame, copy_req(&requirements[i])));
-        i += 1;
-    }
-    let kept = dedup(&sources);
-    violation_of(heap, &kept)
 }
 
 /// The requirement that the primitive's cause is, for an operator and its operand
@@ -597,7 +572,8 @@ pub fn copy_outcomes(os: &[Outcome]) -> Vec<Outcome> {
 #[cfg(test)]
 mod tests {
     use super::{
-        apply_primitive, dedup, junction, strict, try_inspect_veto, veto_status, Primitive, Strict,
+        apply_primitive, junction, merge_sources, strict, try_combined, try_inspect_veto,
+        veto_status, Primitive, Strict,
     };
     use crate::eval::cells::{
         make_frame, make_instance, thunk_pending, value_bool, value_inst, value_list,
@@ -606,6 +582,56 @@ mod tests {
     use crate::eval::outcome::Outcome;
     use crate::eval::storage::{Reservations, Stop};
     use crate::ir::syntax::Op;
+
+    #[test]
+    fn one_ordered_violation_needs_no_storage_among_values() {
+        let mut heap = Heap::new();
+        let subject = heap.intern(Draft::Subject(0, Some(1), &[]));
+        let missing = heap.intern(Draft::Source(subject, ReqDraft::Present));
+        let domain = heap.intern(Draft::Source(subject, ReqDraft::DivisorNotZero));
+        let value = Outcome::Val(value_bool(&mut heap, true));
+        let mut host = Reservations {
+            sizes: vec![13],
+            grants: 1,
+        };
+        for causes in [&[missing][..], &[domain], &[missing, domain]] {
+            let id = heap.intern(Draft::Violation(causes));
+            let bad = Outcome::Violation(id);
+            let before = heap.cells.len();
+            for operands in [
+                [bad, value, value],
+                [value, bad, value],
+                [value, value, bad],
+            ] {
+                let answer = try_combined(&mut heap, &operands, &mut host).unwrap();
+                assert!(matches!(answer, Outcome::Violation(v) if v == id));
+                assert_eq!(heap.sources_of(id), causes);
+                assert_eq!(heap.cells.len(), before);
+                assert_eq!(host.sizes, [13]);
+            }
+        }
+    }
+
+    #[test]
+    fn unordered_and_repeated_causes_keep_first_read_order_on_retry() {
+        for order in [[0, 0].as_slice(), &[0, 1], &[0]] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let subject = heap.intern(Draft::Subject(0, Some(1), &[]));
+                let missing = heap.intern(Draft::Source(subject, ReqDraft::Present));
+                let domain = heap.intern(Draft::Source(subject, ReqDraft::DivisorNotZero));
+                let bad = Outcome::Violation(heap.intern(Draft::Violation(&[domain, missing])));
+                let more = Outcome::Violation(heap.intern(Draft::Violation(&[missing])));
+                let operands: Vec<_> = order.iter().map(|&i| [bad, more][i]).collect();
+                let result = try_combined(&mut heap, &operands, host)?;
+                let Outcome::Violation(id) = result else {
+                    panic!("a violation must propagate")
+                };
+                assert_eq!(heap.sources_of(id), [domain, missing]);
+                Ok(())
+            });
+        }
+    }
 
     #[test]
     fn unresolved_veto_reuses_the_complete_operand_without_storage() {
@@ -753,7 +779,20 @@ mod tests {
         }
     }
 
-    /// The dedup as it was: each source looked for among those kept.
+    fn dedup(sources: &[usize]) -> Vec<usize> {
+        let mut kept = Vec::new();
+        let mut seen = crate::eval::table::KeyTable::new();
+        merge_sources(
+            &mut kept,
+            &mut seen,
+            sources,
+            &mut crate::plan::occurrences::Direct,
+        )
+        .expect("BUG: direct source collection cannot be refused");
+        kept
+    }
+
+    /// Reference order by linear search among the retained sources.
     fn dedup_by_search(sources: &[usize]) -> Vec<usize> {
         let mut kept: Vec<usize> = Vec::new();
         let mut i = 0;

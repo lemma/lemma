@@ -22,7 +22,7 @@ open Lemma.Ir Lemma.Link Lemma.Link.Lists Lemma.Machine
 
 theorem counted_es {c : Ctx} (hR : StepInput c) :
     ∃ es : List Expr, (∀ e, c.prog.HasExpr e → e ∈ es) ∧ es.length ≤ partRoom :=
-  hR.2.2.2.2.2
+  hR.2.2.2.2.2.1
 
 theorem rule_apply {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {place : eval.outcome.Place} {Φ : Frame}

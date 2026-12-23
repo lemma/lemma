@@ -92,7 +92,7 @@ arguments are good. -/
 theorem sizeFrame_closed {c : Ctx} {A : Annotations} {S : Frame → Prop} {j : Instance}
     (h2 : ∀ (l : Nat) (e' : Expr) (Φ' : Frame), j.argument l = some (.pending e' Φ') →
       PlaceRk c A S ⟨Φ', e'⟩ ∧ ∃ r' l'', c.Tied A ⟨Φ', e'⟩ r' l'' ∧
-        r' < (A.member j.definition l).rank)
+        c.ArgumentBelow A Φ'.instance j r' (A.member j.definition l).rank)
     (h4 : ∀ (l : Nat) (fb : Option Expr) (v : Value), j.argument l = some (.ready v) →
       ValRk c A S ⟨j.frame l, .given l fb⟩ v)
     (h5 : InstReq c j) (h6 : InstTy c.prog A j)

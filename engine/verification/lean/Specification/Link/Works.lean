@@ -37,9 +37,10 @@ inductive MadeI (w : World) (A : Annotations) (S : Start) : Instance → Prop wh
   | start {i : Instance} (h : S.inst i) : MadeI w A S i
   | root : MadeI w A S (.mk w.ctx.prog.root [] [])
   | pending {d : Nat} (hd : w.ctx.prog.RowOf d) : MadeI w A S (.mk d rowPath [])
-  | row {p : Key} {l n j d : Nat} (hr : w.ctx.req (p ++ [.label l]) = some (.rows n)) (h1 : 1 ≤ j)
+  | row {i : Instance} {l n j d : Nat} (hi : MadeI w A S i)
+      (hr : w.ctx.req (i.path ++ [.label l]) = some (.rows n)) (h1 : 1 ≤ j)
       (hj : j ≤ n) (hd : w.ctx.prog.RowOf d) :
-      MadeI w A S (.mk d (p ++ [.label l, .position j]) [])
+      MadeI w A S (w.ctx.prog.rowInstance i l d j)
   | apply {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} (hf : MadeF w A S Φ)
       (hg : GoodP w A ⟨Φ, .apply f n args⟩) :
       MadeI w A S (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)

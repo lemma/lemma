@@ -69,7 +69,7 @@ theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t)
     (A : At nodes c w R E id.val π pi wd heap ps) (hfit : WorldEnsure.Fit heap 0)
     (hw : Held C ctx wd heap) :
-    Post (eval.query.world.World.named_by wd heap pi) fun r =>
+    Post (Lemma.Link.WorldEnsure.directNamed wd heap pi) fun r =>
       ∃ g, g ≤ P - wd.met.entries.val.length ∧
         Adds C ctx wd heap (namedLen C c.requestPaths t P W K + g * metLen W K) r.1 r.2.1 r.2.2 ∧
         wd.met.entries.val.length + g ≤ r.2.1.met.entries.val.length := by
@@ -89,21 +89,29 @@ theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   · rw [named_by_other (hN ▸ hn) hG]
     exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => post_ok.mpr (nop g0)
   subst hul
-  unfold eval.query.world.World.named_by
+  unfold Lemma.Link.WorldEnsure.directNamed
+  unfold eval.query.world.World.try_named_by
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated,
+    core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_true _) fun s0 _ => ?_
   rw [HeapSpec.vec_index_ok (hN ▸ hnode), bind_ok]
-  dsimp only
+  simp only [Std.bind_assoc]
   refine post_bind (post_spec (gv_frame_instance A.rep.1)) fun i hi => ?_
   refine post_bind (post_spec (gv_instance_argument hi u)) fun o ho => ?_
   cases o with
   | some t =>
-    simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte]
-    exact post_bind (post_true _) fun _ _ => post_ok.mpr (nop g0)
+    simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte,Std.bind_assoc]
+    refine post_bind (post_true _) fun _ _ => ?_
+    rw [bind_ok]
+    exact post_ok.mpr (nop g0)
   | none =>
   have hb : Φ.instance.argument u.val = none := ho
-  simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte,Std.bind_assoc]
   obtain ⟨D, m, hD, hm⟩ := given_member_of_good hS A.good
   refine post_bind (post_spec (gv_instance_path hi)) fun path hpath => ?_
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,
+    Std.bind_assoc,bind_ok,uncurry]
   refine post_bind (post_and (post_spec (Apply.path_push_grew (Machine.gvInternAt_of A.exprs)
     (s := .Label u) (g := .label u.val) A.known.wf (hfit.room (by omega)) hpath ⟨rfl, hlt⟩))
     (eval_cells_path_push _ _ _)) ?_
@@ -113,10 +121,15 @@ theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine post_bind (post_and (post_spec (given_request_lookup hg1.2.1 (A1.env hS).req hkey))
     (eval_request_Request_lookup _ _)) ?_
   rintro o ⟨⟨rfl, hnone⟩ | ⟨rv, RV, rfl, hRV, hreq⟩, hsup⟩
-  · exact post_bind (post_true _) fun _ _ => post_ok.mpr (nop g1)
+  · simp only [Std.bind_assoc]
+    refine post_bind (post_true _) fun _ _ => ?_
+    rw [bind_ok]
+    exact post_ok.mpr (nop g1)
   dsimp only
-  refine post_bind (post_spec (A1.follow hS hrep hδ rfl hb hRV hreq hD hm).2) ?_
-  rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, hz, -⟩
+  simp only [WorldStorage.try_follow_eq,Std.bind_assoc,uncurry,bind_ok]
+  obtain ⟨rfl,hfollow⟩ := A1.follow hS hrep hδ rfl hb hRV hreq hD hm
+  refine post_bind (post_spec hfollow) ?_
+  rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, hz, detail⟩
   dsimp only [uncurry] at hext2 hw2 hcs2 hz ⊢
   obtain ⟨hmet, hz⟩ := hz
   obtain ⟨hP, z1, z2⟩ := hz _ _ (met_cost hs B) (met_max hs B)
@@ -127,7 +140,7 @@ theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   rw [← hw.same] at named2
   have named2 := named2 rv hsup
   unfold namedLen
-  clear hz A1 M1 A hg1 hkey hi hRV hreq hD hm hs B hS hnode hj hpath nop g0
+  clear hz M1 hkey hi hs B hnode hj hpath nop g0 hfollow
   have z3 := g1.size
   have z4 := g1.cells.trans hpre
   have hw3 := hw.mono z4
@@ -138,15 +151,40 @@ theorem named_by_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   rw [Nat.succ_mul] at z1
   generalize (mm.entries.val.length - wd.met.entries.val.length) * metLen W K = k1 at *
   generalize metLen W K = k2 at *
-  cases r with
-  | Err s =>
+  cases r <;> simp only [bind_ok,from_halt,Std.bind_assoc]
+  case Err s =>
     have := z2 ⟨s, rfl⟩
     refine post_ok.mpr ⟨⟨?_, hw3.carry rfl rfl rfl rfl List.prefix_rfl, z4, ?_, hmet, rfl⟩, Nat.le_refl _⟩
     · exact stopOf_stop.mpr (by unfold Full held; omega)
     · size_arith
-  | Ok f =>
+  case Ok f =>
   clear z2
-  size_walk
-  all_goals size_end
+  obtain ⟨hne,hr⟩ := detail
+  obtain ⟨_,A2⟩ := A1.followed hext2 hw2 hcs2 hne
+  obtain ⟨_, -, -, -, -, -, -, hkn, -⟩ := hr
+  obtain ⟨src,raw,b,hbe,atValue,_,_,inspect,_⟩ :=
+    shape_at hS hrep hδ A2 (heapExtends_frame hext2 (heapExtends_frame hg1.1 A.rep.1))
+      hD hm (heapExtends_reqVal hext2 hRV) hreq hkn
+  simp only [hbe,HeapSpec.vec_index_ok atValue,inspect.direct,bind_ok,uncurry]
+  clear A2 A1 hne hkn hRV hg1 A hS hD hm hreq hrep hδ inspect atValue hbe
+  refine post_bind (eval_query_world_World_room _ _) fun result stop => ?_
+  cases result with
+  | Err err =>
+    simp only [bind_ok,from_halt,post_ok]
+    simp only [onStop_err] at stop
+    size_end
+  | Ok _ =>
+    simp only [bind_ok]
+    cases b with
+    | false =>
+      simp only [Bool.false_eq_true,↓reduceIte,bind_ok,post_ok]
+      size_end
+    | true =>
+      simp only [↓reduceIte,Std.bind_assoc]
+      refine post_bind named2 ?_
+      rintro _ ⟨fs,rfl,len,paths⟩
+      simp only [uncurry,bind_ok,WorldStorage.try_ways_eq,Std.bind_assoc]
+      size_walk
+      all_goals size_end
 
 end Lemma.Size

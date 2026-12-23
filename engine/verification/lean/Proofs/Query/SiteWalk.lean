@@ -187,7 +187,7 @@ theorem has_fallback_spec {ctx : eval.context.Ctx} {P : Program}
       rw [hm] at ho
       dsimp only at ho
       obtain ⟨m, rfl, hrep⟩ := ho
-      obtain ⟨-, -, -, he⟩ := hrep
+      obtain ⟨-, -, -, he, -⟩ := hrep
       have hiff : ∀ b, (b = true ↔ ∃ e, md.expr = .given l.val (some e)) →
           (b = true ↔ HasFallback P d.val l.val) := by
         intro b hb

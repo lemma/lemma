@@ -89,9 +89,7 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
   simp only [Aeneas.Std.bind_ok]
   refine Spec'.mono (Q := fun r => ∃ n6, r.val = o5.val ++ n6 ∧
       TyAre (plan.reports.Spot.Definition d) F n6
-        (fun c => (c = .keyNotPart ∧ D.key ≠ [] ∧ me = true ∧ D.keyParts = none) ∨
-          (c = .keyPartRange ∧ D.key ≠ [] ∧ me = true ∧ ∃ ps, D.keyParts = some ps ∧
-            ¬ ∀ p ∈ ps.dropLast, ¬ p.IsRange)) ∧ n6.length ≤ 1) ?_ ?_
+        (fun c => c = .keyNotPart ∧ D.key ≠ [] ∧ me = true ∧ D.keyParts = none) ∧ n6.length ≤ 1) ?_ ?_
   · by_cases hke : D.key = []
     · have hdk : decide (D.key = []) = true := by simpa using hke
       rw [hdk]
@@ -104,53 +102,16 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
         obtain ⟨o, ho, hoi⟩ := Lemma.Proofs.spec_imp_exists (Meas.key_shape_spec ht d (by rw [List.getElem?_eq_getElem hdlt, hdr]) hDR)
         rw [ho]
         simp only [Aeneas.Std.bind_ok]
-        cases o with
-        | none =>
-          obtain ⟨a, ha, hq⟩ := Spec'.push o5
-            (⟨plan.reports.Spot.Definition d, plan.reports.Rejection.Typing,
-              plan.reports.Reason.KeyNotPart, false⟩ : plan.reports.Report)
-            (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
-          simp only [plan.typing_reasons.report, Aeneas.Std.bind_ok, SC.delivered_bind, SC.delivered_value, Std.bind_pure]
-          rw [ha]
-          refine Spec'.of_ok ⟨_, hq, ?_, by simp⟩
-          refine (TyAre.single _ F (⟨plan.reports.Spot.Definition d,
-            plan.reports.Rejection.Typing, plan.reports.Reason.KeyNotPart, false⟩ :
-              plan.reports.Report) .keyNotPart rfl rfl trivial ?_).congr (fun c => ?_)
-          · simp only [Bool.false_eq_true, false_iff]; exact hF _
-          · constructor
-            · intro h; exact Or.inl ⟨h, hke, trivial, hoi⟩
-            · rintro (h | ⟨-, -, -, ps, hps, -⟩)
-              · exact h.1
-              · rw [hoi] at hps; exact absurd hps (by simp)
-        | some b4' =>
-          obtain ⟨ps, hps, hR⟩ := hoi
-          have hb4'i : b4' = true ↔ ∀ p ∈ ps.dropLast, ¬p.IsRange := by simpa using hR
-          obtain ⟨o6, n6, h6, e6, a6, l6⟩ := push_unless (plan.reports.Spot.Definition d) F b4'
-            plan.reports.Reason.KeyPartRange .keyPartRange trivial (hF _) o5
-            (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
-          simp only [SC.delivered_if, SC.delivered_bind, SC.delivered_value, Std.bind_pure]
-          rw [h6]
-          refine Spec'.of_ok ⟨n6, e6, ?_, l6⟩
-          refine a6.congr (fun c => ?_)
-          have hb4f : b4' = false ↔ ¬ ∀ p ∈ ps.dropLast, ¬ p.IsRange := by
-            constructor
-            · intro h h'
-              have := hb4'i.mpr h'
-              rw [h] at this
-              exact absurd this (by simp)
-            · intro h
-              cases hb : b4'
-              · rfl
-              · exact absurd (hb4'i.mp hb) h
-          constructor
-          · rintro ⟨h1, h2⟩
-            exact Or.inr ⟨h1, hke, trivial, ps, hps, hb4f.mp h2⟩
-          · rintro (⟨-, -, -, h⟩ | ⟨h1, -, -, ps', hps', h2⟩)
-            · rw [hps] at h; exact absurd h (by simp)
-            · have e7 : ps' = ps := by
-                rw [hps] at hps'; exact (Option.some.inj hps').symm
-              subst e7
-              exact ⟨h1, hb4f.mpr h2⟩
+        obtain ⟨o6, n6, h6, e6, a6, l6⟩ := push_unless (plan.reports.Spot.Definition d) F o
+          plan.reports.Reason.KeyNotPart .keyNotPart trivial (hF _) o5
+          (by rw [e5, e4, e3, e2, e1]; simp only [List.length_append]; omega)
+        simp only [Std.bind_pure]
+        rw [h6]
+        refine Spec'.of_ok ⟨n6, e6, ?_, l6⟩
+        refine a6.congr (fun c => ?_)
+        have rejected : o = false ↔ D.keyParts = none := by
+          cases o <;> cases hp : D.keyParts <;> simp_all [Meas.KeyShape]
+        simp [rejected, hke]
       · simp only [hme', Bool.false_eq_true, ↓reduceIte]
         refine Spec'.of_ok ⟨[], by simp, ?_, by simp⟩
         exact (TyAre.nil _ F).congr (fun c => by simp)
@@ -224,23 +185,12 @@ theorem definition_reasons_spec (rp : ir.program.Program) (P : Program) (hprog :
           rcases h1 with ((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩ <;>
             cases h)).append a6
         (fun c h1 h2 => by
-          rcases h2 with ⟨h2, -⟩ | ⟨h2, -⟩ <;> subst h2 <;>
-            rcases h1 with (((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩) |
-              ⟨h, -⟩ <;> cases h))
+          obtain ⟨h2, -⟩ := h2
+          subst h2
+          rcases h1 with (((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩) |
+            ⟨h, -⟩ <;> cases h))
       refine hA.congr (fun c => ?_)
-      have hkp : ∀ ps, D.keyParts = some ps → me = true :=
-        fun ps h => hmei.mpr (Meas.keyParts_members h)
-      cases c with
-      | keyPartRange =>
-        show _ ↔ (D.key ≠ [] ∧ ∃ ps, D.keyParts = some ps ∧ ¬ ∀ p ∈ ps.dropLast, ¬ p.IsRange)
-        constructor
-        · rintro (((((⟨h, -⟩ | ⟨h, -⟩) | (⟨i, t, -, -, -, h⟩ | ⟨i, t, -, -, -, h⟩)) | ⟨h, -⟩) |
-            ⟨h, -⟩) | (⟨h, -⟩ | ⟨-, hk, -, ps, hps, hr⟩)) <;>
-            first | cases h | exact ⟨hk, ps, hps, hr⟩
-        · rintro ⟨hk, ps, hps, hr⟩
-          exact Or.inr (Or.inr ⟨rfl, hk, hkp ps hps, ps, hps, hr⟩)
-      | _ =>
-        simp [Program.ShapeFails, QTab, hb1', hb2', hb4', hme', hmei, List.getElem?_eq_some_iff]
+      cases c <;> simp [Program.ShapeFails, QTab, hb1', hb2', hb4', hme', hmei, List.getElem?_eq_some_iff]
     · simp only [List.length_append]
       omega
 

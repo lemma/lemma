@@ -158,9 +158,9 @@ theorem thunkRep_fun' {nodes : List ir.program.Node} {heap : eval.heap.Heap} (i 
 /-- `Parts::empty`: no value. -/
 theorem parts_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
     eval.query.table.Parts.empty ⦃ p => PartsRep nodes heap p AParts.empty ⦄ := by
-  unfold eval.query.table.Parts.empty
+  rw [Lemma.Link.QueryTable.empty_parts]
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
-  rw [hs, bind_ok, spec_ok]
+  simp only [hs, bind_ok, spec_ok]
   exact ⟨⟨[], hsr, .nil⟩, ⟨[], hsr, .nil⟩, ⟨[], hsr, .nil⟩⟩
 
 theorem isEmpty_forall₂ {α β : Type} {R : α → β → Prop} {l : List α} {m : List β}
@@ -199,39 +199,42 @@ theorem parts_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have e2 := hif.length_eq
   have e3 := hof.length_eq
   unfold AParts.size at hroom
-  unfold eval.query.table.Parts.copy
   obtain ⟨a, ha, har⟩ := spec_imp_exists (idSet_copy_spec hl (by omega))
-  rw [ha, bind_ok]
   obtain ⟨b, hb, hbr⟩ := spec_imp_exists (idSet_copy_spec hi (by omega))
-  rw [hb, bind_ok]
   obtain ⟨c, hc, hcr⟩ := spec_imp_exists (idSet_copy_spec ho (by omega))
-  rw [hc, bind_ok, spec_ok]
+  have ca := direct_copy_result (call := eval.query.table.IdSet.try_copy directIds p.lists ()) ha
+  have cb := direct_copy_result (call := eval.query.table.IdSet.try_copy directIds p.insts ()) hb
+  have cc := direct_copy_result (call := eval.query.table.IdSet.try_copy directIds p.other ()) hc
+  simp only [eval.query.table.Parts.copy,eval.query.table.Parts.try_copy,ca,cb,cc,uncurry,
+    bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
   exact ⟨⟨ls, har, hlf⟩, ⟨is, hbr, hif⟩, ⟨os, hcr, hof⟩⟩
 
 /-- `Parts::at_top`: the parts of a `Top` set, exactly `AParts.atTop`. -/
 theorem parts_at_top_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {p : eval.query.table.Parts} {q : AParts} (h : PartsRep nodes heap p q)
     (hroom : q.size + 2 ≤ Usize.max) :
-    eval.query.table.Parts.at_top p ⦃ r => PartsRep nodes heap r q.atTop ⦄ := by
+    ∃ r, eval.query.table.Parts.at_top directIds p () = ok (.Ok r, ()) ∧
+      PartsRep nodes heap r q.atTop := by
   obtain ⟨⟨ls, hl, hlf⟩, ⟨is, hi, hif⟩, ⟨os, ho, hof⟩⟩ := h
   have e2 := hif.length_eq
   have e3 := hof.length_eq
   unfold AParts.size at hroom
-  unfold eval.query.table.Parts.at_top
   obtain ⟨a, ha, har⟩ := spec_imp_exists idSet_new_spec
-  rw [ha, bind_ok]
   obtain ⟨b, hb, hbr⟩ := spec_imp_exists (idSet_copy_spec hi (by omega))
-  rw [hb, bind_ok]
   obtain ⟨c, hc, hcr⟩ := spec_imp_exists (idSet_copy_spec ho (by omega))
-  rw [hc, bind_ok, spec_ok]
-  exact ⟨⟨[], har, .nil⟩, ⟨is, hbr, hif⟩, ⟨os, hcr, hof⟩⟩
+  have cb := direct_copy_result (call := eval.query.table.IdSet.try_copy directIds p.insts ()) hb
+  have cc := direct_copy_result (call := eval.query.table.IdSet.try_copy directIds p.other ()) hc
+  refine ⟨⟨a,b,c⟩, ?_, ⟨[], har, .nil⟩, ⟨is, hbr, hif⟩, ⟨os, hcr, hof⟩⟩
+  simp only [eval.query.table.Parts.at_top,direct_new_ids,ha,cb,cc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
 
 /-- `Parts::join`: the values of both parts. -/
-theorem parts_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+theorem parts_join_spec (top : Bool) {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {p q : eval.query.table.Parts} {P Q : AParts} (hp : PartsRep nodes heap p P)
     (hq : PartsRep nodes heap q Q) (hroom : P.size + Q.size + 2 ≤ Usize.max) :
-    eval.query.table.Parts.join p q ⦃ r => ∃ C, PartsRep nodes heap r C ∧
-      AParts.Same C (P.join Q) ∧ C.size ≤ P.size + Q.size ⦄ := by
+    ∃ r, eval.query.table.Parts.join directIds p q top () = ok (.Ok r, ()) ∧
+      ∃ C, PartsRep nodes heap r C ∧ AParts.Same C (if top then (P.join Q).atTop else P.join Q) ∧
+        C.size ≤ P.size + Q.size := by
   obtain ⟨⟨ls, hl, hlf⟩, ⟨is, hi, hif⟩, ⟨os, ho, hof⟩⟩ := hp
   obtain ⟨⟨ls', hl', hlf'⟩, ⟨is', hi', hif'⟩, ⟨os', ho', hof'⟩⟩ := hq
   have e1 := hlf.length_eq
@@ -241,13 +244,10 @@ theorem parts_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have e2' := hif'.length_eq
   have e3' := hof'.length_eq
   unfold AParts.size at hroom
-  unfold eval.query.table.Parts.join
-  obtain ⟨a, ha, har⟩ := spec_imp_exists (idSet_union_spec hl hl' (by omega))
-  rw [ha, bind_ok]
   obtain ⟨b, hb, hbr⟩ := spec_imp_exists (idSet_union_spec hi hi' (by omega))
-  rw [hb, bind_ok]
   obtain ⟨c, hc, hcr⟩ := spec_imp_exists (idSet_union_spec ho ho' (by omega))
-  rw [hc, bind_ok, spec_ok]
+  have cb := direct_copy_result (call := eval.query.table.IdSet.try_union directIds p.insts q.insts ()) hb
+  have cc := direct_copy_result (call := eval.query.table.IdSet.try_union directIds p.other q.other ()) hc
   obtain ⟨L, hL, hLm⟩ := forall₂_idUnion valueRep_fun' hlf hlf'
   obtain ⟨I, hI, hIm⟩ := forall₂_idUnion instRep_fun hif hif'
   obtain ⟨O, hO, hOm⟩ := forall₂_idUnion valueRep_fun' hof hof'
@@ -257,11 +257,24 @@ theorem parts_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   have f1 := hL.length_eq
   have f2 := hI.length_eq
   have f3 := hO.length_eq
-  refine ⟨⟨L, I, O⟩, ⟨⟨_, har, hL⟩, ⟨_, hbr, hI⟩, ⟨_, hcr, hO⟩⟩, ⟨?_, ?_, ?_⟩, ?_⟩
-  · simp only [AParts.join, List.mem_append]; exact hLm
-  · simp only [AParts.join, List.mem_append]; exact hIm
-  · simp only [AParts.join, List.mem_append]; exact hOm
-  · simp only [AParts.size]; omega
+  cases top
+  · obtain ⟨a, ha, har⟩ := spec_imp_exists (idSet_union_spec hl hl' (by omega))
+    have ca := direct_copy_result (call := eval.query.table.IdSet.try_union directIds p.lists q.lists ()) ha
+    refine ⟨⟨a,b,c⟩, ?_, ⟨L,I,O⟩, ⟨⟨_,har,hL⟩, ⟨_,hbr,hI⟩, ⟨_,hcr,hO⟩⟩, ⟨?_,?_,?_⟩, ?_⟩
+    · simp only [eval.query.table.Parts.join,Bool.false_eq_true,↓reduceIte,ca,cb,cc,uncurry,
+        bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    · simpa [AParts.join] using hLm
+    · simpa [AParts.join] using hIm
+    · simpa [AParts.join] using hOm
+    · simp only [AParts.size]; omega
+  · obtain ⟨a, ha, har⟩ := spec_imp_exists idSet_new_spec
+    refine ⟨⟨a,b,c⟩, ?_, ⟨[],I,O⟩, ⟨⟨[],har,.nil⟩, ⟨_,hbr,hI⟩, ⟨_,hcr,hO⟩⟩, ⟨?_,?_,?_⟩, ?_⟩
+    · simp only [eval.query.table.Parts.join,↓reduceIte,direct_new_ids,ha,cb,cc,uncurry,
+        bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    · simp [AParts.atTop]
+    · simpa [AParts.atTop, AParts.join] using hIm
+    · simpa [AParts.atTop, AParts.join] using hOm
+    · simp only [AParts.size,List.length_nil]; omega
 
 /-- `IdSet::same` of two sets whose ids stand for values one to one: whether they have the same
 values. -/

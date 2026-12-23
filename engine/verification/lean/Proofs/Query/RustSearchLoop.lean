@@ -1,11 +1,12 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchLoopAcc
 public import Proofs.Query.RustSearchRankR
 public import Proofs.Query.RustSearchLoopBase
 public import Proofs.CommonRust
 
-/-! The main loop of `search` (`search_loop1` of `astep.rs`).
+/-! The main loop of `search` (`search_loop` of `astep.rs`).
 
 The loop walks the tree of `LoopEnv.K` (`kindOf`) in preorder: the frames of the choices are a node
 (`Live`), and what it has gathered and missed is what the leaves before that node give (`AccAt` of
@@ -30,6 +31,35 @@ open Lemma.Link.WorldMono (repRep_mono)
 open Lemma.Link.WorldEnsure (Fit table_room_spec)
 open Lemma.Link.WorldEnsure (from_halt)
 open Classical
+
+theorem gathered_start {g : eval.query.astep.Gathered}
+    (h : Lemma.Link.QueryLists.directNew = ok g) :
+    eval.query.astep.Gathered.try_new
+      plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer () = ok (.Ok g,()) := by
+  unfold Lemma.Link.QueryLists.directNew at h
+  cases eq : eval.query.astep.Gathered.try_new
+      plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer () with
+  | ret pair =>
+    obtain ⟨r,⟨⟩⟩ := pair
+    cases r <;> simp [eq,uncurry,plan.types.copied] at h ⊢
+    exact h
+  | _ => simp [eq] at h
+
+theorem witness_buffer {c : eval.context.Ctx} {h h' : eval.heap.Heap} {p : eval.outcome.Place}
+    {rep : eval.query.table.Rep} {mode : eval.query.astep.Mode}
+    {ws : alloc.vec.Vec eval.outcome.Outcome}
+    (call : Lemma.Link.QueryLists.directWitnesses c h p rep mode = ok (ws,h')) :
+    eval.query.astep.try_witnesses
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepWitnessBuffer c h p rep mode () =
+        ok (.Ok ws,h',()) := by
+  unfold Lemma.Link.QueryLists.directWitnesses at call
+  cases eq : eval.query.astep.try_witnesses
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepWitnessBuffer c h p rep mode () with
+  | ret pair =>
+    obtain ⟨r,out,⟨⟩⟩ := pair
+    cases r <;> simp [eq,uncurry,plan.types.copied] at call ⊢
+    exact call
+  | _ => simp [eq] at call
 
 /-- What the loop of a search is about: the heap it starts from, the tree (`c`, `R`, `ps`, `m`,
 `S`, the fixed entries in the Rust and in the Lean), and a bound `B` on the witnesses of a place. -/
@@ -61,7 +91,7 @@ def Leaves (L : LoopEnv) (gs : List LFrame) : Prop := Reach L.K gs ∧ (L.K gs).
 end LoopEnv
 
 /-- The state of the loop. -/
-abbrev LState := eval.heap.Heap × eval.outcome.Memo × eval.query.astep.Choices ×
+abbrev LState := eval.heap.Heap × Unit × eval.outcome.Memo × eval.query.astep.Choices ×
   eval.query.astep.Gathered × alloc.vec.Vec eval.outcome.Place × eval.table.KeyTable × Bool × Usize
 
 /-- The Rust choices and memo are at the node `lfs` of the tree. -/
@@ -95,7 +125,7 @@ def Came (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.Plac
 
 /-- The invariant of the loop. -/
 def LoopInv (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.Place) : LState → Prop
-  | (heap, memo, choices, g, missing, seen, searching, cursor) =>
+  | (heap, (), memo, choices, g, missing, seen, searching, cursor) =>
     Kept L.nodes L.heap0 heap ∧
     (searching = true → ∃ fsR lfs, Live L heap memo choices fsR lfs ∧
       AccAt L.nodes heap L.K (Before L.K lfs) g missing seen ∧ Came L look place heap memo cursor) ∧
@@ -103,7 +133,7 @@ def LoopInv (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.P
 
 /-- The measure of the loop: what is left of the preorder. -/
 noncomputable def loopMeasure (L : LoopEnv) : LState → Nat
-  | (_, _, choices, _, _, _, searching, _) =>
+  | (_, _, _, choices, _, _, _, searching, _) =>
     if searching then L.TB + 1 - rankC L.B L.D choices else 0
 
 /-- What `concrete_step` gives at a node: what `S` says, within the room, or a stop for the
@@ -249,8 +279,8 @@ theorem after_leaf {L : LoopEnv} (hB : WitBound L)
     (hleaf : (L.K lfs).IsLeaf)
     (hacc : AccAt L.nodes heap L.K (fun gs => Before L.K lfs gs ∨ gs = lfs) g missing seen) :
     eval.query.astep.Choices.advance choices memo ⦃ r =>
-      LoopInv L look place (heap, r.2.2, r.2.1, g, missing, seen, r.1, 0#usize) ∧
-      loopMeasure L (heap, r.2.2, r.2.1, g, missing, seen, r.1, 0#usize) <
+      LoopInv L look place (heap, (), r.2.2, r.2.1, g, missing, seen, r.1, 0#usize) ∧
+      loopMeasure L (heap, (), r.2.2, r.2.1, g, missing, seen, r.1, 0#usize) <
         L.TB + 1 - rankAux L.B L.D fsR ⦄ := by
   obtain ⟨hin, hfR, -, -, ⟨hltB, hlenL⟩, -⟩ := live_facts hB hlive
   obtain ⟨hc, hm, hfr, hre, hnd, hfx⟩ := hlive
@@ -284,8 +314,8 @@ theorem after_leaf {L : LoopEnv} (hB : WitBound L)
 
 /-! ## Opening a branch -/
 
-/-- **After a branch**: `Choices::open` goes to its first child. -/
-theorem after_open {L : LoopEnv} (hB : WitBound L)
+/-- The first child has a fresh place, nonempty witnesses and room in both buffers. -/
+theorem opening {L : LoopEnv} (hB : WitBound L)
     (hF : L.fixedR.length + L.D + 2 ≤ Usize.max) (hBr : L.B ≤ Usize.max / 2)
     {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
     {choices : eval.query.astep.Choices} {g : eval.query.astep.Gathered}
@@ -301,10 +331,14 @@ theorem after_open {L : LoopEnv} (hB : WitBound L)
     (hacc : AccAt L.nodes heap L.K (Before L.K lfs) g missing seen)
     {look : eval.query.astep.Look} {place : eval.outcome.Place} {k : Usize}
     (hcame : ∀ memo', memo.entries.val <+: memo'.entries.val → Came L look place heap memo' k) :
-    eval.query.astep.Choices.open choices memo p1 (alloc.vec.Vec.deref ws) ⦃ r =>
-      LoopInv L look place (heap, r.2, r.1, g, missing, seen, true, k) ∧
-      loopMeasure L (heap, r.2, r.1, g, missing, seen, true, k) <
-        L.TB + 1 - rankAux L.B L.D fsR ⦄ := by
+    ws.deref.val ≠ [] ∧
+    (∀ (k : Nat) (x : eval.outcome.Entry), memo.entries.val[k]? = some x → x.place ≠ p1) ∧
+    choices.pool.val.length + ws.deref.val.length ≤ Usize.max ∧
+    L.fixedR.length + fsR.length + 2 ≤ Usize.max ∧
+    (eval.query.astep.Choices.open choices memo p1 (alloc.vec.Vec.deref ws) ⦃ r =>
+      LoopInv L look place (heap, (), r.2, r.1, g, missing, seen, true, k) ∧
+      loopMeasure L (heap, (), r.2, r.1, g, missing, seen, true, k) <
+        L.TB + 1 - rankAux L.B L.D fsR ⦄) := by
   obtain ⟨hin, hfR, hME, hnd, ⟨hltB, hlenL⟩, hl⟩ := live_facts hB hlive
   obtain ⟨hc, hm, hfr, hre, hnd0, hfx⟩ := hlive
   obtain ⟨hsq, hqps, -, hne⟩ := kindOf_branch hK
@@ -363,6 +397,7 @@ theorem after_open {L : LoopEnv} (hB : WitBound L)
       rw [hder, hlenw]
     have h3 := hB lfs πq wsL hre hK
     omega
+  refine ⟨hwsne,hnew,hpool,by omega,?_⟩
   refine spec_mono (open_spec choices memo L.fixedR fsR hc hm p1 (alloc.vec.Vec.deref ws) hwsne hnew
     hpool (by omega)) ?_
   rintro ⟨c', m'⟩ ⟨hc', hm', hpre⟩
@@ -382,6 +417,29 @@ theorem after_open {L : LoopEnv} (hB : WitBound L)
   · exact accAt_congr (fun gs => before_open lfs (⟨πq, wsL, 0⟩ : LFrame) rfl gs) hacc
   · simp only [loopMeasure, ↓reduceIte, rankC_eq hc', hrk]
     omega
+
+/-- **After a branch**: `Choices::open` goes to its first child. -/
+theorem after_open {L : LoopEnv} (hB : WitBound L)
+    (hF : L.fixedR.length + L.D + 2 ≤ Usize.max) (hBr : L.B ≤ Usize.max / 2)
+    {heap : eval.heap.Heap} {memo : eval.outcome.Memo}
+    {choices : eval.query.astep.Choices} {g : eval.query.astep.Gathered}
+    {missing : alloc.vec.Vec eval.outcome.Place} {seen : eval.table.KeyTable}
+    {fsR : List Frame} {lfs : List LFrame}
+    (hx : Kept L.nodes L.heap0 heap) (hlive : Live L heap memo choices fsR lfs)
+    (hpl : choices.pool.val.length ≤ heapRoom)
+    {πq : Place} {wsL : List Outcome} (hK : L.K lfs = .branch πq wsL)
+    (hfresh : Memo.ofEntries (nodeEntries L.fixedL lfs) πq = none)
+    {p1 : eval.outcome.Place} (hp1 : PlaceRep L.nodes heap p1 πq)
+    {ws : alloc.vec.Vec eval.outcome.Outcome}
+    (hws : List.Forall₂ (OutcomeRep L.nodes heap) ws.val wsL)
+    (hacc : AccAt L.nodes heap L.K (Before L.K lfs) g missing seen)
+    {look : eval.query.astep.Look} {place : eval.outcome.Place} {k : Usize}
+    (hcame : ∀ memo', memo.entries.val <+: memo'.entries.val → Came L look place heap memo' k) :
+    eval.query.astep.Choices.open choices memo p1 (alloc.vec.Vec.deref ws) ⦃ r =>
+      LoopInv L look place (heap, (), r.2, r.1, g, missing, seen, true, k) ∧
+      loopMeasure L (heap, (), r.2, r.1, g, missing, seen, true, k) <
+        L.TB + 1 - rankAux L.B L.D fsR ⦄ := by
+  exact (opening hB hF hBr hx hlive hpl hK hfresh hp1 (ws := ws) hws hacc hcame).2.2.2.2
 
 /-! ## The body of the loop -/
 
@@ -457,45 +515,6 @@ structure LoopHyp (L : LoopEnv) (p : ir.program.Program) (a : ir.annotations.Ann
     eval.query.astep.concrete_step ⟨⟨p, a, t, r⟩, reps⟩ heap memo place k =
       eval.query.astep.concrete_step ⟨⟨p, a, t, r⟩, reps⟩ heap memo place 0#usize
 
-/-- **The tail of `missing`** pushed on `more` (`search_loop1_loop0`). -/
-theorem search_loop2_spec (more missing : alloc.vec.Vec eval.outcome.Place)
-    (hroom : more.val.length + missing.val.length ≤ Usize.max) :
-    eval.query.astep.search_loop1_loop0 more missing 1#usize ⦃ m =>
-      m.val = more.val ++ missing.val.drop 1 ⦄ := by
-  unfold eval.query.astep.search_loop1_loop0
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Place × Usize => missing.val.length + 1 - q.2.val)
-    (inv := fun q => 1 ≤ q.2.val ∧ q.2.val ≤ max 1 missing.val.length ∧
-      q.1.val = more.val ++ (missing.val.take q.2.val).drop 1)
-  · rintro ⟨m, k⟩ ⟨hk1, hk, he⟩
-    dsimp only at hk1 hk he ⊢
-    unfold eval.query.astep.search_loop1_loop0.body
-    by_cases hlt : k < alloc.vec.Vec.len missing
-    · have hlt' : k.val < missing.val.length := by
-        simp only [alloc.vec.Vec.len] at hlt; scalar_tac
-      obtain ⟨x, hx⟩ : ∃ x, missing.val[k.val]? = some x := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      simp only [hlt, ↓reduceIte, vec_index_ok hx, bind_ok]
-      have hml : m.val.length < Usize.max := by
-        rw [he]
-        simp only [List.length_append, List.length_drop, List.length_take]
-        omega
-      obtain ⟨m1, hm1, hm1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec m x (by omega))
-      rw [hm1, bind_ok]
-      obtain ⟨k1, hk1', hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
-      rw [hk1', bind_ok, spec_ok]
-      have hk1'' : k1.val = k.val + 1 := by simpa using hk1v
-      dsimp only
-      refine ⟨⟨by omega, by omega, ?_⟩, by omega⟩
-      rw [hm1v, he, hk1'', List.take_add_one, hx]
-      rw [List.drop_append_of_le_length (by simp; omega)]
-      simp
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : missing.val.length ≤ k.val := by
-        simp only [alloc.vec.Vec.len] at hlt; scalar_tac
-      rw [he, List.take_of_length_le hge]
-  · refine ⟨by simp, by simp, ?_⟩
-    rcases missing.val with _ | ⟨x, l⟩ <;> simp
-
 /-- `table::step_room`: at most a 64th of the indices, or a stop for the indices. -/
 theorem table_step_room_spec (i : Usize) : eval.query.table.step_room i ⦃ r => match r with
       | .Ok _ => i.val ≤ stepRoom
@@ -510,8 +529,8 @@ theorem table_step_room_spec (i : Usize) : eval.query.table.step_room i ⦃ r =>
 /-- What the body of the loop gives. -/
 def BodyPost (L : LoopEnv) (look : eval.query.astep.Look) (place : eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place) (n : Nat) :
     ControlFlow LState ((core.result.Result eval.query.astep.Gathered eval.query.table.Halt) ×
-      eval.heap.Heap × alloc.vec.Vec eval.outcome.Place) → Prop
-  | .done y => SearchPost L more y
+      eval.heap.Heap × alloc.vec.Vec eval.outcome.Place × Unit) → Prop
+  | .done y => SearchPost L more (y.1,y.2.1,y.2.2.1)
   | .cont x' => LoopInv L look place x' ∧ loopMeasure L x' < n
 
 /-- **The end of the loop**, every leaf visited. -/
@@ -522,13 +541,14 @@ theorem search_end {L : LoopEnv} {p : ir.program.Program}
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (cursor : Usize)
-    (n : Nat) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, memo, choices, g, missing, seen, false, cursor)) :
-    eval.query.astep.search_loop1.body p a t r reps place mode more p a t r reps heap memo choices g
+    (n : Nat) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, (), memo, choices, g, missing, seen, false, cursor)) :
+    eval.query.astep.try_search_loop.body plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep p a t r reps place mode more p a t r reps heap () memo choices g
       missing seen false cursor ⦃ BodyPost L ⟨⟨p, a, t, r⟩, reps⟩ place more n ⦄ := by
   obtain ⟨hk, -, hfin⟩ := hx
   obtain ⟨hacc, hfit, hml⟩ := hfin rfl
   obtain ⟨b, rs, any, ms, hg, hex, hrd, hany, hseen, hmiss⟩ := hacc
-  unfold eval.query.astep.search_loop1.body
+  unfold eval.query.astep.try_search_loop.body
   simp only [Bool.false_eq_true, ↓reduceIte, alloc.vec.Vec.is_empty, bind_ok]
   show (if decide (missing.val.length = 0) = true then _ else _) ⦃ BodyPost L ⟨⟨p, a, t, r⟩, reps⟩ place more n ⦄
   have hlen : missing.val.length = ms.length := hseen.1.length_eq
@@ -542,8 +562,8 @@ theorem search_end {L : LoopEnv} {p : ir.program.Program}
       rw [hlen]; simp
     simp only [hnz, decide_false, Bool.false_eq_true, ↓reduceIte]
     have hu : 4294967295 ≤ Usize.max := by scalar_tac
-    obtain ⟨m', hm', hm'v⟩ := spec_imp_exists (search_loop2_spec more missing (by omega))
-    rw [hm', bind_ok]
+    obtain ⟨_,hm',m',rfl,hm'v⟩ := spec_imp_exists (remaining_needs_spec more missing (by omega))
+    simp only [hm',uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
     obtain ⟨x, hx0, hxr⟩ := Lemma.Link.forall₂_getElem?' hseen.1 (i := 0) (b := π) rfl
     rw [vec_index_ok hx0, bind_ok, spec_ok]
     refine ⟨hk, π, ms', missing.val.drop 1, hxr, hseen.2.1, hmiss, hm'v, ?_⟩
@@ -563,11 +583,12 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
-    (cursor : Usize) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, memo, choices, g, missing, seen, searching, cursor)) :
-    eval.query.astep.search_loop1.body p a t r reps place mode more p a t r reps heap memo choices g
+    (cursor : Usize) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, (), memo, choices, g, missing, seen, searching, cursor)) :
+    eval.query.astep.try_search_loop.body plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep p a t r reps place mode more p a t r reps heap () memo choices g
       missing seen searching cursor
       ⦃ BodyPost L ⟨⟨p, a, t, r⟩, reps⟩ place more
-        (loopMeasure L (heap, memo, choices, g, missing, seen, searching, cursor)) ⦄ := by
+        (loopMeasure L (heap, (), memo, choices, g, missing, seen, searching, cursor)) ⦄ := by
   cases searching with
   | false => exact search_end hmore heap memo choices g missing seen cursor _ hx
   | true =>
@@ -576,11 +597,11 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
   obtain ⟨fsR, lfs, hlive, hacc, hcame⟩ := hlv rfl
   obtain ⟨hin, hfR, hME, hnd, ⟨hltB, hlenL⟩, hl⟩ := live_facts H.wit hlive
   have hre := hlive.2.2.2.1
-  have hm0 : loopMeasure L (heap, memo, choices, g, missing, seen, true, cursor) =
+  have hm0 : loopMeasure L (heap, (), memo, choices, g, missing, seen, true, cursor) =
       L.TB + 1 - rankAux L.B L.D fsR := by
     simp [loopMeasure, rankC_eq hlive.1]
   rw [hm0]
-  unfold eval.query.astep.search_loop1.body
+  unfold eval.query.astep.try_search_loop.body
   simp only [↓reduceIte]
   refine spec_bind (table_room_spec _) ?_
   intro r1 hr1
@@ -614,7 +635,8 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
   replace hr3 : choices.pool.val.length ≤ heapRoom := by simpa using hr3
   obtain ⟨res, heap1, hst, hk1, hs⟩ := H.node lfs heap memo hre hk0 hME hnd
   have hat : NodeAt L lfs heap memo := ⟨hre, hk0, hME, hnd⟩
-  simp only [H.cursor hat hcame, hst, bind_ok, Std.uncurry_apply_pair]
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep.resume,
+    H.cursor hat hcame, hst, bind_ok, Std.uncurry_apply_pair]
   have hk01 := hk0.trans hk1
   have hlive1 := live_mono hk1.1 hlive
   have hacc1 := accAt_mono hk1.1 hacc
@@ -637,7 +659,7 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
     have hgo : (do
         let gathered1 ← eval.query.astep.Gathered.add g heap1 (alloc.vec.Vec.deref rs) o
         let (searching1, choices1, memo1) ← eval.query.astep.Choices.advance choices memo
-        ok (cont (heap1, memo1, choices1, gathered1, missing, seen, searching1, 0#usize)))
+        ok (cont (heap1, (), memo1, choices1, gathered1, missing, seen, searching1, 0#usize)))
         ⦃ BodyPost L ⟨⟨p, a, t, r⟩, reps⟩ place more (L.TB + 1 - rankAux L.B L.D fsR) ⦄ := by
       refine spec_bind (acc_done (reads := alloc.vec.Vec.deref rs) H.wfe hw1
         hV hK (by rw [hder]; exact hdr.1) hdr.2 hfit5 (by omega) hacc1) ?_
@@ -645,6 +667,8 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
       refine spec_bind (after_leaf (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) H.wit H.fixed hk01 hlive1 hfit5 (by omega) hleaf hg') ?_
       rintro ⟨s1, c2, m2⟩ hr
       exact (spec_ok _).mpr hr
+    simp only [plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer.collect_leaf,
+      Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated]
     cases o with
     | Violation v => exact hgo
     | Val v =>
@@ -679,10 +703,11 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
       have hleaf : (L.K lfs).IsLeaf := by rw [hK]; trivial
       obtain ⟨⟨b1, seen2⟩, hins, hpost⟩ := spec_imp_exists (acc_miss H.wfe hw1 hV hK hq
         (by omega) hacc1)
-      simp only [hins, bind_ok, Std.uncurry_apply_pair]
+      simp only [plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.remember,hins,bind_ok,
+        uncurry,eval.query.astep.lists.allocated]
       cases b1 with
       | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, Std.uncurry_apply_pair]
+        simp only [Bool.false_eq_true, ↓reduceIte]
         refine spec_bind (after_leaf (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) H.wit H.fixed hk01 hlive1 hfit5 (by omega) hleaf
           (hpost.1 rfl)) ?_
         rintro ⟨s1, c2, m2⟩ hr
@@ -690,7 +715,8 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
       | true =>
         obtain ⟨hml, hacc2⟩ := hpost.2 rfl
         obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec missing q (by omega))
-        simp only [↓reduceIte, hv1, bind_ok, Std.uncurry_apply_pair]
+        simp only [↓reduceIte,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,hv1,bind_ok,
+          uncurry]
         refine spec_bind (after_leaf (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) H.wit H.fixed hk01 hlive1 hfit5
           (by rw [hv1v]; simp only [List.length_append, List.length_singleton]; omega) hleaf
           (hacc2 v1 hv1v)) ?_
@@ -721,7 +747,8 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
       have hk03 := hk01.trans ⟨hx3, hw3, hcs3⟩
       have hfit3 : Fit heap3 5 := by unfold Fit at hfit ⊢; omega
       have hlive3 := live_mono hx3 hlive1
-      simp only [hwit, bind_ok, Std.uncurry_apply_pair, alloc.vec.Vec.is_empty]
+      simp only [witness_buffer hwit,bind_ok,uncurry,alloc.vec.Vec.is_empty,
+        eval.query.astep.lists.allocated]
       by_cases hemp : ws.val.length = 0
       · have hwe : witnesses L.c πq (L.R πq).rep L.m = [] := by
           have := hws.length_eq
@@ -730,7 +757,7 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
           simp only [LoopEnv.K, kindOf, hS, hps, ↓reduceIte, hwe]
         have hleaf : (L.K lfs).IsLeaf := by rw [hK]; trivial
         have hlen0 : ws.length = 0 := hemp
-        simp only [hlen0, decide_true, ↓reduceIte, bind_ok, Std.uncurry_apply_pair]
+        simp only [hlen0, decide_true, ↓reduceIte]
         refine spec_bind (after_leaf (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) H.wit H.fixed hk03 hlive3 hfit3 (by omega) hleaf
           (acc_skip hV hK (accAt_mono hx3 hacc1))) ?_
         rintro ⟨s1, c2, m2⟩ hr
@@ -747,8 +774,9 @@ theorem search_loop1_body_spec {L : LoopEnv} {p : ir.program.Program}
           hk03 hlive3 hr3 hK hfresh (Lemma.Link.HeapSpec.heapExtends_place hx3 hq) hws (accAt_mono hx3 hacc1)
           (look := ⟨⟨p, a, t, r⟩, reps⟩) (place := place) (k := k)
           fun m hm => .inr ⟨lfs, heap, heap1, memo, q, hat, hst, hx3, hm⟩)
-        simp only [hlenn, decide_false, Bool.false_eq_true, ↓reduceIte, hop, bind_ok,
-          Std.uncurry_apply_pair]
+        simp only [hlenn, decide_false, Bool.false_eq_true, ↓reduceIte,
+          plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer.choose_first,hop,bind_ok,
+          uncurry]
         exact (spec_ok _).mpr hpo
 
 /-- **The loop of `search`**: from a state of the invariant, it stops for the indices, or with every
@@ -761,12 +789,13 @@ theorem search_loop1_spec {L : LoopEnv} {p : ir.program.Program}
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo)
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
-    (cursor : Usize) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, memo, choices, g, missing, seen, searching, cursor)) :
-    eval.query.astep.search_loop1 heap p a t r reps place mode more p a t r reps memo choices g missing
-      seen searching cursor ⦃ SearchPost L more ⦄ := by
-  unfold eval.query.astep.search_loop1
+    (cursor : Usize) (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, (), memo, choices, g, missing, seen, searching, cursor)) :
+    eval.query.astep.try_search_loop plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep heap p a t r reps place mode more () p a t r reps memo choices g missing
+      seen searching cursor ⦃ r => SearchPost L more (r.1,r.2.1,r.2.2.1) ⦄ := by
+  unfold eval.query.astep.try_search_loop
   apply loop.spec_decr_nat (measure := loopMeasure L) (inv := LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place)
-  · rintro ⟨heap, memo, choices, g, missing, seen, searching, cursor⟩ hx
+  · rintro ⟨heap, ⟨⟩, memo, choices, g, missing, seen, searching, cursor⟩ hx
     exact spec_mono (search_loop1_body_spec H hmore heap memo choices g missing seen searching cursor
       hx)
       (fun r hr => by cases r <;> exact hr)

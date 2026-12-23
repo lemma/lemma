@@ -356,7 +356,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
     simp only [Value.list.injEq] at hts
-    have ht' : t = .ready (.inst (.mk dd (i.path ++ [.label l, .position (k + 1)]) [])) := by
+    have ht' : t = .ready (.inst (w₁.ctx.prog.rowInstance i l dd (k + 1))) := by
       rw [hts] at ht
       simp only [rowsOf, List.getElem?_map, List.getElem?_range (by omega : k < n),
         Option.map_some, Option.some.injEq] at ht
@@ -372,7 +372,7 @@ theorem InstanceAt.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         (by simp)
       · show w₂.ctx.req (i.path ++ [.label l]) = _
         rw [hpath]; exact hn2
-      · rw [hts]
+      · rw [hts, hW.prog]
         rcases hT with hT | hT
         · rw [hT]; exact ReadsSup.rowsInst rfl
         · rw [hT]; exact ReadsSup.rowsRow
@@ -473,7 +473,7 @@ theorem ReadsSup.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame}
     {i i' : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal} {rr : List Place} {o : Outcome}
     (h : ReadsSup w₁.ctx M Φ₁ i l Tm T rv rr o) (ih : ReadsCov w₁ w₂ M rr)
-    (hid : i'.definition = i.definition) (hip : i'.path = i.path)
+    (hid : i'.definition = i.definition) (hiRel : IRel w₂ i i')
     (hst : ∀ f, rv.Names f → Same w₁ w₂ f.1) :
     ∃ o', ReadsSup w₂.ctx (tgtMemo w₂ M) Φ₂ i' l Tm T rv rr o' ∧ ORel w₂ o o' := by
   have hsh : ∀ {T' : Ty} {rv' : ReqVal}, Shape w₁.ctx i.definition l T' rv' →
@@ -518,16 +518,16 @@ theorem ReadsSup.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     exact ⟨o', .ratio (hsh hs) hso', hoo⟩
   | range hs ha hb hso =>
     obtain ⟨oa', ha', hoa⟩ := ReadsSup.mirror hW ha
-      (ReadsCov.sub ih fun x hx => List.mem_append_left _ hx) hid hip
+      (ReadsCov.sub ih fun x hx => List.mem_append_left _ hx) hid hiRel
       (fun f hf => hst f (.rangeLo hf))
     obtain ⟨ob', hb', hob⟩ := ReadsSup.mirror hW hb
-      (ReadsCov.sub ih fun x hx => List.mem_append_right _ hx) hid hip
+      (ReadsCov.sub ih fun x hx => List.mem_append_right _ hx) hid hiRel
       (fun f hf => hst f (.rangeHi hf))
     obtain ⟨o', hso', hoo⟩ := strict_rel (.cons hoa (.cons hob .nil)) hso
       (g := rangeOut) (fun vs vs' hv hf => rangeOut_rel hv hf)
     exact ⟨o', .range (hsh hs) ha' hb' hso', hoo⟩
   | list hs hi hso =>
-    obtain ⟨os', hi', hrel⟩ := ReadsItems.mirror hW hi ih hid hip
+    obtain ⟨os', hi', hrel⟩ := ReadsItems.mirror hW hi ih hid hiRel
       (fun x hx f hf => hst f (.item hx hf))
     obtain ⟨o', hso', hoo⟩ := strict_rel hrel hso
       (g := fun vs => some (.val (.list (vs.map Thunk.ready))))
@@ -538,18 +538,16 @@ theorem ReadsSup.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     exact ⟨o', .list (hsh hs) hi' hso', hoo⟩
   | rowsInst hS =>
     refine ⟨_, .rowsInst hS, ?_⟩
-    rw [hip]
-    exact ORel.refl w₂ _
+    exact rows_related hW.prog hiRel
   | rowsRow =>
     refine ⟨_, .rowsRow, ?_⟩
-    rw [hip]
-    exact ORel.refl w₂ _
+    exact rows_related hW.prog hiRel
 
 theorem ReadsItems.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     {M : Memo} (hW : SimWorlds w₁ w₂ O₁ O₂) {Φ₁ Φ₂ : Frame}
     {i i' : Instance} {l : Nat} {Tm : Ty} {e : Elem} {items : List ReqVal} {rs : List Place}
     {os : List Outcome} (h : ReadsItems w₁.ctx M Φ₁ i l Tm e items rs os)
-    (ih : ReadsCov w₁ w₂ M rs) (hid : i'.definition = i.definition) (hip : i'.path = i.path)
+    (ih : ReadsCov w₁ w₂ M rs) (hid : i'.definition = i.definition) (hiRel : IRel w₂ i i')
     (hst : ∀ x ∈ items, ∀ f, x.Names f → Same w₁ w₂ f.1) :
     ∃ os', ReadsItems w₂.ctx (tgtMemo w₂ M) Φ₂ i' l Tm e items rs os' ∧
       List.Forall₂ (ORel w₂) os os' := by
@@ -557,10 +555,10 @@ theorem ReadsItems.mirror {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
   | nil => exact ⟨[], .nil, .nil⟩
   | cons hx hr =>
     obtain ⟨o', hx', ho⟩ := ReadsSup.mirror hW hx
-      (ReadsCov.sub ih fun y hy => List.mem_append_left _ hy) hid hip
+      (ReadsCov.sub ih fun y hy => List.mem_append_left _ hy) hid hiRel
       (fun f hf => hst _ List.mem_cons_self f hf)
     obtain ⟨os', hr', hos⟩ := ReadsItems.mirror hW hr
-      (ReadsCov.sub ih fun y hy => List.mem_append_right _ hy) hid hip
+      (ReadsCov.sub ih fun y hy => List.mem_append_right _ hy) hid hiRel
       (fun y hy f hf => hst y (List.mem_cons_of_mem _ hy) f hf)
     exact ⟨o' :: os', .cons hx' hr', .cons ho hos⟩
 

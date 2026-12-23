@@ -36,7 +36,7 @@ theorem walk_loop_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option U
         r.2.1.seen.val r.2.1.stack ∧ r.2.1.stack.top.val = 0 ⦄ := by
   unfold eval.context.ApplicationSearch.walk_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.context.ApplicationSearch × eval.context.DirectSearch =>
+    (measure := fun q : eval.context.ApplicationSearch × Lemma.plan.occurrences.Direct =>
       wMeasure rp d q.1.seen.val q.1.stack.top.val)
     (inv := fun q => WInv rp d R k ρ.val base q.1.table q.1.applications.val q.1.seen.val q.1.stack ∧
       ∀ out, SearchReplay (WalkFits rp.exprs.nodes.val R base) out (walkCall s du owner stamp q.1) →
@@ -176,8 +176,8 @@ theorem walk_spec (rp : ir.program.Program) {d k : Nat} {R : List (Option Usize 
   have hstv' : stamp.val = d + 1 := by simp at hstv; omega
   rw [hst, bind_ok]
   obtain ⟨st,push,hok1,hit1,htop1⟩ := spec_imp_exists (stack_push_spec S.stack ρ hok (by omega))
-  simp only [directSearch,eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer,
-    eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,push,bind_ok,uncurry,
+  simp only [directSearch,Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer,
+    Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,push,bind_ok,uncurry,
     core.result.Result.Insts.CoreOpsTry.branch]
   have hit : stackItems st = [ρ] := by rw [hit1, stackItems_zero htop]; rfl
   have hW : WSeen rp.exprs.nodes.val d R k ρ.val S.seen.val ((stackItems st).map (·.val)) := by

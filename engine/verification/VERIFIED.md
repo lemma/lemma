@@ -75,8 +75,8 @@ of an evaluation and of an explanation by actual read paths. A recovery
 branch adds its alternative only on a settled veto. A second requested
 root can independently reach that alternative. The public answering and
 runtime theorems build with inspection, including the 32-bit case. The
-existing query coverage law still includes sources of mixed violations.
-Compiler lowering awaits the replacement dependency laws.
+query covers relevant inputs. Explanations retain all ordered sources,
+including the missing input in a mixed violation.
 
 ## Theorem 0: `answering`
 
@@ -92,7 +92,7 @@ It is composed by `answering_of_refines` (proven) from these parts:
 | `Encode.intakeRefines` | `intake` takes exactly the requests of the plan, or stops for the work of the request; it takes the empty request when preparation fits (`intake_empty`), always on 64 bits (`intake_empty64`) | proven |
 | `machineOfStep` | `eval`, `sweep`, `total` and `explain` return the answers of their laws, or stop for the work of the answer | proven (step 4) |
 | `stepRefines`, `stepCursor_proof` | the rule of every place | proven |
-| `queryCorrect`, `mustCorrect` | what `query` and `must` return is what `Needed`, `Known` and `Must` say, or they stop for the indices | proven (2026-12-19, `Proofs/Query/Contracts.lean`) |
+| `queryCorrect`, `mustCorrect` | what `query` and `must` return is what `SelectedDemand`, `Known` and `Must` say, or they stop for the indices | proven (2026-12-19, `Proofs/Query/Contracts.lean`) |
 | `queryWork`, `mustWork` | `query` and `must` do not stop when the machine has the indices of their work, `queryCost` and `mustCost` | proven (2026-12-20, `Proofs/Query/QueryWork.lean`, `Proofs/Query/MustWork.lean`) |
 | `Encode.encodeExists` | every representable request has Rust data | proven |
 | `faithful_δRust` | the working precision is faithful | proven |
@@ -155,7 +155,10 @@ stack and memo operations. It assumes an input heap of paths and the physical
 layout and capacity observations of those buffers.
 `checkedEvaluation_returns` proves that all three calls return for admitted
 requests when intake has space, the root layout and evaluation work fit and
-the host grants the requests. [The work charge](lean/Proofs/Machine/Work.lean)
+the host grants the requests. The extracted Core function
+`try_eval_with_roots` reserves the heap before writing a root. Its
+successful return includes the final host, stack and history of granted
+requests through the last evaluated root. [The work charge](lean/Proofs/Machine/Work.lean)
 adds one per input cell beyond the initial request allowance. It includes
 unused paths. For encoded requests [the original bound](lean/Proofs/Machine/RootRoom.lean)
 implies both the layout and work conditions.
@@ -168,8 +171,9 @@ to earlier paths, including aliases. `delivery_granted` rules out a storage
 stop when the layouts fit and every request is granted. `checkedInput`
 derives the heap and request invariants for `checkedEvaluation` and passes it
 the resulting history. The composition models the runtime adapter. The
-resolver of individual values, the mapping of public names to input indices
-and unchecked writes inside individual steps remain outside this result.
+resolver of individual values and mapping of public names to input indices
+are outside this result. The checked step proofs cover evaluation writes
+under their storage contracts.
 
 For a root member known to return an instance in the total answer,
 [selection](lean/Proofs/Machine/FamilySelect.lean) reads that instance
@@ -453,6 +457,77 @@ history. A measured operand reads its magnitude before its dimension.
 [Unary dispatch](lean/Proofs/Primitives/ApplyTop.lean) bounds requests
 for absolute value, rounding, conversion, Boolean negation and text length.
 The length counts Unicode scalars and fits a compact number on both widths.
+[The stack loop](lean/Proofs/Machine/RunPlace.lean) accepts a storage
+contract for retained read vectors. The contract binds each append to the
+host state after the memo write. A completed entry adds exactly one vector
+when retention is enabled. A cache hit needs no append. The
+replay guarantee ends at the Core
+explanation and does not cover formatting of source paths in the runtime.
+
+[Rule expansion](lean/Proofs/Machine/PlaceChecks.lean) checks the place
+index and ordered row together. Starting from a granted prefix, the call
+either stops on a required write or returns exactly the rule places
+without duplicates. Its per-allocation layout bound uses the memo length
+plus the number of framed expression parts.
+
+[Value traversal](lean/Proofs/Machine/ScanChecks.lean) covers the three
+indexes, their ordered rows and the pending work stack. On success
+the set contains exactly the pending elements of the outer list. The
+instance row contains each instance reachable through ready children
+once. A refused write stops the walk before another write can occur.
+The bound counts heap cells and allows spare capacity after a pop.
+
+[Member and size expansion](lean/Proofs/Machine/SweepCalls.lean)
+preserves the incoming allocation history through frame interning and
+ordered place insertion. A repeated member reuses its frame and index.
+All named unit sizes for one instance share an anonymous frame. The
+checked helper proofs cover refusal before each growth.
+
+[Body traversal](lean/Proofs/Machine/BodyCalls.lean) checks
+each row binding and ordered insertion. [The value sweep](lean/Proofs/Machine/SweepHistory.lean)
+returns its original instance IDs alongside the member places. Heap
+extension preserves the meaning of those IDs for unit expansion, so one
+scan supplies both consumers. The direct sweep and total proofs passed
+alongside the checked helper proofs.
+
+[Total evaluation](lean/Proofs/Machine/TotalResponse.lean)
+starts from the heap and allocation history left by the evaluated roots
+or selected family. It interns the program root, builds its ordered member
+vector and uses that vector as the queue. The processed index, retained
+reads, visits, rule expansion, list elements and merged member and size
+walks share one history. Under the physical storage contracts,
+[checkedTotal](lean/Proofs/Runtime.lean) gives a total memo
+covering every root evaluation, a work stop or a failed resource event.
+The runtime publishes the replacement memo only on success.
+For a total answer with work W given by `workFromCells`, `TotalRoom`
+requires the index, step and buffer layouts to fit, including
+`(3 * W + 2) * 96 < 2^(bits - 1)`. The sweep counts distinct member and
+unit origins in the answer. Under those hypotheses and the storage
+contracts, `checkedTotal_space` traces a stop to an actual refusal
+after the response prefix. With all such requests granted,
+`checkedTotal_returns` proves return and root coverage. The memo and
+terminal host come from the same call to `total_with_host`. Any entry
+can be explained from that state. If the replay layouts fit and the
+host grants extensions of the prefix, the result satisfies `ExplainLaw`
+and carries the history through the final output buffers. Bounding W
+from program and request size alone remains separate work.
+
+[Exact microseconds](lean/Proofs/Microseconds.lean) characterises
+the signed 64-bit results of converting a well-formed rational in seconds.
+The denominator must divide one million. The numerator and denominator
+then fit the compact representation for every in-range result. The runtime
+checks the compact components without allocating or rounding. The theorem
+covers the arithmetic criterion. The Rust runtime is outside extraction.
+
+[Trace paths](lean/Proofs/ExecutionTrace.lean) traverse the heap from
+a represented path or frame. Each link attempts one append under the
+caller's allocation history. Lean proves path order, nearest-first row
+positions, the first refused write and return when all writes fit and are
+granted. The storage bound uses the actual number of links. The runtime
+uses these walks for source paths and traces. Its origin indexes, typed
+value copies and formatting are outside extraction. The runtime tests
+exercise refusals during nested traces and typed result delivery.
+
 [The work stack](lean/Proofs/Machine/WorkStack.lean) connects both to
 [publication of results and causes](lean/Proofs/ExecutionArithmetic.lean)
 for exact unary and binary primitives other than powers. Comparisons
@@ -468,8 +543,8 @@ been read. Each arithmetic step consumes one row. A refusal preserves
 the requests already made. The first arithmetic failure stops the loop.
 `FoldLayout` allows five additional cells for the typed zero, a published
 accumulator and the three cells of a failure. The checked stack uses
-these bounds for evaluation and replay. Powers and approximate operations
-still need separate allocation proofs.
+these bounds for evaluation and replay. The arithmetic proofs below
+cover powers and approximate operations separately.
 
 [Enclosure arithmetic](lean/Proofs/Math/ApproximateStorage.lean)
 covers 18 kinds of arithmetic request. For operands satisfying
@@ -492,8 +567,76 @@ compose those requests in evaluation order. For each of the nine checked
 enclosure functions, the numerical proof supplies a result and a sequence
 of requests for buffers of at most 65,536 limbs each. Granting the sequence
 returns the direct result. A refusal stops at the first denied request.
-The rounding and dispatch code in `math/approximate.rs` still calls the
-direct wrappers. These proofs cover the enclosure functions individually.
+
+[Approximation dispatch](lean/Proofs/Math/ApproximateDispatchStorage.lean)
+composes the calculations through both rounding decisions and every
+branch of square root, power, logarithm, exponential and the six trigonometric
+functions. For valid operands, each checked function has an ordered sequence
+of requests. A refusal stops at that request. Granting the sequence gives
+the specified numerical result, including domain and precision outcomes.
+[Primitive evaluation](lean/Proofs/ExecutionArithmeticCall.lean) and
+[replay](lean/Proofs/Machine/WorkStack.lean) pass the same host through these
+operations. A [dimensioned power](lean/Proofs/Primitives/ApplyPower.lean)
+checks dimension storage before computing the exact magnitude. An
+out-of-domain or undecided operation checks the copy of up to two
+argument IDs and the storage for its source. Ordinary arithmetic and the
+first and subsequent steps of a fold retain their exact-operation bounds.
+
+[Indexed search](lean/Proofs/Steps/KeyedSearch.lean) borrows the query
+values and checks each comparison in the hash chain, the binary search
+and the final row. [Lookup](lean/Proofs/ExecutionLookup.lean) preserves
+the allocation history through the result. A hit returns the selected
+instance. A miss records the original key IDs in order. Evaluation and
+explanation replay use this proof.
+
+[Reading one key](lean/Proofs/ExecutionKeyRead.lean) checks the frame
+and both read buffers for a listed instance or a stored row. A refusal
+preserves the history through the failed request. [Both scans](lean/Proofs/ExecutionReadKeys.lean)
+preserve the caller’s history through the cursor and collection passes.
+A repeated row contributes its reads again even when its instance is
+already in the heap. This proof assumes the completed cursor prefix
+and the scan bounds. [Row parsing](lean/Proofs/ExecutionKeyRows.lean)
+charges each completed row to its original input. The
+[empty range check](lean/Proofs/ExecutionKeyParts.lean) covers numeric
+comparison scratch and the ordered IDs of empty fields, including a
+refused append. [Lookup of a kept span](lean/Proofs/Steps/KeyedShape.lean)
+reads its stored endpoints without repeating the numeric order check.
+An unvalidated span requires a strict order check before use. The
+[scalar key scan](lean/Proofs/Steps/KeyedHash.lean) checks comparisons
+until the first unequal field. The [group sweep](lean/Proofs/Steps/KeyedGroups.lean)
+preserves earlier marks on success and stops at the first refused buffer
+or comparison. [Candidate collection](lean/Proofs/ExecutionKept.lean)
+covers the position vector and range index, including replacement slots.
+Each retained position belongs to the original row sequence. A row can
+add one mark per range position. The total number of marks is bounded by
+the number of key values. The [shared search](lean/Proofs/Steps/KeyedConflict.lean)
+checks a single collision chain for both group builders. A failed
+allocation stops the search. A completed miss excludes all the groups
+in that chain. [ConflictHost.conflicts](lean/Proofs/ExecutionKept.lean)
+composes the complete scan, including group construction, marking
+and collection in row order. It retains the incoming allocation history
+on success and refusal. [StrictHost.key_issues](lean/Proofs/ExecutionKeyIssues.lean)
+proves that a completed diagnostic returns the ordered, deduplicated
+sources of `Ctx.raiseAll`. Its cell bound counts each distinct cause once.
+Stopping during a merge preserves the heap including an already stored cause.
+[ConflictHost.index](lean/Proofs/ExecutionLookupIndex.lean) covers lookup
+index construction, including group membership, range positions and
+stable sorting. A refusal retains the incoming history and all requests
+through the failed write. [TableHost.publish](lean/Proofs/ExecutionTablePublish.lean)
+proves that a hit requires no growth. A completed insertion gives exactly
+the ordinary table ID and heap, including collision order and stable range
+positions. Refusal leaves the logical heap unchanged and records all
+requests through the refusal. [TableHost.step_keyed](lean/Proofs/ExecutionKeyStep.lean)
+connects these operations to the checked evaluator and explanation replay
+for `index` and `unique`. The bound includes every occurrence of a row
+and its key fields even when the row shares a cell. On suspension the scan
+returns its dependency and cursor without attempting publication. A successful
+return agrees with the direct step on the entire heap and ordered reads.
+
+[Single-violation reuse](lean/Proofs/ExecutionSourceReuse.lean) checks that
+exactly one operand contributes sources and its IDs increase strictly. The
+existing cell then has the same ordered sources as the merge, with no new
+storage request. The general merge handles duplicates and other orders.
 
 [Integer powers](lean/Proofs/Math/RationalsPower.lean) need at most
 `8 + 2 × (1 + 4 × bits)` allocation requests for the bit length of the
@@ -825,8 +968,346 @@ A stated violation rules out a value through strict operands and references.
 A Boolean guard read at the missing source keeps its value in any completion
 that reads it.
 
-The unrestricted Rust query still returns all source dependencies. The tighter
-algorithm and its correspondence proof remain open. The [empty-request and concrete-key theorems](lean/Proofs/Theorems.lean)
+[Conditional demand](lean/Proofs/Query/ConditionalRegions.lean) preserves
+semantic coverage when decisions retain whole patterns. Different guards
+may retain a pattern for different witnesses. [Two Boolean passes](lean/Proofs/Query/DecisionPasses.lean)
+suffice even when a guard can fail. The [schedule](lean/Proofs/Query/DecisionSchedule.lean)
+visits at most twice the initial pattern count for each guard and for
+the target. This counts visits only. The [merge proof](lean/Proofs/Query/DecisionMerge.lean)
+starts from represented sets. The [graph proof](lean/Proofs/Query/SelectedGraph.lean)
+requires a closure with the selected patterns. Neither proves that the
+Rust caller computes the decisions.
+
+[Ordered set insertion](lean/Proofs/Query/DecisionWrites.lean),
+[union](lean/Proofs/Query/DecisionUnion.lean) and
+[intersection](lean/Proofs/Query/DecisionMeet.lean) preserve the incoming
+allocation history. Under the stated layout and count bounds they give
+the direct result or a justified stop. A duplicate leaves the host
+unchanged. The public query and must traversals still use the direct host.
+
+The [lookup candidate proof](lean/Proofs/Query/LookupWrites.lean) covers
+the scan of already represented tables and keys. Under its heap and
+layout bounds the comparisons and ordered insertions return the specified
+join or stop at a denied allocation. A failed comparison cannot silently
+discard a row. The [input scan](lean/Proofs/Query/DecisionInputs.lean)
+covers the key outcome sets and their containing vector. It preserves
+the prefix on a missing key and identifies the denied allocation on a
+storage stop. Both statements concern the named helpers. Public lookup
+still supplies the direct host.
+
+The [key position proof](lean/Proofs/Query/LookupPositions.lean) covers
+growth of the distinct places and the position of each key, including
+duplicates. List operations borrow the ordered list IDs.
+The [read pass](lean/Proofs/Query/GatherReads.lean) starts with
+the existing host history. It preserves the first occurrence of each
+place and checks the index before the ordered buffer. With sufficient
+layout space every stop identifies an actual refusal.
+
+The [lookup decision](lean/Proofs/Query/LookupDispatch.lean) connects key
+positions, input copies, ordered reads and matching rows to one host
+history. The checked call either returns the direct decision, including
+a suspension or handoff to search, or stops on a refused allocation under
+the layout hypotheses. The public caller still uses the direct host.
+
+[Opening a search choice](lean/Proofs/Query/ChoiceWrites.lean) checks
+each witness, the place, its span and selection, then publishes the
+first witness in the memo. Under the layout hypotheses a refusal
+leaves the incoming memo unchanged. With all grants, the proof recovers
+the frame and memo invariants in the existing search order. The
+enclosing search still uses the direct host.
+
+[Witness creation](lean/Proofs/Query/WitnessWrites.lean) checks the
+missing and final sources, both Boolean cells of a condition and the
+ordered outcome buffer. Under the layout hypotheses every granted run
+returns the specified witnesses and adds at most five heap cells.
+A denial identifies the first refused request in the inherited history.
+
+[Outcome joins](lean/Proofs/Query/DecisionJoin.lean) preserve the allocation
+history across all three component sets. When the result includes every list,
+the join starts with an empty list index and skips the discarded list entries.
+The checked join returns the same representation as the direct join or
+stops on the first failed growth. The caller still has to supply the
+size and storage hypotheses and use the checked path.
+
+[Outcome classification](lean/Proofs/Query/OutcomeWrites.lean) bounds the
+range traversal stack by the heap length and checks both endpoint writes.
+[Gathering](lean/Proofs/Query/SearchGatherWrites.lean) covers a single
+outcome with its reads, another result with its reads, and an outcome set
+alone. Under the stated layout and storage hypotheses a successful call
+agrees with the direct result. A failed call includes the preceding writes
+in its history and the caller must discard the unfinished result.
+[Search setup](lean/Proofs/Query/SearchResumeWrites.lean) checks
+the initial memo, each fixed entry and the remaining missing places
+against the caller's allocation history. Backtracking replaces the last
+outcome in place. The hash index depends only on places, so it remains
+valid without a new allocation. Exhausted choices still pop in order.
+The shared search loop passes the host through each operation.
+[Search boundaries](lean/Proofs/Query/SearchStart.lean) prove that
+every startup reservation precedes the first branch and that backtracking
+to exhaustion returns the specified result or stops at a denied write
+of a remaining need. The direct specialization retains its semantic and
+work proofs. The [checked loop](lean/Proofs/Query/SearchTurns.lean)
+terminates given a decreasing transition at each active branch. The
+[missing](lean/Proofs/Query/SearchMiss.lean),
+[completed](lean/Proofs/Query/SearchDone.lean) and
+[represented](lean/Proofs/Query/SearchWitness.lean) cases prove those
+transitions after a successful checked step, under their layout and
+representation hypotheses. Empty witness sets advance without a push.
+A failed growth preserves the allocation history through the refusal.
+[Branch dispatch](lean/Proofs/Query/SearchBranch.lean) connects
+these cases to the loop and charges distinct reads, including prefixes
+with duplicate inputs. [Checked resumption](lean/Proofs/Query/SearchCheckedStep.lean)
+preserves both size checks around the operation. [Given inputs](lean/Proofs/Query/SearchGiven.lean)
+use the path lengths checked by Rust at the tighter step allowance.
+At any reachable search cursor the supplied and local cases preserve
+the host history through successful delivery or the first denial,
+given space for the program, request index, heap and supplied value.
+[Ordinary operations](lean/Proofs/Query/SearchOperator.lean)
+use the evaluator's checked writes at the current search memo.
+[Checked search](lean/Proofs/Query/SearchChecked.lean) composes both
+paths from the fixed memo to the last join. The [prefix proof](lean/Proofs/Query/SearchPrefix.lean)
+counts the visited nodes and the next step against the rule's work.
+[Search space](lean/Proofs/Query/SearchBudget.lean) derives branch
+bounds from entry limits, including the actual memo and witness pool.
+[Checked lookup](lean/Proofs/Query/LookupBudget.lean) carries the
+decision's allocation history into that search. Only a pinned table
+needs a row bound. The shared rule budget supplies it. The caller still
+owes the entry byte limits and host storage invariants. Public query
+and must still use the direct entry.
+
+[Strict folds](lean/Proofs/Query/FoldBudget.lean) carry the same history through
+the initial indexes, optional value search, join and distinct operand reads.
+The search returns a bound on the heap it actually built. That bound pays
+for the join. [Operand construction](lean/Proofs/Query/FoldOperandWrites.lean)
+starts from the actual node, preserves duplicates and selects the unit
+row in the owning instance. The first reservation can stop the call.
+On success its cost precedes every fold reservation. Public dispatch
+still uses the direct host.
+
+[Member projection](lean/Proofs/Query/ProjectChecked.lean) borrows
+the instance IDs and builds one vector of member places. The checked
+helper carries the caller's allocation history through frame creation,
+missing members, joins and distinct reads. On suspension it returns the
+first missing member and appends the remaining misses in order, including
+repeated rows. For layouts that fit, refusal identifies the allocation
+and the prefix the host accepted. The enclosing search and projection
+still need to pass that history through their combined dispatch.
+
+[Ordered demand](lean/Proofs/Query/SearchResumeWrites.lean) stops at
+the first empty set of outcomes. Earlier missing operands remain in
+encounter order, including duplicates. The [distinct operand
+index](lean/Proofs/Query/DistinctWrites.lean) uses both frame and
+expression. Its first allocation, index growth and output writes follow
+the caller’s history. The enclosing list and Boolean rules use direct
+storage until the checked dispatch reaches them.
+
+The [decision scans](lean/Proofs/Query/RustDecide.lean) count readable
+operands backwards without allocating a suffix table. Both the abstract
+step and the pending-element walk reuse that count for `find`. A position
+can supply the result exactly when it lies in the readable prefix, its
+condition can be true and its element can be forced. This removes a scan
+of every preceding condition at each position. The bound concerns this
+decision over already gathered conditions.
+
+For `and`, `or`, `any` and `all`, the [junction scan](lean/Proofs/Query/JunctionScan.lean)
+records each readable operand in order. It joins each possible Boolean
+only once. Two [violation flags](lean/Proofs/Query/RustLists1Join.lean)
+suffice for the abstract closure. The evaluator still preserves the
+individual causes. The [operand copies](lean/Proofs/Query/JunctionWrites.lean)
+and [Boolean writes](lean/Proofs/Query/JunctionPayment.lean) each preserve
+the caller’s allocation history. The [complete junction call](lean/Proofs/Query/JunctionChecked.lean)
+also covers the optional list read, an empty scan and publication of the
+joined result. It agrees with direct execution or identifies the first
+refused allocation under the declared layout bounds. The [Boolean dispatcher](lean/Proofs/Query/AndOrChecked.lean)
+includes operand storage, first-occurrence indexing and result construction
+for `and` and `or`. The outer abstract step still uses the direct host.
+The checked row builder reserves both output vectors before traversal.
+Each occurrence keeps its own one-based position, including repeated
+thunks. `Collector.checked_element_places` proves that every successful
+row extends the incoming allocation history and that a refusal stops
+at the requested row or buffer. `StrictHost.checked_quantifier` composes
+row construction with the Boolean scan for `any` and `all`. On success
+or suspension it proves the same reads, result and first missing operand
+as the direct call. A refusal identifies a particular allocation after the
+caller’s prefix. The enclosing list dispatch still uses the direct host.
+
+`first` and `last` pass the same host through the search, selection,
+forcing and gathering. `MergeHost.checked_force` proves that selecting
+a ready or pending thunk preserves the incoming history on success
+and identifies a stopped copy on refusal. The direct host keeps the
+existing end-selection semantics and size bound. `StepAt.checked_end` connects the checked search,
+row selection, merge and reads to the same end-selection contract.
+Each scanned list adds at most two heap cells and two read places.
+With room for those additions and the search, a refused allocation
+identifies the first denied request after the caller’s prefix. The
+outer dispatcher still has to supply these bounds and route its host.
+
+For `find`, the checked call builds row frames, scans predicates in
+order, retains possible matches, and merges selected results and
+violations. Missing reads suspend the call. A completed scan with no
+match pays for the final failure. The first refusal stops the call
+with the history of the preceding writes. The temporary indexes for a
+predicate violation use the same host. The outer dispatcher must
+supply the row, candidate and heap bounds.
+
+For `filter`, `sort`, `sum` and `product`, `checked_elementwise` covers
+row creation, queued misses, the search with the list fixed, and the
+ordered merge of reads and violations. Successful row creation gives
+exactly the same places and heap as the direct call. `StepAt.body_space`
+derives the search allowance from the rule bounds and the layout limits
+after row creation. The outer list dispatcher still needs to supply
+those limits and call the checked operations.
+
+For `unique` and `index`, `StepAt.checked_keyed` carries one allocation
+history through candidate rows, key reads, duplicate removal, first
+witnesses and the final search. A stop within the assumed layout bounds
+identifies a refused allocation. The search uses the heap and memo left by
+the scan. The outer caller still has to supply the row and layout bounds
+and select the checked operation.
+
+For all eight list operators with a body, `StepAt.checked_body` connects
+the initial list read, possible list violation, pinned row scan and map
+search to one allocation history. Within the stated layout bounds, the
+checked call returns the specified result and pending operands or identifies
+a refused allocation.
+
+The outer dispatcher now passes one host to every operator. `dispatch_eq`
+proves the granting specialization preserves the ordinary step, including
+suspension and pending operand order. `checked_abstract_step` covers every
+expression form, including elements, given inputs, list and key operations,
+junctions and projections. With the stated host and layout premises, a
+step preserves its allocation history and returns the specified result
+or identifies the first denied growth. The world still selects the direct
+allocator and must supply the checked host and establish the layout bounds.
+
+The checked place and read tables now charge each index and vector growth
+against the incoming history. An existing place retains its ID without
+allocating. A fresh place gets an empty record with seven independent
+indexes. Record copies and joins propagate refusal through every field.
+The world now uses these operations for interning, ordinary reads and
+previous-round reads. The proofs cover the four parallel vectors, the
+previous-round record, scheduling and copies. The table gains at most one
+place per insertion. Record reads require the caller's layout and size
+bounds.
+
+Under the host and layout hypotheses, `checked_world_astep` covers the
+retry loop from the saved operand reads through each dispatch, including
+partial batches and copies of pending requests. Each growth preserves the
+paid prefix or stops at the first refusal. A missing operand adds at most
+one place. A retry continuing with finished operands adds none.
+
+Under the rule layout bounds, `checked_step_of` covers ordinary dispatch
+and accepting projection from a top operand. Projection borrows the ordered
+instance IDs and carries the host from the initial operand read through
+the possible row, each member read and the join. It adds at most one row
+cell, then at most one frame and one place per instance. The proof covers
+scheduling previous records, retaining nonempty current reads, suspension
+and the first refused allocation.
+
+`checked_rule_inputs` covers the representative copy, the ordered read IDs
+and creation of the element and family tables. A scan adds at most one
+slot per read, even across retries. A hit reuses its slot. The proof
+tracks the host through partial scans and failure of the final allocation.
+`checked_instances` and `checked_named` cover ordered instance IDs and
+named factors, including repeated occurrences. `checked_follow_round`
+covers one round of a supplied path walk through cache growth, shape
+checking, route construction, a possible visit and memo insertion.
+`checked_met_on` covers the separate memo of entries read by the
+finished paths in first-read order. `checked_follow_alone` composes
+these rounds through completion and preserves the exact memo order,
+including cache hits. Under the stated layout and host conditions it
+returns the direct result or stops at the first refusal.
+
+The instance walk threads the host through the path cache, application
+and row scans, read sets, ways and reached instances. Its direct execution
+preserves the walk semantics and size bounds. Under the slot and layout
+hypotheses, `WalkHost.walk_step` checks applications, labels and positions.
+`WalkHost.walk_loop` follows the first denial through the remaining path,
+including a successful index insertion followed by a refused walk slot.
+`WalkHost.checked_walk` includes the
+initial root, the nearest cached ancestor and the complete segment loop.
+It preserves the caller’s allocation history across each of these steps.
+The rule helpers, computation and public closures still need to carry
+the host through the entire operation.
+
+For missing keys, `lookup_candidates_storage` bounds distinct matching
+instances by matching rows. `finished_instance_reads` charges the recorded
+reads at each place. `Ran.retry_storage` bounds a retry with the instances
+asked for at that place. `retryCost_bound` relates it to the uniform ceiling.
+The global work formula still needs the local costs.
+
+The [guarded fragment](lean/Proofs/Query/GuardedExact.lean) proves exact
+relevance and necessity at empty input for one repeated root guard with
+independent choices. The [strict cases](lean/Proofs/Query/GuardedRegressions.lean)
+also cover partial requests. [Inspection](lean/Proofs/Query/InspectionExact.lean)
+has exact input sets for scalar probes over strict operations, named
+references, stated failures and nested inspections on accepted partial
+requests. In particular a discontinued price makes the product
+independent of a missing quantity for relevance, while an inspection
+of that product still needs the quantity.
+
+For a singleton choice, `SelectedDemand` requires a reachable immediate
+read of the guard or of a viable arm. The reachability test matters when
+a supplied guard excludes the only viable arm. The semantic proofs cover
+shrinking, relevant sources, agreement on the value and permanent failure.
+The Rust implementation passes the six strict cases and the indirect
+reference case with only the guard required. Lean checks the accepting
+rounds in both modes, including the distinction between an empty key set
+and an impossible value. The public query and runtime proofs connect the accepting solution, the
+selected starting places, the pending traversal and the returned graph. The
+focused check included 18 kernel replays and 2,156 axiom reports. General
+repeated-condition analysis and checked allocation at both entries remain open.
+For a settled root, `queryCost_settled` saves two visits per widening place
+and charges no accepting traversal. For a potentially pending root,
+`queryCost_pending` adds the accepting traversal with at most one round
+per accepting place plus one. The two traversals share an allowance of
+one initial way plus the smaller of the two place counts. The accepting
+solver carries only newly interned heap cells into the continuation.
+Clearing a request can expose additional receivers. Reusing the widening
+receivers can omit a relevant key after projection. The previous 64-bit
+completion range remains open for pending roots. The peak bound in
+`stopped_under_widening` accounts for the unused widening allowance.
+`first_row_fork_stop` proves that a first-row projection with a binary
+chain of distinct application sites can require more table entries than
+the accepting solver can index. For a 62-level chain, `RowFork.query_stop`
+constructs a representable context, successful preparation, a returned
+total memo and a real query entry. The previous translated query used a separate accepting
+pass and returned the index stop on 64 bits. Total evaluation costs at
+most 1,129 work units. `RowFork.old_refines_impossible` proves that this call
+also fits the previous room allowance. Rust now checks viability in the
+current widening world. The 62-level regression passes. Correspondence
+for that change and recovery of the previous return guarantee remain open.
+
+The planner charges the maximum row argument width across members.
+The checked unit span proofs cover arithmetic through reduction of one
+column. Composition across the matrix and the full host history through
+the public calls remain open.
+
+The unit walk preserves the host history through frame creation, size
+reads, place insertion and the ordered traversal of unit factors.
+The separate path traversal proof covers copying the initial set and
+growing both visited ways and result places. The public query and must
+callers still need the corresponding refusal proofs.
+
+[Composite keys](lean/Proofs/ListRestorationKeys.lean)
+and [recursive totals](lean/Proofs/ListRestorationTotals.lean) now have Rust implementations. The combined correspondence
+proof is in progress. Recursive rows capture owner members as lazy
+arguments. Each sibling keeps its own input path. Concrete and wildcard
+rows need separate proofs because the latter can denote different rows.
+
+The [path test](lean/Proofs/Query/PathRounds.lean) intersects each
+source pattern with the candidate path directly. It avoids enumerating
+combinations of wildcard positions. Different places can witness
+different rows. [PathDemand](lean/Proofs/Query/PathDemand.lean)
+covers relevant inputs, shrinks under extension and preserves agreement
+on values. Lean proves exactness for the scalar trees and both strict
+veto cases. The [graph proof](lean/Proofs/Query/SelectedGraph.lean)
+requires correct per-place summaries and selection by the test.
+Constructing these summaries and verifying selection in Rust remain open.
+
+[Entry selection](lean/Proofs/Query/SelectEntry.lean) starts at the entry
+for an ordinary viable expression. For a single choice it starts at reachable,
+viable immediate reads. A blocked entry has no starting place. The [empty-request and concrete-key theorems](lean/Proofs/Theorems.lean)
 separate coverage of relevant inputs from coverage of missing sources. For a
 concrete key, semantic relevance implies membership in the returned graph.
 Membership implies an unsupplied input at a pending site. Agreement on
@@ -838,7 +1319,8 @@ instances that the rules can make, the runs of a rule, and what a run costs
 counts only when the rules can make it is part of their definition (`MadeP`, `MadeF`, `Element`).
 They are upper bounds, not what a run really uses.
 
-What that covers on 64 bits, for an invoice with every price and quantity supplied (a sum over price
+The following figures cover the widening traversal alone. They exclude the
+accepting pass added for selection. The example uses a 64-bit invoice with every price and quantity supplied (a sum over price
 times quantity per line). The limit is a work of `2^58`, about 2.9 * 10^17. The numbers are worked out
 from the formulas outside Lean.
 

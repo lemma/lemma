@@ -20,7 +20,7 @@ open Lemma.Link Lemma.Link.TableSpec Lemma.Link.HeapSpec Lemma.Ir
 /-- `PlaceTable::new`: no place. -/
 theorem placeTable_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
     eval.query.table.PlaceTable.new ⦃ t => PlaceTableRep nodes heap t [] ⦄ := by
-  unfold eval.query.table.PlaceTable.new
+  rw [Lemma.Link.QueryTable.places_new]
   obtain ⟨k, hk, hke, hw⟩ := spec_imp_exists new_spec
   rw [hk, bind_ok, spec_ok]
   refine ⟨.nil, List.nodup_nil, rfl, hw, ?_, ?_⟩
@@ -155,7 +155,7 @@ theorem placeTable_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Hea
           RecordRep nodes heap (ps ++ [π]) ws r0 ⟨ARep.empty, [], [], [], false⟩) ⦄ := by
   have hent := placeTable_entries h
   have hlen := h.1.length_eq
-  unfold eval.query.table.PlaceTable.add
+  rw [Lemma.Link.QueryTable.places_add]
   obtain ⟨o, ho, hof, hos⟩ := spec_imp_exists (placeTable_id_of_spec hn hw h hp)
   rw [ho, bind_ok]
   cases o with

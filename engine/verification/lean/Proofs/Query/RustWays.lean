@@ -46,6 +46,15 @@ theorem WaysWf.mono {ws : eval.query.ways.Ways} {n n' : Nat} (h : WaysWf ws n) (
   obtain ⟨⟨xs, hxs, hx⟩, hb⟩ := h k wy hk
   exact ⟨⟨xs, hxs, fun i hi => (hx i hi).trans_le hn⟩, hb⟩
 
+theorem try_add_direct (ws : eval.query.ways.Ways) (own before : eval.query.table.IdSet) :
+    eval.query.ways.Ways.try_add (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+        ws own before () = (do
+      let (i,t) ← ws.add own before
+      ok (.Ok i,t,())) := by
+  unfold eval.query.ways.Ways.add eval.query.ways.Ways.try_add
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
+
 /-- **`Ways::add`**: the way of the places `xs` after the ways `ys`, at the position after the
 other ways, which keep what they read. -/
 theorem ways_add_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
@@ -56,10 +65,12 @@ theorem ways_add_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
       r.1.val = ws.ways.val.length ∧ r.2.ways.val = ws.ways.val ++ [⟨own, before⟩] ∧
       WaysWf r.2 n ∧
       ∀ i, WayReads r.2 r.1.val i ↔ i ∈ xs ∨ ∃ j ∈ ys, WayReads ws j i ⦄ := by
-  unfold eval.query.ways.Ways.add
+  unfold eval.query.ways.Ways.add eval.query.ways.Ways.try_add
+  simp only [
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store]
   obtain ⟨v, hv, hvv⟩ := spec_imp_exists
     (alloc.vec.Vec.push_spec ws.ways ({ own, before } : eval.query.ways.Way) (by omega))
-  rw [hv, bind_ok]
+  simp only [hv, bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
   have hlen : (alloc.vec.Vec.len v).val = ws.ways.val.length + 1 := by
     simp [hvv]
   step as ⟨k, hk⟩
@@ -78,6 +89,7 @@ theorem ways_add_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
       rw [hlast] at hj
       cases hj
       exact ⟨⟨xs, hxs, hx⟩, ⟨ys, hys, hy⟩⟩
+  simp only [plan.types.copied,bind_ok,spec_ok]
   refine ⟨hkv, hvv, hwf, ?_⟩
   intro i
   simp only [hkv]
@@ -102,9 +114,11 @@ theorem ways_add_spec {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n)
 theorem ways_new_spec (n : Nat) :
     eval.query.ways.Ways.new ⦃ ws => ws.ways.val.length = 1 ∧ WaysWf ws n ∧
       ∀ k i, ¬ WayReads ws k i ⦄ := by
-  unfold eval.query.ways.Ways.new
+  unfold eval.query.ways.Ways.new eval.query.ways.Ways.try_new
+  simp only [direct_new_ids,try_add_direct,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
-  rw [hs, bind_ok]
+  simp only [hs, bind_ok]
   have hw0 : WaysWf ({ ways := alloc.vec.Vec.new eval.query.ways.Way } : eval.query.ways.Ways) n := by
     intro k wy hk
     simp [alloc.vec.Vec.new] at hk
@@ -126,5 +140,13 @@ theorem ways_new_spec (n : Nat) :
     subst hk'
     simp [hsr.1] at hi
   | before hk' hj _ ih => exact ih
+
+theorem try_new_direct :
+    eval.query.ways.Ways.try_new directIds (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) () = (do
+      let ws ← eval.query.ways.Ways.new
+      ok (.Ok ws,())) := by
+  unfold eval.query.ways.Ways.new eval.query.ways.Ways.try_new
+  simp only [direct_new_ids,try_add_direct,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
 
 end Lemma.Link.QueryWays

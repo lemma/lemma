@@ -293,17 +293,6 @@ impl Parser {
         Source::new(self.source_type(), span)
     }
 
-    fn span_from(&self, start: &Span) -> Span {
-        // Create a span from start to the current lexer position.
-        // We peek to get the current position.
-        Span {
-            start: start.start,
-            end: start.end.max(start.start),
-            line: start.line,
-            col: start.col,
-        }
-    }
-
     fn span_covering(&self, start: &Span, end: &Span) -> Span {
         Span {
             start: start.start,
@@ -1485,14 +1474,15 @@ impl Parser {
         let veto_tok = self.expect(&TokenKind::Veto)?;
         let start_span = veto_tok.span;
 
-        let message = if self.at(&TokenKind::StringLit)? {
+        let (message, span) = if self.at(&TokenKind::StringLit)? {
             let str_tok = self.next()?;
-            Some(str_tok.text.of(&self.source).to_string())
+            (
+                Some(str_tok.text.of(&self.source).to_string()),
+                self.span_covering(&start_span, &str_tok.span),
+            )
         } else {
-            None
+            (None, start_span)
         };
-
-        let span = self.span_from(&start_span);
         self.new_expression(
             ExpressionKind::Veto(VetoExpression { message }),
             self.make_source(span),
@@ -1508,7 +1498,7 @@ impl Parser {
 
         self.expect(&TokenKind::Then)?;
 
-        let result_root = if self.at(&TokenKind::Veto)? {
+        let result_root = if self.at(&TokenKind::Veto)? && !self.at_bare_veto_followed_by_is()? {
             self.parse_veto_expression()?
         } else {
             self.parse_expression()?
@@ -2644,11 +2634,9 @@ impl Parser {
         operand: ExprId,
         operator_is_not: bool,
         keyword_was_negated: bool,
-        start_span: Span,
+        span: Span,
     ) -> Result<ExprId, Error> {
         let negate = operator_is_not ^ keyword_was_negated;
-        let end_span = self.expr_span(operand).unwrap_or(start_span);
-        let span = self.span_covering(&start_span, &end_span);
         let core = self.new_expression(
             ExpressionKind::ResultIsVeto(operand),
             self.make_source(span),
@@ -3623,12 +3611,16 @@ impl Parser {
                 operator_is_not,
                 keyword_was_negated,
                 start_span,
-            } => expr_step(self.wrap_result_is_veto_expression(
-                expr_of(value),
-                operator_is_not,
-                keyword_was_negated,
-                start_span,
-            )),
+            } => {
+                let operand = expr_of(value);
+                let end = self.expr_span(operand).unwrap_or(start_span);
+                expr_step(self.wrap_result_is_veto_expression(
+                    operand,
+                    operator_is_not,
+                    keyword_was_negated,
+                    self.span_covering(&start_span, &end),
+                ))
+            }
             ExprCont::Negation { start_span } => {
                 let operand = expr_of(value);
                 if self.at(&TokenKind::Arrow)? {
@@ -4332,7 +4324,7 @@ impl Parser {
             ComparisonComputation::Is | ComparisonComputation::IsNot
         ) && self.at_bare_veto_token()?
         {
-            self.expect(&TokenKind::Veto)?;
+            let veto = self.expect(&TokenKind::Veto)?;
             if self.at(&TokenKind::StringLit)? {
                 let tok = *self.peek()?;
                 return Err(self.error_at_token(
@@ -4344,7 +4336,7 @@ impl Parser {
                 left,
                 operator_is_not,
                 false,
-                start_span,
+                self.span_covering(&start_span, &veto.span),
             ));
         }
 

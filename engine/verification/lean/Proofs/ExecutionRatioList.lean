@@ -95,7 +95,7 @@ theorem StrictHost.ratio_list (b : StrictHost host m live)
       (∃ o out, call = ok (.Ok o,out,next) ∧
         given.reads_top_loop0 ctx.program ctx.annotations ctx.tables ctx.request.values
           ctx.request.entries ctx.request.first h memo known f i d l e items cursor =
-          ok (.Done (alloc.vec.Vec.new _) o,out) ∧ Passed m (prior ++ writes)) ∨
+          ok (.Done (alloc.vec.Vec.new _) o,out) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason part, call = ok (.Err reason,part,next) ∧
         HeapExtends h part ∧ WfHeap ctx.program.exprs.nodes.val part ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -141,8 +141,8 @@ theorem StrictHost.ratio_list (b : StrictHost host m live)
     (.item (.ratio (.results (by omega) (by omega) merge))) (.ids rows)
   refine ⟨_,c3.append last,s4,?_⟩
   rw [← List.append_assoc]
-  rcases finish with ⟨o,final,call4,direct,_,pass⟩ | ⟨reason,part,fail,ext,wf,stop⟩
-  · refine .inl ⟨o,final,?_,scan.scan second direct,pass⟩
+  rcases finish with ⟨o,final,call4,direct,current,pass⟩ | ⟨reason,part,fail,ext,wf,stop⟩
+  · refine .inl ⟨o,final,?_,scan.scan second direct,current,pass⟩
     rcases resumed with ⟨rfl,rfl,rfl⟩ | ⟨nz,call2⟩
     · simp [call3,call4,uncurry]
     · simp [nz,call2,call3,call4,uncurry]

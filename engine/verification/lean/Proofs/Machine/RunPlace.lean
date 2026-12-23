@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.RunBody
+public import Proofs.Machine.VisitInstances
 
 /-! `run_on_stack` ends: it leaves the state `RunDone`, or it stops for a check of the work of the
 run or for the stack. -/
@@ -49,11 +50,15 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
     (hkept : trail.keep = true → KeptRep ctx.program.exprs.nodes.val heap trail.reads es0)
     (hninv : named.Inv ctx c heap (Memo.ofEntries es0) trail.named)
     {S : Type} {ops : eval.stacks.WorkStack S}
-    (model : WorkModel ops) (raw : S) (active : model.live raw)
+    (model : WorkModel ops) (blocked : eval.storage.Stop → Prop)
+    (failure : ∀ {reason}, model.failed E W reason → blocked reason)
+    (limit : ∀ {reason}, Stopped W reason → blocked reason)
+    (retain : trail.keep = true → Keeps model ops.plantypingSlotSelfVecPlaceInst E.length blocked)
+    (raw : S) (active : model.live raw)
     (hok0 : StackOk (model.view raw) E.length) (hs2 : (model.view raw).top.val = 0) :
     eval.machine.run_on_stack ops ctx heap memo trail root raw ⦃ r =>
       match r.1 with
-      | .Err reason => model.failed E W reason ∨ Stopped W reason
+      | .Err reason => blocked reason
       | .Ok _ => RunPost named ctx c E heap es0 π0 trail rates (r.2.1, r.2.2.1, r.2.2.2.1) ∧
         model.live r.2.2.2.2 ∧ StackOk (model.view r.2.2.2.2) E.length ∧
         (model.view r.2.2.2.2).top.val = 0 ⦄ := by
@@ -91,7 +96,7 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact Or.inl (model.failed_of_stop post)
+      exact failure (model.failed_of_stop post)
     dsimp only at post ⊢
     obtain ⟨active1,hok1,htop1,hstk1⟩ := post
     simp [uncurry,core.result.Result.Insts.CoreOpsTry.branch]
@@ -104,7 +109,7 @@ theorem run_on_stack_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
     · rintro ⟨h, m, tr, st⟩ ⟨alive,hinv⟩
       dsimp only
       refine spec_mono (run_place_body named hdet hE hEall hDB hNum hHas valid hW trail hkey hbud
-        h m tr model st alive hinv) ?_
+        h m tr model blocked failure limit retain st alive hinv) ?_
       intro r hr
       cases r with
       | done y => rcases y with ⟨_,_,_,_,_⟩; exact hr
@@ -144,14 +149,14 @@ theorem run_place_on_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx
   have hok0 : StackOk stack E.length := by
     refine ⟨?_, ?_⟩ <;> simp [hs2, hs3]
   refine spec_bind (run_on_stack_spec named hdet hE hEall hDB hNum hHas valid hW trail hkey hbud
-    henv hsub hroot hπ0 hkept hninv boundedWork stack trivial hok0 hs2) ?_
+    henv hsub hroot hπ0 hkept hninv boundedWork (Stopped W)
+    (fun h => ⟨h.1, by have := hW.len; have := h.2; omega⟩) id
+    (fun _ => keep_direct (es := E)) stack trivial hok0 hs2) ?_
   rintro ⟨result,h,m,tr,st⟩ post
   cases result with
   | Err reason =>
     apply (spec_ok _).mpr
-    rcases post with post | post
-    · exact ⟨post.1, by have := hW.len; have := post.2; omega⟩
-    · exact post
+    exact post
   | Ok => exact (spec_ok _).mpr post.1
 
 end Lemma.Machine

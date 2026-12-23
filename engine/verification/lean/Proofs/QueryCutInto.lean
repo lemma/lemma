@@ -113,7 +113,7 @@ theorem PickOut.into (R : Round w A Ch) (I : Into w A Ch) {t : Thunk} {o : Outco
 theorem ElemFrom.into (R : Round w A Ch) (I : Into w A Ch) {π : Place} {t : Thunk} (hg : GoodP w A π) :
     ElemFrom w π t → Ir.ElemFrom (w.truth Ch) π t
   | .list h hv ht _ => .list (MayOut.into R I hg h) hv ht
-  | .lateRows _ hb hD hm hs hT => .list (v := .list [.ready (.inst (.mk _ rowPath []))])
+  | .lateRows _ hb hD hm hs hT => .list (v := .list [.ready (.inst (w.toWorld.possibleRow _ _ _))])
       (.step (M := fun _ => none) (.supplied hb hD hm hs (.rows hT)) (by simp)) rfl (by simp)
   | .map h₁ hp => .map (MayOut.into R I (good_operand R.hyp hg (Or.inl rfl)).1 h₁) hp
   | .pass hr hf ht => .pass (MayRead'.into R I hg hr) hf (ElemFrom.into R I ((R.at π hg).read hr).1 ht)

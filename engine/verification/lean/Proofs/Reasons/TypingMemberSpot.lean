@@ -1,4 +1,6 @@
 module
+public import Proofs.Plan.RowArguments
+public import Proofs.Plan.ReportsAnnAll
 public import Proofs.Reasons.TypingMemberGiven
 
 /-! The spot of the expression of a member: `member_reasons` (`MemberPiece`). -/
@@ -13,7 +15,7 @@ open Classical
 
 theorem memberFails_class {P : Program} {A : Annotations} {d : Nat} {m : MemberDecl} {c : Reason}
     (hf : P.MemberFails A d m c) :
-    ((c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty) ∨
+    ((c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty ∨ c = .rowArguments) ∨
       (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∨
       (c = .givenNotWhole ∨ c = .givenLabelMismatch) ∨
       (c = .instanceNotBound ∨ c = .requestMakesInstance) ∨
@@ -23,7 +25,7 @@ theorem memberFails_class {P : Program} {A : Annotations} {d : Nat} {m : MemberD
 theorem member_q_iff {P : Program} {A : Annotations} {dl ll : Nat} {D : Definition}
     {m : MemberDecl} (hD : P.definitions[dl]? = some D) (hm : D.member ll = some m) (c : Reason) :
     ((((P.MemberFails A dl m c ∧ (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨
-          c = .rowFallbackNotEmpty) ∨
+          c = .rowFallbackNotEmpty ∨ c = .rowArguments) ∨
         (c = .declaredTypeMismatch ∨ ∃ ns, c = .noType ns) ∧ TyQ P A (.member dl ll) c) ∨
       P.MemberFails A dl m c ∧ (c = .givenNotWhole ∨ c = .givenLabelMismatch)) ∨
       P.MemberFails A dl m c ∧ (c = .instanceNotBound ∨ c = .requestMakesInstance)) ∨
@@ -35,7 +37,7 @@ theorem member_q_iff {P : Program} {A : Annotations} {dl ll : Nat} {D : Definiti
       fun h => by cases c <;> first | exact hf.elim | simp_all [Reason.WalksExpression]⟩
   constructor
   · rintro ((((⟨hf, hc⟩ | ⟨-, hq⟩) | ⟨hf, hc⟩) | ⟨hf, hc⟩) | ⟨hf, hc⟩)
-    · exact hn hf (by rcases hc with rfl | rfl | rfl <;> simp)
+    · exact hn hf (by rcases hc with rfl | rfl | rfl | rfl <;> simp)
     · exact hq
     · exact hn hf (by rcases hc with rfl | rfl <;> simp)
     · exact hn hf (by rcases hc with rfl | rfl <;> simp)
@@ -98,9 +100,36 @@ theorem memberPiece_proof : MemberPiece := by
       obtain ⟨rm, hrm, hmrep⟩ := forall₂_getElem?' hdr.1 hm'
       have E : MemEnv dd.program dd.annotations P A d mi dl ll D m' dd.program.definitions.val[d.val] rm :=
         ⟨hin, hd, hD, hrd', hdr, hm', hrm, hmrep, hmm', (Lemma.Ir.member_mem_label hmm').2⟩
-      obtain ⟨out1,call1,h1⟩ := declared_acc E (plan.reports.Spot.Member d l) out (by omega)
+      obtain ⟨outD,call1,hDcl⟩ := declared_acc E (plan.reports.Spot.Member d l) out (by omega)
       rw [SC.delivered_ok.mp call1]
       simp only [bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+      have declared := hDcl.length
+      obtain ⟨walk,get,contents⟩ := definitionWalk_at hshared.indexes.walks E.hd E.hD
+      have allRanks := annRepAll_of rep.2.2.1 rep.2.2.2.2 hA.2.2
+      obtain ⟨okRows,runRows,validRows⟩ := spec_imp_exists (row_arguments_ok_spec hin allRanks
+        (index := some sh.members) (by intro t h; cases h; exact hshared.indexes.members)
+        (roots := some sh.roots) (by intro t h; cases h; exact hshared.indexes.roots)
+        (es := alloc.vec.Vec.deref walk.walk.entries) (by rw [deref_val]; exact contents.1)
+        E.hd E.hD E.hm)
+      simp only [HeapSpec.vec_index_ok get,runRows,bind_ok]
+      have violation : okRows = true ↔ ¬ P.MemberFails A dl m' .rowArguments := by
+        simpa [Program.MemberFails] using validRows
+      obtain ⟨out1,emit,acc⟩ := hDcl.push_unless okRows _ violation .RowArguments .rowArguments
+        trivial false ⟨by simp,fun h => absurd h (tyf_member_not (by simp) (by simp))⟩
+        (by rintro c ⟨-, rfl | rfl | rfl⟩ <;> simp) (by omega)
+      have h1 := acc.congr (Q' := fun c => P.MemberFails A dl m' c ∧
+        (c = .declaredTypeNotWellFormed ∨ c = .rowMemberType ∨ c = .rowFallbackNotEmpty ∨
+         c = .rowArguments)) (by
+          intro c
+          by_cases eq : c = .rowArguments
+          · subst c; simp
+          · simp only [eq,or_false,false_and])
+      simp only [plan.occurrences.Direct.Insts.Lemma_irPlanReportsReportBuffer.report,
+        Std.bind_assoc,uncurry,bind_ok]
+      rw [SC.report_else_eq]
+      case same => rfl
+      rw [emit]
+      simp only [bind_ok]
       have l1 := h1.length
       obtain ⟨out2,call2,h2⟩ := typed_acc hNT E sh hshared.indexes (plan.reports.Spot.Member d l) out1 (by omega)
       rw [SC.delivered_ok.mp call2]
@@ -120,16 +149,16 @@ theorem memberPiece_proof : MemberPiece := by
       apply Spec'.of_ok
       have hh := ((((h1.trans h2 (by
           rintro c ⟨-, hc⟩ ⟨hc2, -⟩
-          rcases hc with rfl | rfl | rfl <;> rcases hc2 with h | ⟨ns, h⟩ <;> cases h)).trans h3 (by
+          rcases hc with rfl | rfl | rfl | rfl <;> rcases hc2 with h | ⟨ns, h⟩ <;> cases h)).trans h3 (by
           rintro c (⟨-, hc⟩ | ⟨hc2, -⟩) ⟨-, hc3⟩
-          · rcases hc with rfl | rfl | rfl <;> rcases hc3 with h | h <;> cases h
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc3 with h | h <;> cases h
           · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc3 with h | h <;> cases h)).trans h4 (by
           rintro c ((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) ⟨-, hc4⟩
-          · rcases hc with rfl | rfl | rfl <;> rcases hc4 with h | h <;> cases h
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc4 with h | h <;> cases h
           · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc4 with h | h <;> cases h
           · rcases hc3 with rfl | rfl <;> rcases hc4 with h | h <;> cases h)).trans h5 (by
           rintro c (((⟨-, hc⟩ | ⟨hc2, -⟩) | ⟨-, hc3⟩) | ⟨-, hc4⟩) ⟨-, hc5⟩
-          · rcases hc with rfl | rfl | rfl <;> rcases hc5 with h | h <;> cases h
+          · rcases hc with rfl | rfl | rfl | rfl <;> rcases hc5 with h | h <;> cases h
           · rcases hc2 with rfl | ⟨ns, rfl⟩ <;> rcases hc5 with h | h <;> cases h
           · rcases hc3 with rfl | rfl <;> rcases hc5 with h | h <;> cases h
           · rcases hc4 with rfl | rfl <;> rcases hc5 with h | h <;> cases h))

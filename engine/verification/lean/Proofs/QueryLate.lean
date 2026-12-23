@@ -250,7 +250,7 @@ inductive ElemFrom (w : World) : Place → Thunk → Prop where
       (hl : w.cut) (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (hs : w.Unsettled Φ l m.ty) (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) :
-      ElemFrom w ⟨Φ, .given l fb⟩ (.ready (.inst (.mk dd rowPath [])))
+      ElemFrom w ⟨Φ, .given l fb⟩ (.ready (.inst (w.toWorld.possibleRow Φ.instance l dd)))
   | lateMember {Φ : Frame} {e : Expr} {l : Nat} {ds : Finset Nat} {ty : Ty} {j : Instance}
       {D : Definition} {m : MemberDecl} {t : Thunk} (hl : w.CutAt Φ e)
       (hj : MayOut w ⟨Φ, e⟩ (.val (.inst j))) (hp : j.path = rowPath)

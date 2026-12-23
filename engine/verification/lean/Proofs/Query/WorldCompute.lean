@@ -1,5 +1,6 @@
 module
 
+public import Proofs.Query.DirectCompute
 public import Proofs.Query.ComputeSpecs
 public import Proofs.QueryRecordSource
 
@@ -18,6 +19,7 @@ open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
 open Lemma.Link.WorldId (from_err)
+open plan.occurrences.Direct.Insts
 
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {π : Place}
 
@@ -312,20 +314,18 @@ theorem mem_families {w : Late.World} {C : ARep} {sr ur rd : List Place}
 concrete (`RowsGiven`). -/
 theorem self_family_spec (hS : Stage c w) {pi : eval.outcome.Place}
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {id : Usize}
-    (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 64) {top : Bool} {B : ARep}
-    (htop : top = true ↔ B.isTop = true) {el : eval.query.world.Elems} {F : Place → Prop}
-    (hF : PlacesOf ps el.families F) :
-    (if top = true then do
-        let (b1, heap10) ← eval.query.world.World.rows_given W heap pi
-        let e ←
-          if b1 = true then ok el
-          else do
-            let (_, is) ← eval.query.table.IdSet.insert el.families id
-            ok { el with families := is }
-        ok (W, heap10, e)
-      else ok (W, heap, el)) ⦃ x => x.1 = W ∧ Lists.Grew nodes heap x.2.1 1 ∧
-        x.2.2.elems = el.elems ∧ PlacesOf ps x.2.2.families fun σ =>
+    (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 64) {rep : eval.query.table.Rep} {D B : ARep}
+    (hD : RepRep nodes heap rep D) (same : (∃ P, D = .top P) ↔ B.isTop = true)
+    {el : eval.query.world.Elems} {F : Place → Prop} (hF : PlacesOf ps el.families F) :
+    eval.query.world.World.add_family Lemma_irEvalStepsApplicationBuffer directIds
+      W heap id pi rep el () ⦃ x =>
+        x.1 = .Ok () ∧ Lists.Grew nodes heap x.2.1 1 ∧
+        x.2.2.1.elems = el.elems ∧ PlacesOf ps x.2.2.1.families fun σ =>
           F σ ∨ (B.isTop = true ∧ ¬ RowsGiven w π) ∧ σ = π ⦄ := by
+  unfold eval.query.world.World.add_family
+  refine spec_bind (rep_is_top_spec hD) ?_
+  intro top test
+  have htop := test.trans same
   cases top with
   | false =>
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
@@ -336,12 +336,12 @@ theorem self_family_spec (hS : Stage c w) {pi : eval.outcome.Place}
     simp only [↓reduceIte]
     have ht := htop.mp rfl
     refine spec_bind (rows_given_spec hS A hfit) ?_
-    rintro ⟨b1, heap10⟩ ⟨hb1, hg10⟩
+    rintro ⟨r, heap10, ⟨⟩⟩ ⟨⟨b1, rfl, hb1⟩, hg10⟩
     dsimp only at hb1 hg10
-    simp only [uncurry]
+    simp only [uncurry,eval.query.astep.lists.allocated,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     cases b1 with
     | true =>
-      simp only [↓reduceIte, bind_ok, spec_ok]
+      simp only [↓reduceIte, spec_ok]
       refine ⟨trivial, hg10, trivial, hF.congr fun σ => ?_⟩
       simp only [hb1.mp rfl, not_true_eq_false, and_false, false_and, or_false]
     | false =>
@@ -349,8 +349,8 @@ theorem self_family_spec (hS : Stage c w) {pi : eval.outcome.Place}
       simp only [Bool.false_eq_true, ↓reduceIte]
       obtain ⟨⟨b2, is⟩, hie, his⟩ := spec_imp_exists
         (hF.insert A.known.core.placesRoom A.at_)
-      rw [hie]
-      simp only [uncurry, bind_ok, spec_ok]
+      rw [direct_insert_id,hie]
+      simp only [uncurry,bind_ok,spec_ok]
       refine ⟨trivial, hg10, trivial, his.congr fun σ => ?_⟩
       simp only [ht, hnr, not_false_eq_true, true_and]
 
@@ -361,17 +361,25 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {id : Usize}
     (K : Known nodes c w R E id.val W heap ps) (hπ : ps[id.val]? = some π)
     (hg : Late.GoodP w c.ann π) :
-    eval.query.world.World.compute W heap id ⦃ r =>
+    WorldStorage.directCompute W heap id ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
         SourcedRec nodes r.2.2 ps' r.2.1.ways w R E π t ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by
   have hW := K.core
-  unfold eval.query.world.World.compute
+  unfold WorldStorage.directCompute
+  refine spec_bind (Pₘ := fun r =>
+    Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
+      SourcedRec nodes r.2.2.1 ps' r.2.1.ways w R E π t ∧
+      (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2.1 0) ?_ ?_
+  swap
+  · rintro ⟨r,t,g,⟨⟩⟩ h
+    simpa only [uncurry,spec_ok] using h
+  unfold eval.query.world.World.try_compute
   refine spec_bind (world_room_spec hW) ?_
   intro r0 hr0
   cases r0 with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok,from_halt,spec_ok]
     subst hr0
     rfl
   | Ok _ =>
@@ -380,12 +388,13 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   rintro pi ⟨hpi, -⟩
   have A : At nodes c w R E id.val π pi W heap ps := ⟨K, hπ, hg, hpi⟩
   -- `named_by`
+  rw [try_named_eq,Std.bind_assoc]
   refine spec_bind (named_by_spec hS hrep hδ A hr0.1) ?_
   rintro ⟨r1, W1, heap1⟩ hr1
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   cases r1 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr1.err
   | Ok t1 =>
   obtain ⟨known, ways⟩ := t1
@@ -397,18 +406,19 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   intro r2 hr2
   cases r2 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     subst hr2
     rfl
   | Ok _ =>
   simp only [bind_ok]
   -- `step_of`
+  rw [WorldStorage.try_step_eq,Std.bind_assoc]
   refine spec_bind (step_of_spec hS hrep hδ A1 hr2.1 hknown) ?_
   rintro ⟨r3, W2, heap2⟩ hr3
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   cases r3 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact (hr3.err (Q' := _)).after M1
   | Ok a =>
   obtain ⟨ps2, n2, M2', K2, C, sr, hC, hsr, hst⟩ := hr3
@@ -420,7 +430,7 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   intro r4 hr4
   cases r4 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     subst hr4
     rfl
   | Ok _ =>
@@ -431,33 +441,32 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     have h3 := usize_big
     unfold Fit at h2
     omega
-  refine spec_bind (rep_copy_spec hC hCsize) ?_
-  intro rep hrep0
-  refine spec_bind idSet_new_spec ?_
-  intro reads hreads0
+  obtain ⟨rep,cp,hrep0⟩ := spec_imp_exists (rep_copy_spec hC hCsize)
+  obtain ⟨reads,ns,hreads0⟩ := spec_imp_exists idSet_new_spec
+  rw [Lemma.Link.WorldStorage.inputs_eq _ _ cp ns, Std.bind_assoc]
   refine spec_bind (insert_ids_spec A2 (qs := alloc.vec.Vec.deref a.reads)
     (by simpa [alloc.vec.Vec.deref] using hsr) (PlacesOf.empty hreads0)) ?_
-  rintro ⟨r5, W3, reads1⟩ hr5
+  rintro ⟨r5, W3, reads1, ⟨⟩⟩ hr5
   simp only [uncurry]
   cases r5 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [uncurry, bind_ok, from_halt, spec_ok]
     exact hr5.err.after M2
   | Ok _ =>
   obtain ⟨ps3, n3, M3', K3, hreads1⟩ := hr5
   dsimp only at M3' K3 hreads1
   have A3 := A2.next M3' K3
   have M3 := M2.trans M3'
-  simp only [bind_ok]
+  simp only [uncurry, bind_ok]
   -- `given_rules`
   refine spec_bind (given_rules_spec hS hrep hδ A3 hr4.1 hC hst ⟨C, hrep0, ARep.Same.refl _⟩
     (el := { elems := reads, families := reads }) (T0 := fun _ => False) (F := fun _ => False)
     ⟨ThunksOf.empty hreads0, PlacesOf.empty hreads0⟩) ?_
-  rintro ⟨r6, W4, heap3, rep1, el⟩ hr6
+  rintro ⟨r6, W4, heap3, rep1, el, ⟨⟩⟩ hr6
   simp only [uncurry]
   cases r6 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr6.err.after M3
   | Ok global =>
   obtain ⟨ps4, n4, M4', K4, hglobal, hrep1, hel, hfb⟩ := hr6
@@ -470,20 +479,20 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   intro r7 hr7
   cases r7 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     subst hr7
     rfl
   | Ok _ =>
   simp only [bind_ok]
   -- `element_rules`
   refine spec_bind (element_rules_spec hS A4 hr7.1 hrep1 hreads4) ?_
-  rintro ⟨r8, W5, heap4, rep2, reads2⟩ ⟨hh4, hr8⟩
+  rintro ⟨r8, W5, heap4, rep2, reads2, ⟨⟩⟩ ⟨hh4, hr8⟩
   dsimp only at hh4 hr8
   subst hh4
   simp only [uncurry]
   cases r8 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr8.err.after M4
   | Ok _ =>
   obtain ⟨ps5, n5, M5', K5, hrep2, hreads2, hu1, hu2⟩ := hr8
@@ -492,13 +501,13 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   simp only [bind_ok]
   -- `pick_rules`
   refine spec_bind (pick_rules_spec hS A5 hr7.1 hrep2 hreads2) ?_
-  rintro ⟨r9, W6, heap5, rep3, reads3⟩ ⟨hh5, hr9⟩
+  rintro ⟨r9, W6, heap5, rep3, reads3, ⟨⟩⟩ ⟨hh5, hr9⟩
   dsimp only at hh5 hr9
   subst hh5
   simp only [uncurry]
   cases r9 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr9.err.after M5
   | Ok _ =>
   obtain ⟨ps6, n6, M6', K6, hrep3, hreads3, hu3, hu4⟩ := hr9
@@ -508,11 +517,11 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `body_rules`
   refine spec_bind (body_rules_spec hS A6 hr7.1 hrep3 hreads3
     (hel.mono (heapExtends_refl _) (M5'.step.places.trans M6'.step.places))) ?_
-  rintro ⟨r10, W7, heap6, rep4, reads4, el1⟩ hr10
+  rintro ⟨r10, W7, heap6, rep4, reads4, el1, ⟨⟩⟩ hr10
   simp only [uncurry]
   cases r10 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr10.err.after M6
   | Ok _ =>
   obtain ⟨ps7, n7, M7', K7, hfit7, hrep4, hreads5, hel1, hu5, hu6⟩ := hr10
@@ -522,11 +531,11 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   simp only [bind_ok]
   -- `key_rules`
   refine spec_bind (key_rules_spec hS A7 hfit7 hreads5) ?_
-  rintro ⟨r11, W8, heap7, reads6⟩ hr11
+  rintro ⟨r11, W8, heap7, reads6, ⟨⟩⟩ hr11
   simp only [uncurry]
   cases r11 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr11.err.after M7
   | Ok _ =>
   obtain ⟨ps8, n8, M8', K8, hreads7, hu7, hu8⟩ := hr11
@@ -538,7 +547,7 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   intro r12 hr12
   cases r12 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     subst hr12
     rfl
   | Ok _ =>
@@ -568,11 +577,11 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   -- `elements`
   refine spec_bind (elements_spec hS A8 hr12.1 (hrep4.mono M8'.step.heap) hex hrdR hrdMay hu4
     (hel1.mono M8'.step.heap M8'.step.places)) ?_
-  rintro ⟨r13, W9, heap8, el2⟩ hr13
+  rintro ⟨r13, W9, heap8, el2, ⟨⟩⟩ hr13
   simp only [uncurry]
   cases r13 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     exact hr13.err.after M8
   | Ok _ =>
   obtain ⟨ps9, n9, M9', K9, hfit9, hel2, hE, hlate⟩ := hr13
@@ -584,24 +593,13 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hrec := aRecord_rep H
   have hrep9 := (hrep4.mono M8'.step.heap).mono M9'.step.heap
   obtain ⟨D, hD, hDs⟩ := hrep9
-  refine spec_bind (rep_is_top_spec hD) ?_
-  intro top htop
-  have htop' : top = true ↔ (aComputeRep w C R E π).isTop = true := by
-    rw [htop, hDs.top_iff, isTop_eq_true_iff]
+  have htop : (∃ P, D = .top P) ↔ (aComputeRep w C R E π).isTop = true := by
+    rw [hDs.top_iff, isTop_eq_true_iff]
     rfl
-  -- the families with the place itself
-  refine spec_bind (Pₘ := fun x => x.1 = W9 ∧ Lists.Grew nodes heap8 x.2.1 1 ∧
-    x.2.2.elems = el2.elems ∧ PlacesOf ps9 x.2.2.families fun σ =>
-      ((False ∨ ∃ ρ ∈ fallbackSrc w R π, σ ∈ (R ρ).families) ∨
-        ∃ ρ ∈ elemSrcs w R π (sr ++ elemReads w R π ++ pickReads w R π ++
-          bodyReads R π ++ keyReads w R π), σ ∈ (R ρ).families) ∨
-        ((aComputeRep w C R E π).isTop = true ∧
-          ¬ RowsGiven w π) ∧ σ = π) ?_ ?_
-  · exact self_family_spec hS A9 hfit9 htop' hel2.2
-  rintro ⟨W10, heap9, el3⟩ ⟨hW10, ⟨hext9, hwf9, hlen9, hsm9⟩, hels, hfam⟩
-  dsimp only at hW10 hext9 hwf9 hels hfam
-  subst hW10
-  simp only [uncurry]
+  refine spec_bind (self_family_spec hS A9 hfit9 hD htop hel2.2) ?_
+  rintro ⟨res, heap9, el3, ⟨⟩⟩ ⟨rfl, ⟨hext9, hwf9, hlen9, hsm9⟩, hels, hfam⟩
+  dsimp only at hext9 hwf9 hels hfam
+  simp only [uncurry,bind_ok]
   obtain ⟨M10', A10⟩ := A9.grow hext9 hwf9 (hsm9 A9.known.core.small)
   have M10 := M9.trans M10'
   have K10 := A10.known
@@ -609,14 +607,14 @@ theorem compute_known (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   intro r14 hr14
   cases r14 with
   | Err h =>
-    simp only [bind_ok, from_halt, spec_ok]
+    simp only [bind_ok,from_halt,spec_ok]
     subst hr14
     rfl
   | Ok _ =>
   simp only [bind_ok, spec_ok]
   refine ⟨ps9, _, M10, K10, ?_, fun hc ρ hρ =>
     (hlate hc ρ (lateSrc_of hU hE.operand hρ)).move M10', hr14.1⟩
-  have M19 : Move nodes c w id.val W1 heap1 ps1 W10 heap9 ps9 _ :=
+  have M19 : Move nodes c w id.val W1 heap1 ps1 W9 heap9 ps9 _ :=
     (((((((M2'.trans M3').trans M4').trans M5').trans M6').trans M7').trans M8').trans M9').trans
       M10'
   refine exactRec_of hr14.1 hr14.2.1 hr14.2.2 hrec (aCompute_sourced H)
@@ -647,7 +645,7 @@ theorem compute_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hasked : ∀ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id.val]? = some v →
       v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W heap ps p)
     (hπ : ps[id.val]? = some π) (hg : Late.GoodP w c.ann π) :
-    eval.query.world.World.compute W heap id ⦃ r => ∃ R E : Place → ARec,
+    WorldStorage.directCompute W heap id ⦃ r => ∃ R E : Place → ARec,
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
         ExactRec nodes r.2.2 ps' r.2.1.ways w π t ∧
         (w.cut → ∀ ρ, LateRead w π ρ → InLater r.2.1 ps' ρ) ∧ Fit r.2.2 0 ⦄ := by

@@ -231,6 +231,11 @@ def KdOptOrd (r : Option math.orders.Order) (l : Option Ordering) : Prop :=
   | some o, some p => OrderingRep o p
   | _, _ => False
 
+theorem compared_as {o : Option math.orders.Order} {a : Option Ordering}
+    (h : KdOptOrd o a) : a = o.map kdToOrd := by
+  cases o <;> cases a <;> simp [KdOptOrd,kd_orderingRep_iff] at *
+  exact h.symm
+
 /-- An optional scalar of the Rust and of the Lean. -/
 def KdOptSc (r : Option primitives.Sc) (l : Option Sc) : Prop :=
   match r, l with

@@ -18,7 +18,7 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap} {op : ir.syntax.
 
 def ApplicationRead (heap : eval.heap.Heap) (op : ir.syntax.Op) (vs : Slice Usize)
     (out : primitives.Applied) : Prop :=
-  ∃ events : Nat → List Event, (∀ stride, ApplicationWrites stride 0 (2 * measureLimit) (events stride)) ∧
+  ∃ events : Nat → List Event, (∀ stride, ApplicationWrites (ordinaryStep op.toIr) stride 0 (2 * measureLimit) (events stride)) ∧
     PrimitiveResult (fun limbs dims => eval.outcomes.try_applied_to limbs dims heap op vs) out events
 
 theorem OperandRead.cost (read : OperandRead heap i (some a)) (noText : copiedWords a = 0) :
@@ -58,7 +58,7 @@ private theorem arithmetic_cells (noText : op ≠ .Is)
                          exact rest.symm
   · rfl
 
-theorem checked_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
+theorem checked_pair (noText : op ≠ .Is)
     (hxy : vs.val = [i,j]) (rep : ValuesRep nodes heap vs [x,y])
     (bounded : ∀ z ∈ [x,y], z.DimBounded)
     (result : ∀ z, Op.apply δRust op.toIr [x,y] = some (.ok z) → z.DimBounded)
@@ -83,13 +83,16 @@ theorem checked_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
   obtain ⟨readA,ha⟩ := checked_operand left first
   obtain ⟨readB,hb⟩ := checked_operand right second
   simp only [apply_pair] at last
-  obtain ⟨ta,tb,writes,cost,execute⟩ := arithmetic_pair noPower noText ha hb bounded result last defined
+  obtain ⟨ta,tb,writes,cost,execute⟩ := operation_pair noText ha hb bounded result last defined
   obtain ⟨xs,xa,runA⟩ := readA.cost ta
   obtain ⟨ys,yb,runB⟩ := readB.cost tb
   obtain ⟨_,_,_,_,la,_⟩ := ha
   obtain ⟨_,_,_,_,lb,_⟩ := hb
+  have binary : ordinaryStep op.toIr → op ≠ .Pow := by
+    rintro h rfl
+    exact h
   refine ⟨fun stride => xs stride ++ ys stride ++ writes stride,
-    fun stride => .binary (by omega) le_rfl le_rfl (xa stride) (yb stride) (cost stride),?_⟩
+    fun stride => .binary (by omega) le_rfl le_rfl (xa stride) (yb stride) ((cost stride).restrict binary),?_⟩
   intro M trace limbs dims state prior stride numbers dimensions live
   dsimp only
   rw [cells limbs dims state,List.append_assoc (xs stride),← List.append_assoc prior]
@@ -108,7 +111,7 @@ theorem checked_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
     simp [eval.outcomes.try_read_pair,stop,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
-theorem checked_single (active : exactUnary op)
+theorem checked_single (single : ordinaryStep op.toIr → exactUnary op)
     (one : vs.val = [i]) (left : ValueRep nodes heap i.val x) (bounded : x.DimBounded)
     (ordinary : eval.outcomes.applied_to heap op vs = ok out)
     (defined : out ≠ .Undefined) : ApplicationRead heap op vs out := by
@@ -153,9 +156,9 @@ theorem checked_single (active : exactUnary op)
   unfold directPrimitive at direct
   simp only [primitives.unary,direct,uncurry,bind_ok,plan.types.copied] at run
   cases ok_injective run
-  obtain ⟨writes,cost,execute⟩ := check active
+  obtain ⟨writes,cost,execute⟩ := check
   refine ⟨fun stride => events stride ++ writes stride,
-    fun stride => .unary (by omega) le_rfl (charge stride) (cost stride),?_⟩
+    fun stride => .unary (by omega) le_rfl (charge stride) ((cost stride).restrict single),?_⟩
   intro M host limbs dims state prior stride numbers dimensions live
   dsimp only
   rw [try_one_at _ _ _ _ _ one get,← List.append_assoc]
@@ -171,29 +174,28 @@ theorem checked_single (active : exactUnary op)
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
 
 
-theorem checked_application (active : eval.steps.exact_step op vs.len = ok true)
+theorem checked_application (active : eval.steps.arithmetic_step op vs.len = ok true)
     (rep : ValuesRep nodes heap vs xs) (bounded : ∀ z ∈ xs, z.DimBounded)
     (result : ∀ z, Op.apply δRust op.toIr xs = some (.ok z) → z.DimBounded)
     (ordinary : eval.outcomes.applied_to heap op vs = ok out)
     (defined : out ≠ .Undefined) : ApplicationRead heap op vs out := by
   match h : vs.val with
   | [i] =>
-    have len : vs.len = 1#usize := by apply usize_ext; simp [h]
-    have exactOp : exactUnary op := by
+    have single : ordinaryStep op.toIr → exactUnary op := by
+      have len : vs.len = 1#usize := by apply usize_ext; simp [h]
       rw [len] at active
-      cases op <;> simp [eval.steps.exact_step,exactUnary] at active ⊢
+      cases op <;> simp [eval.steps.arithmetic_step,ordinaryStep,ir.syntax.Op.toIr,exactUnary] at active ⊢
     simp only [ValuesRep,h,List.map_cons,List.map_nil] at rep
     cases rep with
     | cons left tail =>
     cases tail
-    exact checked_single exactOp h left (bounded _ List.mem_cons_self) ordinary defined
+    exact checked_single single h left (bounded _ List.mem_cons_self) ordinary defined
   | [i,j] =>
-    have power : op ≠ .Pow := by rintro rfl; simp [eval.steps.exact_step] at active
-    have test : op ≠ .Is := by rintro rfl; simp [eval.steps.exact_step] at active
+    have test : op ≠ .Is := by rintro rfl; simp [eval.steps.arithmetic_step] at active
     have len := rep.length_eq
     simp only [h,List.length_map,List.length_cons,List.length_nil] at len
     obtain ⟨x,y,rfl⟩ := List.length_eq_two.mp len.symm
-    exact checked_pair power test h rep bounded result ordinary defined
+    exact checked_pair test h rep bounded result ordinary defined
   | [] | _ :: _ :: _ :: _ =>
     rw [applied_other heap op (by simp [h]) (by simp [h])] at ordinary
     exact (defined (ok_injective ordinary).symm).elim

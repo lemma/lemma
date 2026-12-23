@@ -5,8 +5,7 @@ public import Proofs.Common
 
 /-! What a part of a key is for its conflicts (`shape_of` of `engine/src/core/eval/keyed.rs`): a value with
 a scalar, a range that contains scalars, or a part that matches no scalar; the kinds of scalars
-(`sc_kind` of `engine/src/core/eval/orders.rs`); and a key with a range only at its last place
-(`check_range_last`). -/
+(`sc_kind` of `engine/src/core/eval/orders.rs`). -/
 
 @[expose] public section
 
@@ -15,13 +14,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link
 namespace Lemma.Proofs
 
 open Lemma.Ir
-
-/-- The kind of a scalar: scalars of one kind are ordered, of two kinds not. -/
-def scKind : Sc → Nat
-  | .bool _ => 0
-  | .num _ => 1
-  | .ratio _ => 2
-  | .text _ => 3
 
 theorem kd_sc_cmp_isSome {a b : Sc} : (Sc.cmp a b).isSome ↔ scKind a = scKind b := by
   cases a <;> cases b <;> simp [Sc.cmp, scKind]
@@ -191,18 +183,10 @@ theorem kd_matchesSome_shape (v : Value) :
     exact ⟨l, Or.inr (Lemma.Ir.Sc.cmp_self l), (kd_shape_span h).1⟩
   | never => simp
 
+def ScalarAt (nodes : List ir.program.Node) (heap : eval.heap.Heap) (i : Usize) (s : Sc) : Prop :=
+  ∃ x, ValueRep nodes heap i.val x ∧ scOf x = some s
+
 /-! ## The Rust -/
-
-theorem kd_kindOf_eq (v : Value) : Merge.kindOf v = (scOf v).map scKind := by
-  cases v with
-  | amt q m => cases m <;> rfl
-  | _ => rfl
-
-theorem kd_sc_kind_spec (heap : eval.heap.Heap) (i : Usize) (v : Value)
-    (nodes : List ir.program.Node) (hv : ValueRep nodes heap i.val v) :
-    eval.orders.sc_kind heap i ⦃ r => r.map (·.val) = (scOf v).map scKind ⦄ := by
-  rw [← kd_kindOf_eq]
-  exact Merge.sc_kind_spec heap i v nodes hv
 
 /-- The shape of the Rust stands for the shape of the part. -/
 def KdShapeRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (part : Nat) (v : Value) :
@@ -213,28 +197,37 @@ def KdShapeRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (part : Na
       scOf y = some h ∧ k.val = scKind l
   | .Never => kdShapeOf v = .never
 
-theorem kd_shape_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
+/-- Reading stored endpoints and scalar kinds needs no arithmetic.
+A candidate span still needs an order check unless its membership in a
+kept group already proves that its lower endpoint precedes its upper one. -/
+def KdCandidateRep (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (part : Nat) (v : Value) : eval.keyed.Shape → Prop
+  | .Span lo hi k => ∃ x y l h, v = .range x y ∧ ValueRep nodes heap lo.val x ∧
+      ValueRep nodes heap hi.val y ∧ scOf x = some l ∧ scOf y = some h ∧ k.val = scKind l
+  | shape => KdShapeRep nodes heap part v shape
+
+theorem kd_candidate_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
     (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v) :
-    eval.keyed.shape_of heap part ⦃ r => KdShapeRep nodes heap part.val v r ⦄ := by
-  unfold eval.keyed.shape_of
+    eval.keyed.candidate_shape heap part ⦃ r => KdCandidateRep nodes heap part.val v r ⦄ := by
+  unfold eval.keyed.candidate_shape
   have hplain : ∀ (c : eval.heap.Cell), heap.cells.val[part.val]? = some c →
       (∀ a b, v ≠ .range a b) →
       (do
         let o ← eval.orders.sc_kind heap part
         match o with
         | none => ok eval.keyed.Shape.Never
-        | some k => ok (eval.keyed.Shape.Point part k)) ⦃ r => KdShapeRep nodes heap part.val v r ⦄ := by
+        | some k => ok (eval.keyed.Shape.Point part k)) ⦃ r => KdCandidateRep nodes heap part.val v r ⦄ := by
     intro c _ hr
     step with kd_sc_kind_spec heap part v nodes hv as ⟨o, ho⟩
     cases o with
     | none =>
-      simp only [spec_ok, KdShapeRep]
+      simp only [spec_ok, KdCandidateRep, KdShapeRep]
       rw [kd_shape_plain hr]
       cases hs : scOf v with
       | none => rfl
       | some s => simp [hs] at ho
     | some k =>
-      simp only [spec_ok, KdShapeRep]
+      simp only [spec_ok, KdCandidateRep, KdShapeRep]
       rw [kd_shape_plain hr]
       cases hs : scOf v with
       | none => simp [hs] at ho
@@ -257,7 +250,7 @@ theorem kd_shape_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
     cases o with
     | none =>
       cases hs : scOf x with
-      | none => simp [KdShapeRep, kdShapeOf, hs]
+      | none => simp [KdCandidateRep, KdShapeRep, kdShapeOf, hs]
       | some s => simp [hs] at ho
     | some a =>
       cases hs : scOf x with
@@ -267,7 +260,7 @@ theorem kd_shape_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
         cases o1 with
         | none =>
           cases hs1 : scOf y with
-          | none => simp [KdShapeRep, kdShapeOf, hs, hs1]
+          | none => simp [KdCandidateRep, KdShapeRep, kdShapeOf, hs, hs1]
           | some s => simp [hs1] at ho1
         | some b =>
           cases hs1 : scOf y with
@@ -276,41 +269,59 @@ theorem kd_shape_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
             simp only [hs1, Option.map_some, Option.some.injEq] at ho1
             simp only
             split_ifs with hab
-            · step with s1_op_cmp_spec heap lo hi x y nodes hx hy as ⟨c, hc⟩
-              simp only [opCmp, hs, hs1, Option.bind_eq_bind, Option.bind_some] at hc
-              cases c with
-              | none =>
-                simp only [spec_ok, bind_ok, Bool.false_eq_true, ↓reduceIte, KdShapeRep]
-                simp only [kdShapeOf, hs, hs1]
-                cases hcmp : Sc.cmp l hh <;> simp_all [KdOptOrd]
-              | some o =>
-                cases hcmp : Sc.cmp l hh with
-                | none => simp [hcmp, KdOptOrd] at hc
-                | some o' =>
-                  simp only [hcmp, KdOptOrd] at hc
-                  cases o <;> cases o' <;> simp only [OrderingRep] at hc <;>
-                    simp_all [KdShapeRep, kdShapeOf]
+            · simp only [spec_ok,KdCandidateRep]
+              exact ⟨x,y,l,hh,rfl,hx,hy,hs,hs1,ho⟩
             · have hne : a.val ≠ b.val := fun e => hab (by scalar_tac)
-              simp only [spec_ok, KdShapeRep, kdShapeOf, hs, hs1]
+              simp only [spec_ok, KdCandidateRep, KdShapeRep, kdShapeOf, hs, hs1]
               have : Sc.cmp l hh ≠ some .lt := by
                 intro hlt
                 have := kd_sc_cmp_isSome.mp (by rw [hlt]; rfl)
                 omega
               simp [this]
 
-theorem kd_matches_some_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
-    (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v) :
-    eval.keyed.matches_some heap part ⦃ r => (r = true ↔ kdShapeOf v ≠ .never) ⦄ := by
-  unfold eval.keyed.matches_some
-  step with kd_shape_of_spec heap part v nodes hv as ⟨s, hs⟩
-  cases s with
-  | Point a k =>
-    obtain ⟨-, t, ht, -⟩ := hs
-    simp [ht]
+
+theorem kd_kept_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v)
+    (hn : kdShapeOf v ≠ .never) :
+    eval.keyed.candidate_shape heap part ⦃ r => KdShapeRep nodes heap part.val v r ⦄ := by
+  apply spec_mono (kd_candidate_spec heap part v nodes hv)
+  intro shape seen
+  cases shape with
+  | Never | Point => exact seen
   | Span lo hi k =>
-    obtain ⟨-, -, l, h, -, -, -, ht, -⟩ := hs
-    simp [ht]
-  | Never => simp only [KdShapeRep] at hs; simp [hs]
+    obtain ⟨x,y,l,h,rfl,hx,hy,sx,sy,kind⟩ := seen
+    refine ⟨x,y,l,h,rfl,hx,hy,?_,sx,sy,kind⟩
+    simp only [kdShapeOf,sx,sy] at hn ⊢
+    split <;> simp_all
+
+theorem kd_shape_of_checked (heap : eval.heap.Heap) (part : Usize) (v : Value)
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v) :
+    ∃ shape events, ArithmeticCall (fun slot s => eval.keyed.try_shape_of slot heap part s)
+      shape events ∧ KdShapeRep nodes heap part.val v shape := by
+  obtain ⟨candidate,get,meaning⟩ := spec_imp_exists (kd_candidate_spec heap part v nodes hv)
+  cases candidate with
+  | Never => exact ⟨.Never,[],ArithmeticCall.pure (by intros; simp [eval.keyed.try_shape_of,get]),meaning⟩
+  | Point a k =>
+    exact ⟨.Point a k,[],ArithmeticCall.pure (by intros; simp [eval.keyed.try_shape_of,get]),meaning⟩
+  | Span lo hi k =>
+    obtain ⟨x,y,l,h,rfl,hx,hy,sx,sy,kind⟩ := meaning
+    obtain ⟨o,_,cmp,order⟩ := s1_op_cmp_checked heap lo hi x y nodes hx hy
+    have result : l.cmp h = o.map kdToOrd := by
+      simpa [opCmp,sx,sy] using compared_as order
+    let shape := if o.map kdToOrd == some .lt then eval.keyed.Shape.Span lo hi k else .Never
+    refine ⟨shape,_,cmp.map ?_ ?_,?_⟩
+    · intro M slot s t grant
+      rcases o with _ | ⟨_ | _ | _⟩ <;>
+        simp [eval.keyed.try_shape_of,get,grant,uncurry,shape,kdToOrd,
+          core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot s t reason refused
+      simp [eval.keyed.try_shape_of,get,refused,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    · unfold shape
+      split
+      · exact ⟨x,y,l,h,rfl,hx,hy,by simp_all [kdShapeOf],sx,sy,kind⟩
+      · simp_all [KdShapeRep,kdShapeOf]
 
 /-- The scalar at which a part that matches some scalar starts. -/
 def kdStart : KdShape → Option Sc
@@ -330,7 +341,7 @@ theorem kd_kind_and_start_spec (heap : eval.heap.Heap) (part : Usize) (v : Value
     eval.keyed.kind_and_start heap part ⦃ r => ∃ w s, ValueRep nodes heap r.2.val w ∧
       scOf w = some s ∧ kdStart (kdShapeOf v) = some s ∧ r.1.val = scKind s ⦄ := by
   unfold eval.keyed.kind_and_start
-  step with kd_shape_of_spec heap part v nodes hv as ⟨sh, hsh⟩
+  step with kd_kept_spec heap part v nodes hv hn as ⟨sh, hsh⟩
   cases sh with
   | Point a k =>
     obtain ⟨ha, s, hs, hk⟩ := hsh
@@ -342,75 +353,63 @@ theorem kd_kind_and_start_spec (heap : eval.heap.Heap) (part : Usize) (v : Value
     exact ⟨x, l, hx, hl, by simp [hs, kdStart], hk⟩
   | Never => exact absurd hsh hn
 
-theorem kd_ends_before_spec (heap : eval.heap.Heap) (part start : Usize) (v w : Value) (t : Sc)
+theorem kd_ends_before_checked (heap : eval.heap.Heap) (part start : Usize) (v w : Value) (t : Sc)
     (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v)
     (hw : ValueRep nodes heap start.val w) (ht : scOf w = some t) (hn : kdShapeOf v ≠ .never) :
-    eval.keyed.ends_before heap part start ⦃ r => (r = true ↔ kdEndsBefore (kdShapeOf v) t) ⦄ := by
-  unfold eval.keyed.ends_before
-  step with kd_shape_of_spec heap part v nodes hv as ⟨sh, hsh⟩
-  cases sh with
+    ∃ before events, ArithmeticCall (fun slot s => eval.keyed.try_ends_before slot heap part start s)
+      before events ∧ (before = true ↔ kdEndsBefore (kdShapeOf v) t) := by
+  obtain ⟨shape,get,meaning⟩ := spec_imp_exists (kd_kept_spec heap part v nodes hv hn)
+  cases shape with
+  | Never => exact absurd meaning hn
   | Point a k =>
-    obtain ⟨ha, s, hs, -⟩ := hsh
-    have hsv : scOf v = some s := kd_shape_point hs
-    have ha' : ValueRep nodes heap a.val v := by rw [ha]; exact hv
-    step with s1_op_cmp_spec heap a start v w nodes ha' hw as ⟨o, ho⟩
-    simp only [opCmp, hsv, ht, Option.bind_eq_bind, Option.bind_some] at ho
-    rw [hs]
-    simp only [kdEndsBefore]
-    cases o with
-    | none => cases hc : Sc.cmp s t <;> simp_all [KdOptOrd]
-    | some o =>
-      cases hc : Sc.cmp s t with
-      | none => simp [hc, KdOptOrd] at ho
-      | some o' =>
-        simp only [hc, KdOptOrd] at ho
-        cases o <;> cases o' <;> simp_all [OrderingRep]
+    obtain ⟨ha,s,hs,-⟩ := meaning
+    obtain ⟨o,_,cmp,order⟩ := s1_op_cmp_checked heap a start v w nodes (by rw [ha]; exact hv) hw
+    refine ⟨o.map kdToOrd == some .lt,_,cmp.map ?_ ?_,?_⟩
+    · intro M slot s t grant
+      rcases o with _ | ⟨_ | _ | _⟩ <;>
+        simp [eval.keyed.try_ends_before,get,grant,uncurry,kdToOrd,
+          core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot s t reason refused
+      simp [eval.keyed.try_ends_before,get,refused,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    · have value := compared_as order
+      simp [opCmp,kd_shape_point hs,ht] at value
+      simp [hs,kdEndsBefore,value]
+
   | Span lo hi k =>
-    obtain ⟨x, y, l, h, -, -, hy, hs, -, hh, -⟩ := hsh
-    step with s1_op_cmp_spec heap hi start y w nodes hy hw as ⟨o, ho⟩
-    simp only [opCmp, hh, ht, Option.bind_eq_bind, Option.bind_some] at ho
-    rw [hs]
-    simp only [kdEndsBefore]
-    cases o with
-    | none => cases hc : Sc.cmp h t <;> simp_all [KdOptOrd]
-    | some o =>
-      cases hc : Sc.cmp h t with
-      | none => simp [hc, KdOptOrd] at ho
-      | some o' =>
-        simp only [hc, KdOptOrd] at ho
-        cases o <;> cases o' <;> simp_all [OrderingRep]
-  | Never => exact absurd hsh hn
+    obtain ⟨x,y,l,h,-,-,hy,hs,-,hh,-⟩ := meaning
+    obtain ⟨o,_,cmp,order⟩ := s1_op_cmp_checked heap hi start y w nodes hy hw
+    refine ⟨o.map kdToOrd != some .gt,_,cmp.map ?_ ?_,?_⟩
+    · intro M slot s t grant
+      rcases o with _ | ⟨_ | _ | _⟩ <;>
+        simp [eval.keyed.try_ends_before,get,grant,uncurry,kdToOrd,
+          core.result.Result.Insts.CoreOpsTry.branch]
+    · intro M slot s t reason refused
+      simp [eval.keyed.try_ends_before,get,refused,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    · have value := compared_as order
+      simp [opCmp,hh,ht] at value
+      simp [hs,kdEndsBefore,value]
 
+open Lemma.Link.Merge Ir.Execution
 
-theorem kd_check_range_last_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    (key : Slice Usize) (kv : List Value)
-    (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kv) (hl : Lemma.Link.KeyRangeLast kv) :
-    eval.keyed.check_range_last heap key ⦃ _ => True ⦄ := by
-  have hlen : kv.length = key.val.length := by simpa using hk.length_eq.symm
-  unfold eval.keyed.check_range_last eval.keyed.check_range_last_loop
-  have hmax := key.property
-  apply loop.spec_decr_nat (measure := fun (k : Usize) => key.val.length - k.val)
-    (inv := fun k => k.val = 0 ∨ k.val < key.val.length)
-  · intro k hki
-    unfold eval.keyed.check_range_last_loop.body
-    step as ⟨k1, hk1⟩
-    split_ifs with hlt
-    · have hlt' : k.val + 1 < key.val.length := by scalar_tac
-      step as ⟨x, hx⟩
-      obtain ⟨_, hxv⟩ := kd_forall₂_getElem hk (j := k.val) (by simp; omega)
-      have hxv' : ValueRep nodes heap x.val kv[k.val] := by simpa [hx] using hxv
-      have hnr := hl k.val kv[k.val] (by simp) (by omega)
-      generalize kv[k.val] = vk at hxv' hnr
-      cases hxv' with
-      | range h _ _ => exact absurd rfl (hnr _ _)
-      | bool h | num h _ _ _ | amt h _ _ _ _ | text h _ _ | list h _ _ | inst h _
-        | keyed h _ _ _ =>
-        have hb := (List.getElem?_eq_some_iff.mp h)
-        step as ⟨c, hc⟩
-        rw [hc, hb.2]
-        simp only [bind_ok, spec_ok]
-        exact ⟨by omega, by omega⟩
-    · simp
-  · simp
+variable {M : Type} {c : SortHost M} {prior : List Event} {state : M} {limit : Nat}
+
+theorem kd_ends_before_spec (heap : eval.heap.Heap) (part start : Usize) (v w : Value) (t : Sc)
+    (nodes : List ir.program.Node) (hv : ValueRep nodes heap part.val v)
+    (hw : ValueRep nodes heap start.val w) (ht : scOf w = some t) (hn : kdShapeOf v ≠ .never)
+    (live : c.Live limit prior state) :
+    eval.keyed.try_ends_before c.limbs heap part start state ⦃ r =>
+      c.Post limit prior (fun b => b = true ↔ kdEndsBefore (kdShapeOf v) t) r ⦄ := by
+  obtain ⟨before,_,call,meaning⟩ := kd_ends_before_checked heap part start v w t nodes hv hw ht hn
+  apply spec_mono (SortHost.comparison live call)
+  rintro ⟨result,next⟩ post
+  cases result with
+  | Err => exact post
+  | Ok b =>
+    obtain ⟨there,rfl⟩ := post
+    exact ⟨there,meaning⟩
 
 end Lemma.Proofs

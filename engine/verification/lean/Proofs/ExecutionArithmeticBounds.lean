@@ -65,7 +65,21 @@ theorem PrimitiveWrites.layout (cost : PrimitiveWrites stride n events)
     | invalid => exact (dim few).append (limb_layout limbs (by change 1024 * 4 < _; omega))
     | result _ call => exact (dim few).append (limb_layout call.1 (by change 3075 * 4 < _; omega))
 
-theorem ApplicationWrites.layout (cost : ApplicationWrites stride 0 (2 * measureLimit) events)
+theorem OperationWrites.layout {ordinary : Prop} (cost : OperationWrites ordinary stride n events)
+    (size : stride ≤ 16) (count : n ≤ 2 * measureLimit)
+    (room : max 65536 (2 * measureLimit) * 16 < 2 ^ (bits - 1)) :
+    Addressable bits events := by
+  cases cost with
+  | exact xs => exact xs.layout size count room
+  | approximate _ xs => exact limb_layout xs (by omega)
+  | power _ few xs =>
+    apply Addressable.append _ (limb_layout xs.1 (by change 2048 * 4 < _; omega))
+    unfold scaleDimension
+    apply temporary_dimension size _ room
+    split <;> omega
+
+theorem ApplicationWrites.layout {ordinary : Prop}
+    (cost : ApplicationWrites ordinary stride 0 (2 * measureLimit) events)
     (size : stride ≤ 16) (width : bits = Usize.numBits) : Addressable bits events := by
   have room := arithmetic_dimensions width
   cases cost with

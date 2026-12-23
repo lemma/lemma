@@ -224,12 +224,12 @@ theorem mem_repLists {ρ : Place} {a : ARec} (hA : Late.ARec.Rep w ρ a) (hnt : 
     (v : Value) : v ∈ repLists a.rep ↔ v.IsListLike ∧ Late.MayOut w ρ (.val v) := by
   rcases hr : a.rep with p | r | ⟨f, p⟩
   · exact absurd (hA.top.mp ⟨p, hr⟩) hnt
-  · simp only [repLists, List.not_mem_nil, false_iff]
+  · simp only [repLists, Lemma.Ir.Record.listsOf, List.not_mem_nil, false_iff]
     rintro ⟨hl, hm⟩
     have := (hA.lists v hl).mp hm
     rw [hr] at this
     exact this
-  · simp only [repLists]
+  · simp only [repLists, Lemma.Ir.Record.listsOf]
     constructor
     · intro hv
       have hl : v.IsListLike := hA.listsLike v (by rw [hr]; exact hv)
@@ -243,8 +243,8 @@ theorem mem_repLists {ρ : Place} {a : ARec} (hA : Late.ARec.Rep w ρ a) (hnt : 
 theorem list_witness (c : Ctx) (ρ : Place) {a : ARep} {v : Value} (h : v ∈ repLists a) :
     Outcome.val v ∈ witnesses c ρ a .pass := by
   cases a with
-  | top p => simp [repLists] at h
-  | single r => simp [repLists] at h
+  | top p => simp [repLists, Lemma.Ir.Record.listsOf] at h
+  | single r => simp [repLists, Lemma.Ir.Record.listsOf] at h
   | plain f p =>
     simp only [witnesses, List.mem_append]
     exact Or.inr (list_mem h)
@@ -253,8 +253,8 @@ theorem list_witness (c : Ctx) (ρ : Place) {a : ARep} {v : Value} (h : v ∈ re
 theorem list_witness_values (c : Ctx) (ρ : Place) {a : ARep} {v : Value} (h : v ∈ repLists a) :
     Outcome.val v ∈ witnesses c ρ a .values := by
   cases a with
-  | top p => simp [repLists] at h
-  | single r => simp [repLists] at h
+  | top p => simp [repLists, Lemma.Ir.Record.listsOf] at h
+  | single r => simp [repLists, Lemma.Ir.Record.listsOf] at h
   | plain f p =>
     simp only [witnesses]
     exact list_mem h

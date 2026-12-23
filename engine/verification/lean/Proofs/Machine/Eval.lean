@@ -320,9 +320,9 @@ theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinis
     obtain ⟨⟨result, h2, m2⟩, call, post⟩ := spec_imp_exists
       (run_total_spec (rustNamed hS hC) (hdet c) hE.1 hall hE.cover hDB hNum hHas valid
         (machineWork_for c E) (instDefined_placed hset) henv0
-        (roots := alloc.vec.Vec.deref roots) (psR := psR)
-        (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
-        (fun π h => (hiff π).mp h) hbud)
+        (roots := roots) (psR := psR)
+        hpsR (fun π h => (hiff π).mpr h)
+        (fun π h => (hiff π).mp h) hbud (directTotal E _) () trivial)
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp,
       MemoSpec.memo_capacity_eq, hm0, call, uncurry]
     cases result with
@@ -331,7 +331,7 @@ theorem total_run (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determinis
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from], post⟩
     | Ok v =>
-      obtain ⟨es, -, hcells, henv, -, hcl, hcover⟩ := post
+      obtain ⟨es, -, hcells, henv, -, hcl, hcover⟩ := post.2
       refine ⟨.Ok m2, h2, by simp, es, henv,
         totalLaw_of_cover henv.2.2.2.2.2.2.1 hcl hcover, ?_⟩
       simp only [ratesOf] at hcells
@@ -371,7 +371,7 @@ def CheckedRoots {M : Type} (host : eval.storage.Storage M)
   ∀ {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {E : List Entry},
     CtxRep ctx heap c → WfCtx ctx heap → InitialHeap c heap →
     c.Fits → c.δ = δRust → Setup c c.ann → EvalLaw c E →
-    eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
+    eval.evaluate_reserved host ctx heap initial ⦃ r => match r.1 with
       | .Err reason => RootStop host machine initial c E reason ∨
           Stopped (machineWork c E) reason
       | .Ok (memo, roots) => ∃ es ps,
@@ -426,7 +426,7 @@ theorem checked_roots_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, D
 abbrev RootRun {M : Type} (host : eval.storage.Storage M) (machine : Execution.Machine)
     (initial : M) (prior : List Execution.Event) (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (c : Ctx) (E : List Entry) : Prop :=
-    eval.try_eval_with_roots host ctx heap initial ⦃ r => match r.1 with
+    eval.evaluate_reserved host ctx heap initial ⦃ r => match r.1 with
       | .Err reason => (RootStopAt host (machine.after prior) initial c E
           (workFromCells c E heap.cells.val.length) reason ∧
           ∃ events cause, Execution.ResourceFailureAt machine (prior ++ events) cause ∧
@@ -460,7 +460,7 @@ theorem checked_roots_history (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c
   obtain ⟨stack, fresh, -⟩ := spec_imp_exists stack_new
   obtain ⟨⟨result,h,st⟩,call,post⟩ := spec_imp_exists
     (checked_roots_from hS hC hdet passed physical width hrep hwf small hrepr hδ hset hE fresh)
-  unfold RootRun eval.try_eval_with_roots
+  unfold RootRun eval.evaluate_reserved
   simp only [fresh, bind_ok, call, uncurry, spec_ok]
   cases result with
   | Err reason =>
@@ -540,7 +540,7 @@ theorem CheckedRoots.completes {M : Type} {host : eval.storage.Storage M}
     (hrep : CtxRep ctx heap c) (hwf : WfCtx ctx heap) (hinit : InitialHeap c heap)
     (hrepr : c.Fits) (hδ : c.δ = δRust) (hset : Setup c c.ann) (hE : EvalLaw c E) :
     ∃ memo roots h es ps,
-      eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo, roots), h) ∧
+      eval.evaluate_reserved host ctx heap initial = ok (.Ok (memo, roots), h) ∧
       AnswerEnv ctx h c memo es ∧ EvalLaw c es ∧
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val h) roots.val ps ∧
       ∀ π, c.RootPlace π ↔ π ∈ ps := by

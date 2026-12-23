@@ -48,7 +48,6 @@ theorem same_core (rs : plan.reports.Reason) (path : alloc.vec.Vec Usize) :
       | plan.reports.Reason.DuplicateKeyLabel => ok false
       | plan.reports.Reason.KeyMemberMissing => ok false
       | plan.reports.Reason.KeyNotPart => ok false
-      | plan.reports.Reason.KeyPartRange => ok false
       | plan.reports.Reason.FactorOutOfRange => ok false
       | plan.reports.Reason.FactorExponentZero => ok false
       | plan.reports.Reason.MeasureCycle => ok false
@@ -57,6 +56,7 @@ theorem same_core (rs : plan.reports.Reason) (path : alloc.vec.Vec Usize) :
       | plan.reports.Reason.OwnNotLinked => ok false
       | plan.reports.Reason.DeclaredTypeNotWellFormed => ok false
       | plan.reports.Reason.RowMemberType => ok false
+      | plan.reports.Reason.RowArguments => ok false
       | plan.reports.Reason.RowFallbackNotEmpty => ok false
       | plan.reports.Reason.NoType _ => ok false
       | plan.reports.Reason.DeclaredTypeMismatch => ok false

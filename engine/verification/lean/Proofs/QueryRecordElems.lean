@@ -444,6 +444,7 @@ theorem direct_sound (H : Hyp w A S st sr ur R E π) {t : Thunk}
             subst heq
             have ho := Late.MayOut.step (Late.AStep.supplied (M := fun _ => none) (fb := fb) hb hD hm' hs
               (Supplied.rows (rowDef?_spec hdd))) (Lemma.Ir.AbsStep.valid_nil _)
+            rw [← H.good.1.possibleRow l dd]
             exact by
               by_cases hc : w.cut
               · exact Late.ElemFrom.lateRows hc hb hD hm' hs (rowDef?_spec hdd)
@@ -730,6 +731,7 @@ theorem explicit_src (H : Hyp w A S st sr ur R E π) {t : Thunk} (h : ElemFromE 
       subst hv
       simp only [List.mem_singleton] at ht
       subst ht
+      rw [H.good.1.possibleRow]
       simp [suppliedEls, memberOf?_of hD hm', hb, hs, rowDef?_eq hT]
     | @rowsInst Φ l fb D m dd n hb hD hm' hreq hT =>
       have hn := H.rows Φ l fb n m hb hreq (memberOf?_of hD hm') (by rw [rowDef?_eq hT]; simp)

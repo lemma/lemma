@@ -13,10 +13,10 @@ namespace Lemma.Machine
 open Lemma.Link Lemma.Link.Lists Lemma.Link.HeapSpec Lemma.Ir Lemma.Machine.OrderKeys
 
 variable {S : Type} {ops : eval.stacks.WorkStack S}
-    {ix : plan.typing.Slot S Usize} {rd : plan.typing.Slot S (alloc.vec.Vec eval.outcome.Place)}
+    {ix : plan.typing.Slot S Usize}
 
 def VisitOut (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry)
-    (h0 : eval.heap.Heap) (π : Place) (W : Nat) (model : VisitModel ops ix rd es W)
+    (h0 : eval.heap.Heap) (π : Place) (W : Nat) (model : VisitModel ops ix es W)
     (r : core.result.Result eval.machine.Trace eval.storage.Stop × eval.heap.Heap × S) : Prop :=
   HeapExtends h0 r.2.1 ∧ WfHeap ctx.program.exprs.nodes.val r.2.1 ∧
     match r.1 with
@@ -25,12 +25,12 @@ def VisitOut (ctx : eval.context.Ctx) (c : Ctx) (es : List Entry)
 
 theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {h0 : eval.heap.Heap} {π : Place} {W : Nat}
-    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix rd es W)
+    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix es W)
     (heap : eval.heap.Heap) (stack : S) (trail : eval.machine.Trail) (sn : eval.outcome.Memo)
     (indices : alloc.vec.Vec Usize) (reads : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (active : model.work.live stack)
     (hq : WalkInv named ctx c memo es h0 π (heap,trail,sn,indices,reads,model.work.view stack)) :
-    eval.machine.explain_place_loop ops ix rd ctx.program ctx.annotations ctx.tables ctx.request
+    eval.machine.explain_place_loop ops ix ctx.program ctx.annotations ctx.tables ctx.request
       heap memo.entries memo.slots stack trail sn indices reads
       ⦃ r => VisitOut ctx c es h0 π W model r ⦄ := by
   have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
@@ -163,7 +163,10 @@ theorem walk_spec {named : NamedModel} {ctx : eval.context.Ctx} {c : Ctx}
           {place := p.place, cursor := 0#usize} true es es e.place W r np heap1 active1 (henv.step hpr'.1).core side hA
           (gvCtxAgree (henv.step hpr'.1).core) (named.paths hninv) (fun _ _ hit => hit) (named.found hninv)
           ⟨memoEntriesRep_of_memoRep hm,hA.1⟩ hpe hpr'.1 hcs
-          (fun _ _ => F.work.operand (fun _ _ hit => hit))
+          (by
+            intro q o hit
+            have := operandLen_mul_le (es := es) (fun _ _ lookup => lookup) F.work.rows q
+            simpa [operandLen_eq,hit] using this)
           ((Nat.le_add_left _ _).trans (F.work.reads e (List.mem_of_getElem? hj)))
           (parts_room henv.2.2.1 (F.has e (List.mem_of_getElem? hj))) hcellsW
           (by rw [← named.size_eq]; omega) F.work.requestIndex F.work.program F.num
@@ -270,11 +273,11 @@ entry gives the entries reached from the place, each with its reads, as an expla
 (`ExplainLaw`), or reports the first storage failure. -/
 theorem trace_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} {h0 : eval.heap.Heap} {π : Place} {W : Nat}
-    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix rd es W)
+    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix es W)
     (stack : S) (active : model.work.live stack)
     (empty : eval.stacks.PlaceStack.new = ok (model.work.view stack)) (root : eval.outcome.Place)
     (hroot : PlaceRep ctx.program.exprs.nodes.val h0 root π) (hπ : HasEntry es π) :
-    eval.machine.explain_place ops ix rd ctx h0 memo root stack ⦃ r => VisitOut ctx c es h0 π W model r ⦄ := by
+    eval.machine.explain_place ops ix ctx h0 memo root stack ⦃ r => VisitOut ctx c es h0 π W model r ⦄ := by
   have hmax : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
   have hn : WfExprs ctx.program.exprs.nodes.val := F.env.2.1.1.1
   have hw0 : WfHeap ctx.program.exprs.nodes.val h0 := F.env.2.1.2.2.1

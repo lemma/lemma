@@ -72,6 +72,19 @@ theorem kd_values_lt {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ful
           · rw [hrest'] at hx
             exact ih x hx
 
+theorem kd_table_parts {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    {rows : alloc.vec.Vec eval.heap.Row} {vs : Slice Usize} {rl : List (Instance × List Value)}
+    (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
+    (hr : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) :
+    ∀ j ∈ draftParts (.Keyed (alloc.vec.Vec.deref rows) vs), j < heap.cells.val.length := by
+  have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := deref_val _
+  intro j hj
+  simp only [draftParts, List.mem_append, List.mem_map] at hj
+  rcases hj with ⟨r, hr', rfl⟩ | ⟨u, hu, rfl⟩
+  · exact kd_rows_instance_lt _ _ hr r (by simpa [hd1] using hr')
+  · exact kd_values_lt rows.val 0 rl (by simpa using hlay) hr _
+        (by simpa using List.mem_map_of_mem (f := fun x : Usize => x.val) hu)
+
 /-- The table of `keyed_rows`: `Heap::intern` of the `Keyed` draft and, for a new cell, its index
 (`intern_keyed_spec`). -/
 theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
@@ -80,40 +93,28 @@ theorem kd_keyed_cell_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap
     (hl30 : rows.val.length ≤ stepRoom) (hvl : vs.val.length ≤ heapRoom)
     (hlay : KeyedLayout heap 0 rows.val (vs.val.map (·.val)))
     (hr : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
-    (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
-    (do
-      let s2 := alloc.vec.Vec.deref rows
-      let (i, heap1) ← eval.keyed.intern_table heap s2 vs
-      ok (some (eval.outcome.Outcome.Val i), heap1) :
-      Result ((Option eval.outcome.Outcome) × eval.heap.Heap)) ⦃ r =>
-      Grew nodes heap r.2 1 ∧ ∃ table : Usize, r.1 = some (.Val table) ∧
-        ValueRep nodes r.2 table.val (.keyed rl) ∧
+    (typedParts : Lemma.Link.RowsKeyParts rl) :
+    eval.keyed.intern_table heap rows.deref vs ⦃ r =>
+      Grew nodes heap r.2 1 ∧ ValueRep nodes r.2 r.1.val (.keyed rl) ∧
         (r.2 = heap ∨ ∃ c, r.2.cells.val = heap.cells.val ++ [c] ∧
-          table.val = heap.cells.val.length) ⦄ := by
+          r.1.val = heap.cells.val.length) ⦄ := by
   have hd1 : (alloc.vec.Vec.deref rows).val = rows.val := deref_val _
-  have hlt : ∀ j ∈ draftParts (.Keyed (alloc.vec.Vec.deref rows) vs), j < heap.cells.val.length := by
-    intro j hj
-    simp only [draftParts, List.mem_append, List.mem_map] at hj
-    rcases hj with ⟨r, hr', rfl⟩ | ⟨u, hu, rfl⟩
-    · exact kd_rows_instance_lt _ _ hr r (by simpa [hd1] using hr')
-    · exact kd_values_lt rows.val 0 rl (by simpa using hlay) hr _
-        (by simpa using List.mem_map_of_mem (f := fun x : Usize => x.val) hu)
+  have hlt := kd_table_parts (rows := rows) (vs := vs) hlay hr
   have hk : ∃ L, eval.keyed.keyed_index heap (alloc.vec.Vec.deref rows) vs = ok L ∧
-      KeyedIndexSized L (alloc.vec.Vec.deref rows).val.length := by
+      KeyedIndexSized L (alloc.vec.Vec.deref rows).val.length vs.val.length := by
     have h2 : (alloc.vec.Vec.deref rows).val.length + 2 ≤ Usize.max := by
       have : 4294967295 ≤ Usize.max := by scalar_tac
       rw [hd1]; omega
     obtain ⟨L, hL, hidx⟩ := spec_imp_exists (kd_keyed_index_spec heap (nodes := nodes)
-      (alloc.vec.Vec.deref rows) vs rl (by rw [hd1]; exact hr) hlast h2)
-    exact ⟨L, hL, hidx.sized⟩
-  refine spec_bind (intern_keyed_spec heap (alloc.vec.Vec.deref rows) vs hwf hroom
+      (alloc.vec.Vec.deref rows) vs rl (by rw [hd1]; exact hr) typedParts h2)
+    exact ⟨L, hL, by simpa using hidx.sized typedParts hr⟩
+  refine spec_mono (intern_keyed_spec heap (alloc.vec.Vec.deref rows) vs hwf hroom
     (by simpa [DraftValid, hd1] using hlay) hlt hk) ?_
   rintro ⟨i, heap1⟩ ⟨table, h1, hext, hwf', hlen, ⟨c, hc, hv⟩, -, hcase⟩
   dsimp only at h1
   subst h1
-  simp only [uncurry_apply_pair, spec_ok]
   refine ⟨⟨hext, hwf', hlen, fun hs => cellsSmall_intern hs (d := .Keyed (alloc.vec.Vec.deref rows) vs)
-    (by simpa [DraftSmall, hd1] using And.intro hl30 hvl) ⟨c, hc, hv⟩ hcase⟩, i, rfl, ?_, hcase⟩
+    (by simpa [DraftSmall, hd1] using And.intro hl30 hvl) ⟨c, hc, hv⟩ hcase⟩, ?_, hcase⟩
   exact (valueRep_iff_view hc hv).mpr (by simpa [ValueDraftRep, hd1] using kd_rowsMono hext hr)
 
 end Lemma.Proofs

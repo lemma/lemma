@@ -153,7 +153,7 @@ theorem made_rowsSited {c : Ctx} {A : Annotations} {es : List Entry}
     | @row e Φ l fb dd n' j0 D m hi' he hp hb hD hm hty hr hj =>
       have hlt : Φ.instance.path.length < n := by
         rw [← hn]
-        simp [Instance.path]
+        simp [Program.rowInstance, Instance.path]
       have h0 := ih _ hlt Φ.instance rfl hi'
       intro a l' j rest hq
       have e0 : a ++ [Segment.label l', .position j] ++ rest =

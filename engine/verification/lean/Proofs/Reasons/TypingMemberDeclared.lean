@@ -102,7 +102,7 @@ theorem declared_rest {rp : ir.program.Program} {ra : ir.annotations.Annotations
   · have := hacc.length; omega
   intro out2 hacc2
   obtain ⟨b1, hb1, hbi⟩ := Lemma.Proofs.spec_imp_exists (PremRowFallback_spec (rp := rp) ty m.ty rm.expr m.expr hty
-    E.hmr.2.2.2)
+    E.hmr.2.2.2.1)
   rw [hb1]
   simp only [Std.bind_ok]
   refine Spec'.mono (Acc.push_unless (n := 2) hacc2 b1 _ (by
@@ -199,9 +199,9 @@ theorem declared_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations}
     rcases e with _ | _ | _ | _ | _ | _ | r0
     rotate_left 6
     · obtain ⟨r1, rfl, hr1⟩ := PremElemRep_row hef
-      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
+      obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2.1
       have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
-        rw [← PremGiven_of_rep E.hmr.2.2.2]
+        rw [← PremGiven_of_rep E.hmr.2.2.2.1]
         constructor
         · rintro ⟨u, f, rfl⟩; exact ⟨u, f, hn0⟩
         · rintro ⟨u, f, h1⟩; rw [hn0] at h1; exact ⟨u, f, Option.some.inj h1⟩

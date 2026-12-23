@@ -66,8 +66,9 @@ inductive MadeI (w : World) (A : Annotations) (S : Start) : Instance → Prop wh
   | start {i : Instance} (h : S.inst i) : MadeI w A S i
   | root : MadeI w A S (.mk w.ctx.prog.root [] [])
   | pending {d : Nat} (hd : w.ctx.prog.RowOf d) : MadeI w A S (.mk d rowPath [])
-  | row {p : Key} {l n j d : Nat} (hr : w.ctx.req (p ++ [.label l]) = some (.rows n)) (h1 : 1 ≤ j)
-      (hj : j ≤ n) (hd : w.ctx.prog.RowOf d) : MadeI w A S (.mk d (p ++ [.label l, .position j]) [])
+  | row {i : Instance} {l n j d : Nat} (hi : MadeI w A S i)
+      (hr : w.ctx.req (i.path ++ [.label l]) = some (.rows n)) (h1 : 1 ≤ j)
+      (hj : j ≤ n) (hd : w.ctx.prog.RowOf d) : MadeI w A S (w.ctx.prog.rowInstance i l d j)
   | apply {Φ : Frame} {f n : Nat} {args : List (Nat × Expr)} (hf : MadeF w A S Φ)
       (hg : GoodP w A ⟨Φ, .apply f n args⟩) :
       MadeI w A S (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
@@ -117,7 +118,7 @@ theorem rowOf {P : Program} {d l dd : Nat} {D : Definition} {m : MemberDecl}
 theorem madeCheck_world (T : MadeTable w A S) : Hold.WorldCheck w A (madeCheck w A S) where
   root := .root
   app hg hF := .apply (madeF_of_hold hF) hg
-  row _ _ hD hm hT _ hr _ hj := .row hr (Nat.succ_le_succ (Nat.zero_le _)) hj (rowOf hD hm hT)
+  row _ hF hD hm hT _ hr _ hj := .row hF.instance'.holds hr (Nat.succ_le_succ (Nat.zero_le _)) hj (rowOf hD hm hT)
   sup _ _ hD hm hT _ := .pending (rowOf hD hm hT)
   list hg hb hF hn hv hl hk := .element (madeF_of_hold hF) hg hb hn hv hl hk
   pend hg hb hp hF := .unknown (madeF_of_hold hF) hg hb hp
@@ -170,7 +171,9 @@ theorem MadeI.mono {w w' : World} {S' : Start} (hI : ∀ i, S.inst i → S'.inst
   | .start h => .start (hI _ h)
   | .root => hc ▸ .root
   | .pending hd => .pending (hc ▸ hd)
-  | .row hr h1 hj hd => .row (hc ▸ hr) h1 hj (hc ▸ hd)
+  | .row hi hr h1 hj hd => by
+    rw [← hc]
+    exact .row (hi.mono hI hF hc hG hV hP) (hc ▸ hr) h1 hj (hc ▸ hd)
   | .apply hf hg => .apply (hf.mono hI hF hc hG hV hP) (hG _ hg)
 
 theorem MadeF.mono {w w' : World} {S' : Start} (hI : ∀ i, S.inst i → S'.inst i)
@@ -203,7 +206,9 @@ theorem MadeI.toIr {w : World} {w' : Ir.World} {S' : Start} (hI : ∀ i, S.inst 
   | .start h => .start (hI _ h)
   | .root => hc ▸ .root
   | .pending hd => .pending (hc ▸ hd)
-  | .row hr h1 hj hd => .row (hc ▸ hr) h1 hj (hc ▸ hd)
+  | .row hi hr h1 hj hd => by
+    rw [← hc]
+    exact .row (hi.toIr hI hF hc hG hV hP) (hc ▸ hr) h1 hj (hc ▸ hd)
   | .apply hf hg => .apply (hf.toIr hI hF hc hG hV hP) (hG _ hg)
 
 theorem MadeF.toIr {w : World} {w' : Ir.World} {S' : Start} (hI : ∀ i, S.inst i → S'.inst i)

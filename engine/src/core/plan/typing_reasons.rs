@@ -22,7 +22,7 @@ use crate::plan::measures::{
 use crate::plan::occurrences::{body_op, part, part_len, DefinitionWalk};
 use crate::plan::premises::{
     all_applications_bind, factor_size, is_given_node, literal_positive, program_root_ok,
-    row_fallback_ok, try_size_ty,
+    row_arguments_ok, row_fallback_ok, try_size_ty,
 };
 use crate::plan::ranking::list_element;
 use crate::plan::reports::{Reason, Rejection, Report, ReportBuffer, Spot};
@@ -183,15 +183,11 @@ fn definition_reasons<M: ReportBuffer>(
         if !members_exist {
             host.report(&mut out, report(spot, Reason::KeyMemberMissing, false))?;
         }
-        if !program.definitions[d].key.is_empty() && members_exist {
-            match key_shape(members, d, &program.definitions[d]) {
-                None => host.report(&mut out, report(spot, Reason::KeyNotPart, false))?,
-                Some(valid) => {
-                    if !valid {
-                        host.report(&mut out, report(spot, Reason::KeyPartRange, false))?;
-                    }
-                }
-            }
+        if !program.definitions[d].key.is_empty()
+            && members_exist
+            && !key_shape(members, d, &program.definitions[d])
+        {
+            host.report(&mut out, report(spot, Reason::KeyNotPart, false))?;
         }
     }
     Ok(out)
@@ -579,6 +575,17 @@ fn member_reasons<M: ReportBuffer>(
     if d < program.definitions.len() {
         if let Some(mi) = shared.members.get((d, l, 0)) {
             out = declared_reasons(program, spot, d, mi, (host, out))?;
+            if !row_arguments_ok(
+                Some(&shared.members),
+                Some(&shared.roots),
+                program,
+                annotations,
+                &shared.occs[d].walk.entries,
+                d,
+                mi,
+            ) {
+                host.report(&mut out, report(spot, Reason::RowArguments, false))?;
+            }
             out = typed_reasons(program, shared, annotations, spot, d, mi, (host, out))?;
             out = given_reasons(program, shared, spot, d, mi, (host, out))?;
             out = instance_reasons(program, shared, spot, d, mi, (host, out))?;

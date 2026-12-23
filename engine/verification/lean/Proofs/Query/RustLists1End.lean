@@ -1,4 +1,6 @@
 module
+public import Proofs.Query.DirectEnd
+public import Proofs.Query.RepLists
 
 public import Proofs.Query.RustLists1FindAll
 public import Proofs.Query.RustLists1Ew
@@ -25,42 +27,7 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
-/-- The lists of a rep: those of its parts when it is `Plain`, none otherwise (`lists_of`). -/
-def repLists : ARep → List Value
-  | .plain _ p => p.lists
-  | _ => []
-
-/-- **`lists_of`**: the lists of a `Plain` rep, none otherwise. -/
-theorem lists_of_spec {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes heap r A) :
-    eval.query.astep.lists.lists_of r ⦃ v =>
-      List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap i.val x) v.val (repLists A) ⦄ := by
-  unfold eval.query.astep.lists.lists_of
-  cases r with
-  | Top p =>
-    cases A with
-    | top q => simp [repLists]
-    | single _ => exact h.elim
-    | plain _ _ => exact h.elim
-  | Single v =>
-    cases A with
-    | top q => exact h.elim
-    | single _ => simp [repLists]
-    | plain _ _ => exact h.elim
-  | Plain f p =>
-    cases A with
-    | top q => exact h.elim
-    | single _ => exact h.elim
-    | plain g q =>
-      obtain ⟨-, ⟨ls, ⟨hls, -⟩, hl⟩, -⟩ := h
-      refine spec_mono (alloc.slice.Slice.to_vec_spec _ _ (fun x _ => rfl)) ?_
-      intro v hv
-      simp only [repLists]
-      have hv' : v.val = p.lists.items.val := by
-        have h2 := congrArg Slice.val hv
-        simpa [alloc.vec.Vec.deref, alloc.vec.Vec.val] using h2.symm
-      rw [hv']
-      subst hls
-      exact List.forall₂_map_left_iff.mp hl
+abbrev repLists := Lemma.Ir.Record.listsOf
 
 /-! ## The end elements -/
 
@@ -104,32 +71,6 @@ theorem eHead_succ {w : Late.World} {first : Bool} {vs : List Value} {i : Nat} (
 theorem len_ifAdd (a : Place) (l : List Place) [Decidable (a ∈ l)] :
     (if a ∈ l then l else l ++ [a]).length ≤ l.length + 1 := by
   split <;> simp
-
-/-- One end element forced and joined (the body of `end_of` after `element`). -/
-def endForce (heap1 : eval.heap.Heap) (look : eval.query.astep.Look) (t : Usize)
-    (g : eval.query.astep.Gathered) (rho : eval.outcome.Place) :
-    Result ((core.result.Result Unit eval.query.table.Halt) × eval.heap.Heap ×
-      eval.query.astep.Gathered) := do
-  let (r, heap2) ← eval.query.astep.lists.forced_of heap1 look t
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    match val with
-    | none => ok (core.result.Result.Ok (), heap2, g)
-    | some p =>
-      let (r1, e) := p
-      let g1 ← eval.query.astep.Gathered.join_rep g r1
-      let g2 ← eval.query.astep.Gathered.read g1 rho
-      match e with
-      | none => ok (core.result.Result.Ok (), heap2, g2)
-      | some e1 =>
-        let g3 ← eval.query.astep.Gathered.read g2 e1
-        ok (core.result.Result.Ok (), heap2, g3)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        Unit (core.convert.FromSame eval.query.table.Halt) residual
-    ok (r1, heap2, g)
 
 /-- **One end element forced**: the heap unchanged; `Err` only at a pending element whose place is
 not given; otherwise what forcing it may give joined (exact by the record of its place), and the
@@ -250,7 +191,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
     {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
     {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C)
     (hroomH : heap.cells.val.length ≤ heapRoom) (hroomR : rs.length ≤ heapRoom) :
-    eval.query.astep.lists.end_of heap «at» i first g ⦃ r => Kept nodes heap r.2.1 ∧
+    endRow heap «at» i first g ⦃ r => r.2.1.cells.val.length ≤ heap.cells.val.length + 2 ∧ Kept nodes heap r.2.1 ∧
       (∀ h, r.1 = .Err h → ∃ q e Ψ, h = .Need q ∧ endT first v = some (.pending e Ψ) ∧
         (⟨Ψ, e⟩ : Place) ∉ gv ∧ PlaceRep nodes r.2.1 q ⟨Ψ, e⟩) ∧
       (∀ u, r.1 = .Ok u → (∀ e Ψ, endT first v = some (.pending e Ψ) → (⟨Ψ, e⟩ : Place) ∈ gv) ∧
@@ -261,7 +202,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
           Exact (Clo (Union S fun o => ∃ t, endT first v = some t ∧ Late.ForceOut w t o)) C') ⦄ := by
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   obtain ⟨ts, hts⟩ := hl
-  unfold eval.query.astep.lists.end_of
+  unfold endRow
   obtain ⟨n, hnl, hnv⟩ := spec_imp_exists (length_spec (nodes := nodes) i hi hts)
   rw [hnl, bind_ok]
   by_cases h0 : n = 0#usize
@@ -269,7 +210,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
     subst hts0
     have hnone := endT_of_empty (first := first) hts
     simp only [h0, ↓reduceIte, spec_ok]
-    refine ⟨Kept.refl hw hcs, fun h hh => (by cases hh), fun _ _ => ⟨fun e Ψ h => ?_, C, any, ?_, ?_⟩⟩
+    refine ⟨Nat.le_add_right _ _, Kept.refl hw hcs, fun h hh => (by cases hh), fun _ _ => ⟨fun e Ψ h => ?_, C, any, ?_, ?_⟩⟩
     · rw [hnone] at h; cases h
     · rw [hnone]; simpa [readsAdd] using hg
     · refine exact_congr (clo_congr fun o => ?_) hC
@@ -281,7 +222,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
     simp only [h0, ↓reduceIte]
     have fin : ∀ (t1 : Usize) (heap1 : eval.heap.Heap) (t : Thunk), Grew nodes heap heap1 2 →
         ThunkRep nodes heap1 t1.val t → endT first v = some t →
-        endForce heap1 «at».look t1 g «at».rho ⦃ r => Kept nodes heap r.2.1 ∧
+        endForce heap1 «at».look t1 g «at».rho ⦃ r => r.2.1.cells.val.length ≤ heap.cells.val.length + 2 ∧ Kept nodes heap r.2.1 ∧
           (∀ h, r.1 = .Err h → ∃ q e Ψ, h = .Need q ∧ endT first v = some (.pending e Ψ) ∧
             (⟨Ψ, e⟩ : Place) ∉ gv ∧ PlaceRep nodes r.2.1 q ⟨Ψ, e⟩) ∧
           (∀ u, r.1 = .Ok u → (∀ e Ψ, endT first v = some (.pending e Ψ) → (⟨Ψ, e⟩ : Place) ∈ gv) ∧
@@ -297,7 +238,7 @@ theorem end_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes hea
         (by omega) (by omega)) ?_
       rintro ⟨r, h', g'⟩ ⟨rfl, herr, hok⟩
       dsimp only at herr hok ⊢
-      refine ⟨⟨hG.1, hG.2.1, hG.2.2.2 hcs⟩, fun h hh => ?_, fun u hu => ?_⟩
+      refine ⟨hlen, ⟨hG.1, hG.2.1, hG.2.2.2 hcs⟩, fun h hh => ?_, fun u hu => ?_⟩
       · obtain ⟨q, e, Ψ, rfl, rfl, h1, h2⟩ := herr h hh
         exact ⟨q, e, Ψ, rfl, hte, h1, h2⟩
       · obtain ⟨h1, C', any', h2, h3⟩ := hok u hu
@@ -345,7 +286,10 @@ def EndsPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late.Wo
   (∀ u, r.1 = .Ok u → EndInv nodes heap w gv R ρl first vs rs S vs.length r.2.1 r.2.2)
 
 /-- **`ends_of`**: the end element of each list. -/
-theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
+theorem ends_with_storage {M : Type} {rows : eval.cells.RowBuffer M}
+    {ids : eval.table.IndexBuffer M} {slots : plan.typing.Slot M eval.outcome.Place}
+    {active : M → Prop} {denied : eval.storage.Stop → Prop} {state : M} (start : active state)
+    {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
     {«at» : eval.query.astep.lists.At} {gv : List Place} {R : Place → ARec}
     (hrr : ReadRepsRep nodes heap «at».look.reps gv R) (hEx : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
     {ρl : Place} (hrho : PlaceRep nodes heap «at».rho ρl)
@@ -353,18 +297,44 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
     (hl : List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap i.val x) lists.val vs)
     (hlk : ∀ v ∈ vs, v.IsListLike)
     {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
-    {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C) :
-    eval.query.astep.lists.ends_of heap «at» lists first g ⦃ r =>
-      EndsPost nodes heap w gv R ρl first vs rs S r ⦄ := by
+    {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C)
+    (row : ∀ {h1 g1 t n i v C1 any1},
+      active t → n < vs.length → Kept nodes heap h1 →
+      h1.cells.val.length ≤ heap.cells.val.length + 2 * n →
+      h1.cells.val.length ≤ heapRoom → (readsAdd rs (EReadsL ρl R first vs n)).length ≤ heapRoom →
+      ValueRep nodes h1 (UScalar.val (i : Usize)) v → v.IsListLike →
+      GatheredRep nodes h1 g1 C1 (readsAdd rs (EReadsL ρl R first vs n)) any1 →
+      Exact (Clo (Union S (EHead w first vs n))) C1 →
+      eval.query.astep.lists.end_of rows ids slots h1 «at» i first g1 t ⦃ r =>
+        (active r.2.2.2 ∧ endRow h1 «at» i first g1 = ok (r.1,r.2.1,r.2.2.1)) ∨
+        ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄) :
+    eval.query.astep.lists.ends_of rows ids slots heap «at» lists first g state ⦃ r =>
+      (active r.2.2.2 ∧ eval.query.astep.lists.ends_of Lemma.Link.Lists.directRows directIds
+        (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) heap «at» lists first g () =
+          ok (r.1,r.2.1,r.2.2.1,()) ∧ EndsPost nodes heap w gv R ρl first vs rs S (r.1,r.2.1,r.2.2.1)) ∨
+      ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄ := by
   have hlen : lists.val.length = vs.length := hl.length_eq
+  generalize entry : eval.query.astep.lists.ends_of Lemma.Link.Lists.directRows directIds
+        (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) heap «at» lists first g () = direct
+  unfold eval.query.astep.lists.ends_of at entry
   unfold eval.query.astep.lists.ends_of eval.query.astep.lists.ends_of_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.heap.Heap × eval.query.astep.Gathered × Usize =>
-      vs.length - x.2.2.val)
-    (inv := fun x => x.2.2.val ≤ vs.length ∧
-      EndInv nodes heap w gv R ρl first vs rs S x.2.2.val x.1 x.2.1)
-  · rintro ⟨heap1, g1, k⟩ ⟨hk, hI⟩
-    dsimp only at hk hI ⊢
+    (measure := fun x : eval.heap.Heap × eval.query.astep.Gathered × M × Usize =>
+      vs.length - x.2.2.2.val)
+    (inv := fun x => active x.2.2.1 ∧
+      eval.query.astep.lists.ends_of_loop Lemma.Link.Lists.directRows directIds
+        (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) x.1
+        «at».ctx.program «at».ctx.annotations «at».ctx.tables «at».ctx.request
+        «at».look.ctx.program «at».look.ctx.annotations «at».look.ctx.tables «at».look.ctx.request
+        «at».look.reps «at».place «at».rho lists first x.2.1 () x.2.2.2 = direct ∧
+      x.1.cells.val.length ≤ heap.cells.val.length + 2 * x.2.2.2.val ∧
+      x.2.2.2.val ≤ vs.length ∧
+      EndInv nodes heap w gv R ρl first vs rs S x.2.2.2.val x.1 x.2.1)
+  · rintro ⟨heap1, g1, t, k⟩ ⟨ht,same, size, hk, hI⟩
+    dsimp only at ht size hk hI ⊢
+    unfold eval.query.astep.lists.ends_of_loop at same
+    rw [loop.eq_1] at same
+    dsimp only [uncurry,eval.query.astep.lists.ends_of_loop.body] at same
     unfold eval.query.astep.lists.ends_of_loop.body
     by_cases hkl : k.val < vs.length
     · have hlt : k < Slice.len lists := by
@@ -374,24 +344,28 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
       obtain ⟨hK, hgv, C', any', hg1, hC1⟩ := hI
       obtain ⟨r2, hr2, hr2v⟩ := spec_imp_exists
         (WorldEnsure.table_room_spec (alloc.vec.Vec.len heap1.cells))
+      simp only [hlt,↓reduceIte,hr2,bind_ok] at same
       rw [hr2, bind_ok]
       cases r2 with
       | Err h =>
         simp only at hr2v
         subst hr2v
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-        exact ⟨hK, fun h hh => by cases hh; exact Or.inl rfl, fun u hu => by cases hu⟩
+        simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err'] at same
+        exact Or.inl ⟨ht,same.symm, hK, fun h hh => by cases hh; exact Or.inl rfl, fun u hu => by cases hu⟩
       | Ok _ =>
       simp only [QueryWorld.branch_ok', bind_ok]
       obtain ⟨r3, hr3, hr3v⟩ := spec_imp_exists
         (WorldEnsure.table_room_spec (alloc.vec.Vec.len g1.reads))
+      simp only [QueryWorld.branch_ok',hr3,bind_ok] at same
       rw [hr3, bind_ok]
       cases r3 with
       | Err h =>
         simp only at hr3v
         subst hr3v
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-        exact ⟨hK, fun h hh => by cases hh; exact Or.inl rfl, fun u hu => by cases hu⟩
+        simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err'] at same
+        exact Or.inl ⟨ht,same.symm, hK, fun h hh => by cases hh; exact Or.inl rfl, fun u hu => by cases hu⟩
       | Ok _ =>
       simp only [QueryWorld.branch_ok', bind_ok]
       obtain ⟨v, hv⟩ : ∃ v, vs[k.val]? = some v := ⟨_, List.getElem?_eq_getElem hkl⟩
@@ -400,19 +374,33 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
       have hrl : (readsAdd rs (EReadsL ρl R first vs k.val)).length ≤ heapRoom := by
         rw [← hg1.2.1.1.length_eq]
         simpa using hr3v
-      refine spec_bind (end_of_spec (w := w)
+      refine spec_bind (row ht hkl hK size (by simpa using hr2v) hrl (i := i4) (heapExtends_value hK.1 hi4v)
+        (hlk v (List.mem_of_getElem? hv)) hg1 hC1) ?_
+      rintro ⟨r4, heap2, g2, t2⟩ (⟨ht2,run⟩ | ⟨reason,eq,stop⟩)
+      case inr =>
+        dsimp only at eq
+        subst r4
+        simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
+        exact .inr ⟨reason,rfl,stop⟩
+      have spec := end_of_spec (w := w)
         («at» := ⟨«at».ctx, «at».look, «at».place, «at».rho⟩) hn hK.2.1 hK.2.2
         (readRepsRep_mono hK.1 hrr) hEx
         (placeRep_mono (nodesMono_refl _) hK.1 hrho) first (heapExtends_value hK.1 hi4v)
-        (hlk v (List.mem_of_getElem? hv)) hg1 hC1 (by simpa using hr2v) hrl) ?_
-      rintro ⟨r4, heap2, g2⟩ ⟨hK2, herr, hok⟩
-      dsimp only at hK2 herr hok
+        (hlk v (List.mem_of_getElem? hv)) hg1 hC1 (by simpa using hr2v) hrl
+      dsimp only at run ht2
+      rw [run,spec_ok] at spec
+      obtain ⟨growth, hK2, herr, hok⟩ := spec
+      simp only [uncurry]
+      dsimp only at growth hK2 herr hok
       have hK' := hK.trans hK2
-      simp only [Std.uncurry_apply_pair]
+      simp only [QueryWorld.branch_ok',bind_ok,Lemma.Link.typ_slice_index _ _ _ hi4] at same
+      erw [direct_end_row,run,bind_ok] at same
+      simp only [uncurry,bind_ok] at same
       cases r4 with
       | Err h =>
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-        refine ⟨hK', fun h' hh => ?_, fun u hu => by cases hu⟩
+        simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err'] at same
+        refine Or.inl ⟨ht2,same.symm,hK', fun h' hh => ?_, fun u hu => by cases hu⟩
         cases hh
         obtain ⟨q, e, Ψ, rfl, h1, h2, h3⟩ := herr h rfl
         exact Or.inr ⟨q, k.val, _, rfl, ⟨v, e, Ψ, hv, h1, rfl⟩, h2, h3⟩
@@ -423,7 +411,8 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
         rw [hk1, bind_ok, spec_ok]
         dsimp only
         have hb : (vs[k.val]?).bind (endT first) = endT first v := by rw [hv]; rfl
-        refine ⟨⟨by omega, hK', ?_, C2, any2, ?_, ?_⟩, by omega⟩
+        simp only [QueryWorld.branch_ok',hk1,bind_ok] at same
+        refine ⟨⟨ht2,same,by omega,by omega, hK', ?_, C2, any2, ?_, ?_⟩, by omega⟩
         · intro j ρ hj hp
           rcases Nat.lt_succ_iff_lt_or_eq.mp (by omega : j < k.val + 1) with hj | rfl
           · exact hgv j ρ hj hp
@@ -444,10 +433,40 @@ theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes he
       simp only [hlt, ↓reduceIte]
       have hke : k.val = vs.length := by omega
       rw [hke] at hI
-      exact (spec_ok _).mpr ⟨hI.1, fun h hh => (by cases hh), fun _ _ => hI⟩
-  · refine ⟨by simp, Kept.refl hw hcs, fun j ρ hj => by simp at hj, C, any,
+      simp only [hlt,↓reduceIte,bind_ok] at same
+      exact (spec_ok _).mpr (Or.inl ⟨ht,same.symm,hI.1, fun h hh => (by cases hh), fun _ _ => hI⟩)
+  · refine ⟨start,entry,by simp,by simp, Kept.refl hw hcs, fun j ρ hj => by simp at hj, C, any,
       by simpa [EReadsL, readsAdd] using hg, ?_⟩
     refine exact_congr (fun o => clo_congr (fun o => ?_) o) hC
     simp [RecordJoin.Union, EHead]
+
+/-- **`ends_of`**: the end element of each list. -/
+theorem ends_of_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap) (hcs : CellsSmall heap)
+    {«at» : eval.query.astep.lists.At} {gv : List Place} {R : Place → ARec}
+    (hrr : ReadRepsRep nodes heap «at».look.reps gv R) (hEx : ∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ))
+    {ρl : Place} (hrho : PlaceRep nodes heap «at».rho ρl)
+    (first : Bool) {lists : Slice Usize} {vs : List Value}
+    (hl : List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap i.val x) lists.val vs)
+    (hlk : ∀ v ∈ vs, v.IsListLike)
+    {g : eval.query.astep.Gathered} {C : ARep} {rs : List Place} {any : Bool}
+    {S : Outcome → Prop} (hg : GatheredRep nodes heap g C rs any) (hC : Exact (Clo S) C) :
+    eval.query.astep.lists.ends_of directRows directIds
+        (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+        heap «at» lists first g () ⦃ r =>
+      EndsPost nodes heap w gv R ρl first vs rs S (r.1,r.2.1,r.2.2.1) ⦄ := by
+  refine spec_mono (ends_with_storage (active := fun _ => True) (denied := fun _ => False)
+    (S := S) («at» := «at») trivial hn hw hcs hrr hEx hrho first hl hlk hg hC ?_) ?_
+  · rintro h1 g1 t n i v C1 any1 _ _ hK _ room reads hi hv hg1 hC1
+    cases t
+    rw [direct_end_row]
+    obtain ⟨⟨r,h2,g2⟩,run,_⟩ := spec_imp_exists (end_of_spec (w := w) («at» := «at»)
+      hn hK.2.1 hK.2.2 (readRepsRep_mono hK.1 hrr) hEx
+      (placeRep_mono (nodesMono_refl _) hK.1 hrho) first hi hv hg1 hC1
+      room reads)
+    simp only [run,bind_ok,uncurry,spec_ok]
+    exact .inl ⟨trivial,trivial⟩
+  · rintro r (⟨_,_,ok⟩ | ⟨_,_,absurd⟩)
+    · exact ok
+    · contradiction
 
 end Lemma.Link.QueryLists

@@ -1,5 +1,5 @@
 module
-public import Proofs.QuerySimBasic
+public import Proofs.QuerySimInherited
 public import Proofs.Common
 public import Proofs.CommonRust
 
@@ -557,7 +557,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂) (h : Step w₁.ctx M π₁ rs o)
     (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .basic) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
     (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
-    StepCov w₂ π₂ rs o := by
+    StepCovData w₂ π₂ rs o := by
   obtain ⟨Φ, e₁⟩ := π₁
   obtain ⟨Ψ, e₂⟩ := π₂
   obtain ⟨he₂, hΦ⟩ := hπ
@@ -571,8 +571,10 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
   have hid : Ψ.instance.definition = Φ.instance.definition := IRel.definition hI
   have hcovΦ : ∀ x o', (⟨Φ, x⟩ : Place) ∈ rs → M ⟨Φ, x⟩ = some o' → Covered w₂ ⟨Ψ, x⟩ o' :=
     fun x o' hm hM => (ih _ hm o' hM).2 _ ⟨rfl, hΦ⟩
+  have data := hW.dataMemo (M := M) (rs := rs) (fun r hr o ho => (ih r hr o ho).1)
   cases h with
   | @isVeto _ x operand read =>
+    apply StepCov.data
     obtain ⟨z, target, rel⟩ := (hcovΦ x operand (by simp) read).inspectVeto
     have observed : AStep w₂ (memo1 ⟨Ψ, x⟩ z) ⟨Ψ, .isVeto x⟩ [⟨Ψ, x⟩] z.inspectVeto :=
       .step (.isVeto (memo1_self _ _)) (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)
@@ -581,19 +583,24 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain rfl := List.mem_singleton.mp hr
     exact ⟨⟨Ψ, x⟩, ⟨rfl, hΦ⟩, .step observed (memo1_hr target _) List.mem_cons_self⟩
   | boolean =>
+    apply StepCov.data
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
       (AStep.step Step.boolean (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | number =>
+    apply StepCov.data
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
       (AStep.step Step.number (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | text =>
+    apply StepCov.data
     exact ⟨Covered.of_mayOut (MayOut.step (M := fun _ => none)
       (AStep.step Step.text (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp)), by simp⟩
   | self =>
+    apply StepCov.data
     exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
       (AStep.step Step.self (by rintro ⟨k, hk, -⟩; cases hk) (hnc _ rfl)) (by simp), .val (.inst hI)⟩,
       by simp⟩
   | @apply _ f n args =>
+    apply StepCov.data
     suffices hIa : IRel w₂
         (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map .position)
           (args.map fun a => (a.1, Thunk.pending a.2 Φ)))
@@ -617,6 +624,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       cases hx'
       exact .pending hΦ
   | @«name» _ l D m o hD hm hM =>
+    apply StepCov.data
     have hD₂ : w₂.ctx.prog.definitions[Ψ.instance.definition]? = some D := by
       rw [hid, ← hW.prog]; exact hD
     have hpr : PRel w₂ ⟨Φ.instance.frame l, m.expr⟩ ⟨Ψ.instance.frame l, m.expr⟩ :=
@@ -667,7 +675,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
           (fun o' => AStep.step (Step.binder ht' (Forces.pending (memo1_self _ o'))) hnel
             (hnc _ rfl))
           (by simp) trivial hc
-        refine ⟨hcov, fun r hr => ?_⟩
+        refine ⟨hcov, fun r hr _ => ?_⟩
         simp only [List.mem_singleton] at hr
         subst hr
         exact ⟨⟨Φ'', e⟩, ⟨rfl, hΦ'⟩, hrd⟩
@@ -682,10 +690,19 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
           obtain ⟨hcov, hrd⟩ := cov_pass (π := ⟨Ψ, .binder k⟩)
             (fun o' ho' => MayOut.element hb' hEF (.pending ho'))
             (fun _ _ => MayRead'.element hb' hEF) trivial hc
-          refine ⟨hcov, fun r hr => ?_⟩
+          refine ⟨hcov, fun r hr _ => ?_⟩
           simp only [List.mem_singleton] at hr
           subst hr
           exact ⟨⟨Ψ'', e⟩, ⟨rfl, hF'⟩, hrd⟩
+      | ordinary hw hE dataTy =>
+        cases hF with
+        | pending hm =>
+          refine ⟨Covered.of_mayOut (.unknown hel ?_), ?_⟩
+          · rintro v rfl
+            exact data _ (by simp) _ _ hE dataTy v hm
+          · intro r hr hn
+            obtain rfl := List.mem_singleton.mp hr
+            exact absurd ⟨_, .elem _, hE, dataTy⟩ (hn hw)
       | scalar hv =>
         cases hF with
         | ready =>
@@ -695,6 +712,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         cases hF with
         | ready => exact ⟨Or.inl ⟨_, MayOut.element hb' hEF hFo, hor⟩, by simp⟩
   | @project _ e l ds ty j D m o hje hD hm hM =>
+    apply StepCov.data
     have hj := (ih ⟨Φ, e⟩ (by simp) _ hje).2 ⟨Ψ, e⟩ ⟨rfl, hΦ⟩
     obtain ⟨j', hj', hIj⟩ := Covered.inst hj
     have hD₂ : w₂.ctx.prog.definitions[j'.definition]? = some D := by
@@ -717,6 +735,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     · exact ⟨⟨Ψ, e⟩, ⟨rfl, hΦ⟩, hrd₀⟩
     · exact ⟨_, hpr, hrd⟩
   | @projectNone _ e l ds ty o hM hn =>
+    apply StepCov.data
     have hc := (ih ⟨Φ, e⟩ (by simp) o hM).2 ⟨Ψ, e⟩ ⟨rfl, hΦ⟩
     obtain ⟨o', ho', hor⟩ := hc.exact (fun v hv => absurd hv (hn v))
     have hn' := (ORel.noValue hor).mp hn
@@ -728,6 +747,7 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     subst hr
     exact ⟨⟨Ψ, e⟩, ⟨rfl, hΦ⟩, MayRead'.step hA (memo1_hr ho' _) (by simp)⟩
   | @sizeOf _ m u D e oe o hΦs hD he' hM ho =>
+    apply StepCov.data
     have hΨs := FRel.sizeFrame hΦ hΦs
     have hD₂ : w₂.ctx.prog.definitions[Ψ.instance.definition]? = some D := by
       rw [hid, ← hW.prog]; exact hD
@@ -751,14 +771,17 @@ theorem step_sim_basic {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     subst hr
     exact ⟨⟨Ψ, e⟩, ⟨rfl, hΦ⟩, MayRead'.step hA (memo1_hr hoe' _) (by simp)⟩
   | @and _ es rs os o hgj hj =>
+    apply StepCov.data
     exact junction_case hcovΦ hgj hj
       (fun hg' hj' => AStep.step (Step.and hg' hj') (by rintro ⟨k, hk, -⟩; cases hk)
         (hnc _ rfl)) hΦ
   | @or _ es rs os o hgj hj =>
+    apply StepCov.data
     exact junction_case hcovΦ hgj hj
       (fun hg' hj' => AStep.step (Step.or hg' hj') (by rintro ⟨k, hk, -⟩; cases hk)
         (hnc _ rfl)) hΦ
   | @choose _ d bs ty rs o hch =>
+    apply StepCov.data
     have hfr := chooses_frames hch
     obtain ⟨x, hx, hxo, hch', hlast⟩ := chooses_sim (w := w₂) (Ψ := Ψ) hch
       (fun x o' hM hm => hcovΦ x o' hm hM)

@@ -86,42 +86,6 @@ theorem cell_part_lt {h : eval.heap.Heap} (hw : WfHeap nodes h) {i : Usize} {c :
       ok c) {j : Nat} (hj : j ∈ cellParts h c) : j < i.val :=
   hw.2.1 i.val c (index_ok_get hc) j hj
 
-theorem rx_frame_binds {h0 h : eval.heap.Heap} (hx : HeapExtends h0 h) (hw : WfHeap nodes h)
-    {f : Usize} {r : alloc.vec.Vec eval.heap.Bind} (H : eval.cells.frame_binds h0 f = ok r) :
-    eval.cells.frame_binds h f = ok r := by
-  unfold eval.cells.frame_binds eval.cells.frame_binds_loop at H ⊢
-  refine loop_ext (fun x : alloc.vec.Vec eval.heap.Bind × Usize × Bool =>
-    2 * x.2.1.val + (if x.2.2 then 0 else 1)) ?_ _ _ H
-  rintro ⟨binds, cur, dn⟩ r H
-  dsimp only at H ⊢
-  unfold eval.cells.frame_binds_loop.body at H ⊢
-  cases dn
-  · simp only [Bool.false_eq_true, ↓reduceIte] at H ⊢
-    obtain ⟨c, hcell, H⟩ := Lemma.Link.s1_bind_ok_inv H
-    have hcell' := rx_cell hx hcell
-    rw [hcell', bind_ok]
-    cases c <;> dsimp only at H ⊢
-    case FrameRoot j o =>
-      refine ⟨H, ?_⟩
-      rintro x' rfl
-      simp only [ok.injEq, cont.injEq] at H
-      subst H
-      simp
-    case Frame j o b parent =>
-      refine ⟨H, ?_⟩
-      obtain ⟨b1, -, H⟩ := Lemma.Link.s1_bind_ok_inv H
-      rintro x' rfl
-      simp only [ok.injEq, cont.injEq] at H
-      subst H
-      have := cell_part_lt hw hcell' (j := parent.val) (by simp [cellParts])
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      omega
-    all_goals simp at H
-  · simp only [↓reduceIte] at H ⊢
-    refine ⟨H, ?_⟩
-    rintro x' rfl
-    simp at H
-
 theorem reads_frame_enclosing (f : Usize) (P : alloc.vec.Vec eval.heap.Enclosing → Prop) :
     Reads nodes (fun h => eval.cells.frame_enclosing h f) (fun h => eval.cells.frame_enclosing h f)
       P (fun _ => True) := by

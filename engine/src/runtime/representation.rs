@@ -151,10 +151,15 @@ fn declarations(host: &mut impl Storage, p: &Program) -> Checked {
         if !named(d.members.len())
             || !named(d.key.len())
             || !d.key.iter().copied().all(named)
-            || !d
-                .members
-                .iter()
-                .all(|m| named(m.label) && named(m.about) && ty(&m.ty))
+            || !d.members.iter().all(|m| {
+                named(m.label)
+                    && named(m.about)
+                    && ty(&m.ty)
+                    && named(m.row_arguments.len())
+                    && m.row_arguments
+                        .iter()
+                        .all(|&(child, owner)| named(child) && named(owner))
+            })
         {
             return Err(LoadError::Representation(
                 "invalid member or key representation",
@@ -350,6 +355,7 @@ mod tests {
         let mut exprs = Exprs::new();
         let expr = exprs.intern(Node::Boolean(true));
         let member = |label| Member {
+            row_arguments: Vec::new(),
             label,
             about: label,
             ty: Ty::Elem(Elem::Boolean),

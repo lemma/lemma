@@ -70,36 +70,23 @@ theorem kd_make_frame_cases {nodes : List ir.program.Node} (heap : eval.heap.Hea
   · exact Or.inl h
   · exact Or.inr ⟨by rw [h1]; simp, h2⟩
 
-theorem kd_member_place_cases {nodes : List ir.program.Node} (heap : eval.heap.Heap)
-    (inst label expr : Usize) (I : Instance) (l : Nat) (e : Expr)
-    (hwf : WfHeap nodes heap) (hlen : heap.cells.val.length + 2 ≤ Usize.max)
-    (hI : InstanceRep nodes heap inst.val I) (hl : NatRep label l)
-    (he : ExprRep nodes expr.val e) :
-    eval.cells.member_place heap inst label expr ⦃ r => Grew nodes heap r.2 1 ∧
-      PlaceRep nodes r.2 r.1 ⟨I.frame l, e⟩ ∧
-      (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
-        r.1.frame.val = heap.cells.val.length)) ⦄ := by
-  unfold eval.cells.member_place
-  step with kd_make_frame_cases heap inst (some label) I (some l) hwf hlen hI hl as
-    ⟨f, h1, hg, hf, hc⟩
-  exact ⟨hg, ⟨hf, he⟩, hc⟩
-
 /-- The place of the member at a position of the key of an instance: when the member is missing the
 rule fails; otherwise the place, and the heap grows by at most the frame, which it has already, and
 which is the cell that it makes, when it makes one. -/
-theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (i m : Usize)
+theorem key_place_direct (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (i m : Usize)
     (I : Instance) (D : Definition) (hpe : PureEnv ctx heap c)
     (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
     (hD : c.prog.definitions[I.definition]? = some D) (hm : m.val < D.key.length) :
-    (D.member D.key[m.val] = none ∧ ∃ e, eval.keyed.key_place ctx heap i m = .fail e) ∨
-    eval.keyed.key_place ctx heap i m ⦃ r => ∃ md, D.member D.key[m.val] = some md ∧
+    (D.member D.key[m.val] = none ∧ ∃ e, eval.keyed.try_key_place plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer ctx heap i m () = .fail e) ∨
+    eval.keyed.try_key_place plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer ctx heap i m () ⦃ result => ∃ r : eval.outcome.Place × eval.heap.Heap,
+      result = (.Ok r.1,r.2,()) ∧ ∃ md, D.member D.key[m.val] = some md ∧
       Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
       (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
         r.1.frame.val = heap.cells.val.length)) ∧
       PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ⟨I.frame D.key[m.val], md.expr⟩ ⦄ := by
   obtain ⟨hP, -, hwf, -, hroomH, hsm, hT⟩ := hpe
   have hroom : heap.cells.val.length + 2 ≤ Usize.max := by have := hroomH.slack; omega
-  unfold eval.keyed.key_place
+  unfold eval.keyed.try_key_place
   cases hI with
   | @mk _ dd pp args dl kk al hcell hd hpath hs ha =>
     have h3 : eval.cells.instance_definition heap i ⦃ r => r = dd ⦄ := by
@@ -151,11 +138,31 @@ theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx
       rw [hmem] at ho
       obtain ⟨e, rfl, he⟩ := ho
       simp only
-      obtain ⟨⟨p, h2⟩, hr2, hg, hpp, hcs⟩ := spec_imp_exists
-        (kd_member_place_cases heap i rd.key.val[m.val] e (.mk dl kk al) D.key[m.val] md.expr hwf
-          hroom hI' hlabr he)
-      rw [hr2]
-      exact (spec_ok _).mpr ⟨md, rfl, hg, hcs, hpp⟩
+      obtain ⟨⟨fr, h2⟩, hr2, hg, hpp, hcs⟩ := spec_imp_exists
+        (kd_make_frame_cases heap i (some rd.key.val[m.val]) (.mk dl kk al) (some D.key[m.val]) hwf
+          hroom hI' hlabr)
+      simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,
+        hr2, Std.bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
+      exact (spec_ok _).mpr ⟨⟨⟨fr,e⟩,h2⟩, rfl, md, rfl, hg, hcs, hpp, he⟩
+
+theorem key_place_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx) (i m : Usize)
+    (I : Instance) (D : Definition) (hpe : PureEnv ctx heap c)
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap i.val I)
+    (hD : c.prog.definitions[I.definition]? = some D) (hm : m.val < D.key.length) :
+    (D.member D.key[m.val] = none ∧ ∃ e, eval.keyed.key_place ctx heap i m = .fail e) ∨
+    eval.keyed.key_place ctx heap i m ⦃ r => ∃ md, D.member D.key[m.val] = some md ∧
+      Grew ctx.program.exprs.nodes.val heap r.2 1 ∧
+      (r.2 = heap ∨ (r.2.cells.val.length = heap.cells.val.length + 1 ∧
+        r.1.frame.val = heap.cells.val.length)) ∧
+      PlaceRep ctx.program.exprs.nodes.val r.2 r.1 ⟨I.frame D.key[m.val], md.expr⟩ ⦄ := by
+  unfold eval.keyed.key_place
+  rcases key_place_direct ctx heap c i m I D hpe hI hD hm with ⟨absent,e,failed⟩ | call
+  · exact .inl ⟨absent,e,by simp [failed]⟩
+  obtain ⟨_,result,⟨q,h⟩,rfl,post⟩ := spec_imp_exists call
+  rw [result]
+  right
+  simp only [Std.bind_ok,uncurry]
+  exact (spec_ok _).mpr post
 
 /-- The number of members of the key of an instance. -/
 theorem key_len_char (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)

@@ -39,6 +39,8 @@ mod units;
 pub(super) use evidence::build as emit;
 pub(crate) use units::builtin_ratio_factor;
 type MemberId = (usize, usize);
+type UntypedRule = (Span, Vec<(usize, usize)>);
+pub(super) type Bounds = BTreeMap<MemberId, Option<Vec<crate::compiler::Bound>>>;
 
 enum Form {
     Boolean(bool),
@@ -52,6 +54,7 @@ enum Form {
     Endpoint(crate::compiler::parsing::RangeBound),
     Contains(usize),
     Required,
+    IsVeto,
     Compare(usize, Op),
     WidthCheck(usize, Op),
     Junction(crate::compiler::parsing::LogicalConnective),
@@ -126,7 +129,7 @@ pub(super) struct Graph {
             crate::compiler::parsing::arena::ExprId,
         ),
     >,
-    pub(super) bounds: BTreeMap<(usize, usize), Option<Vec<crate::compiler::Bound>>>,
+    pub(super) bounds: Bounds,
     formats: BTreeMap<usize, std::sync::Arc<Format>>,
     durations: std::collections::BTreeSet<MemberId>,
     duration_items: std::collections::BTreeSet<usize>,
@@ -170,8 +173,10 @@ pub(super) struct Graph {
     row_overrides: BTreeMap<MemberId, (usize, usize)>,
     repository_assignments: BTreeMap<(usize, usize, usize), (usize, usize)>,
     repository_overrides: BTreeMap<MemberId, (usize, usize)>,
-    polymorphic: BTreeMap<MemberId, Span>,
+    polymorphic: BTreeMap<MemberId, UntypedRule>,
     repository_declarations: BTreeMap<(usize, String), MemberId>,
+    // List member -> (child input, immediate owner member) in source order.
+    row_wiring: BTreeMap<MemberId, Vec<(usize, usize)>>,
     repository_defaults: BTreeMap<MemberId, usize>,
     repository_bindings: BTreeMap<(usize, usize, usize), usize>,
     clock_offsets: BTreeMap<usize, usize>,
@@ -649,6 +654,12 @@ impl Graph {
                     format!("the open row cannot read configured member {name}"),
                 ));
             }
+            if scope.recursive_template == Some(label) {
+                return Err(error(
+                    at,
+                    format!("{name} configures recursive rows and is not an instance"),
+                ));
+            }
             let keyed = scope.keyed_rows.contains(&label) && scope.rows.contains_key(&label);
             let self_key = keyed && scope.rows[&label] == d;
             let label = if scope.mapped_list(label) || keyed && !self_key {
@@ -945,6 +956,57 @@ impl Graph {
             self.row_overrides.insert(target, (active, value));
         }
         Ok(self.push(at, Form::Items(Elem::Inst(definitions)), vec![receiver]))
+    }
+
+    // A row captures only a named owner member. Materialize a literal
+    // or a projection once at its owner, so nested reads retain its frame.
+    fn row_source(&mut self, scopes: &[Scope], d: usize, arg: usize) -> usize {
+        if let Form::Name((owner, source)) = self.nodes[arg].form {
+            if owner == d {
+                return source;
+            }
+        }
+        let port = self.change_label(scopes, &[d]);
+        self.member(d, port, format!("#argument{port}"), arg);
+        port
+    }
+
+    fn recursive_arguments(&mut self, scopes: &[Scope], d: usize, l: usize) -> Result<(), Error> {
+        let scope = &scopes[d];
+        let DataValue::Import { bindings, .. } = &scope.spec.data[l].value else {
+            unreachable!("BUG: a recursive template is an import")
+        };
+        let mut assigned = std::collections::BTreeSet::new();
+        for binding in bindings {
+            let at = span(&binding.source_location);
+            let name = &binding.path.name;
+            let Some(label) = scope.row_input(&binding.path) else {
+                return Err(error(
+                    &at,
+                    format!("expected a direct data binding for {name}"),
+                ));
+            };
+            if !assigned.insert(label) {
+                return Err(error(&at, format!("duplicate binding for {name}")));
+            }
+            let arg = match &binding.rhs {
+                UsesBindingRhs::Literal(v) => self.literal(scopes, d, v, &at)?,
+                UsesBindingRhs::References { targets } if targets.len() == 1 => {
+                    self.reference(scopes, d, &targets[0], &at)?
+                }
+                _ => return Err(error(&at, "a scalar binding requires one value")),
+            };
+            let source = self.row_source(scopes, d, arg);
+            for (&list, &row) in &scope.rows {
+                if std::ptr::eq(scope.spec, scopes[row].spec) {
+                    self.row_wiring
+                        .entry((d, list))
+                        .or_default()
+                        .push((label, source));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn row_arguments(
@@ -2152,6 +2214,9 @@ impl Graph {
                 .insert(destination, (source, present));
         }
         for field in 0..scope.spec.data.len() {
+            if scope.recursive_template == Some(field) {
+                continue;
+            }
             if scope.spec.global && !open.contains(&field) && !scope.children.contains_key(&field) {
                 continue;
             }
@@ -2486,6 +2551,20 @@ impl Graph {
         for i in e.table.ids() {
             let location = e.table.source(i).map(span);
             let at = location.as_ref().unwrap_or(at);
+            // Keep the public diagnostic until query and must are verified.
+            if let ExpressionKind::ResultIsVeto(operand) = e.table.kind(i) {
+                let mut diagnostic = at.clone();
+                diagnostic.end = e
+                    .table
+                    .source(*operand)
+                    .expect("BUG: authored veto operand must have a source")
+                    .span
+                    .end;
+                return Err(error(
+                    &diagnostic,
+                    "state the condition that prevents the value and guard the read with unless",
+                ));
+            }
             let id = match e.table.kind(i) {
                 ExpressionKind::ListType { element } => {
                     let ParentType::List { inner } = element else {
@@ -2608,10 +2687,9 @@ impl Graph {
                         .ok_or_else(|| error(at, "expected a value list predicate"))?;
                     self.push(at, Form::Binder(ids[binders[index].operand]), vec![])
                 }
-                ExpressionKind::ResultIsVeto(_) => return Err(error(
-                    at,
-                    "state the condition that prevents the value and guard the read with unless",
-                )),
+                ExpressionKind::ResultIsVeto(operand) => {
+                    self.push(at, Form::IsVeto, vec![ids[operand.index()]])
+                }
                 ExpressionKind::Literal(v) => {
                     let mut context = contexts[i.index()];
                     let mut depth = 0;
@@ -3146,9 +3224,6 @@ impl Graph {
                             };
                             let mut args = vec![index];
                             args.extend(keys.iter().map(|k| ids[k.index()]));
-                            if let Some(position) = scopes[row].range_key {
-                                args[1 + position..].rotate_left(1);
-                            }
                             ids.push(self.push(at, Form::Lookup, args));
                             continue;
                         }
@@ -3419,6 +3494,10 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
             {
                 continue;
             }
+            if s.recursive_template == Some(l) {
+                graph.recursive_arguments(scopes, d, l)?;
+                continue;
+            }
             let id = graph.data(scopes, d, l)?;
             if l >= s.spec.data.len() + s.spec.rules.len() {
                 let (owner, label) = s.selection_inputs[&l];
@@ -3434,6 +3513,19 @@ fn declarations(scopes: &[Scope]) -> Result<Graph, Error> {
         }
         if s.open_fields.is_some() {
             continue;
+        }
+        for (&list, &alias) in &s.direct_templates {
+            let at = span(&s.spec.data[list].source_location);
+            let (labels, args) =
+                graph.row_arguments(scopes, (d, s.rows[&list], list), alias, false, None, &at)?;
+            for (label, arg) in labels.into_iter().zip(args) {
+                let source = graph.row_source(scopes, d, arg);
+                graph
+                    .row_wiring
+                    .entry((d, list))
+                    .or_default()
+                    .push((label, source));
+            }
         }
         for (&list, &raw) in &s.mapped_children {
             graph.mapped_child_list(scopes, d, list, raw)?;
@@ -3775,9 +3867,7 @@ fn rules(
         }
         // A standalone violation has no observable value type. Its Core
         // witness is private and cannot supply a type to another expression.
-        for (member, (at, _)) in untyped {
-            graph.polymorphic.insert(member, at);
-        }
+        graph.polymorphic.extend(untyped);
     }
     Ok(())
 }

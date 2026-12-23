@@ -31,7 +31,7 @@ theorem PremInv_closed {rp : ir.program.Program} {P : Program} {A : Annotations}
   obtain ⟨E, hE, hEr⟩ := Tt_F2_get' hP.1 target rd h1
   obtain ⟨mm, hmm, hmmr⟩ := Tt_F2_get' hEr.1 t rm h2
   have hgiven : mm.expr.IsGiven := by
-    rw [← PremGiven_of_rep hmmr.2.2.2]; exact ⟨u, f, h3⟩
+    rw [← PremGiven_of_rep hmmr.2.2.2.1]; exact ⟨u, f, h3⟩
   refine ⟨E, mm, hE, hmm, hgiven, ?_⟩
   exact Program.OpenTo.row target mm.label d m.label D m hD (List.mem_of_getElem? hm) rfl hg ho hty
     E mm hE (List.mem_of_getElem? hmm) rfl hgiven
@@ -129,7 +129,7 @@ theorem PremFacts_from_apps (hApps : Produce.applications) {rp : ir.program.Prog
       intro labels hl hlab d i ⟨rd, rm, u, f, h1, h2, h3⟩ hdir
       obtain ⟨D, m, hD, hm, hmr⟩ := PremLean_of_rust hP h1 h2
       have hg : m.expr.IsGiven := by
-        rw [← PremGiven_of_rep hmr.2.2.2]; exact ⟨u, f, h3⟩
+        rw [← PremGiven_of_rep hmr.2.2.2.1]; exact ⟨u, f, h3⟩
       refine ⟨D, m, hD, hm, hg, ?_⟩
       rcases (PremDirect_lean hP hrep hlab hD hm).mp hdir with hr | ⟨x, hx, hxd, hxn⟩
       · rw [← hr]; exact Program.OpenTo.root _

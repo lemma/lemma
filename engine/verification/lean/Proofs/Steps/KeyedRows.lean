@@ -293,6 +293,8 @@ theorem kd_take_split (L : List Nat) (i n : Nat) (h : i < L.length) :
   rw [List.take_add, List.take_add_one, List.getElem?_eq_getElem h]
   simp only [Option.toList_some, List.append_assoc, List.singleton_append]
 
+abbrev directRows := plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.heap.Row
+
 theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (vs : Slice Usize) (xs : List Value)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs)
@@ -302,27 +304,34 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
     (hok : ok1 = true → (KdPR P (xs.drop i.val)).map (rl ++ ·) = KdPR P xs)
     (hnok : ok1 = false → KdPR P xs = none)
     (hlay : ok1 = true → KeyedLayout heap 0 rows.val ((vs.val.map (·.val)).take i.val)) :
-    eval.keyed.parse_rows_loop ctx.program ctx.annotations ctx.tables ctx.request heap vs rows ok1 i ⦃ r =>
-      ∃ rl', RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) r.1.val rl' ∧
-        (r.2 = true → KdPR P xs = some rl') ∧ (r.2 = false → KdPR P xs = none) ∧
-        (r.2 = true → KeyedLayout heap 0 r.1.val (vs.val.map (·.val))) ⦄ := by
+    eval.keyed.try_parse_rows_loop directRows ctx.program ctx.annotations ctx.tables
+      ctx.request heap vs () rows ok1 i ⦃ r =>
+      ∃ result, r = (.Ok result,()) ∧
+      match result, P.parseRows xs.length xs with
+      | none, none => True
+      | some rows, some rows' => RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rows' ∧
+        KeyedLayout heap 0 rows.val (vs.val.map (·.val))
+      | _, _ => False ⦄ := by
   have hlen : xs.length = vs.val.length := by simpa using hvs.length_eq.symm
-  unfold eval.keyed.parse_rows_loop
+  unfold eval.keyed.try_parse_rows_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec eval.heap.Row × Bool × Usize) =>
-      if q.2.1 = true then vs.val.length - q.2.2.val + 1 else 0)
-    (inv := fun q => q.2.2.val ≤ vs.val.length ∧ ∃ rl, RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) q.1.val rl ∧
-      rl.length ≤ q.2.2.val ∧
-      (q.2.1 = true → (KdPR P (xs.drop q.2.2.val)).map (rl ++ ·) = KdPR P xs) ∧
-      (q.2.1 = false → KdPR P xs = none) ∧
-      (q.2.1 = true → KeyedLayout heap 0 q.1.val ((vs.val.map (·.val)).take q.2.2.val)))
-  · rintro ⟨rows, ok1, i⟩ ⟨hi, rl, hrows, hrl, hok, hnok, hlay⟩
+    (measure := fun (q : Unit × alloc.vec.Vec eval.heap.Row × Bool × Usize) =>
+      if q.2.2.1 = true then vs.val.length - q.2.2.2.val + 1 else 0)
+    (inv := fun q => q.2.2.2.val ≤ vs.val.length ∧ ∃ rl, RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) q.2.1.val rl ∧
+      rl.length ≤ q.2.2.2.val ∧
+      (q.2.2.1 = true → (KdPR P (xs.drop q.2.2.2.val)).map (rl ++ ·) = KdPR P xs) ∧
+      (q.2.2.1 = false → KdPR P xs = none) ∧
+      (q.2.2.1 = true → KeyedLayout heap 0 q.2.1.val ((vs.val.map (·.val)).take q.2.2.2.val)))
+  · rintro ⟨⟨⟩,rows, ok1, i⟩ ⟨hi, rl, hrows, hrl, hok, hnok, hlay⟩
     simp only at hi hrows hrl hok hnok hlay ⊢
-    unfold eval.keyed.parse_rows_loop.body
+    unfold eval.keyed.try_parse_rows_loop.body
     cases ok1 with
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      exact ⟨rl, hrows, by simp, fun _ => hnok rfl, by simp⟩
+      have eq : P.parseRows xs.length xs = none := hnok rfl
+      refine ⟨_,rfl,?_⟩
+      rw [eq]
+      trivial
     | true =>
       simp only [↓reduceIte]
       split_ifs with hlt
@@ -388,7 +397,11 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
                   have h1 : ¬ i6.val < (alloc.vec.Vec.len rd.key).val := by scalar_tac
                   omega
                 have hrl2 : rows.val.length = rl.length := kd_rowsRep_length hrows
-                step as ⟨rows1, hrows1⟩
+                obtain ⟨rows1,push,hrows1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec rows
+                  ({ «instance» := k, key_start := i5, key_len := alloc.vec.Vec.len rd.key } :
+                    eval.heap.Row) (by scalar_tac))
+                simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,push,
+                  bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
                 step as ⟨i7, hi7⟩
                 step as ⟨i8, hi8⟩
                 have hn : (alloc.vec.Vec.len rd.key).val = D.key.length := hkl2
@@ -440,40 +453,27 @@ theorem kd_parse_rows_loop_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap)
         have h0 : xs.drop i.val = [] := List.drop_eq_nil_of_le (by omega)
         have := hok rfl
         rw [h0, kd_pr_nil] at this
-        refine ⟨rl, hrows, fun _ => ?_, by simp, fun _ => ?_⟩
-        · simpa using this.symm
-        · have h1 := hlay rfl
-          rwa [hil, ← List.length_map (f := fun x : Usize => x.val), List.take_length] at h1
+        have eq : P.parseRows xs.length xs = some rl := by simpa [KdPR] using this.symm
+        refine ⟨_,rfl,?_⟩
+        rw [eq]
+        have h1 := hlay rfl
+        rw [hil, ← List.length_map (f := fun x : Usize => x.val), List.take_length] at h1
+        exact ⟨hrows,h1⟩
   · exact ⟨hi, rl, hrows, hrl, hok, hnok, hlay⟩
 
 theorem kd_parse_rows_spec (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (P : Program)
     (hp : ProgramRep ctx.program P) (vs : Slice Usize) (xs : List Value)
     (hvs : ValuesRep ctx.program.exprs.nodes.val heap vs xs) :
-    eval.keyed.parse_rows ctx heap vs ⦃ r =>
+    ∃ r, eval.keyed.try_parse_rows directRows ctx heap vs () = ok (.Ok r,()) ∧
       match r, P.parseRows xs.length xs with
       | none, none => True
       | some rows, some rows' => RowsRep ctx.program.exprs.nodes.val heap (vs.val.map (·.val)) rows.val rows' ∧
         KeyedLayout heap 0 rows.val (vs.val.map (·.val))
-      | _, _ => False ⦄ := by
-  unfold eval.keyed.parse_rows
+      | _, _ => False := by
   have hloop := kd_parse_rows_loop_spec ctx heap P hp vs xs hvs (alloc.vec.Vec.new eval.heap.Row)
     true 0#usize [] (by simp [alloc.vec.Vec.new]; exact .nil) (by simp) (by simp)
     (by simp [KdPR]) (by simp) (by simp [KeyedLayout, alloc.vec.Vec.new])
-  refine spec_bind hloop ?_
-  rintro ⟨rows, ok1⟩ ⟨rl, hr, h1, h2, h3⟩
-  cases ok1 with
-  | true =>
-    show spec (if true = true then ok (some rows) else ok none) _
-    simp only [↓reduceIte, spec_ok]
-    have this : P.parseRows xs.length xs = some rl := h1 rfl
-    rw [this]
-    exact ⟨hr, h3 rfl⟩
-  | false =>
-    show spec (if false = true then ok (some rows) else ok none) _
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-    have this : P.parseRows xs.length xs = none := h2 rfl
-    rw [this]
-    trivial
+  obtain ⟨_,run,result,rfl,post⟩ := spec_imp_exists hloop
+  exact ⟨result,run,post⟩
 
 end Lemma.Proofs
-

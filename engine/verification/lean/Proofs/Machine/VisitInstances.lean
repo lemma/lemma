@@ -21,8 +21,7 @@ theorem keep_direct :
 
 def directVisit (size : es.length ≤ W) :
     VisitModel stacks.PlaceStack.Insts.Lemma_irEvalStacksWorkStack
-      (stacks.PlaceStack.Insts.Lemma_irPlanTypingSlot Usize)
-      (stacks.PlaceStack.Insts.Lemma_irPlanTypingSlot (alloc.vec.Vec outcome.Place)) es W where
+      (stacks.PlaceStack.Insts.Lemma_irPlanTypingSlot Usize) es W where
   work := boundedWork
   blocked := Stopped W
   size := id
@@ -68,8 +67,7 @@ theorem keep_checked (physical : VisitHost host m initial) (width : m.bits = Usi
 def checkedVisit (physical : VisitHost host m initial) (width : m.bits = Usize.numBits)
     (es : List Entry) (W : Nat) :
     VisitModel (stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack host)
-      (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot Usize host)
-      (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot (alloc.vec.Vec outcome.Place) host) es W where
+      (stacks.CheckedStack.Insts.Lemma_irPlanTypingSlot Usize host) es W where
   work := checkedWork host m initial physical.toEvalHost width
   blocked := VisitStop host m initial es W
   size := Or.inl

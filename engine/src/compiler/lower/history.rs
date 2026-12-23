@@ -811,7 +811,7 @@ fn boundaries(
 }
 
 pub(crate) fn compile(
-    parsed: &ParseResult,
+    parsed: ParseResult,
     text: &str,
     program: Span,
     h: History,
@@ -839,8 +839,9 @@ pub(crate) fn compile(
     }
     let mut roots = Vec::new();
     let mut selection = h.selection;
-    let catalog = resolve::source_catalog(parsed, text, &program)?;
+    let catalog = resolve::user_catalog(parsed, text, &program, None)?;
     let first = resolve::first_covered(&catalog, &program, selection)?;
+    let mut resolution = resolve::Resolution::new(&catalog);
     let uncovered = first > selection.instant;
     selection.instant = first;
     let mut count = 0;
@@ -848,7 +849,7 @@ pub(crate) fn compile(
     // requested contribution. No application of it is consulted.
     while selection.instant < h.end || roots.is_empty() {
         let mut batch = resolve::resolve_catalog(
-            &catalog,
+            &mut resolution,
             &program,
             selection,
             resources,
@@ -1132,7 +1133,7 @@ pub(crate) fn compile(
     }
     if let Some(selection) = h.consumer {
         let consumer = resolve::resolve_catalog(
-            &catalog,
+            &mut resolution,
             &program,
             selection,
             resources,

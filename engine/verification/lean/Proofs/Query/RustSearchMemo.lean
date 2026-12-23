@@ -37,6 +37,30 @@ def SlotsOrd (es : List eval.outcome.Entry) (slots : List Usize) (i : Nat) : Pro
 def MemoOrd (m : eval.outcome.Memo) : Prop :=
   MemoIndexAgrees m ∧ SlotsOrd m.entries.val m.slots.val m.entries.val.length
 
+/-- The probe index depends only on the sequence of places. Replacing a
+witness keeps every slot, including collision chains, in the same position. -/
+theorem MemoOrd.same_places {m : eval.outcome.Memo} (ord : MemoOrd m)
+    {es : alloc.vec.Vec eval.outcome.Entry}
+    (same : es.val.map (·.place) = m.entries.val.map (·.place)) :
+    MemoOrd {m with entries := es} := by
+  have len : es.val.length = m.entries.val.length := by simpa using congrArg List.length same
+  have before (i : Nat) (e : eval.outcome.Entry) (atIndex : es.val[i]? = some e) :
+      ∃ old, m.entries.val[i]? = some old ∧ old.place = e.place := by
+    have eq := congrArg (fun xs => xs[i]?) same
+    simp only [List.getElem?_map,atIndex,Option.map_some] at eq
+    exact Option.map_eq_some_iff.mp eq.symm
+  obtain ⟨⟨size,slots,unique,found⟩,ordered⟩ := ord
+  exact ⟨⟨by simpa only [len] using size,
+    fun k x hk => by simpa only [len] using slots k x hk,unique,by
+      intro i e atIndex
+      obtain ⟨old,atOld,place⟩ := before i e atIndex
+      rw [← place]
+      exact found i old atOld⟩, by
+    intro i hi e atIndex
+    obtain ⟨old,atOld,place⟩ := before i e atIndex
+    rw [← place]
+    exact ordered i (by rwa [← len]) old atOld⟩
+
 theorem mod_add_inj {H a b n : Nat} (ha : a < n) (hb : b < n)
     (h : (H + a) % n = (H + b) % n) : a = b := by
   rcases Nat.le_total a b with hab | hab

@@ -17,8 +17,10 @@ noncomputable def Program.factorsDim (P : Program) (fs : List (Key × Nat × Nat
 
 /-- The member `l` of the instance at a site is bound by the application that makes it. -/
 def Evidence.Sealed (ev : Evidence) (p : Key) (l : Nat) : Prop :=
-  ∃ q d n f args, p = q ++ [.application n] ∧ ev.site q = some d ∧
-    (∃ o, ev.application d n = some (o, .apply f n args)) ∧ l ∈ args.map Prod.fst
+  (∃ q d n f args, p = q ++ [.application n] ∧ ev.site q = some d ∧
+    (∃ o, ev.application d n = some (o, .apply f n args)) ∧ l ∈ args.map Prod.fst) ∨
+  (∃ q d list j, p = q ++ [.label list,.position j] ∧ ev.site q = some d ∧
+    l ∈ (ev.rowArguments d list).map Prod.fst)
 
 /-- A path names only instances that the request makes: every row `j` it passes through is of a
 list for which the request gives at least `j` rows, and `j` is a position, at least 1. -/

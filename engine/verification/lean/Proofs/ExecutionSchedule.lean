@@ -1,4 +1,5 @@
 module
+public import Proofs.ExecutionKeyStep
 public import Proofs.ExecutionStacks
 public import Proofs.ExecutionVetoStep
 public import Proofs.ExecutionReference
@@ -121,6 +122,23 @@ inductive StepAction (host : Storage M) (m : Machine) (state : M) (prior : List 
       (length : junctionLength π.expr = some es.val.length)
       (cost : JunctionWrites h.cells.val.length es.val.length writes)
       (call : steps.try_junction_at host h memo p b es cursor state = ok (result,out,next)) :
+      StepAction host m state prior next π h.cells.val.length writes
+        (match result with | .Ok _ => none | .Err reason => some reason)
+
+  | keyed {π : Place} {h : heap.Heap} {ctx memo p l index cursor}
+      {next result out writes limit x}
+      (form : π.expr = Lemma.Link.Lists.keyedExpr index x)
+      (cost : KeyStepCost limit writes)
+      (call : steps_lists.try_step_keyed host ctx h memo p (l,index) cursor state =
+        ok (result,out,next)) :
+      StepAction host m state prior next π limit writes
+        (match result with | .Ok _ => none | .Err reason => some reason)
+
+  | lookup {π : Place} {h : heap.Heap} {ctx memo p table}
+      {keys : Slice Usize} {next result out writes}
+      (length : strictArity π.expr = some (keys.val.length + 1))
+      (cost : StrictWrites h.cells.val.length (keys.val.length + 1) writes)
+      (call : steps_lists.try_step_lookup host ctx h memo p table keys state = ok (result,out,next)) :
       StepAction host m state prior next π h.cells.val.length writes
         (match result with | .Ok _ => none | .Err reason => some reason)
 
@@ -308,11 +326,37 @@ def StackHost (host : Storage M) (m : Machine) (initial : M) (tracing : Bool := 
   ∀ {state s events}, StackHistory host m initial tracing state s events →
     ∃ b : Buffer, b.At host state s.items s.top m events
 
+/-- The buffers visible at a single step, independent of how its caller
+arrived at this allocation history. -/
+structure StepBuffers (host : Storage M) (m : Machine) (state : M) (events : List Event) : Prop where
+  list :
+    ∃ (live : M → List Event → Prop) (cell word header stride : Usize),
+      live state events ∧ Collector Usize host m live heap.Heap.ids cell word header stride 8
+  keyed :
+    ∃ live : M → List Event → Prop, live state events ∧ Nonempty (KeyRowsHost host m live) ∧
+      Nonempty (TableHost host m live)
+  strict :
+    ∃ live : M → List Event → Prop, live state events ∧ Nonempty (StrictHost host m live)
+  application :
+    ∃ (live : M → List Event → Prop) (cell word header stride : Usize),
+      live state events ∧ Collector heap.Arg host m live heap.Heap.args cell word header stride 16
+  reference :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ReferenceHost host m state events h
+  literal :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ∀ {d length limit}, Literal d length limit →
+      Nonempty (LiteralBuffers host m state events h d length)
+  inspect :
+    ∀ h : heap.Heap, h.cells.val.length + 2 ≤ Usize.max → ∀ keep answer,
+      Nonempty (InspectionBuffers host m state events h keep answer)
+
 structure EvalHost (host : Storage M) (m : Machine) (initial : M) (tracing : Bool := false) : Prop where
   stack : StackHost host m initial tracing
   list : ∀ {state s events}, StackHistory host m initial tracing state s events →
     ∃ (live : M → List Event → Prop) (cell word header stride : Usize),
       live state events ∧ Collector Usize host m live heap.Heap.ids cell word header stride 8
+  keyed : ∀ {state s events}, StackHistory host m initial tracing state s events →
+    ∃ live : M → List Event → Prop, live state events ∧ Nonempty (KeyRowsHost host m live) ∧
+      Nonempty (TableHost host m live)
   strict : ∀ {state s events}, StackHistory host m initial tracing state s events →
     ∃ live : M → List Event → Prop, live state events ∧ Nonempty (StrictHost host m live)
   application : ∀ {state s events}, StackHistory host m initial tracing state s events →
@@ -331,6 +375,11 @@ structure EvalHost (host : Storage M) (m : Machine) (initial : M) (tracing : Boo
   write : ∀ {state s events}, StackHistory host m initial tracing state s events →
     ∀ e : outcome.Memo, ∃ (b : MemoBuffers host m state events) (capacity : Nat),
       AtCapacity capacity host m b.live b.entry state events e.entries
+
+theorem EvalHost.buffers (b : EvalHost host m initial tracing)
+    (history : StackHistory host m initial tracing state s events) :
+    StepBuffers host m state events :=
+  ⟨b.list history, b.keyed history, b.strict history, b.application history, b.reference history, b.literal history, b.inspect history⟩
 
 /-- The extra heap layout is relevant only when an inspection is reached. -/
 def InspectionLayout (bits : Nat) (E : List Entry) (work : Nat) : Prop :=
@@ -352,6 +401,9 @@ structure StepLayout (bits : Nat) (E : List Entry) (work : Nat) : Prop where
   quantifiers : QuantifierLayout bits E work
   selections : SelectionLayout bits E work
   folds : FoldLayout bits E work
+  keyed : ∀ e ∈ E, ∀ index x, e.place.expr = Lemma.Link.Lists.keyedExpr index x →
+    (3 * work + 4) * 96 < 2 ^ (bits - 1) ∧ (2 * work + 1) * 168 < 2 ^ (bits - 1) ∧
+      max 65536 (3 * work + 1) * 24 < 2 ^ (bits - 1)
 
 def StepStop (host : Storage M) (m : Machine) (initial : M) (E : List Entry)
     (work : Nat) (reason : Stop) (tracing : Bool := false) : Prop :=
@@ -407,6 +459,78 @@ private theorem calculation_layout {bits work bound count E events} {e : Entry}
     exact (before.layout le reads cells items).append
       (last.layout width le (by omega) (fits.arithmetic e mem _ _ form arity))
 
+theorem StepAction.layout {E : List Entry} {work n : Nat} {e : Entry} {next writes result}
+    (step : StepAction host m state events next e.place n writes result)
+    (fits : StepLayout m.bits E work) (mem : e ∈ E) (le : n ≤ work) :
+    Addressable m.bits writes := by
+  generalize he : e.place = operand at step
+  cases step with
+  | run _ _ b _ =>
+    have size := fits.inspection e mem _ (congrArg Place.expr he)
+    exact inspection_step_layout (by omega) b.cellSize b.wordSize b.placeSize
+  | literal size shape few b _ =>
+    obtain ⟨cells,words⟩ := fits.literal e mem _ ((congrArg (fun p : Place => literalWords p.expr) he).trans size)
+    exact literal_layout b shape few (by omega) words
+  | reference cost _ => exact cost.layout fits.reference mem (congrArg Place.expr he) le
+  | list _ cost _ =>
+    obtain ⟨cells,items⟩ := fits.list e mem _ _ (congrArg Place.expr he)
+    exact cost.layout (lt_of_le_of_lt (Nat.mul_le_mul_right 96
+      (Nat.add_le_add_right (Nat.add_le_add_right le _) 1)) cells) items
+  | junction len cost _ =>
+    obtain ⟨reads,cells,items⟩ := fits.junction e mem _
+      ((congrArg (fun p : Place => junctionLength p.expr) he).trans len)
+    exact cost.layout le reads cells items
+  | given shape bound cost _ _ =>
+    obtain ⟨cells,items⟩ := fits.givens e mem _ _ (by rw [he]; exact shape)
+    exact cost.layout (bound.trans le) le cells items
+  | find shape bound cost _ =>
+    obtain ⟨cells,items⟩ := fits.finds e mem _ _ (by rw [he]; exact shape)
+    exact cost.layout bound le cells items
+  | quantifier shape bound cost _ =>
+    obtain ⟨cells,items⟩ := fits.quantifiers e mem _ _ (by rw [he]; exact shape)
+    exact cost.layout bound le cells items
+  | selection shape bound cost _ =>
+    obtain ⟨cells,items⟩ := fits.selections e mem _ _ (by rw [he]; exact shape)
+    exact cost.layout bound le cells items
+  | fold width shape bound cost _ =>
+    obtain ⟨cells,items⟩ := fits.folds e mem _ _ (by rw [he]; exact shape)
+    exact cost.layout width bound le cells items
+  | map bound cost _ =>
+    obtain ⟨cells,items⟩ := fits.rows e mem _ _ (.inr (.inl (congrArg Place.expr he)))
+    exact cost.layout bound le cells items
+  | pair shape bound len cost _ =>
+    have form := congrArg Place.expr he
+    obtain ⟨cells,items⟩ := fits.rows e mem _ _ (by
+      rcases shape with ⟨eq,_⟩ | ⟨eq,_⟩
+      · exact .inl (form.trans eq)
+      · exact .inr (.inr (form.trans eq)))
+    obtain ⟨reads,strictCells,strictItems⟩ := fits.strict e mem 2 (by
+      rcases shape with ⟨eq,_⟩ | ⟨eq,_⟩ <;> rw [form,eq] <;> rfl)
+    cases cost with
+    | basic charge => exact charge.layout (bound.trans le) (by omega) strictCells strictItems
+    | joined _ charge few joined =>
+      exact Addressable.append (charge.layout (bound.trans le) (by omega) strictCells strictItems)
+        (append_capacity cells items bound le few joined)
+    | applied eq => rcases shape with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> cases eq
+  | binary width form length active cost _ | unary width form length active cost _ =>
+    exact calculation_layout fits mem le width ((congrArg Place.expr he).trans form) length active cost
+  | unit shape len cost _ =>
+    obtain ⟨cells,items⟩ := fits.units e mem _ (by rw [he]; exact shape)
+    rw [len] at cells items
+    exact UnitCost.layout cost le (by clear cost; omega) cells items
+  | keyed form cost _ =>
+    obtain ⟨space,tables,items⟩ := fits.keyed e mem _ _ ((congrArg Place.expr he).trans form)
+    exact cost.layout le space tables items
+  | lookup len cost _ | strict len cost _ | endpoint len cost _ | unitScale len cost _ =>
+    obtain ⟨reads,cells,items⟩ := fits.strict e mem _
+      ((congrArg (fun p : Place => strictArity p.expr) he).trans len)
+    exact cost.layout le reads cells items
+  | application _ cost _ =>
+    obtain ⟨cells,items⟩ := fits.application e mem _ _ _ (congrArg Place.expr he)
+    rw [he] at cells
+    exact cost.layout (lt_of_le_of_lt (Nat.mul_le_mul_right 96
+      (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right le _) _) 3)) cells) items
+
 theorem StepStop.refused {E : List Entry} {work : Nat} {reason : Stop}
     (failure : StepStop host m initial E work reason tracing)
     (fits : StepLayout m.bits E work) :
@@ -418,71 +542,7 @@ theorem StepStop.refused {E : List Entry} {work : Nat} {reason : Stop}
   obtain ⟨state,s,events,next,n,writes,hist,le,act,fail⟩ := failure
   have room : Addressable m.bits writes := by
     obtain ⟨e,mem,step⟩ := act
-    generalize he : e.place = operand at step
-    generalize some reason = result at step
-    cases step with
-    | run _ _ b _ =>
-      have size := fits.inspection e mem _ (congrArg Place.expr he)
-      exact inspection_step_layout (by omega) b.cellSize b.wordSize b.placeSize
-    | literal size shape few b _ =>
-      obtain ⟨cells,words⟩ := fits.literal e mem _ ((congrArg (fun p : Place => literalWords p.expr) he).trans size)
-      exact literal_layout b shape few (by omega) words
-    | reference cost _ => exact cost.layout fits.reference mem (congrArg Place.expr he) le
-    | list _ cost _ =>
-      obtain ⟨cells,items⟩ := fits.list e mem _ _ (congrArg Place.expr he)
-      exact cost.layout (lt_of_le_of_lt (Nat.mul_le_mul_right 96
-        (Nat.add_le_add_right (Nat.add_le_add_right le _) 1)) cells) items
-    | junction len cost _ =>
-      obtain ⟨reads,cells,items⟩ := fits.junction e mem _
-        ((congrArg (fun p : Place => junctionLength p.expr) he).trans len)
-      exact cost.layout le reads cells items
-    | given shape bound cost _ _ =>
-      obtain ⟨cells,items⟩ := fits.givens e mem _ _ (by rw [he]; exact shape)
-      exact cost.layout (bound.trans le) le cells items
-    | find shape bound cost _ =>
-      obtain ⟨cells,items⟩ := fits.finds e mem _ _ (by rw [he]; exact shape)
-      exact cost.layout bound le cells items
-    | quantifier shape bound cost _ =>
-      obtain ⟨cells,items⟩ := fits.quantifiers e mem _ _ (by rw [he]; exact shape)
-      exact cost.layout bound le cells items
-    | selection shape bound cost _ =>
-      obtain ⟨cells,items⟩ := fits.selections e mem _ _ (by rw [he]; exact shape)
-      exact cost.layout bound le cells items
-    | fold width shape bound cost _ =>
-      obtain ⟨cells,items⟩ := fits.folds e mem _ _ (by rw [he]; exact shape)
-      exact cost.layout width bound le cells items
-    | map bound cost _ =>
-      obtain ⟨cells,items⟩ := fits.rows e mem _ _ (.inr (.inl (congrArg Place.expr he)))
-      exact cost.layout bound le cells items
-    | pair shape bound len cost _ =>
-      have form := congrArg Place.expr he
-      obtain ⟨cells,items⟩ := fits.rows e mem _ _ (by
-        rcases shape with ⟨eq,_⟩ | ⟨eq,_⟩
-        · exact .inl (form.trans eq)
-        · exact .inr (.inr (form.trans eq)))
-      obtain ⟨reads,strictCells,strictItems⟩ := fits.strict e mem 2 (by
-        rcases shape with ⟨eq,_⟩ | ⟨eq,_⟩ <;> rw [form,eq] <;> rfl)
-      cases cost with
-      | basic charge => exact charge.layout (bound.trans le) (by omega) strictCells strictItems
-      | joined _ charge few joined =>
-        exact Addressable.append (charge.layout (bound.trans le) (by omega) strictCells strictItems)
-          (append_capacity cells items bound le few joined)
-      | applied eq => rcases shape with ⟨_,rfl⟩ | ⟨_,rfl⟩ <;> cases eq
-    | binary width form length active cost _ | unary width form length active cost _ =>
-      exact calculation_layout fits mem le width ((congrArg Place.expr he).trans form) length active cost
-    | unit shape len cost _ =>
-      obtain ⟨cells,items⟩ := fits.units e mem _ (by rw [he]; exact shape)
-      rw [len] at cells items
-      exact UnitCost.layout cost le (by clear cost; omega) cells items
-    | strict len cost _ | endpoint len cost _ | unitScale len cost _ =>
-      obtain ⟨reads,cells,items⟩ := fits.strict e mem _
-        ((congrArg (fun p : Place => strictArity p.expr) he).trans len)
-      exact cost.layout le reads cells items
-    | application _ cost _ =>
-      obtain ⟨cells,items⟩ := fits.application e mem _ _ _ (congrArg Place.expr he)
-      rw [he] at cells
-      exact cost.layout (lt_of_le_of_lt (Nat.mul_le_mul_right 96
-        (Nat.add_le_add_right (Nat.add_le_add_right (Nat.add_le_add_right le _) _) 3)) cells) items
+    exact step.layout fits mem le
   obtain ⟨kind,deny⟩ := fail.denied hist.passed room
   exact ⟨kind,state,s,events,next,n,writes,hist,le,act,deny⟩
 

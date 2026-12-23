@@ -157,17 +157,23 @@ def GivenRep (c : Ctx) (vals : List eval.request.ReqVal) (heap : eval.heap.Heap)
       | some v => ∃ rv, c.req (Φ.keyOf l) = some rv ∧ ReqValRep vals heap v.val rv) ∧
     (g.«open» = true ↔ w.Supplies Φ l)
 
+/-- Physical membership and unbound givens for a set of visited places. -/
+def ClosedOver (c : Ctx) (vals : List eval.request.ReqVal) (heap : eval.heap.Heap)
+    (ps : List Place) (k : eval.query.machine.Closure) (visited : Place → Prop)
+    (cl : eval.query.machine.Closed) : Prop :=
+  cl.closure = k ∧
+  ∃ xs, IdSetRep cl.places xs ∧ (∀ i ∈ xs, i < ps.length) ∧
+    (∀ ρ, (∃ i ∈ xs, ps[i]? = some ρ) ↔ visited ρ) ∧
+    (∀ g ∈ cl.givens.val, g.place.val ∈ xs ∧ GivenRep c vals heap ps (c.widening c.ann) g) ∧
+    ∀ Φ l fb, visited ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
+      ∃ g ∈ cl.givens.val, ps[g.place.val]? = some ⟨Φ, .given l fb⟩
+
 /-- **A closure of the Rust from `π`** in the world of the requests that widen `c`: of its kind, its
 places by their ids in `ps` exactly the places of `Closes`, and its `given`s exactly those among
 them that no argument binds. -/
 def ClosedRep (c : Ctx) (vals : List eval.request.ReqVal) (heap : eval.heap.Heap)
     (ps : List Place) (k : eval.query.machine.Closure) (π : Place)
     (cl : eval.query.machine.Closed) : Prop :=
-  cl.closure = k ∧
-  ∃ xs, IdSetRep cl.places xs ∧ (∀ i ∈ xs, i < ps.length) ∧
-    (∀ ρ, (∃ i ∈ xs, ps[i]? = some ρ) ↔ Closes (c.widening c.ann) π k ρ) ∧
-    (∀ g ∈ cl.givens.val, g.place.val ∈ xs ∧ GivenRep c vals heap ps (c.widening c.ann) g) ∧
-    ∀ Φ l fb, Closes (c.widening c.ann) π k ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
-      ∃ g ∈ cl.givens.val, ps[g.place.val]? = some ⟨Φ, .given l fb⟩
+  ClosedOver c vals heap ps k (Closes (c.widening c.ann) π k) cl
 
 end Lemma.Link

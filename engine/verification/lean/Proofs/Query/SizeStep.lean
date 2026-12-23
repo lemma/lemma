@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.SizeRuns
 
@@ -15,15 +16,15 @@ open Lemma.Link Lemma.Link.QuerySearch Lemma.Ir Lemma.Ir.AbsStep Lemma.Machine C
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
 open Lemma.Link.QueryTable Lemma.Link.HeapSpec Lemma.Link.MemoSpec
 
+theorem listLen_of_asList {x : Value} {ts : List Thunk} (hx : x.asList? = some ts) : (Outcome.val x).listLen = ts.length := by
+  cases x <;> simp only [Value.asList?, Option.some.injEq, reduceCtorEq] at hx <;> subst hx <;>
+    simp [Outcome.listLen]
+
 theorem outLen_le {ns : List ir.program.Node} {h : eval.heap.Heap} {o : eval.outcome.Outcome}
     {o' : Outcome} (ho : OutcomeRep ns h o o') : outLen h.cells.val o ≤ o'.listLen := by
   cases ho with
   | violation => exact Nat.zero_le _
   | @val v x hv =>
-    have hlen : ∀ ts, x.asList? = some ts → (Outcome.val x).listLen = ts.length := by
-      intro ts hx
-      cases x <;> simp only [Value.asList?, Option.some.injEq, reduceCtorEq] at hx <;> subst hx <;>
-        simp [Outcome.listLen]
     obtain ⟨r, hr, hp⟩ := Lemma.Proofs.spec_imp_exists (Lists.list_len_spec h v x hv)
     have hn := (eval_cells_list_len h v).out hr
     cases hx : x.asList? with
@@ -33,7 +34,7 @@ theorem outLen_le {ns : List ir.program.Node} {h : eval.heap.Heap} {o : eval.out
       | none => exact hp.elim
       | some n =>
         have := hn n rfl
-        rw [hlen ts hx]
+        rw [listLen_of_asList hx]
         change listLen _ _ ≤ _
         have : n.val = ts.length := hp
         omega
@@ -260,7 +261,7 @@ theorem eval_query_astep_search (P : SearchAt w A look heap ps R place π mode f
     (hS : Searched w w₀ A S π (modeOf' mode) ps F) (hm : Late.MadeP w A S π)
     (B : RuleBounds w₀ A S N W L C) (fixed : Slice eval.outcome.Entry) (hfx : fixed.val = fixedR)
     (more : alloc.vec.Vec eval.outcome.Place) (hmore : more.val.length ≤ heapRoom) :
-    Post (eval.query.astep.search heap look place mode fixed more)
+    Post (Lemma.Link.QueryLists.directSearch heap look place mode fixed more)
       (SearchSize heap fixed.val.length more.val.length N) := by
   obtain ⟨hfin, hN⟩ := B.runs (hS.seen.made hm) (fixed_trial P hS)
   have H := P.hyp
@@ -268,21 +269,27 @@ theorem eval_query_astep_search (P : SearchAt w A look heap ps R place π mode f
   obtain ⟨m0, hm0, hm0e, hm0o⟩ := Lemma.Proofs.spec_imp_exists new_ord_spec
   have hndR : (fixed.val.map (·.place)).Nodup :=
     nodup_of_forall₂ (fun e e' x x' he he' hee => Lemma.Link.Lists.placeFun (hee ▸ he.1) he'.1) P.fixRep P.fix.nodup
-  obtain ⟨m1, hm1, hm1v⟩ := Lemma.Proofs.spec_imp_exists (search_loop0_spec fixed hndR
+  obtain ⟨_, hm1, m1, rfl, hm1v⟩ := Lemma.Proofs.spec_imp_exists (search_memo_loop_spec fixed hndR
     (by have : fixed.val.length + P.loop.D + 2 ≤ Usize.max := H.fixed; omega) ⟨hm0e, hm0o⟩)
   obtain ⟨g0, hg0, hg0v⟩ := Lemma.Proofs.spec_imp_exists (gathered_new_spec P.loop.nodes heap)
   obtain ⟨k0, hk0, hk0e, hk0w⟩ := Lemma.Proofs.spec_imp_exists TableSpec.new_spec
   obtain ⟨c0, hc0e, hc0⟩ : ∃ c0, eval.query.astep.Choices.new = .ok c0 ∧ ChoicesRep c0 [] :=
     ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, fun i f hf => by simp at hf⟩
   refine post_mono ?_ fun x hx => SearchSize.mono hx ((treeCost_le P hS hfin).trans hN)
-  unfold eval.query.astep.search
-  simp only [hm0, hm1, hc0e, bind_ok, hg0, hk0]
-  refine search_loop H (node_grow P hS) hmore _ _ _ _ _ _ _ _
+  have start := gathered_start hg0
+  unfold Lemma.Link.QueryLists.directSearch eval.query.astep.try_search
+  simp only [eval.query.astep.search_memo,
+    plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer.begin,
+    hm0,hm1,hc0e,bind_ok,start,hk0,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+    eval.query.astep.lists.allocated,plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index]
+  refine post_bind (search_loop H (node_grow P hS) hmore _ _ _ _ _ _ _ _
     ⟨Kept.refl P.env.wf.2.2.1 P.env.small, fun _ => ⟨[], [], ⟨hc0, hm1v, .nil, .nil _,
       (List.append_nil _).symm ▸ P.fix.nodup, P.fixRep⟩, accAt_root hg0v hk0e hk0w, .inl rfl⟩, fun h => absurd h (by simp)⟩
-    ⟨0, Grew.refl _, ?_, by simp, Nat.zero_le _, fun _ => Nat.zero_le _⟩
+    ⟨0, Grew.refl _, ?_, by simp, Nat.zero_le _, fun _ => Nat.zero_le _⟩) ?_
   · have := hg0v.2.1.1.length_eq
     simp only [List.length_nil] at this
     omega
+  · rintro ⟨res,h,rest,⟨⟩⟩ hs
+    exact post_ok.mpr hs
 
 end Lemma.Size

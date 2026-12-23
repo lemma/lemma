@@ -145,7 +145,7 @@ theorem formOk_index (hΓ : Scope.WF P Γ) (l : Expr) (kids : List Ty)
     have hne := wf_instDefs_nonempty hwE hs0
     have hkp0 := keyParts_eq_some (keyParts_mono hkp hss hne)
     have hw0 : Ty.WF P Γ.definition (.keyed s0 ps) :=
-      ⟨keyParts_mono hkp hss hne, hw.2.1, hw.2.2⟩
+      ⟨keyParts_mono hkp hss hne, hw.2⟩
     exact ⟨_, by simp [comb, hE, hs0, hkp0, hw0], Ty.Sub.keyed hss⟩
   · cases hE : listBase P Γ.definition kl with
     | none => simp [comb, hE] at h

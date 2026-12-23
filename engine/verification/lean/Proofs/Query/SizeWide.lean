@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.SizeEnsure
 public import Proofs.Query.WorldWide
@@ -153,7 +154,7 @@ theorem Rested.room (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c
 theorem id_held (wd : eval.query.world.World) (heap : eval.heap.Heap) (p : eval.outcome.Place) :
     Post (eval.query.world.World.id wd p) fun r => OnErr r.1 (Full (held wd heap)) ∧
       (held r.2 heap = held wd heap ∨ r.2.table.places.val = wd.table.places.val ++ [p]) := by
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   refine post_bind (eval_query_table_PlaceTable_len _) fun n hn => post_bind (eval_storage_room _) fun r0 h0 => ?_
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -177,6 +178,16 @@ theorem ensure_finished {w : Late.World} (rep : WorldRep nodes c w wd heap ps) (
           spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask r.2.1 ps1 [] ≤
             spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps [] := by
   unfold eval.query.world.World.ensure
+  refine post_bind (P := fun r => OnErr r.1 (Full (held wd heap)) ∧
+      held r.2.1 r.2.2.1 = held wd heap ∧ r.2.1.finished.val.count true = wd.finished.val.count true ∧
+        ∀ ps1, PlaceTableRep nodes r.2.2.1 r.2.1.table ps1 →
+          spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask r.2.1 ps1 [] ≤
+            spare (c.widening c.ann) c.ann S P rt.step rt.path rt.ask wd ps []) ?_ ?_
+  swap
+  · rintro ⟨r,t,g,⟨⟩⟩ h
+    exact post_ok.mpr h
+  unfold eval.query.world.World.try_ensure
+  simp only [WorldStorage.try_id_eq,Std.bind_assoc,uncurry,bind_ok]
   refine post_bind (post_and (post_spec (WorldId.world_id_core rep.toWorldCore hp)) (post_and (id_held wd heap pi)
     (id_spare (K0 := rt.step) (M := rt.path) (J := rt.ask) (w₀ := c.widening c.ann) (A := c.ann) (S := S) (P := P)
       rep.toWorldCore hp))) ?_
@@ -252,7 +263,7 @@ theorem record_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c
     Post (eval.query.world.World.record wd heap pi) fun r => OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧
         ∀ q, r.1 = .Ok q → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2 ps' ∧
           owed c S P rt b r.2.1 r.2.2 ps' ≤ owed c S P rt b wd heap ps ∧ GStep nodes wd heap ps r.2.1 r.2.2 ps' := by
-  unfold eval.query.world.World.record
+  rw [Lemma.Link.WorldEnsure.record_eq]
   refine post_bind (ensure_owed V R hp hm) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢

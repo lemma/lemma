@@ -1,5 +1,6 @@
 module
 public import Proofs.RankFamC1
+public import Proofs.RankFamA1
 
 /-! The preservation lemma of `given` (`ReadsSup`, `Ranked`): the places that its rule reads are
 framed and ranked, and its outcome is ranked. -/
@@ -28,15 +29,15 @@ theorem given_of_isGiven {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) 
 
 /-- The rows that a request makes of a list of the instance `d0` at the path `p`: the row paths are
 at the site of the definition of their elements, and a request key below a row is of a `given`. -/
-theorem rows_ok {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {p : Key}
-    {d0 l dd : Nat} {D : Definition} {m : MemberDecl}
-    (hsite : ∀ d, c.evidence.site p = some d → d = d0)
-    (hD : c.prog.definitions[d0]? = some D) (hm : D.member l = some m)
-    (hr : c.req (p ++ [.label l]) ≠ none)
+theorem rows_ok {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {i : Instance}
+    {l dd : Nat} {D : Definition} {m : MemberDecl}
+    (hsite : ∀ d, c.evidence.site i.path = some d → d = i.definition)
+    (hD : c.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
+    (hr : c.req (i.path ++ [.label l]) ≠ none)
     (hty : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) (j : Nat) :
-    (∀ d, c.evidence.site (p ++ [.label l, .position j]) = some d → d = dd) ∧
-      InstReq c (.mk dd (p ++ [.label l, .position j]) []) := by
-  have hs : ∀ d, c.evidence.site (p ++ [.label l, .position j]) = some d → d = dd := by
+    (∀ d, c.evidence.site (i.path ++ [.label l, .position j]) = some d → d = dd) ∧
+      InstReq c (c.prog.rowInstance i l dd j) := by
+  have hs : ∀ d, c.evidence.site (i.path ++ [.label l, .position j]) = some d → d = dd := by
     intro d hd
     obtain ⟨d0', D0, m0, hs0, hD0, hm0, hty0⟩ := FramesSitedProof.site_row_inv (Ctx.sitesRight c) hd
     have h0 := hsite d0' hs0
@@ -49,13 +50,16 @@ theorem rows_ok {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {p : Key}
     · exact h0.symm
     · exact h0.symm
   refine ⟨hs, fun q l₀ k hq => ?_, fun l' hk => ?_⟩
-  · simp only [Instance.path] at hq
+  · simp only [Program.rowInstance, Instance.path] at hq
     have h1 := List.append_inj' hq (by simp)
     obtain ⟨rfl, hn⟩ := h1
     simp only [List.cons.injEq, Segment.label.injEq, Segment.position.injEq, and_true] at hn
     obtain ⟨rfl, -⟩ := hn
     exact hr
-  · refine ⟨by simp [Instance.argument, Instance.arguments], ?_⟩
+  · obtain ⟨owner,field,d0,_,_,key,hs0,_⟩ := hS.intake.legal _ hr
+    obtain ⟨rfl,_⟩ := List.append_inj' key (by simp)
+    rw [hsite d0 hs0] at hs0
+    refine ⟨RecursiveRows.row_key_unbound hS.intake hD hm hs0 hk, ?_⟩
     intro D' m' hD' hm'
     obtain ⟨p', l2, d, D1, m1, hkey, hs1, hD1, hm1, hg, -⟩ := hS.intake.legal _ hk
     have h1 := List.append_inj' hkey (by simp)
@@ -96,12 +100,54 @@ theorem frameRk_noArgs {c : Ctx} {A : Annotations} {i : Instance} (harg : i.argu
     subst hd
     exact ((infra).frameOfInstance c.prog A i hty).2
 
+/-- A supplied row has a fresh child path. Its arguments can only
+suspend typed members of the immediate owner. -/
+theorem row_frame {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : Frame}
+    {l r j : Nat} {D : Definition} {m : MemberDecl}
+    (good : FrameRk c A Φ) (hd : c.prog.definitions[Φ.instance.definition]? = some D)
+    (hl : D.member l = some m)
+    (decl : m.ty = .list (.inst {r}) ∨ m.ty = .list (.row r))
+    (req : InstReq c (c.prog.rowInstance Φ.instance l r j))
+    (site : ∀ d, c.evidence.site (Φ.instance.path ++ [.label l,.position j]) = some d → d = r) :
+    FrameRk c A (c.prog.rowInstance Φ.instance l r j).sizeFrame := by
+  let row := c.prog.rowInstance Φ.instance l r j
+  let S : Frame → Prop := fun f => FrameRk c A f ∨ f = row.sizeFrame
+  have sub : ∀ f, FrameRk c A f → S f := fun _ h => Or.inl h
+  have valid := (hS.typed.2.2 _ D hd).2.1 m (List.mem_of_find?_eq_some hl)
+  have typed : InstTy c.prog A row :=
+    RecursiveRows.row_typed hd hl decl valid.2.2.2.2.2.2.2.2.2
+      (RankFamE.frameRk_closed good).2.2.2.2.2.1
+      (fun s hs => ((hS.typed.2.2 _ D hd).2.1 s hs).2.2.2.1) j
+  refine ⟨S, Or.inr rfl, ?_⟩
+  intro f hf
+  rcases hf with prior | rfl
+  · exact (RankFamE.frameRk_closed prior).mono sub
+  refine RankA.sizeFrame_closed ?_ ?_ req typed site
+  · intro x e f bound
+    obtain ⟨y,s,mem,hs,eq⟩ := RecursiveRows.row_argument_inv hd hl bound
+    cases eq
+    obtain ⟨R,_,ok⟩ := RecursiveRows.assignments_of_capture hS hd hl decl mem
+    have lab : s.label = y := by simpa using List.find?_some hs
+    have occ : OccR c.prog A Φ.instance.definition ⟨Φ.instance.definition,[]⟩ []
+        (Φ.instance.frame y).operators (Φ.instance.frame y).owner s.expr
+        (A.member Φ.instance.definition y) := by
+      rw [← lab]
+      exact .member hd (List.mem_of_find?_eq_some hs)
+    have tied := Ctx.tied_of_occ (π := ⟨Φ.instance.frame y,s.expr⟩)
+      (c := c) (hS.member_not_sizeOf hd hs) rfl occ
+    have moved : FrameRk c A (Φ.instance.frame y) := good.move rfl rfl
+    exact ⟨⟨⟨_,_,tied⟩,moved.tiedTy _,sub _ moved⟩,_,_,tied,
+      RecursiveRows.captured_below hd ok mem⟩
+  · intro x fb v bound
+    obtain ⟨_,_,_,_,eq⟩ := RecursiveRows.row_argument_inv hd hl bound
+    cases eq
+
 /-- The value that a supplied value is read to is ranked, when the rows that it makes are good. -/
 theorem readsSup_rank {c : Ctx} {A : Annotations} {M : Memo} {Φ : Frame} {i : Instance}
     {l : Nat} {Tm T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {κ : Place}
     (hrow : ∀ dd j, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) →
-      FrameRk c A (Instance.mk dd (i.path ++ [.label l, .position (j + 1)]) []).sizeFrame ∧
-        InstReq c (.mk dd (i.path ++ [.label l, .position (j + 1)]) []))
+      FrameRk c A (c.prog.rowInstance i l dd (j + 1)).sizeFrame ∧
+        InstReq c (c.prog.rowInstance i l dd (j + 1)))
     (h : ReadsSup c M Φ i l Tm T rv rs o) : ∀ v, o = .val v → ValRk c A (FrameRk c A) κ v := by
   intro v hv
   by_cases hT : ∀ e, T ≠ .list e
@@ -163,8 +209,8 @@ theorem rankFam_given : RankFam Fam.given := by
   | @givenSupplied Φ' l' fb' D m rv rr o' hb hD hm hr hs =>
     refine RankFamC.readsSup_rank ?_ hs v hv
     intro dd j hty
-    obtain ⟨hs', hq⟩ := RankFamC.rows_ok hS hcl.2.2.2.2.2.2.1 hD hm (by rw [hr]; simp) hty (j + 1)
-    exact ⟨RankFamC.frameRk_noArgs rfl hq (InstTy.mk (by simp) (by simp)) hs', hq⟩
+    obtain ⟨hs', hq⟩ := RankFamC.rows_ok (i := Φ.instance) hS hcl.2.2.2.2.2.2.1 hD hm (by rw [hr]; simp) hty (j + 1)
+    exact ⟨RankFamC.row_frame hS hFr.2.2.2 hD hm hty hq hs', hq⟩
   | givenFallback hb hr h =>
     obtain ⟨-, hR⟩ := hM _ _ h
     exact RankFamE.valRk_lower (hlow _ (List.mem_singleton_self _))

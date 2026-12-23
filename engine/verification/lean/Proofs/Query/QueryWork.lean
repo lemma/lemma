@@ -1,14 +1,9 @@
 module
+public import Proofs.Query.SizeSelect
 
-public import Proofs.Query.SizeClose
-public import Proofs.Query.WorkCaps
-public import Proofs.Query.Contracts
-public import Proofs.WorksRuns
-
-/-! **The work of `query`** (`queryCost`, `queryWork_holds`): a formula in the counts of the places, the
-instances and the runs of the world of the requests that widen the request, and in the sizes of the program and
-the request. `query` does not stop when the machine has the indices that the heap it starts in and this
-work ask. -/
+/-! The widening world supplies the closures and graphs. Only a root with a
+possible present source starts the accepting solver, which sees an empty request
+and can reach different places. The returned heap carries that work forward. -/
 
 @[expose] public section
 
@@ -19,21 +14,6 @@ namespace Lemma.Size
 open Lemma.Link Lemma.Link.QueryContract Lemma.Ir Lemma.Ir.AbsStep Classical
 open Lemma.Link.QueryTable Lemma.Link.HeapSpec Lemma.Link.WorldEnsure
 
-/-- The caps of what a query in the world `w` reads and records, when it starts with `S`. -/
-noncomputable def capsOf (c : Ctx) (w : World) (S : Start) : Caps where
-  places := w.places c.ann S
-  walk := w.instances c.ann S
-  insts := w.forms c.ann S
-  lists := 1
-  len := w.listLen c.ann S
-  elems := w.elems c.ann S
-  members := c.prog.mostMembers
-  keys := c.prog.mostKeys
-  apps := c.prog.applicationCount c.ann
-  tree := c.valueCost
-  units := c.valueUnits
-  path := c.valuePath
-
 /-- What the rounds of `World::ensure` add together in the world `w`: for each place the three steps that
 compute its record, for each path of the request that it meets its rows, and for each place that a rule
 asks for a run of the rule. -/
@@ -41,10 +21,8 @@ noncomputable def roundsCost (c : Ctx) (w : World) (S : Start) : Nat :=
   roundAdds (capsOf c w S) c.prog.mostParts c.requestPaths c.valueCost (w.places c.ann S) (w.runs c.ann S)
     (w.width c.ann S) (w.cost c.ann S) (w.asks c.ann S)
 
-/-- What `query` adds to the heap, its tables and its graphs, at the place `π`: the first way, the rounds, the
-walks to the units that a `given` may name (once for each member), the two closures (`Pending` and `Reaches`), and what the graphs
-read of the program and the request. -/
-noncomputable def queryCost (c : Ctx) (π : Place) : Nat :=
+/-- The widening traversal, parameterized by the pending call. -/
+noncomputable def traversalCost (c : Ctx) (π : Place) (pending : Nat) : Nat :=
   let w := c.widening c.ann
   let S := π.frame.start
   let P := w.places c.ann S
@@ -52,49 +30,77 @@ noncomputable def queryCost (c : Ctx) (π : Place) : Nat :=
   let D := c.prog.definitions.length
   let E := c.prog.memberCount + c.prog.applicationCount c.ann
   1 + roundsCost c w S + P * (1 + walkAdds (capsOf c w S) U) + c.prog.memberCount * readsAdds (capsOf c w S) U +
-    2 * closeAdds P +
+    pending + closeAdds P +
     (P + D + 3 * E * (D + 1) + E + 2 + c.valueCost + U)
+
+/-- The two ordinary closures, before selecting viable pending roots. -/
+noncomputable def wideningCost (c : Ctx) (π : Place) : Nat :=
+  traversalCost c π (closeAdds ((c.widening c.ann).places c.ann π.frame.start))
+
+/-- The pending call uses only its initial ID when the root cannot be pending. -/
+noncomputable def queryCost (c : Ctx) (π : Place) : Nat :=
+  traversalCost c π (pendingCost c π ((c.widening c.ann).places c.ann π.frame.start))
+
+theorem queryCost_settled {c : Ctx} {π : Place}
+    (h : ¬ MayBePresent (c.widening c.ann) π) :
+    queryCost c π + (c.widening c.ann).places c.ann π.frame.start * 2 = wideningCost c π := by
+  simp only [queryCost,wideningCost,traversalCost,pendingCost,ite_eq_right h,closeAdds]
+  omega
+
+/-- The two worlds have independent place counts. Each has one initial
+way, and only the smaller reserve can be used in both phases. -/
+noncomputable def sharedReserve (c : Ctx) (π : Place) : Nat :=
+  selectionReserve c π ((c.widening c.ann).places c.ann π.frame.start)
+
+theorem sharedReserve_lt (c : Ctx) (π : Place) : sharedReserve c π < mustCost c π := by
+  have one : 1 ≤ mustEnsureCost c π.frame.start := by
+    unfold mustEnsureCost ensureLen
+    exact Nat.le_add_right _ _
+  have paid := Nat.mul_le_mul_left ((c.possible c.ann).places c.ann π.frame.start) one
+  rw [Nat.mul_one] at paid
+  unfold sharedReserve selectionReserve mustCost mustAdds
+  dsimp only
+  omega
+
+theorem queryCost_pending {c : Ctx} {π : Place}
+    (h : MayBePresent (c.widening c.ann) π) :
+    queryCost c π + sharedReserve c π = wideningCost c π + mustCost c π := by
+  have lt := sharedReserve_lt c π
+  unfold sharedReserve at lt ⊢
+  simp only [queryCost,wideningCost,traversalCost,pendingCost,ite_eq_left h,closeAdds,selectionCharge]
+  omega
+
+/-- Exactly when the two ordinary closure allowances suffice for this bound. -/
+theorem queryCost_le_widening_iff (c : Ctx) (π : Place) :
+    queryCost c π ≤ wideningCost c π ↔ ¬ MayBePresent (c.widening c.ann) π := by
+  constructor
+  · intro le present
+    have := sharedReserve_lt c π
+    have eq := queryCost_pending present
+    omega
+  · intro settled
+    exact Nat.le.intro (queryCost_settled settled)
+
+/-- A pending root can share the two worlds' place and way allowances.
+A settled root saves both visits charged for each pending place. -/
+theorem query_room64_iff (c : Ctx) (π : Place) :
+    64 * (totalWork c + queryCost c π) < 2 ^ 64 ↔
+      if MayBePresent (c.widening c.ann) π then
+        64 * (totalWork c + wideningCost c π + mustCost c π) <
+          2 ^ 64 + 64 * sharedReserve c π
+      else
+        64 * (totalWork c + wideningCost c π) <
+          2 ^ 64 + 64 * ((c.widening c.ann).places c.ann π.frame.start * 2) := by
+  split
+  · rename_i h
+    have := queryCost_pending h
+    omega
+  · rename_i h
+    rw [← queryCost_settled h]
+    omega
 
 variable {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {w₀ : World} {S : Start}
 
-theorem usize_max_lt {n : Nat} (h : 64 * n < 2 ^ Usize.numBits) : ¬ Full n := by
-  have e : Usize.max = 2 ^ Usize.numBits - 1 := by simp [Usize.max]
-  unfold Full
-  omega
-
-theorem capsOf_caps : CapsOf (capsOf c w₀ S) (w₀.places c.ann S) (w₀.instances c.ann S) (w₀.forms c.ann S) (w₀.listLen c.ann S)
-    (w₀.elems c.ann S) :=
-  ⟨Nat.le_refl _, Nat.le_refl _, rfl, rfl, rfl, Nat.le_refl _⟩
-
-/-- A new world holds one way. -/
-theorem world_new_held (kind : eval.query.world.Kind) :
-    Post (eval.query.world.World.new ctx kind) fun W => W.ways.ways.val.length = 1 ∧ W.global_sets.val = [] ∧
-      W.prev.val = [] ∧ W.globals.entries.val = [] := by
-  unfold eval.query.world.World.new
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_spec (QueryWays.ways_new_spec 0)) fun ws hws => ?_
-  refine post_bind (post_true _) fun _ _ => post_bind (post_spec TableSpec.new_spec) fun kt hkt => ?_
-  exact post_ok.mpr ⟨hws.1, rfl, rfl, hkt.1⟩
-
-/-- A new world holds no place: it is at rest. -/
-theorem rested_new {w : Late.World} {W : eval.query.world.World} (hctx : CtxRep ctx heap c) (hwf : WfCtx ctx heap)
-    (hfin : {k | c.req k ≠ none}.Finite) (hroom : ¬ Full c.valueCost)
-    (hW : WorldRep ctx.program.exprs.nodes.val c w W heap []) (hWc : W.ctx = ctx) (hprev : W.prev.val = [])
-    (hout : w.cut → ∀ π o, ¬ w.out π o) (hT : Late.MadeTable w c.ann S) :
-    Rested (capsOf c w₀ S) ctx ctx.program.exprs.nodes.val c w w₀ S W heap [] := by
-  have hrec : W.table.records.val = [] := List.length_eq_zero_iff.mp (by rw [hW.table.2.2.1]; rfl)
-  have hf : W.finished.val = [] := List.length_eq_zero_iff.mp (by rw [hW.finishedLen]; rfl)
-  refine ⟨hW, hwf.2.2.1, fun i ρ h => by simp at h, ?_, ⟨hWc, progCap_of hctx hwf hfin rfl rfl rfl rfl, ?_, ?_, ?_,
-    fun v hv => named_within hctx hwf.2.2.1 hfin hroom hv⟩, fun hc π o h => absurd h (hout hc π o), hT⟩
-  · exact ⟨by simp [hf], fun i r h => by simp [hf] at h, fun r h => by simp [hprev] at h⟩
-  · intro r h; simp [hrec] at h
-  · intro r h; simp [hprev] at h
-  · simp [hf]
-
-/-- What a new world holds and may still add. -/
 theorem due_new {W : eval.query.world.World} {e q t : Nat} {C : Caps} {P N K L Wd : Nat} {A : Annotations}
     (ht : W.table.places.val.length = 0) (hw : W.ways.ways.val.length = 1) (hg : W.global_sets.val = []) :
     due w₀ A S P (stepAdds C e q t P N Wd K) (metLen Wd K) L W heap [] [] ≤
@@ -141,7 +147,7 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     (w₀.cost c.ann S), metLen (w₀.width c.ann S) (w₀.cost c.ann S), runLen C c.prog.mostParts P (w₀.runs c.ann S)⟩
     with hrt
   have hcost : queryCost c π = 1 + (3 * P * rt.step + P * rt.path + w₀.asks c.ann S * rt.ask) +
-      P * (1 + walkAdds C U) + c.prog.memberCount * readsAdds C U + 2 * closeAdds P + (P + c.prog.definitions.length +
+      P * (1 + walkAdds C U) + c.prog.memberCount * readsAdds C U + pendingCost c π P + closeAdds P + (P + c.prog.definitions.length +
       3 * (c.prog.memberCount + c.prog.applicationCount c.ann) * (c.prog.definitions.length + 1) +
       (c.prog.memberCount + c.prog.applicationCount c.ann) + 2 + c.valueCost + U) := rfl
   have hroom : ¬ Full c.valueCost := fun h => hno (h.mono (by rw [hcost]; omega))
@@ -154,6 +160,7 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     obtain ⟨e, he, rfl⟩ := hin.entry
     exact ⟨wide_good (QueryDepthW.Rank.answer_good_widening hS _ hT e he),
       Works.hold_start (fun i h => .start h) fun Φ op t j h => .start h⟩
+  obtain ⟨entry, hentry, hep⟩ := hin.entry
   have main : Post (eval.query ctx heap1 memo place) fun r => ∃ g, r.1 = .Ok g := by
     unfold eval.query
     refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
@@ -177,20 +184,25 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
       unfold owes owed wideDue
       rw [hkeys, List.length_nil, Nat.sub_zero, ← hw₀]
       omega
-    refine post_bind (post_and (post_spec (close_spec hin hW hWc hWk (heapExtends_refl heap1) hwf.2.2.1
-      (place := place) .Pending)) (close_goes hU V R hWk hK hin.place hm .Pending)) ?_
+    have hp : PlaceRep ctx.program.exprs.nodes.val heap1 place entry.place := hep.symm ▸ hin.place
+    have hm' : Late.MadeP (wide c) c.ann S entry.place := hep.symm ▸ hm
+    refine post_bind (post_and (post_spec (CloseLoop.viable_pending_spec hS hT hentry hin.representable
+      hin.precision hW hWk hwf.2.2.1 (vals := ctx.request.values.val) (by rw [hWc]) hp))
+      (pending_goes hT hentry hU V R hWk hK hp hm')) ?_
     rintro ⟨r1, W1, heap2⟩ ⟨h1, e1, g1⟩
     dsimp only at h1 e1 g1 ⊢
+    rw [hep] at h1 e1 g1
+    unfold closeAdds at hcost
     refine post_branch (fun cl hr => ?_) (fun e hr => ?_) <;> subst hr
     swap
     · exact absurd (Full.mono e1 (by rw [hcost]; omega)) hno
     obtain ⟨hg1, ps1, G1⟩ := g1 cl rfl
-    obtain ⟨hext1, hwf1, hctx1, hkind1, ps1', -, hW1, hcl1⟩ := h1
+    obtain ⟨ps1', ⟨hext1, hwf1, hctx1, hkind1, -, -, hW1⟩, hcl1⟩ := h1
     obtain rfl := places_unique G1.rest.rep.table hW1.table
     have s1 := G1.size
     have c1 : heap2.cells.val.length ≤ owes c S P rt (1 + walkAdds C U) (readsAdds C U) W1 heap2 ps1' :=
       le_trans (by unfold held; omega) (held_le_owes W1 heap2 ps1')
-    refine post_bind (post_spec (needed_graph_spec hin hwf1 hcl1)) fun r2 h2 => ?_
+    refine post_bind (post_spec (viable_graph_spec hin hwf1 hcl1)) fun r2 h2 => ?_
     refine post_branch (fun kg hr => ?_) (fun e hr => ?_) <;> subst hr
     swap
     · refine absurd ?_ hno
@@ -204,11 +216,13 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     dsimp only at h3 e3 g3 ⊢
     refine post_branch (fun cl2 hr => ?_) (fun e hr => ?_) <;> subst hr
     swap
-    · exact absurd (Full.mono e3 (by rw [hcost]; omega)) hno
+    · unfold closeAdds at e3
+      exact absurd (Full.mono e3 (by rw [hcost]; omega)) hno
     obtain ⟨hg2, ps2, G2⟩ := g3 cl2 rfl
     obtain ⟨hext2, hwf2, hctx2, hkind2, ps2', -, hW2, hcl2⟩ := h3
     obtain rfl := places_unique G2.rest.rep.table hW2.table
     have s2 := G2.size
+    unfold closeAdds at s2
     have c2 : heap3.cells.val.length ≤ owes c S P rt (1 + walkAdds C U) (readsAdds C U) W2 heap3 ps2' :=
       le_trans (by unfold held; omega) (held_le_owes W2 heap3 ps2')
     have hctx2' := hctx2.trans (hctx1.trans hWc)
@@ -220,5 +234,31 @@ theorem queryWork_holds : QueryWork fun c _ π => queryCost c π := by
     · rw [hctx2'] at h4
       exact absurd ((graph_stop_full hctx hwf hfin h4 hg2).mono (by rw [hcost]; omega)) hno
   exact Post.out main heq
+
+/-- The widening budget alone still proves completion for every root
+that cannot have a present source, on either word width. -/
+theorem queryWork_settled {memo : eval.outcome.Memo}
+    {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (inputs : QueryInputs ctx heap c memo es place π)
+    (settled : ¬ MayBePresent (c.widening c.ann) π)
+    (room : 64 * (heap.cells.val.length + wideningCost c π) < 2 ^ Usize.numBits) :
+    ∀ r heap2, eval.query ctx heap memo place = .ok (r, heap2) → ∃ g, r = .Ok g :=
+  queryWork_holds ctx heap c memo es place π inputs
+    (lt_of_le_of_lt (Nat.mul_le_mul_left _ (Nat.add_le_add_left
+      ((queryCost_le_widening_iff c π).mpr settled) _)) room)
+
+/-- A pending query can finish when the two separate allowances would
+exceed the index budget by up to the reserve they share. -/
+theorem queryWork_pending {memo : eval.outcome.Memo}
+    {es : List Entry} {place : eval.outcome.Place} {π : Place}
+    (inputs : QueryInputs ctx heap c memo es place π)
+    (pending : MayBePresent (c.widening c.ann) π)
+    (room : 64 * (heap.cells.val.length + wideningCost c π + mustCost c π) <
+      2 ^ Usize.numBits + 64 * sharedReserve c π) :
+    ∀ r heap2, eval.query ctx heap memo place = .ok (r, heap2) → ∃ g, r = .Ok g := by
+  apply queryWork_holds ctx heap c memo es place π inputs
+  dsimp only
+  have := queryCost_pending pending
+  omega
 
 end Lemma.Size

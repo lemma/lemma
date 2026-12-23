@@ -52,7 +52,7 @@ theorem Collector.body_scan {state : M} {prior : List Event}
       oper code hx hts (room.asList_len hx hts) lt
   have row := direct_body (p := p) pick inc bound
   obtain ⟨result,read,meaning⟩ := spec_imp_exists (s1_get_spec added.2.1 program stored₂ rep)
-  obtain ⟨_,cost,mid,actual⟩ := b.body_place width here paid valid room frame hx hts lt pick inc bound
+  obtain ⟨_,cost,mid,actual⟩ := b.body_place width here paid valid (by have := room.slack; omega) frame hx hts lt pick inc bound
   cases result with
   | none =>
     refine ⟨.Err (q,k),h₂,?_,(by simp),_,cost,mid,?_⟩

@@ -3,10 +3,8 @@ public import Proofs.Steps.KeyedRaise
 public import Proofs.Steps.ListsIntern
 public import Proofs.PassedList
 
-/-! `raise_all` of `engine/src/core/eval/outcomes.rs` against `Ctx.raiseAll`, and `raise`
-against `Ctx.raise`, each with the cells that it adds: the subject once, and one source for each
-requirement. -/
-
+/-! Each conflicting field or key keeps its first source ID. The subject
+is shared by all sources and occurs once in the heap growth bound. -/
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link Lemma.Link.Lists
@@ -73,12 +71,6 @@ theorem kr_D_succ (c : Ctx) (Φ : Frame) (rs : List Requirement) (j : Nat) (hj :
   rw [List.map_append]
   exact kr_dedup_snoc _ _
 
-theorem kr_D_one (c : Ctx) (Φ : Frame) (rs : List Requirement) (h : 0 < rs.length) :
-    KrD c Φ rs 1 = 1 := by
-  have h0 : KrD c Φ rs 0 = 0 := by simp [KrD, KrSources, Sources.dedup]
-  have := kr_D_succ c Φ rs 0 h
-  simpa [h0, KrSources] using this
-
 theorem kr_srcs_mem {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     {vs : List Usize} {ss : List Source} (h : S1Srcs nodes heap vs ss) {x : Source}
     (hx : x ∈ ss) : ∃ a ∈ vs, SourceRep nodes heap a.val x := by
@@ -90,131 +82,87 @@ theorem kr_srcs_mem {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     · obtain ⟨a', ha', hr'⟩ := ih hx
       exact ⟨a', List.mem_cons_of_mem _ ha', hr'⟩
 
-/-- The loop of `raise_all`: the heap grows by at most one cell for the subject and one for each
-distinct source, and the ids are the sources of the requirements, in order. -/
-theorem kr_raise_all_loop {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
-    {nodes : List ir.program.Node} (hp : ProgramRep ctx.program c.prog)
-    (hT : TablesRep ctx.program ctx.annotations ctx.tables)
-    (hnodes : nodes = ctx.program.exprs.nodes.val) (hwf0 : WfHeap nodes heap0)
-    (hwe : WfExprs nodes) (hsm0 : CellsSmall heap0) {frame : Usize} {Φ : Frame}
-    (hfr : FrameRep nodes heap0 frame.val Φ) (reqs : Slice eval.heap.Requirement)
-    (rs : List Requirement) (hr : List.Forall₂ (Lists.RequirementRep nodes heap0) reqs.val rs)
-    (hrs : ∀ q ∈ rs, HeapSpec.ReqSmall q) (hroom : heap0.cells.val.length + 2 + KrD c Φ rs rs.length < Usize.max) :
-    eval.outcomes.raise_all_loop ctx.program ctx.annotations ctx.tables ctx.request heap0 frame reqs (alloc.vec.Vec.new Usize) 0#usize ⦃ r =>
-      Grew nodes heap0 r.1 (1 + KrD c Φ rs rs.length) ∧
-        S1Srcs nodes r.1 r.2.val (KrSources c Φ rs) ⦄ := by
-  have hn : reqs.val.length = rs.length := hr.length_eq
-  have hmax := Slice.length_ineq reqs
-  unfold eval.outcomes.raise_all_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : eval.heap.Heap × alloc.vec.Vec Usize × Usize) =>
-      reqs.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ reqs.val.length ∧
-      Grew nodes heap0 q.1 (if q.2.2.val = 0 then 0 else 1 + KrD c Φ rs q.2.2.val) ∧
-      q.2.1.val.length = q.2.2.val ∧
-      S1Srcs nodes q.1 q.2.1.val (KrSources c Φ (rs.take q.2.2.val)) ∧
-      (0 < q.2.2.val → ∃ s0, SubjectRep nodes q.1 s0 (c.subject Φ)))
-  · rintro ⟨h, srcs, j⟩ ⟨hj, hg, hsl, hS, hsub⟩
-    simp only at hj hg hsl hS hsub ⊢
-    unfold eval.outcomes.raise_all_loop.body
-    dsimp only
-    split_ifs with hlt
-    · have hlt' : j.val < reqs.val.length := by
-        have := Slice.len_val reqs
-        simpa [this] using hlt
-      obtain ⟨hext, hwf, hlen, hsm⟩ := hg
-      have hsm1 : CellsSmall h := hsm hsm0
-      have hDle := kr_D_le c Φ rs (j.val + 1)
-      have hDsucc := kr_D_succ c Φ rs j.val (by omega)
-      have hDle0 := kr_D_le c Φ rs j.val
-      have hD1 : 1 ≤ KrD c Φ rs rs.length := by
-        have := kr_D_le c Φ rs 1
-        rw [kr_D_one c Φ rs (by omega)] at this
-        exact this
-      have hlen1 : h.cells.val.length + 2 ≤ Usize.max := by
-        split_ifs at hlen <;> omega
-      step as ⟨q, hq⟩
-      have hqr : Lists.RequirementRep nodes heap0 q rs[j.val] := by
-        obtain ⟨_, hh⟩ := kd_forall₂_getElem hr (j := j.val) hlt'
-        simpa [hq] using hh
-      have hqr' : Lists.RequirementRep nodes h q rs[j.val] := s1_requirementMono hext hqr
-      rw [kr_copy_req]
-      simp only [bind_ok]
-      have hfr' : FrameRep nodes h frame.val Φ := Lemma.Link.HeapSpec.heapExtends_frame hext hfr
-      have hroom2 : (¬ ∃ i, ∃ rr' : Requirement,
-          SourceRep nodes h i ⟨c.subject Φ, rr'⟩) → h.cells.val.length + 3 ≤ Usize.max := by
-        intro hno
-        by_cases hj0 : j.val = 0
-        · split_ifs at hlen
-          omega
-        · exfalso
-          apply hno
-          have hpos : 0 < j.val := by omega
-          have hne : (KrSources c Φ (rs.take j.val)) ≠ [] := by
-            intro h0
-            have : (rs.take j.val).length = 0 := by
-              have := congrArg List.length h0
-              simpa [KrSources] using this
-            rw [List.length_take] at this; omega
-          obtain ⟨x, hx⟩ := List.exists_mem_of_ne_nil _ hne
-          obtain ⟨a, -, ha⟩ := kr_srcs_mem hS hx
-          obtain ⟨r0, -, rfl⟩ := List.mem_map.mp hx
-          exact ⟨_, _, ha⟩
-      have hsrc := kr_source_spec hp hT hnodes hwf hwe hlen1 hroom2 hsm1 hfr' hqr'
-        (hrs _ (List.getElem_mem _))
-      step with hsrc as ⟨id, h2, hext2, hwf2, hl2, hsm2, hsrcr, hfound, hfound2⟩
-      have hsl' : srcs.val.length < Usize.max := by omega
-      step as ⟨srcs', hsrcs'⟩
-      have hj1 : j.val + 1 ≤ Usize.max := by omega
-      step as ⟨j', hj'⟩
-      have hsub2 : ∃ s0, SubjectRep nodes h2 s0 (c.subject Φ) := by
-        cases hsrcr with
-        | mk _ hs _ => exact ⟨_, hs⟩
-      have htake : rs.take (j.val + 1) = rs.take j.val ++ [rs[j.val]] := by
-        rw [List.take_add_one, List.getElem?_eq_getElem (by omega)]
-        rfl
-      refine ⟨by omega, ⟨HeapSpec.heapExtends_trans hext hext2, hwf2, ?_, fun hs => hsm2⟩, ?_, ?_, fun _ => hsub2, by omega⟩
-      · rw [hj']
-        simp only [Nat.add_eq_zero_iff, one_ne_zero, and_false, ↓reduceIte]
-        by_cases hj0 : j.val = 0
-        · simp only [hj0, ↓reduceIte] at hlen
-          have : KrD c Φ rs (j.val + 1) = 1 := by
-            have h1 := kr_D_one c Φ rs (by omega)
-            simpa [hj0] using h1
-          omega
-        · simp only [hj0, ↓reduceIte] at hlen
-          obtain ⟨s0, hs0⟩ := hsub (by omega)
-          by_cases hmem : (⟨c.subject Φ, rs[j.val]⟩ : Source) ∈ KrSources c Φ (rs.take j.val)
-          · obtain ⟨a, -, ha⟩ := kr_srcs_mem hS hmem
-            have := hfound2 _ ha
-            simp only [hmem, ↓reduceIte] at hDsucc
-            omega
-          · have := hfound s0 hs0
-            simp only [hmem, ↓reduceIte] at hDsucc
-            omega
-      · rw [hsrcs']
-        simp [hsl, hj']
-      · rw [hsrcs', hj', htake]
-        unfold KrSources
-        rw [List.map_append]
-        refine List.rel_append (hS.imp fun _ _ hx => Lemma.Link.HeapSpec.heapExtends_source hext2 hx) (.cons ?_ .nil)
-        exact hsrcr
-    · have hlt' : ¬ j.val < reqs.val.length := by
-        intro h1; apply hlt
-        have := Slice.len_val reqs
-        simpa [this] using h1
-      simp only [spec_ok]
-      have hjn : j.val = reqs.val.length := by omega
-      rw [hjn] at hg hS
-      rw [List.take_of_length_le (by omega)] at hS
-      refine ⟨?_, hS⟩
-      refine hg.mono ?_
-      rw [hn]
-      split_ifs <;> omega
-  · refine ⟨by simp, ?_, by simp [alloc.vec.Vec.new], ?_, by simp⟩
-    · simpa using Grew.refl hwf0
-    · simp [KrSources]
-      exact .nil
+structure KrPrefix (nodes : List ir.program.Node) (base : eval.heap.Heap)
+    (c : Ctx) (Φ : Frame) (rs : List Requirement) (owner : Usize)
+    (h : eval.heap.Heap) (ids : List Usize) (i : Nat) : Prop where
+  grew : Grew nodes base h (1 + KrD c Φ rs i)
+  subject : SubjectRep nodes h owner.val (c.subject Φ)
+  sources : S1Srcs nodes h ids (Sources.dedup (KrSources c Φ (rs.take i)))
+  unique : ids.Nodup
+
+namespace KrPrefix
+
+variable {nodes : List ir.program.Node} {base h : eval.heap.Heap} {c : Ctx}
+  {Φ : Frame} {rs : List Requirement} {owner : Usize} {ids : List Usize} {i : Nat}
+
+theorem room (p : KrPrefix nodes base c Φ rs owner h ids i)
+    (space : base.cells.val.length + 2 + KrD c Φ rs rs.length < Usize.max) :
+    h.cells.val.length + 2 ≤ Usize.max := by
+  have := p.grew.2.2.1
+  have := kr_D_le c Φ rs i
+  omega
+
+theorem pool (p : KrPrefix nodes base c Φ rs owner h ids i) :
+    ∀ x ∈ ids, S1Pool h.cells.val x := by
+  intro x hx
+  obtain ⟨s,hs⟩ := s1_forall₂_mem p.sources hx
+  cases hs with
+  | mk cell _ _ => exact ⟨_,_,cell⟩
+
+theorem next (p : KrPrefix nodes base c Φ rs owner h ids i) (lt : i < rs.length)
+    (small : CellsSmall base) (room : h.cells.val.length + 2 ≤ Usize.max)
+    {req : eval.heap.Requirement} (rep : Lists.RequirementRep nodes base req rs[i])
+    (size : HeapSpec.ReqSmall rs[i]) :
+    ∃ rd id dst, eval.heap.req_draft req = ok rd ∧
+      eval.heap.Heap.intern h (.Source owner rd) = ok (id,dst) ∧
+      Grew nodes h dst 1 ∧ SourceRep nodes dst id.val ⟨c.subject Φ,rs[i]⟩ ∧
+      KrPrefix nodes base c Φ rs owner dst (S1Keep ids id) (i + 1) := by
+  obtain ⟨rd,id,dst,draft,call,ext,wf,bound,tiny,source,hit⟩ :=
+    kr_intern_source (c := c) (Φ := Φ) p.grew.2.1 (p.grew.2.2.2 small) room p.subject
+      (s1_requirementMono p.grew.1 rep) size
+  refine ⟨rd,id,dst,draft,call,⟨ext,wf,bound,fun _ => tiny⟩,source,
+    ⟨⟨HeapSpec.heapExtends_trans p.grew.1 ext,wf,?_,fun _ => tiny⟩,
+      HeapSpec.heapExtends_subject ext p.subject,?_,s1_keep_nodup p.unique _⟩⟩
+  · have := p.grew.2.2.1
+    rw [kr_D_succ c Φ rs i lt]
+    split_ifs with seen
+    · obtain ⟨a,_,rep⟩ := kr_srcs_mem p.sources (Sources.mem_dedup.mpr seen)
+      rw [hit ⟨_,rep⟩]
+      omega
+    · omega
+  · have prior : S1Srcs nodes dst ids (Sources.dedup (KrSources c Φ (rs.take i))) :=
+      p.sources.imp fun _ _ h => HeapSpec.heapExtends_source ext h
+    have one : S1Srcs nodes dst [id] [⟨c.subject Φ,rs[i]⟩] := .cons source .nil
+    have keep := s1_dedup_rep (s1_wf_source_inj wf) one prior
+    rw [List.take_add_one,List.getElem?_eq_getElem lt]
+    simp only [KrSources,List.map_append,Sources.dedup_eq,List.foldl_append]
+    exact keep
+
+theorem finish {v : alloc.vec.Vec Usize}
+    (p : KrPrefix nodes base c Φ rs owner h v.val rs.length)
+    (nonempty : rs ≠ []) (room : h.cells.val.length + 2 ≤ Usize.max) :
+    ∃ id out, h.intern (.Violation v.deref) = ok (id,out) ∧
+      Grew nodes base out (2 + KrD c Φ rs rs.length) ∧
+      OptOutcomeRep nodes out (some (.Violation id)) (c.raiseAll Φ rs) := by
+  have sources := p.sources
+  rw [List.take_length] at sources
+  have ne : Sources.dedup (KrSources c Φ rs) ≠ [] := by
+    obtain ⟨r,hr⟩ := List.exists_mem_of_ne_nil _ nonempty
+    have mem : (⟨c.subject Φ,r⟩ : Source) ∈ Sources.dedup (KrSources c Φ rs) :=
+      Sources.mem_dedup.mpr (List.mem_map_of_mem hr)
+    exact List.ne_nil_of_mem mem
+  obtain ⟨id,out,call,ext,wf,bound,rep,small,-⟩ :=
+    HeapSpec.intern_violation_spec h v.deref p.grew.2.1 room
+      (by rw [deref_val]; exact s1_srcs_ids sources)
+      (by rw [deref_val]; exact p.unique.map (fun _ _ h => UScalar.eq_of_val_eq h))
+  refine ⟨id,out,call,⟨HeapSpec.heapExtends_trans p.grew.1 ext,wf,?_,fun h => small (p.grew.2.2.2 h)⟩,?_⟩
+  · have := p.grew.2.2.1
+    omega
+  · change OptOutcomeRep nodes out _ (violationOf (Sources.dedup (KrSources c Φ rs)))
+    simp only [violationOf, ne, ↓reduceDIte, OptOutcomeRep]
+    exact .violation ne rep
+
+end KrPrefix
 
 /-- `raise` of one requirement: `GvRaise` with the growth of `Grew`. -/
 def KdRaise1 : Prop :=

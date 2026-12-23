@@ -106,7 +106,7 @@ theorem search_visit (physical : SearchPlatform host m live word)
       rw [named] at observed
       obtain ⟨entries,children⟩ := observed
       obtain ⟨inter,h⟩ := search_record physical here passed entries aligned record
-      change (DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record ..) = _ at record
+      change (Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record ..) = _ at record
       simp only [SearchBuffer.Blanket]
       rcases h with ⟨call,alive,pass⟩ | ⟨reason,t,v,call,stop⟩
       · obtain ⟨next,result⟩ := pushes alive pass children

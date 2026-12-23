@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.DirectRun
+public import Proofs.Query.DirectWorld
+public import Proofs.Query.DirectRecords
 
 public import Proofs.Query.RustAStep
 public import Proofs.Query.WorldStage
@@ -18,6 +21,7 @@ outcomes of every place it reads.
 
 open Classical
 
+open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
@@ -26,7 +30,7 @@ open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
 open Lemma.Link.QuerySearch (ReadRepsRep)
-open Lemma.Link.WorldId (world_id_core getElem?_rep_false)
+open Lemma.Link.WorldId (world_id_growth getElem?_rep_false)
 
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec}
 
@@ -94,15 +98,16 @@ theorem Adds.trans {m : Nat} (a : Adds nodes c w id W heap ps W1 ps1 n)
 first. -/
 theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) :
-    eval.query.world.World.rep W p ⦃ r => ∃ ps' n, Adds nodes c w id W heap ps r.2 ps' n ∧
+    Lemma.Link.WorldStorage.directRep W p ⦃ r => ∃ ps' n, (n ≤ 1 ∧ (ρ ∈ ps → n = 0)) ∧ Adds nodes c w id W heap ps r.2 ps' n ∧
       Open nodes c w R E r.2 heap ps' ∧ match r.1 with
       | .Ok t => RepRep nodes heap t (R ρ).rep ∧ Late.ARec.Rep w ρ (R ρ) ∧
           Finished nodes r.2 heap ps' p
       | .Err (.Need _) => Lacks nodes r.2 heap ps' p
       | .Err (.Stop s) => s = .Index ⦄ := by
-  unfold eval.query.world.World.rep eval.query.world.World.recall eval.query.world.World.rule_id
-  obtain ⟨⟨r, W1⟩, he0, ps1, n, hpre, hlen, hW1, he, hf, hwt, hpv, hask, hrec, hr⟩ :=
-    spec_imp_exists (world_id_core K.core hp)
+  unfold Lemma.Link.WorldStorage.directRep
+  simp only [Lemma.Link.WorldStorage.recall_eq,Lemma.Link.WorldStorage.rule_eq]
+  obtain ⟨⟨r, W1⟩, he0, ps1, n, hsmall, hpre, hlen, hW1, he, hf, hwt, hpv, hask, hrec, hr⟩ :=
+    spec_imp_exists (world_id_growth K.core hp)
   rw [he0]
   dsimp only at hW1 he hf hwt hpv hask hrec hr
   have M : Move nodes c w id W heap ps W1 heap ps1 n := by
@@ -133,7 +138,7 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
   | Err s =>
     simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch, Std.uncurry_apply_pair,
       from_halt, spec_ok]
-    exact ⟨ps1, n, G, O, hr⟩
+    exact ⟨ps1, n, hsmall, G, O, hr⟩
   | Ok i =>
     simp only [bind_ok, core.result.Result.Insts.CoreOpsTry.branch, Std.uncurry_apply_pair]
     have hi : ps1[i.val]? = some ρ := hr
@@ -145,7 +150,7 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
     | false =>
       simp only [Bool.false_eq_true, ↓reduceIte, bind_ok, Std.uncurry_apply_pair, from_halt,
         spec_ok]
-      refine ⟨ps1, n, G, O, ρ, hp, fun j hj => ?_⟩
+      refine ⟨ps1, n, hsmall, G, O, ρ, hp, fun j hj => ?_⟩
       rw [(O.core.table.2.1.getElem?_inj hil).mp (hi.trans hj.symm)] at hb1
       exact hb1
     | true =>
@@ -154,7 +159,7 @@ theorem rep_open_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
       have hrec := O.recs i.val ρ r1 hi hb1 hr1
       obtain ⟨r2, hr2e, h1, -, -⟩ := spec_imp_exists (record_copy_spec hrec.1 hrec.2.2.2)
       simp only [hr1e, hr2e, bind_ok, Std.uncurry_apply_pair, spec_ok]
-      exact ⟨ps1, n, G, O, h1.1, hrec.2.1, ρ, i.val, hp, hi, hb1⟩
+      exact ⟨ps1, n, hsmall, G, O, h1.1, hrec.2.1, ρ, i.val, hp, hi, hb1⟩
 
 /-! ## The sets given -/
 
@@ -168,7 +173,7 @@ theorem readReps_give_spec (hwe : WfExprs nodes) (hw : WfHeap nodes heap)
       ReadRepsRep nodes heap rr' (gs ++ [π]) R ∧ rr'.followed = rr.followed ⦄ := by
   have hlp : rr.places.val.length = gs.length := h.1.1.length_eq
   have hlr : rr.reps.val.length = gs.length := h.2.length_eq
-  unfold eval.query.astep.ReadReps.give
+  rw [Lemma.Link.QueryTable.reads_give]
   obtain ⟨⟨b, kt⟩, hkt, -, hnin⟩ := spec_imp_exists (QuerySearch.seen_insert_spec hwe hw h.1 hp
     (alloc.vec.Vec.len rr.places) (by simp) hroom)
   obtain ⟨hb, hS⟩ := hnin hn
@@ -187,17 +192,17 @@ theorem readReps_give_spec (hwe : WfExprs nodes) (hw : WfHeap nodes heap)
 theorem give_rep_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.outcome.Place} {ρ : Place}
     (hp : PlaceRep nodes heap p ρ) {rr : eval.query.astep.ReadReps} {gs : List Place}
     (h : ReadRepsRep nodes heap rr gs R) (hn : ρ ∉ gs) (hroom : gs.length + 2 ≤ Usize.max) :
-    eval.query.world.World.give_rep W p rr ⦃ r => ∃ ps' n, Adds nodes c w id W heap ps r.2.1 ps' n ∧
+    eval.query.world.World.try_give_rep Lemma_irEvalQueryWorldReadBuffer W p rr () ⦃ r => ∃ ps' n, (n ≤ 1 ∧ (ρ ∈ ps → n = 0)) ∧ Adds nodes c w id W heap ps r.2.1 ps' n ∧
       Open nodes c w R E r.2.1 heap ps' ∧ match r.1 with
-      | .Ok true => ReadRepsRep nodes heap r.2.2 (gs ++ [ρ]) R ∧ r.2.2.followed = rr.followed ∧
+      | .Ok true => ReadRepsRep nodes heap r.2.2.1 (gs ++ [ρ]) R ∧ r.2.2.1.followed = rr.followed ∧
           Late.ARec.Rep w ρ (R ρ) ∧ Finished nodes r.2.1 heap ps' p
-      | .Ok false => r.2.2 = rr ∧ Lacks nodes r.2.1 heap ps' p
+      | .Ok false => r.2.2.1 = rr ∧ Lacks nodes r.2.1 heap ps' p
       | .Err (.Need _) => False
       | .Err (.Stop s) => s = .Index ⦄ := by
   have hwe : WfExprs nodes := by rw [← K.core.nodesEq]; exact K.core.wfCtx.1.1
-  unfold eval.query.world.World.give_rep
+  rw [Lemma.Link.WorldStorage.provide_eq]
   refine spec_bind (rep_open_spec K id hp) ?_
-  rintro ⟨r, W1⟩ ⟨ps1, n, G, O, hr⟩
+  rintro ⟨r, W1⟩ ⟨ps1, n, hsmall, G, O, hr⟩
   dsimp only at G O hr
   simp only [uncurry]
   cases r with
@@ -208,13 +213,13 @@ theorem give_rep_spec (K : Open nodes c w R E W heap ps) (id : Nat) {p : eval.ou
     rintro rr' ⟨h4, h5⟩
     simp only [lift, bind_ok, spec_ok]
     have M := G.1
-    exact ⟨ps1, n, ⟨⟨{ M.step with core := worldCore_counts M.step.core _ _ }, M.finished,
+    exact ⟨ps1, n, hsmall, ⟨⟨{ M.step with core := worldCore_counts M.step.core _ _ }, M.finished,
         M.records, M.asked, M.laterIn, M.grown⟩, G.2⟩,
       ⟨worldCore_counts O.core _ _, O.wf, O.wanted, O.recs, O.table, O.prev, O.fresh⟩, h4, h5, h2, h3⟩
   | Err e =>
     cases e with
-    | Need q => simp only [spec_ok]; exact ⟨ps1, n, G, O, trivial, hr⟩
-    | Stop s => simp only [spec_ok]; exact ⟨ps1, n, G, O, hr⟩
+    | Need q => simp only [spec_ok]; exact ⟨ps1, n, hsmall, G, O, trivial, hr⟩
+    | Stop s => simp only [spec_ok]; exact ⟨ps1, n, hsmall, G, O, hr⟩
 
 /-- The sets given of the first `i` of `places`, from those of `gs`: of the finished places; the
 others are `missing`. -/
@@ -229,7 +234,7 @@ def Giving (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : Plac
     (∀ ρ ∈ gs1, ρ ∈ gs ∨ ρ ∈ ρs.take i ∧ Late.ARec.Rep w ρ (R ρ)) ∧
     (∀ p ∈ missing, p ∈ places ∧ Lacks nodes W1 heap ps1 p) ∧
     (∀ p ∈ places.take i, p ∈ missing ∨ Finished nodes W1 heap ps1 p) ∧
-    (missing = [] → gs1 = gs ++ ρs.take i) ∧ missing.Sublist (places.take i)
+    (missing = [] → gs1 = gs ++ ρs.take i ∧ n = 0) ∧ missing.Sublist (places.take i)
 
 /-- **`World::give_reps`**: the sets of those of `places` that are finished are given after those
 of `gs`, and the others are returned. -/
@@ -237,35 +242,21 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
     {ρs : List Place} (hp : List.Forall₂ (PlaceRep nodes heap) places.val ρs)
     {rr : eval.query.astep.ReadReps} {gs : List Place} (h : ReadRepsRep nodes heap rr gs R)
     (hnd : (gs ++ ρs).Nodup) (hroom : gs.length + places.val.length + 2 ≤ Usize.max) :
-    eval.query.world.World.give_reps W places rr ⦃ r => match r.1 with
-      | .Ok missing => Giving nodes c w R E id W heap ps gs rr places.val ρs r.2.1 r.2.2 missing.val
+    eval.query.world.try_give_reps Lemma_irEvalQueryWorldReadBuffer W places rr () ⦃ r => match r.1 with
+      | .Ok missing => Giving nodes c w R E id W heap ps gs rr places.val ρs r.2.1 r.2.2.1 missing.val
           places.val.length
       | .Err (.Need _) => False
       | .Err (.Stop s) => s = .Index ⦄ := by
-  unfold eval.query.world.World.give_reps eval.query.world.World.give_reps_loop
+  unfold eval.query.world.try_give_reps eval.query.world.try_give_reps_loop
   have hlen := hp.length_eq
   apply loop.spec_decr_nat
-    (measure := fun (_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, i) =>
-      places.val.length - i.val)
-    (inv := fun (p2, a1, t1, r1, k1, pt1, v8, v9, v10, b1, is1, v11, v12, v13, i3, i4, ns1, p3, np1,
-        mm1, w1, pi1, v14, kt1, v15, reps1, missing1, i5) =>
-      Giving nodes c w R E id W heap ps gs rr places.val ρs
-        { ctx := { program := p2, annotations := a1, tables := t1, request := r1 }, kind := k1,
-          table := pt1, finished := v8, waiting := v9, prev := v10, changed := b1, later := is1, made := v11,
-          asked := v12, wanted := v13, runs := i3, gives := i4, stack := ns1, paths := p3,
-          named := np1, met := mm1, ways := w1, walk_index := pi1, walks := v14, globals := kt1, global_sets := v15 }
-        reps1 missing1.val i5.val)
-  · rintro ⟨p2, a1, t1, r1, k1, pt1, v8, v9, v10, b1, is1, v11, v12, v13, i3, i4, ns1, p3, np1,
-        mm1, w1, pi1, v14, kt1, v15, rr1, miss, i⟩ hinv
+    (measure := fun (_, _, _, _, i) => places.val.length - i.val)
+    (inv := fun (t, rs, _, missing, i) =>
+      Giving nodes c w R E id W heap ps gs rr places.val ρs t rs missing.val i.val)
+  · rintro ⟨W1, rr1, ⟨⟩, miss, i⟩ hinv
     dsimp only at hinv ⊢
-    unfold eval.query.world.World.give_reps_loop.body
+    unfold eval.query.world.try_give_reps_loop.body
     dsimp only
-    generalize (
-        { ctx := { program := p2, annotations := a1, tables := t1, request := r1 }, kind := k1,
-          table := pt1, finished := v8, waiting := v9, prev := v10, changed := b1, later := is1, made := v11,
-          asked := v12, wanted := v13, runs := i3, gives := i4, stack := ns1, paths := p3,
-          named := np1, met := mm1, ways := w1, walk_index := pi1, walks := v14, globals := kt1, global_sets := v15 } :
-        eval.query.world.World) = W1 at hinv ⊢
     obtain ⟨hi, ps1, m, gs1, G, O, hR, hfo, hgl, hml, hgs, hms, hall, hnil, hsub⟩ := hinv
     by_cases hlt : i.val < places.val.length
     · have hcmp : i < Slice.len places := by simpa using hlt
@@ -291,7 +282,7 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
           have := (hnd.2.1.getElem_inj_iff).mp he
           omega
       refine spec_bind (give_rep_spec O id hpρ hR hnin (by omega)) ?_
-      rintro ⟨r, W2, rr2⟩ ⟨ps2, m2, G2, O2, hr⟩
+      rintro ⟨r, W2, rr2, ⟨⟩⟩ ⟨ps2, m2, size, G2, O2, hr⟩
       dsimp only at G2 O2 hr
       simp only [uncurry]
       cases r with
@@ -329,11 +320,16 @@ theorem give_reps_spec (K : Open nodes c w R E W heap ps) (id : Nat) {places : S
             rcases hstep p hpm with hpm | rfl
             · exact (hall p hpm).imp_right fun h => h.move G2.1
             · exact Or.inr h4
-          · rw [hi'v, List.take_succ_eq_append_getElem hltρ, hnil hnl, List.append_assoc]
+          · obtain ⟨givenBefore,old⟩ := hnil hnl
+            have zero := size.2 (h4.old G2.1 O.core hpρ)
+            rw [hi'v, List.take_succ_eq_append_getElem hltρ, givenBefore, List.append_assoc]
+            exact ⟨rfl,by omega⟩
         | false =>
           obtain ⟨rfl, h4⟩ := hr
           obtain ⟨miss', hm', hm'v⟩ := Lemma.Link.gv_push_ok miss places.val[i.val] (by omega)
-          simp only [Bool.false_eq_true, ↓reduceIte, hm', bind_ok, hi', spec_ok]
+          simp only [Bool.false_eq_true, ↓reduceIte,
+            Lemma_irPlanTypingSlot.store, hm', bind_ok, uncurry, eval.query.astep.lists.allocated,
+            hi', spec_ok]
           refine ⟨⟨by omega, ps2, m + m2, gs1, G.trans G2, O2, hR, hfo, by omega,
             by rw [hm'v]; simp; omega, fun ρ hρ => ?_, fun p hpm => ?_, fun p hpm => ?_,
             fun hnl => by rw [hm'v] at hnl; simp at hnl,

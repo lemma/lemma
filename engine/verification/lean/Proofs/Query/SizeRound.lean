@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.WaySize
+public import Proofs.Query.DirectWorld
+public import Proofs.Query.DirectRecords
 
 public import Proofs.Query.SizeSpare
 
@@ -10,6 +13,8 @@ public import Proofs.Query.SizeSpare
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Size
+
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Ir.AbsStep Classical
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family
@@ -23,8 +28,10 @@ variable {C : Caps} {ctx : eval.context.Ctx} {w : Late.World} {w₀ : World} {S 
 
 theorem eval_query_world_World_compare {wd : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx wd h) (id : Usize) (r : eval.query.table.Record) :
-    Post (eval.query.world.World.compare wd h id r) fun x => Adds C ctx wd h 1 x.1 x.2 h := by
+    Post (eval.query.world.World.compare Lemma_irEvalQueryWorldRoundBuffer wd h id r ()) fun x => Adds C ctx wd h 1 x.1 x.2.1 h := by
   unfold eval.query.world.World.compare
+  simp only [try_places_eq,try_insert_all_eq,WorldStorage.try_copy_eq,WorldStorage.try_rule_eq,Lemma_irEvalQueryWorldRecordBuffer.schedule,
+    Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
   world_auto
 
 /-- The elements of a record are those of made places. -/
@@ -49,7 +56,7 @@ theorem elemsOk_empty {A : Annotations} (r : eval.query.table.Record) (h : r.ele
 
 theorem record_empty_elems :
     Post eval.query.table.Record.empty fun r => r.elems.items.val = [] := by
-  unfold eval.query.table.Record.empty
+  rw [Lemma.Link.QueryTable.empty_record]
   size_walk
   simp_all
 
@@ -57,7 +64,7 @@ theorem add_recs (t : eval.query.table.PlaceTable) (p : eval.outcome.Place) :
     Post (eval.query.table.PlaceTable.add t p) fun r => r.2 = t ∨
       ∃ x, x.elems.items.val = [] ∧ r.2.records.val = t.records.val ++ [x] ∧
         r.2.places.val = t.places.val ++ [p] := by
-  unfold eval.query.table.PlaceTable.add
+  rw [Lemma.Link.QueryTable.places_add]
   refine post_bind (post_true _) fun o _ => ?_
   cases o with
   | some id => exact post_ok.mpr (.inl rfl)
@@ -67,20 +74,15 @@ theorem add_recs (t : eval.query.table.PlaceTable) (p : eval.outcome.Place) :
     refine post_bind record_empty_elems fun x hx => ?_
     exact post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v hv => post_ok.mpr (.inr ⟨x, hx, hv, hu⟩)
 
-theorem id_loop_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.items.val = [] → Q r)
+theorem pad_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.items.val = [] → Q r)
     (t : eval.query.table.PlaceTable) (f v1 : alloc.vec.Vec Bool)
     (v2 : alloc.vec.Vec eval.query.table.Record)
     (v3 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) (hr : ∀ r ∈ v2.val, Q r)
     (hl : f.val.length ≤ t.places.val.length) :
-    Post (eval.query.world.World.id_loop t f v1 v2 v3) fun r =>
+    Post (Lemma.Link.WorldStorage.pad t f v1 v2 v3) fun r =>
       (∀ x ∈ r.2.2.1.val, Q x) ∧ r.1.val.length ≤ t.places.val.length ∧
         ∀ i : Nat, r.1.val[i]? = some true → f.val[i]? = some true := by
-  unfold eval.query.world.World.id_loop
-  refine post_loop (fun x => (∀ r ∈ x.2.2.1.val, Q r) ∧ x.1.val.length ≤ t.places.val.length ∧
-    ∀ i : Nat, x.1.val[i]? = some true → f.val[i]? = some true) ⟨hr, hl, fun _ h => h⟩ ?_
-  rintro ⟨v, v1, v2, v3⟩ ⟨hr, hl, hf⟩
-  unfold eval.query.world.World.id_loop.body
-  dsimp only
+  unfold Lemma.Link.WorldStorage.pad
   refine post_bind (eval_query_table_PlaceTable_len t) fun i1 hi1 => ?_
   split
   · rename_i hlt
@@ -94,12 +96,12 @@ theorem id_loop_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems
       · cases List.mem_singleton.mp h; exact hQ _ hx
     · dsimp only
       rw [h4, List.length_append, List.length_singleton]
-      have : v.val.length < i1.val := by simpa using hlt
+      have : f.val.length < i1.val := by simpa using hlt
       omega
     · dsimp only at hi
       rw [h4] at hi
-      exact hf i (WorldId.getElem?_rep_false (k := 1) hi).2
-  · exact post_ok.mpr ⟨hr, hl, hf⟩
+      exact (WorldId.getElem?_rep_false (k := 1) hi).2
+  · exact post_ok.mpr ⟨hr, hl, fun _ h => h⟩
 
 /-- A table with a record for each place, and what holds of the records (`RecsIn`). -/
 def TableIn (Q : eval.query.table.Record → Prop) (wd : eval.query.world.World) : Prop :=
@@ -109,7 +111,7 @@ theorem id_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.item
     (h : TableIn Q wd) (p : eval.outcome.Place) :
     Post (eval.query.world.World.id wd p) fun r => TableIn Q r.2 := by
   obtain ⟨hl, h1, h2, h3⟩ := h
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun r0 _ => ?_
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -121,7 +123,7 @@ theorem id_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.item
     rcases hpt with rfl | ⟨x, -, -, h⟩
     · omega
     · rw [h, List.length_append]; omega
-  refine post_bind (id_loop_recs hQ pt wd.finished wd.waiting wd.prev wd.asked h3 hle) ?_
+  refine post_bind (pad_recs hQ pt wd.finished wd.waiting wd.prev wd.asked h3 hle) ?_
   rintro ⟨v, v1, v2, v3⟩ ⟨g1, g2, g3⟩
   dsimp only at g1 g2 g3 ⊢
   refine post_ok.mpr ?_
@@ -139,11 +141,13 @@ theorem id_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.item
 
 theorem push_need_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.items.val = [] → Q r)
     (h : TableIn Q wd) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.push_need wd p) fun r => TableIn Q r.2 := by
+    Post (eval.query.world.World.push_need Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r => TableIn Q r.2.1 := by
   unfold eval.query.world.World.push_need
+  rw [WorldStorage.try_id_eq,Std.bind_assoc]
   refine post_bind (id_recs hQ h p) ?_
   rintro ⟨r, W1⟩ h1
   dsimp only at h1 ⊢
+  simp only [uncurry,bind_ok]
   refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · exact post_residual (post_ok.mpr h1)
@@ -151,22 +155,29 @@ theorem push_need_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.ele
   split
   · exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => post_bind (post_true _)
       fun _ _ => post_fail
-  · exact post_bind (post_true _) fun _ _ => post_ok.mpr h1
+  · refine post_bind (eval_query_ways_NeedStack_try_push _ _) ?_
+    rintro ⟨r,ns,⟨⟩⟩ hr
+    change r = _ at hr
+    subst r
+    simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    exact post_ok.mpr h1
 
 theorem push_needs_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.elems.items.val = [] → Q r)
     (h : TableIn Q wd) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.push_needs wd p) fun r => TableIn Q r.2 := by
+    Post (eval.query.world.World.push_needs Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r => TableIn Q r.2.1 := by
   unfold eval.query.world.World.push_needs
+  simp only [Lemma_irPlanTypingSlot.store,Lemma_irEvalQueryWorldRunBuffer.extend_places,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun all _ => ?_
   unfold eval.query.world.World.push_needs_loop
   refine post_loop (fun x => TableIn Q x.1) h ?_
-  rintro ⟨W1, k⟩ h1
+  rintro ⟨W1, ⟨⟩, k⟩ h1
   unfold eval.query.world.World.push_needs_loop.body
   dsimp only at h1 ⊢
   split
   · refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun q _ => ?_
     refine post_bind (push_need_recs hQ h1 q) ?_
-    rintro ⟨r, W2⟩ h2
+    rintro ⟨r, W2, ⟨⟩⟩ h2
     dsimp only at h2 ⊢
     refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
     · exact post_ok.mpr h2
@@ -174,26 +185,29 @@ theorem push_needs_recs {Q : eval.query.table.Record → Prop} (hQ : ∀ r, r.el
   · exact post_ok.mpr h1
 
 theorem eval_query_world_World_push_need {h : eval.heap.Heap} (hw : Held C ctx wd h)
-    (p : eval.outcome.Place) : Post (eval.query.world.World.push_need wd p) fun r =>
-      OnErr r.1 (Full (held wd h + 1)) ∧ Fit C ctx wd h 1 r.2 h := by
+    (p : eval.outcome.Place) : Post (eval.query.world.World.push_need Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r =>
+      OnErr r.1 (Full (held wd h + 1)) ∧ Fit C ctx wd h 1 r.2.1 h := by
   unfold eval.query.world.World.push_need
+  rw [WorldStorage.try_id_eq,Std.bind_assoc]
   world_auto
 
 theorem eval_query_world_World_push_needs {h : eval.heap.Heap} (hw : Held C ctx wd h)
-    (p : eval.outcome.Place) : Post (eval.query.world.World.push_needs wd p) fun r =>
+    (p : eval.outcome.Place) : Post (eval.query.world.World.push_needs Lemma_irEvalQueryWorldRoundBuffer wd p ()) fun r =>
       OnErr r.1 (Full (held wd h + (wd.wanted.val.length + 1))) ∧
-        Fit C ctx wd h (wd.wanted.val.length + 1) r.2 h := by
+        Fit C ctx wd h (wd.wanted.val.length + 1) r.2.1 h := by
   unfold eval.query.world.World.push_needs
+  simp only [Lemma_irPlanTypingSlot.store,Lemma_irEvalQueryWorldRunBuffer.extend_places,
+    Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v0 h0 => ?_
   refine post_bind (Aeneas_Std_alloc_vec_Vec_extend_from_slice _ _) fun all hall => ?_
   have hlen : all.val.length = wd.wanted.val.length + 1 := by
     rw [hall, h0, Lemma.Proofs.deref_val]; simp; omega
   rw [← hlen]
   unfold eval.query.world.World.push_needs_loop
-  refine post_loop (fun x => x.2.val ≤ all.val.length ∧
-    Fit C ctx wd h (all.val.length - x.2.val) x.1 h) ⟨by simp, ?_⟩ ?_
+  refine post_loop (fun x => x.2.2.val ≤ all.val.length ∧
+    Fit C ctx wd h (all.val.length - x.2.2.val) x.1 h) ⟨by simp, ?_⟩ ?_
   · exact ⟨hw.carry rfl rfl rfl rfl List.prefix_rfl, List.prefix_rfl, Nat.le_add_right _ _, Nat.le_refl _, rfl⟩
-  rintro ⟨W1, k⟩ ⟨hk, f1⟩
+  rintro ⟨W1, ⟨⟩, k⟩ ⟨hk, f1⟩
   unfold eval.query.world.World.push_needs_loop.body
   dsimp only at hk f1 ⊢
   split
@@ -202,7 +216,7 @@ theorem eval_query_world_World_push_needs {h : eval.heap.Heap} (hw : Held C ctx 
     refine post_bind (HSub_hSub _ _) fun k1 hk1 => post_bind (post_true _) fun q _ => ?_
     have hk1 : k1.val + 1 = k.val := by simpa using hk1
     refine post_bind (eval_query_world_World_push_need f1.caps q) ?_
-    rintro ⟨r, W2⟩ ⟨e2, f2⟩
+    rintro ⟨r, W2, ⟨⟩⟩ ⟨e2, f2⟩
     dsimp only at e2 f2 ⊢
     have y1 := f1.size
     refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
@@ -346,12 +360,12 @@ theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     (hasked : ∀ v : alloc.vec.Vec eval.outcome.Place, wd.asked.val[id.val]? = some v →
       v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes wd heap ps p)
     (hM : MadeAll w c.ann S wd ps) (hE : ElemsIn nodes w₀ c.ann S wd heap) (hw : Held C ctx wd heap) :
-    Post (eval.query.world.World.advance wd heap id) fun r =>
+    Post (eval.query.world.World.advance Lemma_irEvalQueryWorldRoundBuffer wd heap id ()) fun r =>
       ∃ g d, g ≤ P - wd.met.entries.val.length ∧ askedAt wd id.val + d ≤ (w₀.asked c.ann S π).ncard ∧
         Adds C ctx wd heap (advanceLen C e c.requestPaths t P N W K + g * metLen W K + d * runLen C e P N)
-          r.1 r.2.1 r.2.2 ∧
+          r.1 r.2.1 r.2.2.1 ∧
         wd.met.entries.val.length + g ≤ r.2.1.met.entries.val.length ∧
-        ((∀ s, r.1 ≠ .Err (.Stop s)) → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2 ∧
+        ((∀ s, r.1 ≠ .Err (.Stop s)) → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2.1 ∧
           (∀ q, r.1 = .Err (.Need q) → (q :: r.2.1.wanted.val).Nodup) ∧ Gains d id.val wd r.2.1) := by
   obtain ⟨R, E, K0, hRn⟩ := exists_known_none hW hwf hwanted hasked
   unfold eval.query.world.World.advance advanceLen
@@ -364,6 +378,7 @@ theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
       Move nodes c w id.val wd heap ps W1 heap1 ps1 n → askedAt wd id.val + d ≤ askedAt W1 id.val →
       Gains d id.val wd W1 := fun M h => ⟨fun _ => .inr (Move.askedAt M), fun i hi => by
         rw [M.finished, List.getElem?_append_left (List.getElem?_eq_some_iff.mp hi).1]; exact hi, .inr h⟩
+  rw [WorldStorage.try_compute_eq,Std.bind_assoc]
   refine post_bind (post_and (post_spec (compute_known hS hrep hδ K0 hπ hg))
     (compute_size hS hrep hδ hs B hC he ht K0 hπ hm hM hw)) ?_
   rintro ⟨r, W1, heap1⟩ ⟨hr, g, d, hg0, hd0, ⟨e1, z1⟩, m1, a1⟩
@@ -391,20 +406,20 @@ theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
       refine ⟨hE.move (M.trans M2), fun q' hq => ?_, gains (M.trans M2) (ha fun _ h => by cases h)⟩
       cases hq
       exact hnd
-  dsimp only [uncurry] at hr e1 z1 m1 a1 ⊢
+  simp only [uncurry,bind_ok] at hr e1 z1 m1 a1 ⊢
   refine post_branch (fun rc hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
   · obtain ⟨f1, f2⟩ := err (Move.refl hW hwf _) (hr.err (Q' := fun _ _ => True)) e1 z1
       (by omega) fun h => a1 fun s e => h s (by cases e; rfl)
     exact post_residual (post_ok.mpr ⟨g, d, hg0, hd0, f1, m1, f2⟩)
   replace a1 := a1 fun s h => by cases h
-  obtain ⟨ps1, n, M, K1, hrc, -, hfit⟩ := hr
+  obtain ⟨ps1, n, M, K1, hrc, -, -⟩ := hr
   obtain ⟨hcap, hok⟩ := sourced_caps hS.fam hs B hC K0 hRn hE hm K1.wf hrc
   have hπ1 := QueryWays.pre_get M.step.places hπ
   obtain ⟨pi, -, hpi, -⟩ := spec_imp_exists (placeTable_place_spec K1.core.table hπ1)
-  refine post_bind (post_and (post_spec (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ hfit (fun hc => hag hc π) hrc.exact))
+  refine post_bind (post_and (post_spec (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) hrc.exact))
     (eval_query_world_World_compare z1.caps id rc)) ?_
-  rintro ⟨r1, W2⟩ ⟨hr1, e2, z2⟩
+  rintro ⟨r1, W2, ⟨⟩⟩ ⟨hr1, e2, z2⟩
   dsimp only at hr1
   have y1 := z1.size
   have m2 := m1.trans z2.met
@@ -421,6 +436,9 @@ theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
   obtain ⟨ps2, n2, M2, K2, -⟩ := hr1
   have M12 := M.trans M2
   have hid2 : id.val < ps2.length := (List.getElem?_eq_some_iff.mp (QueryWays.pre_get M2.step.places hπ1)).1
+  simp only [Lemma_irPlanTypingSlot.store,Std.bind_assoc]
+  refine post_bind (post_true _) fun v _ => ?_
+  simp only [uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
   refine post_bind (post_spec (placeTable_set_spec K2.core.table hid2 rc)) ?_
   rintro pt ⟨-, hpl, -, hrecs⟩
   have hf2 : W2.finished.val = wd.finished.val ++ List.replicate (n + n2) false := M12.finished
@@ -428,7 +446,6 @@ theorem advance_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     rw [hf2]; exact getElem?_app_false hfin
   rw [vec_index_mut_ok hf2', bind_ok]
   dsimp only [uncurry]
-  refine post_bind (post_true _) fun v _ => ?_
   have hal : id.val < W2.asked.val.length := by rw [K2.core.askedLen]; exact hid2
   rw [vec_index_mut_ok (List.getElem?_eq_getElem hal), bind_ok]
   dsimp only [uncurry]
@@ -502,14 +519,14 @@ theorem round_step_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     (hwf : WfHeap nodes heap) (hask : Asked nodes wd heap ps (id.val :: rest) [])
     (hπ : ps[id.val]? = some π) (hm : Late.MadeP w c.ann S π)
     (hM : MadeAll w c.ann S wd ps) (hE : ElemsIn nodes w₀ c.ann S wd heap) (hw : Held C ctx wd heap) :
-    Post (eval.query.world.World.round_step wd heap id) fun r =>
+    Post (eval.query.world.World.round_step Lemma_irEvalQueryWorldRoundBuffer wd heap id ()) fun r =>
       ∃ g d, g ≤ P - wd.met.entries.val.length ∧ askedAt wd id.val + d ≤ (w₀.asked c.ann S π).ncard ∧
         (OnErr r.1 (Full (held wd heap + (stepAdds C e c.requestPaths t P N W K + g * metLen W K +
             d * runLen C e P N))) ∧
           Fit C ctx wd heap (stepAdds C e c.requestPaths t P N W K + g * metLen W K + d * runLen C e P N)
-            r.2.1 r.2.2) ∧
+            r.2.1 r.2.2.1) ∧
         wd.met.entries.val.length + g ≤ r.2.1.met.entries.val.length ∧
-        ∀ u, r.1 = .Ok u → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2 ∧ Gains d id.val wd r.2.1 := by
+        ∀ u, r.1 = .Ok u → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2.1 ∧ Gains d id.val wd r.2.1 := by
   unfold eval.query.world.World.round_step stepAdds
   have hid := (List.getElem?_eq_some_iff.mp hπ).1
   have hwl : id.val < wd.waiting.val.length := by rw [R.core.waitingLen]; exact hid
@@ -531,13 +548,13 @@ theorem round_step_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
   refine post_bind (post_and (post_spec (advance_spec hS hrep hδ hag hW0 hwf R.wanted R.making.length hπ hm.1
     hf hasked)) (advance_size hS hrep hδ hag hs B hC he ht hW0 hwf R.wanted hπ hm hf hasked hM hE
     (hw.carry rfl rfl rfl rfl List.prefix_rfl))) ?_
-  rintro ⟨r, W1, heap1⟩ ⟨hr, g, d, hg0, hd0, ⟨e1, z1⟩, m1, hok⟩
+  rintro ⟨r, W1, heap1,⟨⟩⟩ ⟨hr, g, d, hg0, hd0, ⟨e1, z1⟩, m1, hok⟩
   dsimp only at hr e1 z1 m1 hg0 hok ⊢
   refine post_mono (P := fun r => (OnErr r.1 (Full (held wd heap + (advanceLen C e c.requestPaths t P N W K + P +
       g * metLen W K + d * runLen C e P N))) ∧ Fit C ctx wd heap (advanceLen C e c.requestPaths t P N W K + P +
-      g * metLen W K + d * runLen C e P N) r.2.1 r.2.2) ∧
+      g * metLen W K + d * runLen C e P N) r.2.1 r.2.2.1) ∧
       wd.met.entries.val.length + g ≤ r.2.1.met.entries.val.length ∧
-      ∀ u, r.1 = .Ok u → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2 ∧ Gains d id.val wd r.2.1) ?_
+      ∀ u, r.1 = .Ok u → ElemsIn nodes w₀ c.ann S r.2.1 r.2.2.1 ∧ Gains d id.val wd r.2.1) ?_
     fun r h => ⟨g, d, hg0, hd0, h⟩
   generalize advanceLen C e c.requestPaths t P N W K = len at *
   generalize g * metLen W K = G at *
@@ -566,7 +583,7 @@ theorem round_step_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
       ⟨by rw [hst.core.table.2.2.1, hst.core.table.1.length_eq], h1⟩
     refine post_bind (post_and (eval_query_world_World_push_needs z1.caps q)
       (post_and (push_needs_recs elemsOk_empty hT q) (push_needs_keeps W1 q))) ?_
-    rintro ⟨r2, W2⟩ ⟨⟨e2, z2⟩, h2, h4⟩
+    rintro ⟨r2, W2,⟨⟩⟩ ⟨⟨e2, z2⟩, h2, h4⟩
     dsimp only at e2 z2 h2 h4 ⊢
     have y1 := z1.size
     exact post_ok.mpr ⟨⟨OnErr.mono e2 fun h => h.mono (by omega), (z1.trans z2).mono (by omega)⟩,
@@ -703,31 +720,31 @@ theorem round_loop_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     (hs : Seen w w₀ c.ann S) (B : Bounds w₀ c.ann S P I N W L K) (hC : CapsOf C P I (w₀.forms c.ann S) L (w₀.elems c.ann S)) {e t : Nat}
     (he : NodesWithin nodes c.prog junctionLen e)
     (ht : ∀ k rv, c.req k = some rv → rv.cost ≤ t) (Z : Sized C ctx nodes c w w₀ S D wd heap ps st) :
-    Post (eval.query.world.World.round_loop wd heap) fun r =>
+    Post (eval.query.world.World.round_loop Lemma_irEvalQueryWorldRoundBuffer wd heap ()) fun r =>
       (OnErr r.1 (Full (due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
           wd heap ps st)) ∧
         Fit C ctx wd heap (spare w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
-          wd ps st) r.2.1 r.2.2) ∧
-        ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2 ps' [] ∧
-          RStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
+          wd ps st) r.2.1 r.2.2.1) ∧
+        ∀ u, r.1 = .Ok u → ∃ ps', Sized C ctx nodes c w w₀ S D r.2.1 r.2.2.1 ps' [] ∧
+          RStep nodes wd heap ps r.2.1 r.2.2.1 ps' ∧
           due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N)
-            r.2.1 r.2.2 ps' [] ≤
+            r.2.1 r.2.2.1 ps' [] ≤
           due w₀ c.ann S P (stepAdds C e c.requestPaths t P N W K) (metLen W K) (runLen C e P N) wd heap ps st := by
   have hstep : ∀ {id : Usize} {π : Place} {wd : eval.query.world.World} {heap : eval.heap.Heap}
       {ps : List Place} {rest : List Nat}, Sized C ctx nodes c w w₀ S D wd heap ps (id.val :: rest) →
       ps[id.val]? = some π → Late.MadeP w c.ann S π →
-      Post (eval.query.world.World.round_step wd heap id) _ := fun Z hπ hm =>
+      Post (eval.query.world.World.round_step Lemma_irEvalQueryWorldRoundBuffer wd heap id ()) _ := fun Z hπ hm =>
     round_step_size hS hrep hδ hag hs B hC he ht Z.rep Z.wf Z.asked hπ hm Z.made Z.elems Z.held
   generalize stepAdds C e c.requestPaths t P N W K = k at *
   generalize metLen W K = M at *
   generalize runLen C e P N = J at *
   unfold eval.query.world.World.round_loop
-  refine post_loop (fun x => ∃ ps1 st1, Sized C ctx nodes c w w₀ S D x.1 x.2 ps1 st1 ∧
-    RStep nodes wd heap ps x.1 x.2 ps1 ∧
-    due w₀ c.ann S P k M J x.1 x.2 ps1 st1 ≤ due w₀ c.ann S P k M J wd heap ps st ∧
-      Fit C ctx wd heap (spare w₀ c.ann S P k M J wd ps st) x.1 x.2)
+  refine post_loop (fun x => ∃ ps1 st1, Sized C ctx nodes c w w₀ S D x.1 x.2.1 ps1 st1 ∧
+    RStep nodes wd heap ps x.1 x.2.1 ps1 ∧
+    due w₀ c.ann S P k M J x.1 x.2.1 ps1 st1 ≤ due w₀ c.ann S P k M J wd heap ps st ∧
+      Fit C ctx wd heap (spare w₀ c.ann S P k M J wd ps st) x.1 x.2.1)
     ⟨ps, st, Z, .refl Z.wf, Nat.le_refl _, (Fit.refl Z.held _).mono (Nat.zero_le _)⟩ ?_
-  rintro ⟨W1, heap1⟩ ⟨ps1, st1, Z1, H1, hm1, f1⟩
+  rintro ⟨W1, heap1,⟨⟩⟩ ⟨ps1, st1, Z1, H1, hm1, f1⟩
   dsimp only at Z1 H1 hm1 f1
   unfold eval.query.world.World.round_loop.body
   refine post_bind (post_spec (NeedStackSpec.top_spec Z1.rep.stack)) fun o ho => ?_
@@ -748,7 +765,7 @@ theorem round_loop_size (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     dsimp only
     refine post_bind (post_and (post_spec (round_step_spec hS hrep hδ hag Z1.rep Z1.wf hτ Z1.asked))
       (hstep Z1 hτ hmτ)) ?_
-    rintro ⟨r, W2, heap2⟩ ⟨hr, g, d, hg0, hd0, ⟨e2, f2⟩, m2, h2⟩
+    rintro ⟨r, W2, heap2,⟨⟩⟩ ⟨hr, g, d, hg0, hd0, ⟨e2, f2⟩, m2, h2⟩
     dsimp only at hr e2 f2 m2 h2 ⊢
     have hfree := Z1.free hs B
     obtain ⟨σ, hσ, -, hf⟩ := Z1.rep.todo _ List.mem_cons_self

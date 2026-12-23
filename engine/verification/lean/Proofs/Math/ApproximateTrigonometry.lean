@@ -1,5 +1,6 @@
 module
 public import Proofs.Math.ApproximateDecision
+public import Proofs.Math.ApproximateDispatchStorage
 public import Proofs.Math.ApproximateTurns
 
 /-! The trigonometric functions of `approximate` (`engine/src/core/math/approximate.rs`). -/
@@ -205,9 +206,8 @@ theorem sin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_sin_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
-      (turns_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp)) as ⟨t, q, ht⟩
+    step with turns_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := sin_of_spec_monitored watch (s := p.negative) ht hi
     have he : (if p.negative then -Real.sin (magnitude p) else Real.sin (magnitude p)) =
         Real.sin (Parts.value p) := by
@@ -215,9 +215,15 @@ theorem sin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
       cases p.negative <;> simp
     exact he ▸ hs
 
+theorem sin_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.sin a) (fun slot s => math.approximate.try_sin slot s a)
+      (fun r => Approximates (Real.sin (Rational.value a)) r) :=
+  Corresponds.granted_spec (Watch.approximate.sin_call a)
+    (@sin_spec_monitored certified a ha)
+
 theorem sin_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.sin a ⦃ r => Approximates (Real.sin (Rational.value a)) r ⦄ :=
-  @sin_spec_monitored plain a ha
+    Approximate.sin a ⦃ r => Approximates (Real.sin (Rational.value a)) r ⦄ :=
+  (sin_checked ha).result
 
 /-- `cos` (`approximate`). -/
 theorem cos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha : Operand a) :
@@ -233,18 +239,23 @@ theorem cos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_cos_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
-      (turns_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp)) as ⟨t, q, ht⟩
+    step with turns_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := cos_of_spec_monitored watch ht hi
     have he : Real.cos (magnitude p) = Real.cos (Parts.value p) := by
       rw [value_real]
       cases p.negative <;> simp
     exact he ▸ hs
 
+theorem cos_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.cos a) (fun slot s => math.approximate.try_cos slot s a)
+      (fun r => Approximates (Real.cos (Rational.value a)) r) :=
+  Corresponds.granted_spec (Watch.approximate.cos_call a)
+    (@cos_spec_monitored certified a ha)
+
 theorem cos_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.cos a ⦃ r => Approximates (Real.cos (Rational.value a)) r ⦄ :=
-  @cos_spec_monitored plain a ha
+    Approximate.cos a ⦃ r => Approximates (Real.cos (Rational.value a)) r ⦄ :=
+  (cos_checked ha).result
 
 /-! ### Tangent -/
 
@@ -334,8 +345,7 @@ theorem tangent_spec_monitored (watch : Monitor) {s : Bool} {n m : math.naturals
     have h1 : base ^ 23 ≤ Natural.value m :=
       (Nat.pow_le_pow_right base_pos (by omega)).trans (hc2 hm0).2
     have h2 : (base : ℝ) ^ 23 ≤ Natural.value m := by exact_mod_cast h1
-    step with Watch.enclosure_spec watch (Watch.enclosures.scaled_call _ _ _)
-      (scaled_spec_monitored certified (precision := 15#usize) hn hm.wf hm0 (by simp)) as ⟨q, hq, hqv⟩
+    step with scaled_spec_monitored watch (precision := 15#usize) hn hm.wf hm0 (by simp) as ⟨q, hq, hqv⟩
     have hund := scaled_under (Natural.value n) (Natural.value m) 15 hm0
     have hqv : Natural.value q = Natural.value n * base ^ 15 / Natural.value m := hqv
     rw [← hqv] at hund
@@ -429,9 +439,8 @@ theorem tan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← hpv] at hne ⊢
     have hi := irrational_tan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with Watch.enclosure_spec watch (Watch.enclosures.turns_call _ _ _)
-      (turns_spec_monitored certified (precision := 31#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp)) as ⟨t, q, ht⟩
+    step with turns_spec_monitored watch (precision := 31#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp) as ⟨t, q, ht⟩
     have hs := tan_of_spec_monitored watch (s := p.negative) ht hi
     have he : (if p.negative then -Real.tan (magnitude p) else Real.tan (magnitude p)) =
         Real.tan (Parts.value p) := by
@@ -444,10 +453,17 @@ theorem tan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha :
     rw [← he, ← hp]
     exact hs
 
+theorem tan_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.tan a) (fun slot s => math.approximate.try_tan slot s a)
+      (fun r => Approximates (Real.tan (Rational.value a)) r ∨
+      r = .NotDecided ∧ NearPole (Rational.value a)) :=
+  Corresponds.granted_spec (Watch.approximate.tan_call a)
+    (@tan_spec_monitored certified a ha)
+
 theorem tan_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.tan a ⦃ r => Approximates (Real.tan (Rational.value a)) r ∨
+    Approximate.tan a ⦃ r => Approximates (Real.tan (Rational.value a)) r ∨
       r = .NotDecided ∧ NearPole (Rational.value a) ⦄ :=
-  @tan_spec_monitored plain a ha
+  (tan_checked ha).result
 
 /-! ### Arctangent, arcsine and arccosine -/
 
@@ -465,9 +481,8 @@ theorem atan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     rw [← hpv] at hne ⊢
     have hi := irrational_arctan_rat _ (magnitude_ne_zero hne)
     rw [magnitude_rat] at hi
-    step with Watch.enclosure_spec watch (Watch.enclosures.arctangent_call _ _ _)
-      (arctangent_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-      (by simp) (by simp) (by simp)) as ⟨m, hm, hmn⟩
+    step with arctangent_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+      (by simp) (by simp) (by simp) as ⟨m, hm, hmn⟩
     have hs := decided_spec_monitored watch p.negative hm (by simp) hi
       (small_error (by norm_num : 22 ≤ 32) hmn)
     have he : (if p.negative then -Real.arctan (magnitude p) else Real.arctan (magnitude p)) =
@@ -476,9 +491,15 @@ theorem atan_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
       cases p.negative <;> simp [Real.arctan_neg]
     exact he ▸ hs
 
+theorem atan_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.atan a) (fun slot s => math.approximate.try_atan slot s a)
+      (fun r => Approximates (Real.arctan (Rational.value a)) r) :=
+  Corresponds.granted_spec (Watch.approximate.atan_call a)
+    (@atan_spec_monitored certified a ha)
+
 theorem atan_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.atan a ⦃ r => Approximates (Real.arctan (Rational.value a)) r ⦄ :=
-  @atan_spec_monitored plain a ha
+    Approximate.atan a ⦃ r => Approximates (Real.arctan (Rational.value a)) r ⦄ :=
+  (atan_checked ha).result
 
 theorem abs_value_le_one {a : math.rationals.Parts} (ha : Parts.Operand a) :
     |Parts.value a| ≤ 1 ↔ Natural.value a.numerator ≤ Natural.value a.denominator := by
@@ -512,11 +533,9 @@ theorem asin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
         (magnitude_ne_zero hne)
       rw [magnitude_rat] at hi
       unfold Watch.approximate.asin_of
-      step with Watch.enclosure_spec watch (Watch.enclosures.arccosine_call _ _ _)
-        (arccosine_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-        (by simp) (by simp) ((abs_value_le_one hp).mp hd)) as ⟨n, hn, hnn⟩
-      step with Watch.enclosure_spec watch (Watch.enclosures.half_pi_call _)
-        (half_pi_spec_monitored certified (precision := 15#usize) (by simp) (by simp)) as ⟨w, hw, hwn⟩
+      step with arccosine_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
+      step with half_pi_spec_monitored watch (precision := 15#usize) (by simp) (by simp) as ⟨w, hw, hwn⟩
       step with Watch.difference_spec watch hw.wf hn.wf (hw.length.trans (by omega)) as ⟨m, hm, hmv⟩
       change |(Natural.value n : ℝ) - (base : ℝ) ^ 15 * Real.arccos (magnitude p)| ≤ _ at hnn
       change |(Natural.value w : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hwn
@@ -545,11 +564,19 @@ theorem asin_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     have hd : ¬ |Parts.value p| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
+theorem asin_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.asin a) (fun slot s => math.approximate.try_asin slot s a)
+      (fun r => (|Rational.value a| ≤ 1 →
+        Approximates (Real.arcsin (Rational.value a)) r) ∧
+      (1 < |Rational.value a| → r = .OutsideDomain)) :=
+  Corresponds.granted_spec (Watch.approximate.asin_call a)
+    (@asin_spec_monitored certified a ha)
+
 theorem asin_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.asin a ⦃ r => (|Rational.value a| ≤ 1 →
+    Approximate.asin a ⦃ r => (|Rational.value a| ≤ 1 →
         Approximates (Real.arcsin (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ :=
-  @asin_spec_monitored plain a ha
+  (asin_checked ha).result
 
 theorem is_one_rational_spec {a : math.rationals.Parts} (ha : Parts.Operand a) :
     math.approximate.is_one a ⦃ r => r = true ↔ Parts.value a = 1 ⦄ := by
@@ -576,8 +603,7 @@ theorem reflected_spec_monitored (watch : Monitor) {s : Bool} {n : math.naturals
     exact ⟨hn.mono (by omega), hnn.trans (by norm_num)⟩
   | true =>
     simp only [ite_true]
-    step with Watch.enclosure_spec watch (Watch.enclosures.half_pi_call _)
-      (half_pi_spec_monitored certified (precision := 15#usize) (by simp) (by simp)) as ⟨p, hp, hpn⟩
+    step with half_pi_spec_monitored watch (precision := 15#usize) (by simp) (by simp) as ⟨p, hp, hpn⟩
     step with Watch.double_spec watch hp (by simp) as ⟨d, hd, hdv⟩
     step with Watch.difference_spec watch hd.wf hn.wf (hd.length.trans (by omega)) as ⟨m, hm, hmv⟩
     change |(Natural.value p : ℝ) - (base : ℝ) ^ 15 * (Real.pi / 2)| ≤ _ at hpn
@@ -618,9 +644,8 @@ theorem acos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     · have hne : Parts.value p ≠ 1 := fun hz => h (hb.mpr hz)
       have hi := irrational_arccos_rat _ (abs_le.mp hd).1 (abs_le.mp hd).2 hne
       unfold Watch.approximate.acos_of
-      step with Watch.enclosure_spec watch (Watch.enclosures.arccosine_call _ _ _)
-        (arccosine_spec_monitored certified (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
-        (by simp) (by simp) ((abs_value_le_one hp).mp hd)) as ⟨n, hn, hnn⟩
+      step with arccosine_spec_monitored watch (precision := 15#usize) hp.numerator hp.denominator hp.wf.pos
+        (by simp) (by simp) ((abs_value_le_one hp).mp hd) as ⟨n, hn, hnn⟩
       step with reflected_spec_monitored watch (s := p.negative) (x := magnitude p) hn hnn
         as ⟨m, hm, hmn⟩
       rw [← value_real] at hmn
@@ -631,10 +656,18 @@ theorem acos_spec_monitored (watch : Monitor) {a : math.rationals.Rational} (ha 
     have hd : ¬ |Parts.value p| ≤ 1 := fun h => hd (hc.mpr h)
     exact ⟨fun h => absurd h hd, fun _ => by trivial⟩
 
+theorem acos_checked {a : math.rationals.Rational} (ha : Operand a) :
+    Stored (Approximate.acos a) (fun slot s => math.approximate.try_acos slot s a)
+      (fun r => (|Rational.value a| ≤ 1 →
+        Approximates (Real.arccos (Rational.value a)) r) ∧
+      (1 < |Rational.value a| → r = .OutsideDomain)) :=
+  Corresponds.granted_spec (Watch.approximate.acos_call a)
+    (@acos_spec_monitored certified a ha)
+
 theorem acos_spec {a : math.rationals.Rational} (ha : Operand a) :
-    math.approximate.acos a ⦃ r => (|Rational.value a| ≤ 1 →
+    Approximate.acos a ⦃ r => (|Rational.value a| ≤ 1 →
         Approximates (Real.arccos (Rational.value a)) r) ∧
       (1 < |Rational.value a| → r = .OutsideDomain) ⦄ :=
-  @acos_spec_monitored plain a ha
+  (acos_checked ha).result
 
 end Lemma.Proofs.Approximate

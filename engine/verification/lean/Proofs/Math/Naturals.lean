@@ -346,9 +346,6 @@ theorem significant_spec (l : Slice U32) :
 
 open Lemma.Link Lemma.Ir.Execution
 
-abbrev ArithmeticRun (α : Type) := ∀ {M : Type}, plan.premises.TableBuffer M U32 → M →
-    CopyTrace.Call α M
-
 /-- All hosts see the same requests, prefixed by their caller's history.
 A host that grants them receives the very same natural as the direct calculation. -/
 def LimbResult {α : Type} (run : ArithmeticRun α) (out : α) (events : List Event) : Prop :=

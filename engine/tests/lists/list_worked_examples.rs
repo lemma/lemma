@@ -245,11 +245,11 @@ rule rates:
 }
 
 #[test]
-fn freight_rejects_a_second_range_key() {
+fn freight() {
     let code = FREIGHT;
     let mut engine = Engine::new();
     engine.load(code).expect("comma-separated key");
-    let err = engine
+    let result = engine
         .evaluate(
             "freight",
             "2026",
@@ -265,13 +265,8 @@ fn freight_rejects_a_second_range_key() {
                 ),
             ]),
         )
-        .err()
-        .expect("two range fields");
-    let lemma_engine::Error::Source { at, message } = err else {
-        panic!("{err}")
-    };
-    assert_eq!(message, "second range key volume_band");
-    assert_eq!(&code[at.start..at.end], "-> key band, volume_band");
+        .expect("evaluate freight");
+    assert_eq!(result["shipping_cost"].format(), Some("6.95 eur"));
 }
 
 #[test]

@@ -202,11 +202,11 @@ theorem given_reads_arg {w : World} {Ψ : Frame} {l : Nat} {fb : Option Expr} {�
   | supplied hb => rw [ha] at hb; cases hb
 
 /-- `SimOkAtR.pass` at a `given`: a value flows only along the argument that binds it, which the
-target reads as its related argument. -/
+target reads as its related argument outside ordinary data at possible rows. -/
 theorem rest_pass_given {w₁ w₂ : World} {π π₂ : Place} (hgv : π.expr.IsGiven) (hπ : PRel w₂ π π₂) :
-    ∀ ρ₁ ρ₂, MayRead' w₁ π ρ₁ → Place.Flows π ρ₁ → PRel w₂ ρ₁ ρ₂ →
+    ∀ ρ₁ ρ₂, (w₂.Rows → ¬ DataRead w₂ ρ₁) → MayRead' w₁ π ρ₁ → Place.Flows π ρ₁ → PRel w₂ ρ₁ ρ₂ →
       MayRead' w₂ π₂ ρ₂ → ∃ ρ₂', PRel w₂ ρ₁ ρ₂' ∧ MayRead' w₂ π₂ ρ₂' ∧ Place.Flows π₂ ρ₂' := by
-  intro ρ₁ ρ₂ _ hf hp hrd
+  intro ρ₁ ρ₂ hn _ hf hp hrd
   obtain ⟨Φ, x⟩ := π
   obtain ⟨Ψ, x₂⟩ := π₂
   obtain ⟨hx₂, hΦ⟩ := hπ
@@ -214,8 +214,9 @@ theorem rest_pass_given {w₁ w₂ : World} {π π₂ : Place} (hgv : π.expr.Is
   subst hx₂
   cases x with
   | given l fb =>
-    obtain ⟨e, Ψa, ha, -⟩ := hf
-    obtain ⟨t', ha', -⟩ := IRel.argument_some (FRel.instance hΦ) ha
+    obtain ⟨e, Ψa, ha, rfl⟩ := hf
+    rcases IRel.argument_cases (FRel.instance hΦ) ha with ⟨t', ha', -⟩ | ⟨hw, -, -, _, _, _, _, _, _, _, _, eq, hd⟩
+    case inr => cases eq; exact absurd hd (hn hw)
     have h₂ := given_reads_arg hrd ha'
     refine ⟨ρ₂, hp, hrd, ρ₂.expr, ρ₂.frame, ?_, rfl⟩
     rw [ha', h₂]
@@ -223,6 +224,6 @@ theorem rest_pass_given {w₁ w₂ : World} {π π₂ : Place} (hgv : π.expr.Is
 
 /-- `SimOkAtR` holds at every place. -/
 theorem simOkAtR_all {w₁ w₂ : World} {κ κ₂ : Place} (hκ : PRel w₂ κ κ₂) : SimOkAtR w₁ w₂ κ κ₂ :=
-  ⟨if hgv : κ.expr.IsGiven then rest_pass_given hgv hκ else rest_pass hgv hκ⟩
+  ⟨if hgv : κ.expr.IsGiven then rest_pass_given hgv hκ else fun r r' _ => rest_pass hgv hκ r r'⟩
 
 end Lemma.Ir

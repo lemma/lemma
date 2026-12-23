@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectRecords
 public import Proofs.Query.RustRep
 
 /-! The reps and records of `engine/src/core/eval/query/table.rs`: every function of
@@ -58,7 +59,7 @@ theorem repRep_plain {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f :
 /-- `Rep::empty`: no outcome. -/
 theorem rep_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
     eval.query.table.Rep.empty ⦃ r => RepRep nodes heap r ARep.empty ⦄ := by
-  unfold eval.query.table.Rep.empty
+  rw [Lemma.Link.QueryTable.empty_rep]
   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
   rw [hp, bind_ok, spec_ok]
   exact ⟨rfl, hpr⟩
@@ -112,45 +113,20 @@ theorem rep_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   | Top p =>
     obtain ⟨P, rfl, hP⟩ := repRep_top h
     obtain ⟨p1, hp1, hp1r⟩ := spec_imp_exists (parts_copy_spec hP hroom)
-    simp only
-    rw [hp1, bind_ok, spec_ok]
+    have call := direct_copy_result (call := eval.query.table.Parts.try_copy directIds p ()) hp1
+    simp only [eval.query.table.Rep.try_copy,call,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
     exact hp1r
   | Single v =>
-    simp only [spec_ok]
+    simp only [eval.query.table.Rep.try_copy,uncurry,bind_ok,plan.types.copied,spec_ok]
     exact h
   | Plain f p =>
     obtain ⟨P, rfl, hP⟩ := repRep_plain h
     obtain ⟨p1, hp1, hp1r⟩ := spec_imp_exists (parts_copy_spec hP hroom)
-    simp only
-    rw [hp1, bind_ok, spec_ok]
+    have call := direct_copy_result (call := eval.query.table.Parts.try_copy directIds p ()) hp1
+    simp only [eval.query.table.Rep.try_copy,call,uncurry,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
     exact ⟨rfl, hp1r⟩
-
-/-- The join of two parts at `Top`: `Top(Parts::at_top(&Parts::join(p, q)))`. -/
-theorem top_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {p q : eval.query.table.Parts} {P Q : AParts} (hp : PartsRep nodes heap p P)
-    (hq : PartsRep nodes heap q Q) (hroom : P.size + Q.size + 2 ≤ Usize.max) :
-    (do
-      let p1 ← eval.query.table.Parts.join p q
-      let p2 ← eval.query.table.Parts.at_top p1
-      ok (eval.query.table.Rep.Top p2)) ⦃ r => ∃ C, RepRep nodes heap r C ∧
-        ARep.Same C (.top (P.join Q).atTop) ⦄ := by
-  obtain ⟨p1, hp1, C, hC, hCs, hCl⟩ := spec_imp_exists (parts_join_spec hp hq hroom)
-  rw [hp1, bind_ok]
-  obtain ⟨p2, hp2, hp2r⟩ := spec_imp_exists (parts_at_top_spec hC (by omega))
-  rw [hp2, bind_ok, spec_ok]
-  exact ⟨.top C.atTop, hp2r, hCs.atTop⟩
-
-/-- The rep `Top(Parts::at_top(p))`. -/
-theorem top_at_top_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    {p : eval.query.table.Parts} {P : AParts} (hp : PartsRep nodes heap p P)
-    (hroom : P.size + 2 ≤ Usize.max) :
-    (do
-      let p1 ← eval.query.table.Parts.at_top p
-      ok (eval.query.table.Rep.Top p1)) ⦃ r => ∃ C, RepRep nodes heap r C ∧
-        ARep.Same C (.top P.atTop) ⦄ := by
-  obtain ⟨p1, hp1, hp1r⟩ := spec_imp_exists (parts_at_top_spec hp hroom)
-  rw [hp1, bind_ok, spec_ok]
-  exact ⟨.top P.atTop, hp1r, ARep.Same.refl _⟩
 
 /-- `Rep::join`: the join of the Lean, `ARep.join eqv`, for an `eqv` that decides the equality of
 the ids of two rigid values, up to the members of the lists of the parts. -/
@@ -162,7 +138,7 @@ theorem rep_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hb : RepRep nodes heap b B) (hroom : A.size + B.size + 2 ≤ Usize.max) :
     eval.query.table.Rep.join a b ⦃ r => ∃ C, RepRep nodes heap r C ∧
       ARep.Same C (ARep.join eqv A B) ⦄ := by
-  unfold eval.query.table.Rep.join
+  unfold eval.query.table.Rep.join eval.query.table.Rep.try_join
   simp only [ARep.size] at hroom
   cases a with
   | Top p =>
@@ -170,30 +146,38 @@ theorem rep_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     cases b with
     | Top q =>
       obtain ⟨Q, rfl, hQ⟩ := repRep_top hb
-      exact top_join_spec hP hQ hroom
+      obtain ⟨r, call, C, hC, hCs, -⟩ := parts_join_spec true hP hQ hroom
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+      exact ⟨.top C, hC, hCs⟩
     | Single s =>
       obtain ⟨S, rfl, -⟩ := repRep_single hb
-      exact top_at_top_spec hP (by simp [ARep.parts, AParts.size] at hroom ⊢; omega)
+      obtain ⟨r, call, h⟩ := parts_at_top_spec hP (by simp [ARep.parts, AParts.size] at hroom ⊢; omega)
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+      exact ⟨.top P.atTop, h, ARep.Same.refl _⟩
     | Plain g q =>
       obtain ⟨Q, rfl, hQ⟩ := repRep_plain hb
-      exact top_join_spec hP hQ hroom
+      obtain ⟨r, call, C, hC, hCs, -⟩ := parts_join_spec true hP hQ hroom
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+      exact ⟨.top C, hC, hCs⟩
   | Single r =>
     obtain ⟨R, rfl, hR⟩ := repRep_single ha
     cases b with
     | Top q =>
       obtain ⟨Q, rfl, hQ⟩ := repRep_top hb
-      exact top_at_top_spec hQ (by simp [ARep.parts, AParts.size] at hroom ⊢; omega)
+      obtain ⟨r, call, h⟩ := parts_at_top_spec hQ (by simp [ARep.parts, AParts.size] at hroom ⊢; omega)
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+      exact ⟨.top Q.atTop, h, ARep.Same.refl _⟩
     | Single s =>
       obtain ⟨S, rfl, hS⟩ := repRep_single hb
       have he := heqv r s R S hR hS
       by_cases hrs : r = s
-      · simp only [hrs, ↓reduceIte, spec_ok]
+      · simp only [hrs, ↓reduceIte, bind_ok, uncurry, plan.types.copied, spec_ok]
         refine ⟨.single R, hrs ▸ hR, ?_⟩
         simp only [ARep.join, he.mpr hrs, ↓reduceIte]
         exact rfl
       · simp only [hrs, ↓reduceIte]
         obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
-        rw [hp, bind_ok, spec_ok]
+        simp only [direct_empty_parts,hp,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
         have hne : eqv R S = false := by
           cases h : eqv R S
           · rfl
@@ -208,31 +192,34 @@ theorem rep_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       cases f with
       | true =>
         simp only [↓reduceIte]
-        refine spec_mono (top_at_top_spec hQ hroom') ?_
-        rintro r' ⟨C, hC, hCs⟩
-        exact ⟨C, hC, by simpa [ARep.join] using hCs⟩
+        obtain ⟨t, call, h⟩ := parts_at_top_spec hQ hroom'
+        simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+        refine ⟨.top Q.atTop, h, ?_⟩
+        simpa [ARep.join] using ARep.Same.refl (.top Q.atTop)
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         obtain ⟨e, he, hev⟩ := spec_imp_exists (parts_is_empty_spec hQ)
-        rw [he, bind_ok]
+        simp only [he,bind_ok]
         cases e with
         | true =>
-          simp only [↓reduceIte, spec_ok]
+          simp only [↓reduceIte, bind_ok, uncurry, plan.types.copied, spec_ok]
           refine ⟨.single R, hR, ?_⟩
           simp only [ARep.join, ← hev, Bool.not_false, Bool.and_self, ↓reduceIte]
           exact rfl
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          refine spec_mono (top_at_top_spec hQ hroom') ?_
-          rintro r' ⟨C, hC, hCs⟩
-          refine ⟨C, hC, ?_⟩
-          simpa [ARep.join, ← hev] using hCs
+          obtain ⟨t, call, h⟩ := parts_at_top_spec hQ hroom'
+          simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+          refine ⟨.top Q.atTop, h, ?_⟩
+          simpa [ARep.join, ← hev] using ARep.Same.refl (.top Q.atTop)
   | Plain f p =>
     obtain ⟨P, rfl, hP⟩ := repRep_plain ha
     cases b with
     | Top q =>
       obtain ⟨Q, rfl, hQ⟩ := repRep_top hb
-      exact top_join_spec hP hQ hroom
+      obtain ⟨r, call, C, hC, hCs, -⟩ := parts_join_spec true hP hQ hroom
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+      exact ⟨.top C, hC, hCs⟩
     | Single s =>
       obtain ⟨S, rfl, hS⟩ := repRep_single hb
       have hroom' : P.size + 2 ≤ Usize.max := by
@@ -240,33 +227,34 @@ theorem rep_join_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       cases f with
       | true =>
         simp only [↓reduceIte]
-        refine spec_mono (top_at_top_spec hP hroom') ?_
-        rintro r' ⟨C, hC, hCs⟩
-        exact ⟨C, hC, by simpa [ARep.join] using hCs⟩
+        obtain ⟨t, call, h⟩ := parts_at_top_spec hP hroom'
+        simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+        refine ⟨.top P.atTop, h, ?_⟩
+        simpa [ARep.join] using ARep.Same.refl (.top P.atTop)
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         obtain ⟨e, he, hev⟩ := spec_imp_exists (parts_is_empty_spec hP)
-        rw [he, bind_ok]
+        simp only [he,bind_ok]
         cases e with
         | true =>
-          simp only [↓reduceIte, spec_ok]
+          simp only [↓reduceIte, bind_ok, uncurry, plan.types.copied, spec_ok]
           refine ⟨.single S, hS, ?_⟩
           simp only [ARep.join, ← hev, Bool.not_false, Bool.and_self, ↓reduceIte]
           exact rfl
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
-          refine spec_mono (top_at_top_spec hP hroom') ?_
-          rintro r' ⟨C, hC, hCs⟩
-          refine ⟨C, hC, ?_⟩
-          simpa [ARep.join, ← hev] using hCs
+          obtain ⟨t, call, h⟩ := parts_at_top_spec hP hroom'
+          simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+          refine ⟨.top P.atTop, h, ?_⟩
+          simpa [ARep.join, ← hev] using ARep.Same.refl (.top P.atTop)
     | Plain g q =>
       obtain ⟨Q, rfl, hQ⟩ := repRep_plain hb
       have hfg : (if f = true then (ok true : Result Bool) else ok g) = ok (f || g) := by
         cases f <;> rfl
       simp only
       rw [hfg, bind_ok]
-      obtain ⟨p1, hp1, C, hC, hCs, -⟩ := spec_imp_exists (parts_join_spec hP hQ hroom)
-      rw [hp1, bind_ok, spec_ok]
+      obtain ⟨p1, hp1, C, hC, hCs, -⟩ := parts_join_spec false hP hQ hroom
+      simp only [hp1,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
       exact ⟨.plain (f || g) C, ⟨rfl, hC⟩, rfl, hCs⟩
 
 /-- On a heap whose ids are one to one, `Rep::join` is the join of the Lean with the equality of
@@ -352,7 +340,7 @@ theorem record_empty_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap)
     (ws : eval.query.ways.Ways) :
     eval.query.table.Record.empty ⦃ r =>
       RecordRep nodes heap ps ws r ⟨ARep.empty, [], [], [], false⟩ ⦄ := by
-  unfold eval.query.table.Record.empty
+  rw [Lemma.Link.QueryTable.empty_record]
   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (rep_empty_spec nodes heap)
   rw [hp, bind_ok]
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
@@ -372,7 +360,7 @@ theorem record_copy_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap} 
   have e3 : rs.length = r.reads.items.val.length := by rw [← hrs.1]; simp
   have e4 : ys.length = r.ways.items.val.length := by rw [← hys.1]; simp
   unfold recSize ARec.size at hroom
-  unfold eval.query.table.Record.copy
+  rw [Lemma.Link.QueryTable.copy_record]
   obtain ⟨a, ha, har⟩ := spec_imp_exists (rep_copy_spec hrep (by omega))
   rw [ha, bind_ok]
   obtain ⟨b, hb, hbr⟩ := spec_imp_exists (idSet_copy_spec hts (by omega))

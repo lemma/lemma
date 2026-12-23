@@ -40,6 +40,14 @@ def Post (c : SortHost M) (n : Nat) (prior : List Event) (post : T → Prop) :
   | (.Ok value,t) => c.Live n prior t ∧ post value
   | (.Err reason,_) => c.Stopped n prior reason
 
+/-- A conflict sweep updates the caller's marks in place. A refusal
+preserves the history up to that comparison or buffer reservation.
+Only a completed sweep publishes the new marks. -/
+def Marked (c : SortHost M) (n : Nat) (prior : List Event) (post : Slice Bool → Prop) :
+    core.result.Result Unit eval.storage.Stop × Slice Bool × M → Prop
+  | (.Ok (),marked,t) => c.Live n prior t ∧ post marked
+  | (.Err reason,_,_) => c.Stopped n prior reason
+
 theorem begin_call (h : c.trace.live s prior) : c.Live n prior s :=
   ⟨[],.empty,by rwa [List.append_nil]⟩
 

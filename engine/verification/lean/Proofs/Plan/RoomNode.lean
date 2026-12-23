@@ -122,7 +122,7 @@ theorem has_node {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
   obtain ⟨rd, -, defn⟩ := ow_forall₂_mem_right h.1 hd
   rcases root with ⟨m, hm, sub⟩ | ⟨t, ht, row, hr, sub | rfl⟩
   · obtain ⟨rm, -, member⟩ := ow_forall₂_mem_right defn.1 hm
-    exact sub_node sub member.2.2.2
+    exact sub_node sub member.2.2.2.1
   · obtain ⟨rt, -, table⟩ := ow_forall₂_mem_right defn.2.2 ht
     obtain ⟨rr, -, unit⟩ := ow_forall₂_mem_right table.2 hr
     exact sub_node sub unit.2

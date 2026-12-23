@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchPrefix
 public import Proofs.Query.RustAStepSpec
@@ -196,18 +197,19 @@ theorem throughOk_searched {w : Late.World} {π : Place} (hk : Searched π.expr)
     cases x <;> first | exact hk.elim | rfl | exact absurd rfl (hnp _ _ _ _)
 
 /-- **The search of a searched rule.** -/
-theorem search_part (P : SearchAt w A look heap ps R place π mode fixedR F)
+theorem search_part_of_post (P : SearchAt w A look heap ps R place π mode fixedR F)
     (hk : Searched π.expr) (ht : ∀ q, ThroughOk w π q) (hm : modeOf' mode = modeOf π.expr)
-    (hps : SufficientAt w R π) (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
-    (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
-    (hmore : more.val.length ≤ heapRoom) :
-    eval.query.astep.search heap look place mode fixed more ⦃ r =>
+    (hps : SufficientAt w R π) (hpin : PinnedF w R (modeOf π.expr) F)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    {call : Result (Lemma.Link.QueryLists.DirectResult eval.query.astep.Gathered)}
+    (run : call ⦃ SearchPost P.loop more ⦄) :
+    call ⦃ r =>
       Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
       (∀ e, r.1 = .Err e →
         AskErr look.ctx.program.exprs.nodes.val w A ps π r.2.1 more r.2.2 e) ∧
       ∀ g, r.1 = .Ok g → r.2.2 = more ∧
         PartOk look.ctx.program.exprs.nodes.val w R (F.map (·.place) ++ ps) π r.2.1 g ⦄ := by
-  refine spec_mono (P.search fixed hfx more hmore) ?_
+  refine spec_mono run ?_
   rintro ⟨res, heap1, more1⟩ hpost
   cases res with
   | Err e =>
@@ -223,15 +225,29 @@ theorem search_part (P : SearchAt w A look heap ps R place π mode fixedR F)
     · rw [← hm] at hpin ⊢
       exact (hrd ρ).trans (P.witRead_iff hpin ρ)
 
-/-- **The rule of a searched place that is not a projection**: the search, then its result. -/
-theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F)
-    (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
-    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
-    (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
+theorem search_part (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hk : Searched π.expr) (ht : ∀ q, ThroughOk w π q) (hm : modeOf' mode = modeOf π.expr)
+    (hps : SufficientAt w R π) (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
     (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
     (hmore : more.val.length ≤ heapRoom) :
+    Lemma.Link.QueryLists.directSearch heap look place mode fixed more ⦃ r =>
+      Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
+      (∀ e, r.1 = .Err e →
+        AskErr look.ctx.program.exprs.nodes.val w A ps π r.2.1 more r.2.2 e) ∧
+      ∀ g, r.1 = .Ok g → r.2.2 = more ∧
+        PartOk look.ctx.program.exprs.nodes.val w R (F.map (·.place) ++ ps) π r.2.1 g ⦄ :=
+  search_part_of_post P hk ht hm hps hpin more (P.search fixed hfx more hmore)
+
+/-- **The rule of a searched place that is not a projection**: the search, then its result. -/
+theorem search_rule_spec_of_post (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
+    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
+    (hpin : PinnedF w R (modeOf π.expr) F)
+    (more : alloc.vec.Vec eval.outcome.Place)
+    {call : Result (Lemma.Link.QueryLists.DirectResult eval.query.astep.Gathered)}
+    (run : call ⦃ SearchPost P.loop more ⦄) :
     (do
-      let (r, heap1, more1) ← eval.query.astep.search heap look place mode fixed more
+      let (r, heap1, more1) ← call
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
       | core.ops.control_flow.ControlFlow.Continue val =>
@@ -244,7 +260,7 @@ theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F
             eval.query.table.Halt) residual
         ok (r1, heap1, more1)) ⦃ r =>
       AStepPost look.ctx.program.exprs.nodes.val w A heap ps π more r ⦄ := by
-  refine spec_bind (search_part P hk (throughOk_searched hk hnp) hm hps hpin fixed hfx more hmore) ?_
+  refine spec_bind (search_part_of_post P hk (throughOk_searched hk hnp) hm hps hpin more run) ?_
   rintro ⟨res, heap1, more1⟩ ⟨hK, herr, hok⟩
   dsimp only at hK herr hok
   simp only [Std.uncurry_apply_pair]
@@ -264,6 +280,28 @@ theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F
     subst hr
     exact ⟨rfl, sv, rds, by rw [ha1]; exact hg.1, by rw [ha2]; exact hg.2.1.1, hg.2.1.2.1,
       Or.inl ⟨StepPart w π, h1, h2, h3, fun ρ => (hrd ρ).trans (h4 ρ)⟩⟩
+
+theorem search_rule_spec (P : SearchAt w A look heap ps R place π mode fixedR F)
+    (hk : Searched π.expr) (hnp : ∀ e l ds ty, π.expr ≠ .project e l ds ty)
+    (hm : modeOf' mode = modeOf π.expr) (hps : SufficientAt w R π)
+    (hpin : PinnedF w R (modeOf π.expr) F) (fixed : Slice eval.outcome.Entry)
+    (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
+    (hmore : more.val.length ≤ heapRoom) :
+    (do
+      let (r, heap1, more1) ← Lemma.Link.QueryLists.directSearch heap look place mode fixed more
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let a ← eval.query.astep.Gathered.into_result val
+        ok (core.result.Result.Ok a, heap1, more1)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r1 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            eval.query.astep.AResult (core.convert.FromSame
+            eval.query.table.Halt) residual
+        ok (r1, heap1, more1)) ⦃ r =>
+      AStepPost look.ctx.program.exprs.nodes.val w A heap ps π more r ⦄ :=
+  search_rule_spec_of_post P hk hnp hm hps hpin more (P.search fixed hfx more hmore)
 
 /-- The search of a searched rule with nothing fixed. -/
 theorem searchAt_plain (P : RepsAt w A look heap ps R)

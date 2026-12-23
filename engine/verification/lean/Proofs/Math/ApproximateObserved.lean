@@ -1,235 +1,165 @@
 module
 public import Proofs.Math.ApproximateScaleStorage
 
-/-! Derive the observed expression from the generated definition, replacing
-only named calls. This preserves bind order, branch tests, loop bodies and
-return values. With the plain monitor the expression reduces to the original. -/
+/-! Success projections for the numerical arguments. Refusals and the order
+of the checked operations are proved against the generated functions. -/
 
 @[expose] public section
 
 open Aeneas Aeneas.Std Result ControlFlow
 namespace Lemma.Proofs.Approximate.Watch
 
-/-- A direct call unwraps the checked return. Its numerical postcondition
-comes from the same execution that certifies every host's allocation trace. -/
-noncomputable def checkedEnclosure {α : Type} (watch : Monitor) (run : ArithmeticRun α) : Result α :=
-  watch.seal (do
-    let (r, _) ← run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) ()
-    plan.types.copied r) run
-
-theorem enclosure_spec {α : Type} (watch : Monitor) {view : Result α} {run : ArithmeticRun α}
-    {P : α → Prop} (calls : Corresponds view run) (arithmetic : WP.spec view P) :
-    WP.spec (checkedEnclosure watch run) P := by
-  refine Stored.spec (Corresponds.store calls arithmetic ?_) watch
-  intro x direct
-  simp only [direct, bind_ok, plan.types.copied]
-  rfl
-
-noncomputable abbrev published.scaled (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_scaled slot s a b p)
-
-noncomputable abbrev published.shortened (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_shortened slot s a b p)
-
-noncomputable abbrev published.arctangent (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_arctangent slot s a b p)
-
-noncomputable abbrev published.arccosine (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_arccosine slot s a b p)
-
-noncomputable abbrev published.turns (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_turns slot s a b p)
-
-noncomputable abbrev published.logarithm (watch : Monitor) (a b : math.naturals.Natural) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_logarithm slot s a b p)
-
-noncomputable abbrev published.mantissa (watch : Monitor) (a b : math.naturals.Natural) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_mantissa slot s a b)
-
-noncomputable abbrev published.exponential (watch : Monitor) (x : math.enclosures.Fraction) (size : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_exponential slot s x size)
-
-noncomputable abbrev published.half_pi (watch : Monitor) (p : Usize) :=
-  checkedEnclosure watch (fun slot s => math.enclosures.try_half_pi slot s p)
-
-open Lean Meta Elab Term in
-elab "observe% " fn:ident " with " observer:term : term => do
-  let declName ← realizeGlobalConstNoOverloadWithInfo fn
-  let .defnInfo info ← getConstInfo declName | throwError "expected generated definition"
-  let mon ← elabTerm observer (some (mkConst ``Monitor))
-  let env ← getEnv
-  let calls : List (Name × Name) := [
-    (``math.enclosures.scaled, ``published.scaled),
-    (``math.enclosures.shortened, ``published.shortened),
-    (``math.enclosures.arctangent, ``published.arctangent),
-    (``math.enclosures.arccosine, ``published.arccosine),
-    (``math.enclosures.turns, ``published.turns),
-    (``math.enclosures.logarithm, ``published.logarithm),
-    (``math.enclosures.mantissa, ``published.mantissa),
-    (``math.enclosures.exponential, ``published.exponential),
-    (``math.enclosures.half_pi, ``published.half_pi),
-    (``math.naturals.multiply, ``multiply),
-    (``math.naturals.add, ``add),
-    (``math.naturals.divide, ``divide),
-    (``math.naturals.double, ``double),
-    (``math.naturals.difference, ``difference),
-    (``math.naturals.without, ``without),
-    (``math.naturals.unit, ``unit),
-    (``math.naturals.Natural.Insts.CoreCloneClone.clone, ``clone),
-    (``math.naturals.power, ``power),
-    (``math.naturals.zero, ``zero),
-    (``math.naturals.one, ``one),
-    (``math.naturals.small, ``small),
-    (``math.naturals.from_u64, ``from_u64),
-    (``math.rationals.ratio, ``ratio),
-    (``math.rationals.parts, ``parts),
-    (``math.rationals.power, ``ratPower),
-    (``math.rationals.whole, ``whole)]
-  let observed := info.value.replace fun e => do
-    let .const n us := e | none
-    if let some target := calls.lookup n then return mkApp (mkConst target us) mon
-    guard ((`Lemma.math).isPrefixOf n)
-    let target := `Lemma.Proofs.Approximate.Watch ++ n.replacePrefix `Lemma.math Name.anonymous
-    guard (env.contains target)
-    return mkApp (mkConst target us) mon
-  -- Follow every unmodified generated dependency. A missed allocating
-  -- helper must be accounted for before the observed term can elaborate.
-  let mut pending := observed.getUsedConstants
-  let mut seen : Std.HashSet Name := {}
-  while let some n := pending.back? do
-    pending := pending.pop
-    if seen.contains n then continue
-    seen := seen.insert n
-    if (`Aeneas.Std.alloc.vec).isPrefixOf n &&
-        !([``alloc.vec.Vec, ``alloc.vec.Vec.len, ``alloc.vec.Vec.deref,
-          ``alloc.vec.Vec.is_empty, ``alloc.vec.Vec.index].contains n) then
-      throwError "unobserved vector operation {n} in {declName}"
-    if (`Lemma.math).isPrefixOf n then
-      if let some body := (← getConstInfo n).value? then
-        pending := pending ++ body.getUsedConstants
-  return observed
-
 noncomputable def approximate.reflected (watch : Monitor) :=
-  observe% math.approximate.reflected with watch
+  projectArithmetic% math.approximate.reflected with watch
 
 noncomputable def approximate.parts (watch : Monitor) :=
-  observe% math.approximate.parts with watch
+  projectArithmetic% math.approximate.parts with watch
 
 noncomputable def approximate.multiple (watch : Monitor) :=
-  observe% math.approximate.multiple with watch
+  projectArithmetic% math.approximate.multiple with watch
 
 noncomputable def approximate.agreed (watch : Monitor) :=
-  observe% math.approximate.agreed with watch
+  projectArithmetic% math.approximate.agreed with watch
 
 noncomputable def approximate.nearest (watch : Monitor) :=
-  observe% math.approximate.nearest with watch
+  projectArithmetic% math.approximate.nearest with watch
 
 noncomputable def approximate.decided (watch : Monitor) :=
-  observe% math.approximate.decided with watch
+  projectArithmetic% math.approximate.decided with watch
 
 noncomputable def approximate.acos_of (watch : Monitor) :=
-  observe% math.approximate.acos_of with watch
+  projectArithmetic% math.approximate.acos_of with watch
 
 noncomputable def approximate.acos (watch : Monitor) :=
-  observe% math.approximate.acos with watch
+  projectArithmetic% math.approximate.try_acos with watch
 
 noncomputable def approximate.asin_of (watch : Monitor) :=
-  observe% math.approximate.asin_of with watch
+  projectArithmetic% math.approximate.asin_of with watch
 
 noncomputable def approximate.asin (watch : Monitor) :=
-  observe% math.approximate.asin with watch
+  projectArithmetic% math.approximate.try_asin with watch
 
 noncomputable def approximate.atan (watch : Monitor) :=
-  observe% math.approximate.atan with watch
+  projectArithmetic% math.approximate.try_atan with watch
 
 noncomputable def approximate.tangent (watch : Monitor) :=
-  observe% math.approximate.tangent with watch
+  projectArithmetic% math.approximate.tangent with watch
 
 noncomputable def approximate.choice (watch : Monitor) :=
-  observe% math.approximate.choice with watch
+  projectArithmetic% math.approximate.choice with watch
 
 noncomputable def approximate.tan_of (watch : Monitor) :=
-  observe% math.approximate.tan_of with watch
+  projectArithmetic% math.approximate.tan_of with watch
 
 noncomputable def approximate.tan (watch : Monitor) :=
-  observe% math.approximate.tan with watch
+  projectArithmetic% math.approximate.try_tan with watch
 
 noncomputable def approximate.cos_of (watch : Monitor) :=
-  observe% math.approximate.cos_of with watch
+  projectArithmetic% math.approximate.cos_of with watch
 
 noncomputable def approximate.cos (watch : Monitor) :=
-  observe% math.approximate.cos with watch
+  projectArithmetic% math.approximate.try_cos with watch
 
 noncomputable def approximate.sin_of (watch : Monitor) :=
-  observe% math.approximate.sin_of with watch
+  projectArithmetic% math.approximate.sin_of with watch
 
 noncomputable def approximate.sin (watch : Monitor) :=
-  observe% math.approximate.sin with watch
+  projectArithmetic% math.approximate.try_sin with watch
 
 noncomputable def approximate.log_of (watch : Monitor) :=
-  observe% math.approximate.log_of with watch
+  projectArithmetic% math.approximate.log_of with watch
 
-noncomputable def approximate.log_positive (watch : Monitor) :=
-  observe% math.approximate.log_positive with watch
+noncomputable def approximate.log_positive (watch : Monitor)
+    (a : math.rationals.Parts) :
+    Result math.approximate.Approximation := do
+  let o ← math.naturals.compare a.numerator a.denominator
+  match o with
+  | .Less => approximate.log_of watch true a.denominator a.numerator
+  | .Equal => math.approximate.nothing
+  | .Greater => approximate.log_of watch false a.numerator a.denominator
 
 noncomputable def approximate.log (watch : Monitor) :=
-  observe% math.approximate.log with watch
+  projectArithmetic% math.approximate.try_log with watch
 
 noncomputable def approximate.decay (watch : Monitor) :=
-  observe% math.approximate.decay with watch
+  projectArithmetic% math.approximate.decay with watch
 
 noncomputable def approximate.shrinking (watch : Monitor) :=
-  observe% math.approximate.shrinking with watch
+  projectArithmetic% math.approximate.shrinking with watch
 
 noncomputable def approximate.growing (watch : Monitor) :=
-  observe% math.approximate.growing with watch
+  projectArithmetic% math.approximate.growing with watch
 
 noncomputable def approximate.exp_of (watch : Monitor) :=
-  observe% math.approximate.exp_of with watch
+  projectArithmetic% math.approximate.exp_of with watch
 
 noncomputable def approximate.exp (watch : Monitor) :=
-  observe% math.approximate.exp with watch
+  projectArithmetic% math.approximate.try_exp with watch
 
 noncomputable def approximate.rounded_square_root (watch : Monitor) :=
-  observe% math.approximate.rounded_square_root with watch
+  projectArithmetic% math.approximate.rounded_square_root with watch
 
-noncomputable def approximate.square_root_of (watch : Monitor) :=
-  observe% math.approximate.square_root_of with watch
+noncomputable def approximate.square_root_of (watch : Monitor)
+    (a : math.rationals.Parts) (above below : Option math.naturals.Natural) :
+    Result math.approximate.Approximation := do
+  match above with
+  | none => approximate.rounded_square_root watch a
+  | some x =>
+    match below with
+    | none => approximate.rounded_square_root watch a
+    | some y =>
+      let r ← ratio watch false x y
+      let e ← math.rationals.within r
+      math.approximate.exactly e
 
 noncomputable def approximate.sqrt (watch : Monitor) :=
-  observe% math.approximate.sqrt with watch
+  projectArithmetic% math.approximate.try_sqrt with watch
 
 noncomputable def approximate.integer_power (watch : Monitor) :=
-  observe% math.approximate.integer_power with watch
+  projectArithmetic% math.approximate.integer_power with watch
 
 noncomputable def approximate.is_half (watch : Monitor) :=
-  observe% math.approximate.is_half with watch
+  projectArithmetic% math.approximate.is_half with watch
 
 noncomputable def approximate.power_of_root (watch : Monitor) :=
-  observe% math.approximate.power_of_root with watch
+  projectArithmetic% math.approximate.power_of_root with watch
 
 noncomputable def approximate.exponent_of (watch : Monitor) :=
-  observe% math.approximate.exponent_of with watch
+  projectArithmetic% math.approximate.exponent_of with watch
 
 noncomputable def approximate.growth (watch : Monitor) :=
-  observe% math.approximate.growth with watch
+  projectArithmetic% math.approximate.growth with watch
 
 noncomputable def approximate.power_above (watch : Monitor) :=
-  observe% math.approximate.power_above with watch
+  projectArithmetic% math.approximate.power_above with watch
 
-noncomputable def approximate.irrational_power (watch : Monitor) :=
-  observe% math.approximate.irrational_power with watch
+noncomputable def approximate.irrational_power (watch : Monitor)
+    (base exponent : math.rationals.Parts) :
+    Result math.approximate.Approximation := do
+  let neg ← math.rationals.power_is_negative base exponent
+  let o ← math.naturals.compare base.numerator base.denominator
+  match o with
+  | .Less => approximate.power_above watch neg (!exponent.negative) base.denominator base.numerator exponent
+  | .Equal => math.approximate.unity
+  | .Greater => approximate.power_above watch neg exponent.negative base.numerator base.denominator exponent
 
-noncomputable def approximate.power_with_roots (watch : Monitor) :=
-  observe% math.approximate.power_with_roots with watch
+noncomputable def approximate.power_with_roots (watch : Monitor)
+    (base exponent : math.rationals.Parts)
+    (above below : Option math.naturals.Natural) : Result math.approximate.Approximation := do
+  match above with
+  | none => approximate.irrational_power watch base exponent
+  | some x =>
+    match below with
+    | none => approximate.irrational_power watch base exponent
+    | some y => approximate.power_of_root watch x y base exponent
 
 noncomputable def approximate.power_of_nonzero (watch : Monitor) :=
-  observe% math.approximate.power_of_nonzero with watch
+  projectArithmetic% math.approximate.power_of_nonzero with watch
 
 noncomputable def approximate.root_power (watch : Monitor) :=
-  observe% math.approximate.root_power with watch
+  projectArithmetic% math.approximate.root_power with watch
 
 noncomputable def approximate.power (watch : Monitor) :=
-  observe% math.approximate.power with watch
+  projectArithmetic% math.approximate.try_power with watch
 
 end Lemma.Proofs.Approximate.Watch

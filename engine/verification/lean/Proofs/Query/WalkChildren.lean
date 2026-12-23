@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectChildren
 
 public import Proofs.Query.WalkKey
 public import Proofs.Query.WalkSame
@@ -157,30 +158,34 @@ abbrev tup (W : eval.query.world.World) {α : Type} (out : α) :=
 
 /-- The loop of `app_children`: an entry for every instance at the key. -/
 theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom + 1)
-    {is : eval.query.table.IdSet} {S0 : Place → Prop} (his : PlacesOf ps is S0)
+    {src : eval.query.world.Reached} {S0 : Place → Prop} (his : PlacesOf ps src.reads S0)
     {path : Usize} {K : Key} (hP : PathRep heap path.val K) {js : alloc.vec.Vec Usize}
     {Js : List Instance} (hjs : List.Forall₂ (fun x J => InstanceRep nodes heap x.val J) js.val Js)
     {pid : Usize} {ρ : Place} (hpid : ps[pid.val]? = some ρ) :
-    eval.query.world.World.app_children_loop W heap is (alloc.vec.Vec.new _) path js pid 0#usize
-      ⦃ r => ∃ out : alloc.vec.Vec eval.query.world.Reached, r = tup W out ∧
+    eval.query.world.matching_applications QueryTable.directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) heap src path
+      (alloc.vec.Vec.deref js) pid (alloc.vec.Vec.new _) ()
+      ⦃ r => ∃ out : alloc.vec.Vec eval.query.world.Reached, r = (.Ok (), out, ()) ∧
         Kids nodes heap ps S0 (fun J σ => J ∈ Js ∧ J.path = K ∧ σ = ρ) out.val ∧
         out.val.length ≤ js.val.length ⦄ := by
   have hmax := alloc.vec.Vec.len_ineq js
-  unfold eval.query.world.World.app_children_loop
+  unfold eval.query.world.matching_applications eval.query.world.matching_applications_loop
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.query.world.Reached × Usize =>
-      js.val.length + 1 - q.2.val)
-    (inv := fun q => q.2.val ≤ js.val.length ∧ q.1.val.length ≤ q.2.val ∧
-      Kids nodes heap ps S0 (fun J σ => J ∈ Js.take q.2.val ∧ J.path = K ∧ σ = ρ) q.1.val)
-  · rintro ⟨out, i⟩ ⟨hi, hlen, hk⟩
+    (measure := fun q : alloc.vec.Vec eval.query.world.Reached × plan.occurrences.Direct × Usize =>
+      js.val.length + 1 - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ js.val.length ∧ q.1.val.length ≤ q.2.2.val ∧
+      Kids nodes heap ps S0 (fun J σ => J ∈ Js.take q.2.2.val ∧ J.path = K ∧ σ = ρ) q.1.val)
+  · rintro ⟨out, ⟨⟩, i⟩ ⟨hi, hlen, hk⟩
     dsimp only at hi hlen hk ⊢
-    unfold eval.query.world.World.app_children_loop.body
-    by_cases hlt : i < alloc.vec.Vec.len js
+    unfold eval.query.world.matching_applications_loop.body
+    by_cases hlt : i < Slice.len (alloc.vec.Vec.deref js)
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < js.val.length := by simpa using hlt
       have hj : js.val[i.val]? = some js.val[i.val] := List.getElem?_eq_getElem hlt'
       obtain ⟨J, hJ, hjJ⟩ := Lemma.Ir.forall₂_getElem? hjs hj
-      rw [HeapSpec.vec_index_ok hj, bind_ok]
+      have access := HeapSpec.slice_index_ok (v := alloc.vec.Vec.deref js) (u := i)
+        (x := js.val[i.val]) (by rw [deref_val]; exact hj)
+      rw [access, bind_ok]
       obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
       have hi2' : i2.val = i.val + 1 := by simpa using hi2v
       refine spec_bind (gv_instance_path hjJ) ?_
@@ -193,17 +198,22 @@ theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom +
         rw [hi2', List.take_add_one, hJ]; rfl
       by_cases hpp : p = path
       · simp only [hpp, ↓reduceIte]
-        refine spec_bind (Pₘ := fun out1 => out1.val.length ≤ i.val + 1 ∧ Kids nodes heap ps S0
-          (fun J σ => J ∈ Js.take i2.val ∧ J.path = K ∧ σ = ρ) out1.val) ?_ ?_
-        · refine spec_bind (his.copy hroom) ?_
-          intro rd hrd
-          refine spec_bind (hrd.insert hroom hpid) ?_
-          rintro ⟨_, rd1⟩ hrd1
-          dsimp only at hrd1 ⊢
-          refine spec_mono (alloc.vec.Vec.push_spec out _ (by omega)) ?_
-          intro out1 ho1
-          rw [ho1]
-          refine ⟨by simp; omega, fun x hx => ?_, fun J' σ ⟨hm, hp', he⟩ => ?_⟩
+        simp only [WorldStorage.try_copy_eq, direct_insert_id,
+
+          plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store, Std.bind_assoc,uncurry,
+          bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+        refine spec_bind (his.copy hroom) ?_
+        intro rd hrd
+        refine spec_bind (hrd.insert hroom hpid) ?_
+        rintro ⟨_, rd1⟩ hrd1
+        dsimp only at hrd1 ⊢
+        refine spec_bind (alloc.vec.Vec.push_spec out _ (by omega)) ?_
+        intro out1 ho1
+        rw [hi2, bind_ok, spec_ok]
+        refine ⟨⟨by dsimp only; omega, ?_, ?_⟩, by dsimp only; omega⟩
+        · simp only [ho1,List.length_append,List.length_cons,List.length_nil]; omega
+        · rw [ho1]
+          refine ⟨fun x hx => ?_, fun J' σ ⟨hm, hp', he⟩ => ?_⟩
           · rcases List.mem_append.mp hx with hx | hx
             · obtain ⟨J', σ, ⟨hm, h1⟩, h2⟩ := hk.1 x hx
               exact ⟨J', σ, ⟨by rw [htake]; exact List.mem_append_left _ hm, h1⟩, h2⟩
@@ -217,9 +227,6 @@ theorem app_loop_spec (hw : WfHeap nodes heap) (hroom : ps.length ≤ heapRoom +
             · rw [List.mem_singleton] at hm
               subst hm
               exact ⟨_, List.mem_append_right _ (List.mem_singleton_self _), hjJ⟩
-        · rintro out1 ⟨hl1, hk1⟩
-          rw [hi2, bind_ok, spec_ok]
-          exact ⟨⟨by dsimp only; omega, by dsimp only; omega, hk1⟩, by dsimp only; omega⟩
       · simp only [hpp, ↓reduceIte, bind_ok, hi2, spec_ok]
         refine ⟨⟨by omega, by omega, fun x hx => ?_,
           fun J' σ ⟨hm, hp', he⟩ => ?_⟩, by omega⟩
@@ -247,14 +254,18 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hi : AInstanceAt (c.widening c.ann) P I rs) {s : eval.query.world.Reached}
     (hs : InstanceRep nodes heap s.«instance».val I) {S0 : Place → Prop}
     (hr : PlacesOf ps s.reads S0) {n : Usize} {nl : Nat} (hn : NatRep n nl) :
-    eval.query.world.World.app_children W heap s n ⦃ r =>
+    Lemma.Link.WorldStorage.directApps W heap s n ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' => Grew nodes heap r.2.2 2 ∧
         SameWalks W r.2.1 ∧ Kids nodes r.2.2 ps' S0 (AppChild (c.widening c.ann) P I nl) t.val ∧
         t.val.length ≤ heapRoom + 2 ^ 20 ⦄ := by
   have hw := A.known.wf
   have hI := Machine.gvInternAt_of A.exprs
   have hg0 : Grew nodes heap heap 2 := (Grew.refl hw).mono (by omega)
-  unfold eval.query.world.World.app_children
+  unfold Lemma.Link.WorldStorage.directApps eval.query.world.try_app_children
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer.frame,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,
+    WorldStorage.try_recall_eq, Std.bind_assoc, uncurry, bind_ok,
+    eval.query.astep.lists.allocated, core.result.Result.Insts.CoreOpsTry.branch]
   refine spec_bind (gv_instance_definition hs) ?_
   intro d hd
   refine spec_bind (application_at_spec hS hrep A d n) ?_
@@ -262,7 +273,7 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
   rw [hd.1, hn.1] at ho
   cases o with
   | none =>
-    simp only [spec_ok]
+    simp only [bind_ok,uncurry,spec_ok]
     refine A.ok ⟨hg0, .refl W, Kids.none ?_, by simp [alloc.vec.Vec.new]⟩
     rintro J ρ ⟨l, e, he, -⟩
     exact ho l e he
@@ -270,7 +281,7 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     obtain ⟨o, e⟩ := p
     obtain ⟨l, x, hol, hex, hev⟩ := ho
     have hpath := hi.path_eq
-    simp only [uncurry]
+    simp only [Std.bind_assoc]
     refine spec_bind (kd_make_frame_spec heap _ o I l hw (hfit.room (by omega)) hs hol) ?_
     rintro ⟨f, heap1⟩ ⟨hg1, hf⟩
     dsimp only at hg1 hf ⊢
@@ -279,18 +290,19 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     have hfit1 := (hfit.grew hg1)
     have hp1 : PlaceRep nodes heap1 { frame := f, expr := e } ⟨I.frameOf l, x⟩ := ⟨hf, hex⟩
     have hleaf := app_leaf hS hi hev
-    refine spec_bind ((rep_same _ _).spec
-      (rep_spec A1 hp1 (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2
+    refine spec_bind ((recall_same _ _).spec
+      (recall_spec A1 hp1 (below_leaf hnl (Late.goodP_whole.mpr hleaf.1) hleaf.2
         (reach_within hS hi _ _ _)))) ?_
     rintro ⟨r, W1⟩ ⟨hr1, hsame1⟩
-    simp only [uncurry]
     cases r with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok,uncurry, from_halt, spec_ok]
       exact hr1.err.after M1
     | Ok val =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨ps1, k1, M2, K2, hval, hrec⟩ := hr1
+    simp only [bind_ok,Std.bind_assoc,uncurry]
+    obtain ⟨ps1, k1, M2, K2, hrecord⟩ := hr1
+    have hval := hrecord.1.1
+    have hrec := hrecord.2.1
     dsimp only at M2 K2 hval hrec
     have A2 := A1.next M2 K2
     refine spec_bind (gv_instance_path hs1) ?_
@@ -299,27 +311,28 @@ theorem app_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
       hg1.2.1 (hfit1.room (by omega)) hbase hn) ?_
     rintro ⟨path, heap2⟩ ⟨hg2, hkey⟩
     dsimp only at hg2 hkey
-    simp only [uncurry]
     obtain ⟨M3, A3⟩ := A2.grew hg2
-    refine spec_bind (insts_of_spec (WorldMono.repRep_mono hg2.1 hval)) ?_
-    rintro js ⟨hjs, hjl⟩
+    refine spec_bind (insts_checked _ (WorldMono.repRep_mono hg2.1 hval) _ _ ()
+      trivial (QueryLists.direct_store _)) ?_
+    rintro ⟨res,⟨⟩⟩ (⟨js,rfl,-,hjs,hjl⟩ | ⟨reason,-,bad⟩)
+    case inr => contradiction
+    simp only [WorldStorage.try_rule_eq,uncurry,bind_ok,Std.bind_assoc]
     refine spec_bind ((rule_id_same _ _).spec
       (rule_id_spec A3 (heapExtends_place hg2.1 hp1))) ?_
     rintro ⟨r, W2⟩ ⟨hr2, hsame2⟩
     have M13 := (M1.trans M2).trans M3
-    simp only [uncurry]
     cases r with
     | Err h =>
-      simp only [bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt,uncurry,spec_ok]
       exact hr2.err.after M13
     | Ok pid =>
-    simp only [bind_ok]
+    simp only [bind_ok, Std.bind_assoc]
     obtain ⟨ps2, k2, M4, K4, hpid⟩ := hr2
     dsimp only at M4 K4 hpid
     have hr' : PlacesOf ps2 s.reads S0 := (hr.mono M2.step.places).mono M4.step.places
-    refine spec_bind (app_loop_spec (W := W2) hg2.2.1 K4.core.placesRoom hr' hkey hjs hpid) ?_
+    refine spec_bind (app_loop_spec (src := s) hg2.2.1 K4.core.placesRoom hr' hkey hjs hpid) ?_
     rintro _ ⟨out, rfl, hk, hol⟩
-    simp only [uncurry, spec_ok]
+    simp only [uncurry, spec_ok,bind_ok]
     have hfit2 : heap2.cells.val.length ≤ heapRoom + 66 := (hfit1.grew hg2).mono (by omega)
     refine ⟨ps2, _, M13.trans M4, K4, hg1.trans hg2, hsame1.trans hsame2, ?_,
       by omega⟩

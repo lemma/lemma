@@ -178,9 +178,9 @@ theorem gvc_wrong_done {ctx : eval.context.Ctx} {heap h1 : eval.heap.Heap} {s : 
   simp at H
 
 /-- `rows_list` gives `Done`. -/
-theorem gvc_rows_done {heap h1 : eval.heap.Heap} {s : eval.given.Sup} {d n : Usize}
+theorem gvc_rows_done {ctx : eval.context.Ctx} {heap h1 : eval.heap.Heap} {s : eval.given.Sup} {d n : Usize}
     {q : eval.outcome.Place} {k : Usize}
-    (H : eval.given.rows_list heap s d n = ok (.Need q k, h1)) : False := by
+    (H : eval.given.rows_list ctx heap s d n = ok (.Need q k, h1)) : False := by
   unfold eval.given.rows_list at H
   obtain ⟨⟨decision, _, _⟩, -, H⟩ := s1_bind_ok_inv H
   cases decision <;> simp [uncurry] at H

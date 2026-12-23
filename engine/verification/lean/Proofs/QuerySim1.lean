@@ -3,6 +3,7 @@ public import Proofs.QuerySimStepBasic
 public import Proofs.QuerySimStepStrict
 public import Proofs.QuerySimStepList
 public import Proofs.QuerySimGiven
+public import Proofs.QueryRankWorldPathInv
 public import Proofs.QuerySimBarrierDefs
 
 /-! The simulation of one world in another, part 1: one rule of a place
@@ -40,14 +41,14 @@ theorem step_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (he : ¬ π₁.IsElement) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁) (ih : ReadsCov w₁ w₂ M rs)
     (hπ : PRel w₂ π₁ π₂) : StepCov w₂ π₂ rs o := by
   cases hg : π₁.expr.simGroup
-  · exact step_sim_basic hW h he hg hag ih hπ
+  · exact (step_sim_basic hW h he hg hag ih hπ).all hnf.1
   · exact step_sim_strict hW h he hg hag ih hπ
-  · exact step_sim_list hW h he hg hag ih hπ
-  · exact step_sim_given hW hnf h he hg hag ih hπ
+  · exact (step_sim_list hW h he hg hag ih hπ).all hnf.1
+  · exact step_sim_given hW hnf.1 hnf.2 h he hg hag ih hπ
 
 namespace QuerySim
 
-open QuerySimStepBasic QuerySimStepList
+open QuerySimStepBasic QuerySimStepList QuerySimGiven
 
 /-! ## Rigid values and `split` -/
 
@@ -124,7 +125,7 @@ theorem opened_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (hs : w₁.Unsettled Φ l m.ty)
     (hv : ∀ v, o = .val v → v.Rigid) :
     Covered w₂ ⟨Ψ, .given l fb⟩ o :=
-  Covered.of_mayOut (.opened ((IRel.argument_none (FRel.instance hΦ) l).mp hb)
+  Covered.of_mayOut (.opened ((IRel.argument_none (FRel.instance hΦ) l) hb)
     (def_sim hW (FRel.instance hΦ) hD) hm (World.Unsettled.sim hW hag hb hΦ hs) hv)
 
 /-- `AStep.supplied`. -/
@@ -136,7 +137,7 @@ theorem supplied_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (hD : w₁.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hs : w₁.Unsettled Φ l m.ty) (ho : Supplied w₁ Φ l m.ty o) :
     StepCov w₂ ⟨Ψ, .given l fb⟩ [] o := by
-  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l).mp hb
+  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l) hb
   have hD₂ := def_sim hW (FRel.instance hΦ) hD
   have hs₂ := World.Unsettled.sim hW hag hb hΦ hs
   have hr : ∀ r ∈ ([] : List Place), ∀ x, (fun _ => none : Memo) r = some x → MayOut w₂ r x := by
@@ -145,9 +146,30 @@ theorem supplied_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
   cases ho with
   | shape =>
     exact Or.inl ⟨_, .step (AStep.supplied hb₂ hD₂ hm hs₂ .shape) hr, raise_orel (by simp)⟩
-  | rows hT =>
-    exact Or.inl ⟨_, .step (AStep.supplied (fb := fb) hb₂ hD₂ hm hs₂ (.rows hT)) hr,
-      .val .same⟩
+  | @rows dd hT =>
+    refine Or.inl ⟨_, .step (AStep.supplied (fb := fb) hb₂ hD₂ hm hs₂ (.rows hT)) hr, ?_⟩
+    rcases hs with hs | ⟨rv, f, -, hsh, hf, -⟩
+    · obtain ⟨k, hk, ho⟩ := hW.sup₁ _ _ hs
+      have ho₂ := (hag.keys k ⟨Φ, l, fb, rfl, hb, Or.inl hk⟩).1 ho
+      obtain ⟨hn₁, hn₂⟩ := hW.noRows hs
+      have h₁ := open_rows_unsited hW hn₂ ho₂ hk (by rw [← hW.prog]; exact hD) hm hT
+      rw [Ctx.evidence_eq hW.prog.symm hW.ann.symm] at h₁
+      have hk₂ := Key.Gen.matches hn₂ (FRel.keyOf hΦ l) hk
+        (Evidence.KeyOf.rowsSited (hW.open₂ _ ho₂).2)
+      have h₂ := open_rows_unsited hW hn₂ ho₂ hk₂ hD₂ hm hT
+      simp only [World.possibleRow, hn₁, hn₂, h₁, h₂, or_self, ↓reduceIte]
+      refine .val (.list rfl ?_)
+      intro j a b ha hb'
+      cases j with
+      | zero =>
+        cases ha
+        cases hb'
+        exact .ready (.inst (row_related hW.prog (FRel.instance hΦ)))
+      | succ => simp at ha
+    · have hnt := (QueryDepthW.Rank.RKP.shape_names hsh hf).2 dd
+      rcases hT with ht | ht
+      · exact absurd ht hnt.1
+      · exact absurd ht hnt.2
 
 /-- `AStep.openReads`. -/
 theorem openReads_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
@@ -161,7 +183,7 @@ theorem openReads_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (hf : rv.Names f)
     (hu : ∃ rs', UnitReads w₂ f rs' ∧ ∀ r ∈ rs, ∃ r' ∈ rs', PRel w₂ r r') :
     StepCov w₂ ⟨Ψ, .given l fb⟩ rs (w₁.ctx.raise Φ (.shape m.ty)) := by
-  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l).mp hb
+  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l) hb
   have hD₂ := def_sim hW (FRel.instance hΦ) hD
   have hs₂ := World.Supplies.sim hW hag hb hΦ hs
   have hsh₂ : Shape w₂.ctx Ψ.instance.definition l m.ty rv := by
@@ -212,7 +234,8 @@ theorem forceOut_ready {w : World} {v : Value} {o : Outcome} (h : ForceOut w (.r
   cases h; rfl
 
 /-- `MayOut.element`: the binder at the position `0` in the target. -/
-theorem element_cov {w₁ w : World} {Ψ Ψl : Frame} {k : Nat} {l op : Expr} {t : Thunk}
+theorem element_cov {w₁ w : World} {O₁ O : Key → Prop}
+    (hW : SimWorlds w₁ w O₁ O) {Ψ Ψl : Frame} {k : Nat} {l op : Expr} {t : Thunk}
     {o : Outcome} (hk : Ψ.bound[k]? = some ((.pending l Ψl, 0), op))
     (hel : ElemCov w ⟨Ψl, l⟩ t) (hF1 : ForceOut w₁ t o) (hF : ForceCov w t o) :
     Covered w ⟨Ψ, .binder k⟩ o := by
@@ -223,6 +246,9 @@ theorem element_cov {w₁ w : World} {Ψ Ψl : Frame} {k : Nat} {l op : Expr} {t
     · cases heq
       exact (cov_pass (fun o' ho' => MayOut.element hk hEF (.pending ho'))
         (fun _ _ => MayRead'.element hk hEF) trivial hc).1
+  | ordinary _ he ht =>
+    refine Covered.of_mayOut (.unknown ⟨k, rfl, ?_⟩ (hW.force_data hF1 he ht))
+    simp [Frame.positions, hk]
   | scalar hv =>
     have he := forceOut_ready hF1
     subst he
@@ -234,7 +260,8 @@ theorem element_cov {w₁ w : World} {Ψ Ψl : Frame} {k : Nat} {l op : Expr} {t
     exact Or.inl ⟨_, .element hk hEF hFo, hor⟩
 
 /-- `MayOut.pick`: a pick from a list that may have a `present` source in the target. -/
-theorem pick_cov {w₁ w : World} {Ψ : Frame} {x l : Expr} {o₁ : Outcome} {t : Thunk}
+theorem pick_cov {w₁ w : World} {O₁ O : Key → Prop}
+    (hW : SimWorlds w₁ w O₁ O) {Ψ : Frame} {x l : Expr} {o₁ : Outcome} {t : Thunk}
     {o : Outcome} (hx : x.picksFrom? = some l) (h₁ : MayOut w ⟨Ψ, l⟩ o₁) (hp : o₁.HasPresent)
     (hel : ElemCov w ⟨Ψ, l⟩ t) (hF1 : ForceOut w₁ t o) (hF : ForceCov w t o) :
     Covered w ⟨Ψ, x⟩ o := by
@@ -246,6 +273,8 @@ theorem pick_cov {w₁ w : World} {Ψ : Frame} {x l : Expr} {o₁ : Outcome} {t 
       exact (cov_lift (fun o' ho' => MayOut.pick hx h₁ hp hEF (.pending ho'))
         (fun _ _ => MayRead'.pick hx h₁ hp hEF) (fun _ _ ht => ElemFrom.picked hx h₁ hp hEF ht)
         hc).1
+  | ordinary _ he ht =>
+    exact Covered.of_mayOut (.pickFree hx h₁ hp (hW.force_data hF1 he ht))
   | scalar hv =>
     have he := forceOut_ready hF1
     subst he
@@ -257,7 +286,8 @@ theorem pick_cov {w₁ w : World} {Ψ : Frame} {x l : Expr} {o₁ : Outcome} {t 
 
 /-- An element covered at a list place that the source forces to an instance: an element that the
 list place may hold may be a related instance, reading related places. -/
-theorem elem_inst {w₁ w : World} {L : Place} {t : Thunk} {j : Instance}
+theorem elem_inst {w₁ w : World} {O₁ O : Key → Prop}
+    (hW : SimWorlds w₁ w O₁ O) {L : Place} {t : Thunk} {j : Instance}
     (hel : ElemCov w L t) (hF1 : ForceOut w₁ t (.val (.inst j)))
     (hF : ForceCov w t (.val (.inst j))) :
     ∃ t'' j', ElemFrom w L t'' ∧ ForceOut w t'' (.val (.inst j')) ∧ IRel w j j' ∧
@@ -278,6 +308,8 @@ theorem elem_inst {w₁ w : World} {L : Place} {t : Thunk} {j : Instance}
     · cases heq
       obtain ⟨j', hj', hI⟩ := Covered.inst hc
       exact ⟨_, j', hEF, .pending hj', hI, hrd⟩
+  | ordinary _ he ht =>
+    exact absurd rfl ((hW.force_data hF1 he ht _ rfl).ne_inst j)
   | scalar hv =>
     have he := forceOut_ready hF1
     cases he

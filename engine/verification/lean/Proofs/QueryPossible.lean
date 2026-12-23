@@ -1,4 +1,5 @@
 module
+public import Proofs.RecursiveRowAdmission
 
 public import Proofs.QueryOutcomeFrameOwnStep
 public import Proofs.QueryOutcomeFrameHold
@@ -68,7 +69,7 @@ structure Keeps (w : World) (C : Check) : Prop where
     C.inst (.mk f (Φ.instance.path ++ [.application n] ++ Φ.positions.map Segment.position)
       (args.map fun a => (a.1, Thunk.pending a.2 Φ)))
   row : ∀ {Φ : Frame} (dd l j : Nat), HoldF C Φ →
-    C.inst (.mk dd (Φ.instance.path ++ [.label l, .position (j + 1)]) [])
+    C.inst (w.ctx.prog.rowInstance Φ.instance l dd j)
   sup : ∀ dd, C.inst (.mk dd rowPath [])
   list : ∀ {Φ : Frame} {l op : Expr} {v : Value} {ts : List Thunk} {t : Thunk} {j : Nat}, HoldF C Φ →
     MayOut w ⟨Φ, l⟩ (.val v) → v.asList? = some ts → t ∈ ts → C.bind Φ op t j
@@ -88,9 +89,13 @@ theorem step_keep (K : Keeps w C) {M : Memo} {π : Place} {rs : List Place} {o :
     (hF : HoldF C π.frame) (h : Step w.ctx M π rs o) :
     HoldO C o ∧ ∀ r ∈ rs, π.Flows r → HoldF C r.frame := by
   refine step_hold (fun f n args _ _ => K.app f n args hF)
-    (fun l _ _ _ _ _ _ _ _ _ _ _ j _ => K.row _ l j hF) ?_ (fun _ _ => K.own _ _)
+    (fun l _ _ _ _ _ _ _ _ _ _ _ j _ => HoldI.mk (K.row _ l (j + 1) hF) ?_) ?_ (fun _ _ => K.own _ _)
     (fun _ _ _ _ _ _ _ => K.own _ _) (fun _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ => K.own _ _)
     (sound_restrict hM) hF (h.congr (FrameHold.eqOn_restrict M rs))
+  · intro a ha
+    obtain ⟨_, y, _, _, _, eq⟩ := RecursiveRows.captured_origin ha
+    rw [eq]
+    exact HoldT.pending (hF.instance'.frame (K.own _ _))
   intro l b v ts _ hm hv j t ht
   simp only [FrameHold.restrict] at hm
   split at hm
@@ -112,7 +117,14 @@ theorem keep_aStep (K : Keeps w C) {M : Memo} {π : Place} {rs : List Place} {o 
         refine HoldV.list fun t ht => ?_
         simp only [List.mem_singleton] at ht
         subst ht
-        exact HoldT.ready (HoldV.inst (HoldI.mk (K.sup _) (by simp))), by simp⟩
+        unfold World.possibleRow
+        split
+        · exact HoldT.ready (HoldV.inst (HoldI.mk (K.sup _) (by simp)))
+        · refine HoldT.ready (HoldV.inst (HoldI.mk (K.row _ _ 0 hF) ?_))
+          intro a ha
+          obtain ⟨_, y, _, _, _, eq⟩ := RecursiveRows.captured_origin ha
+          rw [eq]
+          exact HoldT.pending (hF.instance'.frame (K.own _ _)), by simp⟩
   | .openReads hb _ _ _ _ _ _ => ⟨HoldO.raise _ _ _, fun r _ hf => by simp [Place.Flows, hb] at hf⟩
   | .member hj _ _ hM' => by
     have hJ := keep_mayOut K hj hF
@@ -267,7 +279,7 @@ theorem keeps_below (w : World) : Keeps w below where
     rw [hp]; rfl
   row dd l j hF := by
     obtain ⟨rest, hp⟩ := Below.path hF
-    refine ⟨rest ++ [.label l, .position (j + 1)], ?_⟩
+    refine ⟨rest ++ [.label l, .position j], ?_⟩
     show _ ++ _ = _
     rw [hp]; rfl
   sup _ := ⟨[], rfl⟩
@@ -307,7 +319,17 @@ theorem keeps_sorted (w : World) : Keeps w sorted where
       | cons s q => rw [h] at hp; simp at hp; exact ⟨q, by rw [hp.1]⟩
     obtain ⟨x, -, rfl⟩ := List.mem_map.mp ha
     exact HoldT.pending (Sorted.below hF hs)
-  row dd l j hF := fun _ a ha => by simp [Instance.arguments] at ha
+  row {Φ} dd l j hF := by
+    rintro ⟨rest, hp⟩ a ha
+    have hs : Starts Φ.instance.path := by
+      change Φ.instance.path ++ [.label l, .position j] = _ at hp
+      cases h : Φ.instance.path with
+      | nil => rw [h] at hp; simp at hp
+      | cons s q => rw [h] at hp; simp at hp; exact ⟨q, by rw [hp.1]⟩
+    obtain ⟨_, y, _, _, _, eq⟩ := RecursiveRows.captured_origin (P := w.ctx.prog)
+      (i := Φ.instance) (l := l) ha
+    rw [eq]
+    exact HoldT.pending ((Sorted.below hF hs).instance'.frame trivial)
   sup _ := fun _ a ha => by simp [Instance.arguments] at ha
   list hF hm hv ht := fun hp =>
     HoldV.asList_inv (keep_mayOut (keeps_below w) hm (Sorted.below hF hp)) hv _ ht

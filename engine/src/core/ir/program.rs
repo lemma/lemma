@@ -373,10 +373,26 @@ impl Default for Exprs {
 
 /// A member: a label, a declared type, the member it is about, and its expression.
 pub struct Member {
+    /// Each supplied row captures a local member of this list owner.
+    /// Pairs are (row input label, owner member label) in declaration order.
+    pub row_arguments: Vec<(usize, usize)>,
     pub label: usize,
     pub ty: Ty,
     pub about: usize,
     pub expr: usize,
+}
+
+impl Member {
+    /// Check the preceding bindings during admission, or all bindings at intake.
+    pub(crate) fn binds_before(&self, label: usize, end: usize) -> bool {
+        let mut found = false;
+        let mut i = 0;
+        while !found && i < end {
+            found = self.row_arguments[i].0 == label;
+            i += 1;
+        }
+        found
+    }
 }
 
 /// A row of a table of units: the name of the unit, and its size.

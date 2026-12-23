@@ -1,4 +1,5 @@
 module
+public import Proofs.QuerySimInherited
 public import Proofs.QuerySim1
 
 /-! The simulation of one world in another, part 2: the world rules that read a
@@ -23,7 +24,7 @@ theorem pickW_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Valu
     (hΦ : FRel w Φ Ψ) (hne : ∀ k, x ≠ .binder k) (hx : x.picksFrom? = some l)
     (hxb : x.bodyOp? = none)
     (hL : Covered w ⟨Ψ, l⟩ (.val v)) (hv : v.asList? = some ts) (htm : t ∈ ts)
-    (hF : Forces M t rt o) (hcov : HCov w M rt)
+    (hF : Forces M t rt o) (hcov : HCov w M rt) (data : DataMemo w M rt)
     (hsel : ∀ v' ts', MayOut w ⟨Ψ, l⟩ (.val v') → v'.asList? = some ts' →
       List.Forall₂ (TRel w) ts ts' → ∃ t', TRel w t t' ∧ t' ∈ ts' ∧
         (∀ M' rt' o', Forces M' t' rt' o' →
@@ -31,32 +32,32 @@ theorem pickW_case {w : World} {M : Memo} {Φ Ψ : Frame} {x l : Expr} {v : Valu
         ∀ e Ψt, t' = .pending e Ψt → ∀ o', MayOut w ⟨Ψt, e⟩ o' →
           ∀ t₀, ElemFrom w ⟨Ψt, e⟩ t₀ → ElemFrom w ⟨Ψ, x⟩ t₀)
     (hN : ∀ M' o', M' ⟨Ψ, l⟩ = some o' → o'.NoValue → Step w.ctx M' ⟨Ψ, x⟩ [⟨Ψ, l⟩] o') :
-    StepCov w ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rt) o := by
+    StepCovData w ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rt) o := by
   obtain ⟨hcase, hel⟩ := Covered.list hL hv
   rcases hcase with ⟨v', hm', hvv⟩ | hp
   · obtain ⟨ts', hv', hts⟩ := vrel_asList hvv hv
     obtain ⟨t', htr, htm', hA, hft⟩ := hsel v' ts' hm' hv' hts
     have hEF : ElemFrom w ⟨Ψ, l⟩ t' := ElemFrom.list hm' hv' htm'
     obtain ⟨hcv, hrds, hpre⟩ := forced_rel htr hF hcov hft hA
-    refine ⟨hcv, fun r hr' => ?_⟩
+    refine ⟨hcv, fun r hr' _ => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre _ (by simp)⟩
     · exact hrds r hr'
   · obtain ⟨-, hrd⟩ := pres_setup hp (x := x)
       (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
-    obtain ⟨hcv, hrds⟩ := pick_forced hx hp (hel t htm) hF hcov
-    refine ⟨hcv, fun r hr' => ?_⟩
+    obtain ⟨hcv, hrds⟩ := pick_forced hx hp (hel t htm) hF hcov data
+    refine ⟨hcv, fun r hr' hn => ?_⟩
     rcases List.mem_cons.mp hr' with rfl | hr'
     · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
-    · exact hrds r hr'
+    · exact hrds r hr' hn
 
 /-- `AStep.head`. -/
 theorem head_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l : Expr} {v : Value} {t : Thunk}
     {ts : List Thunk} {rt : List Place} {o : Outcome} (hΦ : FRel w Φ Ψ)
     (hL : Covered w ⟨Ψ, l⟩ (.val v)) (hv : v.asList? = some (t :: ts)) (hF : Forces M t rt o)
-    (hcov : HCov w M rt) :
-    StepCov w ⟨Ψ, .first l⟩ (⟨Φ, l⟩ :: rt) o :=
-  pickW_case hΦ (fun _ h => by cases h) rfl rfl hL hv List.mem_cons_self hF hcov
+    (hcov : HCov w M rt) (data : DataMemo w M rt) :
+    StepCovData w ⟨Ψ, .first l⟩ (⟨Φ, l⟩ :: rt) o :=
+  pickW_case hΦ (fun _ h => by cases h) rfl rfl hL hv List.mem_cons_self hF hcov data
     (fun v' ts' hm' hv' hts => by
       cases hts with
       | cons htr _ =>
@@ -70,9 +71,9 @@ theorem head_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l : Expr} {v : Value} {
 theorem tail_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l : Expr} {v : Value} {t : Thunk}
     {ts : List Thunk} {rt : List Place} {o : Outcome} (hΦ : FRel w Φ Ψ)
     (hL : Covered w ⟨Ψ, l⟩ (.val v)) (hv : v.asList? = some ts) (ht : ts.getLast? = some t)
-    (hF : Forces M t rt o) (hcov : HCov w M rt) :
-    StepCov w ⟨Ψ, .last l⟩ (⟨Φ, l⟩ :: rt) o :=
-  pickW_case hΦ (fun _ h => by cases h) rfl rfl hL hv (List.mem_of_getLast? ht) hF hcov
+    (hF : Forces M t rt o) (hcov : HCov w M rt) (data : DataMemo w M rt) :
+    StepCovData w ⟨Ψ, .last l⟩ (⟨Φ, l⟩ :: rt) o :=
+  pickW_case hΦ (fun _ h => by cases h) rfl rfl hL hv (List.mem_of_getLast? ht) hF hcov data
     (fun v' ts' hm' hv' hts => by
       obtain ⟨t', ht', htr⟩ := forall₂_getLast hts ht
       exact ⟨t', htr, List.mem_of_getLast? ht', fun _ _ _ hF' => AStep.tail hm' hv' ht' hF',
@@ -92,9 +93,9 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
       FRel w (Φ.extend (.find l cond) t' (k' + 1)) Ψ' → Covered w ⟨Ψ', cond⟩ (.val (.bool false)))
     (hc : ∀ Ψ', FRel w (Φ.extend (.find l cond) t (k + 1)) Ψ' →
       Covered w ⟨Ψ', cond⟩ (.val (.bool true)))
-    (hF : Forces M t rt o) (hcov : HCov w M rt)
+    (hF : Forces M t rt o) (hcov : HCov w M rt) (data : DataMemo w M rt)
     (hfix : ∀ ρ, w.Changes ρ → MayBePresent w ρ) :
-    StepCov w ⟨Ψ, .find l cond⟩
+    StepCovData w ⟨Ψ, .find l cond⟩
       ((⟨Φ, l⟩ :: elementPlaces (.find l cond) Φ (ts.take (k + 1)) cond) ++ rt) o := by
   obtain ⟨hcase, hel⟩ := Covered.list hL hv
   rcases p5_split hfix hcase with ⟨hch, v', hm', hvv⟩ | hp
@@ -114,7 +115,7 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
         subst he
         exact ElemFrom.found hm' hv' ht' hf' hc' hch ho' ht₀)
       (fun _ _ _ hF' => AStep.found hm' hv' ht' hf' hc' hF' hch)
-    refine ⟨hcv, fun r hr' => ?_⟩
+    refine ⟨hcv, fun r hr' _ => ?_⟩
     rcases List.mem_append.mp hr' with hr' | hr'
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hpre _ (by simp)⟩
@@ -125,13 +126,13 @@ theorem found_cov {w : World} {M : Memo} {Φ Ψ : Frame} {l cond : Expr} {v : Va
       (fun hch o' hn' => p5_step (Step.findNone (memo1_self _ _) hn') (by intro k h; cases h) rfl
         hch)
     obtain ⟨hcv, hrds⟩ := pick_forced (x := .find l cond) rfl hp
-      (hel t (List.mem_of_getElem? ht)) hF hcov
-    refine ⟨hcv, fun r hr' => ?_⟩
+      (hel t (List.mem_of_getElem? ht)) hF hcov data
+    refine ⟨hcv, fun r hr' hn => ?_⟩
     rcases List.mem_append.mp hr' with hr' | hr'
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
       · exact body_reads hΦ rfl hp (fun t' ht' => hel t' (List.mem_of_mem_take ht')) r hr'
-    · exact hrds r hr'
+    · exact hrds r hr' hn
 
 /-! ## `unique` and `index` -/
 
@@ -298,7 +299,8 @@ theorem keysC_reads {w₁ w₂ : World} :
 
 /-- The outcome of `unique` and `index` at a place that may have a `present` source and reads the
 list. -/
-theorem keyedC_cov {w₁ w₂ : World} {π L : Place} {Φ : Frame} {bb : Bool}
+theorem keyedC_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) {π L : Place} {Φ : Frame} {bb : Bool}
     {ts : List Thunk} {rs : List Place} {os : List Outcome} {o : Outcome} {vs : List Value}
     (hK : KeysC w₁ w₂ ts rs os) (hvs : os.mapM Outcome.value? = some vs)
     (hfv : keyedOut w₁.ctx Φ bb vs = some o) (hp : MayBePresent w₂ π) (hr : MayRead' w₂ π L)
@@ -310,7 +312,7 @@ theorem keyedC_cov {w₁ w₂ : World} {π L : Place} {Φ : Frame} {bb : Bool}
   · refine Covered.of_present_list hp rfl fun t ht => ?_
     obtain ⟨r, hrm, rfl⟩ := List.mem_map.mp ht
     obtain ⟨t₀, ht₀, h1, hF⟩ := keysC_rows hK hvs _ hrows r hrm
-    obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel t₀ ht₀) h1 hF
+    obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst hW (hel t₀ ht₀) h1 hF
     exact ElemCov.ready (ElemFrom.pass hr (hf (p6_keyed_index hfv)) hEF) hFo (.val (.inst hIj))
 
 /-- `AStep.keys`. -/
@@ -320,7 +322,7 @@ theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (hΦ : FRel w₂ Φ Ψ) (hx : (x = .unique l ∧ bb = false) ∨ (x = .index l ∧ bb = true))
     (hL : Covered w₂ ⟨Ψ, l⟩ (.val v)) (hv : v.asList? = some ts)
     (hK : KeysC w₁ w₂ ts rs os) (ho : strict os (keyedOut w₁.ctx Φ bb) = some o) :
-    StepCov w₂ ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rs) o := by
+    StepCovData w₂ ⟨Ψ, x⟩ (⟨Φ, l⟩ :: rs) o := by
   have hne : ∀ k, x ≠ .binder k := by
     rcases hx with ⟨rfl, -⟩ | ⟨rfl, -⟩ <;> intro k h <;> cases h
   have hx' : x = .unique l ∨ x = .index l := hx.imp (·.1) (·.1)
@@ -341,10 +343,10 @@ theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       intro r _ y hy; cases hy
     have hmo := MayOut.step hA hr
     have hrdL : MayRead' w₂ ⟨Ψ, x⟩ ⟨Ψ, l⟩ := MayRead'.step hA hr (by simp)
-    refine ⟨?_, fun r hr' => ?_⟩
+    refine ⟨?_, fun r hr' _ => ?_⟩
     · rcases hor with hor | ⟨hp', vs, hvs, hfv⟩
       · exact Or.inl ⟨o', hmo, hor⟩
-      · exact keyedC_cov hK hvs hfv ⟨o', hmo, hp'⟩ hrdL hfL hel
+      · exact keyedC_cov hW hK hvs hfv ⟨o', hmo, hp'⟩ hrdL hfL hel
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrdL⟩
       · obtain ⟨r', hr'', hpr⟩ := hrr r hr'
@@ -358,9 +360,9 @@ theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨hpx, hrd⟩ := pres_setup hp (x := x)
       (fun o' hn' => p5_stepN (hN _ _ (memo1_self _ _) hn') hne hxb)
     obtain ⟨o₁, h₁, hp₁⟩ := hp
-    refine ⟨?_, fun r hr' => ?_⟩
+    refine ⟨?_, fun r hr' hn => ?_⟩
     · rcases QuerySimStepList.strict_cases ho with ⟨vs, hvs, hfv⟩ | ⟨S, hS, rfl⟩
-      · exact keyedC_cov hK hvs hfv hpx hrd hfL hel
+      · exact keyedC_cov hW hK hvs hfv hpx hrd hfL hel
       · exact Covered.free hpx viol_free
     · rcases List.mem_cons.mp hr' with rfl | hr'
       · exact ⟨⟨Ψ, l⟩, ⟨rfl, hΦ⟩, hrd⟩
@@ -371,9 +373,13 @@ theorem keys_cov {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
             simp only [Thunk.reads, List.mem_singleton] at hrt
             subst hrt
             exact ⟨⟨Ψt, e⟩, ⟨rfl, hΦt⟩, MayRead'.keyElem hx' h₁ hp₁ hEF⟩
+          | ordinary hw he ht =>
+            simp only [Thunk.reads, List.mem_singleton] at hrt
+            subst hrt
+            exact absurd ⟨_, .elem _, he, ht⟩ (hn hw)
           | scalar _ => simp [Thunk.reads] at hrt
           | ready _ _ _ => simp [Thunk.reads] at hrt
-        · obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel t htm) h1 hF
+        · obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst hW (hel t htm) h1 hF
           obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
           rw [hW.prog] at hk'
           obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hps

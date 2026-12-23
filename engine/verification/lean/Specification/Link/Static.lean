@@ -322,7 +322,8 @@ def WfExprs (nodes : List ir.program.Node) : Prop :=
 
 def MemberRep (nodes : List ir.program.Node) (m : ir.program.Member) (d : MemberDecl) : Prop :=
   NatRep m.label d.label ∧ TyRep m.ty d.ty ∧ NatRep m.about d.about ∧
-    ExprRep nodes m.expr.val d.expr
+    ExprRep nodes m.expr.val d.expr ∧
+    List.Forall₂ (fun a b => NatRep a.1 b.1 ∧ NatRep a.2 b.2) m.row_arguments.val d.rowArguments
 
 def UnitRowRep (nodes : List ir.program.Node) (r : ir.program.UnitRow) (u : UnitRow) : Prop :=
   NatRep r.name u.name ∧ ExprRep nodes r.size.val u.size
@@ -466,7 +467,6 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .DuplicateKeyLabel, .duplicateKeyLabel => True
   | .KeyMemberMissing, .keyMemberMissing => True
   | .KeyNotPart, .keyNotPart => True
-  | .KeyPartRange, .keyPartRange => True
   | .FactorOutOfRange, .factorOutOfRange => True
   | .FactorExponentZero, .factorExponentZero => True
   | .MeasureCycle, .measureCycle => True
@@ -475,6 +475,7 @@ def ReasonRep : plan.reports.Reason → Reason → Prop
   | .OwnNotLinked, .ownNotLinked => True
   | .DeclaredTypeNotWellFormed, .declaredTypeNotWellFormed => True
   | .RowMemberType, .rowMemberType => True
+  | .RowArguments, .rowArguments => True
   | .RowFallbackNotEmpty, .rowFallbackNotEmpty => True
   | .DeclaredTypeMismatch, .declaredTypeMismatch => True
   | .GivenNotWhole, .givenNotWhole => True

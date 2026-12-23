@@ -1,0 +1,17 @@
+spec fx
+data money: measure
+  -> unit eur: 1
+  -> unit usd: 0.96
+rule rate: 1
+
+spec fx 2026-01-01
+data money: measure
+  -> unit eur: 1
+  -> unit usd: 0.96
+rule rate: 2
+
+spec invoice
+data booking_date: date
+uses fx
+  -> effective booking_date
+rule fee_in_usd: 5 eur as usd

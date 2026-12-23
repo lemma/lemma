@@ -7,7 +7,7 @@ use crate::eval::heap::Heap;
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
 use crate::eval::paths::NamedPaths;
 use crate::eval::steps::{
-    compares, exact_step, try_choose, try_junction_at, try_step_apply, try_step_binder,
+    arithmetic_step, compares, try_choose, try_junction_at, try_step_apply, try_step_binder,
     try_step_list, try_step_name, try_step_pair, try_step_project, try_step_size_of, try_step_veto,
     try_strict_step, PairKind, StrictAction, StrictKind,
 };
@@ -124,7 +124,7 @@ impl Default for PlaceStack {
 
 /// The same depth-first traversal serves a stack that the allocator of the program grows, and a
 /// host that can refuse a stack allocation.
-pub(crate) trait WorkStack {
+pub(crate) trait WorkStack: Slot<Vec<Place>> {
     fn step(
         &mut self,
         ctx: Ctx,
@@ -150,8 +150,25 @@ impl<T> Slot<T> for PlaceStack {
     }
 }
 
-impl WorkStack for PlaceStack {
-    fn step(
+/// Step and memo operations shared by the evaluation stack and the path
+/// traversal of a supplied amount. A path can finish a place without
+/// scheduling a separate stack.
+pub(super) trait VisitBuffer {
+    fn visit(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &Memo,
+        named: &mut NamedPaths,
+        pending: Pending,
+        keep: bool,
+    ) -> Result<Stepped, Stop>;
+    fn begin_memo(&mut self, roots: usize) -> Result<Memo, Stop>;
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop>;
+}
+
+impl VisitBuffer for crate::plan::occurrences::Direct {
+    fn visit(
         &mut self,
         ctx: Ctx,
         heap: &mut Heap,
@@ -163,17 +180,66 @@ impl WorkStack for PlaceStack {
         named.step(ctx, heap, memo, pending.place, pending.cursor, keep)
     }
 
+    fn begin_memo(&mut self, roots: usize) -> Result<Memo, Stop> {
+        Ok(Memo::with_capacity(roots))
+    }
+
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.push(entry);
+        Ok(())
+    }
+}
+
+impl<M: Storage> VisitBuffer for M {
+    fn visit(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &Memo,
+        named: &mut NamedPaths,
+        pending: Pending,
+        keep: bool,
+    ) -> Result<Stepped, Stop> {
+        match &ctx.program.exprs.nodes[pending.place.expr] {
+            Node::Given(label, fallback) => {
+                named.try_given(ctx, heap, memo, pending, (*label, *fallback), self)
+            }
+            _ => try_operation(ctx, heap, memo, pending, keep, self),
+        }
+    }
+
+    fn begin_memo(&mut self, roots: usize) -> Result<Memo, Stop> {
+        Memo::try_with_capacity(roots, self)
+    }
+
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.try_push(entry, self)
+    }
+}
+
+impl WorkStack for PlaceStack {
+    fn step(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &Memo,
+        named: &mut NamedPaths,
+        pending: Pending,
+        keep: bool,
+    ) -> Result<Stepped, Stop> {
+        crate::plan::occurrences::Direct.visit(ctx, heap, memo, named, pending, keep)
+    }
+
     fn places(&mut self, count: usize) -> Result<Vec<Place>, Stop> {
         Ok(Vec::with_capacity(count))
     }
 
     fn memo(&mut self, roots: usize) -> Result<Memo, Stop> {
-        Ok(Memo::with_capacity(roots))
+        crate::plan::occurrences::Direct.begin_memo(roots)
     }
 
     fn record(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
-        memo.push(entry);
-        Ok(())
+        crate::plan::occurrences::Direct.publish(memo, entry)
     }
 
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {
@@ -202,6 +268,354 @@ impl<T, M: Storage> Slot<T> for CheckedStack<M> {
     }
 }
 
+/// Shared evaluation of a node whose input does not require path resolution.
+pub(super) fn try_operation<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    pending: Pending,
+    keep: bool,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    let value = match &ctx.program.exprs.nodes[pending.place.expr] {
+        Node::Boolean(b) => heap.try_bool(*b, host)?,
+        Node::Number(q) => heap.try_number(q, host)?,
+        Node::Text(s) => heap.try_text(s, host)?,
+        Node::SelfInstance => {
+            let instance = frame_instance(heap, pending.place.frame);
+            heap.try_inst(instance, host)?
+        }
+        Node::Name(l) => return try_step_name(ctx, heap, memo, pending.place, *l, keep, host),
+        Node::Binder(k) => return try_step_binder(heap, memo, pending.place, *k, host),
+        Node::Project(e, l, _, _) => {
+            let operand = Place {
+                frame: pending.place.frame,
+                expr: *e,
+            };
+            return try_step_project(ctx, heap, memo, operand, *l, host);
+        }
+        Node::Apply(f, n, args) => return try_step_apply(heap, pending.place, *f, *n, args, host),
+        Node::List(items, _) => return try_step_list(heap, pending.place, items, host),
+        Node::And(es) => {
+            return try_junction_at(heap, memo, pending.place, false, es, pending.cursor, host)
+        }
+        Node::Or(es) => {
+            return try_junction_at(heap, memo, pending.place, true, es, pending.cursor, host)
+        }
+        Node::Prim(op, es) if es.len() == 2 && compares(*op) => {
+            return try_step_pair(
+                heap,
+                memo,
+                pending.place,
+                PairKind::Compare(*op),
+                es,
+                keep,
+                host,
+            )
+        }
+        Node::Prim(op, es) if arithmetic_step(*op, es.len()) => {
+            if es.len() == 2 {
+                return try_step_pair(
+                    heap,
+                    memo,
+                    pending.place,
+                    PairKind::Arithmetic(ctx, *op),
+                    es,
+                    keep,
+                    host,
+                );
+            }
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Primitive(*op),
+                es,
+                host,
+            );
+        }
+        Node::First(list) => {
+            return crate::eval::steps_lists::try_step_end(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                *list,
+                true,
+                host,
+            )
+        }
+        Node::Last(list) => {
+            return crate::eval::steps_lists::try_step_end(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                *list,
+                false,
+                host,
+            )
+        }
+        Node::Given(..) => panic!("BUG: a given must resolve its input before dispatch"),
+        Node::Unique(list) => {
+            return crate::eval::steps_lists::try_step_keyed(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (*list, false),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Index(list) => {
+            return crate::eval::steps_lists::try_step_keyed(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (*list, true),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Lookup(table, keys) => {
+            return crate::eval::steps_lists::try_step_lookup(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                *table,
+                keys,
+                host,
+            )
+        }
+        Node::Find(list, condition) => {
+            return crate::eval::steps_lists::try_step_find(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                Body {
+                    l: *list,
+                    expr: *condition,
+                },
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Filter(list, condition) => {
+            return crate::eval::steps_lists::try_elementwise(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (
+                    Body {
+                        l: *list,
+                        expr: *condition,
+                    },
+                    Kind::Filter,
+                ),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Sort(list, key, direction) => {
+            return crate::eval::steps_lists::try_elementwise(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (
+                    Body {
+                        l: *list,
+                        expr: *key,
+                    },
+                    Kind::Sort(matches!(direction, crate::ir::syntax::Direction::Desc)),
+                ),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Sum(list, body, ty) => {
+            return crate::eval::steps_lists::try_elementwise(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (
+                    Body {
+                        l: *list,
+                        expr: *body,
+                    },
+                    Kind::Sum(ty),
+                ),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Product(list, body) => {
+            return crate::eval::steps_lists::try_elementwise(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                (
+                    Body {
+                        l: *list,
+                        expr: *body,
+                    },
+                    Kind::Product,
+                ),
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Any(list, condition) => {
+            return crate::eval::steps_lists::try_step_quantifier(
+                heap,
+                memo,
+                pending.place,
+                Body {
+                    l: *list,
+                    expr: *condition,
+                },
+                true,
+                pending.cursor,
+                host,
+            )
+        }
+        Node::All(list, condition) => {
+            return crate::eval::steps_lists::try_step_quantifier(
+                heap,
+                memo,
+                pending.place,
+                Body {
+                    l: *list,
+                    expr: *condition,
+                },
+                false,
+                pending.cursor,
+                host,
+            )
+        }
+        Node::Map(list, body) => {
+            return crate::eval::steps_lists::try_step_map(
+                heap,
+                memo,
+                pending.place,
+                *list,
+                *body,
+                host,
+            )
+        }
+        Node::Unit(factors) => {
+            return crate::eval::steps::try_step_unit(ctx, heap, memo, pending.place, factors, host)
+        }
+        Node::SizeOf(m, u) => {
+            return try_step_size_of(ctx, heap, memo, pending.place, *m, *u, host)
+        }
+        Node::Top(a, b) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Top,
+                &[*a, *b],
+                host,
+            )
+        }
+        Node::Append(a, b) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Append,
+                &[*a, *b],
+                host,
+            )
+        }
+        Node::Lower(e) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Interval(StrictKind::Lower),
+                &[*e],
+                host,
+            )
+        }
+        Node::Upper(e) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Interval(StrictKind::Upper),
+                &[*e],
+                host,
+            )
+        }
+        Node::Range(a, b) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Interval(StrictKind::Range),
+                &[*a, *b],
+                host,
+            )
+        }
+        Node::Member(x, r) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Interval(StrictKind::Member),
+                &[*x, *r],
+                host,
+            )
+        }
+        Node::Violate(goal, es, _) => {
+            return try_strict_step(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                StrictAction::Stated(*goal),
+                es,
+                host,
+            )
+        }
+        Node::Choose(d, bs, _) => return try_choose(heap, memo, pending.place, *d, bs, keep, host),
+        Node::IsVeto(expr) => {
+            let operand = Place {
+                frame: pending.place.frame,
+                expr: *expr,
+            };
+            return try_step_veto(heap, memo, operand, keep, host);
+        }
+        Node::Prim(_, _) => {
+            return Ok(crate::eval::steps::step_with_reads(
+                ctx,
+                heap,
+                memo,
+                pending.place,
+                pending.cursor,
+                keep,
+            ))
+        }
+    };
+    Ok(Stepped::Done(Vec::new(), Outcome::Val(value)))
+}
+
 impl<M: Storage> WorkStack for CheckedStack<M> {
     fn step(
         &mut self,
@@ -212,343 +626,7 @@ impl<M: Storage> WorkStack for CheckedStack<M> {
         pending: Pending,
         keep: bool,
     ) -> Result<Stepped, Stop> {
-        let value = match &ctx.program.exprs.nodes[pending.place.expr] {
-            Node::Boolean(b) => heap.try_bool(*b, &mut self.host)?,
-            Node::Number(q) => heap.try_number(q, &mut self.host)?,
-            Node::Text(s) => heap.try_text(s, &mut self.host)?,
-            Node::SelfInstance => {
-                let instance = frame_instance(heap, pending.place.frame);
-                heap.try_inst(instance, &mut self.host)?
-            }
-            Node::Name(l) => {
-                return try_step_name(ctx, heap, memo, pending.place, *l, keep, &mut self.host)
-            }
-            Node::Binder(k) => {
-                return try_step_binder(heap, memo, pending.place, *k, &mut self.host)
-            }
-            Node::Project(e, l, _, _) => {
-                let operand = Place {
-                    frame: pending.place.frame,
-                    expr: *e,
-                };
-                return try_step_project(ctx, heap, memo, operand, *l, &mut self.host);
-            }
-            Node::Apply(f, n, args) => {
-                return try_step_apply(heap, pending.place, *f, *n, args, &mut self.host)
-            }
-            Node::List(items, _) => {
-                return try_step_list(heap, pending.place, items, &mut self.host)
-            }
-            Node::And(es) => {
-                return try_junction_at(
-                    heap,
-                    memo,
-                    pending.place,
-                    false,
-                    es,
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Or(es) => {
-                return try_junction_at(
-                    heap,
-                    memo,
-                    pending.place,
-                    true,
-                    es,
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Prim(op, es) if es.len() == 2 && compares(*op) => {
-                return try_step_pair(
-                    heap,
-                    memo,
-                    pending.place,
-                    PairKind::Compare(*op),
-                    es,
-                    keep,
-                    &mut self.host,
-                )
-            }
-            Node::Prim(op, es) if exact_step(*op, es.len()) => {
-                if es.len() == 2 {
-                    return try_step_pair(
-                        heap,
-                        memo,
-                        pending.place,
-                        PairKind::Arithmetic(ctx, *op),
-                        es,
-                        keep,
-                        &mut self.host,
-                    );
-                }
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Primitive(*op),
-                    es,
-                    &mut self.host,
-                );
-            }
-            Node::First(list) => {
-                return crate::eval::steps_lists::try_step_end(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    *list,
-                    true,
-                    &mut self.host,
-                )
-            }
-            Node::Last(list) => {
-                return crate::eval::steps_lists::try_step_end(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    *list,
-                    false,
-                    &mut self.host,
-                )
-            }
-            Node::Given(label, fallback) => {
-                return named.try_given(
-                    ctx,
-                    heap,
-                    memo,
-                    pending,
-                    (*label, *fallback),
-                    &mut self.host,
-                );
-            }
-            Node::Find(list, condition) => {
-                return crate::eval::steps_lists::try_step_find(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    Body {
-                        l: *list,
-                        expr: *condition,
-                    },
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Filter(list, condition) => {
-                return crate::eval::steps_lists::try_elementwise(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    (
-                        Body {
-                            l: *list,
-                            expr: *condition,
-                        },
-                        Kind::Filter,
-                    ),
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Sort(list, key, direction) => {
-                return crate::eval::steps_lists::try_elementwise(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    (
-                        Body {
-                            l: *list,
-                            expr: *key,
-                        },
-                        Kind::Sort(matches!(direction, crate::ir::syntax::Direction::Desc)),
-                    ),
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Sum(list, body, ty) => {
-                return crate::eval::steps_lists::try_elementwise(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    (
-                        Body {
-                            l: *list,
-                            expr: *body,
-                        },
-                        Kind::Sum(ty),
-                    ),
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Product(list, body) => {
-                return crate::eval::steps_lists::try_elementwise(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    (
-                        Body {
-                            l: *list,
-                            expr: *body,
-                        },
-                        Kind::Product,
-                    ),
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Any(list, condition) => {
-                return crate::eval::steps_lists::try_step_quantifier(
-                    heap,
-                    memo,
-                    pending.place,
-                    Body {
-                        l: *list,
-                        expr: *condition,
-                    },
-                    true,
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::All(list, condition) => {
-                return crate::eval::steps_lists::try_step_quantifier(
-                    heap,
-                    memo,
-                    pending.place,
-                    Body {
-                        l: *list,
-                        expr: *condition,
-                    },
-                    false,
-                    pending.cursor,
-                    &mut self.host,
-                )
-            }
-            Node::Map(list, body) => {
-                return crate::eval::steps_lists::try_step_map(
-                    heap,
-                    memo,
-                    pending.place,
-                    *list,
-                    *body,
-                    &mut self.host,
-                )
-            }
-            Node::Unit(factors) => {
-                return crate::eval::steps::try_step_unit(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    factors,
-                    &mut self.host,
-                )
-            }
-            Node::SizeOf(m, u) => {
-                return try_step_size_of(ctx, heap, memo, pending.place, *m, *u, &mut self.host)
-            }
-            Node::Top(a, b) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Top,
-                    &[*a, *b],
-                    &mut self.host,
-                )
-            }
-            Node::Append(a, b) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Append,
-                    &[*a, *b],
-                    &mut self.host,
-                )
-            }
-            Node::Lower(e) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Interval(StrictKind::Lower),
-                    &[*e],
-                    &mut self.host,
-                )
-            }
-            Node::Upper(e) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Interval(StrictKind::Upper),
-                    &[*e],
-                    &mut self.host,
-                )
-            }
-            Node::Range(a, b) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Interval(StrictKind::Range),
-                    &[*a, *b],
-                    &mut self.host,
-                )
-            }
-            Node::Member(x, r) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Interval(StrictKind::Member),
-                    &[*x, *r],
-                    &mut self.host,
-                )
-            }
-            Node::Violate(goal, es, _) => {
-                return try_strict_step(
-                    ctx,
-                    heap,
-                    memo,
-                    pending.place,
-                    StrictAction::Stated(*goal),
-                    es,
-                    &mut self.host,
-                )
-            }
-            Node::Choose(d, bs, _) => {
-                return try_choose(heap, memo, pending.place, *d, bs, keep, &mut self.host)
-            }
-            Node::IsVeto(expr) => {
-                let operand = Place {
-                    frame: pending.place.frame,
-                    expr: *expr,
-                };
-                return try_step_veto(heap, memo, operand, keep, &mut self.host);
-            }
-            _ => return named.step(ctx, heap, memo, pending.place, pending.cursor, keep),
-        };
-        Ok(Stepped::Done(Vec::new(), Outcome::Val(value)))
+        self.host.visit(ctx, heap, memo, named, pending, keep)
     }
 
     fn places(&mut self, count: usize) -> Result<Vec<Place>, Stop> {
@@ -557,11 +635,11 @@ impl<M: Storage> WorkStack for CheckedStack<M> {
     }
 
     fn memo(&mut self, roots: usize) -> Result<Memo, Stop> {
-        Memo::try_with_capacity(roots, &mut self.host)
+        self.host.begin_memo(roots)
     }
 
     fn record(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
-        memo.try_push(entry, &mut self.host)
+        self.host.publish(memo, entry)
     }
 
     fn schedule(&mut self, pending: Pending) -> Result<(), Stop> {

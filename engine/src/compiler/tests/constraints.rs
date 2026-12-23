@@ -15,7 +15,7 @@ fn rule_options_check_one_value_and_each_supplied_list_item() {
     let result = label(&plan, "result");
     let total = label(&plan, "total");
     let open = plan.evaluate(Input::default()).expect("open");
-    let sources = open.violations(result).expect("tier");
+    let sources = open.violations(result).unwrap().expect("tier");
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].path, [Segment::Member("tier".into())]);
     assert!(matches!(sources[0].requirement, Req::Present));
@@ -40,7 +40,7 @@ fn rule_options_check_one_value_and_each_supplied_list_item() {
             assert_eq!(integer(&answer, total), 5);
         } else {
             for (rule, name) in [(result, "tier"), (total, "tiers")] {
-                let sources = answer.violations(rule).expect("selection");
+                let sources = answer.violations(rule).unwrap().expect("selection");
                 assert_eq!(sources.len(), 1);
                 assert_eq!(sources[0].path, [Segment::Member(name.into())]);
                 assert!(
@@ -71,7 +71,7 @@ rule result: band as number";
         if lo == 10 {
             assert_eq!(integer(&a, rule), 5);
         } else {
-            let sources = a.violations(rule).expect("range");
+            let sources = a.violations(rule).unwrap().expect("range");
             assert!(
                 matches!(sources[0].requirement, Req::Stated(crate::runtime::goal::OPTIONS,args) if args.len==2)
             );
@@ -109,7 +109,7 @@ rule result: chosen";
         let a = p.evaluate(input).expect("selected rate");
         let rule = label(&p, "result");
         if n == 11 {
-            let failures = a.violations(rule).expect("tier");
+            let failures = a.violations(rule).unwrap().expect("tier");
             assert_eq!(failures.len(), 1);
             assert_eq!(failures[0].path, [Segment::Member("chosen".into())]);
             assert!(
@@ -140,7 +140,7 @@ rule result: tier";
         if n == 5 {
             assert_eq!(integer(&a, rule), 5);
         } else {
-            let sources = a.violations(rule).expect("tier");
+            let sources = a.violations(rule).unwrap().expect("tier");
             assert_eq!(sources.len(), 1);
             assert!(matches!(sources[0].requirement, Req::Present));
             assert_eq!(sources[0].path, [Segment::Member("extra".into())]);
@@ -248,7 +248,7 @@ rule result: billed as shop.money.eur as number";
         }
         let answer = p.evaluate(input).expect("invoice");
         let rule = label(&p, "result");
-        let sources = answer.violations(rule).expect("charge");
+        let sources = answer.violations(rule).unwrap().expect("charge");
         match rate {
             None => {
                 assert_eq!(sources.len(), 1);
@@ -360,7 +360,7 @@ rule amount: sample";
         input.supply(p.key(&field).expect("quantity"), ReqVal::Num(from_i64(n)));
         let a = p.evaluate(input).expect("price");
         if let Some(goal) = goal {
-            let failures = a.violations(amount).expect("quantity");
+            let failures = a.violations(amount).unwrap().expect("quantity");
             assert_eq!(failures.len(), 1);
             assert_eq!(failures[0].path, field);
             assert!(matches!(failures[0].requirement, Req::Stated(id,_) if *id==goal));
@@ -371,7 +371,10 @@ rule amount: sample";
     let mut input = Input::default();
     input.supply(p.key(&field).expect("quantity"), ReqVal::Num(from_i64(5)));
     let a = p.evaluate(input).expect("unknown filing");
-    assert_eq!(a.violations(amount).expect("filing")[0].path, filed);
+    assert_eq!(
+        a.violations(amount).unwrap().expect("filing")[0].path,
+        filed
+    );
     assert!(matches!(
         artifact(&source.replace(
             "data units: minimum_units -> maximum 12",
@@ -416,13 +419,13 @@ rule amount: samples -> sum";
         let amount = label(&p, "amount");
         if accept {
             assert!(
-                a.violations(amount).expect("amount").is_empty(),
+                a.violations(amount).unwrap().expect("amount").is_empty(),
                 "{year} {n} {:?}",
-                a.violations(amount).expect("amount")[0].path
+                a.violations(amount).unwrap().expect("amount")[0].path
             );
             assert_eq!(integer(&a, amount), i128::from(n));
         } else {
-            let failures = a.violations(amount).expect("offer");
+            let failures = a.violations(amount).unwrap().expect("offer");
             assert_eq!(failures[0].path, path);
             assert!(matches!(
                 failures[0].requirement,
@@ -458,7 +461,7 @@ rule total: price as shop.eur as number";
         if year == 2024 {
             assert_eq!(integer(&a, total), 8);
         } else {
-            let failures = a.violations(total).expect("fee");
+            let failures = a.violations(total).unwrap().expect("fee");
             assert_eq!(failures[0].path, [Segment::Member("price".into())]);
             assert!(matches!(
                 failures[0].requirement,
@@ -558,7 +561,7 @@ rule result: band as number";
         let rule = label(&p, "result");
         if let Some(goal) = expected {
             assert!(
-                matches!(answer.violations(rule).unwrap()[0].requirement,Req::Stated(g,_) if *g == goal)
+                matches!(answer.violations(rule).unwrap().unwrap()[0].requirement,Req::Stated(g,_) if *g == goal)
             );
         } else {
             assert_eq!(integer(&answer, rule), 7);
@@ -583,7 +586,7 @@ rule result: veto "Return is closed""#;
     let p = load_saved(&serde_json::to_vec(&doc).unwrap());
     let a = p.evaluate(Input::default()).unwrap();
     assert_eq!(
-        a.violations(label(&p, "result")).unwrap()[0].message,
+        a.violations(label(&p, "result")).unwrap().unwrap()[0].message,
         Some("Return is closed")
     );
 }

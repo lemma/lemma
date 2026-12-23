@@ -1,11 +1,14 @@
 module
 public import Proofs.QuerySimGiven3
+public import Proofs.QuerySimInherited
 public import Proofs.Defined
 public import Proofs.QuerySimStepBasic
 
 /-! The rule of a `given`, followed from a source world into a target world.
 
-- An argument is followed by the related argument of the related instance.
+- An argument is followed by the related argument of the related instance. At the
+  shared row of an accepting world an inherited argument is ordinary data, so its
+  outcome is covered by the open member and its elements by `DataRead.elem`.
 - A key that the source does not supply the target does not supply either: it is the same key, on
   which the two worlds agree, or it holds the position `0`. So a fallback and `present` are
   followed by themselves.
@@ -80,17 +83,18 @@ open QuerySimGiven
 /-- The rule of a `given` of the source, followed into the target: the outcome is covered; every
 place it reads relates to a place that the target may read when the target may yet supply only keys
 of members with no fallback; and every place it reads along which its value flows (its fallback or
-its argument) does so when the target request supplies nothing. -/
+its argument) does so when the target request supplies nothing, except for reads
+of ordinary data at possible rows whose elements are covered directly. -/
 theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     {M : Memo} {π₁ π₂ : Place} {rs : List Place}
     {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂) (h : Step w₁.ctx M π₁ rs o)
     (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .given) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
     (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
     Covered w₂ π₂ o ∧
-      ((∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) →
+      (¬ w₂.Rows → (∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) →
         ∀ r ∈ rs, ∃ r', PRel w₂ r r' ∧ MayRead' w₂ π₂ r') ∧
       ((∀ k, w₂.ctx.req k = none) →
-        ∀ r ∈ rs, Place.Flows π₁ r → ∃ r', PRel w₂ r r' ∧ MayRead' w₂ π₂ r') := by
+        ∀ r ∈ rs, Place.Flows π₁ r → (w₂.Rows → ¬ DataRead w₂ r) → ∃ r', PRel w₂ r r' ∧ MayRead' w₂ π₂ r') := by
   obtain ⟨Φ₁, e₁⟩ := π₁
   obtain ⟨Φ₂, e₂⟩ := π₂
   obtain ⟨he₂, hΦ⟩ := hπ
@@ -110,7 +114,18 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     fun _ h _ => h
   cases h with
   | givenBound hb hf =>
-    obtain ⟨t', hb', ht⟩ := IRel.argument_some hI hb
+    rcases IRel.argument_cases hI hb with ⟨t', hb', ht⟩ | ⟨hr, -, hb₂, D, m, e, Ψ, hD, hm, hg, hs, rfl, hd⟩
+    case inr =>
+      cases hf with
+      | pending ho =>
+        have hu : w₂.Unsettled Φ₂ l m.ty := Or.inl (hW.inherited hr hb₂ hD hm hg hs)
+        have hp : MayBePresent w₂ ⟨Φ₂, .given l fb⟩ :=
+          ⟨w₂.ctx.raise Φ₂ .present, .opened hb₂ hD hm hu (fun v hv => absurd hv raise_ne_val),
+            Outcome.raise_present_hasPresent _ _⟩
+        refine ⟨hd.covered hW hr (ih _ (by simp) _ ho).1 hp, fun hn => absurd hr hn, ?_⟩
+        intro _ r hr' _ hn
+        obtain rfl := List.mem_singleton.mp hr'
+        exact absurd hd (hn hr)
     cases hf with
     | @ready v =>
       obtain ⟨v', rfl, hvv⟩ : ∃ v', t' = .ready v' ∧ VRel w₂ v v' := by
@@ -119,7 +134,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         | ready h => exact ⟨_, rfl, h⟩
       refine ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
         (AStep.step (Step.givenBound hb' Forces.ready) hnel hcg) (by simp), .val hvv⟩,
-        fun _ r hr => by simp at hr, fun _ r hr => by simp at hr⟩
+        fun _ _ r hr => by simp at hr, fun _ r hr => by simp at hr⟩
     | @pending e Φ o hM =>
       obtain ⟨Φ', rfl, hΦ'⟩ : ∃ Φ', t' = .pending e Φ' ∧ FRel w₂ Φ Φ' := by
         cases ht with
@@ -138,9 +153,9 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         simp only [List.mem_singleton] at hr
         subst hr
         exact ⟨⟨Φ', e⟩, ⟨rfl, hΦ'⟩, hrd⟩
-      exact ⟨hcov, hall _ hrds, fun _ r hr _ => hrds r hr⟩
+      exact ⟨hcov, fun _ => hall _ hrds, fun _ r hr _ _ => hrds r hr⟩
   | @givenSupplied _ _ _ D m rv _ _ hb hD hm hr hrs =>
-    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l).mp hb
+    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l) hb
     have hD₂ : w₂.ctx.prog.definitions[Φ₂.instance.definition]? = some D := by
       rw [hid, ← hW.prog]; exact hD
     have hr' : w₁.ctx.req (Φ₁.keyOf l) = some rv := hr
@@ -167,7 +182,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hcls : (∀ v, o = .val v → Scalar v) ∨
         (∃ ts, o = .val (.list ts) ∧ ∀ t ∈ ts, ∃ x, t = .ready x ∧ Scalar x) ∨
         ∃ n dd, rv = .rows n ∧ (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-          o = .val (.list (rowsOf dd Φ₁.instance.path l n)) := by
+          o = .val (.list (rowsOf w₁.ctx.prog dd Φ₁.instance l n)) := by
       cases o with
       | violation S hS => exact Or.inl fun v hv => by cases hv
       | val v =>
@@ -183,14 +198,12 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have hr₂' : w₂.ctx.req (Φ₂.instance.path ++ [.label l]) = some rv := by
         show w₂.ctx.req (Φ₂.keyOf l) = _
         rw [hK2]; exact hr₂
-      have hpath : Φ₂.instance.path = Φ₁.instance.path :=
-        List.append_cancel_right (show Φ₂.keyOf l = Φ₁.keyOf l from hK2)
       have hrd : (∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k) →
           ∀ r ∈ rs, ∃ r', PRel w₂ r r' ∧ MayRead' w₂ ⟨Φ₂, .given l fb⟩ r' := by
         intro hnf r hrm
         obtain ⟨f, hf, rs', r', hu, hr'm, hpr⟩ := hreads hnf r hrm
         exact ⟨r', hpr, MayRead'.supplied hb₂ hD₂ hm hr₂' (hshape r hrm) hf hu hr'm⟩
-      refine ⟨?_, hrd, hflow⟩
+      refine ⟨?_, fun _ => hrd, fun h r hr hf _ => hflow h r hr hf⟩
       by_cases hU : w₂.Unsettled Φ₂ l m.ty
       · rcases hcls with hs | hls | ⟨n, dd, hrv, hT, rfl⟩
         · exact cov_unsettled hb₂ hD₂ hm hU (Or.inl hs)
@@ -198,14 +211,13 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         · -- The target request gives the same rows.
           subst hrv
           have hsup : ReadsSup w₂.ctx (fun _ => none) Φ₂ Φ₂.instance l m.ty m.ty (.rows n) []
-              (.val (.list (rowsOf dd Φ₂.instance.path l n))) := by
+              (.val (.list (rowsOf w₂.ctx.prog dd Φ₂.instance l n))) := by
             rcases hT with hT | hT
             · rw [hT]; exact ReadsSup.rowsInst rfl
             · rw [hT]; exact ReadsSup.rowsRow
-          rw [← hpath]
           exact Or.inl ⟨_, MayOut.step (M := fun _ => none)
             (AStep.step (Step.givenSupplied hb₂ hD₂ hm hr₂' hsup) hnel hcg) (by simp),
-            ORel.refl _ _⟩
+            rows_related hW.prog hI⟩
       · by_cases hsh : Shape w₁.ctx Φ₁.instance.definition l m.ty rv
         · have hsh₂ : Shape w₂.ctx Φ₂.instance.definition l m.ty rv := by
             rw [hid]; exact Shape.congr hW.prog hW.ann hsh
@@ -216,7 +228,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
             obtain ⟨hiff, hnp₁⟩ := made_iff hW ⟨_, _, hr₂⟩ (hA f hf) hnp
             exact ⟨fun hm₁ => ⟨hiff.mp hm₁, (made_back (hA f hf) (hiff.mp hm₁)).2⟩, hiff.mpr,
               hnp₁, hnp⟩
-          obtain ⟨o', hrs', hoo⟩ := ReadsSup.mirror (Φ₂ := Φ₂) hW hrs ih hid hpath hst
+          obtain ⟨o', hrs', hoo⟩ := ReadsSup.mirror (Φ₂ := Φ₂) hW hrs ih hid hI hst
           exact Or.inl ⟨o', MayOut.step (AStep.step (Step.givenSupplied hb₂ hD₂ hm hr₂' hrs') hnel
             hcg)
             (fun r _ o'' hm' => (tgtMemo_spec hm').1), hoo⟩
@@ -235,7 +247,7 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         obtain ⟨f, hf, rs', r', hu, hr'm, hpr⟩ := hreads hnf r hrm
         exact ⟨r', hpr, MayRead'.step (M := fun _ => none)
           (AStep.openReads hb₂ hD₂ hm hS₂ (hshape r hrm) hf hu) (by simp) hr'm⟩
-      refine ⟨?_, hrd, hflow⟩
+      refine ⟨?_, fun _ => hrd, fun h r hr hf _ => hflow h r hr hf⟩
       rcases hcls with hs | hls | ⟨n, dd, hrv, hT, rfl⟩
       · exact cov_unsettled hb₂ hD₂ hm hU (Or.inl hs)
       · exact cov_unsettled hb₂ hD₂ hm hU (Or.inr hls)
@@ -265,14 +277,23 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
         obtain ⟨j, hjn, rfl⟩ := ht
         -- Every row that the source request makes becomes the row that a request may yet give.
         have hL : MayOut w₂ ⟨Φ₂, .given l fb⟩
-            (.val (.list [.ready (.inst (.mk dd rowPath []))])) :=
+            (.val (.list [.ready (.inst (w₂.possibleRow Φ₂.instance l dd))])) :=
           MayOut.step (M := fun _ => none) (AStep.supplied hb₂ hD₂ hm hU (Supplied.rows hT))
             (by simp)
-        exact .ready (.list hL rfl List.mem_cons_self) .ready (.val (.inst (.mk
-          (Key.Gen.row (by omega) (hns j) hn₂) rfl
-          (fun k a a' h1 => by simp at h1) (fun k a a' h1 => by simp at h1))))
+        refine .ready (.list hL rfl List.mem_cons_self) .ready (.val (.inst ?_))
+        by_cases hw : w₂.Rows
+        · rw [World.possibleRow_eq (Or.inl hw)]
+          exact .possible hw (Key.Gen.row (by omega) (hns j) hn₂)
+            (fun _ _ arg => hW.captured hw hag hD hm hT (k := j + 1) arg)
+        · have hk := Key.Gen.matches hw (FRel.keyOf hΦ l)
+            (Lemma.Ir.QueryFinitePattern.finP_matches_self h0)
+            (Evidence.KeyOf.rowsSited (hW.open₂ _ ho₂).2)
+          have hu := open_rows_unsited hW hw ho₂ hk hD₂ hm hT
+          simp only [World.possibleRow, hw, hu, or_self, ↓reduceIte]
+          exact row_related_at hW.prog hI
+            (.elem (FRel.keyOf hΦ l) (Or.inr ⟨l, rfl, hn₂⟩) (by omega))
   | @givenFallback _ _ e o hb hr hM =>
-    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l).mp hb
+    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l) hb
     have hr₂ : w₂.ctx.req (Φ₂.instance.path ++ [.label l]) = none :=
       req_target_none hW hag hb hΦ hr
     have hc := (ih ⟨Φ₁, e⟩ (by simp) o hM).2 ⟨Φ₂, e⟩ ⟨rfl, hΦ⟩
@@ -289,27 +310,27 @@ theorem step_sim_given_parts {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       simp only [List.mem_singleton] at hr
       subst hr
       exact ⟨⟨Φ₂, e⟩, ⟨rfl, hΦ⟩, hrd⟩
-    exact ⟨hcov, hall _ hrds, fun _ r hr _ => hrds r hr⟩
+    exact ⟨hcov, fun _ => hall _ hrds, fun _ r hr _ _ => hrds r hr⟩
   | givenPresent hb hr =>
-    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l).mp hb
+    have hb₂ : Φ₂.instance.argument l = none := (IRel.argument_none hI l) hb
     have hr₂ : w₂.ctx.req (Φ₂.instance.path ++ [.label l]) = none :=
       req_target_none hW hag hb hΦ hr
     exact ⟨Or.inl ⟨_, MayOut.step (M := fun _ => none)
       (AStep.step (Step.givenPresent hb₂ hr₂) hnel hcg)
         (by simp), raise_orel _ _ _ _ id⟩,
-      fun _ r hr => by simp at hr, fun _ r hr => by simp at hr⟩
+      fun _ _ r hr => by simp at hr, fun _ r hr => by simp at hr⟩
 
 /-- The rule of a `given` of the source is covered at a related target place whose world may yet
 supply only keys of members with no fallback. -/
 theorem step_sim_given {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     {M : Memo} {π₁ π₂ : Place} {rs : List Place}
     {o : Outcome} (hW : SimWorlds w₁ w₂ O₁ O₂)
-    (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
+    (hn : ¬ w₂.Rows) (hnf : ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k)
     (h : Step w₁.ctx M π₁ rs o)
     (he : ¬ π₁.IsElement) (hg : π₁.expr.simGroup = .given) (hag : LocalAgree w₁ w₂ O₁ O₂ π₁)
     (ih : ReadsCov w₁ w₂ M rs) (hπ : PRel w₂ π₁ π₂) :
     StepCov w₂ π₂ rs o :=
   let h' := step_sim_given_parts hW h he hg hag ih hπ
-  ⟨h'.1, h'.2.1 hnf⟩
+  ⟨h'.1, h'.2.1 hn hnf⟩
 
 end Lemma.Ir

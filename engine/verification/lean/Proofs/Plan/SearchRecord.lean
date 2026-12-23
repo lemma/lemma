@@ -38,7 +38,7 @@ theorem search_record (physical : SearchPlatform host m live word)
     {key : Usize × Usize × Usize} {value : Application}
     (ready : RecordReady host m live word entry app g prior t v key)
     (aligned : t.entries.val.length = v.val.length)
-    (ordinary : DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record () t v key value =
+    (ordinary : Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record () t v key value =
       ok (.Ok (),(),out,apps)) :
     let history := prior ++ g.record entry.val word.val app.val t.entries.val.length
       t.slots.val.length (grownSlots t.slots.val.length) (okOpt (t.position key)).join.isSome
@@ -46,7 +46,7 @@ theorem search_record (physical : SearchPlatform host m live word)
         live next history ∧ Passed m history) ∨
       ∃ reason partialIndex partialApps, SearchBuffer.Blanket.record host state t v key value =
         ok (.Err reason,next,partialIndex,partialApps) ∧ GrowthStop m history reason := by
-  unfold DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.record at ordinary
+  unfold Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.record at ordinary
   obtain ⟨⟨added,t'⟩,insert,rest⟩ := (bind_eq_ok ..).mp ordinary
   have known : (okOpt (t.position key)).join.isSome = !added := by
     unfold KeyTable.insert at insert

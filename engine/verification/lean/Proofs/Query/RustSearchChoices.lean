@@ -207,14 +207,6 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
           ⟨gs.dropLast, gs.getLast hemp, (List.dropLast_append_getLast hemp).symm⟩
         obtain ⟨hord, hnd, es, hes, hfa⟩ := hm
         obtain ⟨es1, e, rfl, hfa1, he⟩ := Lemma.Machine.forall₂_snoc_inv hfa
-        have hne : m.entries.val ≠ [] := by rw [hes]; simp
-        obtain ⟨⟨e', m1⟩, hpop, hsplit, hord1, -⟩ :=
-          spec_imp_exists (pop_spec m hord hne)
-        dsimp only at hsplit hord1
-        rw [hes, ← List.append_assoc] at hsplit
-        obtain ⟨hm1, he'⟩ := List.append_inj' hsplit.symm rfl
-        simp only [List.cons.injEq, and_true] at he'
-        subst he'
         have hlast := choicesRep_last hc
         obtain ⟨hpi, hpool, ht, s0, e0, k0, hs0, he0, hk0, hs0v, he0v, hk0v⟩ := hlast
         simp only [List.length_append, List.length_singleton] at hpl hr
@@ -229,19 +221,7 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
           rw [hpool]; simp [offs]
         obtain ⟨nx, hnx1, hnxv⟩ := usize_add_ok (x := k0) (y := 1#usize) (by simp; omega)
         have hnxv' : nx.val = offs fs1 + f.t + 1 := by simp at hnxv; omega
-        have hmnd : (m.entries.val.map (·.place)) =
-            (m1.entries.val.map (·.place)) ++ [f.place] := by
-          rw [hes, hm1, ← he.1]; simp
-        rw [hmnd] at hnd
-        have hnd1 := (List.nodup_append.mp hnd).1
-        have hnew : ∀ (k : Nat) (x : eval.outcome.Entry), m1.entries.val[k]? = some x →
-            x.place ≠ f.place := by
-          intro k x hx
-          exact (List.nodup_append.mp hnd).2.2 _ (List.mem_map_of_mem (List.mem_of_getElem? hx))
-            _ (List.mem_singleton_self _)
-        have hm1l : m1.entries.val.length = fixed.length + fs1.length := by
-          rw [hm1]; simp; omega
-        simp only [hpop, bind_ok, hi, vec_index_ok hk0, hnx1, vec_index_ok he0]
+        simp only [bind_ok, hi, vec_index_ok hk0, hnx1, vec_index_ok he0]
         by_cases hmove : f.t + 1 < f.ws.length
         · have hlt : nx < e0 := by scalar_tac
           obtain ⟨o, ho⟩ : ∃ o, f.ws[f.t + 1]? = some o := ⟨_, List.getElem?_eq_getElem hmove⟩
@@ -250,20 +230,44 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
             rw [show offs fs1 + f.t + 1 - (List.map (fun x => x.ws) fs1).flatten.length = f.t + 1
               by simp [offs]; omega]
             exact ho
-          simp only [hlt, ↓reduceIte, vec_index_mut_ok hk0, bind_ok, vec_index_ok hpi,
-            vec_index_ok hpo]
-          refine spec_bind (push_ord_spec m1 { place := f.place, outcome := o } hord1 hnew
-            (by omega)) ?_
-          rintro m2 ⟨hm2e, hm2o⟩
+          have split : m.entries.val = (fixed ++ es1) ++ [e] := by
+            rw [hes,List.append_assoc]
+          obtain ⟨last,sub,eq⟩ := usize_sub_ok (x := alloc.vec.Vec.len m.entries) (y := 1#usize)
+            (by simp [split]; omega)
+          have atLast : last.val = (fixed ++ es1).length := by simpa [split] using eq
+          have selected : m.entries.val[last.val]? = some e := by
+            rw [split,atLast,List.getElem?_append_right (by omega),Nat.sub_self]; rfl
+          simp only [hlt, ↓reduceIte, vec_index_mut_ok hk0, bind_ok, sub,
+            vec_index_ok hpo, vec_index_mut_ok selected]
+          have hm2e : (alloc.vec.Vec.set m.entries last {e with outcome := o}).val =
+              (fixed ++ es1) ++ [{place := f.place, outcome := o}] := by
+            simp [alloc.vec.Vec.set_val_eq,split,atLast,List.set_append_right,he.1]
+          have same : (alloc.vec.Vec.set m.entries last {e with outcome := o}).val.map (·.place) =
+              m.entries.val.map (·.place) := by
+            rw [hm2e,split]; simp [he.1]
+          have hm2o := hord.same_places same
           refine (spec_ok _).mpr ?_
           refine ⟨Or.inr ⟨rfl, fs1 ++ [f.next], hnx.symm.trans (nextF_move hmove) |>.symm ▸ rfl, ?_,
             ⟨hm2o, ?_, es1 ++ [{ place := f.place, outcome := o }], ?_, ?_⟩⟩, ?_⟩
           · exact choicesRep_next hc hmove i hiv' nx hnxv'
-          · rw [hm2e]; simp only [List.map_append, List.map_cons, List.map_nil]; exact hnd
-          · rw [hm2e, hm1, List.append_assoc]
+          · rw [same]; exact hnd
+          · rw [hm2e, List.append_assoc]
           · exact List.rel_append hfa1 (.cons ⟨rfl, by simpa [Frame.next] using ho⟩ .nil)
           · simp
         · have hge : ¬ nx < e0 := by scalar_tac
+          have hne : m.entries.val ≠ [] := by rw [hes]; simp
+          obtain ⟨⟨e', m1⟩, hpop, hsplit, hord1, -⟩ :=
+            spec_imp_exists (pop_spec m hord hne)
+          dsimp only at hsplit hord1
+          rw [hes, ← List.append_assoc] at hsplit
+          obtain ⟨hm1, he'⟩ := List.append_inj' hsplit.symm rfl
+          simp only [List.cons.injEq, and_true] at he'
+          subst he'
+          have hmnd : (m.entries.val.map (·.place)) =
+              (m1.entries.val.map (·.place)) ++ [f.place] := by
+            rw [hes, hm1, ← he.1]; simp
+          rw [hmnd] at hnd
+          have hnd1 := (List.nodup_append.mp hnd).1
           have hil : i.val ≤ c.places.val.length := by omega
           obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.resize_spec
             eval.outcome.Place.Insts.CoreCloneClone c.places i f.place (by rfl))
@@ -276,7 +280,7 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
           obtain ⟨v4, hv4, hv4v⟩ := spec_imp_exists (alloc.vec.Vec.resize_spec
             eval.outcome.Outcome.Insts.CoreCloneClone c.pool s0 (eval.outcome.Outcome.Val 0#usize)
             (by rfl))
-          simp only [hge, ↓reduceIte, vec_index_ok hpi, vec_index_ok hs0, bind_ok, hv, hv1, hv2,
+          simp only [hge, ↓reduceIte, hpop, vec_index_ok hpi, vec_index_ok hs0, bind_ok, hv, hv1, hv2,
             hv3, hv4]
           refine (spec_ok _).mpr ?_
           have hsl := hc.2.2.1
@@ -307,37 +311,41 @@ theorem advance_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
 
 /-! ## `open` -/
 
-theorem open_loop_spec (v : alloc.vec.Vec eval.outcome.Outcome) (ws : Slice eval.outcome.Outcome)
-    (hroom : v.val.length + ws.val.length ≤ Usize.max) :
-    eval.query.astep.Choices.open_loop v ws 0#usize ⦃ r => r.val = v.val ++ ws.val ⦄ := by
-  unfold eval.query.astep.Choices.open_loop
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.outcome.Outcome × Usize => ws.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ ws.val.length ∧ q.1.val = v.val ++ ws.val.take q.2.val)
-  · rintro ⟨acc, j⟩ ⟨hj, hacc⟩
-    dsimp only at hj hacc ⊢
-    unfold eval.query.astep.Choices.open_loop.body
-    by_cases hlt : j < Slice.len ws
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : j.val < ws.val.length := by scalar_tac
-      rw [slice_index_ok (List.getElem?_eq_getElem hlt'), bind_ok]
-      obtain ⟨a1, ha1, ha1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec acc ws.val[j.val]
-        (by rw [hacc]; simp [List.length_take]; omega))
-      rw [ha1, bind_ok]
-      obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
-      have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨?_, ?_⟩, ?_⟩
-      · show j1.val ≤ _
-        omega
-      · show a1.val = _
-        rw [ha1v, hacc, hj1', List.take_succ_eq_append_getElem hlt', List.append_assoc]
-      · show _ - j1.val < _ - j.val
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : ws.val.length ≤ j.val := by scalar_tac
-      rw [hacc, List.take_of_length_le hge]
-  · exact ⟨by simp, by simp⟩
+open Lemma.eval.query.astep Lemma.plan.occurrences.Direct.Insts
+
+abbrev directChoices := Lemma_irEvalQueryAstepChoiceBuffer
+abbrev directSlot := Lemma_irPlanTypingSlot
+
+/-- An open frame copies all witnesses before publishing its first choice. -/
+theorem open_loop_spec (c : Choices) (memo : eval.outcome.Memo) (p : eval.outcome.Place)
+    (ws : Slice eval.outcome.Outcome) (v : alloc.vec.Vec eval.outcome.Outcome) (i : Usize)
+    (hi : i.val ≤ ws.val.length) (hroom : v.val.length + ws.val.length - i.val ≤ Usize.max) :
+    ∃ acc : alloc.vec.Vec eval.outcome.Outcome, acc.val = v.val ++ ws.val.drop i.val ∧
+      Choices.try_open_loop directChoices (directSlot _) (directSlot _) (directSlot _)
+        c.places c.starts c.ends c.taken v memo p ws () c.pool.len i =
+      Choices.try_open_loop directChoices (directSlot _) (directSlot _) (directSlot _)
+        c.places c.starts c.ends c.taken acc memo p ws () c.pool.len ws.len := by
+  by_cases done : i ≥ Slice.len ws
+  · have eq : i = ws.len := by scalar_tac
+    exact ⟨v, by simp [eq], by rw [eq]⟩
+  have lt : i.val < ws.val.length := by scalar_tac
+  obtain ⟨dst,push,eq⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v ws.val[i.val] (by omega))
+  obtain ⟨j,inc,step⟩ := usize_add_ok (x := i) (y := 1#usize) (by scalar_tac)
+  have succ : j.val = i.val + 1 := by simpa using step
+  obtain ⟨acc,more,tail⟩ := open_loop_spec c memo p ws dst j (by omega)
+    (by rw [eq]; simp; omega)
+  refine ⟨acc,?_,?_⟩
+  · rw [more,eq,succ,List.append_assoc,List.singleton_append,← List.drop_eq_getElem_cons lt]
+  · unfold Choices.try_open_loop
+    rw [loop.eq_1]
+    dsimp only
+    rw [Choices.try_open_loop.body]
+    simp only [done,ite_false,slice_index_ok (List.getElem?_eq_getElem lt),bind_ok,
+      directSlot,Lemma_irPlanTypingSlot.store,push,uncurry,
+      core.result.Result.Insts.CoreOpsTry.branch,inc]
+    exact tail
+termination_by ws.val.length - i.val
+decreasing_by omega
 
 /-- **`Choices::open`**: a new frame for the place `p` with the witnesses `ws`, its first witness
 taken and pushed on the memo. -/
@@ -357,21 +365,28 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
   have hlen := List.Forall₂.length_eq hfa
   have hml : memo.entries.val.length = fixed.length + fs.length := by rw [hes]; simp; omega
   have hpl : c.places.val.length = fs.length := by rw [hp0]; simp
-  unfold eval.query.astep.Choices.open
-  obtain ⟨v, hv, hvv⟩ := spec_imp_exists (open_loop_spec c.pool ws hroom)
-  rw [hv, bind_ok]
+  unfold Choices.open Choices.try_open
+  obtain ⟨v,hvv,hv⟩ := open_loop_spec c memo p ws c.pool 0#usize (by simp) (by simpa)
+  have hvv : v.val = c.pool.val ++ ws.val := by simpa using hvv
+  dsimp only
+  rw [hv]
+  unfold Choices.try_open_loop
+  rw [loop.eq_1]
+  dsimp only
+  rw [Choices.try_open_loop.body]
   obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec c.places p
     (by have := c.places.property; omega))
-  rw [hv1, bind_ok]
+  simp only [ge_iff_le,le_refl,ite_true,directSlot,Lemma_irPlanTypingSlot.store,
+    hv1,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   obtain ⟨v2, hv2, hv2v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec c.starts
     (alloc.vec.Vec.len c.pool) (by omega))
-  rw [hv2, bind_ok]
+  simp only [bind_ok,uncurry,hv2]
   obtain ⟨v3, hv3, hv3v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec c.ends
     (alloc.vec.Vec.len v) (by omega))
-  simp only [hv3, bind_ok]
+  simp only [bind_ok,uncurry,hv3]
   obtain ⟨v4, hv4, hv4v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec c.taken
     (alloc.vec.Vec.len c.pool) (by omega))
-  rw [hv4, bind_ok]
+  simp only [bind_ok,uncurry,hv4]
   obtain ⟨o, ho⟩ : ∃ o, ws.val[0]? = some o := by
     cases h : ws.val with
     | nil => exact absurd h hws
@@ -379,8 +394,8 @@ theorem open_spec (c : eval.query.astep.Choices) (memo : eval.outcome.Memo)
   rw [slice_index_ok (u := 0#usize) ho, bind_ok]
   obtain ⟨m1, hm1, hm1e, hm1o⟩ := spec_imp_exists (push_ord_spec memo
     { place := p, outcome := o } hord hnew (by omega))
-  rw [hm1, bind_ok, spec_ok]
-  dsimp only
+  simp only [directChoices,Lemma_irEvalQueryAstepChoiceBuffer.publish,hm1,bind_ok,uncurry,
+    plan.types.copied,spec_ok]
   have hpoolv : c.pool.val = (fs.map (·.ws)).flatten := hpool0
   refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ⟨hm1o, ?_, es ++ [{ place := p, outcome := o }], ?_, ?_⟩,
     ⟨_, hm1e.symm⟩⟩

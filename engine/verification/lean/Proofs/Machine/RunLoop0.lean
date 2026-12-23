@@ -92,8 +92,9 @@ theorem run_roots_spec (named : NamedModel) {ctx : eval.context.Ctx}
           rates.entry * E.length := by
         rw [← Nat.mul_add]; congr 1; omega
       have hrun := run_on_stack_spec named hdet hE hEall hDB hNum hHas valid hW trail hkey
-        (by omega) henv hsub hprep hπE (by rw [hkeep]; intro h; cases h) hninv model stack active
-        hok hz
+        (by omega) henv hsub hprep hπE (by rw [hkeep]; intro h; cases h) hninv model
+        (fun reason => model.failed E W reason ∨ Stopped W reason) Or.inl Or.inr
+        (by rw [hkeep]; intro h; cases h) stack active hok hz
       refine spec_bind hrun ?_
       rintro ⟨result,heap1,memo1,trail1,stack1⟩ post
       cases result

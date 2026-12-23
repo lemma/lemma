@@ -61,7 +61,7 @@ theorem Ty.Named.below {t : Ty} (h : t.Named) : t.Below nameLimit := by
 theorem Program.largest_le_nameLimit {P : Program} (hp : P.Representable) :
     P.largest ≤ nameLimit := by
   refine Program.largest_le (by decide) (fun D hd m hm =>
-    Ty.Named.below (((hp.1.2.2.1 D hd).1 m hm).2.2)) ?_
+    Ty.Named.below (((hp.1.2.2.1 D hd).1 m hm).2.2.1)) ?_
   intro e he
   refine ⟨(hp.2.1.2.2.2.2.2.2.1 e he).1.le, ?_⟩
   have named := hp.1.2.2.2 e he
@@ -76,7 +76,9 @@ theorem Program.largest_le_nameLimit {P : Program} (hp : P.Representable) :
 theorem planWork_room64 {P : Program} {A : Annotations} (hp : P.Representable)
     (ha : Annotations.Representable P A) : 64 * planWork P A < 2 ^ 64 := by
   have largest := Program.largest_le_nameLimit hp
-  obtain ⟨defs, measures, -, -, rows, tables, -, es, all, len⟩ := hp.2.1
+  obtain ⟨defs, measures, -, membersFit, rows, tables, -, es, all, len⟩ := hp.2.1
+  have bindings : P.rowArgumentCount ≤ nameLimit := Program.rowArgumentCount_le.mpr
+    fun D hd m hm => ((membersFit D hd).2.2.2.1 m hm).2.le
   have exprs := (Program.expressions_le all).trans len.le
   have members := Lemma.Link.members_le_spotNodes P A
   have spots := ha.2.1

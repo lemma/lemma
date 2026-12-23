@@ -165,7 +165,7 @@ theorem row_of_ok {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     gv_make_frame_small hI hWH hroom hinst hol
   have hpl : PlaceRep ctx.program.exprs.nodes.val heap2
       ({ frame := frame, expr := mm.expr } : eval.outcome.Place) ⟨I.frame ln, m.expr⟩ :=
-    ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2⟩
+    ⟨by simpa [Instance.frame] using hfr, hmr.2.2.2.1⟩
   have hMemo2 := gv_memoRep_ext hext2 hMemo
   obtain ⟨o1, ho1e, ho1⟩ := Lemma.Link.s1_spec_exists (gv_get hwf2 hWP.1 hMemo2 hAns.1 hpl)
   unfold eval.given.row_of

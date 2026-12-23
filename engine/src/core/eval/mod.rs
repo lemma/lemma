@@ -55,8 +55,18 @@ pub fn eval_with_roots(ctx: Ctx, heap: &mut Heap) -> Result<(Memo, Vec<Place>), 
     evaluate_roots(ctx, heap, &mut stacks::PlaceStack::new())
 }
 
-/// Check storage for the root array, memo and pending stack.
+/// Reserve the root instance and member frames before creating the places,
+/// then use the same host for the memo, pending stack and rule steps.
 pub fn try_eval_with_roots<M: storage::Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    mut host: M,
+) -> Result<(Memo, Vec<Place>), Stop> {
+    heap.try_root_space(ctx.root_count(), &mut host)?;
+    evaluate_reserved(ctx, heap, host)
+}
+
+fn evaluate_reserved<M: storage::Storage>(
     ctx: Ctx,
     heap: &mut Heap,
     host: M,
@@ -108,8 +118,37 @@ pub fn total(ctx: Ctx, heap: &mut Heap) -> Result<Memo, Stop> {
     start_room(ctx, heap)?;
     let roots = ctx.root_places(heap);
     let mut memo = Memo::with_capacity(roots.len());
-    machine::run_total(ctx, heap, &mut memo, &roots)?;
+    machine::run_total(
+        ctx,
+        heap,
+        &mut memo,
+        roots,
+        crate::plan::occurrences::Direct,
+    )?;
     Ok(memo)
+}
+
+/// Total evaluation begins at the program roots, including when a response
+/// selected a different family. The root vector becomes the work queue.
+pub fn try_total<M: storage::Storage>(ctx: Ctx, heap: &mut Heap, host: M) -> Result<Memo, Stop> {
+    let (memo, _) = total_with_host(ctx, heap, host)?;
+    Ok(memo)
+}
+
+fn total_with_host<M: storage::Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    mut host: M,
+) -> Result<(Memo, M), Stop> {
+    start_room(ctx, heap)?;
+    let root = ctx.program.root;
+    let instance = heap.try_instance(root, 0, &[], &mut host)?;
+    let mut roots = Vec::new();
+    let members = &ctx.program.definitions[root].members;
+    machine::try_family_places(heap, instance, members, &mut roots, &mut host)?;
+    let mut memo = Memo::try_with_capacity(roots.len(), &mut host)?;
+    let next = machine::run_total(ctx, heap, &mut memo, roots, host)?;
+    Ok((memo, next))
 }
 
 /// `explain`: the explanation of a place of the memo of `total`, the reads of every entry
@@ -141,8 +180,8 @@ pub fn try_explain<M: storage::Storage>(
 }
 
 /// `query`: the keys that the answer for a place of the memo of `total` may still need, and those
-/// it knows, as key graphs (Lean `Functions.query`: `Needed` and `Known` in the world of the
-/// requests that widen the request, `Ctx.widening`).
+/// it knows, as key graphs. Select pending inputs using accepting-world
+/// viability. Known inputs retain the full widening-world reach.
 pub fn query(
     ctx: Ctx,
     heap: &mut Heap,
@@ -154,7 +193,7 @@ pub fn query(
     }
     run_room(ctx)?;
     let mut world = World::new(ctx, Kind::Widening);
-    let pending = close(&mut world, heap, place, Closure::Pending)?;
+    let pending = query::machine::viable_pending(&mut world, heap, place)?;
     let needed = needed_graph(heap, &pending)?;
     let reaches = close(&mut world, heap, place, Closure::Reaches)?;
     let known = known_graph(&mut world, heap, &reaches)?;
@@ -169,14 +208,19 @@ pub fn must(ctx: Ctx, heap: &mut Heap, memo: &Memo, place: Place) -> Result<Must
         panic!("BUG: a place of must has an entry");
     }
     let nothing = Request::new();
-    let accepting = Ctx {
+    let mut world = World::new(accepting(ctx, &nothing), Kind::Accepting);
+    query::machine::must(&mut world, heap, place)
+}
+
+/// The accepting world is independent of the current request, including
+/// which inputs override a fallback.
+fn accepting<'a>(ctx: Ctx<'a>, nothing: &'a Request) -> Ctx<'a> {
+    Ctx {
         program: ctx.program,
         annotations: ctx.annotations,
         tables: ctx.tables,
-        request: &nothing,
-    };
-    let mut world = World::new(accepting, Kind::Accepting);
-    query::machine::must(&mut world, heap, place)
+        request: nothing,
+    }
 }
 
 /// `intake`: whether a request is accepted by a plan (Lean `Functions.intake`).

@@ -737,7 +737,7 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     (hroot : C.inst (.mk c.prog.root [] [])) {Φ : Frame} {i : Instance} {l : Nat}
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (hrow : ∀ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → ∀ n, rv = .rows n →
-      ∀ j < n, C.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) []))
+      ∀ j < n, HoldI C (c.prog.rowInstance i l dd (j + 1)))
     (h : ReadsSup c M Φ i l Tm T rv rs o) :
     HoldO C o ∧ ∀ r ∈ rs, HoldF C r.frame := by
   cases h with
@@ -787,14 +787,12 @@ theorem readsSup_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     refine ⟨HoldV.list ?_, by simp⟩
     intro t ht
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
-    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inl rfl) _ rfl j (List.mem_range.mp hj))
-      (by simp)))
+    exact HoldT.ready (HoldV.inst (hrow _ (Or.inl rfl) _ rfl j (List.mem_range.mp hj)))
   | rowsRow =>
     refine ⟨HoldV.list ?_, by simp⟩
     intro t ht
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
-    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inr rfl) _ rfl j (List.mem_range.mp hj))
-      (by simp)))
+    exact HoldT.ready (HoldV.inst (hrow _ (Or.inr rfl) _ rfl j (List.mem_range.mp hj)))
 
 theorem readsItems_sit {c : Ctx} {M : Memo} (hM : SoundHold C M)
     (hroot : C.inst (.mk c.prog.root [] [])) {Φ : Frame} {i : Instance} {l : Nat}
@@ -989,7 +987,7 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} (hroot : C.inst (.mk c.prog.
       D.member l = some m → (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) →
       π.frame.instance.argument l = none →
       c.req (π.frame.instance.path ++ [.label l]) = some (.rows n) →
-      ∀ j < n, C.inst (.mk dd (π.frame.instance.path ++ [.label l, .position (j + 1)]) []))
+      ∀ j < n, C.inst (c.prog.rowInstance π.frame.instance l dd (j + 1)))
     (hbind : ∀ l v ts, M ⟨π.frame, l⟩ = some (.val v) → v.asList? = some ts →
       ∀ t ∈ ts, C.bind π.frame.instance t)
     (hM : SoundHold C M) {rs : List Place} {o : Outcome}
@@ -1023,8 +1021,12 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} (hroot : C.inst (.mk c.prog.
     exact HoldT.pending hF
   | givenBound hb h => exact forces_sit hM h (hF.instance'.argument hb)
   | givenSupplied hb hD hm hr h =>
-    exact readsSup_sit hM hroot
-      (fun dd hT n hn j hj => hrow _ _ _ _ dd n rfl hD hm hT hb (hn ▸ hr) j hj) h
+    refine readsSup_sit hM hroot (fun dd hT n hn j hj =>
+      HoldI.mk (hrow _ _ _ _ dd n rfl hD hm hT hb (hn ▸ hr) j hj) ?_) h
+    intro a ha
+    obtain ⟨_,y,_,_,_,eq⟩ := RecursiveRows.captured_origin ha
+    rw [eq]
+    exact HoldT.pending (hF.instance'.frame y)
   | givenFallback hb hr h => exact ⟨hM _ _ h hF, by simpa using hF⟩
   | givenPresent hb hr => exact ⟨HoldO.raise _ _ _, by simp⟩
   | unit h hs ho =>

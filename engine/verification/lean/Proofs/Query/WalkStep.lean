@@ -153,9 +153,10 @@ theorem WaysOf.insert {ws : eval.query.ways.Ways} (hroom : ws.ways.val.length �
 theorem add_way_spec (A : At nodes c (wide c) R E id.val π pi W heap ps)
     {own before : eval.query.table.IdSet} {T T' : Place → Prop} (ho : PlacesOf ps own T)
     (hb : WaysOf ps W.ways before T') :
-    eval.query.world.World.add_way W own before ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2 heap fun k ps' => SameWalks W r.2 ∧
-        WayOf ps' r.2.ways k.val fun σ => T σ ∨ T' σ ⦄ := by
+    eval.query.world.World.add_way (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+        W own before () ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 heap fun k ps' => SameWalks W r.2.1 ∧
+        WayOf ps' r.2.1.ways k.val fun σ => T σ ∨ T' σ ⦄ := by
   have hbig := usize_big
   unfold eval.query.world.World.add_way
   simp only [eval.query.ways.Ways.count, bind_ok]
@@ -171,10 +172,11 @@ theorem add_way_spec (A : At nodes c (wide c) R E id.val π pi W heap ps)
   have hlen : W.ways.ways.val.length ≤ heapRoom := by simpa using hr
   obtain ⟨xs, hxs, hxl, hT⟩ := ho
   obtain ⟨ys, hys, hyl, hT'⟩ := hb
+  simp only [QueryWays.try_add_direct,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated]
   refine spec_bind (QueryWays.ways_add_spec A.known.core.ways hxs hys hxl hyl (by omega)) ?_
   rintro ⟨k, ws⟩ ⟨hk, hws, hwf, hreads⟩
   dsimp only at hk hws hwf hreads
-  simp only [uncurry, spec_ok]
+  simp only [spec_ok]
   obtain ⟨M, A1⟩ := A.ways (ws := ws) hwf (by rw [hws]; exact List.prefix_append _ _)
     (by rw [hws]; simp; omega)
   refine ⟨ps, 0, M, A1.known, ⟨rfl, rfl⟩, by rw [hws, hk]; simp, fun σ => ?_⟩
@@ -198,9 +200,10 @@ theorem state_of_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {way 
     (hk : Kids nodes heap ps (fun _ => False) C out.val)
     (h1 : ∀ J ρ, C J ρ → AInstanceAt (c.widening c.ann) Q J (rs ++ [ρ]))
     (h2 : ∀ J rs', AInstanceAt (c.widening c.ann) Q J rs' → ∃ ρ, C J ρ) :
-    eval.query.world.World.state_of W way (alloc.vec.Vec.deref out) ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2 heap fun o ps' => SameWalks W r.2 ∧
-        StateRep nodes heap ps' r.2.ways (c.widening c.ann) Q o ⦄ := by
+    eval.query.world.World.state_of QueryTable.directIds
+        (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) W way (alloc.vec.Vec.deref out) () ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 heap fun o ps' => SameWalks W r.2.1 ∧
+        StateRep nodes heap ps' r.2.1.ways (c.widening c.ann) Q o ⦄ := by
   have K := A.known.core
   unfold eval.query.world.World.state_of
   have hdv : (alloc.vec.Vec.deref out).val = out.val := by simp [alloc.vec.Vec.deref]
@@ -217,26 +220,27 @@ theorem state_of_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {way 
       simp [core.slice.Slice.is_empty, hdv, hout]
     simp only [he, bind_ok, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨J, ρ, hC, hJ, hreads⟩ := hk.1 x (by rw [hout]; exact List.mem_cons_self)
+    simp only [direct_new_ids,direct_insert_id,WorldStorage.try_copy_eq,Std.bind_assoc,
+      uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
     refine spec_bind idSet_new_spec ?_
     intro s0 hs0
     refine spec_bind ((WaysOf.empty hs0).insert K.waysRoom hway) ?_
     rintro ⟨_, before⟩ hb
     dsimp only at hb
-    simp only [uncurry]
     have hix : Slice.index_usize (alloc.vec.Vec.deref out) 0#usize = ok x := by
       simp [Slice.index_usize, hdv, hout]
     rw [hix, bind_ok]
     refine spec_bind (hreads.copy K.placesRoom) ?_
     intro own hown
     refine spec_bind (add_way_spec A hown hb) ?_
-    rintro ⟨r, W1⟩ hr
+    rintro ⟨r, W1, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err h =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact hr.err
     | Ok k =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
+      simp only [bind_ok, spec_ok]
       obtain ⟨ps', n, M, K', hsame, hk'⟩ := hr
       refine ⟨ps', n, M, K', hsame, Or.inr ⟨_, J, rs ++ [ρ], rfl, h1 J ρ hC, hJ, hk'.congr fun σ => ?_⟩⟩
       simp only [List.mem_append, List.mem_singleton]

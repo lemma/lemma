@@ -31,7 +31,9 @@ theorem Program.not_memberOk_iff (P : Program) (A : Annotations) (d : Nat) (m : 
                     ¬ P.RequestMakes A d
                 · by_cases hI : ∃ D, P.definitions[d]? = some D ∧ (D.member m.about).isSome
                   · by_cases hJ : m.expr.IsGiven → m.about = m.label
-                    · exact absurd ⟨hA, hBC.1, ⟨hBC.2, hD⟩, hE, hF, hG, hH, hI, hJ⟩ hn
+                    · by_cases bindings : P.RowArgumentsOk A d m
+                      · exact absurd ⟨hA, hBC.1, ⟨hBC.2, hD⟩, hE, hF, hG, hH, hI, hJ, bindings⟩ hn
+                      · exact ⟨.rowArguments, bindings⟩
                     · exact ⟨.givenAboutOther, not_imp.mp hJ⟩
                   · exact ⟨.aboutMissing, hI⟩
                 · by_cases h1 : m.expr = .given m.label none
@@ -52,7 +54,7 @@ theorem Program.not_memberOk_iff (P : Program) (A : Annotations) (d : Nat) (m : 
         · exact ⟨.rowFallbackNotEmpty, hD⟩
       · exact ⟨.rowMemberType, hBC⟩
     · exact ⟨.declaredTypeNotWellFormed, hA⟩
-  · rintro ⟨c, hc⟩ ⟨hA, hB, ⟨hC, hD⟩, hE, hF, hG, hH, hI, hJ⟩
+  · rintro ⟨c, hc⟩ ⟨hA, hB, ⟨hC, hD⟩, hE, hF, hG, hH, hI, hJ, bindings⟩
     cases c with
     | declaredTypeNotWellFormed => exact hc hA
     | rowMemberType => exact hc ⟨hB, hC⟩
@@ -65,6 +67,7 @@ theorem Program.not_memberOk_iff (P : Program) (A : Annotations) (d : Nat) (m : 
     | requestMakesInstance => exact (hH hc.1 hc.2.1).2 hc.2.2
     | aboutMissing => exact hc hI
     | givenAboutOther => exact hc.2 (hJ hc.1)
+    | rowArguments => exact hc bindings
     | _ => exact False.elim hc
 
 theorem Program.not_sizeOk_iff (P : Program) (A : Annotations) (d : Nat) (t : Table) (r : UnitRow) :
@@ -113,13 +116,12 @@ theorem Program.not_shapeOk_iff (P : Program) (D : Definition) :
       · by_cases hC : ∀ t ∈ D.tables, P.TableOk t
         · by_cases hK1 : D.key.Nodup
           · by_cases hK2 : ∀ k ∈ D.key, (D.member k).isSome
-            · by_cases hK3 : D.key ≠ [] → ∃ ps, D.keyParts = some ps ∧ ∀ p ∈ ps.dropLast, ¬ p.IsRange
+            · by_cases hK3 : D.key ≠ [] → ∃ ps, D.keyParts = some ps
               · exact absurd ⟨hA, hB, hC, hK1, hK2, hK3⟩ hn
               · obtain ⟨hne, hps⟩ := not_imp.mp hK3
                 cases hk : D.keyParts with
                 | none => exact ⟨.keyNotPart, hne, hK2, hk⟩
-                | some ps =>
-                  refine ⟨.keyPartRange, hne, ps, hk, fun h => hps ⟨ps, hk, h⟩⟩
+                | some ps => exact False.elim (hps ⟨ps, hk⟩)
             · exact ⟨.keyMemberMissing, hK2⟩
           · exact ⟨.duplicateKeyLabel, hK1⟩
         · push Not at hC
@@ -144,15 +146,9 @@ theorem Program.not_shapeOk_iff (P : Program) (D : Definition) :
     | keyMemberMissing => exact hc hK2
     | keyNotPart =>
       obtain ⟨hne, -, hk⟩ := hc
-      obtain ⟨ps, hps, -⟩ := hK3 hne
+      obtain ⟨ps, hps⟩ := hK3 hne
       rw [hk] at hps
       simp at hps
-    | keyPartRange =>
-      obtain ⟨hne, ps, hk, hn⟩ := hc
-      obtain ⟨ps', hps, h⟩ := hK3 hne
-      rw [hk] at hps
-      obtain rfl := Option.some.inj hps
-      exact hn h
     | _ => exact False.elim hc
 
 theorem Program.not_measureOk_iff (P : Program) (i : Nat) :

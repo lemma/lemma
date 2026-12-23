@@ -1238,6 +1238,40 @@ data name: "Alice""#;
     }
 
     #[test]
+    fn veto_sources_cover_the_message_and_both_comparison_orders() {
+        let input = r#"spec pricing
+rule price: veto "Product discontinued"
+rule unavailable: price is veto
+rule available: price is not veto
+rule discontinued: veto is price
+rule listed: not veto is price
+rule blocked: false unless listed then veto is price"#;
+        let result = parse(
+            input,
+            crate::compiler::parsing::source::SourceType::Volatile,
+            &ResourceLimits::representation(),
+        )
+        .unwrap();
+        let spec = &result.flatten_specs()[0];
+        let written = |expression: &Expression| {
+            let at = expression.root_source().expect("authored expression").span;
+            &input[at.start..at.end]
+        };
+        assert_eq!(
+            written(&spec.rules[0].expression),
+            r#"veto "Product discontinued""#
+        );
+        assert_eq!(written(&spec.rules[1].expression), "price is veto");
+        assert_eq!(written(&spec.rules[2].expression), "price is not veto");
+        assert_eq!(written(&spec.rules[3].expression), "veto is price");
+        assert_eq!(written(&spec.rules[4].expression), "not veto is price");
+        assert_eq!(
+            written(&spec.rules[5].unless_clauses[0].result),
+            "veto is price"
+        );
+    }
+
+    #[test]
     fn parse_uses_registry_spec_explicit_alias() {
         let input = r#"spec example
 uses external: @user/workspace somespec"#;

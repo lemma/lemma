@@ -1,13 +1,14 @@
 module
 
 public import Proofs.Query.WalkStep
+public import Proofs.Query.WalkCalls
 
 /-! **The steps of a walk** (`World::app_step`, `World::row_step`, `World::walk_step`): each gives the
 walk along the path with one more part. -/
 
 @[expose] public section
 
-open Classical
+open Classical Lemma.plan.occurrences.Direct.Insts
 
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
@@ -62,9 +63,9 @@ theorem no_instances_spec (A : At nodes c (wide c) R E id.val π pi W heap ps) {
     (hl : ∀ σ, ListsOnWay (c.widening c.ann) Q σ ↔ ListsOnWay (c.widening c.ann) P σ) :
     (do
       let w ← eval.query.world.World.no_instances W k
-      ok (core.result.Result.Ok w, W, heap)) ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun wk' ps' =>
-        Stepped nodes c heap W r.2.1 r.2.2 Q wk' ps' ⦄ := by
+      ok (core.result.Result.Ok w, W, heap, ())) ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun wk' ps' =>
+        Stepped nodes c heap W r.2.1 r.2.2.1 Q wk' ps' ⦄ := by
   unfold eval.query.world.World.no_instances
   rw [HeapSpec.vec_index_ok hk]
   simp only [bind_ok, spec_ok]
@@ -76,9 +77,14 @@ theorem app_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hnl : ¬ LeafW (c.widening c.ann) π) {k n : Usize} {nl : Nat} (hn : NatRep n nl) {P : Key}
     {wk : eval.query.world.Walk} (hk : W.walks.val[k.val]? = some wk)
     (h : WalkRep nodes heap ps W.ways (c.widening c.ann) P wk) :
-    eval.query.world.World.app_step W heap k n ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun wk' ps' =>
-        Stepped nodes c heap W r.2.1 r.2.2 (P ++ [.application nl]) wk' ps' ⦄ := by
+    eval.query.world.World.app_step
+      Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap k n () ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun wk' ps' =>
+        Stepped nodes c heap W r.2.1 r.2.2.1 (P ++ [.application nl]) wk' ps' ⦄ := by
   have hl := fun σ => Walk.listsOnWay_snoc (w := c.widening c.ann) (P := P)
     (s := .application nl) not_row_app (ρ := σ)
   unfold eval.query.world.World.app_step
@@ -93,18 +99,20 @@ theorem app_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     exact hno I rs0 hi
   · rw [hst]
     dsimp only at hI hway ⊢
+    simp only [direct_new_ids,WorldStorage.try_app_eq,
+      Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated,
+      core.result.Result.Insts.CoreOpsTry.branch]
     refine spec_bind idSet_new_spec ?_
     intro s0 hs0
     refine spec_bind (app_children_spec hS hrep A hfit hnl hi (s := { «instance» := i, reads := s0 })
       hI (PlacesOf.empty hs0) hn) ?_
     rintro ⟨r, W1, heap1⟩ hr
-    simp only [uncurry]
     cases r with
     | Err x =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact hr.err
     | Ok out =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [bind_ok]
     obtain ⟨ps1, n1, M1, K1, hg1, hsame1, hkids, -⟩ := hr
     dsimp only at M1 K1 hg1 hsame1 hkids
     have A1 := A.next M1 K1
@@ -116,7 +124,7 @@ theorem app_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
       obtain ⟨I', rs0, l, e, hi', h1, h2, h3, h4⟩ := Walk.ainst_app.mp hJ
       obtain ⟨rfl, -⟩ := Walk.ainst_unique (planned_of hS) hS.intake hi _ _ hi'
       exact ⟨_, l, e, h1, h2, h3, rfl⟩
-    rintro ⟨r, W2⟩ hr
+    rintro ⟨r, W2, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err x =>
@@ -140,9 +148,14 @@ theorem row_step_spec (hS : Setup c c.ann)
       ∃ dd, m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd))
     {wk : eval.query.world.Walk} (hk : W.walks.val[k.val]? = some wk)
     (h : WalkRep nodes heap ps W.ways (c.widening c.ann) P wk) :
-    eval.query.world.World.row_step W heap k l j ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun wk' ps' =>
-        Stepped nodes c heap W r.2.1 r.2.2 (P ++ [.label ln, .position jn]) wk' ps' ⦄ := by
+    eval.query.world.World.row_step
+      Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap k l j () ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun wk' ps' =>
+        Stepped nodes c heap W r.2.1 r.2.2.1 (P ++ [.label ln, .position jn]) wk' ps' ⦄ := by
   have hP := planned_of hS
   have hIn := hS.intake
   have hC := A.known.core
@@ -164,10 +177,10 @@ theorem row_step_spec (hS : Setup c c.ann)
     dsimp only at hI hway ⊢
     have huniq : ∀ I' rs', AInstanceAt (c.widening c.ann) P I' rs' → I' = I ∧ rs' = rs :=
       Walk.ainst_unique hP hIn hi
-    refine spec_bind (rows_place_spec hS A (hfit.mono (by omega)) hI hl) ?_
-    rintro ⟨o, heap1⟩ ⟨hg1, ho⟩
+    refine spec_bind (try_rows_place_spec hS A (hfit.mono (by omega)) hI hl) ?_
+    rintro ⟨res, heap1, ⟨⟩⟩ ⟨o,rfl,hg1, ho⟩
     dsimp only at hg1 ho
-    simp only [uncurry]
+    simp only [uncurry,bind_ok,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
     obtain ⟨M1, A1⟩ := A.grew hg1
     cases o with
     | none =>
@@ -186,27 +199,29 @@ theorem row_step_spec (hS : Setup c c.ann)
     | some p =>
     obtain ⟨D, m, hD, hm, hrr, hp⟩ := ho
     simp only
+    simp only [direct_new_ids,WorldStorage.try_insert_eq,
+      Std.bind_assoc,uncurry,bind_ok]
     refine spec_bind idSet_new_spec ?_
     intro s0 hs0
     refine spec_bind ((insert_id_same _ _ _).spec
       (insert_id_spec A1 hp (into := s0) (PlacesOf.empty hs0))) ?_
     rintro ⟨r, W2, own⟩ ⟨hr, hsame2⟩
     dsimp only at hsame2
-    simp only [uncurry]
     cases r with
     | Err x =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, spec_ok]
       exact hr.err.after M1
     | Ok _ =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [WorldStorage.try_row_eq,Std.bind_assoc,uncurry,bind_ok]
     obtain ⟨ps2, n2, M2, K2, hown⟩ := hr
     dsimp only at M2 K2 hown
     have A2 := A1.next M2 K2
+    refine spec_bind idSet_new_spec ?_
+    intro sr hsr
     refine spec_bind (row_children_spec hS A2 ((hfit.grew hg1).mono (by omega)) hnl hi
-      (s := { «instance» := i, reads := s0 }) (heapExtends_instance hg1.1 hI) (PlacesOf.empty hs0)
+      (s := { «instance» := i, reads := sr }) (heapExtends_instance hg1.1 hI) (PlacesOf.empty hsr)
       hl (fun D m hD hm _ => hT I rs D m hi hD hm) (some j)) ?_
     rintro ⟨r, W3, heap3⟩ hr
-    simp only [uncurry]
     have M12 := M1.trans M2
     cases r with
     | Err x =>
@@ -230,29 +245,29 @@ theorem row_step_spec (hS : Setup c c.ann)
       refine ⟨_, D', m', jn, h1, h2, h3, h4, h5, fun z hz => ?_, rfl⟩
       simp only [Option.map_some, Option.some.injEq] at hz
       omega
-    rintro ⟨r, W4⟩ hr
+    rintro ⟨r, W4, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err x =>
       simp only [bind_ok, from_halt, spec_ok]
       exact hr.err.after M13
     | Ok st =>
-    simp only [bind_ok]
+    simp only [direct_new_ids,direct_insert_id,Std.bind_assoc,uncurry,bind_ok]
     obtain ⟨ps4, n4, M4, K4, hsame4, hst4⟩ := hr
     dsimp only at M4 K4 hsame4 hst4
     have A4 := A3.next M4 K4
     have M14 := M13.trans M4
-    refine spec_bind ((WaysOf.empty hs0).insert K4.core.waysRoom (WayOf.move hC M14 h.2)) ?_
+    refine spec_bind idSet_new_spec ?_
+    intro sb hsb
+    refine spec_bind ((WaysOf.empty hsb).insert K4.core.waysRoom (WayOf.move hC M14 h.2)) ?_
     rintro ⟨_, before⟩ hb
     dsimp only at hb
-    simp only [uncurry]
     refine spec_bind (hb.insert K4.core.waysRoom (WayOf.move hC M14 hway)) ?_
     rintro ⟨_, before1⟩ hb1
     dsimp only at hb1
-    simp only [uncurry]
     refine spec_bind (add_way_spec A4
       ((hown.mono M3.step.places).mono M4.step.places) hb1) ?_
-    rintro ⟨r, W5⟩ hr
+    rintro ⟨r, W5, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err x =>
@@ -301,9 +316,14 @@ theorem walk_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     {s : eval.heap.Seg} {g : Segment} (hs : SegRep s g) (hT : RowsTyped c (P ++ [g]))
     {wk : eval.query.world.Walk} (hk : W.walks.val[k.val]? = some wk)
     (h : WalkRep nodes heap ps W.ways (c.widening c.ann) P wk) :
-    eval.query.world.World.walk_step W heap k before s ⦃ r =>
-      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun wk' ps' =>
-        Stepped nodes c heap W r.2.1 r.2.2 (P ++ [g]) wk' ps' ⦄ := by
+    eval.query.world.World.walk_step
+      Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalTableIndexBuffer
+      Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap k before s () ⦃ r =>
+      Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun wk' ps' =>
+        Stepped nodes c heap W r.2.1 r.2.2.1 (P ++ [g]) wk' ps' ⦄ := by
   unfold eval.query.world.World.walk_step
   cases s with
   | Label u =>
@@ -321,9 +341,9 @@ theorem walk_step_spec (hS : Setup c c.ann) (hrep : c.Fits)
     simp only [SegRep] at hs
     have hno : (∀ q l, P ≠ q ++ [.label l]) → (do
         let w ← eval.query.world.World.no_instances W k
-        ok (core.result.Result.Ok w, W, heap)) ⦃ r =>
-        Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2 fun wk' ps' =>
-          Stepped nodes c heap W r.2.1 r.2.2 (P ++ [.position g]) wk' ps' ⦄ := fun hP =>
+        ok (core.result.Result.Ok w, W, heap, ())) ⦃ r =>
+        Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun wk' ps' =>
+          Stepped nodes c heap W r.2.1 r.2.2.1 (P ++ [.position g]) wk' ps' ⦄ := fun hP =>
       no_instances_spec A hk h (fun _ _ => Walk.ainst_position hP)
         fun σ => Walk.listsOnWay_snoc (not_row_position hP)
     cases hb with

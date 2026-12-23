@@ -1,4 +1,5 @@
 module
+public import Proofs.RecursiveRowAdmission
 public import Proofs.TypeSound.Main5
 public import Proofs.PrimitiveSound
 public import Proofs.PlacedIn
@@ -820,10 +821,18 @@ theorem keys_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {ts : List Thunk}
       · exact h1
       · exact ih2 x hx
 
+theorem CleanI.row {i : Instance} (hi : CleanI P i) (l d j : Nat) :
+    CleanI P (P.rowInstance i l d j) := by
+  refine CleanI.mk ?_
+  intro a ha
+  obtain ⟨_,y,_,_,_,h⟩ := RecursiveRows.captured_origin ha
+  rw [h]
+  exact .pending (hi.frame y)
+
 mutual
 
 theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} {i : Instance} {l : Nat}
-    {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) :
+    {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} (h : ReadsSup c M Φ i l Tm T rv rs o) (hi : CleanI c.prog i) :
     CleanO c.prog o ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   cases h with
   | wrong _ => exact ⟨CleanO.raise _ _ _, by simp⟩
@@ -844,8 +853,8 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} 
     · exact sizePlaces_clean hoj r hr
   | ratio hs ho => exact ⟨ratioOut_clean ho, by simp⟩
   | range hs ha hb ho =>
-    obtain ⟨ha1, ha2⟩ := readsSup_clean hM ha
-    obtain ⟨hb1, hb2⟩ := readsSup_clean hM hb
+    obtain ⟨ha1, ha2⟩ := readsSup_clean hM ha hi
+    obtain ⟨hb1, hb2⟩ := readsSup_clean hM hb hi
     refine ⟨strict_clean ho ?_ (fun vs hvs hf => rangeOut_clean hvs hf), ?_⟩
     · intro x hx
       rcases List.mem_cons.mp hx with rfl | hx
@@ -858,7 +867,7 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} 
       · exact ha2 r hr
       · exact hb2 r hr
   | list hs hr ho =>
-    obtain ⟨h1, h2⟩ := readsItems_clean hM hr
+    obtain ⟨h1, h2⟩ := readsItems_clean hM hr hi
     refine ⟨strict_clean ho h1 ?_, h2⟩
     intro vs hvs hf
     simp only [Option.some.injEq] at hf
@@ -871,22 +880,22 @@ theorem readsSup_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} 
     refine ⟨CleanV.list ?_, by simp⟩
     intro t ht
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
-    exact CleanT.ready (CleanV.inst (CleanI.mk (by simp)))
+    exact CleanT.ready (CleanV.inst (hi.row _ _ _))
   | rowsRow =>
     refine ⟨CleanV.list ?_, by simp⟩
     intro t ht
     obtain ⟨j, _, rfl⟩ := List.mem_map.mp ht
-    exact CleanT.ready (CleanV.inst (CleanI.mk (by simp)))
+    exact CleanT.ready (CleanV.inst (hi.row _ _ _))
 
 theorem readsItems_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}
-    (h : ReadsItems c M Φ i l Tm e xs rs os) :
+    (h : ReadsItems c M Φ i l Tm e xs rs os) (hi : CleanI c.prog i) :
     (∀ o ∈ os, CleanO c.prog o) ∧ ∀ r ∈ rs, CleanF c.prog r.frame := by
   cases h with
   | nil => simp
   | cons hx hr =>
-    obtain ⟨h1, h2⟩ := readsSup_clean hM hx
-    obtain ⟨ih1, ih2⟩ := readsItems_clean hM hr
+    obtain ⟨h1, h2⟩ := readsSup_clean hM hx hi
+    obtain ⟨ih1, ih2⟩ := readsItems_clean hM hr hi
     refine ⟨?_, ?_⟩
     · intro x hx'
       rcases List.mem_cons.mp hx' with rfl | hx'
@@ -931,7 +940,7 @@ theorem step_clean {c : Ctx} {M : Memo} (hM : SoundC c.prog M) {π : Place} {rs 
     obtain ⟨x, _, rfl⟩ := List.mem_map.mp ha
     exact CleanT.pending hF
   | givenBound hb h => exact forces_clean hM h (hF.instance'.argument hb)
-  | givenSupplied hb hD hm hr h => exact readsSup_clean hM h
+  | givenSupplied hb hD hm hr h => exact readsSup_clean hM h hF.instance'
   | givenFallback hb hr h => exact ⟨hM _ _ h hF, by simpa using hF⟩
   | givenPresent hb hr => exact ⟨CleanO.raise _ _ _, by simp⟩
   | sizeOf hΦ hD he h ho => exact ⟨sizeOut_clean ho (hM _ _ h hF), by simpa using hF⟩

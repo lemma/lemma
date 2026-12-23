@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustLists1EndSets
 public import Proofs.Query.RustSearchMiss
@@ -28,8 +29,8 @@ theorem repLists_listLike {w : Late.World} {ρ : Place} {a : ARec} (hA : Late.AR
     ∀ v ∈ repLists a.rep, v.IsListLike := by
   intro v hv
   rcases hr : a.rep with p | r | ⟨f, p⟩
-  · rw [hr] at hv; simp [repLists] at hv
-  · rw [hr] at hv; simp [repLists] at hv
+  · rw [hr] at hv; simp [repLists,Lemma.Ir.Record.listsOf] at hv
+  · rw [hr] at hv; simp [repLists,Lemma.Ir.Record.listsOf] at hv
   · rw [hr] at hv
     exact hA.listsLike v (by rw [hr]; exact hv)
 
@@ -106,16 +107,45 @@ theorem endT_mem {v : Value} {ts : List Thunk} {t : Thunk} (hv : v.asList? = som
   · exact List.mem_of_getLast? h
 
 /-- **`end`** of `astep/lists.rs`. -/
-theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
+theorem end_with_storage {M : Type} {buffer : eval.query.astep.SearchBuffer M}
+    {step : eval.query.astep.SearchStep M} {rows : eval.cells.RowBuffer M}
+    {active : M → Prop} {denied : eval.storage.Stop → Prop} {state : M} (start : active state)
+    {fits : eval.heap.Heap → eval.query.astep.Gathered → Prop}
+    (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, endX first l⟩) {lI : Usize}
     (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l)
-    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom) :
-    eval.query.astep.lists.end look.ctx heap look place lI more ⦃ r =>
+    {more : alloc.vec.Vec eval.outcome.Place}
+    (search : eval.query.astep.try_search buffer step heap look place .Pass
+      (Array.to_slice (Std.Array.empty eval.outcome.Entry)) more state ⦃ r =>
+        (active r.2.2.2 ∧
+          directSearch heap look place .Pass (Array.to_slice (Std.Array.empty eval.outcome.Entry)) more =
+            ok (r.1,r.2.1,r.2.2.1) ∧ (∀ g, r.1 = .Ok g → fits r.2.1 g) ∧
+          SearchPost (end_searchAt P Q).loop more (r.1,r.2.1,r.2.2.1)) ∨
+        ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄)
+    (ends : ∀ {heap1 g state1 lists a rs},
+      active state1 → fits heap1 g → (⟨Φ,l⟩ : Place) ∈ gv → Kept look.ctx.program.exprs.nodes.val heap heap1 →
+      List.Forall₂ (fun (i : Usize) x => ValueRep look.ctx.program.exprs.nodes.val heap1 i.val x)
+        (Slice.val lists) (repLists (R ⟨Φ,l⟩).rep) →
+      (∀ v ∈ repLists (R ⟨Φ,l⟩).rep, v.IsListLike) →
+      GatheredRep look.ctx.program.exprs.nodes.val heap1 g a rs g.any →
+      Exact (Clo (WitOut w R .pass ⟨Φ,endX first l⟩)) a →
+      eval.query.astep.lists.ends_of rows buffer.tableIndexBufferInst buffer.plantypingSlotSelfPlaceInst
+        heap1 ⟨look.ctx,look,place,{ place with expr := lI }⟩ lists first g state1 ⦃ r =>
+          (active r.2.2.2 ∧
+            eval.query.astep.lists.ends_of Lemma.Link.Lists.directRows directIds
+              (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+              heap1 ⟨look.ctx,look,place,{ place with expr := lI }⟩ lists first g () =
+                ok (r.1,r.2.1,r.2.2.1,()) ∧ EndsPost look.ctx.program.exprs.nodes.val heap1 w gv R ⟨Φ,l⟩ first
+            (repLists (R ⟨Φ,l⟩).rep) rs (WitOut w R .pass ⟨Φ,endX first l⟩) (r.1,r.2.1,r.2.2.1)) ∨
+          ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄) :
+    eval.query.astep.lists.try_end buffer step rows look.ctx heap look place lI more state ⦃ r =>
+      (active r.2.2.2 ∧ directEnd look.ctx heap look place lI more = ok (r.1,r.2.1,r.2.2.1) ∧
       Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
       (∀ e, r.1 = .Err e → AskErr look.ctx.program.exprs.nodes.val w A gv ⟨Φ, endX first l⟩ r.2.1
-        more r.2.2 e) ∧
-      (∀ res, r.1 = .Ok res → r.2.2.val = more.val ∧
-        EndOk look.ctx.program.exprs.nodes.val w Φ l first r.2.1 res) ⦄ := by
+        more r.2.2.1 e) ∧
+      (∀ res, r.1 = .Ok res → r.2.2.1.val = more.val ∧
+        EndOk look.ctx.program.exprs.nodes.val w Φ l first r.2.1 res)) ∨
+      ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄ := by
   classical
   set nodes := look.ctx.program.exprs.nodes.val with hnodes
   set vs := repLists (R ⟨Φ, l⟩).rep with hvs
@@ -129,14 +159,17 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
   have hpk : endX first l = .first l ∨ endX first l = .last l ∨
       (∃ cnd, endX first l = .find l cnd) ∨ endX first l = .unique l ∨
       endX first l = .index l := by cases first <;> simp [endX]
-  unfold eval.query.astep.lists.end
+  generalize entry : directEnd look.ctx heap look place lI more = direct
+  unfold directEnd eval.query.astep.lists.try_end at entry
+  unfold eval.query.astep.lists.try_end
   obtain ⟨r0, hr0, herr0, hok0⟩ := spec_imp_exists (rep_of_spec hn hw hrr hrho)
-  rw [hr0, bind_ok]
+  simp only [hr0, bind_ok] at entry ⊢
   cases r0 with
   | Err q =>
     obtain ⟨rfl, hq⟩ := (herr0 q).mp rfl
     simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-    refine ⟨Kept.refl hw hcs, fun e he => ?_, fun res hres => by cases hres⟩
+    simp only [QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',uncurry] at entry
+    refine Or.inl ⟨start,entry.symm,Kept.refl hw hcs, fun e he => ?_, fun res hres => by cases hres⟩
     cases he
     refine askErr_one hrho ⟨hq, ?_⟩
     exact wanted_list F Q.good (endX_listOf first l)
@@ -145,7 +178,7 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     have hAl := hA _ hρl
     simp only [QueryWorld.branch_ok', bind_ok]
     obtain ⟨a, hnode⟩ := end_first_node Q.rep.2
-    rw [HeapSpec.vec_index_ok hnode, bind_ok]
+    simp only [HeapSpec.vec_index_ok hnode, bind_ok]
     refine spec_bind (Pₘ := fun b => b = first) (by cases first <;> exact (spec_ok _).mpr rfl) ?_
     intro b hb
     rw [hb]
@@ -153,8 +186,17 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
     rw [hls, bind_ok]
     simp only [lift, bind_ok]
     have Sr := end_searchAt P Q
-    refine spec_bind (Sr.search _ rfl more hmore) ?_
-    rintro ⟨res, heap1, more1⟩ hpost
+    refine spec_bind search ?_
+    rintro ⟨res, heap1, more1, state1⟩ (⟨current,ordinary,cap,hpost⟩ | ⟨reason,eq,stop⟩)
+    case inr =>
+      dsimp only at eq
+      subst res
+      simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
+      exact .inr ⟨reason,rfl,stop⟩
+    dsimp only at current ordinary cap hpost
+    simp only [QueryWorld.branch_ok',bind_ok,HeapSpec.vec_index_ok hnode,hls,lift,direct_search,
+      ordinary,uncurry] at entry
+    simp only [Std.uncurry_apply_pair]
     cases res with
     | Err e =>
       obtain ⟨hk, hask⟩ := Sr.askErr_values (fun hs hq => end_prefix_val hs hq) (fun hs hq hW => by
@@ -165,31 +207,39 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
           · exact throughOk_of_not_cut (fun y hy h => by
               obtain rfl : l = y := by cases first <;> simp_all [Expr.through?, Expr.bodyOp?, endX]
               exact hc h) (fun y b hb => by cases first <;> cases hb) _) hpost
-      simp only [Std.uncurry_apply_pair, QueryWorld.branch_err', bind_ok,
+      simp only [QueryWorld.branch_err', bind_ok,
         QueryWorld.from_residual_err', spec_ok]
-      exact ⟨hk, fun e' he' => by cases he'; exact hask, fun res hres => by cases hres⟩
+      refine Or.inl ⟨current,?_,hk, fun e' he' => by cases he'; exact hask, fun res hres => by cases hres⟩
+      cases first <;> simp only [Bool.false_eq_true,↓reduceIte,bind_ok,QueryWorld.branch_err',
+        QueryWorld.from_residual_err',uncurry] at entry <;> exact entry.symm
     | Ok g =>
       obtain ⟨hK1, rfl, ⟨-, a, rs, hg, hex, hrd, -⟩, -⟩ := Sr.ok hpost
-      simp only [Std.uncurry_apply_pair, QueryWorld.branch_ok', bind_ok]
+      simp only [QueryWorld.branch_ok', bind_ok]
       have hexW : Exact (Clo (WitOut w R .pass π)) a :=
         exact_congr (clo_congr fun o => witOutF_nil o) hex
       have hrdW : ∀ ρ, ρ ∈ rs ↔ WitRead w R .pass π ρ := fun ρ => (hrd ρ).trans (witReadF_nil ρ)
       have hlv1 : List.Forall₂ (fun (i : Usize) x => ValueRep nodes heap1 i.val x)
-          (alloc.vec.Vec.deref lists).val vs := by
-        rw [Lemma.Proofs.deref_val]
+          lists.val vs := by
         exact hlv.imp fun _ _ h => heapExtends_value hK1.1 h
-      refine spec_bind (ends_of_spec (w := w) (S := WitOut w R .pass π) hn hK1.2.1 hK1.2.2
-        («at» := ⟨look.ctx, look, place, { place with expr := lI }⟩)
-        (readRepsRep_mono hK1.1 hrr) hA (placeRep_mono (nodesMono_refl _) hK1.1 hrho)
-        first hlv1 (repLists_listLike hAl) hg hexW) ?_
-      rintro ⟨r2, heap2, g2⟩ ⟨hK2, herr, hok⟩
-      dsimp only at hK2 herr hok
+      refine spec_bind (ends current (cap g rfl) hρl hK1 (lists := lists) hlv1
+        (repLists_listLike hAl) hg hexW) ?_
+      rintro ⟨r2, heap2, g2, state2⟩ (⟨last,replay,hK2,herr,hok⟩ | ⟨reason,eq,stop⟩)
+      case inr =>
+        dsimp only at eq
+        subst r2
+        simp only [uncurry,QueryWorld.branch_err',bind_ok,QueryWorld.from_residual_err',spec_ok]
+        exact .inr ⟨reason,rfl,stop⟩
+      dsimp only at replay hK2 herr hok
       have hK := hK1.trans hK2
       simp only [Std.uncurry_apply_pair]
       cases r2 with
       | Err e =>
         simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-        refine ⟨hK, fun e' he' => ?_, fun res hres => by cases hres⟩
+        refine Or.inl ⟨last,?_,hK, fun e' he' => ?_, fun res hres => by cases hres⟩
+        · cases first <;> simp only [Bool.false_eq_true,↓reduceIte,bind_ok,QueryWorld.branch_ok'] at entry <;>
+            erw [replay,bind_ok] at entry <;>
+            simp only [uncurry,bind_ok,QueryWorld.branch_err',QueryWorld.from_residual_err'] at entry <;>
+            exact entry.symm
         cases he'
         rcases herr e rfl with rfl | ⟨q, j, ρ, rfl, hp, hng, hq⟩
         · rfl
@@ -204,10 +254,11 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
       | Ok u =>
         obtain ⟨-, hEP, C', any', hg2, hC'⟩ := hok u rfl
         simp only [QueryWorld.branch_ok', bind_ok]
-        refine spec_bind (gathered_into_result_spec g2) ?_
-        rintro res ⟨hr1, hr2⟩
-        rw [spec_ok]
-        refine ⟨hK, fun e he => (by cases he), fun res' hres' => ?_⟩
+        obtain ⟨res,into,hr1,hr2⟩ := spec_imp_exists (gathered_into_result_spec g2)
+        rw [into,bind_ok,spec_ok]
+        refine Or.inl ⟨last,?_,hK, fun e he => (by cases he), fun res' hres' => ?_⟩
+        · cases first <;> simp only [Bool.false_eq_true,↓reduceIte,bind_ok,QueryWorld.branch_ok'] at entry <;> erw [replay,bind_ok] at entry <;>
+            simp only [uncurry,bind_ok,QueryWorld.branch_ok',into] at entry <;> exact entry.symm
         simp only [core.result.Result.Ok.injEq] at hres'
         subst hres'
         refine ⟨rfl, C', readsAdd rs (EReadsL ⟨Φ, l⟩ R first vs vs.length),
@@ -236,5 +287,35 @@ theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
           · simp [RecordJoin.Union]
           · rw [mem_readsAdd, hrdW ρ, end_top_reads hAl hmp ρ]
             simp [hvs0, EReadsL]
+
+/-- **`end`** of `astep/lists.rs`. -/
+theorem end_spec (F : FamWorld w A) (P : RepsAt w A look heap gv R)
+    (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, endX first l⟩) {lI : Usize}
+    (hl : ExprRep look.ctx.program.exprs.nodes.val lI.val l)
+    {more : alloc.vec.Vec eval.outcome.Place} (hmore : more.val.length ≤ heapRoom) :
+    Lemma.Link.QueryLists.directEnd look.ctx heap look place lI more ⦃ r =>
+      Kept look.ctx.program.exprs.nodes.val heap r.2.1 ∧
+      (∀ e, r.1 = .Err e → AskErr look.ctx.program.exprs.nodes.val w A gv ⟨Φ, endX first l⟩ r.2.1
+        more r.2.2 e) ∧
+      (∀ res, r.1 = .Ok res → r.2.2.val = more.val ∧
+        EndOk look.ctx.program.exprs.nodes.val w Φ l first r.2.1 res) ⦄ := by
+  unfold Lemma.Link.QueryLists.directEnd
+  refine spec_bind (end_with_storage (active := fun _ => True) (denied := fun _ => False)
+    (fits := fun _ _ => True) trivial F P Q hl ?_ ?_) ?_
+  · rw [direct_search]
+    obtain ⟨⟨r,h,ms⟩,call,post⟩ := spec_imp_exists ((end_searchAt P Q).search
+      (Array.to_slice (Std.Array.empty eval.outcome.Entry)) rfl more hmore)
+    simp only [call,bind_ok,uncurry,spec_ok]
+    exact .inl ⟨trivial,trivial,fun _ _ => trivial,post⟩
+  · rintro heap1 g ⟨⟩ lists a rs _ _ _ hk values like hg exactA
+    obtain ⟨⟨r,h2,g2,⟨⟩⟩,call,post⟩ := spec_imp_exists (ends_of_spec (ρl := ⟨Φ,l⟩) (w := w) (S := WitOut w R .pass ⟨Φ,endX first l⟩)
+      («at» := ⟨look.ctx,look,place,{place with expr := lI}⟩)
+      P.env.wf.1.1 hk.2.1 hk.2.2 (readRepsRep_mono hk.1 P.reps) P.recs
+      (placeRep_mono (nodesMono_refl _) hk.1 ⟨Q.rep.1,hl⟩) first values like hg exactA)
+    rw [call,spec_ok]
+    exact .inl ⟨trivial,rfl,post⟩
+  · rintro ⟨r,h,ms,⟨⟩⟩ (⟨_,_,post⟩ | ⟨_,_,absurd⟩)
+    · exact (spec_ok _).mpr post
+    · contradiction
 
 end Lemma.Link.QueryLists

@@ -1,0 +1,14 @@
+spec b
+data gewicht: number
+  -> minimum 0
+data snelheid: measure
+  -> unit kg_per_uur: 1
+  -> unit ce_per_uur: ce_factor
+  -> minimum 0 ce_per_uur
+rule ce_factor: gewicht
+rule r: snelheid
+
+spec t
+uses x: b
+  -> with snelheid: 5 kg_per_uur
+rule rr: x.r

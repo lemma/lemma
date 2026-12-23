@@ -85,7 +85,7 @@ theorem PremWf_of_rep {rp : ir.program.Program} {P : Program} (h : ProgramRep rp
   intro rd hrd rm hrm
   obtain ⟨D, _, hD⟩ := Lemma.Link.QuerySearch.forall₂_mem_left h.1 hrd
   obtain ⟨m, _, hm⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hD.1 hrm
-  exact Lemma.Link.ExprRep.node hm.2.2.2
+  exact Lemma.Link.ExprRep.node hm.2.2.2.1
 
 /-- The member `i` of the definition `d`, in the Rust and in the Lean. -/
 theorem PremMemberAt_of_rep {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
@@ -101,7 +101,7 @@ theorem PremGv_iff {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     {D : Definition} {m : MemberDecl} (hD : P.definitions[d]? = some D)
     (hm : D.members[i]? = some m) : PremGv rp d i ↔ m.expr.IsGiven := by
   obtain ⟨rd, rm, h1, h2, h3⟩ := PremMemberAt_of_rep h hD hm
-  rw [← PremGiven_of_rep h3.2.2.2]
+  rw [← PremGiven_of_rep h3.2.2.2.1]
   constructor
   · rintro ⟨rd', rm', u, f, a1, a2, a3⟩
     rw [h1] at a1; have := Option.some.inj a1; subst this

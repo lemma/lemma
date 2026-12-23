@@ -154,11 +154,6 @@ theorem s1_end_out {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [this]
     exact hfin none none trivial
 
-private theorem compared_as {o : Option math.orders.Order} {a : Option Ordering}
-    (h : KdOptOrd o a) : a = o.map kdToOrd := by
-  cases o <;> cases a <;> simp [KdOptOrd,kd_orderingRep_iff] at *
-  exact h.symm
-
 private def included : Option math.orders.Order → Option math.orders.Order → Option Bool
   | some a, some b => some (kdToOrd a != .gt && kdToOrd b == .lt)
   | _, _ => none

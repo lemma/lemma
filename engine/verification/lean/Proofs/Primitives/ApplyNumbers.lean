@@ -1,5 +1,5 @@
 module
-public import Proofs.Primitives.PrimitiveStorage
+public import Proofs.Primitives.ApplyPower
 
 /-! The primitives of two numbers that have dimensions (`primitives::try_numbers`). -/
 
@@ -124,8 +124,7 @@ theorem numbers_spec (op : ir.syntax.Op) {a b : math.rationals.Rational}
     simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_numbers] at hv ⊢
     by_cases h : e.val = []
     · simp only [h, ite_true, dimOf] at hv ⊢
-      obtain ⟨out,finish,rep⟩ := spec_imp_exists (powered_spec ha hb d hd (fun v h' => hv v trivial h'))
-      exact PrimitiveSpec.power rep (by simp [directPrimitive,finish])
+      exact powered_spec ha hb d hd (by simp) (fun v h' => hv v trivial h')
     · have h0 : dimOf e.val ≠ 0 := fun h0 => h ((dimOf_eq_zero_iff he).mp h0)
       simp [h, h0]
       exact PrimitiveSpec.undefined

@@ -50,7 +50,7 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max)
     (hd : DraftValid heap (.Keyed rows vs))
     (hp : ∀ j ∈ draftParts (.Keyed rows vs), j < heap.cells.val.length)
-    (hk : ∃ L, eval.keyed.keyed_index heap rows vs = ok L ∧ KeyedIndexSized L rows.val.length) :
+    (hk : ∃ L, eval.keyed.keyed_index heap rows vs = ok L ∧ KeyedIndexSized L rows.val.length vs.val.length) :
     eval.keyed.intern_table heap rows vs ⦃ r =>
       ∃ table : Usize, r.1 = table ∧
         HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧
@@ -193,12 +193,13 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       have hup : kt.slots.val.length ≤ max heap1.lookup_of.slots.val.length
           (4 * (heap1.lookup_of.entries.val.length + 1)) := (hsadd rfl).le_max
       have hl1 := hsz1.2.1
-      have hkc : ∃ r w, c' = .Keyed r w ∧ r.len.val = rows.val.length := by
+      have hkc : ∃ r w, c' = .Keyed r w ∧ r.len.val = rows.val.length ∧ w.len.val = vs.val.length := by
         have hd := (view_eq_ok_iff _ _ _).mp hv''
         cases c' <;> simp only [CellDraft] at hd
         rename_i r w
-        exact ⟨r, w, rfl, by rw [hd.2.1, spanOf_length hd.1]⟩
-      obtain ⟨r0, w0, hc0, hr0⟩ := hkc
+        exact ⟨r, w, rfl, by rw [hd.2.1, spanOf_length hd.1],
+          by rw [hd.2.2.2, spanOf_length hd.2.2.1]⟩
+      obtain ⟨r0, w0, hc0, hr0, hw0⟩ := hkc
       have hLS : LookupsSized heap' := by
         intro L hL
         rw [hlk'] at hL
@@ -207,7 +208,7 @@ theorem intern_keyed_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
           exact ⟨i, r, w, by rw [← hh']; exact hi, hs⟩
         · rw [List.mem_singleton] at hL
           subst hL
-          exact ⟨heap.cells.val.length, r0, w0, by rw [hcells', hc0]; simp, by rw [hr0]; exact hsz0⟩
+          exact ⟨heap.cells.val.length, r0, w0, by rw [hcells', hc0]; simp, by rw [hr0,hw0]; exact hsz0⟩
       refine ⟨by rw [← hh']; exact hsz1.1, ?_, hLS, by rw [← hh']; exact hsz1.2.2.2⟩
       rw [← hh']
       show kt.slots.val.length ≤ max 16 (4 * kt.entries.val.length)

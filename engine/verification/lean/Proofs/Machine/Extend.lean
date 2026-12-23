@@ -57,9 +57,9 @@ theorem total_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
     obtain ⟨⟨result, h2, m2⟩, call, post⟩ := spec_imp_exists
       (run_total_spec (rustNamed hS hC) (hdet c) hE.1 hall hE.cover hDB hNum hHas valid
         ((machineWork_for c E).mono (Nat.le_add_left _ _)) (instDefined_placed hset) henv0
-        (roots := alloc.vec.Vec.deref roots) (psR := psR)
-        (by simpa [alloc.vec.Vec.deref] using hpsR) (fun π h => (hiff π).mpr h)
-        (fun π h => (hiff π).mp h) hbud)
+        (roots := roots) (psR := psR)
+        hpsR (fun π h => (hiff π).mpr h)
+        (fun π h => (hiff π).mp h) hbud (directTotal E _) () trivial)
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, hrp,
       MemoSpec.memo_capacity_eq, hm0, call, uncurry]
     cases result with
@@ -68,7 +68,7 @@ theorem total_from (hS : StepRefines) (hC : StepCursor) (hdet : ∀ c, Determini
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from], post⟩
     | Ok v =>
-      obtain ⟨es, hext2, -, henv, -, hcl, hcover⟩ := post
+      obtain ⟨es, hext2, -, henv, -, hcl, hcover⟩ := post.2
       exact ⟨.Ok m2, h2, by simp, es, HeapSpec.heapExtends_trans hext hext2, henv,
         totalLaw_of_cover henv.2.2.2.2.2.2.1 hcl hcover⟩
 

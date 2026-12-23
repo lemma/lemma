@@ -37,6 +37,7 @@ fn amount_ty(dim: Vec<(usize, i64)>) -> Ty {
 
 fn member(label: usize, ty: Ty, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about: label,
@@ -486,6 +487,84 @@ fn reach_and_known(p: &Prepared, request: &Request, heap: &mut Heap) -> (KeyGrap
     let reach = reach_graph(&mut w, heap, &cl).unwrap();
     let known = known_graph(&mut w, heap, &cl).unwrap();
     (reach, known)
+}
+
+#[test]
+fn candidate_storage_preserves_first_occurrences_across_tables() {
+    let program = amount_program(
+        vec![(0, 1)],
+        vec![MeasureDecl::Own, MeasureDecl::Own],
+        &[(1, 7), (0, 2), (1, 7), (1, 3), (0, 2)],
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    let direct = super::unit_candidates(ctx, 0, 0);
+    assert_eq!(direct, [(1, 1, 7), (1, 1, 3), (1, 0, 2)]);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let (_, flags) = super::try_sites(ctx, host)?;
+        let units = super::scan_units(ctx, ctx.member_rank(0, 0), &flags, host)?;
+        assert_eq!(units, direct);
+        Ok(())
+    });
+}
+
+#[test]
+fn unit_vector_storage_keeps_sparse_columns_and_signed_exponents() {
+    use crate::eval::query::hnf::{from_i128, same};
+
+    let dim = [(0, -5), (2, 1)];
+    let program = amount_program(
+        dim.to_vec(),
+        vec![
+            MeasureDecl::Own,
+            MeasureDecl::Own,
+            MeasureDecl::Own,
+            MeasureDecl::Derived(vec![(0, -2), (1, 3)]),
+        ],
+        &[(3, 5), (1, 4), (3, 5)],
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    let check = |out: super::UnitVectors| {
+        assert_eq!(out.units, [(1, 3, 5), (1, 1, 4)]);
+        assert_eq!(out.vectors.len(), 2);
+        for (row, entries) in [
+            (&out.vectors[0], [-2, 3, 0]),
+            (&out.vectors[1], [0, 1, 0]),
+            (&out.target, [-5, 0, 1]),
+        ] {
+            assert_eq!(row.len(), entries.len());
+            for (value, expected) in row.iter().zip(entries) {
+                assert!(same(value, &from_i128(expected)));
+            }
+        }
+    };
+    check(super::unit_vectors(ctx, 0, 0, &dim));
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        check(super::try_unit_vectors(ctx, 0, 0, &dim, host)?);
+        Ok(())
+    });
+}
+
+#[test]
+fn nameable_unit_history_extends_through_the_span_decision() {
+    let request = Request::new();
+    for (power, expected) in [(2, vec![(1, 1, 0), (1, 2, 0)]), (1, vec![])] {
+        let program = amount_program(
+            vec![(0, power)],
+            vec![
+                MeasureDecl::Own,
+                MeasureDecl::Derived(vec![(0, -4)]),
+                MeasureDecl::Derived(vec![(0, 6)]),
+            ],
+            &[(1, 0), (2, 0)],
+        );
+        let ctx = Ctx::new(&program, &request);
+        let units = crate::eval::storage::Reservations::check_prefixes(|host| {
+            super::try_nameable_units(ctx, 0, 0, host)
+        });
+        assert_eq!(units, expected);
+    }
 }
 
 #[test]

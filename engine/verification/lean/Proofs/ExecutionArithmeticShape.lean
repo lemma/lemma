@@ -2,7 +2,7 @@ module
 public import Proofs.F1.ApplicationStorage
 public import Proofs.ExecutionArithmeticBounds
 
-/-! Exact operators can return numbers and truth values. A failed
+/-! Arithmetic can return numbers and truth values. A failed
 rounding can additionally carry the rejected numeric step. -/
 @[expose] public section
 
@@ -12,11 +12,11 @@ namespace Lemma.Ir.Execution
 
 open Lemma.eval
 
-theorem exact_step_arity (op : ir.syntax.Op) (n : Usize) :
-    steps.exact_step op n = ok (arithmeticArity op.toIr n.val) := by
+theorem arithmetic_step_arity (op : ir.syntax.Op) (n : Usize) :
+    steps.arithmetic_step op n = ok (arithmeticArity op.toIr n.val) := by
   have one : n = 1#usize ↔ n.val = 1 := ⟨fun h => h ▸ rfl,fun h => HeapSpec.usize_ext h⟩
   have two : n = 2#usize ↔ n.val = 2 := ⟨fun h => h ▸ rfl,fun h => HeapSpec.usize_ext h⟩
-  cases op <;> simp [steps.exact_step,arithmeticArity,ir.syntax.Op.toIr,one,two]
+  cases op <;> simp [steps.arithmetic_step,arithmeticArity,ir.syntax.Op.toIr,one,two]
   all_goals first | apply Bool.eq_iff_iff.mpr; simp | split <;> simp_all
   all_goals apply Bool.eq_iff_iff.mpr; simp_all
 
@@ -24,9 +24,9 @@ def NonText (v : Value) := ∀ words, v ≠ .text words
 
 def ArithmeticShape (op : Op) : Option Res → Prop
   | some (.ok v) => NonText v
+  | some (.error .outsideDomain) | some (.error .precisionNotEnough) => op ≠ .not ∧ ¬ ordinaryStep op
   | some (.error .divisionByZero) | some (.error .beyondExact) => op ≠ .not
   | some (.error (.stepNotPositive v)) => op ≠ .not ∧ NonText v
-  | some (.error _) => False
   | none => True
 
 theorem arithmetic_shape {op : Op} {n : Nat} (active : arithmeticArity op n)
@@ -37,8 +37,8 @@ theorem arithmetic_shape {op : Op} {n : Nat} (active : arithmeticArity op n)
     | contradiction
     | simp [arithmeticArity] at active
       done
-    | simp only [stepped,divided,Ir.exact,make]
-      split_ifs <;> simp [ArithmeticShape,NonText]
+    | simp only [stepped,divided,powered,approximate,Ir.exact,make]
+      split_ifs <;> simp [ArithmeticShape,NonText,ordinaryStep]
     | simp [ArithmeticShape,NonText,make]; done
     | split_ifs <;> simp [ArithmeticShape,NonText]
 

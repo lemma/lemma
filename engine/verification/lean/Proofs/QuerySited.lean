@@ -108,7 +108,7 @@ structure WorldCheck (w : World) (A : Annotations) (C : Check) : Prop where
     w.ctx.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
     (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) → Φ.instance.argument l = none →
     w.ctx.req (Φ.instance.path ++ [.label l]) = some (.rows n) →
-    ∀ j < n, C.inst (.mk dd (Φ.instance.path ++ [.label l, .position (j + 1)]) [])
+    ∀ j < n, C.inst (w.ctx.prog.rowInstance Φ.instance l dd (j + 1))
   sup : ∀ {Φ : Frame} {l : Nat} {D : Definition} {m : MemberDecl} {dd : Nat}, HoldF C Φ →
     Φ.instance.argument l = none →
     w.ctx.prog.definitions[Φ.instance.definition]? = some D → D.member l = some m →
@@ -121,6 +121,7 @@ structure WorldCheck (w : World) (A : Annotations) (C : Check) : Prop where
 theorem supplied_hold {C : Check} (H : WorldCheck w A C) {Φ : Frame} {l : Nat} {D : Definition}
     {m : MemberDecl} {o : Outcome} (hF : HoldF C Φ) (hb : Φ.instance.argument l = none)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
+    {e : Expr} (hg : GoodP w A ⟨Φ, e⟩)
     (hs : w.Unsettled Φ l m.ty) (h : Supplied w Φ l m.ty o) : HoldO C o := by
   cases h with
   | shape => exact HoldO.raise _ _ _
@@ -128,6 +129,7 @@ theorem supplied_hold {C : Check} (H : WorldCheck w A C) {Φ : Frame} {l : Nat} 
     refine HoldV.list fun t ht => ?_
     simp only [List.mem_singleton] at ht
     subst ht
+    rw [hg.possibleRow]
     exact HoldT.ready (HoldV.inst (HoldI.mk (H.sup hF hb hD hm hT hs) (by simp)))
 
 section Hold
@@ -164,7 +166,7 @@ theorem hold_aStep (H : WorldCheck w A C) (hR : RankedWorld w A) {M : Memo} {π 
           exact hB _ hmem hF v hm ts hv t ht
         · cases hm)
       (sound_restrict hM) hF (hs.congr (eqOn_restrict M rs))
-  | .supplied hb hD hm hs ho => fun _ hF _ _ _ => ⟨supplied_hold H hF hb hD hm hs ho, by simp⟩
+  | .supplied hb hD hm hs ho => fun hg hF _ _ _ => ⟨supplied_hold H hF hb hD hm hg hs ho, by simp⟩
   | .openReads _ _ _ _ _ _ hu => fun _ _ hgr _ _ => ⟨HoldO.raise _ _ _, hold_unit H hR hu hgr⟩
   | .member hj _ _ hM' => fun _ hF hgr _ hM => by
     have hJ := HoldV.inst_inv (hold_mayOut H hR hj (hgr _ (by simp)) hF)

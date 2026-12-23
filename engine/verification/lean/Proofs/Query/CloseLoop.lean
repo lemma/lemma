@@ -64,6 +64,31 @@ theorem closes_reaches {w : World} {π ρ : Place} {k : eval.query.machine.Closu
     | here _ => exact Reaches.here
     | read _ hr _ ih => exact Reaches.read ih hr
 
+/-- The union of the ordinary closures of the selected starting places. -/
+def FromRoots (w : World) (roots : Place → Prop) (k : eval.query.machine.Closure)
+    (ρ : Place) : Prop := ∃ σ, roots σ ∧ Closes w σ k ρ
+
+theorem FromRoots.single (w : World) (π : Place) (k : eval.query.machine.Closure) :
+    FromRoots w (Eq π) k = Closes w π k := by
+  funext ρ
+  exact propext (by simp [FromRoots])
+
+theorem FromRoots.read {w : World} {roots : Place → Prop} {k : eval.query.machine.Closure}
+    {ρ σ : Place} (h : FromRoots w roots k ρ) (hr : MayRead' w ρ σ) (hf : Follow w k σ) :
+    FromRoots w roots k σ := by
+  obtain ⟨p,hp,hc⟩ := h
+  exact ⟨p,hp,closes_read hc hr hf⟩
+
+theorem FromRoots.reached {w : World} {roots : Place → Prop} {k : eval.query.machine.Closure}
+    {π ρ : Place} (h : FromRoots w roots k ρ) (subset : ∀ p, roots p → Reaches w π p) :
+    Reaches w π ρ := by
+  obtain ⟨p,hp,hc⟩ := h
+  have reaches := closes_reaches hc
+  clear hc
+  induction reaches with
+  | here => exact subset _ hp
+  | read _ hr ih => exact Reaches.read ih hr
+
 /-! ## The state of the machine -/
 
 /-- A place among the places of the ids `xs`. -/
@@ -86,18 +111,18 @@ def WayOwn (ws : eval.query.ways.Ways) (a i : Nat) : Prop :=
 def WayBefore (ws : eval.query.ways.Ways) (a b : Nat) : Prop :=
   ∃ wy, ws.ways.val[a]? = some wy ∧ b ∈ wy.before.items.val.map (·.val)
 
-/-- **The state of the machine** of a closure `k` from `π0` in the world `w` of `c`: `xs` the ids of
+/-- **The state of the machine** of a closure `k` from `roots` in the world `w` of `c`: `xs` the ids of
 the places met, `fs` the ways followed, `pend` the ways followed whose places are not met yet, and
 `cur` the place under visit, not done yet, and `fresh` the place under visit whose `given` is not
 added yet. -/
-structure MInv (c : Ctx) (π0 : Place) (k : eval.query.machine.Closure)
+structure MInv (c : Ctx) (roots : Place → Prop) (k : eval.query.machine.Closure)
     (vals : List eval.request.ReqVal) (heap : eval.heap.Heap) (ps : List Place)
     (ws : eval.query.ways.Ways) (xs fs pend cur fresh : List Nat)
     (M : eval.query.machine.Machine) : Prop where
   closure : M.out.closure = k
   places : IdSetRep M.out.places xs
   lt : ∀ i ∈ xs, i < ps.length
-  closes : ∀ i ∈ xs, ∀ ρ, ps[i]? = some ρ → Closes (c.widening c.ann) π0 k ρ
+  closes : ∀ i ∈ xs, ∀ ρ, ps[i]? = some ρ → FromRoots (c.widening c.ann) roots k ρ
   workNd : (M.work.val.map (·.val)).Nodup
   workIn : ∀ i ∈ M.work.val.map (·.val), i ∈ xs
   done : ∀ i ∈ xs, i ∉ M.work.val.map (·.val) → i ∉ cur → ∀ ρ, ps[i]? = some ρ →
@@ -150,13 +175,13 @@ theorem wayOwn_lt {ws : eval.query.ways.Ways} {n : Nat} (hw : WaysWf ws n) {a i 
   exact hx i (by rw [← hxs.1]; exact hi)
 
 /-- The state of the machine is kept by a call on the world. -/
-theorem MInv.mono {nodes : List ir.program.Node} {c : Ctx} {π0 : Place}
+theorem MInv.mono {nodes : List ir.program.Node} {c : Ctx} {roots : Place → Prop}
     {k : eval.query.machine.Closure} {vals : List eval.request.ReqVal}
     {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap} {ps ps' : List Place}
     {xs fs pend cur fresh : List Nat} {M : eval.query.machine.Machine}
-    (h : MInv c π0 k vals heap ps W.ways xs fs pend cur fresh M)
+    (h : MInv c roots k vals heap ps W.ways xs fs pend cur fresh M)
     (hW : WorldRep nodes c (wide c) W heap ps) (hst : WStep nodes c W heap ps W' heap' ps') :
-    MInv c π0 k vals heap' ps' W'.ways xs fs pend cur fresh M := by
+    MInv c roots k vals heap' ps' W'.ways xs fs pend cur fresh M := by
   have hpl := hst.places.length_le
   have hget : ∀ i, i < ps.length → ps'[i]? = ps[i]? := fun i hi => by
     obtain ⟨t, ht⟩ := hst.places
@@ -397,32 +422,32 @@ theorem folRep_len {t : eval.table.KeyTable} {fs : List Nat} (h : FolRep t fs) :
 
 /-- The ways `S` are ways of `ws`, and every place that they read is a place that the answer may
 read from `e0`, of the closure when the closure follows it. -/
-def WaysOk (w : World) (e0 π0 : Place) (k : eval.query.machine.Closure)
+def WaysOk (w : World) (e0 : Place) (roots : Place → Prop) (k : eval.query.machine.Closure)
     (ws : eval.query.ways.Ways) (ps : List Place) (S : List Nat) : Prop :=
   ∀ a ∈ S, a < ws.ways.val.length ∧ ∀ i, WayReads ws a i → ∃ ρ, ps[i]? = some ρ ∧
-    Reaches w e0 ρ ∧ (Follow w k ρ → Closes w π0 k ρ)
+    Reaches w e0 ρ ∧ (Follow w k ρ → FromRoots w roots k ρ)
 
-theorem waysOk_mono {w : World} {e0 π0 : Place} {k : eval.query.machine.Closure}
+theorem waysOk_mono {w : World} {e0 : Place} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {ws ws' : eval.query.ways.Ways} {ps ps' : List Place} {n : Nat} {S : List Nat}
     (hw' : WaysWf ws' n) (hp : ws.ways.val <+: ws'.ways.val) (hpp : ps <+: ps')
-    (h : WaysOk w e0 π0 k ws ps S) : WaysOk w e0 π0 k ws' ps' S := by
+    (h : WaysOk w e0 roots k ws ps S) : WaysOk w e0 roots k ws' ps' S := by
   intro a ha
   obtain ⟨hal, hr⟩ := h a ha
   refine ⟨hal.trans_le hp.length_le, fun i hi => ?_⟩
   obtain ⟨ρ, hρ, h1, h2⟩ := hr i (QueryWays.wayReads_old hw' hp hi hal)
   exact ⟨ρ, QueryWays.pre_get hpp hρ, h1, h2⟩
 
-theorem waysOk_sub {w : World} {e0 π0 : Place} {k : eval.query.machine.Closure}
+theorem waysOk_sub {w : World} {e0 : Place} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {ws : eval.query.ways.Ways} {ps : List Place} {S S' : List Nat}
-    (h : WaysOk w e0 π0 k ws ps S) (hs : ∀ a ∈ S', a ∈ S) : WaysOk w e0 π0 k ws ps S' :=
+    (h : WaysOk w e0 roots k ws ps S) (hs : ∀ a ∈ S', a ∈ S) : WaysOk w e0 roots k ws ps S' :=
   fun a ha => h a (hs a ha)
 
 /-- The ways before a way of `S` are as `S`. -/
-theorem waysOk_before {w : World} {e0 π0 : Place} {k : eval.query.machine.Closure}
+theorem waysOk_before {w : World} {e0 : Place} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {ws : eval.query.ways.Ways} {ps : List Place} {n : Nat} {S : List Nat}
-    (hwf : WaysWf ws n) (h : WaysOk w e0 π0 k ws ps S) {a : Nat} (ha : a ∈ S)
+    (hwf : WaysWf ws n) (h : WaysOk w e0 roots k ws ps S) {a : Nat} (ha : a ∈ S)
     {wy : eval.query.ways.Way} (hk : ws.ways.val[a]? = some wy) {bs : List Nat}
-    (hbs : IdSetRep wy.before bs) : WaysOk w e0 π0 k ws ps bs := by
+    (hbs : IdSetRep wy.before bs) : WaysOk w e0 roots k ws ps bs := by
   intro b hb
   obtain ⟨hal, hr⟩ := h a ha
   obtain ⟨-, bs', hbs', hlt⟩ := hwf a wy hk
@@ -431,10 +456,10 @@ theorem waysOk_before {w : World} {e0 π0 : Place} {k : eval.query.machine.Closu
   refine ⟨(hlt b hb).trans hal, fun i hi => hr i (.before hk (by rw [hbs.1]; exact hb) hi)⟩
 
 /-- When no way followed is pending, the places read by a way followed are handled. -/
-theorem fol_complete {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
+theorem fol_complete {c : Ctx} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps : List Place}
     {ws : eval.query.ways.Ways} {xs fs cur fresh : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps ws xs fs [] cur fresh M) {a i : Nat} (h : WayReads ws a i)
+    (hI : MInv c roots k vals heap ps ws xs fs [] cur fresh M) {a i : Nat} (h : WayReads ws a i)
     (ha : a ∈ fs) : Handled (c.widening c.ann) k xs ps i := by
   induction h with
   | own hk hi => exact (hI.folOk _ ha (by simp)).1 _ ⟨_, hk, hi⟩
@@ -459,26 +484,26 @@ the `given`s. -/
 theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hS : Setup c c.ann)
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
-    {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
+    {k : eval.query.machine.Closure} {roots : Place → Prop} {vals : List eval.request.ReqVal}
     (hvals : W.ctx.request.values.val = vals) {xs fs : List Nat}
     {M : eval.query.machine.Machine} {id : Usize}
-    (hI : MInv c π0 k vals heap ps W.ways xs fs [] [id.val] [id.val] M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs [] [id.val] [id.val] M)
     {p : eval.outcome.Place} {ρ : Place} (hρ : ps[id.val]? = some ρ)
     (hp : PlaceRep nodes heap p ρ) (hid : id.val ∈ xs) (hwk : id.val ∉ M.work.val.map (·.val))
     (hroom : heap.cells.val.length ≤ heapRoom) :
     eval.query.machine.Machine.visit_given M W heap id p ⦃ r => ∃ ps',
       WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
-      MInv c π0 k vals r.2.2 ps' r.2.1.ways xs fs [] [id.val] [] r.1 ∧
+      MInv c roots k vals r.2.2 ps' r.2.1.ways xs fs [] [id.val] [] r.1 ∧
       r.1.work = M.work ∧ r.1.followed = M.followed ∧ r.1.out.places = M.out.places ∧
       ∀ Φ l fb, ρ = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
         ∃ g ∈ r.1.out.givens.val, ps'[g.place.val]? = some ρ ⦄ := by
-  have hkeep : MInv c π0 k vals heap ps W.ways xs fs [] [id.val] [] M :=
+  have hkeep : MInv c roots k vals heap ps W.ways xs fs [] [id.val] [] M :=
     { hI with givens := fun g hg => ⟨(hI.givens g hg).1, (hI.givens g hg).2.1, by simp,
         (hI.givens g hg).2.2.2⟩ }
   have hdone : (∀ Φ l fb, ρ = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none → False) →
       (ok (M, W, heap) : Result _) ⦃ r => ∃ ps',
         WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
-        MInv c π0 k vals r.2.2 ps' r.2.1.ways xs fs [] [id.val] [] r.1 ∧
+        MInv c roots k vals r.2.2 ps' r.2.1.ways xs fs [] [id.val] [] r.1 ∧
         r.1.work = M.work ∧ r.1.followed = M.followed ∧ r.1.out.places = M.out.places ∧
         ∀ Φ l fb, ρ = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
           ∃ g ∈ r.1.out.givens.val, ps'[g.place.val]? = some ρ ⦄ := by
@@ -608,12 +633,12 @@ theorem visit_given_spec {nodes : List ir.program.Node} {c : Ctx} {W : eval.quer
 /-! ## A place under visit -/
 
 /-- The place `id` taken from the places to visit is under visit, and its `given` is not added yet. -/
-theorem MInv.pop {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
+theorem MInv.pop {c : Ctx} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps : List Place}
     {ws : eval.query.ways.Ways} {xs fs : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps ws xs fs [] [] [] M) {work' : alloc.vec.Vec Usize} {id : Usize}
+    (hI : MInv c roots k vals heap ps ws xs fs [] [] [] M) {work' : alloc.vec.Vec Usize} {id : Usize}
     (hw : M.work.val.map (·.val) = work'.val.map (·.val) ++ [id.val]) :
-    MInv c π0 k vals heap ps ws xs fs [] [id.val] [id.val] { M with work := work' } ∧
+    MInv c roots k vals heap ps ws xs fs [] [id.val] [id.val] { M with work := work' } ∧
       id.val ∈ xs ∧ id.val ∉ work'.val.map (·.val) := by
   have hnd := hI.workNd
   rw [hw] at hnd
@@ -641,15 +666,15 @@ theorem MInv.pop {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
 
 /-- The place under visit is done: every place it reads that the closure follows is met, and its
 `given` is among the `given`s. -/
-theorem MInv.finish {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
+theorem MInv.finish {c : Ctx} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps : List Place}
     {ws : eval.query.ways.Ways} {xs fs : List Nat} {M : eval.query.machine.Machine} {i0 : Nat}
-    (hI : MInv c π0 k vals heap ps ws xs fs [] [i0] [] M)
+    (hI : MInv c roots k vals heap ps ws xs fs [] [i0] [] M)
     (hd : ∀ ρ, ps[i0]? = some ρ →
       (∀ ρ', MayRead' (c.widening c.ann) ρ ρ' → Follow (c.widening c.ann) k ρ' → InC xs ps ρ') ∧
       (∀ Φ l fb, ρ = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
         ∃ g ∈ M.out.givens.val, ps[g.place.val]? = some ρ)) :
-    MInv c π0 k vals heap ps ws xs fs [] [] [] M := by
+    MInv c roots k vals heap ps ws xs fs [] [] [] M := by
   refine { hI with done := fun i hi hw _ ρ hρ => ?_ }
   by_cases h : i = i0
   · subst h
@@ -662,11 +687,11 @@ theorem inC_step {xs xs' : List Nat} {M M' : eval.query.machine.Machine} {ps ps'
 
 /-! ## The end of the loop -/
 
-/-- The places met inject into the places reached from `π0`. -/
-theorem xs_le_card {w : World} {π0 : Place} {k : eval.query.machine.Closure} {ps : List Place}
+/-- The places met inject into the places reached from `roots`. -/
+theorem xs_le_card {w : World} {π : Place} {ps : List Place}
     (hps : ps.Nodup) {xs : List Nat} (hnd : xs.Nodup) (hlt : ∀ i ∈ xs, i < ps.length)
-    (hcl : ∀ i ∈ xs, ∀ ρ, ps[i]? = some ρ → Closes w π0 k ρ)
-    (hfin : {ρ | Reaches w π0 ρ}.Finite) : xs.length ≤ hfin.toFinset.card := by
+    (hcl : ∀ i ∈ xs, ∀ ρ, ps[i]? = some ρ → Reaches w π ρ)
+    (hfin : {ρ | Reaches w π ρ}.Finite) : xs.length ≤ hfin.toFinset.card := by
   have h1 : xs.toFinset.card = xs.length := List.toFinset_card_of_nodup hnd
   have h2 : (hfin.toFinset.image some).card = hfin.toFinset.card :=
     Finset.card_image_of_injective _ (Option.some_injective _)
@@ -677,7 +702,7 @@ theorem xs_le_card {w : World} {π0 : Place} {k : eval.query.machine.Closure} {p
     obtain ⟨ρ, hρ⟩ : ∃ ρ, ps[i]? = some ρ := ⟨_, List.getElem?_eq_getElem (hlt i hi')⟩
     simp only [Finset.coe_image, Set.mem_image, Finset.mem_coe, Set.Finite.mem_toFinset,
       Set.mem_ofPred_eq]
-    exact ⟨ρ, closes_reaches (hcl i hi' ρ hρ), hρ.symm⟩
+    exact ⟨ρ, hcl i hi' ρ hρ, hρ.symm⟩
   · intro i hi j hj hij
     have hi' : i ∈ xs := List.mem_toFinset.mp (Finset.mem_coe.mp hi)
     have hj' : j ∈ xs := List.mem_toFinset.mp (Finset.mem_coe.mp hj)
@@ -688,31 +713,31 @@ theorem xs_le_card {w : World} {π0 : Place} {k : eval.query.machine.Closure} {p
 
 /-- **The closure** of a machine with no place to visit and the place of its entry met when the
 closure follows it. -/
-theorem MInv.closed {c : Ctx} {π0 : Place} {k : eval.query.machine.Closure}
+theorem MInv.closed {c : Ctx} {roots : Place → Prop} {k : eval.query.machine.Closure}
     {vals : List eval.request.ReqVal} {heap : eval.heap.Heap} {ps : List Place}
     {ws : eval.query.ways.Ways} {xs fs : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps ws xs fs [] [] [] M) (hw : M.work.val = [])
-    (hent : Follow (c.widening c.ann) k π0 → InC xs ps π0) :
-    ClosedRep c vals heap ps k π0 M.out := by
+    (hI : MInv c roots k vals heap ps ws xs fs [] [] [] M) (hw : M.work.val = [])
+    (hent : ∀ σ, roots σ → Follow (c.widening c.ann) k σ → InC xs ps σ) :
+    ClosedOver c vals heap ps k (FromRoots (c.widening c.ann) roots k) M.out := by
   have hdone : ∀ i ∈ xs, ∀ ρ, ps[i]? = some ρ →
       (∀ ρ', MayRead' (c.widening c.ann) ρ ρ' → Follow (c.widening c.ann) k ρ' → InC xs ps ρ') ∧
       (∀ Φ l fb, ρ = ⟨Φ, .given l fb⟩ → Φ.instance.argument l = none →
         ∃ g ∈ M.out.givens.val, ps[g.place.val]? = some ρ) :=
     fun i hi ρ hρ => hI.done i hi (by simp [hw]) (by simp) ρ hρ
-  have hin : ∀ ρ, Closes (c.widening c.ann) π0 k ρ → InC xs ps ρ := by
-    intro ρ h
+  have hin : ∀ ρ, FromRoots (c.widening c.ann) roots k ρ → InC xs ps ρ := by
+    rintro ρ ⟨start, hs, h⟩
     cases k with
     | Reaches =>
       change Reaches _ _ _ at h
       induction h with
-      | here => exact hent trivial
+      | here => exact hent start hs trivial
       | read _ hr ih =>
         obtain ⟨j, hj, hjp⟩ := ih
         exact (hdone j hj _ hjp).1 _ hr trivial
     | Pending =>
       change Pending _ _ _ at h
       induction h with
-      | here h => exact hent h
+      | here h => exact hent start hs h
       | read _ hr hp ih =>
         obtain ⟨j, hj, hjp⟩ := ih
         exact (hdone j hj _ hjp).1 _ hr hp
@@ -740,6 +765,7 @@ theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
     (hreach : Reaches (c.widening c.ann) e.place ρ) :
     eval.query.machine.Machine.follows M W heap id ⦃ r => match r.1 with
       | .Ok b => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
+          (k = .Pending → WorldEnsure.Done r.2.1 ps' ρ) ∧
           (b = true ↔ Follow (c.widening c.ann) k ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.follows
@@ -747,7 +773,7 @@ theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
   cases k with
   | Reaches =>
     simp only [spec_ok]
-    exact ⟨ps, WStep.refl hwf hW, by simp [Follow]⟩
+    exact ⟨ps, WStep.refl hwf hW, (fun h => by cases h), by simp [Follow]⟩
   | Pending =>
     simp only
     have hN := hW.nodesEq
@@ -758,22 +784,22 @@ theorem follows_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : 
     cases r with
     | Err s => exact hr
     | Ok b =>
-      obtain ⟨ps1, hst, hb⟩ := hr
-      exact ⟨ps1, hst, by simpa [Follow] using hb⟩
+      obtain ⟨ps1, hst, hd, hb⟩ := hr
+      exact ⟨ps1, hst, fun _ => hd, by simpa [Follow] using hb⟩
 
 /-- **`Machine::meet`** of the place of an id that the answer may read and that is of the closure
 when the closure follows it: met, and to visit when it is new. -/
 theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
-    {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
+    {k : eval.query.machine.Closure} {roots : Place → Prop} {vals : List eval.request.ReqVal}
     {xs fs pend cur fresh : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps W.ways xs fs pend cur fresh M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs pend cur fresh M)
     {id : Usize} {ρ : Place} (hρ : ps[id.val]? = some ρ)
     (hreach : Reaches (c.widening c.ann) e.place ρ)
-    (hcl : Follow (c.widening c.ann) k ρ → Closes (c.widening c.ann) π0 k ρ) :
+    (hcl : Follow (c.widening c.ann) k ρ → FromRoots (c.widening c.ann) roots k ρ) :
     eval.query.machine.Machine.meet M W heap id ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
-          ∃ xs', MInv c π0 k vals r.2.2.2 ps' r.2.2.1.ways xs' fs pend cur fresh r.2.1 ∧
+          ∃ xs', MInv c roots k vals r.2.2.2 ps' r.2.2.1.ways xs' fs pend cur fresh r.2.1 ∧
           Grows xs M r.2.1 xs' ∧ (Follow (c.widening c.ann) k ρ → InC xs' ps' ρ)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.meet
@@ -785,7 +811,7 @@ theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
     exact hr
   | Ok b =>
-    obtain ⟨ps1, hst, hr⟩ := hr
+    obtain ⟨ps1, hst, -, hr⟩ := hr
     have hI1 := hI.mono hW hst
     have hρ1 : ps1[id.val]? = some ρ := QueryWays.pre_get hst.places hρ
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -867,15 +893,15 @@ theorem meet_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Lis
 when the closure follows it: each met. -/
 theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
-    {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
+    {k : eval.query.machine.Closure} {roots : Place → Prop} {vals : List eval.request.ReqVal}
     {xs fs pend cur fresh : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps W.ways xs fs pend cur fresh M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs pend cur fresh M)
     {reads : eval.query.table.IdSet} {rs : List Nat} (hrs : IdSetRep reads rs)
     (hok : ∀ i ∈ rs, ∃ ρ, ps[i]? = some ρ ∧ Reaches (c.widening c.ann) e.place ρ ∧
-      (Follow (c.widening c.ann) k ρ → Closes (c.widening c.ann) π0 k ρ)) :
+      (Follow (c.widening c.ann) k ρ → FromRoots (c.widening c.ann) roots k ρ)) :
     eval.query.machine.Machine.visit_reads M W heap reads ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
-          ∃ xs', MInv c π0 k vals r.2.2.2 ps' r.2.2.1.ways xs' fs pend cur fresh r.2.1 ∧
+          ∃ xs', MInv c roots k vals r.2.2.2 ps' r.2.2.1.ways xs' fs pend cur fresh r.2.1 ∧
           Grows xs M r.2.1 xs' ∧ ∀ i ∈ rs, ∀ ρ, ps[i]? = some ρ →
             Follow (c.widening c.ann) k ρ → InC xs' ps' ρ
       | .Err s => s = .Index ⦄ := by
@@ -886,7 +912,7 @@ theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
       eval.heap.Heap × Usize) => rs.length - q.2.2.2.val)
     (inv := fun q => q.2.2.2.val ≤ rs.length ∧ ∃ ps1 xs1,
       WStep nodes c W heap ps q.2.1 q.2.2.1 ps1 ∧
-      MInv c π0 k vals q.2.2.1 ps1 q.2.1.ways xs1 fs pend cur fresh q.1 ∧ Grows xs M q.1 xs1 ∧
+      MInv c roots k vals q.2.2.1 ps1 q.2.1.ways xs1 fs pend cur fresh q.1 ∧ Grows xs M q.1 xs1 ∧
       ∀ i ∈ rs.take q.2.2.2.val, ∀ ρ, ps[i]? = some ρ →
         Follow (c.widening c.ann) k ρ → InC xs1 ps1 ρ)
   · rintro ⟨M1, W1, heap1, i⟩ ⟨hi, ps1, xs1, hst1, hI1, hg1, hh1⟩
@@ -944,20 +970,20 @@ theorem visit_reads_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {p
 before it that are not followed yet followed and pushed. -/
 theorem way_step_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
-    {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
+    {k : eval.query.machine.Closure} {roots : Place → Prop} {vals : List eval.request.ReqVal}
     {xs fs cur fresh : List Nat} {M : eval.query.machine.Machine}
     {stack : alloc.vec.Vec Usize} {st : List Nat} {a : Nat}
     (hsv : stack.val.map (·.val) = st ++ [a])
-    (hI : MInv c π0 k vals heap ps W.ways xs fs (st ++ [a]) cur fresh M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs (st ++ [a]) cur fresh M)
     (hnd : (st ++ [a]).Nodup) (hsub : ∀ b ∈ st ++ [a], b ∈ fs)
-    (hok : WaysOk (c.widening c.ann) e.place π0 k W.ways ps (st ++ [a])) :
+    (hok : WaysOk (c.widening c.ann) e.place roots k W.ways ps (st ++ [a])) :
     eval.query.machine.Machine.way_step M W heap stack ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2.1 ps' ∧
-          ∃ xs' new, MInv c π0 k vals r.2.2.2.1 ps' r.2.2.1.ways xs' (fs ++ new)
+          ∃ xs' new, MInv c roots k vals r.2.2.2.1 ps' r.2.2.1.ways xs' (fs ++ new)
             (st ++ new) cur fresh r.2.1 ∧
           Grows xs M r.2.1 xs' ∧ r.2.2.2.2.val.map (·.val) = st ++ new ∧
           (∀ b ∈ new, b ∉ fs) ∧ (∀ b ∈ new, b < a) ∧
-          WaysOk (c.widening c.ann) e.place π0 k r.2.2.1.ways ps' (st ++ new)
+          WaysOk (c.widening c.ann) e.place roots k r.2.2.1.ways ps' (st ++ new)
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.way_step
   have hlen : stack.val.length = st.length + 1 := by
@@ -1082,14 +1108,14 @@ theorem way_step_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps :
 the closure when the closure follows it: each way followed, and no way pending. -/
 theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hwf : WfHeap nodes heap)
-    {k : eval.query.machine.Closure} {π0 : Place} {vals : List eval.request.ReqVal}
+    {k : eval.query.machine.Closure} {roots : Place → Prop} {vals : List eval.request.ReqVal}
     {xs fs cur fresh : List Nat} {M : eval.query.machine.Machine}
-    (hI : MInv c π0 k vals heap ps W.ways xs fs [] cur fresh M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs [] cur fresh M)
     {ways : eval.query.table.IdSet} {ys : List Nat} (hys : IdSetRep ways ys)
-    (hok : WaysOk (c.widening c.ann) e.place π0 k W.ways ps ys) :
+    (hok : WaysOk (c.widening c.ann) e.place roots k W.ways ps ys) :
     eval.query.machine.Machine.visit_ways M W heap ways ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
-          ∃ xs' fs', MInv c π0 k vals r.2.2.2 ps' r.2.2.1.ways xs' fs' [] cur fresh r.2.1 ∧
+          ∃ xs' fs', MInv c roots k vals r.2.2.2 ps' r.2.2.1.ways xs' fs' [] cur fresh r.2.1 ∧
           Grows xs M r.2.1 xs' ∧ ∀ a ∈ ys, a ∈ fs'
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.visit_ways
@@ -1108,10 +1134,10 @@ theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       eval.heap.Heap × alloc.vec.Vec Usize) =>
       2 * (B - q.1.followed.entries.val.length) + q.2.2.2.val.length)
     (inv := fun q => ∃ ps1 xs1 fs1 st, WStep nodes c W heap ps q.2.1 q.2.2.1 ps1 ∧
-      MInv c π0 k vals q.2.2.1 ps1 q.2.1.ways xs1 fs1 st cur fresh q.1 ∧
+      MInv c roots k vals q.2.2.1 ps1 q.2.1.ways xs1 fs1 st cur fresh q.1 ∧
       Grows xs M q.1 xs1 ∧ q.2.2.2.val.map (·.val) = st ∧ st.Nodup ∧ (∀ b ∈ st, b ∈ fs1) ∧
       (∀ b ∈ fs1, b < B) ∧ (∀ a ∈ ys, a ∈ fs1) ∧
-      WaysOk (c.widening c.ann) e.place π0 k q.2.1.ways ps1 st)
+      WaysOk (c.widening c.ann) e.place roots k q.2.1.ways ps1 st)
   · rintro ⟨M2, W2, heap2, st2⟩ ⟨ps2, xs2, fs2, st, hst, hI2, hg2, hsv, hnd, hsub, hfB, hys2, hok2⟩
     dsimp only at hst hI2 hg2 hsv hnd hsub hfB hys2 hok2 ⊢
     unfold eval.query.machine.Machine.visit_ways_loop.body
@@ -1213,23 +1239,25 @@ theorem visit_ways_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
 
 /-- **`Machine::visit`** of the place `id` under visit, of the closure from the place of the entry:
 done, with the places it reads that the closure follows met. -/
-theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+theorem visit_spec {roots : Place → Prop}
+    (subset : ∀ p, roots p → Reaches (c.widening c.ann) e.place p)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {vals : List eval.request.ReqVal}
     (hvals : W.ctx.request.values.val = vals) {xs fs : List Nat}
     {M : eval.query.machine.Machine} {id : Usize}
-    (hI : MInv c e.place k vals heap ps W.ways xs fs [] [id.val] [id.val] M)
+    (hI : MInv c roots k vals heap ps W.ways xs fs [] [id.val] [id.val] M)
     (hid : id.val ∈ xs) (hwk : id.val ∉ M.work.val.map (·.val)) :
     eval.query.machine.Machine.visit M W heap id ⦃ r => match r.1 with
       | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
-          ∃ xs' fs', MInv c e.place k vals r.2.2.2 ps' r.2.2.1.ways xs' fs' [] [] [] r.2.1 ∧
+          ∃ xs' fs', MInv c roots k vals r.2.2.2 ps' r.2.2.1.ways xs' fs' [] [] [] r.2.1 ∧
           ∃ ys, xs' = xs ++ ys ∧ r.2.1.work.val.map (·.val) = M.work.val.map (·.val) ++ ys
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.machine.Machine.visit
   have hlt := hI.lt _ hid
   obtain ⟨ρ, hρ⟩ : ∃ ρ, ps[id.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt⟩
-  have hcl : Closes (c.widening c.ann) e.place k ρ := hI.closes _ hid ρ hρ
-  have hreach := closes_reaches hcl
+  have hcl : FromRoots (c.widening c.ann) roots k ρ := hI.closes _ hid ρ hρ
+  have hreach := hcl.reached subset
   refine spec_bind (QueryGraph.place_of_table hW.table hρ) ?_
   intro p hp
   refine spec_bind (record_spec hS hT he hrep hδ hW hwf hp hreach) ?_
@@ -1241,7 +1269,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
     exact hr1
   | Ok rc =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨ps1, a, hst1, hrr, ha, hwl⟩ := hr1
+    obtain ⟨ps1, a, hst1, -, hrr, ha, hwl⟩ := hr1
     obtain ⟨-, -, -, ⟨rs, ys, hrs, hys, hrsl, hreads⟩, hglob⟩ := hrr
     rw [hys.1] at hwl
     refine spec_bind (Machine.room_spec _) ?_
@@ -1260,8 +1288,8 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
       have hvals1 : W1.ctx.request.values.val = vals := by rw [hst1.ctx]; exact hvals
       have hmay : ∀ ρ', MayRead' (c.widening c.ann) ρ ρ' →
           Reaches (c.widening c.ann) e.place ρ' ∧
-          (Follow (c.widening c.ann) k ρ' → Closes (c.widening c.ann) e.place k ρ') :=
-        fun ρ' hr => ⟨Reaches.read hreach hr, fun hf => closes_read hcl hr hf⟩
+          (Follow (c.widening c.ann) k ρ' → FromRoots (c.widening c.ann) roots k ρ') :=
+        fun ρ' hr => ⟨Reaches.read hreach hr, fun hf => hcl.read hr hf⟩
       refine spec_bind (visit_given_spec hS hst1.rep hkind1 hst1.wf hvals1 hI1 hρ1 hp1 hid hwk
         hroom) ?_
       rintro ⟨M2, W2, heap2⟩ ⟨ps2, hst2, hI2, hw2, -, -, hgiv2⟩
@@ -1269,7 +1297,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
       dsimp only at hst2 hI2 hw2 hgiv2
       have hst12 := hst1.trans hst2
       have hok : ∀ i ∈ rs, ∃ ρ', ps2[i]? = some ρ' ∧ Reaches (c.widening c.ann) e.place ρ' ∧
-          (Follow (c.widening c.ann) k ρ' → Closes (c.widening c.ann) e.place k ρ') := by
+          (Follow (c.widening c.ann) k ρ' → FromRoots (c.widening c.ann) roots k ρ') := by
         intro i hi
         obtain ⟨ρ', hρ'⟩ : ∃ ρ', ps1[i]? = some ρ' := ⟨_, List.getElem?_eq_getElem (hrsl i hi)⟩
         have hm : MayRead' (c.widening c.ann) ρ ρ' :=
@@ -1287,8 +1315,8 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
         simp only [bind_ok]
         obtain ⟨ps3, hst3, xs3, hI3, hg3, hh3⟩ := hr3
         have hst13 := hst2.trans hst3
-        have hwok : WaysOk (c.widening c.ann) e.place e.place k W3.ways ps3 ys := by
-          have h1 : WaysOk (c.widening c.ann) e.place e.place k W1.ways ps1 ys := by
+        have hwok : WaysOk (c.widening c.ann) e.place roots k W3.ways ps3 ys := by
+          have h1 : WaysOk (c.widening c.ann) e.place roots k W1.ways ps1 ys := by
             intro j hj
             refine ⟨hwl j hj, fun i hi => ?_⟩
             obtain ⟨ρ', hρ'⟩ : ∃ ρ', ps1[i]? = some ρ' :=
@@ -1375,7 +1403,7 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
               have hI5 := hI4.mono hst4.rep hst5
               have hokg : ∀ i ∈ gs, ∃ ρ', ps5[i]? = some ρ' ∧
                   Reaches (c.widening c.ann) e.place ρ' ∧
-                  (Follow (c.widening c.ann) k ρ' → Closes (c.widening c.ann) e.place k ρ') := by
+                  (Follow (c.widening c.ann) k ρ' → FromRoots (c.widening c.ann) roots k ρ') := by
                 intro i hi
                 obtain ⟨ρ', hρ'⟩ : ∃ ρ', ps5[i]? = some ρ' :=
                   ⟨_, List.getElem?_eq_getElem (hgsl i hi)⟩
@@ -1415,28 +1443,30 @@ theorem visit_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : Li
                   exact ⟨g, by rw [hg6.2]; exact hg, QueryWays.pre_get hp56 hgp⟩
 
 /-- **The loop of `close`**: every place to visit visited, until none is left; then the closure. -/
-theorem close_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+theorem close_loop_spec {roots : Place → Prop}
+    (subset : ∀ p, roots p → Reaches (c.widening c.ann) e.place p)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.kind = .Widening) (hwf : WfHeap nodes heap)
     {k : eval.query.machine.Closure} {vals : List eval.request.ReqVal}
     (hvals : W.ctx.request.values.val = vals) {xs fs : List Nat}
     {M : eval.query.machine.Machine}
-    (hI : MInv c e.place k vals heap ps W.ways xs fs [] [] [] M)
-    (hent : Follow (c.widening c.ann) k e.place → InC xs ps e.place) :
-    eval.query.machine.close_loop W heap M ⦃ r => match r.1 with
-      | .Ok cl => ∃ ps', WStep nodes c W heap ps r.2.1 r.2.2 ps' ∧
-          ClosedRep c vals r.2.2 ps' k e.place cl
+    (hI : MInv c roots k vals heap ps W.ways xs fs [] [] [] M)
+    (hent : ∀ σ, roots σ → Follow (c.widening c.ann) k σ → InC xs ps σ) :
+    eval.query.machine.Machine.finish M W heap ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps', WStep nodes c W heap ps r.2.2.1 r.2.2.2 ps' ∧
+          ClosedOver c vals r.2.2.2 ps' k (FromRoots (c.widening c.ann) roots k) r.2.1.out
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.machine.close_loop
+  unfold eval.query.machine.Machine.finish eval.query.machine.Machine.finish_loop
   have hfin := QueryFinite.reach_finite hS hT he
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.query.world.World × eval.heap.Heap × eval.query.machine.Machine) =>
-      2 * (hfin.toFinset.card - q.2.2.out.places.items.val.length) + q.2.2.work.val.length)
-    (inv := fun q => ∃ ps1 xs1 fs1, WStep nodes c W heap ps q.1 q.2.1 ps1 ∧
-      MInv c e.place k vals q.2.1 ps1 q.1.ways xs1 fs1 [] [] [] q.2.2 ∧
-      (Follow (c.widening c.ann) k e.place → InC xs1 ps1 e.place))
-  · rintro ⟨W1, heap1, m⟩ ⟨ps1, xs1, fs1, hst, hI1, hent1⟩
+    (measure := fun (q : eval.query.machine.Machine × eval.query.world.World × eval.heap.Heap) =>
+      2 * (hfin.toFinset.card - q.1.out.places.items.val.length) + q.1.work.val.length)
+    (inv := fun q => ∃ ps1 xs1 fs1, WStep nodes c W heap ps q.2.1 q.2.2 ps1 ∧
+      MInv c roots k vals q.2.2 ps1 q.2.1.ways xs1 fs1 [] [] [] q.1 ∧
+      (∀ σ, roots σ → Follow (c.widening c.ann) k σ → InC xs1 ps1 σ))
+  · rintro ⟨m, W1, heap1⟩ ⟨ps1, xs1, fs1, hst, hI1, hent1⟩
     dsimp only at hst hI1 hent1 ⊢
-    unfold eval.query.machine.close_loop.body
+    unfold eval.query.machine.Machine.finish_loop.body
     unfold alloc.vec.Vec.is_empty
     rw [bind_ok]
     by_cases hemp : m.work.length = 0
@@ -1467,7 +1497,7 @@ theorem close_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         simp
       obtain ⟨hIp, hid, hwk⟩ := hI1.pop hwm
       have hvals1 : W1.ctx.request.values.val = vals := by rw [hst.ctx]; exact hvals
-      refine spec_bind (visit_spec hS hT he hrep hδ hst.rep (hst.kind.trans hkind) hst.wf hvals1
+      refine spec_bind (visit_spec hS hT he hrep hδ subset hst.rep (hst.kind.trans hkind) hst.wf hvals1
         hIp hid hwk) ?_
       rintro ⟨r, m1, W2, heap2⟩ hr
       simp only [uncurry]
@@ -1478,8 +1508,8 @@ theorem close_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       | Ok u =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
         obtain ⟨ps2, hst2, xs2, fs2, hI2, ys, hxs2, hw2⟩ := hr
-        refine ⟨⟨ps2, xs2, fs2, hst.trans hst2, hI2, fun hf => ?_⟩, ?_⟩
-        · obtain ⟨j, hj, hjp⟩ := hent1 hf
+        refine ⟨⟨ps2, xs2, fs2, hst.trans hst2, hI2, fun σ hs hf => ?_⟩, ?_⟩
+        · obtain ⟨j, hj, hjp⟩ := hent1 σ hs hf
           exact ⟨j, by rw [hxs2]; exact List.mem_append_left _ hj,
             QueryWays.pre_get hst2.places hjp⟩
         · have hl1 : m.out.places.items.val.length = xs1.length := by
@@ -1487,7 +1517,8 @@ theorem close_loop_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
           have hl2 : m1.out.places.items.val.length = xs2.length := by
             rw [← hI2.places.1, List.length_map]
           have hN2 : xs2.length ≤ hfin.toFinset.card :=
-            xs_le_card hst2.rep.table.2.1 hI2.places.2.1 hI2.lt hI2.closes hfin
+            xs_le_card hst2.rep.table.2.1 hI2.places.2.1 hI2.lt
+              (fun i hi ρ hρ => (hI2.closes i hi ρ hρ).reached subset) hfin
           have hw2l : m1.work.val.length = v.val.length + ys.length := by
             have := congrArg List.length hw2
             simpa using this
@@ -1521,6 +1552,7 @@ theorem close_full_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
   have hbb' : bb = false := by simpa [hkind] using hbb
   subst hbb'
   simp only [massert, Bool.false_eq_true, not_false_eq_true, ↓reduceIte, bind_ok]
+  simp only [eval.query.machine.Machine.new, Std.bind_assoc, bind_ok]
   refine spec_bind idSet_new_spec ?_
   intro is his
   refine spec_bind TableSpec.new_spec ?_
@@ -1536,7 +1568,7 @@ theorem close_full_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
     exact hr
   | Ok val =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    have hI0 : MInv c e.place k vals heap ps1 W1.ways [] [] [] [] []
+    have hI0 : MInv c (Eq e.place) k vals heap ps1 W1.ways [] [] [] [] []
         { out := { closure := k
                    givens := (alloc.vec.Vec.new eval.query.machine.GivenAt)
                    places := is }
@@ -1547,7 +1579,7 @@ theorem close_full_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         ⟨hwkt, List.nodup_nil, fun a b d => ?_⟩, by simp, by simp⟩
       simp [keyGet, hkt]
     refine spec_bind (meet_spec hS hT he hrep hδ hW1 hwf hI0 hr Reaches.here
-      (fun hf => closes_here hf)) ?_
+      (fun hf => ⟨_, rfl, closes_here hf⟩)) ?_
     rintro ⟨r2, m, W2, heap1⟩ hr2
     simp only [uncurry]
     cases r2 with
@@ -1559,13 +1591,19 @@ theorem close_full_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       obtain ⟨ps2, hst2, xs2, hI2, -, hent⟩ := hr2
       have hvals2 : W2.ctx.request.values.val = vals := by
         rw [hst2.ctx, hc1]; exact hvals
-      refine spec_mono (close_loop_spec hS hT he hrep hδ hst2.rep (hst2.kind.trans
-        (hk1.trans hkind)) hst2.wf hvals2 hI2 hent) ?_
-      rintro ⟨r3, W3, heap3⟩ hr3
+      refine spec_bind (close_loop_spec hS hT he hrep hδ (roots := Eq e.place)
+        (by rintro _ rfl; exact Reaches.here) hst2.rep (hst2.kind.trans
+        (hk1.trans hkind)) hst2.wf hvals2 hI2 (by rintro _ rfl; exact hent)) ?_
+      rintro ⟨r3, m3, W3, heap3⟩ hr3
+      simp only [uncurry]
       cases r3 with
-      | Err s => exact hr3
+      | Err s =>
+        simp only [bind_ok, from_err, spec_ok]
+        exact hr3
       | Ok cl =>
+        simp only [bind_ok, spec_ok]
         obtain ⟨ps3, hst3, h3⟩ := hr3
+        rw [FromRoots.single] at h3
         exact ⟨ps3, (hst1.trans hst2).trans hst3, h3⟩
 
 end Calls

@@ -180,10 +180,6 @@ fn try_scaled<M: TableBuffer<(usize, i64)>>(
     Ok(scaled_into(d, n, host.fresh(count)?))
 }
 
-fn dimension_scaled(d: &[(usize, i64)], n: i64) -> Option<Vec<(usize, i64)>> {
-    direct(try_scaled(&mut Direct, d, n))
-}
-
 /// A whole number as an `i64`, none when it does not fit.
 fn small_integer(a: &Rational) -> Option<i64> {
     match rationals::small_integer(a) {
@@ -330,19 +326,24 @@ fn approximated(k: Kind, x: Approximation) -> Applied {
 
 /// A number to a power that is a number (Lean `powered`): for a plain number the approximate
 /// power, and for an amount a whole exponent that multiplies the dimension.
-fn powered(a: &Rational, d: &[(usize, i64)], n: &Rational) -> Applied {
+fn try_powered<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
+    host: &mut M,
+    a: &Rational,
+    d: &[(usize, i64)],
+    n: &Rational,
+) -> Result<Applied, Stop> {
     if d.is_empty() {
-        approximated(Kind::Num, approximate::power(a, n))
+        Ok(approximated(Kind::Num, approximate::try_power(host, a, n)?))
     } else if !rationals::is_integer(n) {
-        Applied::Undefined
+        Ok(Applied::Undefined)
     } else if rationals::is_zero(a) && rationals::is_negative(n) {
-        by_zero()
+        Ok(by_zero())
     } else {
         let scaled = match small_integer(n) {
-            Some(m) => dimension_scaled(d, m),
+            Some(m) => try_scaled(host, d, m)?,
             None => None,
         };
-        exact(Kind::Num, scaled, rationals::power(a, n))
+        Ok(exact(Kind::Num, scaled, rationals::try_power(host, a, n)?))
     }
 }
 
@@ -417,7 +418,7 @@ fn try_numbers<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
         }
         Op::Pow => {
             if e.is_empty() {
-                Ok(powered(a, d, b))
+                try_powered(host, a, d, b)
             } else {
                 Ok(Applied::Undefined)
             }
@@ -460,7 +461,7 @@ fn try_number_and_ratio<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
             let result = Some(copy_slice(d, host)?);
             try_quotient(host, Kind::Num, result, a, b)
         }
-        Op::Pow => Ok(approximated(Kind::Num, approximate::power(a, b))),
+        Op::Pow => Ok(approximated(Kind::Num, approximate::try_power(host, a, b)?)),
         _ => Ok(Applied::Undefined),
     }
 }
@@ -486,7 +487,10 @@ fn try_ratio_and_number<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
                 Ok(Applied::Undefined)
             }
         }
-        Op::Pow => Ok(approximated(Kind::Ratio, approximate::power(a, b))),
+        Op::Pow => Ok(approximated(
+            Kind::Ratio,
+            approximate::try_power(host, a, b)?,
+        )),
         _ => Ok(Applied::Undefined),
     }
 }
@@ -521,7 +525,10 @@ fn try_ratios<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
         Op::Lt | Op::Le | Op::Gt | Op::Ge | Op::Is => {
             Ok(compared(op, rationals::try_compare(host, a, b)?))
         }
-        Op::Pow => Ok(approximated(Kind::Ratio, approximate::power(a, b))),
+        Op::Pow => Ok(approximated(
+            Kind::Ratio,
+            approximate::try_power(host, a, b)?,
+        )),
         _ => Ok(Applied::Undefined),
     }
 }
@@ -559,18 +566,18 @@ pub(crate) fn try_binary<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
 }
 
 /// An approximate function of a number.
-fn function(op: Op, a: &Rational) -> Applied {
+fn try_function<M: TableBuffer<u32>>(host: &mut M, op: Op, a: &Rational) -> Result<Applied, Stop> {
     match op {
-        Op::Sqrt => approximated(Kind::Num, approximate::sqrt(a)),
-        Op::Sin => approximated(Kind::Num, approximate::sin(a)),
-        Op::Cos => approximated(Kind::Num, approximate::cos(a)),
-        Op::Tan => approximated(Kind::Num, approximate::tan(a)),
-        Op::Asin => approximated(Kind::Num, approximate::asin(a)),
-        Op::Acos => approximated(Kind::Num, approximate::acos(a)),
-        Op::Atan => approximated(Kind::Num, approximate::atan(a)),
-        Op::Log => approximated(Kind::Num, approximate::log(a)),
-        Op::Exp => approximated(Kind::Num, approximate::exp(a)),
-        _ => Applied::Undefined,
+        Op::Sqrt => Ok(approximated(Kind::Num, approximate::try_sqrt(host, a)?)),
+        Op::Sin => Ok(approximated(Kind::Num, approximate::try_sin(host, a)?)),
+        Op::Cos => Ok(approximated(Kind::Num, approximate::try_cos(host, a)?)),
+        Op::Tan => Ok(approximated(Kind::Num, approximate::try_tan(host, a)?)),
+        Op::Asin => Ok(approximated(Kind::Num, approximate::try_asin(host, a)?)),
+        Op::Acos => Ok(approximated(Kind::Num, approximate::try_acos(host, a)?)),
+        Op::Atan => Ok(approximated(Kind::Num, approximate::try_atan(host, a)?)),
+        Op::Log => Ok(approximated(Kind::Num, approximate::try_log(host, a)?)),
+        Op::Exp => Ok(approximated(Kind::Num, approximate::try_exp(host, a)?)),
+        _ => Ok(Applied::Undefined),
     }
 }
 
@@ -601,7 +608,7 @@ fn try_number<M: TableBuffer<u32> + TableBuffer<(usize, i64)>>(
                 Ok(Applied::Undefined)
             }
         }
-        _ => Ok(function(op, a)),
+        _ => try_function(host, op, a),
     }
 }
 

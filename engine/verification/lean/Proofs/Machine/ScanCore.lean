@@ -41,27 +41,52 @@ theorem inside_inst_found {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 /-- What `swept_by_value` ends with: distinct places that the value gives (`FoundBy`), in a heap
 that has a cell more for each at most. It returns them all, or it stops when the heap or the places
 are more than an eighth of the indices. -/
-def SweptValPost (nodes : List ir.program.Node) (c : Ctx) (heap : eval.heap.Heap) (w : Value)
-    (r : core.result.Result (alloc.vec.Vec eval.outcome.Place) eval.storage.Stop ×
+def SweptValPost (x : Usize) (nodes : List ir.program.Node) (c : Ctx) (heap : eval.heap.Heap) (w : Value)
+    (r : core.result.Result (alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec Usize) eval.storage.Stop ×
       eval.heap.Heap) : Prop :=
   HeapExtends heap r.2 ∧ WfHeap nodes r.2 ∧ CellsSmall r.2 ∧
     ∃ psk : List Place, psk.Nodup ∧ (∀ π ∈ psk, FoundBy c w π) ∧
       r.2.cells.val.length ≤ heap.cells.val.length + psk.length ∧
       psk.length ≤ heapRoom + Usize.max / 2 ∧
       match r.1 with
-      | .Ok out => List.Forall₂ (PlaceRep nodes r.2) out.val psk ∧
-          (∀ π, FoundBy c w π → π ∈ psk) ∧ heap.cells.val.length ≤ heapRoom
+      | .Ok out => List.Forall₂ (PlaceRep nodes r.2) out.1.val psk ∧
+          (∀ π, FoundBy c w π → π ∈ psk) ∧ heap.cells.val.length ≤ heapRoom ∧
+          ∀ j, j ∈ out.2.val ↔ ∃ y, ReadyReach heap x y ∧ j ∈ heldInstsOf heap y
       | .Err s => s = .Index ∧
           (heapRoom < r.2.cells.val.length ∨ heapRoom < psk.length)
 
-theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+structure SweepReader (M : Type) (limit : Nat) extends
+    SweepWriter M (sweepCells limit) (sweepPlaces limit) where
+  search : eval.context.SearchBuffer M
+  read : ∀ {state} {nodes : List ir.program.Node} {heap : eval.heap.Heap} {x : Usize} {w : Value},
+    live state → WfExprs nodes → WfHeap nodes heap → heap.cells.val.length ≤ heapRoom →
+    heap.cells.val.length ≤ limit → ValueRep nodes heap x.val w →
+    eval.machine.try_scan_value table slot search heap x state ⦃ r => match r.1 with
+      | .Err reason => failed reason
+      | .Ok scan => live r.2 ∧ ScanResult nodes heap x w scan ⦄
+
+def directReaderFor (limit : Nat) : SweepReader Unit limit where
+  toSweepWriter := directSweep _ _
+  search := (directScan 0).search
+  read := by
+    intro state nodes heap x w active hn hw room within hx
+    exact try_scan_value_spec heap (directScan _) state active hn hw (by have h : 2 ^ 32 - 1 ≤ Usize.max := (by scalar_tac); omega) hx
+
+abbrev directReader := directReaderFor Usize.max
+
+theorem swept_by_value_using {M : Type} {limit : Nat} (writer : SweepReader M limit) (state : M) (live : writer.live state) {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     {c : Ctx} {x : Usize} {w : Value}
     (hwf : WfCtx ctx heap) (hrep : CtxRep ctx heap c) (hcs : CellsSmall heap)
     (hmem : ∀ D ∈ c.prog.definitions, D.members.length + 2 ≤ Usize.max / 2)
+    (start : heap.cells.val.length ≤ limit)
+    (members : ∀ D ∈ c.prog.definitions, D.members.length ≤ limit)
+    (covered : ∀ l : List Place, l.Nodup → l.length ≤ heapRoom →
+      (∀ π ∈ l, FoundBy c w π) → l.length ≤ limit)
     (hx : ValueRep ctx.program.exprs.nodes.val heap x.val w)
     (hdef : ∀ j, Inside w (.inst j) → ∃ D, c.prog.definitions[j.definition]? = some D) :
-    eval.machine.swept_by_value ctx heap x ⦃ r =>
-      SweptValPost ctx.program.exprs.nodes.val c heap w r ⦄ := by
+    eval.machine.swept_by_value writer.frames writer.table writer.slot writer.search ctx heap x state ⦃ r =>
+      (writer.live r.2.2 ∧ SweptValPost x ctx.program.exprs.nodes.val c heap w (r.1,r.2.1)) ∨
+      ∃ reason, r.1 = .Err reason ∧ writer.failed reason ⦄ := by
   have hn : WfExprs ctx.program.exprs.nodes.val := hwf.1.1
   have hw : WfHeap ctx.program.exprs.nodes.val heap := hwf.2.2.1
   have hword : 2 ^ 32 - 1 ≤ Usize.max := by scalar_tac
@@ -71,20 +96,31 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
   rw [hr0]
   cases r0 with
   | Err s0 =>
-    have hpost : SweptValPost ctx.program.exprs.nodes.val c heap w (.Err s0, heap) :=
+    have hpost : SweptValPost x ctx.program.exprs.nodes.val c heap w (.Err s0, heap) :=
       ⟨HeapSpec.heapExtends_refl _, hw, hcs, [], List.nodup_nil, by simp, by simp, by simp,
         hpost0.1,
         Or.inl (by simpa using hpost0.2)⟩
-    simpa [core.result.Result.Insts.CoreOpsTry.branch,
+    simp [core.result.Result.Insts.CoreOpsTry.branch,
       core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from] using hpost
+      core.convert.FromSame.from]
+    exact .inl ⟨live,hpost⟩
   | Ok u0 =>
   have hroom0 : heap.cells.val.length ≤ heapRoom := by
     have h : (alloc.vec.Vec.len heap.cells).val ≤ heapRoom := hpost0
     rw [alloc.vec.Vec.len_val] at h
     exact h
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  step with scan_value_spec heap hn hw (by omega) hx as ⟨scan, ps0, hps0, hnd0, hmem0, hndI, himemI⟩
+  refine spec_bind (writer.read live hn hw hroom0 start hx) ?_
+  rintro ⟨result,mid⟩ post
+  cases result with
+  | Err reason =>
+    simp [
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact .inr post
+  | Ok scan =>
+  obtain ⟨active,⟨ps0,hps0,hnd0,hmem0⟩,hndI,himemI⟩ := post
+  simp only [uncurry,bind_ok]
   -- every instance of the scan is an instance inside the value, of a defined definition
   have hinst : ∀ y ∈ scan.instances.val, ∃ (J : Instance) (D : Definition),
       InstanceRep ctx.program.exprs.nodes.val heap y.val J ∧
@@ -135,20 +171,49 @@ theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (fun y hy => by
       obtain ⟨J, D, hJ, hD, -⟩ := hinst y hy
       exact ⟨J, D, hJ, hD⟩)
-    hps0 hnd0 hps0len
-  refine spec_mono hloop ?_
-  rintro ⟨res, heap1⟩ ⟨hext, hw', hcs', psk, hndk, hsubk, hlenk, hbig, hres⟩
-  refine ⟨hext, hw', hcs', psk, hndk, fun π hπ => hfound' π (hsubk π hπ), by
-    simp only at hlenk ⊢; omega, hbig, ?_⟩
+    hps0 hnd0 hps0len start members
+    (fun l nd small subset => covered l nd small (fun π h => hfound' π (subset π h)))
+    writer.toSweepWriter mid active
+  refine spec_bind hloop ?_
+  rintro ⟨res,heap1,last⟩ (⟨alive,hext,hw',hcs',psk,hndk,hsubk,hlenk,hbig,hres⟩ | ⟨reason,eq,denial⟩)
+  case inr =>
+    dsimp only at eq
+    subst res
+    simp [
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact .inr denial
+  dsimp only at hext hw' hcs' hlenk hres
+  have count : heap1.cells.val.length ≤ heap.cells.val.length + psk.length := by omega
+  have found : ∀ π ∈ psk, FoundBy c w π := fun π hπ => hfound' π (hsubk π hπ)
   cases res with
-  | Err s => exact hres
+  | Err s =>
+    simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+    exact .inl ⟨alive,hext,hw',hcs',psk,hndk,found,count,hbig,hres⟩
   | Ok out =>
-    refine ⟨hres.1, fun π h => hres.2 π ?_, hroom0⟩
+    simp only [uncurry,bind_ok,spec_ok]
+    refine .inl ⟨alive,hext,hw',hcs',psk,hndk,found,count,hbig,hres.1,fun π h => hres.2 π ?_,hroom0,himemI⟩
     rcases h with ⟨ts, t, e, Φ, hl, ht, hp, hπ⟩ | ⟨J, D, m, hin, hD, hm, hπ⟩
     · exact Or.inl ((hmem0 π).mpr ⟨ts, t, e, Φ, hl, ht, hp, hπ⟩)
     · obtain ⟨y, j, hr, hj, hJ⟩ := inside_inst_found hx hin
       refine Or.inr ⟨j, (himemI j).mpr ⟨y, hr, hj⟩, J, D, hJ, hD, ?_⟩
       rw [hπ]
       exact List.mem_map.mpr ⟨m, hm, rfl⟩
+
+theorem swept_by_value_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
+    {c : Ctx} {x : Usize} {w : Value}
+    (hwf : WfCtx ctx heap) (hrep : CtxRep ctx heap c) (hcs : CellsSmall heap)
+    (hmem : ∀ D ∈ c.prog.definitions, D.members.length + 2 ≤ Usize.max / 2)
+    (hx : ValueRep ctx.program.exprs.nodes.val heap x.val w)
+    (hdef : ∀ j, Inside w (.inst j) → ∃ D, c.prog.definitions[j.definition]? = some D) :
+    eval.machine.swept_by_value directReader.frames directReader.table directReader.slot directReader.search ctx heap x () ⦃ r =>
+      SweptValPost x ctx.program.exprs.nodes.val c heap w (r.1,r.2.1) ⦄ := by
+  refine spec_mono (swept_by_value_using directReader () trivial hwf hrep hcs hmem
+    heap.cells.property (fun D hD => by have := hmem D hD; omega)
+    (fun l _ small _ => by omega) hx hdef) ?_
+  rintro r (⟨_,post⟩ | ⟨_,_,absurd⟩)
+  · exact post
+  · exact False.elim absurd
 
 end Lemma.Machine

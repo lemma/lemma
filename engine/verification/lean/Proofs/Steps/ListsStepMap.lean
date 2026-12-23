@@ -102,7 +102,7 @@ theorem direct_one_read (p : eval.outcome.Place) :
   simp only [eval.steps_lists.try_one_read,plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
     uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   obtain ⟨rs,hr,eq⟩ := spec_imp_exists (lb_one_read p)
-  unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hr
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity at hr
   exact ⟨rs,by simp [hr],eq⟩
 
 theorem step_map_char {nodes : List ir.program.Node} (heap : eval.heap.Heap)

@@ -118,7 +118,7 @@ theorem Collector.append_out
   have room2 : h2.cells.val.length + 2 ≤ Usize.max := by omega
   obtain ⟨⟨id,dst⟩,make,_⟩ := spec_imp_exists (value_list_ext h2 all _ g2.2.1 room2 p2)
   unfold cells.value_list at make
-  simp only [directRows] at left right
+  simp only [Lists.directRows] at left right
   simp only [add,lift,plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
     plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.list,
     core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,left,right,make] at ordinary

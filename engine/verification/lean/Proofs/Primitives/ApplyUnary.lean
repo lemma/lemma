@@ -1,7 +1,7 @@
 module
 public import Proofs.Primitives.PrimitiveStorage
 
-/-! The primitives of one operand (`primitives::function`, `try_number`, `try_ratio`, `try_unary`). -/
+/-! The primitives of one operand (`primitives::try_function`, `try_number`, `try_ratio`, `try_unary`). -/
 
 @[expose] public section
 
@@ -11,8 +11,13 @@ namespace Lemma.Proofs
 
 open Lemma.Link Lemma.Ir.Execution
 
-theorem function_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    primitives.function op a ⦃ r => r.Rep
+/-- Unary operations whose only arithmetic is exact. -/
+def exactUnary : ir.syntax.Op → Prop
+  | .Abs | .Round | .Floor | .Ceil | .ToRatio | .ToNumber | .TextLength | .Not => True
+  | _ => False
+
+theorem function_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha : Rational.Valid a) (width : Nat) :
+    PrimitiveSpec (exactUnary op) width (fun limbs _ state => primitives.try_function limbs state op a)
       (match op with
         | .Sqrt => some (Ir.approximate δRust .num .sqrt (Rational.toQ a) 0)
         | .Sin => some (Ir.approximate δRust .num .sin (Rational.toQ a) 0)
@@ -23,69 +28,100 @@ theorem function_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (ha
         | .Atan => some (Ir.approximate δRust .num .atan (Rational.toQ a) 0)
         | .Log => some (Ir.approximate δRust .num .log (Rational.toQ a) 0)
         | .Exp => some (Ir.approximate δRust .num .exp (Rational.toQ a) 0)
-        | _ => none) ⦄ := by
-  unfold primitives.function
+        | _ => none) := by
+  unfold primitives.try_function
   cases op
   case Sqrt =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_sqrt_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.sqrt_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Sin =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_sin_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.sin_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Cos =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_cos_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.cos_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Tan =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_tan_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.tan_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Asin =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_asin_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.asin_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Acos =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_acos_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.acos_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Atan =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_atan_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.atan_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Log =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_log_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.log_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   case Exp =>
     obtain ⟨r, hr, hv, hres⟩ := approximate_exp_ok ha
-    rw [hr]
-    simp only [bind_ok]
-    rw [hres]
-    exact approximated_spec .Num r hv
-  all_goals simp [primitives.Applied.Rep]
-
-/-- Unary operations whose only arithmetic is exact. -/
-def exactUnary : ir.syntax.Op → Prop
-  | .Abs | .Round | .Floor | .Ceil | .ToRatio | .ToNumber | .TextLength | .Not => True
-  | _ => False
+    obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r hv)
+    simp only [hres]
+    apply PrimitiveSpec.approximation (by simp [exactUnary]) (Approximate.exp_checked ha) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
+  all_goals exact PrimitiveSpec.undefined
 
 private theorem abs_result {a : math.rationals.Rational} (ha : Rational.Valid a) :
     ∃ r, Rational.Valid r ∧ Rational.toQ r = |Rational.toQ a| ∧
@@ -100,7 +136,7 @@ theorem number_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (d : 
       (Ir.Op.apply δRust op.toIr [Ir.make (.num (Rational.toQ a)) (dimOf d.val)]) := by
   obtain ⟨one, hone, hone1, hone2⟩ := rationals_one_ok
   obtain ⟨copy,len⟩ := rational_writes ha
-  obtain ⟨res,fn,meaning⟩ := spec_imp_exists (function_prim_spec op ha)
+  have fn := function_prim_spec op ha d.val.length
   cases op
   case Abs =>
     simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num,primitives.try_number,hone]
@@ -152,16 +188,7 @@ theorem number_prim_spec (op : ir.syntax.Op) {a : math.rationals.Rational} (d : 
       simp [h,h0]
       exact PrimitiveSpec.undefined
   all_goals
-    refine ⟨res,?_,?_,?_⟩
-    · simpa [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num] using meaning
-    · simp [directPrimitive,primitives.try_number,hone,fn]
-    · first
-      | exact fun h => False.elim h
-      | simp [exactUnary]
-        refine ⟨fun _ => [],fun _ => .immediate,?_⟩
-        intro M trace limbs dims state prior stride numbers dimensions live
-        simp [primitives.try_number,hone,fn]
-        exact CopyTrace.done _ live
+    simpa [ir.syntax.Op.toIr,Ir.Op.apply,Ir.view_make_num,primitives.try_number,hone] using fn
 
 theorem ratio_prim_spec (op : ir.syntax.Op) {width : Nat} {a : math.rationals.Rational}
     (ha : Rational.Valid a) :

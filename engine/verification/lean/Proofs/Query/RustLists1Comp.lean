@@ -191,7 +191,7 @@ theorem andOr_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap n
     {g : eval.query.astep.Gathered} (hg : GatheredRep nodes heap g ARep.empty [] false)
     (hroomH : heap.cells.val.length + (andOrPlaces Φ es).length + 3 ≤ Usize.max)
     (hroomR : (andOrPlaces Φ es).length + 3 ≤ Usize.max) :
-    eval.query.astep.lists.junction heap look none ps b g ⦃ x =>
+    Lemma.Link.QueryLists.directJunction heap look none ps b g ⦃ x =>
       (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧
         (jScan b R (andOrPlaces Φ es))[k]? = some π ∧ π ∉ gv ∧
         (∀ ρ ∈ (jScan b R (andOrPlaces Φ es)).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧
@@ -254,7 +254,7 @@ theorem anyAll_junction_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap 
     (hg : GatheredRep nodes heap g A rs any) {T : Outcome → Prop} (hA : Exact (Clo T) A)
     (hroomH : heap.cells.val.length + ts.length + 3 ≤ Usize.max)
     (hroomR : rs.length + ts.length + 3 ≤ Usize.max) (hroomA : A.size + 2 ≤ Usize.max) :
-    eval.query.astep.lists.junction heap look (some rho) ps b g ⦃ x =>
+    Lemma.Link.QueryLists.directJunction heap look (some rho) ps b g ⦃ x =>
       (∀ e, x.1 = .Err e → x.2.1 = heap ∧ x.2.2 = g ∧ ∃ q k π, e = .Need q ∧
         (jScan b R (elementPlaces op Φ ts cond))[k]? = some π ∧ π ∉ gv ∧
         (∀ ρ ∈ (jScan b R (elementPlaces op Φ ts cond)).take k, ρ ∈ gv) ∧ ps.val[k]? = some q) ∧

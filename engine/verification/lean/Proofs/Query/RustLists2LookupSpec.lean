@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustLists2LookTop
 public import Proofs.Query.RustLists2KeyedSpec
@@ -34,9 +35,6 @@ open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.TS Lemma.Ir.QueryDepthW.Family
 variable {w : Late.World} {A : Annotations} {look : eval.query.astep.Look} {place : eval.outcome.Place}
   {heap : eval.heap.Heap} {gv : List Place} {R : Place → ARec}
   {more : alloc.vec.Vec eval.outcome.Place} {Φ : Ir.Frame} {t : Expr} {ks : List Expr}
-
-theorem lookup_loop5_eq : eval.query.astep.lists.lookup_loop5 =
-    eval.query.astep.lists.lookup_loop3 := rfl
 
 /-- The two branches of `lookup` that give `topR` are the same code. -/
 theorem ite_ite_same {α : Type} (a c : Bool) (x y : α) :
@@ -145,11 +143,55 @@ theorem lookupOk_empty {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     fun _ => lookup_none_exact he _⟩
   exact exact_congr (clo_congr fun o => by simp) (lookup_none_exact he fun _ => True)
 
+abbrev LookupSearch := Slice eval.outcome.Entry →
+    Result (core.result.Result eval.query.astep.Gathered eval.query.table.Halt ×
+      eval.heap.Heap × alloc.vec.Vec eval.outcome.Place)
+
+/-- Continue from the decision using the search result only for concrete keys. -/
+def lookupAfter (look : eval.query.astep.Look) (place : eval.outcome.Place)
+    (heap : eval.heap.Heap) (more : alloc.vec.Vec eval.outcome.Place) (run : LookupSearch) :
+    Result (core.result.Result eval.query.astep.AResult eval.query.table.Halt ×
+      eval.heap.Heap × alloc.vec.Vec eval.outcome.Place) := do
+  let (r, _) ← eval.query.astep.lists.lookup_decision
+    plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer
+    (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+    (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.query.table.Rep)
+    (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32) look.ctx heap look place ()
+  match r with
+  | .Err reason => ok (.Err reason,heap,more)
+  | .Ok (some answer) => ok (.Ok answer,heap,more)
+  | .Ok none =>
+    let (r1,dst,ms) ← run (Array.to_slice (Std.Array.empty eval.outcome.Entry))
+    match r1 with
+    | .Err reason => ok (.Err reason,dst,ms)
+    | .Ok g =>
+      let a ← eval.query.astep.Gathered.into_result g
+      ok (.Ok a,dst,ms)
+
+/-- The scan of a missing key has no heap allocation. Only the concrete
+search can grow the heap, extend the pending work or signal a room stop. -/
+def LookupChange (run : LookupSearch)
+    (heap : eval.heap.Heap) (more : alloc.vec.Vec eval.outcome.Place)
+    (r : core.result.Result eval.query.astep.AResult eval.query.table.Halt × eval.heap.Heap ×
+      alloc.vec.Vec eval.outcome.Place) : Prop :=
+  (r.2.1 = heap ∧ r.2.2 = more ∧ ∀ reason, r.1 ≠ .Err (.Stop reason)) ∨
+    ∃ (fixed : Slice eval.outcome.Entry), ∃ out, fixed.val = [] ∧
+      run fixed =
+        ok (out,r.2.1,r.2.2) ∧ ∀ reason, r.1 = .Err (.Stop reason) → out = .Err (.Stop reason)
+
+
+abbrev LookupMotion (look : eval.query.astep.Look) (place : eval.outcome.Place)
+    (heap : eval.heap.Heap) (more : alloc.vec.Vec eval.outcome.Place) :=
+  LookupChange (fun fixed => Lemma.Link.QueryLists.directSearch heap look place .Pass fixed more) heap more
+
 /-- **`lookup`** of `astep/lists.rs` at `place`. -/
-theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
+theorem lookup_after (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, .lookup t ks⟩)
-    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
-    eval.query.astep.lists.lookup look.ctx heap look place more ⦃ r =>
+    (hcap : heap.cells.val.length ≤ heapRoom)
+    (run : LookupSearch)
+    (searching : ∀ (src : Slice eval.outcome.Entry), src.val = [] → run src ⦃ SearchPost (lookup_searchAt P Q).loop more ⦄) :
+    lookupAfter look place heap more run ⦃ r =>
+      LookupChange run heap more r ∧
       LookupPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, .lookup t ks⟩ ⟨Φ, t⟩ more r ⦄ := by
   classical
   have hn : WfExprs look.ctx.program.exprs.nodes.val := P.env.wf.1.1
@@ -168,20 +210,18 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
   cases hop with
   | lookup hnode htI hes =>
   rename_i tI ksV
-  unfold eval.query.astep.lists.lookup
+  unfold lookupAfter eval.query.astep.lists.lookup_decision
   rw [HeapSpec.vec_index_ok hnode, bind_ok]
   simp only
-  obtain ⟨ks1, hks1e, hks1⟩ := spec_imp_exists (to_vec_usize_spec (alloc.vec.Vec.deref ksV))
-  rw [hks1e, bind_ok]
   have htp : PlaceRep nodes heap { place with expr := tI } ⟨Φ, t⟩ := ⟨hΦ, htI⟩
   obtain ⟨r0, hr0, herr0, hok0⟩ := spec_imp_exists
-    (rep_copy_lists_spec (look := look) hn hw hrr hsz htp)
+    (rep_of_spec (look := look) hn hw hrr htp)
   rw [hr0, bind_ok]
   cases r0 with
   | Err q =>
     obtain ⟨rfl, hq⟩ := (herr0 q).mp rfl
-    simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
-    refine ⟨Kept.refl hw hcs, fun e' he => ?_, fun res hres => by cases hres⟩
+    simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', uncurry, spec_ok]
+    refine ⟨.inl ⟨rfl,rfl,fun _ e => by cases e⟩, Kept.refl hw hcs, fun e' he => ?_, fun res hres => by cases hres⟩
     cases he
     exact askErr_one htp ⟨hq, wanted_of_errRead F0 Q.good P.goods
       (lookup_errRead (gv := gv) (k := 0) (by simp) (by simp) (by simp))⟩
@@ -195,11 +235,13 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     | true =>
       simp only [↓reduceIte]
       obtain ⟨g0, hg0e, hg0⟩ := spec_imp_exists (gathered_new_spec nodes heap)
-      rw [hg0e, bind_ok]
+      simp only [direct_gather,hg0e,bind_ok,uncurry,eval.query.astep.lists.allocated,
+        QueryWorld.branch_ok']
+      rw [Std.bind_assoc]
       refine spec_bind (gathered_into_result_spec g0) ?_
       rintro res ⟨hr1, hr2⟩
-      rw [spec_ok]
-      refine ⟨Kept.refl hw hcs, fun q hq => (by cases hq), fun res' hres' => ?_⟩
+      simp only [bind_ok,uncurry,spec_ok]
+      refine ⟨.inl ⟨rfl,rfl,fun _ e => by cases e⟩, Kept.refl hw hcs, fun q hq => (by cases hq), fun res' hres' => ?_⟩
       simp only [core.result.Result.Ok.injEq] at hres'
       subst hres'
       exact ⟨rfl, lookupOk_empty hg0 hr1 hr2
@@ -207,27 +249,27 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     | false =>
     simp only [Bool.false_eq_true, ↓reduceIte]
     have htbo : ∃ x, Late.MayOut w ⟨Φ, t⟩ x := out_of_nonEmpty hAt hte
-    have hks' : List.Forall₂ (fun (x : Usize) e => ExprRep nodes x.val e) ks1.val ks := by
-      rw [hks1]
+    have hks' : List.Forall₂ (fun (x : Usize) e => ExprRep nodes x.val e) (alloc.vec.Vec.deref ksV).val ks := by
       simpa [alloc.vec.Vec.deref, ids, List.forall₂_map_left_iff] using hes
-    obtain ⟨⟨distinct, keys⟩, hdk, hd, hk⟩ := spec_imp_exists (lookup_keys_spec hn hΦ hks')
-    simp only [hdk, bind_ok, Std.uncurry_apply_pair]
+    obtain ⟨result, hdk, distinct, keys, rfl, hd, hk⟩ := spec_imp_exists (lookup_keys_spec (ks := alloc.vec.Vec.deref ksV) hn hΦ hks')
+    simp only [hdk, bind_ok, Std.uncurry_apply_pair, eval.query.astep.lists.allocated,
+      QueryWorld.branch_ok']
     set DK := (lookupKeys ks).1 with hDK
     set πs : List Place := DK.map fun e => (⟨Φ, e⟩ : Place) with hπsd
     have hπnd : πs.Nodup := (lookupKeys_spec Φ ks).1
-    obtain ⟨r1, hr1, herr1, hok1⟩ := spec_imp_exists
+    obtain ⟨⟨r1,⟨⟩⟩, hr1, herr1, hok1⟩ := spec_imp_exists
       (reps_in_order_spec (look := look) hn hw hrr hsz
         (v := alloc.vec.Vec.deref distinct) (by simpa [alloc.vec.Vec.deref] using hd))
-    rw [hr1, bind_ok]
+    simp only [hr1, bind_ok, uncurry]
     cases r1 with
     | Err e' =>
       obtain ⟨q, d, σ, rfl, hσd, hqσ, hσn, hpre⟩ := herr1 e' rfl
-      simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', spec_ok]
+      simp only [QueryWorld.branch_err', bind_ok, QueryWorld.from_residual_err', uncurry, spec_ok]
       obtain ⟨e, hde, rfl⟩ : ∃ e, DK[d]? = some e ∧ σ = ⟨Φ, e⟩ := by
         rw [hπsd, List.getElem?_map] at hσd
         obtain ⟨e, he, h⟩ := Option.map_eq_some_iff.mp hσd
         exact ⟨e, he, h.symm⟩
-      refine ⟨Kept.refl hw hcs, fun e'' he => ?_, fun res hres => by cases hres⟩
+      refine ⟨.inl ⟨rfl,rfl,fun _ e => by cases e⟩, Kept.refl hw hcs, fun e'' he => ?_, fun res hres => by cases hres⟩
       cases he
       exact askErr_one hqσ ⟨hσn, wanted_of_errRead F0 Q.good P.goods
         (lookup_keyErr_read hde hσn hρt htbo fun σ' h' =>
@@ -235,12 +277,12 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
     | Ok val1 =>
       obtain ⟨m, hmle, hin, hreps, hneb, hlast⟩ := hok1 val1 rfl
       simp only [QueryWorld.branch_ok', bind_ok]
-      obtain ⟨fl, hfle, hfl⟩ := spec_imp_exists (lookup_flags_spec hreps false)
+      obtain ⟨fl, hfle, hfl⟩ := spec_imp_exists (lookup_flags_spec (reps := alloc.vec.Vec.deref val1) (by rw [deref_val]; exact hreps) false)
       subst hfl
-      simp only [hfle, bind_ok, Std.uncurry_apply_pair, Bool.false_or]
+      simp only [eval.query.astep.lists.lookup_flags,hfle, bind_ok, Std.uncurry_apply_pair, Bool.false_or]
       obtain ⟨bt, hbte, hbt⟩ := spec_imp_exists (rep_is_top_spec hval)
       rw [hbte, bind_ok, isTop_of hbt]
-      rw [lookup_loop4_eq, lookup_loop5_eq, ite_ite_same]
+      rw [ite_ite_same]
       -- a key place read whose set is empty: the step has no run
       have hempty : ((πs.take m).map fun σ => (R σ).rep).any ARep.isEmptyB = true →
           ∃ σ ∈ πs.take m, ∀ x, ¬ Late.MayOut w σ x := by
@@ -270,14 +312,16 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
       | true =>
         simp only [↓reduceIte]
         obtain ⟨g0, hg0e, hg0⟩ := spec_imp_exists (gathered_new_spec nodes heap)
-        rw [hg0e, bind_ok]
+        simp only [direct_gather,hg0e,bind_ok,uncurry,
+        QueryWorld.branch_ok']
         cases hae : ((πs.take m).map fun σ => (R σ).rep).any ARep.isEmptyB with
         | true =>
           simp only [↓reduceIte]
+          rw [Std.bind_assoc]
           refine spec_bind (gathered_into_result_spec g0) ?_
           rintro res ⟨hr1, hr2⟩
-          rw [spec_ok]
-          refine ⟨Kept.refl hw hcs, fun q hq => (by cases hq), fun res' hres' => ?_⟩
+          simp only [bind_ok,uncurry,spec_ok]
+          refine ⟨.inl ⟨rfl,rfl,fun _ e => by cases e⟩, Kept.refl hw hcs, fun q hq => (by cases hq), fun res' hres' => ?_⟩
           simp only [core.result.Result.Ok.injEq] at hres'
           subst hres'
           exact ⟨rfl, lookupOk_empty hg0 hr1 hr2 (hempty' hae)⟩
@@ -309,14 +353,15 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
           have hπl : πs.length = DK.length := by simp [hπsd]
           obtain ⟨g1, hg1e, hg1, -⟩ := spec_imp_exists
             (gathered_read_spec hn hw hg0 htp (by simp only [List.length_nil]; scalar_tac))
-          rw [hg1e, bind_ok]
+          simp only [direct_read,hg1e,bind_ok,uncurry,
+            QueryWorld.branch_ok']
           simp only [List.not_mem_nil, ↓reduceIte, List.nil_append] at hg1
-          obtain ⟨g2, hg2e, hg2, -⟩ := spec_imp_exists
-            (lookup_reads_spec hn hw hd hg1 (by simp; omega))
-          simp only [hg2e, bind_ok]
-          obtain ⟨rep, hre, hrep⟩ := spec_imp_exists (top_rep_spec nodes heap)
-          rw [hre, bind_ok]
+          obtain ⟨_, hg2e, g2, rfl, hg2, -⟩ := spec_imp_exists
+            (try_read_places_spec (v := alloc.vec.Vec.deref distinct) hn hw (by simpa using hd) hg1 (by simp; omega))
+          simp only [hg2e,bind_ok,uncurry,
+            QueryWorld.branch_ok']
           obtain ⟨tables, hte', htab⟩ := spec_imp_exists (lists_of_spec hval)
+          change List.Forall₂ _ _ (repLists _) at htab
           rw [hte', bind_ok]
           set aps := DK.map fun e => (R ⟨Φ, e⟩).rep with haps
           have hkr : List.Forall₂ (RepRep nodes heap) val1.val aps := by
@@ -362,43 +407,50 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
           have hrds : ∀ ρ, ρ ∈ readsAdd [⟨Φ, t⟩] πs ↔ ρ ∈ lookupPs Φ t ks := fun ρ => by
             rw [mem_readsAdd, List.mem_singleton]
             exact hπs ρ
-          refine spec_bind (lookup_tables_loop_spec heap keys val1 hkr tables htabs hw hg2 rep hrep
-            topR_exact (by rw [topR_size]; omega)) ?_
-          rintro ⟨res, heap1⟩ ⟨hh, herr, hok⟩
-          dsimp only at hh herr hok ⊢
-          subst hh
-          simp only [Std.uncurry_apply_pair, spec_ok]
-          refine ⟨Kept.refl hw hcs, fun e he => ?_, fun res' hres' => ?_⟩
-          · cases herr e he
-            rfl
-          obtain ⟨C, hC, hrd, hCx⟩ := hok res' hres'
-          rw [hK] at hCx
-          refine ⟨rfl, C, _, hC, hrd, hg2.2.1.2.1,
-            fun ρ => (hrds ρ).trans (lookup_reads_all hall hm ρ).symm, fun hmt => ?_, fun hmt => ?_⟩
-          · exact lookup_keyTop_exact hall hm (fun o h => lTabs_inst o h) (hinst hmt) hCx
-          · obtain rfl := htop0 hmt
-            obtain ⟨M, o, h, hV, hp⟩ := lookup_present_run hall hm
-            refine exact_congr (fun o' => ((clo_congr (fun o => ?_) o').trans
-              (clo_present_rv (fun _ h => h.2) ⟨o, ⟨M, _, h, hV⟩, hp⟩ o').symm)) hCx
-            simp [RecordJoin.Union, LTabs]
+          obtain ⟨⟨res,⟨⟩⟩,run,herr,hok⟩ := spec_imp_exists (lookup_tables_loop_spec heap
+            (alloc.vec.Vec.deref keys) (alloc.vec.Vec.deref val1) (by simpa using hkr)
+            tables htabs hw (by omega))
+          simp only [Merge.SortHost.direct] at run
+          rw [run,bind_ok]
+          dsimp only at herr hok ⊢
+          cases res with
+          | Err reason =>
+            exact False.elim (Nat.not_lt_of_ge hcap (herr _ rfl).2)
+          | Ok answer =>
+            simp only [uncurry,spec_ok,bind_ok,
+              QueryWorld.branch_ok']
+            refine ⟨.inl ⟨rfl,rfl,fun _ e => by cases e⟩, Kept.refl hw hcs, (fun e he => by cases he), fun res' hres' => ?_⟩
+            cases hres'
+            obtain ⟨C,hC,hCx⟩ := hok answer rfl
+            simp only [deref_val,hK] at hCx
+            refine ⟨rfl, C, _, hC, hg2.2.1.1, hg2.2.1.2.1,
+              fun ρ => (hrds ρ).trans (lookup_reads_all hall hm ρ).symm, fun hmt => ?_, fun hmt => ?_⟩
+            · exact lookup_keyTop_exact hall hm (fun o h => lTabs_inst o h) (hinst hmt) hCx
+            · obtain rfl := htop0 hmt
+              obtain ⟨M, o, h, hV, hp⟩ := lookup_present_run hall hm
+              refine exact_congr (fun o' => ((clo_congr (fun o => ?_) o').trans
+                (clo_present_rv (fun _ h => h.2) ⟨o, ⟨M, _, h, hV⟩, hp⟩ o').symm)) hCx
+              simp [RecordJoin.Union, LTabs]
       | false =>
         obtain ⟨hbtf, hat⟩ := Bool.or_eq_false_iff.mp hgo
         have hnt : ¬ Late.MayBePresent w ⟨Φ, t⟩ := fun h => by
           rw [(rep_isTop hAt).mpr h] at hbtf
           cases hbtf
-        simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok]
-        refine spec_bind (Sr.search _ rfl more hmore) ?_
-        rintro ⟨res, heap1, more1⟩ hpost
+        simp only [Bool.false_eq_true, ↓reduceIte, bind_ok,uncurry]
+        obtain ⟨⟨res,heap1,more1⟩,search,hpost⟩ := spec_imp_exists
+          (searching (Array.to_slice (Std.Array.empty eval.outcome.Entry)) rfl)
+        rw [search,bind_ok]
         cases res with
         | Err e' =>
           obtain ⟨hK, hask⟩ := Sr.askErr (fun hs hq hpre => lookup_wit_errRead
             (fun ρ h => hEx ρ (by simpa using h)) hs hq hpre) hpost
-          simp only [Std.uncurry_apply_pair, QueryWorld.branch_err', bind_ok,
-            QueryWorld.from_residual_err', spec_ok]
-          exact ⟨hK, fun e'' he => by cases he; exact hask, fun res hres => by cases hres⟩
+          simp only [Std.uncurry_apply_pair,
+            spec_ok]
+          refine ⟨.inr ⟨_,_,rfl,search,fun _ he => ?_⟩,hK, fun e'' he => by cases he; exact hask, fun res hres => by cases hres⟩
+          cases he; rfl
         | Ok g =>
           obtain ⟨hK, rfl, ⟨-, a, rs, hg, hex, hrd, -⟩, -⟩ := Sr.ok hpost
-          simp only [Std.uncurry_apply_pair, QueryWorld.branch_ok', bind_ok]
+          simp only [Std.uncurry_apply_pair]
           have hexW : Exact (Clo (WitOut w R .pass ⟨Φ, .lookup t ks⟩)) a :=
             exact_congr (clo_congr fun o => by
               rw [show modeOf' eval.query.astep.Mode.Pass = .pass from rfl, witOutF_nil]) hex
@@ -407,7 +459,7 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
           refine spec_bind (gathered_into_result_spec g) ?_
           rintro res ⟨hr1, hr2⟩
           rw [spec_ok]
-          refine ⟨hK, fun e'' he => (by cases he), fun res' hres' => ?_⟩
+          refine ⟨.inr ⟨_,_,rfl,search,fun _ he => by cases he⟩,hK, fun e'' he => (by cases he), fun res' hres' => ?_⟩
           simp only [core.result.Result.Ok.injEq] at hres'
           subst hres'
           refine ⟨rfl, a, rs, by rw [hr1]; exact hg.1, by rw [hr2]; exact hg.2.1.1, hg.2.1.2.1, ?_⟩
@@ -448,5 +500,43 @@ theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
               (fun h => hnt (F0.changes _ h.2)) hAll hntAll
               (exact_congr (clo_congr fun o => by simp [RecordJoin.Union]) hexW)
             exact exact_congr (clo_congr fun o => by simp [RecordJoin.Union]) this
+
+theorem direct_lookup (look : eval.query.astep.Look) (place : eval.outcome.Place)
+    (heap : eval.heap.Heap) (more : alloc.vec.Vec eval.outcome.Place) :
+    Lemma.Link.QueryLists.directLookup look.ctx heap look place more =
+    lookupAfter look place heap more (fun fixed =>
+      Lemma.Link.QueryLists.directSearch heap look place .Pass fixed more) := by
+  unfold Lemma.Link.QueryLists.directLookup eval.query.astep.lists.try_lookup lookupAfter
+  simp only [Std.bind_assoc]
+  congr 1
+  funext input
+  obtain ⟨r,⟨⟩⟩ := input
+  rcases r with (_|answer) | reason
+  · simp only [uncurry, QueryWorld.branch_ok', bind_ok, lift, Lemma.Link.QueryLists.directSearch, Std.bind_assoc]
+    congr 1
+    funext result
+    obtain ⟨status,dst,ms,⟨⟩⟩ := result
+    cases status <;> simp only [uncurry,QueryWorld.branch_ok',QueryWorld.branch_err',
+      QueryWorld.from_residual_err',bind_ok,eval.query.astep.Gathered.into_result]
+  · simp only [uncurry,QueryWorld.branch_ok',bind_ok]
+  · simp only [uncurry,QueryWorld.branch_err',QueryWorld.from_residual_err',bind_ok]
+
+/-- **`lookup`** of `astep/lists.rs` at `place`. -/
+theorem lookup_motion (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
+    (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, .lookup t ks⟩)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
+    Lemma.Link.QueryLists.directLookup look.ctx heap look place more ⦃ r =>
+      LookupMotion look place heap more r ∧
+      LookupPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, .lookup t ks⟩ ⟨Φ, t⟩ more r ⦄ := by
+  rw [direct_lookup]
+  exact lookup_after F0 P Q hcap _ (fun src empty => (lookup_searchAt P Q).search src empty more hmore)
+
+/-- **`lookup`** of `astep/lists.rs` at `place`. -/
+theorem lookup_spec (F0 : FamWorld w A) (P : RepsAt w A look heap gv R)
+    (Q : PlaceAt w A look.ctx.program.exprs.nodes.val heap place ⟨Φ, .lookup t ks⟩)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
+    Lemma.Link.QueryLists.directLookup look.ctx heap look place more ⦃ r =>
+      LookupPost look.ctx.program.exprs.nodes.val w A heap gv ⟨Φ, .lookup t ks⟩ ⟨Φ, t⟩ more r ⦄ := by
+  exact spec_mono (lookup_motion F0 P Q hcap hmore) (fun _ h => h.2)
 
 end Lemma.Link.QueryLists

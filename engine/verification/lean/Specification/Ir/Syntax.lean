@@ -166,6 +166,7 @@ structure MemberDecl where
   ty : Ty
   about : Nat
   expr : Expr
+  rowArguments : List (Nat × Nat) := []
 
 /-- A row of a table of units: the name of the unit, and its size. -/
 structure UnitRow where

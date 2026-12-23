@@ -56,7 +56,7 @@ theorem rows_pinned (hS : Setup c A) {Φ : Frame} {l n : Nat} {D : Definition} {
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) {π : Place} {o : Outcome}
     (h : MayOut (c.wideningCh Ch) π o) :
-    ∀ fb, π = ⟨Φ, .given l fb⟩ → o = .val (.list (rowsOf dd Φ.instance.path l n)) := by
+    ∀ fb, π = ⟨Φ, .given l fb⟩ → o = .val (.list (rowsOf c.prog dd Φ.instance l n)) := by
   have hr' : c.req (Φ.instance.path ++ [.label l]) = some (.rows n) := hr
   match h with
   | .step hA _ =>

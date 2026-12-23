@@ -1,4 +1,5 @@
 module
+public import Specification.Ir.ViableDemand
 public import Specification.Link.Functions
 
 /-! `query` and `must` of the Rust as the functions of the specification.
@@ -7,7 +8,7 @@ A key graph of the Rust is the Lean key graph of its numbers (`decodeGraph`). `q
 the Rust run on the place of the answer of `total` that stands for the place, on the memo and in the
 heap that `total` returns. Each is stated to refine its Lean set of keys (`QueryRefines`,
 `MustRefines`): for Rust data that stand for the Lean data and are well formed, it returns `ok`, and
-what it returns stands for exactly the keys of `Needed` and `Known`, or of `Must`, or it is a stop
+what it returns stands for exactly the keys of `SelectedDemand` and `Known`, or of `Must`, or it is a stop
 for its work (`Returns`).
 `rustFunctions` is the `Functions` that the functions of the Rust give. -/
 
@@ -99,7 +100,7 @@ noncomputable def rustFunctions (W : Works) : Functions where
 
 /-- `query`, run on a place of the answer of `total` (on the memo and in the heap that `total`
 returns), returns two key graphs that spell exactly the keys that the answer for the place may still
-need (`Needed`) and those it knows (`Known`), or it stops for its work. -/
+need (`SelectedDemand`) and those it knows (`Known`), or it stops for its work. -/
 def QueryRefines (W : Works) : Prop :=
   ∀ (ctx : eval.context.Ctx) (heap heap1 : eval.heap.Heap) (c : Ctx)
     (memo : eval.outcome.Memo) (es : List Entry)
@@ -111,7 +112,7 @@ def QueryRefines (W : Works) : Prop :=
     PlaceRep ctx.program.exprs.nodes.val heap1 place π → HasEntry es π →
     ∃ r heap2, eval.query ctx heap1 memo place = .ok (r, heap2) ∧
       Returns (W.query c c.ann π) r fun g =>
-        (∀ k, Needed c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
+        (∀ k, SelectedDemand c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
         (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
 /-- `must`, run as `query`, returns every key, and then every key is one without which the place

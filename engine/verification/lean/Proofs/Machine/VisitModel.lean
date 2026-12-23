@@ -26,21 +26,20 @@ def Keeps (work : WorkModel ops) (slot : plan.typing.Slot S T)
 /-- The same stack schedules the dependencies and checks the storage for
 each reached entry. Each output vector consumes one slot per visit. -/
 structure VisitModel (ops : stacks.WorkStack S) (index : plan.typing.Slot S Usize)
-    (reads : plan.typing.Slot S (alloc.vec.Vec outcome.Place)) (es : List Entry) (W : Nat) where
+    (es : List Entry) (W : Nat) where
   work : WorkModel ops
   blocked : storage.Stop → Prop
   size : ∀ {reason}, Stopped W reason → blocked reason
   start : ∀ {reason}, work.startup es.length reason → blocked reason
   step : ∀ {reason}, work.failed es W reason → blocked reason
   position : Keeps work index es.length blocked
-  operands : Keeps work reads es.length blocked
+  operands : Keeps work ops.plantypingSlotSelfVecPlaceInst es.length blocked
 
 namespace VisitModel
 
 variable {index : plan.typing.Slot S Usize}
-    {reads : plan.typing.Slot S (alloc.vec.Vec outcome.Place)}
     {es : List Entry} {W : Nat}
-    (model : VisitModel ops index reads es W)
+    (model : VisitModel ops index es W)
 
 theorem stop {reason : storage.Stop} (failure : model.work.stopped es.length reason) :
     model.blocked reason := model.step (model.work.failed_of_stop failure)

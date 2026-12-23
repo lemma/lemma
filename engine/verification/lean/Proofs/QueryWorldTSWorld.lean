@@ -131,17 +131,26 @@ theorem aStep_supplied_ok (H : Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb : 
       intro t ht
       simp only [List.mem_singleton] at ht
       subst ht
-      exact ThunkTyW.ready (ValTyW.inst (InstTyW.mk (by simp) (by simp))
-        (by simp [Instance.definition]))
+      unfold World.possibleRow
+      split
+      · exact ThunkTyW.ready (ValTyW.inst (InstTyW.mk (by simp) (by simp))
+          (by simp [Instance.definition]))
+      · exact ThunkTyW.ready (ValTyW.inst (GivenP.row_instance_typed H
+          (frameW_inv hP.2).2.1 hD hm (Or.inl hT) 0) (Finset.mem_singleton.mpr rfl))
     · rw [hT]
       obtain ⟨hdd, hmem, hl⟩ := member_row H.setup.planned.htyped hD hm hT
       refine ValTyW.list ?_
       intro t ht
       simp only [List.mem_singleton] at ht
       subst ht
-      refine ThunkTyW.ready (ValTyW.row (InstTyW.mk (by simp) (by simp)) rfl (Or.inr ?_))
-      rw [hdd]
-      rfl
+      unfold World.possibleRow
+      split
+      · refine ThunkTyW.ready (ValTyW.row (InstTyW.mk (by simp) (by simp)) rfl (Or.inr ?_))
+        rw [hdd]
+        rfl
+      · refine ThunkTyW.ready (ValTyW.row (GivenP.row_instance_typed H
+          (frameW_inv hP.2).2.1 hD hm (Or.inr hT) 0) rfl ?_)
+        exact Or.inl ⟨D, m, 0, hD, hmem, by rw [hT, hdd], by rw [hl, hdd]⟩
 
 theorem aStep_openReads_ok {M : Memo} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {rs : List Place} {T : Ty} (hb : Φ.instance.argument l = none) (hu : UnitOK w A rs) :

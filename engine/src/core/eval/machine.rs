@@ -5,17 +5,17 @@
 //! explanation asks for them (`explain_place`). The machine for every place of the request
 //! (`run_total`) keeps them beside the memo while it runs.
 
-use crate::eval::cells::{frame_extend, list_len, make_frame, member_place};
-use crate::eval::context::{outside_len, Ctx};
+use crate::eval::cells::{list_len, FrameBuffer};
+use crate::eval::context::{outside_len, Ctx, SearchBuffer};
 use crate::eval::heap::{Cell, Heap};
 use crate::eval::outcome::{same_place, Entry, Explained, Memo, Outcome, Place, Stepped};
 use crate::eval::paths::NamedPaths;
 use crate::eval::reads::copy_places;
 use crate::eval::stacks::{IdStack, Pending, PlaceStack, WorkStack};
 use crate::eval::storage::{self, Stop};
-use crate::eval::table::KeyTable;
-use crate::ir::program::{Member, Node};
-use crate::plan::occurrences::{body_op, part};
+use crate::eval::table::{IndexBuffer, KeyTable};
+use crate::ir::program::{Member, Node, Table};
+use crate::plan::occurrences::{body_op, part, Direct};
 use crate::plan::premises::TableBuffer;
 use crate::plan::typing::Slot;
 
@@ -122,6 +122,53 @@ pub fn run_place(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, root: Place) -> Res
     run_place_on(ctx, heap, memo, &mut Trail::new(ctx, false), root)
 }
 
+/// A total visit owns the host until its work stack empties. The next
+/// operation receives the state left by that visit, including memo hits.
+pub(super) trait TotalHost:
+    Sized + FrameBuffer + IndexBuffer + Slot<Place> + SearchBuffer + crate::eval::steps_lists::MapBuffer
+{
+    fn visit(
+        self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &mut Memo,
+        trail: &mut Trail,
+        place: Place,
+    ) -> Result<Self, Stop>;
+}
+
+impl TotalHost for Direct {
+    fn visit(
+        self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &mut Memo,
+        trail: &mut Trail,
+        place: Place,
+    ) -> Result<Self, Stop> {
+        run_place_on(ctx, heap, memo, trail, place)?;
+        Ok(self)
+    }
+}
+
+impl<M: storage::Storage> TotalHost for M {
+    fn visit(
+        self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        memo: &mut Memo,
+        trail: &mut Trail,
+        place: Place,
+    ) -> Result<Self, Stop> {
+        let mut stack = crate::eval::stacks::CheckedStack {
+            stack: PlaceStack::new(),
+            host: self,
+        };
+        run_on_stack(ctx, heap, memo, trail, place, &mut stack)?;
+        Ok(stack.host)
+    }
+}
+
 /// `run_place`, with what the run holds.
 fn run_place_on(
     ctx: Ctx,
@@ -160,7 +207,7 @@ fn run_on_stack<S: WorkStack>(
             Stepped::Done(reads, outcome) => {
                 stack.record(memo, Entry { place: p, outcome })?;
                 if trail.keep {
-                    trail.reads.push(reads);
+                    stack.store(&mut trail.reads, reads)?;
                 }
             }
             Stepped::Need(q, cursor) => {
@@ -246,7 +293,7 @@ fn schedule_reads<S: WorkStack>(
     Ok(())
 }
 
-pub(super) fn explain_place<S: WorkStack + Slot<usize> + Slot<Vec<Place>>>(
+pub(super) fn explain_place<S: WorkStack + Slot<usize>>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
@@ -355,20 +402,24 @@ struct PlaceSet {
 }
 
 impl PlaceSet {
-    fn new() -> PlaceSet {
-        PlaceSet {
+    fn try_new<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        let index = host.index()?;
+        Ok(PlaceSet {
             places: Vec::new(),
-            index: KeyTable::new(),
-        }
+            index,
+        })
     }
 
-    /// Add a place unless it is there. Whether it was added.
-    fn add(&mut self, p: Place) -> bool {
-        let added = self.index.insert((p.frame, p.expr, 0), 0);
+    fn try_add<M: IndexBuffer + Slot<Place>>(
+        &mut self,
+        p: Place,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        let added = host.remember(&mut self.index, (p.frame, p.expr, 0), 0)?;
         if added {
-            self.places.push(p);
+            host.store(&mut self.places, p)?;
         }
-        added
+        Ok(added)
     }
 }
 
@@ -412,25 +463,66 @@ fn element(heap: &Heap, t: usize) -> Element {
 
 /// An element of a list added to the walk: the place of a pending one (for the value of the
 /// swept place only), and a ready value that the walk has not reached.
-fn add_element(scan: &mut Scan, x: Element, of_place: bool) {
+fn add_element<M: IndexBuffer + Slot<Place> + SearchBuffer>(
+    scan: &mut Scan,
+    x: Element,
+    of_place: bool,
+    host: &mut M,
+) -> Result<(), Stop> {
     match x {
         Element::Pending(e, f) => {
             if of_place {
-                scan.places.add(Place { frame: f, expr: e });
+                scan.places.try_add(Place { frame: f, expr: e }, host)?;
             }
         }
         Element::Ready(v) => {
-            if scan.seen.insert((v, 0, 0), 0) {
-                scan.work.push(v);
+            if host.remember(&mut scan.seen, (v, 0, 0), 0)? {
+                host.push(&mut scan.work, v)?;
             }
         }
     }
+    Ok(())
 }
 
 /// An instance added to the walk, unless it is there.
-fn add_instance(scan: &mut Scan, j: usize) {
-    if scan.instance_index.insert((j, 0, 0), 0) {
-        scan.instances.push(j);
+fn add_instance<M: IndexBuffer>(scan: &mut Scan, j: usize, host: &mut M) -> Result<(), Stop> {
+    if host.remember(&mut scan.instance_index, (j, 0, 0), 0)? {
+        host.store(&mut scan.instances, j)?;
+    }
+    Ok(())
+}
+
+fn scan_items<M: IndexBuffer + Slot<Place> + SearchBuffer>(
+    heap: &Heap,
+    scan: &mut Scan,
+    items: &[usize],
+    of_place: bool,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut i = 0;
+    loop {
+        if i >= items.len() {
+            return Ok(());
+        }
+        let item = element(heap, items[i]);
+        add_element(scan, item, of_place, host)?;
+        i += 1;
+    }
+}
+
+fn scan_rows<M: IndexBuffer>(
+    scan: &mut Scan,
+    rows: &[crate::eval::heap::Row],
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut i = 0;
+    loop {
+        if i >= rows.len() {
+            return Ok(());
+        }
+        let instance = rows[i].instance;
+        add_instance(scan, instance, host)?;
+        i += 1;
     }
 }
 
@@ -438,66 +530,75 @@ fn add_instance(scan: &mut Scan, j: usize) {
 /// for a list, the places of its pending elements (for the value of the swept place only) and
 /// its ready values that the walk has not reached; for an instance, the instance; for a table,
 /// the instances of its rows.
-fn absorb(heap: &Heap, scan: &mut Scan, x: usize, of_place: bool) {
+fn absorb<M: IndexBuffer + Slot<Place> + SearchBuffer>(
+    heap: &Heap,
+    scan: &mut Scan,
+    x: usize,
+    of_place: bool,
+    host: &mut M,
+) -> Result<(), Stop> {
     match &heap.cells[x] {
-        Cell::List(s) => {
-            let ts = heap.ids_of(*s);
-            let mut i = 0;
-            while i < ts.len() {
-                add_element(scan, element(heap, ts[i]), of_place);
-                i += 1;
-            }
-        }
-        Cell::Inst(j) => add_instance(scan, *j),
-        Cell::Keyed(r, _) => {
-            let rows = heap.rows_of(*r);
-            let mut i = 0;
-            while i < rows.len() {
-                add_instance(scan, rows[i].instance);
-                i += 1;
-            }
-        }
-        _ => {}
+        Cell::List(s) => scan_items(heap, scan, heap.ids_of(*s), of_place, host),
+        Cell::Inst(j) => add_instance(scan, *j, host),
+        Cell::Keyed(r, _) => scan_rows(scan, heap.rows_of(*r), host),
+        _ => Ok(()),
     }
 }
 
 /// What the value of a swept place gives (Lean `FoundBy`): the value, and every ready value that
 /// it holds, once each.
-fn scan_value(heap: &Heap, value: usize) -> Scan {
+fn try_scan_value<M: IndexBuffer + Slot<Place> + SearchBuffer>(
+    heap: &Heap,
+    value: usize,
+    host: &mut M,
+) -> Result<Scan, Stop> {
+    let places = PlaceSet::try_new(host)?;
+    let instance_index = host.index()?;
+    let seen = host.index()?;
     let mut scan = Scan {
-        places: PlaceSet::new(),
+        places,
         instances: Vec::new(),
-        instance_index: KeyTable::new(),
-        seen: KeyTable::new(),
+        instance_index,
+        seen,
         work: IdStack::new(),
     };
-    scan.seen.insert((value, 0, 0), 0);
-    absorb(heap, &mut scan, value, true);
+    host.remember(&mut scan.seen, (value, 0, 0), 0)?;
+    absorb(heap, &mut scan, value, true, host)?;
     while !scan.work.is_empty() {
         let x = scan.work.pop();
-        absorb(heap, &mut scan, x, false);
+        absorb(heap, &mut scan, x, false, host)?;
     }
-    scan
+    Ok(scan)
 }
 
 /// The places of the members of an instance added to the places found so far.
-fn add_member_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance: usize) {
+fn try_member_places<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    places: &mut PlaceSet,
+    instance: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
     let d = crate::eval::cells::instance_definition(heap, instance);
-    match ctx.definition(d) {
+    let definition = match ctx.definition(d) {
         None => panic!("BUG: the definition of an instance is of the program"),
-        Some(definition) => {
-            let mut m = 0;
-            while m < definition.members.len() {
-                let p = member_place(
-                    heap,
-                    instance,
-                    definition.members[m].label,
-                    definition.members[m].expr,
-                );
-                places.add(p);
-                m += 1;
-            }
+        Some(definition) => definition,
+    };
+    let mut m = 0;
+    loop {
+        if m >= definition.members.len() {
+            return Ok(());
         }
+        let member = &definition.members[m];
+        let frame = host.frame(heap, instance, Some(member.label))?;
+        places.try_add(
+            Place {
+                frame,
+                expr: member.expr,
+            },
+            host,
+        )?;
+        m += 1;
     }
 }
 
@@ -505,18 +606,35 @@ fn add_member_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance:
 /// place that is a list, each element that is an expression in a frame; for an instance, the
 /// place of each member; for the ready values inside a list, and the rows of a table, the same.
 /// The walk holds an index for each cell at most, so the heap has room first.
-fn swept_by_value(ctx: Ctx, heap: &mut Heap, value: usize) -> Result<Vec<Place>, Stop> {
+fn swept_by_value<M: FrameBuffer + IndexBuffer + Slot<Place> + SearchBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    value: usize,
+    host: &mut M,
+) -> Result<(Vec<Place>, Vec<usize>), Stop> {
     storage::room(heap.cells.len())?;
-    let scan = scan_value(heap, value);
-    let mut places = scan.places;
+    let scan = try_scan_value(heap, value, host)?;
+    let places = expand_members(ctx, heap, scan.places, &scan.instances, host)?;
+    Ok((places, scan.instances))
+}
+
+fn expand_members<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    mut places: PlaceSet,
+    instances: &[usize],
+    host: &mut M,
+) -> Result<Vec<Place>, Stop> {
     let mut i = 0;
-    while i < scan.instances.len() {
+    loop {
+        if i >= instances.len() {
+            return Ok(places.places);
+        }
         storage::room(heap.cells.len())?;
         storage::room(places.places.len())?;
-        add_member_places(ctx, heap, &mut places, scan.instances[i]);
+        try_member_places(ctx, heap, &mut places, instances[i], host)?;
         i += 1;
     }
-    Ok(places.places)
 }
 
 /// Run the machine from a swept place and give the swept places its value gives.
@@ -529,7 +647,7 @@ fn sweep_place(
 ) -> Result<Vec<Place>, Stop> {
     run_place_on(ctx, heap, memo, trail, p)?;
     match value_of_place(memo, p) {
-        Some(v) => swept_by_value(ctx, heap, v),
+        Some(v) => Ok(swept_by_value(ctx, heap, v, &mut Direct)?.0),
         None => Ok(Vec::new()),
     }
 }
@@ -613,121 +731,201 @@ pub fn run(
 /// Run the machine from every place of the request (Lean `Placed`), taken from a queue that starts
 /// with the roots. A table on the places says which are processed. The reads of the rule of each
 /// entry are kept beside the memo while it runs (`Trail::reads`), so no rule is stepped again.
-pub fn run_total(ctx: Ctx, heap: &mut Heap, memo: &mut Memo, roots: &[Place]) -> Result<(), Stop> {
+pub(super) fn run_total<M: TotalHost>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &mut Memo,
+    mut queue: Vec<Place>,
+    mut host: M,
+) -> Result<M, Stop> {
     if !memo.entries.is_empty() {
         panic!("BUG: the machine for every place starts from an empty memo");
     }
-    let mut queue: Vec<Place> = Vec::new();
-    let mut i = 0;
-    while i < roots.len() {
-        queue.push(roots[i]);
-        i += 1;
-    }
     let mut trail = Trail::new(ctx, true);
-    let mut processed = KeyTable::new();
+    let mut processed = host.index()?;
     let mut head = 0;
-    while head < queue.len() {
+    loop {
+        if head >= queue.len() {
+            return Ok(host);
+        }
         storage::room(queue.len())?;
         let p = queue[head];
         head += 1;
-        if processed.insert((p.frame, p.expr, 0), 0) {
-            let found = placed_from(ctx, heap, memo, &mut trail, p)?;
-            let mut k = 0;
-            while k < found.len() {
-                if processed.get((found[k].frame, found[k].expr, 0)).is_none() {
-                    queue.push(found[k]);
-                }
-                k += 1;
-            }
+        if host.remember(&mut processed, (p.frame, p.expr, 0), 0)? {
+            let (found, next) = placed_from(ctx, heap, memo, &mut trail, p, host)?;
+            host = next;
+            enqueue_pending(&mut queue, &processed, &found, &mut host)?;
         }
     }
-    Ok(())
+}
+
+fn enqueue_pending<M: Slot<Place>>(
+    queue: &mut Vec<Place>,
+    processed: &KeyTable,
+    found: &[Place],
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut k = 0;
+    loop {
+        if k >= found.len() {
+            return Ok(());
+        }
+        let p = found[k];
+        if processed.get((p.frame, p.expr, 0)).is_none() {
+            host.store(queue, p)?;
+        }
+        k += 1;
+    }
 }
 
 /// The places of the sizes of the units of the tables of an instance added to the places found so
 /// far (Lean `Placed.size`): the `sizeOf` of each row of each table, in the size frame of the
 /// instance.
-fn add_size_places(ctx: Ctx, heap: &mut Heap, places: &mut PlaceSet, instance: usize) {
+fn try_size_places<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    places: &mut PlaceSet,
+    instance: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
     let d = crate::eval::cells::instance_definition(heap, instance);
-    match ctx.definition(d) {
+    let definition = match ctx.definition(d) {
         None => panic!("BUG: the definition of an instance is of the program"),
-        Some(definition) => {
-            let mut t = 0;
-            while t < definition.tables.len() {
-                let mut r = 0;
-                while r < definition.tables[t].rows.len() {
-                    let frame = make_frame(heap, instance, None);
-                    let expr = ctx.size_of_expr(
-                        definition.tables[t].measure,
-                        definition.tables[t].rows[r].name,
-                    );
-                    places.add(Place { frame, expr });
-                    r += 1;
-                }
-                t += 1;
-            }
+        Some(definition) => definition,
+    };
+    let mut t = 0;
+    loop {
+        if t >= definition.tables.len() {
+            return Ok(());
         }
+        add_table_sizes(ctx, heap, places, instance, &definition.tables[t], host)?;
+        t += 1;
+    }
+}
+
+fn add_table_sizes<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    places: &mut PlaceSet,
+    instance: usize,
+    table: &Table,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut r = 0;
+    loop {
+        if r >= table.rows.len() {
+            return Ok(());
+        }
+        let frame = host.frame(heap, instance, None)?;
+        let expr = ctx.size_of_expr(table.measure, table.rows[r].name);
+        places.try_add(Place { frame, expr }, host)?;
+        r += 1;
     }
 }
 
 /// The places of the body of a list operator in the frame of each element of its list, when the
 /// list has a value (Lean `MayRead.element`), added to the places found so far.
-fn add_element_places(
+fn add_element_places<M: TotalHost>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
     trail: &mut Trail,
     places: &mut PlaceSet,
     p: Place,
-) -> Result<(), Stop> {
+    host: M,
+) -> Result<M, Stop> {
     if let Some((l, b)) = body_op(&ctx.program.exprs.nodes[p.expr]) {
         let lp = Place {
             frame: p.frame,
             expr: l,
         };
-        run_place_on(ctx, heap, memo, trail, lp)?;
+        let mut next = host.visit(ctx, heap, memo, trail, lp)?;
         if let Some(v) = value_of_place(memo, lp) {
             if let Some(n) = list_len(heap, v) {
-                let mut j = 0;
                 storage::room(heap.cells.len())?;
                 storage::room(places.places.len())?;
-                while j < n {
-                    let t = crate::eval::cells::element(heap, v, j);
-                    let f = frame_extend(heap, p.frame, p.expr, t, j + 1);
-                    places.add(Place { frame: f, expr: b });
-                    j += 1;
-                }
+                add_bodies(heap, places, p, b, v, n, &mut next)?;
             }
         }
+        return Ok(next);
     }
-    Ok(())
+    Ok(host)
+}
+
+fn add_bodies<M: crate::eval::steps_lists::MapBuffer + IndexBuffer + Slot<Place>>(
+    heap: &mut Heap,
+    places: &mut PlaceSet,
+    place: Place,
+    body: usize,
+    value: usize,
+    count: usize,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut k = 0;
+    loop {
+        if k >= count {
+            return Ok(());
+        }
+        let (p, next) = crate::eval::steps_lists::body_place(heap, place, value, k, body, host)?;
+        places.try_add(p, host)?;
+        k = next;
+    }
 }
 
 /// The places that the rule of a place reads, which the machine kept when it made its entry, and
 /// the parts of its expression in its frame (Lean `MayRead.read` and `MayRead.part`), once the
 /// place has an entry.
-fn rule_places(ctx: Ctx, memo: &Memo, trail: &Trail, p: Place) -> PlaceSet {
+fn try_rule_places<M: IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    memo: &Memo,
+    trail: &Trail,
+    p: Place,
+    host: &mut M,
+) -> Result<PlaceSet, Stop> {
     let reads = match memo.index_of(p) {
         None => panic!("BUG: a place has an entry once the machine is run from it"),
         Some(i) => &trail.reads[i],
     };
-    let mut places = PlaceSet::new();
-    let mut k = 0;
-    while k < reads.len() {
-        places.add(reads[k]);
-        k += 1;
-    }
+    let places = PlaceSet::try_new(host)?;
+    let places = add_reads(places, reads, host)?;
     let node = &ctx.program.exprs.nodes[p.expr];
-    let count = outside_len(node);
+    add_parts(places, node, p.frame, outside_len(node), host)
+}
+
+fn add_reads<M: IndexBuffer + Slot<Place>>(
+    mut places: PlaceSet,
+    reads: &[Place],
+    host: &mut M,
+) -> Result<PlaceSet, Stop> {
     let mut k = 0;
-    while k < count {
-        places.add(Place {
-            frame: p.frame,
-            expr: part(node, k),
-        });
+    loop {
+        if k >= reads.len() {
+            return Ok(places);
+        }
+        places.try_add(reads[k], host)?;
         k += 1;
     }
-    places
+}
+
+fn add_parts<M: IndexBuffer + Slot<Place>>(
+    mut places: PlaceSet,
+    node: &Node,
+    frame: usize,
+    count: usize,
+    host: &mut M,
+) -> Result<PlaceSet, Stop> {
+    let mut k = 0;
+    loop {
+        if k >= count {
+            return Ok(places);
+        }
+        let p = Place {
+            frame,
+            expr: part(node, k),
+        };
+        places.try_add(p, host)?;
+        k += 1;
+    }
 }
 
 /// Only these values can contain pending elements or instances.
@@ -741,61 +939,265 @@ fn has_value_places(heap: &Heap, value: usize) -> bool {
 /// The places that the value of a place gives, added to the places found so far: the places it
 /// gives as a swept value (`swept_by_value`), and the size of each unit of the tables of each
 /// instance inside it.
-fn add_value_places(
+fn add_value_places<M: FrameBuffer + IndexBuffer + Slot<Place> + SearchBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &Memo,
-    places: &mut PlaceSet,
+    places: PlaceSet,
     p: Place,
-) -> Result<(), Stop> {
+    host: &mut M,
+) -> Result<PlaceSet, Stop> {
     if let Some(v) = value_of_place(memo, p) {
         if !has_value_places(heap, v) {
+            return Ok(places);
+        }
+        let (swept, instances) = swept_by_value(ctx, heap, v, host)?;
+        storage::room(places.places.len())?;
+        let mut merged = add_reads(places, &swept, host)?;
+        add_sizes(ctx, heap, &mut merged, &instances, host)?;
+        return Ok(merged);
+    }
+    Ok(places)
+}
+
+fn add_sizes<M: FrameBuffer + IndexBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    places: &mut PlaceSet,
+    instances: &[usize],
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut i = 0;
+    loop {
+        if i >= instances.len() {
             return Ok(());
         }
-        let swept = swept_by_value(ctx, heap, v)?;
+        storage::room(heap.cells.len())?;
         storage::room(places.places.len())?;
-        let mut k = 0;
-        while k < swept.len() {
-            places.add(swept[k]);
-            k += 1;
-        }
-        let scan = scan_value(heap, v);
-        let mut i = 0;
-        while i < scan.instances.len() {
-            storage::room(heap.cells.len())?;
-            storage::room(places.places.len())?;
-            add_size_places(ctx, heap, places, scan.instances[i]);
-            i += 1;
-        }
+        try_size_places(ctx, heap, places, instances[i], host)?;
+        i += 1;
     }
-    Ok(())
 }
 
 /// Run the machine from a place of the request, and give the places of the request that it gives
 /// (Lean `PlacedStep`): the places its rule may read (`rule_places`, `add_element_places`), and
 /// the places its value gives (`add_value_places`).
-fn placed_from(
+fn placed_from<M: TotalHost>(
     ctx: Ctx,
     heap: &mut Heap,
     memo: &mut Memo,
     trail: &mut Trail,
     p: Place,
-) -> Result<Vec<Place>, Stop> {
-    run_place_on(ctx, heap, memo, trail, p)?;
-    let mut places = rule_places(ctx, memo, trail, p);
-    add_element_places(ctx, heap, memo, trail, &mut places, p)?;
-    add_value_places(ctx, heap, memo, &mut places, p)?;
-    Ok(places.places)
+    host: M,
+) -> Result<(Vec<Place>, M), Stop> {
+    let mut next = host.visit(ctx, heap, memo, trail, p)?;
+    let mut places = try_rule_places(ctx, memo, trail, p, &mut next)?;
+    let mut last = add_element_places(ctx, heap, memo, trail, &mut places, p, next)?;
+    let places = add_value_places(ctx, heap, memo, places, p, &mut last)?;
+    Ok((places.places, last))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::scan_value;
     use crate::eval::cells::{make_instance, thunk_pending, thunk_ready, value_inst};
     use crate::eval::heap::{number_draft, Cell, Draft, Heap, Row};
     use crate::eval::outcome::{same_place, Place};
     use crate::eval::stacks::IdStack;
     use crate::math::rationals;
+
+    #[test]
+    fn rule_places_keep_the_first_occurrence_across_index_growth() {
+        use super::{add_reads, PlaceSet};
+        use crate::eval::storage::Reservations;
+
+        let reads: Vec<_> = (0..35)
+            .map(|i| Place {
+                frame: i / 7,
+                expr: i % 7,
+            })
+            .collect();
+        let places = Reservations::check_prefixes(|host| {
+            let empty = PlaceSet::try_new(host)?;
+            let set = add_reads(empty, &reads, host)?;
+            let before = host.sizes.len();
+            host.grants = before;
+            let set = add_reads(set, &reads, host)?;
+            assert_eq!(host.sizes.len(), before);
+            Ok(set)
+        });
+        assert_eq!(places.places.len(), reads.len());
+        for (observed, original) in places.places.iter().zip(reads) {
+            assert!(same_place(*observed, original));
+        }
+    }
+
+    #[test]
+    fn member_and_unit_frames_stop_at_each_growth_and_reuse_all_duplicates() {
+        use super::{try_member_places, try_size_places, Ctx, PlaceSet};
+        use crate::eval::cells::{frame_instance, frame_owner};
+        use crate::eval::request::Request;
+        use crate::eval::storage::Reservations;
+
+        let prepared = crate::eval::tests::family_with_units();
+        let data = Request::new();
+        let ctx = Ctx::new(&prepared, &data);
+        let (heap, instance, places) = Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let instance = make_instance(&mut heap, 0, 0, Vec::new());
+            let mut places = PlaceSet::try_new(host)?;
+            try_member_places(ctx, &mut heap, &mut places, instance, host)?;
+            try_size_places(ctx, &mut heap, &mut places, instance, host)?;
+            let before = host.sizes.len();
+            host.grants = before;
+            try_member_places(ctx, &mut heap, &mut places, instance, host)?;
+            try_size_places(ctx, &mut heap, &mut places, instance, host)?;
+            assert_eq!(host.sizes.len(), before);
+            Ok((heap, instance, places.places))
+        });
+        assert_eq!(places.len(), 53);
+        for (i, p) in places.iter().enumerate() {
+            assert_eq!(frame_instance(&heap, p.frame), instance);
+            if i < 35 {
+                assert_eq!(frame_owner(&heap, p.frame), Some(i));
+                assert_eq!(p.expr, ctx.member_expr(0, i).unwrap());
+            } else {
+                assert_eq!(frame_owner(&heap, p.frame), None);
+                assert_eq!(p.frame, places[35].frame);
+                assert_eq!(p.expr, ctx.size_of_expr(0, i - 35));
+            }
+        }
+    }
+
+    #[test]
+    fn total_sweep_reuses_instance_ids_and_binds_every_occurrence_in_order() {
+        use super::{add_bodies, swept_by_value, Ctx, PlaceSet};
+        use crate::eval::cells::{frame_binder, frame_instance, frame_positions, make_frame};
+        use crate::eval::request::Request;
+        use crate::eval::storage::Reservations;
+
+        let prepared = crate::eval::tests::family_with_units();
+        let data = Request::new();
+        let ctx = Ctx::new(&prepared, &data);
+        let (heap, members, ids, bodies, rows, instance) = Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let instance = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, instance, Some(0));
+            let value = value_inst(&mut heap, instance);
+            let row = thunk_ready(&mut heap, value);
+            let rows = [row; 17];
+            let list = heap.intern(Draft::List(&rows));
+            let (members, ids) = swept_by_value(ctx, &mut heap, list, host)?;
+            let mut bodies = PlaceSet::try_new(host)?;
+            let place = Place { frame, expr: 0 };
+            add_bodies(&mut heap, &mut bodies, place, 1, list, rows.len(), host)?;
+            Ok((heap, members, ids, bodies.places, rows, instance))
+        });
+        assert_eq!(ids, [instance]);
+        assert_eq!(members.len(), 35);
+        for (i, p) in members.iter().enumerate() {
+            assert_eq!(frame_instance(&heap, p.frame), instance);
+            assert_eq!(p.expr, ctx.member_expr(0, i).unwrap());
+        }
+        assert_eq!(bodies.len(), rows.len());
+        for (i, p) in bodies.iter().enumerate() {
+            assert_eq!(p.expr, 1);
+            assert_eq!(frame_positions(&heap, p.frame), [i + 1]);
+            assert_eq!(frame_binder(&heap, p.frame, 0), Some(rows[i]));
+        }
+    }
+
+    #[test]
+    fn total_value_merge_keeps_prior_places_before_members_and_sizes() {
+        use super::{add_value_places, Ctx, Entry, Memo, Outcome, PlaceSet};
+        use crate::eval::cells::{frame_instance, frame_owner, make_frame};
+        use crate::eval::request::Request;
+        use crate::eval::storage::Reservations;
+
+        let prepared = crate::eval::tests::family_with_units();
+        let data = Request::new();
+        let ctx = Ctx::new(&prepared, &data);
+        let (heap, places, instance) = Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let instance = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, instance, Some(11));
+            let expr = ctx.member_expr(0, 11).unwrap();
+            let place = Place { frame, expr };
+            let value = value_inst(&mut heap, instance);
+            let row = thunk_ready(&mut heap, value);
+            let list = heap.intern(Draft::List(&[row, row]));
+            let mut memo = Memo::new();
+            memo.push(Entry {
+                place,
+                outcome: Outcome::Val(list),
+            });
+            let mut seed = PlaceSet::try_new(host)?;
+            seed.try_add(place, host)?;
+            let found = add_value_places(ctx, &mut heap, &memo, seed, place, host)?;
+            Ok((heap, found.places, instance))
+        });
+        assert_eq!(places.len(), 53);
+        let owners = [11].into_iter().chain((0..35).filter(|i| *i != 11));
+        for (p, owner) in places[..35].iter().zip(owners) {
+            assert_eq!(frame_instance(&heap, p.frame), instance);
+            assert_eq!(frame_owner(&heap, p.frame), Some(owner));
+            assert_eq!(p.expr, ctx.member_expr(0, owner).unwrap());
+        }
+        for (i, p) in places[35..].iter().enumerate() {
+            assert_eq!(frame_instance(&heap, p.frame), instance);
+            assert_eq!(frame_owner(&heap, p.frame), None);
+            assert_eq!(p.expr, ctx.size_of_expr(0, i));
+        }
+    }
+
+    #[test]
+    fn total_reads_grow_only_when_a_completed_entry_needs_a_slot() {
+        use super::{run_on_stack, Ctx, Memo, PlaceStack, Stop, Trail};
+        use crate::eval::request::Request;
+        use crate::eval::stacks::CheckedStack;
+        use crate::eval::storage::Reservations;
+        use crate::eval::tests::given_program;
+
+        let prepared = given_program(Some(9));
+        let request = Request::new();
+        let ctx = Ctx::new(&prepared, &request);
+        let run = |capacity, grants| {
+            let mut heap = Heap::new();
+            let root = ctx.root_places(&mut heap)[0];
+            let mut memo = Memo::new();
+            let mut trail = Trail::new(ctx, true);
+            trail.reads = Vec::with_capacity(capacity);
+            let mut stack = CheckedStack {
+                stack: PlaceStack::new(),
+                host: Reservations {
+                    sizes: vec![13],
+                    grants,
+                },
+            };
+            let result = run_on_stack(ctx, &mut heap, &mut memo, &mut trail, root, &mut stack);
+            if result.is_ok() {
+                let prior = stack.host.sizes.len();
+                run_on_stack(ctx, &mut heap, &mut memo, &mut trail, root, &mut stack).unwrap();
+                assert_eq!(stack.host.sizes.len(), prior);
+                assert_eq!(trail.reads.len(), memo.entries.len());
+                assert_eq!(trail.reads.len(), 2);
+                assert!(trail.reads[0].is_empty());
+                assert_eq!(trail.reads[1].len(), 1);
+                assert!(same_place(trail.reads[1][0], memo.entries[0].place));
+            }
+            (result, stack.host.sizes)
+        };
+
+        let (result, requests) = run(0, usize::MAX);
+        result.unwrap();
+        let (result, spare) = run(2, usize::MAX);
+        result.unwrap();
+        assert_eq!(requests.len(), spare.len() + 2);
+        for grants in 1..requests.len() {
+            let (result, observed) = run(0, grants);
+            assert!(matches!(result, Err(Stop::Refused)));
+            assert_eq!(observed, requests[..=grants]);
+        }
+    }
 
     /// The walk as it was: lists searched for what they have.
     fn scan_by_search(heap: &Heap, value: usize) -> (Vec<Place>, Vec<usize>) {
@@ -930,7 +1332,15 @@ mod tests {
                 ];
                 values.push(heap.intern(Draft::Keyed(&rows, &[])));
             }
-            let scan = scan_value(&heap, list);
+            let scan = super::try_scan_value(&heap, list, &mut super::Direct).unwrap();
+            let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
+                super::try_scan_value(&heap, list, host)
+            });
+            assert_eq!(checked.instances, scan.instances);
+            assert_eq!(checked.places.places.len(), scan.places.places.len());
+            for (actual, expected) in checked.places.places.iter().zip(&scan.places.places) {
+                assert!(same_place(*actual, *expected));
+            }
             let (places, instances) = scan_by_search(&heap, list);
             assert_eq!(scan.places.places.len(), places.len());
             let mut p = 0;

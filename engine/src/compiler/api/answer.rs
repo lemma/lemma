@@ -29,7 +29,7 @@ fn on_demand<T>(part: Result<T, crate::runtime::RequestError>) -> T {
 
 /// Results of one evaluation. Index a declared root or use [`Answer::get`] for a nested path.
 ///
-/// Nested results, texts, explanations and dependencies are computed when they are first read.
+/// Root and nested results, texts, explanations and dependencies are computed when they are first read.
 /// Reading them panics when the host cannot address the storage they need.
 pub struct Answer {
     formats: Arc<AnswerFormats>,
@@ -71,6 +71,7 @@ impl Answer {
 
     /// Public root members in source order.
     pub fn iter(&self) -> impl ExactSizeIterator<Item = (&str, &Outcome)> {
+        on_demand(self.state.borrow_mut().read_all());
         self.labels
             .keys()
             .map(|name| (name.as_str(), &self[name.as_str()]))
@@ -95,15 +96,13 @@ impl Answer {
     }
 
     fn root(&self, name: &str) -> Option<&Outcome> {
-        let &label = self
+        let (index, _, &label) = self
             .labels
-            .get(name)
-            .or_else(|| self.labels.get(&name.to_ascii_lowercase()))?;
-        Some(self.roots[label].get_or_init(|| {
-            let result = self
-                .state
-                .borrow()
-                .outcome(label)
+            .get_full(name)
+            .or_else(|| self.labels.get_full(&name.to_ascii_lowercase()))?;
+        // Public names are dense in declaration order even when labels have gaps.
+        Some(self.roots[index].get_or_init(|| {
+            let result = on_demand(self.state.borrow_mut().read_member(label))
                 .expect("BUG: missing root outcome");
             Outcome::new(
                 self.state.clone(),
@@ -120,30 +119,6 @@ impl Index<&str> for Answer {
     fn index(&self, name: &str) -> &Outcome {
         self.root(name)
             .unwrap_or_else(|| panic!("unknown root member {name}"))
-    }
-}
-
-impl AnswerFormats {
-    /// Calendar helpers are applications in Core. Their public owner is the
-    /// authored expression in the calling instance, including any row prefix.
-    fn calendar_caller(
-        &self,
-        path: &[Segment],
-    ) -> Option<(usize, &crate::runtime::Identity, &str)> {
-        if self.calendar_subjects.is_empty() {
-            return None;
-        }
-        path.iter().enumerate().find_map(|(i, part)| {
-            let Segment::Application(name) = part else {
-                return None;
-            };
-            let (definition, subject) = self.calendar_subjects.get(name)?;
-            Some((
-                i,
-                &self.execution.sources().definitions[*definition].identity,
-                subject.as_str(),
-            ))
-        })
     }
 }
 
@@ -304,37 +279,6 @@ impl Explanation {
     }
 }
 
-impl Requirement {
-    fn bound_message(
-        &self,
-        kind: Option<&crate::compiler::parsing::PrimitiveKind>,
-    ) -> Option<&'static str> {
-        use crate::compiler::parsing::PrimitiveKind::*;
-        let range = matches!(
-            kind,
-            Some(NumberRange | MeasureRange | DateRange | TimeRange | RatioRange)
-        );
-        match self {
-            Self::Length => Some("The text must have the specified length."),
-            Self::Options => Some("The value must be one of the available options."),
-            Self::EmptyAverage => Some("Cannot compute the average of an empty list."),
-            Self::Lower => Some("The lower endpoint is below the minimum"),
-            Self::Upper => Some("The upper endpoint is above the maximum"),
-            Self::Above if range => Some("The span width must be above the bound"),
-            Self::Below if range => Some("The span width must be below the bound"),
-            Self::Above => Some("The value must be above the bound"),
-            Self::Below => Some("The value must be below the bound"),
-            Self::LowerExclusive => Some("The lower endpoint must be above the bound"),
-            Self::UpperExclusive => Some("The upper endpoint must be below the bound"),
-            Self::Minimum if range => Some("The span is below the minimum width"),
-            Self::Maximum if range => Some("The span is above the maximum width"),
-            Self::Minimum => Some("The value is below the minimum"),
-            Self::Maximum => Some("The value is above the maximum"),
-            _ => None,
-        }
-    }
-}
-
 pub use crate::runtime::{Requirement, Value, Violation};
 
 fn decode_result(state: &State, result: CoreOutcome) -> Option<Value> {
@@ -417,30 +361,10 @@ impl Outcome {
         state: &crate::runtime::SharedAnswer,
         outcome: CoreOutcome,
     ) -> Vec<Violation> {
-        let sources = state.outcome_sources(outcome);
-        sources
+        state
+            .outcome_sources(outcome)
             .into_iter()
-            .map(|mut v| {
-                if let Some((prefix, _, subject)) = self.0.formats.calendar_caller(&v.path) {
-                    v.path.truncate(prefix);
-                    v.path.push(Segment::Member(subject.to_owned()));
-                }
-                let kind = match v.path.as_slice() {
-                    [Segment::Member(name)] => self
-                        .0
-                        .formats
-                        .primitives
-                        .get(&self.0.formats.public)
-                        .and_then(|kinds| kinds.get(name)),
-                    _ => None,
-                };
-                let mut violation = Violation::from(v);
-                if violation.message.is_none() {
-                    violation.message =
-                        violation.requirement.bound_message(kind).map(str::to_owned);
-                }
-                violation
-            })
+            .map(Violation::from)
             .collect()
     }
 

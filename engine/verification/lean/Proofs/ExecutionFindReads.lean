@@ -121,7 +121,7 @@ theorem StrictHost.find_reads {src : outcome.Place} {le : Expr} {tail : Option o
       rw [inc,spec_ok] at eq
       scalar_tac
   obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read src)
-  unfold steps_lists.one_read copies.one_place alloc.vec.Vec.with_capacity at hrv
+  unfold copies.one_place alloc.vec.Vec.with_capacity at hrv
   simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
     uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,hrv] at run
   obtain ⟨⟨dst,rs⟩,loopRun,last⟩ := (bind_eq_ok ..).mp run

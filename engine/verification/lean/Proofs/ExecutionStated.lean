@@ -20,7 +20,7 @@ variable {M : Type} {host : storage.Storage M} {m : Machine} {live : M → List 
     {c : Ctx} {f goal : Usize} {Φ : Frame} {vs : alloc.vec.Vec Usize}
     {xs : List Value} {answer : outcome.Outcome}
 
-/-- A source can be bare, store the ordered arguments of a stated
+/-- A source can be bare, store the ordered arguments of a
 requirement, retain an exact scale or describe an expected type. They share the subject and violation. -/
 inductive SingleCause (host : storage.Storage M) (ctx : context.Ctx) (h : heap.Heap) (f : Usize) :
     heap.Requirement → heap.ReqDraft → Nat →
@@ -31,11 +31,21 @@ inductive SingleCause (host : storage.Storage M) (ctx : context.Ctx) (h : heap.H
       SingleCause host ctx h f (.Stated goal vs) (.Stated goal vs.deref) vs.val.length
         (fun heap owner => heap.try_stated host owner goal vs.deref)
         (outcomes.try_raise_stated host ctx h f goal vs.deref)
-  | noMatch {vs : alloc.vec.Vec Usize} {xs : List Value}
-      (values : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val h) (ids vs) xs) :
-      SingleCause host ctx h f (.Match vs) (.Match vs.deref) vs.val.length
+  | noMatch {vs : alloc.vec.Vec Usize} {xs : List Value} {arity : Nat}
+      (values : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val h) (ids vs) xs) (few : vs.val.length ≤ arity) :
+      SingleCause host ctx h f (.Match vs) (.Match vs.deref) arity
         (fun heap owner => heap.try_match host owner vs.deref)
         (outcomes.try_raise_match host ctx h f vs.deref)
+  | domain (op : ir.syntax.Op) {vs : alloc.vec.Vec Usize} {xs : List Value}
+      (values : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val h) (ids vs) xs) :
+      SingleCause host ctx h f (.InsideDomain op vs) (.InsideDomain op vs.deref) vs.val.length
+        (fun heap owner => heap.try_primitive_source host owner (.InsideDomain op vs))
+        (outcomes.try_raise_primitive host ctx h f (.InsideDomain op vs))
+  | precision (op : ir.syntax.Op) {vs : alloc.vec.Vec Usize} {xs : List Value}
+      (values : List.Forall₂ (ValueRep ctx.program.exprs.nodes.val h) (ids vs) xs) :
+      SingleCause host ctx h f (.PrecisionEnough op vs) (.PrecisionEnough op vs.deref) vs.val.length
+        (fun heap owner => heap.try_primitive_source host owner (.PrecisionEnough op vs))
+        (outcomes.try_raise_primitive host ctx h f (.PrecisionEnough op vs))
   | scale {measure unit : Usize} {value : math.rationals.Rational}
       (valid : Rational.Valid value) :
       SingleCause host ctx h f (.ScalePositive measure unit value)
@@ -98,12 +108,26 @@ private theorem SingleCause.insert (cause : SingleCause host ctx h f req draft c
         width here paid (by omega) (by omega) valid.inv.few.1
         (by simp [deref_val]) (stated_payload owner goal vs.deref) source
     exact ⟨_,.store (le_max_right _ _) (by decide) charge,next,call⟩
-  | @noMatch vs xs values =>
+  | @noMatch vs xs arity values few =>
     obtain ⟨_,charge,next,call⟩ :=
       b.collect.complete (bound := h.cells.val.length + 2) (length := vs.val.length)
         width here paid (by omega) (by omega) valid.inv.few.1
         (by simp [deref_val]) (match_payload owner vs.deref) source
-    exact ⟨_,.store (le_max_right _ _) (by decide) charge,next,call⟩
+    exact ⟨_,.store (few.trans (le_max_right _ _)) (by decide) charge,next,call⟩
+  | @domain op vs xs values =>
+    obtain ⟨_,charge,next,call⟩ :=
+      b.collect.complete (bound := h.cells.val.length + 2) (length := vs.val.length)
+        width here paid (by omega) (by omega) valid.inv.few.1
+        (by simp [deref_val]) (domain_payload owner op vs.deref) source
+    exact ⟨_,.store (le_max_right _ _) (by decide) charge,next,by
+      simpa only [heap.Heap.try_primitive_source,heap.req_draft,bind_ok,show vs.deref.len = vs.len by apply usize_ext; simp] using call⟩
+  | @precision op vs xs values =>
+    obtain ⟨_,charge,next,call⟩ :=
+      b.collect.complete (bound := h.cells.val.length + 2) (length := vs.val.length)
+        width here paid (by omega) (by omega) valid.inv.few.1
+        (by simp [deref_val]) (precision_payload owner op vs.deref) source
+    exact ⟨_,.store (le_max_right _ _) (by decide) charge,next,by
+      simpa only [heap.Heap.try_primitive_source,heap.req_draft,bind_ok,show vs.deref.len = vs.len by apply usize_ext; simp] using call⟩
   | @scale measure unit value good =>
     simp only [heap.Heap.try_scale_positive,number_draft_eq,bind_ok]
     cases value with
@@ -156,46 +180,16 @@ private theorem SingleCause.insert (cause : SingleCause host ctx h f req draft c
       width here paid trivial (by omega) (by omega) source
     exact ⟨_,.store (Nat.zero_le _) (by decide) charge,next,call⟩
 
-theorem StrictHost.raise_single (b : StrictHost host m live)
+theorem StrictHost.subject (b : StrictHost host m live)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
-    (env : CtxRep ctx h c) (wf : WfCtx ctx h)
+    (valid : WfHeap ctx.program.exprs.nodes.val h)
     (frame : FrameRep ctx.program.exprs.nodes.val h f.val Φ)
-    (room : h.cells.val.length + 4 ≤ Usize.max)
-    (cause : SingleCause host ctx h f req draft count write attempt)
-    (ordinary : outcomes.raise ctx h f req = ok (answer,out)) :
-    ∃ writes, StrictWrites h.cells.val.length count writes ∧ ∃ next,
-      (attempt state = ok (.Ok answer,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
-      ∃ reason partialHeap, attempt state = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
-        WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
-  have valid := wf.2.2.1
-  obtain ⟨owner,h1,subject,d,first,_,rep⟩ := s1_spec_exists_pair
-    (s1_subject env.1 wf.2.2.2.2 rfl valid wf.1.1 (by omega) frame)
-  have size := first.2.2.2.1
-  have converted : heap.req_draft req = ok draft := by
-    cases cause <;> simp [heap.req_draft,number_draft_eq]
-  have parts : ∀ j ∈ reqDraftParts draft, j < h1.cells.val.length := by
-    cases cause with
-    | stated values | noMatch values =>
-      simpa [reqDraftParts,ids,deref_val] using s1_values_lt (heapExtends_values first.1 values)
-    | count value | rejectedStep value =>
-      simpa [reqDraftParts] using (heapExtends_value first.1 value).lt
-    | empty | present | limit | shape | scale | exactLimit | zeroDivisor => simp [reqDraftParts]
-  obtain ⟨src,h2,source,second⟩ := s1_intern first.2.1 (.Source owner draft)
-    (fun no => False.elim no) (by
-      intro i hi
-      simp only [draftParts,List.mem_cons] at hi
-      rcases hi with rfl | hi
-      · exact SubjectRep.lt rep
-      · exact parts i hi)
-    (by
-      cases cause with
-      | scale good => exact ⟨_,rfl,good⟩
-      | _ => trivial)
-    (by cases cause <;> trivial) (by cases cause <;> trivial) (by omega)
-  have size2 := second.2.2.2.1
-  simp only [outcomes.raise,outcomes.source,subject,converted,source,lift_ok,bind_ok,uncurry] at ordinary
-  obtain ⟨⟨id,dst⟩,create,done⟩ := (bind_eq_ok ..).mp ordinary
-  cases ok_injective done
+    (room : h.cells.val.length + 4 ≤ Usize.max) {owner : Usize} {h1 : heap.Heap}
+    (subject : outcomes.subject ctx h f = ok (owner,h1)) (count : Nat) :
+    ∃ w, StrictWrites h.cells.val.length count w ∧ ∃ s,
+      (outcomes.try_subject host ctx h f state = ok (.Ok owner,h1,s) ∧ live s (prior ++ w) ∧
+        Passed m (prior ++ w)) ∨ ∃ reason, outcomes.try_subject host ctx h f state =
+        ok (.Err reason,h,s) ∧ GrowthStop m (prior ++ w) reason := by
   unfold outcomes.subject at subject
   obtain ⟨⟨path,member⟩,about,rest⟩ := (bind_eq_ok ..).mp subject
   obtain ⟨rows,inspect,intern⟩ := (bind_eq_ok ..).mp rest
@@ -217,28 +211,66 @@ theorem StrictHost.raise_single (b : StrictHost host m live)
       min_self] at this
     rw [deref_val]
     omega
-  have subjectRun : ∃ w, StrictWrites h.cells.val.length count w ∧ ∃ s,
-      (outcomes.try_subject host ctx h f state = ok (.Ok owner,h1,s) ∧ live s (prior ++ w) ∧
-        Passed m (prior ++ w)) ∨ ∃ reason, outcomes.try_subject host ctx h f state =
-        ok (.Err reason,h,s) ∧ GrowthStop m (prior ++ w) reason := by
-    simp only [outcomes.try_subject,about,bind_ok,uncurry,heap.Heap.try_subject,
-      core.result.Result.Insts.CoreOpsTry.branch]
-    obtain ⟨w1,c1,s1,⟨a1,l1,p1⟩ | ⟨reason,a1,stop⟩⟩ :=
-      b.rows (f := f) (acc := alloc.vec.Vec.new _) width here paid valid frame
-        (by simp [alloc.vec.Vec.new]; omega) collect count
-    case inr =>
-      refine ⟨_,c1,s1,.inr ⟨reason,?_,stop⟩⟩
-      simp [cells.try_enclosing,a1,uncurry,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from]
-    simp only [cells.try_enclosing,a1,uncurry,bind_ok]
-    obtain ⟨w2,c2,s2,⟨a2,l2,p2⟩ | ⟨reason,a2,stop⟩⟩ :=
-      b.subjects.complete width l1 p1 (by omega) (Nat.le_add_right _ 2)
-        valid.inv.few.2.2.2.2.2.1 (length := en.deref.val.length) (by simp) (subject_payload path member en.deref) intern
-    all_goals have paid2 := c1.append (.store (by omega) (by decide) c2)
-    · refine ⟨_,paid2,s2,.inl ⟨?_,by rwa [← List.append_assoc],by rwa [← List.append_assoc]⟩⟩
-      exact a2
-    · exact ⟨_,paid2,s2,.inr ⟨reason,a2,by rwa [← List.append_assoc]⟩⟩
+  simp only [outcomes.try_subject,about,bind_ok,uncurry,heap.Heap.try_subject,
+    core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨w1,c1,s1,⟨a1,l1,p1⟩ | ⟨reason,a1,stop⟩⟩ :=
+    b.rows (f := f) (acc := alloc.vec.Vec.new _) width here paid valid frame
+      (by simp [alloc.vec.Vec.new]; omega) collect count
+  case inr =>
+    refine ⟨_,c1,s1,.inr ⟨reason,?_,stop⟩⟩
+    simp [cells.try_enclosing,a1,uncurry,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+  simp only [cells.try_enclosing,a1,uncurry,bind_ok]
+  obtain ⟨w2,c2,s2,⟨a2,l2,p2⟩ | ⟨reason,a2,stop⟩⟩ :=
+    b.subjects.complete width l1 p1 (by omega) (Nat.le_add_right _ 2)
+      valid.inv.few.2.2.2.2.2.1 (length := en.deref.val.length) (by simp) (subject_payload path member en.deref) intern
+  all_goals have paid2 := c1.append (.store (by omega) (by decide) c2)
+  · refine ⟨_,paid2,s2,.inl ⟨?_,by rwa [← List.append_assoc],by rwa [← List.append_assoc]⟩⟩
+    exact a2
+  · exact ⟨_,paid2,s2,.inr ⟨reason,a2,by rwa [← List.append_assoc]⟩⟩
+
+theorem StrictHost.raise_single (b : StrictHost host m live)
+    (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
+    (env : CtxRep ctx h c) (wf : WfCtx ctx h)
+    (frame : FrameRep ctx.program.exprs.nodes.val h f.val Φ)
+    (room : h.cells.val.length + 4 ≤ Usize.max)
+    (cause : SingleCause host ctx h f req draft count write attempt)
+    (ordinary : outcomes.raise ctx h f req = ok (answer,out)) :
+    ∃ writes, StrictWrites h.cells.val.length count writes ∧ ∃ next,
+      (attempt state = ok (.Ok answer,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
+      ∃ reason partialHeap, attempt state = ok (.Err reason,partialHeap,next) ∧ HeapExtends h partialHeap ∧
+        WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
+  have valid := wf.2.2.1
+  obtain ⟨owner,h1,subject,d,first,_,rep⟩ := s1_spec_exists_pair
+    (s1_subject env.1 wf.2.2.2.2 rfl valid wf.1.1 (by omega) frame)
+  have size := first.2.2.2.1
+  have converted : heap.req_draft req = ok draft := by
+    cases cause <;> simp [heap.req_draft,number_draft_eq]
+  have parts : ∀ j ∈ reqDraftParts draft, j < h1.cells.val.length := by
+    cases cause with
+    | stated values | noMatch values _ | domain _ values | precision _ values =>
+      simpa [reqDraftParts,ids,deref_val] using s1_values_lt (heapExtends_values first.1 values)
+    | count value | rejectedStep value =>
+      simpa [reqDraftParts] using (heapExtends_value first.1 value).lt
+    | empty | present | limit | shape | scale | exactLimit | zeroDivisor => simp [reqDraftParts]
+  obtain ⟨src,h2,source,second⟩ := s1_intern first.2.1 (.Source owner draft)
+    (fun no => False.elim no) (by
+      intro i hi
+      simp only [draftParts,List.mem_cons] at hi
+      rcases hi with rfl | hi
+      · exact SubjectRep.lt rep
+      · exact parts i hi)
+    (by
+      cases cause with
+      | scale good => exact ⟨_,rfl,good⟩
+      | _ => trivial)
+    (by cases cause <;> trivial) (by cases cause <;> trivial) (by omega)
+  have size2 := second.2.2.2.1
+  simp only [outcomes.raise,outcomes.source,subject,converted,source,lift_ok,bind_ok,uncurry] at ordinary
+  obtain ⟨⟨id,dst⟩,create,done⟩ := (bind_eq_ok ..).mp ordinary
+  cases ok_injective done
+  have subjectRun := b.subject width here paid valid frame room subject count
   obtain ⟨_,paid2,s2,⟨a2,l2,p2⟩ | ⟨reason,a2,stop⟩⟩ := subjectRun
   case inr =>
     refine ⟨_,paid2,s2,.inr ⟨reason,h,?_,heapExtends_refl _,valid,stop⟩⟩

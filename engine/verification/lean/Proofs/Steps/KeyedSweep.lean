@@ -15,7 +15,9 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Link
 
 namespace Lemma.Proofs
 
-open Lemma.Ir
+open Lemma.Ir Ir.Execution Lemma.Link.Merge
+
+variable {M : Type} {c : SortHost M} {prior : List Event} {state : M} {limit : Nat}
 
 /-! ## Scalars -/
 
@@ -181,12 +183,12 @@ theorem kd_sweep_starts_spec (heap : eval.heap.Heap) {nodes : List ir.program.No
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (members : Slice Usize)
     (p : Usize) (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val) :
-    eval.keyed.sweep_group_loop0 heap rows vs members p (alloc.vec.Vec.new Usize) 0#usize
+    eval.keyed.range_order_loop heap rows vs members p (alloc.vec.Vec.new Usize) 0#usize
       ⦃ starts => ∃ xs, List.Forall₂ (ValueRep nodes heap) (starts.val.map (·.val)) xs ∧
         xs.length = members.val.length ∧ ∀ (j : Nat) (hj : j < xs.length)
           (hj' : j < members.val.length),
           scOf xs[j] = kdStart (kdShapeOf (kdPart rl p.val members.val[j].val)) ⦄ := by
-  unfold eval.keyed.sweep_group_loop0
+  unfold eval.keyed.range_order_loop
   have hmax := members.property
   apply loop.spec_decr_nat
     (measure := fun (s : alloc.vec.Vec Usize × Usize) => members.val.length - s.2.val)
@@ -195,7 +197,7 @@ theorem kd_sweep_starts_spec (heap : eval.heap.Heap) {nodes : List ir.program.No
         xs.length = s.2.val ∧ ∀ (j : Nat) (hj : j < xs.length) (hj' : j < members.val.length),
           scOf xs[j] = kdStart (kdShapeOf (kdPart rl p.val members.val[j].val)))
   · rintro ⟨starts, i⟩ ⟨hi, hl, xs, hxs, hxl, hxv⟩
-    unfold eval.keyed.sweep_group_loop0.body
+    unfold eval.keyed.range_order_loop.body
     simp only at hi hl hxl hxv hxs ⊢
     by_cases hlt : i < Slice.len members
     · simp only [hlt, ↓reduceIte]
@@ -430,7 +432,7 @@ theorem kd_end_of_spec (heap : eval.heap.Heap) (part : Usize) (v : Value)
     eval.keyed.end_of heap part ⦃ r => ∃ w e, ValueRep nodes heap r.val w ∧ scOf w = some e ∧
       kdEnd (kdShapeOf v) = some e ⦄ := by
   unfold eval.keyed.end_of
-  step with kd_shape_of_spec heap part v nodes hv as ⟨sh, hsh⟩
+  step with kd_kept_spec heap part v nodes hv hn as ⟨sh, hsh⟩
   cases sh with
   | Point a k =>
     obtain ⟨ha, s, hs, -⟩ := hsh
@@ -483,11 +485,209 @@ def KdLatest (nodes : List ir.program.Node) (heap : eval.heap.Heap) (ms ord : Li
     ValueRep nodes heap l.val (g (kdRow ms ord x)) ∧
     ∀ y < k, KdCovers K (kdShapeOf (g (kdRow ms ord x))) (kdShapeOf (g (kdRow ms ord y)))
 
-/-- The loop of `sweep_group` over the rows in the order of their starts: it marks each member
-whose part conflicts with the part of another member. -/
-theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
-    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
-    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (members : Slice Usize)
+section SweepStep
+
+variable {ms ord : List Nat} {g : Nat → Value} {st : Nat → Sc} {K k : Nat}
+  {nodes : List ir.program.Node} {heap : eval.heap.Heap} {l part : Usize}
+
+private theorem keptShape (H : SweepHyp ms ord g st K) {x : Nat} (hx : x < ord.length) :
+    kdShapeOf (g (kdRow ms ord x)) ≠ .never := by
+  intro never
+  have start := (H.start _ (kd_row_mem H hx)).1
+  rw [never] at start
+  cases start
+
+private theorem earlierConflict (H : SweepHyp ms ord g st K) (hk : k < ord.length)
+    {x : Nat} (hx : x < k)
+    (covers : ∀ y < k, KdCovers K (kdShapeOf (g (kdRow ms ord x))) (kdShapeOf (g (kdRow ms ord y)))) :
+    ¬ kdEndsBefore (kdShapeOf (g (kdRow ms ord x))) (st (kdRow ms ord k)) ↔
+      ∃ y < k, PartsConflict (g (kdRow ms ord y)) (g (kdRow ms ord k)) := by
+  constructor
+  · intro hn
+    exact ⟨x,hx,(kd_sweep_conf H hx.le hk).mpr hn⟩
+  · rintro ⟨y,hy,hc⟩ he
+    have := (kd_sweep_conf H hy.le hk).mp hc
+    exact this (covers y hy _ (H.start _ (kd_row_mem H hk)).2 he)
+
+private theorem laterConflict (H : SweepHyp ms ord g st K) (hk : k + 1 < ord.length) :
+    ¬ kdEndsBefore (kdShapeOf (g (kdRow ms ord k))) (st (kdRow ms ord (k + 1))) ↔
+      ∃ y, k < y ∧ y < ord.length ∧ PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+  constructor
+  · intro hn
+    exact ⟨k+1,by omega,hk,(kd_sweep_conf H (by omega) hk).mpr hn⟩
+  · rintro ⟨y,hy,hyl,hc⟩ he
+    have hn := (kd_sweep_conf H hy.le hyl).mp hc
+    have first := H.start _ (kd_row_mem H (x := k) (by omega))
+    exact hn (kd_endsBefore_mono first.1 (first.2.trans (H.start _ (kd_row_mem H hk)).2.symm)
+      he (kd_sweep_le H hy hyl))
+
+private theorem latest_first (rep : ValueRep nodes heap part.val (g (kdRow ms ord 0))) :
+    KdLatest nodes heap ms ord g K 1 (some part) := by
+  refine Or.inr ⟨part,0,rfl,by omega,rep,fun y hy => ?_⟩
+  obtain rfl : y = 0 := by omega
+  exact kd_covers_refl _ _
+
+private theorem latest_next (H : SweepHyp ms ord g st K) (hk : k < ord.length)
+    {x : Nat} (hx : x < k) (old : ValueRep nodes heap l.val (g (kdRow ms ord x)))
+    (covers : ∀ y < k, KdCovers K (kdShapeOf (g (kdRow ms ord x))) (kdShapeOf (g (kdRow ms ord y))))
+    (rep : ValueRep nodes heap part.val (g (kdRow ms ord k)))
+    {e : Sc} (endAt : kdEnd (kdShapeOf (g (kdRow ms ord k))) = some e)
+    {before : Bool} (result : before = true ↔ kdEndsBefore (kdShapeOf (g (kdRow ms ord x))) e) :
+    KdLatest nodes heap ms ord g K (k + 1) (some (if before then part else l)) := by
+  have first := H.start _ (kd_row_mem H (x := x) (by omega))
+  have second := H.start _ (kd_row_mem H hk)
+  have change := kd_covers_of_end first.1 first.2 second.1 second.2 endAt
+  split
+  next yes =>
+    have hc := change.1 (result.mp yes)
+    refine Or.inr ⟨part,k,rfl,by omega,rep,fun y hy => ?_⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hy with hy | rfl
+    · exact kd_covers_trans hc (covers y hy)
+    · exact kd_covers_refl _ _
+  next no =>
+    refine Or.inr ⟨l,x,rfl,by omega,old,fun y hy => ?_⟩
+    rcases Nat.lt_succ_iff_lt_or_eq.mp hy with hy | rfl
+    · exact covers y hy
+    · exact change.2 (fun done => no (result.mpr done))
+
+private theorem eitherConflict (hk : k < ord.length) {before later : Bool}
+    (earlier : before = true ↔ ∃ y < k, PartsConflict (g (kdRow ms ord y)) (g (kdRow ms ord k)))
+    (after : later = true ↔ ∃ y, k < y ∧ y < ord.length ∧
+      PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y))) :
+    (before || later) = true ↔ ∃ y < ord.length, y ≠ k ∧
+      PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+  rw [Bool.or_eq_true,earlier,after]
+  constructor
+  · rintro (⟨y,hy,hc⟩ | ⟨y,hy,hyl,hc⟩)
+    · exact ⟨y,by omega,by omega,kd_pc_symm hc⟩
+    · exact ⟨y,hyl,by omega,hc⟩
+  · rintro ⟨y,hyl,hne,hc⟩
+    rcases Nat.lt_or_gt_of_ne hne with h | h
+    · exact Or.inl ⟨y,h,kd_pc_symm hc⟩
+    · exact Or.inr ⟨y,h,hyl,hc⟩
+
+private def Following (nodes : List ir.program.Node) (heap : eval.heap.Heap)
+    (ms ord : List Nat) (st : Nat → Sc) (k : Nat) : Option Usize → Prop
+  | none => ¬ k + 1 < ord.length
+  | some id => k + 1 < ord.length ∧ ScalarAt nodes heap id (st (kdRow ms ord (k + 1)))
+
+private theorem sweep_step (H : SweepHyp ms ord g st K) (hk : k < ord.length)
+    {start : Usize} {latest next : Option Usize}
+    (rep : ValueRep nodes heap part.val (g (kdRow ms ord k)))
+    (hs : ScalarAt nodes heap start (st (kdRow ms ord k)))
+    (hn : Following nodes heap ms ord st k next)
+    (hl : KdLatest nodes heap ms ord g K k latest)
+    (live : c.Live limit prior state) :
+    eval.keyed.sweep_step c.limbs heap latest part start next state ⦃ r =>
+      c.Post limit prior (fun result =>
+        (result.1 = true ↔ ∃ y < ord.length, y ≠ k ∧
+          PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y))) ∧
+        KdLatest nodes heap ms ord g K (k + 1) (some result.2)) r ⦄ := by
+  obtain ⟨w,repStart,sc⟩ := hs
+  have kept := keptShape H hk
+  unfold eval.keyed.sweep_step
+  rcases hl with ⟨zero,rfl⟩ | ⟨l,x,rfl,hx,old,covers⟩
+  case inl =>
+    have early : false = true ↔ ∃ y < k, PartsConflict (g (kdRow ms ord y)) (g (kdRow ms ord k)) := by
+      simp [zero]
+    have latest : KdLatest nodes heap ms ord g K (k+1) (some part) := by
+      subst k
+      exact latest_first rep
+    cases next with
+    | none =>
+      change ¬ k + 1 < ord.length at hn
+      have late : false = true ↔ ∃ y, k < y ∧ y < ord.length ∧
+          PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+        simp only [Bool.false_eq_true,false_iff,not_exists,not_and]
+        intro y more lt
+        omega
+      simp only [spec_ok]
+      exact ⟨live,eitherConflict hk early late,latest⟩
+    | some first =>
+      obtain ⟨more,v,hv,sv⟩ := hn
+      obtain ⟨⟨r,t⟩,call,post⟩ := spec_imp_exists
+        (kd_ends_before_spec heap part first _ v _ nodes rep hv sv kept live)
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      cases r with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using post
+      | Ok b =>
+        obtain ⟨there,result⟩ := post
+        have late : (!b) = true ↔ ∃ y, k < y ∧ y < ord.length ∧
+            PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+          rw [← laterConflict H more,← result]; simp
+        simp
+        have hit := eitherConflict hk early late
+        cases b <;> exact ⟨there,hit,latest⟩
+  case inr =>
+    have oldKept := keptShape H (x := x) (by omega)
+    obtain ⟨⟨r,t⟩,call,post⟩ := spec_imp_exists
+      (kd_ends_before_spec heap l start _ w _ nodes old repStart sc oldKept live)
+    simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+    cases r with
+    | Err reason =>
+      simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from,SortHost.Post] using post
+    | Ok b =>
+    obtain ⟨there,result⟩ := post
+    have early : (!b) = true ↔ ∃ y < k, PartsConflict (g (kdRow ms ord y)) (g (kdRow ms ord k)) := by
+      rw [← earlierConflict H hk hx covers,← result]; simp
+    obtain ⟨endId,load,v,e,ve,se,he⟩ := spec_imp_exists (kd_end_of_spec heap part _ nodes rep kept)
+    cases next with
+    | none =>
+      change ¬ k + 1 < ord.length at hn
+      have late : false = true ↔ ∃ y, k < y ∧ y < ord.length ∧
+          PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+        simp only [Bool.false_eq_true,false_iff,not_exists,not_and]
+        intro y more lt
+        omega
+      obtain ⟨⟨last,u⟩,compare,finish⟩ := spec_imp_exists
+        (kd_ends_before_spec heap l endId _ v e nodes old ve se oldKept there)
+      simp only [load,compare,uncurry,bind_ok]
+      cases last with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using finish
+      | Ok test =>
+        obtain ⟨done,move⟩ := finish
+        have endResult := latest_next H hk hx old covers rep he move
+        have hit := eitherConflict hk early late
+        cases test <;> cases b <;> simp at hit endResult ⊢ <;>
+          exact ⟨done,by simpa using hit,endResult⟩
+    | some first =>
+      obtain ⟨more,a,ha,sa⟩ := hn
+      obtain ⟨⟨res,u⟩,testNext,afterNext⟩ := spec_imp_exists
+        (kd_ends_before_spec heap part first _ a _ nodes rep ha sa kept there)
+      simp only [testNext,uncurry,bind_ok]
+      cases res with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using afterNext
+      | Ok later =>
+      obtain ⟨seen,after⟩ := afterNext
+      have late : (!later) = true ↔ ∃ y, k < y ∧ y < ord.length ∧
+          PartsConflict (g (kdRow ms ord k)) (g (kdRow ms ord y)) := by
+        rw [← laterConflict H more,← after]; simp
+      obtain ⟨⟨last,z⟩,compare,finish⟩ := spec_imp_exists
+        (kd_ends_before_spec heap l endId _ v e nodes old ve se oldKept seen)
+      simp only [load,compare,uncurry,bind_ok]
+      cases last with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Post] using finish
+      | Ok test =>
+        obtain ⟨done,move⟩ := finish
+        have endResult := latest_next H hk hx old covers rep he move
+        have hit := eitherConflict hk early late
+        cases test <;> cases b <;> simp at hit endResult ⊢ <;>
+          exact ⟨done,by simpa using hit,endResult⟩
+
+end SweepStep
+
+/-- Extract the row and its stored start at every sorted position. -/
+theorem kd_order_access {nodes : List ir.program.Node} (heap : eval.heap.Heap)
+    (rows : Slice eval.heap.Row) (rl : List (Instance × List Value)) (members : Slice Usize)
     (p : Usize) (starts order : alloc.vec.Vec Usize) (xs : List Value) (K : Nat)
     (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val)
     (hxs : List.Forall₂ (ValueRep nodes heap) (starts.val.map (·.val)) xs)
@@ -496,18 +696,20 @@ theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
       scOf xs[j] = some (kdSt rl p.val members.val[j].val))
     (H : SweepHyp (members.val.map (·.val)) (order.val.map (·.val)) (kdPart rl p.val)
       (kdSt rl p.val) K)
-    (hon : order.val.length = members.val.length)
-    (marked : Slice Bool) (hml : marked.val.length = rows.val.length) :
-    eval.keyed.sweep_group_loop1 heap rows vs members p marked starts order none 0#usize ⦃ r =>
-      KdSet marked.val r.val (fun i => i ∈ members.val.map (·.val) ∧
-        ∃ j ∈ members.val.map (·.val), j ≠ i ∧
-          PartsConflict (kdPart rl p.val i) (kdPart rl p.val j)) ⦄ := by
+    : let ms := members.val.map (·.val)
+      let ord := order.val.map (·.val)
+      (∀ x (hx : x < ord.length), ∃ (h1 : (order.val[x]'(by simpa [ord] using hx)).val < members.val.length),
+        kdRow ms ord x = members.val[(order.val[x]'(by simpa [ord] using hx)).val].val) ∧
+      (∀ x < ord.length, KdRowAt rows rl p.val (kdRow ms ord x)) ∧
+      (∀ x (hx : x < ord.length), ∃ (h1 : (order.val[x]'(by simpa [ord] using hx)).val < xs.length),
+        ValueRep nodes heap (starts.val[(order.val[x]'(by simpa [ord] using hx)).val]'(by
+          have := hxs.length_eq; simp at this; omega)).val xs[(order.val[x]'(by simpa [ord] using hx)).val] ∧
+        scOf xs[(order.val[x]'(by simpa [ord] using hx)).val] = some (kdSt rl p.val (kdRow ms ord x))) := by
+  dsimp only
   set ms := members.val.map (·.val) with hmsd
   set ord := order.val.map (·.val) with hordd
-  set g := kdPart rl p.val with hgd
-  have hordl : ord.length = members.val.length := by simp [hordd, hon]
+  have mapped : ord.length = order.val.length := by simp [hordd]
   have hmsl : ms.length = members.val.length := by simp [hmsd]
-  have hmax := order.property
   have hrow : ∀ x (hx : x < ord.length), ∃ (h1 : order.val[x].val < members.val.length),
       kdRow ms ord x = members.val[order.val[x].val].val := by
     intro x hx
@@ -536,19 +738,45 @@ theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
     · obtain ⟨hj2, hv⟩ := kd_forall₂_getElem hxs (j := order.val[x].val) (by simp; omega)
       simpa using hv
     · rw [hre]; exact hxv _ h1 hi1
-  have hkind : ∀ x < ord.length, scKind (kdSt rl p.val (kdRow ms ord x)) = K :=
-    fun x hx => (H.start _ (kd_row_mem H hx)).2
-  have hst : ∀ x < ord.length, kdStart (kdShapeOf (g (kdRow ms ord x))) =
-      some (kdSt rl p.val (kdRow ms ord x)) :=
-    fun x hx => (H.start _ (kd_row_mem H hx)).1
-  unfold eval.keyed.sweep_group_loop1
+  exact ⟨hrow,hrowAt,hstart⟩
+
+/-- The loop of `sweep_group` over the rows in the order of their starts: it marks each member
+whose part conflicts with the part of another member. -/
+theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (members : Slice Usize)
+    (p : Usize) (starts order : alloc.vec.Vec Usize) (xs : List Value) (K : Nat)
+    (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val)
+    (hxs : List.Forall₂ (ValueRep nodes heap) (starts.val.map (·.val)) xs)
+    (hxl : xs.length = members.val.length)
+    (hxv : ∀ (j : Nat) (hj : j < xs.length) (hj' : j < members.val.length),
+      scOf xs[j] = some (kdSt rl p.val members.val[j].val))
+    (H : SweepHyp (members.val.map (·.val)) (order.val.map (·.val)) (kdPart rl p.val)
+      (kdSt rl p.val) K)
+    (hon : order.val.length = members.val.length)
+    (marked : Slice Bool) (hml : marked.val.length = rows.val.length)
+    (live : c.Live limit prior state) :
+    eval.keyed.sweep_group_loop c.limbs heap rows vs members p marked state starts order none 0#usize ⦃ result =>
+      c.Marked limit prior (fun r => KdSet marked.val r.val (fun i => i ∈ members.val.map (·.val) ∧
+        ∃ j ∈ members.val.map (·.val), j ≠ i ∧
+          PartsConflict (kdPart rl p.val i) (kdPart rl p.val j))) result ⦄ := by
+  set ms := members.val.map (·.val) with hmsd
+  set ord := order.val.map (·.val) with hordd
+  set g := kdPart rl p.val with hgd
+  have hordl : ord.length = members.val.length := by simp [hordd, hon]
+  have hmsl : ms.length = members.val.length := by simp [hmsd]
+  have hmax := order.property
+  have hsl : starts.val.length = xs.length := by simpa using hxs.length_eq
+  obtain ⟨hrow,hrowAt,hstart⟩ := kd_order_access heap rows rl members p starts order xs K hms hxs hxl hxv H
+  unfold eval.keyed.sweep_group_loop
   apply loop.spec_decr_nat
-    (measure := fun (s : Slice Bool × Option Usize × Usize) => ord.length - s.2.2.val)
-    (inv := fun s => s.2.2.val ≤ ord.length ∧ KdSet marked.val s.1.val (kdSwept ms ord g s.2.2.val) ∧
-      KdLatest nodes heap ms ord g K s.2.2.val s.2.1)
-  · rintro ⟨mk, latest, k⟩ ⟨hkn, hset, hlat⟩
-    simp only at hkn hset hlat ⊢
-    unfold eval.keyed.sweep_group_loop1.body
+    (measure := fun (s : Slice Bool × M × Option Usize × Usize) => ord.length - s.2.2.2.val)
+    (inv := fun s => c.Live limit prior s.2.1 ∧ s.2.2.2.val ≤ ord.length ∧
+      KdSet marked.val s.1.val (kdSwept ms ord g s.2.2.2.val) ∧
+      KdLatest nodes heap ms ord g K s.2.2.2.val s.2.2.1)
+  · rintro ⟨mk, machine, latest, k⟩ ⟨current, hkn, hset, hlat⟩
+    simp only at current hkn hset hlat ⊢
+    unfold eval.keyed.sweep_group_loop.body
     by_cases hk : k < alloc.vec.Vec.len order
     · simp only [hk, ↓reduceIte]
       have hk' : k.val < ord.length := by simp [hordd]; scalar_tac
@@ -565,121 +793,53 @@ theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
       step with kd_part_rep hs p hm2 as ⟨part, hpart⟩
       have hpart' : ValueRep nodes heap part.val (g (kdRow ms ord k.val)) := by
         rw [hre]; exact hpart
-      have hn_k : kdShapeOf (g (kdRow ms ord k.val)) ≠ .never := by rw [hre]; exact hm3
-      -- whether the row conflicts with a row before it
-      refine spec_bind (Pₘ := fun b => (b = true ↔ ∃ y < k.val,
-        PartsConflict (g (kdRow ms ord y)) (g (kdRow ms ord k.val)))) ?_ ?_
-      · rcases hlat with ⟨hk0, rfl⟩ | ⟨l, x, rfl, hx, hl, hcov⟩
-        · simp only [spec_ok, Bool.false_eq_true, false_iff, not_exists, not_and]
-          intro y hy; omega
-        · simp only
-          obtain ⟨h1, hsv, hsc⟩ := hstart k.val hk'
-          step as ⟨i2, hi2⟩
-          rw [hi2]
-          step with kd_ends_before_spec heap l _ (g (kdRow ms ord x)) xs[order.val[k.val].val]
-            (kdSt rl p.val (kdRow ms ord k.val)) nodes hl hsv hsc
-            (hrowAt x (by omega)).2.2 as ⟨b, hb⟩
-          simp only [decide_eq_true_eq]
-          rw [hb]
-          constructor
-          · intro hn
-            exact ⟨x, hx, (kd_sweep_conf H (by omega) hk').mpr hn⟩
-          · rintro ⟨y, hy, hc⟩ he
-            have := (kd_sweep_conf H (by omega) hk').mp hc
-            exact this (hcov y hy _ (hkind k.val hk') he)
-      intro before hbefore
-      step as ⟨i2, hi2⟩
-      -- whether the row conflicts with a row after it
-      refine spec_bind (Pₘ := fun b => (b = true ↔ ∃ y, k.val < y ∧ y < ord.length ∧
-        PartsConflict (g (kdRow ms ord k.val)) (g (kdRow ms ord y)))) ?_ ?_
+      step as ⟨i2,hi2⟩
+      have hi2v : i2.val = k.val + 1 := by scalar_tac
+      refine spec_bind (Pₘ := Following nodes heap ms ord (kdSt rl p.val) k.val) ?_ ?_
       · by_cases hk2 : i2 < alloc.vec.Vec.len order
-        · simp only [hk2, ↓reduceIte]
+        · simp only [hk2,ite_true]
           have hk2' : k.val + 1 < ord.length := by simp [hordd]; scalar_tac
-          obtain ⟨h1, hsv, hsc⟩ := hstart (k.val + 1) hk2'
-          step as ⟨i4, hi4⟩
+          obtain ⟨h1,hsv,hsc⟩ := hstart (k.val + 1) hk2'
+          step as ⟨i4,hi4⟩
           rw [hi4]
-          step as ⟨i5, hi5⟩
-          have hi2v : i2.val = k.val + 1 := by scalar_tac
+          step as ⟨i5,hi5⟩
           simp only [hi2v] at hi5
           rw [hi5]
-          step with kd_ends_before_spec heap part _ (g (kdRow ms ord k.val))
-            xs[order.val[k.val + 1].val] (kdSt rl p.val (kdRow ms ord (k.val + 1))) nodes hpart'
-            hsv hsc hn_k as ⟨b, hb⟩
-          simp only [decide_eq_true_eq]
-          rw [hb]
-          constructor
-          · intro hn
-            exact ⟨k.val + 1, by omega, hk2', (kd_sweep_conf H (by omega) hk2').mpr hn⟩
-          · rintro ⟨y, hy, hyl, hc⟩ he
-            have hn := (kd_sweep_conf H (by omega) hyl).mp hc
-            exact hn (kd_endsBefore_mono (hst k.val hk') (by rw [hkind k.val hk', hkind _ hk2'])
-              he (kd_sweep_le H (by omega) hyl))
-        · simp only [hk2, ↓reduceIte, spec_ok, Bool.false_eq_true, false_iff, not_exists,
-            not_and]
-          intro y hy hyl
-          have : ¬ k.val + 1 < ord.length := by simp [hordd]; scalar_tac
-          omega
-      intro after hafter
-      -- the row is marked when it conflicts with a row before or after it
-      have hmkl : mk.val.length = rows.val.length := by rw [hset.1, hml]
-      have hboth : (before = true ∨ after = true) ↔ ∃ y < ord.length, y ≠ k.val ∧
-          PartsConflict (g (kdRow ms ord k.val)) (g (kdRow ms ord y)) := by
-        rw [hbefore, hafter]
-        constructor
-        · rintro (⟨y, hy, hc⟩ | ⟨y, hy, hyl, hc⟩)
-          · exact ⟨y, by omega, by omega, kd_pc_symm hc⟩
-          · exact ⟨y, hyl, by omega, hc⟩
-        · rintro ⟨y, hyl, hne, hc⟩
-          rcases Nat.lt_or_gt_of_ne hne with h | h
-          · exact Or.inl ⟨y, h, kd_pc_symm hc⟩
-          · exact Or.inr ⟨y, h, hyl, hc⟩
+          exact ⟨hk2',_,hsv,hsc⟩
+        · simp only [hk2,ite_false,spec_ok,Following]
+          simp [hordd]; scalar_tac
+      intro next following
+      obtain ⟨bound,hsv,hsc⟩ := hstart k.val hk'
+      step as ⟨start,eqStart⟩
+      rw [eqStart]
+      obtain ⟨⟨res,t⟩,call,post⟩ := spec_imp_exists (sweep_step H hk' (start := starts.val[order.val[k.val].val]) hpart'
+        ⟨_,hsv,hsc⟩ following hlat current)
+      erw [call]
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      cases res with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,SortHost.Marked,SortHost.Post] using post
+      | Ok pair =>
+      obtain ⟨overlap,last⟩ := pair
+      obtain ⟨there,hboth,hlast⟩ := post
+      simp only [bind_ok]
+      have hmkl : mk.val.length = rows.val.length := by rw [hset.1,hml]
       refine spec_bind (Pₘ := fun mk1 => KdSet mk.val mk1.val (fun i =>
-        i = kdRow ms ord k.val ∧ (before = true ∨ after = true))) ?_ ?_
+        i = kdRow ms ord k.val ∧ overlap = true)) ?_ ?_
       · have hR : (members.val[order.val[k.val].val]).val < mk.val.length := by omega
-        cases before <;> cases after <;>
-          simp only [Bool.false_eq_true, ↓reduceIte, spec_ok, or_self, and_false]
-        · exact kd_set_refl _ (fun _ h => h)
-        all_goals
-          step with Slice.update_spec mk _ true hR as ⟨mk1, hmk1⟩
-          rw [hmk1, Slice.set_val_eq]
-          refine kd_set_congr (kd_set_mark hR) (fun i => ⟨fun h => by
-            first | exact h.trans hre.symm | exact ⟨h.trans hre.symm, by simp⟩,
-            fun h => by first | exact h.trans hre | exact h.1.trans hre⟩)
+        cases overlap with
+        | false =>
+          simp only [Bool.false_eq_true,ite_false,spec_ok,and_false]
+          exact kd_set_refl _ (fun _ h => h)
+        | true =>
+          simp only [ite_true,and_true]
+          step with Slice.update_spec mk _ true hR as ⟨mk1,hmk1⟩
+          rw [hmk1,Slice.set_val_eq]
+          exact kd_set_congr (kd_set_mark hR) (fun i => by rw [hre]; exact Iff.rfl)
       intro mk1 hmk1
-      -- the latest end
-      refine spec_bind (Pₘ := fun nl => ∃ x' < k.val + 1,
-        ValueRep nodes heap nl.val (g (kdRow ms ord x')) ∧
-        ∀ y < k.val + 1, KdCovers K (kdShapeOf (g (kdRow ms ord x')))
-          (kdShapeOf (g (kdRow ms ord y)))) ?_ ?_
-      · rcases hlat with ⟨hk0, rfl⟩ | ⟨l, x, rfl, hx, hl, hcov⟩
-        · simp only [spec_ok]
-          refine ⟨k.val, by omega, hpart', fun y hy => ?_⟩
-          obtain rfl : y = k.val := by omega
-          exact kd_covers_refl _ _
-        · simp only
-          step with kd_end_of_spec heap part _ nodes hpart' hn_k as ⟨i5, w, e, hw, hwe, hee⟩
-          step with kd_ends_before_spec heap l i5 (g (kdRow ms ord x)) w e nodes hl hw hwe
-            (hrowAt x (by omega)).2.2 as ⟨b, hb⟩
-          have hcv := kd_covers_of_end (hst x (by omega)) (hkind x (by omega)) (hst k.val hk')
-            (hkind k.val hk') hee
-          by_cases hbt : b = true
-          · simp only [hbt, ↓reduceIte, spec_ok]
-            have hc := hcv.1 (hb.mp hbt)
-            refine ⟨k.val, by omega, hpart', fun y hy => ?_⟩
-            rcases Nat.lt_succ_iff_lt_or_eq.mp hy with hy | rfl
-            · exact kd_covers_trans hc (hcov y hy)
-            · exact kd_covers_refl _ _
-          · simp only [hbt, Bool.false_eq_true, ↓reduceIte, spec_ok]
-            have hc := hcv.2 (fun h => hbt (hb.mpr h))
-            refine ⟨x, by omega, hl, fun y hy => ?_⟩
-            rcases Nat.lt_succ_iff_lt_or_eq.mp hy with hy | rfl
-            · exact hcov y hy
-            · exact hc
-      intro nl ⟨x', hx', hnl, hcov'⟩
       simp only [spec_ok]
-      have hi2v : i2.val = k.val + 1 := by scalar_tac
-      refine ⟨by omega, ?_, Or.inr ⟨nl, x', rfl, by omega, hnl, by rw [hi2v]; exact hcov'⟩,
-        by omega⟩
+      refine ⟨there,by omega,?_,by rw [hi2v]; exact hlast,by omega⟩
       rw [hi2v]
       refine kd_set_congr (kd_set_trans hset hmk1) (fun i => ?_)
       unfold kdSwept
@@ -693,6 +853,7 @@ theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
         · exact Or.inl ⟨x, hx, rfl, hy⟩
         · exact Or.inr ⟨rfl, hboth.mpr hy⟩
     · simp only [hk, ↓reduceIte, spec_ok]
+      refine ⟨current,?_⟩
       have hkn' : k.val = ord.length := by
         have : ¬ k.val < order.val.length := by simpa using hk
         simp [hordd] at hkn ⊢; omega
@@ -706,25 +867,35 @@ theorem kd_sweep_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
         obtain ⟨x, hx, rfl⟩ := kd_row_onto H (by omega) hi
         obtain ⟨y, hy, rfl⟩ := kd_row_onto H (by omega) hj
         exact ⟨x, hx, rfl, y, hy, fun he => hne (by rw [he]), hc⟩
-  · refine ⟨by simp, kd_set_refl _ (fun i => ?_), Or.inl ⟨rfl, rfl⟩⟩
+  · refine ⟨live,by simp, kd_set_refl _ (fun i => ?_), Or.inl ⟨rfl, rfl⟩⟩
     rintro ⟨x, hx, -⟩
     simp at hx
 
-/-- `sweep_group`: each member whose part at `p` conflicts with the part of another member is
-marked; the parts are of one kind. -/
-theorem kd_sweep_group_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+theorem kd_range_order_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (members : Slice Usize)
     (p : Usize) (K : Nat)
     (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val)
     (hkind : ∀ m ∈ members.val, scKind (kdSt rl p.val m.val) = K)
-    (hnd : (members.val.map (·.val)).Nodup)
-    (marked : Slice Bool) (hml : marked.val.length = rows.val.length) :
-    eval.keyed.sweep_group heap rows vs members p marked ⦃ r =>
-      KdSet marked.val r.val (fun i => i ∈ members.val.map (·.val) ∧
-        ∃ j ∈ members.val.map (·.val), j ≠ i ∧
-          PartsConflict (kdPart rl p.val i) (kdPart rl p.val j)) ⦄ := by
-  unfold eval.keyed.sweep_group
+    (small : members.val.length ≤ limit) (live : c.Live limit prior state) :
+    eval.keyed.range_order c.limbs c.slots heap rows vs members p state ⦃ result =>
+      c.Post limit prior (fun pair => ∃ xs,
+        List.Forall₂ (ValueRep nodes heap) (pair.1.val.map (·.val)) xs ∧
+        xs.length = members.val.length ∧
+        (∀ (j : Nat) (hj : j < xs.length) (hj' : j < members.val.length),
+          scOf xs[j] = some (kdSt rl p.val members.val[j].val)) ∧
+        (pair.2.val.map (·.val)).Perm (List.range xs.length) ∧
+        (pair.2.val.map (·.val)).Pairwise (SB (notAfter false xs))) result ⦄ := by
+  unfold eval.keyed.range_order
+  obtain ⟨⟨r,s⟩,reserve,granted⟩ := spec_imp_exists (SortHost.fresh live members.len
+    (by simpa [Slice.len_val] using small))
+  simp only [reserve,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases r with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using granted
+  | Ok starts =>
+  obtain ⟨current,rfl⟩ := granted
   step with kd_sweep_starts_spec heap rows vs rl hrows members p hms as ⟨starts, xs, hxs, hxl, hxv⟩
   have hxv' : ∀ (j : Nat) (hj : j < xs.length) (hj' : j < members.val.length),
       scOf xs[j] = some (kdSt rl p.val members.val[j].val) := by
@@ -737,13 +908,31 @@ theorem kd_sweep_group_spec (heap : eval.heap.Heap) {nodes : List ir.program.Nod
     simp [hkind _ (List.getElem_mem (by omega : j < members.val.length))]
   have hvs : ValuesRep nodes heap (alloc.vec.Vec.deref starts) xs := by
     unfold ValuesRep; simpa [alloc.vec.Vec.deref] using hxs
-  step with Merge.sorted_positions_oneKind_spec heap nodes false _ xs hvs hone as
-    ⟨order, hperm, hsorted⟩
-  have hol : order.val.length = members.val.length := by
-    have := hperm.length_eq; simp at this; omega
+  obtain ⟨⟨r,t⟩,sort,result⟩ := spec_imp_exists (Merge.try_sorted_positions_spec heap nodes false
+    _ xs hvs (Merge.oneKind_totalOn false xs hone) (by omega) current)
+  simp only [sort,uncurry,bind_ok]
+  cases r with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Post] using result
+  | Ok order =>
+  obtain ⟨ready,hperm,hsorted⟩ := result
+  simp only [bind_ok,spec_ok]
+  exact ⟨ready,xs,hxs,hxl,hxv',hperm,hsorted⟩
+
+/-- A stable sort by start gives the order used in both sweeps. -/
+theorem kd_sorted_sweep (rows : Slice eval.heap.Row) (rl : List (Instance × List Value))
+    (members : Slice Usize) (p : Usize) (K : Nat)
+    (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val)
+    (hkind : ∀ m ∈ members.val, scKind (kdSt rl p.val m.val) = K)
+    (hnd : (members.val.map (·.val)).Nodup) (order : alloc.vec.Vec Usize) (xs : List Value)
+    (hol : order.val.length = members.val.length) (hxl : xs.length = members.val.length)
+    (hxv' : ∀ (j : Nat) (hj : j < xs.length) (hj' : j < members.val.length),
+      scOf xs[j] = some (kdSt rl p.val members.val[j].val))
+    (hperm : (order.val.map (·.val)).Perm (List.range xs.length))
+    (hsorted : (order.val.map (·.val)).Pairwise (SB (notAfter false xs))) :
+    SweepHyp (members.val.map (·.val)) (order.val.map (·.val)) (kdPart rl p.val) (kdSt rl p.val) K := by
   have hlen' : (order.val.map (·.val)).length = xs.length := by simp; omega
-  apply kd_sweep_loop_spec heap rows vs rl hrows members p starts order xs K hms hxs hxl
-    hxv' _ hol marked hml
   refine ⟨hperm.nodup_iff.mpr List.nodup_range, fun i hi => ?_, hnd, fun x y hxy hy => ?_,
     fun m hm => ?_⟩
   · have := List.mem_range.mp (hperm.subset hi)
@@ -778,5 +967,38 @@ theorem kd_sweep_group_spec (heap : eval.heap.Heap) {nodes : List ir.program.Nod
     simpa using hna
   · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hm
     exact ⟨kd_start_st (hms u hu).2.2, hkind u hu⟩
+
+/-- `sweep_group`: each member whose part at `p` conflicts with the part of another member is
+marked; the parts are of one kind. -/
+theorem kd_sweep_group_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl) (members : Slice Usize)
+    (p : Usize) (K : Nat)
+    (hms : ∀ m ∈ members.val, KdRowAt rows rl p.val m.val)
+    (hkind : ∀ m ∈ members.val, scKind (kdSt rl p.val m.val) = K)
+    (hnd : (members.val.map (·.val)).Nodup)
+    (marked : Slice Bool) (hml : marked.val.length = rows.val.length)
+    (small : members.val.length ≤ limit) (live : c.Live limit prior state) :
+    eval.keyed.sweep_group c.limbs c.slots heap rows vs members p marked state ⦃ result =>
+      c.Marked limit prior (fun r => KdSet marked.val r.val (fun i => i ∈ members.val.map (·.val) ∧
+        ∃ j ∈ members.val.map (·.val), j ≠ i ∧
+          PartsConflict (kdPart rl p.val i) (kdPart rl p.val j))) result ⦄ := by
+  unfold eval.keyed.sweep_group
+  obtain ⟨⟨r,t⟩,call,result⟩ := spec_imp_exists
+    (kd_range_order_spec heap rows vs rl hrows members p K hms hkind small live)
+  simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases r with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,SortHost.Marked,SortHost.Post] using result
+  | Ok pair =>
+  obtain ⟨starts,order⟩ := pair
+  obtain ⟨ready,xs,hxs,hxl,hxv',hperm,hsorted⟩ := result
+  have hol : order.val.length = members.val.length := by
+    have := hperm.length_eq; simp at this; omega
+  simp only [bind_ok]
+  apply kd_sweep_loop_spec heap rows vs rl hrows members p starts order xs K hms hxs hxl
+    hxv' _ hol marked hml ready
+  exact kd_sorted_sweep rows rl members p K hms hkind hnd order xs hol hxl hxv' hperm hsorted
 
 end Lemma.Proofs

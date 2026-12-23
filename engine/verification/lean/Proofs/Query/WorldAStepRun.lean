@@ -1,10 +1,12 @@
 module
+public import Proofs.Query.DirectRun
+public import Proofs.Query.DirectRecords
 
 public import Proofs.Query.WorldAStep
 public import Proofs.Query.ComputeDefs
 public import Proofs.Query.RuleUnsettled
 
-/-! **`World::run_astep` and `World::astep`** (`world.rs`): the abstract step run over the sets of
+/-! **`World::run_astep` and `try_astep`** (`world.rs`): the abstract step run over the sets of
 outcomes given, with more sets after each run that needs places. The places given are distinct and
 finished, so there are at most as many runs as places. -/
 
@@ -12,6 +14,7 @@ finished, so there are at most as many runs as places. -/
 
 open Classical
 
+open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
@@ -166,7 +169,7 @@ def Run (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : Place �
     (known : eval.paths.Followed) (W1 : eval.query.world.World) (heap1 : eval.heap.Heap)
     (rr : eval.query.astep.ReadReps) (out : Option eval.query.astep.AResult) : Prop :=
   ∃ ps1 n gv v, Move nodes c w id W heap ps W1 heap1 ps1 n ∧ Known nodes c w R E id W1 heap1 ps1 ∧
-    Fit heap1 0 ∧ W1.asked.val[id]? = some v ∧ List.Forall₂ (PlaceRep nodes heap1) v.val gv ∧
+    n = 0 ∧ Fit heap1 0 ∧ W1.asked.val[id]? = some v ∧ List.Forall₂ (PlaceRep nodes heap1) v.val gv ∧
     ReadRepsRep nodes heap1 rr gv R ∧
     (∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ) ∧ Late.GoodP w c.ann ρ) ∧
     rr.followed = known ∧ ∀ t, out = some t → RunOk nodes w π heap1 t
@@ -185,30 +188,120 @@ theorem given_length (A : At nodes c w R E id.val π pi W heap ps) {W1 : eval.qu
 def left (ps : List Place) (rr : eval.query.astep.ReadReps) (out : Option eval.query.astep.AResult) :
     Nat := 2 * (ps.length - rr.places.val.length) + if out.isNone then 1 else 0
 
-set_option maxHeartbeats 1000000 in
+/-- A retry carries its host through dispatch, the two ordered appends, the
+    scan of finished operands and the copy of the pending suffix. -/
+structure TurnAccess {M : Type} (buf : eval.query.world.RunBuffer M) (active : M → Prop)
+    (denied : eval.storage.Stop → Prop) (bound : Nat)
+    (nodes : List ir.program.Node) (c : Ctx) (w : Late.World) (R E : Place → ARec)
+    (id : Usize) (π : Place) (pi : eval.outcome.Place) (W : eval.query.world.World)
+    (heap : eval.heap.Heap) (ps : List Place) (known : eval.paths.Followed)
+    (funded : eval.query.world.World → eval.heap.Heap → eval.query.astep.ReadReps → Prop) : Prop where
+  dispatch : ∀ {s t h qs n rr gv}, active s → funded t h rr →
+    Move nodes c w id.val W heap ps t h qs n → n = 0 → At nodes c w R E id.val π pi t h qs →
+    Fit h 0 → ReadRepsRep nodes h rr gv R →
+    (∀ ρ ∈ gv, Late.ARec.Rep w ρ (R ρ) ∧ Late.GoodP w c.ann ρ) →
+    gv.length ≤ ps.length → gv.length ≤ Usize.max / 4 → rr.followed = known →
+    (∀ ρ ∈ gv, ∃ p, Finished nodes t h qs p ∧ PlaceRep nodes h p ρ) →
+    buf.astepDispatchBufferInst.dispatch s t.ctx h rr pi (alloc.vec.Vec.new eval.outcome.Place)
+      ⦃ r => (active r.2.1 ∧
+        eval.query.astep.abstract_step t.ctx h rr pi (alloc.vec.Vec.new eval.outcome.Place) =
+          ok (r.1,r.2.2.1,r.2.2.2) ∧ AStepPost nodes w c.ann h gv π (alloc.vec.Vec.new eval.outcome.Place)
+        (r.1,r.2.2.1,r.2.2.2) ∧ ∀ q, r.1 = .Err (.Need q) →
+          gv.length + r.2.2.2.val.length + 1 ≤ bound ∧ qs.length + r.2.2.2.val.length + 1 ≤ bound) ∨
+        ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄
+  store : ∀ {s} (p : eval.outcome.Place) {dst : alloc.vec.Vec eval.outcome.Place}, active s →
+    (alloc.vec.Vec.new eval.outcome.Place).push p = ok dst → 1 ≤ bound →
+    (∃ next, buf.ReadBufferInst.plantypingSlotSelfPlaceInst.store s (alloc.vec.Vec.new _) p =
+        ok (.Ok (),next,dst) ∧ active next) ∨
+    ∃ reason last discarded, buf.ReadBufferInst.plantypingSlotSelfPlaceInst.store s (alloc.vec.Vec.new _) p =
+        ok (.Err reason,last,discarded) ∧ denied reason
+  extend : ∀ {s} (v : alloc.vec.Vec eval.outcome.Place) (xs : Slice eval.outcome.Place)
+    {dst : alloc.vec.Vec eval.outcome.Place}, active s →
+    alloc.vec.Vec.extend_from_slice eval.outcome.Place.Insts.CoreCloneClone v xs = ok dst →
+    v.val.length + xs.val.length ≤ bound → v.val.length + xs.val.length ≤ Usize.max →
+    (∃ next, buf.extend_places s v xs = ok (.Ok (),next,dst) ∧ active next) ∨
+    ∃ reason last discarded, buf.extend_places s v xs = ok (.Err reason,last,discarded) ∧ denied reason
+  give : ∀ {s t h qs n rr gv xs rs}, active s →
+    Move nodes c w id.val W heap ps t h qs n → Open nodes c w R E t h qs →
+    List.Forall₂ (PlaceRep nodes h) (Slice.val xs) rs →
+    ReadRepsRep nodes h rr gv R → (gv ++ rs).Nodup → gv.length + xs.val.length + 2 ≤ Usize.max →
+    gv.length + rs.length ≤ bound → qs.length + rs.length ≤ bound →
+    eval.query.world.try_give_reps buf.ReadBufferInst t xs rr s ⦃ r =>
+      (active r.2.2.2 ∧ eval.query.world.try_give_reps Lemma_irEvalQueryWorldReadBuffer t xs rr () =
+        ok (r.1,r.2.1,r.2.2.1,())) ∨ ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄
+  snapshot : ∀ {s} (xs : Slice eval.outcome.Place) {dst : alloc.vec.Vec eval.outcome.Place},
+    active s → alloc.slice.Slice.to_vec eval.outcome.Place.Insts.CoreCloneClone xs = ok dst →
+    xs.val.length ≤ bound →
+    (∃ next, buf.snapshot s xs = ok (.Ok dst,next) ∧ active next) ∨
+    ∃ reason last, buf.snapshot s xs = ok (.Err reason,last) ∧ denied reason
+
+theorem direct_access (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    {known : eval.paths.Followed}
+    (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
+    (hk : KnownOk nodes heap w π known) :
+    TurnAccess Lemma_irEvalQueryWorldRunBuffer (fun _ => True) (fun _ => False)
+      (2 * Usize.max + 1) nodes c w R E id π pi W heap ps known (fun _ _ _ => True) := by
+  constructor
+  · intro s t h qs n rr gv _ _ M _ atPlace fit reps good _ len followed _
+    simp only [Lemma_irEvalQueryAstepDispatchBuffer.dispatch]
+    obtain ⟨⟨run,h1,more⟩,call,result⟩ := spec_imp_exists (astep_run hS hrep hδ atPlace fit reps good len hcut
+      (by rw [followed]; exact hk.mono M.step.heap) (alloc.vec.Vec.new eval.outcome.Place) (by simp [alloc.vec.Vec.new]))
+    simp only [call,bind_ok,uncurry,spec_ok]
+    refine .inl ⟨trivial,trivial,result,fun _ _ => ?_⟩
+    have := atPlace.known.core.placesRoom
+    have := more.property
+    have := usize_big
+    omega
+  · intro s p dst _ push _
+    exact .inl ⟨s,by simp [Lemma_irPlanTypingSlot.store,push],trivial⟩
+  · intro s v xs dst _ extend _ _
+    exact .inl ⟨s,by simp [Lemma_irEvalQueryWorldRunBuffer.extend_places,extend],trivial⟩
+  · intro s t h qs n rr gv xs rs _ M O hp reps distinct enough len few
+    obtain ⟨r,run,-⟩ := spec_imp_exists (give_reps_spec O id.val hp reps distinct enough)
+    cases s
+    rw [show Lemma_irEvalQueryWorldRunBuffer.ReadBufferInst = Lemma_irEvalQueryWorldReadBuffer by rfl,
+      run,spec_ok]
+    exact .inl ⟨trivial,by cases r; rfl⟩
+  · intro s xs dst _ copy _
+    exact .inl ⟨s,by simp [Lemma_irEvalQueryWorldRunBuffer.snapshot,copy],trivial⟩
+
+set_option maxHeartbeats 2100000 in
 /-- One run of `World::run_astep`. -/
-theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+theorem run_body_using {M : Type} {buf : eval.query.world.RunBuffer M} {bound : Nat}
+    {active : M → Prop} {denied : eval.storage.Stop → Prop} {state : M}
+    (hS : Stage c w)
     (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
-    (hk : KnownOk nodes heap w π known) {W1 : eval.query.world.World} {heap1 : eval.heap.Heap}
+    {W1 : eval.query.world.World} {heap1 : eval.heap.Heap}
     {rr1 : eval.query.astep.ReadReps} {out : Option eval.query.astep.AResult}
-    (h1 : Run nodes c w R E id.val π W heap ps known W1 heap1 rr1 out) :
-    eval.query.world.World.run_astep_loop.body id pi W1 heap1 rr1 out ⦃ r =>
+    {funded : eval.query.world.World → eval.heap.Heap → eval.query.astep.ReadReps → Prop}
+    (access : TurnAccess buf active denied bound nodes c w R E id π pi W heap ps known funded)
+    (start : active state)
+    (h1 : Run nodes c w R E id.val π W heap ps known W1 heap1 rr1 out)
+    (covered : out = none → funded W1 heap1 rr1) :
+    eval.query.world.run_astep_loop.body buf id pi W1 heap1 state rr1 out ⦃ r =>
       match r with
-      | .done r => Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t _ =>
-          RunOk nodes w π r.2.2 t
-      | .cont x => Run nodes c w R E id.val π W heap ps known x.1 x.2.1 x.2.2.1 x.2.2.2 ∧
-          left ps x.2.2.1 x.2.2.2 < left ps rr1 out ⦄ := by
+      | .done r => (active r.2.2.2 ∧
+          (eval.query.world.run_astep_loop.body Lemma_irEvalQueryWorldRunBuffer id pi W1 heap1 () rr1 out =
+              ok (.done (r.1,r.2.1,r.2.2.1,()))) ∧
+          Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t _ =>
+          RunOk nodes w π r.2.2.1 t) ∨ ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason
+      | .cont x => active x.2.2.1 ∧
+          (eval.query.world.run_astep_loop.body Lemma_irEvalQueryWorldRunBuffer id pi W1 heap1 () rr1 out =
+              ok (.cont (x.1,x.2.1,(),x.2.2.2))) ∧ Run nodes c w R E id.val π W heap ps known x.1 x.2.1 x.2.2.2.1 x.2.2.2.2 ∧
+          left ps x.2.2.2.1 x.2.2.2.2 < left ps rr1 out ⦄ := by
   have hbig := usize_big
   have hpr := A.known.core.placesRoom
+  generalize eqBody : eval.query.world.run_astep_loop.body Lemma_irEvalQueryWorldRunBuffer id pi W1 heap1 () rr1 out = direct
+  unfold eval.query.world.run_astep_loop.body at eqBody
   unfold left
-  obtain ⟨ps1, n, gv, v, M1, K1, hfit, hv, hvr, hR, hgv, hfo, hout⟩ := h1
-  unfold eval.query.world.World.run_astep_loop.body
+  obtain ⟨ps1, n, gv, v, M1, K1, stable, hfit, hv, hvr, hR, hgv, hfo, hout⟩ := h1
+  unfold eval.query.world.run_astep_loop.body
   cases out with
   | some t =>
     simp only [core.option.Option.is_none, Bool.false_eq_true, ↓reduceIte, spec_ok,
       Option.isNone_some]
-    exact ⟨ps1, n, M1, K1, hout t rfl⟩
+    exact .inl ⟨start,eqBody.symm,ps1, n, M1, K1, hout t rfl⟩
   | none =>
   simp only [core.option.Option.is_none, ↓reduceIte, lift, bind_ok, Option.isNone_none]
   have A1 := A.next M1 K1
@@ -216,53 +309,61 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hgl := given_length A M1 hvr hgnd (K1.asked v hv).2
   have hrl : rr1.places.val.length = gv.length := hR.1.1.length_eq
   have hvl : v.val.length = gv.length := hvr.length_eq
-  refine spec_bind (astep_run hS hrep hδ A1 hfit hR hgv (by omega) hcut
-    (by rw [hfo]; exact hk.mono M1.step.heap) _ (by simp [alloc.vec.Vec.new])) ?_
-  rintro ⟨run, heap2, more⟩ ⟨hK, herr, hok⟩
-  dsimp only at hK herr hok
+  have done : ∀ ρ ∈ gv, ∃ p, Finished nodes W1 heap1 ps1 p ∧ PlaceRep nodes heap1 p ρ := by
+    intro ρ hρ
+    obtain ⟨p,hp,rep⟩ := mem_of_rep hvr hρ
+    exact ⟨p,(K1.asked v hv).2 p hp,rep⟩
+  have few : gv.length ≤ Usize.max / 4 := by omega
+  obtain ⟨⟨run,s1,heap2,more⟩,turn,answer⟩ := spec_imp_exists
+    (access.dispatch start (covered rfl) M1 stable A1 hfit hR hgv hgl few hfo done)
+  rw [turn,bind_ok]
+  rcases answer with ⟨a1,ordinary,⟨hK,herr,hok⟩,cost⟩ | ⟨reason,rfl,stop⟩
+  case inr =>
+    simp only [uncurry,spec_ok]
+    exact .inr ⟨reason,rfl,stop⟩
+  dsimp only at hK herr hok cost a1
   simp only [uncurry]
-  refine spec_bind (table_room_spec _) ?_
-  intro r hr
-  cases r with
-  | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
-    dsimp only at hr
-    subst hr
-    rfl
-  | Ok _ =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-  have hfit2 : Fit heap2 0 := by unfold Fit; simpa using hr
-  obtain ⟨M2, A2⟩ := A1.grow hK.1 hK.2.1 hK.2.2
-  have M12 := M1.trans M2
-  have hvr2 := hvr.imp fun _ _ h => heapExtends_place hK.1 h
-  have hR2 := QuerySearch.readRepsRep_mono hK.1 hR
-  cases run with
-  | Ok t =>
-    simp only [spec_ok]
-    refine ⟨⟨ps1, n + 0, gv, v,
+  dsimp only at ordinary
+  have replay : Lemma_irEvalQueryAstepDispatchBuffer.dispatch () W1.ctx heap1 rr1 pi
+      (alloc.vec.Vec.new eval.outcome.Place) = ok (run,(),heap2,more) := by
+    simp only [Lemma_irEvalQueryAstepDispatchBuffer.dispatch,ordinary,uncurry,bind_ok]
+  simp only [core.option.Option.is_none, ↓reduceIte, lift, bind_ok, Option.isNone_none] at eqBody
+  rcases run with t | (q | s)
+  case Err.Stop => simp only [spec_ok]; exact .inl ⟨a1,by rw [replay,bind_ok] at eqBody; exact eqBody.symm,herr _ rfl⟩
+  all_goals
+    simp only
+    obtain ⟨r,test,hr⟩ := spec_imp_exists (table_room_spec (alloc.vec.Vec.len heap2.cells))
+    rw [test,bind_ok]
+    rcases r with result | h
+    case Err =>
+      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      dsimp only at hr
+      subst hr
+      exact .inl ⟨a1,by simp only [replay,uncurry,bind_ok,test,core.result.Result.Insts.CoreOpsTry.branch,from_halt] at eqBody; exact eqBody.symm,rfl⟩
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    have hfit2 : Fit heap2 0 := by unfold Fit; simpa using hr
+    obtain ⟨M2, A2⟩ := A1.grow hK.1 hK.2.1 hK.2.2
+    have M12 := M1.trans M2
+    have hvr2 := hvr.imp fun _ _ h => heapExtends_place hK.1 h
+    have hR2 := QuerySearch.readRepsRep_mono hK.1 hR
+  · simp only [spec_ok]
+    refine ⟨a1,by simp only [replay,uncurry,bind_ok,test,core.result.Result.Insts.CoreOpsTry.branch] at eqBody; exact eqBody.symm,⟨ps1, n + 0, gv, v,
       ⟨{ M12.step with core := { M12.step.core with } }, M12.finished, M12.records, M12.asked, M12.laterIn, M12.grown⟩,
       ⟨⟨{ A2.known.core with }, A2.known.wf, A2.known.wanted, A2.known.recs, A2.known.table,
-        A2.known.prev, A2.known.fresh⟩, A2.known.asked⟩, hfit2, hv, hvr2, hR2, hgv, hfo, ?_⟩, by simp⟩
+        A2.known.prev, A2.known.fresh⟩, A2.known.asked⟩, by omega, hfit2, hv, hvr2, hR2, hgv, hfo, ?_⟩, by simp⟩
     rintro _ ⟨⟩
     obtain ⟨-, C, rds, h1, h2, h3, h4⟩ := hok t rfl
     exact ⟨C, rds, h1, h2, h3, stepHyp_of_sets hS.fam A.good hcut h4⟩
-  | Err e =>
-  cases e with
-  | Stop s =>
-    simp only [spec_ok]
-    exact herr _ rfl
-  | Need q =>
   obtain ⟨σ, σs, tl, hq, hmore, htl, hσnd, hasks⟩ := herr _ rfl
   have hmore : more.val = tl := by rw [hmore]; simp [alloc.vec.Vec.new]
-  simp only
-  refine spec_bind (table_room_spec _) ?_
-  intro r hr
+  obtain ⟨r,test2,hr⟩ := spec_imp_exists (table_room_spec (alloc.vec.Vec.len more))
+  rw [test2,bind_ok]
   cases r with
   | Err h =>
     simp only [bind_ok, from_halt, spec_ok]
     dsimp only at hr
     subst hr
-    rfl
+    exact .inl ⟨a1,by simp only [replay,uncurry,bind_ok,test,test2,core.result.Result.Insts.CoreOpsTry.branch,from_halt] at eqBody; exact eqBody.symm,rfl⟩
   | Ok _ =>
   simp only [bind_ok]
   have hml : tl.length ≤ heapRoom := by rw [← hmore]; simpa using hr
@@ -276,7 +377,25 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (extend_places_spec v (alloc.vec.Vec.deref needed) (by
     simp [alloc.vec.Vec.deref, hnev]; omega))
   have hv1v : v1.val = v.val ++ q :: tl := by rw [hv1v]; simp [alloc.vec.Vec.deref, hnev]
-  simp only [hn0, hne, vec_index_mut_ok hv, hv1, bind_ok, uncurry]
+  obtain ⟨reads,places⟩ := cost q rfl
+  rw [hmore] at reads places
+  rcases access.store q a1 hn0 (by omega) with ⟨s2,push,a2⟩ | ⟨err,_,_,push,stop⟩
+  case inr =>
+    simp only [push,bind_ok,uncurry,eval.query.astep.lists.allocated,from_halt,spec_ok]
+    exact .inr ⟨err,rfl,stop⟩
+  simp only [push,bind_ok,uncurry,eval.query.astep.lists.allocated]
+  rcases access.extend n0 _ a2 hne (by simp [hn0v,hmore,alloc.vec.Vec.deref]; omega)
+    (by simp [hn0v,hmore,alloc.vec.Vec.deref]; omega) with ⟨s3,ext,a3⟩ | ⟨err,_,_,ext,stop⟩
+  case inr =>
+    simp only [ext,bind_ok,uncurry,from_halt,spec_ok]
+    exact .inr ⟨err,rfl,stop⟩
+  simp only [ext,bind_ok,uncurry,vec_index_mut_ok hv]
+  rcases access.extend v _ a3 hv1 (by simp [hvl,hnev,alloc.vec.Vec.deref]; omega)
+    (by simp [hvl,hnev,alloc.vec.Vec.deref]; omega) with ⟨s4,ext1,a4⟩ | ⟨err,_,_,ext1,stop⟩
+  case inr =>
+    simp only [ext1,bind_ok,uncurry,from_halt,spec_ok]
+    exact .inr ⟨err,rfl,stop⟩
+  simp only [ext1,bind_ok,uncurry]
   have hnr : List.Forall₂ (PlaceRep nodes heap2) (alloc.vec.Vec.deref needed).val (σ :: σs) := by
     rw [show (alloc.vec.Vec.deref needed).val = q :: tl by simp [alloc.vec.Vec.deref, hnev]]
     exact .cons hq htl
@@ -331,9 +450,26 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
           cases hw
           exact ⟨v1, hask2, by rw [hv1v, List.length_append]; exact Nat.le_add_right _ _⟩
         · exact ⟨w, by rw [hask2' i hi]; exact hw, Nat.le_refl _⟩⟩
-  refine spec_bind (give_reps_spec O2 id.val hnr hR2 hgnd' (by
-    simp [alloc.vec.Vec.deref, hnev]; omega)) ?_
-  rintro ⟨r, W3, rr3⟩ hr3
+  have enough : gv.length + (alloc.vec.Vec.deref needed).val.length + 2 ≤ Usize.max := by
+    simp [alloc.vec.Vec.deref,hnev]; omega
+  have lengths := htl.length_eq
+  refine spec_bind (access.give a4 (M12.trans M3) O2 hnr hR2 hgnd' enough
+    (by simp; omega) (by simp; omega)) ?_
+  rintro ⟨r,W3,rr3,s5⟩ (⟨a5,call⟩ | ⟨reason,rfl,stop⟩)
+  case inr =>
+    simp only [uncurry,bind_ok,from_halt,spec_ok]
+    exact .inr ⟨reason,rfl,stop⟩
+  have replayed := by
+    have eq := eqBody
+    simp only [replay,uncurry,bind_ok,test,test2,core.result.Result.Insts.CoreOpsTry.branch,
+      Lemma_irPlanTypingSlot.store,hn0,eval.query.astep.lists.allocated,
+      Lemma_irEvalQueryWorldRunBuffer.extend_places,hne,vec_index_mut_ok hv,hv1] at eq
+    exact eq
+  have result := give_reps_spec O2 id.val hnr hR2 hgnd' enough
+  dsimp only at call a5
+  rw [call,spec_ok] at result
+  rw [hW2] at call
+  have hr3 := result
   dsimp only at hr3
   simp only [uncurry]
   cases r with
@@ -342,7 +478,7 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     | Need q => exact hr3.elim
     | Stop s =>
       simp only [bind_ok, from_halt, spec_ok]
-      exact hr3
+      exact .inl ⟨a5,by have eq := replayed; simp only [call,uncurry,bind_ok,from_halt] at eq; exact eq.symm,hr3⟩
   | Ok missing =>
   simp only [bind_ok]
   obtain ⟨-, ps3, m, gs3, G, O3, hR3, hfo3, -, hmsl, hgs3, hms, hall, hnil, hsubl⟩ := hr3
@@ -365,7 +501,7 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   by_cases hme : missing.val = []
   · have hemp : alloc.vec.Vec.is_empty missing = ok true := by simp [alloc.vec.Vec.is_empty, hme]
     simp only [hemp, bind_ok, ↓reduceIte, spec_ok, Option.isNone_none]
-    have hgs := hnil hme
+    obtain ⟨hgs,noGrowth⟩ := hnil hme
     rw [show (alloc.vec.Vec.deref needed).val.length = (σ :: σs).length from
       hnl.trans (by rw [hσl]; rfl),
       List.take_length] at hgs
@@ -373,7 +509,7 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     have hfin : ∀ p ∈ v1.val, Finished nodes W3 heap2 ps3 p := fun p hp =>
       (hfinv p hp).resolve_right (by rw [hme]; simp)
     have hl3 := given_length A M hv1r hgnd' hfin
-    refine ⟨⟨ps3, _, _, v1, M, ⟨O3, fun w hw => ?_⟩, hfit2, hask3, hv1r, hR3,
+    refine ⟨a5,by have eq := replayed; simp only [call,uncurry,bind_ok,hemp,↓reduceIte] at eq; exact eq.symm,⟨ps3, _, _, v1, M, ⟨O3, fun w hw => ?_⟩, by omega, hfit2, hask3, hv1r, hR3,
       fun ρ hρ => ⟨?_, hgood ρ hρ⟩, hfo3.trans hfo, fun t ht => by cases ht⟩, ?_⟩
     · rw [hask3] at hw
       cases hw
@@ -389,7 +525,27 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     obtain ⟨p0, l, hpl⟩ := List.exists_cons_of_ne_nil hme
     obtain ⟨s, hs, w, hw, hwv⟩ := rest_ok hpl
     have hp0 : missing.val[(0#usize : Usize).val]? = some p0 := by rw [hpl]; rfl
-    simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte, hs, hw, vec_index_ok hp0, spec_ok]
+    simp only [hemp, bind_ok, Bool.false_eq_true, ↓reduceIte, hs]
+    rcases access.snapshot s a5 hw (by
+      have size := congrArg List.length hwv
+      have : s.val = l := by
+        obtain ⟨copy,cp,eq⟩ := spec_imp_exists (alloc.slice.Slice.to_vec_spec
+          eval.outcome.Place.Insts.CoreCloneClone s (fun _ _ => rfl))
+        rw [hw,ok.injEq] at cp
+        subst copy
+        exact (congrArg Slice.val eq).trans hwv
+      rw [this]
+      rw [hpl,List.length_cons] at hmsl
+      omega) with ⟨s6,snap,a6⟩ | ⟨err,_,snap,stop⟩
+    case inr =>
+      simp only [snap,uncurry,bind_ok,from_halt,spec_ok]
+      exact .inr ⟨err,rfl,stop⟩
+    simp only [snap,uncurry,bind_ok,vec_index_ok hp0,spec_ok]
+    refine .inl ⟨a6,?_,?_⟩
+    · have eq := replayed
+      simp only [call,uncurry,bind_ok,hemp,Bool.false_eq_true,↓reduceIte,hs,
+        Lemma_irEvalQueryWorldRunBuffer.snapshot,hw,vec_index_ok hp0] at eq
+      exact eq.symm
     have hml3 : w.val.length + 1 = missing.val.length := by rw [hpl, hwv]; simp
     refine post_need M (by omega) ?_ (fun x hx => ?_) fun a ha => ?_
     · rw [hwv, ← hpl]
@@ -404,6 +560,86 @@ theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       exact ⟨hv1nd, fun p hp => by rw [hwv, ← hpl]; exact hfinv p hp⟩
 
 set_option maxHeartbeats 1000000 in
+theorem run_body_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
+    (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
+    (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
+    (hk : KnownOk nodes heap w π known) {W1 : eval.query.world.World} {heap1 : eval.heap.Heap}
+    {rr1 : eval.query.astep.ReadReps} {out : Option eval.query.astep.AResult}
+    (h1 : Run nodes c w R E id.val π W heap ps known W1 heap1 rr1 out) :
+    eval.query.world.run_astep_loop.body Lemma_irEvalQueryWorldRunBuffer id pi W1 heap1 () rr1 out ⦃ r =>
+      match r with
+      | .done r => Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t _ =>
+          RunOk nodes w π r.2.2.1 t
+      | .cont x => Run nodes c w R E id.val π W heap ps known x.1 x.2.1 x.2.2.2.1 x.2.2.2.2 ∧
+          left ps x.2.2.2.1 x.2.2.2.2 < left ps rr1 out ⦄ := by
+  refine spec_mono (run_body_using hS A hcut (direct_access hS hrep hδ hcut hk)
+    (state := ()) trivial h1 (by simp)) ?_
+  rintro (state | result) h
+  · exact h.2.2
+  · exact (h.resolve_right fun ⟨_,_,absurd⟩ => absurd).2.2
+
+theorem run_astep_using {M : Type} {buf : eval.query.world.RunBuffer M} {bound : Nat}
+    {active : M → Prop} {denied : eval.storage.Stop → Prop} {state : M}
+    (hS : Stage c w)
+    (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
+    (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
+    {funded : eval.query.world.World → eval.heap.Heap → eval.query.astep.ReadReps → Prop}
+    (access : TurnAccess buf active denied bound nodes c w R E id π pi W heap ps known funded)
+    (start : active state) {W0 : eval.query.world.World}
+    {rr : eval.query.astep.ReadReps}
+    (h0 : Run nodes c w R E id.val π W heap ps known W0 heap rr none)
+    (initial : funded W0 heap rr)
+    (advance : ∀ {t h a u k b}, funded t h a →
+      Run nodes c w R E id.val π W heap ps known t h a none →
+      eval.query.world.run_astep_loop.body Lemma_irEvalQueryWorldRunBuffer id pi t h () a none =
+        ok (.cont (u,k,(),b,none)) →
+      Run nodes c w R E id.val π W heap ps known u k b none →
+      left ps b none < left ps a none → funded u k b) :
+    eval.query.world.run_astep buf W0 heap id pi rr state ⦃ r =>
+      (active r.2.2.2 ∧
+        (eval.query.world.run_astep_loop Lemma_irEvalQueryWorldRunBuffer W0 heap id pi () rr none =
+            ok (r.1,r.2.1,r.2.2.1,())) ∧
+        Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t _ => RunOk nodes w π r.2.2.1 t) ∨
+      ∃ reason, r.1 = .Err (.Stop reason) ∧ denied reason ⦄ := by
+  generalize first : eval.query.world.run_astep_loop Lemma_irEvalQueryWorldRunBuffer W0 heap id pi () rr none = direct
+  unfold eval.query.world.run_astep eval.query.world.run_astep_loop
+  apply loop.spec_decr_nat
+    (measure := fun x : eval.query.world.World × eval.heap.Heap × M × eval.query.astep.ReadReps ×
+        Option eval.query.astep.AResult => left ps x.2.2.2.1 x.2.2.2.2)
+    (inv := fun x => active x.2.2.1 ∧
+      (eval.query.world.run_astep_loop Lemma_irEvalQueryWorldRunBuffer x.1 x.2.1 id pi () x.2.2.2.1 x.2.2.2.2 =
+          direct) ∧ Run nodes c w R E id.val π W heap ps known x.1 x.2.1 x.2.2.2.1 x.2.2.2.2 ∧
+      (x.2.2.2.2 = none → funded x.1 x.2.1 x.2.2.2.1))
+  · rintro ⟨W1, heap1, s1, rr1, out⟩ ⟨here,same,h,covered⟩
+    refine spec_mono (run_body_using hS A hcut access here h covered) fun r hr => ?_
+    cases r
+    · refine ⟨⟨hr.1,?_,hr.2.2.1,?_⟩,hr.2.2.2⟩
+      case refine_2 =>
+        rename_i x
+        obtain ⟨u,k,s,b,z⟩ := x
+        dsimp only at hr ⊢
+        intro eq
+        subst z
+        cases out with
+        | none => exact advance (covered rfl) h hr.2.1 hr.2.2.1 hr.2.2.2
+        | some res =>
+          have step := hr.2.1
+          simp [eval.query.world.run_astep_loop.body,core.option.Option.is_none] at step
+      have eq := same
+      dsimp only at eq
+      unfold eval.query.world.run_astep_loop at eq
+      rw [loop.eq_1] at eq
+      simp only [hr.2.1,bind_ok] at eq
+      exact eq
+    · refine hr.imp_left fun a => ⟨a.1,?_,a.2.2⟩
+      have eq := same
+      dsimp only at eq
+      unfold eval.query.world.run_astep_loop at eq
+      rw [loop.eq_1] at eq
+      simp only [a.2.1,bind_ok] at eq
+      exact eq.symm
+  · exact ⟨start,first,h0,fun _ => initial⟩
+
 /-- **`World::run_astep`**, from sets given of finished places. -/
 theorem run_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) {known : eval.paths.Followed}
@@ -411,23 +647,17 @@ theorem run_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hk : KnownOk nodes heap w π known) {W0 : eval.query.world.World}
     {rr : eval.query.astep.ReadReps}
     (h0 : Run nodes c w R E id.val π W heap ps known W0 heap rr none) :
-    eval.query.world.World.run_astep W0 heap id pi rr ⦃ r =>
-      Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t _ => RunOk nodes w π r.2.2 t ⦄ := by
-  unfold eval.query.world.World.run_astep eval.query.world.World.run_astep_loop
-  apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.World × eval.heap.Heap × eval.query.astep.ReadReps ×
-        Option eval.query.astep.AResult => left ps x.2.2.1 x.2.2.2)
-    (inv := fun x => Run nodes c w R E id.val π W heap ps known x.1 x.2.1 x.2.2.1 x.2.2.2)
-  · rintro ⟨W1, heap1, rr1, out⟩ h
-    refine spec_mono (run_body_spec hS hrep hδ A hcut hk h) fun r hr => ?_
-    cases r <;> exact hr
-  · exact h0
+    eval.query.world.run_astep Lemma_irEvalQueryWorldRunBuffer W0 heap id pi rr () ⦃ r =>
+      Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t _ => RunOk nodes w π r.2.2.1 t ⦄ := by
+  refine spec_mono (run_astep_using hS A hcut (direct_access hS hrep hδ hcut hk)
+    (state := ()) trivial h0 trivial (by intros; trivial)) ?_
+  exact fun _ h => (h.resolve_right fun ⟨_,_,absurd⟩ => absurd).2.2
 
 theorem with_followed_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) (R : Place → ARec)
     (known : eval.paths.Followed) :
     eval.query.astep.ReadReps.with_followed known ⦃ rr =>
       ReadRepsRep nodes heap rr [] R ∧ rr.followed = known ⦄ := by
-  unfold eval.query.astep.ReadReps.with_followed
+  rw [Lemma.Link.QueryTable.reads_new]
   obtain ⟨kt, hkt, hke, hkw⟩ := spec_imp_exists TableSpec.new_spec
   rw [hkt, bind_ok, spec_ok]
   exact ⟨⟨QuerySearch.seenRep_nil hke hkw, .nil⟩, rfl⟩
@@ -437,9 +667,9 @@ theorem give_first_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fi
     {v : alloc.vec.Vec eval.outcome.Place} (hv : W.asked.val[id.val]? = some v)
     {places : Slice eval.outcome.Place} (hpl : places.val = v.val)
     {rr : eval.query.astep.ReadReps} (hrr : ReadRepsRep nodes heap rr [] R) :
-    eval.query.world.World.give_reps W places rr ⦃ r => match r.1 with
+    eval.query.world.try_give_reps Lemma_irEvalQueryWorldReadBuffer W places rr () ⦃ r => match r.1 with
       | .Ok missing => missing.val = [] ∧
-          Run nodes c w R E id.val π W heap ps rr.followed r.2.1 heap r.2.2 none
+          Run nodes c w R E id.val π W heap ps rr.followed r.2.1 heap r.2.2.1 none
       | .Err (.Need _) => False
       | .Err (.Stop s) => s = .Index ⦄ := by
   have hbig := usize_big
@@ -453,7 +683,7 @@ theorem give_first_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fi
   refine spec_mono (give_reps_spec A.known.toOpen id.val (ρs := gv) (gs := []) (by
     rw [hpl]; exact hvr) hrr (by simpa using hgnd) (by
     rw [hpl, hvr.length_eq]; simp; omega)) ?_
-  rintro ⟨r, W1, rr1⟩ hr
+  rintro ⟨r, W1, rr1, ⟨⟩⟩ hr
   dsimp only at hr ⊢
   cases r with
   | Err e => cases e <;> exact hr
@@ -465,12 +695,12 @@ theorem give_first_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fi
     obtain ⟨h1, h2⟩ := hms p hp
     rw [hpl] at h1
     exact h2.not_finished ((hvf p h1).move G.1)
-  have hgs1 := hnil hme
+  obtain ⟨hgs1,noGrowth⟩ := hnil hme
   rw [hpl, hvr.length_eq, List.take_length, List.nil_append] at hgs1
   subst hgs1
   have hask1 : W1.asked.val[id.val]? = some v := by
     rw [G.2, List.getElem?_append_left hidl]; exact hv
-  refine ⟨hme, ps1, n, _, v, G.1, ⟨O, fun w hw => ?_⟩, hfit, hask1, hvr,
+  refine ⟨hme, ps1, n, _, v, G.1, ⟨O, fun w hw => ?_⟩, noGrowth, hfit, hask1, hvr,
     hR, fun ρ hρ => ⟨?_, (hgood ρ hρ).1⟩, hfo, fun t ht => by cases ht⟩
   · rw [hask1] at hw
     cases hw
@@ -479,12 +709,12 @@ theorem give_first_spec (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fi
     · cases h
     · exact h
 
-/-- **`World::astep`**: the rep and the reads of the abstract step (`StepHyp`). -/
+/-- **`try_astep`**: the rep and the reads of the abstract step (`StepHyp`). -/
 theorem world_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) {known : eval.paths.Followed}
     (hcut : ∀ e l ds ty, π.expr = .project e l ds ty → ¬ w.CutAt π.frame e)
     (hk : KnownOk nodes heap w π known) :
-    eval.query.world.World.astep W heap id pi known ⦃ r =>
+    Lemma.Link.WorldStorage.runStep W heap id pi known ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t _ =>
         ∃ C sr, RepRep nodes r.2.2 t.rep C ∧
           List.Forall₂ (PlaceRep nodes r.2.2) t.reads.val sr ∧
@@ -492,7 +722,11 @@ theorem world_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hidl : id.val < W.asked.val.length := by
     rw [A.known.core.askedLen]; exact (List.getElem?_eq_some_iff.mp A.at_).1
   obtain ⟨v, hv⟩ : ∃ v, W.asked.val[id.val]? = some v := ⟨_, List.getElem?_eq_getElem hidl⟩
-  unfold eval.query.world.World.astep
+  unfold Lemma.Link.WorldStorage.runStep
+  simp only [eval.query.world.try_astep, Lemma_irEvalQueryWorldRunBuffer,
+    Lemma_irEvalQueryWorldRunBuffer.start_reads, Lemma_irEvalQueryWorldRunBuffer.snapshot,
+    eval.query.astep.lists.allocated, core.result.Result.Insts.CoreOpsTry.branch,
+    Std.bind_assoc, uncurry, bind_ok]
   obtain ⟨rr, hrre, hrr, rfl⟩ := spec_imp_exists (with_followed_spec nodes heap R known)
   obtain ⟨asked, hase, hasv⟩ := spec_imp_exists (alloc.slice.Slice.to_vec_spec
     eval.outcome.Place.Insts.CoreCloneClone (alloc.vec.Vec.deref v) (fun x _ => rfl))
@@ -503,22 +737,23 @@ theorem world_astep_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     exact h3.trans h2
   simp only [hrre, vec_index_ok hv, hase, bind_ok]
   refine spec_bind (give_first_spec A hfit hv hasv hrr) ?_
-  rintro ⟨r, W1, rr1⟩ hr
+  rintro ⟨r, W1, rr1, ⟨⟩⟩ hr
   dsimp only at hr
-  simp only [uncurry]
   cases r with
   | Err e =>
     cases e with
     | Need q => exact hr.elim
     | Stop s =>
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+      simp only [bind_ok, from_halt, uncurry, spec_ok]
       exact hr
   | Ok missing =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  simp only [bind_ok]
   obtain ⟨hme, hr⟩ := hr
   have hemp : alloc.vec.Vec.is_empty missing = ok true := by simp [alloc.vec.Vec.is_empty, hme]
   simp only [hemp, bind_ok, ↓reduceIte]
-  exact spec_mono (run_astep_spec hS hrep hδ A hcut hk hr) fun r h =>
-    h.mono fun _ _ ⟨C, sr, h1, h2, _, h4⟩ => ⟨C, sr, h1, h2, h4⟩
+  refine spec_bind (run_astep_spec hS hrep hδ A hcut hk hr) ?_
+  rintro ⟨r,t,hp,⟨⟩⟩ h
+  simp only [uncurry, spec_ok]
+  exact h.mono fun _ _ ⟨C, sr, h1, h2, _, h4⟩ => ⟨C, sr, h1, h2, h4⟩
 
 end Lemma.Link.WorldEnsure

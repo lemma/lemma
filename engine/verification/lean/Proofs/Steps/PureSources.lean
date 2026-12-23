@@ -88,14 +88,4 @@ theorem s1_wf_source_inj {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   obtain ⟨_, _, _, _, _, _, _, _, hr, _, _⟩ := h
   exact hr
 
-theorem s1_dedup_spec (vs : Slice Usize) (N : Nat) (hN : N + 2 ≤ Usize.max)
-    (hsrc : ∀ x ∈ vs.val, x.val < N) :
-    eval.outcomes.dedup vs ⦃ r => r.val = vs.val.foldl S1Keep [] ⦄ := by
-  unfold eval.outcomes.dedup
-  step with s1_seen_new as ⟨seen, hseen⟩
-  have := s1_dedup_loop vs (alloc.vec.Vec.new Usize) seen 0#usize N hN hsrc (by simp)
-    (by simpa [alloc.vec.Vec.new] using hseen) (by simp [alloc.vec.Vec.new])
-    (by simp [alloc.vec.Vec.new])
-  exact spec_mono this (fun r hr => by simpa [alloc.vec.Vec.new] using hr)
-
 end Lemma.Link

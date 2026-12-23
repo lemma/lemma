@@ -186,7 +186,7 @@ def SearchSize (h : eval.heap.Heap) (fixed more T : Nat)
 
 /-- What the loop has added at a state: the sizes of the rounds of the nodes visited. -/
 def LoopSize (L : LoopEnv) (κ : List LFrame → Nat) : LState → Prop
-  | (h, _, c, g, ms, _, b, _) => ∃ d, Grew L.heap0 d h ∧ g.reads.val.length ≤ d ∧
+  | (h, _, _, c, g, ms, _, b, _) => ∃ d, Grew L.heap0 d h ∧ g.reads.val.length ≤ d ∧
       5 * ms.val.length ≤ d ∧ d ≤ treeCost L κ ∧
       (b = true → d ≤ pastCost L κ (rankC L.B L.D c))
 
@@ -200,16 +200,17 @@ theorem search_loop {L : LoopEnv} {p : ir.program.Program}
     (choices : eval.query.astep.Choices) (g : eval.query.astep.Gathered)
     (missing : alloc.vec.Vec eval.outcome.Place) (seen : eval.table.KeyTable) (searching : Bool)
     (cursor : Usize)
-    (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, memo, choices, g, missing, seen, searching, cursor))
-    (hs : LoopSize L κ (heap, memo, choices, g, missing, seen, searching, cursor)) :
-    Post (eval.query.astep.search_loop1 heap p a t r reps place mode more p a t r reps memo choices g
+    (hx : LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place (heap, (), memo, choices, g, missing, seen, searching, cursor))
+    (hs : LoopSize L κ (heap, (), memo, choices, g, missing, seen, searching, cursor)) :
+    Post (eval.query.astep.try_search_loop plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchStep heap p a t r reps place mode more () p a t r reps memo choices g
       missing seen searching cursor)
-      (SearchSize L.heap0 L.fixedR.length more.val.length (treeCost L κ)) := by
-  unfold eval.query.astep.search_loop1
+      (fun r => SearchSize L.heap0 L.fixedR.length more.val.length (treeCost L κ) (r.1,r.2.1,r.2.2.1)) := by
+  unfold eval.query.astep.try_search_loop
   refine post_loop (fun x => LoopInv L ⟨⟨p, a, t, r⟩, reps⟩ place x ∧ LoopSize L κ x) ⟨hx, hs⟩ ?_
   clear hx hs heap memo choices g missing seen searching cursor
   have hcount := nodeCount_le L κ
-  rintro ⟨h, m, c, g, ms, seen, b, cur⟩ ⟨hI, d, hh, hg, hm, hd, hb⟩
+  rintro ⟨h, ⟨⟩, m, c, g, ms, seen, b, cur⟩ ⟨hI, d, hh, hg, hm, hd, hb⟩
   dsimp only
   have hnode : b = true → ∃ fs lfs, Live L h m c fs lfs ∧ lfs ∈ nodes L ∧
       rankC L.B L.D c < L.TB ∧ Came L ⟨⟨p, a, t, r⟩, reps⟩ place h m cur := by
@@ -230,7 +231,7 @@ theorem search_loop {L : LoopEnv} {p : ir.program.Program}
     have := live_facts H.wit hl
     rw [H.cursor ⟨hl.2.2.2.1, hI.1, this.2.2.1, this.2.2.2.1⟩ hcame]
     exact hG lfs h m hl.2.2.2.1 hI.1 this.2.2.1 this.2.2.2.1
-  · rintro (⟨h', m', c', g', ms', seen', b', cur'⟩ | ⟨res, h', more'⟩) ⟨hP, hS⟩
+  · rintro (⟨h', ⟨⟩, m', c', g', ms', seen', b', cur'⟩ | ⟨res, h', more', ⟨⟩⟩) ⟨hP, hS⟩
     · obtain ⟨hS1, hS2, hS3, rfl⟩ := hS
       obtain ⟨fs, lfs, hl, hn, rfl⟩ := hk rfl
       have hlt : rankC L.B L.D c < L.TB := by

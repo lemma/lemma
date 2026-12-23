@@ -123,12 +123,13 @@ structure FinNHyp (G : Key → Prop) (w : World) : Prop where
   row : ∀ p l j, G p → G (p ++ [.label l, .position (j + 1)])
   app : ∀ p n (ps : List Nat), G p → G (p ++ [.application n] ++ ps.map .position)
   supplied : ∀ (Φ : Frame) (l : Nat) (T : Ty) (dd : Nat), w.Unsettled Φ l T →
-    (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → G rowPath
+    (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → G Φ.instance.path →
+    G (w.possibleRow Φ.instance l dd).path
 
 variable {w : World}
 
 theorem finN_supplied (H : FinNHyp G w) {Φ : Frame} {l : Nat} {T : Ty} {o : Outcome}
-    (hs : w.Unsettled Φ l T) (ho : Supplied w Φ l T o) :
+    (hF : FinNF G Φ) (hs : w.Unsettled Φ l T) (ho : Supplied w Φ l T o) :
     FinNO G o := by
   cases ho with
   | shape => trivial
@@ -136,8 +137,17 @@ theorem finN_supplied (H : FinNHyp G w) {Φ : Frame} {l : Nat} {T : Ty} {o : Out
     refine AtV.list fun t ht => ?_
     simp only [List.mem_singleton] at ht
     subst ht
-    refine AtT.ready (AtV.inst (AtI.mk ?_ (by simp)))
-    exact H.supplied Φ l T dd hs hT
+    have hp := H.supplied Φ l T dd hs hT hF.instance'.holds
+    unfold World.possibleRow at hp ⊢
+    split at hp <;> rename_i hh
+    · simp only [hh, ↓reduceIte]
+      exact AtT.ready (AtV.inst (AtI.mk hp (by simp)))
+    · simp only [hh, ↓reduceIte]
+      refine AtT.ready (AtV.inst (AtI.mk hp ?_))
+      intro a ha
+      obtain ⟨_, y, _, _, _, eq⟩ := RecursiveRows.captured_origin ha
+      rw [eq]
+      exact AtT.pending (hF.instance'.frame y)
 
 mutual
 
@@ -291,7 +301,7 @@ theorem finN_aStep (H : FinNHyp G w) {M : Memo} {π : Place} {rs : List Place} {
   match h with
   | .step h _ _ =>
     step_finN H.root H.row H.app (finN_on_sound hM) hF (Step.congr h (finN_on_eq M rs))
-  | .supplied _ _ _ hs ho => ⟨finN_supplied H hs ho, by simp⟩
+  | .supplied _ _ _ hs ho => ⟨finN_supplied H hF hs ho, by simp⟩
   | .openReads _ _ _ _ _ _ hu => ⟨trivial, finN_unitReads H hu⟩
   | .member hj _ _ h => by
     have hjI : FinNI G _ := (finN_mayOut H hj hF).inst_inv

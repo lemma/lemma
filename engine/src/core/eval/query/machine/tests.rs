@@ -46,6 +46,7 @@ fn amount_ty() -> Ty {
 
 fn member(label: usize, ty: Ty, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about: label,
@@ -1051,5 +1052,205 @@ fn must_of_a_member_of_the_first_row() {
         assert_eq!(check_must(&mut shared, &mut heap, roots[l]), want);
         let mut own = World::new(ctx, Kind::Accepting);
         assert_eq!(check_must(&mut own, &mut heap, roots[l]), want);
+    }
+}
+
+#[test]
+fn decision_sets_preserve_order_and_stop_at_each_refused_growth() {
+    use crate::eval::query::table::IdSet;
+    use crate::eval::storage::Reservations;
+
+    let mut left = IdSet::new();
+    let mut right = IdSet::new();
+    for id in (0..48).rev() {
+        left.insert(id);
+    }
+    for id in 16..80 {
+        right.insert(id);
+    }
+    let union = Reservations::check_prefixes(|host| IdSet::try_union(&left, &right, host));
+    assert_eq!(union.items, (0..48).rev().chain(48..80).collect::<Vec<_>>());
+    let common = Reservations::check_prefixes(|host| super::try_meet(&left, &right, host));
+    assert_eq!(common.items, (16..48).rev().collect::<Vec<_>>());
+    let mut host = Reservations {
+        sizes: vec![13],
+        grants: 1,
+    };
+    assert!(!left.try_insert_all(&common, &mut host).unwrap());
+    assert_eq!(host.sizes, [13]);
+    assert_eq!(left.items, (0..48).rev().collect::<Vec<_>>());
+}
+
+#[test]
+fn selection_uses_value_viability_without_dropping_inspection_or_shared_inputs() {
+    // When the guard selects the product, its missing factor and final
+    // cause coexist. The same factor can still change a different arm.
+    let mut e = Exprs::new();
+    let approved = e.intern(Node::Given(0, None));
+    let quantity = e.intern(Node::Given(1, None));
+    let guard = e.intern(Node::Name(0));
+    let factor = e.intern(Node::Name(1));
+    let discontinued = e.intern(Node::Violate(0, vec![], num_ty()));
+    let product = e.intern(Node::Prim(Op::Mul, vec![factor, discontinued]));
+    let inspection = e.intern(Node::IsVeto(product));
+    let fixed = num(&mut e, 1);
+    let mut choose = |default, value| {
+        e.intern(Node::Choose(
+            default,
+            vec![Branch {
+                condition: guard,
+                value,
+            }],
+            num_ty(),
+        ))
+    };
+    let blocked = choose(fixed, product);
+    let shared = choose(factor, product);
+    let p = prepared(
+        e,
+        vec![def(vec![
+            member(0, bool_ty(), approved),
+            member(1, num_ty(), quantity),
+            member(2, num_ty(), product),
+            member(3, bool_ty(), inspection),
+            member(4, num_ty(), blocked),
+            member(5, num_ty(), shared),
+        ])],
+        no_annotations(),
+    );
+
+    for supplied in [None, Some(true), Some(false)] {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let approval_key = key(&mut heap, &[Seg::Label(0)]);
+        let quantity_key = key(&mut heap, &[Seg::Label(1)]);
+        if let Some(value) = supplied {
+            let input = request.add(ReqVal::Bool(value));
+            request.supply(approval_key, input);
+        }
+        let ctx = Ctx::new(&p, &request);
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Widening);
+        for (root, guard_needed, quantity_needed) in [
+            (2, false, false),
+            (3, false, true),
+            (4, supplied.is_none(), false),
+            (5, supplied.is_none(), supplied != Some(true)),
+        ] {
+            let selected = super::viable_pending(&mut world, &mut heap, roots[root]).unwrap();
+            let keys = keys_of(&mut heap, &selected, true);
+            assert_eq!(keys.contains(&approval_key), guard_needed);
+            assert_eq!(keys.contains(&quantity_key), quantity_needed);
+            let pending = close(&mut world, &mut heap, roots[root], Closure::Pending).unwrap();
+            let sources = keys_of(&mut heap, &pending, true);
+            assert!(keys.iter().all(|k| sources.contains(k)));
+            if root == 2 || (root == 4 && supplied != Some(false)) {
+                assert!(sources.contains(&quantity_key));
+            }
+        }
+    }
+}
+
+#[test]
+fn viable_sources_share_a_fallback_with_a_blocked_alternative() {
+    // The fallback and the blocked sum both read the same quantity.
+    // Supplying the price overrides only the former read.
+    let mut e = Exprs::new();
+    let approved = e.intern(Node::Given(0, None));
+    let quantity = e.intern(Node::Given(1, None));
+    let guard = e.intern(Node::Name(0));
+    let factor = e.intern(Node::Name(1));
+    let price = e.intern(Node::Given(2, Some(factor)));
+    let fallback = e.intern(Node::Name(2));
+    let failure = e.intern(Node::Violate(0, vec![], num_ty()));
+    let sum = e.intern(Node::Prim(Op::Add, vec![factor, failure]));
+    let choice = e.intern(Node::Choose(
+        fallback,
+        vec![Branch {
+            condition: guard,
+            value: sum,
+        }],
+        num_ty(),
+    ));
+    let p = prepared(
+        e,
+        vec![def(vec![
+            member(0, bool_ty(), approved),
+            member(1, num_ty(), quantity),
+            member(2, num_ty(), price),
+            member(3, num_ty(), choice),
+        ])],
+        no_annotations(),
+    );
+
+    for supplied in [false, true] {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        if supplied {
+            let input = request.add(ReqVal::Num(rationals::from_i64(5)));
+            request.supply(key(&mut heap, &[Seg::Label(2)]), input);
+        }
+        let ctx = Ctx::new(&p, &request);
+        let root = ctx.root_places(&mut heap)[3];
+        let mut world = World::new(ctx, Kind::Widening);
+        let selected = super::viable_pending(&mut world, &mut heap, root).unwrap();
+        let needed = super::super::graph::needed_graph(&heap, &selected).unwrap();
+        assert!(needed.spells(&[Seg::Label(0)]));
+        assert_eq!(needed.spells(&[Seg::Label(1)]), !supplied);
+        assert!(!needed.spells(&[Seg::Label(2)]));
+        let reached = close(&mut world, &mut heap, root, Closure::Reaches).unwrap();
+        let known = super::super::graph::known_graph(&mut world, &heap, &reached).unwrap();
+        assert!(known.spells(&[Seg::Label(2)]));
+    }
+}
+
+#[test]
+fn viable_given_keeps_global_unit_reads() {
+    let p = unit_program();
+    let mut heap = Heap::new();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    let root = ctx.root_places(&mut heap)[0];
+    let mut world = World::new(ctx, Kind::Widening);
+    let selected = super::viable_pending(&mut world, &mut heap, root).unwrap();
+    let sources = close(&mut world, &mut heap, root, Closure::Pending).unwrap();
+    assert_eq!(selected.places.items, sources.places.items);
+    let keys = keys_of(&mut heap, &selected, true);
+    assert_eq!(keys, keys_of(&mut heap, &sources, true));
+    assert!(same_keys(
+        &keys,
+        &[vec![Seg::Label(0)], vec![Seg::Label(1)]],
+        &mut heap
+    ));
+}
+
+#[test]
+fn viability_of_a_strict_chain_retains_no_growing_key_sets() {
+    for count in [256, 1024, 4096] {
+        let mut e = Exprs::new();
+        let mut members = Vec::new();
+        let mut total = num(&mut e, 0);
+        for label in 0..count {
+            let amount = e.intern(Node::Given(label, None));
+            let read = e.intern(Node::Name(label));
+            total = e.intern(Node::Prim(Op::Add, vec![total, read]));
+            members.push(member(label, num_ty(), amount));
+        }
+        members.push(member(count, num_ty(), total));
+        let p = prepared(e, vec![def(members)], no_annotations());
+        let mut heap = Heap::new();
+        let request = Request::new();
+        let ctx = Ctx::new(&p, &request);
+        let root = ctx.root_places(&mut heap)[count];
+        let mut accepting = World::new(ctx, Kind::Accepting);
+        let (sets, id) = super::solve(&mut accepting, &mut heap, root, false).unwrap();
+        assert!(sets.viable(id));
+        assert_eq!(sets.made.len(), 3 * count + 1);
+        for set in sets.sets {
+            let super::KeySet::Keys(keys) = set else {
+                panic!("each partial sum can have a value")
+            };
+            assert!(keys.is_empty());
+        }
     }
 }

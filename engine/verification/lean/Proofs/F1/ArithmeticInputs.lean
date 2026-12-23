@@ -31,13 +31,13 @@ theorem checked_operand {v : Usize} (val : ValueRep nodes heap v.val x)
 def copiedWords (o : primitives.Operand) : Nat :=
   match o.sc with | .Text t => t.val.length | _ => 0
 
-theorem arithmetic_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
+theorem operation_pair (noText : op ≠ .Is)
     (left : OperandOf x a) (right : OperandOf y b)
     (bounded : ∀ z ∈ [x,y], z.DimBounded)
     (result : ∀ z, Op.apply δRust op.toIr [x,y] = some (.ok z) → z.DimBounded)
     (compute : primitives.binary op a b = ok out) (defined : out ≠ .Undefined) :
     copiedWords a = 0 ∧ copiedWords b = 0 ∧
-    ∃ events, (∀ stride, PrimitiveWrites stride (a.dimension.val.length + b.dimension.val.length)
+    ∃ events, (∀ stride, OperationWrites (op ≠ .Pow) stride (a.dimension.val.length + b.dimension.val.length)
       (events stride)) ∧ PrimitiveResult (fun limbs dims state =>
         primitives.try_binary limbs dims state op a b) out events := by
   have ordinary : copiedWords a = 0 ∧ copiedWords b = 0 := by
@@ -63,6 +63,18 @@ theorem arithmetic_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
   unfold directPrimitive at call
   simp only [primitives.binary,call,uncurry,bind_ok,plan.types.copied] at compute
   cases ok_injective compute
-  exact ⟨ordinary.1,ordinary.2,checked noPower⟩
+  exact ⟨ordinary.1,ordinary.2,checked⟩
+
+theorem arithmetic_pair (noPower : op ≠ .Pow) (noText : op ≠ .Is)
+    (left : OperandOf x a) (right : OperandOf y b)
+    (bounded : ∀ z ∈ [x,y], z.DimBounded)
+    (result : ∀ z, Op.apply δRust op.toIr [x,y] = some (.ok z) → z.DimBounded)
+    (compute : primitives.binary op a b = ok out) (defined : out ≠ .Undefined) :
+    copiedWords a = 0 ∧ copiedWords b = 0 ∧
+    ∃ events, (∀ stride, PrimitiveWrites stride (a.dimension.val.length + b.dimension.val.length)
+      (events stride)) ∧ PrimitiveResult (fun limbs dims state =>
+        primitives.try_binary limbs dims state op a b) out events := by
+  obtain ⟨ta,tb,writes,cost,execute⟩ := operation_pair noText left right bounded result compute defined
+  exact ⟨ta,tb,writes,fun stride => (cost stride).ordinary noPower,execute⟩
 
 end Lemma.Link.F1

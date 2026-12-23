@@ -29,6 +29,17 @@ namespace Lemma.Link.QueryContract
 open Lemma.Link Lemma.Link.TableSpec Lemma.Link.QueryTable Lemma.Link.QueryWays
   Lemma.Link.PathsSpec Lemma.Ir
 
+open plan.occurrences.Direct.Insts
+
+theorem try_places_new_direct :
+    eval.query.table.PlaceTable.try_new directIds () = (do
+      let t ← eval.query.table.PlaceTable.new
+      ok (.Ok t,())) := by
+  rw [places_new]
+  unfold eval.query.table.PlaceTable.try_new QueryTable.directIds
+  simp only [Lemma_irEvalTableIndexBuffer.index,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
+
 /-- **`World::new`**: the world of a context, of no place, and for the accepting world a context
 whose request supplies nothing. -/
 theorem world_new_proof {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -36,7 +47,11 @@ theorem world_new_proof {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (hw : WfCtx ctx heap) (hsm : CellsSmall heap) (hk : kind = .Accepting → ctx.request.entries.val = []) :
     eval.query.world.World.new ctx kind ⦃ W => W.ctx = ctx ∧ W.kind = kind ∧
       WorldRep ctx.program.exprs.nodes.val c (worldOf c kind) W heap [] ⦄ := by
-  unfold eval.query.world.World.new
+  unfold eval.query.world.World.new eval.query.world.World.try_new
+  simp only [try_places_new_direct,direct_new_ids,QueryWays.try_new_direct,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStacksVisitBuffer.begin_memo,
+    plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index,Std.bind_assoc,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied]
   cases kind <;> simp [eval.query.world.Kind.Insts.CoreCmpPartialEqKind.eq,
     eval.query.world.Kind.read_discriminant, alloc.vec.Vec.is_empty, massert, hk]
   all_goals
@@ -48,9 +63,10 @@ theorem world_new_proof {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     simp only [his, bind_ok]
     obtain ⟨np, hnp, hnpi, -⟩ := Machine.named_new ctx c heap (Memo.ofEntries [])
     obtain ⟨mm, hmm, hme, hmx⟩ := spec_imp_exists MemoSpec.new_spec
-    rw [hnp, bind_ok, hmm, bind_ok, hws, bind_ok]
+    unfold eval.outcome.Memo.new at hmm
+    rw [hmm, bind_ok, hws, bind_ok]
     obtain ⟨kt, hkt, hkte, hktw⟩ := spec_imp_exists new_spec
-    rw [hkt, bind_ok, spec_ok]
+    rw [hkt, bind_ok, hnp, bind_ok, spec_ok]
     refine ⟨rfl, rfl, ?_⟩
     refine
       { ctx := hc

@@ -34,7 +34,7 @@ inductive Made (c : Ctx) (es : List Entry) : Instance → Prop where
       (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (hty : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd))
       (hr : c.req (Φ.instance.path ++ [.label l]) = some (.rows n)) (hj : j0 < n) :
-      Made c es (.mk dd (Φ.instance.path ++ [.label l, .position (j0 + 1)]) [])
+      Made c es (c.prog.rowInstance Φ.instance l dd (j0 + 1))
 
 /-! ## The frames of a node have instances of the set -/
 

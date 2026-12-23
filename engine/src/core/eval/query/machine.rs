@@ -13,17 +13,19 @@
 
 use crate::eval::cells::{
     frame_binder, frame_instance, frame_positions, instance_argument, instance_definition,
-    instance_of_value, instance_path, member_place, path_push,
+    instance_path, member_place, path_push,
 };
 use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::outcome::Place;
-use crate::eval::query::table::{room, Halt, IdSet, Rep};
-use crate::eval::query::world::{body_op, Kind, World};
+use crate::eval::query::table::{room, Halt, IdSet};
+use crate::eval::query::world::{body_op, insts_of, Kind, World};
 use crate::eval::reads::places_of;
 use crate::eval::storage::{self, Stop};
-use crate::eval::table::KeyTable;
+use crate::eval::table::{IndexBuffer, KeyTable};
 use crate::ir::program::{Branch, Node};
+use crate::plan::occurrences::Direct;
+use crate::plan::types::copied;
 
 /// Which closure from an entry place: `Reaches` (every read, `MayRead'`, and the global reads of
 /// `openReads`) or `Pending` (the entry and every place read only if it may be `present`,
@@ -68,6 +70,56 @@ struct Machine {
 }
 
 impl Machine {
+    fn new(closure: Closure) -> Machine {
+        Machine {
+            out: Closed {
+                closure,
+                givens: Vec::new(),
+                places: IdSet::new(),
+            },
+            followed: KeyTable::new(),
+            work: Vec::new(),
+        }
+    }
+
+    fn finish(&mut self, world: &mut World, heap: &mut Heap) -> Result<(), Stop> {
+        while !self.work.is_empty() {
+            let n = self.work.len();
+            let id = self.work[n - 1];
+            self.work.resize(n - 1, 0);
+            self.visit(world, heap, id)?;
+        }
+        Ok(())
+    }
+
+    /// Use the same receivers for viability and the subsequent traversal.
+    /// A singleton choice admits only the reads of viable arms. No key sets
+    /// are collected during this pass.
+    fn select(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
+        let entry = world.table.place(id);
+        let ctx = world.ctx;
+        let (sets, root) = solve(world, heap, entry, false)?;
+        if sets.viable(root) {
+            match &ctx.program.exprs.nodes[entry.expr] {
+                Node::Choose(_, branches, _) if branches.len() == 1 => {
+                    let reads = world.reads_of(id);
+                    let mut i = 0;
+                    while i < reads.items.len() {
+                        if sets.viable(reads.items[i]) {
+                            self.meet(world, heap, reads.items[i])?;
+                        }
+                        i += 1;
+                    }
+                }
+                _ => {
+                    self.out.places.insert(id);
+                    self.work.push(id);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A place met that the closure follows: kept, and visited once.
     fn meet(&mut self, world: &mut World, heap: &mut Heap, id: usize) -> Result<(), Stop> {
         if self.follows(world, heap, id)? && self.out.places.insert(id) {
@@ -194,22 +246,22 @@ pub fn close(
     if world.kind != Kind::Widening {
         panic!("BUG: a closure is of the world of the requests that widen the request");
     }
-    let mut m = Machine {
-        out: Closed {
-            closure,
-            givens: Vec::new(),
-            places: IdSet::new(),
-        },
-        followed: KeyTable::new(),
-        work: Vec::new(),
-    };
+    let mut m = Machine::new(closure);
     let first = world.id(entry)?;
     m.meet(world, heap, first)?;
-    while !m.work.is_empty() {
-        let n = m.work.len();
-        let id = m.work[n - 1];
-        m.work.resize(n - 1, 0);
-        m.visit(world, heap, id)?;
+    m.finish(world, heap)?;
+    Ok(m.out)
+}
+
+/// Select pending sources before traversing the closure. A probe still
+/// needs the full pending closure of its operand, even when that operand
+/// can only establish a failure (Specification/Ir/ViableDemand).
+pub fn viable_pending(world: &mut World, heap: &mut Heap, entry: Place) -> Result<Closed, Stop> {
+    let mut m = Machine::new(Closure::Pending);
+    let id = world.id(entry)?;
+    if m.follows(world, heap, id)? {
+        m.select(world, heap, id)?;
+        m.finish(world, heap)?;
     }
     Ok(m.out)
 }
@@ -219,15 +271,22 @@ pub fn close(
 
 /// The ids of `x` that `y` holds, in the order of `x`.
 fn meet(x: &IdSet, y: &IdSet) -> IdSet {
-    let mut s = IdSet::new();
+    copied(try_meet(x, y, &mut Direct))
+}
+
+fn try_meet<M: IndexBuffer>(x: &IdSet, y: &IdSet, host: &mut M) -> Result<IdSet, Stop> {
+    let mut s = IdSet::try_new(host)?;
     let mut i = 0;
-    while i < x.items.len() {
-        if y.contains(x.items[i]) {
-            s.insert(x.items[i]);
+    loop {
+        if i >= x.items.len() {
+            return Ok(s);
+        }
+        let id = x.items[i];
+        if y.contains(id) {
+            s.try_insert(id, host)?;
         }
         i += 1;
     }
-    s
 }
 
 /// What `must` gives: every key, or a finite list of keys (path ids with no position 0), in the
@@ -320,22 +379,6 @@ pub fn strict_parts(node: &Node) -> Vec<usize> {
     }
 }
 
-/// The instances a place may be (`Ctx.MayInst`): the instance values of its record.
-fn insts_of(heap: &Heap, rep: &Rep) -> Vec<usize> {
-    let mut out = Vec::new();
-    if let Rep::Top(p) | Rep::Plain(_, p) = rep {
-        let mut i = 0;
-        while i < p.insts.items.len() {
-            match instance_of_value(heap, p.insts.items[i]) {
-                Some(j) => out.push(j),
-                None => panic!("BUG: the instances of a set are instance values"),
-            }
-            i += 1;
-        }
-    }
-    out
-}
-
 /// Add the place of the member `l` of an instance to `out`, when its definition has one.
 fn add_member(ctx: Ctx, heap: &mut Heap, out: &mut Vec<Place>, j: usize, l: usize) {
     if let Some(m) = ctx.member(instance_definition(heap, j), l) {
@@ -366,6 +409,9 @@ fn pending_place(heap: &Heap, t: usize) -> Option<Place> {
 
 /// The keys each place must have.
 struct Musts {
+    /// Viability retains only the distinction between All and a finite
+    /// set. Union and intersection preserve this distinction exactly.
+    collect_keys: bool,
     /// Per place id: its set, every key before it is computed.
     sets: Vec<KeySet>,
     /// Per place id: its set is computed in this round.
@@ -384,8 +430,16 @@ struct Musts {
 }
 
 impl Musts {
-    fn new() -> Musts {
+    fn viable(&self, id: usize) -> bool {
+        if !self.finished[id] {
+            panic!("BUG: viability requires a settled accepting result");
+        }
+        !self.sets[id].is_all()
+    }
+
+    fn new(collect_keys: bool) -> Musts {
         Musts {
+            collect_keys,
             sets: Vec::new(),
             finished: Vec::new(),
             waiting: Vec::new(),
@@ -410,7 +464,10 @@ impl Musts {
     /// The set of a place: that of this round, or, below a possible row, the one it has so far when it
     /// is under way; else the place, to compute first.
     fn get(&mut self, world: &mut World, q: Place) -> Result<KeySet, Halt> {
-        let id = world.rule_id(q)?;
+        let id = match world.table.id_of(q) {
+            Some(id) => id,
+            None => return Err(Halt::Need(q)),
+        };
         self.hold(id);
         if !self.finished[id] {
             if !self.waiting[id] {
@@ -510,7 +567,7 @@ impl Musts {
                 // given
                 None => {
                     let path = instance_path(heap, instance);
-                    if fb.is_none() && !world.facts(heap, path).zero {
+                    if self.collect_keys && fb.is_none() && !world.facts(heap, path).zero {
                         let mut s = IdSet::new();
                         s.insert(path_push(heap, path, Seg::Label(*l)));
                         Ok(KeySet::Keys(s))
@@ -746,6 +803,28 @@ fn must_round(ms: &mut Musts, world: &mut World, heap: &mut Heap, id0: usize) ->
     Ok(())
 }
 
+/// A place requiring every key would require even the empty path,
+/// which no accepted request supplies. In viability mode omit all
+/// finite keys and use only this result after the final round.
+fn solve(
+    world: &mut World,
+    heap: &mut Heap,
+    place: Place,
+    collect_keys: bool,
+) -> Result<(Musts, usize), Stop> {
+    if collect_keys && world.kind != Kind::Accepting {
+        panic!("BUG: must is computed in the accepting world");
+    }
+    let id0 = world.id(place)?;
+    let mut ms = Musts::new(collect_keys);
+    must_round(&mut ms, world, heap, id0)?;
+    while ms.changed {
+        ms.open_round();
+        must_round(&mut ms, world, heap, id0)?;
+    }
+    Ok((ms, id0))
+}
+
 /// `Must c A π` (`Specification/Ir/Query.lean`) in the accepting world: every key, or the keys
 /// without which the place never has a value. Bottom up: a place's set is computed after the sets
 /// of the places its rules need, which are lower in `μ`. Only a place below a possible row may need
@@ -753,16 +832,7 @@ fn must_round(ms: &mut Musts, world: &mut World, heap: &mut Heap, id0: usize) ->
 /// computed again with that. No set grows from one round to the next and the places are finitely many,
 /// so a round comes in which none changes.
 pub fn must(world: &mut World, heap: &mut Heap, place: Place) -> Result<MustKeys, Stop> {
-    if world.kind != Kind::Accepting {
-        panic!("BUG: must is computed in the accepting world");
-    }
-    let id0 = world.id(place)?;
-    let mut ms = Musts::new();
-    must_round(&mut ms, world, heap, id0)?;
-    while ms.changed {
-        ms.open_round();
-        must_round(&mut ms, world, heap, id0)?;
-    }
+    let (ms, id0) = solve(world, heap, place, true)?;
     match &ms.sets[id0] {
         KeySet::All => Ok(MustKeys::All),
         KeySet::Keys(s) => Ok(MustKeys::Keys(s.items.to_vec())),

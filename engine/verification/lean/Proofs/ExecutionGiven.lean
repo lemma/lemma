@@ -91,24 +91,34 @@ theorem InputWrites.layout {bits limit events work}
     exact Addressable.append (charge.layout fit (by omega))
       (more.layout (work := work + 1) (by omega) cells)
 
-private def Forwarded (m : Machine) (prior : List Event) (bound : Nat)
+inductive OperandWrites : List Event → Prop where
+  | empty : OperandWrites []
+  | read {g : Growth} {stride : Nat} : stride ≤ 16 → OperandWrites (g.push stride 0)
+
+theorem OperandWrites.given {writes : List Event} (cost : OperandWrites writes) :
+    GivenWrites bound writes := by
+  cases cost with
+  | empty => exact .empty
+  | @read g _ size => exact .read (g := g) size
+
+def Forwarded (m : Machine) (live : M → List Event → Prop) (prior : List Event)
     (attempt : Result (core.result.Result outcome.Stepped storage.Stop × M))
     (s : outcome.Stepped) : Prop :=
-  ∃ writes, GivenWrites bound writes ∧ ∃ next,
-    (attempt = ok (.Ok s,next) ∧ Passed m (prior ++ writes)) ∨
+  ∃ writes, OperandWrites writes ∧ ∃ next,
+    (attempt = ok (.Ok s,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
     ∃ reason, attempt = ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason
 
 private theorem pass_read (b : StrictHost host m live)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
     (call : reads.pass memo p = ok s) :
-    Forwarded m prior bound (steps.try_pass host memo p true state) s := by
+    Forwarded m live prior (steps.try_pass host memo p true state) s := by
   unfold reads.pass reads.pass_with_reads at call
   obtain ⟨o,get,call⟩ := (bind_eq_ok ..).mp call
   simp only [steps.try_pass,reads.pass_with_reads,get,bind_ok,Bool.false_eq_true,ite_false]
   cases o with
   | none =>
     cases ok_injective call
-    exact ⟨_,.empty,state,.inl ⟨by simp,by simpa⟩⟩
+    exact ⟨_,.empty,state,.inl ⟨by simp,by simpa using here,by simpa⟩⟩
   | some value =>
     simp only [ite_true] at call ⊢
     obtain ⟨reads,put,call⟩ := (bind_eq_ok ..).mp call
@@ -123,10 +133,10 @@ private theorem pass_read (b : StrictHost host m live)
     dsimp only at status
     cases decision with
     | Ok i =>
-      obtain ⟨_,pushed,_,pass,_⟩ := status
+      obtain ⟨_,pushed,alive,pass,_⟩ := status
       rw [put] at pushed
       cases ok_injective pushed
-      exact .inl ⟨by simp [append,uncurry,core.result.Result.Insts.CoreOpsTry.branch],pass⟩
+      exact .inl ⟨by simp [append,uncurry,core.result.Result.Insts.CoreOpsTry.branch],alive,pass⟩
     | Err reason =>
       obtain ⟨kind,rfl,failed⟩ := status
       have denial := failed []
@@ -135,10 +145,10 @@ private theorem pass_read (b : StrictHost host m live)
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from],growthStop_of kind denial⟩
 
-private theorem argument_read (b : StrictHost host m live)
+theorem StrictHost.argument_read (b : StrictHost host m live)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
     {t : Usize} {f : reads.Forced} (force : reads.force h memo t = ok f) :
-    Forwarded m prior bound (steps.try_force host h memo t state)
+    Forwarded m live prior (steps.try_force host h memo t state)
       (match f with | .Got v o => .Done v o | .Need q => .Need q 0#usize) := by
   unfold reads.force at force
   obtain ⟨r,read,force⟩ := (bind_eq_ok ..).mp force
@@ -146,7 +156,7 @@ private theorem argument_read (b : StrictHost host m live)
   cases r with
   | Ok value =>
     cases ok_injective force
-    exact ⟨_,.empty,state,.inl ⟨rfl,by simpa⟩⟩
+    exact ⟨_,.empty,state,.inl ⟨rfl,by simpa using here,by simpa⟩⟩
   | Err operand =>
     apply pass_read b width here paid
     obtain ⟨o,get,force⟩ := (bind_eq_ok ..).mp force
@@ -170,9 +180,9 @@ private abbrev directInput (ctx : context.Ctx) (h : heap.Heap)
 
 /-- A supplied value already has its key in the heap. It enters the path
 walk on the original heap, with no change to the host history. -/
-private theorem supplied_key (host : storage.Storage M) {rv : Usize}
+theorem supplied_key (host : storage.Storage M) {rv : Usize}
     (found : paths.supplied_value ctx h p lu = ok (some rv)) :
-    ∃ inst, checkedInput host ctx h p lu fb state = ok (.Ok (.Supplied inst rv),h,state) := by
+    ∃ inst, given.input (given.InputKey.Blanket host) ctx h p (lu,fb) state = ok (.Ok (.Supplied inst rv),h,state) := by
   unfold paths.supplied_value at found
   obtain ⟨inst,read,found⟩ := (bind_eq_ok ..).mp found
   obtain ⟨arg,argument,found⟩ := (bind_eq_ok ..).mp found
@@ -189,7 +199,7 @@ private theorem supplied_key (host : storage.Storage M) {rv : Usize}
       have reuse : h.try_path_push host base (.Label lu) state = ok (.Ok key,h,state) := by
         unfold heap.Heap.try_path_push heap.Heap.try_bare
         rw [find,bind_ok]
-      exact ⟨inst,by simp [checkedInput,given.input,read,argument,path,
+      exact ⟨inst,by simp [given.input,read,argument,path,
         given.InputKey.Blanket.member_key,reuse,found,uncurry,core.result.Result.Insts.CoreOpsTry.branch]⟩
 
 private theorem unsupplied_key (b : StrictHost host m live)
@@ -259,6 +269,233 @@ private theorem supplied_room_ok {known : given.KnownPaths} {amounts : Slice Usi
     refine ⟨by simpa [HeapStepRoom] using this,?_⟩
     simpa [paths.supplied_room,step,core.result.Result.Insts.CoreOpsTry.branch] using call
 
+/-- A local input never visits the named path table. Both evaluation and
+search read the same argument, fallback or missing key on the same host. -/
+theorem StrictHost.local_given (b : StrictHost host m live)
+    (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
+    (env : CtxRep ctx h c) (wf : WfCtx ctx h)
+    {pending : stacks.Pending} (operand : PlaceRep ctx.program.exprs.nodes.val h pending.place π)
+    (hl : NatRep lu l) (room : h.cells.val.length + 5 ≤ Usize.max) (small : CellsSmall h)
+    (meaning : π.frame.instance.argument l ≠ none ∨
+      c.req (π.frame.instance.path ++ [.label l]) = none)
+    {known : given.KnownPaths}
+    (direct : given.step_given ctx h memo pending.place (lu,fb) pending.cursor known = ok (s,out)) :
+    let both := fun r dst next =>
+      (∀ np : paths.NamedPaths, np.try_given host ctx h memo pending (lu,fb) state =
+        ok (r,np,dst,next)) ∧
+      paths.try_known_given host ctx h memo pending (lu,fb) known state = ok (r,dst,next)
+    ∃ writes, GivenWrites h.cells.val.length writes ∧ ∃ next,
+      (both (.Ok s) out next ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
+      ∃ reason partialHeap, both (.Err reason) partialHeap next ∧ HeapExtends h partialHeap ∧
+        WfHeap ctx.program.exprs.nodes.val partialHeap ∧ GrowthStop m (prior ++ writes) reason := by
+    have valid := wf.2.2.1
+    dsimp only
+    obtain ⟨before,first,midState,⟨i,mid,read,plain,notSupplied,ext,valid',len,alive,pass⟩ |
+        ⟨reason,read,denied⟩⟩ :=
+      unsupplied_key (fb := fb) b width here paid env wf operand hl (by omega) small meaning
+    case inr =>
+      refine ⟨_,first,midState,.inr ⟨reason,h,?_,heapExtends_refl _,valid,denied⟩⟩
+      unfold checkedInput at read
+      simp [paths.NamedPaths.try_given,paths.try_known_given,read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from]
+    unfold checkedInput at read
+    unfold directInput at plain
+    simp only [given.step_given,plain,bind_ok,uncurry] at direct
+    simp only [paths.NamedPaths.try_given,paths.try_known_given,read,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
+    cases i with
+    | Supplied a v => exact (notSupplied a v rfl).elim
+    | Argument t =>
+      obtain ⟨f,force,done⟩ := (bind_eq_ok ..).mp direct
+      obtain ⟨_,cost,next,run⟩ :=
+        b.argument_read width alive pass force
+      refine ⟨_,first.append cost.given,next,?_⟩
+      rw [← List.append_assoc]
+      cases f <;> cases ok_injective done <;>
+        rcases run with ⟨call,current,passed⟩ | ⟨reason,call,stop⟩
+      all_goals first
+        | exact .inl ⟨by simp [call,uncurry],current,passed⟩
+        | exact .inr ⟨reason,out,by simp [call,uncurry],ext,valid',stop⟩
+    | Fallback q =>
+      obtain ⟨s,forward,done⟩ := (bind_eq_ok ..).mp direct
+      cases ok_injective done
+      obtain ⟨_,cost,next,run⟩ := pass_read b width alive pass forward
+      refine ⟨_,first.append cost.given,next,?_⟩
+      rw [← List.append_assoc]
+      rcases run with ⟨call,current,passed⟩ | ⟨reason,call,stop⟩
+      · exact .inl ⟨by simp [call,uncurry],current,passed⟩
+      · exact .inr ⟨reason,out,by simp [call,uncurry],ext,valid',stop⟩
+    | Missing =>
+      obtain ⟨⟨answer,dst⟩,raise,done⟩ := (bind_eq_ok ..).mp direct
+      cases ok_injective done
+      obtain ⟨_,cost,next,run⟩ := b.raise_single width alive pass
+        (Lemma.Machine.ctxRep_mono ext wf env) (Lemma.Machine.wfCtx_mono ext valid' wf)
+        (heapExtends_frame ext operand.1) (by omega) .present raise
+      refine ⟨_,first.append (.present len cost),next,?_⟩
+      rw [← List.append_assoc]
+      rcases run with ⟨call,current,passed⟩ | ⟨reason,partialHeap,call,extra,valid'',stop⟩
+      · exact .inl ⟨by simp [call,uncurry],current,passed⟩
+      · refine .inr ⟨reason,partialHeap,?_,heapExtends_trans ext extra,valid'',stop⟩
+        simp [call,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from]
+
+/-- Reading a shaped value extends any already-paid path prefix. The
+evaluation stack and a search with known paths share the delivery proof. -/
+theorem StrictHost.deliver (b : StrictHost host m live)
+    (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)
+    {es : List Entry} (model : StepEnvCore ctx h c memo es)
+    (pendingOk : PendingOk c (Memo.ofEntries es)) (stored : (es.map (·.place)).Nodup)
+    {limit : Nat} (program : planWork c.prog c.ann ≤ limit)
+    (requestIndex : c.requestIndex ≤ limit) (room : HeapStepRoom h) (small : CellsSmall h)
+    {Φ : Frame} {D : Definition} {decl : MemberDecl}
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some decl)
+    {value : ReqVal} (lookup : c.req (Φ.instance.path ++ [.label l]) = some value)
+    {rv : Usize} {raw : request.ReqVal} (atIndex : ctx.request.values.val[rv.val]? = some raw)
+    (rep : ReqValRep ctx.request.values.val h rv.val value) (fit : ReqStepRoom value)
+    (heapBound : h.cells.val.length + value.cost + captureCells c.prog Φ.instance l value ≤ limit)
+    {member : given.Sup} (source : SupRep ctx.program.exprs.nodes.val h member Φ Φ.instance l decl.ty)
+    (shape : Shape c Φ.instance.definition l decl.ty value)
+    {kn : given.KnownPaths}
+    (routes : KnownRep ctx.program.exprs.nodes.val h c (Memo.ofEntries es)
+      (Shape c Φ.instance.definition l decl.ty value) kn value)
+    (reads : Lemma.Machine.ReadBudget h kn value) {cursor : Usize}
+    (ordinary : given.reads_top ctx h memo kn member rv cursor = ok (s,out)) :
+    let run := paths.try_read_supplied host ⟨ctx,memo,kn,member⟩ h raw cursor state
+    ∃ writes, (∀ base previous, InputWrites base limit m.bits previous →
+      InputWrites base limit m.bits (previous ++ writes)) ∧ ∃ next,
+      (run = ok (.Ok s,out,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
+      ∃ reason part, run = ok (.Err reason,part,next) ∧ HeapExtends h part ∧
+        WfHeap ctx.program.exprs.nodes.val part ∧ GrowthStop m (prior ++ writes) reason := by
+  have namedValue : value.Named := (model.2.2.1.2.2.1.2 _ _ lookup).2
+  have typed := source.2.2.2.2.2
+  dsimp only
+  simp only [paths.try_read_supplied,core.result.Result.Insts.CoreOpsTry.branch]
+  by_cases rows : ∃ n, raw = .Rows n
+  · obtain ⟨n,rfl⟩ := rows
+    obtain ⟨_,charge,t,attempt⟩ := b.supplied_rows width here paid model
+      small ⟨D,decl,hD,hm⟩ room heapBound source rep fit shape atIndex kn cursor
+    rcases attempt with ⟨id,dst,inserted,valueEq,active,granted⟩ |
+        ⟨why,part,denied,grows,wf',stop⟩
+    · rw [valueEq] at ordinary
+      cases ok_injective ordinary
+      refine ⟨_,(fun _ _ start => start.rows charge),t,.inl ⟨?_,active,granted⟩⟩
+      simp [inserted,uncurry]
+    · refine ⟨_,(fun _ _ start => start.rows charge),t,.inr ⟨why,part,?_,
+        grows,wf',?_⟩⟩
+      · simp [denied,uncurry,WorldId.from_err]
+      · exact stop
+  have heapBound : h.cells.val.length + value.cost ≤ limit := by omega
+  by_cases ratio : ∃ n u, raw = .Ratio n u
+  · obtain ⟨n,u,rfl⟩ := ratio
+    obtain ⟨good,readRatio⟩ :=
+      ratio_input (known := kn) (memo := memo) typed rep
+        shape atIndex cursor
+    have enough := room.slack
+    obtain ⟨ratioOut,dst,_,direct,_⟩ := gvr_ratio (u := u) gvRatioUnitSize_proof
+      model source good rfl (by omega) small
+    rw [readRatio,direct] at ordinary
+    cases ok_injective ordinary
+    obtain ⟨_,charge,t,report⟩ := b.supplied_ratio width here paid
+      model.1 model.2.1 source.1 (by omega) good direct
+    refine ⟨_,(fun _ _ start => start.ratio (by omega) charge),t,?_⟩
+    rcases report with ⟨made,active,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
+    · refine .inl ⟨?_,active,grants⟩
+      simp [made,uncurry]
+    · refine .inr ⟨why,part,?_,grows,wf',?_⟩
+      · simp [denied,uncurry,WorldId.from_err]
+      · exact stop
+  by_cases interval : ∃ a b, raw = .Range a b ∧
+      member.ty = .Elem (.Range (.Measure .Ratio))
+  · obtain ⟨a,d,rfl,ty⟩ := interval
+    have enough := room.slack
+    have direct := ordinary
+    obtain ⟨o,rfl,_,cost,t,response⟩ := b.ratio_range width here paid
+      model source small (by omega) heapBound ty
+      rep shape atIndex direct
+    refine ⟨_,(fun _ _ start => start.ratioRange cost),t,?_⟩
+    rcases response with ⟨made,active,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
+    · refine .inl ⟨?_,active,grants⟩
+      simp [given.Sup.ratio_range,ty,made,uncurry]
+    · refine .inr ⟨why,part,?_,grows,wf',?_⟩
+      · simp [given.Sup.ratio_range,ty,denied,uncurry,
+          WorldId.from_err]
+      · exact stop
+  have otherRange : ∀ a d, raw = .Range a d → member.ratio_range = ok false := by
+    intro a d eq
+    have diff := fun ty => interval ⟨a,d,eq,ty⟩
+    unfold given.Sup.ratio_range
+    cases ty : member.ty <;> try rfl
+    rename_i e
+    cases e <;> try rfl
+    rename_i r
+    cases r <;> try rfl
+    rename_i unit
+    cases unit <;> first | rfl | exact absurd ty diff
+  have dispatch := b.input width here paid model small
+    room heapBound source ⟨D,decl,hD,hm⟩
+    rep fit shape atIndex lookup requestIndex
+    routes rows ratio interval cursor
+  rcases dispatch with ⟨items,rfl,selected,_,cost,t,response⟩ | ⟨normal,dispatch⟩
+  · rcases response with ⟨o,dst,inserted,valueEq,active,granted⟩ |
+        ⟨why,part,denied,grows,wf',stop⟩
+    · rw [valueEq] at ordinary
+      cases ok_injective ordinary
+      refine ⟨_,(fun _ _ start => start.supplied cost),t,.inl ⟨?_,active,granted⟩⟩
+      simp [selected,inserted,uncurry]
+    · refine ⟨_,(fun _ _ start => start.supplied cost),t,.inr ⟨why,part,?_,
+        grows,wf',?_⟩⟩
+      · simp [selected,denied,uncurry,WorldId.from_err]
+      · exact stop
+  rcases dispatch with ⟨kind,other⟩ | ⟨_,cost,t,result⟩
+  · have direct := ordinary
+    obtain ⟨ns,counts,cap⟩ := reads
+    have setup := model.2.2.2.2.1
+    have measured : MeasuredEnv ⟨ctx,memo,kn,member⟩ h c es Φ l decl.ty limit :=
+      ⟨model,pendingOk,stored,program,⟨D,decl,hD,hm⟩,
+        setup.planned.htyped.member_wf (l := l) (by simp [Program.memberTy,hD,hm]),
+        source,small⟩
+    obtain ⟨_,charge,t,report⟩ := b.measured_input width here paid measured
+      kind atIndex rep shape routes fit
+      namedValue counts cap room heapBound direct
+    refine ⟨_,(fun _ _ start => start.measured width charge),t,?_⟩
+    rcases report with ⟨made,active,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
+    · refine .inl ⟨?_,active,grants⟩
+      cases raw
+      case Rows => exact (rows ⟨_,rfl⟩).elim
+      case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
+      case List items => simp [other,made,uncurry,normal items rfl]
+      case Range a d => simp [other,made,uncurry,otherRange a d rfl]
+      all_goals simp [other,made,uncurry]
+    · refine .inr ⟨why,part,?_,grows,wf',?_⟩
+      · cases raw
+        case Rows => exact (rows ⟨_,rfl⟩).elim
+        case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
+        case List items => simp [other,denied,uncurry,normal items rfl]
+        case Range a d => simp [other,denied,uncurry,otherRange a d rfl]
+        all_goals simp [other,denied,uncurry]
+      · exact stop
+  rcases result with ⟨id,dst,inserted,valueEq,active,granted⟩ |
+      ⟨why,part,denied,grows,wf',stop⟩
+  · rw [valueEq] at ordinary
+    cases ok_injective ordinary
+    refine ⟨_,(fun _ _ start => start.supplied cost),t,.inl ⟨?_,active,granted⟩⟩
+    cases raw
+    case Rows => exact (rows ⟨_,rfl⟩).elim
+    case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
+    case List items => simp [inserted,uncurry,normal items rfl]
+    case Range a d => simp [inserted,uncurry,otherRange a d rfl]
+    all_goals simp [inserted,uncurry]
+  · refine ⟨_,(fun _ _ start => start.supplied cost),t, .inr ⟨why,part,?_,
+      grows,wf',?_⟩⟩
+    · cases raw
+      case Rows => exact (rows ⟨_,rfl⟩).elim
+      case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
+      case List items => simp [denied,uncurry,WorldId.from_err,normal items rfl]
+      case Range a d => simp [denied,uncurry,WorldId.from_err,otherRange a d rfl]
+      all_goals simp [denied,uncurry,WorldId.from_err]
+    · exact stop
+
 /-- The selected input is shared with the direct step. A supplied value
 continues on its existing named-path walk, including any stop from that
 walk. Only the remaining cases may need space to resolve the input. -/
@@ -301,9 +538,10 @@ theorem StrictHost.given_step (b : StrictHost host m live)
   | some rv =>
     obtain ⟨inst,read⟩ := supplied_key (state := state) (fb := fb) host found
     obtain ⟨free,value,key,lookup,rep,path,readIndex⟩ := meaning
-    have budget : value.cost ≤ limit := by simpa [suppliedCost,form,lookup] using supply
+    have budget : value.cost ≤ limit := by
+      simp [suppliedCost,form,lookup] at supply
+      omega
     obtain ⟨decision,roomCheck,ordinary⟩ := (bind_eq_ok ..).mp ordinary
-    unfold checkedInput at read
     obtain ⟨_,cost,next,run⟩ := b.tree_room width here paid rep budget roomCheck
     rcases run with ⟨checked,alive,passed⟩ | ⟨reason,checked,stop⟩
     · cases decision with
@@ -409,7 +647,8 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                         WorldId.from_err]
                     · simpa only [List.append_assoc] using stop
                 | true =>
-                have heapBound : heap'.cells.val.length + value.cost ≤ limit := by
+                have heapBound : heap'.cells.val.length + value.cost +
+                    captureCells c.prog π.frame.instance l value ≤ limit := by
                   simp [suppliedCost,form,lookup] at routeRoom
                   have few := hFresh.length_le well model.2.2.1.2.2.1
                   have grows := resolved.1
@@ -421,145 +660,24 @@ theorem StrictHost.given_step (b : StrictHost host m live)
                 rw [Lemma.Machine.supplied_member_ext operand.1 extended,getMember] at which
                 cases ok_injective which
                 simp only [ite_true]
-                by_cases rows : ∃ n, raw = .Rows n
-                · obtain ⟨n,rfl⟩ := rows
-                  obtain ⟨_,charge,t,attempt⟩ := b.supplied_rows width activeRoute passed' wf.1.1 well
-                    (retain small) (supplied_room_ok allowed).1 heapBound source
-                    (gv_reqValRep_ext extended rep) fit (shape.mp rfl) atIndex kn pending.cursor memo
-                  rcases attempt with ⟨id,dst,inserted,valueEq,granted⟩ |
-                      ⟨why,part,denied,grows,wf',stop⟩
-                  · rw [directStep,valueEq] at remaining
-                    simp [uncurry] at remaining
-                    obtain ⟨rfl,rfl⟩ := remaining
-                    refine ⟨_,pathPaid.rows charge,t,.inl ⟨?_,by simpa only [List.append_assoc] using granted⟩⟩
-                    simp [inserted,uncurry]
-                  · refine ⟨_,pathPaid.rows charge,t,.inr ⟨why,part,named,?_,
-                      heapExtends_trans extended grows,wf',?_⟩⟩
-                    · simp [denied,uncurry,WorldId.from_err]
-                    · simpa only [List.append_assoc] using stop
-                by_cases ratio : ∃ n u, raw = .Ratio n u
-                · obtain ⟨n,u,rfl⟩ := ratio
-                  obtain ⟨good,readRatio⟩ :=
-                    ratio_input (known := kn) (memo := memo) typed (gv_reqValRep_ext extended rep)
-                      (shape.mp rfl) atIndex pending.cursor
-                  have enough := (supplied_room_ok allowed).1.slack
-                  obtain ⟨ratioOut,dst,_,direct,_⟩ := gvr_ratio (u := u) gvRatioUnitSize_proof
-                    atReturn source good rfl (by omega) (retain small)
-                  rw [directStep,readRatio,direct] at remaining
-                  simp [uncurry] at remaining
-                  obtain ⟨rfl,rfl⟩ := remaining
-                  obtain ⟨_,charge,t,report⟩ := b.supplied_ratio width activeRoute passed'
-                    atReturn.1 atReturn.2.1 source.1 (by omega) good direct
-                  refine ⟨_,pathPaid.ratio (by omega) charge,t,?_⟩
-                  rcases report with ⟨made,_,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
-                  · refine .inl ⟨?_,by simpa only [List.append_assoc] using grants⟩
-                    simp [made,uncurry]
-                  · refine .inr ⟨why,part,named,?_,heapExtends_trans extended grows,wf',?_⟩
-                    · simp [denied,uncurry,WorldId.from_err]
-                    · simpa only [List.append_assoc] using stop
-                by_cases interval : ∃ a b, raw = .Range a b ∧
-                    member.ty = .Elem (.Range (.Measure .Ratio))
-                · obtain ⟨a,d,rfl,ty⟩ := interval
-                  have enough := (supplied_room_ok allowed).1.slack
-                  obtain ⟨⟨step,dst⟩,direct,endStep⟩ := (bind_eq_ok ..).mp remaining
-                  simp [uncurry] at endStep
-                  obtain ⟨rfl,rfl⟩ := endStep
-                  rw [directStep] at direct
-                  obtain ⟨o,rfl,_,cost,t,response⟩ := b.ratio_range width activeRoute passed'
-                    atReturn source (retain small) (by omega) heapBound ty
-                    (gv_reqValRep_ext extended rep) (shape.mp rfl) atIndex direct
-                  refine ⟨_,pathPaid.ratioRange cost,t,?_⟩
-                  rcases response with ⟨made,_,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
-                  · refine .inl ⟨?_,by simpa only [List.append_assoc] using grants⟩
-                    simp [given.Sup.ratio_range,ty,made,uncurry]
-                  · refine .inr ⟨why,part,named,?_,heapExtends_trans extended grows,wf',?_⟩
-                    · simp [given.Sup.ratio_range,ty,denied,uncurry,
-                        WorldId.from_err]
-                    · simpa only [List.append_assoc] using stop
-                have otherRange : ∀ a d, raw = .Range a d → member.ratio_range = ok false := by
-                  intro a d eq
-                  have diff := fun ty => interval ⟨a,d,eq,ty⟩
-                  unfold given.Sup.ratio_range
-                  cases ty : member.ty <;> try rfl
-                  rename_i e
-                  cases e <;> try rfl
-                  rename_i r
-                  cases r <;> try rfl
-                  rename_i unit
-                  cases unit <;> first | rfl | exact absurd ty diff
-                have dispatch := b.input width activeRoute passed' atReturn (retain small)
-                  (supplied_room_ok allowed).1 heapBound source ⟨D,decl,hD,hm⟩
-                  (gv_reqValRep_ext extended rep) fit (shape.mp rfl) atIndex lookup requestIndex
-                  resolved.2.1.rep rows ratio interval pending.cursor
-                rcases dispatch with ⟨items,rfl,selected,_,cost,t,response⟩ | ⟨normal,dispatch⟩
-                · rcases response with ⟨o,dst,inserted,valueEq,granted⟩ |
-                      ⟨why,part,denied,grows,wf',stop⟩
-                  · rw [directStep,valueEq] at remaining
-                    simp [uncurry] at remaining
-                    obtain ⟨rfl,rfl⟩ := remaining
-                    refine ⟨_,pathPaid.supplied cost,t,.inl ⟨?_,by simpa only [List.append_assoc] using granted⟩⟩
-                    simp [selected,inserted,uncurry]
-                  · refine ⟨_,pathPaid.supplied cost,t,.inr ⟨why,part,named,?_,
-                      heapExtends_trans extended grows,wf',?_⟩⟩
-                    · simp [selected,denied,uncurry,WorldId.from_err]
-                    · simpa only [List.append_assoc] using stop
-                rcases dispatch with ⟨kind,other⟩ | ⟨_,cost,t,result⟩
-                · obtain ⟨⟨step,dst⟩,direct,endStep⟩ := (bind_eq_ok ..).mp remaining
-                  simp [uncurry] at endStep
-                  obtain ⟨rfl,rfl⟩ := endStep
-                  rw [directStep] at direct
-                  obtain ⟨checkedReads,readRun,post⟩ := Lemma.Machine.reads_room_budget well
-                    (gv_reqValRep_ext extended rep) fit collect resolved.2.1 hle (refReads := reads)
-                    (fun shaped ns known => Lemma.Machine.readsSup_pathsRead reference shaped known)
-                  rw [(supplied_room_ok allowed).2] at readRun
-                  cases ok_injective readRun
-                  obtain ⟨ns,counts,cap⟩ := post
-                  have setup := model.2.2.2.2.1
-                  have measured : MeasuredEnv ⟨ctx,memo,kn,member⟩ heap' c es π.frame l decl.ty limit :=
-                    ⟨atReturn,pendingOk,stored,program,⟨D,decl,hD,hm⟩,
-                      setup.planned.htyped.member_wf (l := l) (by simp [Program.memberTy,hD,hm]),
-                      source,retain small⟩
-                  obtain ⟨_,charge,t,report⟩ := b.measured_input width activeRoute passed' measured
-                    kind atIndex (gv_reqValRep_ext extended rep) (shape.mp rfl) resolved.2.1.rep fit
-                    namedValue counts cap (supplied_room_ok allowed).1 heapBound direct
-                  refine ⟨_,pathPaid.measured width charge,t,?_⟩
-                  rcases report with ⟨made,_,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
-                  · refine .inl ⟨?_,by simpa only [List.append_assoc] using grants⟩
-                    cases raw
-                    case Rows => exact (rows ⟨_,rfl⟩).elim
-                    case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
-                    case List items => simp [other,made,uncurry,normal items rfl]
-                    case Range a d => simp [other,made,uncurry,otherRange a d rfl]
-                    all_goals simp [other,made,uncurry]
-                  · refine .inr ⟨why,part,named,?_,heapExtends_trans extended grows,wf',?_⟩
-                    · cases raw
-                      case Rows => exact (rows ⟨_,rfl⟩).elim
-                      case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
-                      case List items => simp [other,denied,uncurry,normal items rfl]
-                      case Range a d => simp [other,denied,uncurry,otherRange a d rfl]
-                      all_goals simp [other,denied,uncurry]
-                    · simpa only [List.append_assoc] using stop
-                rcases result with ⟨id,dst,inserted,valueEq,granted⟩ |
-                    ⟨why,part,denied,grows,wf',stop⟩
-                · rw [directStep,valueEq] at remaining
-                  simp [uncurry] at remaining
-                  obtain ⟨rfl,rfl⟩ := remaining
-                  refine ⟨_,pathPaid.supplied cost,t,.inl ⟨?_,by simpa only [List.append_assoc] using granted⟩⟩
-                  cases raw
-                  case Rows => exact (rows ⟨_,rfl⟩).elim
-                  case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
-                  case List items => simp [inserted,uncurry,normal items rfl]
-                  case Range a d => simp [inserted,uncurry,otherRange a d rfl]
-                  all_goals simp [inserted,uncurry]
-                · refine ⟨_,pathPaid.supplied cost,t, .inr ⟨why,part,named,?_,
-                    heapExtends_trans extended grows,wf',?_⟩⟩
-                  · cases raw
-                    case Rows => exact (rows ⟨_,rfl⟩).elim
-                    case Ratio => exact (ratio ⟨_,_,rfl⟩).elim
-                    case List items => simp [denied,uncurry,WorldId.from_err,normal items rfl]
-                    case Range a d => simp [denied,uncurry,WorldId.from_err,otherRange a d rfl]
-                    all_goals simp [denied,uncurry,WorldId.from_err]
-                  · simpa only [List.append_assoc] using stop
+                obtain ⟨⟨step,dst⟩,direct,endStep⟩ := (bind_eq_ok ..).mp remaining
+                simp [uncurry] at endStep
+                obtain ⟨rfl,rfl⟩ := endStep
+                rw [directStep] at direct
+                obtain ⟨checkedReads,readRun,post⟩ := Lemma.Machine.reads_room_budget well
+                  (gv_reqValRep_ext extended rep) fit collect resolved.2.1 hle (refReads := reads)
+                  (fun shaped ns known => Lemma.Machine.readsSup_pathsRead reference shaped known)
+                rw [(supplied_room_ok allowed).2] at readRun
+                cases ok_injective readRun
+                obtain ⟨_,charge,t,report⟩ := b.deliver width activeRoute passed' atReturn
+                  pendingOk stored program requestIndex (supplied_room_ok allowed).1 (retain small)
+                  hD hm lookup atIndex (gv_reqValRep_ext extended rep) fit heapBound source
+                  (shape.mp rfl) resolved.2.1.rep post direct
+                refine ⟨_,charge _ _ pathPaid,t,?_⟩
+                rcases report with ⟨made,_,grants⟩ | ⟨why,part,denied,grows,wf',stop⟩
+                · exact .inl ⟨by simp [made,uncurry],by simpa only [List.append_assoc] using grants⟩
+                · exact .inr ⟨why,part,named,by simp [denied,uncurry],
+                    heapExtends_trans extended grows,wf',by simpa only [List.append_assoc] using stop⟩
               · refine ⟨_,start.route steps,next,.inr ⟨reason,partialHeap,held,?_,ext,wf',?_⟩⟩
                 · simp only [paths.NamedPaths.try_given,read,uncurry,bind_ok,checked,ids,create,run,
                     getMember,vec_index_ok atIndex,core.result.Result.Insts.CoreOpsTry.branch]
@@ -597,54 +715,9 @@ theorem StrictHost.given_step (b : StrictHost host m live)
     obtain ⟨⟨step,dst⟩,direct,done⟩ := (bind_eq_ok ..).mp ordinary
     cases ok_injective done
     obtain ⟨known,_,direct⟩ := (bind_eq_ok ..).mp direct
-    obtain ⟨before,first,midState,⟨i,mid,read,plain,notSupplied,ext,valid',len,alive,pass⟩ |
-        ⟨reason,read,denied⟩⟩ :=
-      unsupplied_key (fb := fb) b width here paid env wf operand hl (by omega) small meaning
-    case inr =>
-      refine ⟨_,.localInput first,midState,.inr ⟨reason,h,np,?_,heapExtends_refl _,valid,denied⟩⟩
-      unfold checkedInput at read
-      simp [paths.NamedPaths.try_given,read,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
-        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-        core.convert.FromSame.from]
-    unfold checkedInput at read
-    unfold directInput at plain
-    simp only [given.step_given,plain,bind_ok,uncurry] at direct
-    simp only [paths.NamedPaths.try_given,read,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
-    cases i with
-    | Supplied a v => exact (notSupplied a v rfl).elim
-    | Argument t =>
-      obtain ⟨f,force,done⟩ := (bind_eq_ok ..).mp direct
-      obtain ⟨_,cost,next,run⟩ :=
-        argument_read (bound := h.cells.val.length) b width alive pass force
-      refine ⟨_,.localInput (first.append cost),next,?_⟩
-      rw [← List.append_assoc]
-      cases f <;> cases ok_injective done <;>
-        rcases run with ⟨call,passed⟩ | ⟨reason,call,stop⟩
-      all_goals first
-        | exact .inl ⟨by simp [call,uncurry],passed⟩
-        | exact .inr ⟨reason,out,np,by simp [call,uncurry],ext,valid',stop⟩
-    | Fallback q =>
-      obtain ⟨s,forward,done⟩ := (bind_eq_ok ..).mp direct
-      cases ok_injective done
-      obtain ⟨_,cost,next,run⟩ := pass_read (bound := h.cells.val.length) b width alive pass forward
-      refine ⟨_,.localInput (first.append cost),next,?_⟩
-      rw [← List.append_assoc]
-      rcases run with ⟨call,passed⟩ | ⟨reason,call,stop⟩
-      · exact .inl ⟨by simp [call,uncurry],passed⟩
-      · exact .inr ⟨reason,out,np,by simp [call,uncurry],ext,valid',stop⟩
-    | Missing =>
-      obtain ⟨⟨answer,dst⟩,raise,done⟩ := (bind_eq_ok ..).mp direct
-      cases ok_injective done
-      obtain ⟨_,cost,next,run⟩ := b.raise_single width alive pass
-        (Lemma.Machine.ctxRep_mono ext wf env) (Lemma.Machine.wfCtx_mono ext valid' wf)
-        (heapExtends_frame ext operand.1) (by omega) .present raise
-      refine ⟨_,.localInput (first.append (.present len cost)),next,?_⟩
-      rw [← List.append_assoc]
-      rcases run with ⟨call,_,passed⟩ | ⟨reason,partialHeap,call,extra,valid'',stop⟩
-      · exact .inl ⟨by simp [call,uncurry],passed⟩
-      · refine .inr ⟨reason,partialHeap,np,?_,heapExtends_trans ext extra,valid'',stop⟩
-        simp [call,uncurry,
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from]
+    obtain ⟨_,charge,next,⟨both,_,passed⟩ | ⟨reason,part,both,ext,wf',stop⟩⟩ :=
+      b.local_given width here paid env wf operand hl room small meaning direct
+    · exact ⟨_,.localInput charge,next,.inl ⟨both.1 np,passed⟩⟩
+    · exact ⟨_,.localInput charge,next,.inr ⟨reason,part,np,both.1 np,ext,wf',stop⟩⟩
 
 end Lemma.Ir.Execution

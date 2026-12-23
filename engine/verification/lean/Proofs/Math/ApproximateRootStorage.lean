@@ -250,41 +250,49 @@ theorem Stored.spec {α : Type} {value : Result α} {run : ArithmeticRun α} {P 
   rw [h.seal watch,raw]
   exact (spec_ok _).mpr post
 
+theorem Stored.result {α : Type} {value : Result α} {run : ArithmeticRun α} {P : α → Prop}
+    (stored : Stored value run P) : WP.spec value P := by
+  obtain ⟨x, _, raw, post, _⟩ := stored
+  rw [raw]
+  exact (spec_ok _).mpr post
+
+theorem Corresponds.granted_spec {α : Type} {view : Result α} {run : ArithmeticRun α} {P : α → Prop}
+    (calls : Corresponds view run) (arithmetic : WP.spec view P) :
+    Stored (granted run) run P := by
+  refine calls.store arithmetic ?_
+  intro x direct
+  simp only [granted, direct, bind_ok, plan.types.copied]
+  rfl
+
 namespace Watch.roots
 
 def square_root (watch : Monitor) (a : Natural) : Result Natural :=
-  watch.seal (math.roots.square_root a) (fun slot s => math.roots.try_square_root slot s a)
+  watch.seal (granted (fun slot s => math.roots.try_square_root slot s a)) (fun slot s => math.roots.try_square_root slot s a)
 
 def exact_square_root (watch : Monitor) (a : Natural) : Result (Option Natural) :=
-  watch.seal (math.roots.exact_square_root a) (fun slot s => math.roots.try_exact_square_root slot s a)
+  watch.seal (granted (fun slot s => math.roots.try_exact_square_root slot s a)) (fun slot s => math.roots.try_exact_square_root slot s a)
 
 def exact_root (watch : Monitor) (a e : Natural) : Result (Option Natural) :=
-  watch.seal (math.roots.exact_root a e) (fun slot s => math.roots.try_exact_root slot s a e)
+  watch.seal (granted (fun slot s => math.roots.try_exact_root slot s a e)) (fun slot s => math.roots.try_exact_root slot s a e)
 
 end Watch.roots
 
 theorem square_root_checked {a : Natural} (ha : LimbsWithin 4000 a) :
-    Stored (math.roots.square_root a) (fun slot s => math.roots.try_square_root slot s a)
+    Stored (granted (fun slot s => math.roots.try_square_root slot s a)) (fun slot s => math.roots.try_square_root slot s a)
       (fun r => Natural.Wf r ∧ Natural.value r = Nat.sqrt (Natural.value a)) := by
-  apply Corresponds.store (Watch.roots.floor_call a) (floorRoot_spec_monitored certified ha)
-  intro x direct
-  simp only [math.roots.square_root,direct,uncurry,bind_ok]
+  exact Corresponds.granted_spec (Watch.roots.floor_call a) (floorRoot_spec_monitored certified ha)
 
 theorem exact_square_root_checked {a : Natural} (ha : LimbsWithin 4000 a) :
-    Stored (math.roots.exact_square_root a) (fun slot s => math.roots.try_exact_square_root slot s a)
+    Stored (granted (fun slot s => math.roots.try_exact_square_root slot s a)) (fun slot s => math.roots.try_exact_square_root slot s a)
       (IsRoot (Natural.value a) 2) := by
-  apply Corresponds.store (Watch.roots.perfect_call a) (perfectSquare_spec_monitored certified ha)
-  intro x direct
-  simp only [math.roots.exact_square_root,direct,uncurry,bind_ok]
+  exact Corresponds.granted_spec (Watch.roots.perfect_call a) (perfectSquare_spec_monitored certified ha)
 
 theorem exact_root_checked {a q : Natural} (ha : Natural.Wf a) (hq : Natural.Wf q)
     (h0 : 0 < Natural.value a) (hal : Natural.value a < limit) (h2 : 2 ≤ Natural.value q)
     (hql : Natural.value q < limit) :
-    Stored (math.roots.exact_root a q) (fun slot s => math.roots.try_exact_root slot s a q)
+    Stored (granted (fun slot s => math.roots.try_exact_root slot s a q)) (fun slot s => math.roots.try_exact_root slot s a q)
       (IsRoot (Natural.value a) (Natural.value q)) := by
-  apply Corresponds.store (Watch.roots.exact_call a q) (exactRoot_spec_monitored certified ha hq h0 hal h2 hql)
-  intro x direct
-  simp only [math.roots.exact_root,direct,uncurry,bind_ok]
+  exact Corresponds.granted_spec (Watch.roots.exact_call a q) (exactRoot_spec_monitored certified ha hq h0 hal h2 hql)
 
 theorem square_root_spec_monitored (watch : Monitor) {a : Natural} (ha : LimbsWithin 4000 a) :
     Watch.roots.square_root watch a ⦃ r => Natural.Wf r ∧

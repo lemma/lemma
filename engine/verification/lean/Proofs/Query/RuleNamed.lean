@@ -35,14 +35,17 @@ theorem shape_at (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {rv : Usize} {RV : ReqVal} (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
     (hreq : c.req (Φ.keyOf l.val) = some RV) {F : Prop} {M : Memo} {kn : eval.given.KnownPaths}
     (hk : KnownRep nodes heap c M F kn RV) :
-    ∃ b, eval.given.shape_of_member W.ctx heap frame l rv kn = ok b ∧
+    ∃ src raw b, eval.given.supplied_member W.ctx heap frame l = ok src ∧
+      W.ctx.request.values.val[rv.val]? = some raw ∧ src.frame = frame ∧ TyRep src.ty m.ty ∧
+      F1.DimCall c.prog (fun buffer state =>
+        eval.given.try_shape_top buffer W.ctx kn src raw state) b (ReqStepRoom RV) ∧
       (b = true ↔ Shape c Φ.instance.definition l.val m.ty RV) := by
   obtain ⟨memo, -, hm0, hmi⟩ := spec_imp_exists MemoSpec.new_spec
   have hE : StepEnvCore W.ctx heap c memo [] :=
     ⟨A.ctxRep hS, A.known.core.wfCtx, .of_fits hrep, hδ, hS.setup,
       ⟨by rw [hm0]; exact .nil, hmi⟩, by simp [MemoOk]⟩
   have hN := A.known.core.nodesEq
-  refine Machine.shape_of_member_ok hE (by rw [hN]; exact hf) rfl hD hm hRV
+  refine Machine.shape_of_member_checked hE (by rw [hN]; exact hf) rfl hD hm hRV
     (hrep.2.2.2 _ RV hreq).2 (F := False) fun k hk' => ?_
   obtain ⟨q, i, kp, h1, h2, h3, h4, h5, h6, -⟩ := hk k hk'
   exact ⟨q, i, kp, h1, h2, h3, h4, h5, h6, False.elim⟩
@@ -65,22 +68,16 @@ theorem At.followed (A : At nodes c w R E id.val π pi W heap ps) {heap' : eval.
       fun _ h => Or.inl h, fun _ v h => ⟨v, h, Nat.le_refl _⟩⟩
   exact ⟨M, A.next M (A.known.move M A.known.wanted fun _ h => Or.inl h)⟩
 
-/-- **`paths::follow_alone`** at a `given` that no argument binds and the request supplies. -/
-theorem At.follow (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
+theorem At.follow_input (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
     {fb : Option Expr} (hπ : π = ⟨Φ, .given u.val fb⟩)
     (A : At nodes c w R E id.val π pi W heap ps)
     (hb : Φ.instance.argument u.val = none) {rv : Usize} {RV : ReqVal}
     (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
     (hreq : c.req (Φ.keyOf u.val) = some RV) {D : Definition} {m : MemberDecl}
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member u.val = some m) :
-    w = wide c ∧ eval.paths.follow_alone W.ctx heap W.named W.met pi (u, rv) ⦃ r =>
-      (HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧ CellsSmall r.2.1) ∧
-      Follow.FollowSize w c.ann RV heap r.2.1 W.met r.2.2.2 (∃ s, r.1 = .Err s) ∧
-      match r.1 with
-      | .Err s => s = .Index
-      | .Ok f => Follow.NamedOk w c.ann nodes W.ctx r.2.1 r.2.2.1 r.2.2.2 ∧
-          Follow.FollowOk w c.ann nodes r.2.1
-            (Shape c Φ.instance.definition u.val m.ty RV) RV f ⦄ := by
+    w = wide c ∧ Follow.Env (wide c) c.ann W.ctx heap ∧
+      Follow.Sup (wide c) c.ann W.ctx heap pi u rv Φ fb D m RV ∧
+      Follow.NamedOk (wide c) c.ann W.ctx.program.exprs.nodes.val W.ctx heap W.named W.met := by
   subst hπ
   -- a world with late reads has no request
   have hnc : ¬ w.cut := fun hc => by rw [hS.req hc] at hreq; cases hreq
@@ -97,28 +94,110 @@ theorem At.follow (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) {Φ : F
     cases hk : W.kind with
     | Widening => rfl
     | Accepting => exact (hnc (A.known.core.kind.mp hk)).elim
+  exact ⟨E0,V,hNO⟩
+
+/-- **`paths::follow_alone`** at a `given` that no argument binds and the request supplies. -/
+theorem At.follow (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) {Φ : Frame} {u : Usize}
+    {fb : Option Expr} (hπ : π = ⟨Φ, .given u.val fb⟩)
+    (A : At nodes c w R E id.val π pi W heap ps)
+    (hb : Φ.instance.argument u.val = none) {rv : Usize} {RV : ReqVal}
+    (hRV : ReqValRep W.ctx.request.values.val heap rv.val RV)
+    (hreq : c.req (Φ.keyOf u.val) = some RV) {D : Definition} {m : MemberDecl}
+    (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member u.val = some m) :
+    w = wide c ∧ eval.paths.follow_alone W.ctx heap W.named W.met pi (u, rv) ⦃ r =>
+      (HeapExtends heap r.2.1 ∧ WfHeap nodes r.2.1 ∧ CellsSmall r.2.1) ∧
+      Follow.FollowSize w c.ann RV heap r.2.1 W.met r.2.2.2 (∃ s, r.1 = .Err s) ∧
+      match r.1 with
+      | .Err s => s = .Index
+      | .Ok f => Follow.NamedOk w c.ann nodes W.ctx r.2.1 r.2.2.1 r.2.2.2 ∧
+          Follow.FollowOk w c.ann nodes r.2.1
+            (Shape c Φ.instance.definition u.val m.ty RV) RV f ⦄ := by
+  obtain ⟨rfl,E0,V,hNO⟩ := A.follow_input hS hrep hδ hπ hb hRV hreq hD hm
+  refine ⟨rfl, ?_⟩
+  have hn1 := A.known.core.nodesEq
   have h := Follow.follow_alone_spec E0 V hNO
   rw [hn1] at h
   exact h
 
+def directNamed (self : eval.query.world.World) (heap : eval.heap.Heap)
+    (pi : eval.outcome.Place) : Result (core.result.Result (eval.paths.Followed × eval.query.table.IdSet) eval.query.table.Halt × eval.query.world.World × eval.heap.Heap) :=
+  Std.bind (eval.query.world.World.try_named_by
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.world.Reached)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot (Std.Usize ×
+      (Option eval.outcome.Place)))
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.ways.Way)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.world.Walk)
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStacksVisitBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.given.KnownPath)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.paths.Found)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer
+      eval.outcome.Place)
+      plan.occurrences.Direct.Insts.Lemma_irEvalContextDimensionBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot Std.Usize)
+      plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot (Std.Usize ×
+      Std.Usize × Std.Usize)) self heap pi ()) fun x => ok (x.1, x.2.1, x.2.2.1)
+
+theorem try_named_eq (self : eval.query.world.World) (heap : eval.heap.Heap)
+    (pi : eval.outcome.Place) :
+    eval.query.world.World.try_named_by
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalCellsFrameBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.world.Reached)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot (Std.Usize ×
+      (Option eval.outcome.Place)))
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.ways.Way)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.query.world.Walk)
+      plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStacksVisitBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot
+      eval.given.KnownPath)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.paths.Found)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer
+      eval.outcome.Place)
+      plan.occurrences.Direct.Insts.Lemma_irEvalContextDimensionBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot Std.Usize)
+      plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot (Std.Usize ×
+      Std.Usize × Std.Usize)) self heap pi () = (do
+      let (r,t,g) ← directNamed self heap pi
+      ok (r,t,g,())) := WorldStorage.restore_three _
+
 /-- At a place that is no `given` nothing is known. -/
 theorem named_by_other {n : ir.program.Node} (hn : W.ctx.program.exprs.nodes.val[pi.expr.val]? = some n)
     (hG : ∀ l fb, n ≠ .Given l fb) :
-    eval.query.world.World.named_by W heap pi = (do
+    directNamed W heap pi = (do
       let ways ← eval.query.table.IdSet.new
       let kp ← eval.paths.Followed.new
       ok (core.result.Result.Ok (kp, ways), W, heap)) := by
-  unfold eval.query.world.World.named_by
+  unfold directNamed
+  unfold eval.query.world.World.try_named_by
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated,
+    core.result.Result.Insts.CoreOpsTry.branch]
   rw [HeapSpec.vec_index_ok hn]
   cases n <;> first
     | exact absurd rfl (hG _ _)
-    | simp only [bind_ok]
+    | simp only [bind_ok,Std.bind_assoc]
 
 /-- **`World::named_by`**: what is known of the paths that the value supplied for a `given` names,
 and the ways of what reading its units reads (`SupRead`). -/
 theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (A : At nodes c w R E id.val π pi W heap ps) (hfit : Fit heap 0) :
-    eval.query.world.World.named_by W heap pi ⦃ r =>
+    directNamed W heap pi ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2 fun t ps' =>
         KnownOk nodes r.2.2 w π t.1 ∧
         WaysOf ps' r.2.1.ways t.2 (SupRead w π) ⦄ := by
@@ -150,9 +229,12 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       hkn0, bind_ok, spec_ok]
     exact hoff hg0 fun Φ l fb rv h => by cases h; exact absurd rfl (hx l fb)
   subst hul
-  unfold eval.query.world.World.named_by
+  unfold directNamed
+  unfold eval.query.world.World.try_named_by
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,eval.query.astep.lists.allocated,
+    core.result.Result.Insts.CoreOpsTry.branch]
   rw [hs0e, bind_ok, HeapSpec.vec_index_ok (hN ▸ hnode), bind_ok]
-  dsimp only
+  simp only [Std.bind_assoc]
   refine spec_bind (gv_frame_instance A.rep.1) ?_
   intro i hi
   refine spec_bind (gv_instance_argument hi u) ?_
@@ -167,15 +249,17 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     cases hb
   | none =>
   have hb : Φ.instance.argument u.val = none := ho
-  simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte]
+  simp only [core.option.Option.is_some, Option.isSome_none, Bool.false_eq_true, ↓reduceIte, Std.bind_assoc]
   obtain ⟨D, m, hD, hm⟩ := given_member_of_good hS A.good
   refine spec_bind (gv_instance_path hi) ?_
   intro path hpath
+  simp only [plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,
+    Std.bind_assoc,bind_ok,uncurry]
   refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of A.exprs) (s := .Label u)
     (g := .label u.val) A.known.wf (hfit.room (by omega)) hpath ⟨rfl, hlt⟩) ?_
   rintro ⟨key, heap1⟩ ⟨hg1, hkey⟩
   dsimp only at hg1 hkey
-  simp only [uncurry]
   obtain ⟨M1, A1⟩ := A.grew hg1
   refine spec_bind (given_request_lookup hg1.2.1 (A1.env hS).req hkey) ?_
   rintro o (⟨rfl, hnone⟩ | ⟨rv, RV, rfl, hRV, hsome⟩)
@@ -190,29 +274,29 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       ¬ LeafW (wide c) ⟨Φ, .given u.val fb⟩ :=
     fun f hsh hf hL => leaf_names hL hD hm hsh hf
   obtain ⟨rfl, hfollow⟩ := A1.follow hS hrep hδ rfl hb hRV hreq hD hm
+  simp only [WorldStorage.try_follow_eq,Std.bind_assoc,uncurry,bind_ok]
   refine spec_bind hfollow ?_
   rintro ⟨r, heap2, np, mm⟩ ⟨⟨hext2, hw2, hcs2⟩, -, hr⟩
   dsimp only at hext2 hw2 hcs2 hr
-  simp only [uncurry]
   cases r with
   | Err s =>
-    simp only [spec_ok]
+    simp only [bind_ok, from_halt, spec_ok]
     exact hr ▸ rfl
   | Ok f =>
   obtain ⟨hNO2, hr⟩ := hr
   obtain ⟨M2, A2⟩ := A1.followed hext2 hw2 hcs2 hNO2
   have M12 := M1.trans M2
-  simp only
+  simp only [bind_ok, Std.bind_assoc]
   refine spec_bind (world_room_spec A2.known.core) ?_
   intro r2 hr2
   cases r2 with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [bind_ok, from_halt, spec_ok]
     replace hr2 : h = .Stop .Index := hr2
     subst hr2
     exact rfl
   | Ok _ =>
-  simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  simp only [bind_ok]
   have hRV2 := heapExtends_reqVal hext2 hRV
   have hf2 := heapExtends_frame hext2 hf1
   have hknown : ∀ {heap' : eval.heap.Heap}, HeapExtends heap2 heap' →
@@ -228,11 +312,12 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     cases hreq
     exact hr.mono he
   obtain ⟨es, -, -, -, -, -, hroom, hkn, -⟩ := hr
-  obtain ⟨b, hbe, hiff⟩ := shape_at hS hrep hδ A2 hf2 hD hm hRV2 hreq hkn
-  rw [hbe, bind_ok]
+  obtain ⟨src,raw,b,hbe,atValue,_,_,inspect,hiff⟩ :=
+    shape_at hS hrep hδ A2 hf2 hD hm hRV2 hreq hkn
+  simp only [hbe,HeapSpec.vec_index_ok atValue,inspect.direct,bind_ok,uncurry]
   cases b with
   | false =>
-    simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte, bind_ok,spec_ok]
     refine ⟨ps, _, M12, A2.known, hknown (heapExtends_refl _),
       WaysOf.congr (WaysOf.empty hs0) fun σ => ⟨False.elim, ?_⟩⟩
     rintro ⟨Φ', l', fb', D', m', rv', f, rs, h, -, hD', hm', hr', hsh, -⟩
@@ -246,12 +331,14 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     simpa using hiff.mpr hsh
   | true =>
     have hsh := hiff.mp rfl
-    simp only [↓reduceIte]
+    simp only [↓reduceIte,Std.bind_assoc]
     refine spec_bind (named_spec W.ctx hRV2 hroom) ?_
-    intro v hv
+    rintro _ ⟨v,rfl,hv⟩
+    simp only [uncurry,bind_ok,
+      WorldStorage.try_ways_eq,Std.bind_assoc]
     have hdv : (alloc.vec.Vec.deref v).val = v.val := by simp [alloc.vec.Vec.deref]
     -- with no unit named there is no walk, and a place that names one is no leaf
-    have hways : eval.query.world.World.unit_ways { W with named := np, met := mm } heap2
+    have hways : Link.WorldStorage.directUnitWays { W with named := np, met := mm } heap2
         (alloc.vec.Vec.deref v) ⦃ r =>
         Post nodes c (wide c) R E id.val ⟨Φ, .given u.val fb⟩ { W with named := np, met := mm } heap2 ps r.1 r.2.1 r.2.2 fun s ps' =>
           WaysOf ps' r.2.1.ways s fun ρ => ∃ f ∈ RV.factorsRead,
@@ -259,11 +346,14 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       rcases hfr : RV.factorsRead with _ | ⟨f, fs⟩
       · rw [hfr] at hv
         have hv0 : v.val = [] := by cases h : v.val <;> [rfl; (rw [h] at hv; cases hv)]
-        unfold eval.query.world.World.unit_ways eval.query.world.World.unit_ways_loop
+        unfold Link.WorldStorage.directUnitWays eval.query.world.World.try_unit_ways
+        simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,
+          eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+        unfold eval.query.world.World.try_unit_ways_loop
         rw [hs0e, bind_ok, loop.eq_def]
         dsimp only
-        unfold eval.query.world.World.unit_ways_loop.body
-        have hlt : ¬ (0#usize < Slice.len (alloc.vec.Vec.deref v)) := by simp [hdv, hv0]
+        unfold eval.query.world.World.try_unit_ways_loop.body
+        have hlt : 0#usize ≥ Slice.len (alloc.vec.Vec.deref v) := by simp [hdv, hv0]
         simp only [hlt, ↓reduceIte, bind_ok, spec_ok]
         exact A2.ok (WaysOf.congr (WaysOf.empty hs0) fun σ => by simp)
       · rw [← hfr]
@@ -272,7 +362,6 @@ theorem named_by_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
           (fun g hg => unitOk_of_shape hS.setup A2 hsh (factorsRead_names hg)) A2 (by rw [hdv]; exact hv)
     refine spec_bind hways ?_
     rintro ⟨r, W3, heap3⟩ hr
-    simp only [uncurry]
     cases r with
     | Err h =>
       simp only [bind_ok, from_halt, spec_ok]

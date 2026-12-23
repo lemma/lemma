@@ -65,10 +65,12 @@ theorem forwarded_self (b : ReferenceHost host m state prior h)
     buf.checked width paid (.inl ⟨_,rfl⟩) value
   · exact ⟨next,.inl ⟨by
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,frame,heap.Heap.try_inst,checked,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch],pass⟩⟩
   · exact ⟨next,.inr ⟨reason,by
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,frame,heap.Heap.try_inst,checked,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
@@ -123,6 +125,7 @@ theorem forwarded_name (b : ReferenceHost host m state prior h)
     refine forwarded_reads buf (limit := 1) rfl (buf.pass width paid read) ?_
     intro r next call
     simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
       vec_index_ok node,steps.try_step_name,target,reuse,uncurry,
       core.result.Result.Insts.CoreOpsTry.branch,call]
   · simp only [reads.pass_with_reads,get,bind_ok,ok.injEq] at read
@@ -133,10 +136,12 @@ theorem forwarded_name (b : ReferenceHost host m state prior h)
       buf.checked width paid (.inr ⟨_,_,rfl⟩) made
     · exact ⟨next,.inl ⟨by
         simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
           vec_index_ok node,steps.try_step_name,target,heap.Heap.try_frame,checked,uncurry,
           core.result.Result.Insts.CoreOpsTry.branch,steps.try_pass,reads.pass_with_reads,get],pass⟩⟩
     · exact ⟨next,.inr ⟨reason,by
         simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
           vec_index_ok node,steps.try_step_name,target,heap.Heap.try_frame,checked,uncurry,
           core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,

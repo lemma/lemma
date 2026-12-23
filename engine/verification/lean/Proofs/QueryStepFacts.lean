@@ -517,8 +517,8 @@ section
 namespace QuerySimGiven
 open QuerySimGiven
 /-- The rows that a request gives a list of instances of a definition. -/
-def rowsOf (dd : Nat) (p : Key) (l n : Nat) : List Thunk :=
-  (List.range n).map fun j => Thunk.ready (.inst (.mk dd (p ++ [.label l, .position (j + 1)]) []))
+def rowsOf (P : Program) (dd : Nat) (i : Instance) (l n : Nat) : List Thunk :=
+  (List.range n).map fun j => Thunk.ready (.inst (P.rowInstance i l dd (j + 1)))
 end QuerySimGiven
 end
 
@@ -531,7 +531,7 @@ theorem ReadsSup.out_cases {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l :
     (h : ReadsSup c M Φ i l Tm T rv rr o) {v : Value} (ho : o = .val v) :
     Scalar v ∨ (∃ ts, v = .list ts ∧ ∀ t ∈ ts, ∃ x, t = .ready x ∧ Scalar x) ∨
       ∃ n dd, rv = .rows n ∧ (T = .list (.inst {dd}) ∨ T = .list (.row dd)) ∧
-        v = .list (rowsOf dd i.path l n) := by
+        v = .list (rowsOf c.prog dd i l n) := by
   have h0 := h
   cases h with
   | wrong => exact absurd ho raise_ne_val
@@ -595,7 +595,7 @@ theorem ReadsSup.rows_cases {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l 
     (h : ReadsSup c M Φ i l Tm T (.rows n) rr o) :
     o = c.raise Φ (.shape Tm) ∨
       ∃ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) ∧
-        o = .val (.list (rowsOf dd i.path l n)) := by
+        o = .val (.list (rowsOf c.prog dd i l n)) := by
   cases h with
   | wrong => exact Or.inl rfl
   | rowsInst hS =>

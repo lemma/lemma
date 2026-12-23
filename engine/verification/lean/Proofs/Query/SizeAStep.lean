@@ -1,6 +1,10 @@
 module
+public import Proofs.Query.DispatchEquation
+public import Proofs.Query.DirectOperators
+public import Proofs.Query.DirectAndOr
 
-public import Proofs.Query.SizeLists
+public import Proofs.Query.SizeFold
+public import Proofs.Query.FoldOperands
 
 /-! The size of the abstract step (`abstract_step` of `astep.rs`), from the sizes of its searches. -/
 
@@ -26,156 +30,187 @@ theorem eval_reads_places_of (f : Usize) (es : Slice Usize) :
 /-- The search of a fold, when it runs. -/
 def FoldSearch (l : eval.query.astep.Look) (p : eval.outcome.Place) (h : eval.heap.Heap)
     (f : eval.query.astep.Fold) (N : Nat) : Prop :=
-  ∀ b more, eval.query.astep.strict_fold_loop0 l.reps f.operands false false false true none 0#usize =
+  ∀ b more, eval.query.astep.try_strict_fold_loop l.reps f.operands false false false true none 0#usize =
     .ok (false, false, b, true, none) → more.val.length = 0 → PlainSearch l p .Values h more N
 
 theorem eval_query_astep_strict_fold {c : eval.context.Ctx} {rs : eval.query.astep.ReadReps}
     {p : eval.outcome.Place} {h : eval.heap.Heap} {f : eval.query.astep.Fold} {N : Nat}
     (hs : f.violate = false → FoldSearch ⟨c, rs⟩ p h f N) :
-    Post (eval.query.astep.strict_fold c h rs p f) fun r =>
+    Post (Lemma.Link.QueryLists.directFold c h rs p f) fun r =>
       Grew h (3 * N) r.2 ∧
         OnStop r.1 (Full (h.cells.val.length + (3 * N))) := by
-  have none : ∀ a, (Grew h (3 * N) h ∧
-      OnStop (T := eval.query.astep.AResult) (.Ok a) (Full (h.cells.val.length + (3 * N)))) :=
-    fun a => ⟨(Grew.refl _).mono (Nat.zero_le _), trivial⟩
-  unfold eval.query.astep.strict_fold
+  have finish : ∀ (g : eval.query.astep.Gathered) ps h1, Grew h (3 * N) h1 →
+      Post (do
+        let (r,_) ← eval.query.astep.finish_fold Lemma.Link.QueryTable.directIds
+          (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) g ps ()
+        Result.ok (r,h1)) fun r =>
+        Grew h (3 * N) r.2 ∧ OnStop r.1 (Full (h.cells.val.length + (3 * N))) := by
+    intro g ps h1 grew
+    refine post_bind (direct_finish_writes g ps) ?_
+    rintro ⟨r,⟨⟩⟩ ⟨a,hr⟩
+    change r = _ at hr
+    subst r
+    exact post_ok.mpr ⟨grew,trivial⟩
+  unfold Lemma.Link.QueryLists.directFold eval.query.astep.try_strict_fold
+  simp only [Std.bind_assoc]
   refine post_bind_eq fun r h0 => ?_
   obtain ⟨b1, b2, b3, b4, o⟩ := r
   cases o with
-  | some q => exact post_ok.mpr ⟨(Grew.refl _).mono (Nat.zero_le _), stopOf_need.mpr trivial⟩
+  | some q =>
+    simp only [uncurry,bind_ok]
+    exact post_ok.mpr ⟨(Grew.refl _).mono (Nat.zero_le _), stopOf_need.mpr trivial⟩
   | none =>
-    dsimp only [Aeneas.Std.uncurry]
-    refine post_bind (post_true _) fun g _ => ?_
+    simp only [Aeneas.Std.uncurry,Std.bind_assoc]
+    refine post_bind (post_true _) fun t _ => ?_
+    refine post_bind (post_true _) fun v _ => ?_
+    refine written (direct_initial_writes t v) fun g => ?_
+    simp only [eval.query.astep.lists.allocated,bind_ok,
+      core.result.Result.Insts.CoreOpsTry.branch]
+    have refl := (Grew.refl h).mono (Nat.zero_le (3 * N))
     split
-    · exact post_bind (post_true _) fun g _ => post_ok.mpr (none _)
+    · simp only [Std.bind_assoc,uncurry,bind_ok]
+      exact finish _ _ _ refl
     split
-    · exact post_bind (post_true _) fun g _ => post_bind (post_true _) fun g _ =>
-        post_bind (post_true _) fun g _ => post_ok.mpr (none _)
-    refine post_bind (post_true _) fun g1 _ => ?_
+    · simp only [Std.bind_assoc,uncurry,bind_ok]
+      exact finish _ _ _ refl
     split
     · split
-      · exact post_bind (post_true _) fun g _ => post_bind (post_true _) fun g _ =>
-          post_bind (post_true _) fun g _ => post_ok.mpr (none _)
-      · simp_all only [Bool.not_eq_true]
-        refine post_ok_bind (post_bind (hs trivial _ _ h0 rfl _ rfl) ?_)
-        rintro ⟨r, h1, m⟩ ⟨a1, a2, a3, a4⟩
+      · simp only [Std.bind_assoc,uncurry,bind_ok]
+        exact finish _ _ _ refl
+      · simp_all only [Bool.not_eq_true,Std.bind_assoc]
+        refine post_ok_bind (post_bind_eq ?_)
+        rintro ⟨r,h1,m,⟨⟩⟩ run
+        have size := hs trivial _ (alloc.vec.Vec.new _) h0 rfl
+          (Array.to_slice (Std.Array.empty eval.outcome.Entry)) rfl
+        obtain ⟨a1,a2,-,-⟩ := post_iff.mp size (r,h1,m) (by
+          simp only [Lemma.Link.QueryLists.directSearch,run,bind_ok,uncurry])
         dsimp only at a1 a2 ⊢
         cases r with
         | Err e1 =>
           cases e1 with
-          | Stop s => exact post_ok.mpr ⟨a1.mono (by omega), StopOf.mono a2 fun h => h.mono (by omega)⟩
+          | Stop s =>
+            simp only [bind_ok,uncurry]
+            exact post_ok.mpr ⟨a1.mono (by omega), StopOf.mono a2 fun h => h.mono (by omega)⟩
           | Need q =>
+            simp only [uncurry,Std.bind_assoc]
             exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ =>
-              post_bind (post_true _) fun _ _ => post_fail
-        | Ok v =>
-          refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-          split
-          · exact post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ =>
-              post_ok.mpr ⟨a1.mono (by omega), trivial⟩
-          · exact post_bind (post_true _) fun _ _ => post_ok.mpr ⟨a1.mono (by omega), trivial⟩
-    · split
-      · exact post_bind (post_true _) fun g _ => post_bind (post_true _) fun g _ =>
-          post_ok.mpr (none _)
-      · exact post_bind (post_true _) fun g _ => post_ok.mpr (none _)
+              post_bind (post_true _) fun _ _ => post_fail_bind
+        | Ok val =>
+          simp only [uncurry,Std.bind_assoc]
+          refine written (direct_join_writes _ _) fun _ => ?_
+          simp only [uncurry,bind_ok,
+            Std.bind_assoc]
+          exact post_bind (post_true _) fun _ _ => finish _ _ _ (a1.mono (by omega))
+    · simp only [Std.bind_assoc,uncurry,bind_ok]
+      exact finish _ _ _ refl
 
 /-! ## The members of a projection -/
 
-theorem eval_query_astep_need_all (rs : eval.query.astep.ReadReps)
+open Lemma.Link.QueryTable eval.query.astep plan.occurrences.Direct.Insts
+
+theorem eval_query_astep_need_all (rs : ReadReps)
     (ps : Slice eval.outcome.Place) (more : alloc.vec.Vec eval.outcome.Place) :
-    Post (eval.query.astep.need_all rs ps more) fun r => OnStop r.1 False ∧
-      r.2.val.length ≤ more.val.length + ps.val.length := by
-  have l0 : Post (eval.query.astep.need_all_loop0 rs ps (alloc.vec.Vec.new _) 0#usize) fun r =>
-      r.val.length ≤ ps.val.length := by
-    unfold eval.query.astep.need_all_loop0
-    refine post_loop (fun x => x.2.val ≤ ps.val.length ∧ x.1.val.length ≤ x.2.val)
-      ⟨by simp, by simp⟩ ?_
-    rintro ⟨m, k⟩ ⟨a1, a2⟩
-    simp only [eval.query.astep.need_all_loop0.body]
-    size_auto
-  have l1 : ∀ ms, Post (eval.query.astep.need_all_loop1 more ms 1#usize) fun r =>
-      r.val.length ≤ more.val.length + ms.val.length := by
-    intro ms
-    unfold eval.query.astep.need_all_loop1
-    refine post_loop (fun x => 1 ≤ x.2.val ∧ x.2.val ≤ ms.val.length + 1 ∧
-      x.1.val.length + 1 ≤ more.val.length + x.2.val) ⟨by simp, by simp, by simp⟩ ?_
-    rintro ⟨m, k⟩ ⟨a1, a2, a3⟩
-    simp only [eval.query.astep.need_all_loop1.body]
-    size_auto
-  unfold eval.query.astep.need_all
-  size_auto
+    Post (eval.query.astep.try_need_all
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) rs ps more ()) fun r =>
+      OnStop r.1 False ∧ r.2.1.val.length ≤ more.val.length + ps.val.length := by
+    unfold eval.query.astep.try_need_all eval.query.astep.try_need_all_loop
+    refine post_loop (fun x => x.2.2.2.val ≤ ps.val.length ∧
+      x.1.val.length ≤ more.val.length + x.2.2.2.val) ⟨by simp,by simp⟩ ?_
+    rintro ⟨dst,⟨⟩,first,k⟩ ⟨a1,a2⟩
+    cases first <;> simp only [eval.query.astep.try_need_all_loop.body,core.option.Option.is_none,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,uncurry,bind_ok,
+      eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch] <;> size_auto
 
-theorem eval_query_astep_abstract_member_loop0 (q : eval.query.table.Parts) :
-    Post (eval.query.astep.abstract_member_loop0 q (alloc.vec.Vec.new Usize) 0#usize) fun r =>
-      r.val.length ≤ q.insts.items.val.length := by
-  unfold eval.query.astep.abstract_member_loop0
-  refine post_loop (fun x => x.2.val ≤ q.insts.items.val.length ∧ x.1.val.length ≤ x.2.val)
-    ⟨by simp, by simp⟩ ?_
-  rintro ⟨v, k⟩ ⟨a1, a2⟩
-  simp only [eval.query.astep.abstract_member_loop0.body]
-  size_auto
+theorem projection_places_size (c : eval.context.Ctx) (h : eval.heap.Heap)
+    (l : Usize) (js : Slice Usize) :
+    Post (project_places Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanPremisesTableBuffer eval.outcome.Place) c h l js ()) fun r =>
+      Grew h js.val.length r.2.1 ∧ ∃ ps, r.1 = .Ok ps ∧ ps.val.length ≤ js.val.length := by
+  simp only [project_places,Lemma_irPlanPremisesTableBuffer.fresh,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
+  unfold project_places_loop
+  refine post_loop (fun x => x.2.2.2.val ≤ js.val.length ∧ Grew h x.2.2.2.val x.1 ∧
+    x.2.2.1.val.length ≤ x.2.2.2.val) ⟨by simp, Grew.refl _, by simp⟩ ?_
+  rintro ⟨h1,⟨⟩,v,k⟩ ⟨a1,a2,a3⟩
+  simp only [project_places_loop.body,Lemma_irEvalCellsFrameBuffer.frame,Std.bind_assoc,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  size_walk
+  all_goals size_done
+  exact ⟨v,rfl,a3.trans a1⟩
 
-theorem eval_query_astep_abstract_member_loop5 (q : eval.query.table.Parts) :
-    Post (eval.query.astep.abstract_member_loop5 q (alloc.vec.Vec.new Usize) 0#usize) fun r =>
-      r.val.length ≤ q.insts.items.val.length :=
-  eval_query_astep_abstract_member_loop0 q
-
-theorem eval_query_astep_abstract_member_loop1 (c : eval.context.Ctx) (h : eval.heap.Heap)
-    (l : Usize) (js : alloc.vec.Vec Usize) :
-    Post (eval.query.astep.abstract_member_loop1 c.program.exprs.nodes c.program.exprs.slots
-      c.program.definitions c.program.measures c.program.root c.annotations c.tables c.request h l js
-      (alloc.vec.Vec.new _) 0#usize) fun r =>
-        Grew h js.val.length r.1 ∧ r.2.val.length ≤ js.val.length := by
-  unfold eval.query.astep.abstract_member_loop1
-  refine post_loop (fun x => x.2.2.val ≤ js.val.length ∧ Grew h x.2.2.val x.1 ∧
-    x.2.1.val.length ≤ x.2.2.val) ⟨by simp, Grew.refl _, by simp⟩ ?_
-  rintro ⟨h1, v, k⟩ ⟨a1, a2, a3⟩
-  simp only [eval.query.astep.abstract_member_loop1.body]
-  size_auto
-
-theorem eval_query_astep_abstract_member_loop3 (c : eval.context.Ctx) (h : eval.heap.Heap)
-    (l : Usize) (js : alloc.vec.Vec Usize) :
-    Post (eval.query.astep.abstract_member_loop3 c.program.exprs.nodes c.program.exprs.slots
-      c.program.definitions c.program.measures c.program.root c.annotations c.tables c.request h l js
-      (alloc.vec.Vec.new _) 0#usize) fun r =>
-        Grew h js.val.length r.1 ∧ r.2.val.length ≤ js.val.length :=
-  eval_query_astep_abstract_member_loop1 c h l js
-
-theorem eval_query_astep_abstract_member_loop6 (c : eval.context.Ctx) (h : eval.heap.Heap)
-    (l : Usize) (js : alloc.vec.Vec Usize) :
-    Post (eval.query.astep.abstract_member_loop6 c.program.exprs.nodes c.program.exprs.slots
-      c.program.definitions c.program.measures c.program.root c.annotations c.tables c.request h l js
-      (alloc.vec.Vec.new _) 0#usize) fun r =>
-        Grew h js.val.length r.1 ∧ r.2.val.length ≤ js.val.length :=
-  eval_query_astep_abstract_member_loop1 c h l js
+theorem projection_results_size (rs : ReadReps) (operand : eval.outcome.Place)
+    (ps : Slice eval.outcome.Place) :
+    Post (project_results directIds (Lemma_irPlanTypingSlot eval.outcome.Place)
+      rs operand ps ()) Writes := by
+  simp only [project_results,direct_gather,Std.bind_assoc,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
+  refine post_bind (post_true _) fun _ _ => ?_
+  unfold project_results_loop
+  refine post_loop (fun _ => True) trivial ?_
+  rintro ⟨⟨⟩,g,k⟩ _
+  simp only [project_results_loop.body,Gathered.into_result,bind_ok]
+  split
+  · exact post_ok.mpr ⟨_,rfl⟩
+  refine post_bind (post_true _) fun _ _ => ?_
+  refine post_bind (post_true _) fun r _ => ?_
+  cases r with
+  | none => exact post_fail
+  | some rep =>
+    refine post_bind (post_true _) fun b _ => ?_
+    cases b
+    · simp only [Bool.false_eq_true,↓reduceIte,Gathered.try_join_rep,Std.bind_assoc]
+      refine written (direct_join_writes _ _) fun _ => ?_
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,direct_read,Std.bind_assoc]
+      size_auto
+    · size_auto
 
 theorem eval_query_astep_abstract_member {c : eval.context.Ctx} {rs : eval.query.astep.ReadReps}
     (h : eval.heap.Heap) (hl : RepsIn C cells rs) (p : eval.outcome.Place)
     (more : alloc.vec.Vec eval.outcome.Place) :
-    Post (eval.query.astep.abstract_member c h rs p more) (RuleSize h more C.insts C.insts) := by
-  unfold eval.query.astep.abstract_member
+    Post (Lemma.Link.QueryLists.directMember c h rs p more) (RuleSize h more C.insts C.insts) := by
+  unfold Lemma.Link.QueryLists.directMember try_abstract_member
+  simp only [Std.bind_assoc]
   refine post_bind (Aeneas_Std_alloc_vec_Vec_index _ _) fun n hn => ?_
   cases n
-  all_goals try exact post_fail
+  all_goals try exact post_fail_bind
+  simp only [Std.bind_assoc]
   refine post_bind (eval_query_astep_ReadReps_rep hl _) fun r hr => ?_
   cases r with
-  | none => exact post_ok.mpr ⟨(Grew.refl _).mono (Nat.zero_le _), stopOf_need.mpr trivial, Nat.le_add_right _ _⟩
+  | none => simp only [uncurry,bind_ok]; exact post_ok.mpr ⟨(Grew.refl _).mono (Nat.zero_le _),stopOf_need.mpr trivial,Nat.le_add_right _ _⟩
   | some r =>
+    have instances : Post r.instances fun v => v.val.length ≤ C.insts := by
+      cases r <;> simp only [eval.query.table.Rep.instances,post_ok,deref_val]
+      · exact hr
+      · exact Nat.zero_le _
+      · exact hr.1
+    simp only [Std.bind_assoc]
+    refine post_bind instances fun v hv => ?_
+    refine post_bind (projection_places_size c h _ v) ?_
+    rintro ⟨r,h1,⟨⟩⟩ ⟨growth,ps,eq,len⟩
+    change r = _ at eq
+    subst r
+    simp only [Std.bind_assoc,uncurry,lists.allocated,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
     unfold RuleSize
-    cases r with
-    | Top q =>
-      have hq : q.insts.items.val.length ≤ C.insts := hr
-      dsimp only
-      lists_walk
-      all_goals size_end
-    | Single v =>
-      dsimp only
-      lists_walk
-      all_goals size_end
-    | Plain f q =>
-      have hq : q.insts.items.val.length ≤ C.insts := hr.1
-      dsimp only
-      lists_walk
-      all_goals size_end
+    refine post_bind (eval_query_table_room _) ?_
+    intro status stop
+    cases status with
+    | Err reason =>
+      simp only [Std.bind_assoc,bind_ok]
+      exact post_residual (post_ok.mpr ⟨growth.mono hv,StopOf.mono stop (fun full => full.mono (by have := (growth.mono hv).size; simpa using this)),Nat.le_add_right _ _⟩)
+    | Ok =>
+      simp only [Std.bind_assoc,bind_ok]
+      refine post_bind (eval_query_astep_need_all rs _ more) ?_
+      rintro ⟨r,out,⟨⟩⟩ ⟨s,length⟩
+      simp only [deref_val] at length
+      cases r with
+      | Err reason =>
+        simp only [Std.bind_assoc,uncurry,bind_ok]
+        exact post_residual (post_ok.mpr ⟨growth.mono hv,StopOf.mono s False.elim,by dsimp only; omega⟩)
+      | Ok =>
+        simp only [Std.bind_assoc,uncurry,bind_ok]
+        refine written (projection_results_size rs _ _) fun a => ?_
+        simp only [bind_ok,post_ok,onStop_ok]
+        exact ⟨growth.mono hv,trivial,by omega⟩
 
 /-! ## The step -/
 
@@ -188,16 +223,10 @@ def passNode : ir.program.Node → Bool
 
 /-- The places of the operands of a fold that gives a value. -/
 def FoldOf (c : eval.context.Ctx) (h : eval.heap.Heap) (p : eval.outcome.Place)
-    (ps : alloc.vec.Vec eval.outcome.Place) : ir.program.Node → Prop
-  | .Prim _ es => eval.reads.places_of p.frame (alloc.vec.Vec.deref es) = .ok ps
-  | .Range a b | .Member a b => ∃ v, eval.copies.two_ids a b = .ok v ∧
-    eval.reads.places_of p.frame (alloc.vec.Vec.deref v) = .ok ps
-  | .Lower e | .Upper e => ∃ v, eval.copies.one_id e = .ok v ∧
-    eval.reads.places_of p.frame (alloc.vec.Vec.deref v) = .ok ps
-  | .SizeOf m u => ∃ i d e v, eval.cells.frame_instance h p.frame = .ok i ∧
-    eval.cells.instance_definition h i = .ok d ∧ eval.context.Ctx.size_row c d m u = .ok (some e) ∧
-    eval.copies.one_id e = .ok v ∧ eval.reads.places_of p.frame (alloc.vec.Vec.deref v) = .ok ps
-  | _ => False
+    (ps : alloc.vec.Vec eval.outcome.Place) (n : ir.program.Node) : Prop :=
+  eval.query.astep.try_fold_operands
+    (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer eval.outcome.Place)
+    c h p n () = .ok (.Ok (some ps),())
 
 /-- The list of an operator with a body that is no `map`. -/
 def bodyList : ir.program.Node → Option Usize
@@ -211,13 +240,15 @@ structure StepSearch (c : eval.context.Ctx) (h : eval.heap.Heap) (rs : eval.quer
   pass : passNode n = true → PlainSearch ⟨c, rs⟩ p .Pass h more N
   cond : ∀ a b d, n = .Choose a b d → PlainSearch ⟨c, rs⟩ p .Cond h more N
   given : ∀ l fb, n = .Given l fb →
-    Post (eval.query.astep.search h ⟨c, rs⟩ p .Pass (alloc.vec.Vec.deref rs.followed.met) more)
+    Post (Lemma.Link.QueryLists.directSearch h ⟨c, rs⟩ p .Pass (alloc.vec.Vec.deref rs.followed.met) more)
       (SearchSize h rs.followed.met.val.length more.val.length N)
   fold : ∀ ps b, FoldOf c h p ps n → FoldSearch ⟨c, rs⟩ p h ⟨ps, b⟩ N
   body : ∀ x, bodyList n = some x → ∀ r,
     eval.query.astep.lists.rep_of ⟨c, rs⟩ { p with expr := x } = .ok (.Ok r) →
-    eval.query.table.Rep.is_top r = .ok false → ∀ vs, eval.query.astep.lists.lists_of r = .ok vs →
+    eval.query.table.Rep.is_top r = .ok false → ∀ vs, eval.query.table.Rep.lists r = .ok vs →
     ∀ v ∈ vs.val, EverySearch ⟨c, ⟨c, rs⟩, p, { p with expr := x }⟩ h v more N
+  lookup : ∀ t ks, n = .Lookup t ks →
+    Post (Lemma.Link.QueryLists.directLookup c h ⟨c,rs⟩ p more) (RuleSize h more (3 * N) N)
   keyed : ∀ x, n = .Unique x ∨ n = .Index x → KeyedSearch ⟨c, rs⟩ p x h more N
 
 /-- The operands of a junction. -/
@@ -251,7 +282,8 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
   have none : ∀ a, RuleSize h more (astepLen C e rs.followed.met.val.length N)
       (C.len + N + C.insts) (.Ok a, h, more) := fun a =>
     ⟨(Grew.refl _).mono (Nat.zero_le _), trivial, Nat.le_add_right _ _⟩
-  unfold eval.query.astep.abstract_step
+  rw [Lemma.Link.QueryLists.dispatch_eq]
+  unfold Lemma.Link.QueryLists.stepView
   refine post_bind (post_true _) fun b _ => ?_
   split
   · exact post_bind (post_true _) fun g _ => post_bind (post_true _) fun g _ => post_ok.mpr (none _)
@@ -261,7 +293,7 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
     SearchSize.rule (K := astepLen C e rs.followed.met.val.length N) (M := C.len + N + C.insts) hm
       (by unfold astepLen overLen; omega) (by omega)
   have fold : ∀ ps b, (b = false → FoldOf c h p ps n) → Post (do
-      let (r, heap1) ← eval.query.astep.strict_fold c h rs p ⟨ps, b⟩
+      let (r, heap1) ← Lemma.Link.QueryLists.directFold c h rs p ⟨ps, b⟩
       Result.ok (r, heap1, more)) (RuleSize h more (astepLen C e rs.followed.met.val.length N)
         (C.len + N + C.insts)) := fun ps b hf => by
     refine post_bind (eval_query_astep_strict_fold fun hb => hs.fold ps b (hf hb)) ?_
@@ -274,10 +306,10 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
       match cf with
       | core.ops.control_flow.ControlFlow.Continue _ =>
         let v ← eval.reads.places_of p.frame (alloc.vec.Vec.deref es)
-        let ps ← eval.query.astep.distinct (alloc.vec.Vec.deref v)
-        let g ← eval.query.astep.Gathered.new
+        let ps ← Lemma.Link.QueryLists.directDistinct (alloc.vec.Vec.deref v)
+        let g ← Lemma.Link.QueryLists.directNew
         let (r1, heap1, g1) ←
-          eval.query.astep.lists.junction h { ctx := c, reps := rs } Option.none
+          Lemma.Link.QueryLists.directJunction h { ctx := c, reps := rs } Option.none
             (alloc.vec.Vec.deref ps) b g
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
@@ -305,7 +337,7 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
     lists_walk
     all_goals size_end
   have body : ∀ x, bodyList n = some x ∨ (∃ b, n = .Map x b) →
-      Post (eval.query.astep.lists.body_operator c h ⟨c, rs⟩ p x more)
+      Post (Lemma.Link.QueryLists.directBody c h ⟨c, rs⟩ p x more)
         (RuleSize h more (astepLen C e rs.followed.met.val.length N) (C.len + N + C.insts)) := by
     intro x hx
     refine post_mono (eval_query_astep_lists_body_operator (C := C) (N := N) h1 hl ?_ ?_)
@@ -321,6 +353,12 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
         rw [hn] at hm
         cases hm
         exact hy.elim
+  refine post_bind_eq ?_
+  rintro ⟨status,⟨⟩⟩ source
+  rcases status with (_|operands) | reason
+  case Err => exact post_fail_bind
+  case Ok.some =>
+    cases n <;> exact post_ok_bind (post_ok_bind (fold operands _ (fun _ => source)))
   cases n
   case Project a b d t =>
     refine post_ok_bind (post_ok_bind ?_)
@@ -358,37 +396,23 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
   case Choose a b d => exact post_ok_bind (post_ok_bind (plain (hs.cond a b d rfl)))
   case And es =>
     refine post_ok_bind (post_ok_bind ?_)
+    dsimp only
+    simp only [Lemma.Link.QueryLists.nodeAnswer,Lemma.Link.QueryLists.junctionAnswer]
+    rw [Lemma.Link.QueryTable.direct_and_or]
     exact junction es (Nat.le_trans (Nat.le_of_eq rfl) hj) false
   case Or es =>
     refine post_ok_bind (post_ok_bind ?_)
+    dsimp only
+    simp only [Lemma.Link.QueryLists.nodeAnswer,Lemma.Link.QueryLists.junctionAnswer]
+    rw [Lemma.Link.QueryTable.direct_and_or]
     exact junction es (Nat.le_trans (Nat.le_of_eq rfl) hj) true
-  case Prim o es =>
-    exact post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps false fun _ => hp)))
-  case Violate o es t =>
-    exact post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps true fun h => nomatch h)))
-  case Lower a =>
-    exact post_assoc (post_bind_eq fun v hv => post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps false fun _ => ⟨v, hv, hp⟩))))
-  case Upper a =>
-    exact post_assoc (post_bind_eq fun v hv => post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps false fun _ => ⟨v, hv, hp⟩))))
-  case Range a b =>
-    exact post_assoc (post_bind_eq fun v hv => post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps false fun _ => ⟨v, hv, hp⟩))))
-  case Member a b =>
-    exact post_assoc (post_bind_eq fun v hv => post_assoc (post_bind_eq fun ps hp =>
-      post_ok_bind (post_ok_bind (fold ps false fun _ => ⟨v, hv, hp⟩))))
+  case Prim | Violate | Lower | Upper | Range | Member =>
+    simp [eval.query.astep.try_fold_operands,Lemma.Link.QueryAStep.direct_fold_places,
+      lift,Lemma.Link.HeapSpec.bind_eq_ok] at source
   case SizeOf m u =>
-    refine post_assoc (post_bind_eq fun b1 _ => post_assoc (post_bind_eq fun _ _ =>
-      post_assoc (post_bind_eq fun i hi => post_assoc (post_bind_eq fun d hd =>
-        post_assoc (post_bind_eq fun o ho => ?_)))))
-    cases o with
-    | none => exact post_fail_bind
-    | some x =>
-      exact post_assoc (post_bind_eq fun v hv => post_assoc (post_bind_eq fun ps hp =>
-        post_ok_bind (post_ok_bind (fold ps false fun _ => ⟨i, d, x, v, hi, hd, ho, hv, hp⟩))))
+    simp [eval.query.astep.try_fold_operands,lift,Lemma.Link.HeapSpec.bind_eq_ok] at source
+    obtain ⟨_,_,_,_,_,(_|e),_,bad⟩ := source <;>
+      simp [Lemma.Link.QueryAStep.direct_fold_places,Lemma.Link.HeapSpec.bind_eq_ok] at bad
   case First l =>
     exact post_ok_bind (post_ok_bind (post_mono (eval_query_astep_lists_end (C := C) h1 hl
       (hs.pass rfl)) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
@@ -402,8 +426,7 @@ theorem eval_query_astep_abstract_step {c : eval.context.Ctx} {h : eval.heap.Hea
     exact post_ok_bind (post_ok_bind (post_mono (eval_query_astep_lists_keyed (C := C) h1 hc hl
       (hs.keyed _ (.inr rfl))) fun r hr => hr.mono (by unfold astepLen; omega) (by omega)))
   case Lookup t ks =>
-    exact post_ok_bind (post_ok_bind (post_mono (eval_query_astep_lists_lookup (C := C) h1 hl
-      (hs.pass rfl)) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
+    exact post_ok_bind (post_ok_bind (post_mono (hs.lookup t ks rfl) fun r hr => hr.mono (by unfold astepLen overLen; omega) (by omega)))
   case Map l b => exact post_ok_bind (post_ok_bind (body l (.inr ⟨b, rfl⟩)))
   all_goals first
     | exact post_ok_bind (post_ok_bind (plain (hs.pass rfl)))

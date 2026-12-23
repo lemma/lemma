@@ -5,7 +5,7 @@ public import Specification.Link.Query
 /-! The contract of `query` and `must` of the Rust, split in two.
 
 - `QueryCorrect`, `MustCorrect`: the call returns; what it returns stands for exactly the keys of
-  `Needed` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
+  `SelectedDemand` and `Known`, or of `Must`, or it is a stop for the indices (`Stop.Index`). Step 6 of
   `archive/NO_LIMITS_PLAN.md`.
 - `QueryWork`, `MustWork`: for a work, the call does not stop when the machine has the indices
   that the work asks. `rustWorks` (`Theorems.lean`) has the works.
@@ -37,10 +37,10 @@ structure QueryInputs (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (c : Ctx)
   place : PlaceRep ctx.program.exprs.nodes.val heap place π
   entry : HasEntry es π
 
-/-- What `query` returns stands for `Needed` and `Known`. -/
+/-- What `query` returns stands for `SelectedDemand` and `Known`. -/
 def QueryGood (c : Ctx) (π : Place) (g : eval.query.graph.KeyGraph × eval.query.graph.KeyGraph) :
     Prop :=
-  (∀ k, Needed c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
+  (∀ k, SelectedDemand c c.ann π k ↔ (decodeGraph g.1).Spells k) ∧
     (∀ k, Known c c.ann π k ↔ (decodeGraph g.2).Spells k)
 
 /-- What `must` returns stands for `Must`, in the heap it returns. -/
@@ -52,7 +52,7 @@ def MustGood (c : Ctx) (π : Place) (heap2 : eval.heap.Heap) :
       ∀ xs, List.Forall₂ (fun i k => PathRep heap2 i.val k) ks.val xs →
         ∀ k, Must c c.ann π k ↔ k ∈ xs
 
-/-- **`query` is correct**: it returns the graphs of `Needed` and `Known`, or stops for the
+/-- **`query` is correct**: it returns the graphs of `SelectedDemand` and `Known`, or stops for the
 indices. -/
 def QueryCorrect : Prop :=
   ∀ ctx heap c memo es place π, QueryInputs ctx heap c memo es place π →

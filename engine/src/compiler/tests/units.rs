@@ -41,7 +41,7 @@ fn aliases_and_expanded_products_read_the_original_rate() {
                 assert_eq!(integer(&answer, rule), expected);
                 continue;
             }
-            let sources = answer.violations(rule).expect("rule");
+            let sources = answer.violations(rule).unwrap().expect("rule");
             let [source] = sources.as_slice() else {
                 panic!("one rate source")
             };
@@ -89,12 +89,12 @@ rule unchanged: 6 same_rate as nominal as number";
     let a = p.evaluate(Input::default()).expect("open rates");
     let result = label(&p, "result");
     let unchanged = label(&p, "unchanged");
-    let sources = a.violations(result).expect("cross");
+    let sources = a.violations(result).unwrap().expect("cross");
     assert_eq!(sources.len(), 2);
     assert_eq!(sources[0].path, path("sale", "ask"));
     assert_eq!(sources[1].path, path("sale", "bid"));
     assert_eq!(
-        a.violations(unchanged).expect("same rate")[0].path,
+        a.violations(unchanged).unwrap().expect("same rate")[0].path,
         path("purchase", "ask")
     );
     let mut input = Input::default();
@@ -119,7 +119,7 @@ rule unchanged: 6 same_rate as nominal as number";
     let separate = load(artifact(&separate).expect("two instances"));
     let result = label(&separate, "result");
     let open = separate.evaluate(Input::default()).expect("open rates");
-    let sources = open.violations(result).expect("both instances");
+    let sources = open.violations(result).unwrap().expect("both instances");
     assert_eq!(sources.len(), 2);
     assert_eq!(sources[0].path, path("sale", "ask"));
     assert_eq!(sources[1].path, path("purchase", "bid"));
@@ -141,7 +141,7 @@ rule unchanged: 6 same_rate as nominal as number";
         );
     }
     let invalid = separate.evaluate(invalid).expect("refused rate");
-    let failures = invalid.violations(result).expect("cross");
+    let failures = invalid.violations(result).unwrap().expect("cross");
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].path, [Segment::Application("purchase".into())]);
     assert!(matches!(failures[0].requirement, Req::ScalePositive(..)));
@@ -149,6 +149,7 @@ rule unchanged: 6 same_rate as nominal as number";
     let missing = other_scale.evaluate(Input::default()).expect("open rates");
     let failures = missing
         .violations(label(&other_scale, "result"))
+        .unwrap()
         .expect("cross");
     assert_eq!(failures.len(), 2);
     assert_eq!(failures[0].path, path("sale", "ask"));
@@ -201,7 +202,10 @@ data length: measure
 rule result: 1 span";
     let p = load(artifact(src).expect("power"));
     let answer = p.evaluate(Input::default()).expect("bounded computation");
-    let failures = answer.violations(label(&p, "result")).expect("span");
+    let failures = answer
+        .violations(label(&p, "result"))
+        .unwrap()
+        .expect("span");
     assert_eq!(failures.len(), 1);
     assert!(matches!(
         failures[0].requirement,
@@ -210,7 +214,10 @@ rule result: 1 span";
     let overflowing_product = src.replace("block^8 /", "block^4 * block^4 /");
     let p = load(artifact(&overflowing_product).expect("product"));
     let answer = p.evaluate(Input::default()).expect("bounded computation");
-    let failures = answer.violations(label(&p, "result")).expect("span");
+    let failures = answer
+        .violations(label(&p, "result"))
+        .unwrap()
+        .expect("span");
     assert_eq!(failures.len(), 1);
     assert!(matches!(
         failures[0].requirement,
@@ -219,7 +226,10 @@ rule result: 1 span";
     let mixed = src.replace("rule result", "  -> unit standard: 1 meter\nrule result");
     let p = load(artifact(&mixed).expect("different factors"));
     let answer = p.evaluate(Input::default()).expect("preserved power");
-    let failures = answer.violations(label(&p, "result")).expect("span");
+    let failures = answer
+        .violations(label(&p, "result"))
+        .unwrap()
+        .expect("span");
     assert_eq!(failures.len(), 1);
     assert!(matches!(
         failures[0].requirement,
@@ -227,7 +237,10 @@ rule result: 1 span";
     ));
     let p = load(artifact(&mixed.replace("meter: 1", "meter: 2")).expect("private basis"));
     let answer = p.evaluate(Input::default()).expect("original power");
-    let failures = answer.violations(label(&p, "result")).expect("span");
+    let failures = answer
+        .violations(label(&p, "result"))
+        .unwrap()
+        .expect("span");
     assert_eq!(failures.len(), 1);
     assert!(matches!(
         failures[0].requirement,
@@ -270,7 +283,7 @@ fn reciprocal_alias_coefficients_preserve_an_intermediate_multiplication_failure
         ReqVal::Num(ratio(false, power_of_two(32767), from_u64(1))),
     );
     let answer = p.evaluate(input).expect("largest binary power");
-    let failures = answer.violations(label(&p, "sale")).expect("sale");
+    let failures = answer.violations(label(&p, "sale")).unwrap().expect("sale");
     assert_eq!(failures.len(), 1);
     assert!(matches!(
         failures[0].requirement,
@@ -304,7 +317,7 @@ rule result: 3 position as reference as number";
         Segment::Member("rate".into()),
     ];
     let answer = p.evaluate(Input::default()).expect("no rates");
-    let failures = answer.violations(rule).expect("position");
+    let failures = answer.violations(rule).unwrap().expect("position");
     assert_eq!(failures.len(), 1);
     assert_eq!(failures[0].path, path);
     let mut input = Input::default();
@@ -354,7 +367,7 @@ fn three_instances_read_all_sizes_in_order_before_arithmetic() {
         input
     };
     let answer = p.evaluate(Input::default()).expect("open rates");
-    let sources = answer.violations(rule).expect("exposure");
+    let sources = answer.violations(rule).unwrap().expect("exposure");
     assert_eq!(sources.len(), 3);
     for (source, name) in sources.iter().zip(["west", "east", "central"]) {
         assert_eq!(source.path, path(name));
@@ -364,14 +377,14 @@ fn three_instances_read_all_sizes_in_order_before_arithmetic() {
     let answer = p
         .evaluate(input(vec![huge(), from_i64(2)]))
         .expect("missing third rate");
-    let sources = answer.violations(rule).expect("exposure");
+    let sources = answer.violations(rule).unwrap().expect("exposure");
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].path, path("central"));
     assert!(matches!(sources[0].requirement, Req::Present));
     let answer = p
         .evaluate(input(vec![huge(), from_i64(2), from_i64(0)]))
         .expect("invalid third rate");
-    let sources = answer.violations(rule).expect("exposure");
+    let sources = answer.violations(rule).unwrap().expect("exposure");
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].path, [Segment::Application("central".into())]);
     assert!(matches!(sources[0].requirement, Req::ScalePositive(..)));
@@ -379,7 +392,7 @@ fn three_instances_read_all_sizes_in_order_before_arithmetic() {
     let answer = p
         .evaluate(input(vec![huge(), from_i64(2), huge()]))
         .expect("early multiplication");
-    let sources = answer.violations(rule).expect("exposure");
+    let sources = answer.violations(rule).unwrap().expect("exposure");
     assert_eq!(sources.len(), 1);
     assert!(matches!(
         sources[0].requirement,
@@ -390,7 +403,7 @@ fn three_instances_read_all_sizes_in_order_before_arithmetic() {
     let answer = p
         .evaluate(input(vec![from_i64(1), from_i64(2), huge()]))
         .expect("late power");
-    let sources = answer.violations(rule).expect("exposure");
+    let sources = answer.violations(rule).unwrap().expect("exposure");
     assert_eq!(sources.len(), 1);
     assert!(matches!(
         sources[0].requirement,
@@ -605,7 +618,7 @@ rule total: (3 first_bill.shop.money.gbp + 2 second_bill.shop.gbp) as eur as num
     for (i, (name, _)) in rates.iter().enumerate() {
         let sources = p.evaluate(invoice(&p, &rates[..i])).expect("open invoice");
         assert_eq!(
-            sources.violations(total).expect("missing rates")[0].path,
+            sources.violations(total).unwrap().expect("missing rates")[0].path,
             path(name)
         );
     }
@@ -711,7 +724,7 @@ rule total: (100 penny + 1 shop.money.gbp + 1 gbp) as price.eur as number";
         Segment::Member("rate".into()),
     ];
     let a = p.evaluate(Input::default()).expect("missing rate");
-    assert_eq!(a.violations(total).expect("rate")[0].path, path);
+    assert_eq!(a.violations(total).unwrap().expect("rate")[0].path, path);
     for rate in [0, -1, 2] {
         let mut input = Input::default();
         input.supply(p.key(&path).expect("rate"), ReqVal::Num(from_i64(rate)));
@@ -719,7 +732,7 @@ rule total: (100 penny + 1 shop.money.gbp + 1 gbp) as price.eur as number";
         if rate == 2 {
             assert_eq!(integer(&a, total), 6);
         } else {
-            let failures = a.violations(total).expect("exchange");
+            let failures = a.violations(total).unwrap().expect("exchange");
             assert!(matches!(failures[0].requirement, Req::ScalePositive(..)));
             assert_eq!(failures[0].path[0], path[0]);
         }
@@ -767,7 +780,7 @@ rule total: (1000 cost_per_kilometer * 2 shop.meter) as shop.eur as number";
         Segment::Member("rate".into()),
     ];
     let a = p.evaluate(Input::default()).expect("missing rate");
-    assert_eq!(a.violations(total).expect("rate")[0].path, path);
+    assert_eq!(a.violations(total).unwrap().expect("rate")[0].path, path);
     let mut input = Input::default();
     input.supply(p.key(&path).expect("rate"), ReqVal::Num(from_i64(3)));
     assert_eq!(integer(&p.evaluate(input).expect("price"), total), 6);

@@ -225,7 +225,7 @@ theorem members_loop_spec (rp : ir.program.Program) (hok : DiscoveryReady rp) {d
       BInv rp d (defRoots D) D.members.val.length (prefixCount rp d) p.2.1 ⦄ := by
   unfold eval.context.ApplicationSearch.discover_members_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.context.ApplicationSearch × eval.context.DirectSearch × Usize => D.members.val.length - q.2.2.val)
+    (measure := fun q : eval.context.ApplicationSearch × Lemma.plan.occurrences.Direct × Usize => D.members.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ D.members.val.length ∧ BInv rp d (defRoots D) q.2.2.val (prefixCount rp d) q.1 ∧
       ∀ out, SearchReplay (WalkFits rp.exprs.nodes.val (defRoots D) (prefixCount rp d)) out
         (membersCall rp du D q.1 q.2.2) →
@@ -294,7 +294,7 @@ theorem rows_loop_spec (rp : ir.program.Program) (hok : DiscoveryReady rp) {d t 
         (prefixCount rp d) p.2.1 ⦄ := by
   unfold eval.context.ApplicationSearch.discover_rows_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.context.ApplicationSearch × eval.context.DirectSearch × Usize => T.rows.val.length - q.2.2.val)
+    (measure := fun q : eval.context.ApplicationSearch × Lemma.plan.occurrences.Direct × Usize => T.rows.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ T.rows.val.length ∧
       BInv rp d (defRoots D) (D.members.val.length + rowsBefore D t + q.2.2.val)
         (prefixCount rp d) q.1 ∧
@@ -364,7 +364,7 @@ theorem tables_loop_spec (rp : ir.program.Program) (hok : DiscoveryReady rp) {d 
       BInv rp d (defRoots D) (defRoots D).length (prefixCount rp d) p.2.1 ⦄ := by
   unfold eval.context.ApplicationSearch.discover_tables_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.context.ApplicationSearch × eval.context.DirectSearch × Usize => D.tables.val.length - q.2.2.val)
+    (measure := fun q : eval.context.ApplicationSearch × Lemma.plan.occurrences.Direct × Usize => D.tables.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ D.tables.val.length ∧
       BInv rp d (defRoots D) (D.members.val.length + rowsBefore D q.2.2.val)
         (prefixCount rp d) q.1 ∧
@@ -452,7 +452,7 @@ theorem defs_loop_spec (rp : ir.program.Program) (hok : DiscoveryReady rp)
       BInv rp rp.definitions.val.length [] 0 (prefixCount rp rp.definitions.val.length) S' ⦄ := by
   unfold eval.context.discover_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.context.ApplicationSearch × eval.context.DirectSearch × Usize =>
+    (measure := fun q : eval.context.ApplicationSearch × Lemma.plan.occurrences.Direct × Usize =>
       rp.definitions.val.length - q.2.2.val)
     (inv := fun q => q.2.2.val ≤ rp.definitions.val.length ∧ BInv rp q.2.2.val [] 0 (prefixCount rp q.2.2.val) q.1 ∧
       ∀ out, DiscoveryReplay rp q.1 q.2.2 out → DiscoveryReplay rp S d out)

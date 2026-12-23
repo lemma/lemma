@@ -76,7 +76,7 @@ theorem RKB.apply_inst (H : TS.Hyp w A) {Φ : Frame} {f n : Nat} {args : List (N
       have ht := tiedW_of (π := ⟨Φ, args[i].2⟩)
         (hocc.part_not_sizeOf H.setup.structural hpart rfl hg) hd (OccR.part hocc hmem2 rfl hg) hFT
       exact GoodA.mk (GoodP.mk (π := ⟨Φ, args[i].2⟩) ⟨_, _, ht⟩ hF)
-        (lt_of_le_of_lt (rankW_le ht) (hk _ hmem))
+        (Or.inl (lt_of_le_of_lt (rankW_le ht) (hk _ hmem)))
     | body ho => simp [Expr.bodyOp?] at ho
     | keyed hx => rcases hx with hx | hx <;> cases hx
 

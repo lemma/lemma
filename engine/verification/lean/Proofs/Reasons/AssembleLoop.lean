@@ -120,10 +120,11 @@ theorem reports_of_steps (hy : Hyps)
   obtain ⟨hprog, hwp, hann, hwa, hats⟩ := hrep
   have hrep' : PlanRep d P A := ⟨hprog, hwp, hann, hwa, hats⟩
   have hin : PlanInputs d.program d.annotations P A := ⟨hprog, hwp, hann, hwa, hP, hA, hR⟩
+  have allRanks := annRepAll_of hann hats hA.2.2
   obtain ⟨sh, hsh, hshr⟩ := shared_new_spec d.program d.annotations P A hin
-    hy.defOcc hy.facts
+    allRanks hy.defOcc hy.facts
   have E : Env d.program d.annotations P A sh :=
-    ⟨hy, hin, annRepAll_of hann hats hA.2.2, hshr⟩
+    ⟨hy, hin, allRanks, hshr⟩
   have X : AsmEnv d P A sh :=
     ⟨hrep', hP, hA, hR, hsh, E, hcap P A hP hA⟩
   obtain ⟨hb, hnm, hnd⟩ := spots_bounds P A hP hA

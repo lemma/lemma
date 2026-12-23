@@ -11,6 +11,13 @@ open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Ir
 
 namespace Lemma.Link.PlanRoom
 
+theorem table_rows_sum {nodes : List ir.program.Node} {ts : List ir.program.Table}
+    {us : List Table} (rel : List.Forall₂ (TableRep nodes) ts us) :
+    (ts.map rows).sum = (us.map fun t => t.rows.length).sum := by
+  induction rel with
+  | nil => simp
+  | cons h _ ih => simp only [List.map_cons, List.sum_cons, ih, rows, h.2.length_eq]
+
 theorem definition_sum {nodes : List ir.program.Node} {ds : List ir.program.Definition}
     {xs : List Definition} (rep : List.Forall₂ (DefRep nodes) ds xs) :
     (ds.map definitionItems).sum = (xs.map fun D => D.members.length).sum +
@@ -19,23 +26,18 @@ theorem definition_sum {nodes : List ir.program.Node} {ds : List ir.program.Defi
   induction rep with
   | nil => simp
   | @cons d x ds xs h _ ih =>
-    have units : (d.tables.val.map rows).sum = (x.tables.map fun t => t.rows.length).sum := by
-      have rel := h.2.2
-      clear * - rel
-      generalize d.tables.val = ts, x.tables = us at *
-      induction rel with
-      | nil => simp
-      | cons ht _ rest => simp only [List.map_cons, List.sum_cons, rest, rows, ht.2.length_eq]
+    have units := table_rows_sum h.2.2
     simp only [List.map_cons, List.sum_cons, ih, definitionItems, units, h.1.length_eq, h.2.2.length_eq]
     omega
 
-def items (rp : ir.program.Program) (ra : ir.annotations.Annotations) (largest : Nat) : Nat :=
+def items (rp : ir.program.Program) (ra : ir.annotations.Annotations) (k : Nat × Nat) : Nat :=
   rp.definitions.val.length + 2 * rp.measures.val.length +
-  (rp.definitions.val.map definitionItems).sum + rp.exprs.nodes.val.length + 2 * largest +
+  (rp.definitions.val.map definitionItems).sum + rp.exprs.nodes.val.length + k.2 + 2 * k.1 +
   ra.nodes.val.length + ra.members.val.length + ra.sizes.val.length + ra.unit_ranks.val.length
 
-def Maximum (rp : ir.program.Program) (P : Program) (k : Nat) : Prop :=
-  ∀ n, k ≤ n ↔ (2 ≤ n ∧ ∀ D ∈ P.definitions, ∀ m ∈ D.members, m.ty.Below n) ∧
+def Maximum (rp : ir.program.Program) (P : Program) (k : Nat × Nat) : Prop :=
+  k.2 = P.rowArgumentCount ∧
+  ∀ n, k.1 ≤ n ↔ (2 ≤ n ∧ ∀ D ∈ P.definitions, ∀ m ∈ D.members, m.ty.Below n) ∧
     NodesBelow rp.exprs.nodes.val n
 
 local macro "charge " proof:term " into " dest:ident " by " fact:ident : tactic =>
@@ -54,20 +56,25 @@ local macro "charge " proof:term " into " dest:ident " by " fact:ident : tactic 
 theorem items_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
     (ra : ir.annotations.Annotations) :
     ∃ k, Maximum rp P k ∧ (plan.room.count_items rp ra ⦃ r => Counted (items rp ra k) r ⦄) := by
-  obtain ⟨a, ha, ma⟩ := spec_imp_exists (largest_member_spec h)
+  obtain ⟨⟨a, bindings⟩, ha, ma⟩ := spec_imp_exists (largest_member_spec h)
   obtain ⟨b, hb, mb⟩ := spec_imp_exists (largest_expression_spec (alloc.vec.Vec.deref rp.exprs.nodes))
   obtain ⟨c, hc, mc⟩ := spec_imp_exists (larger_spec a b)
-  refine ⟨c.val, ?_, ?_⟩
+  have width : bindings.val = P.rowArgumentCount :=
+    Nat.le_antisymm ((ma.2 _).mpr ⟨Nat.zero_le _, Program.rowArgumentCount_le.mp le_rfl⟩)
+      (Program.rowArgumentCount_le.mpr ((ma.2 _).mp le_rfl).2)
+  refine ⟨(c.val, bindings.val), ⟨width, ?_⟩, ?_⟩
   · intro n
-    rw [mc, max_le_iff, ma, mb, deref_val]
+    rw [mc, max_le_iff, ma.1, mb, deref_val]
   unfold plan.room.count_items items
-  simp only [ha, hb, hc, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
+  simp only [ha, hb, bind_ok, core.result.Result.Insts.CoreOpsTry.branch]
   charge (count_spec 0#usize (alloc.vec.Vec.len rp.definitions) (by simp)) into defs by hd
   charge (count_spec defs (alloc.vec.Vec.len rp.measures) hd.2) into meas by hm
   charge (count_spec meas (alloc.vec.Vec.len rp.measures) hm.2) into dims by hi
   charge (count_definitions_spec dims (alloc.vec.Vec.deref rp.definitions) hi.2) into members by hu
   charge (count_spec members (alloc.vec.Vec.len rp.exprs.nodes) hu.2) into nodes by hn
-  charge (count_spec nodes c hn.2) into first by hf
+  simp only [hc, bind_ok]
+  charge (count_spec nodes bindings hn.2) into bound by hx
+  charge (count_spec bound c hx.2) into first by hf
   charge (count_spec first c hf.2) into second by hs
   charge (count_spec second (alloc.vec.Vec.len ra.nodes) hs.2) into spots by hp
   charge (count_spec spots (alloc.vec.Vec.len ra.members) hp.2) into evidence by he
@@ -81,10 +88,11 @@ theorem items_spec {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)
 
 theorem items_fit {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     (h : ProgramRep rp P) (wf : WfProgram rp) (rep : P.Representable)
-    {k : Nat} (largest : Maximum rp P k) (space : items rp ra k ≤ stepRoom) :
+    {k : Nat × Nat} (largest : Maximum rp P k) (space : items rp ra k ≤ stepRoom) :
     P.Fits ∧ DataRoom rp ra := by
-  have within : k ≤ stepRoom := by unfold items at space; omega
-  obtain ⟨⟨two, types⟩, nodes⟩ := (largest k).mp le_rfl
+  have width := largest.1
+  have within : k.1 ≤ stepRoom := by unfold items at space; omega
+  obtain ⟨⟨two, types⟩, nodes⟩ := (largest.2 k.1).mp le_rfl
   have bound := Program.largest_le two types (below_of_nodes h two within nodes)
   have size := expressions_le_nodes h wf
   unfold items at space
@@ -98,11 +106,12 @@ theorem items_fit {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
 
 theorem items_work {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P : Program}
     {A : Annotations} (h : ProgramRep rp P) (wf : WfProgram rp) (rep : P.Representable)
-    (sized : PlanSized rp ra P A) {k : Nat} (largest : Maximum rp P k)
+    (sized : PlanSized rp ra P A) {k : Nat × Nat} (largest : Maximum rp P k)
     (room : planWork P A ≤ stepRoom) : items rp ra k + Annotations.spotNodes P A ≤ planWork P A := by
   have within : P.largest ≤ stepRoom := by unfold planWork Program.size at room; omega
   obtain ⟨two, types, exprs⟩ := Program.largest_spec rep.2.1
-  have bound := (largest P.largest).mpr ⟨⟨two, types⟩, nodes_of_below sized.1 rep.2.1 within⟩
+  have width := largest.1
+  have bound := (largest.2 P.largest).mpr ⟨⟨two, types⟩, nodes_of_below sized.1 rep.2.1 within⟩
   have size := Encode.nodes_le_expressions rep.2.1 wf.1.2.1 sized.1
   obtain ⟨-, nodes, members, sizes, ranks⟩ := sized
   unfold items planWork Program.size

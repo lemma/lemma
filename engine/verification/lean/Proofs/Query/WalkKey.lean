@@ -27,50 +27,8 @@ variable {w : World}
 
 /-! ## The keys -/
 
-/-- The element at a list of rows that reading a unit along a path reads, when it may be an
-instance: a ready row of the definition of the member, with no arguments. -/
-theorem row_ready (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i r : Instance}
-    {rs : List Place} (hi : AInstanceAt w q i rs)
-    (hsite : w.ctx.evidence.site q = some i.definition) {l k : Nat} {D : Definition}
-    {m : MemberDecl} {t : Thunk} (hD : w.ctx.prog.definitions[i.definition]? = some D)
-    (hm : D.member l = some m) (hr : w.RowsRead i l m) (ht : ElemFrom w ⟨i.frame l, m.expr⟩ t)
-    (hf : ForceOut w t (.val (.inst r))) (hp : r.path = q ++ [.label l, .position k]) :
-    1 ≤ k ∧ ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-      r = .mk dd (q ++ [.label l, .position k]) [] ∧ t = .ready (.inst r) := by
-  have hpath := hi.path_eq
-  obtain ⟨fb, hfb, hrq⟩ := p8_member_given hP hI (fun _ => by rw [hpath]; exact hsite) hD hm hr
-  rw [hfb] at ht
-  obtain ⟨dd, hT, hdd, hor⟩ := p8_given_elem (Φ := i.frame l) hD hm hr.1 hrq ht hf
-  obtain ⟨x, rfl, hx⟩ := RKP.given_elem (Φ := i.frame l) hD hm hr.1 hrq hT ht
-  cases hf
-  obtain ⟨ha, -⟩ := hx r rfl
-  refine ⟨?_, dd, hT, ?_, rfl⟩
-  · rcases hor with ⟨k', n, -, he⟩ | he
-    · rw [hp] at he
-      have := congrArg List.getLast? he
-      simp at this
-      omega
-    · rw [hp] at he
-      have := congrArg List.length he
-      simp [rowPath] at this
-  · rcases r with ⟨d, p, args⟩
-    simp only [Instance.arguments, Instance.definition, Instance.path] at ha hdd hp
-    subst ha hdd hp
-    rfl
-
-/-- **A key of an instance has no position `0`.** -/
-theorem ainst_no_zero (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance}
-    {rs : List Place} (h : AInstanceAt w q i rs) : Segment.position 0 ∉ q :=
-  match h with
-  | .root => by simp
-  | .app hi _ _ _ => by simpa using ainst_no_zero hP hI hi
-  | .row hi hD hmm hr ht hf hp => by
-    have h0 := ainst_no_zero hP hI hi
-    have := (row_ready hP hI hi (p8_site hP hI hi h0) hD hmm hr ht hf hp).1
-    simp only [List.mem_append, h0, List.mem_cons, List.not_mem_nil, or_false, false_or,
-      reduceCtorEq, Segment.position.injEq]
-    omega
-termination_by structural h
+alias row_ready := Lemma.Ir.p8_row_ready
+alias ainst_no_zero := Lemma.Ir.p8_ainst_no_zero
 
 /-- **An instance is at a site of its definition.** -/
 theorem ainst_site (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance}

@@ -1,0 +1,2 @@
+spec decimal_limit
+rule huge: 10 ^ 100

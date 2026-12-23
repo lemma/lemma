@@ -119,8 +119,8 @@ theorem tracks_failures (physical : FreshHost Usize w.host w.machine w.live w.wo
         rw [fits,ok.injEq] at checked
         subst okFit
         rw [hmmem.2] at shape
-        exact ⟨(ready failed).2 hHE hmrep.2.2.2 hann,
-          checked_paths hin indexes.members hd hHE hmrep.2.2.2 hann shape.mp⟩
+        exact ⟨(ready failed).2 hHE hmrep.2.2.2.1 hann,
+          checked_paths hin indexes.members hd hHE hmrep.2.2.2.1 hann shape.mp⟩
       apply Tracks.bind (tracks_expression physical width sh (.Member d l) out.len fit out d decl.expr ann allowed.1 allowed.2)
       · intro reason s
         simp [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,

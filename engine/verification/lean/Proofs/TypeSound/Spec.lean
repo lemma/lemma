@@ -118,7 +118,8 @@ def InstanceAtTyped : Prop :=
 def ReadsSupTyped : Prop :=
   ∀ (c : Ctx) (A : Annotations) (Mi : Memo) (Φ : Frame) (l : Nat) (T : Ty)
     (rv : ReqVal) (rs : List Place) (o : Outcome),
-    StructuralSetup c A → SoundIn c A Mi → ReadsSup c Mi Φ Φ.instance l T T rv rs o →
+    StructuralSetup c A → SoundIn c A Mi → InstTy c.prog A Φ.instance →
+    ReadsSup c Mi Φ Φ.instance l T T rv rs o →
     (∃ (D : Definition) (m : MemberDecl), c.prog.definitions[Φ.instance.definition]? = some D ∧
       D.member l = some m ∧ m.ty = T ∧ m.expr.IsGiven) →
     c.req (Φ.instance.path ++ [.label l]) = some rv →

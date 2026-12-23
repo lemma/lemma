@@ -20,26 +20,29 @@ noncomputable def KdEmptyB (x : Value) : Bool := decide (EmptyPart x)
 theorem kd_emptyParts_eq (rows : List (Instance × List Value)) :
     emptyParts rows = (rows.flatMap (·.2)).filter KdEmptyB := rfl
 
+abbrev directIds := plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot Usize
+abbrev directLimbs := plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32
+
 theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
     (key : Slice Usize) (kvs : List Value)
     (hk : List.Forall₂ (ValueRep nodes heap) (key.val.map (·.val)) kvs)
     (parts : alloc.vec.Vec Usize) (L : List Value)
     (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L) (k : Usize)
     (hk' : k.val ≤ key.val.length) (hb : parts.val.length + (key.val.length - k.val) ≤ Usize.max) :
-    eval.keyed.with_empty_parts_loop heap key parts k ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap) (ids r)
+    eval.keyed.with_empty_parts_loop directIds directLimbs heap key () parts k ⦃ result =>
+      ∃ r, result = (.Ok r,()) ∧ List.Forall₂ (ValueRep nodes heap) (ids r)
         (L ++ (kvs.drop k.val).filter KdEmptyB) ∧
       r.val.length ≤ parts.val.length + (key.val.length - k.val) ⦄ := by
   have hlk : kvs.length = key.val.length := by simpa using hk.length_eq.symm
   unfold eval.keyed.with_empty_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => key.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ key.val.length ∧
-      q.1.val.length + (key.val.length - q.2.val) ≤ parts.val.length + (key.val.length - k.val) ∧
-      q.1.val.length + (key.val.length - q.2.val) ≤ Usize.max ∧
-      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.1) L' ∧
-        L' ++ (kvs.drop q.2.val).filter KdEmptyB = L ++ (kvs.drop k.val).filter KdEmptyB)
-  · rintro ⟨c, j⟩ ⟨hj, hcb0, hcb, L', hc, hL'⟩
+    (measure := fun (q : Unit × alloc.vec.Vec Usize × Usize) => key.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ key.val.length ∧
+      q.2.1.val.length + (key.val.length - q.2.2.val) ≤ parts.val.length + (key.val.length - k.val) ∧
+      q.2.1.val.length + (key.val.length - q.2.2.val) ≤ Usize.max ∧
+      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.2.1) L' ∧
+        L' ++ (kvs.drop q.2.2.val).filter KdEmptyB = L ++ (kvs.drop k.val).filter KdEmptyB)
+  · rintro ⟨⟨⟩,c, j⟩ ⟨hj, hcb0, hcb, L', hc, hL'⟩
     simp only at hj hcb0 hcb hc hL' ⊢
     unfold eval.keyed.with_empty_parts_loop.body
     dsimp only
@@ -49,7 +52,9 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
       have hxr : ValueRep nodes heap x.val kvs[j.val] := by
         obtain ⟨_, h⟩ := kd_forall₂_getElem hk (j := j.val) (by simpa using hlt')
         simpa [hx] using h
-      step with kd_empty_part_spec heap x kvs[j.val] nodes hxr as ⟨b, hb'⟩
+      obtain ⟨b,_,check,hb'⟩ := kd_empty_part_checked heap x kvs[j.val] nodes hxr
+      have call := check.direct
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       have hdrop : kvs.drop j.val = kvs[j.val] :: kvs.drop (j.val + 1) :=
         List.drop_eq_getElem_cons (by omega)
       cases b with
@@ -57,7 +62,9 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
         simp only [↓reduceIte]
         have hemp : EmptyPart kvs[j.val] := hb'.mp rfl
         have hcl : c.val.length < Usize.max := by omega
-        step as ⟨c', hc'⟩
+        obtain ⟨c',saved,hc'⟩ := spec_imp_exists (alloc.vec.Vec.push_spec c x hcl)
+        simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,saved,
+          uncurry,bind_ok]
         step as ⟨j', hj'⟩
         have hl' : c'.val.length = c.val.length + 1 := by simp [hc']
         have hf : (kvs.drop j.val).filter KdEmptyB =
@@ -88,7 +95,7 @@ theorem kd_with_empty_parts_loop_spec {nodes : List ir.program.Node} (heap : eva
       have h0 : kvs.drop j.val = [] := List.drop_eq_nil_of_le (by omega)
       rw [h0] at hL'
       simp only [List.filter_nil, List.append_nil] at hL'
-      refine ⟨?_, by omega⟩
+      refine ⟨_,rfl,?_, by omega⟩
       rw [← hL']
       exact hc
   · exact ⟨hk', le_rfl, hb, L, hp, rfl⟩
@@ -117,8 +124,8 @@ theorem kd_with_empty_parts_spec (heap : eval.heap.Heap) {nodes : List ir.progra
     (parts : alloc.vec.Vec Usize) (L : List Value)
     (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L)
     (hb : parts.val.length + key.val.length ≤ Usize.max) :
-    eval.keyed.with_empty_parts heap parts key ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap) (ids r) (L ++ kvs.filter KdEmptyB) ∧
+    eval.keyed.with_empty_parts directIds directLimbs heap parts key () ⦃ result =>
+      ∃ r, result = (.Ok r,()) ∧ List.Forall₂ (ValueRep nodes heap) (ids r) (L ++ kvs.filter KdEmptyB) ∧
       r.val.length ≤ parts.val.length + key.val.length ⦄ := by
   unfold eval.keyed.with_empty_parts
   have := kd_with_empty_parts_loop_spec heap key kvs hk parts L hp 0#usize (by simp) (by simpa using hb)
@@ -131,21 +138,21 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
     (hp : List.Forall₂ (ValueRep nodes heap) (ids parts) L) (i : Usize)
     (hi : i.val ≤ rows.val.length)
     (hb : parts.val.length + ((rl.drop i.val).flatMap (·.2)).length ≤ Usize.max) :
-    eval.keyed.empty_parts_loop heap rows vs parts i ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap) (ids r)
+    eval.keyed.try_empty_parts_loop directIds directLimbs heap rows vs () parts i ⦃ result =>
+      ∃ r, result = (.Ok r,()) ∧ List.Forall₂ (ValueRep nodes heap) (ids r)
         (L ++ ((rl.drop i.val).flatMap (·.2)).filter KdEmptyB) ⦄ := by
   have hlen : rows.val.length = rl.length := kd_rowsRep_length hrows
-  unfold eval.keyed.empty_parts_loop
+  unfold eval.keyed.try_empty_parts_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × Usize) => rows.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ rows.val.length ∧
-      q.1.val.length + ((rl.drop q.2.val).flatMap (·.2)).length ≤ Usize.max ∧
-      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.1) L' ∧
-        L' ++ ((rl.drop q.2.val).flatMap (·.2)).filter KdEmptyB =
+    (measure := fun (q : Unit × alloc.vec.Vec Usize × Usize) => rows.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ rows.val.length ∧
+      q.2.1.val.length + ((rl.drop q.2.2.val).flatMap (·.2)).length ≤ Usize.max ∧
+      ∃ L', List.Forall₂ (ValueRep nodes heap) (ids q.2.1) L' ∧
+        L' ++ ((rl.drop q.2.2.val).flatMap (·.2)).filter KdEmptyB =
           L ++ ((rl.drop i.val).flatMap (·.2)).filter KdEmptyB)
-  · rintro ⟨c, j⟩ ⟨hj, hcb, L', hc, hL'⟩
+  · rintro ⟨⟨⟩,c, j⟩ ⟨hj, hcb, L', hc, hL'⟩
     simp only at hj hcb hc hL' ⊢
-    unfold eval.keyed.empty_parts_loop.body
+    unfold eval.keyed.try_empty_parts_loop.body
     dsimp only
     split_ifs with hlt
     · have hlt' : j.val < rows.val.length := by simpa [Slice.len_val] using hlt
@@ -167,7 +174,9 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
       have hkl : key.val.length = ks.length := by
         simpa using hkr.length_eq
       have hbk : c.val.length + key.val.length ≤ Usize.max := by omega
-      step with kd_with_empty_parts_spec heap key ks hkr c L' hc hbk as ⟨parts1, hp1, hpl1⟩
+      obtain ⟨_,collect,parts1,rfl,hp1,hpl1⟩ :=
+        spec_imp_exists (kd_with_empty_parts_spec heap key ks hkr c L' hc hbk)
+      simp only [collect,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       step as ⟨j', hj'⟩
       have hflat : (rl.drop j.val).flatMap (·.2) = ks ++ (rl.drop (j.val + 1)).flatMap (·.2) := by
         rw [hdrop]; simp
@@ -185,18 +194,18 @@ theorem kd_empty_parts_loop_spec (heap : eval.heap.Heap) {nodes : List ir.progra
       rw [h0] at hL'
       simp only [List.flatMap_nil, List.filter_nil, List.append_nil] at hL'
       rw [← hL']
-      exact hc
+      exact ⟨_,rfl,hc⟩
   · exact ⟨hi, hb, L, hp, rfl⟩
 
 theorem kd_empty_parts_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hb : (rl.flatMap (·.2)).length ≤ Usize.max) :
-    eval.keyed.empty_parts heap rows vs ⦃ r =>
-      List.Forall₂ (ValueRep nodes heap) (ids r) (emptyParts rl) ⦄ := by
-  unfold eval.keyed.empty_parts
+    ∃ r, eval.keyed.try_empty_parts directIds directLimbs heap rows vs () = ok (.Ok r,()) ∧
+      List.Forall₂ (ValueRep nodes heap) (ids r) (emptyParts rl) := by
   have := kd_empty_parts_loop_spec heap rows vs rl hrows (alloc.vec.Vec.new Usize) []
     (by simp [ids, alloc.vec.Vec.new]) 0#usize (by simp) (by simpa [alloc.vec.Vec.new] using hb)
-  simpa [kd_emptyParts_eq] using this
+  obtain ⟨_,run,result,rfl,post⟩ := spec_imp_exists this
+  exact ⟨result,run,by simpa [kd_emptyParts_eq] using post⟩
 
 end Lemma.Proofs

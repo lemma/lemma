@@ -1,13 +1,13 @@
 //! The rules of the list operators (Lean `Step.append` to `Step.lookup`).
 
 use crate::eval::cells::{
-    element, frame_extend, frame_parts, instance_of_value, list_len, try_element, value_inst,
-    value_list, RowBuffer,
+    element, frame_extend, frame_parts, instance_of_value, list_len, try_element, value_list,
+    FrameBuffer, RowBuffer,
 };
 use crate::eval::context::Ctx;
-use crate::eval::copies::{one_place, two_ids};
+use crate::eval::copies::two_ids;
 use crate::eval::heap::{Cell, Heap, Requirement};
-use crate::eval::keyed::{key_len, key_place, keyed_out, lookup_out};
+use crate::eval::keyed::{key_len, keyed_out, lookup_out, try_key_place};
 use crate::eval::lists::{
     append_out, keep, product_out, sort_thunks, sum_out, top_out, try_product_out, try_sort_thunks,
     try_sum_out,
@@ -20,12 +20,14 @@ use crate::eval::outcomes::{
 use crate::eval::reads::{
     element_place, force, gather, get, places_of, thunk_read, Forced, Gathered,
 };
-use crate::eval::steps::ListBuffer;
+use crate::eval::steps::{ApplicationBuffer, ListBuffer};
 use crate::eval::storage::{Stop, Storage};
+use crate::eval::units::append_operands;
 use crate::ir::program::Node;
 use crate::ir::syntax::{Direction, Elem};
 use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
+use crate::plan::typing::Slot;
 
 /// What the list operand of a rule gives: its place is needed, or it is no value (the rule passes
 /// it on), or it is a list: the value and the number of its elements (the elements are taken one
@@ -47,11 +49,6 @@ fn list_operand(heap: &mut Heap, memo: &Memo, frame: usize, l: usize) -> ListRea
             None => panic!("BUG: no rule applies: the operand of a list operator is a list"),
         },
     }
-}
-
-/// The reads of a rule that reads one place.
-fn one_read(p: Place) -> Vec<Place> {
-    one_place(p)
 }
 
 /// The rule of a list operator. A rule that reads the elements of its list starts at the element
@@ -269,7 +266,7 @@ fn fill_elements(
     (ts, places, os)
 }
 
-fn body_place<M: MapBuffer>(
+pub(super) fn body_place<M: MapBuffer>(
     heap: &mut Heap,
     place: Place,
     v: usize,
@@ -763,23 +760,29 @@ enum KeyRead {
 }
 
 /// Read the key of an instance (Lean `Keys`, `keyPlaces`, `Gets`).
-fn key_read(ctx: Ctx, heap: &mut Heap, memo: &Memo, instance: usize) -> KeyRead {
+fn key_read<M: FrameBuffer + Slot<Place> + Slot<Outcome>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    instance: usize,
+    mut places: Vec<Place>,
+    host: &mut M,
+) -> Result<KeyRead, Stop> {
     let n = key_len(ctx, heap, instance);
-    let mut places = Vec::new();
     let mut outcomes = Vec::new();
     let mut m = 0;
     while m < n {
-        let q = key_place(ctx, heap, instance, m);
+        let q = try_key_place(ctx, heap, instance, m, host)?;
         match get(memo, q) {
-            None => return KeyRead::Need(q),
+            None => return Ok(KeyRead::Need(q)),
             Some(o) => {
-                places.push(q);
-                outcomes.push(o);
+                host.store(&mut places, q)?;
+                host.store(&mut outcomes, o)?;
             }
         }
         m += 1;
     }
-    KeyRead::Got(places, outcomes)
+    Ok(KeyRead::Got(places, outcomes))
 }
 
 /// The element of a list or a table: the thunk of the list, or the instance of the row.
@@ -804,19 +807,47 @@ enum ElementRead {
     Got(Vec<Place>, Item),
 }
 
+trait KeyBuffer: FrameBuffer + Slot<Place> + Slot<Outcome> {
+    fn force_key(&mut self, heap: &Heap, memo: &Memo, thunk: usize) -> Result<Forced, Stop>;
+}
+
+impl KeyBuffer for Direct {
+    fn force_key(&mut self, heap: &Heap, memo: &Memo, thunk: usize) -> Result<Forced, Stop> {
+        Ok(force(heap, memo, thunk))
+    }
+}
+
+impl<M: Storage> KeyBuffer for M {
+    fn force_key(&mut self, heap: &Heap, memo: &Memo, thunk: usize) -> Result<Forced, Stop> {
+        match crate::eval::steps::try_force(heap, memo, thunk, self)? {
+            Stepped::Need(q, _) => Ok(Forced::Need(q)),
+            Stepped::Done(reads, outcome) => Ok(Forced::Got(reads, outcome)),
+        }
+    }
+}
+
 /// Read the element `k` of a list or a table: its thunk, and for an instance the members of its
 /// key (Lean `Keys`).
-fn element_read(ctx: Ctx, heap: &mut Heap, memo: &Memo, v: usize, k: usize) -> ElementRead {
-    match element_source(heap, v, k) {
-        Source::Instance(instance) => match key_read(ctx, heap, memo, instance) {
-            KeyRead::Need(q) => ElementRead::Need(q),
-            KeyRead::Got(places, outcomes) => {
-                ElementRead::Got(places, Item::Row(instance, outcomes))
+fn try_element_read<M: KeyBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    v: usize,
+    k: usize,
+    host: &mut M,
+) -> Result<ElementRead, Stop> {
+    Ok(match element_source(heap, v, k) {
+        Source::Instance(instance) => {
+            match key_read(ctx, heap, memo, instance, Vec::new(), host)? {
+                KeyRead::Need(q) => ElementRead::Need(q),
+                KeyRead::Got(places, outcomes) => {
+                    ElementRead::Got(places, Item::Row(instance, outcomes))
+                }
             }
-        },
-        Source::Thunk(t) => match force(heap, memo, t) {
+        }
+        Source::Thunk(t) => match host.force_key(heap, memo, t)? {
             Forced::Need(q) => ElementRead::Need(q),
-            Forced::Got(mut reads, o) => match o {
+            Forced::Got(reads, o) => match o {
                 Outcome::Violation(_) => ElementRead::Got(reads, Item::NoValue(o)),
                 Outcome::Val(x) => {
                     let instance = match instance_of_value(heap, x) {
@@ -825,57 +856,109 @@ fn element_read(ctx: Ctx, heap: &mut Heap, memo: &Memo, v: usize, k: usize) -> E
                             "BUG: no rule applies: an element of a keyed list is an instance"
                         ),
                     };
-                    match key_read(ctx, heap, memo, instance) {
+                    match key_read(ctx, heap, memo, instance, reads, host)? {
                         KeyRead::Need(q) => ElementRead::Need(q),
                         KeyRead::Got(places, outcomes) => {
-                            let mut j = 0;
-                            while j < places.len() {
-                                reads.push(places[j]);
-                                j += 1;
-                            }
-                            ElementRead::Got(reads, Item::Listed(x, outcomes))
+                            ElementRead::Got(places, Item::Listed(x, outcomes))
                         }
                     }
                 }
             },
         },
-    }
+    })
 }
 
 /// The outcomes that `unique` and `index` read, in order: for every element its instance and the
 /// members of its key, or what is no value (the value of the instance of a row is made here).
-fn item_outcomes(heap: &mut Heap, items: &[Item]) -> Vec<Outcome> {
+fn item_outcomes<M: ApplicationBuffer + Slot<Outcome>>(
+    heap: &mut Heap,
+    items: &[Item],
+    host: &mut M,
+) -> Result<Vec<Outcome>, Stop> {
     let mut os = Vec::new();
     let mut i = 0;
     while i < items.len() {
         match &items[i] {
-            Item::NoValue(o) => os.push(*o),
+            Item::NoValue(o) => host.store(&mut os, *o)?,
             Item::Listed(x, outcomes) => {
-                os.push(Outcome::Val(*x));
-                let mut k = 0;
-                while k < outcomes.len() {
-                    os.push(outcomes[k]);
-                    k += 1;
-                }
+                host.store(&mut os, Outcome::Val(*x))?;
+                os = append_operands(host, os, outcomes)?;
             }
             Item::Row(instance, outcomes) => {
-                os.push(Outcome::Val(value_inst(heap, *instance)));
-                let mut k = 0;
-                while k < outcomes.len() {
-                    os.push(outcomes[k]);
-                    k += 1;
-                }
+                let v = host.value(heap, *instance)?;
+                host.store(&mut os, Outcome::Val(v))?;
+                os = append_operands(host, os, outcomes)?;
             }
         }
         i += 1;
     }
-    os
+    Ok(os)
+}
+
+fn collect_keys<M: KeyBuffer + Slot<Item>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    v: usize,
+    n: usize,
+    mut reads: Vec<Place>,
+    host: &mut M,
+) -> Result<(Vec<Place>, Vec<Item>), Stop> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut i = 0;
+    while i < n {
+        match try_element_read(ctx, heap, memo, v, i, host)? {
+            ElementRead::Need(_) => {
+                panic!("BUG: an element that a rule reads in its last pass needs a place")
+            }
+            ElementRead::Got(rs, item) => {
+                reads = append_operands(host, reads, &rs)?;
+                host.store(&mut items, item)?;
+            }
+        }
+        i += 1;
+    }
+    Ok((reads, items))
+}
+
+enum KeyInputs {
+    Return(Stepped),
+    Ready(Vec<Place>, Vec<Outcome>),
 }
 
 /// `unique` and `index`: for every element, in order, its instance and the members of its key,
 /// all of them read (Lean `Step.unique`, `Step.index`, `Keys`). An element is taken when it is
 /// read, and a table adds no cell for its rows until all is read. The elements are looked at from
 /// the element `cursor` on; when none needs a place, all of them are read in one pass.
+fn read_keys<M: KeyBuffer + ApplicationBuffer + TableBuffer<Place> + Slot<Item>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    l: usize,
+    cursor: usize,
+    host: &mut M,
+) -> Result<KeyInputs, Stop> {
+    let (p, v, n) = match list_operand(heap, memo, place.frame, l) {
+        ListRead::Need(p) => return Ok(KeyInputs::Return(Stepped::Need(p, 0))),
+        ListRead::Pass(p, o) => {
+            return Ok(KeyInputs::Return(Stepped::Done(try_one_read(p, host)?, o)))
+        }
+        ListRead::Elements(p, v, n) => (p, v, n),
+    };
+    let mut i = cursor;
+    while i < n {
+        if let ElementRead::Need(q) = try_element_read(ctx, heap, memo, v, i, host)? {
+            return Ok(KeyInputs::Return(Stepped::Need(q, i)));
+        }
+        i += 1;
+    }
+    let reads = try_one_read(p, host)?;
+    let (reads, items) = collect_keys(ctx, heap, memo, v, n, reads, host)?;
+    let os = item_outcomes(heap, &items, host)?;
+    Ok(KeyInputs::Ready(reads, os))
+}
+
 fn step_keyed(
     ctx: Ctx,
     heap: &mut Heap,
@@ -885,38 +968,11 @@ fn step_keyed(
     index: bool,
     cursor: usize,
 ) -> Stepped {
-    let (p, v, n) = match list_operand(heap, memo, place.frame, l) {
-        ListRead::Need(p) => return Stepped::Need(p, 0),
-        ListRead::Pass(p, o) => return Stepped::Done(one_read(p), o),
-        ListRead::Elements(p, v, n) => (p, v, n),
+    let (reads, os) = match read_keys(ctx, heap, memo, place, l, cursor, &mut Direct) {
+        Err(_) => panic!("BUG: a direct key scan cannot stop"),
+        Ok(KeyInputs::Return(step)) => return step,
+        Ok(KeyInputs::Ready(reads, os)) => (reads, os),
     };
-    let mut i = cursor;
-    while i < n {
-        if let ElementRead::Need(q) = element_read(ctx, heap, memo, v, i) {
-            return Stepped::Need(q, i);
-        }
-        i += 1;
-    }
-    let mut reads = one_read(p);
-    let mut items: Vec<Item> = Vec::new();
-    let mut i = 0;
-    while i < n {
-        match element_read(ctx, heap, memo, v, i) {
-            ElementRead::Need(_) => {
-                panic!("BUG: an element that a rule reads in its last pass needs a place")
-            }
-            ElementRead::Got(rs, item) => {
-                let mut j = 0;
-                while j < rs.len() {
-                    reads.push(rs[j]);
-                    j += 1;
-                }
-                items.push(item);
-            }
-        }
-        i += 1;
-    }
-    let os = item_outcomes(heap, &items);
     match strict(heap, &os) {
         Strict::Violation(o) => Stepped::Done(reads, o),
         Strict::Values(vs) => {
@@ -924,6 +980,66 @@ fn step_keyed(
             done_or_bug!(reads, out, "a table of rows")
         }
     }
+}
+
+pub(super) fn try_step_keyed<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    operation: (usize, bool),
+    cursor: usize,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    let (list, index) = operation;
+    match read_keys(ctx, heap, memo, place, list, cursor, host)? {
+        KeyInputs::Return(step) => Ok(step),
+        KeyInputs::Ready(reads, os) => {
+            let outcome = match try_strict(heap, &os, host)? {
+                Strict::Violation(o) => o,
+                Strict::Values(vs) => {
+                    match crate::eval::keyed::try_keyed_out(
+                        ctx,
+                        heap,
+                        place.frame,
+                        index,
+                        &vs,
+                        host,
+                    )? {
+                        Some(o) => o,
+                        None => panic!("BUG: keyed operands must form a table of rows"),
+                    }
+                }
+            };
+            Ok(Stepped::Done(reads, outcome))
+        }
+    }
+}
+
+fn lookup_reads(frame: usize, table: usize, keys: &[usize], mut reads: Vec<Place>) -> Vec<Place> {
+    reads.push(Place { frame, expr: table });
+    crate::eval::reads::fill_places(frame, keys, reads)
+}
+
+pub(super) fn try_step_lookup<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    table: usize,
+    keys: &[usize],
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    let reads = lookup_reads(place.frame, table, keys, host.fresh(keys.len() + 1)?);
+    crate::eval::steps::try_strict_reads(
+        ctx,
+        heap,
+        memo,
+        place,
+        crate::eval::steps::StrictAction::Lookup,
+        reads,
+        host,
+    )
 }
 
 /// `lookup` (Lean `Step.lookup`).
@@ -935,14 +1051,7 @@ fn step_lookup(
     t: usize,
     ks: &[usize],
 ) -> Stepped {
-    let mut exprs = Vec::new();
-    exprs.push(t);
-    let mut i = 0;
-    while i < ks.len() {
-        exprs.push(ks[i]);
-        i += 1;
-    }
-    let reads = places_of(place.frame, &exprs);
+    let reads = lookup_reads(place.frame, t, ks, Vec::new());
     match gather(memo, &reads) {
         Gathered::Need(p) => Stepped::Need(p, 0),
         Gathered::Got(os) => match strict(heap, &os) {

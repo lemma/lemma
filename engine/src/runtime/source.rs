@@ -25,7 +25,7 @@ pub struct Span {
 }
 
 impl Span {
-    pub(super) fn try_copy(&self, host: &mut impl Storage) -> Result<Self, Stop> {
+    pub(super) fn try_copy(&self, host: &mut impl TableBuffer<u8>) -> Result<Self, Stop> {
         Ok(Self {
             file: copy_name(&self.file, host)?,
             start: self.start,
@@ -74,6 +74,8 @@ pub struct DefinitionSource {
 }
 
 pub struct Sources {
+    /// Calendar applications map to the definition and member that requested the calculation.
+    pub calendar_subjects: BTreeMap<String, (usize, String)>,
     /// Authored requirements, indexed from goal::FIRST_MESSAGE.
     pub messages: Vec<String>,
     /// The default selection instant of the root, in UTC microseconds from year one.
@@ -138,7 +140,7 @@ fn qualified(name: &str) -> Option<(&str, &str)> {
     name.rsplit_once('.')
 }
 
-fn copy_name(name: &str, host: &mut impl TableBuffer<u8>) -> Result<String, Stop> {
+pub(super) fn copy_name(name: &str, host: &mut impl TableBuffer<u8>) -> Result<String, Stop> {
     let bytes = crate::verified::plan::types::copy_slice(name.as_bytes(), host)?;
     Ok(String::from_utf8(bytes).expect("BUG: copied a valid UTF-8 name"))
 }
@@ -390,17 +392,17 @@ pub(super) struct Basis {
 }
 
 /// Walk in the order of the declaration spans, retaining repeated operands.
-fn source_order<E: From<Stop>>(
-    host: &mut impl Storage,
+fn source_order<E: From<Stop>, M: Storage>(
+    host: &mut M,
     stack: &mut Vec<usize>,
     program: &Program,
     root: usize,
-    mut visit: impl FnMut(usize, usize) -> Result<(), E>,
+    mut visit: impl FnMut(usize, usize, &mut M) -> Result<(), E>,
 ) -> Result<(), E> {
     append(host, stack, root)?;
     let mut offset = 0;
     while let Some(expr) = stack.pop() {
-        visit(offset, expr)?;
+        visit(offset, expr, host)?;
         offset += 1;
         let node = &program.exprs.nodes[expr];
         for i in (0..part_len(node)).rev() {
@@ -421,6 +423,19 @@ fn distinct_names<'a>(
 }
 
 impl Sources {
+    pub(crate) fn calendar_caller(&self, path: &[Segment]) -> Option<(usize, &Identity, &str)> {
+        if self.calendar_subjects.is_empty() {
+            return None;
+        }
+        path.iter().enumerate().find_map(|(i, part)| {
+            let Segment::Application(name) = part else {
+                return None;
+            };
+            let (d, subject) = self.calendar_subjects.get(name)?;
+            Some((i, &self.definitions[*d].identity, subject.as_str()))
+        })
+    }
+
     pub(super) fn take_bases(&mut self, host: &mut impl Storage) -> Result<Vec<Basis>, Stop> {
         let mut bases = Vec::new();
         for (d, src) in self.definitions.iter_mut().enumerate() {
@@ -589,7 +604,7 @@ impl Sources {
                 {
                     return Err(invalid);
                 }
-                source_order(host, &mut stack, p, expr, |_, i| {
+                source_order(host, &mut stack, p, expr, |_, i, _| {
                     if let Node::Apply(_, label, _) = &p.exprs.nodes[i] {
                         let j = applications
                             .binary_search_by_key(label, |&(id, _)| id)
@@ -615,6 +630,20 @@ impl Sources {
             return Err(LoadError::Representation(
                 "private unit basis conflicts with an authored unit",
             ));
+        }
+        for (application, (d, subject)) in &self.calendar_subjects {
+            let Some(src) = self.definitions.get(*d) else {
+                return Err(invalid);
+            };
+            let Some(id) = names[*d].application(src, application) else {
+                return Err(invalid);
+            };
+            if src.applications[&id] != *application
+                || !(names[*d].member(src, subject).is_some()
+                    || src.sizes.values().any(|decl| decl.name == *subject))
+            {
+                return Err(invalid);
+            }
         }
         Ok(names)
     }
@@ -693,14 +722,28 @@ impl ExecutionPlan {
 
     /// Resolve a caller path against the same selection used by evaluate_at.
     pub fn key_at(&self, instant: u64, path: &[Segment]) -> Option<Vec<Seg>> {
+        self.key_on(instant, path, &mut Direct)
+            .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
+    }
+
+    pub(super) fn key_on(
+        &self,
+        instant: u64,
+        path: &[Segment],
+        host: &mut impl PathBuffers,
+    ) -> Result<Option<Vec<Seg>>, Stop> {
         if !self.covers(instant) {
-            return None;
+            return Ok(None);
         }
         if let (None, [Segment::Member(name)]) = (self.rows.family, path) {
-            let d = self.prepared.program.root;
-            return Some(vec![Seg::Label(self.public_member(d, name)?)]);
+            let Some(label) = self.public_member(self.prepared.program.root, name) else {
+                return Ok(None);
+            };
+            let mut key = Vec::new();
+            host.put(&mut key, Seg::Label(label))?;
+            return Ok(Some(key));
         }
-        self.resolve_keys(path, instant).next()
+        self.resolve_keys(path, instant).next_on(host)
     }
 
     /// Resolve a public root member for traces and dependency queries.
@@ -981,23 +1024,53 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> crate::runtime::Response<P> {
     }
 
     /// An admitted root value has no sources. An unknown label returns None.
-    pub fn violations(&self, label: usize) -> Option<Vec<ViolationSource<'_>>> {
-        Some(self.outcome_sources(self.outcome(label)?))
+    pub fn violations(
+        &self,
+        label: usize,
+    ) -> Result<Option<Vec<ViolationSource<'_>>>, RequestError> {
+        self.violations_on(label, &mut Allocation::Growing)
+    }
+
+    pub(super) fn violations_on(
+        &self,
+        label: usize,
+        host: &mut impl Storage,
+    ) -> Result<Option<Vec<ViolationSource<'_>>>, RequestError> {
+        let Some(outcome) = self.outcome(label) else {
+            return Ok(None);
+        };
+        Ok(Some(self.outcome_sources_on(outcome, host)?))
     }
 
     pub fn violations_at(
         &mut self,
         path: &[Segment],
     ) -> Result<Option<Vec<ViolationSource<'_>>>, RequestError> {
-        let outcome = self.outcome_at(path)?;
-        Ok(outcome.map(|outcome| self.outcome_sources(outcome)))
+        let mut host = Allocation::Growing;
+        let Some((_, outcome)) = self.resolve_on(path, &mut host)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.outcome_sources_on(outcome, &mut host)?))
     }
 
     /// Resolve the ordered sources of an outcome from this answer's own heap.
-    pub fn outcome_sources(&self, outcome: crate::runtime::Outcome) -> Vec<ViolationSource<'_>> {
-        use crate::verified::eval::{cells::path_segments, heap::Cell, outcome::Outcome};
+    #[cfg(feature = "compiler")]
+    pub(crate) fn outcome_sources(
+        &self,
+        outcome: crate::runtime::Outcome,
+    ) -> Vec<ViolationSource<'_>> {
+        self.outcome_sources_on(outcome, &mut Direct)
+            .unwrap_or_else(|_| unreachable!("BUG: direct source storage cannot refuse a write"))
+    }
+
+    pub(super) fn outcome_sources_on(
+        &self,
+        outcome: crate::runtime::Outcome,
+        host: &mut (impl PathBuffers + crate::verified::plan::typing::Slot<Seg>),
+    ) -> Result<Vec<ViolationSource<'_>>, Stop> {
+        use crate::verified::eval::{cells::try_path_segments, heap::Cell, outcome::Outcome};
         let Outcome::Violation(id) = outcome else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
         let mut result = Vec::new();
         for &source in self.heap.sources_of(id) {
@@ -1007,27 +1080,52 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> crate::runtime::Response<P> {
             let Cell::Subject(path, member, enclosing) = self.heap.cells[subject] else {
                 unreachable!("BUG: a source has a subject")
             };
-            let mut segments = path_segments(&self.heap, path);
+            let mut segments = try_path_segments(&self.heap, path, host)?;
             if let Some(l) = member {
-                segments.push(Seg::Label(l));
+                host.put(&mut segments, Seg::Label(l))?;
             }
-            result.push(ViolationSource {
-                path: self
-                    .plan
-                    .caller_path(&segments)
-                    .expect("BUG: admitted source path has a caller mapping"),
-                enclosing: self.heap.enclosings_of(enclosing),
-                message: match requirement {
-                    Req::Stated(goal, _) => goal
-                        .checked_sub(crate::runtime::goal::FIRST_MESSAGE)
-                        .and_then(|i| self.plan.sources.messages.get(i))
-                        .map(String::as_str),
-                    _ => None,
+            let mut path = resolved(self.plan.resolve_path(&segments, true, host))?
+                .expect("BUG: admitted source path has a caller mapping");
+            if let Some((prefix, _, subject)) = self.sources().calendar_caller(&path) {
+                path.truncate(prefix);
+                let name = copy_name(subject, host)?;
+                host.put(&mut path, Segment::Member(name))?;
+            }
+            host.put(
+                &mut result,
+                ViolationSource {
+                    path,
+                    enclosing: self.heap.enclosings_of(enclosing),
+                    message: match requirement {
+                        Req::Stated(goal, _) => goal
+                            .checked_sub(crate::runtime::goal::FIRST_MESSAGE)
+                            .and_then(|i| self.plan.sources.messages.get(i))
+                            .map(String::as_str)
+                            .or_else(|| {
+                                let range = match member {
+                                    Some(label) => {
+                                        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+                                        let root = ctx.site_of(&segments[..segments.len() - 1]);
+                                        root.and_then(|d| ctx.member(d, label)).is_some_and(|m| {
+                                            matches!(
+                                                m.ty,
+                                                crate::verified::ir::syntax::Ty::Elem(
+                                                    crate::verified::ir::syntax::Elem::Range(_)
+                                                )
+                                            )
+                                        })
+                                    }
+                                    None => false,
+                                };
+                                super::Requirement::from(requirement).bound_message(range)
+                            }),
+                        _ => None,
+                    },
+                    requirement,
                 },
-                requirement,
-            });
+            )?;
         }
-        result
+        Ok(result)
     }
 }
 
@@ -1056,10 +1154,12 @@ pub struct TraceStep<'a> {
 
 impl<'a> crate::runtime::Answer<'a> {
     pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'a>>>, RequestError> {
-        let steps = self.explain(label)?;
-        steps
-            .map(|steps| self.trace_steps(self.plan, steps))
-            .transpose()
+        let mut host = Allocation::Growing;
+        let Some(root) = self.root(label) else {
+            return Ok(None);
+        };
+        let steps = self.explain_on(root, &mut host)?;
+        self.trace_steps(self.plan, steps, &mut host).map(Some)
     }
 }
 
@@ -1068,49 +1168,66 @@ impl crate::runtime::SharedAnswer {
         &mut self,
         path: &[Segment],
     ) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
-        let steps = match self.resolve_outcome(path)? {
-            Some((Some(target), _)) => self.explain_place(target)?,
+        self.trace_at_on(path, &mut Allocation::Growing)
+    }
+
+    pub(super) fn trace_at_on(
+        &mut self,
+        path: &[Segment],
+        host: &mut impl Storage,
+    ) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
+        let steps = match self.resolve_on(path, host)? {
+            Some((Some(target), _)) => self.explain_on(target, host)?,
             Some((None, _)) => Vec::new(),
             None => return Ok(None),
         };
-        self.trace_steps(&self.plan, steps).map(Some)
+        self.trace_steps(&self.plan, steps, host).map(Some)
     }
 
     pub fn trace(&mut self, label: usize) -> Result<Option<Vec<TraceStep<'_>>>, RequestError> {
-        let steps = self.explain(label)?;
-        steps
-            .map(|steps| self.trace_steps(&self.plan, steps))
-            .transpose()
+        let mut host = Allocation::Growing;
+        let Some(root) = self.root(label) else {
+            return Ok(None);
+        };
+        let steps = self.explain_on(root, &mut host)?;
+        self.trace_steps(&self.plan, steps, &mut host).map(Some)
     }
 }
 
 impl<P> crate::runtime::Response<P> {
     /// Resolve only the places reached from this result. The artifact supplies
     /// the occurrence ranges even when the source document is unavailable.
-    fn trace_steps<'a>(
+    fn trace_steps<'a, M: Storage>(
         &self,
         plan: &'a ExecutionPlan,
         steps: Vec<crate::runtime::Explained>,
+        host: &mut M,
     ) -> Result<Vec<TraceStep<'a>>, RequestError> {
         use crate::verified::eval::cells::{
-            frame_instance, frame_owner, frame_positions, instance_definition, instance_path,
-            path_segments,
+            frame_instance, frame_owner, instance_definition, instance_path, try_path_segments,
+            try_positions,
         };
         let ctx = Ctx::new(&plan.prepared, &self.request);
         // The literal one is interned with ordinary unit sizes. Attribute
         // it to a private basis only in frames that actually read the basis.
-        let mut used_bases = BTreeSet::new();
+        if steps.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut used_bases = Vec::new();
         if !plan.bases.is_empty() {
             for step in &steps {
                 if let Node::SizeOf(m, u) = ctx.program.exprs.nodes[step.place.expr] {
                     if plan.basis((m, u)).is_some() {
-                        used_bases.insert((step.place.frame, (m, u)));
+                        append(host, &mut used_bases, (step.place.frame, (m, u)))?;
                     }
                 }
             }
         }
-        let mut indexes = BTreeMap::new();
-        let mut result = Allocation::Exact.fresh(steps.len())?;
+        used_bases.sort_unstable();
+        let mut groups = KeyTable::try_new(host)?;
+        let mut sites = KeyTable::try_new(host)?;
+        let mut occurrences: Vec<Vec<Origin>> = Vec::new();
+        let mut result = host.fresh(steps.len())?;
         let mut stack = Vec::new();
         for step in steps {
             let frame = step.place.frame;
@@ -1119,36 +1236,46 @@ impl<P> crate::runtime::Response<P> {
             let src = &plan.sources.definitions[d];
             let owner = frame_owner(&self.heap, frame);
             let basis_frame = (owner.is_none() && !used_bases.is_empty()).then_some(frame);
-            let index = match indexes.entry((d, owner, basis_frame)) {
-                std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
-                std::collections::btree_map::Entry::Vacant(e) => {
-                    let mut index = BTreeMap::<usize, Vec<Origin>>::new();
+            let key = match owner {
+                Some(label) => (d, 1, label),
+                None => (d, 0, basis_frame.unwrap_or(0)),
+            };
+            let group = match groups.get(key) {
+                Some(group) => group,
+                None => {
+                    let group = groups.entries.len();
+                    groups.try_insert(key, group, host)?;
                     let mut add = |expr, decl: &'a Declaration| {
-                        source_order(
-                            &mut Allocation::Growing,
-                            &mut stack,
-                            ctx.program,
-                            expr,
-                            |offset, site| {
-                                append(
-                                    &mut Allocation::Growing,
-                                    index.entry(site).or_default(),
-                                    Origin {
-                                        declaration: &decl.name,
-                                        span: &decl.occurrences[offset],
-                                    },
-                                )?;
-                                Ok::<(), Stop>(())
-                            },
-                        )
+                        source_order(host, &mut stack, ctx.program, expr, |offset, site, host| {
+                            let key = (group, site, 0);
+                            let index = match sites.get(key) {
+                                Some(i) => i,
+                                None => {
+                                    let i = occurrences.len();
+                                    append(host, &mut occurrences, Vec::new())?;
+                                    sites.try_insert(key, i, host)?;
+                                    i
+                                }
+                            };
+                            append(
+                                host,
+                                &mut occurrences[index],
+                                Origin {
+                                    declaration: &decl.name,
+                                    span: &decl.occurrences[offset],
+                                },
+                            )?;
+                            Ok::<(), Stop>(())
+                        })
                     };
                     if let Some(l) = owner {
                         let expr = ctx.member_expr(d, l).expect("BUG: frame owner is a member");
                         add(expr, &src.members[&l])?;
                     } else {
                         let bases = plan.bases.iter().filter_map(|basis| {
-                            (basis.owner == d && used_bases.contains(&(frame, basis.key)))
-                                .then_some((&basis.key, &basis.declaration))
+                            (basis.owner == d
+                                && used_bases.binary_search(&(frame, basis.key)).is_ok())
+                            .then_some((&basis.key, &basis.declaration))
                         });
                         for (&(m, u), decl) in src.sizes.iter().chain(bases) {
                             let expr = ctx
@@ -1157,7 +1284,7 @@ impl<P> crate::runtime::Response<P> {
                             add(expr, decl)?;
                         }
                     }
-                    e.insert(index)
+                    group
                 }
             };
             let origins = match ctx.program.exprs.nodes[step.place.expr] {
@@ -1167,17 +1294,23 @@ impl<P> crate::runtime::Response<P> {
                         .get(&(m, u))
                         .or_else(|| plan.basis((m, u)))
                         .expect("BUG: admitted unit has a declaration");
-                    vec![Origin {
+                    let mut origins = host.fresh(1)?;
+                    origins.push(Origin {
                         declaration: &decl.name,
                         span: &decl.occurrences[0],
-                    }]
+                    });
+                    origins
                 }
-                _ => index
-                    .get(&step.place.expr)
-                    .expect("BUG: explained expression occurs in its owning declaration")
-                    .clone(),
+                _ => {
+                    let i = sites
+                        .get((group, step.place.expr, 0))
+                        .expect("BUG: explained expression occurs in its owning declaration");
+                    let mut origins = host.fresh(occurrences[i].len())?;
+                    origins.extend_from_slice(&occurrences[i]);
+                    origins
+                }
             };
-            let path = path_segments(&self.heap, instance_path(&self.heap, instance));
+            let path = try_path_segments(&self.heap, instance_path(&self.heap, instance), host)?;
             result.push(TraceStep {
                 node: &plan.prepared.program.exprs.nodes[step.place.expr],
                 definition: d,
@@ -1186,10 +1319,9 @@ impl<P> crate::runtime::Response<P> {
                     .is_some_and(|label| ctx.member_expr(d, label) == Some(step.place.expr)),
                 step,
                 identity: &src.identity,
-                instance: plan
-                    .caller_path(&path)
+                instance: resolved(plan.resolve_path(&path, true, host))?
                     .expect("BUG: admitted instance has a caller path"),
-                positions: frame_positions(&self.heap, frame),
+                positions: try_positions(&self.heap, frame, host)?,
                 origins,
             });
         }
@@ -1199,20 +1331,13 @@ impl<P> crate::runtime::Response<P> {
 
 /// Parse a caller path with one-based row positions, such as `staff.2.salary`.
 pub fn segments(path: &str) -> Option<Vec<Segment>> {
-    let mut parts = Vec::new();
-    for piece in path_parts(path) {
-        let (name, application, position) = piece?;
-        parts.push(named_segment(name.to_ascii_lowercase(), application));
-        if let Some(i) = position {
-            parts.push(Segment::Position(i));
-        }
-    }
-    Some(parts)
+    checked_segments(path, &mut Direct)
+        .unwrap_or_else(|_| unreachable!("BUG: a direct path buffer cannot refuse a write"))
 }
 
 pub(super) fn checked_segments(
     path: &str,
-    host: &mut impl Storage,
+    host: &mut impl PathBuffers,
 ) -> Result<Option<Vec<Segment>>, Stop> {
     let mut parts = Vec::new();
     for piece in path_parts(path) {
@@ -1223,9 +1348,9 @@ pub(super) fn checked_segments(
         bytes.extend_from_slice(name.as_bytes());
         bytes.make_ascii_lowercase();
         let name = String::from_utf8(bytes).expect("BUG: ASCII case conversion preserves UTF-8");
-        append(host, &mut parts, named_segment(name, application))?;
+        host.put(&mut parts, named_segment(name, application))?;
         if let Some(i) = position {
-            append(host, &mut parts, Segment::Position(i))?;
+            host.put(&mut parts, Segment::Position(i))?;
         }
     }
     Ok(Some(parts))
@@ -1266,8 +1391,29 @@ fn path_parts(path: &str) -> impl Iterator<Item = Option<PathPart<'_>>> {
 
 /// Render a caller path using Lemma field and row syntax.
 pub fn path_string(path: &[Segment]) -> String {
+    path_string_on(path, &mut Direct)
+        .unwrap_or_else(|_| unreachable!("BUG: admitted path length fits a string"))
+}
+
+pub(super) fn path_string_on(
+    path: &[Segment],
+    host: &mut impl TableBuffer<u8>,
+) -> Result<String, Stop> {
     use std::fmt::Write;
-    let mut result = String::new();
+    let mut length: usize = 0;
+    for part in path {
+        let bytes = match part {
+            Segment::Member(name) | Segment::Application(name) => {
+                length = length
+                    .checked_add(usize::from(length != 0))
+                    .ok_or(Stop::Index)?;
+                name.len()
+            }
+            Segment::Position(i) => 2 + i.checked_ilog10().unwrap_or(0) as usize,
+        };
+        length = length.checked_add(bytes).ok_or(Stop::Index)?;
+    }
+    let mut result = String::from_utf8(host.fresh(length)?).expect("BUG: fresh bytes are empty");
     for part in path {
         match part {
             Segment::Member(name) | Segment::Application(name) => {
@@ -1281,5 +1427,5 @@ pub fn path_string(path: &[Segment]) -> String {
             }
         }
     }
-    result
+    Ok(result)
 }

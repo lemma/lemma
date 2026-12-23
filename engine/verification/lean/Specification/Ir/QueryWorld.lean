@@ -237,6 +237,19 @@ no instance that a request makes, as a position of a request is at least 1 and f
 instance for each definition stands for all the rows of it that a request may yet give. -/
 def rowPath : Key := [.position 0]
 
+/-- All well-sited rows share the finite representative, as do all rows in the accepting
+world. The unrestricted shrinking relation also covers frames at the wrong site. In that case
+there is no new input for an inherited argument, so retain its owner at the unknown position. -/
+noncomputable def World.possibleRow (w : World) (i : Instance) (l d : Nat) : Instance := by
+  classical
+  exact if w.Rows ∨ w.ctx.evidence.AtSite i.definition i.path then .mk d rowPath []
+    else w.ctx.prog.rowInstance i l d 0
+
+theorem World.possibleRow_eq {w : World} {i : Instance} {l d : Nat}
+    (h : w.Rows ∨ w.ctx.evidence.AtSite i.definition i.path) :
+    w.possibleRow i l d = .mk d rowPath [] := by
+  simp [World.possibleRow, h]
+
 /-- Outcomes of a `given` of type `T` whose value may still change, besides those of its rule: the
 violation `shape`; and, for a list of rows, the list of the instance that stands for the rows that a
 request may yet give (`rowPath`). A value that a request may yet supply is not one of them: the
@@ -245,7 +258,7 @@ list at the unknown element (`MayRead'.body`). -/
 inductive Supplied (w : World) (Φ : Frame) (l : Nat) (T : Ty) : Outcome → Prop where
   | shape : Supplied w Φ l T (w.ctx.raise Φ (.shape T))
   | rows {dd : Nat} (hT : T = .list (.inst {dd}) ∨ T = .list (.row dd)) :
-      Supplied w Φ l T (.val (.list [.ready (.inst (.mk dd rowPath []))]))
+      Supplied w Φ l T (.val (.list [.ready (.inst (w.possibleRow Φ.instance l dd))]))
 
 /-- The places that forcing a thunk reads: none for a ready value, its place for an expression. -/
 def Thunk.reads : Thunk → List Place
@@ -611,14 +624,30 @@ def LeafW (w : World) (π : Place) : Prop :=
       (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
       ((∃ n, w.ctx.req (π.frame.keyOf l) = some (.rows n)) ∨ fb = none)
 
-/-- The measure of a place, compared in order: leaves first (`LeafW`), then the rank, the rows left
-on the path of its instance up to `World.rowDepth`, the layer, and the binders of its frame. The
+/-- An equal-rank projection reads a child. Admission forbids equal-rank
+owner captures at that rank in the same definition. -/
+def Ctx.Descends (c : Ctx) (A : Annotations) (d k : Nat) : Prop :=
+  ∃ Γ ops oe ow e l S T a, OccR c.prog A d Γ ops oe ow (.project e l S T) a ∧
+    a.rank = k ∧ ∃ r ∈ S, (A.member r l).rank = k
+
+/-- Equal-rank reads follow a single direction at each definition and rank.
+Projections move to a deeper row. Inherited arguments move to a shallower row. -/
+noncomputable def World.rowsAt (w : World) (A : Annotations) (k d : Nat) (p : Key) : Nat :=
+  if w.ctx.Descends A d k then w.rowDepth - Key.rows p else Key.rows p
+
+/-- An argument comes from a lower rank or a smaller row measure at equal rank. -/
+def World.argumentBelow (w : World) (A : Annotations) (π : Place) (d : Nat) (p : Key) (k : Nat) : Prop :=
+  rankW w A π < k ∨ (rankW w A π = k ∧
+    w.rowsAt A k π.frame.instance.definition π.frame.instance.path < w.rowsAt A k d p)
+
+/-- The measure of a place, compared in order: leaves first (`LeafW`), then the rank, the row measure
+of its instance, the layer, and the binders of its frame. The
 rank orders the parts, operands, bodies, names, fallbacks, arguments, keys and units of an
-expression below it; the rows left order a projection into a row of the same rank, one row deeper;
+expression below it; the row measure orders equal-rank projections and inherited arguments;
 the binders order a binder after its list, in the frame outside with fewer binders. -/
 noncomputable def μ (w : World) (A : Annotations) (π : Place) : Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat :=
   toLex (if LeafW w π then 0 else 1, toLex (rankW w A π,
-    toLex (w.rowDepth - Key.rows π.frame.instance.path, toLex (layerW w A π, π.frame.bound.length))))
+    toLex (w.rowsAt A (rankW w A π) π.frame.instance.definition π.frame.instance.path, toLex (layerW w A π, π.frame.bound.length))))
 
 /-- The frame outside the binder `k` of a frame with instance `i`, binders `bs` and owner `ow`: the
 frame in which the operator of the binder reads its list. -/
@@ -658,13 +687,14 @@ member that a key of its path is of. -/
 inductive GoodI (w : World) (A : Annotations) : Instance → Prop where
   | mk {d : Nat} {p : Key} {args : List (Nat × Thunk)} (hr : Key.rows p ≤ w.rowDepth)
       (hz : p.head? = some (.position 0) → w.Rows) (hs : w.ctx.evidence.AtSite d p)
-      (ha : ∀ x ∈ args, GoodA w A d x) : GoodI w A (.mk d p args)
+      (ha : ∀ x ∈ args, GoodA w A d p x) : GoodI w A (.mk d p args)
 
-/-- A good argument of an instance of the definition `d`: pending at a good place of a lower rank
-than the member it binds. -/
-inductive GoodA (w : World) (A : Annotations) : Nat → (Nat × Thunk) → Prop where
-  | mk {d l : Nat} {e : Expr} {Ψ : Frame} (hg : GoodP w A ⟨Ψ, e⟩)
-      (hr : rankW w A ⟨Ψ, e⟩ < (A.member d l).rank) : GoodA w A d (l, .pending e Ψ)
+/-- A good argument of an instance of the definition `d`: pending at a good place below
+the member it binds. -/
+inductive GoodA (w : World) (A : Annotations) : Nat → Key → (Nat × Thunk) → Prop where
+  | mk {d l : Nat} {p : Key} {e : Expr} {Ψ : Frame} (hg : GoodP w A ⟨Ψ, e⟩)
+      (hr : w.argumentBelow A ⟨Ψ, e⟩ d p (A.member d l).rank) :
+      GoodA w A d p (l, .pending e Ψ)
 
 /-- A good thunk below the place `κ`: a good value, or a good place not above `κ` (`μ`). -/
 inductive GoodT (w : World) (A : Annotations) : Place → Thunk → Prop where
@@ -687,6 +717,17 @@ inductive GoodV (w : World) (A : Annotations) : Place → Value → Prop where
       GoodV w A κ (.keyed rows)
 
 end
+
+/-- No row of a good place stores an owner inside the finite representative. -/
+theorem GoodP.possibleRow {w : World} {A : Annotations} {Φ : Frame} {e : Expr}
+    (h : GoodP w A ⟨Φ, e⟩) (l d : Nat) :
+    w.possibleRow Φ.instance l d = .mk d rowPath [] := by
+  obtain ⟨i, bs, ow⟩ := Φ
+  obtain ⟨_, hf⟩ := h
+  cases hf with
+  | mk hi _ =>
+    cases hi with
+    | mk _ _ hs _ => exact World.possibleRow_eq (Or.inr hs)
 
 /-! ## The places that may change -/
 

@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.StepKeyedItems
+public import Proofs.Steps.ListsStepMap
 public import Proofs.Steps.StepKeyedOut
 public import Proofs.Steps.PureOutcomes
 public import Proofs.Steps.PureOutcomesR
@@ -18,6 +19,38 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Link.Lists
 
 open Lemma.Ir
+
+abbrev directReads := plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer eval.outcome.Place
+abbrev directItems := plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.steps_lists.Item
+
+/-- Continuation after the two passes, shared by a suspended pass and completed reads. -/
+def finishKeys (ctx : eval.context.Ctx) (frame : Usize) (index : Bool)
+    : core.result.Result eval.steps_lists.KeyInputs eval.storage.Stop × eval.heap.Heap × Unit →
+      Result (eval.outcome.Stepped × eval.heap.Heap) := uncurry fun r => uncurry fun heap1 _ => do
+  match r with
+  | .Err _ => fail .panic
+  | .Ok ki =>
+    match ki with
+    | .Return step => ok (step,heap1)
+    | .Ready reads os =>
+      let (s,heap2) ← eval.outcomes.strict heap1 (alloc.vec.Vec.deref os)
+      match s with
+      | .Values vs =>
+        let (out,heap3) ← eval.keyed.keyed_out ctx heap2 frame index (alloc.vec.Vec.deref vs)
+        match out with
+        | none => fail .panic
+        | some o => ok (.Done reads o,heap3)
+      | .Violation o => ok (.Done reads o,heap2)
+
+theorem step_keyed_eq (ctx heap memo) (place : eval.outcome.Place) (l index cursor) :
+    eval.steps_lists.step_keyed ctx heap memo place l index cursor =
+      Std.bind (eval.steps_lists.read_keys directElement directApps directReads directItems
+        ctx heap memo place l cursor ()) (finishKeys ctx place.frame index) := by
+  unfold eval.steps_lists.step_keyed
+  apply congrArg (Std.bind _)
+  funext input
+  rcases input with ⟨r,h,⟨⟩⟩
+  cases r <;> rfl
 
 /-- What the rule gives against the scan of the elements. -/
 inductive RScan where
@@ -46,14 +79,14 @@ theorem finish_prepend (c : Ctx) (Φ : Frame) (index : Bool) (pr : List Place) (
   | done rs os => simp [finish, KScan.prepend, List.append_assoc]
 
 /-- What the cells of the tail of the rule need: the values are at most `heapRoom` and the rows of
-the table that they are are few, the cells that it makes have room, and their keys have a range at
-most at their last place. -/
+the table that they are are few, the cells that it makes have room, and their keys have a common
+sequence of typed parts. -/
 def TailOk (c : Ctx) (Φ : Frame) (index : Bool) (os : List Outcome) : Prop :=
   ∀ xs, os.mapM Outcome.value? = some xs → xs.length ≤ heapRoom ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → rl.length ≤ stepRoom) ∧
     (∀ rl, c.prog.parseRows xs.length xs = some rl → (KdReqs index rl).length < Usize.max) ∧
     Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom ∧
-    (∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2)
+    (∀ rl, c.prog.parseRows xs.length xs = some rl → Lemma.Link.RowsKeyParts rl)
 
 open Classical in
 /-- The cells that the end of the rule makes: the values of the instances of the rows of the table
@@ -89,21 +122,25 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (hΦ : FrameRep ctx.program.exprs.nodes.val heap frame.val Φ)
     (reads0 reads : alloc.vec.Vec eval.outcome.Place) (items : alloc.vec.Vec eval.steps_lists.Item)
     (pr : List Place) (iss : List (List Outcome)) (hge : ¬ i1 < n)
-    (hone : eval.steps_lists.one_read p = ok reads0)
-    (hinner : eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads0
-      (alloc.vec.Vec.new eval.steps_lists.Item) 0#usize = ok (heap, reads, items))
+    (hone : eval.steps_lists.try_one_read directMap.planpremisesTableBufferSelfPlaceInst p () =
+      ok (.Ok reads0,()))
+    (hinner : eval.steps_lists.collect_keys_loop directElement directItems
+      ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads0 ()
+      (alloc.vec.Vec.new eval.steps_lists.Item) 0#usize = ok (.Ok (reads,items),heap,()))
     (hreads : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads.val pr)
     (hitems : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss)
     (hil : iss.length ≤ stepRoom)
     (hcnt : (rowIds items.val).toFinset.card ≤ 1 + pr.dedup.length)
     (hcapI : iss.flatten.length < Usize.max) (hOk : TailOk c Φ index iss.flatten) :
     (finish c Φ index pr iss.flatten (.done [] []) = .stuck ∧ ∃ e,
-      eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 = .fail e) ∨
-    eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 ⦃ r =>
-      match r with
-      | .done z => TailPost ctx.program.exprs.nodes.val c Φ index heap
-          (finish c Φ index pr iss.flatten (.done [] [])) z
-      | .cont _ => False ⦄ := by
+      Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+        (finishKeys ctx frame index) = .fail e) ∨
+    Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+      ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+      (finishKeys ctx frame index) ⦃ r =>
+      TailPost ctx.program.exprs.nodes.val c Φ index heap
+        (finish c Φ index pr iss.flatten (.done [] [])) r ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hpe := pureEnv_self' hE
   have hroom := listRoom_of_env hE
@@ -113,21 +150,22 @@ theorem keyed_tail_core (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     have := hitems.length_eq
     omega
   have hlen' : heap.cells.val.length + (rowIds items.val).toFinset.card + 1 < Usize.max := by omega
-  unfold eval.steps_lists.step_keyed_loop0.body
-  simp only [hge, ↓reduceIte, hone, hinner, Std.bind_ok, uncurry]
+  unfold eval.steps_lists.read_keys_loop
+  rw [loop.eq_1]
+  dsimp only
+  simp only [eval.steps_lists.read_keys_loop.body,hge,↓reduceIte,hone,eval.steps_lists.collect_keys,
+    hinner,Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   have hit' : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap)
       (alloc.vec.Vec.deref items).val iss := by rw [Lemma.Proofs.deref_val]; exact hitems
   have hitl : (alloc.vec.Vec.deref items).val = items.val := Lemma.Proofs.deref_val _
   have hlen'' : heap.cells.val.length + (rowIds (alloc.vec.Vec.deref items).val).toFinset.card + 1 <
       Usize.max := by rw [hitl]; exact hlen'
-  obtain ⟨⟨os, heap1⟩, hio, hg1, hosrep⟩ := spec_imp_exists
+  obtain ⟨_,hio,os,heap1,rfl,hg1,hosrep⟩ := spec_imp_exists
     (item_outcomes_spec heap (alloc.vec.Vec.deref items) iss hwf hlen'' hit' hcapI)
   rw [hitl] at hg1
-  dsimp only at hg1 hosrep
   have hhl : heap1.cells.val.length ≤ heap.cells.val.length + stepRoom := by
     have := hg1.2.2.1; omega
-  rw [hio]
-  simp only [Std.bind_ok, uncurry]
+  simp only [hio,Std.bind_ok,uncurry,finishKeys]
   have hpe1 : PureEnvR ctx heap1 c := (PureEnv.noRoom hpe).grew hg1
   have hΦ1 : FrameRep ctx.program.exprs.nodes.val heap1 frame.val Φ :=
     Lemma.Link.HeapSpec.heapExtends_frame hg1.1 hΦ
@@ -264,13 +302,6 @@ theorem keyed_scan_room {c : Ctx} {M : Memo} {ts : List Thunk} {rs : List Place}
 def ScanRoom (c : Ctx) (Φ : Frame) (index : Bool) (rs : List Place) (os : List Outcome) : Prop :=
   (1 + rs.length ≤ Usize.max ∧ os.length < Usize.max) ∧ TailOk c Φ index os
 
-theorem keyed_push_loop_spec (reads rs : alloc.vec.Vec eval.outcome.Place)
-    (hcap : reads.val.length + rs.val.length ≤ Usize.max) :
-    eval.steps_lists.step_keyed_loop0_loop0_loop0 reads rs 0#usize ⦃ r =>
-      r.val = reads.val ++ rs.val ⦄ := by
-  unfold eval.steps_lists.step_keyed_loop0_loop0_loop0
-  exact pushBody_loop_spec rs reads.val reads 0#usize (by simp) hcap (by simp)
-
 theorem kscan_prepend_prepend (a : KScan) (r0 r1 : List Place) (o0 o1 : List Outcome) :
     (a.prepend r1 o1).prepend r0 o0 = a.prepend (r0 ++ r1) (o0 ++ o1) := by
   cases a <;> simp [KScan.prepend, List.append_assoc]
@@ -328,16 +359,17 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     (hitems : List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items.val iss)
     (hil : iss.length = i1.val) (hcapR : reads.val.length + rs1.length ≤ Usize.max)
     (hfrom : ∀ it ∈ items.val, ItemFrom heap v it) :
-    eval.steps_lists.step_keyed_loop0_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo v n heap reads items i1 ⦃ r =>
+    eval.steps_lists.collect_keys_loop.body directElement directItems
+      ctx.program ctx.annotations ctx.tables ctx.request memo v n heap reads () items i1 ⦃ r =>
       match r with
       | .done _ => False
-      | .cont (heap1, reads1, items1, i2) => heap1 = heap ∧ i2.val = i1.val + 1 ∧
+      | .cont (heap1, reads1, _, items1, i2) => heap1 = heap ∧ i2.val = i1.val + 1 ∧
           List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads1.val (pr ++ rs1) ∧
           List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) items1.val (iss ++ [os1]) ∧
           (∀ it ∈ items1.val, ItemFrom heap v it) ⦄ := by
   have hk : i1.val < ts.length := by omega
   have hmax : n.val ≤ Usize.max := by scalar_tac
-  unfold eval.steps_lists.step_keyed_loop0_loop0.body
+  unfold eval.steps_lists.collect_keys_loop.body
   have hlt' : i1 < n := by scalar_tac
   simp only [hlt', ↓reduceIte]
   have hTT : ts[i1.val] = T := by
@@ -347,9 +379,8 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
   rcases element_read_char hE v i1 x ts hx hts hk with ⟨hs, e, he⟩ | hpost
   · rw [hTT, hS] at hs
     cases hs
-  · obtain ⟨⟨er, heap1⟩, her, hg, hmatch⟩ := spec_imp_exists hpost
-    rw [her]
-    simp only [Std.bind_ok, uncurry]
+  · obtain ⟨_,her,er,heap1,rfl,hg,hmatch⟩ := spec_imp_exists hpost
+    simp only [her,Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     rw [hTT, hS] at hmatch
     cases er with
     | Need q => exact hmatch.elim
@@ -360,14 +391,14 @@ theorem keyed_read_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       have hcap : reads.val.length + rs.val.length ≤ Usize.max := by
         rw [hrs.length_eq]
         exact hcapR
-      obtain ⟨reads1, hr1, hr1v⟩ := spec_imp_exists (keyed_push_loop_spec reads rs hcap)
-      rw [hr1]
-      simp only [Std.bind_ok]
+      obtain ⟨_,hr1,reads1,rfl,hr1v⟩ := spec_imp_exists
+        (direct_append eval.outcome.Place.Insts.CoreMarkerCopy reads rs hcap)
+      simp only [hr1,Std.bind_ok,uncurry]
       have hitl := hitems.length_eq
       have hcapI : items.val.length < Usize.max := by omega
       obtain ⟨items1, hp1, hp1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec items item hcapI)
-      rw [hp1]
-      simp only [Std.bind_ok]
+      simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store, hp1,
+        Std.bind_ok,uncurry]
       obtain ⟨i2, hi2, hi2'⟩ : ∃ i2, i1 + 1#usize = ok i2 ∧ i2.val = i1.val + 1 := by
         obtain ⟨i2, h, h2⟩ :=
           spec_imp_exists (Usize.add_spec (x := i1) (y := 1#usize) (by scalar_tac))
@@ -401,11 +432,13 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
       iss.length = i1.val → reads.val.length + rsR.length ≤ Usize.max →
       (∀ it ∈ items.val, ItemFrom heap v it) →
       listScan c (Memo.ofEntries es) (ts.drop i1.val) = .done rsR osR →
-      eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads items i1 ⦃ r =>
-        r.1 = heap ∧ ∃ iss', List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) r.2.1.val
-          (pr ++ rsR) ∧ List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) r.2.2.val iss' ∧
+      eval.steps_lists.collect_keys_loop directElement directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads () items i1 ⦃ r =>
+        ∃ rs its, r = (.Ok (rs,its),heap,()) ∧
+        ∃ iss', List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) rs.val
+          (pr ++ rsR) ∧ List.Forall₂ (ItemRep ctx.program.exprs.nodes.val heap) its.val iss' ∧
           iss'.length = n.val ∧ iss'.flatten = iss.flatten ++ osR ∧
-          (∀ it ∈ r.2.2.val, ItemFrom heap v it) ⦄ := by
+          (∀ it ∈ its.val, ItemFrom heap v it) ⦄ := by
   intro k
   induction k with
   | zero =>
@@ -416,14 +449,15 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     rw [hdrop] at hscan
     simp only [listScan, KScan.done.injEq] at hscan
     obtain ⟨rfl, rfl⟩ := hscan
-    have hl : eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads items i1 =
-        ok (heap, reads, items) := by
-      unfold eval.steps_lists.step_keyed_loop0_loop0
+    have hl : eval.steps_lists.collect_keys_loop directElement directItems
+      ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads () items i1 =
+        ok (.Ok (reads,items),heap,()) := by
+      unfold eval.steps_lists.collect_keys_loop
       apply lc_loop_done
-      unfold eval.steps_lists.step_keyed_loop0_loop0.body
+      unfold eval.steps_lists.collect_keys_loop.body
       simp only [hge, ↓reduceIte]
     rw [hl]
-    refine (spec_ok _).mpr ⟨rfl, iss, by simpa using hreads, hitems, by omega, by simp, hfrom⟩
+    refine (spec_ok _).mpr ⟨_,_,rfl, iss, by simpa using hreads, hitems, by omega, by simp, hfrom⟩
   | succ k ih =>
     intro i1 reads items pr iss rsR osR hk hle hreads hitems hil hcr hfrom hscan
     have hlt : i1.val < n.val := by omega
@@ -440,12 +474,14 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     cases r with
     | done z => exact hpost.elim
     | cont st =>
-      obtain ⟨heap1, reads1, items1, i2⟩ := st
+      obtain ⟨heap1, reads1, ⟨⟩, items1, i2⟩ := st
       obtain ⟨hh, hi2, hrd, hit, hfr⟩ := hpost
       subst heap1
-      have hl : eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads items i1 =
-          eval.steps_lists.step_keyed_loop0_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads1 items1 i2 := by
-        unfold eval.steps_lists.step_keyed_loop0_loop0
+      have hl : eval.steps_lists.collect_keys_loop directElement directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads () items i1 =
+          eval.steps_lists.collect_keys_loop directElement directItems
+            ctx.program ctx.annotations ctx.tables ctx.request heap memo v n reads1 () items1 i2 := by
+        unfold eval.steps_lists.collect_keys_loop
         exact lc_loop_cont hrb
       rw [hl]
       have hih := ih i2 reads1 items1 (pr ++ rs1) (iss ++ [os1]) rs2 os2 (by omega) (by omega) hrd
@@ -454,8 +490,8 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
           rw [hreads.length_eq, List.length_append] at hcr
           omega) hfr (by rw [hi2]; exact hR)
       refine spec_mono hih ?_
-      rintro r ⟨hr1, iss', h1, h2, h3, h4, h5⟩
-      refine ⟨hr1, iss', by simpa using h1, h2, h3, ?_, h5⟩
+      rintro r ⟨rs,its,hr1, iss', h1, h2, h3, h4, h5⟩
+      refine ⟨rs,its,hr1, iss', by simpa using h1, h2, h3, ?_, h5⟩
       rw [h4]
       simp
 
@@ -463,24 +499,26 @@ theorem keyed_read_loop {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
 the index of the element as the cursor). -/
 theorem keyed_scan_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
-    (frame v n i1 : Usize) (index : Bool) (p : eval.outcome.Place) (x : Value)
+    (v n i1 : Usize) (p : eval.outcome.Place) (x : Value)
     (ts : List Ir.Thunk)
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (hlt : i1.val < n.val)
     (T : Thunk) (hT : ts[i1.val]? = some T) :
     (elemScan c (Memo.ofEntries es) T = .stuck ∧ ∃ e,
-      eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 = .fail e) ∨
-    eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 ⦃ r =>
+      eval.steps_lists.read_keys_loop.body directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request memo p v n heap () i1 = .fail e) ∨
+    eval.steps_lists.read_keys_loop.body directElement directApps directReads directItems
+      ctx.program ctx.annotations ctx.tables ctx.request memo p v n heap () i1 ⦃ r =>
       match r with
-      | .done (s, heap1) => ∃ q q', s = .Need q i1 ∧
+      | .done (s, heap1, _) => ∃ q q', s = .Ok (.Return (.Need q i1)) ∧
           elemScan c (Memo.ofEntries es) T = .need q' ∧
           Grew ctx.program.exprs.nodes.val heap heap1 1 ∧
           PlaceRep ctx.program.exprs.nodes.val heap1 q q' ∧
           (heap1.cells.val.length = heap.cells.val.length ∨ q.frame.val = heap.cells.val.length)
-      | .cont (heap1, i2) => heap1 = heap ∧ i2.val = i1.val + 1 ∧
+      | .cont (heap1, _, i2) => heap1 = heap ∧ i2.val = i1.val + 1 ∧
           ∃ rs1 os1, elemScan c (Memo.ofEntries es) T = .done rs1 os1 ⦄ := by
   have hk : i1.val < ts.length := by omega
-  unfold eval.steps_lists.step_keyed_loop0.body
+  unfold eval.steps_lists.read_keys_loop.body
   have hlt' : i1 < n := by scalar_tac
   simp only [hlt', ↓reduceIte]
   have hTT : ts[i1.val] = T := by
@@ -493,9 +531,8 @@ theorem keyed_scan_body {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ct
     refine ⟨hs, e, ?_⟩
     simp [he]
   · right
-    obtain ⟨⟨er, heap1⟩, her, hg, hmatch⟩ := spec_imp_exists hpost
-    rw [her]
-    simp only [Std.bind_ok, uncurry]
+    obtain ⟨_,her,er,heap1,rfl,hg,hmatch⟩ := spec_imp_exists hpost
+    simp only [her,Std.bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     rw [hTT] at hmatch
     cases er with
     | Need q =>
@@ -547,25 +584,25 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     (hge : ¬ i1 < n) (PP : List Place) (OS : List Outcome)
     (hscan : listScan c (Memo.ofEntries es) ts = .done PP OS) :
     (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts) = .stuck ∧ ∃ e,
-      eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 = .fail e) ∨
-    eval.steps_lists.step_keyed_loop0.body ctx.program ctx.annotations ctx.tables ctx.request memo frame index p v n heap i1 ⦃ r =>
-      match r with
-      | .done z => LoopPost ctx.program.exprs.nodes.val c Φ index heap
-          (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts)) z
-      | .cont _ => False ⦄ := by
+      Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+        (finishKeys ctx frame index) = .fail e) ∨
+    Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+      ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+      (finishKeys ctx frame index) ⦃ r =>
+      LoopPost ctx.program.exprs.nodes.val c Φ index heap
+        (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts)) r ⦄ := by
   have limits := (hOk PP OS hscan).1
   obtain ⟨-, hwf, -⟩ := stepEnv_parts hE
-  obtain ⟨reads0, hone, hreads0⟩ := spec_imp_exists (lb_one_read p)
+  obtain ⟨reads0,hone,hreads0⟩ := direct_one_read p
   have hrd0 : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) reads0.val [p0] := by
     rw [show reads0.val = [p] from hreads0]; exact .cons hp .nil
   have hinner := keyed_read_loop hE v n x ts hx hts hn n.val 0#usize reads0
     (alloc.vec.Vec.new eval.steps_lists.Item) [p0] [] PP OS (by simp) (by simp) hrd0
     (by simp [alloc.vec.Vec.new]) (by simp) (by simpa [hreads0] using limits.1)
     (by simp [alloc.vec.Vec.new]) (by simpa using hscan)
-  obtain ⟨⟨heap1, reads, items⟩, hrl, hh1, iss, hreads, hitems, hil, hflat, hfrom⟩ :=
+  obtain ⟨_,hrl,reads,items,rfl,iss, hreads, hitems, hil, hflat, hfrom⟩ :=
     spec_imp_exists hinner
-  dsimp only at hh1 hreads hitems hfrom
-  subst heap1
   simp only [List.flatten_nil, List.nil_append] at hflat
   have hscanK : Keys c (Memo.ofEntries es) ts PP iss.flatten := by
     rw [hflat]; exact (listScan_done_iff c _ ts PP OS).mp hscan
@@ -606,25 +643,21 @@ theorem keyed_tail_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     rw [← hfin]
     refine spec_mono hpost ?_
     intro r hr
-    cases r with
-    | cont st => exact hr.elim
-    | done z =>
-      obtain ⟨s, h2⟩ := z
-      revert hr
-      cases hR : finish c Φ index ([p0] ++ PP) iss.flatten (KScan.done [] []) with
-      | need q => intro hr; exact hr.elim
-      | stuck => intro hr; exact hr.elim
-      | done rs os o =>
-        intro hr
-        have hp'' : TailPost ctx.program.exprs.nodes.val c Φ index heap (RScan.done rs os o)
-            (s, h2) := hr
-        unfold TailPost at hp''
-        show LoopPost _ c Φ index heap (RScan.done rs os o) (s, h2)
-        unfold LoopPost
-        cases s with
-        | Need q k => exact hp''.elim
-        | Done rd out => exact hp''
-
+    obtain ⟨s,h2⟩ := r
+    revert hr
+    cases hR : finish c Φ index ([p0] ++ PP) iss.flatten (KScan.done [] []) with
+    | need q => intro hr; exact hr.elim
+    | stuck => intro hr; exact hr.elim
+    | done rs os o =>
+      intro hr
+      have hp'' : TailPost ctx.program.exprs.nodes.val c Φ index heap (RScan.done rs os o)
+          (s, h2) := hr
+      unfold TailPost at hp''
+      show LoopPost _ c Φ index heap (RScan.done rs os o) (s, h2)
+      unfold LoopPost
+      cases s with
+      | Need q k => exact hp''.elim
+      | Done rd out => exact hp''
 open Classical in
 /-- The loop of `step_keyed` from the element `i1` (any cursor whose elements before it the scan
 reads): against the scan of all the elements. -/
@@ -642,8 +675,12 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     ∀ (k : Nat) (i1 : Usize), n.val - i1.val = k → i1.val ≤ n.val →
       (∃ pp os, listScan c (Memo.ofEntries es) (ts.take i1.val) = .done pp os) →
       (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts) = .stuck ∧
-        ∃ e, eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i1 = .fail e) ∨
-      eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i1 ⦃ r =>
+        ∃ e, Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+          ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+          (finishKeys ctx frame index) = .fail e) ∨
+      Std.bind (eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1)
+        (finishKeys ctx frame index) ⦃ r =>
         LoopPost ctx.program.exprs.nodes.val c Φ index heap
           (finish c Φ index [p0] [] (listScan c (Memo.ofEntries es) ts)) r ⦄ := by
   intro k
@@ -654,22 +691,8 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     have htake : ts.take i1.val = ts := List.take_of_length_le (by omega)
     rw [htake] at hpre
     obtain ⟨PP, OS, hscan⟩ := hpre
-    rcases keyed_tail_char hraise hE frame v n i1 Φ index x ts p p0 hΦ hx hts hn hn30 hp hOk hTab
-      hge PP OS hscan with ⟨hs, e, he⟩ | hpost
-    · left
-      refine ⟨hs, e, ?_⟩
-      unfold eval.steps_lists.step_keyed_loop0
-      exact lc_loop_fail he
-    · right
-      obtain ⟨r, hrb, hp'⟩ := spec_imp_exists hpost
-      cases r with
-      | done z =>
-        have hl : eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i1 = ok z := by
-          unfold eval.steps_lists.step_keyed_loop0
-          exact lc_loop_done hrb
-        rw [hl]
-        exact (spec_ok _).mpr hp'
-      | cont st => exact hp'.elim
+    exact keyed_tail_char hraise hE frame v n i1 Φ index x ts p p0 hΦ hx hts hn hn30 hp hOk hTab
+      hge PP OS hscan
   | succ k ih =>
     intro i1 hk hle hpre
     obtain ⟨pp, os, hpre⟩ := hpre
@@ -689,35 +712,40 @@ theorem keyed_loop_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
             (listScan c (Memo.ofEntries es) (ts.drop (i1.val + 1)))) := by
       rw [hsplit, finish_prepend]
     have hT : ts[i1.val]? = some ts[i1.val] := List.getElem?_eq_getElem hk'
-    rcases keyed_scan_body hE frame v n i1 index p x ts hx hts hn hlt _ hT with
+    rcases keyed_scan_body hE v n i1 p x ts hx hts hn hlt _ hT with
       ⟨hs, e, he⟩ | hb
     · left
       refine ⟨?_, e, ?_⟩
       · rw [hfin, hs]; rfl
-      · unfold eval.steps_lists.step_keyed_loop0
-        exact lc_loop_fail he
+      · unfold eval.steps_lists.read_keys_loop
+        rw [lc_loop_fail he]
+        simp
     · obtain ⟨r, hrb, hpost⟩ := spec_imp_exists hb
       cases r with
       | done z =>
         right
-        obtain ⟨s, heap1⟩ := z
+        obtain ⟨s, heap1, ⟨⟩⟩ := z
         obtain ⟨q, q', hs, hS, hg, hpp⟩ := hpost
         subst hs
-        have hl : eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i1 =
-            ok (eval.outcome.Stepped.Need q i1, heap1) := by
-          unfold eval.steps_lists.step_keyed_loop0
+        have hl : eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+          ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1 =
+            ok (.Ok (.Return (.Need q i1)), heap1, ()) := by
+          unfold eval.steps_lists.read_keys_loop
           exact lc_loop_done hrb
         rw [hl]
+        simp only [Std.bind_ok,finishKeys]
         refine (spec_ok _).mpr ?_
         rw [hfin, hS]
         exact ⟨hg, hpp.1⟩
       | cont st =>
-        obtain ⟨heap1, i2⟩ := st
+        obtain ⟨heap1, ⟨⟩, i2⟩ := st
         obtain ⟨hh, hi2, rs1, os1, hS⟩ := hpost
         subst heap1
-        have hl : eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i1 =
-            eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo frame index p v n i2 := by
-          unfold eval.steps_lists.step_keyed_loop0
+        have hl : eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+          ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i1 =
+            eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+              ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n i2 := by
+          unfold eval.steps_lists.read_keys_loop
           exact lc_loop_cont hrb
         rw [hl]
         have hpre' : ∃ pp os, listScan c (Memo.ofEntries es) (ts.take i2.val) = .done pp os := by

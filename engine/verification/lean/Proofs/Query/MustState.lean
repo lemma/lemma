@@ -1,8 +1,10 @@
 module
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.WorldRounds
 public import Proofs.Query.MustNeeds
 public import Proofs.Query.RustMustSet
+public import Proofs.Query.MustImage
 public import Proofs.Query.WorldSupplies
 public import Proofs.Query.SizeEnsure
 public import Proofs.QueryCutRounds
@@ -177,7 +179,7 @@ theorem record_sz {w : Late.World} (hS : Stage (bare c) w) (hc : w.cut) (hrep : 
   | some z =>
   obtain ⟨P, b, E⟩ := hZ z rfl
   obtain ⟨R, hG⟩ := hz z rfl
-  unfold eval.query.world.World.record
+  rw [Lemma.Link.WorldEnsure.record_eq]
   refine spec_bind (spec_post (ensure_spec hS hrep hδ hW hC hwf hp hg) (E.ensure hS hc hC R hp (hm z rfl))) ?_
   rintro ⟨r, W1, heap1⟩ ⟨hr, -, hr'⟩
   simp only [uncurry]
@@ -239,7 +241,7 @@ theorem rule_id_spec (hW : WState Z nodes c dp W heap ps) {p : eval.outcome.Plac
       HStep nodes W heap ps r.2 heap ps' ∧ match r.1 with
       | .Ok id => ps'[id.val]? = some ρ
       | .Err h => h = .Stop .Index ⦄ := by
-  unfold eval.query.world.World.rule_id
+  rw [Lemma.Link.WorldStorage.rule_eq]
   refine spec_bind (id_spec hW hp) ?_
   rintro ⟨r, W1⟩ ⟨ps1, h1, h2, h3⟩
   simp only [uncurry]
@@ -325,7 +327,7 @@ structure MState (ms : eval.query.machine.Musts) (heap : eval.heap.Heap) (ps : L
   reliedLen : ms.relied.val.length = ms.sets.val.length
   le : ms.sets.val.length ≤ ps.length
   sets : ∀ (i : Nat) (π : Place) (ks : eval.query.machine.KeySet), ps[i]? = some π →
-    ms.sets.val[i]? = some ks → KSet heap ks (S π)
+    ms.sets.val[i]? = some ks → Tracks ms.collect_keys heap ks (S π)
   rest : ∀ (i : Nat) (π : Place), ps[i]? = some π → ms.sets.val.length ≤ i → S π = Set.univ
   out : ∀ π, π ∉ ps → S π = Set.univ
   possible : ∀ (i : Nat) (π : Place), ps[i]? = some π → ms.waiting.val[i]? = some true → AtRow π →
@@ -340,17 +342,18 @@ structure Pads (ms ms' : eval.query.machine.Musts) : Prop where
   relied : ∀ i : Nat, ms.relied.val[i]? = some true → ms'.relied.val[i]? = some true
   changed : ms'.changed = ms.changed
   made : ms'.made = ms.made
+  mode : ms'.collect_keys = ms.collect_keys
 
 variable {ms ms' ms'' : eval.query.machine.Musts} {S : Place → Set Key}
 
 theorem Pads.refl (ms : eval.query.machine.Musts) : Pads ms ms :=
-  ⟨⟨0, by simp, by simp, by simp⟩, fun _ h => h, rfl, rfl⟩
+  ⟨⟨0, by simp, by simp, by simp⟩, fun _ h => h, rfl, rfl, rfl⟩
 
 theorem Pads.trans (a : Pads ms ms') (b : Pads ms' ms'') : Pads ms ms'' := by
   obtain ⟨n, h1, h2, h3⟩ := a.pad
   obtain ⟨m, h4, h5, h6⟩ := b.pad
   refine ⟨⟨n + m, ?_, ?_, ?_⟩, fun i h => b.relied i (a.relied i h), b.changed.trans a.changed,
-    b.made.trans a.made⟩
+    b.made.trans a.made, b.mode.trans a.mode⟩
   · rw [h4, h1, List.append_assoc, List.replicate_append_replicate]
   · rw [h5, h2, List.append_assoc, List.replicate_append_replicate]
   · rw [h6, h3, List.append_assoc, List.replicate_append_replicate]
@@ -435,7 +438,7 @@ theorem MState.world {ms : eval.query.machine.Musts} (M : MState ms heap ps S)
   possibleLen := M.possibleLen
   reliedLen := M.reliedLen
   le := M.le.trans hp.length_le
-  sets i π ks h1 h2 := kSet_mono hext (M.sets i π ks (QueryWays.pre_get_lt hp
+  sets i π ks h1 h2 := Tracks.mono hext (M.sets i π ks (QueryWays.pre_get_lt hp
     ((List.getElem?_eq_some_iff.mp h2).1.trans_le M.le) h1) h2)
   rest i π h1 h2 := by
     by_cases hi : i < ps.length
@@ -459,7 +462,7 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (
       id.val < ms'.sets.val.length ⦄ := by
   have hbig := usize_big
   unfold eval.query.machine.Musts.hold eval.query.machine.Musts.hold_loop
-  refine spec_bind (Pₘ := fun x => ∃ ms' : eval.query.machine.Musts, x = (ms'.sets, ms'.finished,
+  refine spec_bind (Pₘ := fun x => ∃ ms' : eval.query.machine.Musts, x = (ms'.collect_keys, ms'.sets, ms'.finished,
     ms'.waiting, ms'.possible, ms'.relied, ms'.changed, ms'.made) ∧ MState ms' heap ps S ∧
       Pads ms ms' ∧ id.val < ms'.sets.val.length) ?_ ?_
   · apply loop.spec_decr_nat (measure := fun q => id.val + 1 - q.sets.val.length)
@@ -492,7 +495,7 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (
           exact (getElem?_rep_false h').2
         refine ⟨⟨⟨by simp [hv, hv1, l1], by simp [hv, hv2, l2], by simp [hv, hv3, l3],
           by simp [hv, hv4, l4], by simp [hv]; omega, ?_, ?_, Q.out, ?_⟩, hQ.trans ⟨⟨1, hv, hv1, hv2⟩,
-            fun i hi => ?_, rfl, rfl⟩⟩, ?_⟩
+            fun i hi => ?_, rfl, rfl, rfl⟩⟩, ?_⟩
         · intro i π ks h1 h2
           dsimp only at h2
           rw [hv] at h2
@@ -504,7 +507,8 @@ theorem hold_spec (M : MState ms heap ps S) (hps : ps.length ≤ heapRoom + 1) (
               have := List.mem_of_getElem? h2
               simpa using this
             rw [this]
-            exact Q.rest i π h1 (by omega)
+            rw [Q.rest i π h1 (by omega)]
+            exact Tracks.all
         · intro i π h1 h2
           refine Q.rest i π h1 ?_
           simp [hv] at h2
@@ -531,7 +535,7 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
     (hw : Wait ms ps ρ → AtRow ρ) :
     eval.query.machine.Musts.get ms W p ⦃ r => ∃ ps', St Z nodes c dp S r.2.1 r.2.2 heap ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2 heap ps' ∧ match r.1 with
-      | .Ok ks => KSet heap ks (S ρ) ∧ Avail r.2.1 ps' ρ
+      | .Ok ks => Tracks ms.collect_keys heap ks (S ρ) ∧ Avail r.2.1 ps' ρ
       | .Err (.Need q) => q = p ∧ Fresh ms ps ρ
       | .Err (.Stop s) => s = .Index ⦄ := by
   unfold eval.query.machine.Musts.get
@@ -572,12 +576,13 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
     ⟨_, List.getElem?_eq_getElem (by rw [M2.reliedLen]; exact hlt)⟩
   obtain ⟨ks, hks⟩ : ∃ ks, ms1.sets.val[id.val]? = some ks := ⟨_, List.getElem?_eq_getElem hlt⟩
   have hkS := M2.sets id.val ρ ks hr hks
+  rw [hs2.musts.mode] at hkS
   rw [vec_index_ok hb, bind_ok]
   cases b with
   | true =>
     simp only [↓reduceIte]
     rw [vec_index_ok hks, bind_ok]
-    refine spec_bind (ks_copy_spec hkS (by omega)) ?_
+    refine spec_bind (tracked_copy hkS (by omega)) ?_
     intro ks1 hk1
     rw [spec_ok]
     exact ⟨ps1, T2, hs2, hk1, Or.inl ((uniq hb).mpr rfl)⟩
@@ -602,12 +607,12 @@ theorem get_spec (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.va
   rw [vec_index_mut_ok hb2, bind_ok]
   simp only [uncurry]
   rw [vec_index_ok hks, bind_ok]
-  refine spec_bind (ks_copy_spec hkS (by omega)) ?_
+  refine spec_bind (tracked_copy hkS (by omega)) ?_
   intro ks1 hk1
   rw [spec_ok]
   have hrl : id.val < ms1.relied.val.length := by rw [M2.reliedLen]; exact hlt
   refine ⟨ps1, ⟨hW1, { M2 with reliedLen := by simpa using M2.reliedLen }⟩,
-    hs2.trans ⟨hstep_refl hW1.wf, ⟨0, by simp, by simp, by simp⟩, fun i hi => ?_, rfl, rfl⟩, hk1,
+    hs2.trans ⟨hstep_refl hW1.wf, ⟨0, by simp, by simp, by simp⟩, fun i hi => ?_, rfl, rfl, rfl⟩, hk1,
     Or.inr ⟨hwait, hrow, id.val, hr, ?_⟩⟩
   · dsimp only
     rw [alloc.vec.Vec.set_val_eq, List.getElem?_set]

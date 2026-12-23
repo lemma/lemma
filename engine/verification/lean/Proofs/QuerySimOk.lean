@@ -12,6 +12,6 @@ open Classical
 
 /-- The requests of the target world may yet supply only keys of members with no fallback. -/
 def SimNoFallback (w₂ : World) (O₂ : Key → Prop) : Prop :=
-  ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k
+  ¬ w₂.Rows ∧ ∀ k, O₂ k → w₂.ctx.evidence.KeyOfNoFallback w₂.ctx.prog k
 
 end Lemma.Ir

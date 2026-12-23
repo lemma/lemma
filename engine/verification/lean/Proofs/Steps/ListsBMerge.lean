@@ -7,7 +7,7 @@ merge sort of positions) and `merge_sort_thunks`, against Lean `sortThunks`. Key
 (`OneKind`) are a total preorder on their positions (`oneKind_totalOn`); a list of positions sorted
 by `SB` (not after, and in the order of the positions when equal) is unique (`sb_unique`), and both
 the fold of `insertStable` (`sortThunks_eq`, `insSort_spec`) and the merge sort
-(`sorted_positions_spec`) give one. -/
+(`try_sorted_positions_spec`) give one. -/
 
 @[expose] public section
 
@@ -1013,28 +1013,6 @@ theorem try_sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.progr
   have done := widths_spec heap nodes d vs xs hvs (Slice.len vs) hn (by rw [len]; exact ht)
     o 1#usize (by simp) (by rw [ho]; exact blk_range _ _) (by omega) afterReserve
   simpa only [len] using done
-
-theorem sorted_positions_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node) (d : Bool)
-    (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
-    (ht : TotalOn (notAfter d xs) xs.length) :
-    eval.orders.sorted_positions heap d vs ⦃ r =>
-      (r.val.map (·.val)).Perm (List.range xs.length) ∧
-        (r.val.map (·.val)).Pairwise (SB (notAfter d xs)) ⦄ := by
-  obtain ⟨order,run,ok⟩ := SortHost.result (try_sorted_positions_spec heap nodes d vs xs hvs ht
-    le_rfl (SortHost.begin_call (c := SortHost.direct) (prior := []) (s := ()) trivial))
-  unfold eval.orders.sorted_positions
-  simp only [SortHost.direct] at run
-  simp only [run,uncurry,bind_ok,spec_ok]
-  exact ok
-
-/-- `sorted_positions` for keys of one kind: the positions of the values, sorted by `SB`. -/
-theorem sorted_positions_oneKind_spec (heap : eval.heap.Heap) (nodes : List ir.program.Node)
-    (d : Bool) (vs : Slice Usize) (xs : List Value) (hvs : ValuesRep nodes heap vs xs)
-    (hk : OneKind xs) :
-    eval.orders.sorted_positions heap d vs ⦃ r =>
-      (r.val.map (·.val)).Perm (List.range xs.length) ∧
-        (r.val.map (·.val)).Pairwise (SB (notAfter d xs)) ⦄ :=
-  sorted_positions_spec heap nodes d vs xs hvs (oneKind_totalOn d xs hk)
 
 /-! ## `merge_sort_thunks` and `sort_thunks` -/
 

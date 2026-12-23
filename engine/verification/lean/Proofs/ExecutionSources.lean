@@ -22,11 +22,11 @@ theorem MergeHost.rows {state : M} {prior : List Event} {v : alloc.vec.Vec Usize
     (rep : List.Forall₂ (OutcomeRep nodes h) os.val xs)
     (kept : Recorded h.cells.val v t) (i : Usize) :
     ∃ writes, MergeWrites h.cells.val.length writes ∧ ∃ next,
-      (∃ dst index, outcomes.try_sources_loop (outcomes.SourceBuffer.Blanket host)
+      (∃ dst index, outcomes.try_sources_loop (table.IndexBuffer.Blanket host)
         h os state v t i = ok (.Ok dst,next) ∧ live next (prior ++ writes) ∧
         Passed m (prior ++ writes) ∧ Recorded h.cells.val dst index ∧
         dst.val = ((os.val.drop i.val).flatMap (S1OutSrcs h)).foldl S1Keep v.val) ∨
-      ∃ reason, outcomes.try_sources_loop (outcomes.SourceBuffer.Blanket host)
+      ∃ reason, outcomes.try_sources_loop (table.IndexBuffer.Blanket host)
         h os state v t i = ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
   unfold outcomes.try_sources_loop
   rw [loop.eq_1]
@@ -68,17 +68,17 @@ theorem MergeHost.sources (b : MergeHost host m live word entry)
     (valid : WfHeap nodes h) (room : h.cells.val.length + 2 ≤ Usize.max)
     (rep : List.Forall₂ (OutcomeRep nodes h) os.val xs) :
     ∃ writes, MergeWrites h.cells.val.length writes ∧ ∃ next,
-      (∃ dst, outcomes.try_sources (outcomes.SourceBuffer.Blanket host) h os state =
+      (∃ dst, outcomes.try_sources (table.IndexBuffer.Blanket host) h os state =
         ok (.Ok dst,next) ∧ live next (prior ++ writes) ∧ Passed m (prior ++ writes) ∧
         outcomes.all_sources h os = ok dst ∧ dst.val.length < h.cells.val.length) ∨
-      ∃ reason, outcomes.try_sources (outcomes.SourceBuffer.Blanket host) h os state =
+      ∃ reason, outcomes.try_sources (table.IndexBuffer.Blanket host) h os state =
         ok (.Err reason,next) ∧ GrowthStop m (prior ++ writes) reason := by
   obtain ⟨t,start,empty⟩ := spec_imp_exists s1_seen_new
   obtain ⟨mid,⟨call,active,pass⟩ | ⟨reason,call,bytes,denied⟩⟩ :=
     checked_new_index b.slots here paid width start
   case inr =>
     refine ⟨_,.start b.wordSize,mid,.inr ⟨reason,?_,?_⟩⟩
-    · simp [outcomes.try_sources,outcomes.SourceBuffer.Blanket.index,call,uncurry,
+    · simp [outcomes.try_sources,table.IndexBuffer.Blanket.index,call,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
@@ -88,7 +88,7 @@ theorem MergeHost.sources (b : MergeHost host m live word entry)
   obtain ⟨writes,bill,next,run⟩ := b.rows width active pass valid room rep kept 0#usize
   refine ⟨_,.append (.start b.wordSize) bill,next,?_⟩
   rw [← List.append_assoc]
-  simp only [outcomes.try_sources,outcomes.SourceBuffer.Blanket.index,call,bind_ok,uncurry,
+  simp only [outcomes.try_sources,table.IndexBuffer.Blanket.index,call,bind_ok,uncurry,
     core.result.Result.Insts.CoreOpsTry.branch]
   rcases run with ⟨dst,index,check,alive,passed,post,eq⟩ | failed
   · refine .inl ⟨dst,check,alive,passed,?_,post.few valid.1⟩
@@ -98,7 +98,7 @@ theorem MergeHost.sources (b : MergeHost host m live word entry)
     have same : ids = dst := by apply alloc.vec.Vec.ext; exact order.trans eq.symm
     subst ids
     simp only [outcomes.all_sources,outcomes.try_sources,
-      plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer.index,
+      plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index,
       start,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,trace]
   · exact .inr failed
 

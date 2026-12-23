@@ -127,20 +127,25 @@ end NoCompletion
 /-- A missing key which can enable a conditional comes from the guard
 or from an alternative which can succeed. The guard remains observable
 even when only one alternative is viable. -/
-theorem SemanticNeeded.choose {c : Ctx} {A : Annotations} {Φ : Frame}
+theorem SemanticNeeded.choose_using {c : Ctx} {A : Annotations} {Φ : Frame}
     {test body d : Expr} {ty : Ty} {k : Key} (setup : Setup c A)
+    {F : Place → Prop}
+    (used : ∀ {r es} {i : Nat} {e : Entry} {ρ : Place}, Extends c r → Setup r A →
+      TotalLaw r es → es[i]? = some e → e.place = ⟨Φ,.choose d [(test,body)] ty⟩ →
+      ρ ∈ e.reads → SourceDemand c A ρ k → F ρ)
     (needed : SemanticNeeded c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
-    SourceDemand c A ⟨Φ,test⟩ k ∨
-    (SourceDemand c A ⟨Φ,body⟩ k ∧ ¬ NoCompletion c A ⟨Φ,body⟩) ∨
-    (SourceDemand c A ⟨Φ,d⟩ k ∧ ¬ NoCompletion c A ⟨Φ,d⟩) := by
+    F ⟨Φ,test⟩ ∨
+    (F ⟨Φ,body⟩ ∧ ¬ NoCompletion c A ⟨Φ,body⟩) ∨
+    (F ⟨Φ,d⟩ ∧ ¬ NoCompletion c A ⟨Φ,d⟩) := by
   obtain ⟨r,es,cr,valid,law,_,⟨e,he,place,s,source,present,key⟩,t,rt,success,_⟩ := needed
   obtain ⟨i,get⟩ := List.mem_iff_getElem?.mp he
   have step := law.1.2 i e get
-  generalize e.reads = reads at step
+  generalize hreads : e.reads = reads at step
   rw [place] at step
   have origin : ∀ π, Memo.ofEntries (es.take i) π = some e.outcome →
-      SourceDemand c A π k := by
-    intro π read
+      π ∈ reads → F π := by
+    intro π read mem
+    refine used cr valid law get place (hreads.symm ▸ mem) ?_
     obtain ⟨j,a,_,found,eq,out⟩ := Memo.ofEntries_take read
     rw [← out] at source
     obtain ⟨k',key',demand⟩ := source_coverage c r A es setup valid law cr a
@@ -158,10 +163,19 @@ theorem SemanticNeeded.choose {c : Ctx} {A : Annotations} {Φ : Frame}
   | choose h =>
     rw [List.reverse_singleton] at h
     cases h with
-    | isTrue hc hb => exact .inr (.inl ⟨origin _ hb,viable true hc⟩)
+    | isTrue hc hb => exact .inr (.inl ⟨origin _ hb (by simp),viable true hc⟩)
     | isFalse hc rest =>
       cases rest with
-      | default hd => exact .inr (.inr ⟨origin _ hd,viable false hc⟩)
-    | other hc _ => exact .inl (origin _ hc)
+      | default hd => exact .inr (.inr ⟨origin _ hd (by simp),viable false hc⟩)
+    | other hc _ => exact .inl (origin _ hc (by simp))
+
+theorem SemanticNeeded.choose {c : Ctx} {A : Annotations} {Φ : Frame}
+    {test body d : Expr} {ty : Ty} {k : Key} (setup : Setup c A)
+    (needed : SemanticNeeded c A ⟨Φ,.choose d [(test,body)] ty⟩ k) :
+    SourceDemand c A ⟨Φ,test⟩ k ∨
+    (SourceDemand c A ⟨Φ,body⟩ k ∧ ¬ NoCompletion c A ⟨Φ,body⟩) ∨
+    (SourceDemand c A ⟨Φ,d⟩ k ∧ ¬ NoCompletion c A ⟨Φ,d⟩) := by
+  exact needed.choose_using setup (F := fun ρ => SourceDemand c A ρ k)
+    (fun _ _ _ _ _ _ demand => demand)
 
 end Lemma.Ir

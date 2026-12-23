@@ -44,11 +44,16 @@ theorem KScan.prepend_nil (S : KScan) : S.prepend [] [] = S := by
 theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
     (inst : Usize) (I : Instance)
-    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I) :
+    (hI : InstanceRep ctx.program.exprs.nodes.val heap inst.val I)
+    (pl : alloc.vec.Vec eval.outcome.Place) (pp : List Place)
+    (rep : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) pl.val pp)
+    (few : pp.length ≤ 1) :
     (keyScanI c (Memo.ofEntries es) I = .stuck ∧
-      ∃ e, eval.steps_lists.key_read ctx heap memo inst = .fail e) ∨
-    eval.steps_lists.key_read ctx heap memo inst ⦃ r =>
-      KeyReadPost ctx.program.exprs.nodes.val heap (keyScanI c (Memo.ofEntries es) I) r ⦄ := by
+      ∃ e, eval.steps_lists.key_read directKeyFrames directKeyPlaces directKeyValues ctx heap memo inst pl () = .fail e) ∨
+    eval.steps_lists.key_read directKeyFrames directKeyPlaces directKeyValues ctx heap memo inst pl () ⦃ r =>
+      ∃ kr dst, r = (.Ok kr, dst, ()) ∧
+        KeyReadPost ctx.program.exprs.nodes.val heap
+          ((keyScanI c (Memo.ofEntries es) I).prepend pp []) (kr,dst) ⦄ := by
   have hpr : ProgramRep ctx.program c.prog := hE.1.1
   unfold eval.steps_lists.key_read
   rcases key_len_char ctx heap c.prog hpr inst I hI with ⟨hnone, e, he⟩ | ⟨D, hD, hlen⟩
@@ -59,16 +64,18 @@ theorem key_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     rw [hn]
     simp only [Std.bind_ok]
     rcases key_read_loop_char hE inst n I D hI hD hnv (n.val - 0#usize.val) 0#usize
-      (alloc.vec.Vec.new eval.outcome.Place) (alloc.vec.Vec.new eval.outcome.Outcome) [] []
-      rfl (by simp) (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]) (by simp)
-      (by simp) with ⟨hs, e, he⟩ | hpost
+      pl (alloc.vec.Vec.new eval.outcome.Outcome) pp []
+      rfl (by simp) rep .nil ⟨pp,[],by simp,few,by simp⟩ (by simp) with ⟨hs, e, he⟩ | hpost
     · left
       refine ⟨?_, e, he⟩
-      simpa [keyScanI, hD, KScan.prepend_nil] using hs
+      simp [keyScanI, hD]
+      simp at hs
+      cases hscan : keyScan (Memo.ofEntries es) (KdKeyPlace D I) D.key <;>
+        simp [hscan, KScan.prepend] at hs ⊢
     · right
       refine spec_mono hpost ?_
       intro r hr
-      simpa [keyScanI, hD, KScan.prepend_nil] using hr
+      simpa [keyScanI, hD] using hr
 
 /-- The source of an element of a list or a table. -/
 theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Heap) (v k : Usize)
@@ -129,64 +136,6 @@ theorem element_source_char {nodes : List ir.program.Node} (heap : eval.heap.Hea
     simp only [List.getElem_map]
     rw [← h2]
 
-/-- The places of the key of an instance that are in a heap are at most its cells: the frames of the
-members of a key are distinct (`Program.KeyOk`), and a cell is one frame (`frameFun`). -/
-theorem keyScanI_done_len {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
-    {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
-    {M : Memo} {j : Instance} {ps : List Place} {oks : List Outcome}
-    (h : keyScanI c M j = .done ps oks) {nodes : List ir.program.Node} {h' : eval.heap.Heap}
-    {pl : List eval.outcome.Place} (hpl : List.Forall₂ (PlaceRep nodes h') pl ps) :
-    ps.length ≤ h'.cells.val.length := by
-  unfold keyScanI at h
-  cases hD : c.prog.definitions[j.definition]? with
-  | none => rw [hD] at h; cases h
-  | some D =>
-    rw [hD] at h
-    have h1 := ((keyScan_done_iff M _ _ ps oks).mp h).1
-    have hset := hE.2.2.2.2.1
-    have hnd : D.key.Nodup := ((hset.planned.htyped.2.2 j.definition D hD).1).2.2.2.1
-    have hfr : ∀ (ls : List Nat) (qs : List Place), ls.mapM (KdKeyPlace D j) = some qs →
-        qs.map (·.frame) = ls.map j.frame := by
-      intro ls
-      induction ls with
-      | nil => intro qs hq; simp at hq; subst hq; rfl
-      | cons l ls ih =>
-        intro qs hq
-        simp only [List.mapM_cons, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def,
-          Option.some.injEq] at hq
-        obtain ⟨q, hq1, qs', hq2, rfl⟩ := hq
-        simp only [KdKeyPlace, Option.map_eq_some_iff] at hq1
-        obtain ⟨m, -, rfl⟩ := hq1
-        simp [ih qs' hq2]
-    have hpf : (ps.map (·.frame)).Nodup := by
-      rw [hfr _ _ h1]
-      refine hnd.map (fun a b hab => ?_)
-      simpa [Instance.frame] using hab
-    have hrel : List.Forall₂ (fun (p : eval.outcome.Place) (π : Place) =>
-        FrameRep nodes h' p.frame.val π.frame) pl ps := hpl.imp fun _ _ hp => hp.1
-    have hcells : (pl.map (·.frame.val)).Nodup ∧ ∀ i ∈ pl.map (·.frame.val), i < h'.cells.val.length := by
-      clear h h1 hfr hpl
-      induction hrel with
-      | nil => simp
-      | @cons p π pl ps hp _ ih =>
-        simp only [List.map_cons, List.nodup_cons] at hpf
-        obtain ⟨ihn, ihl⟩ := ih hpf.2
-        refine ⟨List.nodup_cons.mpr ⟨fun hm => hpf.1 ?_, ihn⟩, fun i hi => ?_⟩
-        · obtain ⟨p', hp', he⟩ := List.mem_map.mp hm
-          rename_i hrest
-          obtain ⟨π', hπ', hr'⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hrest hp'
-          rw [he] at hr'
-          rw [frameFun hp _ hr']
-          exact List.mem_map_of_mem hπ'
-        · rcases List.mem_cons.mp hi with rfl | hi'
-          · exact Lemma.Link.FrameRep.lt hp
-          · exact ihl i hi'
-    have hsub := (hcells.1.subperm (l₂ := List.range h'.cells.val.length)
-      (fun i hi => List.mem_range.mpr (hcells.2 i hi))).length_le
-    have hl := hpl.length_eq
-    simp only [List.length_map, List.length_range] at hsub
-    omega
-
 /-- What an item that `unique` and `index` read of an element is: its outcomes. -/
 def ItemRep (nodes : List ir.program.Node) (cells : eval.heap.Heap) :
     eval.steps_lists.Item → List Outcome → Prop
@@ -214,12 +163,7 @@ def ElemReadPost (nodes : List ir.program.Node) (heap : eval.heap.Heap) (v : Usi
         ItemRep nodes heap item os ∧ ItemFrom heap v item
     | _, _ => False
 
-theorem element_read_loop_spec (reads places : alloc.vec.Vec eval.outcome.Place)
-    (hcap : reads.val.length + places.val.length ≤ Usize.max) :
-    eval.steps_lists.element_read_loop reads places 0#usize ⦃ r =>
-      r.val = reads.val ++ places.val ⦄ := by
-  unfold eval.steps_lists.element_read_loop
-  exact pushBody_loop_spec places reads.val reads 0#usize (by simp) hcap (by simp)
+abbrev directElement := plan.occurrences.Direct.Insts.Lemma_irEvalSteps_listsKeyBuffer
 
 /-- One element of `unique` and `index`. -/
 theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
@@ -228,12 +172,12 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     (hx : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hk : k.val < ts.length) :
     (elemScan c (Memo.ofEntries es) ts[k.val] = .stuck ∧
-      ∃ e, eval.steps_lists.element_read ctx heap memo v k = .fail e) ∨
-    eval.steps_lists.element_read ctx heap memo v k ⦃ r =>
-      ElemReadPost ctx.program.exprs.nodes.val heap v (elemScan c (Memo.ofEntries es) ts[k.val]) r ⦄ := by
+      ∃ e, eval.steps_lists.try_element_read directElement ctx heap memo v k () = .fail e) ∨
+    eval.steps_lists.try_element_read directElement ctx heap memo v k () ⦃ r =>
+      ∃ er dst, r = (.Ok er,dst,()) ∧
+        ElemReadPost ctx.program.exprs.nodes.val heap v (elemScan c (Memo.ofEntries es) ts[k.val]) (er,dst) ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
-  have hroom := listRoom_of_env hE
-  unfold eval.steps_lists.element_read
+  unfold eval.steps_lists.try_element_read
   obtain ⟨s, hs, hspost⟩ := spec_imp_exists (element_source_char heap v k x ts hx hts hk)
   rw [hs]
   simp only [Std.bind_ok]
@@ -243,18 +187,19 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
     simp only
     obtain ⟨hgot, hcomp, hneed, ⟨g, hgr⟩, hgn⟩ :=
       helper_force ctx heap c memo es t _ hE.core hT
-    rw [hgr]
+    simp only [plan.occurrences.Direct.Insts.Lemma_irEvalSteps_listsKeyBuffer.force_key, hgr,
+      Std.bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
     cases g with
     | Need q =>
-      simp only [Std.bind_ok]
+      simp only
       right
       obtain ⟨πq, hπq⟩ := hgn q hgr
       obtain ⟨e, Φ, hTe, rfl, hM⟩ := hneed q hgr πq hπq
-      refine (spec_ok _).mpr ⟨hg0, ?_⟩
+      refine (spec_ok _).mpr ⟨_,_,rfl,hg0, ?_⟩
       simp only [hTe, elemScan, hM]
       exact ⟨hπq, Or.inl trivial⟩
     | Got rs o =>
-      simp only [Std.bind_ok]
+      simp only
       obtain ⟨rs', o', hdr, hfor⟩ := hgot rs o hgr
       have hel : elemScan c (Memo.ofEntries es) ts[k.val] = afterForce c (Memo.ofEntries es) rs' o' :=
         elemScan_of_forces hfor
@@ -267,7 +212,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         | violation ss hs' =>
           have hor := hdr.2
           simp only [afterForce]
-          refine (spec_ok _).mpr ⟨hg0, rfl, hdr.1, ⟨_, hor, rfl⟩, trivial⟩
+          refine (spec_ok _).mpr ⟨_,_,rfl,hg0, rfl, hdr.1, ⟨_, hor, rfl⟩, trivial⟩
       | Val xo =>
         cases o' with
         | violation ss hs' => cases hdr.2
@@ -275,10 +220,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
           have hxv : ValueRep ctx.program.exprs.nodes.val heap xo.val xv := by
             cases hdr.2 with
             | val hv => exact hv
-          have hrs1 : rs.val.length ≤ 1 := by
-            have h1 := hdr.1.length_eq
-            have h2 := Lemma.Ir.Forces.length_le hfor
-            omega
+          have hrs1 := Lemma.Ir.Forces.length_le hfor
           by_cases hinst : ∃ j, xv = .inst j
           · obtain ⟨j, rfl⟩ := hinst
             obtain ⟨oi, hoi, hp⟩ := spec_imp_exists (kd_instance_of_value_inst heap xo j hxv)
@@ -287,25 +229,28 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
             rw [hoi]
             simp only [Std.bind_ok]
             rw [afterForce_inst]
-            rcases key_read_char hE ki j hki with ⟨hs, e, he⟩ | hkr
+            rcases key_read_char hE ki j hki rs rs' hdr.1 hrs1 with ⟨hs, e, he⟩ | hkr
             · left
               refine ⟨by rw [hs]; rfl, e, ?_⟩
               simp [he]
             · right
-              obtain ⟨⟨kr, heap1⟩, hkrr, hkpost⟩ := spec_imp_exists hkr
+              obtain ⟨_, hkrr,kr,heap1,rfl,hkpost⟩ := spec_imp_exists hkr
+              unfold directKeyFrames directKeyPlaces directKeyValues at hkrr
               rw [hkrr]
               simp only [Std.bind_ok, uncurry]
               cases kr with
               | Need q =>
+                simp only
                 obtain ⟨hg1, hm1⟩ := hkpost
                 cases hks : keyScanI c (Memo.ofEntries es) j with
                 | need q' =>
                   rw [hks] at hm1
-                  refine (spec_ok _).mpr ⟨hg1, ?_⟩
+                  refine (spec_ok _).mpr ⟨_,_,rfl,hg1, ?_⟩
                   exact hm1
                 | stuck => rw [hks] at hm1; exact hm1.elim
                 | done ps oks => rw [hks] at hm1; exact hm1.elim
               | Got places outcomes =>
+                simp only
                 obtain ⟨hg1, hm1⟩ := hkpost
                 cases hks : keyScanI c (Memo.ofEntries es) j with
                 | need q' => rw [hks] at hm1; exact hm1.elim
@@ -313,16 +258,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
                 | done ps oks =>
                   rw [hks] at hm1
                   obtain ⟨rfl, hpl, hou⟩ := hm1
-                  have hpsl := keyScanI_done_len hE hks hpl
-                  have hpl1 := hpl.length_eq
-                  have hcap : rs.val.length + places.val.length ≤ Usize.max := by
-                    have := hroom.slack
-                    omega
-                  obtain ⟨reads1, hr1, hr1v⟩ := spec_imp_exists (element_read_loop_spec rs places hcap)
-                  simp only [hr1, Std.bind_ok]
-                  refine (spec_ok _).mpr ⟨hg1, rfl, ?_, ?_⟩
-                  · rw [hr1v]; exact List.rel_append hdr.1 hpl
-                  · exact ⟨⟨j, oks, hxv, hou, rfl⟩, trivial⟩
+                  exact (spec_ok _).mpr ⟨_,_,rfl,hg1,rfl,hpl,⟨⟨j,oks,hxv,hou,rfl⟩,trivial⟩⟩
           · obtain ⟨oi, hoi, hnone⟩ := spec_imp_exists
               (kd_instance_of_value_other heap xo xv hxv (fun I h => hinst ⟨I, h⟩))
             dsimp only
@@ -336,25 +272,28 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
       simp only [elemScan]
       exact afterForce_inst c _ [] I
     rw [hel]
-    rcases key_read_char hE i I hI with ⟨hs, e, he⟩ | hkr
+    rcases key_read_char hE i I hI (alloc.vec.Vec.new _) [] .nil (by simp) with ⟨hs, e, he⟩ | hkr
     · left
       refine ⟨by rw [hs]; rfl, e, ?_⟩
       simp [he]
     · right
-      obtain ⟨⟨kr, heap1⟩, hkrr, hkpost⟩ := spec_imp_exists hkr
+      obtain ⟨_, hkrr,kr,heap1,rfl,hkpost⟩ := spec_imp_exists hkr
+      unfold directKeyFrames directKeyPlaces directKeyValues at hkrr
       rw [hkrr]
-      simp only [Std.bind_ok, uncurry]
+      simp only [Std.bind_ok, uncurry, core.result.Result.Insts.CoreOpsTry.branch]
       cases kr with
       | Need q =>
+        simp only
         obtain ⟨hg1, hm1⟩ := hkpost
         cases hks : keyScanI c (Memo.ofEntries es) I with
         | need q' =>
           rw [hks] at hm1
-          refine (spec_ok _).mpr ⟨hg1, ?_⟩
+          refine (spec_ok _).mpr ⟨_,_,rfl,hg1, ?_⟩
           exact hm1
         | stuck => rw [hks] at hm1; exact hm1.elim
         | done ps oks => rw [hks] at hm1; exact hm1.elim
       | Got places outcomes =>
+        simp only
         obtain ⟨hg1, hm1⟩ := hkpost
         cases hks : keyScanI c (Memo.ofEntries es) I with
         | need q' => rw [hks] at hm1; exact hm1.elim
@@ -362,7 +301,7 @@ theorem element_read_char {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
         | done ps oks =>
           rw [hks] at hm1
           obtain ⟨rfl, hpl, hou⟩ := hm1
-          refine (spec_ok _).mpr ⟨hg1, rfl, ?_, ?_⟩
+          refine (spec_ok _).mpr ⟨_,_,rfl,hg1, rfl, ?_, ?_⟩
           · simpa [KScan.afterKey] using hpl
           · exact ⟨⟨I, oks, hI, hou, rfl⟩, hfrom⟩
 

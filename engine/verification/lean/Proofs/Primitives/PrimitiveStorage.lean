@@ -14,24 +14,30 @@ abbrev directPrimitive (run : PrimitiveRun) :=
   run (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer U32)
     (plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer (Usize × I64)) ()
 
-/-- Every operator has its usual meaning. The allocation guarantee here
-covers the exact operations and comparisons. Powers use approximation. -/
+/-- Every operator supplies an allocation history. The exact operators
+retain their narrower bounds independently of approximation. -/
 def PrimitiveSpec (covered : Prop) (width : Nat) (run : PrimitiveRun)
     (meaning : Option Ir.Res) : Prop :=
   ∃ r : primitives.Applied, r.Rep meaning ∧ directPrimitive run = ok (.Ok r, ()) ∧
-    (covered → ∃ events, (∀ stride, PrimitiveWrites stride width (events stride)) ∧
-      PrimitiveResult run r events)
+    ∃ events, (∀ stride, OperationWrites covered stride width (events stride)) ∧
+      PrimitiveResult run r events
 
 namespace PrimitiveSpec
 
 variable {covered : Prop} {width : Nat} {run : PrimitiveRun} {meaning : Option Ir.Res}
   {out : primitives.Applied} {cost : Nat → List Event}
 
+theorem operation (okOut : out.Rep meaning)
+    (writes : ∀ stride, OperationWrites covered stride width (cost stride))
+    (execution : PrimitiveResult run out cost) :
+    PrimitiveSpec covered width run meaning :=
+  ⟨out,okOut,execution.direct,cost,writes,execution⟩
+
 theorem checked (okOut : out.Rep meaning)
     (writes : ∀ stride, PrimitiveWrites stride width (cost stride))
     (execution : PrimitiveResult run out cost) :
     PrimitiveSpec covered width run meaning :=
-  ⟨out,okOut,execution.direct,fun _ => ⟨cost,writes,execution⟩⟩
+  operation okOut (fun stride => .exact (writes stride)) execution
 
 theorem immediate (okOut : out.Rep meaning)
     (same : ∀ {M : Type} (limbs : plan.premises.TableBuffer M U32)
@@ -46,9 +52,23 @@ theorem immediate (okOut : out.Rep meaning)
 theorem undefined : PrimitiveSpec covered width (fun _ _ state => ok (.Ok .Undefined,state)) none :=
   immediate (out := .Undefined) trivial fun _ _ _ => rfl
 
-theorem power (rep : out.Rep meaning) (same : directPrimitive run = ok (.Ok out, ())) :
-    PrimitiveSpec False width run meaning :=
-  ⟨out,rep,same,fun h => h.elim⟩
+theorem approximation {compute : ArithmeticRun math.approximate.Approximation}
+    {view : Result math.approximate.Approximation} {P : math.approximate.Approximation → Prop}
+    {r : math.approximate.Approximation} (special : ¬ covered)
+    (stored : Approximate.Stored view compute P) (same : view = ok r)
+    (okOut : out.Rep meaning)
+    (finish : ∀ {M : Type} (limbs : plan.premises.TableBuffer M U32)
+      (dims : plan.premises.TableBuffer M (Usize × I64)) (state t : M),
+      compute limbs state = ok (.Ok r,t) → run limbs dims state = ok (.Ok out,t))
+    (stop : ∀ {M : Type} (limbs : plan.premises.TableBuffer M U32)
+      (dims : plan.premises.TableBuffer M (Usize × I64)) (state t : M) reason,
+      compute limbs state = ok (.Err reason,t) → run limbs dims state = ok (.Err reason,t)) :
+    PrimitiveSpec covered width run meaning := by
+  obtain ⟨x,events,granted,_,writes,call⟩ := stored
+  cases ok_injective (granted.symm.trans same)
+  apply operation (cost := fun _ => events) okOut (fun _ => .approximate special writes)
+  intro M trace limbs dims state prior stride numbers dimensions live
+  exact (call numbers live).map (finish limbs dims state) (stop limbs dims state)
 
 theorem arithmetic {T : Type} {compute : ArithmeticRun T} {val : T} {events : List Event}
     (call : LimbResult compute val events) (budget : ∀ stride, PrimitiveWrites stride width events)

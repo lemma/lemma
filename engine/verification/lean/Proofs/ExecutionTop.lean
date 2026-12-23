@@ -125,7 +125,7 @@ theorem StrictHost.top (b : StrictHost host m live)
     have room1 : h1.cells.val.length + 2 ≤ Usize.max := by have := g1.2.2.1; omega
     obtain ⟨⟨id,dst⟩,make,_⟩ := spec_imp_exists (value_list_ext h1 items _ g1.2.1 room1 p1)
     unfold cells.value_list at make
-    simp only [directRows] at left
+    simp only [Lists.directRows] at left
     simp only [plan.occurrences.Direct.Insts.Lemma_irPlanPremisesTableBuffer.fresh,
       plan.occurrences.Direct.Insts.Lemma_irEvalStepsListBuffer.list,
       uncurry,bind_ok,left,make] at ordinary

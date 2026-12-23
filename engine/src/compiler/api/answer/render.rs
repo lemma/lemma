@@ -474,8 +474,11 @@ impl<'a> Tree<'a> {
         let Value::Amount(x, _) = difference.value()? else {
             return None;
         };
-        let seconds =
-            crate::compiler::api::decimal::render(x.is_negative(), &x.numerator(), &x.denominator());
+        let seconds = crate::compiler::api::decimal::render(
+            x.is_negative(),
+            &x.numerator(),
+            &x.denominator(),
+        );
         Some((
             self.children(range),
             format!(

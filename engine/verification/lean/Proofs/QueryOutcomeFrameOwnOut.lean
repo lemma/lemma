@@ -315,7 +315,7 @@ followed: an amount or a violation satisfies every check). -/
 theorem readsSup_sit {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome}
     (hrow : ∀ dd, (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → ∀ n, rv = .rows n →
-      ∀ j < n, C.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) []))
+      ∀ j < n, HoldI C (c.prog.rowInstance i l dd (j + 1)))
     (h : ReadsSup c M Φ i l Tm T rv rs o) : HoldO C o := by
   cases h with
   | wrong _ => exact HoldO.raise _ _ _
@@ -349,14 +349,12 @@ theorem readsSup_sit {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     refine HoldV.list ?_
     intro t ht
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
-    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inl rfl) _ rfl j (List.mem_range.mp hj))
-      (by simp)))
+    exact HoldT.ready (HoldV.inst (hrow _ (Or.inl rfl) _ rfl j (List.mem_range.mp hj)))
   | rowsRow =>
     refine HoldV.list ?_
     intro t ht
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
-    exact HoldT.ready (HoldV.inst (HoldI.mk (hrow _ (Or.inr rfl) _ rfl j (List.mem_range.mp hj))
-      (by simp)))
+    exact HoldT.ready (HoldV.inst (hrow _ (Or.inr rfl) _ rfl j (List.mem_range.mp hj)))
 
 theorem readsItems_sit {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     {e : Elem} {xs : List ReqVal} {rs : List Place} {os : List Outcome}

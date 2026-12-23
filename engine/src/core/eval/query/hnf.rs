@@ -13,6 +13,8 @@
 use crate::eval::storage::{self, Stop};
 use crate::math::naturals::{self, Natural};
 use crate::math::orders::Order;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
 
 /// An integer of any size: a sign and a magnitude, zero not negative.
 #[derive(Clone)]
@@ -72,7 +74,17 @@ pub fn same(a: &Integer, b: &Integer) -> bool {
 
 /// The integer with the other sign.
 pub fn negate(a: &Integer) -> Integer {
-    signed(!a.negative, a.magnitude.clone())
+    match try_negate(&mut Direct, a) {
+        Ok(value) => value,
+        Err(_) => panic!("BUG: direct sign reversal cannot refuse storage"),
+    }
+}
+
+fn try_negate<M: TableBuffer<u32>>(host: &mut M, a: &Integer) -> Result<Integer, Stop> {
+    Ok(signed(
+        !a.negative,
+        naturals::try_copy(host, &a.magnitude.limbs)?,
+    ))
 }
 
 /// Room for the limbs of two operands: each at most an eighth of the indices there are.
@@ -83,22 +95,26 @@ fn operands_room(a: &Integer, b: &Integer) -> Result<(), Stop> {
 
 /// The sum of two integers.
 pub fn add(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
+    try_add(&mut Direct, a, b)
+}
+
+fn try_add<M: TableBuffer<u32>>(host: &mut M, a: &Integer, b: &Integer) -> Result<Integer, Stop> {
     operands_room(a, b)?;
     if a.negative == b.negative {
         Ok(signed(
             a.negative,
-            naturals::add(&a.magnitude, &b.magnitude),
+            naturals::try_add(host, &a.magnitude, &b.magnitude)?,
         ))
     } else {
         match naturals::compare(&a.magnitude, &b.magnitude) {
             Order::Less => Ok(signed(
                 b.negative,
-                naturals::subtract(&b.magnitude, &a.magnitude),
+                naturals::try_subtract(host, &b.magnitude, &a.magnitude)?,
             )),
             Order::Equal => Ok(zero()),
             Order::Greater => Ok(signed(
                 a.negative,
-                naturals::subtract(&a.magnitude, &b.magnitude),
+                naturals::try_subtract(host, &a.magnitude, &b.magnitude)?,
             )),
         }
     }
@@ -106,7 +122,16 @@ pub fn add(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
 
 /// The difference of two integers.
 pub fn subtract(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
-    add(a, &negate(b))
+    try_subtract(&mut Direct, a, b)
+}
+
+fn try_subtract<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Integer,
+    b: &Integer,
+) -> Result<Integer, Stop> {
+    let negative = try_negate(host, b)?;
+    try_add(host, a, &negative)
 }
 
 /// Two signs differ (Aeneas has no model of `!=` on booleans).
@@ -120,10 +145,18 @@ fn opposite(a: bool, b: bool) -> bool {
 
 /// The product of two integers.
 pub fn multiply(a: &Integer, b: &Integer) -> Result<Integer, Stop> {
+    try_multiply(&mut Direct, a, b)
+}
+
+fn try_multiply<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Integer,
+    b: &Integer,
+) -> Result<Integer, Stop> {
     operands_room(a, b)?;
     Ok(signed(
         opposite(a.negative, b.negative),
-        naturals::multiply(&a.magnitude, &b.magnitude),
+        naturals::try_multiply(host, &a.magnitude, &b.magnitude)?,
     ))
 }
 
@@ -136,21 +169,31 @@ pub struct Division {
 
 /// The Euclidean division of an integer by another, which is not zero.
 pub fn divide(a: &Integer, b: &Integer) -> Result<Division, Stop> {
+    try_divide(&mut Direct, a, b)
+}
+
+fn try_divide<M: TableBuffer<u32>>(
+    host: &mut M,
+    a: &Integer,
+    b: &Integer,
+) -> Result<Division, Stop> {
     if is_zero(b) {
         panic!("BUG: an integer is divided by zero in the Hermite normal form");
     }
     operands_room(a, b)?;
-    let division = naturals::divide(&a.magnitude, &b.magnitude);
+    let division = naturals::try_divide(host, &a.magnitude, &b.magnitude)?;
     if !a.negative || naturals::is_zero(&division.remainder) {
         Ok(Division {
             quotient: signed(opposite(a.negative, b.negative), division.quotient),
             remainder: signed(false, division.remainder),
         })
     } else {
-        let quotient = naturals::add(&division.quotient, &naturals::one());
+        let one = naturals::try_small(host, 1)?;
+        let quotient = naturals::try_add(host, &division.quotient, &one)?;
+        let remainder = naturals::try_subtract(host, &b.magnitude, &division.remainder)?;
         Ok(Division {
             quotient: signed(!b.negative, quotient),
-            remainder: signed(false, naturals::subtract(&b.magnitude, &division.remainder)),
+            remainder: signed(false, remainder),
         })
     }
 }
@@ -164,92 +207,129 @@ pub struct Pivot {
 }
 
 /// The row of `width` zeros.
-fn zeros(width: usize) -> Vec<Integer> {
-    let mut out = Vec::with_capacity(width);
+fn zeros<M: TableBuffer<Integer>>(host: &mut M, width: usize) -> Result<Vec<Integer>, Stop> {
+    let mut out = host.fresh(width)?;
     let mut i = 0;
     while i < width {
         out.push(zero());
         i += 1;
     }
-    out
+    Ok(out)
+}
+
+fn difference_at<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    a: &Integer,
+    q: &Integer,
+    b: &Integer,
+) -> Result<Integer, Stop> {
+    let p = try_multiply(host, q, b)?;
+    try_subtract(host, a, &p)
 }
 
 /// The row `a - q * b` of `width` entries.
-fn minus_multiple(
+fn minus_multiple<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
     a: &[Integer],
     q: &Integer,
     b: &[Integer],
     width: usize,
 ) -> Result<Vec<Integer>, Stop> {
     if is_zero(q) {
-        return Ok(copied(a, width));
+        return copied(host, a, width);
     }
-    let mut out = Vec::with_capacity(width);
+    let mut out = host.fresh(width)?;
     let mut i = 0;
     while i < width {
-        let p = multiply(q, &b[i])?;
-        out.push(subtract(&a[i], &p)?);
+        let difference = difference_at(host, &a[i], q, &b[i])?;
+        out.push(difference);
         i += 1;
     }
     Ok(out)
 }
 
-/// The row `a` of `width` entries.
-fn copied(a: &[Integer], width: usize) -> Vec<Integer> {
-    let mut out = Vec::with_capacity(width);
+/// Copy the row and its nested limb buffers.
+fn copied<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    a: &[Integer],
+    width: usize,
+) -> Result<Vec<Integer>, Stop> {
+    let mut out = host.fresh(width)?;
     let mut i = 0;
     while i < width {
-        out.push(a[i].clone());
+        let magnitude = naturals::try_copy(host, &a[i].magnitude.limbs)?;
+        out.push(Integer {
+            negative: a[i].negative,
+            magnitude,
+        });
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 /// The row `-a` of `width` entries.
-fn negated(a: &[Integer], width: usize) -> Vec<Integer> {
-    let mut out = Vec::with_capacity(width);
+fn negated<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    a: &[Integer],
+    width: usize,
+) -> Result<Vec<Integer>, Stop> {
+    let mut out = host.fresh(width)?;
     let mut i = 0;
     while i < width {
-        out.push(negate(&a[i]));
+        let negative = try_negate(host, &a[i])?;
+        out.push(negative);
         i += 1;
     }
-    out
+    Ok(out)
 }
 
 /// Euclid on two rows at a column: while the second is not zero there, the pair `(a, b)` becomes
 /// `(b, a - q * b)` with `q` the Euclidean quotient of their entries in the column. The second is
 /// then zero in the column, and the first is not, unless both were.
-fn euclid(
+fn euclid<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
     mut a: Vec<Integer>,
     mut b: Vec<Integer>,
     column: usize,
     width: usize,
 ) -> Result<(Vec<Integer>, Vec<Integer>), Stop> {
     while !is_zero(&b[column]) {
-        let q = divide(&a[column], &b[column])?.quotient;
-        let r = minus_multiple(&a, &q, &b, width)?;
+        let q = try_divide(host, &a[column], &b[column])?.quotient;
+        let r = minus_multiple(host, &a, &q, &b, width)?;
         a = b;
         b = r;
     }
     Ok((a, b))
 }
 
+fn reduce_pivot<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    pivot: &Pivot,
+    row: &[Integer],
+    column: usize,
+    width: usize,
+) -> Result<Pivot, Stop> {
+    let q = try_divide(host, &pivot.row[column], &row[column])?.quotient;
+    Ok(Pivot {
+        column: pivot.column,
+        row: minus_multiple(host, &pivot.row, &q, row, width)?,
+    })
+}
+
 /// The rows of the earlier pivots, each less the multiple of a new pivot at a column that leaves
 /// its entry there at least zero and below the pivot.
-fn reduced_above(
+fn reduced_above<M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Pivot>>(
+    host: &mut M,
     done: &[Pivot],
     row: &[Integer],
     column: usize,
     width: usize,
 ) -> Result<Vec<Pivot>, Stop> {
-    let mut out = Vec::new();
+    let mut out: Vec<Pivot> = host.fresh(done.len() + 1)?;
     let mut i = 0;
     while i < done.len() {
-        let q = divide(&done[i].row[column], &row[column])?.quotient;
-        out.push(Pivot {
-            column: done[i].column,
-            row: minus_multiple(&done[i].row, &q, row, width)?,
-        });
+        let reduced = reduce_pivot(host, &done[i], row, column, width)?;
+        out.push(reduced);
         i += 1;
     }
     Ok(out)
@@ -262,49 +342,95 @@ fn check_width(row: &[Integer], width: usize) {
     }
 }
 
+fn copy_matrix<M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Vec<Integer>>>(
+    host: &mut M,
+    vectors: &[Vec<Integer>],
+    width: usize,
+) -> Result<Vec<Vec<Integer>>, Stop> {
+    let mut rest: Vec<Vec<Integer>> = host.fresh(vectors.len())?;
+    let mut i = 0;
+    while i < vectors.len() {
+        check_width(&vectors[i], width);
+        let row = copied(host, &vectors[i], width)?;
+        rest.push(row);
+        i += 1;
+    }
+    Ok(rest)
+}
+
+fn reduce_column<
+    M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Vec<Integer>> + TableBuffer<Pivot>,
+>(
+    host: &mut M,
+    rest: &[Vec<Integer>],
+    mut done: Vec<Pivot>,
+    column: usize,
+    width: usize,
+) -> Result<(Vec<Pivot>, Vec<Vec<Integer>>), Stop> {
+    let (acc, others) = gather(host, rest, column, width)?;
+    if !is_zero(&acc[column]) {
+        let row = if is_negative(&acc[column]) {
+            negated(host, &acc, width)?
+        } else {
+            acc
+        };
+        done = reduced_above(host, &done, &row, column, width)?;
+        done.push(Pivot { column, row });
+    }
+    Ok((done, others))
+}
+
 /// The Hermite normal form of vectors of `width` entries, without its zero rows: the pivots in
 /// increasing columns, each row zero before its column and above zero at it, every other pivot
 /// row at least zero and below the pivot in that column. Its rows have the integer span of the
 /// vectors.
 pub fn hnf(vectors: &[Vec<Integer>], width: usize) -> Result<Vec<Pivot>, Stop> {
-    let mut rest: Vec<Vec<Integer>> = Vec::with_capacity(vectors.len());
-    let mut i = 0;
-    while i < vectors.len() {
-        check_width(&vectors[i], width);
-        rest.push(vectors[i].clone());
-        i += 1;
-    }
+    try_hnf(&mut Direct, vectors, width)
+}
+
+fn try_hnf<
+    M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Vec<Integer>> + TableBuffer<Pivot>,
+>(
+    host: &mut M,
+    vectors: &[Vec<Integer>],
+    width: usize,
+) -> Result<Vec<Pivot>, Stop> {
+    let mut rest = copy_matrix(host, vectors, width)?;
     let mut done: Vec<Pivot> = Vec::new();
     let mut column = 0;
     while column < width {
-        let (acc, others) = gather(&rest, column, width)?;
-        if !is_zero(&acc[column]) {
-            let row = if is_negative(&acc[column]) {
-                negated(&acc, width)
-            } else {
-                acc
-            };
-            done = reduced_above(&done, &row, column, width)?;
-            done.push(Pivot { column, row });
-        }
+        let (basis, others) = reduce_column(host, &rest, done, column, width)?;
+        done = basis;
         rest = others;
         column += 1;
     }
     Ok(done)
 }
 
+fn gather_row<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    acc: Vec<Integer>,
+    source: &[Integer],
+    column: usize,
+    width: usize,
+) -> Result<(Vec<Integer>, Vec<Integer>), Stop> {
+    let row = copied(host, source, width)?;
+    euclid(host, acc, row, column, width)
+}
+
 /// Euclid of the rows at a column, one after the other, into a row that starts as zeros: that
 /// row, which holds the greatest common divisor of the column, and the other rows, zero there.
-fn gather(
+fn gather<M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Vec<Integer>>>(
+    host: &mut M,
     rest: &[Vec<Integer>],
     column: usize,
     width: usize,
 ) -> Result<(Vec<Integer>, Vec<Vec<Integer>>), Stop> {
-    let mut acc = zeros(width);
-    let mut others: Vec<Vec<Integer>> = Vec::with_capacity(rest.len());
+    let mut acc = zeros(host, width)?;
+    let mut others: Vec<Vec<Integer>> = host.fresh(rest.len())?;
     let mut j = 0;
     while j < rest.len() {
-        let (a, b) = euclid(acc, rest[j].clone(), column, width)?;
+        let (a, b) = gather_row(host, acc, &rest[j], column, width)?;
         acc = a;
         others.push(b);
         j += 1;
@@ -312,37 +438,73 @@ fn gather(
     Ok((acc, others))
 }
 
+fn reduce_target<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    y: Vec<Integer>,
+    pivot: &Pivot,
+    width: usize,
+) -> Result<(Vec<Integer>, bool), Stop> {
+    let column = pivot.column;
+    let division = try_divide(host, &y[column], &pivot.row[column])?;
+    if is_zero(&division.remainder) {
+        let next = minus_multiple(host, &y, &division.quotient, &pivot.row, width)?;
+        Ok((next, true))
+    } else {
+        Ok((y, false))
+    }
+}
+
+fn is_zero_row(y: &[Integer], width: usize) -> bool {
+    let mut all_zero = true;
+    let mut j = 0;
+    while all_zero && j < width {
+        all_zero = is_zero(&y[j]);
+        j += 1;
+    }
+    all_zero
+}
+
 /// Whether a vector of `width` entries is in the integer span of the rows of a Hermite normal
 /// form: in column order, the entry at each pivot is a multiple of the pivot, and the vector less
 /// those multiples of the rows is zero.
 pub fn reduces(basis: &[Pivot], x: &[Integer], width: usize) -> Result<bool, Stop> {
+    try_reduces(&mut Direct, basis, x, width)
+}
+
+fn try_reduces<M: TableBuffer<Integer> + TableBuffer<u32>>(
+    host: &mut M,
+    basis: &[Pivot],
+    x: &[Integer],
+    width: usize,
+) -> Result<bool, Stop> {
     check_width(x, width);
-    let mut y = copied(x, width);
+    let mut y = copied(host, x, width)?;
     let mut divides = true;
     let mut i = 0;
     while divides && i < basis.len() {
-        let column = basis[i].column;
-        let division = divide(&y[column], &basis[i].row[column])?;
-        if is_zero(&division.remainder) {
-            y = minus_multiple(&y, &division.quotient, &basis[i].row, width)?;
-            i += 1;
-        } else {
-            divides = false;
-        }
+        let (next, exact) = reduce_target(host, y, &basis[i], width)?;
+        y = next;
+        divides = exact;
+        i += 1;
     }
-    let mut j = 0;
-    while divides && j < width {
-        divides = is_zero(&y[j]);
-        j += 1;
-    }
-    Ok(divides)
+    Ok(divides && is_zero_row(&y, width))
 }
 
 /// Whether an integer vector is in the integer span of a list of integer vectors of its width.
 pub fn member(vectors: &[Vec<Integer>], x: &[Integer]) -> Result<bool, Stop> {
+    try_member(&mut Direct, vectors, x)
+}
+
+pub(super) fn try_member<
+    M: TableBuffer<Integer> + TableBuffer<u32> + TableBuffer<Vec<Integer>> + TableBuffer<Pivot>,
+>(
+    host: &mut M,
+    vectors: &[Vec<Integer>],
+    x: &[Integer],
+) -> Result<bool, Stop> {
     let width = x.len();
-    let basis = hnf(vectors, width)?;
-    reduces(&basis, x, width)
+    let basis = try_hnf(host, vectors, width)?;
+    try_reduces(host, &basis, x, width)
 }
 
 #[cfg(test)]
@@ -498,6 +660,19 @@ mod tests {
             &[2, 3],
             &[&[0, 0, 2, 0], &[0, 0, 0, 1]],
         );
+    }
+
+    #[test]
+    fn refusing_a_span_allocation_preserves_the_request_prefix() {
+        use crate::eval::storage::Reservations;
+
+        let vectors = rows(&[&[-2, -4], &[4, 2]]);
+        for (target, expected) in [([-2, 2], true), ([2, 2], false)] {
+            let input = row(&target);
+            let found =
+                Reservations::check_prefixes(|host| super::try_member(host, &vectors, &input));
+            assert_eq!(found, expected);
+        }
     }
 
     #[test]

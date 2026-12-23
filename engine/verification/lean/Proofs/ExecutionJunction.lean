@@ -1,8 +1,9 @@
 module
-public import Proofs.ExecutionSources
+public import Proofs.ExecutionSourceReuse
 
 /-! A decisive Boolean needs only its value cell. Otherwise the checked
-operation merges every cause before looking for a reusable suffix. -/
+operation reuses the only contributing cell when its IDs certify
+uniqueness. The general merge preserves first occurrences. -/
 @[expose] public section
 
 open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
@@ -27,35 +28,49 @@ theorem JunctionHost.combined (b : JunctionHost host m live)
       ∃ reason, outcomes.try_combined host h os state = ok (.Err reason,h,next) ∧
         GrowthStop m (prior ++ writes) reason := by
   unfold outcomes.try_combined
-  obtain ⟨_,writes,mid,⟨ids,check,active,pass,direct,few⟩ | ⟨reason,check,stop⟩⟩ :=
-    b.merge.sources width here paid valid room rep
-  case inr =>
-    exact ⟨_,.sources writes,mid,.inr ⟨reason,by simp [check,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from],stop⟩⟩
-  simp only [outcomes.combined,direct,bind_ok,outcomes.violation_of,
-    core.slice.Slice.is_empty] at ordinary
-  have nonempty : ids.val ≠ [] := by
-    intro nil
-    simp [nil] at ordinary
-  simp [nonempty] at ordinary
-  obtain ⟨⟨id,dst⟩,create,rest⟩ := (bind_eq_ok ..).mp ordinary
-  simp [uncurry] at rest
-  obtain ⟨rfl,rfl⟩ := rest
-  obtain ⟨_,cost,next,call⟩ :=
-    b.collect.violation (sources := ids.deref) width active pass room valid.inv.few.1
-      (by simpa only [deref_val] using nonempty) create
-  refine ⟨_,.append (.sources writes) (.cell (by simpa only [deref_val] using few.le) cost),next,?_⟩
-  rw [← List.append_assoc]
-  have empty : alloc.vec.Vec.is_empty ids = ok false := by simp [alloc.vec.Vec.is_empty,nonempty]
-  rcases call with ⟨call,alive,success⟩ | ⟨reason,call,stop⟩
-  · exact .inl ⟨by simp [check,empty,massert,call,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch],alive,success⟩
-  · exact .inr ⟨reason,by simp [check,empty,massert,call,uncurry,
-      core.result.Result.Insts.CoreOpsTry.branch,
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-      core.convert.FromSame.from],stop⟩
+  obtain ⟨candidate,scan,info⟩ := sole_violation_spec valid rep
+  rw [scan,bind_ok]
+  cases candidate
+  case' some id =>
+    obtain ⟨ids,ordered,fetch,check,same⟩ := info id rfl
+    simp only [fetch,check,bind_ok]
+    cases ordered
+    case true =>
+      obtain ⟨ss,reuse,cell⟩ := same rfl
+      rw [reuse_combined valid room rep reuse cell] at ordinary
+      cases ok_injective ordinary
+      exact ⟨[],.empty,state,.inl ⟨rfl,by simpa using here,by simpa using paid⟩⟩
+    simp only [Bool.false_eq_true,ite_false]
+  all_goals
+    obtain ⟨_,writes,mid,⟨ids,check,active,pass,direct,few⟩ | ⟨reason,check,stop⟩⟩ :=
+      b.merge.sources width here paid valid room rep
+    case inr =>
+      exact ⟨_,.sources writes,mid,.inr ⟨reason,by simp [check,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from],stop⟩⟩
+    simp only [outcomes.combined,direct,bind_ok,outcomes.violation_of,
+      core.slice.Slice.is_empty] at ordinary
+    have nonempty : ids.val ≠ [] := by
+      intro nil
+      simp [nil] at ordinary
+    simp [nonempty] at ordinary
+    obtain ⟨⟨id,dst⟩,create,rest⟩ := (bind_eq_ok ..).mp ordinary
+    simp [uncurry] at rest
+    obtain ⟨rfl,rfl⟩ := rest
+    obtain ⟨_,cost,next,call⟩ :=
+      b.collect.violation (sources := ids.deref) width active pass room valid.inv.few.1
+        (by simpa only [deref_val] using nonempty) create
+    refine ⟨_,.append (.sources writes) (.cell (by simpa only [deref_val] using few.le) cost),next,?_⟩
+    rw [← List.append_assoc]
+    have empty : alloc.vec.Vec.is_empty ids = ok false := by simp [alloc.vec.Vec.is_empty,nonempty]
+    rcases call with ⟨call,alive,success⟩ | ⟨reason,call,stop⟩
+    · exact .inl ⟨by simp [check,empty,massert,call,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch],alive,success⟩
+    · exact .inr ⟨reason,by simp [check,empty,massert,call,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+        core.convert.FromSame.from],stop⟩
 
 theorem JunctionHost.result (b : JunctionHost host m live)
     (width : m.bits = Usize.numBits) (here : live state prior) (paid : Passed m prior)

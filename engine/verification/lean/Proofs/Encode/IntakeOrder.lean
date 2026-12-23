@@ -167,7 +167,7 @@ theorem defRoots_forall₂ {nodes : List ir.program.Node} {d : Nat} {A : Annotat
   unfold defRoots Definition.rootsOf
   refine List.rel_append ?_ ?_
   · rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
-    refine hD.1.imp fun m dm hm => ⟨hm.2.2.2, by simp [hm.1.1]⟩
+    refine hD.1.imp fun m dm hm => ⟨hm.2.2.2.1, by simp [hm.1.1]⟩
   · refine forall₂_flatMap hD.2.2 fun t _ tl _ ht => ?_
     rw [List.forall₂_map_left_iff, List.forall₂_map_right_iff]
     exact ht.2.imp fun row rl hr => ⟨hr.2, rfl⟩

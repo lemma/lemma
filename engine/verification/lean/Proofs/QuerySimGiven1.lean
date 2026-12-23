@@ -193,7 +193,7 @@ theorem SimWorlds.supplies {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : 
     (hag : LocalAgree w₁ w₂ O₁ O₂ ⟨Φ₁, .given l fb⟩) (hb : Φ₁.instance.argument l = none)
     (hΦ : FRel w₂ Φ₁ Φ₂) {K : Key} (hm : Key.Matches (Φ₁.keyOf l) K) (ho : O₂ K) :
     w₂.Supplies Φ₂ l :=
-  hW.sup₂ hΦ hag.sited ((IRel.argument_none (FRel.instance hΦ) l).mp hb) hm ho
+  hW.sup₂ hΦ hag.sited ((IRel.argument_none (FRel.instance hΦ) l) hb) hm ho
 
 theorem World.Supplies.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWorlds w₁ w₂ O₁ O₂)
     {Φ₁ Φ₂ : Frame} {l : Nat}

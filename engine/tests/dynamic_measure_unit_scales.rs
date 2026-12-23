@@ -976,7 +976,7 @@ rule band: 10 gbp ... 100 gbp
     let Some(Value::Range(range)) = response["band"].value() else {
         panic!("expected range")
     };
-    let (Value::Amount(left, _), Value::Amount(right, _)) = *range else {
+    let (Value::Amount(left, _), Value::Amount(right, _)) = range.into_pair() else {
         panic!("expected money endpoints")
     };
     assert!(Value::Number(left) == Decimal::new(86, 1));

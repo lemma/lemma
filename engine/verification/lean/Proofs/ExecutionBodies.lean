@@ -159,7 +159,7 @@ theorem StrictHost.bodies {op : Expr} {absorb : Option Bool} {answer : steps_lis
         rcases denied with ⟨rfl,fail⟩ | ⟨rfl,fail⟩ <;> exact ⟨bytes,fail⟩
     have reserved := BodyWrites.append (limit := limit) (.scan cost) (.buffer c.placeSize count_le)
     obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
-    unfold steps_lists.one_read copies.one_place alloc.vec.Vec.with_capacity at hrv
+    unfold copies.one_place alloc.vec.Vec.with_capacity at hrv
     obtain ⟨s3,⟨results,alive3,pass3⟩ | ⟨reason,results,bytes,denied⟩⟩ :=
       CopyTrace.checked_fresh c.results width ⟨alive2,pass2⟩ stop
     all_goals change plan.premises.TableBuffer.Blanket.fresh outcome.Outcome host s2 stop = _ at results

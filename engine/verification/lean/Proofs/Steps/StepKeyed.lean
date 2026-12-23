@@ -59,7 +59,8 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
         (ruleScan c (Memo.ofEntries es) Φ le index) r ⦄ := by
   obtain ⟨hmemo, hwf, hprog⟩ := stepEnv_parts hE
   have hroom := listRoom_of_env hE
-  unfold eval.steps_lists.step_keyed
+  rw [step_keyed_eq]
+  unfold eval.steps_lists.read_keys
   rcases list_operand_spec heap memo es place.frame l Φ le hmemo hwf hprog hΦ hle hroom with
     ⟨v, hv, hn, e, he⟩ | hlo
   · left
@@ -75,6 +76,7 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     have hg0 : Grew ctx.program.exprs.nodes.val heap heap 1 := (Grew.refl hwf).mono (by omega)
     cases lr with
     | Need p =>
+      simp only [Std.bind_ok,finishKeys,uncurry]
       right
       refine (spec_ok _).mpr ?_
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
@@ -89,9 +91,8 @@ theorem step_keyed_char (hraise : KdRaiseAllR) {ctx : eval.context.Ctx} {heap : 
     | Pass p o =>
       right
       dsimp only
-      obtain ⟨reads, hrd, hreads⟩ := spec_imp_exists (lb_one_read p)
-      rw [hrd]
-      simp only [Std.bind_ok]
+      obtain ⟨reads,hrd,hreads⟩ := direct_one_read p
+      simp only [hrd,Std.bind_ok,finishKeys,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
       refine (spec_ok _).mpr ?_
       cases hm : Memo.ofEntries es ⟨Φ, le⟩ with
       | none => rw [hm] at hmatch; exact hmatch.elim
@@ -236,7 +237,7 @@ theorem tailOk_of {c : Ctx}
     (hk : Keys c M ts rs os)
     (hgr : ∀ xs, os.mapM Outcome.value? = some xs → Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom)
     (hlast : ∀ xs, os.mapM Outcome.value? = some xs →
-      ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
+      ∀ rl, c.prog.parseRows xs.length xs = some rl → Lemma.Link.RowsKeyParts rl) :
     ScanRoom c Φ index rs os := by
   have limits := keyed_scan_room raw hk
   refine ⟨limits, ?_⟩
@@ -273,8 +274,8 @@ def KeyedGrowthRoom : Prop :=
     Kd2OutGrowth c Φ index xs ≤ 16 + 4 * stepRoom
 
 /-- The rows of the table that the values of the elements of `unique` and `index` make have keys
-with a range at most at their last place. -/
-def KeyedRangeLast : Prop :=
+with a common sequence of typed parts. -/
+def KeyedParts : Prop :=
   ∀ (c : Ctx) (es : List Entry) (Φ : Frame) (le : Expr) (index : Bool) (v : Value)
     (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
     Setup c c.ann → IsAnswer c es →
@@ -283,7 +284,7 @@ def KeyedRangeLast : Prop :=
       HasEntry E ⟨Φ, keyedExpr index le⟩) →
     Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
     listScan c (Memo.ofEntries es) ts = .done rs os → os.mapM Outcome.value? = some xs →
-    ∀ rl, c.prog.parseRows xs.length xs = some rl → ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2
+    ∀ rl, c.prog.parseRows xs.length xs = some rl → Lemma.Link.RowsKeyParts rl
 
 /-- The table that `unique` and `index` read has distinct rows, whose keys have the length of the key
 of their definition: the table of the answer `es` is the table of the reachable answer `E`
@@ -312,12 +313,29 @@ theorem suppliedCost_keyed (c : Ctx) (Φ : Frame) (index : Bool) (le : Expr) :
     suppliedCost c ⟨Φ, keyedExpr index le⟩ = 0 := by
   cases index <;> simp [suppliedCost, keyedExpr]
 
+theorem keyed_scan_ok (hRoom : KeyedGrowthRoom) {ctx heap c memo es place Φ le index}
+    (hE : StepEnv ctx heap c memo es)
+    (hpl : PlaceRep ctx.program.exprs.nodes.val heap place ⟨Φ,keyedExpr index le⟩)
+    (hEx : StepSide c (Memo.ofEntries es) ⟨Φ,keyedExpr index le⟩) :
+    ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
+      ts.length ≤ stepRoom → listScan c (Memo.ofEntries es) ts = .done rs os →
+      ScanRoom c Φ index rs os := by
+    intro v ts rs os hm hts hn30 hscan
+    exact tailOk_of hn30
+      (hEx.keyedRaw le (by cases index <;> simp [keyedExpr]) v ts rs os hm hts
+        ((listScan_done_iff c _ ts rs os).mp hscan))
+      ((listScan_done_iff c _ ts rs os).mp hscan)
+      (fun xs hxs => hRoom ctx heap c memo es place Φ le index v ts rs os xs hE hpl hEx hm hts
+        hscan hxs)
+      (fun xs hxs => hEx.keyedParts le (by cases index <;> simp [keyedExpr]) v ts rs os xs hm hts
+        ((listScan_done_iff c _ ts rs os).mp hscan) hxs)
+
 /-- `StepRefines.keyed`: the rule of `unique` and `index`. The hypotheses are `hraise`, the cells
-that `raise_all` adds (`KdRaiseAllR`), `hRoom`, that the cells of a source of a violation
+that `try_key_issues` adds (`KdRaiseAllR`), `hRoom`, that the cells of a source of a violation
 that the rule raises have room in the heap, and `hCount`, that the cells of the end of the rule are
 within the bound of `StepAt`. That the table that the rule reads has distinct rows and that the keys
-of the rows have a range at most at their last place are `StepSide.keyedTable` and
-`StepSide.keyedRangeLast`. -/
+of the rows have a common sequence of typed parts are `StepSide.keyedTable` and
+`StepSide.keyedParts`. -/
 theorem stepAt_keyed (hraise : KdRaiseAllR) (hRoom : KeyedGrowthRoom) (hCount : KeyedCount) :
     StepRefines.keyed := by
   apply kk_stepAt_of_body
@@ -349,18 +367,7 @@ theorem stepAt_keyed (hraise : KdRaiseAllR) (hRoom : KeyedGrowthRoom) (hCount : 
       Distinct rl ∧ ∀ r ∈ rl, c.prog.keyLen r.1.definition = some r.2.length := by
     intro x hx rl hxr
     exact hEx.keyedTable le (by cases index <;> simp [keyedExpr]) rl (by rw [hx, hxr])
-  have hOk : ∀ v ts rs os, Memo.ofEntries es ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts →
-      ts.length ≤ stepRoom → listScan c (Memo.ofEntries es) ts = .done rs os →
-      ScanRoom c Φ index rs os := by
-    intro v ts rs os hm hts hn30 hscan
-    exact tailOk_of hn30
-      (hEx.keyedRaw le (by cases index <;> simp [keyedExpr]) v ts rs os hm hts
-        ((listScan_done_iff c _ ts rs os).mp hscan))
-      ((listScan_done_iff c _ ts rs os).mp hscan)
-      (fun xs hxs => hRoom ctx heap c memo es place Φ le index v ts rs os xs hE hpl hEx hm hts
-        hscan hxs)
-      (fun xs hxs => hEx.keyedRangeLast le (by cases index <;> simp [keyedExpr]) v ts rs os xs hm hts
-        ((listScan_done_iff c _ ts rs os).mp hscan) hxs)
+  have hOk := keyed_scan_ok hRoom hE hpl hEx
   have hch := step_keyed_char hraise hE place a index Φ le hΦ hle hOk hTab'
   apply kk_body_of_char
   · intro s heap' hok

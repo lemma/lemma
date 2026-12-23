@@ -6,17 +6,18 @@ use crate::eval::storage::{reserve, Stop, Storage};
 use crate::eval::table::KeyTable;
 use crate::ir::annotations::Annotations;
 use crate::ir::program::{Factor, MeasureDecl, Node, Program};
-use crate::ir::syntax::{Elem, Meas, Op, Ty};
+use crate::ir::syntax::{same_ty, Elem, Meas, Op, Ty};
 use crate::math::rationals;
 use crate::plan::measures::{declaration, try_dim};
 use crate::plan::occurrences::{
-    applications, arguments_of, labels_of_arguments, occurrences, Application, Direct,
+    all_occurrences, applications, arguments_of, labels_of_arguments, occurrences, root_annotation,
+    Application, Direct, Occurrence,
 };
 use crate::plan::reports::ReportBuffer;
 use crate::plan::scope::sealed;
 use crate::plan::types::{contains, is_instance, ty_wf};
 use crate::plan::typing::{typed_with, Scope};
-use crate::plan::{member_ann, size_ann};
+use crate::plan::{ann_rank, member_ann, size_ann};
 
 /// `P.root < P.definitions.length` (`Spot.Holds .typing .program`).
 pub fn program_root_ok(program: &Program) -> bool {
@@ -369,6 +370,106 @@ fn instance_given_ok(program: &Program, facts: &Facts, d: usize, mi: usize) -> b
     ok
 }
 
+fn row_rank(annotations: &Annotations, roots: Option<&KeyTable>, d: usize, label: usize) -> usize {
+    let a = match roots {
+        Some(table) => root_annotation(annotations, table, d, label),
+        None => member_ann(annotations, d, label),
+    };
+    ann_rank(annotations, a)
+}
+
+/// Equal-rank jumps must have one direction. An inherited argument
+/// shortens the owner path, so no projection at that rank may go down.
+fn descends_at(
+    program: &Program,
+    annotations: &Annotations,
+    roots: Option<&KeyTable>,
+    entries: &[Occurrence],
+    rank: usize,
+) -> bool {
+    let mut found = false;
+    let mut j = 0;
+    while !found && j < entries.len() {
+        let o = entries[j];
+        if ann_rank(annotations, o.ann) == rank {
+            if let Node::Project(_, label, defs, _) = &program.exprs.nodes[o.expr] {
+                let mut k = 0;
+                while !found && k < defs.len() {
+                    found = row_rank(annotations, roots, defs[k], *label) == rank;
+                    k += 1;
+                }
+            }
+        }
+        j += 1;
+    }
+    found
+}
+
+pub(super) fn row_arguments_ok(
+    index: Option<&KeyTable>,
+    roots: Option<&KeyTable>,
+    program: &Program,
+    annotations: &Annotations,
+    entries: &[Occurrence],
+    d: usize,
+    mi: usize,
+) -> bool {
+    let list = &program.definitions[d].members[mi];
+    let args = &list.row_arguments;
+    if args.is_empty() {
+        return true;
+    }
+    if !is_given_node(program, list.expr) {
+        return false;
+    }
+    let row = match rows_of(&list.ty) {
+        Some(r) => r,
+        None => return false,
+    };
+    if row >= program.definitions.len() {
+        return false;
+    }
+    let recursive = d == row && matches!(&list.ty, Ty::List(Elem::Row(_)));
+    let mut i = 0;
+    loop {
+        if i >= args.len() {
+            return true;
+        }
+        let (target, source) = args[i];
+        if list.binds_before(target, i) || contains(&program.definitions[row].key, target) {
+            return false;
+        }
+        let child = match declaration(index, program, row, target) {
+            Some(m) => &program.definitions[row].members[m],
+            None => return false,
+        };
+        let owner = match declaration(index, program, d, source) {
+            Some(m) => &program.definitions[d].members[m],
+            None => return false,
+        };
+        if !is_given_node(program, child.expr) || !same_ty(&owner.ty, &child.ty) {
+            return false;
+        }
+        match &child.ty {
+            Ty::Elem(e) | Ty::List(e) => {
+                if is_instance(e) {
+                    return false;
+                }
+            }
+            Ty::Keyed(_, _) => return false,
+        }
+        let parent_rank = row_rank(annotations, roots, d, source);
+        let child_rank = row_rank(annotations, roots, row, target);
+        if parent_rank > child_rank
+            || (parent_rank == child_rank
+                && (!recursive || descends_at(program, annotations, roots, entries, parent_rank)))
+        {
+            return false;
+        }
+        i += 1;
+    }
+}
+
 /// `Program.MemberOk A d m` for the member at the index `mi` of the definition `d`, with the
 /// facts of the program.
 pub fn member_ok_with(
@@ -394,6 +495,18 @@ pub fn member_ok_with(
             &scope,
             expr,
             &program.definitions[d].members[mi].ty,
+        );
+    }
+    if ok && !program.definitions[d].members[mi].row_arguments.is_empty() {
+        let occs = all_occurrences(program, annotations);
+        ok = row_arguments_ok(
+            index,
+            None,
+            program,
+            annotations,
+            &occs[d].walk.entries,
+            d,
+            mi,
         );
     }
     ok = ok && given_placement_ok(program, annotations, d, mi);

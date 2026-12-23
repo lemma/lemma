@@ -18,7 +18,7 @@ namespace Lemma.Size
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible
 
-variable {z : Sizes} {P b : Nat} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
+variable {origin : eval.heap.Heap} {collect : Bool} {z : Sizes} {P b : Nat} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
   {ms ms' : eval.query.machine.Musts} {W W' W'' : eval.query.world.World} {heap heap' heap'' : eval.heap.Heap}
   {ps ps' : List Place} {π : Place} {pi : eval.outcome.Place}
 
@@ -133,7 +133,7 @@ theorem record_cut (E : CutEnv nodes c dp z P b) {w : Late.World} (hS : Stage (b
     Post (eval.query.world.World.record W heap pi) fun r => OnErr r.1 (Full (owedCut P b W heap)) ∧
       ∀ q, r.1 = .Ok q → owedCut P b r.2.1 r.2.2 ≤ owedCut P b W heap ∧ Held z.C z.ctx r.2.1 r.2.2 ∧
         RecCap z.C r.2.2.cells.val q := by
-  unfold eval.query.world.World.record
+  rw [Lemma.Link.WorldEnsure.record_eq]
   refine post_bind (ensure_cut E hS hc hC R hp hm) ?_
   rintro ⟨r, W1, heap1⟩ ⟨h1, h2⟩
   dsimp only at h1 h2 ⊢
@@ -189,7 +189,7 @@ theorem project_set_size (E : CutEnv nodes c dp z P b) (T : St (some z) nodes c 
   obtain ⟨s2, g4, g5⟩ := h2 rc rfl
   have s2 := s2.trans s1
   dsimp only
-  refine post_bind (eval_query_machine_insts_of heap2 rc.rep g5.rep) fun js hjs => ?_
+  refine post_bind (eval_query_world_insts_of heap2 rc.rep g5.rep) fun js hjs => ?_
   refine post_bind (eval_query_machine_member_places _ heap2 _ _) ?_
   rintro ⟨r, heap3⟩ ⟨h3, h4, h5⟩
   have hjl : (alloc.vec.Vec.deref js).val.length ≤ z.C.insts := by rwa [Lemma.Proofs.deref_val]
@@ -333,7 +333,7 @@ theorem must_compute_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
 
 /-- **`Musts::advance`** -/
 theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
-    (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} (I : Rnd (some z) nodes c dp S0 S ms W heap ps)
+    (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} (I : Rnd origin collect (some z) nodes c dp S0 S ms W heap ps)
     (hroom : heap.cells.val.length ≤ heapRoom)
     {id : Usize} {π : Place} (hi : ps[id.val]? = some π) (hg : Gd c dp π) (hm : z.G π)
     (hs : Sorted π.frame) (hw : ∀ σ, NG c dp π σ → Wait ms ps σ ∨ σ = π → AtRow σ)
@@ -355,7 +355,7 @@ theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
   refine post_bind (post_spec (hold_spec I.st.musts I.st.world.room id hidl)) ?_
   rintro ms1 ⟨M1, hpad, hlt⟩
   have hs1 : Stp nodes ms W heap ps ms1 W1 heap ps := ⟨hst1, hpad⟩
-  have I1 : Rnd (some z) nodes c dp S0 S ms1 W1 heap ps := I.step ⟨hW1, M1⟩ hs1
+  have I1 : Rnd origin collect (some z) nodes c dp S0 S ms1 W1 heap ps := I.step ⟨hW1, M1⟩ hs1
   have hlw : id.val < ms1.waiting.val.length := by rw [M1.waitingLen]; exact hlt
   have hlp : id.val < ms1.possible.val.length := by rw [M1.possibleLen]; exact hlt
   rw [vec_index_mut_ok (List.getElem?_eq_getElem hlw), bind_ok]
@@ -388,7 +388,7 @@ theorem must_advance_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
 
 /-- The places under way that the rule of the place on top reads are those of a row. -/
 theorem must_rows {Z : Option Sizes} {S0 : Place → Set Key} {π₀ : Place} {stack : alloc.vec.Vec Usize}
-    {st act : List Place} (I : RInv Z nodes c dp π₀ S0 S ms W heap ps stack (π :: st) act) {σ : Place}
+    {st act : List Place} (I : RInv origin collect Z nodes c dp π₀ S0 S ms W heap ps stack (π :: st) act) {σ : Place}
     (hσ : NG c dp π σ) (hw : Wait ms ps σ ∨ σ = π) : AtRow σ := by
   obtain ⟨act1, hact1, hlay1, hhead⟩ : ∃ act1, (∀ σ, σ ∈ act ∨ σ = π ↔ σ = π ∨ σ ∈ act1) ∧
       Lay (μ (base c dp) c.ann) st act1 ∧ (∀ σ ∈ act1.head?, Under (μ (base c dp) c.ann) σ π) := by
@@ -411,7 +411,7 @@ def mustStepAdds (e insts : Nat) : Nat := e + 4 * insts + 1
 /-- **`must_step`** adds at most `mustStepAdds` to what is owed, and at most `insts + 1` ids to the stack. -/
 theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (hδ : (bare c).δ = δRust) {S0 : Place → Set Key} {π₀ : Place} {stack : alloc.vec.Vec Usize}
-    {st act : List Place} (I : RInv (some z) nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ [])
+    {st act : List Place} (I : RInv origin collect (some z) nodes c dp π₀ S0 S ms W heap ps stack st act) (hne : st ≠ [])
     {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
     Post (eval.query.machine.must_step ms W heap stack) fun r =>
       OnErr r.1 (Full (owedCut P b W heap + stack.val.length + mustStepAdds e z.C.insts)) ∧
@@ -466,7 +466,7 @@ theorem must_step_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     (List.getElem?_eq_some_iff.mp htopπ).1)) ?_
   rintro ms1 ⟨M1, hpad, hlt⟩
   have hs1 : Stp nodes ms W heap ps ms1 W heap ps := ⟨hstep_refl I.rnd.st.world.wf, hpad⟩
-  have I1 : Rnd (some z) nodes c dp S0 S ms1 W heap ps := I.rnd.step ⟨I.rnd.st.world, M1⟩ hs1
+  have I1 : Rnd origin collect (some z) nodes c dp S0 S ms1 W heap ps := I.rnd.step ⟨I.rnd.st.world, M1⟩ hs1
   obtain ⟨fb, hb⟩ : ∃ fb, ms1.finished.val[top.val]? = some fb :=
     ⟨_, List.getElem?_eq_getElem (by rw [M1.finishedLen]; exact hlt)⟩
   rw [vec_index_ok hb, bind_ok]

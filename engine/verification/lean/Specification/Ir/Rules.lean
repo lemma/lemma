@@ -77,6 +77,7 @@ structure Evidence where
   /-- The application with a name in a definition: the member whose expression it is in (none for
   the size of a unit), and the expression. -/
   application : Nat → Nat → Option (Option Nat × Expr)
+  rowArguments : Nat → Nat → List (Nat × Nat)
 
 /-- What evaluation is of: a program, a request, the working precision, and the annotations of the
 plan. The evidence of the ranking and the sites is a function of the program and the
@@ -143,6 +144,22 @@ def Frame.extend (f : Frame) (op : Expr) (t : Thunk) (j : Nat) : Frame :=
 
 def Definition.member (D : Definition) (l : Nat) : Option MemberDecl :=
   D.members.find? (·.label = l)
+
+namespace RecursiveRows
+
+def capture (D : Definition) (i : Instance) (args : List (Nat × Nat)) :
+    List (Nat × Thunk) :=
+  args.filterMap fun a => (D.member a.2).map fun m =>
+    (a.1, Thunk.pending m.expr (i.frame a.2))
+
+end RecursiveRows
+
+def Program.rowArguments (P : Program) (d l : Nat) : List (Nat × Nat) :=
+  ((P.definitions[d]?).bind (·.member l)).toList.flatMap (·.rowArguments)
+
+def Program.rowInstance (P : Program) (i : Instance) (l r j : Nat) : Instance :=
+  .mk r (i.path ++ [.label l, .position j]) ((P.definitions[i.definition]?).toList.flatMap
+    fun D => RecursiveRows.capture D i (P.rowArguments i.definition l))
 
 /-- The size of the unit `u` in the table of the measure `m` that a definition holds. -/
 def Definition.size (D : Definition) (m u : Nat) : Option Expr :=

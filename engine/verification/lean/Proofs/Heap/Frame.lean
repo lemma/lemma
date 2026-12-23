@@ -211,70 +211,75 @@ theorem okTo_sizes_of (vs : Slice Usize) (count : Usize) :
     eval.units.try_sizes_of_loop.body
   okto [okTo_try_num_of he]
 
-theorem okTo_keyed_check_range_last_loop_body (key : Slice Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.check_range_last_loop.body hp key k)
-      (eval.keyed.check_range_last_loop.body hp' key k) := by
-  unfold eval.keyed.check_range_last_loop.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he]
-
-theorem okTo_keyed_check_range_last_loop (key : Slice Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.check_range_last_loop hp key k)
-      (eval.keyed.check_range_last_loop hp' key k) := by
-  unfold eval.keyed.check_range_last_loop
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_check_range_last_loop_body he]
-
-theorem okTo_keyed_check_range_last (key : Slice Std.Usize) :
-    OkTo (eval.keyed.check_range_last hp key)
-      (eval.keyed.check_range_last hp' key) := by
-  unfold eval.keyed.check_range_last
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_check_range_last_loop he]
-
 theorem okTo_orders_number_of (value : Std.Usize) (ratio : Bool) :
     OkTo (eval.orders.number_of hp value ratio)
       (eval.orders.number_of hp' value ratio) := by
   unfold eval.orders.number_of
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_heap_Heap_rational he]
 
+theorem okTo_try_op_cmp {M} (slot : plan.premises.TableBuffer M U32) (s : M) (a b : Usize) :
+    OkTo (eval.orders.try_op_cmp slot s hp a b)
+      (eval.orders.try_op_cmp slot s hp' a b) := by
+  unfold eval.orders.try_op_cmp
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he,
+    okTo_orders_number_of he, okTo_heap_Heap_words_of he, okTo_try_rational he]
+
 theorem okTo_orders_op_cmp (a : Std.Usize) (b : Std.Usize) :
     OkTo (eval.orders.op_cmp hp a b)
       (eval.orders.op_cmp hp' a b) := by
-  unfold eval.orders.op_cmp eval.orders.try_op_cmp
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_number_of he, okTo_heap_Heap_words_of he, okTo_try_rational he]
+  unfold eval.orders.op_cmp
+  okto [okTo_try_op_cmp he]
 
-theorem okTo_keyed_same_points_loop_body (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.same_points_loop.body hp a b ranges same r k)
-      (eval.keyed.same_points_loop.body hp' a b ranges same r k) := by
-  unfold eval.keyed.same_points_loop.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_op_cmp he]
+theorem okTo_keyed_same_points_loop_body {M} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
+    OkTo (eval.keyed.try_same_points_loop.body slot hp a b ranges s same r k)
+      (eval.keyed.try_same_points_loop.body slot hp' a b ranges s same r k) := by
+  unfold eval.keyed.try_same_points_loop.body
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_try_op_cmp he]
 
-theorem okTo_keyed_same_points_loop (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.same_points_loop hp a b ranges same r k)
-      (eval.keyed.same_points_loop hp' a b ranges same r k) := by
-  unfold eval.keyed.same_points_loop
+theorem okTo_keyed_same_points_loop {M} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) (same : Bool) (r : Std.Usize) (k : Std.Usize) :
+    OkTo (eval.keyed.try_same_points_loop slot hp a b ranges s same r k)
+      (eval.keyed.try_same_points_loop slot hp' a b ranges s same r k) := by
+  unfold eval.keyed.try_same_points_loop
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_same_points_loop_body he]
 
-theorem okTo_keyed_same_points (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) :
-    OkTo (eval.keyed.same_points hp a b ranges)
-      (eval.keyed.same_points hp' a b ranges) := by
-  unfold eval.keyed.same_points
+theorem okTo_keyed_same_points {M} (slot : plan.premises.TableBuffer M U32) (s : M)
+    (a : Slice Std.Usize) (b : Slice Std.Usize) (ranges : Slice Std.Usize) :
+    OkTo (eval.keyed.try_same_points slot hp a b ranges s)
+      (eval.keyed.try_same_points slot hp' a b ranges s) := by
+  unfold eval.keyed.try_same_points
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_same_points_loop he]
 
-theorem okTo_keyed_group_of_loop_body (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v1 : alloc.vec.Vec (Option Std.Usize)) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (row : Std.Usize) (ranges : Slice Std.Usize) («at» : Option Std.Usize) (found : Option Std.Usize) (looking : Bool) :
-    OkTo (eval.keyed.group_of_loop.body hp v v1 rows vs row ranges «at» found looking)
-      (eval.keyed.group_of_loop.body hp' v v1 rows vs row ranges «at» found looking) := by
-  unfold eval.keyed.group_of_loop.body
+theorem okTo_keyed_group_of_loop_body {M} (slot : plan.premises.TableBuffer M U32)
+    (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (groups : Slice (alloc.vec.Vec Std.Usize)) (next : Slice (Option Std.Usize))
+    (key ranges : Slice Std.Usize) (s : M) (at0 : Option Std.Usize) :
+    OkTo (eval.keyed.try_find_group_loop.body slot hp rows vs groups next key ranges at0 s)
+      (eval.keyed.try_find_group_loop.body slot hp' rows vs groups next key ranges at0 s) := by
+  unfold eval.keyed.try_find_group_loop.body
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_same_points he]
 
-theorem okTo_keyed_group_of_loop (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v1 : alloc.vec.Vec (Option Std.Usize)) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (row : Std.Usize) (ranges : Slice Std.Usize) («at» : Option Std.Usize) (found : Option Std.Usize) (looking : Bool) :
-    OkTo (eval.keyed.group_of_loop hp v v1 rows vs row ranges «at» found looking)
-      (eval.keyed.group_of_loop hp' v v1 rows vs row ranges «at» found looking) := by
-  unfold eval.keyed.group_of_loop
+theorem okTo_keyed_group_of_loop {M} (slot : plan.premises.TableBuffer M U32)
+    (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (groups : Slice (alloc.vec.Vec Std.Usize)) (next : Slice (Option Std.Usize))
+    (key ranges : Slice Std.Usize) (s : M) (at0 : Option Std.Usize) :
+    OkTo (eval.keyed.try_find_group_loop slot at0 hp rows vs groups next key ranges s)
+      (eval.keyed.try_find_group_loop slot at0 hp' rows vs groups next key ranges s) := by
+  unfold eval.keyed.try_find_group_loop
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_group_of_loop_body he]
 
-theorem okTo_keyed_group_of (index : eval.keyed.KeyedIndex) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (key : (Std.Usize × Std.Usize × Std.Usize)) (row : Std.Usize) (ranges : Slice Std.Usize) :
-    OkTo (eval.keyed.group_of hp index rows vs key row ranges)
-      (eval.keyed.group_of hp' index rows vs key row ranges) := by
-  unfold eval.keyed.group_of
+theorem okTo_keyed_group_of {M} (table : eval.table.IndexBuffer M)
+    (limbs : plan.premises.TableBuffer M U32)
+    (groups : plan.typing.Slot M (alloc.vec.Vec Usize))
+    (links : plan.typing.Slot M (Option Usize))
+    (index : eval.keyed.KeyedIndex)
+    (rows : Slice eval.heap.Row)
+    (vs : Slice Usize)
+    (key : (Usize × Usize × Usize))
+    (probe : ((Slice Usize) × (Slice Usize)))
+    (host : M) :
+    OkTo (eval.keyed.group_of table limbs groups links hp index rows vs key probe host)
+      (eval.keyed.group_of table limbs groups links hp' index rows vs key probe host) := by
+  unfold eval.keyed.group_of eval.keyed.try_find_group
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_group_of_loop he]
 
 theorem okTo_orders_mix_scalar (h : Std.Usize) (value : Std.Usize) :
@@ -307,53 +312,74 @@ theorem okTo_orders_sc_kind (value : Std.Usize) :
   unfold eval.orders.sc_kind
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he]
 
-theorem okTo_keyed_shape_of (part : Std.Usize) :
-    OkTo (eval.keyed.shape_of hp part)
-      (eval.keyed.shape_of hp' part) := by
-  unfold eval.keyed.shape_of
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_orders_op_cmp he, okTo_orders_sc_kind he]
+theorem okTo_candidate_shape (part : Usize) :
+    OkTo (eval.keyed.candidate_shape hp part) (eval.keyed.candidate_shape hp' part) := by
+  unfold eval.keyed.candidate_shape
+  okto [okTo_cell he, okTo_orders_sc_kind he]
+
+theorem okTo_keyed_try_shape_of {M} (limbs : plan.premises.TableBuffer M U32)
+    (part : Usize)
+    (host : M) :
+    OkTo (eval.keyed.try_shape_of limbs hp part host)
+      (eval.keyed.try_shape_of limbs hp' part host) := by
+  unfold eval.keyed.try_shape_of
+  okto [okTo_candidate_shape he, okTo_try_op_cmp he]
 
 theorem okTo_keyed_kind_and_start (part : Std.Usize) :
     OkTo (eval.keyed.kind_and_start hp part)
       (eval.keyed.kind_and_start hp' part) := by
   unfold eval.keyed.kind_and_start
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_shape_of he]
+  okto [okTo_candidate_shape he]
 
-theorem okTo_keyed_keyed_index_loop0_loop0_body (key : Slice Std.Usize) (ok1 : Bool) (ranges : alloc.vec.Vec Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop0_loop0.body hp key ok1 ranges k)
-      (eval.keyed.keyed_index_loop0_loop0.body hp' key ok1 ranges k) := by
-  unfold eval.keyed.keyed_index_loop0_loop0.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_shape_of he]
+theorem okTo_keyed_group_tag (key : Slice Usize)
+    (ranges : Slice Usize) (shapes : Slice (alloc.vec.Vec Usize)) :
+    OkTo (eval.keyed.group_tag hp key ranges shapes)
+      (eval.keyed.group_tag hp' key ranges shapes) := by
+  unfold eval.keyed.group_tag
+  okto [okTo_keyed_kind_and_start he, okTo_keyed_hash_points he]
 
-theorem okTo_keyed_keyed_index_loop0_loop0 (key : Slice Std.Usize) (ok1 : Bool) (ranges : alloc.vec.Vec Std.Usize) (k : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop0_loop0 hp key ok1 ranges k)
-      (eval.keyed.keyed_index_loop0_loop0 hp' key ok1 ranges k) := by
-  unfold eval.keyed.keyed_index_loop0_loop0
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop0_loop0_body he]
+theorem okTo_keyed_index_shapes_loop_body {M} (slots : plan.typing.Slot M Usize)
+    (limbs : plan.premises.TableBuffer M U32)
+    (key : Slice Usize)
+    (host : M)
+    (ranges : alloc.vec.Vec Usize)
+    (k : Usize) :
+    OkTo (eval.keyed.index_shapes_loop.body slots limbs hp key host ranges k)
+      (eval.keyed.index_shapes_loop.body slots limbs hp' key host ranges k) := by
+  unfold eval.keyed.index_shapes_loop.body
+  okto [okTo_keyed_try_shape_of he]
 
-theorem okTo_keyed_keyed_index_loop0_body (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (kt : eval.table.KeyTable) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v1 : alloc.vec.Vec (Option Std.Usize)) (v2 : alloc.vec.Vec (Std.Usize × Std.Usize)) (kt1 : eval.table.KeyTable) (spans : alloc.vec.Vec (Option Std.Usize)) (i : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop0.body hp rows vs kt v v1 v2 kt1 spans i)
-      (eval.keyed.keyed_index_loop0.body hp' rows vs kt v v1 v2 kt1 spans i) := by
-  unfold eval.keyed.keyed_index_loop0.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_kind_and_start he, okTo_keyed_group_of he, okTo_keyed_check_range_last he, okTo_keyed_keyed_index_loop0_loop0 he, okTo_keyed_hash_points he]
+theorem okTo_keyed_index_shapes_loop {M} (slots : plan.typing.Slot M Usize)
+    (limbs : plan.premises.TableBuffer M U32)
+    (key : Slice Usize)
+    (host : M)
+    (ranges : alloc.vec.Vec Usize)
+    (k : Usize) :
+    OkTo (eval.keyed.index_shapes_loop slots limbs hp key host ranges k)
+      (eval.keyed.index_shapes_loop slots limbs hp' key host ranges k) := by
+  unfold eval.keyed.index_shapes_loop
+  okto [okTo_keyed_index_shapes_loop_body he]
 
-theorem okTo_keyed_keyed_index_loop0 (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (kt : eval.table.KeyTable) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (v1 : alloc.vec.Vec (Option Std.Usize)) (v2 : alloc.vec.Vec (Std.Usize × Std.Usize)) (kt1 : eval.table.KeyTable) (spans : alloc.vec.Vec (Option Std.Usize)) (i : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop0 hp rows vs kt v v1 v2 kt1 spans i)
-      (eval.keyed.keyed_index_loop0 hp' rows vs kt v v1 v2 kt1 spans i) := by
-  unfold eval.keyed.keyed_index_loop0
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop0_body he]
+theorem okTo_keyed_index_shapes {M} (slots : plan.typing.Slot M Usize)
+    (limbs : plan.premises.TableBuffer M U32)
+    (key : Slice Usize)
+    (host : M) :
+    OkTo (eval.keyed.index_shapes slots limbs hp key host)
+      (eval.keyed.index_shapes slots limbs hp' key host) := by
+  unfold eval.keyed.index_shapes
+  okto [okTo_keyed_index_shapes_loop he]
 
-theorem okTo_keyed_keyed_index_loop1_loop0_body (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (p : Std.Usize) (members : alloc.vec.Vec Std.Usize) (starts : alloc.vec.Vec Std.Usize) (m : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop1_loop0.body hp rows vs p members starts m)
-      (eval.keyed.keyed_index_loop1_loop0.body hp' rows vs p members starts m) := by
-  unfold eval.keyed.keyed_index_loop1_loop0.body
+theorem okTo_keyed_range_order_loop_body (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (members : Slice Std.Usize) (p : Std.Usize) (starts : alloc.vec.Vec Std.Usize) (m : Std.Usize) :
+    OkTo (eval.keyed.range_order_loop.body hp rows vs members p starts m)
+      (eval.keyed.range_order_loop.body hp' rows vs members p starts m) := by
+  unfold eval.keyed.range_order_loop.body
   okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_kind_and_start he]
 
-theorem okTo_keyed_keyed_index_loop1_loop0 (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (p : Std.Usize) (members : alloc.vec.Vec Std.Usize) (starts : alloc.vec.Vec Std.Usize) (m : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop1_loop0 hp rows vs p members starts m)
-      (eval.keyed.keyed_index_loop1_loop0 hp' rows vs p members starts m) := by
-  unfold eval.keyed.keyed_index_loop1_loop0
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop1_loop0_body he]
+theorem okTo_keyed_range_order_loop (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (members : Slice Std.Usize) (p : Std.Usize) (starts : alloc.vec.Vec Std.Usize) (m : Std.Usize) :
+    OkTo (eval.keyed.range_order_loop hp rows vs members p starts m)
+      (eval.keyed.range_order_loop hp' rows vs members p starts m) := by
+  unfold eval.keyed.range_order_loop
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_range_order_loop_body he]
 
 theorem okTo_orders_goes_after {M} (limbs : plan.premises.TableBuffer M U32)
     (descending : Bool)
@@ -446,30 +472,116 @@ theorem okTo_orders_try_sorted_positions {M} (limbs : plan.premises.TableBuffer 
   unfold eval.orders.try_sorted_positions
   okto [okTo_orders_try_sorted_positions_loop1 he]
 
-theorem okTo_orders_sorted_positions(descending : Bool)
-    (vs : Slice Std.Usize) :
-    OkTo (eval.orders.sorted_positions hp descending vs)
-      (eval.orders.sorted_positions hp' descending vs) := by
-  unfold eval.orders.sorted_positions
-  okto [okTo_orders_try_sorted_positions he]
+theorem okTo_keyed_range_order {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize)
+    (members : Slice Std.Usize) (p : Std.Usize) (s : M) :
+    OkTo (eval.keyed.range_order limbs slots hp rows vs members p s)
+      (eval.keyed.range_order limbs slots hp' rows vs members p s) := by
+  unfold eval.keyed.range_order
+  okto [okTo_keyed_range_order_loop he, okTo_orders_try_sorted_positions he]
 
-theorem okTo_keyed_keyed_index_loop1_body (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (spans : alloc.vec.Vec (Option Std.Usize)) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (g : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop1.body hp rows vs spans v g)
-      (eval.keyed.keyed_index_loop1.body hp' rows vs spans v g) := by
-  unfold eval.keyed.keyed_index_loop1.body
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop1_loop0 he, okTo_orders_sorted_positions he]
+theorem okTo_keyed_sort_groups_loop0_body {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize)
+    (spans : alloc.vec.Vec (Option Std.Usize)) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (s : M) (g : Std.Usize) :
+    OkTo (eval.keyed.sort_groups_loop0.body limbs slots hp rows vs spans v s g)
+      (eval.keyed.sort_groups_loop0.body limbs slots hp' rows vs spans v s g) := by
+  unfold eval.keyed.sort_groups_loop0.body
+  okto [okTo_keyed_range_order he]
 
-theorem okTo_keyed_keyed_index_loop1 (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (spans : alloc.vec.Vec (Option Std.Usize)) (g : Std.Usize) :
-    OkTo (eval.keyed.keyed_index_loop1 hp rows vs v spans g)
-      (eval.keyed.keyed_index_loop1 hp' rows vs v spans g) := by
-  unfold eval.keyed.keyed_index_loop1
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop1_body he]
+theorem okTo_keyed_sort_groups_loop0 {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize)
+    (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (spans : alloc.vec.Vec (Option Std.Usize)) (s : M) (g : Std.Usize) :
+    OkTo (eval.keyed.sort_groups_loop0 limbs slots hp rows vs v spans s g)
+      (eval.keyed.sort_groups_loop0 limbs slots hp' rows vs v spans s g) := by
+  unfold eval.keyed.sort_groups_loop0
+  okto [okTo_keyed_sort_groups_loop0_body he]
 
-theorem okTo_keyed_keyed_index (rows : Slice eval.heap.Row) (vs : Slice Std.Usize) :
+theorem okTo_keyed_sort_groups {M} (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize) (rows : Slice eval.heap.Row) (vs : Slice Std.Usize)
+    (v : alloc.vec.Vec (alloc.vec.Vec Std.Usize)) (spans : alloc.vec.Vec (Option Std.Usize)) (s : M) :
+    OkTo (eval.keyed.sort_groups limbs slots hp rows vs v spans s)
+      (eval.keyed.sort_groups limbs slots hp' rows vs v spans s) := by
+  unfold eval.keyed.sort_groups
+  okto [okTo_keyed_sort_groups_loop0 he]
+
+theorem okTo_keyed_build_keyed_index_loop_body {M} (table : eval.table.IndexBuffer M)
+    (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize)
+    (groups : plan.typing.Slot M (alloc.vec.Vec Usize))
+    (links : plan.typing.Slot M (Option Usize))
+    (places : plan.typing.Slot M (Usize × Usize))
+    (rows : Slice eval.heap.Row)
+    (vs : Slice Usize)
+    (host : M)
+    (val : eval.table.KeyTable)
+    (v : alloc.vec.Vec (alloc.vec.Vec Usize))
+    (v1 : alloc.vec.Vec (Option Usize))
+    (v2 : alloc.vec.Vec (Usize × Usize))
+    (v3 : alloc.vec.Vec (alloc.vec.Vec Usize))
+    (val1 : eval.table.KeyTable)
+    (spans : alloc.vec.Vec (Option Usize))
+    (i : Usize) :
+    OkTo (eval.keyed.build_keyed_index_loop.body table limbs slots groups links places hp rows vs host val v v1 v2 v3 val1 spans i)
+      (eval.keyed.build_keyed_index_loop.body table limbs slots groups links places hp' rows vs host val v v1 v2 v3 val1 spans i) := by
+  unfold eval.keyed.build_keyed_index_loop.body
+  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_group_of he, okTo_keyed_index_shapes he, okTo_keyed_group_tag he, okTo_keyed_sort_groups he]
+
+theorem okTo_keyed_build_keyed_index_loop {M} (table : eval.table.IndexBuffer M)
+    (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize)
+    (groups : plan.typing.Slot M (alloc.vec.Vec Usize))
+    (links : plan.typing.Slot M (Option Usize))
+    (places : plan.typing.Slot M (Usize × Usize))
+    (rows : Slice eval.heap.Row)
+    (vs : Slice Usize)
+    (host : M)
+    (val : eval.table.KeyTable)
+    (v : alloc.vec.Vec (alloc.vec.Vec Usize))
+    (v1 : alloc.vec.Vec (Option Usize))
+    (v2 : alloc.vec.Vec (Usize × Usize))
+    (v3 : alloc.vec.Vec (alloc.vec.Vec Usize))
+    (val1 : eval.table.KeyTable)
+    (spans : alloc.vec.Vec (Option Usize))
+    (i : Usize) :
+    OkTo (eval.keyed.build_keyed_index_loop table limbs slots groups links places hp rows vs host val v v1 v2 v3 val1 spans i)
+      (eval.keyed.build_keyed_index_loop table limbs slots groups links places hp' rows vs host val v v1 v2 v3 val1 spans i) := by
+  unfold eval.keyed.build_keyed_index_loop
+  okto [okTo_keyed_build_keyed_index_loop_body he]
+
+theorem okTo_keyed_build_keyed_index {M} (table : eval.table.IndexBuffer M)
+    (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize)
+    (groups : plan.typing.Slot M (alloc.vec.Vec Usize))
+    (links : plan.typing.Slot M (Option Usize))
+    (places : plan.typing.Slot M (Usize × Usize))
+    (rows : Slice eval.heap.Row)
+    (vs : Slice Usize)
+    (host : M) :
+    OkTo (eval.keyed.build_keyed_index table limbs slots groups links places hp rows vs host)
+      (eval.keyed.build_keyed_index table limbs slots groups links places hp' rows vs host) := by
+  unfold eval.keyed.build_keyed_index
+  okto [okTo_keyed_build_keyed_index_loop he]
+
+theorem okTo_keyed_try_keyed_index {M} (table : eval.table.IndexBuffer M)
+    (limbs : plan.premises.TableBuffer M U32)
+    (slots : plan.premises.TableBuffer M Usize)
+    (groups : plan.typing.Slot M (alloc.vec.Vec Usize))
+    (links : plan.typing.Slot M (Option Usize))
+    (places : plan.typing.Slot M (Usize × Usize))
+    (rows : Slice eval.heap.Row)
+    (vs : Slice Usize)
+    (host : M) :
+    OkTo (eval.keyed.try_keyed_index table limbs slots groups links places hp rows vs host)
+      (eval.keyed.try_keyed_index table limbs slots groups links places hp' rows vs host) := by
+  unfold eval.keyed.try_keyed_index
+  okto [okTo_keyed_build_keyed_index he]
+
+theorem okTo_keyed_keyed_index (rows : Slice eval.heap.Row)
+    (vs : Slice Usize) :
     OkTo (eval.keyed.keyed_index hp rows vs)
       (eval.keyed.keyed_index hp' rows vs) := by
   unfold eval.keyed.keyed_index
-  okto [okTo_cell he, okTo_words he, okTo_ids he, okTo_rows he, okTo_dims he, okTo_keyed_keyed_index_loop0 he, okTo_keyed_keyed_index_loop1 he]
+  okto [okTo_keyed_try_keyed_index he]
 
 end KeyedIndex
 

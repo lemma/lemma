@@ -36,7 +36,7 @@ theorem tracks_typed_reasons (physical : FreshHost Usize w.host w.machine w.live
     ⟨E.hd, by simp [alloc.vec.Vec.new]⟩
   have inside := List.mem_of_getElem? E.hm
   obtain ⟨o,call,writes,_⟩ := tm_least_type_checked tyDec_tmNeeds E.hin
-    (index := some sh.members) (by intro t eq; cases eq; exact indexes.members) _ _ hwf scope E.hmr.2.2.2
+    (index := some sh.members) (by intro t eq; cases eq; exact indexes.members) _ _ hwf scope E.hmr.2.2.2.1
     ⟨A.member dl m.label,shape.mp fits,member_tree_lt E.hin.2.2.2.2.2.1 E.hD inside⟩
     (by have hnl := nodeLimit_large; simp; omega)
   apply Tracks.infer call writes
@@ -47,7 +47,7 @@ theorem tracks_typed_reasons (physical : FreshHost Usize w.host w.machine w.live
   | none =>
     have allowed : w.Discovers sh.members rp d rm.expr :=
       discovers_of E.hin ready indexes.members E.hd (List.getElem?_eq_some_iff.mp E.hD).1
-        E.hmr.2.2.2 (shape.mp fits) (member_tree_lt E.hin.2.2.2.2.2.1 E.hD inside)
+        E.hmr.2.2.2.1 (shape.mp fits) (member_tree_lt E.hin.2.2.2.2.2.1 E.hD inside)
         (fun accepted => ⟨m.ty, ((accepted.htyped.2.2 dl D E.hD).2.1 m inside).2.2.2.1⟩)
         call
     simp only [push_no_type,uncurry,Std.bind_assoc]

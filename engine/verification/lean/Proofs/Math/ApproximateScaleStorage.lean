@@ -40,8 +40,7 @@ theorem half_log_of_power_call (e p : Usize) :
   simp only [core.result.Result.Insts.CoreOpsTry.branch]
   split_ifs
   · rw [Watch.zero,certified.pass .zero trivial]
-    refine Corresponds.pureCall fun z => ?_
-    exact Corresponds.done _
+    exact Corresponds.pureReturn math.naturals.zero
   · limb_step inverse_call _ as third
     limb_step area_tangent_series_call third p as series
     refine Corresponds.pureCall fun i => ?_

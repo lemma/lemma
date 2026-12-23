@@ -17,7 +17,7 @@ mod rows;
 mod source;
 mod storage;
 pub(crate) mod value;
-pub use value::{Requirement, ResultValue, Value, Violation};
+pub use value::{RangeEndpoints, Requirement, ResultValue, Value, Violation};
 
 /// A private size-one row is mapped to its declaring measure in traces.
 pub const BASIS_PREFIX: &str = "#basis:";
@@ -248,6 +248,23 @@ impl ExecutionPlan {
         self.evaluate_shared_at(self.sources.selection, input)
     }
 
+    /// Compiler answers request public members when indexed. Intake and
+    /// temporal selection still finish before the caller receives the answer.
+    #[cfg(feature = "compiler")]
+    pub(crate) fn deferred_at(
+        self: &std::sync::Arc<Self>,
+        instant: u64,
+        input: Input,
+    ) -> Result<SharedAnswer, RequestError> {
+        Response::start(
+            self.clone(),
+            instant,
+            input,
+            true,
+            &mut storage::Allocation::Growing,
+        )
+    }
+
     /// Keep a prepared program alive for a response at the selected instant.
     pub fn evaluate_shared_at(
         self: &std::sync::Arc<Self>,
@@ -271,7 +288,17 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     fn evaluate_on(
         plan: P,
         instant: u64,
+        input: Input,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Self, RequestError> {
+        Self::start(plan, instant, input, false, host)
+    }
+
+    fn start(
+        plan: P,
+        instant: u64,
         mut input: Input,
+        deferred: bool,
         host: &mut impl eval::storage::Storage,
     ) -> Result<Self, RequestError> {
         if !plan.covers(instant) {
@@ -294,12 +321,19 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         if !eval::try_intake(ctx, &heap, host)? {
             return Err(RequestError::Intake);
         }
-        let root = &ctx.program.definitions[ctx.program.root];
-        heap.try_root_space(root.members.len(), host)?;
-        let (mut memo, mut roots) = eval::try_eval_with_roots(ctx, &mut heap, &mut *host)?;
         let mut definition = ctx.program.root;
+        let mut deferred_instance = None;
+        let (memo, mut roots) = if deferred && plan.rows.family.is_none() {
+            eval::run_room(ctx)?;
+            eval::storage::room(heap.cells.len())?;
+            deferred_instance = Some(heap.try_root(definition, host)?);
+            (Memo::try_with_capacity(0, host)?, Vec::new())
+        } else {
+            // A temporal wrapper selects the instance before any public read.
+            eval::try_eval_with_roots(ctx, &mut heap, &mut *host)?
+        };
         if let Some(label) = plan.rows.family {
-            use eval::{cells, reads, stacks};
+            use eval::{cells, reads};
             let root = roots[ctx
                 .member_index(definition, label)
                 .expect("BUG: admitted family")];
@@ -309,22 +343,12 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             let instance =
                 cells::instance_of_value(&heap, value).expect("BUG: selected application");
             definition = cells::instance_definition(&heap, instance);
-            let members = &ctx.program.definitions[definition].members;
             roots.clear();
-            eval::machine::try_family_places(&mut heap, instance, members, &mut roots, host)?;
-            eval::machine::run_roots(
-                ctx,
-                &mut heap,
-                &mut memo,
-                &roots,
-                &mut stacks::CheckedStack {
-                    stack: stacks::PlaceStack::new(),
-                    host,
-                },
-            )?;
+            deferred_instance = Some(instance);
         }
-        Ok(Self {
+        let mut answer = Self {
             definition,
+            deferred_instance,
             plan,
             instant,
             replacements,
@@ -333,7 +357,39 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             memo,
             total: false,
             roots,
-        })
+        };
+        if !deferred {
+            answer.read_all_on(host)?;
+        }
+        Ok(answer)
+    }
+
+    /// Use one stack and traversal for the full selected definition. The
+    /// checked root loop skips any places already evaluated individually.
+    fn read_all_on(&mut self, host: &mut impl eval::storage::Storage) -> Result<(), RequestError> {
+        let Some(instance) = self.deferred_instance else {
+            return Ok(());
+        };
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let members = &ctx.program.definitions[self.definition].members;
+        eval::machine::try_family_places(&mut self.heap, instance, members, &mut self.roots, host)?;
+        eval::machine::run_roots(
+            ctx,
+            &mut self.heap,
+            &mut self.memo,
+            &self.roots,
+            &mut eval::stacks::CheckedStack {
+                stack: eval::stacks::PlaceStack::new(),
+                host,
+            },
+        )?;
+        self.deferred_instance = None;
+        Ok(())
+    }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn read_all(&mut self) -> Result<(), RequestError> {
+        self.read_all_on(&mut storage::Allocation::Growing)
     }
 }
 
@@ -348,6 +404,9 @@ pub struct Response<P> {
     memo: Memo,
     total: bool,
     roots: Vec<Place>,
+    // Compiler-only demand mode interns member frames individually. Fully
+    // evaluated runtime answers keep their ordered vector for direct lookup.
+    deferred_instance: Option<usize>,
 }
 
 impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
@@ -356,9 +415,16 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     fn ensure_total(&mut self) -> Result<(), RequestError> {
+        self.ensure_total_on(&mut storage::Allocation::Growing)
+    }
+
+    fn ensure_total_on(
+        &mut self,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<(), RequestError> {
         if !self.total {
             let ctx = Ctx::new(&self.plan.prepared, &self.request);
-            self.memo = eval::total(ctx, &mut self.heap)?;
+            self.memo = eval::try_total(ctx, &mut self.heap, host)?;
             self.total = true;
         }
         Ok(())
@@ -372,8 +438,63 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     fn root(&self, label: usize) -> Option<Place> {
         let ctx = Ctx::new(&self.plan.prepared, &self.request);
         let label = self.response_label(self.definition, label)?;
+        if let Some(instance) = self.deferred_instance {
+            let frame = self
+                .heap
+                .find(eval::heap::Draft::FrameRoot(instance, Some(label)))?;
+            return Some(Place {
+                frame,
+                expr: ctx.member_expr(self.definition, label)?,
+            });
+        }
         let index = ctx.member_index(self.definition, label)?;
         Some(self.roots[index])
+    }
+
+    #[cfg(feature = "compiler")]
+    pub(crate) fn read_member(&mut self, label: usize) -> Result<Option<Outcome>, RequestError> {
+        self.read_on(label, &mut storage::Allocation::Growing)
+    }
+
+    fn read_on(
+        &mut self,
+        label: usize,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Option<Outcome>, RequestError> {
+        let Some(instance) = self.deferred_instance else {
+            return Ok(self.outcome(label));
+        };
+        let Some(field) = self.response_label(self.definition, label) else {
+            return Ok(None);
+        };
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        let expr = ctx
+            .member_expr(self.definition, field)
+            .expect("BUG: checked member mapping");
+        let frame = self.heap.try_frame(instance, Some(field), host)?;
+        self.read_place(Place { frame, expr }, host).map(Some)
+    }
+
+    fn read_place(
+        &mut self,
+        place: Place,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Outcome, RequestError> {
+        if let Some(result) = eval::reads::get(&self.memo, place) {
+            return Ok(result);
+        }
+        let ctx = Ctx::new(&self.plan.prepared, &self.request);
+        eval::machine::run_roots(
+            ctx,
+            &mut self.heap,
+            &mut self.memo,
+            &[place],
+            &mut eval::stacks::CheckedStack {
+                stack: eval::stacks::PlaceStack::new(),
+                host,
+            },
+        )?;
+        Ok(eval::reads::get(&self.memo, place).expect("BUG: evaluated place has an outcome"))
     }
 
     /// Returns None only for a label outside the root definition.
@@ -395,10 +516,13 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     ) -> Result<Option<Outcome>, RequestError> {
         use crate::verified::eval::{cells, reads};
         let instance = if path.is_empty() {
-            let Some(first) = self.roots.first() else {
+            if let Some(instance) = self.deferred_instance {
+                instance
+            } else if let Some(first) = self.roots.first() {
+                cells::frame_instance(&self.heap, first.frame)
+            } else {
                 return Ok(None);
-            };
-            cells::frame_instance(&self.heap, first.frame)
+            }
         } else {
             match self.outcome_at(path)? {
                 Some(Outcome::Val(id)) => match cells::instance_of_value(&self.heap, id) {
@@ -435,10 +559,18 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     /// Keep the place that produced a nested result. A ready list item
     /// already holds its value and has no expression to replay.
     fn resolve_outcome(&mut self, path: &[Segment]) -> Result<Option<Resolved>, RequestError> {
+        self.resolve_on(path, &mut storage::Allocation::Growing)
+    }
+
+    fn resolve_on(
+        &mut self,
+        path: &[Segment],
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Option<Resolved>, RequestError> {
         let Some((first, rest)) = path.split_first() else {
             return Ok(None);
         };
-        let Some(mut at) = self.resolve_root(first) else {
+        let Some(mut at) = self.resolve_root(first, host)? else {
             return Ok(None);
         };
         for segment in rest {
@@ -448,19 +580,29 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             let Some(child) = self.child(value, segment) else {
                 return Ok(None);
             };
-            self.ensure_total()?;
-            at = self.resolve_child(value, child);
+            if self.deferred_instance.is_none() {
+                self.ensure_total_on(host)?;
+            }
+            at = self.resolve_child(value, child, host)?;
         }
         Ok(Some(at))
     }
 
-    fn resolve_root(&self, segment: &Segment) -> Option<Resolved> {
+    fn resolve_root(
+        &mut self,
+        segment: &Segment,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Option<Resolved>, RequestError> {
         let (Segment::Member(name) | Segment::Application(name)) = segment else {
-            return None;
+            return Ok(None);
         };
-        let root = self.definition;
-        let label = self.plan.public_member(root, name)?;
-        Some((Some(self.root(label)?), self.outcome(label)?))
+        let Some(label) = self.plan.public_member(self.definition, name) else {
+            return Ok(None);
+        };
+        Ok(self.read_on(label, host)?.map(|result| {
+            let root = self.root(label).expect("BUG: evaluated root has a place");
+            (Some(root), result)
+        }))
     }
 
     /// The part of a value that a segment names, if the value has it.
@@ -480,29 +622,43 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
         }
     }
 
-    /// Read a part from the total memo.
-    fn resolve_child(&mut self, value: usize, child: Child) -> Resolved {
-        use crate::verified::eval::{cells, reads};
-        match child {
+    /// Resolve a nested result from the total memo or demand it individually.
+    fn resolve_child(
+        &mut self,
+        value: usize,
+        child: Child,
+        host: &mut impl eval::storage::Storage,
+    ) -> Result<Resolved, RequestError> {
+        use crate::verified::eval::{cells, heap::Draft, reads};
+        let place = match child {
             Child::Item(index) => {
-                let thunk = cells::element(&mut self.heap, value, index);
-                let reads::Forced::Got(reads, item) = reads::force(&self.heap, &self.memo, thunk)
-                else {
-                    unreachable!("BUG: total contains each list item")
-                };
-                (reads.first().copied(), item)
+                let thunk = cells::try_element(&mut self.heap, value, index, host)?;
+                match reads::thunk_read(&self.heap, thunk) {
+                    Ok(id) => return Ok((None, Outcome::Val(id))),
+                    Err(place) => place,
+                }
             }
             Child::Field(instance, field) => {
                 let d = cells::instance_definition(&self.heap, instance);
                 let expr = Ctx::new(&self.plan.prepared, &self.request)
                     .member_expr(d, field)
                     .expect("BUG: checked member mapping");
-                let place = cells::member_place(&mut self.heap, instance, field, expr);
-                let outcome = reads::get(&self.memo, place)
-                    .expect("BUG: total contains every instance member");
-                (Some(place), outcome)
+                let frame = if self.deferred_instance.is_some() {
+                    self.heap.try_frame(instance, Some(field), host)?
+                } else {
+                    self.heap
+                        .find(Draft::FrameRoot(instance, Some(field)))
+                        .expect("BUG: total contains every member frame")
+                };
+                Place { frame, expr }
             }
-        }
+        };
+        let outcome = if self.deferred_instance.is_some() {
+            self.read_place(place, host)?
+        } else {
+            reads::get(&self.memo, place).expect("BUG: total contains each child place")
+        };
+        Ok((Some(place), outcome))
     }
 
     /// Replay the steps of a root result. An unknown label gives None.
@@ -598,10 +754,7 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     }
 
     fn micros(&self, label: usize, kind: Temporal) -> Result<i64, DateError> {
-        use crate::verified::{
-            eval::cells::num_of,
-            math::rationals::{from_i64, multiply, small_integer, Exact},
-        };
+        use crate::verified::eval::heap::Cell;
         let source = &self.plan.sources.definitions[self.definition];
         if source
             .members
@@ -620,13 +773,10 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
             Outcome::Violation(id) => return Err(DateError::Violation(id)),
             Outcome::Val(value) => value,
         };
-        let seconds = num_of(&self.heap, value).ok_or(DateError::InvalidInstant)?;
-        let Exact::Value(us) = multiply(&seconds, &from_i64(1_000_000)) else {
-            return Err(DateError::InvalidInstant);
-        };
-        small_integer(&us)
-            .and_then(|n| i64::try_from(n).ok())
-            .ok_or(DateError::InvalidInstant)
+        match self.heap.cells[value] {
+            Cell::Num(seconds) | Cell::Amount(seconds, _) => exact_micros(seconds),
+            _ => Err(DateError::InvalidInstant),
+        }
     }
 
     /// Read a date as a fixed-offset UTC instant. A violation ID refers to
@@ -634,6 +784,23 @@ impl<P: std::ops::Deref<Target = ExecutionPlan>> Response<P> {
     pub fn date(&self, label: usize) -> Result<chrono::DateTime<chrono::FixedOffset>, DateError> {
         date_at(self.micros(label, Temporal::Date)?)
     }
+}
+
+/// In lowest terms an integral count of microseconds requires a denominator
+/// dividing one million. A count fitting i64 also bounds the numerator, so
+/// both components fit in the compact representation.
+fn exact_micros(seconds: eval::heap::Number) -> Result<i64, DateError> {
+    let eval::heap::Number::Small(value) = seconds else {
+        return Err(DateError::InvalidInstant);
+    };
+    if 1_000_000 % value.denominator != 0 {
+        return Err(DateError::InvalidInstant);
+    }
+    value
+        .numerator
+        .checked_mul(1_000_000 / value.denominator)
+        .and_then(|n| i64::try_from(n).ok())
+        .ok_or(DateError::InvalidInstant)
 }
 
 /// Convert UTC microseconds since the start of year one to a fixed-offset date.

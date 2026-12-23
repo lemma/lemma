@@ -556,23 +556,21 @@ def ChunksSized {α : Type} (chunks : List (alloc.vec.Vec α)) (cells : List eva
     (lens : eval.heap.Cell → List Nat) : Prop :=
   ∀ w ∈ chunks, w.val.length ≤ 65536 ∨ ∃ c ∈ cells, ∃ n ∈ lens c, w.val.length ≤ n
 
-/-- The vectors of an index that `keyed_index` makes of `n` rows are no longer than the rows
-need: at most one group, one link of a chain and one place of a range per row, every group at most
-the rows, the first groups of the keys (`firsts`) and the places of the ranges (`place_index`) at
-most one entry per row, and their indexes at most 16 slots or four times their entries
-(`KeyTable::insert`). -/
-def KeyedIndexSized (L : eval.keyed.KeyedIndex) (n : Nat) : Prop :=
+/-- Each group contains at most the table rows. The firsts table has one entry per
+nonempty chain. The shared vector of range positions, when present, is no longer
+than the key values stored in the table. -/
+def KeyedIndexSized (L : eval.keyed.KeyedIndex) (n values : Nat) : Prop :=
   L.groups.val.length ≤ n ∧ (∀ g ∈ L.groups.val, g.val.length ≤ n) ∧ L.next.val.length ≤ n ∧
     L.places.val.length ≤ n ∧ L.firsts.entries.val.length ≤ n ∧
     L.firsts.slots.val.length ≤ max 16 (4 * L.firsts.entries.val.length) ∧
-    L.place_index.entries.val.length ≤ n ∧
-    L.place_index.slots.val.length ≤ max 16 (4 * L.place_index.entries.val.length)
+    L.multiple.val.length ≤ min 1 n ∧
+    (L.multiple.val.map (fun positions => positions.val.length)).sum ≤ values
 
 /-- Every index of the tables with keys is that of a table cell of the heap, sized by the rows of
 the table (`KeyedIndexSized`): `intern_table` pushes an index only for a new table cell. -/
 def LookupsSized (heap : eval.heap.Heap) : Prop :=
   ∀ L ∈ heap.lookups.val, ∃ (i : Nat) (r v : eval.heap.Span),
-    heap.cells.val[i]? = some (.Keyed r v) ∧ KeyedIndexSized L r.len.val
+    heap.cells.val[i]? = some (.Keyed r v) ∧ KeyedIndexSized L r.len.val v.len.val
 
 /-- The vectors of the heap are no longer than its contents need: the index has at most 16 slots
 or four times as many as cells (`Heap::intern` doubles it when the cells would fill more than

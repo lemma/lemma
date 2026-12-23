@@ -48,23 +48,36 @@ theorem tracks_member_reasons (physical : FreshHost Usize w.host w.machine w.liv
       · typing_stop
       intro next wrote
       simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
-      apply Tracks.bind (tracks_typed_reasons physical width E sh indexes ready spot _)
-      · typing_stop
-      intro next wrote
-      simp only [uncurry,bind_ok]
-      apply Tracks.bind (tracks_given_reasons width rp sh spot d mi _)
-      · typing_stop
-      intro next wrote
-      simp only [uncurry,bind_ok]
-      apply Tracks.bind (tracks_instance_reasons width rp sh spot d mi _)
-      · typing_stop
-      intro next wrote
-      simp only [uncurry,bind_ok]
-      apply Tracks.bind (tracks_about width rp sh spot d mi _)
-      · typing_stop
-      intro next wrote
-      simp only [uncurry,bind_ok]
-      exact w.tracks_stay next
+      apply Tracks.read
+      intro walk readWalk
+      apply Tracks.read
+      intro validRows check
+      apply Tracks.branch
+      case' negative =>
+        simp only [report,bind_ok]
+        apply Tracks.push width rfl
+        · typing_stop
+        · typing_stop
+        intro extended
+        simp only [uncurry,bind_ok]
+      all_goals
+        apply Tracks.bind (tracks_typed_reasons physical width E sh indexes ready spot _)
+        · typing_stop
+        intro next wrote
+        simp only [uncurry,bind_ok]
+        apply Tracks.bind (tracks_given_reasons width rp sh spot d mi _)
+        · typing_stop
+        intro next wrote
+        simp only [uncurry,bind_ok]
+        apply Tracks.bind (tracks_instance_reasons width rp sh spot d mi _)
+        · typing_stop
+        intro next wrote
+        simp only [uncurry,bind_ok]
+        apply Tracks.bind (tracks_about width rp sh spot d mi _)
+        · typing_stop
+        intro next wrote
+        simp only [uncurry,bind_ok]
+        exact w.tracks_stay next
   · simp only [valid]
     exact w.tracks_stay out
 

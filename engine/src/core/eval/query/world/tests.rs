@@ -43,6 +43,7 @@ fn amount_ty() -> Ty {
 
 fn member(label: usize, ty: Ty, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about: label,
@@ -564,6 +565,34 @@ fn a_find_reads_no_element_whose_condition_may_not_be_true() {
         frame: roots[2].frame,
         expr: name1,
     };
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Widening);
+        let id = world.ensure(&mut heap, roots[3])?;
+        let source = world.table.record(id).copy();
+        let mut out = super::Elems {
+            elems: IdSet::new(),
+            families: IdSet::new(),
+        };
+        match world.elements(
+            &mut heap,
+            roots[3],
+            &source.rep,
+            &source.reads,
+            &mut out,
+            host,
+        ) {
+            Ok(()) => {}
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: a completed find has an unresolved condition"),
+        }
+        assert_eq!(out.elems.items, source.elems.items);
+        assert_eq!(out.families.items, source.families.items);
+        assert_eq!(world.table.id_of(ea), None);
+        assert_eq!(world.table.id_of(eb), None);
+        Ok(())
+    });
     assert_eq!(w.table.id_of(ea), None);
     assert_eq!(w.table.id_of(eb), None);
     assert_eq!(w.table.id_of(roots[0]), None);
@@ -669,6 +698,117 @@ fn possible_row_program() -> (Prepared, [usize; 3]) {
         no_annotations(),
     );
     (p, [name0, b0, px])
+}
+
+#[test]
+fn ensure_preserves_the_reservation_prefix_across_suspended_rows_and_rounds() {
+    let mut e = Exprs::new();
+    let row = Elem::Inst(vec![1]);
+    let empty = e.intern(Node::List(Vec::new(), crate::eval::copies::copy_elem(&row)));
+    let rows = e.intern(Node::Given(0, Some(empty)));
+    let name = e.intern(Node::Name(0));
+    let binder = e.intern(Node::Binder(0));
+    let price = e.intern(Node::Project(binder, 0, vec![1], num_ty()));
+    let prices = e.intern(Node::Map(name, price));
+    let amount = num(&mut e, 3);
+    let p = prepared(
+        e,
+        vec![
+            def(vec![
+                member(0, Ty::List(row), rows),
+                member(1, Ty::List(Elem::Number), prices),
+            ]),
+            def(vec![member(0, num_ty(), amount)]),
+        ],
+        no_annotations(),
+    );
+    for kind in [Kind::Widening, Kind::Accepting] {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let mut request = Request::new();
+            if kind == Kind::Widening {
+                let two = request.add(ReqVal::Rows(2));
+                request.supply(key(&mut heap, &[Seg::Label(0)]), two);
+            }
+            let ctx = Ctx::new(&p, &request);
+            let roots = ctx.root_places(&mut heap);
+            let mut world = World::try_new(ctx, kind, host)?;
+            let id = world.try_ensure(&mut heap, roots[1], host)?;
+            assert!(world.finished[id]);
+            assert_eq!(world.stack.top(), None);
+            assert!(world.waiting.iter().all(|waiting| !waiting));
+            assert!(world.stack_peak > 1);
+            let places = world.table.len();
+            assert_eq!(world.try_ensure(&mut heap, roots[1], host)?, id);
+            let record = world.try_record(&mut heap, roots[1], host)?;
+            let stored = world.table.record(id);
+            assert_eq!(record.reads.items, stored.reads.items);
+            assert_eq!(record.elems.items, stored.elems.items);
+            assert_eq!(record.families.items, stored.families.items);
+            assert_eq!(record.ways.items, stored.ways.items);
+            let reads = world.try_reads_of(id, host)?;
+            assert_eq!(reads.items, world.reads_of(id).items);
+            assert_eq!(world.table.len(), places);
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn the_complete_row_rule_keeps_one_reservation_history() {
+    let (p, _) = possible_row_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Accepting);
+        let id = world.try_id(roots[0], host)?;
+        let record = match world.try_compute(&mut heap, id, host) {
+            Ok(record) => record,
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: a row without a fallback has no dependency"),
+        };
+        assert!(record.global);
+        assert!(record.rep.is_top());
+        assert!(record.families.is_empty());
+        assert!(record.reads.is_empty());
+        assert_eq!(record.elems.len(), 1);
+        assert!(!world.finished[id]);
+        Ok(())
+    });
+}
+
+#[test]
+fn an_accepting_row_preserves_the_allocation_history_through_the_last_join() {
+    let (p, _) = possible_row_program();
+    let request = Request::new();
+    let ctx = Ctx::new(&p, &request);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let roots = ctx.root_places(&mut heap);
+        let mut world = World::new(ctx, Kind::Accepting);
+        let step = Rep::empty();
+        let mut rep = Rep::empty();
+        let mut el = super::Elems {
+            elems: IdSet::new(),
+            families: IdSet::new(),
+        };
+        let global = match world.given_rules(&mut heap, roots[0], &step, &mut rep, &mut el, host) {
+            Ok(global) => global,
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: a row without a fallback has no dependency"),
+        };
+        assert!(global);
+        assert!(rep.is_top());
+        assert!(el.families.is_empty());
+        let path = row_path(&mut heap);
+        let row = make_instance(&mut heap, 1, path, Vec::new());
+        let value = value_inst(&mut heap, row);
+        let thunk = crate::eval::cells::thunk_ready(&mut heap, value);
+        assert_eq!(el.elems.items.as_slice(), &[thunk]);
+        Ok(())
+    });
 }
 
 #[test]
@@ -809,7 +949,13 @@ fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Resul
             }
             for entry in &ctx.tables.application_of.entries {
                 if entry.key.0 == def {
-                    next.extend(w.app_children(heap, s, entry.key.1)?);
+                    next.extend(super::try_app_children(
+                        w,
+                        heap,
+                        s,
+                        entry.key.1,
+                        &mut super::Direct,
+                    )?);
                 }
             }
             let dm = ctx.definition(def).unwrap();
@@ -817,14 +963,23 @@ fn brute_globals_of(w: &mut World, heap: &mut Heap, d: usize, l: usize) -> Resul
                 if ctx.member_index(def, m.label) != Some(mi) {
                     continue;
                 }
-                if let Some(lp) = w.rows_place(heap, i, m.label) {
+                if let Some(lp) =
+                    super::allocated(w.try_rows_place(heap, i, m.label, &mut super::Direct))?
+                {
                     if let (Some(_), Some(f)) = (site, Ctx::row_definition(&m.ty)) {
                         if leads[f] && ctx.is_given(m) {
                             out.insert_all(&s.reads);
                             out.insert(w.id(lp).expect("room for a place"));
                         }
                     }
-                    next.extend(w.row_children(heap, s, m.label, None)?);
+                    next.extend(super::try_row_children(
+                        w,
+                        heap,
+                        s,
+                        m.label,
+                        None,
+                        &mut super::Direct,
+                    )?);
                 }
             }
         }
@@ -883,6 +1038,221 @@ fn row_places(ctx: Ctx, heap: &mut Heap, d: usize, segs: &[Seg], g: usize) -> (P
             expr: ctx.size_of_expr(0, 0),
         },
     )
+}
+
+#[test]
+fn row_walk_resumes_from_the_registered_prefix_and_retains_each_way() {
+    use crate::eval::storage::Reservations;
+    let (program, _) = two_lists();
+    Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let two = request.add(ReqVal::Rows(2));
+        let list = key(&mut heap, &[Seg::Label(0)]);
+        request.supply(list, two);
+        let ctx = Ctx::new(&program, &request);
+        let root = ctx.root_places(&mut heap)[0];
+        let mut world = World::new(ctx, Kind::Widening);
+        let second = key(&mut heap, &[Seg::Label(0), Seg::Position(2)]);
+        match super::try_walk(&mut world, &mut heap, second, host) {
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(place)) => assert!(crate::eval::outcome::same_place(place, root)),
+            Ok(_) => panic!("BUG: the list has no record"),
+        }
+        let id = world.ensure(&mut heap, root)?;
+        for position in [2, 1, 2] {
+            let path = key(&mut heap, &[Seg::Label(0), Seg::Position(position)]);
+            let index = match super::try_walk(&mut world, &mut heap, path, host) {
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(_)) => panic!("BUG: the list is finished"),
+                Ok(index) => index,
+            };
+            let (instance, way) = world.walks[index].state.expect("a supplied row");
+            assert_eq!(instance_path(&heap, instance), path);
+            assert!(world.ways.way(way).own.contains(id));
+            assert_eq!(index, 4 - position);
+        }
+        assert_eq!(world.walks.len(), 4);
+        Ok(())
+    });
+}
+
+#[test]
+fn unit_walks_reuse_the_row_prefix_and_keep_the_first_size_read() {
+    use crate::eval::storage::Reservations;
+    let (program, g) = two_lists();
+    Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let two = request.add(ReqVal::Rows(2));
+        let list = key(&mut heap, &[Seg::Label(0)]);
+        request.supply(list, two);
+        let ctx = Ctx::new(&program, &request);
+        let root = ctx.root_places(&mut heap)[0];
+        let mut world = World::new(ctx, Kind::Widening);
+        let id = world.ensure(&mut heap, root)?;
+        let mut factors = Vec::new();
+        let mut sizes = Vec::new();
+        for position in [2, 1, 2] {
+            let path = [Seg::Label(0), Seg::Position(position)];
+            let row = key(&mut heap, &path);
+            factors.push((row, 0, 0));
+            sizes.push(row_places(ctx, &mut heap, 1, &path, g).1);
+        }
+        let ways = match world.try_unit_ways(&mut heap, &factors, host) {
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: the list is finished"),
+            Ok(ways) => ways,
+        };
+        assert_eq!(world.walks.len(), 4);
+        assert_eq!(ways.items.len(), 3);
+        let mut ids = Vec::new();
+        for (i, &way) in ways.items.iter().enumerate() {
+            let size = world.table.id_of(sizes[i]).expect("the size was read");
+            assert_eq!(world.ways.way(way).own.items, [size]);
+            ids.push(size);
+        }
+        assert_eq!(ids[0], ids[2]);
+        assert_ne!(ids[0], ids[1]);
+        let mut reads = super::IdSet::try_new(host)?;
+        world.ways.try_places(&ways, &mut reads, host)?;
+        assert_eq!(reads.items, [ids[0], ids[1], id]);
+        Ok(())
+    });
+}
+
+#[test]
+fn shared_global_children_keep_read_order_and_each_reservation_prefix() {
+    let (program, _) = two_lists();
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut world = World::try_new(ctx, Kind::Widening, host)?;
+        let mut first = IdSet::try_new(host)?;
+        first.try_insert(2, host)?;
+        first.try_insert(1, host)?;
+        let mut second = IdSet::try_new(host)?;
+        second.try_insert(1, host)?;
+        second.try_insert(0, host)?;
+        let mut children = Vec::new();
+        super::try_push_reached(
+            &mut children,
+            &[
+                Reached {
+                    instance: 1,
+                    reads: first,
+                },
+                Reached {
+                    instance: 1,
+                    reads: second,
+                },
+                Reached {
+                    instance: 2,
+                    reads: IdSet::try_new(host)?,
+                },
+            ],
+            host,
+        )?;
+        let mut walk = super::GlobalWalk {
+            insts: vec![0],
+            index: KeyTable::new(),
+            own: Vec::new(),
+            steps: Vec::new(),
+        };
+        walk.index.insert((0, 0, 0), 0);
+        super::try_global_steps(0, &children, &mut walk, host)?;
+        assert_eq!(walk.insts, [0, 1, 2]);
+        assert_eq!(walk.steps.len(), 3);
+        assert_eq!(walk.steps[0].1, 1);
+        assert_eq!(walk.steps[1].1, 1);
+        let mut own = IdSet::try_new(host)?;
+        own.try_insert(3, host)?;
+        let mut out = IdSet::try_new(host)?;
+        let mut wanted = super::try_own_reads(
+            &[IdSet::try_new(host)?, own, IdSet::try_new(host)?],
+            &mut out,
+            host,
+        )?;
+        super::want_parents(&walk.steps, &mut wanted);
+        assert_eq!(wanted, [true, true, false]);
+        super::try_step_reads(&walk.steps, &wanted, &mut out, host)?;
+        assert_eq!(out.items, [3, 2, 1, 0]);
+        world.try_keep_globals(1, 0, &out, host)?;
+        assert_eq!(world.globals.get((1, 0, 0)), Some(0));
+        assert_eq!(world.global_sets[0].items, out.items);
+        Ok(())
+    });
+}
+
+#[test]
+fn the_global_walk_keeps_the_allocation_history_across_row_retries() {
+    use crate::eval::table::KeyTable;
+    let (program, g) = two_lists();
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let two = request.add(ReqVal::Rows(2));
+        request.supply(key(&mut heap, &[Seg::Label(0)]), two);
+        let ctx = Ctx::new(&program, &request);
+        let roots = ctx.root_places(&mut heap);
+        let units = super::nameable_units(ctx, 1, 0)?;
+        let mut targets = vec![false; ctx.program.definitions.len()];
+        mark_units(&mut targets, &units);
+        let leads = leads_to(&site_edges(ctx), targets);
+        let root = make_instance(&mut heap, ctx.program.root, 0, Vec::new());
+        let mut walk = super::GlobalWalk {
+            insts: vec![root],
+            index: KeyTable::new(),
+            own: Vec::new(),
+            steps: Vec::new(),
+        };
+        walk.index.insert((root, 0, 0), 0);
+        let mut world = World::new(ctx, Kind::Widening);
+        world.try_global_walk(&mut heap, &units, &leads, &mut walk, host)?;
+        assert_eq!(walk.insts.len(), 3);
+        assert_eq!(walk.own.len(), 3);
+        assert_eq!(walk.steps.len(), 2);
+        let list = world.id(roots[0])?;
+        for j in 1..=2 {
+            let path = [Seg::Label(0), Seg::Position(j)];
+            let size = row_places(ctx, &mut heap, 1, &path, g).1;
+            assert_eq!(walk.own[j].items, [world.id(size)?]);
+            let (parent, child, reads) = &walk.steps[j - 1];
+            assert_eq!((*parent, *child), (0, j));
+            assert_eq!(reads.items, [list]);
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn unit_discovery_keeps_the_same_host_from_site_rows_through_parent_reads() {
+    let (program, g) = two_lists();
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let mut request = Request::new();
+        let two = request.add(ReqVal::Rows(2));
+        request.supply(key(&mut heap, &[Seg::Label(0)]), two);
+        let ctx = Ctx::new(&program, &request);
+        let roots = ctx.root_places(&mut heap);
+        let units = nameable_units(ctx, 1, 0)?;
+        let mut world = World::new(ctx, Kind::Widening);
+        let reads = world.try_unit_places(&mut heap, &units, host)?;
+        let mut direct = World::new(ctx, Kind::Widening);
+        let expected = direct.unit_places(&mut heap, &units)?;
+        assert_eq!(reads.items, expected.items);
+        let size =
+            |heap: &mut Heap, j| row_places(ctx, heap, 1, &[Seg::Label(0), Seg::Position(j)], g).1;
+        assert_eq!(
+            reads.items,
+            [
+                world.id(roots[0])?,
+                world.id(size(&mut heap, 1))?,
+                world.id(size(&mut heap, 2))?,
+            ]
+        );
+        Ok(())
+    });
 }
 
 #[test]
@@ -958,6 +1328,41 @@ fn a_supplied_amount_over_a_size_that_may_change_is_top() {
     let k0 = key(&mut heap, &[Seg::Label(0)]);
     request.supply(k0, list);
     let ctx = Ctx::new(&p, &request);
+    for kind in [Kind::Widening, Kind::Accepting] {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut store = Heap::new();
+            assert_eq!(key(&mut store, &[Seg::Label(0)]), k0);
+            let empty = Request::new();
+            let current = match kind {
+                Kind::Widening => ctx,
+                Kind::Accepting => Ctx::new(&p, &empty),
+            };
+            let input = current.root_places(&mut store)[0];
+            let mut world = World::new(current, kind);
+            let before = world.ways.count();
+            let (followed, ways) = match world.try_named_by(&mut store, input, host) {
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(_)) => panic!("BUG: a root unit has no list to recall"),
+                Ok(result) => result,
+            };
+            assert!(followed.met.is_empty());
+            if kind == Kind::Accepting {
+                assert!(ways.items.is_empty());
+                assert_eq!(world.ways.count(), before);
+                return Ok(());
+            }
+            assert_eq!(ways.items.len(), 1);
+            let root = make_instance(&mut store, 0, 0, Vec::new());
+            let frame = make_frame(&mut store, root, None);
+            let size = Place {
+                frame,
+                expr: ctx.size_of_expr(0, 0),
+            };
+            let id = world.table.id_of(size).expect("the root size was read");
+            assert_eq!(world.ways.way(ways.items[0]).own.items, [id]);
+            Ok(())
+        });
+    }
     let roots = ctx.root_places(&mut heap);
     let mut w = World::new(ctx, Kind::Widening);
     let r = w.record(&mut heap, roots[0]).unwrap();
@@ -1187,4 +1592,334 @@ fn the_stack_of_ensure_holds_each_place_once() {
         w.stack_peak,
         places
     );
+}
+
+#[test]
+fn a_new_place_pads_once_and_record_reads_preserve_the_reservation_prefix() {
+    use crate::eval::outcome::same_place;
+    use crate::eval::query::table::Record;
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let price = num(&mut exprs, 18);
+    let qty = num(&mut exprs, 3);
+    let program = prepared(
+        exprs,
+        vec![def(vec![
+            member(0, num_ty(), price),
+            member(1, num_ty(), qty),
+        ])],
+        no_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    let roots = ctx.root_places(&mut Heap::new());
+    for kind in [Kind::Widening, Kind::Accepting] {
+        Reservations::check_prefixes(|host| {
+            let mut world = World::new(ctx, kind);
+            for (id, &p) in roots.iter().enumerate() {
+                match world.try_recall(p, host) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(q)) => assert!(same_place(p, q)),
+                    Ok(_) => panic!("a new place has no finished record"),
+                }
+                let paid = host.sizes.len();
+                assert_eq!(world.try_id(p, host)?, id);
+                assert_eq!(host.sizes.len(), paid);
+                assert_eq!(world.finished.len(), id + 1);
+                assert_eq!(world.waiting.len(), id + 1);
+                assert_eq!(world.prev.len(), id + 1);
+                assert_eq!(world.asked.len(), id + 1);
+                assert!(!world.finished[id]);
+                assert!(!world.waiting[id]);
+                assert!(world.asked[id].is_empty());
+                let mut record = Record::empty();
+                record.reads.insert(id);
+                world.table.set(id, record);
+                world.finished[id] = true;
+                match world.try_recall(p, host) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("a finished place has a record"),
+                    Ok(copy) => assert!(Record::same(&copy, world.table.record(id))),
+                }
+                if kind == Kind::Accepting {
+                    world.prev[id].families.insert(id);
+                    match world.try_late(p, host) {
+                        Err(Halt::Stop(reason)) => return Err(reason),
+                        Err(Halt::Need(_)) => panic!("a late read uses the previous round"),
+                        Ok(copy) => assert!(Record::same(&copy, &world.prev[id])),
+                    }
+                    assert!(world.later.contains(id));
+                }
+            }
+            assert_eq!(world.table.len(), 2);
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn operand_reservations_follow_missing_and_cached_reads_in_order() {
+    use crate::eval::outcome::same_place;
+    use crate::eval::paths::Followed;
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let yes = exprs.intern(Node::Boolean(true));
+    let no = exprs.intern(Node::Boolean(false));
+    let both = exprs.intern(Node::And(vec![yes, no]));
+    let program = prepared(
+        exprs,
+        vec![def(vec![member(0, Ty::Elem(Elem::Boolean), both)])],
+        no_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    for kind in [Kind::Widening, Kind::Accepting] {
+        for cached in [false, true] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = ctx.root_places(&mut heap)[0];
+                let operands = [yes, no].map(|expr| Place {
+                    frame: root.frame,
+                    expr,
+                });
+                let mut world = World::new(ctx, kind);
+                let id = world.try_id(root, host)?;
+                for (i, operand) in operands.into_iter().enumerate() {
+                    if !cached {
+                        match super::try_step_of(
+                            &mut world,
+                            &mut heap,
+                            id,
+                            root,
+                            Followed::new(),
+                            host,
+                        ) {
+                            Err(Halt::Stop(reason)) => return Err(reason),
+                            Err(Halt::Need(first)) => {
+                                assert!(same_place(first, operand));
+                                assert!(world.wanted.is_empty());
+                                assert_eq!(world.asked[id].len(), i + 1);
+                            }
+                            Ok(_) => panic!("a conjunction still needs its next operand"),
+                        }
+                    }
+                    world.ensure(&mut heap, operand)?;
+                }
+                let result = match super::try_step_of(
+                    &mut world,
+                    &mut heap,
+                    id,
+                    root,
+                    Followed::new(),
+                    host,
+                ) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("both operands have records"),
+                    Ok(result) => result,
+                };
+                for reads in [&world.asked[id], &result.reads] {
+                    assert_eq!(reads.len(), 2);
+                    assert!(same_place(reads[0], operands[0]));
+                    assert!(same_place(reads[1], operands[1]));
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn accepting_projection_keeps_current_reads_and_schedules_the_possible_row() {
+    use crate::eval::outcome::same_place;
+    use crate::eval::paths::Followed;
+    use crate::eval::query::table::{Parts, Record};
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let rows = exprs.intern(Node::Given(1, None));
+    let first = exprs.intern(Node::First(rows));
+    let ty = Ty::Elem(Elem::Inst(vec![1]));
+    let projected = exprs.intern(Node::Project(
+        first,
+        0,
+        vec![1],
+        Ty::Elem(Elem::Inst(vec![1])),
+    ));
+    let immediate = exprs.intern(Node::SelfInstance);
+    let program = prepared(
+        exprs,
+        vec![
+            def(vec![
+                member(0, ty, projected),
+                member(1, Ty::List(Elem::Row(1)), rows),
+            ]),
+            def(vec![member(0, Ty::Elem(Elem::Inst(vec![1])), immediate)]),
+        ],
+        no_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    Reservations::check_prefixes(|host| {
+        let mut world = World::new(ctx, Kind::Accepting);
+        let mut heap = Heap::new();
+        let root = ctx.root_places(&mut heap)[0];
+        let id = world.try_id(root, host)?;
+        let operand = Place {
+            frame: root.frame,
+            expr: first,
+        };
+        let source = world.try_id(operand, host)?;
+        let concrete = key(&mut heap, &[Seg::Label(1), Seg::Position(1)]);
+        let possible = row_path(&mut heap);
+        let mut parts = Parts::empty();
+        let mut members = Vec::new();
+        for path in [concrete, possible] {
+            let j = make_instance(&mut heap, 1, path, Vec::new());
+            let value = value_inst(&mut heap, j);
+            parts.insts.insert(value);
+            let p = member_place(&mut heap, j, 0, immediate);
+            let i = world.try_id(p, host)?;
+            members.push((p, i));
+            let mut record = Record::empty();
+            record.rep = Rep::add(&heap, &record.rep, Outcome::Val(value));
+            if path == concrete {
+                world.table.set(i, record);
+                world.finished[i] = true;
+            } else {
+                world.prev[i] = record;
+            }
+        }
+        let mut record = Record::empty();
+        record.rep = Rep::Top(parts);
+        world.table.set(source, record);
+        world.finished[source] = true;
+        let result =
+            match super::try_step_of(&mut world, &mut heap, id, root, Followed::new(), host) {
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(_)) => panic!("the possible row reads the preceding round"),
+                Ok(result) => result,
+            };
+        assert_eq!(result.reads.len(), 2);
+        assert!(same_place(result.reads[0], operand));
+        assert!(same_place(result.reads[1], members[0].0));
+        assert_eq!(world.later.items, [members[1].1]);
+        assert!(result.rep.is_top());
+        assert_eq!(
+            result.rep.instances(),
+            world.table.record(source).rep.instances()
+        );
+        let (rep, reads, pending) = match super::try_rule_inputs(&mut world, &result, host) {
+            Ok(inputs) => inputs,
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("collecting step reads never demands a value"),
+        };
+        assert_eq!(reads.items, [source, members[0].1]);
+        assert!(rep.is_top());
+        assert_eq!(rep.instances(), result.rep.instances());
+        assert!(pending.elems.is_empty());
+        assert!(pending.families.is_empty());
+        Ok(())
+    });
+}
+
+#[test]
+fn rule_reads_keep_first_use_order_across_index_growth_and_repeated_places() {
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let members = (0..16)
+        .map(|label| member(label, num_ty(), num(&mut exprs, 18)))
+        .collect();
+    let program = prepared(exprs, vec![def(members)], no_annotations());
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    let roots = ctx.root_places(&mut Heap::new());
+    assert_eq!(roots.len(), 16);
+    for kind in [Kind::Widening, Kind::Accepting] {
+        Reservations::check_prefixes(|host| {
+            let mut world = World::new(ctx, kind);
+            let mut ids = IdSet::try_new(host)?;
+            let last = world.try_id(roots[15], host)?;
+            assert_eq!(last, 0);
+            let mut paid = None;
+            for _ in 0..2 {
+                match super::try_insert_ids(&mut world, &roots, &mut ids, host) {
+                    Ok(()) => (),
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("collecting step reads never demands a value"),
+                }
+                assert_eq!(
+                    ids.items,
+                    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 0]
+                );
+                assert_eq!(world.finished.len(), 16);
+                if let Some(first) = paid {
+                    assert_eq!(first, host.sizes.len());
+                }
+                paid = Some(host.sizes.len());
+            }
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn repeated_amounts_preserve_factor_order_across_reservations() {
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let size = num(&mut exprs, 1);
+    let list = exprs.intern(Node::Given(0, None));
+    let program = prepared(
+        exprs,
+        vec![unit_def(
+            vec![member(
+                0,
+                Ty::List(Elem::Measure(Meas::Dimension(vec![(0, 1)]))),
+                list,
+            )],
+            size,
+        )],
+        ranked(0, 0, 0),
+    );
+    let mut request = Request::new();
+    let amount = request.add(ReqVal::Amount(
+        rationals::from_i64(1),
+        vec![ReqFactor {
+            path: 0,
+            measure: 0,
+            unit: 0,
+            exponent: 1,
+        }],
+    ));
+    let items = request.add(ReqVal::List(vec![amount; 17]));
+    let ctx = Ctx::new(&program, &request);
+    let factors = Reservations::check_prefixes(|host| super::try_named(ctx, items, host));
+    assert_eq!(factors, vec![(0, 0, 0); 17]);
+    assert_eq!(
+        super::try_named(ctx, items, &mut crate::plan::occurrences::Direct).unwrap(),
+        factors
+    );
+}
+
+#[test]
+fn projected_instances_preserve_row_order_across_reservations() {
+    use crate::eval::query::table::Parts;
+    use crate::eval::storage::Reservations;
+
+    let mut heap = Heap::new();
+    let mut parts = Parts::empty();
+    let mut expected = Vec::new();
+    for row in (1..=17).rev() {
+        let path = key(&mut heap, &[Seg::Label(1), Seg::Position(row)]);
+        let j = make_instance(&mut heap, 1, path, Vec::new());
+        parts.insts.insert(value_inst(&mut heap, j));
+        expected.push(j);
+    }
+    let rep = Rep::Top(parts);
+    let ids = Reservations::check_prefixes(|host| super::try_insts_of(&heap, &rep, host));
+    assert_eq!(ids, expected);
+    assert_eq!(super::insts_of(&heap, &rep), ids);
 }

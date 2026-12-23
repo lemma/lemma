@@ -48,10 +48,17 @@ theorem RKA.layer_eq (T : RKA.Twin w w') (π : Place) : layerW w' A π = layerW 
   unfold layerW
   rw [RKA.tied_eq T, RKA.rank_eq T]
 
+theorem RKA.rowsAt_eq (T : RKA.Twin w w') : w'.rowsAt A = w.rowsAt A := by
+  funext k d p
+  have hh : w'.ctx.Descends A d k ↔ w.ctx.Descends A d k := by
+    unfold Ctx.Descends
+    rw [T.prog]
+  by_cases h : w.ctx.Descends A d k <;> simp [World.rowsAt, hh, T.rows, h]
+
 theorem RKA.mu_eq (T : RKA.Twin w w') {π : Place} (h : LeafW w' π ↔ LeafW w π) :
     μ w' A π = μ w A π := by
   unfold μ
-  rw [RKA.rank_eq T, RKA.layer_eq T, T.rows]
+  rw [RKA.rank_eq T, RKA.layer_eq T, RKA.rowsAt_eq T]
   by_cases hl : LeafW w π
   · have hl' : LeafW w' π := h.mpr hl
     simp [hl, hl']
@@ -220,9 +227,12 @@ theorem RKA.tI (T : RKA.Twin w w') {i : Instance} (h : GoodI w A i) : GoodI w' A
     fun x hx => RKA.tA T (ha x hx)
 termination_by structural h
 
-theorem RKA.tA (T : RKA.Twin w w') {d : Nat} {x : Nat × Thunk} (h : GoodA w A d x) : GoodA w' A d x :=
+theorem RKA.tA (T : RKA.Twin w w') {d : Nat} {p : Key} {x : Nat × Thunk} (h : GoodA w A d p x) : GoodA w' A d p x :=
   match h with
-  | .mk hg hr => GoodA.mk (RKA.tP T hg) (by rw [RKA.rank_eq T]; exact hr)
+  | .mk hg hr => GoodA.mk (RKA.tP T hg) (by
+    unfold World.argumentBelow
+    rw [RKA.rank_eq T, RKA.rowsAt_eq T]
+    exact hr)
 termination_by structural h
 
 theorem RKA.tT (T : RKA.Twin w w') {κ : Place} {t : Thunk} {Φ : Frame} {E : Elem}

@@ -211,11 +211,10 @@ theorem made_path {c : Ctx} {A : Annotations} {es : List Entry}
     | @row e Φ l fb dd n' j0 D m hi' he hp hb hD hm hty hr hj =>
       have hlt : Φ.instance.path.length < n := by
         rw [← hn]
-        simp [Instance.path]
+        simp [Program.rowInstance, Instance.path]
       have h0 := ih _ hlt Φ.instance rfl hi'
       intro hmem
-      rw [show (Instance.mk dd (Φ.instance.path ++ [.label l, .position (j0 + 1)]) []).path =
-        Φ.instance.path ++ [.label l, .position (j0 + 1)] from rfl] at hmem
+      change Segment.position 0 ∈ Φ.instance.path ++ [.label l, .position (j0 + 1)] at hmem
       rcases List.mem_append.mp hmem with h | h
       · exact h0 h
       · simp at h

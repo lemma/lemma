@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectKeyOps
 
 public import Proofs.Query.RustLists1Find
 public import Proofs.Query.RustDecide
@@ -29,25 +30,25 @@ variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
 /-- `top_rep` is `topR`. -/
 theorem top_rep_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
-    eval.query.astep.lists.top_rep ⦃ r => RepRep nodes heap r topR ⦄ := by
-  unfold eval.query.astep.lists.top_rep
+    Lemma.Link.QueryLists.directTop ⦃ r => RepRep nodes heap r topR ⦄ := by
+  unfold Lemma.Link.QueryLists.directTop
   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
   rw [hp, bind_ok, spec_ok]
   exact hpr
 
 /-- `final_rep` is the final rep with no values. -/
 theorem final_rep_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
-    eval.query.astep.lists.final_rep ⦃ r => RepRep nodes heap r (.plain true AParts.empty) ⦄ := by
-  unfold eval.query.astep.lists.final_rep
+    Lemma.Link.QueryLists.directFinal ⦃ r => RepRep nodes heap r (.plain true AParts.empty) ⦄ := by
+  unfold Lemma.Link.QueryLists.directFinal
   obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec nodes heap)
   rw [hp, bind_ok, spec_ok]
   exact ⟨rfl, hpr⟩
 
 /-- `violation_rep` is the rep of `violationRep_exact`. -/
 theorem violation_rep_spec {r : eval.query.table.Rep} {A : ARep} (h : RepRep nodes heap r A) :
-    eval.query.astep.lists.violation_rep r
+    directViolation r
       ⦃ x => RepRep nodes heap x (if A.isTop then topR else .plain true AParts.empty) ⦄ := by
-  unfold eval.query.astep.lists.violation_rep
+  unfold directViolation
   obtain ⟨t, ht, htv⟩ := spec_imp_exists (rep_is_top_spec h)
   rw [ht, bind_ok]
   have hA : A.isTop = t := by

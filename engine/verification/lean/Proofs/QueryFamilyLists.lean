@@ -93,14 +93,14 @@ inductive GivenRows (w : Late.World) : Place → Value → Prop where
       (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (hs : w.Unsettled Φ l m.ty) (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) :
-      GivenRows w ⟨Φ, .given l fb⟩ (.list [.ready (.inst (.mk dd rowPath []))])
+      GivenRows w ⟨Φ, .given l fb⟩ (.list [.ready (.inst (w.toWorld.possibleRow Φ.instance l dd))])
   | rowsInst {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl}
       {dd n : Nat} (hb : Φ.instance.argument l = none)
       (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
       (hr : w.ctx.req (Φ.instance.path ++ [.label l]) = some (.rows n))
       (hT : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) :
       GivenRows w ⟨Φ, .given l fb⟩ (.list ((List.range n).map fun j =>
-        Thunk.ready (.inst (.mk dd (Φ.instance.path ++ [.label l, .position (j + 1)]) []))))
+        Thunk.ready (.inst (w.ctx.prog.rowInstance Φ.instance l dd (j + 1)))))
 
 theorem rowsGiven_step {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl}
     {dd : Nat} (hb : Φ.instance.argument l = none)

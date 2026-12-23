@@ -337,11 +337,16 @@ def Decide.programRootOk : Prop :=
   ∀ rp ra P A, PlanInputs rp ra P A →
     Decides (plan.premises.program_root_ok rp) (P.root < P.definitions.length)
 
+/-- The extra rank scan of a row binding visits projection targets even on
+ill-typed inputs. The annotation relation there follows from the spot check. -/
+def RowEvidence (ra : ir.annotations.Annotations) (A : Annotations) (m : MemberDecl) : Prop :=
+  m.rowArguments ≠ [] → AnnRepAll ra A
+
 def Decide.memberOk : Prop :=
   ∀ rp ra P A (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
     PlanInputs rp ra P A → NatRep d dl → P.definitions[dl]? = some D →
     D.members[mi.val]? = some m → (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) →
-    Decides (plan.premises.member_ok rp ra d mi) (P.MemberOk A dl m)
+    RowEvidence ra A m → Decides (plan.premises.member_ok rp ra d mi) (P.MemberOk A dl m)
 
 def Decide.sizeOk : Prop :=
   ∀ rp ra P A (index : Option eval.table.KeyTable), MemberSource rp index →
@@ -391,7 +396,7 @@ def Decide.facts : Prop :=
         ∀ (d mi : Usize) (dl : Nat) (D : Definition) (m : MemberDecl),
         NatRep d dl → P.definitions[dl]? = some D → D.members[mi.val]? = some m →
         (∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) →
-        Decides (plan.premises.member_ok_with index rp ra F d mi) (P.MemberOk A dl m))
+        RowEvidence ra A m → Decides (plan.premises.member_ok_with index rp ra F d mi) (P.MemberOk A dl m))
 
 /-- Every decision of the Rust. -/
 def Decisions : Prop :=

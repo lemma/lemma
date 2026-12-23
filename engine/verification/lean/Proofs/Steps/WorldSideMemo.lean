@@ -361,9 +361,9 @@ theorem stepSide_witnesses (F : Family.FamWorld w A) (hR : Lemma.Link.StepInput 
       sort := ?_
       keyedTable := ?_
       keyedRaw := hraw
-      keyedRangeLast := ?_
+      keyedParts := ?_
       lookupDistinct := ?_
-      lookupRangeLast := ?_
+      lookupParts := ?_
       pending := ?_ }
   · intro fl hx
     simp only at hx
@@ -398,20 +398,20 @@ theorem stepSide_witnesses (F : Family.FamWorld w A) (hR : Lemma.Link.StepInput 
       (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rl rfl).2
   · intro le hx
     simp only at hx ⊢
-    exact side_keyedRangeLast F.hyp
+    exact side_keyedParts F.hyp
       (hM _ rfl (by rcases hx with rfl | rfl <;> simp) (by rcases hx with rfl | rfl <;> simp)) hx hP
   · intro xt xks hx
     simp only at hx ⊢
     subst hx
     exact side_lookupDistinct F.hyp (hM _ rfl (by simp) (by simp)) hP
-  · intro xt xks hx rows hm r hr
+  · intro xt xks hx rows hm
     simp only at hm
     have hρ := hdom _ _ hm
     have ho := hW _ hρ _ hm
     obtain ⟨y, hy, -, hye⟩ := witness_real (hA _ hρ) w.ctx m ho
     rw [hye _ rfl] at hy
     exact (pinned_keyed F _ (hg _ hρ) _ hy
-      (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rows rfl).1 r hr
+      (listLike_witness_notPresent (hA _ hρ) w.ctx m ho ⟨_, rfl⟩) rows rfl).1
   · intro l fb hx
     simp only at hx
     subst hx

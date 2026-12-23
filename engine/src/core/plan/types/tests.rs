@@ -74,12 +74,14 @@ fn well_formed() {
     let mut p = p;
     let expr = p.exprs.intern(Node::Number(rationals::from_i64(1)));
     p.definitions[0].members.push(Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::Elem(Elem::Text),
         about: 0,
         expr,
     });
     p.definitions[0].members.push(Member {
+        row_arguments: Vec::new(),
         label: 1,
         ty: Ty::Elem(Elem::Range(RangeOf::Number)),
         about: 1,
@@ -108,6 +110,15 @@ fn well_formed() {
         vec![KeyPart::Plain(Part::Text), KeyPart::Range(Part::Number)],
     );
     assert!(ty_wf(&p, 0, &range_last));
+    p.definitions[0].key.reverse();
+    assert!(ty_wf(&p, 0, &range_first));
+    assert!(!ty_wf(&p, 0, &range_last));
+    p.definitions[0].members[0].ty = Ty::Elem(Elem::Range(RangeOf::Number));
+    let both = Ty::Keyed(
+        vec![0],
+        vec![KeyPart::Range(Part::Number), KeyPart::Range(Part::Number)],
+    );
+    assert!(ty_wf(&p, 0, &both));
 }
 
 #[test]
@@ -263,6 +274,7 @@ fn key_validation_compares_the_first_declaration_in_key_order() {
         (2, Elem::Number),
     ] {
         def.members.push(Member {
+            row_arguments: Vec::new(),
             label,
             ty: Ty::Elem(elem),
             about: label,

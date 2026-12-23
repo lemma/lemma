@@ -83,7 +83,7 @@ theorem typeCopy {d : Nat} {t : Ty} (valid : t.WF P d) :
   cases t with
   | elem e | list e => exact rule.element (d := d) valid
   | keyed ds parts =>
-    obtain ⟨⟨⟨i,hi⟩,members⟩,hw,_⟩ := valid
+    obtain ⟨⟨⟨i,hi⟩,members⟩,hw⟩ := valid
     obtain ⟨D,atD,_,spec⟩ := members i hi
     have length : parts.length = D.key.length := QueryLists.mapM_some_length _ _ _ spec
     have ids : ds.card ≤ P.definitions.length := by

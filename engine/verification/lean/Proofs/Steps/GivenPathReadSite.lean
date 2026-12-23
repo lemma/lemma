@@ -2,10 +2,11 @@ module
 public import Specification.Link.Steps
 public import Proofs.EvidenceOfPlan
 public import Proofs.Steps.GivenWalk
+public import Proofs.RecursiveRowDescent
 
 /-! What an instance that a memo of an answer holds at the path of a site is: it is
 of the definition of the site, and an argument that binds one of its members is one that the
-application of the site binds (`Evidence.Sealed`). The proof is by the rules of the places that the
+application or owner list of the site binds (`Evidence.Sealed`). The proof is by the rules of the places that the
 walk to the instance reads (`Step.apply`, `Step.given...`). -/
 
 @[expose] public section
@@ -83,7 +84,7 @@ theorem gv_member_given_label {c : Ctx} (hS : Setup c c.ann) {d l : Nat}
   rw [← hlab]; exact this
 
 /-- What the instance at the path of a site is, in the memo of an answer: it is of the definition of
-the site, and an argument of it is one that the application that makes it binds. -/
+the site, and its arguments come from its application or its immediate owner list. -/
 theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
     (hE : ∀ π o, M π = some o → Lemma.Link.EntryOk c π o) {q : Key} {i : Instance} {rs : List Place}
     (h : InstanceAt c M q i rs) :
@@ -116,7 +117,7 @@ theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
     have hmem := List.mem_of_find?_eq_some ha1
     have hl : a.1 = l0 := by simpa using List.find?_some ha1
     obtain ⟨b, hb, hbe⟩ := List.mem_map.mp hmem
-    refine ⟨p, d', n, d, args, rfl, (Ctx.sitesRight c p d').mpr hsp, ⟨l', hev⟩, ?_⟩
+    refine Or.inl ⟨p, d', n, d, args, rfl, (Ctx.sitesRight c p d').mpr hsp, ⟨l', hev⟩, ?_⟩
     rw [← hl, ← hbe]
     exact List.mem_map_of_mem hb
   | @row q p i r l k D m ts t rs rt hi hD hmm hm ht hf hp hq ih =>
@@ -164,8 +165,7 @@ theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
           (.val (.list ts)) := hrs
       generalize ho : Outcome.val (Value.list ts) = oo at hrs'
       have hfin : ∀ dd : Nat, dd = d →
-          ts = (List.range n).map (fun j => Thunk.ready (.inst (.mk dd
-            (i.path ++ [.label l', .position (j + 1)]) []))) →
+          ts = (List.range n).map (fun j => Thunk.ready (.inst (c.prog.rowInstance i l' dd (j + 1)))) →
           r.definition = d ∧ ∀ (l : Nat) (t : Thunk), r.argument l = some t →
             c.evidence.Sealed (p ++ [.label l', .position (k + 1)]) l := by
         intro dd hdd hts
@@ -177,7 +177,15 @@ theorem gv_instanceAt_siteM {c : Ctx} (hS : Setup c c.ann) {M : Memo}
           subst ht
           cases hf with
           | ready =>
-            exact ⟨rfl, fun l t ht => by simp [Instance.argument, Instance.arguments] at ht⟩
+            refine ⟨rfl, ?_⟩
+            intro label thunk arg
+            have owner : c.prog.definitions[i.definition]? = some D0 := by rw [hdef]; exact hD0
+            obtain ⟨_,_,mem,_⟩ := RecursiveRows.row_argument_inv owner hm0 arg
+            have site : c.evidence.site i.path = some i.definition := by
+              rw [hpi,hdef]
+              exact (Ctx.sitesRight c p d0).mpr hsp
+            rw [← hpi]
+            exact RecursiveRows.row_sealed (r := dd) (j := k + 1) owner hm0 site mem
         · simp [hk] at ht
       rcases hty with hty | hty
       · rw [hty] at hrs'

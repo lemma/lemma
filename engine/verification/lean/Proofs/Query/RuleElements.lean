@@ -15,6 +15,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
@@ -35,9 +36,10 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
         Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.elements W heap pi rep reads el ⦃ r =>
+    eval.query.world.World.elements Lemma_irEvalQueryWorldProjectionBuffer Lemma_irEvalSteps_listsMapBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W heap pi rep reads el () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' => Fit r.2.2.1 64 ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.1
           (fun t => T0 t ∨ t ∈ elemsOfVals (listsOf B) ∨
             (∃ ρ ∈ elemSrcs w R π rd, t ∈ (R ρ).elems) ∨ t ∈ lateEls w R E π)
           (fun σ => F σ ∨ ∃ ρ ∈ elemSrcs w R π rd, σ ∈ (R ρ).families) ∧
@@ -46,7 +48,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
   obtain ⟨D, hD, hDB⟩ := hB
   unfold eval.query.world.World.elements
   refine spec_bind (add_list_elements_spec A.known.wf hD hel.1) ?_
-  rintro ⟨r1, heap1, el1⟩ hr1
+  rintro ⟨r1, heap1, el1, ⟨⟩⟩ hr1
   simp only [uncurry]
   cases r1 with
   | Err h =>
@@ -62,7 +64,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
     ⟨hels.congr fun t => by rw [elemsOfVals_same hDB], hfam ▸ hel.2⟩
   -- the places passed on
   refine spec_bind (pass_elements_spec hS A1 hfit1 hr hrd hel1) ?_
-  rintro ⟨r2, W2, heap2, el2⟩ ⟨hh, hr2⟩
+  rintro ⟨r2, W2, heap2, el2, ⟨⟩⟩ ⟨hh, hr2⟩
   dsimp only at hh hr2
   subst hh
   simp only [uncurry]
@@ -87,7 +89,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
   -- the members
   refine spec_bind (member_elements_spec hS A2 (hr3.1.mono (by omega)) (hr.mono M2.step.places) hrd
     hel2) ?_
-  rintro ⟨r4, W4, heap4, el4⟩ hr4
+  rintro ⟨r4, W4, heap4, el4, ⟨⟩⟩ hr4
   simp only [uncurry]
   cases r4 with
   | Err h =>
@@ -101,7 +103,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
   have M14 := M12.trans M4
   -- the picks
   refine spec_bind (picked_elements_spec hS A4 (hfit4.mono (by omega)) hpick hel4) ?_
-  rintro ⟨r5, W5, heap5, el5⟩ ⟨hh, hr5⟩
+  rintro ⟨r5, W5, heap5, el5, ⟨⟩⟩ ⟨hh, hr5⟩
   dsimp only at hh hr5
   subst hh
   simp only [uncurry]
@@ -125,7 +127,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
   simp only [bind_ok]
   -- the first or the last element
   refine spec_bind (end_elements_spec hS A5 (hr6.1.mono (by omega)) hel5) ?_
-  rintro ⟨r7, W7, heap7, el7⟩ hr7
+  rintro ⟨r7, W7, heap7, el7, ⟨⟩⟩ hr7
   simp only [uncurry]
   cases r7 with
   | Err h =>
@@ -139,7 +141,7 @@ theorem elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap
   have M17 := M15.trans M7
   -- the elements found
   refine spec_bind (find_elements_spec hS A7 hfit7 hel7) ?_
-  rintro ⟨r8, W8, heap8, el8⟩ hr8
+  rintro ⟨r8, W8, heap8, el8, ⟨⟩⟩ hr8
   simp only [uncurry]
   cases r8 with
   | Err h =>

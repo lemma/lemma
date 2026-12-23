@@ -278,11 +278,6 @@ pub fn key_part_wf(program: &Program, p: &KeyPart) -> bool {
     }
 }
 
-/// `KeyPart.IsRange`.
-pub fn is_range(p: &KeyPart) -> bool {
-    matches!(p, KeyPart::Range(_))
-}
-
 /// Every definition of a set is a definition of the program.
 fn all_defined(program: &Program, s: &[usize]) -> bool {
     let mut ok = true;
@@ -376,9 +371,6 @@ pub fn ty_wf(program: &Program, definition: usize, t: &Ty) -> bool {
             let mut i = 0;
             while ok && i < ps.len() {
                 ok = key_part_wf(program, &ps[i]);
-                if i + 1 < ps.len() {
-                    ok = ok && !is_range(&ps[i]);
-                }
                 i += 1;
             }
             ok

@@ -287,7 +287,8 @@ theorem Step.canValue {w : World} {R : Place → Instance → Prop} {π π' : Pl
     refine .given fun e₂ Φ₂ harg => ?_
     cases hs with
     | givenBound hb' hf =>
-      obtain ⟨t', ht', htr⟩ := IRel.argument_some hI hb'
+      rcases IRel.argument_cases hI hb' with ⟨t', ht', htr⟩ | ⟨-, -, hn, -⟩
+      case inr => rw [hn] at harg; cases harg
       rw [harg] at ht'
       cases ht'
       cases htr with
@@ -298,13 +299,13 @@ theorem Step.canValue {w : World} {R : Place → Instance → Prop} {π π' : Pl
         cases hf with
         | pending hM => exact hcan _ _ hM hv _ (PRel.ofFrame hF)
     | givenSupplied hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at harg
+      rw [(IRel.argument_none hI _) hb'] at harg
       cases harg
     | givenFallback hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at harg
+      rw [(IRel.argument_none hI _) hb'] at harg
       cases harg
     | givenPresent hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at harg
+      rw [(IRel.argument_none hI _) hb'] at harg
       cases harg
   | «name» l =>
     refine .name fun D m hD hm => ?_
@@ -408,8 +409,10 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
   | given hb hp0 =>
     cases hs with
     | givenBound hb' =>
-      rw [(IRel.argument_none hI _).mpr hb] at hb'
-      cases hb'
+      rcases IRel.argument_cases hI hb' with ⟨_, ht, -⟩ | ⟨-, eq, -⟩
+      · rw [hb] at ht
+        cases ht
+      · exact absurd (by rw [eq]; simp [rowPath]) hp0
     | givenSupplied _ _ _ hr =>
       unfold Frame.keyOf at hk
       rw [FRel.path_eq hΦ hp0, hk] at hr
@@ -418,7 +421,8 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
   | bound hb h =>
     cases hs with
     | givenBound hb' hf =>
-      obtain ⟨t', ht', htr⟩ := IRel.argument_some hI hb'
+      rcases IRel.argument_cases hI hb' with ⟨t', ht', htr⟩ | ⟨-, -, hn, -⟩
+      case inr => rw [hn] at hb; cases hb
       rw [hb] at ht'
       cases ht'
       cases htr with
@@ -429,13 +433,13 @@ theorem Step.mustNoValue {w : World} {R : Place → Instance → Prop} {π π' :
         cases hf with
         | pending hM => exact hgood _ _ hM _ (PRel.ofFrame hF) h
     | givenSupplied hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at hb
+      rw [(IRel.argument_none hI _) hb'] at hb
       cases hb
     | givenFallback hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at hb
+      rw [(IRel.argument_none hI _) hb'] at hb
       cases hb
     | givenPresent hb' =>
-      rw [(IRel.argument_none hI _).mp hb'] at hb
+      rw [(IRel.argument_none hI _) hb'] at hb
       cases hb
   | «name» hD hm h =>
     cases hs with

@@ -26,7 +26,7 @@ theorem wint_eq_zero (w : plan.measures.Wide) : wint w = 0 ↔ Natural.value w.m
 
 open SC.DiscoveryWriter Lemma.Ir.Execution
 
-private theorem from_limbs {run : NaturalRun} {n : math.naturals.Natural} {capacity : Nat}
+theorem from_limbs {run : NaturalRun} {n : math.naturals.Natural} {capacity : Nat}
     (call : LimbCall run n (limbEvents capacity n.limbs.val.length))
     (short : n.limbs.val.length ≤ capacity) (room : capacity ≤ 2 * wideLimbs) :
     LocalRead (fun inst state => run inst.MeasureBufferInst.premisesTableBufferSelfU32Inst state) n := by

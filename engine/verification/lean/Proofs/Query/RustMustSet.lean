@@ -140,17 +140,18 @@ theorem getElem_not_mem_take {xs : List Nat} (hnd : xs.Nodup) {i : Nat} (hi : i 
 theorem meet_loop_spec {x y s : eval.query.table.IdSet} {xs ys : List Nat} {i : Usize}
     (hx : IdSetRep x xs) (hy : IdSetRep y ys) (hroom : xs.length + 2 ≤ Usize.max)
     (hi : i.val ≤ xs.length) (hs : IdSetRep s ((xs.take i.val).filter (· ∈ ys))) :
-    eval.query.machine.meet_loop x y s i ⦃ r => IdSetRep r (xs.filter (· ∈ ys)) ⦄ := by
+    eval.query.machine.try_meet_loop directIds x y () s i ⦃ r =>
+      ∃ dst, r.1 = .Ok dst ∧ IdSetRep dst (xs.filter (· ∈ ys)) ⦄ := by
   have hxlen := idSetRep_length hx
-  unfold eval.query.machine.meet_loop
+  unfold eval.query.machine.try_meet_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.query.table.IdSet × Usize => xs.length - q.2.val)
-    (inv := fun q => q.2.val ≤ xs.length ∧ IdSetRep q.1 ((xs.take q.2.val).filter (· ∈ ys)))
-  · rintro ⟨s1, j⟩ ⟨hj, hsj⟩
+    (measure := fun q : Unit × eval.query.table.IdSet × Usize => xs.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ xs.length ∧ IdSetRep q.2.1 ((xs.take q.2.2.val).filter (· ∈ ys)))
+  · rintro ⟨⟨⟩,s1, j⟩ ⟨hj, hsj⟩
     dsimp only at hj hsj ⊢
-    unfold eval.query.machine.meet_loop.body
+    unfold eval.query.machine.try_meet_loop.body
     by_cases hlt : j < alloc.vec.Vec.len x.items
-    · simp only [hlt, ↓reduceIte]
+    · simp only [not_le.mpr hlt, ↓reduceIte]
       have hlt' : j.val < xs.length := by scalar_tac
       have hjx : j.val < x.items.val.length := by omega
       obtain ⟨v, hv⟩ : ∃ v, x.items.val[j.val]? = some v := ⟨_, List.getElem?_eq_getElem hjx⟩
@@ -166,50 +167,41 @@ theorem meet_loop_spec {x y s : eval.query.table.IdSet} {xs ys : List Nat} {i : 
         (List.length_filter_le _ _).trans (by rw [List.length_take]; omega)
       have hnot : v.val ∉ (xs.take j.val).filter (· ∈ ys) := fun hm =>
         getElem_not_mem_take hx.2.1 hlt' (hvv ▸ (List.mem_filter.mp hm).1)
-      obtain ⟨s2, hs2, hs2r⟩ : ∃ s2, (if b = true then do
-            let (_, s2) ← eval.query.table.IdSet.insert s1 v
-            ok s2
-          else ok s1) = ok s2 ∧
-          IdSetRep s2 ((xs.take (j.val + 1)).filter (· ∈ ys)) := by
-        rw [filter_take_succ hlt', ← hvv]
-        by_cases hbt : b = true
-        · obtain ⟨⟨bb, s3⟩, hp, -, hs3⟩ :=
-            spec_imp_exists (idSet_insert_spec hsj v (by omega))
-          refine ⟨s3, by simp [hbt, hp], ?_⟩
-          have hm : decide (v.val ∈ ys) = true := by rw [← hbv, hbt]
-          simp only [hm, ↓reduceIte]
-          simpa [hnot] using hs3
-        · refine ⟨s1, by simp [hbt], ?_⟩
-          have hm : decide (v.val ∈ ys) = false := by
-            rw [← hbv]; simpa using hbt
-          simp only [hm]
-          exact hsj
-      rw [hs2, bind_ok]
       obtain ⟨j1, hj1, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; scalar_tac)
-      rw [hj1, bind_ok, spec_ok]
       have hj1' : j1.val = j.val + 1 := by simpa using hj1v
-      refine ⟨⟨?_, ?_⟩, ?_⟩
-      · show j1.val ≤ xs.length
-        omega
-      · show IdSetRep s2 ((xs.take j1.val).filter (· ∈ ys))
-        rw [hj1']
-        exact hs2r
-      · show xs.length - j1.val < xs.length - j.val
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
+      have small : j1.val ≤ xs.length := by omega
+      have decr : xs.length - j1.val < xs.length - j.val := by omega
+      cases b
+      · simp only [Bool.false_eq_true,ite_false,hj1,bind_ok,spec_ok]
+        refine ⟨⟨small,?_⟩,decr⟩
+        show IdSetRep s1 ((xs.take j1.val).filter (· ∈ ys))
+        rw [hj1',filter_take_succ hlt',← hvv]
+        simpa [← hbv] using hsj
+      · obtain ⟨⟨bb, s3⟩, hp, -, hs3⟩ := spec_imp_exists (idSet_insert_spec hsj v (by omega))
+        simp only [ite_true,direct_insert_id,hp,uncurry,bind_ok,
+          core.result.Result.Insts.CoreOpsTry.branch,hj1,spec_ok]
+        refine ⟨⟨small,?_⟩,decr⟩
+        show IdSetRep s3 ((xs.take j1.val).filter (· ∈ ys))
+        rw [hj1',filter_take_succ hlt',← hvv]
+        simpa [← hbv,hnot] using hs3
+    · simp only [le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hj' : j.val = xs.length := by scalar_tac
       rw [hj', List.take_length] at hsj
-      exact hsj
+      exact ⟨s1,rfl,hsj⟩
   · exact ⟨hi, hs⟩
 
 /-- `meet`: the ids of the first set that the second holds, in order. -/
 theorem meet_spec {x y : eval.query.table.IdSet} {xs ys : List Nat} (hx : IdSetRep x xs)
     (hy : IdSetRep y ys) (hroom : xs.length + 2 ≤ Usize.max) :
     eval.query.machine.meet x y ⦃ r => IdSetRep r (xs.filter (· ∈ ys)) ⦄ := by
-  unfold eval.query.machine.meet
   obtain ⟨s, hs, hsr⟩ := spec_imp_exists idSet_new_spec
-  rw [hs, bind_ok]
-  exact meet_loop_spec (i := 0#usize) hx hy hroom (by simp) (by simpa using hsr)
+  obtain ⟨⟨r,⟨⟩⟩,call,dst,eq,rep⟩ := spec_imp_exists
+    (meet_loop_spec (s := s) (i := 0#usize) hx hy hroom (by simp) (by simpa using hsr))
+  change r = _ at eq
+  subst r
+  simp only [eval.query.machine.meet,eval.query.machine.try_meet,direct_new_ids,hs,call,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
+  exact rep
 
 /-- `KeySet::inter` is the intersection, in a well formed heap. -/
 theorem ks_inter_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}

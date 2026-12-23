@@ -1,5 +1,6 @@
 module
 public import Proofs.ProgressBase
+public import Proofs.RecursiveRowDescent
 public import Proofs.TypeSound.Main5
 public import Proofs.Common
 
@@ -82,7 +83,7 @@ theorem instanceAt_exists_aux' (hS : StructuralSetup c A)
     have hmem := List.mem_of_find?_eq_some ha1
     have hl : a.1 = l := by simpa using List.find?_some ha1
     obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-    exact ⟨p, d', n, f, args, rfl, ((Ctx.sitesRight c) p d').mpr hp, ⟨l0, ha0⟩,
+    exact Or.inl ⟨p, d', n, f, args, rfl, ((Ctx.sitesRight c) p d').mpr hp, ⟨l0, ha0⟩,
       List.mem_map.mpr ⟨a', ha', hl⟩⟩
   | @row p d' l f j D m hp hD hm hg ht hj ih =>
     intro hpf hmade
@@ -140,7 +141,7 @@ theorem instanceAt_exists_aux' (hS : StructuralSetup c A)
       rw [hip, hn] at hr
       cases hr
       have hout : ∀ rr o2, ReadsSup c M (i.frame l'') i l'' m.ty m.ty (.rows n) rr o2 → o2 = .val (.list ((List.range n).map fun j => Thunk.ready
-          (.inst (.mk f (i.path ++ [.label l'', .position (j + 1)]) [])))) := by
+          (.inst (c.prog.rowInstance i l'' f (j + 1))))) := by
         intro rr o2 h'
         rcases ht with hty | hty
         · rw [hty] at h'
@@ -154,8 +155,8 @@ theorem instanceAt_exists_aux' (hS : StructuralSetup c A)
       have hrow := hout _ _ h
       rw [hrow] at ho
       have hk : (((List.range n).map fun j => Thunk.ready
-          (.inst (.mk f (i.path ++ [.label l'', .position (j + 1)]) []))))[j - 1]? =
-          some (Thunk.ready (.inst (.mk f (i.path ++ [.label l'', .position j]) []))) := by
+          (.inst (c.prog.rowInstance i l'' f (j + 1)))))[j - 1]? =
+          some (Thunk.ready (.inst (c.prog.rowInstance i l'' f j))) := by
         have hjn' : j - 1 < n := by omega
         rw [List.getElem?_map, List.getElem?_range hjn']
         have : j - 1 + 1 = j := by omega
@@ -166,7 +167,12 @@ theorem instanceAt_exists_aux' (hS : StructuralSetup c A)
       · show i.path ++ _ = _
         rw [hip]
       · intro l2 t ht2
-        simp [Instance.argument, Instance.arguments] at ht2
+        obtain ⟨_,_,mem,_⟩ := RecursiveRows.row_argument_inv hDi hm ht2
+        have site : c.evidence.site i.path = some i.definition := by
+          rw [hip,hid]
+          exact (Ctx.sitesRight c p d').mpr hp
+        rw [← hip]
+        exact RecursiveRows.row_sealed (r := f) (j := j) hDi hm site mem
 
 theorem pathRead_exists' (hS : StructuralSetup c A)
     (hRules : WalkRules c M)

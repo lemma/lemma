@@ -137,7 +137,7 @@ def FPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
   match r.1 with
   | .Ok ks => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
-      KSet r.2.2.2.1 ks (formSet c (Rc c) S π.frame π.expr) ∧
+      Tracks ms.collect_keys r.2.2.2.1 ks (formSet c (Rc c) S π.frame π.expr) ∧
       (∀ σ, Needs c (Rc c) π σ → NG c dp π σ ∧
         (Avail r.2.1 ps' σ ∨ ∃ p ∈ π.expr.strictParts, σ = ⟨π.frame, p⟩)) ∧
       2 * r.2.2.2.1.cells.val.length + 2 ≤ Usize.max ∧ r.2.2.2.2.val = []
@@ -156,7 +156,7 @@ theorem fpost_none (T : St Z nodes c dp S ms W heap ps) (hroom : 2 * heap.cells.
     (do
       let ks ← eval.query.machine.KeySet.none
       ok (core.result.Result.Ok ks, ms, W, heap, wanted)) ⦃ FPost Z nodes c dp S ms W heap ps π ⦄ := by
-  refine spec_bind (ks_none_spec heap) ?_
+  refine spec_bind (tracked_none ms.collect_keys heap) ?_
   intro ks hk
   rw [spec_ok]
   exact ⟨ps, T, T.refl, by rw [hX]; exact hk, fun σ h => ⟨hN σ h, Or.inr (hs σ h)⟩, hroom, hwanted⟩
@@ -401,7 +401,8 @@ theorem project_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     | Ok k2 =>
     obtain ⟨ps5, T5, hs5, hk2, hav2⟩ := hg5
     simp only [bind_ok]
-    refine spec_bind (ks_union_spec (kSet_mono (heapExtends_trans hst2.heap hext3) hk1) hk2 hroom3) ?_
+    rw [hs4'.musts.mode] at hk2
+    refine spec_bind (tracked_union (Tracks.mono (heapExtends_trans hst2.heap hext3) hk1) hk2 hroom3) ?_
     intro k3 hk3
     rw [spec_ok]
     have hs14 : Stp nodes ms1 W1 heap ps1 ms4 W4 heap3 ps4 :=
@@ -418,7 +419,7 @@ theorem project_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
           exact h J hJ D m hD hm
         · intro h J hJ D m hD hm
           exact h _ ((hmem' _).mpr ⟨J, hJ, D, m, hD, hm, rfl⟩)
-      show KSet heap3 k3 (formSet c (Rc c) S Φ (.project x ln ds ty))
+      show Tracks ms.collect_keys heap3 k3 (formSet c (Rc c) S Φ (.project x ln ds ty))
       rw [this]
       exact hk3
     · cases hn with
@@ -597,6 +598,17 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
         | strict hp => simp [Expr.strictParts, Expr.bodyOp?] at hp
       refine spec_bind (gv_instance_path hinst) ?_
       intro path hpath
+      by_cases hc : ms.collect_keys = true
+      case neg =>
+        simp only [hc]
+        refine spec_bind (ks_none_spec heap) ?_
+        intro ks hk
+        rw [spec_ok]
+        refine ⟨ps, T, T.refl, ?_, fun σ h => absurd h (hno σ), hroom2, hwanted⟩
+        have hf : (formSet c (Rc c) S Φ (.given l none)).Finite := by
+          by_cases hz : Segment.position 0 ∈ Φ.instance.path <;> simp [formSet, ho, hz]
+        exact ⟨.inr hf, by simpa [storedKeys, hc, finite_ne hf] using hk⟩
+      rw [ite_eq_left hc]
       simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
       refine spec_bind (facts_spec T.world path hpath) ?_
       rintro ⟨pf, W1⟩ ⟨hf, hW1, hst1⟩
@@ -607,7 +619,7 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       by_cases hz : Segment.position 0 ∈ Φ.instance.path
       · rw [hf.zero.mpr hz]
         simp only [↓reduceIte]
-        refine spec_bind (ks_none_spec heap) ?_
+        refine spec_bind (tracked_none ms.collect_keys heap) ?_
         intro ks hk
         rw [spec_ok]
         exact ⟨ps, T1, hs1, by simpa [formSet, ho, hz] using hk, fun σ h => absurd h (hno σ), hroom2, hwanted⟩
@@ -631,8 +643,10 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
         obtain ⟨T2, hs2⟩ := T1.grow hext hwf1 (hsm1 T.world.small)
         refine ⟨ps, T2, hs1.trans hs2, ?_, fun σ h => absurd h (hno σ), by dsimp only; omega, hwanted⟩
         have hS : formSet c (Rc c) S Φ (.given l none) = {Φ.keyOf l} := by simp [formSet, ho, hz]
-        show KSet heap1 _ (formSet c (Rc c) S Φ (.given l none))
+        show Tracks ms.collect_keys heap1 _ (formSet c (Rc c) S Φ (.given l none))
         rw [hS]
+        refine ⟨.inr (Set.finite_singleton _), ?_⟩
+        simp only [storedKeys, hc, ↓reduceIte]
         refine ⟨[i.val], hsr1, fun j hj => ⟨_, (List.mem_singleton.mp hj).symm ▸ hi⟩, fun k => ?_⟩
         simp only [Set.mem_singleton_iff, List.mem_singleton, exists_eq_left]
         exact ⟨fun h => h ▸ hi, fun h => given_pathRep_functional h hi⟩
@@ -663,7 +677,7 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
         | strict hp => simp [Expr.strictParts, Expr.bodyOp?] at hp
       refine spec_bind (gv_instance_path hinst) ?_
       intro path hpath
-      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
+      simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte, ite_self]
       exact fpost_none T hroom2 hwanted (by simp [formSet, ho]) (hNG (by simp)) fun σ h => absurd h (hno σ)
   | @«name» _ u l h hl =>
     obtain rfl := Option.some.inj (hn.symm.trans h)
@@ -699,7 +713,7 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     obtain ⟨mr, rfl, hmr⟩ := ho
     simp only []
     refine spec_bind (Machine.member_place_spec (Machine.gvInternAt_of hwe) hwfh (by omega)
-      T.world.small hinst hl (by rw [← T.world.nodesEq]; exact hmr.2.2.2)) ?_
+      T.world.small hinst hl (by rw [← T.world.nodesEq]; exact hmr.2.2.2.1)) ?_
     rintro ⟨q, heap1⟩ ⟨hext, hlen1, hwf1, hsm1, hq⟩
     dsimp only at hext hlen1 hwf1 hsm1 hq
     simp only [uncurry]
@@ -889,7 +903,7 @@ theorem form_set_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
   | violate h hg' he ht =>
     obtain rfl := Option.some.inj (hn.symm.trans h)
     simp only [spec_ok]
-    refine ⟨ps, T, T.refl, rfl, fun σ h => ?_, hroom2, hwanted⟩
+    refine ⟨ps, T, T.refl, Tracks.all, fun σ h => ?_, hroom2, hwanted⟩
     cases h with
     | strict hp => simp [Expr.strictParts, Expr.bodyOp?] at hp
 
@@ -904,7 +918,7 @@ def CPost (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat)
   match r.1 with
   | .Ok ks => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
-      KSet r.2.2.2.1 ks (rule c (Rc c) S π) ∧
+      Tracks ms.collect_keys r.2.2.2.1 ks (rule c (Rc c) S π) ∧
       ∀ σ, Needs c (Rc c) π σ → NG c dp π σ ∧ Avail r.2.1 ps' σ
   | .Err (.Need q) => ∃ ps', St Z nodes c dp S r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
       Stp nodes ms W heap ps r.2.1 r.2.2.1 r.2.2.2.1 ps' ∧
@@ -976,7 +990,8 @@ theorem compute_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
   | Ok k2 =>
   obtain ⟨ps2, T2, hs2, hk2, hav2⟩ := hg2
   simp only [bind_ok]
-  refine spec_bind (ks_union_spec hk1 hk2 hroom1) ?_
+  rw [hs1.musts.mode] at hk2
+  refine spec_bind (tracked_union hk1 hk2 hroom1) ?_
   intro k3 hk3
   rw [spec_ok]
   refine ⟨ps2, T2, hs1.trans hs2, ?_, fun σ hn => ?_⟩
@@ -985,7 +1000,7 @@ theorem compute_spec (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
       congr 1
       ext k
       simp [Join, mem_parts]
-    show KSet heap1 k3 (rule c (Rc c) S ⟨Φ, x⟩)
+    show Tracks ms.collect_keys heap1 k3 (rule c (Rc c) S ⟨Φ, x⟩)
     rw [this]
     exact hk3
   · obtain ⟨h1, h2⟩ := hneed σ hn

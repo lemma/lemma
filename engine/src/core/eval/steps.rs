@@ -649,12 +649,25 @@ pub(super) enum PairKind<'a> {
     Arithmetic(Ctx<'a>, crate::ir::syntax::Op),
 }
 
-pub(super) fn exact_step(op: crate::ir::syntax::Op, count: usize) -> bool {
+pub(super) fn arithmetic_step(op: crate::ir::syntax::Op, count: usize) -> bool {
     use crate::ir::syntax::Op;
     match op {
-        Op::Abs | Op::Not | Op::ToNumber | Op::ToRatio | Op::TextLength => count == 1,
+        Op::Abs
+        | Op::Not
+        | Op::ToNumber
+        | Op::ToRatio
+        | Op::TextLength
+        | Op::Sqrt
+        | Op::Exp
+        | Op::Log
+        | Op::Sin
+        | Op::Cos
+        | Op::Tan
+        | Op::Asin
+        | Op::Acos
+        | Op::Atan => count == 1,
         Op::Round | Op::Floor | Op::Ceil => count == 1 || count == 2,
-        Op::Add | Op::Sub | Op::Mod | Op::Mul | Op::Div => count == 2,
+        Op::Add | Op::Sub | Op::Mod | Op::Mul | Op::Div | Op::Pow => count == 2,
         _ => false,
     }
 }
@@ -973,6 +986,7 @@ pub(super) fn try_choose<S: Slot<Place>>(
 }
 
 pub(super) enum StrictAction {
+    Lookup,
     Append,
     Top,
     Interval(StrictKind),
@@ -1013,12 +1027,27 @@ pub(super) fn try_strict_step<M: Storage>(
     host: &mut M,
 ) -> Result<Stepped, Stop> {
     let reads = fill_places(place.frame, es, host.fresh(es.len())?);
+    try_strict_reads(ctx, heap, memo, place, action, reads, host)
+}
+
+pub(super) fn try_strict_reads<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    place: Place,
+    action: StrictAction,
+    reads: Vec<Place>,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
     match try_gather(memo, &reads, host)? {
         Gathered::Need(p) => Ok(Stepped::Need(p, 0)),
         Gathered::Got(os) => {
             let o = match try_strict(heap, &os, host)? {
                 Strict::Violation(o) => o,
                 Strict::Values(vs) => match action {
+                    StrictAction::Lookup => {
+                        crate::eval::keyed::try_lookup_out(ctx, heap, place.frame, &vs, host)?
+                    }
                     StrictAction::Top => {
                         match crate::eval::lists::try_top_out(ctx, heap, place.frame, &vs, host)? {
                             Some(outcome) => outcome,

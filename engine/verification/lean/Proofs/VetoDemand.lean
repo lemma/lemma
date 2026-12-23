@@ -255,7 +255,7 @@ theorem inspection_strict_distinction
   · rw [place]
     exact fun u _ _ => inspection_strict_required definition member input free part u
   · have legal := (setup.definitionOk definition).2.1 m (member_mem_label member).1
-    have about := legal.2.2.2.2.2.2.2.2 (by rw [input]; trivial)
+    have about := legal.2.2.2.2.2.2.2.2.1 (by rw [input]; trivial)
     have correct : c.about (Φ.instance.frame l) = some l := by
       unfold Ctx.about
       rw [show (Φ.instance.frame l).instance = Φ.instance from rfl, definition]

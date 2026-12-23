@@ -6,7 +6,7 @@ public import Proofs.QueryTwoPin
 /-! The `given` and path group (prefix `RKP`): what the world gives at a path. The keys that a
 key with unknown positions matches; the site of the row a path passes through; the units that a
 supplied value names; the instance that an application may be; and the lists that a `given` that
-reads no fallback and no argument may have: ready rows with no argument, of the definition of its
+reads no fallback and no argument may have: concrete or possible rows, of the definition of its
 type, when its type is a list of rows or instances, and then it reads nothing in the world. -/
 
 @[expose] public section
@@ -148,7 +148,7 @@ theorem RKP.readsSup_rowlist_nil {c : Ctx} {M : Memo} {Φ : Frame} {i : Instance
 /-! ## The lists of a `given` that reads no fallback -/
 
 /-- The lists that a `given` that no argument binds and that reads no fallback may have: their
-elements are ready, and an instance among them is a row with no argument, of the definition of a
+elements are ready, and an instance among them is a concrete or possible row, of the definition of a
 type of rows or instances of the member. -/
 theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
@@ -156,7 +156,8 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none)
     {v : Value} (h : MayOut w ⟨Φ, .given l fb⟩ (.val v)) {ts : List Thunk}
     (hv : v.asList? = some ts) {t : Thunk} (ht : t ∈ ts) :
-    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → j.arguments = [] ∧
+    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → ((∃ k, j = w.ctx.prog.rowInstance Φ.instance l j.definition k) ∨
+      j = .mk j.definition rowPath []) ∧
       ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧ j.definition = dd := by
   have hrig : ¬ v.Rigid := fun h0 => by
     rw [Value.Rigid.asList_none h0] at hv
@@ -186,7 +187,7 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
           obtain ⟨k, -, rfl⟩ := ht
           refine ⟨_, rfl, fun j hj => ?_⟩
           cases hj
-          exact ⟨rfl, dd, hT, rfl⟩
+          exact ⟨Or.inl ⟨k + 1, rfl⟩, dd, hT, rfl⟩
       | givenFallback hb' hreq hM =>
         rcases hrq with ⟨n, hn⟩ | h0
         · have : w.ctx.req (Φ.keyOf l) = none := hreq
@@ -210,7 +211,10 @@ theorem RKP.given_list {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition
         subst ht
         refine ⟨_, rfl, fun j hj => ?_⟩
         cases hj
-        exact ⟨rfl, _, hT, rfl⟩
+        unfold World.possibleRow
+        split
+        · exact ⟨Or.inr rfl, _, hT, rfl⟩
+        · exact ⟨Or.inl ⟨0, rfl⟩, _, hT, rfl⟩
     | openReads => simp [Ctx.raise] at ho
     | keys hx => rcases hx with ⟨h0, -⟩ | ⟨h0, -⟩ <;> cases h0
   | free _ _ hv => exact (hrig (hv _ ho.symm)).elim
@@ -275,14 +279,15 @@ theorem RKP.given_noRead {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definiti
     · exact h2.1 h0
     · exact h2.2 h0
 
-/-- The elements of such a `given`: ready rows with no argument, of the definition of its type. -/
+/-- The elements of such a `given`: concrete or possible rows, of the definition of its type. -/
 theorem RKP.given_elem {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition} {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hb : Φ.instance.argument l = none)
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none) {dd : Nat}
     (hty : m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) {t : Thunk}
     (h : ElemFrom w ⟨Φ, .given l fb⟩ t) :
-    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → j.arguments = [] ∧ j.definition = dd := by
+    ∃ x, t = .ready x ∧ ∀ j, x = .inst j → ((∃ k, j = w.ctx.prog.rowInstance Φ.instance l j.definition k) ∨
+      j = .mk j.definition rowPath []) ∧ j.definition = dd := by
   cases h with
   | list hmo hv ht =>
     obtain ⟨x, rfl, hx⟩ := RKP.given_list hD hm hb hrq hmo hv ht

@@ -35,8 +35,6 @@ pub(crate) struct Formats {
     /// All versions of a written row share its authored list position.
     pub selected_row_names: BTreeMap<String, String>,
     pub children: BTreeMap<MemberId, usize>,
-    /// Caller definition and authored member for each generated calendar application.
-    pub calendar_subjects: BTreeMap<String, (usize, String)>,
     /// Core's declaration tag applies only to scalar dates and times.
     pub temporal_ranges: BTreeMap<MemberId, crate::runtime::Temporal>,
     pub repository_declarations: BTreeMap<(usize, String), String>,
@@ -84,11 +82,13 @@ pub(crate) enum Size {
 
 impl Size {
     pub(crate) fn constant(&self) -> Option<Rational> {
-        use crate::runtime::eval::units::{supplied_product, Product};
+        use crate::runtime::eval::units::Product;
         match self {
             Self::Fixed(n) => Some(n.clone()),
             Self::Compound(coefficient, factors, powers) => {
-                let Product::Done(value) = supplied_product(coefficient, factors, powers) else {
+                let Product::Done(value) =
+                    super::units::constant_product(Some(coefficient), factors, powers)
+                else {
                     return None;
                 };
                 Some(value)

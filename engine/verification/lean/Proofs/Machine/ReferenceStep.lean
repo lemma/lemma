@@ -57,6 +57,7 @@ theorem reference_step {M : Type} {host : storage.Storage M}
     refine ⟨rfl,_,rfl,forwarded_reads buf (limit := 1) rfl (buf.binder width paid plain) ?_⟩
     intro r next call
     simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
       vec_index_ok node,call,uncurry]
   | choose node d branches ty =>
     simp only [paths.NamedPaths.step,steps.step_with_reads,vec_index_ok node,bind_ok,
@@ -69,6 +70,7 @@ theorem reference_step {M : Type} {host : storage.Storage M}
     · simp [forwardLimit,deref_val,length]
     · intro r next call
       simp [referenceCall,stacks.CheckedStack.Insts.Lemma_irEvalStacksWorkStack.step,
+        stacks.VisitBuffer.Blanket.visit,stacks.try_operation,
         vec_index_ok node,call,uncurry]
   | _ => simp [References,forwardLimit] at kind
 

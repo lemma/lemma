@@ -49,7 +49,7 @@ theorem s1_pool_lt {cells : List eval.heap.Cell} (h0 : cells[0]? = some .PathEnd
   rw [h0] at hx
   cases hx
 
-abbrev directSources := plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer
+abbrev directSources := plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer
 
 theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .PathEnd)
     (hcl : cells.length + 2 ≤ Usize.max) (ss : Slice Usize) (hss : ∀ x ∈ ss.val, S1Pool cells x)
@@ -85,7 +85,7 @@ theorem s1_all_src_inner {cells : List eval.heap.Cell} (h0 : cells[0]? = some .P
           (fun y hy => (s1_pool_lt h0 (hpool y hy)).1) (fun y hy => (s1_pool_lt h0 (hpool y hy)).2)
       obtain ⟨⟨b,sn'⟩,ins,hb,hsn'⟩ := spec_imp_exists (s1_seen_insert sn kp.val x hsn (by omega))
       simp only [
-        plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer.remember,
+        plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.remember,
         plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,ins,bind_ok,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch]
       have hkeep : ∀ y ∈ S1Keep kp.val x, S1Pool cells y := fun y hy => by
@@ -286,8 +286,8 @@ theorem s1_all_sources {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (by simp [alloc.vec.Vec.new]) (by simp [alloc.vec.Vec.new]) 0#usize (by simp)
   obtain ⟨_,run,r,rfl,hr⟩ := spec_imp_exists this
   simp only [eval.outcomes.all_sources,eval.outcomes.try_sources,
-    plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer,
-    plan.occurrences.Direct.Insts.Lemma_irEvalOutcomesSourceBuffer.index,
+    plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer,
+    plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index,
     start,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
     show eval.outcomes.try_sources_loop _ heap os () _ seen _ = _ from run,spec_ok]
   constructor

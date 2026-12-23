@@ -142,7 +142,7 @@ theorem StrictHost.input (b : StrictHost host m live)
       ∃ writes, InputListCost bound writes ∧ ∃ next,
         (∃ o out, paths.try_ratio_list host ctx h src items.deref cursor state = ok (.Ok o,out,next) ∧
           given.reads_top ctx h memo known src rv cursor = ok (.Done (alloc.vec.Vec.new _) o,out) ∧
-          Passed m (prior ++ writes)) ∨
+          live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
         ∃ reason part, paths.try_ratio_list host ctx h src items.deref cursor state = ok (.Err reason,part,next) ∧
           HeapExtends h part ∧ WfHeap ctx.program.exprs.nodes.val part ∧
           GrowthStop m (prior ++ writes) reason) ∨
@@ -152,7 +152,7 @@ theorem StrictHost.input (b : StrictHost host m live)
     ∃ writes, InputListCost bound writes ∧ ∃ next,
       (∃ id out, call = ok (.Ok (some id),out,next) ∧
         given.reads_top ctx h memo known src rv cursor = ok (.Done (alloc.vec.Vec.new _) (.Val id),out) ∧
-        Passed m (prior ++ writes)) ∨
+        live next (prior ++ writes) ∧ Passed m (prior ++ writes)) ∨
       ∃ reason part, call = ok (.Err reason,part,next) ∧
         HeapExtends h part ∧ WfHeap ctx.program.exprs.nodes.val part ∧
         GrowthStop m (prior ++ writes) reason := by
@@ -213,8 +213,8 @@ theorem StrictHost.input (b : StrictHost host m live)
               rename_i m
               cases m <;> first | rfl | exact False.elim element
     refine .inr ⟨_,.item (.plain cost),next,?_⟩
-    rcases read with ⟨id,out,result,got,_,pass⟩ | denied
-    · exact .inl ⟨id,out,result,got.read,pass⟩
+    rcases read with ⟨id,out,result,got,current,pass⟩ | denied
+    · exact .inl ⟨id,out,result,got.read,current,pass⟩
     · exact .inr denied
   | list E =>
     cases shape with

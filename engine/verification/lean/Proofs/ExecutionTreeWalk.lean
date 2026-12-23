@@ -110,7 +110,7 @@ private theorem StrictHost.tree_loop {state : M} {prior : List Event} {w : stack
                 (idstack_push_fits left (heapRoom + 2) a good (by omega) (by omega))
               obtain ⟨high,push',highOk,_,highIds⟩ := spec_imp_exists
                 (idstack_push_fits low (heapRoom + 2) d lowOk (by omega) (by omega))
-              simp only [context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+              simp only [Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,
                 push,push',bind_ok,uncurry] at ordinary
               have enough : left.top.val + 2 ≤ limit := by
                 simp only [ReqVal.cost] at total
@@ -211,7 +211,7 @@ private theorem StrictHost.nested_room {state : M} {v : Usize} {rv : ReqVal}
     unfold StackVals
     rw [ids,empty]
     exact List.Forall₂.cons rep List.Forall₂.nil
-  simp only [request.Request.nested_room,init,context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+  simp only [request.Request.nested_room,init,Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,
     push,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at ordinary
   simp only [request.Request.nested_room,init,grant,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   exact TreeCheck.prepend cost (b.tree_loop width alive pass valid single

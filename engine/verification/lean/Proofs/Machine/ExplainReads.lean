@@ -121,13 +121,13 @@ theorem walk_entry {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.Memo}
   exact ⟨e, he, hxp ▸ hxe.1, x, hx, hxp, hxe.2⟩
 
 variable {S : Type} {ops : eval.stacks.WorkStack S}
-    {ix : plan.typing.Slot S Usize} {rd : plan.typing.Slot S (alloc.vec.Vec eval.outcome.Place)}
+    {ix : plan.typing.Slot S Usize}
 
 /-- The visit of the reads of the entry `e`: every read gets an index seen, and those not seen
 before go on the stack. -/
 theorem walk_reads_spec {ctx : eval.context.Ctx} {c : Ctx} {memo : eval.outcome.Memo}
     {es : List Entry} {h0 heap1 : eval.heap.Heap} {π : Place} {named : NamedModel} {W : Nat}
-    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix rd es W)
+    (F : WalkFix named ctx c memo es h0 W) (model : VisitModel ops ix es W)
     (hsmall : es.length ≤ stepRoom)
     (hext : HeapExtends h0 heap1) (hw1 : WfHeap ctx.program.exprs.nodes.val heap1)
     {j : Nat} {e : Entry} (hj : es[j]? = some e) (hreach : Reached es π e.place)

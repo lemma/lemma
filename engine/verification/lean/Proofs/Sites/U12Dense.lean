@@ -14,6 +14,7 @@ the measures `Hnf.dimAxes` of the dimension (`keys_eq_dimAxes`). -/
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link Lemma.Proofs
 
 namespace Lemma.Link.RoomUnit
+open eval.query.graph plan.occurrences.Direct.Insts
 
 open Lemma.Link.Meas Lemma.Link.QueryHnf Lemma.Link.HeapSpec Lemma.Ir.Hnf
 
@@ -68,38 +69,26 @@ theorem keys_eq_dimAxes {l : List (Usize × plan.measures.Wide)} {f : Dimension}
 
 /-! ## `dense` -/
 
-/-- The end of a body of a loop over one state: the next index. -/
-theorem step_tail2 {α γ : Type} {Q : ControlFlow (α × Usize) γ → Prop} (j : Usize)
-    (hj : j.val + 1 ≤ Usize.max) (a : α)
-    (hQ : ∀ j1 : Usize, j1.val = j.val + 1 → Q (cont (a, j1))) :
-    (do
-      let r2 ← j + 1#usize
-      ok (cont (a, r2)) : Result (ControlFlow (α × Usize) γ)) ⦃ Q ⦄ := by
-  obtain ⟨j1, hj1e, hj1v⟩ := usize_add_ok (x := j) (y := 1#usize) (by simp; omega)
-  rw [hj1e, bind_ok, spec_ok]
-  exact hQ j1 (by simpa using hj1v)
-
 theorem wint_signed (w : plan.measures.Wide) :
     wint w = signedVal w.negative (Natural.value w.magnitude) := by
   unfold wint signedVal; rfl
 
 /-- The inner loop of `dense`: the exponent of the column `col`. -/
-theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : Slice Usize)
+theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (col : Usize)
     (hwf : ∀ p ∈ dim.val, Natural.Wf p.2.magnitude) (hnd : (keysN dim.val).Nodup)
-    (c : Usize) {col : Usize} (hcol : columns.val[c.val]? = some col)
     (x : eval.query.hnf.Integer) (j : Usize) (hj : j.val ≤ dim.val.length)
     (hx : QueryHnf.IntRep x (wval (dim.val.take j.val) col.val)) :
-    eval.query.graph.dense_loop0_loop0 dim columns c x j ⦃ y =>
-      QueryHnf.IntRep y (wval dim.val col.val) ⦄ := by
-  unfold eval.query.graph.dense_loop0_loop0
+    column_value_loop (Lemma_irPlanPremisesTableBuffer _) dim col () x j ⦃ r =>
+      ∃ y, r.1 = .Ok y ∧ QueryHnf.IntRep y (wval dim.val col.val) ⦄ := by
+  unfold column_value_loop
   have hdl : dim.val.length ≤ Usize.max := dim.property
   apply loop.spec_decr_nat
-    (measure := fun q : eval.query.hnf.Integer × Usize => dim.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ dim.val.length ∧
-      QueryHnf.IntRep q.1 (wval (dim.val.take q.2.val) col.val))
-  · rintro ⟨x, j⟩ ⟨hj, hx⟩
+    (measure := fun q : plan.occurrences.Direct × eval.query.hnf.Integer × Usize => dim.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ dim.val.length ∧
+      QueryHnf.IntRep q.2.1 (wval (dim.val.take q.2.2.val) col.val))
+  · rintro ⟨⟨⟩, x, j⟩ ⟨hj, hx⟩
     dsimp only at hj hx ⊢
-    unfold eval.query.graph.dense_loop0_loop0.body
+    unfold column_value_loop.body
     by_cases hlt : j < Slice.len dim
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < dim.val.length := by scalar_tac
@@ -108,18 +97,18 @@ theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : 
       have hpv : dim.val[j.val] = (i1, w) := (List.getElem?_eq_some_iff.mp hp).2
       rw [slice_at j hp, bind_ok]
       simp only [uncurry_apply_pair]
-      rw [slice_at c hcol, bind_ok]
       have htake : dim.val.take (j.val + 1) = dim.val.take j.val ++ [(i1, w)] := by
         rw [List.take_add_one, List.getElem?_eq_getElem hlt', hpv]
         rfl
       by_cases heq : i1 = col
       · simp only [heq, ↓reduceIte]
-        rw [natural_clone_eq, bind_ok]
+        have copied := LimbCall.direct (copy_checked w.magnitude)
+        simp only [copied,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
         have hw : Natural.Wf w.magnitude := hwf (i1, w) (List.mem_of_getElem? hp)
         obtain ⟨x1, hx1, hx1v, -⟩ := spec_imp_exists (signed_spec w.negative hw)
         unfold eval.query.hnf.from_sign_magnitude
         rw [hx1, bind_ok]
-        refine step_tail2 j (by omega) x1 (fun j1 hj1v => ?_)
+        refine step_tail j (by omega) () x1 (fun j1 hj1v => ?_)
         dsimp only
         refine ⟨⟨by omega, ?_⟩, by omega⟩
         rw [hj1v, htake, Lemma.Link.Meas.wval_append, Lemma.Link.Meas.wval_cons, Lemma.Link.Meas.wval_nil]
@@ -135,8 +124,8 @@ theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : 
         dsimp only
         rw [wint_signed]
         simpa using hx1v
-      · simp only [heq, ↓reduceIte, bind_ok]
-        refine step_tail2 j (by omega) x (fun j1 hj1v => ?_)
+      · simp only [heq, ↓reduceIte]
+        refine step_tail j (by omega) () x (fun j1 hj1v => ?_)
         dsimp only
         refine ⟨⟨by omega, ?_⟩, by omega⟩
         have hne : i1.val ≠ col.val := fun h => heq (UScalar.eq_of_val_eq h)
@@ -147,24 +136,26 @@ theorem dense_inner_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : 
         have : ¬ j.val < dim.val.length := by scalar_tac
         omega
       rw [this, List.take_length] at hx
-      exact hx
+      exact ⟨x,rfl,hx⟩
   · exact ⟨hj, hx⟩
 
 /-- `dense`: the exponents of the dimension at the columns. -/
 theorem dense_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : Slice Usize)
     (hwf : ∀ p ∈ dim.val, Natural.Wf p.2.magnitude) (hnd : (keysN dim.val).Nodup) :
-    eval.query.graph.dense dim columns ⦃ v =>
-      QueryHnf.RowRep v.val (columns.val.map fun c => wval dim.val c.val) ⦄ := by
-  unfold eval.query.graph.dense eval.query.graph.dense_loop0
+    dense (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _) dim columns () ⦃ r =>
+      ∃ v, r.1 = .Ok v ∧ QueryHnf.RowRep v.val (columns.val.map fun c => wval dim.val c.val) ⦄ := by
+  simp only [eval.query.graph.dense,Lemma_irPlanPremisesTableBuffer.fresh,uncurry,bind_ok,
+    core.result.Result.Insts.CoreOpsTry.branch]
+  unfold dense_loop
   have hcl : columns.val.length ≤ Usize.max := columns.property
   apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec eval.query.hnf.Integer × Usize =>
-      columns.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ columns.val.length ∧
-      QueryHnf.RowRep q.1.val ((columns.val.take q.2.val).map fun c => wval dim.val c.val))
-  · rintro ⟨v, c⟩ ⟨hc, hv⟩
+    (measure := fun q : plan.occurrences.Direct × alloc.vec.Vec eval.query.hnf.Integer × Usize =>
+      columns.val.length - q.2.2.val)
+    (inv := fun q => q.2.2.val ≤ columns.val.length ∧
+      QueryHnf.RowRep q.2.1.val ((columns.val.take q.2.2.val).map fun c => wval dim.val c.val))
+  · rintro ⟨⟨⟩, v, c⟩ ⟨hc, hv⟩
     dsimp only at hc hv ⊢
-    unfold eval.query.graph.dense_loop0.body
+    unfold dense_loop.body
     by_cases hlt : c < Slice.len columns
     · simp only [hlt, ↓reduceIte]
       have hlt' : c.val < columns.val.length := by scalar_tac
@@ -172,15 +163,19 @@ theorem dense_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : Slice 
         ⟨_, List.getElem?_eq_getElem hlt'⟩
       have hcolv : columns.val[c.val] = col := (List.getElem?_eq_some_iff.mp hcol).2
       obtain ⟨z, hz, hzv⟩ := spec_imp_exists QueryHnf.zero_spec
+      rw [slice_at c hcol,bind_ok]
+      unfold column_value
       rw [hz, bind_ok]
-      obtain ⟨x1, hx1, hx1v⟩ := spec_imp_exists (dense_inner_spec dim columns hwf hnd c hcol z
+      obtain ⟨⟨res,⟨⟩⟩, hx1, x1, eq, hx1v⟩ := spec_imp_exists (dense_inner_spec dim col hwf hnd z
         0#usize (by simp) (by simpa [wval] using hzv))
-      rw [hx1, bind_ok]
+      dsimp only at eq
+      subst res
+      simp only [hx1,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       have hvl : v.val.length = c.val := by
         have := hv.length_eq; simp at this; omega
       obtain ⟨v1, hv1, hv1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v x1 (by omega))
       rw [hv1, bind_ok]
-      refine step_tail2 c (by omega) v1 (fun c1 hc1v => ?_)
+      refine step_tail c (by omega) () v1 (fun c1 hc1v => ?_)
       dsimp only
       refine ⟨⟨by omega, ?_⟩, by omega⟩
       rw [hv1v, hc1v, List.take_add_one, List.getElem?_eq_getElem hlt', hcolv]
@@ -191,7 +186,7 @@ theorem dense_spec (dim : Slice (Usize × plan.measures.Wide)) (columns : Slice 
         have : ¬ c.val < columns.val.length := by scalar_tac
         omega
       rw [this, List.take_length] at hv
-      exact hv
-  · exact ⟨by simp, by simp [QueryHnf.RowRep, alloc.vec.Vec.with_capacity]⟩
+      exact ⟨v,rfl,hv⟩
+  · exact ⟨by simp, by simp [QueryHnf.RowRep, alloc.vec.Vec.new]⟩
 
 end Lemma.Link.RoomUnit

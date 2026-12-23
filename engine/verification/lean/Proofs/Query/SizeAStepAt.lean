@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.SizeAStep
 public import Proofs.Query.SizeStep
@@ -49,7 +50,7 @@ theorem StepAt.search (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C) 
     (hF : ∀ e ∈ F, Late.MadeP w A S e.place) (fixed : Slice eval.outcome.Entry)
     (hfx : fixed.val = fixedR) (more : alloc.vec.Vec eval.outcome.Place)
     (hmore : more.val.length ≤ heapRoom) :
-    Post (eval.query.astep.search heap' ⟨ctx, rr⟩ place mode fixed more)
+    Post (Lemma.Link.QueryLists.directSearch heap' ⟨ctx, rr⟩ place mode fixed more)
       (SearchSize heap' fixed.val.length more.val.length N) :=
   eval_query_astep_search P ⟨H.seen, hc, H.sets, hF⟩ H.made H.bounds fixed hfx more hmore
 
@@ -75,48 +76,16 @@ theorem foldOf_rep (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     {ps : alloc.vec.Vec eval.outcome.Place} (hf : FoldOf ctx heap place ps n) :
     ∃ πs, foldOperands w.ctx π = some πs ∧
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ps.val πs := by
-  obtain ⟨hΦ, hx⟩ := Q.rep
-  have hsz := Q.size
-  obtain ⟨Φ, x⟩ := π
-  dsimp only at hΦ hx hsz
-  have one : ∀ {a : Usize} {e : Expr}, ExprRep ctx.program.exprs.nodes.val a.val e →
-      (∃ v, eval.copies.one_id a = .ok v ∧
-        eval.reads.places_of place.frame (alloc.vec.Vec.deref v) = .ok ps) →
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ps.val [⟨Φ, e⟩] := by
-    rintro a e ha ⟨v, h1, h2⟩
-    have hv := spec_out (s1_one_id a) h1
-    exact spec_out (Lists.places_of_rep place.frame Φ (alloc.vec.Vec.deref v) [e] hΦ (by
-      simp only [alloc.vec.Vec.deref, hv]; exact .cons ha .nil)) h2
-  have two : ∀ {a b : Usize} {e f : Expr}, ExprRep ctx.program.exprs.nodes.val a.val e →
-      ExprRep ctx.program.exprs.nodes.val b.val f → (∃ v, eval.copies.two_ids a b = .ok v ∧
-        eval.reads.places_of place.frame (alloc.vec.Vec.deref v) = .ok ps) →
-      List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ps.val [⟨Φ, e⟩, ⟨Φ, f⟩] := by
-    rintro a b e f ha hb ⟨v, h1, h2⟩
-    have hv := spec_out (Lemma.Link.s1_two_ids a b) h1
-    exact spec_out (Lists.places_of_rep place.frame Φ (alloc.vec.Vec.deref v) [e, f] hΦ (by
-      simp only [alloc.vec.Vec.deref, hv]; exact .cons ha (.cons hb .nil))) h2
-  cases n <;> try exact hf.elim
-  all_goals node_at hx with hn
-  case Prim.prim.refl he =>
-    exact ⟨_, rfl, spec_out (Lists.places_of_rep place.frame Φ _ _ hΦ (forall₂_ids he)) hf⟩
-  case Range.range.refl ha hb => exact ⟨_, rfl, two ha hb hf⟩
-  case Member.member.refl ha hb => exact ⟨_, rfl, two ha hb hf⟩
-  case Lower.lower.refl ha => exact ⟨_, rfl, one ha hf⟩
-  case Upper.upper.refl ha => exact ⟨_, rfl, one ha hf⟩
-  case SizeOf.sizeOf.refl hm hu =>
-    obtain ⟨i, d, e, v, h1, h2, h3, h4, h5⟩ := hf
-    obtain ⟨j, hfi, hjI⟩ := s1_frame_inst heap hΦ
-    rw [hfi] at h1
-    cases Result.ok_injective h1
-    obtain ⟨d', hdef, hd⟩ := s1_inst_def heap hjI
-    rw [hdef] at h2
-    cases Result.ok_injective h2
-    obtain ⟨D, x, hD, hx, hr⟩ := (spec_out (Apply.size_row_char P.env.ctxRep.1 P.env.wf.2.2.2.2 d _ _)
-      h3).1 e rfl
-    rw [hd.1] at hD
-    rw [hm.1, hu.1] at hx
-    exact ⟨[⟨Φ, x⟩], by simp only [foldOperands, hD, hx, Option.bind_some, Option.map_some],
-      one hr ⟨v, h4, h5⟩⟩
+  unfold FoldOf at hf
+  cases eq : foldOperands w.ctx π with
+  | none =>
+    rw [no_fold_source Q hn eq] at hf
+    cases Result.ok_injective hf
+  | some πs =>
+    obtain ⟨ops,call,rep⟩ := direct_fold_source P Q hn eq
+    rw [call] at hf
+    cases Result.ok_injective hf
+    exact ⟨πs,rfl,rep⟩
 
 /-- The set of a place given. -/
 theorem rep_at (P : RepsAt w A ⟨ctx, rr⟩ heap gv R) {p : eval.outcome.Place} {ρ : Place}
@@ -128,8 +97,8 @@ theorem rep_at (P : RepsAt w A ⟨ctx, rr⟩ heap gv R) {p : eval.outcome.Place}
 /-- The lists of a set that is not `Top` are the one value of its place. -/
 theorem list_at (P : RepsAt w A ⟨ctx, rr⟩ heap gv R) {ρ : Place} (hρ : ρ ∈ gv)
     {r : eval.query.table.Rep} (hr : RepRep ctx.program.exprs.nodes.val heap r (R ρ).rep)
-    (ht : eval.query.table.Rep.is_top r = .ok false) {vs : alloc.vec.Vec Usize}
-    (hl : eval.query.astep.lists.lists_of r = .ok vs) {v : Usize} (hv : v ∈ vs.val) :
+    (ht : eval.query.table.Rep.is_top r = .ok false) {vs : Slice Usize}
+    (hl : eval.query.table.Rep.lists r = .ok vs) {v : Usize} (hv : v ∈ vs.val) :
     ¬ Late.MayBePresent w ρ ∧ ¬ w.Changes ρ ∧ ∃ v' ts, v'.asList? = some ts ∧
       (∀ o, Late.MayOut w ρ o ↔ o = .val v') ∧
       ValueRep ctx.program.exprs.nodes.val heap v.val v' ∧
@@ -141,10 +110,12 @@ theorem list_at (P : RepsAt w A ⟨ctx, rr⟩ heap gv R) {ρ : Place} (hρ : ρ 
   have hlv := spec_out (lists_of_spec hr) hl
   rcases pinned_lists hA hnt (fun _ _ => Family.pinned P.env.fam (P.goods _ hρ) hnt)
     (repLists_nodup P.env.wf.2.2.1 hr) with hnil | ⟨v', ts, hv1, hts, hpin, -⟩
-  · rw [hnil] at hlv
+  · unfold repLists at hnil
+    rw [hnil] at hlv
     rw [List.forall₂_nil_right_iff.mp hlv] at hv
     cases hv
-  · rw [hv1] at hlv
+  · change List.Forall₂ _ _ (repLists _) at hlv
+    rw [hv1] at hlv
     obtain ⟨vI, u', hx, hnil', hlv'⟩ := List.forall₂_cons_right_iff.mp hlv
     rw [hlv', List.forall₂_nil_right_iff.mp hnil', List.mem_singleton] at hv
     subst hv
@@ -158,8 +129,8 @@ theorem element_search {Φ : Ir.Frame} {x l e : Expr}
     {lI eI : Usize} (hl : ExprRep ctx.program.exprs.nodes.val lI.val l)
     (he : ExprRep ctx.program.exprs.nodes.val eI.val e) {r : eval.query.table.Rep}
     (h1 : eval.query.astep.lists.rep_of ⟨ctx, rr⟩ { place with expr := lI } = .ok (.Ok r))
-    (h2 : eval.query.table.Rep.is_top r = .ok false) {vs : alloc.vec.Vec Usize}
-    (h3 : eval.query.astep.lists.lists_of r = .ok vs) {vI : Usize} (hvI : vI ∈ vs.val) :
+    (h2 : eval.query.table.Rep.is_top r = .ok false) {vs : Slice Usize}
+    (h3 : eval.query.table.Rep.lists r = .ok vs) {vI : Usize} (hvI : vI ∈ vs.val) :
     ElementSearch ⟨ctx, ⟨ctx, rr⟩, place, { place with expr := lI }⟩ heap vI eI more N := by
   intro heap1 tsI ps more1 f s more0 a1 a2 a3 a4 a5
   have P := H.reps
@@ -229,7 +200,7 @@ theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
   have ht := spec_out (rep_is_top_spec hr) a2
   have hlv := spec_out (lists_of_spec hr) a3
   obtain ⟨hK, -, hev, -⟩ := spec_out (keyed_collect_spec (more := more) F P Q
-    (hx.imp And.left And.left) hρ hcap (by rw [Lemma.Proofs.deref_val]; exact hlv)
+    (hx.imp And.left And.left) hρ hcap hlv
     (repLists_nodup hw hr) ht) a4
   dsimp only at hK hev
   obtain ⟨πs, hreads, hk⟩ := hev () rfl a6
@@ -276,6 +247,35 @@ theorem keyed_search {Φ : Ir.Frame} {x l : Expr} {b : Bool}
     rw [a10] at h
     exact h
 
+/-- At a missing key the candidate scan leaves the heap and the pending
+work unchanged. Only a concrete search spends the search allowance. -/
+theorem eval_query_astep_lists_lookup {Φ : Ir.Frame} {t : Expr} {ks : List Expr}
+    (H : StepAt w w₀ A S ctx rr heap gv R place ⟨Φ,.lookup t ks⟩ N W L C)
+    (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom) :
+    Post (Lemma.Link.QueryLists.directLookup ctx heap ⟨ctx,rr⟩ place more)
+      (RuleSize heap more (3 * N) N) := by
+  have P := H.reps
+  have plain := H.plain (lookup_searchAt P H.place) (fun h => nomatch h) hmore
+  refine post_mono (post_spec (lookup_motion P.env.fam P H.place hcap hmore)) ?_
+  rintro ⟨r,h,m⟩ ⟨motion,_⟩
+  rcases motion with ⟨eh,em,nostop⟩ | ⟨fixed,out,empty,run,stop⟩
+  · change h = heap at eh
+    change m = more at em
+    subst h m
+    refine ⟨(Grew.refl _).mono (Nat.zero_le _),?_,Nat.le_add_right _ _⟩
+    cases r with
+    | Ok => trivial
+    | Err e => exact fun s he => False.elim (nostop s (by simp [he]))
+  · obtain ⟨grow,fails,_,limit⟩ := (plain fixed empty).out run
+    refine ⟨grow.mono (by omega),?_,limit⟩
+    cases r with
+    | Ok => trivial
+    | Err e =>
+      intro reason eq
+      have fail := stop reason (by simp [eq])
+      rw [fail] at fails
+      simpa using fails reason rfl
+
 /-- **The searches of the abstract step of a made place.** -/
 theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C)
     (hcap : heap.cells.val.length ≤ heapRoom) (hmore : more.val.length ≤ heapRoom)
@@ -286,7 +286,7 @@ theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C
   have F := P.env.fam
   have hwn : WfExprs ctx.program.exprs.nodes.val := P.env.wf.1.1
   have hw : WfHeap ctx.program.exprs.nodes.val heap := P.env.wf.2.2.1
-  refine ⟨fun hp => ?_, fun a b d he => ?_, fun l fb he => ?_, fun ps b hf => ?_, ?_, ?_⟩
+  refine ⟨fun hp => ?_, fun a b d he => ?_, fun l fb he => ?_, fun ps b hf => ?_, ?_, ?_, ?_⟩
   · refine H.plain ?_ (fun h => nomatch h) hmore
     obtain ⟨Φ, x⟩ := π
     have hx := Q.rep.2
@@ -310,19 +310,7 @@ theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C
     dsimp only at hx
     obtain ⟨l', fb', rfl⟩ : ∃ l' fb', x = .given l' fb' := by
       node_at hx with hn <;> exact ⟨_, _, rfl⟩
-    obtain ⟨es, h1, h2, h3, h4, h5, h6⟩ := given_met F.hyp P.env.ann Q.good H.known
-    have Sr : SearchAt w A ⟨ctx, rr⟩ heap gv (metR w gv es R) place ⟨Φ, .given l' fb'⟩ .Pass
-        rr.followed.met.val es :=
-      { toRepsAt := metR_repsAt P
-        toPlaceAt := Q
-        fam := Or.inl (Or.inl trivial)
-        step := searchStep_pass
-        keyed := fun _ h => by rcases h with h | h <;> cases h
-        fix := metR_fix H.world P.recs h2 h3 (fun e he => (h4 e he).1) _
-        fixRep := h1
-        fixLen := h5.trans (Nat.div_le_div_left (by decide) (by decide))
-        known := h6
-        values := fun h => by cases h }
+    obtain ⟨es,Sr,_,h4⟩ := given_searchAt H.world P Q H.known
     have h := H.search Sr (fun h => nomatch h) (fun e he => ⟨(h4 e he).1, (h4 e he).2 _ (Late.madeCheck_world H.seen.table)⟩) _ (Lemma.Proofs.deref_val rr.followed.met) more hmore
     rw [Lemma.Proofs.deref_val] at h
     exact h
@@ -352,6 +340,12 @@ theorem StepAt.searches (H : StepAt w w₀ A S ctx rr heap gv R place π N W L C
       exact element_search H (.inr (.inr (.inl ⟨_, rfl⟩))) hcap hmore ha hb h1 h2 h3 hv
     case Product.product.refl ha hb =>
       exact element_search H (.inr (.inr (.inr rfl))) hcap hmore ha hb h1 h2 h3 hv
+  · rintro t ks rfl
+    obtain ⟨Φ, y⟩ := π
+    have hx := Q.rep.2
+    dsimp only at hx
+    node_at hx with hn
+    exact eval_query_astep_lists_lookup H hcap hmore
   · rintro x hb
     obtain ⟨Φ, y⟩ := π
     have hx := Q.rep.2

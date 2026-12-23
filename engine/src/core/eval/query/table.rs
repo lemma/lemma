@@ -8,7 +8,10 @@ use crate::eval::machine;
 use crate::eval::outcome::{Memo, Outcome, Place};
 use crate::eval::outcomes::veto_status;
 use crate::eval::storage::{self, Stop};
-use crate::eval::table::KeyTable;
+use crate::eval::table::{IndexBuffer, KeyTable};
+use crate::plan::occurrences::Direct;
+use crate::plan::types::copied;
+use crate::plan::typing::Slot;
 
 /// Why a rule of the query does not go on: it needs the place first, or the run stops.
 #[derive(Clone, Copy)]
@@ -50,10 +53,14 @@ pub struct IdSet {
 
 impl IdSet {
     pub fn new() -> IdSet {
-        IdSet {
+        copied(Self::try_new(&mut Direct))
+    }
+
+    pub(super) fn try_new<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Ok(IdSet {
             items: Vec::new(),
-            index: KeyTable::new(),
-        }
+            index: host.index()?,
+        })
     }
 
     /// Whether the set holds an id.
@@ -63,11 +70,20 @@ impl IdSet {
 
     /// Add an id. Whether the set did not hold it.
     pub fn insert(&mut self, id: usize) -> bool {
-        let added = self.index.insert((id, 0, 0), self.items.len());
+        copied(self.try_insert(id, &mut Direct))
+    }
+
+    /// Discard the unfinished set on refusal. The index may already hold the id.
+    pub(super) fn try_insert<M: IndexBuffer>(
+        &mut self,
+        id: usize,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
+        let added = host.remember(&mut self.index, (id, 0, 0), self.items.len())?;
         if added {
-            self.items.push(id);
+            host.store(&mut self.items, id)?;
         }
-        added
+        Ok(added)
     }
 
     /// The number of ids.
@@ -81,29 +97,51 @@ impl IdSet {
 
     /// Add every id of another set, in its order. Whether an id was added.
     pub fn insert_all(&mut self, other: &IdSet) -> bool {
+        copied(self.try_insert_all(other, &mut Direct))
+    }
+
+    pub(super) fn try_insert_all<M: IndexBuffer>(
+        &mut self,
+        other: &IdSet,
+        host: &mut M,
+    ) -> Result<bool, Stop> {
         let mut added = false;
         let mut i = 0;
-        while i < other.items.len() {
-            if self.insert(other.items[i]) {
+        loop {
+            if i >= other.items.len() {
+                return Ok(added);
+            }
+            if self.try_insert(other.items[i], host)? {
                 added = true;
             }
             i += 1;
         }
-        added
     }
 
     /// A set with the same ids in the same order.
     pub fn copy(&self) -> IdSet {
-        let mut s = IdSet::new();
-        s.insert_all(self);
-        s
+        copied(self.try_copy(&mut Direct))
+    }
+
+    pub(super) fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
+        let mut s = Self::try_new(host)?;
+        s.try_insert_all(self, host)?;
+        Ok(s)
     }
 
     /// The union: the ids of `a` in their order, then those of `b` that `a` lacks.
     pub fn union(a: &IdSet, b: &IdSet) -> IdSet {
-        let mut s = a.copy();
-        s.insert_all(b);
-        s
+        copied(Self::try_union(a, b, &mut Direct))
+    }
+
+    pub(super) fn try_union<M: IndexBuffer>(
+        a: &IdSet,
+        b: &IdSet,
+        host: &mut M,
+    ) -> Result<Self, Stop> {
+        let mut s = a.try_copy(host)?;
+        s.try_insert_all(b, host)?;
+        Ok(s)
     }
 
     /// Two sets hold the same ids, in whatever order.
@@ -137,11 +175,15 @@ pub struct Parts {
 impl Parts {
     /// No list, no instance, no other value.
     pub fn empty() -> Parts {
-        Parts {
-            lists: IdSet::new(),
-            insts: IdSet::new(),
-            other: IdSet::new(),
-        }
+        copied(Self::try_empty(&mut Direct))
+    }
+
+    pub(super) fn try_empty<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Ok(Parts {
+            lists: IdSet::try_new(host)?,
+            insts: IdSet::try_new(host)?,
+            other: IdSet::try_new(host)?,
+        })
     }
 
     pub fn is_empty(&self) -> bool {
@@ -149,29 +191,38 @@ impl Parts {
     }
 
     pub fn copy(&self) -> Parts {
-        Parts {
-            lists: self.lists.copy(),
-            insts: self.insts.copy(),
-            other: self.other.copy(),
-        }
+        copied(self.try_copy(&mut Direct))
     }
 
-    /// The parts of the union of two sets of outcomes.
-    pub fn join(a: &Parts, b: &Parts) -> Parts {
-        Parts {
-            lists: IdSet::union(&a.lists, &b.lists),
-            insts: IdSet::union(&a.insts, &b.insts),
-            other: IdSet::union(&a.other, &b.other),
-        }
+    fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
+        Ok(Parts {
+            lists: self.lists.try_copy(host)?,
+            insts: self.insts.try_copy(host)?,
+            other: self.other.try_copy(host)?,
+        })
     }
 
-    /// The parts of a `Top` set: the same instances and other values, and no lists.
-    pub fn at_top(p: &Parts) -> Parts {
-        Parts {
-            lists: IdSet::new(),
-            insts: p.insts.copy(),
-            other: p.other.copy(),
-        }
+    /// Lists do not survive a join at Top. Only the instance and other
+    /// value sets need to be merged in that case.
+    fn join<M: IndexBuffer>(a: &Parts, b: &Parts, top: bool, host: &mut M) -> Result<Parts, Stop> {
+        let lists = if top {
+            IdSet::try_new(host)?
+        } else {
+            IdSet::try_union(&a.lists, &b.lists, host)?
+        };
+        Ok(Parts {
+            lists,
+            insts: IdSet::try_union(&a.insts, &b.insts, host)?,
+            other: IdSet::try_union(&a.other, &b.other, host)?,
+        })
+    }
+
+    fn at_top<M: IndexBuffer>(p: &Parts, host: &mut M) -> Result<Parts, Stop> {
+        Ok(Parts {
+            lists: IdSet::try_new(host)?,
+            insts: p.insts.try_copy(host)?,
+            other: p.other.try_copy(host)?,
+        })
     }
 
     /// Two parts stand for the same values: the same sets.
@@ -203,9 +254,29 @@ pub enum Rep {
 }
 
 impl Rep {
+    /// Instance IDs in encounter order, including those retained by a top outcome.
+    pub(super) fn instances(&self) -> &[usize] {
+        match self {
+            Rep::Single(_) => &[],
+            Rep::Top(parts) | Rep::Plain(_, parts) => &parts.insts.items,
+        }
+    }
+
+    /// List and table IDs in encounter order. A top outcome uses its family.
+    pub(super) fn lists(&self) -> &[usize] {
+        match self {
+            Rep::Plain(_, p) => &p.lists.items,
+            _ => &[],
+        }
+    }
+
     /// No outcome.
     pub fn empty() -> Rep {
-        Rep::Plain(false, Parts::empty())
+        copied(Self::try_empty(&mut Direct))
+    }
+
+    fn try_empty<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Ok(Rep::Plain(false, Parts::try_empty(host)?))
     }
 
     pub fn is_empty(&self) -> bool {
@@ -221,10 +292,14 @@ impl Rep {
     }
 
     pub fn copy(&self) -> Rep {
+        copied(self.try_copy(&mut Direct))
+    }
+
+    pub(super) fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
         match self {
-            Rep::Top(p) => Rep::Top(p.copy()),
-            Rep::Single(r) => Rep::Single(*r),
-            Rep::Plain(f, p) => Rep::Plain(*f, p.copy()),
+            Rep::Top(p) => Ok(Rep::Top(p.try_copy(host)?)),
+            Rep::Single(r) => Ok(Rep::Single(*r)),
+            Rep::Plain(f, p) => Ok(Rep::Plain(*f, p.try_copy(host)?)),
         }
     }
 
@@ -232,35 +307,41 @@ impl Rep {
     /// (`free`); two different rigid values are apart, and so are a rigid value and any outcome
     /// that is not it (`split`), which give `Top`; two sets with no rigid value stay without one.
     pub fn join(a: &Rep, b: &Rep) -> Rep {
-        match (a, b) {
-            (Rep::Top(p), Rep::Top(q)) => Rep::Top(Parts::at_top(&Parts::join(p, q))),
-            (Rep::Top(p), Rep::Single(_)) => Rep::Top(Parts::at_top(p)),
-            (Rep::Single(_), Rep::Top(q)) => Rep::Top(Parts::at_top(q)),
-            (Rep::Top(p), Rep::Plain(_, q)) => Rep::Top(Parts::at_top(&Parts::join(p, q))),
-            (Rep::Plain(_, p), Rep::Top(q)) => Rep::Top(Parts::at_top(&Parts::join(p, q))),
+        copied(Self::try_join(a, b, &mut Direct))
+    }
+
+    pub(super) fn try_join<M: IndexBuffer>(a: &Rep, b: &Rep, host: &mut M) -> Result<Rep, Stop> {
+        Ok(match (a, b) {
+            (Rep::Top(p), Rep::Top(q)) => Rep::Top(Parts::join(p, q, true, host)?),
+            (Rep::Top(p), Rep::Single(_)) => Rep::Top(Parts::at_top(p, host)?),
+            (Rep::Single(_), Rep::Top(q)) => Rep::Top(Parts::at_top(q, host)?),
+            (Rep::Top(p), Rep::Plain(_, q)) => Rep::Top(Parts::join(p, q, true, host)?),
+            (Rep::Plain(_, p), Rep::Top(q)) => Rep::Top(Parts::join(p, q, true, host)?),
             (Rep::Single(r), Rep::Single(s)) => {
                 if *r == *s {
                     Rep::Single(*r)
                 } else {
-                    Rep::Top(Parts::empty())
+                    Rep::Top(Parts::try_empty(host)?)
                 }
             }
             (Rep::Single(r), Rep::Plain(f, q)) => {
                 if !*f && q.is_empty() {
                     Rep::Single(*r)
                 } else {
-                    Rep::Top(Parts::at_top(q))
+                    Rep::Top(Parts::at_top(q, host)?)
                 }
             }
             (Rep::Plain(f, p), Rep::Single(s)) => {
                 if !*f && p.is_empty() {
                     Rep::Single(*s)
                 } else {
-                    Rep::Top(Parts::at_top(p))
+                    Rep::Top(Parts::at_top(p, host)?)
                 }
             }
-            (Rep::Plain(f, p), Rep::Plain(g, q)) => Rep::Plain(*f || *g, Parts::join(p, q)),
-        }
+            (Rep::Plain(f, p), Rep::Plain(g, q)) => {
+                Rep::Plain(*f || *g, Parts::join(p, q, false, host)?)
+            }
+        })
     }
 
     /// Two reps stand for the same set of outcomes.
@@ -277,38 +358,55 @@ impl Rep {
     /// value and any other value are themselves; a violation with a `present` source is `Top`, any
     /// other violation `Plain(true)`.
     pub fn of_outcome(heap: &Heap, o: Outcome) -> Rep {
-        match o {
+        copied(Self::try_of_outcome(heap, o, &mut Direct))
+    }
+
+    pub(super) fn try_of_outcome<M: IndexBuffer>(
+        heap: &Heap,
+        o: Outcome,
+        host: &mut M,
+    ) -> Result<Rep, Stop> {
+        Ok(match o {
             Outcome::Violation(_) => match veto_status(heap, o) {
-                None => Rep::Top(Parts::empty()),
-                Some(_) => Rep::Plain(true, Parts::empty()),
+                None => Rep::Top(Parts::try_empty(host)?),
+                Some(_) => Rep::Plain(true, Parts::try_empty(host)?),
             },
             Outcome::Val(v) => {
-                if is_rigid(heap, v) {
+                if try_is_rigid(heap, v, host)? {
                     Rep::Single(v)
                 } else {
-                    let mut p = Parts::empty();
+                    let mut p = Parts::try_empty(host)?;
                     match &heap.cells[v] {
                         Cell::List(_) | Cell::Keyed(_, _) => {
-                            p.lists.insert(v);
+                            p.lists.try_insert(v, host)?;
                         }
                         Cell::Inst(_) => {
-                            p.insts.insert(v);
+                            p.insts.try_insert(v, host)?;
                         }
                         Cell::Range(_, _) => {
-                            p.other.insert(v);
+                            p.other.try_insert(v, host)?;
                         }
                         _ => panic!("BUG: an outcome value is a value cell"),
                     }
                     Rep::Plain(false, p)
                 }
             }
-        }
+        })
     }
 
     /// The rep with one more outcome.
     pub fn add(heap: &Heap, rep: &Rep, o: Outcome) -> Rep {
-        let one = Rep::of_outcome(heap, o);
-        Rep::join(rep, &one)
+        copied(Self::try_add(heap, rep, o, &mut Direct))
+    }
+
+    pub(super) fn try_add<M: IndexBuffer>(
+        heap: &Heap,
+        rep: &Rep,
+        o: Outcome,
+        host: &mut M,
+    ) -> Result<Rep, Stop> {
+        let one = Self::try_of_outcome(heap, o, host)?;
+        Self::try_join(rep, &one, host)
     }
 }
 
@@ -320,25 +418,27 @@ impl Default for Rep {
 
 /// A value is rigid (`Value.Rigid`): a value that a primitive reads (`view`, `operand_of`), or a
 /// range of rigid values. The ends of ranges are read from a stack, without recursion.
-pub fn is_rigid(heap: &Heap, value: usize) -> bool {
+fn try_is_rigid<M: IndexBuffer>(heap: &Heap, value: usize, host: &mut M) -> Result<bool, Stop> {
     let mut stack = Vec::new();
-    stack.push(value);
+    host.store(&mut stack, value)?;
     let mut rigid = true;
-    while rigid && !stack.is_empty() {
+    loop {
+        if !rigid || stack.is_empty() {
+            return Ok(rigid);
+        }
         let n = stack.len();
         let v = stack[n - 1];
         stack.resize(n - 1, v);
         match &heap.cells[v] {
             Cell::Bool(_) | Cell::Num(_) | Cell::Amount(_, _) | Cell::Text(_) => {}
             Cell::Range(a, b) => {
-                stack.push(*a);
-                stack.push(*b);
+                host.store(&mut stack, *a)?;
+                host.store(&mut stack, *b)?;
             }
             Cell::List(_) | Cell::Keyed(_, _) | Cell::Inst(_) => rigid = false,
             _ => panic!("BUG: a value id is a value cell"),
         }
     }
-    rigid
 }
 
 /// The record of a place: its outcomes, the elements of its lists
@@ -360,37 +460,53 @@ pub struct Record {
 impl Record {
     /// No outcome, no element, no read.
     pub fn empty() -> Record {
-        Record {
-            rep: Rep::empty(),
-            elems: IdSet::new(),
-            families: IdSet::new(),
-            reads: IdSet::new(),
-            ways: IdSet::new(),
+        copied(Self::try_empty(&mut Direct))
+    }
+
+    pub(super) fn try_empty<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Ok(Record {
+            rep: Rep::try_empty(host)?,
+            elems: IdSet::try_new(host)?,
+            families: IdSet::try_new(host)?,
+            reads: IdSet::try_new(host)?,
+            ways: IdSet::try_new(host)?,
             global: false,
-        }
+        })
     }
 
     pub fn copy(&self) -> Record {
-        Record {
-            rep: self.rep.copy(),
-            elems: self.elems.copy(),
-            families: self.families.copy(),
-            reads: self.reads.copy(),
-            ways: self.ways.copy(),
+        copied(self.try_copy(&mut Direct))
+    }
+
+    pub(super) fn try_copy<M: IndexBuffer>(&self, host: &mut M) -> Result<Self, Stop> {
+        Ok(Record {
+            rep: self.rep.try_copy(host)?,
+            elems: self.elems.try_copy(host)?,
+            families: self.families.try_copy(host)?,
+            reads: self.reads.try_copy(host)?,
+            ways: self.ways.try_copy(host)?,
             global: self.global,
-        }
+        })
     }
 
     /// The join: the join of the reps, the unions of the sets, either global.
     pub fn join(a: &Record, b: &Record) -> Record {
-        Record {
-            rep: Rep::join(&a.rep, &b.rep),
-            elems: IdSet::union(&a.elems, &b.elems),
-            families: IdSet::union(&a.families, &b.families),
-            reads: IdSet::union(&a.reads, &b.reads),
-            ways: IdSet::union(&a.ways, &b.ways),
+        copied(Self::try_join(a, b, &mut Direct))
+    }
+
+    pub(super) fn try_join<M: IndexBuffer>(
+        a: &Record,
+        b: &Record,
+        host: &mut M,
+    ) -> Result<Self, Stop> {
+        Ok(Record {
+            rep: Rep::try_join(&a.rep, &b.rep, host)?,
+            elems: IdSet::try_union(&a.elems, &b.elems, host)?,
+            families: IdSet::try_union(&a.families, &b.families, host)?,
+            reads: IdSet::try_union(&a.reads, &b.reads, host)?,
+            ways: IdSet::try_union(&a.ways, &b.ways, host)?,
             global: a.global || b.global,
-        }
+        })
     }
 
     /// Two records hold the same (tests).
@@ -426,11 +542,15 @@ pub struct PlaceTable {
 
 impl PlaceTable {
     pub fn new() -> PlaceTable {
-        PlaceTable {
+        copied(Self::try_new(&mut Direct))
+    }
+
+    pub(super) fn try_new<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Ok(PlaceTable {
             places: Vec::new(),
             records: Vec::new(),
-            index: KeyTable::new(),
-        }
+            index: host.index()?,
+        })
     }
 
     /// The id of a place in the table.
@@ -440,14 +560,24 @@ impl PlaceTable {
 
     /// The id of a place, which is added with the empty record when the table lacks it.
     pub fn add(&mut self, place: Place) -> usize {
+        copied(self.try_add(place, &mut Direct))
+    }
+
+    /// Hits need no storage. A failed insertion ends the world that owns the table.
+    pub(super) fn try_add<M: IndexBuffer + Slot<Place> + Slot<Record>>(
+        &mut self,
+        place: Place,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
         match self.id_of(place) {
-            Some(id) => id,
+            Some(id) => Ok(id),
             None => {
                 let id = self.places.len();
-                self.index.insert((place.frame, place.expr, 0), id);
-                self.places.push(place);
-                self.records.push(Record::empty());
-                id
+                host.remember(&mut self.index, (place.frame, place.expr, 0), id)?;
+                host.store(&mut self.places, place)?;
+                let record = Record::try_empty(host)?;
+                host.store(&mut self.records, record)?;
+                Ok(id)
             }
         }
     }
@@ -484,7 +614,7 @@ impl Default for PlaceTable {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_rigid, veto_status, IdSet, Parts, PlaceTable, Record, Rep};
+    use super::{try_is_rigid, veto_status, Direct, IdSet, Parts, PlaceTable, Record, Rep};
     use crate::eval::cells::{
         make_instance, thunk_ready, value_bool, value_inst, value_list, value_num,
     };
@@ -545,12 +675,12 @@ mod tests {
         let l = value_list(&mut heap, Vec::new());
         let bad = heap.intern(Draft::Range(a, l));
         let nested = heap.intern(Draft::Range(r, a));
-        assert!(is_rigid(&heap, a));
-        assert!(is_rigid(&heap, b));
-        assert!(is_rigid(&heap, r));
-        assert!(is_rigid(&heap, nested));
-        assert!(!is_rigid(&heap, l));
-        assert!(!is_rigid(&heap, bad));
+        assert!(try_is_rigid(&heap, a, &mut Direct).unwrap());
+        assert!(try_is_rigid(&heap, b, &mut Direct).unwrap());
+        assert!(try_is_rigid(&heap, r, &mut Direct).unwrap());
+        assert!(try_is_rigid(&heap, nested, &mut Direct).unwrap());
+        assert!(!try_is_rigid(&heap, l, &mut Direct).unwrap());
+        assert!(!try_is_rigid(&heap, bad, &mut Direct).unwrap());
     }
 
     #[test]
@@ -610,6 +740,44 @@ mod tests {
         assert!(matches!(&reps[6], Rep::Plain(false, p) if p.other.len() == 1));
         assert!(reps[7].is_top());
         assert!(matches!(&reps[8], Rep::Plain(true, p) if p.is_empty()));
+    }
+
+    #[test]
+    fn joining_at_top_never_materializes_discarded_lists() {
+        use crate::eval::storage::Reservations;
+
+        let mut left = Parts::empty();
+        let mut right = Parts::empty();
+        left.insts.insert(12);
+        right.insts.insert(7);
+        right.insts.insert(12);
+        left.other.insert(14);
+        right.other.insert(6);
+        let mut first = Reservations {
+            sizes: vec![13],
+            grants: usize::MAX,
+        };
+        Parts::join(&left, &right, true, &mut first).unwrap();
+        for i in 0..64 {
+            right.lists.insert(i);
+        }
+        let mut second = Reservations {
+            sizes: vec![13],
+            grants: usize::MAX,
+        };
+        let merged = Parts::join(&left, &right, true, &mut second).unwrap();
+        assert_eq!(first.sizes, second.sizes);
+        assert!(merged.lists.is_empty());
+        assert_eq!(merged.insts.items, [12, 7]);
+        assert_eq!(merged.other.items, [14, 6]);
+        let mut heap = Heap::new();
+        let reps = samples(&mut heap);
+        for a in &reps {
+            for b in &reps {
+                let checked = Reservations::check_prefixes(|host| Rep::try_join(a, b, host));
+                assert!(Rep::same(&checked, &Rep::join(a, b)));
+            }
+        }
     }
 
     #[test]
@@ -690,6 +858,9 @@ mod tests {
         let mut i = 0;
         while i < reps.len() {
             assert!(Rep::same(&reps[i].copy(), &reps[i]));
+            let copy =
+                crate::eval::storage::Reservations::check_prefixes(|host| reps[i].try_copy(host));
+            assert!(Rep::same(&copy, &reps[i]));
             i += 1;
         }
         let p = Parts::empty();
@@ -721,6 +892,56 @@ mod tests {
         assert!(!Record::same(&a, &b));
         let e = Record::join(&a, &Record::empty());
         assert!(Record::same(&e, &a));
+    }
+
+    #[test]
+    fn checked_place_growth_keeps_ids_and_hits_do_not_allocate() {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut table = PlaceTable::try_new(host)?;
+            for id in 0..33 {
+                let p = Place {
+                    frame: id % 3,
+                    expr: id,
+                };
+                assert_eq!(table.try_add(p, host)?, id);
+                assert!(table.record(id).rep.is_empty());
+            }
+            let count = host.sizes.len();
+            for id in (0..33).rev() {
+                let p = Place {
+                    frame: id % 3,
+                    expr: id,
+                };
+                assert_eq!(table.try_add(p, host)?, id);
+            }
+            assert_eq!(host.sizes.len(), count);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn checked_record_merge_preserves_first_occurrences_and_independent_copies() {
+        crate::eval::storage::Reservations::check_prefixes(|host| {
+            let mut first = Record::try_empty(host)?;
+            first.reads.try_insert(7, host)?;
+            first.reads.try_insert(3, host)?;
+            first.ways.try_insert(6, host)?;
+            first.elems.try_insert(2, host)?;
+            first.families.try_insert(4, host)?;
+            let mut second = first.try_copy(host)?;
+            assert!(Record::same(&first, &second));
+            second.reads.try_insert(5, host)?;
+            second.global = true;
+            let joined = Record::try_join(&first, &second, host)?;
+            assert_eq!(joined.reads.items, [7, 3, 5]);
+            assert_eq!(first.reads.items, [7, 3]);
+            assert_eq!(joined.ways.items, [6]);
+            assert_eq!(joined.elems.items, [2]);
+            assert_eq!(joined.families.items, [4]);
+            assert!(joined.global);
+            assert!(!first.global);
+            Ok(())
+        });
     }
 
     #[test]

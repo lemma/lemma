@@ -68,12 +68,124 @@ public import Proofs.QueryUnavoidable
 public import Proofs.ExecutionSchedule
 public import Proofs.Query.Contracts
 public import Proofs.Query.MustWork
+public import Proofs.Query.QueryWork
 public import Proofs.ListsRefines
 public import Proofs.Plan.Room64
 public import Proofs.Plan.Room
 public import Proofs.ConcreteDemand
 public import Proofs.VetoTrace
 public import Proofs.VetoWitnesses
+public import Proofs.Query.IndependentChoice
+public import Proofs.Query.ViableInspection
+public import Proofs.Query.InspectionMust
+public import Proofs.Query.DecisionMerge
+public import Proofs.Query.DecisionUnion
+public import Proofs.Query.DecisionInputs
+public import Proofs.Query.LookupPositions
+public import Proofs.Query.GatherReads
+public import Proofs.Query.LookupBudget
+public import Proofs.Query.FoldOperandWrites
+public import Proofs.Query.ProjectChecked
+public import Proofs.Query.DistinctWrites
+public import Proofs.Query.ChoiceWrites
+public import Proofs.Query.SearchResumeWrites
+public import Proofs.Query.SearchStart
+public import Proofs.Query.SearchDone
+public import Proofs.Query.SearchWitness
+public import Proofs.Query.SearchCheckedStep
+public import Proofs.Query.SearchChecked
+public import Proofs.Query.WitnessWrites
+public import Proofs.Query.DecisionJoin
+public import Proofs.Query.SearchGatherWrites
+public import Proofs.Query.JunctionChecked
+public import Proofs.Query.AndOrChecked
+public import Proofs.Query.RowFrameWrites
+public import Proofs.Query.QuantifierChecked
+public import Proofs.Query.FindChecked
+public import Proofs.Query.BodyOrder
+public import Proofs.Query.BodyReads
+public import Proofs.Query.BodyBudget
+public import Proofs.Query.BodyAllowance
+public import Proofs.Query.DispatchChecked
+public import Proofs.Query.PlaceWrites
+public import Proofs.Query.WorldRecordReads
+public import Proofs.Query.RetryChecked
+public import Proofs.Query.RuleStepChecked
+public import Proofs.Query.RuleInputs
+public import Proofs.Query.CollectionWrites
+public import Proofs.Query.FollowChecked
+public import Proofs.Query.WalkMatches
+public import Proofs.Query.WalkRowLoop
+public import Proofs.Query.WalkAppChecked
+public import Proofs.Query.WalkSegment
+public import Proofs.Query.WalkLoopChecked
+public import Proofs.Query.WalkChecked
+public import Proofs.Query.UnitSizeChecked
+public import Proofs.Query.UnitChecked
+public import Proofs.Query.UnitLoopChecked
+public import Proofs.Query.WayPlaceWrites
+public import Proofs.Query.FamilyChecked
+public import Proofs.Query.PushLoop
+public import Proofs.Query.OpenChecked
+public import Proofs.Query.AdvanceChecked
+public import Proofs.Query.WorldStart
+public import Proofs.Query.ReturnChecked
+public import Proofs.Query.EnsureChecked
+public import Proofs.Query.NamedByChecked
+public import Proofs.Query.UnsettledChecked
+public import Proofs.Query.ElementsChecked
+public import Proofs.Query.GivenRowsChecked
+public import Proofs.Query.FallbackChecked
+public import Proofs.Query.SupplyRulesChecked
+public import Proofs.Query.GivenRulesChecked
+public import Proofs.Query.ElementRulesChecked
+public import Proofs.Query.PickRulesChecked
+public import Proofs.Query.BodyRulesChecked
+public import Proofs.Query.KeyRulesChecked
+public import Proofs.Query.PassElementsChecked
+public import Proofs.Query.MemberElementsChecked
+public import Proofs.Query.PickedElementsChecked
+public import Proofs.Query.EndVisitChecked
+public import Proofs.Query.FindVisitChecked
+public import Proofs.Query.LateTraversalChecked
+public import Proofs.Query.AllElementsChecked
+public import Proofs.Query.FinishRulesChecked
+public import Proofs.Query.RecordAfterStep
+public import Proofs.Query.ComputeBudgetChecked
+public import Proofs.Query.VisitBudget
+public import Proofs.Query.GlobalIndexChecked
+public import Proofs.Query.GlobalCopiesChecked
+public import Proofs.Query.GlobalCacheChecked
+public import Proofs.Query.GlobalStartChecked
+public import Proofs.Query.GlobalPlacesChecked
+public import Proofs.Query.UnitDimensions
+public import Proofs.Query.UnitColumns
+public import Proofs.Query.UnitVectorsChecked
+public import Proofs.Query.SpanColumn
+public import Proofs.Query.GlobalOwnChecked
+public import Proofs.Query.GlobalEdgesChecked
+public import Proofs.Query.StableReceivers
+public import Proofs.Query.StableDemand
+public import Proofs.Query.StablePeak
+public import Proofs.RecursiveRowBindings
+public import Proofs.RecursiveRowDescent
+public import Proofs.Query.SelectedDemand
+public import Proofs.Query.StableRuns
+public import Proofs.Query.StableBounds
+public import Proofs.Query.KeyBudget
+public import Proofs.Query.ForcedWrites
+public import Proofs.Query.EndBudget
+public import Proofs.Query.GuardedRegressions
+public import Proofs.Query.InspectionExact
+public import Proofs.ListRestorationKeys
+public import Proofs.ListRestorationTotals
+public import Proofs.Query.DecisionMeet
+public import Proofs.Query.LookupWrites
+public import Proofs.Query.PatternRounds
+public import Proofs.Query.PathRounds
+public import Proofs.Query.PatternCount
+public import Proofs.Query.DecisionSchedule
+public import Proofs.Steps.PureCollections
 
 /-! The theorems of the core. The final theorem, theorem 0, is `answering`: the functions of the
 Rust meet `Answering`, by the refinements of every function. No size is a limit: a run stops only
@@ -140,7 +252,7 @@ theorem preparation_room64 {c : Ctx} (hc : c.Representable) (es : List Entry) :
 /-- When the list check returns, it is true exactly when no list is missing. -/
 theorem listsRefines : ListsRefines := listsRefines_of roomRefines
 
-/-- `query` of the Rust returns the graphs of `Needed` and `Known`, or stops for the indices: from
+/-- `query` of the Rust returns the graphs of `SelectedDemand` and `Known`, or stops for the indices: from
 the contracts of the functions it calls (`Proofs/Query/Contracts.lean`). -/
 theorem queryCorrect : QueryCorrect := Lemma.Link.QueryContract.queryCorrect_holds
 
@@ -154,7 +266,7 @@ theorem queryWork : QueryWork fun c _ π => Lemma.Size.queryCost c π := Lemma.S
 /-- `must` of the Rust does not stop when the machine has the indices of `mustCost`. -/
 theorem mustWork : MustWork fun c _ π => Lemma.Size.mustCost c π := Lemma.Size.mustWork_holds
 
-/-- `query` and `must` of the Rust return what `Needed`, `Known` and `Must` say, or stop for
+/-- `query` and `must` of the Rust return what `SelectedDemand`, `Known` and `Must` say, or stop for
 their work. -/
 theorem queryRefines : QueryRefines rustWorks ∧ MustRefines rustWorks :=
   ⟨Lemma.Link.QueryContract.queryRefines_of (fun _ _ => le_rfl) queryCorrect queryWork,
@@ -278,7 +390,7 @@ theorem Answering.query_exact (h : Answering F W) (hδ : c.δ = F.precision)
     (hc : c.Representable) (hS : Setup c A) {ts : List Entry}
     (ht : F.total c A = .returned ts) (hπ : HasEntry ts π) :
     (F.query c A π).Meets F.machine (Execution.demand (W.query c A π)) (fun g =>
-      (∀ k, Needed c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) :=
+      (∀ k, SelectedDemand c A π k ↔ g.1.Spells k) ∧ (∀ k, Known c A π k ↔ g.2.Spells k)) :=
   (h.2.2.2.2.2 c A ts π hδ hc hS ht hπ).2.1
 
 /-- `must`, for a place that has an entry in the answer of `total`, meets its contract: every key,
@@ -312,20 +424,6 @@ theorem Answering.empty_request (h : Answering F W) (hδ : c.δ = F.precision)
   refine ⟨lt, fun π hr => lt.2.1 π (.root hr), fun π => ⟨?_, lt.2.1 π⟩⟩
   rintro ⟨e, he, rfl⟩
   exact lt.2.2 e he
-
-/-- The request that supplies nothing names the empty key only. -/
-theorem requestWork_empty (c : Ctx) : c.empty.requestWork = 1 := by
-  have hv : c.empty.reqVals = ∅ := by
-    ext y; simp [Ctx.reqVals, Ctx.empty]
-  have hp : c.empty.reqPaths = {[]} := by
-    ext k
-    simp only [Ctx.reqPaths, hv]
-    simp [Ctx.empty]
-  have hi : c.empty.requestIndex = 0 := by
-    unfold Ctx.requestIndex
-    rw [hp, hv]
-    exact Nat.sInf_eq_zero.mpr (Or.inl (by simp))
-  simp [Ctx.requestWork, Ctx.requestPaths, hv, hp, hi]
 
 /-- `intake` takes the empty request as soon as the program has room for preparation. -/
 theorem intake_empty (h : Answering (rustFunctions rustWorks) rustWorks) (hδ : c.δ = δRust)
@@ -377,13 +475,13 @@ theorem Answering.empty_query (h : Answering F W) (hδ : c.δ = F.precision)
   have hg := (Answering.query_exact (c := c.empty) h hδ hc0 hs0 h₀ e₀).sound g hg
   have hq := (Answering.query_exact h hδ hc hs ht eπ).sound q hq
   have hb := EmptyQuery.bounds hs hw π
-  refine ⟨fun k hk => (hg.1 k).mp ((hb k).1 ((hq.1 k).mpr hk)), ?_, ?_,
-    fun k hk => (hg.1 k).mp (covering _ _ hs0 π k (hk.shrinks hw.1)), ?_⟩
+  refine ⟨fun k hk => (hg.1 k).mp (SelectedDemand.shrinks hs0 hs hw.1 ((hq.1 k).mpr hk)), ?_, ?_,
+    fun k hk => (hg.1 k).mp ((hk.shrinks hw.1).selected hs0), ?_⟩
   · intro k
     rw [← hq.2 k, ← hg.2 k]
     exact (hb k).2.2.1
   · rintro k (hn | hk)
-    · have hN := (hq.1 k).mpr hn
+    · have hN := ((hq.1 k).mpr hn).viable.1
       obtain ⟨-, -, -, -, -, -, hrs⟩ := id hN
       exact (hb k).2.1 hrs (EmptyQuery.needed_reach hN)
     · have hK := (hq.2 k).mpr hk
@@ -407,8 +505,8 @@ theorem Answering.empty_unchanged (h : Answering F W) (hδ : c.δ = F.precision)
   have hs0 := EmptyQuery.setup hs.planned hs.ann
   have hc0 := representable_empty hc.1 hc.2.1
   have hg := (Answering.query_exact (c := c.empty) h hδ hc0 hs0 h₀ ⟨e₀, he₀, rfl⟩).sound g hg
-  exact irrelevance _ _ _ _ _ hs0 hs (Answering.total_law (c := c.empty) h hδ hc0 hs0 h₀)
-    (Answering.total_law h hδ hc hs ht) rfl rfl rfl e₀ he₀ e he hp
+  exact SelectedDemand.irrelevance hs0 hs (Answering.total_law (c := c.empty) h hδ hc0 hs0 h₀)
+    (Answering.total_law h hδ hc hs ht) rfl rfl rfl he₀ he hp
     fun k hk => agree k (hk.imp (hg.1 k).mp (hg.2 k).mp)
 
 /-- A request that gives a place a value and omits a row excludes every key below that row from
@@ -459,7 +557,7 @@ theorem Answering.list_dependencies (h : Answering F W) (hd : c.δ = F.precision
     ¬ g.1.Spells k ∧ (g.2.Spells k ↔ Reach c A e.place k) := by
   have exactKeys := (Answering.query_exact h hd hc hs ht ⟨e, he, rfl⟩).sound g hg
   have law := Answering.total_law h hd hc hs ht
-  exact ⟨fun spelled => lists.not_needed hs law he key ((exactKeys.1 k).mpr spelled),
+  exact ⟨fun spelled => lists.not_needed hs law he key ((exactKeys.1 k).mpr spelled).viable.1,
     (exactKeys.2 k).symm.trans (lists.known key)⟩
 
 /-- Every relevant key is returned. Every returned legal key comes from a pending
@@ -475,8 +573,8 @@ theorem Answering.needed_at_key (h : Answering F W) (hd : c.δ = F.precision)
         Φ.instance.argument l = none ∧ Φ.keyOf l = k ∧ c.req k = none) := by
   have exactKeys := (Answering.query_exact h hd hc hs ht ⟨e, he, rfl⟩).sound g hg
   have site := source_at_site hs (Answering.total_law h hd hc hs ht) he key
-  exact ⟨fun relevant => (exactKeys.1 k).mp (covering _ _ hs e.place k relevant),
-    fun spelled => site.mp ((exactKeys.1 k).mpr spelled)⟩
+  exact ⟨fun relevant => (exactKeys.1 k).mp (relevant.selected hs),
+    fun spelled => site.mp ((exactKeys.1 k).mpr spelled).viable.1⟩
 
 end Functions
 

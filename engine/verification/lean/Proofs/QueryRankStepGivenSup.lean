@@ -70,7 +70,7 @@ theorem RKP.instanceAt_good (H : TS.Hyp w A) {M : Memo} {q : Key} {i : Instance}
       simp only [Instance.arguments, List.mem_map] at hmem
       obtain ⟨a, ha, hae⟩ := hmem
       simp only [Prod.mk.injEq] at hae
-      exact ⟨p, d0, n, d, args, rfl, hs0, ⟨l, hap⟩, List.mem_map.mpr ⟨a, ha, hae.1⟩⟩
+      exact Or.inl ⟨p, d0, n, d, args, rfl, hs0, ⟨l, hap⟩, List.mem_map.mpr ⟨a, ha, hae.1⟩⟩
     · intro r hr
       rcases List.mem_append.mp hr with hr | hr
       · exact hrs r hr
@@ -130,9 +130,16 @@ theorem RKP.instanceAt_good (H : TS.Hyp w A) {M : Memo} {q : Key} {i : Instance}
           | inst h0 => exact h0
     refine ⟨hgr, hdr, ?_, ?_⟩
     · intro l2 t2 ht2
-      have hmem := RKP.argument_mem ht2
-      rw [har] at hmem
-      cases hmem
+      have site : w.ctx.evidence.site i.path = some i.definition := by
+        rw [hip, hdi]
+        exact (Ctx.sitesRight _ _ _).mpr hs0
+      rw [← hp]
+      rcases har with ⟨j, hj⟩ | hj
+      · rw [hj] at ht2 ⊢
+        obtain ⟨_, _, mem, _, _⟩ := RecursiveRows.row_argument_inv hD hmm ht2
+        exact RecursiveRows.row_sealed hD hmm site mem
+      · rw [hj] at ht2
+        simp [Instance.argument, Instance.arguments] at ht2
     · intro x hx'
       rcases List.mem_append.mp hx' with hx' | hx'
       · rcases List.mem_append.mp hx' with hx' | hx'

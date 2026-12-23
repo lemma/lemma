@@ -154,19 +154,22 @@ fn count_definitions(counted: usize, definitions: &[Definition]) -> Result<usize
 }
 
 /// The program reserves at least two parts, even when it has no member expressions.
-fn largest_member(definitions: &[Definition]) -> usize {
+/// Each row captures only the bindings on its own list member.
+fn largest_member(definitions: &[Definition]) -> (usize, usize) {
     let mut largest = 2;
+    let mut bindings = 0;
     let mut d = 0;
     while d < definitions.len() {
         let members = &definitions[d].members;
         let mut m = 0;
         while m < members.len() {
             largest = larger(largest, largest_ty(&members[m].ty));
+            bindings = larger(bindings, members[m].row_arguments.len());
             m += 1;
         }
         d += 1;
     }
-    largest
+    (largest, bindings)
 }
 
 /// The largest number of the expressions (`largest_node`).
@@ -188,10 +191,9 @@ fn count_items(program: &Program, annotations: &Annotations) -> Result<usize, St
     total = count(total, program.measures.len())?;
     total = count_definitions(total, &program.definitions)?;
     total = count(total, program.exprs.nodes.len())?;
-    let largest = larger(
-        largest_member(&program.definitions),
-        largest_expression(&program.exprs.nodes),
-    );
+    let (member, bindings) = largest_member(&program.definitions);
+    let largest = larger(member, largest_expression(&program.exprs.nodes));
+    total = count(total, bindings)?;
     total = count(total, largest)?;
     total = count(total, largest)?;
     total = count(total, annotations.nodes.len())?;
@@ -354,4 +356,37 @@ pub(crate) fn try_index<M: Storage>(
     let index = index_members(annotations, table);
     count_trees(items, program, annotations, &index, &sizes)?;
     Ok(index)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plan::typing::fixtures::{base, definition, given, member};
+
+    #[test]
+    fn room_charges_only_the_widest_set_of_row_arguments() {
+        let mut program = base();
+        let annotations = Annotations {
+            nodes: Vec::new(),
+            members: Vec::new(),
+            sizes: Vec::new(),
+            unit_ranks: Vec::new(),
+        };
+        assert_eq!(largest_member(&program.definitions), (2, 0));
+        let rate = member(0, Ty::Elem(Elem::Number), 0, given(&mut program, 0));
+        let tax = member(1, Ty::Elem(Elem::Number), 1, given(&mut program, 1));
+        let sales = member(2, Ty::List(Elem::Row(0)), 2, given(&mut program, 2));
+        let costs = member(3, Ty::List(Elem::Row(0)), 3, given(&mut program, 3));
+        program
+            .definitions
+            .push(definition(vec![rate, tax, sales, costs]));
+        let items = |p: &Program| count_items(p, &annotations).expect("a four-member program fits");
+        let initial = items(&program);
+        program.definitions[0].members[2].row_arguments = vec![(0, 0), (1, 1)];
+        assert_eq!(items(&program), initial + 2);
+        program.definitions[0].members[3].row_arguments = vec![(0, 0)];
+        assert_eq!(items(&program), initial + 2);
+        program.definitions[0].members[2].row_arguments.clear();
+        assert_eq!(items(&program), initial + 1);
+    }
 }

@@ -1254,7 +1254,7 @@ rule tax: 0 unless children then credit";
             );
         } else {
             for rule in [tax, label(&p, "periods")] {
-                let sources = a.violations(rule).expect("unresolved eligibility");
+                let sources = a.violations(rule).unwrap().expect("unresolved eligibility");
                 assert_eq!(sources.len(), 1);
                 assert_eq!(sources[0].path, eligibility);
                 assert!(matches!(sources[0].requirement, Req::Present));

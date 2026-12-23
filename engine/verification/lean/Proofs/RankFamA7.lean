@@ -119,7 +119,7 @@ theorem apply_site {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) {Φ : 
       obtain ⟨hf, -, hargs⟩ := hoe
       refine ⟨hpos, hf.symm, ?_⟩
       intro l' hl'
-      refine ⟨Φ.instance.path, d0, n, d', args', rfl, hs0, ⟨l, hap⟩, ?_⟩
+      refine Or.inl ⟨Φ.instance.path, d0, n, d', args', rfl, hs0, ⟨l, hap⟩, ?_⟩
       rw [← hargs]
       exact hl'
   · exact (FramesSitedProof.site_pos_none (Ctx.sitesRight c) hpos hs).elim

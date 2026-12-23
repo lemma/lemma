@@ -1,6 +1,6 @@
 module
 public import Proofs.Steps.CursorFind
-public import Proofs.Steps.StepKeyedElement
+public import Proofs.Steps.StepKeyedLoop
 
 /-! `unique` and `index`. The first pass reads the elements one at a time
 from the cursor, up to the first that needs a place; an element that needs none leaves the heap as
@@ -90,12 +90,13 @@ theorem elemScan_mono {c : Ctx} {M M' : Memo} (hM : ∀ x v, M x = some v → M'
 element `k`, every element from `j` to `k` is read in full in the memo. -/
 theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
     {memo0 : eval.outcome.Memo} {es0 : List Entry} (hE0 : StepEnv ctx heap0 c memo0 es0)
-    (fr : Usize) (index : Bool) (p : eval.outcome.Place) (v n : Usize) (x : Value)
+    (p : eval.outcome.Place) (v n : Usize) (x : Value)
     (ts : List Ir.Thunk) (hv : ValueRep ctx.program.exprs.nodes.val heap0 v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) :
     ∀ (d : Nat) (j : Usize), n.val - j.val = d → j.val ≤ n.val →
-      ∀ q k h', eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap0 memo0 fr index p v n j =
-          ok (.Need q k, h') →
+      ∀ q k h', eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap0 memo0 () p v n j =
+          ok (.Ok (.Return (.Need q k)), h',()) →
         HeapExtends heap0 h' ∧ j.val ≤ k.val ∧ k.val < n.val ∧
           ∀ i (hi : i < ts.length), j.val ≤ i → i < k.val →
             ∃ rs os, elemScan c (Memo.ofEntries es0) ts[i] = .done rs os := by
@@ -105,22 +106,35 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
   induction d with
   | zero =>
     intro j hd hj q k h' hr
-    unfold eval.steps_lists.step_keyed_loop0 at hr
+    unfold eval.steps_lists.read_keys_loop at hr
     obtain ⟨st, hb, hcase⟩ := cursor_loop_ok _ _ _ hr
-    unfold eval.steps_lists.step_keyed_loop0.body at hb
+    unfold eval.steps_lists.read_keys_loop.body at hb
     have hnj : ¬ j < n := by
       intro hlt
       have : j.val < n.val := hlt
       omega
-    simp only [hnj, ↓reduceIte] at hb
-    rcases hcase with ⟨x', rfl, -⟩ | rfl
-    · cursor_not_need hb
-    · cursor_not_need hb
+    obtain ⟨_,read,_⟩ := direct_one_read p
+    simp only [hnj,↓reduceIte,read,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at hb
+    obtain ⟨⟨r,h1,⟨⟩⟩,_,hb⟩ := Lemma.Link.s1_bind_ok_inv hb
+    cases r with
+    | Err =>
+      rcases hcase with ⟨_, rfl, -⟩ | rfl <;>
+        simp [uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at hb
+    | Ok pair =>
+      obtain ⟨reads,items⟩ := pair
+      simp only [uncurry,bind_ok] at hb
+      obtain ⟨⟨r,h2,⟨⟩⟩,_,hb⟩ := Lemma.Link.s1_bind_ok_inv hb
+      cases r <;> (rcases hcase with ⟨_,rfl,-⟩ | rfl) <;>
+        simp [uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] at hb
   | succ d ih =>
     intro j hd hj q k h' hr
-    unfold eval.steps_lists.step_keyed_loop0 at hr
+    unfold eval.steps_lists.read_keys_loop at hr
     obtain ⟨st, hb, hcase⟩ := cursor_loop_ok _ _ _ hr
-    unfold eval.steps_lists.step_keyed_loop0.body at hb
+    unfold eval.steps_lists.read_keys_loop.body at hb
     have hjn : j < n := by
       show j.val < n.val
       omega
@@ -128,14 +142,14 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
     simp only [hjn, ↓reduceIte] at hb
     rcases element_read_char hE0 v j x ts hv hts hjt with ⟨-, e, hf⟩ | hs
     · rw [hf] at hb; simp at hb
-    · obtain ⟨⟨er, h1⟩, her, hg1, hpost⟩ := spec_imp_exists hs
-      rw [her] at hb
-      simp only [bind_ok, uncurry] at hb
+    · obtain ⟨_,her,er,h1,rfl, hg1, hpost⟩ := spec_imp_exists hs
+      simp only [her,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at hb
       cases er with
       | Need q' =>
         rcases hcase with ⟨x', rfl, -⟩ | rfl
         · simp at hb
-        · simp only [ok.injEq, done.injEq, Prod.mk.injEq, eval.outcome.Stepped.Need.injEq] at hb
+        · simp only [ok.injEq, done.injEq, Prod.mk.injEq,core.result.Result.Ok.injEq,
+            eval.steps_lists.KeyInputs.Return.injEq,eval.outcome.Stepped.Need.injEq,and_true] at hb
           obtain ⟨⟨-, rfl⟩, rfl⟩ := hb
           exact ⟨hg1.1, le_rfl, hjn, fun i _ h1 h2 => by omega⟩
       | Got pl item =>
@@ -163,17 +177,19 @@ theorem keyed_trace {ctx : eval.context.Ctx} {heap0 : eval.heap.Heap} {c : Ctx}
 full: from 0 it gives what it gives from `k`. -/
 theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     {memo : eval.outcome.Memo} {es : List Entry} (hE : StepEnv ctx heap c memo es)
-    (fr : Usize) (index : Bool) (p : eval.outcome.Place) (v n : Usize) (x : Value)
+    (p : eval.outcome.Place) (v n : Usize) (x : Value)
     (ts : List Ir.Thunk) (hv : ValueRep ctx.program.exprs.nodes.val heap v.val x)
     (hts : x.asList? = some ts) (hn : n.val = ts.length) (k : Usize) (hk : k.val ≤ n.val)
     (hM : ∀ i (hi : i < ts.length), i < k.val →
       ∃ rs os, elemScan c (Memo.ofEntries es) ts[i] = .done rs os) :
-    eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n 0#usize =
-      eval.steps_lists.step_keyed_loop0 ctx.program ctx.annotations ctx.tables ctx.request heap memo fr index p v n k := by
+    eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+      ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n 0#usize =
+      eval.steps_lists.read_keys_loop directElement directApps directReads directItems
+        ctx.program ctx.annotations ctx.tables ctx.request heap memo () p v n k := by
   have hroom := listRoom_of_env hE
   have hlen : ts.length ≤ stepRoom := hroom.asList_len hv hts
-  unfold eval.steps_lists.step_keyed_loop0
-  apply cursor_loop_skip_usize _ (fun j => (heap, j)) k
+  unfold eval.steps_lists.read_keys_loop
+  apply cursor_loop_skip_usize _ (fun j => (heap, (), j)) k
   intro j hjk
   have hjt : j.val < ts.length := by omega
   have hjn : j < n := by
@@ -181,13 +197,12 @@ theorem keyed_replay {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
     omega
   obtain ⟨rs, os, hS⟩ := hM j.val hjt hjk
   simp only
-  unfold eval.steps_lists.step_keyed_loop0.body
+  unfold eval.steps_lists.read_keys_loop.body
   simp only [hjn, ↓reduceIte]
   rcases element_read_char hE v j x ts hv hts hjt with ⟨hst, -⟩ | hs
   · rw [hS] at hst; cases hst
-  · obtain ⟨⟨er, h1⟩, her, -, hpost⟩ := spec_imp_exists hs
-    rw [her]
-    simp only [bind_ok, uncurry]
+  · obtain ⟨_,her,er,h1,rfl, -, hpost⟩ := spec_imp_exists hs
+    simp only [her,bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
     rw [hS] at hpost
     cases er with
     | Need _ => exact hpost.elim
@@ -210,30 +225,47 @@ theorem keyed_cursor {ctx : eval.context.Ctx} {heap0 heap1 heap : eval.heap.Heap
       eval.steps_lists.step_keyed ctx heap memo place l index 0#usize := by
   obtain ⟨hm0, -, -⟩ := Lemma.Link.Lists.stepEnv_parts hE0
   obtain ⟨hm, -, -⟩ := Lemma.Link.Lists.stepEnv_parts hE
-  unfold eval.steps_lists.step_keyed at hrun
-  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hrun
+  rw [step_keyed_eq] at hrun
+  obtain ⟨⟨input,h1,⟨⟩⟩,hread,htail⟩ := Lemma.Link.s1_bind_ok_inv hrun
+  have hstart : eval.steps_lists.read_keys directElement directApps directReads directItems
+      ctx heap0 memo0 place l 0#usize () = ok (.Ok (.Return (.Need q k)),heap1,()) := by
+    simp only [finishKeys,uncurry] at htail
+    cases input with
+    | Err => simp at htail
+    | Ok ki =>
+      cases ki with
+      | Ready => cursor_not_need htail
+      | Return =>
+        simp only [ok.injEq,Prod.mk.injEq] at htail
+        rw [htail.1,htail.2] at hread
+        exact hread
+  unfold eval.steps_lists.read_keys at hstart
+  obtain ⟨⟨lr, h0'⟩, hlo, hrest⟩ := Lemma.Link.s1_bind_ok_inv hstart
   obtain ⟨hh0, hel⟩ := cursor_operand0 hE0 place.frame l Φ le hΦ hl _ hlo
   simp only at hh0
   subst hh0
   simp only [uncurry] at hrest
   cases lr with
   | Need p =>
-    simp only [ok.injEq, Prod.mk.injEq, eval.outcome.Stepped.Need.injEq] at hrest
+    simp only [ok.injEq, Prod.mk.injEq, eval.outcome.Stepped.Need.injEq,
+      core.result.Result.Ok.injEq,eval.steps_lists.KeyInputs.Return.injEq] at hrest
     rw [← hrest.1.2]
-  | Pass p o => cursor_not_need hrest
+  | Pass p o =>
+    obtain ⟨_,read,_⟩ := direct_one_read p
+    simp [read,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at hrest
   | Elements p v n =>
     obtain ⟨x, ts, hM0, hx0, hts, hn⟩ := hel p v n rfl
     simp only at hrest
-    obtain ⟨hext01, -, hkn, hall⟩ := keyed_trace hE0 place.frame index p v n x ts hx0 hts hn _
+    obtain ⟨hext01, -, hkn, hall⟩ := keyed_trace hE0 p v n x ts hx0 hts hn _
       0#usize rfl (by simp) q k heap1 hrest
     have hext0 : HeapExtends h0' heap := heapExtends_trans hext01 hext
     have hMx := cursor_memo_ext hm0.1 hm.1 hext0 hpre _ _ hM0
     obtain ⟨p', v', n', hlo', hx', hn'⟩ := cursor_operand1 hE place.frame l Φ le
       (heapExtends_frame hext0 hΦ) hl x ts hMx hts
-    unfold eval.steps_lists.step_keyed
+    unfold eval.steps_lists.step_keyed eval.steps_lists.read_keys
     rw [hlo']
     simp only [bind_ok, uncurry]
-    rw [keyed_replay hE place.frame index p' v' n' x ts hx' hts hn' k (by omega)
+    rw [keyed_replay hE p' v' n' x ts hx' hts hn' k (by omega)
       (fun i hi hik => by
         obtain ⟨rs, os, hS⟩ := hall i hi (by simp) hik
         exact ⟨rs, os, elemScan_mono (cursor_memo_ext hm0.1 hm.1 hext0 hpre) _ rs os hS⟩)]

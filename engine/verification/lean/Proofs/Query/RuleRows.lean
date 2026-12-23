@@ -21,6 +21,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
@@ -50,8 +51,8 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
     (u : Usize) (fb : Option Usize) (l : Nat) (ofb : Option Expr)
     (hnode : W.ctx.program.exprs.nodes.val[pi.expr.val]? = some (.Given u fb)) {X : Expr}
     (hX : X = .given l ofb) (hu : NatRep u l) (hfb : fb.isNone = ofb.isNone) :
-    eval.query.world.World.rows_given W heap pi ⦃ r => Grew nodes heap r.2 1 ∧
-      (r.1 = true ↔ RowsGiven w ⟨Φ, X⟩) ⦄ := by
+    eval.query.world.World.rows_given Lemma_irEvalStepsApplicationBuffer W heap pi () ⦃ r =>
+      Grew nodes heap r.2.1 1 ∧ ∃ b, r.1 = .Ok b ∧ (b = true ↔ RowsGiven w ⟨Φ, X⟩) ⦄ := by
   subst hcx
   have hg0 : Grew nodes heap heap 1 := (Grew.refl hw).mono (by omega)
   unfold eval.query.world.World.rows_given
@@ -68,7 +69,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
   | some t =>
     simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte, spec_ok]
     obtain ⟨T, hT, -⟩ := ho
-    refine ⟨hg0, ?_⟩
+    refine ⟨hg0, _, rfl, ?_⟩
     simp only [Bool.false_eq_true, false_iff]
     rintro ⟨l', fb', -, -, -, he, ha, -⟩
     simp only [Expr.given.injEq] at he
@@ -95,7 +96,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
       rw [hD] at ho1
       subst ho1
       simp only [spec_ok]
-      refine ⟨hg0, ?_⟩
+      refine ⟨hg0, _, rfl, ?_⟩
       simp only [Bool.false_eq_true, false_iff]
       exact hnot fun D m h => by rw [hD] at h; cases h
     | some D =>
@@ -106,7 +107,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
         rw [hm] at ho1
         subst ho1
         simp only [spec_ok]
-        refine ⟨hg0, ?_⟩
+        refine ⟨hg0, _, rfl, ?_⟩
         simp only [Bool.false_eq_true, false_iff]
         exact hnot fun D' m h h' => by
           rw [hD] at h; cases h; rw [hm] at h'; cases h'
@@ -119,7 +120,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
         cases o2 with
         | none =>
           simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte, spec_ok]
-          refine ⟨hg0, ?_⟩
+          refine ⟨hg0, _, rfl, ?_⟩
           simp only [Bool.false_eq_true, false_iff]
           exact hnot fun D' m' h h' dd => by
             rw [hD] at h; cases h; rw [hm] at h'; cases h'; exact ho2n rfl dd
@@ -129,12 +130,13 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
             ↓reduceIte]
           refine spec_bind (gv_instance_path hi) ?_
           rintro path hpath
+          simp only [Lemma_irEvalStepsApplicationBuffer.extend,Std.bind_assoc]
           refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of hwe) (s := .Label u)
             (g := .label u.val) hw hroom hpath ⟨rfl, hl⟩) ?_
           rintro ⟨key, heap1⟩ ⟨hg1, hkey⟩
           have hext := hg1.1
           have hwf1 := hg1.2.1
-          simp only [uncurry]
+          simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
           have hreq1 := gv_requestRep_ext hext hreq
           have hrg : ∀ (hreqk : (∃ n, w.ctx.req (Φ.instance.path ++ [.label u.val]) =
               some (.rows n)) ∨ ofb = none), Family.RowsGiven w ⟨Φ, .given u.val ofb⟩ :=
@@ -154,7 +156,7 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
           rcases ho3 with ⟨rfl, hnone⟩ | ⟨v, y, rfl, hy, hsome⟩
           · dsimp only
             rw [spec_ok]
-            refine ⟨hg1, ?_⟩
+            refine ⟨hg1, _, rfl, ?_⟩
             show fb.isNone = true ↔ _
             rw [hfbn]
             constructor
@@ -172,10 +174,10 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
             | Rows n =>
               simp only [spec_ok]
               obtain ⟨n', rfl⟩ := hrows.mp ⟨n, rfl⟩
-              exact ⟨hg1, iff_of_true trivial (hrg (Or.inl ⟨n', hsome⟩))⟩
+              exact ⟨hg1, _, rfl, iff_of_true rfl (hrg (Or.inl ⟨n', hsome⟩))⟩
             | _ =>
               simp only [spec_ok]
-              refine ⟨hg1, ?_⟩
+              refine ⟨hg1, _, rfl, ?_⟩
               show fb.isNone = true ↔ _
               rw [hfbn]
               have hnr : ∀ n, y ≠ .rows n := fun n e => by
@@ -194,8 +196,8 @@ theorem rows_given_of_given (hcx : w.ctx = c) (hwe : WfExprs nodes) (hca : Encod
 (`RowsGiven`). -/
 theorem rows_given_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hfit : Fit heap 64) :
-    eval.query.world.World.rows_given W heap pi ⦃ r =>
-      (r.1 = true ↔ RowsGiven w π) ∧ Grew nodes heap r.2 1 ⦄ := by
+    eval.query.world.World.rows_given Lemma_irEvalStepsApplicationBuffer W heap pi () ⦃ r =>
+      (∃ b, r.1 = .Ok b ∧ (b = true ↔ RowsGiven w π)) ∧ Grew nodes heap r.2.1 1 ⦄ := by
   have E := A.env hS
   have hN := A.known.core.nodesEq
   have hroom := hfit.room (by omega)
@@ -227,6 +229,6 @@ theorem rows_given_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W he
     cases n <;> first
       | exact absurd rfl (hng _ _)
       | (simp only [spec_ok]
-         exact ⟨iff_of_false Bool.false_ne_true hnr, (Grew.refl A.known.wf).mono (by omega)⟩)
+         exact ⟨⟨_,rfl,iff_of_false Bool.false_ne_true hnr⟩, (Grew.refl A.known.wf).mono (by omega)⟩)
 
 end Lemma.Link.WorldEnsure

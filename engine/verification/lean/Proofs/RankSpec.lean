@@ -192,7 +192,7 @@ theorem Ctx.lower_argument {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
     {l : Nat} {fb : Option Expr} {t : Thunk} {e' : Expr} {Φ' : Frame}
     (hb : Φ.instance.argument l = some t)
     (hne : ∃ r l', c.Tied A ⟨Φ, .given l fb⟩ r l')
-    (hth : ∃ r' l'', c.Tied A ⟨Φ', e'⟩ r' l'' ∧ r' < (A.member Φ.instance.definition l).rank) :
+    (hth : ∃ r' l'', c.Tied A ⟨Φ', e'⟩ r' l'' ∧ c.ArgumentBelow A Φ'.instance Φ.instance r' (A.member Φ.instance.definition l).rank) :
     c.Lower A ⟨Φ', e'⟩ ⟨Φ, .given l fb⟩ := by
   have hnt : ¬ (⟨Φ, .given l fb⟩ : Place).Term c := by
     simp only [Place.Term]
@@ -201,7 +201,9 @@ theorem Ctx.lower_argument {c : Ctx} {A : Annotations} (hS : StructuralSetup c A
   refine Ctx.key_lt hne hnt fun r l' h => ?_
   obtain ⟨h1, -⟩ := Ctx.tied_given hS h
   obtain ⟨r', l'', ht, hlt⟩ := hth
-  exact ⟨r', l'', ht, Or.inl (by omega)⟩
+  refine ⟨r',l'',ht,?_⟩
+  rw [h1]
+  exact hlt.imp_right (fun step => Or.inl step)
 
 theorem List.mapM_option_mem {α β : Type} {f : α → Option β} :
     ∀ {ks : List α} {ps : List β} {p : β}, ks.mapM f = some ps → p ∈ ps → ∃ k ∈ ks, f k = some p

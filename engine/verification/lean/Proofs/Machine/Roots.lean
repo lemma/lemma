@@ -96,7 +96,7 @@ theorem root_places_loop_spec {nodes : List ir.program.Node} (hI : GvInternAt no
         simp [alloc.vec.Vec.index_slice_index, alloc.vec.Vec.index_usize, hm]
       simp only [hm', bind_ok]
       have hroom' : h.cells.val.length + 2 ≤ Usize.max := by omega
-      step with member_place_spec hI hwf' hroom' hcs'' hi' hmd.1 hmd.2.2.2 as ⟨p, heap1, hp1, hp2, hp3, hp3s, hp4⟩
+      step with member_place_spec hI hwf' hroom' hcs'' hi' hmd.1 hmd.2.2.2.1 as ⟨p, heap1, hp1, hp2, hp3, hp3s, hp4⟩
       have hpllen : pl.val.length = k.val := by
         have := List.Forall₂.length_eq hpl'
         simp only [memberPlaces, List.length_map, List.length_take] at this

@@ -1,5 +1,6 @@
 module
 public import Proofs.Machine.WorkStack
+public import Proofs.Machine.VisitModel
 public import Proofs.Machine.StepTop
 public import Proofs.Machine.Stops
 
@@ -50,13 +51,17 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       rates.push * E.length + (rates.supplied - supSum c es0) ≤ W + named.size trail0.named)
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (trail : eval.machine.Trail)
     {S : Type} {ops : eval.stacks.WorkStack S}
-    (model : WorkModel ops) (raw : S) (active : model.live raw)
+    (model : WorkModel ops) (blocked : eval.storage.Stop → Prop)
+    (failure : ∀ {reason}, model.failed E W reason → blocked reason)
+    (limit : ∀ {reason}, Stopped W reason → blocked reason)
+    (retain : trail0.keep = true → Keeps model ops.plantypingSlotSelfVecPlaceInst E.length blocked)
+    (raw : S) (active : model.live raw)
     (hinv : RunInv named ctx c E heap0 es0 π0 trail0 rates (heap, memo, trail, model.view raw)) :
     eval.machine.run_on_stack_loop.body ops ctx.program ctx.annotations ctx.tables ctx.request
       heap memo trail raw ⦃ r =>
       match r with
       | .done (result,h,m,t,s) => match result with
-        | .Err reason => model.failed E W reason ∨ Stopped W reason
+        | .Err reason => blocked reason
         | .Ok _ => RunPost named ctx c E heap0 es0 π0 trail0 rates (h,m,t) ∧ model.live s ∧
           StackOk (model.view s) E.length ∧ (model.view s).top.val = 0
       | .cont (h,m,t,s) => (model.live s ∧
@@ -156,7 +161,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       simp [core.result.Result.Insts.CoreOpsTry.branch,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact Or.inr ⟨hpr.1, placeRoomStop_work hW hE hle hcellsW hlt_es.le hep0 hpp0 hpr.2⟩
+      exact limit ⟨hpr.1, placeRoomStop_work hW hE hle hcellsW hlt_es.le hep0 hpp0 hpr.2⟩
     | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
     have hpr' : PlaceRoomOk c es p' heap := hpr
@@ -166,7 +171,10 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       active1 (henv.step hpr'.1).core side hE
       (gvCtxAgree (henv.step hpr'.1).core) (named.paths hninv) hle (named.found hninv)
       ⟨memoEntriesRep_of_memoRep hm,hA.ans.1⟩ hprep' hpr'.1
-      henv.2.2.2.2.2.2.2.1 (fun _ _ => hW.operand hle)
+      henv.2.2.2.2.2.2.2.1 (by
+        intro q o hit
+        have := operandLen_mul_le hle hW.rows q
+        simpa [operandLen_eq,hit] using this)
       (by have := hW.reads ep hmem; rw [hpp] at this; omega)
       (parts_room henv.2.2.1 (hpp0 ▸ hHas ep0 (List.mem_of_getElem? hep0))) hcellsW budget hW.requestIndex hW.program hNum
       ⟨ep,hmem,hpp⟩ hrun with ⟨advanced,ran,alive,unchanged⟩ | ⟨reason,next,partialHeap,cache,ran,_,_,stop⟩
@@ -174,7 +182,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       simp [ran,uncurry,
         core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      exact Or.inl stop
+      exact failure stop
     rw [ran]
     simp only [bind_ok,uncurry]
     rw [← unchanged] at hsi1' hrTop
@@ -193,7 +201,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
     | .Err s, hpost =>
       simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
         core.convert.FromSame.from]
-      refine Or.inr ⟨hpost.1, ?_⟩
+      refine limit ⟨hpost.1, ?_⟩
       rcases hpost.2 with hreads | ⟨hfull, hfound⟩
       · refine lt_of_lt_of_le hreads ?_
         have := hW.reads ep hmem
@@ -225,7 +233,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl (model.failed_of_stop saved)
+        exact failure (model.failed_of_stop saved)
       dsimp only at saved ⊢
       obtain ⟨active2,same,eqMemo⟩ := saved
       subst m2
@@ -278,15 +286,28 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
         have hkl : trail.reads.val.length < Usize.max := by
           have := List.Forall₂.length_eq (hkept.1 hk0)
           omega
-        step with alloc.vec.Vec.push_spec trail.reads rs hkl as ⟨kept1, hk1⟩
-        refine ⟨active2, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
+        have lt : trail.reads.val.length < E.length := by
+          have := List.Forall₂.length_eq (hkept.1 hk0)
+          omega
+        refine spec_bind (retain hk0 raw2 trail.reads rs active2 lt hkl) ?_
+        rintro ⟨kept,raw3,kept1⟩ stored
+        cases kept
+        case Err reason =>
+          simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from]
+          exact stored
+        dsimp only at stored ⊢
+        obtain ⟨active3,same3,hk1⟩ := stored
+        rw [← same3] at hsi1h
+        simp only [uncurry, bind_ok, spec_ok]
+        refine ⟨active3, ⟨es ++ [⟨p', o', rs'⟩], ps', is', hext01, hgrow2, henv2, hA2, hsi1h,
           ⟨fun _ => ?_, fun h => by rw [hk0] at h; cases h⟩, htk1, hninv2⟩, ?_⟩
         · show List.Forall₂ _ kept1.val _
           rw [hk1]
           exact List.rel_append (keptRep_mono hext1 (hkept.1 hk0))
             (List.Forall₂.cons (hreads hkeep) List.Forall₂.nil)
         · unfold RunMeasure
-          simpa only [hv,same] using hmeas
+          simpa only [hv,same3,same] using hmeas
       · rw [ite_eq_right_of_eq_false _ _ (eq_false hkeep)]
         simp only [spec_ok]
         have hk0 : trail0.keep = false := by rw [← htk.1]; simpa using hkeep
@@ -318,7 +339,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl (model.failed_of_stop scheduled2)
+        exact failure (model.failed_of_stop scheduled2)
       dsimp only at scheduled2 ⊢
       obtain ⟨active2,hs2ok,hs2top,hs2⟩ := scheduled2
       simp [uncurry]
@@ -329,7 +350,7 @@ theorem run_place_body (named : NamedModel) {ctx : eval.context.Ctx} {c : Ctx}
       case Err reason =>
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
-        exact Or.inl (model.failed_of_stop scheduled3)
+        exact failure (model.failed_of_stop scheduled3)
       dsimp only at scheduled3 ⊢
       obtain ⟨active3,hs3ok,hs3top,hs3⟩ := scheduled3
       simp [uncurry]

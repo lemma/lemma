@@ -27,17 +27,18 @@ theorem TRel.pending_left {w : World} {e : Expr} {Ψ : Frame} {t' : Thunk}
   | same => exact ⟨Ψ, rfl, .same⟩
   | pending h => exact ⟨_, rfl, h⟩
 
-/-- A pending element covered at a place is an element of the place in a related frame. -/
+/-- Outside ordinary data hidden by possible rows, a pending element has a related frame. -/
 theorem ElemCov.pending_inv {w : World} {π : Place} {e : Expr} {Ψ : Frame}
-    (h : ElemCov w π (.pending e Ψ)) : ∃ Ψ', ElemFrom w π (.pending e Ψ') ∧ FRel w Ψ Ψ' := by
+    (hn : w.Rows → ¬ DataRead w ⟨Ψ, e⟩) (h : ElemCov w π (.pending e Ψ)) : ∃ Ψ', ElemFrom w π (.pending e Ψ') ∧ FRel w Ψ Ψ' := by
   cases h with
   | pending ht hΦ => exact ⟨_, ht, hΦ⟩
+  | ordinary hw he ht => exact absurd ⟨_, .elem _, he, ht⟩ (hn hw)
 
 /-- The element at the index `k` of a covered list: an element at the same index of a related list
 value of the target, or an element of the target's lists when it may have a `present` source; in
 both cases at a frame related to the source frame. -/
 theorem list_elem {w : World} {π : Place} {v : Value} {ts : List Thunk} {k : Nat} {e : Expr}
-    {Ψ : Frame} (h : Covered w π (.val v)) (hv : v.asList? = some ts)
+    {Ψ : Frame} (hn : w.Rows → ¬ DataRead w ⟨Ψ, e⟩) (h : Covered w π (.val v)) (hv : v.asList? = some ts)
     (hk : ts[k]? = some (.pending e Ψ)) :
     (∃ v' ts' Ψ', MayOut w π (.val v') ∧ v'.asList? = some ts' ∧ ts.length = ts'.length ∧
       (∀ (k : Nat) t t', ts[k]? = some t → ts'[k]? = some t' → TRel w t t') ∧
@@ -50,7 +51,7 @@ theorem list_elem {w : World} {π : Place} {v : Value} {ts : List Thunk} {k : Na
     have ht' : ts'[k]? = some ts'[k] := List.getElem?_eq_getElem hk'
     obtain ⟨Ψ', he, hΨ⟩ := TRel.pending_left (hrel k _ _ hk ht')
     exact Or.inl ⟨v', ts', Ψ', hm, hts', hl, hrel, he ▸ ht', hΨ⟩
-  · exact Or.inr ⟨hp, ElemCov.pending_inv (hall _ (List.mem_of_getElem? hk))⟩
+  · exact Or.inr ⟨hp, ElemCov.pending_inv hn (hall _ (List.mem_of_getElem? hk))⟩
 
 /-- **`picked`**, source `ElemFrom.picked hx h₁ hp hl ht` at `⟨Φ, x⟩`, target `⟨Φ₂, x⟩`: `ihO` is
 the simulation of `h₁` at `⟨Φ₂, l⟩`, `ihL` that of `hl` there, `ihT` that of `ht` at every place
@@ -58,9 +59,10 @@ related to `⟨Ψ, e⟩`. The target element `⟨Ψ₂, e⟩` is the one that `i
 theorem sim_picked {w₂ : World} {Φ₂ : Frame} {x l e : Expr} {Ψ : Frame} {o₁ : Outcome} {t : Thunk}
     (hx : x.picksFrom? = some l) (hp : o₁.HasPresent)
     (ihO : Covered w₂ ⟨Φ₂, l⟩ o₁) (ihL : ElemCov w₂ ⟨Φ₂, l⟩ (.pending e Ψ))
+    (hn : w₂.Rows → ¬ DataRead w₂ ⟨Ψ, e⟩)
     (ihT : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ElemCov w₂ ⟨Ψ₂, e⟩ t) : ElemCov w₂ ⟨Φ₂, x⟩ t := by
   obtain ⟨o₂, h₂, hp₂⟩ := Covered.mayBePresent ihO hp
-  obtain ⟨Ψ₂, hl₂, hΨ⟩ := ElemCov.pending_inv ihL
+  obtain ⟨Ψ₂, hl₂, hΨ⟩ := ElemCov.pending_inv hn ihL
   exact ElemCov.lift (fun t' h' => ElemFrom.picked hx h₂ hp₂ hl₂ h') (ihT Ψ₂ hΨ)
 
 /-- **`head`**, source `ElemFrom.head hl hv ho ht` at `⟨Φ, first l⟩`: `ihO` is the simulation of
@@ -70,8 +72,9 @@ its `picked`. -/
 theorem sim_head {w₂ : World} {Φ₂ : Frame} {l e : Expr} {Ψ : Frame} {v : Value} {ts : List Thunk}
     {t : Thunk} (hv : v.asList? = some (.pending e Ψ :: ts))
     (ihO : Covered w₂ ⟨Φ₂, l⟩ (.val v)) (ihE : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ∃ o, MayOut w₂ ⟨Ψ₂, e⟩ o)
+    (hn : w₂.Rows → ¬ DataRead w₂ ⟨Ψ, e⟩)
     (ihT : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ElemCov w₂ ⟨Ψ₂, e⟩ t) : ElemCov w₂ ⟨Φ₂, .first l⟩ t := by
-  rcases list_elem (k := 0) ihO hv rfl with
+  rcases list_elem (k := 0) hn ihO hv rfl with
     ⟨v', ts', Ψ₂, hm, hv', -, -, hk', hΨ⟩ | ⟨⟨o₂, h₂, hp₂⟩, Ψ₂, hl₂, hΨ⟩
   · cases ts' with
     | nil => simp at hk'
@@ -86,9 +89,10 @@ theorem sim_head {w₂ : World} {Φ₂ : Frame} {l e : Expr} {Ψ : Frame} {v : V
 theorem sim_tail {w₂ : World} {Φ₂ : Frame} {l e : Expr} {Ψ : Frame} {v : Value} {ts : List Thunk}
     {t : Thunk} (hv : v.asList? = some ts) (hlt : ts.getLast? = some (.pending e Ψ))
     (ihO : Covered w₂ ⟨Φ₂, l⟩ (.val v)) (ihE : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ∃ o, MayOut w₂ ⟨Ψ₂, e⟩ o)
+    (hn : w₂.Rows → ¬ DataRead w₂ ⟨Ψ, e⟩)
     (ihT : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ElemCov w₂ ⟨Ψ₂, e⟩ t) : ElemCov w₂ ⟨Φ₂, .last l⟩ t := by
   rw [List.getLast?_eq_getElem?] at hlt
-  rcases list_elem ihO hv hlt with
+  rcases list_elem hn ihO hv hlt with
     ⟨v', ts', Ψ₂, hm, hv', hlen, -, hk', hΨ⟩ | ⟨⟨o₂, h₂, hp₂⟩, Ψ₂, hl₂, hΨ⟩
   · rw [hlen, ← List.getLast?_eq_getElem?] at hk'
     obtain ⟨o, ho⟩ := ihE Ψ₂ hΨ
@@ -111,8 +115,9 @@ theorem sim_found {w₂ : World} {Φ₂ : Frame} {l cond e : Expr} {Ψ : Frame} 
       Covered w₂ ⟨Φ₂.extend (.find l cond) (.pending e Ψ₂) (k + 1), cond⟩ (.val (.bool true)))
     (hfix : w₂.Changes ⟨Φ₂, l⟩ → MayBePresent w₂ ⟨Φ₂, l⟩)
     (ihE : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ∃ o, MayOut w₂ ⟨Ψ₂, e⟩ o)
+    (hn : w₂.Rows → ¬ DataRead w₂ ⟨Ψ, e⟩)
     (ihT : ∀ Ψ₂, FRel w₂ Ψ Ψ₂ → ElemCov w₂ ⟨Ψ₂, e⟩ t) : ElemCov w₂ ⟨Φ₂, .find l cond⟩ t := by
-  rcases list_elem ihO hv hk with
+  rcases list_elem hn ihO hv hk with
     ⟨v', ts', Ψ₂, hm, hv', -, hrel, hk', hΨ⟩ | ⟨⟨o₂, h₂, hp₂⟩, Ψ₂, hl₂, hΨ⟩
   · by_cases hch : w₂.Changes ⟨Φ₂, l⟩
     · obtain ⟨o₂, h₂, hp₂⟩ := hfix hch
@@ -139,7 +144,7 @@ theorem sim_fallback {w₂ : World} {Φ Φ₂ : Frame} {l : Nat} {e : Expr} {t :
     (hr₂ : w₂.ctx.req (Φ₂.keyOf l) = none) (ihE : ∃ o, MayOut w₂ ⟨Φ₂, e⟩ o)
     (ihT : ElemCov w₂ ⟨Φ₂, e⟩ t) : ElemCov w₂ ⟨Φ₂, .given l (some e)⟩ t := by
   obtain ⟨o, ho⟩ := ihE
-  exact ElemCov.lift (fun t' h' => ElemFrom.fallback ((IRel.argument_none hI l).mp hb) hr₂ ho h')
+  exact ElemCov.lift (fun t' h' => ElemFrom.fallback ((IRel.argument_none hI l) hb) hr₂ ho h')
     ihT
 
 end QuerySimElem

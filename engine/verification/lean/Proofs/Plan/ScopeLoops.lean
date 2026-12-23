@@ -286,7 +286,7 @@ theorem scopeA_arguments_given {rp : ir.program.Program} {P : Program} (hP : Pro
           have := List.getElem?_eq_getElem hkD
           rw [this] at hmm; exact (Option.some.inj hmm).symm
         rw [hm, e]; exact this
-      have hexp' : ExprRep rp.exprs.nodes.val m.expr.val mm.expr := hMR.2.2.2
+      have hexp' : ExprRep rp.exprs.nodes.val m.expr.val mm.expr := hMR.2.2.2.1
       obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hexp'
       have hlt0 : m.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
       step as ⟨n, hn⟩

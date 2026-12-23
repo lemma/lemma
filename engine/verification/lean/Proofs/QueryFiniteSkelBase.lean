@@ -200,7 +200,7 @@ theorem finA_sup_finite (c : Ctx) (Φ : Frame) (i : Instance) (l : Nat) (Tm T : 
         · cases h
         · simp only [Ty.list.injEq, Elem.row.injEq] at h
           exact h
-      refine (hD.image fun dd => QuerySimGiven.rowsOf dd i.path l n).subset ?_
+      refine (hD.image fun dd => QuerySimGiven.rowsOf c.prog dd i l n).subset ?_
       rintro y ⟨M, rs, v, h, hy⟩
       generalize ho : Outcome.val v = o at h
       cases h with

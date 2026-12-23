@@ -515,6 +515,7 @@ rule result: staff -> sum contribution";
         assert_eq!(actual, expected);
         let mapped: Vec<_> = answer
             .violations(result)
+            .unwrap()
             .expect("ordered sources")
             .into_iter()
             .map(|s| s.path)
@@ -621,6 +622,7 @@ rule repeated: result + result";
         assert_eq!(
             answer
                 .violations(result)
+                .unwrap()
                 .expect("missing fields")
                 .into_iter()
                 .map(|s| s.path)
@@ -2094,7 +2096,7 @@ rule total: partner.income.salary + resident.income.salary + partner.income.sala
     );
     let result = label(&p, "total");
     let a = p.evaluate(Input::default()).expect("missing salaries");
-    let errors = a.violations(result).expect("total");
+    let errors = a.violations(result).unwrap().expect("total");
     assert_eq!(errors.len(), 2);
     for (item, name) in errors.iter().zip(["partner", "resident"]) {
         assert_eq!(
@@ -2117,7 +2119,11 @@ rule total: partner.income.salary + resident.income.salary + partner.income.sala
     }
     let complete = p.evaluate(input).expect("complete return");
     assert_eq!(integer(&complete, result), 300);
-    assert!(complete.violations(result).expect("total").is_empty());
+    assert!(complete
+        .violations(result)
+        .unwrap()
+        .expect("total")
+        .is_empty());
 }
 
 #[test]
@@ -2317,7 +2323,7 @@ rule multiplied: payments -> product";
 }
 
 #[test]
-fn keyed_range_lookup_reorders_fields_and_shares_an_index() {
+fn keyed_range_lookup_accepts_a_leading_range_and_shares_an_index() {
     let src = r#"spec tariff
 data band: number range
 data area: text
@@ -2508,6 +2514,71 @@ rule result: 0 unless timely and after then 1";
         Some(Outcome::Violation(_))
     ));
     assert!(artifact("spec annual_return\nrule result: 2026-04-01 in past").is_ok());
+}
+
+#[test]
+fn saved_plan_retains_calendar_subjects_and_builtin_messages() {
+    use crate::runtime::{Requirement, ResultValue, Violation};
+    let text = "spec account
+data expense: number -> maximum 100
+spec annual_return
+uses account -> with expense: 150
+data posted: 2024-01-01
+rule deadline: posted + 2147483647 month
+rule claim: account.expense";
+    let compiled = artifact(text).expect("compile expense limits and deadline");
+    let plan = load_saved(&compiled.into_bytes().expect("save plan"));
+    let mut answer = plan
+        .evaluate(Input::default())
+        .expect("evaluate saved plan");
+    for (name, path, requirement, message) in [
+        ("deadline", "deadline", Requirement::Stated, None),
+        (
+            "claim",
+            "account.expense",
+            Requirement::Maximum,
+            Some("The value is above the maximum"),
+        ),
+    ] {
+        let Some(ResultValue::Violation(violations)) = answer.get(name).expect("read result")
+        else {
+            panic!("expected a violation for {name}");
+        };
+        assert_eq!(
+            violations,
+            [Violation {
+                path: path.into(),
+                positions: vec![],
+                requirement,
+                message: message.map(str::to_owned),
+            }]
+        );
+    }
+}
+
+#[test]
+fn calendar_source_map_requires_a_real_application_and_caller() {
+    let text = "spec annual_return
+data posted: 2024-01-01
+rule deadline: posted + 1 month";
+    for corrupt_owner in [false, true] {
+        let mut compiled = artifact(text).expect("compile deadline");
+        let (owner, subject) = compiled
+            .sources
+            .calendar_subjects
+            .values_mut()
+            .next()
+            .expect("calendar owner");
+        if corrupt_owner {
+            *owner = compiled.sources.definitions.len();
+        } else {
+            *subject = "undeclared_date".into();
+        }
+        assert!(matches!(
+            compiled.load(),
+            Err(LoadError::Representation("invalid source map"))
+        ));
+    }
 }
 
 #[test]
@@ -2835,7 +2906,7 @@ rule original: template.contribution";
                 assert_eq!(integer(&a, total), 30);
             } else {
                 let missing = path(2, "bonus");
-                let violations = a.violations(total).expect("missing bonus");
+                let violations = a.violations(total).unwrap().expect("missing bonus");
                 assert_eq!(violations.len(), 1);
                 assert_eq!(violations[0].path, missing);
                 assert!(a
@@ -3254,7 +3325,7 @@ rule refund: allowance unless eligible then veto"#;
         );
         let mut a = p.evaluate(input).expect("decision");
         let (stated, needed) = if flag { (refund, tax) } else { (tax, refund) };
-        let sources = a.violations(stated).expect("stated");
+        let sources = a.violations(stated).unwrap().expect("stated");
         assert_eq!(sources.len(), 1);
         assert!(matches!(sources[0].requirement, Req::Stated(..)));
         assert_eq!(
@@ -3262,7 +3333,7 @@ rule refund: allowance unless eligible then veto"#;
             (!flag).then_some("No allowance for this filing")
         );
         assert!(matches!(
-            a.violations(needed).expect("needed")[0].requirement,
+            a.violations(needed).unwrap().expect("needed")[0].requirement,
             Req::Present
         ));
         let key = p
@@ -3407,7 +3478,7 @@ rule result: work as joule as number";
     let path = [Segment::Member("rate".into())];
     let result = label(&plan, "result");
     let open = plan.evaluate(Input::default()).expect("open rate");
-    let sources = open.violations(result).expect("work");
+    let sources = open.violations(result).unwrap().expect("work");
     assert_eq!(sources.len(), 1);
     assert_eq!(sources[0].path, path);
     assert!(matches!(sources[0].requirement, Req::Present));
@@ -3418,7 +3489,7 @@ rule result: work as joule as number";
         if n > 0 {
             assert_eq!(integer(&answer, result), 3000);
         } else {
-            let sources = answer.violations(result).expect("work");
+            let sources = answer.violations(result).unwrap().expect("work");
             assert_eq!(sources.len(), 1);
             let Req::ScalePositive(m, u, _) = sources[0].requirement else {
                 panic!("nonpositive unit")

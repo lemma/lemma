@@ -35,7 +35,7 @@ theorem step_hold {c : Ctx} {M : Memo} {π : Place} {rs : List Place} {o : Outco
       D.member l = some m → (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) →
       π.frame.instance.argument l = none →
       c.req (π.frame.instance.path ++ [.label l]) = some (.rows n) →
-      ∀ j < n, C.inst (.mk dd (π.frame.instance.path ++ [.label l, .position (j + 1)]) []))
+      ∀ j < n, HoldI C (c.prog.rowInstance π.frame.instance l dd (j + 1)))
     (hbind : ∀ l b v ts, π.expr.bodyOp? = some (l, b) → M ⟨π.frame, l⟩ = some (.val v) →
       v.asList? = some ts → ∀ (j : Nat) (t : Thunk), ts[j]? = some t →
         C.bind π.frame π.expr t (j + 1))

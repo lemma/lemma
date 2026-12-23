@@ -3,8 +3,8 @@ public import Specification.Ir.Theorems
 public import Proofs.RankOcc
 
 /-! The order of places (`Ranked`): a place that reads nothing is below every other; then the
-rank, then the number of keys of the request below the instance of the frame (a row of an instance has
-fewer than the instance, which is what a projection into a row needs where its rank is not lower),
+rank, then the number of request keys below the instance at ranks that project to children
+or the path length at ranks that inherit an owner argument,
 then the layer. The rank and the layer of a place are the least of its occurrences tied to its frame
 (`OccR`), and of a size that a unit reads the rank of the unit. -/
 
@@ -60,12 +60,12 @@ noncomputable def Ctx.keysBelow (c : Ctx) (p : Key) : Nat :=
 
 /-- A row of an instance has fewer keys of the request below it than the instance, when the request
 has a key for the list the row is of. -/
-theorem Ctx.Intake.row_lt {c : Ctx} (h : c.Intake) {p : Key} {l j : Nat}
+theorem Ctx.keysBelow_row_lt {c : Ctx} (h : {k | c.req k ≠ none}.Finite) {p : Key} {l j : Nat}
     (hl : c.req (p ++ [.label l]) ≠ none) :
     c.keysBelow (p ++ [.label l, .position j]) < c.keysBelow p := by
   unfold Ctx.keysBelow
   refine Set.ncard_lt_ncard ⟨fun k hk => ⟨hk.1, ?_⟩, fun hsub => ?_⟩
-    (h.finite.subset fun k (hk : c.req k ≠ none ∧ p <+: k) => hk.1)
+    (h.subset fun k (hk : c.req k ≠ none ∧ p <+: k) => hk.1)
   · obtain ⟨t, rfl⟩ := hk.2
     exact ⟨[.label l, .position j] ++ t, by simp⟩
   · have := hsub ⟨hl, ⟨[.label l], rfl⟩⟩
@@ -73,6 +73,18 @@ theorem Ctx.Intake.row_lt {c : Ctx} (h : c.Intake) {p : Key} {l j : Nat}
     have := congrArg List.length ht
     simp only [List.length_append, List.length_cons, List.length_nil] at this
     omega
+
+theorem Ctx.Intake.row_lt {c : Ctx} (h : c.Intake) {p : Key} {l j : Nat}
+    (hl : c.req (p ++ [.label l]) ≠ none) :
+    c.keysBelow (p ++ [.label l, .position j]) < c.keysBelow p :=
+  Ctx.keysBelow_row_lt h.finite hl
+
+theorem Ctx.keysBelow_append {c : Ctx} (h : {k | c.req k ≠ none}.Finite) (p q : Key) :
+    c.keysBelow (p ++ q) ≤ c.keysBelow p := by
+  unfold Ctx.keysBelow
+  refine Set.ncard_le_ncard ?_ (h.subset fun _ h => h.1)
+  rintro k ⟨h,r,rfl⟩
+  exact ⟨h,q ++ r,by simp⟩
 
 /-- The ranks and layers of the occurrences of a place that are tied to its frame. The size of a
 unit that a unit or a supplied amount reads has the rank of the unit. -/
@@ -92,10 +104,18 @@ noncomputable def Ctx.rankOf (c : Ctx) (A : Annotations) (π : Place) : Nat :=
 noncomputable def Ctx.layerOf (c : Ctx) (A : Annotations) (π : Place) : Nat :=
   sInf {l | c.Tied A π (c.rankOf A π) l}
 
+noncomputable def Ctx.rowHeight (c : Ctx) (A : Annotations) (k : Nat) (i : Instance) : Nat :=
+  if c.Descends A i.definition k then c.keysBelow i.path else i.path.length
+
+/-- Applications decrease the rank. Equal-rank row arguments decrease
+the distance to the root, since that rank has no downward projection. -/
+def Ctx.ArgumentBelow (c : Ctx) (A : Annotations) (i j : Instance) (r k : Nat) : Prop :=
+  r < k ∨ (r = k ∧ c.rowHeight A k i < c.rowHeight A k j)
+
 /-- The key of a place. -/
 noncomputable def Ctx.key (c : Ctx) (A : Annotations) (π : Place) : Nat ×ₗ Nat ×ₗ Nat ×ₗ Nat :=
   toLex (if π.Term c then 0 else 1,
-    toLex (c.rankOf A π, toLex (c.keysBelow π.frame.instance.path, c.layerOf A π)))
+    toLex (c.rankOf A π, toLex (c.rowHeight A (c.rankOf A π) π.frame.instance, c.layerOf A π)))
 
 /-- A place is lower than another when its key is. -/
 def Ctx.Lower (c : Ctx) (A : Annotations) (π' π : Place) : Prop := c.key A π' < c.key A π
@@ -127,8 +147,8 @@ the one that the other has in the instance of its frame or in one with fewer key
 theorem Ctx.key_lt {c : Ctx} {A : Annotations} {π π' : Place} (hne : ∃ r l, c.Tied A π r l)
     (hnt : ¬ π.Term c)
     (hb : ∀ r l, c.Tied A π r l → ∃ r' l', c.Tied A π' r' l' ∧
-      (r' < r ∨ (r' = r ∧ c.keysBelow π'.frame.instance.path < c.keysBelow π.frame.instance.path) ∨
-        (r' = r ∧ c.keysBelow π'.frame.instance.path = c.keysBelow π.frame.instance.path ∧ l' < l))) :
+      (r' < r ∨ (r' = r ∧ c.rowHeight A r π'.frame.instance < c.rowHeight A r π.frame.instance) ∨
+        (r' = r ∧ c.rowHeight A r π'.frame.instance = c.rowHeight A r π.frame.instance ∧ l' < l))) :
     c.Lower A π' π := by
   have h0 := Ctx.tied_least hne
   obtain ⟨r', l', ht', hlt⟩ := hb _ _ h0
@@ -144,12 +164,12 @@ theorem Ctx.key_lt {c : Ctx} {A : Annotations} {π π' : Place} (hne : ∃ r l, 
       · left; exact h
       · right
         have : c.rankOf A π' = c.rankOf A π := by omega
-        exact ⟨this, Or.inl h2⟩
+        exact ⟨this, Or.inl (by rw [this]; exact h2)⟩
     · rcases Nat.lt_or_ge (c.rankOf A π') (c.rankOf A π) with h | h
       · left; exact h
       · right
         have : c.rankOf A π' = c.rankOf A π := by omega
-        refine ⟨this, Or.inr ⟨h2, ?_⟩⟩
+        refine ⟨this, Or.inr ⟨by rw [this]; exact h2, ?_⟩⟩
         have hl : c.Tied A π' (c.rankOf A π') l' := by rw [this]; rw [h1] at ht'; exact ht'
         have := Ctx.layerOf_le hl
         omega
@@ -340,7 +360,7 @@ theorem Ctx.binder_ge {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog A) 
 /-- A place with a tied occurrence not above a tied occurrence of another place in the same instance,
 and that is no `Term`, has a key not below the key of the other. -/
 theorem Ctx.key_le {c : Ctx} {A : Annotations} {π π' : Place} (hne : ∃ r l, c.Tied A π r l)
-    (hnt : ¬ π.Term c) (hp : π'.frame.instance.path = π.frame.instance.path)
+    (hnt : ¬ π.Term c) (hp : π'.frame.instance = π.frame.instance)
     (hb : ∀ r l, c.Tied A π r l → ∃ r' l', c.Tied A π' r' l' ∧ (r' < r ∨ (r' = r ∧ l' ≤ l))) :
     c.key A π' ≤ c.key A π := by
   have h0 := Ctx.tied_least hne
@@ -360,6 +380,7 @@ theorem Ctx.key_le {c : Ctx} {A : Annotations} {π π' : Place} (hne : ∃ r l, 
       · right
         have : c.rankOf A π' = c.rankOf A π := by omega
         refine ⟨this, ?_⟩
+        simp only [this, lt_self_iff_false, false_or, true_and]
         have hl : c.Tied A π' (c.rankOf A π') l' := by rw [this]; rw [h1] at ht'; exact ht'
         have := Ctx.layerOf_le hl
         omega
@@ -389,7 +410,7 @@ theorem Ctx.lower_project {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog
       FrameTy c.prog A Φ Γ)
     (hrow : ∀ (d : Nat) (Γ : Scope) (al : Ann), FrameTy c.prog A Φ Γ →
       Occ c.prog A d Γ e al → Typed c.prog Γ e (.elem (.row j.definition)) →
-      ∃ l₀ q, j.path = Φ.instance.path ++ [.label l₀, .position q] ∧
+      j.definition = Φ.instance.definition ∧ ∃ l₀ q, j.path = Φ.instance.path ++ [.label l₀, .position q] ∧
         c.req (Φ.instance.path ++ [.label l₀]) ≠ none)
     (hne : ∃ r l', c.Tied A ⟨Φ, .project e l s ty⟩ r l')
     (hnt : ¬ (⟨Φ, .project e l s ty⟩ : Place).Term c) :
@@ -417,9 +438,13 @@ theorem Ctx.lower_project {c : Ctx} {A : Annotations} (hR : RankedProgram c.prog
     · left; omega
     · right; left
       refine ⟨by omega, ?_⟩
-      obtain ⟨l₀, q, hq, hreq⟩ := hrow d Γ pa hFT hoccE hty
-      show c.keysBelow j.path < c.keysBelow Φ.instance.path
-      rw [hq]
+      obtain ⟨same, l₀, q, hq, hreq⟩ := hrow d Γ pa hFT hoccE hty
+      have down : c.Descends A d r := ⟨Γ,ops,_,_,e,l,s,ty,a,hocc,hm'.1,j.definition,
+        hjs d Γ pa hFT hoccE (hT d Γ ops a hd hocc), by omega⟩
+      have defn : d = Φ.instance.definition := hd
+      rw [defn] at down
+      change c.rowHeight A r j < c.rowHeight A r Φ.instance
+      simp only [Ctx.rowHeight, same, down, ↓reduceIte, hq]
       exact hI.row_lt hreq
 
 end Lemma.Ir

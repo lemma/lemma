@@ -110,6 +110,12 @@ pub(super) fn dependencies(g: &Graph, scopes: &[Scope]) -> Vec<Vec<usize>> {
     for (m, arg) in &g.arguments {
         dependencies[g.roots[m]].push(*arg);
     }
+    for (&(d, list), bindings) in &g.row_wiring {
+        let row = scopes[d].rows[&list];
+        for &(target, source) in bindings {
+            dependencies[g.roots[&(row, target)]].push(g.roots[&(d, source)]);
+        }
+    }
     dependencies
 }
 
@@ -223,6 +229,18 @@ impl References {
                 }
             }
         }
+        for (&d, extra) in &g.extra {
+            for (&label, name) in extra {
+                if !name.starts_with('#')
+                    && g.repository_declarations.contains_key(&(d, name.clone()))
+                {
+                    refs.inputs
+                        .entry(name.clone())
+                        .or_default()
+                        .push(g.roots[&(d, label)]);
+                }
+            }
+        }
         refs
     }
 
@@ -263,7 +281,54 @@ impl References {
 
 pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> {
     if !g.polymorphic.is_empty() {
-        for node in &g.nodes {
+        // A recovery can give an otherwise untyped provider its value
+        // type. Resolve this after imported declarations are available.
+        // The witness contributes type evidence only, never a runtime read.
+        for id in 0..g.nodes.len() {
+            if !matches!(g.nodes[id].form, Form::Choose) {
+                continue;
+            }
+            let parts = &g.nodes[id].parts;
+            let (Form::Name(primary) | Form::Projection(primary)) = g.nodes[parts[0]].form else {
+                continue;
+            };
+            if !g.polymorphic.contains_key(&primary) {
+                continue;
+            }
+            let witness = parts[1..].chunks_exact(2).find_map(|branch| {
+                let guard = &g.nodes[branch[0]];
+                if !matches!(guard.form, Form::IsVeto)
+                    || !matches!(g.nodes[guard.parts[0]].form, Form::Name(m) | Form::Projection(m) if m == primary) {
+                    return None;
+                }
+                match g.nodes[branch[1]].form {
+                    Form::Violation(..) | Form::BooleanViolation(_) | Form::DateViolation(_) => None,
+                    Form::Name(m) | Form::Projection(m) if g.polymorphic.contains_key(&m) => None,
+                    _ => Some(branch[1]),
+                }
+            });
+            if let Some(raw) = witness {
+                let (_, violations) = g
+                    .polymorphic
+                    .remove(&primary)
+                    .expect("BUG: recovery provider must still be untyped");
+                for (site, goal) in violations {
+                    g.nodes[site].form = Form::Violation(goal, raw);
+                }
+            }
+        }
+        // Inspection uses the outcome alone. Keep the private type witness
+        // hidden and still check every other reference to the same member.
+        let inspected: std::collections::BTreeSet<_> = g
+            .nodes
+            .iter()
+            .filter(|node| matches!(node.form, Form::IsVeto))
+            .map(|node| node.parts[0])
+            .collect();
+        for (id, node) in g.nodes.iter().enumerate() {
+            if inspected.contains(&id) {
+                continue;
+            }
             let at = match &node.form {
                 Form::Name(member) | Form::Projection(member) => g.polymorphic.get(member),
                 Form::Across(definitions, label) => definitions
@@ -271,7 +336,7 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
                     .find_map(|&d| g.polymorphic.get(&(d, *label))),
                 _ => None,
             };
-            if let Some(at) = at {
+            if let Some((at, _)) = at {
                 return Err(error(
                     at,
                     "a rule needs a value branch to determine its result type",
@@ -318,10 +383,50 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
             dependencies = self::dependencies(g, scopes);
             groups = components(&dependencies, roots.clone());
         }
+        // A component may move to a strict child or to its immediate
+        // parent. Mixing directions would permit a child to feed its own
+        // inherited argument. Leave that cycle for the ordinary diagnostic.
+        let descends = g
+            .nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, o)| {
+                if let Form::Projection(m) = o.form {
+                    if groups[g.roots[&m]] == groups[i] {
+                        return Some(groups[i]);
+                    }
+                }
+                None
+            })
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut inherits = std::collections::BTreeSet::new();
+        for (&(d, list), bindings) in &g.row_wiring {
+            if scopes[d].rows[&list] != d {
+                continue;
+            }
+            for &(target, source) in bindings {
+                let child = g.roots[&(d, target)];
+                let owner = g.roots[&(d, source)];
+                if groups[child] == groups[owner] {
+                    inherits.insert(groups[child]);
+                    if descends.contains(&groups[child]) {
+                        continue;
+                    }
+                    let edge = dependencies[child]
+                        .iter()
+                        .rposition(|&i| i == owner)
+                        .expect("BUG: row argument dependency");
+                    dependencies[child].remove(edge);
+                }
+            }
+        }
         for (i, o) in g.nodes.iter().enumerate() {
             if let Form::Projection(m) = o.form {
                 let root = g.roots[&m];
-                if groups[root] == groups[i] && groups[o.parts[0]] != groups[i] {
+                if groups[root] == groups[i]
+                    && groups[o.parts[0]] != groups[i]
+                    && !inherits.contains(&groups[i])
+                {
                     dependencies[i].retain(|&j| j != root);
                     recursive.insert(i, root);
                 }
@@ -362,7 +467,7 @@ pub(super) fn order(g: &mut Graph, scopes: &[Scope]) -> Result<Ordering, Error> 
             context,
         })
     })?;
-    if !recursive.is_empty() {
+    if !recursive.is_empty() || !g.row_wiring.is_empty() {
         nodes.sort_by_key(|&i| groups[i]);
     }
     Ok(Ordering {
@@ -628,6 +733,7 @@ fn recursive_type(
             }
             Form::All
             | Form::Any
+            | Form::IsVeto
             | Form::Junction(_)
             | Form::Contains(_)
             | Form::WidthCheck(..)
@@ -1198,7 +1304,9 @@ fn emit_nodes<'s>(
 
         let ann = a.nodes.len();
         let rank = 2 * ann + 2;
-        let (rank, layer) = if !ordering.recursive.is_empty() && i < ordering.groups.len() {
+        let (rank, layer) = if (!ordering.recursive.is_empty() || !g.row_wiring.is_empty())
+            && i < ordering.groups.len()
+        {
             let first = *group_ranks.entry(ordering.groups[i]).or_insert(ann);
             (2 * first + 2, ann - first)
         } else if ordering.recursive.is_empty() {
@@ -1312,6 +1420,35 @@ fn emit_nodes<'s>(
             list,
             temporal,
         });
+    }
+    for (&(d, list), bindings) in &g.row_wiring {
+        let row = scopes[d].rows[&list];
+        for &(target, source) in bindings {
+            let member = results[g.roots[&(row, target)]]
+                .as_ref()
+                .expect("BUG: emitted recursive input");
+            let id = g.roots[&(d, source)];
+            let value = results[id].as_ref().expect("BUG: emitted owner argument");
+            if value.list != member.list
+                || value.temporal != member.temporal
+                || !crate::runtime::ir::syntax::same_elem(&value.elem, &member.elem)
+            {
+                let name = scopes[row]
+                    .spec
+                    .data
+                    .get(target)
+                    .map(|d| d.reference.name.as_str())
+                    .unwrap_or_else(|| g.extra[&row][&target].as_str());
+                binding_errors.push(error(
+                    &g.nodes[id].at,
+                    input_mismatch(
+                        &format!("binding for {name}"),
+                        &member.elem,
+                        member.temporal,
+                    ),
+                ));
+            }
+        }
     }
     Error::check_sources(binding_errors)?;
     for (i, root) in ordering.recursive {
@@ -1537,6 +1674,7 @@ impl Emission<'_> {
                 Node::Violate(*goal, children, Ty::Elem(duration())),
                 duration(),
             ),
+            Form::IsVeto => (Node::IsVeto(children[0]), Elem::Boolean),
             Form::BooleanViolation(goal) => (
                 Node::Violate(*goal, children, Ty::Elem(Elem::Boolean)),
                 Elem::Boolean,
@@ -2282,7 +2420,9 @@ pub(crate) fn build(
             .filter(|(d, s)| *d == 0 || (s.parent == Some(0) && scopes[0].spec.name == "#family"))
         {
             for (&name, &label) in &scope.labels {
-                if graph.polymorphic.contains_key(&(public, label)) {
+                if scope.recursive_template == Some(label)
+                    || graph.polymorphic.contains_key(&(public, label))
+                {
                     continue;
                 }
                 if let Some(kind) = results[graph.roots[&(public, label)]]
@@ -2462,6 +2602,7 @@ pub(crate) fn build(
         .collect::<Vec<_>>();
     messages.sort_by_key(|(_, id)| *id);
     let mut sources = Sources {
+        calendar_subjects: BTreeMap::new(),
         messages: messages.into_iter().map(|(message, _)| message).collect(),
         selection: scopes[0].key,
         selection_window: graph.selection_window,
@@ -2476,7 +2617,11 @@ pub(crate) fn build(
             })
             .collect(),
         measures: temporal
-            .then(|| program.clone())
+            .then(|| {
+                scopes[crate::compiler::resolve::public_root(&scopes)]
+                    .at
+                    .clone()
+            })
             .into_iter()
             .chain(std::mem::take(&mut graph.measures.spans))
             .collect(),
@@ -2484,7 +2629,6 @@ pub(crate) fn build(
         definitions: vec![],
     };
     let mut definitions = Vec::new();
-    let mut calendar_subjects = BTreeMap::new();
     for (d, s) in scopes.iter().enumerate() {
         let mut members = Vec::new();
         let mut src = DefinitionSource {
@@ -2565,7 +2709,7 @@ pub(crate) fn build(
                 CalendarCaller {
                     definition: d,
                     subject: &name,
-                    sites: &mut calendar_subjects,
+                    sites: &mut sources.calendar_subjects,
                 },
             )?;
             own.entry(u.measure).or_default().push(UnitRow {
@@ -2625,6 +2769,9 @@ pub(crate) fn build(
             .chain(derived)
             .chain(graph.extra.remove(&d).into_iter().flatten())
         {
+            if s.recursive_template == Some(label) {
+                continue;
+            }
             if !name.starts_with('#')
                 && s.open_fields.as_ref().is_some_and(|open| {
                     !open.contains(graph.about.get(&(d, label)).unwrap_or(&label))
@@ -2662,10 +2809,15 @@ pub(crate) fn build(
                 CalendarCaller {
                     definition: d,
                     subject,
-                    sites: &mut calendar_subjects,
+                    sites: &mut sources.calendar_subjects,
                 },
             )?;
             members.push(Member {
+                row_arguments: graph
+                    .row_wiring
+                    .get(&(d, label))
+                    .cloned()
+                    .unwrap_or_default(),
                 label,
                 about,
                 ty: if let Form::Index(row, fields) = &graph.nodes[id].form {
@@ -2740,7 +2892,6 @@ pub(crate) fn build(
         sources.definitions.push(src);
     }
     if let Some(out) = formats.as_mut() {
-        out.calendar_subjects = calendar_subjects;
         out.selected_row_names = std::mem::take(&mut graph.selected_row_names);
     }
     let program = Program {
@@ -2820,10 +2971,10 @@ fn check_ranges(
         Above, Below, Lower, Maximum, Minimum, Upper,
     };
     use crate::runtime::eval::{
-        cells::{is_bool_value, make_instance, num_of, thunk_ready, value_num},
-        heap::{meas_draft, number_draft, Arg, Draft, Heap},
+        cells::{is_bool_value, try_num_of},
+        heap::{Arg, Heap, MeasDraft},
         machine::run_roots,
-        orders::ordered_range,
+        orders::try_ordered_range,
         outcome::{Memo, Outcome, Place},
         outcomes::{apply_primitive, Primitive},
         reads,
@@ -2841,7 +2992,7 @@ fn check_ranges(
         };
         let mut calendar_span = false;
         let mut heap = Heap::try_new(host).map_err(admission)?;
-        let zero = value_num(&mut heap, zero());
+        let zero = heap.try_number(&zero(), host).map_err(admission)?;
         let mut endpoints = (None, None);
         let mut widths = (None, None);
         let mut conditions = vec![];
@@ -2929,17 +3080,26 @@ fn check_ranges(
                 Ok(Some(match kind {
                     RangeOf::Number => value,
                     RangeOf::Measure(m) => {
-                        let amount = num_of(&heap, value).expect("BUG: numeric endpoint");
-                        heap.intern(Draft::Amount(number_draft(&amount), meas_draft(m)))
+                        let amount = try_num_of(&heap, value, stack.host)
+                            .map_err(admission)?
+                            .expect("BUG: numeric endpoint");
+                        let measure = match m {
+                            Meas::Ratio => MeasDraft::Ratio,
+                            Meas::Dimension(d) => MeasDraft::Dimension(d),
+                        };
+                        heap.try_amount(&amount, measure, stack.host)
+                            .map_err(admission)?
                     }
                 }))
             };
             let (Some(a), Some(b)) = (endpoint(node.parts[0])?, endpoint(node.parts[1])?) else {
                 continue;
             };
-            let range = ordered_range(&mut heap, a, b);
-            let thunk = thunk_ready(&mut heap, range);
-            let instance = make_instance(&mut heap, d, 0, vec![Arg { label, thunk }]);
+            let range = try_ordered_range(stack.host, &mut heap, a, b).map_err(admission)?;
+            let thunk = heap.try_ready(range, stack.host).map_err(admission)?;
+            let instance = heap
+                .try_instance(d, 0, &[Arg { label, thunk }], stack.host)
+                .map_err(admission)?;
             let frame = heap
                 .try_frame(instance, Some(group.checked), stack.host)
                 .map_err(admission)?;
@@ -2999,6 +3159,7 @@ fn check_constants<M: crate::runtime::eval::storage::Storage>(
             | Node::Lower(_)
             | Node::Upper(_)
             | Node::Member(..)
+            | Node::IsVeto(_)
             | Node::And(_)
             | Node::Or(_)
             | Node::Choose(..)

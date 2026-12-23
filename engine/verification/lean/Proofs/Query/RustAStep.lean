@@ -1,14 +1,9 @@
 module
+public import Proofs.Query.DispatchEquation
+public import Proofs.Query.DirectOperators
+public import Proofs.Query.DirectAndOr
 
-public import Proofs.Query.RustAStepGiven
-public import Proofs.Query.RustAStepAndOr
-public import Proofs.Query.RustSearchFoldRule
-public import Proofs.Query.RustSearchProject
-public import Proofs.Query.RustLists1BodySpec
-public import Proofs.Query.RustLists2KeyedSpec
-public import Proofs.Query.WorldForce
-public import Proofs.Apply.Size
-public import Proofs.Steps.StepName
+public import Proofs.Query.FoldOperands
 
 /-! **`abstract_step`** (`astep.rs`): the rule of the form of its node.
 
@@ -100,7 +95,8 @@ theorem astep_element (hel : π.IsElement) (hie : eval.query.astep.is_element ct
     (hw : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap) :
     eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
       AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
-  unfold eval.query.astep.abstract_step
+  rw [Lemma.Link.QueryLists.dispatch_eq]
+  unfold Lemma.Link.QueryLists.stepView
   rw [hie, bind_ok]
   simp only [↓reduceIte]
   refine spec_bind (gathered_new_spec ctx.program.exprs.nodes.val heap) ?_
@@ -134,38 +130,20 @@ def searchNode : ir.program.Node → Option eval.query.astep.Mode
   | .Choose _ _ _ => some .Cond
   | _ => none
 
-/-- The branch of `abstract_step` that runs the search alone, as extracted. -/
-def searchRule (ctx : eval.context.Ctx) (heap : eval.heap.Heap) (reps : eval.query.astep.ReadReps)
-    (place : eval.outcome.Place) (mode : eval.query.astep.Mode)
-    (more : alloc.vec.Vec eval.outcome.Place) :
-    Result ((core.result.Result eval.query.astep.AResult eval.query.table.Halt) ×
-      eval.heap.Heap × (alloc.vec.Vec eval.outcome.Place)) := do
-  let s ← lift (Array.to_slice (Std.Array.empty eval.outcome.Entry))
-  let (r, heap1, more1) ← eval.query.astep.search heap { ctx, reps } place mode s more
-  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-  match cf with
-  | core.ops.control_flow.ControlFlow.Continue val =>
-    let a ← eval.query.astep.Gathered.into_result val
-    ok (core.result.Result.Ok a, heap1, more1)
-  | core.ops.control_flow.ControlFlow.Break residual =>
-    let r1 ←
-      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-        eval.query.astep.AResult (core.convert.FromSame eval.query.table.Halt) residual
-    ok (r1, heap1, more1)
-
-/-- At a node of `searchNode` that is no element, `abstract_step` is `searchRule` in its mode. -/
+/-- At a node of `searchNode` that is no element, `abstract_step` is `plainAnswer` in its mode. -/
 theorem abstract_step_search {n : ir.program.Node} {mode : eval.query.astep.Mode}
     (hel : eval.query.astep.is_element ctx heap place = ok false)
     (hnode : ctx.program.exprs.nodes.val[place.expr.val]? = some n)
     (hs : searchNode n = some mode) :
     eval.query.astep.abstract_step ctx heap rr place more =
-      searchRule ctx heap rr place mode more := by
-  unfold eval.query.astep.abstract_step searchRule
+      Lemma.Link.QueryLists.plainAnswer ctx heap rr place more mode := by
+  rw [Lemma.Link.QueryLists.dispatch_eq]
+  unfold Lemma.Link.QueryLists.stepView
   rw [hel, bind_ok]
   simp only [Bool.false_eq_true, ↓reduceIte]
   rw [s1_node_index ctx place _ hnode, bind_ok]
   cases n <;> simp only [searchNode, reduceCtorEq, Option.some.injEq] at hs <;> subst hs <;>
-    simp only [bind_ok] <;> rfl
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok] <;> rfl
 
 /-- **A node whose rule is the search alone.** -/
 theorem astep_search (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
@@ -179,17 +157,12 @@ theorem astep_search (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     eval.query.astep.abstract_step ctx heap rr place more ⦃ r =>
       AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
   rw [abstract_step_search hel hnode hs]
-  unfold searchRule
+  unfold Lemma.Link.QueryLists.plainAnswer Lemma.Link.QueryLists.searchAnswer
   simp only [lift, bind_ok]
   exact search_rule_spec (searchAt_plain P Q hk hng hm) hk hnp hm (W.sufficient _ _ hk)
     (pinnedF_nil _ _ _) _ (by simp [Array.to_slice, Std.Array.empty]) more hmore
 
 /-! ## The folds over the operands -/
-
-theorem forall₂_ids {nodes : List ir.program.Node} {v : alloc.vec.Vec Usize} {es : List Expr}
-    (he : List.Forall₂ (ExprRep nodes) (ids v) es) :
-    List.Forall₂ (ExprRep nodes) ((alloc.vec.Vec.deref v).val.map (·.val)) es := by
-  simpa [ids, alloc.vec.Vec.deref] using he
 
 /-- **A maker that is a fold over its operands** (`prim`, `violate`, `range`, `member`, `lower`,
 `upper`, `sizeOf`): the places of the operands (at `sizeOf` the row of the definition of the
@@ -208,100 +181,21 @@ theorem astep_fold (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
       List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) fold.operands.val πs →
       fold.violate = foldViolate π.expr →
       (do
-        let (r, heap1) ← eval.query.astep.strict_fold ctx heap rr place fold
+        let (r, heap1) ← Lemma.Link.QueryLists.directFold ctx heap rr place fold
         ok (r, heap1, more)) ⦃ r => AStepPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ :=
     fun fold ho hv => spec_mono (strict_fold_rule_spec P Q hfo ho hv more)
       fun r h => astepPost_body hng h
-  unfold eval.query.astep.abstract_step
-  rw [hie, bind_ok]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  obtain ⟨Φ, x⟩ := π
-  cases hx with
-  | prim h he =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ _ _ hf
-      (forall₂_ids he))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hv, bind_ok]
-    exact fin _ hvr rfl
-  | violate h hg he ht =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ _ _ hf
-      (forall₂_ids he))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hv, bind_ok]
-    exact fin _ hvr rfl
-  | @range _ a b _ _ h ha hb =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lemma.Link.s1_two_ids a b)
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
-      (alloc.vec.Vec.deref u) [_, _] hf (by
-        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hu, hv, bind_ok]
-    exact fin _ hvr rfl
-  | @member _ a b _ _ h ha hb =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (Lemma.Link.s1_two_ids a b)
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
-      (alloc.vec.Vec.deref u) [_, _] hf (by
-        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha (.cons hb .nil)))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hu, hv, bind_ok]
-    exact fin _ hvr rfl
-  | @lower _ a _ h ha =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
-      (alloc.vec.Vec.deref u) [_] hf (by
-        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha .nil))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hu, hv, bind_ok]
-    exact fin _ hvr rfl
-  | @upper _ a _ h ha =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨u, hu, hur⟩ := s1_spec_exists (s1_one_id a)
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
-      (alloc.vec.Vec.deref u) [_] hf (by
-        simp only [alloc.vec.Vec.deref, hur]; exact .cons ha .nil))
-    simp only [foldOperands, Option.some.injEq] at hfo
-    subst hfo
-    simp only [hu, hv, bind_ok]
-    exact fin _ hvr rfl
-  | @sizeOf _ mU uU ml ul h hm hu =>
-    rw [s1_node_index ctx place _ h, bind_ok]
-    obtain ⟨b, hb, hbs⟩ := s1_spec_exists (Apply.is_size_frame_spec hf)
-    have hbt : b = true := hbs.mpr (Q.size _ _ rfl).1
-    subst hbt
-    obtain ⟨j, hfi, hjI⟩ := s1_frame_inst heap hf
-    obtain ⟨d, hdef, hd⟩ := s1_inst_def heap hjI
-    obtain ⟨r, hr, hr1, hr2⟩ := s1_spec_exists
-      (Apply.size_row_char P.env.ctxRep.1 P.env.wf.2.2.2.2 d mU uU)
-    simp only [foldOperands] at hfo
-    obtain ⟨D, hD, hfo⟩ := Option.bind_eq_some_iff.mp hfo
-    obtain ⟨e, he, hfo⟩ := Option.map_eq_some_iff.mp hfo
-    subst hfo
-    have hDd : w.ctx.prog.definitions[d.val]? = some D := by rw [hd.1]; exact hD
-    obtain ⟨i, rfl⟩ := hr2 D e hDd (by rw [hm.1, hu.1]; exact he)
-    obtain ⟨D', e', hD', he', hee⟩ := hr1 i rfl
-    rw [hDd] at hD'
-    cases hD'
-    have hee' : e' = e := by
-      rw [hm.1, hu.1] at he'
-      exact Option.some.inj (he'.symm.trans he)
-    subst hee'
-    obtain ⟨u, hu', hur⟩ := s1_spec_exists (s1_one_id i)
-    obtain ⟨v, hv, hvr⟩ := s1_spec_exists (Lists.places_of_rep place.frame Φ
-      (alloc.vec.Vec.deref u) [e'] hf (by
-        simp only [alloc.vec.Vec.deref, hur]; exact .cons hee .nil))
-    simp only [hb, massert, ↓reduceIte, hfi, hdef, hr, hu', hv, bind_ok]
-    exact fin _ hvr rfl
-  | _ => simp [foldOperands] at hfo
+  obtain ⟨n,hn⟩ := ExprRep.node hx
+  obtain ⟨ops,call,rep⟩ := direct_fold_source P Q hn hfo
+  rw [Lemma.Link.QueryLists.dispatch_eq]
+  unfold Lemma.Link.QueryLists.stepView
+  rw [hie,bind_ok]
+  simp only [Bool.false_eq_true,↓reduceIte]
+  rw [s1_node_index ctx place _ hn,bind_ok,call,bind_ok]
+  simp only [uncurry,plan.types.copied,bind_ok]
+  obtain ⟨Φ,x⟩ := π
+  cases hx <;> (rename (_[_]? = some _) => h; rw [h] at hn; cases hn) <;>
+    first | exact fin ⟨ops,false⟩ rep rfl | exact fin ⟨ops,true⟩ rep rfl
 
 /-! ## Every form -/
 
@@ -317,7 +211,7 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
   have hbig : 4294967295 ≤ Usize.max := by scalar_tac
   have H := P.env.fam.hyp
   obtain ⟨b, hie, hb⟩ := spec_imp_exists
-    (is_element_spec (ctx := ctx) rfl P.env.wf.2.2.1 (by omega) hp)
+    (is_element_spec (ctx := ctx) rfl P.env.wf.2.2.1 hp)
   cases b with
   | true => exact astep_element (hb.mp rfl) hie P.env.wf.2.2.1 P.env.small
   | false =>
@@ -331,7 +225,7 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
     fun ⟨_, h⟩ => astep_fold P Q hie h
   have body : ∀ {lI : Usize} {l e : Expr}, x.bodyOp? = some (l, e) →
       ExprRep ctx.program.exprs.nodes.val lI.val l →
-      eval.query.astep.lists.body_operator ctx heap { ctx, reps := rr } place lI more ⦃ r =>
+      Lemma.Link.QueryLists.directBody ctx heap { ctx, reps := rr } place lI more ⦃ r =>
         AStepPost ctx.program.exprs.nodes.val w A heap gv ⟨Φ, x⟩ more r ⦄ :=
     fun hb hl => spec_mono (QueryLists.body_operator_spec (look := ⟨ctx, rr⟩) W.fam P Q hl hb hmore)
       fun r h => astepPost_body (fun l' fb hx => by
@@ -351,25 +245,28 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
   | append h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
   | top h => exact astep_search W P Q hie h rfl trivial (by simp) (by simp) rfl hmore
   | givenNone h =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact given_rule_spec W P Q hk more hmore
   | givenSome h =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact given_rule_spec W P Q hk more hmore
   | project h =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact project_rule_spec P Q (W.sufficient _ _ trivial) (hcut _ _ _ _ rfl) more hmore
   | prim => exact fold ⟨_, rfl⟩
   | range => exact fold ⟨_, rfl⟩
@@ -381,115 +278,134 @@ theorem abstract_step_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap g
     obtain ⟨-, D, e, hD, he⟩ := Q.size _ _ rfl
     exact fold ⟨[⟨Φ, e⟩], by simp only [foldOperands, hD, he, Option.bind_some, Option.map_some]⟩
   | «and» h he =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
+    simp only [Lemma.Link.QueryLists.nodeAnswer,Lemma.Link.QueryLists.junctionAnswer]
+    rw [direct_and_or]
     exact spec_mono (QueryLists.andOr_rule_spec P.env.fam P Q (Or.inl ⟨rfl, rfl⟩) he hcap)
       fun r hr => astepPost_body (by simp) hr
   | «or» h he =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
+    simp only [Lemma.Link.QueryLists.nodeAnswer,Lemma.Link.QueryLists.junctionAnswer]
+    rw [direct_and_or]
     exact spec_mono (QueryLists.andOr_rule_spec P.env.fam P Q (Or.inr ⟨rfl, rfl⟩) he hcap)
       fun r hr => astepPost_body (by simp) hr
   | map h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | filter h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | sort h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | find h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | any h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | all h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | sum h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | product h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact body rfl hl
   | first h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact spec_mono (QueryLists.end_spec (look := ⟨ctx, rr⟩) (first := true) P.env.fam P Q hl hmore)
       fun r hr => astepPost_end (first := true) hr
   | last h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact spec_mono (QueryLists.end_spec (look := ⟨ctx, rr⟩) (first := false) P.env.fam P Q hl hmore)
       fun r hr => astepPost_end (first := false) hr
   | unique h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact spec_mono (QueryLists.keyed_spec (look := ⟨ctx, rr⟩) W.fam P Q hl (Or.inl ⟨rfl, rfl⟩) hcap hmore)
       fun r hr => astepPost_keyed (Or.inl rfl) hr
   | index h hl =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact spec_mono (QueryLists.keyed_spec (look := ⟨ctx, rr⟩) W.fam P Q hl (Or.inr ⟨rfl, rfl⟩) hcap hmore)
       fun r hr => astepPost_keyed (Or.inr rfl) hr
   | lookup h ht hks =>
-    unfold eval.query.astep.abstract_step
+    rw [Lemma.Link.QueryLists.dispatch_eq]
+    unfold Lemma.Link.QueryLists.stepView
     rw [hie, bind_ok]
     simp only [Bool.false_eq_true, ↓reduceIte]
     rw [s1_node_index ctx place _ h, bind_ok]
-    simp only [bind_ok]
+    simp only [eval.query.astep.try_fold_operands,uncurry,plan.types.copied,bind_ok]
     exact spec_mono (QueryLists.lookup_spec (look := ⟨ctx, rr⟩) W.fam P Q hcap hmore)
       fun r hr => astepPost_lookup hr
 

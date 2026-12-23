@@ -1,5 +1,6 @@
 module
 
+public import Proofs.Query.JunctionOperands
 public import Proofs.Query.RustLists1BodySpec
 public import Proofs.Query.RustLists2Small
 
@@ -19,41 +20,6 @@ open Lemma.Link.WorldEnsure (from_halt)
 
 variable {nodes : List ir.program.Node} {heap : eval.heap.Heap}
 
-/-- **`rep_copy`**: a copy of the rep of a given place, `Err (Need p)` exactly when it is not
-given. -/
-theorem rep_copy_lists_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
-    {look : eval.query.astep.Look} {ps : List Place} {R : Place → ARec}
-    (h : ReadRepsRep nodes heap look.reps ps R) (hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max)
-    {p : eval.outcome.Place} {π : Place} (hp : PlaceRep nodes heap p π) :
-    eval.query.astep.lists.rep_copy look p ⦃ r =>
-      (∀ h, r = .Err h ↔ h = .Need p ∧ π ∉ ps) ∧
-        ∀ x, r = .Ok x → π ∈ ps ∧ RepRep nodes heap x (R π).rep ⦄ := by
-  unfold eval.query.astep.lists.rep_copy
-  obtain ⟨o, ho, hon, hos⟩ := spec_imp_exists (readReps_rep_spec hn hw h hp)
-  rw [ho, bind_ok]
-  cases o with
-  | none =>
-    simp only [spec_ok]
-    refine ⟨fun q => ?_, fun x hx => by cases hx⟩
-    have := hon.mp rfl
-    constructor
-    · intro hq
-      cases hq
-      exact ⟨rfl, this⟩
-    · rintro ⟨rfl, -⟩
-      rfl
-  | some x =>
-    obtain ⟨hin, hx⟩ := hos x rfl
-    simp only
-    obtain ⟨y, hy, hyr⟩ := spec_imp_exists (rep_copy_spec hx (hsz π hin))
-    rw [hy, bind_ok, spec_ok]
-    refine ⟨fun q => ?_, ?_⟩
-    · simp only [reduceCtorEq, false_iff, not_and, not_not]
-      exact fun _ => hin
-    · rintro z hz
-      cases hz
-      exact ⟨hin, hyr⟩
-
 /-- The sets given at the places `πs.take m` hold an outcome but maybe the last. -/
 def NonEmptyBefore (R : Place → ARec) (πs : List Place) (m : Nat) : Prop :=
   ∀ j σ, πs[j]? = some σ → j + 1 < m → (R σ).rep.isEmptyB = false
@@ -66,24 +32,24 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     (h : ReadRepsRep nodes heap look.reps ps R) (hsz : ∀ ρ ∈ ps, (R ρ).rep.size + 2 ≤ Usize.max)
     {v : Slice eval.outcome.Place} {πs : List Place}
     (hv : List.Forall₂ (PlaceRep nodes heap) v.val πs) :
-    eval.query.astep.lists.reps_in_order look v ⦃ r =>
-      (∀ h, r = .Err h → ∃ q d σ, h = .Need q ∧ πs[d]? = some σ ∧ PlaceRep nodes heap q σ ∧ σ ∉ ps ∧
+    eval.query.astep.lists.reps_in_order directIds directReps look v () ⦃ r =>
+      (∀ h, r.1 = .Err h → ∃ q d σ, h = .Need q ∧ πs[d]? = some σ ∧ PlaceRep nodes heap q σ ∧ σ ∉ ps ∧
         ∀ σ' ∈ πs.take d, σ' ∈ ps ∧ (R σ').rep.isEmptyB = false) ∧
-      ∀ xs, r = .Ok xs → ∃ m ≤ πs.length, (∀ σ ∈ πs.take m, σ ∈ ps) ∧
+      ∀ xs, r.1 = .Ok xs → ∃ m ≤ πs.length, (∀ σ ∈ πs.take m, σ ∈ ps) ∧
         List.Forall₂ (RepRep nodes heap) xs.val ((πs.take m).map fun σ => (R σ).rep) ∧
         NonEmptyBefore R πs m ∧
         (m = πs.length ∨ ∃ σ, πs[m - 1]? = some σ ∧ 0 < m ∧ (R σ).rep.isEmptyB = true) ⦄ := by
   unfold eval.query.astep.lists.reps_in_order eval.query.astep.lists.reps_in_order_loop
   have hlen := hv.length_eq
   apply loop.spec_decr_nat
-    (measure := fun x : alloc.vec.Vec eval.query.table.Rep × Bool × Usize =>
-      πs.length + 1 - x.2.2.val - (if x.2.1 then 1 else 0))
-    (inv := fun x => x.2.2.val ≤ πs.length ∧ (∀ σ ∈ πs.take x.2.2.val, σ ∈ ps) ∧
-      List.Forall₂ (RepRep nodes heap) x.1.val ((πs.take x.2.2.val).map fun σ => (R σ).rep) ∧
-      NonEmptyBefore R πs x.2.2.val ∧
-      (x.2.1 = true ↔ ∃ σ, πs[x.2.2.val - 1]? = some σ ∧ 0 < x.2.2.val ∧
+    (measure := fun x : Unit × alloc.vec.Vec eval.query.table.Rep × Bool × Usize =>
+      πs.length + 1 - x.2.2.2.val - (if x.2.2.1 then 1 else 0))
+    (inv := fun x => x.2.2.2.val ≤ πs.length ∧ (∀ σ ∈ πs.take x.2.2.2.val, σ ∈ ps) ∧
+      List.Forall₂ (RepRep nodes heap) x.2.1.val ((πs.take x.2.2.2.val).map fun σ => (R σ).rep) ∧
+      NonEmptyBefore R πs x.2.2.2.val ∧
+      (x.2.2.1 = true ↔ ∃ σ, πs[x.2.2.2.val - 1]? = some σ ∧ 0 < x.2.2.2.val ∧
         (R σ).rep.isEmptyB = true))
-  · rintro ⟨out, em, k⟩ ⟨hk, hin, hout, hne, hem⟩
+  · rintro ⟨⟨⟩, out, em, k⟩ ⟨hk, hin, hout, hne, hem⟩
     simp only at hk hin hout hne hem ⊢
     unfold eval.query.astep.lists.reps_in_order_loop.body
     cases em with
@@ -98,12 +64,13 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     · have hlt' : k.val < πs.length := by rw [← hlen]; scalar_tac
       obtain ⟨σ, hσ⟩ : ∃ σ, πs[k.val]? = some σ := ⟨_, List.getElem?_eq_getElem hlt'⟩
       obtain ⟨p, hpv, hpσ⟩ := Lemma.Link.forall₂_getElem?' hv hσ
-      simp only [hlt, ↓reduceIte]
+      simp only [show ¬ k ≥ Slice.len v from not_le.mpr hlt, ↓reduceIte]
       rw [show Slice.index_usize v k = ok p by simp [Slice.index_usize, hpv], bind_ok]
-      obtain ⟨r1, hr1, herr, hok⟩ := spec_imp_exists
+      obtain ⟨⟨r1,⟨⟩⟩, hr1, herr, hok⟩ := spec_imp_exists
         (rep_copy_lists_spec (look := { ctx := look.ctx, reps := look.reps })
           hn hw h hsz hpσ)
       rw [hr1, bind_ok]
+      simp only [uncurry]
       have hnek : ∀ σ' ∈ πs.take k.val, σ' ∈ ps ∧ (R σ').rep.isEmptyB = false := by
         intro σ' h'
         refine ⟨hin σ' h', ?_⟩
@@ -139,7 +106,8 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
           have : v.val.length ≤ Usize.max := by scalar_tac
           omega
         obtain ⟨out1, hpe, hout1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out x hol)
-        rw [hpe, bind_ok]
+        simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+          hpe,bind_ok,uncurry]
         step as ⟨k1, hk1⟩
         have htk : πs.take (k.val + 1) = πs.take k.val ++ [σ] := Lemma.Link.QueryGraph.take_succ_of hσ
         refine ⟨by omega, ?_, ?_, ?_, ?_, ?_⟩
@@ -167,7 +135,7 @@ theorem reps_in_order_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
             exact hb'
         · rw [hk1]
           cases hb' : (R σ).rep.isEmptyB <;> simp <;> omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · simp only [show k ≥ Slice.len v from le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hin' : k.val = πs.length := by have := hk; scalar_tac
       refine ⟨fun q hq => (by cases hq), fun xs hxs => ?_⟩
       cases hxs

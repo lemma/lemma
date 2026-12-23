@@ -70,26 +70,26 @@ theorem PremInstanceGiven_spec {rp : ir.program.Program} {ra : ir.annotations.An
   step as ⟨m1, hm1⟩
   have e3 : m1 = m0 := by rw [hm1, hm0]
   subst e3
-  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2.1
   have hnb := (PremIndex_of_getElem? hn0).1
   step as ⟨n, hn⟩
   have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
   subst hn'
   have hlbl : m1.label.val = m.label := hmr.1.1
-  have hgv := PremGiven_of_rep hmr.2.2.2
+  have hgv := PremGiven_of_rep hmr.2.2.2.1
   by_cases hgiv : ∃ u f, rp.exprs.nodes.val[m1.expr.val]? = some (ir.program.Node.Given u f)
   · obtain ⟨u, f, hu⟩ := hgiv
     have hng : n = ir.program.Node.Given u f := Option.some.inj (hn0.symm.trans hu)
     subst hng
     cases f with
     | some j =>
-      obtain ⟨x, hx⟩ := PremGiven_some_inv hmr.2.2.2 hn0
+      obtain ⟨x, hx⟩ := PremGiven_some_inv hmr.2.2.2.1 hn0
       simp only [spec_ok]
       refine ⟨fun _ hh => ?_, fun _ => trivial⟩
       rw [hx] at hh
       simp at hh
     | none =>
-      have hx := PremGiven_none_inv hmr.2.2.2 hn0
+      have hx := PremGiven_none_inv hmr.2.2.2.1 hn0
       simp only
       by_cases hl : u = m1.label
       · simp only [hl, ↓reduceIte]

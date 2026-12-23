@@ -71,6 +71,7 @@ row that a request may yet give (`rowPath`). -/
 theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D : Definition}
     {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
+    (hat : w.ctx.evidence.AtSite Φ.instance.definition Φ.instance.path)
     (hb : Φ.instance.argument l = none)
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none)
     {v : Value} (h : MayOut w ⟨Φ, .given l fb⟩ (.val v)) {ts : List Thunk}
@@ -108,7 +109,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
           obtain ⟨k, -, rfl⟩ := ht
           refine ⟨_, rfl, fun j hj => ?_⟩
           cases hj
-          exact ⟨dd, hT, rfl, Or.inl ⟨k, n, hreq, by simp [Frame.keyOf, Instance.path]⟩⟩
+          exact ⟨dd, hT, rfl, Or.inl ⟨k, n, hreq, by simp [Frame.keyOf, Instance.path, Program.rowInstance]⟩⟩
       | givenFallback hb' hreq hM =>
         rcases hrq with ⟨n, hn⟩ | h0
         · have : w.ctx.req (Φ.keyOf l) = none := hreq
@@ -132,6 +133,7 @@ theorem p8_given_list {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr} {D :
         subst ht
         refine ⟨_, rfl, fun j hj => ?_⟩
         cases hj
+        rw [World.possibleRow_eq (Or.inr hat)]
         exact ⟨_, hT, rfl, Or.inr rfl⟩
     | openReads => simp [Ctx.raise] at ho
     | keys hx => rcases hx with ⟨h0, -⟩ | ⟨h0, -⟩ <;> cases h0
@@ -149,6 +151,7 @@ the member. -/
 theorem p8_given_elem {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl}
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
+    (hat : w.ctx.evidence.AtSite Φ.instance.definition Φ.instance.path)
     (hb : Φ.instance.argument l = none)
     (hrq : (∃ n, w.ctx.req (Φ.keyOf l) = some (.rows n)) ∨ fb = none) {t : Thunk}
     (h : ElemFrom w ⟨Φ, .given l fb⟩ t) {j : Instance} (hj : ForceOut w t (.val (.inst j))) :
@@ -158,7 +161,7 @@ theorem p8_given_elem {w : World} {Φ : Frame} {l : Nat} {fb : Option Expr}
         j.path = rowPath) := by
   cases h with
   | list hmo hv ht =>
-    obtain ⟨x, rfl, hx⟩ := p8_given_list hD hm hb hrq hmo hv ht
+    obtain ⟨x, rfl, hx⟩ := p8_given_list hD hm hat hb hrq hmo hv ht
     cases hj
     exact hx j rfl
   | pass _ hf _ =>
@@ -200,6 +203,13 @@ theorem p8_member_given {w : World} (hP : ∃ A, Planned w.ctx.prog A)
     exact ⟨fb, hfb, Or.inl ⟨n, hn⟩⟩
   · exact ⟨none, hg, Or.inr rfl⟩
 
+/-- A concrete site witnesses agreement with every site matching the instance path. -/
+theorem p8_at_site {w : World} {q : Key} {i : Instance} {rs : List Place}
+    (hi : AInstanceAt w q i rs) (hs : w.ctx.evidence.site q = some i.definition) :
+    w.ctx.evidence.AtSite i.definition i.path :=
+  ms_of_site (by rw [hi.path_eq]; exact hs)
+    (by rw [hi.path_eq]; exact (QuerySimBasic.site_label ((Ctx.sitesRight _ _ _).mp hs)).1)
+
 /-- An instance that the world reaches at a key with no unknown position is at the site of the
 key. -/
 theorem p8_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance} {rs : List Place}
@@ -217,7 +227,7 @@ theorem p8_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intak
     have hs := p8_site hP hI hi (fun h => h0 (List.mem_append_left _ h))
     obtain ⟨fb, hfb, hrq⟩ := p8_member_given hP hI (fun _ => by rw [hpath]; exact hs) hD hmm hr
     rw [hfb] at ht
-    obtain ⟨dd, hT, hdd, -⟩ := p8_given_elem (Φ := i.frame l) hD hmm hr.1 hrq ht hF
+    obtain ⟨dd, hT, hdd, -⟩ := p8_given_elem (Φ := i.frame l) hD hmm (p8_at_site hi hs) hr.1 hrq ht hF
     have hk : 1 ≤ k := by
       rcases Nat.eq_zero_or_pos k with hk | hk
       · subst hk
@@ -227,6 +237,62 @@ theorem p8_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intak
     exact (Ctx.sitesRight _ _ _).mpr (Site.row ((Ctx.sitesRight _ _ _).mp hs) hD hmm
       (by rw [hfb]; trivial) hT hk)
 termination_by structural h
+
+/-- The element at a list of rows that reading a unit along a path reads, when it may be an
+instance: a ready row of the definition of the member, with the assignments of its owner. -/
+theorem p8_row_ready {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i r : Instance}
+    {rs : List Place} (hi : AInstanceAt w q i rs)
+    (hsite : w.ctx.evidence.site q = some i.definition) {l k : Nat} {D : Definition}
+    {m : MemberDecl} {t : Thunk} (hD : w.ctx.prog.definitions[i.definition]? = some D)
+    (hm : D.member l = some m) (hr : w.RowsRead i l m) (ht : ElemFrom w ⟨i.frame l, m.expr⟩ t)
+    (hf : ForceOut w t (.val (.inst r))) (hp : r.path = q ++ [.label l, .position k]) :
+    1 ≤ k ∧ ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
+      r = w.ctx.prog.rowInstance i l dd k ∧ t = .ready (.inst r) := by
+  have hpath := hi.path_eq
+  obtain ⟨fb, hfb, hrq⟩ := p8_member_given hP hI (fun _ => by rw [hpath]; exact hsite) hD hm hr
+  rw [hfb] at ht
+  obtain ⟨dd, hT, hdd, hor⟩ := p8_given_elem (Φ := i.frame l) hD hm (p8_at_site hi hsite) hr.1 hrq ht hf
+  obtain ⟨x, rfl, hx⟩ := RKP.given_elem (Φ := i.frame l) hD hm hr.1 hrq hT ht
+  cases hf
+  obtain ⟨ha, -⟩ := hx r rfl
+  refine ⟨?_, dd, hT, ?_, rfl⟩
+  · rcases hor with ⟨k', n, -, he⟩ | he
+    · rw [hp] at he
+      have := congrArg List.getLast? he
+      simp at this
+      omega
+    · rw [hp] at he
+      have := congrArg List.length he
+      simp [rowPath] at this
+  · rcases ha with ⟨j, hj⟩ | hj
+    · have hlast := congrArg List.getLast? hp
+      rw [hj] at hlast
+      have hjk : j = k := by simpa [Program.rowInstance, Instance.path] using hlast
+      rw [hdd, hjk] at hj
+      exact hj
+    · rw [hj] at hp
+      have := congrArg List.length hp
+      simp [rowPath, Instance.path] at this
+
+/-- **A key of an instance has no position `0`.** -/
+theorem p8_ainst_no_zero {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake) {q : Key} {i : Instance}
+    {rs : List Place} (h : AInstanceAt w q i rs) : Segment.position 0 ∉ q :=
+  match h with
+  | .root => by simp
+  | .app hi _ _ _ => by simpa using p8_ainst_no_zero hP hI hi
+  | .row hi hD hmm hr ht hf hp => by
+    have h0 := p8_ainst_no_zero hP hI hi
+    have := (p8_row_ready hP hI hi (p8_site hP hI hi h0) hD hmm hr ht hf hp).1
+    simp only [List.mem_append, h0, List.mem_cons, List.not_mem_nil, or_false, false_or,
+      reduceCtorEq, Segment.position.injEq]
+    omega
+termination_by structural h
+
+/-- Every instance reached by a unit path has its own definition at the site. -/
+theorem p8_ainst_at_site {w : World} (hP : ∃ A, Planned w.ctx.prog A) (hI : w.ctx.Intake)
+    {q : Key} {i : Instance} {rs : List Place} (hi : AInstanceAt w q i rs) :
+    w.ctx.evidence.AtSite i.definition i.path :=
+  p8_at_site hi (p8_site hP hI hi (p8_ainst_no_zero hP hI hi))
 
 /-- The source program is planned. -/
 theorem p8_planned₁ {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
@@ -247,7 +313,7 @@ theorem p8_rowsRead_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       rw [hi.path_eq] at h0 ⊢
       exact p8_site (p8_planned₁ hW) hW.intake₁ hi h0
   obtain ⟨fb, hfb, hrq⟩ := p8_member_given (p8_planned₁ hW) hW.intake₁ hsite hD hm hr
-  have hb' : i'.argument l = none := (IRel.argument_none hI l).mp hr.1
+  have hb' : i'.argument l = none := (IRel.argument_none hI l) hr.1
   refine ⟨⟨hb', ?_⟩, fb, hfb⟩
   rcases hrq with ⟨n, hn⟩ | hf0
   · have hn' : w₁.ctx.req (i.path ++ [.label l]) = some (.rows n) := hn
@@ -260,7 +326,7 @@ theorem p8_rowsRead_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have hip : i'.path = i.path :=
         Key.Gen.eq_of_req (rest := [.label l]) hW.intake₂ (IRel.path hI) (by rw [hn2]; simp)
       exact Or.inl ⟨n, by rw [hip]; exact hn2⟩
-    · obtain ⟨p'', l'', d, D'', m'', hk, hs, hD'', hm'', hg0⟩ := hnf _ ho
+    · obtain ⟨p'', l'', d, D'', m'', hk, hs, hD'', hm'', hg0⟩ := hnf.2 _ ho
       obtain ⟨hpp, hl⟩ := List.append_inj' hk (by simp)
       simp only [List.cons.injEq, Segment.label.injEq, and_true] at hl
       subst hpp hl
@@ -302,7 +368,7 @@ theorem p8_rows_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have h0' : Segment.position 0 ∉ i.path := fun h => h0 (List.mem_append_left _ h)
       rw [hi.path_eq] at h0' ⊢
       exact p8_site (p8_planned₁ hW) hW.intake₁ hi h0'
-    exact (no_open_list hW hnf hsite h0 ho hD hm hT).elim
+    exact (no_open_list hW hnf.2 hsite h0 ho hD hm hT).elim
 
 /-- A row that the world reads along a path is at a position of the list whose rows its request
 gives, or is the row that a request may yet give, in a world whose requests may give rows; the
@@ -310,6 +376,7 @@ member is a list of rows or of instances. -/
 theorem p8_row_path {w : World} {i r : Instance} {l : Nat} {fb : Option Expr}
     {D : Definition} {m : MemberDecl} {t : Thunk}
     (hD : w.ctx.prog.definitions[i.definition]? = some D) (hm : D.member l = some m)
+    (hat : w.ctx.evidence.AtSite i.definition i.path)
     (hr : w.RowsRead i l m) (hfb : m.expr = .given l fb)
     (ht : ElemFrom w ⟨i.frame l, m.expr⟩ t) (hF : ForceOut w t (.val (.inst r))) :
     (∃ E, m.ty = .list E) ∧
@@ -323,7 +390,7 @@ theorem p8_row_path {w : World} {i r : Instance} {l : Nat} {fb : Option Expr}
       cases hg
       exact Or.inr rfl
   rw [hfb] at ht
-  obtain ⟨dd, hT, -, hp⟩ := p8_given_elem (Φ := i.frame l) hD hm hr.1 hrq ht hF
+  obtain ⟨dd, hT, -, hp⟩ := p8_given_elem (Φ := i.frame l) hD hm hat hr.1 hrq ht hF
   refine ⟨by rcases hT with h | h <;> exact ⟨_, h⟩, ?_⟩
   rcases hp with ⟨k, n, hn, hp⟩ | hp
   · exact Or.inl ⟨k, n, hn, by simpa [Frame.keyOf, Instance.frame, Frame.instance] using hp⟩

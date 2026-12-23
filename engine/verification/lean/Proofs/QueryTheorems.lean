@@ -51,7 +51,7 @@ theorem present_needed {c c' : Ctx} {A : Annotations} {es' : List Entry}
     rw [hpl] at h
     exact h.congr (Ctx.evidence_eq hE.1 hE.2.2.1)
   refine ⟨e'', he'', Φ, l, hpl, hsub, Ψ, l, hpend₂,
-    (IRel.argument_none (FRel.instance hΦ) l).mp harg,
+    (IRel.argument_none (FRel.instance hΦ) l) harg,
     Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) (Lemma.Ir.QueryFinitePattern.finP_matches_self (Frame.keyOf_no_zero hpath))
       hrows, ?_, hrows⟩
   cases hv : c.req (Φ.keyOf l) with
@@ -69,7 +69,7 @@ theorem needed_shrinks {c c' : Ctx} {A : Annotations} (hS : Setup c A)
   have hks : c.RowsSited k := hks'.congr (Ctx.evidence_eq hE.1 hE.2.2.1)
   obtain ⟨ρ₂, hρ, hpend₂⟩ := sim_pending_widening hS hS' hE hpend (PRel.refl _ π)
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ
-  refine ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l).mp harg,
+  refine ⟨Ψ, l, hpend₂, (IRel.argument_none (FRel.instance hΦ) l) harg,
     Key.Gen.matches (fun h => h) (FRel.keyOf hΦ l) hm hks, ?_, hks⟩
   cases hv : c.req k with
   | none => rfl
@@ -86,7 +86,7 @@ theorem reach_shrinks {c c' : Ctx} {A : Annotations} (hS : Setup c A)
   obtain ⟨ρ₂, hρ₂, hreach₂⟩ := sim_reaches_widening hS hS' hE hρ (PRel.refl _ π)
   obtain ⟨Φ, l, fb, rfl, harg, hk⟩ := hcons
   obtain ⟨Ψ, rfl, hΦ⟩ := QuerySim.prel_mk hρ₂
-  have harg₂ := (IRel.argument_none (FRel.instance hΦ) l).mp harg
+  have harg₂ := (IRel.argument_none (FRel.instance hΦ) l) harg
   have hdef := IRel.definition (FRel.instance hΦ)
   rcases hk with rfl | ⟨c'', K, rv, D, m, hW'', hK, hrv, hD, hmem, hsh, hrk⟩
   · exact ⟨⟨Ψ, .given l fb⟩, Ψ.keyOf l, hreach₂, ⟨Ψ, l, fb, rfl, harg₂, Or.inl rfl⟩,
@@ -113,7 +113,7 @@ theorem source_coverage (c c' : Ctx) (A : Annotations) (es' : List Entry) :
   have hmem := member_mem_label hm
   have hmo := (hS'.definitionOk hD).2.1 m hmem.1
   have habout : m.about = l := by
-    rw [hmo.2.2.2.2.2.2.2.2 (by rw [hmexpr]; trivial)]
+    rw [hmo.2.2.2.2.2.2.2.2.1 (by rw [hmexpr]; trivial)]
     exact hmem.2
   have hab : c'.about Φ = some l := by
     unfold Ctx.about

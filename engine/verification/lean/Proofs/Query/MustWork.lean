@@ -1,6 +1,6 @@
 module
 
-public import Proofs.Query.QueryWork
+public import Proofs.Query.WorkStart
 public import Proofs.Query.SizeMust
 public import Proofs.Query.MustParts
 
@@ -94,6 +94,74 @@ theorem cutEnv {nodes : List ir.program.Node} {ctx : eval.context.Ctx} {es : Lis
     obtain ⟨w', ps', g1, g2, g3, g4, g5, g6, g7, g8, -⟩ := h2 id hid
     exact ⟨w', ps', g1, g2, g3, g4, g5, g6, g7, g8⟩
 
+/-- The initial accepting world pays for the same rounds in both modes.
+The heap may already contain the widening world's records. -/
+theorem accepting_start_at {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {es : List Entry}
+    {e : Entry} (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es)
+    (hrep : c.Fits) (hδ : c.δ = δRust) (hc : CtxRep ctx heap1 c) (hwf : WfCtx ctx heap1)
+    {W : eval.query.world.World} (hWc : W.ctx = mustCtx ctx) (hWk : W.kind = .Accepting)
+    (hW : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W heap1 [])
+    (hways : W.ways.ways.val.length = 1) (hglob : W.global_sets.val = []) (hprev : W.prev.val = []) :
+    ∃ (z : Sizes) (P b : Nat), P = (c.possible c.ann).places c.ann e.place.frame.start ∧
+      CutEnv ctx.program.exprs.nodes.val c c.rowDepth z P b ∧
+      WState (some z) ctx.program.exprs.nodes.val c c.rowDepth W heap1 [] ∧ z.G e.place ∧
+      owedCut P b W heap1 + mustAdds P (2 + 2 * c.prog.mostParts) z.C.insts ≤
+        heap1.cells.val.length + mustCost c e.place := by
+  have hS' : Setup (bare c) (bare c).ann := QueryDepthW.TS.setup_none hS
+  have hctx : CtxRep (mustCtx ctx) heap1 (bare c) := ⟨hc.1, hc.2.1, emptyRequest_rep heap1⟩
+  have hwfm : WfCtx (mustCtx ctx) heap1 := ⟨hwf.1, hwf.2.1, hwf.2.2.1, emptyRequest_wf heap1, hwf.2.2.2.2⟩
+  have hentry := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
+  set S := e.place.frame.start with hSd
+  set w₀ := c.possible c.ann with hw₀
+  set z : Sizes := ⟨capsOf (bare c) w₀ S, mustCtx ctx, S, w₀, fun σ => σ = e.place⟩ with hz
+  have E : CutEnv ctx.program.exprs.nodes.val c c.rowDepth z (w₀.places c.ann S) (mustEnsureCost c S) :=
+    cutEnv hS hT he hrep hδ _
+  have hT0 : Late.MadeTable (worldOf c .Accepting) c.ann S := ⟨fun h => h.elim, fun h => h.elim⟩
+  have hW' : WorldRep ctx.program.exprs.nodes.val (bare c) (worldOf c .Accepting) W heap1 [] :=
+    { hW with named := fun h => by rw [hWk] at h; cases h }
+  have hd : Done W [] = fun _ => False := by
+    funext ρ
+    simp [WorldEnsure.Done]
+  have hR : Rested (capsOf (bare c) w₀ S) (mustCtx ctx) ctx.program.exprs.nodes.val (bare c)
+      (worldOf c .Accepting) w₀ S W heap1 [] :=
+    rested_new hctx hwfm (Set.finite_empty.subset fun k h => h rfl) (by rw [valueCost_bare]; unfold Full; omega)
+      hW' hWc hprev (fun _ _ _ h => h) hT0
+  have hWS : WState (some z) ctx.program.exprs.nodes.val c c.rowDepth W heap1 [] := by
+    refine ⟨⟨worldOf c .Accepting, stage_round hS' rfl (Late.table_empty (bare c) c.rowDepth), trivial, hW',
+      fun _ => ⟨_, _, rfl, ?_⟩, fun z' hz' => ?_⟩, hwf.2.2.1⟩
+    · rw [hd]
+      exact Late.Settled.start (bare c) c.rowDepth
+    · cases hz'
+      refine ⟨hR, fun σ hσ => ?_⟩
+      cases hσ
+      exact ⟨hentry.1, Works.hold_start (fun i h => .start h) fun Φ op t j h => .start h⟩
+  have hstart : owedCut (w₀.places c.ann S) (mustEnsureCost c S) W heap1 ≤
+      heap1.cells.val.length + 1 + w₀.places c.ann S * mustEnsureCost c S := by
+    have h1 : W.table.places.val.length = 0 := by rw [hW.table.1.length_eq]; rfl
+    have h2 := Nat.mul_le_mul_right (mustEnsureCost c S)
+      (Nat.sub_le (w₀.places c.ann S) (W.finished.val.count true))
+    unfold owedCut held
+    rw [h1, hways, hglob, List.length_nil]
+    omega
+  refine ⟨z, _, _, rfl, E, hWS, rfl, ?_⟩
+  have eq : mustCost c e.place = 1 + w₀.places c.ann S * mustEnsureCost c S +
+      mustAdds (w₀.places c.ann S) (2 + 2 * c.prog.mostParts) (w₀.forms c.ann S) := rfl
+  rw [eq, show z.C.insts = w₀.forms c.ann S from rfl]
+  omega
+
+theorem accepting_start {ctx : eval.context.Ctx} {heap1 : eval.heap.Heap} {es : List Entry}
+    {e : Entry} (hS : Setup c c.ann) (hT : TotalLaw c es) (he : e ∈ es)
+    (hrep : c.Fits) (hδ : c.δ = δRust) (hc : CtxRep ctx heap1 c) (hwf : WfCtx ctx heap1)
+    {W : eval.query.world.World} (hWc : W.ctx = mustCtx ctx) (hWk : W.kind = .Accepting)
+    (hW : WorldRep ctx.program.exprs.nodes.val c (worldOf c .Accepting) W heap1 [])
+    (hways : W.ways.ways.val.length = 1) (hglob : W.global_sets.val = []) (hprev : W.prev.val = []) :
+    ∃ (z : Sizes) (P b : Nat), CutEnv ctx.program.exprs.nodes.val c c.rowDepth z P b ∧
+      WState (some z) ctx.program.exprs.nodes.val c c.rowDepth W heap1 [] ∧ z.G e.place ∧
+      owedCut P b W heap1 + mustAdds P (2 + 2 * c.prog.mostParts) z.C.insts ≤
+        heap1.cells.val.length + mustCost c e.place := by
+  obtain ⟨z,P,b,_,h⟩ := accepting_start_at hS hT he hrep hδ hc hwf hWc hWk hW hways hglob hprev
+  exact ⟨z,P,b,h⟩
+
 /-- **The work of `must`.** -/
 theorem mustWork_holds : MustWork fun c _ π => mustCost c π := by
   intro ctx heap1 c memo es place π hin hlt r heap2 heq
@@ -101,53 +169,22 @@ theorem mustWork_holds : MustWork fun c _ π => mustCost c π := by
   obtain ⟨e, he, rfl⟩ := hin.entry
   have hS : Setup c c.ann := hin.setup
   have hT := hin.total
-  have hS' : Setup (bare c) (bare c).ann := QueryDepthW.TS.setup_none hS
   have hwf := hin.wf
   have hctx : CtxRep (mustCtx ctx) heap1 (bare c) := ⟨hin.rep.1, hin.rep.2.1, emptyRequest_rep heap1⟩
   have hwfm : WfCtx (mustCtx ctx) heap1 := ⟨hwf.1, hwf.2.1, hwf.2.2.1, emptyRequest_wf heap1, hwf.2.2.2.2⟩
   have hentry := CleanEntry.entry_round hS hT (O := fun _ _ => False) (E := fun _ _ => False) he
-  set S := e.place.frame.start with hSd
-  set w₀ := c.possible c.ann with hw₀
-  set z : Sizes := ⟨capsOf (bare c) w₀ S, mustCtx ctx, S, w₀, fun σ => σ = e.place⟩ with hz
-  have E : CutEnv ctx.program.exprs.nodes.val c c.rowDepth z (w₀.places c.ann S) (mustEnsureCost c S) :=
-    cutEnv hS hT he hin.representable hin.precision _
-  have hT0 : Late.MadeTable (worldOf c .Accepting) c.ann S := ⟨fun h => h.elim, fun h => h.elim⟩
   have main : Post (eval.must ctx heap1 memo place) fun r => ∃ g, r.1 = .Ok g := by
     unfold eval.must
     refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-    rw [request_new_eq, bind_ok]
+    rw [request_new_eq, bind_ok, eval.accepting, bind_ok]
     refine post_bind (post_and (post_spec (Lemma.Link.QueryContract.world_new_proof (ctx := mustCtx ctx) (heap := heap1) (c := c) .Accepting
       hctx hwfm hin.small (fun _ => by simp [mustCtx, emptyRequest, alloc.vec.Vec.new])))
       (world_new_held .Accepting)) ?_
     rintro W ⟨⟨hWc, hWk, hW⟩, hways, hglob, hprev, -⟩
-    have hW' : WorldRep ctx.program.exprs.nodes.val (bare c) (worldOf c .Accepting) W heap1 [] :=
-      { hW with named := fun h => by rw [hWk] at h; cases h }
-    have hd : Done W [] = fun _ => False := by
-      funext ρ
-      simp [WorldEnsure.Done]
-    have hR : Rested (capsOf (bare c) w₀ S) (mustCtx ctx) ctx.program.exprs.nodes.val (bare c)
-        (worldOf c .Accepting) w₀ S W heap1 [] :=
-      rested_new hctx hwfm (Set.finite_empty.subset fun k h => h rfl) (by rw [valueCost_bare]; unfold Full; omega)
-        hW' hWc hprev (fun _ _ _ h => h) hT0
-    have hWS : WState (some z) ctx.program.exprs.nodes.val c c.rowDepth W heap1 [] := by
-      refine ⟨⟨worldOf c .Accepting, stage_round hS' rfl (Late.table_empty (bare c) c.rowDepth), trivial, hW',
-        fun _ => ⟨_, _, rfl, ?_⟩, fun z' hz' => ?_⟩, hwf.2.2.1⟩
-      · rw [hd]
-        exact Late.Settled.start (bare c) c.rowDepth
-      · cases hz'
-        refine ⟨hR, fun σ hσ => ?_⟩
-        cases hσ
-        exact ⟨hentry.1, Works.hold_start (fun i h => .start h) fun Φ op t j h => .start h⟩
-    have hstart : owedCut (w₀.places c.ann S) (mustEnsureCost c S) W heap1 ≤
-        heap1.cells.val.length + 1 + w₀.places c.ann S * mustEnsureCost c S := by
-      have h1 : W.table.places.val.length = 0 := by rw [hW.table.1.length_eq]; rfl
-      have h2 := Nat.mul_le_mul_right (mustEnsureCost c S)
-        (Nat.sub_le (w₀.places c.ann S) (W.finished.val.count true))
-      unfold owedCut held
-      rw [h1, hways, hglob, List.length_nil]
-      omega
+    obtain ⟨z, P, b, E, hWS, hm, paid⟩ := accepting_start hS hT he hin.representable hin.precision
+      hin.rep hin.wf hWc hWk hW hways hglob hprev
     refine post_bind (post_and (post_spec (must_spec hin hW hWk))
-      (must_size E (MustLoop.representable_none hin.representable) hin.precision hWS hin.place hentry.1 hentry.2 rfl
+      (must_size E (MustLoop.representable_none hin.representable) hin.precision hWS hin.place hentry.1 hentry.2 hm
         (needs_within _ _))) ?_
     rintro ⟨r1, W1, heap2⟩ ⟨h1, e1⟩
     dsimp only at h1 e1 ⊢
@@ -155,12 +192,7 @@ theorem mustWork_holds : MustWork fun c _ π => mustCost c π := by
     cases r1 with
     | Ok g => exact ⟨g, rfl⟩
     | Err s =>
-      refine absurd (Full.mono e1 ?_) hno
-      have : mustCost c e.place = 1 + w₀.places c.ann S * mustEnsureCost c S +
-        mustAdds (w₀.places c.ann S) (2 + 2 * c.prog.mostParts) (w₀.forms c.ann S) := rfl
-      have h2 : z.C.insts = w₀.forms c.ann S := rfl
-      rw [this, h2]
-      omega
+      exact absurd (Full.mono e1 paid) hno
   exact Post.out main heq
 
 end Lemma.Size

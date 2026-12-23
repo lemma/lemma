@@ -106,7 +106,8 @@ theorem RKR.project_lt (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : 
   have hrig : ¬ (Value.inst j).Rigid := fun h0 => Lemma.Ir.Value.Rigid.ne_inst h0 j rfl
   have hfacts : ∀ r l', TiedW w A ⟨Φ, .project e l ds ty⟩ r l' →
       InstTyW w.ctx.prog A j ∧ ((A.member j.definition l).rank < r ∨
-        (RowOfW w.ctx.prog Φ j ∧ j.path ≠ rowPath ∧ (A.member j.definition l).rank ≤ r)) := by
+        (RowOfW w.ctx.prog Φ j ∧ j.path ≠ rowPath ∧ (A.member j.definition l).rank ≤ r ∧
+          ((A.member j.definition l).rank = r → w.ctx.Descends A Φ.instance.definition r))) := by
     intro r l' h
     obtain ⟨d, Γ, ops, a, hd, hocc, hF, h1, -⟩ := tiedW_inv (by simp) h
     have hP : PlaceTyW w.ctx.prog A ⟨Φ, .project e l ds ty⟩ d Γ a := ⟨hocc.toOcc, hF⟩
@@ -128,13 +129,16 @@ theorem RKR.project_lt (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : 
       · exact Or.inl h'
       · have hv := hO _ rfl hrig d Γ pa hPe _ hty
         cases hv with
-        | row _ _ hr' => exact Or.inr ⟨hr', hrow ⟨d, Γ, ops, pr, _, hd, hoe, hF, hty⟩, h'⟩
+        | row _ _ hr' =>
+          refine Or.inr ⟨hr', hrow ⟨d, Γ, ops, pr, _, hd, hoe, hF, hty⟩, h', fun eq => ?_⟩
+          rw [← hd]
+          exact ⟨_, _, _, _, _, _, _, _, _, hocc, rfl, _, hjS, eq⟩
         | scalar h0 => exact absurd (TS.ofElem_rigid _ _ h0) hrig
   obtain ⟨r0, l0, h0⟩ := ht
   obtain ⟨hgm, htm⟩ := member_good H hjI (hfacts r0 l0 h0).1 hD hm
   refine ⟨hgm, mu_lt ⟨r0, l0, h0⟩ (not_leaf (by simp) (by simp [Expr.IsGiven])) fun r l' h => ?_⟩
   refine ⟨_, _, htm, ?_⟩
-  rcases (hfacts r l' h).2 with h' | ⟨hrow, hnr, h'⟩
+  rcases (hfacts r l' h).2 with h' | ⟨hrow, hnr, h', down⟩
   · exact Or.inl h'
   · rcases Nat.lt_or_ge (A.member j.definition l).rank r with h'' | h''
     · exact Or.inl h''
@@ -146,7 +150,10 @@ theorem RKR.project_lt (H : TS.Hyp w A) {Φ : Frame} {e : Expr} {l : Nat} {ds : 
         rw [hjeq]; rfl
       have hrj := RKR.goodI_rows hjI
       rw [hpath, Lemma.Ir.QueryFinitePattern.finP_rows_row] at hrj
-      show w.rowDepth - Key.rows j.path < w.rowDepth - Key.rows Φ.instance.path
+      have hd : j.definition = Φ.instance.definition := by rw [hjeq]; rfl
+      have desc := down (by omega)
+      change w.rowsAt A r j.definition j.path < w.rowsAt A r Φ.instance.definition Φ.instance.path
+      simp only [World.rowsAt, hd, desc, ↓reduceIte]
       rw [hpath, Lemma.Ir.QueryFinitePattern.finP_rows_row]
       omega
 

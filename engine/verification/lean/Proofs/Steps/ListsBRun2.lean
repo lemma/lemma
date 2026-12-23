@@ -195,7 +195,7 @@ theorem ew_run {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx}
             obtain ⟨eq,hh2,hall⟩ := hpost
             subst stop heap2
             obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
-            unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
+            unfold eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
             have start : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
                 rv.val [⟨Φ, l⟩] := by
               rw [hrv']; exact .cons hpp .nil

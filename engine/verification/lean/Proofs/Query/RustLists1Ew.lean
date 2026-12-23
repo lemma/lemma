@@ -10,7 +10,7 @@ public import Proofs.Query.AStepErrRead
 - `final_flag_spec`, `no_values_spec`: the flags of a rep.
 - `ew_loop0_spec`: the loop over the element places gives the four flags `foldFlags` of their
   reps, when every element place is given.
-- `ew_loop1_eq`: the loop that reads the element places is the one of `strict_fold`.
+- `elementwise_reads_spec`: the loop reads each distinct element place once.
 - `ew_result`: a value that an operator of `EwX` gives is rigid or a list.
 - `ListAt`: the rule of a list operator over the one list of its list place; `OverPost`: what the
   rule gives. -/
@@ -66,12 +66,12 @@ theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {gv : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr gv R)
     {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs) (hin : ∀ π ∈ πs, π ∈ gv) :
-    eval.query.astep.lists.elementwise_loop0 p a t rq rr ops false false false true 0#usize
+    eval.query.astep.lists.try_elementwise_loop p a t rq rr ops false false false true 0#usize
       ⦃ x => x = foldFlags (πs.map fun π => (R π).rep) ⦄ := by
   have hlen : ops.val.length = πs.length := ho.length_eq
   let cx : eval.context.Ctx := ⟨p, a, t, rq⟩
   let lk : eval.query.astep.Look := ⟨cx, rr⟩
-  unfold eval.query.astep.lists.elementwise_loop0
+  unfold eval.query.astep.lists.try_elementwise_loop
   apply loop.spec_decr_nat
     (measure := fun x : Bool × Bool × Bool × Bool × Usize => πs.length + 1 - x.2.2.2.2.val)
     (inv := fun x => x.2.2.2.2.val ≤ πs.length ∧
@@ -79,7 +79,7 @@ theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
         foldFlags ((πs.take x.2.2.2.2.val).map fun π => (R π).rep))
   · rintro ⟨e, tp, f, v, k⟩ ⟨hk, hfl⟩
     dsimp only at hk hfl ⊢
-    unfold eval.query.astep.lists.elementwise_loop0.body
+    unfold eval.query.astep.lists.try_elementwise_loop.body
     by_cases hlt : k < alloc.vec.Vec.len ops
     · have hlt' : k.val < πs.length := by
         have := alloc.vec.Vec.len_val ops
@@ -137,24 +137,20 @@ theorem ew_loop0_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
       exact hfl
   · exact ⟨by simp, by simp [foldFlags]⟩
 
-/-- The loops that read the element places are the loop of `strict_fold`. -/
-theorem ew_loop1_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
-    (k : Usize) :
-    eval.query.astep.lists.elementwise_loop1 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
-  unfold eval.query.astep.lists.elementwise_loop1 eval.query.astep.strict_fold_loop1
-  rfl
-
-theorem ew_loop2_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
-    (k : Usize) :
-    eval.query.astep.lists.elementwise_loop2 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
-  unfold eval.query.astep.lists.elementwise_loop2 eval.query.astep.strict_fold_loop1
-  rfl
-
-theorem ew_loop3_eq (g : eval.query.astep.Gathered) (ps : alloc.vec.Vec eval.outcome.Place)
-    (k : Usize) :
-    eval.query.astep.lists.elementwise_loop3 g ps k = eval.query.astep.strict_fold_loop1 ps g k := by
-  unfold eval.query.astep.lists.elementwise_loop3 eval.query.astep.strict_fold_loop1
-  rfl
+/-- **Element reads**: every operand is read, in order. -/
+theorem elementwise_reads_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {g : eval.query.astep.Gathered} {a : ARep}
+    {rs : List Place} {any : Bool} (hg : GatheredRep nodes heap g a rs any)
+    {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
+    (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs)
+    (hroom : (readsAdd rs πs).length + 2 ≤ Usize.max) :
+    Lemma.Link.QueryLists.directReadPlaces g (alloc.vec.Vec.deref ops) ⦃ g' =>
+      GatheredRep nodes heap g' a (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
+  have hp : List.Forall₂ (PlaceRep nodes heap) (alloc.vec.Vec.deref ops).val πs := by
+    rwa [deref_val]
+  obtain ⟨_,call,g',rfl,rep,eq⟩ := spec_imp_exists (try_read_places_exact hn hw hp hg hroom)
+  simp only [Lemma.Link.QueryLists.directReadPlaces,call,uncurry,bind_ok,plan.types.copied,spec_ok]
+  exact ⟨rep,eq⟩
 
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Family Lemma.Link.WorldEnsure
 

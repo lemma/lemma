@@ -84,7 +84,7 @@ theorem soundFam_given (I : Infra) : SoundFam Fam.given := by
       rw [hDe, hmem] at hm'
       cases hm'
       rw [hmT] at hs
-      exact I.readsSupTyped c A Mi Φ l T _ rs o hl.setup hl.sound hs
+      exact I.readsSupTyped c A Mi Φ l T _ rs o hl.setup hl.sound hi hs
         ⟨D, m, by rw [hdef]; exact hD, hmem, hmT, by rw [hmexpr]; trivial⟩ hr
     | @givenFallback Φ' l' e' o' hb hr hh =>
       obtain ⟨pa, hpa⟩ : ∃ pa, a.parts = [pa] := by

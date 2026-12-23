@@ -62,7 +62,7 @@ theorem search_parts (physical : SearchPlatform host m live word) (g : SearchGro
     obtain ⟨out,run,rest⟩ := search_parts physical g t node parts j view okT (by omega) (by omega)
     refine ⟨out,?_,?_⟩
     · simp only [ApplicationSearch.push_parts_loop.body,positive,ite_true,dec,bind_ok,read,
-        DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,push,uncurry,
+        Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,push,uncurry,
         core.result.Result.Insts.CoreOpsTry.branch]
       exact run
     · intro state prior here passed observed

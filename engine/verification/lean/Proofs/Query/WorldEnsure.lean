@@ -24,6 +24,8 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
 
+open plan.occurrences.Direct.Insts
+
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Link.NeedStackSpec
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank
 open Lemma.Link.WorldId (from_err world_id_core getElem?_rep_false)
@@ -307,16 +309,17 @@ theorem push_need_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps 
     (hlow : ∀ (j : Nat) π, W.waiting.val[j]? = some true → ps[j]? = some π →
       ν w c.ann ρ < ν w c.ann π)
     {qs : List eval.outcome.Place} (hask0 : Asked nodes W heap ps st (qs ++ [q])) :
-    eval.query.world.World.push_need W q ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps' n i, RoundRep nodes c w C r.2 heap ps' (i :: st.erase i) ∧
-          ps'[i]? = some ρ ∧ Pad W ps r.2 ps' n ∧
-          Asked nodes r.2 heap ps' (i :: st.erase i) qs
+    eval.query.world.World.push_need Lemma_irEvalQueryWorldRoundBuffer W q () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps' n i, RoundRep nodes c w C r.2.1 heap ps' (i :: st.erase i) ∧
+          ps'[i]? = some ρ ∧ Pad W ps r.2.1 ps' n ∧
+          Asked nodes r.2.1 heap ps' (i :: st.erase i) qs ∧ n ≤ 1
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.push_need
-  refine spec_bind (world_id_core R.core hq) ?_
-  rintro ⟨r, W1⟩ ⟨ps1, n, hpre, hlen, hW1, he, hf, hwt, -, hask, -, hr⟩
+  rw [WorldStorage.try_id_eq,Std.bind_assoc]
+  refine spec_bind (WorldId.world_id_growth R.core hq) ?_
+  rintro ⟨r, W1⟩ ⟨ps1, n, ⟨step,-⟩, hpre, hlen, hW1, he, hf, hwt, -, hask, -, hr⟩
   dsimp only at hW1 he hf hwt hr
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   cases r with
   | Err s =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
@@ -348,7 +351,10 @@ theorem push_need_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps 
     have hroom := hW1.placesRoom
     have hUm := usize_big
     refine spec_bind (push_spec hst1 i (by omega)) ?_
-    intro ns hns
+    rintro ⟨rstack,ns,⟨⟩⟩ ⟨hrstack,hns⟩
+    dsimp only at hrstack hns
+    subst rstack
+    simp only [uncurry,bind_ok]
     rw [spec_ok]
     have hfin1 : W1.finished.val[i.val]? = some false :=
       hpad.unfinished R.core.finishedLen hfin hr
@@ -358,7 +364,7 @@ theorem push_need_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps 
       intro j hj
       rw [hwt] at hj
       exact (getElem?_rep_false hj).2
-    refine ⟨ps1, n, i.val, ?_, hr, ⟨hpre, hlen, hpad.ctx, hpad.kind, hpad.ways, hpad.later, hf, hwt⟩, ?_⟩
+    refine ⟨ps1, n, i.val, ?_, hr, ⟨hpre, hlen, hpad.ctx, hpad.kind, hpad.ways, hpad.later, hf, hwt⟩, ?_, step⟩
     rotate_left
     · intro j v hv
       change W1.asked.val[j]? = some v at hv
@@ -431,9 +437,9 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
       ν w c.ann τ ≤ ν w c.ann π)
     {q : eval.outcome.Place} (hall : ∀ x ∈ q :: wd.val, NeedOf nodes c w W heap ps τ x)
     (hask0 : Asked nodes W heap ps st (q :: wd.val)) :
-    eval.query.world.World.push_needs W q ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps' n st', RoundRep nodes c w C r.2 heap ps' st' ∧ Pad W ps r.2 ps' n ∧
-          (∀ i ∈ st, i ∈ st') ∧ Asked nodes r.2 heap ps' st' [] ∧
+    eval.query.world.World.push_needs Lemma_irEvalQueryWorldRoundBuffer W q () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps' n st', RoundRep nodes c w C r.2.1 heap ps' st' ∧ Pad W ps r.2.1 ps' n ∧
+          (∀ i ∈ st, i ∈ st') ∧ Asked nodes r.2.1 heap ps' st' [] ∧
           (∀ i ∈ st', i ∈ st ∨ ∃ ρ, ps'[i]? = some ρ ∧ Late.Within w c.ann τ ρ) ∧
           ∃ i ρ, st'.head? = some i ∧ ps'[i]? = some ρ ∧
             ν w c.ann ρ < ν w c.ann τ
@@ -442,9 +448,9 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
   obtain ⟨v0, hv0, hv0v⟩ := spec_imp_exists
     (alloc.vec.Vec.push_spec (alloc.vec.Vec.new eval.outcome.Place) q
       (by simp [alloc.vec.Vec.new]; have := usize_big; omega))
-  rw [hv0, bind_ok]
+  simp only [Lemma_irPlanTypingSlot.store, hv0, bind_ok, uncurry,
+    Lemma_irEvalQueryWorldRunBuffer.extend_places, Std.bind_assoc, core.result.Result.Insts.CoreOpsTry.branch]
   have hv0' : v0.val = [q] := by rw [hv0v]; simp [alloc.vec.Vec.new]
-  dsimp only
   refine spec_bind (extend_places_spec v0 (alloc.vec.Vec.deref W.wanted) (by
     rw [hv0', hwd]; simp [alloc.vec.Vec.deref]; omega)) ?_
   intro all hallv
@@ -455,14 +461,14 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
     { W with wanted := alloc.vec.Vec.new eval.outcome.Place } with hW0
   have hlen0 : 0 < all.val.length := by rw [hav]; simp
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.World × Usize => x.2.val)
-    (inv := fun x => x.2.val ≤ all.val.length ∧ ∃ ps1 n st1, RoundRep nodes c w C x.1 heap ps1 st1 ∧
+    (measure := fun x : eval.query.world.World × Unit × Usize => x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ all.val.length ∧ ∃ ps1 n st1, RoundRep nodes c w C x.1 heap ps1 st1 ∧
       Pad W ps x.1 ps1 n ∧ (∀ i ∈ st, i ∈ st1) ∧
-      Asked nodes x.1 heap ps1 st1 (all.val.take x.2.val) ∧
-      (∀ i ∈ st1, i ∈ st ∨ ∃ ρ, ps1[i]? = some ρ ∧ Late.Within w c.ann τ ρ) ∧ (x.2.val < all.val.length →
+      Asked nodes x.1 heap ps1 st1 (all.val.take x.2.2.val) ∧
+      (∀ i ∈ st1, i ∈ st ∨ ∃ ρ, ps1[i]? = some ρ ∧ Late.Within w c.ann τ ρ) ∧ (x.2.2.val < all.val.length →
         ∃ i ρ, st1.head? = some i ∧ ps1[i]? = some ρ ∧
           ν w c.ann ρ < ν w c.ann τ))
-  · rintro ⟨W1, k⟩ ⟨hk, ps1, n, st1, R1, hpad, hsub, hask1, hnew, hhead⟩
+  · rintro ⟨W1, ⟨⟩, k⟩ ⟨hk, ps1, n, st1, R1, hpad, hsub, hask1, hnew, hhead⟩
     dsimp only at hk R1 hpad hask1 hhead ⊢
     unfold eval.query.world.World.push_needs_loop.body
     by_cases hk0 : k.val = 0
@@ -487,7 +493,7 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         exact hlt.trans_le (hmin j π hj (hpad.back (by omega) hπ))
       · rw [← List.take_succ_eq_append_getElem hkl, show k1.val + 1 = k.val by omega]
         exact hask1
-      rintro ⟨r, W2⟩ hr
+      rintro ⟨r, W2, ⟨⟩⟩ hr
       simp only [uncurry]
       cases r with
       | Err s =>
@@ -495,7 +501,7 @@ theorem push_needs_spec {W : eval.query.world.World} {heap : eval.heap.Heap} {ps
         exact hr
       | Ok u =>
         simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, spec_ok]
-        obtain ⟨ps2, m, i, R2, hi, hpad2, hask2⟩ := hr
+        obtain ⟨ps2, m, i, R2, hi, hpad2, hask2,-⟩ := hr
         refine ⟨⟨by omega, ps2, n + m, _, R2, hpad.trans hpad2, fun j hj => ?_, hask2,
           fun j hj => ?_, fun _ => ⟨i, ρ, rfl, hi, hlt⟩⟩, by omega⟩
         swap
@@ -622,24 +628,25 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     (hg : Late.GoodP w c.ann π) (hfin : W.finished.val[id.val]? = some false)
     (hasked : ∀ v : alloc.vec.Vec eval.outcome.Place, W.asked.val[id.val]? = some v →
       v.val.Nodup ∧ ∀ p ∈ v.val, Finished nodes W heap ps p) :
-    eval.query.world.World.advance W heap id ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps' n, Advanced nodes c w id π W heap ps r.2.1 r.2.2 ps' n
-      | .Err (.Need q) => ∃ ps' n, Step nodes c w W heap ps r.2.1 r.2.2 ps' n ∧
+    eval.query.world.World.advance Lemma_irEvalQueryWorldRoundBuffer W heap id () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps' n, Advanced nodes c w id π W heap ps r.2.1 r.2.2.1 ps' n
+      | .Err (.Need q) => ∃ ps' n, Step nodes c w W heap ps r.2.1 r.2.2.1 ps' n ∧
           r.2.1.finished.val = W.finished.val ++ List.replicate n false ∧
           r.2.1.wanted.val.length + 1 ≤ Usize.max ∧ (q :: r.2.1.wanted.val).Nodup ∧
-          (∀ x ∈ q :: r.2.1.wanted.val, NeedOf nodes c w r.2.1 r.2.2 ps' π x) ∧
+          (∀ x ∈ q :: r.2.1.wanted.val, NeedOf nodes c w r.2.1 r.2.2.1 ps' π x) ∧
           (∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), r.2.1.asked.val[i]? = some v →
             (i ≠ id.val ∧ (W.asked.val[i]? = some v ∨ v.val = [])) ∨ (i = id.val ∧ v.val.Nodup ∧
-              ∀ p ∈ v.val, Finished nodes r.2.1 r.2.2 ps' p ∨ p ∈ q :: r.2.1.wanted.val)) ∧
+              ∀ p ∈ v.val, Finished nodes r.2.1 r.2.2.1 ps' p ∨ p ∈ q :: r.2.1.wanted.val)) ∧
           LaterIn c w π W r.2.1 ps'
       | .Err (.Stop s) => s = .Index ⦄ := by
   unfold eval.query.world.World.advance
   rw [vec_index_ok hfin, bind_ok]
   simp only [Bool.false_eq_true, ↓reduceIte]
   have hid : id.val < ps.length := (List.getElem?_eq_some_iff.mp hπ).1
+  rw [WorldStorage.try_compute_eq,Std.bind_assoc]
   refine spec_bind (compute_spec hS hrep hδ hW hwf hwanted hasked hπ hg) ?_
   rintro ⟨r, W1, heap1⟩ ⟨Rc, Ec, hr⟩
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   -- the places needed first, or a stop
   have err : ∀ (h : eval.query.table.Halt) (W2 : eval.query.world.World) (heap2 : eval.heap.Heap)
       {Q : Unit → List Place → Prop}, Post nodes c w Rc Ec id.val π W heap ps (.Err h) W2 heap2 Q →
@@ -671,12 +678,12 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     exact err h W1 heap1 (hr.err (Q' := fun _ _ => True))
   | Ok rc =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
-    obtain ⟨ps1, n, M, K1, hrc, hlate, hfit⟩ := hr
-    dsimp only at M K1 hrc hlate hfit
+    obtain ⟨ps1, n, M, K1, hrc, hlate, -⟩ := hr
+    dsimp only at M K1 hrc hlate
     have hπ1 := QueryWays.pre_get M.step.places hπ
     obtain ⟨pi, -, hpi, -⟩ := spec_imp_exists (placeTable_place_spec K1.core.table hπ1)
-    refine spec_bind (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ hfit (fun hc => hag hc π) hrc) ?_
-    rintro ⟨r1, W2⟩ hr1
+    refine spec_bind (compare_spec hS ⟨K1, hπ1, hg, hpi⟩ (fun hc => hag hc π) hrc) ?_
+    rintro ⟨r1, W2, ⟨⟩⟩ hr1
     simp only [uncurry]
     cases r1 with
     | Err h =>
@@ -694,12 +701,6 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     have hrc2 : ExactRec nodes heap1 ps2 W2.ways w π rc := by
       obtain ⟨a, h⟩ := hrc
       exact ⟨a, RecAt.mono M2.step.heap M2.step.places K1.core.ways hW2.ways M2.step.ways h⟩
-    refine spec_bind (placeTable_set_spec hW2.table hid2 rc) ?_
-    rintro pt ⟨hpt, -, -, hrecs⟩
-    have hf2 : W2.finished.val = W.finished.val ++ List.replicate (n + n2) false := M12.finished
-    have hf2' : W2.finished.val[id.val]? = some false := by
-      rw [hf2]; exact getElem?_app_false hfin
-    rw [vec_index_mut_ok hf2', bind_ok]
     have hm2 : W2.made = W.made := hst.made
     have hcnt : W2.made.val.length ≤ ps2.length := by
       have := hst.len
@@ -708,7 +709,14 @@ theorem advance_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag
     have hroom := hW2.placesRoom
     have hbig := usize_big
     obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec W2.made id (by omega))
-    simp only [uncurry, hv, bind_ok]
+    simp only [Lemma_irPlanTypingSlot.store,hv,bind_ok,uncurry,eval.query.astep.lists.allocated]
+    refine spec_bind (placeTable_set_spec hW2.table hid2 rc) ?_
+    rintro pt ⟨hpt, -, -, hrecs⟩
+    have hf2 : W2.finished.val = W.finished.val ++ List.replicate (n + n2) false := M12.finished
+    have hf2' : W2.finished.val[id.val]? = some false := by
+      rw [hf2]; exact getElem?_app_false hfin
+    rw [vec_index_mut_ok hf2', bind_ok]
+    simp only [uncurry]
     have hal : id.val < W2.asked.val.length := by rw [hW2.askedLen]; exact hid2
     rw [vec_index_mut_ok (List.getElem?_eq_getElem hal), bind_ok]
     simp only [uncurry, spec_ok]
@@ -825,6 +833,100 @@ structure Brings (c : Ctx) (w : Late.World) (W W' : eval.query.world.World) (top
   later : LaterIn c w τ W W' ps'
   finished : ∀ i : Nat, W'.finished.val[i]? = some true → W.finished.val[i]? = some true ∨ i = top
 
+/-- A suspended step keeps the active stack and identifies every newly
+    requested operand before scheduling it. -/
+theorem suspended_round {W W1 : eval.query.world.World} {heap heap1 : eval.heap.Heap}
+    {ps ps1 : List Place} {top : Usize} {rest : List Nat} {n : Nat}
+    (R : RoundRep nodes c w C W heap ps (top.val :: rest))
+    {τ : Place} (hτ : ps[top.val]? = some τ) (hask : Asked nodes W heap ps (top.val :: rest) [])
+    (hst : Step nodes c w { W with waiting := W.waiting.set top true } heap ps W1 heap1 ps1 n)
+    (hf1 : W1.finished.val = W.finished.val ++ List.replicate n false)
+    {q : eval.outcome.Place}
+    (ha1 : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W1.asked.val[i]? = some v →
+      (i ≠ top.val ∧ (W.asked.val[i]? = some v ∨ v.val = [])) ∨ (i = top.val ∧ v.val.Nodup ∧
+        ∀ p ∈ v.val, Finished nodes W1 heap1 ps1 p ∨ p ∈ q :: W1.wanted.val)) :
+    RoundRep nodes c w C { W1 with wanted := alloc.vec.Vec.new eval.outcome.Place }
+        heap1 ps1 (top.val :: rest) ∧
+    Asked nodes W1 heap1 ps1 (top.val :: rest) (q :: W1.wanted.val) ∧
+    ∀ (j : Nat) π, W1.waiting.val[j]? = some true → ps1[j]? = some π →
+      ν w c.ann τ ≤ ν w c.ann π := by
+  have hwl : top.val < W.waiting.val.length := by rw [R.core.waitingLen]; exact R.lt _ List.mem_cons_self
+  have hnt := (List.nodup_cons.mp R.stack.1).1
+  obtain ⟨hhead, hchain⟩ := List.pairwise_cons.mp R.chain
+  have hτ1 := QueryWays.pre_get hst.places hτ
+  have hwt1 : W1.waiting.val = W.waiting.val.set top.val true ++ List.replicate n false := by
+    rw [hst.waiting]
+    show (W.waiting.set top true).val ++ _ = _
+    rw [alloc.vec.Vec.set_val_eq]
+  have hwait : ∀ {n : Nat}, W1.waiting.val = W.waiting.val.set top.val true ++
+      List.replicate n false → ∀ j : Nat, j ≠ top.val → W1.waiting.val[j]? = some true →
+        W.waiting.val[j]? = some true := by
+    intro n h j hj hw
+    rw [h] at hw
+    have := (getElem?_rep_false hw).2
+    rwa [List.getElem?_set_ne (Ne.symm hj)] at this
+  have hne : ∀ j ∈ rest, j ≠ top.val := fun j hj h => hnt (h ▸ hj)
+  have hmk : Making c w C { W1 with wanted := alloc.vec.Vec.new eval.outcome.Place } ps1 :=
+    R.making.pad hst.places hst.core.table.2.1 R.core.finishedLen hf1 hst.made hst.changed
+      hst.later
+  have R1 : RoundRep nodes c w C { W1 with wanted := alloc.vec.Vec.new eval.outcome.Place }
+      heap1 ps1 (top.val :: rest) := by
+    refine
+      { core := { hst.core with }
+        stack := by show StackRep W1.stack _; rw [hst.stack]; exact R.stack
+        wanted := rfl
+        making := hmk
+        todo := ?_
+        waits := ?_
+        chain := List.pairwise_cons.mpr ⟨?_, ?_⟩ }
+    · intro i hi
+      obtain ⟨π, h1, h2, h3⟩ := R.todo i hi
+      refine ⟨π, QueryWays.pre_get hst.places h1, h2, ?_⟩
+      show W1.finished.val[i]? = _
+      rw [hf1]
+      exact getElem?_app_false h3
+    · intro j hj
+      by_cases h : j = top.val
+      · subst h; exact List.mem_cons_self
+      · exact R.waits j (hwait hwt1 j h hj)
+    · intro j hj hw π ρ hπ hρ
+      obtain ⟨σ, hσ, -⟩ := R.todo j (List.mem_cons_of_mem _ hj)
+      rw [hτ1] at hπ
+      cases hπ
+      rw [QueryWays.pre_get hst.places hσ] at hρ
+      cases hρ
+      exact hhead j hj (hwait hwt1 j (hne j hj) hw) _ _ hτ hσ
+    · exact chain_mono hchain (fun i hi => R.lt i (List.mem_cons_of_mem _ hi)) hst.places
+        fun j hj hw => hwait hwt1 j (hne j hj) hw
+  have hask1 : Asked nodes W1 heap1 ps1 (top.val :: rest) (q :: W1.wanted.val) := by
+    intro i v hv
+    rcases ha1 i v hv with ⟨hi, h | h⟩ | ⟨rfl, h1, h2⟩
+    · obtain ⟨h1, h2, h3⟩ := hask i v h
+      refine ⟨h1, fun hv0 => ?_, fun p hp => ?_⟩
+      · rw [hwt1]
+        refine getElem?_app_false ?_
+        rw [List.getElem?_set_ne (Ne.symm hi)]
+        exact h2 hv0
+      · rcases h3 p hp with h | h | ⟨σ, j, hσ, hj, hab⟩
+        · exact Or.inl (h.keep hst.heap hst.places fun i hi => by
+            rw [hf1]; exact getElem?_app_false hi)
+        · cases h
+        · exact Or.inr (Or.inr ⟨σ, j, heapExtends_place hst.heap hσ,
+            QueryWays.pre_get hst.places hj, hab⟩)
+    · simp [h]
+    · refine ⟨h1, fun _ => ?_, fun p hp => (h2 p hp).imp_right Or.inl⟩
+      rw [hwt1]
+      exact getElem?_app_false (List.getElem?_set_self hwl)
+  refine ⟨R1,hask1,?_⟩
+  intro j π hj hπ
+  by_cases h : j = top.val
+  · subst h
+    rw [hτ1] at hπ
+    cases hπ
+    exact le_refl _
+  · have hjr : j ∈ rest := (List.mem_cons.mp (R1.waits j hj)).resolve_left h
+    exact ((List.pairwise_cons.mp R1.chain).1 j hjr hj τ π hτ1 hπ).le
+
 /-- **`World::round_step`**: the place on top of the stack finished and taken off, or the places it
 needs put on top. -/
 theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
@@ -832,10 +934,10 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     {rest : List Nat} (R : RoundRep nodes c w C W heap ps (top.val :: rest))
     (hwf : WfHeap nodes heap) {τ : Place}
     (hτ : ps[top.val]? = some τ) (hask : Asked nodes W heap ps (top.val :: rest) []) :
-    eval.query.world.World.round_step W heap top ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps' st', RoundRep nodes c w C r.2.1 r.2.2 ps' st' ∧
-          Asked nodes r.2.1 r.2.2 ps' st' [] ∧
-          RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ Further c w W r.2.1 top.val ps' st' τ ∧
+    eval.query.world.World.round_step Lemma_irEvalQueryWorldRoundBuffer W heap top () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps' st', RoundRep nodes c w C r.2.1 r.2.2.1 ps' st' ∧
+          Asked nodes r.2.1 r.2.2.1 ps' st' [] ∧
+          RStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧ Further c w W r.2.1 top.val ps' st' τ ∧
           Brings c w W r.2.1 top.val ps' (top.val :: rest) st' τ ∧ ∀ i ∈ top.val :: rest, i ∈ st' ∨ r.2.1.finished.val[i]? = some true
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.round_step
@@ -861,7 +963,7 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     · exact h
     · cases h
     · exact absurd h (above_head hnd)
-  rintro ⟨r, W1, heap1⟩ hr
+  rintro ⟨r, W1, heap1, ⟨⟩⟩ hr
   simp only [uncurry]
   -- the flags of the places that wait after the step
   have hwait : ∀ {n : Nat}, W1.waiting.val = W.waiting.val.set top.val true ++
@@ -992,68 +1094,9 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
       have hcnt : W1.finished.val.count true = W.finished.val.count true := by
         rw [hf1]; exact count_app_false _ _
       have hτ1 := QueryWays.pre_get hst.places hτ
-      have hne : ∀ j ∈ rest, j ≠ top.val := fun j hj h => hnt (h ▸ hj)
-      have hmk : Making c w C { W1 with wanted := alloc.vec.Vec.new eval.outcome.Place } ps1 :=
-        R.making.pad hst.places hst.core.table.2.1 R.core.finishedLen hf1 hst.made hst.changed
-          hst.later
-      have R1 : RoundRep nodes c w C { W1 with wanted := alloc.vec.Vec.new eval.outcome.Place }
-          heap1 ps1 (top.val :: rest) := by
-        refine
-          { core := { hst.core with }
-            stack := by show StackRep W1.stack _; rw [hst.stack]; exact R.stack
-            wanted := rfl
-            making := hmk
-            todo := ?_
-            waits := ?_
-            chain := List.pairwise_cons.mpr ⟨?_, ?_⟩ }
-        · intro i hi
-          obtain ⟨π, h1, h2, h3⟩ := R.todo i hi
-          refine ⟨π, QueryWays.pre_get hst.places h1, h2, ?_⟩
-          show W1.finished.val[i]? = _
-          rw [hf1]
-          exact getElem?_app_false h3
-        · intro j hj
-          by_cases h : j = top.val
-          · subst h; exact List.mem_cons_self
-          · exact R.waits j (hwait hwt1 j h hj)
-        · intro j hj hw π ρ hπ hρ
-          obtain ⟨σ, hσ, -⟩ := R.todo j (List.mem_cons_of_mem _ hj)
-          rw [hτ1] at hπ
-          cases hπ
-          rw [QueryWays.pre_get hst.places hσ] at hρ
-          cases hρ
-          exact hhead j hj (hwait hwt1 j (hne j hj) hw) _ _ hτ hσ
-        · exact chain_mono hchain (fun i hi => R.lt i (List.mem_cons_of_mem _ hi)) hst.places
-            fun j hj hw => hwait hwt1 j (hne j hj) hw
-      have hask1 : Asked nodes W1 heap1 ps1 (top.val :: rest) (q :: W1.wanted.val) := by
-        intro i v hv
-        rcases ha1 i v hv with ⟨hi, h | h⟩ | ⟨rfl, h1, h2⟩
-        · obtain ⟨h1, h2, h3⟩ := hask i v h
-          refine ⟨h1, fun hv0 => ?_, fun p hp => ?_⟩
-          · rw [hwt1]
-            refine getElem?_app_false ?_
-            rw [List.getElem?_set_ne (Ne.symm hi)]
-            exact h2 hv0
-          · rcases h3 p hp with h | h | ⟨σ, j, hσ, hj, hab⟩
-            · exact Or.inl (h.keep hst.heap hst.places fun i hi => by
-                rw [hf1]; exact getElem?_app_false hi)
-            · cases h
-            · exact Or.inr (Or.inr ⟨σ, j, heapExtends_place hst.heap hσ,
-                QueryWays.pre_get hst.places hj, hab⟩)
-        · simp [h]
-        · refine ⟨h1, fun _ => ?_, fun p hp => (h2 p hp).imp_right Or.inl⟩
-          rw [hwt1]
-          exact getElem?_app_false (List.getElem?_set_self hwl)
-      refine spec_bind (push_needs_spec R1 rfl hwl1 (τ := τ) ?_ hneed hask1) ?_
-      · intro j π hj hπ
-        by_cases h : j = top.val
-        · subst h
-          rw [hτ1] at hπ
-          cases hπ
-          exact le_refl _
-        · have hjr : j ∈ rest := (List.mem_cons.mp (R1.waits j hj)).resolve_left h
-          exact ((List.pairwise_cons.mp R1.chain).1 j hjr hj τ π hτ1 hπ).le
-      rintro ⟨r1, W2⟩ hr1
+      obtain ⟨R1,hask1,low⟩ := suspended_round R hτ hask hst hf1 (q := q) ha1
+      refine spec_bind (push_needs_spec R1 rfl hwl1 (τ := τ) low hneed hask1) ?_
+      rintro ⟨r1, W2, ⟨⟩⟩ hr1
       simp only [uncurry, spec_ok]
       cases r1 with
       | Err s => exact hr1
@@ -1100,15 +1143,44 @@ theorem round_step_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
             rw [set_same (by rw [List.getElem?_eq_getElem hwl, hb])] at hwc
             exact ⟨by rw [List.getElem?_eq_getElem hwl, hb], hwc, i0, ρ0, hi0, hρ0, hlt0⟩
 
+/-- Starting the round with one link leaves all asked-operand lists empty. -/
+theorem round_seed
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (R : RoundRep nodes c w C W heap ps []) (hask : Asked nodes W heap ps [] [])
+    {id0 : Usize} {π : Place} (hπ : ps[id0.val]? = some π)
+    (hg : Late.GoodP w c.ann π) (hfin : W.finished.val[id0.val]? = some false)
+    {ns : eval.query.ways.NeedStack} (hns : StackRep ns [id0.val]) :
+    RoundRep nodes c w C { W with stack := ns } heap ps [id0.val] ∧
+    Asked nodes { W with stack := ns } heap ps [id0.val] [] := by
+  have hnw : ∀ j : Nat, W.waiting.val[j]? ≠ some true := fun j h => by
+    have := R.waits j h
+    cases this
+  have R0 : RoundRep nodes c w C { W with stack := ns } heap ps [id0.val] :=
+    { core := { R.core with }
+      stack := hns
+      wanted := R.wanted
+      making := R.making.same rfl rfl rfl rfl
+      todo := fun i hi => by
+        simp only [List.mem_singleton] at hi
+        subst hi
+        exact ⟨π, hπ, hg, hfin⟩
+      waits := fun i hi => absurd hi (hnw i)
+      chain := List.pairwise_singleton _ _ }
+  have hnil : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.asked.val[i]? = some v →
+      v.val = [] := fun i v hv => by
+    by_contra h
+    exact hnw i ((hask i v hv).2.1 h)
+  exact ⟨R0,fun i v hv => by simp [hnil i v hv]⟩
+
 /-- **`World::round`** from a stack: every place on it finished. -/
 theorem round_loop_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place} {st : List Nat}
     (R : RoundRep nodes c w C W heap ps st) (hwf : WfHeap nodes heap)
     {id0 : Nat} (h0 : id0 ∈ st) (hask : Asked nodes W heap ps st []) :
-    eval.query.world.World.round_loop W heap ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2 ps' [] ∧
-          Asked nodes r.2.1 r.2.2 ps' [] [] ∧
-          RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ r.2.1.finished.val[id0]? = some true
+    eval.query.world.World.round_loop Lemma_irEvalQueryWorldRoundBuffer W heap () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2.1 ps' [] ∧
+          Asked nodes r.2.1 r.2.2.1 ps' [] [] ∧
+          RStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧ r.2.1.finished.val[id0]? = some true
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.round_loop
   set B := heapRoom + 1 with hB
@@ -1127,12 +1199,12 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
         fun i ρ hi hρ => absurd ⟨i, ρ, hi, hρ⟩ h⟩
   obtain ⟨D0, hD0⟩ := hrank ps st
   refine loop_ghost (r := fun a b : Nat ×ₗ Nat ×ₗ Rk => a < b) wellFounded_lt
-    (fun x d => ∃ ps1 st1 D, RoundRep nodes c w C x.1 x.2 ps1 st1 ∧ Asked nodes x.1 x.2 ps1 st1 [] ∧
-      RStep nodes W heap ps x.1 x.2 ps1 ∧ (id0 ∈ st1 ∨ x.1.finished.val[id0]? = some true) ∧
+    (fun x d => ∃ ps1 st1 D, RoundRep nodes c w C x.1 x.2.1 ps1 st1 ∧ Asked nodes x.1 x.2.1 ps1 st1 [] ∧
+      RStep nodes W heap ps x.1 x.2.1 ps1 ∧ (id0 ∈ st1 ∨ x.1.finished.val[id0]? = some true) ∧
       (∀ i ρ, st1.head? = some i → ps1[i]? = some ρ → D = ν w c.ann ρ) ∧
       d = toLex (B - x.1.finished.val.count true, toLex (B - x.1.waiting.val.count true, D)))
-    _ _ ?_ _ (W, heap) ⟨ps, st, D0, R, hask, .refl hwf, Or.inl h0, hD0, rfl⟩
-  rintro ⟨W1, heap1⟩ d ⟨ps1, st1, D, R1, hask1, hst1, hin, hD, rfl⟩
+    _ _ ?_ _ (W, heap, ()) ⟨ps, st, D0, R, hask, .refl hwf, Or.inl h0, hD0, rfl⟩
+  rintro ⟨W1, heap1, ⟨⟩⟩ d ⟨ps1, st1, D, R1, hask1, hst1, hin, hD, rfl⟩
   dsimp only at R1 hask1 hst1 hin ⊢
   unfold eval.query.world.World.round_loop.body
   refine spec_bind (top_spec R1.stack) ?_
@@ -1154,7 +1226,7 @@ theorem round_loop_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (
     obtain ⟨τ, hτ, -⟩ := R1.todo _ List.mem_cons_self
     simp only
     refine spec_bind (round_step_spec hS hrep hδ hag R1 hst1.wf hτ hask1) ?_
-    rintro ⟨r, W2, heap2⟩ hr
+    rintro ⟨r, W2, heap2, ⟨⟩⟩ hr
     simp only [uncurry]
     cases r with
     | Err s =>
@@ -1207,43 +1279,50 @@ theorem round_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag :
     (hwf : WfHeap nodes heap)
     {id0 : Usize} {π : Place} (hπ : ps[id0.val]? = some π)
     (hg : Late.GoodP w c.ann π) (hfin : W.finished.val[id0.val]? = some false) :
-    eval.query.world.World.round W heap id0 ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2 ps' [] ∧
-          Asked nodes r.2.1 r.2.2 ps' [] [] ∧
-          RStep nodes W heap ps r.2.1 r.2.2 ps' ∧ r.2.1.finished.val[id0.val]? = some true
+    eval.query.world.World.round Lemma_irEvalQueryWorldRoundBuffer W heap id0 () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2.1 ps' [] ∧
+          Asked nodes r.2.1 r.2.2.1 ps' [] [] ∧
+          RStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧ r.2.1.finished.val[id0.val]? = some true
       | .Err s => s = .Index ⦄ := by
   unfold eval.query.world.World.round
   have hid : id0.val < ps.length := (List.getElem?_eq_some_iff.mp hπ).1
   have hroom := R.core.placesRoom
   have hbig := usize_big
-  have hnw : ∀ j : Nat, W.waiting.val[j]? ≠ some true := fun j h => by
-    have := R.waits j h
-    cases this
   refine spec_bind (push_spec R.stack id0 (by omega)) ?_
-  intro ns hns
-  have R0 : RoundRep nodes c w C { W with stack := ns } heap ps [id0.val] :=
-    { core := { R.core with }
-      stack := by simpa using hns
-      wanted := R.wanted
-      making := R.making.same rfl rfl rfl rfl
-      todo := fun i hi => by
-        simp only [List.mem_singleton] at hi
-        subst hi
-        exact ⟨π, hπ, hg, hfin⟩
-      waits := fun i hi => absurd hi (hnw i)
-      chain := List.pairwise_singleton _ _ }
-  have hnil : ∀ (i : Nat) (v : alloc.vec.Vec eval.outcome.Place), W.asked.val[i]? = some v →
-      v.val = [] := fun i v hv => by
-    by_contra h
-    exact hnw i ((hask i v hv).2.1 h)
-  refine spec_mono (round_loop_spec hS hrep hδ hag R0 hwf (id0 := id0.val) (by simp)
-    fun i v hv => by simp [hnil i v hv]) ?_
-  rintro ⟨r, W1, heap1⟩ hr
+  rintro ⟨rstack,ns,⟨⟩⟩ ⟨hrstack,hns⟩
+  dsimp only at hrstack hns
+  subst rstack
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨R0,asked⟩ := round_seed R hask hπ hg hfin (ns := ns) (by simpa using hns)
+  refine spec_mono (round_loop_spec hS hrep hδ hag R0 hwf (id0 := id0.val) (by simp) asked) ?_
+  rintro ⟨r, W1, heap1, ⟨⟩⟩ hr
   cases r with
   | Err s => exact hr
   | Ok u =>
     obtain ⟨ps1, h1, h0, h2, h3⟩ := hr
     exact ⟨ps1, h1, h0, ⟨⟨h2.heap, h2.wf, h2.ctx, h2.kind, h2.places, h2.ways, h2.finished⟩, h2.later⟩, h3⟩
+
+theorem round_place_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust) (hag : Again w)
+    {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
+    (R : RoundRep nodes c w C W heap ps []) (hask : Asked nodes W heap ps [] [])
+    (hwf : WfHeap nodes heap)
+    {id : Usize} {π : Place} (hπ : ps[id.val]? = some π) (hg : Late.GoodP w c.ann π) :
+    eval.query.world.World.round_place Lemma_irEvalQueryWorldRoundBuffer W heap id () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2.1 ps' [] ∧
+          Asked nodes r.2.1 r.2.2.1 ps' [] [] ∧ RStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧
+          r.2.1.finished.val[id.val]? = some true
+      | .Err s => s = .Index ⦄ := by
+  have hil : id.val < W.finished.val.length := by
+    rw [R.core.finishedLen]; exact (List.getElem?_eq_some_iff.mp hπ).1
+  unfold eval.query.world.World.round_place
+  rw [vec_index_ok (List.getElem?_eq_getElem hil), bind_ok]
+  cases hb : W.finished.val[id.val] with
+  | true =>
+    simp only [↓reduceIte, spec_ok]
+    exact ⟨ps, R, hask, .refl hwf, by rw [List.getElem?_eq_getElem hil, hb]⟩
+  | false =>
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    exact round_spec hS hrep hδ hag R hask hwf hπ hg (by rw [List.getElem?_eq_getElem hil, hb])
 
 /-- **`World::round_places`**: the record of every place that the round reads late, among them those
 that it finds on the way. -/
@@ -1251,21 +1330,21 @@ theorem round_places_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     {W : eval.query.world.World} {heap : eval.heap.Heap} {ps : List Place}
     (R : RoundRep nodes c w C W heap ps []) (hask : Asked nodes W heap ps [] [])
     (hwf : WfHeap nodes heap) :
-    eval.query.world.World.round_places W heap ⦃ r => match r.1 with
-      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2 ps' [] ∧
-          Asked nodes r.2.1 r.2.2 ps' [] [] ∧ RStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+    eval.query.world.World.round_places Lemma_irEvalQueryWorldRoundBuffer W heap () ⦃ r => match r.1 with
+      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2.1 ps' [] ∧
+          Asked nodes r.2.1 r.2.2.1 ps' [] [] ∧ RStep nodes W heap ps r.2.1 r.2.2.1 ps' ∧
           ∀ i ∈ r.2.1.later.items.val.map (·.val), r.2.1.finished.val[i]? = some true
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
   unfold eval.query.world.World.round_places eval.query.world.World.round_places_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.World × eval.heap.Heap × Usize => Usize.max - x.2.2.val)
+    (measure := fun x : eval.query.world.World × eval.heap.Heap × Unit × Usize => Usize.max - x.2.2.2.val)
     (inv := fun x => ∃ ps1, RoundRep nodes c w C x.1 x.2.1 ps1 [] ∧ Asked nodes x.1 x.2.1 ps1 [] [] ∧
-      RStep nodes W heap ps x.1 x.2.1 ps1 ∧ ∀ (j i : Nat), j < x.2.2.val →
+      RStep nodes W heap ps x.1 x.2.1 ps1 ∧ ∀ (j i : Nat), j < x.2.2.2.val →
         (x.1.later.items.val.map (·.val))[j]? = some i → x.1.finished.val[i]? = some true)
   swap
   · exact ⟨ps, R, hask, .refl hwf, fun j i h => by simp at h⟩
-  rintro ⟨W1, heap1, k⟩ ⟨ps1, R1, hask1, hst1, hdone⟩
+  rintro ⟨W1, heap1, ⟨⟩, k⟩ ⟨ps1, R1, hask1, hst1, hdone⟩
   dsimp only at R1 hask1 hst1 hdone ⊢
   unfold eval.query.world.World.round_places_loop.body
   obtain ⟨xs, hxs, hxg⟩ := R1.core.later
@@ -1290,23 +1369,8 @@ theorem round_places_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hkid : (W1.later.items.val.map (·.val))[k.val]? = some id.val := by
     rw [List.getElem?_map, hid]; rfl
   obtain ⟨π, hπ, hg⟩ := hxg id.val (by rw [← hxs.1]; exact List.mem_of_getElem? hkid)
-  have hil : id.val < W1.finished.val.length := by
-    rw [R1.core.finishedLen]; exact (List.getElem?_eq_some_iff.mp hπ).1
-  refine spec_bind (Pₘ := fun r => match r.1 with
-      | .Ok _ => ∃ ps', RoundRep nodes c w C r.2.1 r.2.2 ps' [] ∧
-          Asked nodes r.2.1 r.2.2 ps' [] [] ∧ RStep nodes W1 heap1 ps1 r.2.1 r.2.2 ps' ∧
-          r.2.1.finished.val[id.val]? = some true
-      | .Err s => s = .Index) ?_ ?_
-  · unfold eval.query.world.World.round_place
-    rw [vec_index_ok (List.getElem?_eq_getElem hil), bind_ok]
-    cases hb : W1.finished.val[id.val] with
-    | true =>
-      simp only [↓reduceIte, spec_ok]
-      exact ⟨ps1, R1, hask1, .refl hst1.wf, by rw [List.getElem?_eq_getElem hil, hb]⟩
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      exact round_spec hS hrep hδ hag R1 hask1 hst1.wf hπ hg (by rw [List.getElem?_eq_getElem hil, hb])
-  rintro ⟨r, W2, heap2⟩ hr
+  refine spec_bind (round_place_spec hS hrep hδ hag R1 hask1 hst1.wf hπ hg) ?_
+  rintro ⟨r, W2, heap2, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err s =>

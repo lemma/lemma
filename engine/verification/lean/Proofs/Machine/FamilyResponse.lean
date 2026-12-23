@@ -107,7 +107,7 @@ def SelectsFamily (host : eval.storage.Storage M) (m : Execution.Machine)
   ∀ {memo : eval.outcome.Memo} {roots : alloc.vec.Vec eval.outcome.Place}
     {finished : eval.heap.Heap} {E : List Entry} {R D : Definition}
     {member : MemberDecl} {label : Usize} {j : Instance},
-    eval.try_eval_with_roots host ctx heap initial = ok (.Ok (memo,roots),finished) →
+    eval.evaluate_reserved host ctx heap initial = ok (.Ok (memo,roots),finished) →
     TotalLaw c E → c.prog.definitions[c.prog.root]? = some R →
     R.member label.val = some member →
     Memo.ofEntries E ⟨c.rootInstance.frame member.label, member.expr⟩ = some (.val (.inst j)) →

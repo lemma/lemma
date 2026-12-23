@@ -1,0 +1,7 @@
+spec fx
+data rate: number
+data money: measure
+    -> unit gbp: rate
+    -> unit usd: rate
+data items: money list
+rule total: items -> sum

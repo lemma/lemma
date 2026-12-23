@@ -38,26 +38,42 @@ pub(crate) fn take_path_steps() -> usize {
 
 /// The parts of a key, the first first.
 pub fn path_segments(heap: &Heap, path: usize) -> Vec<Seg> {
-    let mut back = Vec::new();
-    let mut current = path;
-    while current != 0 {
-        match &heap.cells[current] {
-            Cell::PathPush(before, seg) => {
-                #[cfg(test)]
-                count_path_step();
-                back.push(*seg);
-                current = *before;
+    match try_path_segments(heap, path, &mut Direct) {
+        Ok(parts) => parts,
+        Err(_) => panic!("BUG: direct path storage cannot refuse a write"),
+    }
+}
+
+fn path_step(heap: &Heap, path: usize) -> Option<(usize, Seg)> {
+    match heap.cells[path] {
+        Cell::PathEnd => None,
+        Cell::PathPush(before, part) => {
+            #[cfg(test)]
+            count_path_step();
+            Some((before, part))
+        }
+        _ => panic!("BUG: a path id is the empty key or a push"),
+    }
+}
+
+pub(crate) fn try_path_segments<M: Slot<Seg>>(
+    heap: &Heap,
+    mut path: usize,
+    host: &mut M,
+) -> Result<Vec<Seg>, Stop> {
+    let mut parts = Vec::new();
+    loop {
+        match path_step(heap, path) {
+            None => {
+                parts.reverse();
+                return Ok(parts);
             }
-            _ => panic!("BUG: a path id is the empty key or a push"),
+            Some((before, part)) => {
+                host.store(&mut parts, part)?;
+                path = before;
+            }
         }
     }
-    let mut forward = Vec::new();
-    let mut i = back.len();
-    while i > 0 {
-        i -= 1;
-        forward.push(back[i]);
-    }
-    forward
 }
 
 /// The key of the first `count` parts of a list of parts.
@@ -177,6 +193,11 @@ pub fn frame_is_bare(heap: &Heap, frame: usize) -> bool {
 
 /// The thunk that the binder at a position is bound to, the nearest first: Lean `Φ.binders[k]?`.
 pub fn frame_binder(heap: &Heap, frame: usize, k: usize) -> Option<usize> {
+    frame_binding(heap, frame, k).map(|binding| binding.thunk)
+}
+
+/// The binding at depth `k`, counting from the innermost list.
+pub(super) fn frame_binding(heap: &Heap, frame: usize, k: usize) -> Option<Bind> {
     let mut current = frame;
     let mut i = 0;
     let mut found = None;
@@ -186,7 +207,7 @@ pub fn frame_binder(heap: &Heap, frame: usize, k: usize) -> Option<usize> {
             Cell::FrameRoot(_, _) => done = true,
             Cell::Frame(_, _, b, parent) => {
                 if i == k {
-                    found = Some(b.thunk);
+                    found = Some(*b);
                     done = true;
                 } else {
                     current = *parent;
@@ -199,34 +220,29 @@ pub fn frame_binder(heap: &Heap, frame: usize, k: usize) -> Option<usize> {
     found
 }
 
-/// The binders of a frame, the nearest first.
-fn frame_binds(heap: &Heap, frame: usize) -> Vec<Bind> {
-    let mut binds = Vec::new();
-    let mut current = frame;
-    let mut done = false;
-    while !done {
-        match &heap.cells[current] {
-            Cell::FrameRoot(_, _) => done = true,
-            Cell::Frame(_, _, b, parent) => {
-                binds.push(*b);
-                current = *parent;
-            }
-            _ => panic!("BUG: a frame id is a frame"),
-        }
+/// The positions of the list elements bound in a frame, nearest first.
+pub fn frame_positions(heap: &Heap, frame: usize) -> Vec<usize> {
+    match try_positions(heap, frame, &mut Direct) {
+        Ok(rows) => rows,
+        Err(_) => panic!("BUG: direct position collection cannot be refused"),
     }
-    binds
 }
 
-/// The positions of the list elements that the binders are bound to, the nearest first.
-pub fn frame_positions(heap: &Heap, frame: usize) -> Vec<usize> {
-    let binds = frame_binds(heap, frame);
+pub(crate) fn try_positions<M: Slot<usize>>(
+    heap: &Heap,
+    mut frame: usize,
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
     let mut positions = Vec::new();
-    let mut i = 0;
-    while i < binds.len() {
-        positions.push(binds[i].position);
-        i += 1;
+    loop {
+        match enclosing_parent(heap, frame) {
+            None => return Ok(positions),
+            Some((row, parent)) => {
+                host.store(&mut positions, row.position)?;
+                frame = parent;
+            }
+        }
     }
-    positions
 }
 
 /// The list elements that enclose a place: the operator that binds each, and the position.
@@ -355,7 +371,7 @@ pub fn element(heap: &mut Heap, value: usize, k: usize) -> usize {
     }
 }
 
-pub(super) trait RowBuffer {
+pub(crate) trait RowBuffer {
     fn table_element(&mut self, heap: &mut Heap, instance: usize) -> Result<usize, Stop>;
 }
 
@@ -373,7 +389,7 @@ impl<M: Storage> RowBuffer for M {
     }
 }
 
-pub(super) fn try_element<M: RowBuffer>(
+pub(crate) fn try_element<M: RowBuffer>(
     heap: &mut Heap,
     value: usize,
     k: usize,
@@ -422,7 +438,7 @@ pub fn num_of(heap: &Heap, value: usize) -> Option<Rational> {
     }
 }
 
-pub(super) fn try_num_of<M: TableBuffer<u32>>(
+pub(crate) fn try_num_of<M: TableBuffer<u32>>(
     heap: &Heap,
     value: usize,
     host: &mut M,

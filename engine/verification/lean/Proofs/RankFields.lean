@@ -446,7 +446,7 @@ theorem rf_project {c : Ctx} {A : Annotations} (hS : StructuralSetup c A) (Φ : 
       obtain ⟨D', m', jj, hD', hm', hty', hjj, hpath⟩ := hr
       have hp : j.path = Φ.instance.path ++ [.label m'.label, .position jj] := by
         rw [hpath]; rfl
-      exact ⟨m'.label, jj, hp, hreq.1 _ _ _ hp⟩
+      exact ⟨by rw [hpath]; rfl, m'.label, jj, hp, hreq.1 _ _ _ hp⟩
   · exact RkP.of_good (Ctx.tiedP_member hD hmem hs) (FrameRk.move ⟨S1, hSj, hcl1⟩ rfl rfl)
 
 end Lemma.Ir

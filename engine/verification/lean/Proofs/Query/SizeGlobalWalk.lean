@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.SizeWide
+public import Proofs.Query.GlobalReadWrites
 public import Proofs.Query.SizeGlobal
 public import Proofs.Query.WorkCaps
 
@@ -9,6 +10,7 @@ a made instance, and an instance is visited again only after a made place more i
 
 @[expose] public section
 
+open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Size
@@ -56,21 +58,23 @@ theorem global_step_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     (hI : InstanceRep nodes heap i.val I) {d l : Nat} {units : Slice (Usize × Usize × Usize)}
     (hu : UnitsOk c d l units.val) {leads : Slice Bool} (hL : LeadsOk c d l leads.val)
     (hg : globalChildren C units.val.length ≤ g) :
-    Post (eval.query.world.World.global_step wd heap i units leads) fun r =>
+    Post (eval.query.world.World.global_step Lemma_irEvalQueryWorldRoundBuffer wd heap i units leads ()) fun r =>
       OnErr r.1 (Full (owed c S P rt (b + g) wd heap ps + g)) ∧
-        ∀ t, r.1 = .Ok t → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2 ps' ∧
-          owed c S P rt (b + g) r.2.1 r.2.2 ps' ≤ owed c S P rt (b + g) wd heap ps + g ∧ GStep nodes wd heap ps r.2.1 r.2.2 ps' ∧
-          Stepped nodes c d l r.2.2 ps' I t.1.val t.2 ∧ t.1.val.length ≤ globalApps C + globalRows C := by
+        ∀ t, r.1 = .Ok t → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2.1 ps' ∧
+          owed c S P rt (b + g) r.2.1 r.2.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + g ∧ GStep nodes wd heap ps r.2.1 r.2.2.1 ps' ∧
+          Stepped nodes c d l r.2.2.1 ps' I t.1.val t.2 ∧ t.1.val.length ≤ globalApps C + globalRows C := by
   unfold eval.query.world.World.global_step eval.query.world.World.global_step_loop
   refine post_loop (fun x => ∃ ps', Rest C ctx nodes c S x.1 x.2.1 ps' ∧
-      GStep nodes wd heap ps x.1 x.2.1 ps' ∧ (x.2.2 = none → owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps) ∧
-      ∀ t, x.2.2 = some t → owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + g ∧
+      GStep nodes wd heap ps x.1 x.2.1 ps' ∧ (x.2.2.2 = none → owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps) ∧
+      ∀ t, x.2.2.2 = some t → owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + g ∧
         Stepped nodes c d l x.2.1 ps' I t.1.val t.2 ∧ t.1.val.length ≤ globalApps C + globalRows C)
     ⟨ps, R, .refl R,
       fun _ => Nat.le_refl _, fun _ h => by cases h⟩ ?_
-  rintro ⟨W1, heap1, out⟩ ⟨ps1, R1, hst, hn, ho⟩
+  rintro ⟨W1, heap1, ⟨⟩, out⟩ ⟨ps1, R1, hst, hn, ho⟩
   dsimp only at R1 hst hn ho
   unfold eval.query.world.World.global_step_loop.body
+  simp only [direct_new_ids, Std.bind_assoc, uncurry, bind_ok,
+    Lemma.Link.QueryWorld.branch_ok']
   cases out with
   | some t =>
     simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte]
@@ -91,8 +95,8 @@ theorem global_step_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   have hcalm := global_children_calm W1 heap1 i units leads s0 ⟨R1.rep.idle.2.2.1, R1.rep.idle.2.2.2⟩
   refine post_bind (post_and (post_spec (hcalm.spec (global_children_spec V.setup V.rep A hnl hi
     (heapExtends_instance hst.heap hI) hu hL (PlacesOf.empty hs0))))
-    (eval_query_world_World_global_children R1.held i units leads s0)) ?_
-  rintro ⟨r, W2, heap2, mine⟩ ⟨⟨hr, hc⟩, ⟨e2, z2⟩, hl, -⟩
+    (eval_query_world_World_try_global_children R1.held i units leads s0)) ?_
+  rintro ⟨r, W2, heap2, mine, ⟨⟩⟩ ⟨⟨hr, hc⟩, ⟨e2, z2⟩, hl, -⟩
   dsimp only at hr hc e2 z2 hl ⊢
   have z2 := z2.mono hg
   have y2 := z2.size
@@ -132,6 +136,7 @@ theorem global_step_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
         (M0 := rt.path) (J := rt.ask) M z2.met
       rw [← owed_add]; unfold owed wideDue due; rw [hcnt]; omega
     have hg1 : g ≤ (P - W2.finished.val.count true) * g := Nat.le_mul_of_pos_left _ (by omega)
+    simp only [try_ensure_direct, Std.bind_assoc,uncurry,bind_ok]
     refine post_bind (ensure_owed V R2 hp hmρ) ?_
     rintro ⟨r, W3, heap3⟩ ⟨e3, h3⟩
     dsimp only at e3 h3 ⊢
@@ -181,7 +186,7 @@ theorem met_length (V : WideEnv C ctx nodes c S P rt b) (hwf : WfHeap nodes heap
   rw [← h1]
   exact V.insts h2 fun i hi => (h3 i hi).1
 
-/-- **`World::global_walk`** -/
+/-- **`World::try_global_walk`** -/
 theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx nodes c S wd heap ps)
     {id : Usize} (hπ : ps[id.val]? = some π) (hpi : PlaceRep nodes heap pi π)
     (hm : Late.MadeP (wide c) c.ann S π) (hnl : ¬ LeafW (c.widening c.ann) π) {d l : Nat}
@@ -190,32 +195,26 @@ theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     {gw : eval.query.world.GlobalWalk} (hix : Indexed gw.index gw.insts.val)
     (hin : ∀ x ∈ gw.insts.val, ∃ κ I rs, AInstanceAt (c.widening c.ann) κ I rs ∧ InstanceRep nodes heap x.val I)
     (h0 : gw.steps.val = []) :
-    Post (eval.query.world.World.global_walk wd heap units leads gw) fun r =>
+    Post (eval.query.world.World.try_global_walk Lemma_irEvalQueryWorldRoundBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) wd heap units leads gw ()) fun r =>
       OnErr r.1 (Full (owed c S P rt (b + g) wd heap ps + C.walk * g)) ∧
         ∀ u, r.1 = .Ok u → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2.1 ps' ∧
           owed c S P rt (b + g) r.2.1 r.2.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + C.walk * g ∧
           GStep nodes wd heap ps r.2.1 r.2.2.1 ps' := by
-  unfold eval.query.world.World.global_walk eval.query.world.World.global_walk_loop
-  refine post_bind (P := fun r => OnErr r.1 (Full (owed c S P rt (b + g) wd heap ps + C.walk * g)) ∧
-        ∀ u, r.1 = .Ok u → ∃ ps', Rest C ctx nodes c S r.2.1 r.2.2.1 ps' ∧
-          owed c S P rt (b + g) r.2.1 r.2.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + C.walk * g ∧
-          GStep nodes wd heap ps r.2.1 r.2.2.1 ps') ?_ ?_
-  swap
-  · rintro ⟨r, W1, heap1, v, kt, v1, v2⟩ h
-    exact post_ok.mpr h
+  unfold eval.query.world.World.try_global_walk eval.query.world.World.try_global_walk_loop
   refine post_loop (fun x => ∃ ps', Rest C ctx nodes c S x.1 x.2.1 ps' ∧ GStep nodes wd heap ps x.1 x.2.1 ps' ∧
-      owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + x.2.2.2.val * g ∧
+      owed c S P rt (b + g) x.1 x.2.1 ps' ≤ owed c S P rt (b + g) wd heap ps + x.2.2.2.2.val * g ∧
       Indexed x.2.2.1.index x.2.2.1.insts.val ∧
       (∀ y ∈ x.2.2.1.insts.val, ∃ κ I rs, AInstanceAt (c.widening c.ann) κ I rs ∧
-        InstanceRep nodes x.2.1 y.val I) ∧ x.2.2.1.steps.val.length ≤ x.2.2.2.val * g ∧
-      x.2.2.2.val ≤ x.2.2.1.insts.val.length)
+        InstanceRep nodes x.2.1 y.val I) ∧ x.2.2.1.steps.val.length ≤ x.2.2.2.2.val * g ∧
+      x.2.2.2.2.val ≤ x.2.2.1.insts.val.length)
     ⟨ps, R, .refl R,
       by simp, hix, hin, by simp [h0], by simp⟩ ?_
-  rintro ⟨W1, heap1, gw1, k⟩ ⟨ps1, R1, hst, h1, h2, h3, h4, h5⟩
+  rintro ⟨W1, heap1, gw1, ⟨⟩, k⟩ ⟨ps1, R1, hst, h1, h2, h3, h4, h5⟩
   dsimp only at R1 hst h1 h2 h3 h4 h5
   have hmet := met_length V R1.wf hm h2.nodup h3
   have hkg : k.val * g ≤ C.walk * g := Nat.mul_le_mul_right _ (h5.trans hmet)
-  unfold eval.query.world.World.global_walk_loop.body
+  unfold eval.query.world.World.try_global_walk_loop.body
   dsimp only
   split
   swap
@@ -236,7 +235,7 @@ theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   obtain ⟨κ, I, rs, hi, hI⟩ := h3 x (List.mem_of_getElem? hx)
   refine post_bind (global_step_owed V R1 (QueryWays.pre_get hst.places hπ)
     (heapExtends_place hst.heap hpi) hm hnl hi hI hu hL hg) ?_
-  rintro ⟨r, W2, heap2⟩ ⟨e2, h6⟩
+  rintro ⟨r, W2, heap2, ⟨⟩⟩ ⟨e2, h6⟩
   dsimp only at e2 h6 ⊢
   refine post_branch (fun t hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
@@ -244,6 +243,8 @@ theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   obtain ⟨ps2, R2, g1, hst2, ⟨-, hkids, hcl⟩, hlen⟩ := h6 t rfl
   obtain ⟨children, mine⟩ := t
   dsimp only at hkids hcl hlen ⊢
+  simp only [Lemma_irPlanTypingSlot, Lemma_irPlanTypingSlot.store, Std.bind_assoc,
+    uncurry, bind_ok, Lemma.Link.QueryWorld.branch_ok']
   refine post_bind (post_true _) fun o1 _ => ?_
   have hdv : (alloc.vec.Vec.deref children).val = children.val := by simp [alloc.vec.Vec.deref]
   have hcell : ∀ {i : Nat} {J : Instance}, InstanceRep nodes heap2 i J → i < heap2.cells.val.length := by
@@ -260,7 +261,10 @@ theorem global_walk_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
       exact ⟨hcell h2, _, h3⟩) (by rw [hdv]; dsimp only; omega))) ?_
   · obtain ⟨_, J, _, -, hJ⟩ := h3 y hy
     exact hcell (heapExtends_instance hst2.heap hJ)
-  rintro gw2 ⟨-, hix1, hpre, hfrom, new, hsteps, hnew⟩
+  rintro ⟨res, gw2, ⟨⟩⟩ ⟨hs, -, hix1, hpre, hfrom, new, hsteps, hnew⟩
+  dsimp only at hs
+  subst res
+  simp only [uncurry, Lemma.Link.QueryWorld.branch_ok', bind_ok]
   rw [hdv] at hfrom hnew
   dsimp only at hpre hfrom hsteps
   refine post_bind (HAdd_hAdd _ _) fun k2 hk2 => post_ok.mpr ?_
@@ -308,19 +312,16 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   have hwe : WfExprs nodes := by rw [← R.rep.nodesEq]; exact R.rep.wfCtx.1.1
   unfold eval.query.world.World.unit_places unitAdds
   obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads V.setup V.rep hctx R.rep.wfCtx hu
-  rw [e1, bind_ok]
-  simp only
-  rw [e2, bind_ok]
-  simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
-  dsimp only [uncurry]
-  rw [e3, bind_ok]
+  simp only [eval.query.world.World.try_unit_places,Lemma_irEvalQueryGraphUnitSites.unit_sites,
+    e1,e2,Std.bind_assoc,uncurry,bind_ok,QueryWorld.branch_ok',alloc.vec.Vec.deref_mut,lift,e3]
   rw [show ({ slice := t1.slice } : alloc.vec.Vec Bool) = t1 from rfl, e4, bind_ok]
   have hle := held_le_owed (c := c) (S := S) (P := P) (rt := rt) (b := b + g) wd heap ps
   refine post_bind (post_and (post_spec (Machine.room_spec _)) (eval_storage_room _)) ?_
   rintro r0 ⟨hr0, e0⟩
   refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
-  · refine post_residual (post_ok.mpr ⟨Full.mono e0 ?_, fun _ h => by cases h⟩)
+  · simp only [WorldId.from_err,bind_ok,uncurry]
+    refine post_ok.mpr ⟨Full.mono e0 ?_, fun _ h => by cases h⟩
     unfold held at hle
     simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
     omega
@@ -328,7 +329,9 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
   have hrootn : NatRep wd.ctx.program.root c.prog.root := hV.prog.2.2.1
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) R.wf (by omega) R.rep.small hrootn (.nil R.wf.1 : PathRep heap (0#usize).val [])
-  rw [hmk, bind_ok]
+  simp only [Lemma_irEvalStepsApplicationBuffer.instance,hmk,uncurry,bind_ok,
+    Lemma_irEvalTableIndexBuffer.index,Lemma_irPlanTypingSlot.store,Lemma_irEvalTableIndexBuffer.remember,
+    Std.bind_assoc,QueryWorld.branch_ok']
   have R1 := R.longer hext hwf1 hsm
   have h1 : owed c S P rt (b + g) wd heap1 ps ≤ owed c S P rt (b + g) wd heap ps + 1 := by
     unfold owed wideDue due held; omega
@@ -346,14 +349,24 @@ theorem unit_places_owed (V : WideEnv C ctx nodes c S P rt b) (R : Rest C ctx no
     rw [hvv', List.mem_singleton] at hx
     subst hx
     exact ⟨[], _, [], .root, hrootr⟩
-  rintro ⟨r, W2, heap2, gw⟩ ⟨e5, h5⟩
+  rintro ⟨r, W2, heap2, gw, ⟨⟩⟩ ⟨e5, h5⟩
   dsimp only at e5 h5 ⊢
   refine post_branch (fun _ hr => ?_) (fun e hr => ?_) <;> subst hr
   swap
-  · exact post_residual (post_ok.mpr ⟨Full.mono e5 (by omega), fun _ h => by cases h⟩)
+  · simp only [WorldId.from_err,bind_ok,uncurry]
+    exact post_ok.mpr ⟨Full.mono e5 (by omega), fun _ h => by cases h⟩
   obtain ⟨ps2, R2, h6, hst⟩ := h5 _ rfl
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
-  refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok,QueryWorld.branch_ok']
+  refine post_bind (post_true _) fun t _ => post_bind (direct_own_writes _ t) ?_
+  rintro ⟨res1,out1,⟨⟩⟩ ⟨marks,yes⟩
+  change res1 = _ at yes
+  subst res1
+  simp only [bind_ok,QueryWorld.branch_ok',Std.bind_assoc]
+  refine post_bind (post_true _) fun _ _ => post_bind (direct_edge_writes _ _ out1) ?_
+  rintro ⟨res2,out2,⟨⟩⟩ ⟨u,yes⟩
+  change res2 = _ at yes
+  subst res2
+  simp only [uncurry,bind_ok,QueryWorld.branch_ok']
   exact post_ok.mpr ⟨trivial, fun _ _ => ⟨ps2, R2, by dsimp only; omega,
     ⟨⟨heapExtends_trans hext hst.heap, hst.wf, hst.ctx, hst.kind, hst.places, hst.ways, hst.finished⟩,
       hst.globals⟩⟩⟩
@@ -369,12 +382,14 @@ theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind
   have hsize : Post (eval.query.world.World.keep_globals wd d l out) fun r =>
       OnErr r.1 (Full (owed c S P rt b wd heap ps)) ∧ held r.2 heap ≤ held wd heap + 1 ∧
         ∀ u, r.1 = .Ok u → ∃ v, Inserted wd.globals (d, l, 0#usize) v (true, r.2.globals) := by
-    unfold eval.query.world.World.keep_globals
+    unfold eval.query.world.World.keep_globals eval.query.world.World.try_keep_globals
+    simp only [Std.bind_assoc]
     refine post_bind (post_and (post_spec (Machine.room_spec _)) (eval_storage_room _)) ?_
     rintro r0 ⟨hr0, h0⟩
     refine post_branch (fun o hr => ?_) (fun e hr => ?_) <;> subst hr
     swap
-    · refine post_residual (post_ok.mpr ⟨Full.mono h0 ?_, by dsimp only; omega, fun _ h => by cases h⟩)
+    · simp only [WorldId.from_err,bind_ok,uncurry]
+      refine post_ok.mpr ⟨Full.mono h0 ?_, by dsimp only; omega, fun _ h => by cases h⟩
       have := held_le_owed (c := c) (S := S) (P := P) (rt := rt) (b := b) wd heap ps
       unfold held at this
       simp only [alloc.vec.Vec.len_val, alloc.vec.Vec.length]
@@ -382,6 +397,7 @@ theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind
     have hgl : wd.global_sets.val.length ≤ heapRoom := by simpa using hr0
     have hbig := usize_big
     obtain ⟨⟨hgw, hge⟩, -⟩ := R.rep.globals hkind
+    simp only [plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.remember,Std.bind_assoc]
     refine post_bind (post_spec (insert_spec' wd.globals (d, l, 0#usize) _ hgw fun _ => by omega)) ?_
     rintro ⟨fresh, kt⟩ ⟨hins, -⟩
     have hfresh : fresh = true := by
@@ -391,6 +407,9 @@ theorem keep_globals_owed (R : Rest C ctx nodes c S wd heap ps) (hkind : wd.kind
         rw [keyGet_eq, Option.map_eq_none_iff, List.find?_eq_none] at hnew
         exact hnew e he (by simp [keyIs, hek])
     subst hfresh
+    simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,
+      Link.WorldStorage.try_copy_eq,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+      Std.bind_assoc]
     refine post_bind (post_true _) fun is _ => post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun v hv => ?_
     refine post_ok.mpr ⟨trivial, ?_, fun _ _ => ⟨_, hins⟩⟩
     unfold held

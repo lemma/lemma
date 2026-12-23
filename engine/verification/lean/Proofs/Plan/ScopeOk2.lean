@@ -53,7 +53,7 @@ theorem scopeA_closed {rp : ir.program.Program} {P : Program} (hP : ProgramRep r
     have hMR : MemberRep rp.exprs.nodes.val m ((P.definitions[f.val]'hfP).members[i.val]) := by
       rw [hm]; exact forall₂_getElem hD'.1 hi hiD
     have hexp : ExprRep rp.exprs.nodes.val m.expr.val
-        ((P.definitions[f.val]'hfP).members[i.val]).expr := hMR.2.2.2
+        ((P.definitions[f.val]'hfP).members[i.val]).expr := hMR.2.2.2.1
     obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hexp
     have hlt0 : m.expr.val < rp.exprs.nodes.val.length := (List.getElem?_eq_some_iff.mp hn0).1
     step as ⟨n, hn⟩

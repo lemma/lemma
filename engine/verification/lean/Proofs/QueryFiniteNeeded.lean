@@ -2,6 +2,7 @@ module
 public import Proofs.QueryFinitePattern
 public import Proofs.QueryFiniteNeededWorld
 public import Proofs.PlacedLaw
+public import Proofs.QueryStepFacts
 
 /-! The pattern of `needed` (prefix `finN`). The first row at the position `0` on the path
 of an instance (`finPOpenRows`) is of a list that the request gives no rows of: at the root, under
@@ -105,10 +106,38 @@ theorem finN_hyp_widening (c : Ctx) (A : Annotations) :
   row := fun _ l j hp => finN_open_row l j hp
   app := fun _ n ps hp => finN_open_app n ps hp
   supplied := by
-    intro Φ l T dd _ _ q l0 rest he
-    have := congrArg List.length he
-    simp only [rowPath, List.length_append, List.length_cons, List.length_nil] at this
-    omega
+    intro Φ l T dd hs _ hp
+    unfold World.possibleRow
+    split
+    · intro q l0 rest he
+      have := congrArg List.length he
+      simp only [Instance.path, rowPath, List.length_append, List.length_cons, List.length_nil] at this
+      omega
+    change finPOpenRows c (Φ.instance.path ++ [.label l, .position 0])
+    refine finN_open_append hp ?_
+    intro q l0 rest he hle hq n hr
+    have hi := finN_at_zero he hle
+    have len : Φ.instance.path.length = q.length := by
+      have h := congrArg List.length he
+      simp only [List.length_append, List.length_cons, List.length_nil] at h
+      by_contra hn
+      rw [show q.length + 1 - Φ.instance.path.length = 0 by omega] at hi
+      cases hi
+    rw [List.append_assoc] at he
+    obtain ⟨eq, tail⟩ := List.append_inj he len
+    simp at tail
+    subst q
+    rw [← tail.1] at hr
+    change c.req (Φ.keyOf l) = some (.rows n) at hr
+    rcases hs with ⟨k, hm, hn, -⟩ | ⟨rv, f, hv, _, hf, _⟩
+    · have h0 : Segment.position 0 ∉ Φ.keyOf l := by simp [Frame.keyOf, hq]
+      rw [Key.eq_of_matches h0 hm] at hn
+      rw [hn] at hr
+      cases hr
+    · change c.req (Φ.keyOf l) = some rv at hv
+      rw [hr] at hv
+      cases hv
+      cases hf
 
 /-! ## The answer -/
 

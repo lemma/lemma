@@ -107,7 +107,7 @@ theorem roots_members_spec (rp : ir.program.Program) (ra : ir.annotations.Annota
         simp [memberRootsL]
       simp only [Option.toList_some]
       rw [this, ← List.append_assoc]
-      exact List.rel_append hcur (List.Forall₂.cons ⟨hmrep.2.2.2, har⟩ List.Forall₂.nil)
+      exact List.rel_append hcur (List.Forall₂.cons ⟨hmrep.2.2.2.1, har⟩ List.Forall₂.nil)
     · simp only [hlt, ↓reduceIte, spec_ok]
       have : i.val = D.members.length := by
         have : ¬ i.val < rd.members.val.length := fun h => hlt ((vec_len_lt rd.members i).mpr h)

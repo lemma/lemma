@@ -146,7 +146,7 @@ Quantity cannot enable a successful total. Supplying it can establish a Boolean 
 - [ ] Re-establish Covering, SourceCoverage, Shrinking, Irrelevance, ExplanationIrrelevance, Done, Unavoidable and SourcesComplete.
 - [ ] Audit empty-request guarantees and structural completeness. State precisely which probe expressions the proved fragment covers.
 - [ ] Preserve polynomial complexity objectives. Avoid exhaustive assignment enumeration.
-- [ ] Preserve both strict-failure regressions in [missing_data_exact.rs](engine/tests/missing_data_exact.rs). Ordinary expressions must continue to exclude explanation-only inputs under the corrected query semantics.
+- [x] Preserve both strict-failure regressions in [missing_data_exact.rs](engine/tests/missing_data_exact.rs). Ordinary expressions must continue to exclude explanation-only inputs under the corrected query semantics.
 
 ## 6. Phase 4. Rust Core implementation
 

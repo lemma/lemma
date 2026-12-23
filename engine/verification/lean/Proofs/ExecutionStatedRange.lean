@@ -2,7 +2,7 @@ module
 public import Proofs.ExecutionWords
 
 /-! Publishing a reserved row or argument chunk preserves the exact
-subject and requirement of a stated violation or a failed match. -/
+subject and ordered arguments of a violation. -/
 @[expose] public section
 
 open Aeneas Aeneas.Std Result WP Lemma.Proofs Lemma.Link Lemma.Link.HeapSpec
@@ -11,13 +11,23 @@ namespace Lemma.Ir.Execution
 
 open Lemma.eval
 
-private def withKeys (goal : Option Usize) (ts : Slice Usize) : heap.ReqDraft :=
+private inductive Arguments
+  | stated (goal : Usize)
+  | missing
+  | duplicate
+  | domain (op : ir.syntax.Op)
+  | precision (op : ir.syntax.Op)
+
+private def withKeys (goal : Arguments) (ts : Slice Usize) : heap.ReqDraft :=
   match goal with
-  | none => .Match ts
-  | some id => .Stated id ts
+  | .missing => .Match ts
+  | .duplicate => .KeysDistinct ts
+  | .stated id => .Stated id ts
+  | .domain op => .InsideDomain op ts
+  | .precision op => .PrecisionEnough op ts
 
 private theorem keys_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
-    (owner : Usize) (goal : Option Usize) (ts : Slice Usize) :
+    (owner : Usize) (goal : Arguments) (ts : Slice Usize) :
     PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids (.Source owner (withKeys goal ts)) ts.len original := by
   constructor
   · intros; rfl
@@ -36,13 +46,31 @@ theorem stated_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
     (owner goal : Usize) (ts : Slice Usize) :
     PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids
       (.Source owner (.Stated goal ts)) ts.len original :=
-  keys_payload owner (some goal) ts
+  keys_payload owner (.stated goal) ts
 
 theorem match_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
     (owner : Usize) (ts : Slice Usize) :
     PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids
       (.Source owner (.Match ts)) ts.len original :=
-  keys_payload owner none ts
+  keys_payload owner .missing ts
+
+theorem duplicate_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
+    (owner : Usize) (ts : Slice Usize) :
+    PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids
+      (.Source owner (.KeysDistinct ts)) ts.len original :=
+  keys_payload owner .duplicate ts
+
+theorem domain_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
+    (owner : Usize) (op : ir.syntax.Op) (ts : Slice Usize) :
+    PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids
+      (.Source owner (.InsideDomain op ts)) ts.len original :=
+  keys_payload owner (.domain op) ts
+
+theorem precision_payload {original : alloc.vec.Vec (alloc.vec.Vec Usize)}
+    (owner : Usize) (op : ir.syntax.Op) (ts : Slice Usize) :
+    PayloadLaw Usize.Insts.Lemma_irEvalHeapPayload heap.Heap.ids
+      (.Source owner (.PrecisionEnough op ts)) ts.len original :=
+  keys_payload owner (.precision op) ts
 
 theorem subject_payload {original : alloc.vec.Vec (alloc.vec.Vec heap.Enclosing)}
     (path : Usize) (member : Option Usize) (ts : Slice heap.Enclosing) :

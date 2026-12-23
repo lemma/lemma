@@ -277,7 +277,7 @@ theorem typ_is_given {rp ra P A} (hI : PlanInputs rp ra P A)
       rw [hf'] at hrel
       obtain ⟨M, hM, hmr⟩ := typ_optRep_some hrel
       simp only [Lemma.Machine.scan_vec_index_ok _ _ _ hm, bind_ok]
-      have hex := hmr.2.2.2
+      have hex := hmr.2.2.2.1
       obtain ⟨n, hn⟩ := Lemma.Link.ExprRep.node hex
       rw [Lemma.Machine.scan_vec_index_ok _ _ _ (by exact hn)]
       simp only [bind_ok]

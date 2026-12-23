@@ -1,6 +1,7 @@
 module
 public import Proofs.Steps.KeyedConflict
 public import Proofs.CommonRust
+public import Proofs.Heap.Intern
 
 /-! `conflict_rows` of `engine/src/core/eval/keyed.rs`: the indexes of the rows whose key conflicts with
 the key of another row, in order (`kd_conflict_rows_spec`); their keys are `conflictKeys`
@@ -62,21 +63,6 @@ theorem kd_groupsOk_disjoint {rl : List (Instance × List Value)} {marks : eval.
   · exact (List.pairwise_iff_getElem.mp hnd.2 g g' hg hg' h) hx hx'
   · exact (List.pairwise_iff_getElem.mp hnd.2 g' g hg' hg h) hx' hx
 
-/-- The marked places of a length are at most its last. -/
-theorem kd_ranges_le_one {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
-    (hok : KdMarksOk rl marks rl.length) (len : Nat) :
-    ((List.range len).filter (kdMarked marks len)).length ≤ 1 := by
-  have hsub : (List.range len).filter (kdMarked marks len) ⊆ [len - 1] := by
-    intro k hk
-    rw [List.mem_filter] at hk
-    obtain ⟨-, hm⟩ := hk
-    unfold kdMarked at hm
-    rw [Option.isSome_iff_ne_none] at hm
-    have := (hok.1 len k 0 hm).1
-    simp; omega
-  have := ((List.nodup_range.filter _).subperm hsub).length_le
-  simpa using this
-
 theorem kd_marked_mem {marks : eval.table.KeyTable} {len k : Nat} (hk : k < len)
     (hm : kdMarked marks len k = true) : k ∈ (List.range len).filter (kdMarked marks len) := by
   rw [List.mem_filter, List.mem_range]
@@ -84,7 +70,8 @@ theorem kd_marked_mem {marks : eval.table.KeyTable} {len k : Nat} (hk : k < len)
 
 /-- `group_marks` on the group `g`: its members whose key conflicts with the key of another
 member are marked. -/
-theorem kd_group_step (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+theorem kd_group_step_checked {M : Type} {c : Merge.SortHost M}
+    {prior : List Ir.Execution.Event} {state : M} {limit : Nat} (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     {marks : eval.table.KeyTable} {K : List Nat} (groups : alloc.vec.Vec (alloc.vec.Vec Usize))
@@ -92,11 +79,13 @@ theorem kd_group_step (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (ranges : alloc.vec.Vec Usize) (len : Nat)
     (hlen : len = (kdKeyOf rl (kdFirst (kdGs groups.val) g)).length)
     (hr : ranges.val.map (·.val) = (List.range len).filter (kdMarked marks len))
-    (marked : Slice Bool) (hml : marked.val.length = rows.val.length) :
-    eval.keyed.group_marks heap rows vs (alloc.vec.Vec.deref groups.val[g])
-      (alloc.vec.Vec.deref ranges) marked ⦃ r =>
+    (marked : Slice Bool) (hml : marked.val.length = rows.val.length)
+    (small : rows.val.length ≤ limit) (live : c.Live limit prior state) :
+    eval.keyed.try_group_marks c.limbs c.slots heap rows vs (alloc.vec.Vec.deref groups.val[g])
+      (alloc.vec.Vec.deref ranges) marked state ⦃ result =>
+      c.Marked limit prior (fun r =>
         KdSet marked.val r.val (fun x => x ∈ (kdGs groups.val).getD g [] ∧
-          ∃ j ∈ (kdGs groups.val).getD g [], j ≠ x ∧ kdC rl x j) ⦄ := by
+          ∃ j ∈ (kdGs groups.val).getD g [], j ≠ x ∧ kdC rl x j)) result ⦄ := by
   have hn := kd_rowsRep_length hrows
   set gs := kdGs groups.val with hgs
   have hgl : g < gs.length := by simp [gs, kdGs, hg]
@@ -116,14 +105,28 @@ theorem kd_group_step (heap : eval.heap.Heap) {nodes : List ir.program.Node}
   have hnd : ((alloc.vec.Vec.deref groups.val[g]).val.map (·.val)).Nodup := by
     rw [hms, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hgl, Option.getD_some]
     exact hndl _ (List.getElem_mem hgl)
-  apply spec_mono (kd_group_marks_spec heap rows vs rl hrows (alloc.vec.Vec.deref groups.val[g])
-    (alloc.vec.Vec.deref ranges) (kdC rl) ?_ ?_ ?_ hnd ?_ marked hml)
+  have bounded : ∀ m ∈ (alloc.vec.Vec.deref groups.val[g]).val.map (·.val), m < rows.val.length := by
+    intro m hm
+    rw [hms] at hm
+    rw [hn]; exact (kd_groupsOk_mem H hm).1
+  have within := (HeapSpec.nodup_length_le_of_lt hnd bounded).trans small
+  rw [List.length_map] at within
+  apply spec_mono (kd_group_marks_checked heap rows vs rl hrows (alloc.vec.Vec.deref groups.val[g])
+    (alloc.vec.Vec.deref ranges) (kdC rl) ?_ ?_ ?_ hnd bounded marked hml within live)
   · intro r hr'
     rw [hms] at hr'
     exact hr'
-  · have := kd_ranges_le_one H.marksOk len
-    rw [← hrl, List.length_map] at this
-    exact this
+  · intro p hp m hm
+    have hpm := List.mem_map_of_mem (f := fun u : Usize => u.val) hp
+    rw [hrl,List.mem_filter,List.mem_range] at hpm
+    have hm' : m.val ∈ gs.getD g [] := by
+      rw [← hms]; exact List.mem_map_of_mem hm
+    obtain ⟨hk, -, hl⟩ := hmem m.val hm'
+    refine ⟨by rw [hn]; exact hk.1, by rw [hl]; exact hpm.1, ?_⟩
+    unfold kdPart
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hl]; exact hpm.1),
+      Option.getD_some]
+    exact hk.2 _ (List.getElem_mem _)
   · intro h0 m hm m' hm' _
     rw [hms] at hm hm'
     apply kd_conflict_of_same (hpair m hm m' hm')
@@ -133,45 +136,31 @@ theorem kd_group_step (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     have := kd_marked_mem hk hmk
     rw [← hrl, h0] at this
     simp at this
-  · intro p hp
-    have hpm : p.val ∈ (List.range len).filter (kdMarked marks len) := by
-      rw [← hrl, hp]; simp
-    rw [List.mem_filter, List.mem_range] at hpm
-    refine ⟨fun m hm => ?_, fun m hm m' hm' _ => ?_⟩
-    · have hm' : m.val ∈ gs.getD g [] := by
-        rw [← hms]; exact List.mem_map_of_mem hm
-      obtain ⟨hk, -, hl⟩ := hmem m.val hm'
-      refine ⟨by rw [hn]; exact hk.1, by rw [hl]; exact hpm.1, ?_⟩
+  · intro m hm m' hm' _
+    rw [hms] at hm hm'
+    have hl := (hmem m hm).2.2
+    have hl' := (hmem m' hm').2.2
+    unfold kdC
+    rw [kd_conflict_iff_same (hpair m hm m' hm')]
+    constructor
+    · intro hc p hp
+      have hpm := List.mem_map_of_mem (f := fun u : Usize => u.val) hp
+      rw [hrl,List.mem_filter,List.mem_range] at hpm
+      have := hc p.val (by omega) (by omega) (by rw [hl']; simpa using hpm.2)
       unfold kdPart
-      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by rw [hl]; exact hpm.1),
-        Option.getD_some]
-      exact hk.2 _ (List.getElem_mem _)
-    · rw [hms] at hm hm'
-      have hl := (hmem m hm).2.2
-      have hl' := (hmem m' hm').2.2
-      unfold kdC
-      rw [kd_conflict_iff_same (hpair m hm m' hm')]
-      constructor
-      · intro hc
-        have := hc p.val (by omega) (by omega) (by rw [hl']; simpa using hpm.2)
-        unfold kdPart
-        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
-          List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
-        exact this
-      · intro hc k hka hkb hmk
-        have hk : k < len := by omega
-        rw [hl'] at hmk
-        have hkm := kd_marked_mem hk hmk
-        rw [← hrl, hp] at hkm
-        simp only [List.map_cons, List.map_nil, List.mem_singleton] at hkm
-        subst hkm
-        unfold kdPart at hc
-        rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
-          List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some] at hc
-        exact hc
-  · intro m hm
-    rw [hms] at hm
-    rw [hn]; exact (kd_groupsOk_mem H hm).1
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
+        List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some]
+      exact this
+    · intro hc k hka hkb hmk
+      rw [hl'] at hmk
+      have hkm := kd_marked_mem (by omega : k < len) hmk
+      rw [← hrl] at hkm
+      obtain ⟨p,hp,rfl⟩ := List.mem_map.mp hkm
+      have hit := hc p hp
+      unfold kdPart at hit
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some,
+        List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some] at hit
+      exact hit
 
 theorem kd_before_all {rl : List (Instance × List Value)} {marks : eval.table.KeyTable}
     {K : List Nat} {gs : List (List Nat)} (H : KdGroupsOk rl marks K gs) (x : Nat) :
@@ -190,6 +179,10 @@ def kdMarkedBefore (rl : List (Instance × List Value)) (gs : List (List Nat)) (
     (x : Nat) : Prop :=
   ∃ g' < g, x ∈ gs.getD g' [] ∧ ∃ j ∈ gs.getD g' [], j ≠ x ∧ kdC rl x j
 
+open Merge Lemma.Ir.Execution
+
+variable {M : Type} {c : GroupHost M} {prior : List Event} {state : M}
+
 /-- The fourth loop of `conflict_rows`: the members of each group whose key conflicts with the
 key of another member are marked. -/
 theorem kd_marks_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
@@ -197,20 +190,22 @@ theorem kd_marks_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     {marks : eval.table.KeyTable} (hwm : WfKeyTable marks) {K : List Nat}
     (groups : alloc.vec.Vec (alloc.vec.Vec Usize)) (H : KdGroupsOk rl marks K (kdGs groups.val))
-    (marked : alloc.vec.Vec Bool) (hml : marked.val.length = rows.val.length) :
-    eval.keyed.conflict_rows_loop3 heap rows vs marks groups marked 0#usize ⦃ r =>
-      KdSet marked.val r.val (kdMarkedBefore rl (kdGs groups.val) groups.val.length) ⦄ := by
+    (marked : alloc.vec.Vec Bool) (hml : marked.val.length = rows.val.length)
+    (here : Active c.sort (max rows.val.length vs.val.length) prior state) :
+    eval.keyed.mark_groups_loop1 c.buffer c.sort.limbs c.sort.slots heap rows vs marks groups state
+      marked 0#usize ⦃ result => c.Post (max rows.val.length vs.val.length) prior (fun r =>
+      KdSet marked.val r.val (kdMarkedBefore rl (kdGs groups.val) groups.val.length)) result ⦄ := by
   have hGl : (kdGs groups.val).length = groups.val.length := by simp [kdGs]
-  unfold eval.keyed.conflict_rows_loop3
+  unfold eval.keyed.mark_groups_loop1
   apply loop.spec_decr_nat
-    (measure := fun (s : alloc.vec.Vec Bool × Usize) => groups.val.length - s.2.val)
-    (inv := fun s => s.2.val ≤ groups.val.length ∧
-      KdSet marked.val s.1.val (kdMarkedBefore rl (kdGs groups.val) s.2.val))
-  · rintro ⟨mk, g⟩ ⟨hg, hset⟩
-    simp only at hg hset ⊢
-    unfold eval.keyed.conflict_rows_loop3.body
-    by_cases hlt : g < alloc.vec.Vec.len groups
-    · have hlt' : g.val < groups.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
+    (measure := fun (s : M × alloc.vec.Vec Bool × Usize) => groups.val.length - s.2.2.val)
+    (inv := fun s => Active c.sort (max rows.val.length vs.val.length) prior s.1 ∧ s.2.2.val ≤ groups.val.length ∧
+      KdSet marked.val s.2.1.val (kdMarkedBefore rl (kdGs groups.val) s.2.2.val))
+  · rintro ⟨current, mk, g⟩ ⟨active, hg, hset⟩
+    simp only at active hg hset ⊢
+    unfold eval.keyed.mark_groups_loop1.body
+    by_cases hlt : ¬ g ≥ alloc.vec.Vec.len groups
+    · have hlt' : g.val < groups.val.length := by scalar_tac
       simp only [hlt, ↓reduceIte]
       have hgs : g.val < (kdGs groups.val).length := by omega
       have hne : groups.val[g.val].val ≠ [] := by
@@ -235,16 +230,37 @@ theorem kd_marks_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
       step with kd_key_of_rep rows vs rl hrows _ hfn as ⟨s, hs⟩
       have hsl : s.val.length = (kdKeyOf rl (kdFirst (kdGs groups.val) g.val)).length := by
         rw [← hfirst]; simpa using hs.length_eq
-      step with kd_range_places_spec marks hwm (Slice.len s) as ⟨ranges, hranges⟩
+      have bound := kd_key_width hrows _ hfn
+      rw [List.length_map,hfirst] at bound
+      obtain ⟨⟨res,t⟩,call,post⟩ := spec_imp_exists
+        (kd_range_places_checked (host := c.toKeyHost) marks hwm (Slice.len s)
+        (max_le rows.property vs.property) (kd_mark_limit (by change s.val.length ≤ _; omega)) active)
+      rw [call]
+      simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      cases res with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,KeyHost.Post] using post
+      | Ok ranges =>
+      obtain ⟨there,hranges⟩ := post
+      simp only [bind_ok]
       have hdm : lift (alloc.vec.Vec.deref_mut mk) =
           ok (mk.slice, fun s => ({ slice := s } : alloc.vec.Vec Bool)) := rfl
       rw [hdm, bind_ok]
       have hmk : mk.slice.val.length = rows.val.length := by
         rw [← hml]; exact hset.1
-      step with kd_group_step heap rows vs rl hrows groups H g.val hlt' ranges
-        (Slice.len s).val (by simp [hsl]) hranges mk.slice hmk as ⟨s4, hs4⟩
+      obtain ⟨u,⟨s4,call,ready,hs4⟩ | ⟨reason,dst,call,stop⟩⟩ :=
+        c.sweep there (fun live => kd_group_step_checked (c := c.sort) heap rows vs rl hrows
+          groups H g.val hlt' ranges (Slice.len s).val (by simp [hsl]) hranges mk.slice hmk
+          (le_max_left _ _) live)
+      case inr =>
+        simp [call,uncurry,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,KeyHost.Post]
+        exact stop
+      simp only [call,uncurry,bind_ok]
       step as ⟨g1, hg1⟩
-      refine ⟨by omega, ?_, by omega⟩
+      refine ⟨ready,by omega, ?_, by omega⟩
       have hv : (({ slice := s4 } : alloc.vec.Vec Bool)).val = s4.val := rfl
       rw [hv, hg1]
       refine kd_set_congr (kd_set_trans hset hs4) (fun x => ?_)
@@ -257,24 +273,24 @@ theorem kd_marks_loop_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node
         rcases Nat.lt_succ_iff_lt_or_eq.mp hg' with hg' | rfl
         · exact Or.inl ⟨g', hg', h⟩
         · exact Or.inr h
-    · have hge : ¬ g.val < groups.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
-      simp only [hlt, ↓reduceIte, spec_ok]
+    · have hge : ¬ g.val < groups.val.length := by scalar_tac
+      simp only [not_not.mp hlt, ↓reduceIte, spec_ok]
       have hge' : g.val = groups.val.length := by omega
       rw [hge'] at hset
-      exact hset
-  · exact ⟨by simp, kd_set_refl _ (fun x ⟨g', hg', _⟩ => by simp at hg')⟩
+      exact ⟨active,hset⟩
+  · exact ⟨here,by simp, kd_set_refl _ (fun x ⟨g', hg', _⟩ => by simp at hg')⟩
 
 /-- The third loop of `conflict_rows`: no row marked. -/
 theorem kd_unmarked_spec (rows : Slice eval.heap.Row) :
-    eval.keyed.conflict_rows_loop2 rows (alloc.vec.Vec.new Bool) 0#usize ⦃ r =>
+    eval.keyed.mark_groups_loop0 rows (alloc.vec.Vec.new Bool) 0#usize ⦃ r =>
       r.val = List.replicate rows.val.length false ⦄ := by
-  unfold eval.keyed.conflict_rows_loop2
+  unfold eval.keyed.mark_groups_loop0
   have hmax := rows.property
   apply loop.spec_decr_nat
     (measure := fun (s : alloc.vec.Vec Bool × Usize) => rows.val.length - s.2.val)
     (inv := fun s => s.2.val ≤ rows.val.length ∧ s.1.val = List.replicate s.2.val false)
   · rintro ⟨mk, i⟩ ⟨hi, hmk⟩
-    unfold eval.keyed.conflict_rows_loop2.body
+    unfold eval.keyed.mark_groups_loop0.body
     simp only at hi hmk ⊢
     by_cases hlt : i < Slice.len rows
     · simp only [hlt, ↓reduceIte]
@@ -289,23 +305,54 @@ theorem kd_unmarked_spec (rows : Slice eval.heap.Row) :
       rw [hmk, this]
   · simp [alloc.vec.Vec.new]
 
+theorem kd_mark_groups_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
+    {marks : eval.table.KeyTable} (hwm : WfKeyTable marks) {K : List Nat}
+    (groups : alloc.vec.Vec (alloc.vec.Vec Usize)) (H : KdGroupsOk rl marks K (kdGs groups.val))
+    (here : Active c.sort (max rows.val.length vs.val.length) prior state) :
+    eval.keyed.mark_groups c.buffer c.sort.limbs c.sort.slots c.flags heap rows vs marks groups state
+      ⦃ r => c.Post (max rows.val.length vs.val.length) prior (fun dst => KdSet (List.replicate rows.val.length false)
+        dst.val (kdMarkedBefore rl (kdGs groups.val) groups.val.length)) r ⦄ := by
+  unfold eval.keyed.mark_groups
+  obtain ⟨⟨res,u⟩,call,post⟩ := spec_imp_exists
+    (c.unmarked here (Slice.len rows) (by simp))
+  dsimp only
+  rw [call]
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases res with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KeyHost.Post] using post
+  | Ok empty =>
+  obtain ⟨reserved,eq⟩ := post
+  simp only [bind_ok]
+  subst empty
+  step with kd_unmarked_spec rows as ⟨marked, hmarked⟩
+  rw [← hmarked]
+  exact kd_marks_loop_spec (c := c) heap rows vs rl hrows hwm groups H marked
+    (by rw [hmarked, List.length_replicate]) reserved
+
 /-- The last loop of `conflict_rows`: the indexes of the marked rows, in order. -/
-theorem kd_collect_spec (marked : alloc.vec.Vec Bool) :
-    eval.keyed.conflict_rows_loop4 marked (alloc.vec.Vec.new Usize) 0#usize ⦃ r =>
+theorem kd_collect_spec (marked : alloc.vec.Vec Bool)
+    {limit : Nat} (small : marked.val.length ≤ limit) (room : limit ≤ Usize.max)
+    (here : Active c.sort limit prior state) :
+    eval.keyed.try_conflict_rows_loop c.buffer state marked
+      (alloc.vec.Vec.new Usize) 0#usize ⦃ result => c.Post limit prior (fun r =>
       r.val.map (·.val) = (List.range marked.val.length).filter
-        (fun i => marked.val[i]? == some true) ⦄ := by
-  unfold eval.keyed.conflict_rows_loop4
+        (fun i => marked.val[i]? == some true)) result ⦄ := by
+  unfold eval.keyed.try_conflict_rows_loop
   have hmax := marked.property
   apply loop.spec_decr_nat
-    (measure := fun (s : alloc.vec.Vec Usize × Usize) => marked.val.length - s.2.val)
-    (inv := fun s => s.2.val ≤ marked.val.length ∧
-      s.1.val.map (·.val) = (List.range s.2.val).filter (fun i => marked.val[i]? == some true))
-  · rintro ⟨out, i⟩ ⟨hi, hout⟩
-    unfold eval.keyed.conflict_rows_loop4.body
-    simp only at hi hout ⊢
-    by_cases hlt : i < alloc.vec.Vec.len marked
+    (measure := fun (s : M × alloc.vec.Vec Usize × Usize) => marked.val.length - s.2.2.val)
+    (inv := fun s => Active c.sort limit prior s.1 ∧ s.2.2.val ≤ marked.val.length ∧
+      s.2.1.val.map (·.val) = (List.range s.2.2.val).filter (fun i => marked.val[i]? == some true))
+  · rintro ⟨current, out, i⟩ ⟨active, hi, hout⟩
+    unfold eval.keyed.try_conflict_rows_loop.body
+    simp only at active hi hout ⊢
+    by_cases hlt : ¬ i ≥ alloc.vec.Vec.len marked
     · simp only [hlt, ↓reduceIte]
-      have hlt' : i.val < marked.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
+      have hlt' : i.val < marked.val.length := by scalar_tac
       rw [Lemma.Link.Meas.vindex_eq marked i hlt', bind_ok]
       have hol : out.val.length ≤ i.val := by
         have := congrArg List.length hout
@@ -314,22 +361,30 @@ theorem kd_collect_spec (marked : alloc.vec.Vec Bool) :
         exact (List.length_filter_le _ _).trans (by simp)
       by_cases hb : marked.val[i.val] = true
       · simp only [hb, ↓reduceIte]
-        step as ⟨out1, hout1⟩
+        obtain ⟨out1,push,hout1⟩ := spec_imp_exists
+          (alloc.vec.Vec.push_spec out i (by omega))
+        obtain ⟨next,⟨write,ready⟩ | ⟨reason,write,stop⟩⟩ := c.store active (by omega) (by omega) push
+        case inr =>
+          simp [write,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from,KeyHost.Post]
+          exact stop
+        simp only [write,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨i2, hi2⟩
-        refine ⟨by omega, ?_, by omega⟩
+        refine ⟨ready,by omega, ?_, by omega⟩
         rw [hout1, hi2, List.range_succ, List.filter_append, List.map_append, hout]
         simp [List.getElem?_eq_getElem hlt', hb]
       · simp only [hb, Bool.false_eq_true, ↓reduceIte]
         step as ⟨i2, hi2⟩
-        refine ⟨by omega, ?_, by omega⟩
+        refine ⟨active,by omega, ?_, by omega⟩
         rw [hi2, List.range_succ, List.filter_append, hout]
         simp [List.getElem?_eq_getElem hlt', hb]
-    · have hge : ¬ i.val < marked.val.length := by simpa [alloc.vec.Vec.len_val] using hlt
-      simp only [hlt, ↓reduceIte, spec_ok]
+    · have hge : ¬ i.val < marked.val.length := by scalar_tac
+      simp only [not_not.mp hlt, ↓reduceIte, spec_ok]
       have : i.val = marked.val.length := by omega
-      rw [← this]
-      exact hout
-  · simp [alloc.vec.Vec.new]
+      refine ⟨active,?_⟩
+      rw [← this]; exact hout
+  · exact ⟨here,by simp [alloc.vec.Vec.new]⟩
 
 /-- Rows whose keys conflict are kept. -/
 theorem kd_kept_of_conflict {rl : List (Instance × List Value)} {a b : Nat}
@@ -423,25 +478,40 @@ theorem kd_distinct_iff (rl : List (Instance × List Value)) :
 
 /-- `conflict_rows`: the indexes of the rows whose key conflicts with the key of another row, in
 order. -/
-theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+theorem kd_conflict_checked (heap : eval.heap.Heap) {nodes : List ir.program.Node}
     (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
     (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
     (hroom : rows.val.length + 1 ≤ Usize.max)
-    (hlast : ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2) :
-    eval.keyed.conflict_rows heap rows vs ⦃ r => r.val.map (·.val) = kdConflicting rl ⦄ := by
+    (fit : (rl.map fun r => r.2.length + 1).sum ≤ vs.val.length)
+    (here : Active c.sort (max rows.val.length vs.val.length) prior state) :
+    eval.keyed.try_conflict_rows c.buffer c.sort.limbs c.sort.slots c.flags c.groups c.links
+      heap rows vs state ⦃ result =>
+      c.Post (max rows.val.length vs.val.length) prior (fun r => r.val.map (·.val) = kdConflicting rl) result ⦄ := by
   have hn := kd_rowsRep_length hrows
-  have hlast' : ∀ m, Lemma.Link.KeyRangeLast (kdKeyOf rl m) := by
-    intro m
-    unfold kdKeyOf
-    cases hm : rl[m]? with
-    | none => intro k v hv; simp at hv
-    | some r => exact hlast r (List.mem_of_getElem? hm)
-  unfold eval.keyed.conflict_rows
-  step with Lemma.Bytes.table_new_slots_spec as ⟨marks, hm0, hw0, hs0⟩
-  step with kd_keep_spec heap rows vs rl hrows hlast' hroom marks hm0 hw0 hs0 as
-    ⟨kept, marks1, hK, hwm, hok, _⟩
-  step with kd_groups_spec heap rows vs rl hrows hroom kept marks1 hK hwm hok marks hm0 hw0 hs0 as
-    ⟨groups, hne, hperm, hsame, hapart⟩
+  unfold eval.keyed.try_conflict_rows
+  obtain ⟨⟨res,s⟩,call,post⟩ := spec_imp_exists
+    (kd_keep_spec (host := c.toKeyHost) heap rows vs rl hrows fit hroom here)
+  rw [call]
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  cases res with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KeyHost.Post] using post
+  | Ok pair =>
+  obtain ⟨kept,marks1⟩ := pair
+  obtain ⟨there,hK,hwm,hok,-⟩ := post
+  simp only [bind_ok]
+  obtain ⟨⟨res,t⟩,call,post⟩ := spec_imp_exists
+    (kd_groups_spec (c := c) heap rows vs rl hrows hroom kept marks1 hK hwm hok there)
+  rw [call]
+  simp only [uncurry,bind_ok]
+  cases res with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KeyHost.Post] using post
+  | Ok groups =>
+  obtain ⟨grouped,hne,hperm,hsame,hapart⟩ := post
+  simp only [bind_ok]
   have hok' : KdMarksOk rl marks1 rl.length := by rw [← hn]; exact hok
   have hKnd : (kept.val.map (·.val)).Nodup := by rw [hK]; exact List.nodup_range.filter _
   have hKk : ∀ m ∈ kept.val.map (·.val), KdKept rl m := by
@@ -451,17 +521,36 @@ theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.N
   have H : KdGroupsOk rl marks1 (kept.val.map (·.val)) (kdGs groups.val) :=
     ⟨hKnd, hKk, hok', hne, hperm, hsame, hapart⟩
   have hGl : (kdGs groups.val).length = groups.val.length := by simp [kdGs]
-  step with kd_unmarked_spec rows as ⟨marked, hmarked⟩
-  step with kd_marks_loop_spec heap rows vs rl hrows hwm groups H marked
-    (by rw [hmarked, List.length_replicate]) as ⟨marked1, hset⟩
-  step with kd_collect_spec marked1 as ⟨r, hr⟩
-  rw [hr, hset.1, hmarked, List.length_replicate, hn]
+  obtain ⟨⟨res,v⟩,call,post⟩ := spec_imp_exists
+    (kd_mark_groups_spec (c := c) heap rows vs rl hrows hwm groups H grouped)
+  rw [call]
+  simp only [uncurry,bind_ok]
+  cases res with
+  | Err reason =>
+    simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from,KeyHost.Post] using post
+  | Ok marked1 =>
+  obtain ⟨ready,hset⟩ := post
+  simp only [bind_ok]
+  have len : marked1.val.length = rows.val.length := by
+    rw [hset.1,List.length_replicate]
+  obtain ⟨⟨res,w⟩,call,post⟩ := spec_imp_exists (kd_collect_spec (c := c) marked1
+    (by rw [len]; exact le_max_left _ _) (max_le rows.property vs.property) ready)
+  rw [call,spec_ok]
+  rw [len] at post
+  cases res with
+  | Err reason => exact post
+  | Ok r =>
+  obtain ⟨paid,hr⟩ := post
+  refine ⟨paid,?_⟩
+  dsimp only
+  rw [hr, hn]
   unfold kdConflicting
   apply List.filter_congr
   intro i hi
   have hi' := List.mem_range.mp hi
   have hS := hset.2 i
-  rw [hmarked, List.getElem?_replicate] at hS
+  rw [List.getElem?_replicate] at hS
   simp only [hi', ↓reduceIte, hn, Option.some.injEq, Bool.false_eq_true, false_or] at hS
   have hiff : kdMarkedBefore rl (kdGs groups.val) groups.val.length i ↔
       ∃ j < rl.length, j ≠ i ∧ kdC rl i j := by
@@ -496,5 +585,17 @@ theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.N
     cases h : marked1.val[i]? with
     | none => rfl
     | some b => cases b <;> simp_all
+
+theorem kd_conflict_rows_spec (heap : eval.heap.Heap) {nodes : List ir.program.Node}
+    (rows : Slice eval.heap.Row) (vs : Slice Usize) (rl : List (Instance × List Value))
+    (hrows : RowsRep nodes heap (vs.val.map (·.val)) rows.val rl)
+    (hroom : rows.val.length + 1 ≤ Usize.max)
+    (fit : (rl.map fun r => r.2.length + 1).sum ≤ vs.val.length) :
+    ∃ r, eval.keyed.try_conflict_rows GroupHost.direct.buffer GroupHost.direct.sort.limbs
+      GroupHost.direct.sort.slots GroupHost.direct.flags GroupHost.direct.groups GroupHost.direct.links
+      heap rows vs () = ok (.Ok r,()) ∧ r.val.map (·.val) = kdConflicting rl := by
+  exact KeyHost.result
+    (kd_conflict_checked (c := GroupHost.direct) heap rows vs rl hrows hroom fit
+      (KeyHost.begin_call (c := KeyHost.direct) (prior := []) (s := ()) trivial))
 
 end Lemma.Proofs

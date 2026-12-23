@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.GlobalWalk
+public import Proofs.Query.GlobalSeed
 public import Proofs.Sites.U15AppEntries
 public import Proofs.Machine.Roots
 
@@ -16,6 +17,8 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.Globals
+
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Link.TableSpec Lemma.Ir Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.Closure Lemma.Ir.Hnf
@@ -232,18 +235,14 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     hV.prog.1.length_eq
   unfold eval.query.world.World.unit_places
   obtain ⟨edges, t0, t1, leads, e1, e2, e3, e4, hL⟩ := unit_leads hS hrep hctx hW.wfCtx hu
-  rw [e1, bind_ok]
-  simp only
-  rw [e2, bind_ok]
-  simp only [alloc.vec.Vec.deref_mut, lift, bind_ok]
-  dsimp only [uncurry]
-  rw [e3, bind_ok]
+  simp only [eval.query.world.World.try_unit_places,Lemma_irEvalQueryGraphUnitSites.unit_sites,
+    e1,e2,Std.bind_assoc,uncurry,bind_ok,QueryWorld.branch_ok',alloc.vec.Vec.deref_mut,lift,e3]
   rw [show ({ slice := t1.slice } : alloc.vec.Vec Bool) = t1 from rfl, e4, bind_ok]
   refine spec_bind (Machine.room_spec _) ?_
   intro r0 hr0
   cases r0 with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err, uncurry,spec_ok]
     exact hr0.1
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -251,39 +250,33 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
   have hrootn : NatRep W.ctx.program.root c.prog.root := hV.prog.2.2.1
   obtain ⟨root, heap1, hmk, hext, hlen1, hwf1, hrootr, hsm⟩ := Machine.make_instance_small
     (Machine.gvInternAt_of hwe) hwf (by omega) hW.small hrootn (.nil hwf.1 : PathRep heap (0#usize).val [])
-  rw [hmk, bind_ok]
+  simp only [Lemma_irEvalStepsApplicationBuffer.instance,hmk,uncurry,bind_ok,
+    Lemma_irEvalTableIndexBuffer.index,Lemma_irPlanTypingSlot.store,Lemma_irEvalTableIndexBuffer.remember,
+    Std.bind_assoc]
   have hW1 := WorldMono.worldRep_mono hW hext hwf1 hsm
   refine spec_bind new_spec ?_
   rintro kt ⟨hkte, hktw⟩
   obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok (alloc.vec.Vec.new Usize) root (by simp [alloc.vec.Vec.new]; omega)
   have hvv' : v.val = [root] := by rw [hvv]; simp [alloc.vec.Vec.new]
-  rw [hv, bind_ok]
+  simp only [hv,bind_ok]
   have hix0 : Indexed kt [] := ⟨hktw, by simp [hkte], by simp [hkte]⟩
   refine spec_bind (hix0.insert root 0#usize (by simp) (by simp; omega) (by simp)) ?_
   rintro ⟨_, kt1⟩ hix1
   dsimp only at hix1
-  simp only [uncurry]
   refine spec_bind (global_walk_spec hS hrep hδ hW1 hkind hwf1 hπ (heapExtends_place hext hpi) hg hnl
     hu hL ?_) ?_
-  · refine ⟨by dsimp only; rw [hvv']; exact hix1, ?_, ?_, by simp [alloc.vec.Vec.new],
-      by simp [alloc.vec.Vec.new], by simp [alloc.vec.Vec.new], by simp⟩
-    · intro x hx
-      dsimp only at hx
-      rw [hvv', List.mem_singleton] at hx
-      subst hx
-      exact ⟨[], _, [], .root, hrootr⟩
-    · exact ⟨root, by dsimp only; rw [hvv']; rfl, hrootr⟩
-  rintro ⟨r, W2, heap2, gw⟩ hr
-  simp only [uncurry]
+  · exact Execution.root_queue hix1 hvv' hrootr
+  rintro ⟨r, W2, heap2, gw, ⟨⟩⟩ hr
   cases r with
   | Err s =>
-    simp only [bind_ok, WorldId.from_err, spec_ok]
+    simp only [bind_ok, WorldId.from_err, uncurry,spec_ok]
     exact hr
   | Ok _ =>
   simp only [bind_ok]
   obtain ⟨ps2, hW2, hst2, V⟩ := hr
   dsimp only at hW2 hst2 V
   obtain ⟨Is, hwalk, hown, hownl⟩ := V.ok
+  simp only [direct_new_ids,Std.bind_assoc,uncurry,bind_ok]
   refine spec_bind idSet_new_spec ?_
   intro s0 hs0
   have hdvo : (alloc.vec.Vec.deref gw.own).val = gw.own.val := by simp [alloc.vec.Vec.deref]
@@ -294,10 +287,11 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     obtain ⟨k, hk⟩ := List.getElem?_of_mem hs
     obtain ⟨_, -, h⟩ := hown k s hk
     exact ⟨_, h⟩
-  rintro ⟨marks, out1⟩ ⟨hml, hmarks, hout1⟩
+  rintro ⟨r1, out1, ⟨⟩⟩ ⟨marks,eq,hml,hmarks,hout1⟩
+  dsimp only at eq hml hmarks hout1
+  subst r1
   rw [hdvo] at hml hmarks hout1
-  dsimp only at hml hmarks hout1
-  simp only [uncurry]
+  simp only [uncurry,bind_ok,Std.bind_assoc]
   have hsl : marks.slice.val = marks.val := rfl
   have hsteps : ∀ e ∈ gw.steps.val, e.1.val < marks.val.length ∧ e.2.1.val < marks.val.length ∧
       ∃ ρ, PlacesOf ps2 e.2.2 (· = ρ) := by
@@ -317,9 +311,11 @@ theorem unit_places_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
   refine spec_bind (step_reads_spec hW2.placesRoom (alloc.vec.Vec.deref gw.steps)
     (by rw [hdvs]; exact fun e he => ⟨_, (hsteps e he).2.2.choose_spec⟩) _
     (by rw [hdvs, hsl2, hwl]; exact fun e he => (hsteps e he).2.1) hout1) ?_
-  intro out2 hout2
-  rw [hdvs, hsl2] at hout2
-  rw [spec_ok]
+  rintro ⟨r2,out2,⟨⟩⟩ ⟨eq,hout2⟩
+  dsimp only at eq hout2
+  subst r2
+  rw [hdvs,hsl2] at hout2
+  simp only [uncurry,bind_ok,spec_ok]
   have hU : ∀ k : Nat, marks.val[k]? = some true ↔
       ∃ I σ, Is[k]? = some I ∧ Own (c.widening c.ann) d l I σ := by
     intro k
@@ -373,26 +369,29 @@ theorem keep_globals_spec (hW : WorldRep nodes c (wide c) W heap ps) (hkind : W.
           WorldRep nodes c (wide c) r.2 heap ps
       | .Err s => s = .Index ⦄ := by
   have hbig := usize_big
-  unfold eval.query.world.World.keep_globals
-  dsimp only
+  unfold eval.query.world.World.keep_globals eval.query.world.World.try_keep_globals
+  simp only [Std.bind_assoc]
   refine spec_bind (Machine.room_spec _) ?_
   intro r0 hr0
   cases r0 with
   | Err s =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, WorldId.from_err, spec_ok]
+    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,uncurry, WorldId.from_err, spec_ok]
     exact hr0.1
   | Ok _ =>
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
   have hgl : W.global_sets.val.length ≤ heapRoom := by simpa using hr0
   obtain ⟨⟨hgw, hge⟩, hgs⟩ := hW.globals hkind
+  simp only [Lemma_irEvalTableIndexBuffer.remember,Std.bind_assoc]
   refine spec_bind (insert_spec' W.globals (d, l, 0#usize) _ hgw (fun _ => by omega)) ?_
   rintro ⟨b, t⟩ ⟨hins, htw⟩
   dsimp only at htw
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
+  simp only [WorldStorage.try_copy_eq,Std.bind_assoc]
   refine spec_bind (ho.copy hW.placesRoom) ?_
   intro o1 ho1
   obtain ⟨v, hv, hvv⟩ := Lemma.Link.gv_push_ok W.global_sets o1 (by omega)
-  rw [hv, bind_ok, spec_ok]
+  simp only [uncurry,bind_ok,
+    Lemma_irPlanTypingSlot.store,hv,spec_ok]
   refine ⟨t, v, rfl, { hW with globals := fun _ => ⟨⟨htw, ?_⟩, fun d' l' k hk => ?_⟩ }⟩
   · rw [hvv, List.length_append, List.length_singleton]
     rcases hins with ⟨-, -, he⟩ | ⟨-, -, he⟩ <;> rw [he] <;> simp <;> omega

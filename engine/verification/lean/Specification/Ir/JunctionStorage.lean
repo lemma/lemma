@@ -10,6 +10,11 @@ once, in order of its first appearance among the operand violations. -/
 
 namespace Lemma.Ir.Execution
 
+/-- If one operand already contains the complete sequence of causes
+without repetitions, the merge may return its cell without any requests. -/
+def ReusableViolation (os : List Outcome) (ss : List Source) : Prop :=
+  ss ≠ [] ∧ ss.Nodup ∧ os.flatMap Outcome.sources = ss
+
 def junctionLength : Expr → Option Nat
   | .and xs | .or xs => some xs.length
   | _ => none

@@ -25,8 +25,8 @@ use crate::eval::cells::{
 use crate::eval::context::{Ctx, Prepared};
 use crate::eval::heap::{Cell, Heap, Req, Seg};
 use crate::eval::outcome::{Memo, Outcome, Place};
-use crate::eval::query::graph::key_of_fallback;
 use crate::eval::query::graph::tests::{all_keys, key_matches, show};
+use crate::eval::query::graph::{key_of_fallback, needed_graph};
 use crate::eval::query::machine::tests::{brute_close, brute_must, must_ks, same_ks, Ks};
 use crate::eval::query::machine::{close, Closure};
 use crate::eval::query::world::{Kind, World};
@@ -351,7 +351,6 @@ fn report_text(r: &Report) -> String {
         Reason::DuplicateKeyLabel => "DuplicateKeyLabel",
         Reason::KeyMemberMissing => "KeyMemberMissing",
         Reason::KeyNotPart => "KeyNotPart",
-        Reason::KeyPartRange => "KeyPartRange",
         Reason::FactorOutOfRange => "FactorOutOfRange",
         Reason::FactorExponentZero => "FactorExponentZero",
         Reason::MeasureCycle => "MeasureCycle",
@@ -360,6 +359,7 @@ fn report_text(r: &Report) -> String {
         Reason::OwnNotLinked => "OwnNotLinked",
         Reason::DeclaredTypeNotWellFormed => "DeclaredTypeNotWellFormed",
         Reason::RowMemberType => "RowMemberType",
+        Reason::RowArguments => "RowArguments",
         Reason::RowFallbackNotEmpty => "RowFallbackNotEmpty",
         Reason::NoType(..) => "NoType",
         Reason::DeclaredTypeMismatch => "DeclaredTypeMismatch",
@@ -379,7 +379,7 @@ fn report_text(r: &Report) -> String {
 }
 
 /// A program planned with its evidence.
-fn planned(program: Program, floors: &[(usize, usize, usize)]) -> Prepared {
+pub(super) fn planned(program: Program, floors: &[(usize, usize, usize)]) -> Prepared {
     let a = evidence(&program, floors);
     if let Err(reports) = plan(&program, &a).expect("BUG: the machine has room for the program") {
         let texts: Vec<String> = reports.iter().map(report_text).collect();
@@ -423,6 +423,7 @@ fn amount_ty() -> Ty {
 
 fn member(label: usize, ty: Ty, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about: label,
@@ -1287,6 +1288,24 @@ fn check_request(
         let (needed, known) = query(ctx, heap, &memo, place).unwrap();
         let m = must_ks(must(ctx, heap, &memo, place).unwrap());
         let pending = brute_close(&mut w, heap, place, Closure::Pending);
+        let raw = close(&mut w, heap, place, Closure::Pending).unwrap();
+        let sources = needed_graph(heap, &raw).unwrap();
+        let selected = if pending.is_empty() || matches!(brute_must(&mut w, heap, place), Ks::All) {
+            Vec::new()
+        } else if matches!(&ctx.program.exprs.nodes[place.expr], Node::Choose(_, arms, _) if arms.len() == 1)
+        {
+            let mut ids = Vec::new();
+            for id in w.reads_of(pending[0]).items {
+                let read = w.table.place(id);
+                if !matches!(brute_must(&mut w, heap, read), Ks::All) {
+                    ids.extend(brute_close(&mut w, heap, read, Closure::Pending));
+                }
+            }
+            ids
+        } else {
+            pending.clone()
+        };
+        let viable = given_keys(&mut w, heap, &selected);
         let reaches = brute_close(&mut w, heap, place, Closure::Reaches);
         let mut pg = given_keys(&mut w, heap, &pending);
         pg.retain(|g| !g.fallback);
@@ -1295,7 +1314,10 @@ fn check_request(
         for k in &space.keys {
             let id = path_of(heap, k);
             let supplied = request.lookup(id).is_some();
-            let b_needed = !supplied && pg.iter().any(|g| key_matches(&g.key, k));
+            let raw_needed = !supplied && pg.iter().any(|g| key_matches(&g.key, k));
+            assert_eq!(sources.spells(k), raw_needed, "source, {} {}", at, show(k));
+            let b_needed =
+                !supplied && viable.iter().any(|g| !g.fallback && key_matches(&g.key, k));
             let b_reach = rg.iter().any(|g| key_matches(&g.key, k)) || holds(&consulted, k);
             let b_known = b_reach && (supplied || key_of_fallback(ctx, heap, &mut w.paths, id));
             assert_eq!(needed.spells(k), b_needed, "needed, {} {}", at, show(k));
@@ -1306,7 +1328,7 @@ fn check_request(
         let b = brute_must(&mut wa, heap, place);
         assert!(same_ks(&m, &b), "must {:?}, brute force {:?}, {}", m, b, at);
         let outcome = outcome_at(&memo, place);
-        // Done: needed is empty exactly when the answer has no present source
+        // The full source closure is empty exactly when no present source remains.
         let mut none_needed = true;
         for g in &pg {
             let id = path_of(heap, &g.key);
@@ -1608,6 +1630,15 @@ fn amounts_consult_the_rows_of_the_units_they_may_name() {
 fn an_index_and_a_lookup_with_known_and_unknown_keys() {
     let prepared = planned(index_program(), &[]);
     let mut heap = Heap::new();
+    // A key alone cannot create a row in a list whose fallback is empty.
+    let no_rows = Request::new();
+    let ctx = Ctx::new(&prepared, &no_rows);
+    let memo = answer(ctx, &mut heap);
+    let hit = ctx.root_places(&mut heap)[3];
+    assert!(has_present(&heap, outcome_at(&memo, hit)));
+    let (needed, known) = query(ctx, &mut heap, &memo, hit).unwrap();
+    assert!(!needed.spells(&[l(2)]));
+    assert!(known.spells(&[l(0)]));
     let sp = space(
         &prepared,
         &mut heap,
@@ -3936,4 +3967,52 @@ fn query_reads_the_path_of_each_nested_part_once() {
     }
     assert_eq!(must_50, must_100);
     assert_eq!(must_100, must_200);
+}
+
+#[test]
+fn pending_choice_does_not_expand_applications_behind_an_empty_first_row() {
+    let mut e = Exprs::new();
+    let yes = e.intern(Node::Boolean(true));
+    let mut definitions = vec![def(vec![member(0, bool_ty(), yes)])];
+    let depth = 62;
+    for d in 0..depth {
+        let mut branches = Vec::new();
+        for site in 0..2 {
+            let child = e.intern(Node::Apply(d, site, Vec::new()));
+            branches.push(e.intern(Node::Project(child, 0, vec![d], bool_ty())));
+        }
+        let both = e.intern(Node::And(branches));
+        definitions.push(def(vec![member(0, bool_ty(), both)]));
+    }
+    let guard = e.intern(Node::Given(0, None));
+    let rows = given_list(&mut e, 1, Elem::Inst(vec![depth]));
+    let list = e.intern(Node::Name(1));
+    let first = e.intern(Node::First(list));
+    let field = e.intern(Node::Project(first, 0, vec![depth], bool_ty()));
+    let condition = e.intern(Node::Name(0));
+    let choice = e.intern(Node::Choose(
+        field,
+        vec![Branch {
+            condition,
+            value: yes,
+        }],
+        bool_ty(),
+    ));
+    definitions.push(def(vec![
+        member(0, bool_ty(), guard),
+        member(1, insts_ty(depth), rows),
+        member(2, bool_ty(), choice),
+    ]));
+    let mut program = program(e, definitions, Vec::new());
+    program.root = depth + 1;
+    let prepared = planned(program, &[]);
+    let empty = Request::new();
+    let ctx = Ctx::new(&prepared, &empty);
+    let mut heap = Heap::new();
+    let memo = answer(ctx, &mut heap);
+    let target = ctx.root_places(&mut heap)[2];
+    let (needed, known) = query(ctx, &mut heap, &memo, target).unwrap();
+    assert!(needed.spells(&[l(0)]));
+    assert!(!needed.spells(&[l(1)]));
+    assert!(known.spells(&[l(1)]));
 }

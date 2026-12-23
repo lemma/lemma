@@ -1,4 +1,5 @@
 module
+public import Proofs.QuerySimInherited
 public import Proofs.QuerySimStepList1
 public import Proofs.Common
 public import Proofs.CommonRust
@@ -175,7 +176,7 @@ theorem force_none_tr {w : World} {M : Memo} {t t' : Thunk} {rt : List Place} {o
 may hold may be a related instance. -/
 theorem forced_inst {w : World} {L' : Place} {M : Memo} {t : Thunk} {rt : List Place}
     {j : Instance} (hel : ElemCov w L' t) (hF : Forces M t rt (.val (.inst j)))
-    (hcov : ∀ r ∈ rt, ∀ o, M r = some o → ∀ r', PRel w r r' → Covered w r' o) :
+    (data : DataMemo w M rt) (hcov : ∀ r ∈ rt, ∀ o, M r = some o → ∀ r', PRel w r r' → Covered w r' o) :
     ∃ t'' j', ElemFrom w L' t'' ∧ ForceOut w t'' (.val (.inst j')) ∧ IRel w j j' := by
   cases hel with
   | @pending _ e Φt Ψt hEF hΦt =>
@@ -184,6 +185,9 @@ theorem forced_inst {w : World} {L' : Place} {M : Memo} {t : Thunk} {rt : List P
       have hc := hcov _ (by simp) _ hM ⟨Ψt, e⟩ ⟨rfl, hΦt⟩
       obtain ⟨j', hj', hIj⟩ := Covered.inst hc
       exact ⟨_, j', hEF, .pending hj', hIj⟩
+  | ordinary _ he dataTy =>
+    cases hF with
+    | pending hm => exact absurd rfl ((data _ (by simp) _ _ he dataTy _ hm).ne_inst j)
   | scalar hv =>
     cases hF with
     | ready => exact absurd rfl (hv.ne_inst j)

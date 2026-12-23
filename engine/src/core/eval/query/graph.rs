@@ -23,18 +23,21 @@
 use crate::eval::context::Ctx;
 use crate::eval::heap::{Cell, Heap, Seg};
 use crate::eval::paths::{known_above, PathIndex, Paths};
-use crate::eval::query::hnf::{from_sign_magnitude, member as hnf_member, zero, Integer};
+use crate::eval::query::hnf::{from_sign_magnitude, try_member, zero, Integer, Pivot};
 use crate::eval::query::machine::{Closed, Closure, GivenAt};
 use crate::eval::query::table::IdSet;
 use crate::eval::query::world::{Kind, World};
 use crate::eval::request::{ReqFactor, ReqVal};
 use crate::eval::storage::{self, Stop};
-use crate::eval::table::KeyTable;
-use crate::ir::program::Node;
+use crate::eval::table::{IndexBuffer, KeyTable};
+use crate::ir::program::{Node, Program};
 use crate::ir::syntax::{Elem, Meas, RangeOf, Ty};
-use crate::plan::measures::{dim_wide, wide_of, Wide, WideDim};
+use crate::math::naturals;
+use crate::plan::measures::{dim_wide, try_dim_wide, try_wide_of, wide_of, Wide, WideDim};
+use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
 use crate::plan::scope::{reset, successor_rows};
+use crate::plan::typing::Slot;
 
 /// A part of a key that an edge of a key graph spells: a label, an application, a position in
 /// `[lo, hi]` (both at least 1), or every position of at least 1 (Lean `SegPat`).
@@ -567,20 +570,53 @@ fn site_counts(ctx: Ctx, mut counts: Vec<usize>) -> Vec<usize> {
     counts
 }
 
+fn try_site_rows<M: storage::Storage>(
+    ctx: Ctx,
+    host: &mut M,
+) -> Result<(SiteRows, Vec<usize>), Stop> {
+    let n = ctx.program.definitions.len();
+    let slots = host.fresh(n)?;
+    let queue = site_counts(ctx, storage::clear_slots(slots, n));
+    let headers = host.fresh(n)?;
+    let rows = successor_rows(&queue, headers, host)?;
+    let edges = fill_site_edges(ctx, rows);
+    Ok((edges, queue))
+}
+
 pub(crate) fn try_sites<M: storage::Storage>(
     ctx: Ctx,
     host: &mut M,
 ) -> Result<(SiteRows, Vec<bool>), Stop> {
     let n = ctx.program.definitions.len();
-    let slots = host.fresh(n)?;
-    let mut queue = site_counts(ctx, storage::clear_slots(slots, n));
-    let headers = host.fresh(n)?;
-    let rows = successor_rows(&queue, headers, host)?;
-    let edges = fill_site_edges(ctx, rows);
+    let (edges, mut queue) = try_site_rows(ctx, host)?;
     reset(&mut queue, 0);
     let marks = host.fresh(n)?;
     let sites = mark_sites(ctx, &edges, queue, marks);
     Ok((edges, sites))
+}
+
+/// Unit discovery traverses the same edges as list admission, starting
+/// from the definitions of the selected units.
+pub(super) trait UnitSites {
+    fn unit_sites(&mut self, ctx: Ctx) -> Result<(SiteRows, Vec<bool>), Stop>;
+}
+
+impl UnitSites for crate::plan::occurrences::Direct {
+    fn unit_sites(&mut self, ctx: Ctx) -> Result<(SiteRows, Vec<bool>), Stop> {
+        Ok((site_edges(ctx), vec![false; ctx.program.definitions.len()]))
+    }
+}
+
+impl<M: storage::Storage> UnitSites for M {
+    fn unit_sites(&mut self, ctx: Ctx) -> Result<(SiteRows, Vec<bool>), Stop> {
+        let (edges, _) = try_site_rows(ctx, self)?;
+        let n = ctx.program.definitions.len();
+        let mut targets = self.fresh(n)?;
+        while targets.len() < n {
+            targets.push(false);
+        }
+        Ok((edges, targets))
+    }
 }
 
 /// The part below a site of `d` that its member at the index `i` makes: its label, to the
@@ -840,77 +876,240 @@ pub struct UnitVectors {
     pub target: Vec<Integer>,
 }
 
+struct UnitScan {
+    seen: KeyTable,
+    units: Vec<(usize, usize, usize)>,
+}
+
+impl UnitScan {
+    fn candidate_rows<M: IndexBuffer + Slot<(usize, usize, usize)>>(
+        &mut self,
+        ctx: Ctx,
+        rank: usize,
+        d: usize,
+        t: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let table = &ctx.program.definitions[d].tables[t];
+        let mut r = 0;
+        while r < table.rows.len() {
+            let (me, un) = (table.measure, table.rows[r].name);
+            if ctx.size_row(d, me, un).is_some()
+                && ctx.unit_rank(d, me, un) < rank
+                && host.remember(&mut self.seen, (d, me, un), 0)?
+            {
+                host.store(&mut self.units, (d, me, un))?;
+            }
+            r += 1;
+        }
+        Ok(())
+    }
+
+    fn candidate_tables<M: IndexBuffer + Slot<(usize, usize, usize)>>(
+        &mut self,
+        ctx: Ctx,
+        rank: usize,
+        d: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut t = 0;
+        while t < ctx.program.definitions[d].tables.len() {
+            self.candidate_rows(ctx, rank, d, t, host)?;
+            t += 1;
+        }
+        Ok(())
+    }
+}
+
+/// Keep the declaration order used by the integer span test. An existing
+/// index entry reuses the first row without reserving another output.
+fn scan_units<M: IndexBuffer + Slot<(usize, usize, usize)>>(
+    ctx: Ctx,
+    rank: usize,
+    is_site: &[bool],
+    host: &mut M,
+) -> Result<Vec<(usize, usize, usize)>, Stop> {
+    let mut scan = UnitScan {
+        seen: host.index()?,
+        units: Vec::new(),
+    };
+    let mut d = 0;
+    while d < ctx.program.definitions.len() {
+        if is_site[d] {
+            scan.candidate_tables(ctx, rank, d, host)?;
+        }
+        d += 1;
+    }
+    Ok(scan.units)
+}
+
 /// Distinct unit rows reachable from a site and ranked below the member.
-/// Keep the declaration order used by the integer span test.
 pub fn unit_candidates(ctx: Ctx, d: usize, l: usize) -> Vec<(usize, usize, usize)> {
-    let mut out = Vec::new();
     let rank = ctx.member_rank(d, l);
     let edges = site_edges(ctx);
     let is_site = site_definitions(ctx, &edges);
-    let mut seen = KeyTable::new();
-    let mut dd = 0;
-    while dd < ctx.program.definitions.len() {
-        let tables = &ctx.program.definitions[dd].tables;
-        let mut t = 0;
-        while is_site[dd] && t < tables.len() {
-            let mut r = 0;
-            while r < tables[t].rows.len() {
-                let (me, un) = (tables[t].measure, tables[t].rows[r].name);
-                if ctx.size_row(dd, me, un).is_some()
-                    && ctx.unit_rank(dd, me, un) < rank
-                    && seen.insert((dd, me, un), 0)
-                {
-                    out.push((dd, me, un));
-                }
-                r += 1;
-            }
-            t += 1;
-        }
-        dd += 1;
+    match scan_units(ctx, rank, &is_site, &mut Direct) {
+        Ok(units) => units,
+        Err(_) => panic!("BUG: direct unit discovery cannot refuse storage"),
     }
-    out
+}
+
+pub(super) trait UnitBuffer:
+    TableBuffer<u32>
+    + TableBuffer<WideDim>
+    + TableBuffer<(usize, Wide)>
+    + TableBuffer<Integer>
+    + TableBuffer<Vec<Integer>>
+    + Slot<usize>
+{
+    fn candidates(
+        &mut self,
+        ctx: Ctx,
+        d: usize,
+        l: usize,
+    ) -> Result<Vec<(usize, usize, usize)>, Stop>;
+    fn dimension(&mut self, program: &Program, measure: usize) -> Result<WideDim, Stop>;
+    fn exponent(&mut self, value: i64) -> Result<Wide, Stop>;
+}
+
+impl UnitBuffer for Direct {
+    fn candidates(
+        &mut self,
+        ctx: Ctx,
+        d: usize,
+        l: usize,
+    ) -> Result<Vec<(usize, usize, usize)>, Stop> {
+        Ok(unit_candidates(ctx, d, l))
+    }
+
+    fn dimension(&mut self, program: &Program, measure: usize) -> Result<WideDim, Stop> {
+        Ok(dim_wide(program, measure))
+    }
+
+    fn exponent(&mut self, value: i64) -> Result<Wide, Stop> {
+        Ok(wide_of(value))
+    }
+}
+
+impl<M: storage::Storage> UnitBuffer for M {
+    fn candidates(
+        &mut self,
+        ctx: Ctx,
+        d: usize,
+        l: usize,
+    ) -> Result<Vec<(usize, usize, usize)>, Stop> {
+        let rank = ctx.member_rank(d, l);
+        let (_, flags) = try_sites(ctx, self)?;
+        scan_units(ctx, rank, &flags, self)
+    }
+
+    fn dimension(&mut self, program: &Program, measure: usize) -> Result<WideDim, Stop> {
+        try_dim_wide(self, program, measure)
+    }
+
+    fn exponent(&mut self, value: i64) -> Result<Wide, Stop> {
+        try_wide_of(self, value)
+    }
+}
+
+/// Keep each measure's first column across the unit rows and the target.
+fn extend_columns<M: Slot<usize>>(
+    columns: &mut Vec<usize>,
+    dim: &[(usize, Wide)],
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut j = 0;
+    while j < dim.len() {
+        if !columns.contains(&dim[j].0) {
+            host.store(columns, dim[j].0)?;
+        }
+        j += 1;
+    }
+    Ok(())
+}
+
+fn unit_dimensions<M: UnitBuffer>(
+    program: &Program,
+    out: &[(usize, usize, usize)],
+    host: &mut M,
+) -> Result<Vec<WideDim>, Stop> {
+    let mut dims: Vec<WideDim> = host.fresh(out.len())?;
+    let mut i = 0;
+    while i < out.len() {
+        let row = host.dimension(program, out[i].1)?;
+        dims.push(row);
+        i += 1;
+    }
+    Ok(dims)
+}
+
+fn unit_target<M: UnitBuffer>(dim: &[(usize, i64)], host: &mut M) -> Result<WideDim, Stop> {
+    let mut target: WideDim = host.fresh(dim.len())?;
+    let mut i = 0;
+    while i < dim.len() {
+        let power = host.exponent(dim[i].1)?;
+        target.push((dim[i].0, power));
+        i += 1;
+    }
+    Ok(target)
+}
+
+fn unit_columns<M: Slot<usize>>(
+    dims: &[WideDim],
+    target: &[(usize, Wide)],
+    host: &mut M,
+) -> Result<Vec<usize>, Stop> {
+    let mut columns = Vec::new();
+    let mut i = 0;
+    while i < dims.len() {
+        extend_columns(&mut columns, &dims[i], host)?;
+        i += 1;
+    }
+    extend_columns(&mut columns, target, host)?;
+    Ok(columns)
+}
+
+fn dense_units<M: UnitBuffer>(
+    dims: &[WideDim],
+    columns: &[usize],
+    host: &mut M,
+) -> Result<Vec<Vec<Integer>>, Stop> {
+    let mut vectors: Vec<Vec<Integer>> = host.fresh(dims.len())?;
+    let mut i = 0;
+    while i < dims.len() {
+        let row = dense(&dims[i], columns, host)?;
+        vectors.push(row);
+        i += 1;
+    }
+    Ok(vectors)
+}
+
+fn try_unit_vectors<M: UnitBuffer>(
+    ctx: Ctx,
+    d: usize,
+    l: usize,
+    dim: &[(usize, i64)],
+    host: &mut M,
+) -> Result<UnitVectors, Stop> {
+    let out = host.candidates(ctx, d, l)?;
+    let dims = unit_dimensions(ctx.program, &out, host)?;
+    let target = unit_target(dim, host)?;
+    let columns = unit_columns(&dims, &target, host)?;
+    let vectors = dense_units(&dims, &columns, host)?;
+    let x = dense(&target, &columns, host)?;
+    Ok(UnitVectors {
+        units: out,
+        vectors,
+        target: x,
+    })
 }
 
 /// The units that an amount of the shape of the member `l` of `d`, of the dimension `dim`, may
 /// name, and their vectors (`UnitVectors`).
 pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitVectors {
-    let out = unit_candidates(ctx, d, l);
-    // the measures that occur, as the columns of the vectors
-    let mut dims: Vec<WideDim> = Vec::with_capacity(out.len());
-    let mut i = 0;
-    while i < out.len() {
-        dims.push(dim_wide(ctx.program, out[i].1));
-        i += 1;
-    }
-    let mut target: WideDim = Vec::new();
-    let mut i = 0;
-    while i < dim.len() {
-        target.push((dim[i].0, wide_of(dim[i].1)));
-        i += 1;
-    }
-    let mut columns: Vec<usize> = Vec::new();
-    let mut i = 0;
-    while i <= dims.len() {
-        let v = if i < dims.len() { &dims[i] } else { &target };
-        let mut j = 0;
-        while j < v.len() {
-            if !columns.contains(&v[j].0) {
-                columns.push(v[j].0);
-            }
-            j += 1;
-        }
-        i += 1;
-    }
-    let mut vectors: Vec<Vec<Integer>> = Vec::with_capacity(dims.len());
-    let mut i = 0;
-    while i < dims.len() {
-        vectors.push(dense(&dims[i], &columns));
-        i += 1;
-    }
-    UnitVectors {
-        units: out,
-        vectors,
-        target: dense(&target, &columns),
+    match try_unit_vectors(ctx, d, l, dim, &mut Direct) {
+        Ok(vectors) => vectors,
+        Err(_) => panic!("BUG: direct dimension construction cannot refuse storage"),
     }
 }
 
@@ -921,37 +1120,60 @@ pub fn unit_vectors(ctx: Ctx, d: usize, l: usize, dim: &[(usize, i64)]) -> UnitV
 /// otherwise, and none when the member holds no amount. It stops when the integers of `member` have
 /// no room.
 pub fn nameable_units(ctx: Ctx, d: usize, l: usize) -> Result<Vec<(usize, usize, usize)>, Stop> {
+    try_nameable_units(ctx, d, l, &mut Direct)
+}
+
+pub(super) fn try_nameable_units<M: UnitBuffer + TableBuffer<Pivot>>(
+    ctx: Ctx,
+    d: usize,
+    l: usize,
+    host: &mut M,
+) -> Result<Vec<(usize, usize, usize)>, Stop> {
     let mut out = Vec::new();
     let m = match ctx.member(d, l) {
         Some(m) => m,
         None => panic!("BUG: the units a member may name are asked for a member of the program"),
     };
     if let Some(dim) = amount_dimension(&m.ty) {
-        let u = unit_vectors(ctx, d, l, dim);
-        if hnf_member(&u.vectors, &u.target)? {
+        let u = try_unit_vectors(ctx, d, l, dim, host)?;
+        if try_member(host, &u.vectors, &u.target)? {
             out = u.units;
         }
     }
     Ok(out)
 }
 
+fn column_value<M: TableBuffer<u32>>(
+    dim: &[(usize, Wide)],
+    column: usize,
+    host: &mut M,
+) -> Result<Integer, Stop> {
+    let mut x = zero();
+    let mut j = 0;
+    while j < dim.len() {
+        if dim[j].0 == column {
+            let magnitude = naturals::try_copy(host, &dim[j].1.magnitude.limbs)?;
+            x = from_sign_magnitude(dim[j].1.negative, magnitude);
+        }
+        j += 1;
+    }
+    Ok(x)
+}
+
 /// The entries of a dimension at columns of measures, 0 where it has none (`Hnf.dense`).
-fn dense(dim: &[(usize, Wide)], columns: &[usize]) -> Vec<Integer> {
-    let mut v = Vec::with_capacity(columns.len());
+fn dense<M: TableBuffer<u32> + TableBuffer<Integer>>(
+    dim: &[(usize, Wide)],
+    columns: &[usize],
+    host: &mut M,
+) -> Result<Vec<Integer>, Stop> {
+    let mut v = host.fresh(columns.len())?;
     let mut c = 0;
     while c < columns.len() {
-        let mut x = zero();
-        let mut j = 0;
-        while j < dim.len() {
-            if dim[j].0 == columns[c] {
-                x = from_sign_magnitude(dim[j].1.negative, dim[j].1.magnitude.clone());
-            }
-            j += 1;
-        }
+        let x = column_value(dim, columns[c], host)?;
         v.push(x);
         c += 1;
     }
-    v
+    Ok(v)
 }
 
 /// The keys of the lists that a path passes through a row of, outermost first, without those on a

@@ -1,0 +1,13 @@
+spec applicant
+data name: text
+data adult: boolean
+rule eligible: adult
+  unless name is "Blocked" then veto "blocked applicant"
+
+spec applications
+uses applicant
+data applicants: applicant list
+  -> with name: "Ready", adult: true
+  -> with name: "Blocked", adult: false
+rule accepted:
+  applicants -> any(eligible or adult)

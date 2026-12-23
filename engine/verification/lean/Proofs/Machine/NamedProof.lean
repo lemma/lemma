@@ -215,7 +215,8 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
     obtain rfl : D = D' := Option.some.inj (hD.symm.trans hD')
     obtain rfl : m = m' := Option.some.inj (hm.symm.trans hm')
     exact hh
-  have hcost : suppliedCost c ⟨Φ, .given l fb⟩ = rv.cost := by simp [suppliedCost, hr]
+  have hcost : suppliedCost c ⟨Φ, .given l fb⟩ =
+      rv.cost + captureCells c.prog Φ.instance l rv := by simp [suppliedCost, hr]
   obtain ⟨o, hsv, ho⟩ := supplied_value_ok hE.core.1 hE.core.2.1.2.2.1 hrep hl
   cases o with
   | none =>
@@ -291,7 +292,7 @@ theorem step_supplied (hS : StepRefines) {ctx : eval.context.Ctx} {heap : eval.h
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from]
           simp
-        · exact ⟨hr3.1, by simp only [nsize]; omega, .inl (by rw [hcost]; exact hr3.2)⟩
+        · exact ⟨hr3.1, by simp only [nsize]; omega, .inl (by rw [hcost]; have := hr3.2; omega)⟩
       | Ok u3 =>
         have hroomK : KnownReadsRoom heap1 known rv := hr3
         have hcore1 := Lemma.Link.ga_stepEnv_ext hE.core hext1 hw1

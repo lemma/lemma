@@ -3,7 +3,7 @@
 //! which rows `lookup` may give. Each function is the Lean function of the same name in
 //! `Specification/Ir/QueryAbs.lean`, one to one: `ARep.mayNot`, `ARep.mayBool`, `junctionReads`,
 //! `findReads`, `foundAt`, `freeCandidate`, `placeMatches`, `lookupRow` (`partMatchesB` is
-//! `orders::part_matches`).
+//! `keyed::matches_value`).
 //!
 //! The list is the one list of a place that is not `Top`, so its element places differ by
 //! position and are distinct places: each has its own rep, in the order of the elements. The key
@@ -11,10 +11,12 @@
 //! for every position of the key.
 
 use crate::eval::heap::{Cell, Heap};
-use crate::eval::orders::{part_matches, sc_cmp, sc_of};
+use crate::eval::keyed::matches_value;
+use crate::eval::orders::{sc_kind, try_op_cmp};
 use crate::eval::query::table::Rep;
+use crate::eval::storage::Stop;
 use crate::math::orders::Order;
-use crate::primitives::Sc;
+use crate::plan::premises::TableBuffer;
 
 /// Two booleans are equal (Aeneas has no model of `!=` on booleans).
 fn b_is(x: bool, b: bool) -> bool {
@@ -59,37 +61,31 @@ pub fn may_violation(rep: &Rep) -> bool {
     }
 }
 
-/// For every position `i` (and the end), whether a junction over the conditions from `i` on may
-/// complete (`GetJunction`): the end is reached, or a condition may be the absorbing boolean, or
-/// it may be another outcome and the rest may complete. Lean `junctionCompletes` of each suffix.
-fn junction_completes(heap: &Heap, absorbing: bool, reps: &[Rep]) -> Vec<bool> {
-    let mut c = vec![true; reps.len() + 1];
-    let mut i = reps.len();
-    while i > 0 {
-        i -= 1;
-        c[i] =
-            may_bool(heap, absorbing, &reps[i]) || (may_not(heap, absorbing, &reps[i]) && c[i + 1]);
+/// A nonempty suffix can complete exactly when it has a readable
+/// condition. The empty suffix completes without reading anything.
+fn prepend_read(finish: bool, proceed: bool, end: bool, reads: usize) -> usize {
+    if proceed && (end || reads > 0) {
+        1 + reads
+    } else if finish {
+        1
+    } else {
+        0
     }
-    c
 }
 
-/// How many conditions of `any` (absorbing `true`) or `all` (absorbing `false`) may be read, from
-/// the reps of the conditions of the elements in order: a condition is read in a witness that
-/// completes, so the first when the junction may complete, and each next one while every earlier
-/// one may be non-absorbing and the rest may complete. Lean `junctionReads`.
+/// Number of operands readable in a completed junction. The empty
+/// suffix completes without reading an operand.
 pub fn junction_reads(heap: &Heap, absorbing: bool, reps: &[Rep]) -> usize {
-    let c = junction_completes(heap, absorbing, reps);
-    let mut n = 0;
-    let mut go = true;
-    while go && n < reps.len() {
-        if c[n] {
-            go = may_not(heap, absorbing, &reps[n]);
-            n += 1;
-        } else {
-            go = false;
-        }
+    let mut reads = 0;
+    let mut i = reps.len();
+    while i > 0 {
+        let end = i == reps.len();
+        i -= 1;
+        let finish = may_bool(heap, absorbing, &reps[i]);
+        let proceed = may_not(heap, absorbing, &reps[i]);
+        reads = prepend_read(finish, proceed, end, reads);
     }
-    n
+    reads
 }
 
 /// The reps of the conditions of a `find` and whether each element may be forced are one per
@@ -100,54 +96,75 @@ fn check_forced(reps: &[Rep], forced: &[bool]) {
     }
 }
 
-/// For every position `i` (and the end), whether a `find` over the conditions from `i` on may
-/// complete (`Finds`): the end is reached, or a condition may be `true` and its element forced,
-/// or it may be a violation, or it may be `false` and the rest may complete. Lean `findCompletes`
-/// of each suffix.
-fn find_completes(heap: &Heap, reps: &[Rep], forced: &[bool]) -> Vec<bool> {
-    let mut c = vec![true; reps.len() + 1];
-    let mut i = reps.len();
-    while i > 0 {
-        i -= 1;
-        c[i] = (may_bool(heap, true, &reps[i]) && forced[i])
-            || may_violation(&reps[i])
-            || (may_bool(heap, false, &reps[i]) && c[i + 1]);
-    }
-    c
-}
-
-/// How many conditions of `find` may be read, from the reps of the conditions and whether each
-/// element may be forced (a ready thunk, or a pending one whose place may have an outcome): a
-/// condition is read in a witness that completes, so the first when the `find` may complete, and
-/// each next one while every earlier one may be `false` and the rest may complete. Lean
-/// `findReads`.
+/// A successful match must be forceable. A violation finishes the
+/// search, and a false condition continues with the remaining elements.
 pub fn find_reads(heap: &Heap, reps: &[Rep], forced: &[bool]) -> usize {
     check_forced(reps, forced);
-    let c = find_completes(heap, reps, forced);
-    let mut n = 0;
-    let mut go = true;
-    while go && n < reps.len() {
-        if c[n] {
-            go = may_bool(heap, false, &reps[n]);
-            n += 1;
-        } else {
-            go = false;
-        }
+    let mut reads = 0;
+    let mut i = reps.len();
+    while i > 0 {
+        let end = i == reps.len();
+        i -= 1;
+        let finish = (may_bool(heap, true, &reps[i]) && forced[i]) || may_violation(&reps[i]);
+        let proceed = may_bool(heap, false, &reps[i]);
+        reads = prepend_read(finish, proceed, end, reads);
     }
-    n
+    reads
 }
 
-/// The element at the position `k` (from 0) may be found (`AStep.found`, `ElemFrom.found`): every
-/// earlier condition may be `false`, its own may be `true`, and it may be forced. Lean `foundAt`.
-pub fn found_at(heap: &Heap, reps: &[Rep], forced: &[bool], k: usize) -> bool {
+/// Inside the prefix returned by `find_reads`, all earlier conditions
+/// can be false. Only the current condition and element remain to check.
+pub fn found_at(heap: &Heap, reps: &[Rep], forced: &[bool], reads: usize, k: usize) -> bool {
     check_forced(reps, forced);
-    let mut all = true;
+    k < reads && may_bool(heap, true, &reps[k]) && forced[k]
+}
+
+/// Prefer the first point. If there are only ranges, their greatest
+/// scalar lower end is the only candidate we need to test.
+fn raise_lower<M: TableBuffer<u32>>(
+    heap: &Heap,
+    current: Option<usize>,
+    part: usize,
+    host: &mut M,
+) -> Result<Option<usize>, Stop> {
+    match heap.cells[part] {
+        Cell::Range(lo, _) => {
+            if sc_kind(heap, lo).is_none() {
+                return Ok(current);
+            }
+            match current {
+                None => Ok(Some(lo)),
+                Some(a) => {
+                    if matches!(try_op_cmp(host, heap, a, lo)?, Some(Order::Less)) {
+                        Ok(Some(lo))
+                    } else {
+                        Ok(current)
+                    }
+                }
+            }
+        }
+        _ => Ok(current),
+    }
+}
+
+fn lower_candidate<M: TableBuffer<u32>>(
+    heap: &Heap,
+    keys: &[usize],
+    parts: &[usize],
+    group: usize,
+    host: &mut M,
+) -> Result<Option<usize>, Stop> {
+    let mut lower = None;
     let mut i = 0;
-    while i < k && i < reps.len() {
-        all = all && may_bool(heap, false, &reps[i]);
+    loop {
+        if i >= keys.len() {
+            return Ok(lower);
+        }
+        if keys[i] == group {
+            lower = raise_lower(heap, lower, parts[i], host)?;
+        }
         i += 1;
     }
-    all && k < reps.len() && may_bool(heap, true, &reps[k]) && forced[k]
 }
 
 /// Whether a value is a range.
@@ -155,95 +172,105 @@ fn is_range(heap: &Heap, value: usize) -> bool {
     matches!(heap.cells[value], Cell::Range(_, _))
 }
 
-/// The scalar that a key place that may be any value tries against its parts: the scalar of the
-/// first part that is no range, if there is one, else the greatest lower end of the range parts
-/// as specified by `freeCandidate`.
-pub fn free_candidate(heap: &Heap, parts: &[usize]) -> Option<Sc> {
+/// A missing point and no positions for this group are different cases.
+fn first_point(
+    heap: &Heap,
+    keys: &[usize],
+    parts: &[usize],
+    group: usize,
+) -> (bool, Option<usize>) {
+    let mut seen = false;
     let mut point = None;
     let mut i = 0;
-    while point.is_none() && i < parts.len() {
-        if !is_range(heap, parts[i]) {
-            point = Some(parts[i]);
+    while i < keys.len() && point.is_none() {
+        if keys[i] == group {
+            seen = true;
+            if !is_range(heap, parts[i]) {
+                point = Some(parts[i]);
+            }
         }
         i += 1;
     }
-    match point {
-        Some(v) => sc_of(heap, v),
-        None => {
-            let mut acc: Option<Sc> = None;
-            let mut j = 0;
-            while j < parts.len() {
-                if let Cell::Range(lo, _) = heap.cells[parts[j]] {
-                    acc = match (acc, sc_of(heap, lo)) {
-                        (None, Some(l)) => Some(l),
-                        (Some(a), Some(l)) => {
-                            if matches!(sc_cmp(&a, &l), Some(Order::Less)) {
-                                Some(l)
-                            } else {
-                                Some(a)
-                            }
-                        }
-                        (a, None) => a,
-                    };
-                }
-                j += 1;
-            }
-            acc
-        }
-    }
+    (seen, point)
 }
 
-/// Every part matches the scalar.
-fn all_match(heap: &Heap, parts: &[usize], x: &Sc) -> bool {
-    let mut all = true;
+fn all_match<M: TableBuffer<u32>>(
+    heap: &Heap,
+    keys: &[usize],
+    parts: &[usize],
+    group: usize,
+    value: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
     let mut i = 0;
-    while all && i < parts.len() {
-        all = part_matches(heap, parts[i], x);
+    loop {
+        if i >= keys.len() {
+            return Ok(true);
+        }
+        if keys[i] == group && !matches_value(heap, parts[i], value, host)? {
+            return Ok(false);
+        }
         i += 1;
     }
-    all
 }
 
-/// One key place, with the parts of a row's key read at it, may match: its one scalar matches
-/// every part (`Single`), some scalar does (`Top`, decided by `free_candidate`), or it has no
-/// value (`Plain`). A `Top` place with no part matches. Lean `placeMatches`.
-pub fn place_matches(heap: &Heap, rep: &Rep, parts: &[usize]) -> bool {
-    match rep {
+/// Repeated positions of a key must agree on one scalar. Borrow that
+/// scalar by its heap ID and compare only the positions of this place.
+fn place_matches<M: TableBuffer<u32>>(
+    heap: &Heap,
+    rep: &Rep,
+    keys: &[usize],
+    parts: &[usize],
+    group: usize,
+    host: &mut M,
+) -> Result<bool, Stop> {
+    let candidate = match rep {
         Rep::Top(_) => {
-            parts.is_empty()
-                || match free_candidate(heap, parts) {
-                    Some(x) => all_match(heap, parts, &x),
-                    None => false,
-                }
+            let (seen, point) = first_point(heap, keys, parts, group);
+            if !seen {
+                return Ok(true);
+            }
+            match point {
+                Some(id) => Some(id),
+                None => lower_candidate(heap, keys, parts, group, host)?,
+            }
         }
-        Rep::Single(v) => match sc_of(heap, *v) {
-            Some(x) => all_match(heap, parts, &x),
-            None => false,
-        },
-        Rep::Plain(_, _) => false,
+        Rep::Single(id) => Some(*id),
+        Rep::Plain(_, _) => None,
+    };
+    match candidate {
+        Some(id) => {
+            if sc_kind(heap, id).is_some() {
+                all_match(heap, keys, parts, group, id, host)
+            } else {
+                Ok(false)
+            }
+        }
+        None => Ok(false),
     }
 }
 
-/// A row of a concrete table, with the parts of its key, may be what `lookup` gives:
-/// every distinct key place (`places[g]`, the rep of the place with index `g`) matches the parts of
-/// the key at the positions it is read at. `keys[i]` is the index of the place read at the position
-/// `i` of the key. Lean `lookupRow`.
-pub fn lookup_row(heap: &Heap, places: &[Rep], keys: &[usize], parts: &[usize]) -> bool {
-    let mut all = keys.len() == parts.len();
+/// Check the distinct key places against the corresponding row parts.
+pub(super) fn lookup_row<M: TableBuffer<u32>>(
+    heap: &Heap,
+    places: &[Rep],
+    keys: &[usize],
+    parts: &[usize],
+    host: &mut M,
+) -> Result<bool, Stop> {
+    if keys.len() != parts.len() {
+        return Ok(false);
+    }
     let mut g = 0;
-    while all && g < places.len() {
-        let mut at = Vec::new();
-        let mut i = 0;
-        while i < keys.len() {
-            if keys[i] == g {
-                at.push(parts[i]);
-            }
-            i += 1;
+    loop {
+        if g >= places.len() {
+            return Ok(true);
         }
-        all = place_matches(heap, &places[g], &at);
+        if !place_matches(heap, &places[g], keys, parts, g, host)? {
+            return Ok(false);
+        }
         g += 1;
     }
-    all
 }
 
 #[cfg(test)]
@@ -251,15 +278,24 @@ mod tests {
     //! Each decision against brute force over the choices of the world: one outcome per distinct
     //! place, every outcome of its rep, read in the order of the rule.
 
-    use super::{
-        find_reads, found_at, junction_reads, lookup_row, may_bool, may_not, may_violation,
-    };
+    use super::{find_reads, found_at, junction_reads, may_bool, may_not, may_violation};
     use crate::eval::cells::{make_instance, value_bool, value_inst, value_num};
     use crate::eval::heap::{Draft, Heap};
     use crate::eval::orders::{ordered_range, part_matches};
     use crate::eval::query::table::{Parts, Rep};
     use crate::math::rationals::from_i64;
     use crate::primitives::Sc;
+
+    fn lookup_row(heap: &Heap, places: &[Rep], keys: &[usize], parts: &[usize]) -> bool {
+        super::lookup_row(
+            heap,
+            places,
+            keys,
+            parts,
+            &mut crate::plan::occurrences::Direct,
+        )
+        .unwrap()
+    }
 
     /// One outcome of a condition place, as the rules read it.
     #[derive(Clone, Copy, PartialEq)]
@@ -516,9 +552,10 @@ mod tests {
         for kinds in cases(&pool) {
             let reps = reps_of(&mut heap, &kinds);
             for forced in forced_cases(&mut g, kinds.len()) {
+                let reads = find_reads(&heap, &reps, &forced);
                 for k in 0..kinds.len() + 1 {
                     assert_eq!(
-                        found_at(&heap, &reps, &forced, k),
+                        found_at(&heap, &reps, &forced, reads, k),
                         found_world(&kinds, &forced, k),
                         "{kinds:?} {forced:?} at {k}"
                     );
@@ -543,8 +580,9 @@ mod tests {
         assert_eq!(find_reads(&heap, &reps, &[true, true]), 1);
         // a `true` whose element has no outcome ends the witness; a violation completes it
         let reps = reps_of(&mut heap, &[1]);
-        assert_eq!(find_reads(&heap, &reps, &[false]), 0);
-        assert!(!found_at(&heap, &reps, &[false], 0));
+        let reads = find_reads(&heap, &reps, &[false]);
+        assert_eq!(reads, 0);
+        assert!(!found_at(&heap, &reps, &[false], reads, 0));
         let reps = reps_of(&mut heap, &[0]);
         assert_eq!(find_reads(&heap, &reps, &[false]), 1);
     }
@@ -564,7 +602,8 @@ mod tests {
         let mut heap = Heap::new();
         let reps = reps_of(&mut heap, &[0, 0]);
         assert_eq!(junction_reads(&heap, true, &reps), 2);
-        assert!(found_at(&heap, &reps, &[true, true], 1));
+        let reads = find_reads(&heap, &reps, &[true, true]);
+        assert!(found_at(&heap, &reps, &[true, true], reads, 1));
     }
 
     /// A part of a key: a point (`kind` 0), a range from `a` to `b` (`kind` 1), or a text.
@@ -689,5 +728,17 @@ mod tests {
         let fixed = [Rep::Single(four)];
         assert!(lookup_row(&heap, &fixed, &[0, 0], &[a, b]));
         assert!(!lookup_row(&heap, &fixed, &[0, 0], &[c, b]));
+        for (places, row, expected) in [
+            (&top, [a, b], true),
+            (&top, [c, b], false),
+            (&top, [b, p4], true),
+            (&fixed, [a, b], true),
+            (&fixed, [c, b], false),
+        ] {
+            let matched = crate::eval::storage::Reservations::check_prefixes(|host| {
+                super::lookup_row(&heap, places, &[0, 0], &row, host)
+            });
+            assert_eq!(matched, expected);
+        }
     }
 }

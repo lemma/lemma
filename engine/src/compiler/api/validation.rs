@@ -11,40 +11,41 @@ impl Engine {
     }
 
     fn validation_selections(&self) -> impl Iterator<Item = (Selection<'_>, Result<(), Error>)> {
-        let catalog = self.resolution_catalog();
-        self.specs.iter().flat_map(move |((repo, name), versions)| {
-            let (start, spec) = versions.first_key_value().expect("BUG: empty spec family");
-            let root = Selection {
-                repository: repo.as_deref(),
-                name,
-                instant: start.unwrap_or(0),
-            };
-            let at = &spec.location;
-            // A successful family admission validates every declaration.
-            // Isolate declarations only to recover independent diagnostics.
-            let Err(error) = self.plan_in(&catalog, root, at, true) else {
-                return vec![(root, Ok(()))];
-            };
-            if versions.len() == 1 {
-                return vec![(root, Err(self.independent_rules(root, at, error)))];
-            }
-            let mut diagnostics = Vec::new();
-            for (&start, spec) in versions {
-                let selection = Selection {
+        self.specs
+            .iter()
+            .flat_map(move |(family @ (repo, name), versions)| {
+                let (start, spec) = versions.first_key_value().expect("BUG: empty spec family");
+                let root = Selection {
+                    repository: repo.as_deref(),
+                    name,
                     instant: start.unwrap_or(0),
-                    ..root
                 };
-                let result = self
-                    .plan_in(&catalog, selection, &spec.location, false)
-                    .map(drop)
-                    .map_err(|e| self.independent_rules(selection, &spec.location, e));
-                diagnostics.push((selection, result));
-            }
-            if diagnostics.iter().all(|(_, result)| result.is_ok()) {
-                return vec![(root, Err(error))];
-            }
-            diagnostics
-        })
+                let at = &spec.location;
+                // A successful family admission validates every declaration.
+                // Isolate declarations only to recover independent diagnostics.
+                let Err(error) = self.family_plan(family, at) else {
+                    return vec![(root, Ok(()))];
+                };
+                if versions.len() == 1 {
+                    return vec![(root, Err(self.independent_rules(root, at, error)))];
+                }
+                let mut diagnostics = Vec::new();
+                for (&start, spec) in versions {
+                    let selection = Selection {
+                        instant: start.unwrap_or(0),
+                        ..root
+                    };
+                    let result = self
+                        .plan_in(selection, &spec.location, false)
+                        .map(drop)
+                        .map_err(|e| self.independent_rules(selection, &spec.location, e));
+                    diagnostics.push((selection, result));
+                }
+                if diagnostics.iter().all(|(_, result)| result.is_ok()) {
+                    return vec![(root, Err(error))];
+                }
+                diagnostics
+            })
     }
 
     fn independent_rules(&self, root: Selection<'_>, at: &Span, first: Error) -> Error {
@@ -84,7 +85,7 @@ impl Engine {
             if rules.is_empty() {
                 break;
             }
-            let Err(next) = catalog.plan_in(&catalog.resolution_catalog(), root, at, false) else {
+            let Err(next) = catalog.plan_in(root, at, false) else {
                 break;
             };
             error = next;

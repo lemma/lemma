@@ -26,15 +26,16 @@ theorem get_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
   cases r <;> cases h : Memo.ofEntries es π <;> simp_all [OptOutcomeRep]
 
 theorem places_of_loop_spec (frame : Usize) (exprs : Slice Usize)
+    (initial : List eval.outcome.Place) (fits : initial.length + exprs.val.length ≤ Usize.max)
     (places : alloc.vec.Vec eval.outcome.Place) (i : Usize) (hi : i.val ≤ exprs.val.length)
-    (h : places.val = (exprs.val.take i.val).map fun e => ⟨frame, e⟩) :
+    (h : places.val = initial ++ (exprs.val.take i.val).map fun e => ⟨frame, e⟩) :
     eval.reads.fill_places_loop frame exprs places i ⦃ r =>
-      r.val = exprs.val.map fun e => ⟨frame, e⟩ ⦄ := by
+      r.val = initial ++ exprs.val.map fun e => ⟨frame, e⟩ ⦄ := by
   unfold eval.reads.fill_places_loop
   apply loop.spec_decr_nat
     (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => exprs.val.length - q.2.val)
     (inv := fun q => q.2.val ≤ exprs.val.length ∧
-      q.1.val = (exprs.val.take q.2.val).map fun e => ⟨frame, e⟩)
+      q.1.val = initial ++ (exprs.val.take q.2.val).map fun e => ⟨frame, e⟩)
   · rintro ⟨c, j⟩ ⟨hj, hc⟩
     simp only at hj hc ⊢
     unfold eval.reads.fill_places_loop.body
@@ -46,12 +47,12 @@ theorem places_of_loop_spec (frame : Usize) (exprs : Slice Usize)
       step as ⟨x, hx⟩
       have hl : c.val.length < Usize.max := by
         have hp := exprs.property
-        rw [hc]; simp only [List.length_map, List.length_take]; scalar_tac
+        rw [hc]; simp only [List.length_append, List.length_map, List.length_take]; omega
       step as ⟨c', hc'⟩
       step as ⟨j', hj'⟩
       refine ⟨by scalar_tac, ?_, by scalar_tac⟩
       rw [hc', hc, hj', List.take_add_one, List.getElem?_eq_getElem hlt']
-      simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil, hx]
+      simp only [Option.toList_some, List.map_append, List.map_cons, List.map_nil, hx,List.append_assoc]
     · simp only [spec_ok]
       have : j.val = exprs.val.length := by
         have := Slice.len_val exprs
@@ -62,7 +63,8 @@ theorem places_of_loop_spec (frame : Usize) (exprs : Slice Usize)
 theorem places_of_spec (frame : Usize) (exprs : Slice Usize) :
     eval.reads.places_of frame exprs ⦃ r => r.val = exprs.val.map fun e => ⟨frame, e⟩ ⦄ := by
   unfold eval.reads.places_of
-  exact places_of_loop_spec frame exprs _ 0#usize (by simp) (by simp)
+  simpa using places_of_loop_spec frame exprs [] (by simp)
+    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp)
 
 theorem places_rep_aux {nodes : List ir.program.Node} {heap : eval.heap.Heap} (frame : Usize)
     (Φ : Frame) (hΦ : FrameRep nodes heap frame.val Φ) (L : List Usize) :

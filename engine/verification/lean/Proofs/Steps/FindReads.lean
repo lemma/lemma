@@ -102,7 +102,7 @@ theorem find_reads_spec {nodes : List ir.program.Node} (heap : eval.heap.Heap)
       List.Forall₂ (PlaceRep nodes heap) reads.val
         ((π0 :: (elementPlaces op Φ ts ce).take m.val) ++ rs) := by
   obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
-  unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
+  unfold eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
   obtain ⟨⟨h,reads⟩,run,equal,rep⟩ := spec_imp_exists (find_prefix_spec heap memo es place p
     v m cond Φ op ce π0 x ts hmemo hwf hprog hroom hΦ hop hce hx hts h30 hp hm hall rv hrv')
   dsimp only at equal rep

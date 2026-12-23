@@ -266,9 +266,7 @@ pub(super) trait SearchBuffer {
     ) -> Result<(), Stop>;
 }
 
-pub(super) struct DirectSearch;
-
-impl SearchBuffer for DirectSearch {
+impl SearchBuffer for Direct {
     fn push(&mut self, stack: &mut IdStack, id: usize) -> Result<(), Stop> {
         stack.push(id);
         Ok(())
@@ -425,7 +423,7 @@ fn application_table(program: &Program) -> (KeyTable, Vec<Application>) {
         seen: vec![0; nodes.len()],
         stack: IdStack::new(),
     };
-    match discover(program, search, &mut DirectSearch) {
+    match discover(program, search, &mut Direct) {
         Ok(result) => result,
         Err(_) => panic!("BUG: direct application discovery cannot refuse storage"),
     }
@@ -1061,6 +1059,13 @@ impl<'a> Ctx<'a> {
         }
     }
 
+    pub(crate) fn row_binds(self, definition: usize, list: usize, label: usize) -> bool {
+        match self.member(definition, list) {
+            Some(m) => m.binds_before(label, m.row_arguments.len()),
+            None => false,
+        }
+    }
+
     /// The member `label` of the instance at a path is bound by the application that makes it:
     /// Lean `Evidence.Sealed`.
     pub fn sealed(self, heap: &Heap, path: usize, label: usize) -> bool {
@@ -1068,6 +1073,13 @@ impl<'a> Ctx<'a> {
             Cell::PathPush(before, Seg::Application(n)) => match self.site(heap, *before) {
                 None => false,
                 Some(d) => self.application_binds(d, *n, label),
+            },
+            Cell::PathPush(before, Seg::Position(_)) => match heap.cells[*before] {
+                Cell::PathPush(owner, Seg::Label(list)) => match self.site(heap, owner) {
+                    Some(d) => self.row_binds(d, list, label),
+                    None => false,
+                },
+                _ => false,
             },
             _ => false,
         }

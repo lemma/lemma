@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchGather
 public import Proofs.Query.WorldStep
@@ -583,13 +584,13 @@ theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.
     {ps : List Place} {R : Place → ARec} (h : ReadRepsRep nodes heap rr ps R)
     {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
     (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs) :
-    eval.query.astep.strict_fold_loop0 rr ops false false false true none 0#usize ⦃ r =>
+    eval.query.astep.try_strict_fold_loop rr ops false false false true none 0#usize ⦃ r =>
       (r.2.2.2.2 = none → (∀ π ∈ readPrefix ps R πs, π ∈ ps) ∧
         (r.1, r.2.1, r.2.2.1, r.2.2.2.1) = foldFlags ((readPrefix ps R πs).map fun π => (R π).rep)) ∧
       ∀ q, r.2.2.2.2 = some q → ∃ k, ops.val[k]? = some q ∧ FirstMissing ps πs k ∧
         ∀ j < k, ∀ π, πs[j]? = some π → (R π).rep.isEmptyB = false ⦄ := by
   have hlen : ops.val.length = πs.length := ho.length_eq
-  unfold eval.query.astep.strict_fold_loop0
+  unfold eval.query.astep.try_strict_fold_loop
   apply loop.spec_decr_nat
     (measure := fun x : Bool × Bool × Bool × Bool × Option eval.outcome.Place × Usize =>
       πs.length + 1 - x.2.2.2.2.2.val)
@@ -602,7 +603,7 @@ theorem strict_fold_loop0_spec {nodes : List ir.program.Node} {heap : eval.heap.
         ∀ j < k, ∀ π, πs[j]? = some π → (R π).rep.isEmptyB = false)
   · rintro ⟨e, t, f, v, need, i⟩ ⟨hi, hnone, hsome⟩
     dsimp only at hi hnone hsome ⊢
-    unfold eval.query.astep.strict_fold_loop0.body
+    unfold eval.query.astep.try_strict_fold_loop.body
     cases need with
     | some q =>
       simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ↓reduceIte,
@@ -784,51 +785,46 @@ theorem length_readsAdd_distinct {rs : List Place} (h : rs.Nodup) (πs : List Pl
   intro ρ hρ
   simpa only [List.mem_append, List.mem_dedup] using (mem_readsAdd _ _ _).mp hρ
 
-/-- **The second loop of `strict_fold`**: every operand is read, in order. -/
-theorem strict_fold_loop1_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hn : WfExprs nodes) (hw : WfHeap nodes heap) {g : eval.query.astep.Gathered} {a : ARep}
-    {rs : List Place} {any : Bool} (hg : GatheredRep nodes heap g a rs any)
-    {ops : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
-    (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs)
-    (hroom : (readsAdd rs πs).length + 2 ≤ Usize.max) :
-    eval.query.astep.strict_fold_loop1 ops g 0#usize ⦃ g' =>
-      GatheredRep nodes heap g' a (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
-  have hlen : ops.val.length = πs.length := ho.length_eq
-  unfold eval.query.astep.strict_fold_loop1
+theorem try_read_places_exact {nodes : List ir.program.Node} {heap : eval.heap.Heap}
+    (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+    {v : Slice eval.outcome.Place} {πs : List Place}
+    (hp : List.Forall₂ (PlaceRep nodes heap) v.val πs)
+    {g : eval.query.astep.Gathered} {A : ARep} {rs : List Place} {any : Bool}
+    (hg : GatheredRep nodes heap g A rs any) (hroom : (readsAdd rs πs).length + 2 ≤ Usize.max) :
+    eval.query.astep.lists.try_read_places Lemma.Link.QueryTable.directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) g v () ⦃ r =>
+      ∃ g', r = (.Ok (),g',()) ∧
+      GatheredRep nodes heap g' A (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
+  unfold eval.query.astep.lists.try_read_places eval.query.astep.lists.try_read_places_loop
+  have hlen := hp.length_eq
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.astep.Gathered × Usize => πs.length - x.2.val)
-    (inv := fun x => x.2.val ≤ πs.length ∧
-      GatheredRep nodes heap x.1 a (readsAdd rs (πs.take x.2.val)) any ∧ x.1.rep = g.rep)
-  · rintro ⟨g1, i⟩ ⟨hi, hg1, hr1⟩
-    dsimp only at hi hg1 hr1 ⊢
-    unfold eval.query.astep.strict_fold_loop1.body
-    by_cases hlt : i < alloc.vec.Vec.len ops
-    · have hlt' : i.val < πs.length := by
-        have := alloc.vec.Vec.len_val ops
-        rw [← hlen]; scalar_tac
+    (measure := fun x : eval.query.astep.Gathered × Unit × Usize => πs.length - x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ πs.length ∧
+      GatheredRep nodes heap x.1 A (readsAdd rs (πs.take x.2.2.val)) any ∧ x.1.rep = g.rep)
+  · rintro ⟨g1, ⟨⟩, i⟩ ⟨hi, hg1, hrep⟩
+    simp only at hi hg1 hrep ⊢
+    unfold eval.query.astep.lists.try_read_places_loop.body
+    by_cases hlt : ¬ i ≥ Slice.len v
+    · have hlt' : i.val < πs.length := by scalar_tac
       obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hp, hpr⟩ := Lemma.Link.forall₂_getElem?' ho hπ
-      simp only [hlt, ↓reduceIte, vec_index_ok hp, bind_ok]
+      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
+      simp only [hlt, ↓reduceIte, show Slice.index_usize v i = ok p by simp [Slice.index_usize, hpp],
+        bind_ok]
       have hl1 := length_readsAdd_take hg.2.1.2.1 πs i.val
-      obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr
-        (by omega))
-      rw [hg2, bind_ok]
-      obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; scalar_tac)
-      rw [hi1, bind_ok, spec_ok]
-      have hi1' : i1.val = i.val + 1 := by simpa using hi1v
-      have htake : πs.take (i.val + 1) = πs.take i.val ++ [π] := by
-        rw [List.take_add_one, hπ]; rfl
-      dsimp only
-      refine ⟨⟨by omega, ?_, hg2e.trans hr1⟩, by omega⟩
-      show GatheredRep nodes heap g2 a (readsAdd rs (πs.take i1.val)) any
-      rw [hi1', htake, readsAdd_append]
-      exact hg2r
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hge : πs.length ≤ i.val := by
-        have := alloc.vec.Vec.len_val ops
-        rw [← hlen]; scalar_tac
-      rw [List.take_of_length_le hge] at hg1
-      exact ⟨hg1, hr1⟩
+      obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr (by omega))
+      simp only [Lemma.Link.QueryTable.direct_read,hg2,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      step as ⟨i2, hi2⟩
+      refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
+      · have take : πs.take (i.val + 1) = πs.take i.val ++ [π] := by
+          rw [List.take_add_one,hπ]; rfl
+        rw [hi2,take,readsAdd_append]
+        exact hg2r
+      · rw [hg2e, hrep]
+    · simp only [not_not.mp hlt, ↓reduceIte, spec_ok]
+      have hin : πs.length ≤ i.val := by scalar_tac
+      rw [List.take_of_length_le hin] at hg1
+      exact ⟨g1,rfl,hg1,hrep⟩
   · exact ⟨by simp, by simpa [readsAdd] using hg, rfl⟩
 
 /-! ## `strict_fold` -/
@@ -879,11 +875,6 @@ theorem fold_reads_iff {w : Late.World} {π : Place} {πs : List Place}
   rw [hs, ← hany]
   cases any <;> simp [mem_readsAdd]
 
-theorem strict_fold_loop2_eq : @eval.query.astep.strict_fold_loop2 = eval.query.astep.strict_fold_loop1 := rfl
-theorem strict_fold_loop3_eq : @eval.query.astep.strict_fold_loop3 = eval.query.astep.strict_fold_loop1 := rfl
-theorem strict_fold_loop4_eq : @eval.query.astep.strict_fold_loop4 = eval.query.astep.strict_fold_loop1 := rfl
-
-/-- What `strict_fold` gives for a maker at `π`: its result. -/
 def FoldOk (nodes : List ir.program.Node) (w : Late.World) (π : Place) (heap' : eval.heap.Heap)
     (res : eval.query.astep.AResult) : Prop :=
   ∃ a rds, RepRep nodes heap' res.rep a ∧ Exact (Clo (StepOut w π)) a ∧
@@ -910,9 +901,12 @@ theorem fold_end_some {nodes : List ir.program.Node} {heap : eval.heap.Heap} {w 
     (hex : Exact (Clo (StepOut w π)) a) (hso : ∃ o, StepOut w π o)
     {ops : alloc.vec.Vec eval.outcome.Place} (ho : List.Forall₂ (PlaceRep nodes heap) ops.val πs)
     (hroom : πs.dedup.length + 2 ≤ Usize.max) :
-    ∃ g', eval.query.astep.strict_fold_loop1 ops g 0#usize = ok g' ∧
+    ∃ g', eval.query.astep.lists.try_read_places directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      g (alloc.vec.Vec.deref ops) () = ok (.Ok (),g',()) ∧
       eval.query.astep.Gathered.into_result g' ⦃ res => FoldOk nodes w π heap res ⦄ := by
-  obtain ⟨g2, he, hg2, -⟩ := spec_imp_exists (strict_fold_loop1_spec hn hw hg ho (by
+  obtain ⟨_, he, g2, rfl, hg2, -⟩ := spec_imp_exists (try_read_places_exact
+    (v := alloc.vec.Vec.deref ops) hn hw (by simpa using ho) hg (by
     have := length_readsAdd_distinct List.nodup_nil πs
     simp only [List.length_nil, Nat.zero_add] at this
     omega))
@@ -969,29 +963,64 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
     (hvi : fold.violate = true → ∀ vs, ∃ o, f vs = some o ∧ o.NoValue)
     (hA : ∀ ρ ∈ ps, Late.ARec.Rep w ρ (R ρ))
     (hs : fold.violate = false → (∀ ρ ∈ πs, ρ ∈ ps) → (πs.map fun ρ => (R ρ).rep).any ARep.isTop = false →
-      eval.query.astep.search heap { ctx := ctx, reps := rr } place
+      Lemma.Link.QueryLists.directSearch heap { ctx := ctx, reps := rr } place
         .Values (Array.to_slice (Std.Array.empty eval.outcome.Entry))
         (alloc.vec.Vec.new eval.outcome.Place) ⦃ r =>
         Kept ctx.program.exprs.nodes.val heap r.2.1 ∧ (∀ q, r.1 ≠ .Err (.Need q)) ∧
           (∀ s, r.1 = .Err (.Stop s) → s = .Index) ∧
           ∀ g, r.1 = .Ok g → SearchOk ctx.program.exprs.nodes.val w R .values π r.2.1 g ⦄)
     (hroom : (∀ ρ ∈ πs, ρ ∈ ps) → πs.dedup.length + 2 ≤ Usize.max) :
-    eval.query.astep.strict_fold ctx heap rr place fold ⦃ r =>
+    Lemma.Link.QueryLists.directFold ctx heap rr place fold ⦃ r =>
       FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ := by
-  unfold eval.query.astep.strict_fold
-  simp only [strict_fold_loop2_eq, strict_fold_loop3_eq, strict_fold_loop4_eq]
+  unfold Lemma.Link.QueryLists.directFold eval.query.astep.try_strict_fold
+  simp only [Std.bind_assoc]
   have hkr := Kept.refl hw hsm
   refine spec_bind (strict_fold_loop0_spec hn hw h ho) ?_
   rintro ⟨e, t, fl, v, need⟩ ⟨hnone, hsome⟩
   simp only [uncurry]
   cases need with
   | some q =>
-    simp only [spec_ok]
+    simp only [bind_ok,uncurry,spec_ok]
     exact ⟨hkr, fun q' hq' => by cases hq'; exact hsome q rfl, fun s hs => (nomatch hs),
       fun res hres => (nomatch hres)⟩
   | none =>
     obtain ⟨hpre, hfl⟩ := hnone rfl
-    obtain ⟨g0, hg0, hg0r⟩ := spec_imp_exists (gathered_new_spec ctx.program.exprs.nodes.val heap)
+    obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
+    obtain ⟨idx, hi, hidx⟩ := spec_imp_exists TableSpec.new_spec
+    let g0 : eval.query.astep.Gathered := ⟨.Plain false p,alloc.vec.Vec.new _,idx,false⟩
+    have hg0r : GatheredRep ctx.program.exprs.nodes.val heap g0 ARep.empty [] false :=
+      ⟨⟨rfl,hpr⟩, seenRep_nil hidx.1 hidx.2, rfl⟩
+    have init : ∀ top flag, eval.query.astep.Gathered.try_initial directIds top flag () =
+        ok (.Ok { g0 with rep := if top then .Top p else .Plain flag p, any := top || flag },()) := by
+      intro top flag
+      cases top <;> simp [eval.query.astep.Gathered.try_initial,direct_empty_parts,hp,
+        plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index,hi,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,g0]
+    have fin : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
+        ∀ {g : eval.query.astep.Gathered} {a : ARep} {any : Bool},
+        GatheredRep ctx.program.exprs.nodes.val heap' g a [] any → Exact (Clo (StepOut w π)) a →
+        (any = true ↔ ∃ o, StepOut w π o) → (any = true → ∀ ρ ∈ πs, ρ ∈ ps) →
+        (do let (r,_) ← eval.query.astep.finish_fold directIds
+              (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+              g (alloc.vec.Vec.deref fold.operands) ()
+            ok (r,heap')) ⦃ r =>
+          FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ := by
+      intro heap' hk' g a any hg hex hany hall
+      unfold eval.query.astep.finish_fold
+      cases any with
+      | false =>
+        simp only [hg.2.2,Bool.false_eq_true,↓reduceIte,Std.bind_assoc,uncurry,bind_ok]
+        exact foldPost_ok hk' (fold_end_none hR hg hex (fun h => by simpa using hany.mpr h))
+      | true =>
+        obtain ⟨g', he', h'⟩ := fold_end_some hn hk'.2.1 hR hg hex (hany.mp rfl)
+          (ho.imp fun _ _ hp => ⟨Lemma.Link.HeapSpec.heapExtends_frame hk'.1 hp.1, hp.2⟩)
+          (hroom (hall rfl))
+        simp only [hg.2.2,↓reduceIte,he',eval.query.astep.lists.allocated,bind_ok,uncurry,
+          core.result.Result.Insts.CoreOpsTry.branch,Std.bind_assoc]
+        exact foldPost_ok hk' h'
+    have flags : ∀ a b : Bool, (if a then ok true else ok b : Result Bool) = ok (a || b) := by
+      intro a b; cases a <;> rfl
+    simp only [plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepSearchBuffer]
     cases e with
     | true =>
       have hfe : ((readPrefix ps R πs).map fun ρ => (R ρ).rep).any ARep.isEmptyB = true := by
@@ -1003,9 +1032,11 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         fold_empty (mem_of_mem_readPrefix hρ)
           (fun x hx => (Decide.rep_isEmpty (hA ρ (hpre ρ hρ))).mp hb ⟨x, hx⟩) o
           ((stepOut_out hR).mp ho)
-      simp only [hg0, bind_ok, ↓reduceIte]
-      exact foldPost_ok hkr (fold_end_none hR hg0r
-        (exact_congr (clo_congr fun o => ⟨False.elim, hno o⟩) exact_empty) (by simpa using hno))
+      simp only [Std.bind_assoc,Bool.false_eq_true,↓reduceIte,bind_ok,init,uncurry,eval.query.astep.lists.allocated,
+        core.result.Result.Insts.CoreOpsTry.branch]
+      exact fin hkr hg0r
+        (exact_congr (clo_congr fun o => ⟨False.elim, hno o⟩) exact_empty) (by simpa using hno)
+        (by simp)
     | false =>
       have hrp : readPrefix ps R πs = πs := by
         rcases readPrefix_self_or_stop (gs := ps) (R := R) πs with h' | ⟨ρ, hρ, hs⟩
@@ -1029,57 +1060,29 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
         foldRep_exact (eqv := fun x y => @decide (x = y) (Classical.propDecidable _))
           (fun r s _ _ => by simp) hk hR hS hAπ hf hrig fold.violate hvi (sv := sv)
           (svAny := svAny) hsv
-      -- the end of every branch: the rep and the flag of the abstract fold
-      have fin : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
-          ∀ {g : eval.query.astep.Gathered} {a : ARep} {any : Bool},
-          GatheredRep ctx.program.exprs.nodes.val heap' g a [] any → Exact (Clo (StepOut w π)) a →
-          (any = true ↔ ∃ o, StepOut w π o) → any = true →
-          (do let g' ← eval.query.astep.strict_fold_loop1 fold.operands g 0#usize
-              let a ← eval.query.astep.Gathered.into_result g'
-              ok (core.result.Result.Ok (E := eval.query.table.Halt) a, heap')) ⦃ r =>
-            FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ := by
-        intro heap' hk' g a any hg hex hany ha
-        subst ha
-        obtain ⟨g', he', h'⟩ := fold_end_some hn hk'.2.1 hR hg hex (hany.mp rfl)
-          (ho.imp fun _ _ hp => ⟨Lemma.Link.HeapSpec.heapExtends_frame hk'.1 hp.1, hp.2⟩) (hroom hall)
-        rw [he', bind_ok]
-        exact foldPost_ok hk' h'
-      have fin0 : ∀ {heap' : eval.heap.Heap}, Kept ctx.program.exprs.nodes.val heap heap' →
-          ∀ {g : eval.query.astep.Gathered} {a : ARep},
-          GatheredRep ctx.program.exprs.nodes.val heap' g a [] false →
-          Exact (Clo (StepOut w π)) a → (false = true ↔ ∃ o, StepOut w π o) →
-          (do let a ← eval.query.astep.Gathered.into_result g
-              ok (core.result.Result.Ok (E := eval.query.table.Halt) a, heap')) ⦃ r =>
-            FoldPost ctx.program.exprs.nodes.val w ps R π πs fold.operands.val heap r ⦄ :=
-        fun hk' _ _ hg hex hany => foldPost_ok hk' (fold_end_none hR hg hex
-          (fun h => by simpa using hany.mpr h))
-      simp only [hg0, bind_ok, Bool.false_eq_true, ↓reduceIte]
-      obtain ⟨p, hp, hpr⟩ := spec_imp_exists (parts_empty_spec ctx.program.exprs.nodes.val heap)
+      have chooseFlag : (if fl then ok true else if v then ok fold.violate else ok false :
+          Result Bool) = ok (fl || (v && fold.violate)) := by cases fl <;> cases v <;> rfl
+      simp only [Bool.false_eq_true, ↓reduceIte,chooseFlag,bind_ok,uncurry,init,
+        core.result.Result.Insts.CoreOpsTry.branch,eval.query.astep.lists.allocated]
       cases t with
       | true =>
-        simp only [↓reduceIte, hp, bind_ok]
+        simp only [Std.bind_assoc,uncurry,bind_ok,↓reduceIte, Bool.true_or]
         obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ h' => by rw [← ht] at h'; cases h')
         have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
             fold.violate ARep.empty = .top AParts.empty := by simp [foldRep, ← he, ← ht]
         have hfa : foldAny (πs.map fun ρ => (R ρ).rep) fold.violate false = true := by simp [foldAny, ← he, ← ht]
         rw [hfr] at hx
         rw [hfa] at hany
-        exact fin hkr (a := .top AParts.empty) (any := true) ⟨hpr, hg0r.2.1, rfl⟩ hx hany rfl
+        exact fin hkr (a := .top AParts.empty) (any := true) ⟨hpr, hg0r.2.1, rfl⟩ hx hany (fun _ => hall)
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine spec_bind (Pₘ := fun g2 => GatheredRep ctx.program.exprs.nodes.val heap g2
-          (if fl then .plain true AParts.empty else ARep.empty) [] fl) ?_ ?_
-        · cases fl with
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-            exact hg0r
-          | true =>
-            simp only [↓reduceIte, hp, bind_ok, spec_ok]
-            exact ⟨⟨rfl, hpr⟩, hg0r.2.1, rfl⟩
-        · intro g2 hg2
-          cases v with
-          | false =>
-            simp only [Bool.false_eq_true, ↓reduceIte]
+        let g2 := { g0 with rep := eval.query.table.Rep.Plain fl p, any := fl }
+        have hg2 : GatheredRep ctx.program.exprs.nodes.val heap g2
+            (if fl then .plain true AParts.empty else ARep.empty) [] fl := by
+          cases fl <;> exact ⟨⟨rfl,hpr⟩,hg0r.2.1,rfl⟩
+        cases v with
+        | false =>
+            simp only [Std.bind_assoc,uncurry,bind_ok,Bool.false_and,Bool.or_false,Bool.false_or,Bool.false_eq_true,↓reduceIte]
             obtain ⟨hx, hany⟩ := key ARep.empty false (fun _ _ h' => by rw [← hv] at h'; cases h')
             have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
                 fold.violate ARep.empty = (if fl then .plain true AParts.empty else ARep.empty) := by
@@ -1088,19 +1091,12 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
               simp [foldAny, ← he, ← ht, ← hv, ← hfin]
             rw [hfr] at hx
             rw [hfa] at hany
-            have hga := hg2.2.2
-            cases fl with
-            | true =>
-              simp only [hga, ↓reduceIte]
-              exact fin hkr hg2 hx hany rfl
-            | false =>
-              simp only [hga, Bool.false_eq_true, ↓reduceIte]
-              exact fin0 hkr hg2 hx hany
-          | true =>
-            simp only [↓reduceIte]
+            exact fin hkr hg2 hx hany (fun _ => hall)
+        | true =>
+            simp only [↓reduceIte,Bool.true_and,Bool.false_or]
             cases hvio : fold.violate with
             | true =>
-              simp only [↓reduceIte, hp, bind_ok]
+              simp only [Std.bind_assoc,uncurry,bind_ok,↓reduceIte,Bool.or_true]
               obtain ⟨hx, hany⟩ := key ARep.empty false
                 (fun _ _ _ h' => by rw [hvio] at h'; cases h')
               have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
@@ -1111,30 +1107,34 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
               rw [hfr] at hx
               rw [hfa] at hany
               exact fin hkr (a := .plain true AParts.empty) (any := true) ⟨⟨rfl, hpr⟩, hg2.2.1, rfl⟩
-                hx hany rfl
+                hx hany (fun _ => hall)
             | false =>
-              simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok]
-              refine spec_bind (hs hvio hall (by rw [← ht])) ?_
-              rintro ⟨r1, heap2, more2⟩ ⟨hk2, hnn, hst, hok⟩
-              simp only [uncurry]
-              cases r1 with
+              obtain ⟨⟨r1, heap2, more2⟩,run,hk2,hnn,hst,hok⟩ :=
+                spec_imp_exists (hs hvio hall (by rw [← ht]))
+              unfold Lemma.Link.QueryLists.directSearch at run
+              obtain ⟨⟨r2,h2,m2,⟨⟩⟩,step,eq⟩ := (bind_eq_ok ..).mp run
+              simp only [uncurry,ok.injEq,Prod.mk.injEq] at eq
+              obtain ⟨rfl,rfl,rfl⟩ := eq
+              simp only [Bool.false_eq_true, ↓reduceIte, lift, bind_ok,Bool.or_false,step,uncurry]
+              cases r2 with
               | Err hh =>
                 cases hh with
                 | Need q => exact absurd rfl (hnn q)
                 | Stop s =>
-                  simp only [spec_ok]
+                  simp only [bind_ok,uncurry,spec_ok]
                   exact ⟨hk2, fun q hq => (nomatch hq), fun s' hs' => by cases hs'; exact hst s rfl,
                     fun res hres => (nomatch hres)⟩
               | Ok g =>
                 obtain ⟨hfit, sv, rs2, hgr, hsx, -, hsa⟩ := hok g rfl
                 dsimp only
                 have h2r := repRep_mono hk2.1 hg2.1
-                refine spec_bind (rep_join_spec_wf hk2.2.1 h2r hgr.1
-                  (by rw [finRep_size]; have := fit_size hfit hgr.1; omega)) ?_
-                rintro rj ⟨C, hC, hCs⟩
-                have hb1 : (if g2.any = true then ok true else ok g.any : Result Bool) =
-                    ok (g2.any || g.any) := by cases g2.any <;> rfl
-                simp only [hb1, bind_ok]
+                obtain ⟨rj,join,C,hC,hCs⟩ := spec_imp_exists (rep_join_spec_wf hk2.2.1 h2r hgr.1
+                  (by rw [finRep_size]; have := fit_size hfit hgr.1; omega))
+                have call := direct_copy_result
+                  (call := eval.query.table.Rep.try_join directIds g2.rep g.rep ()) join
+                simp only [g2] at call
+                simp only [Std.bind_assoc,call,bind_ok,uncurry,
+                  flags]
                 obtain ⟨hx, hany⟩ := key sv g.any (fun _ _ _ _ => ⟨hsx, hsa⟩)
                 have hfr : foldRep (fun x y => @decide (x = y) (Classical.propDecidable _)) (πs.map fun ρ => (R ρ).rep)
                     fold.violate sv = ARep.join (fun x y => @decide (x = y)
@@ -1147,14 +1147,6 @@ theorem strict_fold_spec {ctx : eval.context.Ctx} {heap : eval.heap.Heap}
                 rw [hfa, ← hg2.2.2] at hany
                 have hx' := exact_same (Lemma.Ir.ARep.Same.symm' hCs) hx
                 have hseen := seenRep_mono hk2.1 hg2.2.1
-                cases hga : (g2.any || g.any) with
-                | true =>
-                  simp only [↓reduceIte]
-                  rw [hga] at hany
-                  exact fin hk2 (a := C) (any := true) ⟨hC, hseen, rfl⟩ hx' hany rfl
-                | false =>
-                  simp only [Bool.false_eq_true, ↓reduceIte]
-                  rw [hga] at hany
-                  exact fin0 hk2 (a := C) ⟨hC, hseen, rfl⟩ hx' hany
+                exact fin hk2 (a := C) (any := g2.any || g.any) ⟨hC,hseen,rfl⟩ hx' hany (fun _ => hall)
 
 end Lemma.Link.QuerySearch

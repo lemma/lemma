@@ -1,0 +1,14 @@
+spec bedragen
+uses units: lemma std
+data usd_rate: number
+data pack_in_kilogram: number
+data money: measure
+    -> unit eur: 1.00
+    -> unit usd: usd_rate
+data pack_mass: units.mass
+    -> unit pack: pack_in_kilogram
+data mass_price: measure
+    -> unit eur_per_kg: eur/kilogram
+    -> unit usd_per_ce: usd/pack
+rule in_eur: 1 usd_per_ce as eur_per_kg
+rule in_usd_ce: 1.6 eur_per_kg as usd_per_ce

@@ -1,5 +1,6 @@
 module
 public import Proofs.TypeSound.Spec
+public import Proofs.RecursiveRowAdmission
 public import Proofs.Common
 public import Proofs.PrimitiveDefined
 public import Proofs.Math.NumericView
@@ -118,7 +119,8 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {o : Outcome} {i : Instance}
     (hSet : WellTyped c.prog A) (hi : Φ.instance = i)
     (h : ReadsSup c Mi Φ i l Tm T rv rs o)
-    (hrow : ∀ dd, T = .list (.row dd) → ∃ (D : Definition) (m : MemberDecl),
+    (hrow : ∀ e, T = .list e → ∀ ts, o = .val (.list ts) → InstTy c.prog A Φ.instance ∧
+      ∃ (D : Definition) (m : MemberDecl),
       c.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧ m.ty = T) :
     OutcomeTy c.prog A Φ T o := by
   cases h with
@@ -180,21 +182,29 @@ theorem readsSup_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
     rename_i S dd r
     subst hS
     subst hi
+    obtain ⟨owner,D,m,hD,hm,hty⟩ := hrow _ rfl _ rfl
     refine ValTy.list ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
-    exact ThunkTy.ready (ValTy.inst (InstTy.mk (by simp) (by simp)) (by simp [Instance.definition]))
+    have decl := (hSet.2.2 _ D hD).2.1 m (List.mem_of_find?_eq_some hm)
+    exact ThunkTy.ready (ValTy.inst (RecursiveRows.row_typed hD hm (Or.inl hty)
+      decl.2.2.2.2.2.2.2.2.2 owner
+      (fun s hs => ((hSet.2.2 _ D hD).2.1 s hs).2.2.2.1) (j + 1))
+      (by simp [Program.rowInstance, Instance.definition]))
   | rowsRow =>
     rename_i dd r
     subst hi
-    obtain ⟨D, m, hD, hm, hty⟩ := hrow dd rfl
+    obtain ⟨owner,D,m,hD,hm,hty⟩ := hrow _ rfl _ rfl
     obtain ⟨hdd, hmem, hl⟩ := member_row hSet hD hm hty
     refine ValTy.list ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
-    refine ThunkTy.ready (ValTy.row (InstTy.mk (by simp) (by simp)) rfl ?_)
+    have decl := (hSet.2.2 _ D hD).2.1 m hmem
+    refine ThunkTy.ready (ValTy.row (RecursiveRows.row_typed hD hm (Or.inr hty)
+      decl.2.2.2.2.2.2.2.2.2 owner
+      (fun s hs => ((hSet.2.2 _ D hD).2.1 s hs).2.2.2.1) (j + 1)) rfl ?_)
     exact ⟨D, m, j + 1, hD, hmem, by rw [hty, hdd], by omega, by rw [hl, hdd]⟩
 
 theorem readsItems_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
@@ -216,12 +226,24 @@ theorem readsItems_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
 
 end
 
+/-- A rigid result contains no supplied row, so no frame information is
+needed for a captured owner. -/
+theorem readsSup_rigid_ty {c : Ctx} {A : Annotations} {Mi : Memo} {Φ : Frame}
+    {l : Nat} {T : Ty} {rv : ReqVal} {rs : List Place} {v : Value}
+    (wt : WellTyped c.prog A) (h : ReadsSup c Mi Φ Φ.instance l Tm T rv rs (.val v))
+    (rigid : v.Rigid) : ValTy c.prog A Φ v T := by
+  refine readsSup_ty wt rfl h ?_
+  intro e eq ts hv
+  cases hv
+  cases rigid with
+  | scalar visible => exact False.elim (visible rfl)
+
 /-- A request value is read to an outcome of the type of its member. -/
 theorem readsSupTyped : ReadsSupTyped := by
-  intro c A Mi Φ l T rv rs o hSet hSnd h hex hreq
+  intro c A Mi Φ l T rv rs o hSet hSnd owner h hex hreq
   obtain ⟨D, m, hDef, hm, hty, _⟩ := hex
   refine readsSup_ty hSet.typed rfl h ?_
-  intro dd _
-  exact ⟨D, m, hDef, hm, hty⟩
+  intro e _ ts _
+  exact ⟨owner,D,m,hDef,hm,hty⟩
 
 end Lemma.Ir

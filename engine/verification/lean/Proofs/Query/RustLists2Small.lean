@@ -1,6 +1,8 @@
 module
+public import Proofs.Query.DirectKeyOps
 
 public import Proofs.Query.RustLists1Comp
+public import Proofs.Query.RustSearchAdd
 public import Proofs.QueryAbsStepKeys
 
 /-! The small functions and loops of `instance_keys`, `top_reading` and `lookup` of
@@ -9,8 +11,7 @@ public import Proofs.QueryAbsStepKeys
 - `instance_flags_spec`: the flag loop of `instance_keys` gives whether every rep has an outcome and
   whether one is `Top`.
 - `instance_push_spec`: the loop that appends the key places to the reads.
-- `lookup_reads_spec`, `top_reading_loop_spec`: `Gathered::read` over the places of a vector or a
-  slice (`top_reading`, and the two copies in `lookup`) reads them in order (`readsAdd`).
+- `read_places_spec`: the reads of the places in order.
 - `lookup_find_spec`, `lookup_keys_spec`: the distinct key places of `lookup` and the index of each
   key's place are `lookupKeys` (expression ids are one to one, `WfExprs`).
 - `lookup_flags_spec`: whether some key rep is empty and whether one is `Top`. -/
@@ -84,113 +85,83 @@ theorem instance_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : Li
       exact hfl
   · exact ⟨by simp, by simp⟩
 
-/-- **The loop that appends the key places to the reads.** -/
-theorem instance_push_spec (v keys : alloc.vec.Vec eval.outcome.Place)
-    (hroom : v.val.length + keys.val.length ≤ Usize.max) :
-    eval.query.astep.lists.instance_keys_loop1 v keys 0#usize ⦃ x => x.val = v.val ++ keys.val ⦄ := by
+/-- The extra slot is required only when a field is appended. -/
+def KeyStore {M T : Type} (slots : plan.typing.Slot M T)
+    (live : M → Prop) (denied : M → eval.storage.Stop → Prop) (count : Nat) : Prop :=
+  ∀ s, live s → ∀ {keys : alloc.vec.Vec T} {p dst},
+    keys.val.length < count → alloc.vec.Vec.push keys p = ok dst → ∃ t,
+      (slots.store s keys p = ok (.Ok (),t,dst) ∧ live t) ∨
+      ∃ reason rest, slots.store s keys p = ok (.Err reason,t,rest) ∧ denied t reason
+
+theorem direct_store {T : Type} (count : Nat) :
+    KeyStore (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot T)
+      (fun _ => True) (fun _ _ => False) count := by
+  intro s _ keys p dst _ push
+  refine ⟨(),.inl ⟨?_,trivial⟩⟩
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,push,bind_ok]
+
+/-- Every key field of a successful instance is appended in declaration order. -/
+theorem instance_push_spec {M : Type} {slots : plan.typing.Slot M eval.outcome.Place}
+    {live : M → Prop} {denied : M → eval.storage.Stop → Prop} {state : M}
+    (v keys : alloc.vec.Vec eval.outcome.Place)
+    (hroom : v.val.length + keys.val.length ≤ Usize.max)
+    (calls : KeyStore slots live denied (v.val.length + keys.val.length)) (start : live state) :
+    eval.query.astep.lists.instance_keys_loop1 slots v state keys true 0#usize ⦃ r =>
+      (r.1 = .Ok true ∧ r.2.1.val = v.val ++ keys.val ∧ live r.2.2) ∨
+      ∃ reason, r.1 = .Err (.Stop reason) ∧ denied r.2.2 reason ⦄ := by
   unfold eval.query.astep.lists.instance_keys_loop1
   apply loop.spec_decr_nat
-    (measure := fun x : alloc.vec.Vec eval.outcome.Place × Usize => keys.val.length - x.2.val)
-    (inv := fun x => x.2.val ≤ keys.val.length ∧ x.1.val = v.val ++ keys.val.take x.2.val)
-  · rintro ⟨u, m⟩ ⟨hm, hu⟩
+    (measure := fun x : alloc.vec.Vec eval.outcome.Place × M × Usize => keys.val.length - x.2.2.val)
+    (inv := fun x => live x.2.1 ∧ x.2.2.val ≤ keys.val.length ∧
+      x.1.val = v.val ++ keys.val.take x.2.2.val)
+  · rintro ⟨u, t, m⟩ ⟨ready,hm,hu⟩
     simp only at hm hu ⊢
     unfold eval.query.astep.lists.instance_keys_loop1.body
     by_cases hlt : m < alloc.vec.Vec.len keys
     · have hlt' : m.val < keys.val.length := by scalar_tac
       simp only [hlt, ↓reduceIte]
       rw [Lemma.Machine.scan_vec_index_ok keys m _ (List.getElem?_eq_getElem hlt'), bind_ok]
-      have hul : u.val.length < Usize.max := by
+      have hul : u.val.length < v.val.length + keys.val.length := by
         rw [hu]; simp; omega
-      step as ⟨u1, hu1⟩
+      obtain ⟨u1,push,hu1⟩ := Lemma.Link.gv_push_ok u keys.val[m.val] (by omega)
+      obtain ⟨next,⟨store,active⟩ | ⟨reason,rest,no,stop⟩⟩ := calls t ready hul push
+      case inr =>
+        simp only [no,uncurry,bind_ok,eval.query.astep.lists.allocated,QueryWorld.branch_err',
+          QueryWorld.from_residual_err',spec_ok]
+        exact .inr ⟨reason,rfl,stop⟩
+      simp only [store,uncurry,bind_ok,eval.query.astep.lists.allocated,QueryWorld.branch_ok']
       step as ⟨m1, hm1⟩
-      refine ⟨by scalar_tac, ?_, by scalar_tac⟩
+      refine ⟨active,by scalar_tac, ?_, by scalar_tac⟩
       rw [hu1, hu, hm1, List.take_add_one, List.getElem?_eq_getElem hlt']
       simp
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hin : keys.val.length ≤ m.val := by scalar_tac
-      rw [hu, List.take_of_length_le hin]
-  · exact ⟨by simp, by simp⟩
-/-! ## Reading a vector of places -/
-
-/-- **`Gathered::read` over a vector of places** (`lookup`): the places are
-read in order, the rep stays. -/
-theorem lookup_reads_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
-    {v : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
-    (hp : List.Forall₂ (PlaceRep nodes heap) v.val πs)
-    {g : eval.query.astep.Gathered} {A : ARep} {rs : List Place} {any : Bool}
-    (hg : GatheredRep nodes heap g A rs any) (hroom : rs.length + πs.length + 2 ≤ Usize.max) :
-    eval.query.astep.lists.lookup_loop2 v g 0#usize ⦃ g' =>
-      GatheredRep nodes heap g' A (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
-  unfold eval.query.astep.lists.lookup_loop2
-  have hlen := hp.length_eq
-  apply loop.spec_decr_nat
-    (measure := fun x : eval.query.astep.Gathered × Usize => πs.length - x.2.val)
-    (inv := fun x => x.2.val ≤ πs.length ∧
-      GatheredRep nodes heap x.1 A (readsAdd rs (πs.take x.2.val)) any ∧ x.1.rep = g.rep)
-  · rintro ⟨g1, i⟩ ⟨hi, hg1, hrep⟩
-    simp only at hi hg1 hrep ⊢
-    unfold eval.query.astep.lists.lookup_loop2.body
-    by_cases hlt : i < alloc.vec.Vec.len v
-    · have hlt' : i.val < πs.length := by scalar_tac
-      obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
-      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok v i p hpp, bind_ok]
-      have hl1 := length_readsAdd rs (πs.take i.val)
-      simp only [List.length_take] at hl1
-      obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr (by omega))
-      rw [hg2, bind_ok]
-      step as ⟨i2, hi2⟩
-      refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
-      · rw [hi2, Lemma.Link.QueryGraph.take_succ_of hπ, readsAdd_append]
-        exact hg2r
-      · rw [hg2e, hrep]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hin : πs.length ≤ i.val := by scalar_tac
-      rw [List.take_of_length_le hin] at hg1
-      exact ⟨hg1, hrep⟩
-  · exact ⟨by simp, by simpa [readsAdd] using hg, rfl⟩
+      exact .inl ⟨trivial,by rw [hu,List.take_of_length_le hin],ready⟩
+  · exact ⟨start,by simp,by simp⟩
 
 /-- **`Gathered::read` over a slice of places** (`top_reading`): the places are
 read in order, the rep stays. -/
-theorem top_reading_loop_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+theorem try_read_places_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {v : Slice eval.outcome.Place} {πs : List Place}
     (hp : List.Forall₂ (PlaceRep nodes heap) v.val πs)
     {g : eval.query.astep.Gathered} {A : ARep} {rs : List Place} {any : Bool}
     (hg : GatheredRep nodes heap g A rs any) (hroom : rs.length + πs.length + 2 ≤ Usize.max) :
-    eval.query.astep.lists.top_reading_loop v g 0#usize ⦃ g' =>
+    eval.query.astep.lists.try_read_places Lemma.Link.QueryTable.directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place) g v () ⦃ r =>
+      ∃ g', r = (.Ok (),g',()) ∧
       GatheredRep nodes heap g' A (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
-  unfold eval.query.astep.lists.top_reading_loop
-  have hlen := hp.length_eq
-  apply loop.spec_decr_nat
-    (measure := fun x : eval.query.astep.Gathered × Usize => πs.length - x.2.val)
-    (inv := fun x => x.2.val ≤ πs.length ∧
-      GatheredRep nodes heap x.1 A (readsAdd rs (πs.take x.2.val)) any ∧ x.1.rep = g.rep)
-  · rintro ⟨g1, i⟩ ⟨hi, hg1, hrep⟩
-    simp only at hi hg1 hrep ⊢
-    unfold eval.query.astep.lists.top_reading_loop.body
-    by_cases hlt : i < Slice.len v
-    · have hlt' : i.val < πs.length := by scalar_tac
-      obtain ⟨π, hπ⟩ : ∃ π, πs[i.val]? = some π := ⟨_, List.getElem?_eq_getElem hlt'⟩
-      obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hp hπ
-      simp only [hlt, ↓reduceIte, show Slice.index_usize v i = ok p by simp [Slice.index_usize, hpp],
-        bind_ok]
-      have hl1 := length_readsAdd rs (πs.take i.val)
-      simp only [List.length_take] at hl1
-      obtain ⟨g2, hg2, hg2r, hg2e⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr (by omega))
-      rw [hg2, bind_ok]
-      step as ⟨i2, hi2⟩
-      refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
-      · rw [hi2, Lemma.Link.QueryGraph.take_succ_of hπ, readsAdd_append]
-        exact hg2r
-      · rw [hg2e, hrep]
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hin : πs.length ≤ i.val := by scalar_tac
-      rw [List.take_of_length_le hin] at hg1
-      exact ⟨hg1, hrep⟩
-  · exact ⟨by simp, by simpa [readsAdd] using hg, rfl⟩
+  exact try_read_places_exact hn hw hp hg (by have := length_readsAdd rs πs; omega)
 
-theorem lookup_loop4_eq : eval.query.astep.lists.lookup_loop4 =
-    eval.query.astep.lists.lookup_loop2 := rfl
+theorem read_places_spec (hn : WfExprs nodes) (hw : WfHeap nodes heap)
+    {v : Slice eval.outcome.Place} {πs : List Place}
+    (hp : List.Forall₂ (PlaceRep nodes heap) v.val πs)
+    {g : eval.query.astep.Gathered} {A : ARep} {rs : List Place} {any : Bool}
+    (hg : GatheredRep nodes heap g A rs any) (hroom : rs.length + πs.length + 2 ≤ Usize.max) :
+    Lemma.Link.QueryLists.directReadPlaces g v ⦃ g' =>
+      GatheredRep nodes heap g' A (readsAdd rs πs) any ∧ g'.rep = g.rep ⦄ := by
+  obtain ⟨_,call,g',rfl,rep,eq⟩ := spec_imp_exists (try_read_places_spec hn hw hp hg hroom)
+  simp only [Lemma.Link.QueryLists.directReadPlaces,call,uncurry,bind_ok,plan.types.copied,spec_ok]
+  exact ⟨rep,eq⟩
 
 /-! ## The distinct key places of `lookup` -/
 
@@ -222,26 +193,26 @@ theorem firstIdx_of_none {e : Expr} : ∀ (ds : List Expr),
       rwa [List.getElem_cons_succ] at this)]
     rfl
 
-theorem lookup_find_spec (hn : WfExprs nodes) {ks : alloc.vec.Vec Usize} {i : Usize} {e : Expr}
+theorem lookup_find_spec (hn : WfExprs nodes) {ks : Slice Usize} {i : Usize} {e : Expr}
     (hki : ∃ x, ks.val[i.val]? = some x ∧
       ExprRep nodes x.val e)
     {distinct : alloc.vec.Vec eval.outcome.Place} {ds : List Expr}
     (hd : List.Forall₂ (fun (p : eval.outcome.Place) x => ExprRep nodes p.expr.val x) distinct.val ds) :
-    eval.query.astep.lists.lookup_loop0_loop0 ks distinct i 0#usize ⦃ d =>
+    eval.query.astep.lists.lookup_keys_loop0_loop0 ks distinct i 0#usize ⦃ d =>
       d.val = (firstIdx e ds).getD ds.length ⦄ := by
   obtain ⟨x, hx, hxe⟩ := hki
   have hlen := hd.length_eq
-  unfold eval.query.astep.lists.lookup_loop0_loop0
+  unfold eval.query.astep.lists.lookup_keys_loop0_loop0
   apply loop.spec_decr_nat
     (measure := fun d : Usize => ds.length - d.val)
     (inv := fun d => d.val ≤ ds.length ∧ ∀ j < d.val, ∀ (hj : j < ds.length), ds[j] ≠ e)
   · intro d ⟨hdl, hne⟩
-    unfold eval.query.astep.lists.lookup_loop0_loop0.body
+    unfold eval.query.astep.lists.lookup_keys_loop0_loop0.body
     by_cases hlt : d < alloc.vec.Vec.len distinct
     · have hlt' : d.val < ds.length := by scalar_tac
       obtain ⟨y, hy⟩ : ∃ y, ds[d.val]? = some y := ⟨_, List.getElem?_eq_getElem hlt'⟩
       obtain ⟨p, hpp, hpr⟩ := Lemma.Link.forall₂_getElem?' hd hy
-      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok distinct d p hpp, bind_ok, Lemma.Machine.scan_vec_index_ok ks i x hx]
+      simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok distinct d p hpp, bind_ok, show Slice.index_usize ks i = ok x by simp [Slice.index_usize,hx]]
       have hiff : p.expr = x ↔ y = e := by
         constructor
         · intro h
@@ -294,25 +265,27 @@ theorem foldl_lookupStep_len : ∀ (l : List Expr) (acc : List Expr × List Nat)
 /-- **The distinct key places of `lookup` and the index of each key's place** (lines 917 to 930):
 `lookupKeys` of the key expressions, at the frame of the place. -/
 theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
-    (hΦ : FrameRep nodes heap frame.val Φ) {ks : alloc.vec.Vec Usize} {es : List Expr}
+    (hΦ : FrameRep nodes heap frame.val Φ) {ks : Slice Usize} {es : List Expr}
     (hks : List.Forall₂ (fun (x : Usize) e => ExprRep nodes x.val e) ks.val es) :
-    eval.query.astep.lists.lookup_loop0 frame ks (alloc.vec.Vec.new eval.outcome.Place)
-      (alloc.vec.Vec.new Usize) 0#usize ⦃ x =>
-      List.Forall₂ (PlaceRep nodes heap) x.1.val ((lookupKeys es).1.map fun e => (⟨Φ, e⟩ : Place)) ∧
-      x.2.val.map (·.val) = (lookupKeys es).2 ⦄ := by
-  unfold eval.query.astep.lists.lookup_loop0
+    eval.query.astep.lists.lookup_keys
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot Usize) frame ks () ⦃ r =>
+      ∃ dv kv, r = (.Ok (dv,kv),()) ∧
+        List.Forall₂ (PlaceRep nodes heap) dv.val ((lookupKeys es).1.map fun e => (⟨Φ, e⟩ : Place)) ∧
+        kv.val.map (·.val) = (lookupKeys es).2 ⦄ := by
+  unfold eval.query.astep.lists.lookup_keys eval.query.astep.lists.lookup_keys_loop0
   have hlen := hks.length_eq
   apply loop.spec_decr_nat
-    (measure := fun x : alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec Usize × Usize =>
-      es.length - x.2.2.val)
-    (inv := fun x => x.2.2.val ≤ es.length ∧
+    (measure := fun x : Unit × alloc.vec.Vec eval.outcome.Place × alloc.vec.Vec Usize × Usize =>
+      es.length - x.2.2.2.val)
+    (inv := fun x => x.2.2.2.val ≤ es.length ∧
       List.Forall₂ (fun (p : eval.outcome.Place) e => p.frame = frame ∧ ExprRep nodes p.expr.val e)
-        x.1.val ((es.take x.2.2.val).foldl lookupStep ([], [])).1 ∧
-      x.2.1.val.map (·.val) = ((es.take x.2.2.val).foldl lookupStep ([], [])).2)
-  · rintro ⟨dv, kv, i⟩ ⟨hi, hd, hk⟩
+        x.2.1.val ((es.take x.2.2.2.val).foldl lookupStep ([], [])).1 ∧
+      x.2.2.1.val.map (·.val) = ((es.take x.2.2.2.val).foldl lookupStep ([], [])).2)
+  · rintro ⟨⟨⟩, dv, kv, i⟩ ⟨hi, hd, hk⟩
     simp only at hi hd hk ⊢
-    unfold eval.query.astep.lists.lookup_loop0.body
-    by_cases hlt : i < alloc.vec.Vec.len ks
+    unfold eval.query.astep.lists.lookup_keys_loop0.body
+    by_cases hlt : i < Slice.len ks
     · have hlt' : i.val < es.length := by scalar_tac
       obtain ⟨e, he⟩ : ∃ e, es[i.val]? = some e := ⟨_, List.getElem?_eq_getElem hlt'⟩
       obtain ⟨x, hx, hxe⟩ := Lemma.Link.forall₂_getElem?' hks he
@@ -324,7 +297,7 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
         have := congrArg List.length hk
         simp only [List.length_map] at this
         omega
-      simp only [hlt, ↓reduceIte]
+      simp only [show ¬ i ≥ Slice.len ks from not_le.mpr hlt, ↓reduceIte]
       have hd' : List.Forall₂ (fun (p : eval.outcome.Place) x => ExprRep nodes p.expr.val x) dv.val
           acc.1 := hd.imp fun _ _ h => h.2
       step with lookup_find_spec hn ⟨x, hx, hxe⟩ hd' as ⟨d, hdv⟩
@@ -341,7 +314,8 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
           rw [hd.length_eq] at this
           simp only [Option.getD_some] at hdv
           omega
-        simp only [hne, ↓reduceIte]
+        simp only [hne, ↓reduceIte,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+          Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
         step as ⟨kv1, hkv1⟩
         step as ⟨i4, hi4⟩
         refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
@@ -360,12 +334,9 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
           simp only [Option.getD_none] at hdv
           rw [hdv, ← hd.length_eq]
           simp
-        simp only [heq, ↓reduceIte]
-        step as ⟨xi, hxi⟩
-        have hxix : xi = x := by
-          rw [hxi]
-          simpa [List.getElem?_eq_getElem (by omega : i.val < ks.val.length)] using hx
-        subst hxix
+        simp only [heq, ↓reduceIte,plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+          Std.bind_assoc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+        rw [show Slice.index_usize ks i = ok x by simp [Slice.index_usize,hx],bind_ok]
         step as ⟨dv1, hdv1⟩
         step as ⟨kv1, hkv1⟩
         step as ⟨i4, hi4⟩
@@ -378,10 +349,10 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
           unfold lookupStep
           rw [hf]
           simp [hk, ← hd.length_eq]
-    · simp only [hlt, ↓reduceIte, spec_ok]
+    · simp only [show i ≥ Slice.len ks from le_of_not_gt hlt, ↓reduceIte, spec_ok]
       have hin : es.length ≤ i.val := by scalar_tac
       rw [List.take_of_length_le hin] at hd hk
-      refine ⟨?_, hk⟩
+      refine ⟨dv,kv,rfl,?_,hk⟩
       rw [List.forall₂_map_right_iff]
       exact hd.imp fun p e h => by
         refine ⟨?_, h.2⟩
@@ -391,11 +362,11 @@ theorem lookup_keys_spec (hn : WfExprs nodes) {frame : Usize} {Φ : Ir.Frame}
 
 /-- **The flags of the key reps of `lookup`** (lines 935 to 939): whether the table or some key
 rep is empty, and whether some key rep is `Top`. -/
-theorem lookup_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : List ARep}
+theorem lookup_flags_spec {reps : Slice eval.query.table.Rep} {As : List ARep}
     (hr : List.Forall₂ (RepRep nodes heap) reps.val As) (e0 : Bool) :
-    eval.query.astep.lists.lookup_loop1 reps e0 false 0#usize ⦃ x =>
+    eval.query.astep.lists.lookup_flags_loop reps e0 false 0#usize ⦃ x =>
       x = (e0 || As.any ARep.isEmptyB, As.any ARep.isTop) ⦄ := by
-  unfold eval.query.astep.lists.lookup_loop1
+  unfold eval.query.astep.lists.lookup_flags_loop
   have hlen := hr.length_eq
   apply loop.spec_decr_nat
     (measure := fun x : Bool × Bool × Usize => As.length - x.2.2.val)
@@ -404,12 +375,12 @@ theorem lookup_flags_spec {reps : alloc.vec.Vec eval.query.table.Rep} {As : List
         (As.take x.2.2.val).any ARep.isTop))
   · rintro ⟨ae, at_, m⟩ ⟨hm, hfl⟩
     simp only at hm hfl ⊢
-    unfold eval.query.astep.lists.lookup_loop1.body
-    by_cases hlt : m < alloc.vec.Vec.len reps
+    unfold eval.query.astep.lists.lookup_flags_loop.body
+    by_cases hlt : m < Slice.len reps
     · have hlt' : m.val < As.length := by scalar_tac
       obtain ⟨a, ha⟩ : ∃ a, As[m.val]? = some a := ⟨_, List.getElem?_eq_getElem hlt'⟩
       obtain ⟨r, hrr, hra⟩ := Lemma.Link.forall₂_getElem?' hr ha
-      have hidx := Lemma.Machine.scan_vec_index_ok reps m r hrr
+      have hidx : Slice.index_usize reps m = ok r := by simp [Slice.index_usize,hrr]
       obtain ⟨be, hbe, hbev⟩ := spec_imp_exists (rep_is_empty_spec hra)
       obtain ⟨bt, hbt, hbtv⟩ := spec_imp_exists (rep_is_top_spec hra)
       have hite : ∀ (p : Prop) [Decidable p] (x y : Bool),

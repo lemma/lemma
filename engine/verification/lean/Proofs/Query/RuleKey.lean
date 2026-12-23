@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.DirectChildren
+public import Proofs.Query.DirectInputs
+public import Proofs.Query.WalkCalls
 
 public import Proofs.Query.WorldInsts
 public import Proofs.Query.WorldStage
@@ -20,6 +23,7 @@ namespace Lemma.Link.WorldEnsure
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
 open Lemma.Ir.RecordJoin Lemma.Ir.Record
+open plan.occurrences.Direct.Insts
 open Lemma.Link.Lists
 
 variable {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {R E : Place → ARec} {id : Usize} {π : Place}
@@ -54,14 +58,14 @@ theorem keyPlaces_of_elem {w : Late.World} {An : Annotations} (F : FamWorld w An
 
 /-! ## Places added to a set -/
 
-/-- **`World::insert_id`**: the id of a place added to a set. -/
+/-- **`World::try_insert_id`**: the id of a place added to a set. -/
 theorem insert_id_spec (A : At nodes c w R E id.val π pi W heap ps) {q : eval.outcome.Place}
     {ρ : Place} (hq : PlaceRep nodes heap q ρ) {into : eval.query.table.IdSet} {S : Place → Prop}
     (hi : PlacesOf ps into S) :
-    eval.query.world.World.insert_id W q into ⦃ r =>
+    Lemma.Link.WorldStorage.directInsert W q into ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 heap fun _ ps' =>
         PlacesOf ps' r.2.2 fun σ => S σ ∨ σ = ρ ⦄ := by
-  unfold eval.query.world.World.insert_id
+  rw [Lemma.Link.WorldStorage.insert_eq]
   refine spec_bind (rule_id_spec A hq) ?_
   rintro ⟨r, W1⟩ hr
   simp only [uncurry]
@@ -76,38 +80,38 @@ theorem insert_id_spec (A : At nodes c w R E id.val π pi W heap ps) {q : eval.o
     rintro ⟨_, into1⟩ h1
     exact (spec_ok _).mpr ⟨ps1, n, M, K, h1⟩
 
-/-- **`World::insert_ids`**: the ids of places added to a set. -/
+/-- **`World::try_insert_ids`**: the ids of places added to a set. -/
 theorem insert_ids_spec (A : At nodes c w R E id.val π pi W heap ps) {qs : Slice eval.outcome.Place}
     {sr : List Place} (hq : List.Forall₂ (PlaceRep nodes heap) qs.val sr)
     {into : eval.query.table.IdSet} {S : Place → Prop} (hi : PlacesOf ps into S) :
-    eval.query.world.World.insert_ids W qs into ⦃ r =>
+    eval.query.world.try_insert_ids plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer W qs into () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 heap fun _ ps' =>
-        PlacesOf ps' r.2.2 fun σ => S σ ∨ σ ∈ sr ⦄ := by
-  unfold eval.query.world.World.insert_ids eval.query.world.World.insert_ids_loop
+        PlacesOf ps' r.2.2.1 fun σ => S σ ∨ σ ∈ sr ⦄ := by
+  unfold eval.query.world.try_insert_ids eval.query.world.try_insert_ids_loop
   apply loop.spec_decr_nat
-    (measure := fun x => qs.val.length - x.2.2.val)
-    (inv := fun x => ∃ ps1 n, x.2.2.val ≤ qs.val.length ∧
+    (measure := fun x => qs.val.length - x.2.2.2.val)
+    (inv := fun x => ∃ ps1 n, x.2.2.2.val ≤ qs.val.length ∧
       Move nodes c w id.val W heap ps x.1 heap ps1 n ∧ Known nodes c w R E id.val x.1 heap ps1 ∧
-      PlacesOf ps1 x.2.1 fun σ => S σ ∨ σ ∈ sr.take x.2.2.val)
-  · rintro ⟨W1, into1, i⟩ ⟨ps1, n, hi1, M, K, h⟩
+      PlacesOf ps1 x.2.1 fun σ => S σ ∨ σ ∈ sr.take x.2.2.2.val)
+  · rintro ⟨W1, into1, ⟨⟩, i⟩ ⟨ps1, n, hi1, M, K, h⟩
     dsimp only at hi1 M K h ⊢
-    unfold eval.query.world.World.insert_ids_loop.body
+    unfold eval.query.world.try_insert_ids_loop.body
     by_cases hlt : i < Slice.len qs
     · simp only [hlt, ↓reduceIte]
       have hlt' : i.val < qs.val.length := by simpa using hlt
       have hix : Slice.index_usize qs i = ok qs.val[i.val] := by
         simp [Slice.index_usize, List.getElem?_eq_getElem hlt']
       obtain ⟨ρ, hρ, hp⟩ := Lemma.Ir.forall₂_getElem? hq (List.getElem?_eq_getElem hlt')
-      rw [hix, bind_ok]
+      rw [hix, bind_ok, Lemma.Link.WorldStorage.try_insert_eq, Std.bind_assoc]
       refine spec_bind (insert_id_spec (A.next M K) hp h) ?_
       rintro ⟨r, W2, into2⟩ hr
       simp only [uncurry]
       cases r with
       | Err h =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, uncurry, spec_ok]
         exact hr.err.after M
       | Ok u =>
-        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+        simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, uncurry]
         obtain ⟨ps2, m, M2, K2, h2⟩ := hr
         have hmax : qs.val.length ≤ Usize.max := by scalar_tac
         obtain ⟨i2, hi2, hi2v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
@@ -128,9 +132,9 @@ theorem insert_ids_spec (A : At nodes c w R E id.val π pi W heap ps) {qs : Slic
 theorem pending_read_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize} {τ : Thunk}
     (ht : ThunkRep nodes heap t.val τ) {reads : eval.query.table.IdSet} {S : Place → Prop}
     (hr : PlacesOf ps reads S) :
-    eval.query.world.World.pending_read W heap t reads ⦃ r =>
+    eval.query.world.World.pending_read Lemma_irEvalQueryWorldRecordBuffer W heap t reads () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 heap fun _ ps' =>
-        PlacesOf ps' r.2.2 fun σ => S σ ∨ σ ∈ (pendingPlace τ).toList ⦄ := by
+        PlacesOf ps' r.2.2.1 fun σ => S σ ∨ σ ∈ (pendingPlace τ).toList ⦄ := by
   unfold eval.query.world.World.pending_read
   refine spec_bind (pending_place_spec ht) ?_
   rintro o ⟨ho1, ho2⟩
@@ -142,8 +146,11 @@ theorem pending_read_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usi
   | pending e Ψ =>
     obtain ⟨p, rfl, hp⟩ := ho2 e Ψ rfl
     simp only
-    refine spec_mono (insert_id_spec A hp hr) ?_
-    rintro r h
+    have ins := insert_id_spec A hp hr
+    rw [WorldStorage.try_insert_eq]
+    refine spec_bind ins ?_
+    rintro ⟨r,w,s⟩ h
+    simp only [uncurry,spec_ok]
     exact h.mono fun _ _ h => h.congr fun σ => by simp [pendingPlace]
 
 /-! ## The keys -/
@@ -153,9 +160,9 @@ theorem key_places_spec (A : At nodes c w R E id.val π pi W heap ps) {j : Usize
     (hJ : InstanceRep nodes heap j.val J) {qs : List Place}
     (hk : keyPlaces w.ctx.prog J = some qs)
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S) :
-    eval.query.world.World.key_places W heap j reads ⦃ r =>
+    eval.query.world.World.key_places Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalCellsFrameBuffer W heap j reads () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 fun σ => S σ ∨ σ ∈ qs ⦄ := by
+        PlacesOf ps' r.2.2.2.1 fun σ => S σ ∨ σ ∈ qs ⦄ := by
   have hN := A.known.core.nodesEq
   have hP : ProgramRep W.ctx.program w.ctx.prog := A.known.core.ctx.1
   have hT := A.known.core.wfCtx.2.2.2.2
@@ -167,11 +174,11 @@ theorem key_places_spec (A : At nodes c w R E id.val π pi W heap ps) {j : Usize
   have hn : n.val = qs.length := (Option.some.inj hn).symm
   unfold eval.query.world.World.key_places_loop
   apply loop.spec_decr_nat
-    (measure := fun x => n.val - x.2.2.2.val)
-    (inv := fun x => ∃ ps1 k, x.2.2.2.val ≤ n.val ∧
+    (measure := fun x => n.val - x.2.2.2.2.val)
+    (inv := fun x => ∃ ps1 k, x.2.2.2.2.val ≤ n.val ∧
       Move nodes c w id.val W heap ps x.1 x.2.1 ps1 k ∧ Known nodes c w R E id.val x.1 x.2.1 ps1 ∧
-      PlacesOf ps1 x.2.2.1 fun σ => S σ ∨ σ ∈ qs.take x.2.2.2.val)
-  · rintro ⟨W1, heap1, reads1, q⟩ ⟨ps1, k, hq, M, K, hrd⟩
+      PlacesOf ps1 x.2.2.1 fun σ => S σ ∨ σ ∈ qs.take x.2.2.2.2.val)
+  · rintro ⟨W1, heap1, reads1, ⟨⟩, q⟩ ⟨ps1, k, hq, M, K, hrd⟩
     dsimp only at hq M K hrd ⊢
     have A1 := A.next M K
     unfold eval.query.world.World.key_places_loop.body
@@ -191,32 +198,33 @@ theorem key_places_spec (A : At nodes c w R E id.val π pi W heap ps) {j : Usize
       have hkp := key_place_grew (ctx := W.ctx) (heap := heap1) (i := j) (m := q) hP hT
         (hN.symm ▸ K.wf) (hfit1.room (by omega))
         (hN.symm ▸ gv_instanceRep_ext M.step.heap hJ) hk hlt'
-      refine spec_bind hkp ?_
-      rintro ⟨kp, heap2⟩ ⟨hg, hp⟩
+      obtain ⟨⟨kp, heap2⟩, direct, hg, hp⟩ := spec_imp_exists hkp
       rw [hN] at hg hp
-      simp only [uncurry]
+      unfold eval.keyed.key_place at direct
+      obtain ⟨⟨r,after,⟨⟩⟩,run,res⟩ := (bind_eq_ok ..).mp direct
+      cases r <;> simp only [uncurry,fail_not_ok,ok.injEq,Prod.mk.injEq] at res
+      obtain ⟨rfl,rfl⟩ := res
+      simp only [run,bind_ok,uncurry,eval.query.astep.lists.allocated,WorldStorage.try_insert_eq,
+        Std.bind_assoc]
       obtain ⟨M2, A2⟩ := A1.grew hg
-      refine spec_bind (rule_id_spec A2 hp) ?_
-      rintro ⟨r, W2⟩ hr1
-      simp only [uncurry]
+      refine spec_bind (insert_id_spec A2 hp (hrd.mono M2.step.places)) ?_
+      rintro ⟨r, W2, reads2⟩ hr1
+      simp only
       cases r with
       | Err h =>
         simp only [bind_ok, from_halt, spec_ok]
         exact (hr1.err.after M2).after M
       | Ok i =>
         simp only [bind_ok]
-        obtain ⟨ps2, m, M3, K3, hi⟩ := hr1
-        dsimp only at M3 K3 hi
-        refine spec_bind ((hrd.mono (M2.trans M3).step.places).insert K3.core.placesRoom hi) ?_
-        rintro ⟨_, reads2⟩ hrd2
+        obtain ⟨ps2, m, M3, K3, hrd2⟩ := hr1
+        dsimp only at M3 K3 hrd2
         obtain ⟨q1, hq1, hq1v⟩ := usize_add_ok (x := q) (y := 1#usize) (by
           have : qs.length ≤ Usize.max := by rw [← hn]; scalar_tac
           simp; omega)
         have hq1' : q1.val = q.val + 1 := by simpa using hq1v
-        simp only [uncurry, hq1, bind_ok, spec_ok]
+        simp only [hq1, bind_ok, spec_ok]
         refine ⟨⟨ps2, _, by omega, (M.trans M2).trans M3, K3, hrd2.congr fun σ => ?_⟩, by omega⟩
-        rw [hq1', List.take_succ_eq_append_getElem hlt', List.mem_append, List.mem_singleton,
-          or_assoc]
+        rw [hq1', List.take_succ_eq_append_getElem hlt', List.mem_append, List.mem_singleton, or_assoc]
     · simp only [hlt, ↓reduceIte, spec_ok]
       have hge : qs.length ≤ q.val := by
         have : ¬ q.val < n.val := hlt
@@ -232,16 +240,18 @@ theorem key_reads_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
     (hk : ∀ J, Late.ForceOut w τ (.val (.inst J)) →
       ∃ qs, keyPlaces w.ctx.prog J = some qs)
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S) :
-    eval.query.world.World.key_reads W heap t reads ⦃ r =>
+    eval.query.world.World.key_reads Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalCellsFrameBuffer
+      (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W heap t reads () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ keyReadsOf w R τ) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ keyReadsOf w R τ) ∧
         ∀ e Ψ, τ = .pending e Ψ → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) ⦄ := by
   unfold eval.query.world.World.key_reads
+  simp only [WorldStorage.try_forced_eq,Std.bind_assoc,uncurry,bind_ok]
   refine spec_bind (forced_insts_spec A ht hb) ?_
   rintro ⟨r, W1, heap1⟩ ⟨hh, h1⟩
   dsimp only at hh h1
   subst hh
-  simp only [uncurry]
+  simp only
   cases r with
   | Err h =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -251,7 +261,7 @@ theorem key_reads_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
   obtain ⟨ps1, n1, M1, K1, hfs, hrec⟩ := h1
   have A1 := A.next M1 K1
   refine spec_bind (pending_read_spec A1 ht (hr.mono M1.step.places)) ?_
-  rintro ⟨r, W2, reads2⟩ h2
+  rintro ⟨r, W2, reads2, ⟨⟩⟩ h2
   simp only [uncurry]
   cases r with
   | Err h =>
@@ -266,13 +276,13 @@ theorem key_reads_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
   have hmax := alloc.vec.Vec.len_ineq fs
   unfold eval.query.world.World.key_reads_loop
   apply loop.spec_decr_nat
-    (measure := fun x => fs.val.length - x.2.2.2.val)
-    (inv := fun x => ∃ ps3 k, x.2.2.2.val ≤ fs.val.length ∧
+    (measure := fun x => fs.val.length - x.2.2.2.2.val)
+    (inv := fun x => ∃ ps3 k, x.2.2.2.2.val ≤ fs.val.length ∧
       Move nodes c w id.val W heap1 ps x.1 x.2.1 ps3 k ∧ Known nodes c w R E id.val x.1 x.2.1 ps3 ∧
       PlacesOf ps3 x.2.2.1 fun σ => S σ ∨ σ ∈ (pendingPlace τ).toList ++
-        ((forcedInsts R τ).take x.2.2.2.val).flatMap fun j =>
+        ((forcedInsts R τ).take x.2.2.2.2.val).flatMap fun j =>
           (keyPlaces w.ctx.prog j).getD [])
-  · rintro ⟨W3, heap3, reads3, j⟩ ⟨ps3, k, hj, M, K, hrd⟩
+  · rintro ⟨W3, heap3, reads3, ⟨⟩, j⟩ ⟨ps3, k, hj, M, K, hrd⟩
     dsimp only at hj M K hrd ⊢
     unfold eval.query.world.World.key_reads_loop.body
     by_cases hlt : j < alloc.vec.Vec.len fs
@@ -284,7 +294,7 @@ theorem key_reads_spec (A : At nodes c w R E id.val π pi W heap ps) {t : Usize}
       rw [vec_index_ok hx, bind_ok]
       simp only [uncurry]
       refine spec_bind (key_places_spec (A.next M K) (gv_instanceRep_ext M.step.heap hi) hqs hrd) ?_
-      rintro ⟨r, W4, heap4, reads4⟩ h4
+      rintro ⟨r, W4, heap4, reads4, ⟨⟩⟩ h4
       simp only [uncurry]
       cases r with
       | Err h =>
@@ -320,24 +330,62 @@ theorem key_node {i : Nat} {x : Expr} (hx : ExprRep nodes i x) :
   | _ =>
     refine ⟨_, by assumption, Or.inr (Or.inr ⟨rfl, ?_, ?_⟩)⟩ <;> intro _ h <;> cases h
 
-theorem key_rules_other {W : eval.query.world.World} {heap : eval.heap.Heap}
+theorem key_rules_other {M : Type} (run : eval.query.world.RunBuffer M)
+    (frames : eval.cells.FrameBuffer M) (ids : plan.typing.Slot M Usize)
+    (pairs : plan.typing.Slot M (Usize × Option eval.outcome.Place)) (state : M)
+    {W : eval.query.world.World} {heap : eval.heap.Heap}
     {p : eval.outcome.Place} {reads : eval.query.table.IdSet} {n : ir.program.Node}
     (hkd : ¬ W.kind = .Accepting)
     (hn : W.ctx.program.exprs.nodes.val[p.expr.val]? = some n) (hU : ∀ a, n ≠ .Unique a)
     (hI : ∀ a, n ≠ .Index a) :
-    eval.query.world.World.key_rules W heap p reads = ok (.Ok (), W, heap, reads) := by
+    eval.query.world.World.key_rules run frames ids pairs W heap p reads state = ok (.Ok (), W, heap, reads, state) := by
   unfold eval.query.world.World.key_rules
   rw [Lemma.Link.QueryGraph.kind_eq', bind_ok]
   simp only [hkd, decide_false, Bool.false_eq_true, ↓reduceIte]
   rw [s1_node_index W.ctx p n hn, bind_ok]
   cases n <;> first | rfl | exact absurd rfl (hU _) | exact absurd rfl (hI _)
 
-theorem key_rules_loop1_eq : eval.query.world.World.key_rules_loop1 =
-    eval.query.world.World.key_rules_loop0 := by
-  funext W heap reads is k
+theorem key_rules_loop1_eq {M : Type} (run : eval.query.world.RunBuffer M)
+    (frames : eval.cells.FrameBuffer M) (ids : plan.typing.Slot M Usize)
+    (pairs : plan.typing.Slot M (Usize × Option eval.outcome.Place)) : eval.query.world.World.key_rules_loop1 run frames ids pairs =
+    eval.query.world.World.key_rules_loop0 run frames ids pairs := by
+  funext W heap reads host is k
   unfold eval.query.world.World.key_rules_loop1 eval.query.world.World.key_rules_loop0
     eval.query.world.World.key_rules_loop1.body eval.query.world.World.key_rules_loop0.body
   rfl
+
+/-- The two keyed nodes have the same continuation after selecting their list. -/
+def keyCore {M : Type} (run : eval.query.world.RunBuffer M)
+    (frames : eval.cells.FrameBuffer M) (ids : plan.typing.Slot M Usize)
+    (pairs : plan.typing.Slot M (Usize × Option eval.outcome.Place))
+    (state : M) (W : eval.query.world.World) (heap : eval.heap.Heap) (pi : eval.outcome.Place)
+    (reads : eval.query.table.IdSet) (u : Usize) :
+    Result (core.result.Result Unit eval.query.table.Halt × eval.query.world.World ×
+      eval.heap.Heap × eval.query.table.IdSet × M) := do
+  let (r, self1, h1) ← eval.query.world.World.try_recall run.ReadBufferInst.RecordBufferInst W { pi with expr := u } state
+  let cf ← core.result.Result.Insts.CoreOpsTry.branch r
+  match cf with
+  | core.ops.control_flow.ControlFlow.Continue val =>
+    let b ← eval.query.table.Rep.is_top val.rep
+    if b
+    then
+      let (r1, self2, h2) ← eval.query.world.World.elements_known
+        run self1 heap val.elems h1
+      let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
+      match cf1 with
+      | core.ops.control_flow.ControlFlow.Continue _ =>
+        eval.query.world.World.key_rules_loop0 run frames ids pairs self2 heap reads h2 val.elems 0#usize
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r2 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Unit (core.convert.FromSame eval.query.table.Halt) residual
+        ok (r2, self2, heap, reads,h2)
+    else ok (core.result.Result.Ok (), self1, heap, reads,h1)
+  | core.ops.control_flow.ControlFlow.Break residual =>
+    let r1 ←
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+        Unit (core.convert.FromSame eval.query.table.Halt) residual
+    ok (r1, self1, heap, reads,h1)
 
 /-- The loop of `key_rules` over the elements of a list. -/
 theorem key_rules_loop_spec (A : At nodes c w R E id.val π pi W heap ps)
@@ -347,22 +395,22 @@ theorem key_rules_loop_spec (A : At nodes c w R E id.val π pi W heap ps)
     (hk : ∀ τ ∈ ts, ∀ J, Late.ForceOut w τ (.val (.inst J)) →
       ∃ qs, keyPlaces w.ctx.prog J = some qs)
     {reads : eval.query.table.IdSet} {S : Place → Prop} (hr : PlacesOf ps reads S) :
-    eval.query.world.World.key_rules_loop0 W heap reads s 0#usize ⦃ r =>
+    eval.query.world.World.key_rules_loop0 Lemma_irEvalQueryWorldRunBuffer Lemma_irEvalCellsFrameBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W heap reads () s 0#usize ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ ts.flatMap (keyReadsOf w R)) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ ts.flatMap (keyReadsOf w R)) ∧
         ∀ e Ψ, Thunk.pending e Ψ ∈ ts → Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩) ⦄ := by
   have hlen : s.items.val.length = ts.length := by simpa using hts.length_eq
   have hmax := alloc.vec.Vec.len_ineq s.items
   unfold eval.query.world.World.key_rules_loop0
   apply loop.spec_decr_nat
-    (measure := fun x => ts.length - x.2.2.2.val)
-    (inv := fun x => ∃ ps1 n, x.2.2.2.val ≤ ts.length ∧
+    (measure := fun x => ts.length - x.2.2.2.2.val)
+    (inv := fun x => ∃ ps1 n, x.2.2.2.2.val ≤ ts.length ∧
       Move nodes c w id.val W heap ps x.1 x.2.1 ps1 n ∧ Known nodes c w R E id.val x.1 x.2.1 ps1 ∧
       PlacesOf ps1 x.2.2.1 (fun σ => S σ ∨
-        σ ∈ (ts.take x.2.2.2.val).flatMap (keyReadsOf w R)) ∧
-      ∀ e Ψ, Thunk.pending e Ψ ∈ ts.take x.2.2.2.val →
+        σ ∈ (ts.take x.2.2.2.2.val).flatMap (keyReadsOf w R)) ∧
+      ∀ e Ψ, Thunk.pending e Ψ ∈ ts.take x.2.2.2.2.val →
         Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
-  · rintro ⟨W1, heap1, reads1, k⟩ ⟨ps1, n, hki, M, K, hrd, hex⟩
+  · rintro ⟨W1, heap1, reads1, ⟨⟩, k⟩ ⟨ps1, n, hki, M, K, hrd, hex⟩
     dsimp only at hki M K hrd hex ⊢
     unfold eval.query.world.World.key_rules_loop0.body
     by_cases hlt : k < alloc.vec.Vec.len s.items
@@ -375,7 +423,7 @@ theorem key_rules_loop_spec (A : At nodes c w R E id.val π pi W heap ps)
       rw [vec_index_ok hu, bind_ok]
       refine spec_bind (key_reads_spec (A.next M K) (heapExtends_thunk M.step.heap ht)
         (fun e Ψ h => hb e Ψ (h ▸ hmem)) (hk τ hmem) hrd) ?_
-      rintro ⟨r, W2, heap2, reads2⟩ h2
+      rintro ⟨r, W2, heap2, reads2, ⟨⟩⟩ h2
       simp only [uncurry]
       cases r with
       | Err h =>
@@ -409,9 +457,9 @@ their key places. -/
 theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hfit : Fit heap 16) {reads : eval.query.table.IdSet} {S : Place → Prop}
     (hr : PlacesOf ps reads S) :
-    eval.query.world.World.key_rules W heap pi reads ⦃ r =>
+    eval.query.world.World.key_rules Lemma_irEvalQueryWorldRunBuffer Lemma_irEvalCellsFrameBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W heap pi reads () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ keyReads w R π) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ keyReads w R π) ∧
         (¬ w.cut → ∀ l, keyList? π.expr = some l →
           Late.ARec.Rep w ⟨π.frame, l⟩ (R ⟨π.frame, l⟩)) ∧
         (¬ w.cut → ∀ l, keyList? π.expr = some l → Late.MayBePresent w ⟨π.frame, l⟩ →
@@ -439,7 +487,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
     · exact Or.inr ⟨u, l, Or.inl h1, Or.inl h2, h3⟩
     · exact Or.inr ⟨u, l, Or.inr h1, Or.inr h2, h3⟩
     · exact Or.inl h
-  · rw [key_rules_other hkd (hN ▸ hn) hU hI, spec_ok]
+  · rw [key_rules_other Lemma_irEvalQueryWorldRunBuffer Lemma_irEvalCellsFrameBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) () hkd (hN ▸ hn) hU hI, spec_ok]
     refine A.ok ⟨hr.congr fun σ => ?_, ?_, ?_⟩
     · simp [keyReads, hkn]
     · simp [hkn]
@@ -449,39 +497,19 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
   have hop := H.operand (l := l) hgood (by rcases hx with rfl | rfl <;> simp)
   have hnl : ¬ LeafW w ⟨Φ, x⟩ :=
     not_leaf_of (by rcases hx with rfl | rfl <;> simp) (by rcases hx with rfl | rfl <;> simp)
-  have key : (do
-      let (r, self1) ← eval.query.world.World.recall W { pi with expr := u }
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue val =>
-        let b ← eval.query.table.Rep.is_top val.rep
-        if b
-        then
-          let (r1, self2) ← eval.query.world.World.elements_known self1 heap val.elems
-          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
-          match cf1 with
-          | core.ops.control_flow.ControlFlow.Continue _ =>
-            eval.query.world.World.key_rules_loop0 self2 heap reads val.elems 0#usize
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r2 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                Unit (core.convert.FromSame eval.query.table.Halt) residual
-            ok (r2, self2, heap, reads)
-        else ok (core.result.Result.Ok (), self1, heap, reads)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r1 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Unit (core.convert.FromSame eval.query.table.Halt) residual
-        ok (r1, self1, heap, reads)) ⦃ r =>
+  have key : keyCore Lemma_irEvalQueryWorldRunBuffer Lemma_irEvalCellsFrameBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      () W heap pi reads u  ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
         Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩) ∧
         (Late.MayBePresent w ⟨Φ, l⟩ →
           ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
             Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩)) ⦄ := by
+    unfold keyCore
+    simp only [WorldStorage.try_recall_eq,Std.bind_assoc,uncurry,bind_ok]
     refine spec_bind (recall_spec A hlp (below_of_mu hnl hop .same)) ?_
     rintro ⟨r, W1⟩ hr1
-    simp only [uncurry]
+    simp only
     cases r with
     | Err h =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -515,7 +543,7 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
       below_elem H hnl hop .same (fun h => absurd h hc) ((hrec.elems _).mpr (Or.inl h))
     have hT : ThunksOf nodes heap lr.elems (· ∈ (R ⟨Φ, l⟩).elems) := thunksOf_list hts htf
     refine spec_bind (elements_known_spec A1 (hfit.mono (by omega)) hT hbel) ?_
-    rintro ⟨r, W2⟩ hr2
+    rintro ⟨r, W2, ⟨⟩⟩ hr2
     simp only [uncurry]
     cases r with
     | Err h =>
@@ -535,14 +563,14 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
     refine ⟨h1.congr fun σ => ?_, hrec, fun _ => h2⟩
     simp only [keyReads, hkl, htop, hc, not_false_eq_true, and_self, ↓reduceIte]
   have hfin : ∀ r : core.result.Result Unit eval.query.table.Halt × eval.query.world.World ×
-        eval.heap.Heap × eval.query.table.IdSet, Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 (fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
+        eval.heap.Heap × eval.query.table.IdSet × Unit, Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 (fun _ ps' =>
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
         Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩) ∧
         (Late.MayBePresent w ⟨Φ, l⟩ →
           ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
             Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))) →
       Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => S σ ∨ σ ∈ keyReads w R ⟨Φ, x⟩) ∧
         (¬ w.cut → ∀ l, keyList? x = some l → Late.ARec.Rep w ⟨Φ, l⟩ (R ⟨Φ, l⟩)) ∧
         (¬ w.cut → ∀ l, keyList? x = some l → Late.MayBePresent w ⟨Φ, l⟩ →
           ∀ e Ψ, Thunk.pending e Ψ ∈ (R ⟨Φ, l⟩).elems →
@@ -560,6 +588,6 @@ theorem key_rules_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W hea
   rw [s1_node_index W.ctx pi n (hN ▸ hn), bind_ok]
   rcases hnu with rfl | rfl
   · exact key
-  · rw [key_rules_loop1_eq]; exact key
+  · rw [key_rules_loop1_eq _ _ _ _]; exact key
 
 end Lemma.Link.WorldEnsure

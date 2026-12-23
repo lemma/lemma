@@ -28,7 +28,7 @@ def finARows (w : World) (π : Place) : Set (List Thunk) :=
   {x | ∃ l fb D m dd, π.expr = .given l fb ∧
     w.ctx.prog.definitions[π.frame.instance.definition]? = some D ∧ D.member l = some m ∧
     (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-    x = [.ready (.inst (.mk dd rowPath []))]}
+    x = [.ready (.inst (w.possibleRow π.frame.instance l dd))]}
 
 theorem finARows_finite (w : World) (π : Place) : (finARows w π).Finite := by
   refine Set.Subsingleton.finite ?_

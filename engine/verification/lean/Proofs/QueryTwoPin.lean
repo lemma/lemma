@@ -1,4 +1,5 @@
 module
+public import Proofs.RecursiveRowDescent
 public import Proofs.QueryStepFacts
 public import Specification.Ir.QueryWorld
 
@@ -52,7 +53,7 @@ theorem rows_invC {c : Ctx} {A : Annotations} (hS : Setup c A)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hv : v.asList? ≠ none) :
     ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-      v = .list (rowsOf dd Φ.instance.path l n) := by
+      v = .list (rowsOf c.prog dd Φ.instance l n) := by
   have hr' : c.req (Φ.instance.path ++ [.label l]) = some (.rows n) := hr
   cases h with
   | step hA _ =>
@@ -106,6 +107,19 @@ theorem rows_invC {c : Ctx} {A : Annotations} (hS : Setup c A)
   | pick hx _ _ _ _ => simp [Expr.picksFrom?] at hx
   | pickFree hx => simp [Expr.picksFrom?] at hx
   | changing hb _ _ => simp [Expr.bodyOp?] at hb
+
+/-- The sealed labels account for all inherited row arguments. -/
+theorem row_open {c : Ctx} {p : Key} {i : Instance} {l d j : Nat}
+    {D : Definition} {m : MemberDecl} (hd : c.prog.definitions[i.definition]? = some D)
+    (hm : D.member l = some m) (hp : i.path = p) (site : c.evidence.site p = some i.definition) :
+    ∀ x, ¬ c.evidence.Sealed (p ++ [.label l, .position j]) x →
+      (c.prog.rowInstance i l d j).argument x = none := by
+  subst p
+  intro x hn
+  by_contra h
+  obtain ⟨t, ht⟩ := Option.ne_none_iff_exists'.mp h
+  obtain ⟨_, _, mem, _, _⟩ := RecursiveRows.row_argument_inv hd hm ht
+  exact hn (RecursiveRows.row_sealed (r := d) (j := j) hd hm site mem)
 
 /-- The two runs find the same instance by the same places with the same outcomes; and the
 instance is at the site of its path, and no argument binds a member that no application seals. -/
@@ -168,8 +182,8 @@ theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} (hS : Setup c A)
         have hmem := List.mem_of_find?_eq_some ha1
         have hl : a.1 = l' := by simpa using List.find?_some ha1
         obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-        exact hns ⟨p, i.definition, n, f, args, rfl, hsite, ⟨l, he⟩,
-          List.mem_map.mpr ⟨a', ha', hl⟩⟩
+        exact hns (Or.inl ⟨p, i.definition, n, f, args, rfl, hsite, ⟨l, he⟩,
+          List.mem_map.mpr ⟨a', ha', hl⟩⟩)
   | @row q p i r l k D m ts t rs rt hi hD hmm hm ht hf hp hq ihi =>
     intro i₂ r₂ h₂ hmade hv₁ hv₂
     subst hq
@@ -225,7 +239,7 @@ theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} (hS : Setup c A)
       subst htt
       rw [ht] at ht₂
       cases ht₂
-      have ht' : t = .ready (.inst (.mk dd (i.path ++ [.label l, .position (k + 1)]) [])) := by
+      have ht' : t = .ready (.inst (c.prog.rowInstance i l dd (k + 1))) := by
         rw [hts] at ht
         simp only [rowsOf, List.getElem?_map, List.getElem?_range (by omega : k < n),
           Option.map_some, Option.some.injEq] at ht
@@ -242,8 +256,7 @@ theorem instanceAt_pin_aux {c : Ctx} {A : Annotations} (hS : Setup c A)
           rw [hm, hm₂]
       · exact (Ctx.sitesRight _ _ _).mpr (Site.row ((Ctx.sitesRight _ _ _).mp hsite) hD hmm hg hT
           (by omega))
-      · intro l' _
-        simp [Instance.argument, Instance.arguments]
+      · exact row_open hD hmm hpath hsite
 
 /-- **Instances at a made path are pinned**: two memos whose reads are outcomes of the widening
 world find the same instance at a path the request makes, by the same places, with the same

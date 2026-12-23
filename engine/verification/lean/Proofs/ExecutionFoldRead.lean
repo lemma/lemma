@@ -98,13 +98,14 @@ theorem FoldState.ready (state : FoldState nodes h op acc vs made i) (kind : Fol
     obtain ⟨ap,ordinary,post⟩ := spec_imp_exists (applied_to_spec op pair _ (fun x _ => dimensionRoom x)
       rep bounded result)
     obtain ⟨known,cause⟩ := fold_defined kind eq post
-    have exactOp : eval.steps.exact_step op pair.len = ok true := by
-      rw [exact_step_arity]
+    have exactOp : eval.steps.arithmetic_step op pair.len = ok true := by
+      rw [arithmetic_step_arity]
       have size : pair.len.val = 2 := by simp [pair,Array.to_slice,Array.make]
       rw [size]
       rcases kind with rfl | rfl <;> rfl
     obtain ⟨events,bill,call⟩ := checked_application exactOp rep bounded result ordinary known
-    exact ⟨ap,known,cause,events,fun stride => .start (bill stride),call⟩
+    rcases kind with rfl | rfl <;>
+      exact ⟨ap,known,cause,events,fun stride => .start (bill stride),call⟩
   | some m =>
     obtain ⟨good,keys,rfl⟩ := prior
     obtain ⟨ap,ordinary,post⟩ := spec_imp_exists (lb_fold_step_spec op m good keys _ _ right

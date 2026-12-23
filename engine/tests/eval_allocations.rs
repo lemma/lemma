@@ -11,7 +11,7 @@ static GLOBAL: &StatsAlloc<System> = &INSTRUMENTED_SYSTEM;
 const SHIPPING: &str = include_str!("../benches/specs/shipping.lemma");
 
 const SHIPPING_EVAL_BUDGET: usize = 46;
-const SHIPPING_EVAL_ALLOCATIONS: usize = 42;
+const SHIPPING_EVAL_ALLOCATIONS: usize = 37;
 const _: () = assert!(SHIPPING_EVAL_ALLOCATIONS <= SHIPPING_EVAL_BUDGET);
 
 fn evaluate_once(plan: &Plan, instant: chrono::DateTime<chrono::Utc>) {

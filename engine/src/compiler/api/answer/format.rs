@@ -247,7 +247,7 @@ impl Outcome {
             let Format::Range(left, right) = style? else {
                 return None;
             };
-            let (Value::Amount(low, _), Value::Amount(high, _)) = *ends else {
+            let (Value::Amount(low, _), Value::Amount(high, _)) = ends.into_pair() else {
                 return None;
             };
             Some((
@@ -533,7 +533,7 @@ pub(super) fn step_text(
 ) -> Option<String> {
     match value {
         Value::Range(pair) => {
-            let (lo, hi) = *pair;
+            let (lo, hi) = pair.into_pair();
             let (a, b) = match style {
                 Some(Format::Range(a, b)) => (a.as_deref(), b.as_deref()),
                 _ => (style, style),

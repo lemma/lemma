@@ -19,27 +19,33 @@
 //! `decide`, L.5). A rule reads only in a run that completes: every place it reads has an outcome.
 //! The element places of one list differ by position, so each is its own place.
 
-use super::{distinct, need_in_order, search, witnesses, AResult, Gathered, Look, Mode};
-use crate::eval::cells::{element, instance_of_value, list_len, value_bool, value_inst};
+use super::{try_distinct, try_search, try_witnesses, AResult, Gathered, Look, Mode};
+use crate::eval::cells::{
+    instance_of_value, list_len, try_element, FrameBuffer, OperandBuffer, RowBuffer,
+};
 use crate::eval::context::Ctx;
-use crate::eval::heap::{Cell, Heap, Requirement};
-use crate::eval::keyed::{key_len, key_place};
+use crate::eval::heap::{Cell, Draft, Heap, Span};
+use crate::eval::keyed::{key_len, try_key_place};
 use crate::eval::outcome::{Entry, Outcome, Place};
-use crate::eval::outcomes::raise;
 use crate::eval::query::decide::{
     find_reads, found_at, junction_reads, lookup_row, may_bool, may_not, may_violation,
 };
-use crate::eval::query::table::{room, step_room, Halt, Parts, Rep};
-use crate::eval::reads::{element_place, thunk_read};
+use crate::eval::query::table::{room, step_room, Halt, IdSet, Parts, Rep};
+use crate::eval::reads::thunk_read;
+use crate::eval::steps_lists::{FindBuffer, MapBuffer};
+use crate::eval::storage::{self, Stop};
+use crate::eval::table::IndexBuffer;
 use crate::ir::program::Node;
+use crate::plan::premises::TableBuffer;
+use crate::plan::typing::Slot;
 
 /// A list operator at its place, with the place of its list.
 #[derive(Clone, Copy)]
-struct At<'c, 'r> {
-    ctx: Ctx<'c>,
-    look: Look<'c, 'r>,
-    place: Place,
-    rho: Place,
+pub(super) struct At<'c, 'r> {
+    pub(super) ctx: Ctx<'c>,
+    pub(super) look: Look<'c, 'r>,
+    pub(super) place: Place,
+    pub(super) rho: Place,
 }
 
 /// The set of outcomes of a place that the caller gave, or the place, needed.
@@ -75,57 +81,47 @@ fn no_values(rep: &Rep) -> bool {
 }
 
 /// A copy of the set of outcomes of a place that the caller gave, or the place, needed.
-fn rep_copy(look: Look, p: Place) -> Result<Rep, Halt> {
-    match look.reps.rep(p) {
-        Some(rep) => Ok(rep.copy()),
-        None => Err(Halt::Need(p)),
+fn rep_copy<M: IndexBuffer>(look: Look, p: Place, host: &mut M) -> Result<Rep, Halt> {
+    let rep = rep_of(look, p)?;
+    match rep.try_copy(host) {
+        Ok(copy) => Ok(copy),
+        Err(reason) => Err(Halt::Stop(reason)),
     }
 }
 
 /// Copies of the sets of outcomes of places read in order, up to and with the first empty one
 /// (no run reads past it); or the first place before it whose set was not given, needed.
-fn reps_in_order(look: Look, ps: &[Place]) -> Result<Vec<Rep>, Halt> {
+fn reps_in_order<M: IndexBuffer + Slot<Rep>>(
+    look: Look,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<Vec<Rep>, Halt> {
     let mut out: Vec<Rep> = Vec::new();
     let mut empty = false;
     let mut k = 0;
-    while !empty && k < ps.len() {
-        let rep = rep_copy(look, ps[k])?;
+    loop {
+        if empty || k >= ps.len() {
+            return Ok(out);
+        }
+        let rep = rep_copy(look, ps[k], host)?;
         empty = rep.is_empty();
-        out.push(rep);
+        if let Err(reason) = host.store(&mut out, rep) {
+            return Err(Halt::Stop(reason));
+        }
         k += 1;
     }
-    Ok(out)
 }
 
-/// The lists of a set that is not `Top`.
-fn lists_of(rep: &Rep) -> Vec<usize> {
-    match rep {
-        Rep::Plain(_, p) => p.lists.items.to_vec(),
-        _ => Vec::new(),
-    }
-}
-
-/// A final violation, as a set.
-fn final_rep() -> Rep {
-    Rep::Plain(true, Parts::empty())
-}
-
-/// `Top` with no instance and no other value: a run that passes a `present` source on, or gives a
-/// list or a rigid value.
-fn top_rep() -> Rep {
-    Rep::Top(Parts::empty())
-}
-
-/// The violations a run gives from a set that may be one: `Top` for `Top`, else final.
-fn violation_rep(rep: &Rep) -> Rep {
-    if rep.is_top() {
-        top_rep()
+/// A violation can propagate a missing source at Top. Otherwise it is final.
+fn violation_rep<M: IndexBuffer>(top: bool, host: &mut M) -> Result<Rep, Stop> {
+    let parts = Parts::try_empty(host)?;
+    if top {
+        Ok(Rep::Top(parts))
     } else {
-        final_rep()
+        Ok(Rep::Plain(true, parts))
     }
 }
 
-/// The length of the list of a list operator.
 fn length(heap: &Heap, list: usize) -> usize {
     match list_len(heap, list) {
         Some(n) => n,
@@ -135,50 +131,63 @@ fn length(heap: &Heap, list: usize) -> usize {
 
 /// The places of an expression in the frames of the elements of a list, in order (Lean
 /// `elementPlaces`), with the thunks of the elements.
-fn element_places(
+pub(super) fn try_element_places<M: MapBuffer>(
     heap: &mut Heap,
     place: Place,
     list: usize,
     expr: usize,
-) -> (Vec<usize>, Vec<Place>) {
+    host: &mut M,
+) -> Result<(Vec<usize>, Vec<Place>), Stop> {
     let n = length(heap, list);
-    let mut ts = Vec::new();
-    let mut ps = Vec::new();
+    let mut ts = host.fresh(n)?;
+    let mut ps = host.fresh(n)?;
     let mut k = 0;
-    while k < n {
-        let t = element(heap, list, k);
+    loop {
+        if k >= n {
+            return Ok((ts, ps));
+        }
+        let t = try_element(heap, list, k, host)?;
+        let position = k + 1;
+        let frame = host.bind(heap, place, t, position)?;
         ts.push(t);
-        ps.push(element_place(heap, place.expr, place.frame, t, k + 1, expr));
-        k += 1;
+        ps.push(Place { frame, expr });
+        k = position;
     }
-    (ts, ps)
+}
+
+fn is_map(node: &Node) -> bool {
+    matches!(node, Node::Map(_, _))
 }
 
 /// The list operators with a body: no rule over a `Top` list (`hc`); `map` by the search; over a
 /// list that may be a violation, that violation (`*None`); over each list, the rule of the operator.
-pub(super) fn body_operator(
+pub(super) fn try_body_operator<
+    M: FindBuffer + super::SearchBuffer + super::SearchStep + Slot<Rep> + Slot<bool> + Slot<Found>,
+>(
     ctx: Ctx,
     heap: &mut Heap,
     look: Look,
     place: Place,
     l: usize,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<AResult, Halt> {
     let rho = Place {
         frame: place.frame,
         expr: l,
     };
     let rep = rep_of(look, rho)?;
-    let mut g = Gathered::new();
+    let mut g = allocated(Gathered::try_new(host))?;
     if rep.is_top() {
         return Ok(g.into_result());
     }
-    if let Node::Map(_, _) = &ctx.program.exprs.nodes[place.expr] {
-        return Ok(search(heap, look, place, Mode::Pass, &[], more)?.into_result());
+    if is_map(&ctx.program.exprs.nodes[place.expr]) {
+        return Ok(try_search(heap, look, place, Mode::Pass, &[], more, host)?.into_result());
     }
     if may_violation(rep) {
-        g.join_rep(&final_rep());
-        g.read(rho);
+        let violation = allocated(violation_rep(false, host))?;
+        allocated(g.try_join_rep(&violation, host))?;
+        allocated(g.try_read(rho, host))?;
     }
     let at = At {
         ctx,
@@ -186,23 +195,26 @@ pub(super) fn body_operator(
         place,
         rho,
     };
-    over_lists(heap, at, &lists_of(rep), &mut g, more)?;
+    over_lists(heap, at, rep.lists(), &mut g, more, host)?;
     Ok(g.into_result())
 }
 
 /// The step of a list operator over each of the lists it may be over.
-fn over_lists(
+fn over_lists<
+    M: FindBuffer + super::SearchBuffer + super::SearchStep + Slot<Rep> + Slot<bool> + Slot<Found>,
+>(
     heap: &mut Heap,
     at: At,
     lists: &[usize],
     g: &mut Gathered,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<(), Halt> {
     let mut i = 0;
     while i < lists.len() {
         room(heap.cells.len())?;
         room(g.reads.len())?;
-        over_list(heap, at, lists[i], g, more)?;
+        over_list(heap, at, lists[i], g, more, host)?;
         i += 1;
     }
     Ok(())
@@ -210,26 +222,23 @@ fn over_lists(
 
 /// The rule of a list operator with a body (not `map`) over one list; `more` as in
 /// `abstract_step`.
-fn over_list(
+fn over_list<
+    M: FindBuffer + super::SearchBuffer + super::SearchStep + Slot<Rep> + Slot<bool> + Slot<Found>,
+>(
     heap: &mut Heap,
     at: At,
     v: usize,
     g: &mut Gathered,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<(), Halt> {
     match &at.ctx.program.exprs.nodes[at.place.expr] {
         Node::Filter(_, e) | Node::Sort(_, e, _) | Node::Sum(_, e, _) | Node::Product(_, e) => {
-            elementwise(heap, at, v, *e, g, more)
+            try_elementwise(heap, at, v, *e, g, more, host)
         }
-        Node::Any(_, e) => {
-            let (_, ps) = element_places(heap, at.place, v, *e);
-            junction(heap, at.look, Some(at.rho), &ps, true, g)
-        }
-        Node::All(_, e) => {
-            let (_, ps) = element_places(heap, at.place, v, *e);
-            junction(heap, at.look, Some(at.rho), &ps, false, g)
-        }
-        Node::Find(_, e) => find(heap, at, v, *e, g),
+        Node::Any(_, e) => try_quantifier(heap, at, v, *e, true, g, host),
+        Node::All(_, e) => try_quantifier(heap, at, v, *e, false, g, host),
+        Node::Find(_, e) => try_find(heap, at, v, *e, g, host),
         _ => panic!("BUG: a list operator with a body"),
     }
 }
@@ -240,16 +249,17 @@ fn over_list(
 /// when the step gives an outcome (a run reads only when it completes), as
 /// `strict_fold` does. The element places are read in order, so an empty set gives nothing and the
 /// places after it are not read (`need_in_order`).
-fn elementwise(
+pub(super) fn try_elementwise<M: MapBuffer + super::SearchBuffer + super::SearchStep>(
     heap: &mut Heap,
     at: At,
     v: usize,
     expr: usize,
     g: &mut Gathered,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<(), Halt> {
-    let (_, ps) = element_places(heap, at.place, v, expr);
-    if !need_in_order(at.look.reps, &ps, more)? {
+    let (_, ps) = allocated(try_element_places(heap, at.place, v, expr, host))?;
+    if !super::try_need_in_order(at.look.reps, &ps, more, host)? {
         return Ok(());
     }
     let mut any_empty = false;
@@ -270,11 +280,13 @@ fn elementwise(
     }
     let mut gives = false;
     if any_top {
-        g.join_rep(&top_rep());
+        let top = allocated(violation_rep(true, host))?;
+        allocated(g.try_join_rep(&top, host))?;
         gives = true;
     } else {
         if any_final {
-            g.join_rep(&final_rep());
+            let violation = allocated(violation_rep(false, host))?;
+            allocated(g.try_join_rep(&violation, host))?;
             gives = true;
         }
         if all_values {
@@ -282,13 +294,14 @@ fn elementwise(
                 place: at.rho,
                 outcome: Outcome::Val(v),
             }];
-            match search(
+            match super::try_search(
                 heap,
                 at.look,
                 at.place,
                 Mode::Values,
                 &fixed,
                 &mut Vec::new(),
+                host,
             ) {
                 Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
                 Err(Halt::Need(p)) => panic!(
@@ -298,7 +311,7 @@ fn elementwise(
                 ),
                 Ok(values) => {
                     if values.any {
-                        g.join_rep(&values.rep);
+                        allocated(g.try_join_rep(&values.rep, host))?;
                         gives = true;
                     }
                 }
@@ -306,14 +319,45 @@ fn elementwise(
         }
     }
     if gives {
-        g.read(at.rho);
-        let mut k = 0;
-        while k < ps.len() {
-            g.read(ps[k]);
-            k += 1;
-        }
+        allocated(g.try_read(at.rho, host))?;
+        allocated(try_read_places(g, &ps, host))?;
     }
     Ok(())
+}
+
+/// Build the row frames and scan their predicates with the same allocation history.
+fn try_quantifier<M: MapBuffer + OperandBuffer + IndexBuffer + Slot<Rep> + Slot<Place>>(
+    heap: &mut Heap,
+    at: At,
+    v: usize,
+    expr: usize,
+    absorbing: bool,
+    g: &mut Gathered,
+    host: &mut M,
+) -> Result<(), Halt> {
+    let (_, ps) = allocated(try_element_places(heap, at.place, v, expr, host))?;
+    try_junction(heap, at.look, Some(at.rho), &ps, absorbing, g, host)
+}
+
+/// Stop at the first operand that cannot pass control to the next one.
+/// A missing set after that point cannot suspend this junction.
+fn junction_operands<M: IndexBuffer + Slot<Rep>>(
+    heap: &Heap,
+    look: Look,
+    ps: &[Place],
+    absorbing: bool,
+    host: &mut M,
+) -> Result<Vec<Rep>, Halt> {
+    let mut reps = Vec::new();
+    let mut go = true;
+    loop {
+        if !go || reps.len() >= ps.len() {
+            return Ok(reps);
+        }
+        let rep = rep_copy(look, ps[reps.len()], host)?;
+        go = may_not(heap, absorbing, &rep);
+        allocated(host.store(&mut reps, rep))?;
+    }
 }
 
 /// A junction (`GetJunction`, `junction`), absorbing `true` (`or`, `any`) or `false` (`and`,
@@ -324,63 +368,78 @@ fn elementwise(
 /// absorbing boolean when one read may be it; after every place, each another outcome, the other
 /// boolean when each may be a value, and a violation when one may be one. `Halt::Need(q)` for the first
 /// place `q` a run may reach that has no set given: no run reads a place after it.
-pub(super) fn junction(
+pub(super) fn try_junction<M: OperandBuffer + IndexBuffer + Slot<Rep> + Slot<Place>>(
     heap: &mut Heap,
     look: Look,
     list: Option<Place>,
     ps: &[Place],
     absorbing: bool,
     g: &mut Gathered,
+    host: &mut M,
 ) -> Result<(), Halt> {
-    let n = ps.len();
-    // the places a run may reach: each while every earlier one may be another outcome
-    let mut reps: Vec<Rep> = Vec::new();
-    let mut go = true;
-    while go && reps.len() < n {
-        let r = rep_of(look, ps[reps.len()])?;
-        go = may_not(heap, absorbing, r);
-        reps.push(r.copy());
-    }
+    let reps = junction_operands(heap, look, ps, absorbing, host)?;
     let m = junction_reads(heap, absorbing, &reps);
-    if n > 0 && m == 0 {
+    if !ps.is_empty() && m == 0 {
         return Ok(());
     }
     if let Some(rho) = list {
-        g.read(rho);
+        allocated(g.try_read(rho, host))?;
     }
+    allocated(junction_results(heap, ps, &reps, m, absorbing, g, host))
+}
+
+fn junction_results<M: OperandBuffer + IndexBuffer + Slot<Place>>(
+    heap: &mut Heap,
+    ps: &[Place],
+    reps: &[Rep],
+    m: usize,
+    absorbing: bool,
+    g: &mut Gathered,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut k = 0;
-    while k < m {
-        g.read(ps[k]);
-        if may_bool(heap, absorbing, &reps[k]) {
-            let b = value_bool(heap, absorbing);
-            g.join_rep(&Rep::Single(b));
-        }
-        k += 1;
-    }
-    let mut every = m == n;
+    let mut hit = false;
+    let mut every = m == ps.len();
     let mut values = true;
-    let mut violation: Option<Rep> = None;
-    let mut k = 0;
-    while every && k < n {
-        every = may_not(heap, absorbing, &reps[k]);
-        values = values && may_other_value(heap, absorbing, &reps[k]);
-        if may_violation(&reps[k]) {
-            let r = violation_rep(&reps[k]);
-            violation = Some(match violation {
-                None => r,
-                Some(s) => Rep::join(&s, &r),
-            });
+    let mut violation = false;
+    let mut present = false;
+    loop {
+        if k >= m {
+            break;
         }
+        g.try_read(ps[k], host)?;
+        let rep = &reps[k];
+        hit = hit || may_bool(heap, absorbing, rep);
+        every = every && may_not(heap, absorbing, rep);
+        values = values && may_other_value(heap, absorbing, rep);
+        violation = violation || may_violation(rep);
+        present = present || rep.is_top();
         k += 1;
     }
-    if every {
-        if values {
-            let b = value_bool(heap, !absorbing);
-            g.join_rep(&Rep::Single(b));
-        }
-        if let Some(r) = violation {
-            g.join_rep(&r);
-        }
+    junction_boolean(heap, g, hit, absorbing, host)?;
+    junction_boolean(heap, g, every && values, !absorbing, host)?;
+    if every && violation {
+        let parts = Parts::try_empty(host)?;
+        let rep = if present {
+            Rep::Top(parts)
+        } else {
+            Rep::Plain(true, parts)
+        };
+        g.try_join_rep(&rep, host)?;
+    }
+    Ok(())
+}
+
+fn junction_boolean<M: OperandBuffer + IndexBuffer>(
+    heap: &mut Heap,
+    g: &mut Gathered,
+    possible: bool,
+    value: bool,
+    host: &mut M,
+) -> Result<(), Stop> {
+    if possible {
+        let b = host.boolean(heap, value)?;
+        g.try_join_rep(&Rep::Single(b), host)?;
     }
     Ok(())
 }
@@ -402,95 +461,141 @@ fn is_bool(heap: &Heap, v: usize, b: bool) -> bool {
     }
 }
 
-/// `find` over one list (`Finds`) and `AStep.found`: the conditions read while every earlier one
-/// may be `false` and the run completes (`find_reads`); an element that may be found (`found_at`)
-/// gives every outcome it may have, read on its own; a condition that may be a violation gives it;
-/// a list whose conditions may all be `false` gives the violation that nothing matches.
-fn find(heap: &mut Heap, at: At, v: usize, cond: usize, g: &mut Gathered) -> Result<(), Halt> {
-    let (ts, ps) = element_places(heap, at.place, v, cond);
-    let n = ps.len();
-    // the conditions a run may reach: each while every earlier one may be `false`
-    let mut reps: Vec<Rep> = Vec::new();
-    let mut need = None;
+pub(super) type Found = Option<(Rep, Option<Place>)>;
+
+/// Only a false outcome reaches the next condition. A violation ends that path.
+fn find_conditions<M: IndexBuffer + Slot<Rep>>(
+    heap: &Heap,
+    look: Look,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<Vec<Rep>, Halt> {
+    let mut reps = Vec::new();
     let mut go = true;
-    while need.is_none() && go && reps.len() < n {
-        match rep_of(at.look, ps[reps.len()]) {
-            Ok(r) => {
-                go = may_bool(heap, false, r);
-                reps.push(r.copy());
-            }
-            Err(q) => need = Some(q),
+    loop {
+        if !go || reps.len() >= ps.len() {
+            return Ok(reps);
         }
+        let rep = rep_copy(look, ps[reps.len()], host)?;
+        go = may_bool(heap, false, &rep);
+        allocated(host.store(&mut reps, rep))?;
     }
-    if let Some(q) = need {
-        return Err(q);
-    }
-    // each element whose condition may be `true`: what forcing it may give, and the place it reads
+}
+
+/// Force candidates in order, preserving positions for predicates that cannot be true.
+fn find_candidates<M: IndexBuffer + Slot<bool> + Slot<Found>>(
+    heap: &Heap,
+    look: Look,
+    ts: &[usize],
+    reps: &[Rep],
+    host: &mut M,
+) -> Result<(Vec<bool>, Vec<Found>), Halt> {
     let mut forced = Vec::new();
-    let mut found: Vec<Option<(Rep, Option<Place>)>> = Vec::new();
-    let mut k = 0;
-    while need.is_none() && k < reps.len() {
-        if may_bool(heap, true, &reps[k]) {
-            match forced_of(heap, at.look, ts[k]) {
-                Ok(out) => {
-                    forced.push(out.is_some());
-                    found.push(out);
-                }
-                Err(q) => need = Some(q),
-            }
-        } else {
-            forced.push(false);
-            found.push(None);
+    let mut found = Vec::new();
+    loop {
+        let k = found.len();
+        if k >= reps.len() {
+            return Ok((forced, found));
         }
-        k += 1;
+        if may_bool(heap, true, &reps[k]) {
+            let out = try_forced_of(heap, look, ts[k], host)?;
+            allocated(host.store(&mut forced, out.is_some()))?;
+            allocated(host.store(&mut found, out))?;
+        } else {
+            allocated(host.store(&mut forced, false))?;
+            allocated(host.store(&mut found, None))?;
+        }
     }
-    if let Some(q) = need {
-        return Err(q);
-    }
-    let m = find_reads(heap, &reps, &forced);
-    if n > 0 && m == 0 {
-        return Ok(());
-    }
-    g.read(at.rho);
+}
+
+/// Merge the completed prefix without touching a later predicate.
+fn find_results<M: IndexBuffer + Slot<Place>>(
+    heap: &Heap,
+    ps: &[Place],
+    reps: &[Rep],
+    matches: (&[bool], &[Found]),
+    m: usize,
+    g: &mut Gathered,
+    host: &mut M,
+) -> Result<(), Halt> {
+    let (forced, found) = matches;
     let mut k = 0;
-    while k < m {
-        g.read(ps[k]);
-        if found_at(heap, &reps, &forced, k) {
+    loop {
+        if k >= m {
+            return Ok(());
+        }
+        allocated(g.try_read(ps[k], host))?;
+        if found_at(heap, reps, forced, m, k) {
             match &found[k] {
                 Some((r, e)) => {
-                    g.join_rep(r);
+                    allocated(g.try_join_rep(r, host))?;
                     if let Some(e) = e {
-                        g.read(*e);
+                        allocated(g.try_read(*e, host))?;
                     }
                 }
                 None => panic!("BUG: an element that may be found may be forced"),
             }
         }
         if may_violation(&reps[k]) {
-            g.join_rep(&violation_rep(&reps[k]));
+            let violation = allocated(violation_rep(reps[k].is_top(), host))?;
+            allocated(g.try_join_rep(&violation, host))?;
         }
         k += 1;
     }
+}
+
+/// `find` over one list (`Finds`) and `AStep.found`: the conditions read while every earlier one
+/// may be `false` and the run completes (`find_reads`); an element that may be found (`found_at`)
+/// gives every outcome it may have, read on its own; a condition that may be a violation gives it;
+/// a list whose conditions may all be `false` gives the violation that nothing matches.
+pub(super) fn try_find<
+    M: FindBuffer + IndexBuffer + Slot<Place> + Slot<Rep> + Slot<bool> + Slot<Found>,
+>(
+    heap: &mut Heap,
+    at: At,
+    v: usize,
+    cond: usize,
+    g: &mut Gathered,
+    host: &mut M,
+) -> Result<(), Halt> {
+    let (ts, ps) = allocated(try_element_places(heap, at.place, v, cond, host))?;
+    let n = ps.len();
+    let reps = find_conditions(heap, at.look, &ps, host)?;
+    let (forced, found) = find_candidates(heap, at.look, &ts, &reps, host)?;
+    let m = find_reads(heap, &reps, &forced);
+    if n > 0 && m == 0 {
+        return Ok(());
+    }
+    allocated(g.try_read(at.rho, host))?;
+    find_results(heap, &ps, &reps, (&forced, &found), m, g, host)?;
     let none_matches = m == n && (n == 0 || may_bool(heap, false, &reps[n - 1]));
     if none_matches {
-        let o = raise(at.ctx, heap, at.place.frame, Requirement::Match(Vec::new()));
-        let r = Rep::of_outcome(heap, o);
-        g.join_rep(&r);
+        let o = allocated(host.no_match(at.ctx, heap, at.place.frame))?;
+        let r = allocated(Rep::try_of_outcome(heap, o, host))?;
+        allocated(g.try_join_rep(&r, host))?;
     }
     Ok(())
 }
 
 /// What forcing the thunk of an element may give, and the place it reads (none for a ready
 /// thunk); none when its place has no outcome.
-fn forced_of(heap: &mut Heap, look: Look, t: usize) -> Result<Option<(Rep, Option<Place>)>, Halt> {
+fn try_forced_of<M: IndexBuffer>(
+    heap: &Heap,
+    look: Look,
+    t: usize,
+    host: &mut M,
+) -> Result<Option<(Rep, Option<Place>)>, Halt> {
     match thunk_read(heap, t) {
-        Ok(x) => Ok(Some((Rep::of_outcome(heap, Outcome::Val(x)), None))),
+        Ok(x) => {
+            let r = allocated(Rep::try_of_outcome(heap, Outcome::Val(x), host))?;
+            Ok(Some((r, None)))
+        }
         Err(e) => {
             let r = rep_of(look, e)?;
             if r.is_empty() {
                 Ok(None)
             } else {
-                Ok(Some((r.copy(), Some(e))))
+                Ok(Some((allocated(r.try_copy(host))?, Some(e))))
             }
         }
     }
@@ -499,13 +604,14 @@ fn forced_of(heap: &mut Heap, look: Look, t: usize) -> Result<Option<(Rep, Optio
 /// `first` and `last` (`Step.first`, `last`, `*Empty`, `*None`) and `AStep.head`, `tail`: the step
 /// by the search, and the first or last element of each list read on its own (every outcome its
 /// place may have). Over a `Top` list the search gives `Top` and reads the list.
-pub(super) fn end(
+pub(super) fn try_end<M: super::SearchBuffer + super::SearchStep + RowBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     look: Look,
     place: Place,
     l: usize,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<AResult, Halt> {
     let rho = Place {
         frame: place.frame,
@@ -513,48 +619,56 @@ pub(super) fn end(
     };
     let rep = rep_of(look, rho)?;
     let first = matches!(&ctx.program.exprs.nodes[place.expr], Node::First(_));
-    let lists = lists_of(rep);
-    let mut g = search(heap, look, place, Mode::Pass, &[], more)?;
+    let lists = rep.lists();
+    let mut g = super::try_search(heap, look, place, Mode::Pass, &[], more, host)?;
     let at = At {
         ctx,
         look,
         place,
         rho,
     };
-    ends_of(heap, at, &lists, first, &mut g)?;
+    ends_of(heap, at, lists, first, &mut g, host)?;
     Ok(g.into_result())
 }
 
 /// The first or last element of each list.
-fn ends_of(
+fn ends_of<M: RowBuffer + IndexBuffer + Slot<Place>>(
     heap: &mut Heap,
     at: At,
     lists: &[usize],
     first: bool,
     g: &mut Gathered,
+    host: &mut M,
 ) -> Result<(), Halt> {
     let mut i = 0;
     while i < lists.len() {
         room(heap.cells.len())?;
         room(g.reads.len())?;
-        end_of(heap, at, lists[i], first, g)?;
+        end_of(heap, at, lists[i], first, g, host)?;
         i += 1;
     }
     Ok(())
 }
 
 /// The first or last element of the list `v`, when it has one.
-fn end_of(heap: &mut Heap, at: At, v: usize, first: bool, g: &mut Gathered) -> Result<(), Halt> {
+fn end_of<M: RowBuffer + IndexBuffer + Slot<Place>>(
+    heap: &mut Heap,
+    at: At,
+    v: usize,
+    first: bool,
+    g: &mut Gathered,
+    host: &mut M,
+) -> Result<(), Halt> {
     let n = length(heap, v);
     if n == 0 {
         return Ok(());
     }
-    let t = element(heap, v, if first { 0 } else { n - 1 });
-    if let Some((r, e)) = forced_of(heap, at.look, t)? {
-        g.join_rep(&r);
-        g.read(at.rho);
+    let t = allocated(try_element(heap, v, if first { 0 } else { n - 1 }, host))?;
+    if let Some((r, e)) = try_forced_of(heap, at.look, t, host)? {
+        allocated(g.try_join_rep(&r, host))?;
+        allocated(g.try_read(at.rho, host))?;
         if let Some(e) = e {
-            g.read(e);
+            allocated(g.try_read(e, host))?;
         }
     }
     Ok(())
@@ -574,12 +688,15 @@ struct KeyRun {
 /// not be keyed. `Top` when a place read is `Top`: the list alone, or else the list, its elements and
 /// their keys. Else every place read has one outcome, so `AStep.keys`, which reads each element and
 /// each key place on its own, gives what the concrete rule gives, with those outcomes in its memo.
-pub(super) fn keyed(
+pub(super) fn try_keyed<
+    M: super::SearchBuffer + super::SearchStep + RowBuffer + FrameBuffer + Slot<Rep> + Slot<Entry>,
+>(
     heap: &mut Heap,
     look: Look,
     place: Place,
     l: usize,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<AResult, Halt> {
     let rho = Place {
         frame: place.frame,
@@ -591,69 +708,106 @@ pub(super) fn keyed(
         any_top: rep.is_top(),
         every: true,
     };
-    keys_of_lists(heap, look, &lists_of(rep), &mut run)?;
+    keys_of_lists(heap, look, rep.lists(), &mut run, host)?;
     step_room(run.reads.len())?;
     if !run.every {
-        return Ok(Gathered::new().into_result());
+        return Ok(allocated(Gathered::try_new(host))?.into_result());
     }
     if run.any_top {
-        return Ok(top_reading(rho, &run.reads));
+        return top_reading(rho, &run.reads, host);
     }
-    let fixed = first_outcomes(heap, look, &distinct(&run.reads))?;
-    Ok(search(heap, look, place, Mode::Pass, &fixed, more)?.into_result())
+    let reads = allocated(try_distinct(&run.reads, host))?;
+    let fixed = first_outcomes(heap, look, &reads, host)?;
+    Ok(super::try_search(heap, look, place, Mode::Pass, &fixed, more, host)?.into_result())
 }
 
 /// `Top`, reading a list and the places `ps`.
-fn top_reading(list: Place, ps: &[Place]) -> AResult {
-    let mut g = Gathered::new();
-    g.join_rep(&top_rep());
-    g.read(list);
+fn top_reading<M: IndexBuffer + Slot<Place>>(
+    list: Place,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<AResult, Halt> {
+    let mut g = allocated(Gathered::try_new(host))?;
+    let rep = allocated(violation_rep(true, host))?;
+    allocated(g.try_join_rep(&rep, host))?;
+    allocated(g.try_read(list, host))?;
+    allocated(try_read_places(&mut g, ps, host))?;
+    Ok(g.into_result())
+}
+
+pub(super) fn try_read_places<M: IndexBuffer + Slot<Place>>(
+    g: &mut Gathered,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut i = 0;
-    while i < ps.len() {
-        g.read(ps[i]);
+    loop {
+        if i >= ps.len() {
+            return Ok(());
+        }
+        g.try_read(ps[i], host)?;
         i += 1;
     }
-    g.into_result()
 }
 
 /// The entries of places whose sets were given and are not empty, each with the first witness of its
 /// set: the one witness of a place with one outcome.
-fn first_outcomes(heap: &mut Heap, look: Look, ps: &[Place]) -> Result<Vec<Entry>, Halt> {
+fn first_outcomes<M: super::WitnessBuffer + Slot<Entry>>(
+    heap: &mut Heap,
+    look: Look,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<Vec<Entry>, Halt> {
     let mut entries = Vec::new();
     let mut i = 0;
     while i < ps.len() {
         room(heap.cells.len())?;
-        let ws = witnesses(look.ctx, heap, ps[i], given(look, ps[i]), Mode::Pass);
-        entries.push(Entry {
+        let ws = allocated(try_witnesses(
+            look.ctx,
+            heap,
+            ps[i],
+            given(look, ps[i]),
+            Mode::Pass,
+            host,
+        ))?;
+        let first = Entry {
             place: ps[i],
             outcome: ws[0],
-        });
+        };
+        allocated(host.store(&mut entries, first))?;
         i += 1;
     }
     Ok(entries)
 }
 
 /// The elements and the keys of each list.
-fn keys_of_lists(
+fn keys_of_lists<M: RowBuffer + FrameBuffer + IndexBuffer + Slot<Place> + Slot<Rep>>(
     heap: &mut Heap,
     look: Look,
     lists: &[usize],
     run: &mut KeyRun,
+    host: &mut M,
 ) -> Result<(), Halt> {
     let mut i = 0;
     while i < lists.len() {
-        keys_of_list(heap, look, lists[i], run)?;
+        keys_of_list(heap, look, lists[i], run, host)?;
         i += 1;
     }
     Ok(())
 }
 
 /// The elements of a list and their keys, up to the first element that can not be keyed.
-fn keys_of_list(heap: &mut Heap, look: Look, v: usize, run: &mut KeyRun) -> Result<(), Halt> {
+fn keys_of_list<M: RowBuffer + FrameBuffer + IndexBuffer + Slot<Place> + Slot<Rep>>(
+    heap: &mut Heap,
+    look: Look,
+    v: usize,
+    run: &mut KeyRun,
+    host: &mut M,
+) -> Result<(), Halt> {
     let n = length(heap, v);
     let mut k = 0;
     while run.every && k < n {
-        element_keys(heap, look, v, k, run)?;
+        element_keys(heap, look, v, k, run, host)?;
         k += 1;
     }
     Ok(())
@@ -662,40 +816,43 @@ fn keys_of_list(heap: &mut Heap, look: Look, v: usize, run: &mut KeyRun) -> Resu
 /// The element `k` of the list `v` of `unique` or `index`: the instances it may be (a ready thunk
 /// its value, a pending one every instance its place may have), each with its key places when all
 /// have an outcome.
-fn element_keys(
+fn element_keys<M: RowBuffer + FrameBuffer + IndexBuffer + Slot<Place> + Slot<Rep>>(
     heap: &mut Heap,
     look: Look,
     v: usize,
     k: usize,
     run: &mut KeyRun,
+    host: &mut M,
 ) -> Result<(), Halt> {
-    let t = element(heap, v, k);
-    let mut insts = Vec::new();
-    let mut keyed = false;
+    let t = allocated(try_element(heap, v, k, host))?;
     room(run.reads.len())?;
     match thunk_read(heap, t) {
-        Ok(x) => insts.push(x),
+        Ok(x) => instance_candidates(heap, look, &[x], false, run, host),
         Err(p) => {
             let r = rep_of(look, p)?;
-            run.reads.push(p);
+            allocated(host.store(&mut run.reads, p))?;
             run.any_top = run.any_top || r.is_top();
-            keyed = may_violation(r);
-            if let Rep::Top(parts) | Rep::Plain(_, parts) = r {
-                insts = parts.insts.items.to_vec();
-            }
+            let keyed = may_violation(r);
+            instance_candidates(heap, look, r.instances(), keyed, run, host)
         }
     }
-    let mut halt = None;
+}
+
+/// A pending element may yield several instances. Read every candidate in order,
+/// even if an earlier one already has a usable key.
+fn instance_candidates<M: FrameBuffer + IndexBuffer + Slot<Place> + Slot<Rep>>(
+    heap: &mut Heap,
+    look: Look,
+    insts: &[usize],
+    mut keyed: bool,
+    run: &mut KeyRun,
+    host: &mut M,
+) -> Result<(), Halt> {
     let mut j = 0;
-    while halt.is_none() && j < insts.len() {
-        match instance_keys(heap, look, insts[j], run) {
-            Ok(all) => keyed = keyed || all,
-            Err(q) => halt = Some(q),
-        }
+    while j < insts.len() {
+        let all = instance_keys(heap, look, insts[j], run, host)?;
+        keyed = keyed || all;
         j += 1;
-    }
-    if let Some(q) = halt {
-        return Err(q);
     }
     run.every = run.every && keyed;
     Ok(())
@@ -703,15 +860,21 @@ fn element_keys(
 
 /// Whether the value `x` of an element is an instance whose key places all have an outcome; then
 /// they are read.
-fn instance_keys(heap: &mut Heap, look: Look, x: usize, run: &mut KeyRun) -> Result<bool, Halt> {
+fn instance_keys<M: FrameBuffer + IndexBuffer + Slot<Place> + Slot<Rep>>(
+    heap: &mut Heap,
+    look: Look,
+    x: usize,
+    run: &mut KeyRun,
+    host: &mut M,
+) -> Result<bool, Halt> {
     let instance = match instance_of_value(heap, x) {
         Some(i) => i,
         None => return Ok(false),
     };
-    let keys = key_places(look.ctx, heap, instance)?;
+    let keys = key_places(look.ctx, heap, instance, host)?;
     room(keys.len())?;
     room(run.reads.len())?;
-    let reps = reps_in_order(look, &keys)?;
+    let reps = reps_in_order(look, &keys, host)?;
     let mut all = true;
     let mut top = false;
     let mut m = 0;
@@ -724,7 +887,7 @@ fn instance_keys(heap: &mut Heap, look: Look, x: usize, run: &mut KeyRun) -> Res
         run.any_top = run.any_top || top;
         let mut m = 0;
         while m < keys.len() {
-            run.reads.push(keys[m]);
+            allocated(host.store(&mut run.reads, keys[m]))?;
             m += 1;
         }
     }
@@ -732,61 +895,106 @@ fn instance_keys(heap: &mut Heap, look: Look, x: usize, run: &mut KeyRun) -> Res
 }
 
 /// The places of the key of an instance, in order.
-fn key_places(ctx: Ctx, heap: &mut Heap, instance: usize) -> Result<Vec<Place>, Halt> {
+fn key_places<M: FrameBuffer + Slot<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    instance: usize,
+    host: &mut M,
+) -> Result<Vec<Place>, Halt> {
     let len = key_len(ctx, heap, instance);
     let mut keys = Vec::new();
     let mut m = 0;
     while m < len {
         room(heap.cells.len())?;
-        keys.push(key_place(ctx, heap, instance, m));
+        let key = allocated(try_key_place(ctx, heap, instance, m, host))?;
+        allocated(host.store(&mut keys, key))?;
         m += 1;
     }
     Ok(keys)
 }
 
-/// `lookup` (`Step.lookup`): the table and the keys, all read (`strict`). Over a `Top` table,
-/// `Top` (`FamilyUnobserved.lookup`: what it gives of the table is `MayOut.pick`). Over a concrete
-/// table with a `Top` key place, `Top` and the instance of every row that one scalar per distinct
-/// key place may match (`lookup_row`, L.5). Else the search, whose places
-/// are not `Top`.
-pub(super) fn lookup(
-    ctx: Ctx,
-    heap: &mut Heap,
-    look: Look,
-    place: Place,
-    more: &mut Vec<Place>,
-) -> Result<AResult, Halt> {
-    let (t, ks) = match &ctx.program.exprs.nodes[place.expr] {
-        Node::Lookup(t, ks) => (*t, ks.to_vec()),
-        _ => panic!("BUG: a lookup is at the place of a lookup"),
-    };
-    let tau = Place {
-        frame: place.frame,
-        expr: t,
-    };
-    let table = rep_copy(look, tau)?;
-    if table.is_empty() {
-        return Ok(Gathered::new().into_result());
+/// The keyed table already owns the value cell for every row instance.
+/// Matching only needs a shared view of the heap, including the row's key.
+fn matching_rows<M: IndexBuffer + TableBuffer<u32>>(
+    heap: &Heap,
+    keys: &[usize],
+    places: &[Rep],
+    rows: Span,
+    values: Span,
+    matches: &mut IdSet,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut r = 0;
+    loop {
+        if r >= rows.len {
+            return Ok(());
+        }
+        let row = heap.rows_of(rows)[r];
+        let parts = &heap.ids_of(values)[row.key_start..row.key_start + row.key_len];
+        if lookup_row(heap, places, keys, parts, host)? {
+            let id = heap
+                .find(Draft::Inst(row.instance))
+                .expect("BUG: a keyed row has an instance value");
+            matches.try_insert(id, host)?;
+        }
+        r += 1;
     }
-    // the distinct key places, and for each position of the key the index of its place
+}
+
+pub(super) fn lookup_candidates<M: IndexBuffer + TableBuffer<u32>>(
+    heap: &Heap,
+    keys: &[usize],
+    places: &[Rep],
+    tables: &[usize],
+    host: &mut M,
+) -> Result<Rep, Stop> {
+    let mut insts = IdSet::try_new(host)?;
+    let mut i = 0;
+    loop {
+        if i >= tables.len() {
+            return Ok(Rep::Top(Parts {
+                lists: IdSet::try_new(host)?,
+                insts,
+                other: IdSet::try_new(host)?,
+            }));
+        }
+        storage::room(heap.cells.len())?;
+        let (rows, values) = match &heap.cells[tables[i]] {
+            Cell::Keyed(r, v) => (*r, *v),
+            _ => panic!("BUG: no rule applies: the table of a lookup is a table with keys"),
+        };
+        matching_rows(heap, keys, places, rows, values, &mut insts, host)?;
+        i += 1;
+    }
+}
+
+/// The first place for each expression and the position of every operand
+/// in that ordered set. Repeated operands must use the same scalar.
+pub(super) fn lookup_keys<M: Slot<Place> + Slot<usize>>(
+    frame: usize,
+    ks: &[usize],
+    host: &mut M,
+) -> Result<(Vec<Place>, Vec<usize>), Stop> {
     let mut distinct: Vec<Place> = Vec::new();
     let mut keys: Vec<usize> = Vec::new();
     let mut i = 0;
-    while i < ks.len() {
+    loop {
+        if i >= ks.len() {
+            return Ok((distinct, keys));
+        }
         let mut d = 0;
         while d < distinct.len() && distinct[d].expr != ks[i] {
             d += 1;
         }
         if d == distinct.len() {
-            distinct.push(Place {
-                frame: place.frame,
-                expr: ks[i],
-            });
+            host.store(&mut distinct, Place { frame, expr: ks[i] })?;
         }
-        keys.push(d);
+        host.store(&mut keys, d)?;
         i += 1;
     }
-    let key_reps = reps_in_order(look, &distinct)?;
+}
+
+fn lookup_flags(key_reps: &[Rep]) -> (bool, bool) {
     let mut any_empty = false;
     let mut any_top = false;
     let mut d = 0;
@@ -795,40 +1003,77 @@ pub(super) fn lookup(
         any_top = any_top || key_reps[d].is_top();
         d += 1;
     }
-    if !table.is_top() && !any_top {
-        return Ok(search(heap, look, place, Mode::Pass, &[], more)?.into_result());
-    }
-    let mut g = Gathered::new();
-    if any_empty {
-        return Ok(g.into_result());
-    }
-    g.read(tau);
-    let mut d = 0;
-    while d < distinct.len() {
-        g.read(distinct[d]);
-        d += 1;
-    }
-    let mut rep = top_rep();
-    let tables = lists_of(&table);
-    let mut i = 0;
-    while i < tables.len() {
-        room(heap.cells.len())?;
-        let (rows, values) = match &heap.cells[tables[i]] {
-            Cell::Keyed(r, v) => (*r, *v),
-            _ => panic!("BUG: no rule applies: the table of a lookup is a table with keys"),
-        };
-        let mut r = 0;
-        while r < rows.len {
-            let row = heap.rows_of(rows)[r];
-            let parts = heap.ids_of(values)[row.key_start..row.key_start + row.key_len].to_vec();
-            if lookup_row(heap, &key_reps, &keys, &parts) {
-                let o = Outcome::Val(value_inst(heap, row.instance));
-                rep = Rep::add(heap, &rep, o);
-            }
-            r += 1;
+    (any_empty, any_top)
+}
+
+/// `lookup` (`Step.lookup`): the table and the keys, all read (`strict`). Over a `Top` table,
+/// `Top` (`FamilyUnobserved.lookup`: what it gives of the table is `MayOut.pick`). Over a concrete
+/// table with a `Top` key place, `Top` and the instance of every row that one scalar per distinct
+/// key place may match (`lookup_row`, L.5). Else the search, whose places
+/// are not `Top`.
+pub(super) fn try_lookup<
+    M: super::SearchBuffer + super::SearchStep + Slot<Rep> + TableBuffer<u32>,
+>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    look: Look,
+    place: Place,
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<AResult, Halt> {
+    match lookup_decision(ctx, heap, look, place, host)? {
+        Some(answer) => Ok(answer),
+        None => {
+            Ok(super::try_search(heap, look, place, Mode::Pass, &[], more, host)?.into_result())
         }
-        i += 1;
     }
-    g.join_rep(&rep);
-    Ok(g.into_result())
+}
+
+pub(in super::super) fn allocated<T>(result: Result<T, Stop>) -> Result<T, Halt> {
+    match result {
+        Ok(value) => Ok(value),
+        Err(reason) => Err(Halt::Stop(reason)),
+    }
+}
+
+/// A concrete table with concrete keys needs the ordinary search.
+/// Every other outcome, including an empty operand, is decided here.
+pub(super) fn lookup_decision<M: IndexBuffer + Slot<Place> + Slot<Rep> + TableBuffer<u32>>(
+    ctx: Ctx,
+    heap: &Heap,
+    look: Look,
+    place: Place,
+    host: &mut M,
+) -> Result<Option<AResult>, Halt> {
+    let (t, ks) = match &ctx.program.exprs.nodes[place.expr] {
+        Node::Lookup(t, ks) => (*t, ks),
+        _ => panic!("BUG: a lookup is at the place of a lookup"),
+    };
+    let tau = Place {
+        frame: place.frame,
+        expr: t,
+    };
+    let table = rep_of(look, tau)?;
+    if table.is_empty() {
+        let empty = allocated(Gathered::try_new(host))?;
+        return Ok(Some(empty.into_result()));
+    }
+    let (distinct, keys) = allocated(lookup_keys(place.frame, ks, host))?;
+    let key_reps = reps_in_order(look, &distinct, host)?;
+    let (any_empty, any_top) = lookup_flags(&key_reps);
+    if !table.is_top() && !any_top {
+        return Ok(None);
+    }
+    let mut g = allocated(Gathered::try_new(host))?;
+    if any_empty {
+        return Ok(Some(g.into_result()));
+    }
+    allocated(g.try_read(tau, host))?;
+    allocated(try_read_places(&mut g, &distinct, host))?;
+    let tables = table.lists();
+    let rep = allocated(lookup_candidates(heap, &keys, &key_reps, tables, host))?;
+    Ok(Some(AResult {
+        rep,
+        reads: g.reads,
+    }))
 }

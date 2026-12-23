@@ -29,8 +29,6 @@ theorem gathered_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       GatheredRep nodes heap g' C (readsAdd rs πs) true ∧
       ARep.Same C (ARep.join (fun x y => @decide (x = y) (Classical.propDecidable _)) a
         (ARep.ofOutcome O)) ⦄ := by
-  have hlen : reads.val.length = πs.length := hr.length_eq
-  unfold eval.query.astep.Gathered.add
   obtain ⟨r, hrr, C, hC, hCs⟩ := spec_imp_exists (rep_add_spec hw
     (fun x y => @decide (x = y) (Classical.propDecidable _)) (fun i j x y hx hy => by
       simp only [decide_eq_true_eq]
@@ -39,48 +37,11 @@ theorem gathered_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
         exact usize_ext (valueRep_inj hw _ _ _ hx hy)
       · rintro rfl
         exact valueRep_fun' _ _ _ hx hy) h.1 ho hroom)
-  rw [hrr, bind_ok]
+  have call := direct_copy_result (call := eval.query.table.Rep.try_add directIds heap g.rep o ()) hrr
   have h0 : GatheredRep nodes heap { g with rep := r } C rs any := ⟨hC, h.2.1, h.2.2⟩
-  have key : eval.query.astep.Gathered.add_loop { g with rep := r } reads 0#usize ⦃ g1 =>
-      GatheredRep nodes heap g1 C (readsAdd rs πs) any ⦄ := by
-    unfold eval.query.astep.Gathered.add_loop
-    apply loop.spec_decr_nat
-      (measure := fun q : eval.query.astep.Gathered × Usize => πs.length - q.2.val)
-      (inv := fun q => q.2.val ≤ πs.length ∧
-        GatheredRep nodes heap q.1 C (readsAdd rs (πs.take q.2.val)) any)
-    · rintro ⟨g1, k⟩ ⟨hk, hg1⟩
-      dsimp only at hk hg1 ⊢
-      unfold eval.query.astep.Gathered.add_loop.body
-      by_cases hlt : k < Slice.len reads
-      · have hlt' : k.val < πs.length := by
-          have := Slice.len_val reads
-          rw [← hlen]; scalar_tac
-        obtain ⟨ρ, hρ⟩ : ∃ ρ, πs[k.val]? = some ρ := ⟨_, List.getElem?_eq_getElem hlt'⟩
-        obtain ⟨p, hpe, hpr⟩ := Lemma.Link.forall₂_getElem?' hr hρ
-        have htake : πs.take (k.val + 1) = πs.take k.val ++ [ρ] := by
-          rw [List.take_add_one, hρ]; rfl
-        have hrl : (readsAdd rs (πs.take k.val)).length + 2 ≤ Usize.max := by
-          have := length_readsAdd_take h.2.1.2.1 πs k.val
-          omega
-        simp only [hlt, ↓reduceIte, Lemma.Link.typ_slice_index _ _ _ hpe, bind_ok]
-        obtain ⟨g2, hg2, hg2r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg1 hpr hrl)
-        rw [hg2, bind_ok]
-        obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
-        rw [hk1, bind_ok, spec_ok]
-        have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-        dsimp only
-        rw [hk1', htake, readsAdd_append]
-        exact ⟨⟨by omega, hg2r⟩, by omega⟩
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have hge : πs.length ≤ k.val := by
-          have := Slice.len_val reads
-          rw [← hlen]; scalar_tac
-        rw [List.take_of_length_le hge] at hg1
-        exact hg1
-    · exact ⟨by simp, by simpa [readsAdd] using h0⟩
-  refine spec_bind key ?_
-  intro g1 hg1
-  rw [spec_ok]
+  obtain ⟨_,read,g1,rfl,hg1,-⟩ := spec_imp_exists (try_read_places_exact hn hw hr h0 hroomr)
+  simp only [eval.query.astep.Gathered.add,eval.query.astep.Gathered.try_add,call,read,
+    uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch,plan.types.copied,spec_ok]
   exact ⟨C, ⟨hg1.1, hg1.2.1, rfl⟩, hCs⟩
 
 end Lemma.Link.QuerySearch
@@ -91,19 +52,38 @@ open Lemma.Link.MemoSpec Lemma.Link.HeapSpec
 
 /-- **The fixed entries of `search`** (its first loop): pushed in order on the new memo, which then
 holds them and no frame. -/
-theorem search_loop0_spec (fixed : Slice eval.outcome.Entry)
+theorem fixed_entries {M : Type} (b : eval.query.astep.ChoiceBuffer M)
+    (fixed : Slice eval.outcome.Entry)
+    (active : M → Prop) (denied : M → eval.storage.Stop → Prop)
+    (publish : ∀ s (m : eval.outcome.Memo) (e : eval.outcome.Entry) out,
+      active s → m.entries.val.length < fixed.val.length → MemoOrd m →
+      (∀ (k : Nat) (x : eval.outcome.Entry), m.entries.val[k]? = some x → x.place ≠ e.place) → m.push e = ok out →
+      ∃ next, (b.publish s m e = ok (.Ok (),next,out) ∧ active next) ∨
+        ∃ reason, b.publish s m e = ok (.Err reason,next,m) ∧ denied next reason)
     (hnd : (fixed.val.map (·.place)).Nodup) (hroom : fixed.val.length + 2 ≤ Usize.max)
-    {m0 : eval.outcome.Memo} (h0 : m0.entries.val = [] ∧ MemoOrd m0) :
-    eval.query.astep.search_loop0 fixed m0 0#usize ⦃ m => MemoAt m fixed.val [] ⦄ := by
-  unfold eval.query.astep.search_loop0
+    {m0 : eval.outcome.Memo} (h0 : m0.entries.val = [] ∧ MemoOrd m0)
+    (state : M) (start : active state) :
+    eval.query.astep.search_memo_loop b fixed state m0 0#usize ⦃ r => match r.1 with
+      | .Ok memo => active r.2 ∧
+        eval.query.astep.search_memo_loop plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer
+          fixed () m0 0#usize = ok (.Ok memo,()) ∧ MemoAt memo fixed.val []
+      | .Err reason => denied r.2 reason ⦄ := by
+  generalize first : eval.query.astep.search_memo_loop
+    plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer fixed () m0 0#usize = direct
+  unfold eval.query.astep.search_memo_loop
   apply loop.spec_decr_nat
-    (measure := fun q : eval.outcome.Memo × Usize => fixed.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ fixed.val.length ∧ q.1.entries.val = fixed.val.take q.2.val ∧
-      MemoOrd q.1)
-  · rintro ⟨m, k⟩ ⟨hk, he, ho⟩
-    dsimp only at hk he ho ⊢
-    unfold eval.query.astep.search_loop0.body
-    by_cases hlt : k < Slice.len fixed
+    (measure := fun q : M × eval.outcome.Memo × Usize => fixed.val.length - q.2.2.val)
+    (inv := fun q => active q.1 ∧
+      eval.query.astep.search_memo_loop plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer
+        fixed () q.2.1 q.2.2 = direct ∧ q.2.2.val ≤ fixed.val.length ∧ q.2.1.entries.val = fixed.val.take q.2.2.val ∧
+      MemoOrd q.2.1)
+  · rintro ⟨s, m, k⟩ ⟨ready,same,hk, he, ho⟩
+    dsimp only at ready hk he ho ⊢
+    unfold eval.query.astep.search_memo_loop at same
+    rw [loop.eq_1] at same
+    dsimp only [uncurry,eval.query.astep.search_memo_loop.body] at same
+    unfold eval.query.astep.search_memo_loop.body
+    by_cases hlt : ¬ k ≥ Slice.len fixed
     · have hlt' : k.val < fixed.val.length := by
         have := Slice.len_val fixed
         scalar_tac
@@ -129,19 +109,44 @@ theorem search_loop0_spec (fixed : Slice eval.outcome.Entry)
         rw [he]; simp only [List.length_take]; omega
       obtain ⟨m1, hm1, hm1e, hm1o⟩ := spec_imp_exists (push_ord_spec m e ho hnew (by
         omega))
-      rw [hm1, bind_ok]
+      obtain ⟨next,⟨call,live⟩ | ⟨reason,call,stop⟩⟩ := publish s m e m1 ready (by omega) ho hnew hm1
+      case inr =>
+        simp [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,spec_ok,stop]
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
       obtain ⟨k1, hk1, hk1v⟩ := usize_add_ok (x := k) (y := 1#usize) (by simp; scalar_tac)
       rw [hk1, bind_ok, spec_ok]
       have hk1' : k1.val = k.val + 1 := by simpa using hk1v
       dsimp only
       rw [hk1', htake, hm1e, he]
-      exact ⟨⟨by omega, rfl, hm1o⟩, by omega⟩
-    · simp only [hlt, ↓reduceIte, spec_ok]
+      simp only [hlt,↓reduceIte,Lemma.Link.typ_slice_index _ _ _ hee,bind_ok,
+        plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer.publish,
+        hm1,uncurry,core.result.Result.Insts.CoreOpsTry.branch,hk1] at same
+      exact ⟨⟨live,same,by omega, rfl, hm1o⟩, by omega⟩
+    · simp only [not_not.mp hlt, ↓reduceIte, spec_ok]
       have hge : fixed.val.length ≤ k.val := by
         have := Slice.len_val fixed
         scalar_tac
       rw [List.take_of_length_le hge] at he
-      exact ⟨ho, by rw [he]; exact hnd, [], by rw [he, List.append_nil], .nil⟩
-  · exact ⟨by simp, by rw [h0.1]; simp, h0.2⟩
+      simp only [not_not.mp hlt,↓reduceIte,bind_ok] at same
+      exact ⟨ready,same.symm,ho, by rw [he]; exact hnd, [], by rw [he, List.append_nil], .nil⟩
+  · exact ⟨start,first,by simp, by rw [h0.1]; simp, h0.2⟩
+
+theorem search_memo_loop_spec (fixed : Slice eval.outcome.Entry)
+    (hnd : (fixed.val.map (·.place)).Nodup) (hroom : fixed.val.length + 2 ≤ Usize.max)
+    {m0 : eval.outcome.Memo} (h0 : m0.entries.val = [] ∧ MemoOrd m0) :
+    eval.query.astep.search_memo_loop
+      plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer fixed () m0 0#usize ⦃ r =>
+      ∃ m, r = (.Ok m,()) ∧ MemoAt m fixed.val [] ⦄ := by
+  refine spec_mono (fixed_entries plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer
+    fixed (fun _ => True) (fun _ _ => False) ?_ hnd hroom h0 () trivial) ?_
+  · intro s m e out _ _ _ _ push
+    exact ⟨s,.inl ⟨by simp [plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer.publish,
+      push],trivial⟩⟩
+  · rintro ⟨r,⟨⟩⟩ h
+    cases r with
+    | Ok m => exact ⟨m,rfl,h.2.2⟩
+    | Err reason => exact False.elim h
 
 end Lemma.Link.QuerySearch

@@ -100,7 +100,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
     intro n hn; omega
   by_cases hfit : fit = true
   · obtain ⟨o,call,hnone,hsome⟩ := least_type_none E.hin (index := some sh.members)
-      (by intro t eq; cases eq; exact indexes.members) _ _ hwf0 hs0 E.hmr.2.2.2
+      (by intro t eq; cases eq; exact indexes.members) _ _ hwf0 hs0 E.hmr.2.2.2.1
       ⟨A.member dl ll, hfiti'.mp hfit, hszA⟩ (by have hnl := nodeLimit_large; simp; omega)
     change plan.typing.least_in (some sh.members) rp _ none rm.expr = ok o at call
     simp only [uncurry,hfit,↓reduceIte,SC.directReports,
@@ -113,7 +113,7 @@ theorem typed_acc (hNT : NoTypeSpec) {rp : ir.program.Program} {ra : ir.annotati
         unfold plan.typing_reasons.push_no_type
         obtain ⟨found, hfound1, Ls, hforall, hLs1, hLs2, hLs3, hLs4, hLs5⟩ :=
           hNT rp ra P A d rm.expr dl m.expr (A.member dl ll) E.hin sh.members indexes.members E.hd hdl
-            E.hmr.2.2.2 (hfiti'.mp hfit) hszA hHasNot
+            E.hmr.2.2.2.1 (hfiti'.mp hfit) hszA hHasNot
         simp only [uncurry,hfound1,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
         have hroomL : out.val.length + Ls.length < Usize.max := by
           have : Ls.length ≤ nodeLimit := by omega

@@ -74,11 +74,6 @@ theorem s1_about {ctx : eval.context.Ctx} {P : Program} (hp : ProgramRep ctx.pro
 
 def S1Encl (b : eval.heap.Bind) : eval.heap.Enclosing := ⟨b.operator, b.position⟩
 
-/-- A binder of a frame cell and what the Lean reads: the thunk, the position and the operator. -/
-def S1BindRep (nodes : List ir.program.Node) (heap : eval.heap.Heap) (b : eval.heap.Bind)
-    (x : (Thunk × Nat) × Expr) : Prop :=
-  ThunkRep nodes heap b.thunk.val x.1.1 ∧ WordRep b.position x.1.2 ∧ ExprRep nodes b.operator.val x.2
-
 /-- A frame of a heap whose parts lie below their cells has fewer binders than its id. -/
 theorem s1_frame_bound_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (i : Nat) :
@@ -93,59 +88,6 @@ theorem s1_frame_bound_le {nodes : List ir.program.Node} {heap : eval.heap.Heap}
       have := ih p.val hlt hp
       simp only [Frame.bound, List.length_cons] at this ⊢
       omega
-
-/-- `frame_binds` walks the chain of the frame cells and pushes the binders, the nearest first. -/
-theorem s1_frame_binds_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hb : ∀ i c, heap.cells.val[i]? = some c → ∀ j ∈ cellParts heap c, j < i) (i : Nat) :
-    ∀ {Φ : Frame}, FrameRep nodes heap i Φ →
-    ∀ (f : Usize) (acc : alloc.vec.Vec eval.heap.Bind), f.val = i →
-      acc.val.length + Φ.bound.length < Usize.max →
-      eval.cells.frame_binds_loop heap acc f false ⦃ r =>
-        ∃ bs, r.val = acc.val ++ bs ∧ List.Forall₂ (S1BindRep nodes heap) bs Φ.bound ⦄ := by
-  induction i using Nat.strong_induction_on with
-  | _ i ih =>
-    intro Φ h
-    cases h with
-    | @root _ j o I ol hc hj ho =>
-      intro f acc hf _
-      subst hf
-      unfold eval.cells.frame_binds_loop
-      unfold loop
-      simp only [eval.cells.frame_binds_loop.body, given_index_cell heap f _ hc, bind_ok]
-      unfold loop
-      simp [Frame.bound]
-    | @cons _ j p o b I bl ol t n e hc hj ho ht hn he hp =>
-      intro f acc hf hlen
-      subst hf
-      simp only [Frame.bound, List.length_cons] at hlen
-      unfold eval.cells.frame_binds_loop
-      unfold loop
-      simp only [eval.cells.frame_binds_loop.body, Bool.false_eq_true, ↓reduceIte,
-        given_index_cell heap f _ hc, bind_ok]
-      obtain ⟨acc', hpush, hacc'⟩ := spec_imp_exists
-        (alloc.vec.Vec.push_spec acc b (by omega))
-      rw [hpush]
-      simp only [bind_ok]
-      have hplt : p.val < f.val := hb _ _ hc p.val (by simp [cellParts])
-      have := ih p.val hplt hp p acc' rfl
-        (by rw [hacc']; simp only [List.length_append, List.length_singleton, Frame.bound]; omega)
-      unfold eval.cells.frame_binds_loop at this
-      refine spec_mono this (fun r hr => ?_)
-      obtain ⟨bs, hbs, hf2⟩ := hr
-      exact ⟨b :: bs, by simp [hbs, hacc'], .cons ⟨ht, hn, he⟩ hf2⟩
-
-/-- `frame_binds`: the binders of a frame, the nearest first. -/
-theorem s1_frame_binds {nodes : List ir.program.Node} {heap : eval.heap.Heap} {f : Usize}
-    {Φ : Frame} (hwf : WfHeap nodes heap) (hroom : heap.cells.val.length < Usize.max)
-    (h : FrameRep nodes heap f.val Φ) :
-    eval.cells.frame_binds heap f ⦃ r => List.Forall₂ (S1BindRep nodes heap) r.val Φ.bound ⦄ := by
-  have hle := s1_frame_bound_le hwf.2.1 f.val h
-  have hlt := Lemma.Link.FrameRep.lt h
-  unfold eval.cells.frame_binds
-  refine spec_mono (s1_frame_binds_loop hwf.2.1 f.val h f (alloc.vec.Vec.new eval.heap.Bind) rfl
-    (by simp [alloc.vec.Vec.new]; omega)) (fun r hr => ?_)
-  obtain ⟨bs, hbs, hf⟩ := hr
-  simpa [hbs, alloc.vec.Vec.new] using hf
 
 theorem s1_enclosing_loop {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hwf : WfHeap nodes heap) (i : Nat) :

@@ -478,7 +478,7 @@ theorem defRep_mono {nodes nodes' : List ir.program.Node} (h : nodes <+: nodes')
   have hm := HeapSpec.NodesMono.of_prefix h
   have hE := (HeapSpec.exprRep_mono hm).1
   obtain ⟨h1, h2, h3⟩ := hd
-  refine ⟨h1.imp fun a b hab => ⟨hab.1, hab.2.1, hab.2.2.1, hE _ _ hab.2.2.2⟩, h2,
+  refine ⟨h1.imp fun a b hab => ⟨hab.1, hab.2.1, hab.2.2.1, hE _ _ hab.2.2.2.1, hab.2.2.2.2⟩, h2,
     h3.imp fun a b hab => ⟨hab.1, hab.2.imp fun x y hxy => ⟨hxy.1, hE _ _ hxy.2⟩⟩⟩
 
 theorem programRep_mono {rp : ir.program.Program} {P : Program} (h : ProgramRep rp P)

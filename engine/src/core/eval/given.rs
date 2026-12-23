@@ -8,7 +8,7 @@ use crate::eval::cells::{
 };
 use crate::eval::context::{same_wide_dimension, Ctx, DimensionBuffer};
 use crate::eval::copies::{copy_tail, copy_ty};
-use crate::eval::heap::{Cell, Draft, Heap, MeasDraft, Requirement, Seg};
+use crate::eval::heap::{Arg, Cell, Draft, Heap, MeasDraft, Requirement, Seg};
 use crate::eval::lists::range_out;
 use crate::eval::outcome::{Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{raise, strict, try_combined, try_raise_shape, Strict};
@@ -592,22 +592,23 @@ fn reads_top(
                 }
             }
         }
-        (Ty::List(Elem::Inst(ds)), ReqVal::Rows(n)) => rows_list(heap, s, ds[0], *n),
-        (Ty::List(Elem::Row(d)), ReqVal::Rows(n)) => rows_list(heap, s, *d, *n),
+        (Ty::List(Elem::Inst(ds)), ReqVal::Rows(n)) => rows_list(ctx, heap, s, ds[0], *n),
+        (Ty::List(Elem::Row(d)), ReqVal::Rows(n)) => rows_list(ctx, heap, s, *d, *n),
         _ => panic!("BUG: no rule applies: a value of the shape of the type of a member"),
     }
 }
 
 /// The rows a request makes: `n` instances of a definition, each at a position of the list
 /// (Lean `ReadsSup.rowsInst`, `rowsRow`).
-fn rows_list(heap: &mut Heap, s: Sup, definition: usize, n: usize) -> Stepped {
-    match try_rows_list(heap, s, definition, n, &mut Direct) {
+fn rows_list(ctx: Ctx, heap: &mut Heap, s: Sup, definition: usize, n: usize) -> Stepped {
+    match try_rows_list(ctx, heap, s, definition, n, &mut Direct) {
         Ok(list) => Stepped::Done(Vec::new(), Outcome::Val(list)),
         Err(_) => panic!("BUG: direct row construction cannot refuse storage"),
     }
 }
 
 pub(super) fn try_supplied_rows<M: Storage>(
+    ctx: Ctx,
     heap: &mut Heap,
     s: Sup,
     n: usize,
@@ -617,10 +618,11 @@ pub(super) fn try_supplied_rows<M: Storage>(
         Some(d) => d,
         None => panic!("BUG: a matching row count requires a row definition"),
     };
-    try_rows_list(heap, s, definition, n, host)
+    try_rows_list(ctx, heap, s, definition, n, host)
 }
 
-fn try_rows_list<M: ApplicationBuffer>(
+fn try_rows_list<M: ApplicationBuffer + FrameBuffer>(
+    ctx: Ctx,
     heap: &mut Heap,
     s: Sup,
     definition: usize,
@@ -631,31 +633,57 @@ fn try_rows_list<M: ApplicationBuffer>(
     let list_path = host.extend(heap, base, Seg::Label(s.label))?;
     let mut thunks = host.fresh(n)?;
     let mut j = 0;
-    let mut stopped = None;
-    while j < n && stopped.is_none() {
-        match try_row(heap, definition, list_path, j + 1, host) {
-            Ok(id) => {
-                thunks.push(id);
-                j += 1;
-            }
-            Err(reason) => stopped = Some(reason),
+    loop {
+        if j >= n {
+            return host.list(heap, &thunks);
         }
-    }
-    match stopped {
-        Some(reason) => Err(reason),
-        None => host.list(heap, &thunks),
+        let arguments = owner_arguments(ctx, heap, s, host)?;
+        let id = try_row(heap, definition, list_path, j + 1, arguments, host)?;
+        thunks.push(id);
+        j += 1;
     }
 }
 
-fn try_row<M: ApplicationBuffer>(
+/// Capture member places without evaluating them. A sibling reuses the same
+/// frame and thunk ids, and keeps its own position in the instance path.
+fn owner_arguments<M: ApplicationBuffer + FrameBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    s: Sup,
+    host: &mut M,
+) -> Result<Vec<Arg>, Stop> {
+    let list = match ctx.member(s.definition, s.label) {
+        Some(m) => m,
+        None => panic!("BUG: a supplied list is a member"),
+    };
+    let mut arguments = host.fresh(list.row_arguments.len())?;
+    let mut k = 0;
+    loop {
+        if k >= list.row_arguments.len() {
+            return Ok(arguments);
+        }
+        let (label, member) = list.row_arguments[k];
+        let expr = match ctx.member_expr(s.definition, member) {
+            Some(e) => e,
+            None => panic!("BUG: an admitted row argument names an owner member"),
+        };
+        let frame = host.frame(heap, s.instance, Some(member))?;
+        let thunk = host.pending(heap, expr, frame)?;
+        arguments.push(Arg { label, thunk });
+        k += 1;
+    }
+}
+
+pub(super) fn try_row<M: ApplicationBuffer>(
     heap: &mut Heap,
     definition: usize,
     list_path: usize,
     position: usize,
+    arguments: Vec<Arg>,
     host: &mut M,
 ) -> Result<usize, Stop> {
     let path = host.extend(heap, list_path, Seg::Position(position))?;
-    let row = host.instance(heap, definition, path, Vec::new())?;
+    let row = host.instance(heap, definition, path, arguments)?;
     let value = host.value(heap, row)?;
     host.ready(heap, value)
 }

@@ -5,7 +5,7 @@ import all Aeneas.Data.List.List
 
 /-! The sizes of the rounds of `must` (`machine.rs`). A round has at most `roundSteps` steps, since each
 step makes a place further, of the at most `P` places that are made, or takes one from the stack. There
-are at most `2 * P + 2` rounds, since each changes the set of one of these places. So `must` adds at most
+are at most `P + 1` rounds, since each changed round settles a new place. So `must` adds at most
 `mustAdds`. -/
 
 @[expose] public section
@@ -19,7 +19,7 @@ namespace Lemma.Size
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Link.MustLoop Lemma.Ir.MustRule Lemma.Ir.Possible
 
-variable {z : Sizes} {P b : Nat} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
+variable {origin : eval.heap.Heap} {collect : Bool} {z : Sizes} {P b : Nat} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S S0 : Place → Set Key}
   {ms ms' : eval.query.machine.Musts} {W W' : eval.query.world.World} {heap heap' : eval.heap.Heap}
   {ps ps' : List Place} {π₀ : Place}
 
@@ -55,7 +55,7 @@ theorem round_flags (E : CutEnv nodes c dp z P b) (T : St (some z) nodes c dp S 
     exact h σ ⟨i, h1, h2⟩
 
 theorem round_prog (E : CutEnv nodes c dp z P b) {stack : alloc.vec.Vec Usize} {st act : List Place}
-    (I : RInv (some z) nodes c dp π₀ S0 S ms W heap ps stack st act) : prog ms ≤ 3 * P := by
+    (I : RInv origin collect (some z) nodes c dp π₀ S0 S ms W heap ps stack st act) : prog ms ≤ 3 * P := by
   have M := I.rnd.st.musts
   have h1 := round_flags E I.rnd.st (v := ms.finished) (by rw [M.finishedLen]; exact M.le)
     fun σ h => I.made σ (.inl (.inl h)) z rfl
@@ -65,7 +65,7 @@ theorem round_prog (E : CutEnv nodes c dp z P b) {stack : alloc.vec.Vec Usize} {
   omega
 
 /-- The places whose set is not every key are at most `P`. -/
-theorem round_known (E : CutEnv nodes c dp z P b) (I : REnd (some z) nodes c dp π₀ S0 S ms W heap ps) :
+theorem round_known (E : CutEnv nodes c dp z P b) (I : REnd origin collect (some z) nodes c dp π₀ S0 S ms W heap ps) :
     {σ | S σ ≠ Set.univ}.ncard ≤ P := by
   obtain ⟨hfin, -⟩ := known_le I.rnd.st.musts
   rw [Set.ncard_eq_toFinset_card _ hfin, ← Finset.length_toList]
@@ -80,8 +80,9 @@ noncomputable def left (P i : Nat) (ms : eval.query.machine.Musts) (ps st : List
 /-- The most steps of a round. -/
 def roundSteps (P i : Nat) : Nat := 3 * P * (2 * i + 4) + (i + 2) + 1
 
-/-- What a round adds at most. -/
-def mustRoundAdds (P e i : Nat) : Nat := (roundSteps P i + 1) * (mustStepAdds e i + 1)
+/-- At every step the stack depth is bounded by the remaining steps.
+Only the top entry needs space in addition to the step allowances. -/
+def mustRoundAdds (P e i : Nat) : Nat := roundSteps P i * mustStepAdds e i + 1
 
 theorem left_falls {i : Nat} {st st' : List Place} (hp : prog ms' ≤ 3 * P)
     (h : prog ms < prog ms' ∨ (prog ms ≤ prog ms' ∧ rk ms' ps' st' < rk ms ps st))
@@ -101,7 +102,7 @@ theorem left_falls {i : Nat} {st st' : List Place} (hp : prog ms' ≤ 3 * P)
 
 /-- **`must_round`** -/
 theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
-    (hδ : (bare c).δ = δRust) (I : Rnd (some z) nodes c dp S0 S ms W heap ps)
+    (hδ : (bare c).δ = δRust) (I : Rnd origin collect (some z) nodes c dp S0 S ms W heap ps)
     (hw : ∀ σ, ¬ Wait ms ps σ) (hf : ∀ σ, ¬ Fin ms ps σ)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
     (hm : z.G π₀) (hSm : ∀ σ, S σ ≠ Set.univ → z.G σ) {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
@@ -109,20 +110,12 @@ theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
       OnErr r.1 (Full (owedCut P b W heap + mustRoundAdds P e z.C.insts)) ∧
       ∀ u, r.1 = .Ok u → owedCut P b r.2.2.1 r.2.2.2 ≤ owedCut P b W heap + mustRoundAdds P e z.C.insts := by
   have hZ : SzEnv (some z) nodes c dp := fun _ h => by cases h; exact ⟨P, b, E⟩
-  have hadds : ∀ {j : Nat}, j ≤ roundSteps P z.C.insts →
-      j * mustStepAdds e z.C.insts + roundSteps P z.C.insts + mustStepAdds e z.C.insts ≤ mustRoundAdds P e z.C.insts := by
-    intro j hj
-    have := Nat.mul_le_mul_right (mustStepAdds e z.C.insts) hj
-    unfold mustRoundAdds
-    generalize roundSteps P z.C.insts = a at *
-    generalize mustStepAdds e z.C.insts = b at *
-    nlinarith
   unfold eval.query.machine.must_round
   refine post_bind (Aeneas_Std_alloc_vec_Vec_push _ _) fun stack hstack => ?_
   have hstack : stack.val = [id0] := by simpa using hstack
   unfold eval.query.machine.must_round_loop
   refine post_loop (fun x => ∃ N S ps st act j,
-    RInv (more (some z) N) nodes c dp π₀ S0 S x.1 x.2.1 x.2.2.1 ps x.2.2.2 st act ∧
+    RInv origin collect (more (some z) N) nodes c dp π₀ S0 S x.1 x.2.1 x.2.2.1 ps x.2.2.2 st act ∧
       j + left P z.C.insts x.1 ps st ≤ roundSteps P z.C.insts ∧
       owedCut P b x.2.1 x.2.2.1 ≤ owedCut P b W heap + j * mustStepAdds e z.C.insts) ?_ ?_
   · refine ⟨fun _ => False, S, ps, [π₀], [], 0, by
@@ -145,8 +138,10 @@ theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
   rw [show alloc.vec.Vec.is_empty stack1 = ok (decide (stack1.length = 0)) from rfl, bind_ok]
   split
   · refine post_ok.mpr ⟨trivial, fun _ _ => ?_⟩
-    have := hadds (j := j) (by omega)
+    have := Nat.mul_le_mul_right (mustStepAdds e z.C.insts)
+      (show j ≤ roundSteps P z.C.insts by omega)
     dsimp only
+    unfold mustRoundAdds
     omega
   rename_i hne
   have hne : st1 ≠ [] := by
@@ -173,32 +168,76 @@ theorem must_round_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
     dsimp only
     omega
   · refine post_residual (post_ok.mpr ⟨Full.mono h1 ?_, fun _ h => by cases h⟩)
-    have := hadds (j := j) (by omega)
+    have pos := List.length_pos_iff.mpr hne
+    obtain ⟨depth,eq⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt pos)
+    have steps := Nat.mul_le_mul_right (mustStepAdds e z.C.insts)
+      (show j + depth.succ ≤ roundSteps P z.C.insts by omega)
+    rw [Nat.add_mul,Nat.succ_mul] at steps
+    have stack := Nat.le_mul_of_pos_right depth
+      (show 0 < mustStepAdds e z.C.insts by unfold mustStepAdds; omega)
+    unfold mustRoundAdds
     omega
 
 /-! ## The rounds -/
 
 /-- What `must` adds at most, for at most `P` places, that each read at most `e` sets and at most `i`
 instances of an operand. -/
-def mustAdds (P e i : Nat) : Nat := 1 + (2 * P + 2) * mustRoundAdds P e i
+def mustAdds (P e i : Nat) : Nat := 1 + (P + 1) * mustRoundAdds P e i
 
-/-- **`must_loop`** -/
-theorem must_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
-    (hδ : (bare c).δ = δRust) (I : REnd (some z) nodes c dp π₀ S0 S ms W heap ps)
+/-- The earlier allowance for two rounds per place and a separate stack
+still suffices at both word widths. -/
+theorem mustAdds_le (P e i : Nat) :
+    mustAdds P e i ≤ 1 + (2 * P + 2) * ((roundSteps P i + 1) * (mustStepAdds e i + 1)) := by
+  unfold mustAdds mustRoundAdds
+  refine Nat.add_le_add_left (Nat.mul_le_mul (by omega) ?_) _
+  rw [Nat.add_mul, Nat.mul_add]
+  omega
+
+/-- Finished places occupy table slots. The remaining places have at
+least one unit reserved each. The initial way also stays in the world. -/
+theorem heap_places_le_cut {w : Late.World}
+    (world : WorldCore nodes c w W heap ps) (one : 1 ≤ b) :
+    heap.cells.val.length + (P + 1) ≤ owedCut P b W heap := by
+  have ways := world.wayZero.1
+  have length := world.table.1.length_eq
+  have count := List.count_le_length (a := true) (l := W.finished.val)
+  rw [world.finishedLen] at count
+  have reserved := Nat.mul_le_mul_left (P - W.finished.val.count true) one
+  rw [Nat.mul_one] at reserved
+  unfold owedCut held
+  omega
+
+/-- Every changed round makes a previously universal set proper. The
+first round already made one proper if the loop runs at all. The one
+remaining unchanged round detects convergence. -/
+theorem solve_loop_retained (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
+    (hδ : (bare c).δ = δRust) (I : REnd origin collect (some z) nodes c dp π₀ S0 S ms W heap ps)
     {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
     (hm : z.G π₀) {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
-    Post (eval.query.machine.must_loop W heap id0 ms) fun r =>
-      OnErr r.1 (Full (owedCut P b W heap + (2 * P + 1) * mustRoundAdds P e z.C.insts)) := by
+    Post (eval.query.machine.solve_loop W heap id0 ms) fun r =>
+      OnErr r.1 (Full (owedCut P b W heap + P * mustRoundAdds P e z.C.insts)) ∧
+      ∀ u, r.1 = .Ok u → r.2.2.cells.val.length + (P + 1) ≤ owedCut P b W heap + P * mustRoundAdds P e z.C.insts := by
   have hZ : SzEnv (some z) nodes c dp := fun _ h => by cases h; exact ⟨P, b, E⟩
   let known : (Place → Set Key) → Nat := fun S => {σ | S σ ≠ Set.univ}.ncard
-  unfold eval.query.machine.must_loop
-  refine post_loop (fun x => ∃ N S0 S ps j, REnd (more (some z) N) nodes c dp π₀ S0 S x.2.2 x.1 x.2.1 ps ∧
-    ps[id0.val]? = some π₀ ∧ j + (2 * (P - known S) + if x.2.2.changed = true then 1 else 0) ≤ 2 * P + 1 ∧
+  have bounded : known S ≤ P := round_known E I
+  have started : ms.changed = true → 0 < known S := by
+    intro changed
+    obtain ⟨σ, -, proper⟩ := I.rnd.shrank changed
+    exact (Set.ncard_pos (known_le I.rnd.st.musts).1).mpr ⟨σ, proper⟩
+  unfold eval.query.machine.solve_loop
+  refine post_loop (fun x => ∃ N S0 S ps j, REnd origin collect (more (some z) N) nodes c dp π₀ S0 S x.2.2 x.1 x.2.1 ps ∧
+    ps[id0.val]? = some π₀ ∧ j + (P - known S + if x.2.2.changed = true then 1 else 0) ≤ P ∧
     owedCut P b x.1 x.2.1 ≤ owedCut P b W heap + j * mustRoundAdds P e z.C.insts)
-    ⟨fun _ => False, S0, S, ps, 0, by rw [more_none]; exact I, hi, by dsimp only; split <;> omega, by simp⟩ ?_
+    ⟨fun _ => False, S0, S, ps, 0, by rw [more_none]; exact I, hi, ?_, by simp⟩ ?_
+  · dsimp only
+    split
+    · rename_i changed
+      have := started changed
+      omega
+    · omega
   rintro ⟨W1, heap1, ms1⟩ ⟨N1, S1, S2, ps1, j, I1, hi1, hj, ho⟩
   dsimp only at I1 hi1 hj ho ⊢
-  unfold eval.query.machine.must_loop.body
+  unfold eval.query.machine.solve_loop.body
   split
   · rename_i hc
     simp only [hc, ↓reduceIte] at hj
@@ -231,24 +270,38 @@ theorem must_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
       · rw [Nat.succ_mul]
         dsimp only
         omega
-    · refine post_residual (post_ok.mpr (Full.mono h1 ?_))
-      have : (j + 1) * mustRoundAdds P e z.C.insts ≤ (2 * P + 1) * mustRoundAdds P e z.C.insts :=
+    · refine post_residual (post_ok.mpr ⟨Full.mono h1 ?_, fun _ h => by cases h⟩)
+      have : (j + 1) * mustRoundAdds P e z.C.insts ≤ P * mustRoundAdds P e z.C.insts :=
         Nat.mul_le_mul_right _ (by omega)
       rw [Nat.succ_mul] at this
       omega
-  · refine post_bind (post_true _) fun ks _ => ?_
-    cases ks with
-    | All => exact post_ok.mpr trivial
-    | Keys s => exact post_bind (post_true _) fun _ _ => post_ok.mpr trivial
+  · refine post_ok.mpr ⟨trivial, fun _ _ => ?_⟩
+    have mul := Nat.mul_le_mul_right (mustRoundAdds P e z.C.insts) (show j ≤ P by omega)
+    obtain ⟨w, -, -, rep, -⟩ := I1.rnd.st.world.ex
+    have h := heap_places_le_cut (P := P) rep.toWorldCore E.one
+    dsimp only
+    omega
+
+theorem solve_loop_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits)
+    (hδ : (bare c).δ = δRust) (I : REnd origin collect (some z) nodes c dp π₀ S0 S ms W heap ps)
+    {id0 : Usize} (hi : ps[id0.val]? = some π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame)
+    (hm : z.G π₀) {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
+    Post (eval.query.machine.solve_loop W heap id0 ms) fun r =>
+      OnErr r.1 (Full (owedCut P b W heap + P * mustRoundAdds P e z.C.insts)) ∧
+      ∀ u, r.1 = .Ok u → r.2.2.cells.val.length ≤ owedCut P b W heap + P * mustRoundAdds P e z.C.insts := by
+  refine post_mono (solve_loop_retained E hrep hδ I hi hg hs hm he) fun _ h => ⟨h.1,?_⟩
+  intro u hu
+  exact (Nat.le_add_right _ _).trans (h.2 u hu)
 
 /-- **`must`** from a world whose table is settled, at a good place: the heap fills only beyond what the
 places owe and `mustAdds`. -/
-theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+theorem solve_retained (collect : Bool) (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
     (hW : WState (some z) nodes c dp W heap ps) {place : eval.outcome.Place}
     (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : z.G π₀)
     {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
-    Post (eval.query.machine.must W heap place) fun r =>
-      OnErr r.1 (Full (owedCut P b W heap + mustAdds P e z.C.insts)) := by
+    Post (eval.query.machine.solve W heap place collect) fun r =>
+      OnErr r.1 (Full (owedCut P b W heap + mustAdds P e z.C.insts)) ∧
+      ∀ u, r.1 = .Ok u → r.2.2.cells.val.length + (P + 1) ≤ owedCut P b W heap + mustAdds P e z.C.insts := by
   have hZ : SzEnv (some z) nodes c dp := fun _ h => by cases h; exact ⟨P, b, E⟩
   have hInG : InG (some z) π₀ := fun _ h => by cases h; exact hm
   have hheld : Held z.C z.ctx W heap := by
@@ -256,7 +309,7 @@ theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (b
     exact (hz z rfl).1.held
   have hle : held W heap ≤ owedCut P b W heap := held_le_owedCut _ _
   unfold mustAdds
-  unfold eval.query.machine.must
+  unfold eval.query.machine.solve
   refine post_bind (post_true _) fun _ _ => post_bind (post_true _) fun _ _ => ?_
   refine post_bind (post_and (post_spec (id_spec hW hp)) (post_and (eval_query_world_World_id hheld place)
     (id_count W place))) ?_
@@ -265,18 +318,18 @@ theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (b
   have s1 : owedCut P b W1 heap ≤ owedCut P b W heap + 1 := owedCut_le h2.size h3.ge
   refine post_branch (fun id hr' => ?_) (fun s hr' => ?_) <;> subst hr'
   swap
-  · exact post_residual (post_ok.mpr (Full.mono h1 (by omega)))
+  · exact post_residual (post_ok.mpr ⟨Full.mono h1 (by omega), fun _ h => by cases h⟩)
   simp only [bind_ok, eval.query.machine.Musts.new]
   have none : ∀ v : alloc.vec.Vec Bool, v.val = [] → ∀ σ, ¬ Flag v ps1 σ := fun v hv σ ⟨i, _, h⟩ => by
     simp [hv] at h
-  have I : Rnd (some z) nodes c dp (fun _ => Set.univ) (fun _ => Set.univ)
-      { sets := alloc.vec.Vec.new eval.query.machine.KeySet, finished := alloc.vec.Vec.new Bool
+  have I : Rnd heap collect (some z) nodes c dp (fun _ => Set.univ) (fun _ => Set.univ)
+      { collect_keys := collect, sets := alloc.vec.Vec.new eval.query.machine.KeySet, finished := alloc.vec.Vec.new Bool
         waiting := alloc.vec.Vec.new Bool, possible := alloc.vec.Vec.new Bool
         relied := alloc.vec.Vec.new Bool, changed := false, made := alloc.vec.Vec.new Usize }
       W1 heap ps1 := by
     refine ⟨⟨hW1, ⟨rfl, rfl, rfl, rfl, by simp, fun i σ ks _ h => by simp at h, fun _ _ _ _ => rfl,
       fun _ _ => rfl, fun i σ _ h => by simp at h⟩⟩, ?_, ⟨rfl, fun i h => by simp at h,
-      fun x h => by simp at h⟩, fun _ h => h, fun h => by cases h⟩
+      fun x h => by simp at h⟩, fun _ h => h, (fun h => by cases h), rfl, heapExtends_refl _⟩
     exact (Round.start c (Rc c) _ _ _ _).mono (fun σ => iff_of_false (none _ rfl σ) fun h => h)
       (fun _ h => h) fun _ h => h
   refine post_bind (post_and (post_spec (must_round_spec hrep hδ hZ I (none _ rfl) (none _ rfl) hr hg hs hInG
@@ -284,15 +337,43 @@ theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (b
     (fun _ h => absurd rfl h) he)) ?_
   rintro ⟨r2, ms2, W2, heap2⟩ ⟨hr2, g1, g2⟩
   dsimp only at hr2 g1 g2
-  have hmul : (2 * P + 2) * mustRoundAdds P e z.C.insts =
-    (2 * P + 1) * mustRoundAdds P e z.C.insts + mustRoundAdds P e z.C.insts := Nat.succ_mul _ _
+  have hmul : (P + 1) * mustRoundAdds P e z.C.insts =
+    P * mustRoundAdds P e z.C.insts + mustRoundAdds P e z.C.insts := Nat.succ_mul _ _
   refine post_branch (fun u hr' => ?_) (fun s hr' => ?_) <;> subst hr'
   · obtain ⟨N3, S3, ps3, I3, hi3⟩ := hr2
     have g3 := g2 u rfl
-    refine post_mono (must_loop_size (cut_add E N3) hrep hδ I3 hi3 hg hs (Or.inl hm) he) fun r hr => ?_
-    refine OnErr.mono hr fun f => Full.mono f ?_
-    rw [show (z.add N3).C.insts = z.C.insts from rfl]
-    omega
-  · exact post_residual (post_ok.mpr (Full.mono g1 (by omega)))
+    refine post_mono (solve_loop_retained (cut_add E N3) hrep hδ I3 hi3 hg hs (Or.inl hm) he) fun r hr => ?_
+    rw [show (z.add N3).C.insts = z.C.insts from rfl] at hr
+    refine ⟨OnErr.mono hr.1 fun f => Full.mono f ?_, fun u hu => (hr.2 u hu).trans ?_⟩ <;> omega
+  · exact post_residual (post_ok.mpr ⟨Full.mono g1 (by omega), fun _ h => by cases h⟩)
+
+theorem solve_size (collect : Bool) (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+    (hW : WState (some z) nodes c dp W heap ps) {place : eval.outcome.Place}
+    (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : z.G π₀)
+    {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
+    Post (eval.query.machine.solve W heap place collect) fun r =>
+      OnErr r.1 (Full (owedCut P b W heap + mustAdds P e z.C.insts)) ∧
+      ∀ u, r.1 = .Ok u → r.2.2.cells.val.length ≤ owedCut P b W heap + mustAdds P e z.C.insts := by
+  refine post_mono (solve_retained collect E hrep hδ hW hp hg hs hm he) fun _ h => ⟨h.1,?_⟩
+  intro u hu
+  exact (Nat.le_add_right _ _).trans (h.2 u hu)
+
+theorem must_size (E : CutEnv nodes c dp z P b) (hrep : (bare c).Fits) (hδ : (bare c).δ = δRust)
+    (hW : WState (some z) nodes c dp W heap ps) {place : eval.outcome.Place}
+    (hp : PlaceRep nodes heap place π₀) (hg : Gd c dp π₀) (hs : Sorted π₀.frame) (hm : z.G π₀)
+    {e : Nat} (he : NodesWithin nodes c.prog needLen e) :
+    Post (eval.query.machine.must W heap place) fun r =>
+      OnErr r.1 (Full (owedCut P b W heap + mustAdds P e z.C.insts)) := by
+  unfold eval.query.machine.must
+  refine post_bind (solve_size true E hrep hδ hW hp hg hs hm he) ?_
+  rintro ⟨r, W1, heap1⟩ ⟨hr, -⟩
+  dsimp only at hr ⊢
+  refine post_branch (fun v hv => ?_) (fun s hs => ?_) <;> subst r
+  · obtain ⟨ms, id⟩ := v
+    refine post_bind (post_true _) fun ks _ => ?_
+    cases ks with
+    | All => exact post_ok.mpr trivial
+    | Keys s => exact post_bind (post_true _) fun _ _ => post_ok.mpr trivial
+  · exact post_residual (post_ok.mpr hr)
 
 end Lemma.Size

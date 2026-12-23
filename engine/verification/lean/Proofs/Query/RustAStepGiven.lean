@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustAStepMet
 
@@ -59,6 +60,28 @@ theorem given_met (H : TS.Hyp w A) (hann : w.ctx.ann = A) {nodes : List ir.progr
     cases h1
     exact (hs ⟨h2, rv, h3⟩).elim
 
+theorem given_searchAt (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
+    (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place ⟨Φ, .given l fb⟩)
+    (hk : KnownOk ctx.program.exprs.nodes.val heap w ⟨Φ, .given l fb⟩ rr.followed)
+    : ∃ es, SearchAt w A ⟨ctx, rr⟩ heap gv (metR w gv es R) place ⟨Φ, .given l fb⟩
+        .Pass rr.followed.met.val es ∧
+      PinnedF w (metR w gv es R) (modeOf (.given l fb)) es ∧
+      ∀ e ∈ es, Late.GoodP w A e.place ∧ Late.Rooted w A e.place := by
+  obtain ⟨es, h1, h2, h3, h4, h5, h6⟩ := given_met P.env.fam.hyp P.env.ann Q.good hk
+  have Sr : SearchAt w A ⟨ctx, rr⟩ heap gv (metR w gv es R) place ⟨Φ, .given l fb⟩ .Pass
+      rr.followed.met.val es :=
+    { toRepsAt := metR_repsAt P
+      toPlaceAt := Q
+      fam := Or.inl (Or.inl trivial)
+      step := searchStep_pass
+      keyed := fun _ h => by rcases h with h | h <;> cases h
+      fix := metR_fix W P.recs h2 h3 (fun e he => (h4 e he).1) _
+      fixRep := h1
+      fixLen := h5.trans (Nat.div_le_div_left (by decide) (by decide))
+      known := h6
+      values := fun h => by cases h }
+  exact ⟨es, Sr, metR_pinned W P.recs h3 (fun e he => (h4 e he).1) _, h4⟩
+
 /-- **The rule of a `given`**, as extracted. -/
 theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place ⟨Φ, .given l fb⟩)
@@ -67,7 +90,7 @@ theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R
     (do
       let s := alloc.vec.Vec.deref rr.followed.met
       let (r, heap1, more1) ←
-        eval.query.astep.search heap { ctx, reps := rr } place
+        Lemma.Link.QueryLists.directSearch heap { ctx, reps := rr } place
           eval.query.astep.Mode.Pass s more
       let cf ← core.result.Result.Insts.CoreOpsTry.branch r
       match cf with
@@ -81,22 +104,9 @@ theorem given_rule_spec (W : QWorld w A) (P : RepsAt w A ⟨ctx, rr⟩ heap gv R
             eval.query.table.Halt) residual
         ok (r1, heap1, more1)) ⦃ r =>
       AStepPost ctx.program.exprs.nodes.val w A heap gv ⟨Φ, .given l fb⟩ more r ⦄ := by
-  obtain ⟨es, h1, h2, h3, h4, h5, h6⟩ := given_met P.env.fam.hyp P.env.ann Q.good hk
-  have hps : SufficientAt w (metR w gv es R) ⟨Φ, .given l fb⟩ := W.sufficient _ _ trivial
-  have Sr : SearchAt w A ⟨ctx, rr⟩ heap gv (metR w gv es R) place ⟨Φ, .given l fb⟩ .Pass
-      rr.followed.met.val es :=
-    { toRepsAt := metR_repsAt P
-      toPlaceAt := Q
-      fam := Or.inl (Or.inl trivial)
-      step := searchStep_pass
-      keyed := fun _ h => by rcases h with h | h <;> cases h
-      fix := metR_fix W P.recs h2 h3 (fun e he => (h4 e he).1) _
-      fixRep := h1
-      fixLen := h5.trans (Nat.div_le_div_left (by decide) (by decide))
-      known := h6
-      values := fun h => by cases h }
-  exact search_rule_spec Sr trivial (fun e l ds ty => by simp) rfl hps
-    (metR_pinned W P.recs h3 (fun e he => (h4 e he).1) _) (alloc.vec.Vec.deref rr.followed.met)
+  obtain ⟨es,Sr,pinned,_⟩ := given_searchAt W P Q hk
+  exact search_rule_spec Sr trivial (fun e l ds ty => by simp) rfl (W.sufficient _ _ trivial)
+    pinned (alloc.vec.Vec.deref rr.followed.met)
     (Lemma.Proofs.deref_val rr.followed.met) more hmore
 
 end Lemma.Link.QueryAStep

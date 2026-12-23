@@ -29,7 +29,7 @@ theorem readsSup_cv (E : Env c A es Mi)
     (hG : ∀ π o, Mi π = some o → CV c A es π → OCE c A es o) {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty} {rv : ReqVal}
     {rs : List Place} {o : Outcome} (h : ReadsSup c Mi Φ i l Tm T rv rs o)
     (hrow : ∀ dd n j, j < n → (T = .list (.inst {dd}) ∨ T = .list (.row dd)) → rv = .rows n →
-      Made c es (.mk dd (i.path ++ [.label l, .position (j + 1)]) [])) :
+      IC (Cov c A es) (Made c es) (c.prog.rowInstance i l dd (j + 1))) :
     (∀ r ∈ rs, CV c A es r) ∧ OCE c A es o := by
   cases h with
   | wrong h => exact ⟨by simp, OC.raise _ _ _⟩
@@ -79,12 +79,12 @@ theorem readsSup_cv (E : Env c A es Mi)
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
     rw [List.mem_range] at hj
     subst hS
-    exact TC.ready (VC.inst (IC.mk (hrow _ _ j hj (Or.inl rfl) rfl) (by simp)))
+    exact TC.ready (VC.inst (hrow _ _ j hj (Or.inl rfl) rfl))
   | rowsRow =>
     refine ⟨by simp, VC.list fun t ht => ?_⟩
     obtain ⟨j, hj, rfl⟩ := List.mem_map.mp ht
     rw [List.mem_range] at hj
-    exact TC.ready (VC.inst (IC.mk (hrow _ _ j hj (Or.inr rfl) rfl) (by simp)))
+    exact TC.ready (VC.inst (hrow _ _ j hj (Or.inr rfl) rfl))
 
 theorem readsItems_cv (E : Env c A es Mi)
     (hG : ∀ π o, Mi π = some o → CV c A es π → OCE c A es o) {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {e : Elem}

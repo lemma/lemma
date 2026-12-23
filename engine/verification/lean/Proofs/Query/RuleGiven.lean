@@ -17,6 +17,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank
@@ -143,9 +144,14 @@ theorem given_node {i : Nat} {x : Expr} (hx : ExprRep nodes i x) :
 theorem given_rules_other {W : eval.query.world.World} {heap : eval.heap.Heap}
     {p : eval.outcome.Place} {step rep : eval.query.table.Rep}
     {el : eval.query.world.Elems} {n : ir.program.Node}
+    {M : Type} {paths : eval.paths.PathBuffer M} {known : plan.typing.Slot M eval.given.KnownPath}
+    {amount : plan.typing.Slot M Usize} {search : eval.context.SearchBuffer M}
+    {dimension : eval.context.DimensionBuffer M} {supply : eval.query.astep.SupplyBuffer M}
+    {rows : eval.cells.RowBuffer M} {index : eval.table.IndexBuffer M}
+    {records : eval.query.world.RecordBuffer M} {state : M}
     (hn : W.ctx.program.exprs.nodes.val[p.expr.val]? = some n) (hG : ∀ u j, n ≠ .Given u j) :
-    eval.query.world.World.given_rules W heap p step rep el =
-      ok (.Ok false, W, heap, rep, el) := by
+    eval.query.world.World.given_rules paths known amount search dimension supply rows index
+      records W heap p step rep el state = ok (.Ok false,W,heap,rep,el,state) := by
   unfold eval.query.world.World.given_rules
   rw [s1_node_index W.ctx p n hn, bind_ok]
   cases n <;> first | rfl | exact absurd rfl (hG _ _)
@@ -205,14 +211,14 @@ theorem given_rows_spec {ctx : eval.context.Ctx} (hw : WfHeap nodes heap)
     {ty : ir.syntax.Ty} {T : Ty} (hty : TyRep ty T)
     {step : eval.query.table.Rep} {A : ARep} (hA : RepRep nodes heap step A)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} (hE : ThunksOf nodes heap el.elems T0) :
-    eval.query.world.given_rows ctx heap supplied ty step el ⦃ r =>
+    eval.query.world.given_rows Lemma_irEvalCellsRowBuffer directIds ctx heap supplied ty step el () ⦃ r =>
       ElemsGrew nodes heap el (fun t => T0 t ∨
-        ((∃ n, y = some (.rows n)) ∧ rowDef? T ≠ none ∧ t ∈ elemsOfVals (listsOf A))) r ⦄ := by
+        ((∃ n, y = some (.rows n)) ∧ rowDef? T ≠ none ∧ t ∈ elemsOfVals (listsOf A))) (r.1,r.2.1,r.2.2.1) ⦄ := by
   have hkeep : ¬ ((∃ n, y = some (.rows n)) ∧ rowDef? T ≠ none) →
-      (ok (.Ok (), heap, el) : Result (core.result.Result Unit eval.query.table.Halt ×
-        eval.heap.Heap × eval.query.world.Elems)) ⦃ r =>
+      (ok (.Ok (), heap, el, ()) : Result (core.result.Result Unit eval.query.table.Halt ×
+        eval.heap.Heap × eval.query.world.Elems × Unit)) ⦃ r =>
       ElemsGrew nodes heap el (fun t => T0 t ∨
-        ((∃ n, y = some (.rows n)) ∧ rowDef? T ≠ none ∧ t ∈ elemsOfVals (listsOf A))) r ⦄ :=
+        ((∃ n, y = some (.rows n)) ∧ rowDef? T ≠ none ∧ t ∈ elemsOfVals (listsOf A))) (r.1,r.2.1,r.2.2.1) ⦄ :=
     fun h => by
       rw [spec_ok]
       exact (ElemsGrew.refl hw hE).mono fun t => ⟨fun h' => h'.elim _root_.id
@@ -243,7 +249,7 @@ theorem given_rows_spec {ctx : eval.context.Ctx} (hw : WfHeap nodes heap)
         simp only [core.option.Option.is_some, Option.isSome_some, ↓reduceIte]
         have hT : rowDef? T ≠ none := hrd.mpr ⟨f.val, hos f rfl⟩
         refine spec_bind (add_list_elements_spec hw hA hE) ?_
-        rintro ⟨r, heap1, el1⟩ hr
+        rintro ⟨r, heap1, el1, ⟨⟩⟩ hr
         have hr' := hr.mono (E' := fun t => T0 t ∨ ((∃ n, some (ReqVal.rows n') = some (.rows n)) ∧
           rowDef? T ≠ none ∧ t ∈ elemsOfVals (listsOf A))) fun t =>
             or_congr Iff.rfl ⟨fun h => h.2.2, fun h => ⟨⟨n', rfl⟩, hT, h⟩⟩
@@ -274,9 +280,9 @@ theorem fallback_elements_spec (hS : Stage c w) {Φ : Frame} {l : Nat} {fb : Opt
       | some j => ∃ e, fb = some e ∧ ExprRep nodes j.val e)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.fallback_elements W pi.frame j el ⦃ r =>
+    eval.query.world.World.fallback_elements Lemma_irEvalQueryWorldRecordBuffer directIds W pi.frame j el () ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, .given l fb⟩ W heap ps r.1 r.2.1 heap fun _ ps' =>
-        ElemsOf nodes heap ps' r.2.2
+        ElemsOf nodes heap ps' r.2.2.1
           (fun t => T0 t ∨ ∃ ρ ∈ fallbackSrc w R ⟨Φ, .given l fb⟩,
             t ∈ (R ρ).elems)
           (fun σ => F σ ∨ ∃ ρ ∈ fallbackSrc w R ⟨Φ, .given l fb⟩,
@@ -292,11 +298,10 @@ theorem fallback_elements_spec (hS : Stage c w) {Φ : Frame} {l : Nat} {fb : Opt
   | some j =>
     obtain ⟨e, rfl, he⟩ := hj
     have hr' : w.ctx.req (Φ.keyOf l) = none := by rw [hS.ctx]; exact hr
-    simp only
+    simp only [WorldStorage.try_recall_eq,Std.bind_assoc,uncurry,bind_ok]
     refine spec_bind (recall_spec A (p := { frame := pi.frame, expr := j }) (ρ := ⟨Φ, e⟩)
       ⟨A.rep.1, he⟩ (below_fallback hS A.good hb hr)) ?_
     rintro ⟨r, W1⟩ hr1
-    simp only [uncurry]
     cases r with
     | Err h =>
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -325,14 +330,93 @@ theorem fallback_elements_spec (hS : Stage c w) {Φ : Frame} {l : Nat} {fb : Opt
         have hne : (R ⟨Φ, e⟩).rep.isEmptyB = false := by
           rw [Bool.eq_false_iff]; exact fun h => by simpa using hemp.mpr h
         simp only [Bool.false_eq_true, ↓reduceIte]
-        refine spec_bind (elems_add_spec hel1 hrec hfit K.core.placesRoom) ?_
-        intro el1 hel2
-        rw [spec_ok]
+        refine spec_bind (elems_try_add_spec hel1 hrec hfit K.core.placesRoom) ?_
+        rintro ⟨res, el1, ⟨⟩⟩ ⟨eq,hel2⟩
+        dsimp only at eq hel2
+        subst res
+        simp only [uncurry,eval.query.astep.lists.allocated,bind_ok,spec_ok]
         refine ⟨ps1, n, M, K, ⟨hel2.1.congr fun t => ?_, hel2.2.congr fun t => ?_⟩,
           fun e' h => by cases h; exact hex⟩ <;>
           simp [fallbackSrc, hne, hb, hr']
 
 /-! ## `given_rules` -/
+
+/-- The suffix shared by the settled and unsettled cases, with the
+allocation interfaces of the current caller. -/
+def givenTail {M : Type} (paths : eval.paths.PathBuffer M)
+    (app : eval.steps.ApplicationBuffer M) (rows : eval.cells.RowBuffer M)
+    (index : eval.table.IndexBuffer M) (records : eval.query.world.RecordBuffer M)
+    (ctx : eval.context.Ctx) (W : eval.query.world.World) (heap : eval.heap.Heap)
+    (pi : eval.outcome.Place) (d l inst : Usize) (j : Option Usize)
+    (step rep : eval.query.table.Rep) (el : eval.query.world.Elems) (state : M) :
+    Result (core.result.Result Bool eval.query.table.Halt × eval.query.world.World ×
+      eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems × M) :=
+  do
+    let o1 ← eval.context.Ctx.member ctx d l
+    match o1 with
+    | none => fail Error.panic
+    | some m =>
+      let (r1, self2, heap2, host2) ←
+        eval.query.world.World.try_supplies paths
+          app W heap
+          pi.frame l state
+      let r2 ← eval.query.astep.lists.allocated r1
+      let cf ← core.result.Result.Insts.CoreOpsTry.branch r2
+      match cf with
+      | core.ops.control_flow.ControlFlow.Continue val =>
+        let path ← eval.cells.instance_path heap2 inst
+        let (r3, host3, heap3) ←
+          app.extend host2
+            heap2 path (eval.heap.Seg.Label l)
+        let r4 ← eval.query.astep.lists.allocated r3
+        let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r4
+        match cf1 with
+        | core.ops.control_flow.ControlFlow.Continue val1 =>
+          let supplied ←
+            eval.request.Request.lookup ctx.request val1
+          let (r5, heap4, el1, host4) ←
+            eval.query.world.given_rows rows
+              index ctx heap3 supplied m.ty step el
+              host3
+          let cf2 ← core.result.Result.Insts.CoreOpsTry.branch r5
+          match cf2 with
+          | core.ops.control_flow.ControlFlow.Continue _ =>
+            let b1 := core.option.Option.is_none supplied
+            if b1
+            then
+              let (r6, self3, el2, host5) ←
+                eval.query.world.World.fallback_elements records
+                  index self2 pi.frame j el1 host4
+              let cf3 ← core.result.Result.Insts.CoreOpsTry.branch r6
+              match cf3 with
+              | core.ops.control_flow.ControlFlow.Continue _ =>
+                ok (core.result.Result.Ok val, self3, heap4, rep, el2,
+                  host5)
+              | core.ops.control_flow.ControlFlow.Break residual =>
+                let r7 ←
+                  core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                    Bool (core.convert.FromSame eval.query.table.Halt)
+                    residual
+                ok (r7, self3, heap4, rep, el2, host5)
+            else
+              ok (core.result.Result.Ok val, self2, heap4, rep, el1,
+                host4)
+          | core.ops.control_flow.ControlFlow.Break residual =>
+            let r6 ←
+              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+                Bool (core.convert.FromSame eval.query.table.Halt)
+                residual
+            ok (r6, self2, heap4, rep, el1, host4)
+        | core.ops.control_flow.ControlFlow.Break residual =>
+          let r5 ←
+            core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+              Bool (core.convert.FromSame eval.query.table.Halt) residual
+          ok (r5, self2, heap3, rep, el, host3)
+      | core.ops.control_flow.ControlFlow.Break residual =>
+        let r3 ←
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
+            Bool (core.convert.FromSame eval.query.table.Halt) residual
+        ok (r3, self2, heap2, rep, el, host2)
 
 /-- `given_rules` after `supplied_rules`. -/
 theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option Expr}
@@ -348,48 +432,13 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
     {step rep : eval.query.table.Rep} {C B : ARep} (hC : RepRep nodes heap step C)
     (hB : RepOf nodes heap rep B) {el : eval.query.world.Elems} {T0 : Thunk → Prop}
     {F : Place → Prop} (hel : ElemsOf nodes heap ps el T0 F) :
-    (do
-    let o1 ← eval.context.Ctx.member ctx d l
-    match o1 with
-    | none => fail Error.panic
-    | some m =>
-      let (global, self2, heap2) ←
-        eval.query.world.World.supplies W heap pi.frame l
-      let path ← eval.cells.instance_path heap2 inst
-      let (key, heap3) ←
-        eval.cells.path_push heap2 path (eval.heap.Seg.Label l)
-      let supplied ← eval.request.Request.lookup ctx.request key
-      let (r1, heap4, el1) ←
-        eval.query.world.given_rows ctx heap3 supplied m.ty step el
-      let cf ← core.result.Result.Insts.CoreOpsTry.branch r1
-      match cf with
-      | core.ops.control_flow.ControlFlow.Continue _ =>
-        let b1 := core.option.Option.is_none supplied
-        if b1
-        then
-          let (r2, self3, el2) ←
-            eval.query.world.World.fallback_elements self2 pi.frame j
-              el1
-          let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r2
-          match cf1 with
-          | core.ops.control_flow.ControlFlow.Continue _ =>
-            ok (core.result.Result.Ok global, self3, heap4, rep, el2)
-          | core.ops.control_flow.ControlFlow.Break residual =>
-            let r3 ←
-              core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-                Bool (core.convert.FromSame eval.query.table.Halt)
-                residual
-            ok (r3, self3, heap4, rep, el2)
-        else ok (core.result.Result.Ok global, self2, heap4, rep, el1)
-      | core.ops.control_flow.ControlFlow.Break residual =>
-        let r2 ←
-          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-            Bool (core.convert.FromSame eval.query.table.Halt) residual
-        ok (r2, self2, heap4, rep, el1) : Result _) ⦃ r =>
+    (givenTail Lemma_irEvalPathsPathBuffer Lemma_irEvalStepsApplicationBuffer
+      Lemma_irEvalCellsRowBuffer directIds Lemma_irEvalQueryWorldRecordBuffer
+      ctx W heap pi d l inst j step rep el ()) ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, .given l.val fb⟩ W heap ps r.1 r.2.1 r.2.2.1 fun b ps' =>
         (b = true ↔ Late.OpenGiven w ⟨Φ, .given l.val fb⟩) ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 B ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.1
           (fun t => T0 t ∨
             t ∈ givenRowsEls w C ⟨Φ, .given l.val fb⟩ ∨
             ∃ ρ ∈ fallbackSrc w R ⟨Φ, .given l.val fb⟩, t ∈ (R ρ).elems)
@@ -397,6 +446,7 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
             σ ∈ (R ρ).families) ∧
         ∀ e, fb = some e → c.req (Φ.keyOf l.val) = none →
           Late.ARec.Rep w ⟨Φ, e⟩ (R ⟨Φ, e⟩) ⦄ := by
+  unfold givenTail
   have hcx := hS.ctx
   subst hcx
   subst hctx
@@ -409,22 +459,25 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
   obtain ⟨mr, rfl, hmr⟩ := ho
   simp only
   refine spec_bind (supplies_at hS A (hfit.room (by omega)) A.rep.1 hl) ?_
-  rintro ⟨b, W1, heap1⟩ ⟨hbs, hg1, p1, hW1, hI1⟩
+  rintro ⟨res, W1, heap1, ⟨⟩⟩ ⟨⟨b, eq, hbs⟩, hg1, p1, hW1, hI1⟩
+  dsimp only at eq
+  subst res
   dsimp only at hbs hg1 hW1
   have M1 := A.paths hS hI1 hg1
   rw [← hW1] at M1
   obtain ⟨M1, A1⟩ := M1
   have hctx1 : W1.ctx = W.ctx := by rw [hW1]
-  simp only [uncurry]
+  simp only [uncurry,eval.query.astep.lists.allocated,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   have hfit1 := hfit.grew hg1
   have hi1 := heapExtends_instance hg1.1 hi
   refine spec_bind (gv_instance_path hi1) ?_
   intro path hpath
+  simp only [Lemma_irEvalStepsApplicationBuffer.extend,Std.bind_assoc]
   refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of A.exprs) (s := .Label l)
     (g := .label l.val) hg1.2.1 (hfit1.room (by omega)) hpath hl) ?_
   rintro ⟨key, heap2⟩ ⟨hg2, hkey⟩
   dsimp only at hg2 hkey
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   obtain ⟨M2, A2⟩ := A1.grew hg2
   have hfit2 : Fit heap2 66 := hfit1.grew hg2
   have hext2 := heapExtends_trans hg1.1 hg2.1
@@ -434,16 +487,16 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
   intro supplied hsup
   refine spec_bind (given_rows_spec (T := m0.ty) hg2.2.1 (y := w.ctx.req (Φ.keyOf l.val)) hsup hmr.2.1
     (WorldMono.repRep_mono hext2 hC) (hel.1.mono hext2)) ?_
-  rintro ⟨r2, heap3, el2⟩ hr2
+  rintro ⟨r2, heap3, el2, ⟨⟩⟩ hr2
   simp only [uncurry]
   cases r2 with
   | Err h =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+    simp only [bind_ok, from_halt, spec_ok]
     have : h = .Stop .Index := hr2
     subst this
     rfl
   | Ok _ =>
-    simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+    simp only [bind_ok]
     obtain ⟨hext3, hw3, hsm3, hfit3, hfam3, hT3⟩ := hr2
     dsimp only at hext3 hw3 hsm3 hfit3 hfam3 hT3
     obtain ⟨M3, A3⟩ := A2.grow hext3 hw3 (hsm3 A2.known.core.small)
@@ -459,7 +512,7 @@ theorem given_tail_spec (hS : Stage c w) {Φ : Frame} {l : Usize} {fb : Option E
     · simp only [core.option.Option.is_none, Option.isNone_none, ↓reduceIte]
       refine spec_bind (fallback_elements_spec hS A3 ((hfit3 66 (by omega) hfit2).mono (by omega))
         hb hnone hj hel3) ?_
-      rintro ⟨r3, W4, el4⟩ hr3
+      rintro ⟨r3, W4, el4, ⟨⟩⟩ hr3
       simp only [uncurry]
       cases r3 with
       | Err h =>
@@ -489,11 +542,14 @@ theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     (hst : StepHyp w π C sr) (hB : RepOf nodes heap rep B)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.given_rules W heap pi step rep el ⦃ r =>
+    eval.query.world.World.given_rules Lemma_irEvalPathsPathBuffer Machine.knownSlot
+      Machine.amountDirect Lemma_irEvalContextSearchBuffer Lemma_irEvalContextDimensionBuffer
+      Lemma_irEvalQueryAstepSupplyBuffer Lemma_irEvalCellsRowBuffer directIds
+      Lemma_irEvalQueryWorldRecordBuffer W heap pi step rep el () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun b ps' =>
         (b = true ↔ Late.OpenGiven w π) ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 (givenRep w π B) ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.1
           (fun t => T0 t ∨ t ∈ suppliedEls w π ∨
             t ∈ givenRowsEls w C π ∨
             ∃ ρ ∈ fallbackSrc w R π, t ∈ (R ρ).elems)
@@ -538,13 +594,13 @@ theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   refine spec_bind (gv_instance_definition hi) ?_
   intro d hd
   refine spec_bind (unsettled_spec hS hrep hδ A hfit A.rep.1 ⟨rfl, hlt⟩ hD hm) ?_
-  rintro ⟨r, W1, heap1⟩ ⟨hr, hg1, M1, A1⟩
+  rintro ⟨r, W1, heap1, ⟨⟩⟩ ⟨hr, hg1, M1, A1, -⟩
   dsimp only at hr hg1 M1 A1
   simp only [uncurry]
   cases r with
   | Err s =>
     simp only [spec_ok]
-    have : s = .Index := hr
+    have : s = .Index := hr.1
     subst this
     rfl
   | Ok b =>
@@ -553,14 +609,14 @@ theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
   have hfit1 := hfit.grew hg1
   have hel1 := hel.mono hg1.1 (List.prefix_refl ps)
   have hfin : ∀ {E' : Thunk → Prop} {r : core.result.Result Bool eval.query.table.Halt ×
-      eval.query.world.World × eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems}
+      eval.query.world.World × eval.heap.Heap × eval.query.table.Rep × eval.query.world.Elems × Unit}
       {B' : ARep}, B' = givenRep w ⟨Φ, .given u.val fb⟩ B →
       (∀ t, E' t ↔ T0 t ∨ t ∈ suppliedEls w ⟨Φ, .given u.val fb⟩) →
       ∀ {W2 heap2 n}, Move nodes w.ctx w id.val W heap ps W2 heap2 ps n →
       (Post nodes w.ctx w R E id.val ⟨Φ, .given u.val fb⟩ W2 heap2 ps r.1 r.2.1 r.2.2.1 fun b ps' =>
         (b = true ↔ Late.OpenGiven w ⟨Φ, .given u.val fb⟩) ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 B' ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.1
           (fun t => E' t ∨
             t ∈ givenRowsEls w C ⟨Φ, .given u.val fb⟩ ∨
             ∃ ρ ∈ fallbackSrc w R ⟨Φ, .given u.val fb⟩, t ∈ (R ρ).elems)
@@ -571,7 +627,7 @@ theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
       Post nodes w.ctx w R E id.val ⟨Φ, .given u.val fb⟩ W heap ps r.1 r.2.1 r.2.2.1 fun b ps' =>
         (b = true ↔ Late.OpenGiven w ⟨Φ, .given u.val fb⟩) ∧
         RepOf nodes r.2.2.1 r.2.2.2.1 (givenRep w ⟨Φ, .given u.val fb⟩ B) ∧
-        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2
+        ElemsOf nodes r.2.2.1 ps' r.2.2.2.2.1
           (fun t => T0 t ∨ t ∈ suppliedEls w ⟨Φ, .given u.val fb⟩ ∨
             t ∈ givenRowsEls w C ⟨Φ, .given u.val fb⟩ ∨
             ∃ ρ ∈ fallbackSrc w R ⟨Φ, .given u.val fb⟩, t ∈ (R ρ).elems)
@@ -603,12 +659,12 @@ theorem given_rules_spec (hS : Stage c w) (hrep : c.Fits) (hδ : c.δ = δRust)
     have E1 := At.penv hS A1
     refine spec_bind (supplied_rules_spec (w := w) (W := W1)
       ⟨(A1.ctxRep hS).1, A1.known.core.wfCtx.1, hδ, E1.agree.tables⟩ A1.known.core.nodesEq hg1.2.1
-      A1.known.core.small (hfit1.mono (by omega)) A1.rep hb hD hm hU
+      A1.known.core.small (hfit1.mono (by omega)) A1.rep hb hD hm (A.good.1.possibleRow _) hU
       (fun dd h => by
         by_cases hc : w.cut
         · exact A1.known.core.kind.mpr hc
         · exact absurd h (unsettled_no_rows hS hc A.good hD hm hU dd)) (hB.mono hg1.1) hel1.1) ?_
-    rintro ⟨r1, W2, heap2, rep2, el2⟩ ⟨hW2, herr, hok⟩
+    rintro ⟨r1, W2, heap2, rep2, el2, ⟨⟩⟩ ⟨hW2, herr, hok⟩
     dsimp only at hW2 herr hok
     subst hW2
     simp only [uncurry]

@@ -53,9 +53,9 @@ theorem about_acc {rp : ir.program.Program} {ra : ir.annotations.Annotations} {P
     plan.reports.Reason.AboutMissing .aboutMissing trivial false (hF _ (by simp) (by simp))
     (by simp) (by omega)) ?_
   intro out1 hacc1
-  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node E.hmr.2.2.2.1
   have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
-    rw [← PremGiven_of_rep E.hmr.2.2.2]
+    rw [← PremGiven_of_rep E.hmr.2.2.2.1]
     constructor
     · rintro ⟨u, f, rfl⟩; exact ⟨u, f, hn0⟩
     · rintro ⟨u, f, h1⟩; rw [hn0] at h1; exact ⟨u, f, Option.some.inj h1⟩

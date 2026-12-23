@@ -98,8 +98,7 @@ theorem growth_spec_monitored (watch : Monitor) {a b : math.naturals.Natural} {e
       magnitude e * Real.log ((Natural.value a : ℝ) / Natural.value b) ≤
         Natural.value r + 1 ⦄ := by
   unfold Watch.approximate.growth
-  step with Watch.enclosure_spec watch (Watch.enclosures.mantissa_call _ _)
-    (mantissa_spec_monitored certified ha hb h0 h) as ⟨m, hm⟩
+  step with mantissa_spec_monitored watch ha hb h0 h as ⟨m, hm⟩
   step as ⟨i, hi⟩
   have hie : i.val = m.exponent.val := by
     rw [hi, UScalar.cast_val_eq]
@@ -160,8 +159,7 @@ theorem exponent_of_spec_monitored (watch : Monitor) {a b : math.naturals.Natura
   step as ⟨p, hp⟩
   step with more_limbs_spec he as ⟨j, hj, hjm⟩
   step as ⟨i, hi⟩
-  step with Watch.enclosure_spec watch (Watch.enclosures.logarithm_call _ _ _)
-    (logarithm_spec_monitored certified (precision := i) ha hb h0 (by omega) h) as ⟨L, hL, hLn⟩
+  step with logarithm_spec_monitored watch (precision := i) ha hb h0 (by omega) h as ⟨L, hL, hLn⟩
   step with Watch.multiply_spec watch hL he.numerator (by omega) as ⟨n, hn, hnv⟩
   step with Watch.divide_spec watch hn he.wf.denominator he.wf.pos (by omega) as ⟨d, hd, _, hdv, _⟩
   step with Watch.without_spec watch d.quotient j (hd.length.trans (by omega)) as ⟨T, hT, hTv⟩
@@ -618,8 +616,14 @@ theorem power_spec_monitored (watch : Monitor) {x y : math.rationals.Rational} (
           rw [← hpxv, ← hpyv]
           exact hr
 
+theorem power_checked {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
+    Stored (Approximate.power x y) (fun slot s => math.approximate.try_power slot s x y)
+      (fun r => IsPower (Rational.value x) (Rational.value y) r) :=
+  Corresponds.granted_spec (Watch.approximate.power_call x y)
+    (@power_spec_monitored certified x y hx hy)
+
 theorem power_spec {x y : math.rationals.Rational} (hx : Operand x) (hy : Operand y) :
-    math.approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ :=
-  @power_spec_monitored plain x y hx hy
+    Approximate.power x y ⦃ r => IsPower (Rational.value x) (Rational.value y) r ⦄ :=
+  (power_checked hx hy).result
 
 end Lemma.Proofs.Approximate

@@ -137,8 +137,13 @@ fn shapes() {
     assert!(!shape_ok(&crate::eval::context::member_table(&p), &p, 0));
     p.definitions[0].members[1].ty = Ty::Elem(Elem::Range(RangeOf::Number));
     p.definitions[0].key = vec![1, 0];
+    assert!(shape_ok(&crate::eval::context::member_table(&p), &p, 0));
+    p.definitions[0].members[0].ty = Ty::Elem(Elem::Inst(vec![0]));
     assert!(!shape_ok(&crate::eval::context::member_table(&p), &p, 0));
+    p.definitions[0].members[0].ty = Ty::Elem(Elem::Number);
     p.definitions[0].key = vec![0, 1];
+    assert!(shape_ok(&crate::eval::context::member_table(&p), &p, 0));
+    p.definitions[0].members[0].ty = Ty::Elem(Elem::Range(RangeOf::Number));
     assert!(shape_ok(&crate::eval::context::member_table(&p), &p, 0));
     let mut q = base();
     let one = number(&mut q, 1);

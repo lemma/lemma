@@ -111,22 +111,11 @@ theorem Tt_lt_len_g {α : Type} {A : List α} {k : Nat} {y : α} (h : A[k]? = so
   rw [List.getElem?_eq_none (by omega)] at h
   simp at h
 
-theorem Tt_mem_dropLast {α : Type} (l : List α) (p : α) :
-    p ∈ l.dropLast ↔ ∃ k, k + 1 < l.length ∧ l[k]? = some p := by
-  rw [List.dropLast_eq_take, List.mem_iff_getElem?]
-  simp only [List.getElem?_take]
-  constructor
-  · rintro ⟨k, hk⟩
-    split_ifs at hk with h
-    exact ⟨k, by omega, hk⟩
-  · rintro ⟨k, hk1, hk2⟩
-    exact ⟨k, by simp [show k < l.length - 1 by omega, hk2]⟩
-
 theorem Tt_keyed_wf {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp P)
     {ps : alloc.vec.Vec ir.syntax.KeyPart} {P' : List KeyPart}
     (h : List.Forall₂ KeyPartRep ps.val P') (ok1 : Bool) :
     plan.types.ty_wf_loop rp ps ok1 0#usize ⦃ r => r = true ↔
-      (ok1 = true ∧ (∀ p ∈ P', p.WF P) ∧ ∀ p ∈ P'.dropLast, ¬ p.IsRange) ⦄ := by
+      (ok1 = true ∧ ∀ p ∈ P', p.WF P) ⦄ := by
   refine spec_mono (Tt_ty_wf_loop rp ps (fun kp => ∀ K, KeyPartRep kp K → K.WF P) ?_ ok1) ?_
   · intro kp hkp
     obtain ⟨k, hk⟩ := List.getElem_of_mem hkp
@@ -143,32 +132,16 @@ theorem Tt_keyed_wf {rp : ir.program.Program} {P : Program} (hP : ProgramRep rp 
     rw [hr]
     apply and_congr_right'
     constructor
-    · intro hall
-      refine ⟨fun p hp => ?_, fun p hp => ?_⟩
-      · obtain ⟨k, hk⟩ := List.getElem_of_mem hp
-        obtain ⟨r', hr', hrep⟩ := Lemma.Machine.scan_forall₂_get? h k p (by rw [List.getElem?_eq_getElem hk.1, hk.2])
-        have hk' : k < ps.val.length := by
-          have := Tt_lt_len_g hr'; simpa using this
-        have := (hall k hk').1 p (by
-          rw [List.getElem?_eq_getElem hk'] at hr'
-          rw [Option.some.inj hr']; exact hrep)
-        exact this
-      · obtain ⟨k, hk1, hk2⟩ := (Tt_mem_dropLast _ _).mp hp
-        obtain ⟨r', hr', hrep⟩ := Lemma.Machine.scan_forall₂_get? h k p hk2
-        have hk' : k < ps.val.length := by have := Tt_lt_len_g hr'; simpa using this
-        have hn := (hall k hk').2 (by have := h.length_eq; omega)
-        rw [List.getElem?_eq_getElem hk'] at hr'
-        rw [Option.some.inj hr'] at hn
-        intro hrange
-        apply hn
-        cases r' <;> cases p <;> simp only [KeyPartRep] at hrep <;> simp_all [Tt_isRange, KeyPart.IsRange]
-    · rintro ⟨h1, h2⟩ k hk
+    · intro hall p hp
+      obtain ⟨k, hk⟩ := List.getElem_of_mem hp
+      obtain ⟨r', hr', hrep⟩ := Lemma.Machine.scan_forall₂_get? h k p
+        (by rw [List.getElem?_eq_getElem hk.1, hk.2])
+      have hk' : k < ps.val.length := by simpa using Tt_lt_len_g hr'
+      rw [List.getElem?_eq_getElem hk'] at hr'
+      exact hall k hk' p (by rw [Option.some.inj hr']; exact hrep)
+    · intro hall k hk K' hK'
       obtain ⟨K, hK, hrep⟩ := Tt_F2_get' h k _ (List.getElem?_eq_getElem hk)
-      refine ⟨fun K' hK' => ?_, fun hk1 hrange => ?_⟩
-      · have := (Lemma.Link.HeapSpec.key_part_inj hrep hK').mp rfl
-        rw [← this]; exact h1 K (List.mem_of_getElem? hK)
-      · apply h2 K ((Tt_mem_dropLast _ _).mpr ⟨k, by have := h.length_eq; omega, hK⟩)
-        cases hx : ps.val[k] <;> cases K <;> simp only [hx, KeyPartRep] at hrep <;>
-          simp_all [Tt_isRange, KeyPart.IsRange]
+      rw [← (Lemma.Link.HeapSpec.key_part_inj hrep hK').mp rfl]
+      exact hall K (List.mem_of_getElem? hK)
 
 end Lemma.Link

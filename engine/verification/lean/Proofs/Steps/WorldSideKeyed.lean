@@ -8,9 +8,9 @@ public import Proofs.Steps.PinnedKeyed
 - `side_lookupDistinct`: the table of a well-typed `lookup` is typed at a table type, so a table
   that a typed memo holds there has distinct rows (`ValTyW.keyed`); a key place is typed at a type of
   an element, so a typed memo holds no table there.
-- `side_keyedRangeLast`: the elements of the list of a well-typed `unique` or `index` are instances
+- `side_keyedParts`: the elements of the list of a well-typed `unique` or `index` are instances
   of definitions with the same key parts, so in a typed memo the values of their key places are of
-  these parts, of which only the last may be a range.
+  these parts.
 - `total_keyed`: over a typed memo with an outcome at every place, `unique` and `index` have a
   step. -/
 
@@ -153,16 +153,16 @@ theorem keyed_operandW (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {�
   obtain ⟨ts, hts⟩ : ∃ ts, v.asList? = some ts := by cases hv <;> exact ⟨_, rfl⟩
   exact ⟨ts, hts, valTyW_elems hv hts⟩
 
-/-- **`StepSide.keyedRangeLast`** for a typed memo. -/
-theorem side_keyedRangeLast (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame}
+/-- **`StepSide.keyedParts`** for a typed memo. -/
+theorem side_keyedParts (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A M) {Φ : Frame}
     {x le : Expr} (hx : x = .unique le ∨ x = .index le) {d : Nat} {Γ : Scope} {a : Ann}
     (hP : PlaceTyW w.ctx.prog A ⟨Φ, x⟩ d Γ a) :
     ∀ (v : Value) (ts : List Thunk) (rs : List Place) (os : List Outcome) (xs : List Value),
       M ⟨Φ, le⟩ = some (.val v) → v.asList? = some ts → Keys w.ctx M ts rs os →
       os.mapM Outcome.value? = some xs →
       ∀ rl, w.ctx.prog.parseRows xs.length xs = some rl →
-        ∀ r ∈ rl, Lemma.Link.KeyRangeLast r.2 := by
-  intro v ts rs os xs hm hv hK hxs rl hp r hr
+        Lemma.Link.RowsKeyParts rl := by
+  intro v ts rs os xs hm hv hK hxs rl hp
   obtain ⟨E, s, ps, hs, hk, hop⟩ := keyed_operandW H hM hx hP
   obtain ⟨ts', hts', hts⟩ := hop v hm
   obtain rfl : ts' = ts := Option.some.inj (hts'.symm.trans hv)
@@ -171,12 +171,7 @@ theorem side_keyedRangeLast (H : Hyp w A) {M : Memo} (hM : MemoTyW w.ctx.prog A 
     fun r hr => (hall r hr).2.2
   rw [hp] at hp'
   cases hp'
-  obtain ⟨hdef, hparts, -⟩ := hall r hr
-  obtain ⟨D, hD, hne, hkD⟩ := hk.2 _ hdef
-  obtain ⟨ps', hps', hlast⟩ := (H.setup.planned.htyped.2.2 _ D hD).1.2.2.2.2.2 hne
-  rw [hkD] at hps'
-  cases hps'
-  exact Lemma.Link.Lists.kd_rangeLast_of_parts hparts hlast
+  exact ⟨ps, fun r hr => (hall r hr).2.1⟩
 
 /-- A value of a type of an element of instances is an instance. -/
 theorem valTyW_inst_of {P : Program} {Φ : Frame} {v : Value} {E : Elem} {s : Finset Nat}

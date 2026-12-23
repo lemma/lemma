@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectWorld
 
 public import Proofs.Query.WorldRep
 public import Proofs.Query.RustWays
@@ -76,7 +77,8 @@ theorem emptyRec_exists : ∃ e, eval.query.table.Record.empty = ok e ∧
     e.ways.items.val = [] ∧ e.reads.items.val = [] := by
   have hn : ∃ e, eval.query.table.Record.empty = ok e ∧ e.ways.items.val = [] ∧
       e.reads.items.val = [] := by
-    unfold eval.query.table.Record.empty eval.query.table.Rep.empty eval.query.table.Parts.empty
+    rw [Lemma.Link.QueryTable.empty_record,Lemma.Link.QueryTable.empty_rep]
+    rw [Lemma.Link.QueryTable.empty_parts]
     obtain ⟨s, hs, hsr⟩ := spec_imp_exists QueryTable.idSet_new_spec
     have := hsr.1
     simp only [List.map_eq_nil_iff] at this
@@ -113,74 +115,32 @@ theorem emptyRec_prev {nodes : List ir.program.Node} {heap : eval.heap.Heap} {ps
     simp [ARec.size, ARep.size, ARep.empty, ARep.parts, AParts.size, AParts.empty]
     scalar_tac
 
-/-- The loop of `World::id`: the four vectors of the places padded to the length of the table, not
-finished, not waiting, with
-no record of the round before and nothing asked. -/
-theorem id_loop_spec (pt : eval.query.table.PlaceTable) {N : Nat}
+/-- The state vectors were aligned before insertion. The table gains
+at most one place, so one append per vector restores alignment. -/
+theorem pad_spec (pt : eval.query.table.PlaceTable) {N : Nat}
     (hN : pt.places.val.length = N) (v v1 : alloc.vec.Vec Bool)
     (v2 : alloc.vec.Vec eval.query.table.Record)
     (v3 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place)) {m : Nat}
     (h0 : v.val.length = m) (h1 : v1.val.length = m) (h2 : v2.val.length = m)
-    (h3 : v3.val.length = m) (hm : m ≤ N) :
-    eval.query.world.World.id_loop pt v v1 v2 v3 ⦃ r =>
+    (h3 : v3.val.length = m) (hm : m ≤ N) (one : N ≤ m + 1) :
+    Lemma.Link.WorldStorage.pad pt v v1 v2 v3 ⦃ r =>
       r.1.val = v.val ++ List.replicate (N - m) false ∧
       r.2.1.val = v1.val ++ List.replicate (N - m) false ∧
       r.2.2.1.val = v2.val ++ List.replicate (N - m) emptyRec ∧
       r.2.2.2.val = v3.val ++ List.replicate (N - m) (alloc.vec.Vec.new eval.outcome.Place) ⦄ := by
   have hNmax : N ≤ Usize.max := by rw [← hN]; exact pt.places.property
-  unfold eval.query.world.World.id_loop
-  apply loop.spec_decr_nat
-    (measure := fun q : alloc.vec.Vec Bool × alloc.vec.Vec Bool × alloc.vec.Vec eval.query.table.Record ×
-        alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place) => N - q.1.val.length)
-    (inv := fun q => ∃ j, m + j ≤ N ∧
-      q.1.val = v.val ++ List.replicate j false ∧
-      q.2.1.val = v1.val ++ List.replicate j false ∧
-      q.2.2.1.val = v2.val ++ List.replicate j emptyRec ∧
-      q.2.2.2.val = v3.val ++ List.replicate j (alloc.vec.Vec.new eval.outcome.Place))
-  · rintro ⟨a, a1, a2, a3⟩ ⟨j, hj, e0, e1, e2, e3⟩
-    dsimp only at e0 e1 e2 e3 ⊢
-    unfold eval.query.world.World.id_loop.body
-    have hlen : ∀ {α : Type} (x : alloc.vec.Vec α) (y : List α) (z : α),
-        x.val = y ++ List.replicate j z → y.length = m → x.val.length = m + j := by
-      intro α x y z hx hy
-      rw [hx, List.length_append, List.length_replicate, hy]
-    have l0 := hlen a v.val false e0 h0
-    have l1 := hlen a1 v1.val _ e1 h1
-    have l2 := hlen a2 v2.val _ e2 h2
-    have l3 := hlen a3 v3.val _ e3 h3
-    simp only [eval.query.table.PlaceTable.len, bind_ok]
-    by_cases hlt : alloc.vec.Vec.len a < alloc.vec.Vec.len pt.places
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : m + j < N := by
-        have := hlt
-        simp only [UScalar.lt_equiv, alloc.vec.Vec.len_val] at this
-        simp only [alloc.vec.Vec.length] at this
-        omega
-      obtain ⟨b0, hb0, hb0v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec a false (by omega))
-      obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec a1 false (by omega))
-      obtain ⟨b2, hb2, hb2v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec a2 emptyRec (by omega))
-      obtain ⟨b3, hb3, hb3v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec a3
-        (alloc.vec.Vec.new eval.outcome.Place) (by omega))
-      rw [hb0, bind_ok, hb1, bind_ok, emptyRec_eq, bind_ok, hb2, bind_ok, hb3, bind_ok, spec_ok]
-      refine ⟨⟨j + 1, by omega, ?_, ?_, ?_, ?_⟩, ?_⟩
-      · rw [hb0v, e0, List.append_assoc, List.replicate_succ']
-      · rw [hb1v, e1, List.append_assoc, List.replicate_succ']
-      · rw [hb2v, e2, List.append_assoc, List.replicate_succ']
-      · rw [hb3v, e3, List.append_assoc, List.replicate_succ']
-      · show N - b0.val.length < N - a.val.length
-        rw [hb0v, List.length_append]
-        simp only [List.length_singleton]
-        omega
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hj' : m + j = N := by
-        have := hlt
-        simp only [UScalar.lt_equiv, alloc.vec.Vec.len_val, not_lt] at this
-        simp only [alloc.vec.Vec.length] at this
-        omega
-      have hk : N - m = j := by omega
-      rw [hk]
-      exact ⟨e0, e1, e2, e3⟩
-  · exact ⟨0, by omega, by simp, by simp, by simp, by simp⟩
+  simp only [Lemma.Link.WorldStorage.pad,eval.query.table.PlaceTable.len,bind_ok]
+  by_cases hlt : alloc.vec.Vec.len v < alloc.vec.Vec.len pt.places
+  · have lt : m < N := by simpa [UScalar.lt_equiv,alloc.vec.Vec.len_val,alloc.vec.Vec.length,h0,hN] using hlt
+    obtain ⟨b0,hb0,e0⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v false (by omega))
+    obtain ⟨b1,hb1,e1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v1 false (by omega))
+    obtain ⟨b2,hb2,e2⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v2 emptyRec (by omega))
+    obtain ⟨b3,hb3,e3⟩ := spec_imp_exists (alloc.vec.Vec.push_spec v3
+      (alloc.vec.Vec.new eval.outcome.Place) (by omega))
+    simp only [hlt,↓reduceIte,hb0,hb1,emptyRec_eq,hb2,hb3,bind_ok,spec_ok,show N - m = 1 by omega]
+    exact ⟨e0,e1,e2,e3⟩
+  · have ge : N ≤ m := by simpa [UScalar.lt_equiv,alloc.vec.Vec.len_val,alloc.vec.Vec.length,h0,hN] using hlt
+    simp [hlt,show N - m = 0 by omega]
 
 theorem getElem?_rep_false {xs : List Bool} {k i : Nat} (h : (xs ++ List.replicate k false)[i]? =
     some true) : i < xs.length ∧ xs[i]? = some true := by
@@ -196,10 +156,10 @@ theorem getElem?_rep_false {xs : List Bool} {k i : Nat} (h : (xs ++ List.replica
 the table when the table lacks it, or a stop for the indices. Only the table and the vectors per
 place change: the new places are not finished, not waiting, have no record of the
 round before and nothing is asked. -/
-theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {W : eval.query.world.World}
+theorem world_id_growth {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {W : eval.query.world.World}
     {heap : eval.heap.Heap} {ps : List Place} (hW : WorldCore nodes c w W heap ps)
     {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) :
-    eval.query.world.World.id W p ⦃ r => ∃ ps' n, ps <+: ps' ∧ ps'.length = ps.length + n ∧
+    eval.query.world.World.id W p ⦃ r => ∃ ps' n, (n ≤ 1 ∧ (ρ ∈ ps → n = 0)) ∧ ps <+: ps' ∧ ps'.length = ps.length + n ∧
       WorldCore nodes c w r.2 heap ps' ∧
       r.2 = { W with table := r.2.table, finished := r.2.finished, waiting := r.2.waiting,
                      prev := r.2.prev, asked := r.2.asked } ∧
@@ -211,7 +171,7 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
       match r.1 with
       | .Ok i => ps'[i.val]? = some ρ
       | .Err s => s = .Index ⦄ := by
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   refine spec_bind (QueryTable.placeTable_len_spec hW.table) ?_
   intro n hn
   refine spec_bind (Machine.room_spec n) ?_
@@ -219,7 +179,7 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
   cases rr with
   | Err s =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_err, spec_ok]
-    exact ⟨ps, 0, List.prefix_refl _, by simp, hW, by simp, by simp, by simp, by simp,
+    exact ⟨ps, 0, ⟨by decide,fun _ => rfl⟩, List.prefix_refl _, by simp, hW, by simp, by simp, by simp, by simp,
       by simp, List.prefix_refl _, hrr.1⟩
   | Ok u =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -234,8 +194,8 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
     · obtain ⟨hpt, hid⟩ := hin hm
       dsimp only at hpt hid
       subst hpt
-      refine spec_bind (id_loop_spec W.table hlen W.finished W.waiting W.prev W.asked
-        hW.finishedLen hW.waitingLen hW.prevLen hW.askedLen le_rfl) ?_
+      refine spec_bind (pad_spec W.table hlen W.finished W.waiting W.prev W.asked
+        hW.finishedLen hW.waitingLen hW.prevLen hW.askedLen le_rfl (by omega)) ?_
       rintro ⟨f, wt, rl, a⟩ ⟨e0, e1, e2, e3⟩
       simp only [uncurry]
       rw [spec_ok]
@@ -245,19 +205,19 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
       have erl : rl = W.prev := alloc.vec.Vec.ext _ _ e2
       have ea : a = W.asked := alloc.vec.Vec.ext _ _ e3
       subst ef ewt erl ea
-      exact ⟨ps, 0, List.prefix_refl _, rfl, hW, rfl, by simp, by simp, by simp, by simp,
+      exact ⟨ps, 0, ⟨by decide,fun _ => rfl⟩, List.prefix_refl _, rfl, hW, rfl, by simp, by simp, by simp, by simp,
         List.prefix_refl _, hid⟩
     · obtain ⟨hid, hrep, hpl, r0, hrec, -⟩ := hout hm
       dsimp only at hid hrep hpl hrec
-      refine spec_bind (id_loop_spec pt (N := ps.length + 1) (by rw [hpl]; simp [hlen])
+      refine spec_bind (pad_spec pt (N := ps.length + 1) (by rw [hpl]; simp [hlen])
         W.finished W.waiting W.prev W.asked (m := ps.length) hW.finishedLen hW.waitingLen
-        hW.prevLen hW.askedLen (by omega)) ?_
+        hW.prevLen hW.askedLen (by omega) le_rfl) ?_
       rintro ⟨f, wt, rl, a⟩ ⟨e0, e1, e2, e3⟩
       simp only [uncurry]
       rw [spec_ok]
       have hk : ps.length + 1 - ps.length = 1 := by omega
       rw [hk] at e0 e1 e2 e3
-      refine ⟨ps ++ [ρ], 1, List.prefix_append _ _, by simp, ?_, rfl, e0, e1, e2, e3,
+      refine ⟨ps ++ [ρ], 1, ⟨le_rfl, fun h => (hm h).elim⟩, List.prefix_append _ _, by simp, ?_, rfl, e0, e1, e2, e3,
         by show _ <+: pt.records.val; rw [hrec]; exact List.prefix_append _ _, by simp [hid]⟩
       refine
         { ctx := hW.ctx
@@ -335,6 +295,25 @@ theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} 
           exact ⟨i, hi, hπ⟩
         · rintro ⟨i, hi, hπ⟩
           exact ⟨i, hi, QueryWays.pre_get (List.prefix_append _ _) hπ⟩
+
+theorem world_id_core {nodes : List ir.program.Node} {c : Ctx} {w : Late.World} {W : eval.query.world.World}
+    {heap : eval.heap.Heap} {ps : List Place} (hW : WorldCore nodes c w W heap ps)
+    {p : eval.outcome.Place} {ρ : Place} (hp : PlaceRep nodes heap p ρ) :
+    eval.query.world.World.id W p ⦃ r => ∃ ps' n, ps <+: ps' ∧ ps'.length = ps.length + n ∧
+      WorldCore nodes c w r.2 heap ps' ∧
+      r.2 = { W with table := r.2.table, finished := r.2.finished, waiting := r.2.waiting,
+                     prev := r.2.prev, asked := r.2.asked } ∧
+      r.2.finished.val = W.finished.val ++ List.replicate n false ∧
+      r.2.waiting.val = W.waiting.val ++ List.replicate n false ∧
+      r.2.prev.val = W.prev.val ++ List.replicate n emptyRec ∧
+      r.2.asked.val = W.asked.val ++ List.replicate n (alloc.vec.Vec.new eval.outcome.Place) ∧
+      W.table.records.val <+: r.2.table.records.val ∧
+      match r.1 with
+      | .Ok i => ps'[i.val]? = some ρ
+      | .Err s => s = .Index ⦄ := by
+  refine spec_mono (world_id_growth hW hp) ?_
+  rintro r ⟨ps',n,_,h⟩
+  exact ⟨ps',n,h⟩
 
 /-- **`World::id`** between two calls: the id of a place, added at the end of the table when the
 table lacks it, or a stop for the indices; the world keeps its context, kind and ways and stands

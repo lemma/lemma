@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.SizeWalkInputs
+public import Proofs.Query.DirectInputs
+public import Proofs.Query.RuleTry
 
 public import Proofs.Query.GlobalMarks
 public import Proofs.Query.WalkRows
@@ -6,7 +9,7 @@ public import Proofs.Query.RuleUnits
 public import Proofs.Query.SiteWalk
 public import Proofs.Plan.Pl2Occ
 
-/-! **The children of an instance that the global walk finds** (`World::global_children`,
+/-! **The children of an instance that the global walk finds** (`World::try_global_children`,
 `world.rs`): the own places of a reached instance (`Own`), and an entry for every child (`GChild`),
 with the place that the step to it reads. -/
 
@@ -14,6 +17,7 @@ with the place that the step to it reads. -/
 
 open Classical
 
+open Lemma.plan.occurrences.Direct.Insts
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs Lemma.Link.HeapSpec
 
 namespace Lemma.Link.Globals
@@ -158,6 +162,27 @@ theorem rowLead_iff (hA : Accepted c.prog c.ann) {d l : Nat} {leads : List Bool}
 
 /-! ## The sizes -/
 
+theorem site_size_expr (hS : Setup c c.ann) (hrep : c.Fits)
+    (A1 : At nodes c (wide c) R E id.val π pi W heap ps)
+    {x1 x2 x3 : Usize} {d l : Nat}
+    (hmem : vals3 (x1, x2, x3) ∈ nameableUnits c.prog c.ann d l) :
+    eval.context.Ctx.size_of_expr W.ctx x2 x3 ⦃ ex =>
+      ExprRep nodes ex.val (.sizeOf x2.val x3.val) ⦄ := by
+  obtain ⟨D, hD, ⟨t, ht, e1, row, hrow, e2⟩, hsz⟩ := mem_nameableUnits_def hmem
+  have hN := (hrep.1.2.1.2.2.1 D (List.mem_of_getElem? hD)).2.2 t ht
+  simp only [vals3] at hD e1 e2 hsz
+  obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hsz
+  obtain ⟨D', hD', hsz⟩ := Option.bind_eq_some_iff.mp he
+  have hprog := (A1.env (stage_wide hS)).agree.prog
+  obtain ⟨y, mU, uU, hy, hmU, huU⟩ :=
+    sizeNodes_of_program (c := c) hprog _ D' _ _ e hD' hsz
+  have hmr : NatRep x2 x2.val := ⟨rfl, by rw [e1]; exact hN.1⟩
+  have hur : NatRep x3 x3.val := ⟨rfl, by rw [e2]; exact hN.2 row hrow⟩
+  refine spec_mono (size_of_expr_rep (A1.env (stage_wide hS)).agree.tables hmr hur
+    ⟨y, .sizeOf hy hmU huU⟩) ?_
+  intro ex hex
+  rwa [A1.known.core.nodesEq] at hex
+
 /-- **`World::site_sizes`**: the places of the sizes of the units of the definition of an
 instance. -/
 theorem site_sizes_spec (hS : Setup c c.ann) (hrep : c.Fits)
@@ -165,23 +190,27 @@ theorem site_sizes_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hI : InstanceRep nodes heap i.val I) (hsd : sd.val = I.definition) {d l : Nat}
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     {mine : eval.query.table.IdSet} {T : Place → Prop} (hm : PlacesOf ps mine T) :
-    eval.query.world.World.site_sizes W heap i sd units mine ⦃ r =>
+    eval.query.world.World.site_sizes Lemma_irEvalQueryWorldRoundBuffer W heap i sd units mine () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
-        PlacesOf ps' r.2.2.2 fun σ => T σ ∨ ∃ m u,
+        PlacesOf ps' r.2.2.2.1 fun σ => T σ ∨ ∃ m u,
           (I.definition, m, u) ∈ nameableUnits c.prog c.ann d l ∧
             σ = ⟨I.sizeFrame, .sizeOf m u⟩ ⦄ := by
   have hmax := units.property
   unfold eval.query.world.World.site_sizes eval.query.world.World.site_sizes_loop
   apply loop.spec_decr_nat
-    (measure := fun x => units.val.length - x.2.2.2.val)
-    (inv := fun x => ∃ ps1 n, x.2.2.2.val ≤ units.val.length ∧
+    (measure := fun x => units.val.length - x.2.2.2.2.val)
+    (inv := fun x => ∃ ps1 n, x.2.2.2.2.val ≤ units.val.length ∧
       Move nodes c (wide c) id.val W heap ps x.1 x.2.1 ps1 n ∧ Known nodes c (wide c) R E id.val x.1 x.2.1 ps1 ∧
       PlacesOf ps1 x.2.2.1 fun σ => T σ ∨ ∃ m u,
-        (I.definition, m, u) ∈ (units.val.take x.2.2.2.val).map vals3 ∧
+        (I.definition, m, u) ∈ (units.val.take x.2.2.2.2.val).map vals3 ∧
           σ = ⟨I.sizeFrame, .sizeOf m u⟩)
-  · rintro ⟨W1, heap1, mine1, j⟩ ⟨ps1, n, hj, M, K, h⟩
+  · rintro ⟨W1, heap1, mine1, ⟨⟩, j⟩ ⟨ps1, n, hj, M, K, h⟩
     dsimp only at hj M K h ⊢
     unfold eval.query.world.World.site_sizes_loop.body
+    simp only [Lemma.Link.WorldStorage.try_size_eq,
+      Std.bind_assoc,
+      uncurry,
+      bind_ok]
     by_cases hlt : j < Slice.len units
     · simp only [hlt, ↓reduceIte]
       have hlt' : j.val < units.val.length := by simpa using hlt
@@ -201,23 +230,11 @@ theorem site_sizes_spec (hS : Setup c c.ann) (hrep : c.Fits)
         have hmem : vals3 (x1, x2, x3) ∈ nameableUnits c.prog c.ann d l := by
           rw [← hu]
           exact List.mem_map_of_mem (List.mem_of_getElem? hx)
-        obtain ⟨D, hD, ⟨t, ht, e1, row, hrow, e2⟩, hsz⟩ := mem_nameableUnits_def hmem
-        have hN := (hrep.1.2.1.2.2.1 D (List.mem_of_getElem? hD)).2.2 t ht
-        simp only [vals3] at hD e1 e2 hsz
-        obtain ⟨e, he⟩ := Option.isSome_iff_exists.mp hsz
-        obtain ⟨D', hD', hsz⟩ := Option.bind_eq_some_iff.mp he
-        have hprog := (A1.env (stage_wide hS)).agree.prog
-        obtain ⟨y, mU, uU, hy, hmU, huU⟩ :=
-          sizeNodes_of_program (c := c) hprog _ D' _ _ e hD' hsz
-        have hmr : NatRep x2 x2.val := ⟨rfl, by rw [e1]; exact hN.1⟩
-        have hur : NatRep x3 x3.val := ⟨rfl, by rw [e2]; exact hN.2 row hrow⟩
-        refine spec_bind (size_of_expr_rep (A1.env (stage_wide hS)).agree.tables hmr hur
-          ⟨y, .sizeOf hy hmU huU⟩) ?_
+        refine spec_bind (site_size_expr hS hrep A1 hmem) ?_
         intro ex hex
-        rw [K.core.nodesEq] at hex
         refine spec_bind (size_read_spec A1 (heapExtends_instance M.step.heap hI) hex h) ?_
         rintro ⟨r, W2, heap2, mine2⟩ hr
-        simp only [uncurry]
+        simp only
         cases r with
         | Err h =>
           simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -269,11 +286,11 @@ theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Fits)
     {s : eval.query.world.Reached} (hs : InstanceRep nodes heap s.«instance».val I)
     (hr : PlacesOf ps s.reads fun _ => False) {sd : Usize} (hsd : sd.val = I.definition) {d l : Nat}
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) :
-    eval.query.world.World.global_apps W heap sd s leads (alloc.vec.Vec.new _) ⦃ r =>
+    eval.query.world.World.global_apps Lemma_irEvalQueryWorldRoundBuffer W heap sd s leads (alloc.vec.Vec.new _) () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ n,
           EdgeLeads c d l I.definition (.application n) ∧
-          AppChild (c.widening c.ann) P I n J ρ) r.2.2.2.val ∧ KidsRoom r.2.2.2.val.length ⦄ := by
+          AppChild (c.widening c.ann) P I n J ρ) r.2.2.2.1.val ∧ KidsRoom r.2.2.2.1.val.length ⦄ := by
   have hbig := usize_big
   have hacc : Accepted c.prog c.ann := hS.planned.toAccepted
   have hctx : CtxRep W.ctx heap c := A.known.core.ctx
@@ -293,15 +310,15 @@ theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Fits)
     rw [← hes]
   unfold eval.query.world.World.global_apps_loop
   apply loop.spec_decr_nat
-    (measure := fun x => es.val.length - x.2.2.2.val)
-    (inv := fun x => ∃ ps1 n, x.2.2.2.val ≤ es.val.length ∧
+    (measure := fun x => es.val.length - x.2.2.2.2.val)
+    (inv := fun x => ∃ ps1 n, x.2.2.2.2.val ≤ es.val.length ∧
       Move nodes c (wide c) id.val W heap ps x.1 x.2.1 ps1 n ∧ Known nodes c (wide c) R E id.val x.1 x.2.1 ps1 ∧
-      Kids nodes x.2.1 ps1 (fun _ => False) (fun J ρ => ∃ e ∈ es.val.take x.2.2.2.val,
+      Kids nodes x.2.1 ps1 (fun _ => False) (fun J ρ => ∃ e ∈ es.val.take x.2.2.2.2.val,
         e.key.1.val = I.definition ∧
         EdgeLeads c d l I.definition (.application e.key.2.1.val) ∧
         AppChild (c.widening c.ann) P I e.key.2.1.val J ρ) x.2.2.1.val ∧
       KidsRoom x.2.2.1.val.length)
-  · rintro ⟨W1, heap1, out, j⟩ ⟨ps1, n, hj, M, K, hk, hol⟩
+  · rintro ⟨W1, heap1, out, ⟨⟩, j⟩ ⟨ps1, n, hj, M, K, hk, hol⟩
     dsimp only at hj M K hk hol ⊢
     unfold eval.query.world.World.global_apps_loop.body
     have hlen : (alloc.vec.Vec.len es).val = es.val.length := by simp
@@ -380,10 +397,16 @@ theorem global_apps_spec (hS : Setup c c.ann) (hrep : c.Fits)
             · cases h
               exact ⟨rfl, app_name_lt hacc.hshaped hrep h2⟩
             · cases h
+          simp only [Lemma.Link.WorldStorage.try_app_eq,
+            Lemma.Size.direct_push_reached,
+            Std.bind_assoc,
+            uncurry,
+            bind_ok,
+            eval.query.astep.lists.allocated]
           refine spec_bind (app_children_spec hS hrep A1 (hr0.1.mono (by omega)) hnl hi
             (heapExtends_instance M.step.heap hs) (hr.mono M.step.places) hk2) ?_
           rintro ⟨r, W2, heap2⟩ hq
-          simp only [uncurry]
+          simp only
           cases r with
           | Err h =>
             simp only [bind_ok, from_halt, spec_ok]
@@ -464,9 +487,9 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hD : c.prog.definitions[I.definition]? = some D) (hmi : mi.val < D.members.length) {d l : Nat}
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) {mine : eval.query.table.IdSet}
     {T : Place → Prop} (hm : PlacesOf ps mine T) :
-    eval.query.world.World.global_rows W heap i mi leads mine ⦃ r =>
+    eval.query.world.World.global_rows Lemma_irEvalQueryWorldRoundBuffer W heap i mi leads mine () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => T σ ∨ ∃ lab, RowsAt c d l I.definition D mi.val lab ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => T σ ∨ ∃ lab, RowsAt c d l I.definition D mi.val lab ∧
           ListRead (c.widening c.ann) I D lab σ) ∧
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ lab,
           RowsAt c d l I.definition D mi.val lab ∧
@@ -493,9 +516,9 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     exact (of_decide_eq_true h1).symm
   -- a member that gives nothing
   have hnone : (¬ ∃ lab, RowsAt c d l I.definition D mi.val lab) →
-      eval.query.world.World.first_rows W heap i lab false mine ⦃ r =>
+      eval.query.world.World.first_rows Lemma_irEvalQueryWorldRoundBuffer W heap i lab false mine () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => T σ ∨ ∃ lab, RowsAt c d l I.definition D mi.val lab ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => T σ ∨ ∃ lab, RowsAt c d l I.definition D mi.val lab ∧
           ListRead (c.widening c.ann) I D lab σ) ∧
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ lab,
           RowsAt c d l I.definition D mi.val lab ∧
@@ -503,6 +526,12 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
         t.val.length ≤ heapRoom + 1 ⦄ := by
     intro hno
     unfold eval.query.world.World.first_rows
+    simp only [Lemma.Size.direct_rows_place,
+      Std.bind_assoc,
+      uncurry,
+      bind_ok,
+      eval.query.astep.lists.allocated,
+      Lemma.Link.QueryWorld.branch_ok']
     simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
     refine A.ok ⟨hm.congr fun σ => ⟨fun h => h.elim _root_.id ?_, Or.inl⟩,
       Kids.none ?_, by simp [alloc.vec.Vec.new]⟩
@@ -550,12 +579,18 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     exact ((hrep.1.2.1.2.2.1 D (List.mem_of_getElem? hD)).1 mm (List.mem_of_getElem? hmm)).1
   simp only [hiff]
   unfold eval.query.world.World.first_rows
+  simp only [Lemma.Size.direct_rows_place,
+    Std.bind_assoc,
+    uncurry,
+    bind_ok,
+    eval.query.astep.lists.allocated,
+    Lemma.Link.QueryWorld.branch_ok']
   simp only [↓reduceIte]
   refine spec_bind (rows_place_spec hS A (hfit.mono (by omega)) hI hl) ?_
   rintro ⟨o, heap1⟩ ⟨hg1, ho⟩
   dsimp only at hg1 ho
   obtain ⟨M1, A1⟩ := A.grew hg1
-  simp only [uncurry]
+  simp only
   cases o with
   | none =>
     simp only [spec_ok]
@@ -573,9 +608,17 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
   cases hmm'
   simp only
   unfold eval.query.world.World.lead_rows
+  simp only [Lemma.Link.WorldStorage.try_insert_eq,
+    Lemma.Link.QueryTable.direct_new_ids,
+    Lemma.Link.WorldStorage.try_row_eq,
+    Std.bind_assoc,
+    uncurry,
+    bind_ok,
+    eval.query.astep.lists.allocated,
+    Lemma.Link.QueryWorld.branch_ok']
   refine spec_bind (insert_id_spec A1 hp hm) ?_
   rintro ⟨r, W2, mine2⟩ hr
-  simp only [uncurry]
+  simp only
   cases r with
   | Err h =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -598,7 +641,7 @@ theorem global_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     obtain ⟨f, he, -⟩ := hE
     exact ⟨f, (siteEdge_label_ty (w := c.widening c.ann) hD hmem he).2⟩
   rintro ⟨r, W3, heap3⟩ hr
-  simp only [uncurry, spec_ok]
+  simp only [spec_ok]
   cases r with
   | Err h => exact hr.err.after (M1.trans M2)
   | Ok t =>
@@ -621,9 +664,9 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (hD : c.prog.definitions[I.definition]? = some D) {d l : Nat}
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) {mine : eval.query.table.IdSet}
     {T : Place → Prop} (hm : PlacesOf ps mine T) :
-    eval.query.world.World.global_member_rows W heap i sd leads mine ⦃ r =>
+    eval.query.world.World.global_member_rows Lemma_irEvalQueryWorldRoundBuffer W heap i sd leads mine () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
-        PlacesOf ps' r.2.2.2 (fun σ => T σ ∨ ∃ lab, EdgeLeads c d l I.definition (.label lab) ∧
+        PlacesOf ps' r.2.2.2.1 (fun σ => T σ ∨ ∃ lab, EdgeLeads c d l I.definition (.label lab) ∧
           ListRead (c.widening c.ann) I D lab σ) ∧
         Kids nodes r.2.2.1 ps' (fun _ => False) (fun J ρ => ∃ lab,
           EdgeLeads c d l I.definition (.label lab) ∧
@@ -635,16 +678,16 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
   intro count hcount
   unfold eval.query.world.World.global_member_rows_loop
   apply loop.spec_decr_nat
-    (measure := fun x => count.val - x.2.2.2.2.val)
-    (inv := fun x => ∃ ps1 n, x.2.2.2.2.val ≤ count.val ∧
+    (measure := fun x => count.val - x.2.2.2.2.2.val)
+    (inv := fun x => ∃ ps1 n, x.2.2.2.2.2.val ≤ count.val ∧
       Move nodes c (wide c) id.val W heap ps x.1 x.2.1 ps1 n ∧ Known nodes c (wide c) R E id.val x.1 x.2.1 ps1 ∧
-      PlacesOf ps1 x.2.2.1 (fun σ => T σ ∨ ∃ mi lab, mi < x.2.2.2.2.val ∧
+      PlacesOf ps1 x.2.2.1 (fun σ => T σ ∨ ∃ mi lab, mi < x.2.2.2.2.2.val ∧
         RowsAt c d l I.definition D mi lab ∧ ListRead (c.widening c.ann) I D lab σ) ∧
-      Kids nodes x.2.1 ps1 (fun _ => False) (fun J ρ => ∃ mi lab, mi < x.2.2.2.2.val ∧
+      Kids nodes x.2.1 ps1 (fun _ => False) (fun J ρ => ∃ mi lab, mi < x.2.2.2.2.2.val ∧
         RowsAt c d l I.definition D mi lab ∧
-        RowChild (c.widening c.ann) P I lab none J ρ) x.2.2.2.1.val ∧
-      KidsRoom x.2.2.2.1.val.length)
-  · rintro ⟨W1, heap1, mine1, out, j⟩ ⟨ps1, n, hj, M, K, hm1, hk, hol⟩
+        RowChild (c.widening c.ann) P I lab none J ρ) x.2.2.2.2.1.val ∧
+      KidsRoom x.2.2.2.2.1.val.length)
+  · rintro ⟨W1, heap1, mine1, ⟨⟩, out, j⟩ ⟨ps1, n, hj, M, K, hm1, hk, hol⟩
     dsimp only at hj M K hm1 hk hol ⊢
     unfold eval.query.world.World.global_member_rows_loop.body
     by_cases hlt : j < count
@@ -672,7 +715,7 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
       have hol1 : out.val.length ≤ heapRoom := by simpa using hr1
       refine spec_bind (global_rows_spec hS hrep A1 hr0.1 hnl hi
         (heapExtends_instance M.step.heap hI) hD (by omega) hL hm1) ?_
-      rintro ⟨r, W2, heap2, mine2⟩ hq
+      rintro ⟨r, W2, heap2, mine2, ⟨⟩⟩ hq
       simp only [uncurry]
       cases r with
       | Err h =>
@@ -683,6 +726,8 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
       obtain ⟨ps2, k, M2, K2, hm2, hk2, htl⟩ := hq
       dsimp only at M2 K2 hm2 hk2 htl
       have hdv : (alloc.vec.Vec.deref t).val = t.val := by simp [alloc.vec.Vec.deref]
+      simp only [Lemma.Size.direct_push_reached,Std.bind_assoc,uncurry,bind_ok,
+        eval.query.astep.lists.allocated]
       refine spec_bind (push_reached_spec out (alloc.vec.Vec.deref t)
         (by rw [hdv]; exact kids_reads hk2) K2.core.placesRoom (by rw [hdv]; omega)) ?_
       rintro out2 ⟨ys, ho2, hys⟩
@@ -743,9 +788,9 @@ theorem global_member_rows_spec (hS : Setup c c.ann) (hrep : c.Fits)
   · exact ⟨ps, 0, by simp, A.refl, A.known, hm.congr fun σ => by simp, Kids.none (by simp),
       by simp [alloc.vec.Vec.new]⟩
 
-/-! ## `global_children` -/
+/-! ## `try_global_children` -/
 
-/-- **`World::global_children`**: the own places of a reached instance, and an entry for every
+/-- **`World::try_global_children`**: the own places of a reached instance, and an entry for every
 child of it. -/
 theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     (A : At nodes c (wide c) R E id.val π pi W heap ps) (hnl : ¬ LeafW (c.widening c.ann) π) {P : Key}
@@ -754,9 +799,9 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     {units : Slice (Usize × Usize × Usize)} (hu : UnitsOk c d l units.val)
     {leads : Slice Bool} (hL : LeadsOk c d l leads.val) {mine : eval.query.table.IdSet}
     (hm : PlacesOf ps mine fun _ => False) :
-    eval.query.world.World.global_children W heap i units leads mine ⦃ r =>
+    eval.query.world.World.try_global_children Lemma_irEvalQueryWorldRoundBuffer W heap i units leads mine () ⦃ r =>
       Post nodes c (wide c) R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun t ps' =>
-        PlacesOf ps' r.2.2.2 (Own (c.widening c.ann) d l I) ∧
+        PlacesOf ps' r.2.2.2.1 (Own (c.widening c.ann) d l I) ∧
         Kids nodes r.2.2.1 ps' (fun _ => False) (GChild (c.widening c.ann) d l I) t.val ∧
         t.val.length ≤ Usize.max / 2 + 2 ^ 22 ⦄ := by
   have hbig := usize_big
@@ -764,7 +809,7 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
     have hlt := site_def_lt hS.planned.toAccepted
       (Walk.ainst_site (planned_of hS) hS.intake hi)
     exact ⟨_, List.getElem?_eq_getElem hlt⟩
-  unfold eval.query.world.World.global_children
+  unfold eval.query.world.World.try_global_children
   refine spec_bind (world_room_spec A.known.core) ?_
   intro r0 hr0
   cases r0 with
@@ -777,7 +822,7 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
   refine spec_bind (gv_instance_definition hI) ?_
   intro sd hsd
   refine spec_bind (site_sizes_spec hS hrep A hI hsd.1 hu hm) ?_
-  rintro ⟨r, W1, heap1, mine1⟩ hr
+  rintro ⟨r, W1, heap1, mine1, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err h => simp only [bind_ok, from_halt, spec_ok]; exact hr.err
@@ -786,11 +831,13 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
   obtain ⟨ps1, n1, M1, K1, hm1⟩ := hr
   dsimp only at M1 K1 hm1
   have A1 := A.next M1 K1
+  simp only [Lemma.Link.QueryTable.direct_new_ids,Std.bind_assoc,uncurry,bind_ok,
+    eval.query.astep.lists.allocated]
   refine spec_bind idSet_new_spec ?_
   intro s0 hs0
   refine spec_bind (global_apps_spec hS hrep A1 hnl hi (s := { «instance» := i, reads := s0 })
     (heapExtends_instance M1.step.heap hI) (PlacesOf.empty hs0) hsd.1 hL) ?_
-  rintro ⟨r, W2, heap2, out⟩ hr
+  rintro ⟨r, W2, heap2, out, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err h => simp only [bind_ok, from_halt, spec_ok]; exact hr.err.after M1
@@ -802,7 +849,7 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
   have M12 := M1.trans M2
   refine spec_bind (global_member_rows_spec hS hrep A2 hnl hi
     (heapExtends_instance M12.step.heap hI) hsd.1 hD hL (hm1.mono M2.step.places)) ?_
-  rintro ⟨r, W3, heap3, mine3⟩ hr
+  rintro ⟨r, W3, heap3, mine3, ⟨⟩⟩ hr
   simp only [uncurry]
   cases r with
   | Err h => simp only [bind_ok, from_halt, spec_ok]; exact hr.err.after M12
@@ -811,6 +858,7 @@ theorem global_children_spec (hS : Setup c c.ann) (hrep : c.Fits)
   obtain ⟨ps3, n3, M3, K3, hm3, hk3, hl3⟩ := hr
   dsimp only at M3 K3 hm3 hk3 hl3
   have hdv : (alloc.vec.Vec.deref t).val = t.val := by simp [alloc.vec.Vec.deref]
+  simp only [Lemma.Size.direct_push_reached,Std.bind_assoc,uncurry,bind_ok]
   refine spec_bind (push_reached_spec out (alloc.vec.Vec.deref t)
     (by rw [hdv]; exact kids_reads hk3) K3.core.placesRoom (by rw [hdv]; omega)) ?_
   rintro out2 ⟨ys, ho2, hys⟩

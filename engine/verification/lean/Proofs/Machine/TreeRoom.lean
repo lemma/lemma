@@ -399,7 +399,7 @@ theorem push_items_spec (w : eval.stacks.IdStack) (items : Slice Usize)
         step as ⟨x, hx⟩
         obtain ⟨w2,push,hok2, htop2, hids2⟩ := spec_imp_exists
           (idstack_push_fits w1 (heapRoom + 2) x hok1 (by omega) (by omega))
-        simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+        simp only [Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,
           push,uncurry,bind_ok]
         step as ⟨i2, hi2⟩
         refine ⟨by omega, hok2, ?_, by omega, by omega⟩
@@ -422,7 +422,7 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
   unfold eval.request.Request.nested_room
   step with idstack_new as ⟨w0, h01, h02, h03⟩
   have hok0 : IdStackOk w0 (heapRoom + 2) := ⟨by rw [h02, h03]; simp, by rw [h03]; simp⟩
-  simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push, Std.bind_assoc]
+  simp only [Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push, Std.bind_assoc]
   step with idstack_push_fits w0 (heapRoom + 2) v hok0 (by omega) (by omega)
     as ⟨w1, hok1, htop1, hids1⟩
   simp only [core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
@@ -517,7 +517,7 @@ theorem nested_room_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v 
             (idstack_push_fits w1' (heapRoom + 2) a hok1' (by omega) (by omega))
           obtain ⟨w3,push',hok3,htop3,hids3⟩ := spec_imp_exists
             (idstack_push_fits w2 (heapRoom + 2) b hok2 (by omega) (by omega))
-          simp only [eval.context.DirectSearch.Insts.Lemma_irEvalContextSearchBuffer.push,
+          simp only [Lemma.plan.occurrences.Direct.Insts.Lemma_irEvalContextSearchBuffer.push,
             push,push',uncurry,bind_ok,spec_ok]
           have hnew : StackVals rq.values.val heap w3 (yb :: ya :: ys') := by
             unfold StackVals
@@ -587,7 +587,7 @@ theorem sub_leaf {y rv : ReqVal} (hp : rv.parts = []) (h : ReqVal.Sub y rv) : y 
   · exact heq.symm
   · rw [hp] at hw; cases hw
 
-private theorem tree_walk_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
+theorem tree_walk_spec {rq : eval.request.Request} {heap : eval.heap.Heap} {v : Usize}
     {rv : ReqVal} (hrep : ReqValRep rq.values.val heap v.val rv) :
     eval.request.Request.try_tree_room directSearch rq v () ⦃ r => match r.1 with
       | .Ok _ => ReqStepRoom rv

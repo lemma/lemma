@@ -223,7 +223,10 @@ theorem ExprRoom.of_fits {P : Program} (h : P.Fits) : ExprRoom P := by
   have h1 := h.items
   have h2 := partRoom_eq
   obtain ⟨es, all, count⟩ := Program.expressions_spec h.2.2.1
-  exact ⟨fun e he => by have := h.parts he; omega, es, all, by omega⟩
+  have total := h.1
+  rw [wordLimit_usize] at total
+  unfold Program.size at total
+  exact ⟨fun e he => by have := h.parts he; omega, ⟨es, all, by omega⟩, by omega⟩
 
 theorem StepInput.of_fits {c : Ctx} (h : c.Fits) : StepInput c :=
   ⟨h.1.2, h.2.1, h.2.2, .of_fits h.1, .of_fits h.1⟩

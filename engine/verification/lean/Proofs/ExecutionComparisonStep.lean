@@ -75,7 +75,7 @@ theorem StrictHost.paired (b : StrictHost host m live)
   | arithmetic active side =>
     obtain ⟨writes,charge,next,call⟩ := b.primitive (op := op)
       (vs := Array.to_slice (Array.make 2#usize [a,b'])) (xs := [x,y])
-      width here paid env wf fr room (by rw [exact_step_arity]; exact congrArg ok active)
+      width here paid env wf fr room (by rw [arithmetic_step_arity]; exact congrArg ok active)
       (by simp [ValuesRep,Array.make,Array.to_slice,left,right])
       (side _ _ gets rfl) ordinary
     exact ⟨writes,.applied rfl active (.comparison .empty) charge,next,call⟩

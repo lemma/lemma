@@ -111,7 +111,7 @@ theorem PickOut.sound {w : World} (S : w.Sound) {t : Thunk} {o : Outcome} :
 theorem ElemFrom.sound {w : World} (S : w.Sound) {π : Place} {t : Thunk} :
     ElemFrom w π t → Ir.ElemFrom w.toWorld π t
   | .list h hv ht _ => .list (MayOut.sound S h) hv ht
-  | .lateRows _ hb hD hm hs hT => .list (v := .list [.ready (.inst (.mk _ rowPath []))])
+  | .lateRows _ hb hD hm hs hT => .list (v := .list [.ready (.inst (w.toWorld.possibleRow _ _ _))])
       (.step (M := fun _ => none) (.supplied hb hD hm hs (.rows hT)) (by simp)) rfl (by simp)
   | .map h₁ hp => .map (MayOut.sound S h₁) hp
   | .pass hr hf ht => .pass (MayRead'.sound S hr) hf (ElemFrom.sound S ht)

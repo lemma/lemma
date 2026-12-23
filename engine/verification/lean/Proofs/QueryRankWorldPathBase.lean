@@ -36,7 +36,7 @@ theorem RKP.argument_mem {i : Instance} {l : Nat} {t : Thunk} (h : i.argument l 
 /-- The argument that binds a member of a good instance is a good place below the member. -/
 theorem RKP.goodI_arg {i : Instance} {l : Nat} {t : Thunk} (hi : GoodI w A i)
     (h : i.argument l = some t) :
-    ∃ e Ψ, t = .pending e Ψ ∧ GoodP w A ⟨Ψ, e⟩ ∧ rankW w A ⟨Ψ, e⟩ < (A.member i.definition l).rank := by
+    ∃ e Ψ, t = .pending e Ψ ∧ GoodP w A ⟨Ψ, e⟩ ∧ w.argumentBelow A ⟨Ψ, e⟩ i.definition i.path (A.member i.definition l).rank := by
   have hm := RKP.argument_mem h
   cases hi with
   | mk hr _ _ ha =>
@@ -58,9 +58,13 @@ theorem RKP.lt_given (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} 
 /-- A good place whose rank is below the member of a `given` is below it. -/
 theorem RKP.good_lt_given (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {fb : Option Expr} {ρ : Place}
     (hg : GoodP w A ⟨Φ, .given l fb⟩) (hnl : ¬ LeafW w ⟨Φ, .given l fb⟩) (hρ : GoodP w A ρ)
-    (hlt : rankW w A ρ < (A.member Φ.instance.definition l).rank) :
-    μ w A ρ < μ w A ⟨Φ, .given l fb⟩ :=
-  RKP.lt_given H hg hnl (tiedW_least hρ.inv.1) hlt
+    (hlt : w.argumentBelow A ρ Φ.instance.definition Φ.instance.path (A.member Φ.instance.definition l).rank) :
+    μ w A ρ < μ w A ⟨Φ, .given l fb⟩ := by
+  refine mu_lt hg.inv.1 hnl fun r l0 h => ?_
+  obtain ⟨h1, -⟩ := tiedW_given H h
+  refine ⟨_, _, tiedW_least hρ.inv.1, ?_⟩
+  rw [h1]
+  exact hlt.imp_right Or.inl
 
 /-- The fallback of a good `given` is good and below it, when the `given` is no leaf. -/
 theorem RKP.fallback_lt (H : TS.Hyp w A) {Φ : Frame} {l : Nat} {f : Expr}

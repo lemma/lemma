@@ -53,7 +53,7 @@ theorem supplied_read {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (hr : w₁.ctx.req (Φ.keyOf l) = some rv) (hsh : Shape w₁.ctx Φ.instance.definition l m.ty rv)
     (hf : rv.Names f) (hu : ∃ rs', UnitReads w₂ f rs' ∧ ∀ r ∈ rs, ∃ r' ∈ rs', PRel w₂ r r')
     (hρ : ρ ∈ rs) : ∃ ρ₂, PRel w₂ ρ ρ₂ ∧ MayRead' w₂ ⟨Ψ, .given l fb⟩ ρ₂ := by
-  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l).mp hb
+  have hb₂ := (IRel.argument_none (FRel.instance hΦ) l) hb
   have hD₂ := def_sim hW (FRel.instance hΦ) hD
   have hsh₂ : Shape w₂.ctx Ψ.instance.definition l m.ty rv := by
     rw [IRel.definition (FRel.instance hΦ)]
@@ -205,7 +205,7 @@ theorem sim_mayOut {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       sim_elemFrom hW hnf ht hagL hokL (π₂ := ⟨Ψl', _⟩) ⟨rfl, hFl⟩
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨Ψl', hk₂, hFl⟩ := bound_zero hΦ hk
-    exact element_cov hk₂ (hel Ψl' hFl) ho hF
+    exact element_cov hW hk₂ (hel Ψl' hFl) ho hF
   | .pick hx h₁ hp ht ho => by
     have hagL := hag.dep (.pick .here hx)
     have hokL := hok.dep (.pick .here hx)
@@ -218,7 +218,7 @@ theorem sim_mayOut {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       sim_elemFrom hW hnf ht hagL hokL (π₂ := ⟨Ψ, _⟩) ⟨rfl, hΦ⟩
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨o₁', h₁', hp'⟩ := Covered.mayBePresent (hc₁ Ψ hΦ) hp
-    exact pick_cov hx h₁' hp' (hel Ψ hΦ) ho hF
+    exact pick_cov hW hx h₁' hp' (hel Ψ hΦ) ho hF
   | .pickFree hx h₁ hp hv => by
     have hc₁ := fun Ψ (hΦ : FRel w₂ _ Ψ) => sim_mayOut hW hnf h₁ (hag.dep (.pick .here hx))
       (hok.dep (.pick .here hx)) (π₂ := ⟨Ψ, _⟩) ⟨rfl, hΦ⟩
@@ -263,6 +263,7 @@ theorem sim_mayRead {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨Ψl', hk₂, hFl⟩ := bound_zero hΦ hk
     cases hel Ψl' hFl with
+    | ordinary hw _ _ => exact absurd hw hnf.1
     | @pending _ _ Φt Ψt hEF hF => exact ⟨⟨Ψt, e⟩, ⟨rfl, hF⟩, .element hk₂ hEF⟩
   | .pick (e := e) hx h₁ hp ht => by
     have hagL := hag.dep (.pick .here hx)
@@ -274,6 +275,7 @@ theorem sim_mayRead {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨o₁', h₁', hp'⟩ := Covered.mayBePresent (hc₁ Ψ hΦ) hp
     cases hel Ψ hΦ with
+    | ordinary hw _ _ => exact absurd hw hnf.1
     | @pending _ _ Φt Ψt hEF hF => exact ⟨⟨Ψt, e⟩, ⟨rfl, hF⟩, .pick hx h₁' hp' hEF⟩
   | .keyElem (e := e) hx h₁ hp ht => by
     have hagL := hag.read (keyList_read hx h₁ hp)
@@ -285,6 +287,7 @@ theorem sim_mayRead {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨o₁', h₁', hp'⟩ := Covered.mayBePresent (hc₁ Ψ hΦ) hp
     cases hel Ψ hΦ with
+    | ordinary hw _ _ => exact absurd hw hnf.1
     | @pending _ _ Φt Ψt hEF hF => exact ⟨⟨Ψt, e⟩, ⟨rfl, hF⟩, .keyElem hx h₁' hp' hEF⟩
   | .keyPlace hx h₁ hp ht hj hk hρ => by
     have hagL := hag.read (keyList_read hx h₁ hp)
@@ -298,7 +301,7 @@ theorem sim_mayRead {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun e Φ' heq => by subst heq; exact hokL.dep (.elem .here ht)) htr
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
     obtain ⟨o₁', h₁', hp'⟩ := Covered.mayBePresent (hc₁ Ψ hΦ) hp
-    obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst (hel Ψ hΦ) hj hF
+    obtain ⟨t'', j', hEF, hFo, hIj, -⟩ := elem_inst hW (hel Ψ hΦ) hj hF
     obtain ⟨ps', hk', hf⟩ := keyPlaces_rel hIj hk
     rw [hW.prog] at hk'
     obtain ⟨r', hr'', hpr⟩ := Lemma.Link.QuerySearch.forall₂_mem_left hf hρ
@@ -325,7 +328,7 @@ theorem sim_elemFrom {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     exact .pending (.map h₁' hp') (.keep hΦ (.pending hΦ))
   | .pass hr hf ht => by
     obtain ⟨ρ₂, hpr, hrd⟩ := sim_mayRead hW hnf hr hag hok hπ
-    obtain ⟨ρ₂', hpr', hrd', hf'⟩ := (hok.at hπ).pass _ ρ₂ hr hf hpr hrd
+    obtain ⟨ρ₂', hpr', hrd', hf'⟩ := (hok.at hπ).pass _ ρ₂ (fun h => absurd h hnf.1) hr hf hpr hrd
     exact ElemCov.pass hrd' hf' (sim_elemFrom hW hnf ht (hag.read hr) (hok.read hr) hpr')
   | .member (Φ := Φ) (e := e) (l := l) (ds := ds) (ty := ty) (j := j) (m := m) hj hD hm hr ht => by
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
@@ -354,7 +357,7 @@ theorem sim_elemFrom {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       sim_elemFrom hW hnf ht (hag.dep (.elem (.pick .here hx) hl))
         (hok.dep (.elem (.pick .here hx) hl)) (π₂ := ⟨Ψ₂, e⟩) ⟨rfl, hΨ⟩
     obtain ⟨Φ₂, rfl, hΦ⟩ := prel_mk hπ
-    exact QuerySimElem.sim_picked hx hp (ihO Φ₂ hΦ) (ihL Φ₂ hΦ) ihT
+    exact QuerySimElem.sim_picked hx hp (ihO Φ₂ hΦ) (ihL Φ₂ hΦ) (fun h => absurd h hnf.1) ihT
   | .head (l := l) (e := e) hl hv ho ht => by
     have hdE : World.Dep w₁ _ ⟨_, e⟩ := .elem (.pick (x := .first l) .here rfl) (.list hl hv List.mem_cons_self)
     have ihO := fun Φ₂ (hΦ : FRel w₂ _ Φ₂) => sim_mayOut hW hnf hl (hag.dep (.pick (x := .first l) .here rfl))
@@ -364,7 +367,7 @@ theorem sim_elemFrom {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have ihT := fun Ψ₂ (hΨ : FRel w₂ _ Ψ₂) =>
       sim_elemFrom hW hnf ht (hag.dep hdE) (hok.dep hdE) (π₂ := ⟨Ψ₂, e⟩) ⟨rfl, hΨ⟩
     obtain ⟨Φ₂, rfl, hΦ⟩ := prel_mk hπ
-    exact QuerySimElem.sim_head hv (ihO Φ₂ hΦ) ihE ihT
+    exact QuerySimElem.sim_head hv (ihO Φ₂ hΦ) ihE (fun h => absurd h hnf.1) ihT
   | .tail (l := l) (e := e) hl hv hlt ho ht => by
     have hdE : World.Dep w₁ _ ⟨_, e⟩ :=
       .elem (.pick (x := .last l) .here rfl) (.list hl hv (List.mem_of_getLast? hlt))
@@ -375,7 +378,7 @@ theorem sim_elemFrom {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have ihT := fun Ψ₂ (hΨ : FRel w₂ _ Ψ₂) =>
       sim_elemFrom hW hnf ht (hag.dep hdE) (hok.dep hdE) (π₂ := ⟨Ψ₂, e⟩) ⟨rfl, hΨ⟩
     obtain ⟨Φ₂, rfl, hΦ⟩ := prel_mk hπ
-    exact QuerySimElem.sim_tail hv hlt (ihO Φ₂ hΦ) ihE ihT
+    exact QuerySimElem.sim_tail hv hlt (ihO Φ₂ hΦ) ihE (fun h => absurd h hnf.1) ihT
   | .found (l := l) (cond := cond) (e := e) (k := k) (o := o) hl hv hk hf hc hch ho ht => by
     have hA := ElemReads.found_aStep hl hv hk hf hc hch (o := o)
     have hrs := ElemReads.single_reads ho
@@ -397,7 +400,7 @@ theorem sim_elemFrom {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have ihT := fun Ψ₂ (hΨ : FRel w₂ _ Ψ₂) =>
       sim_elemFrom hW hnf ht (hag.dep hdE) (hok.dep hdE) (π₂ := ⟨Ψ₂, e⟩) ⟨rfl, hΨ⟩
     obtain ⟨Φ₂, rfl, hΦ⟩ := prel_mk hπ
-    exact QuerySimElem.sim_found hv hk (ihO Φ₂ hΦ) (ihF Φ₂ hΦ) (ihC Φ₂ hΦ) (hW.fix₂ _) ihE ihT
+    exact QuerySimElem.sim_found hv hk (ihO Φ₂ hΦ) (ihF Φ₂ hΦ) (ihC Φ₂ hΦ) (hW.fix₂ _) ihE (fun h => absurd h hnf.1) ihT
   | .fallback hb hr ho ht => by
     have hd := ElemReads.fallback_read hb hr ho
     have ihE := fun Φ₂ (hΦ : FRel w₂ _ Φ₂) => Covered.exists_mayOut
@@ -487,13 +490,15 @@ theorem sim_aStepC {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (hag.read (.step (.head hl hv hF) hr (by simp)))
       (hok.read (.step (.head hl hv hF) hr (by simp))) (π₂ := ⟨Ψ, _⟩) ⟨rfl, hΦ⟩
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
-    exact head_cov hΦ (hcl Ψ hΦ) hv hF (hc.sub fun r hr' => List.mem_cons_of_mem _ hr')
+    exact (head_cov hΦ (hcl Ψ hΦ) hv hF (hc.sub fun r hr' => List.mem_cons_of_mem _ hr')
+      ((hW.dataMemo hr).sub fun r hr' => List.mem_cons_of_mem _ hr')).all hnf.1
   | .tail hl hv ht hF => by
     have hcl := fun Ψ (hΦ : FRel w₂ _ Ψ) => sim_mayOut hW hnf hl
       (hag.read (.step (.tail hl hv ht hF) hr (by simp)))
       (hok.read (.step (.tail hl hv ht hF) hr (by simp))) (π₂ := ⟨Ψ, _⟩) ⟨rfl, hΦ⟩
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
-    exact tail_cov hΦ (hcl Ψ hΦ) hv ht hF (hc.sub fun r hr' => List.mem_cons_of_mem _ hr')
+    exact (tail_cov hΦ (hcl Ψ hΦ) hv ht hF (hc.sub fun r hr' => List.mem_cons_of_mem _ hr')
+      ((hW.dataMemo hr).sub fun r hr' => List.mem_cons_of_mem _ hr')).all hnf.1
   | .found hl hv ht hf hcd hF hch => by
     have hA := AStep.found hl hv ht hf hcd hF hch
     have hcl := fun Ψ (hΦ : FRel w₂ _ Ψ) => sim_mayOut hW hnf hl
@@ -509,8 +514,9 @@ theorem sim_aStepC {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (hok.read (.step hA hr (mem_take_eps (pre := [_]) ht (by omega))))
       (π₂ := ⟨Ψ', _⟩) ⟨rfl, hF'⟩
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
-    exact found_cov hΦ (hcl Ψ hΦ) hv ht hcf hcc hF (hc.sub fun r hr' => by simp [hr'])
-      hW.fix₂
+    exact (found_cov hΦ (hcl Ψ hΦ) hv ht hcf hcc hF (hc.sub fun r hr' => by simp [hr'])
+      ((hW.dataMemo hr).sub fun r hr' => by simp [hr'])
+      hW.fix₂).all hnf.1
   | .keys hx hl hv hK ho => by
     have hA := AStep.keys (M := M) hx hl hv hK ho
     have hcl := fun Ψ (hΦ : FRel w₂ _ Ψ) => sim_mayOut hW hnf hl
@@ -520,7 +526,7 @@ theorem sim_aStepC {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (fun ρ hρ => hag.read (.step hA hr (List.mem_cons_of_mem _ hρ)))
       (fun ρ hρ => hok.read (.step hA hr (List.mem_cons_of_mem _ hρ)))
     obtain ⟨Ψ, rfl, hΦ⟩ := prel_mk hπ
-    exact keys_cov hW hΦ hx (hcl Ψ hΦ) hv hKC ho
+    exact (keys_cov hW hΦ hx (hcl Ψ hΦ) hv hKC ho).all hnf.1
 termination_by structural h
 
 /-- An instance that the source reaches along a path is related to one that the target reaches at
@@ -569,13 +575,14 @@ theorem sim_aInstanceAt {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hFc : ForceCov w₂ _ _ := fun t₂ htr => sim_forceOut hW hnf hF
       (fun e Φ' heq => by subst heq; exact hag _ (by simp [Thunk.reads]))
       (fun e Φ' heq => by subst heq; exact hok _ (by simp [Thunk.reads])) htr
-    obtain ⟨t'', r', hEF, hFo, hR, hrd⟩ := elem_inst (hel i' hI) hF hFc
+    obtain ⟨t'', r', hEF, hFo, hR, hrd⟩ := elem_inst hW (hel i' hI) hF hFc
     obtain ⟨hr₂, fb, hfb⟩ := p8_rowsRead_sim hW hnf hi hI hD hmm hr
       (hag ⟨i.frame l, m.expr⟩ (by simp)).local
     have hD₂ := def_sim hW hI hD
     -- The row of the source is a row that the source request gives: the row that a request may
     -- yet give is at no path after a label.
-    obtain ⟨⟨E, hT⟩, hsrc⟩ := p8_row_path hD hmm hr hfb ht hF
+    obtain ⟨⟨E, hT⟩, hsrc⟩ := p8_row_path hD hmm
+      (p8_ainst_at_site (p8_planned₁ hW) hW.intake₁ hi) hr hfb ht hF
     obtain ⟨k₁, n, hn, hp₁⟩ : ∃ k₁ n, w₁.ctx.req (i.path ++ [.label l]) = some (.rows n) ∧
         _ = i.path ++ [.label l, .position (k₁ + 1)] := by
       rcases hsrc with h | h
@@ -593,7 +600,8 @@ theorem sim_aInstanceAt {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hgen := IRel.path hR
     rw [show Instance.path _ = p ++ [.label l, .position (k₁ + 1)] from hp] at hgen
     obtain ⟨k', hp'⟩ : ∃ k', r'.path = i'.path ++ [.label l, .position (k' + 1)] := by
-      rcases (p8_row_path hD₂ hmm hr₂ hfb hEF hFo).2 with ⟨k', -, -, h⟩ | h
+      rcases (p8_row_path hD₂ hmm (p8_ainst_at_site ⟨_, hW.planned⟩ hW.intake₂ hi')
+        hr₂ hfb hEF hFo).2 with ⟨k', -, -, h⟩ | h
       · exact ⟨k', h⟩
       · have hnone := p8_gen_rowPath hgen h p l (k₁ + 1) rfl
         rw [hip, hi.path_eq, hnone] at hn₂
@@ -731,10 +739,10 @@ of the target may give rows, every place that the source place depends on is in 
 of its path. -/
 theorem SimAgree.of_global {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     (h : ∀ K, KeyAgree w₁ w₂ O₁ O₂ K) {π : Place}
-    (hs : w₂.Rows → ∀ ρ, World.Dep w₁ π ρ →
+    (hs : w₂.Rows → ∀ ρ, World.Dep w₁ π ρ → GoodP w₁ w₁.ctx.ann ρ ∧
       Ren.MS w₁.ctx.evidence ρ.frame.instance.definition ρ.frame.instance.path) :
     SimAgree w₁ w₂ O₁ O₂ π :=
-  fun ρ hρ => ⟨fun K _ => h K, fun hr => hs hr ρ hρ⟩
+  fun ρ hρ => ⟨fun K _ => h K, fun hr => (hs hr ρ hρ).1, fun hr => (hs hr ρ hρ).2⟩
 
 /-! ## The keys of the worlds of the theorems -/
 

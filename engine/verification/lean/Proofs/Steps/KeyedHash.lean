@@ -1,5 +1,6 @@
 module
 public import Proofs.Steps.KeyedShape
+public import Proofs.Steps.KeyedStorage
 public import Proofs.Heap.Same
 public import Proofs.Math.LinkExact
 
@@ -363,135 +364,146 @@ theorem kd_eqb_iff {o : Option math.orders.Order} {o' : Option Ordering} (h : Kd
   rcases o with _ | ⟨_ | _ | _⟩ <;> rcases o' with _ | ⟨_ | _ | _⟩ <;>
     simp_all [KdOptOrd, OrderingRep, kdIsEq]
 
-theorem kd_same_close {A B : Prop} {b : Bool} {m n : Nat}
-    (h : ((b = true ↔ A) ∧ (b = true → B)) ∧ (if b = true then m else 0) < n) :
-    (b = true ↔ A) ∧ (b = true → B) ∧ (if b = true then m else 0) < n :=
-  ⟨h.1.1, h.1.2, h.2⟩
+/-- Equality of the scalar fields that the scan has yet to visit. -/
+private def SameFrom (P : Nat → Bool) (xa xb : List Value) (k : Nat) : Prop :=
+  ∀ (j : Nat), k ≤ j → ∀ (ha : j < xa.length) (hb : j < xb.length), P j = false →
+    ∃ s, scOf xa[j] = some s ∧ scOf xb[j] = some s
 
-theorem kd_same_points_spec (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : Nat → Bool)
+private theorem sameFrom_next {P : Nat → Bool} {xa xb : List Value} {k : Nat}
+    (ha : k < xa.length) (hb : k < xb.length) :
+    SameFrom P xa xb k ↔ (P k = false → opCmp xa[k] xb[k] = some .eq) ∧
+      SameFrom P xa xb (k + 1) := by
+  rw [kd_opCmp_eq_iff]
+  constructor
+  · intro h
+    exact ⟨h k le_rfl ha hb,fun j after => h j (by omega)⟩
+  · rintro ⟨first,rest⟩ j next h1 h2
+    rcases Nat.eq_or_lt_of_le next with rfl | lt
+    · exact first
+    · exact rest j lt h1 h2
+
+private theorem same_points_loop {heap : eval.heap.Heap} {a b ranges : Slice Usize}
+    {P : Nat → Bool} {nodes : List ir.program.Node} {xa xb : List Value}
+    (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
+    (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
+    (hr : ranges.val.map (·.val) = (List.range b.val.length).filter P)
+    (same : Bool) (r k : Usize)
+    (length : same = true → a.val.length = b.val.length)
+    (count : r.val = ((List.range k.val).filter P).length) :
+    ∃ value events, ArithmeticCall (fun slot s =>
+      eval.keyed.try_same_points_loop slot heap a b ranges s same r k) value events ∧
+      (value = true ↔ same = true ∧ SameFrom P xa xb k.val) := by
+  have hla : xa.length = a.val.length := by simpa using ha.length_eq.symm
+  have hlb : xb.length = b.val.length := by simpa using hb.length_eq.symm
+  by_cases go : same = true ∧ k < a.len
+  case neg =>
+    refine ⟨same,[],ArithmeticCall.pure ?_,?_⟩
+    · intro M slot state
+      rw [eval.keyed.try_same_points_loop,loop.eq_1]
+      dsimp only
+      rw [eval.keyed.try_same_points_loop.body]
+      cases same with
+      | false => simp
+      | true =>
+        have done : ¬ k < a.len := fun lt => go ⟨rfl,lt⟩
+        simp only [done,ite_false,ite_true,bind_ok]
+    · refine ⟨fun eq => ⟨eq,?_⟩,And.left⟩
+      have done : ¬ k < a.len := fun lt => go ⟨eq,lt⟩
+      intro j hj bound
+      scalar_tac
+  obtain ⟨eq,more⟩ := go
+  subst same
+  have equal := length rfl
+  have ka : k.val < a.val.length := by scalar_tac
+  have kb : k.val < b.val.length := by omega
+  obtain ⟨h1,left⟩ := kd_forall₂_getElem ha (j := k.val) (by simpa using ka)
+  obtain ⟨h2,right⟩ := kd_forall₂_getElem hb (j := k.val) (by simpa using kb)
+  rw [List.getElem_map] at left right
+  have next := sameFrom_next (P := P) h1 h2
+  obtain ⟨hit,miss⟩ := kd_places_step kb r.val count hr
+  obtain ⟨j,inc,step⟩ := spec_imp_exists (Usize.add_spec (x := k) (y := 1#usize) (by scalar_tac))
+  have hj : j.val = k.val + 1 := by simpa using step
+  by_cases span : P k.val = true
+  · have lt : r.val < ranges.val.length := by
+      simpa [span] using miss
+    have inRange : r < ranges.len := by scalar_tac
+    have field : ranges.val[r.val] = k := UScalar.eq_of_val_eq ((hit lt).mpr span)
+    have fetch := typ_slice_index ranges r k ((List.getElem?_eq_getElem lt).trans (congrArg some field))
+    obtain ⟨r',advance,succ⟩ := spec_imp_exists (Usize.add_spec (x := r) (y := 1#usize) (by scalar_tac))
+    have hr' : r'.val = ((List.range j.val).filter P).length := by
+      simp [hj,kd_places_succ,span,← count,succ]
+    obtain ⟨value,events,call,meaning⟩ := same_points_loop ha hb hr true r' j length hr'
+    refine ⟨value,events,?_,?_⟩
+    · have skip : (fun {M : Type} (slot : plan.premises.TableBuffer M U32) (s : M) =>
+          eval.keyed.try_same_points_loop slot heap a b ranges s true r k) =
+        (fun {M : Type} (slot : plan.premises.TableBuffer M U32) (s : M) =>
+          eval.keyed.try_same_points_loop slot heap a b ranges s true r' j) := by
+        funext M slot s
+        rw [eval.keyed.try_same_points_loop,loop.eq_1]
+        dsimp only
+        rw [eval.keyed.try_same_points_loop.body]
+        simp only [more,inRange,fetch,advance,inc,ite_true,bind_ok]
+        rfl
+      rw [skip]
+      exact call
+    · simpa [next,hj,span] using meaning
+  have point : P k.val = false := by simpa using span
+  have noField : ∀ lt : r.val < ranges.val.length, ranges.val[r.val] ≠ k := by
+    intro lt eq
+    exact span ((hit lt).mp (congrArg UScalar.val eq))
+  have fetchA := typ_slice_index a k _ (List.getElem?_eq_getElem ka)
+  have fetchB := typ_slice_index b k _ (List.getElem?_eq_getElem kb)
+  obtain ⟨o,_,cmp,order⟩ := s1_op_cmp_checked heap a.val[k.val] b.val[k.val]
+    xa[k.val] xb[k.val] nodes left right
+  have hr' : r.val = ((List.range j.val).filter P).length := by
+    simp [hj,kd_places_succ,point,count]
+  obtain ⟨value,events,call,meaning⟩ :=
+    same_points_loop ha hb hr (kdIsEq o) r j (fun _ => equal) hr'
+  refine ⟨value,_,cmp.next call ?_ ?_,?_⟩
+  · intro M slot state t grant
+    rw [eval.keyed.try_same_points_loop,loop.eq_1]
+    dsimp only
+    rw [eval.keyed.try_same_points_loop.body]
+    by_cases inRange : r < ranges.len
+    case' pos =>
+      have lt : r.val < ranges.val.length := by scalar_tac
+      have fetch := typ_slice_index ranges r _ (List.getElem?_eq_getElem lt)
+      simp only [more,inRange,fetch,ite_true,bind_ok,noField lt,ite_false]
+    case' neg => simp only [more,inRange,ite_true,ite_false]
+    all_goals
+      rcases o with _ | ⟨_ | _ | _⟩ <;>
+        simp only [fetchA,fetchB,grant,inc,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch] <;> rfl
+  · intro M slot state t reason refused
+    rw [eval.keyed.try_same_points_loop,loop.eq_1]
+    dsimp only
+    rw [eval.keyed.try_same_points_loop.body]
+    by_cases inRange : r < ranges.len
+    case' pos =>
+      have lt : r.val < ranges.val.length := by scalar_tac
+      have fetch := typ_slice_index ranges r _ (List.getElem?_eq_getElem lt)
+      simp only [more,inRange,fetch,ite_true,bind_ok,noField lt,ite_false]
+    case' neg => simp only [more,inRange,ite_true,ite_false]
+    all_goals simp [fetchA,fetchB,refused,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
+  · simpa [next,hj,point,kd_eqb_iff order] using meaning
+termination_by a.val.length - k.val
+decreasing_by all_goals omega
+
+theorem kd_same_points_checked (heap : eval.heap.Heap) (a b ranges : Slice Usize) (P : Nat → Bool)
     (nodes : List ir.program.Node) (xa xb : List Value)
     (ha : List.Forall₂ (ValueRep nodes heap) (a.val.map (·.val)) xa)
     (hb : List.Forall₂ (ValueRep nodes heap) (b.val.map (·.val)) xb)
     (hr : ranges.val.map (·.val) = (List.range b.val.length).filter P) :
-    eval.keyed.same_points heap a b ranges ⦃ r => (r = true ↔ KdSamePts P xa xb) ⦄ := by
+    ∃ value events, ArithmeticCall (fun slot s => eval.keyed.try_same_points slot heap a b ranges s)
+      value events ∧ (value = true ↔ KdSamePts P xa xb) := by
   have hla : xa.length = a.val.length := by simpa using ha.length_eq.symm
   have hlb : xb.length = b.val.length := by simpa using hb.length_eq.symm
-  unfold eval.keyed.same_points eval.keyed.same_points_loop
-  have hmax := a.property
-  -- the places checked so far
-  let Upto : Nat → Prop := fun k => ∀ j (hj : j < k) (ha : j < xa.length) (hb : j < xb.length),
-    P j = false → ∃ s, scOf xa[j] = some s ∧ scOf xb[j] = some s
-  have hsub : ∀ k, KdSamePts P xa xb → xa.length = xb.length ∧ Upto k := by
-    rintro k ⟨hl, hall⟩
-    exact ⟨hl, fun j _ ha hb hp => hall j ha hb hp⟩
-  apply loop.spec_decr_nat (measure := fun (s : Bool × Usize × Usize) =>
-      if s.1 then a.val.length - s.2.2.val else 0)
-    (inv := fun s => (s.1 = true ↔ xa.length = xb.length ∧ Upto s.2.2.val) ∧
-      (s.1 = true → s.2.2.val ≤ a.val.length ∧
-        s.2.1.val = ((List.range s.2.2.val).filter P).length))
-  · rintro ⟨same, r, k⟩ ⟨hiff, hst⟩
-    unfold eval.keyed.same_points_loop.body
-    simp only at hiff hst ⊢
-    cases same with
-    | false =>
-      simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
-      constructor
-      · intro h; cases h
-      · intro h; exact absurd (hiff.mpr (hsub k.val h)) (by simp)
-    | true =>
-      obtain ⟨hkn, hrk⟩ := hst rfl
-      obtain ⟨hl, hup⟩ := hiff.mp rfl
-      simp only [↓reduceIte]
-      by_cases hlt : k < Slice.len a
-      · simp only [hlt, ↓reduceIte]
-        have hlt' : k.val < a.val.length := by scalar_tac
-        have hkb : k.val < b.val.length := by omega
-        obtain ⟨hin, hout⟩ := kd_places_step hkb r.val hrk hr
-        have hcount := kd_places_succ P k.val
-        obtain ⟨hja, hva⟩ := kd_forall₂_getElem ha (j := k.val) (by simp; omega)
-        obtain ⟨hjb, hvb⟩ := kd_forall₂_getElem hb (j := k.val) (by simp; omega)
-        have hva' : ValueRep nodes heap a.val[k.val].val xa[k.val] := by simpa using hva
-        have hvb' : ValueRep nodes heap b.val[k.val].val xb[k.val] := by simpa using hvb
-        -- the comparison at the place `k`, when it is no range place
-        have hcmp : ∀ (b1 : Bool), (b1 = true ↔ opCmp xa[k.val] xb[k.val] = some .eq) →
-            P k.val = false → ∀ k1 : Usize, k1.val = k.val + 1 →
-            ((b1 = true ↔ xa.length = xb.length ∧ Upto k1.val) ∧
-              (b1 = true → k1.val ≤ a.val.length ∧
-                r.val = ((List.range k1.val).filter P).length)) ∧
-              (if b1 then a.val.length - k1.val else 0) < a.val.length - k.val := by
-          intro b1 hb1 hP k1 hk1
-          refine ⟨⟨?_, ?_⟩, ?_⟩
-          · rw [hb1, kd_opCmp_eq_iff]
-            constructor
-            · intro he
-              refine ⟨hl, fun j hj ha' hb' hpj => ?_⟩
-              rcases Nat.lt_succ_iff_lt_or_eq.mp (hk1 ▸ hj) with hj | rfl
-              · exact hup j hj ha' hb' hpj
-              · exact he
-            · rintro ⟨-, hall⟩
-              exact hall k.val (by omega) (by omega) (by omega) hP
-          · intro _
-            refine ⟨by omega, ?_⟩
-            rw [hk1, hcount, hP, hrk]; simp
-          · split <;> omega
-        have hcmpStep : ∀ (i3 i4 : Usize), i3 = a.val[k.val] → i4 = b.val[k.val] →
-            eval.orders.op_cmp heap i3 i4 ⦃ o => (kdIsEq o = true ↔
-              opCmp xa[k.val] xb[k.val] = some .eq) ⦄ := by
-          intro i3 i4 hi3 hi4
-          apply spec_mono (s1_op_cmp_spec heap i3 i4 xa[k.val] xb[k.val] nodes
-            (by rw [hi3]; exact hva') (by rw [hi4]; exact hvb'))
-          intro o ho
-          exact kd_eqb_iff ho
-        by_cases hrr : r < Slice.len ranges
-        · simp only [hrr, ↓reduceIte]
-          have hrr' : r.val < ranges.val.length := by scalar_tac
-          have hin' := hin hrr'
-          step as ⟨x, hx⟩
-          by_cases hxk : x = k
-          · simp only [hxk, ↓reduceIte]
-            have hP : P k.val = true := hin'.mp (by rw [← hx, hxk])
-            step as ⟨r2, hr2⟩
-            step as ⟨k1, hk1⟩
-            refine ⟨?_, fun _ => ⟨by omega, ?_⟩, by simp; omega⟩
-            · simp only [true_iff]
-              refine ⟨hl, fun j hj ha' hb' hpj => ?_⟩
-              rcases Nat.lt_succ_iff_lt_or_eq.mp (hk1 ▸ hj) with hj | rfl
-              · exact hup j hj ha' hb' hpj
-              · rw [hP] at hpj; cases hpj
-            · rw [hk1, hcount, hP]; simp [hr2, hrk]
-          · simp only [hxk, ↓reduceIte]
-            have hP : P k.val = false := by
-              cases hp : P k.val
-              · rfl
-              · exfalso; apply hxk
-                exact UScalar.eq_of_val_eq (by rw [hx]; exact hin'.mpr hp)
-            step as ⟨i3, hi3⟩
-            step as ⟨i4, hi4⟩
-            step with hcmpStep i3 i4 hi3 hi4 as ⟨o, ho⟩
-            rcases o with _ | ⟨_ | _ | _⟩ <;> simp only [bind_ok] <;> step as ⟨k1, hk1⟩ <;>
-              first
-              | exact kd_same_close (hcmp _ ho hP k1 hk1)
-              | simpa [kdIsEq] using hcmp _ ho hP k1 hk1
-        · simp only [hrr, ↓reduceIte]
-          have hP : P k.val = false := hout (by scalar_tac)
-          step as ⟨i3, hi3⟩
-          step as ⟨i4, hi4⟩
-          step with hcmpStep i3 i4 hi3 hi4 as ⟨o, ho⟩
-          rcases o with _ | ⟨_ | _ | _⟩ <;> simp only [bind_ok] <;> step as ⟨k1, hk1⟩ <;>
-            first
-            | exact kd_same_close (hcmp _ ho hP k1 hk1)
-            | simpa [kdIsEq] using hcmp _ ho hP k1 hk1
-      · simp only [hlt, ↓reduceIte, spec_ok]
-        have hk' : k.val = a.val.length := by scalar_tac
-        simp only [true_iff]
-        exact ⟨hl, fun j ha' hb' hpj => hup j (by omega) ha' hb' hpj⟩
-  · simp only
-    refine ⟨⟨fun h => ?_, fun ⟨hl, _⟩ => ?_⟩, fun _ => by simp⟩
-    · have : a.val.length = b.val.length := by
-        have := congrArg UScalar.val (of_decide_eq_true h); simpa using this
-      exact ⟨by omega, fun j hj => absurd hj (by simp)⟩
-    · simp only [decide_eq_true_eq]
-      scalar_tac
+  obtain ⟨value,events,call,meaning⟩ := same_points_loop ha hb hr (decide (a.len = b.len))
+    0#usize 0#usize (by simp; intro h; scalar_tac) (by simp)
+  refine ⟨value,events,call,?_⟩
+  have eq : a.len = b.len ↔ xa.length = xb.length := by constructor <;> intro h <;> scalar_tac
+  simpa [eq,SameFrom,KdSamePts] using meaning
 
 theorem kd_foldlM_congr {f : Usize → Usize → Result Usize} :
     ∀ {la lb : List Usize}, List.Forall₂ (fun x y => ∀ h, f h x = f h y) la lb →
@@ -539,43 +551,57 @@ theorem kd_hash_congr (heap : eval.heap.Heap) (P : Nat → Bool) (a b : Slice Us
 def kdMarked (marks : eval.table.KeyTable) (len : Nat) (k : Nat) : Bool :=
   (keyGet marks len k 0).isSome
 
-theorem kd_range_places_spec (marks : eval.table.KeyTable) (hw : WfKeyTable marks) (len : Usize) :
-    eval.keyed.range_places marks len ⦃ r =>
-      r.val.map (·.val) = (List.range len.val).filter (kdMarked marks len.val) ⦄ := by
-  unfold eval.keyed.range_places eval.keyed.range_places_loop
-  apply loop.spec_decr_nat (measure := fun (s : alloc.vec.Vec Usize × Usize) => len.val - s.2.val)
-    (inv := fun s => s.2.val ≤ len.val ∧
-      s.1.val.map (·.val) = (List.range s.2.val).filter (kdMarked marks len.val))
-  · rintro ⟨places, k⟩ ⟨hk, hp⟩
-    unfold eval.keyed.range_places_loop.body
-    simp only at hk hp ⊢
-    by_cases hlt : k < len
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : k.val < len.val := hlt
-      have hpl : places.val.length ≤ k.val := by
-        have := congrArg List.length hp
-        rw [List.length_map] at this
-        have := List.length_filter_le (kdMarked marks len.val) (List.range k.val)
-        simp at this; omega
-      step with Lemma.Link.TableSpec.get_spec marks (len, k, 0#usize) hw as ⟨o, ho⟩
-      have hm : kdMarked marks len.val k.val = o.isSome := by
-        unfold kdMarked
-        rw [← ho, Option.isSome_map]
-      by_cases ho' : o.isSome = true
-      · simp only [ho', ↓reduceIte]
-        step as ⟨p1, hp1⟩
-        step as ⟨k1, hk1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hp1, hk1, kd_places_succ, hm, ho', List.map_append, hp]
-        simp
-      · simp only [ho', Bool.false_eq_true, ↓reduceIte]
-        step as ⟨k1, hk1⟩
-        refine ⟨by omega, ?_, by omega⟩
-        rw [hk1, kd_places_succ, hm, hp]
-        simp [ho']
-    · simp only [hlt, ↓reduceIte, spec_ok]
+open Merge Lemma.Ir.Execution
+
+theorem kd_range_places_checked {M : Type} {host : KeyHost M} {prior : List Event}
+    {state : M} {limit : Nat} (marks : eval.table.KeyTable) (hw : WfKeyTable marks)
+    (len : Usize) (room : limit ≤ Usize.max)
+    (few : ∀ k < len.val, kdMarked marks len.val k = true →
+      ((List.range k).filter (kdMarked marks len.val)).length < limit)
+    (here : Active host.sort limit prior state) :
+    eval.keyed.try_range_places host.buffer.plantypingSlotSelfUsizeInst marks len state ⦃ r =>
+      host.Post limit prior (fun places =>
+        places.val.map (·.val) = (List.range len.val).filter (kdMarked marks len.val)) r ⦄ := by
+  unfold eval.keyed.try_range_places eval.keyed.try_range_places_loop
+  apply loop.spec_decr_nat
+    (measure := fun (s : M × alloc.vec.Vec Usize × Usize) => len.val - s.2.2.val)
+    (inv := fun s => Active host.sort limit prior s.1 ∧ s.2.2.val ≤ len.val ∧
+      s.2.1.val.map (·.val) = (List.range s.2.2.val).filter (kdMarked marks len.val))
+  · rintro ⟨current,places,k⟩ ⟨active,hk,hp⟩
+    unfold eval.keyed.try_range_places_loop.body
+    simp only at active hk hp ⊢
+    by_cases done : k ≥ len
+    · simp only [done,↓reduceIte,spec_ok]
+      refine ⟨active,?_⟩
       have : k.val = len.val := by scalar_tac
-      rw [hp, this]
-  · simp [alloc.vec.Vec.new]
+      simpa only [this] using hp
+    simp only [done,↓reduceIte]
+    have hlt : k.val < len.val := by scalar_tac
+    step with Lemma.Link.TableSpec.get_spec marks (len,k,0#usize) hw as ⟨o,ho⟩
+    have hm : kdMarked marks len.val k.val = o.isSome := by
+      unfold kdMarked
+      rw [← ho, Option.isSome_map]
+    by_cases ho' : o.isSome = true
+    · simp only [ho',↓reduceIte]
+      have size := few _ hlt (hm.trans ho')
+      rw [← hp,List.length_map] at size
+      obtain ⟨p1,push,hp1⟩ := spec_imp_exists (alloc.vec.Vec.push_spec places k (by omega))
+      obtain ⟨next,⟨call,ready⟩ | ⟨reason,call,stop⟩⟩ := host.store active size room push
+      case inr =>
+        simp [call,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+          core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from,KeyHost.Post]
+        exact stop
+      simp only [call,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      step as ⟨k1,hk1⟩
+      refine ⟨ready,by omega,?_,by omega⟩
+      rw [hp1, hk1, kd_places_succ, hm, ho', List.map_append, hp]
+      simp
+    · simp only [ho',Bool.false_eq_true,↓reduceIte]
+      step as ⟨k1,hk1⟩
+      refine ⟨active,by omega,?_,by omega⟩
+      rw [hk1,kd_places_succ,hm,hp]
+      simp [ho']
+  · exact ⟨here,by simp [alloc.vec.Vec.new]⟩
 
 end Lemma.Proofs

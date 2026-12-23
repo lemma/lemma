@@ -6,8 +6,7 @@ public import Proofs.Table.Insert
 public import Proofs.Table.Slots
 public import Proofs.CommonRust
 
-/-! The loops of `engine/src/core/eval/outcomes.rs` that read lists of ids: `dedup` and the
-table of the ids it has kept (`S1Seen`), also of `all_sources`. -/
+/-! The table of source IDs retained in first-occurrence order. -/
 
 @[expose] public section
 
@@ -104,58 +103,5 @@ theorem s1_seen_insert (seen : eval.table.KeyTable) (kept : List Usize) (x : Usi
   · have hx : x ∈ kept := hmem.mp hyes
     exact ⟨by simp [hx], hw', by simp [S1Keep, hx, hl], by simpa [S1Keep, hx] using hk, hsl⟩
 
-/-- The loop of `dedup` keeps the ids of the sources in the order of first read, without
-duplicates; the table `seen` holds the ids kept. -/
-theorem s1_dedup_loop (sources : Slice Usize) (kept : alloc.vec.Vec Usize)
-    (seen : eval.table.KeyTable) (i : Usize) (N : Nat) (hN : N + 2 ≤ Usize.max)
-    (hsrc : ∀ x ∈ sources.val, x.val < N) (hi : i.val ≤ sources.val.length)
-    (hs : S1Seen seen kept.val) (hnd : kept.val.Nodup) (hkN : ∀ x ∈ kept.val, x.val < N) :
-    eval.outcomes.dedup_loop sources kept seen i
-      ⦃ r => r.val = (sources.val.drop i.val).foldl S1Keep kept.val ⦄ := by
-  unfold eval.outcomes.dedup_loop
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec Usize × eval.table.KeyTable × Usize) =>
-      sources.val.length - q.2.2.val)
-    (inv := fun q => q.2.2.val ≤ sources.val.length ∧ S1Seen q.2.1 q.1.val ∧ q.1.val.Nodup ∧
-      (∀ x ∈ q.1.val, x.val < N) ∧
-      (sources.val.drop q.2.2.val).foldl S1Keep q.1.val =
-        (sources.val.drop i.val).foldl S1Keep kept.val)
-  · rintro ⟨kp, sn, j⟩ ⟨hj, hsn, hknd, hkl, hq⟩
-    simp only at hj hsn hknd hkl hq ⊢
-    unfold eval.outcomes.dedup_loop.body
-    by_cases hlt : j < Slice.len sources
-    · have hlt' : j.val < sources.val.length := by have := Slice.len_val sources; scalar_tac
-      simp only [hlt, ↓reduceIte]
-      step as ⟨x, hx⟩
-      have hd : sources.val.drop j.val = x :: sources.val.drop (j.val + 1) := by
-        rw [List.drop_eq_getElem_cons hlt', hx]
-      have hxN : x.val < N := hsrc x (by rw [hx]; exact List.getElem_mem hlt')
-      have hlen := s1_nodup_length hknd hkl
-      step with s1_seen_insert sn kp.val x hsn (by omega) as ⟨b, sn', hb, hsn'⟩
-      have hkeep : ∀ y ∈ S1Keep kp.val x, y.val < N := fun y hy => by
-        rcases s1_mem_keep hy with h | rfl
-        · exact hkl y h
-        · exact hxN
-      by_cases hbb : b = true
-      · simp only [hbb, ↓reduceIte]
-        have hxk : x ∉ kp.val := hb.mp hbb
-        step as ⟨kp', hkp'⟩
-        step as ⟨j', hj'⟩
-        have hk' : kp'.val = S1Keep kp.val x := by simp [S1Keep, hxk, hkp']
-        refine ⟨by scalar_tac, by rw [hk']; exact hsn', by rw [hk']; exact s1_keep_nodup hknd x,
-          by rw [hk']; exact hkeep, ?_, by scalar_tac⟩
-        rw [hj', ← hq, hd, List.foldl_cons, hk']
-      · simp only [hbb, Bool.false_eq_true, ↓reduceIte, bind_ok]
-        have hxk : x ∈ kp.val := by
-          by_contra h
-          exact hbb (hb.mpr h)
-        have hk' : S1Keep kp.val x = kp.val := by simp [S1Keep, hxk]
-        step as ⟨j', hj'⟩
-        refine ⟨by scalar_tac, by rw [← hk']; exact hsn', hknd, hkl, ?_, by scalar_tac⟩
-        rw [hj', ← hq, hd, List.foldl_cons, hk']
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have : j.val = sources.val.length := by have := Slice.len_val sources; scalar_tac
-      rw [← hq, this]; simp
-  · exact ⟨hi, hs, hnd, hkN, rfl⟩
 
 end Lemma.Link

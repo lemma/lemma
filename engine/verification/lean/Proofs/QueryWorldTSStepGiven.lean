@@ -1,5 +1,6 @@
 module
 public import Proofs.Veto
+public import Proofs.RecursiveRowAdmission
 public import Proofs.QueryWorldTSParts
 
 /-! The rules of `given`, of a unit and of the
@@ -110,11 +111,48 @@ theorem readsItems_rigid (H : Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l
     · exact readsSup_elem_rigid H hx hi v hv
     · exact readsItems_rigid H hi hr o' ho' v hv
 
+/-- A supplied row suspends each argument in a well-typed frame of its immediate owner.
+The owner may itself occur under a binder at the representative position. -/
+theorem row_instance_typed (H : Hyp w A) {i : Instance} {l r : Nat} {D : Definition}
+    {list : MemberDecl} (hi : InstTyW w.ctx.prog A i)
+    (hd : w.ctx.prog.definitions[i.definition]? = some D) (hl : D.member l = some list)
+    (decl : list.ty = .list (.inst {r}) ∨ list.ty = .list (.row r)) (j : Nat) :
+    InstTyW w.ctx.prog A (w.ctx.prog.rowInstance i l r j) := by
+  rw [RecursiveRows.row_instance_eq hd hl]
+  by_cases empty : list.rowArguments = []
+  · rw [empty]
+    exact .mk (by simp [RecursiveRows.capture]) (by simp [RecursiveRows.capture])
+  have member := (H.setup.planned.htyped.2.2 _ D hd).2.1 list (List.mem_of_find?_eq_some hl)
+  obtain ⟨_,s,E,R,he,target,hs,valid⟩ := member.2.2.2.2.2.2.2.2.2 empty
+  cases Option.some.inj (hd.symm.trans he)
+  have same : s = r := by
+    rcases decl with h|h <;> simp [h] at hs <;> exact hs.symm
+  subst s
+  apply InstTyW.mk
+  · intro a ha
+    obtain ⟨u,hu,eq⟩ := List.mem_filterMap.mp ha
+    obtain ⟨_,t,m,ht,hg,hm,_⟩ := valid.2 _ hu
+    simp only [hm,Option.map_some,Option.some.injEq] at eq
+    subst a
+    exact ⟨R,t,target,ht,hg⟩
+  · intro a ha child t he ht
+    obtain ⟨u,hu,eq⟩ := List.mem_filterMap.mp ha
+    obtain ⟨_,v,m,hv,_,hm,ty,ordinary,_⟩ := valid.2 _ hu
+    simp only [hm,Option.map_some,Option.some.injEq] at eq
+    subst a
+    cases Option.some.inj (target.symm.trans he)
+    cases Option.some.inj (hv.symm.trans ht)
+    obtain ⟨place,typed⟩ := placed_member H hi hd hm
+    apply ThunkTyW.pending place.2 place.1 typed
+    refine ⟨by rw [ty]; exact .refl _, ?_⟩
+    rintro ⟨k, h|h⟩ <;> simp [h, RecursiveRows.Transferable, Elem.NoInstance] at ordinary
+
 /-- A supplied value that is not rigid has the type of its member. -/
 theorem readsSupW (H : Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat} {Tm T : Ty}
     {rv : ReqVal} {rs : List Place} {o : Outcome}
     (h : ReadsSup w.ctx M Φ i l Tm T rv rs o) (hi : Φ.instance = i)
-    (hrow : ∀ dd, T = .list (.row dd) → ∃ (D : Definition) (m : MemberDecl),
+    (owner : InstTyW w.ctx.prog A Φ.instance)
+    (hrow : ∃ (D : Definition) (m : MemberDecl),
       w.ctx.prog.definitions[Φ.instance.definition]? = some D ∧ D.member l = some m ∧ m.ty = T) :
     ∀ v, o = .val v → ¬ v.Rigid → ValTyW w.ctx.prog A Φ v T := by
   intro v hv hr
@@ -156,19 +194,21 @@ theorem readsSupW (H : Hyp w A) {M : Memo} {Φ : Frame} {i : Instance} {l : Nat}
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
-    exact ThunkTyW.ready (ValTyW.inst (InstTyW.mk (by simp) (by simp))
-      (by simp [Instance.definition]))
+    subst hi
+    obtain ⟨D,m,hD,hm,hty⟩ := hrow
+    exact ThunkTyW.ready (ValTyW.inst (row_instance_typed H owner hD hm (Or.inl hty) (j + 1))
+      (Finset.mem_singleton.mpr rfl))
   | rowsRow =>
     rename_i dd r
     subst hi
     cases hv
-    obtain ⟨D, m, hD, hm, hty⟩ := hrow dd rfl
+    obtain ⟨D, m, hD, hm, hty⟩ := hrow
     obtain ⟨hdd, hmem, hl⟩ := member_row H.setup.planned.htyped hD hm hty
     refine ValTyW.list ?_
     intro t ht
     simp only [List.mem_map, List.mem_range] at ht
     obtain ⟨j, _, rfl⟩ := ht
-    refine ThunkTyW.ready (ValTyW.row (InstTyW.mk (by simp) (by simp)) rfl ?_)
+    refine ThunkTyW.ready (ValTyW.row (row_instance_typed H owner hD hm (Or.inr hty) (j + 1)) rfl ?_)
     exact Or.inl ⟨D, m, j + 1, hD, hmem, by rw [hty, hdd], by rw [hl, hdd]⟩
 
 /-! ## Instances at paths -/
@@ -406,8 +446,8 @@ theorem stepOKP_given (H : Hyp w A) {R : Value → Prop} (hR : ∀ v, ¬ v.Rigid
     by_cases hrv : v.Rigid
     · subst hv
       exact valTyW_of_valTy_rigid
-        (readsSup_ty H.setup.planned.htyped rfl hs (fun dd _ => ⟨D, m, hD, hm, rfl⟩)) hrv
-    · exact readsSupW H hs rfl (fun dd _ => ⟨D, m, hD, hm, rfl⟩) v hv hrv
+        (readsSup_rigid_ty H.setup.planned.htyped hs hrv) hrv
+    · exact readsSupW H hs rfl (frameW_inv hP.2).2.1 ⟨D, m, hD, hm, rfl⟩ v hv hrv
   | @givenFallback _ _ e' _ hb hreq hM =>
     refine ⟨fun d Γ a hP r hrm => ?_, outOKP_of fun v hv hrig d Γ a hP T0 hT0 => ?_⟩
     · simp only [List.mem_singleton] at hrm

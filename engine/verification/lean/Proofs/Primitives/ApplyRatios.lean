@@ -96,7 +96,12 @@ theorem ratios_spec (op : ir.syntax.Op) {width : Nat} {a b : math.rationals.Rati
     obtain ⟨r, hr, valid, hres⟩ := approximate_power_ok ha hb
     obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Ratio r valid)
     rw [hres]
-    exact PrimitiveSpec.power rep (by simp [directPrimitive,hr,finish])
+    apply PrimitiveSpec.approximation (by simp) (Approximate.power_checked ha hb) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   all_goals
     simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_ratio,primitives.try_ratios]
     exact PrimitiveSpec.undefined
@@ -142,7 +147,12 @@ theorem number_and_ratio_spec (op : ir.syntax.Op) {width : Nat} {a b : math.rati
     obtain ⟨r, hr, valid, hres⟩ := approximate_power_ok ha hb
     obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Num r valid)
     rw [hres]
-    exact PrimitiveSpec.power rep (by simp [directPrimitive,hr,finish])
+    apply PrimitiveSpec.approximation (by simp) (Approximate.power_checked ha hb) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   all_goals
     simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num, Ir.view_ratio,primitives.try_number_and_ratio]
     exact PrimitiveSpec.undefined
@@ -189,7 +199,12 @@ theorem ratio_and_number_spec (op : ir.syntax.Op) {width : Nat} {a b : math.rati
     obtain ⟨r, hr, valid, hres⟩ := approximate_power_ok ha hb
     obtain ⟨out,finish,rep⟩ := spec_imp_exists (approximated_spec .Ratio r valid)
     rw [hres]
-    exact PrimitiveSpec.power rep (by simp [directPrimitive,hr,finish])
+    apply PrimitiveSpec.approximation (by simp) (Approximate.power_checked ha hb) hr rep
+    · intro M limbs dims state t grant
+      simp [grant,uncurry,core.result.Result.Insts.CoreOpsTry.branch,finish]
+    · intro M limbs dims state t reason denied
+      simp [denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+        core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,core.convert.FromSame.from]
   all_goals
     simp [ir.syntax.Op.toIr, Ir.Op.apply, Ir.view_make_num, Ir.view_ratio,primitives.try_ratio_and_number]
     exact PrimitiveSpec.undefined

@@ -219,7 +219,10 @@ theorem path_in {n p : Nat} {k : Key} (h : PathRep heap p k) (hn : k.length ≤ 
 indices. -/
 theorem named_within (hctx : CtxRep ctx heap c) (hwf : WfHeap ctx.program.exprs.nodes.val heap)
     (hfin : {k | c.req k ≠ none}.Finite) (hroom : ¬ Full c.valueCost) {v : Usize} (h : Supplied ctx.request v) :
-    Post (eval.query.world.named ctx v) fun fs => fs.val.length ≤ c.valueUnits ∧
+    Post
+    (eval.query.world.try_named (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _)
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) ctx v ()) fun r =>
+    ∃ fs, r = (.Ok fs,()) ∧ fs.val.length ≤ c.valueUnits ∧
       ∀ f ∈ fs.val, PathIn heap.cells.val c.valuePath f.1.val := by
   obtain ⟨k, rv, hk, hrv⟩ := supplied_value hctx hwf h
   have hstep : ReqStepRoom rv := by
@@ -228,7 +231,8 @@ theorem named_within (hctx : CtxRep ctx heap c) (hwf : WfHeap ctx.program.exprs.
     | Ok _ => exact hr
     | Err s =>
       exact absurd (Nat.lt_of_lt_of_le hr.2 (Ctx.le_values hfin ReqVal.cost hk)) hroom
-  refine post_mono (post_spec (WorldEnsure.named_spec ctx hrv hstep)) fun fs hfs => ⟨?_, fun f hf => ?_⟩
+  refine post_mono (post_spec (WorldEnsure.named_spec ctx hrv hstep)) fun _ ⟨fs,eq,hfs⟩ =>
+    ⟨fs,eq,?_, fun f hf => ?_⟩
   · rw [hfs.length_eq]
     refine le_trans (le_of_eq ?_) (Ctx.le_values hfin (fun rv => rv.pathsRead.length) hk)
     rw [← Machine.factorsRead_paths, List.length_map]

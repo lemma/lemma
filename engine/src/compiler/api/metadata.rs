@@ -58,6 +58,15 @@ impl Plan {
                 }
             }
         }
+        // The root may supply an input which a recursive list binds on
+        // its children. The definition and label alone cannot distinguish them.
+        if matches!(
+            segments.as_slice(),
+            [.., crate::runtime::Segment::Position(_), _]
+        ) && !self.execution.written_input(instant, &segments)
+        {
+            return Err(invalid());
+        }
         let cell = self.execution.cell_list(key);
         if let Some(list) = cell {
             key.1 = list;

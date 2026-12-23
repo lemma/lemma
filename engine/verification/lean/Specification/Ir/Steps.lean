@@ -200,11 +200,11 @@ inductive ReadsSup (c : Ctx) (M : Memo) :
       (hS : S = {dd}) :
       ReadsSup c M Φ i l Tm (.list (.inst S)) (.rows n) []
         (.val (.list ((List.range n).map fun j =>
-          Thunk.ready (.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) [])))))
+          Thunk.ready (.inst (c.prog.rowInstance i l dd (j + 1))))))
   | rowsRow {Φ : Frame} {i : Instance} {l : Nat} {Tm : Ty} {dd n : Nat} :
       ReadsSup c M Φ i l Tm (.list (.row dd)) (.rows n) []
         (.val (.list ((List.range n).map fun j =>
-          Thunk.ready (.inst (.mk dd (i.path ++ [.label l, .position (j + 1)]) [])))))
+          Thunk.ready (.inst (c.prog.rowInstance i l dd (j + 1))))))
 
 /-- The items of a supplied list, all read in order. -/
 inductive ReadsItems (c : Ctx) (M : Memo) :

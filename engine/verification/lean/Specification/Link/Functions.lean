@@ -14,10 +14,10 @@ The planner counts the items of a program before it starts (`plan::room`), and s
 `Prepared::new`. When the machine has room for them (`Program.Fits`) the planner returns; otherwise it
 stops, and then the work of planning asks more indices than the machine has (`RoomStop`).
 
-An allocation of the Rust that the host refuses aborts the process. The extraction has no such
-event: a `Vec` of the model grows to `usize::MAX` items. The statements are of runs whose
-allocations the host grants; the work stack of `try_eval_with_roots` asks its host and stops
-(`Proofs/Machine/Eval.lean`). The Rust is proven to meet these
+The extracted Vec model permits growth up to `usize::MAX` items. The direct calls below
+assume that allocations succeed. Checked calls ask the storage host for growth and propagate
+refusal. The runtime theorems in `Proofs/Runtime.lean` link these calls to the same answer
+laws and track their allocation histories. The Rust is proven to meet these
 propositions in `Proofs`; `rustFunctions` (`Query.lean`, after `query` and `must`) is the
 `Functions` that they give, and `answering_of_refines` is that `Answering` follows from them.
 

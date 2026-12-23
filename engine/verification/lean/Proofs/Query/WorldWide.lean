@@ -52,6 +52,7 @@ theorem record_wide_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
     eval.query.world.World.record W heap p ⦃ r => match r.1 with
       | .Ok rc => ∃ ps' a, WorldRep nodes c (wide c) r.2.1 r.2.2 ps' ∧
           HStep nodes W heap ps r.2.1 r.2.2 ps' ∧
+          Done r.2.1 ps' ρ ∧
           RecordRep nodes r.2.2 ps' r.2.1.ways rc a ∧ ARec.Rep (c.widening c.ann) ρ a ∧
           ∀ j ∈ rc.ways.items.val.map (·.val), j < r.2.1.ways.ways.val.length
       | .Err s => s = .Index ⦄ := by
@@ -60,8 +61,8 @@ theorem record_wide_spec (hS : Setup c c.ann) (hrep : c.Fits) (hδ : c.δ = δRu
   cases r with
   | Err s => exact hr
   | Ok rc =>
-    obtain ⟨w', ps', a, -, hN, h1, -, h2, -, h3, h4, h5⟩ := hr
+    obtain ⟨w', ps', a, -, hN, h1, -, h2, hd, h3, h4, h5⟩ := hr
     obtain rfl := hN.1 _root_.id
-    exact ⟨ps', a, h1, h2, h3, (Late.rep_whole (c.widening c.ann)).mp h4, h5⟩
+    exact ⟨ps', a, h1, h2, hd, h3, (Late.rep_whole (c.widening c.ann)).mp h4, h5⟩
 
 end Lemma.Link.WorldEnsure

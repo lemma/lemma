@@ -5,10 +5,10 @@ public import Proofs.Common
 /-! The `given` and path group (prefix `RKP`): the rule of a `given` (`Step.givenBound`,
 `givenSupplied`, `givenFallback`, `givenPresent`), the rules `AStep.supplied` and
 `AStep.openReads`, and `MayRead'.supplied`. What a good `given` reads is good and below it: the
-argument and the fallback have a lower rank than the member, the places read on the way to a unit
+argument has a lower rank or row measure and the fallback has a lower rank, the places read on the way to a unit
 are leaves, and the `given` that reads them is none, as its type names a unit; the size of a unit has
 the rank of the unit, below the member (`Shape.amount`). Its values are below it: rigid values,
-lists of them, and rows with no argument. The instances at paths and the
+lists of them, and rows with owner arguments. The instances at paths and the
 units that the world reads are in `QueryRankWorldPath`. -/
 
 @[expose] public section
@@ -181,10 +181,38 @@ theorem RKP.stepR_given (H : TS.Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb :
       · refine GoodV.list fun t ht => ?_
         simp only [QuerySimGiven.rowsOf, List.mem_map, List.mem_range] at ht
         obtain ⟨k, hk, rfl⟩ := ht
+        have hi := RKR.goodF_inst hg.inv.2
+        rw [RecursiveRows.row_instance_eq hD hm]
         refine GoodT.ready (GoodV.inst (GoodI.mk ?_
-          (RKP.goodI_zero_append (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2) (by simp))
-          (Ren.ms_row (Lemma.Ir.QueryDepthW.Rank.RKR.goodF_inst hg.inv.2).atSite hD hm hT (k + 1)) (by simp)))
-        exact (Ctx.Intake.rows_le H.setup.intake hreq).trans (Nat.le_add_right _ _)
+          (RKP.goodI_zero_append hi (by simp))
+          (Ren.ms_row hi.atSite hD hm hT (k + 1)) ?_))
+        · exact (Ctx.Intake.rows_le H.setup.intake hreq).trans (Nat.le_add_right _ _)
+        intro a ha
+        obtain ⟨⟨x, y⟩, mem, eq⟩ := List.mem_filterMap.mp ha
+        obtain ⟨_, _, valid⟩ := RecursiveRows.assignments_of_capture H.setup.structural hD hm hT mem
+        obtain ⟨_, _, src, _, _, hs, _, _, jump⟩ := valid.2 _ mem
+        simp only [hs, Option.map_some, Option.some.injEq] at eq
+        subst a
+        obtain ⟨_, _, ht⟩ := hg.inv.1
+        obtain ⟨_, _, _, _, _, _, hFT, _⟩ := tiedW_inv (by simp) ht
+        obtain ⟨-, hiT, -, -⟩ := TS.frameW_inv hFT
+        obtain ⟨hgm, htm⟩ := member_good H hi hiT hD hs
+        refine GoodA.mk hgm ?_
+        have le := rankW_le htm
+        rcases jump with strict | ⟨same, _, eq, up⟩
+        · exact Or.inl (lt_of_le_of_lt le strict)
+        · subst dd
+          change (A.member Φ.instance.definition y).rank = (A.member Φ.instance.definition x).rank at eq
+          rcases le.eq_or_lt with same | lower
+          · refine Or.inr ⟨same.trans eq, ?_⟩
+            have nd := RecursiveRows.no_descent hD up
+            change ¬ w.ctx.Descends A Φ.instance.definition (A.member Φ.instance.definition y).rank at nd
+            change w.rowsAt A (A.member Φ.instance.definition x).rank Φ.instance.definition Φ.instance.path <
+              w.rowsAt A (A.member Φ.instance.definition x).rank Φ.instance.definition
+                (Φ.instance.path ++ [.label l, .position (k + 1)])
+            simp only [← eq, World.rowsAt, nd, ↓reduceIte, QueryFinitePattern.finP_rows_row]
+            omega
+          · exact Or.inl (lower.trans_eq eq)
   | @givenFallback _ _ e o hb hreq hM' =>
     have hnl : ¬ LeafW w ⟨Φ, .given l (some e)⟩ := fun hL => by
       obtain ⟨-, -, -, -, -, -, -, hrq⟩ := RKP.leaf_given hL

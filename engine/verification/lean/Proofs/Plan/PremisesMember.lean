@@ -37,7 +37,7 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
       List.Forall₂ (OccurrenceRep rp ra) v.val (Expr.occ (A.member dl m.label) m.expr) ⦄ := by
     obtain ⟨v, hv, hf⟩ := hOcc rp ra P A m1.expr ar m.expr (A.member dl m.label) hI
       ⟨D, List.mem_of_getElem? hD, Or.inl ⟨m, List.mem_of_getElem? hm, Relation.ReflTransGen.refl⟩⟩
-      hmr.2.2.2 har
+      hmr.2.2.2.1 har
     rw [hv]; exact (spec_ok v).mpr hf
   step with hocc as ⟨occ, hoc⟩
   have hocc' : ∀ (k : Nat) (o : plan.occurrences.Occurrence), occ.val[k]? = some o →
@@ -46,24 +46,24 @@ theorem PremGivenPlacement_spec (hOcc : Produce.occurrences) {rp : ir.program.Pr
     obtain ⟨x, _, hx⟩ := Tt_F2_get' hoc k o ho
     exact Lemma.Link.ExprRep.node hx.1
   step with PremGivenLoop_spec rp m1.expr occ hocc' as ⟨ok1, hok1⟩
-  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2.1
   have hnb := (PremIndex_of_getElem? hn0).1
   step as ⟨n, hn⟩
   have hn' : n = n0 := by rw [hn]; exact (PremIndex_of_getElem? hn0).2
   subst hn'
-  have hocc2 := PremOcc_iff (rp := rp) (ra := ra) hW.1 hmr.2.2.2 hoc
+  have hocc2 := PremOcc_iff (rp := rp) (ra := ra) hW.1 hmr.2.2.2.1 hoc
   have hQ : ok1 = true ↔ ∀ x ∈ Expr.occ (A.member dl m.label) m.expr, x.1.IsGiven → x.1 = m.expr :=
     hok1.trans hocc2
   have hlbl : m1.label.val = m.label := hmr.1.1
   have hgv : (∃ u f, rp.exprs.nodes.val[m1.expr.val]? = some (ir.program.Node.Given u f)) ↔
-      m.expr.IsGiven := PremGiven_of_rep hmr.2.2.2
+      m.expr.IsGiven := PremGiven_of_rep hmr.2.2.2.1
   by_cases hgiv : ∃ u f, rp.exprs.nodes.val[m1.expr.val]? = some (ir.program.Node.Given u f)
   · obtain ⟨u, f, hu⟩ := hgiv
     have hng : n = ir.program.Node.Given u f := Option.some.inj (hn0.symm.trans hu)
     subst hng
     simp only
     -- the expression is a `given` with the label `u`
-    obtain ⟨l, fb, hmx, hl⟩ := PremGiven_inv hmr.2.2.2 hn0
+    obtain ⟨l, fb, hmx, hl⟩ := PremGiven_inv hmr.2.2.2.1 hn0
     by_cases hok : ok1 = true
     · simp only [hok, ↓reduceIte, spec_ok]
       constructor

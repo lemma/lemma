@@ -165,7 +165,9 @@ Admission establishes properties of the IR. It cannot certify who supplied the a
 
 Create a fresh `Input` for each call. Use `input.set(&plan, "first.income", value)` for named inputs and `plan.evaluate` to run the request. For a different date, check `plan.covers(instant)`, bind named inputs with `input.set_at(&plan, instant, "first.income", value)` and call `plan.evaluate_at(instant, input)`. The start of the covered interval is inclusive and the end is exclusive. Older artifacts without a selection window accept only the stored instant.
 
-Read a named outcome with `answer.get("first.net")`. Use `plan.label("net")` for a root rule’s label and `answer.explain` for its reads. `answer.query` returns the Needed and Known graphs. `answer.must` returns mandatory keys. A caller path can map to multiple internal keys across selectable versions. Check `answer.keys` against the graph.
+Read a named outcome with `answer.get("first.net")`. Use `plan.label("net")` for a root rule’s label and `answer.explain` for its reads. For ordered violation sources use `answer.violations(label)?` or `answer.violations_at(&path)?`. An unknown label or path gives `None`. A value gives an empty list. Allocation failure returns `RequestError::AllocationRefused`.
+
+`answer.query` returns the Needed and Known graphs. `answer.must` returns mandatory keys. A caller path can map to multiple internal keys across selectable versions. Check `answer.keys` against the graph.
 
 ### Input values
 

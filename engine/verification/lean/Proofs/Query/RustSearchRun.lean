@@ -1,10 +1,11 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchLoop
 
 /-! `search` of `astep.rs` as a whole, over the tree of `LoopEnv.K`.
 
-`search_spec`: the memo of the fixed entries is made (`search_loop0_spec`), and the loop gives
+`search_spec`: the memo of the fixed entries is made (`search_memo_loop_spec`), and the loop gives
 `SearchPost` (`search_loop1_spec`):
 
 - every leaf visited and no place missing: `Ok` of what was gathered, exact for the closure of the
@@ -73,21 +74,27 @@ theorem search_spec {L : LoopEnv} {look : eval.query.astep.Look}
     (hfR : fixed.val = L.fixedR) (hw : WfHeap L.nodes L.heap0) (hcs : CellsSmall L.heap0)
     (hfx : List.Forall₂ (EntryRep L.nodes L.heap0) L.fixedR L.fixedL)
     (hnd : (L.fixedL.map (·.place)).Nodup) (hmore : more.val.length ≤ heapRoom) :
-    eval.query.astep.search L.heap0 look place mode fixed more ⦃ SearchPost L more ⦄ := by
+    Lemma.Link.QueryLists.directSearch L.heap0 look place mode fixed more ⦃ SearchPost L more ⦄ := by
   obtain ⟨m0, hm0, hm0e, hm0o⟩ := spec_imp_exists new_ord_spec
   have hndR : (fixed.val.map (·.place)).Nodup := by
     rw [hfR]
     exact nodup_of_forall₂ (fun e e' x x' he he' hee => Lemma.Link.Lists.placeFun (hee ▸ he.1) he'.1) hfx hnd
-  obtain ⟨m1, hm1, hm1v⟩ := spec_imp_exists (search_loop0_spec fixed hndR
+  obtain ⟨_, hm1, m1, rfl, hm1v⟩ := spec_imp_exists (search_memo_loop_spec fixed hndR
     (by have := H.fixed; rw [hfR]; omega) ⟨hm0e, hm0o⟩)
   obtain ⟨g0, hg0, hg0v⟩ := spec_imp_exists (gathered_new_spec L.nodes L.heap0)
   obtain ⟨k0, hk0, hk0e, hk0w⟩ := spec_imp_exists TableSpec.new_spec
   obtain ⟨c0, hc0e, hc0⟩ : ∃ c0, eval.query.astep.Choices.new = ok c0 ∧ ChoicesRep c0 [] :=
     ⟨_, rfl, rfl, rfl, rfl, rfl, rfl, fun i f hf => by simp at hf⟩
-  unfold eval.query.astep.search
-  simp only [hm0, hm1, hc0e, bind_ok, hg0, hk0]
-  refine search_loop1_spec H hmore _ _ _ _ _ _ _ _ ⟨Kept.refl hw hcs, fun _ => ⟨[], [], ⟨hc0,
+  have start := gathered_start hg0
+  unfold Lemma.Link.QueryLists.directSearch eval.query.astep.try_search
+  simp only [eval.query.astep.search_memo,
+    plan.occurrences.Direct.Insts.Lemma_irEvalQueryAstepChoiceBuffer.begin,
+    hm0,hm1,hc0e,bind_ok,start,hk0,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+    eval.query.astep.lists.allocated,plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.index]
+  refine spec_bind (search_loop1_spec H hmore _ _ _ _ _ _ _ _ ⟨Kept.refl hw hcs, fun _ => ⟨[], [], ⟨hc0,
     by rw [← hfR]; exact hm1v, .nil, .nil _, by simpa using hnd, hfx⟩,
-    accAt_root hg0v hk0e hk0w, .inl rfl⟩, fun h => absurd h (by simp)⟩
+    accAt_root hg0v hk0e hk0w, .inl rfl⟩, fun h => absurd h (by simp)⟩) ?_
+  rintro ⟨result,h,rest,⟨⟩⟩ post
+  simpa only [uncurry,spec_ok] using post
 
 end Lemma.Link.QuerySearch

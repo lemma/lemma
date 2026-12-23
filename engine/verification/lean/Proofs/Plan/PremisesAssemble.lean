@@ -1,4 +1,7 @@
 module
+public import Proofs.Plan.RowArguments
+public import Proofs.Plan.ReportsShared
+public import Proofs.Plan.OccDef
 public import Proofs.Plan.PremisesDeclared
 public import Proofs.Plan.TypingRustMeasures
 
@@ -56,7 +59,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     {index : Option eval.table.KeyTable} (source : MemberSource rp index)
     {F : plan.premises.Facts} (hF : PremFactsOk rp ra P A F) (d mi : Usize) (dl : Nat)
     (D : Definition) (m : MemberDecl) (hfit : ∃ a : Ann, Ann.Fits a m.expr ∧ a.size < nodeLimit) (hd : NatRep d dl) (hD : P.definitions[dl]? = some D)
-    (hm : D.members[mi.val]? = some m) :
+    (hm : D.members[mi.val]? = some m) (rows : RowEvidence ra A m) :
     plan.premises.member_ok_with index rp ra F d mi ⦃ r => r = true ↔ P.MemberOk A dl m ⦄ := by
   obtain ⟨hP, hW, hA, _, _, _⟩ := id hI
   obtain ⟨rd, hrd, hdr⟩ := PremDef_of_rep hP hd hD
@@ -75,7 +78,7 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
   have hTy : Decides (plan.typing.typed_with index rp ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty)
       (Typed P ⟨dl, []⟩ m.expr m.ty) :=
     hTyped rp ra P A index source ⟨d, alloc.vec.Vec.new ir.syntax.Ty⟩ rm.expr rm.ty ⟨dl, []⟩ m.expr m.ty hI
-      (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hmr.2.2.2 hmr.2.1
+      (by intro T hT; simp at hT) ⟨hd, by simp [alloc.vec.Vec.new]⟩ hmr.2.2.2.1 hmr.2.1
       hfit (by have := nodeLimit_large; simp; omega)
   have hGP := PremGivenPlacement_spec hOcc hI d mi dl D m hd hD hm
   have hIG := PremInstanceGiven_spec hI hF d mi dl D m hd hD hm
@@ -90,14 +93,42 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     · rw [ho2, ← hFM]
   apply PremSpec_of_decides
   refine PremDecBind (PremDecides_of_spec (PremDeclared_spec hTyWf hI d dl rm.ty rm.expr m.ty m.expr
-    hd hmr.2.1 hmr.2.2.2)) (fun ok1 h1 => ?_)
+    hd hmr.2.1 hmr.2.2.2.1)) (fun ok1 h1 => ?_)
   refine PremDecBind (PremDecIf' h1 hTy) (fun ok2 h2 => ?_)
-  refine PremDecBind (PremDecIf h2 (PremDecides_of_spec hGP)) (fun ok3 h3 => ?_)
+  obtain ⟨okR,runR,hR⟩ : ∃ b,
+      (if ok2 then do
+          let small ← alloc.vec.Vec.is_empty rm.row_arguments
+          let ans ← if small then ok ok2 else do
+            let occs ← plan.occurrences.all_occurrences rp ra
+            let cw ← alloc.vec.Vec.index_usize occs d
+            plan.premises.row_arguments_ok index none rp ra (alloc.vec.Vec.deref cw.walk.entries) d mi
+          ok (index, ans)
+        else ok (index, ok2)) = ok (index, b) ∧
+      (b = true ↔ ok2 = true ∧ P.RowArgumentsOk A dl m) := by
+    cases ok2
+    · exact ⟨false,rfl,by simp⟩
+    have length := hmr.2.2.2.2.length_eq
+    by_cases zero : m.rowArguments = []
+    · have nil : rm.row_arguments.val.length = 0 := by simp [length,zero]
+      exact ⟨true,by simp [alloc.vec.Vec.is_empty,nil],by simp [Program.RowArgumentsOk,zero]⟩
+    have ne : rm.row_arguments.val.length ≠ 0 := by simpa [length] using zero
+    obtain ⟨oc,call,rep⟩ := all_occurrences_spec rp ra P A hI Produce.definitionOccurrences_proof
+    have lim : d.val < P.definitions.length := hd.1.symm ▸ (PremIndex_of_getElem? hD).1
+    obtain ⟨cw,get,checked⟩ := Lemma.Machine.scan_forall₂_get? rep d.val dl
+      (by rw [List.getElem?_eq_getElem (by simpa using lim),List.getElem_range,hd.1])
+    obtain ⟨b,run,good⟩ := spec_imp_exists (row_arguments_ok_spec hI (rows zero) source
+      (roots := none) (fun _ h => by cases h) (es := alloc.vec.Vec.deref cw.walk.entries)
+      (by rw [deref_val]; exact (checked D hD).1.1) hd hD hm)
+    refine ⟨b,?_,by simpa using good⟩
+    simp [alloc.vec.Vec.is_empty,ne,call,alloc.vec.Vec.index_usize,get,run]
+  simp only [runR,bind_ok,uncurry]
+  rw [h2] at hR
+  refine PremDecBind (PremDecIf hR (PremDecides_of_spec hGP)) (fun ok3 h3 => ?_)
   refine PremDecBind (PremDecIf h3 (PremDecides_of_spec hIG)) (fun ok4 h4 => ?_)
   refine PremDecBind (PremDecIf h4 hFind) (fun ok5 h5 => ?_)
-  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2
+  obtain ⟨n0, hn0⟩ := Lemma.Link.ExprRep.node hmr.2.2.2.1
   have hgv : (∃ u f, n0 = ir.program.Node.Given u f) ↔ m.expr.IsGiven := by
-    rw [← PremGiven_of_rep hmr.2.2.2]
+    rw [← PremGiven_of_rep hmr.2.2.2.1]
     constructor
     · rintro ⟨u, f, rfl⟩; exact ⟨u, f, hn0⟩
     · rintro ⟨u, f, h1⟩; rw [hn0] at h1; exact ⟨u, f, Option.some.inj h1⟩
@@ -116,34 +147,34 @@ theorem PremMemberOkWith_spec (hTyWf : Decide.tyWf) (hTyped : Decide.typedAs)
     by_cases h5t : ok5 = true
     · simp only [h5t, ↓reduceIte]
       refine ⟨decide (rm.about = rm.label), rfl, ?_⟩
-      obtain ⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, C5a, C5b⟩, C6⟩, C7a⟩ := h5.mp h5t
+      obtain ⟨⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, args⟩, C5a, C5b⟩, C6⟩, C7a⟩ := h5.mp h5t
       constructor
       · intro hh
         have : rm.about = rm.label := by simpa using hh
-        exact ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, hdef C7a, fun _ => hlabel.mp this⟩
-      · rintro ⟨_, _, _, _, _, _, _, _, h9⟩
+        exact ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, hdef C7a, (fun _ => hlabel.mp this), args⟩
+      · rintro ⟨_, _, _, _, _, _, _, _, h9, _⟩
         simpa using hlabel.mpr (h9 hg)
     · have hf : ok5 = false := Bool.eq_false_iff.mpr h5t
       simp only [hf, Bool.false_eq_true, ↓reduceIte]
       refine ⟨false, rfl, ⟨fun h => absurd h (by simp), ?_⟩⟩
-      rintro ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, ⟨D', hD', C7a⟩, _⟩
+      rintro ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, ⟨D', hD', C7a⟩, _, args⟩
       rw [hD] at hD'
       have := Option.some.inj hD'
       subst this
-      exact absurd (h5.mpr ⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, C5a, C5b⟩, C6⟩, C7a⟩) h5t
+      exact absurd (h5.mpr ⟨⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, args⟩, C5a, C5b⟩, C6⟩, C7a⟩) h5t
   · have hng : ¬ m.expr.IsGiven := fun h => hbt (hb.mpr h)
     have hbf : b = false := Bool.eq_false_iff.mpr hbt
     simp only [hbf, Bool.false_eq_true, ↓reduceIte]
     refine ⟨ok5, rfl, ?_⟩
     constructor
     · intro h5t
-      obtain ⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, C5a, C5b⟩, C6⟩, C7a⟩ := h5.mp h5t
-      exact ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, hdef C7a, fun h => absurd h hng⟩
-    · rintro ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, ⟨D', hD', C7a⟩, _⟩
+      obtain ⟨⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, args⟩, C5a, C5b⟩, C6⟩, C7a⟩ := h5.mp h5t
+      exact ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, hdef C7a, (fun h => absurd h hng), args⟩
+    · rintro ⟨C1a, C1b, ⟨C1c, C1d⟩, C2, C5a, C5b, C6, ⟨D', hD', C7a⟩, _, args⟩
       rw [hD] at hD'
       have := Option.some.inj hD'
       subst this
-      exact h5.mpr ⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, C5a, C5b⟩, C6⟩, C7a⟩
+      exact h5.mpr ⟨⟨⟨⟨⟨⟨C1a, C1b, C1c, C1d⟩, C2⟩, args⟩, C5a, C5b⟩, C6⟩, C7a⟩
 
 
 /-- `plan.premises.member_ok` decides `Program.MemberOk`, for a member whose evidence of the
@@ -152,10 +183,10 @@ the typing (`Decide.tyWf`, `Decide.typedAs`) and the occurrences and application
 makes (`Produce.occurrences`, `Produce.applications`). -/
 theorem memberOk_proof : Decide.typedAs → Decide.tyWf → Produce.occurrences →
     Produce.applications → Decide.memberOk := by
-  intro hTyped hTyWf hOcc hApps rp ra P A d mi dl D m hI hd hD hm hfit
+  intro hTyped hTyWf hOcc hApps rp ra P A d mi dl D m hI hd hD hm hfit rows
   obtain ⟨F, hF, hF1, hF2, hF3, hF4, hF5⟩ := PremFacts_lean hApps hI
   have hspec := PremMemberOkWith_spec hTyWf hTyped hOcc hI (index := none) (by intro t h; cases h)
-    (F := F) ⟨hF1, hF2, hF3, hF4, hF5⟩ d mi dl D m hfit hd hD hm
+    (F := F) ⟨hF1, hF2, hF3, hF4, hF5⟩ d mi dl D m hfit hd hD hm rows
   apply PremDecides_of_spec
   unfold plan.premises.member_ok
   rw [hF, Std.bind_ok]

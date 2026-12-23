@@ -15,25 +15,26 @@ open Lemma.Ir Lemma.Machine
 theorem gvr_top_rows {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx} {es : List Entry}
     {s : eval.given.Sup} {Φ : Frame} {I : Instance} {l : Nat} {T : Ty} {definition : Usize}
     {dd : Nat} {n : Usize} {nl : Nat}
-    (hI : GvInternAt ctx.program.exprs.nodes.val)
-    (hwf : WfHeap ctx.program.exprs.nodes.val heap) (hcs : CellsSmall heap)
+    {memo : eval.outcome.Memo}
+    (env : StepEnvCore ctx heap c memo es) (hcs : CellsSmall heap)
+    (member : ∃ D list, c.prog.definitions[I.definition]? = some D ∧ D.member l = some list)
     (hS : SupRep ctx.program.exprs.nodes.val heap s Φ I l T)
     (hd : NatRep definition dd) (hn : WordRep n nl)
     {reads : Nat} (hc32 : nl ≤ stepRoom)
-    (hroom : ReadRoom heap (topCells (.rows nl)))
+    (hroom : ReadRoom heap (readCells c.prog I l (.rows nl)))
     (hD : ReadsSup c (Memo.ofEntries es) Φ I l T T (.rows nl) []
       (.val (.list ((List.range nl).map fun j =>
-        Thunk.ready (.inst (.mk dd (I.path ++ [.label l, .position (j + 1)]) []))))))
+        Thunk.ready (.inst (c.prog.rowInstance I l dd (j + 1)))))))
     (hU : ∀ (M' : Memo) rs' o', ReadsSup c M' Φ I l T T (.rows nl) rs' o' → rs' = [] ∧
       o' = .val (.list ((List.range nl).map fun j =>
-        Thunk.ready (.inst (.mk dd (I.path ++ [.label l, .position (j + 1)]) []))))) :
-    ReadsSupAtF ctx heap c es Φ I l T T (.rows nl) (topCells (.rows nl)) reads
-      (eval.given.rows_list heap s definition n) := by
-  simp only [ReadRoom, topCells] at hroom
-  obtain ⟨i, heap', hrun, hext, hwf', hcs', hlen, hval⟩ :=
-    gvr_rows_list hI hwf hcs hS hd hn hc32 (by omega)
-  rw [hrun]
-  refine rsf_const rfl hext hwf' hcs' (by simp only [topCells]; omega) (.val hval) hD hU
+        Thunk.ready (.inst (c.prog.rowInstance I l dd (j + 1)))))) :
+    ReadsSupAtF ctx heap c es Φ I l T T (.rows nl) (readCells c.prog I l (.rows nl)) reads
+      (eval.given.rows_list ctx heap s definition n) := by
+  simp only [ReadRoom,readCells,topCells] at hroom
+  obtain ⟨_,i,heap',lookup,_,run,hext,hwf',hcs',hlen,hval⟩ :=
+    gvr_row_trace env hcs hS member hd hn hc32 (by omega)
+  rw [run.direct lookup]
+  refine rsf_const rfl hext hwf' hcs' (by simp only [readCells,topCells]; omega) (.val hval) hD hU
 
 
 theorem gvr_set_single {ds : alloc.vec.Vec Usize} {dd : Nat} (h : SetRep ds {dd}) :
@@ -161,7 +162,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
       cases T with
       | elem E =>
         dsimp only
-        have hte : topCells rv = elemCells rv := by
+        have hte : readCells c.prog I l rv = elemCells rv := by
           cases hshape <;> rfl
         rw [hte] at hroom ⊢
         exact hElem ctx heap c memo es known _ e id Φ I l (.elem E) E rv ns hE hPd hSz hMem hS hty
@@ -215,7 +216,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
                 have := hset.2.1 u.val (by simp [ids, hu])
                 rw [hud] at this
                 exact lt_of_lt_of_le this nodeLimit_room.2
-              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS ⟨hud, hlt⟩ hn' (hstep _ .refl) hroom
+              exact gvr_top_rows hE hcs hMem hS ⟨hud, hlt⟩ hn' (hstep _ .refl) hroom
                 (ReadsSup.rowsInst rfl)
                 (fun M' rs' o' d => by
                   cases d with
@@ -234,7 +235,7 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
             cases e with
             | Row d0 =>
               dsimp only
-              exact gvr_top_rows (gvInternAt_of hWP.1) hwf hcs hS ⟨hel.1, lt_of_lt_of_le hel.2 nodeLimit_room.2⟩ hn' (hstep _ .refl) hroom
+              exact gvr_top_rows hE hcs hMem hS ⟨hel.1, lt_of_lt_of_le hel.2 nodeLimit_room.2⟩ hn' (hstep _ .refl) hroom
                 ReadsSup.rowsRow
                 (fun M' rs' o' d => by
                   cases d with
@@ -254,11 +255,11 @@ theorem helper_readsTop_proof (hRaise : GvRaise) (hShapeLeaf : GvShapeLeaf)
     simp only [Bool.false_eq_true, ↓reduceIte]
     have hn : ¬ Shape c I.definition l T rv := fun h => hbb (hiff.mpr h)
     have hcost : 4 ≤ topCells rv := gvr_top_ge rv
-    unfold ReadRoom at hroom
+    unfold ReadRoom readCells at hroom
     obtain ⟨o, heap', hr, hext, hlen', hcs', hwf', ho⟩ :=
       gvr_wrong hRaise hE hS (by omega) hcs
     rw [hr]
-    exact rsf_const rfl hext hwf' hcs' (by omega) ho (.wrong hn)
+    exact rsf_const rfl hext hwf' hcs' (by unfold readCells; omega) ho (.wrong hn)
       (fun M' rs' o' d => readsSup_unshaped hn d)
 
 end Lemma.Link

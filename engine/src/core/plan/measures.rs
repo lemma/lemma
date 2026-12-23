@@ -176,7 +176,7 @@ pub fn wide_of(x: i64) -> Wide {
     }
 }
 
-fn try_wide_of<M: MeasureBuffer>(host: &mut M, x: i64) -> Result<Wide, Stop> {
+pub(crate) fn try_wide_of<M: MeasureBuffer>(host: &mut M, x: i64) -> Result<Wide, Stop> {
     Ok(Wide {
         negative: x < 0,
         magnitude: naturals::try_from_u64(host, rationals::magnitude(x))?,
@@ -422,7 +422,7 @@ pub fn dim_wide(program: &Program, m: usize) -> WideDim {
     }
 }
 
-fn try_dim_wide<M: TableBuffer<WideDim> + MeasureBuffer>(
+pub(crate) fn try_dim_wide<M: TableBuffer<WideDim> + MeasureBuffer>(
     host: &mut M,
     program: &Program,
     m: usize,
@@ -808,23 +808,15 @@ fn key_range(members: &KeyTable, d: usize, def: &Definition, label: usize) -> Op
     }
 }
 
-/// Check every part even after a misplaced range. An unusable part takes precedence.
-pub(super) fn key_shape(members: &KeyTable, d: usize, def: &Definition) -> Option<bool> {
+/// Every declared key component must be a scalar or a range.
+pub(super) fn key_shape(members: &KeyTable, d: usize, def: &Definition) -> bool {
     let mut valid = true;
     let mut i = 0;
-    while i < def.key.len() {
-        match key_range(members, d, def, def.key[i]) {
-            Some(true) => {
-                if i + 1 < def.key.len() {
-                    valid = false;
-                }
-            }
-            Some(false) => {}
-            None => return None,
-        }
+    while valid && i < def.key.len() {
+        valid = key_range(members, d, def, def.key[i]).is_some();
         i += 1;
     }
-    Some(valid)
+    valid
 }
 
 /// The key of the definition `d` has no label twice.
@@ -845,7 +837,7 @@ pub(super) fn key_distinct(program: &Program, d: usize) -> bool {
 
 /// The key names distinct members whose types form a valid key.
 fn key_ok(members: &KeyTable, program: &Program, d: usize) -> bool {
-    key_distinct(program, d) && matches!(key_shape(members, d, &program.definitions[d]), Some(true))
+    key_distinct(program, d) && key_shape(members, d, &program.definitions[d])
 }
 
 /// `Program.ShapeOk` of the definition `d`: distinct labels, tables of distinct measures that are

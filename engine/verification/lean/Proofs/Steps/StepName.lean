@@ -120,7 +120,7 @@ theorem s1_stepAt_name {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : Ctx
         Lists.memoReadsMono hext hm
       have hprep : PlaceRep ctx.program.exprs.nodes.val heap1
           ({ frame := f, expr := m.expr } : eval.outcome.Place)
-          ⟨Φ.instance.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2⟩
+          ⟨Φ.instance.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2.1⟩
       obtain ⟨s, hs, hpost⟩ := s1_spec_exists (s1_pass_spec hwf1 hwe hm1 hprep)
       have hexec := s1_name_exec ctx heap heap1 memo place u j d f m s hn hfi hdef hr hmf hs
       refine ⟨?_, ?_⟩

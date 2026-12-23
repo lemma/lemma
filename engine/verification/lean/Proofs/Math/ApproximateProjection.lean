@@ -58,6 +58,8 @@ private partial def projectResult (watch : Expr) (raw : Expr) : MetaM Expr := do
     let call := if c.isConstOf ``math.naturals.zero then mkApp (mkConst ``zero) watch else c
     let cont ← lambdaTelescope k fun xs tail => do
       mkLambdaFVars xs (← projectResult watch tail)
+    if let .lam _ _ result _ := cont then
+      if result.isAppOf ``Aeneas.Std.Result.ok && result.appArg! == .bvar 0 then return call
     return ← mkAppM ``Aeneas.Std.bind #[call, cont]
   if e.isAppOf ``ite then
     let args := e.getAppArgs

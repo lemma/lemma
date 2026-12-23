@@ -2,7 +2,7 @@
 //! so the paths of nested rows share the work for the rows that enclose them.
 
 use crate::eval::cells::{frame_instance, instance_argument, instance_path, FrameBuffer};
-use crate::eval::context::Ctx;
+use crate::eval::context::{Ctx, DimensionBuffer, SearchBuffer};
 use crate::eval::given::{
     application_at, input, may_yet_be_given, row_made, row_of, shape_of_member, step_given,
     supplied_member, try_ratio_range, try_shape_top, try_supplied_ratio, try_supplied_rows,
@@ -13,7 +13,7 @@ use crate::eval::machine::rule_room;
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
 use crate::eval::outcomes::{try_raise_present, try_strict, Strict};
 use crate::eval::request::{ReqFactor, ReqVal};
-use crate::eval::stacks::Pending;
+use crate::eval::stacks::{Pending, VisitBuffer};
 use crate::eval::steps::{step_with_reads, try_force, try_pass, ApplicationBuffer};
 use crate::eval::storage::{self, Stop, Storage};
 use crate::eval::table::KeyTable;
@@ -213,9 +213,16 @@ impl Paths {
     }
 
     /// Add to `known` what is known of the paths that a request value names.
-    pub fn know_value(&mut self, ctx: Ctx, heap: &Heap, known: &mut KnownPaths, rv: usize) {
-        let amounts = ctx.request.amounts(rv);
-        self.know_amounts(ctx, heap, known, &amounts);
+    pub(super) fn know_value<M: PathBuffer + Slot<KnownPath> + Slot<usize>>(
+        &mut self,
+        ctx: Ctx,
+        heap: &Heap,
+        known: &mut KnownPaths,
+        rv: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let amounts = ctx.request.try_amounts(rv, host)?;
+        self.try_know_amounts(ctx, heap, known, &amounts, host)
     }
 
     fn know_amounts(&mut self, ctx: Ctx, heap: &Heap, known: &mut KnownPaths, amounts: &[usize]) {
@@ -350,6 +357,13 @@ impl Paths {
                 None => false,
                 Some(d) => ctx.application_binds(d, n, l),
             },
+            Cell::PathPush(before, Seg::Position(_)) => match heap.cells[before] {
+                Cell::PathPush(owner, Seg::Label(list)) => match self.known(owner).site {
+                    Some(d) => ctx.row_binds(d, list, l),
+                    None => false,
+                },
+                _ => false,
+            },
             _ => false,
         }
     }
@@ -388,7 +402,7 @@ impl SegmentReads {
 /// The instance at a path, found once in a memo: that at the path above it, the places that the last
 /// part reads, and the position in `NamedPaths::found` of the path above. For a path that ends in a
 /// label, the instance that has that member.
-struct Found {
+pub(super) struct Found {
     instance: usize,
     reads: SegmentReads,
     above: usize,
@@ -610,44 +624,13 @@ impl NamedPaths {
                         if !valid {
                             return try_wrong(ctx, heap, member, host);
                         }
-                        if let ReqVal::Rows(count) = supplied {
-                            let list = try_supplied_rows(heap, member, *count, host)?;
-                            return Ok(Stepped::Done(Vec::new(), Outcome::Val(list)));
-                        }
-                        if let ReqVal::Ratio(n, unit) = supplied {
-                            let result = try_supplied_ratio(ctx, heap, member, n, *unit, host)?;
-                            return Ok(Stepped::Done(Vec::new(), result));
-                        }
-                        if let ReqVal::Range(a, b) = supplied {
-                            if member.ratio_range() {
-                                let result = try_ratio_range(ctx, heap, member, *a, *b, host)?;
-                                return Ok(Stepped::Done(Vec::new(), result));
-                            }
-                        }
-                        if let ReqVal::List(items) = supplied {
-                            if member.ratio_list() {
-                                let result =
-                                    try_ratio_list(ctx, heap, member, items, pending.cursor, host)?;
-                                return Ok(Stepped::Done(Vec::new(), result));
-                            }
-                        }
-                        if let Some(value) =
-                            try_input(ctx, heap, member, supplied, pending.cursor, host)?
-                        {
-                            return Ok(Stepped::Done(Vec::new(), Outcome::Val(value)));
-                        }
                         let reader = MeasuredInput {
                             ctx,
                             memo,
                             known: &known,
                             member,
                         };
-                        match supplied {
-                            ReqVal::List(items) => {
-                                try_measured_list(reader, heap, items, pending.cursor, host)
-                            }
-                            _ => reader.element(heap, supplied, host),
-                        }
+                        try_read_supplied(reader, heap, supplied, pending.cursor, host)
                     }
                 }
             }
@@ -696,31 +679,52 @@ impl NamedPaths {
 
     /// One round of `follow_alone`: `known` gets what is known of the paths; or the memo gets the
     /// entry of the place that is needed to follow them, and another round is needed.
-    fn follow_round(
+    fn follow_round<
+        M: VisitBuffer
+            + PathBuffer
+            + Slot<KnownPath>
+            + Slot<Found>
+            + ApplicationBuffer
+            + FrameBuffer
+            + TableBuffer<Place>
+            + DimensionBuffer,
+    >(
         &mut self,
         ctx: Ctx,
         heap: &mut Heap,
         memo: &mut Memo,
         known: &mut KnownPaths,
-        place: Place,
-        source: ((usize, usize), &[usize]),
+        source: (Place, (usize, usize), &[usize]),
+        host: &mut M,
     ) -> Result<bool, Stop> {
         storage::room(heap.cells.len())?;
         storage::step_room(memo.entries.len())?;
-        let (supplied, amounts) = source;
+        let (place, supplied, amounts) = source;
         let mut paths = KnownPaths::new();
-        self.paths.know_amounts(ctx, heap, &mut paths, amounts);
-        let valid = shape_of_member(ctx, heap, place.frame, supplied.0, supplied.1, &paths);
-        match self.known_value(ctx, heap, memo, valid, paths) {
+        self.paths
+            .try_know_amounts(ctx, heap, &mut paths, amounts, host)?;
+        let member = supplied_member(ctx, heap, place.frame, supplied.0);
+        let valid = try_shape_top(ctx, &paths, member, &ctx.request.values[supplied.1], host)?;
+        match self.try_known_value(ctx, heap, memo, valid, paths, host)? {
             Ok(found) => {
                 *known = found;
                 Ok(false)
             }
             Err(p) => {
                 rule_room(ctx, heap, memo, p)?;
-                match self.step(ctx, heap, memo, p, 0, true)? {
+                match host.visit(
+                    ctx,
+                    heap,
+                    memo,
+                    self,
+                    Pending {
+                        place: p,
+                        cursor: 0,
+                    },
+                    true,
+                )? {
                     Stepped::Done(_, outcome) => {
-                        memo.push(Entry { place: p, outcome });
+                        host.publish(memo, Entry { place: p, outcome })?;
                         Ok(true)
                     }
                     Stepped::Need(_, _) => panic!(
@@ -796,55 +800,171 @@ pub fn follow_alone(
     place: Place,
     supplied: (usize, usize),
 ) -> Result<Followed, Stop> {
-    ctx.request.tree_room(supplied.1)?;
-    follow_rounds(ctx, heap, named, memo, place, supplied)
+    try_follow_alone(ctx, heap, named, memo, place, supplied, &mut Direct)
 }
 
-/// `follow_alone` of a value that one step can read.
-fn follow_rounds(
+pub(super) fn try_follow_alone<
+    M: VisitBuffer
+        + PathBuffer
+        + Slot<KnownPath>
+        + Slot<Found>
+        + ApplicationBuffer
+        + FrameBuffer
+        + TableBuffer<Place>
+        + DimensionBuffer
+        + Slot<usize>
+        + SearchBuffer,
+>(
     ctx: Ctx,
     heap: &mut Heap,
     named: &mut NamedPaths,
     memo: &mut Memo,
     place: Place,
     supplied: (usize, usize),
+    host: &mut M,
 ) -> Result<Followed, Stop> {
-    let mut known = KnownPaths::new();
-    let amounts = ctx.request.amounts(supplied.1);
-    let mut following = true;
-    while following {
-        following = named.follow_round(ctx, heap, memo, &mut known, place, (supplied, &amounts))?;
-    }
+    ctx.request.try_tree_room(supplied.1, host)?;
+    let amounts = ctx.request.try_amounts(supplied.1, host)?;
+    let known = follow_rounds(ctx, heap, named, memo, (place, supplied, &amounts), host)?;
     storage::room(heap.cells.len())?;
     reads_room(ctx, &known, &amounts)?;
-    let met = met_on(memo, &known);
+    let met = met_on(memo, &known, host)?;
     Ok(Followed { known, met })
+}
+
+/// `follow_alone` of a value that one step can read.
+fn follow_rounds<
+    M: VisitBuffer
+        + PathBuffer
+        + Slot<KnownPath>
+        + Slot<Found>
+        + ApplicationBuffer
+        + FrameBuffer
+        + TableBuffer<Place>
+        + DimensionBuffer,
+>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    named: &mut NamedPaths,
+    memo: &mut Memo,
+    source: (Place, (usize, usize), &[usize]),
+    host: &mut M,
+) -> Result<KnownPaths, Stop> {
+    let mut known = KnownPaths::new();
+    let mut following = true;
+    while following {
+        following = named.follow_round(ctx, heap, memo, &mut known, source, host)?;
+    }
+    Ok(known)
 }
 
 /// The entries of the places read on the paths of `known`, each once, from the memo in which the
 /// paths were followed.
-fn met_on(memo: &Memo, known: &KnownPaths) -> Vec<Entry> {
-    let mut met = Memo::new();
+fn met_on<M: VisitBuffer>(
+    memo: &Memo,
+    known: &KnownPaths,
+    host: &mut M,
+) -> Result<Vec<Entry>, Stop> {
+    let mut met = host.begin_memo(0)?;
     let mut i = 0;
     while i < known.paths.len() {
-        add_met(memo, &known.paths[i].reads, &mut met);
+        add_met(memo, &known.paths[i].reads, &mut met, host)?;
         i += 1;
     }
-    met.entries
+    Ok(met.entries)
 }
 
 /// Add to `met` the entries of the places `reads` that it does not have (`met_on`).
-fn add_met(memo: &Memo, reads: &[Place], met: &mut Memo) {
+fn add_met<M: VisitBuffer>(
+    memo: &Memo,
+    reads: &[Place],
+    met: &mut Memo,
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut k = 0;
     while k < reads.len() {
         let place = reads[k];
         if met.index_of(place).is_none() {
             match memo.index_of(place) {
-                Some(i) => met.push(memo.entries[i]),
+                Some(i) => host.publish(met, memo.entries[i])?,
                 None => panic!("BUG: a place read on a path that was followed has an entry"),
             }
         }
         k += 1;
+    }
+    Ok(())
+}
+
+/// Search already followed the named paths for this branch. Their reads
+/// are fixed entries in the branch memo.
+pub(super) fn try_known_given<M: Storage>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    memo: &Memo,
+    pending: Pending,
+    declared: (usize, Option<usize>),
+    known: &KnownPaths,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    match input(ctx, heap, pending.place, declared, host)? {
+        Input::Argument(t) => try_force(heap, memo, t, host),
+        Input::Supplied(_, rv) => {
+            let member = supplied_member(ctx, heap, pending.place.frame, declared.0);
+            let supplied = &ctx.request.values[rv];
+            if !try_shape_top(ctx, known, member, supplied, host)? {
+                return try_wrong(ctx, heap, member, host);
+            }
+            let reader = MeasuredInput {
+                ctx,
+                memo,
+                known,
+                member,
+            };
+            try_read_supplied(reader, heap, supplied, pending.cursor, host)
+        }
+        Input::Fallback(p) => try_pass(memo, p, true, host),
+        Input::Missing => {
+            let out = try_raise_present(ctx, heap, pending.place.frame, host)?;
+            Ok(Stepped::Done(Vec::new(), out))
+        }
+    }
+}
+
+fn try_read_supplied<M: Storage>(
+    reader: MeasuredInput,
+    heap: &mut Heap,
+    supplied: &ReqVal,
+    cursor: usize,
+    host: &mut M,
+) -> Result<Stepped, Stop> {
+    let member = reader.member;
+    let ctx = reader.ctx;
+    if let ReqVal::Rows(count) = supplied {
+        let list = try_supplied_rows(ctx, heap, member, *count, host)?;
+        return Ok(Stepped::Done(Vec::new(), Outcome::Val(list)));
+    }
+    if let ReqVal::Ratio(n, unit) = supplied {
+        let result = try_supplied_ratio(ctx, heap, member, n, *unit, host)?;
+        return Ok(Stepped::Done(Vec::new(), result));
+    }
+    if let ReqVal::Range(a, b) = supplied {
+        if member.ratio_range() {
+            let result = try_ratio_range(ctx, heap, member, *a, *b, host)?;
+            return Ok(Stepped::Done(Vec::new(), result));
+        }
+    }
+    if let ReqVal::List(items) = supplied {
+        if member.ratio_list() {
+            let result = try_ratio_list(ctx, heap, member, items, cursor, host)?;
+            return Ok(Stepped::Done(Vec::new(), result));
+        }
+    }
+    if let Some(value) = try_input(ctx, heap, member, supplied, cursor, host)? {
+        return Ok(Stepped::Done(Vec::new(), Outcome::Val(value)));
+    }
+    match supplied {
+        ReqVal::List(items) => try_measured_list(reader, heap, items, cursor, host),
+        _ => reader.element(heap, supplied, host),
     }
 }
 
@@ -1140,7 +1260,7 @@ pub fn known_above(
     }
 }
 
-fn ascend_to_known<M: PathBuffer>(
+pub(super) fn ascend_to_known<M: PathBuffer>(
     heap: &Heap,
     index: &PathIndex,
     of: usize,
@@ -1176,6 +1296,39 @@ fn ascend_to_known<M: PathBuffer>(
 mod tests {
     use super::{Found, NamedPaths, Place, SegmentReads, Stop};
     use crate::eval::storage::Reservations;
+
+    #[test]
+    fn followed_entries_keep_first_read_order_across_index_growth() {
+        use super::{Entry, KnownPath, KnownPaths, Memo, Outcome, PathClass};
+
+        let mut memo = Memo::new();
+        let places: Vec<_> = (0..24).map(|expr| Place { frame: 1, expr }).collect();
+        for place in &places {
+            memo.push(Entry {
+                place: *place,
+                outcome: Outcome::Val(place.expr),
+            });
+        }
+        let mut known = KnownPaths::new();
+        for (path, reads) in [places[8..].to_vec(), places[..16].to_vec()]
+            .into_iter()
+            .enumerate()
+        {
+            known.paths.push(KnownPath {
+                path,
+                site: Some(0),
+                class: PathClass::Made,
+                instance: Some(path),
+                reads,
+            });
+        }
+        let entries = Reservations::check_prefixes(|host| super::met_on(&memo, &known, host));
+        let ids: Vec<_> = entries.iter().map(|e| e.place.expr).collect();
+        assert_eq!(ids, (8..24).chain(0..8).collect::<Vec<_>>());
+        for entry in entries {
+            assert!(matches!(entry.outcome, Outcome::Val(i) if i == entry.place.expr));
+        }
+    }
 
     #[test]
     fn path_reads_reserve_once_and_keep_parent_and_segment_order() {

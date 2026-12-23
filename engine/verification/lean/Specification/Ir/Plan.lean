@@ -80,6 +80,7 @@ noncomputable def Evidence.beforeSites (P : Program) (A : Annotations) : Evidenc
   unit := A.unitRank
   site _ := none
   application := P.application A
+  rowArguments := P.rowArguments
 
 /-- The evidence of a plan: the rank of the `given` of a member is that of its annotation,
 the rank of a unit is that of the annotations, the application of a name in a definition is that of
@@ -91,6 +92,7 @@ noncomputable def Evidence.ofPlan (P : Program) (A : Annotations) : Evidence whe
   unit := A.unitRank
   site k := if h : ∃ d, Site P (Evidence.beforeSites P A) k d then some (Classical.choose h) else none
   application := P.application A
+  rowArguments := P.rowArguments
 
 /-- The evidence of the plan of a context: it follows from the program and the annotations. -/
 noncomputable def Ctx.evidence (c : Ctx) : Evidence := Evidence.ofPlan c.prog c.ann

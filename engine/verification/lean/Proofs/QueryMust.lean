@@ -472,14 +472,23 @@ variable {α : Type} [Preorder α] [WellFoundedLT α] {m : Place → α} {F : Pl
 theorem meet_finite {es : List Expr} {Φ : Frame} {p : Expr} (hp : p ∈ es) (h : (S ⟨Φ, p⟩).Finite) :
     ({k | ∀ p ∈ es, k ∈ S ⟨Φ, p⟩}).Finite := h.subset fun _ hk => hk p hp
 
+/-- The viability pass needs only the distinction between a finite
+set of keys and all keys. Closure under the finite cases of the rule
+does not require identifying the keys of any place. -/
+structure FiniteClosed (c : Ctx) (R : Place → Instance → Prop) (F : Place → Prop)
+    (S : Place → Set Key) : Prop where
+  closed : ∀ {π σ}, F π → Needs c R π σ → F σ
+  step : ∀ {π}, F π → (rule c R S π).Finite → (S π).Finite
+
 mutual
 
-/-- **A place that may have a value has finitely many keys** at the end of the rounds. -/
-theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R π) : F π →
+/-- Closing the finite cases of the rule suffices to cover every viable place. -/
+theorem FiniteClosed.finite (T : FiniteClosed c R F S) {π : Place} (h : CanValueFor c R π) : F π →
     (S π).Finite :=
   match h with
   | @CanValueFor.given _ _ Φ l fb h => fun hF => by
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     cases ha : Φ.instance.argument l with
     | none =>
       simp only [formSet, ha]
@@ -493,7 +502,8 @@ theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R �
         simp only [formSet, ha]
         exact T.finite (h _ _ ha) (T.closed hF (.bound ha))
   | @CanValueFor.name _ _ Φ l h => fun hF => by
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     cases hD : c.prog.definitions[Φ.instance.definition]? with
     | none => simp [formSet, hD]
     | some D =>
@@ -503,7 +513,8 @@ theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R �
         simp only [formSet, hD, hm]
         exact T.finite (h _ _ hD hm) (T.closed hF (.name hD hm))
   | @CanValueFor.binder _ _ Φ i h => fun hF => by
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     cases ht : Φ.binders[i]? with
     | none => simp [formSet, ht]
     | some t =>
@@ -515,7 +526,8 @@ theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R �
         · simp only [formSet, ht, ne_eq, hj, not_false_eq_true, ite_true]
           exact T.finite (h _ _ ht hj) (T.closed hF (.binder ht hj))
   | @CanValueFor.strict _ _ Φ e hf h => fun hF => by
-    rw [T.eq hF, rule]
+    apply T.step hF
+    rw [rule]
     simp only
     rw [strict_form hf, Set.empty_union]
     have : {k | ∃ p ∈ e.strictParts, k ∈ S ⟨Φ, p⟩} = ⋃ p ∈ {p | p ∈ e.strictParts}, S ⟨Φ, p⟩ := by
@@ -523,21 +535,25 @@ theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R �
     rw [this]
     exact (List.finite_toSet _).biUnion fun p hp => T.finite (h p hp) (T.closed hF (.strict hp))
   | .andNone => fun hF => by
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     simp [formSet]
   | .orNone => fun hF => by
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     simp [formSet]
   | .and hp h => fun hF => by
     have ih := T.finite h (T.closed hF (.and hp))
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     simp only [formSet]
     split_ifs
     · exact Set.finite_empty
     · exact meet_finite hp ih
   | .or hp h => fun hF => by
     have ih := T.finite h (T.closed hF (.or hp))
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     simp only [formSet]
     split_ifs
     · exact Set.finite_empty
@@ -545,16 +561,18 @@ theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R �
   | .choose h => fun hF => by
     have ih := T.choose_finite h fun p hp => T.closed hF (.choose (hp.imp_right fun ⟨b, hb, h⟩ =>
       ⟨b, List.mem_reverse.mp hb, h⟩))
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     exact ih
   | .project ho hj hD hm h => fun hF => by
     have i1 := T.finite ho (T.closed hF .operand)
     have i2 := T.finite h (T.closed hF (.member hj hD hm))
-    rw [T.eq hF, rule_form rfl]
+    apply T.step hF
+    rw [rule_form rfl]
     exact i1.union (i2.subset fun k hk => hk _ hj _ _ hD hm)
 termination_by structural h
 
-theorem Solved.choose_finite (T : Solved c R m F S) {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)}
+theorem FiniteClosed.choose_finite (T : FiniteClosed c R F S) {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)}
     (h : CanChooseFor c R Φ bs d) : (∀ p, p = d ∨ (∃ b ∈ bs, p = b.1 ∨ p = b.2) → F ⟨Φ, p⟩) →
       (chooseSet S Φ bs d).Finite :=
   match h with
@@ -569,6 +587,19 @@ theorem Solved.choose_finite (T : Solved c R m F S) {Φ : Frame} {d : Expr} {bs 
 termination_by structural h
 
 end
+
+theorem Solved.finiteClosed (T : Solved c R m F S) : FiniteClosed c R F S :=
+  ⟨T.closed,fun hF h => by rw [T.eq hF]; exact h⟩
+
+/-- **A place that may have a value has finitely many keys** at the end of the rounds. -/
+theorem Solved.finite (T : Solved c R m F S) {π : Place} (h : CanValueFor c R π) : F π →
+    (S π).Finite :=
+  T.finiteClosed.finite h
+
+theorem Solved.choose_finite (T : Solved c R m F S) {Φ : Frame} {d : Expr} {bs : List (Expr × Expr)}
+    (h : CanChooseFor c R Φ bs d) : (∀ p, p = d ∨ (∃ b ∈ bs, p = b.1 ∨ p = b.2) → F ⟨Φ, p⟩) →
+      (chooseSet S Φ bs d).Finite :=
+  T.finiteClosed.choose_finite h
 
 /-- **The sets at the end of the rounds are those of `Must`.** -/
 theorem Solved.must {w : World} (hw : ∀ π j, R π j → MayOut w π (.val (.inst j)))

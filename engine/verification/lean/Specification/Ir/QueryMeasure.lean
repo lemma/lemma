@@ -65,7 +65,7 @@ def RowOfW (P : Program) (Φ : Frame) (i : Instance) : Prop :=
   (∃ (D : Definition) (m : MemberDecl) (j : Nat),
     P.definitions[Φ.instance.definition]? = some D ∧ m ∈ D.members ∧
     m.ty = .list (.row Φ.instance.definition) ∧
-    i = .mk Φ.instance.definition (Φ.instance.path ++ [.label m.label, .position j]) []) ∨
+    i = P.rowInstance Φ.instance m.label Φ.instance.definition j) ∨
   i = .mk Φ.instance.definition [.position 0] []
 
 mutual

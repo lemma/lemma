@@ -1,4 +1,5 @@
 module
+public import Proofs.CommonRust
 public import Proofs.QuerySimGiven1
 
 /-! The places that a supplied value reads, followed into the target world: an instance at a path is one that the target world may reach at the same key
@@ -54,7 +55,7 @@ theorem rows_inv {w : World} (hI : w.ctx.Intake)
     (hD : w.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
     (hv : v.asList? ≠ none) :
     ∃ dd, (m.ty = .list (.inst {dd}) ∨ m.ty = .list (.row dd)) ∧
-      v = .list (rowsOf dd Φ.instance.path l n) := by
+      v = .list (rowsOf w.ctx.prog dd Φ.instance l n) := by
   have hr' : w.ctx.req (Φ.instance.path ++ [.label l]) = some (.rows n) := hr
   cases h with
   | step hA _ =>
@@ -133,6 +134,19 @@ theorem no_open_list {w₁ w₂ : World} {O₁ O₂ : Key → Prop} (hW : SimWor
   exact Ren.ms_no_list hS hF (Lemma.Ir.QueryFinitePattern.finP_matches_self h0) (hnf _ ho) (hW.open₂ _ ho).2 D m
     (by rw [← hW.prog]; exact hD) hm E hT
 
+/-- In a world that cannot add rows, an open list key can occur only in a frame
+whose definition disagrees with that key's site. -/
+theorem open_rows_unsited {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
+    (hW : SimWorlds w₁ w₂ O₁ O₂) (hn : ¬ w₂.Rows) {Φ : Frame}
+    {l d : Nat} {D : Definition} {m : MemberDecl} {k : Key} (ho : O₂ k)
+    (hk : Key.Matches (Φ.keyOf l) k)
+    (hD : w₂.ctx.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some m)
+    (hT : m.ty = .list (.inst {d}) ∨ m.ty = .list (.row d)) :
+    ¬ w₂.ctx.evidence.AtSite Φ.instance.definition Φ.instance.path := by
+  intro hat
+  obtain ⟨_, _, _, _, _, _, eq, hs⟩ := Ren.ms_key_member hat hk (hW.open₂ _ ho).2
+  rcases hT with h | h <;> exact hW.nolist₂ hn ho eq hs hD hm h
+
 end QuerySimGiven
 
 open QuerySimGiven
@@ -170,8 +184,8 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       have hmem := List.mem_of_find?_eq_some ha1
       have hl : a.1 = l' := by simpa using List.find?_some ha1
       obtain ⟨a', ha', rfl⟩ := List.mem_map.mp hmem
-      exact hns ⟨p, i.definition, n, f, args, rfl, hsite, ⟨l, he⟩,
-        List.mem_map.mpr ⟨a', ha', hl⟩⟩
+      exact hns (Or.inl ⟨p, i.definition, n, f, args, rfl, hsite, ⟨l, he⟩,
+        List.mem_map.mpr ⟨a', ha', hl⟩⟩)
   | @row q p i r l k D m ts t rs rt hi hD hmm hm ht hf hp hq ihi =>
     intro hM hmade
     subst hq
@@ -197,7 +211,7 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
     simp only [Value.list.injEq] at hts
-    have ht' : t = .ready (.inst (.mk dd (i.path ++ [.label l, .position (k + 1)]) [])) := by
+    have ht' : t = .ready (.inst (w₁.ctx.prog.rowInstance i l dd (k + 1))) := by
       rw [hts] at ht
       simp only [rowsOf, List.getElem?_map, List.getElem?_range (by omega : k < n),
         Option.map_some, Option.some.injEq] at ht
@@ -205,7 +219,57 @@ theorem InstanceAt.siteArgs {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     subst ht'
     cases hf
     refine ⟨(Ctx.sitesRight _ _ _).mpr (Site.row ((Ctx.sitesRight _ _ _).mp hsite) hD hmm hg hT
-      (by omega)), fun l' _ => by simp [Instance.argument, Instance.arguments]⟩
+      (by omega)), Lemma.Ir.QueryDepthW.QueryTwo.row_open hD hmm hpath hsite⟩
+
+/-- Capturing the same assignments in related owner frames relates the resulting thunks. -/
+theorem capture_related {w : World} {i i' : Instance} (hi : IRel w i i')
+    (D : Definition) (args : List (Nat × Nat)) :
+    List.Forall₂ (fun a b => a.1 = b.1 ∧ TRel w a.2 b.2)
+      (RecursiveRows.capture D i args) (RecursiveRows.capture D i' args) := by
+  induction args with
+  | nil => exact .nil
+  | cons a rest ih =>
+    cases h : D.member a.2 with
+    | none => simpa [RecursiveRows.capture, h] using ih
+    | some m =>
+      simp only [RecursiveRows.capture, List.filterMap_cons, h, Option.map_some]
+      exact .cons ⟨rfl, .pending (.base hi)⟩ ih
+
+/-- Related owners give related concrete rows, including their captured arguments. -/
+theorem row_related_at {w : World} {P : Program} {i i' : Instance} {l d j j' : Nat}
+    (hp : P = w.ctx.prog) (hi : IRel w i i')
+    (hpath : Key.Gen w (i.path ++ [.label l, .position j]) (i'.path ++ [.label l, .position j'])) :
+    IRel w (P.rowInstance i l d j) (w.ctx.prog.rowInstance i' l d j') := by
+  subst P
+  unfold Program.rowInstance
+  rw [IRel.definition hi]
+  cases hd : w.ctx.prog.definitions[i.definition]? with
+  | none => exact .mk hpath rfl (by simp) (by simp)
+  | some D =>
+    simp only [Option.toList_some, List.flatMap_cons, List.flatMap_nil, List.append_nil]
+    have rel := capture_related hi D (w.ctx.prog.rowArguments i.definition l)
+    have atIdx := Lemma.Ir.AbsStep.idx_of_f2 rel
+    exact .mk hpath rel.length_eq (fun k a b h g => (atIdx k a b h g).1)
+      (fun k a b h g => (atIdx k a b h g).2)
+
+theorem row_related {w : World} {P : Program} {i i' : Instance} {l d j : Nat}
+    (hp : P = w.ctx.prog) (hi : IRel w i i') :
+    IRel w (P.rowInstance i l d j) (w.ctx.prog.rowInstance i' l d j) := by
+  exact row_related_at hp hi (by
+    simpa using Key.Gen.same (s := .position j) (Key.Gen.same (s := .label l) (IRel.path hi)))
+
+/-- A list of concrete rows is followed element for element in a related owner. -/
+theorem rows_related {w : World} {P : Program} {i i' : Instance} {l d n : Nat}
+    (hp : P = w.ctx.prog) (hi : IRel w i i') :
+    ORel w (.val (.list (rowsOf P d i l n))) (.val (.list (rowsOf w.ctx.prog d i' l n))) := by
+  refine .val (.list (by simp [rowsOf]) ?_)
+  intro k a b ha hb
+  simp only [rowsOf, List.getElem?_map, Option.map_eq_some_iff] at ha hb
+  obtain ⟨j, hj, rfl⟩ := ha
+  obtain ⟨j', hj', rfl⟩ := hb
+  rw [hj] at hj'
+  cases hj'
+  exact .ready (.inst (row_related hp hi))
 
 /-- A concrete instance at a path that the source request makes, read in the source, is one the
 target world may reach at the key of the target instance, which the key of the source generalizes
@@ -284,14 +348,14 @@ theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo}
       (by show w₁.ctx.req (i.path ++ [.label l]) = _; rw [hpath]; exact hn) hD hmm
       (by simp [Value.asList?])
     simp only [Value.list.injEq] at hts
-    have ht' : t = .ready (.inst (.mk dd (i.path ++ [.label l, .position (k + 1)]) [])) := by
+    have ht' : t = .ready (.inst (w₁.ctx.prog.rowInstance i l dd (k + 1))) := by
       rw [hts] at ht
       simp only [rowsOf, List.getElem?_map, List.getElem?_range (by omega : k < n),
         Option.map_some, Option.some.injEq] at ht
       exact ht.symm
     subst ht'
     cases hf
-    have hb' : i'.argument l = none := (IRel.argument_none hii l).mp hb
+    have hb' : i'.argument l = none := (IRel.argument_none hii l) hb
     have hD2 : w₂.ctx.prog.definitions[i'.definition]? = some D := by
       rw [IRel.definition hii, ← hW.prog]; exact hD
     have hgen : Key.Gen w₂ i.path i'.path := IRel.path hii
@@ -311,7 +375,7 @@ theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo}
         (by rw [hpath, hn2]; simp)
       have hn2' : w₂.ctx.req (i'.path ++ [.label l]) = some (.rows n) := by
         rw [hip, hpath]; exact hn2
-      have hL : MayOut w₂ ⟨i'.frame l, m.expr⟩ (.val (.list (rowsOf dd i'.path l n))) := by
+      have hL : MayOut w₂ ⟨i'.frame l, m.expr⟩ (.val (.list (rowsOf w₂.ctx.prog dd i' l n))) := by
         rw [hfb]
         refine MayOut.step (M := fun _ => none) (rs := [])
           (AStep.step (Step.givenSupplied (rv := .rows n) hb' hD2 hmm hn2' ?_)
@@ -320,18 +384,17 @@ theorem InstanceAt.sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop} {M : Memo}
         rcases hT with hT | hT
         · rw [hT]; exact ReadsSup.rowsInst rfl
         · rw [hT]; exact ReadsSup.rowsRow
-      have hmem : Thunk.ready (.inst (.mk dd (i'.path ++ [.label l, .position (k + 1)]) [])) ∈
-          rowsOf dd i'.path l n := by
+      have hmem : Thunk.ready (.inst (w₂.ctx.prog.rowInstance i' l dd (k + 1))) ∈
+          rowsOf w₂.ctx.prog dd i' l n := by
         simp only [rowsOf, List.mem_map, List.mem_range]
         exact ⟨k, by omega, rfl⟩
-      refine ⟨.mk dd (i'.path ++ [.label l, .position (k + 1)]) [],
+      refine ⟨w₂.ctx.prog.rowInstance i' l dd (k + 1),
         rs' ++ [⟨i'.frame l, m.expr⟩] ++ [], ?_, ?_, ?_, hreads⟩
       · have := AInstanceAt.row (k := k + 1) hi' hD2 hmm ⟨hb', Or.inl ⟨n, hn2'⟩⟩
           (ElemFrom.list hL rfl hmem) ForceOut.ready rfl
         show AInstanceAt w₂ (i'.path ++ [.label l, .position (k + 1)]) _ _
         simpa [Thunk.reads] using this
-      · rw [hip]
-        exact .same
+      · exact row_related hW.prog hii
       · show Key.Matches (i'.path ++ [.label l, .position (k + 1)])
           (p ++ [.label l, .position (k + 1)])
         rw [show i'.path ++ [Segment.label l, .position (k + 1)] =
@@ -375,7 +438,7 @@ theorem PathRead.reads_sim {w₁ w₂ : World} {O₁ O₂ : Key → Prop}
     have hD' : w₂.ctx.prog.definitions[i'.definition]? = some D := by
       rw [IRel.definition hii, ← hW.prog]; exact hD
     have hu := UnitReads.list (f := f) (rest := rest) (j := j) (by rw [hf, hq]) hκ hi' hD' hmm
-      ⟨(IRel.argument_none hii l).mp hb, Or.inr hg⟩
+      ⟨(IRel.argument_none hii l) hb, Or.inr hg⟩
     intro r hr
     rcases List.mem_append.mp hr with hr | hr
     · obtain ⟨r', hr', hpr⟩ := hrs r hr

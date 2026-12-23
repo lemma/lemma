@@ -49,7 +49,7 @@ theorem supplied_rigid (H : Hyp w A) {M : Memo} {Φ : Frame} {l : Nat} {fb : Opt
     (h : ReadsSup w.ctx M Φ Φ.instance l m.ty m.ty rv rr (.val v)) (hrig : v.Rigid) :
     OutAll w A ⟨Φ, .given l fb⟩ v := by
   have hty : ValTy w.ctx.prog A Φ v m.ty :=
-    readsSup_ty H.setup.planned.htyped rfl h (fun _ _ => ⟨D, m, hD, hm, rfl⟩)
+    readsSup_rigid_ty H.setup.planned.htyped h hrig
   refine outAll_of fun d Γ a hP T hT => ?_
   obtain ⟨-, -, hd, D', m', hD', hm', -, hTm⟩ := GivenP.given_ctx H hP
   subst hd

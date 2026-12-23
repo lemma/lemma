@@ -18,6 +18,7 @@ open Classical
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 
 namespace Lemma.Link.WorldEnsure
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Ir.QueryDepthW.Family
@@ -66,10 +67,11 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     (hv : ValueRep nodes heap i.val v)
     (hts : v.asList? = some ts) {ue : Usize} (hue : ExprRep nodes ue.val e) {k : Usize}
     (hk : k.val < ts.length) :
-    eval.query.world.World.condition W heap pi i ue k ⦃ r =>
-      Post nodes c w R E id.val ⟨Φ, .find l e⟩ W heap ps r.1 r.2.1 r.2.2 fun x _ => Fit r.2.2 64 ∧
-        ThunkRep nodes r.2.2 x.1.val ts[k.val] ∧
-        RepRep nodes r.2.2 x.2.1 (R (condPlace ⟨Φ, .find l e⟩ e ts[k.val] k.val)).rep ∧
+    eval.query.world.World.condition Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalSteps_listsMapBuffer
+      W heap pi i ue k () ⦃ r =>
+      Post nodes c w R E id.val ⟨Φ, .find l e⟩ W heap ps r.1 r.2.1 r.2.2.1 fun x _ => Fit r.2.2.1 64 ∧
+        ThunkRep nodes r.2.2.1 x.1.val ts[k.val] ∧
+        RepRep nodes r.2.2.1 x.2.1 (R (condPlace ⟨Φ, .find l e⟩ e ts[k.val] k.val)).rep ∧
         x.2.2 = maskB R ⟨Φ, .find l e⟩ e ts[k.val] k.val ∧
         CondExact w R ⟨Φ, .find l e⟩ e ts[k.val] k.val ⦄ := by
   have hbig := usize_big
@@ -86,6 +88,8 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
   | Ok _ =>
   have hfit : heap.cells.val.length ≤ heapRoom := by simpa using hr0
   simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+  rw [direct_row]
+  simp only [Std.bind_assoc]
   refine spec_bind (element_spec heap i k v ts A.known.wf (by omega) hv hts hk) ?_
   rintro ⟨t, heap1⟩ ⟨hg1, ht1⟩
   dsimp only at hg1 ht1
@@ -99,21 +103,23 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     obtain ⟨n, -, hn⟩ := this
     simp; scalar_tac)
   have hk1' : k1.val = k.val + 1 := by simpa using hk1v
-  simp only [uncurry, hk1, bind_ok]
-  refine spec_bind (element_place_spec heap1 pi.expr pi.frame t k1 ue Φ (.find l e) τ (k.val + 1) e
-    hg1.2.1 A.exprs (by omega) A1.rep.1 A.rep.2 ht1 (hk1' ▸ WordRep.of_val k1) hue) ?_
-  rintro ⟨cp, heap2⟩ ⟨hg2, hcp⟩
+  simp only [hk1, uncurry,eval.query.astep.lists.allocated,bind_ok]
+  obtain ⟨⟨cp,heap2⟩,call,hg2,hcp⟩ := spec_imp_exists (element_place_spec heap1 pi.expr pi.frame t k1 ue Φ (.find l e) τ (k.val + 1) e
+    hg1.2.1 A.exprs (by omega) A1.rep.1 A.rep.2 ht1 (hk1' ▸ WordRep.of_val k1) hue)
+  obtain ⟨bind,heq⟩ := direct_frame (p := pi) call
+  simp only [bind,uncurry,bind_ok]
+  rw [← heq]
   dsimp only at hg2 hcp
   obtain ⟨M2, A2⟩ := A1.grow hg2.1 hg2.2.1 (hg2.2.2.2 A1.known.core.small)
   have hl2 := hg2.2.2.1
   have hfit2 : Fit heap2 64 := by unfold Fit; omega
   have ht2 := heapExtends_thunk hg2.1 ht1
   have M12 := M1.trans M2
-  simp only [uncurry]
+  simp only [WorldStorage.rep_eq,Std.bind_assoc]
   refine spec_bind (rep_spec A2 (ρ := condPlace ⟨Φ, .find l e⟩ e τ k.val) hcp
     (below_cond hS A.good hnp hm hts hidx)) ?_
   rintro ⟨r1, W1⟩ hr1
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   cases r1 with
   | Err h =>
     simp only [bind_ok, from_halt, spec_ok]
@@ -143,10 +149,11 @@ theorem condition_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
         fun _ _ _ h => (by rw [← hb] at h; cases h)⟩
     | true =>
       simp only [↓reduceIte]
+      simp only [WorldStorage.rep_eq,Std.bind_assoc]
       refine spec_bind (rep_spec A3 hq (below_listed H A.good (x := .find l e) rfl
         (fun _ hc => hnp (hS.fam.changes _ hc)) hm hts hmem)) ?_
       rintro ⟨r2, W2⟩ hr2
-      simp only [uncurry]
+      simp only [uncurry,bind_ok]
       cases r2 with
       | Err h =>
         simp only [bind_ok, from_halt, spec_ok]
@@ -223,9 +230,10 @@ theorem conditions_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     (hnp : ¬ Late.MayBePresent w ⟨Φ, l⟩) (hm : Late.MayOut w ⟨Φ, l⟩ (.val v))
     (hv : ValueRep nodes heap i.val v)
     (hts : v.asList? = some ts) {ue : Usize} (hue : ExprRep nodes ue.val e) :
-    eval.query.world.World.conditions W heap pi i ue ⦃ r =>
-      Post nodes c w R E id.val ⟨Φ, .find l e⟩ W heap ps r.1 r.2.1 r.2.2 fun cs _ => Fit r.2.2 64 ∧
-        ∃ m, CondsAt nodes r.2.2 w R ⟨Φ, .find l e⟩ e ts m cs.ts.val cs.reps.val
+    eval.query.world.World.conditions Lemma_irEvalQueryWorldRecordBuffer Lemma_irEvalSteps_listsMapBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap pi i ue () ⦃ r =>
+      Post nodes c w R E id.val ⟨Φ, .find l e⟩ W heap ps r.1 r.2.1 r.2.2.1 fun cs _ => Fit r.2.2.1 64 ∧
+        ∃ m, CondsAt nodes r.2.2.1 w R ⟨Φ, .find l e⟩ e ts m cs.ts.val cs.reps.val
           cs.forced.val ∧ CondsStop R ⟨Φ, .find l e⟩ e ts m ⦄ := by
   unfold eval.query.world.World.conditions
   obtain ⟨n, hn, hnl⟩ := list_len_some hv hts
@@ -233,15 +241,15 @@ theorem conditions_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
   simp only [hn, bind_ok, core.option.Option.expect, ofOption]
   unfold eval.query.world.World.conditions_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.World × eval.heap.Heap × alloc.vec.Vec Usize ×
+    (measure := fun x : eval.query.world.World × eval.heap.Heap × Unit × alloc.vec.Vec Usize ×
         alloc.vec.Vec eval.query.table.Rep × alloc.vec.Vec Bool × Bool =>
-      ts.length - x.2.2.2.1.val.length)
+      ts.length - x.2.2.2.2.1.val.length)
     (inv := fun x => ∃ ps1 k, Move nodes c w id.val W heap ps x.1 x.2.1 ps1 k ∧
       Known nodes c w R E id.val x.1 x.2.1 ps1 ∧ Fit x.2.1 64 ∧
-      CondsAt nodes x.2.1 w R ⟨Φ, .find l e⟩ e ts x.2.2.2.1.val.length
-        x.2.2.1.val x.2.2.2.1.val x.2.2.2.2.1.val ∧
-      (x.2.2.2.2.2 = false → CondsStop R ⟨Φ, .find l e⟩ e ts x.2.2.2.1.val.length))
-  · rintro ⟨W1, heap1, us, rs, fs, go⟩ ⟨ps1, k, M, K, hfit1, hc, hstop⟩
+      CondsAt nodes x.2.1 w R ⟨Φ, .find l e⟩ e ts x.2.2.2.2.1.val.length
+        x.2.2.2.1.val x.2.2.2.2.1.val x.2.2.2.2.2.1.val ∧
+      (x.2.2.2.2.2.2 = false → CondsStop R ⟨Φ, .find l e⟩ e ts x.2.2.2.2.1.val.length))
+  · rintro ⟨W1, heap1, ⟨⟩, us, rs, fs, go⟩ ⟨ps1, k, M, K, hfit1, hc, hstop⟩
     dsimp only at M K hfit1 hc hstop ⊢
     unfold eval.query.world.World.conditions_loop.body
     dsimp only
@@ -265,7 +273,7 @@ theorem conditions_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     have A1 := A.next M K
     refine spec_bind (condition_spec hS A1 hnp hm (heapExtends_value M.step.heap hv) hts hue
       (k := alloc.vec.Vec.len rs) (by simpa using hlt')) ?_
-    rintro ⟨r1, W2, heap2⟩ hr1
+    rintro ⟨r1, W2, heap2, ⟨⟩⟩ hr1
     simp only [uncurry]
     cases r1 with
     | Err h =>
@@ -284,9 +292,8 @@ theorem conditions_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
       obtain ⟨us1, e1, hus1⟩ := Lemma.Link.gv_push_ok us t (by omega)
       obtain ⟨rs1, e2, hrs1⟩ := Lemma.Link.gv_push_ok rs r (by omega)
       obtain ⟨fs1, e3, hfs1⟩ := Lemma.Link.gv_push_ok fs f (by rw [hc.len]; omega)
-      rw [e1, bind_ok, e2, bind_ok, e3, bind_ok, spec_ok]
+      simp only [Lemma_irPlanTypingSlot.store,e1,e2,e3,uncurry,eval.query.astep.lists.allocated,bind_ok,spec_ok]
       have hl : rs1.val.length = rs.val.length + 1 := by simp [hrs1]
-      dsimp only
       refine ⟨⟨ps2, _, M.trans M2, K2, hfit2, ?_, fun h => ?_⟩, by omega⟩
       · rw [hl, hus1, hrs1, hfs1, hf]
         exact (hc.mono M2.step.heap).snoc hlt' ht hr hx
@@ -359,15 +366,16 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
     (hts : v.asList? = some ts) {ue : Usize} (hue : ExprRep nodes ue.val e)
     {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.found_elements W heap pi i ue el ⦃ r =>
+    eval.query.world.World.found_elements Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap pi i ue el () ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, .find l e⟩ W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' =>
         Fit r.2.2.1 64 ∧
-        Added nodes R r.2.2.1 ps' r.2.2.2 T0 F (· ∈ foundIn R ⟨Φ, .find l e⟩ e ts) ∧
+        Added nodes R r.2.2.1 ps' r.2.2.2.1 T0 F (· ∈ foundIn R ⟨Φ, .find l e⟩ e ts) ∧
         FindExact w R Φ l e ts ⦄ := by
   have H := hS.fam.ranked
   unfold eval.query.world.World.found_elements
   refine spec_bind (conditions_spec hS A hfit hnp hm hv hts hue) ?_
-  rintro ⟨r1, W1, heap1⟩ hr1
+  rintro ⟨r1, W1, heap1, ⟨⟩⟩ hr1
   simp only [uncurry]
   cases r1 with
   | Err h =>
@@ -402,20 +410,26 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
   have hml := hc.le
   have hrl : cs.reps.val.length = m := by
     rw [hc.reps.length_eq, List.length_take]; simp [findReps]; omega
+  obtain ⟨reads,run,count⟩ := spec_imp_exists (QueryDecide.find_reads_spec
+    (nodes := nodes) (heap := heap1) (ar := (findReps R ⟨Φ, .find l e⟩ e ts).take m)
+    (alloc.vec.Vec.deref cs.reps) (alloc.vec.Vec.deref cs.forced)
+    (by rw [Lemma.Proofs.deref_val]; exact hc.reps)
+    (by rw [Lemma.Proofs.deref_val,hc.len,← hc.reps.length_eq,hrl]))
+  rw [run,bind_ok]
   refine spec_bind (Pₘ := fun r => Post nodes c w R E id.val ⟨Φ, .find l e⟩ W1 heap1 ps1 r.1 r.2.1 heap1
-    fun _ ps' => Added nodes R heap1 ps' r.2.2 T0 F (src m)) ?_ ?_
+    fun _ ps' => Added nodes R heap1 ps' r.2.2.1 T0 F (src m)) ?_ ?_
   swap
-  · rintro ⟨r, W2, el2⟩ h
+  · rintro ⟨r, W2, el2, ⟨⟩⟩ h
     simp only [uncurry, spec_ok]
     exact (h.after M).mono fun _ _ h => ⟨hfit1, h.congr hsrc, hfe⟩
   unfold eval.query.world.World.found_elements_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.world.World × eval.query.world.Elems × Usize =>
-      m - x.2.2.val)
-    (inv := fun x => ∃ ps2 n, x.2.2.val ≤ m ∧
+    (measure := fun x : eval.query.world.World × eval.query.world.Elems × Unit × Usize =>
+      m - x.2.2.2.val)
+    (inv := fun x => ∃ ps2 n, x.2.2.2.val ≤ m ∧
       Move nodes c w id.val W1 heap1 ps1 x.1 heap1 ps2 n ∧ Known nodes c w R E id.val x.1 heap1 ps2 ∧
-      Added nodes R heap1 ps2 x.2.1 T0 F (src x.2.2.val))
-  · rintro ⟨W2, el2, k⟩ ⟨ps2, n2, hk, M2, K2, hel2⟩
+      Added nodes R heap1 ps2 x.2.1 T0 F (src x.2.2.2.val))
+  · rintro ⟨W2, el2, ⟨⟩, k⟩ ⟨ps2, n2, hk, M2, K2, hel2⟩
     dsimp only at hk M2 K2 hel2 ⊢
     have A2 := A1.next M2 K2
     unfold eval.query.world.World.found_elements_loop.body
@@ -460,7 +474,7 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
           (alloc.vec.Vec.deref cs.forced)
           (ar := (findReps R ⟨Φ, .find l e⟩ e ts).take m) (by rw [Lemma.Proofs.deref_val]; exact hc.reps) (by
             rw [List.length_take, Lemma.Proofs.deref_val, hc.len]
-            simp [findReps]; omega) k) ?_
+            simp [findReps]; omega) reads k count) ?_
         intro b hb
         have hb' : b = foundAt (findReps R ⟨Φ, .find l e⟩ e ts) (ts.map (forcedB R)) k.val := by
           rw [hb, Lemma.Proofs.deref_val]; exact foundAt_conds hc hlt'
@@ -470,22 +484,23 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
           exact ⟨⟨ps2, n2, by omega, M2, K2, hel2.congr fun ρ => by simp [hstep, ← hb']⟩, by omega⟩
         | true =>
           simp only [↓reduceIte]
+          simp only [eval.query.world.World.add_from,WorldStorage.try_recall_eq,Std.bind_assoc]
           refine spec_bind (recall_spec A2 hq (below_listed H A.good (x := .find l e) rfl
             (fun _ hc => hnp (hS.fam.changes _ hc)) hm hts hmem)) ?_
           rintro ⟨r2, W3⟩ hr2
-          simp only [uncurry]
+          simp only [uncurry,bind_ok]
           cases r2 with
           | Err h =>
-            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
+            simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
             exact hr2.err.after M2
           | Ok rec =>
-            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+            simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok,Std.bind_assoc]
             obtain ⟨ps3, j, M3, K3, hrec3⟩ := hr2
             dsimp only at M3 K3 hrec3
             refine spec_bind (added_one (hel2.mono (heapExtends_refl _) M3.step.places) hrec3
               (hfit1.mono (by omega)) K3.core.placesRoom) ?_
-            intro el3 hel3
-            simp only [hk', bind_ok, spec_ok]
+            rintro ⟨res,el3,⟨⟩⟩ ⟨rfl,hel3⟩
+            simp only [hk', uncurry,eval.query.astep.lists.allocated,bind_ok,spec_ok]
             refine ⟨⟨ps3, _, by omega, M2.trans M3, K3, hel3.trans.congr fun ρ => ?_⟩, by omega⟩
             rw [hstep, ← hb', Thunk.pending.injEq]
             obtain ⟨Φ', e'⟩ := ρ
@@ -511,26 +526,16 @@ theorem found_elements_spec (hS : Stage c w) {Φ : Frame} {l e : Expr}
 /-! ## `find_elements` -/
 
 /-- The loop of `found_in_lists` is a loop over the lists. -/
-theorem found_in_lists_eq (ls : alloc.vec.Vec Usize) (ue : Usize) :
-    eval.query.world.World.found_in_lists W heap pi (alloc.vec.Vec.deref ls) ue =
-      fun el => loop (fun (x : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems ×
-          Usize) => eachBody ls (fun W h i el =>
-            eval.query.world.World.found_elements W h pi i ue el) x.1 x.2.1 x.2.2.1 x.2.2.2)
-        (W, heap, el, 0#usize) := by
-  funext el
+theorem found_in_lists_eq (ls : Slice Usize) (ue : Usize) :
+    eval.query.world.World.found_in_lists Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap pi ls ue =
+      fun el host => loop (fun (x : eval.query.world.World × eval.heap.Heap × eval.query.world.Elems ×
+          Unit × Usize) => eachBody ⟨ls⟩ (fun W h i el =>
+            eval.query.world.World.found_elements Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _) W h pi i ue el) x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2)
+        (W, heap, el, host, 0#usize) := by
+  funext el host
   unfold eval.query.world.World.found_in_lists eval.query.world.World.found_in_lists_loop
   congr 1
-  funext ⟨W1, h1, el1, k⟩
-  simp only [eval.query.world.World.found_in_lists_loop.body, eachBody,
-    alloc.vec.Vec.index_slice_index]
-  have hi : Slice.index_usize (alloc.vec.Vec.deref ls) k = alloc.vec.Vec.index_usize ls k := by
-    simp [Slice.index_usize, alloc.vec.Vec.index_usize]
-    cases ls.val[k.val]? <;> rfl
-  have hl : Slice.len (alloc.vec.Vec.deref ls) = alloc.vec.Vec.len ls := by
-    apply UScalar.eq_of_val_eq
-    simp
-  rw [hi, hl]
-  rfl
 
 /-- The node of `find`, or of anything else. -/
 theorem find_node {i : Nat} {x : Expr} (hx : ExprRep nodes i x) :
@@ -546,9 +551,10 @@ be. -/
 theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W heap ps)
     (hfit : Fit heap 64) {el : eval.query.world.Elems} {T0 : Thunk → Prop} {F : Place → Prop}
     (hel : ElemsOf nodes heap ps el T0 F) :
-    eval.query.world.World.find_elements W heap pi el ⦃ r =>
+    eval.query.world.World.find_elements Lemma_irEvalQueryWorldRecordBuffer directIds Lemma_irEvalSteps_listsMapBuffer (Lemma_irPlanTypingSlot _) (Lemma_irPlanTypingSlot _)
+      W heap pi el () ⦃ r =>
       Post nodes c w R E id.val π W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' => Fit r.2.2.1 64 ∧
-        Added nodes R r.2.2.1 ps' r.2.2.2 T0 F (· ∈ foundSrc R π) ∧
+        Added nodes R r.2.2.1 ps' r.2.2.2.1 T0 F (· ∈ foundSrc R π) ∧
         ∀ l e v ts, π.expr = .find l e → ¬ Late.MayBePresent w ⟨π.frame, l⟩ →
           Late.MayOut w ⟨π.frame, l⟩ (.val v) → v.asList? = some ts →
           FindExact w R π.frame l e ts ⦄ := by
@@ -559,11 +565,11 @@ theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
   rcases find_node A.rep.2 with ⟨u, ue, l, e, hnode, rfl, hu, hue⟩ | ⟨n, hn, hG, hx⟩
   swap
   · rw [s1_node_index W.ctx pi n (hN ▸ hn), bind_ok]
-    have hdone : (ok (core.result.Result.Ok (), W, heap, el) : Result (core.result.Result Unit
+    have hdone : (ok (core.result.Result.Ok (), W, heap, el, ()) : Result (core.result.Result Unit
         eval.query.table.Halt × eval.query.world.World × eval.heap.Heap ×
-        eval.query.world.Elems)) ⦃ r =>
+        eval.query.world.Elems × Unit)) ⦃ r =>
       Post nodes c w R E id.val ⟨Φ, x⟩ W heap ps r.1 r.2.1 r.2.2.1 fun _ ps' => Fit r.2.2.1 64 ∧
-        Added nodes R r.2.2.1 ps' r.2.2.2 T0 F (· ∈ foundSrc R ⟨Φ, x⟩) ∧
+        Added nodes R r.2.2.1 ps' r.2.2.2.1 T0 F (· ∈ foundSrc R ⟨Φ, x⟩) ∧
         ∀ l e v ts, x = .find l e → ¬ Late.MayBePresent w ⟨Φ, l⟩ →
           Late.MayOut w ⟨Φ, l⟩ (.val v) → v.asList? = some ts →
           FindExact w R Φ l e ts ⦄ := by
@@ -573,10 +579,11 @@ theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
     cases n <;> first | exact hdone | exact absurd rfl (hG _ _)
   rw [s1_node_index W.ctx pi _ (hN ▸ hnode), bind_ok]
   dsimp only
+  simp only [WorldStorage.rep_eq,Std.bind_assoc]
   refine spec_bind (rep_spec A (p := { pi with expr := u }) (ρ := ⟨Φ, l⟩) ⟨A.rep.1, hu⟩
     (below_operand H A.good (Or.inr (Or.inl rfl)))) ?_
   rintro ⟨r1, W1⟩ hr1
-  simp only [uncurry]
+  simp only [uncurry,bind_ok]
   cases r1 with
   | Err h =>
     simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, from_halt, spec_ok]
@@ -588,9 +595,9 @@ theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
     have A1 := A.next M K
     refine spec_bind (lists_of_spec hrep) ?_
     intro ls hls
-    have hlen := hls.length_eq
+    have hlen : (alloc.vec.Vec.mk ls).val.length = _ := hls.length_eq
     rw [found_in_lists_eq]
-    refine spec_mono (each_spec A1 hfit (items := ls)
+    refine spec_mono (each_spec A1 hfit (items := ⟨ls⟩)
       (src := fun k ρ => ∃ v, (listsOf (R ⟨Φ, l⟩).rep)[k]? = some v ∧
         ρ ∈ foundIn R ⟨Φ, .find l e⟩ e ((v.asList?).getD []))
       (Q := fun k => ∀ v, (listsOf (R ⟨Φ, l⟩).rep)[k]? = some v → ∀ ts, v.asList? = some ts →
@@ -607,7 +614,7 @@ theorem find_elements_spec (hS : Stage c w) (A : At nodes c w R E id.val π pi W
       · rw [hv] at hv'; cases hv'
         rw [hts] at hts'; cases hts'
         exact h3
-    · rintro ⟨r2, W2, heap2, el2⟩ hr2
+    · rintro ⟨r2, W2, heap2, el2, ⟨⟩⟩ hr2
       refine (hr2.after M).mono fun _ ps' ⟨h1, h2, h3⟩ => ⟨h1, h2.congr fun ρ => ?_, ?_⟩
       · simp only [foundSrc, List.mem_flatMap]
         constructor

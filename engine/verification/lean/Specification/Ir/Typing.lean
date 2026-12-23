@@ -145,14 +145,13 @@ def Elem.WF (P : Program) (D : Nat) : Elem → Prop
   | .row d => d = D ∧ d < P.definitions.length
   | _ => True
 
-/-- A type is well formed: a table with keys is of definitions that each declare a key whose parts
-have its types; of the parts of a key only the last is a range, so that rows with one key but
-for a range are in one order. -/
+/-- Each row definition declares the same ordered key parts. A range
+may occur at any position and must have ordered scalar endpoints. -/
 def Ty.WF (P : Program) (D : Nat) : Ty → Prop
   | .elem e => e.WF P D
   | .list e => e.WF P D
   | .keyed s ps =>
-    KeyParts P s ps ∧ (∀ p ∈ ps, p.WF P) ∧ ∀ p ∈ ps.dropLast, ¬ p.IsRange
+    KeyParts P s ps ∧ ∀ p ∈ ps, p.WF P
 
 /-! ## The types of the primitives -/
 

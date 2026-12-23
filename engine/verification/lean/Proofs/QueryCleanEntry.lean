@@ -63,7 +63,7 @@ theorem sortedI (hw : ¬ w.Rows) {i : Instance} : GoodI w A i → HoldI sorted i
       fun a h => sortedA hw (ha a h)
 termination_by structural h => h
 
-theorem sortedA (hw : ¬ w.Rows) {d : Nat} {x : Nat × Thunk} : GoodA w A d x → HoldT sorted x.2
+theorem sortedA (hw : ¬ w.Rows) {d : Nat} {p : Key} {x : Nat × Thunk} : GoodA w A d p x → HoldT sorted x.2
   | .mk hg _ => .pending (sortedP hw hg)
 termination_by structural h => h
 
@@ -229,7 +229,12 @@ theorem step_clean (hS : Setup c A) {M : Memo} {π : Place} {rs : List Place} {o
           · intro i hi
             cases hi
             exact row_ne _ _ _
-          · exact .ready (.mk (fun i hi => by cases hi; exact .mk (by simp)) fun ts hts => by cases hts)
+          · refine .ready (.mk (fun i hi => ?_) fun ts hts => by cases hts)
+            cases hi
+            refine .mk fun a ha => ?_
+            obtain ⟨_, y, _, _, _, eq⟩ := RecursiveRows.captured_origin ha
+            rw [eq]
+            exact .pending (hcl.inst.frameOf (some y))
   · have hreq : ∀ l fb, π.expr = .given l fb → π.frame.instance.argument l = none →
         (seen c).ctx.req (π.frame.keyOf l) = none := fun l fb hx hb => by
       by_contra hne

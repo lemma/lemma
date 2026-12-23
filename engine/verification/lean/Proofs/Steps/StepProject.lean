@@ -135,7 +135,7 @@ theorem s1_stepAt_project {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c : 
               have hm1 := s1_prefix_ext hext hm
               have hprep : PlaceRep ctx.program.exprs.nodes.val heap1
                   ({ frame := f, expr := m.expr } : eval.outcome.Place)
-                  ⟨I.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2⟩
+                  ⟨I.frame l, md.expr⟩ := ⟨hfrep, hmr.2.2.2.1⟩
               have hopl1 := Lemma.Link.HeapSpec.heapExtends_place hext hopl
               obtain ⟨r4, hr4, hrr4⟩ := s1_spec_exists (s1_get_spec hwf1 hwe hm1 hprep)
               cases r4 with

@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustLists1Comp
 public import Proofs.Query.RustLists1BodySpec
@@ -176,11 +177,11 @@ theorem andOr_rule_spec {w : Late.World} {A : Annotations} {ctx : eval.context.C
         let s := alloc.vec.Vec.deref esV
         let v ← eval.reads.places_of place.frame s
         let s1 := alloc.vec.Vec.deref v
-        let ps ← eval.query.astep.distinct s1
-        let g ← eval.query.astep.Gathered.new
+        let ps ← Lemma.Link.QueryLists.directDistinct s1
+        let g ← Lemma.Link.QueryLists.directNew
         let s2 := alloc.vec.Vec.deref ps
         let (r1, heap1, g1) ←
-          eval.query.astep.lists.junction heap { ctx, reps } none s2 b g
+          Lemma.Link.QueryLists.directJunction heap { ctx, reps } none s2 b g
         let cf1 ← core.result.Result.Insts.CoreOpsTry.branch r1
         match cf1 with
         | core.ops.control_flow.ControlFlow.Continue _ =>

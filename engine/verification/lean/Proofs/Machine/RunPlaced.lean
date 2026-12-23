@@ -1,12 +1,13 @@
 module
-public import Proofs.Machine.RunLoop1
+public import Proofs.Machine.QueueCalls
+public import Proofs.Machine.QueueModel
 public import Proofs.Machine.PlacedFrom
 
 /-! The loop of `run_total` over the queue, for every place of the request:
 from the places of a queue, the run of each and the places that it gives (`placed_from`), until
 every place of the request (`PlacedIn`) has an entry. The reads of the rule of each entry are kept
 beside the memo (`KeptRep`), so that no rule is stepped again. A place found goes on the queue
-unless it is processed. The loop stops only for the work. -/
+unless it is processed. A failed write ends the traversal before another visit. -/
 
 @[expose] public section
 
@@ -15,104 +16,6 @@ open Aeneas Aeneas.Std Result ControlFlow WP Lemma.Proofs
 namespace Lemma.Machine
 
 open Lemma.Link Lemma.Link.Lists Lemma.Ir
-
-/-- `KeyTable::get` of a key finds nothing exactly when the table does not hold the key. -/
-theorem tableHolds_get {t : eval.table.KeyTable} {ks : List (Usize × Usize × Usize)}
-    (h : TableHolds t ks) (key : Usize × Usize × Usize) :
-    eval.table.KeyTable.get t key ⦃ r => r = none ↔ key ∉ ks ⦄ := by
-  rw [Lemma.Link.TableSpec.get_eq t key h.1, spec_ok, Option.map_eq_none_iff, List.find?_eq_none,
-    ← h.2]
-  constructor
-  · intro hall hm
-    obtain ⟨e, he, hek⟩ := List.mem_map.mp hm
-    exact hall e he ((Lemma.Link.TableSpec.keyIs_iff key e).mpr hek)
-  · intro hnot e he hp
-    exact hnot (List.mem_map.mpr ⟨e, he, (Lemma.Link.TableSpec.keyIs_iff key e).mp hp⟩)
-
-/-- The loop of `run_total` over the places found from a place: each goes on the queue unless it
-is processed. -/
-theorem run_total_inner_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
-    (hn : WfExprs nodes) (hw : WfHeap nodes heap)
-    (queue found : alloc.vec.Vec eval.outcome.Place) (processed : eval.table.KeyTable)
-    {rs : List eval.outcome.Place} {pL fL : List Place}
-    (hrs : List.Forall₂ (PlaceRep nodes heap) rs pL) (ht : TableHolds processed (rs.map placeKey))
-    (hf : List.Forall₂ (PlaceRep nodes heap) found.val fL)
-    (hcap : queue.val.length + found.val.length ≤ Usize.max) :
-    eval.machine.run_total_loop1_loop0 queue processed found 0#usize ⦃ r =>
-      ∃ (add : List eval.outcome.Place) (aL : List Place), r.val = queue.val ++ add ∧
-        List.Forall₂ (PlaceRep nodes heap) add aL ∧ aL.length ≤ fL.length ∧
-        (∀ π ∈ aL, π ∈ fL) ∧ ∀ π ∈ fL, π ∈ aL ∨ π ∈ pL ⦄ := by
-  have hfl : found.val.length = fL.length := List.Forall₂.length_eq hf
-  unfold eval.machine.run_total_loop1_loop0
-  apply loop.spec_decr_nat
-    (measure := fun (q : alloc.vec.Vec eval.outcome.Place × Usize) => found.val.length - q.2.val)
-    (inv := fun q => q.2.val ≤ found.val.length ∧
-      ∃ (add : List eval.outcome.Place) (aL : List Place), q.1.val = queue.val ++ add ∧
-        List.Forall₂ (PlaceRep nodes heap) add aL ∧ aL.length ≤ q.2.val ∧
-        (∀ π ∈ aL, π ∈ fL.take q.2.val) ∧ ∀ π ∈ fL.take q.2.val, π ∈ aL ∨ π ∈ pL)
-  · rintro ⟨a, j⟩ ⟨hj, add, aL, hea, hadd, hal, hsub, hall⟩
-    simp only at hj hea hadd hal hsub hall ⊢
-    unfold eval.machine.run_total_loop1_loop0.body
-    have haddl : add.length = aL.length := List.Forall₂.length_eq hadd
-    by_cases hlt : j < alloc.vec.Vec.len found
-    · have hj' : j.val < found.val.length := by simpa using hlt
-      simp only [hlt, ite_true]
-      obtain ⟨π, hπ⟩ : ∃ π, fL[j.val]? = some π :=
-        ⟨fL[j.val]'(by omega), List.getElem?_eq_getElem (by omega)⟩
-      obtain ⟨p, hp, hpπ⟩ := scan_forall₂_get? hf j.val π hπ
-      simp only [scan_vec_index_ok _ _ _ hp, bind_ok]
-      obtain ⟨o, hoeq, ho⟩ := spec_imp_exists (tableHolds_get ht (placeKey p))
-      have hoeq' : eval.table.KeyTable.get processed (p.frame, p.expr, 0#usize) = ok o := hoeq
-      simp only [hoeq', bind_ok]
-      have hkm := placeKey_mem hn hw hrs hpπ
-      have htake : fL.take (j.val + 1) = fL.take j.val ++ [π] := by
-        rw [List.take_add_one, hπ]; simp
-      cases o with
-      | none =>
-        have hnot : placeKey p ∉ rs.map placeKey := ho.mp rfl
-        simp only [core.option.Option.is_none, Option.isNone_none, ite_true]
-        have hal1 : a.val.length < Usize.max := by rw [hea, List.length_append]; omega
-        step with alloc.vec.Vec.push_spec a p hal1 as ⟨a1, ha1⟩
-        step as ⟨j1, hj1⟩
-        refine ⟨by omega, ⟨add ++ [p], aL ++ [π], by rw [ha1, hea, List.append_assoc],
-          List.rel_append hadd (List.Forall₂.cons hpπ List.Forall₂.nil), by simp; omega,
-          ?_, ?_⟩, by omega⟩
-        · intro x hx
-          rw [hj1, htake]
-          rcases List.mem_append.mp hx with hx | hx
-          · exact List.mem_append_left _ (hsub x hx)
-          · exact List.mem_append_right _ hx
-        · intro x hx
-          rw [hj1, htake] at hx
-          rcases List.mem_append.mp hx with hx | hx
-          · rcases hall x hx with h | h
-            · exact Or.inl (List.mem_append_left _ h)
-            · exact Or.inr h
-          · exact Or.inl (List.mem_append_right _ hx)
-      | some i =>
-        have hin : π ∈ pL := hkm.mp (by
-          by_contra h
-          exact absurd (ho.mpr h) (by simp))
-        simp only [core.option.Option.is_none, Option.isNone_some, Bool.false_eq_true, ite_false,
-          bind_ok]
-        step as ⟨j1, hj1⟩
-        refine ⟨by omega, ⟨add, aL, hea, hadd, by omega, ?_, ?_⟩, by omega⟩
-        · intro x hx
-          rw [hj1, htake]
-          exact List.mem_append_left _ (hsub x hx)
-        · intro x hx
-          rw [hj1, htake] at hx
-          rcases List.mem_append.mp hx with hx | hx
-          · exact hall x hx
-          · simp only [List.mem_singleton] at hx
-            subst hx
-            exact Or.inr hin
-    · have hj' : found.val.length ≤ j.val := by simpa using hlt
-      simp only [hlt, ite_false, spec_ok]
-      have hjn : j.val = fL.length := by omega
-      rw [hjn, List.take_length] at hsub hall
-      exact ⟨add, aL, hea, hadd, by omega, hsub, hall⟩
-  · exact ⟨by simp, [], [], by simp, List.Forall₂.nil, by simp, by simp, by simp⟩
 
 /-- The state of the loop over the queue, for every place of the request: the cells are within
 `base`, the paths found, the entries, the elements of the lists and the places that the values
@@ -167,24 +70,27 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
     (heap : eval.heap.Heap) (memo : eval.outcome.Memo) (queue : alloc.vec.Vec eval.outcome.Place)
     (trail : eval.machine.Trail) (processed : eval.table.KeyTable) (head : Usize)
     (hinv : PlacedInv named ctx c E heap0 base psR rates
-      (heap, memo, queue, trail, processed, head)) :
-    eval.machine.run_total_loop1 ctx.program ctx.annotations ctx.tables ctx.request heap memo
-        queue trail processed head ⦃ r =>
+      (heap, memo, queue, trail, processed, head))
+    {M : Type} {ops : eval.machine.TotalHost M} (model : QueueModel ops E W)
+    (host : M) (live : model.live host) :
+    eval.machine.run_total_loop ops ctx.program ctx.annotations ctx.tables ctx.request heap memo
+        queue host trail processed head ⦃ r =>
       match r.1 with
-      | .Err s => Stopped W s
-      | .Ok _ => PlacedPost ctx c E heap0 base rates r.2 ⦄ := by
-  unfold eval.machine.run_total_loop1
+      | .Err s => model.blocked s
+      | .Ok final => model.live final ∧ PlacedPost ctx c E heap0 base rates r.2 ⦄ := by
+  unfold eval.machine.run_total_loop
   set Q : Nat := psR.length + E.length * E.length with hQ
   apply loop.spec_decr_nat
     (measure := fun (q : eval.heap.Heap × eval.outcome.Memo × alloc.vec.Vec eval.outcome.Place ×
-      eval.machine.Trail × eval.table.KeyTable × Usize) =>
-      (E.length - q.2.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.2.val))
-    (inv := fun st => PlacedInv named ctx c E heap0 base psR rates st)
-  · rintro ⟨heap, memo, queue, trail, processed, head⟩ hinv'
+      M × eval.machine.Trail × eval.table.KeyTable × Usize) =>
+      (E.length - q.2.2.2.2.2.1.entries.val.length) * (Q + 1) + (Q - q.2.2.2.2.2.2.val))
+    (inv := fun st => model.live st.2.2.2.1 ∧ PlacedInv named ctx c E heap0 base psR rates
+      (st.1, st.2.1, st.2.2.1, st.2.2.2.2))
+  · rintro ⟨heap, memo, queue, host, trail, processed, head⟩ ⟨active,hinv'⟩
     obtain ⟨hh, es, qL, pL, eL, hext, hgrow, heLnd, heLE, heLO, henv, hkept, hsub, hcl, hq, hp,
       hpnd, hpl, hpE, hprev, hclos, hroot, hqlen, hplh, hkeep, hkey, hninv⟩ := hinv'
     simp only at hh hext hgrow henv hkept hsub hcl hq hp hprev hqlen hplh hkeep hkey hninv ⊢
-    unfold eval.machine.run_total_loop1.body
+    unfold eval.machine.run_total_loop.body
     have hctx : eval.context.Ctx.mk ctx.program ctx.annotations ctx.tables ctx.request = ctx := rfl
     simp only [hctx]
     have hn : WfExprs ctx.program.exprs.nodes.val := henv.2.1.1.1
@@ -204,7 +110,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
     have hQle : queue.val.length ≤ Q := by omega
     by_cases hlt : head < alloc.vec.Vec.len queue
     · have hhq : head.val < queue.val.length := by simpa using hlt
-      simp only [hlt, ite_true]
+      simp only [show ¬ head ≥ alloc.vec.Vec.len queue from not_le.mpr hlt, ite_false]
       obtain ⟨r1, hr1, hpost1⟩ := room_len_spec queue
       rw [hr1]
       cases r1 with
@@ -212,7 +118,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         have hst : Stopped W s1 := ⟨hpost1.1, by have := hpost1.2; omega⟩
         simpa [core.result.Result.Insts.CoreOpsTry.branch,
           core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
-          core.convert.FromSame.from] using hst
+          core.convert.FromSame.from] using model.limit hst
       | Ok u1 =>
       have hqroom : queue.val.length ≤ heapRoom := hpost1
       simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
@@ -233,12 +139,25 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         intro _
         omega
       obtain ⟨rs, hrs, hrt⟩ := hp
-      step with places_insert_spec hn hw processed hrs hrt hprep hroomP as ⟨b, processed1, hins⟩
+      obtain ⟨⟨b, processed1⟩, inserted, hins⟩ := spec_imp_exists
+        (places_insert_spec hn hw processed hrs hrt hprep hroomP)
+      obtain ⟨⟨marked,mid,updated⟩,write,afterMark⟩ := spec_imp_exists
+        (model.mark active (by rw [← hpL]; exact hpl_le) inserted)
+      simp only [write, bind_ok, uncurry]
+      cases marked with
+      | Err reason =>
+        simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+          core.convert.FromSame.from] using afterMark
+      | Ok added =>
+      obtain ⟨ready,same,eq⟩ := afterMark
+      simp only at ready same eq
+      subst added updated
+      simp only [bind_ok]
       rcases hins with ⟨rfl, hnot, hkt1, hsa⟩ | ⟨rfl, hmem, rfl⟩
       swap
       · simp only [Bool.false_eq_true, ↓reduceIte, spec_ok]
         have hA1 : head1.val ≤ queue.val.length := by omega
-        refine ⟨⟨hA1, es, qL, pL, eL, hext, hgrow, heLnd, heLE, heLO, henv, hkept, hsub, hcl, hq,
+        refine ⟨ready,⟨hA1, es, qL, pL, eL, hext, hgrow, heLnd, heLE, heLO, henv, hkept, hsub, hcl, hq,
           ⟨rs, hrs, hrt⟩, hpnd, hpl, hpE, ?_, hclos, hroot, hqlen, by dsimp only; omega, hkeep,
           hkey, hninv⟩,
           Nat.add_lt_add_left (by omega) _⟩
@@ -279,15 +198,16 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
           omega
         obtain ⟨⟨res, heap1, memo1, trail1⟩, call, post⟩ := spec_imp_exists
           (placed_from_spec named hdet hE hEall hEP hDB hNum hHas valid hW trail hkey hkeep hbud'
-            hTF henv hsub hcl hπP hkept hprep hninv)
+            hTF henv hsub hcl hπP hkept hprep hninv model.toTotalModel mid ready)
         simp only [call, bind_ok, uncurry]
         cases res with
         | Err s =>
           simpa [core.result.Result.Insts.CoreOpsTry.branch,
             core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
             core.convert.FromSame.from] using post
-        | Ok found =>
-        obtain ⟨es', ⟨new, hnew⟩, hext1, ⟨el, helnd, helE, helO, hlen1⟩, henv1, hkept1, htk,
+        | Ok pair =>
+        obtain ⟨found,visited⟩ := pair
+        obtain ⟨current,es', ⟨new, hnew⟩, hext1, ⟨el, helnd, helE, helO, hlen1⟩, henv1, hkept1, htk,
           hinv1, hsub1, hcl1, hhas1, hop1, ps, hps1, hnd, hpsE1, hpsbig, hiff⟩ := post
         simp only at hext1 hlen1 henv1 hkept1 htk hinv1 hps1
         simp only [bind_ok]
@@ -298,8 +218,19 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
             (pL ++ [π]) :=
           List.rel_append (placesMono hext1 hrs)
             (List.Forall₂.cons (Lemma.Link.HeapSpec.heapExtends_place hext1 hprep) List.Forall₂.nil)
-        step with run_total_inner_spec hn hw1 queue found processed1 hrs1 hkt1 hps1 (by omega) as
-          ⟨queue1, add, aL, hq1, hadd, hal, hasub, hacl⟩
+        obtain ⟨writer,slot,beginQueue,next,stop⟩ := model.enqueue current (bound := Q) (by omega)
+        obtain ⟨⟨queued,queue1,final⟩,push,afterPush⟩ := spec_imp_exists
+          (run_total_inner_spec hn hw1 queue found processed1 hrs1 hkt1 hps1 (by omega)
+            writer visited beginQueue (by omega))
+        rw [slot] at push
+        simp only [push,uncurry,bind_ok]
+        cases queued with
+        | Err reason =>
+          simpa [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+            core.convert.FromSame.from] using stop reason afterPush
+        | Ok _ =>
+        obtain ⟨alive,add,aL,hq1,hadd,hal,hasub,hacl⟩ := afterPush
+        simp only [bind_ok,spec_ok]
         have hA' : IsAnswer c es' := henv1.2.2.2.2.2.2.1
         have hesl : es.length ≤ es'.length := by rw [hnew]; simp
         have charged := congrArg (rates.entry * ·) (Nat.add_sub_of_le hesl)
@@ -321,7 +252,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         have hhasE : ∀ x, HasEntry es x → HasEntry es' x := by
           rintro x ⟨e, he, hep⟩
           exact ⟨e, by rw [hnew]; exact List.mem_append_left _ he, hep⟩
-        refine ⟨⟨?_, es', qL ++ aL, pL ++ [π], eL ++ el, HeapSpec.heapExtends_trans hext hext1, ?_,
+        refine ⟨next final alive,⟨?_, es', qL ++ aL, pL ++ [π], eL ++ el, HeapSpec.heapExtends_trans hext hext1, ?_,
           heL1nd, ?_, ?_, henv1, hkept1, hsub1, hcl1, ?_, ⟨rs ++ [p], hrs1, hkt1⟩, ?_, ?_, ?_, ?_,
           ?_, ?_, ?_, ?_, htk.1.trans hkeep, by rw [htk.2.1]; exact hkey, hinv1⟩, ?_⟩
         · dsimp only; omega
@@ -380,7 +311,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
             rw [this, Nat.succ_mul]
           omega
     · have hhq : queue.val.length ≤ head.val := by simpa using hlt
-      simp only [hlt, ite_false, spec_ok]
+      simp only [show head ≥ alloc.vec.Vec.len queue from le_of_not_gt hlt, ite_true, spec_ok]
       have hdone : ∀ π ∈ qL, π ∈ pL := by
         intro π hπ
         obtain ⟨k, hk⟩ := List.mem_iff_getElem?.mp hπ
@@ -393,7 +324,7 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
           exact hclos x (hdone x hx) x' hst
         · intro x ts t e Φ hx _ _ _
           exact (hpE x (hdone x hx)).1
-      refine ⟨es, hext, ?_, henv, hsub, hcl, fun π hπ => ?_⟩
+      refine ⟨active, es, hext, ?_, henv, hsub, hcl, fun π hπ => ?_⟩
       · have h1 := named.size_le hninv
         have h2 : pL.length * (2 * E.length) ≤ 2 * (E.length * E.length) := by
           rw [Nat.mul_left_comm]
@@ -401,6 +332,6 @@ theorem run_placed_loop_spec (named : NamedModel) {ctx : eval.context.Ctx} {c : 
         dsimp only
         omega
       exact (hpE π (hdone π (hall π hπ))).1
-  · exact hinv
+  · exact ⟨live,hinv⟩
 
 end Lemma.Machine

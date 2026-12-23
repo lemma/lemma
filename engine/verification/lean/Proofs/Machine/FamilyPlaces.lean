@@ -146,11 +146,10 @@ theorem family_loop (access : FrameHost host m live cell word)
     refine ⟨Nat.zero_le _,heapExtends_refl _,by simp,wf,small,hi,?_,prior,.startAt,here,passed⟩
     simp [empty,memberPlaces]
 
-theorem family_places (access : FrameHost host m live cell word)
+theorem family_places_room (access : FrameHost host m live cell word)
     (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
     (hI : GvInternAt nodes) (hdef : List.Forall₂ (MemberRep nodes) raw.val ms)
-    (input : 4 * hs.cells.val.length < 2 ^ (m.bits - 1))
-    (members : 4 * ms.length < 2 ^ (m.bits - 1)) (wf : WfHeap nodes hs)
+    (room : hs.cells.val.length + ms.length + 1 < Usize.max) (wf : WfHeap nodes hs)
     (hi : InstanceRep nodes hs inst.val j) (small : CellsSmall hs) (empty : roots.val = [])
     {available : Nat} {stride : Usize} (size : stride.val ≤ 24)
     (physical : AtCapacity available host m live stride state prior roots (ms.length - 1)) :
@@ -162,12 +161,6 @@ theorem family_places (access : FrameHost host m live cell word)
           FamilyFrames host m live cell word inst nodes j ms hs next start
             r.2.1 r.2.2.1 r.2.2.2 ⦄ := by
   dsimp only
-  have room : hs.cells.val.length + ms.length + 1 < Usize.max := by
-    have lim : Usize.max = 2 ^ m.bits - 1 := by simp [width,Usize.max,Usize.numBits]
-    have bits : m.bits = 32 ∨ m.bits = 64 := by
-      rw [width,Usize.numBits,UScalarTy.Usize_numBits_eq]
-      exact System.Platform.numBits_eq
-    rcases bits with eq | eq <;> rw [eq] at input members lim <;> omega
   have count : raw.len.val = ms.length := by simpa using List.Forall₂.length_eq hdef
   have cap : AtCapacity available host m live stride state prior roots (raw.len.val - 1) := by
     rwa [count]
@@ -203,5 +196,29 @@ theorem family_places (access : FrameHost host m live cell word)
     | Err reason =>
       obtain ⟨p,ev,pre,success,failure,layout⟩ := result
       exact ⟨p,ev,(List.prefix_append _ _).trans pre,success,failure,layout⟩
+
+theorem family_places (access : FrameHost host m live cell word)
+    (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
+    (hI : GvInternAt nodes) (hdef : List.Forall₂ (MemberRep nodes) raw.val ms)
+    (input : 4 * hs.cells.val.length < 2 ^ (m.bits - 1))
+    (members : 4 * ms.length < 2 ^ (m.bits - 1)) (wf : WfHeap nodes hs)
+    (hi : InstanceRep nodes hs inst.val j) (small : CellsSmall hs) (empty : roots.val = [])
+    {available : Nat} {stride : Usize} (size : stride.val ≤ 24)
+    (physical : AtCapacity available host m live stride state prior roots (ms.length - 1)) :
+    let start := prior ++ bufferEvents available stride.val ms.length
+    eval.machine.try_family_places host hs inst raw roots state ⦃ r => match r.1 with
+      | .Err reason => FamilyStop m prior hs ms reason
+      | .Ok _ => ∃ next, live next start ∧ Passed m start ∧
+          (∃ cap : Usize, cap.val = available ∧ Backed host state next roots ms.length cap) ∧
+          FamilyFrames host m live cell word inst nodes j ms hs next start
+            r.2.1 r.2.2.1 r.2.2.2 ⦄ := by
+  dsimp only
+  have room : hs.cells.val.length + ms.length + 1 < Usize.max := by
+    have lim : Usize.max = 2 ^ m.bits - 1 := by simp [width,Usize.max,Usize.numBits]
+    have bits : m.bits = 32 ∨ m.bits = 64 := by
+      rw [width,Usize.numBits,UScalarTy.Usize_numBits_eq]
+      exact System.Platform.numBits_eq
+    rcases bits with eq | eq <;> rw [eq] at input members lim <;> omega
+  exact family_places_room access width here passed hI hdef room wf hi small empty size physical
 
 end Lemma.Machine

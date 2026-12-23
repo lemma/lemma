@@ -234,10 +234,10 @@ theorem approximate_unary_ok {op : Ir.Op}
 
 /-- The precision of the Rust, of the power. -/
 theorem δRust_pow {a b : math.rationals.Rational} (ha : Rational.Valid a) (hb : Rational.Valid b)
-    {r : math.approximate.Approximation} (hr : math.approximate.power a b = ok r) :
+    {r : math.approximate.Approximation} (hr : Approximate.power a b = ok r) :
     δRust .pow (Rational.toQ a) (Rational.toQ b) ↔ r ≠ .NotDecided := by
   show (¬ ∃ a' b', Rational.Valid a' ∧ Rational.Valid b' ∧ Rational.toQ a' = Rational.toQ a ∧
-    Rational.toQ b' = Rational.toQ b ∧ math.approximate.power a' b' = ok .NotDecided) ↔ _
+    Rational.toQ b' = Rational.toQ b ∧ Approximate.power a' b' = ok .NotDecided) ↔ _
   constructor
   · intro h hnd
     exact h ⟨a, b, ha, hb, rfl, rfl, by rw [hr, hnd]⟩
@@ -251,7 +251,7 @@ theorem δRust_pow {a b : math.rationals.Rational} (ha : Rational.Valid a) (hb :
 /-- `pow` (`powered`, `approximate`): the Rust gives what `approximate` says for the power. -/
 theorem approximate_power_ok {a b : math.rationals.Rational} (ha : Rational.Valid a)
     (hb : Rational.Valid b) :
-    ∃ r, math.approximate.power a b = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.power a b = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k, Ir.approximate δRust k .pow (Rational.toQ a) (Rational.toQ b) = Approximation.res k r := by
   obtain ⟨r, hr, hs⟩ := spec_imp_exists (Approximate.power_spec ha hb)
   replace hs : IsPower (Rational.toQ a) (Rational.toQ b) r := hs
@@ -290,47 +290,47 @@ theorem approximate_power_ok {a b : math.rationals.Rational} (ha : Rational.Vali
 /-! ### The functions, one by one -/
 
 theorem approximate_sqrt_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.sqrt a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.sqrt a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .sqrt (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .sqrt) rfl ha
 
 theorem approximate_exp_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.exp a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.exp a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .exp (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .exp) rfl ha
 
 theorem approximate_log_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.log a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.log a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .log (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .log) rfl ha
 
 theorem approximate_sin_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.sin a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.sin a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .sin (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .sin) rfl ha
 
 theorem approximate_cos_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.cos a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.cos a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .cos (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .cos) rfl ha
 
 theorem approximate_tan_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.tan a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.tan a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .tan (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .tan) rfl ha
 
 theorem approximate_atan_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.atan a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.atan a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .atan (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .atan) rfl ha
 
 theorem approximate_asin_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.asin a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.asin a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .asin (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .asin) rfl ha
 
 theorem approximate_acos_ok {a : math.rationals.Rational} (ha : Rational.Valid a) :
-    ∃ r, math.approximate.acos a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
+    ∃ r, Approximate.acos a = ok r ∧ (∀ v, r = .Value v → Rational.Valid v) ∧
       ∀ k y, Ir.approximate δRust k .acos (Rational.toQ a) y = Approximation.res k r :=
   approximate_unary_ok (op := .acos) rfl ha
 

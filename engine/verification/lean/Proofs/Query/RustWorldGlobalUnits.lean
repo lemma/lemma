@@ -27,16 +27,31 @@ def NUGate (P : Program) (A : Annotations) (d l : Nat) : Prop :=
   ∃ D m dim, P.definitions[d]? = some D ∧ D.member l = some m ∧ amountDim m.ty = some dim ∧
     member (unitVectors P A d l dim) (unitTarget P A d l dim) = true
 
+open plan.occurrences.Direct.Insts
+
+theorem unit_vectors_direct {ctx : eval.context.Ctx} {d l : Usize}
+    {dim : Slice (Usize × I64)} {out : eval.query.graph.UnitVectors}
+    (call : eval.query.graph.unit_vectors ctx d l dim = ok out) :
+    eval.query.graph.try_unit_vectors Lemma_irEvalQueryGraphUnitBuffer ctx d l dim () =
+      ok (.Ok out,()) := by
+  unfold eval.query.graph.unit_vectors at call
+  obtain ⟨⟨r,⟨⟩⟩,run,last⟩ := (HeapSpec.bind_eq_ok ..).mp call
+  cases r with
+  | Err _ => simp at last
+  | Ok u =>
+    have eq : u = out := by simpa using last
+    exact eq ▸ run
+
 open Classical in
 /-- **`nameable_units`**: the units of `Hnf.nameableUnits` when `NUGate`, else none, or it stops
 for the indices. -/
-theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+theorem try_nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
     (V : VEnv ctx P A) (d l : Usize)
     (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
-    eval.query.graph.nameable_units ctx d l ⦃ r => IndexOr (fun u =>
-      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) r ⦄ := by
+    eval.query.graph.try_nameable_units Lemma_irEvalQueryGraphUnitBuffer (Lemma_irPlanPremisesTableBuffer _) ctx d l () ⦃ r => IndexOr (fun u =>
+      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) r.1 ⦄ := by
   obtain ⟨D, mm, hD, hmm⟩ := hm
-  unfold eval.query.graph.nameable_units
+  unfold eval.query.graph.try_nameable_units
   obtain ⟨o, ho, hov⟩ := spec_imp_exists (given_member V.prog V.tables d l)
   rw [ho, bind_ok]
   rw [hD] at hov
@@ -85,15 +100,15 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
       dsimp only
       obtain ⟨u, hu, hu1, hu2, hu3⟩ := spec_imp_exists (unit_vectors_spec V d l ⟨D, mm, hD, hmm⟩
         (alloc.vec.Vec.deref dimv) (by rw [Proofs.deref_val]; exact hdr))
-      rw [hu, bind_ok]
-      refine spec_bind (member_spec (alloc.vec.Vec.deref u.vectors)
+      simp only [unit_vectors_direct hu,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+      refine spec_bind (try_member_spec (alloc.vec.Vec.deref u.vectors)
         (alloc.vec.Vec.deref u.target) (by rw [Proofs.deref_val]; exact hu2)
         (by rw [Proofs.deref_val]; exact hu3) (unitVectors_width P A d.val l.val Dm)) ?_
-      rintro (b | s) hbv
+      rintro ⟨b | s,⟨⟩⟩ hbv
       swap
-      · simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
+      · simp only [uncurry,bind_ok, Lemma.Link.WorldId.from_err, spec_ok]
         exact hbv
-      simp only [core.result.Result.Insts.CoreOpsTry.branch, bind_ok]
+      simp only [uncurry,bind_ok]
       have hbv : b = _ := hbv
       have hg := hng Dm hdm
       cases b with
@@ -108,6 +123,15 @@ theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotati
         have h2 : ¬ NUGate P A d.val l.val := fun h => by rw [hg.mp h] at hbv; cases hbv
         show _ = _
         simp [h2]
+
+open Classical in
+theorem nameable_units_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotations}
+    (V : VEnv ctx P A) (d l : Usize)
+    (hm : ∃ D m, P.definitions[d.val]? = some D ∧ D.member l.val = some m) :
+    eval.query.graph.nameable_units ctx d l ⦃ r => IndexOr (fun u =>
+      u.val.map vals3 = if NUGate P A d.val l.val then nameableUnits P A d.val l.val else []) r ⦄ := by
+  obtain ⟨⟨r,⟨⟩⟩,call,post⟩ := spec_imp_exists (try_nameable_units_spec V d l hm)
+  simpa [eval.query.graph.nameable_units,call,uncurry,bind_ok,spec_ok] using post
 
 /-! ## The gate and the definitions of the units -/
 

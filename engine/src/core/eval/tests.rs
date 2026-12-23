@@ -57,6 +57,7 @@ impl Builder {
 
 fn number_member(label: usize, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty: Ty::Elem(Elem::Number),
         about: label,
@@ -343,6 +344,9 @@ fn requirement_of(heap: &Heap, o: &Outcome) -> Requirement {
                 Cell::Source(_, Req::Present) => Requirement::Present,
                 Cell::Source(_, Req::DivisorNotZero) => Requirement::DivisorNotZero,
                 Cell::Source(_, Req::WithinExactLimit(op)) => Requirement::WithinExactLimit(*op),
+                Cell::Source(_, Req::InsideDomain(op, span)) => {
+                    Requirement::InsideDomain(*op, heap.ids_of(*span).to_vec())
+                }
                 _ => panic!("a requirement that the tests do not name"),
             }
         }
@@ -435,7 +439,16 @@ fn arithmetic_retries_preserve_values_and_the_step_in_a_rounding_violation() {
     use crate::eval::outcome::Stepped;
     use crate::math::naturals;
 
-    for op in [Op::Abs, Op::Add, Op::Div, Op::Round, Op::TextLength] {
+    for op in [
+        Op::Abs,
+        Op::Add,
+        Op::Div,
+        Op::Round,
+        Op::TextLength,
+        Op::Sqrt,
+        Op::Pow,
+        Op::Log,
+    ] {
         let mut b = Builder::new();
         let huge = b
             .exprs
@@ -449,6 +462,14 @@ fn arithmetic_retries_preserve_values_and_the_step_in_a_rounding_violation() {
             Op::Div => vec![one, zero],
             Op::Round => vec![one, huge],
             Op::TextLength => vec![text],
+            Op::Sqrt => vec![b.num(16)],
+            Op::Log => vec![huge],
+            Op::Pow => {
+                let third = b
+                    .exprs
+                    .intern(Node::Number(rationals::small_of(false, 1, 3)));
+                vec![b.num(-8), third]
+            }
             _ => unreachable!(),
         };
         let result = b.exprs.intern(Node::Prim(op, args.clone()));
@@ -507,6 +528,30 @@ fn arithmetic_retries_preserve_values_and_the_step_in_a_rounding_violation() {
                 assert!(is_number(&heap, &out, 3));
                 // One read, one outcome, one operand ID and the new result cell.
                 assert_eq!(sizes, [1, 1, 1, result_capacity]);
+            }
+            (Op::Sqrt, _) => {
+                assert!(is_number(&heap, &out, 4));
+                assert!(sizes.len() > 4);
+            }
+            (Op::Pow, _) => {
+                assert!(is_number(&heap, &out, -2));
+                assert!(sizes.len() > 4);
+            }
+            (Op::Log, _) => {
+                let Requirement::InsideDomain(Op::Log, operands) = requirement_of(&heap, &out)
+                else {
+                    panic!("expected the logarithm domain violation")
+                };
+                let [operand] = operands.as_slice() else {
+                    panic!("expected only the rejected operand")
+                };
+                let Cell::Num(value) = heap.cells[*operand] else {
+                    panic!("expected the negative logarithm argument")
+                };
+                assert!(rationals::same(
+                    &heap.rational(value),
+                    &rationals::whole(true, naturals::unit(4))
+                ));
             }
             (Op::Div, _) => assert_eq!(requirements_of(&heap, &out), ["divisorNotZero"]),
             (Op::Round, Outcome::Violation(id)) => {
@@ -620,7 +665,7 @@ fn choose_takes_the_last_true_branch() {
     ));
 }
 
-fn given_program(fallback: Option<i64>) -> Prepared {
+pub(super) fn given_program(fallback: Option<i64>) -> Prepared {
     let mut b = Builder::new();
     let fb = fallback.map(|n| b.num(n));
     let given = b.exprs.intern(Node::Given(0, fb));
@@ -683,18 +728,21 @@ fn a_list_with_filter_map_and_sum() {
     let list_ty = Ty::List(Elem::Number);
     let members = vec![
         Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Number),
             about: 0,
             expr: items,
         },
         Member {
+            row_arguments: Vec::new(),
             label: 1,
             ty: Ty::List(Elem::Number),
             about: 1,
             expr: filtered,
         },
         Member {
+            row_arguments: Vec::new(),
             label: 2,
             ty: list_ty,
             about: 2,
@@ -730,6 +778,7 @@ fn find_any_and_all_resume_at_the_element_they_need() {
     let all_positive = b.exprs.intern(Node::All(all, over_zero));
     let all_over_two = b.exprs.intern(Node::All(all, over_two));
     let boolean = |label, expr| Member {
+        row_arguments: Vec::new(),
         label,
         ty: Ty::Elem(Elem::Boolean),
         about: label,
@@ -737,6 +786,7 @@ fn find_any_and_all_resume_at_the_element_they_need() {
     };
     let members = vec![
         Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Number),
             about: 0,
@@ -1493,6 +1543,7 @@ fn sort_retries_each_position_and_comparison_allocation_and_preserves_ties() {
         let body = b.prim(Op::Mul, row, row);
         let expr = b.exprs.intern(Node::Sort(source, body, direction));
         let member = Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Number),
             about: 0,
@@ -1596,6 +1647,7 @@ fn filter_resumes_at_the_missing_condition_and_keeps_each_selected_thunk() {
     let body = b.prim(Op::Gt, row, zero);
     let expr = b.exprs.intern(Node::Filter(source, body));
     let member = Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::List(Elem::Number),
         about: 0,
@@ -1698,6 +1750,7 @@ fn quantifiers_resume_at_the_miss_and_reserve_only_the_deciding_prefix() {
             Node::All(source, body)
         });
         let member = Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::Elem(Elem::Boolean),
             about: 0,
@@ -1900,6 +1953,7 @@ fn top_reserves_only_the_requested_prefix_and_preserves_a_bad_count() {
         let number = b.exprs.intern(Node::Number(count));
         let output = b.exprs.intern(Node::Top(list, number));
         let member = Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Number),
             about: 0,
@@ -2091,6 +2145,7 @@ fn map_retries_keep_equal_elements_in_distinct_lazy_frames() {
     let body = b.binder(0);
     let output = b.exprs.intern(Node::Map(source, body));
     let member = Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::List(Elem::Number),
         about: 0,
@@ -2191,6 +2246,7 @@ fn interval_comparisons_check_every_magnitude_before_using_the_result() {
     for (label, value) in [(2, low), (3, high), (4, small)] {
         let expr = b.exprs.intern(Node::Member(value, range));
         members.push(Member {
+            row_arguments: Vec::new(),
             label,
             ty: Ty::Elem(Elem::Boolean),
             about: label,
@@ -2291,6 +2347,7 @@ fn comparisons_share_exact_ordering_and_retain_strict_causes() {
     let mut members = vec![number_member(0, given)];
     for (i, (op, a, b_id, _)) in cases.iter().copied().enumerate() {
         members.push(Member {
+            row_arguments: Vec::new(),
             label: i + 1,
             ty: Ty::Elem(Elem::Boolean),
             about: i + 1,
@@ -2381,6 +2438,7 @@ fn negating_a_veto_probe_keeps_the_mixed_causes_in_order_on_retry() {
     for (label, expr) in [(2, one), (3, q), (4, product)] {
         let probe = b.exprs.intern(Node::IsVeto(expr));
         members.push(Member {
+            row_arguments: Vec::new(),
             label,
             ty: Ty::Elem(Elem::Boolean),
             about: label,
@@ -2654,6 +2712,7 @@ fn a_projection_of_an_application() {
     let doubled = b.prim(Op::Mul, x, two);
     defs.push(definition(vec![
         Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::Elem(Elem::Inst(vec![1])),
             about: 0,
@@ -2721,6 +2780,7 @@ fn junction_retries_skip_only_the_completed_prefix_and_replay_all_reads() {
             Node::And(operands.clone())
         });
         let member = Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::Elem(Elem::Boolean),
             about: 0,
@@ -2775,12 +2835,14 @@ fn a_present_source_does_not_hide_an_absorbing_value() {
     let members = vec![
         number_member(0, given),
         Member {
+            row_arguments: Vec::new(),
             label: 1,
             ty: Ty::Elem(Elem::Boolean),
             about: 1,
             expr: both,
         },
         Member {
+            row_arguments: Vec::new(),
             label: 2,
             ty: Ty::Elem(Elem::Boolean),
             about: 2,
@@ -2834,6 +2896,7 @@ fn a_violation_holds_every_source_it_read() {
     let fails = b.name(3);
     let both = b.exprs.intern(Node::And(vec![fails, absent_below]));
     let boolean = |label: usize, expr: usize| Member {
+        row_arguments: Vec::new(),
         label,
         ty: Ty::Elem(Elem::Boolean),
         about: label,
@@ -2940,6 +3003,7 @@ fn sweep_and_explain_agree_with_eval() {
     let unread = b.list(&[5, 6]);
     let members = vec![
         Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Number),
             about: 0,
@@ -2947,6 +3011,7 @@ fn sweep_and_explain_agree_with_eval() {
         },
         number_member(1, total),
         Member {
+            row_arguments: Vec::new(),
             label: 2,
             ty: Ty::List(Elem::Number),
             about: 2,
@@ -3008,6 +3073,23 @@ fn unit_program(b: &mut Builder, members: Vec<Member>) -> Definition {
             rows: vec![crate::ir::program::UnitRow { name: 0, size }],
         }],
     }
+}
+
+pub(super) fn family_with_units() -> Prepared {
+    let mut b = Builder::new();
+    let members = (0..35)
+        .map(|label| number_member(label, b.num(label as i64)))
+        .collect();
+    let mut family = unit_program(&mut b, members);
+    for name in 1..18 {
+        let size = b.num(name as i64);
+        family.tables[0]
+            .rows
+            .push(crate::ir::program::UnitRow { name, size });
+    }
+    let mut program = program(b, vec![family]);
+    program.measures.push(crate::ir::program::MeasureDecl::Own);
+    prepare(program, empty_annotations())
 }
 
 #[test]
@@ -3136,6 +3218,7 @@ fn a_unit_is_the_size_of_its_row() {
         0, 1,
     )])));
     let member = Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: dimension_ty,
         about: 0,
@@ -3172,6 +3255,7 @@ fn repeated_factors_suspend_on_the_first_absent_size_and_keep_each_read() {
     };
     let unit = b.exprs.intern(Node::Unit(vec![factor(), factor()]));
     let member = Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::Elem(Elem::Measure(crate::ir::syntax::Meas::Dimension(vec![(
             0, 2,
@@ -3266,6 +3350,7 @@ fn measured_member(dimension_ty: Ty) -> Prepared {
     let mut b = Builder::new();
     let given = b.exprs.intern(Node::Given(0, None));
     let member = Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: dimension_ty,
         about: 0,
@@ -3850,6 +3935,7 @@ fn supplied_rows_keep_their_ids_across_refusals_and_list_retries() {
         let mut b = Builder::new();
         let rows = b.exprs.intern(Node::Given(0, None));
         let root = definition(vec![Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(ty),
             about: 0,
@@ -3920,6 +4006,7 @@ fn row_path_waits_for_the_frame_then_reads_the_list_and_its_pending_element() {
     let mut b = Builder::new();
     let rows = b.exprs.intern(Node::Given(0, None));
     let root = definition(vec![Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::List(Elem::Row(1)),
         about: 0,
@@ -4146,6 +4233,7 @@ fn the_tables_give_the_first_match_of_each_search() {
             number_member(1, both),
             number_member(0, five),
             Member {
+                row_arguments: Vec::new(),
                 label: 2,
                 ty: Ty::List(Elem::Number),
                 about: 2,
@@ -4276,6 +4364,7 @@ fn more_rows_than_a_step_can_index_stop_the_run() {
     let mut b = Builder::new();
     let rows = b.exprs.intern(Node::Given(0, None));
     let root = definition(vec![Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::List(Elem::Row(1)),
         about: 0,
@@ -4329,6 +4418,7 @@ fn total_gives_the_branches_and_elements_that_evaluation_does_not_read() {
     let members = vec![
         number_member(0, choose),
         Member {
+            row_arguments: Vec::new(),
             label: 1,
             ty: Ty::List(Elem::Number),
             about: 1,
@@ -4342,6 +4432,21 @@ fn total_gives_the_branches_and_elements_that_evaluation_does_not_read() {
     let mut heap = Heap::new();
     let by_sweep = sweep(ctx, &mut heap).unwrap();
     let by_total = total(ctx, &mut heap).unwrap();
+    let checked = crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut replay = Heap::new();
+        sweep(ctx, &mut replay)?;
+        crate::eval::try_total(ctx, &mut replay, host)
+    });
+    assert_eq!(checked.entries.len(), by_total.entries.len());
+    for (actual, expected) in checked.entries.iter().zip(&by_total.entries) {
+        assert!(same_place(actual.place, expected.place));
+        match (actual.outcome, expected.outcome) {
+            (Outcome::Val(a), Outcome::Val(b)) | (Outcome::Violation(a), Outcome::Violation(b)) => {
+                assert_eq!(a, b)
+            }
+            _ => panic!("a checked total visit changed the outcome kind"),
+        }
+    }
     let places = ctx.root_places(&mut heap);
     let frame = places[0].frame;
     // the branch that `choose` does not take: no entry in the sweep, its value in the total
@@ -4404,12 +4509,14 @@ fn indexed(b: Builder, keys: &[usize], key_ty: Ty, key_part: KeyPart) -> Program
     let given = b.exprs.intern(Node::Given(0, None));
     let root = definition(vec![
         Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: Ty::List(Elem::Inst(vec![1])),
             about: 0,
             expr: rows,
         },
         Member {
+            row_arguments: Vec::new(),
             label: 1,
             ty: Ty::Keyed(vec![1], vec![key_part]),
             about: 1,
@@ -4418,6 +4525,7 @@ fn indexed(b: Builder, keys: &[usize], key_ty: Ty, key_part: KeyPart) -> Program
     ]);
     let row = Definition {
         members: vec![Member {
+            row_arguments: Vec::new(),
             label: 0,
             ty: key_ty,
             about: 0,
@@ -4427,6 +4535,149 @@ fn indexed(b: Builder, keys: &[usize], key_ty: Ty, key_part: KeyPart) -> Program
         tables: Vec::new(),
     };
     program(b, vec![root, row])
+}
+
+#[test]
+fn keyed_steps_replay_reads_and_stop_at_each_refused_allocation() {
+    use crate::eval::outcome::Stepped;
+    use crate::eval::steps::step;
+
+    for keys in [[1, 2, 3, 4], [1, 2, 1, 2]] {
+        let mut b = Builder::new();
+        let list = b.name(0);
+        let unique = b.exprs.intern(Node::Unique(list));
+        let operands = keys.map(|n| b.num(n));
+        let mut program = indexed(
+            b,
+            &operands,
+            Ty::Elem(Elem::Number),
+            KeyPart::Plain(Part::Number),
+        );
+        program.definitions[0].members.push(Member {
+            row_arguments: Vec::new(),
+            label: 2,
+            ty: Ty::Elem(Elem::Boolean),
+            about: 2,
+            expr: unique,
+        });
+        let prepared = prepare(program, empty_annotations());
+        let request = Request::new();
+        let ctx = Ctx::new(&prepared, &request);
+        let (mut heap, memo) = run(ctx);
+        let roots = ctx.root_places(&mut heap);
+        for root in [roots[1], roots[2]] {
+            let Stepped::Done(expected, answer) = step(ctx, &mut heap, &memo, root, 0) else {
+                panic!("BUG: the memo has every row and key")
+            };
+            let (done, requests) = replay_step(ctx, &mut heap, &memo, root, usize::MAX);
+            let Ok(Stepped::Done(reads, outcome)) = done else {
+                panic!("BUG: a granted keyed step must complete")
+            };
+            assert_eq!(reads.len(), expected.len());
+            assert!(reads.iter().zip(expected).all(|(p, q)| same_place(*p, q)));
+            match (answer, outcome) {
+                (Outcome::Val(a), Outcome::Val(b))
+                | (Outcome::Violation(a), Outcome::Violation(b)) => assert_eq!(a, b),
+                _ => panic!("BUG: keyed evaluation changed the outcome"),
+            }
+            assert!(!requests.is_empty());
+            for grants in 0..requests.len() {
+                let (denied, prefix) = replay_step(ctx, &mut heap, &memo, root, grants);
+                assert!(matches!(denied, Err(Stop::Refused)));
+                assert_eq!(prefix, requests[..=grants]);
+            }
+        }
+    }
+}
+
+#[test]
+fn lookup_retries_keep_range_boundaries_and_the_original_missed_key() {
+    use crate::eval::outcome::Stepped;
+    use crate::math::naturals::Natural;
+
+    let mut b = Builder::new();
+    let zero = b.num(0);
+    let [border, end] = [1, 2].map(|hi| {
+        b.exprs.intern(Node::Number(rationals::whole(
+            false,
+            Natural {
+                limbs: vec![0, 0, 0, 0, hi],
+            },
+        )))
+    });
+    let ranges = [
+        b.exprs.intern(Node::Range(zero, border)),
+        b.exprs.intern(Node::Range(border, end)),
+    ];
+    let table = b.name(1);
+    let mut program = indexed(
+        b,
+        &ranges,
+        Ty::Elem(Elem::Range(RangeOf::Number)),
+        KeyPart::Range(Part::Number),
+    );
+    for (label, key) in [(2, border), (3, end)] {
+        let expr = program.exprs.intern(Node::Lookup(table, vec![key]));
+        program.definitions[0].members.push(Member {
+            row_arguments: Vec::new(),
+            label,
+            ty: Ty::Elem(Elem::Inst(vec![1])),
+            about: label,
+            expr,
+        });
+    }
+    let prepared = prepare(program, empty_annotations());
+    let request = Request::new();
+    let ctx = Ctx::new(&prepared, &request);
+    let (mut heap, memo) = run(ctx);
+    let roots = ctx.root_places(&mut heap);
+    let Outcome::Val(index) = *outcome_of(ctx, &mut heap, &memo, 1) else {
+        panic!("BUG: adjacent bands must produce an index");
+    };
+    let Cell::Keyed(rows, _) = heap.cells[index] else {
+        panic!("BUG: expected a keyed table");
+    };
+    let selected = heap.rows_of(rows)[1].instance;
+    for (root, key) in [(roots[2], border), (roots[3], end)] {
+        let (done, requests) = replay_step(ctx, &mut heap, &memo, root, usize::MAX);
+        let Ok(Stepped::Done(reads, outcome)) = done else {
+            panic!("BUG: both lookup arguments are available");
+        };
+        assert_eq!(
+            reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+            [table, key]
+        );
+        assert!(reads.iter().all(|p| p.frame == root.frame));
+        match outcome {
+            Outcome::Val(v) => {
+                assert_eq!(key, border);
+                assert!(matches!(heap.cells[v], Cell::Inst(i) if i == selected));
+            }
+            Outcome::Violation(v) => {
+                assert_eq!(key, end);
+                let sources = heap.sources_of(v);
+                assert_eq!(sources.len(), 1);
+                let Cell::Source(_, Req::Match(args)) = heap.cells[sources[0]] else {
+                    panic!("BUG: the exclusive upper endpoint must miss");
+                };
+                let Some(Outcome::Val(id)) = entry_outcome(&memo, root.frame, key) else {
+                    panic!("BUG: expected a numeric key");
+                };
+                assert_eq!(heap.ids_of(args), [*id]);
+            }
+        }
+        // The binary search visits the second band, then checks both endpoints.
+        // Each comparison reads two fractions and forms two cross-products.
+        let comparison = [5, 1, 5, 1, 6, 5, 6, 5];
+        let mut expected = vec![2, 1, 2, 2];
+        expected.extend(comparison.repeat(3));
+        assert_eq!(requests, expected);
+        for grants in 0..requests.len() {
+            let (denied, prefix) = replay_step(ctx, &mut heap, &memo, root, grants);
+            assert!(matches!(denied, Err(Stop::Refused)));
+            assert_eq!(prefix, requests[..=grants]);
+        }
+    }
 }
 
 /// The keys of the sources of a violation, in order: each source is `keysDistinct`.
@@ -4606,8 +4857,11 @@ fn explanation_reserves_only_reached_entries_and_refuses_each_output_buffer_in_o
     let (mut heap, memo) = run(ctx);
     let roots = ctx.root_places(&mut heap);
     let singleton = [16, 1, 1, 1, 1];
-    // The reference to unit_price records its single read before scheduling the member.
-    let invoice = [16, 1, 1, 2, 3, 2, 1, 1, 2, 2, 4, 3, 3, 1, 5, 4, 4, 5, 5];
+    // total_due retains two reads, then grows the visited memo to two and
+    // three entries before both dependencies are on the stack together.
+    let invoice = [
+        16, 1, 1, 2, 2, 3, 2, 1, 1, 2, 2, 2, 4, 3, 3, 1, 5, 4, 4, 5, 5,
+    ];
     for (root, walk, output) in [
         (roots[0], &singleton[..], &[1, 1][..]),
         (roots[2], &invoice[..], &[5, 5, 5][..]),
@@ -4637,4 +4891,70 @@ fn explanation_reserves_only_reached_entries_and_refuses_each_output_buffer_in_o
             }
         }
     }
+}
+
+#[test]
+fn supplied_row_arguments_replay_every_allocation_and_keep_distinct_paths() {
+    use crate::eval::cells::{frame_instance, instance_argument, instance_path};
+    use crate::eval::given::{supplied_member, try_supplied_rows};
+    let mut b = Builder::new();
+    let rate = b.exprs.intern(Node::Given(0, None));
+    let owner = b.num(7);
+    let list = b.exprs.intern(Node::Given(2, None));
+    let rows = Member {
+        label: 2,
+        about: 2,
+        ty: Ty::List(Elem::Row(0)),
+        expr: list,
+        row_arguments: vec![(0, 1)],
+    };
+    let prepared = prepare(
+        program(
+            b,
+            vec![definition(vec![
+                number_member(0, rate),
+                number_member(1, owner),
+                rows,
+            ])],
+        ),
+        empty_annotations(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&prepared, &request);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let places = ctx.root_places(&mut heap);
+        let supplied = supplied_member(ctx, &heap, places[2].frame, 2);
+        let value = try_supplied_rows(ctx, &mut heap, supplied, 2, host)?;
+        let Cell::List(span) = heap.cells[value] else {
+            panic!("expected a row list")
+        };
+        let children = heap
+            .ids_of(span)
+            .iter()
+            .map(|&id| {
+                let Cell::Ready(v) = heap.cells[id] else {
+                    panic!("expected a ready row")
+                };
+                let Cell::Inst(row) = heap.cells[v] else {
+                    panic!("expected a row instance")
+                };
+                let arg = instance_argument(&heap, row, 0).unwrap();
+                let Cell::Pending(e, f) = heap.cells[arg] else {
+                    panic!("expected a lazy argument")
+                };
+                assert_eq!(e, owner);
+                assert_eq!(
+                    frame_instance(&heap, f),
+                    frame_instance(&heap, places[2].frame)
+                );
+                assert_eq!(f, places[1].frame);
+                (instance_path(&heap, row), arg)
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(children.len(), 2);
+        assert_ne!(children[0].0, children[1].0);
+        assert_eq!(children[0].1, children[1].1);
+        Ok(())
+    });
 }

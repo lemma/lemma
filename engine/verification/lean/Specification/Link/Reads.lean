@@ -88,8 +88,8 @@ def Helper.readsTop : Prop :=
     KnownRep ctx.program.exprs.nodes.val heap c (Memo.ofEntries es) (Shape c I.definition l T rv)
       known rv →
     List.Forall₂ (KnownReads heap known) rv.pathsRead ns → ns.sum ≤ pathsRoom →
-    ReadRoom heap (topCells rv) → CellsSmall heap →
-    ReadsSupAtF ctx heap c es Φ I l T T rv (topCells rv) (ns.sum + ns.length) (eval.given.reads_top ctx heap memo known s id 0#usize)
+    ReadRoom heap (readCells c.prog I l rv) → CellsSmall heap →
+    ReadsSupAtF ctx heap c es Φ I l T T rv (readCells c.prog I l rv) (ns.sum + ns.length) (eval.given.reads_top ctx heap memo known s id 0#usize)
 
 /-- `reads_elem` with the bound on the exponents of the element type: the ends of a range of amounts
 have outcomes whose exponents are bounded only by those of the type, which the outcome of the range

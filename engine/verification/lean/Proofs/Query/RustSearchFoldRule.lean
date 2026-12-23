@@ -1,4 +1,5 @@
 module
+public import Proofs.Query.DirectOperators
 
 public import Proofs.Query.RustSearchMakers
 public import Proofs.Query.RustSearchMiss
@@ -54,6 +55,34 @@ theorem foldSearchAt (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     rw [htop] at this
     cases this
 
+theorem fold_answer (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
+    (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place π)
+    (hfo : foldOperands w.ctx π = some πs) {ops : List eval.outcome.Place}
+    (ho : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) ops πs)
+    (more : alloc.vec.Vec eval.outcome.Place) {r heap1}
+    (post : FoldPost ctx.program.exprs.nodes.val w gv R π πs ops heap (r,heap1)) :
+    QueryLists.BodyPost ctx.program.exprs.nodes.val w A heap gv π more (r,heap1,more) := by
+  obtain ⟨hk,_,_,hR,hS,_⟩ := foldFacts_of P.env.fam Q.good (fun m u h => (Q.size m u h).1) hfo
+  obtain ⟨hK,hneed,hstop,hok⟩ := post
+  dsimp only at hK hneed hstop hok
+  refine ⟨hK, fun e he => ?_, fun res hres => ⟨rfl, ?_⟩⟩
+  · dsimp only at he ⊢
+    subst he
+    cases e with
+    | Stop s => exact hstop s rfl
+    | Need q =>
+      obtain ⟨k, hq, hm, hne⟩ := hneed q rfl
+      obtain ⟨σ, hσ, hr⟩ := fold_errRead hk hR hS P.recs hm hne
+      obtain ⟨σ', hσ', hqr⟩ := Lemma.Ir.forall₂_getElem? ho hq
+      rw [hσ] at hσ'
+      cases hσ'
+      obtain ⟨σ', hσ', hno⟩ := hm.1
+      rw [hσ] at hσ'
+      cases hσ'
+      exact askErr_one (Lemma.Link.HeapSpec.heapExtends_place hK.1 hqr) ⟨hno, wanted_of_errRead P.env.fam Q.good P.goods hr⟩
+  · obtain ⟨a, rds, h1, h2, h3, h4, h5⟩ := hok res hres
+    exact ⟨a, rds, h1, h3, h4, h2, h5⟩
+
 /-- **`strict_fold`** at a folded maker. -/
 theorem strict_fold_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     (Q : PlaceAt w A ctx.program.exprs.nodes.val heap place π)
@@ -61,7 +90,7 @@ theorem strict_fold_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
     (ho : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap) fold.operands.val πs)
     (hvio : fold.violate = foldViolate π.expr) (more : alloc.vec.Vec eval.outcome.Place) :
     (do
-      let (r, heap1) ← eval.query.astep.strict_fold ctx heap rr place fold
+      let (r, heap1) ← Lemma.Link.QueryLists.directFold ctx heap rr place fold
       ok (r, heap1, more)) ⦃ r =>
       QueryLists.BodyPost ctx.program.exprs.nodes.val w A heap gv π more r ⦄ := by
   have hn : WfExprs ctx.program.exprs.nodes.val := P.env.wf.1.1
@@ -94,25 +123,8 @@ theorem strict_fold_rule_spec (P : RepsAt w A ⟨ctx, rr⟩ heap gv R)
   · have h1 := ((List.nodup_dedup πs).subperm fun ρ hρ => hall ρ (List.mem_dedup.mp hρ)).length_le
     have h2 := P.psLen
     omega
-  · rintro ⟨r, heap1⟩ ⟨hK, hneed, hstop, hok⟩
-    dsimp only at hK hneed hstop hok
+  · rintro ⟨r, heap1⟩ post
     simp only [Std.uncurry_apply_pair, spec_ok]
-    refine ⟨hK, fun e he => ?_, fun res hres => ⟨rfl, ?_⟩⟩
-    · dsimp only at he ⊢
-      subst he
-      cases e with
-      | Stop s => exact hstop s rfl
-      | Need q =>
-        obtain ⟨k, hq, hm, hne⟩ := hneed q rfl
-        obtain ⟨σ, hσ, hr⟩ := fold_errRead hk hR hS P.recs hm hne
-        obtain ⟨σ', hσ', hqr⟩ := Lemma.Ir.forall₂_getElem? ho hq
-        rw [hσ] at hσ'
-        cases hσ'
-        obtain ⟨σ', hσ', hno⟩ := hm.1
-        rw [hσ] at hσ'
-        cases hσ'
-        exact askErr_one (Lemma.Link.HeapSpec.heapExtends_place hK.1 hqr) ⟨hno, wanted_of_errRead P.env.fam Q.good P.goods hr⟩
-    · obtain ⟨a, rds, h1, h2, h3, h4, h5⟩ := hok res hres
-      exact ⟨a, rds, h1, h3, h4, h2, h5⟩
+    exact fold_answer P Q hfo ho more post
 
 end Lemma.Link.QuerySearch

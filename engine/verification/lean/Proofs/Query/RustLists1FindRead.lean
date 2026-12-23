@@ -3,9 +3,11 @@ module
 public import Proofs.Query.RustLists1FindLoops
 public import Proofs.Query.RustSearchLoopAcc
 public import Proofs.CommonRust
+public import Proofs.Query.DirectEnd
+public import Proofs.Query.DecisionSet
+public import Proofs.Query.ViolationWrites
 
-/-! Item 2: the read loop of `find` of
-`astep/lists.rs` (lines 447 to 464; `find_loop2`, and its copy `find_loop3`, `find_loop3_eq`).
+/-! The result scan of `find`.
 
 Over the conditions below `m` it reads each condition; an element that may be found (`FA`) gives
 what forcing it may give (`FFound`), read on its own; a condition that may be a violation gives its
@@ -107,6 +109,45 @@ abbrev FReadInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (w : Late
     Exact (Clo (Union T (Union (FFound w ts FA k) (FViol w R πs k)))) C ∧
     C.size ≤ A.size + FSz R ts FA k
 
+open Lemma.eval.query.astep
+
+/-- At one completed position, a hit adds the selected outcomes and any
+    pending read. The predicate contributes its own violations afterwards. -/
+theorem direct_find_position (heap : eval.heap.Heap) (ps : Slice eval.outcome.Place)
+    (reps : Slice eval.query.table.Rep) (forced : Slice Bool)
+    (found : Slice Candidate) (m : Usize) (g : Gathered) (k : Usize) (lt : k < m) :
+    lists.find_results_loop.body directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      heap ps reps m forced found g () k = (do
+    let p ← Slice.index_usize ps k
+    let g1 ← Lemma.Link.QueryLists.directRead g p
+    let b ← eval.query.decide.found_at heap reps forced m k
+    let g2 ←
+      if b then do
+        let o ← Slice.index_usize found k
+        match o with
+        | none => fail Error.panic
+        | some (r,e) =>
+          let g3 ← Lemma.Link.QueryLists.directJoinRep g1 r
+          match e with
+          | none => ok g3
+          | some e1 => Lemma.Link.QueryLists.directRead g3 e1
+      else ok g1
+    let r ← Slice.index_usize reps k
+    let b1 ← eval.query.decide.may_violation r
+    let g3 ←
+      if b1 then do
+        let r1 ← directViolation r
+        Lemma.Link.QueryLists.directJoinRep g2 r1
+      else ok g2
+    let k1 ← k + 1#usize
+    ok (cont (g3,(),k1))) := by
+  unfold lists.find_results_loop.body
+  simp only [not_le.mpr lt,↓reduceIte,direct_read,direct_join,direct_violation,directViolation,blankViolation,Std.bind_assoc,uncurry,
+    bind_ok,lists.allocated,core.result.Result.Insts.CoreOpsTry.branch]
+  repeat' first | (congr 1; funext x) | (split <;>
+    simp_all only [Std.bind_assoc,bind_ok,Std.bind_fail])
+
 /-- **One round of the read loop**: from the invariant at `k < m`, the invariant at `k + 1`. -/
 theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes heap)
     {ps : alloc.vec.Vec eval.outcome.Place} {πs : List Place}
@@ -127,14 +168,16 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
     (hEf : ∀ (j : Nat) e Ψ, foundAt As forced.val j = true → ts[j]? = some (.pending e Ψ) →
       Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {A : ARep} {rs : List Place} {T : Outcome → Prop} {m k : Usize} (hkm : k.val < m.val)
-    (hm : m.val ≤ As.length)
+    (hm : m.val ≤ As.length) (count : m.val = findReads As forced.val)
     {K : Nat} (hfK : ∀ (j : Nat) t, foundAt As forced.val j = true → ts[j]? = some t → fSize R t ≤ K)
     (hroomC : 3 * heap.cells.val.length + K + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * m.val + 2 ≤ Usize.max)
     {g : eval.query.astep.Gathered}
     (hI : FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T k.val g) :
-    eval.query.astep.lists.find_loop2.body heap ps reps forced found m g k ⦃ r =>
-      ∃ g' k', r = cont (g', k') ∧ k'.val = k.val + 1 ∧
+    lists.find_results_loop.body directIds
+      (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      heap ps.deref reps.deref m forced.deref found.deref g () k ⦃ r =>
+      ∃ g' k', r = cont (g', (), k') ∧ k'.val = k.val + 1 ∧
         FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T k'.val g' ⦄ := by
   obtain ⟨C, any0, hgC, hC, hCs⟩ := hI
   set FA := foundAt As forced.val with hFA
@@ -147,14 +190,14 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
   have hlR := length_readsAdd rs (FReadsL πs ts FA k.val)
   have hlF := fReadsL_length πs ts FA k.val
   have hCc := Lemma.Link.WorldEnsure.repRep_size hgC.1
-  unfold eval.query.astep.lists.find_loop2.body
-  have hlt : k < m := by scalar_tac
-  simp only [hlt, ↓reduceIte, Lemma.Machine.scan_vec_index_ok _ _ _ hpp, bind_ok]
+  rw [direct_find_position _ _ _ _ _ _ _ _ (by scalar_tac),
+    typ_slice_index ps.deref k p (by rw [deref_val]; exact hpp),bind_ok]
   obtain ⟨g1, hg1, hg1r, hg1e⟩ := spec_imp_exists (gathered_read_spec hn hw hgC hpr (by omega))
   rw [hg1, bind_ok]
   obtain ⟨b, hb, hbv⟩ := spec_imp_exists (found_at_spec (nodes := nodes) (heap := heap) (ar := As)
     (alloc.vec.Vec.deref reps) (alloc.vec.Vec.deref forced)
-    (by rw [Lemma.Proofs.deref_val]; exact hr) (by rw [Lemma.Proofs.deref_val]; exact hfl) k)
+    (by rw [Lemma.Proofs.deref_val]; exact hr) (by rw [Lemma.Proofs.deref_val]; exact hfl) m k
+    (by rw [Lemma.Proofs.deref_val]; exact count))
   rw [hb, bind_ok]
   have hbv' : b = FA k.val := by rw [hbv, Lemma.Proofs.deref_val]
   -- the reads after the condition
@@ -192,18 +235,17 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
         ⟨_, List.getElem?_eq_getElem (by omega)⟩
       have hfr := hdr k.val a t o ha ht ho
       simp only [↓reduceIte]
-      rw [Lemma.Machine.scan_vec_index_ok _ _ _ ho, bind_ok]
+      rw [typ_slice_index found.deref k o (by rw [deref_val]; exact ho), bind_ok]
       have hfS : ((ts[k.val]?).map (fSize R)).getD 0 = fSize R t := by rw [ht]; rfl
       have hFS : FSz R ts FA (k.val + 1) = FSz R ts FA k.val + fSize R t := by
         simp only [FSz, hFk1, ↓reduceIte, hfS]
       cases t with
       | ready u =>
         obtain ⟨r2, rfl, hr2⟩ := (hfr.2 hab).1 u rfl
-        simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg1r
           hr2 (by have := hfK k.val _ hFk1 ht; simp only [fSize] at this; omega) hC
           (exact_clo (aRep_ofOutcome_exact (.val u))))
-        rw [hg3, bind_ok]
+        simp only [hg3, bind_ok]
         refine (spec_ok _).mpr ⟨C3, true, ?_, ?_, ?_⟩
         · rw [hFk1, hπ, ht]
           simpa [Thunk.reads, ← hrs1'] using hg3r
@@ -223,11 +265,10 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
           cases this
         obtain ⟨⟨r2, q⟩, rfl⟩ := Option.ne_none_iff_exists'.mp hne
         obtain ⟨hr2, p2, rfl, hp2⟩ := ((hfr.2 hab).2 e Ψ rfl).2 r2 q rfl
-        simp only [Std.uncurry_apply_pair]
         obtain ⟨g3, hg3, C3, hg3r, hC3, hC3s⟩ := spec_imp_exists (gathered_join_rep_spec hw hg1r
           hr2 (by have := hfK k.val _ hFk1 ht; simp only [fSize] at this; omega) hC
           (exact_clo (rep_exact hEe)))
-        rw [hg3, bind_ok]
+        simp only [hg3, bind_ok]
         obtain ⟨g4, hg4, hg4r, -⟩ := spec_imp_exists (gathered_read_spec hn hw hg3r hp2
           (by omega))
         rw [hg4]
@@ -246,7 +287,7 @@ theorem find_read_round {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
           omega
   · -- the violation part
     rintro g2 ⟨C2, any2, hg2r, hC2, hC2s⟩
-    rw [Lemma.Machine.scan_vec_index_ok _ _ _ hrk, bind_ok]
+    rw [typ_slice_index reps.deref k r (by rw [deref_val]; exact hrk), bind_ok]
     obtain ⟨b1, hb1, hb1v⟩ := spec_imp_exists (may_violation_spec hra)
     rw [hb1, bind_ok]
     obtain ⟨k1, hk1, hk1v⟩ := Cursor.usize_succ (k := k) (by scalar_tac)
@@ -302,40 +343,37 @@ theorem find_loop2_spec {w : Late.World} (hn : WfExprs nodes) (hw : WfHeap nodes
     (hEf : ∀ (j : Nat) e Ψ, foundAt As forced.val j = true → ts[j]? = some (.pending e Ψ) →
       Late.ARec.Rep w ⟨Ψ, e⟩ (R ⟨Ψ, e⟩))
     {A : ARep} {rs : List Place} {any : Bool} {T : Outcome → Prop} {m : Usize}
-    (hm : m.val ≤ As.length)
+    (hm : m.val ≤ As.length) (count : m.val = findReads As forced.val)
     {K : Nat} (hfK : ∀ (j : Nat) t, foundAt As forced.val j = true → ts[j]? = some t → fSize R t ≤ K)
     (hroomC : 3 * heap.cells.val.length + K + 2 ≤ Usize.max)
     (hroomR : rs.length + 2 * m.val + 2 ≤ Usize.max)
     {g : eval.query.astep.Gathered} (hg : GatheredRep nodes heap g A rs any)
     (hA : Exact (Clo T) A) :
-    eval.query.astep.lists.find_loop2 heap g ps reps forced found m 0#usize ⦃ g' =>
-      FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T m.val g' ⦄ := by
-  unfold eval.query.astep.lists.find_loop2
+    lists.find_results directIds (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot eval.outcome.Place)
+      heap ps.deref reps.deref (forced.deref,found.deref) m g () ⦃ result =>
+      result.1 = .Ok () ∧
+      FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T m.val result.2.1 ⦄ := by
+  unfold lists.find_results lists.find_results_loop
   apply loop.spec_decr_nat
-    (measure := fun x : eval.query.astep.Gathered × Usize => m.val - x.2.val)
-    (inv := fun x => x.2.val ≤ m.val ∧
-      FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T x.2.val x.1)
-  · rintro ⟨g1, k⟩ ⟨hk, hI⟩
+    (measure := fun x : eval.query.astep.Gathered × Unit × Usize => m.val - x.2.2.val)
+    (inv := fun x => x.2.2.val ≤ m.val ∧
+      FReadInv nodes heap w R πs ts (foundAt As forced.val) A rs T x.2.2.val x.1)
+  · rintro ⟨g1, ⟨⟩, k⟩ ⟨hk, hI⟩
     dsimp only at hk hI ⊢
     by_cases hkm : k.val < m.val
-    · apply spec_mono (find_read_round hn hw hp hr hfl hdr hdl hAs hAp hfz hEc hEf hkm hm
+    · apply spec_mono (find_read_round hn hw hp hr hfl hdr hdl hAs hAp hfz hEc hEf hkm hm count
         hfK hroomC hroomR hI)
       rintro r ⟨g', k', rfl, hk', hI'⟩
       refine ⟨⟨?_, hI'⟩, ?_⟩ <;> simp only <;> omega
-    · unfold eval.query.astep.lists.find_loop2.body
-      have hlt : ¬ k < m := by intro h; have : k.val < m.val := h; omega
+    · unfold lists.find_results_loop.body
+      have hlt : k ≥ m := by scalar_tac
       simp only [hlt, ↓reduceIte]
       refine (spec_ok _).mpr ?_
       have hke : k.val = m.val := by omega
       rw [hke] at hI
-      exact hI
+      exact ⟨rfl,hI⟩
   · refine ⟨by simp, A, any, by simpa [FReadsL, readsAdd] using hg, ?_, by simp [FSz]⟩
     refine exact_congr (fun o => clo_congr (fun o => ?_) o) hA
     simp [RecordJoin.Union, FFound, FViol]
-
-/-- `find_loop3` is `find_loop2` (Aeneas copies the loop per branch of `n > 0`). -/
-theorem find_loop3_eq : eval.query.astep.lists.find_loop3 = eval.query.astep.lists.find_loop2 := by
-  unfold eval.query.astep.lists.find_loop3 eval.query.astep.lists.find_loop2
-  rfl
 
 end Lemma.Link.QueryLists

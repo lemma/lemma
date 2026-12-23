@@ -11,6 +11,7 @@ public import Proofs.Plan.ReportsSpots
 open Aeneas Aeneas.Std Result ControlFlow WP Lemma Lemma.Ir Lemma.Link Lemma.Proofs
 
 namespace Lemma.Link.RoomUnit
+open plan.occurrences.Direct.Insts
 
 open Lemma.Link.Meas Lemma.Link.QueryHnf Lemma.Link.HeapSpec Lemma.Link.TableSpec Lemma.Ir.Hnf
 
@@ -166,12 +167,15 @@ structure VEnv (ctx : eval.context.Ctx) (P : Program) (A : Annotations) : Prop w
 def CandidateRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
     (d l : Usize) (units : alloc.vec.Vec (Usize × Usize × Usize)) : Prop :=
   ∃ rank edges flags first seen,
+    UEnv ctx P A d.val l.val rank ∧
+    flags.val.length = ctx.program.definitions.val.length ∧
     ctx.member_rank d l = ok rank ∧
     eval.query.graph.site_edges ctx = ok edges ∧
     eval.query.graph.site_definitions ctx edges.deref = ok flags ∧
     eval.table.KeyTable.new = ok first ∧
-    eval.query.graph.unit_candidates_loop0 ctx.program ctx.annotations ctx.tables ctx.request
-      (alloc.vec.Vec.new _) rank flags first 0#usize = ok units ∧
+    eval.query.graph.scan_units_loop Lemma_irEvalTableIndexBuffer (Lemma_irPlanTypingSlot _)
+      ctx.program ctx.annotations ctx.tables ctx.request rank flags.deref () ⟨first,alloc.vec.Vec.new _⟩
+      0#usize = ok (.Ok units,()) ∧
     UInv (nq P A d.val l.val) (siteRest flags.val ctx.program.definitions.val 0) units.val seen
 
 /-- Selection uses the site and row bounds. Its result has the exact
@@ -196,19 +200,22 @@ theorem unit_candidates_spec {ctx : eval.context.Ctx} {P : Program} {A : Annotat
   dsimp only
   rw [hs, bind_ok]
   obtain ⟨seen, hsn, hsne, hsnw⟩ := spec_imp_exists new_spec
-  rw [hsn, bind_ok]
+  simp only [eval.query.graph.scan_units,Lemma_irEvalTableIndexBuffer.index,hsn,
+    bind_ok,uncurry,core.result.Result.Insts.CoreOpsTry.branch]
   have E : UEnv ctx P A d.val l.val rank := ⟨V.prog, V.ann, V.tables, hrkv⟩
-  obtain ⟨out, hl0, ⟨seen', hU⟩, hSl⟩ := spec_imp_exists
+  obtain ⟨⟨res,⟨⟩⟩, hl0, out, eq, ⟨seen', hU⟩, hSl⟩ := spec_imp_exists
     (defs_loop_spec E is_site (by rw [hsl, hlen]) (alloc.vec.Vec.new _) seen [] 0#usize
       (by simp) (uinv_init _ seen hsn hsne hsnw) (by simp; omega))
-  rw [hl0, spec_ok]
+  dsimp only at eq
+  subst res
+  simp only [hl0,uncurry,bind_ok,spec_ok]
   simp only [List.nil_append] at hU hSl
   -- the units
   have hunits : out.val.map vals3 = nameableUnits P A d.val l.val := by
     have h0 : (0#usize : Usize).val = 0 := rfl
     rw [hU.1, h0, siteRest_zero V.prog is_site.val hsite, nameableUnits_eq]
   have hol : out.val.length < Usize.max := by have := hU.2.2.2.1; omega
-  exact ⟨hunits, hol, rank, edges, is_site, seen, seen', hrk, he, hs, hsn, hl0, hU⟩
+  exact ⟨hunits, hol, rank, edges, is_site, seen, seen', E, (by rw [hsl, hlen]), hrk, he, hs, hsn, hl0, hU⟩
 
 /-- Intermediate dimensions and dense rows in the order of the candidate units. -/
 def VectorRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
@@ -216,15 +223,20 @@ def VectorRun (ctx : eval.context.Ctx) (P : Program) (A : Annotations)
   eval.query.graph.unit_candidates ctx d l = ok u.units ∧
   CandidateRun ctx P A d l u.units ∧
   ∃ dims target columns,
-    eval.query.graph.unit_vectors_loop0 ctx.program u.units (alloc.vec.Vec.with_capacity _ u.units.len) 0#usize = ok dims ∧
+    eval.query.graph.unit_dimensions_loop Lemma_irEvalQueryGraphUnitBuffer ctx.program
+      u.units.deref () (alloc.vec.Vec.new _) 0#usize = ok (.Ok dims,()) ∧
     List.Forall₂ (DimCall ctx.program P) dims.val u.units.val ∧
-    eval.query.graph.unit_vectors_loop1 dim (alloc.vec.Vec.new _) 0#usize = ok target ∧
+    eval.query.graph.unit_target_loop Lemma_irEvalQueryGraphUnitBuffer dim ()
+      (alloc.vec.Vec.new _) 0#usize = ok (.Ok target,()) ∧
     List.Forall₂ TgtOk target.val dim.val ∧
-    eval.query.graph.unit_vectors_loop2 dims target (alloc.vec.Vec.new _) 0#usize = ok columns ∧
+    eval.query.graph.unit_columns (Lemma_irPlanTypingSlot _) dims.deref target.deref ()
+      = ok (.Ok columns,()) ∧
     CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val ∧
-    eval.query.graph.unit_vectors_loop3 dims columns (alloc.vec.Vec.with_capacity _ dims.len) 0#usize = ok u.vectors ∧
+    eval.query.graph.dense_units_loop Lemma_irEvalQueryGraphUnitBuffer dims.deref columns.deref
+      () (alloc.vec.Vec.new _) 0#usize = ok (.Ok u.vectors,()) ∧
     List.Forall₂ (DenseCall columns) u.vectors.val dims.val ∧
-    eval.query.graph.dense target.deref columns.deref = ok u.target
+    eval.query.graph.dense (Lemma_irPlanPremisesTableBuffer _) (Lemma_irPlanPremisesTableBuffer _)
+      target.deref columns.deref () = ok (.Ok u.target,())
 
 /-- **`unit_vectors`**: the units that an amount of the shape of the member may name
 (`Hnf.nameableUnits`), and the vectors of their measures and of the dimension of the member at the
@@ -243,17 +255,21 @@ theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations
   unfold eval.query.graph.unit_vectors
   obtain ⟨out, select, hunits, hol, selected⟩ :=
     spec_imp_exists (unit_candidates_spec V d l hm hroom0)
-  simp only [select, bind_ok]
-  -- the dimensions of the units
-  obtain ⟨dims, hds, calls⟩ := spec_imp_exists (dims_loop_spec ctx V.prog V.rep.2 space out
-    (alloc.vec.Vec.with_capacity _ out.len) 0#usize (by simp) (by simp [alloc.vec.Vec.with_capacity]))
+  simp only [eval.query.graph.try_unit_vectors,Lemma_irEvalQueryGraphUnitBuffer.candidates,
+    select,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨⟨res,⟨⟩⟩, hds, dims, eq, calls⟩ := spec_imp_exists (dims_loop_spec ctx V.prog V.rep.2 space out.deref
+    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [alloc.vec.Vec.new]))
+  dsimp only at eq
+  subst res
+  rw [deref_val] at calls
   have hdsv : List.Forall₂ (DimOk P) dims.val out.val := by
     exact calls.imp (fun _ _ h => h.2)
-  rw [hds, bind_ok]
-  -- the dimension of the member
-  obtain ⟨target, htg, htgv⟩ := spec_imp_exists (target_loop_spec dim (alloc.vec.Vec.new _)
+  simp only [eval.query.graph.unit_dimensions,Lemma_irPlanPremisesTableBuffer.fresh,hds,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨⟨res,⟨⟩⟩, htg, target, eq, htgv⟩ := spec_imp_exists (target_loop_spec dim (alloc.vec.Vec.new _)
     0#usize (by simp) (by simp))
-  rw [htg, bind_ok]
+  dsimp only at eq
+  subst res
+  simp only [eval.query.graph.unit_target,Lemma_irPlanPremisesTableBuffer.fresh,htg,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   have hdimnd : (dim.val.map (·.1.val)).Nodup := hdim.1.imp (fun h => Nat.ne_of_lt h)
   have htkeys : keysN target.val = dimAxes D := by
     apply keys_eq_dimAxes
@@ -280,31 +296,39 @@ theorem unit_vectors_run {ctx : eval.context.Ctx} {P : Program} {A : Annotations
     have hn : w.1.val < measureLimit := by rw [hwp.1]; exact (hdim.2.1 p hp).1
     have hr := hn.trans_le (Nat.min_le_right _ _)
     exact lt_min (hn.trans_le measureLimit_le) (by omega)
-  obtain ⟨columns, hcs, hc⟩ := spec_imp_exists (cols_outer_spec (Nat.min_le_right nameLimit Usize.max) dims target hdk htk
-    (by omega) (alloc.vec.Vec.new _) 0#usize (by simp)
-    (by simp [colKeys, CInvWithin]))
+  obtain ⟨⟨res,⟨⟩⟩, hcs, columns, eq, hc⟩ := spec_imp_exists
+    (cols_outer_spec (Nat.min_le_right nameLimit Usize.max) dims.deref target.deref
+      (by rw [deref_val]; exact hdk) (by rw [deref_val]; exact htk))
+  dsimp only at eq
+  subst res
+  rw [deref_val,deref_val] at hc
   have hcsv : CInv (dims.val.flatMap (fun w => keysN w.val) ++ keysN target.val) columns.val :=
     ⟨hc.1, hc.2.1, fun c h => lt_of_lt_of_le (hc.2.2 c h) (Nat.min_le_left _ _)⟩
-  simp only [hcs, bind_ok]
+  simp only [hcs,uncurry,bind_ok]
   have hcols : columns.val.map (·.val) = unitAxes P A d.val l.val D := by
     rw [hcsv.1, dims_keys hdsv, htkeys, unitAxes, unitMeasures, ← hunits, List.map_map]
     rfl
   -- the vectors
-  obtain ⟨vectors, hvs, hvsv⟩ := spec_imp_exists (vectors_loop_spec dims columns (by
+  obtain ⟨⟨res,⟨⟩⟩, hvs, vectors, eq, hvsv⟩ := spec_imp_exists (vectors_loop_spec dims.deref columns (by
+      rw [deref_val]
       intro w hw
       obtain ⟨x, -, hx⟩ := dimOk_mem hdsv hw
       exact ⟨fun p hp => (hx.1.2 p hp).2.1, hx.1.1.imp (fun h => Nat.ne_of_lt h)⟩)
-    (alloc.vec.Vec.with_capacity _ dims.len) 0#usize (by simp) (by simp [alloc.vec.Vec.with_capacity]))
-  rw [hvs, bind_ok]
-  -- the target
-  obtain ⟨tv, htv, htvv⟩ := spec_imp_exists (dense_spec (alloc.vec.Vec.deref target)
+    (alloc.vec.Vec.new _) 0#usize (by simp) (by simp [alloc.vec.Vec.new]))
+  dsimp only at eq
+  subst res
+  rw [deref_val] at hvsv
+  simp only [eval.query.graph.dense_units,Lemma_irPlanPremisesTableBuffer.fresh,hvs,uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
+  obtain ⟨⟨res,⟨⟩⟩, htv, tv, eq, htvv⟩ := spec_imp_exists (dense_spec (alloc.vec.Vec.deref target)
     (alloc.vec.Vec.deref columns) (by
       rw [Proofs.deref_val]
       intro w hw
       obtain ⟨p, -, hwp⟩ := tgt_mem htgv hw
       exact hwp.2.1)
     (by rw [Proofs.deref_val, htkeys]; exact Finset.sort_nodup _ _))
-  rw [htv, bind_ok, spec_ok]
+  dsimp only at eq
+  subst res
+  simp only [htv,spec_ok,uncurry,bind_ok]
   rw [Proofs.deref_val, Proofs.deref_val] at htvv
   refine ⟨hunits, ?_, ?_, select, selected, dims, target, columns,
     hds, calls, htg, htgv, hcs, hcsv, hvs, hvsv, htv⟩

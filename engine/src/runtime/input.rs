@@ -51,7 +51,7 @@ impl Input {
                 else {
                     return Err(RequestError::InvalidValue(value));
                 };
-                if orders::is_greater(rationals::compare(x, y)) {
+                if orders::is_greater(rationals::try_compare(host, x, y)?) {
                     copy_slice(&[*b, *a], host)?
                 } else {
                     copy_slice(&[*a, *b], host)?
@@ -141,13 +141,26 @@ impl Input {
         name: &str,
         value: ReqVal,
     ) -> Result<(), RequestError> {
+        self.set_on(plan, instant, name, value, &mut Allocation::Growing)
+    }
+
+    pub(super) fn set_on(
+        &mut self,
+        plan: &super::ExecutionPlan,
+        instant: u64,
+        name: &str,
+        value: ReqVal,
+        host: &mut impl storage::Storage,
+    ) -> Result<(), RequestError> {
         if !plan.covers(instant) {
             return Err(RequestError::Selection);
         }
-        let path = super::segments(name)
-            .and_then(|parts| plan.key_at(instant, &parts))
-            .ok_or(RequestError::InvalidPath(self.paths.len()))?;
-        self.try_supply(path, value, &mut Allocation::Growing)
+        let invalid = RequestError::InvalidPath(self.paths.len());
+        let Some(parts) = super::source::checked_segments(name, host)? else {
+            return Err(invalid);
+        };
+        let path = plan.key_on(instant, &parts, host)?.ok_or(invalid)?;
+        self.try_supply(path, value, host)
     }
 
     /// Supply a date in UTC microseconds since 0001-01-01. The generated date

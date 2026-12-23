@@ -127,8 +127,6 @@ inductive Reason where
   | keyMemberMissing
   /-- typing, definition: every label of the key is a member and a member of the key has a type that is no part of a key. -/
   | keyNotPart
-  /-- typing, definition: a part of the key other than the last is a range. -/
-  | keyPartRange
   /-- typing, measure: a factor of a derived measure is no measure of the program. -/
   | factorOutOfRange
   /-- typing, measure: a factor of a derived measure has the exponent zero. -/
@@ -148,6 +146,7 @@ inductive Reason where
   /-- typing, member: a member is of the type of a row, or a list of rows of another
   definition, or a list of rows whose expression is no `given`. -/
   | rowMemberType
+  | rowArguments
   /-- typing, member: the fallback of a row member is not the empty list. -/
   | rowFallbackNotEmpty
   /-- typing, member: the sub-expression has no type in its scope, though its parts have
@@ -355,6 +354,7 @@ def Program.RankFails (P : Program) (A : Annotations) (d : Nat) (e : Expr) (a : 
 /-- The clauses of `Program.MemberOk` that fail, at their paths. -/
 def Program.MemberFails (P : Program) (A : Annotations) (d : Nat) (m : MemberDecl) : Reason → Prop
   | .declaredTypeNotWellFormed => ¬ m.ty.WF P d
+  | .rowArguments => ¬ P.RowArgumentsOk A d m
   | .rowMemberType =>
     ¬ ((∀ r, m.ty ≠ .elem (.row r)) ∧ ∀ r, m.ty = .list (.row r) → r = d ∧ m.expr.IsGiven)
   | .rowFallbackNotEmpty =>
@@ -394,7 +394,6 @@ def Program.ShapeFails (P : Program) (D : Definition) : Reason → Prop
   | .duplicateKeyLabel => ¬ D.key.Nodup
   | .keyMemberMissing => ¬ ∀ k ∈ D.key, (D.member k).isSome
   | .keyNotPart => D.key ≠ [] ∧ (∀ k ∈ D.key, (D.member k).isSome) ∧ D.keyParts = none
-  | .keyPartRange => D.key ≠ [] ∧ ∃ ps, D.keyParts = some ps ∧ ¬ ∀ p ∈ ps.dropLast, ¬ p.IsRange
   | _ => False
 
 /-- The clauses of `Program.MeasureOk` of the measure `i` that fail. -/

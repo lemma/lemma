@@ -289,14 +289,16 @@ theorem gv_concl_supplied {ctx : eval.context.Ctx} {heap0 heap1 : eval.heap.Heap
     (hb : Φ.instance.argument l = none)
     (hD : c.prog.definitions[Φ.instance.definition]? = some D) (hm : D.member l = some mm)
     (hr : c.req (Φ.instance.path ++ [.label l]) = some rv)
-    (hRS : ReadsSupAtF ctx heap1 c es Φ Φ.instance l mm.ty mm.ty rv (topCells rv) reads run) :
+    (hRS : ReadsSupAtF ctx heap1 c es Φ Φ.instance l mm.ty mm.ty rv (readCells c.prog Φ.instance l rv) reads run) :
     StepConcl ctx heap0 c es ⟨Φ, .given l fb⟩ run := by
   obtain ⟨hs, hc⟩ := hRS
-  have hsc : suppliedCost c ⟨Φ, .given l fb⟩ = rv.cost := by simp [suppliedCost, hr]
+  have hsc : suppliedCost c ⟨Φ, .given l fb⟩ =
+      rv.cost + captureCells c.prog Φ.instance l rv := by simp [suppliedCost, hr]
   have htc := gv_topCells_cost rv
   refine ⟨fun s heap' hrun => ?_, fun M' rs' o' hM hstep hdb => ?_⟩
   · obtain ⟨hex, hwf, hcs', hlen, hrest⟩ := hs s heap' hrun
     refine ⟨(HeapSpec.heapExtends_trans hext hex), hwf, hcs', ?_⟩
+    unfold readCells at hlen
     cases s with
     | Done rs o =>
       obtain ⟨-, hdr, hall⟩ := hrest
@@ -474,7 +476,7 @@ theorem gv_step_given (hRaise : GvRaise) (hTop : Helper.readsTop)
             (List.mem_of_find?_eq_some hmmd)).1) hstep
             (hRepr.2.2.1.2 _ _ hreqrv).2
           (gv_knownRep_ext hext1 hkr) hns hnsum
-          (ReadRoom.of_step hRoom hstep hlen1) hcs1
+          (ReadRoom.of_member hRoom hstep hlen1 hRepr.2.2.2.2) hcs1
         exact gv_concl_supplied hext1 hlen1 harg0 hD hmmd hreqrv hrs
 
 /-- `StepRefines.given`: the rule of `given` refines the Lean (`Step.givenBound`, `givenSupplied`,

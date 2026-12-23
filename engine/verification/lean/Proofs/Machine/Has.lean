@@ -7,7 +7,7 @@ public import Proofs.Table.Slots
 /-! The tables of keys of the sweep (`engine/src/core/eval/machine.rs`): a
 `KeyTable` that holds the keys of a list of places or of ids, each once, in the order they were
 added (`TableHolds`); `KeyTable::insert` adds a key that it does not hold (`tableHolds_insert`),
-and `PlaceSet::add` adds a place that it does not have (`placeSet_add_spec`). -/
+and `PlaceSet::try_add` adds a place that it does not have (`placeSet_add_spec`). -/
 
 @[expose] public section
 
@@ -169,28 +169,46 @@ theorem places_insert_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap
 
 /-- A new set of places has none. -/
 theorem placeSet_new_spec (nodes : List ir.program.Node) (heap : eval.heap.Heap) :
-    eval.machine.PlaceSet.new ⦃ s => PlaceSetRep nodes heap s [] ∧ s.places.val = [] ⦄ := by
-  unfold eval.machine.PlaceSet.new
-  step with Lemma.Bytes.table_new_slots_spec as ⟨kt, hkt0, hkw, hks⟩
-  refine ⟨⟨by simp [alloc.vec.Vec.new], ⟨hkw, by simp [hkt0, alloc.vec.Vec.new]⟩, by
-    dsimp only; omega⟩, by simp [alloc.vec.Vec.new]⟩
+    eval.table.KeyTable.new ⦃ t =>
+      PlaceSetRep nodes heap ⟨alloc.vec.Vec.new eval.outcome.Place,t⟩ [] ⦄ := by
+  obtain ⟨kt,call,hkt0,hkw,hks⟩ := spec_imp_exists Lemma.Bytes.table_new_slots_spec
+  rw [call]
+  exact (spec_ok _).mpr ⟨by simp [alloc.vec.Vec.new], ⟨hkw, by simp [hkt0, alloc.vec.Vec.new]⟩, by
+    dsimp only; omega⟩
 
-/-- `PlaceSet::add`: a place that the set has keeps the set; a new place is added after its
+open plan.occurrences.Direct.Insts in
+/-- Specialise insertion to the granting writer and project its success.
+The room proof below rules out the failure branch. -/
+def directAdd (s : eval.machine.PlaceSet) (p : eval.outcome.Place) :
+    Result (Bool × eval.machine.PlaceSet) := do
+  let (result, updated, _) ← eval.machine.PlaceSet.try_add Lemma_irEvalTableIndexBuffer
+    (Lemma_irPlanTypingSlot eval.outcome.Place) s p ()
+  match result with
+  | .Ok added => ok (added, updated)
+  | .Err _ => fail .panic
+
+/-- `PlaceSet::try_add`: a place that the set has keeps the set; a new place is added after its
 places. -/
 theorem placeSet_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     (hn : WfExprs nodes) (hw : WfHeap nodes heap) {s : eval.machine.PlaceSet} {ps : List Place}
     (hs : PlaceSetRep nodes heap s ps) {p : eval.outcome.Place} {π : Place}
     (hp : PlaceRep nodes heap p π) (hroom : π ∉ ps → ps.length + 2 ≤ Usize.max) :
-    eval.machine.PlaceSet.add s p ⦃ r =>
+    directAdd s p ⦃ r =>
       (r.2 = s ∧ π ∈ ps) ∨
       (r.2.places.val = s.places.val ++ [p] ∧ π ∉ ps ∧ PlaceSetRep nodes heap r.2 (ps ++ [π])) ⦄ := by
-  unfold eval.machine.PlaceSet.add
+  unfold directAdd
   have hl : s.places.val.length = ps.length := List.Forall₂.length_eq hs.1
-  step with places_insert_spec hn hw s.index hs.1 hs.2.1 hp hroom as ⟨added, kt, hins⟩
+  obtain ⟨⟨added,kt⟩,call,hins⟩ := spec_imp_exists
+    (places_insert_spec hn hw s.index hs.1 hs.2.1 hp hroom)
+  simp only [eval.machine.PlaceSet.try_add,
+    plan.occurrences.Direct.Insts.Lemma_irEvalTableIndexBuffer.remember,
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,
+    call, core.result.Result.Insts.CoreOpsTry.branch, uncurry, bind_ok]
   rcases hins with ⟨rfl, hout, hkt, hsa⟩ | ⟨rfl, hin, rfl⟩
   · simp only [ite_true]
     have hroom' := hroom hout
-    step with alloc.vec.Vec.push_spec s.places p (by omega) as ⟨v, hv⟩
+    obtain ⟨v,put,hv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec s.places p (by omega))
+    simp only [put, bind_ok, uncurry, spec_ok]
     have hke : kt.entries.val.length = s.index.entries.val.length + 1 := by
       rw [tableHolds_length hkt, tableHolds_length hs.2.1]; simp
     refine Or.inr ⟨hv, hout, ?_, ?_, ?_⟩
@@ -201,7 +219,7 @@ theorem placeSet_add_spec {nodes : List ir.program.Node} {heap : eval.heap.Heap}
     · dsimp only
       rw [hke]
       exact hsa.up hs.2.2
-  · simp only [Bool.false_eq_true, ite_false, spec_ok]
+  · simp only [Bool.false_eq_true, ite_false, bind_ok, uncurry, spec_ok]
     exact Or.inl ⟨by simp, hin⟩
 
 /-- A set of places stands for its places in a heap that extends the heap. -/

@@ -489,18 +489,22 @@ theorem linksRep_push {L L' : List (Option eval.query.ways.Link)} {st : List Nat
     rw [ho i hii hih] at hi
     exact List.mem_cons_of_mem _ (h.2 i lk hi)
 
+open plan.occurrences.Direct.Insts
+
 /-- The loop of `push` makes the links reach the id, with links that are none. -/
 theorem push_loop_spec (ns : eval.query.ways.NeedStack) (id : Usize) (hid : id.val < Usize.max) :
-    eval.query.ways.NeedStack.push_loop ns id ⦃ r =>
-      (∃ n, r.1.val = ns.links.val ++ List.replicate n none) ∧ id.val < r.1.val.length ∧
-      r.2.1 = ns.top ∧ r.2.2 = ns.len ⦄ := by
-  unfold eval.query.ways.NeedStack.push_loop
+    eval.query.ways.NeedStack.pad_loop (Lemma_irPlanTypingSlot _) ns id () ⦃ r =>
+      r.1 = .Ok () ∧
+      (∃ n, r.2.1.val = ns.links.val ++ List.replicate n none) ∧ id.val < r.2.1.val.length ∧
+      r.2.2.1 = ns.top ∧ r.2.2.2.1 = ns.len ⦄ := by
+  unfold eval.query.ways.NeedStack.pad_loop
   apply loop.spec_decr_nat
-    (measure := fun (q : eval.query.ways.NeedStack) => id.val + 1 - q.links.val.length)
-    (inv := fun q => (∃ n, q.links.val = ns.links.val ++ List.replicate n none) ∧
-      q.top = ns.top ∧ q.len = ns.len)
-  · rintro q ⟨⟨n, hn⟩, htop, hlen⟩
-    unfold eval.query.ways.NeedStack.push_loop.body
+    (measure := fun (q : eval.query.ways.NeedStack × Unit) => id.val + 1 - q.1.links.val.length)
+    (inv := fun q => (∃ n, q.1.links.val = ns.links.val ++ List.replicate n none) ∧
+      q.1.top = ns.top ∧ q.1.len = ns.len)
+  · rintro ⟨q,⟨⟩⟩ ⟨⟨n, hn⟩, htop, hlen⟩
+    dsimp only at hn htop hlen ⊢
+    unfold eval.query.ways.NeedStack.pad_loop.body
     have hlv : (alloc.vec.Vec.len q.links).val = q.links.val.length := by simp
     by_cases hle : alloc.vec.Vec.len q.links ≤ id
     · simp only [hle, ↓reduceIte]
@@ -508,7 +512,8 @@ theorem push_loop_spec (ns : eval.query.ways.NeedStack) (id : Usize) (hid : id.v
         have : (alloc.vec.Vec.len q.links).val ≤ id.val := hle
         omega
       obtain ⟨v, hv, hvv⟩ := spec_imp_exists (alloc.vec.Vec.push_spec q.links none (by omega))
-      rw [hv, bind_ok, spec_ok]
+      simp only [Lemma_irPlanTypingSlot.store,hv,bind_ok,uncurry,
+        core.result.Result.Insts.CoreOpsTry.branch,spec_ok]
       refine ⟨⟨⟨n + 1, ?_⟩, htop, hlen⟩, ?_⟩
       · rw [hvv, hn, List.replicate_succ', List.append_assoc]
       · show id.val + 1 - v.val.length < id.val + 1 - q.links.val.length
@@ -519,20 +524,23 @@ theorem push_loop_spec (ns : eval.query.ways.NeedStack) (id : Usize) (hid : id.v
       have hl : id.val < q.links.val.length := by
         have : ¬ (alloc.vec.Vec.len q.links).val ≤ id.val := hle
         omega
-      exact ⟨⟨n, hn⟩, hl, htop, hlen⟩
+      exact ⟨trivial,⟨n, hn⟩, hl, htop, hlen⟩
   · exact ⟨⟨0, by simp⟩, rfl, rfl⟩
 
 /-- **`push`** puts an id on top of the stack, taking it off where it was below. -/
 theorem push_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackRep ns st) (id : Usize)
     (hid : id.val < Usize.max) :
-    eval.query.ways.NeedStack.push ns id ⦃ ns' => StackRep ns' (id.val :: st.erase id.val) ⦄ := by
-  unfold eval.query.ways.NeedStack.push
+    eval.query.ways.NeedStack.try_push (Lemma_irPlanTypingSlot _) ns id () ⦃ r =>
+      r.1 = .Ok () ∧ StackRep r.2.1 (id.val :: st.erase id.val) ⦄ := by
+  unfold eval.query.ways.NeedStack.try_push eval.query.ways.NeedStack.pad
   refine spec_bind (remove_spec h id) ?_
   rintro ns1 ⟨⟨hn1, htop1, hlen1, hL1⟩, -⟩
+  rw [Std.bind_assoc]
   refine spec_bind (push_loop_spec ns1 id hid) ?_
-  rintro ⟨v, o, i⟩ ⟨⟨n, hv⟩, hidl, ho, hi⟩
-  dsimp only at hv hidl ho hi
-  simp only [uncurry]
+  rintro ⟨r,v,o,i,⟨⟩⟩ ⟨hr,⟨n,hv⟩,hidl,ho,hi⟩
+  dsimp only at hr hv hidl ho hi
+  subst r
+  simp only [uncurry,bind_ok,core.result.Result.Insts.CoreOpsTry.branch]
   have hnd : st.Nodup := h.1
   have hnot : id.val ∉ st.erase id.val := hnd.not_mem_erase
   -- the links padded keep the stack
@@ -569,6 +577,7 @@ theorem push_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackRep
     have hi0 : i.val = 0 := by rw [hi, hlen1, hst]; rfl
     obtain ⟨i1, hi1, hi1v⟩ := usize_add_ok (x := i) (y := 1#usize) (by simp; omega)
     simp only [hi1, bind_ok, uncurry, spec_ok]
+    refine ⟨trivial,?_⟩
     rw [hst]
     refine ⟨List.nodup_singleton _, rfl, by simp [hi1v, hi0], ?_⟩
     rw [hst] at hLv
@@ -596,6 +605,7 @@ theorem push_spec {ns : eval.query.ways.NeedStack} {st : List Nat} (h : StackRep
       have h1 : (1#usize).val = 1 := rfl
       omega)
     simp only [hi1, bind_ok, uncurry, spec_ok]
+    refine ⟨trivial,?_⟩
     refine ⟨List.nodup_cons.mpr ⟨hnot, hn1⟩, rfl, ?_, ?_⟩
     · show i1.val = _
       rw [hi1v, hi, hlen1]

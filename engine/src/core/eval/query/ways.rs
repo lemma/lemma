@@ -3,6 +3,11 @@
 //! share the ways to the rows that enclose them.
 
 use crate::eval::query::table::IdSet;
+use crate::eval::storage::Stop;
+use crate::eval::table::IndexBuffer;
+use crate::plan::occurrences::Direct;
+use crate::plan::types::copied;
+use crate::plan::typing::Slot;
 
 /// One way: the places that its last step reads (ids of the `PlaceTable`), and the ways before it.
 pub struct Way {
@@ -18,15 +23,30 @@ pub struct Ways {
 impl Ways {
     /// The way that reads nothing, at the position `0`.
     pub fn new() -> Ways {
+        copied(Self::try_new(&mut Direct))
+    }
+
+    pub(super) fn try_new<M: IndexBuffer + Slot<Way>>(host: &mut M) -> Result<Self, Stop> {
+        let own = IdSet::try_new(host)?;
+        let before = IdSet::try_new(host)?;
         let mut ways = Ways { ways: Vec::new() };
-        ways.add(IdSet::new(), IdSet::new());
-        ways
+        ways.try_add(own, before, host)?;
+        Ok(ways)
     }
 
     /// Add a way. Its position.
     pub fn add(&mut self, own: IdSet, before: IdSet) -> usize {
-        self.ways.push(Way { own, before });
-        self.ways.len() - 1
+        copied(self.try_add(own, before, &mut Direct))
+    }
+
+    pub(super) fn try_add<M: Slot<Way>>(
+        &mut self,
+        own: IdSet,
+        before: IdSet,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        host.store(&mut self.ways, Way { own, before })?;
+        Ok(self.ways.len() - 1)
     }
 
     /// How many ways there are.
@@ -41,12 +61,24 @@ impl Ways {
 
     /// Every place read on some ways, added to a set.
     pub fn places(&self, of: &IdSet, into: &mut IdSet) {
-        let mut met = of.copy();
+        copied(self.try_places(of, into, &mut Direct))
+    }
+
+    pub(super) fn try_places<M: IndexBuffer>(
+        &self,
+        of: &IdSet,
+        into: &mut IdSet,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        let mut met = of.try_copy(host)?;
         let mut i = 0;
-        while i < met.items.len() {
+        loop {
+            if i >= met.items.len() {
+                return Ok(());
+            }
             let w = &self.ways[met.items[i]];
-            into.insert_all(&w.own);
-            met.insert_all(&w.before);
+            into.try_insert_all(&w.own, host)?;
+            met.try_insert_all(&w.before, host)?;
             i += 1;
         }
     }
@@ -80,7 +112,7 @@ pub struct NeedStack {
 }
 
 #[derive(Clone, Copy)]
-struct Link {
+pub(super) struct Link {
     below: Option<usize>,
     above: Option<usize>,
 }
@@ -117,14 +149,23 @@ impl NeedStack {
         }
     }
 
+    fn pad<M: Slot<Option<Link>>>(&mut self, id: usize, host: &mut M) -> Result<(), Stop> {
+        while self.links.len() <= id {
+            host.store(&mut self.links, None)?;
+        }
+        Ok(())
+    }
+
     /// Put a place on top: moved there when it is on the stack already.
-    pub fn push(&mut self, id: usize) {
+    pub(super) fn try_push<M: Slot<Option<Link>>>(
+        &mut self,
+        id: usize,
+        host: &mut M,
+    ) -> Result<(), Stop> {
         #[cfg(test)]
         STACK_STEPS.with(|c| c.set(c.get() + 1));
         self.remove(id);
-        while self.links.len() <= id {
-            self.links.push(None);
-        }
+        self.pad(id, host)?;
         if let Some(t) = self.top {
             self.set_above(t, Some(id));
         }
@@ -134,6 +175,7 @@ impl NeedStack {
         });
         self.top = Some(id);
         self.len += 1;
+        Ok(())
     }
 
     fn set_below(&mut self, id: usize, below: Option<usize>) {

@@ -829,10 +829,10 @@ theorem fact_astep (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Belo
     cases ho' with
     | rows hT =>
       refine ⟨⟨⟨Φ, .given l fb⟩, .list fun t ht => ?_⟩, .mk (fun i hi => by cases hi) fun ts hts t ht => ?_⟩
-      · rw [List.mem_singleton.mp ht]
+      · rw [List.mem_singleton.mp ht, hg.1.possibleRow]
         exact .ready (.inst (R.row _))
       · cases hts
-        rw [List.mem_singleton.mp ht]
+        rw [List.mem_singleton.mp ht, hg.1.possibleRow]
         exact .ready (.mk (fun i hi => by cases hi; exact .mk (by simp)) fun ts hts => by cases hts)
   | @member _ Φ e l ds ty j D m _ hj hD hm hM hl =>
     have hgm := hd _ (List.mem_cons_of_mem _ List.mem_cons_self)
@@ -1012,8 +1012,9 @@ theorem elem_out (R : Round w A Ch) {π : Place} (hg : GoodP w A π) (B : Below 
       List.mem_cons_self) ht (found_top hl hv hk hf hc hch)
   | fallback hb hr ho ht => exact below (good_fallback R hg) ht (fam_fallback_top hb hr)
   | @lateRows Φ l fb _ _ _ _ hb hD hm hs _ =>
-    exact top (present_of fun _ hv => .opened hb hD hm hs hv)
-      ⟨⟨⟨Φ, .given l fb⟩, .ready (.inst (R.row _))⟩, .ready (.mk (fun i hi => by cases hi; exact .mk (by simp))
+    refine top (present_of fun _ hv => .opened hb hD hm hs hv) ?_
+    rw [hg.1.possibleRow]
+    exact ⟨⟨⟨Φ, .given l fb⟩, .ready (.inst (R.row _))⟩, .ready (.mk (fun i hi => by cases hi; exact .mk (by simp))
         fun ts hts => by cases hts)⟩
   | lateMember hl hj hp hD hm ht =>
     have hd := good_project R.hyp hg

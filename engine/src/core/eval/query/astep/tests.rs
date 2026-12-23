@@ -6,8 +6,8 @@
 //! class of the closed set.
 
 use super::{
-    abstract_member, abstract_step, is_element, open_reads_outcome, row_path, supplied_outcomes,
-    AResult, ReadReps,
+    abstract_step, is_element, open_reads_outcome, row_path, supplied_outcomes,
+    try_abstract_member, AResult, ReadReps,
 };
 use crate::eval::cells::{
     element, frame_extend, frame_instance, instance_of_value, instance_path, list_len, make_frame,
@@ -37,6 +37,7 @@ fn num_ty() -> Ty {
 
 fn member(label: usize, ty: Ty, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty,
         about: label,
@@ -424,6 +425,88 @@ fn show(r: &Rep) -> String {
             p.insts.len(),
             p.other.len()
         ),
+    }
+}
+
+#[test]
+fn strict_folds_keep_one_read_for_a_repeated_operand_across_refusals() {
+    use super::{try_fold_operands, try_strict_fold, Fold};
+    use crate::eval::query::table::Parts;
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let x = exprs.intern(Node::Name(0));
+    let twice = exprs.intern(Node::Prim(Op::Add, vec![x, x]));
+    let program = prepared(
+        exprs,
+        vec![plain(vec![member(0, num_ty(), twice)])],
+        Vec::new(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+
+    for (has_value, has_final, has_missing) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (false, false, true),
+    ] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let root = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, root, Some(0));
+            let input = Place { frame, expr: x };
+            let target = Place { frame, expr: twice };
+            let one = num(&mut heap, 1);
+            let final_source = fin(ctx, &mut heap, frame);
+            let mut world = World::new();
+            let mut outcomes = Vec::new();
+            let mut expected = Rep::empty();
+            if has_value {
+                outcomes.push(one);
+                let two = num(&mut heap, 2);
+                expected = Rep::of_outcome(&heap, two);
+            }
+            if has_final {
+                outcomes.push(final_source);
+                expected = Rep::join(&expected, &Rep::of_outcome(&heap, final_source));
+            }
+            if has_missing {
+                outcomes.push(present(ctx, &mut heap, frame));
+                expected = Rep::Top(Parts::empty());
+            }
+            world.set(input, outcomes);
+            let reps = world.reps(&heap);
+            let operands =
+                try_fold_operands(ctx, &heap, target, &ctx.program.exprs.nodes[twice], host)?
+                    .expect("BUG: addition must have operands");
+            assert_eq!(operands.len(), 2);
+            for operand in &operands {
+                assert_eq!((operand.frame, operand.expr), (frame, x));
+            }
+            let fold = Fold {
+                operands,
+                violate: false,
+            };
+            let result = match try_strict_fold(ctx, &mut heap, &reps, target, &fold, host) {
+                Ok(result) => result,
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(_)) => panic!("BUG: the operand has an outcome set"),
+            };
+            assert!(Rep::same(&result.rep, &expected));
+            let reads = result
+                .reads
+                .iter()
+                .map(|p| (p.frame, p.expr))
+                .collect::<Vec<_>>();
+            if !has_value && !has_final && !has_missing {
+                assert!(reads.is_empty());
+            } else {
+                assert_eq!(reads, [(frame, x)]);
+            }
+            Ok(())
+        });
     }
 }
 
@@ -842,17 +925,21 @@ fn projection_reads_the_member_of_each_instance() {
     );
     let request = Request::new();
     let ctx = Ctx::new(&p, &request);
-    let mut heap = Heap::new();
-    let root = make_instance(&mut heap, 0, 0, Vec::new());
-    let f = make_frame(&mut heap, root, Some(0));
-    let px = Place { frame: f, expr: x };
-    let (i1, j1) = inst(&mut heap, 1, 1);
-    let (i2, j2) = inst(&mut heap, 1, 2);
+    let input = || {
+        let mut heap = Heap::new();
+        let root = make_instance(&mut heap, 0, 0, Vec::new());
+        let f = make_frame(&mut heap, root, Some(0));
+        let px = Place { frame: f, expr: x };
+        let (i1, j1) = inst(&mut heap, 1, 1);
+        let (i2, j2) = inst(&mut heap, 1, 2);
+        let three = num(&mut heap, 3);
+        (heap, f, px, i1, j1, i2, j2, three)
+    };
+    let (mut heap, f, px, i1, j1, i2, j2, three) = input();
     let m1 = member_place(&mut heap, i1, 0, seven);
     let m2 = member_place(&mut heap, i2, 0, seven);
     let fv = fin(ctx, &mut heap, f);
     let pv = present(ctx, &mut heap, f);
-    let three = num(&mut heap, 3);
     let operands = vec![
         Vec::new(),
         vec![j1],
@@ -886,7 +973,7 @@ fn projection_reads_the_member_of_each_instance() {
     w.set(m1, vec![three]);
     w.set(m2, Vec::new());
     let reps = w.reps(&heap);
-    let r = done(abstract_member(
+    let r = done(try_abstract_member(
         ctx,
         &mut heap,
         &reps,
@@ -895,9 +982,54 @@ fn projection_reads_the_member_of_each_instance() {
             expr: proj,
         },
         &mut Vec::new(),
+        &mut super::Direct,
     ));
     assert!(matches!(r.rep, Rep::Single(v) if v == value_of(three)));
     assert!(same_reads(&r.reads, &[px, m1]));
+
+    // Replay from before either projection frame exists.
+    for complete in [false, true] {
+        let mut world = World::new();
+        world.set(px, vec![j1, j2]);
+        if complete {
+            world.set(m1, vec![three]);
+            world.set(m2, vec![three]);
+        }
+        let assigned = world.reps(&heap);
+        for run in [
+            super::try_abstract_member::<crate::eval::storage::Reservations>,
+            super::try_abstract_step,
+        ] {
+            crate::eval::storage::Reservations::check_prefixes(|host| {
+                let (mut branch, ..) = input();
+                let mut more = vec![px];
+                let target = Place {
+                    frame: f,
+                    expr: proj,
+                };
+                match run(ctx, &mut branch, &assigned, target, &mut more, host) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(first)) => {
+                        assert!(!complete);
+                        assert_eq!((first.frame, first.expr), (m1.frame, m1.expr));
+                        assert_eq!(more.len(), 2);
+                        assert_eq!((more[1].frame, more[1].expr), (m2.frame, m2.expr));
+                    }
+                    Ok(answer) => {
+                        assert!(complete);
+                        assert!(Rep::same(&answer.rep, &r.rep));
+                        assert_eq!(more.len(), 1);
+                        assert_eq!(answer.reads.len(), 3);
+                        for (read, expected) in answer.reads.iter().zip([px, m1, m2]) {
+                            assert_eq!((read.frame, read.expr), (expected.frame, expected.expr));
+                        }
+                    }
+                }
+                assert_eq!((more[0].frame, more[0].expr), (px.frame, px.expr));
+                Ok(())
+            });
+        }
+    }
 }
 
 /// A definition with a measure `0` of its own whose unit `0` has the size `size`.
@@ -1066,6 +1198,61 @@ fn a_supplied_amount_reads_the_size_of_its_unit() {
             expr: given,
         },
     );
+
+    // Equal ranks reject the supplied unit. A higher member rank permits its size read.
+    let ranked = super::super::tests::planned(p.program, &[(0, 0, 5)]);
+    let ctx = Ctx::new(&ranked, &request);
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut branch = Heap::new();
+        assert_eq!(path_push(&mut branch, 0, Seg::Label(0)), key);
+        let row = make_instance(&mut branch, 0, 0, Vec::new());
+        let target = Place {
+            frame: make_frame(&mut branch, row, Some(0)),
+            expr: given,
+        };
+        let size_place = Place {
+            frame: make_frame(&mut branch, row, None),
+            expr: s.expr,
+        };
+        let mut reps = ReadReps::with_followed(followed_at(ctx, &mut branch, target));
+        let scale = num(&mut branch, 2);
+        reps.give(size_place, Rep::of_outcome(&branch, scale));
+        let mut more = Vec::new();
+        let look = super::Look { ctx, reps: &reps };
+        let fixed = &reps.followed.met;
+        let found = match super::try_search(
+            &mut branch,
+            look,
+            target,
+            super::Mode::Pass,
+            fixed,
+            &mut more,
+            host,
+        ) {
+            Err(Halt::Stop(reason)) => return Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: search has the size of the named unit"),
+            Ok(result) => result,
+        };
+        assert!(more.is_empty());
+        assert_eq!(found.reads.len(), 1);
+        assert_eq!(
+            (found.reads[0].frame, found.reads[0].expr),
+            (size_place.frame, size_place.expr)
+        );
+        let Ok(direct) = super::try_search(
+            &mut branch,
+            look,
+            target,
+            super::Mode::Pass,
+            fixed,
+            &mut more,
+            &mut super::Direct,
+        ) else {
+            panic!("BUG: the size search completed");
+        };
+        assert!(Rep::same(&found.rep, &direct.rep));
+        Ok(())
+    });
 }
 
 #[test]
@@ -1089,7 +1276,20 @@ fn supplied_and_open_reads_outcomes() {
     let mut heap = Heap::new();
     let root = make_instance(&mut heap, 0, 0, Vec::new());
     let place = member_place(&mut heap, root, 0, rows);
-    let out = supplied_outcomes(ctx, &mut heap, place, true);
+    let out = supplied_outcomes(ctx, &mut heap, place, true, &mut super::Direct).unwrap();
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut checked = Heap::new();
+        let receiver = make_instance(&mut checked, 0, 0, Vec::new());
+        let target = member_place(&mut checked, receiver, 0, rows);
+        let outcomes = supplied_outcomes(ctx, &mut checked, target, true, host)?;
+        assert!(matches!(
+            (outcomes.as_slice(), out.as_slice()),
+            ([Outcome::Violation(x), Outcome::Val(a)], [Outcome::Violation(y), Outcome::Val(b)])
+                if x == y && a == b
+        ));
+        assert_eq!(checked.cells.len(), heap.cells.len());
+        Ok(())
+    });
     assert_eq!(out.len(), 2);
     assert!(matches!(out[0], Outcome::Violation(_)));
     let key = path_push(&mut heap, 0, Seg::Label(0));
@@ -1101,7 +1301,7 @@ fn supplied_and_open_reads_outcomes() {
     assert!(matches!(out[1], Outcome::Val(x) if x == list));
     // a number: only the violation shape
     let np = member_place(&mut heap, root, 1, n);
-    let out = supplied_outcomes(ctx, &mut heap, np, true);
+    let out = supplied_outcomes(ctx, &mut heap, np, true, &mut super::Direct).unwrap();
     assert_eq!(out.len(), 1);
     let o = open_reads_outcome(ctx, &mut heap, np).expect("no argument binds it");
     assert!(
@@ -1112,7 +1312,11 @@ fn supplied_and_open_reads_outcomes() {
     let a = thunk_ready(&mut heap, one);
     let bound = make_instance(&mut heap, 0, key, vec![Arg { label: 1, thunk: a }]);
     let bp = member_place(&mut heap, bound, 1, n);
-    assert!(supplied_outcomes(ctx, &mut heap, bp, true).is_empty());
+    assert!(
+        supplied_outcomes(ctx, &mut heap, bp, true, &mut super::Direct)
+            .unwrap()
+            .is_empty()
+    );
     assert!(open_reads_outcome(ctx, &mut heap, bp).is_none());
     assert!(matches!(heap.cells[list], Cell::List(_)));
 }
@@ -2097,4 +2301,1018 @@ fn a_strict_rule_needs_no_place_after_an_empty_set() {
             expr: ko.lookup,
         },
     ));
+}
+
+#[test]
+fn gathered_reads_keep_the_first_occurrence_across_growth() {
+    use crate::eval::storage::Reservations;
+
+    let mut places = Vec::new();
+    for expr in 0..64 {
+        places.push(Place { frame: 3, expr });
+        places.push(Place { frame: 5, expr });
+    }
+    let gathered = Reservations::check_prefixes(|host| {
+        let mut gathered = super::Gathered::try_new(host)?;
+        gathered.try_read(places[0], host)?;
+        super::lists::try_read_places(&mut gathered, &places, host)?;
+        super::lists::try_read_places(&mut gathered, &places, host)?;
+        Ok(gathered)
+    });
+    let reads = gathered
+        .reads
+        .iter()
+        .map(|p| (p.frame, p.expr))
+        .collect::<Vec<_>>();
+    let expected = places.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>();
+    assert_eq!(reads, expected);
+    assert!(!gathered.any);
+    assert!(gathered.rep.is_empty());
+}
+
+#[test]
+fn lookup_key_positions_keep_one_place_per_expression_across_growth() {
+    use crate::eval::storage::Reservations;
+
+    let expressions = [7, 9, 7, 5, 6, 9, 3, 5, 1, 2, 4, 8, 3, 7];
+    let (places, positions) =
+        Reservations::check_prefixes(|host| super::lists::lookup_keys(11, &expressions, host));
+    let distinct = places.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>();
+    assert_eq!(distinct, [7, 9, 5, 6, 3, 1, 2, 4, 8].map(|expr| (11, expr)));
+    assert_eq!(positions, [0, 1, 0, 2, 3, 1, 4, 2, 5, 6, 7, 8, 4, 0]);
+}
+
+#[test]
+fn lookup_candidates_reuse_instances_and_keep_first_encounter_order() {
+    use crate::eval::query::table::Parts;
+    use crate::eval::storage::Reservations;
+
+    let ko = keyed_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&ko.p, &request);
+    let mut heap = Heap::new();
+    let root = make_instance(&mut heap, 0, 0, Vec::new());
+    let frame = make_frame(&mut heap, root, Some(0));
+    let mut rows = Vec::new();
+    let mut expected = Vec::new();
+    for index in (1..=48).rev() {
+        let (_, instance) = inst(&mut heap, 1, index);
+        let id = value_of(instance);
+        rows.push(id);
+        rows.push(value_of(num(&mut heap, index as i64)));
+        expected.push(id);
+    }
+    let table = value_of(keyed_out(ctx, &mut heap, frame, true, &rows).unwrap());
+    let keys = [Rep::Top(Parts::empty())];
+    let candidates = Reservations::check_prefixes(|host| {
+        super::lists::lookup_candidates(&heap, &[0], &keys, &[table, table], host)
+    });
+    let Rep::Top(parts) = candidates else {
+        panic!("BUG: lookup at a missing key must remain open");
+    };
+    assert_eq!(parts.insts.items, expected);
+    assert!(parts.lists.is_empty());
+    assert!(parts.other.is_empty());
+
+    let source = Place { frame, expr: ko.t };
+    let key = Place { frame, expr: ko.k };
+    let place = Place {
+        frame,
+        expr: ko.lookup,
+    };
+    let mut reps = ReadReps::new();
+    reps.give(source, Rep::of_outcome(&heap, Outcome::Val(table)));
+    reps.give(key, Rep::Top(Parts::empty()));
+    let look = super::Look { ctx, reps: &reps };
+    let result = Reservations::check_prefixes(|host| {
+        match super::lists::lookup_decision(ctx, &heap, look, place, host) {
+            Ok(Some(answer)) => Ok(answer),
+            Ok(None) => panic!("BUG: a missing key must use the candidate rows"),
+            Err(Halt::Stop(reason)) => Err(reason),
+            Err(Halt::Need(_)) => panic!("BUG: the table and key were both supplied"),
+        }
+    });
+    let Rep::Top(selected) = result.rep else {
+        panic!("BUG: a missing key must keep the lookup open");
+    };
+    assert_eq!(selected.insts.items, expected);
+    assert!(selected.lists.is_empty());
+    assert!(selected.other.is_empty());
+    let reads = result
+        .reads
+        .iter()
+        .map(|p| (p.frame, p.expr))
+        .collect::<Vec<_>>();
+    assert_eq!(reads, [(frame, ko.t), (frame, ko.k)]);
+}
+
+#[test]
+fn lookup_keeps_the_same_reservation_history_from_key_decision_through_search() {
+    use crate::eval::query::table::Parts;
+    use crate::eval::storage::Reservations;
+
+    let ko = keyed_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&ko.p, &request);
+    for known in [false, true] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let root = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, root, Some(0));
+            let at = |expr| Place { frame, expr };
+            let mut rows = Vec::new();
+            for index in 1..=12 {
+                let (_, row) = inst(&mut heap, 1, index);
+                rows.push(value_of(row));
+                rows.push(value_of(num(&mut heap, index as i64)));
+            }
+            let table = keyed_out(ctx, &mut heap, frame, true, &rows).unwrap();
+            let mut reps = ReadReps::new();
+            reps.give(at(ko.t), Rep::of_outcome(&heap, table));
+            let key = if known {
+                Rep::Single(value_of(num(&mut heap, 7)))
+            } else {
+                Rep::Top(Parts::empty())
+            };
+            reps.give(at(ko.k), key);
+            let mut more = vec![at(ko.lookup)];
+            let result = match super::lists::try_lookup(
+                ctx,
+                &mut heap,
+                super::Look { ctx, reps: &reps },
+                at(ko.lookup),
+                &mut more,
+                host,
+            ) {
+                Ok(result) => result,
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(_)) => panic!("BUG: lookup has both operands"),
+            };
+            assert_eq!(more.iter().map(|p| p.expr).collect::<Vec<_>>(), [ko.lookup]);
+            assert_eq!(
+                result.reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                [ko.t, ko.k]
+            );
+            if known {
+                let expected = Rep::of_outcome(&heap, Outcome::Val(rows[12]));
+                assert!(Rep::same(&result.rep, &expected));
+            } else {
+                let Rep::Top(parts) = result.rep else {
+                    panic!("BUG: a missing key must keep the lookup open");
+                };
+                assert_eq!(
+                    parts.insts.items,
+                    rows.iter().step_by(2).copied().collect::<Vec<_>>()
+                );
+            }
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn checked_read_table_preserves_first_encounter_order_through_growth() {
+    crate::eval::storage::Reservations::check_prefixes(|host| {
+        let mut table = ReadReps::try_with_followed(Followed::new(), host)?;
+        for expr in (0..33).rev() {
+            let p = Place { frame: 2, expr };
+            let rep = Rep::Single(expr);
+            table.try_give(p, rep, host)?;
+        }
+        for (i, p) in table.places.iter().enumerate() {
+            assert_eq!(p.expr, 32 - i);
+            assert!(matches!(table.rep(*p), Some(Rep::Single(id)) if *id == p.expr));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn search_choices_resume_in_order_across_growth_and_refusals() {
+    use crate::eval::storage::Reservations;
+
+    Reservations::check_prefixes(|host| {
+        let mut choices = super::Choices::new();
+        let mut memo = Memo::try_with_capacity(0, host)?;
+        for expr in 0..33 {
+            let place = Place { frame: 2, expr };
+            let options = [Outcome::Val(expr), Outcome::Val(expr + 100)];
+            if let Err(reason) = choices.try_open(&mut memo, place, &options, host) {
+                assert_eq!(memo.index_of(place), None);
+                for previous in 0..expr {
+                    assert_eq!(
+                        memo.index_of(Place {
+                            frame: 2,
+                            expr: previous
+                        }),
+                        Some(previous)
+                    );
+                }
+                return Err(reason);
+            }
+            assert_eq!(memo.index_of(place), Some(expr));
+        }
+        for expr in (0..33).rev() {
+            let entries = memo.entries.as_ptr();
+            let slots = memo.slots.as_ptr();
+            assert!(choices.advance(&mut memo));
+            assert_eq!(memo.entries.as_ptr(), entries);
+            assert_eq!(memo.slots.as_ptr(), slots);
+            for retained in 0..=expr {
+                assert_eq!(
+                    memo.index_of(Place {
+                        frame: 2,
+                        expr: retained
+                    }),
+                    Some(retained)
+                );
+            }
+            let entry = memo.pop();
+            assert_eq!(entry.place.frame, 2);
+            assert_eq!(entry.place.expr, expr);
+            assert!(matches!(entry.outcome, Outcome::Val(value) if value == expr + 100));
+            memo.push(entry);
+        }
+        assert!(!choices.advance(&mut memo));
+        assert!(choices.pool.is_empty());
+        assert!(choices.places.is_empty());
+        Ok(())
+    });
+}
+
+#[test]
+fn condition_witnesses_keep_the_missing_source_and_both_boolean_outcomes() {
+    use super::{try_witnesses, Mode, Parts};
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let expr = exprs.intern(Node::Given(0, None));
+    let number = exprs.intern(Node::Given(1, None));
+    let plan = prepared(
+        exprs,
+        vec![plain(vec![
+            member(0, Ty::Elem(Elem::Boolean), expr),
+            member(1, num_ty(), number),
+        ])],
+        Vec::new(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&plan, &request);
+
+    Reservations::check_prefixes(|host| {
+        let mut heap = Heap::new();
+        let root = make_instance(&mut heap, 0, 0, Vec::new());
+        let frame = make_frame(&mut heap, root, Some(0));
+        let p = Place { frame, expr };
+        let witnesses = try_witnesses(
+            ctx,
+            &mut heap,
+            p,
+            &Rep::Top(Parts::empty()),
+            Mode::Cond,
+            host,
+        )?;
+        let [Outcome::Violation(missing), Outcome::Val(yes), Outcome::Val(no)] = &witnesses[..]
+        else {
+            panic!("BUG: a condition has missing, true and false witnesses");
+        };
+        assert!(matches!(present(ctx, &mut heap, frame), Outcome::Violation(id) if id == *missing));
+        assert_eq!(*yes, value_bool(&mut heap, true));
+        assert_eq!(*no, value_bool(&mut heap, false));
+
+        let frame = make_frame(&mut heap, root, Some(1));
+        let p = Place {
+            frame,
+            expr: number,
+        };
+        let mut parts = Parts::empty();
+        for n in 1..=35 {
+            parts
+                .other
+                .insert(value_num(&mut heap, rationals::from_i64(n)));
+        }
+        let plain = Rep::Plain(true, parts);
+        let all = try_witnesses(ctx, &mut heap, p, &plain, Mode::Pass, host)?;
+        let values = try_witnesses(ctx, &mut heap, p, &plain, Mode::Values, host)?;
+        assert_eq!(all.len(), 36);
+        assert_eq!(values.len(), 35);
+        let veto = raise(ctx, &mut heap, frame, Requirement::ListNotEmpty);
+        assert!(matches!((all[0], veto), (Outcome::Violation(a), Outcome::Violation(b)) if a == b));
+        for (i, outcome) in values.iter().enumerate() {
+            let expected = value_num(&mut heap, rationals::from_i64(i as i64 + 1));
+            assert!(matches!(outcome, Outcome::Val(id) if *id == expected));
+            assert!(matches!(all[i+1], Outcome::Val(id) if id == expected));
+        }
+        Ok(())
+    });
+}
+
+#[test]
+fn joining_search_results_preserves_read_order_across_refusals() {
+    use crate::eval::heap::Draft;
+    use crate::eval::storage::Reservations;
+
+    let mut heap = Heap::new();
+    let unit = value_num(&mut heap, rationals::from_i64(1));
+    let mut interval = unit;
+    for _ in 0..64 {
+        interval = heap.intern(Draft::Range(unit, interval));
+    }
+    let list = value_list(&mut heap, Vec::new());
+    let first = Place { frame: 2, expr: 4 };
+    let second = Place { frame: 3, expr: 4 };
+    let third = Place { frame: 3, expr: 5 };
+    let other = AResult {
+        rep: Rep::of_outcome(&heap, Outcome::Val(list)),
+        reads: vec![second, first, third],
+    };
+    let gathered = Reservations::check_prefixes(|host| {
+        let mut g = super::Gathered::try_new(host)?;
+        g.try_add(&heap, &[first, second, first], Outcome::Val(interval), host)?;
+        assert!(matches!(g.rep, Rep::Single(v) if v == interval));
+        g.try_join(&other, host)?;
+        g.try_join_rep(&other.rep, host)?;
+        Ok(g)
+    });
+    assert!(gathered.any);
+    assert!(matches!(gathered.rep, Rep::Top(ref p) if p.lists.is_empty()));
+    assert_eq!(
+        gathered
+            .reads
+            .iter()
+            .map(|p| (p.frame, p.expr))
+            .collect::<Vec<_>>(),
+        [(2, 4), (3, 4), (3, 5)]
+    );
+}
+
+#[test]
+fn search_preserves_fixed_entries_and_appends_only_the_remaining_needs() {
+    use crate::eval::storage::Reservations;
+
+    let fixed = (0..65)
+        .map(|expr| Entry {
+            place: Place { frame: 9, expr },
+            outcome: Outcome::Val(expr + 200),
+        })
+        .collect::<Vec<_>>();
+    let missing = (0..33)
+        .map(|expr| Place { frame: 2, expr })
+        .collect::<Vec<_>>();
+    let (memo, more) = Reservations::check_prefixes(|host| {
+        let memo = super::search_memo(&fixed, host)?;
+        let mut more = vec![fixed[0].place];
+        super::remaining_needs(&missing, &mut more, host)?;
+        Ok((memo, more))
+    });
+    assert_eq!(memo.entries.len(), fixed.len());
+    for (i, entry) in fixed.iter().enumerate() {
+        assert_eq!(memo.index_of(entry.place), Some(i));
+        assert!(matches!(memo.entries[i].outcome, Outcome::Val(v) if v == i + 200));
+    }
+    assert_eq!(more.len(), missing.len());
+    assert_eq!((more[0].frame, more[0].expr), (9, 0));
+    for (i, p) in more.iter().enumerate().skip(1) {
+        assert_eq!((p.frame, p.expr), (2, i));
+    }
+}
+
+#[test]
+fn projection_keeps_the_first_miss_and_appends_every_later_miss_in_order() {
+    use super::Parts;
+    use crate::eval::storage::Reservations;
+
+    let at = |expr| Place { frame: 3, expr };
+    let mut reps = ReadReps::new();
+    reps.give(at(0), Rep::Top(Parts::empty()));
+    let places = (0..48).map(|i| at(i % 7)).collect::<Vec<_>>();
+    let more = Reservations::check_prefixes(|host| {
+        let mut more = vec![at(9)];
+        match super::try_need_all(&reps, &places, &mut more, host) {
+            Err(Halt::Stop(reason)) => Err(reason),
+            Err(Halt::Need(first)) => {
+                assert_eq!((first.frame, first.expr), (3, 1));
+                Ok(more)
+            }
+            Ok(()) => panic!("BUG: only the first member has a set"),
+        }
+    });
+    let expected = std::iter::once((3, 9))
+        .chain((2..48).map(|i| i % 7).filter(|i| *i != 0).map(|i| (3, i)))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        more.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>(),
+        expected
+    );
+}
+
+#[test]
+fn checked_search_replays_each_reservation_across_alternatives() {
+    use super::{try_search, Look, Mode, Parts};
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let condition = exprs.intern(Node::Name(0));
+    let yes = exprs.intern(Node::Name(1));
+    let no = exprs.intern(Node::Name(2));
+    let choice = exprs.intern(Node::Choose(
+        no,
+        vec![Branch {
+            condition,
+            value: yes,
+        }],
+        Ty::Elem(Elem::Boolean),
+    ));
+    let plan = prepared(
+        exprs,
+        vec![plain(vec![member(3, Ty::Elem(Elem::Boolean), choice)])],
+        Vec::new(),
+    );
+    let request = Request::new();
+    let ctx = Ctx::new(&plan, &request);
+
+    for complete in [false, true] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let root = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, root, Some(3));
+            let at = |expr| Place { frame, expr };
+            let mut reps = ReadReps::new();
+            reps.give(at(condition), Rep::Top(Parts::empty()));
+            if complete {
+                reps.give(at(yes), Rep::Single(value_bool(&mut heap, true)));
+                reps.give(at(no), Rep::Single(value_bool(&mut heap, false)));
+            }
+            let mut more = vec![at(choice)];
+            match try_search(
+                &mut heap,
+                Look { ctx, reps: &reps },
+                at(choice),
+                Mode::Cond,
+                &[],
+                &mut more,
+                host,
+            ) {
+                Err(Halt::Stop(reason)) => return Err(reason),
+                Err(Halt::Need(first)) => {
+                    assert!(!complete);
+                    assert_eq!((first.frame, first.expr), (frame, yes));
+                    assert_eq!(
+                        more.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>(),
+                        [(frame, choice), (frame, no)]
+                    );
+                }
+                Ok(gathered) => {
+                    assert!(complete);
+                    assert!(gathered.any);
+                    assert_eq!(
+                        gathered
+                            .reads
+                            .iter()
+                            .map(|p| (p.frame, p.expr))
+                            .collect::<Vec<_>>(),
+                        [(frame, condition), (frame, yes), (frame, no)]
+                    );
+                    assert_eq!(more.len(), 1);
+                    assert_eq!(more[0].expr, choice);
+                    assert!(matches!(gathered.rep, Rep::Top(_)));
+                }
+            }
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn ordered_demand_keeps_repeated_misses_before_the_empty_operand_only() {
+    use crate::eval::storage::Reservations;
+
+    let at = |expr| Place { frame: 2, expr };
+    let mut reps = ReadReps::new();
+    reps.give(at(0), Rep::Top(super::Parts::empty()));
+    reps.give(at(1), Rep::empty());
+    let mut places = (0..64).map(|i| at(2 + i % 3)).collect::<Vec<_>>();
+    places.extend([at(0), at(1), at(6)]);
+    let tail = Reservations::check_prefixes(|host| {
+        let mut more = vec![at(9)];
+        match super::try_need_in_order(&reps, &places, &mut more, host) {
+            Err(Halt::Stop(reason)) => Err(reason),
+            Err(Halt::Need(first)) => {
+                assert_eq!((first.frame, first.expr), (2, 2));
+                Ok(more)
+            }
+            Ok(_) => panic!("BUG: the first operand is missing"),
+        }
+    });
+    let expected = std::iter::once((2, 9)).chain((1..64).map(|i| (2, 2 + i % 3)));
+    assert_eq!(
+        tail.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>(),
+        expected.collect::<Vec<_>>()
+    );
+    assert!(matches!(
+        super::try_need_in_order(&reps, &places[64..], &mut Vec::new(), &mut super::Direct),
+        Ok(false)
+    ));
+    assert!(matches!(
+        super::try_need_in_order(&reps, &places[64..65], &mut Vec::new(), &mut super::Direct),
+        Ok(true)
+    ));
+}
+
+#[test]
+fn distinct_operands_keep_both_frame_and_expression_across_index_growth() {
+    use crate::eval::storage::Reservations;
+
+    let places = (0..128)
+        .flat_map(|i| {
+            let p = Place {
+                frame: i / 4,
+                expr: i % 4,
+            };
+            [p, p, Place { frame: 0, expr: 0 }]
+        })
+        .collect::<Vec<_>>();
+    let reads = Reservations::check_prefixes(|host| super::try_distinct(&places, host));
+    assert_eq!(
+        reads.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>(),
+        (0..128).map(|i| (i / 4, i % 4)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn junctions_stop_at_the_first_decisive_operand_across_refusals() {
+    use crate::eval::query::table::Parts;
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let x = exprs.intern(Node::Name(0));
+    let y = exprs.intern(Node::Name(1));
+    let z = exprs.intern(Node::Name(2));
+    let program = prepared(exprs, vec![plain(vec![member(0, num_ty(), x)])], Vec::new());
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    for absorbing in [true, false] {
+        for decisive in [true, false] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let mut reps = ReadReps::new();
+                reps.give(at(x), Rep::Top(Parts::empty()));
+                let end = if decisive { absorbing } else { !absorbing };
+                let value = boolean(&mut heap, end);
+                reps.give(at(y), Rep::of_outcome(&heap, value));
+                let look = super::Look { ctx, reps: &reps };
+                let mut g = super::Gathered::try_new(host)?;
+                let operands = [at(x), at(y), at(z)];
+                let ps = if decisive {
+                    &operands[..]
+                } else {
+                    &operands[..2]
+                };
+                match super::lists::try_junction(
+                    &mut heap,
+                    look,
+                    Some(at(z)),
+                    ps,
+                    absorbing,
+                    &mut g,
+                    host,
+                ) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("BUG: a decisive operand ends the scan"),
+                    Ok(()) => {}
+                }
+                assert_eq!(
+                    g.reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                    [z, x, y]
+                );
+                if decisive {
+                    assert!(Rep::same(&g.rep, &Rep::of_outcome(&heap, value)));
+                } else {
+                    assert!(Rep::same(&g.rep, &Rep::Top(Parts::empty())));
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn boolean_dispatch_shares_duplicate_operands_and_stops_before_missing_suffixes() {
+    use crate::eval::storage::Reservations;
+
+    let mut exprs = Exprs::new();
+    let x = exprs.intern(Node::Name(0));
+    let y = exprs.intern(Node::Name(1));
+    let z = exprs.intern(Node::Name(2));
+    let program = prepared(exprs, vec![plain(vec![member(0, num_ty(), x)])], Vec::new());
+    let request = Request::new();
+    let ctx = Ctx::new(&program, &request);
+    for absorbing in [true, false] {
+        for decisive in [true, false] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let mut reps = ReadReps::new();
+                let pass = boolean(&mut heap, !absorbing);
+                let end = if decisive {
+                    boolean(&mut heap, absorbing)
+                } else {
+                    pass
+                };
+                reps.give(at(x), Rep::of_outcome(&heap, pass));
+                reps.give(at(y), Rep::of_outcome(&heap, end));
+                let look = super::Look { ctx, reps: &reps };
+                match super::try_and_or(&mut heap, look, frame, &[x, x, y, x, z], absorbing, host) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(p)) => {
+                        assert!(!decisive);
+                        assert_eq!((p.frame, p.expr), (frame, z));
+                    }
+                    Ok(result) => {
+                        assert!(decisive);
+                        assert_eq!(
+                            result.reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                            [x, y]
+                        );
+                        assert!(Rep::same(&result.rep, &Rep::of_outcome(&heap, end)));
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn element_frames_keep_the_position_of_each_occurrence_across_refusals() {
+    use crate::eval::storage::Reservations;
+
+    let lo = list_ops();
+    for count in [0, 1, 25] {
+        Reservations::check_prefixes(|host| {
+            let mut heap = Heap::new();
+            let root = make_instance(&mut heap, 0, 0, Vec::new());
+            let frame = make_frame(&mut heap, root, Some(0));
+            let place = Place {
+                frame,
+                expr: lo.ops[3],
+            };
+            let t = thunk_pending(&mut heap, lo.x[0], frame);
+            let list = value_list(&mut heap, vec![t; count]);
+            let (ts, ps) = super::lists::try_element_places(&mut heap, place, list, lo.b, host)?;
+            assert_eq!(ts, vec![t; count]);
+            assert_eq!(ps.len(), count);
+            for (i, p) in ps.iter().enumerate() {
+                let bound = frame_extend(&mut heap, frame, place.expr, t, i + 1);
+                assert_eq!((p.frame, p.expr), (bound, lo.b));
+            }
+            Ok(())
+        });
+    }
+}
+
+#[test]
+fn first_and_last_keep_their_selected_row_and_search_prefix_across_refusals() {
+    use crate::eval::storage::Reservations;
+
+    let lo = list_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&lo.p, &request);
+    for first in [true, false] {
+        for pending in [true, false] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let op = if first { lo.ops[9] } else { lo.ops[10] };
+                let mut reps = ReadReps::new();
+                let mut rows = Vec::new();
+                let mut values = Vec::new();
+                for (i, expr) in lo.x.iter().copied().enumerate() {
+                    let o = num(&mut heap, 5 + i as i64);
+                    values.push(o);
+                    rows.push(if pending {
+                        reps.give(at(expr), Rep::of_outcome(&heap, o));
+                        thunk_pending(&mut heap, expr, frame)
+                    } else {
+                        thunk_ready(&mut heap, value_of(o))
+                    });
+                }
+                let list = value_list(&mut heap, rows);
+                reps.give(at(lo.l), Rep::of_outcome(&heap, Outcome::Val(list)));
+                let mut more = vec![at(op)];
+                let answer = match super::lists::try_end(
+                    ctx,
+                    &mut heap,
+                    super::Look { ctx, reps: &reps },
+                    at(op),
+                    lo.l,
+                    &mut more,
+                    host,
+                ) {
+                    Ok(answer) => answer,
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("BUG: all rows are available"),
+                };
+                let index = if first { 0 } else { lo.x.len() - 1 };
+                let expected = Rep::of_outcome(&heap, values[index]);
+                assert!(Rep::same(&answer.rep, &expected));
+                let mut reads = vec![lo.l];
+                if pending {
+                    reads.push(lo.x[index]);
+                }
+                assert_eq!(
+                    answer.reads.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                    reads
+                );
+                assert_eq!(more.iter().map(|p| p.expr).collect::<Vec<_>>(), [op]);
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn find_pays_for_reachable_predicates_candidates_and_the_no_match_result() {
+    use crate::eval::storage::Reservations;
+
+    let lo = list_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&lo.p, &request);
+    for selected in [Some(1), None] {
+        for supplied in [false, true] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let op = lo.ops[3];
+                let rows =
+                    lo.x.iter()
+                        .map(|&expr| thunk_pending(&mut heap, expr, frame))
+                        .collect();
+                let list = value_list(&mut heap, rows);
+                let predicates = body_places(&mut heap, frame, op, list, lo.b);
+                let mut reps = ReadReps::new();
+                let mut reads = vec![at(lo.l)];
+                for (i, &p) in predicates.iter().enumerate() {
+                    let matched = selected == Some(i);
+                    let value = boolean(&mut heap, matched);
+                    reps.give(p, Rep::of_outcome(&heap, value));
+                    reads.push(p);
+                    if matched {
+                        break;
+                    }
+                }
+                let expected = if let Some(i) = selected {
+                    let value = num(&mut heap, 12);
+                    let rep = Rep::of_outcome(&heap, value);
+                    if supplied {
+                        reps.give(at(lo.x[i]), rep.copy());
+                        reads.push(at(lo.x[i]));
+                    }
+                    rep
+                } else {
+                    let value = fin(ctx, &mut heap, frame);
+                    Rep::of_outcome(&heap, value)
+                };
+                let input = super::lists::At {
+                    ctx,
+                    look: super::Look { ctx, reps: &reps },
+                    place: at(op),
+                    rho: at(lo.l),
+                };
+                let mut gathered = super::Gathered::try_new(host)?;
+                match super::lists::try_find(&mut heap, input, list, lo.b, &mut gathered, host) {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(p)) => {
+                        assert_eq!(selected, Some(1));
+                        assert!(!supplied);
+                        assert_eq!((p.frame, p.expr), (frame, lo.x[1]));
+                        assert!(gathered.reads.is_empty());
+                    }
+                    Ok(()) => {
+                        assert!(selected.is_none() || supplied);
+                        assert!(Rep::same(&gathered.rep, &expected));
+                        let ordered =
+                            |ps: &[Place]| ps.iter().map(|p| (p.frame, p.expr)).collect::<Vec<_>>();
+                        assert_eq!(ordered(&gathered.reads), ordered(&reads));
+                    }
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn list_body_violations_keep_their_kind_and_pay_for_each_intermediate_index() {
+    use crate::eval::storage::Reservations;
+
+    let lo = list_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&lo.p, &request);
+    for op in [1, 2, 3, 6, 7] {
+        for missing in [false, true] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let value = num(&mut heap, 12);
+                let row = thunk_ready(&mut heap, value_of(value));
+                let list = value_list(&mut heap, vec![row]);
+                let place = at(lo.ops[op]);
+                let predicate = body_places(&mut heap, frame, place.expr, list, lo.b)[0];
+                let cause = if missing {
+                    present(ctx, &mut heap, frame)
+                } else {
+                    fin(ctx, &mut heap, frame)
+                };
+                let mut reps = ReadReps::new();
+                reps.give(predicate, Rep::of_outcome(&heap, cause));
+                let input = super::lists::At {
+                    ctx,
+                    look: super::Look { ctx, reps: &reps },
+                    place,
+                    rho: at(lo.l),
+                };
+                let mut gathered = super::Gathered::try_new(host)?;
+                let start = host.sizes.len();
+                let result = if op == 3 {
+                    super::lists::try_find(&mut heap, input, list, lo.b, &mut gathered, host)
+                } else {
+                    super::lists::try_elementwise(
+                        &mut heap,
+                        input,
+                        list,
+                        lo.b,
+                        &mut gathered,
+                        &mut Vec::new(),
+                        host,
+                    )
+                };
+                match result {
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("BUG: the only predicate was supplied"),
+                    Ok(()) => {}
+                }
+                assert_eq!(gathered.rep.is_top(), missing);
+                assert!(gathered.any);
+                assert_eq!(gathered.reads.len(), 2);
+                for (p, q) in gathered.reads.iter().zip([at(lo.l), predicate]) {
+                    assert_eq!((p.frame, p.expr), (q.frame, q.expr));
+                }
+                // Each empty set of parts starts three indexes. All operators build
+                // the violation and merge it. Find also copies the predicate, and
+                // a missing predicate admits a separate no-match result and merge.
+                let sets = match (op, missing) {
+                    (3, true) => 5,
+                    (3, false) => 3,
+                    _ => 2,
+                };
+                assert_eq!(
+                    host.sizes[start..].iter().filter(|&&n| n == 16).count(),
+                    3 * sets
+                );
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn keyed_rows_keep_candidate_order_and_share_one_reservation_history() {
+    use crate::eval::storage::Reservations;
+
+    let ko = keyed_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&ko.p, &request);
+    for expr in [ko.unique, ko.index] {
+        for alternatives in 0..=2 {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let (i1, j1) = inst(&mut heap, 1, 1);
+                let (i2, j2) = inst(&mut heap, 1, 2);
+                let ready = thunk_ready(&mut heap, value_of(j1));
+                let pending = thunk_pending(&mut heap, ko.x[0], frame);
+                let rows = value_list(&mut heap, vec![ready, pending, ready]);
+                let mut world = World::new();
+                world.set(at(ko.l), vec![Outcome::Val(rows)]);
+                let values = match alternatives {
+                    0 => Vec::new(),
+                    1 => vec![j2],
+                    _ => vec![j2, j1, present(ctx, &mut heap, frame)],
+                };
+                world.set(at(ko.x[0]), values);
+                let q1 = key_place(ctx, &mut heap, i1, 0);
+                let q2 = key_place(ctx, &mut heap, i2, 0);
+                world.set(q1, vec![num(&mut heap, 2)]);
+                world.set(q2, vec![num(&mut heap, 3)]);
+                let reps = world.reps(&heap);
+                let mut more = vec![at(expr)];
+                let answer = match super::lists::try_keyed(
+                    &mut heap,
+                    super::Look { ctx, reps: &reps },
+                    at(expr),
+                    ko.l,
+                    &mut more,
+                    host,
+                ) {
+                    Ok(answer) => answer,
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("BUG: every key and element has a set"),
+                };
+                assert_eq!(more.iter().map(|p| p.expr).collect::<Vec<_>>(), [expr]);
+                let expected = brute_keys(ctx, &mut heap, &world, at(expr), at(ko.l));
+                assert!(Rep::same(&answer.rep, &expected.rep));
+                assert!(same_reads(&answer.reads, &expected.reads));
+                if alternatives == 2 {
+                    let order = |p: &Place| (p.frame, p.expr);
+                    assert_eq!(
+                        answer.reads.iter().map(order).collect::<Vec<_>>(),
+                        [at(ko.l), q1, at(ko.x[0]), q2]
+                            .iter()
+                            .map(order)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                Ok(())
+            });
+        }
+    }
+}
+
+#[test]
+fn body_dispatch_carries_the_list_violation_into_every_row_operation() {
+    use crate::eval::storage::Reservations;
+
+    let lo = list_ops();
+    let request = Request::new();
+    let ctx = Ctx::new(&lo.p, &request);
+    for op in 0..8 {
+        for whole_step in [false, true] {
+            Reservations::check_prefixes(|host| {
+                let mut heap = Heap::new();
+                let root = make_instance(&mut heap, 0, 0, Vec::new());
+                let frame = make_frame(&mut heap, root, Some(0));
+                let at = |expr| Place { frame, expr };
+                let amount = num(&mut heap, 12);
+                let row = thunk_ready(&mut heap, value_of(amount));
+                let list = value_list(&mut heap, vec![row]);
+                let place = at(lo.ops[op]);
+                let mut world = World::new();
+                world.set(
+                    at(lo.l),
+                    vec![Outcome::Val(list), fin(ctx, &mut heap, frame)],
+                );
+                if op != 0 {
+                    let body = body_places(&mut heap, frame, place.expr, list, lo.b)[0];
+                    let result = if matches!(op, 1 | 3..=5) {
+                        Outcome::Val(value_bool(&mut heap, true))
+                    } else {
+                        amount
+                    };
+                    world.set(body, vec![result]);
+                }
+                let reps = world.reps(&heap);
+                let mut more = vec![place];
+                let result = if whole_step {
+                    super::try_abstract_step(ctx, &mut heap, &reps, place, &mut more, host)
+                } else {
+                    super::lists::try_body_operator(
+                        ctx,
+                        &mut heap,
+                        super::Look { ctx, reps: &reps },
+                        place,
+                        lo.l,
+                        &mut more,
+                        host,
+                    )
+                };
+                let answer = match result {
+                    Ok(answer) => answer,
+                    Err(Halt::Stop(reason)) => return Err(reason),
+                    Err(Halt::Need(_)) => panic!("BUG: list and body were supplied"),
+                };
+                let expected = brute(ctx, &mut heap, &world, place);
+                assert!(Rep::same(&answer.rep, &expected.rep));
+                assert!(same_reads(&answer.reads, &expected.reads));
+                assert_eq!(
+                    more.iter().map(|p| p.expr).collect::<Vec<_>>(),
+                    [place.expr]
+                );
+                Ok(())
+            });
+        }
+    }
 }

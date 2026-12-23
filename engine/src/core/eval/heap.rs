@@ -905,7 +905,7 @@ impl Heap {
         }
     }
 
-    pub(super) fn try_rational<M: crate::plan::premises::TableBuffer<u32>>(
+    pub(crate) fn try_rational<M: crate::plan::premises::TableBuffer<u32>>(
         &self,
         x: Number,
         host: &mut M,
@@ -1158,14 +1158,56 @@ impl Heap {
     }
 
     fn try_cell_space<M: Storage>(&mut self, host: &mut M) -> Result<(), Stop> {
-        let index = self.cells.len();
-        reserve_index(host, &mut self.cells, index)?;
-        if index + 1 > self.index.slots.len() / 2 {
-            let count = grown_count(self.index.slots.len());
-            reserve(host, &mut self.index.slots, count)?;
+        if self.try_reserve_cell(host)? {
             self.grow();
         }
         Ok(())
+    }
+
+    fn try_reserve_cell<M: Storage>(&mut self, host: &mut M) -> Result<bool, Stop> {
+        let index = self.cells.len();
+        reserve_index(host, &mut self.cells, index)?;
+        let grow = index + 1 > self.index.slots.len() / 2;
+        if grow {
+            let count = grown_count(self.index.slots.len());
+            reserve(host, &mut self.index.slots, count)?;
+        }
+        Ok(grow)
+    }
+
+    /// The table and its lookup index become visible together. The final
+    /// fallible write records the new id before any reserved span is used.
+    pub fn try_table<M: Storage>(
+        &mut self,
+        rows: &[Row],
+        values: &[usize],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Keyed(rows, values);
+        if let Some(id) = self.find(draft) {
+            return Ok(id);
+        }
+        let lookup = crate::eval::keyed::try_keyed_index(self, rows, values, host)?;
+        let row_data = try_chunk(&mut self.rows, rows.len(), host)?;
+        let fields = try_chunk(&mut self.ids, values.len(), host)?;
+        let slot = self.lookups.len();
+        reserve_index(host, &mut self.lookups, slot)?;
+        let grow = self.try_reserve_cell(host)?;
+        let id = self.cells.len();
+        if !self.lookup_of.try_insert((id, 0, 0), slot, host)? {
+            panic!("BUG: a new table cell has no index yet");
+        }
+        if grow {
+            self.grow();
+        }
+        if let Some(row) = row_data {
+            self.rows.push(row);
+        }
+        if let Some(row) = fields {
+            self.ids.push(row);
+        }
+        self.lookups.push(lookup);
+        Ok(self.insert_new(draft))
     }
 
     fn try_payload<T: Payload, M: Storage>(
@@ -1221,6 +1263,28 @@ impl Heap {
             enclosing.len(),
             host,
         )
+    }
+
+    pub(super) fn try_empty_key<M: Storage>(
+        &mut self,
+        owner: usize,
+        value: usize,
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        self.try_bare(
+            Draft::Source(owner, ReqDraft::KeyContainsValue(value)),
+            host,
+        )
+    }
+
+    pub(super) fn try_duplicate_key<M: Storage>(
+        &mut self,
+        owner: usize,
+        key: &[usize],
+        host: &mut M,
+    ) -> Result<usize, Stop> {
+        let draft = Draft::Source(owner, ReqDraft::KeysDistinct(key));
+        self.try_payload::<usize, M>(draft, key.len(), host)
     }
 
     pub(super) fn try_primitive_source<M: Storage>(
@@ -1342,7 +1406,7 @@ impl Heap {
         self.try_numeric(Draft::Num(number), number, host)
     }
 
-    pub(super) fn try_amount<M: Storage>(
+    pub(crate) fn try_amount<M: Storage>(
         &mut self,
         value: &Rational,
         measure: MeasDraft,
@@ -1698,7 +1762,7 @@ mod tests {
         assert_eq!(size_of::<Vec<Arg>>(), 24);
         assert_eq!(size_of::<Vec<Enclosing>>(), 24);
         assert_eq!(size_of::<Ty>(), 48);
-        assert_eq!(size_of::<KeyedIndex>(), 168);
+        assert_eq!(size_of::<KeyedIndex>(), 144);
         assert_eq!(size_of::<KeyEntry>(), 32);
         assert_eq!(size_of::<Entry>(), 32);
         assert_eq!(size_of::<usize>(), 8);

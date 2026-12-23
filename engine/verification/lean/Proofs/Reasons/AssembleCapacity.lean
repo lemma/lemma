@@ -169,7 +169,7 @@ def memberCands (A : Annotations) (d l : Nat) : List Cand :=
   rootCands d (.member l) (A.member d l) ++
   flatAt (.member d l) .typing [.declaredTypeNotWellFormed, .rowMemberType, .rowFallbackNotEmpty,
     .declaredTypeMismatch, .givenNotWhole, .givenLabelMismatch, .instanceNotBound,
-    .requestMakesInstance, .aboutMissing, .givenAboutOther]
+    .requestMakesInstance, .aboutMissing, .givenAboutOther, .rowArguments]
 
 /-- The candidates of the size of the unit `u` of the measure `m` of the definition `d`. -/
 def sizeCands (A : Annotations) (d m u : Nat) : List Cand :=
@@ -182,7 +182,7 @@ and those of its members and units. -/
 def defCands (A : Annotations) (d : Nat) (D : Definition) : List Cand :=
   [(.definition d, .scope, .duplicateName)] ++
   flatAt (.definition d) .typing [.duplicateMemberLabel, .duplicateTableMeasure,
-    .duplicateKeyLabel, .keyMemberMissing, .keyNotPart, .keyPartRange] ++
+    .duplicateKeyLabel, .keyMemberMissing, .keyNotPart] ++
   (List.range D.tables.length).flatMap (fun i =>
     [(.definition d, .typing, .tableMeasureOutOfRange i),
       (.definition d, .typing, .duplicateUnitName i)]) ++

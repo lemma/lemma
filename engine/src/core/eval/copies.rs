@@ -1,7 +1,6 @@
 //! Copies of the data that has no `Clone`: types, measures, lists of numbers. Each is a
 //! field-by-field copy, so a copy is equal to its original by the `same_*` functions.
 
-use crate::eval::heap::Requirement;
 use crate::eval::outcome::Place;
 use crate::ir::syntax::{Elem, KeyPart, Meas, Part, RangeOf, Ty};
 
@@ -144,24 +143,4 @@ pub fn two_places(p: Place, q: Place) -> Vec<Place> {
     v.push(first);
     v.push(q);
     v
-}
-
-/// A copy of a requirement.
-pub fn copy_req(r: &Requirement) -> Requirement {
-    match r {
-        Requirement::Present => Requirement::Present,
-        Requirement::Shape(t) => Requirement::Shape(copy_ty(t)),
-        Requirement::DivisorNotZero => Requirement::DivisorNotZero,
-        Requirement::StepPositive(v) => Requirement::StepPositive(*v),
-        Requirement::InsideDomain(op, vs) => Requirement::InsideDomain(*op, copy_ids(vs)),
-        Requirement::WithinExactLimit(op) => Requirement::WithinExactLimit(*op),
-        Requirement::PrecisionEnough(op, vs) => Requirement::PrecisionEnough(*op, copy_ids(vs)),
-        Requirement::ScalePositive(m, u, q) => Requirement::ScalePositive(*m, *u, q.clone()),
-        Requirement::ListNotEmpty => Requirement::ListNotEmpty,
-        Requirement::CountWhole(v) => Requirement::CountWhole(*v),
-        Requirement::Match(vs) => Requirement::Match(copy_ids(vs)),
-        Requirement::KeyContainsValue(v) => Requirement::KeyContainsValue(*v),
-        Requirement::KeysDistinct(k) => Requirement::KeysDistinct(copy_ids(k)),
-        Requirement::Stated(g, vs) => Requirement::Stated(*g, copy_ids(vs)),
-    }
 }

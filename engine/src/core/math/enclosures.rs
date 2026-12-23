@@ -6,9 +6,7 @@ use crate::eval::storage::Stop;
 use crate::math::naturals;
 use crate::math::naturals::Natural;
 use crate::math::roots;
-use crate::plan::occurrences::Direct;
 use crate::plan::premises::TableBuffer;
-use crate::plan::types::copied;
 
 /// A quotient of two natural numbers, the second not zero.
 pub struct Fraction {
@@ -17,10 +15,6 @@ pub struct Fraction {
 }
 
 /// The units of a quotient, rounded down.
-pub fn scaled(above: &Natural, below: &Natural, precision: usize) -> Natural {
-    copied(try_scaled(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_scaled<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -33,10 +27,6 @@ pub(crate) fn try_scaled<M: TableBuffer<u32>>(
 }
 
 /// A quotient, or its units when the divisor has more limbs than the units.
-pub fn shortened(above: &Natural, below: &Natural, precision: usize) -> Fraction {
-    copied(try_shortened(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_shortened<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -209,10 +199,6 @@ fn inverse<M: TableBuffer<u32>>(host: &mut M, x: u32) -> Result<Fraction, Stop> 
 }
 
 /// Half of pi, by Machin's formula.
-pub fn half_pi(precision: usize) -> Natural {
-    copied(try_half_pi(&mut Direct, precision))
-}
-
 pub(crate) fn try_half_pi<M: TableBuffer<u32>>(
     host: &mut M,
     precision: usize,
@@ -262,10 +248,6 @@ fn arctangent_unit<M: TableBuffer<u32>>(
 }
 
 /// The arctangent of a quotient.
-pub fn arctangent(above: &Natural, below: &Natural, precision: usize) -> Natural {
-    copied(try_arctangent(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_arctangent<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -282,10 +264,6 @@ pub(crate) fn try_arctangent<M: TableBuffer<u32>>(
 }
 
 /// The arccosine of a quotient up to 1.
-pub fn arccosine(above: &Natural, below: &Natural, precision: usize) -> Natural {
-    copied(try_arccosine(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_arccosine<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -332,10 +310,6 @@ fn angle<M: TableBuffer<u32>>(
 }
 
 /// The sine and the cosine of a quotient.
-pub fn turns(above: &Natural, below: &Natural, precision: usize) -> Angle {
-    copied(try_turns(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_turns<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -394,10 +368,6 @@ fn exponential_series<M: TableBuffer<u32>>(
 }
 
 /// The exponential of a quotient below 2^15 that is at most `size` limbs, in units of 15 limbs.
-pub fn exponential(x: &Fraction, size: usize) -> Natural {
-    copied(try_exponential(&mut Direct, x, size))
-}
-
 pub(crate) fn try_exponential<M: TableBuffer<u32>>(
     host: &mut M,
     x: &Fraction,
@@ -437,10 +407,6 @@ fn mantissa_of<M: TableBuffer<u32>>(
 
 /// The greatest power of two times the second number that is at most the first, which is not the
 /// less.
-pub fn mantissa(above: &Natural, below: &Natural) -> Mantissa {
-    copied(try_mantissa(&mut Direct, above, below))
-}
-
 pub(crate) fn try_mantissa<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,
@@ -473,10 +439,6 @@ fn half_log_of_power<M: TableBuffer<u32>>(
 }
 
 /// The logarithm of a quotient that is at least 1.
-pub fn logarithm(above: &Natural, below: &Natural, precision: usize) -> Natural {
-    copied(try_logarithm(&mut Direct, above, below, precision))
-}
-
 pub(crate) fn try_logarithm<M: TableBuffer<u32>>(
     host: &mut M,
     above: &Natural,

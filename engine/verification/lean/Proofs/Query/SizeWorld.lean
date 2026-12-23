@@ -1,4 +1,7 @@
 module
+public import Proofs.Query.WalkDirect
+public import Proofs.Query.DirectChildren
+public import Proofs.Query.DirectRecords
 
 public import Proofs.Query.SizeHeap
 public meta import Lean
@@ -165,7 +168,7 @@ macro "world_auto" : tactic => `(tactic| (size_walk; all_goals size_end))
 
 theorem eval_query_table_Record_empty :
     Post eval.query.table.Record.empty fun r => ∀ C cells, RecCap C cells r := by
-  unfold eval.query.table.Record.empty
+  rw [Lemma.Link.QueryTable.empty_record]
   size_walk
   intro C cells
   constructor <;> simp_all
@@ -173,7 +176,7 @@ theorem eval_query_table_Record_empty :
 theorem eval_query_table_Record_copy {cells : List eval.heap.Cell}
     (r : eval.query.table.Record) (h : RecCap C cells r) :
     Post (eval.query.table.Record.copy r) fun q => RecCap C cells q := by
-  unfold eval.query.table.Record.copy
+  rw [Lemma.Link.QueryTable.copy_record]
   have h1 := h.rep
   size_walk
   have e := h.elems
@@ -188,7 +191,7 @@ theorem eval_query_table_PlaceTable_add (t : eval.query.table.PlaceTable) (p : e
     Post (eval.query.table.PlaceTable.add t p) fun r =>
       r.2.places.val.length ≤ t.places.val.length + 1 ∧
         ∀ x ∈ r.2.records.val, x ∈ t.records.val ∨ ∀ C cells, RecCap C cells x := by
-  unfold eval.query.table.PlaceTable.add
+  rw [Lemma.Link.QueryTable.places_add]
   size_walk
   · rename_i v hv r hr v1 hv1
     refine ⟨by size_arith, fun x hx => ?_⟩
@@ -204,20 +207,16 @@ theorem eval_query_table_PlaceTable_record (t : eval.query.table.PlaceTable) (i 
   size_walk
   exact List.mem_of_getElem? (by assumption)
 
-theorem eval_query_world_World_id_loop {cells : List eval.heap.Cell}
+theorem Link_WorldStorage_pad {cells : List eval.heap.Cell}
     (t : eval.query.table.PlaceTable) (v v1 : alloc.vec.Vec Bool)
     (v2 : alloc.vec.Vec eval.query.table.Record)
     (v3 : alloc.vec.Vec (alloc.vec.Vec eval.outcome.Place))
     (hr : ∀ r ∈ v2.val, RecCap C cells r) (hf : v.val.count true ≤ C.places) :
-    Post (eval.query.world.World.id_loop t v v1 v2 v3) fun r =>
+    Post (Lemma.Link.WorldStorage.pad t v v1 v2 v3) fun r =>
       (∀ x ∈ r.2.2.1.val, RecCap C cells x) ∧ r.1.val.count true ≤ C.places := by
-  unfold eval.query.world.World.id_loop
-  refine post_loop (fun x => (∀ r ∈ x.2.2.1.val, RecCap C cells r) ∧
-    x.1.val.count true ≤ C.places) ⟨hr, hf⟩ ?_
-  rintro ⟨v, v1, v2, v3⟩ ⟨hr, hf⟩
-  simp only [eval.query.world.World.id_loop.body]
+  unfold Lemma.Link.WorldStorage.pad
   size_walk
-  · rename_i _ _ _ _ a ha b hb r hr' c hc d hd
+  · rename_i a ha b hb r hr' c hc d hd
     simp only [hc, ha, List.mem_append, List.mem_singleton, List.count_append]
     refine ⟨?_, by simpa using hf⟩
     rintro x (hx | rfl)
@@ -229,7 +228,7 @@ theorem eval_query_world_World_id {w : eval.query.world.World} {h : eval.heap.He
     (hw : Held C ctx w h) (p : eval.outcome.Place) :
     Post (eval.query.world.World.id w p) fun r =>
       OnErr r.1 (Full (held w h + 1)) ∧ Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.id
+  rw [Lemma.Link.WorldStorage.id_eq]
   have h1 := hw.prev
   have h2 := hw.finished
   size_walk
@@ -243,52 +242,52 @@ theorem eval_query_world_World_rule_id {w : eval.query.world.World} {h : eval.he
     (hw : Held C ctx w h) (p : eval.outcome.Place) :
     Post (eval.query.world.World.rule_id w p) fun r =>
       OnStop r.1 (Full (held w h + 1)) ∧ Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.rule_id
+  rw [Lemma.Link.WorldStorage.rule_eq]
   size_auto
 
-theorem eval_query_world_World_recall {w : eval.query.world.World} {h : eval.heap.Heap}
+theorem Link_WorldStorage_directRecall {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.recall w p) fun r =>
+    Post (Lemma.Link.WorldStorage.directRecall w p) fun r =>
       OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (RecCap C h.cells.val) ∧
         Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.recall
+  rw [Lemma.Link.WorldStorage.recall_eq]
   world_auto
 
-theorem eval_query_world_World_late {w : eval.query.world.World} {h : eval.heap.Heap}
+theorem Link_WorldStorage_directLate {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.late w p) fun r =>
+    Post (Lemma.Link.WorldStorage.directLate w p) fun r =>
       OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (RecCap C h.cells.val) ∧
         Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.late
+  rw [Lemma.Link.WorldStorage.late_eq]
   world_auto
 
-theorem eval_query_world_World_rep {w : eval.query.world.World} {h : eval.heap.Heap}
+theorem Link_WorldStorage_directRep {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (p : eval.outcome.Place) :
-    Post (eval.query.world.World.rep w p) fun r =>
+    Post (Lemma.Link.WorldStorage.directRep w p) fun r =>
       OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (RepCap C h.cells.val) ∧
         Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.rep
+  unfold Lemma.Link.WorldStorage.directRep
   world_auto
 
-theorem eval_query_world_World_insert_id {w : eval.query.world.World} {h : eval.heap.Heap}
+theorem Link_WorldStorage_directInsert {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (p : eval.outcome.Place) (s : eval.query.table.IdSet) :
-    Post (eval.query.world.World.insert_id w p s) fun r =>
+    Post (Lemma.Link.WorldStorage.directInsert w p s) fun r =>
       Adds C ctx w h 1 r.1 r.2.1 h ∧
         r.2.2.items.val.length ≤ s.items.val.length + 1 := by
-  unfold eval.query.world.World.insert_id
+  rw [Lemma.Link.WorldStorage.insert_eq]
   world_auto
 
 theorem eval_query_world_World_insert_ids {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (ps : Slice eval.outcome.Place) (s : eval.query.table.IdSet) :
-    Post (eval.query.world.World.insert_ids w ps s) fun r =>
+    Post (eval.query.world.try_insert_ids plan.occurrences.Direct.Insts.Lemma_irEvalQueryWorldRecordBuffer w ps s ()) fun r =>
       Adds C ctx w h ps.val.length r.1 r.2.1 h ∧
-        r.2.2.items.val.length ≤ s.items.val.length + ps.val.length := by
-  unfold eval.query.world.World.insert_ids eval.query.world.World.insert_ids_loop
-  world_loop (fun x => x.2.2.val ≤ ps.val.length ∧ Fit C ctx w h (x.2.2.val * 1) x.1 h ∧
-    x.2.1.items.val.length ≤ s.items.val.length + x.2.2.val * 1)
-  rintro ⟨w1, s1, i⟩ ⟨hi, hf, hs⟩
+        r.2.2.1.items.val.length ≤ s.items.val.length + ps.val.length := by
+  unfold eval.query.world.try_insert_ids eval.query.world.try_insert_ids_loop
+  world_loop (fun x => x.2.2.2.val ≤ ps.val.length ∧ Fit C ctx w h (x.2.2.2.val * 1) x.1 h ∧
+    x.2.1.items.val.length ≤ s.items.val.length + x.2.2.2.val * 1)
+  rintro ⟨w1, s1, ⟨⟩, i⟩ ⟨hi, hf, hs⟩
   have hw1 := hf.caps
-  simp only [eval.query.world.World.insert_ids_loop.body]
+  simp only [eval.query.world.try_insert_ids_loop.body, Lemma.Link.WorldStorage.try_insert_eq, Std.bind_assoc]
   world_auto
 
 theorem eval_query_ways_Ways_count (t : eval.query.ways.Ways) :
@@ -299,7 +298,9 @@ theorem eval_query_ways_Ways_count (t : eval.query.ways.Ways) :
 theorem eval_query_ways_Ways_add (t : eval.query.ways.Ways) (a b : eval.query.table.IdSet) :
     Post (eval.query.ways.Ways.add t a b) fun r =>
       r.2.ways.val.length = t.ways.val.length + 1 := by
-  unfold eval.query.ways.Ways.add
+  unfold eval.query.ways.Ways.add eval.query.ways.Ways.try_add
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+    core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,plan.types.copied]
   size_auto
 
 theorem eval_query_world_World_room (w : eval.query.world.World) (h : eval.heap.Heap) :
@@ -309,78 +310,79 @@ theorem eval_query_world_World_room (w : eval.query.world.World) (h : eval.heap.
 
 theorem eval_query_world_World_add_way {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (a b : eval.query.table.IdSet) :
-    Post (eval.query.world.World.add_way w a b) fun r =>
-      OnStop r.1 (Full (held w h)) ∧ Fit C ctx w h 1 r.2 h := by
-  unfold eval.query.world.World.add_way
+    Post (eval.query.world.World.add_way (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) w a b ()) fun r =>
+      OnStop r.1 (Full (held w h)) ∧ Fit C ctx w h 1 r.2.1 h := by
+  unfold eval.query.world.World.add_way eval.query.ways.Ways.try_add
+  simp only [plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+    core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,eval.query.astep.lists.allocated]
   world_auto
+
+theorem eval_query_world_try_insts_of {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
+    (hr : RepIn n h.cells.val i l r) :
+    Post (eval.query.world.try_insts_of (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) h r ())
+      fun z => ∃ v, z.1 = .Ok v ∧ v.val.length ≤ i := by
+  have vals : Post (eval.query.table.Rep.instances r) (fun v => v.val.length ≤ i) := by
+    cases r <;> simp only [eval.query.table.Rep.instances,post_ok,deref_val,RepIn] at *
+    all_goals size_done
+  unfold eval.query.world.try_insts_of
+  · refine post_bind vals fun values hv => ?_
+    unfold eval.query.world.try_insts_of_loop
+    refine post_loop (fun x => x.2.1.val.length ≤ x.2.2.val ∧ x.2.2.val ≤ values.val.length)
+      ⟨by simp, by simp⟩ ?_
+    rintro ⟨⟨⟩,v,k⟩ ⟨h1,h2⟩
+    simp only [eval.query.world.try_insts_of_loop.body,
+      plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+      core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok]
+    size_auto
+    exact ⟨_,rfl,by omega⟩
 
 theorem eval_query_world_insts_of {n i l : Nat} (h : eval.heap.Heap) (r : eval.query.table.Rep)
     (hr : RepIn n h.cells.val i l r) :
     Post (eval.query.world.insts_of h r) fun v => v.val.length ≤ i := by
   unfold eval.query.world.insts_of
-  have go : ∀ (f : eval.heap.Heap → alloc.vec.Vec Usize → eval.query.table.Parts → Usize →
-      Result (alloc.vec.Vec Usize)), (f = eval.query.world.insts_of_loop0 ∨
-      f = eval.query.world.insts_of_loop1) → ∀ p : eval.query.table.Parts,
-      p.insts.items.val.length ≤ i →
-      Post (f h (alloc.vec.Vec.new Usize) p 0#usize) fun v => v.val.length ≤ i := by
-    rintro f (rfl | rfl) p hp
-    · unfold eval.query.world.insts_of_loop0
-      refine post_loop (fun x => x.1.val.length ≤ x.2.val ∧ x.2.val ≤ p.insts.items.val.length)
-        ⟨by simp, by simp⟩ ?_
-      rintro ⟨v, k⟩ ⟨h1, h2⟩
-      simp only [eval.query.world.insts_of_loop0.body]
-      size_auto
-    · unfold eval.query.world.insts_of_loop1
-      refine post_loop (fun x => x.1.val.length ≤ x.2.val ∧ x.2.val ≤ p.insts.items.val.length)
-        ⟨by simp, by simp⟩ ?_
-      rintro ⟨v, k⟩ ⟨h1, h2⟩
-      simp only [eval.query.world.insts_of_loop1.body]
-      size_auto
-  cases r with
-  | Top p => exact go _ (.inl rfl) p hr
-  | Single v => exact post_ok.mpr (by simp)
-  | Plain f p => exact go _ (.inr rfl) p hr.1
+  refine post_bind (eval_query_world_try_insts_of h r hr) ?_
+  rintro ⟨res,⟨⟩⟩ ⟨v,rfl,bound⟩
+  exact post_ok.mpr bound
 
-theorem eval_query_world_lists_of {n i l : Nat} {cells : List eval.heap.Cell}
-    (r : eval.query.table.Rep) (hr : RepIn n cells i l r) :
-    Post (eval.query.world.lists_of r) fun v => v.val.length ≤ l ∧
-      ListsIn n cells v.val := by
-  unfold eval.query.world.lists_of
-  size_walk
-  · simp [ListsIn]
-  · simp [ListsIn]
-  · rename_i f p
-    refine post_mono (alloc_slice_Slice_to_vec _ _ fun _ => rfl) fun v hv => ?_
-    rw [hv, Lemma.Proofs.deref_val]
-    exact hr.2
-
-theorem eval_query_world_World_forced_insts_loop (w : eval.query.world.World)
+theorem eval_query_world_World_try_forced_insts_loop (w : eval.query.world.World)
     (out : alloc.vec.Vec (Usize × Option eval.outcome.Place)) (f e : Usize)
     (js : alloc.vec.Vec Usize) (i : Usize) (hi : i.val ≤ js.val.length)
     (ho : out.val.length ≤ i.val) :
-    Post (eval.query.world.World.forced_insts_loop w out f e js i)
-      fun (p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, m, ws, pi, v6, kt, v7,
-        out) =>
+    Post (eval.query.world.World.try_forced_insts_loop (plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot _) w () out f e js i)
+      fun (res, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, m, ws, pi, v6, kt, v7,
+        _) =>
         ({ ctx := { program := p, annotations := a, tables := t, request := r }, kind := k,
            table := pt, finished := v, waiting := v1, prev := v2, changed := b, later := is,
            made := v3, asked := v4, wanted := v5, runs := i, gives := i1, stack := ns, paths := p1,
            named := np, met := m, ways := ws, walk_index := pi, walks := v6, globals := kt,
            global_sets := v7 } : eval.query.world.World) = w ∧
-          out.val.length ≤ js.val.length := by
-  unfold eval.query.world.World.forced_insts_loop
-  refine post_loop (fun x => x.1.val.length ≤ x.2.val ∧ x.2.val ≤ js.val.length) ⟨ho, hi⟩ ?_
-  rintro ⟨v, k⟩ ⟨h1, h2⟩
-  simp only [eval.query.world.World.forced_insts_loop.body]
+          (∃ out, res = .Ok out ∧ out.val.length ≤ js.val.length) := by
+  unfold eval.query.world.World.try_forced_insts_loop
+  refine post_loop (fun x => x.2.1.val.length ≤ x.2.2.val ∧ x.2.2.val ≤ js.val.length) ⟨ho, hi⟩ ?_
+  rintro ⟨⟨⟩, v, k⟩ ⟨h1, h2⟩
+  simp only [eval.query.world.World.try_forced_insts_loop.body,
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+    core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,eval.query.astep.lists.allocated]
   world_auto
+  exact ⟨_,rfl,by omega⟩
 
-theorem eval_query_world_World_forced_insts {w : eval.query.world.World} {h : eval.heap.Heap}
+theorem Link_WorldStorage_directForced {w : eval.query.world.World} {h : eval.heap.Heap}
     (hw : Held C ctx w h) (t : Usize) :
-    Post (eval.query.world.World.forced_insts w h t) fun r =>
+    Post (Lemma.Link.WorldStorage.directForced w h t) fun r =>
       OnStop r.1 (Full (held w h + 1)) ∧ OnOk r.1 (fun v => v.val.length ≤ C.insts + 1) ∧
         Fit C ctx w h 1 r.2.1 r.2.2 := by
-  unfold eval.query.world.World.forced_insts
+  unfold Lemma.Link.WorldStorage.directForced eval.query.world.World.try_forced_insts
+  simp only [Lemma.Link.WorldStorage.try_recall_eq,
+    plan.occurrences.Direct.Insts.Lemma_irPlanTypingSlot.store,Std.bind_assoc,
+    core.result.Result.Insts.CoreOpsTry.branch,uncurry,bind_ok,eval.query.astep.lists.allocated]
   size_walk
+  all_goals try (obtain ⟨out,rfl,bound⟩ := (show ∃ out : alloc.vec.Vec (Usize × Option eval.outcome.Place), _ = (core.result.Result.Ok out : core.result.Result _ eval.query.table.Halt) ∧ out.val.length ≤ _ from by assumption))
   all_goals subst_vars
   all_goals size_end
+
+  simp only [OnOk]
+  have limit : ∀ (x : alloc.vec.Vec Usize), (∃ v : alloc.vec.Vec Usize, (core.result.Result.Ok x : core.result.Result _ eval.storage.Stop) = .Ok v ∧ v.val.length ≤ C.insts) → x.val.length ≤ C.insts := by
+    rintro x ⟨_,h,hv⟩; cases h; exact hv
+  exact le_trans bound (Nat.le_succ_of_le (limit _ (by assumption)))
 
 end Lemma.Size

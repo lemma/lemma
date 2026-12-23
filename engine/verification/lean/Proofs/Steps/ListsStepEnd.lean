@@ -65,7 +65,6 @@ theorem end_force_eq {h : eval.heap.Heap} {memo : eval.outcome.Memo}
       cases ok_injective rest
       obtain ⟨rs,two,entries⟩ := spec_imp_exists (s1_two_places p q)
       obtain ⟨one,oneRun,entries1⟩ := spec_imp_exists (lb_one_read q)
-      unfold eval.steps_lists.one_read at oneRun
       rw [single] at oneRun
       cases ok_injective oneRun
       refine ⟨.Done rs o,?_,rs,rfl,by rw [entries,entries1]⟩

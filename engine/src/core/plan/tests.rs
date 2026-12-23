@@ -20,6 +20,7 @@ fn node(rank: usize, parts: &[usize]) -> AnnNode {
 
 fn number(label: usize, expr: usize) -> Member {
     Member {
+        row_arguments: Vec::new(),
         label,
         ty: Ty::Elem(Elem::Number),
         about: 0,
@@ -100,7 +101,6 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::DuplicateKeyLabel, Reason::DuplicateKeyLabel)
         | (Reason::KeyMemberMissing, Reason::KeyMemberMissing)
         | (Reason::KeyNotPart, Reason::KeyNotPart)
-        | (Reason::KeyPartRange, Reason::KeyPartRange)
         | (Reason::FactorOutOfRange, Reason::FactorOutOfRange)
         | (Reason::FactorExponentZero, Reason::FactorExponentZero)
         | (Reason::MeasureCycle, Reason::MeasureCycle)
@@ -109,6 +109,7 @@ fn same_reason(a: &Reason, b: &Reason) -> bool {
         | (Reason::OwnNotLinked, Reason::OwnNotLinked)
         | (Reason::DeclaredTypeNotWellFormed, Reason::DeclaredTypeNotWellFormed)
         | (Reason::RowMemberType, Reason::RowMemberType)
+        | (Reason::RowArguments, Reason::RowArguments)
         | (Reason::RowFallbackNotEmpty, Reason::RowFallbackNotEmpty)
         | (Reason::DeclaredTypeMismatch, Reason::DeclaredTypeMismatch)
         | (Reason::GivenNotWhole, Reason::GivenNotWhole)
@@ -265,7 +266,7 @@ fn evidence_that_is_no_ranking_is_a_ranking_rejection() {
 }
 
 #[test]
-fn key_diagnostics_distinguish_missing_and_unsuitable_members_before_range_order() {
+fn key_diagnostics_distinguish_missing_and_unsuitable_members_in_composite_keys() {
     let (mut program, mut annotations) = base();
     let second = program.exprs.intern(Node::Given(1, None));
     annotations.members[1].root = 0;
@@ -289,10 +290,9 @@ fn key_diagnostics_distinguish_missing_and_unsuitable_members_before_range_order
         vec![diagnostic(Reason::KeyNotPart)],
     );
     program.definitions[0].members[1].ty = Ty::Elem(Elem::Number);
-    assert_reports(
-        &reports(&program, &annotations),
-        vec![diagnostic(Reason::KeyPartRange)],
-    );
+    assert_reports(&reports(&program, &annotations), vec![]);
+    program.definitions[0].members[1].ty = Ty::Elem(Elem::Range(RangeOf::Number));
+    assert_reports(&reports(&program, &annotations), vec![]);
     program.definitions[0].key.reverse();
     assert_reports(&reports(&program, &annotations), vec![]);
 }
@@ -398,6 +398,7 @@ fn an_application_of_another_definition_is_planned() {
     let apply = exprs.intern(Node::Apply(1, 0, Vec::new()));
     let one = exprs.intern(Node::Number(from_i64(1)));
     let first = vec![Member {
+        row_arguments: Vec::new(),
         label: 0,
         ty: Ty::Elem(Elem::Inst(vec![1])),
         about: 0,
@@ -579,6 +580,7 @@ fn supplied() -> (Program, Annotations) {
     let (mut program, mut annotations) = base();
     let given = program.exprs.intern(Node::Given(2, None));
     program.definitions[0].members.push(Member {
+        row_arguments: Vec::new(),
         label: 2,
         ty: Ty::List(Elem::Number),
         about: 2,

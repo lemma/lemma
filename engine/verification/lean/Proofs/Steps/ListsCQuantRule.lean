@@ -243,7 +243,7 @@ theorem step_quantifier_corr {ctx : eval.context.Ctx} {heap : eval.heap.Heap} {c
                 rw [Option.some.inj hg] at this
                 exact this
               obtain ⟨rv,hrv,hrv'⟩ := spec_imp_exists (lb_one_read p)
-              unfold eval.steps_lists.one_read eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
+              unfold eval.copies.one_place alloc.vec.Vec.with_capacity at hrv
               have start : List.Forall₂ (PlaceRep ctx.program.exprs.nodes.val heap)
                   rv.val [⟨Φ, le⟩] := by
                 rw [hrv']; exact .cons hpp .nil

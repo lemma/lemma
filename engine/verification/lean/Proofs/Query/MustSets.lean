@@ -1,6 +1,7 @@
 module
 
 public import Proofs.Query.MustState
+public import Proofs.Query.WorldInsts
 public import Proofs.Query.RustMustParts
 public import Proofs.Steps.ListsMemo
 
@@ -20,7 +21,6 @@ namespace Lemma.Link.MustLoop
 open Lemma.Link Lemma.Ir Lemma.Link.HeapSpec Lemma.Link.QueryTable Lemma.Link.WorldEnsure
 open Lemma.Ir.QueryDepthW Lemma.Ir.QueryDepthW.Rank Lemma.Link.Lists
 open Lemma.Ir.MustRule Lemma.Ir.Possible
-open Lemma.Link.QueryMust (KSet kSet_mono ks_copy_spec ks_union_spec ks_inter_spec ks_none_spec)
 
 variable {Z : Option Sizes} {nodes : List ir.program.Node} {c : Ctx} {dp : Nat} {S : Place → Set Key}
   {ms : eval.query.machine.Musts} {W : eval.query.world.World} {heap : eval.heap.Heap}
@@ -40,7 +40,7 @@ def Got (Z : Option Sizes) (nodes : List ir.program.Node) (c : Ctx) (dp : Nat) (
     (ms' : eval.query.machine.Musts) (W' : eval.query.world.World) (heap' : eval.heap.Heap) : Prop :=
   match r with
   | .Ok ks => ∃ ps', St Z nodes c dp S ms' W' heap' ps' ∧ Stp nodes ms W heap ps ms' W' heap' ps' ∧
-      KSet heap' ks X ∧ ∀ σ, N σ → Avail ms' ps' σ
+      Tracks ms.collect_keys heap' ks X ∧ ∀ σ, N σ → Avail ms' ps' σ
   | .Err (.Need q) => ∃ ps', St Z nodes c dp S ms' W' heap' ps' ∧
       Stp nodes ms W heap ps ms' W' heap' ps' ∧ Lacks nodes ms ps N heap' q
   | .Err (.Stop s) => s = .Index
@@ -116,7 +116,7 @@ theorem union_of_spec (T : St Z nodes c dp S ms W heap ps)
       Got Z nodes c dp S ms W heap ps (· ∈ σs) (Join S σs) r.1 r.2.1 r.2.2 heap ⦄ := by
   have hlen : qs.val.length = σs.length := hq.length_eq
   unfold eval.query.machine.Musts.union_of
-  obtain ⟨ks0, he0, hks0⟩ := spec_imp_exists (ks_none_spec heap)
+  obtain ⟨ks0, he0, hks0⟩ := spec_imp_exists (tracked_none ms.collect_keys heap)
   rw [he0, bind_ok]
   unfold eval.query.machine.Musts.union_of_loop
   refine spec_bind (Pₘ := fun q => match q with
@@ -154,7 +154,8 @@ theorem union_of_spec (T : St Z nodes c dp S ms W heap ps)
         cases r1 with
         | Ok ks =>
           obtain ⟨ps2, T2, hs2, hk2, hav2⟩ := hg
-          obtain ⟨acc2, ha, hacc⟩ := spec_imp_exists (ks_union_spec hk hk2 hroom)
+          rw [hs1.musts.mode] at hk2
+          obtain ⟨acc2, ha, hacc⟩ := spec_imp_exists (tracked_union hk hk2 hroom)
           simp only [ha, bind_ok, uncurry]
           rw [hj1, bind_ok, spec_ok]
           have htk : σs.take j1.val = σs.take j.val ++ [σs[j.val]] := by
@@ -230,7 +231,8 @@ theorem inter_of_spec (T : St Z nodes c dp S ms W heap ps)
         cases r1 with
         | Ok ks =>
           obtain ⟨ps2, T2, hs2, hk2, hav2⟩ := hg
-          obtain ⟨acc2, ha, hacc⟩ := spec_imp_exists (ks_inter_spec T.world.wf hk hk2 (by omega))
+          rw [hs1.musts.mode] at hk2
+          obtain ⟨acc2, ha, hacc⟩ := spec_imp_exists (tracked_inter T.world.wf hk hk2 (by omega))
           simp only [ha, bind_ok, uncurry]
           rw [hj1, bind_ok, spec_ok]
           have htk : σs.take j1.val = σs.take j.val ++ [σs[j.val]] := by
@@ -256,7 +258,7 @@ theorem inter_of_spec (T : St Z nodes c dp S ms W heap ps)
       · simp only [hlt, ↓reduceIte, spec_ok]
         exact ⟨j.val, h, fun _ => by have := h.1; scalar_tac⟩
     · refine ⟨by simp, ps, T, T.refl, ?_, by simp⟩
-      simpa [Meet] using (show KSet heap .All Set.univ from rfl)
+      simpa [Meet] using (show Tracks ms.collect_keys heap .All Set.univ from Tracks.all)
   · rintro ⟨s, p, a, t, r, k, pt, v, v1, v2, b, is, v3, v4, v5, i, i1, ns, p1, np, mm, w, pi, v6, kt, v7, acc, need⟩ ⟨j, h, hj⟩
     have := h.got hj
     cases need <;> exact (spec_ok _).mpr this
@@ -334,6 +336,7 @@ theorem Got.after (T : St Z nodes c dp S ms W heap ps) {ms1 : eval.query.machine
   cases r with
   | Ok ks =>
     obtain ⟨ps2, T2, h2, h3, h4⟩ := hg
+    rw [h.musts.mode] at h3
     exact ⟨ps2, T2, h.trans h2, h3, h4⟩
   | Err x =>
     cases x with
@@ -358,7 +361,7 @@ theorem branch_set_spec (T : St Z nodes c dp S ms W heap ps)
     (hroom : 2 * heap.cells.val.length + 2 ≤ Usize.max) {frame : Usize} {Φ : Frame}
     {b : ir.program.Branch} {x y : Expr} {rest : eval.query.machine.KeySet} {R : Set Key}
     (hΦ : FrameRep nodes heap frame.val Φ) (hx : ExprRep nodes b.condition.val x)
-    (hy : ExprRep nodes b.value.val y) (hrest : KSet heap rest R)
+    (hy : ExprRep nodes b.value.val y) (hrest : Tracks ms.collect_keys heap rest R)
     (hw : ∀ σ, σ = ⟨Φ, x⟩ ∨ σ = ⟨Φ, y⟩ → Wait ms ps σ → AtRow σ) :
     eval.query.machine.Musts.branch_set ms W frame b rest ⦃ r =>
       Got Z nodes c dp S ms W heap ps (fun σ => σ = ⟨Φ, x⟩ ∨ σ = ⟨Φ, y⟩)
@@ -386,10 +389,11 @@ theorem branch_set_spec (T : St Z nodes c dp S ms W heap ps)
     exact (hg2.after T hs1).err fun σ h => Or.inr h
   | Ok k2 =>
   obtain ⟨ps2, T2, hs2, hk2, hav2⟩ := hg2
+  rw [hs1.musts.mode] at hk2
   simp only [bind_ok]
-  refine spec_bind (ks_inter_spec T.world.wf hk2 hrest (by omega)) ?_
+  refine spec_bind (tracked_inter T.world.wf hk2 hrest (by omega)) ?_
   intro k3 hk3
-  refine spec_bind (ks_union_spec hk1 hk3 hroom) ?_
+  refine spec_bind (tracked_union hk1 hk3 hroom) ?_
   intro k4 hk4
   rw [spec_ok]
   refine ⟨ps2, T2, hs1.trans hs2, hk4, fun σ hσ => ?_⟩
@@ -476,6 +480,7 @@ theorem choose_set_spec (T : St Z nodes c dp S ms W heap ps)
         have hm : (y, z) ∈ bl := List.mem_of_getElem? hyz
         rw [slice_index_ok hbj, bind_ok]
         obtain ⟨-, ps2, T2, hs2, hk, hav⟩ := h
+        rw [← hs2.musts.mode] at hk
         refine spec_bind (branch_set_spec T2 hroom hΦ hy hz hk fun σ hσ h => hw σ
           (Or.inr ⟨_, hm, hσ⟩) ((hs2.wait T _).mp h)) ?_
         rintro ⟨r3, s3, W3⟩ hg
@@ -492,7 +497,7 @@ theorem choose_set_spec (T : St Z nodes c dp S ms W heap ps)
             rw [hj1', List.take_succ_eq_append_getElem hj, hyz']
           refine ⟨⟨by rw [hj1']; omega, ps3, T3, hs2.trans hs3, ?_, ?_⟩, by dsimp only; omega⟩
           · rw [htk, foldBranches, List.foldl_append]
-            exact hk3
+            rwa [hs2.musts.mode] at hk3
           · rintro σ (hσ | ⟨b, hb, hσ⟩)
             · exact (hav σ (Or.inl hσ)).step T2 hs3
             · rw [htk] at hb
@@ -523,95 +528,14 @@ theorem choose_set_spec (T : St Z nodes c dp S ms W heap ps)
 
 /-! ## The members of the instances of a record -/
 
-/-- The invariant of the loop of `insts_of` over the instance values `is` of the parts. -/
-def InstsInv (nodes : List ir.program.Node) (heap : eval.heap.Heap) (items : List Usize)
-    (Js : List Instance) (x : alloc.vec.Vec Usize × Usize) : Prop :=
-  x.2.val ≤ items.length ∧
-    List.Forall₂ (fun (y : Usize) J => InstanceRep nodes heap y.val J) x.1.val (Js.take x.2.val)
-
-theorem insts_loop_spec {heap : eval.heap.Heap} {p : eval.query.table.Parts} {Js : List Instance}
-    (hJ : List.Forall₂ (fun (i : Usize) j => ValueRep nodes heap i.val (.inst j)) p.insts.items.val
-      Js)
-    (x : alloc.vec.Vec Usize × Usize) (hx : InstsInv nodes heap p.insts.items.val Js x) :
-    loop (fun (out1, i1) => eval.query.machine.insts_of_loop0.body heap p out1 i1) x
-      ⦃ r => List.Forall₂ (fun (y : Usize) J => InstanceRep nodes heap y.val J) r.val Js ⦄ := by
-  have hlen : p.insts.items.val.length = Js.length := hJ.length_eq
-  apply loop.spec_decr_nat (measure := fun q => p.insts.items.val.length - q.2.val)
-    (inv := InstsInv nodes heap p.insts.items.val Js)
-  · rintro ⟨out, i⟩ ⟨hi, hout⟩
-    dsimp only at hi hout ⊢
-    unfold eval.query.machine.insts_of_loop0.body
-    by_cases hlt : i < alloc.vec.Vec.len p.insts.items
-    · simp only [hlt, ↓reduceIte]
-      have hlt' : i.val < p.insts.items.val.length := by scalar_tac
-      obtain ⟨v, J, hv, hJv, hvJ⟩ := Lemma.Link.ga_f2_get hJ (i := i.val) hlt'
-      rw [vec_index_ok hv, bind_ok]
-      obtain ⟨k, hk, hkJ⟩ := spec_imp_exists (kd_instance_of_value_inst heap v J hvJ)
-      obtain ⟨k', rfl, hkI⟩ := hkJ
-      rw [hk, bind_ok]
-      simp only []
-      have hol : out.val.length = i.val := by
-        have := hout.length_eq
-        rw [List.length_take] at this
-        omega
-      obtain ⟨out1, ho1, ho1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out k'
-        (by have := alloc.vec.Vec.len_ineq p.insts.items; omega))
-      rw [ho1, bind_ok]
-      obtain ⟨i3, hi3, hi3v⟩ := usize_add_ok (x := i) (y := 1#usize)
-        (by simp; scalar_tac)
-      rw [hi3, bind_ok, spec_ok]
-      have hi3' : i3.val = i.val + 1 := by simpa using hi3v
-      dsimp only
-      refine ⟨⟨by show i3.val ≤ _; omega, ?_⟩, by omega⟩
-      rw [ho1v, hi3', List.take_add_one, hJv]
-      exact List.rel_append hout (List.Forall₂.cons hkI List.Forall₂.nil)
-    · simp only [hlt, ↓reduceIte, spec_ok]
-      have hie : i.val = Js.length := by
-        have : p.insts.items.val.length ≤ i.val := by scalar_tac
-        omega
-      rw [hie, List.take_length] at hout
-      exact hout
-  · exact hx
-
 /-- **`insts_of`** of the rep of a record: its instances, as those of the model. -/
 theorem insts_of_spec {heap : eval.heap.Heap} {r : eval.query.table.Rep} {a : ARep}
     (h : RepRep nodes heap r a) :
-    eval.query.machine.insts_of heap r ⦃ js =>
+    eval.query.world.insts_of heap r ⦃ js =>
       List.Forall₂ (fun (y : Usize) J => InstanceRep nodes heap y.val J) js.val a.parts.insts ⦄ := by
-  unfold eval.query.machine.insts_of
-  cases r with
-  | Top p =>
-    cases a with
-    | top q =>
-      obtain ⟨-, ⟨is, ⟨his, -⟩, hJ⟩, -⟩ := (h : PartsRep nodes heap p q)
-      have hJ' : List.Forall₂ (fun (i : Usize) j => ValueRep nodes heap i.val (.inst j))
-          p.insts.items.val q.insts := by
-        rw [← his] at hJ
-        exact List.forall₂_map_left_iff.mp hJ
-      unfold eval.query.machine.insts_of_loop0
-      exact insts_loop_spec hJ' _ ⟨by simp, by simp⟩
-    | single _ => exact absurd h (by simp [RepRep])
-    | plain _ _ => exact absurd h (by simp [RepRep])
-  | Single v =>
-    cases a with
-    | single _ => simp [ARep.parts, AParts.empty]
-    | top _ => exact absurd h (by simp [RepRep])
-    | plain _ _ => exact absurd h (by simp [RepRep])
-  | Plain f p =>
-    cases a with
-    | plain g q =>
-      obtain ⟨-, -, ⟨is, ⟨his, -⟩, hJ⟩, -⟩ := (h : f = g ∧ PartsRep nodes heap p q)
-      have hJ' : List.Forall₂ (fun (i : Usize) j => ValueRep nodes heap i.val (.inst j))
-          p.insts.items.val q.insts := by
-        rw [← his] at hJ
-        exact List.forall₂_map_left_iff.mp hJ
-      unfold eval.query.machine.insts_of_loop1
-      have e : (fun (x : alloc.vec.Vec Usize × Usize) =>
-          eval.query.machine.insts_of_loop1.body heap p x.1 x.2) =
-          (fun x => eval.query.machine.insts_of_loop0.body heap p x.1 x.2) := rfl
-      exact insts_loop_spec hJ' _ ⟨by simp, by simp⟩
-    | single _ => exact absurd h (by simp [RepRep])
-    | top _ => exact absurd h (by simp [RepRep])
+  obtain ⟨js,call,rep,-⟩ := spec_imp_exists (WorldEnsure.insts_of_spec h)
+  rw [call,spec_ok]
+  exact rep
 
 /-- The member `l` of the instance `J` is the place `ρ`. -/
 def MemberAt (P : Program) (l : Nat) (J : Instance) (ρ : Place) : Prop :=
@@ -662,7 +586,7 @@ theorem add_member_spec (hW : WState Z nodes c dp W heap ps) (hroom : heap.cells
   obtain ⟨mr, rfl, hmr⟩ := ho
   simp only []
   refine spec_bind (Machine.member_place_spec (Machine.gvInternAt_of hW.exprs) hW.wf hroom hW.small
-    hJ hl (by rw [← hN]; exact hmr.2.2.2)) ?_
+    hJ hl (by rw [← hN]; exact hmr.2.2.2.1)) ?_
   rintro ⟨q, heap1⟩ ⟨hext, -, hwf1, hsm1, hq⟩
   dsimp only at hext hwf1 hsm1 hq
   obtain ⟨out1, ho1, ho1v⟩ := spec_imp_exists (alloc.vec.Vec.push_spec out q hout)

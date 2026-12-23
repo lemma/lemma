@@ -120,6 +120,37 @@ inductive PrimitiveWrites (stride width : Nat) : List Event → Prop where
   | round {n xs positive copy} : n ≤ width → LimbWrites magnitudeLimbs copy → copy.length ≤ 2 →
       SteppedWrites stride n positive copy xs → PrimitiveWrites stride width xs
 
+/-- Exact operations retain their individual budgets. Approximation can
+reserve wider limb buffers. Powers of quantities first scale at most one
+dimension and then raise a rational to an integer power. -/
+inductive OperationWrites (ordinary : Prop) (stride width : Nat) : List Event → Prop where
+  | exact {xs} : PrimitiveWrites stride width xs → OperationWrites ordinary stride width xs
+  | approximate {xs} : ¬ ordinary → LimbWrites 65536 xs → OperationWrites ordinary stride width xs
+  | power {n xs} {exponent : Int} : ¬ ordinary → n ≤ width → PowerWrites exponent.natAbs.size xs →
+      OperationWrites ordinary stride width (scaleDimension stride n exponent ++ xs)
+
+/-- An exact operation cannot use the approximation budget. -/
+theorem OperationWrites.ordinary {p : Prop} {stride width xs} (h : OperationWrites p stride width xs)
+    (hp : p) : PrimitiveWrites stride width xs := by
+  cases h with
+  | exact small => exact small
+  | approximate no _ | power no _ _ => exact (no hp).elim
+
+theorem OperationWrites.restrict {p q : Prop} {stride width xs}
+    (h : OperationWrites p stride width xs) (valid : q → p) :
+    OperationWrites q stride width xs := by
+  cases h with
+  | exact e => exact .exact e
+  | approximate no e => exact .approximate (no ∘ valid) e
+  | power no n e => exact .power (no ∘ valid) n e
+
+/-- Only powers and the nine unary real functions use the wider
+arithmetic buffers. In particular every step of a sum or product
+retains the exact bound, including the first step. -/
+def ordinaryStep : Op → Prop
+  | .pow | .sqrt | .exp | .log | .sin | .cos | .tan | .asin | .acos | .atan => False
+  | _ => True
+
 /-- A primitive reads either text, one number followed by its dimension,
 or no payload. Compact numbers and empty dimensions require no buffers. -/
 inductive OperandReads (stride text width : Nat) : List Event → Prop where
@@ -131,17 +162,17 @@ inductive OperandReads (stride text width : Nat) : List Event → Prop where
 /-- Text length and equality read the original words. The dimension
 buffer for a computed result never exceeds the input widths together.
 Folds retain the accumulator and read only the next operand. -/
-inductive ApplicationWrites (stride text width : Nat) : List Event → Prop where
-  | immediate : ApplicationWrites stride text width []
+inductive ApplicationWrites (ordinary : Prop) (stride text width : Nat) : List Event → Prop where
+  | immediate : ApplicationWrites ordinary stride text width []
   | unary {a n xs ys} : a ≤ width → n ≤ text → OperandReads stride n a xs →
-      PrimitiveWrites stride a ys → ApplicationWrites stride text width (xs ++ ys)
+      OperationWrites ordinary stride a ys → ApplicationWrites ordinary stride text width (xs ++ ys)
   | binary {a b n k xs ys zs} : a + b ≤ width → n ≤ text → k ≤ text →
       OperandReads stride n a xs → OperandReads stride k b ys →
-      PrimitiveWrites stride (a + b) zs →
-      ApplicationWrites stride text width (xs ++ ys ++ zs)
+      OperationWrites ordinary stride (a + b) zs →
+      ApplicationWrites ordinary stride text width (xs ++ ys ++ zs)
 
 inductive FoldApplication (stride width : Nat) : List Event → Prop where
-  | start {xs} : ApplicationWrites stride 0 width xs → FoldApplication stride width xs
+  | start {xs} : ApplicationWrites True stride 0 width xs → FoldApplication stride width xs
   | next {a b xs ys} : a + b ≤ width → OperandReads stride 0 b xs →
       PrimitiveWrites stride (a + b) ys → FoldApplication stride width (xs ++ ys)
 

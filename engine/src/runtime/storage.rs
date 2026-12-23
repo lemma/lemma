@@ -736,6 +736,41 @@ rule due: order.total"#,
     }
 
     #[test]
+    fn ordering_fractional_instants_checks_cross_products_before_copying_offsets() {
+        use crate::runtime::Input;
+        use crate::verified::{
+            eval::request::ReqVal,
+            math::{naturals, rationals},
+        };
+        every_refusal(|host| {
+            let mut input = Input::default();
+            for numerator in [3, 1] {
+                let fraction = rationals::ratio(
+                    false,
+                    naturals::small(numerator),
+                    naturals::power_of_two(130),
+                );
+                input.values.push(ReqVal::Amount(fraction, Vec::new()));
+            }
+            input.offsets.insert(0, 60);
+            input.offsets.insert(1, -30);
+            input.values.push(ReqVal::Range(0, 1));
+            let ReqVal::List(offsets) = input.clock_offsets(2, host)? else {
+                panic!("expected two ordered offsets")
+            };
+            assert_eq!(host.requests[0].0, size_of::<u32>());
+            assert_eq!(offsets, [3, 4]);
+            for (i, seconds) in [(3, -1800), (4, 3600)] {
+                let ReqVal::Num(n) = &input.values[i] else {
+                    panic!("expected seconds")
+                };
+                assert_eq!(rationals::small_integer(n), Some(seconds));
+            }
+            Ok(())
+        });
+    }
+
+    #[test]
     fn selection_and_offset_lists_stop_before_the_first_denied_write() {
         use crate::runtime::{Input, END_OF_DATES};
         use crate::verified::{eval::request::ReqVal, math::rationals::small_integer};
@@ -828,6 +863,63 @@ rule due: tax + premium",
 
     #[cfg(feature = "compiler")]
     #[test]
+    fn total_visits_resume_the_selected_family_and_publish_only_a_complete_memo() {
+        use crate::runtime::{Input, Response, END_OF_DATES};
+        use crate::verified::eval::{cells::num_of, outcome::Outcome};
+        use crate::verified::math::rationals::small_integer;
+
+        let plan = crate::compile_plan(
+            "levy.lemma",
+            "spec levy
+rule due: 80
+spec levy 2025
+rule net: 100
+rule rate: 2
+rule due: net * rate",
+            crate::Selection {
+                repository: None,
+                name: "levy",
+                instant: 0,
+            },
+            &crate::ResourceLimits::representation(),
+        )
+        .unwrap();
+        for (instant, expected) in [(0, 80), (END_OF_DATES - 1, 200)] {
+            let label = plan.label_at(instant, "due").unwrap();
+            every_refusal(|host| {
+                let mut answer = Response::evaluate_on(&plan, instant, Input::default(), host)?;
+                let Some(Outcome::Val(id)) = answer.outcome(label) else {
+                    panic!("BUG: a levy amount was expected");
+                };
+                let original = answer.memo.entries.len();
+                let result = answer.ensure_total_on(host);
+                if result.is_err() {
+                    assert!(!answer.total);
+                    assert_eq!(answer.memo.entries.len(), original);
+                } else {
+                    assert!(answer.total);
+                    let requests = host.requests.len();
+                    answer.ensure_total_on(host)?;
+                    assert_eq!(host.requests.len(), requests);
+                    let root = answer.root(label).unwrap();
+                    let trace = answer.explain_on(root, host)?;
+                    let due = trace.last().unwrap();
+                    assert!(crate::verified::eval::outcome::same_place(due.place, root));
+                    assert!(matches!(due.outcome, Outcome::Val(value) if value == id));
+                    assert!(host.requests.len() > requests);
+                }
+                assert!(matches!(answer.outcome(label), Some(Outcome::Val(value)) if value == id));
+                assert_eq!(
+                    small_integer(&num_of(answer.heap(), id).unwrap()),
+                    Some(expected)
+                );
+                result
+            });
+        }
+    }
+
+    #[cfg(feature = "compiler")]
+    #[test]
     fn one_input_reaches_each_selected_version_or_stops_on_the_refused_buffer() {
         use crate::runtime::{Input, Segment, END_OF_DATES};
         use crate::verified::{eval::request::ReqVal, math::rationals::from_i64};
@@ -857,6 +949,23 @@ rule due: fee.tax",
         ];
         let keys = plan.keys(&path);
         assert_eq!(keys.len(), 2);
+        every_refusal(|host| {
+            let mut input = Input::default();
+            let result = input.set_on(&plan, 0, "FEE.Base", ReqVal::Num(from_i64(40)), host);
+            if result.is_err() {
+                assert!(input.paths.is_empty());
+                assert!(input.values.is_empty());
+                assert!(input.entries.is_empty());
+            }
+            result?;
+            assert_eq!(input.entries, [(0, 0)]);
+            assert_eq!(input.paths[0].len(), keys[0].len());
+            assert!(input.paths[0]
+                .iter()
+                .zip(&keys[0])
+                .all(|(&x, &y)| crate::verified::eval::heap::same_seg(x, y)));
+            Ok(())
+        });
         every_refusal(|host| {
             let mut input = Input::default();
             input.paths.push(Vec::new());
@@ -940,6 +1049,63 @@ rule due: fee.tax",
     }
 
     #[test]
+    fn typed_result_and_missing_source_stop_on_the_first_refused_copy() {
+        use super::super::{
+            tests::{earned, taxes},
+            Input, Requirement, ResultValue, Value,
+        };
+        let plan = taxes().load().unwrap();
+        every_refusal(|host| {
+            let mut answer = plan.evaluate(Input::default())?;
+            let Some(ResultValue::Violation(sources)) = answer.get_on("second_net", host)? else {
+                panic!("expected missing income")
+            };
+            assert_eq!(sources.len(), 1);
+            assert_eq!(sources[0].path, "first.income");
+            assert_eq!(sources[0].requirement, Requirement::Present);
+            let mut supplied = plan.evaluate(earned(1))?;
+            let Some(ResultValue::Value(Value::Number(net))) =
+                supplied.get_on("second_net", host)?
+            else {
+                panic!("expected the second tax result")
+            };
+            assert_eq!(net.numerator().limbs, [16]);
+            assert_eq!(net.denominator().limbs, [25]);
+            Ok(())
+        });
+    }
+
+    #[test]
+    fn nested_trace_retains_the_row_and_origin_through_each_storage_request() {
+        use super::super::{
+            tests::{payroll, STAFF},
+            Input, Response, Segment,
+        };
+        use crate::verified::eval::{heap::Seg, request::ReqVal};
+        let plan = std::sync::Arc::new(payroll(true).load().unwrap());
+        let path = [
+            Segment::Member("staff".into()),
+            Segment::Position(2),
+            Segment::Member("income".into()),
+        ];
+        every_refusal(|host| {
+            let mut input = Input::default();
+            input.supply(vec![Seg::Label(STAFF)], ReqVal::Rows(2));
+            let mut answer =
+                Response::evaluate_on(plan.clone(), plan.sources.selection, input, host)?;
+            let before = host.requests.len();
+            let trace = answer.trace_at_on(&path, host)?.unwrap();
+            assert!(host.requests.len() > before);
+            let result = trace.last().unwrap();
+            assert_eq!(result.instance, path[..2]);
+            assert_eq!(result.origins.len(), 1);
+            assert_eq!(result.origins[0].declaration, "income");
+            assert!(result.positions.is_empty());
+            Ok(())
+        });
+    }
+
+    #[test]
     fn replay_continues_the_root_allocation_history_and_preserves_the_inspected_cause() {
         use super::super::{
             tests::{inspected_taxes, invalid_income},
@@ -976,6 +1142,12 @@ rule due: fee.tax",
                     panic!("expected the income violation");
                 };
                 assert_eq!(answer.heap.sources_of(id).len(), 1);
+                let start = host.requests.len();
+                assert!(answer.violations_on(usize::MAX, host)?.is_none());
+                assert_eq!(host.requests.len(), start);
+                let sources = answer.violations_on(label, host)?.unwrap();
+                assert_eq!(sources.len(), usize::from(!established));
+                assert_eq!(host.requests.len() == start, established);
                 match inspection.outcome {
                     Outcome::Val(value) => {
                         assert!(established);
@@ -1052,6 +1224,33 @@ rule due: fee.tax",
     }
 
     #[test]
+    fn direct_checked_evaluation_reserves_the_root_heap_before_interning() {
+        use super::super::tests::{earned, taxes};
+        use crate::verified::eval::{self, context::Ctx, heap::Cell};
+
+        let plan = taxes().load().unwrap();
+        every_refusal(|host| {
+            let (mut heap, request) = earned(100).finish()?;
+            let ctx = Ctx::new(&plan.prepared, &request);
+            heap.cells = heap.cells.into_boxed_slice().into_vec();
+            let before = heap.cells.len();
+            let members = ctx.program.definitions[ctx.program.root].members.len();
+            let result = eval::try_eval_with_roots(ctx, &mut heap, &mut *host);
+            assert_eq!(
+                host.requests[0],
+                (size_of::<Cell>(), before, before + members + 1)
+            );
+            if host.refuse == 1 {
+                assert_eq!(heap.cells.len(), before);
+                assert!(heap.args.is_empty());
+            }
+            let (_, roots) = result?;
+            assert_eq!(roots.len(), members);
+            Ok(())
+        });
+    }
+
+    #[test]
     fn refused_root_places_leave_the_input_heap_untouched() {
         use super::super::tests::{earned, taxes};
         use crate::verified::eval::{self, context::Ctx, outcome::Place};
@@ -1059,6 +1258,9 @@ rule due: fee.tax",
         let plan = taxes().load().unwrap();
         let (mut heap, request) = earned(100).finish().unwrap();
         let ctx = Ctx::new(&plan.prepared, &request);
+        let members = ctx.program.definitions[ctx.program.root].members.len();
+        heap.try_root_space(members, &mut Allocation::Growing)
+            .unwrap();
         let cells = heap.cells.len();
         let slots = heap.index.slots.clone();
         let mut host = Varying {
@@ -1086,6 +1288,9 @@ rule due: fee.tax",
             let (mut heap, request) = earned(100).finish().unwrap();
             let ctx = Ctx::new(&plan.prepared, &request);
             assert!(eval::intake(ctx, &heap));
+            let members = ctx.program.definitions[ctx.program.root].members.len();
+            heap.try_root_space(members, &mut Allocation::Growing)
+                .unwrap();
             let host = RefuseAfter {
                 remaining,
                 calls: 0,
@@ -1124,10 +1329,67 @@ rule due: fee.tax",
         }
     }
 
+    fn assert_same_trace(
+        before: &[crate::verified::eval::outcome::Explained],
+        after: Vec<crate::verified::eval::outcome::Explained>,
+    ) {
+        use crate::verified::eval::outcome::{same_place, Outcome};
+        assert!(!before.is_empty());
+        assert_eq!(before.len(), after.len());
+        for (a, b) in before.iter().zip(after) {
+            assert!(same_place(a.place, b.place));
+            match (a.outcome, b.outcome) {
+                (Outcome::Val(x), Outcome::Val(y))
+                | (Outcome::Violation(x), Outcome::Violation(y)) => assert_eq!(x, y),
+                _ => panic!("evaluation changed the outcome"),
+            }
+            assert_eq!(a.reads.len(), b.reads.len());
+            for (left, right) in a.reads.iter().copied().zip(b.reads) {
+                assert!(same_place(left, right));
+            }
+        }
+    }
+
+    #[test]
+    fn deferred_reads_share_the_memo_and_preserve_earlier_traces() {
+        use super::super::tests::{earned, taxes};
+        let plan = taxes().load().unwrap();
+        let members = &plan.prepared.program.definitions[plan.prepared.program.root].members;
+        let first = members[0].label;
+        let second = members[1].label;
+        for input in [|| earned(100), super::super::Input::default] {
+            every_refusal(|host| {
+                let mut answer = crate::runtime::Response::start(
+                    &plan,
+                    plan.sources.selection,
+                    input(),
+                    true,
+                    host,
+                )?;
+                assert!(answer.memo.entries.is_empty());
+                answer.read_on(first, host)?.expect("first net");
+                assert!(answer.root(second).is_none());
+                let place = answer.root(first).unwrap();
+                let before = answer.explain_on(place, host)?;
+                let count = answer.memo.entries.len();
+                answer.read_on(second, host)?.expect("second net");
+                assert!(answer.memo.entries.len() > count);
+                let final_count = answer.memo.entries.len();
+                answer.read_on(first, host)?.expect("retained net");
+                assert_eq!(answer.memo.entries.len(), final_count);
+                assert_same_trace(&before, answer.explain_on(place, host)?);
+                answer.read_all_on(host)?;
+                assert_eq!(answer.memo.entries.len(), final_count);
+                assert_same_trace(&before, answer.explain_on(place, host)?);
+                Ok(())
+            });
+        }
+    }
+
     #[test]
     fn a_total_run_preserves_root_explanations_for_values_and_violations() {
         use super::super::tests::{earned, taxes};
-        use crate::verified::eval::{self, context::Ctx, outcome::same_place, outcome::Outcome};
+        use crate::verified::eval::{self, context::Ctx};
 
         let plan = taxes().load().expect("admitted tax program");
         for input in [|| earned(100), super::super::Input::default] {
@@ -1143,24 +1405,30 @@ rule due: fee.tax",
             assert!(eval::intake(ctx, &initial));
             let total = eval::total(ctx, &mut initial).unwrap();
             assert!(!roots.is_empty());
+            let mut baselines = Vec::new();
             for root in roots {
                 let before = eval::explain(ctx, &mut heap, &ordinary, root).unwrap();
                 let after = eval::explain(ctx, &mut initial, &total, root).unwrap();
-                assert!(!before.is_empty());
-                assert_eq!(before.len(), after.len());
-                for (a, b) in before.into_iter().zip(after) {
-                    assert!(same_place(a.place, b.place));
-                    match (a.outcome, b.outcome) {
-                        (Outcome::Val(x), Outcome::Val(y))
-                        | (Outcome::Violation(x), Outcome::Violation(y)) => assert_eq!(x, y),
-                        _ => panic!("a total run changed the outcome"),
-                    }
-                    assert_eq!(a.reads.len(), b.reads.len());
-                    for (left, right) in a.reads.into_iter().zip(b.reads) {
-                        assert!(same_place(left, right));
-                    }
-                }
+                assert_same_trace(&before, after);
+                baselines.push(before);
             }
+
+            every_refusal(|host| {
+                let mut answer = crate::runtime::Response::evaluate_on(
+                    &plan,
+                    plan.sources.selection,
+                    input(),
+                    host,
+                )?;
+                answer.ensure_total_on(host)?;
+                assert_eq!(answer.roots.len(), baselines.len());
+                for (i, baseline) in baselines.iter().enumerate() {
+                    let root = answer.roots[i];
+                    let replay = answer.explain_on(root, host)?;
+                    assert_same_trace(baseline, replay);
+                }
+                Ok(())
+            });
         }
     }
 

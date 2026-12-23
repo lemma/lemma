@@ -39,7 +39,7 @@ noncomputable def pathEvents (capacity : Nat) (g : Growth) (cell word : Usize) (
 
 /-- The cell and its index are reserved after the payload is available.
 No slot is published if either reservation fails. -/
-theorem cell_space_same
+theorem reserve_cell_same
     (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
     {h out : heap.Heap} {id : Usize} {d : heap.Draft}
     (ordinary : h.intern d = ok (id,out)) (find : h.find d = ok none)
@@ -47,14 +47,14 @@ theorem cell_space_same
       (prior ++ g.push cell.val h.cells.val.length))
     (physical : g.At host m live cell state prior h.cells) :
     let history := prior ++ newCellEvents capacity g cell word h
-    ∃ next, (∃ ready, h.try_cell_space host state = ok (.Ok (),ready,next) ∧
-      (ready = h ∨ h.grow = ok ready) ∧ ready.insert_new d = ok (id,out) ∧ live next history ∧ Passed m history) ∨
-      ∃ reason, h.try_cell_space host state = ok (.Err reason,h,next) ∧
+    ∃ next, (∃ grow ready, h.try_reserve_cell host state = ok (.Ok grow,h,next) ∧
+      (if grow then h.grow else ok h) = ok ready ∧ ready.insert_new d = ok (id,out) ∧ live next history ∧ Passed m history) ∨
+      ∃ reason, h.try_reserve_cell host state = ok (.Err reason,h,next) ∧
         GrowthStop m history reason := by
   unfold heap.Heap.intern at ordinary
   rw [find, bind_ok] at ordinary
   have run := ordinary
-  unfold heap.Heap.try_cell_space newCellEvents
+  unfold heap.Heap.try_reserve_cell newCellEvents
   dsimp only at run ⊢
   obtain ⟨n,inc,run⟩ := (bind_eq_ok ..).mp run
   obtain ⟨half,div,run⟩ := (bind_eq_ok ..).mp run
@@ -101,13 +101,39 @@ theorem cell_space_same
         simp [core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
           core.convert.FromSame.from]
       | Ok =>
-        refine ⟨t,.inl ⟨idx,?_,Or.inr resize,done,status.1,status.2.1⟩⟩
-        simp [resize]
+        refine ⟨t,.inl ⟨true,idx,?_,resize,done,status.1,status.2.1⟩⟩
+        simp
     next kept =>
       have same := ok_injective resize
       subst idx
       simp only [← active,kept,ite_false,List.append_nil]
-      exact ⟨s,.inl ⟨h,by simp,Or.inl rfl,done,alive,pass⟩⟩
+      exact ⟨s,.inl ⟨false,h,by simp,rfl,done,alive,pass⟩⟩
+
+theorem cell_space_same
+    (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
+    {h out : heap.Heap} {id : Usize} {d : heap.Draft}
+    (ordinary : h.intern d = ok (id,out)) (find : h.find d = ok none)
+    (slots : IndexCapacity capacity host m live word h
+      (prior ++ g.push cell.val h.cells.val.length))
+    (physical : g.At host m live cell state prior h.cells) :
+    let history := prior ++ newCellEvents capacity g cell word h
+    ∃ next, (∃ ready, h.try_cell_space host state = ok (.Ok (),ready,next) ∧
+      (ready = h ∨ h.grow = ok ready) ∧ ready.insert_new d = ok (id,out) ∧ live next history ∧ Passed m history) ∨
+      ∃ reason, h.try_cell_space host state = ok (.Err reason,h,next) ∧
+        GrowthStop m history reason := by
+  obtain ⟨t,⟨grow,ready,reserved,resize,done,alive,pass⟩ | ⟨reason,denied,stop⟩⟩ :=
+    reserve_cell_same width here passed ordinary find slots physical
+  · refine ⟨t,.inl ⟨ready,?_,?_,done,alive,pass⟩⟩
+    · cases grow <;> simp [heap.Heap.try_cell_space,reserved,uncurry,core.result.Result.Insts.CoreOpsTry.branch] at resize ⊢
+      · rw [resize]
+      · rw [resize,bind_ok]
+    · cases grow
+      · exact Or.inl (ok_injective resize).symm
+      · exact Or.inr resize
+  · refine ⟨t,.inr ⟨reason,?_,stop⟩⟩
+    simp [heap.Heap.try_cell_space,denied,uncurry,core.result.Result.Insts.CoreOpsTry.branch,
+      core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual,
+      core.convert.FromSame.from]
 
 theorem insert_new_same
     (width : m.bits = Usize.numBits) (here : live state prior) (passed : Passed m prior)
@@ -136,6 +162,7 @@ def BareDraft (h : heap.Heap) (d : heap.Draft) : Prop :=
   | .PathPush .. | .FrameRoot .. | .Inst .. | .Pending .. | .Ready .. | .Frame ..
   | .Range .. | .Bool .. | .Num (.Small _) | .Amount (.Small _) .Ratio => True
   | .Source _ (.ScalePositive _ _ (.Small _)) | .Source _ .Present
+  | .Source _ (.KeyContainsValue _)
   | .Source _ .DivisorNotZero | .Source _ (.StepPositive _)
   | .Source _ (.WithinExactLimit _) | .Source _ .ListNotEmpty | .Source _ (.CountWhole _) => True
   | .Violation ss => SourceSuffix h.ids.val ss.val

@@ -57,7 +57,7 @@ pub enum Forced {
 }
 
 /// What forcing a thunk reads: the value of a ready thunk, or the place of a pending one.
-pub(super) fn thunk_read(heap: &Heap, thunk: usize) -> Result<usize, Place> {
+pub(crate) fn thunk_read(heap: &Heap, thunk: usize) -> Result<usize, Place> {
     match &heap.cells[thunk] {
         Cell::Ready(v) => Ok(*v),
         Cell::Pending(expr, frame) => Err(Place {

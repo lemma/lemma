@@ -37,24 +37,29 @@
 //! The list operators are in the module `lists`.
 
 use crate::eval::cells::{
-    frame_instance, frame_positions, instance_argument, instance_definition, instance_of_value,
-    list_len, make_instance, member_place, path_push, thunk_ready, value_bool, value_inst,
-    value_list,
+    frame_binding, frame_instance, instance_argument, instance_definition, instance_of_value,
+    list_len, path_push, FrameBuffer, OperandBuffer, RowBuffer,
 };
 use crate::eval::context::Ctx;
-use crate::eval::copies::{copy_ty, one_id, two_ids};
-use crate::eval::given::step_given;
+use crate::eval::copies::copy_ty;
+use crate::eval::given::{step_given, try_row};
 use crate::eval::heap::{Heap, Requirement, Seg};
 use crate::eval::outcome::{Entry, Memo, Outcome, Place, Stepped};
-use crate::eval::outcomes::raise;
+use crate::eval::outcomes::{raise, try_raise_empty, try_raise_present, try_raise_shape};
 use crate::eval::paths::Followed;
 use crate::eval::query::table::{room, rule_room, step_room, Halt, Parts, Rep};
-use crate::eval::reads::places_of;
-use crate::eval::steps::step;
-use crate::eval::table::KeyTable;
+use crate::eval::reads::fill_places;
+use crate::eval::steps::{step, ApplicationBuffer, ListBuffer};
+use crate::eval::steps_lists::FindBuffer;
+use crate::eval::storage::{Stop, Storage};
+use crate::eval::table::{IndexBuffer, KeyTable};
 use crate::eval::units::is_size_frame;
 use crate::ir::program::Node;
-use crate::ir::syntax::{Elem, Ty};
+use crate::ir::syntax::Ty;
+use crate::plan::occurrences::Direct;
+use crate::plan::premises::TableBuffer;
+use crate::plan::types::copied;
+use crate::plan::typing::Slot;
 
 /// The sets of outcomes of the places that the abstract step reads, given by the caller: a place
 /// to its `Rep`, in the order given.
@@ -73,24 +78,42 @@ impl ReadReps {
     }
 
     pub fn with_followed(followed: Followed) -> ReadReps {
-        ReadReps {
+        copied(Self::try_with_followed(followed, &mut Direct))
+    }
+
+    pub(super) fn try_with_followed<M: IndexBuffer>(
+        followed: Followed,
+        host: &mut M,
+    ) -> Result<Self, Stop> {
+        Ok(ReadReps {
             places: Vec::new(),
             reps: Vec::new(),
-            index: KeyTable::new(),
+            index: host.index()?,
             followed,
-        }
+        })
     }
 
     /// Give the set of outcomes of a place that has none yet.
     pub fn give(&mut self, place: Place, rep: Rep) {
-        if !self
-            .index
-            .insert((place.frame, place.expr, 0), self.places.len())
-        {
+        copied(self.try_give(place, rep, &mut Direct));
+    }
+
+    /// The caller drops this read table if any of the three buffers refuses growth.
+    pub(super) fn try_give<M: IndexBuffer + Slot<Place> + Slot<Rep>>(
+        &mut self,
+        place: Place,
+        rep: Rep,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if !host.remember(
+            &mut self.index,
+            (place.frame, place.expr, 0),
+            self.places.len(),
+        )? {
             panic!("BUG: a place is given one set of outcomes");
         }
-        self.places.push(place);
-        self.reps.push(rep);
+        host.store(&mut self.places, place)?;
+        host.store(&mut self.reps, rep)
     }
 
     /// Whether a place was given its set of outcomes.
@@ -113,26 +136,49 @@ impl Default for ReadReps {
     }
 }
 
+/// The first missing place travels in the halt. Keep its tail in discovery order.
+fn remaining_needs<M: Slot<Place>>(
+    missing: &[Place],
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<(), Stop> {
+    let mut i = 1;
+    loop {
+        if i >= missing.len() {
+            return Ok(());
+        }
+        host.store(more, missing[i])?;
+        i += 1;
+    }
+}
+
 /// Every place of `ps` has a set given; else the first that has none is the error, and the others
 /// that have none go to `more` (`abstract_step`). For places a rule reads whatever their sets are.
-fn need_all(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<(), Halt> {
-    let mut missing: Vec<Place> = Vec::new();
+fn try_need_all<M: Slot<Place>>(
+    reps: &ReadReps,
+    ps: &[Place],
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<(), Halt> {
+    let mut first = None;
     let mut k = 0;
-    while k < ps.len() {
-        if !reps.has(ps[k]) {
-            missing.push(ps[k]);
+    loop {
+        if k >= ps.len() {
+            return match first {
+                Some(p) => Err(Halt::Need(p)),
+                None => Ok(()),
+            };
+        }
+        let p = ps[k];
+        if !reps.has(p) {
+            if first.is_none() {
+                first = Some(p);
+            } else {
+                lists::allocated(host.store(more, p))?;
+            }
         }
         k += 1;
     }
-    if missing.is_empty() {
-        return Ok(());
-    }
-    let mut j = 1;
-    while j < missing.len() {
-        more.push(missing[j]);
-        j += 1;
-    }
-    Err(Halt::Need(missing[0]))
 }
 
 /// Whether the set given of a place is empty, when it was given.
@@ -148,17 +194,25 @@ fn given_empty(reps: &ReadReps, place: Place) -> Option<bool> {
 /// run reads past it, so the places after it are not read); else the first that has no set is the
 /// error, and the later ones that have none, up to the first empty set, go to `more`
 /// (`abstract_step`).
-fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result<bool, Halt> {
+fn try_need_in_order<M: Slot<Place>>(
+    reps: &ReadReps,
+    ps: &[Place],
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<bool, Halt> {
     let mut first = ps.len();
     let mut empty = false;
     let mut k = 0;
-    while !empty && k < ps.len() {
+    loop {
+        if empty || k >= ps.len() {
+            break;
+        }
         if let Some(e) = given_empty(reps, ps[k]) {
             empty = e;
         } else if first == ps.len() {
             first = k;
         } else {
-            more.push(ps[k]);
+            lists::allocated(host.store(more, ps[k]))?;
         }
         k += 1;
     }
@@ -170,17 +224,22 @@ fn need_in_order(reps: &ReadReps, ps: &[Place], more: &mut Vec<Place>) -> Result
 }
 
 /// The places of a list, each once, in the order of their first occurrences.
-fn distinct(ps: &[Place]) -> Vec<Place> {
+fn try_distinct<M: IndexBuffer + Slot<Place>>(
+    ps: &[Place],
+    host: &mut M,
+) -> Result<Vec<Place>, Stop> {
     let mut out = Vec::new();
-    let mut seen = KeyTable::new();
+    let mut seen = host.index()?;
     let mut i = 0;
-    while i < ps.len() {
-        if seen.insert((ps[i].frame, ps[i].expr, 0), out.len()) {
-            out.push(ps[i]);
+    loop {
+        if i >= ps.len() {
+            return Ok(out);
+        }
+        if host.remember(&mut seen, (ps[i].frame, ps[i].expr, 0), out.len())? {
+            host.store(&mut out, ps[i])?;
         }
         i += 1;
     }
-    out
 }
 
 /// What an abstract rule gives: its outcomes and the places it may read, each once, in the order
@@ -210,46 +269,74 @@ struct Gathered {
 }
 
 impl Gathered {
-    fn new() -> Gathered {
-        Gathered {
-            rep: Rep::empty(),
-            reads: Vec::new(),
-            seen: KeyTable::new(),
-            any: false,
-        }
+    fn try_new<M: IndexBuffer>(host: &mut M) -> Result<Self, Stop> {
+        Self::try_initial(false, false, host)
     }
 
-    fn read(&mut self, p: Place) {
-        if self.seen.insert((p.frame, p.expr, 0), self.reads.len()) {
-            self.reads.push(p);
+    fn try_initial<M: IndexBuffer>(
+        top: bool,
+        final_source: bool,
+        host: &mut M,
+    ) -> Result<Self, Stop> {
+        let parts = Parts::try_empty(host)?;
+        let rep = if top {
+            Rep::Top(parts)
+        } else {
+            Rep::Plain(final_source, parts)
+        };
+        Ok(Gathered {
+            rep,
+            reads: Vec::new(),
+            seen: host.index()?,
+            any: top || final_source,
+        })
+    }
+
+    /// Discard the unfinished search on refusal. The index is updated first.
+    fn try_read<M: IndexBuffer + Slot<Place>>(
+        &mut self,
+        p: Place,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        if host.remember(&mut self.seen, (p.frame, p.expr, 0), self.reads.len())? {
+            host.store(&mut self.reads, p)?;
         }
+        Ok(())
     }
 
     /// A branch that gives an outcome from the places it read.
     fn add(&mut self, heap: &Heap, reads: &[Place], o: Outcome) {
-        self.rep = Rep::add(heap, &self.rep, o);
-        let mut i = 0;
-        while i < reads.len() {
-            self.read(reads[i]);
-            i += 1;
-        }
+        copied(self.try_add(heap, reads, o, &mut Direct))
+    }
+
+    fn try_add<M: IndexBuffer + Slot<Place>>(
+        &mut self,
+        heap: &Heap,
+        reads: &[Place],
+        o: Outcome,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        self.rep = Rep::try_add(heap, &self.rep, o, host)?;
+        lists::try_read_places(self, reads, host)?;
         self.any = true;
+        Ok(())
     }
 
     /// Add the outcomes and the reads of another rule of the place.
-    fn join(&mut self, other: &AResult) {
-        self.rep = Rep::join(&self.rep, &other.rep);
-        let mut i = 0;
-        while i < other.reads.len() {
-            self.read(other.reads[i]);
-            i += 1;
-        }
+    fn try_join<M: IndexBuffer + Slot<Place>>(
+        &mut self,
+        other: &AResult,
+        host: &mut M,
+    ) -> Result<(), Stop> {
+        self.rep = Rep::try_join(&self.rep, &other.rep, host)?;
+        lists::try_read_places(self, &other.reads, host)
     }
 
     /// Add a set of outcomes that a run gives.
-    fn join_rep(&mut self, rep: &Rep) {
-        self.rep = Rep::join(&self.rep, rep);
+    fn try_join_rep<M: IndexBuffer>(&mut self, rep: &Rep, host: &mut M) -> Result<(), Stop> {
+        self.rep = Rep::try_join(&self.rep, rep, host)?;
         self.any = true;
+        Ok(())
     }
 
     fn into_result(self) -> AResult {
@@ -270,61 +357,146 @@ fn final_witness(ctx: Ctx, heap: &mut Heap, p: Place) -> Outcome {
     raise(ctx, heap, p.frame, Requirement::ListNotEmpty)
 }
 
-/// The witnesses of the set of outcomes of a place, read in a mode (see the module).
-fn witnesses(ctx: Ctx, heap: &mut Heap, p: Place, rep: &Rep, mode: Mode) -> Vec<Outcome> {
-    let mut ws = Vec::new();
-    push_witnesses(ctx, heap, p, rep, mode, &mut ws);
-    ws
+trait WitnessBuffer: OperandBuffer + Slot<Outcome> {
+    fn missing(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop>;
+    fn failure(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop>;
 }
 
-/// The witnesses of a set of outcomes, pushed.
-fn push_witnesses(
+impl WitnessBuffer for Direct {
+    fn missing(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop> {
+        Ok(present_witness(ctx, heap, p))
+    }
+
+    fn failure(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop> {
+        Ok(final_witness(ctx, heap, p))
+    }
+}
+
+impl<M: Storage> WitnessBuffer for M {
+    fn missing(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop> {
+        try_raise_present(ctx, heap, p.frame, self)
+    }
+
+    fn failure(&mut self, ctx: Ctx, heap: &mut Heap, p: Place) -> Result<Outcome, Stop> {
+        try_raise_empty(ctx, heap, p.frame, self)
+    }
+}
+
+/// The witnesses of the set of outcomes of a place, read in a mode (see the module).
+fn try_witnesses<M: WitnessBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    p: Place,
+    rep: &Rep,
+    mode: Mode,
+    host: &mut M,
+) -> Result<Vec<Outcome>, Stop> {
+    let mut ws = Vec::new();
+    push_witnesses(ctx, heap, p, rep, mode, &mut ws, host)?;
+    Ok(ws)
+}
+
+fn push_witnesses<M: WitnessBuffer>(
     ctx: Ctx,
     heap: &mut Heap,
     p: Place,
     rep: &Rep,
     mode: Mode,
     ws: &mut Vec<Outcome>,
-) {
+    host: &mut M,
+) -> Result<(), Stop> {
     match rep {
         Rep::Top(parts) => {
             match mode {
                 Mode::Values => panic!("BUG: a folded strict operand that is Top is not searched"),
-                Mode::Pass => ws.push(present_witness(ctx, heap, p)),
+                Mode::Pass => {
+                    let missing = host.missing(ctx, heap, p)?;
+                    host.store(ws, missing)?;
+                }
                 Mode::Cond => {
-                    ws.push(present_witness(ctx, heap, p));
-                    ws.push(Outcome::Val(value_bool(heap, true)));
-                    ws.push(Outcome::Val(value_bool(heap, false)));
+                    let missing = host.missing(ctx, heap, p)?;
+                    host.store(ws, missing)?;
+                    let yes = host.boolean(heap, true)?;
+                    host.store(ws, Outcome::Val(yes))?;
+                    let no = host.boolean(heap, false)?;
+                    host.store(ws, Outcome::Val(no))?;
                 }
             }
-            push_values(ws, parts);
+            push_values(ws, parts, host)
         }
-        Rep::Single(r) => ws.push(Outcome::Val(*r)),
+        Rep::Single(r) => host.store(ws, Outcome::Val(*r)),
         Rep::Plain(f, parts) => {
             let values_only = matches!(mode, Mode::Values);
             if *f && !values_only {
-                ws.push(final_witness(ctx, heap, p));
+                let failure = host.failure(ctx, heap, p)?;
+                host.store(ws, failure)?;
             }
-            push_values(ws, parts);
+            push_values(ws, parts, host)
         }
     }
 }
 
-/// The values of the parts of a set as witnesses: its instances, lists and other values.
-fn push_values(ws: &mut Vec<Outcome>, parts: &Parts) {
+/// Instances precede lists, then all remaining values, in encounter order.
+fn push_values<M: Slot<Outcome>>(
+    ws: &mut Vec<Outcome>,
+    parts: &Parts,
+    host: &mut M,
+) -> Result<(), Stop> {
+    push_items(ws, &parts.insts.items, host)?;
+    push_items(ws, &parts.lists.items, host)?;
+    push_items(ws, &parts.other.items, host)
+}
+
+fn push_items<M: Slot<Outcome>>(
+    ws: &mut Vec<Outcome>,
+    items: &[usize],
+    host: &mut M,
+) -> Result<(), Stop> {
     let mut i = 0;
-    while i < parts.insts.items.len() {
-        ws.push(Outcome::Val(parts.insts.items[i]));
+    loop {
+        if i >= items.len() {
+            return Ok(());
+        }
+        host.store(ws, Outcome::Val(items[i]))?;
         i += 1;
     }
-    let mut i = 0;
-    while i < parts.lists.items.len() {
-        ws.push(Outcome::Val(parts.lists.items[i]));
-        i += 1;
+}
+
+trait ChoiceBuffer {
+    fn begin(&mut self) -> Result<Memo, Stop>;
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop>;
+}
+
+impl ChoiceBuffer for Direct {
+    fn begin(&mut self) -> Result<Memo, Stop> {
+        Ok(Memo::new())
     }
+
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.push(entry);
+        Ok(())
+    }
+}
+
+impl<M: Storage> ChoiceBuffer for M {
+    fn begin(&mut self) -> Result<Memo, Stop> {
+        Memo::try_with_capacity(0, self)
+    }
+
+    fn publish(&mut self, memo: &mut Memo, entry: Entry) -> Result<(), Stop> {
+        memo.try_push(entry, self)
+    }
+}
+
+/// The fixed entries precede every choice. Only a complete memo is returned.
+fn search_memo<M: ChoiceBuffer>(fixed: &[Entry], host: &mut M) -> Result<Memo, Stop> {
+    let mut memo = host.begin()?;
     let mut i = 0;
-    while i < parts.other.items.len() {
-        ws.push(Outcome::Val(parts.other.items[i]));
+    loop {
+        if i >= fixed.len() {
+            return Ok(memo);
+        }
+        host.publish(&mut memo, fixed[i])?;
         i += 1;
     }
 }
@@ -353,20 +525,36 @@ impl Choices {
 
     /// Choose the first witness of a place: it is pushed on the memo.
     fn open(&mut self, memo: &mut Memo, p: Place, ws: &[Outcome]) {
+        copied(self.try_open(memo, p, ws, &mut Direct));
+    }
+
+    fn try_open<M: ChoiceBuffer + Slot<Outcome> + Slot<Place> + Slot<usize>>(
+        &mut self,
+        memo: &mut Memo,
+        p: Place,
+        ws: &[Outcome],
+        host: &mut M,
+    ) -> Result<(), Stop> {
         let start = self.pool.len();
         let mut i = 0;
-        while i < ws.len() {
-            self.pool.push(ws[i]);
+        loop {
+            if i >= ws.len() {
+                break;
+            }
+            host.store(&mut self.pool, ws[i])?;
             i += 1;
         }
-        self.places.push(p);
-        self.starts.push(start);
-        self.ends.push(self.pool.len());
-        self.taken.push(start);
-        memo.push(Entry {
-            place: p,
-            outcome: ws[0],
-        });
+        host.store(&mut self.places, p)?;
+        host.store(&mut self.starts, start)?;
+        host.store(&mut self.ends, self.pool.len())?;
+        host.store(&mut self.taken, start)?;
+        host.publish(
+            memo,
+            Entry {
+                place: p,
+                outcome: ws[0],
+            },
+        )
     }
 
     /// Take the next witness of the last place that has one left, after popping the entries of
@@ -375,16 +563,14 @@ impl Choices {
         let mut moved = false;
         while !moved && !self.places.is_empty() {
             let n = self.places.len();
-            memo.pop();
             let next = self.taken[n - 1] + 1;
             if next < self.ends[n - 1] {
                 self.taken[n - 1] = next;
-                memo.push(Entry {
-                    place: self.places[n - 1],
-                    outcome: self.pool[next],
-                });
+                let last = memo.entries.len() - 1;
+                memo.entries[last].outcome = self.pool[next];
                 moved = true;
             } else {
+                memo.pop();
                 let p = self.places[n - 1];
                 let start = self.starts[n - 1];
                 self.places.resize(n - 1, p);
@@ -426,6 +612,124 @@ fn concrete_step(
     Ok(stepped)
 }
 
+/// A branch evaluates against its own fixed entries and choices.
+trait SearchStep {
+    fn resume(
+        &mut self,
+        look: Look,
+        heap: &mut Heap,
+        memo: &Memo,
+        place: Place,
+        cursor: usize,
+    ) -> Result<Stepped, Halt>;
+}
+
+impl SearchStep for Direct {
+    fn resume(
+        &mut self,
+        look: Look,
+        heap: &mut Heap,
+        memo: &Memo,
+        place: Place,
+        cursor: usize,
+    ) -> Result<Stepped, Halt> {
+        concrete_step(look, heap, memo, place, cursor)
+    }
+}
+
+impl<M: Storage> SearchStep for M {
+    fn resume(
+        &mut self,
+        look: Look,
+        heap: &mut Heap,
+        memo: &Memo,
+        place: Place,
+        cursor: usize,
+    ) -> Result<Stepped, Halt> {
+        rule_room(look.ctx, heap, memo, place)?;
+        let pending = crate::eval::stacks::Pending { place, cursor };
+        let result = match &look.ctx.program.exprs.nodes[place.expr] {
+            Node::Given(l, fallback) => crate::eval::paths::try_known_given(
+                look.ctx,
+                heap,
+                memo,
+                pending,
+                (*l, *fallback),
+                &look.reps.followed.known,
+                self,
+            ),
+            _ => crate::eval::stacks::try_operation(look.ctx, heap, memo, pending, true, self),
+        };
+        let stepped = lists::allocated(result)?;
+        room(heap.cells.len())?;
+        Ok(stepped)
+    }
+}
+
+/// Search storage is shared across branches, including discarded witnesses.
+trait SearchBuffer: ChoiceBuffer + IndexBuffer + Slot<Place> + WitnessBuffer {
+    fn collect_leaf(
+        &mut self,
+        gathered: &mut Gathered,
+        heap: &Heap,
+        reads: &[Place],
+        o: Outcome,
+    ) -> Result<(), Stop>;
+    fn choose_first(
+        &mut self,
+        choices: &mut Choices,
+        memo: &mut Memo,
+        p: Place,
+        ws: &[Outcome],
+    ) -> Result<(), Stop>;
+}
+
+impl SearchBuffer for Direct {
+    fn collect_leaf(
+        &mut self,
+        gathered: &mut Gathered,
+        heap: &Heap,
+        reads: &[Place],
+        o: Outcome,
+    ) -> Result<(), Stop> {
+        gathered.add(heap, reads, o);
+        Ok(())
+    }
+
+    fn choose_first(
+        &mut self,
+        choices: &mut Choices,
+        memo: &mut Memo,
+        p: Place,
+        ws: &[Outcome],
+    ) -> Result<(), Stop> {
+        choices.open(memo, p, ws);
+        Ok(())
+    }
+}
+
+impl<M: Storage> SearchBuffer for M {
+    fn collect_leaf(
+        &mut self,
+        gathered: &mut Gathered,
+        heap: &Heap,
+        reads: &[Place],
+        o: Outcome,
+    ) -> Result<(), Stop> {
+        gathered.try_add(heap, reads, o, self)
+    }
+
+    fn choose_first(
+        &mut self,
+        choices: &mut Choices,
+        memo: &mut Memo,
+        p: Place,
+        ws: &[Outcome],
+    ) -> Result<(), Stop> {
+        choices.try_open(memo, p, ws, self)
+    }
+}
+
 /// The search over the concrete `step` of a place: every branch of witnesses, the outcomes of the
 /// complete branches, and their reads. The `fixed` entries are in the memo in every branch (chosen
 /// by the caller). The rule goes on at the cursor of its `Need` while the memo only grows, and
@@ -433,56 +737,63 @@ fn concrete_step(
 /// with no set given ends there; the branches are apart, so the others still run, and every place
 /// they need with no set is read whatever the sets of the others are: the first is the error, and
 /// the others go to `more` (`abstract_step`).
-fn search(
+fn try_search<M: SearchBuffer + SearchStep>(
     heap: &mut Heap,
     look: Look,
     place: Place,
     mode: Mode,
     fixed: &[Entry],
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<Gathered, Halt> {
     let ctx = look.ctx;
     let reps = look.reps;
-    let mut memo = Memo::new();
-    let mut f = 0;
-    while f < fixed.len() {
-        memo.push(fixed[f]);
-        f += 1;
-    }
+    let mut memo = lists::allocated(search_memo(fixed, host))?;
     let mut choices = Choices::new();
-    let mut gathered = Gathered::new();
+    let mut gathered = lists::allocated(Gathered::try_new(host))?;
     let mut missing: Vec<Place> = Vec::new();
-    let mut seen = KeyTable::new();
+    let mut seen = lists::allocated(host.index())?;
     let mut searching = true;
     let mut cursor = 0;
-    while searching {
+    loop {
+        if !searching {
+            if !missing.is_empty() {
+                lists::allocated(remaining_needs(&missing, more, host))?;
+                return Err(Halt::Need(missing[0]));
+            }
+            return Ok(gathered);
+        }
         let mut leaf = false;
         room(gathered.reads.len())?;
         room(missing.len())?;
         room(choices.pool.len())?;
-        match concrete_step(look, heap, &memo, place, cursor)? {
+        match host.resume(look, heap, &memo, place, cursor)? {
             Stepped::Done(reads, o) => {
                 if let Outcome::Val(v) = o {
                     if let Some(n) = list_len(heap, v) {
                         step_room(n)?;
                     }
                 }
-                gathered.add(heap, &reads, o);
+                lists::allocated(host.collect_leaf(&mut gathered, heap, &reads, o))?;
                 leaf = true;
             }
             Stepped::Need(p, at) => match reps.rep(p) {
                 None => {
-                    if seen.insert((p.frame, p.expr, 0), missing.len()) {
-                        missing.push(p);
+                    if lists::allocated(host.remember(
+                        &mut seen,
+                        (p.frame, p.expr, 0),
+                        missing.len(),
+                    ))? {
+                        lists::allocated(host.store(&mut missing, p))?;
                     }
                     leaf = true;
                 }
                 Some(rep) => {
-                    let ws = witnesses(ctx, heap, p, rep, mode);
+                    let ws = lists::allocated(try_witnesses(ctx, heap, p, rep, mode, host))?;
                     if ws.is_empty() {
                         leaf = true;
                     } else {
-                        choices.open(&mut memo, p, &ws);
+                        lists::allocated(host.choose_first(&mut choices, &mut memo, p, &ws))?;
                         cursor = at;
                     }
                 }
@@ -493,25 +804,16 @@ fn search(
             cursor = 0;
         }
     }
-    if !missing.is_empty() {
-        let mut k = 1;
-        while k < missing.len() {
-            more.push(missing[k]);
-            k += 1;
-        }
-        return Err(Halt::Need(missing[0]));
-    }
-    Ok(gathered)
 }
 
 /// Whether a place is the unknown element of a list: a binder bound at the position `0` (Lean
 /// `Place.IsElement`).
 pub fn is_element(ctx: Ctx, heap: &Heap, place: Place) -> bool {
     match &ctx.program.exprs.nodes[place.expr] {
-        Node::Binder(k) => {
-            let positions = frame_positions(heap, place.frame);
-            *k < positions.len() && positions[*k] == 0
-        }
+        Node::Binder(k) => match frame_binding(heap, place.frame, *k) {
+            Some(binding) => binding.position == 0,
+            None => false,
+        },
         _ => false,
     }
 }
@@ -521,6 +823,40 @@ pub fn is_element(ctx: Ctx, heap: &Heap, place: Place) -> bool {
 struct Fold {
     operands: Vec<Place>,
     violate: bool,
+}
+
+fn fold_places<M: TableBuffer<Place>>(
+    frame: usize,
+    exprs: &[usize],
+    host: &mut M,
+) -> Result<Option<Vec<Place>>, Stop> {
+    let places = host.fresh(exprs.len())?;
+    Ok(Some(fill_places(frame, exprs, places)))
+}
+
+fn try_fold_operands<M: TableBuffer<Place>>(
+    ctx: Ctx,
+    heap: &Heap,
+    place: Place,
+    node: &Node,
+    host: &mut M,
+) -> Result<Option<Vec<Place>>, Stop> {
+    match node {
+        Node::Prim(_, es) | Node::Violate(_, es, _) => fold_places(place.frame, es, host),
+        Node::Range(a, b) | Node::Member(a, b) => fold_places(place.frame, &[*a, *b], host),
+        Node::Lower(e) | Node::Upper(e) => fold_places(place.frame, &[*e], host),
+        Node::SizeOf(m, u) => {
+            if !is_size_frame(heap, place.frame) {
+                panic!("BUG: a size is read in the size frame of its instance");
+            }
+            let d = instance_definition(heap, frame_instance(heap, place.frame));
+            match ctx.size_row(d, *m, *u) {
+                None => panic!("BUG: the table of the definition has the unit"),
+                Some(e) => fold_places(place.frame, &[e], host),
+            }
+        }
+        _ => Ok(None),
+    }
 }
 
 /// What a fold reads of the set of an operand: whether it is empty, `Top`, may be a final violation,
@@ -563,12 +899,13 @@ fn operand_kind(reps: &ReadReps, q: Place) -> Option<OperandKind> {
 }
 
 /// The rule of a strict maker folded per operand (see the module).
-fn strict_fold(
+fn try_strict_fold<M: SearchBuffer + SearchStep>(
     ctx: Ctx,
     heap: &mut Heap,
     reps: &ReadReps,
     place: Place,
     fold: &Fold,
+    host: &mut M,
 ) -> Result<AResult, Halt> {
     let operands = &fold.operands;
     let mut any_empty = false;
@@ -592,46 +929,53 @@ fn strict_fold(
     if let Some(q) = need {
         return Err(Halt::Need(q));
     }
-    let mut gathered = Gathered::new();
-    if any_empty {
-        return Ok(gathered.into_result());
-    }
-    if any_top {
-        gathered.rep = Rep::Top(crate::eval::query::table::Parts::empty());
-        gathered.any = true;
-    } else {
-        if any_final {
-            gathered.rep = Rep::Plain(true, crate::eval::query::table::Parts::empty());
-            gathered.any = true;
-        }
-        if all_values {
-            if fold.violate {
-                gathered.rep = Rep::Plain(true, crate::eval::query::table::Parts::empty());
-                gathered.any = true;
-            } else {
-                let look = Look { ctx, reps };
-                match search(heap, look, place, Mode::Values, &[], &mut Vec::new()) {
-                    Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
-                    Err(Halt::Need(p)) => panic!(
-                        "BUG: a folded strict maker reads only its operands, given ({}, {})",
-                        p.frame, p.expr
-                    ),
-                    Ok(values) => {
-                        gathered.rep = Rep::join(&gathered.rep, &values.rep);
-                        gathered.any = gathered.any || values.any;
-                    }
-                }
+    let top = !any_empty && any_top;
+    let final_source = !any_empty && (any_final || (all_values && fold.violate));
+    let mut gathered = lists::allocated(Gathered::try_initial(top, final_source, host))?;
+    if !any_empty && !any_top && all_values && !fold.violate {
+        let look = Look { ctx, reps };
+        match try_search(heap, look, place, Mode::Values, &[], &mut Vec::new(), host) {
+            Err(Halt::Stop(s)) => return Err(Halt::Stop(s)),
+            Err(Halt::Need(p)) => panic!(
+                "BUG: a folded strict maker reads only its operands, given ({}, {})",
+                p.frame, p.expr
+            ),
+            Ok(values) => {
+                gathered.rep = lists::allocated(Rep::try_join(&gathered.rep, &values.rep, host))?;
+                gathered.any = gathered.any || values.any;
             }
         }
     }
+    finish_fold(gathered, operands, host)
+}
+
+fn finish_fold<M: IndexBuffer + Slot<Place>>(
+    mut gathered: Gathered,
+    operands: &[Place],
+    host: &mut M,
+) -> Result<AResult, Halt> {
     if gathered.any {
-        let mut i = 0;
-        while i < operands.len() {
-            gathered.read(operands[i]);
-            i += 1;
-        }
+        lists::allocated(lists::try_read_places(&mut gathered, operands, host))?;
     }
     Ok(gathered.into_result())
+}
+
+/// Collect the operand places in first-occurrence order before scanning for a decisive value.
+fn try_and_or<M: TableBuffer<Place> + IndexBuffer + Slot<Place> + Slot<Rep> + OperandBuffer>(
+    heap: &mut Heap,
+    look: Look,
+    frame: usize,
+    exprs: &[usize],
+    absorbing: bool,
+    host: &mut M,
+) -> Result<AResult, Halt> {
+    step_room(exprs.len())?;
+    let places = lists::allocated(host.fresh(exprs.len()))?;
+    let operands = fill_places(frame, exprs, places);
+    let ps = lists::allocated(try_distinct(&operands, host))?;
+    let mut g = lists::allocated(Gathered::try_new(host))?;
+    lists::try_junction(heap, look, None, &ps, absorbing, &mut g, host)?;
+    Ok(g.into_result())
 }
 
 /// The rules of `AStep` at a place, but `supplied` and `openReads` (whose premises are facts of the
@@ -656,31 +1000,76 @@ pub fn abstract_step(
     place: Place,
     more: &mut Vec<Place>,
 ) -> Result<AResult, Halt> {
+    try_abstract_step(ctx, heap, reps, place, more, &mut Direct)
+}
+
+pub(super) trait DispatchBuffer {
+    fn dispatch(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        reps: &ReadReps,
+        place: Place,
+        more: &mut Vec<Place>,
+    ) -> Result<AResult, Halt>;
+}
+
+impl DispatchBuffer for Direct {
+    fn dispatch(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        reps: &ReadReps,
+        place: Place,
+        more: &mut Vec<Place>,
+    ) -> Result<AResult, Halt> {
+        abstract_step(ctx, heap, reps, place, more)
+    }
+}
+
+impl<M: Storage> DispatchBuffer for M {
+    fn dispatch(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        reps: &ReadReps,
+        place: Place,
+        more: &mut Vec<Place>,
+    ) -> Result<AResult, Halt> {
+        try_abstract_step(ctx, heap, reps, place, more, self)
+    }
+}
+
+fn try_abstract_step<
+    M: SearchBuffer
+        + SearchStep
+        + FrameBuffer
+        + RowBuffer
+        + FindBuffer
+        + TableBuffer<Place>
+        + TableBuffer<u32>
+        + Slot<Rep>
+        + Slot<bool>
+        + Slot<lists::Found>
+        + Slot<Entry>,
+>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    reps: &ReadReps,
+    place: Place,
+    more: &mut Vec<Place>,
+    host: &mut M,
+) -> Result<AResult, Halt> {
     if is_element(ctx, heap, place) {
-        return Ok(Gathered::new().into_result());
+        return Ok(lists::allocated(Gathered::try_new(host))?.into_result());
     }
     let node = &ctx.program.exprs.nodes[place.expr];
-    let folded = match node {
-        Node::Prim(_, es) | Node::Violate(_, es, _) => Some(places_of(place.frame, es)),
-        Node::Range(a, b) | Node::Member(a, b) => Some(places_of(place.frame, &two_ids(*a, *b))),
-        Node::Lower(e) | Node::Upper(e) => Some(places_of(place.frame, &one_id(*e))),
-        Node::SizeOf(m, u) => {
-            if !is_size_frame(heap, place.frame) {
-                panic!("BUG: a size is read in the size frame of its instance");
-            }
-            let d = instance_definition(heap, frame_instance(heap, place.frame));
-            match ctx.size_row(d, *m, *u) {
-                None => panic!("BUG: the table of the definition has the unit"),
-                Some(e) => Some(places_of(place.frame, &one_id(e))),
-            }
-        }
-        _ => None,
-    };
+    let folded = lists::allocated(try_fold_operands(ctx, heap, place, node, host))?;
     let violate = matches!(node, Node::Violate(_, _, _));
     let look = Look { ctx, reps };
     if let Some(operands) = folded {
         let fold = Fold { operands, violate };
-        return strict_fold(ctx, heap, reps, place, &fold);
+        return try_strict_fold(ctx, heap, reps, place, &fold, host);
     }
     match node {
         Node::Map(l, _)
@@ -690,32 +1079,28 @@ pub fn abstract_step(
         | Node::Any(l, _)
         | Node::All(l, _)
         | Node::Sum(l, _, _)
-        | Node::Product(l, _) => lists::body_operator(ctx, heap, look, place, *l, more),
-        Node::First(l) | Node::Last(l) => lists::end(ctx, heap, look, place, *l, more),
-        Node::Unique(l) | Node::Index(l) => lists::keyed(heap, look, place, *l, more),
-        Node::Lookup(_, _) => lists::lookup(ctx, heap, look, place, more),
+        | Node::Product(l, _) => lists::try_body_operator(ctx, heap, look, place, *l, more, host),
+        Node::First(l) | Node::Last(l) => lists::try_end(ctx, heap, look, place, *l, more, host),
+        Node::Unique(l) | Node::Index(l) => lists::try_keyed(heap, look, place, *l, more, host),
+        Node::Lookup(_, _) => lists::try_lookup(ctx, heap, look, place, more, host),
         Node::Project(_, _, _, _) => {
-            let mut gathered = search(heap, look, place, Mode::Pass, &[], more)?;
-            let member = abstract_member(ctx, heap, reps, place, more)?;
-            gathered.join(&member);
+            let mut gathered = try_search(heap, look, place, Mode::Pass, &[], more, host)?;
+            let member = try_abstract_member(ctx, heap, reps, place, more, host)?;
+            lists::allocated(gathered.try_join(&member, host))?;
             Ok(gathered.into_result())
         }
         Node::Choose(_, _, _) => {
-            Ok(search(heap, look, place, Mode::Cond, &[], more)?.into_result())
+            Ok(try_search(heap, look, place, Mode::Cond, &[], more, host)?.into_result())
         }
         Node::And(es) | Node::Or(es) => {
             let absorbing = matches!(node, Node::Or(_));
-            step_room(es.len())?;
-            let ps = distinct(&places_of(place.frame, es));
-            let mut g = Gathered::new();
-            lists::junction(heap, look, None, &ps, absorbing, &mut g)?;
-            Ok(g.into_result())
+            try_and_or(heap, look, place.frame, es, absorbing, host)
         }
         Node::Given(_, _) => {
             let met = &reps.followed.met;
-            Ok(search(heap, look, place, Mode::Pass, met, more)?.into_result())
+            Ok(try_search(heap, look, place, Mode::Pass, met, more, host)?.into_result())
         }
-        _ => Ok(search(heap, look, place, Mode::Pass, &[], more)?.into_result()),
+        _ => Ok(try_search(heap, look, place, Mode::Pass, &[], more, host)?.into_result()),
     }
 }
 
@@ -723,12 +1108,13 @@ pub fn abstract_step(
 /// own: every outcome that the member's place may have, with the operand and that place read.
 /// Every member place is read whatever the sets of the others are, so when some have no set given,
 /// the first is the error and the others go to `more` (`abstract_step`).
-pub fn abstract_member(
+fn try_abstract_member<M: FrameBuffer + TableBuffer<Place> + IndexBuffer + Slot<Place>>(
     ctx: Ctx,
     heap: &mut Heap,
     reps: &ReadReps,
     place: Place,
     more: &mut Vec<Place>,
+    host: &mut M,
 ) -> Result<AResult, Halt> {
     let (e, l) = match &ctx.program.exprs.nodes[place.expr] {
         Node::Project(e, l, _, _) => (*e, *l),
@@ -740,20 +1126,27 @@ pub fn abstract_member(
     };
     let insts = match reps.rep(operand) {
         None => return Err(Halt::Need(operand)),
-        Some(Rep::Single(_)) => Vec::new(),
-        Some(Rep::Top(parts)) | Some(Rep::Plain(_, parts)) => {
-            let mut v = Vec::new();
-            let mut i = 0;
-            while i < parts.insts.items.len() {
-                v.push(parts.insts.items[i]);
-                i += 1;
-            }
-            v
-        }
+        Some(rep) => rep.instances(),
     };
-    let mut ps: Vec<Place> = Vec::new();
+    let ps = lists::allocated(project_places(ctx, heap, l, insts, host))?;
+    room(heap.cells.len())?;
+    try_need_all(reps, &ps, more, host)?;
+    lists::allocated(project_results(reps, operand, &ps, host))
+}
+
+fn project_places<M: FrameBuffer + TableBuffer<Place>>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    l: usize,
+    insts: &[usize],
+    host: &mut M,
+) -> Result<Vec<Place>, Stop> {
+    let mut ps = host.fresh(insts.len())?;
     let mut i = 0;
-    while i < insts.len() {
+    loop {
+        if i >= insts.len() {
+            return Ok(ps);
+        }
         let j = match instance_of_value(heap, insts[i]) {
             Some(j) => j,
             None => panic!("BUG: an instance of a set of outcomes is an instance value"),
@@ -763,32 +1156,44 @@ pub fn abstract_member(
             Some(m) => m,
             None => panic!("BUG: a projected member is of the definition of the instance"),
         };
-        ps.push(member_place(heap, j, l, m.expr));
+        let frame = host.frame(heap, j, Some(l))?;
+        ps.push(Place {
+            frame,
+            expr: m.expr,
+        });
         i += 1;
     }
-    room(heap.cells.len())?;
-    need_all(reps, &ps, more)?;
-    let mut gathered = Gathered::new();
+}
+
+fn project_results<M: IndexBuffer + Slot<Place>>(
+    reps: &ReadReps,
+    operand: Place,
+    ps: &[Place],
+    host: &mut M,
+) -> Result<AResult, Stop> {
+    let mut gathered = Gathered::try_new(host)?;
     let mut k = 0;
-    while k < ps.len() {
-        match reps.rep(ps[k]) {
-            None => panic!("BUG: every member place has its set once need_all holds"),
-            Some(rep) => {
-                if !rep.is_empty() {
-                    gathered.rep = Rep::join(&gathered.rep, rep);
-                    gathered.read(operand);
-                    gathered.read(ps[k]);
-                }
-            }
+    loop {
+        if k >= ps.len() {
+            return Ok(gathered.into_result());
+        }
+        let p = ps[k];
+        let rep = match reps.rep(p) {
+            None => panic!("BUG: every projected member has a set after try_need_all"),
+            Some(rep) => rep,
+        };
+        if !rep.is_empty() {
+            gathered.try_join_rep(rep, host)?;
+            gathered.try_read(operand, host)?;
+            gathered.try_read(p, host)?;
         }
         k += 1;
     }
-    Ok(gathered.into_result())
 }
 
 /// The type of the member of a `given` place that no argument binds, or none when an
 /// argument binds it (the premise `hb` of `AStep.supplied` and `AStep.openReads`).
-fn unbound_given(ctx: Ctx, heap: &Heap, place: Place) -> Option<Ty> {
+fn unbound_given<'a>(ctx: Ctx<'a>, heap: &Heap, place: Place) -> Option<&'a Ty> {
     let l = match &ctx.program.exprs.nodes[place.expr] {
         Node::Given(l, _) => *l,
         _ => panic!("BUG: AStep.supplied and AStep.openReads are of a given"),
@@ -799,7 +1204,7 @@ fn unbound_given(ctx: Ctx, heap: &Heap, place: Place) -> Option<Ty> {
     }
     let d = instance_definition(heap, instance);
     match ctx.member(d, l) {
-        Some(m) => Some(copy_ty(&m.ty)),
+        Some(m) => Some(&m.ty),
         None => panic!("BUG: a given is of a member of the definition of its frame"),
     }
 }
@@ -811,38 +1216,68 @@ pub fn row_path(heap: &mut Heap) -> usize {
     path_push(heap, 0, Seg::Position(0))
 }
 
+pub(super) trait SupplyBuffer: ApplicationBuffer + ListBuffer + Slot<Outcome> {
+    fn shape_failure(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        ty: &Ty,
+    ) -> Result<Outcome, Stop>;
+}
+
+impl SupplyBuffer for Direct {
+    fn shape_failure(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        ty: &Ty,
+    ) -> Result<Outcome, Stop> {
+        Ok(raise(ctx, heap, frame, Requirement::Shape(copy_ty(ty))))
+    }
+}
+
+impl<M: Storage> SupplyBuffer for M {
+    fn shape_failure(
+        &mut self,
+        ctx: Ctx,
+        heap: &mut Heap,
+        frame: usize,
+        ty: &Ty,
+    ) -> Result<Outcome, Stop> {
+        try_raise_shape(ctx, heap, frame, ty, self)
+    }
+}
+
 /// `AStep.supplied`: the outcomes `Supplied` of a `given` whose value may still change (the caller
 /// decides `World.Unsettled`): the violation `shape`, and for a list of rows of one definition the
 /// list of its possible row (`row_path`), when the world has possible rows (`rows`). None when an
 /// argument binds the `given`.
-pub fn supplied_outcomes(ctx: Ctx, heap: &mut Heap, place: Place, rows: bool) -> Vec<Outcome> {
+pub(super) fn supplied_outcomes<M: SupplyBuffer>(
+    ctx: Ctx,
+    heap: &mut Heap,
+    place: Place,
+    rows: bool,
+    host: &mut M,
+) -> Result<Vec<Outcome>, Stop> {
     let mut out = Vec::new();
     let ty = match unbound_given(ctx, heap, place) {
-        None => return out,
+        None => return Ok(out),
         Some(x) => x,
     };
-    out.push(raise(
-        ctx,
-        heap,
-        place.frame,
-        Requirement::Shape(copy_ty(&ty)),
-    ));
-    let dd = match &ty {
-        Ty::List(Elem::Inst(ds)) if ds.len() == 1 => Some(ds[0]),
-        Ty::List(Elem::Row(d)) => Some(*d),
-        _ => None,
-    };
+    let rejected = host.shape_failure(ctx, heap, place.frame, ty)?;
+    host.store(&mut out, rejected)?;
+    let dd = Ctx::row_definition(ty);
     if let Some(dd) = dd {
         if !rows {
             panic!("BUG: a list of rows that a request may supply has a fallback");
         }
-        let path = row_path(heap);
-        let row = make_instance(heap, dd, path, Vec::new());
-        let v = value_inst(heap, row);
-        let t = thunk_ready(heap, v);
-        out.push(Outcome::Val(value_list(heap, one_id(t))));
+        let t = try_row(heap, dd, 0, 0, Vec::new(), host)?;
+        let list = host.list(heap, &[t])?;
+        host.store(&mut out, Outcome::Val(list))?;
     }
-    out
+    Ok(out)
 }
 
 /// `AStep.openReads`: the outcome of a `given` that a request of the world may yet supply (the
@@ -851,7 +1286,7 @@ pub fn supplied_outcomes(ctx: Ctx, heap: &mut Heap, place: Place, rows: bool) ->
 pub fn open_reads_outcome(ctx: Ctx, heap: &mut Heap, place: Place) -> Option<Outcome> {
     match unbound_given(ctx, heap, place) {
         Some(ty) => {
-            let o = raise(ctx, heap, place.frame, Requirement::Shape(ty));
+            let o = raise(ctx, heap, place.frame, Requirement::Shape(copy_ty(ty)));
             Some(o)
         }
         None => None,
@@ -859,6 +1294,7 @@ pub fn open_reads_outcome(ctx: Ctx, heap: &mut Heap, place: Place) -> Option<Out
 }
 
 mod lists;
+pub(super) use lists::allocated;
 
 #[cfg(test)]
 mod tests;

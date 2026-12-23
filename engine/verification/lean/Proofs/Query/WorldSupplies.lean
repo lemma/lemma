@@ -126,16 +126,36 @@ theorem run_matches {P : Program} {ev : Evidence} {d q : Nat} {K k0 : Key}
 theorem sealed_matches {c : Ctx} {K k0 : Key} {l : Nat} (hm : Key.Matches K k0) :
     c.evidence.Sealed k0 l ↔ SealedOne c K l := by
   constructor
-  · rintro ⟨q0, d, n, f, args, rfl, hs, ⟨o, hap⟩, hl⟩
-    obtain ⟨K0, y, rfl, hq, hy⟩ := forall₂_snoc_right hm
-    rw [matches_application hy]
-    exact ⟨K0, d, n, o, f, args, rfl, (run_matches hq).mp ((site_eq_run c q0 d).mp hs), hap, hl⟩
-  · rintro ⟨q, d, n, o, f, args, rfl, hrun, hap, hl⟩
-    obtain ⟨q0, y, rfl, hq, hy⟩ := Lemma.Machine.forall₂_snoc_inv hm
-    have : y = .application n := by simp only [Segment.Matches] at hy; exact hy.symm
-    subst this
-    exact ⟨q0, d, n, f, args, rfl, (site_eq_run c q0 d).mpr ((run_matches hq).mpr hrun), ⟨o, hap⟩,
-      hl⟩
+  · rintro (⟨q0,d,n,f,args,rfl,hs,⟨o,hap⟩,hl⟩ | ⟨q0,d,list,j,rfl,hs,hl⟩)
+    · obtain ⟨K0,y,rfl,hq,hy⟩ := forall₂_snoc_right hm
+      rw [matches_application hy]
+      exact .inl ⟨K0,d,n,o,f,args,rfl,(run_matches hq).mp ((site_eq_run c q0 d).mp hs),hap,hl⟩
+    · rw [show q0 ++ [Segment.label list,.position j] =
+          (q0 ++ [.label list]) ++ [.position j] by simp] at hm
+      obtain ⟨K',y,rfl,h',hy⟩ := forall₂_snoc_right hm
+      obtain ⟨K0,x,rfl,hq,hx⟩ := forall₂_snoc_right h'
+      have label : x = .label list := by
+        rcases x with _ | _ | (_ | _) <;> simp [Segment.Matches] at hx ⊢
+        exact hx
+      obtain ⟨k,rfl⟩ : ∃ k, y = .position k := by
+        rcases y with _ | _ | k <;> simp [Segment.Matches] at hy ⊢
+      subst label
+      exact .inr ⟨K0,d,list,k,rfl,(run_matches hq).mp ((site_eq_run c q0 d).mp hs),hl⟩
+  · rintro (⟨q,d,n,o,f,args,rfl,hrun,hap,hl⟩ | ⟨q,d,list,j,rfl,hrun,hl⟩)
+    · obtain ⟨q0,y,rfl,hq,hy⟩ := Lemma.Machine.forall₂_snoc_inv hm
+      have : y = .application n := by simp only [Segment.Matches] at hy; exact hy.symm
+      subst this
+      exact .inl ⟨q0,d,n,f,args,rfl,(site_eq_run c q0 d).mpr ((run_matches hq).mpr hrun),
+        ⟨o,hap⟩,hl⟩
+    · obtain ⟨q',y,rfl,h',hy⟩ := Lemma.Machine.forall₂_snoc_inv hm
+      obtain ⟨q0,x,rfl,hq,hx⟩ := Lemma.Machine.forall₂_snoc_inv h'
+      have label : x = .label list := by simp only [Segment.Matches] at hx; exact hx.symm
+      obtain ⟨k,rfl⟩ : ∃ k, y = .position k := by
+        cases j with
+        | zero => obtain ⟨k,rfl,_⟩ := hy; exact ⟨k,rfl⟩
+        | succ k => exact ⟨k+1,Eq.symm hy⟩
+      subst label
+      exact .inr ⟨q0,d,list,k,by simp,(site_eq_run c q0 d).mpr ((run_matches hq).mpr hrun),hl⟩
 
 /-! ## Keys that a request does not give -/
 
@@ -277,7 +297,7 @@ theorem member_without_fallback_spec {ctx : eval.context.Ctx} {P : Program} {A :
       simp only at ho
       obtain ⟨m, rfl, hmr⟩ := ho
       simp only
-      refine spec_mono (given_without_fallback_spec ctx m.expr l hmr.2.2.2) ?_
+      refine spec_mono (given_without_fallback_spec ctx m.expr l hmr.2.2.2.1) ?_
       intro b hb
       rw [hb]
       simp [hmm]
@@ -305,26 +325,32 @@ theorem key_open_spec (E : PEnv nodes W.ctx heap c) (hwe : WfExprs nodes) {pps :
     (I : PathsInv W.ctx heap c W.paths pps) {inst : Usize} {J : Instance}
     (hJ : InstanceRep nodes heap inst.val J) {l : Usize} (hl : NatRep l l.val)
     (hroom : heap.cells.val.length + 2 ≤ Usize.max) :
-    eval.query.world.World.key_open W heap inst l ⦃ r => (r.1 = true ↔ Decides c J.path l.val) ∧
-      Lists.Grew nodes heap r.2.2 1 ∧
+    eval.query.world.World.key_open plan.occurrences.Direct.Insts.Lemma_irEvalPathsPathBuffer
+      plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer W heap inst l () ⦃ r =>
+      (∃ b, r.1 = .Ok b ∧ (b = true ↔ Decides c J.path l.val)) ∧
+      Lists.Grew nodes heap r.2.2.1 1 ∧
       ∃ p1 pps', r.2.1 = { W with paths := p1 } ∧ PathsInv W.ctx heap c p1 pps' ⦄ := by
   unfold eval.query.world.World.key_open
   refine spec_bind (gv_instance_path hJ) ?_
   intro path hpath
-  refine spec_bind (facts_spec E I path J.path hpath) ?_
-  rintro ⟨pf, W1⟩ ⟨hf, p1, pps', hW1, I', hin⟩
-  dsimp only at hW1
-  subst hW1
-  simp only [uncurry]
+  refine spec_bind (read_path_spec directPaths heap.cells.property (state := ()) trivial
+    E I path J.path hpath) ?_
+  rintro ⟨r,p1,⟨⟩⟩ hr
+  cases r with
+  | Err => exact False.elim hr
+  | Ok pf =>
+  obtain ⟨hf, pps', I', -, hin⟩ := hr.2.2
+  simp only [uncurry,core.result.Result.Insts.CoreOpsTry.branch,bind_ok]
   have hsite := hf.site
   have hkeep : ∀ (b : Bool) (h' : eval.heap.Heap), (b = true ↔ Decides c J.path l.val) →
       Lists.Grew nodes heap h' 1 →
-      (ok (b, { W with paths := p1 }, h') : Result _) ⦃ r =>
-        (r.1 = true ↔ Decides c J.path l.val) ∧ Lists.Grew nodes heap r.2.2 1 ∧
+      (ok (core.result.Result.Ok b, { W with paths := p1 }, h', ()) :
+        Result (core.result.Result Bool eval.storage.Stop × _)) ⦃ r =>
+        (∃ b, r.1 = .Ok b ∧ (b = true ↔ Decides c J.path l.val)) ∧ Lists.Grew nodes heap r.2.2.1 1 ∧
         ∃ p1 pps', r.2.1 = { W with paths := p1 } ∧ PathsInv W.ctx heap c p1 pps' ⦄ := by
     intro b h' hb hg
     rw [spec_ok]
-    exact ⟨hb, hg, p1, pps', rfl, I'⟩
+    exact ⟨⟨b,rfl,hb⟩, hg, p1, pps', rfl, I'⟩
   have hg0 : Lists.Grew nodes heap heap 1 := (Lists.Grew.refl E.hw).mono (by omega)
   rcases hs : pf.site with _ | d
   · rw [hs] at hsite
@@ -348,7 +374,7 @@ theorem key_open_spec (E : PEnv nodes W.ctx heap c) (hwe : WfExprs nodes) {pps :
     | true =>
       simp only [↓reduceIte]
       have hmay := hb.mp rfl
-      refine spec_bind (sealed_spec E I' path l J.path hpath (parent_held E I' hin)) ?_
+      refine spec_bind (PathsSpec.sealed_spec E I' path l J.path hpath (parent_held E I' hin)) ?_
       intro b1 hb1
       cases b1 with
       | true =>
@@ -360,12 +386,13 @@ theorem key_open_spec (E : PEnv nodes W.ctx heap c) (hwe : WfExprs nodes) {pps :
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         have hns : ¬ SealedOne c J.path l.val := fun h => absurd (hb1.mpr h) (by simp)
+        simp only [plan.occurrences.Direct.Insts.Lemma_irEvalStepsApplicationBuffer.extend,
+          Std.bind_assoc,uncurry,bind_ok]
         refine spec_bind (Apply.path_push_grew (Machine.gvInternAt_of hwe) (s := .Label l)
           (g := .label l.val) E.hw hroom hpath hl) ?_
         rintro ⟨key, heap1⟩ ⟨hg1, hkey⟩
         have hext1 := hg1.1
         have hwf1 := hg1.2.1
-        simp only [uncurry]
         refine spec_bind (member_without_fallback_spec E.agree d l) ?_
         intro b2 hb2
         cases b2 with

@@ -139,7 +139,7 @@ pub(super) struct Conversion<'a> {
     pub dimension: &'a [(usize, i64)],
 }
 
-fn try_calculate<M: TableBuffer<u32>>(
+pub(crate) fn try_calculate<M: TableBuffer<u32>>(
     host: &mut M,
     supplied: Option<&Rational>,
     sizes: &[Rational],

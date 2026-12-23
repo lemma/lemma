@@ -45,15 +45,46 @@ impl Graph {
         }
     }
 
+    fn inherit_input(&mut self, scopes: &[Scope], d: usize, label: usize) {
+        for (&list, &row) in &scopes[d].rows {
+            if row == d {
+                self.row_wiring
+                    .entry((d, list))
+                    .or_default()
+                    .push((label, label));
+            }
+        }
+    }
+
     fn attach_input(
         &mut self,
+        scopes: &[Scope],
         apps: &[usize],
         d: usize,
         label: usize,
         arg: usize,
         at: &Span,
     ) -> Result<(), Error> {
-        if apps.is_empty() {
+        let mut rows = false;
+        if scopes[d].rows.values().any(|&row| row == d) {
+            self.inherit_input(scopes, d, label);
+            if let Some(parent) = scopes[d].parent {
+                for (&list, &row) in &scopes[parent].rows {
+                    if row != d
+                        || !matches!(self.nodes[self.roots[&(parent, list)]].form, Form::Rows(_))
+                    {
+                        continue;
+                    }
+                    let source = self.row_source(scopes, parent, arg);
+                    self.row_wiring
+                        .entry((parent, list))
+                        .or_default()
+                        .push((label, source));
+                    rows = true;
+                }
+            }
+        }
+        if apps.is_empty() && !rows {
             return Err(error(
                 at,
                 "repository inputs require a configured row application",
@@ -156,9 +187,11 @@ impl Graph {
         self.repository_declarations
             .insert((root, name.clone()), (d, l));
         self.member(root, label, name, value);
+        self.inherit_input(scopes, root, label);
         let read = self.push(at, Form::Name((root, label)), vec![]);
         let present = marker.map(|_| {
             let supplied = self.supplied_label(scopes, at, (root, label));
+            self.inherit_input(scopes, root, supplied);
             self.push(at, Form::Name((root, supplied)), vec![])
         });
 
@@ -174,6 +207,7 @@ impl Graph {
             let label = self.change_label(scopes, &[d]);
             let (name, form) = if d == scopes[d].request_root {
                 self.measures.duration.get_or_insert_with(|| at.clone());
+                self.inherit_input(scopes, d, label);
                 (
                     "now",
                     Form::Given((d, label), Some(super::dates::duration())),
@@ -209,7 +243,7 @@ impl Graph {
                 pending.push(parent);
             }
             let arg = self.clock(scopes, parent, &scopes[d].at);
-            self.attach_input(&apps[d], d, self.clocks[&d], arg, &scopes[d].at)?;
+            self.attach_input(scopes, &apps[d], d, self.clocks[&d], arg, &scopes[d].at)?;
         }
         let mut sources = BTreeMap::new();
         let mut forwarded = BTreeMap::new();
@@ -282,7 +316,7 @@ impl Graph {
                             continue;
                         }
                         let port = self.change_label(scopes, &[parent]);
-                        self.attach_input(&apps[parent], parent, port, arg, &at)?;
+                        self.attach_input(scopes, &apps[parent], parent, port, arg, &at)?;
                         let root = self.push(&at, Form::Argument((parent, port)), vec![]);
                         self.member(parent, port, format!("#input{port}"), root);
                         let read = self.push(&at, Form::Name((parent, port)), vec![]);
@@ -297,7 +331,7 @@ impl Graph {
                         };
                         arg = self.push(&at, Form::Choose, vec![arg, bound, value]);
                     }
-                    self.attach_input(&apps[d], d, field, arg, &at)?;
+                    self.attach_input(scopes, &apps[d], d, field, arg, &at)?;
                 }
             }
         }

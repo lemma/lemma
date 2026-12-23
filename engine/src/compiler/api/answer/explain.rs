@@ -96,7 +96,7 @@ impl Outcome {
                 .map(|p| indices[&(p.frame, p.expr)])
                 .collect();
             let op = operation(t.node);
-            let calendar = formats.calendar_caller(&t.instance);
+            let calendar = formats.execution.sources().calendar_caller(&t.instance);
             let (prefix, identity) = calendar
                 .map_or((t.instance.len(), t.identity), |(prefix, identity, _)| {
                     (prefix, identity)
@@ -248,6 +248,41 @@ impl Outcome {
                 }
             }
             step.violations = self.decode_violations(&answer, step.result);
+        }
+        // A shared memo records completion order, which depends on what the
+        // caller read first. Present the target's own dependency order, with
+        // shared reads occurring once and every edge pointing backwards.
+        if let Some(root) = steps.len().checked_sub(1) {
+            let dependencies = steps
+                .iter()
+                .map(|step| step.reads.iter().rev().copied().collect())
+                .collect();
+            let order =
+                crate::compiler::lower::evidence::dependency_order(dependencies, [root], |_| {
+                    unreachable!("BUG: a trace only reads earlier steps")
+                })
+                .expect("BUG: trace is acyclic");
+            assert_eq!(
+                order.len(),
+                steps.len(),
+                "BUG: disconnected explanation step"
+            );
+            let mut positions = vec![0; steps.len()];
+            for (position, &index) in order.iter().enumerate() {
+                positions[index] = position;
+            }
+            for step in &mut steps {
+                for read in &mut step.reads {
+                    *read = positions[*read];
+                }
+            }
+            for i in 0..steps.len() {
+                while positions[i] != i {
+                    let target = positions[i];
+                    steps.swap(i, target);
+                    positions.swap(i, target);
+                }
+            }
         }
         let body = steps.last().map_or_else(String::new, |s| {
             s.body().unwrap_or(&s.expression).to_owned()

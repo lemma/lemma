@@ -250,6 +250,30 @@ It is composed by `answering_of_refines` (proven) from these parts:
 
 ## When a run completes
 
+For `total`, every call returns the specified result or a stop, for every admitted program and
+every request at every size: [`Lemma.Unbounded.total_ends`](lean/Proofs/Unbounded/Total.lean) for
+the direct call and `Lemma.Unbounded.tryTotal_ends` for the checked call under the contract of its
+host. Neither has a premise on the work of the answer. A stop of the direct call is for the
+indices, and [`Lemma.Unbounded.total_found`](lean/Proofs/Unbounded/TotalRunFound.lean) names the
+length that the run holds and that exceeds its bound. A refusal of the checked call is of an
+allocation below half of the address space that the machine denies at a history that extends the
+history of the call. [`Lemma.Unbounded.tryTotal_cause`](lean/Proofs/Unbounded/TotalChecked.lean)
+names the stage of the checked call that stops, with the failed event or the length. The clause of
+`checkedTotal` itself names no cause for an Index or Layout stop
+(`Lemma.Unbounded.totalClause_index`, `totalClause_layout`).
+
+For `explain`, the same holds of the direct and of the checked call on the memo of an answer and a
+place with an entry: `Lemma.Unbounded.explain_ends` and `try_explain_ends`
+([`Proofs/Unbounded/Explain.lean`](lean/Proofs/Unbounded/Explain.lean)). `admitted_explain` states
+it after a root evaluation of an admitted request.
+
+The direct `query` and `must` return the specified graphs or keys, or a stop for the indices, also
+without a premise on the work of the call: `queryCorrect_holds`
+([`Proofs/Query/Contracts.lean`](lean/Proofs/Query/Contracts.lean)) and `mustCorrect_holds`
+([`Proofs/Query/MustPublic.lean`](lean/Proofs/Query/MustPublic.lean)). The statements of the checked
+`try_query` and `try_must` have a premise on the size of their buffers. Above that size nothing is
+stated of them.
+
 For inputs within each call's contract, the call returns the specified result or stops for lack
 of index space. If the work of the call is `w`, the result is guaranteed when `64 * w < 2^bits`.
 A larger bound alone does not imply a stop.
@@ -1559,6 +1583,21 @@ witnesses, memo entries, strict reads, candidates and heap writes.
 `wideningStorageOfBytes` and `acceptingStorageOfBytes` derive the
 per-place layout obligations from the host contracts and a slot and byte
 check for the applicable world.
+
+Without a premise on the work of the answer,
+[`Proofs/Unbounded/Eval.lean`](lean/Proofs/Unbounded/Eval.lean) states that `eval`
+(`eval_returns`), `sweep` (`sweep_returns`) and the checked root evaluator (`checkedRoots`,
+`admitted_runtime`) return the specified answer or a stop. A `Refused` or `Layout` stop of the
+checked call is an allocation of the run that the host denies or that asks at least half of the
+address space (`rootStop_refused`, `rootStop_layout`). An `Index` stop of the checked call is a
+stack of pending places whose next index the word does not hold (`rootStop_index`), or a check of
+what the run holds (`Found`: the cells of the heap, the entries of the memo, the rows of an
+operand, or the reads and the supplied value of one place). The direct `eval` states the stop of
+its stack with the entries of the answer, and the stop of `sweep` names no length.
+`checkedEvaluation` of that file, which includes intake, keeps two premises: on the cells of the
+request and on the members of the root. The figures of this section are bounds for the statements
+with a premise (`completes`, `Returns`): below them the proofs guarantee the answer. Above them
+`eval`, `sweep`, `total` and `explain` still return the answer or a stop.
 
 The following figures use the widening allowance. Pending selection reuses
 the widening solution and needs no separate accepting pass. The example uses a 64-bit invoice with every price and quantity supplied (a sum over price
